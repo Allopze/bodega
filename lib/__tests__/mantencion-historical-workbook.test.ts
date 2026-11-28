@@ -62,7 +62,7 @@ describe("consolidado histórico de mantención", () => {
 
   it("REG-2: horas, tipo de acción y prueba se leen como en el consolidado («150.000» son 150 000; «8,1» son 8,1)", async () => {
     // Columna 6 = tipo de acción, columna 18 = horas trabajadas (índices 5 y 17).
-    const withHours = (time: string, hours: unknown, kind = "ACCION PREDICTIVA") => { const copy = [...row]; copy[0] = time; copy[5] = kind; copy[17] = hours; return copy }
+    const withHours = (time: string, hours: string, kind = "ACCION PREDICTIVA") => { const copy = [...row]; copy[0] = time; copy[5] = kind; copy[17] = hours; return copy }
     const parsed = await parseHistoricalWorkbook(await workbook([
       withHours("19/08/2025 1:00:00", "150.000"),
       withHours("19/08/2025 2:00:00", "8,1", "ACCION CORRECTIVA"),

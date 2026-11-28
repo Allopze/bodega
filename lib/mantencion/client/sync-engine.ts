@@ -103,7 +103,7 @@ function retryDelay(item: QueueItem, failure: ApiFailure | null, now: number): n
 
 async function settleFailure(item: QueueItem, failure: ApiFailure, account: DeviceAccount, now: number): Promise<Outcome> {
   // Cualquier respuesta de la plataforma (aunque sea un rechazo o un 401) prueba que hay red: la escala de espera vuelve a empezar.
-  if (!failure.network) networkFailures = 0
+  if (!(failure.kind === "retry" && failure.network)) networkFailures = 0
   if (failure.kind === "forbidden") {
     // Falta un permiso de la cuenta, no venció la sesión: volver a entrar falla igual. Antes, lo que no era
     // registro ni nota de pedido esperaba a «entrar de nuevo», y al entrar volvía a dar el mismo 403 (APP-4,

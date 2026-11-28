@@ -78,12 +78,13 @@ function keys(cols: ReturnType<typeof buildOperationalAssetExportColumns>) {
 // Sin el `key` interno ni «Clase» (la hoja sólo lleva vehículos). «Contrato» es el
 // nombre del contrato vigente del equipo, no una clave: va justo después de «Faena».
 // «Días de uso personal excluidos» va con las columnas base: afecta a todas las cifras de la fila.
-const BASE = ["code", "name", "worksite", "contractName", "status", "personalUseDays"]
+const BASE = ["code", "name", "worksite", "contractName", "status"]
 const INSPECTION_KEYS = ["inspections", "inspectionCompliance", "openFindings", "criticalOpenFindings", "openFindingsWithWorkOrder", "openFindingsWithoutWorkOrder"]
 const FUEL_KEYS = ["gpsPerformance", "gpsPerformanceSource", "fuelLiters", "fuelLoadCount", "lastFuelLoadAt", "fuelPerformance", "flaggedLoads", "openAnomalyCases", "criticalOpenAnomalyCases", "idlePct", "litersIdle"]
 const WORK_ORDER_KEYS = ["openWorkOrders", "inWorkshop", "workshopHours"]
 const PURCHASE_KEYS = ["purchaseAmount"]
-const FLEET_KEYS = ["nextExpiryDate", "expiredDocuments", "gpsOdometer", "gpsHourMeter", "gpsReportedAt", "gpsFuelLevel", "meterMismatch", "gpsProviders", "gpsMeterProvider"]
+// «Días de uso personal excluidos» es dato de Flota (PAN-10): encabeza las columnas de flota:view.
+const FLEET_KEYS = ["personalUseDays", "nextExpiryDate", "expiredDocuments", "gpsOdometer", "gpsHourMeter", "gpsReportedAt", "gpsFuelLevel", "meterMismatch", "gpsProviders", "gpsMeterProvider"]
 
 describe("buildOperationalAssetExportColumns", () => {
   it("incluye todas las columnas con todas las capacidades", () => {
@@ -324,10 +325,12 @@ describe("buildOperationalAssetExportRow", () => {
 })
 
 describe("uso personal en el Excel", () => {
-  it("la columna «Días de uso personal excluidos» sale siempre y lleva el número", () => {
-    const columns = buildOperationalAssetExportColumns(false, false)
+  it("la columna «Días de uso personal excluidos» sale sólo con flota:view y lleva el número (PAN-10)", () => {
+    expect(buildOperationalAssetExportColumns(false, false).find((column) => column.key === "personalUseDays")).toBeUndefined()
+    const columns = buildOperationalAssetExportColumns(false, false, false, false, true)
     expect(columns.find((column) => column.key === "personalUseDays")).toMatchObject({ header: "Días de uso personal excluidos" })
-    expect(buildOperationalAssetExportRow({ ...asset, personalUseDays: 3 }, false, false).personalUseDays).toBe(3)
-    expect(buildOperationalAssetExportRow({ ...asset, personalUseDays: 0 }, false, false).personalUseDays).toBe(0)
+    expect(buildOperationalAssetExportRow({ ...asset, personalUseDays: 3 }, false, false)).not.toHaveProperty("personalUseDays")
+    expect(buildOperationalAssetExportRow({ ...asset, personalUseDays: 3 }, false, false, false, false, true).personalUseDays).toBe(3)
+    expect(buildOperationalAssetExportRow({ ...asset, personalUseDays: 0 }, false, false, false, false, true).personalUseDays).toBe(0)
   })
 })
