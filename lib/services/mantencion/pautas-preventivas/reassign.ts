@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm"
 import type { DB } from "@/db"
 import { fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, mantSchedules, users } from "@/db/schema"
-import { assignEquipment } from "../schedule-assign"
+import { assignEquipmentTx } from "../schedule-assign"
 import { deleteSchedule } from "../schedules"
 import { effectiveMeterSql } from "../unit-sql"
 import { PREVENTIVE_PAUTAS } from "./seed"
@@ -15,9 +15,9 @@ import { PREVENTIVE_PAUTAS } from "./seed"
  * - el resto medido en horas (maquinaria, cargadores, grúas horquilla) → maquinaria — horas;
  * - lo medido en km que no es camión (camionetas) no cambia: no hay formulario para ellas.
  *
- * Usa los servicios de la pantalla (`assignEquipment`, `deleteSchedule`), que escriben la
- * historia del equipo y la bitácora con el actor. Una pauta vieja sólo se retira si quedó sin
- * equipos; si no, se informa y se deja.
+ * Usa los servicios de la pantalla (`assignEquipmentTx`, en una sola transacción, y `deleteSchedule`),
+ * que escriben la historia del equipo y la bitácora con el actor. Una pauta vieja sólo se retira si quedó
+ * sin equipos; si no, se informa y se deja.
  */
 
 export const OLD_PAUTAS = ["Pauta Mantención Camión (KM)", "Camiones y tractos", "Maquinaria pesada"] as const
@@ -85,11 +85,16 @@ export async function applyReassignment(client: DB, actorEmail: string): Promise
   const plan = await planReassignment(client)
   if (plan.withoutBrand.length) throw new Error(`Equipos sin marca, la asignación los dejaría fuera: ${plan.withoutBrand.join(", ")}.`)
   const result: ReassignResult = { assigned: [], retired: [], kept: [] }
-  for (const entry of plan.targets) {
-    const outcome = await assignEquipment({ userId: actor.id, email: actor.email }, { scheduleId: entry.scheduleId, vehicleIds: entry.equipment.map((item) => item.vehicleId) })
-    if (!outcome.ok) throw new Error(`«${entry.schedule}»: ${outcome.message}`)
-    result.assigned.push({ schedule: entry.schedule, message: outcome.message })
-  }
+  // Los tres grupos van en UNA transacción: si uno falla, ninguno queda aplicado a medias (EQ-7). El retiro de las pautas
+  // viejas viene después y es reanudable: cada una se retira con su propio servicio (`deleteSchedule` abre su transacción),
+  // y volver a correr el script retira las que falten, porque el plan se recalcula sobre el estado actual.
+  await client.transaction(async (tx) => {
+    for (const entry of plan.targets) {
+      const outcome = await assignEquipmentTx(tx, { userId: actor.id, email: actor.email }, { scheduleId: entry.scheduleId, vehicleIds: entry.equipment.map((item) => item.vehicleId) })
+      if (!outcome.ok) throw new Error(`«${entry.schedule}»: ${outcome.message}`)
+      result.assigned.push({ schedule: entry.schedule, message: outcome.message })
+    }
+  })
   const old = await client.select({ id: mantSchedules.id, name: mantSchedules.name }).from(mantSchedules)
     .where(and(inArray(mantSchedules.name, [...OLD_PAUTAS]), isNull(mantSchedules.deletedAt)))
   for (const schedule of old) {

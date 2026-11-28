@@ -61,6 +61,10 @@ export async function setEquipmentUnit(
   if (input.unit !== "km" && input.unit !== "h") errors.unit = "La unidad tiene que ser kilómetros (km) u horas (h)."
   if (Object.keys(errors).length > 0) return equipmentFailure(errors)
 
+  // Bloquea la fila del perfil ANTES de leer la unidad (EQ-3): dos cambios a la vez, o una ficha guardada mientras
+  // tanto, no pueden decidir sobre la misma lectura y pisarse. La segunda espera y ve el resultado de la primera.
+  await tx.select({ vehicleId: mantEquipmentProfiles.vehicleId }).from(mantEquipmentProfiles)
+    .where(eq(mantEquipmentProfiles.vehicleId, input.vehicleId)).for("update")
   const current = await loadEquipmentCurrent(tx, input.vehicleId)
   if (!current) return equipmentFailure({}, "Ese equipo no está en Mantención.")
   if (!isWorksiteInScope(actorEquipmentScope(actor), current.worksiteId)) return equipmentFailure({}, EQUIPMENT_OUT_OF_SCOPE)

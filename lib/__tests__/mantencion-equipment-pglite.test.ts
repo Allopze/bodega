@@ -35,9 +35,12 @@ type EquipmentInput = import("@/lib/services/mantencion/equipment").EquipmentInp
 type FleetIdentityInput = import("@/lib/services/mantencion/equipment").FleetIdentityInput
 const { listEquipmentHistory } = await import("@/lib/services/mantencion/equipment-history")
 const { setEquipmentUnit } = await import("@/lib/services/mantencion/equipment-unit-change")
+const { loadEquipmentCurrent } = await import("@/lib/services/mantencion/equipment-resolve")
 const { previewEquipmentImport, commitEquipmentImport, buildEquipmentTemplate, similarName } = await import("@/lib/services/mantencion/equipment-import")
 
 const actor = { userId: "u-jefe-eq", email: "jefe@example.test" }
+// Quien además puede trasladar equipos: incorporar un equipo de la flota a OTRA faena cambia su faena (FLO-1).
+const traslada = { ...actor, permissions: ["flota:transfer"] }
 // `camion` y `tracto` son de la familia camiones. Ya no tienen regla propia (2026-11-26): nacen con la unidad de su tipo
 // (odómetro, km) y quien los da de alta puede elegir horas; la faena no interviene.
 const T = { km: "t-camion", h: "t-excavadora", none: "t-estanque", camion: "t-camion-prod", tracto: "t-tracto-prod" } as const
@@ -186,7 +189,7 @@ describe("alta", () => {
 
   it("incorpora un vehículo que ya estaba en la flota sin duplicarlo", async () => {
     const before = (await testDb.select().from(schema.fuelVehicles)).length
-    const result = await createEquipment(actor, input({ code: "KA-300", plate: "GHJK-34", model: "FH 460", brandId: B.volvo, worksiteId: WS.arauco }))
+    const result = await createEquipment(traslada, input({ code: "KA-300", plate: "GHJK-34", model: "FH 460", brandId: B.volvo, worksiteId: WS.arauco }))
     expect(result).toMatchObject({ ok: true, data: { vehicleId: "veh-flota", incorporated: true } })
     expect((await testDb.select().from(schema.fuelVehicles)).length).toBe(before)
     const [vehicle] = await testDb.select().from(schema.fuelVehicles).where(eq(schema.fuelVehicles.id, "veh-flota"))
@@ -564,7 +567,7 @@ describe("las asignaciones de proveedor siguen al equipo cuando cambia de faena"
   it("al incorporar un vehículo de la flota en otra faena", async () => {
     await testDb.insert(schema.fuelVehicles).values({ id: "veh-flota-map", plate: "DFGH56", code: "KA-310", type: "test-camion", equipmentTypeId: T.km, worksiteId: WS.cholguan, isActive: true })
     await mapPlate("veh-flota-map", "DFGH56", WS.cholguan)
-    await createdId(await createEquipment(actor, input({ code: "KA-310", plate: "DFGH-56", worksiteId: WS.arauco })))
+    await createdId(await createEquipment(traslada, input({ code: "KA-310", plate: "DFGH-56", worksiteId: WS.arauco })))
     const { active, closed } = await activeMapping("DFGH56")
     // La asignación se mueve con el traslado: la nueva rige desde el día del traslado.
     expect(active).toEqual([expect.objectContaining({ worksiteId: WS.arauco, vehicleId: "veh-flota-map", version: 2, effectiveFrom: todayInChile() })])
@@ -581,7 +584,7 @@ describe("las asignaciones de proveedor siguen al equipo cuando cambia de faena"
     await testDb.insert(schema.contracts).values({ id: "c-ctr", code: "CTR-2026-0001", clientId: "cl-ctr", name: "Movimiento de residuos", worksiteId: WS.cholguan, billingCycle: "none" })
     await testDb.insert(schema.contractVehicleAssignments).values({ id: "a-ctr", contractId: "c-ctr", vehicleId, validFrom: "2020-01-01" })
 
-    await createdId(await createEquipment(actor, input({ code: "KA-712", plate: "DFGH-57", worksiteId: WS.arauco })))
+    await createdId(await createEquipment(traslada, input({ code: "KA-712", plate: "DFGH-57", worksiteId: WS.arauco })))
 
     const [vehicle] = await testDb.select().from(schema.fuelVehicles).where(eq(schema.fuelVehicles.id, vehicleId))
     expect(vehicle?.worksiteId).toBe(WS.arauco)
@@ -900,6 +903,53 @@ describe("unidad de medida del equipo: se elige al dar de alta, por defecto la d
       expect(result).toMatchObject({ ok: true, data: { changed: true, unit: "h" } })
       expect(await profileOf(fresh)).toMatchObject({ unit: "h", scheduleId: scheduleH, initialReading: 300, initialReadingDate: "2026-10-01" })
       expect(await fuelRow(fresh)).toMatchObject({ meterType: "odometer" })
+    })
+
+    it("bloquea la fila del perfil antes de leerla (EQ-3): el SELECT ... FOR UPDATE va antes de cualquier lectura del perfil", async () => {
+      const fresh = await createdId(await createEquipment(actor, input({ code: "CM-203", plate: "BDFG-81", equipmentTypeId: T.km, worksiteId: WS.arauco })))
+      // Mismo PGlite, otro drizzle con logger: así se ve el orden de las sentencias de la transacción del cambio.
+      const statements: string[] = []
+      const logged = drizzle(pg, { schema, logger: { logQuery: (query: string) => { statements.push(query) } } }) as unknown as DB
+      const result = await logged.transaction((tx) => setEquipmentUnit(tx, actor, { vehicleId: fresh, unit: "h", reason: REASON }))
+      expect(result).toMatchObject({ ok: true, data: { changed: true, unit: "h" } })
+      const lock = statements.findIndex((sql) => /from "mant_equipment_profiles"/.test(sql) && /for update/i.test(sql))
+      const firstRead = statements.findIndex((sql) => /from "mant_equipment_profiles"/.test(sql) && !/for update/i.test(sql))
+      expect(lock).toBeGreaterThanOrEqual(0)
+      expect(lock).toBeLessThan(firstRead)
+    })
+
+    /** Equipo de km con un registro vigente en km, ya cambiado a horas: el registro queda como historia de la unidad vieja. */
+    async function horasConRegistroEnKm(code: string, plate: string): Promise<string> {
+      const vehicleId = await createdId(await createEquipment(actor, input({ code, plate, equipmentTypeId: T.km, worksiteId: WS.arauco })))
+      await testDb.insert(schema.mantRecords).values({
+        id: `rec-${code}`, kind: "C", vehicleId, equipmentSnapshot: { code, plate, noPlate: false, type: "Camión", brand: "Scania", model: null, year: null, worksite: "Arauco", unit: "km" },
+        worksiteId: WS.arauco, reading: 5_000, unit: "km", workDate: "2026-10-10", registeredBy: actor.userId, executorKind: "yo", executorUserId: actor.userId,
+        executorName: "Jefatura Equipos", signedAt: "2026-10-10T12:00:00.000Z",
+      })
+      expect(await testDb.transaction((tx) => setEquipmentUnit(tx, actor, { vehicleId, unit: "h", reason: REASON }))).toMatchObject({ ok: true, data: { changed: true, unit: "h" } })
+      return vehicleId
+    }
+
+    it("los registros de la unidad vieja no cuentan como lectura del equipo que ya mide en la otra (EQ-8)", async () => {
+      const vehicleId = await horasConRegistroEnKm("CM-204", "BDFG-82")
+      expect(await loadEquipmentCurrent(testDb, vehicleId)).toMatchObject({ unit: "h", recordCount: 0, activeRecordCount: 0, firstActiveRecord: null })
+    })
+
+    it("«Editar mantención» acepta una lectura inicial nueva cuando el único registro está en la unidad vieja (EQ-8)", async () => {
+      const vehicleId = await horasConRegistroEnKm("CM-205", "BDFG-83")
+      expect(await updateEquipmentPlan(actor, vehicleId, { scheduleId: null, initialReading: 300, initialReadingDate: "2026-10-01" }, { active: true, retiredReason: "" }))
+        .toMatchObject({ ok: true })
+      expect(await profileOf(vehicleId)).toMatchObject({ unit: "h", initialReading: 300, initialReadingDate: "2026-10-01" })
+    })
+
+    it("al cambiar a un tipo de otra unidad sin registros, la lectura inicial de la unidad vieja no pasa a la nueva (EQ-8)", async () => {
+      const fresh = await createdId(await createEquipment(actor, input({
+        code: "CM-206", plate: "BDFG-84", equipmentTypeId: T.km, worksiteId: WS.arauco, initialReading: 40_000, initialReadingDate: "2026-09-01",
+      })))
+      // El padrón no pide lectura: la de km (40.000) no puede quedar como horas.
+      const padron = await editIdentity(fresh, { equipmentTypeId: T.h })
+      expect(padron && padron.ok && padron.resolved.unit).toBe("h")
+      expect(await profileOf(fresh)).toMatchObject({ unit: "h", initialReading: null, initialReadingDate: null })
     })
   })
 

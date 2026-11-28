@@ -20,9 +20,8 @@ testGlobal.__db = inMemoryDb
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
-// Este script de una vez corrió en producción ANTES de las estadías por faena y cambia `worksite_id` con un
-// UPDATE directo, que desde la migración 0391 la base rechaza (FLEET_STAY_INVARIANT). No se reescribe: se
-// apaga sólo el trigger de consistencia del vehículo para seguir probando la lógica del script tal como corrió.
+// El script ya no escribe `worksite_id` (EQ-6: la faena sólo cambia con `transferVehiclesTx`). El trigger de
+// consistencia de estadías se apaga sólo para sembrar los vehículos de la prueba con su faena de partida.
 await pg.exec('ALTER TABLE "fuel_vehicles" DISABLE TRIGGER "fuel_vehicles_stays_consistency"')
 
 afterAll(async () => {
@@ -393,7 +392,7 @@ describe("planilla de vencimientos 2026-11", () => {
 
   /* ── Apply ──────────────────────────────────────────────────────────────── */
 
-  it("crea los tipos, los equipos y sus fechas; corrige faena y código con las asignaciones de proveedor, y deja bitácora", async () => {
+  it("crea los tipos, los equipos y sus fechas; corrige el código pero no mueve la faena de un equipo existente (EQ-6), y deja bitácora", async () => {
     const report = await run(true)
 
     // Tipos nuevos: sin medidor, categoría «otros».
@@ -402,10 +401,14 @@ describe("planilla de vencimientos 2026-11", () => {
     const batea = await one(inMemoryDb.select().from(schema.fuelEquipmentTypes).where(eq(schema.fuelEquipmentTypes.slug, "batea")))
     expect(batea).toMatchObject({ name: "Batea", defaultMeterType: "none" })
 
-    // Equipo existente que cambia de faena y de código; la asignación de proveedor lo sigue.
-    expect(await vehicle("TEST-11")).toMatchObject({ worksiteId: "w-hor", code: "KA-20", soapExpiresAt: "2099-01-01", circulationPermitExpiresAt: "2099-01-02", technicalReviewExpiresAt: "2099-01-03" })
+    // Equipo existente con otra faena en la planilla: el código sí se corrige, pero la faena NO la mueve el script
+    // (sólo cambia con «Trasladar equipos»), así que la asignación de proveedor se queda donde estaba.
+    expect(await vehicle("TEST-11")).toMatchObject({ worksiteId: "w-cho", code: "KA-20", soapExpiresAt: "2099-01-01", circulationPermitExpiresAt: "2099-01-02", technicalReviewExpiresAt: "2099-01-03" })
+    expect(report.outcomes.find((o) => o.item === "TEST-11" && o.action.startsWith("faena"))).toMatchObject({
+      result: "omitido", detail: "de «Cholguan - Arauco»: la faena sólo cambia con «Trasladar equipos»; este script no la mueve",
+    })
     const mappings = await inMemoryDb.select().from(schema.fuelProviderMappings).where(and(eq(schema.fuelProviderMappings.vehicleId, "v-mov"), eq(schema.fuelProviderMappings.isActive, true)))
-    expect(mappings.map((m) => m.worksiteId)).toEqual(["w-hor"])
+    expect(mappings.map((m) => m.worksiteId)).toEqual(["w-cho"])
 
     // «Masisa maderas» es la faena Masisa; una celda vacía no borra la fecha que Chome ya tenía.
     expect(await vehicle("TEST-22")).toMatchObject({ worksiteId: "w-mas", code: "KA-2", soapExpiresAt: "2026-05-01", circulationPermitExpiresAt: "2099-03-03", technicalReviewExpiresAt: "2099-04-04" })
@@ -573,9 +576,10 @@ describe("planilla de vencimientos 2026-11", () => {
     expect(await countAll()).toEqual(first)
     expect(second.outcomes.filter((o) => o.action === "crear tipo de equipo").map((o) => o.result)).toEqual(["ya estaba", "ya estaba"])
 
-    // Y en dry-run, sobre lo ya aplicado, tampoco queda nada pendiente.
+    // Y en dry-run, sobre lo ya aplicado, sólo queda pendiente la faena de TEST-11: la planilla la pide, pero la faena
+    // sólo cambia con «Trasladar equipos» (EQ-6), así que el script no la aplica ni en una segunda corrida.
     const dry = await run(false)
-    expect(dry.outcomes.filter((o) => o.result === "dry-run")).toEqual([])
+    expect(dry.outcomes.filter((o) => o.result === "dry-run").map((o) => o.item)).toEqual(["TEST-11"])
   }, 90_000)
 
   /* ── Lo que no se pisa ──────────────────────────────────────────────────── */

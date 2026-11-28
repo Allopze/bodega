@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { guardPermission } from "@/lib/auth/can"
+import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import { assignEquipment, type AssignSummary } from "@/lib/services/mantencion/schedule-assign"
 import {
   addScheduleInterval, addScheduleItem, clearIntervalReview, discardScheduleDraft, publishSchedule, renameSchedule,
@@ -108,7 +109,9 @@ export async function assignEquipmentAction(input: { scheduleId: string; vehicle
   const parsed = z.object({ scheduleId: id, vehicleIds: z.array(id).max(5000) }).safeParse(input)
   if (!parsed.success) return { ok: false, message: "La selección de equipos no es válida. Recarga la página e inténtalo de nuevo." }
   try {
-    const result = await assignEquipment(actor(guard.session), parsed.data)
+    // El alcance por faena viaja con el actor: sólo se asigna a equipos que administra quien asigna (EQ-4).
+    const scope = equipmentScope(viewerFromSession(guard.session))
+    const result = await assignEquipment({ ...actor(guard.session), scope }, parsed.data)
     if (result.ok) {
       revalidatePath(`${PATH}/${parsed.data.scheduleId}`)
       revalidatePath(PATH)
