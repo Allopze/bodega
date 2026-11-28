@@ -28,9 +28,46 @@ export function issueResponse(error: ZodError): Response {
   return invalidResponse(issue?.message ?? "Los datos enviados no son válidos.", issue?.path.join(".") || undefined)
 }
 
-export async function readJsonBody(request: Request): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
+/** Tope del cuerpo JSON de un envío: el registro firmado más grande (50 repuestos, 300 ítems, textos acotados) cabe holgado. */
+export const SYNC_JSON_MAX_BYTES = 256 * 1024
+/** La OT admite más operaciones e ítems por envío que un registro. */
+export const SYNC_OT_JSON_MAX_BYTES = 1024 * 1024
+
+/**
+ * Lee el cuerpo sin pasar de `max` bytes. No confía en `Content-Length` (un proxy puede
+ * mandarlo en modo chunked): cuenta los bytes del flujo y corta apenas supera el tope.
+ * `null` si lo supera. Mismo patrón que `app/api/pwa/aviso/route.ts`.
+ */
+async function readBoundedText(request: Request, max: number): Promise<string | null> {
+  const declared = Number(request.headers.get("content-length"))
+  if (Number.isFinite(declared) && declared > max) return null
+  if (!request.body) return ""
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > max) {
+      await reader.cancel().catch(() => undefined)
+      return null
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString("utf8")
+}
+
+/** Lee y parsea el JSON del envío. Un cuerpo que supera `maxBytes` se contesta 413 sin parsearlo. */
+export async function readJsonBody(
+  request: Request,
+  options: { maxBytes?: number } = {},
+): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
+  const max = options.maxBytes ?? SYNC_JSON_MAX_BYTES
+  const text = await readBoundedText(request, max)
+  if (text === null) return { ok: false, response: payloadTooLargeResponse(`El envío pesa más de ${Math.round(max / 1024)} KB.`) }
   try {
-    return { ok: true, body: await request.json() }
+    return { ok: true, body: JSON.parse(text) }
   } catch {
     return { ok: false, response: invalidResponse("El cuerpo del envío no es JSON válido.") }
   }

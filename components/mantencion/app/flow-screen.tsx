@@ -76,7 +76,15 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
   const discardAndExit = async () => {
     finished.current = true
     saver.cancel()
-    await discardDraft(draft).catch(() => {})
+    try {
+      await discardDraft(draft)
+    } catch {
+      // Antes el error se tragaba y la pantalla salía como si nada: fotos sin liberar o un borrador
+      // sin borrar quedaban sin ninguna señal (TRV-9). Ahora se queda aquí y se puede reintentar.
+      finished.current = false
+      setNotice("No pudimos descartar el registro en este teléfono. Inténtalo de nuevo.")
+      return
+    }
     onExit()
   }
   /** «Guardar y salir»: deja el borrador guardado y vuelve al inicio, que lo ofrece para seguir. */

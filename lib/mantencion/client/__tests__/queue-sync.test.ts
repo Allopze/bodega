@@ -289,7 +289,8 @@ describe("cola de envío", () => {
     const calls: string[] = []
     const fetchImpl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       calls.push(`${init?.method} ${String(url)}`)
-      return new Response(null, { status: 200 })
+      // El servidor confirma con su cuerpo (`ok: true`). Un 200 sin cuerpo ya no cuenta como envío (APP-6).
+      return json(200, { ok: true, id: UUID(51), receivedAt: "2026-10-29T10:00:01.000Z", duplicate: false })
     })
     const report = await runSync({ fetchImpl: fetchImpl as unknown as typeof fetch, skipCatalogRefresh: true })
     expect(calls).toContain("POST /api/mantencion/sync/taller")

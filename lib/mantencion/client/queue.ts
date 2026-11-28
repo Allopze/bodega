@@ -195,9 +195,17 @@ export async function discardRejectedNote(id: string): Promise<void> {
   emit("queue")
 }
 
-/** Falla pasajera (red, 408, 429, 5xx): vuelve a `pending` con su espera. */
+/** Falla pasajera (408, 429, 5xx): vuelve a `pending` con su espera. */
 export async function markRetry(id: string, message: string, nextAttemptAt: number): Promise<void> {
   await updateItem(id, (item) => ({ ...item, status: "pending", lastError: message, nextAttemptAt }))
+}
+
+/**
+ * Sin señal: vuelve a `pending` SIN contar el intento que acaba de fallar. El servidor no vio nada,
+ * así que un wifi sin salida no debe alargar la espera del envío hasta 15 minutos (APP4-3).
+ */
+export async function markNetworkRetry(id: string, message: string, nextAttemptAt: number): Promise<void> {
+  await updateItem(id, (item) => ({ ...item, status: "pending", lastError: message, nextAttemptAt, attempts: Math.max(0, item.attempts - 1) }))
 }
 
 /** La credencial del autor ya no sirve: todo lo suyo sin enviar espera a que entre de nuevo. */

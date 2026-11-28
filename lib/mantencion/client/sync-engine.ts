@@ -4,7 +4,8 @@ import { refreshCatalog } from "./catalog-sync"
 import { emit } from "./events"
 import { getPhotos, resetUploaded, setPhotoUploaded } from "./photo-store"
 import {
-  backoffMs, claimForSending, listQueue, markAuthorNeedsLogin, markRecordSent, markRejected, markRetry, markSimpleSent, pruneSent,
+  BACKOFF_BASE_MS, backoffMs, claimForSending, listQueue, markAuthorNeedsLogin, markNetworkRetry, markRecordSent, markRejected, markRetry,
+  markSimpleSent, pruneSent,
 } from "./queue"
 import { waitsForDependency } from "./queue-order"
 import { reportReachable } from "./signal"
@@ -41,20 +42,34 @@ export interface SyncReport {
   nextAttemptAt: number | null
   /** Otra sincronización ya estaba corriendo. */
   busy: boolean
+  /** Si la pasada reventó (un error local, no del servidor): qué pasó. La pasada se reprograma (APP-10). */
+  error?: string
 }
 
 type Outcome = "sent" | "rejected" | "retry" | "auth" | "network"
 
 const EMPTY: SyncReport = { sent: 0, rejected: 0, retried: 0, needsLogin: [], nextAttemptAt: null, busy: false }
 
+/** Espera antes de reintentar una pasada que reventó. Más que el backoff de un elemento: el fallo no es de red. */
+export const FAILED_PASS_RETRY_MS = 30_000
+
 let running: Promise<SyncReport> | null = null
 
 export function runSync(deps: SyncDeps = {}): Promise<SyncReport> {
   if (running) return running
   running = withCrossTabLock(() => syncPass(deps))
-    .catch((): SyncReport => ({ ...EMPTY }))
+    .catch((cause: unknown): SyncReport => failedPass(cause))
     .finally(() => { running = null; emit("queue") })
   return running
+}
+
+/**
+ * Una pasada que reventó no se traga: el informe dice qué pasó y programa el próximo intento. Antes devolvía
+ * un informe vacío sin `nextAttemptAt`, y la pasada fallida no quedaba registrada ni reprogramada (APP-10).
+ */
+function failedPass(cause: unknown): SyncReport {
+  const message = cause instanceof Error && cause.message ? cause.message : "La sincronización falló."
+  return { ...EMPTY, needsLogin: [], error: message, nextAttemptAt: Date.now() + FAILED_PASS_RETRY_MS }
 }
 
 async function withCrossTabLock(work: () => Promise<SyncReport>): Promise<SyncReport> {
@@ -76,19 +91,20 @@ function retryDelay(item: QueueItem, failure: ApiFailure | null, now: number): n
 
 async function settleFailure(item: QueueItem, failure: ApiFailure, account: DeviceAccount, now: number): Promise<Outcome> {
   if (failure.kind === "forbidden") {
-    // Falta un permiso de la cuenta, no venció la sesión: volver a entrar falla igual.
-    // Un registro se muestra «Por corregir» con el motivo del servidor (y se puede
-    // descartar); lo que no tiene pantalla de rechazo (taller, OT, respuesta) espera
-    // como cuando la credencial no sirve, para no perderlo en silencio. Una nota de pedido sí
-    // se rechaza a la vista: «Entendido» en la OT, con el motivo, en vez de esperar sin que nadie sepa por qué.
-    if (item.type === "record" || item.type === "parts_note") {
-      await markRejected(item.id, failureMessage(failure), null)
-      return "rejected"
-    }
-    await markAuthorNeedsLogin(account.userId)
-    return "auth"
+    // Falta un permiso de la cuenta, no venció la sesión: volver a entrar falla igual. Antes, lo que no era
+    // registro ni nota de pedido esperaba a «entrar de nuevo», y al entrar volvía a dar el mismo 403 (APP-4,
+    // informe 26-11). Ahora todo se rechaza a la vista con el motivo del servidor, y se puede descartar.
+    await markRejected(item.id, failureMessage(failure), null)
+    return "rejected"
   }
   if (failure.kind === "auth") {
+    // Si otra pestaña o la renovación cambió la credencial durante la pasada, el 401 es de la vieja: la nueva
+    // sigue sirviendo y el elemento se reintenta ya con ella (APPN-7).
+    const current = await getAccount(account.userId)
+    if (current && current.token !== account.token) {
+      await markRetry(item.id, failureMessage(failure), now + 1_000)
+      return "retry"
+    }
     await markAccountNeedsLogin(account.userId)
     await markAuthorNeedsLogin(account.userId)
     return "auth"
@@ -98,8 +114,13 @@ async function settleFailure(item: QueueItem, failure: ApiFailure, account: Devi
     return "rejected"
   }
   reportReachable(!failure.network)
+  if (failure.network) {
+    // Sin señal no hay veredicto del servidor: no cuenta como intento y espera el tiempo corto de siempre (APP4-3).
+    await markNetworkRetry(item.id, failureMessage(failure), now + BACKOFF_BASE_MS)
+    return "network"
+  }
   await markRetry(item.id, failureMessage(failure), retryDelay(item, failure, now))
-  return failure.network ? "network" : "retry"
+  return "retry"
 }
 
 async function uploadMissingPhotos(item: QueueRecordItem, account: DeviceAccount, deps: SyncDeps): Promise<ApiFailure | "missing" | null> {

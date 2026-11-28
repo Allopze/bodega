@@ -137,4 +137,26 @@ describe("arranque de la app: qué cuenta queda activa", () => {
     expect(result.pinSetupFor).toBeNull()
     expect((await getAccount("u-1"))?.pin).not.toBeNull()
   })
+
+  it("APP-1: volver a entrar con la propia contraseña tras cambiar de cuenta por PIN deja activa la de la sesión", async () => {
+    await open({ sessionUser: { ...user("u-1"), issuedAt: 1_000 }, register: registers("u-1") })
+    await setPin("u-1", "1111")
+    await saveAccount(account("u-2"))
+    await setPin("u-2", "2222")
+    await setActiveAccount("u-2") // trabajó como u-2 con el PIN, sin pasar por el login
+    // La sesión de u-1 venció y u-1 volvió a entrar con su contraseña: misma cuenta, otra hora de emisión.
+    const again = await open({ sessionUser: { ...user("u-1"), issuedAt: 9_000 }, register: registers("u-1") })
+    expect(again.activeUserId).toBe("u-1")
+    expect(await getActiveAccountId()).toBe("u-1")
+  })
+
+  it("APP-1: una recarga con la misma sesión (misma hora de emisión) sigue con la cuenta del PIN", async () => {
+    await open({ sessionUser: { ...user("u-1"), issuedAt: 1_000 }, register: registers("u-1") })
+    await setPin("u-1", "1111")
+    await saveAccount(account("u-2"))
+    await setPin("u-2", "2222")
+    await setActiveAccount("u-2")
+    const again = await open({ sessionUser: { ...user("u-1"), issuedAt: 1_000 }, register: registers("u-1") })
+    expect(again.activeUserId).toBe("u-2")
+  })
 })
