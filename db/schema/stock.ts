@@ -1,17 +1,25 @@
 import { sql } from "drizzle-orm"
-import { pgTable, text, real, timestamp, index, uniqueIndex, check } from "drizzle-orm/pg-core"
+import { pgTable, text, real, numeric, timestamp, index, uniqueIndex, check } from "drizzle-orm/pg-core"
 import { relations } from "drizzle-orm"
 import { users } from "./users"
 import { worksites } from "./worksites"
 import { products } from "./products"
 import { deliveryItems } from "./receiving"
 
+/**
+ * Cantidad de stock en centésimas (ADR 0001, NP-2). Antes `real` (float4): no distingue
+ * centésimas por encima de 131.072 unidades y, mezclado con un double, daba 0,699999988
+ * por 0,7. `mode: "number"` (como en facturación) deja el valor como número en drizzle;
+ * el motor compara en centésimas (`lib/stock/quantity.ts`).
+ */
+const stockQuantity = (name: string) => numeric(name, { precision: 12, scale: 2, mode: "number" })
+
 /* ── Worksite Stock (Stock por Faena) ──────────────────────────────────── */
 export const worksiteStock = pgTable("worksite_stock", {
   id:               text("id").primaryKey(),
   worksiteId:       text("worksite_id").notNull().references(() => worksites.id, { onDelete: "cascade" }),
   productId:        text("product_id").notNull().references(() => products.id),
-  quantity:         real("quantity").notNull().default(0),
+  quantity:         stockQuantity("quantity").notNull().default(0),
   // Retirado el 2026-10-02 junto con las alertas de quiebre: ya nada lo lee ni
   // lo escribe. La columna se conserva para no perder los umbrales que había
   // cargados en producción; borrarla exige una migración DROP deliberada.
@@ -31,11 +39,11 @@ export const inventoryMovements = pgTable("inventory_movements", {
   worksiteId:     text("worksite_id").notNull().references(() => worksites.id),
   productId:      text("product_id").notNull().references(() => products.id),
   type:           text("type").notNull(),
-  quantity:       real("quantity").notNull(),
+  quantity:       stockQuantity("quantity").notNull(),
   referenceType:  text("reference_type"),
   referenceId:    text("reference_id"),
-  stockBefore:    real("stock_before").notNull().default(0),
-  stockAfter:     real("stock_after").notNull().default(0),
+  stockBefore:    stockQuantity("stock_before").notNull().default(0),
+  stockAfter:     stockQuantity("stock_after").notNull().default(0),
   performedBy:    text("performed_by").notNull().references(() => users.id),
   performedAt:    timestamp("performed_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   reason:         text("reason"),
@@ -68,7 +76,7 @@ export const stockAdjustments = pgTable("stock_adjustments", {
   // folio (DES en vez de AJU). Una tabla gemela habria duplicado servicio,
   // relations y pantalla para cero columnas propias.
   kind:        text("kind").notNull().default("ajuste"),
-  quantity:    real("quantity").notNull(),
+  quantity:    stockQuantity("quantity").notNull(),
   reason:      text("reason").notNull(),
   notes:       text("notes"),
   createdBy:   text("created_by").notNull().references(() => users.id),
@@ -88,7 +96,7 @@ export const stockReturns = pgTable("stock_returns", {
   // New returns always originate in a specific delivery line. Nullable keeps
   // the migration compatible with any historical, unlinked return documents.
   deliveryItemId: text("delivery_item_id").references(() => deliveryItems.id),
-  quantity:    real("quantity").notNull(),
+  quantity:    stockQuantity("quantity").notNull(),
   reason:      text("reason").notNull(),
   notes:       text("notes"),
   createdBy:   text("created_by").notNull().references(() => users.id),
@@ -119,9 +127,9 @@ export const physicalInventoryCountItems = pgTable("physical_inventory_count_ite
   id:               text("id").primaryKey(),
   countId:          text("count_id").notNull().references(() => physicalInventoryCounts.id, { onDelete: "cascade" }),
   productId:        text("product_id").notNull().references(() => products.id),
-  expectedQuantity: real("expected_quantity").notNull().default(0),
-  countedQuantity:  real("counted_quantity").notNull().default(0),
-  difference:       real("difference").notNull().default(0),
+  expectedQuantity: stockQuantity("expected_quantity").notNull().default(0),
+  countedQuantity:  stockQuantity("counted_quantity").notNull().default(0),
+  difference:       stockQuantity("difference").notNull().default(0),
   notes:            text("notes"),
 }, (table) => [
   uniqueIndex("physical_inventory_count_items_unique").on(table.countId, table.productId),

@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { and, eq } from "drizzle-orm"
-import { beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB, Tx } from "@/db"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
@@ -31,6 +31,7 @@ vi.mock("server-only", () => ({}))
 
 const parts = await import("@/lib/services/mantencion/parts")
 const { applyMovementTx } = await import("@/lib/services/stock-movement")
+const reservations = await import("@/lib/services/stock-reservations")
 
 const SNAPSHOT = { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" as const }
 const OT = { a: "ot-np-a", b: "ot-np-b", closed: "ot-np-closed" } as const
@@ -327,5 +328,102 @@ describe("catálogo de repuestos con stock", () => {
     await expect(setSparePartActive(P.filter, false, IDS.jefe)).rejects.toThrow("Filtro de aceite")
     const [row] = await testDb.select({ isActive: schema.products.isActive }).from(schema.products).where(eq(schema.products.id, P.filter))
     expect(row?.isActive).toBe(true)
+  })
+})
+
+describe("ajuste contra una reserva que se libera a mitad de la operación (ADR 0001, NP-4)", () => {
+  const RACE = "p-np-race"
+  beforeAll(async () => {
+    const now = new Date().toISOString()
+    await testDb.insert(schema.products).values({
+      id: RACE, sku: "REP-NP-9", name: "Junta", categoryId: "cat-np", unitOfMeasure: "unidad", isSparePart: true, partNumber: "JU-9", isActive: true, createdAt: now, updatedAt: now,
+    })
+  })
+
+  it("la guarda del ajuste lee las reservas bloqueadas y no rebaja una que ya no está activa", async () => {
+    await ingress(RACE, 5)
+    const allocation = await reserve(OT.a, RACE, 5)
+    const cutAttempt = testDb.transaction(async (raw) => {
+      const tx = raw as unknown as Tx
+      await parts.lockForStockTx(tx, { workOrderIds: [OT.a], worksiteId: IDS.wsBio, productIds: [RACE] })
+      await reservations.guardSparePartEgressTx(tx, {
+        worksiteId: IDS.wsBio, productId: RACE, type: "ajuste", quantity: -3, performedBy: IDS.jefe, reason: "Conteo físico",
+        // Simula que la OT se cierra entre la lectura de la reserva y su rebaja: la reserva deja de estar activa.
+        planCut: async (inner, input) => {
+          await inner.update(schema.mantPartsAllocations)
+            .set({ status: "liberada", releasedQuantity: 5, releasedAt: new Date().toISOString(), releasedByUserId: IDS.jefe, releaseReason: "OT cerrada" })
+            .where(eq(schema.mantPartsAllocations.id, allocation!.allocationId))
+          return [{ noteItemId: null, quantity: input.quantity }]
+        },
+      })
+    })
+    await expect(cutAttempt).rejects.toThrow(/cambió mientras se ajustaba el stock/)
+    // Nada quedó a medias: la reserva sigue como estaba y no hay fila de origen «ajuste».
+    const [row] = await testDb.select().from(schema.mantPartsAllocations).where(eq(schema.mantPartsAllocations.id, allocation!.allocationId))
+    expect(row!.status).toBe("activa")
+    expect(Number(row!.quantity)).toBe(5)
+    const sources = await testDb.select().from(schema.mantPartsAllocationSources)
+      .where(and(eq(schema.mantPartsAllocationSources.allocationId, allocation!.allocationId), eq(schema.mantPartsAllocationSources.source, "ajuste")))
+    expect(sources).toHaveLength(0)
+  })
+
+  it("la lectura de reservas para la guarda toma sólo sus filas (FOR UPDATE OF) y no bloquea la OT", () => {
+    const locked = reservations.activeReservationsQuery(testDb as unknown as Tx, IDS.wsBio, RACE, { lock: true }).toSQL().sql
+    expect(locked).toMatch(/for update of "mant_parts_allocations"/i)
+    const plain = reservations.activeReservationsQuery(testDb as unknown as Tx, IDS.wsBio, RACE).toSQL().sql
+    expect(plain).not.toMatch(/for update/i)
+  })
+})
+
+describe("consumo: un fallo de la base no se muestra como SQL y un bloqueo se reintenta (ADR 0001, NP-7)", () => {
+  const RACE = "p-np-race"
+  const GENERIC = "No se pudo descontar en la bodega por un error de la base de datos. Quedó pendiente de conciliar."
+  beforeAll(async () => {
+    await pg.exec(`
+      CREATE TABLE IF NOT EXISTS np7_fault (mode text NOT NULL);
+      INSERT INTO np7_fault (mode) VALUES ('off');
+      CREATE SEQUENCE IF NOT EXISTS np7_fault_seq;
+      CREATE OR REPLACE FUNCTION np7_fault_stock() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.product_id = 'p-np-race' AND (SELECT mode FROM np7_fault) = 'deadlock_once' AND nextval('np7_fault_seq') = 1 THEN
+          RAISE EXCEPTION 'deadlock detectado (simulado)' USING ERRCODE = '40P01';
+        END IF;
+        IF NEW.product_id = 'p-np-race' AND (SELECT mode FROM np7_fault) = 'boom' THEN
+          RAISE EXCEPTION 'fallo simulado de la base' USING ERRCODE = '22000';
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER np7_fault_stock BEFORE UPDATE ON worksite_stock FOR EACH ROW EXECUTE FUNCTION np7_fault_stock();
+    `)
+  })
+  afterEach(async () => {
+    await pg.exec("UPDATE np7_fault SET mode = 'off'")
+  })
+
+  it("un 40P01 en el descuento se reintenta y el registro queda descontado una sola vez", async () => {
+    await ingress(RACE, 2)
+    const allocation = await reserve(OT.a, RACE, 2)
+    const recordId = await insertRecord(OT.a, IDS.truckBio)
+    await pg.exec("UPDATE np7_fault SET mode = 'deadlock_once'; ALTER SEQUENCE np7_fault_seq RESTART WITH 1")
+    const before = await stockOf(RACE)
+
+    const outcome = await consumeLine({ recordId, workOrderId: OT.a, productId: RACE, quantity: 1, allocationId: allocation!.allocationId })
+
+    expect(outcome.status).toBe("descontado")
+    expect(await stockOf(RACE)).toBe(before - 1)
+  })
+
+  it("un error ordinario de la base queda pendiente con un texto genérico, sin SQL ni parámetros", async () => {
+    await ingress(RACE, 2)
+    const allocation = await reserve(OT.a, RACE, 2)
+    const recordId = await insertRecord(OT.a, IDS.truckBio)
+    await pg.exec("UPDATE np7_fault SET mode = 'boom'")
+    const before = await stockOf(RACE)
+
+    const outcome = await consumeLine({ recordId, workOrderId: OT.a, productId: RACE, quantity: 1, allocationId: allocation!.allocationId })
+
+    expect(outcome).toMatchObject({ status: "pendiente_conciliar", note: GENERIC })
+    expect(JSON.stringify(outcome)).not.toMatch(/Failed query|params|worksite_stock|update /i)
+    expect(await stockOf(RACE)).toBe(before)
   })
 })

@@ -1,6 +1,6 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm"
 import type { Tx } from "@/db"
-import { mantPartsAllocationSources, mantPartsNoteItems, mantPartsNotes, mantWorkOrders } from "@/db/schema"
+import { mantPartsAllocationSources, mantPartsNoteItems, mantPartsNotes, mantWorkOrderEvents, mantWorkOrders } from "@/db/schema"
 import { roundQty, toCents } from "@/lib/services/stock-reservations"
 import { autoRejectionReason, autoRejectionTrail, rejectLineTx, workOrderEndOf } from "./line-rejection"
 import { splitLineRemainderTx } from "./line-split"
@@ -222,6 +222,30 @@ const CAUSE_TEXT = {
  * NP y deja el evento de la OT y la auditoría de la NP por línea. Llamar DESPUÉS de escribir la rebaja de la reserva.
  * Todas las líneas del plan son de la misma OT (una reserva es de una OT).
  */
+/**
+ * Repuesto que pidió el mecánico para cada línea (NP-8, D16), leído del rastro de su primera resolución desde stock: el
+ * evento `parts_note_resolved` lleva `requestedProductId` (desde NP-8) o, en eventos anteriores, `previousProductId`
+ * cuando jefatura lo cambió. Sólo cuenta el primer evento de la línea que trae cualquiera de las dos claves. Una línea
+ * sin ninguno no aparece en el mapa: quien llama usa el repuesto que tiene.
+ */
+export async function requestedProductsTx(tx: Tx, itemIds: readonly string[]): Promise<Map<string, string | null>> {
+  const found = new Map<string, string | null>()
+  if (itemIds.length === 0) return found
+  const itemOf = sql<string>`${mantWorkOrderEvents.changeSet}->>'itemId'`
+  const rows = await tx
+    .select({ itemId: itemOf, changeSet: mantWorkOrderEvents.changeSet })
+    .from(mantWorkOrderEvents)
+    .where(and(eq(mantWorkOrderEvents.type, "parts_note_resolved"), inArray(itemOf, [...new Set(itemIds)])))
+    .orderBy(asc(mantWorkOrderEvents.createdAt), asc(mantWorkOrderEvents.id))
+  for (const row of rows) {
+    if (found.has(row.itemId)) continue
+    const change = (row.changeSet ?? {}) as { requestedProductId?: unknown; previousProductId?: unknown }
+    if ("requestedProductId" in change) found.set(row.itemId, typeof change.requestedProductId === "string" ? change.requestedProductId : null)
+    else if (typeof change.previousProductId === "string") found.set(row.itemId, change.previousProductId)
+  }
+  return found
+}
+
 export async function returnReleasedLinesTx(tx: Tx, input: {
   plan: ReleasePlan
   /** La reserva que perdió lo que se devuelve; `null` si no se sabe cuál. */
@@ -240,7 +264,10 @@ export async function returnReleasedLinesTx(tx: Tx, input: {
 
   const returned: ReturnedNoteLine[] = []
   const touched = new Set<string>()
+  // NP-8: una línea que vuelve a pendiente, o la parte que se parte de ella, vuelve al repuesto que pidió el mecánico.
+  const requestedByItem = await requestedProductsTx(tx, input.plan.lines.map(({ line }) => line.itemId))
   for (const { line, held, share } of input.plan.lines) {
+    const requestedProductId = requestedByItem.has(line.itemId) ? requestedByItem.get(line.itemId)! : line.productId
     const keep = roundQty(line.quantity - share)
     const wholeLine = toCents(roundQty(held - share)) <= 0 || toCents(keep) <= 0
     const base = { itemId: line.itemId, noteId: line.noteId, code: line.code, noteWorksiteId: line.noteWorksiteId, workOrderId: line.workOrderId }
@@ -255,7 +282,7 @@ export async function returnReleasedLinesTx(tx: Tx, input: {
         })
       } else {
         await tx.update(mantPartsNoteItems).set({
-          resolution: "pendiente", resolutionReason: null, resolvedByUserId: null, resolvedAt: null,
+          resolution: "pendiente", resolutionReason: null, resolvedByUserId: null, resolvedAt: null, productId: requestedProductId,
         }).where(and(eq(mantPartsNoteItems.id, line.itemId), eq(mantPartsNoteItems.resolution, "desde_stock")))
         await writeTrail(tx, {
           workOrderId: line.workOrderId, worksiteId: line.noteWorksiteId, noteId: line.noteId, code: line.code,
@@ -275,7 +302,7 @@ export async function returnReleasedLinesTx(tx: Tx, input: {
     }
 
     // La línea conserva parte de lo reservado: esa parte queda resuelta y lo liberado pasa a una línea pendiente nueva.
-    const split = await splitLineRemainderTx(tx, { itemId: line.itemId, keepQuantity: keep, remainderProductId: line.productId })
+    const split = await splitLineRemainderTx(tx, { itemId: line.itemId, keepQuantity: keep, remainderProductId: requestedProductId })
     if (end) {
       await rejectLineTx(tx, { ...base, itemId: split.remainderItemId, resolution: "pendiente" }, {
         reason: autoRejectionReason(end), actor: input.actor,

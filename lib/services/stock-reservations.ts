@@ -12,25 +12,17 @@
  *  - reservado    = Σ restante de las reservas activas de (faena, producto).
  *  - libre        = max(0, stock − reservado).
  *
- * Las cantidades se comparan en centésimas: `worksite_stock.quantity` es `real`
- * (float4) y su resolución (~6e-5 cerca de 1000) queda sobre el `1e-9` que usa el
- * resto del repo.
+ * Las cantidades se comparan en centésimas (`lib/stock/quantity.ts`): `worksite_stock.quantity`
+ * es `numeric(12,2)` desde el ADR 0001 (NP-2), así que su valor es exacto a la centésima.
  */
 
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import type { Tx } from "@/db"
 import { mantPartsAllocations, mantPartsAllocationSources, mantRecordParts, mantWorkOrders, worksiteStock } from "@/db/schema"
 import { nanoid } from "@/lib/id"
+import { roundQty, toCents } from "@/lib/stock/quantity"
 
-/** Cantidad en centésimas enteras, para comparar sin deriva de punto flotante. */
-export function toCents(quantity: number): number {
-  return Math.round(quantity * 100)
-}
-
-/** Redondea a centésimas (la escala de `numeric(10,2)`). */
-export function roundQty(quantity: number): number {
-  return toCents(quantity) / 100
-}
+export { roundQty, toCents } from "@/lib/stock/quantity"
 
 /** Consumido de una reserva: subconsulta correlacionada con `mant_parts_allocations`. */
 export const consumedSql = sql<number>`coalesce((
@@ -52,9 +44,12 @@ export type ActiveReservation = {
   createdAt: string
 }
 
-/** Reservas activas de (faena, producto) con su restante, de la más nueva a la más vieja. */
-export async function activeReservationsTx(tx: Tx, worksiteId: string, productId: string): Promise<ActiveReservation[]> {
-  const rows = await tx
+/**
+ * Consulta de las reservas activas de (faena, producto). Con `lock`, `FOR UPDATE OF mant_parts_allocations`: bloquea
+ * sólo sus filas y no la OT (el `innerJoin` no debe tomar `FOR UPDATE` sobre la OT, que va antes que el stock).
+ */
+export function activeReservationsQuery(tx: Pick<Tx, "select">, worksiteId: string, productId: string, options: { lock?: boolean } = {}) {
+  const query = tx
     .select({
       allocationId: mantPartsAllocations.id,
       workOrderId: mantPartsAllocations.workOrderId,
@@ -71,6 +66,17 @@ export async function activeReservationsTx(tx: Tx, worksiteId: string, productId
       eq(mantPartsAllocations.productId, productId),
     ))
     .orderBy(desc(mantPartsAllocations.createdAt), desc(mantPartsAllocations.id))
+  return options.lock ? query.for("update", { of: mantPartsAllocations }) : query
+}
+
+/** Reservas activas de (faena, producto) con su restante, de la más nueva a la más vieja. */
+export async function activeReservationsTx(
+  tx: Tx,
+  worksiteId: string,
+  productId: string,
+  options: { lock?: boolean } = {},
+): Promise<ActiveReservation[]> {
+  const rows = await activeReservationsQuery(tx, worksiteId, productId, options)
   return rows.map((row) => ({ ...row, quantity: Number(row.quantity), remaining: roundQty(Number(row.remaining)) }))
 }
 
@@ -155,7 +161,9 @@ export async function guardSparePartEgressTx(tx: Tx, input: {
   const requested = input.type === "egreso_desecho" ? Math.abs(input.quantity) : -input.quantity
   const deduct = input.type === "egreso_desecho" ? Math.min(requested, Math.max(current, 0)) : requested
   const after = roundQty(current - deduct)
-  const reservations = await activeReservationsTx(tx, input.worksiteId, input.productId)
+  // NP-4: las reservas se leen bloqueadas (FOR UPDATE, sólo sus filas). Una liberación de la OT que quiera cerrarse
+  // espera a este ajuste, o el ajuste ve la reserva ya liberada y no la cuenta.
+  const reservations = await activeReservationsTx(tx, input.worksiteId, input.productId, { lock: true })
   const reserved = roundQty(reservations.reduce((sum, row) => sum + row.remaining, 0))
   if (toCents(after) >= toCents(reserved)) return
 
@@ -176,9 +184,14 @@ export async function guardSparePartEgressTx(tx: Tx, input: {
     const shares = input.planCut
       ? await input.planCut(tx, { allocationId: row.allocationId, workOrderId: row.workOrderId, quantity: cut })
       : [{ noteItemId: null, quantity: cut }]
-    await tx.update(mantPartsAllocations)
+    // NP-4: sólo se rebaja una reserva que sigue activa. Si no afectó ninguna fila, el ajuste aborta entero.
+    const rebased = await tx.update(mantPartsAllocations)
       .set({ quantity: sql`${mantPartsAllocations.quantity} - ${cut}`, updatedAt: new Date().toISOString() })
-      .where(eq(mantPartsAllocations.id, row.allocationId))
+      .where(and(eq(mantPartsAllocations.id, row.allocationId), eq(mantPartsAllocations.status, "activa")))
+      .returning({ id: mantPartsAllocations.id })
+    if (rebased.length !== 1) {
+      throw new Error("La reserva de la OT cambió mientras se ajustaba el stock: reintenta el ajuste.")
+    }
     for (const share of shares) {
       await tx.insert(mantPartsAllocationSources).values({
         id: nanoid(),

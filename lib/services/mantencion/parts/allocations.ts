@@ -12,8 +12,15 @@
  *
  * La fila (faena, producto) de `worksite_stock` es el mutex de las reservas de ese
  * par: ninguna reserva se lee para decidir ni se escribe sin tenerla bloqueada
- * (`lockForStockTx`), salvo la liberación al cerrar la OT, que sólo agranda lo
- * libre y ya corre con la OT bloqueada `FOR UPDATE`.
+ * (`lockForStockTx`). Dos caminos no la toman y se serializan por la fila de la
+ * reserva en vez de por la de stock (ADR 0001, NP-4):
+ *   - la liberación al cerrar o anular la OT (`releaseWorkOrderAllocationsTx`): bloquea
+ *     la OT `FOR UPDATE` y sus reservas `FOR UPDATE`, y las pasa a `liberada`;
+ *   - el ajuste de inventario (`guardSparePartEgressTx`): lee las reservas `FOR UPDATE`
+ *     (sólo sus filas) y rebaja únicamente las que siguen `activa`; si ninguna fila
+ *     cambia, aborta el ajuste.
+ * Las filas de stock de varios productos se ordenan con `lib/stock/lock-order.ts`
+ * (`COLLATE "C"` en SQL, unidades de código en JS), nunca con la collation de la base.
  *
  * Después del stock vienen las líneas de nota de pedido y, la última de todas, la fila
  * de cada NP (`parts-notes/*`). Lo que no puede tomar la OT ni las líneas después del
@@ -31,6 +38,7 @@ import { nanoid } from "@/lib/id"
 import { recordAudit } from "@/lib/audit"
 import { OT_OPEN_STATUSES } from "@/lib/mantencion/work-order-states"
 import { activeReservationsTx, remainingSql, roundQty, toCents } from "@/lib/services/stock-reservations"
+import { lockKeyOrder, sortLockKeys } from "@/lib/stock/lock-order"
 import { recalcNoteStatusOfLineTx } from "../parts-notes/status"
 import type { AllocationShrinkSource, AllocationSource } from "./types"
 
@@ -82,7 +90,7 @@ export async function lockForStockTx(tx: Tx, input: {
     .limit(1)
 
   const stock = new Map<string, number>()
-  const productIds = [...new Set(input.productIds)].sort()
+  const productIds = sortLockKeys(input.productIds)
   if (worksite && productIds.length > 0) {
     if (worksite.isActive) {
       const now = new Date().toISOString()
@@ -94,7 +102,7 @@ export async function lockForStockTx(tx: Tx, input: {
       .select({ productId: worksiteStock.productId, quantity: worksiteStock.quantity })
       .from(worksiteStock)
       .where(and(eq(worksiteStock.worksiteId, input.worksiteId), inArray(worksiteStock.productId, productIds)))
-      .orderBy(asc(worksiteStock.productId))
+      .orderBy(lockKeyOrder(worksiteStock.productId))
       .for("update")
     for (const row of rows) stock.set(row.productId, roundQty(Number(row.quantity)))
   }

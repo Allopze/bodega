@@ -23,6 +23,14 @@ beforeEach(() => vi.clearAllMocks())
 afterEach(cleanup)
 
 describe("pestaña «Por conciliar»", () => {
+  it("no dice «No alcanza para lo declarado» cuando lo libre no cubre lo declarado: la OT puede tener su reserva (NP-13)", () => {
+    render(<ConciliationList rows={[pendingRow({ quantity: 2, freeNow: 0 })]} />)
+    const row = table().getAllByRole("row")[1]!
+    expect(within(row).getByText("0 libres ahora")).toBeTruthy()
+    expect(row.textContent).not.toContain("No alcanza")
+    expect(within(row).getByRole("button", { name: /Descontar ahora/ })).toBeTruthy()
+  })
+
   it("lista el registro, la OT, la faena, el repuesto, la cantidad, lo libre ahora y la nota", () => {
     render(<ConciliationList rows={[pendingRow()]} />)
     expect(table().getAllByRole("columnheader").map((header) => header.textContent)).toEqual([

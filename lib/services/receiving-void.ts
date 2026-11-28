@@ -45,6 +45,7 @@ import {
   worksiteStock,
 } from "@/db/schema"
 import { recordAudit, recordStatusChange } from "@/lib/audit"
+import { fromCents, toCents } from "@/lib/stock/quantity"
 import { isValidReason, reasonRequiredMessage } from "@/lib/validation/reason-thresholds"
 import { applyMovementTx } from "./stock"
 import { lockForStockTx, shrinkAllocationsForSourceTx } from "./mantencion/parts"
@@ -183,7 +184,7 @@ export async function voidReceipt(
           eq(inventoryMovements.referenceId, receipt.id),
           inArray(inventoryMovements.productId, spareProductIds),
         ))
-      for (const row of ingresses) ingressedByProduct.set(row.productId, (ingressedByProduct.get(row.productId) ?? 0) + Number(row.quantity))
+      for (const row of ingresses) ingressedByProduct.set(row.productId, (ingressedByProduct.get(row.productId) ?? 0) + toCents(row.quantity))
       const reservedFor = await tx
         .select({ workOrderId: mantPartsAllocations.workOrderId })
         .from(mantPartsAllocationSources)
@@ -228,10 +229,12 @@ export async function voidReceipt(
           actorUserId: input.voidedBy,
           reason: `Anulación de la recepción ${receipt.code}: ${reason}`,
         })
-        const ingressed = ingressedByProduct.get(orderItem.productId) ?? 0
-        revertQuantity = Math.min(line.quantityReceived, ingressed)
-        ingressedByProduct.set(orderItem.productId, ingressed - revertQuantity)
-        if (revertQuantity <= 0) continue
+        // Centésimas enteras: lo que la recepción ingresó (suma de movimientos) y lo que se anula se comparan exactos (NP-2).
+        const ingressedCents = ingressedByProduct.get(orderItem.productId) ?? 0
+        const revertCents = Math.min(toCents(line.quantityReceived), ingressedCents)
+        ingressedByProduct.set(orderItem.productId, ingressedCents - revertCents)
+        if (revertCents <= 0) continue
+        revertQuantity = fromCents(revertCents)
       }
 
       const [onHand] = await tx.select({ quantity: worksiteStock.quantity })
@@ -240,7 +243,7 @@ export async function voidReceipt(
           eq(worksiteStock.worksiteId, stockWorksiteId),
           eq(worksiteStock.productId, orderItem.productId),
         ))
-      if ((onHand?.quantity ?? 0) < revertQuantity) {
+      if (toCents(onHand?.quantity) < toCents(revertQuantity)) {
         throw new Error(
           `No se puede anular: de ${product?.name ?? "un producto"} quedan ${onHand?.quantity ?? 0} `
           + `y la recepción ingresó ${revertQuantity}. Lo recibido ya se movió; `
