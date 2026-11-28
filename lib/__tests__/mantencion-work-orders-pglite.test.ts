@@ -434,8 +434,15 @@ describe("ingreso a taller", () => {
     const id = await assigned(IDS.mecBio, { vehicleId: IDS.machineBio })
     const mecanico = await actorOf(IDS.mecBio)
     expect(refused(await transitions.startWorkOrder(mecanico, { workOrderId: id, entry: entry({ odometer: 400, hourmeter: null }) })).field).toBe("hourmeter")
-    ok(await transitions.startWorkOrder(mecanico, { workOrderId: id, entry: entry({ odometer: null, hourmeter: 1_250 }) }))
+    // 1.250 h frente a 900 h de la lectura inicial: es un salto de 350 h, que la jefatura debe confirmar (EQ-2).
+    const jump = refused(await transitions.startWorkOrder(mecanico, { workOrderId: id, entry: entry({ odometer: null, hourmeter: 1_250 }) }))
+    expect(jump).toMatchObject({ code: "invalid", field: "hourmeter" })
+    expect(jump.message).toContain("Confírmalo")
+    ok(await transitions.startWorkOrder(mecanico, { workOrderId: id, entry: entry({ odometer: null, hourmeter: 1_250 }), readingJumpConfirmed: true }))
     expect(await row(id)).toMatchObject({ entryOdometer: null, entryHourmeter: 1_250 })
+    expect((await eventsOf(id)).find((event) => event.type === "started")?.changeSet).toMatchObject({
+      readingJump: { delta: 350, confirmed: true, previous: { value: 900 } },
+    })
   })
 
   it("no pisa un `fuera_servicio` impuesto por otro módulo ni lo devuelve a operativo al terminar", async () => {
@@ -460,6 +467,85 @@ describe("ingreso a taller", () => {
     ok(await transitions.updateWorkOrderEntry(mecanico, { workOrderId: id, entry: entry({ estimatedDeliveryDate: newDate, odometer: 12_050, workshopManagerName: "Don Luis" }) }))
     expect(await row(id)).toMatchObject({ entryOdometer: 12_050, workshopManagerName: "Don Luis", estimatedDeliveryDate: newDate })
     expect((await eventsOf(id)).find((item) => item.type === "entry_updated")?.changeSet).toMatchObject({ after: { entryOdometer: 12_050 } })
+  })
+
+  it("EQ-2: la lectura de ingreso no puede ser menor que un registro firmado del equipo (alta) ni bajar de la lectura inicial al corregir", async () => {
+    // Un registro firmado de 12.010 km: un ingreso de 12.000 km es una lectura vieja que retrocede.
+    const first = await assigned(IDS.mecBio)
+    const mecanico = await actorOf(IDS.mecBio)
+    ok(await transitions.startWorkOrder(mecanico, { workOrderId: first, entry: entry({ odometer: 12_000 }) }))
+    await linkedCorrective(IDS.mecBio, first)
+    const second = await assigned(IDS.mecBio)
+    const back = refused(await transitions.startWorkOrder(mecanico, { workOrderId: second, entry: entry({ odometer: 12_000 }) }))
+    expect(back).toMatchObject({ code: "invalid", field: "odometer" })
+    expect(back.message).toContain("12.010 km")
+    expect((await row(second)).status).toBe("asignada")
+    // Al corregir el ingreso, la lectura tampoco puede quedar bajo la lectura inicial del equipo (10.000 km).
+    expect(refused(await transitions.updateWorkOrderEntry(mecanico, { workOrderId: first, entry: entry({ odometer: 9_500 }) })).field).toBe("odometer")
+  })
+
+  it("OT-4: corregir sólo la lectura no revalida el taller ni el conductor si no cambian, aunque el taller ya no esté activo", async () => {
+    const id = await assigned(IDS.mecBio)
+    const mecanico = await actorOf(IDS.mecBio)
+    ok(await transitions.startWorkOrder(mecanico, {
+      workOrderId: id, entry: entry({ workshopKind: "externo", workshopId: IDS.workshop, operatorDriverId: IDS.driver1, odometer: 12_000 }),
+    }))
+    await testDb.update(schema.mantWorkshops).set({ isActive: false }).where(eq(schema.mantWorkshops.id, IDS.workshop))
+    ok(await transitions.updateWorkOrderEntry(mecanico, {
+      workOrderId: id, entry: entry({ workshopKind: "externo", workshopId: IDS.workshop, operatorDriverId: IDS.driver1, odometer: 12_100 }),
+    }))
+    expect(await row(id)).toMatchObject({ entryOdometer: 12_100, workshopId: IDS.workshop, workshopName: "Maestranza Melo" })
+    // Cambiar el conductor sí se revalida: uno que ya no existe se rechaza.
+    expect(refused(await transitions.updateWorkOrderEntry(mecanico, {
+      workOrderId: id, entry: entry({ workshopKind: "externo", workshopId: IDS.workshop, operatorDriverId: "dr-ya-no-existe", odometer: 12_100 }),
+    })).field).toBe("operatorDriverId")
+  })
+})
+
+describe("tiempo en taller por tramos (OT-2)", () => {
+  it("tras un rechazo, las horas en taller suman sólo los tramos reales (ingreso → salida, y devolución → ahora), no el tiempo operando", async () => {
+    const { getVehicleWorkOrderMetrics } = await import("@/lib/services/mantencion/work-orders/metrics")
+    const HOUR = 3_600_000
+    const entryAt = new Date(Date.now() - 10 * HOUR)
+    const firstExit = new Date(Date.now() - 8 * HOUR)
+    const id = await assigned(IDS.mecBio)
+    const mecanico = await actorOf(IDS.mecBio)
+    ok(await transitions.startWorkOrder(mecanico, { workOrderId: id, entry: entry({ entryAt: entryAt.toISOString(), odometer: 12_000 }) }))
+    await markAll(id, IDS.mecBio)
+    await linkedCorrective(IDS.mecBio, id)
+    ok(await transitions.finishWorkOrder(mecanico, { workOrderId: id, exitAt: firstExit.toISOString(), note: null }))
+    // El equipo sale, opera y vuelve: el rechazo en la recepción lo devuelve a taller.
+    ok(await transitions.rejectWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, reason: "El equipo sigue con fuga de aceite" }))
+    const [rejection] = (await eventsOf(id)).filter((event) => event.type === "rejected")
+    const rejectedAt = new Date(rejection!.createdAt)
+    // La OT sigue en taller 3 horas después: ese tramo abierto cuenta hasta la hora que se pide.
+    const nowOption = new Date(Date.now() + 3 * HOUR)
+    const metrics = await getVehicleWorkOrderMetrics("all", {
+      vehicleIds: [IDS.truckBio], period: { from: todayInChile(entryAt), to: todayInChile(nowOption) }, now: nowOption,
+    })
+    const expected = (firstExit.getTime() - entryAt.getTime()) / HOUR + (nowOption.getTime() - rejectedAt.getTime()) / HOUR
+    expect(metrics.get(IDS.truckBio)?.workshopHoursInPeriod).toBeCloseTo(expected, 2)
+    // Contar ingreso → ahora daría unas 13 horas: el tramo que operó (entre la salida y el rechazo) no es taller.
+    expect(metrics.get(IDS.truckBio)?.workshopHoursInPeriod ?? 0).toBeLessThan(6)
+  })
+})
+
+describe("OT-3: el permiso de jefatura de otra faena no alcanza la OT (por el servicio real)", () => {
+  it("una jefatura de Cholguán no asigna, anula ni corrige una OT de Biodiversa; la de Biodiversa sí", async () => {
+    const id = await assigned(IDS.mecBio)
+    const version = (await row(id)).version
+    const jefeCho = { userId: "u-jefe-cho", name: "Jefa Cholguán", permissions: ["mant:ot:manage", "mant:ot:view_worksite"], worksiteIds: [IDS.wsCho], isGlobal: false }
+    expect(refused(await transitions.assignWorkOrder(jefeCho, { workOrderId: id, assignedToUserId: IDS.mecBio })).code).toBe("forbidden")
+    expect(refused(await transitions.voidWorkOrder(jefeCho, { workOrderId: id, reason: "Anulo una OT de otra faena" })).code).toBe("forbidden")
+    expect(refused(await transitions.reclassifyWorkOrder(jefeCho, {
+      workOrderId: id, expectedVersion: version, reason: "Corrijo desde otra faena", actionType: "preventiva",
+    })).code).toBe("forbidden")
+    expect(await row(id)).toMatchObject({ status: "asignada", version })
+    // La jefatura de la faena del equipo sí anula: el alcance es la faena, no el permiso.
+    // Mismo id de cuenta (la anulación lo guarda con clave foránea) pero con la faena del equipo.
+    const jefeBio = { ...jefeCho, userId: IDS.jefe, worksiteIds: [IDS.wsBio] }
+    ok(await transitions.voidWorkOrder(jefeBio, { workOrderId: id, reason: "Anulada por la jefatura de Biodiversa" }))
+    expect((await row(id)).status).toBe("anulada")
   })
 })
 
@@ -610,13 +696,13 @@ describe("recepciones, rechazo y conformidad", () => {
 
   it("el rechazo en la conformidad también devuelve a taller, con el aviso y la etapa en el historial", async () => {
     const id = await received()
+    // La jefatura no puede rechazar la conformidad (no tiene `conform`). Va antes del rechazo de quien sí puede: una segunda
+    // OT del mismo equipo, con 12.000 km, quedaría por debajo de la lectura del primer registro del día (EQ-2).
+    expect(refused(await transitions.rejectWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, reason: "Quiero devolverla ahora" })).code).toBe("forbidden")
     const back = ok(await transitions.rejectWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, reason: "La pintura quedó sin terminar" }))
     expect(back.status).toBe("en_ejecucion")
     expect(await row(id)).toMatchObject({ rejectionCount: 1, receivedAt: null, faenaReceivedAt: null })
     expect((await eventsOf(id)).find((event) => event.type === "rejected")).toMatchObject({ fromStatus: "recepcionada", changeSet: { stage: "conformidad" } })
-    // La jefatura no puede rechazar la conformidad (no tiene `conform`).
-    const again = await received()
-    expect(refused(await transitions.rejectWorkOrder(await actorOf(IDS.jefe), { workOrderId: again, reason: "Quiero devolverla ahora" })).code).toBe("forbidden")
   })
 })
 

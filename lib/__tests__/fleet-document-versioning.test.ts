@@ -181,6 +181,19 @@ describe("versionado de documentos de flota", () => {
         .rejects.toThrow(/ya está anulado/i)
     })
 
+    it("FLO-5: dos anulaciones simultáneas dejan una sola anulación y una sola auditoría", async () => {
+      const id = await upload("Seguro", "2027-06-30", "poliza-carrera.pdf")
+      const results = await Promise.allSettled([
+        deleteFleetDocument(id, session(), "all", "Se cargó en el vehículo equivocado"),
+        deleteFleetDocument(id, session(), "all", "Se cargó en el vehículo equivocado"),
+      ])
+
+      expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1)
+      expect(results.filter((result) => result.status === "rejected")).toHaveLength(1)
+      const audits = await inMemoryDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, id))
+      expect(audits.filter((row) => row.entityType === "fleet_document" && row.action === "update")).toHaveLength(1)
+    })
+
     it("una anulada no vuelve a aparecer como historial del vehículo", async () => {
       const id = await upload("Seguro", "2028-06-30", "poliza-oculta.pdf")
       await deleteFleetDocument(id, session(), "all", "Se cargó en el vehículo equivocado")

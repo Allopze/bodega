@@ -25,6 +25,18 @@ export function backoffMs(previousFailures: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** Math.max(0, previousFailures), BACKOFF_CAP_MS)
 }
 
+/**
+ * Esperas tras cada falla de red seguida (APP4-3): 5 s, 15 s, 1 min, 5 min y, de ahí, el tope de 15 min.
+ * Una falla de red NO es un intento: el servidor no vio nada, así que no alarga el backoff del envío.
+ */
+export const NETWORK_WAITS_MS: readonly number[] = [5_000, 15_000, 60_000, 5 * 60_000, BACKOFF_CAP_MS]
+
+/** Espera tras la falla de red número `consecutiveFailures` (0 = la primera desde que hubo señal). */
+export function networkBackoffMs(consecutiveFailures: number): number {
+  const index = Math.min(Math.max(0, consecutiveFailures), NETWORK_WAITS_MS.length - 1)
+  return NETWORK_WAITS_MS[index] ?? BACKOFF_CAP_MS
+}
+
 export async function listQueue(): Promise<QueueItem[]> {
   const items = await idbGetAll<QueueItem>(STORE.queue)
   return items.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -195,9 +207,17 @@ export async function discardRejectedNote(id: string): Promise<void> {
   emit("queue")
 }
 
-/** Falla pasajera (red, 408, 429, 5xx): vuelve a `pending` con su espera. */
+/** Falla pasajera (408, 429, 5xx): vuelve a `pending` con su espera. */
 export async function markRetry(id: string, message: string, nextAttemptAt: number): Promise<void> {
   await updateItem(id, (item) => ({ ...item, status: "pending", lastError: message, nextAttemptAt }))
+}
+
+/**
+ * Sin señal: vuelve a `pending` SIN contar el intento que acaba de fallar. El servidor no vio nada,
+ * así que un wifi sin salida no debe alargar la espera del envío hasta 15 minutos (APP4-3).
+ */
+export async function markNetworkRetry(id: string, message: string, nextAttemptAt: number): Promise<void> {
+  await updateItem(id, (item) => ({ ...item, status: "pending", lastError: message, nextAttemptAt, attempts: Math.max(0, item.attempts - 1) }))
 }
 
 /** La credencial del autor ya no sirve: todo lo suyo sin enviar espera a que entre de nuevo. */

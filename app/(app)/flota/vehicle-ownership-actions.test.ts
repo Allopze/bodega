@@ -78,7 +78,7 @@ describe("saveVehicleOwnershipAction", () => {
   it("caso feliz: asigna la empresa elegida y la marca", async () => {
     const result = await saveVehicleOwnershipAction(input)
     expect(result.ok).toBe(true)
-    expect(mocks.setOwnership).toHaveBeenCalledWith({}, expect.objectContaining({ userId: "u-1" }), { vehicleId: "veh-1", ownerId: "o-1", locationPendingConfirmation: true })
+    expect(mocks.setOwnership).toHaveBeenCalledWith({}, expect.objectContaining({ userId: "u-1" }), { vehicleId: "veh-1", ownerId: "o-1", locationPendingConfirmation: true, canAccessWorksite: expect.any(Function) })
   })
 
   it("crear la empresa en línea: la crea y la asigna en la misma operación", async () => {

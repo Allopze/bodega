@@ -126,7 +126,7 @@ async function sessionOf(userId: string): Promise<Session> {
   } as unknown as Session
 }
 
-const notas = async (session: Session) => (await getOperationalWorkCounts(session)).notas
+const notas = async (session: Session) => (await getOperationalWorkCounts(session))?.notas
 
 describe("el rol de mayor rango manda", () => {
   it("manage > purchase > view_own; sólo ver las de la faena no cuenta nada", () => {
@@ -214,7 +214,7 @@ describe("purchase (sin manage): las «En compra» de sus faenas con algo que or
       const session = sessionWith(PURCHASE, [...worksiteIds], { isGlobal })
       const inbox = await listPartsNotes(viewerFromSession(session), { tab: "en_compra" })
       const awaitingApproval = isGlobal || (worksiteIds as readonly string[]).includes(IDS.wsBio) ? 1 : 0
-      expect(await notas(session) + awaitingApproval, `alcance ${worksiteIds.join(",") || "global"}`).toBe(inbox.counts.en_compra)
+      expect((await notas(session) ?? 0) + awaitingApproval, `alcance ${worksiteIds.join(",") || "global"}`).toBe(inbox.counts.en_compra)
       expect(inbox.total).toBe(inbox.counts.en_compra)
     }
   })

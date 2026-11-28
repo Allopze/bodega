@@ -64,7 +64,8 @@ describe("cola de notas de pedido", () => {
     const down = server({ offline: true })
     const first = await sync(down, now)
     expect(first).toMatchObject({ sent: 0, retried: 1 })
-    expect(await getQueueItem(NOTE().id)).toMatchObject({ type: "parts_note", status: "pending", attempts: 1 })
+    // Un fallo de red no cuenta como intento (APP4-3): el servidor no vio nada.
+    expect(await getQueueItem(NOTE().id)).toMatchObject({ type: "parts_note", status: "pending", attempts: 0 })
 
     const up = server()
     const second = await sync(up, now + BACKOFF_CAP_MS + 1_000)
@@ -179,7 +180,7 @@ describe("pedido de repuestos SIN OT en la cola", () => {
     const now = Date.now()
     const down = server({ offline: true })
     expect(await sync(down, now)).toMatchObject({ sent: 0, retried: 1 })
-    expect(await getQueueItem(FREE().id)).toMatchObject({ type: "parts_note", status: "pending", attempts: 1 })
+    expect(await getQueueItem(FREE().id)).toMatchObject({ type: "parts_note", status: "pending", attempts: 0 })
 
     const up = server()
     expect((await sync(up, now + BACKOFF_CAP_MS + 1_000)).sent).toBe(1)

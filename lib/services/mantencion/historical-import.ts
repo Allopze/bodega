@@ -5,20 +5,24 @@ import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { countsFromPlatform, cutoverNotice } from "@/lib/mantencion/forms-cutover"
 import { visibleHistoricalFields } from "@/lib/mantencion/historical-privacy"
+import type { ActionTypeOrUnknown } from "@/lib/mantencion/action-type"
 import { equipmentCurrentlyInWorksites, type MantViewer } from "./access"
 import type { MantActor } from "./equipment-history"
-import { parseHistoricalWorkbook, resolveHistoricalEquipment, resolveHistoricalWorksite, type HistoricalRow } from "./historical-workbook"
+import { parseHistoricalWorkbook, resolveHistoricalEquipment, resolveHistoricalWorksite, type HistoricalRow, type HistoricalSkipped } from "./historical-workbook"
 import type { MantActionResult } from "./result"
 
 const PAGE_SIZE = 25
 const BATCH_SIZE = 200
 type Client = DB | Tx
-type Stored = Pick<typeof mantHistoricalRecords.$inferSelect, "sourceKey" | "fingerprint" | "vehicleId" | "worksiteId" | "sourceFile" | "sourceSheet" | "sourceRow">
+type Stored = Pick<typeof mantHistoricalRecords.$inferSelect, "sourceKey" | "fingerprint" | "vehicleId" | "worksiteId" | "sourceFile" | "sourceSheet" | "sourceRow" | "laborHours" | "actionType" | "isTest">
+/** Columnas nuevas (horas, tipo, prueba) que una fila ya guardada tiene vacías y la planilla sí trae: sólo se completan. */
+type Completion = { laborHours?: number; actionType?: ActionTypeOrUnknown; isTest?: boolean }
 interface PlannedRow {
   row: HistoricalRow; vehicleId: string | null; worksiteId: string | null; equipmentMatch: "linked" | "unmatched" | "conflict"
   existing: Stored | undefined; relink: boolean
   /** Misma clave de origen que una fila ya guardada, pero con otro contenido (p. ej. la cargó el consolidado). Se conserva lo cargado. */
   differs: boolean
+  fill: Completion
 }
 export interface HistoricalSummary {
   total: number; created: number; unchanged: number; relinked: number; linked: number; unmatched: number; conflicts: number; unresolvedWorksites: number
@@ -28,12 +32,22 @@ export interface HistoricalSummary {
   possibleDuplicates: number
   /** Respuestas del archivo cuya fecha de trabajo es el corte de los formularios o posterior. */
   afterCutover: number
+  /** Ya guardadas a las que se completaron horas, tipo de acción o prueba (las columnas que estaban vacías). */
+  completed: number
+  /** Filas omitidas con su motivo: sin fecha de envío o correo, o repetidas en la planilla. No se guardaron. */
+  skipped: number
+  /** Filas con algún dato que no se entendió (horas no legibles o fuera de rango): se guardan sin ese dato y se informan. */
+  readWarnings: number
 }
 export interface HistoricalPreview {
   summary: HistoricalSummary
   pending: Array<{ sheet: string; rowNumber: number; equipment: string; worksite: string; issue: string }>
   /** Hasta 50 avisos de posible duplicado, con hoja y fila. */
   duplicates: Array<{ sheet: string; rowNumber: number; message: string }>
+  /** Hasta 50 filas omitidas, con su motivo. */
+  skipped: HistoricalSkipped[]
+  /** Hasta 50 avisos de lectura, con hoja, fila y el dato que no se entendió. */
+  readWarnings: Array<{ sheet: string; rowNumber: number; message: string }>
 }
 
 const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}/
@@ -57,7 +71,17 @@ export function validPlainDate(value: string | undefined): string | undefined {
 
 const sourceFileName = (fileName: string) => fileName.split(/[\\/]/).pop()?.slice(0, 150) || "consolidado.xlsx"
 
-async function plan(client: Client, rows: HistoricalRow[], fileName: string): Promise<MantActionResult<{ rows: PlannedRow[]; preview: HistoricalPreview }>> {
+/** Lo que una fila ya guardada tiene vacío y la planilla trae: horas, tipo de acción o prueba. Nunca cambia un dato cargado. */
+function completionFor(existing: Stored, row: HistoricalRow): Completion {
+  const fill: Completion = {}
+  if (existing.laborHours === null && row.laborHours !== null) fill.laborHours = row.laborHours
+  if (existing.actionType === null) fill.actionType = row.actionType
+  if (!existing.isTest && row.isTest) fill.isTest = true
+  return fill
+}
+const hasFill = (item: PlannedRow) => Object.keys(item.fill).length > 0
+
+async function plan(client: Client, { rows, skipped }: { rows: HistoricalRow[]; skipped: HistoricalSkipped[] }, fileName: string): Promise<MantActionResult<{ rows: PlannedRow[]; preview: HistoricalPreview }>> {
   const [vehicles, sites, aliases] = await Promise.all([
     client.select({ id: fuelVehicles.id, code: fuelVehicles.code, plate: fuelVehicles.plate }).from(fuelVehicles),
     client.select({ id: worksites.id, name: worksites.name }).from(worksites),
@@ -68,6 +92,7 @@ async function plan(client: Client, rows: HistoricalRow[], fileName: string): Pr
     sourceKey: mantHistoricalRecords.sourceKey, fingerprint: mantHistoricalRecords.fingerprint,
     vehicleId: mantHistoricalRecords.vehicleId, worksiteId: mantHistoricalRecords.worksiteId,
     sourceFile: mantHistoricalRecords.sourceFile, sourceSheet: mantHistoricalRecords.sourceSheet, sourceRow: mantHistoricalRecords.sourceRow,
+    laborHours: mantHistoricalRecords.laborHours, actionType: mantHistoricalRecords.actionType, isTest: mantHistoricalRecords.isTest,
   }
   const sameFile = await client.select(fields).from(mantHistoricalRecords).where(eq(mantHistoricalRecords.sourceFile, fileName))
   for (const record of sameFile) stored.set(record.sourceKey, record)
@@ -124,28 +149,31 @@ async function plan(client: Client, rows: HistoricalRow[], fileName: string): Pr
       equipmentMatch: vehicleId ? "linked" : match.state,
       relink: !!existing && ((!existing.vehicleId && !!vehicleId) || (!existing.worksiteId && !!worksiteId)),
       differs: !!existing && existing.fingerprint !== row.fingerprint,
+      fill: existing ? completionFor(existing, row) : {},
     }
   })
   const count = (fn: (item: PlannedRow) => boolean) => planned.filter(fn).length
+  const readWarnings = rows.flatMap((row) => row.warnings.map((message) => ({ sheet: row.sheet, rowNumber: row.rowNumber, message })))
   const summary: HistoricalSummary = {
     total: planned.length, created: count((item) => !item.existing),
-    unchanged: count((item) => !!item.existing && !item.relink), relinked: count((item) => item.relink),
+    unchanged: count((item) => !!item.existing && !item.relink && !hasFill(item)), relinked: count((item) => item.relink),
     linked: count((item) => !!item.vehicleId), unmatched: count((item) => item.equipmentMatch === "unmatched"),
     conflicts: count((item) => item.equipmentMatch === "conflict"), unresolvedWorksites: count((item) => !item.worksiteId),
     differing: count((item) => item.differs), possibleDuplicates,
     afterCutover: count((item) => countsFromPlatform(historicalWorkDate(item.row))),
+    completed: count(hasFill), skipped: skipped.length, readWarnings: count((item) => item.row.warnings.length > 0),
   }
   const pending = planned.filter((item) => !item.vehicleId || !item.worksiteId).slice(0, 50).map((item) => ({
     sheet: item.row.sheet, rowNumber: item.row.rowNumber, equipment: item.row.equipmentText, worksite: item.row.worksiteText,
     issue: [!item.vehicleId ? (item.equipmentMatch === "conflict" ? "Código y patente requieren revisión" : "Equipo no encontrado") : "", !item.worksiteId ? "Faena sin identificar" : ""].filter(Boolean).join("; "),
   }))
-  return { ok: true, data: { rows: planned, preview: { summary, pending, duplicates } } }
+  return { ok: true, data: { rows: planned, preview: { summary, pending, duplicates, skipped: skipped.slice(0, 50), readWarnings: readWarnings.slice(0, 50) } } }
 }
 
 export async function previewHistoricalImport(buffer: ArrayBuffer, fileName = ""): Promise<MantActionResult<HistoricalPreview>> {
   const parsed = await parseHistoricalWorkbook(buffer)
   if (!parsed.ok) return parsed
-  const result = await plan(db, parsed.rows, sourceFileName(fileName))
+  const result = await plan(db, parsed, sourceFileName(fileName))
   return result.ok ? { ok: true, data: result.data.preview } : result
 }
 
@@ -159,27 +187,35 @@ export async function commitHistoricalImport(actor: MantActor, buffer: ArrayBuff
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mant-historical-import'))`)
     const file = sourceFileName(fileName)
-    const planned = await plan(tx, parsed.rows, file)
+    const planned = await plan(tx, parsed, file)
     if (!planned.ok) return planned
     const additions = planned.data.rows.filter((item) => !item.existing).map(({ row, vehicleId, worksiteId, equipmentMatch }) => ({
       sourceKey: row.sourceKey, fingerprint: row.fingerprint, sourceFile: file, sourceSheet: row.sheet, sourceRow: row.rowNumber,
       submittedAt: row.submittedAt, worksiteText: row.worksiteText, worksiteId, equipmentText: row.equipmentText,
       vehicleId, equipmentMatch, orderText: row.orderText, kindText: row.kindText, readingText: row.readingText,
       description: row.description, entryDate: row.entryDate, exitDate: row.exitDate, hoursText: row.hoursText,
+      laborHours: row.laborHours, actionType: row.actionType, isTest: row.isTest,
       fields: row.fields, importedBy: actor.userId,
     }))
     for (let start = 0; start < additions.length; start += BATCH_SIZE) await tx.insert(mantHistoricalRecords).values(additions.slice(start, start + BATCH_SIZE))
-    for (const item of planned.data.rows.filter((candidate) => candidate.relink)) {
-      await tx.update(mantHistoricalRecords).set({ vehicleId: item.vehicleId, worksiteId: item.worksiteId, equipmentMatch: item.equipmentMatch }).where(eq(mantHistoricalRecords.sourceKey, item.existing!.sourceKey))
+    // Vínculos vacíos y columnas nuevas vacías: sólo se completan; lo ya cargado no cambia.
+    for (const item of planned.data.rows.filter((candidate) => candidate.relink || hasFill(candidate))) {
+      await tx.update(mantHistoricalRecords).set({
+        ...(item.relink ? { vehicleId: item.vehicleId, worksiteId: item.worksiteId, equipmentMatch: item.equipmentMatch } : {}),
+        ...item.fill,
+      }).where(eq(mantHistoricalRecords.sourceKey, item.existing!.sourceKey))
     }
     const summary = planned.data.preview.summary
-    if (summary.created || summary.relinked) await recordAudit({
+    if (summary.created || summary.relinked || summary.completed) await recordAudit({
       userId: actor.userId, userEmail: actor.email ?? undefined, action: "create", entityType: "mant_historical_import", entityId: nanoid(),
       newState: { fileName: file, ...summary },
     }, tx)
     const notes = [
       summary.differing ? `${summary.differing} ya estaban cargadas con contenido distinto (se conservó lo cargado).` : "",
+      summary.completed ? `${summary.completed} ya cargadas recibieron horas, tipo de acción o prueba donde estaban vacíos.` : "",
       summary.possibleDuplicates ? `${summary.possibleDuplicates} posibles duplicados.` : "",
+      summary.skipped ? `${summary.skipped} filas se omitieron por no tener fecha de envío o correo, o por repetirse en la planilla; no se guardaron.` : "",
+      summary.readWarnings ? `${summary.readWarnings} filas tienen un dato que no se entendió (horas): queda vacío y se informa.` : "",
       summary.afterCutover ? cutoverNotice(summary.afterCutover) : "",
     ].filter(Boolean)
     return { ok: true as const, data: summary, message: [`${summary.created} trabajos importados; ${summary.relinked} completados con equipo o faena.`, ...notes].join(" ") }

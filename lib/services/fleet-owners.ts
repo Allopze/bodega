@@ -179,6 +179,12 @@ export interface VehicleOwnershipInput {
   ownerId?: string | null
   locationPendingConfirmation?: boolean
   reason?: string
+  /**
+   * Alcance de faena de quien llama, revalidado con la fila bloqueada: entre la comprobación previa
+   * del llamador y esta transacción un traslado pudo mover el equipo a una faena que no ve (FLO-5).
+   * Sin él (scripts de una sola vez) no se comprueba nada.
+   */
+  canAccessWorksite?: (worksiteId: string) => boolean
 }
 
 /**
@@ -194,8 +200,11 @@ export async function setVehicleOwnershipTx(
   const [vehicle] = await tx.select({
     id: fuelVehicles.id, code: fuelVehicles.code, plate: fuelVehicles.plate, worksiteId: fuelVehicles.worksiteId,
     ownerId: fuelVehicles.ownerId, locationPending: fuelVehicles.locationPendingConfirmation,
-  }).from(fuelVehicles).where(eq(fuelVehicles.id, input.vehicleId))
+  }).from(fuelVehicles).where(eq(fuelVehicles.id, input.vehicleId)).for("update")
   if (!vehicle) return { ok: false, message: "Vehículo no encontrado." }
+  if (input.canAccessWorksite && !input.canAccessWorksite(vehicle.worksiteId)) {
+    return { ok: false, message: "No puedes gestionar vehículos de esta faena." }
+  }
 
   let owner: { id: string; name: string; isActive: boolean } | null = null
   if (input.ownerId) {

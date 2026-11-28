@@ -501,10 +501,17 @@ describe("asignación de equipos", () => {
     expect(candidates.candidates.map((item) => item.vehicleId)).toEqual(["v-1", "v-2", "v-3"])
     expect(candidates.candidates.find((item) => item.vehicleId === "v-3")?.scheduleName).toBe("Pauta tractos")
 
-    const result = ok(await assignEquipment(actor, { scheduleId: sourceId, vehicleIds: ["v-1", "v-3", "v-5", "v-4"] }))
+    const profilesOf = (ids: string[]) => Promise.all(ids.map(async (id) => (await testDb.select().from(schema.mantEquipmentProfiles).where(eq(schema.mantEquipmentProfiles.vehicleId, id)))[0]))
+    // v-5 (horas) y v-4 (de baja) no pueden recibir la pauta: la selección entera se rechaza y no cambia nada (EQ-4).
+    const rejected = await assignEquipment(actor, { scheduleId: sourceId, vehicleIds: ["v-1", "v-3", "v-5", "v-4"] })
+    expect(rejected).toMatchObject({ ok: false, message: expect.stringContaining("no pueden recibir esta pauta") })
+    // Nada cambió: v-1 sigue sin pauta y v-3 sigue con la suya.
+    expect((await profilesOf(["v-1", "v-3"])).map((row) => row?.scheduleId)).toEqual([null, other.data.id])
+
+    const result = ok(await assignEquipment(actor, { scheduleId: sourceId, vehicleIds: ["v-1", "v-3"] }))
     expect(result.data).toEqual({ added: 1, moved: 1, removed: 0 })
     expect(result.message).toBe("1 equipo asignado · 1 equipo cambió de pauta")
-    const [p1, p3, p5, p4] = await Promise.all(["v-1", "v-3", "v-5", "v-4"].map(async (id) => (await testDb.select().from(schema.mantEquipmentProfiles).where(eq(schema.mantEquipmentProfiles.vehicleId, id)))[0]))
+    const [p1, p3, p5, p4] = await profilesOf(["v-1", "v-3", "v-5", "v-4"])
     expect([p1?.scheduleId, p3?.scheduleId]).toEqual([sourceId, sourceId])
     expect(p5?.scheduleId).toBeNull()
     expect(p4?.scheduleId).toBeNull()
@@ -631,5 +638,20 @@ describe("eliminar", () => {
     expect(await getScheduleSnapshot(sourceId, 1)).not.toBeNull()
     expect(ok(await createSchedule(actor, { name: "Camiones y tractos", unit: "km", intervals: [10000], copyFromId: null })).ok).toBe(true)
     expect(await deleteSchedule(actor, sourceId)).toMatchObject({ ok: false })
+  })
+
+  it("con la transacción de quien llama (EQ-7), el borrado se deshace si esa transacción falla después", async () => {
+    const id = ok(await createSchedule(actor, { name: "Pauta de prueba EQ-7", unit: "km", intervals: [10000], copyFromId: null })).data.id
+    await expect(testDb.transaction(async (tx) => {
+      ok(await deleteSchedule(actor, id, tx))
+      throw new Error("falla después del retiro")
+    })).rejects.toThrow("falla después del retiro")
+    const [kept] = await testDb.select().from(schema.mantSchedules).where(eq(schema.mantSchedules.id, id))
+    expect(kept?.deletedAt).toBeNull()
+
+    // Sin transacción externa, el borrado sí queda aplicado.
+    ok(await deleteSchedule(actor, id))
+    const [gone] = await testDb.select().from(schema.mantSchedules).where(eq(schema.mantSchedules.id, id))
+    expect(gone?.deletedAt).not.toBeNull()
   })
 })

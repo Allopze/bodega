@@ -140,6 +140,11 @@ describe("OperationalAssetsTable: uso personal", () => {
     expect(screen.queryByText(/de uso personal/)).toBeNull()
   })
 
+  it("PAN-10: sin flota:view el dato llega null y no hay nota", () => {
+    render(<OperationalAssetsTable assets={[asset({ personalUseDays: null })]} {...props} />)
+    expect(screen.queryByText(/de uso personal/)).toBeNull()
+  })
+
   it("el tooltip dice qué deja fuera la exclusión, también con el foco del teclado", async () => {
     render(<OperationalAssetsTable assets={[asset({ personalUseDays: 3 })]} {...props} />)
     const table = screen.getByRole("table", { name: "Activos operacionales" })

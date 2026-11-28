@@ -68,81 +68,97 @@ export async function listAssignCandidates(scheduleId: string): Promise<{ schedu
 
 export interface AssignSummary { added: number; moved: number; removed: number }
 
+export interface AssignInput { scheduleId: string; vehicleIds: string[] }
+
+export type AssignOutcome = { ok: true; message: string; data: AssignSummary } | { ok: false; message: string }
+
 /**
  * Deja `vehicleIds` como el conjunto final de equipos con la pauta (entre los
  * que pueden recibirla). El servidor recalcula los cambios sobre el estado
- * actual: no confía en el resumen que vio la pantalla.
+ * actual: no confía en el resumen que vio la pantalla. Cada llamada es su transacción.
  */
-export async function assignEquipment(
-  actor: MantActor,
-  input: { scheduleId: string; vehicleIds: string[] },
-): Promise<{ ok: true; message: string; data: AssignSummary } | { ok: false; message: string }> {
+export async function assignEquipment(actor: MantActor, input: AssignInput): Promise<AssignOutcome> {
+  return db.transaction((tx) => assignEquipmentTx(tx, actor, input))
+}
+
+/**
+ * La misma asignación dentro de la transacción de quien llama. La reasignación de pautas aplica varios grupos en una
+ * sola transacción para que, si uno falla, ninguno quede a medias (EQ-7). Un id que no puede recibir la pauta se
+ * rechaza entero (EQ-4): no se ignora en silencio.
+ */
+export async function assignEquipmentTx(tx: Tx, actor: MantActor, input: AssignInput): Promise<AssignOutcome> {
   const scope = actorEquipmentScope(actor)
-  return db.transaction(async (tx) => {
-    const [schedule] = await tx.select().from(mantSchedules)
-      .where(and(eq(mantSchedules.id, input.scheduleId), isNull(mantSchedules.deletedAt))).for("update").limit(1)
-    if (!schedule) return { ok: false as const, message: "Esa pauta ya no existe." }
-    const candidates = await candidatesFor(tx, schedule.unit as MantUnit)
-    const selected = new Set(input.vehicleIds)
-    // Sólo se asigna lo que el actor administra; una selección con equipos de otra
-    // faena se rechaza entera en vez de aplicarse a medias.
-    const scoped = candidates.filter((candidate) => isWorksiteInScope(scope, candidate.worksiteId))
-    if (candidates.some((candidate) => selected.has(candidate.vehicleId) && !isWorksiteInScope(scope, candidate.worksiteId))) {
-      return { ok: false as const, message: "Hay equipos de otra faena en la selección: quítalos para continuar." }
+  const [schedule] = await tx.select().from(mantSchedules)
+    .where(and(eq(mantSchedules.id, input.scheduleId), isNull(mantSchedules.deletedAt))).for("update").limit(1)
+  if (!schedule) return { ok: false as const, message: "Esa pauta ya no existe." }
+  const candidates = await candidatesFor(tx, schedule.unit as MantUnit)
+  const selected = new Set(input.vehicleIds)
+  // Sólo se asigna lo que el actor administra; una selección con equipos de otra
+  // faena se rechaza entera en vez de aplicarse a medias.
+  const scoped = candidates.filter((candidate) => isWorksiteInScope(scope, candidate.worksiteId))
+  if (candidates.some((candidate) => selected.has(candidate.vehicleId) && !isWorksiteInScope(scope, candidate.worksiteId))) {
+    return { ok: false as const, message: "Hay equipos de otra faena en la selección: quítalos para continuar." }
+  }
+  // Un id que no es candidato (inactivo, de otra unidad, sin ficha o inexistente) no se ignora: la selección se rechaza entera.
+  const candidateIds = new Set(candidates.map((candidate) => candidate.vehicleId))
+  if (input.vehicleIds.some((vehicleId) => !candidateIds.has(vehicleId))) {
+    return {
+      ok: false as const,
+      message: "Hay equipos que no pueden recibir esta pauta (inactivos, de otra unidad o sin ficha de mantención): quítalos para continuar.",
     }
-    const assign: AssignCandidate[] = []
-    const release: AssignCandidate[] = []
-    for (const candidate of scoped) {
-      const wanted = selected.has(candidate.vehicleId)
-      if (wanted && candidate.scheduleId !== schedule.id) assign.push(candidate)
-      else if (!wanted && candidate.scheduleId === schedule.id) release.push(candidate)
-    }
-    const now = new Date().toISOString()
-    if (assign.length) {
-      await tx.update(mantEquipmentProfiles)
-        .set({ scheduleId: schedule.id, updatedAt: now, updatedBy: actor.userId })
-        .where(inArray(mantEquipmentProfiles.vehicleId, assign.map((item) => item.vehicleId)))
-    }
-    if (release.length) {
-      await tx.update(mantEquipmentProfiles)
-        .set({ scheduleId: null, updatedAt: now, updatedBy: actor.userId })
-        .where(inArray(mantEquipmentProfiles.vehicleId, release.map((item) => item.vehicleId)))
-    }
-    for (const item of assign) {
-      await writeEquipmentHistory(tx, {
-        vehicleId: item.vehicleId, action: "schedule_change", userId: actor.userId,
-        summary: scheduleChangeSummary(item.scheduleName, schedule.name),
-        changes: { Pauta: { from: item.scheduleName, to: schedule.name } },
-      })
-    }
-    for (const item of release) {
-      await writeEquipmentHistory(tx, {
-        vehicleId: item.vehicleId, action: "schedule_change", userId: actor.userId,
-        summary: scheduleChangeSummary(schedule.name, null),
-        changes: { Pauta: { from: schedule.name, to: null } },
-      })
-    }
-    const summary: AssignSummary = {
-      added: assign.filter((item) => !item.scheduleId).length,
-      moved: assign.filter((item) => item.scheduleId).length,
-      removed: release.length,
-    }
-    if (assign.length || release.length) {
-      await recordAudit({
-        userId: actor.userId, userEmail: actor.email ?? undefined, action: "update",
-        entityType: "mant_schedule_assignment", entityId: schedule.id, entityCode: schedule.name,
-        newState: {
-          ...summary,
-          assigned: assign.map((item) => item.code),
-          released: release.map((item) => item.code),
-        },
-      }, tx)
-    }
-    const parts = [
-      summary.added ? `${summary.added} ${summary.added === 1 ? "equipo asignado" : "equipos asignados"}` : "",
-      summary.moved ? `${summary.moved} ${summary.moved === 1 ? "equipo cambió de pauta" : "equipos cambiaron de pauta"}` : "",
-      summary.removed ? `${summary.removed} ${summary.removed === 1 ? "equipo quedó sin pauta" : "equipos quedaron sin pauta"}` : "",
-    ].filter(Boolean)
-    return { ok: true as const, data: summary, message: parts.length ? parts.join(" · ") : "Sin cambios en la asignación." }
-  })
+  }
+  const assign: AssignCandidate[] = []
+  const release: AssignCandidate[] = []
+  for (const candidate of scoped) {
+    const wanted = selected.has(candidate.vehicleId)
+    if (wanted && candidate.scheduleId !== schedule.id) assign.push(candidate)
+    else if (!wanted && candidate.scheduleId === schedule.id) release.push(candidate)
+  }
+  const now = new Date().toISOString()
+  if (assign.length) {
+    await tx.update(mantEquipmentProfiles)
+      .set({ scheduleId: schedule.id, updatedAt: now, updatedBy: actor.userId })
+      .where(inArray(mantEquipmentProfiles.vehicleId, assign.map((item) => item.vehicleId)))
+  }
+  if (release.length) {
+    await tx.update(mantEquipmentProfiles)
+      .set({ scheduleId: null, updatedAt: now, updatedBy: actor.userId })
+      .where(inArray(mantEquipmentProfiles.vehicleId, release.map((item) => item.vehicleId)))
+  }
+  for (const item of assign) {
+    await writeEquipmentHistory(tx, {
+      vehicleId: item.vehicleId, action: "schedule_change", userId: actor.userId,
+      summary: scheduleChangeSummary(item.scheduleName, schedule.name),
+      changes: { Pauta: { from: item.scheduleName, to: schedule.name } },
+    })
+  }
+  for (const item of release) {
+    await writeEquipmentHistory(tx, {
+      vehicleId: item.vehicleId, action: "schedule_change", userId: actor.userId,
+      summary: scheduleChangeSummary(schedule.name, null),
+      changes: { Pauta: { from: schedule.name, to: null } },
+    })
+  }
+  const summary: AssignSummary = {
+    added: assign.filter((item) => !item.scheduleId).length,
+    moved: assign.filter((item) => item.scheduleId).length,
+    removed: release.length,
+  }
+  if (assign.length || release.length) {
+    await recordAudit({
+      userId: actor.userId, userEmail: actor.email ?? undefined, action: "update",
+      entityType: "mant_schedule_assignment", entityId: schedule.id, entityCode: schedule.name,
+      newState: {
+        ...summary,
+        assigned: assign.map((item) => item.code),
+        released: release.map((item) => item.code),
+      },
+    }, tx)
+  }
+  const parts = [
+    summary.added ? `${summary.added} ${summary.added === 1 ? "equipo asignado" : "equipos asignados"}` : "",
+    summary.moved ? `${summary.moved} ${summary.moved === 1 ? "equipo cambió de pauta" : "equipos cambiaron de pauta"}` : "",
+    summary.removed ? `${summary.removed} ${summary.removed === 1 ? "equipo quedó sin pauta" : "equipos quedaron sin pauta"}` : "",
+  ].filter(Boolean)
+  return { ok: true as const, data: summary, message: parts.length ? parts.join(" · ") : "Sin cambios en la asignación." }
 }

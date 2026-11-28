@@ -103,12 +103,12 @@ export interface EquipmentCurrent {
   unit: MantUnit
   /** Unidad de su TIPO (la de su medidor), que puede ser distinta de `unit`; el padrón la usa para no bloquear un cambio de tipo que no mueve la unidad. */
   typeUnit?: MantUnit | null
-  /** Registros en cualquier estado: fijan la unidad del equipo (un anulado también cuenta). */
+  /** Registros en cualquier estado EN SU UNIDAD ACTUAL: fijan la unidad del equipo (un anulado también cuenta). */
   recordCount: number
-  /** Registros vigentes: sólo ellos fijan la lectura inicial (uno anulado no bloquea nada). */
+  /** Registros vigentes en su unidad actual: sólo ellos fijan la lectura inicial (uno anulado no bloquea nada). */
   activeRecordCount: number
   /**
-   * El primer registro vigente (por `work_date` y luego `received_at`): contra él se valida la
+   * El primer registro vigente en su unidad actual (por `work_date` y luego `received_at`): contra él se valida la
    * preventiva declarada de un equipo SIN lectura inicial. `null` sin registros vigentes.
    */
   firstActiveRecord: { date: string; reading: number } | null
@@ -248,9 +248,12 @@ export async function loadEquipmentCurrents(client: Reader, vehicleId?: string):
   // los vigentes y el primer vigente, sin una consulta por fila.
   const firstActiveBy = (column: typeof mantRecords.workDate | typeof mantRecords.reading) =>
     sql<string | null>`(array_agg(${column} order by ${mantRecords.workDate}, ${mantRecords.receivedAt}) filter (where ${mantRecords.status} = 'vigente'))[1]`
+  // Agrupado también por unidad: sólo cuentan los registros en la unidad que el equipo mide HOY (EQ-8). Un registro de
+  // la unidad vieja (p. ej. km de antes de fijar el equipo en horas) no fija su lectura inicial ni valida su preventiva.
   const recordRows = await client
     .select({
       vehicleId: mantRecords.vehicleId,
+      unit: mantRecords.unit,
       n: count(),
       active: sql<number>`count(*) filter (where ${mantRecords.status} = 'vigente')::int`,
       firstDate: firstActiveBy(mantRecords.workDate),
@@ -258,15 +261,15 @@ export async function loadEquipmentCurrents(client: Reader, vehicleId?: string):
     })
     .from(mantRecords)
     .where(vehicleId ? eq(mantRecords.vehicleId, vehicleId) : undefined)
-    .groupBy(mantRecords.vehicleId)
-  const withRecords = new Map(recordRows.map((row) => [row.vehicleId, row]))
+    .groupBy(mantRecords.vehicleId, mantRecords.unit)
+  const withRecords = new Map(recordRows.map((row) => [`${row.vehicleId}|${row.unit}`, row]))
 
   const currents: EquipmentCurrent[] = []
   for (const row of rows) {
     // La unidad que mide Mantención: la de su perfil o, si no tiene, la de su tipo (`equipment-unit.ts`).
     const unit = effectiveMaintenanceUnit(row.profileUnit, row.meterType)
     if (!unit) continue
-    const records = withRecords.get(row.vehicleId)
+    const records = withRecords.get(`${row.vehicleId}|${unit}`)
     currents.push({
       vehicleId: row.vehicleId,
       worksiteId: row.worksiteId,
@@ -653,7 +656,11 @@ export async function resolveEquipment(
       planUnit = typeUnit
     }
   }
-  const plan = resolveEquipmentPlan(catalogs.schedules, input, planUnit, current, {
+  // Cambio de unidad: la lectura inicial guardada está en la unidad vieja y no vale en la nueva (EQ-8). El padrón no
+  // pide una lectura nueva, así que se borra (queda en el historial del equipo) y «Editar mantención» la vuelve a escribir.
+  const unitChanged = current !== null && unit !== null && unit !== current.unit
+  const planInput = unitChanged ? { ...input, initialReading: null, initialReadingDate: null } : input
+  const plan = resolveEquipmentPlan(catalogs.schedules, planInput, planUnit, current, {
     today, ignoreLockedInitialReading: options.ignoreLockedInitialReading,
   })
   Object.assign(errors, plan.errors)

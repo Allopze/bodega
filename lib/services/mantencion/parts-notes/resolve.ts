@@ -131,6 +131,8 @@ export async function resolveNoteItemFromStock(viewer: MantViewer, input: { item
         oldState: { itemId: line.itemId, resolution: line.resolution, quantity: line.quantity },
         changeSet: {
           itemId: line.itemId, resolution: "desde_stock", productId: input.productId, quantity, allocationId: allocation.allocationId,
+          // NP-8: el repuesto que pidió el mecánico (null si la línea era de texto libre). Al liberar, la línea vuelve a él.
+          requestedProductId: line.productId ?? null,
           ...(line.productId && line.productId !== input.productId ? { previousProductId: line.productId } : {}),
           ...(split ? { originalQuantity: split.originalQuantity, remainderItemId: split.remainderItemId, remainderQuantity: split.remainderQuantity } : {}),
         },
@@ -157,6 +159,8 @@ export async function rejectNoteItem(viewer: MantViewer, input: { itemId: string
       await lockWorkOrdersShare(tx, [first.workOrderId])
       const line = await loadItemContext(tx, input.itemId, { lock: true })
       if (!line) throw new NoteRefusal(NOT_FOUND_ITEM)
+      // NP-9: el alcance se revalida con la línea bloqueada: un traslado concurrente pudo sacar el equipo de la faena del actor.
+      assertCanManage(viewer, line)
       const blocked = await whyNotResolvable(tx, line)
       if (blocked) throw new NoteRefusal(blocked)
       await rejectLineTx(tx, line, { reason, actor: viewer })

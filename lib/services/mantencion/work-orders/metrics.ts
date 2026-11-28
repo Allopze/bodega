@@ -5,8 +5,9 @@ import { mantWorkOrders } from "@/db/schema"
 import { worksiteScopeSqlFor, serviceWorksiteScope } from "@/lib/auth/scope"
 import { canViewWorkOrders, canViewAllWorkOrders } from "@/lib/operational-control/capabilities"
 import { OT_OPEN_STATUSES, type OtStatus } from "@/lib/mantencion/work-order-states"
-import { todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, chileDayStartInstant, todayInChile } from "@/lib/utils"
 import { partsPendingExistsSql } from "./parts-requests"
+import { closedWorkshopHours, loadWorkshopEvents, workshopHoursWithin, workshopSpells } from "./workshop-time"
 
 /**
  * Cifras de las órdenes de trabajo (OT) para Flota, Control operacional y el
@@ -139,21 +140,19 @@ export async function getVehicleWorkOrderMetrics(
   options: { vehicleIds?: readonly string[]; worksiteId?: string; period?: WorkOrderPeriod; now?: Date } = {},
 ): Promise<Map<string, VehicleWorkOrderMetrics>> {
   if (options.vehicleIds?.length === 0) return new Map()
-  const nowIso = (options.now ?? new Date()).toISOString()
-  const now = sql`${nowIso}::timestamptz`
+  const now = options.now ?? new Date()
 
   const period = options.period
-  const bounds = period ? periodBoundsSql(period) : null
-  const periodStart = bounds?.start ?? null
-  const periodEnd = bounds?.end ?? null
   const closedInRange = period ? closedInPeriodSql(period) : sql`false`
   const hasEntry = sql`${mantWorkOrders.workshopEntryAt} IS NOT NULL`
-  const hoursInPeriod = period
-    ? sql`COALESCE(SUM(EXTRACT(EPOCH FROM (LEAST(COALESCE(${mantWorkOrders.workshopExitAt}, ${now}), ${periodEnd}) - GREATEST(${mantWorkOrders.workshopEntryAt}, ${periodStart}))) / 3600) FILTER (WHERE ${hasEntry} AND ${mantWorkOrders.workshopEntryAt} < ${periodEnd} AND COALESCE(${mantWorkOrders.workshopExitAt}, ${now}) > ${periodStart}), 0)`
-    : sql`0`
-  const repairClosedHours = period
-    ? sql`COALESCE(SUM(EXTRACT(EPOCH FROM (${mantWorkOrders.workshopExitAt} - ${mantWorkOrders.workshopEntryAt})) / 3600) FILTER (WHERE ${closedInRange} AND ${mantWorkOrders.repair} AND ${hasEntry} AND ${mantWorkOrders.workshopExitAt} IS NOT NULL), 0)`
-    : sql`0`
+  const where = and(
+    ne(mantWorkOrders.status, "anulada"),
+    // Con equipos explícitos la faena filtra a los EQUIPOS (quien llama ya los acotó), no a la OT:
+    // `mant_work_orders.worksite_id` es la faena donde se abrió y no se mueve con el equipo, así que
+    // un equipo traspasado perdía sus OT abiertas del mapa. El alcance del usuario sigue rigiendo.
+    scopeWhere(scope, options.vehicleIds ? undefined : options.worksiteId),
+    options.vehicleIds ? inArray(mantWorkOrders.vehicleId, [...options.vehicleIds]) : undefined,
+  )
 
   const rows = await db.select({
     vehicleId: mantWorkOrders.vehicleId,
@@ -161,35 +160,69 @@ export async function getVehicleWorkOrderMetrics(
     unassignedOpen: sql<number>`(COUNT(*) FILTER (WHERE ${isUnassignedOpen}))::int`,
     inWorkshopNow: sql<number>`(COUNT(*) FILTER (WHERE ${mantWorkOrders.status} = 'en_ejecucion' AND ${hasEntry} AND ${mantWorkOrders.workshopExitAt} IS NULL))::int`,
     closedInPeriod: sql<number>`(COUNT(*) FILTER (WHERE ${closedInRange}))::int`,
-    workshopHoursInPeriod: sql<number>`${hoursInPeriod}::float8`,
     repairClosedInPeriod: sql<number>`(COUNT(*) FILTER (WHERE ${closedInRange} AND ${mantWorkOrders.repair}))::int`,
-    repairClosedWorkshopHours: sql<number>`${repairClosedHours}::float8`,
     lastExitAt: sql<string | null>`MAX(${mantWorkOrders.workshopExitAt})`,
     lastClosedWorkOrderId: sql<string | null>`(ARRAY_AGG(${mantWorkOrders.id} ORDER BY ${mantWorkOrders.closedAt} DESC) FILTER (WHERE ${mantWorkOrders.status} = 'cerrada'))[1]`,
   })
     .from(mantWorkOrders)
-    .where(and(
-      ne(mantWorkOrders.status, "anulada"),
-      // Con equipos explícitos la faena filtra a los EQUIPOS (quien llama ya los acotó), no a la OT:
-      // `mant_work_orders.worksite_id` es la faena donde se abrió y no se mueve con el equipo, así que
-      // un equipo traspasado perdía sus OT abiertas del mapa. El alcance del usuario sigue rigiendo.
-      scopeWhere(scope, options.vehicleIds ? undefined : options.worksiteId),
-      options.vehicleIds ? inArray(mantWorkOrders.vehicleId, [...options.vehicleIds]) : undefined,
-    ))
+    .where(where)
     .groupBy(mantWorkOrders.vehicleId)
 
-  return new Map(rows.map((row) => [row.vehicleId, {
-    vehicleId: row.vehicleId,
-    openCount: Number(row.openCount),
-    unassignedOpen: Number(row.unassignedOpen),
-    inWorkshopNow: Number(row.inWorkshopNow) > 0,
-    closedInPeriod: Number(row.closedInPeriod),
-    workshopHoursInPeriod: Number(row.workshopHoursInPeriod),
-    repairClosedInPeriod: Number(row.repairClosedInPeriod),
-    repairClosedWorkshopHours: Number(row.repairClosedWorkshopHours),
-    lastExitAt: isoOrNull(row.lastExitAt),
-    lastClosedWorkOrderId: row.lastClosedWorkOrderId ?? null,
-  }]))
+  const timeByVehicle = period ? await workshopTimeByVehicle(where, period, now) : new Map<string, WorkshopTime>()
+  return new Map(rows.map((row) => {
+    const time = timeByVehicle.get(row.vehicleId)
+    return [row.vehicleId, {
+      vehicleId: row.vehicleId,
+      openCount: Number(row.openCount),
+      unassignedOpen: Number(row.unassignedOpen),
+      inWorkshopNow: Number(row.inWorkshopNow) > 0,
+      closedInPeriod: Number(row.closedInPeriod),
+      workshopHoursInPeriod: time?.hoursInPeriod ?? 0,
+      repairClosedInPeriod: Number(row.repairClosedInPeriod),
+      repairClosedWorkshopHours: time?.repairClosedHours ?? 0,
+      lastExitAt: isoOrNull(row.lastExitAt),
+      lastClosedWorkOrderId: row.lastClosedWorkOrderId ?? null,
+    }]
+  }))
+}
+
+interface WorkshopTime {
+  /** Horas en taller dentro del período, por tramos (OT-2). */
+  hoursInPeriod: number
+  /** Horas en taller completas de las reparaciones cerradas del período: base del MTTR. */
+  repairClosedHours: number
+}
+
+/**
+ * Tiempo en taller por equipo, sumando los TRAMOS de cada OT (`workshop-time.ts`), no el último ingreso y salida.
+ * El recorte del período es el mismo de antes: de la medianoche chilena del primer día a la del siguiente al último.
+ */
+async function workshopTimeByVehicle(where: SQL | undefined, period: WorkOrderPeriod, now: Date): Promise<Map<string, WorkshopTime>> {
+  const bounds = { start: new Date(chileDayStartInstant(period.from)), end: new Date(chileDayStartInstant(addDaysToPlainDate(period.to, 1))) }
+  const orders = await db.select({
+    id: mantWorkOrders.id,
+    vehicleId: mantWorkOrders.vehicleId,
+    status: mantWorkOrders.status,
+    repair: mantWorkOrders.repair,
+    closedAt: mantWorkOrders.closedAt,
+    workshopEntryAt: mantWorkOrders.workshopEntryAt,
+    workshopExitAt: mantWorkOrders.workshopExitAt,
+  })
+    .from(mantWorkOrders)
+    .where(where)
+  const events = await loadWorkshopEvents(orders.map((order) => order.id))
+  const byVehicle = new Map<string, WorkshopTime>()
+  for (const order of orders) {
+    if (!order.workshopEntryAt) continue
+    const spells = workshopSpells(events.get(order.id) ?? [], order)
+    const time = byVehicle.get(order.vehicleId) ?? { hoursInPeriod: 0, repairClosedHours: 0 }
+    time.hoursInPeriod += workshopHoursWithin(spells, bounds, now)
+    const closedAt = order.closedAt ? new Date(order.closedAt) : null
+    const closedInPeriod = !!closedAt && closedAt >= bounds.start && closedAt < bounds.end
+    if (order.status === "cerrada" && order.repair && closedInPeriod && order.workshopExitAt) time.repairClosedHours += closedWorkshopHours(spells)
+    byVehicle.set(order.vehicleId, time)
+  }
+  return byVehicle
 }
 
 /** Cifras globales (sin agrupar por equipo): el tile «OT abiertas» y su detalle. */

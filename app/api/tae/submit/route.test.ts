@@ -26,7 +26,8 @@ vi.mock("@/lib/validation/fuel-tae", () => ({
 vi.mock("@/lib/file-validation", () => ({ MimeType: { IMAGE: "image" }, validateFileBuffer: vi.fn() }))
 vi.mock("@/lib/services/tae-ocr", () => ({ extractMeterReading: vi.fn() }))
 
-const { TaeSubmissionRejected } = await import("@/lib/services/fuel-tae/errors")
+const { TaeSubmissionConflict, TaeSubmissionRejected } = await import("@/lib/services/fuel-tae/errors")
+const { PossibleDuplicateLoad } = await import("@/lib/combustibles/field-load-rules")
 
 const trustedIp = "198.51.100.24"
 
@@ -104,6 +105,33 @@ describe("POST /api/tae/submit", () => {
     expect(response.status).toBe(422)
     expect(await response.json()).toEqual({ ok: false, code, field, message })
     // Un rechazo de negocio no es abuso: no cuenta contra el límite de reintentos del origen.
+    expect(mockRecordFailure).not.toHaveBeenCalled()
+  })
+
+  it("responde 409 sin id ni token cuando la clave de envío es de otra carga, y no cuenta como abuso", async () => {
+    mockCreateTaeSubmission.mockRejectedValueOnce(new TaeSubmissionConflict())
+    const { POST } = await import("./route")
+
+    const response = await POST(makeRequest())
+
+    expect(response.status).toBe(409)
+    const body = await response.json()
+    expect(body).toMatchObject({ ok: false, code: "client_submission_conflict" })
+    expect(body).not.toHaveProperty("data")
+    expect(JSON.stringify(body)).not.toContain("publicResultToken")
+    expect(mockRecordFailure).not.toHaveBeenCalled()
+  })
+
+  it("responde 422 con la otra carga cuando una carga sin conexión parece repetida", async () => {
+    mockCreateTaeSubmission.mockRejectedValueOnce(new PossibleDuplicateLoad({
+      id: "t1", loadedAt: "2026-11-20T13:00:00.000Z", liters: 100, equipment: "LS-1", href: "/combustibles/cargas?id=t1",
+    }))
+    const { POST } = await import("./route")
+
+    const response = await POST(makeRequest())
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({ ok: false, code: "possible_duplicate" })
     expect(mockRecordFailure).not.toHaveBeenCalled()
   })
 })

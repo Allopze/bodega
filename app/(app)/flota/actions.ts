@@ -311,26 +311,28 @@ export async function updateVehicleExpiriesAction(
   const { vehicleId, ...incoming } = parsed.data
 
   try {
-    const vehicle = await db.query.fuelVehicles.findFirst({ where: eq(fuelVehicles.id, vehicleId) })
-    if (!vehicle) return { ok: false, message: "Vehículo no encontrado" }
-    if (!canAccessWorksite(session, vehicle.worksiteId)) {
-      return { ok: false, message: "No puedes gestionar vehículos de esta faena" }
-    }
+    // FLO-5: la lectura, la comprobación de faena y la escritura van en la misma transacción con la
+    // fila bloqueada. Antes se leía el equipo fuera y el `update` sólo filtraba por id: un traslado
+    // concurrente permitía editar un equipo que ya estaba en otra faena, y el «antes» auditado podía
+    // no ser el real.
+    const outcome = await db.transaction(async (tx) => {
+      const [vehicle] = await tx.select().from(fuelVehicles).where(eq(fuelVehicles.id, vehicleId)).for("update")
+      if (!vehicle) return { kind: "not_found" as const }
+      if (!canAccessWorksite(session, vehicle.worksiteId)) return { kind: "forbidden" as const }
 
-    const changed = VEHICLE_EXPIRY_FIELDS.filter((field) => incoming[field] !== undefined && incoming[field] !== vehicle[field])
-    if (changed.length === 0) return { ok: true, message: "No hay cambios en los vencimientos" }
+      const changed = VEHICLE_EXPIRY_FIELDS.filter((field) => incoming[field] !== undefined && incoming[field] !== vehicle[field])
+      if (changed.length === 0) return { kind: "unchanged" as const }
 
-    // Las cuatro columnas, antes y después: la bitácora dice qué fecha había y cuál quedó, también la que no cambió.
-    const patch: Partial<Record<VehicleExpiryField, string | null>> = {}
-    const oldState: Partial<Record<VehicleExpiryField, string | null>> = {}
-    const newState: Partial<Record<VehicleExpiryField, string | null>> = {}
-    for (const field of VEHICLE_EXPIRY_FIELDS) {
-      oldState[field] = vehicle[field] ?? null
-      const next = changed.includes(field) ? (incoming[field] ?? null) : (vehicle[field] ?? null)
-      newState[field] = next
-      if (changed.includes(field)) patch[field] = next
-    }
-    await db.transaction(async (tx) => {
+      // Las cuatro columnas, antes y después: la bitácora dice qué fecha había y cuál quedó, también la que no cambió.
+      const patch: Partial<Record<VehicleExpiryField, string | null>> = {}
+      const oldState: Partial<Record<VehicleExpiryField, string | null>> = {}
+      const newState: Partial<Record<VehicleExpiryField, string | null>> = {}
+      for (const field of VEHICLE_EXPIRY_FIELDS) {
+        oldState[field] = vehicle[field] ?? null
+        const next = changed.includes(field) ? (incoming[field] ?? null) : (vehicle[field] ?? null)
+        newState[field] = next
+        if (changed.includes(field)) patch[field] = next
+      }
       await tx.update(fuelVehicles)
         .set({ ...patch, updatedAt: new Date().toISOString() })
         .where(eq(fuelVehicles.id, vehicleId))
@@ -345,11 +347,15 @@ export async function updateVehicleExpiriesAction(
         newState,
         worksiteId: vehicle.worksiteId,
       }, tx)
+      return { kind: "updated" as const, changedCount: changed.length }
     })
+    if (outcome.kind === "not_found") return { ok: false, message: "Vehículo no encontrado" }
+    if (outcome.kind === "forbidden") return { ok: false, message: "No puedes gestionar vehículos de esta faena" }
+    if (outcome.kind === "unchanged") return { ok: true, message: "No hay cambios en los vencimientos" }
 
     revalidatePath("/flota")
     revalidateVehicleFicha(vehicleId)
-    return { ok: true, message: changed.length === 1 ? "Vencimiento actualizado" : "Vencimientos actualizados" }
+    return { ok: true, message: outcome.changedCount === 1 ? "Vencimiento actualizado" : "Vencimientos actualizados" }
   } catch (e) {
     logger.error("[updateVehicleExpiriesAction]", e)
     return { ok: false, message: safeActionMessage(e, "Error al actualizar los vencimientos") }
@@ -512,7 +518,7 @@ export async function saveVehicleOwnershipAction(input: VehicleOwnershipInput): 
         if (!created.ok) return { ok: false as const, message: created.message, fieldErrors: { newOwnerName: [created.message] } }
         nextOwnerId = created.data.id
       }
-      return setVehicleOwnershipTx(tx, actor, { vehicleId, ownerId: nextOwnerId, locationPendingConfirmation })
+      return setVehicleOwnershipTx(tx, actor, { vehicleId, ownerId: nextOwnerId, locationPendingConfirmation, canAccessWorksite: (worksiteId) => canAccessWorksite(session, worksiteId) })
     })
     if (!result.ok) return result
     revalidatePath("/flota")

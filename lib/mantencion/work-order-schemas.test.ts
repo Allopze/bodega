@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import { parseWorkOrderQuery } from "@/components/mantencion/jefatura/ot/ot-filters"
-import { createWorkOrderSchema, changeWorkOrderEstimateSchema, dropHiddenItems, editWorkOrderSchema, finishWorkOrderSchema, reclassifyWorkOrderSchema } from "./work-order-schemas"
+import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
+import {
+  createWorkOrderSchema, changeWorkOrderEstimateSchema, dropHiddenItems, editWorkOrderSchema, finishWorkOrderSchema,
+  reclassifyWorkOrderSchema, startWorkOrderSchema,
+} from "./work-order-schemas"
 
 /** Las fechas de la OT son fechas civiles reales: `2026-02-31` no pasa. */
 
@@ -15,8 +19,18 @@ describe("fechas de los esquemas de la OT", () => {
     expect(createWorkOrderSchema.safeParse({ ...base, requestDate: "2026-02-31" }).success).toBe(false)
     expect(createWorkOrderSchema.safeParse({ ...base, requestDate: "2026-13-01" }).success).toBe(false)
     expect(createWorkOrderSchema.safeParse({ ...base, requestDate: "2026-02-28" }).success).toBe(true)
-    expect(createWorkOrderSchema.safeParse({ ...base, requestDate: "2028-02-29" }).success).toBe(true)
+    expect(createWorkOrderSchema.safeParse({ ...base, requestDate: "2024-02-29" }).success).toBe(true)
     expect(createWorkOrderSchema.safeParse({ ...base, requestDate: "2027-02-29" }).success).toBe(false)
+  })
+
+  it("OT-11: la fecha de la solicitud no puede ser futura (hoy sí; mañana, no), en el alta y en la edición", () => {
+    const today = todayInChile()
+    const tomorrow = addDaysToPlainDate(today, 1)
+    expect(createWorkOrderSchema.safeParse({ ...base, requestDate: today }).success).toBe(true)
+    expect(createWorkOrderSchema.safeParse({ ...base, requestDate: tomorrow }).success).toBe(false)
+    const edit = { workOrderId: "ot-1", expectedVersion: 2, requesterName: "Ana", repairDescription: "Fuga de aceite en el motor", observations: null, repair: true, maintenance: false, annexItems: [], maintenanceItems: [] }
+    expect(editWorkOrderSchema.safeParse({ ...edit, requestDate: today }).success).toBe(true)
+    expect(editWorkOrderSchema.safeParse({ ...edit, requestDate: tomorrow }).success).toBe(false)
   })
 
   it("changeWorkOrderEstimateSchema rechaza una fecha estimada de entrega inexistente", () => {
@@ -44,6 +58,25 @@ describe("clasificación y término (Trinorma R4)", () => {
     expect(finishWorkOrderSchema.safeParse({ ...finish, laborHours: -0.5 }).success).toBe(false)
     expect(finishWorkOrderSchema.safeParse({ ...finish, laborHours: 10_000.5 }).success).toBe(false)
     expect(finishWorkOrderSchema.safeParse({ ...finish, exitAt: undefined }).success).toBe(false)
+  })
+  it("OT-9: las horas hombre llevan como máximo dos decimales: se rechaza el tercero, no se redondea", () => {
+    const finish = { workOrderId: "ot-1", expectedVersion: 1, exitAt: "2026-11-03T14:00:00.000Z", note: null }
+    expect(finishWorkOrderSchema.safeParse({ ...finish, laborHours: 2.5 }).success).toBe(true)
+    expect(finishWorkOrderSchema.safeParse({ ...finish, laborHours: 2.25 }).success).toBe(true)
+    expect(finishWorkOrderSchema.safeParse({ ...finish, laborHours: 2.555 }).success).toBe(false)
+    expect(reclassifyWorkOrderSchema.safeParse({ workOrderId: "ot-1", expectedVersion: 3, reason: "Se registró mal el tipo de acción", laborHours: 1.005 }).success).toBe(false)
+  })
+  it("el ingreso desde la web lleva la confirmación del salto de lectura, opcional y fuera de `entry`", () => {
+    const start = {
+      workOrderId: "ot-1", expectedVersion: 1,
+      entry: {
+        workshopKind: "interno", workshopId: null, workshopManagerName: null, operatorDriverId: null, operatorName: null,
+        entryAt: "2026-11-27T12:00:00.000Z", odometer: 12_000, hourmeter: null, estimatedDeliveryDate: "2026-12-01",
+      },
+    }
+    expect(startWorkOrderSchema.safeParse(start).success).toBe(true)
+    expect(startWorkOrderSchema.safeParse({ ...start, readingJumpConfirmed: true }).success).toBe(true)
+    expect(startWorkOrderSchema.safeParse({ ...start, readingJumpConfirmed: "si" }).success).toBe(false)
   })
 })
 

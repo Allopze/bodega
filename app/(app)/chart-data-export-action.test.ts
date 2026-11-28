@@ -57,7 +57,7 @@ describe("exportChartDataAction", () => {
       const result = await exportChartDataAction(input)
 
       if (!result.ok || !result.data) throw new Error("la exportación debió resolverse")
-      expect(result.data.filename).toBe("litros_por_mes_2026-11-03.xlsx")
+      expect(result.data.filename).toBe("litros_por_mes_copia_de_pantalla_2026-11-03.xlsx")
       const workbook = new ExcelJS.Workbook()
       await workbook.xlsx.load(Buffer.from(result.data.base64, "base64") as unknown as ArrayBuffer)
       const sheet = workbook.worksheets[0]!
@@ -67,11 +67,22 @@ describe("exportChartDataAction", () => {
         userId: "u1",
         action: "export",
         entityType: "chart_data_export",
-        newState: { title: "Litros por mes", rowCount: 2, permission: "combustibles:export" },
+        newState: expect.objectContaining({ title: "Litros por mes", rowCount: 2, permission: "combustibles:export", source: "client_screen_copy" }),
       }))
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("FLO-3: la bitácora guarda un SHA-256 del contenido recibido, distinto si cambian las cifras", async () => {
+    await exportChartDataAction(input)
+    await exportChartDataAction({ ...input, rows: [["Agosto 2026", 9999], ["Septiembre 2026", null]] })
+
+    const hashes = (mockRecordAudit.mock.calls as unknown as Array<[{ newState: { contentSha256: string } }]>).map((call) => call[0].newState.contentSha256)
+    expect(hashes).toHaveLength(2)
+    expect(hashes[0]).toMatch(/^[0-9a-f]{64}$/)
+    expect(hashes[1]).toMatch(/^[0-9a-f]{64}$/)
+    expect(hashes[0]).not.toBe(hashes[1])
   })
 
   it("si armar el libro falla, lo dice sin exponer el error", async () => {
@@ -110,7 +121,7 @@ describe("exportBoardDataAction", () => {
       const result = await exportBoardDataAction(board)
 
       if (!result.ok || !result.data) throw new Error("la exportación debió resolverse")
-      expect(result.data.filename).toBe("panel_de_combustible_2026-11-15.xlsx")
+      expect(result.data.filename).toBe("panel_de_combustible_copia_de_pantalla_2026-11-15.xlsx")
       const workbook = new ExcelJS.Workbook()
       await workbook.xlsx.load(Buffer.from(result.data.base64, "base64") as unknown as ArrayBuffer)
       const names = workbook.worksheets.map((sheet) => sheet.name)
@@ -126,7 +137,12 @@ describe("exportBoardDataAction", () => {
       expect(text).toContain("«Litros por mes»: Sin datos del proveedor en sep-2026.")
       expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({
         entityType: "board_data_export",
-        newState: expect.objectContaining({ title: "Panel de combustible", permissions: ["combustibles:export"] }),
+        newState: expect.objectContaining({
+          title: "Panel de combustible",
+          permissions: ["combustibles:export"],
+          source: "client_screen_copy",
+          contentSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        }),
       }))
     } finally {
       vi.useRealTimers()

@@ -50,13 +50,20 @@ export async function projectOperationRecords(
  * Al revertir un lote del log operacional. Debe llamarse ANTES de borrar los
  * registros del lote: el borrado en cascada elimina las cargas, pero no sabe
  * recalcular las series de los equipos que quedan con un hueco.
+ *
+ * Devuelve las cargas que quitó (id, equipo y decisión de revisión que tenían):
+ * el cascade borra también las decisiones humanas, y quien revierte las audita
+ * en su misma transacción (CMB-12).
  */
-export async function removeProjectionsForOperationBatch(tx: Tx, batchId: string): Promise<void> {
-  const rows = await tx.select({ id: fuelEquipmentLoads.id, vehicleId: fuelEquipmentLoads.vehicleId })
+export async function removeProjectionsForOperationBatch(
+  tx: Tx,
+  batchId: string,
+): Promise<Array<{ id: string; vehicleId: string | null; reviewStatus: string }>> {
+  const rows = await tx.select({ id: fuelEquipmentLoads.id, vehicleId: fuelEquipmentLoads.vehicleId, reviewStatus: fuelEquipmentLoads.reviewStatus })
     .from(fuelEquipmentLoads)
     .innerJoin(fuelOperationRecords, eq(fuelOperationRecords.id, fuelEquipmentLoads.operationRecordId))
     .where(eq(fuelOperationRecords.batchId, batchId))
-  if (rows.length === 0) return
+  if (rows.length === 0) return []
   // Borrar y recalcular bajo el candado del equipo: un alta del mismo equipo no
   // puede leer la serie entre el borrado y el recálculo.
   await lockVehiclesSeries(tx, rows.flatMap((row) => (row.vehicleId ? [row.vehicleId] : [])))
@@ -65,4 +72,5 @@ export async function removeProjectionsForOperationBatch(tx: Tx, batchId: string
     await tx.delete(fuelEquipmentLoads).where(inArray(fuelEquipmentLoads.id, ids.slice(i, i + 1000)))
   }
   await recomputeVehicles(tx, rows.flatMap((row) => (row.vehicleId ? [row.vehicleId] : [])))
+  return rows
 }

@@ -90,6 +90,25 @@ describe("FleetSection capability matrix", () => {
   })
 })
 
+// PAN-8: el filtro de combustible compara con `lte`, así que el fin de la ventana
+// mensual (exclusivo) debe ser el último día del período, no el día 1 siguiente.
+describe("FleetSection ventana de combustible", () => {
+  it("termina el último día del período, no el primero del siguiente", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-11-15T15:00:00Z"))
+    try {
+      await FleetSection(props("combustibles:view"))
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(getFuelControlOverview).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ filters: expect.objectContaining({ fromDate: "2026-11-01", toDate: "2026-11-30" }) }),
+    )
+  })
+})
+
 // CO-037: antes 3 de las 7 consultas no tenían ningún catch — si cualquiera
 // reventaba, el Promise.all completo rechazaba y tumbaba la sección entera.
 describe("FleetSection degradation tracking", () => {

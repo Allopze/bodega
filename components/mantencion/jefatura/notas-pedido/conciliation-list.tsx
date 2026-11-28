@@ -43,7 +43,6 @@ function FreeNow({ row }: { row: PendingConciliationRow }) {
   return (
     <span className="font-mono text-sm tabular-nums text-[var(--color-text)]">
       {formatQty(row.freeNow)} libres ahora
-      {row.freeNow < row.quantity && <span className="block font-sans text-xs text-[var(--color-signal-ink)]">No alcanza para lo declarado</span>}
     </span>
   )
 }

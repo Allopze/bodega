@@ -2,8 +2,9 @@ import { syncRecordSchema, type SyncCorrectiveRecord, type SyncPreventiveRecord,
 import { checklistFor } from "../schedule"
 import type { MantItemValue, MantPhotoKind } from "../types"
 import type { FleetRow } from "./fleet-view"
-import { newDraft, partStockFields, stepsFor, type FlowDraft, type FlowStep } from "./flow-types"
+import { draftPhotoIds, newDraft, partStockFields, stepsFor, type FlowDraft, type FlowStep } from "./flow-types"
 import { analyzeLecture, invalidPart, partQuantityMessage, parseQuantity, partsFilled } from "./flow-validate"
+import { getPhoto } from "./photo-store"
 import type { QueueRecordItem, RecordSummary } from "./types"
 
 /** Lo que hace falta del momento de firmar. */
@@ -140,10 +141,32 @@ export function stepForRejection(field: string | null): FlowStep {
   return "revisar"
 }
 
+/** Quita de un borrador las fotos cuyo blob ya no está en el teléfono (APP4-7). Las demás se quedan tal cual. */
+export async function dropMissingPhotos(draft: FlowDraft): Promise<FlowDraft> {
+  const missing = new Set<string>()
+  for (const id of draftPhotoIds(draft)) {
+    if (!(await getPhoto(id))) missing.add(id)
+  }
+  if (missing.size === 0) return draft
+  const keep = (id: string | null): string | null => (id && !missing.has(id) ? id : null)
+  return {
+    ...draft,
+    photos: {
+      filtros: keep(draft.photos.filtros),
+      sticker: keep(draft.photos.sticker),
+      correctiva: draft.photos.correctiva.filter((id) => !missing.has(id)),
+    },
+  }
+}
+
 /**
  * «Corregir y reenviar»: un borrador nuevo (id nuevo) con los datos y las FOTOS
  * del registro rechazado, parado en Revisar. Al firmar, el rechazado sale de la
  * cola; las fotos pasan al envío nuevo sin volver a sacarlas.
+ *
+ * Las fotos cuyo blob ya no está en el teléfono (almacenamiento vaciado) se quitan del borrador con
+ * `dropMissingPhotos`: si siguen referenciadas, el paso dice «Lista» sin imagen y el envío vuelve a
+ * rechazarse con el mismo motivo (APP4-7).
  */
 export function draftFromRejected(item: QueueRecordItem, row: FleetRow, now: Date = new Date()): FlowDraft {
   const { payload } = item

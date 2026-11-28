@@ -17,6 +17,11 @@ export const flotaModule = {
   ] as const,
 
   permissionMeta: {
+    // TRV-8: con `flota:view` basta para que Monitoreo GPS dispare, vía `POST /api/flota/monitoreo/refresco`,
+    // consultas en vivo a OnWay y Wialon. Es intencional (la pantalla se refresca sola cada 10 s para
+    // cualquier lector) y su costo lo acotan las separaciones de cada proveedor, no el número de
+    // visitantes; el comentario de la ruta lo declara. Exigir `flota:manage_gps` sería una decisión de
+    // producto aparte: dejaría a los lectores con datos de hasta 5 minutos (el cron).
     "flota:view": { id: "p-flot-view", description: "Ver flota de vehículos" },
     "flota:manage_documents": { id: "p-flot-manage-documents", description: "Subir y eliminar documentos de flota" },
     "flota:manage_gps": { id: "p-flot-manage-gps", description: "Configurar y sincronizar monitoreo GPS" },

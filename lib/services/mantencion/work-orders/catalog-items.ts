@@ -5,6 +5,7 @@ import type { CatalogWorkOrder } from "@/lib/mantencion/contracts"
 import type { OtItemDone, OtItemKind, OtItemOrigin, OtStatus, OtWorkshopKind } from "@/lib/mantencion/work-order-states"
 import type { MantViewer } from "../access"
 import { loadCatalogPartsForWorkOrders } from "../parts-notes/overview"
+import { currentUnitsOf } from "./current-unit"
 
 /**
  * Órdenes de trabajo del catálogo de la app: las asignadas a mí (abiertas y las
@@ -41,9 +42,12 @@ async function hydrate(viewer: MantViewer, rows: Array<{ ot: typeof mantWorkOrde
   const lastReturn = new Map<string, { type: string; reason: string | null; createdAt: string }>()
   for (const event of returns) if (!lastReturn.has(event.workOrderId)) lastReturn.set(event.workOrderId, event)
 
+  // La unidad de la lectura de ingreso es la VIGENTE del equipo, no la sellada al crear la OT (OT-15).
+  const units = await currentUnitsOf(rows.map((row) => row.ot.vehicleId))
   return rows.map(({ ot, worksiteName, assignedToName }): CatalogWorkOrder => {
     const back = lastReturn.get(ot.id)
-    const rejected = back?.type === "rejected" && ot.status === "en_ejecucion" ? back : null
+    // La última devolución a taller trae su motivo al teléfono: un rechazo o una reapertura (OT-6).
+    const returned = back && ot.status === "en_ejecucion" ? back : null
     return {
       id: ot.id,
       folio: ot.folio,
@@ -52,7 +56,7 @@ async function hydrate(viewer: MantViewer, rows: Array<{ ot: typeof mantWorkOrde
       equipmentCode: ot.equipmentSnapshot.code,
       equipmentPlate: ot.equipmentSnapshot.plate,
       equipmentType: ot.equipmentSnapshot.type,
-      unit: ot.equipmentSnapshot.unit,
+      unit: units.get(ot.vehicleId) ?? ot.equipmentSnapshot.unit,
       worksiteId: ot.worksiteId,
       worksiteName,
       outOfWorksite: !viewer.isGlobal && !viewer.worksiteIds.includes(ot.worksiteId),
@@ -87,7 +91,7 @@ async function hydrate(viewer: MantViewer, rows: Array<{ ot: typeof mantWorkOrde
       })),
       partsNotes: parts.notes.get(ot.id) ?? [],
       partsAvailable: parts.available.get(ot.id) ?? [],
-      lastRejection: rejected ? { count: ot.rejectionCount, reason: rejected.reason ?? "", at: iso(rejected.createdAt) } : null,
+      lastRejection: returned ? { count: ot.rejectionCount, reason: returned.reason ?? "", at: iso(returned.createdAt) } : null,
       linkedRecords: records
         .filter((record) => record.workOrderId === ot.id && (!back || new Date(record.receivedAt).getTime() > new Date(back.createdAt).getTime()))
         .map((record) => ({ id: record.id, folio: record.folio, kind: record.kind as "P" | "C", signedAt: iso(record.signedAt) })),

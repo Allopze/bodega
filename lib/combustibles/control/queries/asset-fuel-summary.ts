@@ -4,6 +4,7 @@ import { db } from "@/db"
 import { fuelAnomalyCases, fuelEquipmentLoads, fuelProviderTransactions, fuelVehicles } from "@/db/schema"
 import { can } from "@/lib/auth/can"
 import { worksiteScopeSql } from "@/lib/auth/scope"
+import { stayWorksiteOnDaySql } from "@/lib/fleet/stays-sql"
 import { accountableProviderTransactionsWhere } from "@/lib/combustibles/load-status"
 import {
   loadNotInPersonalUseSql,
@@ -77,8 +78,15 @@ function emptySummary(vehicleId: string): AssetFuelSummary {
  * Condiciones del monto facturado por equipo: UNA sola definición, compartida
  * por el resumen por equipo (`getAssetFuelSummary`) y por el detalle por día
  * (`getFuelBilledByVehicleDay`), para que el costo por contrato sume
- * exactamente lo que el Panel muestra por equipo. La consulta que la use debe
- * unir `fuel_vehicles` (el alcance sigue a la faena ACTUAL del equipo).
+ * exactamente lo que el Panel muestra por equipo.
+ *
+ * PAN-2: el alcance sigue a la faena que tenía el equipo EL DÍA de la transacción
+ * (su estadía, `stayWorksiteOnDaySql`), igual que los litros, el rendimiento y la
+ * telemetría. Con la faena ACTUAL, quien sólo ve la faena de destino de un
+ * traslado hecho a mitad del período recibía el costo de todo el período contra
+ * los litros de su tramo (km/L y costo por km/h inflados), y quien sólo ve la de
+ * origen perdía el costo de su tramo. Un agregado mensual del proveedor
+ * (`period_aggregate`, fechado el día 1) se atribuye a la faena de ese día 1.
  *
  * Uso personal: la transacción cuyo día de Chile cae en un período del equipo no
  * suma (`providerTxKeptWhereSql`), y el TCT mensual suma sólo la fracción de días
@@ -92,7 +100,7 @@ function billedTransactionsWhere(
   return and(
     inArray(fuelProviderTransactions.vehicleId, [...ids]),
     isNotNull(fuelProviderTransactions.vehicleId),
-    worksiteScopeSql(session, fuelVehicles.worksiteId),
+    worksiteScopeSql(session, stayWorksiteOnDaySql(fuelProviderTransactions.vehicleId, sql`left(${fuelProviderTransactions.occurredAt}, 10)`)),
     // `occurred_at` es texto y puede traer hora: se compara el día civil.
     sql`left(${fuelProviderTransactions.occurredAt}, 10) >= ${period.from}`,
     sql`left(${fuelProviderTransactions.occurredAt}, 10) <= ${period.to}`,
@@ -194,8 +202,9 @@ export async function getAssetFuelSummary(
           billedAmount: sql<number>`COALESCE(SUM(${providerTxKeptAmountSql()}), 0)::float8`,
         })
           .from(fuelProviderTransactions)
-          // El costo sigue al equipo: la faena histórica de la transacción puede
-          // ser otra (equipo trasladado) o venir nula, y no debe borrar el monto.
+          // El costo sigue al equipo y a su estadía del día (`billedTransactionsWhere`): la faena
+          // guardada en la transacción puede ser otra (equipo trasladado) o venir nula, y no debe
+          // borrar el monto.
           .innerJoin(fuelVehicles, eq(fuelProviderTransactions.vehicleId, fuelVehicles.id))
           .where(billedTransactionsWhere(session, period, ids))
           .groupBy(fuelProviderTransactions.vehicleId)

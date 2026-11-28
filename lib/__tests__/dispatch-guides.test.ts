@@ -49,6 +49,7 @@ import {
 } from "@/lib/services/dispatch-guides"
 import { dispatchGuideInputSchema } from "@/lib/validation/dispatch-guides"
 import { registerReceipt } from "@/lib/services/receiving"
+import { applyMovementTx } from "@/lib/services/stock-movement"
 import { notifyWorkOrderPartsReceived } from "@/lib/services/mantencion/work-orders/notifications"
 
 const now = new Date().toISOString()
@@ -384,6 +385,30 @@ describe("Guías de Despacho Internas", () => {
     const detail = await getDispatchGuideDetail(id)
     expect(detail!.guide.status).toBe("draft")
     expect(detail!.movements).toHaveLength(0)
+  })
+
+  it("despacha el saldo completo de 3 litros acumulado en 0,1 sin un «stock insuficiente» falso (ADR 0001, NP-2)", async () => {
+    // Un producto fraccionario (litro): los de unidad rechazan decimales antes de llegar al stock.
+    await inMemoryDb.insert(schema.products).values({
+      id: "p-aceite", sku: "EQ-AC", name: "Aceite hidráulico", categoryId: "cat-1", unitOfMeasure: "litro", isActive: true, createdAt: now, updatedAt: now,
+    })
+    // Treinta ingresos de 0,1 l por el motor real: el saldo exacto es 3,00, pero en float4 queda 2,9999993.
+    for (let i = 0; i < 30; i++) {
+      await inMemoryDb.transaction((tx) => applyMovementTx(tx, {
+        worksiteId: OFFICE, productId: "p-aceite", type: "ingreso_oc", quantity: 0.1, performedBy: ISSUER.userId, referenceType: "test", referenceId: `ing-aceite-${i}`,
+      }))
+    }
+    expect(await stockAt(OFFICE, "p-aceite")).toBe(3)
+    const { id } = await createDispatchGuide(guideInput({
+      items: [{ productId: "p-aceite", quantity: 3, unitOfMeasure: "litro", notes: null }],
+    }), ISSUER)
+
+    await dispatchDispatchGuide(id, ISSUER)
+
+    expect(await stockAt(OFFICE, "p-aceite")).toBe(0)
+    expect(await stockAt(FAENA, "p-aceite")).toBe(3)
+    const detail = await getDispatchGuideDetail(id)
+    expect(detail!.guide.status).toBe("dispatched")
   })
 
   it("nunca deja stock negativo aunque el saldo baje entre la creación y el despacho", async () => {

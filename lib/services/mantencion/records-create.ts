@@ -11,6 +11,7 @@ import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import type { SyncRecord, SyncRecordResponse } from "@/lib/mantencion/contracts"
 import { canActOnRecord, recordVisibility, type MantViewer } from "./access"
+import { managesWorkOrder } from "./work-orders/access"
 import { nextFolio } from "./folio"
 import { lockAndLoadVehicle } from "./records-create-context"
 import { reject, type Author, type RecordFailure, type RecordPlan } from "./records-create-types"
@@ -108,7 +109,7 @@ export async function createRecord(input: SyncRecord, context: SyncContext): Pro
       const correction = await checkCorrection(tx, input, context.viewer)
       if (correction) return failureOutcome(correction)
       // Enlace con la OT: se bloquea DESPUÉS del equipo (orden único equipo → OT, el mismo de las transiciones de la OT).
-      const link = await checkWorkOrderLink(tx, input, author)
+      const link = await checkWorkOrderLink(tx, input, author, validated.value.vehicle.worksiteId)
       if (!link.ok) return failureOutcome(link)
 
       const plan = validated.value
@@ -200,10 +201,20 @@ async function checkWorkOrderLink(
   tx: Tx,
   input: SyncRecord,
   author: Author,
+  /** Faena ACTUAL del equipo (la que bloqueó `lockAndLoadVehicle`): la jefatura sólo gobierna su alcance (OT-3). */
+  vehicleWorksiteId: string,
 ): Promise<{ ok: true; workOrder: LinkedWorkOrder | null } | RecordFailure> {
   if (!input.workOrderId) return { ok: true, workOrder: null }
   const [ot] = await tx
-    .select({ id: mantWorkOrders.id, folio: mantWorkOrders.folio, vehicleId: mantWorkOrders.vehicleId, status: mantWorkOrders.status, assignedToUserId: mantWorkOrders.assignedToUserId })
+    .select({
+      id: mantWorkOrders.id,
+      folio: mantWorkOrders.folio,
+      vehicleId: mantWorkOrders.vehicleId,
+      status: mantWorkOrders.status,
+      assignedToUserId: mantWorkOrders.assignedToUserId,
+      requestedByUserId: mantWorkOrders.requestedByUserId,
+      worksiteId: mantWorkOrders.worksiteId,
+    })
     .from(mantWorkOrders)
     .where(eq(mantWorkOrders.id, input.workOrderId))
     .for("update")
@@ -214,10 +225,26 @@ async function checkWorkOrderLink(
   if (input.kind === "C" && input.inWorkshop) {
     return reject("La orden de trabajo ya lleva el estado de taller: este registro no puede marcar «queda en taller».", "inWorkshop")
   }
-  const manages = author.viewer.permissions.includes(OT_PERMISSIONS.manage)
-  const mayWork = manages || ot.assignedToUserId === author.userId
+  // Misma regla que `canRegisterWorkOrderRecord` (work-orders/access.ts): jefatura de la faena ACTUAL del equipo
+  // (`managesWorkOrder`, OT-3), o el asignado que además tiene `mant:ot:execute`. Un asignado al que le quitaron
+  // la ejecución no firma en la OT desde el teléfono.
+  const manages = managesWorkOrder(author.viewer, {
+    status: ot.status,
+    worksiteId: ot.worksiteId,
+    requestedByUserId: ot.requestedByUserId,
+    assignedToUserId: ot.assignedToUserId,
+    vehicleWorksiteId,
+  })
+  const hasManage = author.viewer.permissions.includes(OT_PERMISSIONS.manage)
+  const executes = author.viewer.permissions.includes(OT_PERMISSIONS.execute)
+  const mayWork = manages || (executes && ot.assignedToUserId === author.userId)
   if (!mayWork) {
-    return { ok: false, status: 409, code: "rejected", message: `La orden ${ot.folio} está asignada a otra persona.`, field: "workOrderId" }
+    const message = hasManage && !manages
+      ? `El equipo de la orden ${ot.folio} es de otra faena: no es de tu alcance.`
+      : executes
+        ? `La orden ${ot.folio} está asignada a otra persona.`
+        : `Tu cuenta no puede registrar trabajo en la orden ${ot.folio}: le falta el permiso de ejecutar órdenes.`
+    return { ok: false, status: 409, code: "rejected", message, field: "workOrderId" }
   }
   return { ok: true, workOrder: { id: ot.id, folio: ot.folio } }
 }

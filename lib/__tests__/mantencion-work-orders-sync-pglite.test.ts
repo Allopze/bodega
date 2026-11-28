@@ -94,11 +94,12 @@ async function newOt(overrides: Record<string, unknown> = {}, creator: string = 
   if (!result.ok) throw new Error(result.message)
   return result.value.id
 }
-async function inWorkshop(mechanic: string = IDS.mecBio, overrides: Record<string, unknown> = {}) {
+async function inWorkshop(mechanic: string = IDS.mecBio, overrides: Record<string, unknown> = {}, odometer = 12_000) {
   const id = await newOt(overrides, IDS.jefe)
   const assign = await transitions.assignWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, assignedToUserId: mechanic })
   if (!assign.ok) throw new Error(assign.message)
-  const start = await transitions.startWorkOrder(await actorOf(mechanic), { workOrderId: id, entry: entry() })
+  // La lectura de ingreso no puede quedar bajo la lectura inicial del equipo (EQ-2): cada caso pasa la suya.
+  const start = await transitions.startWorkOrder(await actorOf(mechanic), { workOrderId: id, entry: entry({ odometer }) })
   if (!start.ok) throw new Error(start.message)
   return id
 }
@@ -317,7 +318,7 @@ describe("enlace de un registro con su OT", () => {
     const missing = await record(IDS.mecBio, IDS.truckBio, { workOrderId: "no-existe" })
     expect(missing.outcome).toMatchObject({ status: 422, body: { ok: false, field: "workOrderId" } })
 
-    const otherVehicle = await inWorkshop(IDS.mecCho, { vehicleId: IDS.truckCho })
+    const otherVehicle = await inWorkshop(IDS.mecCho, { vehicleId: IDS.truckCho }, 25_000)
     const wrongEquipment = await record(IDS.mecBio, IDS.truckBio, { workOrderId: otherVehicle })
     expect(wrongEquipment.outcome).toMatchObject({ status: 422, body: { ok: false, field: "workOrderId" } })
     if (wrongEquipment.outcome.body.ok) throw new Error("se esperaba rechazo")
@@ -351,6 +352,26 @@ describe("enlace de un registro con su OT", () => {
     const manager = await record(IDS.jefe, IDS.truckBio, { workOrderId: id })
     expect(manager.outcome.status).toBe(200)
     expect(await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))).toHaveLength(2)
+  })
+
+  it("OT-10: un asignado al que le quitaron «mant:ot:execute» no firma en la OT desde el teléfono; con el permiso de vuelta, sí", async () => {
+    const id = await inWorkshop(IDS.mecBio)
+    // Sigue asignado y con la app, pero ya no ejecuta órdenes: sólo le queda `mant:app:use`.
+    await testDb.insert(schema.roles).values({ id: "rol-firma-sin-ejecutar", name: "firma_sin_ejecutar_test", label: "Firma sin ejecutar", description: "Sólo la app", isGlobal: false })
+    await testDb.insert(schema.rolePermissions).values({ roleId: "rol-firma-sin-ejecutar", permissionId: "p-mant-app-use" })
+    await testDb.delete(schema.userRoles).where(eq(schema.userRoles.userId, IDS.mecBio))
+    await testDb.insert(schema.userRoles).values({ userId: IDS.mecBio, roleId: "rol-firma-sin-ejecutar" })
+    try {
+      const without = await record(IDS.mecBio, IDS.truckBio, { workOrderId: id })
+      expect(without.outcome).toMatchObject({ status: 409, body: { ok: false, field: "workOrderId" } })
+      if (without.outcome.body.ok) throw new Error("se esperaba rechazo")
+      expect(without.outcome.body.message).toContain("permiso de ejecutar órdenes")
+      expect(await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))).toHaveLength(0)
+    } finally {
+      await testDb.delete(schema.userRoles).where(eq(schema.userRoles.userId, IDS.mecBio))
+      await testDb.insert(schema.userRoles).values({ userId: IDS.mecBio, roleId: "rol-mecanico" })
+    }
+    expect((await record(IDS.mecBio, IDS.truckBio, { workOrderId: id })).outcome.status).toBe(200)
   })
 })
 
@@ -396,6 +417,21 @@ describe("catálogo de la app con OT", () => {
     expect(order?.exitAt).toBeNull()
   })
 
+  it("OT-6: tras una reapertura el catálogo también trae el motivo, no sólo tras un rechazo", async () => {
+    const id = await inWorkshop(IDS.mecBio)
+    const items = await testDb.select().from(schema.mantWorkOrderItems).where(eq(schema.mantWorkOrderItems.workOrderId, id))
+    await transitions.markWorkOrderItems(await actorOf(IDS.mecBio), { workOrderId: id, marks: items.map((item) => ({ itemId: item.id, done: "si" as const, note: null })), added: [] })
+    await record(IDS.mecBio, IDS.truckBio, { workOrderId: id })
+    await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null })
+    await transitions.receiveWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, receivedAt: new Date().toISOString(), receiverName: "Ana Faena" })
+    await transitions.conformWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena" })
+    const reopened = await transitions.reopenWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, reason: "Falta revisar el filtro de aire" })
+    expect(reopened.ok).toBe(true)
+    const order = (await catalogOf(IDS.mecBio)).body?.workOrders?.[0]
+    expect(order?.status).toBe("en_ejecucion")
+    expect(order?.lastRejection).toMatchObject({ reason: "Falta revisar el filtro de aire" })
+  })
+
   it("el ETag cambia cuando cambia una OT (aunque no cambie ningún registro) y 304 si no cambió nada", async () => {
     const id = await newOt()
     const first = await catalogOf(IDS.mecBio)
@@ -418,5 +454,66 @@ describe("catálogo de la app con OT", () => {
     expect(off.body?.workOrders).toBeUndefined()
     await setSubmoduleToggle("mantencion_equipos", "/mantencion/ot", true, { userId: IDS.jefe })
     expect((await catalogOf(IDS.mecBio)).body?.workOrders).toHaveLength(1)
+  })
+})
+
+describe("sincronización: revisiones de la auditoría de Control operacional (L1)", () => {
+  it("OT-5: un ingreso con el reloj del teléfono adelantado 10 min entra con la hora del servidor y lo deja escrito; la web lo rechaza", async () => {
+    const id = await assignedTo(IDS.mecBio)
+    const ahead = new Date(Date.now() + 10 * 60_000).toISOString()
+    const start = await send(IDS.mecBio, { ...base(id), action: "start", entry: entry({ entryAt: ahead }) })
+    expect(start.status).toBe(200)
+    expect(new Date((await row(id)).workshopEntryAt!).getTime()).toBeLessThanOrEqual(Date.now() + 1_000)
+    expect((await eventsOf(id)).find((event) => event.type === "started")?.changeSet).toMatchObject({ clamped: { field: "entryAt", from: ahead } })
+    // La web no recorta: quien tipea una hora futura la corrige.
+    const web = await assignedTo(IDS.mecBio)
+    const typed = await transitions.startWorkOrder(await actorOf(IDS.mecBio), { workOrderId: web, entry: entry({ entryAt: ahead }) })
+    expect(typed).toMatchObject({ ok: false, field: "entryAt" })
+  })
+
+  it("OT-7: las horas hombre que manda el teléfono al terminar llegan a la OT", async () => {
+    const id = await inWorkshop(IDS.mecBio)
+    const items = await testDb.select().from(schema.mantWorkOrderItems).where(eq(schema.mantWorkOrderItems.workOrderId, id))
+    await transitions.markWorkOrderItems(await actorOf(IDS.mecBio), { workOrderId: id, marks: items.map((item) => ({ itemId: item.id, done: "si" as const, note: null })), added: [] })
+    await record(IDS.mecBio, IDS.truckBio, { workOrderId: id })
+    const finish = await send(IDS.mecBio, { ...base(id), action: "finish", exitAt: new Date(Date.now() - 60_000).toISOString(), note: null, laborHours: 2.5 })
+    expect(finish.status).toBe(200)
+    expect(await row(id)).toMatchObject({ status: "trabajo_terminado", laborHours: 2.5 })
+  })
+
+  it("APP-3: el reenvío de una fecha estimada sin cambios no revierte el cambio que la jefatura hizo después", async () => {
+    const id = await inWorkshop(IDS.mecBio)
+    const current = (await row(id)).estimatedDeliveryDate!
+    const sent = { ...base(id), action: "estimate", estimatedDeliveryDate: current, reason: null }
+    expect((await send(IDS.mecBio, sent)).status).toBe(200)
+    const newDate = addDaysToPlainDate(today, 6)
+    const changed = await transitions.changeWorkOrderEstimate(await actorOf(IDS.jefe), { workOrderId: id, estimatedDeliveryDate: newDate, reason: "Falta un repuesto importado" })
+    expect(changed.ok).toBe(true)
+    // La respuesta del primer envío se perdió: el teléfono reenvía la misma operación.
+    const retry = await send(IDS.mecBio, sent)
+    expect(retry.status).toBe(200)
+    expect(retry.body).toMatchObject({ ok: true, duplicate: true })
+    expect((await row(id)).estimatedDeliveryDate).toBe(newDate)
+  })
+
+  it("APP-4: una marca del teléfono no pisa la que la jefatura hizo después de su operación; gana la más reciente, ítem por ítem", async () => {
+    const id = await inWorkshop(IDS.mecBio, { annexItems: ["Cambiar manguera de aire", "Revisar sistema de frenos"] })
+    const [first, second] = await testDb.select().from(schema.mantWorkOrderItems)
+      .where(eq(schema.mantWorkOrderItems.workOrderId, id)).orderBy(asc(schema.mantWorkOrderItems.sortOrder))
+    if (!first || !second) throw new Error("La OT debía traer dos ítems")
+    // El mecánico marcó hace una hora, sin señal. La jefatura corrigió una de las marcas después.
+    const phoneOpAt = new Date(Date.now() - 60 * 60_000).toISOString()
+    const corrected = await transitions.markWorkOrderItems(await actorOf(IDS.jefe), {
+      workOrderId: id, marks: [{ itemId: first.id, done: "no", note: "Revisada por jefatura" }], added: [],
+    })
+    expect(corrected.ok).toBe(true)
+    const phone = await send(IDS.mecBio, {
+      ...base(id), createdAt: phoneOpAt, action: "items",
+      marks: [{ itemId: first.id, done: "si", note: null }, { itemId: second.id, done: "si", note: null }], added: [],
+    })
+    expect(phone.status).toBe(200)
+    const items = await testDb.select().from(schema.mantWorkOrderItems).where(eq(schema.mantWorkOrderItems.workOrderId, id))
+    expect(items.find((item) => item.id === first.id)).toMatchObject({ done: "no", note: "Revisada por jefatura" })
+    expect(items.find((item) => item.id === second.id)).toMatchObject({ done: "si" })
   })
 })

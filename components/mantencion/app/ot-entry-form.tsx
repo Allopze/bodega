@@ -56,8 +56,10 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
     const when = entryAt ? new Date(entryAt) : null
     if (!when || Number.isNaN(when.getTime())) next.entryAt = "Indica la fecha y la hora de ingreso."
     else if (isFuture(when)) next.entryAt = "El ingreso no puede ser en el futuro."
-    const reading = parseReadingInput(readingText).value
-    if (reading === null) next.reading = `Ingresa la lectura del ${meterName(ot.unit)}.`
+    const parsedReading = parseReadingInput(readingText)
+    const reading = parsedReading.value
+    if (parsedReading.invalid) next.reading = "Lectura inválida: revisa los puntos y comas."
+    else if (reading === null) next.reading = `Ingresa la lectura del ${meterName(ot.unit)}.`
     else if (row && when && !Number.isNaN(when.getTime())) {
       const check = checkReading({ value: reading, workDate: todayInChile(when), unit: ot.unit, readings: row.readings, initial: row.initial })
       if (!check.ok) next.reading = check.message

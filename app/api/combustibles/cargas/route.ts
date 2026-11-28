@@ -6,7 +6,7 @@ import { canAccessWorksite } from "@/lib/auth/scope"
 import { resolveTrustedClientIp } from "@/lib/security/login-rate-limit-ip"
 import { consumeFixedWindowLimit } from "@/lib/services/rate-limit"
 import { createInternalFieldLoad } from "@/lib/services/fuel-tae"
-import { isTaeSubmissionRejected } from "@/lib/services/fuel-tae/errors"
+import { isTaeSubmissionConflict, isTaeSubmissionRejected } from "@/lib/services/fuel-tae/errors"
 import { parseInternalFieldLoadRequest } from "@/lib/services/fuel-tae/request"
 import { isRouteOperational } from "@/lib/services/module-toggles"
 import { safeActionMessage } from "@/lib/action-error"
@@ -88,6 +88,10 @@ export async function POST(request: Request) {
     }
     if (isTaeSubmissionRejected(error)) {
       return NextResponse.json({ ok: false, code: error.code, field: error.field, message: error.message }, { status: 422 })
+    }
+    // La clave de envío ya es de otra carga: 409 sin id ni token de la ajena (igual que /api/tae/submit).
+    if (isTaeSubmissionConflict(error)) {
+      return NextResponse.json({ ok: false, code: error.code, message: error.message }, { status: 409 })
     }
     logger.error("[combustibles/cargas]", error)
     return NextResponse.json({ ok: false, message: safeActionMessage(error, "No se pudo registrar la carga") }, { status: 400 })

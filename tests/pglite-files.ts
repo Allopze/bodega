@@ -764,4 +764,12 @@ export const pgliteTestFiles = [
 
   // NP · L7 bodega: vistas, trazabilidad y exportaciones.
   "lib/__tests__/bodega-repuestos-vistas-pglite.test.ts",
+
+  // Auditoría CO 2026-11-28 · L7: la TAE rechaza lecturas fuera de rango y conflictos de envío.
+  "lib/__tests__/fuel-tae-l7-pglite.test.ts",
+  // Auditoría CO 2026-11-28 · L6: operaciones en lote, reversa de consumos, auditoría atómica y costo/estadía del Panel.
+  "lib/__tests__/co-l6-operaciones-batch-pglite.test.ts",
+  "lib/__tests__/co-l6-consumos-revert-pglite.test.ts",
+  "lib/__tests__/co-l6-auditoria-atomica-pglite.test.ts",
+  "lib/__tests__/co-l6-panel-costo-estadia-pglite.test.ts",
 ]

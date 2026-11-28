@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto"
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { fuelConsumptionImportRejections, fuelConsumptionRecords, fuelImportBatches, fuelProviderMappings, fuelProviderTransactions, fuelVehicles, fuelVehicleWorksiteIntervals } from "@/db/schema"
+import { fuelAnomalyCases, fuelConsumptionImportRejections, fuelConsumptionRecords, fuelImportBatches, fuelProviderMappings, fuelProviderTransactions, fuelVehicles, fuelVehicleWorksiteIntervals } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
 import { canAccessWorksite, isGlobalRole } from "@/lib/auth/scope"
 import { nanoid } from "@/lib/id"
@@ -446,7 +446,27 @@ export async function revertBatchAction(_prev: ActionState, formData: FormData):
   if (batch.estado === "revertido") return { ok: false, message: "Este lote ya fue revertido" }
 
   await db.transaction(async (tx) => {
-    await tx.delete(fuelConsumptionRecords).where(eq(fuelConsumptionRecords.batchId, batchId))
+    const deletedRows = await tx.delete(fuelConsumptionRecords)
+      .where(eq(fuelConsumptionRecords.batchId, batchId))
+      .returning({ id: fuelConsumptionRecords.id })
+    // `fuel_anomaly_cases.reference_entity_id` es polimórfica y sin FK: borrar los
+    // registros deja sus casos abiertos apuntando a una fila que ya no existe,
+    // sin forma de resolverlos y sumando al contador del menú (CMB-7). Se
+    // descartan en la misma transacción, sin pisar los que un humano ya cerró.
+    for (let i = 0; i < deletedRows.length; i += 1000) {
+      const now = new Date().toISOString()
+      await tx.update(fuelAnomalyCases).set({
+        status: "dismissed",
+        resolution: `Descartado automáticamente: el lote de origen (${batchId}) fue revertido.`,
+        resolvedById: session.user.id,
+        resolvedAt: now,
+        updatedAt: now,
+      }).where(and(
+        eq(fuelAnomalyCases.referenceEntityType, "fuel_consumption_record"),
+        inArray(fuelAnomalyCases.referenceEntityId, deletedRows.slice(i, i + 1000).map((row) => row.id)),
+        inArray(fuelAnomalyCases.status, ["open", "in_review", "reopened"]),
+      ))
+    }
     await tx.update(fuelImportBatches).set({ estado: "revertido", updatedAt: new Date().toISOString() }).where(eq(fuelImportBatches.id, batchId))
     // La bitácora comparte la transacción: si falla, la reversa no queda
     // confirmada sin dejar rastro (CO-025).

@@ -49,6 +49,15 @@ export function HistoricalImportPanel() {
       {stage.summary.possibleDuplicates > 0 && (
         <p className="mt-2 text-sm text-[var(--color-text-muted)]">{stage.summary.possibleDuplicates} se guardaron como posibles duplicados: revísalas en el historial.</p>
       )}
+      {stage.summary.completed > 0 && (
+        <p className="mt-2 text-sm text-[var(--color-text-muted)]">{stage.summary.completed} ya cargadas recibieron horas, tipo de acción o prueba donde estaban vacíos.</p>
+      )}
+      {stage.summary.skipped > 0 && (
+        <p className="mt-2 text-sm text-[var(--color-warning-ink)]">{stage.summary.skipped} filas se omitieron (sin fecha de envío o correo, o repetidas en la planilla); no se guardaron.</p>
+      )}
+      {stage.summary.readWarnings > 0 && (
+        <p className="mt-2 text-sm text-[var(--color-warning-ink)]">{stage.summary.readWarnings} filas tienen un dato que no se entendió (horas): quedó vacío y se informa.</p>
+      )}
       {stage.summary.afterCutover > 0 && <p className="mt-2 text-sm text-[var(--color-warning-ink)]">{cutoverNotice(stage.summary.afterCutover)}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
         <Button asChild><Link href="/mantencion/registros/historicos?vista=formularios">Ver las respuestas de formularios</Link></Button>
@@ -98,6 +107,32 @@ export function HistoricalImportPanel() {
           {stage.preview.summary.afterCutover > 0 && (
             <Callout tone="warning" className="mt-3" title="Posteriores al corte de formularios">
               {cutoverNotice(stage.preview.summary.afterCutover)}
+            </Callout>
+          )}
+          {stage.preview.summary.skipped > 0 && (
+            <Callout tone="warning" className="mt-3" title="Filas que no se importarán">
+              {stage.preview.summary.skipped} filas se omitirán (sin fecha de envío o correo, o repetidas en la planilla). No se guardan.
+              <ul className="mt-2 max-h-40 space-y-1 overflow-auto text-xs">
+                {stage.preview.skipped.map((row) => (
+                  <li key={`${row.sheet}-${row.rowNumber}`}>Fila {row.rowNumber} de «{row.sheet}»: {row.reason}</li>
+                ))}
+              </ul>
+              {stage.preview.summary.skipped > stage.preview.skipped.length && (
+                <p className="mt-2 text-xs">Se muestran {stage.preview.skipped.length} de {stage.preview.summary.skipped}.</p>
+              )}
+            </Callout>
+          )}
+          {stage.preview.summary.readWarnings > 0 && (
+            <Callout tone="warning" className="mt-3" title="Datos que no se entendieron">
+              {stage.preview.summary.readWarnings} filas tienen un dato que no se entendió (horas). Se guardan sin ese dato, que queda vacío.
+              <ul className="mt-2 max-h-40 space-y-1 overflow-auto text-xs">
+                {stage.preview.readWarnings.map((warning) => (
+                  <li key={`${warning.sheet}-${warning.rowNumber}`}>Fila {warning.rowNumber} de «{warning.sheet}»: {warning.message}</li>
+                ))}
+              </ul>
+              {stage.preview.summary.readWarnings > stage.preview.readWarnings.length && (
+                <p className="mt-2 text-xs">Se muestran {stage.preview.readWarnings.length} de {stage.preview.summary.readWarnings}.</p>
+              )}
             </Callout>
           )}
           {stage.preview.pending.length > 0 && (

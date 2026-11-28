@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { NextRequest } from "next/server"
@@ -83,7 +83,7 @@ describe("purgeOrphanMantencionPhotos", () => {
 
     const result = await purgeOrphanMantencionPhotos({ now: NOW })
 
-    expect(result).toEqual({ found: 1, deletedRows: 1, deletedFiles: 1, fileFailures: 0, hasMore: false })
+    expect(result).toEqual({ found: 1, deletedRows: 1, deletedFiles: 1, fileFailures: 0, keptFiles: 0, hasMore: false })
     expect(await ids()).toEqual([uid(2)])
     expect(existsSync(oldFile)).toBe(false)
     expect(existsSync(freshFile)).toBe(true)
@@ -149,6 +149,51 @@ describe("purgeOrphanMantencionPhotos", () => {
     }
     expect(await ids()).toEqual([uid(8)])
     expect(existsSync(file)).toBe(true)
+  })
+
+  it("REG-5: si la misma foto vuelve a subirse entre el borrado de su fila y el de su archivo, el archivo nuevo se conserva", async () => {
+    const id = uid(9)
+    const file = await photo(id, 40)
+    const storageKey = createMantencionFilePath(`${id}.jpg`)
+    const realDb = testGlobal.__db!
+    let reuploaded = false
+    // Tras el DELETE de la fila (y antes de borrar el archivo) llega la subida de la misma foto: reescribe el
+    // archivo y crea una fila nueva que nombra la misma ruta.
+    const reupload = async () => {
+      writeFileSync(file, "jpg-subido-de-nuevo")
+      await realDb.insert(schema.mantRecordPhotos).values({
+        id, recordId: null, kind: "correctiva", storageKey, mimeType: "image/jpeg", sha256: "1".repeat(64),
+        bytes: 19, width: 10, height: 10, stampedAt: NOW.toISOString(), receivedAt: NOW.toISOString(), uploadedBy: IDS.mecBio,
+      })
+    }
+    const racing: DB = new Proxy(realDb, {
+      get(target, prop, receiver) {
+        if (prop !== "delete") return Reflect.get(target, prop, receiver)
+        return (...args: Parameters<DB["delete"]>) => ({
+          where: (...whereArgs: Parameters<ReturnType<DB["delete"]>["where"]>) => ({
+            returning: (...returningArgs: unknown[]) => {
+              const built = (target.delete(...args).where(...whereArgs) as unknown as { returning: (...a: unknown[]) => PromiseLike<unknown[]> }).returning(...returningArgs)
+              return {
+                then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => Promise.resolve(built)
+                  .then(async (rows) => { if (!reuploaded) { reuploaded = true; await reupload() } return rows })
+                  .then(resolve, reject),
+              }
+            },
+          }),
+        })
+      },
+    })
+    testGlobal.__db = racing
+    try {
+      const result = await purgeOrphanMantencionPhotos({ now: NOW })
+      expect(result).toMatchObject({ deletedRows: 1, deletedFiles: 0, keptFiles: 1, fileFailures: 0 })
+    } finally {
+      testGlobal.__db = realDb
+    }
+    // La fila nueva sigue y su archivo es el que se subió de nuevo, no uno borrado por el recolector.
+    expect(await ids()).toEqual([id])
+    expect(existsSync(file)).toBe(true)
+    expect(readFileSync(file, "utf8")).toBe("jpg-subido-de-nuevo")
   })
 })
 

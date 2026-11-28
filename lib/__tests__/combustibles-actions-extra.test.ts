@@ -143,6 +143,7 @@ function makeDeactivateSupplierForm(id: string) {
   const formData = new FormData()
   formData.set("id", id)
   formData.set("activate", "false")
+  formData.set("reason", "Proveedor sin contrato vigente")
   return formData
 }
 

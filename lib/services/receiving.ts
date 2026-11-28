@@ -14,7 +14,7 @@ import {
   products,
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
-import { formatQty, requiresWholeQuantity } from "@/lib/utils"
+import { codeYear, formatQty, requiresWholeQuantity } from "@/lib/utils"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { recordAudit } from "@/lib/audit"
 import { receiveItemTx, receiveOfficeItemTx } from "./item-state"
@@ -168,7 +168,8 @@ export async function registerReceipt(
 
   const receiptId = nanoid()
   const now       = new Date().toISOString()
-  const year      = new Date().getFullYear()
+  // NP-11: el año del código es el de Chile (codeYear), no el del servidor.
+  const year      = codeYear()
 
   // notifyAfterCommit sólo difiere al microtask: dentro del tx se drenaría en el
   // siguiente await, antes del COMMIT. Se acumulan y se disparan al salir.

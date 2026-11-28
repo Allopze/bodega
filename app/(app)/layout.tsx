@@ -23,7 +23,8 @@ import { getOperationalWorkCounts, type OperationalWorkCounts } from "@/lib/serv
 import { actionableQueueSources } from "@/lib/services/work-queue-eligibility"
 import { badgeCountsTags } from "@/lib/services/operational-cache"
 import { countPendingPurchaseRequests } from "@/lib/services/purchasing-module/pending-purchase-queue"
-import { countFuelInboxPending } from "@/lib/combustibles/inbox/queries"
+import { countFuelInboxPending, fuelInboxDecidableKinds } from "@/lib/combustibles/inbox/queries"
+import type { FuelInboxKind } from "@/lib/combustibles/inbox/types"
 import { RECEIVABLE_ORDER_STATUSES } from "@/lib/work-queue-labels"
 import type { Session } from "next-auth"
 
@@ -37,7 +38,7 @@ import type { Session } from "next-auth"
 // request porque `unstable_cache` fija sus `tags` al crearse; la clave sigue
 // saliendo de `keyParts` + argumentos, así que la entrada es la misma.
 const badgeCountsLoader = (tags: string[]) => unstable_cache(
-  async (userId: string, isGlobal: boolean, wsIds: string[], canViewAllRequests: boolean, canViewFuel: boolean) => {
+  async (userId: string, isGlobal: boolean, wsIds: string[], canViewAllRequests: boolean, fuelDecidableKinds: FuelInboxKind[]) => {
     // Predicado compartido con /aprobaciones (lib/approvals-queue.ts). Antes
     // estaba duplicado aquí y derivó: excluía sólo 'repuestos', mientras la
     // página excluía también 'servicios', así que el badge contaba solicitudes
@@ -95,8 +96,10 @@ const badgeCountsLoader = (tags: string[]) => unstable_cache(
       db.select({ n: count() }).from(purchaseRequests).where(requestFilter),
       db.select({ n: count() }).from(dispatchGuides).where(guideFilter),
       countPendingPurchaseRequests(purchaseRequestScope),
-      // «Por revisar» de Combustible: lo que espera a una persona, dentro de su alcance de faenas.
-      canViewFuel ? countFuelInboxPending(isGlobal ? "all" : wsIds) : Promise.resolve(0),
+      // «Por revisar» de Combustible: lo que espera a una persona, dentro de su alcance de faenas y sólo de los tipos que
+      // esa sesión puede decidir (PAN-9). La lista entra en la clave de la caché: dos sesiones con el mismo alcance y
+      // permisos distintos no comparten el número.
+      fuelDecidableKinds.length > 0 ? countFuelInboxPending(isGlobal ? "all" : wsIds, fuelDecidableKinds) : Promise.resolve(0),
     ])
 
     return {
@@ -119,7 +122,7 @@ const badgeCountsLoader = (tags: string[]) => unstable_cache(
 // La clave lleva versión: lo que se guarda dejó de ser un número y pasó a ser el total más el desglose de Mantención.
 // Una entrada vieja con la forma anterior no se lee jamás (la caché de 30 s sobrevive a un despliegue).
 const operationalWorkCountsLoader = (tags: string[]) => unstable_cache(
-  async (userId: string, roles: string[], permissions: string[], worksiteIds: string[], isGlobal: boolean): Promise<OperationalWorkCounts> => {
+  async (userId: string, roles: string[], permissions: string[], worksiteIds: string[], isGlobal: boolean): Promise<OperationalWorkCounts | null> => {
     const session = {
       user: { id: userId, roles, permissions, worksiteIds, isGlobal },
     } as Session
@@ -172,14 +175,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     session.user.primaryWorksiteId
       ? db.query.worksites.findFirst({ where: eq(worksites.id, session.user.primaryWorksiteId) })
       : Promise.resolve(undefined),
-    badgeCountsLoader(badgeTags)(session.user.id, isGlobal, wsIds, canViewAllRequests, canViewFuel),
+    badgeCountsLoader(badgeTags)(session.user.id, isGlobal, wsIds, canViewAllRequests, fuelInboxDecidableKinds(session)),
     canViewOperations || hasMantencionWork
       ? operationalWorkCountsLoader(badgeTags)(session.user.id, session.user.roles, session.user.permissions, wsIds, isGlobal)
       : Promise.resolve(NO_WORK_COUNTS),
   ])
   // No serializar conteos de módulos que esta sesión no puede abrir. Los
   // controles visuales respetan el permiso y el propio dato también.
-  const badgeCounts = {
+  // PAN-4: `operationalCounts === null` es «el conteo falló» (ya quedó en el log),
+  // no «nada pendiente»: esos avisos no se pintan.
+  const queueCounts = operationalCounts ?? NO_WORK_COUNTS
+  const queueCountsFailed = operationalCounts === null
+  const badgeCounts: Record<string, number> = {
     "/solicitudes":  canViewOwnRequests || canViewAllRequests ? rawBadgeCounts["/solicitudes"] : 0,
     "/aprobaciones": canApprove ? rawBadgeCounts["/aprobaciones"] : 0,
     "/compras":      canViewPurchasing ? rawBadgeCounts["/compras"] : 0,
@@ -187,12 +194,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Sólo quien puede confirmar la recepción de una guía ve que le toca hacerlo.
     "/bodega/guias": canReceiveGuides ? rawBadgeCounts["/bodega/guias"] : 0,
     "/combustibles/revisar": canViewFuel ? rawBadgeCounts["/combustibles/revisar"] : 0,
-    "/pendientes":   canViewOperations ? operationalCounts.total : 0,
+    "/pendientes":   canViewOperations ? queueCounts.total : 0,
     // Mantención: el mismo cálculo que la cola. Cada número sólo viaja si la sesión puede abrir esa pantalla.
-    "/mantencion/ot":            canAny(session, "mant:ot:view_worksite", "mant:ot:view_all", "mant:ot:execute") ? operationalCounts.ot : 0,
+    "/mantencion/ot":            canAny(session, "mant:ot:view_worksite", "mant:ot:view_all", "mant:ot:execute") ? queueCounts.ot : 0,
     // Los mismos permisos que abren la bandeja y su ítem del menú (`PARTS_NOTES_VIEW_PERMISSIONS`); el número es el de la cola.
-    "/mantencion/notas-pedido":  canAny(session, ...PARTS_NOTES_VIEW_PERMISSIONS) ? operationalCounts.notas : 0,
-    "/mantencion/registros":     canAny(session, "mant:records:view_own", "mant:records:view_worksite", "mant:records:view_all") ? operationalCounts.registros : 0,
+    "/mantencion/notas-pedido":  canAny(session, ...PARTS_NOTES_VIEW_PERMISSIONS) ? queueCounts.notas : 0,
+    "/mantencion/registros":     canAny(session, "mant:records:view_own", "mant:records:view_worksite", "mant:records:view_all") ? queueCounts.registros : 0,
+  }
+  if (queueCountsFailed) {
+    for (const href of ["/pendientes", "/mantencion/ot", "/mantencion/notas-pedido", "/mantencion/registros"]) delete badgeCounts[href]
   }
 
   return (

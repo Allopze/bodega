@@ -61,14 +61,23 @@ export async function GET(request: NextRequest) {
       logger.warn("[cron/fuel-visionlink-sync] Equipos de VisionLink sin vehículo con esa serie", { unmatched: outcome.unmatched })
     }
     // Los tramos por hora van DESPUÉS del resumen diario y aislados de él: si fallan,
-    // el diario ya quedó guardado y su contrato no cambia; el resultado se informa aparte.
+    // el diario ya quedó guardado y no se deshace, pero el scheduler tiene que verlo:
+    // una unidad de trabajo por el diario y una por equipo del paso horario (o una sola
+    // si el paso cayó entero). Con el diario sano, la falla horaria da `partial`/`degraded`.
     const hourly = await runHourlyStep(config)
-    return respond(fuelCronContractFor({ failed: 0, total: 1 }), { ...outcome, hourly })
+    return respond(fuelCronContractFor(hourlyAwareCounts(hourly)), { ...outcome, hourly })
   } catch (error) {
     const code = error instanceof VisionLinkClientError ? error.code : "VISIONLINK_SYNC_FAILED"
     logger.error("[cron/fuel-visionlink-sync] Fatal error", { code })
     return respond(fuelCronContractFor({ failed: 1, total: 1 }), { errorCode: code })
   }
+}
+
+/** Unidades del cron: el diario (que llegó a este punto sano) más las del paso horario. */
+function hourlyAwareCounts(hourly: HourlyStepResult): { failed: number; total: number } {
+  if ("errorCode" in hourly) return { failed: 1, total: 2 }
+  if ("skipped" in hourly) return { failed: 0, total: 1 }
+  return { failed: hourly.failedVehicles.length, total: 1 + Math.max(hourly.vehicles, hourly.failedVehicles.length) }
 }
 
 type HourlyStepResult = SyncVisionLinkHourlyResult | { skipped: true } | { errorCode: string }

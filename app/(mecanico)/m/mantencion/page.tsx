@@ -28,10 +28,11 @@ export default async function MantencionAppPage() {
     // Sin acceso a la app: su propio login lo explica (no el /forbidden de la plataforma).
     redirect("/m/mantencion/entrar")
   }
-  const { id, name, email } = session.user
+  const { id, name, email, sessionIssuedAt } = session.user
   return (
     <MantApp
-      sessionUser={{ id, name: name?.trim() || email?.trim() || "Mecánico", email: email ?? "" }}
+      // `issuedAt`: hora de emisión de la sesión. Un ingreso nuevo con la misma cuenta trae otra hora y gana (APP-1).
+      sessionUser={{ id, name: name?.trim() || email?.trim() || "Mecánico", email: email ?? "", issuedAt: sessionIssuedAt }}
       appVersion={BUILD_ID.slice(0, 40)}
       renderedAt={new Date().toISOString()}
     />

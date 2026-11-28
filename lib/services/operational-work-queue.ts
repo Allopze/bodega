@@ -63,6 +63,7 @@ import { approvalQueueFilter, TERMINAL_REQUEST_STATUSES } from "@/lib/approvals-
 import { itemHasNoActiveOrderSql } from "@/lib/adquisiciones/pending-purchase"
 import { resolveWorksiteScope, type WorksiteScope } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
+import { addDaysToPlainDate } from "@/lib/utils"
 import {
   DIRECT_FAENA_RECEIVABLE_STATUSES,
   FAENA_RECEIVABLE_STATUSES,
@@ -274,6 +275,15 @@ function normalizePriority(value: string | null | undefined): WorkPriority {
 
 function startOfChileDay(now = new Date()) {
   return CHILE_DATE_FORMATTER.format(now)
+}
+
+/**
+ * Último día (`YYYY-MM-DD`) de la ventana de «el mandato del comité vence pronto»: 60 días corridos
+ * desde HOY en Chile. PAN-14: era `NOW() + INTERVAL '60 days'` en SQL, que toma el día del reloj UTC de
+ * la sesión de Postgres; entre las 20:00 y la medianoche chilena el umbral se corría un día.
+ */
+export function mandateExpiryHorizon(now = new Date()) {
+  return addDaysToPlainDate(startOfChileDay(now), 60)
 }
 
 function itemId(sourceType: string, sourceId: string, actionKey: string) {
@@ -1372,7 +1382,7 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
       FROM ${preventionCommittees}
       INNER JOIN ${worksites} ON ${worksites.id} = ${preventionCommittees.worksiteId}
       WHERE ${inScope(preventionCommittees.worksiteId)} AND ${preventionCommittees.status} = 'active'
-        AND ${preventionCommittees.mandateEndsOn} <= TO_CHAR((NOW() + INTERVAL '60 days'), 'YYYY-MM-DD')
+        AND ${preventionCommittees.mandateEndsOn} <= ${mandateExpiryHorizon()}
     `)
 
     // El plazo de una actividad es su `due_on` o el último día del mes
@@ -1912,8 +1922,13 @@ function firstRow<T>(result: unknown): T | undefined {
  *
  * La resiliencia se conserva sin duplicar nada: si la unión falla se prueban
  * las ramas una a una y se cuenta con las sanas, igual que hace la cola.
+ *
+ * Devuelve `null` cuando el conteo falla por completo (PAN-4): antes devolvía
+ * ceros sin dejar log, y el menú decía «nada pendiente» —con el resultado
+ * guardado 30 s en caché— cuando en realidad la base había fallado. El
+ * consumidor no pinta el aviso con `null`.
  */
-export async function getOperationalWorkCounts(session: Session): Promise<OperationalWorkCounts> {
+export async function getOperationalWorkCounts(session: Session): Promise<OperationalWorkCounts | null> {
   const scope = resolveWorksiteScope(session)
   // Sólo `manage` cuenta las notas desde la cola; `purchase` y `view_own` tienen su propio conteo, que no depende de la faena de la cola.
   const notesTier = partsNotesBadgeTier(session.user.permissions ?? [])
@@ -1934,7 +1949,7 @@ export async function getOperationalWorkCounts(session: Session): Promise<Operat
     return { total: Number(row?.total ?? 0), ot: Number(row?.ot ?? 0), notas: Number(row?.notas ?? 0) }
   }
 
-  const countUnion = async () => {
+  const countUnion = async (): Promise<{ total: number; ot: number; notas: number } | null> => {
     if (branches.length === 0) return { total: 0, ot: 0, notas: 0 }
     try {
       return await countBranches(branches)
@@ -1944,13 +1959,22 @@ export async function getOperationalWorkCounts(session: Session): Promise<Operat
         sourceCount: branches.length,
         error: error instanceof Error ? error.message : String(error),
       })
-      const recovery = await probeOperationalSourceBranches(branches)
-      if (recovery.healthy.length === 0) return { total: 0, ot: 0, notas: 0 }
       try {
+        const recovery = await probeOperationalSourceBranches(branches)
+        if (recovery.healthy.length === 0) {
+          logger.error("Operational count failed: no source branch is healthy", {
+            event: "operational_count_no_healthy_branch",
+            sourceCount: branches.length,
+          })
+          return null
+        }
         return await countBranches(recovery.healthy)
-      } catch {
-        // El badge degrada a 0 antes que tumbar el shell entero.
-        return { total: 0, ot: 0, notas: 0 }
+      } catch (recoveryError) {
+        logger.error("Operational count failed after probing source branches", {
+          event: "operational_count_failed",
+          error: recoveryError instanceof Error ? recoveryError.message : String(recoveryError),
+        })
+        return null
       }
     }
   }
@@ -1970,12 +1994,13 @@ export async function getOperationalWorkCounts(session: Session): Promise<Operat
   }
 
   const [union, registros, roleNotes] = await Promise.all([countUnion(), countRecords(), notesByRole])
+  if (!union) return null
   return { total: union.total, ot: union.ot, notas: roleNotes ?? union.notas, registros }
 }
 
 /** El total de la cola. Lo conservan las pruebas que lo comparan con `getOperationalWorkQueue`. */
 export async function getOperationalWorkCount(session: Session): Promise<number> {
-  return (await getOperationalWorkCounts(session)).total
+  return (await getOperationalWorkCounts(session))?.total ?? 0
 }
 
 export function parseOperationalQueueFilters(input: Record<string, string | string[] | undefined>): OperationalQueueFilters {

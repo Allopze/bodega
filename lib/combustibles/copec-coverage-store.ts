@@ -1,5 +1,5 @@
 import { and, eq, gte, lte, sql } from "drizzle-orm"
-import { db } from "@/db"
+import { db, type DB, type Tx } from "@/db"
 import { fuelProviderFiles, fuelProviderPeriodCoverage } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
@@ -63,7 +63,12 @@ export async function listCopecPeriodCoverage(from: string, to: string) {
   ))
 }
 
-export async function recordCopecPeriodCoverage(observation: CopecCoverageObservation) {
+/**
+ * `client` permite escribir la cobertura dentro de la transacción de quien la
+ * llama (el cierre con observaciones la comparte con su auditoría, TRV-3). Sin
+ * él, escribe con la conexión global, como siempre.
+ */
+export async function recordCopecPeriodCoverage(observation: CopecCoverageObservation, client: Pick<DB, "insert"> = db) {
   if (!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(observation.month)) throw new Error("El mes de cobertura debe ser el primer día del mes")
   if (!isCoverageStatusAccepted(observation.status)) {
     throw new Error(`El estado de cobertura ${observation.status} no es uno de los que reconoce el módulo`)
@@ -111,7 +116,7 @@ export async function recordCopecPeriodCoverage(observation: CopecCoverageObserv
     OR ${observation.status} = 'unknown'
     OR (${observation.status} = 'failed' AND ${observation.sourceAvailability} = 'unknown')
   )`
-  const insert = (status: CopecCoverageStatus, evidence: string | null) => db.insert(fuelProviderPeriodCoverage).values({
+  const insert = (status: CopecCoverageStatus, evidence: string | null) => client.insert(fuelProviderPeriodCoverage).values({
     id: nanoid(),
     provider: "copec",
     sourceAccount: accountFor(observation.channel, observation.product),
@@ -167,7 +172,9 @@ export async function recordCopecPeriodCoverage(observation: CopecCoverageObserv
     // cerrar: se guarda como `complete`, con la marca y el motivo en la
     // evidencia, y `copecCoverageStatusOf` lo vuelve a leer como «cerrado con
     // observaciones». En cuanto la migración exista, este camino no se usa.
-    if (observation.status !== CLOSED_WITH_ISSUES || !isCoverageStatusConstraintViolation(error)) throw error
+    // Dentro de una transacción ajena el error ya abortó la transacción entera y no hay
+    // reintento posible: el esquema con el CHECK viejo (previo a 0372) no existe en producción.
+    if (client !== db || observation.status !== CLOSED_WITH_ISSUES || !isCoverageStatusConstraintViolation(error)) throw error
     const reason = (observation.evidence ?? "").trim()
     console.warn("[copec-coverage] el esquema no admite el estado closed_with_issues; se guarda como complete con la marca de evidencia")
     await insert("complete", `${CLOSED_WITH_ISSUES_MARKER} ${reason}`.trim())
@@ -207,58 +214,63 @@ export interface CopecCloseWithIssuesInput {
  * Copec, sólo decide que la revisión terminó.
  */
 export async function closeCopecPeriodWithIssues(input: CopecCloseWithIssuesInput): Promise<{ status: CopecCoverageStatus; evidence: string }> {
-  const [current] = await db.select().from(fuelProviderPeriodCoverage).where(and(
-    eq(fuelProviderPeriodCoverage.provider, "copec"),
-    eq(fuelProviderPeriodCoverage.sourceAccount, accountFor(input.channel, input.product)),
-    eq(fuelProviderPeriodCoverage.periodMonth, input.month),
-  )).limit(1)
-  if (!current) throw new Error("No hay ninguna observación de cobertura para ese canal y producto")
-  if (isTerminalCopecCoverage(current.status)) throw new Error("Ese canal y producto ya tiene la cobertura cerrada")
-  if (current.rowsPending > 0) throw new Error("Quedan filas sin asignar a un equipo o faena: resuélvelas antes de cerrar el mes")
-  if (current.sourceAvailability !== "available" || current.rowsReceived === 0) {
-    throw new Error("Copec no entregó filas para ese mes: usa «confirmar vacío» o vuelve a sincronizar")
-  }
+  // Lectura, cobertura y auditoría en UNA transacción (TRV-3): un período no
+  // puede quedar cerrado con observaciones sin la auditoría que lo respalda, ni
+  // al revés. La fila se bloquea para que dos cierres simultáneos no se pisen.
+  return db.transaction(async (tx: Tx) => {
+    const [current] = await tx.select().from(fuelProviderPeriodCoverage).where(and(
+      eq(fuelProviderPeriodCoverage.provider, "copec"),
+      eq(fuelProviderPeriodCoverage.sourceAccount, accountFor(input.channel, input.product)),
+      eq(fuelProviderPeriodCoverage.periodMonth, input.month),
+    )).limit(1).for("update")
+    if (!current) throw new Error("No hay ninguna observación de cobertura para ese canal y producto")
+    if (isTerminalCopecCoverage(current.status)) throw new Error("Ese canal y producto ya tiene la cobertura cerrada")
+    if (current.rowsPending > 0) throw new Error("Quedan filas sin asignar a un equipo o faena: resuélvelas antes de cerrar el mes")
+    if (current.sourceAvailability !== "available" || current.rowsReceived === 0) {
+      throw new Error("Copec no entregó filas para ese mes: usa «confirmar vacío» o vuelve a sincronizar")
+    }
 
-  const earlier = (current.evidence ?? "").trim()
-  const evidence = [
-    CLOSED_WITH_ISSUES_MARKER,
-    input.reason.trim(),
-    `${current.rowsAccepted} aceptadas, ${current.rowsRejected} rechazadas de ${current.rowsReceived} filas.`,
-    earlier ? `Observación previa: ${earlier}` : null,
-  ].filter(Boolean).join(" ")
+    const earlier = (current.evidence ?? "").trim()
+    const evidence = [
+      CLOSED_WITH_ISSUES_MARKER,
+      input.reason.trim(),
+      `${current.rowsAccepted} aceptadas, ${current.rowsRejected} rechazadas de ${current.rowsReceived} filas.`,
+      earlier ? `Observación previa: ${earlier}` : null,
+    ].filter(Boolean).join(" ")
 
-  await recordCopecPeriodCoverage({
-    channel: input.channel,
-    product: input.product,
-    month: input.month,
-    status: CLOSED_WITH_ISSUES,
-    sourceAvailability: "available",
-    syncRunId: current.syncRunId,
-    sourceFileId: current.sourceFileId,
-    rowsReceived: current.rowsReceived,
-    rowsAccepted: current.rowsAccepted,
-    rowsRejected: current.rowsRejected,
-    rowsPending: current.rowsPending,
-    quantityTotal: current.quantityTotal,
-    amountTotal: current.amountTotal,
-    parserVersion: current.parserVersion,
-    evidence,
-    evidenceActorUserId: input.actorUserId,
+    await recordCopecPeriodCoverage({
+      channel: input.channel,
+      product: input.product,
+      month: input.month,
+      status: CLOSED_WITH_ISSUES,
+      sourceAvailability: "available",
+      syncRunId: current.syncRunId,
+      sourceFileId: current.sourceFileId,
+      rowsReceived: current.rowsReceived,
+      rowsAccepted: current.rowsAccepted,
+      rowsRejected: current.rowsRejected,
+      rowsPending: current.rowsPending,
+      quantityTotal: current.quantityTotal,
+      amountTotal: current.amountTotal,
+      parserVersion: current.parserVersion,
+      evidence,
+      evidenceActorUserId: input.actorUserId,
+    }, tx)
+
+    await recordAudit({
+      userId: input.actorUserId,
+      userEmail: input.actorEmail ?? undefined,
+      action: "close",
+      entityType: "fuel_provider_period_coverage",
+      entityId: current.id,
+      entityCode: `${input.channel} ${input.product} ${input.month.slice(0, 7)}`,
+      oldState: { status: current.status, rowsReceived: current.rowsReceived, rowsAccepted: current.rowsAccepted, rowsRejected: current.rowsRejected },
+      newState: { status: CLOSED_WITH_ISSUES, evidence },
+      reason: input.reason.trim(),
+    }, tx)
+
+    return { status: CLOSED_WITH_ISSUES, evidence }
   })
-
-  await recordAudit({
-    userId: input.actorUserId,
-    userEmail: input.actorEmail ?? undefined,
-    action: "close",
-    entityType: "fuel_provider_period_coverage",
-    entityId: current.id,
-    entityCode: `${input.channel} ${input.product} ${input.month.slice(0, 7)}`,
-    oldState: { status: current.status, rowsReceived: current.rowsReceived, rowsAccepted: current.rowsAccepted, rowsRejected: current.rowsRejected },
-    newState: { status: CLOSED_WITH_ISSUES, evidence },
-    reason: input.reason.trim(),
-  })
-
-  return { status: CLOSED_WITH_ISSUES, evidence }
 }
 
 export async function recordCopecFile(input: typeof fuelProviderFiles.$inferInsert) {

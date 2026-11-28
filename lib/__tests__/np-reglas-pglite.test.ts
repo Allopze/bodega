@@ -628,3 +628,77 @@ describe("NP4-4 y NP4-6 · liberar la reserva de una línea «desde stock»", ()
     expect(auto?.changeSet).toMatchObject({ automatic: true, previousResolution: "desde_stock", releasedQuantity: 2 })
   })
 })
+
+// ── NP-8 · liberar lo sacado de stock devuelve la línea al repuesto que pidió el mecánico ───────────
+
+describe("NP-8 · liberar una reserva devuelve la línea al repuesto que pidió el mecánico", () => {
+  const release = (allocationId: string, quantity: number) =>
+    testDb.transaction((tx) => parts.releaseAllocationTx(tx as unknown as Tx, { allocationId, quantity, reason: "Se reservó por error", actorUserId: IDS.jefe, userEmail: "jefe@chome.test" }))
+
+  it("una línea de texto libre que jefatura resuelve con otro repuesto vuelve a texto libre al liberarla", async () => {
+    const jefe = await viewerOf(IDS.jefe)
+    const chosen = await makeProduct("Filtro de aire")
+    await ingress(chosen, 4)
+    const note = await createNote(OT.release, [{ description: "Filtro de combustible", quantity: 2 }, { description: "Aceite", quantity: 1 }])
+    const [line] = note.itemIds as [string]
+    expect((await resolver.resolveNoteItemFromStock(jefe, { itemId: line, productId: chosen, quantity: 2 })).ok).toBe(true)
+    expect((await itemRow(line)).productId).toBe(chosen)
+    const allocation = await allocationOf(OT.release, chosen)
+
+    const outcome = await release(allocation.id, 2)
+
+    expect(outcome.returnedLines).toEqual([expect.objectContaining({ itemId: line, outcome: "pendiente", remainderItemId: null })])
+    expect(await itemRow(line)).toMatchObject({ resolution: "pendiente", productId: null })
+  })
+
+  it("el saldo que nace al liberar una parte también vuelve al repuesto pedido, no al que jefatura eligió", async () => {
+    const jefe = await viewerOf(IDS.jefe)
+    const chosen = await makeProduct("Filtro de aire")
+    await ingress(chosen, 4)
+    const note = await createNote(OT.release, [{ description: "Filtro de combustible", quantity: 2 }, { description: "Aceite", quantity: 1 }])
+    const [line] = note.itemIds as [string]
+    expect((await resolver.resolveNoteItemFromStock(jefe, { itemId: line, productId: chosen, quantity: 2 })).ok).toBe(true)
+    const allocation = await allocationOf(OT.release, chosen)
+
+    const outcome = await release(allocation.id, 1)
+
+    const [returned] = outcome.returnedLines
+    expect(returned?.remainderItemId).toBeTruthy()
+    expect(await itemRow(returned!.remainderItemId!)).toMatchObject({ resolution: "pendiente", productId: null, quantity: 1 })
+    // La parte que queda sigue resuelta con el repuesto elegido.
+    expect(await itemRow(line)).toMatchObject({ resolution: "desde_stock", productId: chosen })
+  })
+})
+
+// ── NP-5 · lo usado de una línea se cuenta por su reserva ───────────────────────────────────────
+
+describe("NP-5 · lo usado de una línea se cuenta por su reserva, no por OT y repuesto", () => {
+  it("lo descontado de una reserva lo usa la línea de esa reserva, aunque otra línea de la misma OT y repuesto haya llegado antes", async () => {
+    const jefe = await viewerOf(IDS.jefe)
+    const part = await makeProduct("Filtro de aire")
+    await ingress(part, 4)
+    await testDb.transaction((tx) => applyMovementTx(tx as unknown as Tx, {
+      worksiteId: IDS.wsCho, productId: part, type: "ingreso_oc", quantity: 4, performedBy: IDS.jefe, referenceType: "test", referenceId: "seed-cho",
+    }))
+    const note = await createNote(OT.release, [{ description: "Filtro de aire delantero", quantity: 2 }, { description: "Filtro de aire trasero", quantity: 2 }])
+    const [front, rear] = note.itemIds as [string, string]
+    // Cada línea llega a su propia reserva: la del delantero en Biodiversa y la del trasero en Cholguán (la OT cambió de faena).
+    for (const [worksiteId, noteItemId] of [[IDS.wsBio, front], [IDS.wsCho, rear]] as const) {
+      await testDb.transaction(async (raw) => {
+        const tx = raw as unknown as Tx
+        await parts.lockForStockTx(tx, { workOrderIds: [OT.release], worksiteId, productIds: [part] })
+        await parts.addToAllocationTx(tx, { workOrderId: OT.release, worksiteId, productId: part, quantity: 2, source: "stock_existente", noteItemId, actorUserId: IDS.jefe })
+      })
+    }
+    const [rearAllocation] = await testDb.select().from(schema.mantPartsAllocations).where(and(
+      eq(schema.mantPartsAllocations.workOrderId, OT.release), eq(schema.mantPartsAllocations.worksiteId, IDS.wsCho), eq(schema.mantPartsAllocations.productId, part),
+    ))
+    await consume(OT.release, part, 1, rearAllocation!.id)
+
+    const detail = (await query.getPartsNote(jefe, note.noteId))!
+    expect(detail.lines.map((line) => [line.description, line.arrived, line.used])).toEqual([
+      ["Filtro de aire delantero", 2, 0],
+      ["Filtro de aire trasero", 2, 1],
+    ])
+  })
+})

@@ -123,7 +123,7 @@ export function TerrenoLoadDetail({
               <MeterCorrectionDialog
                 key={`${submission.id}:${submission.updatedAt}`}
                 submissionId={submission.id}
-                currentMeterType={submission.meterType}
+                currentMeterType={detail.vehicle?.meterType && detail.vehicle.meterType !== "none" ? detail.vehicle.meterType : submission.meterType}
                 currentMeterReading={submission.meterReading}
                 suggestedMeterReading={submission.ocrSuggestedReading}
                 currentStatus={status}

@@ -4,7 +4,8 @@ import sharp from "sharp"
 import { db } from "@/db"
 import { fuelVehicles, mantRecordPhotos, mantRecords } from "@/db/schema"
 import { MimeType, validateFileBuffer } from "@/lib/file-validation"
-import { MANT_PHOTO_MAX_BYTES, photoMetaSchema } from "@/lib/mantencion/contracts"
+import { MANT_PHOTO_MAX_BYTES, photoMetaSchema, type PhotoMeta } from "@/lib/mantencion/contracts"
+import { readExif, type ExifData } from "@/lib/mantencion/client/exif"
 import { createMantencionFilePath, resolveMantencionDir, resolveMantencionFile } from "@/lib/storage/config"
 import { mkdirp, readBuffer, removeFile, writeBuffer } from "@/lib/storage/helpers"
 import { canSeeRecord, recordVisibility, type MantViewer } from "./access"
@@ -62,6 +63,19 @@ function existingOutcome(existing: StoredPhoto, userId: string, sha256: string):
   return { status: 409, body: { ok: false, code: "rejected", message: "Ese identificador de foto ya existe con otro contenido." } }
 }
 
+/**
+ * EXIF que se guarda (APP-2). Lo que trae el archivo es evidencia y va sin prefijo. Lo que declara el teléfono se
+ * guarda aparte, con el prefijo «declarado.», y nunca cuenta como fecha tomada: `takenAtExif` sólo viene del archivo.
+ * El teléfono recomprime la foto en un canvas, que descarta el EXIF; por eso en la práctica casi todo lo que llega
+ * es declarado y así queda rotulado.
+ */
+export function storedExif(fromFile: ExifData | null, declared: Pick<PhotoMeta, "takenAtExif" | "exif">): Record<string, string> | null {
+  const stored: Record<string, string> = { ...(fromFile?.fields ?? {}) }
+  if (declared.takenAtExif) stored["declarado.takenAtExif"] = declared.takenAtExif
+  for (const [key, value] of Object.entries(declared.exif ?? {})) stored[`declarado.${key}`] = value
+  return Object.keys(stored).length > 0 ? stored : null
+}
+
 export async function savePhoto(upload: PhotoUpload, context: SyncContext): Promise<PhotoOutcome> {
   if (!PHOTO_ID_PATTERN.test(upload.photoId)) return invalid("El identificador de la foto no es válido.")
   if (!upload.file) return invalid("Falta el archivo de la foto (file).")
@@ -97,6 +111,8 @@ export async function savePhoto(upload: PhotoUpload, context: SyncContext): Prom
   if (width !== meta.width || height !== meta.height) {
     return invalid(`Las dimensiones declaradas (${meta.width}×${meta.height}) no coinciden con las de la imagen (${width}×${height}).`)
   }
+  // La fecha «tomada» es evidencia sólo si sale del propio archivo (su EXIF). Lo que declara el teléfono no lo es.
+  const fromFile = readExif(bytes)
 
   const userId = context.viewer.userId
   const existing = await findPhoto(upload.photoId)
@@ -121,8 +137,8 @@ export async function savePhoto(upload: PhotoUpload, context: SyncContext): Prom
       bytes: bytes.length,
       width,
       height,
-      exif: meta.exif,
-      takenAtExif: meta.takenAtExif,
+      exif: storedExif(fromFile, meta),
+      takenAtExif: fromFile?.takenAt ?? null,
       stampedAt: meta.stampedAt,
       uploadedBy: userId,
       // El dispositivo que la credencial acredita, no el que declara el cuerpo.

@@ -8,6 +8,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { nanoid } from "@/lib/id"
 import { recordAudit } from "@/lib/audit"
 import { cleanRut } from "@/lib/rut"
+import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import {
   createFuelSupplierSchema,
   updateFuelSupplierSchema,
@@ -131,17 +132,19 @@ export async function createFuelSupplierAction(_prev: ActionState, formData: For
         notes: parsed.data.notes ?? null,
         isActive: true,
       })
+      // La auditoría comparte la transacción: el proveedor decide contra qué
+      // cuenta corriente se cargan los litros y no puede existir sin rastro (TRV-4).
+      await recordAudit({
+        userId: session.user.id,
+        userEmail: session.user.email ?? undefined,
+        action: "create",
+        entityType: "fuel_supplier",
+        entityId: id,
+        newState: { supplierId, name: parsed.data.name, rut, isActive: true },
+      }, tx)
       return { id, supplierId, rut }
     })
 
-    await recordAudit({
-      userId: session.user.id,
-      userEmail: session.user.email ?? undefined,
-      action: "create",
-      entityType: "fuel_supplier",
-      entityId: result.id,
-      newState: { supplierId: result.supplierId, name: parsed.data.name, rut: result.rut, isActive: true },
-    })
     revalidatePath(REVALIDATE)
     return { ok: true, message: "Proveedor creado", data: result }
   } catch (e) {
@@ -174,7 +177,7 @@ export async function updateFuelSupplierAction(_prev: ActionState, formData: For
     }
     const rut = identity.rut ? cleanRut(identity.rut) : null
 
-    const result = await db.transaction(async (tx) => {
+    await db.transaction(async (tx) => {
       const supplierId = await resolveGeneralSupplier(tx, identity, current.supplierId)
       await tx.update(fuelSuppliers).set({
         supplierId,
@@ -186,18 +189,18 @@ export async function updateFuelSupplierAction(_prev: ActionState, formData: For
         notes: identity.notes ?? null,
         updatedAt: new Date().toISOString(),
       }).where(eq(fuelSuppliers.id, id))
+      await recordAudit({
+        userId: session.user.id,
+        userEmail: session.user.email ?? undefined,
+        action: "update",
+        entityType: "fuel_supplier",
+        entityId: id,
+        oldState: { supplierId: current.supplierId, name: current.name, rut: current.rut, isActive: current.isActive },
+        newState: { supplierId, name: identity.name, rut, isActive: current.isActive },
+      }, tx)
       return { supplierId }
     })
 
-    await recordAudit({
-      userId: session.user.id,
-      userEmail: session.user.email ?? undefined,
-      action: "update",
-      entityType: "fuel_supplier",
-      entityId: id,
-      oldState: { supplierId: current.supplierId, name: current.name, rut: current.rut, isActive: current.isActive },
-      newState: { supplierId: result.supplierId, name: identity.name, rut, isActive: current.isActive },
-    })
     revalidatePath(REVALIDATE)
     return { ok: true, message: "Proveedor actualizado" }
   } catch (e) {
@@ -213,19 +216,27 @@ export async function toggleFuelSupplierActive(_prev: ActionState, formData: For
   const id = String(formData.get("id") ?? "")
   const activate = formData.get("activate") === "true"
   if (!id) return { ok: false, message: "ID requerido" }
+  // Desactivar un proveedor lo saca de las cargas nuevas: se explica (TRV-4).
+  const reason = String(formData.get("reason") ?? "").trim()
+  if (!activate && !isValidReason(reason)) {
+    return { ok: false, message: `Indica el motivo de la desactivación (mínimo ${REASON_MIN_LENGTH} caracteres)`, fieldErrors: { reason: [`Mínimo ${REASON_MIN_LENGTH} caracteres`] } }
+  }
 
   try {
     const current = await db.query.fuelSuppliers.findFirst({ where: eq(fuelSuppliers.id, id) })
     if (!current) return { ok: false, message: "Proveedor no encontrado" }
-    await db.update(fuelSuppliers).set({ isActive: activate, updatedAt: new Date().toISOString() }).where(eq(fuelSuppliers.id, id))
-    await recordAudit({
-      userId: session.user.id,
-      userEmail: session.user.email ?? undefined,
-      action: "update",
-      entityType: "fuel_supplier",
-      entityId: id,
-      oldState: { isActive: current.isActive },
-      newState: { isActive: activate },
+    await db.transaction(async (tx) => {
+      await tx.update(fuelSuppliers).set({ isActive: activate, updatedAt: new Date().toISOString() }).where(eq(fuelSuppliers.id, id))
+      await recordAudit({
+        userId: session.user.id,
+        userEmail: session.user.email ?? undefined,
+        action: "update",
+        entityType: "fuel_supplier",
+        entityId: id,
+        oldState: { isActive: current.isActive },
+        newState: { isActive: activate },
+        reason: activate ? undefined : reason,
+      }, tx)
     })
     revalidatePath(REVALIDATE)
     return { ok: true, message: activate ? "Proveedor activado" : "Proveedor desactivado" }

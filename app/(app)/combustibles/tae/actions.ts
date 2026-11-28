@@ -7,7 +7,7 @@ import { xlsxToBase64 } from "@/lib/reports/export-module/excel-builder"
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm"
 import { isNetworkError } from "@/lib/network-error"
 import { db } from "@/db"
-import { fuelStorageLocations, fuelTaeEvidence, fuelTaeLoadingPoints, fuelTaePublicLinks, fuelTaeSubmissions } from "@/db/schema"
+import { fuelStorageLocations, fuelTaeEvidence, fuelTaeLoadingPoints, fuelTaePublicLinks, fuelTaeSubmissions, fuelVehicles } from "@/db/schema"
 import { can, guardPermission, requirePermission } from "@/lib/auth/can"
 import { canAccessWorksite, worksiteScopeSql } from "@/lib/auth/scope"
 import { createTaePublicLink, revokeTaePublicLink, reviewTaeSubmission } from "@/lib/services/fuel-tae"
@@ -21,6 +21,7 @@ import { LOADING_POINT_TYPE_LABELS } from "@/lib/combustibles/control/contracts"
 import { taeMeterCorrectionSchema, taeReviewSchema } from "@/lib/validation/fuel-tae"
 import { recordAudit, recordStatusChange } from "@/lib/audit"
 import { logger } from "@/lib/logger"
+import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { nanoid } from "@/lib/id"
 import { addExportMetadataSheet } from "@/lib/reports/export-metadata"
 import { resolveExportFilterNames } from "@/lib/combustibles/export-filter-names"
@@ -61,12 +62,18 @@ export async function createTaePublicLinkAction(input: { worksiteId: string; loa
   }
 }
 
-export async function revokeTaePublicLinkAction(id: string) {
+export async function revokeTaePublicLinkAction(id: string, reason: string) {
   const guard = await guardPermission("combustibles:tae_manage_config", FUEL_PATHS.ajustesPuntos)
   if (guard.error) return guard.error
+  if (!isValidReason(reason)) return { ok: false, message: `Indica el motivo de la revocación (al menos ${REASON_MIN_LENGTH} caracteres)` }
   const link = await db.query.fuelTaePublicLinks.findFirst({ where: eq(fuelTaePublicLinks.id, id) })
   if (!link || !canAccessWorksite(guard.session, link.worksiteId)) return { ok: false, message: "Enlace no encontrado" }
-  await revokeTaePublicLink(id, guard.session.user.id)
+  try {
+    await revokeTaePublicLink(id, guard.session.user.id, reason)
+  } catch (error) {
+    logger.error("[revokeTaePublicLinkAction]", error)
+    return { ok: false, message: safeActionMessage(error, "No se pudo revocar el enlace") }
+  }
   revalidateFuel()
   return { ok: true, message: "Enlace revocado" }
 }
@@ -160,6 +167,15 @@ export async function updateTaeMeterReadingAction(input: {
   if (!submission || !canAccessWorksite(guard.session, submission.worksiteId)) return { ok: false, message: "Carga no encontrada" }
   if (submission.status !== parsed.data.expectedStatus) return { ok: false, message: "La carga cambió mientras la editabas. Actualiza la página e inténtalo nuevamente." }
   if (submission.status === "voided") return { ok: false, message: "Una carga anulada no admite correcciones" }
+  // El tipo de medidor lo fija el equipo (igual que en el alta): corregirlo a mano
+  // mezclaría odómetro y horómetro en una misma serie y dejaría mal el rendimiento.
+  const vehicle = submission.vehicleId
+    ? await db.query.fuelVehicles.findFirst({ where: eq(fuelVehicles.id, submission.vehicleId), columns: { meterType: true } })
+    : null
+  const expectedMeterType = vehicle && vehicle.meterType !== "none" ? vehicle.meterType : submission.meterType
+  if (parsed.data.meterType !== expectedMeterType) {
+    return { ok: false, message: `El tipo de lectura debe ser ${expectedMeterType === "hour_meter" ? "horómetro" : "odómetro"}, el que tiene el equipo.` }
+  }
 
   const now = new Date().toISOString()
   const nextStatus = submission.status === "validated" ? "observed" : submission.status

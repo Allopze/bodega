@@ -264,8 +264,16 @@ async function postSimple(path: string, token: string, payload: unknown, fetchIm
     body: JSON.stringify(payload), credentials: "omit",
   }, DEFAULT_TIMEOUT_MS)
   if (isFailure(response)) return response
-  if (response.ok) return { kind: "ok", value: null }
-  return failureFrom(response, fallback)
+  if (!response.ok) return failureFrom(response, fallback)
+  // Un 2xx sólo es envío aceptado si trae la confirmación de NUESTRO servidor (`ok: true`; taller, OT, notas y
+  // observaciones la mandan siempre). Un 200 de un proxy o de una página de error no aplicó nada: no se da por
+  // enviado (APP-6, informe 26-11). Un `ok: false` con código de rechazo sí es un veredicto del servidor.
+  const body = await readJson(response)
+  if (body?.ok === true) return { kind: "ok", value: null }
+  if (isServerRejection(body)) {
+    return { kind: "reject", status: response.status, code: String(body?.code), field: typeof body?.field === "string" ? body.field : null, message: messageFrom(body, fallback) }
+  }
+  return { kind: "retry", message: `${UNEXPECTED_MESSAGE} (${response.status})`, retryAfterMs: null, network: false }
 }
 
 export const postWorkshopUpdate = (token: string, payload: WorkshopUpdatePayload, fetchImpl: FetchFn = fetch) =>

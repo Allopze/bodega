@@ -44,8 +44,11 @@ describe("puntos de carga y QR", () => {
     expect(dialog).toHaveTextContent("dejará de funcionar al instante")
     expect(revokeLink).not.toHaveBeenCalled()
 
+    // Sin motivo no se puede confirmar: la revocación es irreversible y se explica.
+    expect(within(dialog).getByRole("button", { name: "Revocar enlace" })).toBeDisabled()
+    fireEvent.change(within(dialog).getByLabelText("Motivo de la revocación"), { target: { value: "El QR impreso se extravió" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Revocar enlace" }))
-    await waitFor(() => expect(revokeLink).toHaveBeenCalledWith("l1"))
+    await waitFor(() => expect(revokeLink).toHaveBeenCalledWith("l1", "El QR impreso se extravió"))
   })
 
   it("cancelar la confirmación deja el enlace como estaba", async () => {
@@ -62,6 +65,7 @@ describe("puntos de carga y QR", () => {
     renderPanel()
     fireEvent.click(screen.getByRole("button", { name: "Revocar el enlace Turno noche" }))
     const dialog = await screen.findByRole("dialog", { name: "Revocar enlace" })
+    fireEvent.change(within(dialog).getByLabelText("Motivo de la revocación"), { target: { value: "Se cambió el punto de carga" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Revocar enlace" }))
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Enlace no encontrado")
   })

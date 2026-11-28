@@ -91,13 +91,24 @@ function auditState(fields: EquipmentFields) {
   return { ...fields } as Record<string, unknown>
 }
 
+/** Permiso de la flota que mueve un equipo entre faenas («Trasladar equipos»). */
+const TRANSFER_PERMISSION = "flota:transfer"
+
+/**
+ * Quien escribe un equipo. `permissions` son los permisos de su cuenta, tal como los da la sesión: cambiar la faena
+ * de un equipo de la flota exige `flota:transfer` (FLO-1). Sin ellos, quien no los trae no puede trasladar.
+ */
+export interface EquipmentActor extends MantActor {
+  permissions?: readonly string[]
+}
+
 /**
  * Escribe un alta: inserta el vehículo (o incorpora el que ya estaba en la
  * flota) y su perfil. Lo comparten el formulario y la importación.
  */
 export async function applyCreate(
   tx: Tx,
-  actor: MantActor,
+  actor: EquipmentActor,
   resolved: ResolvedEquipment,
   incorporate: VehicleIdentity | null,
   /** `fleet`: «Incorporar desde la flota» (sólo ficha de mantención; la flota no cambia). */
@@ -142,6 +153,8 @@ export async function applyCreate(
     // Incorporar a otra faena es un traslado: la faena del equipo sólo cambia por esa puerta.
     if (row && row.worksiteId !== resolved.worksite.id) {
       if (!options.transfersEnabled) throw new IncorporationTransferRejected(INCORPORATION_TRANSFERS_DISABLED)
+      // Mover el equipo de faena es un traslado: sin `flota:transfer` no se hace, aunque quien incorpora administre Mantención (FLO-1).
+      if (!actor.permissions?.includes(TRANSFER_PERMISSION)) throw new IncorporationTransferRejected(USE_TRANSFER_MESSAGE)
       const today = todayInChile()
       const [openStay] = await tx.select({ startedOn: fuelVehicleWorksiteIntervals.startedOn })
         .from(fuelVehicleWorksiteIntervals)
@@ -215,7 +228,7 @@ export async function applyCreate(
 
 /** Alta de un equipo (o incorporación de un vehículo que ya estaba en la flota). */
 export async function createEquipment(
-  actor: MantActor,
+  actor: EquipmentActor,
   input: EquipmentInput,
 ): Promise<EquipmentResult<{ vehicleId: string; incorporated: boolean }>> {
   const scope = actorEquipmentScope(actor)
@@ -606,7 +619,9 @@ export async function applyFleetIdentity(
     await tx.update(mantEquipmentProfiles).set({
       brandId: resolved.brand.id,
       noPlate: resolved.noPlate,
-      ...(unitChanged ? { unit: resolved.unit } : {}),
+      // Al cambiar de unidad, la lectura inicial de la unidad vieja se borra con ella (EQ-8): `resolved` ya la trae en null,
+      // y así el perfil y el historial dicen lo mismo.
+      ...(unitChanged ? { unit: resolved.unit, initialReading: resolved.initialReading, initialReadingDate: resolved.initialReadingDate } : {}),
       updatedAt: new Date().toISOString(),
       updatedBy: actor.userId,
     }).where(eq(mantEquipmentProfiles.vehicleId, current.vehicleId))

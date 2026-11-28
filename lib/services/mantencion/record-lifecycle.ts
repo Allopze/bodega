@@ -120,6 +120,33 @@ async function reverseRecordStock(tx: Tx, record: LockedRecord, viewer: MantView
   }
 }
 
+/** Borra archivos de PDF que ya no valen (best effort). Sólo se llama DESPUÉS del commit (REG-6). */
+async function removePdfFiles(keys: ReadonlyArray<string | null>): Promise<void> {
+  for (const key of keys) {
+    const archivedPdf = key ? resolveMantencionFile(key) : null
+    if (archivedPdf) await removeFile(archivedPdf).catch(() => undefined)
+  }
+}
+
+/** Texto con que queda una observación que se cierra sin respuesta al marcar el registro como revisado (REG-4). */
+export const CLOSED_WITHOUT_RESPONSE = "Cerrada sin respuesta al marcar revisado"
+
+/**
+ * REG-4: marcar revisado no se bloquea por una observación sin responder, pero tampoco la deja abierta en silencio. Se
+ * cierra con ese texto, firmada por quien revisó (desde aquí el mecánico ya no puede responderla), y el cierre queda en
+ * la bitácora de la revisión. Devuelve cuántas observaciones se cerraron por registro.
+ */
+async function closeOpenObservations(tx: Tx, recordIds: readonly string[], userId: string): Promise<Map<string, number>> {
+  const closed = new Map<string, number>()
+  if (recordIds.length === 0) return closed
+  const rows = await tx.update(mantRecordObservations)
+    .set({ response: CLOSED_WITHOUT_RESPONSE, respondedBy: userId, respondedAt: sql`now()` })
+    .where(and(inArray(mantRecordObservations.recordId, [...recordIds]), isNull(mantRecordObservations.response)))
+    .returning({ recordId: mantRecordObservations.recordId })
+  for (const row of rows) closed.set(row.recordId, (closed.get(row.recordId) ?? 0) + 1)
+  return closed
+}
+
 /** Anular (regla 13): sólo jefatura, con motivo; el registro sigue visible y se excluye de lecturas y estados. */
 export async function voidRecord(input: { recordId: string; reason: string; viewer: MantViewer }): Promise<MantActionResult> {
   const { viewer } = input
@@ -128,7 +155,10 @@ export async function voidRecord(input: { recordId: string; reason: string; view
   if (reason.length < REASON_MIN_LENGTH) return { ok: false, field: "reason", message: `Escribe el motivo de la anulación (al menos ${REASON_MIN_LENGTH} caracteres).` }
   if (reason.length > REASON_MAX_LENGTH) return { ok: false, field: "reason", message: `El motivo es demasiado largo (máximo ${REASON_MAX_LENGTH} caracteres).` }
 
-  return db.transaction(async (tx): Promise<MantActionResult> => {
+  // Los PDF archivados que dejan de valer se borran sólo cuando la anulación ya se confirmó (REG-6): si la
+  // transacción falla, la fila sigue nombrándolos y no deben haber desaparecido.
+  let obsoletePdfs: Array<string | null> = []
+  const result = await db.transaction(async (tx): Promise<MantActionResult> => {
     const record = await lockRecord(tx, input.recordId)
     if (!record || !canActOnRecord(recordVisibility(viewer), record)) return { ok: false, message: NOT_FOUND }
     if (record.status === "anulado") return { ok: false, message: `El registro ${label(record)} ya estaba anulado.` }
@@ -146,15 +176,8 @@ export async function voidRecord(input: { recordId: string; reason: string; view
       pdfGeneratedAt: null,
       updatedAt: sql`now()`,
     }).where(eq(mantRecords.id, record.id))
-    // El archivo de la revisión que acaba de dejar de valer se borra: la fila ya no lo
-    // nombra y el próximo «ANULADO» se archiva con otro nombre. Best effort: si no está
-    // (o falla el borrado), la descarga lo regenera igual.
-    // Se borra el que la fila nombraba (puede llevar huella) y, por si acaso, el nombre sin huella.
-    const plainKey = createMantencionFilePath(pdfStorageName(record.id, pdfRevision(record.status)))
-    for (const key of [record.pdfStorageKey, plainKey]) {
-      const archivedPdf = key ? resolveMantencionFile(key) : null
-      if (archivedPdf) await removeFile(archivedPdf).catch(() => undefined)
-    }
+    // La revisión que deja de valer: la que nombraba la fila (puede llevar huella) y, por si acaso, el nombre sin huella.
+    obsoletePdfs = [record.pdfStorageKey, createMantencionFilePath(pdfStorageName(record.id, pdfRevision(record.status)))]
     await recordAudit({
       userId: viewer.userId,
       userEmail: viewer.email ?? undefined,
@@ -169,6 +192,9 @@ export async function voidRecord(input: { recordId: string; reason: string; view
     }, tx)
     return { ok: true, message: `Registro ${label(record)} anulado.` }
   })
+  // El archivo de la revisión anterior ya no lo nombra la fila: se borra (best effort; la descarga lo regenera igual).
+  if (result.ok) await removePdfFiles(obsoletePdfs)
+  return result
 }
 
 /** Observar (regla 14): supervisión en su faena, jefatura en todo su alcance. El registro queda «observado». */
@@ -219,6 +245,7 @@ export async function markRecordReviewed(input: { recordId: string; viewer: Mant
     if (isOwnRecord(record, viewer.userId)) return { ok: false, message: OWN_RECORD_REVIEW_MESSAGE }
 
     await tx.update(mantRecords).set({ review: "revisado", updatedAt: sql`now()` }).where(eq(mantRecords.id, record.id))
+    const closed = (await closeOpenObservations(tx, [record.id], viewer.userId)).get(record.id) ?? 0
     await recordAudit({
       userId: viewer.userId,
       userEmail: viewer.email ?? undefined,
@@ -228,9 +255,14 @@ export async function markRecordReviewed(input: { recordId: string; viewer: Mant
       entityCode: record.folio ?? undefined,
       worksiteId: record.worksiteId,
       oldState: { review: record.review },
-      newState: { review: "revisado" },
+      newState: { review: "revisado", ...(closed > 0 ? { observationsClosedWithoutResponse: closed } : {}) },
     }, tx)
-    return { ok: true, message: `Registro ${label(record)} marcado como revisado.` }
+    return {
+      ok: true,
+      message: closed > 0
+        ? `Registro ${label(record)} marcado como revisado. ${closed === 1 ? "1 observación quedó cerrada" : `${closed} observaciones quedaron cerradas`} sin respuesta.`
+        : `Registro ${label(record)} marcado como revisado.`,
+    }
   })
 }
 
@@ -297,7 +329,10 @@ export async function markRecordsReviewed(input: { recordIds: readonly string[];
 
     if (toMark.length > 0) {
       await tx.update(mantRecords).set({ review: "revisado", updatedAt: sql`now()` }).where(inArray(mantRecords.id, toMark.map((record) => record.id)))
+      // REG-4, igual que de a uno: las observaciones sin responder se cierran y el cierre queda en la bitácora de cada registro.
+      const closed = await closeOpenObservations(tx, toMark.map((record) => record.id), viewer.userId)
       for (const record of toMark) {
+        const closedHere = closed.get(record.id) ?? 0
         await recordAudit({
           userId: viewer.userId,
           userEmail: viewer.email ?? undefined,
@@ -307,7 +342,7 @@ export async function markRecordsReviewed(input: { recordIds: readonly string[];
           entityCode: record.folio ?? undefined,
           worksiteId: record.worksiteId,
           oldState: { review: record.review },
-          newState: { review: "revisado" },
+          newState: { review: "revisado", ...(closedHere > 0 ? { observationsClosedWithoutResponse: closedHere } : {}) },
         }, tx)
       }
     }
@@ -343,6 +378,8 @@ export async function replyObservation(input: { observationId: string; response:
     if (!observation || !record || !mine) return { ok: false, message: "No encontramos esa observación." }
     // Reintento de la misma respuesta (se perdió la confirmación): no es un error, es el mismo envío.
     if (observation.response === response && observation.respondedBy === input.userId) return { ok: true, message: "Respuesta enviada." }
+    // REG-3: un registro anulado no admite respuestas, y su observación ya no vuelve al teléfono para pedirla.
+    if (record.status === "anulado") return { ok: false, message: `El registro ${label(record)} está anulado: ya no admite respuestas.` }
     if (observation.response !== null) return { ok: false, message: "Esa observación ya tiene respuesta." }
 
     const [updated] = await tx

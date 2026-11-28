@@ -26,3 +26,21 @@ export class TaeSubmissionRejected extends Error {
 export function isTaeSubmissionRejected(error: unknown): error is TaeSubmissionRejected {
   return error instanceof Error && error.name === "TaeSubmissionRejected" && (error as { status?: unknown }).status === 422
 }
+
+/**
+ * El `clientSubmissionId` ya pertenece a una carga de otra faena, punto o equipo.
+ * Se responde 409 sin devolver nada de la carga ajena (ni su id ni su token de
+ * resultado): sólo quien envió esa carga puede reintentarla con su misma clave.
+ */
+export class TaeSubmissionConflict extends Error {
+  readonly status = 409
+  readonly code = "client_submission_conflict" as const
+  constructor() {
+    super("Esta carga no se pudo registrar: la clave de envío ya se usó para otra carga. Vuelve a abrir el formulario e inténtalo de nuevo.")
+    this.name = "TaeSubmissionConflict"
+  }
+}
+
+export function isTaeSubmissionConflict(error: unknown): error is TaeSubmissionConflict {
+  return error instanceof Error && error.name === "TaeSubmissionConflict" && (error as { status?: unknown }).status === 409
+}

@@ -12,6 +12,8 @@ import { nextCodeTx } from "@/lib/code-sequences"
 import { guardSparePartEgressTx, isReservationCheckedEgress, SPARE_PART_FORBIDDEN_MESSAGE, SPARE_PART_MOVEMENT_TYPES } from "@/lib/services/stock-reservations"
 import { planAdjustmentCutTx } from "@/lib/services/mantencion/parts-notes/line-release"
 import { reconcileNotesAfterStockAdjustment } from "@/lib/services/mantencion/parts-notes/line-reconcile"
+import { assertCentesimas, fromCents, normalizeStockQuantity, roundQty, toCents } from "@/lib/stock/quantity"
+import { codeYear } from "@/lib/utils"
 
 /* ── Movement types ─────────────────────────────────────────────────────────── */
 export type MovementType =
@@ -133,13 +135,15 @@ export async function registerStockDocumentTx(
   const shape = STOCK_DOCUMENT_SHAPE[input.kind]
   if (!shape) throw new Error("Tipo de documento de stock desconocido")
 
-  const magnitude = Math.abs(input.quantity)
+  assertCentesimas(input.quantity)
+  const magnitude = roundQty(Math.abs(input.quantity))
   if (input.kind === "desecho" && magnitude <= 0) {
     throw new Error("La cantidad de un movimiento de desecho debe ser mayor que cero")
   }
 
   const id = nanoid()
-  const code = await nextCodeTx(tx, shape.prefix, new Date().getFullYear())
+  // NP-11: el año del folio es el de Chile (codeYear), no el del servidor, que puede estar en UTC.
+  const code = await nextCodeTx(tx, shape.prefix, codeYear())
   await tx.insert(stockAdjustments).values({
     id,
     code,
@@ -182,8 +186,8 @@ export async function registerStockDocumentTx(
       eq(inventoryMovements.referenceId, id),
     ))
     .limit(1)
-  const appliedQuantity = Math.abs(applied?.quantity ?? 0)
-  if (input.kind === "desecho" && appliedQuantity !== magnitude) {
+  const appliedQuantity = Math.abs(normalizeStockQuantity(applied?.quantity))
+  if (input.kind === "desecho" && toCents(appliedQuantity) !== toCents(magnitude)) {
     throw new Error(
       `Stock insuficiente para la baja: disponible ${appliedQuantity}, solicitado ${magnitude}. ` +
       "Ajusta la cantidad o registra primero el ingreso que falta.",
@@ -245,21 +249,23 @@ export async function registerStockReturn(
       .select({ quantity: stockReturns.quantity })
       .from(stockReturns)
       .where(eq(stockReturns.deliveryItemId, deliveryItem.id))
-    const returnedQuantity = previousReturns.reduce((sum, item) => sum + item.quantity, 0)
-    const remainingQuantity = deliveryItem.quantity - returnedQuantity
-    if (input.quantity > remainingQuantity) {
-      throw new Error(`La cantidad excede el saldo de la entrega. Máximo devolvible: ${remainingQuantity}`)
+    // Saldo en centésimas enteras: lo devuelto y lo pedido no se comparan como floats (ADR 0001, NP-2).
+    assertCentesimas(input.quantity)
+    const returnedCents = previousReturns.reduce((sum, item) => sum + toCents(item.quantity), 0)
+    const remainingCents = toCents(deliveryItem.quantity) - returnedCents
+    if (toCents(input.quantity) > remainingCents) {
+      throw new Error(`La cantidad excede el saldo de la entrega. Máximo devolvible: ${fromCents(remainingCents)}`)
     }
 
     const id = nanoid()
-    const code = await nextCodeTx(tx, "DEV", new Date().getFullYear())
+    const code = await nextCodeTx(tx, "DEV", codeYear())
     await tx.insert(stockReturns).values({
       id,
       code,
       worksiteId: deliveryItem.worksiteId,
       productId: deliveryItem.productId,
       deliveryItemId: deliveryItem.id,
-      quantity: input.quantity,
+      quantity: roundQty(input.quantity),
       reason: input.reason?.trim() ?? "", notes: input.notes ?? null, createdBy: input.performedBy,
     })
     await applyMovementTx(tx, {
@@ -278,7 +284,10 @@ export async function registerStockReturn(
   })
 }
 
-export async function applyMovementTx(tx: Tx, input: ApplyMovementInput): Promise<number> {
+export async function applyMovementTx(tx: Tx, rawInput: ApplyMovementInput): Promise<number> {
+  // El saldo es numeric(12,2) (ADR 0001, NP-2): una cantidad con más de dos decimales se rechaza, no se redondea al guardar.
+  assertCentesimas(rawInput.quantity)
+  const input: ApplyMovementInput = { ...rawInput, quantity: roundQty(rawInput.quantity) }
   // Lock compartido y no exclusivo: los movimientos concurrentes de una misma
   // faena siguen corriendo en paralelo entre sí, y sólo el cierre de faena —que
   // pide el lock exclusivo— espera a que terminen. Sin este lock, una recepción
@@ -350,7 +359,7 @@ export async function applyMovementTx(tx: Tx, input: ApplyMovementInput): Promis
         eq(worksiteStock.productId, input.productId),
       ))
       .for("update")
-    const currentQty = existing?.quantity ?? 0
+    const currentQty = normalizeStockQuantity(existing?.quantity)
 
     await tx.insert(inventoryMovements).values({
       id: nanoid(),
@@ -399,7 +408,7 @@ export async function applyMovementTx(tx: Tx, input: ApplyMovementInput): Promis
         eq(worksiteStock.productId, input.productId),
       ))
       .for("update")
-    const currentQty = existing?.quantity ?? 0
+    const currentQty = normalizeStockQuantity(existing?.quantity)
     /**
      * El recorte es deliberado: una baja puede documentar EPP que ya se entregó
      * y por tanto ya no está en bodega ("EPP ya entregado, descartado por
@@ -408,8 +417,8 @@ export async function applyMovementTx(tx: Tx, input: ApplyMovementInput): Promis
      * se aplicó — ver `registerStockDocument`, que reconcilia el folio con lo
      * efectivamente descontado (STK-001).
      */
-    const deductQty = currentQty > 0 ? Math.min(input.quantity, currentQty) : 0
-    const newQty = currentQty - deductQty
+    const deductQty = currentQty > 0 ? fromCents(Math.min(toCents(input.quantity), toCents(currentQty))) : 0
+    const newQty = roundQty(currentQty - deductQty)
 
     if (deductQty > 0) {
       await tx.update(worksiteStock)
@@ -503,13 +512,13 @@ async function applyStockDelta(tx: Tx, input: ApplyMovementInput, now: string) {
       .onConflictDoUpdate({
         target: [worksiteStock.worksiteId, worksiteStock.productId],
         set: {
-          quantity: sql`${worksiteStock.quantity} + ${input.quantity}`,
+          quantity: sql`${worksiteStock.quantity} + ${input.quantity}::numeric`,
           lastMovementAt: now,
           updatedAt: now,
         },
       })
       .returning({
-        stockBefore: sql<number>`${worksiteStock.quantity} - ${input.quantity}`,
+        stockBefore: sql<number>`${worksiteStock.quantity} - ${input.quantity}::numeric`,
         stockAfter: worksiteStock.quantity,
       })
 
@@ -523,7 +532,7 @@ async function applyStockDelta(tx: Tx, input: ApplyMovementInput, now: string) {
   const [row] = await tx
     .update(worksiteStock)
     .set({
-      quantity: sql`${worksiteStock.quantity} + ${input.quantity}`,
+      quantity: sql`${worksiteStock.quantity} + ${input.quantity}::numeric`,
       lastMovementAt: now,
       updatedAt: now,
     })
@@ -531,11 +540,11 @@ async function applyStockDelta(tx: Tx, input: ApplyMovementInput, now: string) {
       and(
         eq(worksiteStock.worksiteId, input.worksiteId),
         eq(worksiteStock.productId, input.productId),
-        sql`${worksiteStock.quantity} + ${input.quantity} >= 0`,
+        sql`${worksiteStock.quantity} + ${input.quantity}::numeric >= 0`,
       ),
     )
     .returning({
-      stockBefore: sql<number>`${worksiteStock.quantity} - ${input.quantity}`,
+      stockBefore: sql<number>`${worksiteStock.quantity} - ${input.quantity}::numeric`,
       stockAfter: worksiteStock.quantity,
     })
 
@@ -552,7 +561,7 @@ async function applyStockDelta(tx: Tx, input: ApplyMovementInput, now: string) {
       eq(worksiteStock.productId, input.productId),
     ),
   })
-  const currentQty = existing?.quantity ?? 0
+  const currentQty = normalizeStockQuantity(existing?.quantity)
   throw new Error(
     `Stock insuficiente: disponible ${currentQty}, solicitado ${Math.abs(input.quantity)}`,
   )

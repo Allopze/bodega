@@ -160,6 +160,23 @@ describe("operational integrity ledger", () => {
     await scanOperationalIntegrity(actor, ["stock"])
     expect(await list(actor)).toMatchObject([{ id: finding.id, state: "open" }])
   })
+  it("PAN-13: la misma evidencia reaparecida reabre un caso verificado, sin borrar sus eventos", async () => {
+    const actor = await fixture("reopen-same")
+    const finding = await firstCase(actor)
+    await db.update(schema.worksiteStock).set({ quantity: 10 }).where(eq(schema.worksiteStock.id, "reopen-same"))
+    expect(await verifyOperationalIntegrityCase(actor, finding.id)).toEqual({ resolved: true })
+    expect(await list(actor)).toMatchObject([{ state: "verified_resolved" }])
+    // El descuadre vuelve idéntico (saldo 9 contra kardex 10): misma huella.
+    await db.update(schema.worksiteStock).set({ quantity: 9 }).where(eq(schema.worksiteStock.id, "reopen-same"))
+
+    expect(await scanOperationalIntegrity(actor, ["stock"])).toEqual({ found: 1, recorded: 1 })
+    expect(await list(actor)).toMatchObject([{ id: finding.id, state: "open" }])
+    expect(await db.select().from(schema.operationalIntegrityCaseEvents).where(eq(schema.operationalIntegrityCaseEvents.caseId, finding.id))).toHaveLength(1)
+    // Reabrir una vez no vuelve a abrir en cada escaneo.
+    expect(await scanOperationalIntegrity(actor, ["stock"])).toEqual({ found: 1, recorded: 0 })
+    const audit = await db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, finding.id))
+    expect(audit.some(row => JSON.parse(row.newState!).kind === "reopened")).toBe(true)
+  })
   it("verification records newly changed evidence and keeps the case active", async () => {
     const actor = await fixture("verify-changed")
     const finding = await firstCase(actor)

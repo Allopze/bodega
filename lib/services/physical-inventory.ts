@@ -8,6 +8,9 @@ import { applyMovementTx } from "@/lib/services/stock"
 import { reconcileNotesAfterStockAdjustment } from "@/lib/services/mantencion/parts-notes/line-reconcile"
 import { lockCatalogProductsForUpdateTx } from "@/lib/services/catalog-product-locks"
 import type { Session } from "next-auth"
+import { codeYear } from "@/lib/utils"
+import { assertCentesimas, normalizeStockQuantity, roundQty } from "@/lib/stock/quantity"
+import { compareLockKeys } from "@/lib/stock/lock-order"
 
 export interface PhysicalInventoryCountItemInput {
   productId: string
@@ -63,12 +66,14 @@ export async function closePhysicalInventoryCount(
   if (input.items.length === 0) throw new Error("Agrega al menos un producto al conteo")
 
   const seen = new Set<string>()
-  const items = [...input.items].sort((a, b) => a.productId.localeCompare(b.productId))
+  // NP-3: las filas de stock se bloquean en el orden global (product_id en unidades de código, como COLLATE "C").
+  const items = [...input.items].sort((a, b) => compareLockKeys(a.productId, b.productId))
   for (const item of items) {
     if (!item.productId) throw new Error("Producto requerido")
     if (seen.has(item.productId)) throw new Error("El conteo no puede repetir productos")
     seen.add(item.productId)
     ensureQuantity(item.countedQuantity, "Stock contado")
+    assertCentesimas(item.countedQuantity, "El stock contado")
   }
 
   const now = new Date().toISOString()
@@ -132,7 +137,7 @@ export async function closePhysicalInventoryCount(
         })
         .where(and(eq(physicalInventoryCounts.id, id), eq(physicalInventoryCounts.status, "draft")))
     } else {
-      code = await nextCodeTx(tx, "CON", new Date().getFullYear())
+      code = await nextCodeTx(tx, "CON", codeYear())
 
       await tx.insert(physicalInventoryCounts).values({
         id,
@@ -160,14 +165,14 @@ export async function closePhysicalInventoryCount(
           eq(worksiteStock.productId, item.productId),
         ))
         .for("update")
-      const expectedQuantity = stock?.quantity ?? 0
+      const expectedQuantity = normalizeStockQuantity(stock?.quantity)
       canonicalItems.push({
         id: nanoid(),
         countId: id,
         productId: item.productId,
         expectedQuantity,
-        countedQuantity: item.countedQuantity,
-        difference: item.countedQuantity - expectedQuantity,
+        countedQuantity: roundQty(item.countedQuantity),
+        difference: roundQty(item.countedQuantity - expectedQuantity),
         notes: item.notes?.trim() || null,
       })
     }
@@ -248,6 +253,7 @@ export async function savePhysicalInventoryDraft(
     if (seen.has(item.productId)) throw new Error("El conteo no puede repetir productos")
     seen.add(item.productId)
     ensureQuantity(item.countedQuantity, "Stock contado")
+    assertCentesimas(item.countedQuantity, "El stock contado")
   }
 
   const now = new Date().toISOString()
@@ -272,7 +278,7 @@ export async function savePhysicalInventoryDraft(
 
     if (!existing) {
       id = nanoid()
-      code = await nextCodeTx(tx, "CON", new Date().getFullYear())
+      code = await nextCodeTx(tx, "CON", codeYear())
       await tx.insert(physicalInventoryCounts).values({
         id,
         code,
@@ -297,14 +303,14 @@ export async function savePhysicalInventoryDraft(
     const balanceByProduct = new Map(balances.map((row) => [row.productId, row.quantity]))
 
     await tx.insert(physicalInventoryCountItems).values(input.items.map((item) => {
-      const expectedQuantity = balanceByProduct.get(item.productId) ?? 0
+      const expectedQuantity = normalizeStockQuantity(balanceByProduct.get(item.productId))
       return {
         id: nanoid(),
         countId: id,
         productId: item.productId,
         expectedQuantity,
-        countedQuantity: item.countedQuantity,
-        difference: item.countedQuantity - expectedQuantity,
+        countedQuantity: roundQty(item.countedQuantity),
+        difference: roundQty(item.countedQuantity - expectedQuantity),
         notes: item.notes?.trim() || null,
       }
     }))

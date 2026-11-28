@@ -1,6 +1,6 @@
 "use server"
 
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, ne } from "drizzle-orm"
 import { db } from "@/db"
 import { fuelAnomalyCases, fuelOperationBatches, fuelOperationRecords, fuelVehicles, worksites } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
@@ -9,6 +9,7 @@ import { recordAudit } from "@/lib/audit"
 import { auditResetDecisions } from "@/lib/combustibles/projection-audit"
 import { projectOperationRecords, removeProjectionsForOperationBatch } from "@/lib/combustibles/control/projection"
 import { requireGlobalImportSession } from "@/lib/combustibles/operations-import-shared"
+import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import type { ActionState } from "@/lib/validation/masters"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { revalidateFuel } from "@/lib/combustibles/revalidate"
@@ -20,17 +21,31 @@ export async function revertBatchOperationsAction(_prev: ActionState, formData: 
 
   const batchId = String(formData.get("batchId") ?? "")
   if (!batchId) return { ok: false, message: "Lote requerido" }
+  // Borrar cargas y recalcular rendimientos es irreversible: se exige el porqué (CMB-2).
+  const reason = String(formData.get("reason") ?? "").trim()
+  if (!isValidReason(reason)) return { ok: false, message: `Indica el motivo de la reversa (mínimo ${REASON_MIN_LENGTH} caracteres)` }
 
   const batch = await db.query.fuelOperationBatches.findFirst({ where: eq(fuelOperationBatches.id, batchId) })
   if (!batch) return { ok: false, message: "Lote no encontrado" }
   if (batch.estado === "revertido") return { ok: false, message: "Este lote ya fue revertido" }
 
-  await db.transaction(async (tx) => {
-    // Primero la serie canónica: `removeProjectionsForOperationBatch` ubica las
+  const outcome = await db.transaction(async (tx) => {
+    // Primero el estado, condicionado: el UPDATE toma el candado de la fila del
+    // lote, así que una segunda reversa simultánea espera, relee `revertido` y
+    // no devuelve fila. Sin esto las dos pasaban el chequeo de arriba, borraban
+    // y dejaban dos auditorías (CMB-2).
+    const marked = await tx.update(fuelOperationBatches)
+      .set({ estado: "revertido", updatedAt: new Date().toISOString() })
+      .where(and(eq(fuelOperationBatches.id, batchId), ne(fuelOperationBatches.estado, "revertido")))
+      .returning({ id: fuelOperationBatches.id })
+    if (marked.length === 0) return { reverted: false as const }
+
+    // Después la serie canónica: `removeProjectionsForOperationBatch` ubica las
     // cargas proyectadas por su registro de origen y recalcula el rendimiento de
     // los equipos afectados, así que tiene que correr antes de borrar los
-    // registros.
-    await removeProjectionsForOperationBatch(tx, batchId)
+    // registros. Devuelve las cargas con su decisión de revisión: el cascade se
+    // lleva también las aprobadas y rechazadas, y quedan en la auditoría (CMB-12).
+    const removedLoads = await removeProjectionsForOperationBatch(tx, batchId)
     // Capturar los ids ANTES de borrar: `fuel_anomaly_cases.reference_entity_id`
     // es una referencia polimórfica sin FK (apunta a cualquiera de varias
     // tablas), así que borrar estas filas no falla — deja los casos abiertos
@@ -55,18 +70,25 @@ export async function revertBatchOperationsAction(_prev: ActionState, formData: 
         inArray(fuelAnomalyCases.status, ["open", "in_review", "reopened"]),
       ))
     }
-    await tx.update(fuelOperationBatches).set({ estado: "revertido", updatedAt: new Date().toISOString() }).where(eq(fuelOperationBatches.id, batchId))
+
+    const loadIdsByReviewStatus: Record<string, string[]> = {}
+    for (const load of removedLoads) (loadIdsByReviewStatus[load.reviewStatus] ??= []).push(load.id)
+    // La bitácora comparte la transacción: si falla, la reversa no queda
+    // confirmada sin dejar rastro.
+    await recordAudit({
+      userId: session.user.id,
+      userEmail: session.user.email ?? undefined,
+      action: "delete",
+      entityType: "fuel_operation_batch",
+      entityId: batchId,
+      oldState: { estado: batch.estado, loadIdsByReviewStatus },
+      newState: { estado: "revertido", deletedRecords: deletedRows.length, deletedLoads: removedLoads.length },
+      reason,
+    }, tx)
+    return { reverted: true as const }
   })
 
-  await recordAudit({
-    userId: session.user.id,
-    userEmail: session.user.email ?? undefined,
-    action: "delete",
-    entityType: "fuel_operation_batch",
-    entityId: batchId,
-    oldState: { estado: batch.estado },
-    newState: { estado: "revertido" },
-  })
+  if (!outcome.reverted) return { ok: false, message: "Este lote ya fue revertido" }
 
   revalidateFuel()
   return { ok: true, message: "Archivo revertido: sus cargas ya no cuentan y el rendimiento de los equipos se recalculó" }
@@ -101,16 +123,17 @@ export async function linkOperationVehicleAction(_prev: ActionState, formData: F
       const projection = await projectOperationRecords(tx, rows.map((row) => row.id))
       await auditResetDecisions(tx, projection.resetLoadIds, { userId: session.user.id, userEmail: session.user.email ?? undefined }, null)
     }
+    // La auditoría comparte la transacción: un vínculo que cambia a qué equipo
+    // se imputan las cargas no puede quedar confirmado sin rastro (TRV-2).
+    await recordAudit({
+      userId: session.user.id,
+      userEmail: session.user.email ?? undefined,
+      action: "update",
+      entityType: "fuel_operation_record",
+      entityId: batchId,
+      newState: { plate, vehicleId, count: rows.length },
+    }, tx)
     return rows
-  })
-
-  await recordAudit({
-    userId: session.user.id,
-    userEmail: session.user.email ?? undefined,
-    action: "update",
-    entityType: "fuel_operation_record",
-    entityId: batchId,
-    newState: { plate, vehicleId, count: updated.length },
   })
 
   revalidateFuel()
@@ -141,16 +164,15 @@ export async function linkOperationWorksiteAction(_prev: ActionState, formData: 
       const projection = await projectOperationRecords(tx, rows.map((row) => row.id))
       await auditResetDecisions(tx, projection.resetLoadIds, { userId: session.user.id, userEmail: session.user.email ?? undefined }, worksiteId)
     }
+    await recordAudit({
+      userId: session.user.id,
+      userEmail: session.user.email ?? undefined,
+      action: "update",
+      entityType: "fuel_operation_record",
+      entityId: batchId,
+      newState: { faenaNombre, worksiteId, count: rows.length },
+    }, tx)
     return rows
-  })
-
-  await recordAudit({
-    userId: session.user.id,
-    userEmail: session.user.email ?? undefined,
-    action: "update",
-    entityType: "fuel_operation_record",
-    entityId: batchId,
-    newState: { faenaNombre, worksiteId, count: updated.length },
   })
 
   revalidateFuel()

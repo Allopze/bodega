@@ -360,7 +360,9 @@ describe("seguridad de la PWA pública TAE (PostgreSQL integration)", () => {
     expect(new Date(row!.loadedAt).getTime()).toBeGreaterThanOrEqual(before - 1000)
 
     const captured = new Date(Date.now() - 2 * 3_600_000).toISOString()
-    const queued = await createTaeSubmission({ accessToken: validToken, input: baseInput({ offline: true, capturedAt: captured }), evidence: fourEvidences })
+    // Fechada antes que las cargas de los tests anteriores, su lectura debe quedar bajo ellas (CMB-5:
+    // una carga de la cola intercalada pasa por el chequeo de la carga siguiente).
+    const queued = await createTaeSubmission({ accessToken: validToken, input: baseInput({ offline: true, capturedAt: captured, meterReading: 1 }), evidence: fourEvidences })
     const [queuedRow] = await inMemoryDb.select().from(schema.fuelTaeSubmissions).where(eq(schema.fuelTaeSubmissions.id, queued.id))
     expect(queuedRow!.loadedAtSource).toBe("device_offline")
     expect(new Date(queuedRow!.loadedAt).toISOString()).toBe(captured)

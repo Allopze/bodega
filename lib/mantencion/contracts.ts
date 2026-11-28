@@ -2,6 +2,7 @@ import { z } from "zod"
 import { civilDate } from "@/lib/validation/dates"
 import type { MantEquipmentState, MantExecutorKind, MantItemValue, MantPhotoKind, MantPreventiveSummary, MantRecordKind, MantReview, MantRecordStatus, MantScheduleSnapshot, MantUnit } from "./types"
 import type { OtItemDone, OtItemKind, OtItemOrigin, OtStatus } from "./work-order-states"
+import { OT_LABOR_HOURS_MAX } from "./work-order-states"
 
 /**
  * Contrato de la sincronización entre la app del mecánico y el servidor
@@ -225,6 +226,18 @@ export type ObservationReply = z.infer<typeof observationReplySchema>
 // versión: guarda el estado bajo bloqueo y rechaza lo que ya no corresponde.
 
 /** Datos de INGRESO A TALLER. La lectura que exige el servidor es la de la unidad del equipo. */
+/** A lo más `decimals` decimales: la base guarda numeric con esa escala y redondearía en silencio (OT-9). */
+function maxDecimals(decimals: number) {
+  const factor = 10 ** decimals
+  return (value: number) => Math.abs(value * factor - Math.round(value * factor)) < 1e-6
+}
+
+/** Lectura de ingreso a taller: `numeric(14,1)` en `mant_work_orders`. */
+const entryReading = z.number().finite().min(0).max(99_999_999).refine(maxDecimals(1), "Usa como máximo un decimal en la lectura.")
+
+/** Horas hombre al terminar la OT desde el teléfono (OT-7): mismas reglas que el PC, `numeric(8,2)`. */
+const finishLaborHours = z.number().finite().min(0).max(OT_LABOR_HOURS_MAX).refine(maxDecimals(2), "Usa como máximo dos decimales en las horas hombre.")
+
 export const workOrderEntrySchema = z.object({
   workshopKind: z.enum(["interno", "externo"]),
   /** Obligatorio si `externo` (catálogo de talleres). */
@@ -233,8 +246,8 @@ export const workOrderEntrySchema = z.object({
   operatorDriverId: id.nullable(),
   operatorName: z.string().trim().max(120).nullable(),
   entryAt: isoDateTime,
-  odometer: z.number().finite().min(0).max(99_999_999).nullable(),
-  hourmeter: z.number().finite().min(0).max(99_999_999).nullable(),
+  odometer: entryReading.nullable(),
+  hourmeter: entryReading.nullable(),
   estimatedDeliveryDate: isoDate,
 })
 export type WorkOrderEntryPayload = z.infer<typeof workOrderEntrySchema>
@@ -257,7 +270,14 @@ export const workOrderOpSchema = z.discriminatedUnion("action", [
     marks: z.array(z.object({ itemId: id, done: z.enum(["si", "no"]), note: z.string().trim().max(300).nullable() })).max(24),
     added: z.array(z.object({ id: uuid, kind: z.enum(["anexo", "mantencion"]), description: z.string().trim().min(3).max(300) })).max(24),
   }),
-  z.object({ ...workOrderOpBase, action: z.literal("finish"), exitAt: isoDateTime, note: z.string().trim().max(1000).nullable() }),
+  z.object({
+    ...workOrderOpBase,
+    action: z.literal("finish"),
+    exitAt: isoDateTime,
+    note: z.string().trim().max(1000).nullable(),
+    /** Opcional: las apps anteriores no lo envían y la jefatura puede completarlas en el PC. */
+    laborHours: finishLaborHours.nullable().optional(),
+  }),
 ])
 export type WorkOrderOpPayload = z.infer<typeof workOrderOpSchema>
 export type WorkOrderOpAction = WorkOrderOpPayload["action"]

@@ -143,6 +143,28 @@ describe("confirmOperationsImportAction", () => {
     expect(mockProjectOperationRecords.mock.calls[0]![1]).toHaveLength(1)
   })
 
+  // CMB-13: completar un equipo desde la planilla es un cambio de maestro y deja rastro en la misma transacción.
+  it("audita con la transacción el equipo que completa (marca, modelo) y el que crea", async () => {
+    const tx = makeTx()
+    mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(tx))
+    mockFindManyWorksites.mockResolvedValue([{ id: "ws-1", name: "Faena Uno" }])
+
+    const file = await makeXlsxFile([
+      { "Patente": "ABCD12", "Fecha": "2026-06-01", "LT": 50, "Marca": "VOLVO", "Modelo": "FH", "Tipo": null, "Faena": null },
+      { "Patente": "NEWW99", "Fecha": "2026-06-01", "LT": 40, "Marca": "SCANIA", "Modelo": null, "Tipo": "camion", "Faena": "Faena Uno" },
+    ])
+    const fd = makeFormData(file, { autoCreateVehicles: "true" })
+    const res = await confirmOperationsImportAction(fd)
+
+    expect(res.ok).toBe(true)
+    const vehicleAudits = mockRecordAudit.mock.calls.filter(([params]) => (params as { entityType: string }).entityType === "fuel_vehicle")
+    expect(vehicleAudits.map(([params]) => (params as { action: string }).action).sort()).toEqual(["create", "update"])
+    expect(vehicleAudits.every(([, client]) => client === tx)).toBe(true)
+    expect(vehicleAudits.find(([params]) => (params as { action: string }).action === "update")![0]).toMatchObject({
+      entityId: "veh-1", newState: { brand: "VOLVO", model: "FH" },
+    })
+  })
+
   const rejectionRowsOf = (tx: ReturnType<typeof makeTx>) =>
     tx._insertedRows.flatMap((entry) => Array.isArray(entry.values) ? entry.values : [entry.values])
       .filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null && (row as { batchKind?: string }).batchKind === "operations")

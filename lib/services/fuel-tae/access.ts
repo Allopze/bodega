@@ -16,6 +16,7 @@ import {
 import { nanoid } from "@/lib/id"
 import { cleanRut } from "@/lib/rut"
 import { recordAudit } from "@/lib/audit"
+import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import type { TaeAccessConfig } from "./types"
 
 export function hashToken(value: string) {
@@ -139,24 +140,46 @@ export async function createTaePublicLink({
   if (!point) throw new Error("El punto de carga no pertenece a la faena o está inactivo")
   const id = nanoid()
   const accessToken = nanoid(40)
-  await db.insert(fuelTaePublicLinks).values({
-    id,
-    worksiteId,
-    loadingPointId,
-    label,
-    tokenHash: hashToken(accessToken),
-    createdBy,
+  // El enlace da acceso sin sesión a `/tae`: no puede existir sin su auditoría.
+  await db.transaction(async (tx) => {
+    await tx.insert(fuelTaePublicLinks).values({
+      id,
+      worksiteId,
+      loadingPointId,
+      label,
+      tokenHash: hashToken(accessToken),
+      createdBy,
+    })
+    await recordAudit({ userId: createdBy, action: "create", entityType: "fuel_tae_public_link", entityId: id, worksiteId, newState: { worksiteId, loadingPointId, label } }, tx)
   })
-  await recordAudit({ userId: createdBy, action: "create", entityType: "fuel_tae_public_link", entityId: id, newState: { worksiteId, loadingPointId, label } })
   return { id, accessToken }
 }
 
-export async function revokeTaePublicLink(id: string, userId: string) {
-  const link = await db.query.fuelTaePublicLinks.findFirst({ where: eq(fuelTaePublicLinks.id, id) })
-  if (!link) throw new Error("Enlace TAE no encontrado")
-  if (link.revokedAt) return
-  await db.update(fuelTaePublicLinks).set({ revokedAt: new Date().toISOString() }).where(eq(fuelTaePublicLinks.id, id))
-  await recordAudit({ userId, action: "update", entityType: "fuel_tae_public_link", entityId: id, oldState: { revokedAt: null }, newState: { revokedAt: new Date().toISOString() } })
+/**
+ * Revoca el enlace público. El motivo es obligatorio y viaja en la auditoría; la
+ * revocación y su rastro se escriben en la misma transacción. Un enlace ya
+ * revocado no se vuelve a tocar (idempotente, sin segunda auditoría).
+ */
+export async function revokeTaePublicLink(id: string, userId: string, reason: string) {
+  const trimmed = reason.trim()
+  if (!isValidReason(trimmed)) throw new Error(`Indica el motivo de la revocación (al menos ${REASON_MIN_LENGTH} caracteres)`)
+  await db.transaction(async (tx) => {
+    const [link] = await tx.select().from(fuelTaePublicLinks).where(eq(fuelTaePublicLinks.id, id)).for("update")
+    if (!link) throw new Error("Enlace TAE no encontrado")
+    if (link.revokedAt) return
+    const revokedAt = new Date().toISOString()
+    await tx.update(fuelTaePublicLinks).set({ revokedAt }).where(eq(fuelTaePublicLinks.id, id))
+    await recordAudit({
+      userId,
+      action: "update",
+      entityType: "fuel_tae_public_link",
+      entityId: id,
+      worksiteId: link.worksiteId,
+      oldState: { revokedAt: null },
+      newState: { revokedAt },
+      reason: trimmed,
+    }, tx)
+  })
 }
 
 export async function getTaeSubmissionByToken(publicResultToken: string) {

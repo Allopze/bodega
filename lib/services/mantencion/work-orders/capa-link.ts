@@ -36,18 +36,39 @@ export interface CapaLinkedWorkOrder {
 
 export const capaEvidenceReference = (workOrderId: string) => `mantencion:ot:${workOrderId}`
 
-export async function activateWorkOrderCapaEvidence(
-  client: Tx,
-  args: { workOrder: CapaLinkedWorkOrder; actorUserId: string; conformedOn: string },
-) {
-  if (!args.workOrder.inspectionFindingId) return
+/**
+ * Bloquea el hallazgo y, si tiene CAPA enlazada, la CAPA PRIMERO: CAPA → hallazgo, el orden de Prevención
+ * (`transitionCapaActionWithClient`) y de `releaseWorkOrderCapaOnVoid`. Hacerlo al revés (hallazgo → CAPA) es un
+ * interbloqueo posible (OT-13). El enlace se lee sin candado para saber qué CAPA bloquear y después el hallazgo se
+ * relee bajo su candado: si el enlace cambió mientras se esperaba, no se sigue con una CAPA que ya no es la suya.
+ */
+async function lockFindingCapaFirst(client: Tx, findingId: string) {
+  const [peek] = await client.select({ capaActionId: preventionInspectionFindings.capaActionId })
+    .from(preventionInspectionFindings)
+    .where(eq(preventionInspectionFindings.id, findingId)).limit(1)
+  if (peek?.capaActionId) {
+    await client.select({ id: preventionCapaActions.id }).from(preventionCapaActions)
+      .where(eq(preventionCapaActions.id, peek.capaActionId)).for("update").limit(1)
+  }
   const [finding] = await client.select({
     id: preventionInspectionFindings.id,
     capaActionId: preventionInspectionFindings.capaActionId,
     status: preventionInspectionFindings.status,
   })
     .from(preventionInspectionFindings)
-    .where(eq(preventionInspectionFindings.id, args.workOrder.inspectionFindingId)).for("update").limit(1)
+    .where(eq(preventionInspectionFindings.id, findingId)).for("update").limit(1)
+  if (finding && finding.capaActionId !== (peek?.capaActionId ?? null)) {
+    throw new OtRefusal("El hallazgo cambió en Prevención mientras se confirmaba la OT: recarga y vuelve a intentarlo.", "conflict")
+  }
+  return finding ?? null
+}
+
+export async function activateWorkOrderCapaEvidence(
+  client: Tx,
+  args: { workOrder: CapaLinkedWorkOrder; actorUserId: string; conformedOn: string },
+) {
+  if (!args.workOrder.inspectionFindingId) return
+  const finding = await lockFindingCapaFirst(client, args.workOrder.inspectionFindingId)
   if (!finding) return
   if (!finding.capaActionId) {
     /* El hallazgo sigue vivo pero ya no tiene acción correctiva: cancelar la CAPA
@@ -164,12 +185,7 @@ export async function supersedeWorkOrderCapaEvidence(
   args: { workOrder: Pick<CapaLinkedWorkOrder, "id" | "inspectionFindingId">; actorUserId: string; reason: string },
 ) {
   if (!args.workOrder.inspectionFindingId) return
-  const [finding] = await client.select({
-    id: preventionInspectionFindings.id,
-    capaActionId: preventionInspectionFindings.capaActionId,
-  })
-    .from(preventionInspectionFindings)
-    .where(eq(preventionInspectionFindings.id, args.workOrder.inspectionFindingId)).for("update").limit(1)
+  const finding = await lockFindingCapaFirst(client, args.workOrder.inspectionFindingId)
   // Sin CAPA enlazada (cancelada o soltada) no hay evidencia que reemplazar ni
   // acción que reabrir: reabrir la OT no debe depender del estado en Prevención.
   if (!finding?.capaActionId) return

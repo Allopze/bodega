@@ -2,10 +2,10 @@
 
 import { safeActionMessage } from "@/lib/action-error"
 
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, isNotNull } from "drizzle-orm"
 import { isNetworkError } from "@/lib/network-error"
 import { db } from "@/db"
-import { fuelAnomalyCases, fuelReviewMarks, fuelSealMovements, fuelTaeImportBatches, fuelTaeSubmissions, fuelTaeVehicleMappings, fuelTaeWorkerMappings, fuelVehicles, workers } from "@/db/schema"
+import { fuelAnomalyCases, fuelEquipmentLoads, fuelReviewMarks, fuelSealMovements, fuelTaeEvidence, fuelTaeImportBatches, fuelTaeSubmissions, fuelTaeVehicleMappings, fuelTaeWorkerMappings, fuelVehicles, workers } from "@/db/schema"
 import { can, guardPermission } from "@/lib/auth/can"
 import { canAccessWorksite, resolveWorksiteScope } from "@/lib/auth/scope"
 import { recomputeVehicleSeries } from "@/lib/combustibles/control/projection"
@@ -14,6 +14,8 @@ import { reevaluateSealChainOfNextLoad } from "@/lib/services/fuel-tae/review"
 import { generateTaeImportDryRunReport, generateTaeImportPreview } from "@/lib/services/fuel-tae"
 import { importTaeLegacyWorkbook, reprocessTaeImportRejectedRows, type TaeImportMappingDecision } from "@/lib/combustibles/tae-import-service"
 import { nanoid } from "@/lib/id"
+import { resolveFuelTaeEvidenceFile } from "@/lib/storage/config"
+import { removeFile } from "@/lib/storage/helpers"
 import { recordAudit, recordStatusChange } from "@/lib/audit"
 import { logger } from "@/lib/logger"
 import { todayInChile } from "@/lib/utils"
@@ -21,6 +23,7 @@ import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { revalidateFuel } from "@/lib/combustibles/revalidate"
 
 const MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024
+const MAX_AUDITED_DECISIONS = 2000
 
 function parseManualMappings(value: FormDataEntryValue | null): TaeImportMappingDecision[] {
   if (typeof value !== "string" || !value.trim()) return []
@@ -209,29 +212,37 @@ export async function revertTaeImportBatchAction(batchId: string) {
             .returning({ id: fuelAnomalyCases.id })
         : []
 
-      if (archivedSealMovements.length > 0 && false) {
-        // La FK `ON DELETE SET NULL` (migración 0373) deja que el movimiento
-        // archivado sobreviva a su carga: no hace falta borrarlo.
-        await tx.delete(fuelSealMovements).where(inArray(fuelSealMovements.id, archivedSealMovements))
-      }
+      // CMB-12: el borrado de las cargas arrastra (ON DELETE CASCADE) las filas de la
+      // serie con su decisión de revisión. Antes de perderlas se anotan en la
+      // auditoría cuáles eran y cómo habían quedado (aprobada o rechazada).
+      const decidedLoads = submissionIds.length > 0
+        ? await tx.select({
+            loadId: fuelEquipmentLoads.id,
+            submissionId: fuelEquipmentLoads.taeSubmissionId,
+            reviewStatus: fuelEquipmentLoads.reviewStatus,
+          })
+            .from(fuelEquipmentLoads)
+            .where(and(
+              inArray(fuelEquipmentLoads.taeSubmissionId, submissionIds),
+              inArray(fuelEquipmentLoads.reviewStatus, ["approved", "rejected"]),
+            ))
+        : []
 
-      if (archivedSealMovements.length > 0 && false) {
-        // La FK `ON DELETE SET NULL` (migración 0373) deja que el movimiento
-        // archivado sobreviva a su carga: no hace falta borrarlo.
-        await tx.delete(fuelSealMovements).where(inArray(fuelSealMovements.id, archivedSealMovements))
-      }
-
-      if (archivedSealMovements.length > 0 && false) {
-        // La FK `ON DELETE SET NULL` (migración 0373) deja que el movimiento
-        // archivado sobreviva a su carga: no hace falta borrarlo.
-        await tx.delete(fuelSealMovements).where(inArray(fuelSealMovements.id, archivedSealMovements))
-      }
-
-      if (archivedSealMovements.length > 0 && false) {
-        // La FK `ON DELETE SET NULL` (migración 0373) deja que el movimiento
-        // archivado sobreviva a su carga: no hace falta borrarlo.
-        await tx.delete(fuelSealMovements).where(inArray(fuelSealMovements.id, archivedSealMovements))
-      }
+      // Las fotos de las cargas se borran del disco después del commit. Las que un
+      // movimiento de sello archivado sigue citando como evidencia se conservan:
+      // ese historial sobrevive a la carga (migración 0373).
+      const evidenceRows = submissionIds.length > 0
+        ? await tx.select({ filePath: fuelTaeEvidence.filePath })
+            .from(fuelTaeEvidence)
+            .where(and(inArray(fuelTaeEvidence.submissionId, submissionIds), isNotNull(fuelTaeEvidence.filePath)))
+        : []
+      const keptEvidence = submissionIds.length > 0
+        ? await tx.select({ filePath: fuelSealMovements.evidenceFilePath })
+            .from(fuelSealMovements)
+            .where(and(inArray(fuelSealMovements.submissionId, submissionIds), isNotNull(fuelSealMovements.evidenceFilePath)))
+        : []
+      const keptPaths = new Set(keptEvidence.map((row) => row.filePath))
+      const evidencePaths = [...new Set(evidenceRows.map((row) => row.filePath).filter((path): path is string => path != null && !keptPaths.has(path)))]
 
       const removed = await tx
         .delete(fuelTaeSubmissions)
@@ -268,6 +279,11 @@ export async function revertTaeImportBatchAction(batchId: string) {
           sealMovementsArchived: archivedSealMovements.length,
           reviewMarksClosed: closedReviewMarks.length,
           anomalyCasesDismissed: dismissedAnomalyCases.length,
+          reviewDecisionsDeleted: decidedLoads.length,
+          // Cuáles eran y cómo habían quedado; con un lote enorme se acota la lista, no el conteo.
+          reviewDecisions: decidedLoads.slice(0, MAX_AUDITED_DECISIONS).map((row) => ({ loadId: row.loadId, submissionId: row.submissionId, reviewStatus: row.reviewStatus })),
+          reviewDecisionsTruncated: decidedLoads.length > MAX_AUDITED_DECISIONS,
+          evidenceFilesQueuedForDeletion: evidencePaths.length,
         },
         reason: "Reversa de importación histórica TAE",
       }, tx)
@@ -280,11 +296,17 @@ export async function revertTaeImportBatchAction(batchId: string) {
         reason: `Reversa transaccional de ${removed.length} cargas`,
       }, tx)
 
-      return { removed: removed.length }
+      return { removed: removed.length, evidencePaths }
     })
 
+    // Después del commit: si la transacción hubiera fallado, las fotos tienen que seguir ahí.
+    await Promise.allSettled(result.evidencePaths.map(async (path) => {
+      const file = resolveFuelTaeEvidenceFile(path)
+      if (file) await removeFile(file)
+    }))
+
     revalidateFuel()
-    return { ok: true as const, message: `Archivo revertido: ${result.removed} cargas eliminadas`, data: result }
+    return { ok: true as const, message: `Archivo revertido: ${result.removed} cargas eliminadas`, data: { removed: result.removed } }
   } catch (error) {
     logger.error("[revertTaeImportBatchAction]", error)
     const msg = error instanceof Error && isNetworkError(error) ? "Sin conexión al servidor. Verifica tu conexión a internet e inténtalo nuevamente." : safeActionMessage(error, "No se pudo revertir el archivo")
@@ -329,10 +351,26 @@ export async function saveTaeVehicleMappingAction(input: { worksiteId: string; l
     const vehicle = await db.query.fuelVehicles.findFirst({ where: eq(fuelVehicles.id, input.vehicleId), columns: { worksiteId: true } })
     if (!vehicle || vehicle.worksiteId !== input.worksiteId) return { ok: false, message: "El equipo no pertenece a esta faena" }
   }
-  await db.insert(fuelTaeVehicleMappings)
-    .values({ id: nanoid(), worksiteId: input.worksiteId, legacyCode, vehicleId: input.vehicleId, decidedBy: guard.session.user.id })
-    .onConflictDoUpdate({ target: [fuelTaeVehicleMappings.worksiteId, fuelTaeVehicleMappings.legacyCode], set: { vehicleId: input.vehicleId, decidedBy: guard.session.user.id, decidedAt: new Date().toISOString() } })
-  await recordAudit({ userId: guard.session.user.id, userEmail: guard.session.user.email ?? undefined, action: "update", entityType: "fuel_tae_vehicle_mapping", entityId: `${input.worksiteId}:${legacyCode}`, newState: { vehicleId: input.vehicleId } })
+  const entityId = `${input.worksiteId}:${legacyCode}`
+  // El mapeo decide a qué equipo se imputa una carga TAE importada: la decisión y su
+  // auditoría se confirman juntas, con lo que había antes.
+  await db.transaction(async (tx) => {
+    const [previous] = await tx.select({ vehicleId: fuelTaeVehicleMappings.vehicleId }).from(fuelTaeVehicleMappings)
+      .where(and(eq(fuelTaeVehicleMappings.worksiteId, input.worksiteId), eq(fuelTaeVehicleMappings.legacyCode, legacyCode)))
+    await tx.insert(fuelTaeVehicleMappings)
+      .values({ id: nanoid(), worksiteId: input.worksiteId, legacyCode, vehicleId: input.vehicleId, decidedBy: guard.session.user.id })
+      .onConflictDoUpdate({ target: [fuelTaeVehicleMappings.worksiteId, fuelTaeVehicleMappings.legacyCode], set: { vehicleId: input.vehicleId, decidedBy: guard.session.user.id, decidedAt: new Date().toISOString() } })
+    await recordAudit({
+      userId: guard.session.user.id,
+      userEmail: guard.session.user.email ?? undefined,
+      action: previous ? "update" : "create",
+      entityType: "fuel_tae_vehicle_mapping",
+      entityId,
+      worksiteId: input.worksiteId,
+      ...(previous ? { oldState: { vehicleId: previous.vehicleId } } : {}),
+      newState: { vehicleId: input.vehicleId },
+    }, tx)
+  })
   revalidateFuel()
   return { ok: true, message: input.vehicleId ? "Equipo asignado para futuras importaciones" : "Marcado sin equivalente" }
 }
@@ -347,10 +385,24 @@ export async function saveTaeWorkerMappingAction(input: { worksiteId: string; ro
     const worker = await db.query.workers.findFirst({ where: eq(workers.id, input.workerId), columns: { worksiteId: true } })
     if (!worker || worker.worksiteId !== input.worksiteId) return { ok: false, message: "La persona no pertenece a esta faena" }
   }
-  await db.insert(fuelTaeWorkerMappings)
-    .values({ id: nanoid(), worksiteId: input.worksiteId, role: input.role, legacyName, workerId: input.workerId, decidedBy: guard.session.user.id })
-    .onConflictDoUpdate({ target: [fuelTaeWorkerMappings.worksiteId, fuelTaeWorkerMappings.role, fuelTaeWorkerMappings.legacyName], set: { workerId: input.workerId, decidedBy: guard.session.user.id, decidedAt: new Date().toISOString() } })
-  await recordAudit({ userId: guard.session.user.id, userEmail: guard.session.user.email ?? undefined, action: "update", entityType: "fuel_tae_worker_mapping", entityId: `${input.worksiteId}:${input.role}:${legacyName}`, newState: { workerId: input.workerId } })
+  const entityId = `${input.worksiteId}:${input.role}:${legacyName}`
+  await db.transaction(async (tx) => {
+    const [previous] = await tx.select({ workerId: fuelTaeWorkerMappings.workerId }).from(fuelTaeWorkerMappings)
+      .where(and(eq(fuelTaeWorkerMappings.worksiteId, input.worksiteId), eq(fuelTaeWorkerMappings.role, input.role), eq(fuelTaeWorkerMappings.legacyName, legacyName)))
+    await tx.insert(fuelTaeWorkerMappings)
+      .values({ id: nanoid(), worksiteId: input.worksiteId, role: input.role, legacyName, workerId: input.workerId, decidedBy: guard.session.user.id })
+      .onConflictDoUpdate({ target: [fuelTaeWorkerMappings.worksiteId, fuelTaeWorkerMappings.role, fuelTaeWorkerMappings.legacyName], set: { workerId: input.workerId, decidedBy: guard.session.user.id, decidedAt: new Date().toISOString() } })
+    await recordAudit({
+      userId: guard.session.user.id,
+      userEmail: guard.session.user.email ?? undefined,
+      action: previous ? "update" : "create",
+      entityType: "fuel_tae_worker_mapping",
+      entityId,
+      worksiteId: input.worksiteId,
+      ...(previous ? { oldState: { workerId: previous.workerId } } : {}),
+      newState: { workerId: input.workerId },
+    }, tx)
+  })
   revalidateFuel()
   return { ok: true, message: input.workerId ? "Persona asignada para futuras importaciones" : "Marcado sin equivalente" }
 }

@@ -1,7 +1,7 @@
 "use server"
 
 import { redirect } from "next/navigation"
-import { db } from "@/db"
+import { db, type Tx } from "@/db"
 import { dteDocuments, fuelLoads, fuelVehicles } from "@/db/schema"
 import { and, eq, inArray, isNull } from "drizzle-orm"
 import { requirePermission } from "@/lib/auth/can"
@@ -28,6 +28,7 @@ import { USE_TRANSFER_MESSAGE, isFleetStayInvariantError } from "@/lib/services/
 import type { ActionState } from "@/lib/validation/masters"
 import { optionalNumber } from "./export"
 import { fuelProductIdForLegacy } from "@/lib/combustibles/fuel-products"
+import { lockVehicleSeries, lockVehiclesSeries } from "@/lib/combustibles/control/projection-series"
 import { reevaluateFuelLoadAnomalies, resolveCorrectedMeterCases } from "@/lib/combustibles/fuel-load-anomaly-reevaluation"
 import { meterReadingFieldErrors, meterReplacementDeclarationError, readMeterReplacementDeclaration } from "@/lib/combustibles/meter-readings"
 import { notifyAfterCommit } from "@/lib/services/notifications"
@@ -101,6 +102,41 @@ async function requireFuelLoadSession(permission: "combustibles:create" | "combu
   const session = await requirePermission(permission, FUEL_PATHS.pagos)
   assertFuelCostAccess(session)
   return session
+}
+
+/**
+ * Mensaje único cuando el equipo no existe o no está en una faena del alcance de
+ * la sesión (CMB-4): no distingue una cosa de la otra ni nombra patente, faena ni
+ * lectura ajenas.
+ */
+const VEHICLE_NOT_IN_SCOPE_MESSAGE = "El equipo no pertenece a esta faena"
+
+/**
+ * Valida el equipo de una carga DENTRO de la transacción, ya bajo el candado de
+ * su serie: que exista y esté en una faena del alcance de la sesión (mensaje
+ * genérico si no, CMB-4) y que coincida con la faena de la carga. Devuelve el
+ * error listo para el formulario, o `null` si todo calza.
+ */
+async function vehicleBlockForLoad(
+  tx: Tx,
+  session: Parameters<typeof canAccessWorksite>[0],
+  vehicleId: string,
+  worksiteId: string,
+): Promise<ActionState | null> {
+  const vehicle = await tx.query.fuelVehicles.findFirst({
+    where: eq(fuelVehicles.id, vehicleId),
+    with: { worksite: true },
+  })
+  if (!vehicle || !canAccessWorksite(session, vehicle.worksiteId)) {
+    return { ok: false, message: VEHICLE_NOT_IN_SCOPE_MESSAGE }
+  }
+  if (vehicle.worksite && vehicle.worksiteId !== worksiteId) {
+    return {
+      ok: false,
+      message: `La faena de la carga no coincide con la faena del vehículo. El vehículo ${vehicle.plate} pertenece a "${vehicle.worksite.name}", pero seleccionaste otra faena. Verifica los datos.`,
+    }
+  }
+  return null
 }
 
 export async function dbErrMsg(e: unknown, fallback: string): Promise<string> {
@@ -189,37 +225,42 @@ export async function createFuelLoadAction(
   if (replacementError) {
     return { ok: false, message: "Explica el reemplazo del medidor", fieldErrors: replacementError }
   }
-  if (!meterReplacement.replaced) {
-    const meterErrors = await meterReadingFieldErrors(db, parsed.data)
-    if (meterErrors) return { ok: false, message: "Revisa la lectura del medidor", fieldErrors: meterErrors }
-  }
 
   const expectedTotal = parsed.data.baseAmount + parsed.data.iecTotal + parsed.data.ivaAmount
   if (Math.abs(parsed.data.totalAmount - expectedTotal) > 1) {
     return { ok: false, message: `Total (${parsed.data.totalAmount}) no cuadra con base + IEC + IVA (${expectedTotal})` }
   }
 
+  // El alcance de la faena ANTES de cualquier consulta del equipo: la validación
+  // de medidor y el cotejo equipo↔faena devolvían la última lectura, la patente y
+  // la faena de un equipo ajeno (CMB-4).
   if (!canAccessWorksite(session, parsed.data.worksiteId)) {
     return { ok: false, message: "No puedes registrar cargas para esta faena" }
-  }
-
-  // Validación cruzada: la faena de la carga debe coincidir con la faena del vehículo
-  const vehicle = await db.query.fuelVehicles.findFirst({
-    where: eq(fuelVehicles.id, parsed.data.vehicleId),
-    with: { worksite: true },
-  })
-  if (vehicle && vehicle.worksite && vehicle.worksiteId !== parsed.data.worksiteId) {
-    return {
-      ok: false,
-      message: `La faena de la carga no coincide con la faena del vehículo. El vehículo ${vehicle.plate} pertenece a "${vehicle.worksite.name}", pero seleccionaste otra faena. Verifica los datos.`,
-    }
   }
 
   try {
     const id = nanoid()
     // Auditoría dentro de la misma transacción que el insert: si `recordAudit`
     // fallaba, la carga ya había quedado creada sin rastro (CO-025).
-    await db.transaction(async (tx) => {
+    const blocked = await db.transaction(async (tx) => {
+      // CMB-3: el chequeo de retroceso del medidor lee la última lectura del
+      // equipo. Fuera del candado, dos altas simultáneas pasaban las dos y la
+      // serie retrocedía sin marca. Se toma el candado de la serie del equipo
+      // (el mismo del alta en terreno) y la validación se hace ya bajo él.
+      await lockVehicleSeries(tx, parsed.data.vehicleId)
+
+      const vehicleBlock = await vehicleBlockForLoad(tx, session, parsed.data.vehicleId, parsed.data.worksiteId)
+      if (vehicleBlock) return vehicleBlock
+
+      // Un medidor que retrocede casi siempre es un dígito perdido al teclear. Se
+      // caza acá y no sólo en la detección nocturna: un caso de anomalía obliga a
+      // alguien a revisarlo después, y este error simplemente no deja que exista.
+      // El operador puede declarar un medidor nuevo, que es el único caso legítimo.
+      if (!meterReplacement.replaced) {
+        const meterErrors = await meterReadingFieldErrors(tx, parsed.data)
+        if (meterErrors) return { ok: false, message: "Revisa la lectura del medidor", fieldErrors: meterErrors } satisfies ActionState
+      }
+
       await tx.insert(fuelLoads).values({
         id,
         ...parsed.data,
@@ -238,7 +279,9 @@ export async function createFuelLoadAction(
         entityId: id,
         newState: { ...parsed.data, worksiteId: parsed.data.worksiteId, meterReplaced: meterReplacement.replaced, meterReplacementReason: meterReplacement.reason },
       }, tx)
+      return null
     })
+    if (blocked) return blocked
   } catch (e) {
     logger.error("createFuelLoad error", { error: e })
     return { ok: false, message: await dbErrMsg(e, "Error al registrar carga") }
@@ -291,18 +334,9 @@ export async function updateFuelLoadAction(
   if (!canAccessWorksite(session, newWorksiteId)) {
     return { ok: false, message: "No puedes mover cargas a esta faena" }
   }
-  if (newVehicleId !== existing.vehicleId || newWorksiteId !== existing.worksiteId) {
-    const vehicle = await db.query.fuelVehicles.findFirst({
-      where: eq(fuelVehicles.id, newVehicleId),
-      with: { worksite: true },
-    })
-    if (vehicle && vehicle.worksite && vehicle.worksiteId !== newWorksiteId) {
-      return {
-        ok: false,
-        message: `La faena de la carga no coincide con la faena del vehículo. El vehículo ${vehicle.plate} pertenece a "${vehicle.worksite.name}". Verifica los datos.`,
-      }
-    }
-  }
+  // El cotejo equipo↔faena se hace dentro de la transacción, bajo el candado de
+  // la serie (CMB-3) y con mensaje genérico para un equipo fuera del alcance (CMB-4).
+  const vehicleOrWorksiteChanged = newVehicleId !== existing.vehicleId || newWorksiteId !== existing.worksiteId
 
   const loadDate = String(formData.get("loadDate") ?? existing.loadDate)
   const month = loadDate.substring(0, 7)
@@ -375,16 +409,6 @@ export async function updateFuelLoadAction(
   if (replacementError) {
     return { ok: false, message: "Explica el reemplazo del medidor", fieldErrors: replacementError }
   }
-  if (!meterReplacement.replaced) {
-    const meterErrors = await meterReadingFieldErrors(db, {
-      vehicleId: parsed.data.vehicleId ?? existing.vehicleId,
-      loadDate: parsed.data.loadDate ?? existing.loadDate,
-      odometerReading: parsed.data.odometerReading,
-      hourMeterReading: parsed.data.hourMeterReading,
-    }, { excludeLoadId: id })
-    if (meterErrors) return { ok: false, message: "Revisa la lectura del medidor", fieldErrors: meterErrors }
-  }
-
   const expectedTotal = parsed.data.baseAmount! + parsed.data.iecTotal! + parsed.data.ivaAmount!
   if (Math.abs(parsed.data.totalAmount! - expectedTotal) > 1) {
     return { ok: false, message: `Total (${parsed.data.totalAmount}) no cuadra con base + IEC + IVA (${expectedTotal})` }
@@ -416,7 +440,24 @@ export async function updateFuelLoadAction(
     // total congelado del estado de cuenta.
     // Auditoría dentro de la misma transacción que el update (CO-025): antes se
     // llamaba después de que la conexión ya había hecho commit del UPDATE.
-    const updated = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx): Promise<{ blocked: ActionState } | { stale: boolean }> => {
+      // CMB-3: bajo el candado de la serie del equipo (y del anterior, si la carga
+      // cambia de equipo) se repite el cotejo y el chequeo de retroceso del medidor.
+      await lockVehiclesSeries(tx, [existing.vehicleId, parsed.data.vehicleId ?? existing.vehicleId].filter((value): value is string => !!value))
+      if (vehicleOrWorksiteChanged) {
+        const vehicleBlock = await vehicleBlockForLoad(tx, session, newVehicleId, newWorksiteId)
+        if (vehicleBlock) return { blocked: vehicleBlock }
+      }
+      // Un medidor que retrocede casi siempre es un dígito perdido al teclear; ver createFuelLoadAction.
+      if (!meterReplacement.replaced) {
+        const meterErrors = await meterReadingFieldErrors(tx, {
+          vehicleId: parsed.data.vehicleId ?? existing.vehicleId,
+          loadDate: parsed.data.loadDate ?? existing.loadDate,
+          odometerReading: parsed.data.odometerReading,
+          hourMeterReading: parsed.data.hourMeterReading,
+        }, { excludeLoadId: id })
+        if (meterErrors) return { blocked: { ok: false, message: "Revisa la lectura del medidor", fieldErrors: meterErrors } }
+      }
       const [row] = await tx.update(fuelLoads)
         .set({
           ...parsed.data,
@@ -433,7 +474,7 @@ export async function updateFuelLoadAction(
           inArray(fuelLoads.status, [...EDITABLE_FUEL_LOAD_STATUSES]),
         ))
         .returning({ id: fuelLoads.id })
-      if (!row) return null
+      if (!row) return { stale: true }
 
       await recordAudit({
         userId: session.user.id,
@@ -447,9 +488,10 @@ export async function updateFuelLoadAction(
         oldState: pickAuditedLoadFields(existing),
         newState: pickAuditedLoadFields({ ...parsed.data, meterReplaced: meterReplacement.replaced, meterReplacementReason: meterReplacement.reason }),
       }, tx)
-      return row
+      return { stale: false }
     })
-    if (!updated) {
+    if ("blocked" in outcome) return outcome.blocked
+    if (outcome.stale) {
       return { ok: false, message: "La carga cambió en otra sesión: se concilió, se anuló o pasó a un estado de cuenta. Recarga antes de continuar." }
     }
 
@@ -614,18 +656,19 @@ export async function correctFuelLoadMeterAction(
   if (replacementError) {
     return { ok: false, message: "Explica el reemplazo del medidor", fieldErrors: replacementError }
   }
-  if (!meterReplacement.replaced) {
-    const meterErrors = await meterReadingFieldErrors(db, {
-      vehicleId: existing.vehicleId,
-      loadDate: existing.loadDate,
-      odometerReading,
-      hourMeterReading,
-    }, { excludeLoadId: id })
-    if (meterErrors) return { ok: false, message: "Revisa la lectura del medidor", fieldErrors: meterErrors }
-  }
-
   try {
-    await db.transaction(async (tx) => {
+    const blocked = await db.transaction(async (tx) => {
+      // CMB-3: chequeo de retroceso bajo el candado de la serie del equipo.
+      await lockVehicleSeries(tx, existing.vehicleId)
+      if (!meterReplacement.replaced) {
+        const meterErrors = await meterReadingFieldErrors(tx, {
+          vehicleId: existing.vehicleId,
+          loadDate: existing.loadDate,
+          odometerReading,
+          hourMeterReading,
+        }, { excludeLoadId: id })
+        if (meterErrors) return { ok: false, message: "Revisa la lectura del medidor", fieldErrors: meterErrors } satisfies ActionState
+      }
       // El `WHERE` repite el estado leído: entre la lectura y la escritura otra
       // sesión puede haber anulado la carga.
       const [updated] = await tx.update(fuelLoads)
@@ -652,7 +695,9 @@ export async function correctFuelLoadMeterAction(
         newState: { odometerReading, hourMeterReading, meterReplaced: meterReplacement.replaced, meterReplacementReason: meterReplacement.reason },
         reason: "Corrección de lectura de medidor",
       }, tx)
+      return null
     })
+    if (blocked) return blocked
   } catch (e) {
     return { ok: false, message: await dbErrMsg(e, "No se pudo corregir la lectura") }
   }
