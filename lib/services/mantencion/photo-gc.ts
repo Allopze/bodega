@@ -1,4 +1,4 @@
-import { and, asc, inArray, isNull, lt } from "drizzle-orm"
+import { and, asc, eq, inArray, isNull, lt } from "drizzle-orm"
 import { db } from "@/db"
 import { mantRecordPhotos } from "@/db/schema"
 import { logger } from "@/lib/logger"
@@ -35,6 +35,8 @@ export interface PurgeOrphanPhotosResult {
   deletedFiles: number
   /** Archivos que no se pudieron borrar: quedaron sin fila y se avisan en el log. */
   fileFailures: number
+  /** Archivos que se conservaron porque otra subida de la misma foto ya los nombra (REG-5). */
+  keptFiles: number
   /** Quedan más huérfanas vencidas que el lote: la próxima corrida sigue. */
   hasMore: boolean
 }
@@ -59,7 +61,7 @@ export async function purgeOrphanMantencionPhotos(options: PurgeOrphanPhotosOpti
     .limit(batchSize + 1)
   const hasMore = candidates.length > batchSize
   const ids = candidates.slice(0, batchSize).map((row) => row.id)
-  if (ids.length === 0) return { found: 0, deletedRows: 0, deletedFiles: 0, fileFailures: 0, hasMore: false }
+  if (ids.length === 0) return { found: 0, deletedRows: 0, deletedFiles: 0, fileFailures: 0, keptFiles: 0, hasMore: false }
 
   // La fila se borra primero y sólo si SIGUE huérfana: un registro que la reclame
   // entre la consulta y este borrado la deja intacta (y con ella su archivo).
@@ -71,11 +73,19 @@ export async function purgeOrphanMantencionPhotos(options: PurgeOrphanPhotosOpti
 
   let deletedFiles = 0
   let fileFailures = 0
+  let keptFiles = 0
   for (const row of removed) {
     const filePath = resolveMantencionFile(row.storageKey)
     if (!filePath) {
       fileFailures += 1
       logger.warn("[mantencion/fotos-huerfanas] ruta de archivo inválida; se borró la fila pero no el archivo", { photoId: row.id })
+      continue
+    }
+    // REG-5: entre el borrado de la fila y el de su archivo, la misma foto pudo volver a subirse y nombrar esta ruta.
+    // Si alguna fila la nombra, el archivo es el de esa subida y no se borra.
+    const [reuploaded] = await db.select({ id: mantRecordPhotos.id }).from(mantRecordPhotos).where(eq(mantRecordPhotos.storageKey, row.storageKey)).limit(1)
+    if (reuploaded) {
+      keptFiles += 1
       continue
     }
     try {
@@ -88,6 +98,6 @@ export async function purgeOrphanMantencionPhotos(options: PurgeOrphanPhotosOpti
     }
   }
 
-  return { found: ids.length, deletedRows: removed.length, deletedFiles, fileFailures, hasMore }
+  return { found: ids.length, deletedRows: removed.length, deletedFiles, fileFailures, keptFiles, hasMore }
 }
 

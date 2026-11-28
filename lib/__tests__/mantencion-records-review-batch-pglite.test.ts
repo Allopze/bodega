@@ -26,7 +26,7 @@ vi.mock("@/db", () => ({
 
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { viewerFromSession } = await import("@/lib/services/mantencion/access")
-const { markRecordReviewed, markRecordsReviewed } = await import("@/lib/services/mantencion/record-lifecycle")
+const { CLOSED_WITHOUT_RESPONSE, markRecordReviewed, markRecordsReviewed, replyObservation } = await import("@/lib/services/mantencion/record-lifecycle")
 const { MAX_REVIEW_BATCH, OWN_RECORD_REVIEW_MESSAGE } = await import("@/lib/mantencion/record-review-batch")
 
 async function viewerOf(userId: string) {
@@ -213,5 +213,43 @@ describe("marcar como revisados en lote", () => {
     expect(again.data.marked).toBe(0)
     expect(again.message).toBe("No se marcó ninguno: 2 ya estaban revisados")
     expect(await auditOf([R.bio1, R.bio2])).toHaveLength(2)
+  })
+})
+
+describe("REG-4: marcar revisado con una observación sin responder la cierra, sin bloquear", () => {
+  const observe = (id: string, recordId: string) => testDb.insert(schema.mantRecordObservations).values({ id, recordId, text: "Falta la orden de trabajo", userId: IDS.supBio })
+  const obsRow = async (id: string) => (await testDb.select().from(schema.mantRecordObservations).where(eq(schema.mantRecordObservations.id, id)))[0]!
+
+  it("de a uno: la observación queda cerrada sin respuesta, firmada por quien revisó; el mecánico ya no puede responderla y la bitácora lo registra", async () => {
+    await observe("rb-obs-1", R.bio1)
+    try {
+      const result = await markRecordReviewed({ recordId: R.bio1, viewer: await viewerOf(IDS.jefe) })
+      expect(result).toMatchObject({ ok: true, message: expect.stringMatching(/1 observación quedó cerrada sin respuesta/) })
+      expect(await reviewOf(R.bio1)).toBe("revisado")
+      expect(await obsRow("rb-obs-1")).toMatchObject({ response: CLOSED_WITHOUT_RESPONSE, respondedBy: IDS.jefe })
+      expect(await replyObservation({ observationId: "rb-obs-1", response: "Ya la subí", userId: IDS.mecBio })).toMatchObject({ ok: false })
+      const [audit] = await auditOf([R.bio1])
+      expect(JSON.parse(String(audit?.newState))).toMatchObject({ review: "revisado", observationsClosedWithoutResponse: 1 })
+    } finally {
+      await testDb.delete(schema.mantRecordObservations).where(eq(schema.mantRecordObservations.id, "rb-obs-1"))
+    }
+  })
+
+  it("en lote: cada registro cierra sus observaciones pendientes y su bitácora dice cuántas, sin tocar las que ya tenían respuesta", async () => {
+    await observe("rb-obs-2", R.bio2)
+    await observe("rb-obs-3", R.cho1)
+    await testDb.insert(schema.mantRecordObservations).values({ id: "rb-obs-4", recordId: R.bio2, text: "Revisar el torque", userId: IDS.supBio, response: "Listo", respondedBy: IDS.mecBio, respondedAt: new Date().toISOString() })
+    try {
+      const result = await markRecordsReviewed({ recordIds: [R.bio2, R.cho1], viewer: await viewerOf(IDS.jefe) })
+      expect(result).toMatchObject({ ok: true, data: { marked: 2 } })
+      expect(await obsRow("rb-obs-2")).toMatchObject({ response: CLOSED_WITHOUT_RESPONSE, respondedBy: IDS.jefe })
+      expect(await obsRow("rb-obs-3")).toMatchObject({ response: CLOSED_WITHOUT_RESPONSE })
+      // La respuesta del mecánico que ya estaba no se pisa.
+      expect(await obsRow("rb-obs-4")).toMatchObject({ response: "Listo", respondedBy: IDS.mecBio })
+      expect(JSON.parse(String((await auditOf([R.bio2]))[0]?.newState))).toMatchObject({ review: "revisado", observationsClosedWithoutResponse: 1 })
+      expect(JSON.parse(String((await auditOf([R.cho1]))[0]?.newState))).toMatchObject({ review: "revisado", observationsClosedWithoutResponse: 1 })
+    } finally {
+      await testDb.delete(schema.mantRecordObservations).where(inArray(schema.mantRecordObservations.id, ["rb-obs-2", "rb-obs-3", "rb-obs-4"]))
+    }
   })
 })

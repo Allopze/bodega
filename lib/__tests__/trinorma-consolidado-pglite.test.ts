@@ -441,4 +441,36 @@ describe.sequential("importador del consolidado de mantención", () => {
     expect(parsed.data.scheduleItems).toHaveLength(5)
     expect(parsed.data.notes.join(" ")).toMatch(/5 ítems de detalle leídos/)
   })
+
+  it("EQ-1: «150.000», «8.100», «8,1», «8.5», «5400,5» y «1.234.567» se leen como número chileno, y lo que no se entiende se avisa", async () => {
+    const parsed = await parseConsolidatedWorkbook(await build({
+      maintenance: [
+        maint({ ID_REGISTRO: "EQ1-MIL", MARCA_TEMPORAL: at("2025-08-01T10:01:00"), HORAS_TRABAJADAS: "150.000", DIAS_DETENIDO: "8.100" }),
+        maint({ ID_REGISTRO: "EQ1-COMA", MARCA_TEMPORAL: at("2025-08-01T10:02:00"), HORAS_TRABAJADAS: "8,1", DIAS_DETENIDO: "8,1" }),
+        maint({ ID_REGISTRO: "EQ1-PUNTO", MARCA_TEMPORAL: at("2025-08-01T10:03:00"), HORAS_TRABAJADAS: "8.5", DIAS_DETENIDO: "8.5" }),
+        maint({ ID_REGISTRO: "EQ1-DECIMAL", MARCA_TEMPORAL: at("2025-08-01T10:04:00"), HORAS_TRABAJADAS: "5400,5" }),
+        maint({ ID_REGISTRO: "EQ1-GRANDE", MARCA_TEMPORAL: at("2025-08-01T10:05:00"), HORAS_TRABAJADAS: "1.234.567" }),
+        maint({ ID_REGISTRO: "EQ1-TEXTO", MARCA_TEMPORAL: at("2025-08-01T10:06:00"), HORAS_TRABAJADAS: "cuatro", DIAS_DETENIDO: "1,2,3" }),
+      ],
+      inspections: [inspection({ ID_INSPECCION: "IN-EQ1", KM_INSPECCION: "1.234.567", BUEN_ESTADO: "8.100", REGULAR: "tres" })],
+      schedules: [schedulePlain({ MARCA_TEMPORAL: at("2026-07-23T12:03:19.000"), ODOMETRO_HOROMETRO: "5400,5", REALIZADO: "8.100", NO_REALIZADO: 2, "%_CUMPLIMIENTO": "0,95" })],
+    }))
+    if (!parsed.ok) throw new Error(parsed.message)
+    const maintenance = (id: string) => parsed.data.maintenance.find((item) => item.sourceRecordId === id)!
+    expect(maintenance("EQ1-MIL")).toMatchObject({ laborHours: 150000, downtimeDays: 8100 })
+    expect(maintenance("EQ1-COMA")).toMatchObject({ laborHours: 8.1, downtimeDays: 8.1 })
+    expect(maintenance("EQ1-PUNTO")).toMatchObject({ laborHours: 8.5, downtimeDays: 8.5 })
+    expect(maintenance("EQ1-DECIMAL").laborHours).toBe(5400.5)
+    // Lo que no cabe o no se entiende queda vacío con su aviso: nunca un número inventado.
+    expect(maintenance("EQ1-GRANDE").laborHours).toBeNull()
+    expect(maintenance("EQ1-GRANDE").warnings.join(" ")).toMatch(/HORAS_TRABAJADAS: «1\.234\.567» está fuera de lo que se guarda/)
+    expect(maintenance("EQ1-TEXTO")).toMatchObject({ laborHours: null, downtimeDays: null })
+    expect(maintenance("EQ1-TEXTO").warnings.join(" ")).toMatch(/HORAS_TRABAJADAS: «cuatro» no es un número legible/)
+    expect(maintenance("EQ1-TEXTO").warnings.join(" ")).toMatch(/DIAS_DETENIDO: «1,2,3» no es un número legible/)
+    // Mismo parser en inspecciones y pautas: lecturas con separador de miles o coma decimal, y cuentas que no se entienden.
+    const inspected = parsed.data.inspections.find((item) => item.inspectionId === "IN-EQ1")!
+    expect(inspected).toMatchObject({ reading: 1234567, goodCount: 8100, regularCount: 0 })
+    expect(inspected.warnings.join(" ")).toMatch(/REGULAR: «tres» no es una cuenta válida/)
+    expect(parsed.data.scheduleChecks[0]).toMatchObject({ reading: 5400.5, doneCount: 8100, compliance: 0.95 })
+  })
 })

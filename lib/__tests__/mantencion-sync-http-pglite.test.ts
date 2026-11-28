@@ -9,6 +9,8 @@ import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { configureZodLocale } from "@/lib/validation/zod-locale"
+import { exifDateToIso } from "@/lib/mantencion/client/exif"
+import sharp from "sharp"
 import { IDS, seedMantFixtures } from "./mantencion-sync-fixtures"
 import {
   correctiveBody, getRequest, idParams, jsonRequest, makeJpeg, metaFor, photoRequest, preventiveBody, readJson, sha256,
@@ -42,6 +44,7 @@ vi.mock("@/lib/auth/can", () => ({
 }))
 
 const { getUserRbacById } = await import("@/lib/auth/rbac")
+const { loadRecordDetail } = await import("@/lib/services/mantencion/records-detail")
 const { issueDeviceCredential, listDeviceCredentials, revokeDeviceCredential } = await import("@/lib/services/mantencion/device-credentials")
 const dispositivo = await import("@/app/api/mantencion/dispositivo/route")
 const catalogo = await import("@/app/api/mantencion/sync/catalogo/route")
@@ -309,6 +312,28 @@ describe("fotos", () => {
     expect(await testDb.select().from(schema.mantRecordPhotos)).toHaveLength(1)
   })
 
+  it("APP-2: la fecha «tomada» sale del EXIF del archivo; lo que declara el teléfono queda aparte, como declarado", async () => {
+    const token = await tokenFor(IDS.mecBio)
+    const declared = "2020-01-01T00:00:00.000Z"
+    // Una foto cuyo EXIF dice 28-10-2026 14:05:09 y un teléfono que declara otra fecha.
+    const withExif = await sharp(await makeJpeg(40, 30)).withExif({ IFD0: { DateTime: "2026:10:28 14:05:09", Make: "Probe" } }).jpeg().toBuffer()
+    const id = crypto.randomUUID()
+    const first = await fotosPut.PUT(await photoRequest(token, id, { file: withExif, meta: await metaFor(withExif, { kind: "filtros", takenAtExif: declared, exif: { Make: "Declarada" } }) }), idParams(id))
+    expect(first.status).toBe(200)
+    const [row] = await testDb.select().from(schema.mantRecordPhotos).where(eq(schema.mantRecordPhotos.id, id))
+    expect(Date.parse(String(row?.takenAtExif))).toBe(Date.parse(exifDateToIso("2026:10:28 14:05:09")!))
+    expect(row?.exif).toMatchObject({ Make: "Probe", "declarado.takenAtExif": declared, "declarado.Make": "Declarada" })
+
+    // Sin EXIF en el archivo (lo normal: el teléfono lo descarta al recomprimir): no hay fecha tomada, sólo la declarada.
+    const plain = await makeJpeg(40, 30)
+    const bareId = crypto.randomUUID()
+    const bare = await fotosPut.PUT(await photoRequest(token, bareId, { file: plain, meta: await metaFor(plain, { kind: "sticker", takenAtExif: declared }) }), idParams(bareId))
+    expect(bare.status).toBe(200)
+    const [bareRow] = await testDb.select().from(schema.mantRecordPhotos).where(eq(schema.mantRecordPhotos.id, bareId))
+    expect(bareRow?.takenAtExif).toBeNull()
+    expect(bareRow?.exif).toEqual({ "declarado.takenAtExif": declared })
+  })
+
   it("GET /fotos/[id]: la huérfana es de quien la subió; la anclada, de quien ve el registro", async () => {
     const token = await tokenFor(IDS.mecBio)
     const orphan = await uploadPhoto(token, "correctiva")
@@ -378,5 +403,39 @@ describe("POST /sync/registros", () => {
     expect(ghost.status).toBe(409)
     expect(await readJson(ghost)).toMatchObject({ ok: false, code: "missing_photos" })
     expect(await testDb.select().from(schema.mantRecords)).toHaveLength(0)
+  })
+
+  it("REG-1: una firma con hora futura o un «sin señal» posterior a la firma se rechazan con 422 y no se guardan", async () => {
+    const token = await tokenFor(IDS.mecBio)
+    const photos = [await uploadPhoto(token, "filtros"), await uploadPhoto(token, "sticker")]
+    const now = Date.now()
+    // El reloj del teléfono adelantado 30 minutos: pasa de la holgura de 5 minutos.
+    const ahead = await registros.POST(jsonRequest("/api/mantencion/sync/registros", token, preventiveBody(photos, { signedAt: new Date(now + 30 * 60_000).toISOString() })))
+    expect(ahead.status).toBe(422)
+    expect(await readJson(ahead)).toMatchObject({ ok: false, code: "rejected", field: "signedAt" })
+    // «Sin señal desde» después de la firma: no tiene explicación posible.
+    const lateSilence = await registros.POST(jsonRequest("/api/mantencion/sync/registros", token, preventiveBody(photos, {
+      signedAt: new Date(now - 60 * 60_000).toISOString(), offlineSince: new Date(now - 30 * 60_000).toISOString(),
+    })))
+    expect(lateSilence.status).toBe(422)
+    expect(await readJson(lateSilence)).toMatchObject({ ok: false, code: "rejected", field: "offlineSince" })
+    expect(await testDb.select().from(schema.mantRecords)).toHaveLength(0)
+    // Las fotos siguen sin anclar: el rechazo no deja evidencia a medias.
+    expect((await testDb.select().from(schema.mantRecordPhotos)).filter((photo) => photo.recordId !== null)).toHaveLength(0)
+
+    // Una firma de hace 5 días con «sin señal» desde antes sí se guarda: la brecha la muestra el detalle, no el envío.
+    const signedAt = new Date(now - 5 * 86_400_000).toISOString()
+    const offlineSince = new Date(now - 6 * 86_400_000).toISOString()
+    const old = await registros.POST(jsonRequest("/api/mantencion/sync/registros", token, preventiveBody(photos, { signedAt, offlineSince })))
+    expect(old.status).toBe(200)
+    const [row] = await testDb.select().from(schema.mantRecords)
+    expect(Date.parse(String(row?.signedAt))).toBe(Date.parse(signedAt))
+    expect(Date.parse(String(row?.offlineSince))).toBe(Date.parse(offlineSince))
+    // La brecha de 5 días sigue en el detalle aunque el teléfono declare «sin señal»: se mide contra la recepción.
+    const rbac = (await getUserRbacById(IDS.jefe, true))!
+    const detail = await loadRecordDetail({ userId: rbac.id, email: rbac.email, permissions: rbac.permissions, worksiteIds: rbac.worksiteIds, isGlobal: rbac.isGlobal }, String(row?.id))
+    expect(detail?.stampGap).toMatchObject({ subject: "firma", photoId: null })
+    expect(detail?.stampGap?.hours).toBeGreaterThanOrEqual(119)
+    expect(Date.parse(String(detail?.offlineSince))).toBe(Date.parse(offlineSince))
   })
 })

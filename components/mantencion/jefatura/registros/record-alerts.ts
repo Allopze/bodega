@@ -33,7 +33,7 @@ export interface RecordAlertTag {
 type AlertSource = Pick<
   RecordDetail,
   | "readingJumpAlert" | "readingJumpConfirmed" | "outOfWorksite" | "worksiteName" | "schedule" | "duplicateOf" | "duplicateConfirmed"
-  | "stampGap" | "photos" | "reading" | "unit" | "previousReading" | "equipment" | "receivedAt"
+  | "stampGap" | "photos" | "reading" | "unit" | "previousReading" | "equipment" | "receivedAt" | "offlineSince"
 >
 
 /** «5 horas», «12 días», «3 meses»: la diferencia dicha como la diría una persona. */
@@ -107,6 +107,10 @@ export function recordAlertTags(detail: AlertSource): RecordAlertTag[] {
     const gap = gapText(hours)
     const direction = new Date(at).getTime() <= new Date(detail.receivedAt).getTime() ? "antes" : "después"
     const label = `Hora del sello y de recepción difieren más de ${STAMP_GAP_LIMIT_HOURS} h`
+    // Un período sin señal declarado explica la diferencia, sin comprobarla: la alerta sigue visible (decisión 2026-11-28).
+    const silence = detail.offlineSince
+      ? `El teléfono declaró que estuvo sin señal desde ${formatDateTime(detail.offlineSince)}: eso puede explicar la diferencia, pero no la comprueba.`
+      : null
     if (subject === "foto") {
       const index = detail.photos.findIndex((photo) => photo.id === photoId)
       const caption = index >= 0 ? photoCaption(detail.photos, index) : "Foto"
@@ -114,7 +118,9 @@ export function recordAlertTags(detail: AlertSource): RecordAlertTag[] {
         key: "stamp",
         label,
         title: "La fecha de una foto no cuadra",
-        message: `La foto «${caption}» es del ${formatDate(at)}, ${gap} ${direction} de que se recibiera el registro, y el teléfono no declaró un período sin señal. Puede ser una foto de otra mantención.`,
+        message: silence
+          ? `La foto «${caption}» es del ${formatDate(at)}, ${gap} ${direction} de que se recibiera el registro. ${silence} Puede ser una foto de otra mantención.`
+          : `La foto «${caption}» es del ${formatDate(at)}, ${gap} ${direction} de que se recibiera el registro, y el teléfono no declaró un período sin señal. Puede ser una foto de otra mantención.`,
         action: "Pide una foto nueva o confirma con el mecánico.",
         anchor: photoId ? { href: `#foto-${photoId}`, label: "Ver la foto" } : undefined,
       })
@@ -123,7 +129,9 @@ export function recordAlertTags(detail: AlertSource): RecordAlertTag[] {
         key: "stamp",
         label,
         title: "Firma con hora que no cuadra",
-        message: `El teléfono firmó el registro el ${formatDateTime(at)}, ${gap} ${direction} de que llegara a la plataforma, y no declaró un período sin señal. La hora del teléfono puede estar mal.`,
+        message: silence
+          ? `El teléfono firmó el registro el ${formatDateTime(at)}, ${gap} ${direction} de que llegara a la plataforma. ${silence} La hora del teléfono puede estar mal.`
+          : `El teléfono firmó el registro el ${formatDateTime(at)}, ${gap} ${direction} de que llegara a la plataforma, y no declaró un período sin señal. La hora del teléfono puede estar mal.`,
         action: "Confirma con el mecánico la fecha en que hizo el trabajo.",
         anchor: { href: DATA_ANCHOR, label: "Ver las fechas" },
       })

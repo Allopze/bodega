@@ -148,7 +148,13 @@ async function loadObservations(userId: string): Promise<CatalogObservation[]> {
     .from(mantRecordObservations)
     .innerJoin(mantRecords, eq(mantRecords.id, mantRecordObservations.recordId))
     .innerJoin(users, eq(users.id, mantRecordObservations.userId))
-    .where(or(eq(mantRecords.registeredBy, userId), eq(mantRecords.executorUserId, userId)))
+    // Sólo lo que todavía pide respuesta: una observación ya contestada, o de un registro anulado, no vuelve al teléfono
+    // (REG-3). Si no, la cola se llena de cerradas y tapa las pendientes a partir de la 50.ª.
+    .where(and(
+      or(eq(mantRecords.registeredBy, userId), eq(mantRecords.executorUserId, userId)),
+      isNull(mantRecordObservations.response),
+      eq(mantRecords.status, "vigente"),
+    ))
     .orderBy(desc(mantRecordObservations.createdAt))
     .limit(OBSERVATIONS_LIMIT)
   return rows.map((row) => ({
@@ -243,6 +249,9 @@ export async function buildCatalog(
 export async function buildOthersCatalog(viewer: MantViewer, knownVersion?: string): Promise<MantCatalogOthers> {
   const version = knownVersion ?? await catalogVersion(viewer, "todos")
   const places = await resolveWorksites(viewer)
+  // APP-6: una cuenta que no es global y no tiene faenas no tiene «otras» faenas con las que comparar: sin esta guarda
+  // recibía la flota completa (todas las faenas eran «ajenas» para ella).
+  if (!viewer.isGlobal && places.mine.length === 0) return { version, equipment: [] }
   const mineIds = new Set(places.mine.map((row) => row.id))
   const otherIds = places.all.map((row) => row.id).filter((id) => !mineIds.has(id))
   // Con `[]` `loadFleet` no devuelve filas: un rol global sin faenas ya recibió todo en `mias`.

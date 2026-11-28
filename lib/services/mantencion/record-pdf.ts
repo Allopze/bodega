@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { promises as fs } from "node:fs"
-import { asc, eq } from "drizzle-orm"
+import { and, asc, eq } from "drizzle-orm"
 import { db } from "@/db"
 import { mantRecordCorrectives, mantRecordObservations, mantRecords, mantWorkshopUpdates } from "@/db/schema"
 import { workshopState } from "@/lib/mantencion/status"
@@ -92,6 +92,19 @@ export async function getRecordPdf(input: {
   origin: string
   credential: PrintCredential | null
 }): Promise<RecordPdfResult> {
+  return pdfOf(input, 1)
+}
+
+/**
+ * `retries`: si la revisión cambió mientras se imprimía (el registro se anuló), el PDF recién impreso ya no es el de la
+ * fila. No se entrega ni se archiva: se vuelve a leer y a imprimir una vez, con la revisión nueva (REG-6).
+ */
+async function pdfOf(input: {
+  viewer: MantViewer
+  recordId: string
+  origin: string
+  credential: PrintCredential | null
+}, retries: number): Promise<RecordPdfResult> {
   const record = await loadRecordAccessRow(input.recordId)
   // Mismo 404 para «no existe» y «no es tuyo»: un id ajeno no confirma nada.
   if (!record || !canSeeRecord(recordVisibility(input.viewer), record)) {
@@ -134,9 +147,17 @@ export async function getRecordPdf(input: {
   const temporaryPath = `${finalPath}.${nanoid()}.tmp`
   await fs.writeFile(temporaryPath, buffer)
   await fs.rename(temporaryPath, finalPath)
-  await db.update(mantRecords)
+  // REG-6: la fila sólo se queda con este archivo si sigue en la revisión que se leyó. Si se anuló mientras se imprimía,
+  // no: el PDF vigente no puede quedar archivado sobre un registro anulado ni entregarse como su documento.
+  const claimed = await db.update(mantRecords)
     .set({ pdfStorageKey: storageKey, pdfGeneratedAt: new Date().toISOString() })
-    .where(eq(mantRecords.id, record.id))
+    .where(and(eq(mantRecords.id, record.id), eq(mantRecords.status, record.status)))
+    .returning({ id: mantRecords.id })
+  if (claimed.length === 0) {
+    await fs.unlink(finalPath).catch(() => undefined)
+    if (retries > 0) return pdfOf(input, retries - 1)
+    return { ok: false, status: 502, message: "No se pudo generar el PDF del registro" }
+  }
   // El archivo de la revisión anterior ya no lo nombra la fila: se borra (best effort, la descarga lo regenera igual).
   if (record.pdfStorageKey && record.pdfStorageKey !== storageKey) {
     const previous = resolveMantencionFile(record.pdfStorageKey)

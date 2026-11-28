@@ -352,6 +352,26 @@ describe("enlace de un registro con su OT", () => {
     expect(manager.outcome.status).toBe(200)
     expect(await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))).toHaveLength(2)
   })
+
+  it("OT-10: un asignado al que le quitaron «mant:ot:execute» no firma en la OT desde el teléfono; con el permiso de vuelta, sí", async () => {
+    const id = await inWorkshop(IDS.mecBio)
+    // Sigue asignado y con la app, pero ya no ejecuta órdenes: sólo le queda `mant:app:use`.
+    await testDb.insert(schema.roles).values({ id: "rol-firma-sin-ejecutar", name: "firma_sin_ejecutar_test", label: "Firma sin ejecutar", description: "Sólo la app", isGlobal: false })
+    await testDb.insert(schema.rolePermissions).values({ roleId: "rol-firma-sin-ejecutar", permissionId: "p-mant-app-use" })
+    await testDb.delete(schema.userRoles).where(eq(schema.userRoles.userId, IDS.mecBio))
+    await testDb.insert(schema.userRoles).values({ userId: IDS.mecBio, roleId: "rol-firma-sin-ejecutar" })
+    try {
+      const without = await record(IDS.mecBio, IDS.truckBio, { workOrderId: id })
+      expect(without.outcome).toMatchObject({ status: 409, body: { ok: false, field: "workOrderId" } })
+      if (without.outcome.body.ok) throw new Error("se esperaba rechazo")
+      expect(without.outcome.body.message).toContain("permiso de ejecutar órdenes")
+      expect(await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))).toHaveLength(0)
+    } finally {
+      await testDb.delete(schema.userRoles).where(eq(schema.userRoles.userId, IDS.mecBio))
+      await testDb.insert(schema.userRoles).values({ userId: IDS.mecBio, roleId: "rol-mecanico" })
+    }
+    expect((await record(IDS.mecBio, IDS.truckBio, { workOrderId: id })).outcome.status).toBe(200)
+  })
 })
 
 describe("catálogo de la app con OT", () => {

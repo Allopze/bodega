@@ -3,7 +3,7 @@ import ExcelJS from "exceljs"
 import JSZip from "jszip"
 import { actionTypeFromText, specialtiesFromText, type ActionTypeOrUnknown, type Specialty } from "@/lib/mantencion/action-type"
 import { plateKey } from "@/lib/mantencion/equipment-identity"
-import { nameKey } from "@/lib/mantencion/normalize"
+import { nameKey, parseLocaleNumber } from "@/lib/mantencion/normalize"
 import { loadXlsxTolerant } from "@/lib/reports/xlsx-normalize"
 import { cellField, type HistoricalField } from "./historical-workbook"
 
@@ -218,9 +218,14 @@ function toTimestamp(value: Raw): string | null {
   return `${date} ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
 }
 
-function toNumber(value: Raw): number | null {
+/**
+ * Número de una celda. Los números de Excel tal cual; el texto, con el parser único de la plataforma
+ * (`parseLocaleNumber`): «150.000» son 150 000, «8,1» son 8,1 y lo que no se entiende es `"invalid"`.
+ * Antes «150.000» se leía como 150 y «8.100» como 8,1: horas y días quedaban mil veces más bajos.
+ */
+function toNumber(value: Raw): number | null | "invalid" {
   if (typeof value === "number") return value
-  if (typeof value === "string" && /^-?\d+(?:[.,]\d+)?$/.test(value.trim())) return Number(value.trim().replace(",", "."))
+  if (typeof value === "string") return parseLocaleNumber(value.trim())
   return null
 }
 
@@ -228,17 +233,27 @@ function toNumber(value: Raw): number | null {
 function storableNumber(value: Raw, label: string, scale: number, max: number, warnings: string[]): number | null {
   if (value === null) return null
   const number = toNumber(value)
-  if (number === null || number < 0 || number >= max) {
-    warnings.push(`${label}: «${typeof value === "string" ? "valor no numérico" : String(value)}» no se puede guardar; queda vacío.`)
+  if (number === null || number === "invalid") {
+    warnings.push(`${label}: «${text(value)}» no es un número legible; queda vacío.`)
+    return null
+  }
+  if (number < 0 || number >= max) {
+    warnings.push(`${label}: «${text(value)}» está fuera de lo que se guarda; queda vacío.`)
     return null
   }
   const factor = 10 ** scale
   return Math.round(number * factor) / factor
 }
 
-function count(value: Raw): number {
+/** Cuenta de una celda: entero no negativo. La celda vacía cuenta 0 sin aviso; lo que no se entiende se avisa y cuenta 0. */
+function count(value: Raw, label: string, warnings: string[]): number {
+  if (value === null) return 0
   const number = toNumber(value)
-  return number !== null && number > 0 ? Math.round(number) : 0
+  if (number === null || number === "invalid" || number < 0) {
+    warnings.push(`${label}: «${text(value)}» no es una cuenta válida; se guarda como 0.`)
+    return 0
+  }
+  return Math.round(number)
 }
 
 /* ── Hojas ───────────────────────────────────────────────────────────────── */
@@ -497,8 +512,9 @@ export async function parseConsolidatedWorkbook(buffer: ArrayBuffer | Uint8Array
       formKind: text(row.get("FORMULARIO")), unitKind, equipmentText: equipmentLabel(code, plate) || text(row.get("PATENTE_ORIGINAL")), code, plate,
       worksiteText: text(row.get("FAENA_GRUPO")),
       reading: storableNumber(row.get("KM_INSPECCION"), "KM_INSPECCION", 1, 1e13, warnings),
-      goodCount: count(row.get("BUEN_ESTADO")), regularCount: count(row.get("REGULAR")), badCount: count(row.get("MAL_ESTADO")),
-      missingCount: count(row.get("NO_TIENE")), notApplicableCount: count(row.get("NO_APLICA")), keyCollision: collision,
+      goodCount: count(row.get("BUEN_ESTADO"), "BUEN_ESTADO", warnings), regularCount: count(row.get("REGULAR"), "REGULAR", warnings),
+      badCount: count(row.get("MAL_ESTADO"), "MAL_ESTADO", warnings), missingCount: count(row.get("NO_TIENE"), "NO_TIENE", warnings),
+      notApplicableCount: count(row.get("NO_APLICA"), "NO_APLICA", warnings), keyCollision: collision,
     })
   }
 
@@ -542,12 +558,13 @@ export async function parseConsolidatedWorkbook(buffer: ArrayBuffer | Uint8Array
     const fields = row.fields(isEvidenceColumn)
     if (oversize(fields)) { reject("Una celda es demasiado extensa."); continue }
     const warnings: string[] = []
-    const done = count(row.get("REALIZADO"))
-    const notDone = count(row.get("NO_REALIZADO"))
+    const done = count(row.get("REALIZADO"), "REALIZADO", warnings)
+    const notDone = count(row.get("NO_REALIZADO"), "NO_REALIZADO", warnings)
     const declared = toNumber(row.get("%_CUMPLIMIENTO"))
     let compliance: number | null = null
-    if (declared !== null && declared >= 0 && declared <= 1) compliance = Math.round(declared * 10_000) / 10_000
-    else if (declared !== null) warnings.push("%_CUMPLIMIENTO fuera de 0 a 1; se calculó con los ítems realizados y no realizados.")
+    if (typeof declared === "number" && declared >= 0 && declared <= 1) compliance = Math.round(declared * 10_000) / 10_000
+    else if (declared === "invalid") warnings.push("%_CUMPLIMIENTO no es un número legible; se calculó con los ítems realizados y no realizados.")
+    else if (typeof declared === "number") warnings.push("%_CUMPLIMIENTO fuera de 0 a 1; se calculó con los ítems realizados y no realizados.")
     if (compliance === null && done + notDone > 0) compliance = Math.round((done / (done + notDone)) * 10_000) / 10_000
     const code = text(row.get("ID_EQUIPO"))
     const test = text(row.get("ES_PRUEBA"))
@@ -557,7 +574,7 @@ export async function parseConsolidatedWorkbook(buffer: ArrayBuffer | Uint8Array
       submittedAt: stamp, performedOn: toDate(row.get("FECHA")), formKind: text(row.get("FORMULARIO")), scheduleLabel,
       equipmentText: equipmentLabel(code, plate), code, plate, worksiteText: text(row.get("FAENA")),
       reading: storableNumber(row.get("ODOMETRO_HOROMETRO"), "ODOMETRO_HOROMETRO", 1, 1e13, warnings),
-      doneCount: done, notDoneCount: notDone, notApplicableCount: count(row.get("NO_APLICA")), compliance,
+      doneCount: done, notDoneCount: notDone, notApplicableCount: count(row.get("NO_APLICA"), "NO_APLICA", warnings), compliance,
       mechanic: text(row.get("MECANICO")) || null,
       observations: text(row.get("OBSERVACIONES")) || null,
       itemsNotDone,
@@ -656,7 +673,13 @@ export async function parseConsolidatedWorkbook(buffer: ArrayBuffer | Uint8Array
   const qualitySheet = sheetOf(CONSOLIDATED_SHEETS.quality)
   if (qualitySheet) {
     const table = readTable(qualitySheet, ["FUENTE", "PROBLEMA", "CANTIDAD"])
-    if (table.ok) for (const row of table.rows) quality.push({ source: text(row.get("FUENTE")), problem: text(row.get("PROBLEMA")), count: toNumber(row.get("CANTIDAD")) })
+    if (table.ok) {
+      for (const row of table.rows) {
+        const amount = toNumber(row.get("CANTIDAD"))
+        if (amount === "invalid") notes.push(`${CONSOLIDATED_SHEETS.quality}, fila ${row.rowNumber}: la cantidad no es un número; queda sin cifra.`)
+        quality.push({ source: text(row.get("FUENTE")), problem: text(row.get("PROBLEMA")), count: typeof amount === "number" ? amount : null })
+      }
+    }
   }
 
   return { ok: true, data: { maintenance, inspections, findings, scheduleChecks, scheduleItems, equipment, quality, rejected, notes } }

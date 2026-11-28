@@ -25,9 +25,9 @@ const headers = ["Marca temporal", "Dirección de correo electrónico", "Puntuac
 function makeRow(time: string, site: string, equipment: string, description = "Trabajo histórico") {
   return [time, "taller@example.test", 0, site, "123", "ACCION CORRECTIVA", "", "MECANICO", "Mecánico", "", "", equipment, 0, description, "", "18/08/2025", "19/08/2025", 2, ""]
 }
-async function workbook(rows: unknown[][]) {
+async function workbook(rows: unknown[][], columns: string[] = headers) {
   const book = new ExcelJS.Workbook(); const sheet = book.addWorksheet("BIODIVERSA")
-  sheet.addRow(headers); rows.forEach((row) => sheet.addRow(row))
+  sheet.addRow(columns); rows.forEach((row) => sheet.addRow(row))
   return await book.xlsx.writeBuffer() as ArrayBuffer
 }
 const sourceRows = [makeRow("19/08/2025 10:00:00", "BIODIVERSA", "KA-1 / BCDF-12"), makeRow("19/08/2025 11:00:00", "ARAUCO", "KA-9 / LPRS-56"), makeRow("19/08/2025 12:00:00", "SANTA FE", "KA-1 / GHJK-34")]
@@ -215,5 +215,92 @@ describe.sequential("importación histórica de mantención", () => {
     const pending = (await listHistoricalRecords(jefe, {})).rows.find((row) => row.worksiteText === "ARAUCO")!
     expect(await linkHistoricalRecord(actor, pending.sourceKey, { worksiteId: "missing" })).toMatchObject({ ok: false })
     expect(await getHistoricalRecord(jefe, pending.sourceKey)).toMatchObject({ worksiteId: null })
+  })
+
+  it("REG-2: el importador por pantalla guarda horas, tipo de acción y prueba como el consolidado", async () => {
+    await restoreBase()
+    const withCells = (time: string, hours: string, kind: string, test: string) => {
+      const line = makeRow(time, "BIODIVERSA", "KA-1 / BCDF-12")
+      line[5] = kind; line[17] = hours
+      return [...line, test]
+    }
+    const file = await workbook([
+      withCells("19/08/2025 13:00:00", "8.100", "ACCION PREDICTIVA", ""),
+      withCells("19/08/2025 14:00:00", "8,1", "ACCION CORRECTIVA", "Sí, de prueba"),
+    ], [...headers, "POSIBLE_PRUEBA"])
+    expect(await commitHistoricalImport(actor, file, "forms-horas.xlsx")).toMatchObject({ ok: true, data: { created: 2, completed: 0 } })
+    const saved = await testDb.select().from(schema.mantHistoricalRecords).where(eq(schema.mantHistoricalRecords.sourceFile, "forms-horas.xlsx"))
+    expect(saved.map((row) => ({ laborHours: row.laborHours, actionType: row.actionType, isTest: row.isTest })).sort((a, b) => (a.laborHours ?? 0) - (b.laborHours ?? 0)))
+      .toEqual([{ laborHours: 8.1, actionType: "correctiva", isTest: true }, { laborHours: 8100, actionType: "predictiva", isTest: false }])
+    await restoreBase()
+  })
+
+  it("REG-2: una respuesta ya guardada sin horas ni tipo los recibe al reimportar; lo que ya tenía no cambia", async () => {
+    await restoreBase()
+    const first = makeRow("19/08/2025 15:00:00", "BIODIVERSA", "KA-1 / BCDF-12"); first[5] = "ACCION CORRECTIVA"; first[17] = "3"
+    const second = makeRow("19/08/2025 16:00:00", "BIODIVERSA", "KA-1 / BCDF-12"); second[5] = "ACCION CORRECTIVA"; second[17] = "3"
+    const file = await workbook([first, second])
+    const parsed = await parseHistoricalWorkbook(file)
+    if (!parsed.ok) throw new Error(parsed.message)
+    // Filas guardadas antes de que el importador leyera horas y tipo: la primera sin nada, la segunda con horas y tipo propios.
+    const stored = (row: (typeof parsed.rows)[number], extra: Partial<typeof schema.mantHistoricalRecords.$inferInsert>) => ({
+      sourceKey: row.sourceKey, fingerprint: row.fingerprint, sourceFile: "historial-viejo.xlsx", sourceSheet: "BIODIVERSA", sourceRow: row.rowNumber,
+      submittedAt: row.submittedAt, worksiteText: "BIODIVERSA", worksiteId: "bio", equipmentText: row.equipmentText, vehicleId: "v1", equipmentMatch: "linked" as const,
+      orderText: row.orderText, kindText: row.kindText, readingText: row.readingText, description: row.description,
+      entryDate: row.entryDate, exitDate: row.exitDate, hoursText: row.hoursText, fields: row.fields, importedBy: actor.userId, ...extra,
+    })
+    await testDb.insert(schema.mantHistoricalRecords).values([
+      stored(parsed.rows[0]!, { laborHours: null, actionType: null, isTest: false }),
+      stored(parsed.rows[1]!, { laborHours: 5, actionType: "preventiva", isTest: false }),
+    ])
+    const result = await commitHistoricalImport(actor, file, "historial-nuevo.xlsx")
+    // La primera tenía las columnas vacías (se completa); la segunda ya traía sus datos (sin cambios).
+    expect(result).toMatchObject({ ok: true, data: { created: 0, completed: 1, unchanged: 1 } })
+    const [filled, kept] = await Promise.all([
+      testDb.select().from(schema.mantHistoricalRecords).where(eq(schema.mantHistoricalRecords.sourceKey, parsed.rows[0]!.sourceKey)).then((rows) => rows[0]!),
+      testDb.select().from(schema.mantHistoricalRecords).where(eq(schema.mantHistoricalRecords.sourceKey, parsed.rows[1]!.sourceKey)).then((rows) => rows[0]!),
+    ])
+    expect(filled).toMatchObject({ laborHours: 3, actionType: "correctiva", sourceFile: "historial-viejo.xlsx", fingerprint: parsed.rows[0]!.fingerprint })
+    // Lo cargado no se pisa: ni las horas (5) ni el tipo (preventiva) que la planilla trae distintos.
+    expect(kept).toMatchObject({ laborHours: 5, actionType: "preventiva" })
+    expect(await commitHistoricalImport(actor, file, "historial-nuevo.xlsx")).toMatchObject({ ok: true, data: { created: 0, completed: 0, unchanged: 2 } })
+    await restoreBase()
+  })
+
+  it("idempotente: dos corridas sobre la misma planilla (con filas omitidas y de prueba) dejan la tabla exactamente igual", async () => {
+    await restoreBase()
+    const testRow = makeRow("19/08/2025 19:00:00", "BIODIVERSA", "KA-1 / BCDF-12"); testRow[17] = "4"
+    const realRow = makeRow("19/08/2025 20:00:00", "BIODIVERSA", "KA-1 / BCDF-12"); realRow[17] = "1,5"
+    const noMail = makeRow("19/08/2025 21:00:00", "BIODIVERSA", "KA-1 / BCDF-12"); noMail[1] = ""
+    const file = await workbook([[...testRow, "Sí"], [...realRow, ""], noMail, [...realRow, ""]], [...headers, "POSIBLE_PRUEBA"])
+    const snapshot = async () => JSON.stringify(
+      (await testDb.select().from(schema.mantHistoricalRecords).where(eq(schema.mantHistoricalRecords.sourceFile, "idempotente.xlsx")))
+        .sort((a, b) => a.sourceKey.localeCompare(b.sourceKey)),
+    )
+    expect(await commitHistoricalImport(actor, file, "idempotente.xlsx")).toMatchObject({ ok: true, data: { created: 2, skipped: 2, completed: 0 } })
+    const before = await snapshot()
+    expect(await commitHistoricalImport(actor, file, "idempotente.xlsx")).toMatchObject({ ok: true, data: { created: 0, completed: 0, relinked: 0, unchanged: 2, skipped: 2 } })
+    expect(await snapshot()).toBe(before)
+    await restoreBase()
+  })
+
+  it("REG-7: una fila sin correo o repetida se omite con su motivo, y el resto de la planilla se guarda", async () => {
+    await restoreBase()
+    const good = makeRow("19/08/2025 17:00:00", "BIODIVERSA", "KA-1 / BCDF-12")
+    const noMail = makeRow("19/08/2025 18:00:00", "BIODIVERSA", "KA-1 / BCDF-12"); noMail[1] = ""
+    const file = await workbook([good, noMail, good])
+    expect(await previewHistoricalImport(file, "forms-omitidas.xlsx")).toMatchObject({
+      ok: true,
+      data: {
+        summary: { total: 1, created: 1, skipped: 2 },
+        skipped: [
+          { sheet: "BIODIVERSA", rowNumber: 3, reason: expect.stringMatching(/correo de origen/) },
+          { sheet: "BIODIVERSA", rowNumber: 4, reason: expect.stringMatching(/posible duplicado/) },
+        ],
+      },
+    })
+    expect(await commitHistoricalImport(actor, file, "forms-omitidas.xlsx")).toMatchObject({ ok: true, data: { created: 1, skipped: 2 }, message: expect.stringMatching(/2 filas se omitieron/) })
+    expect(await testDb.select().from(schema.mantHistoricalRecords).where(eq(schema.mantHistoricalRecords.sourceFile, "forms-omitidas.xlsx"))).toHaveLength(1)
+    await restoreBase()
   })
 })
