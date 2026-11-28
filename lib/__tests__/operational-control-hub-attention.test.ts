@@ -23,11 +23,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/db", async () => {
   const { getTableName } = await import("drizzle-orm")
-  const select = (_projection: Record<string, unknown>) => {
+  const select = (projection: Record<string, unknown>) => {
     let key = ""
     const chain: Record<string, unknown> = {}
     chain.from = (table: Parameters<typeof getTableName>[0]) => {
       key = getTableName(table)
+      // El tiempo en taller (OT-2) lee las OT una por una (`workshopEntryAt`) y sus eventos de tramo: son consultas
+      // distintas de los agregados por equipo y globales, aunque sean de la misma tabla.
+      if (key === "mant_work_orders" && "workshopEntryAt" in projection) key = "mant_work_orders:tramos"
       mocks.issued.push(key)
       return chain
     }
@@ -169,11 +172,36 @@ describe("getOperationalControlHub · atención", () => {
   })
 
   describe("órdenes de trabajo", () => {
-    // Una sola fila sirve a las dos consultas (por equipo y global): lleva los campos de ambas.
+    // Una sola fila sirve a las dos consultas de agregados (por equipo y global): lleva los campos de ambas.
     const otRow = {
       vehicleId: "en-mantencion", openCount: 3, unassignedOpen: 1, inWorkshopNow: 1, closedInPeriod: 2,
-      workshopHoursInPeriod: 30, repairClosedInPeriod: 2, repairClosedWorkshopHours: 40,
-      lastExitAt: null, lastClosedWorkOrderId: null, estimateOverdue: 1,
+      repairClosedInPeriod: 2, lastExitAt: null, lastClosedWorkOrderId: null, estimateOverdue: 1,
+    }
+
+    // El tiempo en taller sale de los TRAMOS de los eventos (OT-2), no de columnas agregadas. Las pruebas fijan el período
+    // 1-22 de octubre (Chile en UTC-3, así que el 1-10 empieza a las 03:00Z).
+    //  - OT-1 (reparación cerrada): ingreso corregido (entry_updated) 05-10 12:00Z → sale 22:00Z (10 h); un rechazo la
+    //    devuelve el 10-10 00:00Z y sale 14:00Z (14 h). Lo que pasó entre ambos tramos no es taller: 24 h.
+    //  - OT-2 (reparación cerrada): del 30-09 17:00Z al 01-10 09:00Z (16 h), de las cuales 6 h caen en el período.
+    // Horas en el período: 24 + 6 = 30; horas de las reparaciones cerradas del período (MTTR): 24 + 16 = 40.
+    const OCTOBER = { from: "2026-10-01", to: "2026-10-22" }
+    const otOrders = [
+      { id: "ot-1", vehicleId: "en-mantencion", status: "cerrada", repair: true, closedAt: "2026-10-10T15:00:00.000Z", workshopEntryAt: "2026-10-05T12:00:00.000Z", workshopExitAt: "2026-10-10T14:00:00.000Z" },
+      { id: "ot-2", vehicleId: "en-mantencion", status: "cerrada", repair: true, closedAt: "2026-10-01T10:00:00.000Z", workshopEntryAt: "2026-09-30T17:00:00.000Z", workshopExitAt: "2026-10-01T09:00:00.000Z" },
+    ]
+    const otEvents = [
+      { workOrderId: "ot-1", type: "started", createdAt: "2026-10-05T08:00:00.000Z", changeSet: { workshopEntryAt: "2026-10-05T08:00:00.000Z" } },
+      { workOrderId: "ot-1", type: "entry_updated", createdAt: "2026-10-05T09:00:00.000Z", changeSet: { after: { workshopEntryAt: "2026-10-05T12:00:00.000Z" } } },
+      { workOrderId: "ot-1", type: "finished", createdAt: "2026-10-05T22:00:00.000Z", changeSet: { exitAt: "2026-10-05T22:00:00.000Z" } },
+      { workOrderId: "ot-1", type: "rejected", createdAt: "2026-10-10T00:00:00.000Z", changeSet: {} },
+      { workOrderId: "ot-1", type: "finished", createdAt: "2026-10-10T14:00:00.000Z", changeSet: { exitAt: "2026-10-10T14:00:00.000Z" } },
+      { workOrderId: "ot-2", type: "started", createdAt: "2026-09-30T17:00:00.000Z", changeSet: { workshopEntryAt: "2026-09-30T17:00:00.000Z" } },
+      { workOrderId: "ot-2", type: "finished", createdAt: "2026-10-01T09:00:00.000Z", changeSet: { exitAt: "2026-10-01T09:00:00.000Z" } },
+    ]
+    const setOtRows = (aggregate: Record<string, unknown>) => {
+      mocks.rowsByQuery.set("mant_work_orders", [aggregate])
+      mocks.rowsByQuery.set("mant_work_orders:tramos", otOrders)
+      mocks.rowsByQuery.set("mant_work_order_events", otEvents)
     }
 
     it("sin mant:ot:view_* no consulta OT y deja sus cifras en null (entrar al panel no las habilita)", async () => {
@@ -188,9 +216,9 @@ describe("getOperationalControlHub · atención", () => {
     })
 
     it("con la capacidad suma OT abiertas por equipo, el tile de atención, horas en taller y MTTR", async () => {
-      mocks.rowsByQuery.set("mant_work_orders", [otRow])
+      setOtRows(otRow)
 
-      const hub = await getOperationalControlHub(session("flota:view", "mant:ot:view_all"))
+      const hub = await getOperationalControlHub(session("flota:view", "mant:ot:view_all"), OCTOBER)
 
       expect(hub.permissions.canViewWorkOrders).toBe(true)
       expect(hub.attention.workOrders).toEqual({ openCount: 3, unassignedOpen: 1, estimateOverdue: 1, waitingParts: 0 })
@@ -204,21 +232,23 @@ describe("getOperationalControlHub · atención", () => {
     })
 
     it("sin reparaciones cerradas el MTTR es null, no 0", async () => {
-      mocks.rowsByQuery.set("mant_work_orders", [{ ...otRow, repairClosedInPeriod: 0, repairClosedWorkshopHours: 0 }])
+      setOtRows({ ...otRow, repairClosedInPeriod: 0 })
 
-      const hub = await getOperationalControlHub(session("flota:view", "mant:ot:view_worksite"))
+      const hub = await getOperationalControlHub(session("flota:view", "mant:ot:view_worksite"), OCTOBER)
 
       expect(hub.metrics.mttrHours).toBeNull()
       expect(hub.metrics.workshopHours).toBe(30)
     })
 
     it("la exportación (includeAttention: false) no pide las cifras globales del tile", async () => {
-      mocks.rowsByQuery.set("mant_work_orders", [otRow])
+      setOtRows(otRow)
 
       const hub = await getOperationalControlHub(session("flota:view", "mant:ot:view_all"), {}, { includeAttention: false })
 
       expect(hub.attention.workOrders).toBeNull()
+      // Sólo la consulta por equipo (la global del tile no corre); los tramos del taller se leen aparte.
       expect(mocks.issued.filter((table) => table === "mant_work_orders")).toHaveLength(1)
+      expect(mocks.issued).toContain("mant_work_orders:tramos")
       expect(hub.assets.find((a) => a.id === "en-mantencion")?.openWorkOrders).toBe(3)
     })
 

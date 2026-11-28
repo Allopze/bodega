@@ -8,6 +8,7 @@ import {
   fuelEquipmentTypes,
   fuelMeterReadings,
   fuelVehicleOperationalIntervals,
+  fuelVehicleWorksiteIntervals,
   fuelVehicles,
   mantWorkOrders,
   preventionCapaActions,
@@ -18,6 +19,7 @@ import {
 } from "@/db/schema"
 import { can } from "@/lib/auth/can"
 import { serviceWorksiteScope, worksiteScopeSql } from "@/lib/auth/scope"
+import { stayWorksiteOnDaySql } from "@/lib/fleet/stays-sql"
 import { expiredDocumentTypes, resolveNextExpiryDate } from "@/lib/validation/fleet-documents"
 import { getAssetFuelSummary, type AssetFuelSummary } from "@/lib/combustibles/control/queries/asset-fuel-summary"
 import { getVehiclePurchaseSummary, type VehiclePurchaseSummary } from "@/lib/services/purchasing-module/vehicle-purchase-summary"
@@ -559,6 +561,37 @@ export async function getOperationalControlHub(
   const gpsPeriodEnd = chileDayStartInstant(addDaysToPlainDate(period.to, 1))
   const gpsChileDay = sql`(${fuelMeterReadings.occurredAt}::timestamptz at time zone 'America/Santiago')::date`
 
+  // PAN-2: con alcance parcial, el avance GPS de un equipo trasladado se mide sobre su estadía en la faena del
+  // alcance, no sobre todo el período. La cobertura de la serie se exige contra ESA ventana (si no, la serie
+  // acotada nunca «cubriría» el período y el rendimiento de su tramo quedaría siempre en blanco). Con alcance
+  // total (`"all"`) la ventana es el período. Si la consulta falla, se mantiene el período y sólo el rendimiento
+  // por GPS del tramo queda sin calcular.
+  const gpsScope = serviceWorksiteScope(session)
+  const stayWindows = new Map<string, { from: string; to: string }>()
+  if (canViewFleet && vehicles.length > 0 && gpsScope !== "all") {
+    const stayRows = await settleAttention("estadías", () => db.select({
+      vehicleId: fuelVehicleWorksiteIntervals.vehicleId,
+      startedOn: fuelVehicleWorksiteIntervals.startedOn,
+      endedOn: fuelVehicleWorksiteIntervals.endedOn,
+    })
+      .from(fuelVehicleWorksiteIntervals)
+      .where(and(
+        inArray(fuelVehicleWorksiteIntervals.vehicleId, vehicles.map((vehicle) => vehicle.id)),
+        worksiteScopeSql(session, fuelVehicleWorksiteIntervals.worksiteId),
+        sql`(${fuelVehicleWorksiteIntervals.startedOn} is null or ${fuelVehicleWorksiteIntervals.startedOn} <= ${period.to})`,
+        sql`(${fuelVehicleWorksiteIntervals.endedOn} is null or ${fuelVehicleWorksiteIntervals.endedOn} >= ${period.from})`,
+      )), degradedSources)
+    for (const row of stayRows ?? []) {
+      const from = row.startedOn && row.startedOn > period.from ? row.startedOn : period.from
+      const to = row.endedOn && row.endedOn < period.to ? row.endedOn : period.to
+      const current = stayWindows.get(row.vehicleId)
+      stayWindows.set(row.vehicleId, {
+        from: current && current.from < from ? current.from : from,
+        to: current && current.to > to ? current.to : to,
+      })
+    }
+  }
+
   // Serie de medidores GPS del período. Se lee de `fuel_meter_readings`, que ya
   // distingue la fuente; no se mezcla con Copec ni entre proveedores.
   const gpsMeterRows = canViewFleet && vehicles.length > 0
@@ -582,6 +615,10 @@ export async function getOperationalControlHub(
         .where(and(
           inArray(fuelMeterReadings.source, ["gps_wialon", "gps_onway", "visionlink_api"]),
           inArray(fuelMeterReadings.vehicleId, vehicles.map((vehicle) => vehicle.id)),
+          // PAN-2: el avance de un equipo trasladado se acota a los días que estuvo en una faena del alcance
+          // (su estadía), igual que los litros y el costo con los que se divide; con la faena actual, quien ve
+          // sólo el destino de un traslado dividía los km de todo el período entre los litros de su tramo.
+          worksiteScopeSql(session, stayWorksiteOnDaySql(fuelMeterReadings.vehicleId, sql`to_char(${gpsChileDay}, 'YYYY-MM-DD')`)),
           // Rango sobre la columna indexada; el día sólo se usa para reducir a
           // una lectura diaria por fuente y medidor, no para filtrar.
           gte(fuelMeterReadings.occurredAt, gpsPeriodStart),
@@ -639,7 +676,7 @@ export async function getOperationalControlHub(
     const gpsAdvance = computeGpsAdvance(
       vehicle,
       gpsSeries,
-      period,
+      stayWindows.get(vehicle.id) ?? period,
       gpsJumpRule,
       (day) => isPersonalUseDay(personalUseIndex, vehicle.id, day, today),
     )

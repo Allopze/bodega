@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/field"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/lib/toast"
 import {
@@ -35,7 +34,8 @@ export function MeterCorrectionDialog({
   const router = useRouter()
   const [open, setOpen] = React.useState(false)
   const [pending, startTransition] = React.useTransition()
-  const [meterType, setMeterType] = React.useState(() => currentMeterType)
+  // El tipo de lectura lo fija el equipo (el servidor rechaza uno distinto): sólo se muestra.
+  const meterType: "odometer" | "hour_meter" = currentMeterType === "hour_meter" ? "hour_meter" : "odometer"
   const [meterReading, setMeterReading] = React.useState(() => currentMeterReading != null ? String(currentMeterReading) : suggestedMeterReading != null ? String(suggestedMeterReading) : "")
   const [reason, setReason] = React.useState("")
   const [meterReset, setMeterReset] = React.useState(false)
@@ -55,7 +55,7 @@ export function MeterCorrectionDialog({
         id: submissionId,
         expectedStatus: currentStatus,
         meterReading: value,
-        meterType: meterType as "odometer" | "hour_meter",
+        meterType,
         reason: reason.trim(),
         meterReset,
       })
@@ -84,13 +84,16 @@ export function MeterCorrectionDialog({
         <div className="space-y-4">
           <div>
             <Label htmlFor="corr-meter-type">Tipo de lectura</Label>
-            <Select value={meterType} onValueChange={setMeterType}>
-              <SelectTrigger id="corr-meter-type"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="odometer">Odómetro</SelectItem>
-                <SelectItem value="hour_meter">Horómetro</SelectItem>
-              </SelectContent>
-            </Select>
+            <Input
+              id="corr-meter-type"
+              value={meterType === "hour_meter" ? "Horómetro" : "Odómetro"}
+              readOnly
+              disabled
+              aria-describedby="corr-meter-type-hint"
+            />
+            <p id="corr-meter-type-hint" className="mt-1 text-xs text-[var(--color-text-muted)]">
+              Lo define el equipo; no se puede cambiar desde aquí.
+            </p>
           </div>
           <div>
             <Label htmlFor="corr-meter-reading">Lectura</Label>

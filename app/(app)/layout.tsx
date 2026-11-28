@@ -23,7 +23,8 @@ import { getOperationalWorkCounts, type OperationalWorkCounts } from "@/lib/serv
 import { actionableQueueSources } from "@/lib/services/work-queue-eligibility"
 import { badgeCountsTags } from "@/lib/services/operational-cache"
 import { countPendingPurchaseRequests } from "@/lib/services/purchasing-module/pending-purchase-queue"
-import { countFuelInboxPending } from "@/lib/combustibles/inbox/queries"
+import { countFuelInboxPending, fuelInboxDecidableKinds } from "@/lib/combustibles/inbox/queries"
+import type { FuelInboxKind } from "@/lib/combustibles/inbox/types"
 import { RECEIVABLE_ORDER_STATUSES } from "@/lib/work-queue-labels"
 import type { Session } from "next-auth"
 
@@ -37,7 +38,7 @@ import type { Session } from "next-auth"
 // request porque `unstable_cache` fija sus `tags` al crearse; la clave sigue
 // saliendo de `keyParts` + argumentos, así que la entrada es la misma.
 const badgeCountsLoader = (tags: string[]) => unstable_cache(
-  async (userId: string, isGlobal: boolean, wsIds: string[], canViewAllRequests: boolean, canViewFuel: boolean) => {
+  async (userId: string, isGlobal: boolean, wsIds: string[], canViewAllRequests: boolean, fuelDecidableKinds: FuelInboxKind[]) => {
     // Predicado compartido con /aprobaciones (lib/approvals-queue.ts). Antes
     // estaba duplicado aquí y derivó: excluía sólo 'repuestos', mientras la
     // página excluía también 'servicios', así que el badge contaba solicitudes
@@ -95,8 +96,10 @@ const badgeCountsLoader = (tags: string[]) => unstable_cache(
       db.select({ n: count() }).from(purchaseRequests).where(requestFilter),
       db.select({ n: count() }).from(dispatchGuides).where(guideFilter),
       countPendingPurchaseRequests(purchaseRequestScope),
-      // «Por revisar» de Combustible: lo que espera a una persona, dentro de su alcance de faenas.
-      canViewFuel ? countFuelInboxPending(isGlobal ? "all" : wsIds) : Promise.resolve(0),
+      // «Por revisar» de Combustible: lo que espera a una persona, dentro de su alcance de faenas y sólo de los tipos que
+      // esa sesión puede decidir (PAN-9). La lista entra en la clave de la caché: dos sesiones con el mismo alcance y
+      // permisos distintos no comparten el número.
+      fuelDecidableKinds.length > 0 ? countFuelInboxPending(isGlobal ? "all" : wsIds, fuelDecidableKinds) : Promise.resolve(0),
     ])
 
     return {
@@ -172,7 +175,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     session.user.primaryWorksiteId
       ? db.query.worksites.findFirst({ where: eq(worksites.id, session.user.primaryWorksiteId) })
       : Promise.resolve(undefined),
-    badgeCountsLoader(badgeTags)(session.user.id, isGlobal, wsIds, canViewAllRequests, canViewFuel),
+    badgeCountsLoader(badgeTags)(session.user.id, isGlobal, wsIds, canViewAllRequests, fuelInboxDecidableKinds(session)),
     canViewOperations || hasMantencionWork
       ? operationalWorkCountsLoader(badgeTags)(session.user.id, session.user.roles, session.user.permissions, wsIds, isGlobal)
       : Promise.resolve(NO_WORK_COUNTS),

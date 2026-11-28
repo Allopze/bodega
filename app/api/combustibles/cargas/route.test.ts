@@ -14,7 +14,7 @@ vi.mock("@/lib/services/rate-limit", () => ({ consumeFixedWindowLimit: mockConsu
 vi.mock("@/lib/services/fuel-tae", () => ({ createInternalFieldLoad: mockCreateInternalFieldLoad }))
 vi.mock("@/lib/services/fuel-tae/request", () => ({ parseInternalFieldLoadRequest: mockParseRequest }))
 
-const { TaeSubmissionRejected } = await import("@/lib/services/fuel-tae/errors")
+const { TaeSubmissionConflict, TaeSubmissionRejected } = await import("@/lib/services/fuel-tae/errors")
 const { PastLoadNotAllowed, PossibleDuplicateLoad } = await import("@/lib/combustibles/field-load-rules")
 const { POST } = await import("./route")
 
@@ -92,6 +92,17 @@ describe("POST /api/combustibles/cargas", () => {
     const response = await POST(request())
     expect(response.status).toBe(422)
     expect(await response.json()).toMatchObject({ ok: false, code: "over_capacity", field: "liters" })
+  })
+
+  it("409 sin id ni token cuando la clave de envío ya es de otra carga", async () => {
+    mockAuth.mockResolvedValue(session())
+    mockCreateInternalFieldLoad.mockRejectedValue(new TaeSubmissionConflict())
+    const response = await POST(request())
+    expect(response.status).toBe(409)
+    const body = await response.json()
+    expect(body).toMatchObject({ ok: false, code: "client_submission_conflict" })
+    expect(body).not.toHaveProperty("data")
+    expect(JSON.stringify(body)).not.toMatch(/token|publicResult/i)
   })
 
   it("400 con el detalle cuando el cuerpo no es válido", async () => {
