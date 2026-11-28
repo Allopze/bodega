@@ -375,6 +375,19 @@ describe("A4: administrar equipos no alcanza a las faenas que no se ven", () => 
     expect(ok.ok).toBe(true)
   })
 
+  it("rechaza, sin escribir, los ids que no pueden recibir la pauta en vez de ignorarlos (EQ-4)", async () => {
+    const jefe = { userId: IDS.jefe, email: null }
+    const profileOf = async () => (await testDb.select().from(schema.mantEquipmentProfiles).where(eq(schema.mantEquipmentProfiles.vehicleId, bioVehicleId)))[0]
+    const before = await profileOf()
+    // Un equipo retirado y un id que no existe no pueden recibir pauta: antes la asignación los dejaba fuera sin avisar.
+    const rechazo = await assignEquipment(jefe, { scheduleId: IDS.schKm, vehicleIds: [bioVehicleId, IDS.retired, "v-no-existe"] })
+    expect(rechazo).toMatchObject({
+      ok: false,
+      message: "Hay equipos que no pueden recibir esta pauta (inactivos, de otra unidad o sin ficha de mantención): quítalos para continuar.",
+    })
+    expect(await profileOf()).toEqual(before)
+  })
+
   it("la importación rechaza las filas de otra faena y escribe las propias", async () => {
     const encargado = await equipmentActor(IDS.supBio)
     const buffer = await workbookBuffer([

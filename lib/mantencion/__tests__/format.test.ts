@@ -73,9 +73,29 @@ describe("parseReadingInput", () => {
 
   it("el texto formateado que el campo recibe de vuelta sigue siendo la misma lectura (el punto es de miles)", () => {
     expect(parseReadingInput("5.400")).toEqual({ value: 5_400, text: "5.400", stored: "5400" })
-    expect(parseReadingInput("5.4005")).toEqual({ value: 54_005, text: "54.005", stored: "54005" })
-    expect(parseReadingInput("5.40")).toEqual({ value: 540, text: "540", stored: "540" })
+    expect(parseReadingInput("8.100")).toEqual({ value: 8_100, text: "8.100", stored: "8100" })
     expect(parseReadingInput("40.312 km")).toEqual({ value: 40_312, text: "40.312", stored: "40312" })
+  })
+
+  it("un punto de miles mal ubicado es inválido y no se corrige en silencio (EQ-5)", () => {
+    // «5.4005» no es un grupo de miles (son cuatro dígitos): antes se leía como 54.005.
+    expect(parseReadingInput("5.4005")).toEqual({ value: null, text: "5.4005", stored: "5.4005", invalid: true })
+    // Un punto seguido de tres dígitos que no forman grupos de miles válidos.
+    expect(parseReadingInput("1234.567")).toEqual({ value: null, text: "1234.567", stored: "1234.567", invalid: true })
+    expect(parseReadingInput("1.2345.678")).toEqual({ value: null, text: "1.2345.678", stored: "1.2345.678", invalid: true })
+    expect(parseReadingInput("1.2.3")).toEqual({ value: null, text: "1.2.3", stored: "1.2.3", invalid: true })
+  })
+
+  it("«1234.50» es el decimal 1234,5, igual que «1234.5»; «5.40» es 5,4 y no 540 (EQ-5)", () => {
+    expect(parseReadingInput("1234.50")).toEqual({ value: 1_234.5, text: "1.234,5", stored: "1234,5" })
+    expect(parseReadingInput("5.40")).toEqual({ value: 5.4, text: "5,4", stored: "5,4" })
+  })
+
+  it("mezclar coma y punto mal ubicado, o dos comas, es inválido (EQ-5)", () => {
+    // Antes «1,234.5» se leía como 1,2: el punto de después de la coma no tiene sentido.
+    expect(parseReadingInput("1,234.5")).toEqual({ value: null, text: "1,234.5", stored: "1,234.5", invalid: true })
+    expect(parseReadingInput("1,2,3")).toEqual({ value: null, text: "1,2,3", stored: "1,2,3", invalid: true })
+    expect(parseReadingInput("12.3,5")).toEqual({ value: null, text: "12.3,5", stored: "12.3,5", invalid: true })
   })
 
   it("la coma es decimal: «5400,5» es 5.400,5 y no 54.005", () => {
@@ -108,8 +128,11 @@ describe("parseReadingInput", () => {
     expect(parseReadingInput(",5")).toEqual({ value: 0.5, text: "0,5", stored: "0,5" })
   })
 
-  it("corta en nueve dígitos", () => {
-    expect(parseReadingInput("1234567890")).toEqual({ value: 123_456_789, text: "123.456.789", stored: "123456789" })
+  it("acepta hasta nueve dígitos y marca como inválido lo que pasa de ahí, sin cortarlo (EQ-5)", () => {
+    expect(parseReadingInput("999.999.999")).toEqual({ value: 999_999_999, text: "999.999.999", stored: "999999999" })
+    // Antes «1234567890» se guardaba como 123456789.
+    expect(parseReadingInput("1234567890")).toEqual({ value: null, text: "1234567890", stored: "1234567890", invalid: true })
+    expect(parseReadingInput("1.000.000.000")).toEqual({ value: null, text: "1.000.000.000", stored: "1.000.000.000", invalid: true })
   })
 })
 

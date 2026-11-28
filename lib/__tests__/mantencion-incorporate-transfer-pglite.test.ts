@@ -32,7 +32,8 @@ const { createEquipment } = await import("@/lib/services/mantencion/equipment")
 type EquipmentInput = import("@/lib/services/mantencion/equipment").EquipmentInput
 const { isFleetStayInvariantError } = await import("@/lib/services/fleet-transfers")
 
-const actor = { userId: "u-incorpora", email: "incorpora@example.test" }
+// Quien incorpora puede trasladar equipos: cambiar la faena de un equipo exige `flota:transfer` (FLO-1).
+const actor = { userId: "u-incorpora", email: "incorpora@example.test", permissions: ["flota:transfer"] }
 const T = "t-camion"
 const B = "b-scania"
 const WS = { arauco: "ws-arauco", cholguan: "ws-cholguan" } as const
@@ -115,6 +116,26 @@ describe("incorporar desde la flota a otra faena", () => {
       .toBe("El equipo llegó a su faena actual hoy: espera a mañana o regístralo con «Trasladar equipos».")
     expect(await vehicle("veh-recien")).toMatchObject({ worksiteId: WS.cholguan })
     expect(await profile("veh-recien")).toBeUndefined()
+    expect(await transfers()).toHaveLength(before)
+  })
+
+  it("sin «flota:transfer» no cambia la faena de un equipo de la flota: rechaza, no deja traslado y sí incorpora en su faena (FLO-1)", async () => {
+    await testDb.insert(schema.fuelVehicles).values({
+      id: "veh-sin-permiso", plate: "BDFG91", code: "KA-304", type: "test-camion", equipmentTypeId: T, worksiteId: WS.cholguan, isActive: true,
+    })
+    const before = (await transfers()).length
+    const sinPermiso = { userId: actor.userId, email: actor.email, permissions: ["mant:equipment:manage"] }
+    const rejected = await createEquipment(sinPermiso, input({ code: "KA-304", plate: "BDFG-91", worksiteId: WS.arauco }))
+    expect(rejected.ok).toBe(false)
+    expect(!rejected.ok && rejected.fieldErrors.worksiteId).toBe("Para cambiar de faena usa «Trasladar equipos».")
+    expect(await transfers()).toHaveLength(before)
+    expect(await stays("veh-sin-permiso")).toHaveLength(1)
+    expect(await vehicle("veh-sin-permiso")).toMatchObject({ worksiteId: WS.cholguan })
+    expect(await profile("veh-sin-permiso")).toBeUndefined()
+
+    // Sin el permiso sigue pudiendo incorporar el equipo en la faena que ya tiene: no es un traslado.
+    const sameWorksite = await createEquipment(sinPermiso, input({ code: "KA-304", plate: "BDFG-91", worksiteId: WS.cholguan }))
+    expect(sameWorksite).toMatchObject({ ok: true, data: { vehicleId: "veh-sin-permiso", incorporated: true } })
     expect(await transfers()).toHaveLength(before)
   })
 

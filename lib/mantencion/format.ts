@@ -32,38 +32,65 @@ export function formatHours(hours: number): string {
   return `${ONE_DECIMAL.format(hours)} h`
 }
 
+/** Miles de tres en tres: «8.100», «1.234.567». Un punto que no cumple esto no es separador de miles. */
+const THOUSANDS_GROUPS = /^\d{1,3}(\.\d{3})+$/
+/** Dígitos de la parte entera que se aceptan al teclear. Más es un error de tecleo; el servidor además rechaza lecturas sobre 99.999.999. */
+const MAX_READING_DIGITS = 9
+
 /**
  * Lectura escrita con separador de miles mientras se tipea. «40312» →
  * `{ value: 40312, text: "40.312", stored: "40312" }`.
  *
- * La coma es el separador decimal (la columna admite un decimal: 5400,5 h) y el punto
- * es de miles —así sale el texto formateado que el campo vuelve a recibir al escribir—,
- * salvo un punto seguido de UN solo dígito («1234.5»), que es decimal. Se descartan las
- * letras y lo que sobre; el decimal se corta en un dígito y la parte entera en nueve.
+ * La coma es el separador decimal (la columna admite un decimal: 5400,5 h). El punto es de
+ * miles, de tres en tres, como sale el texto formateado que el campo vuelve a recibir al
+ * escribir («8.100», «1.234.567»). Un punto seguido de uno o dos dígitos es decimal
+ * («1234.5», y «1234.50» = 1234,5). Se descartan las letras y lo que sobre; el decimal se
+ * corta en un dígito.
+ *
+ * Lo que no se puede leer sin adivinar —un punto de miles mal agrupado («5.4005»), más de
+ * nueve dígitos, o coma y punto mezclados («1,234.5»)— devuelve `value: null` con
+ * `invalid: true`, y `text`/`stored` con lo tecleado. Antes se truncaba en silencio (EQ-5).
+ *
  * `stored` es lo que se guarda en el borrador: sin miles y con la coma pendiente
  * («5400,») para poder seguir escribiendo el decimal.
  */
-export function parseReadingInput(raw: string): { value: number | null; text: string; stored: string } {
+export function parseReadingInput(raw: string): { value: number | null; text: string; stored: string; invalid?: true } {
   const cleaned = raw.replace(/[^\d.,]/g, "")
   if (!/\d/.test(cleaned)) return { value: null, text: "", stored: "" }
+  // Lo que no se puede leer sin adivinar se marca, y no se trunca ni se corrige en silencio (EQ-5). `text` y
+  // `stored` conservan lo tecleado para que quien escribe lo vea y lo corrija.
+  const invalid = { value: null, text: cleaned, stored: cleaned, invalid: true as const }
 
   let integerPart: string
   let fraction: string | null = null
-  const comma = cleaned.lastIndexOf(",")
-  const dots = cleaned.split(".").length - 1
-  const lastDot = cleaned.lastIndexOf(".")
-  if (comma >= 0) {
-    integerPart = cleaned.slice(0, comma)
-    fraction = cleaned.slice(comma + 1).replace(/\D/g, "")
-  } else if (dots === 1 && cleaned.length - lastDot - 1 <= 1) {
-    // «1234.5» o «1234.» (punto recién escrito): decimal. El texto formateado nunca termina en punto.
-    integerPart = cleaned.slice(0, lastDot)
-    fraction = cleaned.slice(lastDot + 1)
+  const commas = cleaned.split(",").length - 1
+  if (commas > 1) return invalid
+  if (commas === 1) {
+    const [before = "", after = ""] = cleaned.split(",")
+    // Con coma decimal, la parte entera sólo puede llevar puntos de miles bien agrupados, y lo de después es sólo dígitos.
+    if (after.includes(".") || (before.includes(".") && !THOUSANDS_GROUPS.test(before))) return invalid
+    integerPart = before
+    fraction = after.replace(/\D/g, "")
   } else {
-    integerPart = cleaned
+    const dots = cleaned.split(".").length - 1
+    const digitsAfterLastDot = cleaned.length - cleaned.lastIndexOf(".") - 1
+    if (dots === 0) {
+      integerPart = cleaned
+    } else if (dots === 1 && digitsAfterLastDot <= 2) {
+      // «1234.5», «1234.50» (= 1234,5) o «1234.» (punto recién escrito): decimal. El texto formateado nunca termina en punto.
+      const [before = "", after = ""] = cleaned.split(".")
+      integerPart = before
+      fraction = after
+    } else if (THOUSANDS_GROUPS.test(cleaned)) {
+      // «8.100», «1.234.567»: miles de tres en tres.
+      integerPart = cleaned
+    } else {
+      // «5.4005», «1234.567», «1.2.3»: el punto no agrupa de tres en tres ni es un decimal.
+      return invalid
+    }
   }
-  const digits = integerPart.replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 9)
-  if (!digits && fraction === null) return { value: null, text: "", stored: "" }
+  const digits = integerPart.replace(/\D/g, "").replace(/^0+(?=\d)/, "")
+  if (digits.length > MAX_READING_DIGITS) return invalid
   const whole = Number(digits || "0")
   const decimal = fraction === null ? null : fraction.slice(0, 1)
   const value = decimal ? Number(`${whole}.${decimal}`) : whole

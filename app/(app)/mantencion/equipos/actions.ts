@@ -31,9 +31,17 @@ import { FUEL_VEHICLE_CODE_UNIQUE, duplicateEquipmentCodeMessage } from "@/lib/s
 
 const PATH = "/mantencion/equipos"
 
-/** Quien actúa y las faenas cuyos equipos puede escribir. */
+/**
+ * Quien actúa, las faenas cuyos equipos puede escribir y sus permisos: el servicio exige `flota:transfer` para
+ * cambiar la faena de un equipo de la flota (FLO-1), así que los permisos viajan con el actor, de la sesión.
+ */
 function equipmentActor(session: Session) {
-  return { userId: session.user.id, email: session.user.email ?? null, scope: equipmentScope(viewerFromSession(session)) }
+  return {
+    userId: session.user.id,
+    email: session.user.email ?? null,
+    scope: equipmentScope(viewerFromSession(session)),
+    permissions: session.user.permissions ?? [],
+  }
 }
 
 /** Después de un cambio de equipos se refrescan la lista, la ficha, el panel y las pautas (cuentan equipos). */

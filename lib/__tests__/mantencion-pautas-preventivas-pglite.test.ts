@@ -32,6 +32,7 @@ const { ITEMS_MAQUINARIA } = await import("@/lib/services/mantencion/pautas-prev
 const { ITEMS_CAMIONES } = await import("@/lib/services/mantencion/pautas-preventivas/items-camiones")
 const { createRecord } = await import("@/lib/services/mantencion/records-create")
 const { assignEquipment } = await import("@/lib/services/mantencion/schedule-assign")
+const { applyReassignment } = await import("@/lib/services/mantencion/pautas-preventivas/reassign")
 const { loadFleet } = await import("@/lib/services/mantencion/fleet")
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 
@@ -245,5 +246,34 @@ describe("flujo del mecánico con las pautas cíclicas", () => {
     expect(await statusOf("v-pc")).toMatchObject({ nextReading: 600, nextIntervalValue: 600 })
     await sign({ vehicleId: "v-pc", scheduleName: C, items: ITEMS_CAMIONES, reading: 900, intervalValue: 900, workDate: daysAgo(10) })
     expect(await statusOf("v-pc")).toMatchObject({ nextReading: 1200, nextIntervalValue: 300 })
+  })
+})
+
+describe("reasignación de pautas preventivas: una sola transacción (EQ-7)", () => {
+  it("si falla al aplicar un grupo, ningún equipo queda con la pauta nueva, ni siquiera los del grupo anterior", async () => {
+    await seedPreventivePautas(testDb)
+    // Maquinaria (h) va primero en el plan; un camión medido en km va después y es el que falla a propósito.
+    await testDb.insert(schema.fuelEquipmentTypes).values({
+      id: "fet-rea-camion", slug: "rea-camion", name: "Camión (reasignación)", category: "truck",
+      defaultMeterType: "odometer", defaultPerformanceUnit: "km_per_liter", performanceFamily: "camiones",
+    })
+    await createVehicle("vh-rea-1", "REA-1", { typeId: "fet-test-h", meterType: "hour_meter", unit: "h" })
+    await createVehicle("vh-rea-2", "REA-2", { typeId: "fet-rea-camion", meterType: "odometer", unit: "km" })
+    await pg.exec(`CREATE FUNCTION rea_falla() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.vehicle_id = 'vh-rea-2' THEN RAISE EXCEPTION 'fallo forzado'; END IF; RETURN NEW; END $$;`)
+    await pg.exec(`CREATE TRIGGER rea_falla BEFORE UPDATE ON mant_equipment_profiles FOR EACH ROW EXECUTE FUNCTION rea_falla();`)
+    try {
+      // drizzle envuelve el error de la base: el motivo está en la cadena de `cause`.
+      const error = await applyReassignment(testDb, `${IDS.jefe}@chome.test`).then(() => null, (failure: unknown) => failure)
+      const chain: string[] = []
+      for (let current: unknown = error; current; current = (current as { cause?: unknown }).cause) {
+        chain.push(String((current as { message?: unknown }).message ?? current))
+      }
+      expect(chain.join(" | ")).toContain("fallo forzado")
+    } finally {
+      await pg.exec(`DROP TRIGGER rea_falla ON mant_equipment_profiles; DROP FUNCTION rea_falla();`)
+    }
+    const [primero] = await testDb.select().from(schema.mantEquipmentProfiles).where(eq(schema.mantEquipmentProfiles.vehicleId, "vh-rea-1"))
+    expect(primero).toMatchObject({ scheduleId: null })
   })
 })

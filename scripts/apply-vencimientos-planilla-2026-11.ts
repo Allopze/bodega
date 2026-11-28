@@ -10,7 +10,8 @@
  * manual que hasta hoy se llevaba fuera de Chome, y que esta carga deja de
  * necesitar (decisiones del usuario, 2026-11-05):
  *
- * - **La planilla manda** en faena, código interno y fechas de los equipos.
+ * - **La planilla manda** en código interno y fechas de los equipos. La faena de un equipo existente no la cambia
+ *   este script (EQ-6): sólo cambia con «Trasladar equipos».
  * - **Carros y bateas entran a Flota**, como tipos de equipo propios (categoría
  *   `other`, sin medidor), de modo que quedan fuera de rendimiento, anomalías y
  *   mantención, que filtran por medidor.
@@ -69,7 +70,6 @@ import {
   workerPositions, workers, worksites,
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
-import { moveProviderMappingsWithVehicleTx } from "@/lib/combustibles/provider-mappings"
 import { fuelEquipmentTypeSchema, fuelEquipmentTypeSlug } from "@/lib/combustibles/validation"
 import {
   formatExcelDateUTC, isExcelErrorText, normalizeCellValue, normalizePlate, parseSheetDate, plateMatchKey,
@@ -796,35 +796,28 @@ async function createVehicle(
   ctx.report({ item: m.plate, action, result: "aplicado", detail: `tipo ${type.name}${details ? "" : "; sin marca, modelo ni año"}` })
 }
 
-/** Cambio de faena por el mismo camino que la edición: el vehículo, sus asignaciones de proveedor y la auditoría, juntos. */
+/**
+ * La faena de un equipo existente NO la cambia este script (EQ-6, AGENTS.md): sólo cambia con `transferVehiclesTx`
+ * («Trasladar equipos»), que cierra y abre la estadía, mueve las asignaciones de proveedor y deja folio y auditoría.
+ * Una faena distinta en la planilla se informa y el equipo queda como está; el código y las fechas sí se aplican.
+ */
 async function moveVehicle(ctx: Ctx, m: MachineRow, existing: VehicleRow, worksite: { id: string; name: string }) {
   const action = `faena «${worksite.name}»`
-  const result = await db.transaction(async (tx) => {
-    const [current] = await tx.select({ id: fuelVehicles.id, worksiteId: fuelVehicles.worksiteId }).from(fuelVehicles).where(eq(fuelVehicles.id, existing.id))
-    if (!current) return { kind: "missing" as const }
-    if (current.worksiteId === worksite.id) return { kind: "same" as const }
-    const fromName = ctx.worksiteNameById.get(current.worksiteId) ?? current.worksiteId
-    if (!ctx.apply) return { kind: "dry" as const, fromName }
-    await tx.update(fuelVehicles).set({ worksiteId: worksite.id, updatedAt: new Date().toISOString() }).where(eq(fuelVehicles.id, existing.id))
-    const mappings = await moveProviderMappingsWithVehicleTx(tx, { vehicleId: existing.id, worksiteId: worksite.id, actorUserId: ctx.actor.userId, actorEmail: ctx.actor.email })
-    await recordAudit({
-      userId: ctx.actor.userId,
-      userEmail: ctx.actor.email,
-      action: "update",
-      entityType: "fuel_vehicle",
-      entityId: existing.id,
-      entityCode: existing.plate,
-      oldState: { worksiteId: current.worksiteId, worksite: fromName },
-      newState: { worksiteId: worksite.id, worksite: worksite.name },
-      reason: `${REASON}: la planilla manda en la faena`,
-      worksiteId: worksite.id,
-    }, tx)
-    return { kind: "moved" as const, fromName, mappings }
-  })
-  if (result.kind === "missing") ctx.report({ item: m.plate, action, result: "omitido", detail: "el equipo desapareció mientras se aplicaba" })
-  else if (result.kind === "same") ctx.report({ item: m.plate, action, result: "ya estaba" })
-  else if (result.kind === "dry") ctx.report({ item: m.plate, action, result: "dry-run", detail: `de «${result.fromName}»` })
-  else ctx.report({ item: m.plate, action, result: "aplicado", detail: `de «${result.fromName}»${result.mappings > 0 ? `; ${result.mappings} asignación(es) de proveedor` : ""}` })
+  const [current] = await db.select({ id: fuelVehicles.id, worksiteId: fuelVehicles.worksiteId }).from(fuelVehicles).where(eq(fuelVehicles.id, existing.id))
+  if (!current) {
+    ctx.report({ item: m.plate, action, result: "omitido", detail: "el equipo desapareció mientras se aplicaba" })
+    return
+  }
+  if (current.worksiteId === worksite.id) {
+    ctx.report({ item: m.plate, action, result: "ya estaba" })
+    return
+  }
+  const fromName = ctx.worksiteNameById.get(current.worksiteId) ?? current.worksiteId
+  if (!ctx.apply) {
+    ctx.report({ item: m.plate, action, result: "dry-run", detail: `de «${fromName}»` })
+    return
+  }
+  ctx.report({ item: m.plate, action, result: "omitido", detail: `de «${fromName}»: la faena sólo cambia con «Trasladar equipos»; este script no la mueve` })
 }
 
 /** El código de la planilla manda si es válido; una celda vacía nunca borra el que ya tiene el equipo. */
