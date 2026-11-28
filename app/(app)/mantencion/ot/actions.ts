@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
-import { guardAnyPermission } from "@/lib/auth/can"
+import { guardAnyPermission, guardPermission } from "@/lib/auth/can"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { parseZ } from "@/lib/actions/parse-z"
 import { civilDate } from "@/lib/validation/dates"
@@ -73,10 +73,15 @@ const exportFiltersSchema = z.object({
   partsPending: z.boolean().optional(),
 })
 
-/** Excel con los mismos filtros de la lista. Mismo contrato que `ExportButton` (base64). */
+/**
+ * Excel con los mismos filtros de la lista. Mismo contrato que `ExportButton` (base64). Exportar exige además
+ * `mant:export` (OT-12): ver OT no basta, como en el resto de los Excel de Mantención.
+ */
 export async function exportWorkOrdersAction(filters: Omit<WorkOrderListFilters, "page" | "pageSize">): Promise<ExportActionResult> {
   const guard = await guardAnyPermission(["mant:ot:view_worksite", "mant:ot:view_all", "mant:ot:execute"], PATH)
   if (guard.error) return guard.error
+  const exportGuard = await guardPermission("mant:export", PATH)
+  if (exportGuard.error) return exportGuard.error
   const parsed = exportFiltersSchema.safeParse(filters)
   if (!parsed.success) return { ok: false, message: "Los filtros de la exportación no son válidos." }
   try {

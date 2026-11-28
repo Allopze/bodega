@@ -297,7 +297,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     expect(dialog.getByRole("combobox", { name: /Tipo de acción/ }).textContent).toContain("Correctiva")
     expect((dialog.getByRole("checkbox", { name: "Mecánica" }) as HTMLInputElement).checked).toBe(true)
     // La OT todavía no sale de taller: no hay horas hombre que corregir.
-    expect(dialog.queryByRole("spinbutton", { name: /Horas hombre/ })).toBeNull()
+    expect(dialog.queryByRole("textbox", { name: /Horas hombre/ })).toBeNull()
     const submit = dialog.getByRole("button", { name: "Guardar corrección" }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
     fireEvent.click(dialog.getByRole("checkbox", { name: "Soldadura" }))
@@ -324,7 +324,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     openMenu()
     fireEvent.click(screen.getByRole("menuitem", { name: "Corregir tipo de acción" }))
     const dialog = within(await screen.findByRole("dialog"))
-    const hours = dialog.getByRole("spinbutton", { name: /Horas hombre/ }) as HTMLInputElement
+    const hours = dialog.getByRole("textbox", { name: /Horas hombre/ }) as HTMLInputElement
     expect(hours.value).toBe("8")
     fireEvent.change(hours, { target: { value: "2.5" } })
     fireEvent.change(dialog.getByRole("textbox", { name: /Motivo de la corrección/ }), { target: { value: "Se digitó 8 en vez de 2,5" } })
@@ -675,7 +675,7 @@ describe("OtActions: terminar con trabajo realizado y horas hombre", () => {
     actions.finishWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "trabajo_terminado" } })
     const dialog = await openFinish()
     fireEvent.change(dialog.getByRole("textbox", { name: /Trabajo realizado/ }), { target: { value: "  Cambio de manguera  " } })
-    fireEvent.change(dialog.getByRole("spinbutton", { name: /Horas hombre/ }), { target: { value: "6.5" } })
+    fireEvent.change(dialog.getByRole("textbox", { name: /Horas hombre/ }), { target: { value: "6.5" } })
     fireEvent.click(dialog.getByRole("button", { name: "Registrar salida" }))
     await waitFor(() => expect(actions.finishWorkOrderAction).toHaveBeenCalledWith(expect.objectContaining({
       workOrderId: "ot-1", expectedVersion: 4, workPerformed: "Cambio de manguera", laborHours: 6.5,
@@ -691,7 +691,7 @@ describe("OtActions: terminar con trabajo realizado y horas hombre", () => {
     fireEvent.click(screen.getByRole("button", { name: "Registrar salida" }))
     const dialog = within(await screen.findByRole("dialog"))
     expect((dialog.getByRole("textbox", { name: /Trabajo realizado/ }) as HTMLTextAreaElement).value).toBe("Se cambió la manguera")
-    expect((dialog.getByRole("spinbutton", { name: /Horas hombre/ }) as HTMLInputElement).value).toBe("8")
+    expect((dialog.getByRole("textbox", { name: /Horas hombre/ }) as HTMLInputElement).value).toBe("8")
     // Sin tocarlos, reenvía lo guardado.
     fireEvent.click(dialog.getByRole("button", { name: "Registrar salida" }))
     await waitFor(() => expect(actions.finishWorkOrderAction).toHaveBeenCalledWith(expect.objectContaining({ workPerformed: "Se cambió la manguera", laborHours: 8 })))
@@ -704,12 +704,27 @@ describe("OtActions: terminar con trabajo realizado y horas hombre", () => {
     await waitFor(() => expect(actions.finishWorkOrderAction).toHaveBeenCalledWith(expect.objectContaining({ workPerformed: null, laborHours: null })))
   })
 
-  it("horas negativas o sobre el tope no se envían", async () => {
+  it("horas negativas, sobre el tope o con tres decimales no se envían", async () => {
     const dialog = await openFinish()
-    fireEvent.change(dialog.getByRole("spinbutton", { name: /Horas hombre/ }), { target: { value: "-2" } })
+    const hours = dialog.getByRole("textbox", { name: /Horas hombre/ })
+    fireEvent.change(hours, { target: { value: "-2" } })
+    fireEvent.click(dialog.getByRole("button", { name: "Registrar salida" }))
+    expect(await dialog.findByText(/Indica las horas como número/)).toBeTruthy()
+    fireEvent.change(hours, { target: { value: "10.001" } })
     fireEvent.click(dialog.getByRole("button", { name: "Registrar salida" }))
     expect(await dialog.findByText(/horas entre 0 y 10\.000/)).toBeTruthy()
+    fireEvent.change(hours, { target: { value: "2,555" } })
+    fireEvent.click(dialog.getByRole("button", { name: "Registrar salida" }))
+    expect(await dialog.findByText(/como máximo dos decimales/)).toBeTruthy()
     expect(actions.finishWorkOrderAction).not.toHaveBeenCalled()
+  })
+
+  it("OT-8: «1.250» son 1250 horas, no 1,25: el punto de miles no se lee como decimal", async () => {
+    actions.finishWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "trabajo_terminado" } })
+    const dialog = await openFinish()
+    fireEvent.change(dialog.getByRole("textbox", { name: /Horas hombre/ }), { target: { value: "1.250" } })
+    fireEvent.click(dialog.getByRole("button", { name: "Registrar salida" }))
+    await waitFor(() => expect(actions.finishWorkOrderAction).toHaveBeenCalledWith(expect.objectContaining({ laborHours: 1250 })))
   })
 })
 

@@ -61,6 +61,15 @@ export const OT_ITEM_MAX_PER_KIND = 12
 /** Tope de las horas hombre de una OT (Trinorma R4): un error de tipeo, no un trabajo real, pasa de esto. */
 export const OT_LABOR_HOURS_MAX = 10_000
 
+/**
+ * ¿`value` cabe en `decimals` decimales? La base guarda `numeric(8,2)` (horas hombre): un valor con más decimales
+ * se redondearía en silencio y el evento guardaría otro número (OT-9). Se rechaza, no se redondea.
+ */
+export function hasAtMostDecimals(value: number, decimals: number): boolean {
+  const factor = 10 ** decimals
+  return Math.abs(value * factor - Math.round(value * factor)) < 1e-6
+}
+
 export const OT_ITEM_ORIGINS = ["solicitud", "taller"] as const
 export type OtItemOrigin = (typeof OT_ITEM_ORIGINS)[number]
 export type OtItemDone = "si" | "no"

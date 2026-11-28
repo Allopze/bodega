@@ -16,8 +16,9 @@ import { viewerFromSession } from "../access"
 import { ACTION_TYPE_LABELS, SPECIALTY_LABELS, workOrderActionType } from "@/lib/mantencion/action-type"
 // Los rótulos de evento salen de la misma tabla que la ficha de la OT (OT4-9): una sola fuente para las dos.
 import { otEventLabel } from "@/components/mantencion/jefatura/ot/ot-labels"
-import { daysStopped, specialtiesOf, workOrdersWhere, type WorkOrderListFilters } from "./query"
+import { daysStoppedOf, specialtiesOf, workOrdersWhere, type WorkOrderListFilters } from "./query"
 import { loadWorkOrderPartsRows } from "./export-parts"
+import { loadWorkshopEvents } from "./workshop-time"
 
 /**
  * Libro «Órdenes de trabajo»: la hoja principal (una fila por OT), «Ítems»,
@@ -73,6 +74,8 @@ export async function exportWorkOrders(input: {
       .orderBy(asc(mantWorkOrderEvents.workOrderId), asc(mantWorkOrderEvents.createdAt)),
     loadWorkOrderPartsRows(ids),
   ])
+  // Días en taller por tramos (OT-2): un rechazo no cuenta el tiempo que el equipo estuvo operando.
+  const spellEvents = await loadWorkshopEvents(ids)
   // Las filas de repuestos salen en el mismo orden de OT que la hoja principal.
   const otOrder = new Map(ids.map((id, index) => [id, index]))
   partsRows.sort((a, b) => (otOrder.get(a.workOrderId) ?? 0) - (otOrder.get(b.workOrderId) ?? 0) || a.name.localeCompare(b.name, "es"))
@@ -122,7 +125,7 @@ export async function exportWorkOrders(input: {
     ACTION_TYPE_LABELS_EXPORT[workOrderActionType(ot)],
     specialtiesOf(ot.specialties).map((specialty) => SPECIALTY_LABELS[specialty]).join(", "),
     ot.laborHours,
-    daysStopped(ot.workshopEntryAt, ot.workshopExitAt),
+    daysStoppedOf(spellEvents.get(ot.id) ?? [], ot),
     executionWorksiteName ?? "",
     ot.workPerformed ?? "",
   ])

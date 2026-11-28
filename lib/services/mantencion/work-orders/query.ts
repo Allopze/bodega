@@ -24,6 +24,8 @@ import { loadWorkOrderLinkedWork } from "./linked-work"
 import { findAssignableMechanics, findWorksiteMechanics, listAssignableMechanicsWithWorksites, type WorksiteMechanic } from "./mechanics"
 import { isWaitingParts, loadWorkOrderPartsRequests, partsPendingExistsSql } from "./parts-requests"
 import type { WorkOrderDetail, WorkOrderListRow, WorkOrderPartUsed } from "./types"
+import { currentUnitsOf } from "./current-unit"
+import { loadWorkshopEvents, workshopDays, workshopSpells, type WorkshopEventRow, type WorkshopOtFacts } from "./workshop-time"
 
 /**
  * Lectura de las órdenes de trabajo para la lista, el detalle, los filtros y los
@@ -113,15 +115,26 @@ function tabWhere(tab: WorkOrderTab): SQL | undefined {
   return eq(mantWorkOrders.status, tab)
 }
 
-function daysInWorkshop(row: { status: string; workshopEntryAt: string | null; workshopExitAt: string | null }, today: string): number | null {
-  if (!row.workshopEntryAt) return null
-  const entryDay = todayInChile(row.workshopEntryAt)
-  if (row.workshopExitAt) return Math.max(0, daysBetween(entryDay, todayInChile(row.workshopExitAt)))
-  if (row.status === "en_ejecucion") return Math.max(0, daysBetween(entryDay, today))
-  return null
+/**
+ * Días en taller de la lista: la suma de los tramos (OT-2). Una OT en taller cuenta hasta hoy; `null` si nunca entró.
+ */
+function daysInWorkshop(row: WorkshopOtFacts, events: readonly WorkshopEventRow[], today: string): number | null {
+  return workshopDays(workshopSpells(events, row), today)
 }
 
-/** Días calendario (Chile) entre el ingreso y la salida de taller; null si falta alguno. Lo comparten el detalle, el PDF y el Excel. */
+/**
+ * Días calendario (Chile) que la OT estuvo en taller, sumando sus tramos; `null` si todavía está en taller o nunca
+ * entró. Lo comparten el detalle, el PDF y el Excel. Antes era ingreso → salida con las columnas, y un rechazo lo
+ * inflaba con el tiempo operando (OT-2).
+ */
+export function daysStoppedOf(events: readonly WorkshopEventRow[], row: WorkshopOtFacts): number | null {
+  const spells = workshopSpells(events, row)
+  const last = spells.at(-1)
+  if (!last || last.endAt === null) return null
+  return workshopDays(spells)
+}
+
+/** Días calendario (Chile) entre el ingreso y la salida de taller; null si falta alguno. Un solo tramo: sin rechazos. */
 export function daysStopped(entryAt: string | null, exitAt: string | null): number | null {
   if (!entryAt || !exitAt) return null
   return Math.max(0, daysBetween(todayInChile(entryAt), todayInChile(exitAt)))
@@ -140,7 +153,7 @@ type ListSource = {
   workshopExitAt: string | null; rejectionCount: number; waitingParts: boolean; createdAt: string
 }
 
-function toListRow(row: ListSource, today: string): WorkOrderListRow {
+function toListRow(row: ListSource, today: string, events: readonly WorkshopEventRow[] = []): WorkOrderListRow {
   return {
     id: row.id,
     folio: row.folio,
@@ -163,7 +176,7 @@ function toListRow(row: ListSource, today: string): WorkOrderListRow {
     estimatedDeliveryDate: row.estimatedDeliveryDate,
     workshopExitAt: isoOrNull(row.workshopExitAt),
     estimateOverdue: row.status === "en_ejecucion" && !!row.estimatedDeliveryDate && row.estimatedDeliveryDate < today,
-    daysInWorkshop: daysInWorkshop(row, today),
+    daysInWorkshop: daysInWorkshop(row, events, today),
     rejectionCount: row.rejectionCount,
     waitingParts: row.waitingParts,
     createdAt: iso(row.createdAt),
@@ -240,7 +253,8 @@ export async function listWorkOrders(viewer: MantViewer, filters: WorkOrderListF
   if (rows.length === 0 && page > 1 && counts[filters.tab] > 0) {
     rows = await pageRows(Math.ceil(counts[filters.tab] / pageSize))
   }
-  return { rows: rows.map((row) => toListRow(row, today)), total: counts[filters.tab], counts }
+  const spellEvents = await loadWorkshopEvents(rows.map((row) => row.id))
+  return { rows: rows.map((row) => toListRow(row, today, spellEvents.get(row.id))), total: counts[filters.tab], counts }
 }
 
 /**
@@ -399,7 +413,7 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
   const today = todayInChile()
   const list = toListRow({
     ...ot, worksiteName: head.worksiteName, equipmentWorksiteId: head.equipmentWorksiteId, equipmentWorksiteName: head.equipmentWorksiteName, assignedToName: nameOf(ot.assignedToUserId), waitingParts: isWaitingParts(status, partsRequests),
-  }, today)
+  }, today, eventRows)
   // Un registro anulado quedó sin efecto: lo que declaró usar no cuenta.
   const partsUsed: WorkOrderPartUsed[] = linkedWork
     .filter((record) => !record.voided)
@@ -412,7 +426,8 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
   return {
     ...list,
     version: ot.version,
-    unit: ot.equipmentSnapshot.unit,
+    // La unidad VIGENTE del equipo decide la lectura que pide la OT; el snapshot sólo si el equipo ya no tiene unidad (OT-15).
+    unit: (await currentUnitsOf([ot.vehicleId])).get(ot.vehicleId) ?? ot.equipmentSnapshot.unit,
     repairDescription: ot.repairDescription,
     observations: ot.observations,
     actionType: isActionType(ot.actionType) ? ot.actionType : null,
@@ -422,7 +437,7 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
     executionWorksiteId: ot.executionWorksiteId,
     executionWorksiteName: head.executionWorksiteName ?? null,
     workPerformed: ot.workPerformed,
-    daysStopped: daysStopped(ot.workshopEntryAt, ot.workshopExitAt),
+    daysStopped: daysStoppedOf(eventRows, ot),
     requestedByUserId: ot.requestedByUserId,
     requestedByName: nameOf(ot.requestedByUserId) ?? ot.requesterName,
     assignedByName: nameOf(ot.assignedByUserId),
