@@ -92,9 +92,11 @@ async function dispatch(op: WorkOrderOpPayload, actor: WorkOrderActor): Promise<
     case "estimate":
       return changeWorkOrderEstimate(actor, { ...base, estimatedDeliveryDate: op.estimatedDeliveryDate, reason: op.reason })
     case "items":
-      return markWorkOrderItems(actor, { ...base, marks: op.marks, added: op.added })
+      // La hora de la operación decide APP-4: una marca de la jefatura posterior a ella gana.
+      return markWorkOrderItems(actor, { ...base, marks: op.marks, added: op.added, opCreatedAt: op.createdAt })
     case "finish":
-      return finishWorkOrder(actor, { ...base, exitAt: op.exitAt, note: op.note })
+      // OT-7: las horas hombre son opcionales en el teléfono; las apps anteriores no las mandan.
+      return finishWorkOrder(actor, { ...base, exitAt: op.exitAt, note: op.note, laborHours: op.laborHours ?? null })
   }
 }
 

@@ -1,9 +1,10 @@
 import { z } from "zod"
 import { civilDate } from "@/lib/validation/dates"
 import { REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
+import { todayInChile } from "@/lib/utils"
 import { workOrderEntrySchema } from "./contracts"
 import { ACTION_TYPES, SPECIALTIES } from "./action-type"
-import { OT_ITEM_MAX_PER_KIND, OT_LABOR_HOURS_MAX } from "./work-order-states"
+import { hasAtMostDecimals, OT_ITEM_MAX_PER_KIND, OT_LABOR_HOURS_MAX } from "./work-order-states"
 
 /**
  * Esquemas de las acciones web de la OT (jefatura y administración de
@@ -36,15 +37,18 @@ const classificationFields = {
   executionWorksiteId: id.nullable().optional(),
 }
 
+/** Horas hombre: `numeric(8,2)` en la base; más decimales se rechazan y no se redondean (OT-9). */
 const laborHours = z.number({ error: "Indica las horas hombre como número." })
   .min(0, "Las horas hombre no pueden ser negativas.")
   .max(OT_LABOR_HOURS_MAX, `Las horas hombre no pueden pasar de ${OT_LABOR_HOURS_MAX.toLocaleString("es-CL")}.`)
+  .refine((value) => hasAtMostDecimals(value, 2), "Usa como máximo dos decimales en las horas hombre.")
 
 const requestFields = {
   ...classificationFields,
   repair: z.boolean(),
   maintenance: z.boolean(),
-  requestDate: isoDate,
+  // OT-11: una solicitud no se puede fechar en el futuro (la fecha es civil, en hora de Chile).
+  requestDate: isoDate.refine((value) => value <= todayInChile(), "La fecha de la solicitud no puede ser futura."),
   requesterName: z.string().trim().min(2, "Indica quién solicita.").max(120),
   repairDescription: z.string().trim().max(2000).nullable(),
   observations: z.string().trim().max(2000).nullable(),
@@ -112,7 +116,16 @@ export type ReclassifyWorkOrderInput = z.infer<typeof reclassifyWorkOrderSchema>
 export const assignWorkOrderSchema = z.object({ workOrderId: id, expectedVersion, assignedToUserId: id })
 export const unassignWorkOrderSchema = z.object({ workOrderId: id, expectedVersion })
 
-export const startWorkOrderSchema = z.object({ workOrderId: id, expectedVersion, entry: workOrderEntrySchema })
+/**
+ * Ingreso a taller desde la web. `readingJumpConfirmed`: la jefatura confirmó «Sí, está bien» al salto de lectura
+ * (EQ-2). Va fuera de `entry` porque `workOrderEntrySchema` es el contrato del teléfono, que hoy no lo envía.
+ */
+export const startWorkOrderSchema = z.object({
+  workOrderId: id,
+  expectedVersion,
+  entry: workOrderEntrySchema,
+  readingJumpConfirmed: z.boolean().optional(),
+})
 export const updateWorkOrderEntrySchema = startWorkOrderSchema
 
 export const changeWorkOrderEstimateSchema = z.object({

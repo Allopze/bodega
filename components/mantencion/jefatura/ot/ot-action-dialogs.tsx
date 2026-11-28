@@ -21,7 +21,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { useOperation, type OperationResult } from "@/lib/hooks/use-operation"
 import { ACTION_TYPES, ACTION_TYPE_LABELS, SPECIALTIES, SPECIALTY_LABELS, type ActionType, type Specialty } from "@/lib/mantencion/action-type"
 import { parseReadingInput } from "@/lib/mantencion/format"
-import { OT_ITEM_KIND_LABELS, OT_ITEM_MAX_PER_KIND, OT_LABOR_HOURS_MAX, type OtItemKind } from "@/lib/mantencion/work-order-states"
+import { parseLocaleNumber } from "@/lib/mantencion/normalize"
+import {
+  hasAtMostDecimals, OT_ITEM_KIND_LABELS, OT_ITEM_MAX_PER_KIND, OT_LABOR_HOURS_MAX, type OtItemKind,
+} from "@/lib/mantencion/work-order-states"
 import type { MantUnit } from "@/lib/mantencion/types"
 import type { WorkOrderDetail, WorkOrderItemDetail } from "@/lib/services/mantencion/work-orders/types"
 import { toast } from "@/lib/toast"
@@ -59,6 +62,25 @@ function isoToChileLocal(iso: string): string {
  * un toast, cierra y refresca la página con la versión nueva. Si otra sesión se
  * adelantó, además se refresca para que el reenvío lleve la versión vigente.
  */
+/**
+ * Horas hombre tecleadas (OT-8): el mismo parser numérico de la app. «1.250» son 1250 horas y «1,5» son 1,5; lo
+ * ambiguo no se adivina. `null` = vacío, `"invalid"` = no se entiende.
+ */
+function parseLaborHours(text: string): number | null | "invalid" {
+  return parseLocaleNumber(text.trim())
+}
+
+/** Dentro del tope de la columna y con como máximo dos decimales (`numeric(8,2)`, OT-9). */
+function laborHoursInRange(value: number): boolean {
+  return value >= 0 && value <= OT_LABOR_HOURS_MAX && hasAtMostDecimals(value, 2)
+}
+
+function laborHoursMessage(value: number | null | "invalid"): string {
+  if (value === "invalid") return "Indica las horas como número, por ejemplo 8 o 1,5."
+  if (value !== null && value > OT_LABOR_HOURS_MAX) return `Indica horas entre 0 y ${OT_LABOR_HOURS_MAX.toLocaleString("es-CL")}.`
+  return "Usa como máximo dos decimales en las horas hombre."
+}
+
 function useOtAction(onDone: () => void) {
   const router = useRouter()
   const operation = useOperation()
@@ -192,6 +214,8 @@ export function EntryDialog({
         hourmeter: unit === "km" ? null : reading,
         estimatedDeliveryDate: estimate,
       },
+      // EQ-2: el servidor exige la confirmación del salto de lectura; `submit` sólo llega aquí con el salto ya aceptado.
+      readingJumpConfirmed: !!jump,
     }
     op.run(() => (correcting ? updateWorkOrderEntryAction(input) : startWorkOrderAction(input)), correcting ? "Ingreso corregido" : "Ingreso a taller registrado")
   }
@@ -258,8 +282,14 @@ export function EntryDialog({
                   onBlur={() => setReadingTouched(true)}
                 />
               </Field>
-              <Field label="Entrega estimada" htmlFor="ot-entry-estimate" required helper="Se puede cambiar después; cada cambio queda en los movimientos de la orden.">
-                <DatePicker id="ot-entry-estimate" value={estimate} onChange={setEstimate} min={entryAt.slice(0, 10)} ariaLabel="Entrega estimada" />
+              {/* OT-15: al corregir el ingreso el servidor no cambia la fecha: se dice dónde sí se cambia, no «se puede cambiar después». */}
+              <Field
+                label="Entrega estimada"
+                htmlFor="ot-entry-estimate"
+                required
+                helper={correcting ? "Para cambiarla usa «Cambiar fecha estimada»: lleva un motivo y queda en el historial." : "Se puede cambiar después; cada cambio queda en los movimientos de la orden."}
+              >
+                <DatePicker id="ot-entry-estimate" value={estimate} onChange={setEstimate} min={entryAt.slice(0, 10)} disabled={correcting} ariaLabel="Entrega estimada" />
               </Field>
             </div>
             {attempted && jumpPending && result.ok && jump && (
@@ -454,10 +484,10 @@ export function FinishDialog({
   const op = useOtAction(() => onOpenChange(false))
   function submit(event: React.FormEvent) {
     event.preventDefault()
-    const hoursText = laborHours.trim().replace(",", ".")
-    const hours = hoursText === "" ? null : Number(hoursText)
-    if (hours !== null && (!Number.isFinite(hours) || hours < 0 || hours > OT_LABOR_HOURS_MAX)) {
-      setHoursError(`Indica horas entre 0 y ${OT_LABOR_HOURS_MAX.toLocaleString("es-CL")}.`)
+    // OT-8: el mismo parser numérico que el resto de la app («1.250» son 1250 horas, «1,5» son 1,5).
+    const hours = parseLaborHours(laborHours)
+    if (hours === "invalid" || (hours !== null && !laborHoursInRange(hours))) {
+      setHoursError(laborHoursMessage(hours))
       return
     }
     setHoursError(undefined)
@@ -481,7 +511,8 @@ export function FinishDialog({
               <Textarea id="ot-exit-work" value={workPerformed} rows={3} maxLength={4000} onChange={(event) => setWorkPerformed(event.target.value)} />
             </Field>
             <Field label="Horas hombre (opcional)" htmlFor="ot-exit-hours" error={hoursError} helper="Total de horas de trabajo de las personas que intervinieron.">
-              <Input id="ot-exit-hours" type="number" inputMode="decimal" min={0} max={OT_LABOR_HOURS_MAX} step="0.25" value={laborHours} onChange={(event) => setLaborHours(event.target.value)} />
+              {/* Texto y no número: el navegador le quitaría el punto de miles a «1.250» antes de que lo lea el parser (OT-8). */}
+              <Input id="ot-exit-hours" type="text" inputMode="decimal" value={laborHours} onChange={(event) => setLaborHours(event.target.value)} />
             </Field>
             <Field label="Nota (opcional)" htmlFor="ot-exit-note">
               <Textarea id="ot-exit-note" value={note} rows={2} maxLength={1000} onChange={(event) => setNote(event.target.value)} />
@@ -620,8 +651,8 @@ export function ReclassifyDialog({
   const op = useOtAction(() => onOpenChange(false))
 
   const toggleSpecialty = (specialty: Specialty, checked: boolean) => setSpecialties((current) => SPECIALTIES.filter((value) => (value === specialty ? checked : current.includes(value))))
-  const hoursText = laborHours.trim().replace(",", ".")
-  const hours = hoursText === "" ? null : Number(hoursText)
+  // OT-8: mismo parser que el diálogo de salida («1.250» son 1250 horas, «1,5» son 1,5).
+  const hours = parseLaborHours(laborHours)
   const changed = (actionType || null) !== classification.actionType
     || JSON.stringify(specialties) !== JSON.stringify(classification.specialties)
     || (executionWorksiteId || null) !== classification.executionWorksiteId
@@ -629,8 +660,8 @@ export function ReclassifyDialog({
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (classification.hasExit && hours !== null && (!Number.isFinite(hours) || hours < 0 || hours > OT_LABOR_HOURS_MAX)) {
-      setHoursError(`Indica horas entre 0 y ${OT_LABOR_HOURS_MAX.toLocaleString("es-CL")}.`)
+    if (classification.hasExit && hours !== null && (hours === "invalid" || !laborHoursInRange(hours))) {
+      setHoursError(laborHoursMessage(hours))
       return
     }
     setHoursError(undefined)
@@ -640,7 +671,8 @@ export function ReclassifyDialog({
       actionType: actionType || null,
       specialties,
       executionWorksiteId: executionWorksiteId || null,
-      ...(classification.hasExit ? { laborHours: hours } : {}),
+      // «invalid» no llega aquí: lo corta la comprobación de arriba.
+      ...(classification.hasExit ? { laborHours: hours === "invalid" ? null : hours } : {}),
       reason: reason.trim(),
     }), "Tipo de acción corregido")
   }
@@ -693,7 +725,7 @@ export function ReclassifyDialog({
             )}
             {classification.hasExit && (
               <Field label="Horas hombre" htmlFor="ot-reclass-hours" error={hoursError} helper="Total de horas de trabajo de las personas que intervinieron.">
-                <Input id="ot-reclass-hours" type="number" inputMode="decimal" min={0} max={OT_LABOR_HOURS_MAX} step="0.25" value={laborHours} onChange={(event) => setLaborHours(event.target.value)} />
+                <Input id="ot-reclass-hours" type="text" inputMode="decimal" value={laborHours} onChange={(event) => setLaborHours(event.target.value)} />
               </Field>
             )}
             <Field label="Motivo de la corrección" htmlFor="ot-reclass-reason" required helper={`Al menos ${REASON_MIN_LENGTH} caracteres.`}>

@@ -5,12 +5,13 @@ import {
   fleetVehicleDocuments, fuelVehicles, mantRecordCorrectives, mantRecordVoids, mantRecords, mantWorkOrders, mantWorkshopUpdates, users, worksites,
 } from "@/db/schema"
 import { expiryState, type ExpiryState } from "@/lib/expiry"
-import { daysBetween } from "@/lib/mantencion/readings"
 import { workshopState } from "@/lib/mantencion/status"
 import type { MantExecutorKind, MantRecordKind, MantRecordStatus, MantReview, MantUnit } from "@/lib/mantencion/types"
-import { OT_OPEN_STATUSES, type OtStatus } from "@/lib/mantencion/work-order-states"
+import { OT_OPEN_STATUSES, OT_PERMISSIONS, type OtStatus } from "@/lib/mantencion/work-order-states"
 import { todayInChile } from "@/lib/utils"
 import type { MantViewer } from "./access"
+import { workOrderVisibility, workOrderVisibilitySql } from "./work-orders/access"
+import { loadWorkshopEvents, workshopDays, workshopSpells } from "./work-orders/workshop-time"
 
 /**
  * Hoja de vida del equipo: el historial COMPLETO de mantenciones (preventivas y
@@ -237,15 +238,15 @@ export interface LifeWorkOrders {
 }
 
 /**
- * Faenas de OT que el usuario puede ver: `view_all` ve todas; `view_worksite` las
- * suyas (un rol global, todas). Sin ninguno de los dos permisos devuelve `null` y
- * la hoja de vida no muestra la sección. Es el mismo criterio de `otVisibility`
- * del servicio de OT, repetido aquí a propósito: este archivo sólo lee la tabla.
+ * Las OT que el usuario puede ver en la ficha: EXACTAMENTE la regla de la lista de OT (`workOrderVisibilitySql`):
+ * la faena de imputación o la faena ACTUAL del equipo, y las propias. Antes esta hoja usaba sólo la de imputación,
+ * y tras un traslado la ficha y la lista mostraban conjuntos distintos (OT-14). `null` sin ningún permiso de OT: la
+ * sección no se dibuja.
  */
-function workOrderWorksiteScope(viewer: MantViewer): "all" | string[] | null {
-  if (viewer.permissions.includes("mant:ot:view_all")) return "all"
-  if (viewer.permissions.includes("mant:ot:view_worksite")) return viewer.isGlobal ? "all" : [...viewer.worksiteIds]
-  return null
+function workOrderScopeWhere(viewer: MantViewer): SQL | null {
+  const otPermissions = Object.values(OT_PERMISSIONS) as string[]
+  if (!viewer.permissions.some((permission) => otPermissions.includes(permission))) return null
+  return workOrderVisibilitySql(workOrderVisibility(viewer))
 }
 
 /**
@@ -257,21 +258,26 @@ export async function loadOpenWorkOrdersSummary(vehicleId: string, viewer: MantV
   count: number
   latest: { id: string; folio: string; status: OtStatus; daysInWorkshop: number | null } | null
 } | null> {
-  const scope = workOrderWorksiteScope(viewer)
+  const scope = workOrderScopeWhere(viewer)
   if (scope === null) return null
   const where = and(
     eq(mantWorkOrders.vehicleId, vehicleId),
     inArray(mantWorkOrders.status, [...OT_OPEN_STATUSES]),
-    scope === "all" ? undefined : scope.length ? inArray(mantWorkOrders.worksiteId, scope) : sql`false`,
+    scope,
   )
   const [[latest], [count]] = await Promise.all([
-    db.select({ id: mantWorkOrders.id, folio: mantWorkOrders.folio, status: mantWorkOrders.status, workshopEntryAt: mantWorkOrders.workshopEntryAt })
+    db.select({
+      id: mantWorkOrders.id, folio: mantWorkOrders.folio, status: mantWorkOrders.status,
+      workshopEntryAt: mantWorkOrders.workshopEntryAt, workshopExitAt: mantWorkOrders.workshopExitAt,
+    })
       .from(mantWorkOrders)
       .where(where)
       .orderBy(desc(mantWorkOrders.createdAt), asc(mantWorkOrders.id))
       .limit(1),
     db.select({ total: sql<number>`count(*)::int` }).from(mantWorkOrders).where(where),
   ])
+  const events = latest ? await loadWorkshopEvents([latest.id]) : new Map()
+  const today = todayInChile()
   return {
     count: count?.total ?? 0,
     latest: latest
@@ -279,7 +285,7 @@ export async function loadOpenWorkOrdersSummary(vehicleId: string, viewer: MantV
           id: latest.id,
           folio: latest.folio,
           status: latest.status as OtStatus,
-          daysInWorkshop: latest.workshopEntryAt ? Math.max(0, daysBetween(todayInChile(latest.workshopEntryAt), todayInChile())) : null,
+          daysInWorkshop: workshopDays(workshopSpells(events.get(latest.id) ?? [], latest), today),
         }
       : null,
   }
@@ -291,12 +297,12 @@ export async function loadOpenWorkOrdersSummary(vehicleId: string, viewer: MantV
  * el usuario no tiene permiso de OT: la sección no se dibuja.
  */
 export async function loadEquipmentWorkOrders(vehicleId: string, viewer: MantViewer, opts: { limit?: number } = {}): Promise<LifeWorkOrders | null> {
-  const scope = workOrderWorksiteScope(viewer)
+  const scope = workOrderScopeWhere(viewer)
   if (scope === null) return null
   const where = and(
     eq(mantWorkOrders.vehicleId, vehicleId),
     ne(mantWorkOrders.status, "anulada"),
-    scope === "all" ? undefined : scope.length ? inArray(mantWorkOrders.worksiteId, scope) : sql`false`,
+    scope,
   )
   const limit = opts.limit ?? 10
   const [rows, [count]] = await Promise.all([
@@ -312,14 +318,14 @@ export async function loadEquipmentWorkOrders(vehicleId: string, viewer: MantVie
     db.select({ total: sql<number>`count(*)::int` }).from(mantWorkOrders).where(where),
   ])
   const today = todayInChile()
+  const events = await loadWorkshopEvents(rows.map((row) => row.id))
   return {
     total: count?.total ?? rows.length,
     rows: rows.map((row) => ({
       ...row,
       status: row.status as OtStatus,
-      daysInWorkshop: row.workshopEntryAt
-        ? Math.max(0, daysBetween(todayInChile(row.workshopEntryAt), row.workshopExitAt ? todayInChile(row.workshopExitAt) : today))
-        : null,
+      // Días por tramos (OT-2): un rechazo o una reapertura no cuenta el tiempo que el equipo estuvo operando.
+      daysInWorkshop: workshopDays(workshopSpells(events.get(row.id) ?? [], row), today),
     })),
   }
 }

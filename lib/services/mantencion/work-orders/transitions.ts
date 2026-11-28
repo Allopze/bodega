@@ -4,8 +4,10 @@ import { mantDrivers, mantWorkOrderItems, mantWorkOrders, mantWorkshops, worksit
 import { nanoid } from "@/lib/id"
 import { getOperationalSettings } from "@/lib/services/system-settings"
 import type { WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
+import { checkReading } from "@/lib/mantencion/readings"
+import type { MantReading, MantUnit } from "@/lib/mantencion/types"
 import {
-  OT_ITEM_MAX_PER_KIND, OT_LABOR_HOURS_MAX, OT_TRANSITIONS, type OtItemDone, type OtItemKind, type OtTransition,
+  hasAtMostDecimals, OT_ITEM_MAX_PER_KIND, OT_LABOR_HOURS_MAX, OT_TRANSITIONS, type OtItemDone, type OtItemKind, type OtTransition,
 } from "@/lib/mantencion/work-order-states"
 import type { EditWorkOrderInput, ReclassifyWorkOrderInput } from "@/lib/mantencion/work-order-schemas"
 import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
@@ -14,10 +16,14 @@ import {
   canActOnWorkOrder, canEditExecution, canEditRequest, canReclassifyWorkOrder, type AccessCheck,
 } from "./access"
 import { activateWorkOrderCapaEvidence, releaseWorkOrderCapaOnVoid, supersedeWorkOrderCapaEvidence } from "./capa-link"
-import { accessFactsOf, applyChange, assertNotFuture, CLIENT_OP_EVENTS, linkedRecordState, planFor, refuse, runLocked, type LockedResult, type OtRow } from "./core"
+import {
+  accessFactsOf, applyChange, assertNotFuture, CLIENT_OP_EVENTS, FUTURE_TOLERANCE_MS, linkedRecordState, planFor, refuse, runLocked,
+  type LockedContext, type LockedResult, type OtRow,
+} from "./core"
 import { checkClassification, checkRequestFields, itemRows, normalizeItems } from "./create"
 import { releaseWorkOrderAllocationsTx } from "../parts"
 import { rejectOpenLinesOfWorkOrderTx } from "../parts-notes/line-rejection"
+import { loadVehicleHistory } from "../records-create-context"
 import { findAssignableMechanic } from "./mechanics"
 import { markVehicleInWorkshop, markVehicleOutOfWorkshop } from "./vehicle-status"
 import type { WorkOrderActor } from "./types"
@@ -54,6 +60,15 @@ function assertReason(transition: OtTransition, reason: string | null | undefine
     refuse(`Escribe un motivo de al menos ${REASON_MIN_LENGTH} caracteres.`, "invalid", "reason")
   }
   return text
+}
+
+/** Horas hombre: entre 0 y el tope, con como máximo dos decimales (`numeric(8,2)`). Se rechaza, no se redondea (OT-9). */
+function assertLaborHours(value: number | null): void {
+  if (value === null) return
+  if (!Number.isFinite(value) || value < 0 || value > OT_LABOR_HOURS_MAX) {
+    refuse(`Las horas hombre deben estar entre 0 y ${OT_LABOR_HOURS_MAX.toLocaleString("es-CL")}.`, "invalid", "laborHours")
+  }
+  if (!hasAtMostDecimals(value, 2)) refuse("Usa como máximo dos decimales en las horas hombre.", "invalid", "laborHours")
 }
 
 // ── Asignación ──────────────────────────────────────────────────────────────
@@ -117,69 +132,173 @@ interface EntryFields {
   estimatedDeliveryDate: string
 }
 
-/** Valida el INGRESO A TALLER y resuelve los nombres (snapshot) del taller y del operador. */
-async function resolveEntry(tx: Tx, ot: OtRow, entry: WorkOrderEntryPayload): Promise<EntryFields> {
-  const unit = ot.equipmentSnapshot.unit
-  // La lectura que vale es la de la unidad del equipo: km → odómetro, h → horómetro.
-  const reading = unit === "km" ? entry.odometer : entry.hourmeter
-  if (reading === null || reading === undefined) {
-    refuse(unit === "km" ? "Falta el kilometraje de ingreso." : "Faltan las horas del horómetro de ingreso.", "invalid", unit === "km" ? "odometer" : "hourmeter")
+/**
+ * Lo que el INGRESO necesita del equipo, leído bajo su bloqueo. `unit` es la VIGENTE (perfil o tipo): la OT guarda
+ * la unidad sellada al crearla y no manda (OT-15).
+ */
+interface EntryVehicle {
+  vehicleId: string
+  unit: MantUnit
+  initial: MantReading | null
+}
+
+interface EntryOptions {
+  vehicle: EntryVehicle
+  /** El ingreso ya guardado en la OT: al corregir, taller y conductor sólo se revalidan si cambian (OT-4). */
+  previous?: OtRow
+  /**
+   * Salto de lectura: `true` = confirmado en el PC; `false` = sin confirmar, se rechaza; `null` = el canal no puede
+   * confirmarlo (el teléfono: su contrato no tiene el campo), así que se guarda con el salto a la vista.
+   */
+  jumpConfirmed: boolean | null
+  /** Teléfono: una hora adelantada más de la tolerancia se recorta a la del servidor, con constancia (OT-5). */
+  clampFuture: boolean
+}
+
+interface EntryNotes {
+  /** Salto respecto de la última lectura vigente, con su confirmación (`null` = el teléfono no la informa). */
+  readingJump: { delta: number; previous: { value: number; date: string; source: string }; confirmed: boolean | null } | null
+  /** Hora que el teléfono adelantó y el servidor recortó a ahora. */
+  clamped: { field: "entryAt" | "exitAt"; from: string } | null
+}
+
+/** La hora del canal, o la del servidor si el teléfono la adelanta más que la tolerancia (OT-5). Lo web se rechaza. */
+export function instantOrClamp(
+  value: string,
+  field: "entryAt" | "exitAt",
+  clampFuture: boolean,
+  message: string,
+): { at: Date; clamped: EntryNotes["clamped"] } {
+  const at = new Date(value)
+  if (Number.isNaN(at.getTime())) refuse(message, "invalid", field)
+  if (at.getTime() <= Date.now() + FUTURE_TOLERANCE_MS) return { at, clamped: null }
+  if (!clampFuture) refuse(message, "invalid", field)
+  return { at: new Date(), clamped: { field, from: at.toISOString() } }
+}
+
+function entryOptionsOf(actor: WorkOrderActor, ctx: LockedContext, readingJumpConfirmed: boolean | undefined, previous?: OtRow): EntryOptions {
+  const phone = !!actor.deviceId
+  return {
+    vehicle: {
+      vehicleId: ctx.ot.vehicleId,
+      unit: ctx.vehicle?.unit ?? ctx.ot.equipmentSnapshot.unit,
+      initial: ctx.vehicle?.initial ?? null,
+    },
+    previous,
+    // El teléfono no manda la confirmación; la web la exige (`readingJumpConfirmed`).
+    jumpConfirmed: phone ? null : readingJumpConfirmed === true,
+    clampFuture: phone,
   }
-  assertNotFuture(entry.entryAt, "La fecha y hora de ingreso no pueden ser futuras.", "entryAt")
-  if (entry.estimatedDeliveryDate < todayInChile(entry.entryAt)) {
+}
+
+const notesChangeSet = (notes: EntryNotes): Record<string, unknown> => ({
+  ...(notes.readingJump ? { readingJump: notes.readingJump } : {}),
+  ...(notes.clamped ? { clamped: notes.clamped } : {}),
+})
+
+/**
+ * Valida el INGRESO A TALLER y resuelve los nombres (snapshot) del taller y del operador.
+ * La lectura sigue la misma regla que los registros (EQ-2): contra la historia vigente del equipo, no baja de la
+ * última lectura ni pasa la siguiente, y un salto exige confirmación explícita (salvo el teléfono, ver `EntryOptions`).
+ */
+async function resolveEntry(tx: Tx, ot: OtRow, entry: WorkOrderEntryPayload, opts: EntryOptions): Promise<{ fields: EntryFields; notes: EntryNotes }> {
+  const { unit } = opts.vehicle
+  // La lectura que vale es la de la unidad VIGENTE del equipo: km → odómetro, h → horómetro.
+  const reading = unit === "km" ? entry.odometer : entry.hourmeter
+  const readingField = unit === "km" ? "odometer" : "hourmeter"
+  if (reading === null || reading === undefined) {
+    refuse(unit === "km" ? "Falta el kilometraje de ingreso." : "Faltan las horas del horómetro de ingreso.", "invalid", readingField)
+  }
+  const clock = instantOrClamp(entry.entryAt, "entryAt", opts.clampFuture, "La fecha y hora de ingreso no pueden ser futuras.")
+  const entryAt = clock.at
+  if (entry.estimatedDeliveryDate < todayInChile(entryAt)) {
     refuse("La fecha estimada de entrega no puede ser anterior al ingreso.", "invalid", "estimatedDeliveryDate")
   }
 
+  // EQ-2: la lectura de ingreso sigue la regla de los registros (retroceso, salto y confirmación).
+  const history = await loadVehicleHistory(tx, opts.vehicle.vehicleId)
+  const check = checkReading({
+    value: reading, workDate: todayInChile(entryAt), unit, readings: history.readings, initial: opts.vehicle.initial,
+  })
+  if (!check.ok) refuse(check.message, "invalid", readingField)
+  let readingJump: EntryNotes["readingJump"] = null
+  if (check.jump && check.previous) {
+    if (opts.jumpConfirmed === false) refuse(`${check.jump.question} Confírmalo para registrar el ingreso.`, "invalid", readingField)
+    readingJump = {
+      delta: check.jump.delta,
+      previous: { value: check.previous.value, date: check.previous.date, source: check.previous.source },
+      confirmed: opts.jumpConfirmed,
+    }
+  }
+
+  // OT-4: taller y conductor sólo se revalidan si la corrección los cambia; si no, un taller o un conductor ya dado de baja
+  // dejaba corregir la lectura sin poder hacerlo.
+  const previous = opts.previous
   let workshopId: string | null = null
   let workshopName = "Taller interno"
   if (entry.workshopKind === "externo") {
     if (!entry.workshopId) refuse("Elige el taller externo.", "invalid", "workshopId")
-    const [workshop] = await tx
-      .select({ id: mantWorkshops.id, name: mantWorkshops.name })
-      .from(mantWorkshops)
-      .where(and(eq(mantWorkshops.id, entry.workshopId), eq(mantWorkshops.isActive, true)))
-      .limit(1)
-    if (!workshop) refuse("Ese taller ya no está disponible. Actualiza y vuelve a elegirlo.", "invalid", "workshopId")
-    workshopId = workshop.id
-    workshopName = workshop.name
+    if (previous && previous.workshopKind === "externo" && previous.workshopId === entry.workshopId && previous.workshopName) {
+      workshopId = entry.workshopId
+      workshopName = previous.workshopName
+    } else {
+      const [workshop] = await tx
+        .select({ id: mantWorkshops.id, name: mantWorkshops.name })
+        .from(mantWorkshops)
+        .where(and(eq(mantWorkshops.id, entry.workshopId), eq(mantWorkshops.isActive, true)))
+        .limit(1)
+      if (!workshop) refuse("Ese taller ya no está disponible. Actualiza y vuelve a elegirlo.", "invalid", "workshopId")
+      workshopId = workshop.id
+      workshopName = workshop.name
+    }
   }
 
   let operatorName = entry.operatorName?.trim() || null
   if (entry.operatorDriverId) {
-    const [driver] = await tx
-      .select({ name: mantDrivers.name })
-      .from(mantDrivers)
-      .where(and(eq(mantDrivers.id, entry.operatorDriverId), eq(mantDrivers.isActive, true)))
-      .limit(1)
-    if (!driver) refuse("Ese operador ya no está disponible. Actualiza y vuelve a elegirlo.", "invalid", "operatorDriverId")
-    operatorName = driver.name
+    if (previous && previous.operatorDriverId === entry.operatorDriverId) {
+      operatorName = previous.operatorName
+    } else {
+      const [driver] = await tx
+        .select({ name: mantDrivers.name })
+        .from(mantDrivers)
+        .where(and(eq(mantDrivers.id, entry.operatorDriverId), eq(mantDrivers.isActive, true)))
+        .limit(1)
+      if (!driver) refuse("Ese operador ya no está disponible. Actualiza y vuelve a elegirlo.", "invalid", "operatorDriverId")
+      operatorName = driver.name
+    }
   }
 
   return {
-    workshopKind: entry.workshopKind,
-    workshopId,
-    workshopName,
-    workshopManagerName: entry.workshopManagerName?.trim() || null,
-    operatorDriverId: entry.operatorDriverId,
-    operatorName,
-    workshopEntryAt: new Date(entry.entryAt).toISOString(),
-    entryOdometer: unit === "km" ? reading : null,
-    entryHourmeter: unit === "h" ? reading : null,
-    estimatedDeliveryDate: entry.estimatedDeliveryDate,
+    fields: {
+      workshopKind: entry.workshopKind,
+      workshopId,
+      workshopName,
+      workshopManagerName: entry.workshopManagerName?.trim() || null,
+      operatorDriverId: entry.operatorDriverId,
+      operatorName,
+      workshopEntryAt: entryAt.toISOString(),
+      entryOdometer: unit === "km" ? reading : null,
+      entryHourmeter: unit === "h" ? reading : null,
+      estimatedDeliveryDate: entry.estimatedDeliveryDate,
+    },
+    notes: { readingJump, clamped: clock.clamped },
   }
 }
 
 /** «Ingreso a taller»: asignada → en_ejecucion. El equipo pasa a `mantencion` sólo si hoy está `operativo`. */
-export async function startWorkOrder(actor: WorkOrderActor, input: Base & { entry: WorkOrderEntryPayload }): Promise<LockedResult> {
+export async function startWorkOrder(
+  actor: WorkOrderActor,
+  input: Base & { entry: WorkOrderEntryPayload; readingJumpConfirmed?: boolean },
+): Promise<LockedResult> {
   return runLocked(actor, { ...input, clientOpTypes: CLIENT_OP_EVENTS.start }, async (ctx) => {
     assertAct(canActOnWorkOrder(actor, accessFactsOf(ctx), "start"))
-    const fields = await resolveEntry(ctx.tx, ctx.ot, input.entry)
+    const { fields, notes } = await resolveEntry(ctx.tx, ctx.ot, input.entry, entryOptionsOf(actor, ctx, input.readingJumpConfirmed))
     const row = await applyChange(ctx, {
       status: "en_ejecucion",
       ...fields,
       startedByUserId: actor.userId,
       startedAt: nowIso(),
-    }, [{ type: "started", changeSet: { ...fields }, clientOpId: input.clientOpId }])
+    }, [{ type: "started", changeSet: { ...fields, ...notesChangeSet(notes) }, clientOpId: input.clientOpId }])
     await markVehicleInWorkshop(ctx.tx, { vehicleId: row.vehicleId, folio: row.folio, actorUserId: actor.userId })
     return { row }
   })
@@ -191,13 +310,16 @@ const ENTRY_KEYS = [
 ] as const satisfies ReadonlyArray<keyof EntryFields>
 
 /** Corrige el ingreso ya registrado. La fecha estimada tiene su propia acción (lleva motivo e historial). */
-export async function updateWorkOrderEntry(actor: WorkOrderActor, input: Base & { entry: WorkOrderEntryPayload }): Promise<LockedResult> {
+export async function updateWorkOrderEntry(
+  actor: WorkOrderActor,
+  input: Base & { entry: WorkOrderEntryPayload; readingJumpConfirmed?: boolean },
+): Promise<LockedResult> {
   return runLocked(actor, input, async (ctx) => {
     assertAct(canEditExecution(actor, accessFactsOf(ctx)))
     if (input.entry.estimatedDeliveryDate !== ctx.ot.estimatedDeliveryDate) {
       refuse("Para cambiar la fecha estimada de entrega usa «Cambiar fecha estimada»: lleva un motivo y queda en el historial.", "invalid", "estimatedDeliveryDate")
     }
-    const fields = await resolveEntry(ctx.tx, ctx.ot, input.entry)
+    const { fields, notes } = await resolveEntry(ctx.tx, ctx.ot, input.entry, entryOptionsOf(actor, ctx, input.readingJumpConfirmed, ctx.ot))
     const before: Record<string, unknown> = {}
     const after: Record<string, unknown> = {}
     for (const key of ENTRY_KEYS) {
@@ -208,7 +330,7 @@ export async function updateWorkOrderEntry(actor: WorkOrderActor, input: Base & 
     }
     if (Object.keys(after).length === 0) return { row: ctx.ot }
     const { estimatedDeliveryDate: _unchanged, ...patch } = fields
-    const row = await applyChange(ctx, patch, [{ type: "entry_updated", changeSet: { before, after }, clientOpId: input.clientOpId }])
+    const row = await applyChange(ctx, patch, [{ type: "entry_updated", changeSet: { before, after, ...notesChangeSet(notes) }, clientOpId: input.clientOpId }])
     return { row }
   })
 }
@@ -221,7 +343,15 @@ export async function changeWorkOrderEstimate(
   return runLocked(actor, { ...input, clientOpTypes: CLIENT_OP_EVENTS.estimate }, async (ctx) => {
     assertAct(canEditExecution(actor, accessFactsOf(ctx)))
     const current = ctx.ot.estimatedDeliveryDate
-    if (current === input.estimatedDeliveryDate) return { row: ctx.ot }
+    if (current === input.estimatedDeliveryDate) {
+      // APP-3: sin cambio, la operación del teléfono igual deja su evento con el `client_op_id`. Sin él, un reenvío
+      // tardío (la respuesta se perdió) no lo reconoce y vuelve a poner la fecha que la jefatura ya cambió.
+      if (!input.clientOpId) return { row: ctx.ot }
+      const row = await applyChange(ctx, {}, [{
+        type: "estimate_changed", changeSet: { from: current, to: current, unchanged: true }, clientOpId: input.clientOpId,
+      }])
+      return { row }
+    }
     const entryDay = ctx.ot.workshopEntryAt ? todayInChile(ctx.ot.workshopEntryAt) : null
     if (entryDay && input.estimatedDeliveryDate < entryDay) {
       refuse("La fecha estimada de entrega no puede ser anterior al ingreso.", "invalid", "estimatedDeliveryDate")
@@ -240,6 +370,8 @@ export async function changeWorkOrderEstimate(
 export interface MarkItemsInput extends Base {
   marks: Array<{ itemId: string; done: OtItemDone; note: string | null }>
   added: Array<{ id?: string; kind: OtItemKind; description: string }>
+  /** Teléfono: cuándo el mecánico hizo la operación. Una marca de la jefatura posterior a esa hora gana (APP-4). */
+  opCreatedAt?: string
 }
 
 /** Marca SÍ/NO los ítems pedidos y agrega los que el taller encontró (máx. 12 por lista). */
@@ -267,7 +399,13 @@ export async function markWorkOrderItems(actor: WorkOrderActor, input: MarkItems
     }
 
     const markedAt = nowIso()
-    for (const mark of input.marks) {
+    // APP-4: ítem por ítem, una marca del teléfono no pisa la que se hizo DESPUÉS de su operación (gana la más reciente).
+    const opAt = input.opCreatedAt ? new Date(input.opCreatedAt).getTime() : null
+    const applied = input.marks.filter((mark) => {
+      const previousMark = byId.get(mark.itemId)?.markedAt
+      return !(opAt !== null && previousMark && new Date(previousMark).getTime() > opAt)
+    })
+    for (const mark of applied) {
       await ctx.tx.update(mantWorkOrderItems).set({
         done: mark.done, note: mark.note?.trim() || null, markedByUserId: actor.userId, markedAt,
       }).where(eq(mantWorkOrderItems.id, mark.itemId))
@@ -283,10 +421,10 @@ export async function markWorkOrderItems(actor: WorkOrderActor, input: MarkItems
     if (rows.length) await ctx.tx.insert(mantWorkOrderItems).values(rows)
 
     const events: Array<{ type: "items_marked" | "item_added"; changeSet: Record<string, unknown>; clientOpId?: string }> = []
-    if (input.marks.length) {
+    if (applied.length) {
       events.push({
         type: "items_marked",
-        changeSet: { marks: input.marks.map((mark) => ({ itemId: mark.itemId, description: byId.get(mark.itemId)?.description, done: mark.done, note: mark.note })) },
+        changeSet: { marks: applied.map((mark) => ({ itemId: mark.itemId, description: byId.get(mark.itemId)?.description, done: mark.done, note: mark.note })) },
       })
     }
     if (rows.length) events.push({ type: "item_added", changeSet: { added: rows.map((row) => ({ id: row.id, kind: row.kind, description: row.description })) } })
@@ -340,17 +478,16 @@ export async function finishWorkOrder(
         "records",
       )
     }
-    const exitAt = new Date(input.exitAt)
+    // OT-5: una salida adelantada más de la tolerancia del teléfono se recorta a la hora del servidor, con constancia.
+    const clock = instantOrClamp(input.exitAt, "exitAt", !!actor.deviceId, "La fecha y hora de salida no pueden ser futuras.")
+    const exitAt = clock.at
     if (ctx.ot.workshopEntryAt && exitAt.getTime() < new Date(ctx.ot.workshopEntryAt).getTime()) {
       refuse("La salida de taller no puede ser anterior al ingreso.", "invalid", "exitAt")
     }
-    assertNotFuture(input.exitAt, "La fecha y hora de salida no pueden ser futuras.", "exitAt")
     const note = input.note?.trim() || null
     const workPerformed = input.workPerformed?.trim() || null
     const laborHours = input.laborHours ?? null
-    if (laborHours !== null && (!Number.isFinite(laborHours) || laborHours < 0 || laborHours > OT_LABOR_HOURS_MAX)) {
-      refuse(`Las horas hombre deben estar entre 0 y ${OT_LABOR_HOURS_MAX.toLocaleString("es-CL")}.`, "invalid", "laborHours")
-    }
+    assertLaborHours(laborHours)
     if (workPerformed && workPerformed.length > 4000) refuse("El trabajo realizado no puede pasar de 4.000 caracteres.", "invalid", "workPerformed")
     // Sólo se pisa lo que llegó: el mecánico del teléfono (que no lo manda) no borra lo que el PC ya dejó.
     const completion = {
@@ -366,7 +503,7 @@ export async function finishWorkOrder(
     }, [{
       type: "finished",
       reason: note,
-      changeSet: { exitAt: exitAt.toISOString(), rejectionCount: ctx.ot.rejectionCount, ...completion },
+      changeSet: { exitAt: exitAt.toISOString(), rejectionCount: ctx.ot.rejectionCount, ...completion, ...(clock.clamped ? { clamped: clock.clamped } : {}) },
       clientOpId: input.clientOpId,
     }], { newState: completion })
     await markVehicleOutOfWorkshop(ctx.tx, { vehicleId: row.vehicleId, folio: row.folio, workOrderId: row.id, actorUserId: actor.userId })
@@ -644,9 +781,7 @@ export async function reclassifyWorkOrder(actor: WorkOrderActor, input: Reclassi
     if (input.laborHours !== undefined && input.laborHours !== ot.laborHours) {
       if (!ot.workshopExitAt) refuse("Las horas hombre se registran en la salida de taller: esta orden todavía no pasa por ahí.", "invalid", "laborHours")
       laborHours = input.laborHours
-      if (laborHours !== null && (!Number.isFinite(laborHours) || laborHours < 0 || laborHours > OT_LABOR_HOURS_MAX)) {
-        refuse(`Las horas hombre deben estar entre 0 y ${OT_LABOR_HOURS_MAX.toLocaleString("es-CL")}.`, "invalid", "laborHours")
-      }
+      assertLaborHours(laborHours)
     }
 
     const before: Record<string, unknown> = {}
