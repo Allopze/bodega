@@ -4,7 +4,7 @@ export const runtime = "nodejs"
 import { MANT_PHOTO_MAX_BYTES } from "@/lib/mantencion/contracts"
 import { UNTRUSTED_FILE_HEADERS } from "@/lib/security/file-response"
 import { encodeContentDisposition } from "@/lib/utils"
-import { loadSyncPhotoFile, savePhoto } from "@/lib/services/mantencion/photos"
+import { loadSyncPhotoFile, savePhoto, type PhotoFile } from "@/lib/services/mantencion/photos"
 import { authenticateSyncRequest, syncErrorResponse, syncFailureResponse } from "@/lib/services/mantencion/sync-auth"
 import { invalidResponse, jsonResponse, payloadTooLargeResponse } from "@/lib/services/mantencion/sync-http"
 
@@ -33,6 +33,55 @@ async function readBodyWithLimit(request: Request, limit: number): Promise<Uint8
   let offset = 0
   for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength }
   return out
+}
+
+/**
+ * Miniaturas ya generadas, por id de foto. Generarlas redimensiona con sharp en CPU y la
+ * galería del historial pide decenas a la vez (APP-9). El id nunca cambia de contenido, así
+ * que la miniatura tampoco. Tope en bytes, por proceso: una miniatura pesa unas decenas de KB.
+ */
+const THUMB_CACHE_MAX_BYTES = 16 * 1024 * 1024
+const THUMB_CACHE_ENTRY_MAX_BYTES = 256 * 1024
+const thumbCache = new Map<string, PhotoFile>()
+let thumbCacheBytes = 0
+
+function forgetThumb(id: string): void {
+  const previous = thumbCache.get(id)
+  if (!previous) return
+  thumbCache.delete(id)
+  thumbCacheBytes -= previous.buffer.byteLength
+}
+
+function rememberThumb(id: string, photo: PhotoFile): void {
+  if (photo.buffer.byteLength > THUMB_CACHE_ENTRY_MAX_BYTES) return
+  forgetThumb(id)
+  thumbCache.set(id, photo)
+  thumbCacheBytes += photo.buffer.byteLength
+  // El Map conserva el orden de inserción: lo primero es lo más viejo.
+  for (const [oldId] of thumbCache) {
+    if (thumbCacheBytes <= THUMB_CACHE_MAX_BYTES) break
+    forgetThumb(oldId)
+  }
+}
+
+/**
+ * Miniatura de una foto. La validez (registro vigente, de cualquier faena) se mira en CADA
+ * petición, también con la miniatura en memoria: una foto anulada o borrada contesta 404 aunque
+ * su miniatura siga guardada. Con la caché, esa comprobación trae el original, pero no pasa por sharp.
+ */
+async function loadThumb(id: string): Promise<PhotoFile | null> {
+  const cached = thumbCache.get(id)
+  if (!cached) {
+    const thumb = await loadSyncPhotoFile(id, "thumb")
+    if (thumb) rememberThumb(id, thumb)
+    return thumb
+  }
+  const valid = await loadSyncPhotoFile(id, "full")
+  if (!valid) {
+    forgetThumb(id)
+    return null
+  }
+  return cached
 }
 
 /**
@@ -99,7 +148,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   try {
     const { id } = await params
-    const photo = await loadSyncPhotoFile(id, variant === "thumb" ? "thumb" : "full")
+    const photo = variant === "thumb" ? await loadThumb(id) : await loadSyncPhotoFile(id, "full")
     if (!photo) return Response.json({ ok: false, code: "not_found", message: "La foto no existe." }, { status: 404, headers: { "Cache-Control": "no-store" } })
     return new Response(new Uint8Array(photo.buffer), {
       headers: {

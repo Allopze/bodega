@@ -7,7 +7,7 @@ import { discardDraft, listDrafts } from "@/lib/mantencion/client/drafts"
 import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import { draftHasContent, newDraft, type FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { setMeta } from "@/lib/mantencion/client/meta"
-import { draftFromRejected } from "@/lib/mantencion/client/flow-record"
+import { dropMissingPhotos, draftFromRejected } from "@/lib/mantencion/client/flow-record"
 import { discardRejectedRecord, queueStats } from "@/lib/mantencion/client/queue"
 import { isOnline } from "@/lib/mantencion/client/signal"
 import { signOutToMantLogin } from "@/lib/mantencion/client/session"
@@ -38,7 +38,8 @@ export function resetBootForTests(): void {
 interface SignOutAsk { pending: number; after?: () => Promise<void> }
 
 export interface MantAppProps {
-  sessionUser: { id: string; name: string; email: string }
+  /** `issuedAt`: hora (ms) de emisión de la sesión de la plataforma (`sessionIssuedAt`); distingue un ingreso nuevo de una recarga (APP-1). */
+  sessionUser: { id: string; name: string; email: string; issuedAt?: number }
   appVersion: string
   /** ISO de cuando el servidor armó esta página. */
   renderedAt: string
@@ -145,7 +146,8 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
     const row = data?.rows.find((entry) => entry.eq.id === item.summary.vehicleId)
     if (!row) { toast("Ese equipo ya no está en la lista del teléfono. Avisa a tu supervisor."); return }
     // Pasa por la misma guardia que todo lo demás: sólo reemplaza el borrador de ESE rechazo.
-    void startFlow(item.payload.kind, row.eq.id, { replacesQueueId: item.id }, draftFromRejected(item, row))
+    // Las fotos que ya no están en el teléfono salen del borrador: el paso las muestra como «Falta», no como «Lista» (APP4-7).
+    void dropMissingPhotos(draftFromRejected(item, row)).then((draft) => startFlow(item.payload.kind, row.eq.id, { replacesQueueId: item.id }, draft))
   }
   /** «Descartar» un rechazo irreparable: sale de la cola y sus fotos se liberan si nadie más las usa. */
   const discardRejected = (item: QueueRecordItem) => {

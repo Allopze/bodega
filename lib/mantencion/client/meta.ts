@@ -7,6 +7,8 @@ interface MetaMap {
   activeAccountId: string | null
   /** Último usuario con sesión de la plataforma que vio la app (para detectar un ingreso nuevo). */
   lastSessionUserId: string | null
+  /** Hora (ms) en que se emitió la última sesión de la plataforma vista: distingue un ingreso nuevo de una recarga. */
+  lastSessionIssuedAt: number | null
   /** ISO desde cuándo no hay señal; `null` si hay. */
   offlineSince: string | null
   /** Cuenta que pidió olvidar su PIN: al volver de entrar con su contraseña define uno nuevo. */

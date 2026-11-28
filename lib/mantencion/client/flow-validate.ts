@@ -2,6 +2,7 @@ import { meterName, parseReadingInput, plural } from "../format"
 import { checkReading, type ReadingCheck, type ReadingJump } from "../readings"
 import { baseInterval, checkItemResults, checklistFor, suggestInterval } from "../schedule"
 import { findDuplicatePreventive, type PreventiveRef } from "../status"
+import { parseLocaleNumber } from "../normalize"
 import type { MantChecklistItem, MantScheduleSnapshot, MantSuggestion } from "../types"
 import type { FleetRow } from "./fleet-view"
 import { totalHours, type FlowDraft, type FlowErrors, type FlowPart, type FlowStep } from "./flow-types"
@@ -144,10 +145,13 @@ export function partsFilled(job: { parts: readonly FlowPart[] }) {
   return job.parts.filter((part) => part.description.trim())
 }
 
-/** «1,5» o «1.5» → 1,5. Una cantidad ilegible vale 0 (y no pasa la validación). */
+/**
+ * «1,5», «1.5» → 1,5; «8.100» → 8100 (punto de miles, como en el PC). Mismo parser es-CL que
+ * la nota de pedido y el consumo del servidor. Una cantidad ilegible o vacía vale 0 (y no pasa la validación).
+ */
 export function parseQuantity(text: string): number {
-  const value = Number(text.trim().replace(",", "."))
-  return Number.isFinite(value) ? value : 0
+  const value = parseLocaleNumber(text.trim())
+  return typeof value === "number" && Number.isFinite(value) ? value : 0
 }
 
 /** La primera línea de repuesto con descripción y sin cantidad válida (la que el servidor rechaza en inglés). */

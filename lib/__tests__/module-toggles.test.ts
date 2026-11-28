@@ -315,6 +315,13 @@ describe("module-toggles service", () => {
       await expect(assertPermissionModuleEnabled("admin:module_management")).resolves.toBeUndefined()
     })
 
+    it("UI4-1: las notas de pedido desde el teléfono tienen su submódulo, no el de Registros", () => {
+      // Con el prefijo genérico de sync, apagar «Notas de pedido» no cortaba el envío desde el teléfono.
+      expect(resolveModuleRoute("/api/mantencion/sync/notas-pedido")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/notas-pedido" })
+      expect(resolveModuleRoute("/api/mantencion/sync/registros")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/registros" })
+      expect(resolveModuleRoute("/api/mantencion/sync/ot")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/ot" })
+    })
+
     it("resuelve aliases, endpoints y jobs con un owner canónico", () => {
       expect(resolveModuleRoute("/admin/auditoria")).toEqual({ moduleId: "admin", submoduleHref: "/admin" })
       expect(resolveModuleRoute("/prevencion/nueva")).toEqual({ moduleId: "sst", submoduleHref: "/prevencion/evaluaciones" })

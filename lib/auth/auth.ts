@@ -120,7 +120,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return null
         }
 
-        await persistentRecordSuccess(clientIp)
+        // Sólo se limpia el contador de la cuenta. El de la IP NO se borra: en una faena detrás de
+        // NAT, un login correcto de una persona reiniciaría el límite de todas las demás (APP-8).
         await persistentRecordSuccess(email)
 
         const { _hashedPassword: _, _passwordSetupPending: __, ...safeUser } = userWithAuth

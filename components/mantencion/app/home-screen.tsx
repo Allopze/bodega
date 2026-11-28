@@ -143,7 +143,8 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
             {sitesOpen ? <ul id="faenas-lista" role="list" className="sitelist">{worksites.map((name) => <li key={name}>{name}</li>)}</ul> : null}
           </>
         ) : null}
-        <SignalLine online={online} pending={stats.pending} sending={sending} old={old} />
+        {/* Los que esperan que entren de nuevo no «se envían solos»: lo dice el aviso de sesión de arriba (APP-20). */}
+        <SignalLine online={online} pending={stats.pending - stats.needsLogin} sending={sending} old={old} />
       </header>
 
       <div className="body">

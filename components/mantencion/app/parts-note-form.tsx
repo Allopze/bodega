@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, type RefObject } from "react"
 import type { CatalogSparePart } from "@/lib/mantencion/contracts"
 import { NO_CHARGE, type ChargeChoices, chargeOfCostCenter, chargeOfVehicle } from "@/lib/mantencion/client/parts-request-model"
 import { fillFromSparePart, type SparePartIndex } from "@/lib/mantencion/client/spare-part-search"
+import { parseLocaleNumber } from "@/lib/mantencion/normalize"
 import { IconClose } from "./icons"
 import { SparePartField } from "./spare-part-field"
 import { FieldError, Label } from "./ui"
@@ -38,7 +39,11 @@ export function lineFromText(line: LineState, text: string, linked: CatalogSpare
   if (!line.productId) return { description: text }
   return { description: text, productId: null, unit: "unidad", ...(linked?.partNumber && line.partNumber === linked.partNumber ? { partNumber: "" } : {}) }
 }
-export const quantityOf = (line: LineState): number => Number(line.quantity || "0")
+/** «8.100» → 8100 (no 8,1: NP-1). Lo ilegible o vacío vale 0 y no pasa la validación (`value < 1`). */
+export const quantityOf = (line: LineState): number => {
+  const value = parseLocaleNumber(line.quantity.trim())
+  return typeof value === "number" && Number.isFinite(value) ? value : 0
+}
 
 /** ¿Hay algo escrito que se perdería al cerrar? (Una línea en blanco, con su cargo heredado, no cuenta.) */
 export function linesDirty(lines: readonly LineState[]): boolean {

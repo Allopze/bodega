@@ -14,16 +14,23 @@ import { requeueAuthor } from "./queue"
  *  - la CUENTA ACTIVA del dispositivo: con quién se está trabajando, que en una
  *    tablet compartida cambia con el PIN, sin pasar por el login.
  *
- * Un ingreso nuevo (la sesión es de alguien distinto al último que vio la app)
- * gana: esa persona acaba de poner su contraseña. Si la sesión es la misma de
- * siempre, manda la cuenta activa: recargar la página no debe devolverle la
- * tablet al primer mecánico. El HTML que sale del caché del service worker
+ * Un ingreso nuevo gana: esa persona acaba de poner su contraseña. Es nuevo si la
+ * sesión es de alguien distinto al último que vio la app, o si es la misma cuenta
+ * pero con otra hora de emisión (volvió a entrar con su contraseña después de que
+ * venció la sesión, APP-1). Si la sesión es la misma de siempre, manda la cuenta
+ * activa: recargar la página no debe devolverle la tablet al primer mecánico. El HTML que sale del caché del service worker
  * (`fresh = false`) trae la sesión de la última carga con señal y por eso nunca
  * decide nada.
  */
 
 export interface BootstrapInput {
-  sessionUser: { id: string; name: string; email: string }
+  sessionUser: {
+    id: string
+    name: string
+    email: string
+    /** Hora (ms) en que la plataforma emitió esta sesión (`sessionIssuedAt`). Un ingreso nuevo con la misma cuenta trae otra hora. */
+    issuedAt?: number
+  }
   /** El HTML se renderizó hace poco: viene del servidor, no del caché sin señal. */
   fresh: boolean
   /** La plataforma contestó con un 5xx al arrancar: sin cuenta guardada se dice eso y no «sin señal». */
@@ -57,10 +64,15 @@ export async function bootstrapDevice(input: BootstrapInput): Promise<BootstrapR
   const register = input.register ?? registerExclusively
   const deviceId = await getDeviceId()
   const lastSessionUserId = (await getMeta("lastSessionUserId")) ?? null
+  const lastSessionIssuedAt = (await getMeta("lastSessionIssuedAt")) ?? null
   const pinResetFor = (await getMeta("pinResetFor")) ?? null
 
   let sessionAccount = await getAccount(input.sessionUser.id)
-  const newLogin = input.fresh && lastSessionUserId !== input.sessionUser.id
+  // Un ingreso nuevo es otra persona, o la misma que volvió a entrar con su contraseña (APP-1): entonces la
+  // sesión trae otra hora de emisión. Una recarga con la misma sesión no la cambia y no debe devolver la tablet.
+  const newSessionSameUser = input.sessionUser.issuedAt !== undefined && lastSessionIssuedAt !== null
+    && input.sessionUser.issuedAt !== lastSessionIssuedAt
+  const newLogin = input.fresh && (lastSessionUserId !== input.sessionUser.id || newSessionSameUser)
   let blocker: Blocker = null
   let serverDown = input.serverDown ?? false
 
@@ -82,7 +94,10 @@ export async function bootstrapDevice(input: BootstrapInput): Promise<BootstrapR
       serverDown = true
     }
   }
-  if (input.fresh) await setMeta("lastSessionUserId", input.sessionUser.id)
+  if (input.fresh) {
+    await setMeta("lastSessionUserId", input.sessionUser.id)
+    if (input.sessionUser.issuedAt !== undefined) await setMeta("lastSessionIssuedAt", input.sessionUser.issuedAt)
+  }
 
   // «Olvidé mi PIN»: entró de nuevo con su contraseña, puede definir uno nuevo.
   if (pinResetFor && input.fresh && sessionAccount && pinResetFor === sessionAccount.userId) {
