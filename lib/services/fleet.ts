@@ -922,22 +922,36 @@ export async function deleteFleetDocument(
   let promotedId: string | null = null
   const now = new Date().toISOString()
   await db.transaction(async (tx) => {
-    await tx.update(fleetVehicleDocuments).set({
+    // FLO-5: lo leído arriba puede haber cambiado antes de abrir la transacción. Se bloquean el
+    // documento y su equipo, se revalida la faena (un traslado concurrente pudo mover el equipo
+    // fuera del alcance de quien anula) y el cambio de estado lleva la guarda `<> 'voided'`: dos
+    // anulaciones simultáneas del mismo documento dejaban dos auditorías.
+    const [lockedDocument] = await tx.select().from(fleetVehicleDocuments)
+      .where(eq(fleetVehicleDocuments.id, documentId)).for("update")
+    if (!lockedDocument) throw new Error("Documento no encontrado")
+    const [lockedVehicle] = await tx.select({ worksiteId: fuelVehicles.worksiteId }).from(fuelVehicles)
+      .where(eq(fuelVehicles.id, lockedDocument.vehicleId)).for("update")
+    if (!lockedVehicle) throw new Error("Vehículo no encontrado")
+    if (worksiteIds !== "all" && !worksiteIds.includes(lockedVehicle.worksiteId)) {
+      throw new Error("Sin acceso a la faena de este vehículo")
+    }
+    const [voided] = await tx.update(fleetVehicleDocuments).set({
       status: "voided",
       voidedAt: now,
       voidedBy: session.user.id,
       voidReason: trimmedReason,
-    }).where(eq(fleetVehicleDocuments.id, documentId))
-
+    }).where(and(eq(fleetVehicleDocuments.id, documentId), ne(fleetVehicleDocuments.status, "voided")))
+      .returning({ id: fleetVehicleDocuments.id })
+    if (!voided) throw new Error("El documento ya está anulado")
     // Si el anulado era el vigente, la versión inmediatamente anterior vuelve a
     // serlo: dejar el tipo sin vigente apaga su alerta de vencimiento en vez de
     // devolverla al último dato conocido.
-    if (document.status === "current") {
+    if (lockedDocument.status === "current") {
       const [previous] = await tx.select({ id: fleetVehicleDocuments.id })
         .from(fleetVehicleDocuments)
         .where(and(
-          eq(fleetVehicleDocuments.vehicleId, document.vehicleId),
-          eq(fleetVehicleDocuments.documentType, document.documentType),
+          eq(fleetVehicleDocuments.vehicleId, lockedDocument.vehicleId),
+          eq(fleetVehicleDocuments.documentType, lockedDocument.documentType),
           eq(fleetVehicleDocuments.status, "replaced"),
         ))
         .orderBy(desc(fleetVehicleDocuments.createdAt))
@@ -956,7 +970,7 @@ export async function deleteFleetDocument(
       action: "update",
       entityType: "fleet_document",
       entityId: documentId,
-      oldState: { vehicleId: document.vehicleId, documentType: document.documentType, fileName: document.fileName, status: document.status },
+      oldState: { vehicleId: lockedDocument.vehicleId, documentType: lockedDocument.documentType, fileName: lockedDocument.fileName, status: lockedDocument.status },
       newState: { status: "voided", promotedToCurrent: promotedId },
       reason: trimmedReason,
     }, tx)

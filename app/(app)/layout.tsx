@@ -119,7 +119,7 @@ const badgeCountsLoader = (tags: string[]) => unstable_cache(
 // La clave lleva versión: lo que se guarda dejó de ser un número y pasó a ser el total más el desglose de Mantención.
 // Una entrada vieja con la forma anterior no se lee jamás (la caché de 30 s sobrevive a un despliegue).
 const operationalWorkCountsLoader = (tags: string[]) => unstable_cache(
-  async (userId: string, roles: string[], permissions: string[], worksiteIds: string[], isGlobal: boolean): Promise<OperationalWorkCounts> => {
+  async (userId: string, roles: string[], permissions: string[], worksiteIds: string[], isGlobal: boolean): Promise<OperationalWorkCounts | null> => {
     const session = {
       user: { id: userId, roles, permissions, worksiteIds, isGlobal },
     } as Session
@@ -179,7 +179,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ])
   // No serializar conteos de módulos que esta sesión no puede abrir. Los
   // controles visuales respetan el permiso y el propio dato también.
-  const badgeCounts = {
+  // PAN-4: `operationalCounts === null` es «el conteo falló» (ya quedó en el log),
+  // no «nada pendiente»: esos avisos no se pintan.
+  const queueCounts = operationalCounts ?? NO_WORK_COUNTS
+  const queueCountsFailed = operationalCounts === null
+  const badgeCounts: Record<string, number> = {
     "/solicitudes":  canViewOwnRequests || canViewAllRequests ? rawBadgeCounts["/solicitudes"] : 0,
     "/aprobaciones": canApprove ? rawBadgeCounts["/aprobaciones"] : 0,
     "/compras":      canViewPurchasing ? rawBadgeCounts["/compras"] : 0,
@@ -187,12 +191,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Sólo quien puede confirmar la recepción de una guía ve que le toca hacerlo.
     "/bodega/guias": canReceiveGuides ? rawBadgeCounts["/bodega/guias"] : 0,
     "/combustibles/revisar": canViewFuel ? rawBadgeCounts["/combustibles/revisar"] : 0,
-    "/pendientes":   canViewOperations ? operationalCounts.total : 0,
+    "/pendientes":   canViewOperations ? queueCounts.total : 0,
     // Mantención: el mismo cálculo que la cola. Cada número sólo viaja si la sesión puede abrir esa pantalla.
-    "/mantencion/ot":            canAny(session, "mant:ot:view_worksite", "mant:ot:view_all", "mant:ot:execute") ? operationalCounts.ot : 0,
+    "/mantencion/ot":            canAny(session, "mant:ot:view_worksite", "mant:ot:view_all", "mant:ot:execute") ? queueCounts.ot : 0,
     // Los mismos permisos que abren la bandeja y su ítem del menú (`PARTS_NOTES_VIEW_PERMISSIONS`); el número es el de la cola.
-    "/mantencion/notas-pedido":  canAny(session, ...PARTS_NOTES_VIEW_PERMISSIONS) ? operationalCounts.notas : 0,
-    "/mantencion/registros":     canAny(session, "mant:records:view_own", "mant:records:view_worksite", "mant:records:view_all") ? operationalCounts.registros : 0,
+    "/mantencion/notas-pedido":  canAny(session, ...PARTS_NOTES_VIEW_PERMISSIONS) ? queueCounts.notas : 0,
+    "/mantencion/registros":     canAny(session, "mant:records:view_own", "mant:records:view_worksite", "mant:records:view_all") ? queueCounts.registros : 0,
+  }
+  if (queueCountsFailed) {
+    for (const href of ["/pendientes", "/mantencion/ot", "/mantencion/notas-pedido", "/mantencion/registros"]) delete badgeCounts[href]
   }
 
   return (

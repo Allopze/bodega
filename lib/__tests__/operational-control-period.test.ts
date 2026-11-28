@@ -12,6 +12,15 @@ describe("resolveOperationalControlPeriod", () => {
       .toThrow("El inicio del período no puede ser posterior al término")
   })
 
+  it("PAN-7: rechaza rangos de más de cinco años, pero acepta el máximo", () => {
+    expect(() => resolveOperationalControlPeriod({ from: "0001-01-01", to: "9999-12-31" }))
+      .toThrow("El período no puede superar los cinco años")
+    expect(() => resolveOperationalControlPeriod({ from: "2015-01-01", to: "2026-11-28" }))
+      .toThrow("El período no puede superar los cinco años")
+    expect(resolveOperationalControlPeriod({ from: "2022-01-01", to: "2026-11-28" }))
+      .toEqual({ from: "2022-01-01", to: "2026-11-28" })
+  })
+
   it("usa el día chileno y 90 días cuando el rango es inválido", () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2026-08-23T02:30:00Z"))

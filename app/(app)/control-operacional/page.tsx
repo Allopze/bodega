@@ -102,16 +102,25 @@ export default async function OperationalControlPage({
     // bandeja: cada tipo cae a null por separado y el tile lo dice. El `catch`
     // es sólo una red: `getFuelInboxPendingByKind` ya atrapa cada uno.
     canViewFuel
-      ? getFuelInboxPendingForSession(session).catch((): FuelPendingCounts => NO_FUEL_COUNTS)
+      ? getFuelInboxPendingForSession(session).catch((error: unknown): FuelPendingCounts => {
+          logger.error("[control-operacional] «por revisar» de combustible falló", error)
+          return NO_FUEL_COUNTS
+        })
       : Promise.resolve(null),
     // La tarjeta de fuentes reutiliza el mismo read model de /combustibles/fuentes.
     canViewFuel
-      ? getOperationalSourceHealth(session, period).catch(() => null)
+      ? getOperationalSourceHealth(session, period).catch((error: unknown) => {
+          logger.error("[control-operacional] la salud de las fuentes de combustible falló", error)
+          return null
+        })
       : Promise.resolve(null),
     canViewTae
       ? getTaeCopecReconciliation(session, { from: period.from, to: period.to })
           .then((result) => result.summary)
-          .catch(() => null)
+          .catch((error: unknown) => {
+            logger.error("[control-operacional] la cobertura de canales Copec falló", error)
+            return null
+          })
       : Promise.resolve(null),
   ])
 
@@ -268,7 +277,7 @@ export default async function OperationalControlPage({
 
         {invalidRange && (
           <Callout tone="warning">
-            El rango pedido no es válido: el inicio no puede ser posterior al término. Se muestra el período por defecto.
+            El rango pedido no es válido: el inicio no puede ser posterior al término ni el período superar los cinco años. Se muestra el período por defecto.
           </Callout>
         )}
 

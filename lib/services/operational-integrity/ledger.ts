@@ -1,7 +1,7 @@
 import type { Session } from "next-auth"
 import { and, asc, desc, eq, exists, gte, inArray, ne, or, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { dispatchGuideItems, dispatchGuides, inventoryMovements, operationalIntegrityCases as cases, operationalIntegrityObservations as observations, operationalIntegrityCaseEvents as events, products, purchaseOrderItems, purchaseOrders, purchaseOrderInvoiceItems, purchaseOrderInvoices, receiptItems, receipts } from "@/db/schema"
+import { dispatchGuideItems, dispatchGuides, inventoryMovements, productSuppliers, productSupplierPriceHistory, systemSettings, operationalIntegrityCases as cases, operationalIntegrityObservations as observations, operationalIntegrityCaseEvents as events, products, purchaseOrderItems, purchaseOrders, purchaseOrderInvoiceItems, purchaseOrderInvoices, receiptItems, receipts } from "@/db/schema"
 import { worksiteStock } from "@/db/schema"
 import { worksiteScopeSql, serviceWorksiteScope, worksiteScopeSqlFor } from "@/lib/auth/scope"
 import { nanoid } from "@/lib/id"
@@ -16,6 +16,7 @@ import { detectDispatchGuideShrinkage } from "./dispatch-guide-detector"
 import { detectPurchasingIntegrity } from "./purchasing-detector"
 import { integrityDescriptions, type IntegrityScanContext, type IntegrityCaseRef, type OperationalIntegrityDetector, type OperationalIntegrityFinding, type OperationalIntegrityCode } from "./types"
 import { invoiceNotVoided } from "@/lib/services/purchasing-module/invoice-scope"
+import { OPS_SETTING_KEYS } from "../system-settings"
 import { integrityScanWindowStart, saveIntegrityScanWatermark } from "./scan-watermark"
 
 type Domain = OperationalIntegrityFinding["domain"]
@@ -156,18 +157,40 @@ async function scanDispatchGuideShrinkage(ctx: IntegrityScanContext) {
  * TRZ-003: recorrer todas las OC no anuladas y recalcular la conciliación de
  * cada una era el N+1 más caro del escaneo. Con ventana incremental sólo entran
  * las OC tocadas desde la marca: la propia fila (`updatedAt`, que la
- * conciliación también escribe) o alguna de sus facturas (cargada o anulada
- * dentro de la ventana). Una OC intacta no puede haber cambiado su evidencia.
+ * conciliación también escribe), alguna de sus facturas (cargada o anulada
+ * dentro de la ventana) o el precio vigente de alguno de sus productos con el
+ * proveedor de la OC.
+ *
+ * PAN-5: «una OC intacta no puede haber cambiado su evidencia» era falso. La
+ * conciliación lee el precio vigente de `product_suppliers` y la tolerancia
+ * global en pesos, y ninguno escribe la OC: cambiar uno de los dos dejaba
+ * `INVOICE_RECONCILIATION_STALE` e `INVOICE_ALLOCATION_INVALID` sin detectar
+ * hasta un escaneo completo manual. Un cambio de precio mete en la ventana a las
+ * OC que usan ese producto con ese proveedor; un cambio de la tolerancia, que
+ * afecta a todas, vuelve completo el escaneo de compras.
  */
 async function scanPurchasing(ctx: IntegrityScanContext) {
   const window = ctx.since ? ctx.since.toISOString() : null
-  const touchedOrders = window
+  const toleranceChanged = window
+    ? (await ctx.tx.select({ key: systemSettings.key }).from(systemSettings)
+        .where(and(eq(systemSettings.key, OPS_SETTING_KEYS.purchasingClpTolerance), gte(systemSettings.updatedAt, window)))
+        .limit(1)).length > 0
+    : false
+  const touchedOrders = window && !toleranceChanged
     ? or(
         gte(purchaseOrders.updatedAt, window),
         exists(ctx.tx.select({ present: sql`1` }).from(purchaseOrderInvoices).where(and(
           eq(purchaseOrderInvoices.purchaseOrderId, purchaseOrders.id),
           or(gte(purchaseOrderInvoices.uploadedAt, window), gte(purchaseOrderInvoices.voidedAt, window)),
         ))),
+        exists(ctx.tx.select({ present: sql`1` }).from(purchaseOrderItems)
+          .innerJoin(productSuppliers, and(eq(productSuppliers.productId, purchaseOrderItems.productId), eq(productSuppliers.supplierId, purchaseOrders.supplierId)))
+          .where(and(eq(purchaseOrderItems.purchaseOrderId, purchaseOrders.id), gte(productSuppliers.lastUpdated, window)))),
+        // El historial cubre lo que `lastUpdated` no marca: una relación que se
+        // borra o queda sin precio también cambia lo que lee la conciliación.
+        exists(ctx.tx.select({ present: sql`1` }).from(purchaseOrderItems)
+          .innerJoin(productSupplierPriceHistory, and(eq(productSupplierPriceHistory.productId, purchaseOrderItems.productId), eq(productSupplierPriceHistory.supplierId, purchaseOrders.supplierId)))
+          .where(and(eq(purchaseOrderItems.purchaseOrderId, purchaseOrders.id), gte(productSupplierPriceHistory.createdAt, window)))),
       )
     : undefined
   const orders = await ctx.tx.select().from(purchaseOrders).where(and(worksiteScopeSqlFor(ctx.scope, purchaseOrders.worksiteId), ne(purchaseOrders.status, "cancelled"), touchedOrders)).orderBy(asc(purchaseOrders.id))
@@ -205,14 +228,31 @@ interface IntegrityActor { userId: string | null; userEmail: string }
 const SYSTEM_ACTOR: IntegrityActor = { userId: null, userEmail: "sistema@chome.cl" }
 const actorFor = (session: Session): IntegrityActor => ({ userId: session.user.id, userEmail: session.user.email ?? "" })
 
+/** Separa la huella de la evidencia del sello de reapertura de un caso verificado. */
+const REOPEN_SEPARATOR = "~reopen~"
+
 async function persistFinding(tx: Tx, actor: IntegrityActor, finding: OperationalIntegrityFinding) {
   await tx.insert(cases).values({ id: nanoid(), caseKey: finding.caseKey, domain: finding.domain, code: finding.code, severity: finding.severity, worksiteId: finding.worksiteId, entityType: finding.entityType, entityId: finding.entityId }).onConflictDoNothing({ target: cases.caseKey })
   const [stored] = await tx.select().from(cases).where(eq(cases.caseKey, finding.caseKey)).for("update")
-  // Schema v1 deduplicates evidence for the case's entire lifetime. Reopening
-  // an identical fingerprint after resolution needs a future occurrence event;
-  // neither this scan nor listing rewrites the append-only history.
-  const [observation] = await tx.insert(observations).values({ id: nanoid(), caseId: stored!.id, fingerprint: finding.fingerprint, snapshot: finding.snapshot }).onConflictDoNothing({ target: [observations.caseId, observations.fingerprint] }).returning()
-  if (observation) await recordAudit({ userId: actor.userId, userEmail: actor.userEmail || undefined, action: "create", entityType: "operational_integrity_case", entityId: stored!.id, newState: { kind: "observed", observationId: observation.id, fingerprint: observation.fingerprint, code: finding.code } }, tx)
+  // La evidencia se deduplica por (caso, huella) de por vida, así que una huella
+  // idéntica no inserta nada. PAN-13: si ese caso ya fue verificado como resuelto
+  // y la MISMA evidencia reaparece, quedaba cerrado para siempre aunque el
+  // descuadre hubiera vuelto. Se reabre agregando una observación nueva —el
+  // historial es sólo de anexar— con la huella calificada, para no chocar con la
+  // restricción de unicidad; la última observación manda sobre el estado.
+  let [observation] = await tx.insert(observations).values({ id: nanoid(), caseId: stored!.id, fingerprint: finding.fingerprint, snapshot: finding.snapshot }).onConflictDoNothing({ target: [observations.caseId, observations.fingerprint] }).returning()
+  let reopened = false
+  if (!observation) {
+    const [latest] = await tx.select().from(observations).where(eq(observations.caseId, stored!.id)).orderBy(desc(observations.observedAt), desc(observations.id)).limit(1)
+    if (latest && (latest.fingerprint === finding.fingerprint || latest.fingerprint.startsWith(`${finding.fingerprint}${REOPEN_SEPARATOR}`))) {
+      const [resolved] = await tx.select({ id: events.id }).from(events).where(and(eq(events.caseId, stored!.id), eq(events.observationId, latest.id), eq(events.kind, "verified_resolved"))).limit(1)
+      if (resolved) {
+        ;[observation] = await tx.insert(observations).values({ id: nanoid(), caseId: stored!.id, fingerprint: `${finding.fingerprint}${REOPEN_SEPARATOR}${nanoid(8)}`, snapshot: finding.snapshot }).returning()
+        reopened = true
+      }
+    }
+  }
+  if (observation) await recordAudit({ userId: actor.userId, userEmail: actor.userEmail || undefined, action: "create", entityType: "operational_integrity_case", entityId: stored!.id, newState: { kind: reopened ? "reopened" : "observed", observationId: observation.id, fingerprint: observation.fingerprint, code: finding.code } }, tx)
   return observation ? 1 : 0
 }
 

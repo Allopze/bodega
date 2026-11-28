@@ -1,0 +1,79 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { NextRequest } from "next/server"
+
+const mocks = vi.hoisted(() => ({
+  verifyCronSecret: vi.fn(),
+  getHealth: vi.fn(),
+  loggerWarn: vi.fn(),
+  loggerError: vi.fn(),
+}))
+
+vi.mock("@/lib/security/cron-auth", () => ({
+  verifyCronSecret: (...args: unknown[]) => mocks.verifyCronSecret(...args),
+}))
+vi.mock("@/lib/services/operational-metric-snapshots", () => ({
+  getOperationalSnapshotHealth: (...args: unknown[]) => mocks.getHealth(...args),
+}))
+vi.mock("@/lib/logger", () => ({
+  logger: {
+    info: vi.fn(),
+    warn: (...args: unknown[]) => mocks.loggerWarn(...args),
+    error: (...args: unknown[]) => mocks.loggerError(...args),
+  },
+}))
+
+const { GET } = await import("./route")
+
+const request = () => new NextRequest("http://localhost/api/cron/operational-snapshot-health", { headers: { authorization: "Bearer secreto" } })
+
+const healthy = {
+  lastSnapshotDate: "2026-11-28",
+  ageDays: 0,
+  activeWorksites: 3,
+  expectedRowsPerDay: 12,
+  lastDayRows: 12,
+  lastDayComplete: true,
+  completeDaysLast30: 20,
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  process.env.CRON_SECRET = "secreto"
+  mocks.verifyCronSecret.mockReturnValue(true)
+  mocks.getHealth.mockResolvedValue(healthy)
+})
+
+describe("GET /api/cron/operational-snapshot-health", () => {
+  it("responde 200 con salud al día", async () => {
+    const response = await GET(request())
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toMatchObject({ ok: true, status: "healthy" })
+  })
+
+  it("PAN-3: responde 503 y ok:false cuando la salud es crítica", async () => {
+    mocks.getHealth.mockResolvedValue({ ...healthy, ageDays: 5, lastSnapshotDate: "2026-11-23", completeDaysLast30: 1, lastDayComplete: true })
+
+    const response = await GET(request())
+
+    expect(response.status).toBe(503)
+    await expect(response.json()).resolves.toMatchObject({ ok: false, status: "critical" })
+  })
+
+  it("PAN-3: responde 503 también con cobertura incompleta (degraded)", async () => {
+    mocks.getHealth.mockResolvedValue({ ...healthy, lastDayRows: 6, lastDayComplete: false })
+
+    const response = await GET(request())
+
+    expect(response.status).toBe(503)
+    await expect(response.json()).resolves.toMatchObject({ ok: false, status: "degraded" })
+  })
+
+  it("sin faenas activas no es una falla", async () => {
+    mocks.getHealth.mockResolvedValue({ ...healthy, activeWorksites: 0, expectedRowsPerDay: 0 })
+
+    const response = await GET(request())
+
+    expect(response.status).toBe(200)
+  })
+})

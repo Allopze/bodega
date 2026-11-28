@@ -12,6 +12,9 @@
  * simplemente muestran menos puntos, que es indistinguible de "todavía no hay
  * historia suficiente".
  *
+ * Responde 200 sólo con salud «healthy»; «degraded» y «critical» responden 503
+ * para que el workflow y cualquier monitor que mire el código HTTP alerten.
+ *
  * Mismo patrón que `backup-health`, que la auditoría 2026-07-30 señaló como el
  * modelo a seguir para el resto de los crons.
  *
@@ -88,7 +91,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       logger.warn("[cron/operational-snapshot-health] Alertas", { status, alerts, health })
     }
 
-    return NextResponse.json({ ok: true, status, alerts, ...health })
+    // PAN-3: un estado distinto de «healthy» responde 503 y `ok: false`. Con 200
+    // el workflow —que sólo mira el código HTTP— quedaba verde a diario aunque
+    // la captura llevara días detenida.
+    const healthy = status === "healthy"
+    return NextResponse.json({ ok: healthy, status, alerts, ...health }, { status: healthy ? 200 : 503 })
   } catch (err) {
     logger.error("[cron/operational-snapshot-health] Fatal error", err)
     return NextResponse.json(

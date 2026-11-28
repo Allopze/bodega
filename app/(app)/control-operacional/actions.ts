@@ -104,12 +104,16 @@ export async function exportOperationalControlXlsxAction(filters: Partial<Operat
     // Si la consulta de una fuente falló, sus campos vienen `null` en todos los
     // activos: sumar con `?? 0` publicaba un 0 que se lee como «no hubo». En
     // ese caso la cifra del Excel va vacía, igual que en la pantalla.
-    const sumIfPresent = (pick: (asset: (typeof operationalAssets)[number]) => number | null) =>
-      operationalAssets.some((asset) => pick(asset) != null)
-        ? operationalAssets.reduce((sum, asset) => sum + (pick(asset) ?? 0), 0)
+    // PAN-6: las sumas recorren `exportedAssets`, los mismos equipos que la hoja
+    // «Activos»; con un contrato elegido, sumar `operationalAssets` daba en el
+    // mismo archivo dos totales distintos.
+    const sumIfPresent = (pick: (asset: (typeof exportedAssets)[number]) => number | null) =>
+      exportedAssets.some((asset) => pick(asset) != null)
+        ? exportedAssets.reduce((sum, asset) => sum + (pick(asset) ?? 0), 0)
         : null
     // Las cifras de litros, costo y compras de abajo no suman los días de uso personal: se dice una vez.
-    const personalUseDaysTotal = operationalAssets.reduce((sum, asset) => sum + asset.personalUseDays, 0)
+    // PAN-10: es dato de Flota; sin `flota:view` ni se calcula ni se publica.
+    const personalUseDaysTotal = canViewFleet ? exportedAssets.reduce((sum, asset) => sum + (asset.personalUseDays ?? 0), 0) : 0
     if (personalUseDaysTotal > 0) {
       indicatorRows.push(["Días de uso personal excluidos (suma de equipos)", personalUseDaysTotal])
     }
@@ -132,8 +136,8 @@ export async function exportOperationalControlXlsxAction(filters: Partial<Operat
     if (canViewWorkOrders) {
       indicatorRows.push(
         // Sin ninguna cifra por equipo (la consulta de OT falló) no es un 0: va vacío.
-        ["OT abiertas", operationalAssets.some((asset) => asset.openWorkOrders != null)
-          ? operationalAssets.reduce((sum, asset) => sum + (asset.openWorkOrders ?? 0), 0)
+        ["OT abiertas", exportedAssets.some((asset) => asset.openWorkOrders != null)
+          ? exportedAssets.reduce((sum, asset) => sum + (asset.openWorkOrders ?? 0), 0)
           : null],
         // La pantalla muestra horas enteras (`formatKpi(..., 0)`): el Excel no
         // puede publicar un decimal que la tira de desempeño no muestra.
@@ -155,6 +159,11 @@ export async function exportOperationalControlXlsxAction(filters: Partial<Operat
     }
     if (canViewCapa && canViewInspections) {
       indicatorRows.push(["CAPA vencidas con equipo operando (GPS)", data.gpsCross.prevention.operatingWithOverdueCapa])
+    }
+    if (selectedContractId) {
+      // Las cifras de arriba suman los equipos del contrato; estas salen de la flota completa del período.
+      indicatorRows.push(["Alcance de las sumas por equipo", "Sólo el contrato elegido"])
+      indicatorRows.push(["Disponibilidad, cobertura, taller y GPS", "Todas las faenas, sin filtro de contrato"])
     }
     if (degradedSources.length > 0) {
       indicatorRows.push(["Secciones no cargadas", degradedSources.join(", ")])

@@ -16,7 +16,7 @@ import { db } from "@/db"
 import { deliveries, purchaseOrders, purchaseRequests, receipts } from "@/db/schema"
 import { worksiteScopeSql } from "@/lib/auth/scope"
 import { issuedOrderPredicate, registeredReceiptPredicate } from "./operational-period-metrics"
-import { MONTH_LABELS } from "@/lib/utils"
+import { chileDayStartInstant, MONTH_LABELS } from "@/lib/utils"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -36,31 +36,46 @@ export interface OperationalTrendPoint {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function isoStartOfMonth(year: number, month: number): string {
-  return new Date(Date.UTC(year, month, 1)).toISOString()
+/** Primer día del mes como fecha civil `YYYY-MM-DD` (`Date.UTC` normaliza el desborde de `month`). */
+function plainStartOfMonth(year: number, month: number): string {
+  return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
 }
 
-function dateKey(iso: string): string {
-  return iso.slice(0, 10)
+interface MonthBound {
+  label: string
+  /** Inicio del mes civil chileno como instante (columnas `timestamptz`). */
+  start: string
+  end: string
+  /** Lo mismo como fecha civil (columnas `date` o de texto). */
+  startDay: string
+  endDay: string
 }
 
-/** Genera los límites de N meses hacia atrás desde el mes actual en Santiago. */
-function getMonthBounds(months: number, now = new Date()): Array<{ label: string; start: string; end: string }> {
+/**
+ * Genera los límites de N meses hacia atrás desde el mes actual en Santiago.
+ *
+ * Las fronteras son el inicio del día civil chileno, no la medianoche UTC: con
+ * esta última lo registrado el último día del mes entre las 21:00 y las 24:00
+ * contaba en el mes siguiente (PAN-1).
+ */
+function getMonthBounds(months: number, now = new Date()): MonthBound[] {
   const dateParts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Santiago", year: "numeric", month: "2-digit",
   }).formatToParts(now)
   const currentYear = Number(dateParts.find((part) => part.type === "year")?.value)
   const currentMonth = Number(dateParts.find((part) => part.type === "month")?.value) - 1
 
-  const result: Array<{ label: string; start: string; end: string }> = []
+  const result: MonthBound[] = []
   for (let i = months - 1; i >= 0; i--) {
-    const d = new Date(currentYear, currentMonth - i, 1)
-    const year = d.getFullYear()
-    const month = d.getMonth()
+    const startDay = plainStartOfMonth(currentYear, currentMonth - i)
+    const endDay = plainStartOfMonth(currentYear, currentMonth - i + 1)
+    const month = Number(startDay.slice(5, 7)) - 1
     result.push({
       label: MONTH_LABELS[month] ?? `M${month + 1}`,
-      start: isoStartOfMonth(year, month),
-      end: isoStartOfMonth(year, month + 1),
+      start: chileDayStartInstant(startDay),
+      end: chileDayStartInstant(endDay),
+      startDay,
+      endDay,
     })
   }
   return result
@@ -89,6 +104,8 @@ export async function getOperationalTrendHistory(
 
   const globalStart = bounds[0]!.start
   const globalEnd = bounds[bounds.length - 1]!.end
+  const globalStartDay = bounds[0]!.startDay
+  const globalEndDay = bounds[bounds.length - 1]!.endDay
 
   // SQL para extraer año-mes en timezone Santiago
   const requestMonth = sql<string>`to_char(${purchaseRequests.createdAt}::timestamptz AT TIME ZONE 'America/Santiago', 'YYYY-MM')`
@@ -116,8 +133,8 @@ export async function getOperationalTrendHistory(
         orderScope,
         // INI-01: misma definición de "OC emitida" que el resto del tablero.
         issuedOrderPredicate(),
-        gte(purchaseOrders.issuedAt, dateKey(globalStart)),
-        lt(purchaseOrders.issuedAt, dateKey(globalEnd)),
+        gte(purchaseOrders.issuedAt, globalStartDay),
+        lt(purchaseOrders.issuedAt, globalEndDay),
       ))
       .groupBy(orderMonth),
 
@@ -157,8 +174,8 @@ export async function getOperationalTrendHistory(
         orderScope,
         // INI-01: misma definición de "OC emitida" que el resto del tablero.
         issuedOrderPredicate(),
-        gte(purchaseOrders.issuedAt, dateKey(globalStart)),
-        lt(purchaseOrders.issuedAt, dateKey(globalEnd)),
+        gte(purchaseOrders.issuedAt, globalStartDay),
+        lt(purchaseOrders.issuedAt, globalEndDay),
       ))
       .groupBy(orderMonth),
   ])
@@ -176,7 +193,7 @@ export async function getOperationalTrendHistory(
   // Construir el array final, asegurando que cada mes tiene una entrada
   return bounds.map((bound) => {
     // Extraer YYYY-MM desde el ISO start
-    const key = bound.start.slice(0, 7) // "2026-01"
+    const key = bound.startDay.slice(0, 7) // "2026-01"
     return {
       month: bound.label,
       monthStart: bound.start,

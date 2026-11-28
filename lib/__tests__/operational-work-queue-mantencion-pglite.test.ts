@@ -508,7 +508,7 @@ describe("propiedad: ninguna fila promete lo que el servidor rechazaría", () =>
     try {
       const [row] = mantencion((await queueOf(IDS.supBio)).items)
       expect(row!.title).toBe("Revisar 2 registros de mantención")
-      expect((await getOperationalWorkCounts(await sessionOf(IDS.supBio))).registros).toBe(2)
+      expect((await getOperationalWorkCounts(await sessionOf(IDS.supBio)))?.registros).toBe(2)
     } finally {
       await testDb.delete(schema.mantRecords).where(eq(schema.mantRecords.id, "r-bio-ejecutado"))
     }
@@ -524,7 +524,7 @@ describe("paridad: el menú sale del mismo cálculo que la lista", () => {
   it.each(SESSIONS)("%s: total, OT, notas y registros coinciden con sus filas", async (_name, userId) => {
     const session = await sessionOf(userId)
     const queue = await getOperationalWorkQueue(session, { limit: 100 })
-    const counts = await getOperationalWorkCounts(session)
+    const counts = (await getOperationalWorkCounts(session))!
     const rows = mantencion(queue.items)
 
     expect(counts.total).toBe(queue.total)
@@ -647,17 +647,33 @@ describe("resiliencia", () => {
     expect((await queueOf(IDS.jefe)).total).toBe(7)
   })
 
+  it("PAN-4: si el conteo falla por completo devuelve null y deja un error en el log, no ceros", async () => {
+    const { logger } = await import("@/lib/logger")
+    const loggerError = vi.spyOn(logger, "error").mockImplementation(() => undefined)
+    const execute = vi.spyOn(testDb, "execute").mockRejectedValue(new Error("base caída"))
+    try {
+      expect(await getOperationalWorkCounts(await sessionOf(IDS.jefe))).toBeNull()
+      expect(loggerError).toHaveBeenCalled()
+      expect(await getOperationalWorkCount(await sessionOf(IDS.jefe))).toBe(0)
+    } finally {
+      execute.mockRestore()
+      loggerError.mockRestore()
+    }
+    // Recuperada la base, el mismo cálculo vuelve a dar la cifra real.
+    expect((await getOperationalWorkCounts(await sessionOf(IDS.jefe)))?.total).toBe(7)
+  })
+
   it("si falla la lectura de los registros del aviso, el resto del conteo no se cae", async () => {
     await pg.exec("ALTER TABLE mant_records RENAME COLUMN review TO review_roto")
     try {
-      const counts = await getOperationalWorkCounts(await sessionOf(IDS.jefe))
+      const counts = (await getOperationalWorkCounts(await sessionOf(IDS.jefe)))!
       expect(counts.registros).toBe(0)
       expect(counts.ot).toBe(3)
       expect(counts.notas).toBe(2)
     } finally {
       await pg.exec("ALTER TABLE mant_records RENAME COLUMN review_roto TO review")
     }
-    expect((await getOperationalWorkCounts(await sessionOf(IDS.jefe))).registros).toBe(3)
+    expect((await getOperationalWorkCounts(await sessionOf(IDS.jefe)))?.registros).toBe(3)
   })
 })
 

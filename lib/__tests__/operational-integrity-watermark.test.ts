@@ -128,4 +128,48 @@ describe("marca de agua del escaneo de integridad (TRZ-003)", () => {
 
     expect((await scanOperationalIntegrityAsSystem(["purchasing"])).found).toBeGreaterThan(0)
   })
+
+  /**
+   * PAN-5: la conciliación lee el precio vigente de `product_suppliers` y la
+   * tolerancia global, y ninguno de los dos escribe la OC. Antes el escaneo
+   * incremental no la volvía a mirar hasta un escaneo completo manual.
+   */
+  async function insertOldOrder(key: string, productId: string) {
+    const id = `wm-${key}`
+    await db.insert(schema.purchaseOrders).values({ id, code: `WM-${key.toUpperCase()}`, worksiteId: "wm-faena", supplierId: "wm-supplier", createdBy: "wm-user", status: "sent", createdAt: ANTIGUO, updatedAt: ANTIGUO })
+    await db.insert(schema.purchaseOrderItems).values({ id: `${id}-line`, purchaseOrderId: id, productId, quantity: 10, unitOfMeasure: "unidad" })
+    await db.insert(schema.purchaseOrderInvoices).values({ id: `${id}-invoice`, purchaseOrderId: id, invoiceNumber: `WM-${key}`, amount: 100, fileName: "f.pdf", filePath: "/tmp/f.pdf", uploadedBy: "wm-user", uploadedAt: ANTIGUO })
+    await db.insert(schema.purchaseOrderInvoiceItems).values({ id: `${id}-invoice-line`, invoiceId: `${id}-invoice`, productName: "QA", quantity: 10, subtotal: 100, unitPrice: 10, unitOfMeasure: "unidad" })
+    await db.insert(schema.purchaseOrderInvoiceItemAllocations).values({ id: `${id}-allocation`, invoiceItemId: `${id}-invoice-line`, purchaseOrderItemId: `${id}-line`, quantity: 11, subtotal: 100, source: "operator" })
+    return id
+  }
+  const caseFor = async (orderId: string) => (await listOperationalIntegrityCases(session("wm-faena"), {})).filter((row) => row.entityId === orderId)
+
+  it("PAN-5: un cambio de precio del proveedor, sin tocar la OC, la devuelve a la ventana", async () => {
+    await db.insert(schema.productSuppliers).values({ id: "wm-ps", productId: "wm-nuevo", supplierId: "wm-supplier", unitPrice: 10, lastUpdated: ANTIGUO })
+    const orderId = await insertOldOrder("po-precio", "wm-nuevo")
+
+    await scanOperationalIntegrityAsSystem(["purchasing"])
+    expect(await caseFor(orderId), "una OC antigua e intacta no debe entrar a la ventana").toHaveLength(0)
+
+    await db.update(schema.productSuppliers).set({ unitPrice: 12, lastUpdated: new Date().toISOString() }).where(eq(schema.productSuppliers.id, "wm-ps"))
+    await scanOperationalIntegrityAsSystem(["purchasing"])
+
+    expect((await caseFor(orderId)).length).toBeGreaterThan(0)
+  })
+
+  it("PAN-5: un cambio de la tolerancia en pesos vuelve completo el escaneo de compras", async () => {
+    const orderId = await insertOldOrder("po-tolerancia", "wm-viejo")
+
+    await scanOperationalIntegrityAsSystem(["purchasing"])
+    expect(await caseFor(orderId), "sin cambio de tolerancia la OC antigua queda fuera").toHaveLength(0)
+
+    const now = new Date().toISOString()
+    await db.insert(schema.systemSettings)
+      .values({ key: "ops.compras.clp_tolerance", value: "5", updatedAt: now })
+      .onConflictDoUpdate({ target: schema.systemSettings.key, set: { value: "5", updatedAt: now } })
+    await scanOperationalIntegrityAsSystem(["purchasing"])
+
+    expect((await caseFor(orderId)).length).toBeGreaterThan(0)
+  })
 })

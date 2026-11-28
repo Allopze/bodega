@@ -50,6 +50,8 @@ export const INTEGRATION_JOBS: IntegrationJob[] = [
   { jobName: "fleet-onway-retention", moduleId: "flota", label: "Retención de posiciones GPS", maxAgeHours: 26 },
   { jobName: "mantencion-fotos-huerfanas", moduleId: "mantencion_equipos", label: "Limpieza de fotos huérfanas", maxAgeHours: 26 },
   { jobName: "operational-integrity-scan", moduleId: "operations", label: "Revisión de integridad operacional", maxAgeHours: 26 },
+  { jobName: "operational-metric-snapshots", moduleId: "operations", label: "Captura de instantáneas operacionales", maxAgeHours: 26 },
+  { jobName: "operational-snapshot-health", moduleId: "operations", label: "Salud de las instantáneas operacionales", maxAgeHours: 26 },
   { jobName: "ti-alerts", moduleId: "ti", label: "Alertas de TI", maxAgeHours: 26 },
   { jobName: "feedback-sla-reminders", moduleId: "feedback", label: "Recordatorios de plazo de soporte", maxAgeHours: 26 },
   { jobName: "talana-workers-sync", moduleId: "admin", label: "Sincronización Talana", maxAgeHours: 26 },

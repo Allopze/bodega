@@ -1,5 +1,5 @@
 import { Certificate, Gauge, Truck, Wrench } from "@phosphor-icons/react/dist/ssr"
-import { formatQty } from "@/lib/utils"
+import { addDaysToPlainDate, formatQty } from "@/lib/utils"
 import { ChartSlot } from "@/components/ui/dashboard-panel"
 import { KpiCard } from "@/components/ui/kpi-card"
 import { SummaryBar } from "@/components/ui/summary-bar"
@@ -50,6 +50,8 @@ export async function FleetSection({ session, scope }: DomainSectionsProps) {
   const workOrderScope = workOrderMetricsScope(session)
 
   const bounds = getOperationalCalendarBounds(new Date(), scope.period)
+  // PAN-8: `currentEndDay` es EXCLUSIVO (primer día del período siguiente) y el
+  // filtro de combustible compara con `lte`: el último día incluido es el anterior.
   // El tile de NC es de Compras: sin `purchasing:view` no se consulta ni se
   // pinta, y su destino (/compras/dte) responde 403 a quien no lo tiene.
   // La lectura de configuración va con catch como la consulta: un keyring mal
@@ -84,7 +86,7 @@ export async function FleetSection({ session, scope }: DomainSectionsProps) {
   const [fuelControl, fuelTrend, fleetSnapshot, pendingFuelCreditNotes, workOrders] = await Promise.all([
     canViewFuel ? track(getFuelControlOverview(session, {
       includeTae: canViewTae,
-      filters: { fromDate: bounds.currentStart.slice(0, 10), toDate: bounds.currentEnd.slice(0, 10), ...(worksiteId ? { worksiteId } : {}) },
+      filters: { fromDate: bounds.currentStartDay, toDate: addDaysToPlainDate(bounds.currentEndDay, -1), ...(worksiteId ? { worksiteId } : {}) },
     }), null, "fuelControl") : Promise.resolve(null),
     canViewFuel ? track(getFuelMonthlyTrend(session, TREND_MONTHS, worksiteId), [], "fuelTrend") : Promise.resolve([]),
     canViewFleet ? track(getFleetDashboardSnapshot(session, today, plusDays(today, 30), worksiteId), emptyFleetSnapshot, "fleetSnapshot") : Promise.resolve(emptyFleetSnapshot),
