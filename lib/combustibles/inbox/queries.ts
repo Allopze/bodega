@@ -1050,8 +1050,13 @@ export async function countFuelInboxDecided(session: Session, period: ResolvedFu
  *
  * El valor de un tipo cuya consulta falló es `null`, nunca cero: quien lo pinta
  * decide qué hacer con un dato que falta.
+ *
+ * PAN-9: `kinds` acota los tipos que se cuentan a los que la persona PUEDE
+ * decidir (`fuelInboxDecidableKinds`). Un tipo fuera de la lista vale 0 sin
+ * consultarlo: no es un fallo, es trabajo que no le corresponde, y mostrarle «N
+ * por decidir» que no puede resolver era el defecto. Por omisión cuenta todos.
  */
-export async function getFuelInboxPendingByKind(scope: Scope): Promise<Record<FuelInboxKind, number | null>> {
+export async function getFuelInboxPendingByKind(scope: Scope, kinds: readonly FuelInboxKind[] = FUEL_INBOX_KINDS): Promise<Record<FuelInboxKind, number | null>> {
   const ctx: Ctx = {
     session: { user: { permissions: [], worksiteIds: scope === "all" ? [] : scope } } as unknown as Session,
     scope,
@@ -1059,13 +1064,33 @@ export async function getFuelInboxPendingByKind(scope: Scope): Promise<Record<Fu
     range: OPEN_ENDED_RANGE,
     filters: { view: "pendientes", page: 1 },
   }
-  const counts = await countByKind(ctx, "pendientes")
-  return Object.fromEntries(FUEL_INBOX_KINDS.map((kind) => [kind, counts[kind].n])) as Record<FuelInboxKind, number | null>
+  const counts = await countByKind(ctx, "pendientes", kinds)
+  return Object.fromEntries(FUEL_INBOX_KINDS.map((kind) => [kind, kinds.includes(kind) ? counts[kind].n : 0])) as Record<FuelInboxKind, number | null>
 }
 
-/** Lo mismo dentro de las faenas que ve la sesión (`serviceWorksiteScope`): quien tiene la sesión no repite cómo se deriva el alcance. */
+/**
+ * Los tipos de la bandeja que esta sesión puede decidir: los mismos permisos con
+ * que cada fila habilita su botón (`canAct` de `cargaToRow`, `casoToRow`,
+ * `patenteToRow` y `pedidoToRow`). Un contador cuenta sólo estos.
+ */
+export function fuelInboxDecidableKinds(session: Session | null): FuelInboxKind[] {
+  if (!session?.user) return []
+  const decidable: Record<FuelInboxKind, boolean> = {
+    carga: can(session, "combustibles:approve_flagged"),
+    caso: can(session, "combustibles:review_anomalies") || can(session, "combustibles:resolve_anomalies"),
+    patente: can(session, "combustibles:manage_vehicles"),
+    pedido: can(session, "combustibles:tae_review") || can(session, "combustibles:approve_flagged"),
+  }
+  return FUEL_INBOX_KINDS.filter((kind) => decidable[kind])
+}
+
+/**
+ * Lo mismo dentro de las faenas que ve la sesión (`serviceWorksiteScope`) y sólo
+ * de los tipos que esa sesión puede decidir (PAN-9): quien tiene la sesión no
+ * repite cómo se deriva el alcance ni los permisos.
+ */
 export async function getFuelInboxPendingForSession(session: Session): Promise<Record<FuelInboxKind, number | null>> {
-  return getFuelInboxPendingByKind(serviceWorksiteScope(session))
+  return getFuelInboxPendingByKind(serviceWorksiteScope(session), fuelInboxDecidableKinds(session))
 }
 
 /**
@@ -1073,11 +1098,17 @@ export async function getFuelInboxPendingForSession(session: Session): Promise<R
  * contador del menú (`app/(app)/layout.tsx`): la misma cifra que el tile del
  * Panel operacional y que la pestaña «Por decidir». Los casos en seguimiento no
  * entran; con ellos el menú decía «99+» mientras el tile decía 88.
- * Un tipo cuya consulta falló suma 0: el menú no se cae por eso (el tile del
- * Panel, en cambio, dice «Sin dato»).
+ *
+ * `kinds` acota los tipos a los que la sesión puede decidir
+ * (`fuelInboxDecidableKinds(session)`, PAN-9); por omisión cuenta todos los de
+ * acción. Un tipo cuya consulta falló no se suma y queda en el registro de
+ * errores (`countByKind`): el menú no se cae por eso, pero tampoco finge que
+ * ese tipo valía 0 sin dejar rastro.
  */
-export async function countFuelInboxPending(scope: Scope): Promise<number> {
-  const byKind = await getFuelInboxPendingByKind(scope)
+export async function countFuelInboxPending(scope: Scope, kinds: readonly FuelInboxKind[] = FUEL_INBOX_ACTION_KINDS): Promise<number> {
+  const byKind = await getFuelInboxPendingByKind(scope, kinds)
+  const failed = FUEL_INBOX_ACTION_KINDS.filter((kind) => kinds.includes(kind) && byKind[kind] === null)
+  if (failed.length > 0) logger.warn("[combustibles/inbox] el contador del menú omite tipos cuya consulta falló", { failed })
   return FUEL_INBOX_ACTION_KINDS.reduce((sum, kind) => sum + (byKind[kind] ?? 0), 0)
 }
 

@@ -4,6 +4,7 @@ import { NextRequest } from "next/server"
 const mockRequirePermission = vi.fn()
 const mockCanAccessWorksite = vi.fn()
 const mockTransaction = vi.fn()
+const mockRecordAudit = vi.fn()
 
 type TestSession = { user: { permissions: string[]; isGlobal?: boolean } }
 
@@ -24,6 +25,7 @@ vi.mock("@/db", () => ({
 }))
 
 vi.mock("@/lib/id", () => ({ nanoid: () => "id-new" }))
+vi.mock("@/lib/audit", () => ({ recordAudit: (...args: unknown[]) => mockRecordAudit(...args) }))
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn() } }))
 vi.mock("@/lib/services/module-toggles", () => ({
   isRouteOperational: vi.fn(async () => true),
@@ -61,6 +63,7 @@ function makeRequest(body: object) {
 
 function makeTx(existingLoads: unknown[] = []) {
   return {
+    execute: vi.fn().mockResolvedValue(undefined),
     query: {
       fuelVehicles: { findMany: vi.fn().mockResolvedValue([{ id: "v-1", plate: "CAMION" }]) },
       fuelSuppliers: { findMany: vi.fn().mockResolvedValue([{ id: "s-1", name: "COPEC" }]) },
@@ -104,6 +107,8 @@ function makeScopedTx(outOfScopeLoads: unknown[], vehicles: { scoped: unknown[];
 describe("POST /api/combustibles/import", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockRecordAudit.mockReset()
+    mockRecordAudit.mockResolvedValue(undefined)
     mockRequirePermission.mockResolvedValue(session)
     mockCanAccessWorksite.mockReturnValue(true)
     mockTransaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(makeTx()))
@@ -167,6 +172,48 @@ describe("POST /api/combustibles/import", () => {
 
     expect(json.imported).toBe(1)
     expect(json.errors).toHaveLength(0)
+  })
+
+  // CMB-1: sin índice único, la deduplicación sólo es correcta si dos importaciones
+  // del mismo proveedor y mes no leen «lo existente» a la vez.
+  it("toma el candado por proveedor y mes ANTES de leer las cargas existentes y audita con la misma transacción", async () => {
+    const order: string[] = []
+    const tx = makeTx()
+    tx.execute = vi.fn(async () => { order.push("lock") })
+    tx.where = vi.fn(async () => { order.push("read-existing"); return [] })
+    mockTransaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx))
+    mockRecordAudit.mockImplementation(async () => { order.push("audit") })
+
+    const { POST } = await import("./route")
+    const other = { ...validLoad, rowIndex: 3, month: "2026-02", loadDate: "2026-02-10", receiptNumber: "29533429" }
+    const json = await (await POST(makeRequest({ loads: [validLoad, other], faenaMapping: {} }))).json()
+
+    expect(json.imported).toBe(2)
+    // Un candado por (proveedor, mes) distinto, y todos antes de la lectura.
+    expect(order.filter((step) => step === "lock")).toHaveLength(2)
+    expect(order.indexOf("read-existing")).toBeGreaterThan(order.lastIndexOf("lock"))
+    expect(order.at(-1)).toBe("audit")
+    expect(mockRecordAudit).toHaveBeenCalledTimes(1)
+    expect(mockRecordAudit.mock.calls[0]![0]).toMatchObject({
+      action: "create", entityType: "fuel_load_import", userId: "user-1",
+      newState: { fileRows: 2, imported: 2, totalAmount: 1226, months: ["2026-01", "2026-02"] },
+    })
+    expect(mockRecordAudit.mock.calls[0]![1]).toBe(tx)
+  })
+
+  it("si la auditoría falla, la importación falla entera (500) y no se confirma", async () => {
+    mockRecordAudit.mockRejectedValue(new Error("auditoría caída"))
+    const { POST } = await import("./route")
+    const res = await POST(makeRequest({ loads: [validLoad], faenaMapping: {} }))
+    expect(res.status).toBe(500)
+  })
+
+  it("un archivo sin nada nuevo no escribe ni audita", async () => {
+    const existingLoad = { fuelSupplierId: "s-1", receiptNumber: "29533428", vehicleId: "v-1", loadDate: "2026-01-15", liters: 100 }
+    mockTransaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(makeTx([existingLoad])))
+    const { POST } = await import("./route")
+    await POST(makeRequest({ loads: [validLoad], faenaMapping: {} }))
+    expect(mockRecordAudit).not.toHaveBeenCalled()
   })
 
   it("deduplicates loads already in the DB (H3)", async () => {

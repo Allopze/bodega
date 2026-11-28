@@ -244,6 +244,18 @@ export async function confirmOperationsImportAction(
           if (!existing.year && row.anio) patch.year = row.anio
           if (Object.keys(patch).length > 0) {
             await tx.update(fuelVehicles).set(patch).where(eq(fuelVehicles.id, existing.id))
+            // CMB-13: completar código, marca, modelo o año de un equipo también
+            // es un cambio de maestro; queda en la bitácora con el lote de origen.
+            await recordAudit({
+              userId: session.user.id,
+              userEmail: session.user.email ?? undefined,
+              action: "update",
+              entityType: "fuel_vehicle",
+              entityId: existing.id,
+              entityCode: existing.plate,
+              newState: patch,
+              reason: `Completado desde la planilla de operaciones (lote ${batchId})`,
+            }, tx)
           }
           continue
         }
@@ -265,6 +277,17 @@ export async function confirmOperationsImportAction(
             year: row.anio,
             worksiteId: worksite.id,
           })
+          await recordAudit({
+            userId: session.user.id,
+            userEmail: session.user.email ?? undefined,
+            action: "create",
+            entityType: "fuel_vehicle",
+            entityId: id,
+            entityCode: row.plate,
+            worksiteId: worksite.id,
+            newState: { plate: row.plate, code: row.code, type: row.tipo, brand: row.marca, model: row.modelo, year: row.anio, worksiteId: worksite.id },
+            reason: `Creado desde la planilla de operaciones (lote ${batchId})`,
+          }, tx)
           vehicleByKey.set(key, { id, plate: row.plate, code: row.code, type: row.tipo, brand: row.marca, model: row.modelo, year: row.anio })
         }
       }

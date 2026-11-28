@@ -611,20 +611,22 @@ export async function importFuelVehiclesFromXlsx(_prev: ActionState, formData: F
           })
         }
       }
+      // La auditoría comparte la transacción: una importación que crea y pisa
+      // equipos no puede confirmarse sin rastro (TRV-7).
+      await recordAudit({
+        userId: session.user.id,
+        userEmail: session.user.email ?? undefined,
+        action: "update",
+        entityType: "fuel_vehicle",
+        entityId: "import_xlsx",
+        newState: { fileName: file.name, created, updated, skipped: errors.length },
+      }, tx)
     })
   } catch (error) {
     return { ok: false, message: duplicateEquipmentCodeError(error, null) ?? await dbErrMsg(error, "No se pudieron importar los vehículos") }
   }
 
   const skipped = errors.length
-  await recordAudit({
-    userId: session.user.id,
-    userEmail: session.user.email ?? undefined,
-    action: "update",
-    entityType: "fuel_vehicle",
-    entityId: "import_xlsx",
-    newState: { fileName: file.name, created, updated, skipped },
-  })
   revalidatePath(FLEET_CATALOG_PATH)
   revalidatePath("/flota")
   if (maintenanceUpdated) revalidatePath("/mantencion/equipos")

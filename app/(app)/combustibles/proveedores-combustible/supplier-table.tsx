@@ -95,11 +95,14 @@ export function FuelSupplierList({ suppliers, generalSuppliers }: { suppliers: F
         confirmLabel="Desactivar"
         variant="warning"
         loading={togglePending}
-        onConfirm={() => {
+        reasonLabel="Motivo de la desactivación"
+        reasonPlaceholder="Por qué se desactiva este proveedor"
+        onConfirm={(reason) => {
           if (!confirmId) return
           const formData = new FormData()
           formData.set("id", confirmId)
           formData.set("activate", "false")
+          formData.set("reason", reason)
           React.startTransition(() => {
             toggleAction(formData)
           })

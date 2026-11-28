@@ -51,6 +51,8 @@ vi.mock("@/db", () => {
   }
   const db = {
     select: emptySelect,
+    // `lockVehicleSeries` (pg_advisory_xact_lock) corre dentro de la transacción.
+    execute: vi.fn(async () => undefined),
     delete: () => ({ where: mockDeleteWhere }),
     update: () => ({ set: mockUpdateSet }),
     insert: () => ({ values: mockInsertValues }),
@@ -414,6 +416,112 @@ describe("createFuelLoadAction — audit logging", () => {
     // Con el gate de costos, quien crea una carga siempre puede ver «Pagos ›
     // Facturas»: es la pantalla natural, no «Consumo y rendimiento».
     expect(mockRedirect).toHaveBeenCalledWith("/combustibles/pagos")
+  })
+})
+
+// CMB-3 y CMB-4: el equipo se valida dentro de la transacción, bajo el candado de su serie,
+// y un equipo fuera del alcance nunca devuelve patente, faena ni lectura ajenas.
+describe("createFuelLoadAction — candado de la serie y equipo fuera de alcance", () => {
+  function createForm() {
+    const fd = new FormData()
+    fd.set("loadDate", "2026-01-15")
+    fd.set("serviceType", "TCT")
+    fd.set("vehicleId", "v-ajeno")
+    fd.set("fuelSupplierId", "s-1")
+    fd.set("worksiteId", "ws-mine")
+    fd.set("product", "PETROLEO DIESEL")
+    fd.set("liters", "100")
+    fd.set("baseAmount", "1000")
+    fd.set("iecFixed", "10")
+    fd.set("iecVariable", "8")
+    fd.set("iecTotal", "18")
+    fd.set("ivaAmount", "190")
+    fd.set("totalAmount", "1208")
+    return fd
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockRequirePermission.mockResolvedValue(scopedSession)
+    mockRecordAudit.mockResolvedValue(undefined)
+  })
+
+  it("un equipo de otra faena responde con un mensaje genérico, sin patente, faena ni lectura", async () => {
+    mockFindVehicle.mockResolvedValue({ id: "v-ajeno", worksiteId: "ws-otra", plate: "SECRETA-9", worksite: { name: "Faena Reservada" } })
+    mockCanAccessWorksite.mockImplementation((_session: unknown, worksiteId: string) => worksiteId === "ws-mine")
+
+    const result = await createFuelLoadAction({ ok: false, message: "" }, createForm())
+
+    expect(result).toEqual({ ok: false, message: "El equipo no pertenece a esta faena" })
+    expect(JSON.stringify(result)).not.toMatch(/SECRETA|Reservada|última lectura/)
+    expect(mockInsertValues).not.toHaveBeenCalled()
+    expect(mockRedirect).not.toHaveBeenCalled()
+  })
+
+  it("un equipo que no existe da el mismo mensaje que uno ajeno (no revela cuál es cuál)", async () => {
+    mockFindVehicle.mockResolvedValue(undefined as never)
+    mockCanAccessWorksite.mockReturnValue(true)
+
+    const result = await createFuelLoadAction({ ok: false, message: "" }, createForm())
+
+    expect(result).toEqual({ ok: false, message: "El equipo no pertenece a esta faena" })
+  })
+
+  it("la faena de la carga se valida antes de leer el equipo", async () => {
+    mockCanAccessWorksite.mockReturnValue(false)
+
+    const result = await createFuelLoadAction({ ok: false, message: "" }, createForm())
+
+    expect(result.ok).toBe(false)
+    expect(mockFindVehicle).not.toHaveBeenCalled()
+  })
+})
+
+// CMB-3: la edición y la corrección de medidor también validan bajo el candado de la serie.
+describe("edición y corrección de medidor — candado de la serie (CMB-3)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockRequirePermission.mockResolvedValue(globalSession)
+    mockCanAccessWorksite.mockReturnValue(true)
+    mockRecordAudit.mockResolvedValue(undefined)
+    mockFindLoad.mockResolvedValue({
+      id: "load-1", worksiteId: "ws-1", vehicleId: "v-1", loadDate: "2026-01-15", status: "registered", statementId: null,
+      odometerReading: 12_000, hourMeterReading: null, meterReplaced: false, meterReplacementReason: null,
+      serviceType: "TCT", fuelSupplierId: "s-1", product: "PETROLEO DIESEL", receiptNumber: "F-1", liters: 100,
+      iecFixed: 10, iecVariable: 8, baseAmount: 1000, iecTotal: 18, ivaAmount: 190, totalAmount: 1208, notes: "",
+    })
+  })
+
+  it("corregir la lectura toma el candado antes de chequear el retroceso", async () => {
+    const { db } = await import("@/db")
+    const fd = new FormData()
+    fd.set("id", "load-1")
+    fd.set("odometerReading", "12500")
+    const order: string[] = []
+    vi.mocked(db.execute).mockImplementationOnce((async () => { order.push("lock") }) as never)
+    mockUpdateReturning.mockImplementationOnce(async () => { order.push("update"); return [{ id: "load-1" }] })
+
+    const result = await correctFuelLoadMeterAction({ ok: false, message: "" }, fd)
+
+    expect(result.ok).toBe(true)
+    expect(order).toEqual(["lock", "update"])
+  })
+
+  it("editar una carga toma el candado del equipo antes de actualizarla", async () => {
+    const { db } = await import("@/db")
+    const fd = new FormData()
+    fd.set("id", "load-1")
+    fd.set("odometerReading", "12500")
+    fd.set("liters", "100")
+    const order: string[] = []
+    vi.mocked(db.execute).mockImplementation((async () => { order.push("lock") }) as never)
+    mockUpdateReturning.mockImplementationOnce(async () => { order.push("update"); return [{ id: "load-1" }] })
+
+    const result = await updateFuelLoadAction({ ok: false, message: "" }, fd)
+
+    expect(result).toMatchObject({ ok: true })
+    expect(order[0]).toBe("lock")
+    expect(order.at(-1)).toBe("update")
   })
 })
 

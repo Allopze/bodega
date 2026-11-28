@@ -404,7 +404,10 @@ async function archiveDownloadedCopecReport(input: {
     // el período falla después), el archivo quedaba huérfano sin nada que lo
     // nombre. Se compensa acá; la evidencia no se pierde porque no hay fila que
     // la referencie.
-    await removeCopecEvidence(evidence.storagePath).catch(() => {})
+    await removeCopecEvidence(evidence.storagePath).catch((cleanupError) => {
+      // Sin esto, un `.enc` huérfano quedaba en disco sin ninguna señal (TRV-9).
+      logger.warn("[copec-sync] no se pudo borrar la evidencia huérfana", { path: evidence.storagePath, error: cleanupError })
+    })
     throw error
   }
   return id

@@ -42,7 +42,7 @@ import { projectTaeSubmissions } from "@/lib/combustibles/control/projection"
 import { resolveReviewRequest } from "@/lib/combustibles/control/review"
 import { closeAnomalyCasesAction, linkInboxPlateAction, resolveReviewRequestAction, takeAnomalyCaseAction, takeAnomalyCasesAction } from "@/app/(app)/combustibles/revisar/actions"
 import { decideFlaggedLoad } from "@/lib/combustibles/control/review"
-import { countFuelInboxDecided, countFuelInboxPending, getFuelInbox, getFuelInboxCaseGroups, getFuelInboxItem, getFuelInboxPendingByKind, getFuelInboxPendingForSession, getLastDetectionRun, summarizeFuelInbox } from "@/lib/combustibles/inbox/queries"
+import { countFuelInboxDecided, countFuelInboxPending, getFuelInbox, getFuelInboxCaseGroups, getFuelInboxItem, getFuelInboxPendingByKind, fuelInboxDecidableKinds, getFuelInboxPendingForSession, getLastDetectionRun, summarizeFuelInbox } from "@/lib/combustibles/inbox/queries"
 import { describeFuelPeriod, resolveFuelPeriod } from "@/lib/combustibles/period/parse"
 import { fuelReviewTile } from "@/app/(app)/control-operacional/attention-tiles"
 import type { FuelInboxQueryFilters } from "@/lib/combustibles/inbox/detail-types"
@@ -437,6 +437,32 @@ describe("bandeja Por revisar", () => {
       expect(all.pedido).toBe(inA.pedido! + inB.pedido! + 1)
       // Sin ninguna faena a la vista no hay nada: cero, no un tipo caído.
       expect(await getFuelInboxPendingByKind([])).toEqual(NONE)
+    })
+
+    // PAN-9: un contador cuenta lo que la sesión puede decidir; no le muestra «N por decidir» que no puede resolver.
+    it("la sesión de sólo lectura no cuenta nada por decidir, y cada permiso habilita sólo su tipo", async () => {
+      expect(fuelInboxDecidableKinds(globalSession(["combustibles:view"]))).toEqual([])
+      expect(await getFuelInboxPendingForSession(globalSession(["combustibles:view"]))).toEqual(NONE)
+
+      expect(fuelInboxDecidableKinds(globalSession(["combustibles:view", "combustibles:approve_flagged"]))).toEqual(["carga", "pedido"])
+      expect(fuelInboxDecidableKinds(globalSession(["combustibles:view", "combustibles:review_anomalies"]))).toEqual(["caso"])
+      expect(fuelInboxDecidableKinds(globalSession(["combustibles:view", "combustibles:manage_vehicles"]))).toEqual(["patente"])
+      expect(fuelInboxDecidableKinds(globalSession())).toEqual(["carga", "caso", "patente", "pedido"])
+
+      const all = await getFuelInboxPendingByKind("all")
+      const onlyApprover = await getFuelInboxPendingForSession(globalSession(["combustibles:view", "combustibles:approve_flagged"]))
+      expect(onlyApprover).toEqual({ carga: all.carga, caso: 0, patente: 0, pedido: all.pedido })
+      expect(all.patente).toBeGreaterThan(0)
+    })
+
+    it("el contador del menú acotado por permisos suma sólo los tipos que la sesión decide", async () => {
+      const all = await getFuelInboxPendingByKind("all")
+      expect(await countFuelInboxPending("all", [])).toBe(0)
+      expect(await countFuelInboxPending("all", ["carga"])).toBe(all.carga)
+      expect(await countFuelInboxPending("all", fuelInboxDecidableKinds(globalSession(["combustibles:view"])))).toBe(0)
+      // Los casos no suman al menú aunque la sesión los pueda decidir: son seguimiento.
+      expect(await countFuelInboxPending("all", ["caso"])).toBe(0)
+      expect(await countFuelInboxPending("all", fuelInboxDecidableKinds(globalSession()))).toBe(await countFuelInboxPending("all"))
     })
 
     it("el envoltorio de sesión deriva el alcance de la sesión, y el tile pinta la misma cifra que el menú", async () => {

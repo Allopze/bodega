@@ -1,7 +1,8 @@
 import type { ReactNode } from "react"
-import { notFound } from "next/navigation"
+import { notFound, redirect } from "next/navigation"
 import { fuelLoads, fuelOperationRecords, fuelTaeSubmissions } from "@/db/schema"
-import { isFuelLoadOrigin } from "@/lib/combustibles/routes"
+import { requirePermission } from "@/lib/auth/can"
+import { FUEL_PATHS, isFuelLoadOrigin } from "@/lib/combustibles/routes"
 import { requireRecord } from "@/lib/routing/require-record"
 
 /**
@@ -10,6 +11,7 @@ import { requireRecord } from "@/lib/routing/require-record"
  * enviado. Ver `lib/routing/require-record.ts`.
  */
 export default async function Layout({ children, params }: { children: ReactNode; params: Promise<{ origen: string; id: string }> }) {
+  try { await requirePermission("combustibles:view", FUEL_PATHS.cargas) } catch { redirect("/forbidden") }
   const { origen, id } = await params
   if (!isFuelLoadOrigin(origen)) notFound()
   if (origen === "terreno") await requireRecord(fuelTaeSubmissions, fuelTaeSubmissions.id, id)

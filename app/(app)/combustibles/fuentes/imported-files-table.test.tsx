@@ -69,10 +69,14 @@ describe("ImportedFilesTable", () => {
     expect(within(dialog).getByText(/se recalculará el rendimiento de los equipos afectados/)).toBeInTheDocument()
     expect(mocks.revertOperations).not.toHaveBeenCalled()
 
+    // Sin motivo no se puede confirmar (CMB-2): el diálogo lo exige.
+    expect(within(dialog).getByRole("button", { name: "Revertir archivo" })).toBeDisabled()
+    fireEvent.change(within(dialog).getByLabelText("Motivo de la reversa"), { target: { value: "Archivo cargado dos veces" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Revertir archivo" }))
     await waitFor(() => expect(mocks.revertOperations).toHaveBeenCalledTimes(1))
     const formData = mocks.revertOperations.mock.calls[0]![1] as FormData
     expect(formData.get("batchId")).toBe("p-1")
+    expect(formData.get("reason")).toBe("Archivo cargado dos veces")
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled())
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Archivo revertido")
   })
@@ -90,6 +94,7 @@ describe("ImportedFilesTable", () => {
     render(<ImportedFilesTable rows={[row({})]} />)
     fireEvent.click(desktop().getByRole("button", { name: "Revertir consolidado.xlsx" }))
     const dialog = await screen.findByRole("dialog")
+    fireEvent.change(within(dialog).getByLabelText("Motivo de la reversa"), { target: { value: "Archivo cargado dos veces" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Revertir archivo" }))
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Este lote ya fue revertido")
     expect(mocks.refresh).not.toHaveBeenCalled()
