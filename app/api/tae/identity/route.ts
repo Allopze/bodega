@@ -22,7 +22,15 @@ export async function POST(request: Request) {
   const ipAddress = resolveTrustedClientIp(requestHeaders)
   const rateLimitKey = `tae:identity:${ipAddress}`
 
-  const { accessToken, rut } = await request.json() as { accessToken?: unknown; rut?: unknown }
+  let body: { accessToken?: unknown; rut?: unknown }
+  try {
+    const parsed: unknown = await request.json()
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("cuerpo no es un objeto")
+    body = parsed as { accessToken?: unknown; rut?: unknown }
+  } catch {
+    return NextResponse.json({ ok: false, message: "Solicitud inválida." }, { status: 400 })
+  }
+  const { accessToken, rut } = body
   // El formato del RUT es una validación sintáctica del cliente: no dice nada
   // sobre quién existe, así que puede seguir siendo su propia respuesta y no
   // consume cuota.

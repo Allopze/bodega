@@ -66,6 +66,25 @@ describe("POST /api/tae/identity", () => {
     expect(mockConsumeFixedWindowLimit).not.toHaveBeenCalled()
   })
 
+  it("responde 400 —no 500— ante un JSON mal formado, sin gastar cuota ni consultar nada", async () => {
+    const { POST } = await import("./route")
+    const malformed = { json: () => Promise.reject(new SyntaxError("Unexpected token")) } as unknown as Request
+
+    const res = await POST(malformed)
+
+    expect(res.status).toBe(400)
+    expect(mockConsumeFixedWindowLimit).not.toHaveBeenCalled()
+    expect(mockGetTaeLinkWorksiteId).not.toHaveBeenCalled()
+  })
+
+  it("responde 400 cuando el cuerpo es JSON válido pero no un objeto (null, lista, texto)", async () => {
+    const { POST } = await import("./route")
+    for (const body of [null, [], "rut", 42]) {
+      expect((await POST(makeRequest(body))).status).toBe(400)
+    }
+    expect(mockConsumeFixedWindowLimit).not.toHaveBeenCalled()
+  })
+
   it("busca el RUT sólo dentro de la faena del enlace (findTaeWorkerByRut acotado), nunca en todas las faenas", async () => {
     mockFindTaeWorkerByRut.mockResolvedValueOnce({ id: "w-1", firstName: "Ana", lastName: "Pérez" })
     const { POST } = await import("./route")

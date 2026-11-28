@@ -87,4 +87,21 @@ describe("avisos de estados de cuenta", () => {
     })
     expect(`${payload.title} ${payload.body}`).not.toMatch(/resumen|cartola|cuenta corriente/i)
   })
+
+  it("si la base falla, lanza en vez de tragarse el error y dejar que el cron responda sano", async () => {
+    mockFindMany.mockRejectedValue(new Error("base caída"))
+
+    await expect(checkFuelStatementNotifications()).rejects.toThrow("base caída")
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+
+  it("devuelve lo que hizo y cuenta los avisos que no se pudieron emitir sin cortar los demás", async () => {
+    mockFindMany.mockResolvedValueOnce([statement({ id: "st-1" }), statement({ id: "st-2" })]).mockResolvedValueOnce([])
+    mockNotify.mockRejectedValueOnce(new Error("correo caído")).mockResolvedValueOnce(undefined)
+
+    const result = await checkFuelStatementNotifications()
+
+    expect(mockNotify).toHaveBeenCalledTimes(2)
+    expect(result).toMatchObject({ dueSoon: 2, overdue: 0, notified: 1, failed: 1 })
+  })
 })

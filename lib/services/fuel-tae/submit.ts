@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
-import { and, eq, sql } from "drizzle-orm"
-import { db } from "@/db"
+import { and, eq } from "drizzle-orm"
+import { db, type Tx } from "@/db"
 import {
   fuelEquipmentLoads,
   fuelSupplyMedia,
@@ -32,16 +32,18 @@ import { evaluateSealChain } from "@/lib/combustibles/control/seal-chain"
 import { auditResetDecisions } from "@/lib/combustibles/projection-audit"
 import { projectTaeSubmissions } from "@/lib/combustibles/control/projection"
 import { resetStaleDecisionsAfter, snapshotDecidedLoadsAfter } from "@/lib/combustibles/control/stale-decisions"
+import { lockVehicleSeries } from "@/lib/combustibles/control/projection-series"
 import { loadPerformanceControlContext } from "@/lib/combustibles/control/settings"
 import type { FlagReason, ReviewStatus } from "@/lib/combustibles/control/contracts"
 import { getActiveLink } from "./access"
 import { getTaeSubmissionContext } from "./context"
-import { TaeSubmissionRejected } from "./errors"
+import { TaeSubmissionConflict, TaeSubmissionRejected } from "./errors"
 import {
   assertMeterBelowNext,
   assertMeterNotRegressing,
   findPossibleDuplicate,
   findPreviousSubmission,
+  hasLaterSubmission,
   reevaluateNextSubmissionSealChain,
 } from "./submit-rules"
 import type { TaeEvidenceKind, TaeEvidenceUpload } from "./types"
@@ -162,7 +164,9 @@ export async function registerFieldLoad({
   if (litersIssue) throw new TaeSubmissionRejected(litersIssue.message, litersIssue.field === "liters" && input.liters > 0 ? "over_capacity" : "invalid_liters", "liters")
   // Rechazo temprano, antes de escribir las fotos; se repite bajo el candado del equipo.
   await assertMeterNotRegressing(db, vehicle.id, meterType, reading, loadedAt)
-  if (backdated) await assertMeterBelowNext(db, vehicle.id, meterType, reading, loadedAt)
+  // Una carga con fecha propia (de otro día, o reenviada desde la cola sin conexión)
+  // se intercala en la serie: su lectura tampoco puede superar la de la siguiente.
+  if (backdated || loadedAtSource === "device_offline") await assertMeterBelowNext(db, vehicle.id, meterType, reading, loadedAt)
 
   const id = nanoid()
   const publicResultToken = nanoid(32)
@@ -191,16 +195,19 @@ export async function registerFieldLoad({
       // Serializa las cargas del mismo equipo: la lectura anterior y la cadena de
       // sellos se leen de la última carga, y dos envíos simultáneos no deben
       // compararse con la misma.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`fuel_tae_vehicle:${vehicle.id}`}))`)
+      await lockVehicleSeries(tx, vehicle.id)
 
       // Un reintento con la misma clave devuelve la carga original sin volver a
       // evaluar reglas: la lectura que aceptó entonces ya no es "la última".
-      const [already] = await tx.select({ id: fuelTaeSubmissions.id, publicResultToken: fuelTaeSubmissions.publicResultToken })
-        .from(fuelTaeSubmissions).where(eq(fuelTaeSubmissions.clientSubmissionId, input.clientSubmissionId))
+      const already = await findExistingSubmission(tx, input.clientSubmissionId, { worksiteId: context.worksiteId, loadingPointId: context.loadingPointId, vehicleId: vehicle.id })
       if (already) return { ...already, duplicate: true }
 
       await assertMeterNotRegressing(tx, vehicle.id, meterType, reading, loadedAt)
-      if (backdated) {
+      // CMB-5: la carga con fecha propia que queda antes de la última del equipo se
+      // trata como intercalada, con o sin motivo: se compara con la siguiente y se
+      // busca una duplicada, igual que la de otro día de la vía interna.
+      const intercalated = backdated || (loadedAtSource === "device_offline" && await hasLaterSubmission(tx, vehicle.id, loadedAt))
+      if (intercalated) {
         await assertMeterBelowNext(tx, vehicle.id, meterType, reading, loadedAt)
         // Después del reintento idempotente: reenviar la misma carga no puede toparse consigo misma.
         if (!options.acknowledgeDuplicate) {
@@ -265,13 +272,7 @@ export async function registerFieldLoad({
       })
 
       if (!inserted) {
-        const [existing] = await tx.select({
-          id: fuelTaeSubmissions.id,
-          publicResultToken: fuelTaeSubmissions.publicResultToken,
-        })
-          .from(fuelTaeSubmissions)
-          .where(eq(fuelTaeSubmissions.clientSubmissionId, input.clientSubmissionId))
-
+        const existing = await findExistingSubmission(tx, input.clientSubmissionId, { worksiteId: context.worksiteId, loadingPointId: context.loadingPointId, vehicleId: vehicle.id })
         if (!existing) throw new Error("No se pudo recuperar la carga TAE idempotente")
         return { ...existing, duplicate: true }
       }
@@ -349,6 +350,30 @@ export async function registerFieldLoad({
 
   await notifyReviewersIfAlerts(id)
   return { id, publicResultToken, duplicate: false, review: await readLoadReview(id) }
+}
+
+/**
+ * La carga ya guardada con esa clave de envío, si la hay. Sólo es un reintento
+ * legítimo si es de la misma faena, punto y equipo: con otra, devolver su id y su
+ * token de resultado entregaría la carga ajena a quien adivine la clave (409).
+ */
+async function findExistingSubmission(
+  tx: Tx,
+  clientSubmissionId: string,
+  expected: { worksiteId: string; loadingPointId: string; vehicleId: string },
+): Promise<{ id: string; publicResultToken: string } | null> {
+  const [existing] = await tx.select({
+    id: fuelTaeSubmissions.id,
+    publicResultToken: fuelTaeSubmissions.publicResultToken,
+    worksiteId: fuelTaeSubmissions.worksiteId,
+    loadingPointId: fuelTaeSubmissions.loadingPointId,
+    vehicleId: fuelTaeSubmissions.vehicleId,
+  }).from(fuelTaeSubmissions).where(eq(fuelTaeSubmissions.clientSubmissionId, clientSubmissionId))
+  if (!existing) return null
+  if (existing.worksiteId !== expected.worksiteId || existing.loadingPointId !== expected.loadingPointId || existing.vehicleId !== expected.vehicleId) {
+    throw new TaeSubmissionConflict()
+  }
+  return { id: existing.id, publicResultToken: existing.publicResultToken }
 }
 
 /** Cómo quedó la carga en la serie del equipo; `null` si no se proyectó (no debería ocurrir) o no se pudo leer. */
