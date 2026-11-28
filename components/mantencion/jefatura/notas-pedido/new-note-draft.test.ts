@@ -60,9 +60,11 @@ describe("borrador de una nota nueva", () => {
 describe("validación y envío", () => {
   it.each([
     ["2", 2], ["1,5", 1.5], [" 3.25 ", 3.25], ["100000", 100000],
+    // «8.100» es ocho mil cien (punto de miles, como en el registro), no 8,1 (NP-1).
+    ["8.100", 8100], ["1.500", 1500], ["40.312", 40312], ["1.5", 1.5], ["1,50", 1.5],
   ])("la cantidad «%s» vale %s", (text, value) => expect(parseQuantity(text)).toBe(value))
 
-  it.each(["", "0", "-1", "abc", "1,2,3", "100001", "1e3"])("la cantidad «%s» no vale", (text) => expect(parseQuantity(text)).toBeNull())
+  it.each(["", "0", "-1", "abc", "1,2,3", "100001", "1e3", "1.234.567", "1,555", "2,001"])("la cantidad «%s» no vale", (text) => expect(parseQuantity(text)).toBeNull())
 
   it("sin faena, sin descripción o sin cantidad dice qué falta, línea por línea", () => {
     const draft = { ...newDraft(OPTIONS), lines: [{ ...newLine("l1"), description: "ab", quantity: "0" }, { ...newLine("l2"), description: "Bomba", quantity: "1" }] }

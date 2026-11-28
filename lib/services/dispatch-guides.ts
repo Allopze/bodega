@@ -57,7 +57,9 @@ import {
 } from "@/db/schema"
 import { textSearchSql } from "@/lib/adquisiciones/list-query"
 import { nanoid } from "@/lib/id"
-import { formatQty, requiresWholeQuantity } from "@/lib/utils"
+import { codeYear, formatQty, requiresWholeQuantity } from "@/lib/utils"
+import { fromCents, roundQty, toCents } from "@/lib/stock/quantity"
+import { compareLockKeys } from "@/lib/stock/lock-order"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
 import { formatVariantProductName } from "@/lib/products/variant-grouping"
 import { nextCodeTx } from "@/lib/code-sequences"
@@ -925,14 +927,15 @@ async function assertEnoughStock(
 
   // Una guía de adquisiciones puede traer el mismo producto en varias líneas
   // (una por línea de OC): el saldo se compara contra la suma, no línea a línea.
+  // Todo en centésimas enteras: sumar floats da 0,30000000000000004 y deja fuera un saldo exacto (ADR 0001, NP-2).
   const required = new Map<string, { name: string; quantity: number }>()
   for (const item of items) {
     const current = required.get(item.productId)
-    required.set(item.productId, { name: item.name, quantity: (current?.quantity ?? 0) + item.quantity })
+    required.set(item.productId, { name: item.name, quantity: roundQty(fromCents(toCents(current?.quantity) + toCents(item.quantity))) })
   }
 
   const shortages = [...required.entries()]
-    .filter(([productId, need]) => (available.get(productId) ?? 0) < need.quantity)
+    .filter(([productId, need]) => toCents(available.get(productId)) < toCents(need.quantity))
     .map(([productId, need]) => `${need.name} (disponible ${available.get(productId) ?? 0}, requerido ${need.quantity})`)
 
   if (shortages.length > 0) throw new Error(buildMessage(shortages))
@@ -1009,6 +1012,12 @@ export async function dispatchDispatchGuide(
         workOrderIds: [...new Set([...traces.values()].map((trace) => trace.workOrderId))],
         worksiteId: guide.destinationWorksiteId,
         productIds: spareParts.map((item) => item.productId),
+      })
+      // NP-3: las filas de origen de los repuestos también en el orden global (por product_id), no en el de los ítems:
+      // dos guías de la misma oficina con los mismos repuestos en otro orden se bloquearían en cruz.
+      await lockForStockTx(tx, {
+        worksiteId: guide.originWorksiteId,
+        productIds: spareParts.map((item) => item.productId).sort(compareLockKeys),
       })
     }
 
@@ -1221,7 +1230,7 @@ export async function confirmDispatchGuideReceipt(
       })
 
       const receiptId = nanoid()
-      const receiptCode = await nextCodeTx(tx, "REC", new Date().getFullYear())
+      const receiptCode = await nextCodeTx(tx, "REC", codeYear())
       await tx.insert(receipts).values({
         id: receiptId,
         code: receiptCode,

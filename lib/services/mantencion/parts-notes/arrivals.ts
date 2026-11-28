@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne } from "drizzle-orm"
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 import type { Tx } from "@/db"
 import {
   mantPartsAllocations, mantPartsAllocationSources, purchaseOrderItems, purchaseOrders, purchaseRequestItems,
@@ -40,6 +40,34 @@ export async function loadAllocationArrivals(client: Reader, itemIds: readonly s
     arrivals.set(row.noteItemId, { quantity: roundQty((current?.quantity ?? 0) + Number(row.quantity)), productId: current?.productId ?? row.productId })
   }
   return arrivals
+}
+
+/**
+ * La reserva que atiende cada línea con OT (NP-5): la de mayor saldo neto de sus aportes (las rebajas restan). Una línea
+ * normal tiene una sola; si tuviera varias (la OT cambió de faena), cuenta la que más le aportó. Una línea sin aportes
+ * netos no aparece: lo usado de una línea sin reserva es 0.
+ */
+export async function loadAllocationOfLines(client: Reader, itemIds: readonly string[]): Promise<Map<string, string>> {
+  const allocationOf = new Map<string, string>()
+  if (itemIds.length === 0) return allocationOf
+  const rows = await client
+    .select({
+      noteItemId: mantPartsAllocationSources.noteItemId,
+      allocationId: mantPartsAllocationSources.allocationId,
+      net: sql<number>`sum(${mantPartsAllocationSources.quantity})`.mapWith(Number),
+    })
+    .from(mantPartsAllocationSources)
+    .where(inArray(mantPartsAllocationSources.noteItemId, [...itemIds]))
+    .groupBy(mantPartsAllocationSources.noteItemId, mantPartsAllocationSources.allocationId)
+  const best = new Map<string, { allocationId: string; net: number }>()
+  for (const row of rows) {
+    const net = roundQty(Number(row.net))
+    if (!row.noteItemId || net <= 0) continue
+    const current = best.get(row.noteItemId)
+    if (!current || net > current.net) best.set(row.noteItemId, { allocationId: row.allocationId, net })
+  }
+  for (const [itemId, { allocationId }] of best) allocationOf.set(itemId, allocationId)
+  return allocationOf
 }
 
 /**

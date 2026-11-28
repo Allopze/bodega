@@ -5,7 +5,7 @@ import {
 } from "@/db/schema"
 import { roundQty } from "@/lib/services/stock-reservations"
 import type { PartsNoteDetailLine, PartsNoteLineStage } from "../parts/types"
-import { loadArrivedByLine } from "./arrivals"
+import { loadAllocationOfLines, loadArrivedByLine } from "./arrivals"
 import { allocateUsed, lineStage, type PurchaseLiveness } from "./status"
 
 /**
@@ -93,25 +93,25 @@ export async function loadPurchases(client: Reader, itemIds: readonly string[]):
   return result
 }
 
-/** Lo descontado por (OT, producto) en registros vigentes. */
-async function loadConsumed(client: Reader, workOrderIds: readonly string[], productIds: readonly string[]): Promise<Map<string, number>> {
-  if (workOrderIds.length === 0 || productIds.length === 0) return new Map()
+/** Lo descontado de cada reserva en registros vigentes (NP-5: por reserva, no por OT y repuesto). */
+async function loadConsumedByAllocation(client: Reader, allocationIds: readonly string[]): Promise<Map<string, number>> {
+  const consumed = new Map<string, number>()
+  if (allocationIds.length === 0) return consumed
   const rows = await client
     .select({
-      workOrderId: mantRecords.workOrderId,
-      productId: mantRecordParts.productId,
+      allocationId: mantRecordParts.allocationId,
       quantity: sql<number>`sum(${mantRecordParts.quantity})`.mapWith(Number),
     })
     .from(mantRecordParts)
     .innerJoin(mantRecords, eq(mantRecords.id, mantRecordParts.recordId))
     .where(and(
-      inArray(mantRecords.workOrderId, [...workOrderIds]),
-      inArray(mantRecordParts.productId, [...productIds]),
+      inArray(mantRecordParts.allocationId, [...allocationIds]),
       eq(mantRecordParts.stockStatus, "descontado"),
       eq(mantRecords.status, "vigente"),
     ))
-    .groupBy(mantRecords.workOrderId, mantRecordParts.productId)
-  return new Map(rows.map((row) => [`${row.workOrderId}:${row.productId}`, roundQty(Number(row.quantity))]))
+    .groupBy(mantRecordParts.allocationId)
+  for (const row of rows) if (row.allocationId) consumed.set(row.allocationId, roundQty(Number(row.quantity)))
+  return consumed
 }
 
 export async function loadLineStates(refs: readonly NoteLineRef[], client: Reader = db): Promise<Map<string, NoteLineState>> {
@@ -121,20 +121,18 @@ export async function loadLineStates(refs: readonly NoteLineRef[], client: Reade
   const [purchases, arrivals] = await Promise.all([loadPurchases(client, itemIds), loadArrivedByLine(client, refs)])
   const productOf = (ref: NoteLineRef) => ref.productId ?? arrivals.get(ref.id)?.productId ?? null
 
-  const productIds = [...new Set(refs.map(productOf).filter((id): id is string => !!id))]
-  const workOrderIds = [...new Set(refs.flatMap((ref) => (ref.workOrderId ? [ref.workOrderId] : [])))]
-  const consumed = await loadConsumed(client, workOrderIds, productIds)
+  // NP-5: lo usado se cuenta por la reserva que atiende cada línea, no por OT y repuesto: dos reservas de la misma OT y
+  // repuesto en faenas distintas no se mezclan al repartir lo descontado.
+  const allocationOf = await loadAllocationOfLines(client, itemIds)
+  const consumed = await loadConsumedByAllocation(client, [...new Set(allocationOf.values())])
   const ordered = [...refs].sort((a, b) =>
     a.noteCreatedAt.localeCompare(b.noteCreatedAt) || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
   const used = allocateUsed(
-    ordered.map((ref) => {
-      const productId = productOf(ref)
-      return {
-        id: ref.id,
-        key: ref.workOrderId && productId ? `${ref.workOrderId}:${productId}` : null,
-        arrived: arrivals.get(ref.id)?.quantity ?? 0,
-      }
-    }),
+    ordered.map((ref) => ({
+      id: ref.id,
+      key: allocationOf.get(ref.id) ?? null,
+      arrived: arrivals.get(ref.id)?.quantity ?? 0,
+    })),
     consumed,
   )
 

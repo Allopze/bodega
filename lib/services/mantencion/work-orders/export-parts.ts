@@ -3,6 +3,7 @@ import { db } from "@/db"
 import {
   mantPartsAllocations, mantPartsNoteItems, mantPartsNotes, mantRecordParts, mantRecords, products,
 } from "@/db/schema"
+import { loadLineStates } from "@/lib/services/mantencion/parts-notes/lines"
 
 /**
  * Hoja «Repuestos» de la exportación de OT (ADR mantención 0001): por orden de trabajo y repuesto,
@@ -10,8 +11,9 @@ import {
  * registros y lo que quedó pendiente de conciliar. El alcance lo pone quien llama: sólo se leen las
  * OT que ya pasaron por el filtro de faenas de la lista.
  *
- * Una fila por (OT, producto). Las líneas de una NP sin producto de catálogo (texto libre) no se
- * pueden juntar con nada y van cada una en su fila.
+ * Una fila por (OT, producto). Una línea de texto libre se junta con la fila de su repuesto en cuanto
+ * tiene uno (el que eligió quien la atendió, o el de la reserva que la atendió: NP-13, `loadLineStates`);
+ * mientras no tenga ninguno, va sola en su fila.
  */
 
 export type WorkOrderPartsRow = {
@@ -55,6 +57,9 @@ export async function loadWorkOrderPartsRows(workOrderIds: readonly string[]): P
       partNumber: mantPartsNoteItems.partNumber,
       quantity: mantPartsNoteItems.quantity,
       resolution: mantPartsNoteItems.resolution,
+      noteId: mantPartsNoteItems.noteId,
+      sortOrder: mantPartsNoteItems.sortOrder,
+      noteCreatedAt: mantPartsNotes.createdAt,
     })
       .from(mantPartsNoteItems)
       .innerJoin(mantPartsNotes, eq(mantPartsNotes.id, mantPartsNoteItems.noteId))
@@ -92,6 +97,17 @@ export async function loadWorkOrderPartsRows(workOrderIds: readonly string[]): P
       .groupBy(mantRecords.workOrderId, mantRecordParts.productId, products.name, products.partNumber, mantRecordParts.stockStatus),
   ])
 
+  // Producto efectivo de cada línea (NP-13): el que eligió quien la atendió o el de su reserva, el mismo criterio que la bandeja.
+  const states = await loadLineStates(noteLines.flatMap((line) => (line.workOrderId ? [{
+    id: line.itemId, noteId: line.noteId, workOrderId: line.workOrderId, productId: line.productId,
+    resolution: line.resolution, sortOrder: line.sortOrder, noteCreatedAt: line.noteCreatedAt, quantity: Number(line.quantity),
+  }] : [])))
+  const effectiveIds = [...new Set([...states.values()].map((state) => state.productId).filter((id): id is string => !!id))]
+  const catalogOf = new Map(effectiveIds.length === 0 ? [] : (await db
+    .select({ id: products.id, name: products.name, partNumber: products.partNumber })
+    .from(products)
+    .where(inArray(products.id, effectiveIds))).map((row) => [row.id, row]))
+
   const rows = new Map<string, WorkOrderPartsRow & { statuses: Set<string> }>()
   const rowFor = (workOrderId: string, key: string, name: string, partNumber: string | null) => {
     const mapKey = `${workOrderId}\u0000${key}`
@@ -109,8 +125,10 @@ export async function loadWorkOrderPartsRows(workOrderIds: readonly string[]): P
   for (const line of noteLines) {
     // El reporte es por OT: una nota sin OT no tiene fila aquí (su historia vive en la bandeja de notas).
     if (!line.workOrderId) continue
-    const row = line.productId
-      ? rowFor(line.workOrderId, line.productId, line.productName ?? line.description, line.productPartNumber ?? line.partNumber)
+    const productId = states.get(line.itemId)?.productId ?? line.productId
+    const catalog = productId ? catalogOf.get(productId) : undefined
+    const row = productId
+      ? rowFor(line.workOrderId, productId, catalog?.name ?? line.productName ?? line.description, catalog?.partNumber ?? line.productPartNumber ?? line.partNumber)
       : rowFor(line.workOrderId, `nota:${line.itemId}`, line.description, line.partNumber)
     if (!row.noteCodes.includes(line.noteCode)) row.noteCodes.push(line.noteCode)
     row.statuses.add(RESOLUTION_LABELS[line.resolution] ?? line.resolution)

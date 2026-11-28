@@ -3,14 +3,16 @@
  * (ADR mantención 0001). Orden de bloqueo en `allocations.ts`.
  */
 
-import { and, asc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, eq, inArray } from "drizzle-orm"
 import type { Tx } from "@/db"
-import { inventoryMovements, mantPartsAllocations, mantRecordParts, mantRecords, products, worksiteStock } from "@/db/schema"
+import { inventoryMovements, mantPartsAllocations, mantRecordParts, mantRecords, products } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { requiresWholeQuantity } from "@/lib/utils"
+import { logger } from "@/lib/logger"
 import { applyMovementTx } from "@/lib/services/stock-movement"
 import { activeReservationsTx, remainingSql, roundQty, toCents } from "@/lib/services/stock-reservations"
 import { lockForStockTx } from "./allocations"
+import { isDatabaseError, isDeadlockError } from "./db-errors"
 import {
   MANT_CONSUMPTION_REFERENCE, MANT_CONSUMPTION_REVERSAL_REFERENCE, PartsValidationError,
   type ConsumePartInput, type ConsumePartResult,
@@ -68,9 +70,10 @@ export async function consumePartTx(tx: Tx, input: ConsumePartInput): Promise<Co
 
   const otFolio = locks.workOrders.get(input.workOrderId)?.folio ?? ""
   const movementId = nanoid()
-  const delta = toCents(quantity) === toCents(stock) ? -(await exactStockTx(tx, worksiteId, input.productId)) : -quantity
+  // El saldo es numeric(12,2) (ADR 0001, NP-2): si la línea se lleva todo lo que hay, se descuenta el saldo exacto.
+  const delta = toCents(quantity) === toCents(stock) ? -stock : -quantity
   try {
-    await tx.transaction(async (sp) => {
+    await withDeadlockRetry(() => tx.transaction(async (sp) => {
       await applyMovementTx(sp as unknown as Tx, {
         worksiteId,
         productId: input.productId,
@@ -83,26 +86,37 @@ export async function consumePartTx(tx: Tx, input: ConsumePartInput): Promise<Co
         movementId,
         notes: `Uso en la OT ${otFolio}`,
       })
-    })
+    }))
   } catch (error) {
+    // NP-7: un error de negocio (stock, faena) se dice tal cual; uno de la base no muestra SQL ni parámetros.
+    if (isDatabaseError(error)) {
+      logger.error("[mantencion] fallo de la base al descontar un repuesto del registro", error)
+      return { status: "pendiente_conciliar", allocationId, worksiteId, note: CONSUMPTION_DATABASE_NOTE }
+    }
     const message = error instanceof Error ? error.message : String(error)
     return { status: "pendiente_conciliar", allocationId, worksiteId, note: message.slice(0, 300) }
   }
   return { status: "descontado", movementId, allocationId, worksiteId }
 }
 
+/** Texto que ve el usuario cuando la base falla: nada de SQL ni de parámetros (el detalle va al log). */
+export const CONSUMPTION_DATABASE_NOTE = "No se pudo descontar en la bodega por un error de la base de datos. Quedó pendiente de conciliar."
+
+/** Intentos totales ante un bloqueo mutuo (40P01): Postgres aborta una de las transacciones y la otra sigue. */
+const DEADLOCK_ATTEMPTS = 3
+
 /**
- * Valor exacto guardado (float4 ensanchado a float8). Si la línea se lleva todo lo
- * que hay, se descuenta este valor y no el redondeado: con `0.7` guardado como
- * `0.69999999`, restar `0.7` daría negativo y el motor lo rechazaría.
+ * Reintenta sólo ante 40P01. Cada intento es un savepoint (`tx.transaction`), que se
+ * deshace entero antes de volver a empezar: no queda un descuento a medias.
  */
-async function exactStockTx(tx: Tx, worksiteId: string, productId: string): Promise<number> {
-  const [row] = await tx
-    .select({ quantity: sql<number>`${worksiteStock.quantity}::float8`.mapWith(Number) })
-    .from(worksiteStock)
-    .where(and(eq(worksiteStock.worksiteId, worksiteId), eq(worksiteStock.productId, productId)))
-    .limit(1)
-  return Number(row?.quantity ?? 0)
+async function withDeadlockRetry<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run()
+    } catch (error) {
+      if (attempt >= DEADLOCK_ATTEMPTS || !isDeadlockError(error)) throw error
+    }
+  }
 }
 
 async function resolveAllocation(tx: Tx, input: ConsumePartInput): Promise<{ id: string; worksiteId: string } | null> {

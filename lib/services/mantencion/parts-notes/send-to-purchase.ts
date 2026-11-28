@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { db } from "@/db"
-import { purchaseRequests, worksites } from "@/db/schema"
+import { purchaseRequestItems, purchaseRequests, worksites } from "@/db/schema"
 import { safeActionMessage } from "@/lib/action-error"
 import { logger } from "@/lib/logger"
 import { permissionForRequestType } from "@/lib/request-types"
@@ -15,6 +15,7 @@ import { inWorksiteScope, NP_PERMISSIONS } from "./access"
 import { assertCanManage, loadNoteContext, NoteRefusal, NOT_FOUND_NOTE } from "./context"
 import { loadPartsNotePrefill } from "./prefill"
 import { whyNoteLinesAreLocked } from "./status"
+import { unlinkNoteItemsFromRequestTx } from "./request-link"
 
 /**
  * «Aceptar la nota = aprobar su compra» (ADR 0001, D30 a D32): envía a compra las líneas pendientes de UNA nota. Arma
@@ -103,12 +104,24 @@ function notifyApprovers(input: { requestId: string; code: string; itemCount: nu
   ))
 }
 
-/** El borrador que no pudo enviarse no puede dejar sus líneas «en compra» apuntando a nada: se borra y vuelven a pendiente. */
-async function discardDraft(requestId: string, session: Session): Promise<void> {
+/**
+ * El borrador que no pudo enviarse no puede dejar sus líneas «en compra» apuntando a nada: se borra y vuelven a pendiente.
+ * Si el borrador no se borra (NP-12), sus ítems se desvinculan de las líneas y las líneas vuelven a pendiente, en la misma
+ * transacción: no queda ninguna línea «en compra» sin solicitud visible.
+ */
+async function discardDraft(requestId: string, noteItemIds: string[], session: Session): Promise<void> {
   try {
     await deleteRequest(requestId, session.user.id, { userEmail: session.user.email ?? undefined })
   } catch (error) {
     logger.error("[sendPartsNoteLinesToPurchase] no se pudo borrar el borrador", error)
+    try {
+      await db.transaction(async (tx) => {
+        await tx.update(purchaseRequestItems).set({ partsNoteItemId: null }).where(eq(purchaseRequestItems.requestId, requestId))
+        await unlinkNoteItemsFromRequestTx(tx, { noteItemIds, actorUserId: session.user.id })
+      })
+    } catch (unlinkError) {
+      logger.error("[sendPartsNoteLinesToPurchase] no se pudieron desvincular las líneas del borrador", unlinkError)
+    }
   }
 }
 
@@ -176,7 +189,7 @@ export async function sendPartsNoteLinesToPurchase(
   try {
     await submitRepuestoRequest({ requestId, userId: session.user.id, userEmail: session.user.email ?? undefined, partsNoteAcceptance: true })
   } catch (error) {
-    await discardDraft(requestId, session)
+    await discardDraft(requestId, lines.map((line) => line.partsNoteItemId).filter((id): id is string => !!id), session)
     throw error
   }
 

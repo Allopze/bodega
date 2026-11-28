@@ -195,7 +195,8 @@ export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<
       arrived: state.arrived,
       used: state.used,
       purchases: state.purchases,
-      freeInWorksite: state.productId ? free.get(state.productId) ?? 0 : null,
+      // NP-6: el stock libre de la faena es de quien puede gestionar la nota; quien sólo la ve (view_own) no lo recibe.
+      freeInWorksite: state.productId && canManage ? free.get(state.productId) ?? 0 : null,
       charge: chargeOf({
         vehicleId: item.chargeVehicleId,
         vehicleCode: item.chargeVehicleCode,

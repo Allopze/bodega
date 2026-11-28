@@ -154,7 +154,7 @@ export function lineStage(input: { resolution: NoteItemResolution | string; arri
 
 export interface UsedShareLine {
   id: string
-  /** Mismo valor = mismo repuesto de la misma OT: comparten lo consumido. */
+  /** Mismo valor = misma reserva (NP-5): comparten lo descontado de ella. */
   key: string | null
   arrived: number
 }
@@ -162,7 +162,7 @@ export interface UsedShareLine {
 /**
  * Reparte lo consumido de un repuesto entre las líneas que lo pidieron, EN EL
  * ORDEN RECIBIDO (la primera se llena antes) y con tope en lo que llegó a cada una.
- * `consumed` es lo descontado de ese (OT, producto) en los registros vigentes.
+ * `consumed` es lo descontado de cada reserva en los registros vigentes.
  */
 export function allocateUsed(lines: readonly UsedShareLine[], consumed: ReadonlyMap<string, number>): Map<string, number> {
   const left = new Map<string, number>()

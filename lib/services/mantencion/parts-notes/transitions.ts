@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm"
+import { and, asc, eq } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import { mantPartsNoteItems } from "@/db/schema"
 import { OT_OPEN_STATUSES } from "@/lib/mantencion/work-order-states"
@@ -10,6 +10,7 @@ import { loadPurchases } from "./lines"
 import { setNoteStatusTx } from "./set-status"
 import { allPurchasesDead, deriveNoteStatusTx, recalcNoteStatusTx } from "./status"
 import { writeTrail } from "./trail"
+import { rejectLineTx } from "./line-rejection"
 
 /** El único camino que escribe el estado de la nota (con su evento): se reexporta aquí, donde vive el contrato de transiciones. */
 export { setNoteStatusTx, type SetNoteStatusOptions, type SetNoteStatusResult } from "./set-status"
@@ -181,12 +182,15 @@ async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { no
           return { ok: true, message: `La nota ${note.code} quedó en espera: las líneas no se resuelven hasta que la aceptes.` }
         }
         case "rechazar": {
-          // Rechaza TODAS las pendientes en una sola escritura y recalcula UNA vez, forzado: la espera no lo impide.
-          const pendingIds = items.filter((item) => item.resolution === "pendiente").map((item) => item.id)
-          if (pendingIds.length > 0) {
-            await tx.update(mantPartsNoteItems).set({
-              resolution: "rechazada", resolutionReason: reason, resolvedByUserId: viewer.userId, resolvedAt: new Date().toISOString(),
-            }).where(and(inArray(mantPartsNoteItems.id, pendingIds), eq(mantPartsNoteItems.resolution, "pendiente")))
+          // Rechaza TODAS las pendientes y recalcula la nota UNA vez, forzado: la espera no lo impide. Cada línea pasa por
+          // `rejectLineTx`, que deja su rastro (NP-10): sin eso, rechazar la nota entera no decía qué línea cambió.
+          const pending = items.filter((item) => item.resolution === "pendiente")
+          const pendingIds = pending.map((item) => item.id)
+          for (const item of pending) {
+            await rejectLineTx(tx, {
+              itemId: item.id, noteId: note.noteId, code: note.code, noteWorksiteId: note.worksiteId,
+              workOrderId: note.workOrderId, resolution: "pendiente",
+            }, { reason: reason ?? "", actor, skipRecalc: true })
           }
           const next = await recalcNoteStatusTx(tx, note.noteId, { force: true, actorUserId: viewer.userId, reason })
           await trail({ rejectedItems: pendingIds, count: pendingIds.length }, next)
@@ -200,9 +204,18 @@ async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { no
         }
         case "reabrir": {
           // Las rechazadas vuelven a pendiente (sin quien las resolvió); el estado sale de lo que quede.
-          await tx.update(mantPartsNoteItems).set({
-            resolution: "pendiente", resolutionReason: null, resolvedByUserId: null, resolvedAt: null,
-          }).where(and(inArray(mantPartsNoteItems.id, rejectedIds), eq(mantPartsNoteItems.resolution, "rechazada")))
+          // Una línea por evento: cada una deja su rastro (NP-10), como el rechazo.
+          for (const itemId of rejectedIds) {
+            await tx.update(mantPartsNoteItems).set({
+              resolution: "pendiente", resolutionReason: null, resolvedByUserId: null, resolvedAt: null,
+            }).where(and(eq(mantPartsNoteItems.id, itemId), eq(mantPartsNoteItems.resolution, "rechazada")))
+            await writeTrail(tx, {
+              workOrderId: note.workOrderId, worksiteId: note.worksiteId, noteId: note.noteId, code: note.code,
+              actor, action: "update", reason,
+              oldState: { itemId, resolution: "rechazada" },
+              changeSet: { itemId, resolution: "pendiente", reopened: true },
+            })
+          }
           const next = await recalcNoteStatusTx(tx, note.noteId, { force: true, actorUserId: viewer.userId, reason })
           await trail({ reopenedItems: rejectedIds, count: rejectedIds.length }, next)
           const lines = rejectedIds.length === 1 ? "1 línea vuelve" : `${rejectedIds.length} líneas vuelven`
