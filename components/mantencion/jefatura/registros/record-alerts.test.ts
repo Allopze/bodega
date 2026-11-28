@@ -7,7 +7,7 @@ const equipment = { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Cam
 const clean = {
   readingJumpAlert: false, readingJumpConfirmed: false, outOfWorksite: false, worksiteName: "Biodiversa",
   schedule: null, duplicateOf: null, duplicateConfirmed: false, stampGap: null, photos: [],
-  reading: 40_312, unit: "km" as const, previousReading: null, equipment, receivedAt: "2026-10-30T15:00:00.000Z",
+  reading: 40_312, unit: "km" as const, previousReading: null, equipment, receivedAt: "2026-10-30T15:00:00.000Z", offlineSince: null,
 }
 
 describe("alertas de un registro", () => {
@@ -76,6 +76,30 @@ describe("alertas de un registro", () => {
     expect(tag!.message).toContain("El teléfono firmó el registro el 25-10-2026")
     expect(tag!.message).toContain("5 días antes de que llegara a la plataforma")
     expect(tag!.anchor?.href).toBe("#datos-del-registro")
+  })
+
+  it("REG-1: con «sin señal» declarado la alerta sigue y muestra la hora del corte como dato, sin afirmar que no hubo corte", () => {
+    const [tag] = recordAlertTags({
+      ...clean,
+      offlineSince: "2026-10-24T09:30:00.000Z",
+      stampGap: { hours: 120, subject: "firma", photoId: null, at: "2026-10-25T15:00:00.000Z" },
+    })
+    expect(tag!.key).toBe("stamp")
+    expect(tag!.message).toContain("5 días antes de que llegara a la plataforma")
+    expect(tag!.message).toContain("El teléfono declaró que estuvo sin señal desde 24-10-2026")
+    expect(tag!.message).toContain("eso puede explicar la diferencia, pero no la comprueba")
+    expect(tag!.message).not.toContain("no declaró un período sin señal")
+  })
+
+  it("REG-1: con «sin señal» declarado, una foto con la brecha también lo muestra como dato", () => {
+    const [tag] = recordAlertTags({
+      ...clean,
+      offlineSince: "2026-07-21T09:30:00.000Z",
+      photos: [{ id: "ph-2", kind: "sticker", stampedAt: "2026-07-22T11:38:00.000Z", receivedAt: "2026-10-30T15:00:00.000Z", width: 800, height: 600 }],
+      stampGap: { hours: 2400, subject: "foto", photoId: "ph-2", at: "2026-07-22T11:38:00.000Z" },
+    })
+    expect(tag!.message).toContain("«Sticker de mantención» es del 22-07-2026, 3 meses antes de que se recibiera el registro.")
+    expect(tag!.message).toContain("El teléfono declaró que estuvo sin señal desde 21-07-2026")
   })
 })
 

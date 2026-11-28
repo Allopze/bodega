@@ -462,15 +462,63 @@ describe("detalle de un registro", () => {
     }
   })
 
-  it("advierte cuando el sello y la recepción difieren más de 72 h sin período sin señal", async () => {
+  it("advierte cuando el sello y la recepción difieren más de 72 h, también con un «sin señal» declarado", async () => {
     const gap = (await loadRecordDetail(await viewerOf(IDS.jefe), R.prev))?.stampGap
     expect(gap?.hours).toBeGreaterThan(72)
     // El aviso nombra QUÉ difiere: aquí, el sello de la foto del sticker (la de hace 100 días).
     expect(gap).toMatchObject({ subject: "foto", photoId: "ph-2" })
-    // Con `offline_since` registrado la diferencia se explica sola.
-    await testDb.update(schema.mantRecords).set({ offlineSince: new Date(Date.now() - 101 * 86_400_000).toISOString() }).where(eq(schema.mantRecords.id, R.prev))
-    expect((await loadRecordDetail(await viewerOf(IDS.jefe), R.prev))?.stampGap).toBeNull()
+    // REG-1: un «sin señal desde» declarado por el teléfono NO suprime la alerta; se muestra junto a ella como dato.
+    const silentSince = new Date(Date.now() - 101 * 86_400_000).toISOString()
+    await testDb.update(schema.mantRecords).set({ offlineSince: silentSince }).where(eq(schema.mantRecords.id, R.prev))
+    const declared = await loadRecordDetail(await viewerOf(IDS.jefe), R.prev)
+    expect(declared?.stampGap).toMatchObject({ subject: "foto", photoId: "ph-2" })
+    expect(Date.parse(String(declared?.offlineSince))).toBe(Date.parse(silentSince))
     await testDb.update(schema.mantRecords).set({ offlineSince: null }).where(eq(schema.mantRecords.id, R.prev))
+  })
+
+  it("REG-1: una firma de 5 días antes de la recepción da brecha de firma aunque venga con «sin señal desde»", async () => {
+    const base = { kind: "P" as const, vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, worksiteName: "Biodiversa", unit: "km" as const, registeredBy: IDS.mecBio, executorUserId: IDS.mecBio, executorName: "Javier Roa", snapshotCode: "KA-135", snapshotPlate: "RBYD-98" }
+    const receivedAt = new Date().toISOString()
+    const signedAt = new Date(Date.now() - 5 * 86_400_000).toISOString()
+    const offlineSince = new Date(Date.now() - 6 * 86_400_000).toISOString()
+    await insertRecord({ ...base, id: "reg1-firma", folio: "MP-BIO-0950", reading: 10_420, workDate: daysAgo(60), signedAt, receivedAt })
+    await testDb.update(schema.mantRecords).set({ offlineSince }).where(eq(schema.mantRecords.id, "reg1-firma"))
+    try {
+      const detail = await loadRecordDetail(await viewerOf(IDS.jefe), "reg1-firma")
+      expect(Date.parse(String(detail?.offlineSince))).toBe(Date.parse(offlineSince))
+      // La brecha se mide contra la recepción (≈ 120 h), no se suprime por el «sin señal» declarado.
+      expect(detail?.stampGap).toMatchObject({ subject: "firma", photoId: null })
+      expect(Date.parse(String(detail?.stampGap?.at))).toBe(Date.parse(signedAt))
+      expect(detail?.stampGap?.hours).toBeGreaterThanOrEqual(119)
+      expect(detail?.stampGap?.hours).toBeLessThanOrEqual(121)
+    } finally {
+      await testDb.delete(schema.mantRecords).where(eq(schema.mantRecords.id, "reg1-firma"))
+    }
+  })
+
+  it("EQ-8: la lectura anterior es de la misma unidad y, dentro del día, sólo cuenta lo firmado antes", async () => {
+    const base = { kind: "P" as const, vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, worksiteName: "Biodiversa", registeredBy: IDS.mecBio, executorUserId: IDS.mecBio, executorName: "Javier Roa", snapshotCode: "KA-135", snapshotPlate: "RBYD-98" }
+    // Hace 400 días, antes de la lectura inicial de la ficha (hace 200): sólo estos tres registros cuentan.
+    const day = daysAgo(400)
+    const at = (hour: number) => `${day}T${String(hour).padStart(2, "0")}:00:00.000Z`
+    const ids = ["eq8-first", "eq8-second", "eq8-hours", "eq8-late-hours"]
+    await insertRecord({ ...base, id: "eq8-first", folio: "MP-BIO-0951", unit: "km", reading: 10_300, workDate: day, signedAt: at(8) })
+    await insertRecord({ ...base, id: "eq8-second", folio: "MP-BIO-0952", unit: "km", reading: 10_400, workDate: day, signedAt: at(16) })
+    // Un registro en horas el mismo día: no es anterior de ninguno de los de km, y ningún km es anterior suyo.
+    await insertRecord({ ...base, id: "eq8-hours", folio: "MP-BIO-0953", unit: "h", reading: 350, workDate: day, signedAt: at(12) })
+    // Un registro en horas de hace 100 días, posterior a la lectura inicial (km, hace 200): la anterior es el de horas, no la inicial.
+    await insertRecord({ ...base, id: "eq8-late-hours", folio: "MP-BIO-0954", unit: "h", reading: 360, workDate: daysAgo(100), signedAt: `${daysAgo(100)}T12:00:00.000Z` })
+    try {
+      const previous = async (id: string) => (await loadRecordDetail(await viewerOf(IDS.jefe), id))?.previousReading ?? null
+      // Dentro del mismo día, el de las 16:00 tiene como anterior al de las 08:00, no al revés.
+      expect(await previous("eq8-second")).toMatchObject({ value: 10_300 })
+      expect(await previous("eq8-first")).toBeNull()
+      // El de horas no toma una lectura en km, ni del mismo día ni la inicial (km).
+      expect(await previous("eq8-hours")).toBeNull()
+      expect(await previous("eq8-late-hours")).toMatchObject({ value: 350 })
+    } finally {
+      await testDb.delete(schema.mantRecords).where(inArray(schema.mantRecords.id, ids))
+    }
   })
 
   it("una correctiva trae trabajo, repuestos, conductores y taller", async () => {
@@ -661,6 +709,32 @@ describe("PDF archivado: lo que cambia después de firmar invalida el archivo", 
 
     await testDb.delete(schema.mantRecordObservations).where(eq(schema.mantRecordObservations.id, "obs-pdf-2"))
     await testDb.update(schema.mantRecords).set({ pdfStorageKey: null }).where(eq(schema.mantRecords.id, R.prev))
+  })
+
+  it("REG-6: si el registro se anula mientras se imprime, se entrega el PDF de la anulación y la fila no archiva el vigente", async () => {
+    const render = await import("@/lib/pdf/render-print-page")
+    const raceId = "rec-race"
+    await insertRecord({
+      id: raceId, folio: "MP-BIO-0960", kind: "P", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, worksiteName: "Biodiversa", unit: "km",
+      registeredBy: IDS.mecBio, executorUserId: IDS.mecBio, executorName: "Javier Roa", reading: 10_500, workDate: daysAgo(420),
+      snapshotCode: "KA-135", snapshotPlate: "RBYD-98",
+    })
+    // La anulación se confirma mientras el PDF vigente se imprime: el primer render ya no es el de la fila.
+    vi.mocked(render.renderPrintPageToPdf).mockImplementationOnce(async () => {
+      expect((await voidRecord({ recordId: raceId, reason: "Registro duplicado por error de carga", viewer: await viewerOf(IDS.jefe) })).ok).toBe(true)
+      return Buffer.from("%PDF-1.4 vigente")
+    })
+    try {
+      const result = await pdfOf(raceId)
+      expect(result).toMatchObject({ ok: true, filename: "mantencion-MP-BIO-0960-ANULADO.pdf" })
+      expect(result.ok && result.buffer.toString()).toContain("regenerado")
+      const [row] = await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, raceId))
+      expect(row?.status).toBe("anulado")
+      expect(row?.pdfStorageKey).toBe(createMantencionFilePath(pdfStorageName(raceId, 2)))
+    } finally {
+      await testDb.delete(schema.mantRecordVoids).where(eq(schema.mantRecordVoids.recordId, raceId))
+      await testDb.delete(schema.mantRecords).where(eq(schema.mantRecords.id, raceId))
+    }
   })
 })
 

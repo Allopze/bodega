@@ -214,10 +214,16 @@ async function checkWorkOrderLink(
   if (input.kind === "C" && input.inWorkshop) {
     return reject("La orden de trabajo ya lleva el estado de taller: este registro no puede marcar «queda en taller».", "inWorkshop")
   }
+  // Misma regla que `canRegisterWorkOrderRecord` (work-orders/access.ts): jefatura, o el asignado que además
+  // tiene `mant:ot:execute`. Un asignado al que le quitaron la ejecución no firma en la OT desde el teléfono.
   const manages = author.viewer.permissions.includes(OT_PERMISSIONS.manage)
-  const mayWork = manages || ot.assignedToUserId === author.userId
+  const executes = author.viewer.permissions.includes(OT_PERMISSIONS.execute)
+  const mayWork = manages || (executes && ot.assignedToUserId === author.userId)
   if (!mayWork) {
-    return { ok: false, status: 409, code: "rejected", message: `La orden ${ot.folio} está asignada a otra persona.`, field: "workOrderId" }
+    const message = executes
+      ? `La orden ${ot.folio} está asignada a otra persona.`
+      : `Tu cuenta no puede registrar trabajo en la orden ${ot.folio}: le falta el permiso de ejecutar órdenes.`
+    return { ok: false, status: 409, code: "rejected", message, field: "workOrderId" }
   }
   return { ok: true, workOrder: { id: ot.id, folio: ot.folio } }
 }

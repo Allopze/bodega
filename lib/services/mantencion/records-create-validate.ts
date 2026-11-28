@@ -31,6 +31,8 @@ export async function validateRecord(
   if (!vehicle) return reject("Ese equipo no existe o no está en el módulo de mantención.", "vehicleId")
   if (!vehicle.isActive) return reject(`El equipo ${vehicle.code} está dado de baja: no admite registros nuevos.`, "vehicleId")
   if (input.workDate > todayInChile()) return reject("La fecha del trabajo no puede ser futura.", "workDate")
+  const stamps = checkDeclaredStamps(input)
+  if (stamps) return stamps
 
   const composition = checkPhotoComposition(input)
   if (composition) return composition
@@ -93,6 +95,25 @@ export async function validateRecord(
       warnings,
     },
   }
+}
+
+/** Holgura entre el reloj del teléfono y el del servidor: lo que se adelante más se rechaza. */
+const SIGNED_AT_TOLERANCE_MS = 5 * 60_000
+
+/**
+ * La hora de firma y la de «sin señal desde» las declara el teléfono. Una firma en el futuro, o un corte
+ * posterior a la firma, no tienen explicación posible: se rechaza el envío y no se guarda una cronología
+ * imposible. Una firma antigua sí se acepta: la brecha con la recepción la muestra el detalle del registro.
+ */
+function checkDeclaredStamps(input: SyncRecord): RecordFailure | null {
+  const signedMs = Date.parse(input.signedAt)
+  if (signedMs > Date.now() + SIGNED_AT_TOLERANCE_MS) {
+    return reject("La hora de firma del teléfono está en el futuro. Revisa la fecha y la hora del teléfono; el registro no se guardó.", "signedAt")
+  }
+  if (input.offlineSince && Date.parse(input.offlineSince) > signedMs) {
+    return reject("«Sin señal desde» no puede ser posterior a la hora de firma. El registro no se guardó.", "offlineSince")
+  }
+  return null
 }
 
 /** Regla 8: preventiva = 1 de filtros + 1 del sticker; correctiva = de 1 a 3 del trabajo. */

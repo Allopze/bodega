@@ -27,7 +27,7 @@ vi.mock("@/db", () => ({
 }))
 
 const { issueDeviceCredential } = await import("@/lib/services/mantencion/device-credentials")
-const { observeRecord } = await import("@/lib/services/mantencion/record-lifecycle")
+const { observeRecord, replyObservation, voidRecord } = await import("@/lib/services/mantencion/record-lifecycle")
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const catalogo = await import("@/app/api/mantencion/sync/catalogo/route")
 const registros = await import("@/app/api/mantencion/sync/registros/route")
@@ -109,6 +109,14 @@ describe("catálogo", () => {
     expect(others.equipment.map((equipment) => equipment.code).sort()).toEqual(["KA-200", "KA-300"])
     expect(others.equipment.every((equipment) => equipment.recentPreventives.length === 0 && equipment.workshop === null)).toBe(true)
     expect(others.equipment.find((equipment) => equipment.code === "KA-200")).toMatchObject({ brandName: "Volvo", worksiteName: "Cholguán" })
+  })
+
+  it("APP-6: `alcance=todos` no entrega la flota a una cuenta que no es global y no tiene faenas", async () => {
+    const { buildOthersCatalog } = await import("@/lib/services/mantencion/catalog")
+    const outsider = { userId: "u-sin-faena", email: null, permissions: ["mant:equipment:view"], worksiteIds: [], isGlobal: false }
+    expect((await buildOthersCatalog(outsider)).equipment).toEqual([])
+    // Con una faena asignada, las de las demás siguen disponibles (la vista cruzada se mantiene).
+    expect((await buildOthersCatalog({ ...outsider, worksiteIds: [IDS.wsBio] })).equipment.length).toBeGreaterThan(0)
   })
 
   it("rol global sin faenas asignadas ve todas; sin permiso de lectura de equipos no ve flota ajena", async () => {
@@ -262,6 +270,24 @@ describe("POST /sync/taller", () => {
 })
 
 describe("POST /sync/observaciones", () => {
+  it("REG-3: el catálogo sólo trae observaciones pendientes de registros vigentes, y no se responde una de un registro anulado", async () => {
+    const pending = await createCorrective(IDS.mecBio)
+    const answered = await createCorrective(IDS.mecBio, { reading: 12_500, workDate: daysAgo(1) })
+    const voided = await createCorrective(IDS.mecBio, { reading: 13_000, workDate: daysAgo(1) })
+    for (const record of [pending, answered, voided]) {
+      expect((await observeRecord({ recordId: record.id, text: "Falta el número de orden", viewer: await viewerOf(IDS.supBio) })).ok).toBe(true)
+    }
+    const observationOf = async (recordId: string) => (await testDb.select().from(schema.mantRecordObservations).where(eq(schema.mantRecordObservations.recordId, recordId)))[0]!
+    expect((await post(observaciones, "/api/mantencion/sync/observaciones", IDS.mecBio, { observationId: (await observationOf(answered.id)).id, response: "Era la orden 4521" })).status).toBe(200)
+    expect((await voidRecord({ recordId: voided.id, reason: "Registro duplicado por error de carga", viewer: await viewerOf(IDS.jefe) })).ok).toBe(true)
+
+    const { observations } = (await fetchCatalog(IDS.mecBio)).body
+    expect(observations.map((item) => item.recordId)).toEqual([pending.id])
+    const late = await replyObservation({ observationId: (await observationOf(voided.id)).id, response: "Respondo tarde", userId: IDS.mecBio })
+    expect(late).toMatchObject({ ok: false, message: expect.stringMatching(/anulado/) })
+    expect((await observationOf(voided.id)).response).toBeNull()
+  })
+
   it("el mecánico responde con su credencial; otro, no; repetir lo mismo no falla", async () => {
     const created = await createCorrective(IDS.mecBio)
     await observeRecord({ recordId: created.id, text: "Falta el número de orden", viewer: await viewerOf(IDS.supBio) })
@@ -273,6 +299,7 @@ describe("POST /sync/observaciones", () => {
     expect(await post(observaciones, "/api/mantencion/sync/observaciones", IDS.mecBio, reply)).toMatchObject({ status: 200, body: { ok: true } })
     expect((await post(observaciones, "/api/mantencion/sync/observaciones", IDS.mecBio, reply)).status).toBe(200)
     expect((await post(observaciones, "/api/mantencion/sync/observaciones", IDS.mecBio, { ...reply, response: "Otra cosa" })).status).toBe(422)
-    expect((await fetchCatalog(IDS.mecBio)).body.observations[0]?.response).toBe("Era la orden 4521")
+    // REG-3: contestada, ya no vuelve al teléfono en el catálogo.
+    expect((await fetchCatalog(IDS.mecBio)).body.observations).toEqual([])
   })
 })

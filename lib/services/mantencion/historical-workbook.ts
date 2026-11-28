@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto"
 import { loadXlsxTolerant } from "@/lib/reports/xlsx-normalize"
 import ExcelJS from "exceljs"
-import { nameKey } from "@/lib/mantencion/normalize"
+import { actionTypeFromText, type ActionTypeOrUnknown } from "@/lib/mantencion/action-type"
+import { nameKey, parseLocaleNumber } from "@/lib/mantencion/normalize"
 import { resolveWorksiteId, type ResolvableAlias } from "@/lib/worksites/resolve-worksite"
 import { parseLegacyDate } from "./legacy-import"
 
@@ -26,9 +27,19 @@ export interface HistoricalRow {
   entryDate: string | null
   exitDate: string | null
   hoursText: string
+  /** HORAS TRABAJADAS con el parser del consolidado; `null` si la celda está vacía o no es legible (con su aviso). */
+  laborHours: number | null
+  /** Tipo de acción del texto, con la misma regla que el consolidado: «sin_clasificar» si no se entiende. */
+  actionType: ActionTypeOrUnknown
+  /** Columna POSIBLE_PRUEBA no vacía, con el criterio del consolidado. Si la planilla no la trae, la fila no es de prueba. */
+  isTest: boolean
+  /** Avisos de lectura de la fila: un dato que no se entendió queda vacío y se informa. */
+  warnings: string[]
   fields: HistoricalField[]
 }
-export type HistoricalParse = { ok: true; rows: HistoricalRow[] } | { ok: false; message: string }
+/** Fila omitida con su motivo: sin fecha de envío o correo, o con la misma identidad que otra fila de la planilla. */
+export interface HistoricalSkipped { sheet: string; rowNumber: number; reason: string }
+export type HistoricalParse = { ok: true; rows: HistoricalRow[]; skipped: HistoricalSkipped[] } | { ok: false; message: string }
 export interface HistoricalVehicle { id: string; code: string | null; plate: string }
 export interface HistoricalWorksite { id: string; name: string }
 export type HistoricalMatch = { vehicleId: string | null; state: "linked" | "unmatched" | "conflict" }
@@ -85,7 +96,9 @@ export async function parseHistoricalWorkbook(buffer: ArrayBuffer): Promise<Hist
     return { ok: false, message: "Este archivo es el consolidado de Chome (trae la hoja MANTENCIONES). Se carga con el script del consolidado, no desde esta pantalla; aquí se sube la exportación de respuestas de Google Forms." }
   }
   const rows: HistoricalRow[] = []
-  const keys = new Set<string>()
+  const skipped: HistoricalSkipped[] = []
+  // Identidad ya vista → fila que la trajo primero, para nombrarla al omitir la repetida.
+  const keys = new Map<string, { sheet: string; rowNumber: number }>()
   for (const sheet of workbook.worksheets) {
     if (sheet.rowCount > MAX_ROWS * 2) return { ok: false, message: `La hoja ${sheet.name} declara demasiadas filas.` }
     if (sheet.columnCount > MAX_COLUMNS) return { ok: false, message: `La hoja ${sheet.name} tiene demasiadas columnas.` }
@@ -94,6 +107,8 @@ export async function parseHistoricalWorkbook(buffer: ArrayBuffer): Promise<Hist
       return { ok: false, message: `La hoja ${sheet.name} no tiene las columnas de la exportación de Google Forms (marca temporal, correo, faena, orden de trabajo, equipo, trabajo realizado…).` }
     }
     const headers = Array.from({ length: sheet.columnCount }, (_, index) => cellField(first.getCell(index + 1), "").value.trim() || `Columna ${index + 1}`)
+    // La columna POSIBLE_PRUEBA (la marca de prueba del consolidado), si la planilla la trae.
+    const testColumn = headers.findIndex((header) => compact(header) === "POSIBLEPRUEBA")
     for (let number = 2; number <= sheet.rowCount; number++) {
       const row = sheet.getRow(number)
       const cells = headers.map((header, index) => isPhotoColumn(header) ? null : cellField(row.getCell(index + 1), header))
@@ -106,7 +121,11 @@ export async function parseHistoricalWorkbook(buffer: ArrayBuffer): Promise<Hist
       const submittedAt = parseLegacyDate(value(1))
       const sourceTimestamp = timestamp(value(1))
       const email = value(2).trim().toLowerCase()
-      if (!submittedAt || !email) return { ok: false, message: `${sheet.name}, fila ${number}: falta una fecha de envío válida o el correo de origen.` }
+      // Sin fecha de envío o sin correo no hay identidad: la fila se omite con su motivo y la planilla sigue (REG-7).
+      if (!submittedAt || !email) {
+        skipped.push({ sheet: sheet.name, rowNumber: number, reason: "falta una fecha de envío válida o el correo de origen" })
+        continue
+      }
       // La hora puede distinguir respuestas originales, pero no es un dato de trabajo ni se guarda.
       cells[0] = { header: "Fecha de envío", value: submittedAt }
       const fields = cells.filter((field): field is HistoricalField => field !== null)
@@ -114,17 +133,48 @@ export async function parseHistoricalWorkbook(buffer: ArrayBuffer): Promise<Hist
       const sourceKey = sourceTimestamp
         ? hash(`google-forms\n${sourceTimestamp}\n${email}`)
         : hash(`google-forms-sin-hora\n${submittedAt}\n${email}\n${fingerprint}`)
-      if (keys.has(sourceKey)) return { ok: false, message: `${sheet.name}, fila ${number}: hay respuestas con la misma identidad de origen. Revisa el posible duplicado.` }
-      keys.add(sourceKey)
+      // Misma identidad dos veces en la planilla: se importa la primera y la repetida se omite con su aviso (REG-7).
+      const first = keys.get(sourceKey)
+      if (first) {
+        skipped.push({ sheet: sheet.name, rowNumber: number, reason: `misma identidad de origen que la fila ${first.rowNumber} de «${first.sheet}»: posible duplicado, no se importó` })
+        continue
+      }
+      keys.set(sourceKey, { sheet: sheet.name, rowNumber: number })
+      const readWarnings: string[] = []
       rows.push({
         sourceKey, fingerprint, sheet: sheet.name, rowNumber: number, submittedAt,
         worksiteText: value(4), orderText: value(5), kindText: value(6), equipmentText: value(12), readingText: value(13),
-        description: value(14), entryDate: parseLegacyDate(value(16)), exitDate: parseLegacyDate(value(17)), hoursText: value(18), fields,
+        description: value(14), entryDate: parseLegacyDate(value(16)), exitDate: parseLegacyDate(value(17)), hoursText: value(18),
+        laborHours: storableLaborHours(value(18), readWarnings),
+        actionType: actionTypeFromText(value(6)),
+        isTest: testColumn >= 0 && value(testColumn + 1).trim() !== "",
+        warnings: readWarnings,
+        fields,
       })
     }
   }
-  if (!rows.length) return { ok: false, message: "La planilla no contiene respuestas para importar." }
-  return { ok: true, rows }
+  if (!rows.length) return { ok: false, message: skipped.length ? `La planilla no tiene respuestas importables: ${skipped.length} filas se omitieron por falta de fecha o correo, o por duplicado.` : "La planilla no contiene respuestas para importar." }
+  return { ok: true, rows, skipped }
+}
+
+/**
+ * Horas hombre con el mismo criterio que el consolidado de Chome: `parseLocaleNumber` («150.000» son 150 000, «8,1» son 8,1),
+ * dos decimales y menos de 1 000 000 (lo que cabe en `numeric(8,2)`). Lo que no se entiende o no cabe queda vacío y se avisa.
+ */
+function storableLaborHours(text: string, warnings: string[]): number | null {
+  const raw = text.trim()
+  if (!raw) return null
+  const hours = parseLocaleNumber(raw)
+  if (hours === null) return null
+  if (hours === "invalid") {
+    warnings.push(`HORAS TRABAJADAS: «${raw}» no es un número legible; queda vacío.`)
+    return null
+  }
+  if (hours < 0 || hours >= 1_000_000) {
+    warnings.push(`HORAS TRABAJADAS: «${raw}» está fuera de lo que se guarda; queda vacío.`)
+    return null
+  }
+  return Math.round(hours * 100) / 100
 }
 
 /** Código y patente deben señalar al mismo vehículo. Un desacuerdo nunca se corrige eligiendo uno. */

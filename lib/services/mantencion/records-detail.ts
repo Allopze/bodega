@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, lte, ne } from "drizzle-orm"
+import { and, asc, desc, eq, lt, ne, or } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import {
-  fuelVehicles, mantEquipmentProfiles, mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordObservations,
+  fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordObservations,
   mantRecordPhotos, mantRecordVoids, mantRecords, mantWorkshopUpdates, users, worksites,
   type MantEquipmentSnapshot,
 } from "@/db/schema"
@@ -13,6 +13,7 @@ import type {
 } from "@/lib/mantencion/types"
 import { todayInChile } from "@/lib/utils"
 import { canActOnRecord, canSeeRecord, recordVisibility, recordVisibilitySql, type MantViewer } from "./access"
+import { effectiveUnitSql } from "./fleet"
 import { STAMP_GAP_LIMIT_HOURS } from "./records-filters"
 import { loadRecordJobs, type RecordJob } from "./records-jobs"
 
@@ -110,8 +111,9 @@ export interface RecordDetail {
   voided: { reason: string; userName: string; createdAt: string } | null
   /**
    * La mayor diferencia entre un instante del teléfono (la firma o el sello de una foto) y la
-   * recepción, cuando supera el límite sin un período sin señal registrado. Dice cuál fue el
-   * instante para que el aviso nombre la foto o la firma y no sólo «hay una diferencia».
+   * recepción, cuando supera el límite. Un período sin señal declarado (`offlineSince`) NO la
+   * suprime: se muestra junto a ella como dato. Dice cuál fue el instante para que el aviso nombre
+   * la foto o la firma y no sólo «hay una diferencia».
    */
   stampGap: {
     hours: number
@@ -206,21 +208,30 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
     }).from(mantRecords)
       .where(and(eq(mantRecords.vehicleId, record.vehicleId), ne(mantRecords.id, id), eq(mantRecords.status, "vigente"), recordVisibilitySql(visibility)))
       .orderBy(desc(mantRecords.workDate), desc(mantRecords.receivedAt)).limit(5),
-    // La lectura anterior (regla 2) es la del vigente del equipo con mayor fecha ≤ la de este registro
-    // (a igual fecha, la mayor lectura). Una consulta dirigida de una fila: con un `limit` sobre «los
-    // más recientes» un registro antiguo no encontraba su anterior y caía a la lectura inicial.
+    // La lectura anterior (regla 2) es la del vigente del equipo con mayor fecha ≤ la de este registro. Se
+    // mide EN LA MISMA UNIDAD (una lectura en km no es la anterior de una en horas) y, dentro del mismo día,
+    // sólo cuenta lo firmado antes: el orden es (fecha de trabajo, hora de firma). Una consulta dirigida de
+    // una fila: con un `limit` sobre «los más recientes» un registro antiguo no encontraba su anterior.
     db.select({ reading: mantRecords.reading, workDate: mantRecords.workDate })
       .from(mantRecords)
       .where(and(
         eq(mantRecords.vehicleId, record.vehicleId), ne(mantRecords.id, id), eq(mantRecords.status, "vigente"),
-        lte(mantRecords.workDate, record.workDate),
+        eq(mantRecords.unit, record.unit),
+        or(
+          lt(mantRecords.workDate, record.workDate),
+          and(eq(mantRecords.workDate, record.workDate), lt(mantRecords.signedAt, record.signedAt)),
+        ),
       ))
-      .orderBy(desc(mantRecords.workDate), desc(mantRecords.reading)).limit(1),
-    db.select({ value: mantEquipmentProfiles.initialReading, date: mantEquipmentProfiles.initialReadingDate })
-      .from(mantEquipmentProfiles).where(eq(mantEquipmentProfiles.vehicleId, record.vehicleId)).limit(1),
+      .orderBy(desc(mantRecords.workDate), desc(mantRecords.signedAt), desc(mantRecords.reading)).limit(1),
+    // La lectura inicial de la ficha se mide en la unidad ACTUAL del equipo: si no es la de este registro, no vale.
+    db.select({ value: mantEquipmentProfiles.initialReading, date: mantEquipmentProfiles.initialReadingDate, unit: effectiveUnitSql })
+      .from(mantEquipmentProfiles)
+      .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId))
+      .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
+      .where(eq(mantEquipmentProfiles.vehicleId, record.vehicleId)).limit(1),
   ])
 
-  const initial: MantReading | null = profile?.value != null && profile.date
+  const initial: MantReading | null = profile?.value != null && profile.date && profile.unit === record.unit
     ? { value: profile.value, date: profile.date, source: "Lectura inicial" }
     : null
   const previousReading = readingBounds(
@@ -241,14 +252,15 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
     .map((photo) => ({ ...photo, kind: photo.kind as MantPhotoKind }))
     .sort((a, b) => PHOTO_RANK[a.kind] - PHOTO_RANK[b.kind] || a.sortOrder - b.sortOrder || a.receivedAt.localeCompare(b.receivedAt))
 
-  // Regla 8: el sello (o la firma) de una hora y la recepción de otra, sin un período
-  // sin señal que lo explique, es lo único que la jefatura puede ver para dudar de la hora.
+  // Regla 8: el sello (o la firma) de una hora y la recepción de otra es lo único que la jefatura
+  // puede ver para dudar de la hora. La brecha se mide SIEMPRE contra la recepción: un «sin señal
+  // desde» declarado por el teléfono no la suprime, se muestra junto a ella (`offlineSince`).
   const gaps: Array<NonNullable<RecordDetail["stampGap"]>> = [
     { hours: hoursApart(record.signedAt, record.receivedAt), subject: "firma", photoId: null, at: record.signedAt },
     ...orderedPhotos.map((photo) => ({ hours: hoursApart(photo.stampedAt, record.receivedAt), subject: "foto" as const, photoId: photo.id, at: photo.stampedAt })),
   ]
   const worstGap = gaps.reduce((worst, gap) => (gap.hours > worst.hours ? gap : worst))
-  const stampGap = !record.offlineSince && worstGap.hours > STAMP_GAP_LIMIT_HOURS ? { ...worstGap, hours: Math.round(worstGap.hours) } : null
+  const stampGap = worstGap.hours > STAMP_GAP_LIMIT_HOURS ? { ...worstGap, hours: Math.round(worstGap.hours) } : null
 
   return {
     id: record.id,
