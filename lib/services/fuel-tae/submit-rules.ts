@@ -103,6 +103,18 @@ export async function assertMeterBelowNext(
   }
 }
 
+/** ¿Hay una carga vigente del equipo posterior a `loadedAt`? Es lo que vuelve «intercalada» a una carga con fecha propia. */
+export async function hasLaterSubmission(client: Client, vehicleId: string, loadedAt: string): Promise<boolean> {
+  const [row] = await client.select({ id: fuelTaeSubmissions.id }).from(fuelTaeSubmissions)
+    .where(and(
+      eq(fuelTaeSubmissions.vehicleId, vehicleId),
+      ne(fuelTaeSubmissions.status, "voided"),
+      gt(fuelTaeSubmissions.loadedAt, loadedAt),
+    ))
+    .limit(1)
+  return Boolean(row)
+}
+
 /**
  * La carga del mismo equipo, del mismo origen (formulario o app), cercana en
  * tiempo y en litros: la ventana y la tolerancia son las del control de

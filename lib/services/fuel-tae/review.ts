@@ -54,6 +54,10 @@ export async function reviewTaeSubmission({ id, expectedStatus, status, reviewNo
   if (!note && status !== "validated") throw new Error("Indica el motivo o resolución")
   const now = new Date().toISOString()
   await db.transaction(async (tx) => {
+    // El candado del equipo va antes que cualquier escritura (mismo orden que el alta
+    // en terreno): tomarlo después del UPDATE de la carga invierte el orden de los
+    // candados frente a un envío simultáneo del mismo equipo y puede dar 40P01.
+    if (current.vehicleId) await lockVehicleSeries(tx, current.vehicleId)
     const updated = await tx.update(fuelTaeSubmissions)
       .set({ status, reviewNote: note, reviewedBy: userId, reviewedAt: now, updatedAt: now })
       .where(and(eq(fuelTaeSubmissions.id, id), eq(fuelTaeSubmissions.status, expectedStatus)))
@@ -98,10 +102,8 @@ export async function reviewTaeSubmission({ id, expectedStatus, status, reviewNo
 
     // La serie canónica sigue al estado de la carga: anular la saca de los
     // cálculos, observar o validar la deja a la vista de la revisión. El lock del
-    // equipo va antes de leer/escribir la serie (mismo orden que el alta y la
-    // corrección de lectura) y las decisiones posteriores se reabren si su base
-    // cambió (A7).
-    if (current.vehicleId) await lockVehicleSeries(tx, current.vehicleId)
+    // equipo ya se tomó al abrir la transacción y las decisiones posteriores se
+    // reabren si su base cambió (A7).
     await projectWithStaleDecisions(
       tx,
       current.vehicleId,

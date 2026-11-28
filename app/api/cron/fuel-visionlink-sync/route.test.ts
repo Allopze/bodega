@@ -87,11 +87,25 @@ describe("GET /api/cron/fuel-visionlink-sync", () => {
     expect(body).toMatchObject({ outcome: "success", inserted: 60, hourly: { segments: 900, hoursWritten: 300 } })
   })
 
-  it("si los tramos por hora fallan, el diario sigue siendo un éxito y el fallo se informa en hourly", async () => {
+  it("si el paso horario cae entero, el diario queda guardado pero el contrato lo refleja: degraded, no healthy", async () => {
     mocks.syncVisionLinkHourly.mockRejectedValue(new VisionLinkClientError("VISIONLINK_RATE_LIMITED", 429))
     const response = await GET(request())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ ok: false, outcome: "partial", health: "degraded", inserted: 60, hourly: { errorCode: "VISIONLINK_RATE_LIMITED" } })
+  })
+
+  it("si el paso horario falla en algunos equipos, también es degraded", async () => {
+    mocks.syncVisionLinkHourly.mockResolvedValue({ vehicles: 6, segments: 500, hoursWritten: 200, failedVehicles: [{ vehicleCode: "CR-1", errorCode: "VISIONLINK_TIMEOUT" }] })
+    const response = await GET(request())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ ok: false, outcome: "partial", health: "degraded", hourly: { failedVehicles: [{ vehicleCode: "CR-1" }] } })
+  })
+
+  it("si el paso horario se omite porque otra corrida lo tiene, no es una falla", async () => {
+    mocks.withCronLock.mockImplementation(async (job: string, run: () => Promise<unknown>) => (job === "fuel-visionlink-hourly" ? { skipped: true } : run()))
+    const response = await GET(request())
     expect(response.status).toBe(200)
-    expect(await response.json()).toMatchObject({ outcome: "success", code: "FUEL_CRON_SUCCESS", inserted: 60, hourly: { errorCode: "VISIONLINK_RATE_LIMITED" } })
+    expect(await response.json()).toMatchObject({ outcome: "success", health: "healthy", hourly: { skipped: true } })
   })
 
   it("si el diario falla, no corre los tramos por hora", async () => {

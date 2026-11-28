@@ -4,7 +4,8 @@ import { headers } from "next/headers"
 import { resolveTrustedClientIp } from "@/lib/security/login-rate-limit-ip"
 import { checkRateLimit, consumeFixedWindowLimit, recordFailure, recordSuccessForTelemetry } from "@/lib/services/rate-limit"
 import { createTaeSubmission } from "@/lib/services/fuel-tae"
-import { isTaeSubmissionRejected } from "@/lib/services/fuel-tae/errors"
+import { isTaeSubmissionConflict, isTaeSubmissionRejected } from "@/lib/services/fuel-tae/errors"
+import { isPossibleDuplicateLoad } from "@/lib/combustibles/field-load-rules"
 import { parseFieldLoadRequest } from "@/lib/services/fuel-tae/request"
 import { isRouteOperational } from "@/lib/services/module-toggles"
 import { safeActionMessage } from "@/lib/action-error"
@@ -50,6 +51,15 @@ export async function POST(request: Request) {
     // no cuenta contra el límite de reintentos del origen.
     if (isTaeSubmissionRejected(error)) {
       return NextResponse.json({ ok: false, code: error.code, field: error.field, message: error.message }, { status: 422 })
+    }
+    // La clave de envío ya es de otra carga: 409 sin id ni token de la ajena.
+    if (isTaeSubmissionConflict(error)) {
+      return NextResponse.json({ ok: false, code: error.code, message: error.message }, { status: 409 })
+    }
+    // Una carga con fecha propia (cola sin conexión) que parece repetir otra: el operador
+    // ve cuál es; no es abuso ni falla, y no cuenta contra el límite de reintentos.
+    if (isPossibleDuplicateLoad(error)) {
+      return NextResponse.json({ ok: false, code: error.code, message: error.message }, { status: 422 })
     }
     await recordFailure(`tae:submit:${rateLimitIp}`, { maxAttempts: 12 })
     logger.error("[tae/submit]", error)

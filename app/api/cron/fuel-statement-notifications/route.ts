@@ -45,8 +45,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       logger.warn('[cron/fuel-statement-notifications] Skipped: otra corrida en curso')
       return respond(fuelCronContractFor({ conflict: true }))
     }
-    logger.info('[cron/fuel-statement-notifications] Completed')
-    return respond(fuelCronContractFor({ failed: 0, total: 1 }))
+    // Avisos que no salieron: la corrida terminó pero hay trabajo sin hacer.
+    const failed = outcome.failed
+    if (failed > 0) {
+      logger.warn('[cron/fuel-statement-notifications] Avisos sin emitir', { failed, notified: outcome.notified })
+    } else {
+      logger.info('[cron/fuel-statement-notifications] Completed')
+    }
+    return respond(fuelCronContractFor({ failed, total: failed + outcome.notified }), { notified: outcome.notified, failedNotifications: failed })
   } catch (err) {
     logger.error('[cron/fuel-statement-notifications] Fatal error', err)
     return respond(fuelCronContractFor({ failed: 1, total: 1 }), { error: safeActionMessage(err, 'Unknown error') })

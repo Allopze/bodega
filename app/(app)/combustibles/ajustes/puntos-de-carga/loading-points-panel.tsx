@@ -47,11 +47,11 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
     )
   }
 
-  function confirmRevoke() {
+  function confirmRevoke(reason: string) {
     if (!revoking) return
     const target = revoking
     revoke.run(
-      () => revokeTaePublicLinkAction(target.id),
+      () => revokeTaePublicLinkAction(target.id, reason),
       (result) => {
         toast.success(result.message ?? "Enlace revocado")
         setRevoking(null)
@@ -177,6 +177,8 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
           ? `El QR «${revoking.label}»${revoking.loadingPointName ? ` de ${revoking.loadingPointName}` : ""} dejará de funcionar al instante y no se puede reactivar. Para volver a cargar con ese punto tendrás que generar un QR nuevo e imprimirlo.`
           : ""}
         confirmLabel="Revocar enlace"
+        reasonLabel="Motivo de la revocación"
+        reasonPlaceholder="Por qué se revoca este enlace (p. ej. QR extraviado)"
         variant="destructive"
         loading={revoke.pending}
         error={revoke.message || undefined}

@@ -26,7 +26,7 @@ describe("GET /api/cron/fuel-statement-notifications", () => {
     mocks.verifyCronSecret.mockReturnValue(true)
     mocks.isRouteOperational.mockResolvedValue(true)
     mocks.withCronLock.mockImplementation(async (_job: string, run: () => Promise<unknown>) => run())
-    mocks.checkFuelStatementNotifications.mockResolvedValue(undefined)
+    mocks.checkFuelStatementNotifications.mockResolvedValue({ dueSoon: 1, overdue: 0, unassignedLoads: 0, notified: 1, failed: 0 })
   })
 
   it("rejects an unauthorized request", async () => {
@@ -48,6 +48,20 @@ describe("GET /api/cron/fuel-statement-notifications", () => {
     const response = await GET(request())
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ ok: true, outcome: "success", code: "FUEL_CRON_SUCCESS" })
+  })
+
+  it("reports degraded (503) when some notices could not be sent, instead of success", async () => {
+    mocks.checkFuelStatementNotifications.mockResolvedValue({ dueSoon: 2, overdue: 0, unassignedLoads: 0, notified: 1, failed: 1 })
+    const response = await GET(request())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ ok: false, outcome: "partial", health: "degraded", failedNotifications: 1 })
+  })
+
+  it("reports failed (503) when no notice could be sent", async () => {
+    mocks.checkFuelStatementNotifications.mockResolvedValue({ dueSoon: 2, overdue: 0, unassignedLoads: 0, notified: 0, failed: 2 })
+    const response = await GET(request())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ ok: false, outcome: "failed", code: "FUEL_CRON_FAILED" })
   })
 
   it("reports failed when the check throws", async () => {

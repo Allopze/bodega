@@ -11,6 +11,9 @@ const mockDeleteReturning = vi.fn()
 const mockSelectSubmissions = vi.fn()
 const mockForUpdate = vi.fn(() => mockSelectSubmissions())
 const mockRecomputeVehicleSeries = vi.fn(async (..._args: unknown[]) => undefined)
+// Lecturas planas previas al borrado (decisiones de revisión, evidencias, movimientos de sello), en orden de llamada.
+const mockPlainSelect = vi.fn(async () => [] as unknown[])
+const mockRemoveFile = vi.fn(async (..._args: unknown[]) => undefined)
 
 const tx = {
   update: vi.fn(() => ({
@@ -29,6 +32,7 @@ const tx = {
   select: vi.fn(() => ({
     from: vi.fn(() => ({
       where: vi.fn(() => ({
+        then: (resolve: (rows: unknown[]) => unknown, reject: (error: unknown) => unknown) => mockPlainSelect().then(resolve, reject),
         for: mockForUpdate,
         // `reevaluateSealChainOfNextLoad` busca la carga siguiente y no hay
         // ninguna en este escenario: el limit devuelve vacío y la reversa sigue.
@@ -50,6 +54,7 @@ vi.mock("@/lib/audit", () => ({
   recordAudit: (...args: unknown[]) => mockRecordAudit(...args),
   recordStatusChange: (...args: unknown[]) => mockRecordStatusChange(...args),
 }))
+vi.mock("@/lib/storage/helpers", () => ({ removeFile: (...args: unknown[]) => mockRemoveFile(...args) }))
 vi.mock("@/lib/combustibles/control/projection", () => ({ recomputeVehicleSeries: (...args: unknown[]) => mockRecomputeVehicleSeries(...args) }))
 vi.mock("@/lib/services/fuel-tae", () => ({ generateTaeImportDryRunReport: vi.fn(), generateTaeImportPreview: vi.fn() }))
 vi.mock("@/lib/combustibles/tae-import-service", () => ({ importTaeLegacyWorkbook: vi.fn(), reprocessTaeImportRejectedRows: vi.fn() }))
@@ -108,6 +113,47 @@ describe("revertTaeImportBatchAction", () => {
     // El rendimiento de los equipos afectados se recalcula sin las cargas revertidas.
     expect(mockRecomputeVehicleSeries).toHaveBeenCalledTimes(1)
     expect(mockRecomputeVehicleSeries).toHaveBeenCalledWith(tx, "vehicle-1")
+  })
+
+  it("audita qué decisiones de revisión se borran con el lote y borra las fotos sólo después del commit", async () => {
+    mockPlainSelect
+      .mockResolvedValueOnce([
+        { loadId: "load-1", submissionId: "submission-1", reviewStatus: "approved" },
+        { loadId: "load-2", submissionId: "submission-2", reviewStatus: "rejected" },
+      ])
+      .mockResolvedValueOnce([{ filePath: "storage/fuel-tae/a.jpg" }, { filePath: "storage/fuel-tae/b.jpg" }])
+      // b.jpg lo cita un movimiento de sello archivado: su historial lo conserva.
+      .mockResolvedValueOnce([{ filePath: "storage/fuel-tae/b.jpg" }])
+    mockRecordAudit.mockImplementationOnce(async () => {
+      // Dentro de la transacción todavía no se ha tocado el disco.
+      expect(mockRemoveFile).not.toHaveBeenCalled()
+    })
+
+    const result = await revertTaeImportBatchAction("batch-1")
+
+    expect(result.ok).toBe(true)
+    expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({
+      entityType: "fuel_tae_import_batch",
+      newState: expect.objectContaining({
+        reviewDecisionsDeleted: 2,
+        reviewDecisions: [
+          { loadId: "load-1", submissionId: "submission-1", reviewStatus: "approved" },
+          { loadId: "load-2", submissionId: "submission-2", reviewStatus: "rejected" },
+        ],
+      }),
+    }), tx)
+    expect(mockRemoveFile).toHaveBeenCalledTimes(1)
+    expect(mockRemoveFile).toHaveBeenCalledWith(expect.stringMatching(/fuel-tae[\\/]a\.jpg$/))
+  })
+
+  it("no borra fotos del disco si la reversa falla", async () => {
+    mockPlainSelect.mockResolvedValueOnce([]).mockResolvedValueOnce([{ filePath: "storage/fuel-tae/a.jpg" }]).mockResolvedValueOnce([])
+    mockRecordStatusChange.mockRejectedValueOnce(new Error("boom"))
+
+    const result = await revertTaeImportBatchAction("batch-1")
+
+    expect(result.ok).toBe(false)
+    expect(mockRemoveFile).not.toHaveBeenCalled()
   })
 
   it("skips the seal-movements cleanup when the batch has no submissions", async () => {
