@@ -166,7 +166,8 @@ test.describe("Nota de pedido con OT · consumo sin stock", () => {
     await expect(fila).toBeVisible({ timeout: 30_000 })
     await expect(fila).toContainText(REPUESTO_CONSUMO.name)
     await expect(fila).toContainText("0 libres ahora")
-    await expect(fila).toContainText("No alcanza para lo declarado")
+    // NP-13: el texto dice cuánto faltaba y dónde, en vez de «No alcanza para lo declarado».
+    await expect(fila).toContainText("Faltaban 1 en la bodega")
 
     // «Descontar ahora»: sigue faltando; el servidor lo dice y no escribe nada.
     await fila.getByRole("button", { name: /^Descontar ahora/ }).click()
