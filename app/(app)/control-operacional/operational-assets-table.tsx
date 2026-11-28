@@ -153,8 +153,8 @@ const SEARCH_KEYS = ["code", "name", "worksiteName", "contractName", "operationa
  * dueño se llevó el equipo. Sólo con N > 0. El tooltip dice qué se deja fuera; `tabIndex` lo hace
  * alcanzable con teclado.
  */
-function PersonalUseNote({ days }: { days: number }) {
-  if (days <= 0) return null
+function PersonalUseNote({ days }: { days: number | null }) {
+  if (days == null || days <= 0) return null
   return (
     <Tooltip content="Su combustible, compras, litros y km de esos días no se suman" side="top">
       <span tabIndex={0} className="mt-0.5 block w-fit text-2xs text-[var(--color-text-muted)] underline decoration-dotted underline-offset-2">

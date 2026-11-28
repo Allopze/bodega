@@ -35,14 +35,14 @@ export interface ReportWindow {
   endKey: string
 }
 
-const toWindow = (start: string, end: string): ReportWindow => ({ start, end, startKey: start.slice(0, 10), endKey: end.slice(0, 10) })
+const toWindow = (start: string, end: string, startKey: string, endKey: string): ReportWindow => ({ start, end, startKey, endKey })
 
 export function reportWindows(period: ReportPeriod, now: Date = new Date()): { current: ReportWindow | null; previous: ReportWindow | null } {
   if (period === "todo") return { current: null, previous: null }
   const bounds = getOperationalCalendarBounds(now, period)
   return {
-    current: toWindow(bounds.currentStart, bounds.currentEnd),
-    previous: toWindow(bounds.previousStart, bounds.previousEnd),
+    current: toWindow(bounds.currentStart, bounds.currentEnd, bounds.currentStartDay, bounds.currentEndDay),
+    previous: toWindow(bounds.previousStart, bounds.previousEnd, bounds.previousStartDay, bounds.previousEndDay),
   }
 }
 

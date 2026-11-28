@@ -23,8 +23,8 @@ describe("reportWindows", () => {
   it("el mes en curso y el anterior usan los mismos límites que el tablero", () => {
     const windows = reportWindows("mes", NOW)
 
-    expect(windows.current).toMatchObject({ start: "2026-11-01T00:00:00.000Z", end: "2026-12-01T00:00:00.000Z", startKey: "2026-11-01", endKey: "2026-12-01" })
-    expect(windows.previous).toMatchObject({ start: "2026-10-01T00:00:00.000Z", end: "2026-11-01T00:00:00.000Z", startKey: "2026-10-01", endKey: "2026-11-01" })
+    expect(windows.current).toMatchObject({ start: "2026-11-01T03:00:00.000Z", end: "2026-12-01T03:00:00.000Z", startKey: "2026-11-01", endKey: "2026-12-01" })
+    expect(windows.previous).toMatchObject({ start: "2026-10-01T03:00:00.000Z", end: "2026-11-01T03:00:00.000Z", startKey: "2026-10-01", endKey: "2026-11-01" })
   })
 
   it("trimestre y año", () => {

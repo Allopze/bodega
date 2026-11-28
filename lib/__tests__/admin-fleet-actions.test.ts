@@ -8,6 +8,10 @@ const mockRequirePermission = vi.hoisted(() => vi.fn())
 const mockRecordAudit = vi.hoisted(() => vi.fn())
 const mockGetFleetAdminSettings = vi.hoisted(() => vi.fn())
 const mockUpdateSystemSettingNumber = vi.hoisted(() => vi.fn())
+const tx = vi.hoisted(() => ({ execute: vi.fn(async () => undefined) }))
+const mockTransaction = vi.hoisted(() => vi.fn())
+
+vi.mock("@/db", () => ({ db: { transaction: mockTransaction } }))
 
 vi.mock("@/lib/auth/can", () => ({
   requirePermission: mockRequirePermission,
@@ -44,7 +48,12 @@ function makeSession() {
 }
 
 describe("saveFleetAdminSettingsAction", () => {
-  beforeEach(() => vi.resetAllMocks())
+  beforeEach(() => {
+    vi.resetAllMocks()
+    tx.execute.mockResolvedValue(undefined)
+    // La transacción simulada ejecuta el callback con el `tx` y propaga su error (como un ROLLBACK).
+    mockTransaction.mockImplementation(async (callback: (executor: unknown) => Promise<unknown>) => callback(tx))
+  })
 
   it("requires admin:fleet_catalog", async () => {
     mockRequirePermission.mockRejectedValueOnce(new Error("No permission"))
@@ -77,10 +86,36 @@ describe("saveFleetAdminSettingsAction", () => {
       value: 45,
       min: 1,
       max: 365,
-    })
+    }, tx)
     expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({
       entityType: "fleet_admin_setting",
       newState: { warningDays: 45, defaultVehicleStatus: "mantencion" },
-    }))
+    }), tx)
+  })
+
+  it("TRV-6: las dos claves, la lectura del «antes» y la auditoría comparten UNA transacción", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    mockGetFleetAdminSettings.mockResolvedValueOnce({ warningDays: 30, defaultVehicleStatus: "operativo" })
+
+    const fd = new FormData(); fd.set("warningDays", "45"); fd.set("defaultVehicleStatus", "mantencion")
+    await saveFleetAdminSettingsAction(prevState, fd)
+
+    expect(mockTransaction).toHaveBeenCalledTimes(1)
+    expect(tx.execute).toHaveBeenCalledTimes(1)
+    expect(mockGetFleetAdminSettings).toHaveBeenCalledWith(tx)
+    expect(mockUpdateSystemSettingNumber).toHaveBeenCalledTimes(2)
+    for (const call of mockUpdateSystemSettingNumber.mock.calls) expect(call[1]).toBe(tx)
+  })
+
+  it("TRV-6: si falla la segunda clave no se audita y el guardado informa el error (la transacción revierte)", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    mockGetFleetAdminSettings.mockResolvedValueOnce({ warningDays: 30, defaultVehicleStatus: "operativo" })
+    mockUpdateSystemSettingNumber.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("falló la segunda escritura"))
+
+    const fd = new FormData(); fd.set("warningDays", "45"); fd.set("defaultVehicleStatus", "mantencion")
+    const res = await saveFleetAdminSettingsAction(prevState, fd)
+
+    expect(res.ok).toBe(false)
+    expect(mockRecordAudit).not.toHaveBeenCalled()
   })
 })

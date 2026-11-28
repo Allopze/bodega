@@ -140,6 +140,28 @@ describe("setFleetOwnerActiveTx", () => {
   })
 })
 
+describe("setVehicleOwnershipTx: faena revalidada bajo bloqueo (FLO-5)", () => {
+  it("rechaza al llamador que ya no ve la faena vigente del equipo y no escribe ni audita", async () => {
+    const before = await ownerAudit()
+
+    const denied = await setVehicleOwnershipTx(tx, actor, { vehicleId: "v3", ownerId: "o-chome", canAccessWorksite: () => false })
+
+    expect(denied).toMatchObject({ ok: false })
+    expect(denied.message).toMatch(/esta faena/)
+    const [vehicle] = await inMemoryDb.select({ ownerId: schema.fuelVehicles.ownerId }).from(schema.fuelVehicles).where(eq(schema.fuelVehicles.id, "v3"))
+    expect(vehicle?.ownerId).toBeNull()
+    expect(await ownerAudit()).toHaveLength(before.length)
+  })
+
+  it("con el alcance correcto escribe como siempre, sin tocar la faena", async () => {
+    const allowed = await setVehicleOwnershipTx(tx, actor, { vehicleId: "v3", ownerId: "o-chome", canAccessWorksite: (worksiteId) => worksiteId === "w1" })
+
+    expect(allowed).toMatchObject({ ok: true, data: { changed: true } })
+    const [vehicle] = await inMemoryDb.select({ ownerId: schema.fuelVehicles.ownerId, worksiteId: schema.fuelVehicles.worksiteId }).from(schema.fuelVehicles).where(eq(schema.fuelVehicles.id, "v3"))
+    expect(vehicle).toEqual({ ownerId: "o-chome", worksiteId: "w1" })
+  })
+})
+
 describe("createFleetOwnerTx desde el catálogo", () => {
   it("una empresa inactiva con el mismo nombre se rechaza indicando dónde se reactiva", async () => {
     const result = await createFleetOwnerTx(tx, actor, { name: "BANCO ITAU", kind: "financiera" })

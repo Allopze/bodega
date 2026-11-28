@@ -7,14 +7,26 @@
  * debe poder viajar al navegador sin arrastrar `postgres`.
  */
 
+import { chileDayStartInstant } from "@/lib/utils"
+
 /** Largo de la ventana que compara el dashboard. Calendario, no rolling. */
 export type OperationalPeriodSpan = "mes" | "trimestre" | "anio"
 
+/**
+ * Límites `[start, end)` de las ventanas. Los cuatro primeros son INSTANTES ISO
+ * (el inicio del día civil chileno, 03:00 o 04:00 UTC según el horario) para
+ * comparar contra columnas `timestamptz`; los `*Day` son la misma frontera como
+ * fecha civil `YYYY-MM-DD`, para columnas `date` o de texto.
+ */
 export interface OperationalPeriodBounds {
   currentStart: string
   currentEnd: string
   previousStart: string
   previousEnd: string
+  currentStartDay: string
+  currentEndDay: string
+  previousStartDay: string
+  previousEndDay: string
 }
 
 const CHILE_MONTH_FORMATTER = new Intl.DateTimeFormat("en-CA", {
@@ -23,18 +35,27 @@ const CHILE_MONTH_FORMATTER = new Intl.DateTimeFormat("en-CA", {
   month: "2-digit",
 })
 
-function isoStartOfMonth(year: number, month: number) {
-  return new Date(Date.UTC(year, month, 1)).toISOString()
+/**
+ * Primer día del mes como fecha civil. `Date.UTC` normaliza el desborde de
+ * `month`, así que trimestre y año salen sin aritmética propia.
+ */
+function plainStartOfMonth(year: number, month: number) {
+  return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
 }
 
 /**
  * Ventanas del período en curso y del inmediatamente anterior, en calendario
  * chileno.
  *
- * `isoStartOfMonth` acepta meses fuera de `0..11` porque `Date.UTC` normaliza el
+ * `plainStartOfMonth` acepta meses fuera de `0..11` porque `Date.UTC` normaliza el
  * desborde, así que trimestre y año se expresan con la misma primitiva sin
  * aritmética de fechas propia: enero menos un mes cae en diciembre del año
  * anterior solo.
+ *
+ * Las fronteras son el inicio del día civil CHILENO (`chileDayStartInstant`), no
+ * la medianoche UTC: con `Date.UTC` el 1 de diciembre empezaba a las 21:00 del
+ * 30 de noviembre y lo registrado entre las 21:00 y la medianoche caía en el
+ * mes siguiente (PAN-1).
  */
 export function getOperationalCalendarBounds(
   now = new Date(),
@@ -51,11 +72,17 @@ export function getOperationalCalendarBounds(
       ? [Math.floor(month / 3) * 3, 3]
       : [month, 1]
 
-  const currentStart = isoStartOfMonth(year, startMonth)
+  const currentStartDay = plainStartOfMonth(year, startMonth)
+  const currentEndDay = plainStartOfMonth(year, startMonth + span)
+  const previousStartDay = plainStartOfMonth(year, startMonth - span)
   return {
-    currentStart,
-    currentEnd: isoStartOfMonth(year, startMonth + span),
-    previousStart: isoStartOfMonth(year, startMonth - span),
-    previousEnd: currentStart,
+    currentStart: chileDayStartInstant(currentStartDay),
+    currentEnd: chileDayStartInstant(currentEndDay),
+    previousStart: chileDayStartInstant(previousStartDay),
+    previousEnd: chileDayStartInstant(currentStartDay),
+    currentStartDay,
+    currentEndDay,
+    previousStartDay,
+    previousEndDay: currentStartDay,
   }
 }

@@ -40,6 +40,7 @@ vi.mock("@/lib/services/cron-lock", async (importOriginal) => {
 
 const { refreshOnwayLive, isNearOnwayCronSlot } = await import("./onway-live")
 const { OnwayClientError } = await import("./onway-client")
+const { purgeOnwayRetention } = await import("./onway-retention")
 
 // 12:02:30 UTC: lejos de la próxima corrida del cron (12:05:00).
 const NOW = new Date("2026-11-09T12:02:30.000Z")
@@ -177,5 +178,59 @@ describe("isNearOnwayCronSlot", () => {
     expect(isNearOnwayCronSlot(new Date("2026-11-09T12:04:45.000Z"))).toBe(true)
     expect(isNearOnwayCronSlot(new Date("2026-11-09T12:04:59.999Z"))).toBe(true)
     expect(isNearOnwayCronSlot(new Date("2026-11-09T12:05:00.000Z"))).toBe(false)
+  })
+})
+
+// FLO-2: la última posición de cada dispositivo guarda latitud y longitud, y la purga de retención
+// (30 días) no la tocaba: retirados de OnWay, unidades de prueba y excluidos conservaban su última ubicación.
+describe("purgeOnwayRetention: última posición (FLO-2)", () => {
+  const position = (id: string, overrides: Record<string, unknown> = {}) => ({
+    id: `pos-${id}`, provider: "onway", externalDeviceId: `dev-${id}`, externalGroupId: "0",
+    sourcePlate: id.toUpperCase(), normalizedPlate: id.toUpperCase(), latitude: -33.4, longitude: -70.6, speedKph: 0, headingDegrees: 0,
+    ignition: false, observedAt: NOW.toISOString(), syncRunId: "run-retention", ...overrides,
+  })
+  const remaining = async () => (await testDb.select({ id: schema.fleetGpsLatestPositions.id }).from(schema.fleetGpsLatestPositions)).map((row) => row.id).sort()
+
+  beforeEach(async () => {
+    await testDb.delete(schema.fleetGpsDeviceLinks)
+    await testDb.insert(schema.fleetGpsSyncRuns).values({ id: "run-retention", provider: "onway", trigger: "cron", status: "success" }).onConflictDoNothing()
+  })
+
+  it("borra la última posición de un dispositivo que lleva más de 30 días sin reportar y conserva la reciente", async () => {
+    await testDb.insert(schema.fleetGpsLatestPositions).values([
+      position("viejo", { gpsReportedAt: "2026-10-01T12:00:00.000Z" }),
+      position("reciente", { gpsReportedAt: "2026-11-09T11:59:00.000Z" }),
+    ])
+
+    const result = await purgeOnwayRetention(NOW)
+
+    expect(result.deletedLatestPositions).toBe(1)
+    expect(await remaining()).toEqual(["pos-reciente"])
+  })
+
+  it("borra la posición de un dispositivo excluido aunque reporte hoy, y deja la exclusión en los vínculos", async () => {
+    await testDb.insert(schema.fleetGpsLatestPositions).values([
+      position("prueba", { gpsReportedAt: "2026-11-09T11:59:00.000Z" }),
+      position("flota", { gpsReportedAt: "2026-11-09T11:59:00.000Z" }),
+    ])
+    await testDb.insert(schema.fleetGpsDeviceLinks).values({
+      id: "link-prueba", provider: "onway", externalDeviceId: "dev-prueba", status: "excluded", vehicleId: null, reason: "Unidad de prueba",
+    })
+
+    await purgeOnwayRetention(NOW)
+
+    expect(await remaining()).toEqual(["pos-flota"])
+    expect(await testDb.select().from(schema.fleetGpsDeviceLinks)).toHaveLength(1)
+  })
+
+  it("sin hora GPS usa la de la consulta, y no toca las posiciones de Wialon", async () => {
+    await testDb.insert(schema.fleetGpsLatestPositions).values([
+      position("sin-gps", { gpsReportedAt: null, observedAt: "2026-10-01T12:00:00.000Z" }),
+      position("wialon-viejo", { provider: "wialon", gpsReportedAt: "2026-10-01T12:00:00.000Z" }),
+    ])
+
+    await purgeOnwayRetention(NOW)
+
+    expect(await remaining()).toEqual(["pos-wialon-viejo"])
   })
 })

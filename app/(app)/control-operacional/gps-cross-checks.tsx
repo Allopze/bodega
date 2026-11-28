@@ -41,7 +41,11 @@ export function GpsCrossChecks({
   const degraded = (source: string) => degradedSources.includes(source)
   const telemetryDegraded = degraded("telemetría GPS")
   const fuelDegraded = telemetryDegraded || degraded("medidores GPS")
-  const purchasesDegraded = degraded("medidores GPS")
+  // PAN-11: el costo por km u hora es combustible + compras sobre el avance del medidor GPS. Si cualquiera
+  // de las tres consultas falló, la causa es esa; antes sólo miraba «medidores GPS» y una falla de compras
+  // o de combustible se leía como falta de cobertura GPS.
+  const costDegradedSources = ["medidores GPS", "combustible", "compras"].filter(degraded)
+  const purchasesDegraded = costDegradedSources.length > 0
   const rows: Array<{ key: string; label: string; value: string; detail: string; href: string; linkLabel: string }> = []
 
   if (canViewFuel) {
@@ -82,7 +86,7 @@ export function GpsCrossChecks({
         ? "Sin datos"
         : `${data.purchases.calculated} ${data.purchases.calculated === 1 ? "vehículo" : "vehículos"}`,
       detail: purchasesDegraded
-        ? "La serie de medidores GPS no se pudo consultar."
+        ? `No se pudo consultar: ${costDegradedSources.join(", ")}. El resto del panel sigue disponible.`
         : `${data.purchases.insufficient} sin cobertura GPS suficiente para dividir el costo del período.`,
       href: "/flota",
       linkLabel: "Ver Vehículos",

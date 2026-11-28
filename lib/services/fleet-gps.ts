@@ -217,8 +217,11 @@ export async function getFleetGpsMonitoring(session: Session) {
     const driverName = canViewDriver && driver?.driverWorksiteId && canAccessWorksite(session, driver.driverWorksiteId)
       ? `${driver.driverFirstName ?? ""} ${driver.driverLastName ?? ""}`.trim() || null
       : null
+    // FLO-4: `driverMappingId` es un id estable y seudónimo del conductor; sin `flota:view_gps_driver`
+    // no viaja al cliente aunque `driverName` ya vaya vacío.
+    const { driverMappingId: _driverMappingId, ...withoutDriverId } = position
     return [{
-      ...position,
+      ...(canViewDriver ? position : withoutDriverId),
       ...info,
       driverName,
       gpsIsStale: position.gpsIsStale || isGpsCaptureStale(position.gpsReportedAt, staleBefore),

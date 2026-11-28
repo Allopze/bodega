@@ -352,10 +352,10 @@ const DEFAULT_FLEET_ADMIN_SETTINGS: FleetAdminSettings = {
   defaultVehicleStatus: "operativo",
 }
 
-export async function getFleetAdminSettings(): Promise<FleetAdminSettings> {
+export async function getFleetAdminSettings(client: SettingsClient = db): Promise<FleetAdminSettings> {
   const [warnRaw, statusRaw] = await Promise.all([
-    readSystemSetting("fleet.document.warning_days"),
-    readSystemSetting("fleet.default_vehicle_status"),
+    readSystemSetting("fleet.document.warning_days", client),
+    readSystemSetting("fleet.default_vehicle_status", client),
   ])
   const warningParsed = parseIntStrict(warnRaw, DEFAULT_FLEET_ADMIN_SETTINGS.warningDays)
   return {
@@ -386,7 +386,7 @@ export async function updateSystemSettingNumber(input: {
   value: number | string
   min?: number
   max?: number
-}): Promise<void> {
+}, client: SettingsClient = db): Promise<void> {
   if (typeof input.value === "number") {
     if (input.min !== undefined && input.value < input.min) {
       throw new Error(`El valor para ${input.key} debe ser ≥ ${input.min}`)
@@ -396,7 +396,7 @@ export async function updateSystemSettingNumber(input: {
     }
   }
   const now = new Date().toISOString()
-  await db
+  await client
     .insert(systemSettings)
     .values({
       key: input.key,

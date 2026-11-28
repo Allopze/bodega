@@ -2,8 +2,9 @@ name: Operational metric snapshots
 
 on:
   schedule:
-    # 01:15 America/Santiago during standard time; the endpoint is date-aware
-    # and the job only needs to run once per calendar day.
+    # 04:15 UTC = 00:15 America/Santiago en horario estándar (UTC-4) y 01:15 en
+    # horario de verano (UTC-3); the endpoint is date-aware and the job only
+    # needs to run once per calendar day.
     - cron: "15 4 * * *"
   workflow_dispatch:
 

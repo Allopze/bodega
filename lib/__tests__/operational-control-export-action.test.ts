@@ -260,6 +260,71 @@ describe("exportOperationalControlXlsxAction", () => {
     })
   })
 
+  describe("PAN-6 y PAN-10: sumas del filtro de contrato y uso personal", () => {
+    const vehicle = (id: string, code: string, extra: Record<string, unknown>) => ({
+      kind: "vehicle", id, code, name: `Camión · ${code}`, worksiteId: "w1", worksiteName: "Cholguan - Arauco", contractId: "c1", contractName: "Movimiento de residuos", operationalStatusLabel: "Operativo", expiredDocumentTypes: [], gpsProviders: [], ...extra,
+    })
+    const breakdown = {
+      worksites: [], availability: { fuel: false, purchases: false },
+      contractOptions: [{ id: "c1", label: "Cholguan - Arauco · Movimiento de residuos" }],
+      windows: [{ vehicleId: "v1", contractId: "c1", worksiteId: "w1", validFrom: "2026-01-01", validTo: null }],
+    }
+
+    async function exportWith(options: { canViewFleet: boolean; canViewPurchaseCosts: boolean; filters?: Record<string, string> }) {
+      mocks.hub.mockResolvedValue({
+        period: { from: "2026-07-25", to: "2026-10-22" },
+        attention: { stoppedVehicles: null, fleetDocuments: null },
+        degradedSources: [],
+        assets: [
+          vehicle("v1", "KA-1", { purchaseAmount: 100_000, personalUseDays: options.canViewFleet ? 3 : null }),
+          vehicle("v2", "KA-2", { purchaseAmount: 50_000, personalUseDays: options.canViewFleet ? 5 : null }),
+        ],
+        metrics: { availabilityPercent: null, stateCoveragePercent: null },
+        permissions: {
+          canViewFleet: options.canViewFleet, canViewInspections: false, canViewCapa: false, canViewFuel: false, canViewCosts: false,
+          canViewServiceEquipment: false, canViewWorkOrders: false, canViewPurchaseCosts: options.canViewPurchaseCosts, canViewMaintenance: false,
+        },
+        gpsCross: { reporting24h: 0, totalVehicles: 0, maintenance: { overdue: 0, upcoming: 0, estimated: 0 }, prevention: { operatingWithOverdueCapa: 0 } },
+      })
+      mocks.breakdown.mockResolvedValue(breakdown)
+      const result = await exportOperationalControlXlsxAction({ from: "2026-07-25", to: "2026-10-22", ...options.filters })
+      if (!result.ok) throw new Error(result.message)
+      const ExcelJS = await import("exceljs")
+      const workbook = new ExcelJS.Workbook()
+      await workbook.xlsx.load(Buffer.from(result.data.base64, "base64") as never)
+      return workbook
+    }
+    const indicators = (workbook: import("exceljs").Workbook) => new Map(
+      (workbook.getWorksheet("Indicadores")!.getSheetValues() as unknown[][]).filter(Boolean).map((row) => [row[1], row[2]]),
+    )
+
+    it("con un contrato elegido, «Indicadores» suma los mismos equipos que «Activos»", async () => {
+      const workbook = await exportWith({ canViewFleet: true, canViewPurchaseCosts: true, filters: { contrato: "c1" } })
+
+      expect(workbook.getWorksheet("Activos")!.rowCount).toBe(2)
+      const figures = indicators(workbook)
+      expect(figures.get("Compras vinculadas a equipos")).toBe(100_000)
+      expect(figures.get("Días de uso personal excluidos (suma de equipos)")).toBe(3)
+      expect(figures.get("Alcance de las sumas por equipo")).toBe("Sólo el contrato elegido")
+    })
+
+    it("sin filtro de contrato suma todos los equipos y no agrega la nota de alcance", async () => {
+      const figures = indicators(await exportWith({ canViewFleet: true, canViewPurchaseCosts: true }))
+
+      expect(figures.get("Compras vinculadas a equipos")).toBe(150_000)
+      expect(figures.get("Días de uso personal excluidos (suma de equipos)")).toBe(8)
+      expect(figures.has("Alcance de las sumas por equipo")).toBe(false)
+    })
+
+    it("sin flota:view no hay columna ni indicador de uso personal", async () => {
+      const workbook = await exportWith({ canViewFleet: false, canViewPurchaseCosts: true })
+
+      const headers = (workbook.getWorksheet("Activos")!.getRow(1).values as unknown[]).filter(Boolean)
+      expect(headers).not.toContain("Días de uso personal excluidos")
+      expect(indicators(workbook).has("Días de uso personal excluidos (suma de equipos)")).toBe(false)
+    })
+  })
+
   it("sin permiso no consulta nada", async () => {
     mocks.requireAnyPermission.mockRejectedValue(new Error("Forbidden"))
 

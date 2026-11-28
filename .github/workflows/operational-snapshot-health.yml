@@ -2,7 +2,8 @@ name: Operational snapshot health
 
 on:
   schedule:
-    # 01:35 America/Santiago durante horario estándar — 20 minutos después de
+    # 04:35 UTC = 00:35 America/Santiago en horario estándar (UTC-4) y 01:35 en
+    # verano (UTC-3) — 20 minutos después de
     # la captura (operational-metric-snapshots.yml), para que la fila del día
     # ya exista cuando este chequeo corre.
     - cron: "35 4 * * *"
@@ -34,6 +35,6 @@ jobs:
           head -c 2000 /tmp/cron-body.txt || true
           echo
           if [ "$status" != "200" ]; then
-            echo "::error::El endpoint respondió ${status}, no 200. Un 3xx significa que algo se interpone antes del handler." >&2
+            echo "::error::El endpoint respondió ${status}, no 200. Un 503 es salud «degraded» o «critical» de las instantáneas (ver el cuerpo arriba); un 3xx significa que algo se interpone antes del handler." >&2
             exit 1
           fi

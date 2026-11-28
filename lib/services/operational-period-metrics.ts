@@ -25,10 +25,6 @@ export interface OperationalPeriodMetric {
 
 export type OperationalPeriodMetrics = Record<OperationalPeriodMetricKey, OperationalPeriodMetric>
 
-function dateKey(iso: string) {
-  return iso.slice(0, 10)
-}
-
 /**
  * INI-01 (auditoría 2026-10-05): definición única de "OC emitida".
  *
@@ -90,10 +86,10 @@ export async function getOperationalPeriodMetrics(session: Session, options: Ope
   // orderScope alimenta todas las queries de OC/recepciones/gasto de abajo.
   const orderScope = and(isNull(purchaseOrders.deletedAt), worksiteScopeSql(session, purchaseOrders.worksiteId, worksiteId))
   const deliveryScope = worksiteScopeSql(session, deliveries.worksiteId, worksiteId)
-  const currentIssuedStart = dateKey(bounds.currentStart)
-  const currentIssuedEnd = dateKey(bounds.currentEnd)
-  const previousIssuedStart = dateKey(bounds.previousStart)
-  const previousIssuedEnd = dateKey(bounds.previousEnd)
+  const currentIssuedStart = bounds.currentStartDay
+  const currentIssuedEnd = bounds.currentEndDay
+  const previousIssuedStart = bounds.previousStartDay
+  const previousIssuedEnd = bounds.previousEndDay
 
   const [
     [requestsCurrent], [requestsPrevious], [requestsHistory],

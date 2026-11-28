@@ -14,13 +14,28 @@ const mockUpdateWhere = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => un
 const mockUpdateSet = vi.hoisted(() => vi.fn((..._args: unknown[]) => ({ where: mockUpdateWhere })))
 const mockRecordAudit = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined))
 const mockRevalidatePath = vi.hoisted(() => vi.fn())
+const mockLockMode = vi.hoisted(() => vi.fn())
 
 vi.mock("next/cache", () => ({ revalidatePath: mockRevalidatePath, revalidateTag: vi.fn() }))
 vi.mock("@/lib/auth/can", () => ({ requirePermission: mockRequirePermission, can: vi.fn(() => true) }))
 vi.mock("@/db", () => ({
   db: {
     query: { fuelVehicles: { findFirst: (...args: unknown[]) => mockFindVehicle(...args) } },
-    transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({ update: () => ({ set: mockUpdateSet }) }),
+    // FLO-5: el equipo se lee DENTRO de la transacción, con la fila bloqueada (`select … for update`).
+    transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            for: async (mode: string) => {
+              mockLockMode(mode)
+              const row = await mockFindVehicle()
+              return row ? [row] : []
+            },
+          }),
+        }),
+      }),
+      update: () => ({ set: mockUpdateSet }),
+    }),
   },
 }))
 vi.mock("@/lib/audit", () => ({ recordAudit: mockRecordAudit }))
@@ -113,6 +128,17 @@ describe("updateVehicleExpiriesAction · permiso y alcance", () => {
 
     expect(result.ok).toBe(true)
     expect(mockUpdateSet).toHaveBeenCalled()
+  })
+
+  it("FLO-5: lee el equipo con la fila bloqueada y revalida la faena sobre esa lectura", async () => {
+    mockFindVehicle.mockResolvedValue({ ...vehicle, worksiteId: "ws-2" })
+
+    const result = await updateVehicleExpiriesAction(prev, form({ technicalReviewExpiresAt: "2027-11-30" }))
+
+    expect(mockLockMode).toHaveBeenCalledWith("update")
+    expect(result.ok).toBe(false)
+    expect(mockUpdateSet).not.toHaveBeenCalled()
+    expect(mockRecordAudit).not.toHaveBeenCalled()
   })
 
   it("un equipo inexistente se informa, no se inventa", async () => {

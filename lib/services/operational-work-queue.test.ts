@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { OperationalWorkItem, OperationalWorkItemBase } from "./operational-work-queue"
 import { sql } from "drizzle-orm"
-import { buildOperationalWorkItem, paginateOperationalWorkItems, probeOperationalSourceBranches } from "./operational-work-queue"
+import { buildOperationalWorkItem, mandateExpiryHorizon, paginateOperationalWorkItems, probeOperationalSourceBranches } from "./operational-work-queue"
 
 function item(id: string, priority: OperationalWorkItem["priority"], createdAt: string): OperationalWorkItem {
   return {
@@ -96,5 +96,13 @@ describe("probeOperationalSourceBranches", () => {
       module: "recepciones",
       message: "No fue posible cargar las tareas de recepciones. El resto de la cola permanece disponible.",
     }])
+  })
+})
+
+describe("mandateExpiryHorizon (PAN-14)", () => {
+  it("cuenta 60 días desde el día chileno, no desde el día UTC de la sesión", () => {
+    // 28-nov 23:30 en Chile (UTC-3) ya es 29-nov 02:30 UTC: el umbral sigue anclado al 28.
+    expect(mandateExpiryHorizon(new Date("2026-11-28T23:30:00-03:00"))).toBe("2027-01-27")
+    expect(mandateExpiryHorizon(new Date("2026-11-28T12:00:00-03:00"))).toBe("2027-01-27")
   })
 })

@@ -44,6 +44,7 @@ import {
 } from "@/lib/operational-control/capabilities"
 import { addDaysToPlainDate, chileDayStartInstant, todayInChile } from "@/lib/utils"
 import { civilDate } from "@/lib/validation/dates"
+import { MAX_RANGE_DAYS, rangeLengthDays } from "@/lib/indicators/period"
 import {
   countFleetDocumentExpiry,
   countStoppedVehicles,
@@ -135,9 +136,11 @@ export type OperationalAsset = {
   /**
    * Días del período en que el equipo estuvo en uso personal (`personalUseDaysIn`). Su combustible,
    * compras, litros y km de esos días no se suman en las cifras de arriba; la tabla lo avisa.
-   * 0 en los instrumentos de servicio, que no son flota.
+   * `null` sin `flota:view` (PAN-10: qué equipos tuvieron uso personal es dato de Flota, no de
+   * quien entra al Panel sólo con Prevención o Combustible) y en los instrumentos de servicio,
+   * que no son flota. El descuento de las cifras sigue aplicándose igual.
    */
-  personalUseDays: number
+  personalUseDays: number | null
   /** Litros de la serie operacional (`fuel_equipment_loads`) que cuentan en el período. */
   fuelLiters: number | null
   fuelLoadCount: number | null
@@ -239,6 +242,9 @@ export function resolveOperationalControlPeriod(input: Partial<OperationalContro
   const to = civilDate().safeParse(input.to).success ? input.to! : todayInChile()
   const from = civilDate().safeParse(input.from).success ? input.from! : addDaysToPlainDate(to, -89)
   if (from > to) throw new Error("El inicio del período no puede ser posterior al término")
+  // PAN-7: mismo tope que Indicadores (cinco años). Sin él, `?desde=0001-01-01&hasta=9999-12-31`
+  // recorría todas las tablas del hub en cada carga y en cada exportación.
+  if (rangeLengthDays(from, to) > MAX_RANGE_DAYS) throw new Error("El período no puede superar los cinco años")
   return { from, to }
 }
 
@@ -741,7 +747,7 @@ export async function getOperationalControlHub(
       gpsMaintenanceNextReading: maintenance?.gpsStatus?.nextReading ?? null,
       gpsMaintenanceRemaining: maintenance?.gpsStatus?.remaining ?? null,
       gpsMaintenanceReadingAt: maintenance?.gpsReadingAt ?? null,
-      personalUseDays: personalUseDaysIn(personalUseIndex, vehicle.id, period.from, period.to, today),
+      personalUseDays: canViewFleet ? personalUseDaysIn(personalUseIndex, vehicle.id, period.from, period.to, today) : null,
       fuelLiters: canViewFuel ? fuelValue(fuel?.liters, 0) : null,
       fuelLoadCount: canViewFuel ? fuelValue(fuel?.loadCount, 0) : null,
       lastFuelLoadAt: canViewFuel ? fuelValue(fuel?.lastLoadAt, null) : null,
@@ -811,7 +817,7 @@ export async function getOperationalControlHub(
     gpsMaintenanceNextReading: null,
     gpsMaintenanceRemaining: null,
     gpsMaintenanceReadingAt: null,
-    personalUseDays: 0,
+    personalUseDays: null,
     // Tampoco tienen serie de combustible: no son `fuel_vehicles` y no
     // aparecen en las cargas. Null, no 0, para no simular un historial vacío.
     fuelLiters: null,

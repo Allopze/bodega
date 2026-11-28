@@ -289,7 +289,7 @@ describe("Reportes · período y comparación (CHART-032)", () => {
 
     const { sql, params } = toSql(callOf("purchase_requests", "previous")!.where)
     expect(sql).toMatch(/"created_at"/)
-    expect(params).toEqual(expect.arrayContaining(["2026-11-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z", "2026-11-01T00:00:00.000Z"]))
+    expect(params).toEqual(expect.arrayContaining(["2026-11-01T03:00:00.000Z", "2026-12-01T03:00:00.000Z", "2026-10-01T03:00:00.000Z", "2026-11-01T03:00:00.000Z"]))
   })
 
   it("«OC emitidas» usa la definición y la fecha del tablero: emitidas, por `issuedAt` en claves de día", async () => {
@@ -342,7 +342,7 @@ describe("Reportes · período y comparación (CHART-032)", () => {
     expect(document.body.textContent).toMatch(/Lo pendiente por faena es la foto de hoy/)
     // Lo pendiente NO se acota por período: un ítem de hace tres meses sin OC es justo lo que importa.
     const pending = callOf("purchase_request_items", "worksiteId")!
-    expect(toSql(pending.where).params).not.toEqual(expect.arrayContaining(["2026-11-01T00:00:00.000Z"]))
+    expect(toSql(pending.where).params).not.toEqual(expect.arrayContaining(["2026-11-01T03:00:00.000Z"]))
   })
 })
 
