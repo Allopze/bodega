@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { db } from "@/db"
 import { fuelLoads, fuelVehicles, fuelSuppliers, worksites } from "@/db/schema"
-import { and, inArray } from "drizzle-orm"
+import { and, inArray, sql } from "drizzle-orm"
 import { can, canAccessWorksite, requirePermission } from "@/lib/auth/can"
 import { isGlobalRole, worksiteScopeSql } from "@/lib/auth/scope"
 import { assertFuelCostAccess } from "@/lib/operational-control/capabilities"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
+import { recordAudit } from "@/lib/audit"
 import { fuelProductIdForLegacy } from "@/lib/combustibles/fuel-products"
 import { fuelEquipmentTypeIdForLegacy, fuelMetricDefaultsForLegacy } from "@/lib/combustibles/validation"
 import { isRouteOperational } from "@/lib/services/module-toggles"
@@ -103,6 +104,17 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await db.transaction(async (tx) => {
+      // CMB-1: `fuel_loads` no tiene índice único sobre la clave natural de una
+      // carga facturada, así que la deduplicación depende de leer lo existente.
+      // Sin candado, dos envíos del mismo archivo (o un reintento tras un timeout
+      // del navegador) leían «sin duplicados» y los dos insertaban. Se serializa
+      // por proveedor y mes —la granularidad de la clave— antes de leer nada; en
+      // orden estable, para que dos importaciones que se solapan no se crucen. El
+      // candado se toma por nombre de proveedor (no por id) porque el proveedor
+      // puede crearse en esta misma transacción. Se libera al confirmar.
+      const lockKeys = [...new Set(loads.map((load) => `fuel_import:${load.supplier.toUpperCase()}:${load.month}`))].sort()
+      for (const key of lockKeys) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`)
+
       // H8: los catálogos con faena se leen ya acotados al alcance. Antes, una
       // patente o una faena de otra faena aparecía en el mapa y el mensaje
       // («El vehículo pertenece a otra faena») confirmaba datos fuera del alcance.
@@ -276,6 +288,28 @@ export async function POST(req: NextRequest) {
 
       if (toInsert.length > 0) {
         await tx.insert(fuelLoads).values(toInsert)
+      }
+
+      // La auditoría comparte la transacción: cargas con costo (base, IVA, total)
+      // no pueden quedar en la cuenta corriente del proveedor sin saber quién las
+      // importó ni cuándo. Un archivo sin nada nuevo no escribe, así que no audita.
+      if (toInsert.length > 0 || created.length > 0) {
+        await recordAudit({
+          userId: session.user.id,
+          userEmail: session.user.email ?? undefined,
+          action: "create",
+          entityType: "fuel_load_import",
+          entityId: nanoid(),
+          newState: {
+            fileRows: loads.length,
+            imported: toInsert.length,
+            rejected: importErrors.length,
+            months: monthsInFile,
+            totalAmount: toInsert.reduce((sum, row) => sum + (row.totalAmount ?? 0), 0),
+            totalLiters: toInsert.reduce((sum, row) => sum + (row.liters ?? 0), 0),
+            created,
+          },
+        }, tx)
       }
 
       return { imported: toInsert.length, errors: importErrors, created }

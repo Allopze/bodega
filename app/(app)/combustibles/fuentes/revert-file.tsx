@@ -23,10 +23,11 @@ export interface RevertTarget {
 }
 
 /** Cada tipo de archivo se revierte con su propia acción (cada una recalcula lo suyo); acá se unifican. */
-export async function revertImportedFile(kind: ImportedFileKind, id: string): Promise<OperationResult> {
+export async function revertImportedFile(kind: ImportedFileKind, id: string, reason = ""): Promise<OperationResult> {
   if (kind === "tarjeta" || kind === "planilla") {
     const formData = new FormData()
     formData.set("batchId", id)
+    if (reason) formData.set("reason", reason)
     const response = kind === "tarjeta"
       ? await revertBatchAction({ ok: true }, formData)
       : await revertBatchOperationsAction({ ok: true }, formData)
@@ -60,10 +61,10 @@ export function RevertFileDialog({ target, onClose }: { target: RevertTarget | n
   const router = useRouter()
   const { pending, message, setMessage, run } = useOperation()
 
-  function confirm() {
+  function confirm(reason: string) {
     if (!target) return
     const { kind, id } = target
-    run(() => revertImportedFile(kind, id), (result) => {
+    run(() => revertImportedFile(kind, id, reason), (result) => {
       toast.success(result.message ?? "Archivo revertido")
       onClose()
       router.refresh()
@@ -80,6 +81,9 @@ export function RevertFileDialog({ target, onClose }: { target: RevertTarget | n
       variant="destructive"
       loading={pending}
       error={message || undefined}
+      // Borrar cargas de la serie canónica es irreversible: el motivo queda en la auditoría (CMB-2).
+      reasonLabel={target?.kind === "planilla" ? "Motivo de la reversa" : undefined}
+      reasonPlaceholder="Por qué se revierte este archivo"
       onConfirm={confirm}
     />
   )

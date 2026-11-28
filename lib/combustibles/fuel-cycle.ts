@@ -2,7 +2,7 @@ import type { Session } from "next-auth"
 import { and, desc, eq, gte, inArray, lt, lte, ne, sql, type SQL } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { z } from "zod"
-import { db } from "@/db"
+import { db, type Tx } from "@/db"
 import { fuelCycleMovements, fuelLoads, fuelStorageLocations, fuelTaeLoadingPoints, fuelTaeSubmissions, fuelVehicleProducts, fuelVehicles } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
@@ -51,6 +51,28 @@ export const fuelCycleMovementSchema = z.object({
 export const MANUAL_CYCLE_MOVEMENT_SOURCE = "manual_receipt"
 
 /**
+ * Nivel actual de un estanque: lo que entró (recibido y traspasado hacia él)
+ * menos lo que salió (traspasado desde él, entregas del ledger y lo que la PWA
+ * repartió desde su punto de carga). Es el mismo flujo que `getFuelStorageBalances`,
+ * sin ventana: todo lo registrado hasta ahora.
+ */
+async function storageLevelLiters(tx: Tx, locationId: string): Promise<number> {
+  const [[inbound], [outbound], [pwa]] = await Promise.all([
+    tx.select({ liters: sql<number>`coalesce(sum(${fuelCycleMovements.quantity}), 0)` }).from(fuelCycleMovements)
+      .where(and(eq(fuelCycleMovements.targetLocationId, locationId), inArray(fuelCycleMovements.eventType, ["received", "transfer"]))),
+    tx.select({ liters: sql<number>`coalesce(sum(${fuelCycleMovements.quantity}), 0)` }).from(fuelCycleMovements)
+      .where(and(eq(fuelCycleMovements.sourceLocationId, locationId), inArray(fuelCycleMovements.eventType, ["transfer", "tank_delivery"]))),
+    tx.select({ liters: sql<number>`coalesce(sum(${fuelTaeSubmissions.liters}), 0)` }).from(fuelTaeSubmissions)
+      .innerJoin(fuelTaeLoadingPoints, eq(fuelTaeSubmissions.loadingPointId, fuelTaeLoadingPoints.id))
+      .where(and(ne(fuelTaeSubmissions.status, "voided"), eq(fuelTaeLoadingPoints.storageLocationId, locationId))),
+  ])
+  return Number(inbound?.liters ?? 0) - Number(outbound?.liters ?? 0) - Number(pwa?.liters ?? 0)
+}
+
+const LITERS_EPSILON = 0.0001
+const formatLiters = (value: number) => `${Math.round(value * 100) / 100} L`
+
+/**
  * Registra un movimiento manual del ciclo físico.
  *
  * Auditoría 2026-11-05 (2.8): el formulario manda «Documento o guía», pero no
@@ -75,6 +97,13 @@ export async function createFuelCycleMovement(input: unknown, actor: { userId: s
 
   const id = nanoid()
   const outcome = await db.transaction(async (tx) => {
+    // CMB-16: el saldo y la capacidad se validan bajo un candado por estanque,
+    // en orden estable. Sin él, dos entregas simultáneas leían el mismo saldo y
+    // las dos «cabían»; con él, la segunda espera y ve lo que la primera dejó.
+    const involvedLocationIds = [...new Set([parsed.sourceLocationId, parsed.targetLocationId].filter(Boolean) as string[])].sort()
+    for (const locationId of involvedLocationIds) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`fuel_storage:${locationId}`}))`)
+    }
     for (const locationId of [parsed.sourceLocationId, parsed.targetLocationId].filter(Boolean) as string[]) {
       const location = await tx.query.fuelStorageLocations.findFirst({ where: eq(fuelStorageLocations.id, locationId) })
       if (!location || location.worksiteId !== parsed.worksiteId || location.productId !== parsed.productId || !location.isActive) throw new Error("El estanque no corresponde a la faena, producto o estado seleccionado")
@@ -111,6 +140,25 @@ export async function createFuelCycleMovement(input: unknown, actor: { userId: s
             .limit(1)
         : []
       return { id: existing?.id ?? id, duplicate: true as const }
+    }
+    // Con el movimiento ya dentro de la transacción, el nivel resultante dice si
+    // cabía: una salida no puede dejar el estanque bajo cero ni una entrada
+    // sobre su capacidad (CMB-16). Se mide DESPUÉS de insertar para que el reintento
+    // idempotente de arriba siga devolviendo «ya estaba» y no un falso rechazo; si
+    // no cabe, el error revierte el insert.
+    if (parsed.sourceLocationId) {
+      const level = await storageLevelLiters(tx, parsed.sourceLocationId)
+      if (level < -LITERS_EPSILON) {
+        throw new Error(`El estanque no tiene saldo suficiente: disponible ${formatLiters(level + parsed.quantity)}, el movimiento saca ${formatLiters(parsed.quantity)}`)
+      }
+    }
+    if (parsed.targetLocationId) {
+      const level = await storageLevelLiters(tx, parsed.targetLocationId)
+      const location = await tx.query.fuelStorageLocations.findFirst({ where: eq(fuelStorageLocations.id, parsed.targetLocationId), columns: { capacityLiters: true } })
+      const capacity = location?.capacityLiters == null ? null : Number(location.capacityLiters)
+      if (capacity !== null && level > capacity + LITERS_EPSILON) {
+        throw new Error(`El movimiento no cabe en el estanque: capacidad ${formatLiters(capacity)}, tiene ${formatLiters(level - parsed.quantity)} y se agregan ${formatLiters(parsed.quantity)}`)
+      }
     }
     await recordAudit({ userId: actor.userId, userEmail: actor.userEmail, action: "create", entityType: "fuel_cycle_movement", entityId: id, newState: { ...movement, sourceType, sourceId } }, tx)
     return { id, duplicate: false as const }
