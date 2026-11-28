@@ -342,8 +342,8 @@ async function copyScheduleBody(tx: Tx, sourceId: string, targetId: string, valu
  * pauta, cada uno con su rastro en el historial; los registros ya firmados no
  * cambian porque guardan su propio snapshot.
  */
-export async function deleteSchedule(actor: MantActor, scheduleId: string): Promise<MantActionResult<{ released: number }>> {
-  return db.transaction(async (tx) => {
+export async function deleteSchedule(actor: MantActor, scheduleId: string, client?: Tx): Promise<MantActionResult<{ released: number }>> {
+  const run = async (tx: Tx): Promise<MantActionResult<{ released: number }>> => {
     const [schedule] = await tx.select().from(mantSchedules)
       .where(and(eq(mantSchedules.id, scheduleId), isNull(mantSchedules.deletedAt))).for("update").limit(1)
     if (!schedule) return { ok: false as const, message: "Esa pauta ya no existe." }
@@ -379,7 +379,9 @@ export async function deleteSchedule(actor: MantActor, scheduleId: string): Prom
       data: { released: holders.length },
       message: holders.length ? `Pauta eliminada. ${holders.length === 1 ? "1 equipo quedó" : `${holders.length} equipos quedaron`} sin pauta.` : "Pauta eliminada.",
     }
-  })
+  }
+  // Con `client` corre dentro de la transacción de quien llama (EQ-7): si esa falla, este borrado también se deshace.
+  return client ? run(client) : db.transaction(run)
 }
 
 /** Equipos activos sin pauta (o con la pauta eliminada): el aviso de la lista de pautas. */

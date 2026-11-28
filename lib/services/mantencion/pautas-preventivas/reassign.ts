@@ -85,25 +85,24 @@ export async function applyReassignment(client: DB, actorEmail: string): Promise
   const plan = await planReassignment(client)
   if (plan.withoutBrand.length) throw new Error(`Equipos sin marca, la asignación los dejaría fuera: ${plan.withoutBrand.join(", ")}.`)
   const result: ReassignResult = { assigned: [], retired: [], kept: [] }
-  // Los tres grupos van en UNA transacción: si uno falla, ninguno queda aplicado a medias (EQ-7). El retiro de las pautas
-  // viejas viene después y es reanudable: cada una se retira con su propio servicio (`deleteSchedule` abre su transacción),
-  // y volver a correr el script retira las que falten, porque el plan se recalcula sobre el estado actual.
+  // Las asignaciones de los tres grupos y el retiro de las pautas viejas van en UNA transacción: si algo falla,
+  // nada queda aplicado a medias (EQ-7). Volver a correr el script es seguro: el plan se recalcula sobre el estado actual.
   await client.transaction(async (tx) => {
     for (const entry of plan.targets) {
       const outcome = await assignEquipmentTx(tx, { userId: actor.id, email: actor.email }, { scheduleId: entry.scheduleId, vehicleIds: entry.equipment.map((item) => item.vehicleId) })
       if (!outcome.ok) throw new Error(`«${entry.schedule}»: ${outcome.message}`)
       result.assigned.push({ schedule: entry.schedule, message: outcome.message })
     }
+    const old = await tx.select({ id: mantSchedules.id, name: mantSchedules.name }).from(mantSchedules)
+      .where(and(inArray(mantSchedules.name, [...OLD_PAUTAS]), isNull(mantSchedules.deletedAt)))
+    for (const schedule of old) {
+      const holders = await tx.select({ vehicleId: mantEquipmentProfiles.vehicleId }).from(mantEquipmentProfiles)
+        .where(eq(mantEquipmentProfiles.scheduleId, schedule.id))
+      if (holders.length) { result.kept.push({ schedule: schedule.name, holders: holders.length }); continue }
+      const deleted = await deleteSchedule({ userId: actor.id, email: actor.email }, schedule.id, tx)
+      if (!deleted.ok) throw new Error(`«${schedule.name}»: ${deleted.message}`)
+      result.retired.push(schedule.name)
+    }
   })
-  const old = await client.select({ id: mantSchedules.id, name: mantSchedules.name }).from(mantSchedules)
-    .where(and(inArray(mantSchedules.name, [...OLD_PAUTAS]), isNull(mantSchedules.deletedAt)))
-  for (const schedule of old) {
-    const holders = await client.select({ vehicleId: mantEquipmentProfiles.vehicleId }).from(mantEquipmentProfiles)
-      .where(eq(mantEquipmentProfiles.scheduleId, schedule.id))
-    if (holders.length) { result.kept.push({ schedule: schedule.name, holders: holders.length }); continue }
-    const deleted = await deleteSchedule({ userId: actor.id, email: actor.email }, schedule.id)
-    if (!deleted.ok) throw new Error(`«${schedule.name}»: ${deleted.message}`)
-    result.retired.push(schedule.name)
-  }
   return result
 }

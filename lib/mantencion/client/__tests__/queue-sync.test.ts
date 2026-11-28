@@ -7,7 +7,7 @@ import { newDraft } from "../flow-types"
 import { getPhoto, putPhoto } from "../photo-store"
 import {
   backoffMs, BACKOFF_CAP_MS, claimForSending, commitRecord, discardRejectedRecord, enqueueSimple, getQueueItem, listQueue, markRecordSent,
-  markRetry, newWorkshopItem, queueStats, resetInterruptedSending,
+  markRetry, networkBackoffMs, newWorkshopItem, queueStats, resetInterruptedSending,
 } from "../queue"
 import { runSync } from "../sync-engine"
 import type { QueueRecordItem } from "../types"
@@ -204,7 +204,9 @@ describe("cola de envío", () => {
     expect(report.retried).toBe(1)
     const item = (await getQueueItem(R1)) as QueueRecordItem
     expect(item.status).toBe("pending")
-    expect(item.nextAttemptAt).toBe(now + backoffMs(0))
+    // La primera falla de red desde que hubo señal espera 5 s, y no cuenta como intento (APP4-3).
+    expect(item.nextAttemptAt).toBe(now + networkBackoffMs(0))
+    expect(item.attempts).toBe(0)
     expect(report.nextAttemptAt).toBe(item.nextAttemptAt)
   })
 

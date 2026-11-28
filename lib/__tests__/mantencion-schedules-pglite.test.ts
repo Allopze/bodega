@@ -639,4 +639,19 @@ describe("eliminar", () => {
     expect(ok(await createSchedule(actor, { name: "Camiones y tractos", unit: "km", intervals: [10000], copyFromId: null })).ok).toBe(true)
     expect(await deleteSchedule(actor, sourceId)).toMatchObject({ ok: false })
   })
+
+  it("con la transacción de quien llama (EQ-7), el borrado se deshace si esa transacción falla después", async () => {
+    const id = ok(await createSchedule(actor, { name: "Pauta de prueba EQ-7", unit: "km", intervals: [10000], copyFromId: null })).data.id
+    await expect(testDb.transaction(async (tx) => {
+      ok(await deleteSchedule(actor, id, tx))
+      throw new Error("falla después del retiro")
+    })).rejects.toThrow("falla después del retiro")
+    const [kept] = await testDb.select().from(schema.mantSchedules).where(eq(schema.mantSchedules.id, id))
+    expect(kept?.deletedAt).toBeNull()
+
+    // Sin transacción externa, el borrado sí queda aplicado.
+    ok(await deleteSchedule(actor, id))
+    const [gone] = await testDb.select().from(schema.mantSchedules).where(eq(schema.mantSchedules.id, id))
+    expect(gone?.deletedAt).not.toBeNull()
+  })
 })

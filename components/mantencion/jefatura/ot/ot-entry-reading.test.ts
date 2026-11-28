@@ -61,6 +61,11 @@ describe("checkEntryReading", () => {
     expect(check("99.999.999")).toMatchObject({ ok: true, value: 99_999_999 })
   })
 
+  it("lo mal escrito se dice como tal, no como campo vacío, y no se adivina el número (EQ-5)", () => {
+    expect(check("5.4005")).toEqual({ ok: false, message: "Lectura inválida: revisa los puntos y comas." })
+    expect(check("1,234.5")).toEqual({ ok: false, message: "Lectura inválida: revisa los puntos y comas." })
+  })
+
   it("sin las lecturas del equipo sólo lee el número", () => {
     expect(check("8.100", "2026-11-12", null)).toEqual({ ok: true, value: 8100, jump: null })
     expect(check("0", "2026-11-12", null)).toEqual({ ok: true, value: 0, jump: null })

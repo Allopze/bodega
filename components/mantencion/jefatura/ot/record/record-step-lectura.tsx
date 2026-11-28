@@ -134,6 +134,8 @@ export function RecordStepLectura({ draft, dispatch, row, onConfirm }: {
   const unit = row.eq.unit
   const last = row.status.currentReading
   const typed = parseReadingInput(draft.readingText)
+  // Lo mal escrito no es un campo vacío: el error dice qué pasa (EQ-5).
+  const readingError = typed.invalid ? "Lectura inválida: revisa los puntos y comas." : errors.reading
   const focusReading = () => readingRef.current?.focus()
 
   return (
@@ -143,7 +145,7 @@ export function RecordStepLectura({ draft, dispatch, row, onConfirm }: {
         label={unit === "km" ? "Odómetro actual" : "Horómetro actual"}
         htmlFor="ot-rec-reading"
         required
-        error={errors.reading}
+        error={readingError}
         helper={last ? `Última lectura registrada: ${formatReading(last.value, unit)} · ${formatDate(last.date)}` : "No hay lecturas anteriores de este equipo."}
       >
         <Input

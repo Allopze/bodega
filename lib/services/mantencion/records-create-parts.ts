@@ -3,6 +3,7 @@ import type { Tx } from "@/db"
 import { products } from "@/db/schema"
 import type { SyncCorrectiveRecord } from "@/lib/mantencion/contracts"
 import { nanoid } from "@/lib/id"
+import { compareLockKeys } from "@/lib/stock/lock-order"
 import { roundQty } from "@/lib/services/stock-reservations"
 import { consumePartTx, PartsValidationError, type RecordPartSource, type RecordPartStockStatus } from "./parts"
 
@@ -107,7 +108,8 @@ export async function consumeRecordParts(
 
   const pending: PendingStockLine[] = []
   const eventItems: Array<Record<string, unknown>> = []
-  const ordered = [...stock].sort((a, b) => (a.line.productId ?? "").localeCompare(b.line.productId ?? "") || a.line.jobIndex - b.line.jobIndex || a.line.partIndex - b.line.partIndex)
+  // Mismo orden de bloqueo que el resto de caminos de stock (ADR 0001, NP-3): no `localeCompare`.
+  const ordered = [...stock].sort((a, b) => compareLockKeys(a.line.productId ?? "", b.line.productId ?? "") || a.line.jobIndex - b.line.jobIndex || a.line.partIndex - b.line.partIndex)
   for (const { line, allocationId } of ordered) {
     const description = input.jobs[line.jobIndex]!.parts[line.partIndex]!.description
     let result: Awaited<ReturnType<typeof consumePartTx>>

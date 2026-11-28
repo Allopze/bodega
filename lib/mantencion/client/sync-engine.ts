@@ -4,8 +4,8 @@ import { refreshCatalog } from "./catalog-sync"
 import { emit } from "./events"
 import { getPhotos, resetUploaded, setPhotoUploaded } from "./photo-store"
 import {
-  BACKOFF_BASE_MS, backoffMs, claimForSending, listQueue, markAuthorNeedsLogin, markNetworkRetry, markRecordSent, markRejected, markRetry,
-  markSimpleSent, pruneSent,
+  backoffMs, claimForSending, listQueue, markAuthorNeedsLogin, markNetworkRetry, markRecordSent, markRejected, markRetry,
+  markSimpleSent, networkBackoffMs, pruneSent,
 } from "./queue"
 import { waitsForDependency } from "./queue-order"
 import { reportReachable } from "./signal"
@@ -53,6 +53,18 @@ const EMPTY: SyncReport = { sent: 0, rejected: 0, retried: 0, needsLogin: [], ne
 /** Espera antes de reintentar una pasada que reventó. Más que el backoff de un elemento: el fallo no es de red. */
 export const FAILED_PASS_RETRY_MS = 30_000
 
+/**
+ * Fallas de red seguidas desde que hubo señal: escalan la espera (`networkBackoffMs`) sin contar intentos (APP4-3).
+ * Vive en memoria: al recargar la página vuelve a empezar en 5 s. Lo pone en cero la plataforma cuando contesta
+ * (cualquier respuesta del servidor) y el evento `online`.
+ */
+let networkFailures = 0
+
+/** Vuelve la señal (evento `online`): la próxima falla de red espera 5 s otra vez. */
+export function resetNetworkBackoff(): void {
+  networkFailures = 0
+}
+
 let running: Promise<SyncReport> | null = null
 
 export function runSync(deps: SyncDeps = {}): Promise<SyncReport> {
@@ -90,6 +102,8 @@ function retryDelay(item: QueueItem, failure: ApiFailure | null, now: number): n
 }
 
 async function settleFailure(item: QueueItem, failure: ApiFailure, account: DeviceAccount, now: number): Promise<Outcome> {
+  // Cualquier respuesta de la plataforma (aunque sea un rechazo o un 401) prueba que hay red: la escala de espera vuelve a empezar.
+  if (!failure.network) networkFailures = 0
   if (failure.kind === "forbidden") {
     // Falta un permiso de la cuenta, no venció la sesión: volver a entrar falla igual. Antes, lo que no era
     // registro ni nota de pedido esperaba a «entrar de nuevo», y al entrar volvía a dar el mismo 403 (APP-4,
@@ -115,8 +129,11 @@ async function settleFailure(item: QueueItem, failure: ApiFailure, account: Devi
   }
   reportReachable(!failure.network)
   if (failure.network) {
-    // Sin señal no hay veredicto del servidor: no cuenta como intento y espera el tiempo corto de siempre (APP4-3).
-    await markNetworkRetry(item.id, failureMessage(failure), now + BACKOFF_BASE_MS)
+    // Sin señal no hay veredicto del servidor: no cuenta como intento. La espera crece (5 s, 15 s, 1 min, 5 min, tope 15 min)
+    // y vuelve a 5 s al volver la señal (APP4-3).
+    const wait = networkBackoffMs(networkFailures)
+    networkFailures++
+    await markNetworkRetry(item.id, failureMessage(failure), now + wait)
     return "network"
   }
   await markRetry(item.id, failureMessage(failure), retryDelay(item, failure, now))
@@ -150,6 +167,7 @@ async function sendRecord(item: QueueRecordItem, account: DeviceAccount, deps: S
     const result = await postRecord(account.token, item.payload, deps.fetchImpl)
     if (result.kind === "ok") {
       reportReachable(true)
+      networkFailures = 0
       await markRecordSent(item.id, result.value)
       return "sent"
     }
@@ -178,6 +196,7 @@ async function sendOne(item: QueueItem, account: DeviceAccount, deps: SyncDeps, 
         : await postObservationReply(account.token, item.payload, deps.fetchImpl)
   if (result.kind === "ok") {
     reportReachable(true)
+    networkFailures = 0
     await markSimpleSent(item.id)
     return "sent"
   }
@@ -263,7 +282,7 @@ export function startSyncLoop(onReport?: (report: SyncReport) => void): SyncLoop
     schedule(report)
   }
   const kick = () => { void tick() }
-  const onOnline = () => kick()
+  const onOnline = () => { resetNetworkBackoff(); kick() }
   const onVisible = () => { if (document.visibilityState === "visible") kick() }
   const onMessage = (event: MessageEvent) => { if ((event.data as { type?: string } | null)?.type === "mant-sync") kick() }
 

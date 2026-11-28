@@ -227,6 +227,43 @@ describe("A1: el enlace con la OT no se abre nombrando al asignado como ejecutor
   })
 })
 
+// ── OT-3 · La jefatura sólo firma en las OT de la faena del equipo ──────────
+
+describe("OT-3: un registro enlazado a una OT lo firma la jefatura de la faena del equipo, no cualquiera con «manage»", () => {
+  /** OT en taller del camión de Biodiversa (su faena actual), asignada a otro mecánico. */
+  async function runningOt() {
+    await testDb.insert(schema.mantWorkOrders).values({
+      id: "ot-ot3", folio: "OT-BIO-9003", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio,
+      equipmentSnapshot: { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" },
+      repair: true, maintenance: false, repairDescription: "Fuga de aceite del motor", requestDate: daysAgo(3),
+      requestedByUserId: IDS.adminBio, requesterName: "Ana Contrato", status: "en_ejecucion", assignedToUserId: IDS.mecBio,
+      workshopKind: "interno", workshopEntryAt: daysAgo(2), startedAt: daysAgo(2), startedByUserId: IDS.mecBio,
+      estimatedDeliveryDate: daysAgo(-3),
+    })
+  }
+  /** La jefatura con su alcance de faena cambiado: `manage` sin rol global. */
+  async function jefeWithWorksites(worksiteIds: string[]) {
+    const ctx = await contextOf(IDS.jefe)
+    return { ...ctx, viewer: { ...ctx.viewer, isGlobal: false, worksiteIds } }
+  }
+
+  it("una jefatura de otra faena no firma en la OT de un equipo que no es de su alcance", async () => {
+    await runningOt()
+    const input = await corrective(IDS.jefe, { workOrderId: "ot-ot3" })
+    const rejected = failure(await createRecord(input, await jefeWithWorksites([IDS.wsCho])))
+    expect(rejected).toMatchObject({ code: "rejected", field: "workOrderId" })
+    expect(rejected.message).toContain("otra faena")
+    expect(await testDb.select().from(schema.mantRecords)).toHaveLength(0)
+  })
+
+  it("la jefatura de la faena del equipo sí firma en su OT", async () => {
+    await runningOt()
+    const input = await corrective(IDS.jefe, { workOrderId: "ot-ot3" })
+    success(await createRecord(input, await jefeWithWorksites([IDS.wsBio])))
+    expect(await testDb.select().from(schema.mantRecords)).toHaveLength(1)
+  })
+})
+
 // ── A2 · «Sigue en taller» / «Ya salió» dentro del alcance de lectura ───────
 
 describe("A2: quien no puede leer el registro tampoco mueve su taller", () => {

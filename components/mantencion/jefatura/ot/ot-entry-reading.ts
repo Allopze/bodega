@@ -52,7 +52,10 @@ export function lastReadingText(known: EntryReadings | null, unit: MantUnit): st
  * y trae el salto por confirmar si lo hay.
  */
 export function checkEntryReading(input: { text: string; unit: MantUnit; workDate: string; known: EntryReadings | null }): EntryReadingResult {
-  const { value } = parseReadingInput(input.text)
+  const parsed = parseReadingInput(input.text)
+  // Lo mal escrito («5.4005», «1,234.5») no es un campo vacío: se dice qué pasa, sin adivinar el número (EQ-5).
+  if (parsed.invalid) return { ok: false, message: "Lectura inválida: revisa los puntos y comas." }
+  const value = parsed.value
   if (value === null) return { ok: false, message: `Ingresa la lectura del ${meterName(input.unit)}.` }
   if (value > ENTRY_READING_MAX) return { ok: false, message: `La lectura no puede pasar de ${formatNumber(ENTRY_READING_MAX)}.` }
   if (!input.known) return { ok: true, value, jump: null }

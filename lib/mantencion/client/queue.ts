@@ -25,6 +25,18 @@ export function backoffMs(previousFailures: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** Math.max(0, previousFailures), BACKOFF_CAP_MS)
 }
 
+/**
+ * Esperas tras cada falla de red seguida (APP4-3): 5 s, 15 s, 1 min, 5 min y, de ahí, el tope de 15 min.
+ * Una falla de red NO es un intento: el servidor no vio nada, así que no alarga el backoff del envío.
+ */
+export const NETWORK_WAITS_MS: readonly number[] = [5_000, 15_000, 60_000, 5 * 60_000, BACKOFF_CAP_MS]
+
+/** Espera tras la falla de red número `consecutiveFailures` (0 = la primera desde que hubo señal). */
+export function networkBackoffMs(consecutiveFailures: number): number {
+  const index = Math.min(Math.max(0, consecutiveFailures), NETWORK_WAITS_MS.length - 1)
+  return NETWORK_WAITS_MS[index] ?? BACKOFF_CAP_MS
+}
+
 export async function listQueue(): Promise<QueueItem[]> {
   const items = await idbGetAll<QueueItem>(STORE.queue)
   return items.sort((a, b) => a.createdAt.localeCompare(b.createdAt))

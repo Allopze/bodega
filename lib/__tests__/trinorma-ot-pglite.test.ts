@@ -79,9 +79,10 @@ function refused(result: { ok: boolean; message?: string; code?: string; field?:
   return result as { ok: false; message: string; code?: string; field?: string }
 }
 
-const entry = (): WorkOrderEntryPayload => ({
+/** Ingreso a taller. El odómetro no puede retroceder frente a las lecturas ya cargadas al equipo (EQ-2). */
+const entry = (odometer = 12_000): WorkOrderEntryPayload => ({
   workshopKind: "interno", workshopId: null, workshopManagerName: "Don Pedro", operatorDriverId: IDS.driver1, operatorName: null,
-  entryAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), odometer: 12_000, hourmeter: null,
+  entryAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), odometer, hourmeter: null,
   estimatedDeliveryDate: addDaysToPlainDate(today, 3),
 })
 
@@ -120,7 +121,8 @@ async function setSwitch(value: 0 | 1) {
 /** La jefatura crea y asigna; el mecánico ingresa, marca y deja el registro: queda lista para «terminar». */
 async function readyToFinish(overrides: Record<string, unknown> = {}) {
   const id = ok(await createWorkOrder(await actorOf(IDS.jefe), createInput({ assignedToUserId: IDS.mecBio, ...overrides }))).id
-  ok(await transitions.startWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, entry: entry() }))
+  // Parte de la última lectura del camión (12.000 + lo ya cargado): un ingreso menor se rechaza (EQ-2).
+  ok(await transitions.startWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, entry: entry(12_000 + readingCounter) }))
   await linkedCorrective(IDS.mecBio, id)
   return id
 }

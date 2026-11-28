@@ -3,14 +3,16 @@ import type { CatalogEquipment, CatalogPartsNote, CatalogSparePart, CatalogWorkO
 import type { MantScheduleSnapshot } from "../../types"
 import { resetDbConnectionForTests } from "../db"
 import { resetSignalForTests } from "../signal"
+import { resetNetworkBackoff } from "../sync-engine"
 import { newPartsNoteItem, newRecordItem, newWorkOrderItem } from "../queue"
 import type { DeviceAccount, QueuePartsNoteItem, QueueRecordItem, QueueWorkOrderItem, StoredCatalog, StoredPhoto } from "../types"
 
-/** Base limpia entre pruebas: cierra la conexión y entrega un IndexedDB nuevo. */
+/** Base limpia entre pruebas: cierra la conexión, entrega un IndexedDB nuevo y vuelve a empezar la escala de espera de red. */
 export async function freshDb(): Promise<void> {
   await resetDbConnectionForTests()
   ;(globalThis as { indexedDB: IDBFactory }).indexedDB = new IDBFactory()
   resetSignalForTests()
+  resetNetworkBackoff()
 }
 
 export const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`

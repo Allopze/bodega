@@ -45,14 +45,16 @@ export function StepLectura({ draft, dispatch, row, onChangeEquipment, onConfirm
   const unit = row.eq.unit
   const last = row.status.currentReading
   const typed = parseReadingInput(draft.readingText)
+  // Lo mal escrito no es un campo vacío: el aviso dice qué pasa (EQ-5).
+  const readingError = typed.invalid ? "Lectura inválida: revisa los puntos y comas." : errors.reading
 
   return (
     <>
       <EquipmentSummary row={row} onChange={onChangeEquipment} />
       <div>
         <label className="lbl" htmlFor="lect">{unit === "km" ? "Odómetro actual" : "Horómetro actual"}</label>
-        <div className={errors.reading ? "lect bad" : "lect"}>
-          <input ref={readingRef} id="lect" inputMode="decimal" autoComplete="off" value={typed.text} placeholder="0" aria-describedby="lectinfo" aria-invalid={Boolean(errors.reading)}
+        <div className={readingError ? "lect bad" : "lect"}>
+          <input ref={readingRef} id="lect" inputMode="decimal" autoComplete="off" value={typed.text} placeholder="0" aria-describedby="lectinfo" aria-invalid={Boolean(readingError)}
             onChange={(event) => dispatch({ type: "patch", patch: { readingText: parseReadingInput(event.target.value).stored } })} />
           <span className="mono" style={{ fontWeight: 600, color: "var(--gr)" }}>{unit}</span>
         </div>
@@ -60,7 +62,7 @@ export function StepLectura({ draft, dispatch, row, onChangeEquipment, onConfirm
           <p className="hint">
             {last ? <>Última lectura registrada: <span className="nw">{formatReading(last.value, unit)}</span> · <span className="nw">{formatDate(last.date)}</span></> : "No hay lecturas anteriores de este equipo."}
           </p>
-          <FieldError message={errors.reading} />
+          <FieldError message={readingError} />
         </div>
       </div>
 

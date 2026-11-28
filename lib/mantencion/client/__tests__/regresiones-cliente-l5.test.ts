@@ -8,7 +8,7 @@ import { newDraft } from "../flow-types"
 import { parseQuantity } from "../flow-validate"
 import { putPhoto } from "../photo-store"
 import { enqueueSimple, getQueueItem } from "../queue"
-import { runSync } from "../sync-engine"
+import { resetNetworkBackoff, runSync } from "../sync-engine"
 import { UUID, account, freshDb, json, otOpItem, photo } from "./fixtures"
 
 /**
@@ -36,18 +36,42 @@ const sync = (fetchImpl: unknown, now?: number) => runSync({
 describe("motor de sync: fallos de red (APP4-3)", () => {
   beforeEach(freshDb)
 
-  it("un fallo de red no cuenta como intento y no alarga la espera: al volver la señal sale sin esperar 15 minutos", async () => {
-    const item = await seedOt(1)
-    const now = Date.now()
-    const down = vi.fn(async () => { throw new TypeError("sin red") })
-    await sync(down, now)
-    await sync(down, now + 6_000)
-    await sync(down, now + 12_000)
-    const waiting = await getQueueItem(item.id)
-    expect(waiting).toMatchObject({ status: "pending", attempts: 0, nextAttemptAt: now + 12_000 + 5_000 })
+  const down = () => vi.fn(async () => { throw new TypeError("sin red") })
+  const sent = (id: string) => vi.fn(async () => json(200, { ok: true, id, status: "terminada", receivedAt: "2026-10-29T12:00:00.000Z", duplicate: false, warnings: [] }))
 
-    const back = vi.fn(async () => json(200, { ok: true, id: item.id, status: "terminada", receivedAt: "2026-10-29T12:00:00.000Z", duplicate: false, warnings: [] }))
-    expect((await sync(back, now + 17_000)).sent).toBe(1)
+  it("un fallo de red no cuenta como intento y la espera crece: 5 s, 15 s, 1 min, 5 min y tope de 15 min", async () => {
+    const item = await seedOt(1)
+    let at = Date.now()
+    for (const wait of [5_000, 15_000, 60_000, 5 * 60_000, 15 * 60_000, 15 * 60_000]) {
+      await sync(down(), at)
+      expect(await getQueueItem(item.id)).toMatchObject({ status: "pending", attempts: 0, nextAttemptAt: at + wait })
+      at += wait
+    }
+    // Al volver la señal sale en cuanto vence la última espera, sin haber contado ningún intento.
+    expect((await sync(sent(item.id), at)).sent).toBe(1)
+  })
+
+  it("el evento «online» devuelve la espera a 5 s: la falla siguiente no hereda la escala", async () => {
+    const item = await seedOt(1)
+    let at = Date.now()
+    await sync(down(), at)
+    at += 5_000
+    await sync(down(), at)
+    at += 15_000
+    resetNetworkBackoff()
+    await sync(down(), at)
+    expect(await getQueueItem(item.id)).toMatchObject({ attempts: 0, nextAttemptAt: at + 5_000 })
+  })
+
+  it("una respuesta del servidor, aunque sea un 500, reinicia la escala: la siguiente falla de red vuelve a 5 s", async () => {
+    const item = await seedOt(1)
+    const at = Date.now()
+    await sync(down(), at)
+    await sync(down(), at + 5_000)
+    await sync(vi.fn(async () => json(500, { ok: false, code: "server", message: "Error del servidor." })), at + 20_000)
+    await sync(down(), at + 25_000)
+    // El 500 cuenta como intento del envío (attempts 1); la falla de red siguiente no suma y espera 5 s.
+    expect(await getQueueItem(item.id)).toMatchObject({ attempts: 1, nextAttemptAt: at + 30_000 })
   })
 })
 
