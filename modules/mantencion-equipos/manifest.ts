@@ -53,7 +53,8 @@ export const mantencionEquiposModule = {
     "mant:equipment:manage":      { id: "p-mant-equipment-manage", description: "Crear, editar, dar de baja e importar equipos de mantención y administrar sus catálogos (marcas, talleres, conductores, tipos de trabajo y aceites)" },
     "mant:schedules:manage":      { id: "p-mant-schedules-manage", description: "Crear, editar y asignar pautas de mantención" },
     "mant:devices:manage":        { id: "p-mant-devices-manage", description: "Revocar credenciales de dispositivo de la app del mecánico" },
-    "mant:export":                { id: "p-mant-export", description: "Exportar registros, equipos y pautas de mantención (Excel y PDF)" },
+    // Sólo el texto (UI-NP-29): el mismo permiso habilita el Excel del Panel, del Historial, de la hoja de vida y de OT.
+    "mant:export":                { id: "p-mant-export", description: "Exportar registros, órdenes de trabajo, equipos, pautas, el historial y el Panel de mantención (Excel y PDF)" },
     "mant:ot:view_worksite":      { id: "p-mant-ot-view-worksite", description: "Ver las órdenes de trabajo de sus faenas asignadas" },
     "mant:ot:view_all":           { id: "p-mant-ot-view-all", description: "Ver las órdenes de trabajo de todas las faenas" },
     "mant:ot:create":             { id: "p-mant-ot-create", description: "Crear órdenes de trabajo para equipos de sus faenas" },
@@ -159,7 +160,8 @@ export const mantencionEquiposModule = {
             { label: "Pautas", href: "/mantencion/pautas", permissions: ["mant:schedules:manage"] },
             // Marcas, talleres, conductores, tipos de trabajo y aceites. Mismo permiso
             // que exige la página y sus acciones (`mant:equipment:manage`).
-            { label: "Catálogos de mantención", href: "/mantencion/catalogos", permissions: ["mant:equipment:manage"] },
+            // Renombrado (UI-NAV-1): «Catálogos de mantención» se confundía con el «Catálogo de repuestos».
+            { label: "Marcas, talleres y tipos", href: "/mantencion/catalogos", permissions: ["mant:equipment:manage"] },
             // Los teléfonos con la app del mecánico conectada, el botón para desconectarlos y el de
             // instalar la app. Mismo permiso que exige la página y su acción (`mant:devices:manage`).
             { label: "App del mecánico", href: "/mantencion/dispositivos", permissions: ["mant:devices:manage"] },

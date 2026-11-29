@@ -45,6 +45,19 @@ describe("buscador de la shell", () => {
       expect(hidesShellSearch(path), path).toBe(false)
     }
   })
+  it("Mantención (UI-EQ-2): «Incorporar desde la flota» conserva el buscador de la shell; la ficha de un equipo no", () => {
+    // Su tabla filtra con `useSafeShellHeader`: ocultar el buscador dejaba el filtro sin entrada.
+    expect(hidesShellSearch("/mantencion/equipos/incorporar")).toBe(false)
+    expect(hidesShellSearch("/mantencion/equipos")).toBe(false)
+    expect(hidesShellSearch("/mantencion/equipos/veh-1")).toBe(true)
+  })
+  it("Mantención (UI-REP-1): la ficha de un repuesto no tiene lista; el catálogo sí la conserva", () => {
+    expect(hidesShellSearch("/mantencion/repuestos/rep-1")).toBe(true)
+    expect(hidesShellSearch("/mantencion/repuestos")).toBe(false)
+  })
+  it("Acceso denegado (UI-TRV-18): la página no ofrece filtro sobre un contenido que no existe", () => {
+    expect(hidesShellSearch("/forbidden")).toBe(true)
+  })
   it("oculta la búsqueda de la shell en el detalle de una faena", () => {
     // El detalle agrupa contratos y equipos en tarjetas: no hay tabla que la shell pueda filtrar.
     expect(hidesShellSearch("/admin/faenas/ws-1")).toBe(true)

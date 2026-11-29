@@ -23,6 +23,8 @@ export const repuestosModule = {
   // de Solicitudes (/solicitudes): el módulo no tiene pantalla de solicitudes
   // propia. Lo único que declara en el menú es el catálogo de repuestos (fase 2,
   // 2026-11-09), que vive bajo Mantención y se muestra sólo con `repuestos:catalog`.
+  // Se pone junto a Notas de pedido (`PLACED_NEXT_TO` en components/layout/nav-items.ts)
+  // sin cambiar de módulo: su interruptor sigue siendo el de `repuestos`.
   // El menú sólo lo refleja: la página y cada acción vuelven a exigir el permiso.
   nav: [
     {

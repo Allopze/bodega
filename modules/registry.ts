@@ -63,8 +63,8 @@ export const registry = [
   flotaModule,
   mantencionEquiposModule,
   // Después de Mantención de equipos: su único ítem de menú («Catálogo de
-  // repuestos», grupo Mantención) va detrás de las OT y del Panel, y dentro de
-  // un grupo manda el orden de registro.
+  // repuestos», grupo Mantención) se coloca junto a Notas de pedido (`PLACED_NEXT_TO`
+  // en nav-items.ts); el registro sólo decide su lugar por defecto, no su interruptor.
   repuestosModule,
   // ── Prevención ampliada: IPER, incidentes, capacitaciones ────────────────
   preventionModule,
