@@ -367,13 +367,13 @@ describe("hallazgos «mal estado» sin trabajo", () => {
 
 describe("pautas", () => {
   it("promedia el cumplimiento de las pautas importadas del período, sin las de prueba y sin las que no lo traen", async () => {
-    expect(await loadScheduleCompliance(GLOBAL, QUERY)).toEqual({ checks: 4, withCompliance: 3, averagePercent: 76.7 })
-    expect(await loadScheduleCompliance(SCOPED_A, QUERY)).toEqual({ checks: 3, withCompliance: 2, averagePercent: 90 })
-    expect(await loadScheduleCompliance(GLOBAL, { ...QUERY, vehicleId: V.b1 })).toEqual({ checks: 1, withCompliance: 1, averagePercent: 50 })
+    expect(await loadScheduleCompliance(GLOBAL, QUERY)).toEqual({ checks: 4, withCompliance: 3, averagePercent: 76.7, countedUntil: null })
+    expect(await loadScheduleCompliance(SCOPED_A, QUERY)).toEqual({ checks: 3, withCompliance: 2, averagePercent: 90, countedUntil: null })
+    expect(await loadScheduleCompliance(GLOBAL, { ...QUERY, vehicleId: V.b1 })).toEqual({ checks: 1, withCompliance: 1, averagePercent: 50, countedUntil: null })
   })
 
   it("sin pautas importadas en el período no hay promedio que inventar", async () => {
-    expect(await loadScheduleCompliance(GLOBAL, { from: "2026-01-01", to: "2026-01-31", today: TODAY })).toEqual({ checks: 0, withCompliance: 0, averagePercent: null })
+    expect(await loadScheduleCompliance(GLOBAL, { from: "2026-01-01", to: "2026-01-31", today: TODAY })).toEqual({ checks: 0, withCompliance: 0, averagePercent: null, countedUntil: null })
   })
 
   it("«Sin pauta definida» se cuenta como estado propio: nunca «al día» ni cero", async () => {

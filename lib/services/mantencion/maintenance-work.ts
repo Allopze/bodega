@@ -1,7 +1,9 @@
 import { and, asc, eq, inArray, isNotNull, ne, or, sql, type AnyColumn, type SQL } from "drizzle-orm"
 import { db } from "@/db"
 import {
+  fuelEquipmentTypes,
   fuelVehicles,
+  mantEquipmentProfiles,
   mantHistoricalFindings,
   mantHistoricalInspections,
   mantHistoricalRecords,
@@ -15,13 +17,14 @@ import {
 import { worksiteScopeSqlFor } from "@/lib/auth/scope"
 import { bucketKey, isPartialBucket, listBuckets, type ChartWindow } from "@/lib/indicators/period"
 import { actionTypeFromText, isActionType, workOrderActionType, type ActionTypeOrUnknown } from "@/lib/mantencion/action-type"
-import { FORMS_CUTOVER_DATE } from "@/lib/mantencion/forms-cutover"
+import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
 import { formatReading } from "@/lib/mantencion/format"
 import { workshopState } from "@/lib/mantencion/status"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { getOperationalSettings } from "@/lib/services/system-settings"
 import { equipmentCurrentlyInWorksites, equipmentScope, recordVisibility, recordVisibilitySql, type MantViewer } from "./access"
-import type { MantWorksiteScope } from "./fleet"
+import { unitFromMeter, type MantWorksiteScope } from "./fleet"
+import { effectiveMeterSql } from "./unit-sql"
 import { vehicleNowInWorksitesSql, workOrderVisibility, workOrderVisibilitySql } from "./work-orders/access"
 
 /**
@@ -48,8 +51,11 @@ import { vehicleNowInWorksitesSql, workOrderVisibility, workOrderVisibilitySql }
  *   ingreso (dato malo), no hay cifra: queda `null` y se informa cuántas filas no la traen. Una OT o una
  *   correctiva con ingreso y sin salida cuenta hasta hoy y va marcada «en taller». Una correctiva de registro
  *   se deriva con `workshopState` (la misma regla 11 de la ficha); sin taller, `null`.
- * - Horas: historial y OT traen las suyas; una correctiva de registro, `mant_record_correctives.hours`; una
- *   preventiva de registro no las informa (`null`).
+ * - Horas: historial trae las suyas; una OT, sus `labor_hours` o, si no las trae, las del registro vigente que la
+ *   sigue (la misma regla que la pestaña Correctivo, UI-PAN-7); una correctiva de registro,
+ *   `mant_record_correctives.hours`; una preventiva de registro no las informa (`null`).
+ * - Días en taller del período (UI-PAN-8): igual que los días en taller, pero sin pasar del último día del período;
+ *   sólo los usa el resumen del Panel. `workshopDays` (el total del trabajo) no cambia.
  * - Alcance: `equipmentScope` (faena de imputación de la fila); las OT además respetan su propia visibilidad
  *   (`workOrderVisibility`) y los registros la de la lista de Registros (`recordVisibility`): quien no ve OT no
  *   recibe sus filas y el Panel lo dice.
@@ -81,6 +87,17 @@ export interface MaintenanceWorkRow {
   inWorkshop: boolean
   /** `true` taller externo; `null` = el trabajo no lo informa. */
   external: boolean | null
+  /**
+   * Días en taller que caen dentro del período (UI-PAN-8): del ingreso a la salida, o a hoy si sigue en taller, sin pasar
+   * del último día del período. `null` = no calculable. Lo suma `summarizeMaintenanceWork`.
+   */
+  workshopDaysInPeriod?: number | null
+  /** Código del equipo (`fuel_vehicles.code`); `null` si no está vinculado o no tiene código. Para `VehicleIdentity` (UI-TRV-2). */
+  vehicleCode?: string | null
+  /** Patente del equipo; `null` si no está vinculado. */
+  vehiclePlate?: string | null
+  /** Tipo del equipo (`fuel_equipment_types.name`); `null` si no está vinculado. */
+  vehicleType?: string | null
   /** Sólo con `detail` (el Historial de mantenciones y la línea de tiempo): el Panel no carga textos largos. */
   detail?: MaintenanceWorkDetail
 }
@@ -92,8 +109,13 @@ export interface MaintenanceWorkDetail {
   /** Fechas civiles del paso por taller, si existen. */
   entryDate: string | null
   exitDate: string | null
-  /** Lectura del equipo: el texto del formulario o «12.345 km» / «1.234 h» de la plataforma. */
+  /**
+   * Lectura del equipo con su unidad: «40.312 km» / «1.234 h». En el historial, el número del formulario sale con la unidad
+   * del equipo (UI-HIS-1); «0» o vacío es «—» (`null`); un texto que no es un número va tal cual.
+   */
   reading: string | null
+  /** Sólo historial: la lectura no trae unidad y el equipo no permite darla (no vinculado o sin medidor). */
+  readingWithoutUnit?: boolean
   /** Nº de orden que escribieron en el formulario (el folio de la OT ya va en `reference`). */
   orderText: string | null
   /** Nombre del taller o ejecutor externo, si el trabajo lo informa. */
@@ -135,6 +157,47 @@ export function workshopDaysBetween(entry: string | null, exit: string | null): 
   if (!entry || !exit) return null
   const days = dayDiff(entry, exit)
   return days >= 0 ? days : null
+}
+
+/**
+ * Días en taller que caen dentro del período `[periodFrom, periodTo]` (UI-PAN-8). El tramo va del ingreso a la salida,
+ * o a hoy si sigue en taller, recortado a ambos extremos del período: un ingreso anterior al período no suma días de
+ * antes. Un tramo que no toca el período suma 0. `null` sin ingreso o con una salida (o un hoy) anterior al ingreso.
+ */
+export function workshopDaysWithinPeriod(
+  entry: string | null,
+  exit: string | null,
+  today: string,
+  periodFrom: string,
+  periodTo: string,
+): number | null {
+  if (!entry) return null
+  const end = exit ?? today
+  if (end < entry) return null
+  const start = entry > periodFrom ? entry : periodFrom
+  const stop = end > periodTo ? periodTo : end
+  return stop > start ? dayDiff(start, stop) : 0
+}
+
+/** Un número como lo escribe un formulario: «14568», «14.568» o «5400,5». Cualquier otro texto no es una lectura. */
+const READING_NUMBER = /^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$/
+const READING_UNIT = /\b(?:km|h)\b/i
+
+/**
+ * La lectura del Historial con su unidad (UI-HIS-1). Un número sale con la unidad del equipo («14.568 km»); «0» o vacío
+ * es «sin dato» (`null`). Un texto que no es un número va tal cual y sólo se marca «sin unidad» si no trae km ni h. Un
+ * número de un equipo sin vincular o sin medidor también va tal cual, marcado «sin unidad»: no se adivina la unidad.
+ */
+export function historicalReading(text: string | null, meter: string | null, linked: boolean): { reading: string | null; withoutUnit: boolean } {
+  const raw = text?.trim() || null
+  if (!raw) return { reading: null, withoutUnit: false }
+  if (READING_NUMBER.test(raw)) {
+    const value = Number(raw.replace(/\./g, "").replace(",", "."))
+    if (value === 0) return { reading: null, withoutUnit: false }
+    const unit = linked ? unitFromMeter(meter ?? "") : null
+    return unit ? { reading: formatReading(value, unit), withoutUnit: false } : { reading: raw, withoutUnit: true }
+  }
+  return { reading: raw, withoutUnit: !READING_UNIT.test(raw) }
 }
 
 const SANTIAGO_DAY = (column: unknown) => sql<string | null>`to_char(${column} AT TIME ZONE 'America/Santiago', 'YYYY-MM-DD')`
@@ -220,6 +283,9 @@ async function loadHistorialRows(filter: RowFilter): Promise<MaintenanceWorkRow[
     vehicleId: mantHistoricalRecords.vehicleId,
     code: fuelVehicles.code,
     plate: fuelVehicles.plate,
+    vehicleType: fuelEquipmentTypes.name,
+    // Medidor efectivo del equipo (perfil o tipo): la unidad con la que se muestra la lectura del formulario.
+    meter: detail ? effectiveMeterSql : sql<string | null>`NULL`,
     equipmentText: mantHistoricalRecords.equipmentText,
     worksiteId: mantHistoricalRecords.worksiteId,
     worksiteName: worksites.name,
@@ -237,6 +303,8 @@ async function loadHistorialRows(filter: RowFilter): Promise<MaintenanceWorkRow[
   })
     .from(mantHistoricalRecords)
     .leftJoin(fuelVehicles, eq(fuelVehicles.id, mantHistoricalRecords.vehicleId))
+    .leftJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
+    .leftJoin(mantEquipmentProfiles, eq(mantEquipmentProfiles.vehicleId, fuelVehicles.id))
     .leftJoin(worksites, eq(worksites.id, mantHistoricalRecords.worksiteId))
     .where(and(
       eq(mantHistoricalRecords.isTest, false),
@@ -246,37 +314,48 @@ async function loadHistorialRows(filter: RowFilter): Promise<MaintenanceWorkRow[
       workScope(filter, mantHistoricalRecords.worksiteId, (ids) => equipmentCurrentlyInWorksites(mantHistoricalRecords.vehicleId, ids)),
       filter.vehicleIds ? inArray(mantHistoricalRecords.vehicleId, filter.vehicleIds.length ? [...filter.vehicleIds] : ["__none__"]) : undefined,
     ))
-  return rows.map((row) => ({
-    id: `h:${row.key}`,
-    source: "historial" as const,
-    reference: row.recordId ?? "",
-    date: row.date,
-    vehicleId: row.vehicleId,
-    equipmentLabel: equipmentText(row.code, row.plate, row.equipmentText),
-    worksiteId: row.worksiteId,
-    worksiteName: row.worksiteName,
-    actionType: isActionType(row.actionType) || row.actionType === "sin_clasificar" ? (row.actionType as ActionTypeOrUnknown) : actionTypeFromText(row.kindText),
-    laborHours: row.laborHours,
-    workshopDays: workshopDaysBetween(plainDay(row.entryDate), plainDay(row.exitDate)),
-    inWorkshop: false,
-    external: externalFromHistorical(row.external),
-    ...(detail ? {
-      detail: {
-        description: row.description,
-        entryDate: plainDay(row.entryDate),
-        exitDate: plainDay(row.exitDate),
-        reading: textOrNull(row.readingText),
-        orderText: textOrNull(row.orderText),
-        responsible: externalNameFromHistorical(row.external),
-        specialties: row.specialties ?? [],
-        contract: textOrNull(row.contractText),
-        href: `/mantencion/registros/historicos/${row.key}`,
-        unlinkedEquipment: row.vehicleId === null,
-        unlinkedWorksite: row.worksiteId === null,
-        qualityNotes: textOrNull(row.qualityNotes),
-      },
-    } : {}),
-  }))
+  return rows.map((row) => {
+    const entry = plainDay(row.entryDate)
+    const exit = plainDay(row.exitDate)
+    const reading = historicalReading(row.readingText, row.meter, !!row.vehicleId)
+    return {
+      id: `h:${row.key}`,
+      source: "historial" as const,
+      reference: row.recordId ?? "",
+      date: row.date,
+      vehicleId: row.vehicleId,
+      vehicleCode: row.code ?? null,
+      vehiclePlate: row.plate ?? null,
+      vehicleType: row.vehicleType ?? null,
+      equipmentLabel: equipmentText(row.code, row.plate, row.equipmentText),
+      worksiteId: row.worksiteId,
+      worksiteName: row.worksiteName,
+      actionType: isActionType(row.actionType) || row.actionType === "sin_clasificar" ? (row.actionType as ActionTypeOrUnknown) : actionTypeFromText(row.kindText),
+      laborHours: row.laborHours,
+      workshopDays: workshopDaysBetween(entry, exit),
+      // Sin salida no hay días que acotar (igual que `workshopDays`): el historial no tiene «en taller» abierto.
+      workshopDaysInPeriod: exit ? workshopDaysWithinPeriod(entry, exit, filter.today, filter.from, filter.to) : null,
+      inWorkshop: false,
+      external: externalFromHistorical(row.external),
+      ...(detail ? {
+        detail: {
+          description: row.description,
+          entryDate: entry,
+          exitDate: exit,
+          reading: reading.reading,
+          readingWithoutUnit: reading.withoutUnit,
+          orderText: textOrNull(row.orderText),
+          responsible: externalNameFromHistorical(row.external),
+          specialties: row.specialties ?? [],
+          contract: textOrNull(row.contractText),
+          href: `/mantencion/registros/historicos/${row.key}`,
+          unlinkedEquipment: row.vehicleId === null,
+          unlinkedWorksite: row.worksiteId === null,
+          qualityNotes: textOrNull(row.qualityNotes),
+        },
+      } : {}),
+    }
+  })
 }
 
 /** «12.345 km · 1.234 h» con las lecturas que la OT declaró al ingreso; `null` si no declaró ninguna. */
@@ -298,12 +377,15 @@ async function loadOrderRows(filter: RowFilter): Promise<MaintenanceWorkRow[]> {
     vehicleId: mantWorkOrders.vehicleId,
     code: fuelVehicles.code,
     plate: fuelVehicles.plate,
+    vehicleType: fuelEquipmentTypes.name,
     worksiteId: mantWorkOrders.worksiteId,
     worksiteName: worksites.name,
     actionType: mantWorkOrders.actionType,
     repair: mantWorkOrders.repair,
     maintenance: mantWorkOrders.maintenance,
-    laborHours: mantWorkOrders.laborHours,
+    // Misma regla que la pestaña Correctivo (`looker/corrective-union.ts`, UI-PAN-7): las horas de la OT y, si no las
+    // trae, las del registro vigente que la sigue. Así «Hoy» y «Correctivo» suman lo mismo.
+    laborHours: sql<number | null>`coalesce(${mantWorkOrders.laborHours}, (select c.hours from mant_record_correctives c join mant_records r on r.id = c.record_id where r.work_order_id = ${mantWorkOrders.id} and r.status = 'vigente' order by r.work_date desc limit 1))::float8`,
     workshopKind: mantWorkOrders.workshopKind,
     workshopName: detail ? mantWorkOrders.workshopName : sql<string | null>`NULL`,
     workPerformed: detail ? mantWorkOrders.workPerformed : sql<string | null>`NULL`,
@@ -315,6 +397,7 @@ async function loadOrderRows(filter: RowFilter): Promise<MaintenanceWorkRow[]> {
   })
     .from(mantWorkOrders)
     .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantWorkOrders.vehicleId))
+    .leftJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
     .innerJoin(worksites, eq(worksites.id, mantWorkOrders.worksiteId))
     .where(and(
       // Estas dos condiciones definen qué OT cuenta como trabajo. Su complemento exacto, en `recordCountsOnItsOwnSql`,
@@ -335,12 +418,16 @@ async function loadOrderRows(filter: RowFilter): Promise<MaintenanceWorkRow[]> {
       reference: row.folio,
       date: row.entryDay!,
       vehicleId: row.vehicleId,
+      vehicleCode: row.code ?? null,
+      vehiclePlate: row.plate ?? null,
+      vehicleType: row.vehicleType ?? null,
       equipmentLabel: equipmentText(row.code, row.plate, ""),
       worksiteId: row.worksiteId,
       worksiteName: row.worksiteName,
       actionType: workOrderActionType({ actionType: row.actionType, repair: row.repair, maintenance: row.maintenance }),
       laborHours: row.laborHours,
       workshopDays: open ? workshopDaysBetween(row.entryDay, filter.today) : workshopDaysBetween(row.entryDay, row.exitDay),
+      workshopDaysInPeriod: workshopDaysWithinPeriod(row.entryDay, row.exitDay, filter.today, filter.from, filter.to),
       inWorkshop: open,
       external: row.workshopKind ? row.workshopKind === "externo" : null,
       ...(detail ? {
@@ -393,6 +480,7 @@ async function loadRecordRows(filter: RowFilter): Promise<MaintenanceWorkRow[]> 
     vehicleId: mantRecords.vehicleId,
     code: fuelVehicles.code,
     plate: fuelVehicles.plate,
+    vehicleType: fuelEquipmentTypes.name,
     worksiteId: mantRecords.worksiteId,
     worksiteName: worksites.name,
     executorKind: mantRecords.executorKind,
@@ -408,6 +496,7 @@ async function loadRecordRows(filter: RowFilter): Promise<MaintenanceWorkRow[]> 
   })
     .from(mantRecords)
     .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantRecords.vehicleId))
+    .leftJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
     .innerJoin(worksites, eq(worksites.id, mantRecords.worksiteId))
     .leftJoin(mantRecordCorrectives, eq(mantRecordCorrectives.recordId, mantRecords.id))
     .where(and(
@@ -453,12 +542,18 @@ async function loadRecordRows(filter: RowFilter): Promise<MaintenanceWorkRow[]> 
       reference: row.folio ?? "",
       date: row.workDate,
       vehicleId: row.vehicleId,
+      vehicleCode: row.code ?? null,
+      vehiclePlate: row.plate ?? null,
+      vehicleType: row.vehicleType ?? null,
       equipmentLabel: equipmentText(row.code, row.plate, ""),
       worksiteId: row.worksiteId,
       worksiteName: row.worksiteName,
       actionType: corrective ? "correctiva" as const : "preventiva" as const,
       laborHours: corrective ? row.hours : null,
       workshopDays: state?.daysStopped ?? null,
+      // Mismo ingreso y salida que `workshopState` (la ficha del registro), recortados al período: un registro de este
+      // período puede tener un ingreso a taller anterior. Sin paso por taller no hay días que acotar.
+      workshopDaysInPeriod: state ? workshopDaysWithinPeriod(row.workshopEntryDate, state.exitDate, filter.today, filter.from, filter.to) : null,
       inWorkshop: !!state?.inWorkshop,
       external: row.executorKind === "externo",
       ...(detail ? {
@@ -612,6 +707,11 @@ export interface MaintenanceWorkSummary {
   correctivePercent: number | null
   bySource: Record<WorkSource, number>
   workshopDays: { total: number; withData: number; withoutData: number; inWorkshop: number }
+  /**
+   * Días en taller del período, acotados al último día del período (UI-PAN-8): la cifra que el Panel pone junto a
+   * «Días fuera de servicio». `null` = ningún trabajo del período trae días calculables.
+   */
+  workshopDaysInPeriod: number | null
   laborHours: { total: number; withData: number; withoutData: number }
   external: number
   series: WorkTypeSeriesPoint[]
@@ -640,6 +740,8 @@ export function summarizeMaintenanceWork(
   const byType = emptyByType()
   const bySource: Record<WorkSource, number> = { historial: 0, ot: 0, registro: 0 }
   const days = { total: 0, withData: 0, withoutData: 0, inWorkshop: 0 }
+  let daysInPeriod = 0
+  let daysInPeriodWithData = 0
   const hours = { total: 0, withData: 0, withoutData: 0 }
   let external = 0
   const sites = new Map<string, WorksiteWorkRow>()
@@ -650,6 +752,10 @@ export function summarizeMaintenanceWork(
     bySource[row.source] += 1
     if (row.workshopDays === null) days.withoutData += 1
     else { days.withData += 1; days.total += row.workshopDays }
+    if (row.workshopDaysInPeriod !== null && row.workshopDaysInPeriod !== undefined) {
+      daysInPeriod += row.workshopDaysInPeriod
+      daysInPeriodWithData += 1
+    }
     if (row.inWorkshop) days.inWorkshop += 1
     if (row.laborHours === null) hours.withoutData += 1
     else { hours.withData += 1; hours.total += row.laborHours }
@@ -690,6 +796,7 @@ export function summarizeMaintenanceWork(
     correctivePercent: classified > 0 ? (byType.correctiva / classified) * 100 : null,
     bySource,
     workshopDays: { ...days, total: round1(days.total) },
+    workshopDaysInPeriod: daysInPeriodWithData > 0 ? round1(daysInPeriod) : null,
     laborHours: { ...hours, total: round1(hours.total) },
     external,
     series: keys.map((key) => points.get(key)!),
@@ -739,15 +846,38 @@ export async function resolvePanelEquipment(viewer: MantViewer, worksiteId: stri
   return row ? toPanelEquipment(row) : null
 }
 
+/**
+ * El equipo pedido, validado contra el alcance de QUIEN MIRA y no contra la faena elegida (UI-PAN-19 y UI-HIS-16). Un
+ * equipo que trabajó en la faena elegida y hoy está en otra se devuelve con su faena actual (`currentWorksiteId`), para
+ * que la vista lo diga sin descartarlo en silencio. Uno fuera del alcance, o inexistente, devuelve `null`, igual que
+ * `resolvePanelEquipment`, que se conserva para quien sí filtra por faena.
+ */
+export async function resolvePanelEquipmentInScope(
+  viewer: MantViewer,
+  vehicleId: string | undefined,
+): Promise<(PanelEquipment & { currentWorksiteId: string }) | null> {
+  if (!vehicleId) return null
+  const [row] = await db.select({ id: fuelVehicles.id, code: fuelVehicles.code, plate: fuelVehicles.plate, worksiteId: fuelVehicles.worksiteId })
+    .from(fuelVehicles)
+    .where(and(eq(fuelVehicles.id, vehicleId), worksiteScopeSqlFor(equipmentScope(viewer), fuelVehicles.worksiteId)))
+    .limit(1)
+  return row ? { ...toPanelEquipment(row), currentWorksiteId: row.worksiteId } : null
+}
+
 // ── R5: cumplimiento de pautas (formularios) ───────────────────────────────
 
 export interface ScheduleComplianceStats {
-  /** Pautas importadas del período (sin las de prueba). */
+  /** Pautas importadas del período (sin las de prueba y desde el corte, no). */
   checks: number
   /** De ellas, las que traen % de cumplimiento. */
   withCompliance: number
   /** Promedio de `compliance`, 0–100; `null` sin pautas con cumplimiento. */
   averagePercent: number | null
+  /**
+   * Último día que cuentan los formularios (`FORMS_LAST_COUNTED_DATE`), sólo si el período llega al corte. Así la cifra
+   * se rotula «sólo formularios, hasta el …» (UI-PAN-21). `null` si el período termina antes del corte.
+   */
+  countedUntil: string | null
 }
 
 const SCHEDULE_DATE = sql<string>`coalesce(${mantHistoricalScheduleChecks.performedOn}, left(${mantHistoricalScheduleChecks.submittedAt}, 10))`
@@ -756,6 +886,9 @@ const SCHEDULE_DATE = sql<string>`coalesce(${mantHistoricalScheduleChecks.perfor
  * Promedio de `compliance` de las pautas preventivas importadas (checklist de los formularios), sin las filas
  * de prueba. NO es el semáforo nativo del equipo (ese sale de lecturas y pautas de la plataforma): el Panel
  * rotula cada uno con su origen.
+ *
+ * Aplica el mismo corte que la pestaña Preventivo (`looker/preventive-checks.ts`): desde el 01-12-2026 las pautas
+ * de formularios ya no cuentan, así que «Hoy» y «Preventivo» no dan dos cifras distintas (UI-PAN-21).
  */
 export async function loadScheduleCompliance(viewer: MantViewer, query: MaintenanceWorkQuery): Promise<ScheduleComplianceStats> {
   const [row] = await db.select({
@@ -767,6 +900,7 @@ export async function loadScheduleCompliance(viewer: MantViewer, query: Maintena
     .where(and(
       eq(mantHistoricalScheduleChecks.isTest, false),
       sql`${SCHEDULE_DATE} >= ${query.from} AND ${SCHEDULE_DATE} <= ${query.to}`,
+      sql`${SCHEDULE_DATE} < ${FORMS_CUTOVER_DATE}`,
       worksiteScopeSqlFor(equipmentScope(viewer), mantHistoricalScheduleChecks.worksiteId, query.worksiteId),
       query.vehicleId ? eq(mantHistoricalScheduleChecks.vehicleId, query.vehicleId) : undefined,
     ))
@@ -775,6 +909,8 @@ export async function loadScheduleCompliance(viewer: MantViewer, query: Maintena
     checks: Number(row?.checks ?? 0),
     withCompliance: Number(row?.withCompliance ?? 0),
     averagePercent: average === null || average === undefined ? null : Math.round(Number(average) * 1000) / 10,
+    // Sólo si el período llega al corte: así la cifra sale rotulada «sólo formularios, hasta el …». Sin corte no hay rótulo.
+    countedUntil: query.to >= FORMS_CUTOVER_DATE ? FORMS_LAST_COUNTED_DATE : null,
   }
 }
 

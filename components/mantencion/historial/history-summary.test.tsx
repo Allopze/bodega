@@ -45,6 +45,7 @@ const summary = (over: Partial<MaintenanceWorkSummary> = {}): MaintenanceWorkSum
   bySource: { historial: 7, ot: 3, registro: 2 },
   workshopDays: { total: 15, withData: 3, withoutData: 7, inWorkshop: 1 },
   laborHours: { total: 20, withData: 3, withoutData: 7 },
+  workshopDaysInPeriod: null,
   external: 1,
   series: [{ key: "2026-10", partial: false, preventiva: 4, correctiva: 4, predictiva: 1, sin_clasificar: 1 }],
   byWorksite: [],

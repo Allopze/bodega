@@ -45,6 +45,7 @@ const summary = (over: Partial<MaintenanceWorkSummary> = {}): MaintenanceWorkSum
   bySource: { historial: 7, ot: 3, registro: 2 },
   workshopDays: { total: 15, withData: 3, withoutData: 7, inWorkshop: 1 },
   laborHours: { total: 20, withData: 3, withoutData: 7 },
+  workshopDaysInPeriod: null,
   external: 1,
   series: [{ key: "2026-10", partial: false, preventiva: 4, correctiva: 4, predictiva: 1, sin_clasificar: 1 }],
   byWorksite: [
@@ -136,12 +137,12 @@ describe("Trabajos de mantención", () => {
 
 describe("Pautas y hallazgos de formularios", () => {
   it("«Sin pauta definida» no se repite aquí: vive en el semáforo de la sección de pautas (una dimensión, una representación)", () => {
-    render(<FormsIndicatorsSection {...common} compliance={{ checks: 4, withCompliance: 3, averagePercent: 76.7 }} findings={findings()} />)
+    render(<FormsIndicatorsSection {...common} compliance={{ checks: 4, withCompliance: 3, averagePercent: 76.7, countedUntil: null }} findings={findings()} />)
     expect(screen.getByRole("region", { name: "Pautas y hallazgos de formularios" }).textContent).not.toMatch(/Sin pauta/)
   })
 
   it("el cumplimiento importado va rotulado «Checklist de pauta (formularios)» y aclara que no es el semáforo", () => {
-    render(<FormsIndicatorsSection {...common} compliance={{ checks: 4, withCompliance: 3, averagePercent: 76.7 }} findings={findings()} />)
+    render(<FormsIndicatorsSection {...common} compliance={{ checks: 4, withCompliance: 3, averagePercent: 76.7, countedUntil: null }} findings={findings()} />)
     const region = screen.getByRole("region", { name: "Pautas y hallazgos de formularios" })
     expect(within(region).getByText("Checklist de pauta (formularios)")).toBeTruthy()
     expect(within(region).getByText(/Promedio de 3 pautas importadas · no es el semáforo de la plataforma/)).toBeTruthy()

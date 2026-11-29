@@ -775,4 +775,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-pautas-alcance-pglite.test.ts",
   // UI-EQ-1 (P0a): «Nuevo equipo» sobre un vehículo de la flota rechaza lo que no calza y no toca la identidad de la flota.
   "lib/__tests__/mantencion-equipo-nuevo-en-flota-pglite.test.ts",
+  // UI-PAN-7, UI-PAN-8, UI-PAN-19, UI-PAN-21, UI-HIS-1, UI-HIS-16 y UI-TRV-2 (P1f): servicios de datos del Panel y del Historial.
+  "lib/__tests__/mantencion-trabajos-panel-pglite.test.ts",
+  // UI-FIC-12 (P1f): opciones de equipo de una OT con filtro por equipo en SQL.
+  "lib/__tests__/mantencion-ot-opciones-equipo-pglite.test.ts",
 ]

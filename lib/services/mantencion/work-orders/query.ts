@@ -311,7 +311,11 @@ export interface WorkOrderEquipmentOption {
   unit: "km" | "h"
 }
 
-export async function listWorkOrderEquipmentOptions(viewer: MantViewer): Promise<WorkOrderEquipmentOption[]> {
+/**
+ * Equipos a los que se les puede pedir una OT, dentro del alcance de quien pregunta. Con `vehicleId` el filtro va en
+ * SQL: la ficha de un equipo lee uno solo y no carga todos los del alcance (UI-FIC-12).
+ */
+export async function listWorkOrderEquipmentOptions(viewer: MantViewer, options?: { vehicleId?: string }): Promise<WorkOrderEquipmentOption[]> {
   const visibility = workOrderVisibility(viewer)
   const worksiteScope = visibility.kind === "all" ? null : visibility.worksiteIds
   if (worksiteScope && worksiteScope.length === 0) return []
@@ -333,6 +337,7 @@ export async function listWorkOrderEquipmentOptions(viewer: MantViewer): Promise
     .where(and(
       eq(fuelVehicles.isActive, true),
       worksiteScope ? inArray(fuelVehicles.worksiteId, worksiteScope) : undefined,
+      options?.vehicleId ? eq(fuelVehicles.id, options.vehicleId) : undefined,
     ))
     .orderBy(asc(worksites.name), asc(fuelVehicles.code))
   return rows.flatMap((row) => {
