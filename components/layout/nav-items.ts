@@ -62,9 +62,12 @@ function placeNextToSiblings(items: NavItem[]): NavItem[] {
   const ordered = [...items]
   for (const [href, anchor] of PLACED_NEXT_TO) {
     const from = ordered.findIndex((item) => item.href === href)
-    const anchorItem = ordered.find((item) => item.href === anchor)
-    if (from === -1 || !anchorItem || ordered[from].group !== anchorItem.group) continue
-    const [moved] = ordered.splice(from, 1)
+    const to = ordered.findIndex((item) => item.href === anchor)
+    // `noUncheckedIndexedAccess`: el acceso por índice puede ser `undefined`, así que se comprueba antes de usarlo.
+    const moved = from === -1 ? undefined : ordered[from]
+    const anchorItem = to === -1 ? undefined : ordered[to]
+    if (!moved || !anchorItem || moved.group !== anchorItem.group) continue
+    ordered.splice(from, 1)
     ordered.splice(ordered.findIndex((item) => item.href === anchor) + 1, 0, moved)
   }
   return ordered
