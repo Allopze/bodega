@@ -76,7 +76,7 @@ export function JobsField({ draft, dispatch, workTypes, ready = true, partsAvail
       <FieldError message={draft.errors.workTypes} />
 
       {draft.jobs.length > 0 ? (
-        <p style={{ margin: "12px 0 0", fontSize: 17, fontWeight: 700 }} aria-live="polite">Total: {formatHours(total)}</p>
+        <p style={{ margin: "12px 0 0", fontSize: 17, fontWeight: 600 }} aria-live="polite">Total: {formatHours(total)}</p>
       ) : null}
       {total > HOURS_WARNING ? <p className="hint">Son más de {HOURS_WARNING} horas en total. Si está bien, sigue.</p> : null}
       <FieldError message={draft.errors.hours} />

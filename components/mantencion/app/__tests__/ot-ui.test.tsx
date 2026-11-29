@@ -8,6 +8,7 @@ import { buildOtViews, type OtView } from "@/lib/mantencion/client/ot-model"
 import { listQueue } from "@/lib/mantencion/client/queue"
 import type { QueueItem, QueueWorkOrderItem, StoredCatalog } from "@/lib/mantencion/client/types"
 import type { CatalogWorkOrder } from "@/lib/mantencion/contracts"
+import { OT_STATUSES, OT_STATUS_TONES } from "@/lib/mantencion/work-order-states"
 import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
 import { OtSection } from "../ot-lists"
 import { OtSheet } from "../ot-sheet"
@@ -66,6 +67,18 @@ describe("inicio: «Órdenes de trabajo»", () => {
     expect(devuelta.textContent).toContain("Entrega estimada: 30-10-2026")
     expect(devuelta.textContent).toContain("Devuelta: Falta apretar la manguera")
     expect(within(section).getByRole("button", { name: /OT-BIO-0008/ }).textContent).toContain("Asignada")
+  })
+
+  it("cada estado lleva el tono de jefatura (OT_STATUS_TONES) como clase .dtag.t-<tono>", () => {
+    const list = OT_STATUSES.map((status, index) => workOrder({ id: `tono-${index}`, folio: `OT-TONO-${index}`, status }))
+    const { container } = render(<OtSection views={views(stored(list))} onOpen={() => {}} />)
+    // Las cerradas (cerrada, anulada) van en un «Fold» que monta sus tarjetas sólo al abrirse.
+    fireEvent.click(screen.getByRole("button", { name: /Cerradas recientes/ }))
+    const cards = Array.from(container.querySelectorAll("button.duerow"))
+    OT_STATUSES.forEach((status, index) => {
+      const card = cards.find((element) => element.textContent?.includes(`OT-TONO-${index}`))
+      expect(card?.querySelector(".dtag")?.className, status).toBe(`dtag t-${OT_STATUS_TONES[status]}`)
+    })
   })
 
   it("sin «OT disponibles»: el mecánico no toma OT; una asignada de otra faena lleva un aviso suave", () => {

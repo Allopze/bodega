@@ -3,24 +3,33 @@
  * filtrarse al resto de la plataforma. Táctiles ≥ 44 px (52–56 px en las
  * acciones principales), texto 15–17 px, sin degradados ni sombras pesadas. */
 
+/* Paleta de la PWA: excepción documentada en DESIGN.md («Excepciones de paleta», UI-PAN-17).
+ * Naranja: `--or` es sólo relleno (con texto `--ink`, 7,2:1); bordes y texto naranja usan `--ord` (6,8:1 sobre blanco).
+ * Estados: `--rj`/`--rjt` rechazo, `--pn`/`--pnt` pendiente, `--ort`/`--ord` señal (naranja), `--bl`/`--blt` informativo;
+ * los tonos de `.dtag` los reparten las clases `.dtag.t-<tono>` (mismos tonos que la jefatura, `OT_STATUS_TONES`). */
 .mant {
   --g: #27894d;
   --gi: #1e6e3e;
   --gt: #e6f2ea;
-  --gl: #dcf1e4;
-  --am: #ffd21e;
+  --am: #ffd51e;
   --amb: #e6bf00;
   --amt: #fff6cc;
   --or: #f39200;
   --ort: #fdebd0;
   --ord: #8a4b00;
+  --rj: #fbe3dc;
+  --rjt: #8f1c12;
+  --pn: #fff3c4;
+  --pnt: #5c4600;
+  --bl: #dfeaf4;
+  --blt: #013958;
   --ink: #1d1d1b;
   --gr: #4b4f54;
   --mu: #64696e;
   --ln: #d9dedb;
   --ln3: #eceeed;
   --bg: #f5f7f6;
-  --err: #a63c00;
+  --err: #a3271a;
   --ft: var(--font-exo), "Exo", system-ui, sans-serif;
   --fb: var(--font-myriad), "Myriad Pro", "Source Sans 3", system-ui, sans-serif;
   --fm: var(--font-geist-mono), "Geist Mono", ui-monospace, monospace;
@@ -45,10 +54,16 @@
 /* Los campos que dibujan su anillo en el contenedor (`.lect`, `.search`: `:focus-within`) no repiten el del input.
    Sin esto se veían dos anillos concéntricos, uno dentro de otro. */
 .mant :is(.lect, .search) input:focus-visible { outline: none; }
+/* «Repetir foto» es un <label> con el input real recortado (.sr): el foco cae en el label, así que lleva el anillo. */
+.mant label.btns:focus-within { outline: 3px solid var(--gi); outline-offset: 2px; }
 .mant .mono { font-family: var(--fm); font-variant-numeric: tabular-nums; }
 .mant .nw { white-space: nowrap; }
 .mant .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; margin: -1px; }
 .mant [hidden] { display: none !important; }
+/* El que desplaza es el hijo (.body, hojas, pantallas): sin `contain`, el arrastre al tope encadena a la raíz y Chrome
+   puede recargar la app a mitad del registro (UI-APP-25). `none` va en la raíz sólo mientras la PWA está montada. */
+.mant .body, .mant .sheet, .mant .saved, .mant .pin-full { overscroll-behavior-y: contain; }
+html:has(.mant), body:has(.mant) { overscroll-behavior: none; }
 
 /* Marco: una columna centrada; en tablet no se estira a todo el ancho. */
 .mant-shell { position: relative; width: 100%; max-width: 640px; height: 100%; margin: 0 auto; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
@@ -59,9 +74,9 @@
 .ibtn { width: 44px; height: 44px; margin-left: -10px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; border-radius: 10px; flex-shrink: 0; }
 .ibtn.sm { width: 44px; height: 44px; margin: 0; color: var(--gr); }
 .ttl { flex: 1; font: 600 18px/1.2 var(--ft); }
-.stepn { font: 500 12px/1 var(--fm); color: var(--gr); white-space: nowrap; }
+.stepn { font: 500 14px/1 var(--fm); color: var(--gr); white-space: nowrap; }
 /* «Salir» siempre a la vista en la barra superior, en cada paso: el avance ya se guarda solo y salir no pierde nada. */
-.exitb { min-height: 44px; min-width: 44px; margin-right: -8px; padding: 0 8px; border: 0; background: transparent; border-radius: 10px; color: var(--ink); font: 700 15px/1 var(--fb); }
+.exitb { min-height: 44px; min-width: 44px; margin-right: -8px; padding: 0 8px; border: 0; background: transparent; border-radius: 10px; color: var(--ink); font: 600 15px/1 var(--fb); }
 .prog { display: grid; gap: 4px; margin-top: 8px; }
 .prog span { height: 4px; background: var(--ln); }
 .prog span.on { background: var(--g); }
@@ -74,24 +89,26 @@
 .fnote { font-size: 14px; color: var(--gr); text-align: center; margin-bottom: 8px; }
 
 /* Botones */
-.btnp { width: 100%; height: 56px; border: 0; border-radius: 8px; background: var(--gi); color: #fff; font: 700 19px/1 var(--ft); }
+.btnp { width: 100%; height: 56px; border: 0; border-radius: 8px; background: var(--gi); color: #fff; font: 600 19px/1 var(--ft); }
 .btnp:disabled { background: #dfe4e1; color: var(--mu); }
-.btns { min-height: 44px; padding: 0 14px; border: 1px solid #c9cfcc; background: #fff; border-radius: 8px; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.btns { min-height: 44px; padding: 0 14px; border: 1px solid var(--mu); background: #fff; border-radius: 8px; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .btns.wide { width: 100%; min-height: 52px; font-size: 16px; }
 .btns.pri { background: var(--gi); border-color: var(--gi); color: #fff; }
 .btns.pri:disabled { background: #dfe4e1; border-color: #dfe4e1; color: var(--mu); }
-.lnk { border: 0; background: transparent; color: var(--gi); font-weight: 700; font-size: 15px; min-height: 44px; padding: 0; text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; }
+.lnk { border: 0; background: transparent; color: var(--gi); font-weight: 600; font-size: 15px; min-height: 44px; padding: 0; text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; }
 .lnk.xs { min-height: 44px; font-size: 14px; flex-shrink: 0; align-self: baseline; }
 
 /* Títulos y textos */
 .h1 { margin: 0; font: 600 28px/1.1 var(--ft); }
 .h2 { margin: 0; font: 600 24px/1.15 var(--ft); }
-.lbl { display: block; font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+.lbl { display: block; font-size: 16px; font-weight: 600; margin-bottom: 8px; }
 .lbl.lbl-sm { font-size: 14px; margin-bottom: 4px; }
 .lbl small { font-weight: 400; color: var(--gr); font-size: 15px; }
-.cap { font: 500 12px/1.3 var(--fm); color: var(--gr); }
+/* Tipografía de la PWA (DESIGN.md, «Tipografía de la PWA»): pesos 400–600; el peso de marca queda sólo en `.brand b`;
+ * `.dtag`, `.pill` y `.cap` no bajan de 14 px. */
+.cap { font: 600 14px/1.3 var(--fm); color: var(--gr); }
 .hint { font-size: 15px; color: var(--gr); margin: 6px 0 0; line-height: 1.35; }
-.err { display: flex; gap: 6px; align-items: flex-start; color: var(--err); font-size: 15px; font-weight: 700; margin-top: 8px; line-height: 1.3; }
+.err { display: flex; gap: 6px; align-items: flex-start; color: var(--err); font-size: 15px; font-weight: 600; margin-top: 8px; line-height: 1.3; }
 .err svg { flex-shrink: 0; margin-top: 1px; }
 
 /* Campos */
@@ -106,11 +123,11 @@ select.inp { padding-right: 8px; }
 .search input::placeholder { color: var(--mu); }
 .search:focus-within { outline: 3px solid var(--gi); outline-offset: 2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #c9cfcc; background: #fff; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
+.chip { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid var(--mu); background: #fff; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
 .chip[aria-pressed="true"] { background: var(--gi); border-color: var(--gi); color: #fff; }
 .chip.xs { min-height: 44px; font-size: 14px; }
 .seg { display: grid; gap: 6px; }
-.seg button { min-height: 52px; border-radius: 8px; border: 1.5px solid #c9cfcc; background: #fff; font-weight: 700; font-size: 16px; padding: 0 6px; line-height: 1.15; }
+.seg button { min-height: 52px; border-radius: 8px; border: 1.5px solid var(--mu); background: #fff; font-weight: 600; font-size: 16px; padding: 0 6px; line-height: 1.15; }
 .seg button[aria-pressed="true"] { background: var(--gi); border-color: var(--gi); color: #fff; }
 .seg.multi button { display: flex; align-items: center; gap: 8px; justify-content: flex-start; padding: 0 12px; text-align: left; }
 .bx { width: 20px; height: 20px; border: 1.5px solid currentColor; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -123,7 +140,7 @@ select.inp { padding-right: 8px; }
 
 /* Tarjetas, avisos y etiquetas */
 .card { background: #fff; border: 1px solid var(--ln); border-radius: 8px; padding: 16px; }
-.big { font: 700 34px/1 var(--ft); }
+.big { font: 600 34px/1 var(--ft); }
 .banner { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; background: var(--amt); border: 1px solid var(--amb); border-radius: 8px; padding: 12px 14px; font-size: 15px; line-height: 1.35; }
 .banner.okb { background: var(--gt); border-color: #b9dcc6; }
 .banner-text { flex: 1; min-width: 0; }
@@ -131,15 +148,24 @@ select.inp { padding-right: 8px; }
 .banner-steps { margin: 8px 0 0; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; list-style: decimal; }
 .banner-steps li { display: list-item; }
 .banner-steps svg { display: inline-block; vertical-align: -3px; }
-.warn { display: inline-block; margin-left: 4px; padding: 2px 7px; border-radius: 4px; background: var(--amt); border: 1px solid var(--amb); font-size: 12px; font-weight: 700; vertical-align: 1px; line-height: 1.3; }
-.dtag { flex-shrink: 0; display: inline-flex; align-items: center; min-height: 26px; padding: 0 9px; border-radius: 999px; font-size: 13px; font-weight: 700; }
-.dtag.v { background: #fbe3dc; color: #8f1c12; }
-.dtag.p { background: #fff3c4; color: #5c4600; }
-.pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 13px; padding: 6px 9px; border-radius: 999px; white-space: nowrap; }
+.warn { display: inline-block; margin-left: 4px; padding: 2px 7px; border-radius: 4px; background: var(--amt); border: 1px solid var(--amb); font-size: 12px; font-weight: 600; vertical-align: 1px; line-height: 1.3; }
+.dtag { flex-shrink: 0; display: inline-flex; align-items: center; min-height: 26px; padding: 0 9px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+/* Tonos del estado (mismos nombres que `Badge` y `OT_STATUS_TONES` en la jefatura). El estado va en palabras; el color lo refuerza. */
+.dtag.t-default, .dtag.t-neutral { background: var(--ln3); color: var(--gr); }
+.dtag.t-outline { background: transparent; color: var(--gr); box-shadow: inset 0 0 0 1px var(--mu); }
+.dtag.t-warning { background: var(--pn); color: var(--pnt); }
+.dtag.t-signal { background: var(--ort); color: var(--ord); }
+.dtag.t-success { background: var(--gt); color: var(--gi); }
+.dtag.t-danger { background: var(--rj); color: var(--rjt); }
+.dtag.t-info { background: var(--bl); color: var(--blt); }
+/* Compatibilidad: `.v` = rechazo y `.p` = pendiente, con los mismos tokens que los tonos. */
+.dtag.v { background: var(--rj); color: var(--rjt); }
+.dtag.p { background: var(--pn); color: var(--pnt); }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 14px; padding: 6px 9px; border-radius: 999px; white-space: nowrap; }
 .pill.pend { background: var(--amt); border: 1px solid var(--amb); }
 .pill.sent { color: var(--gi); padding: 6px 0; font-size: 14px; }
 .pill.sending { background: var(--gt); color: var(--gi); }
-.pill.rej { background: #fbe3dc; color: #8f1c12; }
+.pill.rej { background: var(--rj); color: var(--rjt); }
 .okdot { width: 28px; height: 28px; border-radius: 50%; background: var(--gi); color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .empty { font-size: 15px; color: var(--gr); padding: 4px 0; }
 
@@ -149,20 +175,22 @@ select.inp { padding-right: 8px; }
 .dlg h2 { margin: 0; font: 600 21px/1.2 var(--ft); }
 .dlg p { margin: 10px 0 0; font-size: 16px; line-height: 1.45; color: var(--gr); }
 .dlgb { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 22px; }
-.dbtn { min-height: 48px; padding: 0 18px; border-radius: 10px; border: 1px solid #c9cfcc; background: #fff; font-weight: 700; font-size: 16px; flex: 1 1 auto; }
+.dbtn { min-height: 48px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--mu); background: #fff; font-weight: 600; font-size: 16px; flex: 1 1 auto; }
 .dbtn.pri { background: var(--gi); border-color: var(--gi); color: #fff; }
 .dbtn:disabled { opacity: .55; }
-.dbtn.danger { background: #a3271a; border-color: #a3271a; color: #fff; }
+.dbtn.danger { background: var(--err); border-color: var(--err); color: #fff; }
 /* Salir de algo que se guarda solo: lo principal conserva el trabajo, arriba y ancho completo;
    el descarte queda aparte, abajo, sin relleno (no compite por el pulgar con «Guardar y salir»). */
 .dlgb.stacked { flex-direction: column; margin-top: 18px; }
 .dlgd { display: flex; justify-content: center; margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--ln3); }
-.dbtn.quiet-danger { flex: 0 0 auto; border-color: transparent; background: transparent; color: #a3271a; text-decoration: underline; text-underline-offset: 3px; }
+.dbtn.quiet-danger { flex: 0 0 auto; border-color: transparent; background: transparent; color: var(--err); text-decoration: underline; text-underline-offset: 3px; }
 .sheetbg { position: fixed; inset: 0; z-index: 70; background: rgba(29, 29, 27, .45); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: 100%; max-width: 640px; background: #fff; border-radius: 16px 16px 0 0; padding: 18px 20px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; max-height: 92%; overflow: auto; }
+/* La hoja desplaza y sus bloques no se encogen: un botón de 56 px no puede quedar aplastado a 19 px (UI-APP-37). */
+.sheet > * { flex-shrink: 0; }
 /* Alto fijo para hojas que alternan vistas («Sigue en taller» / «Ya salió»):
    con `max-height` la hoja medía su contenido y saltaba al elegir la opción. */
-.sheet-stable { height: min(92%, 34rem); }
+.sheet-stable { height: min(92%, 44rem); }
 
 /* Aviso breve (confirmaciones de lo que acaba de pasar). Nunca recibe toques: un aviso de 4 s
    no puede tapar «Firmar y guardar» ni «Continuar». Va sobre el pie fijo (.foot: 10px + botón de

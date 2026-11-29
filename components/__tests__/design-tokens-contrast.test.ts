@@ -11,6 +11,7 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import path from "node:path"
+import { OT_STATUS_TONES } from "@/lib/mantencion/work-order-states"
 
 const CSS = readFileSync(path.join(process.cwd(), "app/globals.css"), "utf8")
 
@@ -163,5 +164,149 @@ describe("contraste de tokens de diseño", () => {
     it.each(["primary", "danger", "info"])("blanco cumple 4.5:1 sobre --color-%s", (family) => {
       expect(contrast("color-bg", `color-${family}`)).toBeGreaterThanOrEqual(4.5)
     })
+  })
+})
+
+// ─── Excepciones de paleta y tipografía de la PWA y del Panel (DESIGN.md, «Excepciones de paleta») ───
+// Estos valores son hex, no oklch: se leen de los bloques CSS que los declaran.
+
+const MANT_APP_CSS = readFileSync(path.join(process.cwd(), "app/(mecanico)/mant-app.css"), "utf8")
+const MANT_SCREENS_CSS = readFileSync(path.join(process.cwd(), "app/(mecanico)/mant-screens.css"), "utf8")
+
+/** Variables `--nombre: #rrggbb` del bloque `selector { … }` que empieza una línea. */
+function hexVars(css: string, selector: string): Record<string, string> {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const block = new RegExp(`^${escaped} \\{([^}]*)\\}`, "m").exec(css)?.[1]
+  if (block === undefined) throw new Error(`Bloque ${selector} no encontrado`)
+  const vars: Record<string, string> = {}
+  for (const match of block.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b/g)) vars[match[1]!] = match[2]!.toLowerCase()
+  return vars
+}
+
+/** Luminancia relativa de un hex `#rrggbb` (WCAG). */
+function hexLuminance(hex: string): number {
+  const n = Number.parseInt(hex.slice(1), 16)
+  const lin = (c: number) => {
+    const v = c / 255
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255)
+}
+
+/** Contraste entre dos colores; cada uno es un hex o un token `color-*` de globals.css. */
+function contrastOf(a: string, b: string): number {
+  const lum = (color: string) => (color.startsWith("#") ? hexLuminance(color) : luminance(color))
+  const x = lum(a)
+  const y = lum(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+describe("paleta de la PWA del mecánico — .mant (excepción documentada en DESIGN.md)", () => {
+  const mant = hexVars(MANT_APP_CSS, ".mant")
+
+  // Texto sobre su fondo: WCAG 1.4.3 (4,5:1). Incluye los pares de los tonos `.dtag.t-*` y el texto sobre relleno.
+  const TEXT_PAIRS: Array<[string, string, string]> = [
+    ["texto sobre blanco", mant.ink!, "#ffffff"],
+    ["texto secundario sobre blanco", mant.gr!, "#ffffff"],
+    ["texto secundario sobre el lienzo", mant.gr!, mant.bg!],
+    ["texto de ayuda sobre blanco", mant.mu!, "#ffffff"],
+    ["texto de ayuda sobre el lienzo", mant.mu!, mant.bg!],
+    ["verde de texto sobre blanco", mant.gi!, "#ffffff"],
+    ["verde de texto sobre el lienzo", mant.gi!, mant.bg!],
+    ["error sobre blanco", mant.err!, "#ffffff"],
+    ["error sobre el lienzo", mant.err!, mant.bg!],
+    ["blanco sobre el verde del botón principal", "#ffffff", mant.gi!],
+    ["blanco sobre el rojo del descarte", "#ffffff", mant.err!],
+    ["texto sobre el naranja de relleno", mant.ink!, mant.or!],
+    ["tono por defecto (gris)", mant.gr!, mant.ln3!],
+    ["tono de éxito", mant.gi!, mant.gt!],
+    ["tono de pendiente (ámbar)", mant.pnt!, mant.pn!],
+    ["tono de señal (naranja)", mant.ord!, mant.ort!],
+    ["tono de rechazo", mant.rjt!, mant.rj!],
+    ["tono informativo (azul)", mant.blt!, mant.bl!],
+    // Texto de estado de una línea (`.pst.<tono>`) sobre la tarjeta blanca.
+    ["estado de línea pendiente (naranja)", mant.ord!, "#ffffff"],
+    ["estado de línea informativo (azul)", mant.blt!, "#ffffff"],
+    ["estado de línea rechazada", mant.rjt!, "#ffffff"],
+  ]
+  it.each(TEXT_PAIRS)("%s cumple 4.5:1", (_label, fg, bg) => {
+    expect(contrastOf(fg, bg)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  // Bordes de controles y de estado: WCAG 1.4.11 (3:1) sobre blanco y sobre el lienzo. `--or` es sólo relleno.
+  const BORDER_COLORS: Array<[string, string]> = [
+    ["borde de controles (botones, chips, segmentos)", mant.mu!],
+    ["borde del motivo «No realizado» y del pedido vencido", mant.ord!],
+    ["borde de campo", mant.gr!],
+  ]
+  it.each(BORDER_COLORS)("%s cumple 3:1 sobre blanco y sobre el lienzo", (_label, color) => {
+    expect(contrastOf(color, "#ffffff")).toBeGreaterThanOrEqual(3)
+    expect(contrastOf(color, mant.bg!)).toBeGreaterThanOrEqual(3)
+  })
+
+  it("el ámbar es #ffd51e (corrección de UI-PAN-17: antes #ffd21e)", () => {
+    expect(mant.am).toBe("#ffd51e")
+  })
+})
+
+describe("paleta del Panel de mantención — .mant-looker (excepción documentada en DESIGN.md, UI-PAN-17)", () => {
+  const looker = hexVars(CSS, ".mant-looker")
+
+  it("sólo declara verde, naranja de relleno y el borde naranja (los demás tokens no tenían uso)", () => {
+    expect(Object.keys(looker).sort()).toEqual(["mant-green", "mant-orange", "mant-orange-edge"])
+  })
+
+  // El naranja de relleno (#f39200) mide 2,35:1 sobre blanco: las barras lo llevan con este borde, que sí cumple 3:1.
+  it.each(["#ffffff", "color-surface-3", "color-surface-2"])("el borde naranja cumple 3:1 sobre %s", (surface) => {
+    expect(contrastOf(looker["mant-orange-edge"]!, surface)).toBeGreaterThanOrEqual(3)
+  })
+
+  it("el verde de las barras cumple 3:1 sobre la pista de la barra (color-surface-3)", () => {
+    expect(contrastOf(looker["mant-green"]!, "color-surface-3")).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe("tipografía de la PWA del mecánico — UI-TRV-12 (DESIGN.md, «Tipografía de la PWA»)", () => {
+  const LINES = [MANT_APP_CSS, MANT_SCREENS_CSS].flatMap((css) => css.split("\n"))
+  const ruleOf = (selector: string) => LINES.find((line) => line.startsWith(`${selector} {`)) ?? ""
+
+  it("el peso 700 queda sólo para la marca (.brand b)", () => {
+    const offenders = LINES.filter((line) => /\b700\b/.test(line) && !line.startsWith(".brand b {"))
+    expect(offenders).toEqual([])
+  })
+
+  it.each([".dtag", ".pill", ".cap"])("%s pesa 600 y su texto no baja de 14 px", (selector) => {
+    const rule = ruleOf(selector)
+    expect(rule, `regla ${selector}`).not.toBe("")
+    const size = /(?:font-size:\s*|font:\s*\d+\s+)(\d+)px/.exec(rule)
+    const weight = /(?:font-weight:\s*|font:\s*)(\d+)\b/.exec(rule)
+    expect(Number(size?.[1])).toBeGreaterThanOrEqual(14)
+    expect(Number(weight?.[1])).toBe(600)
+  })
+})
+
+describe("tonos de estado de la PWA — UI-APP-9 (los mismos tonos que la jefatura)", () => {
+  const TONES = ["default", "outline", "warning", "success", "danger", "signal", "info", "neutral"]
+
+  it.each(TONES)(".dtag.t-%s existe en mant-app.css", (tone) => {
+    // Sin ancla: `t-neutral` comparte línea con `t-default` en la hoja.
+    expect(MANT_APP_CSS).toMatch(new RegExp(`\\.dtag\\.t-${tone}\\b`))
+  })
+
+  // Los cinco nombres canónicos de `NoteStatusTone` (P1d) tienen regla en la etiqueta, la línea y el texto de estado.
+  it.each(["signal", "info", "success", "danger", "neutral"])("el tono de nota «%s» tiene .dtag.t-, .pico. y .pst.", (tone) => {
+    expect(MANT_APP_CSS).toMatch(new RegExp(`\\.dtag\\.t-${tone}\\b`))
+    expect(MANT_SCREENS_CSS).toMatch(new RegExp(`\\.pico\\.${tone}\\b`))
+    expect(MANT_SCREENS_CSS).toMatch(new RegExp(`\\.pst\\.${tone}\\b`))
+  })
+
+  it("cada tono que usa la jefatura (OT_STATUS_TONES) tiene su clase", () => {
+    for (const tone of new Set(Object.values(OT_STATUS_TONES))) expect(TONES).toContain(tone)
+  })
+
+  it("los mapas de estado de la app no llevan colores sueltos", () => {
+    for (const file of ["components/mantencion/app/ot-lists.tsx", "components/mantencion/app/my-notes-sheet.tsx"]) {
+      expect(readFileSync(path.join(process.cwd(), file), "utf8"), file).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+    }
   })
 })

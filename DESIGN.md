@@ -99,6 +99,58 @@ Cada color semántico tiene 4 variantes: base, `-tint` (superficie), `-line`
   sombra por bloque; ver «Excepción de los tableros» más abajo y la regla 7 de
   `AGENTS.md`.
 
+### Excepciones de paleta: Panel de mantención y PWA del mecánico
+
+Estas dos paletas quedan fuera de `@theme` por decisión (UI-PAN-17, 2026-11-29).
+Cualquier valor nuevo se documenta aquí y se agrega a
+`components/__tests__/design-tokens-contrast.test.ts`, que mide sus pares.
+
+**Panel de mantención (`.mant-looker`, `app/globals.css`)**
+
+| Token | Valor | Uso |
+|---|---|---|
+| `--mant-green` | `#27894d` | Relleno de la barra «cumple». 3,86:1 sobre la pista `--color-surface-3` |
+| `--mant-orange` | `#f39200` | **Sólo relleno** de barras. Sobre blanco mide 2,35:1: nunca texto ni borde |
+| `--mant-orange-edge` | `#b35c00` | Borde de las barras naranjas y de cualquier borde naranja: 4,72:1 sobre blanco y 4,14:1 sobre `--color-surface-3` (≥3:1, WCAG 1.4.11) |
+
+Una barra naranja es relleno `--mant-orange` con borde `--mant-orange-edge`. Las
+cifras van en tokens `-ink`. Se borraron los tokens sin uso (`--mant-bg`,
+`--mant-amber`, `--mant-gray`, `--mant-black`).
+
+**PWA del mecánico (`.mant`, `app/(mecanico)/mant-app.css`)**
+
+| Token | Valor | Uso |
+|---|---|---|
+| `--g` / `--gi` | `#27894d` / `#1e6e3e` | Verde de marca. `--gi` para texto y para fondos con texto blanco |
+| `--gt` | `#e6f2ea` | Fondo de éxito |
+| `--am` | `#ffd51e` | Ámbar, el mismo del Panel (antes `#ffd21e`) |
+| `--amb` / `--amt` | `#e6bf00` / `#fff6cc` | Avisos y píldoras pendientes |
+| `--or` | `#f39200` | **Sólo relleno**, con texto `--ink` (7,2:1) |
+| `--ort` / `--ord` | `#fdebd0` / `#8a4b00` | Señal naranja: fondo y texto (5,8:1 y 6,8:1 sobre blanco). `--ord` es también el borde naranja |
+| `--rj` / `--rjt` | `#fbe3dc` / `#8f1c12` | Rechazo: fondo y texto (7,3:1) |
+| `--pn` / `--pnt` | `#fff3c4` / `#5c4600` | Pendiente: fondo y texto (8,1:1) |
+| `--bl` / `--blt` | `#dfeaf4` / `#013958` | Informativo: fondo y texto (10:1) |
+| `--err` | `#a3271a` | El único rojo de error y del botón de descarte (7,3:1 sobre blanco) |
+| `--ink` / `--gr` / `--mu` | `#1d1d1b` / `#4b4f54` / `#64696e` | Texto principal, secundario y de ayuda (`--mu`: 5,5:1 sobre blanco) |
+| `--ln` / `--ln3` / `--bg` | `#d9dedb` / `#eceeed` / `#f5f7f6` | Divisores, fondo de meta y lienzo |
+
+Reglas:
+
+- **Naranja.** `--or` es sólo relleno. Bordes y texto naranja usan `--ord`, que
+  cumple 3:1 sobre blanco.
+- **Motivo de «No realizado»** (`.mot .inp`): borde `--ord`, 6,8:1 sobre blanco.
+  Se eligió `--ord` y no `--pnt`, que es el texto de la etiqueta pendiente
+  (UI-APP-10).
+- **Tonos de estado.** `.dtag.t-<tono>` usa los mismos nombres que `Badge` y
+  `OT_STATUS_TONES` de la jefatura: `default` y `neutral` en gris, `outline` con
+  borde, `warning` ámbar, `signal` naranja, `success` verde, `danger` rojo e
+  `info` azul. La app consume `OT_STATUS_TONES` tal cual, sin mapas de color
+  propios. Las notas de pedido usan los cinco tonos canónicos (`NoteStatusTone`:
+  `signal`, `info`, `success`, `danger`, `neutral`) en la etiqueta (`.dtag`), en
+  las líneas (`.pico`) y en el texto de estado (`.pst`). El estado va siempre en
+  palabras; el color lo refuerza.
+- El rojo de error es `--err`; no hay otros rojos de error en la PWA.
+
 ---
 
 ## Tipografía
@@ -155,6 +207,21 @@ para lectura.
 - Sin itálica: el texto vacío o de meta («Sin nombre», «Pendiente») va en
   `--color-text-subtle`.
 - El cuerpo aplica `font-feature-settings: "ss01", "cv11"`.
+
+### Tipografía de la PWA del mecánico (UI-TRV-12)
+
+La PWA (`/m/mantencion`) es una excepción de layout, pero la regla de pesos es la
+misma de la plataforma:
+
+- **Pesos 400–600.** El 700 queda sólo para la marca (el wordmark `.brand b`).
+  Títulos, botones y cifras van en 600.
+- **Piso de 14 px** en `.dtag` (estados), `.pill` (estados de envío) y `.cap`
+  (encabezados de sección), en peso 600. Son lo que el mecánico lee al sol.
+- **Cuerpo de 15 a 17 px**, como declara la cabecera de la PWA. Las etiquetas
+  auxiliares (`.stepn`, `.stamp`, `.eqrow .f`, `.ivchips small`) van en 14 px y
+  los botones de la pauta (`.tri button`) en 15 px.
+- La guarda es `components/__tests__/design-tokens-contrast.test.ts`: el 700 sólo
+  en la marca y el piso de 14 px en las tres clases.
 
 ---
 
@@ -225,7 +292,7 @@ El rail desaparece y la navegación colapsa en un **drawer** de columna única:
 - `(print)` — impresión A4 (OC), sin AppShell, con auth check.
 - `(mecanico)` — app del mecánico (`/m/mantencion`), sin AppShell. **Excepción
   declarada** (2026-11-07): tiene paleta propia (`app/(mecanico)/mant-app.css`,
-  variables `.mant`: verde `#27894d`, ámbar, naranja), portada del prototipo
+  variables `.mant`; valores en «Excepciones de paleta»), portada del prototipo
   validado para uso en terreno (pantalla al sol, guantes, objetivos de 52–56 px),
   y conserva los `<input type="date">` nativos porque en el teléfono el selector
   del sistema es el mejor control. Lo que sí rige ahí es la tipografía de la
@@ -566,7 +633,8 @@ plataforma; el tablero suma su excepción de superficie (regla 7 de AGENTS.md).
 - Todos miden ≥3:1 sobre `surface` y `surface-2` (WCAG 1.4.11) y los seis se
   separan entre sí por matiz o luminancia; lo comprueba
   `components/__tests__/design-tokens-contrast.test.ts`. **No hay hex en los
-  gráficos.**
+  gráficos**, salvo el Panel de mantención, que usa su paleta documentada en
+  «Excepciones de paleta».
 - **Estado ≠ categoría.** Cumple/vencido/pendiente/grave usan los semánticos
   (`success`, `warning`, `danger`, `signal`); la serie categórica es para faenas,
   módulos, proveedores. Nunca un color que no codifica nada (una barra de cada

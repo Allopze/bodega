@@ -64,7 +64,7 @@ export function AppLogin() {
           <button
             type="button" className="lnk" onClick={() => setShowPassword((value) => !value)}
             aria-label={showPassword ? "Ocultar texto" : "Mostrar texto"}
-            style={{ position: "absolute", top: 0, right: 0, height: 52, minWidth: 56, padding: "0 12px", border: 0, background: "transparent", fontWeight: 700, fontSize: 15 }}
+            style={{ position: "absolute", top: 0, right: 0, height: 52, minWidth: 56, padding: "0 12px", border: 0, background: "transparent", fontWeight: 600, fontSize: 15 }}
           >
             {showPassword ? "Ocultar" : "Ver"}
           </button>
@@ -74,7 +74,7 @@ export function AppLogin() {
       <button type="submit" className="btnp" disabled={pending} aria-busy={pending}>
         {pending ? "Entrando…" : "Entrar"}
       </button>
-      <Link href="/recuperar" className="lnk" style={{ alignSelf: "center", fontWeight: 700, fontSize: 15, minHeight: 44, display: "inline-flex", alignItems: "center" }}>
+      <Link href="/recuperar" className="lnk" style={{ alignSelf: "center", fontWeight: 600, fontSize: 15, minHeight: 44, display: "inline-flex", alignItems: "center" }}>
         ¿Olvidaste tu contraseña?
       </Link>
     </form>
