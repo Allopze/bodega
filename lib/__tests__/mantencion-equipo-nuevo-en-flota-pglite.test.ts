@@ -35,12 +35,15 @@ type EquipmentInput = import("@/lib/services/mantencion/equipment").EquipmentInp
 type EquipmentActorInput = Parameters<typeof createEquipment>[0]
 const { recordAudit } = await import("@/lib/audit")
 
+// Correos fijos y de tipo `string`: la tabla de usuarios los exige no nulos, y el tipo del actor (`MantActor`) los admite nulos.
+const JEFE_EMAIL = "jefe@example.test"
+const ENCARGADO_EMAIL = "encargado@example.test"
 const jefe: EquipmentActorInput = {
-  userId: "u-jefe-nuevo", email: "jefe@example.test", permissions: ["mant:equipment:manage", "flota:transfer"],
+  userId: "u-jefe-nuevo", email: JEFE_EMAIL, permissions: ["mant:equipment:manage", "flota:transfer"],
 }
 // Encargado de Arauco: administra equipos de esa faena y nada más.
 const encargado: EquipmentActorInput = {
-  userId: "u-encargado-nuevo", email: "encargado@example.test", permissions: ["mant:equipment:manage"], scope: ["ws-arauco"],
+  userId: "u-encargado-nuevo", email: ENCARGADO_EMAIL, permissions: ["mant:equipment:manage"], scope: ["ws-arauco"],
 }
 const T_CAMION = "t-camion"
 const T_EXCAVADORA = "t-excavadora"
@@ -95,8 +98,8 @@ beforeAll(async () => {
   await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
   const now = new Date().toISOString()
   await testDb.insert(schema.users).values([
-    { id: jefe.userId, name: "Jefatura Nuevo", email: jefe.email, hashedPassword: "hash", isActive: true, createdAt: now, updatedAt: now },
-    { id: encargado.userId, name: "Encargado Arauco", email: encargado.email, hashedPassword: "hash", isActive: true, createdAt: now, updatedAt: now },
+    { id: jefe.userId, name: "Jefatura Nuevo", email: JEFE_EMAIL, hashedPassword: "hash", isActive: true, createdAt: now, updatedAt: now },
+    { id: encargado.userId, name: "Encargado Arauco", email: ENCARGADO_EMAIL, hashedPassword: "hash", isActive: true, createdAt: now, updatedAt: now },
   ])
   // El traslado (que el alta ya no usa) queda encendido: así la consulta de calce ve que «Trasladar equipos» está disponible.
   await testDb.update(schema.systemSettings).set({ value: "true" }).where(eq(schema.systemSettings.key, TRANSFERS_TOGGLE))
