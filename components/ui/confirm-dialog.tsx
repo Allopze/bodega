@@ -20,6 +20,11 @@ interface ConfirmDialogProps {
    * Recibe el motivo escrito cuando el diálogo lo pide; vacío cuando no.
    */
   onConfirm: (reason: string) => void
+  /**
+   * Contenido propio entre la descripción y el motivo: la consecuencia concreta
+   * de la acción, que el texto fijo de `description` no puede decir.
+   */
+  children?: React.ReactNode
   loading?: boolean
   /**
    * Patrones P5 y P6 de la auditoría 2026-09-14: un acto irreversible se
@@ -72,6 +77,7 @@ const ConfirmDialogInner = React.memo(function ConfirmDialogInner({
   cancelLabel = "Cancelar",
   variant = "default",
   onConfirm,
+  children,
   loading = false,
   reasonLabel,
   reasonPlaceholder,
@@ -97,6 +103,7 @@ const ConfirmDialogInner = React.memo(function ConfirmDialogInner({
             <DialogDescription>{description}</DialogDescription>
           )}
         </DialogHeader>
+        {children}
         {reasonLabel && (
           <div className="px-1 pb-2">
             <label htmlFor="confirm-reason" className="mb-1 block text-xs font-medium text-[var(--color-text-muted)]">

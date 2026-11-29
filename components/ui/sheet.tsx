@@ -65,7 +65,7 @@ export interface SheetContentProps extends React.ComponentPropsWithoutRef<typeof
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   SheetContentProps
->(({ className, children, stableHeight = false, onOpenAutoFocus, onCloseAutoFocus, onEscapeKeyDown, ...props }, ref) => {
+>(({ className, children, stableHeight = false, onOpenAutoFocus, onCloseAutoFocus, onFocusCapture, onEscapeKeyDown, ...props }, ref) => {
   const returnFocus = useReturnFocus(onOpenAutoFocus, onCloseAutoFocus)
   return (
   <DialogPrimitive.Portal>
@@ -103,6 +103,10 @@ const SheetContent = React.forwardRef<
         if (!event.defaultPrevented) focusContainerBeforeCombobox(event)
       }}
       onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+      onFocusCapture={(event) => {
+        returnFocus.onFocusCapture(event)
+        onFocusCapture?.(event)
+      }}
       onEscapeKeyDown={(event) => {
         if (!escapeClosesComboboxFirst(event)) onEscapeKeyDown?.(event)
       }}
