@@ -21,6 +21,7 @@ import { listEquipmentHistory } from "@/lib/services/mantencion/equipment-histor
 import { loadEquipmentParts } from "@/lib/services/mantencion/equipment-parts"
 import { noteVisibility } from "@/lib/services/mantencion/parts-notes/access"
 import { loadEquipmentCurrents } from "@/lib/services/mantencion/equipment-resolve"
+type EquipmentCurrentRow = Awaited<ReturnType<typeof loadEquipmentCurrents>>[number]
 import { loadFleet } from "@/lib/services/mantencion/fleet"
 import { listAssignableMechanics, listExecutionWorksiteOptions, listWorkOrderEquipmentOptions, listWorksiteMechanics } from "@/lib/services/mantencion/work-orders/query"
 import { todayInChile } from "@/lib/utils"
@@ -65,15 +66,20 @@ export default async function EquipmentDetailPage({
   // Un vehículo de la flota que todavía no está en el plan de mantención: la pestaña dice qué
   // falta y, a quien puede, cómo incorporarlo. Antes la ficha de Flota escondía el botón.
   if (!ctx.hasMaintenanceProfile) {
+    // Quien no puede incorporarlo no recibe un botón ni una instrucción que no puede cumplir: sólo lo dice (UI-EQ-7).
+    const canIncorporate = can(session, "mant:equipment:manage")
     return (
       <PageContainer width="workbench">
         <PageHeader {...header} actions={<><VehicleFichaPersonalUseBadge periods={personalUsePeriods} /><VehicleFichaEditAction ctx={ctx} /></>} />
         {tabs}
         <EmptyState
           title="Este vehículo no está en el plan de mantención"
-          description="Sin pauta ni hoja de vida, y no aparece en la app del mecánico. Al incorporarlo se elige su pauta y su lectura inicial."
-          action={can(session, "mant:equipment:manage")
-            ? <Button asChild variant="primary" size="sm"><Link href="/mantencion/equipos/incorporar">Incorporar a Mantención</Link></Button>
+          description={canIncorporate
+            ? "Sin pauta ni hoja de vida, y no aparece en la app del mecánico. Al incorporarlo se elige su pauta y su lectura inicial."
+            : "Sin pauta ni hoja de vida, y no aparece en la app del mecánico. Los equipos los agrega la jefatura de mantención: pídele que incorpore este vehículo."}
+          action={canIncorporate
+            // Lleva el vehículo elegido: la pantalla de incorporación arranca con él marcado (UI-FIC-3).
+            ? <Button asChild variant="primary" size="sm"><Link href={`/mantencion/equipos/incorporar?vehiculo=${encodeURIComponent(ctx.vehicle.id)}`}>Incorporar a Mantención</Link></Button>
             : undefined}
         />
       </PageContainer>
@@ -126,10 +132,13 @@ export default async function EquipmentDetailPage({
   // de contrato, a los de la faena del equipo); `createWorkOrder` las vuelve a validar.
   const canCreateOrder = can(session, "mant:ot:create") && !row.retired
   const canManageOrders = can(session, "mant:ot:manage")
+  // Un equipo dado de baja no admite órdenes: quien podría crearlas lo ve dicho junto a la cabecera (UI-FIC-12).
+  const orderNotice = can(session, "mant:ot:create") && row.retired ? "Equipo dado de baja: no admite órdenes." : null
   let newOrder: NewOtSheetProps | null = null
   if (canCreateOrder) {
     const [options, mechanics, worksiteMechanics, executionWorksites, settings] = await Promise.all([
-      listWorkOrderEquipmentOptions(viewer),
+      // Sólo el equipo de esta ficha, con el filtro en SQL: no se cargan todos los asignables para elegir uno (UI-FIC-12).
+      listWorkOrderEquipmentOptions(viewer, { vehicleId: id }),
       canManageOrders ? listAssignableMechanics() : Promise.resolve(null),
       canManageOrders ? Promise.resolve(null) : listWorksiteMechanics(viewer),
       listExecutionWorksiteOptions(),
@@ -141,7 +150,10 @@ export default async function EquipmentDetailPage({
     }
   }
 
-  const [priorPreventive, profileUpdatedAt] = await Promise.all([loadPriorPreventive(id), loadProfileUpdatedAt(id)])
+  // El perfil se lee una sola vez: de él salen la preventiva declarada y la fecha de la última edición (UI-FIC-12).
+  const [current] = await loadEquipmentCurrents(db, id)
+  const priorPreventive = await priorPreventiveOf(current)
+  const profileUpdatedAt = current?.profileUpdatedAt ?? null
   // El servidor valida el servicio contra la versión PUBLICADA de la pauta, no contra su borrador.
   const publishedSchedules = schedules ? await getCurrentScheduleSnapshots(schedules.map((item) => item.id)) : []
   const { status, workshop } = row
@@ -233,17 +245,14 @@ export default async function EquipmentDetailPage({
       newOrder={newOrder}
       header={header}
       tabs={tabs}
-      fichaActions={<><VehicleFichaPersonalUseBadge periods={personalUsePeriods} /><VehicleFichaEditAction ctx={ctx} /></>}
+      // «Propietario y ubicación» y «Editar vehículo» van en «Más acciones» (UI-FIC-7): la vista los dibuja con sus diálogos.
+      fichaActions={<VehicleFichaPersonalUseBadge periods={personalUsePeriods} />}
+      vehicleEdit={ctx.canEditVehicle ? { vehicleId: ctx.vehicle.id } : null}
+      orderNotice={orderNotice}
       showInsurance={!ctx.areas.includes("flota")}
       showIdentity={!ctx.areas.includes("flota")}
     />
   )
-}
-
-/** `updated_at` del plan del equipo, tal cual, para que el servidor detecte una edición concurrente. */
-async function loadProfileUpdatedAt(vehicleId: string): Promise<string | null> {
-  const [current] = await loadEquipmentCurrents(db, vehicleId)
-  return current?.profileUpdatedAt ?? null
 }
 
 /**
@@ -251,8 +260,7 @@ async function loadProfileUpdatedAt(vehicleId: string): Promise<string | null> {
  * `null` si no hay (las cuatro columnas van juntas). Se lee del perfil, no del estado: aparece
  * aunque ya mande una preventiva firmada más nueva.
  */
-async function loadPriorPreventive(vehicleId: string): Promise<PriorPreventiveView | null> {
-  const [current] = await loadEquipmentCurrents(db, vehicleId)
+async function priorPreventiveOf(current: EquipmentCurrentRow | undefined): Promise<PriorPreventiveView | null> {
   const fields = current?.fields
   if (!current || !fields?.priorPreventiveDate || fields.priorPreventiveReading == null || fields.priorPreventiveInterval == null || !fields.priorPreventiveEvidence) return null
   let declaredByName: string | null = null

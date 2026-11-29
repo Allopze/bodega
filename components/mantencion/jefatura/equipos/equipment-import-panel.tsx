@@ -18,6 +18,22 @@ import { SectionCard } from "../shared/section-card"
 type Stage = { name: "choose" } | { name: "preview"; file: File; preview: ImportPreview } | { name: "done"; summary: ImportSummary }
 
 /**
+ * Un paso dentro de la tarjeta única de «Importar equipos» (UI-EQ-9): encabezado, pista y contenido, separados de
+ * los demás por una línea fina. Los tres pasos van en línea, uno debajo de otro, y no en tres tarjetas.
+ */
+function ImportStep({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3 border-t border-[var(--color-border)] pt-4 first:border-t-0 first:pt-0">
+      <div>
+        <h3 className="text-sm font-semibold text-[var(--color-text)]">{title}</h3>
+        <p className="mt-0.5 text-sub">{hint}</p>
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/**
  * Importación de equipos y lecturas iniciales en tres pasos: plantilla →
  * vista previa → confirmar. El archivo se sube dos veces a propósito: la
  * confirmación vuelve a leerlo y a validarlo en el servidor, de modo que lo
@@ -88,12 +104,13 @@ export function EquipmentImportPanel() {
       <Callout tone="info" title="¿Los vehículos ya están en la flota?">
         En <Link href="/mantencion/equipos/incorporar" className="font-semibold underline underline-offset-2">Incorporar desde la flota</Link> sólo eliges su marca y su pauta. La plantilla también los trae llenos.
       </Callout>
-      <SectionCard title="1. Descarga la plantilla" description="Trae los vehículos de la flota que aún no están en Mantención, las listas de tipos, marcas, faenas y pautas, e instrucciones.">
+      <SectionCard title="Importar equipos" description="Tres pasos en esta misma tarjeta: descarga la plantilla, sube la planilla y revisa. Nada se guarda hasta que confirmes.">
+      <ImportStep title="1. Descarga la plantilla" hint="Trae los vehículos de la flota que aún no están en Mantención, las listas de tipos, marcas, faenas y pautas, e instrucciones.">
         <Button variant="secondary" size="sm" onClick={downloadTemplate} loading={template.pending}>
           <DownloadSimple size={14} aria-hidden />Descargar plantilla (.xlsx)
         </Button>
-      </SectionCard>
-      <SectionCard title="2. Sube la planilla" description="Una fila por equipo. Si el código ya existe, la fila actualiza ese equipo; lo que dejes en blanco no se toca.">
+      </ImportStep>
+      <ImportStep title="2. Sube la planilla" hint="Una fila por equipo. Si el código ya existe, la fila actualiza ese equipo; lo que dejes en blanco no se toca.">
         <FileDropzone
           id="equipment-import-file"
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -106,9 +123,9 @@ export function EquipmentImportPanel() {
           {read.pending && <p className="text-[var(--color-text-muted)]">Revisando la planilla…</p>}
           {read.message && read.messageTone === "error" && <Callout tone="danger" role="alert">{read.message}</Callout>}
         </div>
-      </SectionCard>
+      </ImportStep>
       {preview && stage.name === "preview" && (
-        <SectionCard title="3. Revisa y confirma" description={`${stage.file.name} · nada se guarda hasta que confirmes.`}>
+        <ImportStep title="3. Revisa y confirma" hint={`${stage.file.name} · nada se guarda hasta que confirmes.`}>
           <ImportSummaryLine summary={preview.summary} written={false} />
           {preview.summary.newWorksites.length > 0 && (
             <Callout tone="warning" className="mt-3" title={plural(preview.summary.newWorksites.length, "faena de la planilla no existe", "faenas de la planilla no existen")}>
@@ -143,8 +160,9 @@ export function EquipmentImportPanel() {
             </Button>
             <Button variant="secondary" onClick={() => setStage({ name: "choose" })} disabled={commit.pending}>Elegir otro archivo</Button>
           </div>
-        </SectionCard>
+        </ImportStep>
       )}
+      </SectionCard>
     </div>
   )
 }

@@ -107,10 +107,10 @@ describe("EquipmentTable", () => {
     expect(within(row).getByText("Camión · PL-1")).toBeDefined()
   })
 
-  it("la columna de la pauta se llama «Mantención» (no «Estado») y «Estimación GPS» explica de dónde sale", () => {
+  it("la columna de la pauta se llama «Estado de mantención» (el mismo rótulo que el filtro y el Excel) y «Estimación GPS» explica de dónde sale", () => {
     render(<EquipmentTable rows={[equipmentRow(1)]} canManage filtered={false} />)
-    expect(screen.getByRole("columnheader", { name: /Mantención/ })).toBeDefined()
-    expect(screen.queryByRole("columnheader", { name: /^Estado/ })).toBeNull()
+    expect(screen.getByRole("columnheader", { name: "Estado de mantención" })).toBeDefined()
+    expect(screen.queryByRole("columnheader", { name: /^Estado$/ })).toBeNull()
     expect(screen.getByRole("columnheader", { name: "Estimación GPS" })).toBeDefined()
   })
 
@@ -351,7 +351,8 @@ describe("EquipmentPlanForm («Editar mantención», crítica 2026-11-15, paso 4
     expect(screen.getByRole("radio", { name: "Activo" })).toBeDefined()
     for (const label of ["Código interno", "Patente", "Modelo", "Año"]) expect(screen.queryByLabelText(new RegExp(`^${label}`))).toBeNull()
     for (const label of ["Tipo de equipo", "Marca", "Faena"]) expect(screen.queryByRole("combobox", { name: new RegExp(`^${label}`) })).toBeNull()
-    expect(screen.getByText(/se cambian en «Editar vehículo»/)).toBeDefined()
+    // El formulario ya no repite el «se cambia en Editar vehículo»: esa acción vive en «Más acciones» de la ficha.
+    expect(screen.queryByText(/se cambian en «Editar vehículo»/)).toBeNull()
     expect(screen.getByText(/Sólo aparecen pautas en kilómetros/)).toBeDefined()
   })
 
@@ -374,3 +375,64 @@ describe("EquipmentPlanForm («Editar mantención», crítica 2026-11-15, paso 4
     for (const key of ["code", "plate", "equipmentTypeId", "brandId", "worksiteId", "model", "year"]) expect(sent).not.toHaveProperty(key)
   })
 })
+
+describe("EquipmentPlanForm: baja, descarte y foco (UI-FIC-1, UI-FIC-5, UI-PAU-6)", () => {
+  const PLAN = { scheduleId: "s-km", initialReading: "90.000", initialReadingDate: "2026-09-01", retired: false, retiredReason: "" }
+  const renderForm = (onCancel = vi.fn()) => {
+    const action = vi.fn(async () => ({ ok: false }) as { ok: boolean })
+    render(<EquipmentPlanForm action={action} vehicleId="veh-9" code="KA-115" unit="km" schedules={CATALOGS.schedules} initial={PLAN} readingLocked={false} onCancel={onCancel} onSaved={vi.fn()} />)
+    return { action, onCancel }
+  }
+
+  it("al abrirse, el foco va al formulario (no se queda en la cabecera)", () => {
+    renderForm()
+    expect(document.activeElement).toBe(screen.getByRole("form", { name: "Editar plan de mantención" }))
+  })
+
+  it("dar de baja pide confirmación con el código y el motivo a la vista, y no guarda hasta confirmar", async () => {
+    const { action } = renderForm()
+    fireEvent.click(screen.getByRole("radio", { name: "Dado de baja" }))
+    fireEvent.change(screen.getByLabelText(/^Motivo de la baja/), { target: { value: "Pasa a Operaciones" } })
+    fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }))
+    expect(screen.getByText("¿Dar de baja KA-115?")).toBeDefined()
+    expect(screen.getByText(/deja inactivo|queda inactivo en toda la plataforma/)).toBeDefined()
+    // El motivo va dentro del diálogo; el textarea también lo lleva como texto, por eso se busca dentro del diálogo.
+    expect(within(screen.getByRole("dialog")).getByText("Pasa a Operaciones")).toBeDefined()
+    expect(action).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Dar de baja" }))
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(1))
+  })
+
+  it("cancelar con cambios sin guardar pide confirmación y dice cuántos se pierden", () => {
+    const onCancel = vi.fn()
+    renderForm(onCancel)
+    fireEvent.change(screen.getByLabelText(/^Lectura inicial/), { target: { value: "91.000" } })
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(screen.getByText("¿Descartar los cambios?")).toBeDefined()
+    expect(screen.getByText("Se pierden 1 cambio sin guardar.")).toBeDefined()
+    fireEvent.click(screen.getByRole("button", { name: "Descartar" }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+
+  it("cancelar sin cambios cierra de inmediato", () => {
+    const onCancel = vi.fn()
+    renderForm(onCancel)
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText("¿Descartar los cambios?")).toBeNull()
+  })
+})
+
+describe("Importar equipos: una sola tarjeta con los tres pasos (UI-EQ-9)", () => {
+  it("la importación es una tarjeta con sus pasos en línea, no tres tarjetas; el paso 3 sólo aparece con una vista previa", async () => {
+    const { EquipmentImportPanel } = await import("@/components/mantencion/jefatura/equipos/equipment-import-panel")
+    render(<EquipmentImportPanel />)
+    expect(screen.getByRole("heading", { level: 2, name: "Importar equipos" })).toBeDefined()
+    expect(screen.getByRole("heading", { level: 3, name: "1. Descarga la plantilla" })).toBeDefined()
+    expect(screen.getByRole("heading", { level: 3, name: "2. Sube la planilla" })).toBeDefined()
+    expect(screen.queryByRole("heading", { name: "3. Revisa y confirma" })).toBeNull()
+    expect(screen.getAllByRole("heading", { level: 2 }).filter((heading) => heading.textContent?.startsWith("1. ") || heading.textContent?.startsWith("2. "))).toHaveLength(0)
+  })
+})
+

@@ -260,3 +260,35 @@ describe("un UPDATE directo de la faena", () => {
     expect(await vehicle("veh-misma-faena")).toMatchObject({ worksiteId: WS.arauco })
   })
 })
+
+describe("«Incorporar desde la flota»: una marca nueva se crea sólo si la fila pasa (UI-EQ-10)", () => {
+  it("una fila que falla después de resolver la marca nueva no la deja en el catálogo; la fila buena sí la crea y el equipo nace con ella", async () => {
+    const { incorporateFleetVehicles } = await import("@/lib/services/mantencion/fleet-incorporation")
+    await testDb.insert(schema.fuelVehicles).values({ id: "veh-marca-nueva", plate: "HJKP90", code: "KA-330", type: "test-camion", equipmentTypeId: T, worksiteId: WS.arauco, isActive: true })
+    const actorScope = { userId: actor.userId, email: actor.email, scope: "all" as const }
+    const row = (unit: string) => ({ vehicleId: "veh-marca-nueva", brandId: "", newBrandName: "Marca Nueva Incorporada", scheduleId: null, initialReading: null, initialReadingDate: null, unit })
+    const brandRows = () => testDb.select().from(schema.mantBrands).where(eq(schema.mantBrands.name, "Marca Nueva Incorporada"))
+
+    // Una unidad que no existe hace fallar la fila después de haber resuelto la marca nueva: no se escribe nada.
+    const failed = await incorporateFleetVehicles(actorScope, [row("zz")])
+    expect(failed.incorporated).toBe(0)
+    expect(failed.rows[0]?.ok).toBe(false)
+    expect(await brandRows()).toHaveLength(0)
+    expect(await profile("veh-marca-nueva")).toBeUndefined()
+    // Y tampoco queda rastro de una marca que no se creó.
+    expect(await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityCode, "Marca Nueva Incorporada"))).toHaveLength(0)
+
+    // La misma fila con una unidad válida sí la incorpora: la marca se crea y el equipo nace con su id.
+    const done = await incorporateFleetVehicles(actorScope, [row("km")])
+    expect(done.rows[0]?.messages).toEqual([])
+    expect(done.incorporated).toBe(1)
+    const [brand] = await brandRows()
+    expect(brand).toBeDefined()
+    expect((await profile("veh-marca-nueva"))?.brandId).toBe(brand!.id)
+    // La creación de la marca queda en la bitácora, con quien la hizo y el id real (UI-EQ-10 + revisión).
+    const audit = await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityCode, "Marca Nueva Incorporada"))
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({ action: "create", entityType: "mant_brand", entityId: brand!.id, userId: actor.userId })
+  })
+})
+

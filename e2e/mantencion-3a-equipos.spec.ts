@@ -1,7 +1,17 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 import ExcelJS from "exceljs"
 import { expectPageTitle, selectRadixById } from "./helpers"
 import { chileDay, dayMonthYear, asJefe, trackConsole, withSql, fichaValue, idFromPath, fillEquipmentForm, importWorkbook } from "./mantencion-3-helpers"
+
+/** «Más acciones» de la ficha: en «Más acciones» van «Editar plan», «Editar vehículo», «Propietario» y «Exportar Excel» (UI-FIC-7). La cabecera existe dos veces: se usa la visible. */
+async function openFichaMore(page: Page) {
+  await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
+}
+
+/** «Más filtros de equipos» de la lista (UI-EQ-3): «En taller» y «Mostrar dados de baja» viven ahí. */
+async function openEquipmentMoreFilters(page: Page) {
+  await page.getByRole("button", { name: /^Más filtros/ }).click()
+}
 
 /**
  * §16 E2E 6 · Jefatura de mantención: equipos (sigue en `mantencion-3b-pautas.spec.ts`).
@@ -162,13 +172,15 @@ test.describe("E2E 6 · Equipos", () => {
     await asJefe(page)
     await page.goto(`/mantencion/equipos/${ids.eq1}`)
     // «Editar plan de mantención» ya no trae la identidad: sólo pauta, lectura inicial y baja (paso 4b).
-    await page.getByRole("button", { name: "Editar plan de mantención", exact: true }).click()
+    await openFichaMore(page)
+    await page.getByRole("menuitem", { name: "Editar plan de mantención", exact: true }).click()
     const plan = page.getByRole("form", { name: "Editar plan de mantención" })
     await expect(plan.getByRole("combobox", { name: /^Pauta de mantención/ })).toBeVisible()
     await expect(plan.getByRole("textbox", { name: "Modelo", exact: true })).toHaveCount(0)
     await plan.getByRole("button", { name: "Cancelar", exact: true }).click()
 
-    await page.getByRole("button", { name: "Editar vehículo", exact: true }).click()
+    await openFichaMore(page)
+    await page.getByRole("menuitem", { name: "Editar vehículo", exact: true }).click()
     const sheet = page.getByRole("dialog", { name: "Editar vehículo" })
     await expect(sheet.getByText(/Está en Mantención/)).toBeVisible()
     // La marca es la de la lista de Mantención, no un texto libre.
@@ -262,7 +274,8 @@ test.describe("E2E 6 · Equipos", () => {
     const errors = trackConsole(page)
     await asJefe(page)
     await page.goto(`/mantencion/equipos/${ids.im1}`)
-    await page.getByRole("button", { name: "Editar plan de mantención", exact: true }).click()
+    await openFichaMore(page)
+    await page.getByRole("menuitem", { name: "Editar plan de mantención", exact: true }).click()
     await page.getByRole("radio", { name: "Dado de baja", exact: true }).check()
     // Sin motivo no se da de baja.
     await page.getByRole("button", { name: "Guardar cambios", exact: true }).click()
@@ -276,20 +289,26 @@ test.describe("E2E 6 · Equipos", () => {
     await page.goto("/mantencion/equipos")
     await page.getByRole("searchbox", { name: "Filtrar en esta página", exact: true }).fill("qa-im1")
     await expect(page.getByRole("link", { name: "QA-IM1", exact: true })).toHaveCount(0)
+    await openEquipmentMoreFilters(page)
     await page.getByLabel("Mostrar dados de baja", { exact: true }).check()
+    // La hoja de filtros tapa la lista mientras está abierta: se cierra antes de mirar las filas.
+    await page.keyboard.press("Escape")
     await expect(page).toHaveURL(/bajas=1/)
     await expect(page.getByRole("row").filter({ hasText: "QA-IM1" })).toContainText("Dado de baja")
 
     // «En taller» tiene su casilla junto a «Mostrar dados de baja» (antes sólo llegaba desde la cifra del Panel) y viaja en la URL.
+    await openEquipmentMoreFilters(page)
     await page.getByLabel("En taller", { exact: true }).check()
     await expect(page).toHaveURL(/taller=1/)
     await expect(page).toHaveURL(/bajas=1/)
     await page.getByLabel("En taller", { exact: true }).uncheck()
+    await page.keyboard.press("Escape")
     await expect(page).not.toHaveURL(/taller=1/)
 
     // Reactivar lo devuelve a la lista normal.
     await page.goto(`/mantencion/equipos/${ids.im1}`)
-    await page.getByRole("button", { name: "Editar plan de mantención", exact: true }).click()
+    await openFichaMore(page)
+    await page.getByRole("menuitem", { name: "Editar plan de mantención", exact: true }).click()
     await page.getByRole("radio", { name: "Activo", exact: true }).check()
     await page.getByRole("button", { name: "Guardar cambios", exact: true }).click()
     await expect(fichaValue(page, "Estado")).toHaveText("Activo")

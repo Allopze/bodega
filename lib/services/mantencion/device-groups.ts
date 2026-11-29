@@ -31,6 +31,8 @@ export interface DevicePersonGroup {
   userId: string
   userName: string
   userEmail: string
+  /** Faenas de la persona que quien mira alcanza, para decir de qué faena es cada teléfono. Vacío si no hay ninguna. */
+  worksiteNames: string[]
   /** Credenciales vigentes: lo que la persona tiene conectado hoy. Las usadas hace menos primero. */
   active: DeviceView[]
   /** Vencidas y revocadas, la más reciente primero. */
@@ -111,7 +113,7 @@ export function groupDevicesByPerson(rows: readonly DeviceCredentialRow[], now: 
       .filter((row) => row.status !== "vigente")
       .sort((a, b) => time(b.createdAt) - time(a.createdAt))
     return {
-      group: { userId: first.userId, userName: first.userName, userEmail: first.userEmail, active: active.map((row) => toView(row, now)), past: past.map((row) => toView(row, now)) },
+      group: { userId: first.userId, userName: first.userName, userEmail: first.userEmail, worksiteNames: first.worksiteNames ?? [], active: active.map((row) => toView(row, now)), past: past.map((row) => toView(row, now)) },
       lastActivity: active.length ? Math.max(...active.map((row) => Math.max(time(row.lastUsedAt), time(row.createdAt)))) : 0,
     }
   })

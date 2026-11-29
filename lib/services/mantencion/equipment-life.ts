@@ -229,12 +229,18 @@ export interface LifeWorkOrderRow {
   workshopExitAt: string | null
   /** Días en taller (ingreso → salida, o hasta hoy si sigue allí); `null` si aún no ingresa. */
   daysInWorkshop: number | null
+  /** Lectura de ingreso a taller que escribió la OT (km y horas, la que tenga). `null` si no se anotó. */
+  entryOdometer: number | null
+  entryHourmeter: number | null
 }
 
 export interface LifeWorkOrders {
   rows: LifeWorkOrderRow[]
   /** Cuántas OT (no anuladas) tiene el equipo dentro del alcance de quien mira. */
   total: number
+  /** De esas, cuántas siguen abiertas (no cerradas) y cuántas están cerradas: lo que abren «Ver abiertas» y «Ver cerradas». */
+  openTotal: number
+  closedTotal: number
 }
 
 /**
@@ -305,22 +311,30 @@ export async function loadEquipmentWorkOrders(vehicleId: string, viewer: MantVie
     scope,
   )
   const limit = opts.limit ?? 10
+  const openStatuses = sql.join(OT_OPEN_STATUSES.map((status) => sql`${status}`), sql`, `)
   const [rows, [count]] = await Promise.all([
     db.select({
       id: mantWorkOrders.id, folio: mantWorkOrders.folio, status: mantWorkOrders.status, repair: mantWorkOrders.repair,
       maintenance: mantWorkOrders.maintenance, requestDate: mantWorkOrders.requestDate,
       workshopEntryAt: mantWorkOrders.workshopEntryAt, workshopExitAt: mantWorkOrders.workshopExitAt,
+      entryOdometer: mantWorkOrders.entryOdometer, entryHourmeter: mantWorkOrders.entryHourmeter,
     })
       .from(mantWorkOrders)
       .where(where)
       .orderBy(desc(mantWorkOrders.createdAt), asc(mantWorkOrders.id))
       .limit(limit),
-    db.select({ total: sql<number>`count(*)::int` }).from(mantWorkOrders).where(where),
+    db.select({
+      total: sql<number>`count(*)::int`,
+      open: sql<number>`(count(*) filter (where ${mantWorkOrders.status} in (${openStatuses})))::int`,
+      closed: sql<number>`(count(*) filter (where ${mantWorkOrders.status} = 'cerrada'))::int`,
+    }).from(mantWorkOrders).where(where),
   ])
   const today = todayInChile()
   const events = await loadWorkshopEvents(rows.map((row) => row.id))
   return {
     total: count?.total ?? rows.length,
+    openTotal: count?.open ?? 0,
+    closedTotal: count?.closed ?? 0,
     rows: rows.map((row) => ({
       ...row,
       status: row.status as OtStatus,

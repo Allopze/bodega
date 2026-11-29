@@ -4,7 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { CaretRight, Plus } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { plural } from "@/lib/mantencion/format"
 
 const OPTION_CLASS = "flex w-full items-center gap-3 rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface) p-4 text-left"
@@ -77,7 +77,6 @@ export function AddEquipmentButton({ pendingFleet }: { pendingFleet: number }) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>¿Cómo quieres agregar equipos?</DialogTitle>
-            <DialogDescription>Elige una vía.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
             {ordered.map((option) => option.disabledReason ? (

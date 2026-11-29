@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { toast } from "@/lib/toast"
-import { unitName } from "@/lib/mantencion/format"
+import { UNIT_OPTIONS, unitName } from "@/lib/mantencion/format"
 import type { MantUnit } from "@/lib/mantencion/types"
 import type { ActionState } from "@/lib/validation/operations"
 import type { FleetCalceLookup, FleetCalceMatch } from "@/lib/services/mantencion/equipment"
@@ -222,7 +222,6 @@ export function EquipmentForm({
   return (
     <form action={formAction} noValidate className="rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5 md:p-6">
       {!state.ok && state.message && !hasFieldErrors(state) && <Callout tone="danger" role="alert" className="mb-4">{state.message}</Callout>}
-      <p className="mb-4 text-sub">Los campos con * son obligatorios.</p>
       {calce && calce.kind !== "none" && <div className="mb-4"><FleetCalceNotice calce={calce} onUseOtherCode={useOtherCode} /></div>}
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Código interno" required htmlFor="eq-code" error={error("code")}>
@@ -303,7 +302,7 @@ export function EquipmentForm({
           <OptionSelect
             id="eq-unit" name="unit" className={SELECT} placeholder="Elige la unidad…" disabled={!type} value={unit ?? ""} error={!!error("unit")}
             onValueChange={(v) => set("unit", v)}
-            options={[{ value: "km", label: "Kilómetros" }, { value: "h", label: "Horas" }]}
+            options={UNIT_OPTIONS}
           />
         </Field>
         <EquipmentPlanFields

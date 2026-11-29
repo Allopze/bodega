@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
-import { executorText, formatHours, formatNumber, formatReading, plural, recordKindText } from "@/lib/mantencion/format"
+import { executorText, formatHours, formatNumber, formatReading, plural, recordKindText, workshopDaysText } from "@/lib/mantencion/format"
 import type { LifeRow, LifeTotals, LifeWorkOrders } from "@/lib/services/mantencion/equipment-life"
 import type { EquipmentTimeline } from "@/lib/services/mantencion/maintenance-work"
 import { formatDate, formatDateTime, formatQty } from "@/lib/utils"
@@ -38,12 +38,12 @@ export interface EquipmentLifeData {
 
 export const LIFE_PAGE_SIZE = 20
 
-/** «12 mantenciones · 3 correctivas · 40 h de taller». Sólo cuentan las vigentes: una anulada no ocurrió. */
+/** «12 mantenciones · 3 correctivas · 40 h hombre». Sólo cuentan las vigentes: una anulada no ocurrió. Son horas hombre, no días de taller (UI-FIC-11). */
 function totalsText(totals: LifeTotals): string {
   const parts = [
     plural(totals.active, "mantención vigente", "mantenciones vigentes"),
     plural(totals.activeCorrective, "correctiva", "correctivas"),
-    `${formatHours(totals.activeHours)} de taller`,
+    `${formatHours(totals.activeHours)} hombre`,
   ]
   if (totals.voided > 0) parts.push(`${plural(totals.voided, "anulada", "anuladas")} (no se cuentan)`)
   return parts.join(" · ")
@@ -165,9 +165,9 @@ function SignedRecordsSection({ life, code }: { life: EquipmentLifeData; code: s
   )
 }
 
+/** «Mismo día» si ya salió; «Desde hoy» sólo si sigue en taller (UI-FIC-4). */
 function stayText(row: LifeWorkOrders["rows"][number]): string {
-  if (row.daysInWorkshop == null) return "—"
-  return row.daysInWorkshop === 0 ? "Desde hoy" : plural(row.daysInWorkshop, "día", "días")
+  return workshopDaysText(row.daysInWorkshop, { exited: row.workshopExitAt !== null })
 }
 
 /**
@@ -184,19 +184,30 @@ function impactText(impact: EquipmentLifeData["workOrderImpact"], workOrderId: s
   return `${value(entry.before)} → ${value(entry.after)} ${impact!.unit}`
 }
 
-function EquipmentWorkOrdersSection({ workOrders, code, impact }: { workOrders: LifeWorkOrders | null; code: string; impact?: EquipmentLifeData["workOrderImpact"] }) {
+function EquipmentWorkOrdersSection({ workOrders, code, vehicleId, impact }: { workOrders: LifeWorkOrders | null; code: string; vehicleId: string; impact?: EquipmentLifeData["workOrderImpact"] }) {
   if (!workOrders) return null
-  const { rows, total } = workOrders
+  const { rows, total, openTotal, closedTotal } = workOrders
+  // Un enlace por pestaña, con el equipo elegido (`equipo=`, el mismo filtro de la lista): abiertas y cerradas no se mezclan (UI-FIC-2).
+  const listHref = (estado: "abiertas" | "cerrada") => `/mantencion/ot?estado=${estado}&equipo=${encodeURIComponent(vehicleId)}`
   // La columna sólo existe si alguna OT cerrada tiene rendimiento que comparar.
   const showImpact = rows.some((row) => impactText(impact, row.id) !== null)
   return (
     <SectionCard
       title="Órdenes de trabajo"
       description={rows.length ? `${plural(total, "orden", "órdenes")} de reparación o mantención en taller` : "Reparaciones y mantenciones pedidas al taller"}
-      action={total > rows.length ? (
-        <Link href={`/mantencion/ot?estado=abiertas&q=${encodeURIComponent(code)}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0">
-          Ver todas en la lista de órdenes
-        </Link>
+      action={openTotal > 0 || closedTotal > 0 ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {openTotal > 0 && (
+            <Link href={listHref("abiertas")} className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0">
+              Ver abiertas ({formatNumber(openTotal)})
+            </Link>
+          )}
+          {closedTotal > 0 && (
+            <Link href={listHref("cerrada")} className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0">
+              Ver cerradas ({formatNumber(closedTotal)})
+            </Link>
+          )}
+        </div>
       ) : undefined}
     >
       {rows.length === 0 ? (
@@ -286,13 +297,13 @@ function EquipmentWorkOrdersSection({ workOrders, code, impact }: { workOrders: 
  * órdenes de trabajo y registros firmados) para quien ve el historial; si no, la lista de lo firmado— y, debajo,
  * las órdenes de trabajo del taller (sólo para quien tiene permiso de OT).
  */
-export function EquipmentLifeSection({ life, code }: { life: EquipmentLifeData; code: string }) {
+export function EquipmentLifeSection({ life, code, vehicleId }: { life: EquipmentLifeData; code: string; vehicleId: string }) {
   return (
     <div className="flex flex-col gap-5">
       {life.timeline
         ? <EquipmentTimelineCard timeline={life.timeline} vehicleId={life.timeline.vehicleId} />
         : <SignedRecordsSection life={life} code={code} />}
-      <EquipmentWorkOrdersSection workOrders={life.workOrders ?? null} code={code} impact={life.workOrderImpact} />
+      <EquipmentWorkOrdersSection workOrders={life.workOrders ?? null} code={code} vehicleId={vehicleId} impact={life.workOrderImpact} />
     </div>
   )
 }

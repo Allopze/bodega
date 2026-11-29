@@ -7,7 +7,6 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { formatReading } from "@/lib/mantencion/format"
-import { PRIOR_PREVENTIVE_LABEL } from "@/lib/mantencion/preventive-origin"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { todayInChile } from "@/lib/utils"
 
@@ -58,7 +57,7 @@ export function EquipmentPriorPreventiveFields({
       <legend className="mb-1 pr-2 text-sm font-semibold">Preventiva anterior a la plataforma (declarada)</legend>
       <input type="hidden" name="priorPreventiveForm" value="1" />
       <p className="mb-4 text-sub">
-        Es una declaración, no un registro firmado: se muestra siempre como «{PRIOR_PREVENTIVE_LABEL}», con su respaldo. Déjala vacía si no hay ninguna que declarar; si la completas, van los cuatro datos.
+        Es una declaración, no un registro firmado. Déjala vacía si no hay ninguna que declarar.
       </p>
       {!hasSchedule && (
         <Callout tone="warning" className="mb-4">

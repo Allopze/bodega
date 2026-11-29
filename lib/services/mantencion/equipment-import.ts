@@ -4,6 +4,7 @@ import { db, type Tx } from "@/db"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { cleanName, findByNameKey, nameKey, normalizeCode, normalizePlate, parseLocaleNumber } from "@/lib/mantencion/normalize"
+import type { MantUnit } from "@/lib/mantencion/types"
 import { EXCEL_DATE_FORMAT } from "@/lib/reports/excel-dates"
 import { xlsxToBase64 } from "@/lib/reports/export-module/excel-builder"
 import type { MantActionResult } from "./result"
@@ -120,6 +121,8 @@ export interface ImportRowResult {
   messages: string[]
   /** Avisos que no impiden importar la fila (p. ej. una lectura inicial que se conserva). */
   notices?: string[]
+  /** Unidad con que quedará el equipo (km u horas) cuando la fila es válida; vacío en las filas que no se importan. */
+  unit?: MantUnit | null
 }
 
 export interface ImportSummary {
@@ -388,7 +391,7 @@ async function planImport(client: Pick<Tx, "select">, rows: RawImportRow[], cont
       }
       plan.push({
         kind: incorporate ? "incorporate" : "create", resolved: value, incorporate,
-        result: { row: raw.row, code, kind: incorporate ? "incorporate" : "create", label, messages: [], notices },
+        result: { row: raw.row, code, kind: incorporate ? "incorporate" : "create", label, messages: [], notices, unit: value.unit },
       })
       continue
     }
@@ -396,11 +399,11 @@ async function planImport(client: Pick<Tx, "select">, rows: RawImportRow[], cont
     if (identity) Object.assign(identity, { code: value.code, plate: value.plate })
     const entries = Object.entries(changes)
     if (entries.length === 0) {
-      plan.push({ kind: "unchanged", result: { row: raw.row, code, kind: "unchanged", label, messages: [], notices } })
+      plan.push({ kind: "unchanged", result: { row: raw.row, code, kind: "unchanged", label, messages: [], notices, unit: value.unit } })
     } else {
       plan.push({
         kind: "update", resolved: value, current,
-        result: { row: raw.row, code, kind: "update", label, messages: entries.map(([field, change]) => summarizeChanges({ [field]: change })), notices },
+        result: { row: raw.row, code, kind: "update", label, messages: entries.map(([field, change]) => summarizeChanges({ [field]: change })), notices, unit: value.unit },
       })
     }
   }

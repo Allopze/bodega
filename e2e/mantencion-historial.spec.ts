@@ -219,9 +219,11 @@ test("la hoja de vida del equipo muestra su línea de tiempo y lleva al historia
   await expect(page.getByText(/aún no tiene mantenciones/)).toHaveCount(0)
   // «Exportar Excel» baja lo mismo que muestra la tarjeta. El camión X1 no tiene nada firmado: antes respondía
   // «Este equipo todavía no tiene mantenciones que puedas exportar».
+  // «Exportar Excel» está en «Más acciones» de la ficha (UI-FIC-7): se abre el menú y se elige el ítem.
+  await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 30_000 }),
-    page.getByRole("button", { name: "Exportar Excel del historial de mantenciones", exact: true }).filter({ visible: true }).click(),
+    page.getByRole("menuitem", { name: "Exportar Excel", exact: true }).click(),
   ])
   expect(download.suggestedFilename()).toMatch(new RegExp(`^historial-${EX.bulk.code}-\\d{4}-\\d{2}-\\d{2}\\.xlsx$`))
   const book = await readBook(download)

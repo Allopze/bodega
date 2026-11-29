@@ -24,8 +24,13 @@ function renderFilters(query = "") {
   return render(<EquipmentFilters options={OPTIONS} canViewGps />)
 }
 
-const taller = () => screen.getByRole("checkbox", { name: "En taller" }) as HTMLInputElement
-const bajas = () => screen.getByRole("checkbox", { name: "Mostrar dados de baja" }) as HTMLInputElement
+/** «En taller» y «Mostrar dados de baja» van en «Más filtros de equipos» (UI-EQ-3): se abre la hoja antes de buscarlas. */
+function openMoreFilters() {
+  const trigger = screen.queryByRole("button", { name: /^Más filtros/ })
+  if (trigger) fireEvent.click(trigger)
+}
+const taller = () => { openMoreFilters(); return screen.getByRole("checkbox", { name: "En taller" }) as HTMLInputElement }
+const bajas = () => { openMoreFilters(); return screen.getByRole("checkbox", { name: "Mostrar dados de baja" }) as HTMLInputElement }
 
 beforeEach(() => {
   nav.params = new URLSearchParams()
@@ -64,8 +69,9 @@ describe("«En taller» como filtro de Equipos", () => {
 
   it("con `?taller=1` (por ejemplo desde la cifra del Panel) llega marcada y con su chip; desmarcarla quita el parámetro", () => {
     renderFilters("taller=1")
-    expect(taller().checked).toBe(true)
+    // El chip va en la barra, fuera de la hoja: se mira antes de abrir «Más filtros de equipos» (que lo oculta).
     expect(screen.getByRole("button", { name: /Eliminar filtro Situación/ })).toBeTruthy()
+    expect(taller().checked).toBe(true)
     fireEvent.click(taller())
     expect(nav.replace).toHaveBeenCalledWith("/mantencion/equipos", { scroll: false })
     expect(taller().checked).toBe(false)

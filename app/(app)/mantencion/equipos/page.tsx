@@ -66,11 +66,17 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
   if (filters.inWorkshop) filterLabels.situacion = "En taller"
 
   const canManage = can(session, "mant:equipment:manage")
-  // Vehículos de la flota sin ficha de mantención: se incorporan sin volver a escribirlos.
-  const pendingFleet = canManage ? (await listIncorporationCandidates(equipmentScope(viewer))).length : 0
+  // Vehículos de la flota sin ficha de mantención: se incorporan sin volver a escribirlos. Los que tienen un bloqueo
+  // (sin código o con patente no válida) no pueden incorporarse hasta arreglarlos en Flota: se cuentan aparte (UI-EQ-5).
+  const candidates = canManage ? await listIncorporationCandidates(equipmentScope(viewer)) : []
+  const pendingFleet = candidates.filter((item) => !item.blocker).length
+  const blockedFleet = candidates.length - pendingFleet
+  const withoutReadings = fleet.filter((row) => !row.retired && row.status.state === "sin_lecturas").length
   const showNoSchedule = withoutSchedule > 0 && filters.scheduleId !== NO_SCHEDULE
   // Con la lista vacía, «Incorporar los N vehículos de la flota» ya es el llamado del estado vacío: dos iguales no suman.
   const showPendingFleet = pendingFleet > 0 && !(rows.length === 0 && !hasEquipmentListFilters(filters))
+  const showBlockedFleet = blockedFleet > 0
+  const showWithoutReadings = withoutReadings > 0 && filters.state !== "sin_lecturas"
   const canExport = can(session, "mant:export")
   // La app se reparte por QR. Quien administra los dispositivos lo hace desde «App del mecánico» (ítem del menú, con su
   // propio botón «Instalar app»); la supervisión de faena, que no entra ahí, la reparte desde esta cabecera.
@@ -92,9 +98,9 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
         )}
       />
       <div className="flex flex-col gap-4">
-        {(showNoSchedule || showPendingFleet) && (
-          // Una sola tira con lo que falta completar (antes eran dos avisos que empujaban la lista).
-          <Callout tone={showNoSchedule ? "warning" : "info"} icon={<Info size={16} />} title="Falta completar">
+        {(showNoSchedule || showWithoutReadings || showPendingFleet || showBlockedFleet) && (
+          // Una sola tira con lo que falta completar (antes eran dos avisos que empujaban la lista). El ícono sólo va en el aviso informativo.
+          <Callout tone={showNoSchedule ? "warning" : "info"} icon={showNoSchedule ? undefined : <Info size={16} />} title="Falta completar">
             <ul className="flex flex-col gap-1">
               {showNoSchedule && (
                 <li>
@@ -102,10 +108,22 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
                   <Link href={`/mantencion/equipos?pauta=${NO_SCHEDULE}`} className="font-semibold underline underline-offset-2">Ver equipos sin pauta</Link>
                 </li>
               )}
+              {showWithoutReadings && (
+                <li>
+                  {plural(withoutReadings, "equipo sin lecturas", "equipos sin lecturas")}. {canManage ? "Falta su lectura inicial: cárgala en su ficha o espera la primera firma." : "Falta la lectura inicial. La carga la jefatura de mantención."}{" "}
+                  <Link href="/mantencion/equipos?estado=sin_lecturas" className="font-semibold underline underline-offset-2">Ver equipos sin lecturas</Link>
+                </li>
+              )}
               {showPendingFleet && (
                 <li>
                   {plural(pendingFleet, "vehículo de la flota aún no está", "vehículos de la flota aún no están")} en Mantención. Sólo falta su marca y su pauta.{" "}
                   <Link href="/mantencion/equipos/incorporar" className="font-semibold underline underline-offset-2">Incorporar desde la flota</Link>
+                </li>
+              )}
+              {showBlockedFleet && (
+                <li>
+                  {plural(blockedFleet, "vehículo necesita", "vehículos necesitan")} arreglo en Flota (código o patente) antes de incorporarse.{" "}
+                  <Link href="/mantencion/equipos/incorporar" className="font-semibold underline underline-offset-2">Ver cuáles</Link>
                 </li>
               )}
             </ul>

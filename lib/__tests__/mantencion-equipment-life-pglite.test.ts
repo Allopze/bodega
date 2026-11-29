@@ -275,6 +275,7 @@ describe("libro de Excel del historial", () => {
     const headers = [...HISTORY_EXPORT_HEADERS] as string[]
     expect(row.getCell(headers.indexOf("Origen") + 1).value).toBe("Formulario")
     expect(row.getCell(headers.indexOf("Trabajo") + 1).value).toBe("MONTAR Y TENSAR ORUGA")
+    // La lectura del formulario sale con la unidad del equipo (UI-HIS-1, P1f): «13.939 h», no el número crudo.
     expect(row.getCell(headers.indexOf("Lectura") + 1).value).toBe("13.939 h")
   })
 

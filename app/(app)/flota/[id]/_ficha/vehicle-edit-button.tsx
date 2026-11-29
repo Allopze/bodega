@@ -9,12 +9,12 @@ import { VehicleForm } from "@/app/(app)/combustibles/vehiculos/vehicle-form"
 import { loadVehicleEditAction, type VehicleEditPayload } from "./edit-vehicle-action"
 
 /**
- * «Editar vehículo» de la cabecera de la ficha: el formulario del padrón en una hoja lateral,
- * el único lugar donde se edita la identidad del vehículo (crítica 2026-11-15, paso 4b). Pide
- * los datos al abrir; mientras llegan, el botón dice que está abriendo. Al guardar, la acción
- * del padrón refresca las pestañas de la ficha.
+ * El formulario del padrón de un vehículo, con su apertura. El diálogo se devuelve aparte (`dialog`) para que
+ * quien lo abre desde un menú lo dibuje fuera del menú: el menú se desmonta al cerrarse y se llevaría el diálogo.
+ * Pide los datos al abrir; mientras llegan, la acción dice que está abriendo. Al guardar, la acción del padrón
+ * refresca las pestañas de la ficha.
  */
-export function VehicleEditButton({ vehicleId }: { vehicleId: string }) {
+export function useVehicleEditor(vehicleId: string) {
   const [payload, setPayload] = React.useState<VehicleEditPayload | null>(null)
   const [open, setOpen] = React.useState(false)
   const { pending, run } = useOperation()
@@ -22,6 +22,7 @@ export function VehicleEditButton({ vehicleId }: { vehicleId: string }) {
   const [openCount, setOpenCount] = React.useState(0)
 
   function openEditor() {
+    if (pending) return
     run(
       async () => {
         const result = await loadVehicleEditAction(vehicleId)
@@ -36,23 +37,36 @@ export function VehicleEditButton({ vehicleId }: { vehicleId: string }) {
     )
   }
 
+  const dialog = payload ? (
+    <VehicleForm
+      key={openCount}
+      open={open}
+      onClose={() => setOpen(false)}
+      {...payload.catalogs}
+      editVehicle={payload.vehicle}
+      maintenanceBrands={payload.maintenanceBrands}
+      canTransfer={payload.canTransfer}
+    />
+  ) : null
+
+  return { openEditor, pending, dialog }
+}
+
+/**
+ * «Editar vehículo» de la cabecera de la ficha: el formulario del padrón en una hoja lateral,
+ * el único lugar donde se edita la identidad del vehículo (crítica 2026-11-15, paso 4b). Mientras
+ * abre, sigue enfocable (`aria-disabled`, no `disabled`): al perder el foco, el retorno de la hoja
+ * caería en el cuerpo de la página (UI-TRV-17).
+ */
+export function VehicleEditButton({ vehicleId }: { vehicleId: string }) {
+  const editor = useVehicleEditor(vehicleId)
   return (
     <>
-      <Button variant="secondary" size="sm" onClick={openEditor} disabled={pending} aria-busy={pending || undefined}>
+      <Button variant="secondary" size="sm" onClick={editor.openEditor} aria-disabled={editor.pending || undefined} aria-busy={editor.pending || undefined}>
         <PencilSimple size={14} aria-hidden />
-        {pending ? "Abriendo…" : "Editar vehículo"}
+        {editor.pending ? "Abriendo…" : "Editar vehículo"}
       </Button>
-      {payload ? (
-        <VehicleForm
-          key={openCount}
-          open={open}
-          onClose={() => setOpen(false)}
-          {...payload.catalogs}
-          editVehicle={payload.vehicle}
-          maintenanceBrands={payload.maintenanceBrands}
-          canTransfer={payload.canTransfer}
-        />
-      ) : null}
+      {editor.dialog}
     </>
   )
 }

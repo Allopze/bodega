@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto"
 import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { mantDeviceCredentials, users, worksiteUsers } from "@/db/schema"
+import { mantDeviceCredentials, users, worksiteUsers, worksites } from "@/db/schema"
 import { isUniqueViolation } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { getUserRbacById } from "@/lib/auth/rbac"
@@ -38,6 +38,11 @@ export interface DeviceCredentialRow {
   lastUsedAt: string | null
   revokedAt: string | null
   status: DeviceCredentialStatus
+  /**
+   * Faenas de la persona que quien mira puede ver (`listDeviceCredentials` con `actor`): dice de qué faena es
+   * cada teléfono sin mostrar las de otras faenas. Ausente cuando la fila no vino de esa consulta.
+   */
+  worksiteNames?: string[]
 }
 
 export function hashDeviceToken(token: string): string {
@@ -189,6 +194,23 @@ export async function issueDeviceCredential(input: {
 }
 
 /**
+ * Por qué no vale una credencial que `authenticateDeviceToken` ya rechazó. `revoked`: jefatura la desconectó
+ * (`revokedBy` lleva a quien lo hizo). `expired`: venció, o la reemplazó otra emisión del mismo teléfono (entrar de
+ * nuevo). `unknown`: un token que no existe. Sólo elige el aviso que ve el teléfono; no escribe nada.
+ */
+export async function deviceCredentialRejection(token: string): Promise<"revoked" | "expired" | "unknown"> {
+  if (!token || token.length > 200) return "unknown"
+  const [row] = await db
+    .select({ revokedAt: mantDeviceCredentials.revokedAt, revokedBy: mantDeviceCredentials.revokedBy, expiresAt: mantDeviceCredentials.expiresAt })
+    .from(mantDeviceCredentials)
+    .where(eq(mantDeviceCredentials.tokenHash, hashDeviceToken(token)))
+    .limit(1)
+  if (!row) return "unknown"
+  if (row.revokedAt) return row.revokedBy ? "revoked" : "expired"
+  return Date.parse(row.expiresAt) <= Date.now() ? "expired" : "unknown"
+}
+
+/**
  * `null` si el token no existe, venció o fue revocado: el llamador no distingue
  * entre los tres (a la app le toca lo mismo: entrar de nuevo).
  */
@@ -288,10 +310,26 @@ export async function listDeviceCredentials(filter?: {
         : undefined,
     ))
     .orderBy(desc(mantDeviceCredentials.createdAt))
+  // Las faenas de cada persona, sólo las que quien mira alcanza: el dato de «de qué faena es» no abre otras.
+  const userIds = [...new Set(rows.map((row) => row.userId))]
+  const worksiteRows = userIds.length === 0 || (scope && scope.length === 0)
+    ? []
+    : await db
+      .select({ userId: worksiteUsers.userId, name: worksites.name })
+      .from(worksiteUsers)
+      .innerJoin(worksites, eq(worksites.id, worksiteUsers.worksiteId))
+      .where(and(
+        inArray(worksiteUsers.userId, userIds),
+        scope ? inArray(worksiteUsers.worksiteId, scope) : undefined,
+      ))
+      .orderBy(worksites.name)
+  const namesByUser = new Map<string, string[]>()
+  for (const row of worksiteRows) namesByUser.set(row.userId, [...(namesByUser.get(row.userId) ?? []), row.name])
   const now = Date.now()
   return rows.map((row) => ({
     ...row,
     status: row.revokedAt ? "revocada" : Date.parse(row.expiresAt) <= now ? "vencida" : "vigente",
+    worksiteNames: namesByUser.get(row.userId) ?? [],
   }))
 }
 

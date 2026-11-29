@@ -55,6 +55,15 @@ const view = (overrides: Partial<EquipmentDetailData> = {}) => (
 
 afterEach(cleanup)
 
+/** «Más acciones» (Radix abre con pointerdown): los ítems de la cabecera de la ficha van ahí, no como botones sueltos (UI-FIC-7). */
+function openMore() {
+  fireEvent.pointerDown(screen.getByRole("button", { name: /^Más acciones/ }), { button: 0, ctrlKey: false })
+}
+function chooseMore(name: string) {
+  openMore()
+  fireEvent.click(screen.getByRole("menuitem", { name }))
+}
+
 describe("UI-EQ-1: la ficha avisa cuando el alta incorporó un vehículo que ya estaba en la flota", () => {
   afterEach(() => {
     nav.params = new URLSearchParams()
@@ -166,12 +175,15 @@ describe("ficha del equipo: crear una orden de trabajo y el enlace a Flota", () 
     render(
       <EquipmentDetailView
         data={data()} edit={edit} canSeeSchedules={false} canExport={false} justCreated={false} header={HEADER}
-        fichaActions={<button type="button">Editar vehículo</button>}
+        vehicleEdit={{ vehicleId: "v1" }}
       />,
     )
     expect(screen.queryByRole("button", { name: "Editar ficha" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Editar vehículo" })).toBeDefined()
-    fireEvent.click(screen.getByRole("button", { name: "Editar plan de mantención" }))
+    // «Editar vehículo» y «Editar plan» van en «Más acciones»: la cabecera no tiene botones de edición sueltos.
+    expect(screen.queryByRole("button", { name: "Editar vehículo" })).toBeNull()
+    openMore()
+    expect(screen.getByRole("menuitem", { name: "Editar vehículo" })).toBeDefined()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Editar plan de mantención" }))
     const form = screen.getByRole("form", { name: "Editar plan de mantención" })
     expect(within(form).getByRole("combobox", { name: /^Pauta de mantención/ })).toBeDefined()
     expect(within(form).queryByLabelText(/^Código interno/)).toBeNull()
@@ -222,7 +234,7 @@ describe("ficha del equipo: preventiva declarada, anterior a la plataforma", () 
       expectedUpdatedAt: "2026-11-20T15:00:00.123456+00:00",
     }
     render(<EquipmentDetailView data={data({ priorPreventive: prior })} edit={edit} canSeeSchedules={false} canExport={false} justCreated={false} header={HEADER} />)
-    fireEvent.click(screen.getByRole("button", { name: "Editar plan de mantención" }))
+    chooseMore("Editar plan de mantención")
     const form = screen.getByRole("form", { name: "Editar plan de mantención" })
     expect(within(form).getByText("Preventiva anterior a la plataforma (declarada)")).toBeDefined()
     expect(within(form).getByText(/no un registro firmado/)).toBeDefined()
@@ -241,7 +253,7 @@ describe("ficha del equipo: preventiva declarada, anterior a la plataforma", () 
       initial: { scheduleId: "", initialReading: "", initialReadingDate: "", retired: false, retiredReason: "" },
     }
     render(<EquipmentDetailView data={data({ schedule: null })} edit={edit} canSeeSchedules={false} canExport={false} justCreated={false} header={HEADER} />)
-    fireEvent.click(screen.getByRole("button", { name: "Editar plan de mantención" }))
+    chooseMore("Editar plan de mantención")
     const form = screen.getByRole("form", { name: "Editar plan de mantención" })
     expect(within(form).getByText(/no tiene pauta: asígnale una/)).toBeDefined()
     expect(within(form).getByRole("combobox", { name: /^Servicio de la pauta/ }).hasAttribute("disabled")).toBe(true)
@@ -249,12 +261,14 @@ describe("ficha del equipo: preventiva declarada, anterior a la plataforma", () 
 })
 
 describe("ficha del equipo: exportar", () => {
-  it("con `mant:export` la cabecera ofrece «Exportar Excel» (rótulo de la plataforma) con un nombre accesible que dice qué baja", () => {
+  it("con `mant:export` «Más acciones» ofrece «Exportar Excel» (rótulo de la plataforma), y la cabecera no lo muestra suelto", () => {
     render(<EquipmentDetailView data={data()} edit={null} canSeeSchedules={false} canExport justCreated={false} header={HEADER} />)
-    const button = screen.getByRole("button", { name: "Exportar Excel del historial de mantenciones" })
-    expect(button.textContent).toContain("Exportar Excel")
+    expect(screen.queryByRole("button", { name: /Exportar Excel/ })).toBeNull()
+    openMore()
+    const item = screen.getByRole("menuitem", { name: "Exportar Excel" })
+    expect(item.textContent).toContain("Exportar Excel")
     // El rótulo viejo ya no existe: el nombre accesible empieza por el visible (WCAG 2.5.3).
-    expect(screen.queryByRole("button", { name: "Exportar historial" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Exportar historial" })).toBeNull()
   })
 
   it("sin `mant:export` no hay botón: el servidor lo vuelve a exigir, pero no se ofrece", () => {
@@ -307,7 +321,7 @@ describe("ficha del equipo: «Notas de pedido y repuestos usados»", () => {
     }
     render(<EquipmentDetailView data={data({ parts })} edit={edit} canSeeSchedules={false} canExport={false} justCreated={false} header={HEADER} />)
     expect(screen.getByRole("heading", { name: "Notas de pedido y repuestos usados" })).toBeDefined()
-    fireEvent.click(screen.getByRole("button", { name: "Editar plan de mantención" }))
+    chooseMore("Editar plan de mantención")
     expect(screen.queryByRole("heading", { name: "Notas de pedido y repuestos usados" })).toBeNull()
   })
 })

@@ -1,9 +1,10 @@
 import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { SectionCard } from "@/components/mantencion/jefatura/shared/section-card"
 import { ACTION_TYPE_LABELS } from "@/lib/mantencion/action-type"
-import { formatHours, plural } from "@/lib/mantencion/format"
+import { formatHours, formatNumber, plural } from "@/lib/mantencion/format"
 import { ACTION_TYPE_COLORS, HISTORY_SOURCE_LABELS, historyHref, parseHistoryParams } from "@/lib/mantencion/history-view"
 import type { EquipmentTimeline, MaintenanceHistoryRow } from "@/lib/services/mantencion/maintenance-work"
 import { formatDate, todayInChile } from "@/lib/utils"
@@ -12,6 +13,17 @@ import { responsibleText, workshopText as sharedWorkshopText } from "./history-f
 
 /** Trabajos que caben en la hoja de vida del equipo; el resto se ve en el Historial de mantenciones. */
 export const EQUIPMENT_TIMELINE_LIMIT = 10
+
+/**
+ * Primer y último día (`YYYY-MM-DD`) del mes que queda `offset` meses antes del mes de `today` (`-1`: el mes pasado).
+ * Se arma con fechas UTC ya normalizadas: `today` es el día de Chile, no se le pregunta nada a UTC.
+ */
+function monthSpan(today: string, offset: number): { from: string; to: string } {
+  const [year, month] = today.split("-").map(Number) as [number, number]
+  const from = new Date(Date.UTC(year, month - 1 + offset, 1))
+  const to = new Date(Date.UTC(year, month + offset, 0))
+  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }
+}
 
 /** Primera línea con texto del trabajo; «Sin descripción» si el trabajo no la informa. */
 function firstLine(description: string): string {
@@ -38,7 +50,8 @@ function executorText(row: MaintenanceHistoryRow): string | null {
 /** Los datos del trabajo que el equipo trae; sólo los que existen. */
 function metaItems(row: MaintenanceHistoryRow): string[] {
   const items = [
-    row.detail.reading ? `Lectura ${row.detail.reading}` : null,
+    // Un formulario sin unidad se dice tal cual, para que no parezca una lectura en km o en horas (UI-HIS-1).
+    row.detail.reading ? `Lectura ${row.detail.reading}${row.detail.readingWithoutUnit ? " (sin unidad)" : ""}` : null,
     workshopText(row),
     row.laborHours !== null ? `${formatHours(row.laborHours)} hombre` : null,
     executorText(row),
@@ -107,23 +120,47 @@ function TimelineItem({ row }: { row: MaintenanceHistoryRow }) {
  * completo filtrado por este equipo. `timeline` ya viene acotado por el alcance de quien mira.
  */
 export function EquipmentTimelineCard({ timeline, vehicleId }: { timeline: EquipmentTimeline; vehicleId: string }) {
+  const today = todayInChile()
   const shown = newestFirst(timeline.rows).slice(0, EQUIPMENT_TIMELINE_LIMIT)
   const groups = groupByYear(shown)
-  const fullHistoryHref = historyHref(parseHistoryParams({}, todayInChile()), { vehicleId, period: "todo", view: "historial" })
+  const fullHistoryHref = historyHref(parseHistoryParams({}, today), { vehicleId, period: "todo", view: "historial" })
   // Sin cifra: la lista aplica el corte del Panel y la línea de tiempo no, y dos números distintos para lo mismo confunden.
   const linkLabel = "Ver todo el historial de este equipo"
+  // Atajos por mes: abren el historial del equipo con ese período (UI-FIC-6 a).
+  const monthLink = (label: string, span: { from: string; to: string }) => (
+    <Link
+      href={historyHref(parseHistoryParams({}, today), { vehicleId, period: "personalizado", from: span.from, to: span.to, view: "historial" })}
+      className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0"
+    >
+      {label}
+    </Link>
+  )
 
   return (
-    <SectionCard title="Historial de mantenciones">
+    <SectionCard
+      title="Historial de mantenciones"
+      action={timeline.total > 0 ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {monthLink("Mes pasado", monthSpan(today, -1))}
+          {monthLink("Últimos 3 meses", { from: monthSpan(today, -2).from, to: today })}
+        </div>
+      ) : undefined}
+    >
       {!timeline.includesOrders && (
         <p className="mb-3 text-sm text-[var(--color-text-muted)]">Tu perfil no ve todas las órdenes de trabajo de este equipo.</p>
       )}
+      {/* Sin trabajos, el paso siguiente que sí existe: revisar las respuestas de formularios del equipo (UI-HIS-11, A). */}
       {timeline.total === 0 ? (
         <EmptyState
           compact
           as="p"
           title="Este equipo aún no tiene trabajos en el historial"
           description="Aquí aparecen los formularios anteriores que se cargaron al historial, las órdenes de trabajo que entraron a taller y los registros firmados. Si esperabas verlos, puede que pertenezcan a una faena que tu perfil no alcanza."
+          action={(
+            <Button asChild variant="secondary" size="sm">
+              <Link href={historyHref(parseHistoryParams({}, today), { vehicleId, view: "formularios" })}>Ver respuestas de formularios de este equipo</Link>
+            </Button>
+          )}
         />
       ) : (
         <>
@@ -138,7 +175,8 @@ export function EquipmentTimelineCard({ timeline, vehicleId }: { timeline: Equip
             ))}
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-text-muted)]">
-            <p>Incluye formularios anteriores, órdenes de trabajo y registros firmados.</p>
+            {/* Lo que no cabe aquí se ve en el historial completo: se dice cuántos trabajos hay en total (UI-FIC-6 b). */}
+            <p>{timeline.total > shown.length ? `Mostrando ${formatNumber(shown.length)} de ${formatNumber(timeline.total)} trabajos.` : `${plural(timeline.total, "trabajo", "trabajos")} en total.`}</p>
             <Link
               href={fullHistoryHref}
               className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0"

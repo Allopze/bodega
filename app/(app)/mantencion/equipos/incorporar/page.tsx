@@ -18,7 +18,10 @@ export const dynamic = "force-dynamic"
  * mantención: se les elige marca, pauta y lectura, sin volver a escribir
  * código, patente, tipo ni faena (auditoría 2026-11-11, «sin doble digitación»).
  */
-export default async function IncorporateFleetPage() {
+export default async function IncorporateFleetPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const query = await searchParams
+  // `?vehiculo=` lo pone la ficha del vehículo al pedir «Incorporar a Mantención» (UI-FIC-3).
+  const focusVehicleId = typeof query.vehiculo === "string" && query.vehiculo.length > 0 ? query.vehiculo : null
   let session
   try {
     session = await requirePermission("mant:equipment:manage")
@@ -38,6 +41,7 @@ export default async function IncorporateFleetPage() {
         // Crear una marca nueva desde aquí: sólo quien ve todas las faenas (igual que en la importación).
         canCreateBrands={scope === "all"}
         allWorksitesLabel={allWorksitesLabel(scope === "all")}
+        focusVehicleId={focusVehicleId}
       />
     </PageContainer>
   )

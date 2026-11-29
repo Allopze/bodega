@@ -3,7 +3,8 @@ import { Textarea } from "@/components/ui/textarea"
 
 /**
  * Estado del equipo en la ficha: activo o dado de baja con su motivo. Dar de baja
- * saca al equipo de la app del mecánico; sus registros se conservan.
+ * desactiva el vehículo en toda la plataforma (no sólo en Mantención); sus registros se conservan.
+ * Quien guarda la baja ve la confirmación en `EquipmentPlanForm` (UI-FIC-1).
  */
 export function EquipmentStatusFields({
   retired,
@@ -35,7 +36,7 @@ export function EquipmentStatusFields({
         ))}
       </div>
       {retired && (
-        <Field label="Motivo de la baja" required htmlFor="eq-retiredReason" error={error} helper="El equipo deja de aparecer en la app del mecánico; sus registros se conservan." className="mt-3 max-w-xl">
+        <Field label="Motivo de la baja" required htmlFor="eq-retiredReason" error={error} helper="Desactiva el vehículo en toda la plataforma (Flota, Combustible, órdenes y app del mecánico). Sus registros se conservan." className="mt-3 max-w-xl">
           <Textarea id="eq-retiredReason" name="retiredReason" rows={2} value={reason} onChange={(event) => onChange({ retiredReason: event.target.value })} error={!!error} />
         </Field>
       )}

@@ -439,3 +439,40 @@ describe("POST /sync/registros", () => {
     expect(Date.parse(String(detail?.offlineSince))).toBe(Date.parse(offlineSince))
   })
 })
+
+describe("código del 401 cuando el teléfono ya no entra (UI-APP-34)", () => {
+  it("credencial que jefatura desconectó → device_revoked; vencida → session_expired; token inventado → unauthorized", async () => {
+    const disconnected = await issueDeviceCredential({ userId: IDS.mecBio, deviceId: crypto.randomUUID() })
+    expect((await revokeDeviceCredential({ credentialId: disconnected.credentialId, actorUserId: IDS.jefe })).ok).toBe(true)
+    const revoked = await catalogo.GET(getRequest("/api/mantencion/sync/catalogo", disconnected.token))
+    expect(revoked.status).toBe(401)
+    expect(await readJson(revoked)).toMatchObject({ ok: false, code: "device_revoked" })
+
+    const expired = await issueDeviceCredential({ userId: IDS.mecBio, deviceId: crypto.randomUUID() })
+    await testDb.update(schema.mantDeviceCredentials).set({ expiresAt: new Date(Date.now() - 1000).toISOString() })
+      .where(eq(schema.mantDeviceCredentials.id, expired.credentialId))
+    expect(await readJson(await catalogo.GET(getRequest("/api/mantencion/sync/catalogo", expired.token)))).toMatchObject({ ok: false, code: "session_expired" })
+
+    expect(await readJson(await catalogo.GET(getRequest("/api/mantencion/sync/catalogo", "token-inventado")))).toMatchObject({ ok: false, code: "unauthorized" })
+  })
+})
+
+describe("faenas de cada dispositivo, sólo las que quien mira alcanza (UI-DIS-1)", () => {
+  it("el listado trae las faenas de la persona que el actor comparte, y todas si el actor ve todas", async () => {
+    const now = new Date().toISOString()
+    await testDb.insert(schema.users).values({ id: "u-dis-persona", name: "Persona Dis", email: "dis@example.test", hashedPassword: "hash", isActive: true, createdAt: now, updatedAt: now })
+    await testDb.insert(schema.worksites).values([
+      { id: "ws-dis-a", name: "Faena Dis A", code: "FN-DIS-A", isActive: true },
+      { id: "ws-dis-b", name: "Faena Dis B", code: "FN-DIS-B", isActive: true },
+    ])
+    await testDb.insert(schema.worksiteUsers).values([
+      { worksiteId: "ws-dis-a", userId: "u-dis-persona" },
+      { worksiteId: "ws-dis-b", userId: "u-dis-persona" },
+    ])
+    await issueDeviceCredential({ userId: "u-dis-persona", deviceId: crypto.randomUUID() })
+    const mine = (await listDeviceCredentials({ actor: { userId: IDS.jefe, isGlobal: false, viewAll: false, worksiteIds: ["ws-dis-a"] } })).find((row) => row.userId === "u-dis-persona")
+    expect(mine?.worksiteNames).toEqual(["Faena Dis A"])
+    const everything = (await listDeviceCredentials({ actor: { userId: IDS.jefe, isGlobal: true, viewAll: false, worksiteIds: [] } })).find((row) => row.userId === "u-dis-persona")
+    expect(everything?.worksiteNames).toEqual(["Faena Dis A", "Faena Dis B"])
+  })
+})
