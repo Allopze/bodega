@@ -355,7 +355,7 @@ describe("Excel de Camiones · faenas y equipos que no están entre las opciones
     expect(dataRows(workbook, "Filtros")).toContainEqual(["Faenas", A.name])
   })
 
-  it("faena INACTIVA del alcance: las hojas traen sus filas y «Filtros» no afirma «sin datos» ni la nombra", async () => {
+  it("faena INACTIVA del alcance con historial: las hojas traen sus filas y «Filtros» la nombra «(inactiva)», como la pantalla (UI-PAN-20)", async () => {
     for (const session of [scopedToAC, globalSession]) {
       const { workbook } = await exportOf(session, "camiones", { ...SEPTEMBER, faena: C.ws })
       const correctives = dataRows(workbook, "Correctivos")
@@ -363,9 +363,8 @@ describe("Excel de Camiones · faenas y equipos que no están entre las opciones
       expect(correctives.every((row) => row[6] === C.name)).toBe(true)
       expect(dataRows(workbook, "Conductores")).toEqual([["ANA CIERRE", 3, 3]])
       const filters = dataRows(workbook, "Filtros")
-      expect(filters).toContainEqual(["Faenas", SINNOMBRE])
+      expect(filters).toContainEqual(["Faenas", `${C.name} (inactiva)`])
       expect(JSON.stringify(filters)).not.toMatch(/sin datos/)
-      expect(JSON.stringify(filters)).not.toContain(C.name)
       expect(JSON.stringify(filters)).not.toContain(C.ws)
     }
   })

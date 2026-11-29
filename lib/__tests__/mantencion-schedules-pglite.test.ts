@@ -602,7 +602,7 @@ describe("exportar", () => {
     const sheet = workbook.getWorksheet("Equipos")!
     expect(sheet.rowCount).toBe(1 + result.rowCount)
     expect(result.rowCount).toBe(4) // v-4 está de baja
-    expect(sheet.getRow(1).getCell(10).value).toBe("Estado")
+    expect(sheet.getRow(1).getCell(10).value).toBe("Estado de mantención")
     expect((await audits("mant_equipment_export")).length).toBe(1)
   })
 
