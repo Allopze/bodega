@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useEffect } from "react"
 import { Splash } from "@/components/mantencion/app/boot-screens"
 import { reportBoundaryError } from "@/lib/observability/sentry-client"
@@ -27,7 +28,7 @@ export default function MecanicoError({
       action={(
         <div style={{ display: "grid", gap: 8, width: "100%", maxWidth: 320 }}>
           <button type="button" className="btns wide" onClick={reset}>Reintentar</button>
-          <a className="btns wide" href="/m/mantencion">Salir al inicio de la app</a>
+          <Link className="btns wide" href="/m/mantencion">Salir al inicio de la app</Link>
         </div>
       )}
     >

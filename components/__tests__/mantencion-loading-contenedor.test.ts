@@ -67,4 +67,11 @@ describe("límites de error de Mantención (UI-TRV-4)", () => {
     expect(fuente).toContain("Lo ya guardado sigue en este teléfono.")
     expect(fuente).not.toMatch(/indexedDB|localStorage|clear\(/)
   })
+
+  it("la salida de la app usa `Link` de next/link, no un `<a>` (no-html-link-for-pages)", () => {
+    const fuente = readFileSync("app/(mecanico)/error.tsx", "utf8")
+    expect(fuente).toContain('import Link from "next/link"')
+    expect(fuente).toMatch(/<Link className="btns wide" href="\/m\/mantencion">Salir al inicio de la app<\/Link>/)
+    expect(fuente).not.toMatch(/<a[\s>]/)
+  })
 })
