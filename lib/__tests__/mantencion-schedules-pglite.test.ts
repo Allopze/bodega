@@ -161,12 +161,12 @@ describe("ediciones: borrador, publicar y snapshot (regla 15)", () => {
 
   it("rechaza un ítem repetido en el mismo sistema", async () => {
     expect(await addScheduleItem(actor, { scheduleId: sourceId, groupId, name: "inspección  VISUAL" })).toMatchObject({ ok: false })
-    const model = await loadScheduleEditor(sourceId)
+    const model = await loadScheduleEditor(sourceId, "all")
     expect(model?.version).toBe(2)
   })
 
   it("marcar una celda y publicar sube la versión y sólo cambia esa columna", async () => {
-    const model = (await loadScheduleEditor(sourceId))!
+    const model = (await loadScheduleEditor(sourceId, "all"))!
     const interval = model.intervals.find((item) => item.value === 20000)!
     // Un ítem «ancla» (en su propio sistema, para no mover el orden del primero) aplica a todos los
     // intervalos: publicar exige que cada intervalo activo tenga al menos un ítem.
@@ -185,7 +185,7 @@ describe("ediciones: borrador, publicar y snapshot (regla 15)", () => {
     expect((await getScheduleSnapshot(sourceId, 4))?.groups.map((group) => group.name)).toEqual(["Soporte"])
     const [row] = await testDb.select().from(schema.mantScheduleItems).where(eq(schema.mantScheduleItems.id, itemId))
     expect(row?.isActive).toBe(false)
-    expect((await loadScheduleEditor(sourceId))?.groups.map((group) => group.name)).toEqual(["Soporte"])
+    expect((await loadScheduleEditor(sourceId, "all"))?.groups.map((group) => group.name)).toEqual(["Soporte"])
     // Las versiones viejas siguen mostrando el ítem: un registro firmado no cambia.
     expect((await getScheduleSnapshot(sourceId, 3))?.groups[0]?.items).toHaveLength(1)
 
@@ -217,7 +217,7 @@ describe("publicar exige ítems en cada intervalo activo", () => {
     const created = ok(await createSchedule(actor, { name: "Pauta con hueco", unit: "km", intervals: [5000, 10000], copyFromId: null }))
     const id = created.data.id
     const item = newItemId(ok(await addScheduleItem(actor, { scheduleId: id, groupName: "Motor", name: "Nivel de aceite" })))
-    const model = (await loadScheduleEditor(id))!
+    const model = (await loadScheduleEditor(id, "all"))!
     const ten = model.intervals.find((interval) => interval.value === 10000)!
     ok(await setScheduleCell(actor, { scheduleId: id, itemId: item, intervalId: ten.id, applies: false }))
 
@@ -238,11 +238,11 @@ describe("publicar exige ítems en cada intervalo activo", () => {
 
 describe("intervalos (regla 15)", () => {
   it("un intervalo nuevo hereda la columna del mayor que lo divide y queda por revisar", async () => {
-    const before = (await loadScheduleEditor(sourceId))!
+    const before = (await loadScheduleEditor(sourceId, "all"))!
     const added = ok(await addScheduleInterval(actor, { scheduleId: sourceId, value: 80000 }))
     expect(added.draft).toBe(true)
     expect(await publish()).toBe(7)
-    const model = (await loadScheduleEditor(sourceId))!
+    const model = (await loadScheduleEditor(sourceId, "all"))!
     expect(model.intervals.map((item) => item.value)).toEqual([10000, 20000, 40000, 80000])
     expect(model.intervals.find((item) => item.value === 80000)?.needsReview).toBe(true)
     // 80.000 lo dividen 10.000, 20.000 y 40.000: hereda la de 40.000 (el ítem aplica ahí).
@@ -258,24 +258,24 @@ describe("intervalos (regla 15)", () => {
   it("hereda de la columna de 20.000 (que el ítem no tiene) cuando 60.000 sólo lo divide 20.000", async () => {
     // 60.000: lo dividen 10.000 y 20.000 (no 40.000 ni 80.000): hereda 20.000, donde el ítem NO aplica.
     ok(await addScheduleInterval(actor, { scheduleId: sourceId, value: 60000 }))
-    const model = (await loadScheduleEditor(sourceId))!
+    const model = (await loadScheduleEditor(sourceId, "all"))!
     const item = model.groups[0]!.items[0]!
     expect(item.applies[model.intervals.find((interval) => interval.value === 60000)!.id]).toBe(false)
   })
 
   it("tocar una celda de la columna la da por revisada, y el botón limpia las demás", async () => {
-    const model = (await loadScheduleEditor(sourceId))!
+    const model = (await loadScheduleEditor(sourceId, "all"))!
     const interval80 = model.intervals.find((item) => item.value === 80000)!
     ok(await setScheduleCell(actor, { scheduleId: sourceId, itemId: model.groups[0]!.items[0]!.id, intervalId: interval80.id, applies: true }))
-    const after = (await loadScheduleEditor(sourceId))!
+    const after = (await loadScheduleEditor(sourceId, "all"))!
     expect(after.intervals.find((item) => item.value === 80000)?.needsReview).toBe(false)
     expect(after.intervals.find((item) => item.value === 60000)?.needsReview).toBe(true)
     ok(await clearIntervalReview(actor, { scheduleId: sourceId }))
-    expect((await loadScheduleEditor(sourceId))!.intervals.some((item) => item.needsReview)).toBe(false)
+    expect((await loadScheduleEditor(sourceId, "all"))!.intervals.some((item) => item.needsReview)).toBe(false)
   })
 
   it("quitar un intervalo lo inactiva, deshacer lo restituye y la pauta conserva al menos uno", async () => {
-    const model = (await loadScheduleEditor(sourceId))!
+    const model = (await loadScheduleEditor(sourceId, "all"))!
     const sixty = model.intervals.find((item) => item.value === 60000)!
     await publish() // las pruebas anteriores dejaron el intervalo de 60.000 sólo en el borrador
     const version = await currentVersion()
@@ -287,12 +287,12 @@ describe("intervalos (regla 15)", () => {
     expect((await getScheduleSnapshot(sourceId, await publish()))?.intervals).toEqual([10000, 20000, 40000, 60000, 80000])
 
     const single = ok(await createSchedule(actor, { name: "Un solo intervalo", unit: "h", intervals: [250], copyFromId: null }))
-    const only = (await loadScheduleEditor(single.data.id))!.intervals[0]!
+    const only = (await loadScheduleEditor(single.data.id, "all"))!.intervals[0]!
     expect(await setScheduleIntervalActive(actor, { scheduleId: single.data.id, intervalId: only.id, active: false })).toMatchObject({ ok: false, message: "La pauta necesita al menos un intervalo." })
   })
 
   it("agregar de nuevo un intervalo quitado lo reactiva sin duplicar la fila y sin volver a marcarlo por revisar", async () => {
-    const model = (await loadScheduleEditor(sourceId))!
+    const model = (await loadScheduleEditor(sourceId, "all"))!
     const eighty = model.intervals.find((item) => item.value === 80000)!
     ok(await setScheduleIntervalActive(actor, { scheduleId: sourceId, intervalId: eighty.id, active: false }))
     const restored = ok(await addScheduleInterval(actor, { scheduleId: sourceId, value: 80000 }))
@@ -307,7 +307,7 @@ describe("intervalos (regla 15)", () => {
   })
 
   it("restituir un intervalo devuelve SU columna intacta, aunque difiera de la que heredaría de otro", async () => {
-    const model = (await loadScheduleEditor(sourceId))!
+    const model = (await loadScheduleEditor(sourceId, "all"))!
     const eighty = model.intervals.find((item) => item.value === 80000)!
     const fortyK = model.intervals.find((item) => item.value === 40000)!
     const item = model.groups[0]!.items[0]!
@@ -322,16 +322,16 @@ describe("intervalos (regla 15)", () => {
 
     const cellsAfter = await testDb.select().from(schema.mantScheduleItemIntervals).where(eq(schema.mantScheduleItemIntervals.intervalId, eighty.id))
     expect(cellsAfter).toEqual(cellsBefore)
-    expect((await loadScheduleEditor(sourceId))!.groups[0]!.items[0]!.applies[eighty.id]).toBe(false)
+    expect((await loadScheduleEditor(sourceId, "all"))!.groups[0]!.items[0]!.applies[eighty.id]).toBe(false)
     const snapshot = await getScheduleSnapshot(sourceId, await publish())
     expect(snapshot?.intervals).toEqual([10000, 20000, 40000, 60000, 80000])
     expect(snapshot?.groups[0]?.items[0]?.applies).toEqual([true, false, true, expect.any(Boolean), false])
     // Sin ítems nuevos entre medio no hay nada que heredar: la columna no queda por revisar.
-    expect((await loadScheduleEditor(sourceId))!.intervals.find((interval) => interval.id === eighty.id)?.needsReview).toBe(false)
+    expect((await loadScheduleEditor(sourceId, "all"))!.intervals.find((interval) => interval.id === eighty.id)?.needsReview).toBe(false)
   })
 
   it("un ítem que nació mientras el intervalo estaba quitado hereda al volver y deja la columna por revisar", async () => {
-    const model = (await loadScheduleEditor(sourceId))!
+    const model = (await loadScheduleEditor(sourceId, "all"))!
     const eighty = model.intervals.find((item) => item.value === 80000)!
     const group = model.groups[0]!
     const cellOf = async (itemId: string) => (await testDb.select().from(schema.mantScheduleItemIntervals)
@@ -344,7 +344,7 @@ describe("intervalos (regla 15)", () => {
     const restored = ok(await addScheduleInterval(actor, { scheduleId: sourceId, value: 80000 }))
     expect(restored.message).toBe("Intervalo de 80.000 km restituido con su columna. 1 actividad nueva heredó su valor de la columna de 40.000 km. Revisa la columna.")
     expect(await cellOf(frenos)).toMatchObject({ applies: true })
-    expect((await loadScheduleEditor(sourceId))!.intervals.find((interval) => interval.id === eighty.id)?.needsReview).toBe(true)
+    expect((await loadScheduleEditor(sourceId, "all"))!.intervals.find((interval) => interval.id === eighty.id)?.needsReview).toBe(true)
 
     // Vía «Deshacer» (restituir con la misma acción de quitar): también devuelve la columna sin huecos.
     ok(await clearIntervalReview(actor, { scheduleId: sourceId }))
@@ -354,7 +354,7 @@ describe("intervalos (regla 15)", () => {
     ok(await setScheduleIntervalActive(actor, { scheduleId: sourceId, intervalId: eighty.id, active: true }))
     expect(await cellOf(luces)).toMatchObject({ applies: true })
     expect(await cellOf(frenos)).toMatchObject({ applies: true })
-    expect((await loadScheduleEditor(sourceId))!.intervals.find((interval) => interval.id === eighty.id)?.needsReview).toBe(true)
+    expect((await loadScheduleEditor(sourceId, "all"))!.intervals.find((interval) => interval.id === eighty.id)?.needsReview).toBe(true)
 
     // Deja la pauta como estaba para las pruebas que siguen.
     ok(await setScheduleItemActive(actor, { scheduleId: sourceId, itemId: frenos, active: false }))
@@ -366,7 +366,7 @@ describe("intervalos (regla 15)", () => {
 describe("copia y reglas por marca", () => {
   it("copiar conserva sistemas, ítems y claves; un intervalo distinto hereda y queda por revisar", async () => {
     const copy = ok(await createSchedule(actor, { name: "Copia de camiones", unit: "km", intervals: [10000, 30000], copyFromId: sourceId }))
-    const model = (await loadScheduleEditor(copy.data.id))!
+    const model = (await loadScheduleEditor(copy.data.id, "all"))!
     expect(model.origin).toMatch(/^Copia de «Camiones y tractos»\./)
     expect(model.groups.map((group) => group.name)).toEqual(["Motor", "Soporte"])
     expect(model.groups[0]!.items.map((item) => item.name)).toEqual(["Inspección visual"])
@@ -374,7 +374,7 @@ describe("copia y reglas por marca", () => {
     // 30.000 lo divide 10.000: hereda su columna.
     const item = model.groups[0]!.items[0]!
     expect(Object.values(item.applies)).toEqual([true, true])
-    const source = (await loadScheduleEditor(sourceId))!
+    const source = (await loadScheduleEditor(sourceId, "all"))!
     expect(item.key).toBe(source.groups[0]!.items[0]!.key)
     expect(await getScheduleSnapshot(copy.data.id, 1)).toMatchObject({ version: 1, intervals: [10000, 30000] })
   })
@@ -385,7 +385,7 @@ describe("copia y reglas por marca", () => {
   })
 
   it("la regla por marca se edita por celda y, al publicar, sube la versión", async () => {
-    const model = (await loadScheduleEditor(sourceId))!
+    const model = (await loadScheduleEditor(sourceId, "all"))!
     const item = model.groups[0]!.items[0]!
     await testDb.insert(schema.mantScheduleBrandRules).values({ id: "rule-1", scheduleId: sourceId, itemId: item.id, sheetActivity: "Inspección visual", brandId: BRAND.scania, value: "A" })
     await testDb.insert(schema.mantScheduleBrandRules).values({ id: "rule-2", scheduleId: sourceId, itemId: item.id, sheetActivity: "Inspección visual", brandId: BRAND.volvo, value: "A" })
@@ -393,7 +393,7 @@ describe("copia y reglas por marca", () => {
     expect(result.draft).toBe(true)
     const snapshot = await getScheduleSnapshot(sourceId, await publish())
     expect(snapshot?.brandRules).toEqual(expect.arrayContaining([{ itemKey: item.key, brandId: BRAND.scania, value: "X" }, { itemKey: item.key, brandId: BRAND.volvo, value: "A" }]))
-    const reloaded = (await loadScheduleEditor(sourceId))!
+    const reloaded = (await loadScheduleEditor(sourceId, "all"))!
     expect(reloaded.brandRules.rows[0]).toMatchObject({ activity: "Inspección visual", inSchedule: true, values: { [BRAND.scania]: "X", [BRAND.volvo]: "A" } })
     expect(await setScheduleBrandRule(actor, { scheduleId: sourceId, activity: "No existe", brandId: BRAND.scania, value: "W" })).toMatchObject({ ok: false })
   })
@@ -425,7 +425,7 @@ describe("borrador: publicar, descartar y lo que ve el resto del módulo", () =>
     expect(fleetDraft).toMatchObject({ scheduleName: "Pauta borrador", intervals: [10000, 20000], status: fleetBefore.status })
     // La lista y el editor sí muestran el borrador, y marcan que hay cambios sin publicar.
     expect((await listSchedules()).find((row) => row.id === draftId)).toMatchObject({ name: "Pauta borrador renombrada", version: 1, dirty: true })
-    expect((await loadScheduleEditor(draftId))!.draft.dirty).toBe(true)
+    expect((await loadScheduleEditor(draftId, "all"))!.draft.dirty).toBe(true)
   })
 
   it("el diff lista los cambios en español, con tope y «y N cambios más»", async () => {
@@ -437,7 +437,7 @@ describe("borrador: publicar, descartar y lo que ve el resto del módulo", () =>
       "Intervalo agregado: 5.000 km",
       "Regla por marca: «Inspección visual» en Scania → revisar con el fabricante",
     ])
-    const model = (await loadScheduleEditor(draftId))!
+    const model = (await loadScheduleEditor(draftId, "all"))!
     for (let n = 1; n <= 24; n += 1) ok(await addScheduleItem(actor, { scheduleId: draftId, groupId: model.groups[0]!.id, name: `Ítem de prueba ${n}` }))
     const long = await scheduleDraftDiff(draftId)
     expect(long.changes).toHaveLength(20)
@@ -448,7 +448,7 @@ describe("borrador: publicar, descartar y lo que ve el resto del módulo", () =>
     const result = ok(await discardScheduleDraft(actor, draftId))
     expect(result.message).toBe("Cambios descartados. La pauta volvió a la versión 1.")
     expect(await scheduleDraftDiff(draftId)).toEqual({ dirty: false, publishedVersion: 1, changes: [] })
-    const model = (await loadScheduleEditor(draftId))!
+    const model = (await loadScheduleEditor(draftId, "all"))!
     expect(model.name).toBe("Pauta borrador")
     expect(model.intervals.map((interval) => interval.value)).toEqual([10000, 20000])
     expect(model.groups[0]!.items.map((item) => item.name)).toEqual(["Inspección visual"])
@@ -459,7 +459,7 @@ describe("borrador: publicar, descartar y lo que ve el resto del módulo", () =>
   })
 
   it("descartar reactiva lo que se quitó y restaura las celdas marcadas", async () => {
-    const model = (await loadScheduleEditor(draftId))!
+    const model = (await loadScheduleEditor(draftId, "all"))!
     const item = model.groups[0]!.items[0]!
     const interval = model.intervals[0]!
     ok(await setScheduleCell(actor, { scheduleId: draftId, itemId: item.id, intervalId: interval.id, applies: !item.applies[interval.id] }))
@@ -467,7 +467,7 @@ describe("borrador: publicar, descartar y lo que ve el resto del módulo", () =>
     ok(await setScheduleItemActive(actor, { scheduleId: draftId, itemId: item.id, active: false }))
     expect((await scheduleDraftDiff(draftId)).changes).toEqual(expect.arrayContaining(["Ítem quitado: «Inspección visual»", "Intervalo quitado: 20.000 km"]))
     ok(await discardScheduleDraft(actor, draftId))
-    const restored = (await loadScheduleEditor(draftId))!
+    const restored = (await loadScheduleEditor(draftId, "all"))!
     expect(restored.intervals.map((value) => value.value)).toEqual([10000, 20000])
     expect(restored.groups[0]!.items[0]!.applies).toEqual(item.applies)
   })
@@ -496,7 +496,7 @@ describe("asignación de equipos", () => {
     const other = ok(await createSchedule(actor, { name: "Pauta tractos", unit: "km", intervals: [15000], copyFromId: null }))
     // v-3 ya tiene «Pauta tractos»; v-1 y v-2 quedan sin pauta.
     ok(await assignEquipment(actor, { scheduleId: other.data.id, vehicleIds: ["v-3"] }))
-    const candidates = (await listAssignCandidates(sourceId))!
+    const candidates = (await listAssignCandidates(sourceId, "all"))!
     // Sólo activos y de su unidad: v-4 (baja) y v-5 (horas) no entran.
     expect(candidates.candidates.map((item) => item.vehicleId)).toEqual(["v-1", "v-2", "v-3"])
     expect(candidates.candidates.find((item) => item.vehicleId === "v-3")?.scheduleName).toBe("Pauta tractos")
@@ -533,7 +533,7 @@ describe("asignación de equipos", () => {
 
   it("el editor cuenta los equipos activos por faena", async () => {
     ok(await assignEquipment(actor, { scheduleId: sourceId, vehicleIds: ["v-1", "v-2", "v-3"] }))
-    const model = (await loadScheduleEditor(sourceId))!
+    const model = (await loadScheduleEditor(sourceId, "all"))!
     expect(model.equipment.total).toBe(3)
     expect(model.equipment.byWorksite).toEqual([
       { worksiteId: WS.arauco, worksiteName: "Arauco", count: 2 },
@@ -632,7 +632,7 @@ describe("eliminar", () => {
       expect((await listEquipmentHistory(id))[0]).toMatchObject({ action: "schedule_change", summary: "Pauta eliminada: «Camiones y tractos»" })
     }
     expect((await listSchedules()).some((item) => item.id === sourceId)).toBe(false)
-    expect(await loadScheduleEditor(sourceId)).toBeNull()
+    expect(await loadScheduleEditor(sourceId, "all")).toBeNull()
     expect(await renameSchedule(actor, sourceId, "Lo que sea")).toMatchObject({ ok: false })
     // Las versiones se conservan: un registro firmado con la pauta sigue resolviéndose.
     expect(await getScheduleSnapshot(sourceId, 1)).not.toBeNull()

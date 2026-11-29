@@ -89,7 +89,8 @@ export async function exportSchedules(
   let rowCount = 0
   const unpublished: string[] = []
   for (const schedule of wanted) {
-    const live = await loadScheduleEditor(schedule.id)
+    // El exportador no lee equipos: el alcance «all» sólo afecta a los conteos de equipos, que aquí no se usan.
+    const live = await loadScheduleEditor(schedule.id, "all")
     if (!live) continue
     // Invariante: toda pauta viva tiene su snapshot publicado; si faltara, se arma desde el estado vivo.
     const snapshot = await getScheduleSnapshot(schedule.id, live.version) ?? await buildScheduleSnapshot(db, schedule.id, live.version)

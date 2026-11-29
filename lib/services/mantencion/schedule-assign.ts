@@ -6,6 +6,7 @@ import {
 import { recordAudit } from "@/lib/audit"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { actorEquipmentScope, isWorksiteInScope } from "./access"
+import type { MantWorksiteScope } from "./fleet"
 import { scheduleChangeSummary } from "./equipment"
 import { writeEquipmentHistory, type MantActor } from "./equipment-history"
 import { effectiveMeterSql } from "./unit-sql"
@@ -57,13 +58,22 @@ async function candidatesFor(client: Pick<Tx, "select">, unit: MantUnit): Promis
   return rows.map((row) => ({ ...row, code: row.code ?? row.plate }))
 }
 
-/** Equipos que pueden recibir la pauta (activos y de su unidad), con la pauta que tienen hoy. */
-export async function listAssignCandidates(scheduleId: string): Promise<{ schedule: { id: string; name: string; unit: MantUnit }; candidates: AssignCandidate[] } | null> {
+/**
+ * Equipos que pueden recibir la pauta (activos y de su unidad), con la pauta que tienen hoy.
+ * `scope` es el alcance de quien asigna (`equipmentScope`) y es OBLIGATORIO, sin valor por defecto: la lista
+ * muestra sólo los equipos de esas faenas, con la misma regla que la escritura (UI-PAU-2). Quien quiera ver
+ * todas las faenas pasa `"all"` de forma explícita.
+ */
+export async function listAssignCandidates(
+  scheduleId: string,
+  scope: MantWorksiteScope,
+): Promise<{ schedule: { id: string; name: string; unit: MantUnit }; candidates: AssignCandidate[] } | null> {
   const [schedule] = await db.select().from(mantSchedules)
     .where(and(eq(mantSchedules.id, scheduleId), isNull(mantSchedules.deletedAt))).limit(1)
   if (!schedule) return null
   const unit = schedule.unit as MantUnit
-  return { schedule: { id: schedule.id, name: schedule.name, unit }, candidates: await candidatesFor(db, unit) }
+  const candidates = (await candidatesFor(db, unit)).filter((candidate) => isWorksiteInScope(scope, candidate.worksiteId))
+  return { schedule: { id: schedule.id, name: schedule.name, unit }, candidates }
 }
 
 export interface AssignSummary { added: number; moved: number; removed: number }

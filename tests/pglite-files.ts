@@ -772,4 +772,5 @@ export const pgliteTestFiles = [
   "lib/__tests__/co-l6-consumos-revert-pglite.test.ts",
   "lib/__tests__/co-l6-auditoria-atomica-pglite.test.ts",
   "lib/__tests__/co-l6-panel-costo-estadia-pglite.test.ts",
+  "lib/__tests__/mantencion-pautas-alcance-pglite.test.ts",
 ]

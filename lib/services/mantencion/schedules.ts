@@ -11,6 +11,8 @@ import { cleanName, nameKey } from "@/lib/mantencion/normalize"
 import { inheritedIntervalFor } from "@/lib/mantencion/schedule"
 import type { MantBrandRuleValue, MantUnit } from "@/lib/mantencion/types"
 import { formatDate, todayInChile } from "@/lib/utils"
+import { isWorksiteInScope } from "./access"
+import type { MantWorksiteScope } from "./fleet"
 import type { MantActionResult } from "./result"
 import { writeEquipmentHistory, type MantActor } from "./equipment-history"
 import { listDirtyScheduleIds, scheduleDraftDiff } from "./schedule-draft"
@@ -123,8 +125,13 @@ export interface ScheduleEditorModel {
   equipment: { total: number; byWorksite: Array<{ worksiteId: string; worksiteName: string; count: number }> }
 }
 
-/** Todo lo que el editor necesita de una pauta viva, o `null` si no existe. */
-export async function loadScheduleEditor(scheduleId: string): Promise<ScheduleEditorModel | null> {
+/**
+ * Todo lo que el editor necesita de una pauta viva, o `null` si no existe. `scope` acota el recuento de
+ * equipos («Equipos con esta pauta», el total y el desglose por faena) a las faenas de quien mira; la pauta
+ * en sí es la misma para todos. Es OBLIGATORIO, sin valor por defecto: quien quiera el recuento de todas las faenas
+ * pasa `"all"` de forma explícita (el exportador de pautas, que no lee equipos, y las pruebas).
+ */
+export async function loadScheduleEditor(scheduleId: string, scope: MantWorksiteScope): Promise<ScheduleEditorModel | null> {
   const [schedule] = await db.select().from(mantSchedules)
     .where(and(eq(mantSchedules.id, scheduleId), isNull(mantSchedules.deletedAt))).limit(1)
   if (!schedule) return null
@@ -170,6 +177,7 @@ export async function loadScheduleEditor(scheduleId: string): Promise<ScheduleEd
     rows.set(rule.activity, row)
   }
   const equipmentRows = equipment
+    .filter((row) => isWorksiteInScope(scope, row.worksiteId))
     .map((row) => ({ worksiteId: row.worksiteId, worksiteName: row.worksiteName, count: row.n }))
     .sort((a, b) => b.count - a.count || a.worksiteName.localeCompare(b.worksiteName, "es"))
 
