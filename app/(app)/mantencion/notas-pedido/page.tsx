@@ -7,7 +7,7 @@ import { PartsNotesAgeChart } from "@/components/mantencion/jefatura/notas-pedid
 import { PartsNotesFilters } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-filters"
 import { PartsNotesExportButton } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-export-button"
 import {
-  buildPartsNotesTabs, defaultInboxTab, exportParamsOf, hasPartsNoteFilters, inboxHref, INBOX_TAB_LABELS, OPEN_NOTE_TABS, parsePartsNoteFilters, parsePartsNotesQuery, PARTS_NOTES_PAGE_SIZE, PARTS_NOTES_VIEW_PERMISSIONS, type InboxTab, type RawSearchParams,
+  buildPartsNotesTabs, defaultInboxTab, exportParamsOf, filtersForTab, hasPartsNoteFilters, inboxHref, INBOX_TAB_LABELS, OPEN_NOTE_TABS, parsePartsNoteFilters, parsePartsNotesQuery, PARTS_NOTES_PAGE_SIZE, PARTS_NOTES_VIEW_PERMISSIONS, type InboxTab, type RawSearchParams,
 } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-format"
 import { PartsNotesTable } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-table"
 import { Button } from "@/components/ui/button"
@@ -17,7 +17,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { StageTabs } from "@/components/ui/stage-tabs"
-import { can, requireAnyPermission } from "@/lib/auth/can"
+import { can, canAny, requireAnyPermission } from "@/lib/auth/can"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
@@ -35,7 +35,7 @@ const PATHNAME = "/mantencion/notas-pedido"
 function emptyCopy(tab: InboxTab, filtered: boolean): { title: string; description: string } {
   if (filtered) return { title: "Ninguna nota coincide con los filtros", description: "Prueba con otros filtros o quítalos para ver todas las notas." }
   switch (tab) {
-    case "por_revisar": return { title: "No hay notas por revisar", description: "Cuando alguien pida repuestos, para una orden de trabajo o para la faena, la nota aparece aquí mientras le quede una línea por resolver." }
+    case "por_revisar": return { title: "No hay notas por resolver", description: "Cuando alguien pida repuestos, para una orden de trabajo o para la faena, la nota aparece aquí mientras le quede una línea por resolver." }
     case "en_compra": return { title: "No hay notas esperando su orden de compra", description: "Aquí quedan las notas cuyos repuestos ya se enviaron a compra y todavía no tienen una orden de compra emitida." }
     case "en_recepcion": return { title: "No hay notas esperando su recepción", description: "Aquí quedan las notas con orden de compra emitida, o recibidas en parte, mientras falte que el repuesto llegue a la faena." }
     case "cerradas": return { title: "Aún no hay notas cerradas", description: "Una nota se cierra cuando todo lo pedido llegó a la faena o se sacó de la bodega; también quedan aquí las rechazadas y las anuladas, con su motivo." }
@@ -76,8 +76,9 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
   const allWorksites = await listExecutionWorksiteOptions()
   const worksites = viewer.isGlobal ? allWorksites : allWorksites.filter((item) => viewer.worksiteIds.includes(item.id))
   const worksiteId = query.worksiteId && worksites.some((item) => item.id === query.worksiteId) ? query.worksiteId : undefined
-  // Los filtros que viajan al servicio: los de la URL ya validados, con la faena acotada al alcance. «Por conciliar» sólo filtra por faena.
-  const filters = { ...parsePartsNoteFilters(raw), worksiteId }
+  // Los filtros que viajan al servicio: los de la URL ya validados (sólo los que la pestaña puede usar, UI-NP-3), con la faena
+  // acotada al alcance. «Por conciliar» filtra por faena y por búsqueda.
+  const filters = { ...filtersForTab(parsePartsNoteFilters(raw), query.tab), worksiteId }
 
   const onConciliation = query.tab === "por_conciliar"
   const noteTab: PartsNoteTab = query.tab === "por_conciliar" ? defaultTab : query.tab
@@ -85,13 +86,14 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
   const [list, conciliation] = await Promise.all([
     listPartsNotes(viewer, { ...(onConciliation ? { worksiteId } : filters), tab: noteTab, page: onConciliation ? 1 : query.page, pageSize: onConciliation ? 1 : PARTS_NOTES_PAGE_SIZE }),
     canManage
-      ? listPendingConciliation(viewer, { worksiteId, page: onConciliation ? query.page : 1, pageSize: onConciliation ? PARTS_NOTES_PAGE_SIZE : 1 })
+      ? listPendingConciliation(viewer, { worksiteId, q: filters.q, page: onConciliation ? query.page : 1, pageSize: onConciliation ? PARTS_NOTES_PAGE_SIZE : 1 })
       : Promise.resolve(null),
   ])
 
   const total = onConciliation ? (conciliation?.total ?? 0) : list.total
   const pagination = resolvePagination({ pageParam: String(query.page), totalItems: total, pageSize: PARTS_NOTES_PAGE_SIZE })
-  const filtered = onConciliation ? !!worksiteId : hasPartsNoteFilters(filters)
+  const filtered = onConciliation ? !!worksiteId || !!filters.q : hasPartsNoteFilters(filters)
+  const canViewOrders = canAny(session, "mant:ot:view_worksite", "mant:ot:view_all", "mant:ot:execute")
   const empty = emptyCopy(query.tab, filtered)
   const clearFiltersHref = `${PATHNAME}?estado=${query.tab}`
   const rowsEmpty = onConciliation ? (conciliation?.rows.length ?? 0) === 0 : list.rows.length === 0
@@ -135,6 +137,9 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
         </Suspense>
       </div>
 
+      {/* Bajo `lg` la cabecera no muestra sus señales (`PageHeader`): las urgentes van aquí para que no falten en el teléfono (UI-NP-17). */}
+      {!onConciliation && <div className="mb-3 lg:hidden"><HeaderSignals signals={headerSignals} allClearLabel="Sin urgentes" /></div>}
+
       <PartsNotesFilters worksites={worksites} allWorksitesLabel={allWorksitesLabel(viewer.isGlobal)} tab={query.tab} />
 
       {/* La antigüedad sólo tiene sentido donde la nota espera algo: en las tres pestañas abiertas. */}
@@ -147,12 +152,17 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
           action={filtered
             ? <Button asChild variant="secondary"><Link href={clearFiltersHref}>Quitar los filtros</Link></Button>
             : query.tab === "por_revisar"
-              ? <Button asChild variant="secondary"><Link href="/mantencion/ot">Ver órdenes de trabajo</Link></Button>
-              : <Button asChild variant="secondary"><Link href={`${PATHNAME}?estado=por_revisar`}>Ver las notas por revisar</Link></Button>}
+              // Con la bandeja al día, el atajo es lo que esa persona puede hacer: pedir una nota, o ver las OT si puede abrirlas (UI-NP-18).
+              ? canCreate
+                ? <Button asChild variant="secondary"><Link href="/mantencion/notas-pedido/nueva">Nueva nota</Link></Button>
+                : canViewOrders ? <Button asChild variant="secondary"><Link href="/mantencion/ot">Ver órdenes de trabajo</Link></Button> : undefined
+              : <Button asChild variant="secondary"><Link href={`${PATHNAME}?estado=por_revisar`}>Ver las notas por resolver</Link></Button>}
         />
       ) : (
         <>
-          {onConciliation ? <ConciliationList rows={conciliation?.rows ?? []} /> : <PartsNotesTable rows={list.rows} selectable={canManage && query.tab === "por_revisar"} />}
+          {onConciliation
+            ? <ConciliationList rows={conciliation?.rows ?? []} />
+            : <PartsNotesTable rows={list.rows} selectable={canManage && query.tab === "por_revisar"} pending={query.tab === "por_revisar"} />}
           <ServerPagination pagination={pagination} hrefForPage={(page) => buildPaginationHref(PATHNAME, raw, page, "pagina")} />
         </>
       )}

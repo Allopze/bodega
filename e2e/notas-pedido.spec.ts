@@ -16,9 +16,9 @@ import {
  *      tiene stock en la faena (sembrado).
  *   2  SIN señal, el mecánico pide dos repuestos (uno con el nombre del repuesto de catálogo, otro
  *      texto libre) con «Enviar pedido»; vuelve la señal y la nota se envía sola.
- *   3  jefatura ve la nota en «Por revisar», resuelve la línea del catálogo con «Reservar de bodega» y
- *      comprueba el enlace «Comprar» de la otra (solicitud de repuestos prellenada desde la nota). Con una línea
- *      resuelta y otra pendiente, la nota sigue en «Por revisar» (por resolver: 1 de 2).
+ *   3  jefatura ve la nota en «Por resolver», resuelve la línea del catálogo con «Reservar de bodega» y
+ *      comprueba el enlace «Armar solicitud…» de la otra (solicitud de repuestos prellenada desde la nota). Con una línea
+ *      resuelta y otra pendiente, la nota sigue en «Por resolver» (por resolver: 1 de 2).
  *   4  el mecánico refresca el catálogo, ve «Llegó · 1 disponible» y registra una correctiva de la
  *      OT con el chip «Disponibles para esta OT».
  *   5  el kárdex de Bodega muestra «Uso en mantención» enlazado al registro y a la OT; el stock bajó 1.
@@ -206,18 +206,18 @@ test.describe("Notas de pedido de repuestos", () => {
 
   // ── 3 · Jefatura resuelve ─────────────────────────────────────────────────────────────────────────
 
-  test("3 · jefatura ve la nota en «Por revisar», reserva el repuesto de la bodega y comprueba el enlace «Comprar» de la otra línea", async ({ page }) => {
+  test("3 · jefatura ve la nota en «Por resolver», reserva el repuesto de la bodega y comprueba el enlace «Armar solicitud…» de la otra línea", async ({ page }) => {
     expect(nota.id, "depende del paso 2").not.toBe("")
     const errores = vigilarConsola(page)
     await entrarPlataforma(page, JEFE)
 
-    // Bandeja: la nota está en «Por revisar», con el equipo detenido a la vista.
+    // Bandeja: la nota está en «Por resolver», con el equipo detenido a la vista.
     await page.goto("/mantencion/notas-pedido")
     await expect(page).toHaveURL(/\/mantencion\/notas-pedido\?estado=por_revisar/)
     await expect(page.getByRole("heading", { level: 1, name: "Notas de pedido" })).toBeVisible()
     const pestanas = page.getByRole("navigation", { name: "Estado de las notas de pedido" })
-    for (const etiqueta of [/^Por revisar/, /^En compra/, /^En recepción/, /^Cerradas/, /^Por conciliar/]) await expect(pestanas.getByRole("link", { name: etiqueta })).toBeVisible()
-    await expect(pestanas.getByRole("link", { name: /^Por revisar/ })).toHaveAttribute("aria-current", "page")
+    for (const etiqueta of [/^Por resolver/, /^En compra/, /^En recepción/, /^Cerradas/, /^Por conciliar/]) await expect(pestanas.getByRole("link", { name: etiqueta })).toBeVisible()
+    await expect(pestanas.getByRole("link", { name: /^Por resolver/ })).toHaveAttribute("aria-current", "page")
     const fila = listRecord(page, nota.code)
     await expect(fila).toBeVisible({ timeout: 30_000 })
     await expect(fila).toContainText("Equipo detenido")
@@ -262,10 +262,10 @@ test.describe("Notas de pedido de repuestos", () => {
     expect(reserva, "la OT tiene una reserva activa").toMatchObject({ status: "activa", quantity: 1 })
     expect(await stockDe(equipo.worksiteId), "reservar no mueve el stock").toBe(REPUESTO.stockInicial)
 
-    // La otra línea no es de catálogo: su salida es «Comprar», que abre la solicitud de repuestos con la nota precargada.
-    const comprar = lineaLibre.getByRole("link", { name: "Comprar", exact: true })
+    // La otra línea no es de catálogo: su salida es «Armar solicitud…», que abre la solicitud de repuestos con la nota precargada.
+    const comprar = lineaLibre.getByRole("link", { name: "Armar solicitud…", exact: true })
     await expect(comprar).toHaveAttribute("href", `/solicitudes/nueva?tipo=repuestos&np=${nota.id}`)
-    await expect(lineaLibre.getByRole("button", { name: "Rechazar", exact: true })).toBeVisible()
+    await expect(lineaLibre.getByRole("button", { name: "Rechazar esta línea", exact: true })).toBeVisible()
     await comprar.click()
     await expect(page).toHaveURL(new RegExp(`/solicitudes/nueva\\?tipo=repuestos&np=${nota.id}$`))
     await expect(textoVisible(page, `Solicitud desde la nota de pedido ${nota.code} de la OT ${folio}. Revisa las cantidades antes de enviar.`)).toBeVisible({ timeout: 30_000 })
@@ -277,7 +277,7 @@ test.describe("Notas de pedido de repuestos", () => {
     // El equipo estaba detenido: la urgencia sale crítica.
     await expect(page.locator("#urgency")).toContainText("Crítica")
 
-    // «Por resolver» es toda nota abierta con una línea pendiente, aunque tenga otra ya resuelta: sigue en «Por revisar», con lo que falta.
+    // «Por resolver» es toda nota abierta con una línea pendiente, aunque tenga otra ya resuelta: sigue en «Por resolver», con lo que falta.
     await page.goto("/mantencion/notas-pedido?estado=por_revisar")
     const filaPendiente = listRecord(page, nota.code)
     await expect(filaPendiente).toBeVisible({ timeout: 30_000 })

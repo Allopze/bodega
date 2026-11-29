@@ -111,7 +111,9 @@ describe("validación y envío", () => {
       clientOpId: "op-12345678",
       worksiteId: "ws-1",
       workOrderId: "ot-1",
-      urgent: true,
+      // Con OT la pregunta es «equipo detenido», no «urgente» (UI-NP-25): lo urgente de un borrador con OT no se envía.
+      urgent: false,
+      equipmentStopped: false,
       notes: "Para mañana",
       lines: [
         { description: "Filtro de aceite", quantity: 1.5, unitOfMeasure: "unidad", partNumber: "1R-0750", productId: "p-1", chargeVehicleId: "v-1", chargeCostCenterId: null, suggestedSupplierId: "sup-1" },
@@ -119,5 +121,23 @@ describe("validación y envío", () => {
       ],
     })
     expect(buildNoteInput({ ...draft, workOrderId: "", notes: " " })).toMatchObject({ workOrderId: null, notes: null })
+  })
+})
+
+describe("urgente o detenido según la OT (UI-NP-25)", () => {
+  it("sin OT, lo urgente va como urgente y nunca como equipo detenido", () => {
+    const input = buildNoteInput({ ...newDraft(OPTIONS), clientOpId: "op-12345678", urgent: true, equipmentStopped: true, lines: [{ ...newLine("l1"), description: "Correa" }] })
+    expect(input).toMatchObject({ urgent: true, equipmentStopped: false, workOrderId: null })
+  })
+
+  it("con OT, lo detenido va como equipo detenido y no como urgente", () => {
+    const input = buildNoteInput({ ...newDraft(OPTIONS, { workOrderId: "ot-1" }), clientOpId: "op-12345678", urgent: true, equipmentStopped: true, lines: [{ ...newLine("l1"), description: "Correa" }] })
+    // El equipo detenido viaja como detenido y como urgente: así el servidor no deja la nota sin urgencia (B1).
+    expect(input).toMatchObject({ urgent: true, equipmentStopped: true, workOrderId: "ot-1" })
+  })
+
+  it("con OT y sin equipo detenido, la nota no es urgente aunque el borrador lo tuviera marcado", () => {
+    const input = buildNoteInput({ ...newDraft(OPTIONS, { workOrderId: "ot-1" }), clientOpId: "op-12345678", urgent: true, equipmentStopped: false, lines: [{ ...newLine("l1"), description: "Correa" }] })
+    expect(input).toMatchObject({ urgent: false, equipmentStopped: false })
   })
 })

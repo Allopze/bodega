@@ -52,6 +52,7 @@ export function NewNoteLineEditor({ index, line, chargeOptions, supplierOptions,
       <div className="flex flex-col gap-3">
         <NewNotePartPicker
           id={`${base}-description`}
+          showHint={index === 0}
           description={line.description}
           part={line.part}
           error={errors("description")}
@@ -73,7 +74,7 @@ export function NewNoteLineEditor({ index, line, chargeOptions, supplierOptions,
           )}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Cargo a (opcional)" htmlFor={`${base}-charge`} error={errors("charge")} helper="El equipo o el centro de costo al que se imputa.">
+          <Field label="Cargo a (opcional)" htmlFor={`${base}-charge`} error={errors("charge")} helper={index === 0 ? "El equipo o el centro de costo al que se imputa." : undefined}>
             <Combobox
               id={`${base}-charge`}
               options={chargeOptions}

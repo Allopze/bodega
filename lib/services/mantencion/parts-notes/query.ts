@@ -10,8 +10,8 @@ import { stockReservationSummary } from "../parts/reads"
 import type { NoteItemResolution, PartsNoteDetail, PartsNoteDetailLine, PartsNoteLineCharge, PartsNoteStatus, PartsNoteStockOption } from "../parts/types"
 import { canSeeNote, inWorksiteScope, NP_PERMISSIONS, noteVisibility } from "./access"
 import { loadNoteEvents } from "./history"
-import { isImportedClosedNote, loadLineStates } from "./lines"
-import { allowedNoteActions } from "./transitions"
+import { isImportedClosedNote, loadLineStates, loadPurchases } from "./lines"
+import { allowedNoteActions, voidBlockerOf, type VoidBlocker } from "./transitions"
 
 export { listPartsNotes, type PartsNotesList } from "./inbox"
 export { noteHasPendingLineSql, noteHasUnorderedPurchaseSql, TAB_CONDITIONS } from "./list-filters"
@@ -78,7 +78,10 @@ function chargeOf(input: {
   }
 }
 
-export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<PartsNoteDetail | null> {
+/** La ficha de una nota con lo que impide anularla (`voidBlocker`, UI-NP-1): sólo se calcula si quien mira puede anular. */
+export type PartsNoteDetailWithBlocker = PartsNoteDetail & { voidBlocker: VoidBlocker | null }
+
+export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<PartsNoteDetailWithBlocker | null> {
   const visibility = noteVisibility(viewer)
   if (visibility.kind === "none") return null
   const requestedBy = alias(users, "np_requested_by")
@@ -218,6 +221,15 @@ export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<
     { manage: canManage, reopen: viewer.permissions.includes(NP_PERMISSIONS.reopen) && inScope },
     { rejectedLines: lines.filter((line) => line.resolution === "rechazada").length, workOrderOpen },
   )
+  // UI-NP-1: lo que impide anular, en modo lectura (sin bloqueos): la ficha dice qué falta en vez de ofrecer un botón que fallaría.
+  const voidBlocker = actions.includes("anular")
+    ? voidBlockerOf({
+      code: note.code,
+      workOrder: note.workOrderId ? { id: note.workOrderId, folio: note.workOrderFolio } : null,
+      items: items.map((item) => ({ id: item.id, description: item.description, resolution: item.resolution })),
+      purchases: await loadPurchases(db, items.map((item) => item.id)),
+    })
+    : null
 
   return {
     id: note.id,
@@ -242,6 +254,7 @@ export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<
     lines,
     events,
     actions,
+    voidBlocker,
     canManage,
     canBuy,
     // Una nota sin OT no aparta stock (se compra o se rechaza): no hay repuestos que ofrecer para reservar. Una cerrada, rechazada

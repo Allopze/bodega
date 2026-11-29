@@ -38,7 +38,7 @@ describe("«Repuestos» de la OT: notas de pedido", () => {
     const chains = within(note).getAllByRole("list", { name: "Avance de la línea" })
     expect(chains).toHaveLength(2)
     expect(chains[0]!.textContent).toBe("Pedido → En compra → Llegó 2/2 → Usado 1/2")
-    expect(within(chains[0]!).getByText("Usado 1/2").closest("li")!.getAttribute("aria-current")).toBe("step")
+    expect(within(chains[0]!).getByText("Usado").closest("li")!.getAttribute("aria-current")).toBe("step")
     expect(chains[1]!.textContent).toBe("Pedido → En compra → Llegó → Usado")
     expect(within(note).getByText("Rechazado: Ya hay en la faena")).toBeTruthy()
   })
@@ -63,16 +63,16 @@ describe("«Repuestos» de la OT: reservados sin usar", () => {
     overviewView()
     expect(screen.getByRole("heading", { name: "Reservados sin usar" })).toBeTruthy()
     const reserved = within(screen.getByRole("list", { name: "Repuestos reservados sin usar" }))
-    expect(reserved.getByText("2 × Filtro de aceite")).toBeTruthy()
+    expect(reserved.getAllByRole("listitem")[0]!.textContent).toContain("2 unidades × Filtro de aceite")
     expect(reserved.getByText(/Santa Fe/)).toBeTruthy()
     expect(reserved.getByRole("button", { name: "Liberar Filtro de aceite" })).toBeTruthy()
     cleanup()
     overviewView({ canManage: false })
     expect(screen.queryByRole("button", { name: /Liberar/ })).toBeNull()
-    expect(screen.getByText("2 × Filtro de aceite")).toBeTruthy()
+    expect(screen.getByRole("list", { name: "Repuestos reservados sin usar" }).textContent).toContain("2 unidades × Filtro de aceite")
   })
 
-  it("«Liberar» pide cantidad y motivo (≥5) y libera la reserva", async () => {
+  it("«Liberar» pide cantidad y motivo (≥10 caracteres) y libera la reserva", async () => {
     actions.releaseAllocationAction.mockResolvedValue({ ok: true, message: "Liberaste 1 de «Filtro de aceite»; pasa a stock libre de Santa Fe." })
     overviewView({ overview: partsOverview({ available: [availablePart({ wholeOnly: false })] }) })
     fireEvent.click(screen.getByRole("button", { name: "Liberar Filtro de aceite" }))
@@ -88,8 +88,10 @@ describe("«Repuestos» de la OT: reservados sin usar", () => {
     fireEvent.change(dialog.getByRole("textbox", { name: /Motivo/ }), { target: { value: "El equipo se trasladó" } })
     expect(submit.disabled).toBe(false)
     // Más de lo reservado no se puede liberar.
+    // Con más de lo reservado, el botón queda deshabilitado y el campo dice hasta cuánto (el servidor también lo valida).
     fireEvent.change(quantity, { target: { value: "3" } })
     expect(submit.disabled).toBe(true)
+    expect(dialog.getAllByText("Puedes liberar hasta 2 unidades.").length).toBeGreaterThan(0)
     fireEvent.change(quantity, { target: { value: "1" } })
     fireEvent.click(submit)
     await waitFor(() => expect(actions.releaseAllocationAction).toHaveBeenCalledWith({ workOrderId: "ot-1", allocationId: "al-1", quantity: 1, reason: "El equipo se trasladó" }))

@@ -3,43 +3,62 @@
 import * as React from "react"
 import Link from "next/link"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/ui/data-table"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { TableCell, TableRow } from "@/components/ui/table"
 import type { PartsNoteListRow } from "@/lib/services/mantencion/parts/types"
-import { formatDateTime } from "@/lib/utils"
+import { formatDateTime, pluralize } from "@/lib/utils"
 import { BulkLinesBar } from "./bulk-lines-bar"
 import { canPickLines, LinesToggle, NoteLinesList, NoteSelectBox, SelectAllLines, useLineSelection, type LineSelection } from "./note-lines-select"
-import { NoteStatusBadge } from "./note-status-badge"
+import { NotePriorityFlag, NoteStatusBadge } from "./note-status-badge"
 import { ageText, chargesText, isNotePending, PARTS_NOTES_PAGE_SIZE, pendingLinesText } from "./parts-notes-format"
 
-const COLUMNS = [
-  { key: "code", label: "Nota" },
-  { key: "equipmentCode", label: "Equipo y OT" },
-  { key: "worksiteName", label: "Faena" },
-  { key: "requestedByName", label: "Pedida por" },
-  { key: "status", label: "Estado" },
-  { key: "statusSince", label: "En este estado" },
-  { key: "pendingLines", label: "Líneas pendientes" },
-]
+/**
+ * Las columnas de la tabla. «Líneas pendientes» («2 de 3») sólo donde la nota se decide, «Por resolver»; en las demás pestañas,
+ * el total de líneas: «0 de 3» en «En compra» era siempre cero y no informaba nada (UI-NP-4).
+ */
+const COLUMNS_BY_MODE = {
+  pending: [
+    { key: "code", label: "Nota" },
+    { key: "equipmentCode", label: "Equipo y OT" },
+    { key: "worksiteName", label: "Faena" },
+    { key: "requestedByName", label: "Pedida por" },
+    { key: "status", label: "Estado" },
+    { key: "statusSince", label: "En este estado" },
+    { key: "pendingLines", label: "Líneas pendientes" },
+  ],
+  total: [
+    { key: "code", label: "Nota" },
+    { key: "equipmentCode", label: "Equipo y OT" },
+    { key: "worksiteName", label: "Faena" },
+    { key: "requestedByName", label: "Pedida por" },
+    { key: "status", label: "Estado" },
+    { key: "statusSince", label: "En este estado" },
+    { key: "totalLines", label: "Líneas" },
+  ],
+}
+
+/** El texto de la columna de líneas según el modo: «2 de 3» o «3 líneas». */
+function linesCell(row: PartsNoteListRow, pending: boolean): string {
+  return pending ? pendingLinesText(row.pendingLines.length, row.totalLines) : `${row.totalLines} ${pluralize(row.totalLines, "línea", "líneas")}`
+}
 
 const OT_LINK = "font-mono text-xs font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
 const QUIET = "text-xs text-[var(--color-text-muted)]"
 
 /**
- * Lo que se dice de la nota además de su código y su estado: «Equipo detenido» o «Urgente» (el naranja signal es sólo de lo
- * pendiente, así que una nota cerrada no lo lleva; si el equipo está detenido ya se sabe que es urgente) y, en una importada,
- * su folio de origen.
+ * Lo que se dice de la nota además de su código: la prioridad («Equipo detenido» o «Urgente», sólo mientras la nota esté
+ * pendiente; con el equipo detenido ya se sabe que es urgente), con su forma propia y sin píldora (UI-NP-35), y, en una
+ * importada, su folio de origen.
  */
 function NoteFlags({ row }: { row: PartsNoteListRow }) {
   const pending = isNotePending({ status: row.status, pendingLines: row.pendingLines.length })
-  const flag = pending && row.equipmentStopped ? "Equipo detenido" : pending && row.urgent ? "Urgente" : null
+  const flag = pending && row.equipmentStopped ? "detenido" : pending && row.urgent ? "urgente" : null
   if (!flag && !row.externalRef) return null
   return (
-    <span className="mt-1 flex flex-wrap items-center gap-1">
-      {flag && <Badge variant="signal" size="sm">{flag}</Badge>}
+    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+      {flag && <NotePriorityFlag kind={flag} />}
       {row.externalRef && <span className="font-mono text-2xs text-[var(--color-text-muted)]" title="Folio del sistema de origen">{row.externalRef}</span>}
     </span>
   )
@@ -84,8 +103,14 @@ function CardLines({ row, selection, open, onToggle }: { row: PartsNoteListRow; 
  * elige TODAS las suyas, se puede desplegar para marcar líneas sueltas, y sobre la tabla hay un «elegir todo» de la página;
  * la barra del lote (`BulkLinesBar`) aparece con la selección y decide las líneas elegidas sin salir de la bandeja.
  */
-export function PartsNotesTable({ rows, selectable = false }: { rows: PartsNoteListRow[]; selectable?: boolean }) {
+export function PartsNotesTable({ rows, selectable = false, pending = true }: {
+  rows: PartsNoteListRow[]
+  selectable?: boolean
+  /** «Por resolver»: la columna cuenta las líneas que faltan; en las demás pestañas, el total de líneas. */
+  pending?: boolean
+}) {
   const selection = useLineSelection(rows, selectable)
+  const columns = pending ? COLUMNS_BY_MODE.pending : COLUMNS_BY_MODE.total
   const [open, setOpen] = React.useState<ReadonlySet<string>>(() => new Set())
   const toggleOpen = (id: string) => setOpen((current) => {
     const next = new Set(current)
@@ -95,7 +120,7 @@ export function PartsNotesTable({ rows, selectable = false }: { rows: PartsNoteL
   const table = (
     <DataTable
       caption="Notas de pedido"
-      columns={COLUMNS}
+      columns={columns}
       rows={rows}
       searchKeys={[]}
       disableInternalSearch
@@ -117,10 +142,10 @@ export function PartsNotesTable({ rows, selectable = false }: { rows: PartsNoteL
           )}
         >
           <ResponsiveDataListField label="Orden de trabajo"><WorkOrderOrCharge row={row} /></ResponsiveDataListField>
-          <ResponsiveDataListField label="Líneas pendientes" className={selectable ? "col-span-2" : undefined}>
-            {selectable
+          <ResponsiveDataListField label={pending ? "Líneas pendientes" : "Líneas"} className={selectable ? "col-span-2" : undefined}>
+            {selectable && pending
               ? <CardLines row={row} selection={selection} open={open.has(row.id)} onToggle={() => toggleOpen(row.id)} />
-              : <span className="font-mono tabular-nums text-[var(--color-text)]">{pendingLinesText(row.pendingLines.length, row.totalLines)}</span>}
+              : <span className="font-mono tabular-nums text-[var(--color-text)]">{linesCell(row, pending)}</span>}
           </ResponsiveDataListField>
           <ResponsiveDataListField label="Pedida por"><span className="text-[var(--color-text)]">{row.requestedByName}</span></ResponsiveDataListField>
           <ResponsiveDataListField label="En este estado"><span className="text-[var(--color-text)]" title={sinceTitle(row)}>{ageText(row.statusSince)}</span></ResponsiveDataListField>
@@ -161,13 +186,13 @@ export function PartsNotesTable({ rows, selectable = false }: { rows: PartsNoteL
               <TableCell className="whitespace-nowrap text-sm" title={sinceTitle(row)}>{ageText(row.statusSince)}</TableCell>
               <TableCell className="whitespace-nowrap font-mono text-sm tabular-nums">
                 {expandable
-                  ? <LinesToggle row={row} text={pendingLinesText(row.pendingLines.length, row.totalLines)} open={open.has(row.id)} onToggle={() => toggleOpen(row.id)} />
-                  : pendingLinesText(row.pendingLines.length, row.totalLines)}
+                  ? <LinesToggle row={row} text={linesCell(row, pending)} open={open.has(row.id)} onToggle={() => toggleOpen(row.id)} />
+                  : linesCell(row, pending)}
               </TableCell>
             </TableRow>
             {expandable && open.has(row.id) && (
               <TableRow>
-                <TableCell colSpan={COLUMNS.length} className="py-2 pl-11">
+                <TableCell colSpan={columns.length} className="py-2 pl-11">
                   <NoteLinesList row={row} selection={selection} />
                 </TableCell>
               </TableRow>

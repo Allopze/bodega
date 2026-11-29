@@ -2,20 +2,23 @@ import type { ReactNode } from "react"
 import Link from "next/link"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
-import { Badge } from "@/components/ui/badge"
 import { Callout } from "@/components/ui/callout"
 import { DetailItem } from "@/components/ui/detail-item"
 import { bodegaProductHref } from "@/lib/routing/bodega-product"
 import type { PartsNoteDetail, PartsNoteDetailLine } from "@/lib/services/mantencion/parts/types"
-import { formatDateTime, formatQty } from "@/lib/utils"
+import type { VoidBlocker } from "@/lib/services/mantencion/parts-notes/transitions"
+import { formatDateTime } from "@/lib/utils"
 import { SectionCard } from "../shared/section-card"
 import { LineProgress } from "./line-progress"
 import { NoteHistory } from "./note-history"
 import { NotePeopleLine } from "./note-people-line"
 import { NoteLineActions } from "./note-line-actions"
-import { NoteStatusBadge } from "./note-status-badge"
-import { ageText, isNotePending, stageMeta } from "./parts-notes-format"
+import { NotePriorityFlag, NoteStatusBadge } from "./note-status-badge"
+import { ageText, isNotePending, quantityWithUnit, stageMeta } from "./parts-notes-format"
 import { isPartsNoteOpen } from "@/lib/mantencion/contracts"
+
+/** La nota con lo que impide anularla (`getPartsNote`): sólo quien puede anular recibe `voidBlocker` distinto de `null`. */
+export type PartsNoteForDetail = PartsNoteDetail & { voidBlocker?: VoidBlocker | null }
 
 const TEXT_LINK = "font-mono text-sm font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
 const PLAIN_LINK = "text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
@@ -62,7 +65,7 @@ function Line({ note, line, canAct, buyHref, canOpenRequests, canOpenOrders, can
         <div className="min-w-0">
           <p className="text-sm font-medium text-[var(--color-text)]">
             {line.description}{" "}
-            <span className="font-mono text-xs tabular-nums text-[var(--color-text-muted)]">× {formatQty(line.quantity)}{line.unit && line.unit !== "unidad" ? ` ${line.unit}` : ""}</span>
+            <span className="whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-text-muted)]">× {quantityWithUnit(line.quantity, line.unit)}</span>
           </p>
           {identity && <p className="mt-0.5 break-words text-xs text-[var(--color-text-muted)]">{identity}</p>}
         </div>
@@ -126,7 +129,7 @@ function Line({ note, line, canAct, buyHref, canOpenRequests, canOpenOrders, can
  * Componente de servidor; sólo las acciones son de cliente.
  */
 export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRequests, canOpenOrders, canOpenBodega }: {
-  note: PartsNoteDetail
+  note: PartsNoteForDetail
   buyHref: string | null
   canOpenWorkOrder: boolean
   canOpenRequests: boolean
@@ -135,7 +138,8 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
   canOpenBodega: boolean
 }) {
   const open = isPartsNoteOpen(note.status)
-  const pending = isNotePending({ status: note.status, pendingLines: note.lines.filter((line) => line.resolution === "pendiente").length })
+  const pendingLines = note.lines.filter((line) => line.resolution === "pendiente").length
+  const pending = isNotePending({ status: note.status, pendingLines })
   // En espera las líneas no se resuelven (el servidor lo rechaza): se acepta primero. Quien sólo compra ve únicamente «Comprar».
   const canAct = open && note.status !== "en_espera" && (note.canManage || note.canBuy)
   return (
@@ -170,20 +174,20 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
             label="Orden de trabajo"
             value={note.workOrderId ? <CodeLink href={canOpenWorkOrder ? `/mantencion/ot/${note.workOrderId}` : null}>{note.workOrderFolio}</CodeLink> : "Sin OT"}
           />
-          <DetailItem layout="stacked" label="Equipo" value={note.equipmentCode ? <VehicleIdentity code={note.equipmentCode} plate={note.equipmentPlate} /> : "Sin equipo"} />
+          {/* Lo que no tiene valor no ocupa fila (UI-NP-23): el equipo sólo si la nota lo tiene. */}
+          {note.equipmentCode && <DetailItem layout="stacked" label="Equipo" value={<VehicleIdentity code={note.equipmentCode} plate={note.equipmentPlate} />} />}
           <DetailItem layout="stacked" label="Faena" value={note.worksiteName} />
-          <DetailItem layout="stacked" label="Pedida por" value={`${note.requestedByName} · ${formatDateTime(note.createdAt)}`} />
           {note.externalRef && <DetailItem layout="stacked" label="Referencia externa" value={<span className="font-mono text-sm">{note.externalRef}</span>} />}
           <DetailItem
             layout="stacked"
             label="Urgencia"
             value={note.equipmentStopped
-              ? (pending ? <Badge variant="signal" size="sm">Equipo detenido</Badge> : "El equipo estaba detenido esperando estos repuestos")
+              ? (pending ? <NotePriorityFlag kind="detenido" /> : "El equipo estaba detenido esperando estos repuestos")
               : note.urgent
-                ? (pending ? <Badge variant="signal" size="sm">Urgente</Badge> : "Era urgente")
+                ? (pending ? <NotePriorityFlag kind="urgente" /> : "Era urgente")
                 : "Normal"}
           />
-          <DetailItem layout="stacked" label="Comentario" value={note.notes ?? "Sin comentario"} className="sm:col-span-2 xl:col-span-3" />
+          {note.notes && <DetailItem layout="stacked" label="Comentario" value={note.notes} className="sm:col-span-2 xl:col-span-3" />}
         </dl>
       </SectionCard>
       <SectionCard title="Líneas de la nota">

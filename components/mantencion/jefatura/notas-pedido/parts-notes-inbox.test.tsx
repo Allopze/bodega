@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { noteRow } from "./notas-pedido-fixtures"
 import {
-  ageText, buildPartsNotesTabs, chargesText, defaultInboxTab, exportParamsOf, inboxHref, INBOX_TAB_LABELS, lineProgress, NOTE_FILTER_PARAMS, parsePartsNotesQuery, parsePartsNoteFilters, parseQty, pendingLinesText, stageMeta, STATUSES_BY_TAB,
+  ageText, buildPartsNotesTabs, chargesText, defaultInboxTab, exportParamsOf, inboxHref, INBOX_TAB_LABELS, lineProgress, NOTE_FILTER_PARAMS, parsePartsNotesQuery, parsePartsNoteFilters, parseQty, pendingLinesText, stageMeta, STATUSES_BY_TAB, isStaleNoteMessage,
 } from "./parts-notes-format"
 
 // jsdom no implementa `scrollIntoView`, que Radix Select llama al abrir la lista.
@@ -52,13 +52,13 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(defaultInboxTab({ canManage: false, canPurchase: false })).toBe("por_revisar")
   })
 
-  it("Por revisar · En compra · En recepción · Cerradas con su conteo; «Por conciliar» sólo cuando se ofrece", () => {
+  it("Por resolver · En compra · En recepción · Cerradas con su conteo; «Por conciliar» sólo cuando se ofrece", () => {
     const counts = { por_revisar: 4, en_compra: 2, en_recepcion: 3, cerradas: 17 }
     expect(buildPartsNotesTabs(counts, null).map((tab) => [tab.value, tab.label, tab.count])).toEqual([
-      ["por_revisar", "Por revisar", 4], ["en_compra", "En compra", 2], ["en_recepcion", "En recepción", 3], ["cerradas", "Cerradas", 17],
+      ["por_revisar", "Por resolver", 4], ["en_compra", "En compra", 2], ["en_recepcion", "En recepción", 3], ["cerradas", "Cerradas", 17],
     ])
     const withConciliation = buildPartsNotesTabs(counts, 3)
-    expect(withConciliation.map((tab) => tab.label)).toEqual(["Por revisar", "En compra", "En recepción", "Cerradas", "Por conciliar"])
+    expect(withConciliation.map((tab) => tab.label)).toEqual(["Por resolver", "En compra", "En recepción", "Cerradas", "Por conciliar"])
     expect(withConciliation[4]).toMatchObject({ value: "por_conciliar", count: 3, countTone: "signal" })
     // El naranja es del trabajo de quien mira (por defecto, revisar): «Cerradas» no lo lleva.
     expect(withConciliation.map((tab) => tab.countTone)).toEqual(["signal", undefined, undefined, undefined, "signal"])
@@ -70,8 +70,8 @@ describe("pestañas y filtros de la bandeja", () => {
   it("las pestañas se pintan como enlaces con el conteo en el nombre y la activa marcada", () => {
     render(<StageTabs tabs={buildPartsNotesTabs({ por_revisar: 4, en_compra: 2, en_recepcion: 3, cerradas: 17 }, 3)} ariaLabel="Estado de las notas de pedido" pageParam="pagina" />)
     const nav = within(screen.getByRole("navigation", { name: "Estado de las notas de pedido" }))
-    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Por revisar 4", "En compra 2", "En recepción 3", "Cerradas 17", "Por conciliar 3"])
-    expect(nav.getByRole("link", { name: /^Por revisar\s*4$/ }).getAttribute("aria-current")).toBe("page")
+    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Por resolver 4", "En compra 2", "En recepción 3", "Cerradas 17", "Por conciliar 3"])
+    expect(nav.getByRole("link", { name: /^Por resolver\s*4$/ }).getAttribute("aria-current")).toBe("page")
     expect(nav.getByRole("link", { name: /^Cerradas\s*17$/ }).getAttribute("href")).toBe("/mantencion/notas-pedido?estado=cerradas")
   })
 
@@ -125,6 +125,11 @@ describe("pestañas y filtros de la bandeja", () => {
   it("la exportación lleva la pestaña y los filtros de la URL (y nada más); en «Por conciliar» no lleva pestaña", () => {
     expect(exportParamsOf({ estado: "por_revisar", faena: "ws-2", situacion: "aceptada", antiguedad: "14+", pagina: "3", otro: "x" }, "por_revisar"))
       .toMatchObject({ estado: "por_revisar", faena: "ws-2", situacion: "aceptada", antiguedad: "14+" })
+    // Un estado o una antigüedad que la pestaña no puede usar no viajan a la exportación (I1).
+    const outsideTab = exportParamsOf({ estado: "cerradas", situacion: "aceptada", antiguedad: "14+", faena: "ws-2" }, "cerradas")
+    expect(outsideTab.situacion).toBeUndefined()
+    expect(outsideTab.antiguedad).toBeUndefined()
+    expect(outsideTab.faena).toBe("ws-2")
     const params = exportParamsOf({ pagina: "3", otro: "x" }, "cerradas")
     expect(Object.keys(params)).toEqual(["estado", ...NOTE_FILTER_PARAMS])
     expect(exportParamsOf({}, "por_conciliar")).not.toHaveProperty("estado")
@@ -215,12 +220,12 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(new URLSearchParams(url.split("?")[1])).toEqual(new URLSearchParams("estado=por_revisar"))
   })
 
-  it("en «Por conciliar» sólo se filtra por faena: ni búsqueda ni urgencia ni fechas", () => {
+  it("en «Por conciliar» sólo se filtra por faena y por búsqueda (registro, OT o repuesto): ni urgencia ni fechas", () => {
     navigation.search = "estado=por_conciliar"
     const worksites = [{ id: "ws-1", name: "Biodiversa" }, { id: "ws-2", name: "Santa Fe" }]
     render(<PartsNotesFilters worksites={worksites} allWorksitesLabel="Todas las faenas" tab="por_conciliar" />)
     expect(screen.getByRole("combobox", { name: "Filtrar por faena" })).toBeTruthy()
-    expect(screen.queryByRole("searchbox")).toBeNull()
+    expect(screen.getByRole("searchbox", { name: /Buscar repuestos por conciliar/ })).toBeTruthy()
     expect(screen.queryByRole("combobox", { name: "Filtrar por urgencia" })).toBeNull()
     expect(screen.queryByRole("button", { name: /Más filtros/ })).toBeNull()
   })
@@ -375,3 +380,19 @@ describe("PartsNotesTable", () => {
     expect(within(cards()[1]!).queryByText("Equipo detenido")).toBeNull()
   })
 })
+
+describe("qué mensaje del servidor refresca la pantalla (M4, UI-NP-32)", () => {
+  it("un conflicto real (la línea o la nota ya no existen, ya no están pendientes, la acción ya no vale para el estado) sí", () => {
+    expect(isStaleNoteMessage("Esa línea de la nota de pedido ya no existe.")).toBe(true)
+    expect(isStaleNoteMessage("Una de las líneas ya no está pendiente en la nota NP-1.")).toBe(true)
+    expect(isStaleNoteMessage("La nota NP-1 está cerrada: no se puede anular.")).toBe(true)
+  })
+
+  it("un motivo de negocio o de permiso no refresca: el texto «ya no» suelto ya no basta", () => {
+    expect(isStaleNoteMessage("La nota está en espera: acéptala primero.")).toBe(false)
+    expect(isStaleNoteMessage("Ese identificador de operación ya pertenece a otra persona.")).toBe(false)
+    expect(isStaleNoteMessage("No tienes permiso para resolver notas de pedido.")).toBe(false)
+    expect(isStaleNoteMessage(null)).toBe(false)
+  })
+})
+

@@ -30,6 +30,7 @@ vi.mock("@/db", () => ({
 vi.mock("server-only", () => ({}))
 
 const parts = await import("@/lib/services/mantencion/parts")
+const conciliation = await import("@/lib/services/mantencion/parts/conciliation")
 const { applyMovementTx } = await import("@/lib/services/stock-movement")
 const reservations = await import("@/lib/services/stock-reservations")
 
@@ -273,6 +274,32 @@ describe("rebaja por anulación de la fuente", () => {
     // Una recepción que no aportó nada no rebaja nada.
     expect(await shrink("rec-np-b", 1)).toEqual({ shrunk: 0 })
   })
+  it("liberar a mano parte de lo que aportó la recepción y anularla después no falla con «ya se usó»: lo liberado no es un consumo (UI-NP-14)", async () => {
+    const now = new Date().toISOString()
+    await testDb.insert(schema.purchaseOrders).values({ id: "po-np-14", code: "OC-NP-14", worksiteId: IDS.wsBio, supplierId: "sup-np", createdBy: IDS.jefe, status: "sent", deliveryMode: "directo_faena" })
+    await testDb.insert(schema.receipts).values({ id: "rec-np-14", code: "REC-NP-14", purchaseOrderId: "po-np-14", receivedBy: IDS.jefe, receivedAt: now, locationType: "faena", worksiteId: IDS.wsBio, createdAt: now })
+    // Un repuesto propio de este caso: la reserva de la OT B por la manguera ya tiene consumos de la prueba anterior.
+    const product = "p-np-14"
+    await testDb.insert(schema.products).values({ id: product, sku: "REP-NP-14", name: "Empaque", categoryId: "cat-np", unitOfMeasure: "unidad", isSparePart: true, partNumber: "EM-14", isActive: true, createdAt: now, updatedAt: now })
+    // La recepción aporta 5 y la OT reserva las 5.
+    await ingress(product, 5)
+    const allocation = await reserve(OT.b, product, 5, { receiptId: "rec-np-14" })
+    // Liberar 2 a mano: vuelven a stock libre y no se consumen.
+    await testDb.transaction(async (raw) => {
+      const tx = raw as unknown as Tx
+      await parts.lockForStockTx(tx, { workOrderIds: [OT.b], worksiteId: IDS.wsBio, productIds: [product] })
+      await parts.releaseAllocationTx(tx, { allocationId: allocation!.allocationId, quantity: 2, reason: "Liberación manual", actorUserId: IDS.jefe })
+    })
+    expect(await remainingOf(allocation!.allocationId)).toBe(3)
+    // Anular la recepción rebaja lo que queda reservado (3), sin decir que se usó.
+    const shrunk = await testDb.transaction(async (raw) => {
+      const tx = raw as unknown as Tx
+      await parts.lockForStockTx(tx, { workOrderIds: [OT.b], worksiteId: IDS.wsBio, productIds: [product] })
+      return parts.shrinkAllocationsForSourceTx(tx, { receiptId: "rec-np-14", productId: product, quantity: 5, source: "anulacion_recepcion", actorUserId: IDS.jefe, reason: "Recepción de otra OC" })
+    })
+    expect(shrunk).toEqual({ shrunk: 3 })
+    expect(await remainingOf(allocation!.allocationId)).toBe(0)
+  })
 })
 
 describe("liberar y revertir", () => {
@@ -425,5 +452,46 @@ describe("consumo: un fallo de la base no se muestra como SQL y un bloqueo se re
     expect(outcome).toMatchObject({ status: "pendiente_conciliar", note: GENERIC })
     expect(JSON.stringify(outcome)).not.toMatch(/Failed query|params|worksite_stock|update /i)
     expect(await stockOf(RACE)).toBe(before)
+  })
+})
+
+describe("conciliación: la búsqueda por registro, OT o repuesto antes de paginar (UI-NP-5)", () => {
+  async function insertPendingPart(recordId: string, productId: string, quantity: number) {
+    // Lo que deja un registro sin stock al sincronizar: fuente de bodega, sin movimiento ni reversa (CHECK de la base).
+    await testDb.insert(schema.mantRecordParts).values({
+      id: `${recordId}-${productId}`, recordId, quantity, description: "repuesto", source: "stock", productId, allocationId: null,
+      stockStatus: "pendiente_conciliar", inventoryMovementId: null, stockNote: "Faltaban 1 en la bodega al sincronizar.",
+    })
+  }
+
+  it("q busca por nombre de repuesto, folio de registro y folio de OT; los comodines se buscan como texto", async () => {
+    const now = new Date().toISOString()
+    await testDb.insert(schema.products).values([
+      { id: "p-np-q1", sku: "REP-NP-Q1", name: "Empaque de prueba", categoryId: "cat-np", unitOfMeasure: "unidad", isSparePart: true, partNumber: "EP-Q1", isActive: true, createdAt: now, updatedAt: now },
+      { id: "p-np-q2", sku: "REP-NP-Q2", name: "Sello de prueba", categoryId: "cat-np", unitOfMeasure: "unidad", isSparePart: true, partNumber: "SP-Q2", isActive: true, createdAt: now, updatedAt: now },
+    ])
+    const recordA = await insertRecord(OT.b, IDS.truckBio)
+    const recordB = await insertRecord(OT.a, IDS.truckBio)
+    await insertPendingPart(recordA, "p-np-q1", 1)
+    await insertPendingPart(recordB, "p-np-q2", 1)
+    const jefe = { userId: IDS.jefe, email: null, permissions: ["mant:np:manage"], worksiteIds: [IDS.wsBio], isGlobal: true }
+
+    const byProduct = await conciliation.listPendingConciliation(jefe, { q: "Empaque de prueba" })
+    expect(byProduct.rows.map((row) => row.recordId)).toEqual([recordA])
+    expect(byProduct.rows[0]).toMatchObject({ productName: "Empaque de prueba", unit: "unidad" })
+
+    const [folioA] = await testDb.select({ folio: schema.mantRecords.folio }).from(schema.mantRecords).where(eq(schema.mantRecords.id, recordA))
+    const byRecord = await conciliation.listPendingConciliation(jefe, { q: folioA!.folio! })
+    expect(byRecord.rows.map((row) => row.recordId)).toEqual([recordA])
+
+    // Lo de la OT A (incluido lo que dejaron otras pruebas de esta suite), y no lo de la OT B.
+    const byOrder = await conciliation.listPendingConciliation(jefe, { q: "OT-ot-np-a" })
+    expect(byOrder.rows.map((row) => row.recordId)).toContain(recordB)
+    expect(byOrder.rows.map((row) => row.recordId)).not.toContain(recordA)
+
+    // El total cuenta lo que la búsqueda deja, no el conjunto: así la paginación se calcula sobre lo filtrado.
+    expect((await conciliation.listPendingConciliation(jefe, { q: "no existe en ninguna parte" })).total).toBe(0)
+    // El comodín del usuario es texto: «%» no lista todo.
+    expect((await conciliation.listPendingConciliation(jefe, { q: "%" })).total).toBe(0)
   })
 })

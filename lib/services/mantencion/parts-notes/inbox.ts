@@ -213,7 +213,7 @@ export async function listPartsNotes(viewer: MantViewer, filters: PartsNoteListF
     .offset((page - 1) * pageSize)
 
   const noteIds = rows.map((row) => row.id)
-  // Las líneas pendientes sólo se piden donde se deciden (`por_revisar`): en las otras pestañas no queda ninguna por resolver.
+  // Las líneas pendientes sólo se piden donde se deciden (la pestaña «Por resolver», `por_revisar`): en las otras pestañas no queda ninguna por resolver.
   const [charges, pending] = await Promise.all([
     loadChargeLabels(noteIds),
     filters.tab === "por_revisar" ? loadPendingLines(noteIds) : Promise.resolve(new Map<string, PartsNotePendingLine[]>()),

@@ -171,7 +171,6 @@ export function SparePartsCatalogView({ rows, counts, tab, units }: SparePartsCa
     <>
       <PageHeader
         title="Catálogo de repuestos"
-        description="Repuestos con su proveedor y último precio."
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Catálogo de repuestos" }]}
         actions={(
           <div className="flex flex-wrap items-center gap-2">

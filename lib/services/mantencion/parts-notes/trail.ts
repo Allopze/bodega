@@ -27,7 +27,8 @@ export async function writeTrail(tx: Tx, input: {
       workOrderId: input.workOrderId,
       type: "parts_note_resolved",
       reason: input.reason ?? null,
-      changeSet: { noteId: input.noteId, code: input.code, ...input.changeSet },
+      // `noteCode` y `noteId` dicen de qué nota es el evento en la OT: su historial muestra el código como enlace (UI-NP-15).
+      changeSet: { noteId: input.noteId, code: input.code, noteCode: input.code, ...input.changeSet },
       actorUserId: input.actor.userId,
     })
   }

@@ -43,6 +43,8 @@ const inputSchema = z.object({
   worksiteId: idText,
   workOrderId: idText.nullish(),
   urgent: z.boolean(),
+  /** «El equipo está detenido esperando esto»: sólo tiene sentido con una OT (UI-NP-25); sin OT se ignora. */
+  equipmentStopped: z.boolean().optional(),
   notes: z.string().trim().max(500).nullish(),
   lines: z.array(lineSchema).min(1, "Agrega al menos un repuesto.").max(MANT_PARTS_NOTE_MAX_LINES),
 })
@@ -55,6 +57,8 @@ export interface CreatePartsNoteInput {
   /** Null o ausente: nota sin OT. */
   workOrderId?: string | null
   urgent: boolean
+  /** Con OT, el equipo detenido esperando el repuesto; sin OT no aplica y queda en `false`. */
+  equipmentStopped?: boolean
   notes?: string
   lines: Array<{
     description: string
@@ -94,6 +98,7 @@ async function createAttempt(tx: Tx, viewer: MantViewer, data: z.infer<typeof in
   }
 
   const invalid = await findLineIssueTx(tx, data.lines, target.worksiteId)
+  const equipmentStopped = data.equipmentStopped === true && workOrderId !== null
   if (invalid) return { kind: "refused", message: invalid.message, field: invalid.field }
 
   const written = await insertPartsNoteTx(tx, {
@@ -102,9 +107,10 @@ async function createAttempt(tx: Tx, viewer: MantViewer, data: z.infer<typeof in
     clientOpId: data.clientOpId,
     target,
     lines: data.lines.map((line) => ({ ...line, unitOfMeasure: line.unitOfMeasure, partNumber: line.partNumber ?? null })),
-    // Lo de «equipo detenido» es lo que reporta el teléfono; desde la web la urgencia es la que marca quien pide.
-    equipmentStopped: false,
-    urgent: data.urgent,
+    // «Equipo detenido» se pregunta sólo con OT, como en la app (UI-NP-25); sin OT la urgencia es la que marca quien pide.
+    equipmentStopped,
+    // Como en el teléfono: el equipo detenido es también urgente (B1). Sin él, la urgencia es la que marca quien pide.
+    urgent: data.urgent || equipmentStopped,
     notes: data.notes || null,
   })
   return {
@@ -117,8 +123,8 @@ async function createAttempt(tx: Tx, viewer: MantViewer, data: z.infer<typeof in
       workOrderFolio: target.workOrderFolio,
       worksiteId: target.worksiteId,
       lineCount: data.lines.length,
-      equipmentStopped: false,
-      urgent: data.urgent,
+      equipmentStopped,
+      urgent: data.urgent || equipmentStopped,
       equipment: target.equipment,
       actorUserId: viewer.userId,
     },

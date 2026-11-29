@@ -4,7 +4,8 @@ import * as React from "react"
 import { CaretDown } from "@phosphor-icons/react"
 import { Checkbox } from "@/components/ui/checkbox"
 import type { PartsNoteListRow, PartsNotePendingLine } from "@/lib/services/mantencion/parts/types"
-import { formatQty, pluralize } from "@/lib/utils"
+import { pluralize } from "@/lib/utils"
+import { quantityWithUnit } from "./parts-notes-format"
 
 /**
  * Elegir líneas pendientes en la bandeja para decidirlas en lote (ADR 0001, D33). Lo elegible es cada LÍNEA pendiente de
@@ -149,7 +150,7 @@ export function LinesToggle({ row, text, open, onToggle }: { row: PartsNoteListR
       aria-expanded={open}
       aria-label={`${open ? "Ocultar" : "Ver"} las líneas pendientes de ${row.code}`}
       onClick={onToggle}
-      className="inline-flex min-h-6 items-center gap-1 rounded-[var(--radius-sm)] font-mono text-sm tabular-nums hover:text-[var(--color-primary-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+      className="inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-sm)] font-mono text-sm tabular-nums hover:text-[var(--color-primary-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-6"
     >
       {text}
       <CaretDown size={12} aria-hidden className={open ? "rotate-180" : undefined} />
@@ -169,8 +170,8 @@ export function NoteLinesList({ row, selection }: { row: PartsNoteListRow; selec
             label={(
               <>
                 {line.description}{" "}
-                <span className="font-mono text-xs tabular-nums text-[var(--color-text-muted)]">
-                  × {formatQty(line.quantity)}{line.unitOfMeasure && line.unitOfMeasure !== "unidad" ? ` ${line.unitOfMeasure}` : ""}
+                <span className="whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-text-muted)]">
+                  × {quantityWithUnit(line.quantity, line.unitOfMeasure)}
                 </span>
               </>
             )}

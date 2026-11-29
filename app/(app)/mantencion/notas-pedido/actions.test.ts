@@ -42,8 +42,12 @@ vi.mock("@/lib/services/mantencion/parts-notes/send-to-purchase", () => ({
 vi.mock("@/lib/services/mantencion/parts-notes/query", () => ({ loadWorkOrderPartsOverview: services.loadWorkOrderPartsOverview }))
 vi.mock("@/lib/services/mantencion/parts/conciliation", () => ({ conciliatePart: services.conciliatePart }))
 vi.mock("@/lib/services/mantencion/parts", () => ({ releaseAllocationTx: services.releaseAllocationTx }))
+const createNote = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/services/mantencion/parts-notes/create-manual", () => ({ createPartsNote: createNote }))
+vi.mock("@/lib/services/spare-parts-catalog", () => ({ SPARE_PART_SEARCH_LIMIT: 20, searchSpareParts: vi.fn(async () => []) }))
 
 const actions = await import("./actions")
+const { createPartsNoteAction } = await import("./nueva/actions")
 
 const SESSION = { user: { id: "u-jefe" } }
 const ALLOCATION = { workOrderId: "ot-1", allocationId: "al-1", productId: "p1", name: "Filtro de aceite", partNumber: null, unit: "unidad", wholeOnly: true, worksiteId: "ws-1", worksiteName: "Santa Fe", remaining: 2 }
@@ -127,7 +131,7 @@ describe("resolveNoteItemFromStockAction", () => {
 })
 
 describe("rejectNoteItemAction, voidPartsNoteAction", () => {
-  it("el motivo exige al menos 5 caracteres (sin contar los espacios) y viaja recortado", async () => {
+  it("el motivo exige al menos 10 caracteres (sin contar los espacios) y viaja recortado", async () => {
     expect(await actions.rejectNoteItemAction({ noteId: "n1", itemId: "i1", reason: "  no  " })).toMatchObject({ ok: false, fieldErrors: { reason: expect.any(Array) } })
     expect(await actions.voidPartsNoteAction({ noteId: "n1", reason: "x" })).toMatchObject({ ok: false })
     expect(services.rejectNoteItem).not.toHaveBeenCalled()
@@ -250,7 +254,7 @@ describe("acciones de cabecera de la nota", () => {
     }
   })
 
-  it.each(HEADER.filter(([name]) => name !== "acceptPartsNoteAction"))("%s exige un motivo de al menos 5 caracteres y viaja recortado", async (_name, call, service) => {
+  it.each(HEADER.filter(([name]) => name !== "acceptPartsNoteAction"))("%s exige un motivo de al menos 10 caracteres y viaja recortado", async (_name, call, service) => {
     expect(await call({ noteId: "n1", reason: "  no " })).toMatchObject({ ok: false, fieldErrors: { reason: expect.any(Array) } })
     expect(await call({ noteId: "n1" })).toMatchObject({ ok: false })
     expect(service).not.toHaveBeenCalled()
@@ -307,7 +311,8 @@ describe("acciones de cabecera de la nota", () => {
 
   it("si la aceptación se rechaza (estado, alcance), no se envía nada a compra ni se refresca", async () => {
     services.acceptPartsNote.mockResolvedValue({ ok: false, message: "La nota NP-1 está cerrada: no se puede aceptar." })
-    expect(await actions.acceptPartsNoteAction({ noteId: "n1" })).toEqual({ ok: false, message: "La nota NP-1 está cerrada: no se puede aceptar." })
+    // Un conflicto de estado es un dato que cambió mientras se veía: viaja como `stale` para que la cabecera refresque (M4).
+    expect(await actions.acceptPartsNoteAction({ noteId: "n1" })).toEqual({ ok: false, message: "La nota NP-1 está cerrada: no se puede aceptar.", stale: true })
     expect(services.sendToPurchase).not.toHaveBeenCalled()
     expect(revalidatePath).not.toHaveBeenCalled()
   })
@@ -330,5 +335,22 @@ describe("acciones de cabecera de la nota", () => {
     expect(await actions.rejectPartsNoteAction(input)).toEqual({ ok: false, message: "No se pudo rechazar la nota." })
     services.acceptPartsNote.mockRejectedValue(Object.assign(new Error("Failed query: update ..."), { query: "update ...", params: [] }))
     expect(await actions.acceptPartsNoteAction({ noteId: "n1" })).toEqual({ ok: false, message: "No se pudo aceptar la nota." })
+  })
+})
+
+describe("createPartsNoteAction (alta desde el PC): «equipo detenido» llega al servicio (B1)", () => {
+  const body = { clientOpId: "op-12345678", worksiteId: "ws-1", workOrderId: "ot-1", urgent: false, notes: "", lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad" }] }
+
+  it("con OT y equipo detenido, el servicio recibe equipmentStopped: el esquema no lo quita", async () => {
+    createNote.mockResolvedValue({ ok: true, noteId: "n1", code: "NP-1", duplicate: false })
+    const result = await createPartsNoteAction({ ...body, equipmentStopped: true })
+    expect(result).toMatchObject({ ok: true, data: { noteId: "n1", code: "NP-1" } })
+    expect(createNote).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ workOrderId: "ot-1", equipmentStopped: true }))
+  })
+
+  it("sin equipo detenido, el servicio no recibe el detenido en verdadero", async () => {
+    createNote.mockResolvedValue({ ok: true, noteId: "n2", code: "NP-2", duplicate: false })
+    await createPartsNoteAction({ ...body, urgent: true })
+    expect(createNote.mock.calls.at(-1)![1].equipmentStopped).not.toBe(true)
   })
 })

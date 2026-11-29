@@ -83,7 +83,7 @@ describe("PartsNotesTable seleccionable", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true")
     const list = within(table().getByRole("list", { name: "Líneas pendientes de NP-2026-0001" }))
     // El rótulo de cada línea trae la descripción y la cantidad pedida (con su unidad si no es «unidad»).
-    expect(list.getAllByRole("checkbox").map((box) => box.parentElement?.textContent)).toEqual(["Filtro de aceite × 2", "Correa × 1"])
+    expect(list.getAllByRole("checkbox").map((box) => box.parentElement?.textContent)).toEqual(["Filtro de aceite × 2 unidades", "Correa × 1 unidad"])
     fireEvent.click(list.getByRole("checkbox", { name: /Correa/ }))
     expect(region().textContent).toContain("1 línea de 1 nota")
     expect(noteBox("NP-2026-0001", 2).indeterminate).toBe(true)
@@ -129,12 +129,12 @@ describe("PartsNotesTable seleccionable", () => {
     expect(noteBox("NP-2026-0001", 2)).toBeTruthy()
   })
 
-  it("«Sacar de bodega» sólo se ofrece si alguna nota elegida tiene OT", () => {
+  it("«Reservar de bodega» sólo se ofrece si alguna nota elegida tiene OT", () => {
     render(<PartsNotesTable rows={rows} selectable />)
     fireEvent.click(noteBox("NP-2026-0002", 1))
-    expect((screen.getByRole("button", { name: "Sacar de bodega" }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole("button", { name: "Reservar de bodega" }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(noteBox("NP-2026-0001", 2))
-    expect((screen.getByRole("button", { name: "Sacar de bodega" }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole("button", { name: "Reservar de bodega" }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it("«Enviar a compra» manda los ids de las líneas de varias notas y, con el resultado, la selección queda limpia", async () => {
@@ -178,5 +178,16 @@ describe("PartsNotesTable seleccionable", () => {
     expect(region().textContent).toContain("1 línea de 1 nota")
     rerender(<PartsNotesTable rows={[rows[3]!]} selectable />)
     noBar()
+  })
+})
+
+describe("PartsNotesTable fuera de «Por resolver» (UI-NP-4)", () => {
+  it("la columna de líneas dice el total («3 líneas»), no un «0 de 3» que nunca cambia", () => {
+    render(<PartsNotesTable rows={rows} pending={false} />)
+    const headers = table().getAllByRole("columnheader").map((header) => header.textContent)
+    expect(headers[headers.length - 1]).toBe("Líneas")
+    expect(headers).not.toContain("Líneas pendientes")
+    expect(table().getAllByRole("row")[1]!.textContent).toMatch(/\d+ líneas?$/)
+    expect(table().queryByText(/ de \d+$/)).toBeNull()
   })
 })

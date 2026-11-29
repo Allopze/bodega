@@ -16,6 +16,26 @@ describe("ConfirmDialog", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
+  it("con `confirmDisabled` el botón de confirmar no se puede pulsar aunque el motivo sea válido; por defecto sí", () => {
+    const onConfirm = vi.fn()
+    const { rerender } = render(
+      <ConfirmDialog open onOpenChange={vi.fn()} title="Liberar" description="Se libera." reasonLabel="Motivo" confirmDisabled onConfirm={onConfirm}>
+        <p>Cantidad fuera de rango</p>
+      </ConfirmDialog>,
+    )
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "El equipo se trasladó" } })
+    const confirm = screen.getByRole("button", { name: "Confirmar" }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(confirm)
+    expect(onConfirm).not.toHaveBeenCalled()
+    rerender(
+      <ConfirmDialog open onOpenChange={vi.fn()} title="Liberar" description="Se libera." reasonLabel="Motivo" onConfirm={onConfirm}>
+        <p>Cantidad fuera de rango</p>
+      </ConfirmDialog>,
+    )
+    expect((screen.getByRole("button", { name: "Confirmar" }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it("dibuja `children` entre la descripción y el campo de motivo", () => {
     render(
       <ConfirmDialog

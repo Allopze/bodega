@@ -29,6 +29,13 @@ describe("borrador en el equipo", () => {
     expect(readDraft(USER, OPTIONS, NOW)).toEqual({ draft, savedAt: NOW.toISOString() })
   })
 
+  it("guarda y restaura «equipo detenido» (UI-NP-25); un borrador sin él no lo trae", () => {
+    writeDraft(USER, { ...written(), equipmentStopped: true }, NOW)
+    expect(readDraft(USER, OPTIONS, NOW)?.draft.equipmentStopped).toBe(true)
+    writeDraft(USER, written(), NOW)
+    expect(readDraft(USER, OPTIONS, NOW)?.draft).not.toHaveProperty("equipmentStopped")
+  })
+
   it("es de cada persona: otra cuenta del mismo equipo no lo ve, ni aunque copie la clave", () => {
     writeDraft(USER, written(), NOW)
     expect(readDraft("u-otro", OPTIONS, NOW)).toBeNull()

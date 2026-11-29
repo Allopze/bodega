@@ -5,8 +5,10 @@ import { z } from "zod"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { parseZ } from "@/lib/actions/parse-z"
 import { guardAnyPermission } from "@/lib/auth/can"
+import { BULK_DONE, isStaleNoteMessage } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-format"
 import { decidePartsNoteLinesInBulk, type BulkLineDecision, type BulkLinesResult } from "@/lib/services/mantencion/parts-notes/bulk-lines"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
+import { REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import type { Permission } from "@/modules/permissions"
 
 /**
@@ -18,7 +20,7 @@ import type { Permission } from "@/modules/permissions"
 const PATH = "/mantencion/notas-pedido"
 const MANAGE: Permission[] = ["mant:np:manage"]
 const MAX_LINES = 200
-const REASON_MIN = 5
+const REASON_MIN = REASON_MIN_LENGTH
 const SHOWN_FAILURES = 3
 
 const lineId = z.string().trim().min(1).max(64).regex(/^[\w-]+$/, "Identificador inválido.")
@@ -38,23 +40,18 @@ export interface BulkLinesActionState {
   message: string
   fieldErrors?: Record<string, string[]>
   result?: BulkLinesResult
+  /** Alguna nota del lote ya no estaba como se veía: la pantalla se refresca (UI-NP-32). */
+  stale?: boolean
 }
 
 const lineWord = (count: number) => (count === 1 ? "1 línea" : `${count} líneas`)
-
-/** Participio de lo hecho, en singular y plural. */
-const DONE: Record<BulkLineDecision, readonly [string, string]> = {
-  comprar: ["enviada a compra", "enviadas a compra"],
-  bodega: ["sacada de bodega", "sacadas de bodega"],
-  rechazar: ["rechazada", "rechazadas"],
-}
 
 /** Lo que pasó, en una frase: cuántas salieron, qué solicitudes quedaron esperando su aprobación, y por qué fallaron las otras notas. */
 function summarize(decision: BulkLineDecision, result: BulkLinesResult): string {
   const parts: string[] = []
   if (result.ok > 0) {
     const codes = result.requests.map((request) => request.code).join(", ")
-    parts.push(`${lineWord(result.ok)} ${DONE[decision][result.ok === 1 ? 0 : 1]}${codes ? ` (${codes})` : ""}.`)
+    parts.push(`${lineWord(result.ok)} ${BULK_DONE[decision][result.ok === 1 ? 0 : 1]}${codes ? ` (${codes})` : ""}.`)
   }
   const waiting = result.requests.filter((request) => !request.approved).map((request) => request.code)
   if (waiting.length > 0) parts.push(`${waiting.join(", ")} ${waiting.length === 1 ? "espera" : "esperan"} su aprobación en Aprobaciones.`)
@@ -89,7 +86,13 @@ export async function decideLinesInBulkAction(input: {
   try {
     const result = await decidePartsNoteLinesInBulk(guard.session, parsed.data)
     refresh()
-    return { ok: result.ok > 0, message: summarize(parsed.data.decision, result) || "No se decidió ninguna línea.", result }
+    const stale = result.failed.some((failure) => isStaleNoteMessage(failure.message))
+    return {
+      ok: result.ok > 0,
+      message: summarize(parsed.data.decision, result) || "No se decidió ninguna línea.",
+      result,
+      ...(stale ? { stale: true } : {}),
+    }
   } catch (error) {
     return actionErrorResult(error, "No se pudieron decidir las líneas.")
   }

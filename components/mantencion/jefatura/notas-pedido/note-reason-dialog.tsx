@@ -2,22 +2,26 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field } from "@/components/ui/field"
-import { Textarea } from "@/components/ui/textarea"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { useOperation, type OperationResult } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
-import { NOTE_REASON_MAX, NOTE_REASON_MIN } from "./parts-notes-format"
+import { isStaleNoteMessage } from "./parts-notes-format"
 
 /**
- * Diálogo de una acción que pide un motivo escrito (rechazar una línea, anular una nota, liberar una reserva,
- * conciliar «sin movimiento»): queda en el historial. Se monta sólo mientras está abierto, así el motivo no
- * sobrevive a la acción anterior. El error del servidor queda dentro, con lo escrito; el éxito avisa con un
- * toast, cierra y refresca la página. `extra` es un campo propio de la acción (p. ej. la cantidad a liberar).
+ * Diálogo de una acción de la nota que pide un motivo escrito (rechazar una línea, anular una nota, liberar una reserva,
+ * conciliar «sin movimiento»): queda en el historial. Es el `ConfirmDialog` del repo con el umbral único del motivo
+ * (`REASON_MIN_LENGTH`, UI-NP-30): no hay un segundo diálogo de motivo. Se monta sólo mientras está abierto, así el motivo no
+ * sobrevive a la acción anterior. El error del servidor queda dentro, con lo escrito; el éxito avisa con un toast, cierra y
+ * refresca la página; un dato ya no vigente (`stale`) refresca la página sin cerrar, para que se vea lo que hay (UI-NP-32).
+ *
+ * `extra` es un campo propio de la acción (p. ej. la cantidad a liberar). Si `extraValid` es falso, el botón de confirmar
+ * queda deshabilitado (`confirmDisabled`) y, si aun así se llega a confirmar, `extraError` queda dentro del diálogo sin llamar a
+ * la acción.
+ * `returnFocusRef` es el disparador: al cerrar, el foco vuelve ahí (UI-TRV-17).
  */
 export function NoteReasonDialog({
-  onOpenChange, title, description, label = "Motivo", submitLabel, destructive = false, extra, extraValid = true, action, successMessage,
+  onOpenChange, title, description, label = "Motivo", submitLabel, destructive = false, extra, extraValid = true, extraError,
+  action, successMessage, returnFocusRef,
 }: {
   onOpenChange: (open: boolean) => void
   title: string
@@ -26,56 +30,54 @@ export function NoteReasonDialog({
   submitLabel: string
   destructive?: boolean
   extra?: React.ReactNode
-  /** `false` mantiene deshabilitado el botón mientras el campo extra no sea válido. */
+  /** `false` impide la acción hasta que el campo extra sea válido. */
   extraValid?: boolean
+  /** El aviso que se muestra al confirmar con el campo extra no válido. */
+  extraError?: string
   /** Llama a la acción de servidor con el motivo ya recortado. */
   action: (reason: string) => Promise<OperationResult>
   successMessage: string
+  /** Adonde vuelve el foco al cerrar: el botón que abrió el diálogo. */
+  returnFocusRef?: React.RefObject<HTMLElement | null>
 }) {
   const router = useRouter()
   const op = useOperation()
-  const [reason, setReason] = React.useState("")
-  const trimmed = reason.trim()
-  const valid = trimmed.length >= NOTE_REASON_MIN && trimmed.length <= NOTE_REASON_MAX
 
-  function submit(event: React.FormEvent) {
-    event.preventDefault()
-    if (!valid || !extraValid) return
+  function confirm(reason: string) {
+    if (!extraValid) {
+      op.setMessage(extraError ?? "Revisa el campo antes de confirmar.", "error")
+      return
+    }
     op.run(
-      () => action(trimmed),
+      () => action(reason),
       (result) => {
         toast.success(result.message ?? successMessage)
         onOpenChange(false)
         router.refresh()
       },
       (result) => {
-        // Si otra persona resolvió la línea antes, la página se refresca para mostrar el estado vigente.
-        if (/otra persona|otra sesi[oó]n|ya no/i.test(result.message ?? "")) router.refresh()
+        // Otra persona resolvió la línea antes: la página se refresca para mostrar el estado vigente (la acción lo marca `stale`).
+        if ((result as OperationResult & { stale?: boolean }).stale === true || isStaleNoteMessage(result.message)) router.refresh()
       },
     )
   }
 
   return (
-    <Dialog open onOpenChange={(next) => { if (!op.pending) onOpenChange(next) }}>
-      <DialogContent>
-        <form onSubmit={submit}>
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-4">
-            {extra}
-            <Field label={label} htmlFor="np-reason" required helper={`Al menos ${NOTE_REASON_MIN} caracteres.`}>
-              <Textarea id="np-reason" value={reason} rows={3} maxLength={NOTE_REASON_MAX} autoFocus onChange={(event) => setReason(event.target.value)} />
-            </Field>
-          </div>
-          {op.message && <p role="alert" className="mt-2 text-sm text-[var(--color-danger-ink)]">{op.message}</p>}
-          <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={op.pending}>Cancelar</Button>
-            <Button type="submit" variant={destructive ? "destructive" : "primary"} loading={op.pending} disabled={!valid || !extraValid}>{submitLabel}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open
+      onOpenChange={(next) => { if (!op.pending) onOpenChange(next) }}
+      title={title}
+      description={description}
+      confirmLabel={submitLabel}
+      variant={destructive ? "destructive" : "default"}
+      onConfirm={confirm}
+      reasonLabel={label}
+      confirmDisabled={!extraValid}
+      loading={op.pending}
+      error={op.message || undefined}
+      returnFocusRef={returnFocusRef}
+    >
+      {extra}
+    </ConfirmDialog>
   )
 }

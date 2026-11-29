@@ -44,6 +44,8 @@ const createSchema = z.object({
   worksiteId: z.string({ message: "Elige la faena." }).trim().min(1, "Elige la faena.").max(64),
   workOrderId: optionalId,
   urgent: z.boolean(),
+  /** «El equipo está detenido esperando esto» (con OT). Sin declararlo aquí, Zod lo quitaba y la nota quedaba sin urgencia (B1). */
+  equipmentStopped: z.boolean().optional(),
   notes: z.string().trim().max(500).nullish(),
   lines: z.array(lineSchema, { message: "Agrega al menos un repuesto." }).min(1, "Agrega al menos un repuesto.").max(MANT_PARTS_NOTE_MAX_LINES),
 })

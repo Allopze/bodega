@@ -211,15 +211,31 @@ export function NewNoteForm({ userId, options, initial }: {
               />
             </Field>
           </div>
+          {/* Con OT se pregunta si el equipo está detenido; sin OT, si el repuesto es urgente (lo mismo que en la app, UI-NP-25). */}
           <div>
-            <Checkbox
-              id="np-urgente"
-              label="Es urgente"
-              aria-describedby="np-urgente-ayuda"
-              checked={draft.urgent}
-              onChange={(event) => set({ urgent: event.target.checked })}
-            />
-            <p id="np-urgente-ayuda" className="ml-6 text-xs text-(--color-text-subtle)">Márcala si el equipo está detenido o el repuesto no puede esperar.</p>
+            {draft.workOrderId ? (
+              <>
+                <Checkbox
+                  id="np-detenido"
+                  label="El equipo está detenido esperando esto"
+                  aria-describedby="np-detenido-ayuda"
+                  checked={draft.equipmentStopped === true}
+                  onChange={(event) => set({ equipmentStopped: event.target.checked })}
+                />
+                <p id="np-detenido-ayuda" className="ml-6 text-xs text-(--color-text-subtle)">Márcala si el equipo no puede seguir trabajando sin estos repuestos.</p>
+              </>
+            ) : (
+              <>
+                <Checkbox
+                  id="np-urgente"
+                  label="Es urgente"
+                  aria-describedby="np-urgente-ayuda"
+                  checked={draft.urgent}
+                  onChange={(event) => set({ urgent: event.target.checked })}
+                />
+                <p id="np-urgente-ayuda" className="ml-6 text-xs text-(--color-text-subtle)">Márcala si el repuesto no puede esperar.</p>
+              </>
+            )}
           </div>
           <Field label="Observación (opcional)" htmlFor="np-observacion" error={error("notes")}>
             <Textarea
@@ -233,7 +249,7 @@ export function NewNoteForm({ userId, options, initial }: {
         </div>
       </SectionCard>
 
-      <SectionCard title="Repuestos" description={`Lo que necesitas pedir. Hasta ${NEW_NOTE_MAX_LINES} por nota.`}>
+      <SectionCard title="Repuestos" description={`Hasta ${NEW_NOTE_MAX_LINES} por nota.`}>
         <ol className="flex flex-col gap-3">
           {draft.lines.map((line, index) => (
             <NewNoteLineEditor

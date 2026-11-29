@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm"
+import { and, asc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import {
   mantPartsAllocations, mantRecordParts, mantRecords, mantWorkOrderEvents, mantWorkOrders, products, worksiteStock, worksites,
@@ -7,7 +7,7 @@ import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { hasMantPermission, type MantViewer } from "@/lib/services/mantencion/access"
 import { activeReservationsTx, roundQty, toCents } from "@/lib/services/stock-reservations"
-import { REASON_MAX_LENGTH } from "@/lib/validation/reason-thresholds"
+import { REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { lockForStockTx } from "./allocations"
 import { consumePartTx } from "./consumption"
 import { stockReservationSummary } from "./reads"
@@ -27,8 +27,11 @@ import { PartsValidationError, type ConciliateInput, type ConsumePartResult, typ
  * stock— se revierte.
  */
 
-/** Igual que el CHECK `mant_record_parts_stock_status_valid` (5 caracteres del motivo de `sin_movimiento`). */
-export const CONCILIATION_REASON_MIN_LENGTH = 5
+/**
+ * El motivo de «No salió de bodega»: el umbral único del repo (UI-NP-30). La base (CHECK `mant_record_parts_stock_status_valid`)
+ * exige 5 caracteres; el servicio exige 10, más estricto.
+ */
+export const CONCILIATION_REASON_MIN_LENGTH = REASON_MIN_LENGTH
 
 const NOT_FOUND = "No encontramos esa línea de repuesto."
 const ALREADY_DONE = "Esa línea ya estaba conciliada."
@@ -216,10 +219,17 @@ const MAX_PAGE_SIZE = 200
  * si su propia OT tiene reserva sin usar, «aplicar» puede funcionar aunque `freeNow` sea menor que
  * la cantidad. La pantalla lo muestra como contexto; no debe deshabilitar «aplicar» por él.
  */
+/** Una línea por conciliar con la unidad de su repuesto (UI-NP-9): la cantidad se dice con su unidad en la pantalla. */
+export type PendingConciliationRowWithUnit = PendingConciliationRow & { unit: string }
+
+/**
+ * Los repuestos por conciliar del alcance de quien mira, de a una página. `q` busca por registro, OT o repuesto ANTES de
+ * paginar (UI-NP-5): sin él, buscar un registro obligaba a paginar a mano.
+ */
 export async function listPendingConciliation(
   viewer: MantViewer,
-  filters: { worksiteId?: string; page?: number; pageSize?: number },
-): Promise<{ rows: PendingConciliationRow[]; total: number }> {
+  filters: { worksiteId?: string; q?: string; page?: number; pageSize?: number },
+): Promise<{ rows: PendingConciliationRowWithUnit[]; total: number }> {
   const empty = { rows: [], total: 0 }
   if (!hasMantPermission(viewer, "mant:np:manage") && !hasMantPermission(viewer, "mant:np:view_worksite")) return empty
   if (!viewer.isGlobal && viewer.worksiteIds.length === 0) return empty
@@ -232,6 +242,13 @@ export async function listPendingConciliation(
   ]
   if (!viewer.isGlobal) conditions.push(sql`${lineWorksite} in (${sql.join(viewer.worksiteIds.map((id) => sql`${id}`), sql`, `)})`)
   if (filters.worksiteId) conditions.push(sql`${lineWorksite} = ${filters.worksiteId}`)
+  const term = filters.q?.trim()
+  if (term) {
+    // Los comodines de LIKE del texto del usuario se escapan: «50%» busca el «50%», no todo.
+    const pattern = `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`
+    const match = or(ilike(mantRecords.folio, pattern), ilike(mantWorkOrders.folio, pattern), ilike(products.name, pattern))
+    if (match) conditions.push(match)
+  }
   const where = and(...conditions)
 
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.trunc(filters.pageSize ?? DEFAULT_PAGE_SIZE)))
@@ -247,6 +264,7 @@ export async function listPendingConciliation(
         worksiteId: lineWorksite,
         productId: mantRecordParts.productId,
         productName: products.name,
+        unit: products.unitOfMeasure,
         quantity: mantRecordParts.quantity,
         note: mantRecordParts.stockNote,
         signedAt: mantRecords.signedAt,
@@ -264,6 +282,8 @@ export async function listPendingConciliation(
       .select({ total: sql<number>`count(*)`.mapWith(Number) })
       .from(mantRecordParts)
       .innerJoin(mantRecords, eq(mantRecords.id, mantRecordParts.recordId))
+      .innerJoin(products, eq(products.id, mantRecordParts.productId))
+      .leftJoin(mantWorkOrders, eq(mantWorkOrders.id, mantRecords.workOrderId))
       .leftJoin(mantPartsAllocations, eq(mantPartsAllocations.id, mantRecordParts.allocationId))
       .where(where),
   ])
@@ -299,6 +319,7 @@ export async function listPendingConciliation(
         worksiteName: nameOf.get(row.worksiteId) ?? "",
         productId,
         productName: row.productName,
+        unit: row.unit,
         quantity: Number(row.quantity),
         freeNow: free,
         note: row.note,

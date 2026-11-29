@@ -4,7 +4,9 @@
  * Un repuesto de catálogo es una fila de `products` con `is_spare_part`, en la
  * categoría sembrada `repuestos` (migración 0385). Reutiliza tal cual
  * `product_suppliers`, `product_supplier_price_history` y la OC. Es de consumo
- * directo: no entra a stock ni kárdex.
+ * directo: la compra no entra a stock ni kárdex. Un repuesto de catálogo sí se
+ * aparta de la faena (reserva de stock) cuando una nota de pedido lo pide para
+ * una OT (ADR 0001).
  *
  * La compatibilidad con vehículos NO se declara: se deriva del historial. Un
  * repuesto «se compró para» un vehículo cuando una línea de solicitud con ese

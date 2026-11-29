@@ -63,11 +63,13 @@ export function partOfOption(part: SparePartOption): NoteLinePart {
  * «Repuesto» de una línea: un buscador sobre el catálogo que a la vez es el campo de texto libre. Quien pide algo que aún no
  * está catalogado lo escribe y Compras lo cataloga al comprar; si está, lo elige y la línea queda atada al repuesto.
  */
-export function NewNotePartPicker({ id, description, part, error, onText, onPick, onClear }: {
+export function NewNotePartPicker({ id, description, part, error, showHint = true, onText, onPick, onClear }: {
   id: string
   description: string
   part: NoteLinePart | null
   error?: string
+  /** La ayuda del buscador va sólo en la primera línea: en las demás repetía el mismo párrafo (UI-NP-24). */
+  showHint?: boolean
   onText: (text: string) => void
   onPick: (part: SparePartOption) => void
   onClear: () => void
@@ -127,7 +129,7 @@ export function NewNotePartPicker({ id, description, part, error, onText, onPick
       required
       htmlFor={id}
       error={error}
-      helper="Búscalo en el catálogo o escríbelo con tus palabras. Si no está catalogado, Compras lo resuelve."
+      helper={showHint ? "Búscalo en el catálogo o escríbelo con tus palabras. Si no está catalogado, Compras lo resuelve." : undefined}
     >
       <ProductPicker
         id={id}

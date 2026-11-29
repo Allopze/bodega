@@ -49,6 +49,8 @@ export interface NoteDraft {
   worksiteId: string
   workOrderId: string
   urgent: boolean
+  /** «El equipo está detenido esperando esto»: sólo con OT (UI-NP-25). Opcional: los borradores de antes no lo traen. */
+  equipmentStopped?: boolean
   notes: string
   lines: DraftLine[]
 }
@@ -59,6 +61,7 @@ export interface NewNoteInput {
   worksiteId: string
   workOrderId: string | null
   urgent: boolean
+  equipmentStopped: boolean
   notes: string | null
   lines: Array<{
     description: string
@@ -106,7 +109,7 @@ const isBlankLine = (line: DraftLine) => !line.description.trim() && !line.part 
 
 /** ¿Hay algo que valga la pena guardar como borrador? Una faena elegida o una línea intacta no cuentan. */
 export function hasContent(draft: NoteDraft): boolean {
-  return !!draft.workOrderId || draft.urgent || !!draft.notes.trim() || draft.lines.some((line) => !isBlankLine(line))
+  return !!draft.workOrderId || draft.urgent || !!draft.equipmentStopped || !!draft.notes.trim() || draft.lines.some((line) => !isBlankLine(line))
 }
 
 /** Quita las líneas vacías (siempre queda una). Devuelve el mismo borrador si no había ninguna que quitar. */
@@ -192,7 +195,9 @@ export function buildNoteInput(draft: NoteDraft): NewNoteInput {
     clientOpId: draft.clientOpId,
     worksiteId: draft.worksiteId,
     workOrderId: draft.workOrderId || null,
-    urgent: draft.urgent,
+    // La pregunta depende de la OT: con OT es «detenido» (la app lo llama igual) y «detenido» también es urgente (B1); sin OT, «urgente».
+    urgent: draft.workOrderId ? draft.equipmentStopped === true : draft.urgent,
+    equipmentStopped: !!draft.workOrderId && draft.equipmentStopped === true,
     notes: draft.notes.trim() || null,
     lines: draft.lines.map((line) => ({
       description: line.description.trim(),

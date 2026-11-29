@@ -27,6 +27,11 @@ interface ConfirmDialogProps {
   children?: React.ReactNode
   loading?: boolean
   /**
+   * Deshabilita el botón de confirmar aunque el motivo sea válido: un campo propio de `children` no lo está
+   * (p. ej. una cantidad a liberar fuera de rango). Por defecto, no.
+   */
+  confirmDisabled?: boolean
+  /**
    * Patrones P5 y P6 de la auditoría 2026-09-14: un acto irreversible se
    * explica. Cuando se pasa una etiqueta, el diálogo muestra el campo y no deja
    * confirmar hasta que el motivo alcanza el umbral único del repositorio
@@ -79,6 +84,7 @@ const ConfirmDialogInner = React.memo(function ConfirmDialogInner({
   onConfirm,
   children,
   loading = false,
+  confirmDisabled = false,
   reasonLabel,
   reasonPlaceholder,
   error,
@@ -138,7 +144,7 @@ const ConfirmDialogInner = React.memo(function ConfirmDialogInner({
             variant={config.buttonVariant}
             onClick={() => onConfirm(reason.trim())}
             loading={loading}
-            disabled={!reasonOk}
+            disabled={!reasonOk || confirmDisabled}
           >
             {confirmLabel}
           </Button>

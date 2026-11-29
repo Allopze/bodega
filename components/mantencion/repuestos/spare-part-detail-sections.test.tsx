@@ -3,14 +3,14 @@ import { cleanup, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   NoActivityNotice,
-  PriceHistorySection,
   PurchasedForSection,
   RecentLinesSection,
   SparePartDataCard,
-  SupplierPricesSection,
   priceSourceLabel,
   type SparePartLinkAccess,
 } from "./spare-part-detail-sections"
+import { PriceHistorySection } from "./price-history-section"
+import { SupplierPricesSection } from "./supplier-prices-section"
 
 const FULL_ACCESS: SparePartLinkAccess = {
   vehicleHref: (id) => `/flota/${id}`,
@@ -71,7 +71,7 @@ describe("fichas de repuesto — secciones", () => {
   it("«Comprado para» enlaza el equipo a su ficha y muestra marca y modelo", () => {
     render(<PurchasedForSection usage={USAGE} access={FULL_ACCESS} />)
     const table = screen.getByRole("region", { name: "Tabla de equipos para los que se compró" })
-    expect(within(table).getByRole("link", { name: "KA-135 · RBYD-98" }).getAttribute("href")).toBe("/flota/veh-1")
+    expect(within(table).getByRole("link", { name: "Ver ficha de KA-135" }).getAttribute("href")).toBe("/flota/veh-1")
     expect(within(table).getByText("Volvo FH 460")).toBeTruthy()
     expect(within(table).getByText("03-11-2026")).toBeTruthy()
   })
@@ -80,7 +80,9 @@ describe("fichas de repuesto — secciones", () => {
     render(<PurchasedForSection usage={USAGE} access={NO_ACCESS} />)
     expect(screen.queryByRole("link")).toBeNull()
     const table = screen.getByRole("region", { name: "Tabla de equipos para los que se compró" })
-    expect(within(table).getByText("KA-135 · RBYD-98")).toBeTruthy()
+    // La identidad del equipo: código en mono y la patente debajo, en su propio nodo (VehicleIdentity).
+    expect(within(table).getByText("KA-135")).toBeTruthy()
+    expect(within(table).getByText("RBYD-98")).toBeTruthy()
   })
 
   it("en móvil cada tabla es una lista de tarjetas con los mismos datos y enlaces", () => {
@@ -92,7 +94,7 @@ describe("fichas de repuesto — secciones", () => {
     )
     const vehicles = screen.getByRole("list", { name: "Equipos para los que se compró" })
     expect(vehicles.className).toContain("md:hidden")
-    expect(within(vehicles).getByRole("link", { name: "KA-135 · RBYD-98" }).getAttribute("href")).toBe("/flota/veh-1")
+    expect(within(vehicles).getByRole("link", { name: "Ver ficha de KA-135" }).getAttribute("href")).toBe("/flota/veh-1")
     expect(within(vehicles).getByText("Volvo FH 460")).toBeTruthy()
     const lines = screen.getByRole("list", { name: "Últimas solicitudes y órdenes de compra" })
     expect(within(lines).getByRole("link", { name: "OC-2026-0042" }).getAttribute("href")).toBe("/compras/oc-1")
@@ -106,7 +108,7 @@ describe("fichas de repuesto — secciones", () => {
     const table = () => screen.getByRole("region", { name: "Tabla de últimas solicitudes y órdenes de compra" })
     expect(within(table()).getByRole("link", { name: "REP-2026-0007" }).getAttribute("href")).toBe("/solicitudes/req-1")
     expect(within(table()).getByRole("link", { name: "OC-2026-0042" }).getAttribute("href")).toBe("/compras/oc-1")
-    expect(within(table()).getByRole("link", { name: "KA-135 · RBYD-98" }).getAttribute("href")).toBe("/flota/veh-1")
+    expect(within(table()).getByRole("link", { name: "Ver ficha de KA-135" }).getAttribute("href")).toBe("/flota/veh-1")
     expect(screen.queryByText("sent")).toBeNull()
     expect(within(table()).getByText("$18.990")).toBeTruthy()
 

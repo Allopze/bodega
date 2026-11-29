@@ -8,7 +8,7 @@ import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { noteAgeBucketLabel } from "@/lib/mantencion/parts-notes-age"
 import { formatDate } from "@/lib/utils"
 import {
-  advancedFilterCount, NOTE_FILTER_PARAMS, NOTE_STATUS_TEXT, parsePartsNoteFilters, STATUSES_BY_TAB, URGENCY_OPTIONS, type InboxTab,
+  advancedFilterCount, filtersForTab, NOTE_FILTER_PARAMS, NOTE_STATUS_TEXT, parsePartsNoteFilters, STATUSES_BY_TAB, URGENCY_OPTIONS, type InboxTab,
 } from "./parts-notes-format"
 
 const BAR_SELECT_CLASS = "h-11 text-xs sm:h-8"
@@ -32,7 +32,8 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
   tab?: InboxTab
 }) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters({ pageKey: "pagina" })
-  const filters = parsePartsNoteFilters(Object.fromEntries(searchParams.entries()))
+  // Sólo lo que la pestaña puede usar: el estado de otra pestaña y la antigüedad fuera de las abiertas no se ofrecen (UI-NP-3).
+  const filters = filtersForTab(parsePartsNoteFilters(Object.fromEntries(searchParams.entries())), tab)
   const showWorksite = worksites.length > 1
   const onConciliation = tab === "por_conciliar"
 
@@ -48,8 +49,8 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
     if (value) chips.push({ key, label, value, displayValue: displayValue ?? value })
   }
   add("faena", "Faena", worksiteId, worksites.find((item) => item.id === worksiteId)?.name)
+  add("q", "Búsqueda", filters.q)
   if (!onConciliation) {
-    add("q", "Búsqueda", filters.q)
     add("urgencia", "Urgencia", urgency?.value, urgency?.label)
     add("antiguedad", "Antigüedad", filters.age, filters.age ? noteAgeBucketLabel(filters.age) ?? filters.age : undefined)
     add("desde", "Creada desde", from, from ? formatDate(from) : undefined)
@@ -59,8 +60,6 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
     add("equipo", "Equipo", filters.equipment)
     add("articulo", "Repuesto", filters.article)
   }
-
-  if (onConciliation && !showWorksite) return null
 
   return (
     <FilterToolbar
@@ -88,15 +87,15 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
         </>
       )}
     >
-      {!onConciliation && (
-        <FilterSearchInput
-          param="q"
-          pageKeys={["pagina"]}
-          placeholder="Nota, OT, equipo, solicitante o repuesto"
-          ariaLabel="Buscar notas de pedido por código, orden de trabajo, equipo, solicitante o repuesto"
-          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
-        />
-      )}
+      <FilterSearchInput
+        param="q"
+        pageKeys={["pagina"]}
+        placeholder={onConciliation ? "Registro, OT o repuesto" : "Nota, OT, equipo, solicitante o repuesto"}
+        ariaLabel={onConciliation
+          ? "Buscar repuestos por conciliar por registro, orden de trabajo o repuesto"
+          : "Buscar notas de pedido por código, orden de trabajo, equipo, solicitante o repuesto"}
+        className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
+      />
       {showWorksite && (
         <OptionSelect
           aria-label="Filtrar por faena"

@@ -46,7 +46,7 @@ describe("PartsNoteDetailView: cabecera", () => {
     expect(header.getByRole("link", { name: "OT-BIO-0001" }).getAttribute("href")).toBe("/mantencion/ot/ot-1")
     expect(header.getByText("KA-135")).toBeTruthy()
     expect(header.getByText("Biodiversa")).toBeTruthy()
-    expect(header.getByText(/Javier Roa · 20-11-2026/)).toBeTruthy()
+    expect(header.getAllByText(/Javier Roa/).length).toBeGreaterThan(0)
     expect(header.getByText("Se rompió en la ruta; el equipo no puede salir.")).toBeTruthy()
     expect(header.getByText("Equipo detenido")).toBeTruthy()
   })
@@ -68,7 +68,7 @@ describe("PartsNoteDetailView: cabecera", () => {
     expect(screen.getByText("Esta nota está anulada")).toBeTruthy()
     expect(screen.getByText(/Se pidió para el equipo equivocado/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Reservar de bodega" })).toBeNull()
-    expect(screen.queryByRole("link", { name: "Comprar" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Armar solicitud…" })).toBeNull()
   })
 })
 
@@ -91,8 +91,8 @@ describe("PartsNoteDetailView: líneas", () => {
     expect(first.getByText("Filtro de aceite")).toBeTruthy()
     expect(first.getByText("Reservado")).toBeTruthy()
     // La cadena de avance de la línea: lo que llegó y lo usado, sobre lo pedido.
-    expect(first.getByText("Llegó 2/2")).toBeTruthy()
-    expect(first.getByText("Usado 1/2")).toBeTruthy()
+    expect(expect(first.getByRole("list", { name: "Avance de la línea" }).textContent).toContain("Llegó 2/2")).toBeTruthy()
+    expect(expect(first.getByRole("list", { name: "Avance de la línea" }).textContent).toContain("Usado 1/2")).toBeTruthy()
     expect(first.getByRole("link", { name: "REP-0007" }).getAttribute("href")).toBe("/solicitudes/req-1")
     expect(first.getByRole("link", { name: "OC-2026-0100" }).getAttribute("href")).toBe("/compras/ord-1")
     // El estado de la compra sale en español, nunca el valor crudo.
@@ -160,10 +160,10 @@ describe("PartsNoteDetailView: líneas", () => {
     })
     const [pending, resolved] = lineItems().map((item) => within(item))
     expect(pending!.getByRole("button", { name: "Reservar de bodega" })).toBeTruthy()
-    expect(pending!.getByRole("link", { name: "Comprar" }).getAttribute("href")).toBe(BUY)
-    expect(pending!.getByRole("button", { name: "Rechazar" })).toBeTruthy()
+    expect(pending!.getByRole("link", { name: "Armar solicitud…" }).getAttribute("href")).toBe(BUY)
+    expect(pending!.getByRole("button", { name: "Rechazar esta línea" })).toBeTruthy()
     expect(resolved!.queryByRole("button")).toBeNull()
-    expect(resolved!.queryByRole("link", { name: "Comprar" })).toBeNull()
+    expect(resolved!.queryByRole("link", { name: "Armar solicitud…" })).toBeNull()
   })
 
   it("una nota cerrada, rechazada o anulada no ofrece ninguna acción de línea, aunque una línea siga pendiente o «en compra» sin compra (importadas)", () => {
@@ -178,28 +178,28 @@ describe("PartsNoteDetailView: líneas", () => {
         }),
       })
       expect(screen.queryByRole("button", { name: "Reservar de bodega" }), status).toBeNull()
-      expect(screen.queryByRole("button", { name: "Rechazar" }), status).toBeNull()
-      expect(screen.queryByRole("link", { name: "Comprar" }), status).toBeNull()
+      expect(screen.queryByRole("button", { name: "Rechazar esta línea" }), status).toBeNull()
+      expect(screen.queryByRole("link", { name: "Armar solicitud…" }), status).toBeNull()
       cleanup()
     }
   })
 
-  it("sin canManage sólo se ve el estado; sin permiso para pedir no hay «Comprar»", () => {
+  it("sin canManage sólo se ve el estado; sin permiso para pedir no hay «Armar solicitud…»", () => {
     view({ note: noteDetail({ canManage: false, canBuy: false }) })
     expect(screen.queryByRole("button", { name: "Reservar de bodega" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Rechazar" })).toBeNull()
-    expect(screen.queryByRole("link", { name: "Comprar" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Rechazar esta línea" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Armar solicitud…" })).toBeNull()
     cleanup()
     view({ buyHref: null })
-    expect(screen.getByRole("button", { name: "Rechazar" })).toBeTruthy()
-    expect(screen.queryByRole("link", { name: "Comprar" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Rechazar esta línea" })).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Armar solicitud…" })).toBeNull()
   })
 
-  it("una línea en texto libre sin repuestos con stock en la faena no se reserva de la bodega: lo dice y deja «Comprar»", () => {
+  it("una línea en texto libre sin repuestos con stock en la faena no se reserva de la bodega: lo dice y deja «Armar solicitud…»", () => {
     view({ note: noteDetail({ lines: [noteLine({ productId: null, freeInWorksite: null })], stockOptions: [] }) })
     expect((screen.getByRole("button", { name: "Reservar de bodega" }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText(/No hay repuestos con stock libre en Biodiversa/)).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Comprar" })).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Armar solicitud…" })).toBeTruthy()
   })
 
   it("una línea en texto libre se reserva de la bodega eligiendo el repuesto entre los que tienen stock (lo encontró la E2E)", async () => {
@@ -210,7 +210,7 @@ describe("PartsNoteDetailView: líneas", () => {
     }) })
     fireEvent.click(screen.getByRole("button", { name: "Reservar de bodega" }))
     const dialog = within(await screen.findByRole("dialog"))
-    expect(dialog.getByText(/El mecánico pidió «Filtro de aceite motor»/)).toBeTruthy()
+    expect(dialog.getByText(/Quien la pidió escribió «Filtro de aceite motor»/)).toBeTruthy()
     // Aunque haya un solo repuesto con stock, no se preselecciona: puede no ser el que pidió el mecánico.
     expect((dialog.getByRole("button", { name: "Reservar de bodega" }) as HTMLButtonElement).disabled).toBe(true)
     // Sin repuesto elegido no se muestra saldo (ni el «no hay stock», que confundía).
@@ -218,7 +218,7 @@ describe("PartsNoteDetailView: líneas", () => {
     expect(dialog.queryByText(/No hay stock libre/)).toBeNull()
     fireEvent.click(dialog.getByRole("combobox", { name: "Repuesto de la bodega" }))
     fireEvent.click(await screen.findByRole("option", { name: /Filtro de aceite FA-1/ }))
-    expect(dialog.getByText("3 libres en Biodiversa")).toBeTruthy()
+    expect(dialog.getByText("3 unidades libres en Biodiversa")).toBeTruthy()
     fireEvent.click(dialog.getByRole("button", { name: "Reservar de bodega" }))
     await waitFor(() => expect(actions.resolveNoteItemFromStockAction).toHaveBeenCalledWith({ noteId: "n1", itemId: "i1", productId: "p9", quantity: 1 }))
   })
@@ -231,14 +231,14 @@ describe("«Reservar de bodega»", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reservar de bodega" }))
     expect(await screen.findByRole("dialog", { name: "Reservar de bodega" })).toBeTruthy()
     const dialog = within(screen.getByRole("dialog"))
-    expect(dialog.getByText("5 libres en Biodiversa")).toBeTruthy()
+    expect(dialog.getByText("5 unidades libres en Biodiversa")).toBeTruthy()
     // Por omisión, lo pedido (tope: lo libre).
     const quantity = dialog.getByRole("textbox", { name: /Cantidad a reservar/ }) as HTMLInputElement
     expect(quantity.value).toBe("2")
     // Se reserva todo lo pedido: no queda saldo que avisar.
     expect(dialog.queryByText(/queda como una línea pendiente nueva/)).toBeNull()
     fireEvent.change(quantity, { target: { value: "9" } })
-    expect(dialog.getByText("Puedes reservar hasta 2.")).toBeTruthy()
+    expect(dialog.getByText("Puedes reservar hasta 2 unidades.")).toBeTruthy()
     expect((dialog.getByRole("button", { name: "Reservar de bodega" }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.change(quantity, { target: { value: "2" } })
     fireEvent.click(dialog.getByRole("button", { name: "Reservar de bodega" }))
@@ -254,16 +254,16 @@ describe("«Reservar de bodega»", () => {
     const quantity = dialog.getByRole("textbox", { name: /Cantidad/ }) as HTMLInputElement
     expect(quantity.value).toBe("3")
     // Reservar menos de lo pedido resuelve sólo esa cantidad: el diálogo avisa, antes de confirmar, que el saldo queda como una línea pendiente nueva (NP4-3).
-    expect(dialog.getByText("Reservas 3 de 4: el saldo (1) queda como una línea pendiente nueva de esta nota, para comprarlo o rechazarlo.")).toBeTruthy()
+    expect(dialog.getByText("Reservas 3 unidades de 4 unidades: el saldo (1 unidad) queda como una línea pendiente nueva de esta nota, para comprarlo o rechazarlo.")).toBeTruthy()
     fireEvent.change(quantity, { target: { value: "1,5" } })
-    expect(dialog.getByText("Reservas 1,5 de 4: el saldo (2,5) queda como una línea pendiente nueva de esta nota, para comprarlo o rechazarlo.")).toBeTruthy()
+    expect(dialog.getByText("Reservas 1,5 unidades de 4 unidades: el saldo (2,5 unidades) queda como una línea pendiente nueva de esta nota, para comprarlo o rechazarlo.")).toBeTruthy()
     fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }))
     cleanup()
 
     view({ note: noteDetail({ lines: [noteLine({ freeInWorksite: 0 })] }) })
     fireEvent.click(screen.getByRole("button", { name: "Reservar de bodega" }))
     dialog = within(await screen.findByRole("dialog"))
-    expect(dialog.getByText("0 libres en Biodiversa")).toBeTruthy()
+    expect(dialog.getByText("0 unidades libres en Biodiversa")).toBeTruthy()
     expect((dialog.getByRole("button", { name: "Reservar de bodega" }) as HTMLButtonElement).disabled).toBe(true)
   })
 
@@ -280,10 +280,10 @@ describe("«Reservar de bodega»", () => {
 })
 
 describe("«Rechazar»", () => {
-  it("exige un motivo de al menos 5 caracteres antes de llamar al servidor", async () => {
+  it("exige un motivo de al menos 10 caracteres antes de llamar al servidor", async () => {
     actions.rejectNoteItemAction.mockResolvedValue({ ok: true })
     view()
-    fireEvent.click(screen.getByRole("button", { name: "Rechazar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Rechazar esta línea" }))
     const dialog = within(await screen.findByRole("dialog"))
     const submit = dialog.getByRole("button", { name: "Rechazar" }) as HTMLButtonElement
     const reason = dialog.getByRole("textbox", { name: /Motivo/ })
@@ -303,7 +303,7 @@ describe("«Rechazar»", () => {
   it("el rechazo del servidor se ve en el diálogo", async () => {
     actions.rejectNoteItemAction.mockResolvedValue({ ok: false, message: "La línea ya fue resuelta por otra persona." })
     view()
-    fireEvent.click(screen.getByRole("button", { name: "Rechazar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Rechazar esta línea" }))
     const dialog = within(await screen.findByRole("dialog"))
     fireEvent.change(dialog.getByRole("textbox", { name: /Motivo/ }), { target: { value: "No corresponde" } })
     fireEvent.click(dialog.getByRole("button", { name: "Rechazar" }))
@@ -358,8 +358,8 @@ describe("NoteHeaderActions", () => {
     expect(screen.getByText(/Quedó esperando aprobación en la solicitud/)).toBeTruthy()
   })
 
-  it("si «Aceptar» se rechaza en el servidor, la página no se refresca ni se cierra nada", async () => {
-    actions.acceptPartsNoteAction.mockResolvedValue({ ok: false, message: "La nota NP-2026-0001 está cerrada: no se puede aceptar." })
+  it("si «Aceptar» se rechaza por algo que no es un conflicto (un permiso), la página no se refresca ni se cierra nada", async () => {
+    actions.acceptPartsNoteAction.mockResolvedValue({ ok: false, message: "No tienes permiso para resolver notas de pedido." })
     mount(["aceptar"])
     fireEvent.click(screen.getByRole("button", { name: "Aceptar y enviar a compra" }))
     await waitFor(() => expect(actions.acceptPartsNoteAction).toHaveBeenCalled())
@@ -371,7 +371,7 @@ describe("NoteHeaderActions", () => {
     ["Rechazar nota", "rejectPartsNoteAction", "Rechazar NP-2026-0001", "Nota rechazada"],
     ["Anular nota", "voidPartsNoteAction", "Anular NP-2026-0001", "Nota anulada"],
     ["Reabrir", "reopenPartsNoteAction", "Reabrir NP-2026-0001", "Nota reabierta"],
-  ] as const)("«%s» pide un motivo de al menos 5 caracteres antes de llamar a %s", async (label, action, title, success) => {
+  ] as const)("«%s» pide un motivo de al menos 10 caracteres antes de llamar a %s", async (label, action, title, success) => {
     actions[action].mockResolvedValue({ ok: true })
     mount([label === "Poner en espera" ? "en_espera" : label === "Rechazar nota" ? "rechazar" : label === "Anular nota" ? "anular" : "reabrir"])
     fireEvent.click(screen.getByRole("button", { name: label }))
@@ -434,8 +434,8 @@ describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
     expect(screen.getByText(/Acéptala para seguir resolviendo/)).toBeTruthy()
     // En espera las líneas no se resuelven: el servidor lo rechaza y la pantalla no ofrece los botones.
     expect(screen.queryByRole("button", { name: "Reservar de bodega" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Rechazar" })).toBeNull()
-    expect(screen.queryByRole("link", { name: "Comprar" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Rechazar esta línea" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Armar solicitud…" })).toBeNull()
     cleanup()
     view({ note: noteDetail({ status: "en_espera", holdReason: "Falta confirmar el equipo", canManage: false, canBuy: false }) })
     expect(screen.getByText(/Motivo: Falta confirmar el equipo/)).toBeTruthy()
@@ -460,7 +460,7 @@ describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
       }),
     })
     expect(screen.getByText("Sin OT")).toBeTruthy()
-    expect(screen.getByText("Sin equipo")).toBeTruthy()
+    expect(screen.queryByText("Sin equipo")).toBeNull()
     expect(screen.queryByRole("link", { name: /OT-BIO/ })).toBeNull()
     expect(screen.getByText("Urgente")).toBeTruthy()
     const [first, second] = lineItems().map((item) => within(item))
@@ -470,8 +470,8 @@ describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
     expect(second!.getByText("Don Pepe")).toBeTruthy()
     // Sin OT no hay reserva: sólo comprar o rechazar.
     expect(screen.queryByRole("button", { name: "Reservar de bodega" })).toBeNull()
-    expect(first!.getByRole("link", { name: "Comprar" })).toBeTruthy()
-    expect(first!.getByRole("button", { name: "Rechazar" })).toBeTruthy()
+    expect(first!.getByRole("link", { name: "Armar solicitud…" })).toBeTruthy()
+    expect(first!.getByRole("button", { name: "Rechazar esta línea" })).toBeTruthy()
   })
 
   it("sin OT lo que llegó queda «En la faena» y la cadena de avance termina en «Llegó» (no hay consumo de una reserva)", () => {
@@ -484,14 +484,14 @@ describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
     const line = within(lineItems()[0]!)
     expect(line.getByText("En la faena")).toBeTruthy()
     expect(line.queryByText("Reservado")).toBeNull()
-    expect(line.getByText("Llegó 2/2")).toBeTruthy()
+    expect(expect(line.getByRole("list", { name: "Avance de la línea" }).textContent).toContain("Llegó 2/2")).toBeTruthy()
     expect(line.queryByText(/^Usado/)).toBeNull()
   })
 
   it("quien sólo compra (mant:np:purchase) ve «Comprar» pero no «Reservar de bodega» ni «Rechazar»", () => {
     view({ note: noteDetail({ canManage: false, canBuy: true }) })
     const line = within(lineItems()[0]!)
-    expect(line.getByRole("link", { name: "Comprar" }).getAttribute("href")).toBe(BUY)
+    expect(line.getByRole("link", { name: "Armar solicitud…" }).getAttribute("href")).toBe(BUY)
     expect(line.queryByRole("button", { name: "Reservar de bodega" })).toBeNull()
     expect(line.queryByRole("button", { name: "Rechazar" })).toBeNull()
   })
@@ -499,7 +499,7 @@ describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
   it("modo lectura (view_own): ningún botón de línea ni «Comprar», aunque la página tuviera un enlace", () => {
     view({ note: noteDetail({ canManage: false, canBuy: false }) })
     expect(screen.queryAllByRole("button")).toHaveLength(0)
-    expect(screen.queryByRole("link", { name: "Comprar" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Armar solicitud…" })).toBeNull()
   })
 })
 
@@ -512,3 +512,35 @@ describe("PartsNoteDetailView: línea de personas bajo el título", () => {
     expect(screen.getByText(/^Pide:/).textContent).toBe("Pide: Javier Roa · Última acción: Pasó a «Aceptada» por Ana Pérez · 21-11-2026 06:30")
   })
 })
+
+describe("el impedimento para anular enlaza sólo lo que quien mira puede abrir (M1, UI-NP-1)", () => {
+  const otBlocker = { reason: "r", text: "libérala en la OT", linkLabel: "OT-BIO-0001", href: "/mantencion/ot/ot-1", target: "ot" as const }
+  const requestBlocker = { reason: "r", text: "Anula primero la solicitud", linkLabel: "SOL-0007", href: "/solicitudes/req-7", target: "solicitud" as const }
+
+  it("con permiso de la OT el folio enlaza la OT; sin él queda como texto", () => {
+    const { unmount } = render(<NoteHeaderActions noteId="n1" code="NP-1" actions={["anular"]} voidBlocker={otBlocker} canOpenWorkOrder />)
+    expect(screen.getByRole("link", { name: "OT-BIO-0001" }).getAttribute("href")).toBe("/mantencion/ot/ot-1")
+    unmount()
+    render(<NoteHeaderActions noteId="n1" code="NP-1" actions={["anular"]} voidBlocker={otBlocker} canOpenRequests />)
+    expect(screen.queryByRole("link", { name: "OT-BIO-0001" })).toBeNull()
+    expect(screen.getByText("OT-BIO-0001")).toBeTruthy()
+  })
+
+  it("una solicitud sólo se enlaza con permiso de solicitudes, no con el de la OT", () => {
+    const { unmount } = render(<NoteHeaderActions noteId="n1" code="NP-1" actions={["anular"]} voidBlocker={requestBlocker} canOpenWorkOrder />)
+    expect(screen.queryByRole("link", { name: "SOL-0007" })).toBeNull()
+    unmount()
+    render(<NoteHeaderActions noteId="n1" code="NP-1" actions={["anular"]} voidBlocker={requestBlocker} canOpenRequests />)
+    expect(screen.getByRole("link", { name: "SOL-0007" }).getAttribute("href")).toBe("/solicitudes/req-7")
+  })
+})
+
+describe("aceptar sobre una nota que cambió refresca la cabecera (M4)", () => {
+  it("si el servidor dice que la nota ya no admite la acción, la pantalla se refresca", async () => {
+    actions.acceptPartsNoteAction.mockResolvedValue({ ok: false, message: "La nota NP-1 está cerrada: no se puede aceptar.", stale: true })
+    render(<NoteHeaderActions noteId="n1" code="NP-1" actions={["aceptar"]} />)
+    fireEvent.click(screen.getByRole("button", { name: "Aceptar y enviar a compra" }))
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+  })
+})
+

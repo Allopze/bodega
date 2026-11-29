@@ -11,15 +11,43 @@ import { formatDateRelative, formatQty } from "@/lib/utils"
 import { IN_FAENA_STAGE_TEXT, LINE_STAGE_TEXT, LINE_STAGE_TONE, PARTIAL_ARRIVAL_TEXT } from "@/lib/mantencion/parts-note-status"
 import { parseQuantity } from "@/lib/mantencion/quantity"
 import { toCents } from "@/lib/stock/quantity"
+import { REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 
 // Ojo: sólo `import type` de los servicios. Este módulo lo importan componentes de cliente y los
 // servicios traen la base de datos; un import de valor la metería en el bundle.
 
 export type RawSearchParams = Record<string, string | string[] | undefined>
 
-/** Largo mínimo del motivo al rechazar una línea, anular una nota, liberar una reserva o conciliar sin movimiento. */
-export const NOTE_REASON_MIN = 5
+/**
+ * Largo mínimo del motivo al rechazar una línea, anular una nota, liberar una reserva o conciliar sin movimiento: el umbral único
+ * del repo (`REASON_MIN_LENGTH`, UI-NP-30). El diálogo y el servidor leen la misma cifra.
+ */
+export const NOTE_REASON_MIN = REASON_MIN_LENGTH
 export const NOTE_REASON_MAX = 1000
+
+/**
+ * Mensajes del servidor que dicen que lo que se ve ya no es lo vigente: la línea o la nota ya no existen, ya no están pendientes,
+ * ya se conciliaron, la reserva ya no está activa, la línea cambió de faena o la acción ya no vale para el estado actual. La
+ * acción los marca como `stale` y la pantalla se refresca por esa bandera. Frases concretas, no «ya no» suelto (UI-NP-32, M4).
+ */
+const STALE_MESSAGES: readonly RegExp[] = [
+  /ya no existe\./,
+  /ya no está pendiente|ya no están pendientes/,
+  /ya estaba conciliada\./,
+  /ya no está activa\./,
+  /cambió de faena mientras se resolvía/,
+  /^La nota \S+ está .+: no se puede /,
+]
+export function isStaleNoteMessage(message: string | null | undefined): boolean {
+  return !!message && STALE_MESSAGES.some((pattern) => pattern.test(message))
+}
+
+/** Participio de la decisión en lote, en singular y plural: lo que dice el aviso de «Descontar»/«Enviar»/«Rechazar» en lote. */
+export const BULK_DONE = {
+  comprar: ["enviada a compra", "enviadas a compra"],
+  bodega: ["reservada de bodega", "reservadas de bodega"],
+  rechazar: ["rechazada", "rechazadas"],
+} as const satisfies Record<"comprar" | "bodega" | "rechazar", readonly [string, string]>
 
 /** Filas por página de la bandeja: la búsqueda de la barra superior filtra la página cargada, así que es holgada. */
 export const PARTS_NOTES_PAGE_SIZE = 50
@@ -27,13 +55,14 @@ export const PARTS_NOTES_PAGE_SIZE = 50
 export type InboxTab = PartsNoteTab | "por_conciliar"
 
 /**
- * Las pestañas siguen el recorrido de la compra (fase 2, 2026-11-27): «Por revisar» son las notas con alguna línea por
- * resolver (y la cifra «Notas de pedido por resolver» del Panel); «En compra», las que ya se enviaron a compra y aún
+ * Las pestañas siguen el recorrido de la compra (fase 2, 2026-11-27): «Por resolver» (valor de URL `por_revisar`, que no cambia)
+ * son las notas con alguna línea por resolver (y la cifra del Panel); «En compra», las que ya se enviaron a compra y aún
  * esperan su orden de compra; «En recepción», las que ya tienen OC (o llegaron en parte) y esperan lo que falta; «Cerradas»,
  * lo cerrado, lo rechazado y lo anulado. «Por conciliar» no es una lista de notas: son consumos de mecánicos sin stock.
+ * Con UI-NP-8 la cola se llama «Por resolver» en todas partes: pestaña, vacío, Panel y «Mis pendientes».
  */
 export const INBOX_TAB_LABELS: Record<InboxTab, string> = {
-  por_revisar: "Por revisar",
+  por_revisar: "Por resolver",
   en_compra: "En compra",
   en_recepcion: "En recepción",
   cerradas: "Cerradas",
@@ -136,6 +165,18 @@ export function advancedFilterCount(filters: PartsNoteFilterSet): number {
   return [filters.status, filters.requester, filters.equipment, filters.article].filter(Boolean).length
 }
 
+/**
+ * Los filtros que la pestaña puede usar (UI-NP-3). El estado exacto sólo es uno de los de su pestaña: si la URL trae otro (de la
+ * pestaña anterior, que se queda al cambiar), no se consulta ni se dibuja, porque daría una pestaña vacía con su cifra mayor
+ * que cero. La antigüedad sólo existe donde el gráfico se dibuja (las pestañas abiertas). «Por conciliar» no lista notas.
+ */
+export function filtersForTab(filters: PartsNoteFilterSet, tab: InboxTab): PartsNoteFilterSet {
+  const next: PartsNoteFilterSet = { ...filters }
+  if (tab === "por_conciliar" || !(STATUSES_BY_TAB[tab] as readonly string[]).includes(next.status ?? "")) delete next.status
+  if (tab === "por_conciliar" || !(OPEN_NOTE_TABS as readonly string[]).includes(tab)) delete next.age
+  return next
+}
+
 /** Hay algún filtro activo distinto de la pestaña. */
 export function hasPartsNoteFilters(filters: PartsNoteFilterSet): boolean {
   return Object.values(filters).some((value) => value !== undefined)
@@ -187,11 +228,16 @@ export function inboxHref(path: string, raw: RawSearchParams, patch: Record<stri
 
 /**
  * Los parámetros de la URL que lleva la exportación: la pestaña (salvo «Por conciliar», que no es una lista de notas) y los
- * filtros, tal como están en la URL. El servidor los vuelve a leer con `parsePartsNoteFilters`: aquí no se decide nada.
+ * filtros que la pestaña puede usar (`filtersForTab`). Un estado exacto o una antigüedad de otra pestaña no viajan: la
+ * exportación sería distinta de lo que se ve en pantalla (I1). El servidor vuelve a leer lo que llega con `parsePartsNoteFilters`.
  */
 export function exportParamsOf(raw: RawSearchParams, tab: InboxTab): Record<string, string | undefined> {
   const params: Record<string, string | undefined> = tab === "por_conciliar" ? {} : { estado: tab }
-  for (const key of NOTE_FILTER_PARAMS) params[key] = first(raw, key)
+  const usable = filtersForTab(parsePartsNoteFilters(raw), tab)
+  for (const key of NOTE_FILTER_PARAMS) {
+    const dropped = (key === "situacion" && !usable.status) || (key === "antiguedad" && !usable.age)
+    params[key] = dropped ? undefined : first(raw, key)
+  }
   return params
 }
 
@@ -271,7 +317,14 @@ export function stageMeta(stage: PartsNoteLineStage, hasWorkOrder: boolean, part
   return !hasWorkOrder && stage === "en_bodega" ? { label: IN_FAENA_STAGE_TEXT, variant: "success" } : STAGE_META[stage]
 }
 
-export type ProgressStep = { key: "pedido" | "en_compra" | "llego" | "usado"; label: string; state: "done" | "current" | "todo" }
+/** Un paso de la cadena. `label` es el texto completo («Llegó 2/5»); `word` y `figure` lo parten para que la cifra vaya en mono y la palabra en sans (UI-NP-21). */
+export type ProgressStep = {
+  key: "pedido" | "en_compra" | "llego" | "usado"
+  label: string
+  word: string
+  figure: string | null
+  state: "done" | "current" | "todo"
+}
 
 /**
  * La cadena «Pedido → En compra → Llegó 2/2 → Usado 1/2» de una línea. Una línea rechazada no avanza
@@ -292,15 +345,17 @@ export function lineProgress(
   // Lo llegado tiene que ser todo lo pedido; con OT, además, usado. Sin OT no hay consumo de una reserva: la cadena termina en lo
   // que llegó a la faena.
   const complete = allArrived && (!usage || toCents(used) >= toCents(arrived))
-  const labels: Array<[ProgressStep["key"], string]> = [
-    ["pedido", "Pedido"],
-    ["en_compra", "En compra"],
-    ["llego", arrived > 0 ? `Llegó ${formatQty(arrived)}/${formatQty(line.quantity)}` : "Llegó"],
-    ...(usage ? [["usado", arrived > 0 && used > 0 ? `Usado ${formatQty(used)}/${formatQty(arrived)}` : "Usado"] as [ProgressStep["key"], string]] : []),
+  const steps: Array<{ key: ProgressStep["key"]; word: string; figure: string | null }> = [
+    { key: "pedido", word: "Pedido", figure: null },
+    { key: "en_compra", word: "En compra", figure: null },
+    { key: "llego", word: "Llegó", figure: arrived > 0 ? `${formatQty(arrived)}/${formatQty(line.quantity)}` : null },
+    ...(usage ? [{ key: "usado" as const, word: "Usado", figure: arrived > 0 && used > 0 ? `${formatQty(used)}/${formatQty(arrived)}` : null }] : []),
   ]
-  return labels.map(([key, label], index) => ({
+  return steps.map(({ key, word, figure }, index) => ({
     key,
-    label,
+    word,
+    figure,
+    label: figure ? `${word} ${figure}` : word,
     state: complete || index < reached ? "done" : index === reached ? "current" : "todo",
   }))
 }
@@ -331,4 +386,13 @@ export function parseQty(text: string): number {
 /** Cantidad para un campo de texto: coma decimal, sin ceros de más. */
 export function qtyInputText(value: number): string {
   return String(Math.round(value * 100) / 100).replace(".", ",")
+}
+
+/**
+ * Una cantidad de repuesto con su unidad, concordada: «2 bidones», «1,5 litros», «12 unidades». Es la forma de cualquier cifra de
+ * una nota (la línea, lo libre, lo reservado, lo que se descuenta), en vez de un número pelado o el código crudo de la unidad
+ * (UI-NP-9). Sin unidad, sólo el número.
+ */
+export function quantityWithUnit(value: number, unit?: string | null): string {
+  return formatQty(value, unit?.trim() || undefined)
 }
