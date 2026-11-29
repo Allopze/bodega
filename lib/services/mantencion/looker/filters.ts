@@ -8,6 +8,7 @@ import {
   PLANNING_STATES,
   type CrossDimension,
   type LookerEquipmentOption,
+  type LookerContext,
   type LookerFilters,
   type LookerFrequencyOption,
   type LookerOptions,
@@ -49,7 +50,10 @@ export function multiValue(raw: Raw, key: string): string[] {
   return result
 }
 
-/** `pestana`. Los valores anteriores al reajuste (`camiones`, `maquinas`) se leen como Correctivo. */
+/**
+ * `pestana`. Los valores anteriores al reajuste (`camiones`, `maquinas`) se leen como Correctivo. Esa compatibilidad
+ * se retira el 01-03-2027 (UI-PAN-41).
+ */
 export function parseLookerTab(raw: Raw): LookerTab {
   const value = first(raw, "pestana")
   if (isLegacyLookerTab(value)) return "correctivo"
@@ -223,8 +227,9 @@ export function queryFilters(
     const derivedFromIgnored = (cross.equipment.derivedFrom === "work" && ignored.has("work"))
       || (cross.equipment.derivedFrom === "check" && ignored.has("check"))
     if (!derivedFromIgnored) {
+      // El equipo acota por sí solo: no se pisa la faena del filtro con la ACTUAL del equipo (UI-PAN-18). Si el equipo
+      // se trasladó, lo hecho en la faena anterior sigue contando.
       equipmentIds = [cross.equipment.id]
-      worksiteIds = [cross.equipment.worksiteId]
       frequencies = []
     }
   }
@@ -269,4 +274,19 @@ export function optionFrequency(options: LookerOptions, value: number | null): L
 /** Equipo de una opción por id. */
 export function optionEquipment(options: LookerOptions, id: string | null | undefined): LookerEquipmentOption | null {
   return id ? options.equipment.find((equipment) => equipment.id === id) ?? null : null
+}
+
+/**
+ * Los equipos «controlados» de la pestaña: los activos de la unidad que los filtros dejan dentro. Es el denominador de
+ * «de N activos controlados» y el conjunto al que se limita el numerador (UI-PAN-30). Con un equipo elegido, la faena
+ * no cuenta: el equipo ya acota, y un equipo trasladado conserva lo hecho en la faena anterior. Sin equipo, la faena sí
+ * acota.
+ */
+export function controlledEquipmentIds(context: LookerContext): string[] {
+  const query = queryFilters(context.filters, context.cross)
+  const byEquipment = query.equipmentIds.length > 0
+  return context.options.equipment
+    .filter((equipment) => !byEquipment || query.equipmentIds.includes(equipment.id))
+    .filter((equipment) => byEquipment || query.worksiteIds.length === 0 || query.worksiteIds.includes(equipment.worksiteId))
+    .map((equipment) => equipment.id)
 }

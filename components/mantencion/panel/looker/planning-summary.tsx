@@ -23,7 +23,7 @@ function cells(counts: PlanningData["counts"], unit: MantUnit): SummaryCell[] {
     { key: "vencida", state: "vencida", stat: { key: "vencida", label: "Vencidas", value: counts.vencida, tone: "danger", secondary: "superaron la próxima" } },
     { key: "proxima", state: "proxima", stat: { key: "proxima", label: "Próximas", value: counts.proxima, tone: "signal", secondary: `dentro del ${Math.round(NEXT_THRESHOLD * 100)} % final` } },
     { key: "al_dia", state: "al_dia", stat: { key: "al_dia", label: "Al día", value: counts.al_dia, secondary: "con margen" } },
-    { key: "sin_dato", state: "sin_dato", stat: { key: "sin_dato", label: "Sin pauta o lectura", value: counts.sin_dato, secondary: "no se puede calcular" } },
+    { key: "sin_dato", state: "sin_dato", stat: { key: "sin_dato", label: "Sin cálculo", value: counts.sin_dato, secondary: "sin pauta, lectura o preventiva" } },
   ]
 }
 

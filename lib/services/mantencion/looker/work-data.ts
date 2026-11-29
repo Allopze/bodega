@@ -1,7 +1,8 @@
 import type { MantViewer } from "../access"
-import { loadPlanningData } from "./planning"
+import { settledBlock } from "./corrective-tab-data"
+import { loadPlanningData, type PlanningTabData } from "./planning"
 import { loadChecklistMatrix, loadPreventiveCompliance } from "./preventive"
-import type { ChecklistMatrix, LookerContext, PlanningData, PreventiveCompliance } from "./types"
+import type { ChecklistMatrix, LookerContext, PreventiveCompliance } from "./types"
 
 /**
  * Qué consulta cada pestaña y con qué filtros. Lo comparten las pestañas (`planificacion-tab.tsx`,
@@ -14,7 +15,7 @@ import type { ChecklistMatrix, LookerContext, PlanningData, PreventiveCompliance
  * Planificación (una unidad): la tabla y el gráfico de faltantes emiten `x_equipo` y lo ignoran, así siguen
  * completos y se resalta la fila elegida.
  */
-export async function loadPlanningTabData(viewer: MantViewer, context: LookerContext): Promise<PlanningData> {
+export async function loadPlanningTabData(viewer: MantViewer, context: LookerContext): Promise<PlanningTabData> {
   return loadPlanningData(viewer, context.filters, context.cross, ["equipment"])
 }
 
@@ -51,3 +52,27 @@ export async function loadPreventiveTabData(
   ])
   return { summary, monthly, byWorksite, byPlate, matrix }
 }
+
+/**
+ * Lo que pinta la pestaña Preventivo: como `PreventiveTabData`, pero un bloque que falla queda en `null` y su celda
+ * dice que no se pudo cargar, sin tumbar la pestaña (UI-PAN-22). `loadPreventiveTabData` no cambia: la exportación
+ * necesita todos los bloques o ninguno.
+ */
+export type PreventiveTabView = { [K in keyof PreventiveTabData]: PreventiveTabData[K] | null }
+
+export async function loadPreventiveTabView(
+  viewer: MantViewer,
+  context: LookerContext,
+  options: PreventiveTabOptions = {},
+): Promise<PreventiveTabView> {
+  const { filters, cross } = context
+  const [summary, monthly, byWorksite, byPlate, matrix] = await Promise.all([
+    settledBlock("cifras", () => loadPreventiveCompliance(viewer, filters, cross)),
+    settledBlock("por mes", () => loadPreventiveCompliance(viewer, filters, cross, ["month"])),
+    settledBlock("por faena", () => loadPreventiveCompliance(viewer, filters, cross, ["worksite", "mechanic"])),
+    settledBlock("por equipo", () => loadPreventiveCompliance(viewer, filters, cross, ["equipment"])),
+    settledBlock("matriz", () => loadChecklistMatrix(viewer, filters, cross, ["check"], options.matrixLimit)),
+  ])
+  return { summary, monthly, byWorksite, byPlate, matrix }
+}
+

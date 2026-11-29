@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
 }))
 
-import { EquipmentCheckSheet, FichaSessionMark } from "./equipment-check-sheet"
+import { EquipmentCheckSheet, FichaLink, markFichaOpenedByPush } from "./equipment-check-sheet"
 
 const period = (over: Partial<PeriodCheck>): PeriodCheck => ({
   id: "r:rec-1", source: "registro", date: "2026-12-10", level: "40.000 km", mechanic: "Mecánico Nativo", done: 1, notDone: 1, notApplicable: 1,
@@ -44,11 +44,11 @@ beforeEach(() => { nav.search = "pestana=preventivo&ficha=v-1" })
 afterEach(() => { cleanup(); nav.replace.mockReset(); nav.push.mockReset(); nav.back.mockReset() })
 
 describe("Ficha del equipo", () => {
-  it("el encabezado dice patente y «código · tipo · faena»; lo pendiente lista el ítem con su sistema y cuántas veces", () => {
+  it("el encabezado dice el código; «tipo · patente · faena» va debajo (UI-TRV-2); lo pendiente lista el ítem con su sistema y cuántas veces", () => {
     renderSheet()
     const dialog = screen.getByRole("dialog")
-    expect(within(dialog).getByRole("heading", { name: "FICHA-01" })).toBeTruthy()
-    expect(within(dialog).getByText("KA-F1 · Camión · Faena A")).toBeTruthy()
+    expect(within(dialog).getByRole("heading", { name: "KA-F1" })).toBeTruthy()
+    expect(within(dialog).getByText("Camión · FICHA-01 · Faena A")).toBeTruthy()
     expect(within(dialog).getByRole("heading", { name: "Pendiente en el período" })).toBeTruthy()
     const item = within(dialog).getByText("Revisión frenos", { selector: "li > span" }).closest("li")!
     expect(item.textContent).toBe("Revisión frenos · Frenos · No se hizo en 2 de 2 pautas")
@@ -115,7 +115,7 @@ describe("Ficha del equipo", () => {
 })
 
 describe("Ficha del equipo · cerrar", () => {
-  // La marca de «ya hubo navegación» es de módulo: la primera prueba corre antes de montar `FichaSessionMark`.
+  // La marca de «abierta con push» se consume al montar la ficha: la primera prueba no la pone.
   it("abierta al cargar la pantalla (enlace compartido o recarga), Escape quita ficha y pauta con replace", () => {
     renderSheet()
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
@@ -124,11 +124,32 @@ describe("Ficha del equipo · cerrar", () => {
   })
 
   it("abierta con un push dentro de la pantalla, el botón Cerrar vuelve atrás", () => {
-    render(<FichaSessionMark />)
-    act(() => {})
+    markFichaOpenedByPush()
     renderSheet()
     fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
     expect(nav.back).toHaveBeenCalledTimes(1)
     expect(nav.replace).not.toHaveBeenCalled()
   })
+
+  it("la marca se gasta con su apertura: otra ficha montada después (atrás desde otra página) cierra con replace", () => {
+    markFichaOpenedByPush()
+    renderSheet().unmount()
+    renderSheet()
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/panel?pestana=preventivo", { scroll: false })
+    expect(nav.back).not.toHaveBeenCalled()
+  })
 })
+
+describe("Enlace a la ficha · clic normal frente a modificador (UI-PAN-24)", () => {
+  it("un clic con Ctrl abre otra pestaña y no deja la marca: la ficha que se monte después cierra con replace", () => {
+    const link = render(<FichaLink href="/mantencion/panel?pestana=preventivo&ficha=v-1">Ver pauta</FichaLink>)
+    fireEvent.click(link.getByText("Ver pauta"), { ctrlKey: true })
+    link.unmount()
+    renderSheet()
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/panel?pestana=preventivo", { scroll: false })
+    expect(nav.back).not.toHaveBeenCalled()
+  })
+})
+

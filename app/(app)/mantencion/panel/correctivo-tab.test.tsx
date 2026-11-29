@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams("pestana=correctivo"),
 }))
-vi.mock("@/lib/services/mantencion/looker/corrective-tab-data", () => ({ loadCorrectiveTabData: mocks.loadTab }))
+vi.mock("@/lib/services/mantencion/looker/corrective-tab-data", () => ({ loadCorrectiveTabView: mocks.loadTab }))
 vi.mock("@/lib/services/mantencion/looker/corrective", () => ({ loadCorrectivePage: mocks.loadPage }))
 vi.mock("@/components/charts/hours-records-combo-chart-lazy", () => ({ HoursRecordsComboChartLazy: () => null }))
 vi.mock("@/components/charts/monthly-work-chart-lazy", () => ({ MonthlyWorkChartLazy: () => null }))
@@ -80,13 +80,13 @@ describe("pestana Correctivo", () => {
 
   it("«de N controlados» cuenta los equipos de la unidad que dejan dentro los filtros de faena y de equipo", async () => {
     await renderTab(contextOf())
-    expect(screen.getByText("de 3 controlados")).toBeTruthy()
+    expect(screen.getByText("de 3 activos controlados")).toBeTruthy()
     cleanup()
     await renderTab(contextOf({ worksiteIds: ["ws-1"] }))
-    expect(screen.getByText("de 2 controlados")).toBeTruthy()
+    expect(screen.getByText("de 2 activos controlados")).toBeTruthy()
     cleanup()
     await renderTab(contextOf({ equipmentIds: ["c"] }))
-    expect(screen.getByText("de 1 controlado")).toBeTruthy()
+    expect(screen.getByText("de 1 activo controlado")).toBeTruthy()
   })
 
   it("la paginación del servidor conserva los filtros de la URL y cambia sólo la página", async () => {

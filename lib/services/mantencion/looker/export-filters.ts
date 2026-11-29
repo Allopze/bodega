@@ -21,7 +21,8 @@ export const EXPORT_TAB_LABEL: Record<ExportTab, string> = {
 /** «Correctivo», «Planificación»: el nombre de la pestaña, para el título del libro y el nombre del archivo. */
 export const EXPORT_TAB_SHORT: Record<ExportTab, string> = EXPORT_TAB_LABEL
 
-export const UNIT_LABEL = { km: "Por kilómetros", h: "Por horas" } as const
+/** Los mismos rótulos que el control de unidad de la pantalla (`UNIT_OPTIONS`, UI-TRV-11). */
+export const UNIT_LABEL = { km: "Kilómetros", h: "Horas" } as const
 
 const dates = (from: string, to: string) => `${formatDate(from)} al ${formatDate(to)}`
 

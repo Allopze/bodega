@@ -1,15 +1,19 @@
 "use client"
 
-import Link from "next/link"
 import { Funnel } from "@phosphor-icons/react"
+import { useRouter } from "next/navigation"
+import * as React from "react"
+import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import type { CrossFilterAction } from "@/lib/services/mantencion/looker/filter-hrefs"
 import { cn } from "@/lib/utils"
+import { markFichaOpenedByPush } from "./equipment-check-sheet"
 import { FilterToggle } from "./filter-toggle"
 
 /**
- * Celda «Equipo» de las tablas del Panel: la patente es un enlace (al historial del equipo o, en Preventivo, a su
- * ficha) y el embudo de al lado filtra el panel por ese equipo (`x_equipo`). Son dos controles distintos a
- * propósito: un mismo elemento no navega y filtra a la vez. Debajo, el código y la faena o el tipo.
+ * Celda «Equipo» de las tablas del Panel. El nombre es `VehicleIdentity` (código primero, en mono, y «Tipo · patente»
+ * debajo; UI-TRV-2, la regla de `components/AGENTS.md`): el código es un enlace (al historial del equipo o a su ficha)
+ * y el embudo de al lado filtra el panel por ese equipo (`x_equipo`). Son dos controles distintos a propósito: un
+ * mismo elemento no navega y filtra a la vez. Debajo, la faena.
  *
  * El clic del mouse en el resto de la fila sigue filtrando (`CrossFilterRow`); el enlace y el embudo detienen la
  * propagación para no disparar también el de la fila.
@@ -17,6 +21,7 @@ import { FilterToggle } from "./filter-toggle"
 export function EquipmentCell({
   plate,
   code,
+  type,
   sub,
   href,
   filterAction,
@@ -25,37 +30,40 @@ export function EquipmentCell({
 }: {
   plate: string
   code: string
-  /** Segunda línea: «KCH-134 · BIODIVERSA». */
+  /** Tipo legible del equipo («Camión»): va debajo del código, junto a la patente. */
+  type?: string | null
+  /** Segunda línea: la faena. */
   sub?: string | null
-  /** A dónde lleva la patente. Sin `href` la patente es texto. */
+  /** A dónde lleva el código. Sin `href` el código es texto. */
   href?: string | null
   /** Filtro del embudo. Sin acción no hay embudo. */
   filterAction?: CrossFilterAction
   linkTitle?: string
-  /** `false` para un enlace que se queda en la misma pantalla (la ficha). */
+  /** `false` para un enlace que se queda en la misma pantalla (la ficha): no sube el scroll. */
   scroll?: boolean
 }) {
-  const name = plate || code || "Equipo"
+  const name = code || plate || "Equipo"
+  const router = useRouter()
+  // `VehicleIdentity` no recibe `scroll`: con `scroll={false}` el clic se resuelve aquí, en captura, antes del `Link`.
+  const onClickCapture = (event: React.MouseEvent<HTMLSpanElement>) => {
+    const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null
+    if (!anchor || scroll !== false || !href || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    event.stopPropagation()
+    // Sin `scroll` la celda sólo apunta a la ficha del equipo (Preventivo): la apertura cuenta como `push` de la ficha.
+    markFichaOpenedByPush()
+    router.push(href, { scroll: false })
+  }
   return (
     <span className="flex min-w-0 items-start gap-1">
       <span className="min-w-0">
-        {href ? (
-          <Link
-            href={href}
-            title={linkTitle}
-            scroll={scroll}
-            onClick={(event) => event.stopPropagation()}
-            className={cn(
-              "inline-flex min-h-8 items-center rounded-[var(--radius-xs)] font-mono text-xs font-semibold text-[var(--color-primary-ink)]",
-              "underline decoration-[var(--color-primary-line)] underline-offset-2 hover:decoration-[var(--color-primary)]",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]",
-            )}
-          >
-            {name}
-          </Link>
-        ) : (
-          <span className="inline-flex min-h-8 items-center font-mono text-xs font-semibold">{name}</span>
-        )}
+        <span
+          onClickCapture={onClickCapture}
+          onClick={(event) => event.stopPropagation()}
+          className="inline-flex min-h-8 items-center"
+        >
+          <VehicleIdentity code={code || null} plate={plate || null} type={type} href={href} linkLabel={linkTitle} />
+        </span>
         {sub && <span className="block truncate text-2xs text-[var(--color-text-muted)]">{sub}</span>}
       </span>
       {filterAction && (

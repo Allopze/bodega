@@ -10,7 +10,7 @@ import {
 
 /**
  * Panel de mantención estilo Looker, con sus cuatro pestañas (Hoy, Planificación, Correctivo y Preventivo; 2026-11-27): la barra
- * de filtros (con la unidad «Por kilómetros»/«Por horas»), el filtro cruzado por URL y las pasadas de humo por pestaña.
+ * de filtros (con la unidad «Kilómetros»/«Horas»), el filtro cruzado por URL y las pasadas de humo por pestaña.
  * Siembra SUS PROPIOS datos QA y los borra al terminar (`mantencion-panel-looker-seed.ts`; fechas fijas, `PERIOD` las
  * contiene). Los controles existen en el HTML del servidor pero NO responden hasta hidratar: antes de cada clic se espera `ready`.
  * El recorrido de punta a punta de una persona vive en `mantencion-panel-looker-flujo.spec.ts`.
@@ -71,7 +71,7 @@ test("las cuatro pestañas cargan sus bloques, la pregunta que responden y la ba
 
   await page.goto(urlA("correctivo"))
   await expect(page.getByText("¿Qué se rompió, en qué equipo y cuánto trabajo costó en el período?")).toBeVisible()
-  for (const stat of ["Trabajos correctivos", "Horas de trabajo", "Equipos con correctivo", "Sin foto de respaldo"]) {
+  for (const stat of ["Trabajos correctivos", "Horas hombre", "Equipos con correctivo", "Sin foto de respaldo"]) {
     await expect(page.getByText(stat, { exact: true }).first()).toBeVisible()
   }
   await expect(page.getByText("Horas y registros por equipo", { exact: true })).toBeVisible()
@@ -102,12 +102,12 @@ test("las pestañas viejas «camiones» y «maquinas» redirigen a Correctivo co
   // La unidad por kilómetros no se escribe en la URL (es la de siempre).
   expect(paramsOf(page)).toEqual({ pestana: "correctivo", ...Object.fromEntries(new URLSearchParams(PERIOD)), faena: A })
   await expect(row(workTable(page), QA.otA1)).toBeVisible()
-  await expect(filterBar(page).getByRole("link", { name: "Por kilómetros", exact: true })).toHaveAttribute("aria-current", "page")
+  await expect(filterBar(page).getByRole("link", { name: "Kilómetros", exact: true })).toHaveAttribute("aria-current", "page")
 
   await page.goto(urlA("maquinas", { x_mes: "2026-11" }))
   await expect(page).toHaveURL(/pestana=correctivo/)
   expect(paramsOf(page)).toEqual({ pestana: "correctivo", unidad: "h", ...Object.fromEntries(new URLSearchParams(PERIOD)), faena: A, x_mes: "2026-11" })
-  await expect(filterBar(page).getByRole("link", { name: "Por horas", exact: true })).toHaveAttribute("aria-current", "page")
+  await expect(filterBar(page).getByRole("link", { name: "Horas", exact: true })).toHaveAttribute("aria-current", "page")
   await expect(row(workTable(page), QA.otM1)).toBeVisible()
 })
 
@@ -115,7 +115,7 @@ test("Planificación: la tira de cifras filtra por estado, el segundo clic lo qu
   await page.goto(urlA("planificacion"))
   await ready(page)
   const summary = page.locator("[data-planning-summary]")
-  const unknown = summary.getByRole("link", { name: /^Sin pauta o lectura/ })
+  const unknown = summary.getByRole("link", { name: /^Sin cálculo/ })
   // El camión A1 no tiene pauta ni lectura: es el único de la faena A por kilómetros.
   await expect(summary.getByRole("link", { name: /^Equipos controlados/ })).toContainText("1")
   await expect(unknown).toContainText("1")
@@ -125,7 +125,7 @@ test("Planificación: la tira de cifras filtra por estado, el segundo clic lo qu
   await expect.poll(() => param(page, "estado")).toBe("sin_dato")
   await expect(unknown).toHaveAttribute("aria-current", "true")
   await expect(unknown).toContainText("filtrando")
-  await expect(chip(page, "Estado", "Sin pauta o lectura")).toBeVisible()
+  await expect(chip(page, "Estado", "Sin cálculo")).toBeVisible()
   await expect(row(planningTable(page), QA.a1.plate)).toBeVisible()
 
   await unknown.click()
@@ -141,14 +141,14 @@ test("Planificación: la tira de cifras filtra por estado, el segundo clic lo qu
   await expect(row(planningTable(page), QA.a1.plate)).toBeVisible()
 
   // El embudo filtra por el equipo; un segundo clic lo quita. La patente no filtra: enlaza al historial.
-  const funnel = funnelOf(planningTable(page), `Filtrar el panel por ${QA.a1.plate}`)
+  const funnel = funnelOf(planningTable(page), `Filtrar el panel por ${QA.a1.code}`)
   await funnel.click()
   await expect.poll(() => param(page, "x_equipo")).toBe(QA.a1.id)
   await expect(funnel).toHaveAttribute("aria-pressed", "true")
   await expect(chip(page, "Patente", QA.a1.plate)).toBeVisible()
   await funnel.click()
   await expect.poll(() => param(page, "x_equipo")).toBeNull()
-  await expect(row(planningTable(page), QA.a1.plate).getByRole("link", { name: QA.a1.plate, exact: true })).toHaveAttribute("href", /\/mantencion\/registros\/historicos\?.*equipo=/)
+  await expect(row(planningTable(page), QA.a1.plate).getByRole("link", { name: new RegExp(QA.a1.code) })).toHaveAttribute("href", /\/mantencion\/registros\/historicos\?.*equipo=/)
 })
 
 test("Correctivo: un trabajo filtra a sus conductores y un conductor deja la tabla con sus trabajos, y cada uno se quita con un segundo clic", async ({ page }) => {
@@ -183,7 +183,7 @@ test("Correctivo: el clic en una fila filtra por el trabajo, el embudo por el eq
   await page.goto(urlA("correctivo"))
   await ready(page)
   const table = workTable(page)
-  const history = row(table, QA.otA1).getByRole("link", { name: QA.a1.plate, exact: true })
+  const history = row(table, QA.otA1).getByRole("link", { name: new RegExp(QA.a1.code) })
   await expect(history).toHaveAttribute("href", /\/mantencion\/registros\/historicos\?.*equipo=qa-looker-veh-a1/)
   // El historial se abre en el período y la faena del panel.
   await expect(history).toHaveAttribute("href", /desde=2026-10-01.*hasta=2026-11-20|hasta=2026-11-20.*desde=2026-10-01/)
@@ -196,7 +196,7 @@ test("Correctivo: el clic en una fila filtra por el trabajo, el embudo por el eq
   await expect.poll(() => param(page, "x_ot")).toBeNull()
 
   // El embudo filtra por el equipo y no abre nada: sigue en el panel.
-  const funnel = funnelOf(table, `Filtrar el panel por ${QA.a1.plate}`)
+  const funnel = funnelOf(table, `Filtrar el panel por ${QA.a1.code}`)
   await funnel.click()
   await expect.poll(() => param(page, "x_equipo")).toBe(QA.a1.id)
   await expect(funnel).toHaveAttribute("aria-pressed", "true")
@@ -211,16 +211,16 @@ test("Preventivo: el embudo de un equipo filtra la matriz y el de una columna fi
   const matrix = matrixOf(page)
   await expect(row(equipmentTable(page), QA.a1.plate)).toBeVisible()
 
-  const equipmentFunnel = funnelOf(equipmentTable(page), `Filtrar el panel por ${QA.a1.plate}`)
+  const equipmentFunnel = funnelOf(equipmentTable(page), `Filtrar el panel por ${QA.a1.code}`)
   await equipmentFunnel.click()
   await expect.poll(() => param(page, "x_equipo")).toBe(QA.a1.id)
   await expect(chip(page, "Patente", QA.a1.plate)).toBeVisible()
   await expect(matrix.getByRole("columnheader", { name: rx(QA.m1.plate) })).toHaveCount(0)
-  await expect(matrix.getByRole("columnheader", { name: rx(QA.a1.plate) })).toHaveCount(2)
+  await expect(matrix.getByRole("columnheader", { name: rx(QA.a1.code) })).toHaveCount(2)
   // La tabla no se filtra a sí misma por el equipo: sigue completa y resalta su fila.
   await expect(row(equipmentTable(page), QA.a1.plate)).toHaveAttribute("data-selected", "true")
 
-  const columnFunnel = funnelOf(matrix, `Filtrar el panel por la pauta del 14-10-2026 de ${QA.a1.plate}`)
+  const columnFunnel = funnelOf(matrix, `Filtrar el panel por la pauta del 14-10-2026 de ${QA.a1.code}`)
   await columnFunnel.click()
   await expect.poll(() => param(page, "x_check")).toBe(`h:${CHECKS.a1Oct.key}`)
   await expect(matrix.locator('button[aria-pressed="true"]')).toHaveCount(1)
@@ -236,8 +236,8 @@ test("Preventivo: la patente de una columna de la matriz abre la ficha del equip
   await page.goto(urlA("preventivo"))
   await ready(page)
   const matrix = matrixOf(page)
-  await matrix.getByRole("columnheader", { name: new RegExp(`${rx(QA.a1.plate).source}\\s*14-10-2026`) }).getByRole("link", { name: QA.a1.plate, exact: true }).click()
-  const sheet = page.getByRole("dialog", { name: QA.a1.plate })
+  await matrix.getByRole("columnheader", { name: new RegExp(`${rx(QA.a1.code).source}\\s*14-10-2026`) }).getByRole("link", { name: QA.a1.code, exact: true }).click()
+  const sheet = page.getByRole("dialog", { name: QA.a1.code })
   await expect(sheet).toBeVisible()
   expect(param(page, "ficha")).toBe(QA.a1.id)
   expect(param(page, "pauta")).toBe(`h:${CHECKS.a1Oct.key}`)
@@ -255,7 +255,7 @@ test("Preventivo: la patente de una columna de la matriz abre la ficha del equip
 test("Borrar filtros, recarga con la URL y cambio de unidad que reinicia lo que nombra un equipo", async ({ page }) => {
   await page.goto(tabUrl("correctivo"))
   await ready(page)
-  await funnelOf(workTable(page), `Filtrar el panel por ${QA.a1.plate}`).click()
+  await funnelOf(workTable(page), `Filtrar el panel por ${QA.a1.code}`).click()
   await expect.poll(() => param(page, "x_equipo")).toBe(QA.a1.id)
 
   await page.reload()
@@ -268,10 +268,10 @@ test("Borrar filtros, recarga con la URL y cambio de unidad que reinicia lo que 
   await expect(filterBar(page)).not.toContainText("Filtros activos:")
 
   const unit = filterBar(page).getByRole("group", { name: "Unidad de control" })
-  await unit.getByRole("link", { name: "Por horas", exact: true }).click()
+  await unit.getByRole("link", { name: "Horas", exact: true }).click()
   await expect(page).toHaveURL(`${RUTA}?pestana=correctivo&unidad=h`)
-  await expect(unit.getByRole("link", { name: "Por horas", exact: true })).toHaveAttribute("aria-current", "page")
-  await unit.getByRole("link", { name: "Por kilómetros", exact: true }).click()
+  await expect(unit.getByRole("link", { name: "Horas", exact: true })).toHaveAttribute("aria-current", "page")
+  await unit.getByRole("link", { name: "Kilómetros", exact: true }).click()
   await expect(page).toHaveURL(`${RUTA}?pestana=correctivo`)
 })
 
@@ -280,7 +280,7 @@ test("cambiar de pestaña conserva la unidad, el período y la faena y suelta el
   const nav = page.getByRole("navigation", { name: "Secciones del panel de mantención" })
   await page.goto(urlA("correctivo", { unidad: "h" }))
   await ready(page)
-  await funnelOf(workTable(page), `Filtrar el panel por ${QA.m1.plate}`).click()
+  await funnelOf(workTable(page), `Filtrar el panel por ${QA.m1.code}`).click()
   await expect.poll(() => param(page, "x_equipo")).toBe(QA.m1.id)
 
   await nav.getByRole("link", { name: "Preventivo", exact: true }).click()
@@ -304,7 +304,7 @@ test("cambiar de pestaña conserva la unidad, el período y la faena y suelta el
   // Cambiar de unidad suelta el equipo, la frecuencia, el filtro cruzado y la ficha; el período y la faena quedan.
   await page.goto(urlA("preventivo", { equipo: QA.a1.id, frecuencia: "40000", x_equipo: QA.a1.id }))
   await ready(page)
-  await filterBar(page).getByRole("link", { name: "Por horas", exact: true }).click()
+  await filterBar(page).getByRole("link", { name: "Horas", exact: true }).click()
   await expect(page).toHaveURL(/unidad=h/)
   expect(paramsOf(page)).toEqual({ pestana: "preventivo", unidad: "h", ...Object.fromEntries(new URLSearchParams(PERIOD)), faena: A })
   await expect(row(equipmentTable(page), QA.m1.plate)).toBeVisible()
@@ -388,7 +388,7 @@ test("Preventivo: las barras de mes y de faena + mecánico filtran, se quitan co
     // Octubre sólo tiene la pauta del camión A1 y la de la máquina M1: el B1 (noviembre) sale de la tabla y de la matriz.
     await expect(row(equipmentTable(page), QA.a1.plate)).toBeVisible()
     await expect(row(equipmentTable(page), QA.b1.plate)).toHaveCount(0)
-    await expect(matrixOf(page).getByRole("columnheader", { name: rx(QA.a1.plate) })).toHaveCount(1)
+    await expect(matrixOf(page).getByRole("columnheader", { name: rx(QA.a1.code) })).toHaveCount(1)
 
     await page.reload()
     await ready(page)
@@ -481,7 +481,7 @@ test("recargar con x_check, x_mes y x_conductor reconstruye el estado de cada pe
       await expect(chip(page, "Mantención", rx(QA.b1.code))).toBeVisible()
       await expect(chip(page, "Mes", "noviembre 2026")).toBeVisible()
       await expect(matrixOf(page).locator('button[aria-pressed="true"]')).toHaveCount(1)
-      await expect(matrixOf(page).locator('button[aria-pressed="true"]')).toHaveAccessibleName(rx(QA.b1.plate))
+      await expect(matrixOf(page).locator('button[aria-pressed="true"]')).toHaveAccessibleName(rx(QA.b1.code))
       await expect(page.getByRole("button", { name: /^nov 2026/ })).toHaveAttribute("aria-pressed", "true")
     }
     await expectRebuilt()
@@ -539,7 +539,7 @@ test("el teclado opera un trabajo, una pauta de la matriz y una barra con Enter 
   await ready(page)
   const preventivo = page.getByRole("heading", { name: "¿Qué se hizo en cada pauta?", exact: true })
   await test.step("columna de la matriz", async () => {
-    const control = funnelOf(matrixOf(page), `Filtrar el panel por la pauta del 14-10-2026 de ${QA.a1.plate}`)
+    const control = funnelOf(matrixOf(page), `Filtrar el panel por la pauta del 14-10-2026 de ${QA.a1.code}`)
     await tabTo(page, preventivo, control)
     await pressTwice(control, "x_check")
   })
@@ -580,7 +580,7 @@ test("«Por horas» muestra de punta a punta lo de la máquina y nada de los cam
   await expect(barOf(barsOf(page, "Cumplimiento por faena y mecánico"), `${QA.wsA.name} · ${QA.mechanicM}`)).toBeVisible()
 
   // Y el filtro cruzado funciona igual por horas: el embudo de la máquina la fija.
-  await funnelOf(equipmentTable(page), `Filtrar el panel por ${QA.m1.plate}`).click()
+  await funnelOf(equipmentTable(page), `Filtrar el panel por ${QA.m1.code}`).click()
   await expect.poll(() => param(page, "x_equipo")).toBe(QA.m1.id)
   await expect(chip(page, "Patente", QA.m1.plate)).toBeVisible()
 })
@@ -622,13 +622,13 @@ test("el visor de la matriz abre y cierra la foto de una preventiva de la plataf
   await withSql((sql) => seedNativePreventive(sql, today))
   await page.goto(`${RUTA}?pestana=preventivo&desde=${CUTOVER}&hasta=${today}`)
   await ready(page)
-  const thumb = matrixOf(page).getByRole("columnheader", { name: rx(QA.a1.plate) }).getByRole("button", { name: rx(`Ampliar Filtros usados del equipo ${QA.a1.plate}`) })
+  const thumb = matrixOf(page).getByRole("columnheader", { name: rx(QA.a1.code) }).getByRole("button", { name: rx(`Ampliar Filtros usados del equipo ${QA.a1.code}`) })
   await expect(thumb).toBeVisible()
 
   await thumb.click()
   const viewer = page.getByRole("dialog", { name: /Filtros usados/ })
   await expect(viewer).toBeVisible()
-  const image = viewer.getByRole("img", { name: rx(`Filtros usados del equipo ${QA.a1.plate}`) })
+  const image = viewer.getByRole("img", { name: rx(`Filtros usados del equipo ${QA.a1.code}`) })
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(96)
   await viewer.getByRole("button", { name: "Cerrar" }).click()
   await expect(viewer).toBeHidden()
@@ -641,7 +641,7 @@ test("la ficha de una preventiva de la plataforma muestra el motivo de lo que no
   test.skip(today < CUTOVER, `Las preventivas de la plataforma cuentan desde el ${CUTOVER}; hoy es ${today} y no hay motivo que mostrar`)
   await withSql((sql) => seedNativePreventive(sql, today))
   await page.goto(`${RUTA}?pestana=preventivo&desde=${CUTOVER}&hasta=${today}&ficha=${QA.a1.id}`)
-  const sheet = page.getByRole("dialog", { name: QA.a1.plate })
+  const sheet = page.getByRole("dialog", { name: QA.a1.code })
   await expect(sheet).toBeVisible()
   await expect(sheet.getByText("Motivo: QA_ Sin repuesto")).toBeVisible()
 })
@@ -670,7 +670,7 @@ test("la pestaña Hoy ofrece el menú para llegar a Planificación, Correctivo y
     await expect(nav.getByRole("link", { name: nombre, exact: true })).toBeVisible()
   }
   // Las pestañas «Por kilómetros» y «Por horas» de antes ya no son pestañas: son la unidad de la barra de filtros.
-  await expect(nav.getByRole("link", { name: "Por kilómetros" })).toHaveCount(0)
+  await expect(nav.getByRole("link", { name: "Kilómetros" })).toHaveCount(0)
   // «Hoy» no tiene marca de hidratación (`data-looker-filter-ready` sólo existe donde hay barra de filtros):
   // un clic que cae antes de hidratar lo cancela el `history.replaceState` inicial de Next y no llega al
   // servidor. Se reintenta el clic hasta que navegue, como `openLatestDraft` en `helpers.ts`.

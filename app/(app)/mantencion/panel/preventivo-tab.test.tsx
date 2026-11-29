@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), back: vi.fn() }),
   useSearchParams: () => new URLSearchParams("pestana=preventivo"),
 }))
-vi.mock("@/lib/services/mantencion/looker/work-data", () => ({ loadPreventiveTabData: data.tab }))
+vi.mock("@/lib/services/mantencion/looker/work-data", () => ({ loadPreventiveTabView: data.tab }))
 vi.mock("@/lib/services/mantencion/looker/equipment-check-detail", () => ({ loadEquipmentCheckDetail: data.detail }))
 // Recharts se carga diferido y su dibujo tiene su propia prueba: aquí sólo importa qué se le entrega.
 vi.mock("@/components/charts/monthly-compliance-chart-lazy", () => ({
@@ -116,7 +116,8 @@ describe("pestaña Preventivo", () => {
     await render_()
     expect(screen.getByRole("img", { name: "Cumplimiento por mes" }).textContent).toBe("2026-10:96,2026-11:null")
     const bars = within(screen.getByRole("group", { name: "Cumplimiento por faena y mecánico" })).getAllByRole("button")
-    expect(bars.map((bar) => bar.getAttribute("aria-label"))).toEqual(["Faena A · Ana: 70%", "Faena B · Beto: 99%"])
+    // Con menos de 3 pautas no hay % que mostrar: «Pocas pautas» (UI-PAN-15). El porcentaje con muestra va en cross-filter-bars.test.tsx.
+    expect(bars.map((bar) => bar.getAttribute("aria-label")?.replace(/\u00a0/g, " "))).toEqual(["Faena A · Ana: Pocas pautas · 2 pautas", "Faena B · Beto: Pocas pautas · 1 pauta"])
   })
 
   it("la tabla por equipo trae las columnas nuevas, el equipo con más sin hacer primero y la patente que abre la ficha", async () => {
@@ -127,7 +128,7 @@ describe("pestaña Preventivo", () => {
     ])
     const rows = within(table).getAllByRole("row").slice(1)
     expect(rows).toHaveLength(3)
-    expect(within(rows[0]!).getByRole("link", { name: "FICHA-01" }).getAttribute("href")).toBe("/mantencion/panel?pestana=preventivo&ficha=v-1")
+    expect(within(rows[0]!).getByRole("link", { name: /KA-F1/ }).getAttribute("href")).toBe("/mantencion/panel?pestana=preventivo&ficha=v-1")
     expect(rows[0]!.textContent).toContain("1 sin fotos")
     expect(rows[0]!.textContent).toContain("10-12-2026")
     expect(rows[0]!.textContent).toContain("Javier Roa")
@@ -140,15 +141,15 @@ describe("pestaña Preventivo", () => {
   it("filtrar y abrir son dos controles: el embudo filtra por el equipo y la patente navega a su ficha", async () => {
     await render_()
     const row = within(screen.getByRole("table", { name: "Cumplimiento por equipo" })).getAllByRole("row")[1]!
-    expect(within(row).getByRole("button", { name: "Filtrar el panel por FICHA-01" }).getAttribute("aria-pressed")).toBe("false")
-    expect(within(row).getByRole("link", { name: "FICHA-01" }).closest("button")).toBeNull()
+    expect(within(row).getByRole("button", { name: "Filtrar el panel por KA-F1" }).getAttribute("aria-pressed")).toBe("false")
+    expect(within(row).getByRole("link", { name: /KA-F1/ }).closest("button")).toBeNull()
   })
 
   it("el encabezado de cada columna de la matriz abre la ficha en esa pauta y el embudo filtra por ella", async () => {
     await render_()
     const matrixTable = screen.getByRole("table", { name: "Matriz de checklist de pautas" })
     const header = within(matrixTable).getAllByRole("columnheader")[1]!
-    expect(within(header).getByRole("link", { name: "FICHA-01" }).getAttribute("href")).toBe("/mantencion/panel?pestana=preventivo&ficha=v-1&pauta=h%3Ap1")
+    expect(within(header).getByRole("link", { name: /KA-F1/ }).getAttribute("href")).toBe("/mantencion/panel?pestana=preventivo&ficha=v-1&pauta=h%3Ap1")
     expect(within(header).getByRole("button", { name: /Filtrar el panel por la pauta del 15-10-2026/ })).toBeTruthy()
   })
 })
@@ -158,7 +159,7 @@ describe("pestaña Preventivo · ficha", () => {
     await render_({ sheetVehicleId: "v-1", sheetCheckId: "h:p1" }, { pestana: "preventivo", ficha: "v-1", pauta: "h:p1" })
     expect(data.detail).toHaveBeenCalledWith(VIEWER, "v-1", { from: "2026-10-01", to: "2026-12-31" }, "h:p1")
     const dialog = screen.getByRole("dialog")
-    expect(within(dialog).getByRole("heading", { name: "FICHA-01" })).toBeTruthy()
+    expect(within(dialog).getByRole("heading", { name: "KA-F1" })).toBeTruthy()
     // El pie lleva al historial del equipo, de preventivas y con el período del panel.
     const history = within(dialog).getByRole("link", { name: "Historial del equipo" }).getAttribute("href")!
     expect(history).toContain("/mantencion/registros/historicos?")
@@ -176,3 +177,15 @@ describe("pestaña Preventivo · ficha", () => {
     expect(screen.getByRole("heading", { name: "Equipo no disponible" })).toBeTruthy()
   })
 })
+
+describe("pestaña Preventivo · bloques que no cargan (UI-PAN-22)", () => {
+  it("un bloque que falla no tumba la pestaña: los demás siguen y el suyo dice qué no cargó, con «Intentar de nuevo»", async () => {
+    data.tab.mockResolvedValue({ ...tabData(), byPlate: null, matrix: null })
+    await render_()
+    expect(screen.getByText("No se pudo cargar el cumplimiento por equipo.")).toBeTruthy()
+    expect(screen.getByText("No se pudo cargar la matriz de pautas.")).toBeTruthy()
+    expect(screen.getByRole("img", { name: "Cumplimiento por mes" })).toBeTruthy()
+    expect(screen.getAllByRole("link", { name: "Intentar de nuevo" })).toHaveLength(2)
+  })
+})
+

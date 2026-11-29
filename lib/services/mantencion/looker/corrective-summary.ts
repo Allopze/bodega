@@ -1,5 +1,6 @@
-import { and, desc, isNotNull, sql } from "drizzle-orm"
+import { and, desc, inArray, isNotNull, sql, type SQL, type SQLWrapper } from "drizzle-orm"
 import { db } from "@/db"
+import { fuelVehicles } from "@/db/schema"
 import { bucketLabel, isPartialBucket, listBuckets } from "@/lib/indicators/period"
 import { nameKey } from "@/lib/mantencion/normalize"
 import type { MantViewer } from "../access"
@@ -21,6 +22,16 @@ export const SERIES_LIMIT = 8
 const hoursSum = (column: unknown) => sql<number>`coalesce(sum(${column}), 0)`
 
 /**
+ * Filtro de equipos controlados para el numerador. Sin lista no filtra; con una lista vacía no cuenta a nadie (no hay
+ * denominador, así que no hay nada que contar).
+ */
+function controlledOnly(column: SQLWrapper, vehicleIds?: readonly string[]): SQL {
+  if (vehicleIds === undefined) return sql`true`
+  if (vehicleIds.length === 0) return sql`false`
+  return inArray(column, [...vehicleIds])
+}
+
+/**
  * Cifras del período con todos los filtros: trabajos, horas, equipos distintos y trabajos sin foto de respaldo.
  * «Sin foto» sólo cuenta OT y registros de la plataforma (`photoEligible`): el importador de los formularios
  * anteriores descarta sus columnas de foto, así que esos trabajos no tienen una foto que faltar.
@@ -29,6 +40,13 @@ export async function loadCorrectiveStats(
   viewer: MantViewer,
   filters: LookerFilters,
   cross: ResolvedCrossFilters,
+  options: {
+    /**
+     * Los equipos controlados de la pestaña (el denominador de «de N activos controlados»). El numerador sólo cuenta
+     * esos: así nunca supera al denominador, ni siquiera con un equipo trasladado (UI-PAN-30).
+     */
+    vehicleIds?: readonly string[]
+  } = {},
 ): Promise<CorrectiveStats> {
   const scope = await correctiveScope(viewer, filters, cross)
   if (!scope) return { total: 0, hours: 0, equipment: 0, photoEligible: 0, withoutPhoto: 0 }
@@ -36,7 +54,8 @@ export async function loadCorrectiveStats(
   const [row] = await db.select({
     total: sql<number>`count(*)::int`,
     hours: hoursSum(union.hours),
-    equipment: sql<number>`count(distinct ${union.vehicleId})::int`,
+    // Sólo equipos ACTIVOS y, si hay denominador, sólo los controlados: el numerador no supera al denominador (UI-PAN-30).
+    equipment: sql<number>`(count(distinct ${union.vehicleId}) filter (where exists (select 1 from ${fuelVehicles} fv where fv.id = ${union.vehicleId} and fv.is_active) and ${controlledOnly(union.vehicleId, options.vehicleIds)}))::int`,
     photoEligible: sql<number>`(count(*) filter (where ${union.source} <> 'historial'))::int`,
     withoutPhoto: sql<number>`(count(*) filter (where ${union.source} <> 'historial' and ${union.photoId} is null and ${union.photoUrl} is null))::int`,
   }).from(union).where(where)
@@ -78,7 +97,7 @@ export async function loadCorrectiveEquipmentSeries(
   return rows.map((row) => ({
     vehicleId: row.vehicleId ?? "",
     // La patente es lo que se lee en la calle y en el eje del gráfico; el código, si no hay patente.
-    label: row.plate || row.code || "Equipo",
+    label: row.code || row.plate || "Equipo",
     code: row.code,
     plate: row.plate,
     hours: round1(Number(row.hours)),

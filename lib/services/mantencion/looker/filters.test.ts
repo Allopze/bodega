@@ -6,6 +6,7 @@ import {
 } from "./filter-hrefs"
 import { filterChips } from "./filter-chips"
 import type { LookerOptions, ResolvedCrossFilters } from "./types"
+import { worksiteLabel } from "./filter-chips"
 
 const TODAY = "2026-11-23"
 
@@ -76,14 +77,15 @@ describe("filtros efectivos", () => {
     expect(queryFilters(parseLookerFilters({}, TODAY), noCross).unit).toBeNull()
   })
 
-  it("un filtro cruzado de equipo reemplaza al manual y deriva faena y unidad", () => {
+  it("un filtro cruzado de equipo reemplaza al manual y no pisa la faena del filtro (UI-PAN-18)", () => {
     const filters = parseLookerFilters({ pestana: "correctivo", faena: "ws-2", equipo: "v-2" }, TODAY)
     const cross: ResolvedCrossFilters = {
       equipment: { id: "v-1", code: "KA-143", plate: "SJFC-66", label: "KA-143 · SJFC-66", worksiteId: "ws-1", worksiteName: "Teno", unit: "km", intervals: [10_000, 40_000], frequency: 40_000 },
     }
     const query = queryFilters(filters, cross)
     expect(query.equipmentIds).toEqual(["v-1"])
-    expect(query.worksiteIds).toEqual(["ws-1"])
+    // La faena sigue siendo la del filtro manual: el equipo acota por sí solo, y lo hecho en otra faena cuenta.
+    expect(query.worksiteIds).toEqual(["ws-2"])
     expect(query.frequencies).toEqual([])
     expect(query.unit).toBe("km")
   })
@@ -436,3 +438,12 @@ describe("enlaces de unidad, estado, fechas y ficha", () => {
     expect(closeSheetHref(P, q(open))).toBe(`${P}?pestana=preventivo&faena=ws-1&x_mes=2026-10`)
   })
 })
+
+describe("Faenas inactivas con historial en el filtro (UI-PAN-20)", () => {
+  it("una faena cerrada se rotula «(inactiva)», igual que en Hoy; una activa, con su nombre", () => {
+    expect(worksiteLabel({ name: "Pacífico", isActive: false })).toBe("Pacífico (inactiva)")
+    expect(worksiteLabel({ name: "Santa Fe", isActive: true })).toBe("Santa Fe")
+    expect(worksiteLabel({ name: "Santa Fe" })).toBe("Santa Fe")
+  })
+})
+

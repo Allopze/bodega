@@ -103,7 +103,8 @@ export interface LookerFrequencyOption {
 }
 
 export interface LookerOptions {
-  worksites: Array<{ id: string; name: string }>
+  /** `isActive: false`: faena cerrada con historial (UI-PAN-20); se rotula «(inactiva)». Opcional: la versión anterior no lo trae. */
+  worksites: Array<{ id: string; name: string; isActive?: boolean }>
   equipment: LookerEquipmentOption[]
   frequencies: LookerFrequencyOption[]
 }

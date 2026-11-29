@@ -12,8 +12,8 @@ describe("PanelTabs", () => {
   it("rotula las pestañas Hoy, Planificación, Correctivo y Preventivo; las de unidad ya no existen", () => {
     render(<PanelTabs active="hoy" params={{}} />)
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Hoy", "Planificación", "Correctivo", "Preventivo"])
-    expect(screen.queryByRole("link", { name: "Por kilómetros" })).toBeNull()
-    expect(screen.queryByRole("link", { name: "Por horas" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Kilómetros" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Horas" })).toBeNull()
     expect(hrefOf("Hoy")).toBe("/mantencion/panel")
     expect(hrefOf("Planificación")).toBe("/mantencion/panel?pestana=planificacion")
     expect(hrefOf("Correctivo")).toBe("/mantencion/panel?pestana=correctivo")

@@ -1,13 +1,17 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
+import { Button } from "@/components/ui/button"
 import { FilterToolbar } from "@/components/ui/filter-toolbar"
 import { PeriodControl } from "@/components/ui/period-control"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { DEFAULT_RANGE_LABEL, defaultIndicatorRange } from "@/lib/indicators/period"
+import { UNIT_OPTIONS } from "@/lib/mantencion/format"
 import { frequencyLabel } from "@/lib/services/mantencion/looker/filters"
 import { clearFiltersHref, removeChipHref, unitHref } from "@/lib/services/mantencion/looker/filter-hrefs"
+import { worksiteLabel } from "@/lib/services/mantencion/looker/filter-chips"
 import type {
   FilterChip, LookerFilters, LookerOptions, ResolvedCrossFilters,
 } from "@/lib/services/mantencion/looker/types"
@@ -104,7 +108,7 @@ export function LookerFilterBar({
     cross.equipment?.frequency ? String(cross.equipment.frequency) : undefined,
   ])
 
-  const worksiteOptions: MultiOption[] = options.worksites.map((site) => ({ value: site.id, label: site.name }))
+  const worksiteOptions: MultiOption[] = options.worksites.map((site) => ({ value: site.id, label: worksiteLabel(site) }))
   const equipmentOptions: MultiOption[] = options.equipment.map((equipment) => ({
     value: equipment.id,
     label: equipment.label,
@@ -166,7 +170,7 @@ export function LookerFilterBar({
             variant="segmented"
             eyebrow="Unidad de control"
             ariaLabel="Unidad de control"
-            items={([["km", "Por kilómetros"], ["h", "Por horas"]] as const).map(([unit, label]) => ({
+            items={UNIT_OPTIONS.map(({ value: unit, label }) => ({
               key: unit,
               label,
               active: filters.unit === unit,
@@ -221,6 +225,35 @@ export function LookerRegion({ children }: { children: React.ReactNode }) {
       )}
     >
       {children}
+    </div>
+  )
+}
+
+/**
+ * «Borrar filtros» como acción de un estado vacío del Panel (UI-PAN-31): el mismo destino que la barra, con su CTA
+ * a la vista en vez de pedir que se suba a buscarlo.
+ */
+export function ClearFiltersAction({ href }: { href: string }) {
+  return (
+    <Button asChild variant="secondary" size="sm">
+      <Link href={href} scroll={false}>Borrar filtros</Link>
+    </Button>
+  )
+}
+
+/**
+ * Un bloque que no cargó (UI-PAN-22): dice cuál, y «Intentar de nuevo» vuelve a pedir la pantalla. El resto de la
+ * pestaña sigue; el enlace es del servidor, sin JavaScript.
+ */
+export function BlockFailed({ what, retryHref }: { what: string; retryHref?: string }) {
+  return (
+    <div role="status" className="flex flex-col items-start gap-2 px-1 py-3">
+      <p className="text-sm text-[var(--color-text-muted)]">No se pudo cargar {what}.</p>
+      {retryHref && (
+        <Button asChild variant="secondary" size="sm">
+          <Link href={retryHref} scroll={false}>Intentar de nuevo</Link>
+        </Button>
+      )}
     </div>
   )
 }

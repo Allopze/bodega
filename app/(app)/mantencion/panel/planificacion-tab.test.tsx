@@ -58,10 +58,10 @@ describe("pestaña Planificación · sin período (PAN4-6)", () => {
     expect(document.body.textContent).not.toMatch(/en el período/i)
   })
 
-  it("la nota de arriba dice que es el estado de hoy, sin período, con el vocabulario de «tocaba»", async () => {
+  it("la pregunta de cada sección dice qué mide; la explicación de «próxima» va al gráfico de faltantes (UI-PAN-14)", async () => {
     data.load.mockResolvedValue(planning([]))
     await renderTab()
-    expect(screen.getByText(/^Estado de hoy de cada equipo, sin período/)).toBeTruthy()
+    expect(screen.getByText(/La última mantención de cada equipo/)).toBeTruthy()
     expect(screen.getAllByText(/aunque se haya hecho tarde/).length).toBeGreaterThan(0)
   })
 
@@ -116,13 +116,13 @@ describe("pestaña Planificación · faltantes y «¿a tiempo?»", () => {
     await renderTab()
     const group = within(screen.getByRole("group", { name: "Faltantes para la próxima mantención por equipo" }))
     expect(group.getAllByRole("button")).toHaveLength(3)
-    expect(group.getByText("Vencida por 11.801 km")).toBeTruthy()
+    expect(group.getByText("pasada por 11.801 km")).toBeTruthy()
     expect(group.getByText("desde ≈ 09-10-2026")).toBeTruthy()
-    expect(group.getByText("Faltan 3.144 km")).toBeTruthy()
+    expect(group.getByText("faltan 3.144 km")).toBeTruthy()
     expect(group.getByText("≈ 16-12-2026")).toBeTruthy()
     const none = group.getByText("—")
     expect(none.getAttribute("title")).toBe("El equipo no registra uso en los últimos 30 días")
-    expect(group.getByRole("button", { name: /AAAA11: Vencida por 11\.801 km/ })).toBeTruthy()
+    expect(group.getByRole("button", { name: /KA-1: pasada por 11\.801 km/ })).toBeTruthy()
     // El equipo sin pauta no se dibuja y la descripción lo dice.
     expect(screen.getByText(/1 equipo sin pauta o lectura no aparece/)).toBeTruthy()
     expect(group.queryByText(/DDDD44/)).toBeNull()
@@ -130,16 +130,16 @@ describe("pestaña Planificación · faltantes y «¿a tiempo?»", () => {
 
   it("«¿a tiempo?» usa los textos de tarde, antes y a tiempo", async () => {
     data.load.mockResolvedValue(planning([
-      planningRow({ vehicleId: "v-1", plate: "AAAA11", programmed: 400_000, real: 414_394, delta: -14_394, base: 40_000 }),
-      planningRow({ vehicleId: "v-2", plate: "BBBB22", programmed: 10_000, real: 9_640, delta: 360, base: 10_000 }),
-      planningRow({ vehicleId: "v-3", plate: "CCCC33", programmed: 10_000, real: 10_050, delta: -50, base: 10_000 }),
+      planningRow({ vehicleId: "v-1", plate: "AAAA11", code: "KA-1", programmed: 400_000, real: 414_394, delta: -14_394, base: 40_000 }),
+      planningRow({ vehicleId: "v-2", plate: "BBBB22", code: "KA-2", programmed: 10_000, real: 9_640, delta: 360, base: 10_000 }),
+      planningRow({ vehicleId: "v-3", plate: "CCCC33", code: "KA-3", programmed: 10_000, real: 10_050, delta: -50, base: 10_000 }),
     ]))
     await renderTab()
     const group = within(screen.getByRole("group", { name: /Diferencia entre cuando tocaba y cuando se hizo/ }))
-    expect(group.getByRole("button", { name: "AAAA11: 14.394 km tarde" })).toBeTruthy()
-    expect(group.getByRole("button", { name: "BBBB22: 360 km antes" })).toBeTruthy()
-    expect(group.getByRole("button", { name: "CCCC33: A tiempo" })).toBeTruthy()
-    expect(group.getByRole("button", { name: "AAAA11: 14.394 km tarde" }).getAttribute("title")).toContain("Tocaba a los 400.000 km y se hizo a los 414.394 km")
+    expect(group.getByRole("button", { name: "KA-1: 14.394 km tarde" })).toBeTruthy()
+    expect(group.getByRole("button", { name: "KA-2: 360 km antes" })).toBeTruthy()
+    expect(group.getByRole("button", { name: "KA-3: A tiempo" })).toBeTruthy()
+    expect(group.getByRole("button", { name: "KA-1: 14.394 km tarde" }).getAttribute("title")).toContain("Tocaba a los 400.000 km y se hizo a los 414.394 km")
   })
 
   it("en horas habla de horas", async () => {
@@ -157,10 +157,10 @@ describe("pestaña Planificación · detalle por equipo", () => {
     for (const header of ["Equipo", "Última mantención", "Tocaba a los", "Se hizo a los", "¿A tiempo?", "Lectura actual", "Próxima a los", "Faltan", "Fecha estimada", "Estado"]) {
       expect(table.getByRole("columnheader", { name: new RegExp(header.replace("?", "\\?")) })).toBeTruthy()
     }
-    const link = table.getByRole("link", { name: "RBYD98" })
+    const link = table.getByRole("link", { name: /KA-135/ })
     expect(link.getAttribute("href")).toContain("/mantencion/registros/historicos")
     expect(link.getAttribute("href")).toContain("equipo=v-1")
-    expect(table.getByRole("button", { name: "Filtrar el panel por RBYD98" })).toBeTruthy()
+    expect(table.getByRole("button", { name: "Filtrar el panel por KA-135" })).toBeTruthy()
     expect(table.getByText("Cada 10.000 km")).toBeTruthy()
     expect(table.getByText("≈ 240 km/día")).toBeTruthy()
     expect(table.getByText("≈ 16-12-2026")).toBeTruthy()

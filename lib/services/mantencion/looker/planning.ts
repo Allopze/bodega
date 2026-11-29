@@ -20,6 +20,9 @@ import { PLANNING_STATES, type CrossDimension, type LookerFilters, type Planning
 
 export { planningStateOf, remainingTone, timingText, timingTone, type PlanningTone } from "./planning-rules"
 
+/** Lo que dibuja la pestaña, más las próximas sin fecha que el rango deja fuera (UI-PAN-1). */
+export type PlanningTabData = PlanningData & { undated: number }
+
 function signedPreventive(row: FleetRow) {
   if (row.status.lastPreventive?.origin !== "firmada") return undefined
   const last = row.status.lastPreventive
@@ -84,18 +87,46 @@ function sortPlanning(rows: PlanningRow[]): PlanningRow[] {
   })
 }
 
+/** Vencida = ya superó la próxima mantención (`remaining ≤ 0`), la misma regla de la tira de cifras. */
+export function isVencidaRow(row: Pick<PlanningRow, "remaining">): boolean {
+  return row.remaining != null && row.remaining <= 0
+}
+
 /**
  * Rango de fechas de la URL: con `dateField=proxima` filtra por la fecha estimada y con `ultima` por la de la última
  * mantención. Con algún extremo activo, una fila sin esa fecha (sin lecturas, sin pauta, sin mantención) queda fuera:
  * no se puede decir que cae en el rango.
+ *
+ * Excepción (UI-PAN-1, respuesta mixta): con `proxima`, una VENCIDA entra siempre, tenga o no fecha estimada. Una
+ * vencida no desaparece de la vista urgente por un atajo de fechas. Las próximas sin fecha sí quedan fuera y se
+ * cuentan aparte (`countUndatedPlanning`).
  */
-export function matchesDateRange(row: Pick<PlanningRow, "estimatedDate" | "lastDate">, filters: Pick<LookerFilters, "dateField" | "dateFrom" | "dateTo">): boolean {
+export function matchesDateRange(
+  row: Pick<PlanningRow, "estimatedDate" | "lastDate" | "remaining">,
+  filters: Pick<LookerFilters, "dateField" | "dateFrom" | "dateTo">,
+): boolean {
   if (!filters.dateFrom && !filters.dateTo) return true
+  if (filters.dateField !== "ultima" && isVencidaRow(row)) return true
   const date = filters.dateField === "ultima" ? row.lastDate : row.estimatedDate
   if (!date) return false
   if (filters.dateFrom && date < filters.dateFrom) return false
   if (filters.dateTo && date > filters.dateTo) return false
   return true
+}
+
+/**
+ * Próximas sin fecha estimada que el rango deja fuera (UI-PAN-1): la fila «Sin fecha estimada (N)» bajo la tabla.
+ * Sólo cuenta con `proxima` y un rango activo. Una vencida nunca cuenta aquí porque entra siempre, y un equipo sin
+ * cálculo (sin pauta ni lectura) tampoco: no tiene próxima que estimar.
+ */
+export function countUndatedPlanning(
+  allRows: readonly PlanningRow[],
+  filters: Pick<LookerFilters, "dateField" | "dateFrom" | "dateTo" | "planningState">,
+): number {
+  if (!filters.dateFrom && !filters.dateTo) return 0
+  if (filters.dateField === "ultima") return 0
+  return allRows.filter((row) => !row.estimatedDate && row.remaining != null && !isVencidaRow(row)
+    && (!filters.planningState || planningStateOf(row) === filters.planningState)).length
 }
 
 /**
@@ -124,7 +155,7 @@ export async function loadPlanningData(
   filters: LookerFilters,
   cross: ResolvedCrossFilters,
   ignore: readonly CrossDimension[] = [],
-): Promise<PlanningData> {
+): Promise<PlanningTabData> {
   const query = queryFilters(filters, cross, ignore)
   const scope = effectiveWorksiteIds(viewer, query.worksiteIds)
   const today = todayInChile()
@@ -138,5 +169,5 @@ export async function loadPlanningData(
     const allowed = new Set(query.frequencies)
     rows = rows.filter((row) => row.intervals.some((value) => allowed.has(value)))
   }
-  return buildPlanningData(rows, filters, cross.equipment?.id ?? null)
+  return { ...buildPlanningData(rows, filters, cross.equipment?.id ?? null), undated: countUndatedPlanning(rows, filters) }
 }

@@ -7,6 +7,7 @@ import { equipmentAction, workAction } from "@/lib/services/mantencion/looker/fi
 import type { CorrectivePage, CorrectiveWorkRow } from "@/lib/services/mantencion/looker/types"
 import { cn, formatDate, formatQty, todayInChile } from "@/lib/utils"
 import { CrossFilterRow } from "./cross-filter-row"
+import { ClearFiltersAction } from "./filter-bar"
 import { EquipmentCell } from "./equipment-cell"
 import { FilterToggle } from "./filter-toggle"
 import { WorkPhoto } from "./work-photo"
@@ -54,6 +55,7 @@ export function CorrectiveWorkTable({
   period,
   hrefForPage,
   selectedWorkId,
+  clearHref,
 }: {
   page: CorrectivePage
   unit: "km" | "h"
@@ -61,6 +63,8 @@ export function CorrectiveWorkTable({
   period: { from: string; to: string }
   hrefForPage: (page: number) => string
   selectedWorkId: string | null
+  /** Quitar los filtros de la barra: el CTA del estado vacío (UI-PAN-31). */
+  clearHref?: string
 }) {
   if (page.rows.length === 0) {
     return (
@@ -68,6 +72,7 @@ export function CorrectiveWorkTable({
         compact
         title="Sin trabajos correctivos con estos filtros"
         description="Prueba con otro período, otra faena u otro equipo. Una OT entra cuando registra el ingreso a taller."
+        action={clearHref ? <ClearFiltersAction href={clearHref} /> : undefined}
       />
     )
   }
@@ -76,14 +81,14 @@ export function CorrectiveWorkTable({
   const historyOf = (row: CorrectiveWorkRow) => row.vehicleId
     ? historyHref(base, { vehicleId: row.vehicleId, worksiteId: row.worksiteId, from: period.from, to: period.to, period: "personalizado" })
     : null
-  const subOf = (row: CorrectiveWorkRow) => [row.code && row.code !== row.plate ? row.code : null, row.typeName || null].filter(Boolean).join(" · ")
+  // Código primero, con el tipo y la patente debajo (UI-TRV-2): lo dibuja `VehicleIdentity` dentro de la celda.
   const equipmentOf = (row: CorrectiveWorkRow) => (
     <EquipmentCell
       plate={row.plate}
       code={row.code}
-      sub={subOf(row)}
+      type={row.typeName}
       href={historyOf(row)}
-      linkTitle="Abrir el historial de este equipo"
+      linkTitle={`Abrir el historial de ${row.code || row.plate || "este equipo"}`}
       {...(row.vehicleId ? { filterAction: equipmentAction(row.vehicleId, false) } : {})}
     />
   )

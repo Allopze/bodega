@@ -11,6 +11,8 @@ import { photosText } from "@/lib/services/mantencion/looker/preventive-summary"
 import type { ComplianceByPlate } from "@/lib/services/mantencion/looker/types"
 import { cn, formatDate } from "@/lib/utils"
 import { ComplianceBar } from "./compliance-bar"
+import { ClearFiltersAction } from "./filter-bar"
+import { markFichaOpenedByPush } from "./equipment-check-sheet"
 import { EquipmentCell } from "./equipment-cell"
 
 const COLUMNS: ColumnDef[] = [
@@ -58,28 +60,35 @@ export function ComplianceByEquipmentTable({
   rows,
   selectedId,
   openId,
+  clearHref,
 }: {
   rows: ComplianceByPlate[]
   /** Equipo del filtro cruzado (se resalta). */
   selectedId: string | null
   /** Equipo cuya ficha está abierta. */
   openId: string | null
+  /** Quitar los filtros de la barra: el CTA del estado vacío (UI-PAN-31). */
+  clearHref?: string
 }) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const current = React.useMemo(() => new URLSearchParams(Array.from(searchParams.entries())), [searchParams])
   const hrefFor = React.useCallback((row: ComplianceByPlate) => (row.vehicleId ? sheetHref(pathname, current, row.vehicleId) : null), [current, pathname])
-  const open = (href: string | null) => { if (href) router.push(href, { scroll: false }) }
+  const open = (href: string | null) => {
+    if (!href) return
+    markFichaOpenedByPush()
+    router.push(href, { scroll: false })
+  }
 
   const cell = (row: ComplianceByPlate, href: string | null) => (
     <EquipmentCell
       plate={row.plate}
       code={row.code}
-      sub={[row.plate ? row.code : null, row.worksiteName].filter(Boolean).join(" · ") || null}
+      sub={row.worksiteName ?? null}
       href={href}
       scroll={false}
-      linkTitle={`Ver las pautas de ${row.plate || row.code}`}
+      linkTitle={`Ver las pautas de ${row.code || row.plate}`}
       {...(row.vehicleId ? { filterAction: equipmentAction(row.vehicleId, selectedId === row.vehicleId) } : {})}
     />
   )
@@ -96,6 +105,7 @@ export function ComplianceByEquipmentTable({
       pageSize={25}
       emptyTitle="Sin pautas en el período"
       emptyDescription="Prueba con otro período o quita algún filtro."
+      emptyAction={clearHref ? <ClearFiltersAction href={clearHref} /> : undefined}
       tableClassName="text-xs"
       renderRow={(row) => {
         const href = hrefFor(row)

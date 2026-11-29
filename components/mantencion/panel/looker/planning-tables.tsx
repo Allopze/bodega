@@ -1,12 +1,13 @@
 "use client"
 
+import type { ReactNode } from "react"
 import { PencilSimple } from "@phosphor-icons/react"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { PanelBlock } from "@/components/ui/dashboard-panel"
 import { TableCell, TableCellNum } from "@/components/ui/table"
+import { EQUIPMENT_STATE_LABEL, plural } from "@/lib/mantencion/format"
 import { historyHref, parseHistoryParams } from "@/lib/mantencion/history-view"
 import type { MantUnit } from "@/lib/mantencion/types"
-import { plural } from "@/lib/mantencion/format"
 import { equipmentAction } from "@/lib/services/mantencion/looker/filter-hrefs"
 import {
   PLANNING_STATE_NAME, estimateLine, planningStateOf, remainingText, remainingTone, timingDetail, timingText, timingTone, usageText, type PlanningTone,
@@ -14,6 +15,7 @@ import {
 import type { PlanningRow } from "@/lib/services/mantencion/looker/types"
 import { cn, formatDate, formatQty } from "@/lib/utils"
 import { CrossFilterRow } from "./cross-filter-row"
+import { ClearFiltersAction } from "./filter-bar"
 import { EquipmentCell } from "./equipment-cell"
 
 const TONE: Record<PlanningTone, string> = {
@@ -40,17 +42,26 @@ function ToneText({ tone, children, title }: { tone: PlanningTone; children: Rea
 }
 
 function Equipment({ row, selectedId, historyBase }: { row: PlanningRow; selectedId: string | null; historyBase: ReturnType<typeof parseHistoryParams> }) {
-  const name = row.plate || row.code || "Equipo"
+  const name = row.code || row.plate || "Equipo"
   return (
     <EquipmentCell
-      plate={row.plate || row.code}
+      plate={row.plate}
       code={row.code}
-      sub={[row.code && row.code !== row.plate ? row.code : null, row.worksiteName].filter(Boolean).join(" · ")}
+      type={row.typeName}
+      sub={row.worksiteName}
       href={historyHref(historyBase, { vehicleId: row.vehicleId, period: "todo" })}
       linkTitle={`Ver el historial de mantenciones de ${name}`}
       filterAction={equipmentAction(row.vehicleId, selectedId === row.vehicleId)}
     />
   )
+}
+
+/**
+ * La celda de una lectura que no existe: «Sin pauta», «Sin lecturas» o «Sin información de preventiva», la causa que
+ * dice el estado del equipo (UI-PAN-4). Nunca un «Sin pauta» genérico.
+ */
+function noCalcText(row: PlanningRow): string {
+  return EQUIPMENT_STATE_LABEL[row.state as keyof typeof EQUIPMENT_STATE_LABEL] ?? "Sin cálculo"
 }
 
 function LastMaintenance({ row, unit }: { row: PlanningRow; unit: MantUnit }) {
@@ -90,6 +101,8 @@ export function PlanningTable({
   note,
   emptyTitle,
   emptyDescription,
+  clearHref,
+  footer,
 }: {
   title: string
   unit: MantUnit
@@ -97,32 +110,38 @@ export function PlanningTable({
   selectedId: string | null
   /** Hoy en Chile: la base de los enlaces al historial. */
   today: string
-  note: string
+  /** Texto bajo el encabezado de la tabla. Opcional: la pregunta ya la dice la sección (UI-PAN-14). */
+  note?: string
   emptyTitle: string
   emptyDescription: string
+  /** Quitar los filtros de la barra: el CTA del estado vacío (UI-PAN-31). */
+  clearHref?: string
+  /** Pie bajo la tabla: la fila «Sin fecha estimada (N)» (UI-PAN-1). */
+  footer?: ReactNode
 }) {
-  const symbol = unit === "km" ? "km" : "h"
+  const symbol = unit
   const historyBase = parseHistoryParams({}, today)
+  // Las columnas de lectura llevan la unidad: «Lectura actual (km)» (UI-PAN-16).
   const columns: ColumnDef[] = [
-    { key: "plate", label: "Equipo", sortable: true, width: "w-40", sortValue: (row: PlanningRow) => row.plate || row.code },
+    { key: "plate", label: "Equipo", sortable: true, width: "w-40", sortValue: (row: PlanningRow) => row.code || row.plate },
     { key: "lastDate", label: "Última mantención", sortable: true, sortValue: (row: PlanningRow) => row.lastDate ?? "" },
-    { key: "programmed", label: "Tocaba a los", numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.programmed ?? NEG },
-    { key: "real", label: "Se hizo a los", numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.real ?? NEG },
+    { key: "programmed", label: `Tocaba a los (${symbol})`, numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.programmed ?? NEG },
+    { key: "real", label: `Se hizo a los (${symbol})`, numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.real ?? NEG },
     { key: "timing", label: "¿A tiempo?", sortable: true, sortValue: (row: PlanningRow) => row.delta ?? Number.POSITIVE_INFINITY },
-    { key: "current", label: "Lectura actual", numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.current ?? NEG },
-    { key: "next", label: "Próxima a los", numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.next ?? NEG },
-    { key: "remaining", label: "Faltan", numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.remaining ?? Number.POSITIVE_INFINITY },
+    { key: "current", label: `Lectura actual (${symbol})`, numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.current ?? NEG },
+    { key: "next", label: `Próxima a los (${symbol})`, numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.next ?? NEG },
+    { key: "remaining", label: `Faltan (${symbol})`, numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.remaining ?? Number.POSITIVE_INFINITY },
     { key: "estimated", label: "Fecha estimada", sortable: true, sortValue: (row: PlanningRow) => row.estimatedDate ?? "9999-12-31" },
     { key: "state", label: "Estado", sortable: true, sortValue: (row: PlanningRow) => row.remaining ?? Number.POSITIVE_INFINITY },
   ]
 
   return (
-    <PanelBlock padding="none">
+    <PanelBlock span="full" padding="none">
       <div className="border-b border-[var(--color-border)] px-4 py-3 md:px-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {/* El título visible es el `h2` de la sección: aquí sólo el nombre accesible, para no repetirlo. */}
           <h3 className="sr-only">{title}</h3>
-          <p className="max-w-4xl text-xs text-[var(--color-text-muted)]">{note}</p>
+          {note && <p className="max-w-4xl text-xs text-[var(--color-text-muted)]">{note}</p>}
           <p className="text-xs tabular-nums text-[var(--color-text-muted)]">{plural(rows.length, "equipo", "equipos")}</p>
         </div>
       </div>
@@ -138,6 +157,7 @@ export function PlanningTable({
         pageSize={50}
         emptyTitle={emptyTitle}
         emptyDescription={emptyDescription}
+        emptyAction={clearHref ? <ClearFiltersAction href={clearHref} /> : undefined}
         tableClassName="text-xs"
         renderRow={(row) => {
           const action = equipmentAction(row.vehicleId, selectedId === row.vehicleId)
@@ -162,10 +182,10 @@ export function PlanningTable({
               <TableCellNum className={row.current == null ? TONE.muted : undefined} title={row.current == null ? "El equipo no tiene lecturas" : undefined}>
                 {row.current == null ? "Sin lectura" : numberText(row.current, unit)}
               </TableCellNum>
-              <TableCellNum className={row.next == null ? TONE.muted : undefined} title={row.next == null ? "Sin pauta o sin preventiva" : undefined}>
-                {row.next == null ? "Sin pauta" : numberText(row.next, unit)}
+              <TableCellNum className={row.next == null ? TONE.muted : undefined} title={row.next == null ? noCalcText(row) : undefined}>
+                {row.next == null ? noCalcText(row) : numberText(row.next, unit)}
               </TableCellNum>
-              <TableCellNum title={row.remaining == null ? "Sin pauta o sin lectura" : remainingText(row.remaining, unit) ?? undefined}>
+              <TableCellNum title={row.remaining == null ? "Sin pauta, sin lectura o sin preventiva" : remainingText(row.remaining, unit) ?? undefined}>
                 {row.remaining == null ? (
                   <span className={TONE.muted}>—</span>
                 ) : (
@@ -179,7 +199,7 @@ export function PlanningTable({
                 {usage && <span className="mt-0.5 block font-mono text-2xs tabular-nums text-[var(--color-text-muted)]">{usage}</span>}
               </TableCell>
               <TableCell nowrap>
-                <ToneText tone={remainingToneOf}>{PLANNING_STATE_NAME[state]}</ToneText>
+                {row.remaining == null ? <span className={TONE.muted}>{noCalcText(row)}</span> : <ToneText tone={remainingToneOf}>{PLANNING_STATE_NAME[state]}</ToneText>}
               </TableCell>
             </CrossFilterRow>
           )
@@ -195,8 +215,8 @@ export function PlanningTable({
               <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
                 <div><dt className="text-[var(--color-text-muted)]">Última mantención</dt><dd className="font-mono">{row.lastDate ? formatDate(row.lastDate) : "Sin mantención"}</dd></div>
                 <div><dt className="text-[var(--color-text-muted)]">¿A tiempo?</dt><dd className={cn("font-mono tabular-nums", TONE[timingTone(row)])}>{row.delta == null ? "—" : timingText(row, unit)}</dd></div>
-                <div><dt className="text-[var(--color-text-muted)]">Tocaba / se hizo</dt><dd className="font-mono tabular-nums">{numberText(row.programmed, unit)} / {numberText(row.real, unit)}</dd></div>
-                <div><dt className="text-[var(--color-text-muted)]">Actual / próxima</dt><dd className="font-mono tabular-nums">{numberText(row.current, unit)} / {numberText(row.next, unit)}</dd></div>
+                <div><dt className="text-[var(--color-text-muted)]">Tocaba / se hizo ({symbol})</dt><dd className="font-mono tabular-nums">{numberText(row.programmed, unit)} / {numberText(row.real, unit)}</dd></div>
+                <div><dt className="text-[var(--color-text-muted)]">Actual / próxima ({symbol})</dt><dd className="font-mono tabular-nums">{numberText(row.current, unit)} / {row.next == null ? noCalcText(row) : numberText(row.next, unit)}</dd></div>
                 <div><dt className="text-[var(--color-text-muted)]">Faltan</dt><dd className={cn("font-mono tabular-nums", TONE[remainingTone(row)])}>{remainingText(row.remaining, unit) ?? "—"}</dd></div>
                 <div><dt className="text-[var(--color-text-muted)]">Fecha estimada</dt><dd className="font-mono tabular-nums" title={estimate.title}>{estimate.text}</dd></div>
               </dl>
@@ -204,6 +224,7 @@ export function PlanningTable({
           )
         }}
       />
+      {footer}
     </PanelBlock>
   )
 }

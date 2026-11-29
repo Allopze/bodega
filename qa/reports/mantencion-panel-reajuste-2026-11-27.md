@@ -36,6 +36,8 @@ Rama `feat/mant-panel-reajuste` (sin commit). Referencia visual: `Mockup_Panel_M
 
 Además, `parseLookerTab`/`parseLookerUnit` hacen la misma conversión. Es el respaldo para la acción de exportar, que también acepta `camiones`/`maquinas` (`looker-export-action.ts`).
 
+La compatibilidad `camiones|maquinas` se retira el 01-03-2027 (UI-PAN-41, auditoría UI de Mantención 2026-11-28).
+
 Elegí el redirect para que la URL quede canónica: las pestañas, los chips, el botón «Exportar» y los enlaces compartidos ven sólo el valor nuevo.
 
 ## Brechas

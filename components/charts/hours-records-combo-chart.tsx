@@ -64,7 +64,8 @@ export function HoursRecordsComboChart({
       >
         <ComposedChart data={data} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
           <CartesianGrid vertical={false} strokeDasharray="2 5" />
-          <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} tick={{ fontSize: 11 }} />
+          {/* Patentes de 7 caracteres: rotadas, no se montan unas sobre otras en un teléfono de 360–520 px (UI-PAN-29). */}
+          <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} angle={-35} textAnchor="end" height={56} tick={{ fontSize: 11 }} />
           <YAxis yAxisId="hours" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} width={44} tickFormatter={(value: number) => formatQty(value)} />
           <YAxis yAxisId="records" orientation="right" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} width={28} allowDecimals={false} />
           <ChartTooltip

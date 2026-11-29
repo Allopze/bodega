@@ -1,7 +1,8 @@
-import Link from "next/link"
 import { Funnel } from "@phosphor-icons/react/dist/ssr"
 import { plural } from "@/lib/mantencion/format"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ClearFiltersAction } from "./filter-bar"
+import { FichaLink } from "./equipment-check-sheet"
 import { PanelBlock } from "@/components/ui/dashboard-panel"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, TableRoot } from "@/components/ui/table"
 import { checkAction } from "@/lib/services/mantencion/looker/filter-hrefs"
@@ -31,9 +32,15 @@ export function ChecklistMatrixView({
   matrix,
   selectedCheckId,
   hrefForCheck,
+  totalChecks,
+  clearHref,
 }: {
   matrix: ChecklistMatrix
   selectedCheckId: string | null
+  /** Pautas del período, con todos los filtros: la matriz muestra sólo algunas («Las últimas 8 de 120», UI-PAN-28). */
+  totalChecks?: number
+  /** Quitar los filtros de la barra: el CTA del estado vacío (UI-PAN-31). */
+  clearHref?: string
   /** Enlace a la ficha del equipo de la pauta; `null` si la pauta no tiene equipo vinculado. */
   hrefForCheck: (check: MatrixCheck) => string | null
 }) {
@@ -46,6 +53,7 @@ export function ChecklistMatrixView({
           description={matrix.withoutDetail > 0
             ? `${matrix.withoutDetail} de las últimas pautas no traen el detalle por ítem. Se incorpora al reimportar el consolidado.`
             : "Prueba con otro período o quita algún filtro."}
+          action={clearHref ? <ClearFiltersAction href={clearHref} /> : undefined}
         />
       </PanelBlock>
     )
@@ -56,7 +64,11 @@ export function ChecklistMatrixView({
       <div className="border-b border-[var(--color-border)] px-4 py-3 md:px-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <p className="text-xs text-[var(--color-text-muted)]">R = realizado · NR = no realizado · NA = no aplica · — = el ítem no está en esa pauta.</p>
-          <p className="font-mono text-2xs tabular-nums text-[var(--color-text-muted)]">{plural(matrix.items.length, "ítem", "ítems")} · {plural(matrix.checks.length, "pauta", "pautas")}</p>
+          <p className="font-mono text-2xs tabular-nums text-[var(--color-text-muted)]">
+            {totalChecks != null && totalChecks > matrix.checks.length
+              ? `Las últimas ${matrix.checks.length} de ${totalChecks} pautas del período`
+              : plural(matrix.checks.length, "pauta", "pautas")} · {plural(matrix.items.length, "ítem", "ítems")}
+          </p>
         </div>
         {matrix.withoutDetail > 0 && (
           <p className="mt-1 text-xs text-[var(--color-warning-ink)]">
@@ -73,21 +85,21 @@ export function ChecklistMatrixView({
               {matrix.checks.map((check) => {
                 const active = selectedCheckId === check.id
                 const href = hrefForCheck(check)
-                // La patente, como en las tablas del panel; el código si el equipo no la tiene.
-                const name = check.plate || check.code || "Equipo"
+                // El código primero, como en las tablas del panel (UI-TRV-2); la patente si el equipo no tiene código.
+                const name = check.code || check.plate || "Equipo"
                 return (
                   <TableHead key={check.id} className={cn("min-w-40 align-top", active && "bg-[var(--color-primary-tint)]")}>
                     <span className="flex items-start gap-1">
                       <span className="min-w-0">
                         {href ? (
-                          <Link
+                          <FichaLink
                             href={href}
                             scroll={false}
                             title={`Ver la pauta del ${formatDate(check.date)} de ${name}`}
                             className="inline-flex min-h-8 items-center rounded-[var(--radius-xs)] font-mono text-xs font-semibold text-[var(--color-primary-ink)] underline decoration-[var(--color-primary-line)] underline-offset-2 hover:decoration-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
                           >
                             {name}
-                          </Link>
+                          </FichaLink>
                         ) : <span className="inline-flex min-h-8 items-center font-mono text-xs font-semibold">{name}</span>}
                         <span className="block text-2xs font-normal text-[var(--color-text-muted)]">{formatDate(check.date)} · {check.level}</span>
                         <span className="block text-2xs font-normal text-[var(--color-text-subtle)]">{check.mechanic ?? "Sin mecánico"}</span>
@@ -100,7 +112,7 @@ export function ChecklistMatrixView({
                         <Funnel size={14} weight="bold" aria-hidden />
                       </FilterToggle>
                     </span>
-                    <MatrixPhotos photos={check.photoIds} links={check.photoUrls} equipment={check.plate || check.code} />
+                    <MatrixPhotos photos={check.photoIds} links={check.photoUrls} equipment={check.code || check.plate} />
                   </TableHead>
                 )
               })}

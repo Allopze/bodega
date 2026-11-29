@@ -153,7 +153,7 @@ test("Planificación: la fecha estimada, el rango por fechas y los atajos «Pró
   await expect(stat("Vencidas")).toContainText("1")
   await expect(stat("Próximas")).toContainText("1")
   await expect(stat("Al día")).toContainText("1")
-  await expect(stat("Sin pauta o lectura")).toContainText("1")
+  await expect(stat("Sin cálculo")).toContainText("1")
   // Ya venció (faltan −100 h): la fecha estimada parte de la última lectura (hace 2 días) y retrocede 100 h ÷ 5,6 h/día = 18 días.
   await expect(rowOf(FLOW.late.plate)).toContainText(`desde ≈ ${dmy(chileDay(-20))}`)
   await expect(rowOf(FLOW.late.plate)).toContainText("≈ 5,6 h/día")
@@ -224,20 +224,20 @@ test("Planificación: «Faltantes» y «¿Se hizo a tiempo?» son filtros por eq
 
   // «Faltantes»: lo vencido arriba, con la cifra escrita; el sin pauta (M1) no se dibuja.
   const buttons = remaining.getByRole("button")
-  await expect(buttons.first()).toHaveAccessibleName(new RegExp(`^${FLOW.late.plate}: Vencida por 100 h`))
+  await expect(buttons.first()).toHaveAccessibleName(new RegExp(`^${FLOW.late.code}: pasada por 100 h`))
   await expect(buttons).toHaveCount(3)
-  await expect(remaining.getByRole("button", { name: new RegExp(`^${QA.m1.plate}`) })).toHaveCount(0)
-  await expect(remaining.getByRole("button", { name: new RegExp(`^${EX.machine.plate}: Faltan 20 h`) })).toBeVisible()
+  await expect(remaining.getByRole("button", { name: new RegExp(`^${QA.m1.code}`) })).toHaveCount(0)
+  await expect(remaining.getByRole("button", { name: new RegExp(`^${EX.machine.code}: faltan 20 h`) })).toBeVisible()
   // «¿A tiempo?»: la vencida se hizo a tiempo (tocaba y se hizo a las 3.000 h); la máquina de la regla vigente, 20 h tarde.
-  await expect(barOf(timing, FLOW.late.plate)).toContainText("A tiempo")
-  await expect(barOf(timing, EX.machine.plate)).toContainText("20 h tarde")
+  await expect(barOf(timing, FLOW.late.code)).toContainText("A tiempo")
+  await expect(barOf(timing, EX.machine.code)).toContainText("20 h tarde")
 
-  const lateBar = remaining.getByRole("button", { name: new RegExp(`^${FLOW.late.plate}`) })
+  const lateBar = remaining.getByRole("button", { name: new RegExp(`^${FLOW.late.code}`) })
   await lateBar.click()
   await expect.poll(() => param(page, "x_equipo")).toBe(FLOW.late.id)
   await expect(lateBar).toHaveAttribute("aria-pressed", "true")
   await expect(chip(page, "Patente")).toContainText(FLOW.late.plate)
-  await expect(barOf(timing, FLOW.late.plate)).toHaveAttribute("aria-pressed", "true")
+  await expect(barOf(timing, FLOW.late.code)).toHaveAttribute("aria-pressed", "true")
   // Ninguno se filtra a sí mismo ni la tabla: siguen completos y sólo se resalta el elegido.
   await expect(buttons).toHaveCount(3)
   await expect(rowOf(FLOW.ok.plate)).toBeVisible()
@@ -246,7 +246,7 @@ test("Planificación: «Faltantes» y «¿Se hizo a tiempo?» son filtros por eq
   await expect.poll(() => param(page, "x_equipo")).toBeNull()
 
   // El camino de la otra barra y de la fila entera.
-  await barOf(timing, EX.machine.plate).click()
+  await barOf(timing, EX.machine.code).click()
   await expect.poll(() => param(page, "x_equipo")).toBe(EX.machine.id)
   await rowOf(EX.machine.plate).getByRole("cell").nth(1).click()
   await expect.poll(() => param(page, "x_equipo")).toBeNull()
@@ -255,7 +255,7 @@ test("Planificación: «Faltantes» y «¿Se hizo a tiempo?» son filtros por eq
 test("Planificación: la patente lleva al historial de mantenciones del equipo y «atrás» vuelve al panel con sus filtros", async ({ page }) => {
   await page.goto(urlA("planificacion", { unidad: "h", estado: "vencida" }))
   await ready(page)
-  const link = row(planningTable(page, "h"), FLOW.late.plate).getByRole("link", { name: FLOW.late.plate, exact: true })
+  const link = row(planningTable(page, "h"), FLOW.late.plate).getByRole("link", { name: new RegExp(FLOW.late.code) })
   await expect(link).toHaveAttribute("href", new RegExp(`/mantencion/registros/historicos\\?.*equipo=${FLOW.late.id}`))
   await link.click()
   await expect(page).toHaveURL(new RegExp(`/mantencion/registros/historicos\\?.*equipo=${FLOW.late.id}`))
@@ -285,7 +285,7 @@ test("la matriz muestra las 8 pautas más recientes de un equipo con diez, en or
   await expect(cells.nth(3)).toHaveText("10")
   await expect(cells.nth(2)).toContainText("75%")
   // Las 8 columnas se pueden fijar: el embudo de la columna del 30-10 filtra y deja sólo su pauta en la tabla.
-  await funnelOf(matrix, `Filtrar el panel por la pauta del ${newest[0]} de ${EX.matrix.plate}`).click()
+  await funnelOf(matrix, `Filtrar el panel por la pauta del ${newest[0]} de ${EX.matrix.code}`).click()
   await expect.poll(() => param(page, "x_check")).toBe(`h:qa-e2e-looker-check-x2-${MATRIX_DAYS.at(-1)}`)
   await expect(cells.nth(3)).toHaveText("1")
 })
@@ -297,7 +297,7 @@ test("el % de un mes es el promedio de los % de cada pauta, no el cociente de lo
   const months = page.getByRole("button", { name: /^sept 2026/ })
   await expect(months).toHaveCount(1)
   await expect(months).toContainText("60%")
-  await expect(barOf(barsOf(page, "Cumplimiento por faena y mecánico"), `${QA.wsA.name} · ${EX.mechanicX}`)).toHaveAccessibleName(`${QA.wsA.name} · ${EX.mechanicX}: 60%`)
+  await expect(barOf(barsOf(page, "Cumplimiento por faena y mecánico"), `${QA.wsA.name} · ${EX.mechanicX}`)).toHaveAccessibleName(/: Pocas pautas · 2 pautas$/)
   const cells = row(equipmentTable(page), EX.matrix.plate).getByRole("cell")
   await expect(cells.nth(2)).toHaveText("60%")
   await expect(cells.nth(3)).toHaveText("2")
@@ -318,7 +318,7 @@ test("el detalle por equipo de horas muestra tocaba, se hizo, actual, próxima y
   const table = planningTable(page, "h")
   const headers = (await table.getByRole("columnheader").allInnerTexts()).map((text) => text.trim())
   expect(headers).toEqual([
-    "Equipo", "Última mantención", "Tocaba a los", "Se hizo a los", "¿A tiempo?", "Lectura actual", "Próxima a los", "Faltan", "Fecha estimada", "Estado",
+    "Equipo", "Última mantención", "Tocaba a los (h)", "Se hizo a los (h)", "¿A tiempo?", "Lectura actual (h)", "Próxima a los (h)", "Faltan (h)", "Fecha estimada", "Estado",
   ])
   const machine = row(table, EX.machine.plate)
   await expect(machine).toHaveCount(1)
@@ -331,18 +331,18 @@ test("el detalle por equipo de horas muestra tocaba, se hizo, actual, próxima y
   expect(at("Última mantención")).toContain(MACHINE_PRIOR.date.split("-").reverse().join("-"))
   expect(at("Última mantención")).toContain("Declarada")
   expect(at("Última mantención")).toContain(`Cada ${MACHINE_PRIOR.interval} h`)
-  expect(num(at("Tocaba a los"))).toBe(expected.programmed)
-  expect(num(at("Se hizo a los"))).toBe(expected.real)
-  expect(num(at("Lectura actual"))).toBe(expected.current)
-  expect(num(at("Próxima a los"))).toBe(expected.next)
+  expect(num(at("Tocaba a los (h)"))).toBe(expected.programmed)
+  expect(num(at("Se hizo a los (h)"))).toBe(expected.real)
+  expect(num(at("Lectura actual (h)"))).toBe(expected.current)
+  expect(num(at("Próxima a los (h)"))).toBe(expected.next)
   expect(at("¿A tiempo?")).toBe("20 h tarde")
-  expect(num(at("Faltan"))).toBe(expected.remaining)
+  expect(num(at("Faltan (h)"))).toBe(expected.remaining)
   expect(at("Estado")).toBe(expected.situation === "Por vencer" ? "Próxima" : expected.situation)
   // El detalle de cada cifra va en su `title`: tocaba/se hizo en «¿A tiempo?», lo que falta en «Faltan».
   await expect(machine.getByRole("cell").nth(4)).toHaveAttribute("title", "Tocaba a los 4.500 h y se hizo a los 4.520 h")
-  await expect(machine.getByRole("cell").nth(7)).toHaveAttribute("title", "Faltan 20 h")
+  await expect(machine.getByRole("cell").nth(7)).toHaveAttribute("title", "faltan 20 h")
   // El gráfico de «¿a tiempo?» dice lo mismo que la tabla, y la tabla trae sólo la fila del equipo pedido.
-  await expect(barOf(page.getByRole("group", { name: /^Diferencia entre cuando tocaba/ }), EX.machine.plate)).toContainText("20 h tarde")
+  await expect(barOf(page.getByRole("group", { name: /^Diferencia entre cuando tocaba/ }), EX.machine.code)).toContainText("20 h tarde")
   await expect(table.getByRole("row")).toHaveCount(2)
 })
 

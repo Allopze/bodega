@@ -111,7 +111,7 @@ describe("LookerFilterBar · período (PAN4-6)", () => {
 describe("LookerFilterBar · «Hoy» usa la misma barra (UI-PAN-12)", () => {
   it("muestra faena, período y equipo, sin unidad ni frecuencia, y sin «Más filtros»", () => {
     bar("hoy")
-    expect(screen.queryByRole("link", { name: "Por kilómetros" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Kilómetros" })).toBeNull()
     expect(screen.queryByRole("button", { name: /^Frecuencia:/ })).toBeNull()
     expect(screen.getByRole("group", { name: "Período" })).toBeTruthy()
     expect(screen.getByRole("button", { name: /^Faena:/ })).toBeTruthy()
@@ -134,11 +134,11 @@ describe("LookerFilterBar · «Hoy» usa la misma barra (UI-PAN-12)", () => {
 })
 
 describe("LookerFilterBar · unidad de control", () => {
-  it("ofrece «Por kilómetros» y «Por horas» como enlaces, marca la vigente y suelta lo que nombra un equipo", () => {
+  it("ofrece «Kilómetros» y «Horas» (UNIT_OPTIONS) como enlaces, marca la vigente y suelta lo que nombra un equipo", () => {
     nav.search = "pestana=preventivo&faena=ws-1&equipo=v-1&ficha=v-1&pauta=r:1&x_equipo=v-1"
     bar("preventivo")
-    const km = screen.getByRole("link", { name: "Por kilómetros" })
-    const hours = screen.getByRole("link", { name: "Por horas" })
+    const km = screen.getByRole("link", { name: "Kilómetros" })
+    const hours = screen.getByRole("link", { name: "Horas" })
     expect(km.getAttribute("aria-current")).toBe("page")
     expect(hours.getAttribute("aria-current")).toBeNull()
     expect(hours.getAttribute("href")).toBe("/mantencion/panel?pestana=preventivo&faena=ws-1&unidad=h")
