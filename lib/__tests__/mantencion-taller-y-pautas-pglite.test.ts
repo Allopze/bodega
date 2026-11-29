@@ -286,7 +286,7 @@ describe("D5 · fillMissingCells cuenta sólo las actividades visibles", () => {
     ok(await setScheduleIntervalActive(ACTOR, { scheduleId, intervalId: interval20, active: false }))
     ok(await addScheduleItem(ACTOR, { scheduleId, groupId, name: "Frenos de servicio" }))
     const restored = ok(await addScheduleInterval(ACTOR, { scheduleId, value: 20_000 }))
-    expect(restored.message).toBe("Intervalo de 20.000 km restituido con su columna. 1 actividad nueva heredó su valor de la columna de 10.000 km. Revisa la columna.")
+    expect(restored.message).toBe("Intervalo de 20.000 km restituido con su columna. 1 ítem nuevo heredó su valor de la columna de 10.000 km. Revisa la columna.")
     expect((await loadScheduleEditor(scheduleId, "all"))!.intervals.find((interval) => interval.id === interval20)?.needsReview).toBe(true)
   })
 })

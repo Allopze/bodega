@@ -17,6 +17,13 @@ const actions = vi.hoisted(() => ({
   setBrandRuleAction: vi.fn(async () => ({ ok: true, version: 5, data: {} })),
 }))
 vi.mock("@/app/(app)/mantencion/pautas/[id]/actions", () => actions)
+// «Nueva pauta» rechaza el nombre repetido: el error llega por fieldErrors, como en el servidor.
+const pautasActions = vi.hoisted(() => ({
+  createScheduleAction: vi.fn(async (_prev: unknown, _formData: FormData) => ({
+    ok: false, message: "Ya existe una pauta con ese nombre.", fieldErrors: { name: ["Ya existe una pauta llamada «Camiones»."] },
+  })),
+}))
+vi.mock("@/app/(app)/mantencion/pautas/actions", () => pautasActions)
 vi.mock("@/lib/toast", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 // Radix Select (tipo y faena del formulario) necesita estas funciones, que jsdom no trae.
 Element.prototype.scrollIntoView = function scrollIntoView() {}
@@ -26,6 +33,7 @@ Element.prototype.releasePointerCapture = () => {}
 const { ScheduleMatrix } = await import("@/components/mantencion/jefatura/pautas/schedule-matrix")
 const { ScheduleBrandRules } = await import("@/components/mantencion/jefatura/pautas/schedule-brand-rules")
 const { ShellHeaderProvider, useSafeShellHeader } = await import("@/components/layout/header-context")
+const { NewScheduleDialog } = await import("@/components/mantencion/jefatura/pautas/new-schedule-dialog")
 
 import type { EditorGroup, EditorInterval } from "@/lib/services/mantencion/schedules"
 
@@ -62,15 +70,15 @@ describe("ScheduleMatrix", () => {
 
   it("pinta la matriz con sus casillas, la nota «Por confirmar» y el aviso de columna por revisar", () => {
     renderMatrix()
-    const table = screen.getByRole("table", { name: "Actividades de la pauta por intervalo" })
-    expect(within(table).getByRole("columnheader", { name: "Actividad" })).toBeDefined()
+    const table = screen.getByRole("table", { name: "Ítems de la pauta por intervalo" })
+    expect(within(table).getByRole("columnheader", { name: "Ítem" })).toBeDefined()
     expect(within(table).getByRole("columnheader", { name: /30\.000 km Por revisar/ })).toBeDefined()
     expect(screen.getByRole("button", { name: "Inspección visual en 10.000 km" }).getAttribute("aria-pressed")).toBe("true")
     // La columna por revisar sólo se distingue por el tinte: el nombre de sus casillas lo dice con texto.
     expect(screen.getByRole("button", { name: "Inspección visual en 30.000 km (columna por revisar)" }).getAttribute("aria-pressed")).toBe("false")
     expect(within(table).getByText("Por confirmar")).toBeDefined()
     // El pie cuenta las actividades de cada intervalo.
-    const footer = within(table).getByRole("row", { name: /Actividades en el intervalo/ })
+    const footer = within(table).getByRole("row", { name: /Ítems en el intervalo/ })
     expect(within(footer).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2", "1", ""])
   })
 
@@ -127,5 +135,25 @@ describe("ScheduleBrandRules", () => {
     await act(async () => { fireEvent.click(scania) })
     expect(actions.setBrandRuleAction).toHaveBeenCalledWith({ scheduleId: "s1", activity: "Escaneo electrónico", brandId: "b1", value: "W" })
     expect(screen.getByRole("list", { name: "Significado de los símbolos" }).textContent).toContain("Revisar con pauta del fabricante")
+  })
+})
+
+describe("NewScheduleDialog: un rechazo no borra lo escrito (UI-PAU-1) y la unidad usa el selector compartido (UI-TRV-11)", () => {
+  it("tras un rechazo del servidor, el nombre y los intervalos siguen escritos y el error sale bajo su campo", async () => {
+    render(<NewScheduleDialog schedules={[]} />)
+    fireEvent.click(screen.getByRole("button", { name: "Nueva pauta" }))
+    fireEvent.change(screen.getByLabelText(/^Nombre/), { target: { value: "Camiones" } })
+    fireEvent.change(screen.getByLabelText(/^Intervalos/), { target: { value: "10000, 20000" } })
+    fireEvent.click(screen.getByRole("button", { name: "Crear pauta" }))
+    expect(await screen.findByText("Ya existe una pauta llamada «Camiones».")).toBeTruthy()
+    expect((screen.getByLabelText(/^Nombre/) as HTMLInputElement).value).toBe("Camiones")
+    expect((screen.getByLabelText(/^Intervalos/) as HTMLInputElement).value).toBe("10000, 20000")
+  })
+
+  it("la unidad es un selector como el del alta de equipos (sin radios) y envía su valor con el formulario", () => {
+    render(<NewScheduleDialog schedules={[]} />)
+    fireEvent.click(screen.getByRole("button", { name: "Nueva pauta" }))
+    expect(document.querySelectorAll('input[type="radio"]')).toHaveLength(0)
+    expect((document.querySelector('input[name="unit"]') as HTMLInputElement).value).toBe("km")
   })
 })

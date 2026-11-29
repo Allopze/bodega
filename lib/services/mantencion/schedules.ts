@@ -122,7 +122,13 @@ export interface ScheduleEditorModel {
   intervals: EditorInterval[]
   groups: EditorGroup[]
   brandRules: { brands: Array<{ id: string; name: string }>; rows: EditorBrandRuleRow[] }
+  /** `total` y `byWorksite` cuentan sólo los equipos activos del alcance de quien mira. */
   equipment: { total: number; byWorksite: Array<{ worksiteId: string; worksiteName: string; count: number }> }
+  /**
+   * Todos los equipos con esta pauta, también las bajas y los de otras faenas: es lo que suelta eliminarla
+   * (UI-PAU-4). No depende del alcance de quien mira.
+   */
+  assignedEquipment: number
 }
 
 /**
@@ -135,7 +141,7 @@ export async function loadScheduleEditor(scheduleId: string, scope: MantWorksite
   const [schedule] = await db.select().from(mantSchedules)
     .where(and(eq(mantSchedules.id, scheduleId), isNull(mantSchedules.deletedAt))).limit(1)
   if (!schedule) return null
-  const [intervals, groups, items, rules, equipment, draft] = await Promise.all([
+  const [intervals, groups, items, rules, equipment, assignedRows, draft] = await Promise.all([
     db.select().from(mantScheduleIntervals)
       .where(and(eq(mantScheduleIntervals.scheduleId, scheduleId), eq(mantScheduleIntervals.isActive, true)))
       .orderBy(asc(mantScheduleIntervals.value)),
@@ -158,6 +164,7 @@ export async function loadScheduleEditor(scheduleId: string, scope: MantWorksite
       .innerJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
       .where(eq(mantEquipmentProfiles.scheduleId, scheduleId))
       .groupBy(worksites.id, worksites.name),
+    db.select({ n: sql<number>`count(*)::int` }).from(mantEquipmentProfiles).where(eq(mantEquipmentProfiles.scheduleId, scheduleId)),
     scheduleDraftDiff(scheduleId),
   ])
   const itemIds = items.map((item) => item.id)
@@ -208,6 +215,7 @@ export async function loadScheduleEditor(scheduleId: string, scope: MantWorksite
       rows: [...rows.values()],
     },
     equipment: { total: equipmentRows.reduce((sum, row) => sum + row.count, 0), byWorksite: equipmentRows },
+    assignedEquipment: assignedRows[0]?.n ?? 0,
   }
 }
 
@@ -392,13 +400,32 @@ export async function deleteSchedule(actor: MantActor, scheduleId: string, clien
   return client ? run(client) : db.transaction(run)
 }
 
-/** Equipos activos sin pauta (o con la pauta eliminada): el aviso de la lista de pautas. */
-export async function countActiveEquipmentWithoutSchedule(): Promise<number> {
+/** Alcance por faena de la flota, como `loadFleet` (`all` no filtra; `[]` no devuelve nada). */
+function worksiteScopeClause(scope: MantWorksiteScope) {
+  if (scope === "all") return undefined
+  if (scope.length === 0) return sql`false`
+  return inArray(fuelVehicles.worksiteId, scope)
+}
+
+/**
+ * Equipos activos sin pauta viva: el aviso de la lista de pautas (UI-PAU-8). Es la MISMA definición que la lista
+ * «sin pauta» de Equipos (`loadFleet` con `!retired && scheduleId === null`): tiene perfil, está activo, su unidad
+ * efectiva es odómetro u horómetro (un equipo sin unidad no aparece en la flota), no tiene pauta viva y está en
+ * `scope`, el alcance de quien mira. Es OBLIGATORIO, sin valor por defecto.
+ */
+export async function countActiveEquipmentWithoutSchedule(scope: MantWorksiteScope): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(mantEquipmentProfiles)
     .innerJoin(fuelVehicles, and(eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId), eq(fuelVehicles.isActive, true)))
+    .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
+    .innerJoin(mantBrands, eq(mantBrands.id, mantEquipmentProfiles.brandId))
+    .innerJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
     .leftJoin(mantSchedules, and(eq(mantSchedules.id, mantEquipmentProfiles.scheduleId), isNull(mantSchedules.deletedAt)))
-    .where(isNull(mantSchedules.id))
+    .where(and(
+      isNull(mantSchedules.id),
+      inArray(effectiveMeterSql, ["odometer", "hour_meter"]),
+      worksiteScopeClause(scope),
+    ))
   return row?.n ?? 0
 }

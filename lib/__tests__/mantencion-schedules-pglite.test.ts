@@ -342,7 +342,7 @@ describe("intervalos (regla 15)", () => {
     const frenos = newItemId(ok(await addScheduleItem(actor, { scheduleId: sourceId, groupId: group.id, name: "Frenos de prueba" })))
     expect(await cellOf(frenos)).toBeUndefined()
     const restored = ok(await addScheduleInterval(actor, { scheduleId: sourceId, value: 80000 }))
-    expect(restored.message).toBe("Intervalo de 80.000 km restituido con su columna. 1 actividad nueva heredó su valor de la columna de 40.000 km. Revisa la columna.")
+    expect(restored.message).toBe("Intervalo de 80.000 km restituido con su columna. 1 ítem nuevo heredó su valor de la columna de 40.000 km. Revisa la columna.")
     expect(await cellOf(frenos)).toMatchObject({ applies: true })
     expect((await loadScheduleEditor(sourceId, "all"))!.intervals.find((interval) => interval.id === eighty.id)?.needsReview).toBe(true)
 
@@ -554,7 +554,7 @@ describe("exportar", () => {
     await workbook.xlsx.load(Buffer.from(result.base64, "base64") as never)
     expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(["Camiones y tractos", "Metadatos"])
     const sheet = workbook.getWorksheet("Camiones y tractos")!
-    expect(sheet.getRow(1).values).toEqual([undefined, "Sistema", "Actividad", "10.000 km", "20.000 km", "40.000 km", "60.000 km", "80.000 km", "Nota"])
+    expect(sheet.getRow(1).values).toEqual([undefined, "Sistema", "Ítem", "10.000 km", "20.000 km", "40.000 km", "60.000 km", "80.000 km", "Nota"])
     expect(sheet.getRow(2).getCell(2).value).toBe("Inspección visual")
     // Tras la fila del ítem «Inspección visual» y la del ancla (sistema «Soporte») vienen las reglas por marca.
     expect(sheet.getRow(5).getCell(1).value).toBe("Reglas por marca")

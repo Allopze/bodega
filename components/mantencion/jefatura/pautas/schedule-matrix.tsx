@@ -27,7 +27,7 @@ const cellKey = (itemId: string, intervalId: string) => `${itemId}:${intervalId}
  * de la barra superior busca ítems por nombre. Para el teclado la matriz es una
  * sola parada de Tab (casillas, «Quitar», plegar sistema y «+ Agregar ítem»
  * incluidos) y las flechas se mueven por ella (`useGridNavigation`). En móvil la
- * columna «Actividad» queda fija a la izquierda al desplazar los intervalos.
+ * columna «Ítem» queda fija a la izquierda al desplazar los intervalos.
  */
 export function ScheduleMatrix({ scheduleId, unit, intervals, groups, headerTop = "top-0" }: {
   scheduleId: string
@@ -110,27 +110,32 @@ export function ScheduleMatrix({ scheduleId, unit, intervals, groups, headerTop 
 
   return (
     <SectionCard
-      title="Actividades por intervalo"
-      description="Marca en qué intervalos se hace cada actividad. Un ítem nuevo nace marcado en todos."
+      title="Ítems por intervalo"
+      action={(
+        <details className="max-w-xs text-right text-sm">
+          <summary className="cursor-pointer font-medium text-[var(--color-primary-ink)] hover:underline">¿Cómo se marca?</summary>
+          <p className="mt-1 text-left text-[var(--color-text-muted)]">Marca en qué intervalos se hace cada ítem. Un ítem nuevo nace marcado en todos.</p>
+        </details>
+      )}
       className="p-0 [&>div:first-child]:px-5 [&>div:first-child]:pt-5"
     >
       {groups.length === 0 ? (
-        <EmptyState compact align="start" title="Esta pauta aún no tiene actividades" description="Agrega el primer sistema con su primer ítem abajo." />
+        <EmptyState compact align="start" title="Esta pauta aún no tiene ítems" description="Agrega el primer sistema con su primer ítem abajo." />
       ) : (
         <div className="max-md:overflow-x-auto" aria-busy={pending}>
           <p id={hintId} className="sr-only">
             La matriz es una sola parada de tabulación: usa las flechas para moverte entre las casillas, Inicio y Fin para ir a los extremos de la fila, y Enter o espacio para marcar o desmarcar.
           </p>
           <table aria-describedby={hintId} className="w-full min-w-[34rem] border-separate border-spacing-0 text-sm">
-            <caption className="sr-only">Actividades de la pauta por intervalo</caption>
+            <caption className="sr-only">Ítems de la pauta por intervalo</caption>
             <thead>
               <tr>
-                <th scope="col" className={cn(FIRST_COLUMN_CLASS, "sticky z-[15] min-w-40 border-y border-[var(--color-border)] px-3 py-2 text-left th-type", headerTop)}>Actividad</th>
+                <th scope="col" className={cn(FIRST_COLUMN_CLASS, "sticky z-[15] min-w-40 border-y border-[var(--color-border)] px-3 py-2 text-left th-type", headerTop)}>Ítem</th>
                 {intervals.map((interval) => (
                   <th
                     key={interval.id}
                     scope="col"
-                    className={cn("sticky z-10 w-24 whitespace-nowrap border-y border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-2 text-center font-mono text-xs font-semibold text-[var(--color-text)]", headerTop)}
+                    className={cn("sticky z-10 w-20 whitespace-nowrap border-y border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-2 text-center font-mono text-xs font-semibold text-[var(--color-text)]", headerTop)}
                   >
                     {formatReading(interval.value, unit)}
                     {interval.needsReview && <>{" "}<span className="mt-0.5 block font-sans text-2xs font-semibold text-[var(--color-warning-ink)]">Por revisar</span></>}
@@ -160,11 +165,11 @@ export function ScheduleMatrix({ scheduleId, unit, intervals, groups, headerTop 
               />
             ))}
             {needle && visibleGroups.length === 0 && (
-              <tbody><tr><td colSpan={intervals.length + 2} className="px-3 py-6 text-center text-[var(--color-text-muted)]">Ninguna actividad coincide con «{searchQuery.trim()}».</td></tr></tbody>
+              <tbody><tr><td colSpan={intervals.length + 2} className="px-3 py-6 text-center text-[var(--color-text-muted)]">Ningún ítem coincide con «{searchQuery.trim()}».</td></tr></tbody>
             )}
             <tfoot>
               <tr className="bg-[var(--color-surface-2)] font-semibold">
-                <th scope="row" className={cn(FIRST_COLUMN_CLASS, "sticky z-[5] bg-[var(--color-surface-2)] px-3 py-2 text-left")}>Actividades en el intervalo</th>
+                <th scope="row" className={cn(FIRST_COLUMN_CLASS, "sticky z-[5] bg-[var(--color-surface-2)] px-3 py-2 text-left")}>Ítems en el intervalo</th>
                 {counts.map((count, index) => <td key={intervals[index]!.id} className="px-1 py-2 text-center font-mono tabular-nums">{count}</td>)}
                 <td />
               </tr>

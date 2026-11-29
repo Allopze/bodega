@@ -207,3 +207,41 @@ describe("huella (ETag) del catálogo de la app", () => {
     }
   })
 })
+
+describe("renombre de una marca y la flota (UI-CAT-2)", () => {
+  it("cambia la marca de la flota de los equipos enlazados que llevan el nombre viejo, y en la misma transacción lo audita", async () => {
+    const id = await idOf(await createCatalogEntry({ catalog: "brands", name: "Marca Flota Vieja", actor }))
+    const fleet = [
+      { id: "fv-cat-1", code: "KA-CAT-1", plate: "CAT-0001", brand: "Marca Flota Vieja", linked: true },
+      { id: "fv-cat-2", code: "KA-CAT-2", plate: "CAT-0002", brand: "marca flota vieja", linked: true },
+      { id: "fv-cat-3", code: "KA-CAT-3", plate: "CAT-0003", brand: "Alias de la flota", linked: true },
+      { id: "fv-cat-4", code: "KA-CAT-4", plate: "CAT-0004", brand: "Marca Flota Vieja", linked: false },
+    ]
+    await testDb.insert(schema.fuelVehicles).values(fleet.map((row) => ({
+      id: row.id, code: row.code, plate: row.plate, type: "test-cat", equipmentTypeId: "t-cat", worksiteId: "ws-cat", isActive: true, brand: row.brand,
+    })))
+    await testDb.insert(schema.mantEquipmentProfiles).values(fleet.filter((row) => row.linked).map((row) => ({ vehicleId: row.id, brandId: id })))
+
+    const renamed = await renameCatalogEntry({ catalog: "brands", id, name: "Marca Flota Nueva", actor })
+    expect(renamed).toMatchObject({ ok: true, data: { name: "Marca Flota Nueva" } })
+    expect(renamed.ok && renamed.message).toContain("La marca cambió en 2 equipos de la flota.")
+
+    const brands = Object.fromEntries(
+      (await testDb.select().from(schema.fuelVehicles)).filter((row) => row.id.startsWith("fv-cat-")).map((row) => [row.id, row.brand]),
+    )
+    // Los enlazados con el nombre viejo cambian; el alias de la flota y el equipo sin enlace no se pisan.
+    expect(brands).toEqual({
+      "fv-cat-1": "Marca Flota Nueva", "fv-cat-2": "Marca Flota Nueva", "fv-cat-3": "Alias de la flota", "fv-cat-4": "Marca Flota Vieja",
+    })
+    const trail = (await audits("mant_brand", id)).find((row) => row.action === "update")
+    expect(trail).toMatchObject({ oldState: { name: "Marca Flota Vieja" }, newState: { name: "Marca Flota Nueva", fleetVehicles: ["KA-CAT-1", "KA-CAT-2"] } })
+  })
+
+  it("si ningún equipo lleva ese nombre, no toca la flota y el mensaje no lo menciona", async () => {
+    const id = await idOf(await createCatalogEntry({ catalog: "brands", name: "Marca Sin Flota", actor }))
+    const renamed = await renameCatalogEntry({ catalog: "brands", id, name: "Marca Sin Flota Dos", actor })
+    expect(renamed).toMatchObject({ ok: true, message: "Renombrada a «Marca Sin Flota Dos»." })
+    const trail = (await audits("mant_brand", id)).find((row) => row.action === "update")
+    expect(trail?.newState).toEqual({ name: "Marca Sin Flota Dos" })
+  })
+})

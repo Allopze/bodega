@@ -86,7 +86,7 @@ test.describe("E2E 7 · Pautas", () => {
     await expect(intervals.getByRole("listitem").filter({ hasText: "30.000 km" })).toContainText("Por revisar")
     await expect(intervals.getByRole("listitem").filter({ hasText: "10.000 km" })).not.toContainText("Por revisar")
     await expect(page.getByRole("button", { name: "Inspección visual general en 10.000 km", exact: true })).toHaveAttribute("aria-pressed", "true")
-    await expect(page.getByRole("table", { name: "Reglas por marca de cada actividad" })).toBeVisible()
+    await expect(page.getByRole("table", { name: "Reglas por marca de cada ítem" })).toBeVisible()
     const state = await scheduleState(SCHEDULE)
     expect(state?.version).toBe(1)
     expect((state?.versions[0]?.snapshot as { intervals: number[] }).intervals).toEqual([10000, 30000])
@@ -96,7 +96,7 @@ test.describe("E2E 7 · Pautas", () => {
   test("el encabezado de la matriz queda fijo al bajar y los sistemas se pliegan", async ({ page }) => {
     await asJefe(page)
     await page.goto(`/mantencion/pautas/${ids.schedule}`)
-    const header = page.getByRole("table", { name: "Actividades de la pauta por intervalo" }).getByRole("columnheader", { name: "Actividad", exact: true })
+    const header = page.getByRole("table", { name: "Ítems de la pauta por intervalo" }).getByRole("columnheader", { name: "Ítem", exact: true })
     await expect(header).toBeVisible()
     const wellTop = (await page.locator("[data-shell-scroll]").boundingBox())?.y ?? 0
     await page.evaluate(() => {
@@ -180,7 +180,7 @@ test.describe("E2E 7 · Pautas", () => {
   test("con teclado la matriz es una sola parada de Tab y las flechas recorren casillas, «Quitar», plegar sistema y «+ Agregar ítem»", async ({ page }) => {
     await asJefe(page)
     await page.goto(`/mantencion/pautas/${ids.schedule}`)
-    const matrix = page.getByRole("table", { name: "Actividades de la pauta por intervalo" })
+    const matrix = page.getByRole("table", { name: "Ítems de la pauta por intervalo" })
     const gridButtons = matrix.getByRole("button")
     // `count()` no espera: sin esto cuenta antes de que la matriz se dibuje.
     await expect(gridButtons.first()).toBeVisible()
@@ -221,11 +221,11 @@ test.describe("E2E 7 · Pautas", () => {
     expect(await matrix.evaluate((node) => node.contains(document.activeElement))).toBe(false)
   })
 
-  test("en móvil la columna «Actividad» queda fija a la izquierda al desplazar los intervalos", async ({ page }) => {
+  test("en móvil la columna «Ítem» queda fija a la izquierda al desplazar los intervalos", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await asJefe(page)
     await page.goto(`/mantencion/pautas/${ids.schedule}`)
-    const matrix = page.getByRole("table", { name: "Actividades de la pauta por intervalo" })
+    const matrix = page.getByRole("table", { name: "Ítems de la pauta por intervalo" })
     const rowHeader = matrix.getByRole("rowheader", { name: "Inspección visual general" })
     await expect(rowHeader).toBeVisible()
     const scroller = matrix.locator("xpath=..")
@@ -256,7 +256,7 @@ test.describe("E2E 7 · Pautas", () => {
     const row = await sizeOf(page.getByRole("button", { name: /^Quitar Inspección visual general de la pauta$/ }))
     expect(row.height).toBeGreaterThanOrEqual(44)
     // Y en la tabla de reglas por marca.
-    const rule = await sizeOf(page.getByRole("table", { name: "Reglas por marca de cada actividad" }).getByRole("button").first())
+    const rule = await sizeOf(page.getByRole("table", { name: "Reglas por marca de cada ítem" }).getByRole("button").first())
     expect(rule.height).toBeGreaterThanOrEqual(44)
   })
 
@@ -354,7 +354,7 @@ test.describe("E2E 7 · Pautas", () => {
   test("rota una regla por marca con un clic y la celda dice su estado con símbolo y texto", async ({ page }) => {
     await asJefe(page)
     await page.goto(`/mantencion/pautas/${ids.schedule}`)
-    const rules = page.getByRole("table", { name: "Reglas por marca de cada actividad" })
+    const rules = page.getByRole("table", { name: "Reglas por marca de cada ítem" })
     const cell = rules.getByRole("button").first()
     const label = (await cell.getAttribute("aria-label")) ?? ""
     expect(label).toMatch(/: (Aplica|Revisar con pauta del fabricante|No aplica)\. Tocar para cambiar a /)

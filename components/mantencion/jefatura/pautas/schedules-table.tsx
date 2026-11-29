@@ -4,23 +4,37 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import { DataTable } from "@/components/ui/data-table"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { formatNumber, plural, unitName } from "@/lib/mantencion/format"
+import { formatReading, plural } from "@/lib/mantencion/format"
 import type { ScheduleListRow } from "@/lib/services/mantencion/schedules"
 
 type Row = ScheduleListRow & Record<string, unknown>
 
+/**
+ * Los intervalos llevan su unidad (`40.000 km`), así que no hace falta una columna «Unidad». Para ordenar por
+ * «Intervalos» el orden es por unidad y después por el intervalo base: km y h no se mezclan (UI-PAU-7).
+ */
 const COLUMNS = [
   { key: "name", label: "Pauta", sortable: true },
-  { key: "unit", label: "Unidad", sortable: true },
-  { key: "intervals", label: "Intervalos", sortValue: (row: Row) => row.intervals[0] ?? 0, sortable: true },
-  { key: "itemCount", label: "Actividades", sortable: true, numeric: true },
+  { key: "intervals", label: "Intervalos", sortValue: (row: Row) => `${row.unit}${String(row.intervals[0] ?? 0).padStart(9, "0")}`, sortable: true },
+  { key: "itemCount", label: "Ítems", sortable: true, numeric: true },
   { key: "equipmentCount", label: "Equipos", sortable: true, numeric: true },
   { key: "hasBrandRules", label: "Reglas por marca", sortable: true, sortValue: (row: Row) => (row.hasBrandRules ? 1 : 0) },
 ]
 
-/** Una pauta sin actividades no sirve para registrar una preventiva: se marca en la lista (auditoría 2026-11-13, M15). */
+/** Los intervalos con su unidad; cada uno no se parte al envolver la línea. */
+function IntervalList({ row }: { row: Row }) {
+  return (
+    <>
+      {row.intervals.map((value, index) => (
+        <span key={value} className="whitespace-nowrap">{index > 0 && " · "}{formatReading(value, row.unit)}</span>
+      ))}
+    </>
+  )
+}
+
+/** Una pauta sin ítems no sirve para registrar una preventiva: se marca en la lista (auditoría 2026-11-13, M15). */
 function EmptyScheduleBadge({ row }: { row: Row }) {
-  return row.itemCount === 0 ? <Badge variant="warning" size="sm" className="ml-2 align-middle">Sin actividades</Badge> : null
+  return row.itemCount === 0 ? <Badge variant="warning" size="sm" className="ml-2 align-middle">Sin ítems</Badge> : null
 }
 
 /** Lista de pautas: la búsqueda es la de la barra superior (hay pocas pautas). Cada nombre abre su editor. */
@@ -43,8 +57,7 @@ export function SchedulesTable({ rows }: { rows: ScheduleListRow[] }) {
               {row.dirty && <Badge variant="warning" size="sm" className="ml-2 align-middle">Cambios sin publicar</Badge>}
               <EmptyScheduleBadge row={row} />
             </TableCell>
-            <TableCell>{unitName(row.unit)}</TableCell>
-            <TableCell className="font-mono text-sm">{row.intervals.map(formatNumber).join(" · ")}</TableCell>
+            <TableCell className="font-mono text-sm"><IntervalList row={row} /></TableCell>
             <TableCell className="text-right font-mono tabular-nums">{row.itemCount}</TableCell>
             <TableCell className="text-right font-mono tabular-nums">{row.equipmentCount}</TableCell>
             {/* Texto, no una insignia «No» por fila: lo habitual es no tener reglas y repetirlo era ruido. */}
@@ -62,7 +75,7 @@ export function SchedulesTable({ rows }: { rows: ScheduleListRow[] }) {
               <EmptyScheduleBadge row={row} />
             </p>
             <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-              {unitName(row.unit)} · {row.intervals.map(formatNumber).join(" · ")} · {plural(row.itemCount, "actividad", "actividades")} · {plural(row.equipmentCount, "equipo", "equipos")}{row.hasBrandRules ? " · con reglas por marca" : ""}
+              <IntervalList row={row} /> · {plural(row.itemCount, "ítem", "ítems")} · {plural(row.equipmentCount, "equipo", "equipos")}{row.hasBrandRules ? " · con reglas por marca" : ""}
             </p>
           </Link>
         )

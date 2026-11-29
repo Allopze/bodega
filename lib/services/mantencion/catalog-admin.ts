@@ -1,7 +1,7 @@
-import { and, eq, isNotNull, ne, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm"
 import type { AnyPgColumn, AnyPgTable } from "drizzle-orm/pg-core"
 import { db, type Tx } from "@/db"
-import { mantRecordDrivers, mantRecordJobs, mantRecords, mantEquipmentProfiles, mantScheduleBrandRules, mantWorkOrders } from "@/db/schema"
+import { fuelVehicles, mantRecordDrivers, mantRecordJobs, mantRecords, mantEquipmentProfiles, mantScheduleBrandRules, mantWorkOrders } from "@/db/schema"
 import { isUniqueViolation } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { CATALOG_LABELS, CATALOG_NAME_MAX, CATALOG_NAME_MIN } from "@/lib/mantencion/catalog-labels"
@@ -189,7 +189,30 @@ export async function createCatalogEntry(input: {
   }
 }
 
-/** Cambia el nombre. Escribir el mismo nombre con otra grafía («cholguan» → «Cholguán») está permitido. */
+/**
+ * Los equipos de una marca de Mantención (perfil con `brandId`) llevan el nombre en `fuel_vehicles.brand`, el padrón
+ * compartido con Flota (UI-CAT-2). Sólo se cambia donde el texto de la flota es el nombre viejo de la marca (la misma
+ * `nameKey`): un texto distinto que alguien escribió en la flota no se pisa. Devuelve los códigos cambiados.
+ */
+async function renameFleetBrandTx(tx: Tx, brandId: string, oldKey: string, newName: string, now: string): Promise<string[]> {
+  const rows = await tx
+    .select({ id: fuelVehicles.id, code: fuelVehicles.code, plate: fuelVehicles.plate, brand: fuelVehicles.brand })
+    .from(mantEquipmentProfiles)
+    .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId))
+    .where(eq(mantEquipmentProfiles.brandId, brandId))
+  const changed = rows.filter((row) => row.brand !== null && row.brand !== newName && nameKey(row.brand) === oldKey)
+  if (changed.length) {
+    await tx.update(fuelVehicles)
+      .set({ brand: newName, updatedAt: now })
+      .where(inArray(fuelVehicles.id, changed.map((row) => row.id)))
+  }
+  return changed.map((row) => row.code ?? row.plate)
+}
+
+/**
+ * Cambia el nombre. Escribir el mismo nombre con otra grafía («cholguan» → «Cholguán») está permitido. En una marca,
+ * la misma transacción actualiza la marca de la flota de sus equipos y lo deja en la auditoría (UI-CAT-2).
+ */
 export async function renameCatalogEntry(input: {
   catalog: MantCatalogKey
   id: string
@@ -224,6 +247,9 @@ export async function renameCatalogEntry(input: {
       await tx.update(table)
         .set({ name: checked.name, nameKey: checked.key, updatedAt: now, updatedBy: input.actor.userId })
         .where(eq(table.id, current.id))
+      const fleetVehicles = input.catalog === "brands"
+        ? await renameFleetBrandTx(tx, current.id, current.nameKey, checked.name, now)
+        : []
       await recordAudit({
         userId: input.actor.userId,
         userEmail: input.actor.email ?? undefined,
@@ -232,9 +258,16 @@ export async function renameCatalogEntry(input: {
         entityId: current.id,
         entityCode: checked.name,
         oldState: { name: current.name },
-        newState: { name: checked.name },
+        newState: { name: checked.name, ...(fleetVehicles.length ? { fleetVehicles } : {}) },
       }, tx)
-      return { ok: true, message: `${CATALOG_LABELS[input.catalog].feminine ? "Renombrada" : "Renombrado"} a «${checked.name}».`, data: { id: current.id, name: checked.name } }
+      const fleetNote = fleetVehicles.length
+        ? ` La marca cambió en ${fleetVehicles.length === 1 ? "1 equipo" : `${fleetVehicles.length} equipos`} de la flota.`
+        : ""
+      return {
+        ok: true,
+        message: `${CATALOG_LABELS[input.catalog].feminine ? "Renombrada" : "Renombrado"} a «${checked.name}».${fleetNote}`,
+        data: { id: current.id, name: checked.name },
+      }
     })
   } catch (error) {
     if (isUniqueViolation(error)) return { ok: false, field: "name", message: CLASH(input.catalog, checked.name) }

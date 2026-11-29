@@ -176,8 +176,8 @@ export async function addScheduleItem(
 ) {
   return editSchedule(actor, input.scheduleId, async (tx, schedule) => {
     const name = cleanName(input.name)
-    if (name.length < 2) return { ok: false, message: "Escribe el nombre de la actividad.", field: "name" }
-    if (name.length > 120) return { ok: false, message: "El nombre de la actividad no puede pasar de 120 caracteres.", field: "name" }
+    if (name.length < 2) return { ok: false, message: "Escribe el nombre del ítem.", field: "name" }
+    if (name.length > 120) return { ok: false, message: "El nombre del ítem no puede pasar de 120 caracteres.", field: "name" }
 
     const groups = await tx.select().from(mantScheduleGroups).where(eq(mantScheduleGroups.scheduleId, schedule.id))
     let group = input.groupId ? groups.find((row) => row.id === input.groupId) : undefined
@@ -267,7 +267,7 @@ async function fillMissingCells(
     .values(missing.map((itemId) => ({ itemId, intervalId: interval.id, applies: applies.get(itemId) ?? false })))
     .onConflictDoNothing()
   // Se completan TODAS las celdas (un ítem inactivo restituido recupera la suya), pero el
-  // aviso cuenta sólo las actividades visibles: decir «3 actividades nuevas heredaron» por
+  // aviso cuenta sólo los ítems visibles: decir «3 ítems nuevos heredaron» por
   // ítems que no están en la pauta manda a revisar una columna que no cambió.
   return { filled: missingItems.filter((item) => item.isActive).length, sourceValue }
 }
@@ -318,11 +318,11 @@ export async function addScheduleInterval(actor: MantActor, input: { scheduleId:
       await tx.update(mantScheduleIntervals).set({ needsReview: true, updatedAt: now }).where(eq(mantScheduleIntervals.id, dormant.id))
     }
     const inherited = filled > 0 && sourceValue !== null
-      ? ` ${plural(filled, "actividad nueva heredó", "actividades nuevas heredaron")} su valor de la columna de ${formatReading(sourceValue, unit)}. Revisa la columna.`
+      ? ` ${plural(filled, "ítem nuevo heredó", "ítems nuevos heredaron")} su valor de la columna de ${formatReading(sourceValue, unit)}. Revisa la columna.`
       : ""
     return {
       ok: true,
-      summary: `Intervalo de ${label} restituido con su columna${inherited ? ` (${plural(filled, "actividad nueva hereda", "actividades nuevas heredan")} la de ${formatReading(sourceValue!, unit)})` : ""}`,
+      summary: `Intervalo de ${label} restituido con su columna${inherited ? ` (${plural(filled, "ítem nuevo hereda", "ítems nuevos heredan")} la de ${formatReading(sourceValue!, unit)})` : ""}`,
       message: `Intervalo de ${label} restituido con su columna.${inherited}`,
       data,
     }
@@ -374,7 +374,7 @@ export async function clearIntervalReview(actor: MantActor, input: { scheduleId:
   })
 }
 
-/** Cambia la regla por marca de una actividad (A aplica · W revisar · X no aplica). */
+/** Cambia la regla por marca de un ítem (A aplica · W revisar · X no aplica). */
 export async function setScheduleBrandRule(
   actor: MantActor,
   input: { scheduleId: string; activity: string; brandId: string; value: MantBrandRuleValue },
@@ -383,7 +383,7 @@ export async function setScheduleBrandRule(
     if (!["A", "W", "X"].includes(input.value)) return { ok: false, message: "Valor de regla no válido." }
     const existing = await tx.select().from(mantScheduleBrandRules)
       .where(and(eq(mantScheduleBrandRules.scheduleId, schedule.id), eq(mantScheduleBrandRules.sheetActivity, input.activity)))
-    if (existing.length === 0) return { ok: false, message: "Esa actividad no tiene reglas por marca en la pauta." }
+    if (existing.length === 0) return { ok: false, message: "Ese ítem no tiene reglas por marca en la pauta." }
     const [brand] = await tx.select().from(mantBrands).where(eq(mantBrands.id, input.brandId)).limit(1)
     if (!brand) return { ok: false, message: "Esa marca no existe." }
     const itemId = existing.find((rule) => rule.itemId)?.itemId ?? null

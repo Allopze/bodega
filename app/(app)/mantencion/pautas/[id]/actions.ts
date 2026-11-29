@@ -5,7 +5,7 @@ import { z } from "zod"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { guardPermission } from "@/lib/auth/can"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
-import { assignEquipment, type AssignSummary } from "@/lib/services/mantencion/schedule-assign"
+import { assignEquipment, assignEquipmentChanges, type AssignSummary } from "@/lib/services/mantencion/schedule-assign"
 import {
   addScheduleInterval, addScheduleItem, clearIntervalReview, discardScheduleDraft, publishSchedule, renameSchedule,
   setScheduleBrandRule, setScheduleCell, setScheduleIntervalActive, setScheduleItemActive, type ScheduleEditResult,
@@ -98,6 +98,39 @@ export async function publishScheduleAction(input: { scheduleId: string }) {
 /** Descarta los cambios sin publicar: la pauta vuelve a la versión vigente. */
 export async function discardScheduleDraftAction(input: { scheduleId: string }) {
   return edit(z.object({ scheduleId: id }), input, (d, who) => discardScheduleDraft(who, d.scheduleId))
+}
+
+/**
+ * Aplica lo que el diálogo cambió (UI-PAU-9): los equipos que marcó (con la pauta que mostró la lista) y los que
+ * desmarcó. No envía el conjunto completo, así que una selección vieja no suelta a los equipos que otra persona asignó.
+ */
+export async function assignEquipmentChangesAction(input: {
+  scheduleId: string
+  added: Array<{ vehicleId: string; fromScheduleId: string | null }>
+  removed: string[]
+}): Promise<{ ok: true; message: string; data: AssignSummary } | { ok: false; message: string }> {
+  const guard = await guardPermission("mant:schedules:manage", PATH)
+  if (guard.error) return guard.error
+  const parsed = z.object({
+    scheduleId: id,
+    added: z.array(z.object({ vehicleId: id, fromScheduleId: id.nullable() })).max(5000),
+    removed: z.array(id).max(5000),
+  }).safeParse(input)
+  if (!parsed.success) return { ok: false, message: "La selección de equipos no es válida. Recarga la página e inténtalo de nuevo." }
+  try {
+    // Mismo alcance que la asignación completa: sólo se cambian equipos de las faenas de quien guarda (UI-PAU-2).
+    const scope = equipmentScope(viewerFromSession(guard.session))
+    const result = await assignEquipmentChanges({ ...actor(guard.session), scope }, parsed.data)
+    if (result.ok) {
+      revalidatePath(`${PATH}/${parsed.data.scheduleId}`)
+      revalidatePath(PATH)
+      revalidatePath("/mantencion/equipos")
+      revalidatePath("/mantencion/panel")
+    }
+    return result
+  } catch (error) {
+    return actionErrorResult(error, "No se pudo guardar la asignación. No se cambió ningún equipo.")
+  }
 }
 
 /** Deja `vehicleIds` como el conjunto de equipos con esta pauta; el servidor recalcula el resumen. */

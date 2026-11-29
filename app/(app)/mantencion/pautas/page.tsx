@@ -1,7 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { Info } from "@phosphor-icons/react/dist/ssr"
 import { Callout } from "@/components/ui/callout"
 import { ExportButton } from "@/components/ui/export-button"
 import { PageContainer } from "@/components/ui/page-container"
@@ -10,6 +9,7 @@ import { NewScheduleDialog } from "@/components/mantencion/jefatura/pautas/new-s
 import { SchedulesTable } from "@/components/mantencion/jefatura/pautas/schedules-table"
 import { can, requirePermission } from "@/lib/auth/can"
 import { plural } from "@/lib/mantencion/format"
+import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import { countActiveEquipmentWithoutSchedule, listSchedules } from "@/lib/services/mantencion/schedules"
 import { exportSchedulesAction } from "./actions"
 
@@ -23,7 +23,9 @@ export default async function SchedulesPage() {
   } catch {
     redirect("/forbidden")
   }
-  const [rows, withoutSchedule] = await Promise.all([listSchedules(), countActiveEquipmentWithoutSchedule()])
+  // El aviso cuenta con la misma definición y alcance que la lista a la que enlaza (UI-PAU-8).
+  const scope = equipmentScope(viewerFromSession(session))
+  const [rows, withoutSchedule] = await Promise.all([listSchedules(), countActiveEquipmentWithoutSchedule(scope)])
   return (
     <PageContainer>
       <PageHeader
@@ -39,7 +41,7 @@ export default async function SchedulesPage() {
       />
       <div className="flex flex-col gap-4">
         {withoutSchedule > 0 && (
-          <Callout tone="warning" icon={<Info size={16} />} title={`${plural(withoutSchedule, "equipo activo está", "equipos activos están")} sin pauta`}>
+          <Callout tone="warning" title={`${plural(withoutSchedule, "equipo activo está", "equipos activos están")} sin pauta`}>
             El mecánico no podrá registrarles una mantención preventiva.{" "}
             <Link href="/mantencion/equipos?pauta=sin" className="font-semibold underline underline-offset-2">Ver equipos sin pauta</Link>
           </Callout>

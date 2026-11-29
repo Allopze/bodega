@@ -779,4 +779,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-trabajos-panel-pglite.test.ts",
   // UI-FIC-12 (P1f): opciones de equipo de una OT con filtro por equipo en SQL.
   "lib/__tests__/mantencion-ot-opciones-equipo-pglite.test.ts",
+  // P2f (UI-PAU-8, UI-PAU-9, UI-PAU-4): asignación por cambios, aviso sin pauta y eliminación de pautas.
+  "lib/__tests__/mantencion-pautas-asignacion-pglite.test.ts",
 ]

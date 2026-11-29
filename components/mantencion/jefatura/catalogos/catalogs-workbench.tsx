@@ -104,7 +104,6 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
             href: CATALOG_SLUGS[key] ? `${BASE}?catalogo=${CATALOG_SLUGS[key]}` : BASE,
           }))}
         />
-        <p className="max-w-3xl text-sm text-[var(--color-text-muted)]">{labels.purpose}</p>
         {!canEdit && (
           <Callout tone="info" title="Sólo lectura">
             Son comunes a todas las faenas y los cambia sólo la jefatura que ve todas. Si falta una entrada, pídesela.

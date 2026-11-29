@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { formatReading, plural } from "@/lib/mantencion/format"
+import { formatNumber, formatReading, plural } from "@/lib/mantencion/format"
 import type { MantUnit } from "@/lib/mantencion/types"
 import type { EditorInterval } from "@/lib/services/mantencion/schedules"
 import { toast } from "@/lib/toast"
@@ -24,12 +24,14 @@ import { toastWithUndo, useScheduleEdit } from "./use-schedule-edit"
  * Quitar uno pide confirmar y dice a cuántos equipos alcanza cuando se publique:
  * cambia la columna entera de la matriz, así que no puede ser un clic suelto.
  */
-export function ScheduleIntervalsCard({ scheduleId, unit, intervals, equipmentCount }: {
+export function ScheduleIntervalsCard({ scheduleId, unit, intervals, equipmentCount, version }: {
   scheduleId: string
   unit: MantUnit
   intervals: EditorInterval[]
   /** Equipos activos que usan la pauta: el impacto que se muestra al quitar un intervalo. */
   equipmentCount: number
+  /** Versión publicada: quitar un intervalo sólo surte efecto al publicar la siguiente (UI-PAU-10). */
+  version: number
 }) {
   const [text, setText] = React.useState("")
   const [target, setTarget] = React.useState<EditorInterval | null>(null)
@@ -73,22 +75,33 @@ export function ScheduleIntervalsCard({ scheduleId, unit, intervals, equipmentCo
 
   const targetLabel = target ? formatReading(target.value, unit) : ""
   const nextBase = intervals.find((interval) => interval.id !== target?.id)?.value
+  // Nada cambia hasta publicar: el impacto dice en qué versión ocurre, no que ya ocurrió (UI-PAU-10).
+  const nextVersion = formatNumber(version + 1)
   const impact = target
     ? [
         equipmentCount > 0
-          ? `${plural(equipmentCount, "equipo asignado dejará", "equipos asignados dejarán")} de tener la mantención de ${targetLabel}.`
-          : `Ningún equipo usa esta pauta todavía, así que nadie deja de tener la mantención de ${targetLabel}.`,
+          ? `Cuando publiques la versión ${nextVersion}, ${plural(equipmentCount, "equipo asignado dejará", "equipos asignados dejarán")} de tener la mantención de ${targetLabel}.`
+          : `Ningún equipo usa esta pauta todavía, así que al publicar la versión ${nextVersion} nadie dejará de tener la mantención de ${targetLabel}.`,
         target.id === intervals[0]?.id && nextBase !== undefined
-          ? `Es el intervalo base: la app pasará a redondear la lectura a ${formatReading(nextBase, unit)}.`
+          ? `Es el intervalo base: al publicar, la app pasará a redondear la lectura a ${formatReading(nextBase, unit)}.`
           : null,
         "Los registros ya firmados no cambian.",
       ].filter(Boolean).join(" ")
     : ""
 
+  const baseNote = base
+    ? `El menor (${formatReading(base, unit)}) es la base: la app redondea la lectura a ese intervalo y sugiere el mayor que calce.`
+    : null
+
   return (
     <SectionCard
       title="Intervalos"
-      description={base ? `El menor (${formatReading(base, unit)}) es la base: la app redondea la lectura a ese intervalo y sugiere el mayor que calce.` : undefined}
+      action={baseNote ? (
+        <details className="max-w-xs text-right text-sm">
+          <summary className="cursor-pointer font-medium text-[var(--color-primary-ink)] hover:underline">¿Qué es la base?</summary>
+          <p className="mt-1 text-left text-[var(--color-text-muted)]">{baseNote}</p>
+        </details>
+      ) : undefined}
     >
       <ul ref={listRef} tabIndex={-1} className="flex flex-wrap items-center gap-2" aria-label="Intervalos de la pauta">
         {intervals.map((interval) => (
