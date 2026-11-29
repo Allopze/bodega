@@ -30,6 +30,18 @@ function dataStat(key: string, label: string, data: { total: number; withData: n
 }
 
 /**
+ * «Días en taller» del período (UI-PAN-8): los días que caen dentro del período, acotados a sus fechas, no la suma de la
+ * estadía completa. Sin ningún día calculable dice «Sin dato». «N sin dato» cuenta los trabajos sin días (sin salida):
+ * en el Historial son los mismos que no tienen días en el período.
+ */
+function periodDaysStat(daysInPeriod: number | null, withoutData: number): SummaryStat {
+  const value: SummaryStat = daysInPeriod === null
+    ? { key: "dias", label: "Días en taller en el período", value: "Sin dato", valueKind: "text" }
+    : { key: "dias", label: "Días en taller en el período", value: daysInPeriod }
+  return withoutData > 0 ? { ...value, secondary: `${formatQty(withoutData)} sin dato` } : value
+}
+
+/**
  * De dónde salen las cifras, con las fechas del corte (la misma regla que el Panel). Si la vista filtra por origen,
  * la fuente es sólo ese origen.
  */
@@ -42,7 +54,7 @@ function sourceText(params: HistoryParams, includesOrders: boolean): string {
   return includesOrders ? `${forms}, órdenes de trabajo y ${records}` : `${forms} y ${records}`
 }
 
-export function HistorySummary({ summary, params, scopeNote, includesOrders }: {
+export function HistorySummary({ summary, params, scopeNote, includesOrders, chartsOpen = true }: {
   summary: MaintenanceWorkSummary
   /** Para armar los enlaces con `historyHref`: el ranking conserva los demás filtros de la vista. */
   params: HistoryParams
@@ -50,20 +62,22 @@ export function HistorySummary({ summary, params, scopeNote, includesOrders }: {
   scopeNote: string
   /** `false`: quien mira no ve las órdenes de trabajo; se dice en una línea. */
   includesOrders: boolean
+  /** Con filtros activos los gráficos se pliegan y la lista queda a la vista (UI-HIS-10). */
+  chartsOpen?: boolean
 }) {
   const seriesTotal = summary.series.reduce((sum, point) => sum + point.preventiva + point.correctiva + point.predictiva + point.sin_clasificar, 0)
   // Sin trabajos en el período ni en la serie, la página muestra su propio estado vacío.
   if (summary.total === 0 && seriesTotal === 0) return null
 
-  const { byType, classified, correctivePercent, laborHours, workshopDays } = summary
+  const { byType, classified, correctivePercent, laborHours, workshopDays, workshopDaysInPeriod } = summary
   const stats: SummaryStat[] = [
-    { key: "trabajos", label: "Trabajos", value: summary.total },
     dataStat("horas", "Horas hombre", laborHours),
-    dataStat("dias", "Días en taller", workshopDays),
+    periodDaysStat(workshopDaysInPeriod, workshopDays.withoutData),
   ]
 
   const source = sourceText(params, includesOrders)
-  const description = `${scopeNote} · Fuente: ${source}`
+  // Los gráficos dicen sólo el alcance; la fuente y sus cortes están en «Qué cuenta» de la página (UI-HIS-9).
+  const description = scopeNote
 
   // Un gráfico sin ningún trabajo por tipo no se dibuja (igual que `WorkTypeChart`, que devuelve null).
   const hasWorkChart = summary.series.some((point) => point.preventiva + point.correctiva + point.predictiva + point.sin_clasificar > 0)
@@ -95,6 +109,9 @@ export function HistorySummary({ summary, params, scopeNote, includesOrders }: {
         unit=" correctivas"
         order="desc"
         limit={8}
+        // Un filtro de equipo se marca en el ranking, y el clic cambia la URL sin apilar historial (regla de filtros).
+        selectedKey={params.vehicleId || null}
+        linkMode="replace"
         items={corrective.map((row) => ({
           key: row.vehicleId,
           label: row.label,
@@ -126,8 +143,8 @@ export function HistorySummary({ summary, params, scopeNote, includesOrders }: {
     <section aria-label="Resumen del historial" className="overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
       <SummaryBar stats={stats} />
       {hasCharts && (
-        // Abiertos por defecto; quien quiere la lista a la vista los pliega.
-        <details open className="group border-t border-[var(--color-border)]">
+        // Abiertos sin filtros; con filtros activos se pliegan para dejar la lista a la vista (UI-HIS-10).
+        <details open={chartsOpen} className="group border-t border-[var(--color-border)]">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-2.5 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-2)] [&::-webkit-details-marker]:hidden">
             <span>Gráficos del período</span>
             <CaretDown aria-hidden size={14} weight="bold" className="transition-transform group-open:rotate-180" />

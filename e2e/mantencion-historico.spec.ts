@@ -102,7 +102,9 @@ test("importa y consulta historia, conserva pendientes y permite conciliarlos", 
     await page.getByRole("option", { name: `${vehicle.code} / ${vehicle.plate}`, exact: true }).click()
     await page.getByRole("combobox", { name: "Faena", exact: true }).fill("Biodiversa")
     await page.getByRole("option", { name: "Biodiversa", exact: true }).click()
-    await page.getByRole("button", { name: "Guardar", exact: true }).click()
+    // Identificar es definitivo: el botón abre un diálogo que muestra lo elegido y hay que confirmarlo ahí.
+    await page.getByRole("button", { name: "Identificar", exact: true }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Identificar", exact: true }).click()
     await expect(page.getByText("Equipo sin identificar", { exact: true })).toHaveCount(0)
     await expect(page.getByRole("link", { name: `QA-${marker} / LPRS-56`, exact: true })).toBeVisible()
     await page.waitForLoadState("networkidle")

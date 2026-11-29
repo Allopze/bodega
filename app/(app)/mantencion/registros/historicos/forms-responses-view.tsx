@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { ServerPagination } from "@/components/ui/server-pagination"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableCellNum, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { ACTION_TYPE_LABELS, type ActionTypeOrUnknown } from "@/lib/mantencion/action-type"
 import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
 import { formatHours, plural } from "@/lib/mantencion/format"
@@ -89,7 +89,7 @@ export async function FormsResponsesView({ viewer, raw, canImport }: { viewer: M
                 >
                   <ResponsiveDataListField label="Acción">{actionLabel(row)}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Orden">{row.orderText || "No informada"}</ResponsiveDataListField>
-                  <ResponsiveDataListField label="Horas hombre">{hoursLabel(row)}</ResponsiveDataListField>
+                  <ResponsiveDataListField label="Horas hombre"><span className="font-mono tabular-nums">{hoursLabel(row)}</span></ResponsiveDataListField>
                   <ResponsiveDataListField label="Contrato">{row.contractText || "—"}</ResponsiveDataListField>
                   {(row.isTest || row.qualityNotes) && (
                     <ResponsiveDataListField label="Revisar" className="col-span-2">
@@ -124,7 +124,7 @@ export async function FormsResponsesView({ viewer, raw, canImport }: { viewer: M
                     <TableHead>Faena</TableHead>
                     <TableHead>Acción</TableHead>
                     <TableHead>Trabajo</TableHead>
-                    <TableHead>Horas hombre</TableHead>
+                    <TableHead className="text-right">Horas hombre</TableHead>
                     <TableHead>Contrato</TableHead>
                     <TableHead>Orden</TableHead>
                   </TableRow>
@@ -147,7 +147,7 @@ export async function FormsResponsesView({ viewer, raw, canImport }: { viewer: M
                         <span className="line-clamp-2">{row.description || "No informado"}</span>
                         {row.qualityNotes && <span className={`line-clamp-1 ${WARNING_TEXT}`} title={row.qualityNotes}>Observación de calidad: {row.qualityNotes}</span>}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">{hoursLabel(row)}</TableCell>
+                      <TableCellNum>{hoursLabel(row)}</TableCellNum>
                       <TableCell>{row.contractText || "—"}</TableCell>
                       <TableCell>{row.orderText || "—"}</TableCell>
                     </TableRow>

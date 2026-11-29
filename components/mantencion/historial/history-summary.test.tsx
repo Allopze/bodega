@@ -45,7 +45,8 @@ const summary = (over: Partial<MaintenanceWorkSummary> = {}): MaintenanceWorkSum
   bySource: { historial: 7, ot: 3, registro: 2 },
   workshopDays: { total: 15, withData: 3, withoutData: 7, inWorkshop: 1 },
   laborHours: { total: 20, withData: 3, withoutData: 7 },
-  workshopDaysInPeriod: null,
+  // Los días del período (12) son menos que la suma de la estadía completa (15): la tesela muestra los del período (UI-PAN-8).
+  workshopDaysInPeriod: 12,
   external: 1,
   series: [{ key: "2026-10", partial: false, preventiva: 4, correctiva: 4, predictiva: 1, sin_clasificar: 1 }],
   byWorksite: [],
@@ -59,17 +60,29 @@ const summary = (over: Partial<MaintenanceWorkSummary> = {}): MaintenanceWorkSum
 const zeroSeries = [{ key: "2026-10", partial: false, preventiva: 0, correctiva: 0, predictiva: 0, sin_clasificar: 0 }]
 
 describe("Resumen del historial de mantenciones", () => {
-  it("la tira dice trabajos, horas y días en taller, y «N sin dato» donde algún trabajo no trae el dato", () => {
+  it("la tira dice horas y días en taller, y «N sin dato» donde algún trabajo no trae el dato; el total no se repite aquí", () => {
     render(<HistorySummary summary={summary()} params={params} scopeNote={NOTE} includesOrders />)
     const region = screen.getByRole("region", { name: "Resumen del historial" })
-    expect(within(region).getByText("Trabajos")).toBeTruthy()
-    expect(within(region).getByText("10")).toBeTruthy()
+    // La cifra de trabajos ya está en la frase de la página y en «Todos (N)»: no hay tesela «Trabajos» (UI-HIS-2).
+    expect(within(region).queryByText("Trabajos")).toBeNull()
     expect(within(region).getByText("Horas hombre")).toBeTruthy()
     expect(within(region).getByText("20")).toBeTruthy()
-    expect(within(region).getByText("Días en taller")).toBeTruthy()
-    expect(within(region).getByText("15")).toBeTruthy()
+    // Rótulo del período: no choca con la columna por fila, que es la estadía completa (ver la ayuda de la columna).
+    expect(within(region).getByText("Días en taller en el período")).toBeTruthy()
+    expect(within(region).getByText("12")).toBeTruthy()
+    expect(within(region).queryByText("15")).toBeNull()
     // Horas y días tienen cada uno 7 trabajos sin dato.
     expect(within(region).getAllByText("7 sin dato")).toHaveLength(2)
+  })
+
+  it("con filtros activos los gráficos del período van plegados, para dejar la lista a la vista (UI-HIS-10)", () => {
+    const { container } = render(<HistorySummary summary={summary()} params={params} scopeNote={NOTE} includesOrders chartsOpen={false} />)
+    expect(container.querySelector("details")!.hasAttribute("open")).toBe(false)
+  })
+
+  it("sin filtros los gráficos del período abren desplegados", () => {
+    const { container } = render(<HistorySummary summary={summary()} params={params} scopeNote={NOTE} includesOrders />)
+    expect(container.querySelector("details")!.hasAttribute("open")).toBe(true)
   })
 
   it("sin ningún dato de horas ni de días dice «Sin dato», no un cero", () => {
@@ -78,6 +91,7 @@ describe("Resumen del historial de mantenciones", () => {
         summary={summary({
           laborHours: { total: 0, withData: 0, withoutData: 10 },
           workshopDays: { total: 0, withData: 0, withoutData: 10, inWorkshop: 0 },
+          workshopDaysInPeriod: null,
         })}
         params={params}
         scopeNote={NOTE}

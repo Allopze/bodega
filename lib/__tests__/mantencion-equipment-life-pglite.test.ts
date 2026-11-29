@@ -275,7 +275,7 @@ describe("libro de Excel del historial", () => {
     const headers = [...HISTORY_EXPORT_HEADERS] as string[]
     expect(row.getCell(headers.indexOf("Origen") + 1).value).toBe("Formulario")
     expect(row.getCell(headers.indexOf("Trabajo") + 1).value).toBe("MONTAR Y TENSAR ORUGA")
-    expect(row.getCell(headers.indexOf("Lectura") + 1).value).toBe("13939")
+    expect(row.getCell(headers.indexOf("Lectura") + 1).value).toBe("13.939 h")
   })
 
   it("un supervisor sólo exporta lo que ve, y no puede exportar un equipo de otra faena", async () => {

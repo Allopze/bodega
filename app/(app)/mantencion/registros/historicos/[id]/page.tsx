@@ -7,6 +7,7 @@ import { responsibleText } from "@/components/mantencion/historial/history-forma
 import { HistoricalLinkForm } from "@/components/mantencion/jefatura/registros/historical-link-form"
 import { SectionCard } from "@/components/mantencion/jefatura/shared/section-card"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
@@ -15,12 +16,12 @@ import { SPECIALTY_LABELS, actionTypeFromText, isActionType, type ActionTypeOrUn
 import { driveLink } from "@/lib/mantencion/drive-link"
 import { FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
 import { formatHours } from "@/lib/mantencion/format"
-import { HISTORY_PATH } from "@/lib/mantencion/history-view"
+import { HISTORY_PATH, historyHref, historyListFromRaw, historyReadingText, withHistoryList, type HistoryParams } from "@/lib/mantencion/history-view"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import { loadFleet } from "@/lib/services/mantencion/fleet"
 import { getAdjacentHistoricalRecords, getHistoricalRecord, historicalLinkOptions, historicalWorkDate, type HistoricalNeighbor } from "@/lib/services/mantencion/historical-import"
-import { externalFromHistorical, externalNameFromHistorical } from "@/lib/services/mantencion/maintenance-work"
-import { formatDate } from "@/lib/utils"
+import { externalFromHistorical, externalNameFromHistorical, historicalReading } from "@/lib/services/mantencion/maintenance-work"
+import { formatDate, todayInChile } from "@/lib/utils"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
 
 export const metadata: Metadata = { title: "Trabajo del formulario" }
@@ -45,12 +46,13 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
-function Neighbor({ neighbor, direction }: { neighbor: HistoricalNeighbor | null; direction: "previous" | "next" }) {
+function Neighbor({ neighbor, direction, list }: { neighbor: HistoricalNeighbor | null; direction: "previous" | "next"; list: HistoryParams | null }) {
   const label = direction === "previous" ? "Trabajo anterior de este equipo" : "Trabajo siguiente de este equipo"
   if (!neighbor) return <span className="text-xs text-[var(--color-text-muted)]">{direction === "previous" ? "No hay un trabajo anterior de este equipo" : "No hay un trabajo siguiente de este equipo"}</span>
   const Icon = direction === "previous" ? ArrowLeft : ArrowRight
+  const href = list ? withHistoryList(`${HISTORY_PATH}/${neighbor.sourceKey}`, list) : `${HISTORY_PATH}/${neighbor.sourceKey}`
   return (
-    <Link href={`${HISTORY_PATH}/${neighbor.sourceKey}`} className={`${TEXT_LINK} inline-flex max-w-full items-center gap-1.5 text-sm`} aria-label={`${label}: ${formatDate(neighbor.date)}`}>
+    <Link href={href} className={`${TEXT_LINK} inline-flex max-w-full items-center gap-1.5 text-sm`} aria-label={`${label}: ${formatDate(neighbor.date)}`}>
       {direction === "previous" && <Icon size={14} weight="bold" aria-hidden />}
       <span className="truncate">{label} · {formatDate(neighbor.date)}</span>
       {direction === "next" && <Icon size={14} weight="bold" aria-hidden />}
@@ -58,7 +60,10 @@ function Neighbor({ neighbor, direction }: { neighbor: HistoricalNeighbor | null
   )
 }
 
-export default async function HistoricalRecordPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function HistoricalRecordPage({ params, searchParams }: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   let session
   try {
     session = await requireAnyPermission(["mant:records:view_worksite", "mant:records:view_all"])
@@ -66,6 +71,10 @@ export default async function HistoricalRecordPage({ params }: { params: Promise
     redirect("/forbidden")
   }
   const { id } = await params
+  const raw = await searchParams
+  // De qué lista se llegó (`?lista=`): «Volver a la lista» y el migas la reconstruyen con sus filtros, orden y página (UI-HIS-12).
+  const list = historyListFromRaw(raw, todayInChile())
+  const listHref = list ? historyHref(list) : HISTORY_PATH
   const viewer = viewerFromSession(session)
   const row = await getHistoricalRecord(viewer, id)
   if (!row) notFound()
@@ -78,6 +87,10 @@ export default async function HistoricalRecordPage({ params }: { params: Promise
 
   const type = typeOf(row)
   const when = historicalWorkDate(row)
+  // La lectura con la unidad del equipo, la misma que la lista (UI-HIS-1); sin equipo vinculado no se adivina.
+  const meter = equipment[0] ? (equipment[0].unit === "km" ? "odometer" : "hour_meter") : null
+  const parsedReading = historicalReading(row.readingText, meter, Boolean(row.vehicleId))
+  const reading = historyReadingText({ reading: parsedReading.reading, readingWithoutUnit: parsedReading.withoutUnit }) ?? DASH
   const externalValue = row.fields.find((field) => field.header.toUpperCase().includes("EXTERNO"))?.value ?? null
   // El mismo texto que la lista, la vista previa y la línea de tiempo.
   const responsible = responsibleText({ external: externalFromHistorical(externalValue), detail: { responsible: externalNameFromHistorical(externalValue) } })
@@ -95,9 +108,10 @@ export default async function HistoricalRecordPage({ params }: { params: Promise
         breadcrumb={[
           { label: "Control operacional", href: "/control-operacional" },
           { label: "Mantención" },
-          { label: "Historial de mantenciones", href: HISTORY_PATH },
+          { label: "Historial de mantenciones", href: listHref },
           { label: "Detalle" },
         ]}
+        actions={<Button asChild variant="secondary" size="sm"><Link href={listHref}>Volver a la lista</Link></Button>}
       />
       <div className="flex flex-col gap-5">
         <SectionCard title="El trabajo" description={`Hecho el ${formatDate(when)}`}>
@@ -121,7 +135,7 @@ export default async function HistoricalRecordPage({ params }: { params: Promise
                 ? <Link className={TEXT_LINK} href={vehicleFichaHref(row.vehicleId, "mantencion")}>{row.equipmentText || "Ver la ficha del equipo"}</Link>
                 : row.equipmentText || "Sin identificar"}
             </Fact>
-            <Fact label="Lectura del equipo">{row.readingText.trim() || DASH}</Fact>
+            <Fact label="Lectura del equipo">{reading}</Fact>
             <Fact label="Nº de orden">{row.orderText.trim() || DASH}</Fact>
             <Fact label="Ingreso a taller">{dayLabel(row.entryDate)}</Fact>
             <Fact label="Salida de taller">{dayLabel(row.exitDate)}</Fact>
@@ -139,8 +153,8 @@ export default async function HistoricalRecordPage({ params }: { params: Promise
           )}
           {row.vehicleId && (
             <nav aria-label="Otros trabajos de este equipo" className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-3">
-              <Neighbor neighbor={neighbors.previous} direction="previous" />
-              <Neighbor neighbor={neighbors.next} direction="next" />
+              <Neighbor neighbor={neighbors.previous} direction="previous" list={list} />
+              <Neighbor neighbor={neighbors.next} direction="next" list={list} />
             </nav>
           )}
         </SectionCard>

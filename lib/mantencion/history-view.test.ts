@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import type { MaintenanceHistoryRow } from "@/lib/services/mantencion/maintenance-work"
 import {
-  HISTORY_PATH, buildWorkMatrix, countByType, filterHistoryRows, groupHistoryRows, historyHref, historyMonths, matrixCellKind,
-  monthRange, parseHistoryParams, resolveHistoryPeriod, sortHistoryRows,
+  HISTORY_PATH, buildWorkMatrix, countByType, filterHistoryRows, groupHistoryRows, historyHref, historyListFromRaw, historyListQuery, historyMonths,
+  historyReadingText, matrixCellKind, monthRange, parseHistoryParams, resolveHistoryPeriod, sortHistoryRows, withHistoryList,
 } from "./history-view"
 
 const TODAY = "2026-11-25"
@@ -231,5 +231,67 @@ describe("buildWorkMatrix", () => {
       row({ id: "3", vehicleId: "z", equipmentLabel: "Z", worksiteName: "Biodiversa" }),
     ], months)
     expect(matrix.rows.map((r) => r.vehicleId)).toEqual(["z", "y", "x"])
+  })
+})
+
+describe("lista de origen del detalle (?lista=, UI-HIS-12)", () => {
+  it("el detalle lleva la consulta de la lista tal como está en pantalla: filtros, orden y página", () => {
+    const params = parseHistoryParams({ faena: "ws-1", tipo: "correctiva", orden: "dias", dir: "asc", page: "3" }, TODAY)
+    const href = withHistoryList("/mantencion/registros/historicos/abc", params)
+    const back = new URL(href, "http://localhost").searchParams.get("lista")!
+    expect(back).toBe(historyListQuery(params))
+    expect(back).toContain("faena=ws-1")
+    expect(back).toContain("page=3")
+  })
+
+  it("la lista se reconstruye con el mismo parser: el enlace «Volver a la lista» conserva los filtros", () => {
+    const params = parseHistoryParams({ faena: "ws-1", tipo: "correctiva", agrupar: "equipo" }, TODAY)
+    const restored = historyListFromRaw({ lista: historyListQuery(params) }, TODAY)!
+    expect(historyHref(restored)).toBe(historyHref(params))
+  })
+
+  it("sin `lista` el detalle se abrió directo: no hay lista que volver", () => {
+    expect(historyListFromRaw({}, TODAY)).toBeNull()
+  })
+
+  it("un `lista` inventado no filtra por nada: se reinterpreta con el parser de la lista (valores fuera de rango se descartan)", () => {
+    const restored = historyListFromRaw({ lista: "tipo=zzz&faena=x&periodo=todo&orden=nada" }, TODAY)!
+    expect(restored.type).toBeNull()
+    expect(restored.sort).toBe("fecha")
+    expect(restored.period).toBe("todo")
+    expect(historyHref(restored)).toBe(`${HISTORY_PATH}?faena=x&periodo=todo`)
+  })
+
+  it("una lista vacía (la pantalla sin filtros) vuelve a la lista por defecto", () => {
+    const restored = historyListFromRaw({ lista: "" }, TODAY)!
+    expect(historyHref(restored)).toBe(HISTORY_PATH)
+  })
+})
+
+describe("historyReadingText (UI-HIS-1)", () => {
+  it("sin lectura no hay texto: la pantalla pone «—» y el Excel deja la celda vacía", () => {
+    expect(historyReadingText({ reading: null })).toBeNull()
+  })
+
+  it("una lectura con unidad va tal cual", () => {
+    expect(historyReadingText({ reading: "40.312 km", readingWithoutUnit: false })).toBe("40.312 km")
+  })
+
+  it("una lectura sin unidad se marca, para no adivinar si son km o h", () => {
+    expect(historyReadingText({ reading: "5.400", readingWithoutUnit: true })).toBe("5.400 · sin unidad")
+  })
+})
+
+describe("buildWorkMatrix: identidad del equipo (UI-TRV-2)", () => {
+  it("cada fila lleva código, patente y tipo para nombrar el equipo como `VehicleIdentity`", () => {
+    const matrix = buildWorkMatrix([
+      row({ vehicleCode: "KA-79", vehiclePlate: "ABCD12", vehicleType: "Camión" }),
+    ], ["2026-11"])
+    expect(matrix.rows[0]).toMatchObject({ code: "KA-79", plate: "ABCD12", type: "Camión", label: "KA-79 · ABCD12" })
+  })
+
+  it("sin datos de identidad (equipo no vinculado) la fila sale con código, patente y tipo en null", () => {
+    const matrix = buildWorkMatrix([row()], ["2026-11"])
+    expect(matrix.rows[0]).toMatchObject({ code: null, plate: null, type: null })
   })
 })

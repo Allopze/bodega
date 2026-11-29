@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it } from "vitest"
 import { parseHistoryParams } from "@/lib/mantencion/history-view"
 import type { MaintenanceHistoryRow } from "@/lib/services/mantencion/maintenance-work"
+import { HistoryPreviewButton } from "./history-preview"
 import { HistoryTable } from "./history-table"
 
 const TODAY = "2026-11-25"
@@ -176,6 +177,21 @@ describe("vista previa del trabajo", () => {
   it("«Ver el trabajo» lleva a la fuente del trabajo", () => {
     const { table } = renderTable([fullRow()])
     const dialog = openFromTable(table, "Cambio de bomba hidráulica")
+    // Desde la tabla la vista previa lleva la lista de la que se viene (`?lista=`), para volver con sus filtros.
+    expect(within(dialog).getByRole("link", { name: "Ver el trabajo" }).getAttribute("href")).toBe("/mantencion/registros/historicos/ot-1?lista=")
+  })
+
+  it("una lectura sin unidad sale con «· sin unidad», igual que en la lista", () => {
+    const row = { ...fullRow(), detail: { ...fullRow().detail, reading: "5.400", readingWithoutUnit: true } }
+    render(<HistoryPreviewButton row={row} visibleText="Cambio de bomba hidráulica">Cambio de bomba hidráulica</HistoryPreviewButton>)
+    fireEvent.click(screen.getByRole("button", { name: /Cambio de bomba hidráulica/ }))
+    expect(fact(screen.getByRole("dialog", { name: "EQ-01 · ABCD12" }), "Lectura del equipo")).toBe("5.400 · sin unidad")
+  })
+
+  it("sin lista, «Ver el trabajo» va a la fuente tal cual", () => {
+    render(<HistoryPreviewButton row={fullRow()} visibleText="Cambio de bomba hidráulica">Cambio de bomba hidráulica</HistoryPreviewButton>)
+    fireEvent.click(screen.getByRole("button", { name: /Cambio de bomba hidráulica/ }))
+    const dialog = screen.getByRole("dialog", { name: "EQ-01 · ABCD12" })
     expect(within(dialog).getByRole("link", { name: "Ver el trabajo" }).getAttribute("href")).toBe("/mantencion/registros/historicos/ot-1")
   })
 

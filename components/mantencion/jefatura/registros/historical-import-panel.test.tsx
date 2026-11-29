@@ -68,4 +68,16 @@ describe("importación del historial: lo que se omite y lo que no se entendió",
     expect(text).toContain("2 filas se omitieron")
     expect(text).toContain("1 filas tienen un dato que no se entendió")
   })
+
+  it("si la importación falla, el motivo queda visible bajo el botón y la vista previa sigue, sin perderse en un aviso que desaparece (UI-HIS-5)", async () => {
+    commitHistoricalAction.mockResolvedValue({ ok: false, message: "No se pudo importar. No se guardaron cambios.", data: undefined })
+    render(<HistoricalImportPanel />)
+    chooseFile()
+    await waitFor(() => expect(screen.getByRole("button", { name: "Importar respuestas de formularios" })).toBeDefined())
+    fireEvent.click(screen.getByRole("button", { name: "Importar respuestas de formularios" }))
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("No se pudo importar. No se guardaron cambios."))
+    // Sigue en la vista previa: la persona lee el motivo antes de reintentar.
+    expect(screen.getByRole("button", { name: "Importar respuestas de formularios" })).toBeDefined()
+    expect(document.body.textContent).not.toContain("Importación terminada")
+  })
 })
