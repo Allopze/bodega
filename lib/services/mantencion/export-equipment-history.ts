@@ -117,7 +117,7 @@ export async function exportEquipmentHistory(session: Session, vehicleId: string
   const signedHeaders = [
     "Folio", "Fecha del trabajo", "Tipo", "Intervalo", "Faena", "Lectura", "Unidad", "Lectura anterior",
     "Hecho por", "Registrado por", "Detalle de autoría", "Horas", "Pasó por taller", "Entró a taller", "Salió de taller", "Días en taller",
-    "Estado", "Revisión", "Motivo de anulación", "Anulado por", "Anulado el", "Firmado en el teléfono", "Recibido en la plataforma",
+    "Estado", "Revisión", "Motivo de anulación", "Anulado por", "Anulado el", "Firmado el", "Recibido en la plataforma",
   ]
 
   const leadFormats = { 1: EXCEL_DATE_FORMAT }

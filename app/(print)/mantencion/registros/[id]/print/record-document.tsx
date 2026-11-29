@@ -1,6 +1,7 @@
+import type { ReactNode } from "react"
 import { photoCaption } from "@/components/mantencion/jefatura/registros/photo-labels"
 import { recordAlertTags } from "@/components/mantencion/jefatura/registros/record-alerts"
-import { executorText, formatHours, formatNumber, formatReading, ITEM_VALUE_LABEL, recordKindText } from "@/lib/mantencion/format"
+import { executorText, formatHours, formatNumber, formatReading, ITEM_VALUE_LABEL, plural, recordKindText } from "@/lib/mantencion/format"
 import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
 import { formatDate, formatDateTime } from "@/lib/utils"
 
@@ -64,9 +65,21 @@ export function RecordDocument({ detail, logoSrc }: { detail: RecordDetail; logo
           />
           <Item label="Hecho por" value={detail.executorName} />
           <Item label="Registrado por" value={detail.registeredByName} />
-          <Item label="Autoría" value={executorText({ executorKind: detail.executorKind, registeredByName: detail.registeredByName, executorName: detail.executorName })} />
-          <Item label="Firmado en el teléfono" value={formatDateTime(detail.signedAt)} />
-          <Item label="Recibido en la plataforma" value={formatDateTime(detail.receivedAt)} />
+          {/* Como en pantalla: «Autoría» sólo cuando otra persona hizo o firmó el trabajo; si lo hizo quien lo firma, repetiría el nombre (UI-IMP-4). */}
+          {detail.executorKind !== "yo" && (
+            <Item label="Autoría" value={executorText({ executorKind: detail.executorKind, registeredByName: detail.registeredByName, executorName: detail.executorName })} />
+          )}
+          <Item label="Firmado el" value={formatDateTime(detail.signedAt)} />
+          <Item
+            label="Recibido en la plataforma"
+            value={(
+              <>
+                {formatDateTime(detail.receivedAt)}
+                {/* Un período sin señal declarado explica la diferencia entre la firma y la recepción (UI-IMP-5). */}
+                {detail.offlineSince && <span className="sub-line">Sin señal desde {formatDateTime(detail.offlineSince)}</span>}
+              </>
+            )}
+          />
           {detail.schedule && (
             <Item
               label="Pauta usada"
@@ -147,7 +160,7 @@ export function RecordDocument({ detail, logoSrc }: { detail: RecordDetail; logo
   )
 }
 
-function Item({ label, value, wide, mono }: { label: string; value: string; wide?: boolean; mono?: boolean }) {
+function Item({ label, value, wide, mono }: { label: string; value: ReactNode; wide?: boolean; mono?: boolean }) {
   return (
     <div className={wide ? "wide" : undefined}>
       <dt>{label}</dt>
@@ -180,7 +193,7 @@ function Preventive({ detail }: { detail: RecordDetail }) {
         </table>
       </section>
       <section>
-        <h2>Observaciones del mecánico</h2>
+        <h2>Notas del mecánico</h2>
         <p className="note">{detail.notes ?? "—"}</p>
       </section>
     </>
@@ -239,7 +252,7 @@ function Corrective({ detail }: { detail: RecordDetail }) {
         <dl className="grid">
           <Item label="Entró a taller" value={corrective.workshopEntryDate ? formatDate(corrective.workshopEntryDate) : "No pasó por taller"} />
           <Item label="Estado" value={corrective.workshop ? (corrective.workshop.inWorkshop ? "Sigue en taller" : `Salió el ${corrective.workshop.exitDate ? formatDate(corrective.workshop.exitDate) : "—"}`) : "—"} />
-          <Item label="Días en taller" value={corrective.workshop?.daysStopped != null ? String(corrective.workshop.daysStopped) : "—"} />
+          <Item label="Días en taller" value={corrective.workshop?.daysStopped != null ? plural(corrective.workshop.daysStopped, "día", "días") : "—"} />
           {corrective.workshopReason && <Item label="Motivo de seguir en taller" value={corrective.workshopReason} />}
         </dl>
         {corrective.updates.length > 0 && (

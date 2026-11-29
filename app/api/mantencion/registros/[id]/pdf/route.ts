@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server"
 import { requirePermission } from "@/lib/auth/can"
 import { recordAudit } from "@/lib/audit"
 import { printCredentialFromCookieHeader } from "@/lib/pdf/render-print-page"
@@ -20,7 +21,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   try {
     session = await requirePermission("mant:export")
   } catch {
-    return new Response("No autorizado", { status: 403 })
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 })
   }
 
   const { id } = await params
@@ -30,7 +31,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     origin: resolvePdfRenderOrigin(req),
     credential: printCredentialFromCookieHeader(req.headers.get("cookie")),
   })
-  if (!result.ok) return new Response(result.message, { status: result.status })
+  // Error en JSON `{ error }`: el botón «Descargar PDF» muestra ese mensaje en vez de bajar un texto como si fuera el PDF (UI-IMP-1).
+  if (!result.ok) return NextResponse.json({ error: result.message }, { status: result.status })
 
   await recordAudit({
     userId: session.user.id,

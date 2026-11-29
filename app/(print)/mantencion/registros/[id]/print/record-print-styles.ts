@@ -44,11 +44,13 @@ export const RECORD_PRINT_STYLES = `
   th { text-align: left; font-size: 9.5px; color: #4b4f54; border-bottom: 1px solid #8d9094; padding: 3px 6px; }
   td { padding: 3px 6px; border-bottom: 1px solid #e3e6e4; vertical-align: top; }
   tr { break-inside: avoid; }
+  tr.group { break-after: avoid; }
   tr.group td { background: #f1f4f2; font-weight: 700; border-bottom: 1px solid #c9cdcb; }
   td.res { white-space: nowrap; font-weight: 600; }
   td.res.nr { color: #8a4300; }
   td.num { text-align: right; white-space: nowrap; }
   .warn { color: #6b4e00; font-size: 9.5px; }
+  .sub-line { display: block; margin-top: 2px; color: #4b4f54; font-size: 9.5px; font-weight: 400; }
   .note { margin: 4px 0 0; white-space: pre-wrap; }
 
   .tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }

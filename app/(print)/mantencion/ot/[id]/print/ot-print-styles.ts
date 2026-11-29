@@ -17,6 +17,12 @@ export const OT_PRINT_STYLES = `
     html, body { background: #fff; }
     .sheet { width: auto; margin: 0; padding: 0; }
   }
+  /* En un teléfono el talonario no cabe con el margen de 12 mm ni con las celdas sin cortar: se achica el margen y
+     las fechas y folios pueden partirse (UI-IMP-8). La impresión no cambia: esta regla sólo aplica bajo 600 px. */
+  @media (max-width: 600px) {
+    .sheet { padding: min(12mm, 4vw); }
+    td.nw { white-space: normal; }
+  }
 
   .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 8px; border-bottom: 2px solid #1d1d1b; }
   .head img { height: 30px; width: auto; display: block; }

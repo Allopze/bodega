@@ -41,7 +41,7 @@ process.env.STORAGE_PATH = storageDir
 
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { viewerFromSession } = await import("@/lib/services/mantencion/access")
-const { listRecords, loadRecordFilterOptions, loadRecordIndicators, loadRecordNeighbors, loadRecordReviewCounts } = await import("@/lib/services/mantencion/records-query")
+const { listRecords, loadRecordFilterOptions, loadRecordIndicators, loadRecordNeighbors, loadRecordReviewCounts, loadRecordWorkOrderLink } = await import("@/lib/services/mantencion/records-query")
 const { loadRecordDetail } = await import("@/lib/services/mantencion/records-detail")
 const { loadFleet } = await import("@/lib/services/mantencion/fleet")
 const { filterFleet } = await import("@/lib/services/mantencion/equipment-list")
@@ -551,19 +551,19 @@ describe("libro de Excel de registros", () => {
     ])
     const sheet = workbook!.getWorksheet("Registros")!
     const headers = (sheet.getRow(1).values as unknown[]).slice(1)
-    expect(headers).toEqual(expect.arrayContaining(["Folio", "Fecha del trabajo", "Firmado en el teléfono", "Recibido en la plataforma", "Lectura", "Registrado por", "Hecho por"]))
+    expect(headers).toEqual(expect.arrayContaining(["Folio", "Fecha del trabajo", "Firmado el", "Recibido en la plataforma", "Lectura", "Registrado por", "Hecho por"]))
     expect(sheet.rowCount).toBe(6)
 
     const column = (name: string) => headers.indexOf(name) + 1
     const first = sheet.getRow(2)
     // Fechas: valor `Date` y tipo de celda «fecha», no texto.
-    for (const name of ["Fecha del trabajo", "Firmado en el teléfono", "Recibido en la plataforma"]) {
+    for (const name of ["Fecha del trabajo", "Firmado el", "Recibido en la plataforma"]) {
       const cell = first.getCell(column(name))
       expect(cell.value).toBeInstanceOf(Date)
       expect(cell.type).toBe(ExcelJS.ValueType.Date)
     }
     expect(first.getCell(column("Fecha del trabajo")).numFmt).toBe("dd-mm-yyyy")
-    expect(first.getCell(column("Firmado en el teléfono")).numFmt).toBe("dd-mm-yyyy hh:mm")
+    expect(first.getCell(column("Firmado el")).numFmt).toBe("dd-mm-yyyy hh:mm")
     // Números: la lectura y las horas son número.
     expect(typeof first.getCell(column("Lectura")).value).toBe("number")
     expect(first.getCell(column("Lectura")).type).toBe(ExcelJS.ValueType.Number)
@@ -817,5 +817,98 @@ describe("anulación y lecturas del Panel", () => {
     const row = sheet.getRow(2)
     expect(row.getCell(headers.indexOf("Salió de taller") + 1).value || null).toBeNull()
     expect(row.getCell(headers.indexOf("Días en taller") + 1).value || null).toBeNull()
+  })
+})
+
+describe("alcance de la revisión (UI-REG-4, UI-REG-7, UI-REG-22)", () => {
+  // Un registro de la faena de Cholguán sobre un equipo que hoy está en Biodiversa: lo ve el supervisor de Biodiversa
+  // (el equipo está en su faena), pero lo firmó otra faena y no lo puede revisar desde la suya (equipo trasladado).
+  const TRASLADO = "rec-traslado-cho"
+  // Una lectura en horas de Biodiversa: el orden por lectura no debe mezclarla con los kilómetros.
+  const HORAS = "rec-horas-bio"
+  const jefe = () => viewerOf(IDS.jefe)
+  const supervisor = () => viewerOf(IDS.supBio)
+
+  beforeAll(async () => {
+    await insertRecord({
+      id: TRASLADO, folio: "MC-CHO-0007", kind: "C", vehicleId: IDS.truckBio, worksiteId: IDS.wsCho, worksiteName: "Cholguán", unit: "km",
+      registeredBy: IDS.mecCho, executorUserId: IDS.mecCho, executorName: "Pedro Cholguán", reading: 10_500, workDate: daysAgo(1),
+      snapshotCode: "KA-135", snapshotPlate: "RBYD-98",
+    })
+    await insertRecord({
+      id: HORAS, folio: "MC-BIO-0009", kind: "C", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, worksiteName: "Biodiversa", unit: "h",
+      registeredBy: IDS.mecBio, executorUserId: IDS.mecBio, executorName: "Javier Roa", reading: 8_100, workDate: daysAgo(4),
+      snapshotCode: "KA-135", snapshotPlate: "RBYD-98",
+    })
+  })
+
+  afterAll(async () => {
+    await testDb.update(schema.mantRecords).set({ workOrderId: null }).where(eq(schema.mantRecords.id, R.prev))
+    await testDb.delete(schema.mantWorkOrders).where(eq(schema.mantWorkOrders.id, "ot-registro-bio"))
+    await testDb.delete(schema.mantRecords).where(inArray(schema.mantRecords.id, [TRASLADO, HORAS]))
+  })
+
+  it("la OT del registro se enlaza sólo a quien ve el registro; sin registro visible no revela nada (UI-REG-19, UI-APP-11)", async () => {
+    await testDb.insert(schema.mantWorkOrders).values({
+      id: "ot-registro-bio", folio: "OT-BIO-0901", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio,
+      equipmentSnapshot: { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" },
+      repair: true, repairDescription: "Cambio de correa", requestDate: daysAgo(3), requestedByUserId: IDS.jefe, requesterName: "Alexis Morales",
+    })
+    await testDb.update(schema.mantRecords).set({ workOrderId: "ot-registro-bio" }).where(eq(schema.mantRecords.id, R.prev))
+    expect(await loadRecordWorkOrderLink(await jefe(), R.prev)).toEqual({ id: "ot-registro-bio", folio: "OT-BIO-0901", canOpen: true })
+    // Un registro sin OT no tiene enlace.
+    expect(await loadRecordWorkOrderLink(await jefe(), R.manual)).toBeNull()
+    // Quien no ve el registro no obtiene ni su OT.
+    expect(await loadRecordWorkOrderLink(await viewerOf(IDS.plain), R.prev)).toBeNull()
+  })
+
+  it("quien ve el registro pero no la OT lo ve con el folio y sin enlace: la OT la pidió jefatura y no está asignada a él (UI-REG-19)", async () => {
+    // El mecánico firmó el registro (lo ve por ser suyo), pero la OT no es suya: no la pidió ni tiene asignada.
+    const link = await loadRecordWorkOrderLink(await viewerOf(IDS.mecBio), R.prev)
+    expect(link).toEqual({ id: "ot-registro-bio", folio: "OT-BIO-0901", canOpen: false })
+  })
+
+  it("lo de otra faena se ve en «Todos», sin acción, y no es «Por revisar» ni se cuenta en su pestaña (UI-REG-7)", async () => {
+    const sup = await supervisor()
+    const all = await listRecords(sup, { filters: {}, sort: "fecha", dir: "desc", page: 1 }, 100)
+    const traslado = all.rows.find((row) => row.id === TRASLADO)
+    expect(traslado?.canAct).toBe(false)
+    expect(traslado?.ownRecord).toBe(false)
+    // Lo de su faena sí se puede actuar.
+    expect(all.rows.find((row) => row.id === R.manual)?.canAct).toBe(true)
+
+    const pending = await listRecords(sup, { filters: { review: "pendiente" }, sort: "fecha", dir: "desc", page: 1 }, 100)
+    expect(pending.rows.map((row) => row.id)).not.toContain(TRASLADO)
+    expect(pending.rows.every((row) => row.canAct)).toBe(true)
+    expect((await loadRecordReviewCounts(sup, {})).pendiente).toBe(pending.total)
+    // Lo que es de su faena sigue contado: son los mismos tres de antes.
+    expect(await loadRecordReviewCounts(sup, {})).toMatchObject({ pendiente: 3 })
+  })
+
+  it("el titular cuenta lo vigente de la lista sin la pestaña de revisión (UI-REG-13)", async () => {
+    const jefeViewer = await jefe()
+    // Los indicadores no cuentan anulados (regla 13): se compara con la lista ya filtrada a vigentes.
+    const vigentes = (await listRecords(jefeViewer, { filters: { status: "vigente" }, sort: "fecha", dir: "desc", page: 1 }, 100)).total
+    const titular = await loadRecordIndicators(jefeViewer, { review: undefined })
+    expect(titular.total).toBe(vigentes)
+  })
+
+  it("lo que firmó o ejecutó quien mira se marca como propio y no se elige (UI-REG-4)", async () => {
+    const rows = (await listRecords(await jefe(), { filters: {}, sort: "fecha", dir: "desc", page: 1 }, 100)).rows
+    // El registro de Arauco lo firmó el jefe: es propio, aunque actuable.
+    expect(rows.find((row) => row.id === R.duplicate)).toMatchObject({ ownRecord: true, canAct: true })
+    expect(rows.find((row) => row.id === R.prev)).toMatchObject({ ownRecord: false })
+  })
+
+  it("ordenar por lectura agrupa por unidad: kilómetros y horas no se mezclan (UI-REG-22)", async () => {
+    const jefeViewer = await jefe()
+    for (const dir of ["asc", "desc"] as const) {
+      const units = (await listRecords(jefeViewer, { filters: {}, sort: "lectura", dir, page: 1 }, 100)).rows.map((row) => row.unit)
+      expect(units).toContain("h")
+      expect(units).toContain("km")
+      const lastHours = units.lastIndexOf("h")
+      const firstKm = units.indexOf("km")
+      expect(lastHours).toBeLessThan(firstKm)
+    }
   })
 })

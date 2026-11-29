@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { MAX_REVIEW_BATCH, isOwnRecord, isReviewableRecord, reviewBatchMessage, summarizeRecordSelection } from "./record-review-batch"
+import { MAX_REVIEW_BATCH, isOwnRecord, isReviewableRecord, isSelectableForReview, reviewBatchMessage, summarizeRecordSelection } from "./record-review-batch"
 
 const row = (id: string, status = "vigente", review = "pendiente") => ({ id, status, review })
 
@@ -68,5 +68,27 @@ describe("el aviso del resultado", () => {
   it("sin ninguno marcado lo dice, con el motivo", () => {
     expect(reviewBatchMessage({ marked: 0, skipped: [{ reason: "anulado" }, { reason: "anulado" }] })).toBe("No se marcó ninguno: 2 están anulados")
     expect(reviewBatchMessage({ marked: 0, skipped: [] })).toBe("No había registros que marcar.")
+  })
+})
+
+describe("qué registros se pueden ELEGIR para revisar", () => {
+  const base = { status: "vigente", review: "pendiente", canAct: true, ownRecord: false }
+
+  it("lo que admite revisión, de una faena de quien mira y que no es suyo", () => {
+    expect(isSelectableForReview(base)).toBe(true)
+    expect(isSelectableForReview({ ...base, review: "observado" })).toBe(true)
+  })
+
+  it("lo de otra faena (equipo trasladado) no se elige aunque admita revisión (UI-REG-7)", () => {
+    expect(isSelectableForReview({ ...base, canAct: false })).toBe(false)
+  })
+
+  it("lo propio no se elige: nadie revisa lo que firmó o ejecutó (UI-REG-4)", () => {
+    expect(isSelectableForReview({ ...base, ownRecord: true })).toBe(false)
+  })
+
+  it("lo ya revisado y lo anulado no se eligen, aunque sea de la faena", () => {
+    expect(isSelectableForReview({ ...base, review: "revisado" })).toBe(false)
+    expect(isSelectableForReview({ ...base, status: "anulado" })).toBe(false)
   })
 })

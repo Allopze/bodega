@@ -6,6 +6,7 @@ import { DetailItem } from "@/components/ui/detail-item"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { executorText, formatHours, formatNumber, formatReading, plural } from "@/lib/mantencion/format"
 import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
+import type { RecordWorkOrderLink } from "@/lib/services/mantencion/records-query"
 import { formatDate, formatDateTime } from "@/lib/utils"
 import { SectionCard } from "../shared/section-card"
 import { recordAlertTags } from "./record-alerts"
@@ -86,7 +87,7 @@ export function RecordDataSection({ detail }: { detail: RecordDetail }) {
             value={detail.previousReading ? `${formatReading(detail.previousReading.value, detail.unit)} · ${formatDate(detail.previousReading.date)}` : null}
             mono
           />
-          <DetailItem layout="stacked" label="Firmado en el teléfono" value={formatDateTime(detail.signedAt)} mono />
+          <DetailItem layout="stacked" label="Firmado el" value={formatDateTime(detail.signedAt)} mono />
           <DetailItem
             layout="stacked"
             label="Recibido en la plataforma"
@@ -151,10 +152,12 @@ export function PreventiveSection({ detail }: { detail: RecordDetail }) {
                 const missing = group.items.filter((item) => item.value === "NR")
                 const skipped = group.items.filter((item) => item.value === "NA")
                 const warned = group.items.filter((item) => item.manufacturerWarning)
+                // Lo aplicable: los «No aplica» no cuentan en el total (UI-REG-15). Sin nada aplicable, no hay cuenta que dar.
+                const applicable = groupDone + missing.length
                 return (
                   <TableRow key={group.name}>
                     <TableCell className="font-semibold">{group.name}</TableCell>
-                    <TableCell className="whitespace-nowrap font-mono text-sm tabular-nums">{groupDone} de {group.items.length}</TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-sm tabular-nums">{applicable > 0 ? `${groupDone} de ${applicable}` : "—"}</TableCell>
                     <TableCell className="text-[var(--color-text-muted)]">
                       {missing.length === 0 && skipped.length === 0 && warned.length === 0 && "Sin novedad"}
                       {missing.length > 0 && (
@@ -180,7 +183,7 @@ export function PreventiveSection({ detail }: { detail: RecordDetail }) {
   )
 }
 
-export function CorrectiveSections({ detail }: { detail: RecordDetail }) {
+export function CorrectiveSections({ detail, workOrder }: { detail: RecordDetail; workOrder?: RecordWorkOrderLink | null }) {
   const corrective = detail.corrective
   if (!corrective) return null
   const workshop = corrective.workshop
@@ -189,7 +192,17 @@ export function CorrectiveSections({ detail }: { detail: RecordDetail }) {
       <SectionCard title="Trabajo realizado">
         <dl className={GRID}>
           <DetailItem layout="stacked" label="Cambio de aceite" value={corrective.oils.length ? corrective.oils.join(", ") : "No se cambió aceite"} />
-          {corrective.workOrder && <DetailItem layout="stacked" label="Orden de trabajo" value={corrective.workOrder} mono />}
+          {/* La OT se abre desde el registro cuando quien mira puede verla (UI-REG-19); si no, sólo el folio. */}
+          {(workOrder || corrective.workOrder) && (
+            <DetailItem
+              layout="stacked"
+              label="Orden de trabajo"
+              value={workOrder?.canOpen
+                ? <Link href={`/mantencion/ot/${workOrder.id}`} className="underline-offset-2 text-[var(--color-primary-ink)] hover:underline">{workOrder.folio}</Link>
+                : (workOrder?.folio ?? corrective.workOrder)}
+              mono
+            />
+          )}
         </dl>
         <p className="mt-4 whitespace-pre-wrap text-sm text-[var(--color-text)]">{corrective.description}</p>
       </SectionCard>

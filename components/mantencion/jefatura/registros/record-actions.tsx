@@ -3,12 +3,13 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { CheckCircle, ChatCircleText, FilePdf } from "@phosphor-icons/react"
+import { CheckCircle, ChatCircleText } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { ExportButton } from "@/components/ui/export-button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
+import { PdfDownloadButton } from "@/components/ui/pdf-download-button"
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
@@ -24,8 +25,11 @@ export interface RecordActionsProps {
   canObserve: boolean
   canReview: boolean
   canVoid: boolean
-  /** Quien puede abrir la app del mecánico puede crear el registro corregido. */
-  canCorrect: boolean
+  /**
+   * Adónde lleva «Crear registro corregido» (la app del mecánico, con la OT si la hay). `null` cuando quien mira
+   * no puede abrir la app del mecánico: entonces no se ofrece.
+   */
+  correctHref: string | null
   /**
    * Se llegó desde una lista: «Marcar revisado» sigue con el siguiente de ESA lista. `nextHref`
    * es `null` cuando no queda ninguno, y entonces se vuelve a `listHref`. Sin lista (`null`), es
@@ -47,7 +51,7 @@ export interface RecordActionsProps {
  * los de escribir algo (observar) o destruir algo (anular), con el verbo en el
  * botón; nunca `window.confirm`.
  */
-export function RecordActions({ recordId, folio, status, review, canExport, canObserve, canReview, canVoid, canCorrect, queue }: RecordActionsProps) {
+export function RecordActions({ recordId, folio, status, review, canExport, canObserve, canReview, canVoid, correctHref, queue }: RecordActionsProps) {
   const router = useRouter()
   const [observeOpen, setObserveOpen] = React.useState(false)
   const [voidOpen, setVoidOpen] = React.useState(false)
@@ -58,6 +62,13 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
   const voidOp = useOperation()
   const active = status === "vigente"
   const label = folio ?? "el registro"
+
+  /** Cerrar «Observar» descarta lo escrito: lo que quedó a medias no pasa a otro registro ni a otra apertura (UI-REG-2). */
+  function closeObserve() {
+    setObserveOpen(false)
+    setText("")
+    observe.setMessage("")
+  }
 
   /** Marca el registro y, si se llegó desde una lista, sigue con el siguiente de esa lista. */
   function markReviewed() {
@@ -84,7 +95,11 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
     event.preventDefault()
     observe.run(
       () => observeRecordAction({ recordId, text }),
-      () => { setObserveOpen(false); setText("") },
+      // Sin este aviso el diálogo sólo desaparecía: con conexión lenta parecía que no se había enviado (UI-REG-3).
+      (result) => {
+        closeObserve()
+        toast.success(result.message ?? "Observación enviada al mecánico.")
+      },
     )
   }
 
@@ -108,21 +123,14 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
         </Button>
       )}
       {canExport && <ExportButton action={exportRecordAction} filters={{ recordId }} />}
-      {canExport && (
-        <Button asChild variant="secondary" size="sm">
-          <a href={`/api/mantencion/registros/${recordId}/pdf`} download>
-            <FilePdf className="mr-1 h-4 w-4 shrink-0" aria-hidden />
-            Descargar PDF
-          </a>
-        </Button>
-      )}
+      {canExport && <PdfDownloadButton href={`/api/mantencion/registros/${recordId}/pdf`} />}
       {active && canVoid && (
         <Button variant="ghost-danger" size="sm" onClick={() => { voidOp.setMessage(""); setVoidOpen(true) }}>
           Anular
         </Button>
       )}
 
-      <Dialog open={observeOpen} onOpenChange={(next) => { if (!observe.pending) setObserveOpen(next) }}>
+      <Dialog open={observeOpen} onOpenChange={(next) => { if (observe.pending) return; if (next) setObserveOpen(true); else closeObserve() }}>
         <DialogContent>
           <form onSubmit={sendObservation}>
             <DialogHeader>
@@ -144,7 +152,7 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
             </Field>
             {observe.message && <p role="alert" className="mt-2 text-sm text-[var(--color-danger-ink)]">{observe.message}</p>}
             <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => setObserveOpen(false)} disabled={observe.pending}>Cancelar</Button>
+              <Button type="button" variant="secondary" onClick={closeObserve} disabled={observe.pending}>Cancelar</Button>
               <Button type="submit" loading={observe.pending} disabled={text.trim().length < 3}>Enviar observación</Button>
             </DialogFooter>
           </form>
@@ -155,7 +163,7 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
         open={voidOpen}
         onOpenChange={setVoidOpen}
         title={`Anular ${label}`}
-        description="Queda visible como anulado y deja de contar en lecturas, estado de equipos y el Panel. No se puede deshacer."
+        description="Queda visible como anulado y deja de contar en lecturas, estado de equipos y el Panel. Si el registro descontó repuestos de la bodega, vuelven al stock. No se puede deshacer."
         variant="destructive"
         confirmLabel="Anular registro"
         reasonLabel="Motivo de la anulación"
@@ -178,9 +186,9 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
           </DialogHeader>
           <DialogFooter>
             <Button variant="secondary" onClick={() => setAfterVoidOpen(false)}>Cerrar</Button>
-            {canCorrect && (
+            {correctHref && (
               <Button asChild>
-                <Link href={`/m/mantencion?corregir=${encodeURIComponent(recordId)}`}>Crear registro corregido</Link>
+                <Link href={correctHref}>Crear registro corregido</Link>
               </Button>
             )}
           </DialogFooter>

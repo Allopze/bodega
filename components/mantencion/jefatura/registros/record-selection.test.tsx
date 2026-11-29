@@ -20,7 +20,8 @@ function row(id: string, overrides: Partial<RecordListRow> = {}): RecordListRow 
     id, folio: `MP-${id}`, kind: "P", vehicleId: "veh-1", equipment, worksiteName: "Biodiversa", reading: 40_312, unit: "km",
     workDate: "2026-10-27", signedAt: "2026-10-27T15:00:00.000Z", receivedAt: "2026-10-27T15:01:00.000Z", status: "vigente", review: "pendiente",
     intervalValue: 40_000, executorKind: "yo", executorName: "Javier Roa", registeredById: "u-1", registeredByName: "Javier Roa", notDoneCount: 0,
-    alerts: { jump: false, outOfWorksite: false, manualSchedule: false, duplicate: false }, workshop: null, ...overrides,
+    alerts: { jump: false, outOfWorksite: false, manualSchedule: false, duplicate: false }, workshop: null,
+    canAct: true, ownRecord: false, ...overrides,
   }
 }
 
@@ -33,7 +34,10 @@ const ROWS = [
 
 function renderList(rows = ROWS, selectable = true) {
   return render(
-    <RecordSelectionProvider rows={rows.map((item) => ({ id: item.id, status: item.status, review: item.review }))}>
+    <RecordSelectionProvider rows={rows.map((item) => ({
+      id: item.id, status: item.status, review: item.review, canAct: item.canAct, ownRecord: item.ownRecord,
+      alerted: Object.values(item.alerts).some(Boolean),
+    }))}>
       <RecordsBulkBar />
       <RecordsSelectAll />
       <RecordsTable rows={rows} sort="fecha" dir="desc" sortHref={() => "/x"} listQuery="" selectable={selectable} />
@@ -106,6 +110,36 @@ describe("elegir registros para revisarlos en lote", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("No tienes permiso")
     expect(screen.getByRole("region", { name: "Registros elegidos" })).toBeDefined()
     expect(router.refresh).not.toHaveBeenCalled()
+  })
+
+  it("lo propio y lo de otra faena no se elige: la fila dice «De otra faena: sólo lectura» y no lleva casilla", () => {
+    renderList([
+      row("1"),
+      row("5", { ownRecord: true }),
+      row("6", { canAct: false, worksiteName: "Santa Fe" }),
+    ])
+    const boxes = table().getAllByRole("checkbox", { name: /^Elegir el registro/ }).map((box) => box.closest("label")?.textContent)
+    expect(boxes).toEqual(["Elegir el registro MP-1"])
+    expect(table().getByText("De otra faena: sólo lectura")).toBeTruthy()
+    expect(cards().getByText("De otra faena: sólo lectura")).toBeTruthy()
+  })
+
+  it("«Seleccionar todos» no cuenta lo propio ni lo de otra faena", () => {
+    renderList([row("1"), row("2"), row("5", { ownRecord: true }), row("6", { canAct: false })])
+    fireEvent.click(screen.getByRole("checkbox", { name: "Seleccionar todos los de esta página" }))
+    expect(screen.getByRole("button", { name: "Marcar 2 como revisados" })).toBeDefined()
+  })
+
+  it("la barra cuenta lo elegido con alertas y observados antes de marcarlo", () => {
+    renderList([
+      row("1", { alerts: { jump: true, outOfWorksite: false, manualSchedule: false, duplicate: false } }),
+      row("2", { review: "observado" }),
+      row("7"),
+    ])
+    fireEvent.click(screen.getByRole("checkbox", { name: "Seleccionar todos los de esta página" }))
+    const bar = screen.getByRole("region", { name: "Registros elegidos" })
+    expect(bar.textContent).toContain("De ellos, 1 con alerta y 1 observado.")
+    expect(bar.textContent).toContain("Un observado sin respuesta del mecánico se cierra sin respuesta al marcarlo.")
   })
 
   it("sin proveedor (quien no revisa) o sin `selectable` no hay casillas", () => {

@@ -239,7 +239,7 @@ describe("libro de Excel del historial", () => {
     expect(sheet.autoFilter).toBeTruthy()
     const headers = (sheet.getRow(1).values as unknown[]).slice(1)
     const column = (name: string) => headers.indexOf(name) + 1
-    for (const name of ["Fecha del trabajo", "Firmado en el teléfono", "Recibido en la plataforma"]) {
+    for (const name of ["Fecha del trabajo", "Firmado el", "Recibido en la plataforma"]) {
       const cell = sheet.getRow(2).getCell(column(name))
       expect(cell.value).toBeInstanceOf(Date)
       expect(cell.type).toBe(ExcelJS.ValueType.Date)

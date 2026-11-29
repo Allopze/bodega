@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   RECORD_FILTER_PARAMS, advancedFilterCount, compactSearchKey, hasRecordFilters, parseRecordFilters, parseRecordListContext, parseRecordQuery, recordDetailHref,
-  recordFiltersToParams, recordListHref, recordQueryToParams,
+  correctionHref, recordFiltersToParams, recordListHref, recordQueryToParams,
 } from "./records-filters"
 
 describe("filtros de Registros en la URL", () => {
@@ -97,10 +97,24 @@ describe("la lista que viaja al detalle (?lista=)", () => {
   })
 
   it("«Volver a la lista» cae en la página donde estaba el registro", () => {
-    expect(recordListHref("", null)).toBe("/mantencion/registros")
+    expect(recordListHref("revision=todos", null)).toBe("/mantencion/registros?revision=todos")
     expect(recordListHref("revision=pendiente", 3)).toBe("/mantencion/registros?revision=pendiente")
     expect(recordListHref("revision=pendiente", 25)).toBe("/mantencion/registros?revision=pendiente")
     expect(recordListHref("revision=pendiente", 26)).toBe("/mantencion/registros?revision=pendiente&page=2")
-    expect(recordListHref("", 80)).toBe("/mantencion/registros?page=4")
+    expect(recordListHref("revision=todos", 80)).toBe("/mantencion/registros?revision=todos&page=4")
+  })
+
+  it("«Todos» no es un filtro: sin pestaña explícita la lista del detalle vuelve a «Todos», no a «Por revisar» (UI-REG-1)", () => {
+    // Quien llega desde «Todos» tiene una lista sin `revision` en sus filtros: el destino tiene que decirla.
+    expect(recordListHref("", null)).toBe("/mantencion/registros?revision=todos")
+    expect(recordListHref("", 80)).toBe("/mantencion/registros?revision=todos&page=4")
+    expect(recordListHref("tipo=C", null)).toBe("/mantencion/registros?tipo=C&revision=todos")
+    // Con su pestaña, no se toca.
+    expect(recordListHref("revision=observado&tipo=C", null)).toBe("/mantencion/registros?revision=observado&tipo=C")
+  })
+
+  it("el enlace de «Crear registro corregido» lleva la OT del registro cuando la tiene (UI-APP-11)", () => {
+    expect(correctionHref("rec-1", "ot-9")).toBe("/m/mantencion?corregir=rec-1&ot=ot-9")
+    expect(correctionHref("rec-1", null)).toBe("/m/mantencion?corregir=rec-1")
   })
 })

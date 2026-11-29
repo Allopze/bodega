@@ -6,6 +6,8 @@ import type { RecordListRow } from "@/lib/services/mantencion/records-query"
 import { RecordAside } from "./record-aside"
 import { CorrectiveSections, EquipmentSection, PreventiveSection, RecordAlerts, RecordDataSection } from "./record-sections"
 import { RecordsTable } from "./records-table"
+import { SummaryBar } from "@/components/ui/summary-bar"
+import { recordIndicatorStats } from "@/lib/services/mantencion/records-filters"
 
 const equipment = { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" as const }
 
@@ -14,7 +16,8 @@ function row(overrides: Partial<RecordListRow> = {}): RecordListRow {
     id: "rec-1", folio: "MP-BIO-0001", kind: "P", vehicleId: "veh-1", equipment, worksiteName: "Biodiversa", reading: 40_312, unit: "km",
     workDate: "2026-10-27", signedAt: "2026-10-27T15:00:00.000Z", receivedAt: "2026-10-27T15:01:00.000Z", status: "vigente", review: "pendiente",
     intervalValue: 40_000, executorKind: "yo", executorName: "Javier Roa", registeredById: "u-1", registeredByName: "Javier Roa", notDoneCount: 0,
-    alerts: { jump: false, outOfWorksite: false, manualSchedule: false, duplicate: false }, workshop: null, ...overrides,
+    alerts: { jump: false, outOfWorksite: false, manualSchedule: false, duplicate: false }, workshop: null,
+    canAct: true, ownRecord: false, ...overrides,
   }
 }
 
@@ -115,6 +118,29 @@ describe("lista de registros", () => {
     expect(within(rowOf("MP-A")).getByText("Observado · espera al mecánico").className).toContain("--color-text-muted")
   })
 
+  it("una correctiva que ya no está en taller dice «Fuera de taller», no «Cerrada»; la columna se llama «Resultado» (UI-REG-24)", () => {
+    render(<RecordsTable
+      sort="fecha" dir="desc" sortHref={sortHref} listQuery=""
+      rows={[row({ id: "c", folio: "MC-C", kind: "C", intervalValue: null, workshop: null })]}
+    />)
+    expect(table().getByText("Fuera de taller")).toBeTruthy()
+    expect(table().queryByText("Cerrada")).toBeNull()
+    expect(screen.getByRole("columnheader", { name: /^Resultado/ })).toBeTruthy()
+    expect(screen.queryByRole("columnheader", { name: /^Estado/ })).toBeNull()
+  })
+
+  it("el equipo se nombra como en Equipos y la OT: código primero y «Tipo · patente» debajo (UI-TRV-2)", () => {
+    render(<RecordsTable sort="fecha" dir="desc" sortHref={sortHref} listQuery="" rows={[row()]} />)
+    expect(table().getByText("KA-135")).toBeTruthy()
+    expect(table().getByText("Camión · RBYD-98")).toBeTruthy()
+  })
+
+  it("las tarjetas llevan los títulos en `h2` (no saltan del `h1`), y lo de otra faena dice que es sólo lectura (UI-REG-9, UI-REG-7)", () => {
+    render(<RecordsTable sort="fecha" dir="desc" sortHref={sortHref} listQuery="" rows={[row({ id: "a", folio: "MP-A", canAct: false, worksiteName: "Santa Fe" })]} />)
+    expect(cards().getByRole("heading", { level: 2, name: "MP-A" })).toBeTruthy()
+    expect(cards().getByText("De otra faena: sólo lectura")).toBeTruthy()
+  })
+
   it("la revisión pendiente no se pinta: es lo normal y las pestañas ya cuentan lo que falta", () => {
     render(<RecordsTable rows={[row({ review: "pendiente" })]} sort="fecha" dir="desc" sortHref={sortHref} listQuery="" />)
     expect(table().queryByText("Pendiente")).toBeNull()
@@ -157,6 +183,13 @@ describe("lista de registros", () => {
 describe("detalle de un registro", () => {
   afterEach(cleanup)
 
+  it("datos del registro: «Firmado el» y «Registrado por» van juntos aquí (UI-REG-18)", () => {
+    render(<RecordDataSection detail={detail()} />)
+    expect(screen.getByText("Firmado el")).toBeTruthy()
+    expect(screen.queryByText(/Firmado en el teléfono/)).toBeNull()
+    expect(screen.getByText("Registrado por")).toBeTruthy()
+  })
+
   it("datos del registro: lectura anterior y pauta usada, que dice si se eligió a mano (el motivo lo da la alerta)", () => {
     render(<RecordDataSection detail={detail({
       schedule: { name: "Camiones y tractos", version: 2, intervalValue: 20_000, suggestedIntervalValue: 40_000, manualReason: "Pedido de la jefatura" },
@@ -167,6 +200,17 @@ describe("detalle de un registro", () => {
     // El motivo vive en la alerta, no en dos lugares (regla A5).
     expect(screen.queryByText(/Motivo:/)).toBeNull()
     expect(screen.getByText("Registrado por Deivis González en nombre de Javier Roa")).toBeTruthy()
+  })
+
+  it("«N de M» cuenta sólo lo aplicable: los «No aplica» no suben el total (UI-REG-15)", () => {
+    const item = (name: string, value: "R" | "NR" | "NA") => ({ key: name, name, value, reason: null, manufacturerWarning: false })
+    render(<PreventiveSection detail={detail({ groups: [
+      { name: "Frenos", items: [item("a", "R"), item("b", "R"), item("c", "R"), item("d", "NA"), item("e", "NA")] },
+      { name: "Motor", items: [item("f", "NA")] },
+    ] })} />)
+    expect(screen.getByText("Frenos").closest("tr")!.textContent).toContain("3 de 3")
+    // Sin nada aplicable no hay cuenta que dar: no dice «0 de 1».
+    expect(screen.getByText("Motor").closest("tr")!.textContent).toContain("—")
   })
 
   it("resultado por sistema: cuenta, no realizado con motivo y aviso del fabricante", () => {
@@ -201,6 +245,25 @@ describe("detalle de un registro", () => {
   it("sin alertas no dibuja la lista", () => {
     render(<RecordAlerts detail={detail()} />)
     expect(screen.queryByRole("list", { name: "Alertas del registro" })).toBeNull()
+  })
+
+  it("la OT del registro es un enlace sólo para quien puede abrirla; si no, sólo el folio (UI-REG-19)", () => {
+    const corrective = {
+      workTypes: [], oils: [], description: "Cambio", hours: 1, inWorkshop: false, workshopEntryDate: null,
+      workOrder: "OT-BIO-0001", workshopReason: null, jobs: [], drivers: [], workshop: null, updates: [],
+    }
+    const { unmount } = render(<CorrectiveSections
+      detail={detail({ kind: "C", schedule: null, groups: [], corrective })}
+      workOrder={{ id: "ot-1", folio: "OT-BIO-0001", canOpen: true }}
+    />)
+    expect(screen.getByRole("link", { name: "OT-BIO-0001" }).getAttribute("href")).toBe("/mantencion/ot/ot-1")
+    unmount()
+    render(<CorrectiveSections
+      detail={detail({ kind: "C", schedule: null, groups: [], corrective })}
+      workOrder={{ id: "ot-1", folio: "OT-BIO-0001", canOpen: false }}
+    />)
+    expect(screen.queryByRole("link", { name: "OT-BIO-0001" })).toBeNull()
+    expect(screen.getByText("OT-BIO-0001")).toBeTruthy()
   })
 
   it("correctiva: trabajo, aceite, repuestos, taller con su novedad y conductores", () => {
@@ -250,7 +313,7 @@ describe("detalle de un registro", () => {
     expect(screen.queryByRole("heading", { name: "Observaciones del mecánico" })).toBeNull()
   })
 
-  it("columna lateral: firma del mecánico sin texto de hoja de ruta, observaciones con respuesta e historial", () => {
+  it("columna lateral: sin firma repetida (vive en «Datos del registro»), observaciones con respuesta e historial", () => {
     render(<RecordAside
       photos={<p>Galería</p>}
       detail={detail({
@@ -261,7 +324,8 @@ describe("detalle de un registro", () => {
         history: [{ id: "rec-0", folio: "MP-BIO-0000", kind: "P", workDate: "2026-09-12", reading: 20_100, unit: "km", intervalValue: 20_000 }],
       })}
     />)
-    expect(screen.getByRole("heading", { name: "Firma del mecánico" })).toBeTruthy()
+    // La firma (quién y cuándo) ya está en «Datos del registro»: no se repite en una tarjeta propia (UI-REG-14).
+    expect(screen.queryByRole("heading", { name: "Firma del mecánico" })).toBeNull()
     expect(screen.queryByText(/segunda etapa/)).toBeNull()
     expect(screen.getByText("Ya la subí")).toBeTruthy()
     expect(screen.getByText("Aún sin respuesta del mecánico.")).toBeTruthy()
@@ -270,5 +334,37 @@ describe("detalle de un registro", () => {
     expect(screen.getByRole("heading", { name: "Fotos de respaldo" })).toBeTruthy()
     expect(screen.queryByText(/Toca una foto para ampliarla/)).toBeNull()
     expect(screen.queryByText(/Los últimos registros vigentes de este equipo/)).toBeNull()
+  })
+})
+
+describe("tira de indicadores de Registros", () => {
+  afterEach(cleanup)
+
+  it("cada cifra enlaza a la lista en «Todos» con su misma consulta: la cifra y la lista cuadran aunque la pestaña sea «Por revisar» (UI-REG-13)", () => {
+    const stats = recordIndicatorStats(
+      { workshopEquipment: 2, workshopStale: 1, notDoneItems: 3, notDoneRecords: 2 },
+      { revision: "pendiente", page: "3", faena: "ws-1", equipo: "KA-135" },
+    )
+    render(<SummaryBar stats={stats} />)
+    const taller = new URL(screen.getByRole("link", { name: /Equipos en taller por correctiva/ }).getAttribute("href")!, "http://x")
+    expect(taller.pathname).toBe("/mantencion/registros")
+    expect(taller.searchParams.get("revision")).toBe("todos")
+    expect(taller.searchParams.get("tipo")).toBe("C")
+    expect(taller.searchParams.get("situacion")).toBe("en_taller")
+    expect(taller.searchParams.get("estado")).toBe("vigente")
+    // Se conserva la faena y el equipo de la consulta; la página vuelve a la primera.
+    expect(taller.searchParams.get("faena")).toBe("ws-1")
+    expect(taller.searchParams.get("equipo")).toBe("KA-135")
+    expect(taller.searchParams.has("page")).toBe(false)
+
+    const pendientes = new URL(screen.getByRole("link", { name: /Ítems no realizados/ }).getAttribute("href")!, "http://x")
+    expect(pendientes.searchParams.get("revision")).toBe("todos")
+    expect(pendientes.searchParams.get("tipo")).toBe("P")
+    expect(pendientes.searchParams.get("situacion")).toBe("no_realizados")
+  })
+
+  it("un indicador en cero no se dibuja", () => {
+    const stats = recordIndicatorStats({ workshopEquipment: 0, workshopStale: 0, notDoneItems: 0, notDoneRecords: 0 }, {})
+    expect(stats).toEqual([])
   })
 })
