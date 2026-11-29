@@ -29,9 +29,17 @@ export const dynamic = "force-dynamic"
 
 const PATHNAME = "/mantencion/ot"
 
-/** Qué dice una pestaña vacía: qué significa y qué hacer, sin jerga (regla A4). */
-function emptyCopy(tab: WorkOrderTab, filtered: boolean): { title: string; description: string } {
-  if (filtered) return { title: "Ninguna orden coincide con estos filtros", description: "Prueba con otro período o quita algún filtro." }
+/**
+ * Qué dice una pestaña vacía: qué significa y qué hacer, sin jerga (regla A4). Con filtros, nombra la búsqueda y sólo
+ * habla de «otro período» si hay un período puesto (UI-OT-34).
+ */
+function emptyCopy(tab: WorkOrderTab, filtered: boolean, filtering: { q: string; hasPeriod: boolean }): { title: string; description: string } {
+  if (filtered) {
+    return {
+      title: filtering.q ? `Ninguna orden coincide con «${filtering.q}»` : "Ninguna orden coincide con estos filtros",
+      description: filtering.hasPeriod ? "Prueba con otro período o quita algún filtro." : "Quita algún filtro para ver más órdenes.",
+    }
+  }
   switch (tab) {
     case "solicitada": return { title: "No hay órdenes por asignar", description: "Las órdenes nuevas esperan hasta que la jefatura les asigna un mecánico." }
     case "asignada": return { title: "No hay órdenes asignadas", description: "Quedan las órdenes con mecánico que aún no ingresan el equipo al taller." }
@@ -57,6 +65,8 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
   const filters = parseWorkOrderQuery(raw)
   const canCreate = can(session, "mant:ot:create")
   const canManage = can(session, "mant:ot:manage")
+  // El Excel de OT exige `mant:export`: quien no lo tiene no ve el botón (UI-OT-1; el servidor igual lo exige).
+  const canExport = can(session, "mant:export")
   // Quien puede leer el Historial de mantenciones sabe adónde mirar cuando busca un trabajo que no es una OT de la plataforma.
   const canSeeHistory = can(session, "mant:records:view_worksite") || can(session, "mant:records:view_all")
   // Quien sólo ejecuta ve únicamente sus OT asignadas: «Por asignar» siempre estaría vacía.
@@ -89,7 +99,7 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
 
   const pagination = resolvePagination({ pageParam: String(filters.page), totalItems: list.total, pageSize: filters.pageSize })
   const filtered = hasWorkOrderFilters(filters)
-  const empty = emptyCopy(filters.tab, filtered)
+  const empty = emptyCopy(filters.tab, filtered, { q: filters.q ?? "", hasPeriod: !!(filters.from || filters.to || filters.closedFrom || filters.closedTo) })
   const exportFilters = { tab: filters.tab, worksiteId: filters.worksiteId, vehicleId: filters.vehicleId, assignedToUserId: filters.assignedToUserId, from: filters.from, to: filters.to, closedFrom: filters.closedFrom, closedTo: filters.closedTo, q: filters.q, partsPending: filters.partsPending }
 
   const params = new URLSearchParams()
@@ -117,7 +127,15 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Órdenes de trabajo" }]}
         actions={(
           <div className="flex flex-wrap items-center gap-2">
-            <OtExportButton filters={exportFilters} />
+            {/* UI-OT-17: el enlace al Historial sale de la página y queda en la cabecera de «Cerradas». */}
+            {filters.tab === "cerrada" && canSeeHistory && (
+              <Button asChild variant="ghost" size="sm">
+                <Link href={filters.worksiteId ? `/mantencion/registros/historicos?faena=${encodeURIComponent(filters.worksiteId)}` : "/mantencion/registros/historicos"}>
+                  Historial de mantenciones
+                </Link>
+              </Button>
+            )}
+            {canExport && <OtExportButton filters={exportFilters} />}
             {canCreate && <NewWorkOrderCta {...cta} />}
           </div>
         )}
@@ -129,28 +147,9 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
         </Suspense>
       </div>
 
-      {filters.tab === "cerrada" && canSeeHistory && (
-        // Los trabajos de los formularios anteriores y los registros firmados no son OT: viven en el Historial de mantenciones.
-        <p className="mb-3 text-sm text-[var(--color-text-muted)]">
-          Los trabajos de los formularios y los registros firmados están en el{" "}
-          <Link
-            href={filters.worksiteId ? `/mantencion/registros/historicos?faena=${encodeURIComponent(filters.worksiteId)}` : "/mantencion/registros/historicos"}
-            className="font-semibold text-[var(--color-primary-ink)] underline underline-offset-2"
-          >
-            Historial de mantenciones
-          </Link>.
-        </p>
-      )}
-
-      {filters.tab === "abiertas" && (
-        // Los tiles del tablero y del panel enlazan a «todas las abiertas»: la lista las muestra aunque ya no sea una pestaña.
-        <p className="mb-3 text-sm text-[var(--color-text-muted)]">
-          Mostrando todas las órdenes abiertas.{" "}
-          <Link href={PATHNAME} className="font-semibold text-[var(--color-primary-ink)] underline underline-offset-2">Ver por estado</Link>
-        </p>
-      )}
-
+      {/* UI-OT-17: «Abiertas» se dice con un chip removible en la barra de filtros, no con un párrafo. Los tiles del tablero enlazan a «todas las abiertas». */}
       <OtListFilters
+        openTab={filters.tab === "abiertas"}
         allWorksitesLabel={allWorksitesLabel(workOrderVisibility(viewer).kind === "all")}
         options={options}
         equipment={equipment.map((item) => ({
@@ -166,12 +165,16 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
           action={filtered
             ? <Button asChild variant="secondary"><Link href={clearFiltersHref}>Quitar los filtros</Link></Button>
             : canCreate && (filters.tab === "solicitada" || filters.tab === "abiertas")
-              ? <NewWorkOrderCta {...cta} triggerLabel="Crear la primera orden" />
-              : undefined}
+              // UI-OT-16: «Crear la primera orden» sólo si no hay ninguna OT en ninguna etapa.
+              ? <NewWorkOrderCta {...cta} triggerLabel={Object.values(list.counts).some((count) => count > 0) ? "Nueva orden" : "Crear la primera orden"} />
+              // UI-OT-29: una pestaña vacía lleva a las abiertas, donde sí hay trabajo.
+              : filters.tab !== "abiertas"
+                ? <Button asChild variant="secondary"><Link href={`${PATHNAME}?estado=abiertas`}>Ver todas las abiertas</Link></Button>
+                : undefined}
         />
       ) : (
         <>
-          <OtTable rows={list.rows} />
+          <OtTable rows={list.rows} tab={filters.tab} />
           <ServerPagination pagination={pagination} hrefForPage={(page) => buildPaginationHref(PATHNAME, raw, page, "pagina")} />
         </>
       )}

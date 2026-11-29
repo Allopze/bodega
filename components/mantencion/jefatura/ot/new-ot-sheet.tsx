@@ -14,12 +14,14 @@ import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { SubmitButton } from "@/components/ui/submit-button"
+import { useEnterAdvancesFields } from "@/lib/hooks/use-enter-advances-fields"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import type { WorkOrderEquipmentOption } from "@/lib/services/mantencion/work-orders/query"
 import {
   buildCreatePayload, checksForActionType, hiddenFieldMessage, OtRequestFields, visibleFieldKeys, type FormValues,
 } from "./ot-request-fields"
+import { DiscardConfirm, useDiscardGuard } from "./ot-action-dialogs"
 
 // El formulario compartido vive en `ot-request-fields.tsx`; se reexporta por quien ya lo importaba desde aquí.
 export { buildCreatePayload, checksForActionType }
@@ -43,8 +45,9 @@ export interface NewOtSheetProps {
   triggerLabel?: string
   triggerVariant?: "primary" | "secondary"
   /**
-   * `ops.mantencion.ot_action_type_required` encendido: el tipo de acción es obligatorio. Sólo marca el
-   * campo; quien lo exige es el servidor. Sin esta prop (la ficha del equipo) el campo se ofrece como opcional.
+   * `ops.mantencion.ot_action_type_required` encendido: el tipo de acción es obligatorio. Sólo marca el campo; quien
+   * lo exige es el servidor. La página de Órdenes y la ficha del equipo lo pasan con el valor de la configuración;
+   * sin la prop, el campo se ofrece como opcional.
    */
   actionTypeRequired?: boolean
   /** Faenas elegibles como «Faena de ejecución». Sin ellas, el campo no se ofrece. */
@@ -64,14 +67,66 @@ function initialValues(props: Pick<NewOtSheetProps, "today" | "defaultRequesterN
 /**
  * CTA del encabezado. El botón se construye aquí, en el cliente, y no lo recibe
  * la página: ver la nota de `SheetTrigger` en `@/components/ui/sheet`.
+ *
+ * Con cambios escritos, cerrar (Esc, clic fuera o «Cancelar») pregunta antes de descartarlos (UI-OT-6).
  */
 export function NewWorkOrderCta(props: NewOtSheetProps) {
-  const router = useRouter()
   const [open, setOpen] = React.useState(false)
   const [values, setValues] = React.useState<FormValues>(() => initialValues(props))
   // La clave de idempotencia nace al abrir: un reintento tras un fallo de red no duplica la OT.
   const [clientRequestId, setClientRequestId] = React.useState("")
+  const dirty = JSON.stringify(values) !== JSON.stringify(initialValues(props))
+  const guard = useDiscardGuard(dirty, () => setOpen(false), false)
+
+  function onOpenChange(next: boolean) {
+    if (next) {
+      setValues(initialValues(props))
+      setClientRequestId(crypto.randomUUID())
+      setOpen(true)
+      return
+    }
+    guard.requestClose()
+  }
+
+  return (
+    <>
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetTrigger asChild>
+          {/* UI-FIC-10: la misma altura que los botones vecinos de la cabecera (`sm`). */}
+          <Button variant={props.triggerVariant ?? "primary"} size="sm"><Plus size={14} className="mr-1.5" aria-hidden /> {props.triggerLabel ?? "Nueva orden"}</Button>
+        </SheetTrigger>
+        <SheetContent className="sm:max-w-xl">
+          {/* El formulario se monta al abrir: sus errores y su estado empiezan limpios en cada apertura (UI-OT-15). */}
+          {open && (
+            <NewOtForm
+              {...props}
+              values={values}
+              setValues={setValues}
+              clientRequestId={clientRequestId}
+              onCancel={() => guard.requestClose()}
+              onDone={() => setOpen(false)}
+            />
+          )}
+        </SheetContent>
+      </Sheet>
+      <DiscardConfirm open={guard.asking} onCancel={() => guard.setAsking(false)} onDiscard={() => { guard.setAsking(false); setOpen(false) }} />
+    </>
+  )
+}
+
+function NewOtForm({
+  values, setValues, clientRequestId, onCancel, onDone, ...props
+}: NewOtSheetProps & {
+  values: FormValues
+  setValues: React.Dispatch<React.SetStateAction<FormValues>>
+  clientRequestId: string
+  onCancel: () => void
+  onDone: () => void
+}) {
+  const router = useRouter()
   const formRef = React.useRef<HTMLFormElement>(null)
+  // Enter avanza de campo y no envía la orden a medias (UI-OT-5); el hook necesita el formulario ya montado.
+  useEnterAdvancesFields(formRef)
 
   const [state, formAction] = useActionState<ActionState & { data?: Record<string, unknown> }, FormData>(async (prev, formData) => {
     const result = await createWorkOrderAction(prev, formData)
@@ -79,20 +134,12 @@ export function NewWorkOrderCta(props: NewOtSheetProps) {
       const id = String(result.data?.id ?? "")
       const folio = String(result.data?.folio ?? "")
       toast.success(folio ? `Orden ${folio} creada` : "Orden creada")
-      setOpen(false)
+      onDone()
       if (id) router.push(`/mantencion/ot/${id}`)
     }
     // Los errores se muestran en el formulario, no además en un toast.
     return result
   }, INITIAL_STATE)
-
-  function onOpenChange(next: boolean) {
-    if (next) {
-      setValues(initialValues(props))
-      setClientRequestId(crypto.randomUUID())
-    }
-    setOpen(next)
-  }
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => setValues((current) => ({ ...current, [key]: value }))
   const errors = state.ok ? undefined : state.fieldErrors
@@ -125,102 +172,95 @@ export function NewWorkOrderCta(props: NewOtSheetProps) {
   const generalMessage = state.ok ? undefined : hasFieldErrors ? hiddenFieldMessage(errors, visibleKeys) : state.message || undefined
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetTrigger asChild>
-        <Button variant={props.triggerVariant ?? "primary"}><Plus size={14} className="mr-1.5" aria-hidden /> {props.triggerLabel ?? "Nueva orden"}</Button>
-      </SheetTrigger>
-      <SheetContent className="sm:max-w-xl">
-        <form ref={formRef} action={formAction} className="flex min-h-0 flex-1 flex-col">
-          <SheetHeader>
-            <div>
-              <SheetTitle>Nueva orden de trabajo</SheetTitle>
-              <SheetDescription>
-                Le avisamos a Mantención y la orden queda en tu nombre.
-              </SheetDescription>
-            </div>
-            <SheetCloseButton />
-          </SheetHeader>
+    <form ref={formRef} action={formAction} className="flex min-h-0 flex-1 flex-col">
+      <SheetHeader>
+        <div>
+          <SheetTitle>Nueva orden de trabajo</SheetTitle>
+          <SheetDescription>
+            Le avisamos a Mantención y la orden queda en tu nombre.
+          </SheetDescription>
+        </div>
+        <SheetCloseButton />
+      </SheetHeader>
 
-          <SheetBody className="space-y-4">
-            {generalMessage && (
-              <p role="alert" tabIndex={-1} data-form-alert className="text-sm text-[var(--color-danger-ink)]">{generalMessage}</p>
-            )}
-            <input type="hidden" name="payload" value={payload} />
+      <SheetBody className="space-y-4">
+        {generalMessage && (
+          <p role="alert" tabIndex={-1} data-form-alert className="text-sm text-[var(--color-danger-ink)]">{generalMessage}</p>
+        )}
+        <input type="hidden" name="payload" value={payload} />
 
-            <FieldGroup>
-              <Field
-                label="Equipo"
-                htmlFor="ot-equipo"
-                required
-                error={fieldError("vehicleId")}
-              >
-                <Combobox
-                  id="ot-equipo"
-                  options={equipmentOptions}
-                  value={values.vehicleId}
-                  onChange={(value) => {
-                    // El mecánico elegido es de la faena del equipo anterior: con otro equipo se vuelve a elegir.
-                    // La faena de ejecución no puede ser la del equipo: con otro equipo se vuelve a elegir.
-                    setValues((current) => ({ ...current, vehicleId: value, executionWorksiteId: "", ...(props.worksiteMechanics ? { assignedToUserId: "" } : {}) }))
-                  }}
-                  placeholder="Busca por código o patente"
+        <FieldGroup>
+          <Field
+            label="Equipo"
+            htmlFor="ot-equipo"
+            required
+            error={fieldError("vehicleId")}
+          >
+            <Combobox
+              id="ot-equipo"
+              options={equipmentOptions}
+              value={values.vehicleId}
+              onChange={(value) => {
+                // El mecánico elegido es de la faena del equipo anterior: con otro equipo se vuelve a elegir.
+                // La faena de ejecución no puede ser la del equipo: con otro equipo se vuelve a elegir.
+                setValues((current) => ({ ...current, vehicleId: value, executionWorksiteId: "", ...(props.worksiteMechanics ? { assignedToUserId: "" } : {}) }))
+              }}
+              placeholder="Busca por código o patente"
+            />
+          </Field>
+
+          {chosen && (
+            <Field label="Faena de imputación" htmlFor="ot-faena-imputacion" helper="Es la faena del equipo y no se cambia aquí: el folio se imputa a ella.">
+              <Input id="ot-faena-imputacion" value={chosen.worksiteName} readOnly />
+            </Field>
+          )}
+
+          <OtRequestFields
+            values={values}
+            setValues={setValues}
+            fieldError={fieldError}
+            actionTypeRequired={props.actionTypeRequired}
+            executionOptions={executionOptions}
+          />
+
+          {props.mechanics && (
+            <Field label="Mecánico (opcional)" htmlFor="ot-mecanico" error={fieldError("assignedToUserId")} helper="Si lo dejas vacío, la orden queda por asignar hasta que la asignes.">
+              <OptionSelect
+                id="ot-mecanico"
+                emptyLabel="Dejar por asignar"
+                options={mechanicOptions}
+                value={values.assignedToUserId}
+                onValueChange={(value) => set("assignedToUserId", value)}
+              />
+            </Field>
+          )}
+
+          {props.worksiteMechanics && chosen && (
+            faenaMechanics.length > 1 ? (
+              <Field label="Mecánico" htmlFor="ot-mecanico" required error={fieldError("assignedToUserId")} helper={`Mecánicos de ${chosen.worksiteName}. La jefatura de mantención puede reasignarla.`}>
+                <OptionSelect
+                  id="ot-mecanico"
+                  emptyLabel="Elige un mecánico"
+                  options={faenaMechanics.map((mechanic) => ({ value: mechanic.id, label: mechanic.name }))}
+                  value={values.assignedToUserId}
+                  onValueChange={(value) => set("assignedToUserId", value)}
                 />
               </Field>
+            ) : (
+              <p className="text-sm text-[var(--color-text-muted)]" data-testid="ot-mecanico-faena">
+                {faenaMechanics.length === 1
+                  ? <>Se asigna a <strong className="font-semibold text-[var(--color-text)]">{faenaMechanics[0]!.name}</strong>, mecánico de {chosen.worksiteName}. La jefatura de mantención puede reasignarla.</>
+                  : `${chosen.worksiteName} no tiene mecánico: la orden queda por asignar y la jefatura de mantención la asigna.`}
+              </p>
+            )
+          )}
+        </FieldGroup>
+      </SheetBody>
 
-              {chosen && (
-                <Field label="Faena de imputación" htmlFor="ot-faena-imputacion" helper="Es la faena del equipo y no se cambia aquí: el folio se imputa a ella.">
-                  <Input id="ot-faena-imputacion" value={chosen.worksiteName} readOnly />
-                </Field>
-              )}
-
-              <OtRequestFields
-                values={values}
-                setValues={setValues}
-                fieldError={fieldError}
-                actionTypeRequired={props.actionTypeRequired}
-                executionOptions={executionOptions}
-              />
-
-              {props.mechanics && (
-                <Field label="Mecánico (opcional)" htmlFor="ot-mecanico" error={fieldError("assignedToUserId")} helper="Si lo dejas vacío, la orden queda por asignar hasta que la asignes.">
-                  <OptionSelect
-                    id="ot-mecanico"
-                    emptyLabel="Dejar por asignar"
-                    options={mechanicOptions}
-                    value={values.assignedToUserId}
-                    onValueChange={(value) => set("assignedToUserId", value)}
-                  />
-                </Field>
-              )}
-
-              {props.worksiteMechanics && chosen && (
-                faenaMechanics.length > 1 ? (
-                  <Field label="Mecánico" htmlFor="ot-mecanico" required error={fieldError("assignedToUserId")} helper={`Mecánicos de ${chosen.worksiteName}. La jefatura de mantención puede reasignarla.`}>
-                    <OptionSelect
-                      id="ot-mecanico"
-                      emptyLabel="Elige un mecánico"
-                      options={faenaMechanics.map((mechanic) => ({ value: mechanic.id, label: mechanic.name }))}
-                      value={values.assignedToUserId}
-                      onValueChange={(value) => set("assignedToUserId", value)}
-                    />
-                  </Field>
-                ) : (
-                  <p className="text-sm text-[var(--color-text-muted)]" data-testid="ot-mecanico-faena">
-                    {faenaMechanics.length === 1
-                      ? <>Se asigna a <strong className="font-semibold text-[var(--color-text)]">{faenaMechanics[0]!.name}</strong>, mecánico de {chosen.worksiteName}. La jefatura de mantención puede reasignarla.</>
-                      : `${chosen.worksiteName} no tiene mecánico: la orden queda por asignar y la jefatura de mantención la asigna.`}
-                  </p>
-                )
-              )}
-            </FieldGroup>
-          </SheetBody>
-
-          <SheetFooter>
-            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
-            <SubmitButton label="Crear orden" loadingLabel="Creando…" disabled={!values.vehicleId || !clientRequestId} />
-          </SheetFooter>
-        </form>
-      </SheetContent>
-    </Sheet>
+      <SheetFooter>
+        <Button type="button" variant="secondary" onClick={onCancel}>Cancelar</Button>
+        <SubmitButton label="Crear orden" loadingLabel="Creando…" disabled={!values.vehicleId || !clientRequestId} />
+      </SheetFooter>
+    </form>
   )
 }

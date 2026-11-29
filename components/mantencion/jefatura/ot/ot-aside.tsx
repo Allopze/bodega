@@ -1,11 +1,10 @@
 import Link from "next/link"
-import { Clock, User } from "@phosphor-icons/react/dist/ssr"
 import { MetaBadge } from "@/components/states/state-badge"
 import type { WorkOrderDetail, WorkOrderEventDetail } from "@/lib/services/mantencion/work-orders/types"
-import { formatDate, formatDateTime } from "@/lib/utils"
+import { formatDate, formatDateTime, formatQty } from "@/lib/utils"
 import { SectionCard } from "../shared/section-card"
 import { ACTION_TYPE_LABELS, SPECIALTY_LABELS, isActionType, type Specialty } from "@/lib/mantencion/action-type"
-import { actionTypeText, laborHoursText, otEventLabel, OT_STATE_META, specialtiesText } from "./ot-labels"
+import { RECORD_KIND_LABELS, actionTypeText, laborHoursText, otEventLabel, OT_STATE_META, specialtiesText } from "./ot-labels"
 import { sortEventsNewestFirst } from "./ot-format"
 
 const LINK = "text-sm font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
@@ -20,7 +19,26 @@ function changeText(event: WorkOrderEventDetail): string | null {
     if (from && to) return `${from} → ${to}`
     if (to) return `Nueva fecha: ${to}`
   }
+  // UI-OT-30: el nombre del mecánico, no su id (`query.ts` lo agrega al leer el evento).
+  if (event.type === "assigned" && typeof set.toName === "string") return `Mecánico: ${set.toName}`
+  if (event.type === "unassigned" && typeof set.fromName === "string") return `Mecánico retirado: ${set.fromName}`
   return null
+}
+
+/**
+ * UI-NP-15: una línea de nota de pedido dice qué repuesto y cuánto, con el código de la nota como enlace. Lee el
+ * `changeSet` con respaldo: los eventos viejos no traen `itemDescription` ni `quantity`, y entonces sólo queda el código.
+ */
+function partsNoteLine(event: WorkOrderEventDetail, canOpenNotes: boolean): { text: string; href: string | null } | null {
+  if (event.type !== "parts_note_resolved") return null
+  const set = event.changeSet ?? {}
+  const description = typeof set.itemDescription === "string" ? set.itemDescription : null
+  const quantity = typeof set.quantity === "number" && Number.isFinite(set.quantity) ? formatQty(set.quantity) : null
+  const code = typeof set.noteCode === "string" ? set.noteCode : typeof set.code === "string" ? set.code : null
+  const noteId = typeof set.noteId === "string" ? set.noteId : null
+  const what = description ? (quantity ? `${quantity} × ${description}` : description) : null
+  const text = [what, code].filter(Boolean).join(" · ")
+  return text ? { text, href: canOpenNotes && noteId ? `/mantencion/notas-pedido/${noteId}` : null } : null
 }
 
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {})
@@ -60,7 +78,7 @@ export function classificationChanges(event: WorkOrderEventDetail): string[] {
  * `EntityTimeline`, que sólo dibuja `from → to` de un estado. El motivo de un
  * rechazo o de una anulación se ve siempre.
  */
-export function OtTimeline({ events }: { events: WorkOrderEventDetail[] }) {
+export function OtTimeline({ events, canOpenNotes = false }: { events: WorkOrderEventDetail[]; canOpenNotes?: boolean }) {
   const sorted = sortEventsNewestFirst(events)
   return (
     <SectionCard title="Movimientos">
@@ -71,16 +89,17 @@ export function OtTimeline({ events }: { events: WorkOrderEventDetail[] }) {
           {sorted.map((event) => {
             const change = changeText(event)
             const classification = classificationChanges(event)
+            const partsNote = partsNoteLine(event, canOpenNotes)
             return (
               <li key={event.id} className="relative">
                 <span aria-hidden className="absolute -left-[31px] top-1.5 flex h-4 w-4 items-center justify-center rounded-full border-2 border-[var(--color-border)] bg-[var(--color-surface)]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-text-subtle)]" />
                 </span>
+                {/* UI-OT-19: la hora y el nombre van como texto; los íconos sólo repetían lo que ya se lee. */}
                 <div className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--color-text-muted)]">
-                  <Clock size={12} aria-hidden />
                   <time className="font-mono tabular-nums" dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time>
                   <span aria-hidden>·</span>
-                  <span className="inline-flex items-center gap-1"><User size={12} aria-hidden />{event.actorName}</span>
+                  <span>{event.actorName}</span>
                 </div>
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-sm font-semibold text-[var(--color-text)]">
                   {otEventLabel(event)}
@@ -89,6 +108,11 @@ export function OtTimeline({ events }: { events: WorkOrderEventDetail[] }) {
                   )}
                 </p>
                 {change && <p className="mt-0.5 font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{change}</p>}
+                {partsNote && (
+                  <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+                    {partsNote.href ? <Link href={partsNote.href} className={LINK}>{partsNote.text}</Link> : partsNote.text}
+                  </p>
+                )}
                 {classification.length > 0 && (
                   <ul aria-label="Qué cambió" className="mt-0.5 space-y-0.5 text-xs text-[var(--color-text-muted)]">
                     {classification.map((line) => <li key={line}>{line}</li>)}
@@ -117,11 +141,10 @@ export function OtLinks({ detail }: { detail: WorkOrderDetail }) {
         <div>
           <h3 className="mb-1.5 text-sm font-semibold text-[var(--color-text)]">Registros firmados</h3>
           {records.length === 0 ? (
-            <p className="text-sm text-[var(--color-text-muted)]">Todavía no hay registros enlazados. El mecánico los firma desde su app o desde esta página.</p>
+            <p className="text-sm text-[var(--color-text-muted)]">Sin registros firmados.</p>
           ) : (
             <ul className="divide-y divide-[var(--color-border)]">
               {records.map((record) => {
-                const kind = record.kind === "P" ? "Preventiva" : "Correctiva"
                 const label = record.folio ?? "Sin folio"
                 return (
                   <li key={record.id} className="flex items-baseline justify-between gap-3 py-2">
@@ -130,8 +153,8 @@ export function OtLinks({ detail }: { detail: WorkOrderDetail }) {
                         ? <Link href={`/mantencion/registros/${record.id}`} className={`${LINK} font-mono`}>{label}</Link>
                         : <span className="font-mono font-semibold">{label}</span>}
                       <span className="block text-xs text-[var(--color-text-muted)]">
-                        {kind} · {formatDate(record.workDate)}
-                        {record.status === "anulado" && " · anulado"}
+                        {RECORD_KIND_LABELS[record.kind]} · {formatDate(record.workDate)}
+                        {record.status === "anulado" && <MetaBadge meta={{ label: "Anulado", variant: "neutral" }} size="sm" className="ml-1.5" />}
                         {!record.canOpen && " · sin acceso para abrirlo"}
                       </span>
                     </span>
@@ -153,7 +176,7 @@ export function OtLinks({ detail }: { detail: WorkOrderDetail }) {
                 <Link href={`/prevencion/capa/${detail.inspectionFinding.capaActionId}`} className={LINK}>Ver la acción correctiva (CAPA)</Link>
               </p>
             )}
-            <p className="mt-1 text-xs text-[var(--color-text-muted)]">Al dar la conformidad en faena, la acción correctiva se acredita y el hallazgo se cierra.</p>
+            {/* El aviso de que la conformidad acredita la CAPA vive en el diálogo de conformidad (UI-OT-4), no aquí. */}
           </div>
         )}
       </div>
@@ -161,10 +184,10 @@ export function OtLinks({ detail }: { detail: WorkOrderDetail }) {
   )
 }
 
-export function OtAside({ detail }: { detail: WorkOrderDetail }) {
+export function OtAside({ detail, canOpenNotes = false }: { detail: WorkOrderDetail; canOpenNotes?: boolean }) {
   return (
     <aside aria-label="Movimientos y registros enlazados" className="flex min-w-0 flex-col gap-4">
-      <OtTimeline events={detail.events} />
+      <OtTimeline events={detail.events} canOpenNotes={canOpenNotes} />
       <OtLinks detail={detail} />
     </aside>
   )

@@ -4,20 +4,20 @@ import { CheckCircle, Circle, CheckSquare, Square } from "@phosphor-icons/react/
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { DetailItem } from "@/components/ui/detail-item"
-import { EmptyState } from "@/components/ui/empty-state"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
-import { formatNumber } from "@/lib/mantencion/format"
+import { formatNumber, formatReading } from "@/lib/mantencion/format"
 import { OT_ITEM_KIND_LABELS, type OtItemKind } from "@/lib/mantencion/work-order-states"
 import type { WorkOrderDetail, WorkOrderItemDetail, WorkOrderPartsRequest } from "@/lib/services/mantencion/work-orders/types"
 import { SparePartIdentity, SparePartName, SparePartReference, sparePartIdentity } from "@/components/mantencion/spare-part-reference"
 import type { WorkOrderPartsOverview } from "@/lib/services/mantencion/parts/types"
 import { OtConsumptions, OtPartsOverview } from "../notas-pedido/ot-parts-overview"
 import { SectionCard } from "../shared/section-card"
-import { OT_STAGE_LABELS, OT_STATE_META, actionTypeText, daysInWorkshopDetailText, laborHoursText, nextStepText, specialtiesText } from "./ot-labels"
-import { formatDay, sortEventsNewestFirst } from "./ot-format"
-import { formatDateTime, todayInChile } from "@/lib/utils"
+import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
+import { OT_STAGE_LABELS, OT_STATE_META, actionTypeDetailText, daysInWorkshopDetailText, laborHoursText, nextStepText, otEventLabel, specialtiesText } from "./ot-labels"
+import { sortEventsNewestFirst } from "./ot-format"
+import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
 import { EstimateCell } from "./ot-table"
 
 const GRID = "grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3"
@@ -52,9 +52,10 @@ interface Stage {
 
 function stagesOf(detail: WorkOrderDetail): Stage[] {
   const { entry, exit, reception, faenaReception } = detail
+  // UI-OT-28: el taller interno se nombra una vez; el externo lleva su marca.
   const workshop = entry
     ? entry.workshopName
-      ? `${entry.workshopName} (${entry.workshopKind === "interno" ? "interno" : "externo"})`
+      ? entry.workshopKind === "interno" ? entry.workshopName : `${entry.workshopName} (externo)`
       : entry.workshopKind === "interno" ? "Taller interno" : "Taller externo"
     : null
   const join = (...parts: Array<string | null | undefined | false>) => parts.filter(Boolean).join(" · ")
@@ -69,8 +70,9 @@ function stagesOf(detail: WorkOrderDetail): Stage[] {
             join(workshop, entry.workshopManagerName && `Encargado ${entry.workshopManagerName}`),
             join(
               entry.operatorName && `Operador ${entry.operatorName}`,
-              entry.odometer != null && `Kilómetro ${formatNumber(entry.odometer)}`,
-              entry.hourmeter != null && `Horómetro ${formatNumber(entry.hourmeter)}`,
+              // UI-OT-8: la lectura lleva su unidad («Odómetro 120.500 km»), no un «Kilómetro» que suena a punto kilométrico.
+              entry.odometer != null && `Odómetro ${formatReading(entry.odometer, "km")}`,
+              entry.hourmeter != null && `Horómetro ${formatReading(entry.hourmeter, "h")}`,
             ),
             entry.startedByName ? `Registrado por ${entry.startedByName}` : "",
           ].filter(Boolean)
@@ -138,8 +140,12 @@ export function OtProgressSection({ detail }: { detail: WorkOrderDetail }) {
   )
 }
 
-/** «Datos de la orden»: tipo, fecha, solicitante, mecánico y quién la creó. El folio, el equipo y la faena ya están en el título de la página. */
-export function OtHeaderSection({ detail }: { detail: WorkOrderDetail }) {
+/**
+ * «Datos de la orden»: tipo, fecha, solicitante, mecánico y quién la creó. El folio y la faena ya están en el título de
+ * la página. El equipo va como identidad (código primero, como en la lista) y enlaza a su ficha si quien mira puede
+ * verla (`equipmentHref`, lo decide la página con `VEHICLE_FICHA_AREA_PERMISSIONS`; UI-TRV-2).
+ */
+export function OtHeaderSection({ detail, equipmentHref = null }: { detail: WorkOrderDetail; equipmentHref?: string | null }) {
   return (
     <SectionCard title="Datos de la orden">
       <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2" role="group" aria-label="Tipo de trabajo">
@@ -147,16 +153,20 @@ export function OtHeaderSection({ detail }: { detail: WorkOrderDetail }) {
         <PaperCheck checked={detail.maintenance} label="Mantención" />
       </div>
       <dl className={GRID}>
-        <DetailItem layout="stacked" label="Fecha de la orden" value={formatDay(detail.requestDate)} mono />
+        <DetailItem layout="stacked" label="Fecha de la orden" value={formatDate(detail.requestDate)} mono />
         <DetailItem layout="stacked" label="Solicitante" value={detail.requesterName} />
-        <DetailItem layout="stacked" label="Tipo de equipo" value={detail.equipmentType} />
+        <DetailItem
+          layout="stacked"
+          label="Equipo"
+          value={<VehicleIdentity code={detail.equipmentCode} plate={detail.equipmentPlate} type={detail.equipmentType} href={equipmentHref} />}
+        />
         <DetailItem
           layout="stacked"
           label="Mecánico"
           value={detail.assignedToName ? `${detail.assignedToName}${detail.assignedAt ? ` · desde ${formatDateTime(detail.assignedAt)}` : ""}` : "Sin asignar"}
         />
         <DetailItem layout="stacked" label="Creada por" value={detail.requestedByName} />
-        <DetailItem layout="stacked" label="Tipo de acción" value={actionTypeText(detail.effectiveActionType)} />
+        <DetailItem layout="stacked" label="Tipo de acción" value={actionTypeDetailText(detail)} />
         <DetailItem layout="stacked" label="Especialidades" value={specialtiesText(detail.specialties)} />
         <DetailItem layout="stacked" label="Faena de imputación" value={detail.worksiteName} />
         {detail.executionWorksiteName && <DetailItem layout="stacked" label="Faena de ejecución" value={detail.executionWorksiteName} />}
@@ -195,44 +205,41 @@ function DoneCell({ item }: { item: WorkOrderItemDetail }) {
 /** «TRABAJOS ANEXOS (REPARACIÓN)» y «REGISTRO DE MANTENCIONES SOLICITADAS O ASIGNADAS EN TALLER»: líneas numeradas con Sí / No. */
 export function OtItemsSection({ detail, kind }: { detail: WorkOrderDetail; kind: OtItemKind }) {
   const items = detail.items.filter((item) => item.kind === kind).sort((a, b) => a.sortOrder - b.sortOrder)
-  if (kind === "anexo" && !detail.repair && items.length === 0) return null
+  // UI-OT-18: una lista sin líneas no es una tarjeta de relleno («No hay líneas en esta lista.»): no se dibuja.
+  if (items.length === 0) return null
   const title = OT_ITEM_KIND_LABELS[kind]
   return (
     <SectionCard title={title}>
-      {items.length === 0 ? (
-        <Pending>No hay líneas en esta lista.</Pending>
-      ) : (
-        <TableRoot aria-label={title} framed={false} className="-mx-5 w-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-10">N°</TableHead>
-                <TableHead>Trabajo</TableHead>
-                <TableHead>¿Realizado?</TableHead>
-                <TableHead>Nota</TableHead>
+      <TableRoot aria-label={title} framed={false} className="-mx-5 w-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-10">N°</TableHead>
+              <TableHead>Trabajo</TableHead>
+              <TableHead>¿Realizado?</TableHead>
+              <TableHead>Nota</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((item, index) => (
+              <TableRow key={item.id}>
+                <TableCell className="font-mono text-xs tabular-nums">{index + 1}</TableCell>
+                <TableCell>
+                  {item.description}
+                  {item.origin === "taller" && <span className="block text-xs text-[var(--color-text-muted)]">Agregado en el taller</span>}
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <DoneCell item={item} />
+                  {item.markedByName && item.markedAt && (
+                    <span className="block text-xs text-[var(--color-text-muted)]">{item.markedByName} · {formatDateTime(item.markedAt)}</span>
+                  )}
+                </TableCell>
+                <TableCell className="text-xs">{item.note ?? "—"}</TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((item, index) => (
-                <TableRow key={item.id}>
-                  <TableCell className="font-mono text-xs tabular-nums">{index + 1}</TableCell>
-                  <TableCell>
-                    {item.description}
-                    {item.origin === "taller" && <span className="block text-xs text-[var(--color-text-muted)]">Agregado en el taller</span>}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    <DoneCell item={item} />
-                    {item.markedByName && item.markedAt && (
-                      <span className="block text-xs text-[var(--color-text-muted)]">{item.markedByName} · {formatDateTime(item.markedAt)}</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-xs">{item.note ?? "—"}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableRoot>
-      )}
+            ))}
+          </TableBody>
+        </Table>
+      </TableRoot>
     </SectionCard>
   )
 }
@@ -259,12 +266,16 @@ function quantityText(line: Pick<WorkOrderPartsRequest, "quantity" | "unitOfMeas
  * `partsRequestHref` lo calcula la página (permiso y OT no cerrada). Una línea con producto de catálogo
  * muestra su SKU y N° de parte; el nombre enlaza a la ficha del repuesto sólo con `canOpenSpareParts`
  * (`repuestos:catalog`).
+ *
+ * UI-NP-11: «Pedir repuestos» (la nota, que jefatura reserva o compra) va primero; «Solicitar compra» (directa)
+ * queda como secundaria. Sin nada que mostrar, una sola línea dice qué hacer: no hay tarjetas de relleno (UI-OT-18).
  */
 export function OtPartsRequestsSection({
   detail,
   canOpenRequests,
   canOpenSpareParts = false,
   partsRequestHref,
+  partsNoteHref = null,
   overview = null,
   canOpenNotes = false,
   canManageNotes = false,
@@ -273,6 +284,8 @@ export function OtPartsRequestsSection({
   canOpenRequests: boolean
   canOpenSpareParts?: boolean
   partsRequestHref: string | null
+  /** «Pedir repuestos»: `/mantencion/notas-pedido/nueva?ot=<id>`. `null` si quien mira no puede crear notas (`mant:np:create`) o la OT ya no admite repuestos. */
+  partsNoteHref?: string | null
   /** Notas de pedido, reservas y consumos de la OT; `null` si quien mira no ve las notas de pedido. */
   overview?: WorkOrderPartsOverview | null
   /** Quien puede abrir la bandeja y el detalle de las notas (`mant:np:view_worksite|manage`). */
@@ -282,32 +295,25 @@ export function OtPartsRequestsSection({
 }) {
   const lines = detail.partsRequests
   const today = todayInChile()
-  const orderLink = partsRequestHref
+  const requestLink = partsRequestHref
     ? <Button asChild variant="secondary" size="sm"><Link href={partsRequestHref}>Solicitar compra</Link></Button>
+    : null
+  const noteLink = partsNoteHref
+    ? <Button asChild variant="primary" size="sm"><Link href={partsNoteHref}>Pedir repuestos</Link></Button>
     : null
   const openableIds = detail.linkedRecords.filter((record) => record.canOpen).map((record) => record.id)
   const openable = new Set(openableIds)
   const hasNotes = !!overview && (overview.notes.length > 0 || overview.available.some((part) => part.remaining > 0))
+  const hasConsumptions = overview ? overview.consumptions.length > 0 : detail.partsUsed.length > 0
+  const nothingYet = lines.length === 0 && !hasNotes && !hasConsumptions
 
   return (
-    <SectionCard title="Repuestos" action={lines.length > 0 ? orderLink : null}>
+    <SectionCard title="Repuestos" action={noteLink || requestLink ? <div className="flex flex-wrap items-center gap-2">{noteLink}{requestLink}</div> : null}>
       {overview && <div className={hasNotes ? "mb-4" : undefined}><OtPartsOverview workOrderId={detail.id} overview={overview} canOpenNotes={canOpenNotes} canManage={canManageNotes} /></div>}
-      {/* Siempre presente (también sin solicitudes): es el nombre con que se encuentra la tabla de compras. */}
-      <h3 className="mb-1.5 text-sm font-semibold text-[var(--color-text)]">Solicitudes de compra</h3>
-      {lines.length === 0 ? (
-        orderLink ? (
-          <EmptyState
-            compact
-            as="p"
-            title="Sin solicitudes de compra"
-            description="Si hay que comprar un repuesto para esta orden, solicítalo desde aquí: la solicitud queda vinculada a la OT y al equipo."
-            action={orderLink}
-          />
-        ) : (
-          <Pending>Aún no hay solicitudes de compra para esta orden.</Pending>
-        )
-      ) : (
+      {lines.length > 0 && (
         <>
+          {/* Con solicitudes, la tabla de compras lleva su nombre; sin ellas no hay tabla que nombrar. */}
+          <h3 className="mb-1.5 text-sm font-semibold text-[var(--color-text)]">Solicitudes de compra</h3>
           {/* Bajo md, tarjetas: a 390 px la tabla partía el SKU en cuatro renglones y cortaba el estado. */}
           <ul aria-label="Solicitudes de compra" className="flex flex-col gap-2 md:hidden">
             {lines.map((line) => (
@@ -377,46 +383,55 @@ export function OtPartsRequestsSection({
         </>
       )}
 
-      <div className="mt-4 border-t border-[var(--color-border)] pt-3">
-        <h3 className="mb-1.5 text-sm font-semibold text-[var(--color-text)]">Declarados en los registros</h3>
-        {overview ? (
-          <OtConsumptions consumptions={overview.consumptions} openableRecordIds={openableIds} />
-        ) : detail.partsUsed.length === 0 ? (
-          <Pending>Ningún registro enlazado declara repuestos.</Pending>
-        ) : (
-          <ul aria-label="Repuestos declarados en los registros" className="flex flex-col gap-1 text-sm text-[var(--color-text)]">
-            {detail.partsUsed.map((part, index) => (
-              <li key={`${part.recordId}-${index}`}>
-                <span className="tabular-nums">{formatNumber(part.quantity)} × {part.description}</span>
-                <span className="text-[var(--color-text-muted)]"> · </span>
-                {openable.has(part.recordId)
-                  ? <Link href={`/mantencion/registros/${part.recordId}`} className={TEXT_LINK}>{part.recordFolio ?? "Registro"}</Link>
-                  : <span className="font-mono text-sm text-[var(--color-text-muted)]">{part.recordFolio ?? "Registro"}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {nothingYet && (
+        <Pending>
+          {partsNoteHref
+            ? "Sin compras ni consumos. Pide repuestos con una nota: jefatura los reserva de la bodega o los compra."
+            : "Sin compras ni consumos."}
+        </Pending>
+      )}
+
+      {hasConsumptions && (
+        <div className="mt-4 border-t border-[var(--color-border)] pt-3">
+          <h3 className="mb-1.5 text-sm font-semibold text-[var(--color-text)]">Declarados en los registros</h3>
+          {overview ? (
+            <OtConsumptions consumptions={overview.consumptions} openableRecordIds={openableIds} />
+          ) : (
+            <ul aria-label="Repuestos declarados en los registros" className="flex flex-col gap-1 text-sm text-[var(--color-text)]">
+              {detail.partsUsed.map((part, index) => (
+                <li key={`${part.recordId}-${index}`}>
+                  <span className="tabular-nums">{formatNumber(part.quantity)} × {part.description}</span>
+                  <span className="text-[var(--color-text-muted)]"> · </span>
+                  {openable.has(part.recordId)
+                    ? <Link href={`/mantencion/registros/${part.recordId}`} className={TEXT_LINK}>{part.recordFolio ?? "Registro"}</Link>
+                    : <span className="font-mono text-sm text-[var(--color-text-muted)]">{part.recordFolio ?? "Registro"}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </SectionCard>
   )
 }
 
+/** «Observaciones»: sólo si la OT tiene texto; una tarjeta «Sin observaciones.» era relleno (UI-OT-18). */
 export function OtObservationsSection({ detail }: { detail: WorkOrderDetail }) {
+  if (!detail.observations) return null
   return (
     <SectionCard title="Observaciones">
-      {detail.observations
-        ? <p className="whitespace-pre-wrap text-sm text-[var(--color-text)]">{detail.observations}</p>
-        : <Pending>Sin observaciones.</Pending>}
+      <p className="whitespace-pre-wrap text-sm text-[var(--color-text)]">{detail.observations}</p>
     </SectionCard>
   )
 }
 
 /**
  * La OT sigue al equipo (decisión 2026-11-22): tras un traslado, la faena actual del equipo da la recepción
- * y la conformidad, y las horas quedan imputadas a la faena de la OT. Una línea, sin tile.
+ * y la conformidad, y las horas quedan imputadas a la faena de la OT. Una línea, sin tile. Sólo mientras la OT
+ * sigue abierta: una cerrada o anulada ya no espera a nadie (UI-OT-27).
  */
-export function OtTransferredNotice({ detail }: { detail: Pick<WorkOrderDetail, "worksiteId" | "worksiteName" | "equipmentWorksiteId" | "equipmentWorksiteName"> }) {
-  if (detail.equipmentWorksiteId === detail.worksiteId) return null
+export function OtTransferredNotice({ detail }: { detail: Pick<WorkOrderDetail, "status" | "worksiteId" | "worksiteName" | "equipmentWorksiteId" | "equipmentWorksiteName"> }) {
+  if (detail.equipmentWorksiteId === detail.worksiteId || detail.status === "cerrada" || detail.status === "anulada") return null
   return (
     <Callout tone="info" className="mb-4">
       <p>
@@ -438,15 +453,22 @@ export function OtVoidedNotice({ detail }: { detail: WorkOrderDetail }) {
   )
 }
 
-/** Aviso con el último rechazo mientras la OT sigue abierta: lo que el mecánico debe corregir. */
+/**
+ * Aviso con el último motivo de devolución o reapertura, mientras la OT está «En taller»: lo que el mecánico debe
+ * corregir. Mira el último evento de ambos tipos (no sólo el primer rechazo) y sólo en taller: una OT ya terminada
+ * no espera correcciones (UI-OT-12).
+ */
 export function OtRejectionNotice({ detail }: { detail: WorkOrderDetail }) {
-  if (detail.rejectionCount === 0 || detail.status === "cerrada" || detail.status === "anulada") return null
-  const last = sortEventsNewestFirst(detail.events).find((event) => event.type === "rejected")
+  if (detail.status !== "en_ejecucion") return null
+  const last = sortEventsNewestFirst(detail.events).find((event) => event.type === "rejected" || event.type === "reopened")
+  if (!last) return null
+  const title = last.type === "reopened"
+    ? "Esta orden fue reabierta"
+    : detail.rejectionCount === 1 ? "Esta orden fue devuelta una vez" : `Esta orden fue devuelta ${detail.rejectionCount} veces`
   return (
-    <Callout tone="warning" title={detail.rejectionCount === 1 ? "Esta orden fue devuelta una vez" : `Esta orden fue devuelta ${detail.rejectionCount} veces`} className="mb-4">
-      {last?.reason && <p>Motivo: {last.reason}</p>}
-      {last && <p className="mt-0.5">{last.actorName} · {formatDateTime(last.createdAt)}</p>}
+    <Callout tone="warning" title={title} className="mb-4">
+      {last.reason && <p>Motivo: {last.reason}</p>}
+      <p className="mt-0.5">{otEventLabel(last)} · {last.actorName} · {formatDateTime(last.createdAt)}</p>
     </Callout>
   )
 }
-

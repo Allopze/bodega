@@ -12,10 +12,12 @@ import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
 import type { ActionType, Specialty } from "@/lib/mantencion/action-type"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { useEnterAdvancesFields } from "@/lib/hooks/use-enter-advances-fields"
 import { toast } from "@/lib/toast"
 import {
   buildEditPayload, hiddenFieldMessage, OtRequestFields, visibleFieldKeys, type FormValues,
 } from "./ot-request-fields"
+import { DiscardConfirm, useDiscardGuard } from "./ot-action-dialogs"
 
 /** Lo guardado de la solicitud: con esto se precarga el formulario de «Editar orden». */
 export interface OtRequestSnapshot {
@@ -65,6 +67,7 @@ function toFormValues(request: OtRequestSnapshot): FormValues {
  * abrirse: si otra sesión cambió la OT, el error («cambió en otra sesión») queda en el formulario y lo escrito
  * no se pierde ni pisa en silencio lo de la otra sesión; se cierra y se vuelve a abrir para ver lo nuevo.
  * Es un envío imperativo (`useOperation`), no un `<form action>`: la acción recibe un objeto, no `FormData`.
+ * Con cambios escritos, cerrar pregunta antes de descartarlos (UI-OT-6).
  */
 export function EditOtSheet({
   open, onOpenChange, workOrderId, folio, version, request, executionWorksites, actionTypeRequired,
@@ -85,6 +88,8 @@ export function EditOtSheet({
   // La versión del momento de abrir: tras un `router.refresh()` por un conflicto, la prop cambia y reenviar con
   // ella pisaría, sin que se vea, lo que la otra sesión guardó.
   const [expectedVersion] = React.useState(version)
+  const dirty = JSON.stringify(values) !== JSON.stringify(toFormValues(request))
+  const guard = useDiscardGuard(dirty, () => onOpenChange(false), operation.pending)
 
   const executionOptions = executionWorksites
     .filter((worksite) => worksite.id !== request.worksiteId)
@@ -110,47 +115,85 @@ export function EditOtSheet({
   }
 
   return (
-    <Sheet open={open} onOpenChange={(next) => { if (!operation.pending) onOpenChange(next) }}>
-      <SheetContent className="sm:max-w-xl">
-        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-          <SheetHeader>
-            <div>
-              <SheetTitle>Editar la orden {folio}</SheetTitle>
-              <SheetDescription>
-                Corrige lo que se pidió mientras la orden no entra a taller. El cambio queda en los movimientos de la orden.
-              </SheetDescription>
-            </div>
-            <SheetCloseButton />
-          </SheetHeader>
+    <>
+      <Sheet open={open} onOpenChange={(next) => { if (!operation.pending) { if (next) onOpenChange(next); else guard.requestClose() } }}>
+        <SheetContent className="sm:max-w-xl">
+          {/* El formulario se monta con la hoja: el atajo de Enter lo encuentra ya en el DOM (UI-OT-5). */}
+          <EditOtForm
+            folio={folio}
+            request={request}
+            values={values}
+            setValues={setValues}
+            fieldError={fieldError}
+            generalMessage={generalMessage}
+            executionOptions={executionOptions}
+            actionTypeRequired={actionTypeRequired}
+            pending={operation.pending}
+            onCancel={() => guard.requestClose()}
+            onSubmit={submit}
+          />
+        </SheetContent>
+      </Sheet>
+      <DiscardConfirm open={guard.asking} onCancel={() => guard.setAsking(false)} onDiscard={() => { guard.setAsking(false); onOpenChange(false) }} />
+    </>
+  )
+}
 
-          <SheetBody className="space-y-4">
-            {generalMessage && (
-              <p role="alert" tabIndex={-1} data-form-alert className="text-sm text-[var(--color-danger-ink)]">{generalMessage}</p>
-            )}
-            <FieldGroup>
-              <Field label="Equipo" htmlFor="ot-equipo-edicion" helper="El equipo no se cambia: para otro equipo, anula la orden y crea una nueva.">
-                <Input id="ot-equipo-edicion" value={request.equipmentLabel} readOnly />
-              </Field>
-              <Field label="Faena de imputación" htmlFor="ot-faena-imputacion" helper="Es la faena del equipo y no se cambia aquí: el folio se imputa a ella.">
-                <Input id="ot-faena-imputacion" value={request.worksiteName} readOnly />
-              </Field>
-              <OtRequestFields
-                values={values}
-                setValues={setValues}
-                fieldError={fieldError}
-                actionTypeRequired={actionTypeRequired}
-                executionOptions={executionOptions}
-                editing
-              />
-            </FieldGroup>
-          </SheetBody>
+function EditOtForm({
+  folio, request, values, setValues, fieldError, generalMessage, executionOptions, actionTypeRequired, pending, onCancel, onSubmit,
+}: {
+  folio: string
+  request: OtRequestSnapshot
+  values: FormValues
+  setValues: React.Dispatch<React.SetStateAction<FormValues>>
+  fieldError: (...keys: string[]) => string | undefined
+  generalMessage: string | undefined
+  executionOptions: Array<{ value: string; label: string }>
+  actionTypeRequired: boolean
+  pending: boolean
+  onCancel: () => void
+  onSubmit: (event: React.FormEvent) => void
+}) {
+  const formRef = React.useRef<HTMLFormElement>(null)
+  useEnterAdvancesFields(formRef)
+  return (
+    <form ref={formRef} onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+      <SheetHeader>
+        <div>
+          <SheetTitle>Editar la orden {folio}</SheetTitle>
+          <SheetDescription>
+            Corrige lo que se pidió mientras la orden no entra a taller. El cambio queda en los movimientos de la orden.
+          </SheetDescription>
+        </div>
+        <SheetCloseButton />
+      </SheetHeader>
 
-          <SheetFooter>
-            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={operation.pending}>Cancelar</Button>
-            <SubmitButton label="Guardar cambios" loadingLabel="Guardando…" pending={operation.pending} />
-          </SheetFooter>
-        </form>
-      </SheetContent>
-    </Sheet>
+      <SheetBody className="space-y-4">
+        {generalMessage && (
+          <p role="alert" tabIndex={-1} data-form-alert className="text-sm text-[var(--color-danger-ink)]">{generalMessage}</p>
+        )}
+        <FieldGroup>
+          <Field label="Equipo" htmlFor="ot-equipo-edicion" helper="El equipo no se cambia: para otro equipo, anula la orden y crea una nueva.">
+            <Input id="ot-equipo-edicion" value={request.equipmentLabel} readOnly />
+          </Field>
+          <Field label="Faena de imputación" htmlFor="ot-faena-imputacion" helper="Es la faena del equipo y no se cambia aquí: el folio se imputa a ella.">
+            <Input id="ot-faena-imputacion" value={request.worksiteName} readOnly />
+          </Field>
+          <OtRequestFields
+            values={values}
+            setValues={setValues}
+            fieldError={fieldError}
+            actionTypeRequired={actionTypeRequired}
+            executionOptions={executionOptions}
+            editing
+          />
+        </FieldGroup>
+      </SheetBody>
+
+      <SheetFooter>
+        <Button type="button" variant="secondary" onClick={onCancel} disabled={pending}>Cancelar</Button>
+        <SubmitButton label="Guardar cambios" loadingLabel="Guardando…" pending={pending} />
+      </SheetFooter>
+    </form>
   )
 }

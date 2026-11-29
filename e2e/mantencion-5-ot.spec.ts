@@ -348,7 +348,9 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(dialogo(page)).toHaveCount(0)
     await expectEstadoEnFicha(page, "Por conformidad")
 
-    await page.getByRole("button", { name: "Rechazar", exact: true }).click()
+    // «Rechazar» va en «Más acciones» (UI-TRV-16): se elige desde el menú.
+    await page.getByRole("button", { name: /^Más acciones/ }).click()
+    await page.getByRole("menuitem", { name: "Rechazar", exact: true }).click()
     // Sin motivo no se puede rechazar.
     await expect(dialogo(page).getByRole("button", { name: "Rechazar", exact: true })).toBeDisabled()
     await dialogo(page).getByLabel("¿Qué hay que corregir?").fill(MOTIVO_RECHAZO)
@@ -434,9 +436,15 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(dialogo(page)).toHaveCount(0)
     await expectEstadoEnFicha(page, "Cerrada")
     expect((await estadoOt(folio))?.status).toBe("cerrada")
-    // Cerrada: ya no hay acciones de flujo (sólo el PDF).
-    for (const accion of ["Recibir equipo", "Rechazar", "Dar conformidad", "Registrar salida"]) {
+    // Cerrada: ya no hay acciones de flujo (sólo el PDF). Tampoco «Rechazar» en «Más acciones», si hay menú.
+    for (const accion of ["Recibir equipo", "Dar conformidad", "Registrar salida"]) {
       await expect(page.getByRole("button", { name: accion, exact: true })).toHaveCount(0)
+    }
+    const menuCerrada = page.getByRole("button", { name: /^Más acciones/ })
+    if (await menuCerrada.count()) {
+      await menuCerrada.click()
+      await expect(page.getByRole("menuitem", { name: "Rechazar", exact: true })).toHaveCount(0)
+      await page.keyboard.press("Escape")
     }
 
     const historial = page.getByRole("list", { name: "Movimientos de la orden de trabajo" })
@@ -453,7 +461,8 @@ test.describe("Orden de trabajo (OT)", () => {
 
     // PDF: «Descargar PDF» está a la vista (ya no en «Más acciones») y descarga un PDF de verdad.
     const descarga = page.waitForEvent("download", { timeout: 90_000 })
-    await page.getByRole("link", { name: "Descargar PDF" }).click()
+    // UI-IMP-1: «Descargar PDF» es un botón que pide el archivo y muestra «Generando…» (ya no es un enlace).
+    await page.getByRole("button", { name: "Descargar PDF" }).click()
     const archivo = await descarga
     expect(archivo.suggestedFilename()).toMatch(/\.pdf$/i)
     const respuesta = await page.request.get(`/api/mantencion/ot/${otId}/pdf`)

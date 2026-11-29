@@ -11,7 +11,7 @@ export { checkEntryReading, ENTRY_READING_MAX, type EntryReadingResult, type Ent
  * (`components/mantencion/app/ot-entry-form.tsx`) y el registro desde el PC (`record-step-lectura.tsx`):
  * `parseReadingInput` para leer el texto (el punto es de miles: «8.100» son 8100, no 8,1), `checkReading` para
  * la regla 2 (no baja ni pasa la lectura vigente de su fecha) y su salto (regla 3), que se confirma.
- * Es presentación: el servidor sólo exige que haya un valor dentro del rango.
+ * Esta validación es para avisar mientras se escribe; el servidor repite la regla (`resolveEntry` aplica `checkReading`).
  */
 
 /**

@@ -58,8 +58,12 @@ function props(overrides: Partial<Props> = {}): Props {
 /** Un equipo en horas con la última lectura firmada en 7.501 h (el caso de OT-STF-0024 de la auditoría). */
 const HOURS_READINGS = { readings: [{ value: 7501, date: "2026-11-10", source: "MC-STF-0003" }], initial: null }
 
-const BUTTONS = ["Registrar ingreso", "Registrar trabajo", "Registrar salida", "Recibir equipo", "Dar conformidad", "Asignar", "Marcar ítems", "Rechazar", "Reabrir"]
-const MENU = ["Reasignar", "Desasignar", "Editar orden", "Corregir tipo de acción", "Cambiar entrega estimada", "Corregir ingreso", "Registrar otra correctiva", "Registrar otra preventiva", "Solicitar compra", "Anular"]
+// UI-TRV-16: a la vista sólo la acción de la etapa; lo demás (marcar, rechazar, reabrir…) va en «Más acciones».
+const BUTTONS = ["Registrar ingreso", "Registrar trabajo", "Registrar salida", "Recibir equipo", "Dar conformidad", "Asignar"]
+const MENU = [
+  "Reasignar", "Desasignar", "Marcar ítems", "Editar orden", "Corregir tipo de acción", "Cambiar entrega estimada", "Corregir ingreso",
+  "Registrar otra correctiva", "Registrar otra preventiva", "Solicitar compra", "Rechazar", "Reabrir", "Anular",
+]
 
 function visibleButtons() {
   return BUTTONS.filter((name) => screen.queryByRole("button", { name: new RegExp(`^${name}$`) }))
@@ -73,8 +77,14 @@ function openMenu() {
   return MENU.filter((name) => screen.queryByRole("menuitem", { name: new RegExp(`^${name}$`) }))
 }
 
-/** «Descargar PDF» ya no es un ítem del menú: es un enlace a la vista, como en el registro. */
-const pdfLink = () => screen.queryByRole("link", { name: "Descargar PDF" })
+/** Abre «Más acciones» y elige un ítem: lo que ya no está a la vista (UI-TRV-16). */
+function chooseFromMenu(name: string) {
+  openMenu()
+  fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${name}$`) }))
+}
+
+/** «Descargar PDF» es un botón que pide el archivo (`PdfDownloadButton`, UI-IMP-1), a la vista. */
+const pdfLink = () => screen.queryByRole("button", { name: "Descargar PDF" })
 
 describe("OtActions: sólo se dibuja lo que allowedTransitions permite", () => {
   beforeEach(() => vi.clearAllMocks())
@@ -85,11 +95,11 @@ describe("OtActions: sólo se dibuja lo que allowedTransitions permite", () => {
     ["sin transiciones: sólo el PDF, y sin menú vacío", { allowedTransitions: [] }, [], []],
     ["solicitada con jefatura: asignar a la vista, anular en el menú", { status: "solicitada", assignedToUserId: null, allowedTransitions: ["assign", "void"] }, ["Asignar"], ["Anular"]],
     ["asignada: ingreso a la vista; reasignar, desasignar y anular en el menú", { status: "asignada", allowedTransitions: ["assign", "unassign", "start", "void"] }, ["Registrar ingreso"], ["Reasignar", "Desasignar", "Anular"]],
-    ["en taller con jefatura: salida e ítems a la vista; el resto en el menú", { allowedTransitions: ["assign", "finish", "void"], canEditExecution: true }, ["Registrar salida", "Marcar ítems"], ["Reasignar", "Cambiar entrega estimada", "Corregir ingreso", "Anular"]],
+    ["en taller con jefatura: salida a la vista; ítems, reasignar y anular en el menú", { allowedTransitions: ["assign", "finish", "void"], canEditExecution: true }, ["Registrar salida"], ["Reasignar", "Marcar ítems", "Cambiar entrega estimada", "Corregir ingreso", "Anular"]],
     ["en taller sin permiso de edición: no marca ítems ni cambia la fecha", { allowedTransitions: ["finish"], canEditExecution: false }, ["Registrar salida"], []],
-    ["por recibir: recibir el equipo y rechazar", { status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"] }, ["Recibir equipo", "Rechazar"], []],
-    ["por conformidad: conformidad y rechazar", { status: "recepcionada", allowedTransitions: ["conform", "reject_conformity"] }, ["Dar conformidad", "Rechazar"], []],
-    ["cerrada: reabrir", { status: "cerrada", allowedTransitions: ["reopen"] }, ["Reabrir"], []],
+    ["por recibir: recibir el equipo a la vista; rechazar en el menú", { status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"] }, ["Recibir equipo"], ["Rechazar"]],
+    ["por conformidad: conformidad a la vista; rechazar en el menú", { status: "recepcionada", allowedTransitions: ["conform", "reject_conformity"] }, ["Dar conformidad"], ["Rechazar"]],
+    ["cerrada: reabrir en el menú", { status: "cerrada", allowedTransitions: ["reopen"] }, [], ["Reabrir"]],
   ]
 
   it.each(cases)("%s", (_name, overrides, buttons, menu) => {
@@ -100,17 +110,16 @@ describe("OtActions: sólo se dibuja lo que allowedTransitions permite", () => {
     expect(openMenu()).toEqual(menu)
     // El menú sólo se dibuja si tiene algo; el PDF no depende de él.
     expect(!!screen.queryByRole("button", { name: /^Más acciones/ })).toBe(menu.length > 0)
-    expect(pdfLink()?.getAttribute("href")).toBe("/api/mantencion/ot/ot-1/pdf")
+    expect(pdfLink()).toBeTruthy()
     expect(screen.queryByRole("menuitem", { name: /Descargar PDF/ })).toBeNull()
   })
 
-  it("«Descargar PDF» es una acción secundaria a la vista: el mismo botón que «Reabrir» y que el PDF del registro", () => {
+  it("«Descargar PDF» es un botón secundario a la vista, con su ícono; no es un enlace de descarga", () => {
     render(<OtActions {...props({ status: "cerrada", allowedTransitions: ["reopen"] })} />)
-    const link = pdfLink()!
-    expect(link.hasAttribute("download")).toBe(true)
-    // Misma variante (secundaria) y tamaño que los demás botones secundarios de la cabecera.
-    expect(link.className).toBe(screen.getByRole("button", { name: "Reabrir" }).className)
-    expect(link.querySelector("svg")).toBeTruthy()
+    const button = pdfLink()!
+    expect(button.tagName).toBe("BUTTON")
+    expect(button.querySelector("svg")).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Descargar PDF" })).toBeNull()
   })
 
   it("en el menú, «Reasignar» dice «Asignar» si todavía no hay mecánico", () => {
@@ -164,9 +173,9 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     render(<OtActions {...props({ status: "solicitada", allowedTransitions: [], canEditRequest: true, canReclassify: true })} />)
     expect(openMenu()).toEqual(["Editar orden"])
     cleanup()
-    // Sin permiso (ninguna bandera): ninguna de las dos.
+    // Sin permiso (ninguna bandera): ninguna de las dos. Sólo queda «Reabrir», que no es de esta puerta.
     render(<OtActions {...props({ status: "cerrada", allowedTransitions: ["reopen"] })} />)
-    expect(openMenu()).toEqual([])
+    expect(openMenu()).toEqual(["Reabrir"])
   })
 
   it("«Editar orden» abre el formulario precargado con lo guardado y envía expectedVersion", async () => {
@@ -341,7 +350,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     fireEvent.click(dialog.getByRole("checkbox", { name: "Eléctrica" }))
     fireEvent.change(dialog.getByRole("textbox", { name: /Motivo de la corrección/ }), { target: { value: "Faltaba la parte eléctrica" } })
     fireEvent.click(dialog.getByRole("button", { name: "Guardar corrección" }))
-    expect((await dialog.findByRole("alert")).textContent).toContain("La OT cambió en otra sesión")
+    expect((await dialog.findByRole("alert")).textContent).toContain("La orden cambió mientras la tenías abierta")
     expect(screen.getByRole("dialog")).toBeTruthy()
     expect(refresh).toHaveBeenCalled()
   })
@@ -441,13 +450,14 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
   it("el conflicto de versión queda dentro del diálogo, que sigue abierto, y la página se refresca", async () => {
     actions.rejectWorkOrderAction.mockResolvedValue({ ok: false, message: "La OT cambió en otra sesión. Recarga e inténtalo de nuevo." })
     render(<OtActions {...props({ status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"] })} />)
-    fireEvent.click(screen.getByRole("button", { name: "Rechazar" }))
+    chooseFromMenu("Rechazar")
     const dialog = within(await screen.findByRole("dialog"))
     const submit = dialog.getByRole("button", { name: "Rechazar" })
     expect((submit as HTMLButtonElement).disabled).toBe(true)
     fireEvent.change(dialog.getByRole("textbox", { name: /¿Qué hay que corregir\?/ }), { target: { value: "Sigue la fuga de aceite" } })
     fireEvent.click(submit)
-    expect((await dialog.findByRole("alert")).textContent).toContain("La OT cambió en otra sesión")
+    // UI-OT-2: el aviso dice que hay que cerrar y volver a abrir, no que se recargue sola la página.
+    expect((await dialog.findByRole("alert")).textContent).toContain("La orden cambió mientras la tenías abierta")
     expect(actions.rejectWorkOrderAction).toHaveBeenCalledWith({ workOrderId: "ot-1", expectedVersion: 4, reason: "Sigue la fuga de aceite" })
     expect(screen.getByRole("dialog")).toBeTruthy()
     expect(refresh).toHaveBeenCalled()
@@ -456,7 +466,7 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
 
   it("rechazar exige un motivo de al menos 10 caracteres", async () => {
     render(<OtActions {...props({ status: "recepcionada", allowedTransitions: ["conform", "reject_conformity"] })} />)
-    fireEvent.click(screen.getByRole("button", { name: "Rechazar" }))
+    chooseFromMenu("Rechazar")
     const dialog = within(await screen.findByRole("dialog"))
     const submit = dialog.getByRole("button", { name: "Rechazar" }) as HTMLButtonElement
     fireEvent.change(dialog.getByRole("textbox"), { target: { value: "corto" } })
@@ -657,7 +667,7 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
   it("marcar ítems: sólo envía lo que cambió y agrega ítems de taller", async () => {
     actions.markWorkOrderItemsAction.mockResolvedValue({ ok: true, data: { version: 5, status: "en_ejecucion" } })
     render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true })} />)
-    fireEvent.click(screen.getByRole("button", { name: "Marcar ítems" }))
+    chooseFromMenu("Marcar ítems")
     const dialog = within(await screen.findByRole("dialog"))
     const submit = dialog.getByRole("button", { name: "Guardar marcas" }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
@@ -676,8 +686,11 @@ describe("OtActions: terminar con trabajo realizado y horas hombre", () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
 
+  // La salida exige los ítems marcados (UI-OT-24): estos casos parten con todos marcados, como una OT lista para terminar.
+  const markedItems = () => otDetail().items.map((item) => ({ ...item, done: item.done ?? ("si" as const) }))
+
   async function openFinish() {
-    render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true })} />)
+    render(<OtActions {...props({ items: markedItems(), allowedTransitions: ["finish"], canEditExecution: true })} />)
     fireEvent.click(screen.getByRole("button", { name: "Registrar salida" }))
     return within(await screen.findByRole("dialog"))
   }
@@ -696,7 +709,7 @@ describe("OtActions: terminar con trabajo realizado y horas hombre", () => {
   it("precarga el trabajo realizado y las horas ya guardados (tras un rechazo o una reapertura) en vez de pisarlos en silencio", async () => {
     actions.finishWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 6, status: "trabajo_terminado" } })
     render(<OtActions {...props({
-      allowedTransitions: ["finish"], canEditExecution: true,
+      items: markedItems(), allowedTransitions: ["finish"], canEditExecution: true,
       request: { ...props().request, workPerformed: "Se cambió la manguera", laborHours: 8 },
     })} />)
     fireEvent.click(screen.getByRole("button", { name: "Registrar salida" }))
@@ -747,7 +760,8 @@ describe("OtActions: registrar el trabajo de la OT desde el PC", () => {
 
   it("sin el registro que exige la salida, «Registrar trabajo» es la acción de la etapa y la salida queda secundaria", async () => {
     render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true, needsLinkedRecord: true, recordForm: otRecordForm() })} />)
-    expect(visibleButtons()).toEqual(["Registrar trabajo", "Registrar salida", "Marcar ítems"])
+    expect(visibleButtons()).toEqual(["Registrar trabajo", "Registrar salida"])
+    expect(openMenu()).toContain("Marcar ítems")
     expect(variantOf("Registrar trabajo")).not.toEqual(variantOf("Registrar salida"))
     expect(openMenu()).not.toContain("Registrar otra correctiva")
     // OT sólo de reparación: abre la correctiva directo.
@@ -786,5 +800,56 @@ describe("OtActions: registrar el trabajo de la OT desde el PC", () => {
     expect(visibleButtons()).toEqual([])
     expect(openMenu()).toEqual([])
     expect(pdfLink()).toBeTruthy()
+  })
+})
+
+describe("OtActions: cambios de la revisión de UI (2026-11-29)", () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(cleanup)
+
+  it("UI-OT-2: el diálogo reenvía con la versión con que se abrió, aunque la página ya traiga otra", async () => {
+    actions.rejectWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "en_ejecucion" } })
+    const { rerender } = render(<OtActions {...props({ status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"] })} />)
+    chooseFromMenu("Rechazar")
+    const dialog = within(await screen.findByRole("dialog"))
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "Sigue la fuga de aceite" } })
+    // Otra sesión guardó y la página se refrescó: la versión nueva llega como prop, pero el diálogo sigue con la suya.
+    rerender(<OtActions {...props({ status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"], version: 5 })} />)
+    fireEvent.click(dialog.getByRole("button", { name: "Rechazar" }))
+    await waitFor(() => expect(actions.rejectWorkOrderAction).toHaveBeenCalledWith({ workOrderId: "ot-1", expectedVersion: 4, reason: "Sigue la fuga de aceite" }))
+  })
+
+  it("UI-OT-24: con ítems sin marcar, la salida dice qué falta antes de enviar y no se puede registrar", async () => {
+    render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar salida" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.getByText("Antes de terminar: marca el ítem pendiente (en «Más acciones» › «Marcar ítems»).")).toBeTruthy()
+    expect((dialog.getByRole("button", { name: "Registrar salida" }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("UI-TRV-17: Esc en «Rechazar» devuelve el foco al botón «Más acciones», no al cuerpo de la página", async () => {
+    render(<OtActions {...props({ status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"] })} />)
+    const trigger = screen.getByRole("button", { name: /^Más acciones/ })
+    trigger.focus()
+    chooseFromMenu("Rechazar")
+    const dialog = await screen.findByRole("dialog")
+    // El campo de motivo recibe el foco al abrir (sin `autoFocus`, que el retorno de foco no alcanzaba).
+    expect(document.activeElement?.tagName).toBe("TEXTAREA")
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+})
+
+describe("OtActions: foco al quitar la última línea agregada (UI-OT-23)", () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(cleanup)
+
+  it("en «Marcar ítems», quitar la última línea agregada deja el foco en «Agregar ítem de taller»", async () => {
+    render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true })} />)
+    chooseFromMenu("Marcar ítems")
+    const dialog = within(await screen.findByRole("dialog"))
+    fireEvent.click(dialog.getByRole("button", { name: "Agregar ítem de taller" }))
+    fireEvent.click(dialog.getByRole("button", { name: "Quitar" }))
+    await waitFor(() => expect(document.activeElement).toBe(dialog.getByRole("button", { name: "Agregar ítem de taller" })))
   })
 })

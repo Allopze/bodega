@@ -140,6 +140,24 @@ export function daysStopped(entryAt: string | null, exitAt: string | null): numb
   return Math.max(0, daysBetween(todayInChile(entryAt), todayInChile(exitAt)))
 }
 
+/** El `changeSet` de un evento de asignación guarda los ids del mecánico (`from`/`to`); los demás eventos no tienen ninguno. */
+function assigneeIdsOfEvent(type: string, changeSet: Record<string, unknown> | null): string[] {
+  if (type !== "assigned" && type !== "unassigned") return []
+  return [changeSet?.from, changeSet?.to].filter((id): id is string => typeof id === "string" && id.length > 0)
+}
+
+/**
+ * UI-OT-30: la línea de tiempo dice «Asignada a Juan Pérez», no un id. El nombre se agrega al leer el evento, así que
+ * también sirve para los eventos ya guardados (que sólo traen ids). No cambia lo que se guardó.
+ */
+function withAssigneeNames(type: string, changeSet: Record<string, unknown> | null, nameOf: (userId: string | null) => string | null): Record<string, unknown> | null {
+  if (type !== "assigned" && type !== "unassigned") return changeSet
+  if (!changeSet) return changeSet
+  const from = typeof changeSet.from === "string" ? changeSet.from : null
+  const to = typeof changeSet.to === "string" ? changeSet.to : null
+  return { ...changeSet, fromName: nameOf(from), toName: nameOf(to) }
+}
+
 /** Especialidades guardadas, sólo las conocidas y en orden canónico. */
 export function specialtiesOf(value: readonly string[] | null | undefined): Specialty[] {
   const stored = new Set(value ?? [])
@@ -150,6 +168,8 @@ type ListSource = {
   id: string; folio: string; status: string; vehicleId: string; equipmentSnapshot: typeof mantWorkOrders.$inferSelect["equipmentSnapshot"]
   worksiteId: string; worksiteName: string; equipmentWorksiteId: string; equipmentWorksiteName: string; repair: boolean; maintenance: boolean; requestDate: string; requesterName: string
   assignedToUserId: string | null; assignedToName: string | null; workshopEntryAt: string | null; estimatedDeliveryDate: string | null
+  /** Tipo de acción declarado (null = no declarado). Lo lee la lista (UI-OT-13). */
+  actionType?: string | null
   workshopExitAt: string | null; rejectionCount: number; waitingParts: boolean; createdAt: string
 }
 
@@ -168,6 +188,7 @@ function toListRow(row: ListSource, today: string, events: readonly WorkshopEven
     equipmentWorksiteName: row.equipmentWorksiteName,
     repair: row.repair,
     maintenance: row.maintenance,
+    actionType: isActionType(row.actionType) ? row.actionType : null,
     requestDate: row.requestDate,
     requesterName: row.requesterName,
     assignedToUserId: row.assignedToUserId,
@@ -200,6 +221,7 @@ const listColumns = {
   equipmentWorksiteName: equipmentWorksite.name,
   repair: mantWorkOrders.repair,
   maintenance: mantWorkOrders.maintenance,
+  actionType: mantWorkOrders.actionType,
   requestDate: mantWorkOrders.requestDate,
   requesterName: mantWorkOrders.requesterName,
   assignedToUserId: mantWorkOrders.assignedToUserId,
@@ -411,6 +433,7 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
     ot.requestedByUserId, ot.assignedToUserId, ot.assignedByUserId, ot.startedByUserId, ot.finishedByUserId, ot.receivedByUserId,
     ot.faenaReceivedByUserId, ot.voidedByUserId,
     ...itemRows.map((item) => item.markedByUserId), ...eventRows.map((event) => event.actorUserId),
+    ...eventRows.flatMap((event) => assigneeIdsOfEvent(event.type, event.changeSet)),
   ].filter((value): value is string => !!value))]
   const names = new Map((await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, userIds))).map((row) => [row.id, row.name]))
   const nameOf = (userId: string | null) => (userId ? names.get(userId) ?? null : null)
@@ -487,7 +510,7 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
       fromStatus: event.fromStatus as OtStatus | null,
       toStatus: event.toStatus as OtStatus | null,
       reason: event.reason,
-      changeSet: event.changeSet,
+      changeSet: withAssigneeNames(event.type, event.changeSet, nameOf),
       actorName: nameOf(event.actorUserId) ?? "—",
       createdAt: iso(event.createdAt),
     })),

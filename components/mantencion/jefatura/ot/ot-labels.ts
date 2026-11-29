@@ -1,4 +1,4 @@
-import { ACTION_TYPE_LABELS, SPECIALTY_LABELS, type ActionTypeOrUnknown, type Specialty } from "@/lib/mantencion/action-type"
+import { ACTION_TYPE_LABELS, SPECIALTY_LABELS, isActionType, type ActionTypeOrUnknown, type Specialty } from "@/lib/mantencion/action-type"
 import { formatHours, workshopDaysText } from "@/lib/mantencion/format"
 import type { OtEventType, OtStatus } from "@/lib/mantencion/work-order-states"
 import { OT_STATUS_LABELS, OT_STATUS_TONES, workOrderTypeText } from "@/lib/mantencion/work-order-states"
@@ -52,14 +52,40 @@ export const OT_EVENT_LABELS: Record<OtEventType, string> = {
 }
 
 /**
+ * Rótulo de la línea de una nota de pedido en el historial de la OT (UI-NP-15). Antes todas decían «Nota de pedido
+ * resuelta», aunque una fuera un rechazo. `resolution` es el de la línea (`desde_stock`, `rechazada`, `en_compra`…).
+ */
+const PARTS_NOTE_LINE_LABELS: Record<string, string> = {
+  desde_stock: "Línea reservada",
+  rechazada: "Línea rechazada",
+  en_compra: "Línea enviada a compra",
+}
+
+/**
  * Rótulo del evento: lo usan la ficha («Movimientos») y la hoja «Historial» del Excel, para que una misma orden diga lo
  * mismo en las dos. Una corrección del tipo de acción se guarda como `edited` con `changeSet.scope === "clasificacion"`
- * (el CHECK de la tabla no admite tipos nuevos) y se lee distinto de «Orden editada».
+ * (el CHECK de la tabla no admite tipos nuevos) y se lee distinto de «Orden editada». Un rechazo dice en qué etapa
+ * ocurrió (UI-OT-30) y una línea de nota dice si quedó reservada, rechazada o enviada a compra (UI-NP-15).
  */
 export function otEventLabel(event: { type: OtEventType; changeSet?: Record<string, unknown> | null }): string {
   if (event.type === "edited" && event.changeSet?.scope === "clasificacion") return "Tipo de acción corregido"
+  if (event.type === "rejected") {
+    if (event.changeSet?.stage === "conformidad") return "Rechazada en la conformidad"
+    if (event.changeSet?.stage === "recepcion") return "Rechazada en la recepción"
+  }
+  if (event.type === "parts_note_resolved") {
+    const resolution = typeof event.changeSet?.resolution === "string" ? event.changeSet.resolution : null
+    // La línea que vuelve a pendiente deja de estar reservada (la liberación va con `releasedQuantity`).
+    if (resolution === "pendiente") return "Línea vuelta a pendiente"
+    // Una liberación parcial de la reserva: la línea sigue reservada por el resto.
+    if (resolution === "desde_stock" && event.changeSet?.releasedQuantity != null) return "Reserva liberada en parte"
+    if (resolution && PARTS_NOTE_LINE_LABELS[resolution]) return PARTS_NOTE_LINE_LABELS[resolution]!
+  }
   return OT_EVENT_LABELS[event.type] ?? event.type
 }
+
+/** Tipo de un registro firmado enlazado a la OT: correctiva (C) o preventiva (P). Lo usan la ficha y las acciones. */
+export const RECORD_KIND_LABELS = { C: "Correctiva", P: "Preventiva" } as const
 
 /** `KA-135 · RBYD-98` (sin repetir cuando la patente es el código). */
 export function equipmentText(order: { equipmentCode: string; equipmentPlate: string }): string {
@@ -74,6 +100,18 @@ export function equipmentText(order: { equipmentCode: string; equipmentPlate: st
  */
 export function actionTypeText(type: ActionTypeOrUnknown): string {
   return ACTION_TYPE_LABELS[type]
+}
+
+/**
+ * El tipo de acción de la ficha y del impreso (UI-OT-11). Si la OT lo declaró, dice el tipo; si no, el que se deduce
+ * de la casilla marcada se rotula como deducido («Correctiva (según la casilla Reparación)»), para que no parezca
+ * declarado. Sin casillas claras, «Sin clasificar».
+ */
+export function actionTypeDetailText(detail: { actionType: string | null; effectiveActionType: ActionTypeOrUnknown }): string {
+  if (isActionType(detail.actionType)) return actionTypeText(detail.effectiveActionType)
+  if (detail.effectiveActionType === "sin_clasificar") return actionTypeText("sin_clasificar")
+  const casilla = detail.effectiveActionType === "correctiva" ? "Reparación" : "Mantención"
+  return `${actionTypeText(detail.effectiveActionType)} (según la casilla ${casilla})`
 }
 
 /** «Mecánica, Soldadura»; «—» sin especialidades. */

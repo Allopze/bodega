@@ -723,7 +723,7 @@ describe("anular y reabrir", () => {
     expect(refused(await transitions.assignWorkOrder(await actorOf(IDS.jefe), { workOrderId: assignedId, assignedToUserId: IDS.mecBio })).code).toBe("conflict")
   })
 
-  it("la OT que el administrador de contrato creó nace asignada y él puede anularla ahí; en taller ya no, y el mecánico recibe el aviso", async () => {
+  it("la OT que el administrador de contrato creó nace asignada y él puede anularla ahí; en taller ya no, y el mecánico y la jefatura de la faena reciben el aviso", async () => {
     const admin = await actorOf(IDS.adminBio)
     const id = await newOt({ assignedToUserId: IDS.mecBio }, IDS.adminBio)
     expect(await row(id)).toMatchObject({ status: "asignada", assignedToUserId: IDS.mecBio })
@@ -731,7 +731,8 @@ describe("anular y reabrir", () => {
     expect(await row(id)).toMatchObject({ status: "anulada", voidedByUserId: IDS.adminBio })
     await settle()
     const voided = await notificationsOf("mant_ot_voided")
-    expect(voided.map((notification) => notification.userId)).toEqual([IDS.mecBio])
+    // UI-OT-31: además del mecánico, la jefatura de la faena (`mant:ot:manage`) se entera; quien anuló no.
+    expect(voided.map((notification) => notification.userId).sort()).toEqual([IDS.jefe, IDS.mecBio].sort())
     expect(voided[0]!.body).toContain("Se pidió el equipo equivocado")
 
     // Una vez en taller (ejecución iniciada) sólo la jefatura anula.
@@ -1149,6 +1150,51 @@ describe("OT de un hallazgo de inspección: la conformidad acredita la CAPA", ()
   })
 })
 
+describe("línea de tiempo de la OT (UI-OT-30)", () => {
+  it("la asignación trae el nombre del mecánico al leer el detalle; lo guardado sólo tiene ids", async () => {
+    const id = await assigned(IDS.mecBio)
+    const [mechanic] = await testDb.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, IDS.mecBio))
+    const detail = await loadWorkOrderDetail(await viewerOf(IDS.jefe), id)
+    const assignedEvent = detail!.events.find((event) => event.type === "assigned")
+    expect(assignedEvent?.changeSet).toMatchObject({ to: IDS.mecBio, toName: mechanic!.name })
+    const stored = (await eventsOf(id)).find((event) => event.type === "assigned")
+    expect(stored!.changeSet).toMatchObject({ to: IDS.mecBio })
+    expect(stored!.changeSet).not.toHaveProperty("toName")
+  })
+})
+
+describe("avisos de anulación: quién se entera (UI-OT-31)", () => {
+  it("quien tiene «mant:ot:manage» sólo en otra faena no recibe el aviso; en su propia faena sí", async () => {
+    // Un usuario con el permiso dado directamente, asignado sólo a Cholguán: no es global ni de Biodiversa.
+    const outsider = "u-jefe-cho-test"
+    const now = new Date().toISOString()
+    await testDb.insert(schema.users).values({ id: outsider, name: "Jefa Cholguán", email: `${outsider}@chome.test`, hashedPassword: "hash", isActive: true, createdAt: now, updatedAt: now })
+    await testDb.insert(schema.userPermissions).values({ userId: outsider, permissionId: "p-mant-ot-manage" })
+    await testDb.insert(schema.worksiteUsers).values({ userId: outsider, worksiteId: IDS.wsCho, isPrimary: true })
+    try {
+      // OT de Biodiversa, anulada por su administrador: el aviso va a la jefatura global y al mecánico, no a Cholguán.
+      const bio = await newOt({ assignedToUserId: IDS.mecBio }, IDS.adminBio)
+      ok(await transitions.voidWorkOrder(await actorOf(IDS.adminBio), { workOrderId: bio, reason: "Se pidió el equipo equivocado" }))
+      await settle()
+      const bioRecipients = (await notificationsOf("mant_ot_voided")).map((notice) => notice.userId)
+      expect(bioRecipients.sort()).toEqual([IDS.jefe, IDS.mecBio].sort())
+      expect(bioRecipients).not.toContain(outsider)
+
+      // Control: la misma regla en Cholguán sí lo incluye, así que el caso negativo no pasa por accidente.
+      await testDb.delete(schema.notifications)
+      const cho = await newOt({ vehicleId: IDS.truckCho }, IDS.adminCho)
+      ok(await transitions.voidWorkOrder(await actorOf(IDS.adminCho), { workOrderId: cho, reason: "Equipo equivocado en Cholguán" }))
+      await settle()
+      const choRecipients = (await notificationsOf("mant_ot_voided")).map((notice) => notice.userId)
+      expect(choRecipients).toContain(outsider)
+      expect(choRecipients).not.toContain(IDS.adminCho)
+    } finally {
+      await testDb.delete(schema.notifications).where(eq(schema.notifications.userId, outsider))
+      await testDb.delete(schema.users).where(eq(schema.users.id, outsider))
+    }
+  })
+})
+
 describe("avisos: sólo después del commit", () => {
   it("una transacción revertida no deja OT, ni folio gastado, ni aviso", async () => {
     await expect(testDb.transaction(async (tx) => {
@@ -1310,6 +1356,29 @@ describe("lectura: lista, detalle, filtros y Excel", () => {
     expect(audit).toMatchObject({ action: "export", userId: IDS.adminBio })
     const empty = await exportWorkOrders({ session: session as never, filters: { tab: "cerrada" } })
     expect(empty.ok).toBe(false)
+  })
+
+  it("la hoja de ítems del Excel dice «Sí» y «No», como la pantalla (UI-IMP-2)", async () => {
+    const id = await inWorkshop(IDS.mecBio)
+    const items = await testDb.select().from(schema.mantWorkOrderItems).where(eq(schema.mantWorkOrderItems.workOrderId, id))
+    expect(items.length).toBeGreaterThanOrEqual(2)
+    ok(await transitions.markWorkOrderItems(await actorOf(IDS.mecBio), {
+      workOrderId: id,
+      marks: [{ itemId: items[0]!.id, done: "si" as const, note: null }, { itemId: items[1]!.id, done: "no" as const, note: "No había repuesto" }],
+      added: [],
+    }))
+    const { rbac } = await contextOf(IDS.adminBio)
+    const session = { user: { id: rbac.id, email: rbac.email, name: rbac.name, permissions: rbac.permissions, worksiteIds: rbac.worksiteIds, isGlobal: rbac.isGlobal, roles: [] } }
+    const outcome = await exportWorkOrders({ session: session as never, filters: { tab: "en_ejecucion" } })
+    if (!outcome.ok) throw new Error(outcome.message)
+    const ExcelJS = (await import("exceljs")).default
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(Buffer.from(outcome.data.base64, "base64") as never)
+    const values: string[] = []
+    workbook.getWorksheet("Ítems")!.eachRow((row) => row.eachCell((cell) => values.push(String(cell.value))))
+    expect(values).toEqual(expect.arrayContaining(["Sí", "No"]))
+    expect(values).not.toContain("SÍ")
+    expect(values).not.toContain("NO")
   })
 })
 

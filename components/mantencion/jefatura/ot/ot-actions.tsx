@@ -3,11 +3,12 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ArrowsClockwise, CaretDown, CheckCircle, FilePdf, ListChecks, NotePencil, Package, Truck, UserPlus } from "@phosphor-icons/react"
+import { CaretDown, CheckCircle, NotePencil, Package, Truck, UserPlus } from "@phosphor-icons/react"
 import { unassignWorkOrderAction, voidWorkOrderAction } from "@/app/(app)/mantencion/ot/[id]/actions"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { PdfDownloadButton } from "@/components/ui/pdf-download-button"
 import { useOperation } from "@/lib/hooks/use-operation"
 import type { MantUnit } from "@/lib/mantencion/types"
 import type { OtStatus, OtTransition } from "@/lib/mantencion/work-order-states"
@@ -21,6 +22,7 @@ import {
   AssignDialog, EntryDialog, EstimateDialog, FinishDialog, ItemsDialog, ReasonDialog, ReceiptDialog, ReclassifyDialog, type OtBase,
 } from "./ot-action-dialogs"
 import type { EntryReadings } from "./ot-entry-reading"
+import { RECORD_KIND_LABELS } from "./ot-labels"
 import { OtRecordSheet, type RecordKind } from "./record/ot-record-sheet"
 
 /**
@@ -88,9 +90,14 @@ export interface OtActionsProps {
   reservedUnused?: ReservedUnusedNotice | null
   /**
    * La OT nació de un hallazgo de inspección con una acción correctiva (CAPA) enlazada: «Anular» avisa que esa acción
-   * se cancela y el hallazgo vuelve a quedar abierto (OT-1). Presentación; lo hace el servicio al anular.
+   * se cancela y el hallazgo vuelve a quedar abierto (OT-1), y «Dar conformidad» avisa que la acredita (UI-OT-4).
+   * Presentación; lo hace el servicio al anular o al conformar.
    */
   hasInspectionCapa?: boolean
+  /** Salida de taller (ISO): la recepción no puede ser anterior (UI-OT-14). */
+  exitAt?: string | null
+  /** Recepción del equipo (ISO): la conformidad no puede ser anterior (UI-OT-14). */
+  receivedAt?: string | null
   /** Repuestos reservados disponibles: los chips «Disponibles para esta OT» del registro web. */
   availableParts?: WorkOrderAvailablePart[]
 }
@@ -110,8 +117,6 @@ export function recordOptions(input: { repair: boolean; maintenance: boolean; ha
   return options.every((option) => option.disabled) ? [{ kind: "C", disabled: false }, ...options] : options
 }
 
-const KIND_TEXT: Record<RecordKind, string> = { C: "Correctiva", P: "Preventiva" }
-
 /** Qué más pasa al anular una OT que nació de un hallazgo de inspección (OT-1). */
 export const INSPECTION_CAPA_VOID_NOTICE = "Nació de un hallazgo de inspección: si su acción correctiva (CAPA) sigue en curso, se cancela con este motivo y el hallazgo queda abierto para que Prevención lo derive de nuevo."
 
@@ -129,22 +134,18 @@ type DialogName = "edit" | "reclassify" | "assign" | "entry" | "estimate" | "ite
  * rechazar, reabrir y los cambios de fecha piden un motivo escrito porque quedan
  * en el historial.
  *
- * A la vista quedan la acción de la etapa (ingreso, salida, recepción,
- * conformidad), asignar una OT por asignar, marcar ítems, rechazar, reabrir y
- * «Descargar PDF» (secundaria, igual que en el registro: antes se escondía en el
- * menú y no se encontraba). En taller, mientras falta el registro que exige la
- * salida, la acción de la etapa es «Registrar trabajo» (correctiva o preventiva,
- * desde el PC) y la salida queda secundaria; con el registro hecho, «Registrar
- * otra…» pasa al menú. El resto (reasignar, desasignar, editar la orden o corregir
- * su tipo de acción, cambiar la entrega estimada, corregir el ingreso, solicitar
- * compra y anular) va en «Más acciones», que no se dibuja si no tiene nada: con
- * todo a la vista, una OT en taller llegaba a siete botones y apretaba el título
- * en la barra superior.
+ * A la vista quedan la acción de la etapa (ingreso, salida, recepción, conformidad,
+ * asignar una OT por asignar) y «Descargar PDF». Lo demás va en «Más acciones», como
+ * manda UI-TRV-16: con todo a la vista, una OT en taller llegaba a siete botones y
+ * apretaba el título en la barra superior. En taller, mientras falta el registro que
+ * exige la salida, la acción de la etapa es «Registrar trabajo» y «Registrar salida»
+ * queda a su lado.
  */
 export function OtActions(props: OtActionsProps) {
   const router = useRouter()
   const [dialog, setDialog] = React.useState<DialogName>(null)
-  const unassignOp = useOperation()
+  // Desasignar no tiene diálogo: su error va en un toast (UI-OT-21), no también en la barra.
+  const unassignOp = useOperation({ feedback: "toast" })
   const voidOp = useOperation()
   const allowed = new Set(props.allowedTransitions)
   const base: OtBase = { workOrderId: props.workOrderId, expectedVersion: props.version }
@@ -163,15 +164,16 @@ export function OtActions(props: OtActionsProps) {
   const showReclassify = !props.canEditRequest && props.canReclassify
   const showCorrectEntry = editExecution && !!props.entry && !!props.entryCatalogs
   const moreRecordOptions = !!recordForm && !recordFirst ? options.filter((option) => !option.disabled) : []
+  const pendingItems = props.items.filter((item) => item.done == null).length
   const hasRoutineItems = canAssignFromMenu || allowed.has("unassign") || props.canEditRequest || showReclassify || editExecution
-    || showCorrectEntry || moreRecordOptions.length > 0 || !!props.partsRequestHref
+    || showCorrectEntry || moreRecordOptions.length > 0 || !!props.partsRequestHref || canReject || allowed.has("reopen")
   const hasMenu = hasRoutineItems || allowed.has("void")
 
   function unassign() {
     unassignOp.run(
       () => unassignWorkOrderAction(base),
-      (result) => { toast.success(result.message ?? "Asignación retirada"); router.refresh() },
-      (result) => { toast.error(result.message ?? "No se pudo retirar la asignación"); if (/otra sesi[oó]n/i.test(result.message ?? "")) router.refresh() },
+      () => router.refresh(),
+      (result) => { if (/otra sesi[oó]n/i.test(result.message ?? "")) router.refresh() },
     )
   }
 
@@ -197,7 +199,7 @@ export function OtActions(props: OtActionsProps) {
           <DropdownMenuContent align="end">
             {options.map((option) => (
               <DropdownMenuItem key={option.kind} disabled={option.disabled} onSelect={() => setRecordKind(option.kind)}>
-                {option.disabled ? `${KIND_TEXT[option.kind]} · el equipo no tiene pauta` : KIND_TEXT[option.kind]}
+                {option.disabled ? `${RECORD_KIND_LABELS[option.kind]} · el equipo no tiene pauta` : RECORD_KIND_LABELS[option.kind]}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -222,27 +224,9 @@ export function OtActions(props: OtActionsProps) {
           <UserPlus className="h-4 w-4 shrink-0" aria-hidden /> {props.assignedToUserId ? "Reasignar" : "Asignar"}
         </Button>
       )}
-      {editExecution && (
-        <Button variant="secondary" size="sm" onClick={() => setDialog("items")}>
-          <ListChecks className="h-4 w-4 shrink-0" aria-hidden /> Marcar ítems
-        </Button>
-      )}
-      {canReject && (
-        <Button variant="secondary" size="sm" onClick={() => setDialog("reject")}>Rechazar</Button>
-      )}
-      {allowed.has("reopen") && (
-        <Button variant="secondary" size="sm" onClick={() => setDialog("reopen")}>
-          <ArrowsClockwise className="h-4 w-4 shrink-0" aria-hidden /> Reabrir
-        </Button>
-      )}
 
       {props.canDownloadPdf && (
-        <Button asChild variant="secondary" size="sm">
-          <a href={props.pdfHref} download>
-            <FilePdf className="mr-1 h-4 w-4 shrink-0" aria-hidden />
-            Descargar PDF
-          </a>
-        </Button>
+        <PdfDownloadButton href={props.pdfHref} label="Descargar PDF" pendingLabel="Generando…" />
       )}
 
       {/* No modal: los ítems abren diálogos. Un menú modal deja `pointer-events: none`
@@ -260,12 +244,13 @@ export function OtActions(props: OtActionsProps) {
               <DropdownMenuItem onSelect={() => setDialog("assign")}>{props.assignedToUserId ? "Reasignar" : "Asignar"}</DropdownMenuItem>
             )}
             {allowed.has("unassign") && <DropdownMenuItem onSelect={unassign}>Desasignar</DropdownMenuItem>}
+            {editExecution && <DropdownMenuItem onSelect={() => setDialog("items")}>Marcar ítems</DropdownMenuItem>}
             {props.canEditRequest && <DropdownMenuItem onSelect={() => setDialog("edit")}>Editar orden</DropdownMenuItem>}
             {showReclassify && <DropdownMenuItem onSelect={() => setDialog("reclassify")}>Corregir tipo de acción</DropdownMenuItem>}
             {editExecution && <DropdownMenuItem onSelect={() => setDialog("estimate")}>Cambiar entrega estimada</DropdownMenuItem>}
             {showCorrectEntry && <DropdownMenuItem onSelect={() => setDialog("entry")}>Corregir ingreso</DropdownMenuItem>}
             {moreRecordOptions.map((option) => (
-              <DropdownMenuItem key={option.kind} onSelect={() => setRecordKind(option.kind)}>Registrar otra {KIND_TEXT[option.kind].toLowerCase()}</DropdownMenuItem>
+              <DropdownMenuItem key={option.kind} onSelect={() => setRecordKind(option.kind)}>Registrar otra {RECORD_KIND_LABELS[option.kind].toLowerCase()}</DropdownMenuItem>
             ))}
             {props.partsRequestHref && (
               <DropdownMenuItem asChild>
@@ -274,6 +259,8 @@ export function OtActions(props: OtActionsProps) {
                 </Link>
               </DropdownMenuItem>
             )}
+            {canReject && <DropdownMenuItem onSelect={() => setDialog("reject")}>Rechazar</DropdownMenuItem>}
+            {allowed.has("reopen") && <DropdownMenuItem onSelect={() => setDialog("reopen")}>Reabrir</DropdownMenuItem>}
             {allowed.has("void") && (
               <>
                 {hasRoutineItems && <DropdownMenuSeparator />}
@@ -285,8 +272,6 @@ export function OtActions(props: OtActionsProps) {
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-
-      {unassignOp.message && <p role="alert" className="basis-full text-sm text-[var(--color-danger-ink)]">{unassignOp.message}</p>}
 
       {dialog === "edit" && props.canEditRequest && (
         <EditOtSheet
@@ -322,9 +307,27 @@ export function OtActions(props: OtActionsProps) {
       )}
       {dialog === "estimate" && <EstimateDialog {...dialogProps} current={props.estimatedDeliveryDate} />}
       {dialog === "items" && <ItemsDialog {...dialogProps} items={props.items} />}
-      {dialog === "finish" && <FinishDialog {...dialogProps} entryAt={props.entry?.entryAt ?? null} savedWorkPerformed={props.request.workPerformed} savedLaborHours={props.request.laborHours} />}
-      {dialog === "receive" && <ReceiptDialog {...dialogProps} mode="receive" defaultName={props.actorName} />}
-      {dialog === "conform" && <ReceiptDialog {...dialogProps} mode="conform" defaultName={props.actorName} reservedUnused={props.reservedUnused ?? null} />}
+      {dialog === "finish" && (
+        <FinishDialog
+          {...dialogProps}
+          entryAt={props.entry?.entryAt ?? null}
+          savedWorkPerformed={props.request.workPerformed}
+          savedLaborHours={props.request.laborHours}
+          pendingItems={pendingItems}
+          needsLinkedRecord={props.needsLinkedRecord}
+        />
+      )}
+      {dialog === "receive" && <ReceiptDialog {...dialogProps} mode="receive" defaultName={props.actorName} exitAt={props.exitAt ?? null} />}
+      {dialog === "conform" && (
+        <ReceiptDialog
+          {...dialogProps}
+          mode="conform"
+          defaultName={props.actorName}
+          reservedUnused={props.reservedUnused ?? null}
+          hasInspectionCapa={!!props.hasInspectionCapa}
+          receivedAt={props.receivedAt ?? null}
+        />
+      )}
       {dialog === "reject" && <ReasonDialog {...dialogProps} mode="reject" />}
       {dialog === "reopen" && <ReasonDialog {...dialogProps} mode="reopen" />}
       {recordKind && recordForm && (
@@ -342,7 +345,8 @@ export function OtActions(props: OtActionsProps) {
 
       <ConfirmDialog
         open={dialog === "void"}
-        onOpenChange={(open) => { if (!open) setDialog(null) }}
+        // UI-OT-20: mientras la anulación va en vuelo, Esc o un clic fuera no cierran el diálogo (la orden se anula igual).
+        onOpenChange={(open) => { if (!open && !voidOp.pending) setDialog(null) }}
         title={`Anular ${props.folio}`}
         description={`Queda visible como anulada, con su motivo. Si el equipo estaba en taller, vuelve a su estado anterior. No se puede deshacer.${props.hasInspectionCapa ? ` ${INSPECTION_CAPA_VOID_NOTICE}` : ""}${props.reservedUnused ? ` ${reservedUnusedText(props.reservedUnused)}` : ""}`}
         variant="destructive"

@@ -20,6 +20,7 @@ import { loadWorkOrderPartsOverview } from "@/lib/services/mantencion/parts-note
 import { loadWorkOrderRecordForm } from "@/lib/services/mantencion/web-record"
 import { listAssignableMechanics, listExecutionWorksiteOptions, loadWorkOrderDetail, loadWorkOrderEntryCatalogs } from "@/lib/services/mantencion/work-orders/query"
 import { getOperationalSettings } from "@/lib/services/system-settings"
+import { VEHICLE_FICHA_AREA_PERMISSIONS } from "@/lib/services/vehicle-ficha"
 
 export const dynamic = "force-dynamic"
 export const metadata: Metadata = { title: "Orden de trabajo" }
@@ -68,6 +69,11 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
   const partsRequestHref = can(session, "repuestos:create") && detail.status !== "cerrada" && detail.status !== "anulada"
     ? `/solicitudes/nueva?tipo=repuestos&ot=${detail.id}`
     : null
+  // «Pedir repuestos» abre la nota de pedido de la OT (UI-NP-11): la misma ventana que «Solicitar compra», con el permiso de notas.
+  const orderOpen = detail.status !== "cerrada" && detail.status !== "anulada"
+  const partsNoteHref = can(session, "mant:np:create") && orderOpen ? `/mantencion/notas-pedido/nueva?ot=${detail.id}` : null
+  // La identidad del equipo enlaza a su ficha de Mantención sólo a quien la puede abrir (UI-TRV-2; la ficha lo exige en el servidor).
+  const equipmentHref = canAny(session, ...VEHICLE_FICHA_AREA_PERMISSIONS.mantencion) ? `/flota/${detail.vehicleId}/mantencion` : null
   const canOpenRequests = can(session, "repuestos:view_all")
   // El nombre del repuesto enlaza a su ficha del catálogo sólo con `repuestos:catalog` (la ficha lo exige en el servidor).
   const canOpenSpareParts = can(session, "repuestos:catalog")
@@ -138,6 +144,8 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             actionTypeRequired={settings?.mantencionActionTypeRequired === 1}
             reservedUnused={partsOverview ? reservedUnusedNotice(partsOverview.available) : null}
             hasInspectionCapa={detail.inspectionFinding?.capaActionId != null}
+            exitAt={detail.exit?.exitAt ?? null}
+            receivedAt={detail.reception?.receivedAt ?? null}
             availableParts={partsOverview?.available}
             request={{
               equipmentLabel: equipmentText(detail),
@@ -169,7 +177,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <OtProgressSection detail={detail} />
-          <OtHeaderSection detail={detail} />
+          <OtHeaderSection detail={detail} equipmentHref={equipmentHref} />
           <OtRepairSection detail={detail} />
           <OtItemsSection detail={detail} kind="anexo" />
           <OtItemsSection detail={detail} kind="mantencion" />
@@ -178,6 +186,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             canOpenRequests={canOpenRequests}
             canOpenSpareParts={canOpenSpareParts}
             partsRequestHref={partsRequestHref}
+            partsNoteHref={partsNoteHref}
             overview={partsOverview}
             canOpenNotes={canOpenNotes}
             canManageNotes={canManageNotes}
@@ -185,7 +194,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
           <OtWorkPerformedSection detail={detail} />
           <OtObservationsSection detail={detail} />
         </div>
-        <OtAside detail={detail} />
+        <OtAside detail={detail} canOpenNotes={canOpenNotes} />
       </div>
     </PageContainer>
   )

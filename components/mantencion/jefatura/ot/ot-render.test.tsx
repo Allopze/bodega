@@ -7,11 +7,11 @@ import { otDetail, otRow } from "./ot-fixtures"
 import { OT_FILTER_PARAMS, buildOtTabs, defaultOtTab, hasExplicitTab, hasWorkOrderFilters, parseWorkOrderQuery } from "./ot-filters"
 import { OtAside } from "./ot-aside"
 import {
-  OtHeaderSection, OtItemsSection, OtPartsRequestsSection, OtProgressSection, OtRejectionNotice, OtRepairSection, OtTransferredNotice, OtVoidedNotice, nextStepText,
+  OtHeaderSection, OtItemsSection, OtObservationsSection, OtPartsRequestsSection, OtProgressSection, OtRejectionNotice, OtRepairSection, OtTransferredNotice, OtVoidedNotice, nextStepText,
 } from "./ot-sections"
 import { OtTable } from "./ot-table"
 import { OT_STATUSES, OT_STATUS_LABELS } from "@/lib/mantencion/work-order-states"
-import { OT_STATE_META } from "./ot-labels"
+import { OT_STATE_META, otEventLabel } from "./ot-labels"
 
 // Sólo `OtListFilters` lee la URL: el resto de lo que se prueba aquí no usa el router.
 const navigation = vi.hoisted(() => ({ replace: vi.fn(), search: "" }))
@@ -104,15 +104,34 @@ describe("filtros y pestañas de la lista", () => {
     navigation.search = ""
   })
 
-  it("«Desde» y «Hasta» se rotulan «Pedida desde» y «Pedida hasta»: filtran por la fecha de la orden (OTN-16)", () => {
+  it("«Pedida» es un período de rango (UI-OT-33): las dos fechas se resumen en una sola pastilla, «Pedida entre … y …» (OTN-16)", () => {
     navigation.search = "estado=abiertas&desde=2026-10-01&hasta=2026-10-31"
     render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
-    expect(screen.getByRole("button", { name: /^Pedida desde/ })).toBeTruthy()
-    expect(screen.getByRole("button", { name: /^Pedida hasta/ })).toBeTruthy()
-    expect(screen.getByText("Pedida desde:")).toBeTruthy()
-    expect(screen.getByText("Pedida hasta:")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Eliminar filtro Pedida desde" })).toBeTruthy()
+    expect(screen.getByRole("group", { name: "Pedida" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^Pedida desde/ })).toBeNull()
+    expect(screen.getByText("Pedida:")).toBeTruthy()
+    expect(screen.getByText("entre 01-10-2026 y 31-10-2026")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Eliminar filtro Pedida" })).toBeTruthy()
     expect(screen.queryByText("Desde:")).toBeNull()
+    navigation.search = ""
+  })
+
+  it("con un solo extremo, la pastilla dice «desde» o «hasta», y quitarla limpia las dos fechas", () => {
+    navigation.search = "estado=abiertas&desde=2026-10-01"
+    const { unmount } = render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
+    expect(screen.getByText("desde 01-10-2026")).toBeTruthy()
+    unmount()
+    navigation.search = "estado=abiertas&hasta=2026-10-31"
+    const second = render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
+    expect(screen.getByText("hasta 31-10-2026")).toBeTruthy()
+    second.unmount()
+    navigation.search = "estado=abiertas&desde=2026-10-01&hasta=2026-10-31"
+    navigation.replace.mockClear()
+    render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Pedida" }))
+    const url = String(navigation.replace.mock.calls.at(-1)?.[0] ?? "")
+    expect(url).not.toContain("desde=")
+    expect(url).not.toContain("hasta=")
     navigation.search = ""
   })
 
@@ -325,7 +344,7 @@ describe("secciones del detalle, en el orden del talonario", () => {
     expect(stages[0]!.textContent).toContain("Taller Los Aromos (externo)")
     expect(stages[0]!.textContent).toContain("Encargado Luis Mena")
     expect(stages[0]!.textContent).toContain("Operador Pedro Díaz")
-    expect(stages[0]!.textContent).toContain("Kilómetro 120.500")
+    expect(stages[0]!.textContent).toContain("Odómetro 120.500 km")
     expect(stages[1]!.textContent).toContain("Registrada por Javier Roa")
     expect(stages[2]!.textContent).toContain("Recibió Marco Vera")
     expect(stages[3]!.textContent).toContain("Recibió Ana Pérez")
@@ -423,18 +442,45 @@ describe("«Solicitudes de compra» de la OT", () => {
     expect(declared.queryByRole("link", { name: "MC-SAN-0002" })).toBeNull()
   })
 
-  it("sin repuestos declarados lo dice en texto", () => {
+  it("con solicitudes pero sin consumos, no dibuja «Declarados en los registros» con relleno (UI-OT-18)", () => {
     render(<OtPartsRequestsSection detail={otDetail({ partsRequests: [partsLine()], partsUsed: [] })} canOpenRequests partsRequestHref={null} />)
-    expect(screen.getByText("Ningún registro enlazado declara repuestos.")).toBeTruthy()
+    expect(screen.queryByText("Ningún registro enlazado declara repuestos.")).toBeNull()
+    expect(screen.queryByText("Declarados en los registros")).toBeNull()
   })
 
-  it("sin solicitudes y con permiso, el estado vacío ofrece «Solicitar compra» con la URL de prellenado", () => {
+  it("sin nada, una sola línea dice que no hay compras ni consumos, sin tarjeta vacía con botón suelto (UI-OT-18)", () => {
     render(<OtPartsRequestsSection detail={otDetail()} canOpenRequests partsRequestHref={PEDIR_REPUESTOS} />)
-    expect(screen.getByText("Sin solicitudes de compra")).toBeTruthy()
+    expect(screen.getByText("Sin compras ni consumos.")).toBeTruthy()
+    expect(screen.queryByText("Sin solicitudes de compra")).toBeNull()
     const cta = screen.getAllByRole("link", { name: "Solicitar compra" })
     expect(cta).toHaveLength(1)
     expect(cta[0]!.getAttribute("href")).toBe(PEDIR_REPUESTOS)
     expect(screen.queryByRole("region", { name: "Solicitudes de compra" })).toBeNull()
+  })
+
+  it("«Pedir repuestos» (la nota de pedido) va primero y «Solicitar compra» queda como secundaria (UI-NP-11)", () => {
+    render(<OtPartsRequestsSection detail={otDetail()} canOpenRequests partsRequestHref={PEDIR_REPUESTOS} partsNoteHref="/mantencion/notas-pedido/nueva?ot=ot-1" />)
+    const note = screen.getByRole("link", { name: "Pedir repuestos" })
+    expect(note.getAttribute("href")).toBe("/mantencion/notas-pedido/nueva?ot=ot-1")
+    const request = screen.getByRole("link", { name: "Solicitar compra" })
+    // El orden del DOM es el de lectura: la nota antes que la compra directa.
+    expect(note.compareDocumentPosition(request) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText(/Pide repuestos con una nota: jefatura los reserva de la bodega o los compra\./)).toBeTruthy()
+  })
+
+  it("sin permiso para crear notas, «Pedir repuestos» no aparece", () => {
+    render(<OtPartsRequestsSection detail={otDetail()} canOpenRequests partsRequestHref={null} partsNoteHref={null} />)
+    expect(screen.queryByRole("link", { name: "Pedir repuestos" })).toBeNull()
+  })
+
+  it("no tiene observaciones: la sección no se dibuja (UI-OT-18)", () => {
+    const { container } = render(<OtObservationsSection detail={otDetail({ observations: null })} />)
+    expect(container.firstChild).toBeNull()
+  })
+
+  it("una lista de ítems sin líneas no se dibuja (UI-OT-18)", () => {
+    const { container } = render(<OtItemsSection detail={otDetail({ items: [] })} kind="anexo" />)
+    expect(container.firstChild).toBeNull()
   })
 
   it("con solicitudes, «Solicitar compra» queda en la cabecera de la sección, una sola vez", () => {
@@ -444,9 +490,9 @@ describe("«Solicitudes de compra» de la OT", () => {
     expect(cta[0]!.getAttribute("href")).toBe(PEDIR_REPUESTOS)
   })
 
-  it("sin permiso para pedir (o con la OT cerrada) no ofrece pedir y el vacío lo dice en texto", () => {
+  it("sin permiso para pedir (o con la OT cerrada) no ofrece pedir y lo dice en una línea", () => {
     render(<OtPartsRequestsSection detail={otDetail()} canOpenRequests={false} partsRequestHref={null} />)
-    expect(screen.getByText("Aún no hay solicitudes de compra para esta orden.")).toBeTruthy()
+    expect(screen.getByText("Sin compras ni consumos.")).toBeTruthy()
     expect(screen.queryByRole("link", { name: "Solicitar compra" })).toBeNull()
   })
 
@@ -561,5 +607,92 @@ describe("columna lateral", () => {
     render(<OtAside detail={otDetail({ inspectionFinding: { id: "f1", runId: "run-9", capaActionId: "capa-3" } })} />)
     expect(screen.getByRole("link", { name: "Ver la inspección de origen" }).getAttribute("href")).toBe("/prevencion/inspecciones/run-9")
     expect(screen.getByRole("link", { name: "Ver la acción correctiva (CAPA)" }).getAttribute("href")).toBe("/prevencion/capa/capa-3")
+  })
+})
+
+describe("avisos, lateral y lista de la OT (2026-11-29)", () => {
+  it("UI-OT-12: el aviso de devolución sólo vive en taller y dice el último motivo, sea rechazo o reapertura", () => {
+    const rejected = { id: "e1", type: "rejected", fromStatus: "recepcionada", toStatus: "en_ejecucion", reason: "Falta la pintura", changeSet: { stage: "conformidad" }, actorName: "Ana", createdAt: "2026-11-20T12:00:00.000Z" }
+    const reopened = { id: "e2", type: "reopened", fromStatus: "cerrada", toStatus: "en_ejecucion", reason: "Nueva falla", changeSet: null, actorName: "Ana", createdAt: "2026-11-25T12:00:00.000Z" }
+    const { container, rerender } = render(<OtRejectionNotice detail={otDetail({ status: "en_ejecucion", rejectionCount: 1, events: [rejected, reopened] })} />)
+    expect(screen.getByText("Esta orden fue reabierta")).toBeTruthy()
+    expect(screen.getByText("Motivo: Nueva falla")).toBeTruthy()
+    rerender(<OtRejectionNotice detail={otDetail({ status: "recepcionada", rejectionCount: 1, events: [rejected] })} />)
+    expect(container.firstChild).toBeNull()
+  })
+
+  it("UI-OT-27: el aviso de que la faena del equipo da la recepción sale sólo mientras la OT está abierta", () => {
+    const moved = { status: "en_ejecucion" as const, worksiteId: "ws-1", worksiteName: "Biodiversa", equipmentWorksiteId: "ws-2", equipmentWorksiteName: "Santa Fe" }
+    const { container, rerender } = render(<OtTransferredNotice detail={moved} />)
+    expect(container.textContent).toContain("El equipo está ahora en Santa Fe")
+    rerender(<OtTransferredNotice detail={{ ...moved, status: "cerrada" }} />)
+    expect(container.firstChild).toBeNull()
+  })
+
+  it("UI-OT-30, UI-NP-15 y UI-OT-19: la asignación dice a quién, el rechazo dice en qué etapa, la línea de nota dice qué pasó y sin registros dice «Sin registros firmados.»", () => {
+    const events = [
+      { id: "a1", type: "assigned", fromStatus: "solicitada", toStatus: "asignada", reason: null, changeSet: { from: null, to: "u-2", toName: "Marta Lillo" }, actorName: "Ana", createdAt: "2026-11-20T10:00:00.000Z" },
+      { id: "a2", type: "rejected", fromStatus: "recepcionada", toStatus: "en_ejecucion", reason: "Falta", changeSet: { stage: "conformidad" }, actorName: "Ana", createdAt: "2026-11-21T10:00:00.000Z" },
+      { id: "a3", type: "parts_note_resolved", fromStatus: null, toStatus: null, reason: null, changeSet: { noteId: "n-1", code: "NP-2026-0007", resolution: "rechazada", itemDescription: "Filtro de combustible", quantity: 2 }, actorName: "Ana", createdAt: "2026-11-22T10:00:00.000Z" },
+    ]
+    render(<OtAside detail={otDetail({ events, linkedRecords: [] })} canOpenNotes />)
+    expect(screen.getByText("Mecánico: Marta Lillo")).toBeTruthy()
+    expect(screen.getByText("Rechazada en la conformidad")).toBeTruthy()
+    expect(screen.getByText("Línea rechazada")).toBeTruthy()
+    expect(screen.getByRole("link", { name: "2 × Filtro de combustible · NP-2026-0007" }).getAttribute("href")).toBe("/mantencion/notas-pedido/n-1")
+    expect(screen.getByText("Sin registros firmados.")).toBeTruthy()
+  })
+
+  it("UI-OT-13: «Por asignar» enseña cuándo se pidió y quién, sin columnas de ingreso ni días en taller", () => {
+    render(<OtTable tab="solicitada" rows={[otRow({ status: "solicitada", assignedToName: null, workshopEntryAt: null, daysInWorkshop: null, estimatedDeliveryDate: null })]} />)
+    expect(table().getByRole("columnheader", { name: "Pedida el" })).toBeTruthy()
+    expect(table().getByRole("columnheader", { name: "Solicitante" })).toBeTruthy()
+    expect(table().getByRole("columnheader", { name: "Tipo de acción" })).toBeTruthy()
+    expect(table().queryByRole("columnheader", { name: "Ingreso" })).toBeNull()
+    expect(table().queryByRole("columnheader", { name: "Días en taller" })).toBeNull()
+  })
+
+  it("UI-OT-35: el folio es el enlace de la tarjeta; no hay botón «Ver la OT» que doble su alto", () => {
+    render(<OtTable rows={[otRow()]} />)
+    expect(cards().getByRole("link", { name: "Ver la OT OT-BIO-0001" }).textContent).toBe("OT-BIO-0001")
+    expect(cards().queryByRole("button", { name: /Ver la OT/ })).toBeNull()
+  })
+})
+
+describe("limpiar filtros y rótulos (revisión 2026-11-29)", () => {
+  it("«Limpiar filtros» quita «todas las abiertas» (estado), pero en las demás pestañas no cambia de pestaña (A5)", () => {
+    navigation.search = "estado=abiertas&q=zzz"
+    const { unmount } = render(<OtListFilters openTab options={{ worksites: [], mechanics: [] }} equipment={[]} />)
+    expect(screen.getByText("todas las abiertas")).toBeTruthy()
+    navigation.replace.mockClear()
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
+    expect(String(navigation.replace.mock.calls.at(-1)?.[0])).not.toContain("estado=")
+    unmount()
+    navigation.search = "estado=cerrada&q=zzz"
+    navigation.replace.mockClear()
+    render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
+    expect(navigation.replace).toHaveBeenCalledWith("/mantencion/ot?estado=cerrada", { scroll: false })
+    navigation.search = ""
+  })
+
+  it("UI-NP-15: cada línea de nota en el historial dice qué pasó: reservada, en parte, vuelta a pendiente, rechazada o enviada a compra", () => {
+    const note = (changeSet: Record<string, unknown>) => ({ type: "parts_note_resolved" as const, changeSet })
+    expect(otEventLabel(note({ resolution: "desde_stock", quantity: 2 }))).toBe("Línea reservada")
+    expect(otEventLabel(note({ resolution: "desde_stock", quantity: 3, releasedQuantity: 2 }))).toBe("Reserva liberada en parte")
+    expect(otEventLabel(note({ resolution: "pendiente", previousResolution: "desde_stock", releasedQuantity: 5 }))).toBe("Línea vuelta a pendiente")
+    expect(otEventLabel(note({ resolution: "rechazada", releasedQuantity: 1 }))).toBe("Línea rechazada")
+    expect(otEventLabel(note({ resolution: "en_compra" }))).toBe("Línea enviada a compra")
+    expect(otEventLabel(note({}))).toBe("Nota de pedido resuelta")
+  })
+
+  it("UI-OT-11 en la lista: lo deducido de la casilla se rotula como en la ficha; lo declarado no", () => {
+    render(<OtTable tab="en_ejecucion" rows={[
+      otRow({ actionType: null, repair: true, maintenance: false }),
+      otRow({ id: "ot-2", folio: "OT-BIO-0002", actionType: "preventiva", repair: false, maintenance: true }),
+    ]} />)
+    expect(table().getByText("Correctiva (por Reparación)")).toBeTruthy()
+    expect(table().getByText("Preventiva")).toBeTruthy()
+    expect(table().queryByText("Preventiva (por Mantención)")).toBeNull()
   })
 })

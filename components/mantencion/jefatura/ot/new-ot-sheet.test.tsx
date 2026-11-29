@@ -264,3 +264,72 @@ describe("clasificación Trinorma en el formulario", () => {
     expect(payload.actionType).toBeNull()
   })
 })
+
+describe("«Nueva orden»: revisión de cambios (2026-11-29)", () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(cleanup)
+
+  async function pickEquipment(sheet: ReturnType<typeof within>, label: RegExp) {
+    fireEvent.focus(sheet.getByRole("combobox", { name: /Equipo/ }))
+    fireEvent.mouseDown(await screen.findByRole("option", { name: label }))
+  }
+
+  it("UI-OT-5: Enter en una línea de trabajo agrega otra con el foco y no envía la orden", async () => {
+    render(<NewWorkOrderCta {...BASE} />)
+    const sheet = await openSheet()
+    await pickEquipment(sheet, /EX-04/)
+    fireEvent.click(sheet.getAllByRole("button", { name: "Agregar línea" })[0]!)
+    const first = sheet.getByRole("textbox", { name: /línea 1$/ })
+    fireEvent.change(first, { target: { value: "Cambiar pastillas" } })
+    fireEvent.keyDown(first, { key: "Enter" })
+    const second = sheet.getByRole("textbox", { name: /línea 2$/ })
+    await waitFor(() => expect(document.activeElement).toBe(second))
+    expect(createWorkOrderAction).not.toHaveBeenCalled()
+  })
+
+  it("UI-OT-6: con texto escrito, Cancelar pregunta antes de descartar; «Seguir editando» conserva lo escrito", async () => {
+    render(<NewWorkOrderCta {...BASE} />)
+    const sheet = await openSheet()
+    fireEvent.change(sheet.getByRole("textbox", { name: /Solicitante/ }), { target: { value: "Otra persona" } })
+    fireEvent.click(sheet.getByRole("button", { name: "Cancelar" }))
+    expect(await screen.findByText("¿Descartar los cambios?")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Seguir editando" }))
+    await waitFor(() => expect(screen.queryByText("¿Descartar los cambios?")).toBeNull())
+    expect((sheet.getByRole("textbox", { name: /Solicitante/ }) as HTMLInputElement).value).toBe("Otra persona")
+    fireEvent.click(sheet.getByRole("button", { name: "Cancelar" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
+  it("UI-OT-15: al reabrir «Nueva orden» tras un envío fallido, el error del intento anterior no reaparece", async () => {
+    createWorkOrderAction.mockResolvedValue({ ok: false, message: "Revisa los campos marcados.", fieldErrors: { repairDescription: ["Describe la reparación que se pide."] } })
+    render(<NewWorkOrderCta {...BASE} />)
+    const sheet = await openSheet()
+    await pickEquipment(sheet, /EX-04/)
+    fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
+    expect(await sheet.findByText("Describe la reparación que se pide.")).toBeTruthy()
+    fireEvent.click(sheet.getByRole("button", { name: "Cancelar" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    const reopened = await openSheet()
+    expect(reopened.queryByText("Describe la reparación que se pide.")).toBeNull()
+    expect((reopened.getByRole("button", { name: "Crear orden" }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe("«Nueva orden»: foco al quitar la última línea (UI-OT-23)", () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(cleanup)
+
+  it("quitar la última línea de trabajo lleva el foco a «Agregar línea»", async () => {
+    render(<NewWorkOrderCta {...BASE} />)
+    const sheet = await openSheet()
+    fireEvent.focus(sheet.getByRole("combobox", { name: /Equipo/ }))
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /EX-04/ }))
+    const add = sheet.getAllByRole("button", { name: "Agregar línea" })[0]!
+    fireEvent.click(add)
+    fireEvent.click(add)
+    fireEvent.click(sheet.getByRole("button", { name: /^Quitar la línea 2 de / }))
+    await waitFor(() => expect(document.activeElement).toBe(sheet.getAllByRole("button", { name: "Agregar línea" })[0]))
+  })
+})
