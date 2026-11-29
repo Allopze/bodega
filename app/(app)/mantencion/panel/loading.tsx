@@ -3,7 +3,10 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DashboardSectionFallback } from "@/components/dashboard/dashboard-section"
 
-/** Reserva el alto de los filtros, la franja «Hoy» y las dos secciones de gráficos para que no salten al resolver. */
+/**
+ * Reserva el alto de las pestañas, de la barra de filtros y de una sección de gráficos. Sirve para las cuatro
+ * pestañas: `loading.tsx` no lee `searchParams`, así que no sabe si el enlace va a «Hoy» o a otra (UI-PAN-26).
+ */
 export default function Loading() {
   return (
     <PageContainer>
@@ -15,10 +18,9 @@ export default function Loading() {
           { label: "Panel" },
         ]} />}
       />
-      <Skeleton className="mb-4 h-9 w-72" />
-      <Skeleton className="mb-6 h-14 w-full" />
+      <Skeleton className="mb-4 h-11 w-full" />
+      <Skeleton className="mb-6 h-9 w-full" />
       <div className="space-y-8">
-        <DashboardSectionFallback />
         <DashboardSectionFallback />
       </div>
     </PageContainer>

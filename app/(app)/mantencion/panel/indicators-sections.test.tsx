@@ -102,14 +102,18 @@ describe("WorkOrdersSection", () => {
     )
     const region = screen.getByRole("region", { name: "Órdenes de trabajo" })
     expect(container.querySelectorAll("[data-kpi-card]")).toHaveLength(0)
-    const strip = within(region).getAllByRole("link").filter((link) => (link.getAttribute("href") ?? "").startsWith("/mantencion/ot?") && /OT abiertas|OT cerradas|Tiempo medio/.test(link.textContent ?? ""))
+    // Los enlaces de acción «Ver las N OT abiertas» no son cifras de la tira: la tira es cerradas y tiempo medio.
+    const strip = within(region).getAllByRole("link").filter((link) => (link.getAttribute("href") ?? "").startsWith("/mantencion/ot?") && /OT cerradas|Tiempo medio/.test(link.textContent ?? ""))
     // Las OT abiertas son el total del gráfico por estado: su cifra va en el titular del gráfico, no repetida en la tira (A5).
     expect(strip).toHaveLength(2)
+    // UI-PAN-45: el enlace de acción dice cuántas hay, no repite el título de la sección.
+    expect(within(region).getByRole("link", { name: "Ver las 3 OT abiertas" })).toBeTruthy()
     // La OT no lleva costo (decisión 2026-11-17): la tira no publica mano de obra ni costo alguno.
     expect(region.textContent).not.toMatch(/Mano de obra|costo/i)
     expect(within(region).queryByRole("link", { name: /^OT abiertas/ })).toBeNull()
     expect(within(region).getByText("de 3 OT abiertas están en «Por asignar», la etapa con más")).toBeTruthy()
-    expect(within(region).getByRole("link", { name: /^Órdenes de trabajo/ }).getAttribute("href")).toBe("/mantencion/ot?estado=abiertas")
+    // UI-PAN-45: el enlace de acción dice cuántas hay («Ver las 3 OT abiertas»), no repite el título.
+    expect(within(region).getByRole("link", { name: /^Ver las 3 OT abiertas/ }).getAttribute("href")).toBe("/mantencion/ot?estado=abiertas")
     // 4 vs 2 cerradas: +100 %, como texto junto a la cifra.
     expect(within(region).getByRole("link", { name: /^OT cerradas en el período/ }).textContent).toContain("+100 % vs. período anterior")
     expect(within(region).getByText("27 h")).toBeTruthy()
@@ -265,7 +269,9 @@ describe("PautasSection", () => {
     expect(bar.getAttribute("href")).toBe("/mantencion/equipos?estado=sin_preventiva")
     expect(bar.getAttribute("data-detail")).toBe("Sin información de preventiva")
     const stat = within(region).getByRole("link", { name: /Equipos con la pauta al día/ })
-    expect(stat.textContent).toContain("3 sin información de preventiva")
+    // UI-PAN-34: la cifra dice sólo «N de M equipos con pauta»; «sin información de preventiva» vive en el gráfico.
+    expect(stat.textContent).toContain("4 de 8 equipos con pauta · hoy")
+    expect(stat.textContent).not.toMatch(/sin información de preventiva/)
     // 4 al día sobre 1 + 4 + 3 con pauta = 50 %: los sin información cuentan en el total, no como al día.
     expect(stat.textContent).toContain("50%")
     expect(region.textContent).not.toMatch(/sin_preventiva/)
@@ -274,7 +280,8 @@ describe("PautasSection", () => {
   it("las preventivas declaradas se cuentan bajo el % al día y se listan con su respaldo y su origen", () => {
     render(<PautasSection {...common} {...base} pautas={{ ...base.pautas, declaredPreventives: [{ vehicleId: "v-9", code: "KA-9", plate: "ZZZZ-09", state: "al_dia" as const, date: "2026-03-10", reading: 60_000, intervalValue: 20_000, evidence: "OT-1234" }] }} showRanking />)
     const region = screen.getByRole("region", { name: "Pautas y disponibilidad" })
-    expect(within(region).getByRole("link", { name: /Equipos con la pauta al día/ }).textContent).toContain("1 con preventiva declarada, anterior a la plataforma")
+    // La declarada se dice una vez, en la nota bajo el gráfico (UI-PAN-34), no en la cifra.
+    expect(within(region).getByText(/1 equipo con la preventiva declarada, anterior a la plataforma/)).toBeTruthy()
     const table = within(region).getByRole("table", { name: "Preventivas declaradas" })
     expect(table.textContent).toContain("KA-9 · ZZZZ-09")
     expect(table.textContent).toContain("OT-1234")

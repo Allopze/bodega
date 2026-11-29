@@ -35,7 +35,8 @@ const PANEL = "/mantencion/panel"
  *
  * Compatibilidad: un enlace guardado con `pestana=camiones|maquinas` (las pestañas «Por kilómetros» y «Por horas»
  * de antes) se redirige a `pestana=correctivo` con su unidad y el resto de los parámetros intactos, así la URL que
- * queda es la canónica (las pestañas, los chips y el botón de exportar ven el valor nuevo).
+ * queda es la canónica (las pestañas, los chips y el botón de exportar ven el valor nuevo). Esa compatibilidad se
+ * retira el 01-03-2027 (UI-PAN-41): hasta entonces sigue aquí (`legacyTabRedirect`, `isLegacyLookerTab`).
  *
  * Gate: `mant:records:view_*`. Las consultas de OT y de registros vuelven a aplicar su propia
  * visibilidad y el alcance por faena: ocultar una pestaña no es autorización.

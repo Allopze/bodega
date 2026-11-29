@@ -7,7 +7,8 @@ import { MANT_EQUIPMENT_STATES, type MantEquipmentState } from "@/lib/mantencion
 import { OT_OPEN_STATUSES, type OtStatus } from "@/lib/mantencion/work-order-states"
 import { addDaysToPlainDate, chileDayStartInstant, todayInChile } from "@/lib/utils"
 import type { MantViewer } from "./access"
-import { loadFleet } from "./fleet"
+import { loadFleet, type FleetRow } from "./fleet"
+import { toPlanningRow } from "./looker/planning"
 import { fleetScopeFor, loadRecordSeries } from "./panel"
 import { meanTimeToRepairHours } from "./work-orders/metrics"
 import { workOrderImputationVisibilitySql, workOrderVisibility } from "./work-orders/access"
@@ -400,6 +401,13 @@ export interface PautaState {
    * Panel, su PDF y su Excel lo dicen y muestran el respaldo. Ausente = ninguno.
    */
   declaredPreventives?: DeclaredPreventiveRow[]
+  /**
+   * Equipos cuya próxima preventiva vence en los próximos 7 días (hoy incluido), en km y en horas juntas, más las
+   * vencidas: el mismo corte que el enlace «Vencen en 7 días» a Planificación, que abre una unidad a la vez (las
+   * vencidas entran siempre). La fecha estimada sale de `toPlanningRow`, el mismo cálculo de Planificación. Sin GPS en
+   * los dos: `loadFleet` se llama sin `includeGpsEstimate`, como en `looker/planning.ts`. Sin fecha estimada no cuentan.
+   */
+  dueIn7Days: number
 }
 
 export interface DeclaredPreventiveRow {
@@ -415,17 +423,25 @@ export interface DeclaredPreventiveRow {
   evidence: string
 }
 
+/** La fecha estimada de la próxima preventiva es `<= limit`: la misma `toPlanningRow` que usa Planificación (sin GPS). */
+function estimatedBy(row: FleetRow, today: string, limit: string): boolean {
+  const estimated = toPlanningRow(row, { from: today, to: limit }, today).estimatedDate
+  return estimated !== null && estimated <= limit
+}
+
 /** Estado de las pautas hoy: la única fuente es `loadFleet`. */
 export async function loadPautaState(viewer: MantViewer, worksiteId: string | undefined, today: string = todayInChile(), vehicleId?: string): Promise<PautaState> {
   const fleet = await loadFleet({ scope: fleetScopeFor(viewer, worksiteId), today, ...(vehicleId ? { vehicleIds: [vehicleId] } : {}) })
   const counts = Object.fromEntries(MANT_EQUIPMENT_STATES.map((state) => [state, 0])) as Record<MantEquipmentState, number>
   for (const row of fleet) counts[row.status.state] += 1
   const inWorkshop = fleet.filter((row) => row.workshop)
+  const dueLimit = addDaysToPlainDate(today, 7)
   return {
     counts,
     total: fleet.length,
     inWorkshop: inWorkshop.length,
     inWorkshopByOrder: inWorkshop.filter((row) => row.workshop?.workOrderId).length,
+    dueIn7Days: fleet.filter((row) => row.status.state === "vencida" || estimatedBy(row, today, dueLimit)).length,
     declaredPreventives: fleet
       .filter((row) => row.status.lastPreventive?.origin === "declarada")
       .map((row) => {

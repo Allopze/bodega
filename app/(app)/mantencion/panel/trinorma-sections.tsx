@@ -128,6 +128,8 @@ export function MaintenanceWorkSection({
       label: "Correctivas",
       value: summary.correctivePercent === null ? "Sin dato" : formatPercent(summary.correctivePercent, 0),
       valueKind: summary.correctivePercent === null ? "text" : "number",
+      // Las correctivas del período, en el Historial (UI-PAN-9): la cifra lleva a su lista.
+      href: withParams(HISTORY_PATH, { desde: common.from, hasta: common.to, faena, equipo: common.equipment?.id, tipo: "correctiva" }),
       secondary: summary.correctivePercent === null
         ? `Ningún trabajo clasificado por tipo · ${formatQty(byType.sin_clasificar)} sin clasificar`
         : `${formatQty(byType.correctiva)} de ${formatQty(summary.classified)} clasificados · ${formatQty(byType.sin_clasificar)} sin clasificar aparte`,
@@ -135,24 +137,28 @@ export function MaintenanceWorkSection({
     {
       key: "trabajos-dias-taller",
       label: "Días en taller",
-      value: workshopDays.withData === 0 ? "Sin dato" : formatDays(workshopDays.total),
-      valueKind: workshopDays.withData === 0 ? "text" : "number",
-      secondary: workshopDays.withData === 0
-        ? "Ningún trabajo trae fecha de ingreso y de salida"
-        : `${plural(workshopDays.withData, "trabajo con fechas", "trabajos con fechas")} · ${formatQty(workshopDays.withoutData)} sin ellas${workshopDays.inWorkshop > 0 ? ` · ${formatQty(workshopDays.inWorkshop)} en taller hoy` : ""}`,
+      // Acotados al período (UI-PAN-8): los días que caen dentro de él, como «Días fuera de servicio» junto a esta cifra.
+      value: summary.workshopDaysInPeriod === null ? "Sin dato" : formatDays(summary.workshopDaysInPeriod),
+      valueKind: summary.workshopDaysInPeriod === null ? "text" : "number",
+      secondary: summary.workshopDaysInPeriod === null
+        ? "Ningún trabajo del período trae fecha de ingreso y de salida"
+        : `Dentro del período · ${plural(workshopDays.withData, "trabajo con fechas", "trabajos con fechas")} · ${formatQty(workshopDays.withoutData)} sin ellas${workshopDays.inWorkshop > 0 ? ` · ${formatQty(workshopDays.inWorkshop)} en taller hoy` : ""}`,
+      href: historyHref,
     },
     {
       key: "trabajos-horas",
       label: "Horas hombre",
       value: laborHours.withData === 0 ? "Sin dato" : formatDays(laborHours.total),
       valueKind: laborHours.withData === 0 ? "text" : "number",
+      href: historyHref,
       secondary: laborHours.withData === 0
         ? "Ningún trabajo informa horas"
         : `${plural(laborHours.withData, "trabajo con horas", "trabajos con horas")} · ${formatQty(laborHours.withoutData)} sin ellas`,
     },
   ]
 
-  const excel = excelFor(common, note)
+  // La fuente va a las notas de «Ver datos» (Metadatos del Excel) de las tres tablas, no a la descripción (UI-HIS-9).
+  const excel = excelFor(common, `${note} · Fuente: ${source}`)
   const chartExcel = excelFor(common, `${common.chartNote}${common.equipment ? ` · ${common.equipment.label}` : ""}`)
 
   // Por faena (sólo con varias a la vista y sin un equipo elegido: con uno, la faena es una sola).
@@ -172,7 +178,6 @@ export function MaintenanceWorkSection({
     { id: "hours", visible: hoursByWorksite.length > 0 },
     { id: "equipment", visible: corrective.length > 0 },
   ])
-  const sourceDescription = `${note} · Fuente: ${source}`
 
   return (
     <DashboardSection
@@ -196,7 +201,7 @@ export function MaintenanceWorkSection({
             <ChartSlot span={spans.days}>
               <ChartFrame
                 title="Días en taller por faena"
-                description={sourceDescription}
+                description={note}
                 headline={
                   <>
                     <ChartHeadlineValue>{formatDays(topDays.workshopDays)}</ChartHeadlineValue>
@@ -230,7 +235,7 @@ export function MaintenanceWorkSection({
             <ChartSlot span={spans.hours}>
               <ChartFrame
                 title="Horas hombre por faena"
-                description={sourceDescription}
+                description={note}
                 headline={
                   <>
                     <ChartHeadlineValue>{formatDays(topHours.laborHours)}</ChartHeadlineValue>
@@ -264,7 +269,7 @@ export function MaintenanceWorkSection({
             <ChartSlot span={spans.equipment}>
               <ChartFrame
                 title="Equipos con más correctivas"
-                description={`${note} · Fuente: ${source}; sólo equipos con 2 o más`}
+                description={`${note}; sólo equipos con 2 o más`}
                 headline={
                   <>
                     <ChartHeadlineValue>{formatQty(corrective[0]!.count)}</ChartHeadlineValue>
@@ -323,14 +328,18 @@ export function FormsIndicatorsSection({
   const stats: SummaryStat[] = []
 
   if (compliance) {
+    // Desde el corte del 01-12 los formularios ya no cuentan: la cifra se rotula «sólo formularios, hasta el …» (UI-PAN-21).
+    const untilText = compliance.countedUntil ? `Sólo formularios, hasta el ${formatDate(compliance.countedUntil)}` : null
     stats.push({
       key: "checklist-pauta",
       label: "Checklist de pauta (formularios)",
       value: compliance.averagePercent === null ? "Sin dato" : formatPercent(compliance.averagePercent, 0),
       valueKind: compliance.averagePercent === null ? "text" : "number",
       secondary: compliance.averagePercent === null
-        ? "Sin pautas importadas de formularios en el período"
-        : `Promedio de ${plural(compliance.withCompliance, "pauta importada", "pautas importadas")} · no es el semáforo de la plataforma`,
+        ? [untilText, "Sin pautas importadas de formularios en el período"].filter(Boolean).join(" · ")
+        : [untilText, `Promedio de ${plural(compliance.withCompliance, "pauta importada", "pautas importadas")} · no es el semáforo de la plataforma`].filter(Boolean).join(" · "),
+      // Las pautas de formularios, en el Historial en su vista propia.
+      href: withParams(HISTORY_PATH, { view: "formularios", desde: common.from, hasta: common.to, faena }),
     })
   } else {
     stats.push({ key: "checklist-pauta", label: "Checklist de pauta (formularios)", value: "Sin dato", valueKind: "text", secondary: "No se pudo calcular" })
@@ -348,13 +357,15 @@ export function FormsIndicatorsSection({
       valueKind: findings.withoutWork === 0 ? "text" : "number",
       secondary: `de ${plural(findings.total, "hallazgo", "hallazgos")} del período; sin trabajo ni OT registrados en ${plural(findings.days, "día", "días")}${extras.length ? ` · ${extras.join(" · ")}` : ""}`,
       tone: "signal",
+      // Los equipos sin trabajo: desde Equipos se abre la ficha de cada uno para programarlo (UI-PAN-9).
+      href: withParams("/mantencion/equipos", { faena }),
     })
   } else {
     stats.push({ key: "hallazgos-sin-trabajo", label: "Hallazgos «mal estado» sin trabajo", value: "Sin dato", valueKind: "text", secondary: "No se pudo calcular" })
   }
 
   const rows = findings?.byEquipment ?? []
-  const excel = excelFor(common, note)
+  const excel = excelFor(common, `${note} · Fuente: inspecciones importadas de formularios y trabajos del equipo (historial y OT)`)
   const spans = spansFor([{ id: "findings", visible: rows.length > 0 }])
 
   return (
@@ -369,7 +380,7 @@ export function FormsIndicatorsSection({
             <ChartSlot span={spans.findings}>
               <ChartFrame
                 title="Hallazgos «mal estado» sin trabajo, por equipo"
-                description={`${note} · Fuente: inspecciones importadas de formularios y trabajos del equipo (historial y OT)`}
+                description={note}
                 headline={
                   <>
                     <ChartHeadlineValue>{formatQty(findings.withoutWork)}</ChartHeadlineValue>

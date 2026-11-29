@@ -59,9 +59,19 @@ export function bucketFullLabel(key: string, granularity: IndicatorGranularity):
   return `${bucketLabel(key, "day")} ${key.slice(0, 4)}`
 }
 
+/**
+ * Rótulo corto del eje, único por balde (el eje X y el tooltip se indexan por él). En los meses el año va a dos
+ * cifras («dic 25»): doce barras de «dic 2025» se pisaban en un eje de 440 px (UI-PAN-36).
+ */
+function axisLabel(key: string, granularity: IndicatorGranularity): string {
+  if (granularity !== "month") return bucketLabel(key, granularity)
+  const [month = "", year = ""] = bucketLabel(key, "month").split(" ")
+  return `${month} ${year.slice(-2)}`
+}
+
 /** Los puntos con su rótulo de eje (único por balde): el eje X y el tooltip se indexan por él. */
 function withLabels<T extends BucketPoint>(data: T[], granularity: IndicatorGranularity): Array<T & { label: string }> {
-  return data.map((point) => ({ ...point, label: bucketLabel(point.key, granularity) }))
+  return data.map((point) => ({ ...point, label: axisLabel(point.key, granularity) }))
 }
 
 function describePartial(points: BucketPoint[], granularity: IndicatorGranularity) {
@@ -96,6 +106,7 @@ interface StackSeries<K extends string> {
 export function StackedBucketsChart<K extends string>({
   title,
   source,
+  describeSource = true,
   ariaLabel,
   series,
   data,
@@ -109,6 +120,8 @@ export function StackedBucketsChart<K extends string>({
   title: string
   /** De dónde salen los datos («órdenes de trabajo»). */
   source: string
+  /** Si la descripción del gráfico dice la fuente. Un gráfico que la lleva en «Ver datos» la calla aquí (UI-HIS-9). */
+  describeSource?: boolean
   ariaLabel: string
   series: ReadonlyArray<StackSeries<K>>
   data: Array<BucketPoint & Record<K, number>>
@@ -139,11 +152,13 @@ export function StackedBucketsChart<K extends string>({
   }))
   const names = Object.fromEntries(series.map((item) => [item.key, item.label]))
   const lastIndex = series.length - 1
+  // Sin la fuente en la descripción, va una vez a las notas de «Ver datos» (Metadatos del Excel), no repetida en el gráfico (UI-HIS-9).
+  const tableExcel = describeSource || !excel ? excel : { ...excel, notes: [...(excel.notes ?? []), `Fuente: ${source}`] }
 
   return (
     <ChartFrame
       title={title}
-      description={`${scopeNote} · Fuente: ${source}${describePartial(data, granularity)}`}
+      description={`${scopeNote}${describeSource ? ` · Fuente: ${source}` : ""}${describePartial(data, granularity)}`}
       headline={
         <>
           <ChartHeadlineValue>{value}</ChartHeadlineValue>
@@ -160,8 +175,9 @@ export function StackedBucketsChart<K extends string>({
             axisLine={false}
             tickMargin={8}
             fontSize={11}
-            minTickGap={granularity === "day" ? 18 : 8}
-            interval={granularity === "day" ? "preserveStartEnd" : 0}
+            // Sin `interval={0}`: las etiquetas que no caben se omiten en vez de encimarse (UI-PAN-36).
+            minTickGap={granularity === "day" ? 18 : 12}
+            interval="preserveStartEnd"
             tick={emphasizedTick(atLabel)}
           />
           <ChartActiveSync labels={rows.map((point) => point.label)} onIndex={active.setActiveIndex} />
@@ -211,7 +227,7 @@ export function StackedBucketsChart<K extends string>({
           `${bucketFullLabel(point.key, granularity)}${point.partial ? " (parcial)" : ""}`,
           ...series.map((item) => (allowDecimals ? formatDays(point[item.key]) : point[item.key])),
         ])}
-        excel={excel}
+        excel={tableExcel}
       />
     </ChartFrame>
   )
@@ -237,6 +253,7 @@ export function WorkOrderMixChart(props: ChartCommon & { data: WorkOrderMixPoint
       {...props}
       title="Reparación y mantención"
       source="órdenes de trabajo creadas"
+      describeSource={false}
       ariaLabel="Órdenes de trabajo creadas por período, reparación y mantención apiladas"
       series={MIX_SERIES}
       stacked
@@ -271,6 +288,7 @@ export function RecordsKindChart(props: ChartCommon & { data: RecordsPoint[] }) 
       {...props}
       title="Registros preventivos y correctivos"
       source="registros firmados vigentes"
+      describeSource={false}
       ariaLabel="Registros firmados por período, preventivos y correctivos apilados"
       series={RECORD_SERIES}
       stacked
@@ -303,6 +321,7 @@ export function OutOfServiceChart(props: ChartCommon & { data: OutOfServicePoint
       {...props}
       title="Días fuera de servicio"
       source="estado operacional de los equipos (mantención o fuera de servicio)"
+      describeSource={false}
       ariaLabel="Días-equipo fuera de servicio por período"
       series={DAYS_SERIES}
       stacked={false}
@@ -398,8 +417,9 @@ export function WorkOrderFlowChart({ data, granularity, scopeNote, excel }: Char
             axisLine={false}
             tickMargin={8}
             fontSize={11}
-            minTickGap={granularity === "day" ? 18 : 8}
-            interval={granularity === "day" ? "preserveStartEnd" : 0}
+            // Sin `interval={0}`: las etiquetas que no caben se omiten en vez de encimarse (UI-PAN-36).
+            minTickGap={granularity === "day" ? 18 : 12}
+            interval="preserveStartEnd"
             tick={emphasizedTick(atLabel)}
           />
           <ChartActiveSync labels={rowsWithLabel.map((point) => point.label)} onIndex={active.setActiveIndex} />
@@ -469,6 +489,7 @@ export function WorkTypeChart(props: ChartCommon & { data: WorkTypePoint[]; sour
   return (
     <StackedBucketsChart
       {...props}
+      describeSource={false}
       title="Trabajos de mantención por tipo"
       source={props.source}
       ariaLabel="Trabajos de mantención por período, preventivos, correctivos, predictivos y sin clasificar apilados"

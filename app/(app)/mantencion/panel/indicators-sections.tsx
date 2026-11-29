@@ -60,6 +60,12 @@ export interface Common {
 
 const PERIOD_VS = "vs. período anterior"
 
+/** Código primero y la patente después, sin repetir: la misma regla que el resto del Panel (UI-TRV-2). */
+export function equipmentText(code: string, plate: string): string {
+  const parts = [code, plate].filter((part, index, all) => part && all.indexOf(part) === index)
+  return parts.join(" · ") || "Equipo"
+}
+
 export function withParams(base: string, params: Record<string, string | null | undefined>): string {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) if (value) query.set(key, value)
@@ -128,8 +134,10 @@ export function WorkOrdersSection({
     open === 0 && stats.closed === 0 && stats.closedPrevious === 0 &&
     series.every((point) => point.created === 0 && point.closed === 0 && point.backlog === 0)
 
+  // Un enlace de acción, no el título otra vez: «Ver las 21 OT abiertas» (UI-PAN-45).
+  const openLinkLabel = open === null || open === 0 ? "Ver órdenes abiertas" : open === 1 ? "Ver la OT abierta" : `Ver las ${formatQty(open)} OT abiertas`
   const links = [
-    { label: "Órdenes de trabajo", href: withParams("/mantencion/ot", { estado: "abiertas", faena, equipo }) },
+    { label: openLinkLabel, href: withParams("/mantencion/ot", { estado: "abiertas", faena, equipo }) },
   ]
 
   if (noData) {
@@ -317,9 +325,10 @@ export function PautasSection({
     pautas.total === 0 && records.points.every((point) => point.preventive + point.corrective === 0) &&
     outOfService.total === 0 && outOfService.points.every((point) => point.days === 0)
 
+  // Enlaces de acción: el título de la sección ya es «Pautas y disponibilidad» (UI-PAN-45).
   const links = [
-    { label: "Equipos", href: withParams("/mantencion/equipos", { faena }) },
-    ...(showRanking ? [{ label: "Órdenes de trabajo", href: withParams("/mantencion/ot", { estado: "abiertas", faena }) }] : []),
+    { label: "Ver equipos", href: withParams("/mantencion/equipos", { faena }) },
+    ...(showRanking ? [{ label: "Ver órdenes abiertas", href: withParams("/mantencion/ot", { estado: "abiertas", faena }) }] : []),
   ]
 
   if (noData) {
@@ -369,7 +378,8 @@ export function PautasSection({
               valueKind: compliance.percent === null ? "text" : "number",
               secondary: compliance.percent === null
                 ? "Aún no hay equipos con pauta"
-                : `${formatQty(compliance.onTime)} de ${plural(compliance.withSchedule, "equipo con pauta", "equipos con pauta")}${pautas.counts.sin_lecturas > 0 ? ` · ${pautas.counts.sin_lecturas} sin lecturas` : ""}${pautas.counts.sin_preventiva > 0 ? ` · ${pautas.counts.sin_preventiva} sin información de preventiva` : ""}${declared.length > 0 ? ` · ${declared.length} con preventiva declarada, anterior a la plataforma` : ""} · hoy`,
+                // Sin lecturas, sin preventiva y declaradas ya están en el gráfico y en su nota (UI-PAN-34).
+                : `${formatQty(compliance.onTime)} de ${plural(compliance.withSchedule, "equipo con pauta", "equipos con pauta")} · hoy`,
               tone: pautas.counts.vencida > 0 ? "signal" : undefined,
               // El porcentaje cuenta los equipos «al día»: la lista es ese conjunto, no su complemento (vencidas).
               href: equiposHref({ estado: "al_dia" }),
@@ -477,7 +487,7 @@ export function PautasSection({
                       caption="Preventivas declaradas"
                       headers={["Equipo", "Estado", "Fecha", "Lectura", "Servicio", "Respaldo", "Origen"]}
                       rows={declared.map((row) => [
-                        row.code === row.plate ? row.plate : `${row.code} · ${row.plate}`,
+                        equipmentText(row.code, row.plate),
                         EQUIPMENT_STATE_LABEL[row.state],
                         formatDate(row.date),
                         formatQty(row.reading),
@@ -515,7 +525,7 @@ export function PautasSection({
                   limit={8}
                   items={rankingRows.map((row) => ({
                     key: row.vehicleId,
-                    label: row.code === row.plate ? row.plate : `${row.code} · ${row.plate}`,
+                    label: equipmentText(row.code, row.plate),
                     value: row.count,
                     href: vehicleFichaHref(row.vehicleId, "mantencion"),
                   }))}

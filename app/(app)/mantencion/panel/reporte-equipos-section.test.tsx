@@ -130,13 +130,10 @@ describe("ReporteEquiposSection", () => {
     expect(within(region()).getByRole("link", { name: /Reportes en Inspecciones/ }).getAttribute("href")).toBe("/prevencion/inspecciones?q=Reporte+de+Equipos&faena=ws-1")
   })
 
-  it("sin permiso para ver inspecciones las cifras van sin enlace", () => {
+  // UI-PAN-39: sin `prevention:inspections:view` la sección no se carga ni se dibuja: ni cifras ni enlaces.
+  it("sin permiso para ver inspecciones la sección no se dibuja", () => {
     const { container } = render(<ReporteEquiposSection {...common} data={data()} canViewInspections={false} />)
-    expect(stripCells(container)).toHaveLength(0)
-    expect(container.querySelectorAll(".text-eyebrow")).not.toHaveLength(0)
-    expect(within(region()).queryByRole("link", { name: /Reportes en Inspecciones/ })).toBeNull()
-    expect(region().textContent).toContain("Reportes recibidos")
-    expect(region().textContent).toContain("80%")
+    expect(container).toBeEmptyDOMElement()
   })
 
   it("pide los cuatro gráficos: por día, horas por equipo, antigüedad de fallas y fallas por sistema", () => {
@@ -222,8 +219,8 @@ describe("ReporteEquiposSection", () => {
     expect(screen.queryByTestId("chart-por-dia")).toBeNull()
   })
 
-  it("sin permiso para ver inspecciones el vacío no ofrece un enlace que llevaría a «Sin permiso»", () => {
-    render(
+  it("sin permiso para ver inspecciones, ni el vacío dibuja la sección (no hay enlace que lleve a «Sin permiso»)", () => {
+    const { container } = render(
       <ReporteEquiposSection
         {...common}
         data={data({
@@ -234,7 +231,6 @@ describe("ReporteEquiposSection", () => {
         canViewInspections={false}
       />,
     )
-    expect(screen.getByRole("heading", { name: "No hay reportes de equipos en este período" })).toBeTruthy()
-    expect(screen.queryByRole("link")).toBeNull()
+    expect(container).toBeEmptyDOMElement()
   })
 })

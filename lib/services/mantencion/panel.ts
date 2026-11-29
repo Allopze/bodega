@@ -1,8 +1,17 @@
-import { and, asc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm"
+import { and, asc, eq, exists, gte, inArray, lte, or, sql, type SQL } from "drizzle-orm"
 import { db } from "@/db"
-import { mantRecords, worksites } from "@/db/schema"
+import { mantHistoricalRecords, mantRecords, mantWorkOrders, worksites } from "@/db/schema"
+import { bucketLabel, type IndicatorGranularity } from "@/lib/indicators/period"
+import { EQUIPMENT_STATE_LABEL } from "@/lib/mantencion/format"
+import { PRIOR_PREVENTIVE_LABEL } from "@/lib/mantencion/preventive-origin"
+import { OT_STATUS_LABELS, type OtStatus } from "@/lib/mantencion/work-order-states"
+import { formatDate, formatQty } from "@/lib/utils"
 import { equipmentScope, recordVisibility, recordWorksiteVisibilitySql, type MantViewer } from "./access"
 import type { MantWorksiteScope } from "./fleet"
+import type { FindingsWithoutWork, MaintenanceWorkRow, MaintenanceWorkSummary } from "./maintenance-work"
+import type { OutOfServiceIndicators, PautaState, RecordIndicators, RepairRankingRow, WorkOrderSeriesPoint } from "./indicators"
+import type { ReporteEquiposIndicators } from "./reporte-equipos"
+import { AGE_BUCKETS } from "./reporte-equipos-metrics"
 
 /**
  * Lecturas compartidas del Panel de mantención (`/mantencion/panel`) y de sus Indicadores. Reglas que
@@ -91,16 +100,277 @@ export async function countPendingReview(viewer: MantViewer, worksiteId: string 
 }
 
 /**
- * Faenas del selector del panel: las ACTIVAS de su alcance de equipos (nunca las de otros). Es la misma
- * fuente que el filtro de la lista de OT (`loadWorkOrderFilterOptions`): sin `mant_worksite_settings`,
- * que ofrecía faenas desactivadas (duplicadas por la unificación) y omitía activas sin configuración.
+ * Faenas del selector del panel: las ACTIVAS de su alcance de equipos (nunca las de otros), más las inactivas que
+ * tienen historial de mantención (registros, OT o historial importado). Así una faena cerrada, como Pacífico el
+ * 25-11, sigue pudiendo mirarse y su enlace no se descarta (UI-PAN-20). Sin `mant_worksite_settings`, que ofrecía
+ * faenas desactivadas (duplicadas por la unificación) y omitía activas sin configuración. La barra del Panel usa la
+ * misma regla (`loadLookerOptions`).
  */
-export async function loadPanelWorksites(viewer: MantViewer): Promise<Array<{ id: string; name: string }>> {
+export async function loadPanelWorksites(viewer: MantViewer): Promise<Array<{ id: string; name: string; isActive: boolean }>> {
   const scope = equipmentScope(viewer)
   if (scope !== "all" && scope.length === 0) return []
+  const withHistory = or(
+    exists(db.select({ one: sql`1` }).from(mantRecords).where(eq(mantRecords.worksiteId, worksites.id))),
+    exists(db.select({ one: sql`1` }).from(mantWorkOrders).where(eq(mantWorkOrders.worksiteId, worksites.id))),
+    exists(db.select({ one: sql`1` }).from(mantHistoricalRecords).where(eq(mantHistoricalRecords.worksiteId, worksites.id))),
+  )
   return db
-    .select({ id: worksites.id, name: worksites.name })
+    .select({ id: worksites.id, name: worksites.name, isActive: worksites.isActive })
     .from(worksites)
-    .where(and(eq(worksites.isActive, true), scope === "all" ? undefined : inArray(worksites.id, scope)))
+    .where(and(
+      or(eq(worksites.isActive, true), withHistory),
+      scope === "all" ? undefined : inArray(worksites.id, scope),
+    ))
     .orderBy(asc(worksites.name))
+}
+
+// ── Libro de Excel de «Hoy» (UI-PAN-43) ────────────────────────────────────
+//
+// El libro se arma en el SERVIDOR con los mismos datos que la pantalla (`loadHoyPanelData`, en `hoy-tab.tsx`) y con el
+// alcance de quien exporta. Las filas no vienen del navegador. Cada tabla lleva el mismo título y las mismas
+// columnas que su «Ver datos» en pantalla.
+
+/** Datos que muestra «Hoy» y que exporta su libro. `null` = la consulta no se pudo leer (la exportación entonces falla). */
+export interface HoyPanelData {
+  /** Granularidad de los gráficos de evolución (la ventana `period.chart`). */
+  chartGranularity: IndicatorGranularity
+  /** Granularidad del período: la que usan los gráficos que siguen al período (reportes). */
+  periodGranularity: IndicatorGranularity
+  /** Sin equipo elegido: «Hoy» mide la faena o la flota completa (faena, pautas, reportes y los registros). */
+  byFleet: boolean
+  canViewOrders: boolean
+  series: WorkOrderSeriesPoint[] | null
+  byStatus: Array<{ status: OtStatus; count: number }> | null
+  ranking: RepairRankingRow[] | null
+  pautas: PautaState | null
+  records: RecordIndicators | null
+  outOfService: OutOfServiceIndicators | null
+  work: { summary: MaintenanceWorkSummary; includesOrders: boolean; rows: MaintenanceWorkRow[] } | null
+  findings: FindingsWithoutWork | null
+  reporte: ReporteEquiposIndicators | null
+}
+
+/** Una tabla del libro: título, columnas y filas tal como se leen en pantalla. */
+export interface HoyBoardTable {
+  title: string
+  headers: string[]
+  rows: Array<Array<string | number | null>>
+}
+
+/** Rótulos del período, la faena y el equipo, como los dice la pantalla («Metadatos» y la hoja «Resumen»). */
+export interface HoyBoardLabels {
+  periodo: string
+  faena: string
+  equipo: string | null
+}
+
+const PAUTA_TABLE_STATES = ["vencida", "proxima", "sin_preventiva", "al_dia", "sin_lecturas", "sin_pauta"] as const
+
+/** Un decimal, como número: en el Excel una celda numérica se suma y se ordena; un texto «2,5» no (UI-PAN-43). */
+const oneDecimal = (value: number) => Math.round(value * 10) / 10
+
+/** Rótulo de un balde, con el año, como en el eje de los gráficos («1 nov 2026», «nov 2026»). */
+function bucketText(key: string, partial: boolean | undefined, granularity: IndicatorGranularity): string {
+  const full = granularity === "month" ? bucketLabel(key, "month") : `${bucketLabel(key, "day")} ${key.slice(0, 4)}`
+  return `${full}${partial ? " (parcial)" : ""}`
+}
+
+/** `code · plate`, con el código primero; sin repetir si son iguales (la misma regla que la pantalla). */
+function equipmentText(code: string, plate: string): string {
+  const parts = [code, plate].filter((part, index, all) => part && all.indexOf(part) === index)
+  return parts.join(" · ") || "Equipo"
+}
+
+/** Un gráfico de barras por período sólo se dibuja si tiene algo que mostrar: su tabla también se omite. */
+function hasSomething(values: number[]): boolean {
+  return values.some((value) => value > 0)
+}
+
+/**
+ * Las tablas del libro de «Hoy», en el orden de la pantalla. Cada una sale de los mismos datos que su gráfico y
+ * sólo existe si el gráfico se pintaría: sin datos no hay hoja vacía. La hoja «Resumen» va primera, con las cifras de
+ * la franja y el período.
+ */
+export function buildHoyBoardTables(data: HoyPanelData, labels: HoyBoardLabels): HoyBoardTable[] {
+  const tables: HoyBoardTable[] = []
+  const chartGranularity = data.chartGranularity
+
+  // Órdenes de trabajo: sólo con permiso de verlas, como la sección de la pantalla.
+  if (data.canViewOrders && data.byStatus && data.byStatus.length > 0) {
+    tables.push({
+      title: "OT abiertas hoy, por estado",
+      headers: ["Estado", "OT"],
+      rows: data.byStatus.map((item) => [OT_STATUS_LABELS[item.status], item.count]),
+    })
+  }
+  if (data.canViewOrders && data.series) {
+    const series = data.series
+    if (hasSomething(series.flatMap((point) => [point.created, point.closed, point.backlog]))) {
+      tables.push({
+        title: "Órdenes de trabajo: creadas, cerradas y en cola",
+        headers: ["Período", "Creadas", "Cerradas", "En cola al cierre"],
+        rows: series.map((point) => [bucketText(point.key, point.partial, chartGranularity), point.created, point.closed, point.backlog]),
+      })
+    }
+    if (hasSomething(series.flatMap((point) => [point.repairOnly, point.maintenanceOnly, point.both]))) {
+      tables.push({
+        title: "Reparación y mantención",
+        headers: ["Período", "Reparación", "Mantención", "Reparación y mantención"],
+        rows: series.map((point) => [bucketText(point.key, point.partial, chartGranularity), point.repairOnly, point.maintenanceOnly, point.both]),
+      })
+    }
+  }
+
+  // Pautas y disponibilidad (sólo con la faena o la flota completa, como en la pantalla).
+  if (data.byFleet && data.records && hasSomething(data.records.points.flatMap((point) => [point.preventive, point.corrective]))) {
+    tables.push({
+      title: "Registros preventivos y correctivos",
+      headers: ["Período", "Preventivos", "Correctivos"],
+      rows: data.records.points.map((point) => [bucketText(point.key, point.partial, chartGranularity), point.preventive, point.corrective]),
+    })
+  }
+  const pautas = data.byFleet ? data.pautas : null
+  if (pautas && PAUTA_TABLE_STATES.some((state) => pautas.counts[state] > 0)) {
+    tables.push({
+      title: "Estado de las pautas hoy",
+      headers: ["Estado", "Equipos"],
+      rows: PAUTA_TABLE_STATES.map((state) => [
+        state === "sin_pauta" ? "Sin pauta definida" : EQUIPMENT_STATE_LABEL[state],
+        pautas.counts[state],
+      ]),
+    })
+  }
+  if (pautas?.declaredPreventives && pautas.declaredPreventives.length > 0) {
+    tables.push({
+      title: "Preventivas declaradas",
+      headers: ["Equipo", "Estado", "Fecha", "Lectura", "Servicio", "Respaldo", "Origen"],
+      rows: pautas.declaredPreventives.map((row) => [
+        equipmentText(row.code, row.plate),
+        EQUIPMENT_STATE_LABEL[row.state],
+        formatDate(row.date),
+        formatQty(row.reading),
+        formatQty(row.intervalValue),
+        row.evidence,
+        PRIOR_PREVENTIVE_LABEL,
+      ]),
+    })
+  }
+  if (data.canViewOrders && data.byFleet && data.ranking && data.ranking.length > 0) {
+    tables.push({
+      title: "Equipos con más OT de reparación",
+      headers: ["Equipo", "Patente", "OT de reparación"],
+      rows: data.ranking.map((row) => [row.code, row.plate, row.count]),
+    })
+  }
+  if (data.outOfService && hasSomething(data.outOfService.points.map((point) => point.days))) {
+    tables.push({
+      title: "Días fuera de servicio",
+      headers: ["Período", "Días fuera de servicio"],
+      rows: data.outOfService.points.map((point) => [bucketText(point.key, point.partial, chartGranularity), oneDecimal(point.days)]),
+    })
+  }
+
+  // Trabajos de mantención (historial + OT + registros; ver `maintenance-work.ts`).
+  const work = data.work?.summary ?? null
+  if (work) {
+    const seriesTotal = work.series.reduce((sum, point) => sum + point.preventiva + point.correctiva + point.predictiva + point.sin_clasificar, 0)
+    if (seriesTotal > 0) {
+      tables.push({
+        title: "Trabajos de mantención por tipo",
+        headers: ["Período", "Preventiva", "Correctiva", "Predictiva", "Sin clasificar"],
+        rows: work.series.map((point) => [bucketText(point.key, point.partial, chartGranularity), point.preventiva, point.correctiva, point.predictiva, point.sin_clasificar]),
+      })
+    }
+    if (data.byFleet) {
+      const daysByWorksite = work.byWorksite.filter((site) => site.workshopDays > 0)
+      if (daysByWorksite.length > 0) {
+        tables.push({
+          title: "Días en taller por faena",
+          headers: ["Faena", "Días en taller", "Trabajos"],
+          rows: daysByWorksite.map((site) => [site.name, oneDecimal(site.workshopDays), site.count]),
+        })
+      }
+      const hoursByWorksite = work.byWorksite.filter((site) => site.laborHours > 0)
+      if (hoursByWorksite.length > 0) {
+        tables.push({
+          title: "Horas hombre por faena",
+          headers: ["Faena", "Horas hombre", "Trabajos"],
+          rows: hoursByWorksite.map((site) => [site.name, oneDecimal(site.laborHours), site.count]),
+        })
+      }
+    }
+    if (work.topCorrective.length > 0) {
+      tables.push({
+        title: "Equipos con más correctivas",
+        headers: ["Equipo", "Correctivas"],
+        rows: work.topCorrective.map((row) => [row.label, row.count]),
+      })
+    }
+  }
+
+  // Pautas y hallazgos de formularios.
+  if (data.findings && data.findings.byEquipment.length > 0) {
+    tables.push({
+      title: "Hallazgos «mal estado» sin trabajo, por equipo",
+      headers: ["Equipo", "Faena", "Hallazgos", "Desde", "Ítems"],
+      rows: data.findings.byEquipment.map((row) => [row.label, row.worksiteName ?? "Sin faena", row.count, formatDate(row.firstFoundOn), row.items.join("; ")]),
+    })
+  }
+
+  // Reportes de equipos (sólo con `prevention:inspections:view`: el cargador no los trae sin él).
+  const reporte = data.byFleet ? data.reporte : null
+  if (reporte && reporte.hasRuns) {
+    const periodGranularity = data.periodGranularity
+    if (hasSomething(reporte.coverage.points.flatMap((point) => [point.expected, point.received]))) {
+      const unit = periodGranularity === "day" ? "día" : "mes"
+      tables.push({
+        title: `Reportes recibidos por ${unit}`,
+        headers: ["Período", "Esperados", "Recibidos"],
+        rows: reporte.coverage.points.map((point) => [bucketText(point.key, point.partial, periodGranularity), point.expected, point.received]),
+      })
+    }
+    if (reporte.hours.byEquipment.length > 0) {
+      tables.push({
+        title: "Horas operadas por equipo",
+        headers: ["Equipo", "Patente", "Horas operadas"],
+        rows: reporte.hours.byEquipment.map((row) => [row.code, row.plate, oneDecimal(row.hours)]),
+      })
+    }
+    if (reporte.failures.byEquipment.length > 0) {
+      tables.push({
+        title: "Fallas abiertas por antigüedad",
+        headers: ["Equipo", "Patente", ...AGE_BUCKETS.map((bucket) => bucket.label), "Total", "De seguridad"],
+        rows: reporte.failures.byEquipment.map((row) => [row.code, row.plate, row.fresh, row.week, row.old, row.total, row.safety]),
+      })
+    }
+    if (reporte.bySystem.length > 0) {
+      tables.push({
+        title: "Fallas reportadas por sistema",
+        headers: ["Sistema", "Fallas reportadas"],
+        rows: reporte.bySystem.map((row) => [row.label, row.count]),
+      })
+    }
+  }
+
+  return [resumenTable(data, labels), ...tables]
+}
+
+/** Hoja «Resumen»: el período, la faena y las cifras de la franja y de los gráficos, sin tablas ni gráficos. */
+function resumenTable(data: HoyPanelData, labels: HoyBoardLabels): HoyBoardTable {
+  const rows: Array<Array<string | number | null>> = [
+    ["Período", labels.periodo],
+    ["Faena", labels.faena],
+    ["Equipo", labels.equipo ?? "Todos los equipos"],
+  ]
+  if (data.work) rows.push(["Trabajos del período", data.work.summary.total])
+  if (data.byStatus) rows.push(["OT abiertas", data.byStatus.reduce((sum, item) => sum + item.count, 0)])
+  if (data.pautas && data.byFleet) {
+    rows.push(["Equipos en taller", data.pautas.inWorkshop])
+    rows.push(["Pautas vencidas hoy", data.pautas.counts.vencida])
+    rows.push(["Pautas próximas hoy", data.pautas.counts.proxima])
+    rows.push(["Vencen en 7 días", data.pautas.dueIn7Days])
+  }
+  if (data.outOfService) rows.push(["Días fuera de servicio", oneDecimal(data.outOfService.total)])
+  if (data.findings) rows.push(["Hallazgos «mal estado» sin trabajo", data.findings.withoutWork])
+  return { title: "Resumen", headers: ["Cifra", "Valor"], rows }
 }
