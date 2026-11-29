@@ -122,8 +122,12 @@ export async function markRecordSent(id: string, accepted: RecordAccepted): Prom
   }), { photosToDelete: (item) => (item.type === "record" ? item.photoIds : []) })
 }
 
-export async function markSimpleSent(id: string): Promise<void> {
-  await updateItem(id, (item) => ({ ...item, status: "sent", sentAt: new Date().toISOString(), nextAttemptAt: 0, lastError: null }))
+/**
+ * El envío salió. `sentAt` sigue siendo la hora del teléfono (la usa `pruneSent`); `receivedAt` es la del servidor cuando la
+ * respuesta la trae, y es la que compara `appliesOver` con el catálogo (UI-APP-13). Sin ella, `receivedAt` queda en `null`.
+ */
+export async function markSimpleSent(id: string, receivedAt: string | null = null): Promise<void> {
+  await updateItem(id, (item) => ({ ...item, status: "sent", sentAt: new Date().toISOString(), receivedAt, nextAttemptAt: 0, lastError: null }))
 }
 
 /** Rechazo definitivo: se conserva todo (datos y fotos) para corregir y reenviar. */
@@ -152,17 +156,6 @@ async function dropWorkshopIn(store: IDBObjectStore, recordId: string): Promise<
   const targets = all.filter((item) => item.type === "workshop" && item.payload.recordId === recordId && item.status !== "sent")
   for (const item of targets) await req(store.delete(item.id))
   return targets.length
-}
-
-/**
- * Descarta las novedades de taller de un registro que la plataforma rechazó: ese
- * registro no va a existir, y su corrección tendrá otro id. Devuelve cuántas se
- * descartaron.
- */
-export async function discardWorkshopFor(recordId: string): Promise<number> {
-  const dropped = await runTx([STORE.queue], "readwrite", (s) => dropWorkshopIn(s.queue, recordId))
-  if (dropped > 0) emit("queue")
-  return dropped
 }
 
 /**

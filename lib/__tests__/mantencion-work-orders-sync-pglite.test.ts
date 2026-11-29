@@ -389,7 +389,7 @@ describe("catálogo de la app con OT", () => {
     expect(body?.workOrders?.map((order) => order.id)).toEqual([mine])
     const own = body!.workOrders![0]!
     expect(own).toMatchObject({
-      folio: "OT-BIO-0001", status: "en_ejecucion", equipmentCode: "KA-135", unit: "km", worksiteName: "Biodiversa", outOfWorksite: false,
+      folio: "OT-BIO-0001", status: "en_ejecucion", equipmentCode: "KA-135", unit: "km", worksiteName: "Biodiversa", currentWorksiteName: "Biodiversa", outOfWorksite: false,
       assignedToName: "Javier Roa", lastRejection: null,
     })
     expect(own.entry).toMatchObject({ workshopKind: "interno", odometer: 12_000, hourmeter: null })

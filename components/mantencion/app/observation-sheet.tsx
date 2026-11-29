@@ -7,7 +7,7 @@ import { StorageFullError } from "@/lib/mantencion/client/db"
 import { enqueueSimple, newReplyItem } from "@/lib/mantencion/client/queue"
 import { formatDateTime } from "@/lib/utils"
 import { useAppActions, useAppData } from "./app-context"
-import { Sheet, useSheetDirty, useSheetGuard } from "./dialog"
+import { Sheet, useSheetDirty } from "./dialog"
 import { FieldError, Label } from "./ui"
 
 function ObservationItem({ observation, onSaved }: { observation: CatalogObservation; onSaved: () => void }) {
@@ -21,7 +21,12 @@ function ObservationItem({ observation, onSaved }: { observation: CatalogObserva
 
   const send = async () => {
     const parsed = observationReplySchema.safeParse({ observationId: observation.id, response: text })
-    if (!parsed.success) { setError("Escribe tu respuesta."); return }
+    if (!parsed.success) {
+      // Sólo un texto vacío dice «Escribe tu respuesta»; uno demasiado largo dice cuánto hay que acortar (UI-APP-32).
+      const tooLong = parsed.error.issues.some((issue) => issue.code === "too_big")
+      setError(tooLong ? "Tu respuesta es demasiado larga: acórtala." : "Escribe tu respuesta.")
+      return
+    }
     setSaving(true)
     try {
       await enqueueSimple(newReplyItem({
@@ -57,11 +62,6 @@ function ObservationItem({ observation, onSaved }: { observation: CatalogObserva
   )
 }
 
-function CloseButton({ onClose }: { onClose: () => void }) {
-  const { confirmThen } = useSheetGuard()
-  return <button type="button" className="btns wide" onClick={() => confirmThen(onClose)}>Cerrar</button>
-}
-
 /** Lo que dejó el supervisor o jefatura sobre un registro; el mecánico responde y queda en la bitácora. */
 export function ObservationSheet({ observations, onClose }: { observations: CatalogObservation[]; onClose: () => void }) {
   return (
@@ -69,7 +69,6 @@ export function ObservationSheet({ observations, onClose }: { observations: Cata
       {observations.length === 0 ? <p className="empty">No quedan observaciones por responder.</p> : observations.map((observation) => (
         <ObservationItem key={observation.id} observation={observation} onSaved={() => { if (observations.length <= 1) onClose() }} />
       ))}
-      <CloseButton onClose={onClose} />
     </Sheet>
   )
 }

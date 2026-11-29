@@ -9,7 +9,7 @@ import { refreshCatalog } from "@/lib/mantencion/client/catalog-sync"
 import { STORE, idbGetAll } from "@/lib/mantencion/client/db"
 import { loadDraft, saveDraft } from "@/lib/mantencion/client/drafts"
 import { draftPhotoIds, newDraft, type FlowDraft } from "@/lib/mantencion/client/flow-types"
-import { deletePhoto, getPhoto, putPhoto } from "@/lib/mantencion/client/photo-store"
+import { deletePhotos, getPhoto, putPhoto } from "@/lib/mantencion/client/photo-store"
 import type { QueueRecordItem, StoredPhoto } from "@/lib/mantencion/client/types"
 import { MantApp, resetBootForTests } from "../mant-app"
 
@@ -156,7 +156,7 @@ async function expectSignedWithPhotos() {
 async function signPreventive(options: { beforeSign?: () => Promise<void> } = {}) {
   const due = screen.getByRole("region", { name: "Le toca mantención" })
   fireEvent.click(within(due).getByRole("button", { name: /KA-140/ }))
-  expect(await screen.findByText("PASO 2/5")).toBeTruthy()
+  expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40010" } })
   expect(await screen.findByText(/toca la de/)).toBeTruthy()
   expect(screen.getByText(/^Intervalo que toca/)).toBeTruthy()
@@ -168,7 +168,7 @@ async function signPreventive(options: { beforeSign?: () => Promise<void> } = {}
   expect(screen.getByRole("button", { name: "Continuar a fotos" })).toHaveProperty("disabled", false)
   click("Continuar a fotos")
   expect(await screen.findByText("Faltan 4 ítems por marcar.")).toBeTruthy()
-  expect(screen.getByText("PASO 3/5")).toBeTruthy()
+  expect(screen.getByText(/Paso 3 de 5/)).toBeTruthy()
   expect(screen.getByText("Confirmar con pauta del fabricante")).toBeTruthy()
   click(/^Todo realizado en Motor/)
   click(/^Listo · seguir con Frenos/)
@@ -184,7 +184,7 @@ async function signPreventive(options: { beforeSign?: () => Promise<void> } = {}
   // «Revisar registro» queda habilitado: sin notas valida al tocarlo y dice qué falta.
   click("Revisar registro")
   expect(await screen.findByText("Escribe tus notas, o toca «Sin novedad» si no hay nada que anotar.")).toBeTruthy()
-  expect(screen.getByText("PASO 4/5")).toBeTruthy()
+  expect(screen.getByText(/Paso 4 de 5/)).toBeTruthy()
   // El atajo llena el campo de un toque y sigue siendo editable.
   click("Sin novedad")
   expect(screen.getByLabelText(/^Notas/)).toHaveProperty("value", "Sin novedad")
@@ -193,7 +193,7 @@ async function signPreventive(options: { beforeSign?: () => Promise<void> } = {}
 
   // «Cambiar» vuelve directo a Revisar.
   click("Cambiar notas")
-  expect(await screen.findByText("PASO 4/5")).toBeTruthy()
+  expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText(/^Notas/), { target: { value: "Sin novedad. Sticker nuevo." } })
   click("Volver a revisar")
   expect(await screen.findByText("Sin novedad. Sticker nuevo.")).toBeTruthy()
@@ -298,7 +298,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     click(/^Mantención correctiva/)
     fireEvent.click(within(await screen.findByRole("group", { name: "Equipos" })).getByRole("button", { name: /KA-140/ }))
     click("Continuar con KA-140")
-    expect(await screen.findByText("PASO 2/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
 
     // «Salir» está en la barra de arriba en cada paso (no sólo retrocediendo hasta el primero).
     click("Salir del registro")
@@ -311,7 +311,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(within(dialog).getByRole("button", { name: "Descartar registro" }).className).toContain("quiet-danger")
     fireEvent.click(within(dialog).getByRole("button", { name: "Seguir registrando" }))
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
-    expect(screen.getByText("PASO 2/5")).toBeTruthy()
+    expect(screen.getByText(/Paso 2 de 5/)).toBeTruthy()
 
     click("Salir del registro")
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Guardar y salir" }))
@@ -321,7 +321,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
 
     // «Seguir» abre el borrador en el mismo paso.
     fireEvent.click(within(drafts).getByRole("button", { name: /^Seguir Correctiva sin terminar/ }))
-    expect(await screen.findByText("PASO 2/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
 
     // Descartar sí lo borra, y sólo por elección explícita.
     click("Salir del registro")
@@ -347,7 +347,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(await screen.findByRole("heading", { name: "¿Qué equipo vas a mantener?" })).toBeTruthy()
     click("Continuar")
     expect(await screen.findByText("Elige un equipo.")).toBeTruthy()
-    expect(screen.getByText("PASO 1/5")).toBeTruthy()
+    expect(screen.getByText(/Paso 1 de 5/)).toBeTruthy()
   })
 
   it("correctiva: las fotos tienen su propio paso, se exigen ahí y «Cambiar» vuelve a Revisar", async () => {
@@ -356,12 +356,12 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     click(/^Mantención correctiva/)
     fireEvent.click(within(await screen.findByRole("group", { name: "Equipos" })).getByRole("button", { name: /KA-140/ }))
     click("Continuar con KA-140")
-    expect(await screen.findByText("PASO 2/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40100" } })
     click("Continuar")
 
     // Paso 3 · Trabajo: sin el bloque de fotos.
-    expect(await screen.findByText("PASO 3/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 3 de 5/)).toBeTruthy()
     expect(screen.queryByLabelText("Agregar foto del trabajo")).toBeNull()
     fireEvent.click(within(screen.getByRole("group", { name: "Agregar trabajo" })).getAllByRole("button")[0]!)
     click("No se cambió aceite")
@@ -373,18 +373,18 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     click("Continuar a fotos")
 
     // Paso 4 · Fotos: se exige al menos una, con el aviso en el paso.
-    expect(await screen.findByText("PASO 4/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
     click("Revisar registro")
     expect(await screen.findByText("Falta al menos una foto.")).toBeTruthy()
-    expect(screen.getByText("PASO 4/5")).toBeTruthy()
+    expect(screen.getByText(/Paso 4 de 5/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Agregar foto del trabajo"), { target: { files: [new File(["x"], "foto.jpg", { type: "image/jpeg" })] } })
     expect(await screen.findByRole("img", { name: "Foto 1 del trabajo" })).toBeTruthy()
     click("Revisar registro")
 
     // Paso 5 · Revisar: «Cambiar» en Fotos lleva al paso 4 y vuelve directo a Revisar.
-    expect(await screen.findByText("PASO 5/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 5 de 5/)).toBeTruthy()
     click("Cambiar fotos")
-    expect(await screen.findByText("PASO 4/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
     click("Volver a revisar")
     expect(await screen.findByRole("button", { name: "Firmar y guardar" })).toBeTruthy()
   })
@@ -421,7 +421,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     installServer({ online: true })
     await openAndDefinePin()
     fireEvent.click(within(screen.getByRole("region", { name: "Le toca mantención" })).getByRole("button", { name: /KA-140/ }))
-    expect(await screen.findByText("PASO 2/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40010" } })
     expect(await screen.findByText(/toca la de/)).toBeTruthy()
 
@@ -463,13 +463,13 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     click("Registrar correctiva")
 
     // Equipo fijo: parte en «Lectura», sin «Cambiar equipo», y «Volver» sale del registro.
-    expect(await screen.findByText("PASO 2/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Cambiar equipo" })).toBeNull()
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40100" } })
     click("Continuar")
 
     // Trabajo: un chip con la OT reemplaza al Nº de papel y a «¿queda en taller?».
-    expect(await screen.findByText("PASO 3/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 3 de 5/)).toBeTruthy()
     expect(screen.getByText("OT-BIO-0001")).toBeTruthy()
     expect(screen.queryByText("¿El equipo sigue en taller?")).toBeNull()
     expect(screen.queryByLabelText(/Nº de OT en papel/)).toBeNull()
@@ -480,11 +480,11 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     fireEvent.change(screen.getByLabelText(/Conductores de las últimas 24 h/), { target: { value: "a" } })
     fireEvent.click(within(await screen.findByRole("group", { name: "Conductores encontrados" })).getAllByRole("button")[0]!)
     click("Continuar a fotos")
-    expect(await screen.findByText("PASO 4/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Agregar foto del trabajo"), { target: { files: [new File(["x"], "foto.jpg", { type: "image/jpeg" })] } })
     expect(await screen.findByRole("img", { name: "Foto 1 del trabajo" })).toBeTruthy()
     click("Revisar registro")
-    expect(await screen.findByText("PASO 5/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 5 de 5/)).toBeTruthy()
     expect(screen.getByText("Orden de trabajo")).toBeTruthy()
     click("Firmar y guardar")
 
@@ -521,7 +521,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(await screen.findByRole("heading", { name: "OT-BIO-0001" })).toBeTruthy()
     // El mismo OtSheet de siempre: ingreso/ítems/entrega/trabajo/salida, sin acciones nuevas.
     expect(screen.getByRole("button", { name: "Registrar correctiva" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: /Marcar ítems SÍ \/ NO/ })).toBeTruthy()
+    expect(screen.getByRole("button", { name: /Marcar ítems Sí \/ No/ })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Registrar salida de taller" })).toBeTruthy()
   })
 
@@ -551,7 +551,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     const dialog = await screen.findByRole("alertdialog", { name: "Ya tienes una preventiva sin terminar" })
     fireEvent.click(within(dialog).getByRole("button", { name: "Seguir con esa" }))
 
-    expect(await screen.findByText("PASO 2/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
     expect(screen.getByLabelText("Odómetro actual")).toHaveProperty("value", "40.010")
     expect((await loadDraft("u-1", "P"))?.readingText).toBe("40010")
   })
@@ -565,7 +565,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     const dialog = await screen.findByRole("alertdialog", { name: "Ya tienes una preventiva sin terminar" })
     fireEvent.click(within(dialog).getByRole("button", { name: "Empezar de cero" }))
 
-    expect(await screen.findByText("PASO 1/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 5/)).toBeTruthy()
     await waitFor(async () => expect(await loadDraft("u-1", "P")).toBeNull())
   })
 
@@ -597,9 +597,34 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     window.history.replaceState(null, "", `/m/mantencion?corregir=${UUID(9)}&tipo=P&equipo=veh-1`)
     await definePin()
 
-    expect(await screen.findByText("PASO 2/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
     expect(screen.queryByRole("alertdialog")).toBeNull()
     await waitFor(async () => expect((await loadDraft("u-1", "P"))?.correctsRecordId).toBe(UUID(9)))
+  })
+
+  it("?corregir= con ot= y sin equipo: el equipo sale de la OT del catálogo y la corrección nace imputada a ella", async () => {
+    const withOt = catalog("u-1", [equipment()])
+    withOt.workOrders = [workOrder({ id: UUID(77), status: "en_ejecucion", entry: ENTRY })]
+    installServer({ online: true, catalog: withOt })
+    window.history.replaceState(null, "", `/m/mantencion?corregir=${UUID(9)}&tipo=C&ot=${UUID(77)}`)
+    await definePin()
+
+    await waitFor(async () => expect((await loadDraft("u-1", "C"))?.workOrderId).toBe(UUID(77)))
+    const draft = await loadDraft("u-1", "C")
+    expect(draft?.vehicleId).toBe("veh-1")
+    expect(draft?.correctsRecordId).toBe(UUID(9))
+  })
+
+  it("?corregir= con ot= que no está en el catálogo: abre la corrección sin OT, como antes", async () => {
+    const withoutOt = catalog("u-1", [equipment()])
+    withoutOt.workOrders = []
+    installServer({ online: true, catalog: withoutOt })
+    window.history.replaceState(null, "", `/m/mantencion?corregir=${UUID(9)}&tipo=C&ot=${UUID(77)}`)
+    await definePin()
+
+    expect(await screen.findByText("Nueva correctiva")).toBeTruthy()
+    expect(screen.getByText(/Paso 1 de 5/)).toBeTruthy()
+    expect((await loadDraft("u-1", "C"))?.workOrderId ?? null).toBeNull()
   })
 
   it("retomar un borrador cuya foto ya no está en el teléfono: el paso la muestra como «Falta» y el borrador la suelta", async () => {
@@ -609,7 +634,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     await openAndDefinePin()
     fireEvent.click(within(await screen.findByRole("region", { name: "Registros sin terminar" })).getByRole("button", { name: /^Seguir Preventiva sin terminar/ }))
 
-    expect(await screen.findByText("PASO 4/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
     expect(screen.getByLabelText("Tomar foto de Filtros usados")).toBeTruthy()
     expect(screen.queryByRole("img", { name: "Foto: Filtros usados" })).toBeNull()
     await waitFor(async () => expect((await loadDraft("u-1", "P"))?.photos.filtros).toBeNull())
@@ -625,7 +650,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     const dialog = await screen.findByRole("alertdialog", { name: "Ya tienes una preventiva sin terminar" })
     fireEvent.click(within(dialog).getByRole("button", { name: "Seguir con esa" }))
 
-    expect(await screen.findByText("PASO 4/5")).toBeTruthy()
+    expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
     expect(screen.getByLabelText("Tomar foto de Filtros usados")).toBeTruthy()
     expect(screen.queryByRole("img", { name: "Foto: Filtros usados" })).toBeNull()
   })
@@ -641,14 +666,17 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     const recording = recordStorageOrder()
     try {
       click("Quitar foto de Filtros usados")
-      await waitFor(async () => expect(await getPhoto(UUID(41))).toBeNull())
+      // «Quitar» tiene 5 s de «Deshacer» (UI-APP-31): la foto sigue en el teléfono hasta que vence la ventana.
+      expect(await screen.findByText("Foto quitada.")).toBeTruthy()
+      expect(await getPhoto(UUID(41))).not.toBeNull()
+      await waitFor(async () => expect(await getPhoto(UUID(41))).toBeNull(), { timeout: 8_000 })
     } finally {
       recording.stop()
     }
     const dropped = recording.log.indexOf("borrador:sin-fotos")
     expect(dropped).toBeGreaterThanOrEqual(0)
     expect(recording.log.indexOf(`blob-borrado:${UUID(41)}`)).toBeGreaterThan(dropped)
-  })
+  }, 15_000)
 
   it("quitar una foto del trabajo (correctiva): mismo orden, el borrador la suelta antes de que se borre el blob", async () => {
     installServer({ online: true })
@@ -676,12 +704,12 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     await signPreventive({
       // La foto de los filtros se pierde justo antes del último toque.
       beforeSign: async () => {
-        for (const stored of await idbGetAll<StoredPhoto>(STORE.photos)) if (stored.kind === "filtros") await deletePhoto(stored.id)
+        for (const stored of await idbGetAll<StoredPhoto>(STORE.photos)) if (stored.kind === "filtros") await deletePhotos([stored.id])
       },
     })
 
     expect(await screen.findByText("Falta la foto de los filtros usados.")).toBeTruthy()
-    expect(screen.getByText("PASO 4/5")).toBeTruthy()
+    expect(screen.getByText(/Paso 4 de 5/)).toBeTruthy()
     expect(await idbGetAll(STORE.queue)).toHaveLength(0)
     expect(calls.some((call) => call.url.endsWith("/sync/registros"))).toBe(false)
     // El borrador ya no apunta a la foto perdida: se vuelve a sacar y el registro sí se firma.
@@ -745,7 +773,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     })
     try {
       fireEvent.click(within(await screen.findByRole("region", { name: "Registros sin terminar" })).getByRole("button", { name: /^Seguir Preventiva sin terminar/ }))
-      expect(await screen.findByText("PASO 4/5")).toBeTruthy()
+      expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
     } finally {
       broken.mockRestore()
     }

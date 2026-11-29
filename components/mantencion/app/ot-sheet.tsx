@@ -6,7 +6,8 @@ import { isFuture, nowLocalMax, nowLocalValue } from "@/lib/mantencion/client/ot
 import { discardRejectedOtOp } from "@/lib/mantencion/client/queue"
 import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import type { OtView } from "@/lib/mantencion/client/ot-model"
-import { OT_ITEM_KIND_LABELS, OT_STATUS_LABELS, type OtItemKind } from "@/lib/mantencion/work-order-states"
+import { OT_ITEM_KIND_LABELS, OT_STATUS_LABELS, workOrderTypeText, type OtItemKind } from "@/lib/mantencion/work-order-states"
+import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
 import type { WorkOrderOpRequest } from "@/lib/mantencion/contracts"
 import { formatDate, formatDateTime, toLocalInputValue, todayInChile } from "@/lib/utils"
 import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
@@ -14,7 +15,6 @@ import { useAppData } from "./app-context"
 import { Sheet, useSheetDirty, useSheetGuard } from "./dialog"
 import { OtEntryForm } from "./ot-entry-form"
 import { OtItemsEditor } from "./ot-items"
-import { otKindText } from "./ot-lists"
 import { OtPartsSection } from "./ot-parts-section"
 import { useOtOp, type OtOpBody } from "./use-ot-op"
 import { Banner, FieldError, Label } from "./ui"
@@ -41,7 +41,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function doneText(done: "si" | "no" | null): string {
-  return done === "si" ? "SÍ" : done === "no" ? "NO" : "Sin marcar"
+  return done === "si" ? "Sí" : done === "no" ? "No" : "Sin marcar"
 }
 
 /** Cambiar la entrega estimada: el motivo es obligatorio, queda en el historial de la OT. */
@@ -94,7 +94,12 @@ function FinishForm({ view, saving, error, onSubmit, onBack }: { view: OtView; s
   const entryAt = view.ot.entry ? new Date(view.ot.entry.entryAt) : null
 
   const submit = () => {
-    if (view.finishBlockers.length > 0) { setProblem(`Todavía no puedes registrar la salida: ${view.finishBlockers[0]?.toLowerCase()}.`); return }
+    if (view.finishBlockers.length > 0) {
+      // Sólo la primera letra baja: «de esta OT» no se deforma en «de esta ot» (UI-APP-26).
+      const blocker = view.finishBlockers[0] ?? ""
+      setProblem(`Todavía no puedes registrar la salida: ${blocker.charAt(0).toLowerCase()}${blocker.slice(1)}.`)
+      return
+    }
     const when = exitAt ? new Date(exitAt) : null
     if (!when || Number.isNaN(when.getTime())) { setProblem("Indica la fecha y la hora de salida."); return }
     if (isFuture(when)) { setProblem("La salida no puede ser en el futuro."); return }
@@ -163,20 +168,20 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
         <>
           <div>
             <div className="mono" style={{ fontWeight: 600 }}>{eq}</div>
-            <p className="hint">{OT_STATUS_LABELS[ot.status]}{ot.assignedToName && !mine ? ` · ${ot.assignedToName}` : ""}{view.pending ? " · hay cambios sin enviar" : ""}</p>
+            <p className="hint">{OT_STATUS_LABELS[ot.status]}{ot.assignedToName && !mine ? ` · ${ot.assignedToName}` : ""}{view.pending ? ` · hay cambios ${SYNC_LABEL.pending.toLowerCase()}` : ""}</p>
             {onHistory ? <button type="button" className="lnk" style={{ marginTop: 4 }} onClick={() => onHistory(ot.vehicleId)}>Historial del equipo</button> : null}
-            {ot.outOfWorksite ? <p className="hint">Equipo de otra faena ({ot.worksiteName}). Puedes trabajarla igual.</p> : null}
+            {ot.outOfWorksite ? <p className="hint">Equipo de otra faena ({ot.currentWorksiteName ?? ot.worksiteName}). Puedes trabajarla igual.</p> : null}
           </div>
           {view.returnedReason ? <Banner><strong>Devuelta: {view.returnedReason}</strong><div>Corrige lo que falta, registra el trabajo de nuevo y registra la salida otra vez.</div></Banner> : null}
           {view.rejected.map((rejected) => (
             <Banner key={rejected.id} action={<button type="button" className="lnk" onClick={() => { void discardRejectedOtOp(rejected.id) }}>Entendido</button>}>
-              <strong>No se pudo enviar: {ACTION_LABEL[rejected.action]}</strong>
+              <strong>{SYNC_LABEL.rejected}: {ACTION_LABEL[rejected.action]}</strong>
               <div>{rejected.message}</div>
             </Banner>
           ))}
 
           <dl className="dl">
-            <Row label="Tipo">{otKindText(ot)}</Row>
+            <Row label="Tipo">{workOrderTypeText(ot)}</Row>
             <Row label="Solicitó">{ot.requesterName} · {formatDate(ot.requestDate)}</Row>
             {ot.repairDescription ? <Row label="Reparación">{ot.repairDescription}</Row> : null}
             {ot.observations ? <Row label="Observaciones">{ot.observations}</Row> : null}
@@ -190,7 +195,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
                 <Row label="Entrega estimada">{formatDate(entry.estimatedDeliveryDate)}</Row>
               </>
             ) : null}
-            {ot.exitAt ? <Row label="Salida taller">{formatDateTime(ot.exitAt)}</Row> : null}
+            {ot.exitAt ? <Row label="Salida de taller">{formatDateTime(ot.exitAt)}</Row> : null}
           </dl>
 
           {ot.items.length > 0 ? (
@@ -222,7 +227,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
               <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
                 {view.linked.map((record) => (
                   <li key={record.id} style={{ padding: "3px 0", fontSize: 16 }}>
-                    {record.kind === "P" ? "Preventiva" : "Correctiva"} · <span className="mono nw" style={{ fontSize: 14 }}>{record.folio ?? "Folio pendiente"}</span>{record.pending ? " · sin enviar" : ""}
+                    {record.kind === "P" ? "Preventiva" : "Correctiva"} · <span className="mono nw" style={{ fontSize: 14 }}>{record.folio ?? "Folio pendiente"}</span>{record.pending ? ` · ${SYNC_LABEL.pending.toLowerCase()}` : ""}
                   </li>
                 ))}
               </ul>
@@ -237,13 +242,12 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
               <div className="cap">Registrar el trabajo</div>
               <button type="button" className="btns wide" onClick={() => onRegister("C", view)}>Registrar correctiva</button>
               <button type="button" className="btns wide" onClick={() => onRegister("P", view)}>Registrar preventiva</button>
-              <button type="button" className="btns wide" onClick={() => go("items")}>Marcar ítems SÍ / NO{view.unmarked > 0 ? ` (${view.unmarked})` : ""}</button>
+              <button type="button" className="btns wide" onClick={() => go("items")}>Marcar ítems Sí / No{view.unmarked > 0 ? ` (${view.unmarked})` : ""}</button>
               <button type="button" className="btns wide" onClick={() => go("estimate")}>Cambiar entrega estimada</button>
               <button type="button" className="btnp" onClick={() => go("finish")}>Registrar salida de taller</button>
             </>
           ) : null}
           <FieldError message={op.error ?? undefined} />
-          <button type="button" className="btns wide" onClick={onClose}>Cerrar</button>
         </>
       ) : null}
     </Sheet>

@@ -33,4 +33,9 @@ export const Revoked = ({ onSignIn }: { onSignIn: () => void }) => (
   </Splash>
 )
 
-export const Broken = ({ message }: { message: string }) => <Splash title="No pudimos abrir la app">{message}</Splash>
+/** Un fallo al abrir: la PWA instalada no tiene botón de recargar, así que «Reintentar» va en la pantalla (UI-APP-4). */
+export const Broken = ({ message, onRetry }: { message: string; onRetry: () => void }) => (
+  <Splash title="No pudimos abrir la app" action={<button type="button" className="btns wide" style={{ maxWidth: 320 }} onClick={onRetry}>Reintentar</button>}>
+    {message}
+  </Splash>
+)

@@ -36,6 +36,17 @@ function photoList(draft: FlowDraft): Array<{ id: string; kind: MantPhotoKind }>
  * MISMO esquema del servidor antes de encolarlo: lo que no pasa aquí no se
  * guarda como «pendiente» para que el servidor lo rechace horas después.
  */
+/**
+ * El primer problema del registro, en español. zod dice «Too big: expected string to have <=2000 characters» en inglés: el
+ * mecánico no sabe qué corregir. Un texto de más se dice así, sin cifras (los límites están en la pantalla, UI-APP-18).
+ */
+export function firstIssueMessage(issues: ReadonlyArray<{ code: string; message: string }>): string {
+  const issue = issues[0]
+  if (!issue) return "El registro está incompleto."
+  if (issue.code === "too_big") return "Un texto es demasiado largo: acórtalo."
+  return issue.message
+}
+
 export function buildRecord(draft: FlowDraft, input: SignInput): BuiltRecord {
   const { row } = input
   const analysis = analyzeLecture(draft, row)
@@ -112,7 +123,7 @@ export function buildRecord(draft: FlowDraft, input: SignInput): BuiltRecord {
   }
 
   const parsed = syncRecordSchema.safeParse(candidate)
-  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "El registro está incompleto." }
+  if (!parsed.success) return { ok: false, message: firstIssueMessage(parsed.error.issues) }
   return {
     ok: true,
     payload: parsed.data,

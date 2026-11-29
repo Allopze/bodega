@@ -2,7 +2,10 @@
 
 import type { QueueRecordItem } from "@/lib/mantencion/client/types"
 import { findWorkOrder } from "@/lib/mantencion/client/ot-model"
+import { isRetrying } from "@/lib/mantencion/client/home-model"
+import { SYNC_DETAIL } from "@/lib/mantencion/client/sync-labels"
 import { useAppData } from "./app-context"
+import { useHistoryLayer } from "./dialog"
 import { IconAlert, IconCheckBig, IconClockBig } from "./icons"
 
 /** «Registro guardado»: el folio (o «Folio pendiente»), cómo va el envío y qué sigue. */
@@ -11,7 +14,9 @@ export function DoneScreen({ itemId, onHome, onStartOther }: {
   onHome: () => void
   onStartOther: (kind: "P" | "C", vehicleId: string) => void
 }) {
-  const { queue, stored } = useAppData()
+  const { queue, stored, online } = useAppData()
+  // «Atrás» vuelve al inicio, como el botón (UI-APP-2).
+  useHistoryLayer(true, () => { onHome(); return false })
   const item = queue.find((entry): entry is QueueRecordItem => entry.type === "record" && entry.id === itemId)
   if (!item) {
     return (
@@ -26,6 +31,8 @@ export function DoneScreen({ itemId, onHome, onStartOther }: {
   const other = summary.kind === "P" ? "C" : "P"
   const sent = item.status === "sent"
   const rejected = item.status === "rejected"
+  // Con señal y la plataforma sin contestar, lo dice así: «cuando vuelva la señal» no es lo que pasa (UI-APP-6).
+  const retrying = isRetrying(item)
   const message = sent
     ? "Ya llegó a la plataforma."
     : rejected
@@ -34,7 +41,9 @@ export function DoneScreen({ itemId, onHome, onStartOther }: {
         ? "Enviando a la plataforma…"
         : item.status === "needs_login"
           ? "Está guardado en el teléfono. Entra de nuevo desde el inicio para enviarlo."
-          : "Está guardado en el teléfono. Se enviará solo cuando vuelva la señal."
+          : retrying && online
+            ? SYNC_DETAIL.retrying
+            : "Está guardado en el teléfono. Se enviará solo cuando vuelva la señal."
 
   return (
     <div className="scr">

@@ -1,5 +1,7 @@
 import { z } from "zod"
 import { civilDate } from "@/lib/validation/dates"
+import { isWholeCents } from "@/lib/stock/quantity"
+import { requiresWholeQuantity } from "@/lib/utils"
 import type { MantEquipmentState, MantExecutorKind, MantItemValue, MantPhotoKind, MantPreventiveSummary, MantRecordKind, MantReview, MantRecordStatus, MantScheduleSnapshot, MantUnit } from "./types"
 import type { OtItemDone, OtItemKind, OtItemOrigin, OtStatus } from "./work-order-states"
 import { OT_LABOR_HOURS_MAX } from "./work-order-states"
@@ -195,9 +197,20 @@ export interface SyncWarning {
  * descarta. HTTP 401/403 = credencial vencida o revocada (pedir entrar de
  * nuevo). 408/429/5xx o error de red = reintento con backoff.
  */
+/**
+ * Códigos de un 401 de sincronización que el teléfono distingue (UI-APP-34): `device_revoked` (jefatura revocó el teléfono) y
+ * `session_expired` (la sesión venció). Un 401 sin código o con otro es sesión vencida.
+ */
+export const SYNC_AUTH_CODES = ["device_revoked", "session_expired"] as const
+export type SyncAuthCode = (typeof SYNC_AUTH_CODES)[number]
+
+export function isSyncAuthCode(code: unknown): code is SyncAuthCode {
+  return typeof code === "string" && (SYNC_AUTH_CODES as readonly string[]).includes(code)
+}
+
 export type SyncRecordResponse =
   | { ok: true; id: string; folio: string; receivedAt: string; duplicate: boolean; warnings: SyncWarning[] }
-  | { ok: false; code: "rejected" | "invalid" | "missing_photos" | "unauthorized" | "forbidden" | "rate_limited" | "error"; message: string; field?: string }
+  | { ok: false; code: "rejected" | "invalid" | "missing_photos" | "unauthorized" | "forbidden" | "rate_limited" | "error" | SyncAuthCode; message: string; field?: string }
 
 // ── Taller: POST /api/mantencion/sync/taller ─────────────────────────────────
 
@@ -316,6 +329,13 @@ export const partsNoteLineSchema = z.object({
   chargeCostCenterId: id.nullish(),
   suggestedSupplierId: id.nullish(),
   supplierHint: z.string().trim().max(120).nullish(),
+}).superRefine((line, ctx) => {
+  // UI-NP-26: decimales sólo en unidades fraccionables (metro, litro, kg); hasta dos decimales, como el PC y el servidor de stock.
+  if (!isWholeCents(line.quantity)) {
+    ctx.addIssue({ code: "custom", path: ["quantity"], message: "La cantidad admite como máximo dos decimales." })
+  } else if (requiresWholeQuantity(line.unitOfMeasure) && !Number.isInteger(line.quantity)) {
+    ctx.addIssue({ code: "custom", path: ["quantity"], message: "Esta unidad se pide en cantidades enteras." })
+  }
 })
 export type SyncPartsNoteLine = z.infer<typeof partsNoteLineSchema>
 
@@ -464,9 +484,12 @@ export interface CatalogWorkOrder {
   equipmentPlate: string
   equipmentType: string
   unit: MantUnit
+  /** Faena de imputación de la OT (horas, cargos). No cambia con un traslado del equipo. */
   worksiteId: string
   worksiteName: string
-  /** El equipo es de una faena que no es del mecánico (sólo un aviso; puede trabajarla igual). */
+  /** Faena ACTUAL del equipo (`fuel_vehicles.worksite_id`): la que dice la app. Opcional: catálogos guardados antes no la traen. */
+  currentWorksiteName?: string | null
+  /** El equipo está hoy en una faena que no es del mecánico (sólo un aviso; puede trabajarla igual). Mide la faena ACTUAL (UI-APP-12). */
   outOfWorksite: boolean
   repair: boolean
   maintenance: boolean
@@ -534,6 +557,8 @@ export interface CatalogOwnRecord {
   review: MantReview
   intervalValue: number | null
   unit: MantUnit
+  /** La OT a la que se imputó el registro, si la tiene: «Crear registro corregido» la lleva a la corrección (UI-APP-11). Opcional: los catálogos guardados antes no la traen. */
+  workOrderId?: string | null
 }
 
 export interface CatalogObservation {

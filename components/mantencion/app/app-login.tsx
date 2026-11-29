@@ -63,7 +63,7 @@ export function AppLogin() {
           />
           <button
             type="button" className="lnk" onClick={() => setShowPassword((value) => !value)}
-            aria-label={showPassword ? "Ocultar texto" : "Mostrar texto"}
+            aria-label={showPassword ? "Ocultar contraseña" : "Ver contraseña"}
             style={{ position: "absolute", top: 0, right: 0, height: 52, minWidth: 56, padding: "0 12px", border: 0, background: "transparent", fontWeight: 600, fontSize: 15 }}
           >
             {showPassword ? "Ocultar" : "Ver"}

@@ -24,9 +24,128 @@ function focusables(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null || el === document.activeElement)
 }
 
-function useModalBehavior(panel: RefObject<HTMLElement | null>, onClose: () => void, initialFocus?: RefObject<HTMLElement | null>) {
+/**
+ * El «atrás» del teléfono cierra lo de arriba, de a una (UI-APP-2): una hoja, un diálogo, el registro o la pantalla de éxito.
+ * Cada capa abierta pone una entrada en el historial del navegador con un token. «Atrás» saca esa entrada, y la capa de arriba
+ * se cierra como su botón de cerrar. Cerrar con un botón quita la entrada con `history.back()`; ese `popstate` se ignora.
+ *
+ * Las entradas copian el `history.state` que ya puso el router de Next: sin `__NA`, Next recarga la página al volver (se
+ * quedó sin entrada que apilar). Por eso sin `__NA` no se apila nada y la app sigue como antes.
+ */
+interface HistoryLayer { token: string; back: () => boolean }
+/** Capas abiertas, la última arriba. */
+const historyLayers: HistoryLayer[] = []
+/** `popstate` que provocó esta app (un cierre con botón): no se trata como «atrás». */
+let historySkips = 0
+let layerSeq = 0
+let listeningPop = false
+
+function pushLayerEntry(token: string): boolean {
+  const current = window.history.state as Record<string, unknown> | null
+  if (!current || current.__NA !== true) return false
+  try {
+    window.history.pushState({ ...current, mantLayer: token }, "")
+    return true
+  } catch {
+    return false
+  }
+}
+
+function layerTokenOf(state: unknown): string | null {
+  const token = (state as { mantLayer?: unknown } | null)?.mantLayer
+  return typeof token === "string" ? token : null
+}
+
+/** El «atrás»: la capa que quedó visible es la de la entrada a la que se volvió; las de encima se cierran. */
+function onHistoryPop(event: PopStateEvent) {
+  if (historySkips > 0) { historySkips--; return }
+  const arrived = layerTokenOf(event.state)
+  // Una entrada de una capa que ya se cerró con su botón (o que nunca se apiló): se salta en silencio.
+  if (arrived !== null && !historyLayers.some((layer) => layer.token === arrived)) { window.history.back(); return }
+  while (historyLayers.length > 0 && historyLayers[historyLayers.length - 1].token !== arrived) {
+    const top = historyLayers.pop()
+    if (!top) break
+    // `back` devuelve `true` si la capa sigue abierta (p. ej. el registro vuelve un paso): se vuelve a apilar su entrada.
+    if (top.back()) {
+      pushLayerEntry(top.token)
+      historyLayers.push(top)
+      break
+    }
+  }
+}
+
+function listenPop() {
+  if (listeningPop || typeof window === "undefined") return
+  listeningPop = true
+  window.addEventListener("popstate", onHistoryPop)
+}
+
+/**
+ * Capas retiradas con su botón en la misma tanda (p. ej. una hoja y su «Descartar» que se cierran juntos). Sus entradas se
+ * deshacen de una vez, con un solo `history.go(-n)`, en vez de un `back()` por capa que dejaba una entrada colgando.
+ */
+interface CloseBatch { lowest: number; closed: { token: string; seq: number }[] }
+let closeBatch: CloseBatch | null = null
+
+const seqOf = (token: string): number => Number(token.slice(1))
+
+/** Cierra una capa con su botón: la quita de la pila y, al final de la tanda, deshace sus entradas. */
+function closeLayerByButton(token: string) {
+  const at = historyLayers.findIndex((layer) => layer.token === token)
+  if (at < 0) return
+  historyLayers.splice(at, 1)
+  if (!closeBatch) {
+    closeBatch = { lowest: at, closed: [] }
+    setTimeout(flushCloseBatch, 0)
+  }
+  closeBatch.lowest = Math.min(closeBatch.lowest, at)
+  closeBatch.closed.push({ token, seq: seqOf(token) })
+}
+
+/**
+ * Deshace las entradas de la tanda, sólo si lo retirado es el tramo de arriba de la pila y la entrada actual es la más alta de
+ * ese tramo. Si no, cada entrada queda y el «atrás» la salta (ver `onHistoryPop`).
+ */
+function flushCloseBatch() {
+  const batch = closeBatch
+  closeBatch = null
+  if (!batch || batch.closed.length === 0) return
+  if (historyLayers.length !== batch.lowest) return
+  const top = batch.closed.reduce((highest, layer) => (layer.seq > highest.seq ? layer : highest))
+  if (layerTokenOf(window.history.state) !== top.token) return
+  historySkips++
+  window.history.go(-batch.closed.length)
+}
+
+/**
+ * Una capa del historial mientras `open` sea verdadero. `back` corre con el «atrás» y devuelve `true` si la capa se queda abierta.
+ * El apilado va en un `setTimeout(0)`: el doble montaje de React en desarrollo no deja entradas sueltas.
+ */
+export function useHistoryLayer(open: boolean, back: () => boolean) {
+  const backRef = useRef(back)
+  useEffect(() => { backRef.current = back })
+  useEffect(() => {
+    if (!open) return
+    let token: string | null = null
+    const timer = setTimeout(() => {
+      const next = `l${++layerSeq}`
+      if (!pushLayerEntry(next)) return
+      token = next
+      historyLayers.push({ token: next, back: () => backRef.current() })
+      listenPop()
+    }, 0)
+    return () => {
+      clearTimeout(timer)
+      if (token) closeLayerByButton(token)
+    }
+  }, [open])
+}
+
+function useModalBehavior(panel: RefObject<HTMLElement | null>, onClose: () => void, initialFocus?: RefObject<HTMLElement | null>, onBack?: () => boolean) {
   const closeRef = useRef(onClose)
   useEffect(() => { closeRef.current = onClose })
+  // Por defecto, el «atrás» cierra la capa; una hoja con cambios sin guardar lo pregunta y se queda abierta (`onBack` devuelve `true`).
+  useHistoryLayer(true, onBack ?? (() => { closeRef.current(); return false }))
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const content = document.getElementById(CONTENT_ID)
@@ -35,7 +154,8 @@ function useModalBehavior(panel: RefObject<HTMLElement | null>, onClose: () => v
     openModals++
     content?.setAttribute("inert", "")
     const node = panel.current
-    if (node) (initialFocus?.current ?? focusables(node)[0] ?? node).focus()
+    // El «Cerrar» de la cabecera no es el primer foco: la hoja abre en su contenido (UI-APP-24).
+    if (node) (initialFocus?.current ?? focusables(node).find((el) => !el.classList.contains("sheet-close")) ?? focusables(node)[0] ?? node).focus()
 
     const onKey = (event: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== self) return
@@ -101,6 +221,47 @@ export function ConfirmDialog({ title, children, cancelLabel = "Cancelar", confi
           <div className="dlgb">
             <button ref={cancel} type="button" className="dbtn" onClick={onCancel}>{cancelLabel}</button>
             <button type="button" className={danger ? "dbtn danger" : "dbtn pri"} onClick={onConfirm} disabled={busy}>{confirmLabel}</button>
+          </div>
+        </div>
+      </div>
+    </Portal>
+  )
+}
+
+export interface ChoiceDialogProps {
+  title: string
+  children: ReactNode
+  firstLabel: string
+  secondLabel: string
+  cancelLabel?: string
+  onFirst: () => void
+  onSecond: () => void
+  /** Cancelar, Esc y «atrás» vuelven sin elegir nada. Tocar el fondo no hace nada. */
+  onCancel: () => void
+}
+
+/**
+ * Elegir entre dos opciones iguales (UI-APP-8). Ninguna es la «principal»: un cierre, Esc o el fondo no crean nada, y el
+ * foco parte en «Cancelar», lo único que no hace nada.
+ */
+export function ChoiceDialog({ title, children, firstLabel, secondLabel, cancelLabel = "Cancelar", onFirst, onSecond, onCancel }: ChoiceDialogProps) {
+  const titleId = useId()
+  const textId = useId()
+  const panel = useRef<HTMLDivElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  useModalBehavior(panel, onCancel, cancel)
+  return (
+    <Portal>
+      <div className="dbg">
+        <div ref={panel} className="dlg" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={textId} tabIndex={-1}>
+          <h2 id={titleId}>{title}</h2>
+          <div id={textId}>{children}</div>
+          <div className="dlgb stacked">
+            <button type="button" className="dbtn" onClick={onFirst}>{firstLabel}</button>
+            <button type="button" className="dbtn" onClick={onSecond}>{secondLabel}</button>
+          </div>
+          <div className="dlgd">
+            <button ref={cancel} type="button" className="dbtn" onClick={onCancel}>{cancelLabel}</button>
           </div>
         </div>
       </div>
@@ -242,13 +403,22 @@ export function Sheet({ title, children, onClose, initialFocus, stable = false, 
   }, [])
   const guard = useMemo(() => ({ setDirty, confirmThen }), [setDirty, confirmThen])
   const requestClose = useCallback(() => confirmThen(onClose), [confirmThen, onClose])
+  // «Atrás» con cambios sin guardar: la pregunta sale y la hoja se queda abierta debajo (UI-APP-2).
+  const backFromHistory = useCallback(() => {
+    const dirtyNow = dirtyRef.current
+    requestClose()
+    return dirtyNow
+  }, [requestClose])
 
-  useModalBehavior(panel, requestClose, initialFocus)
+  useModalBehavior(panel, requestClose, initialFocus, backFromHistory)
   return (
     <Portal>
       <div className="sheetbg" inert={asking ? true : undefined} onClick={(event) => { if (event.target === event.currentTarget) requestClose() }}>
         <div ref={panel} className={stable ? "sheet sheet-stable" : "sheet"} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
-          <h2 className="h2" id={titleId} style={{ fontSize: 22 }}>{title}</h2>
+          <div className="sheet-head">
+            <h2 className="h2" id={titleId} style={{ fontSize: 22 }}>{title}</h2>
+            <button type="button" className="sheet-close" onClick={requestClose}>Cerrar</button>
+          </div>
           <SheetGuardContext.Provider value={guard}>{children}</SheetGuardContext.Provider>
         </div>
       </div>

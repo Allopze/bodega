@@ -100,7 +100,7 @@ describe("frases de estado de cada línea", () => {
   const line = (overrides: Partial<OtPartLine>): OtPartLine => ({ key: "k", description: "Filtro", quantity: 2, unit: "unidad", stage: "pedido", arrived: 0, used: 0, rejectionReason: null, noteCode: null, ...overrides })
 
   it("dice el estado con palabras, nunca sólo con el color", () => {
-    expect(partStatusText(line({ stage: "por_enviar" })).label).toBe("Pedido · por enviar")
+    expect(partStatusText(line({ stage: "por_enviar" })).label).toBe("Por enviar")
     expect(partStatusText(line({ stage: "pedido" })).label).toBe("Pedido")
     expect(partStatusText(line({ stage: "en_compra" })).label).toBe("En compra")
     expect(partStatusText(line({ stage: "en_bodega", arrived: 2 })).label).toBe("Llegó · 2 disponibles")

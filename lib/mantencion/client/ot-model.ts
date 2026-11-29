@@ -10,6 +10,8 @@ import type {
 import { OT_ITEM_MAX_PER_KIND, type OtItemKind, type OtStatus } from "../work-order-states"
 import type { FlowJob, FlowPart } from "./flow-types"
 import { parseQuantity } from "./flow-validate"
+import type { NoteStatusTone } from "../parts-note-status"
+import { SYNC_LABEL } from "./sync-labels"
 import type { QueueItem, QueuePartsNoteItem, QueueRecordItem, QueueWorkOrderItem } from "./types"
 
 /**
@@ -58,7 +60,7 @@ export interface OtLinkedRecord {
 
 export interface OtFlags {
   canStart: boolean
-  /** Entrega estimada, ítems SÍ/NO y registros: sólo con la OT «en taller». */
+  /** Entrega estimada, ítems Sí/No y registros: sólo con la OT «en taller». */
   canWork: boolean
   canFinish: boolean
   /** «Pedir repuestos»: la OT está asignada o en ejecución y es de este usuario (la misma guardia del servidor). */
@@ -97,7 +99,7 @@ export interface OtView {
   pending: boolean
   rejected: OtRejectedOp[]
   linked: OtLinkedRecord[]
-  /** Ítems todavía sin SÍ/NO. */
+  /** Ítems todavía sin Sí/No. */
   unmarked: number
   /** «Devuelta: <motivo>»: la recepción la mandó de vuelta y sigue en taller. */
   returnedReason: string | null
@@ -121,11 +123,14 @@ export interface OtViews {
  * sea más viejo que el envío. Es la regla de TODA vista que mezcla cola y
  * catálogo (OT, lecturas, preventivas, taller): después, el catálogo ya lo trae.
  */
-export function appliesOver(item: Pick<QueueItem, "status" | "sentAt">, catalogGeneratedAt: string | undefined): boolean {
+export function appliesOver(item: Pick<QueueItem, "status" | "sentAt" | "receivedAt">, catalogGeneratedAt: string | undefined): boolean {
   if (item.status === "rejected") return false
   if (item.status !== "sent") return true
-  if (!item.sentAt || !catalogGeneratedAt) return false
-  return item.sentAt > catalogGeneratedAt
+  // La hora de RECEPCIÓN del servidor, si la hay, se compara con `generatedAt` (también del servidor). Con la del teléfono, un
+  // reloj adelantado daba por no reflejado un envío ya en el catálogo (UI-APP-13). Sin ella, vale la del envío.
+  const sentAt = item.receivedAt ?? item.sentAt
+  if (!sentAt || !catalogGeneratedAt) return false
+  return sentAt > catalogGeneratedAt
 }
 
 /**
@@ -137,13 +142,12 @@ export function appliesOver(item: Pick<QueueItem, "status" | "sentAt">, catalogG
 export function recordApplies(item: QueueRecordItem, catalog: Pick<MantCatalog, "generatedAt" | "myRecords"> | null | undefined, catalogGeneratedAt?: string): boolean {
   // Un registro enviado trae la hora del SERVIDOR (`receivedAt`): compararla con `generatedAt` (también del
   // servidor) evita que un teléfono con la hora corrida lo dé por reflejado antes de tiempo, o demasiado tarde.
-  const sentAt = item.status === "sent" && item.receivedAt ? item.receivedAt : item.sentAt
-  if (!appliesOver({ status: item.status, sentAt }, catalogGeneratedAt ?? catalog?.generatedAt)) return false
+  if (!appliesOver(item, catalogGeneratedAt ?? catalog?.generatedAt)) return false
   return !(catalog?.myRecords ?? []).some((record) => record.id === item.id && record.status === "anulado")
 }
 
 function describeUnmarked(count: number): string {
-  return `${count === 1 ? "Falta 1 ítem" : `Faltan ${count} ítems`} por marcar con SÍ o NO`
+  return `${count === 1 ? "Falta 1 ítem" : `Faltan ${count} ítems`} por marcar con Sí o No`
 }
 
 /** Aplica una operación a la OT si su estado todavía la admite; si no, la deja igual. */
@@ -223,22 +227,22 @@ function partLinesOf(ot: CatalogWorkOrder, queue: readonly QueueItem[], userId: 
 }
 
 /** La frase de estado de una línea: lleva el estado en palabras (nunca sólo en color) y, si aporta, un detalle aparte. */
-export function partStatusText(line: Pick<OtPartLine, "stage" | "arrived" | "used" | "rejectionReason">): { label: string; detail: string | null; tone: "wait" | "info" | "ok" | "bad" } {
+export function partStatusText(line: Pick<OtPartLine, "stage" | "arrived" | "used" | "rejectionReason">): { label: string; detail: string | null; tone: NoteStatusTone } {
   switch (line.stage) {
-    case "por_enviar": return { label: "Pedido · por enviar", detail: null, tone: "wait" }
-    case "pedido": return { label: "Pedido", detail: null, tone: "wait" }
+    case "por_enviar": return { label: SYNC_LABEL.pending, detail: null, tone: "signal" }
+    case "pedido": return { label: "Pedido", detail: null, tone: "signal" }
     case "en_compra": return { label: "En compra", detail: null, tone: "info" }
-    case "rechazado": return { label: line.rejectionReason ? `Rechazado: ${line.rejectionReason}` : "Rechazado", detail: null, tone: "bad" }
+    case "rechazado": return { label: line.rejectionReason ? `Rechazado: ${line.rejectionReason}` : "Rechazado", detail: null, tone: "danger" }
     case "en_bodega": {
       const free = round2(Math.max(0, line.arrived - line.used))
       if (line.used > 0) {
         return {
           label: `Usado ${qtyText(line.used)} de ${qtyText(line.arrived)}`,
           detail: free > 0 ? `${free === 1 ? "Queda" : "Quedan"} ${qtyText(free)} ${free === 1 ? "disponible" : "disponibles"}` : null,
-          tone: "ok",
+          tone: "success",
         }
       }
-      return { label: free > 0 ? `Llegó · ${qtyText(free)} ${free === 1 ? "disponible" : "disponibles"}` : "Llegó", detail: null, tone: "ok" }
+      return { label: free > 0 ? `Llegó · ${qtyText(free)} ${free === 1 ? "disponible" : "disponibles"}` : "Llegó", detail: null, tone: "success" }
     }
   }
 }

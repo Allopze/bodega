@@ -50,6 +50,10 @@ async function refreshNow(userId: string, withOthers: boolean, fetchImpl?: typeo
     }
     await idbPut(STORE.catalogs, current)
     outcome = "updated"
+  } else if (stored) {
+    // 304: el catálogo sigue igual, pero se comprobó ahora. «Equipos al…» dice cuándo se revisó por última vez (UI-APP-29).
+    current = { ...stored, fetchedAt: new Date().toISOString() }
+    await idbPut(STORE.catalogs, current)
   }
 
   // Segunda carga, liviana: el resto de los equipos de la empresa (para «Todas las faenas»).

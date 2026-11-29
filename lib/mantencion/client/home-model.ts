@@ -4,10 +4,12 @@ import type { MantUnit } from "../types"
 import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
 import type { RefreshOutcome } from "./catalog-sync"
 import type { QueueItem, QueueRecordItem, QueueStatus } from "./types"
+import { SYNC_LABEL } from "./sync-labels"
 
 /** Lo que muestra «Mis últimos registros»: lo que el servidor ya conoce más lo que el teléfono aún no envió. */
 
-export type RecentState = "sent" | "sending" | "pending" | "needs_login" | "rejected"
+/** «retrying»: pendiente que ya falló al enviarse (5xx, límite, sin respuesta) y se reintenta sola (UI-APP-6). */
+export type RecentState = "sent" | "sending" | "pending" | "retrying" | "needs_login" | "rejected"
 
 export interface RecentRow {
   id: string
@@ -26,11 +28,22 @@ export interface RecentRow {
 const STATE_OF: Record<QueueStatus, RecentState> = { pending: "pending", sending: "sending", sent: "sent", rejected: "rejected", needs_login: "needs_login" }
 
 export const RECENT_STATE_LABEL: Record<RecentState, string> = {
-  sent: "Enviado",
-  sending: "Enviando…",
-  pending: "En el teléfono",
-  needs_login: "Falta entrar",
-  rejected: "Rechazado",
+  sent: SYNC_LABEL.sent,
+  sending: SYNC_LABEL.sending,
+  pending: SYNC_LABEL.pending,
+  retrying: SYNC_LABEL.retrying,
+  needs_login: SYNC_LABEL.needsLogin,
+  rejected: SYNC_LABEL.rejected,
+}
+
+/** Un elemento pendiente que ya falló al enviarse: tiene intentos y un motivo guardado. Sigue pendiente, así que se reintenta. */
+export function isRetrying(item: Pick<QueueItem, "status" | "attempts" | "lastError">): boolean {
+  return item.status === "pending" && item.attempts > 0 && item.lastError !== null
+}
+
+/** Cuántos elementos de la cola de este usuario están reintentando (la línea de señal del inicio lo dice). */
+export function retryingCount(queue: readonly QueueItem[], userId: string): number {
+  return queue.filter((item) => item.authorUserId === userId && isRetrying(item)).length
 }
 
 /** «hoy 14:05» si es de hoy, y la fecha dd-mm-aaaa si no. */
@@ -61,7 +74,7 @@ export function buildRecent(catalog: MantCatalog | null | undefined, queue: read
     rows.set(item.id, {
       id: item.id, kind: item.summary.kind, equipmentCode: item.summary.equipmentCode, equipmentPlate: item.summary.equipmentPlate,
       title: recentTitle(item.summary.kind, item.summary.intervalValue, item.summary.unit), when: item.sentAt ?? item.createdAt,
-      folio: item.folio, state: STATE_OF[item.status], voided: false, rejection: item.rejection?.message ?? null,
+      folio: item.folio, state: isRetrying(item) ? "retrying" : STATE_OF[item.status], voided: false, rejection: item.rejection?.message ?? null,
     })
   }
   return [...rows.values()].sort((a, b) => b.when.localeCompare(a.when)).slice(0, limit)

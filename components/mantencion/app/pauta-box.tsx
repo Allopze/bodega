@@ -65,7 +65,7 @@ export function PautaBox({ draft, dispatch, row, analysis }: { draft: FlowDraft;
           {manual ? (
             <div style={{ marginTop: 14 }}>
               <label className="lbl" htmlFor="ivmot" style={{ fontSize: 16 }}>¿Por qué usas otro intervalo?</label>
-              <input id="ivmot" className={draft.errors.ivReason ? "inp bad" : "inp"} value={draft.intervalReason} placeholder="Ej: la anterior quedó incompleta" aria-invalid={Boolean(draft.errors.ivReason)}
+              <input id="ivmot" className={draft.errors.ivReason ? "inp bad" : "inp"} value={draft.intervalReason} maxLength={500} placeholder="Ej: la anterior quedó incompleta" aria-invalid={Boolean(draft.errors.ivReason)}
                 onChange={(event) => dispatch({ type: "patch", patch: { intervalReason: event.target.value } })} />
               <FieldError message={draft.errors.ivReason} />
             </div>

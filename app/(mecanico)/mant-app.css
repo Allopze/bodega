@@ -191,6 +191,11 @@ select.inp { padding-right: 8px; }
 /* Alto fijo para hojas que alternan vistas («Sigue en taller» / «Ya salió»):
    con `max-height` la hoja medía su contenido y saltaba al elegir la opción. */
 .sheet-stable { height: min(92%, 44rem); }
+/* Cabecera de la hoja: el título y el «Cerrar» de 44 px (UI-APP-24). */
+.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.sheet-close { flex-shrink: 0; min-height: 44px; min-width: 44px; margin-right: -8px; padding: 0 8px; border: 0; background: transparent; border-radius: 10px; color: var(--ink); font: 600 15px/1 var(--fb); }
+/* Paso del registro: bajo la barra de avance, para que no desborde a 360 px (UI-APP-15). */
+.stepline { margin-top: 6px; }
 
 /* Aviso breve (confirmaciones de lo que acaba de pasar). Nunca recibe toques: un aviso de 4 s
    no puede tapar «Firmar y guardar» ni «Continuar». Va sobre el pie fijo (.foot: 10px + botón de

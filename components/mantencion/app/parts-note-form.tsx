@@ -5,6 +5,8 @@ import type { CatalogSparePart } from "@/lib/mantencion/contracts"
 import { NO_CHARGE, type ChargeChoices, chargeOfCostCenter, chargeOfVehicle } from "@/lib/mantencion/client/parts-request-model"
 import { fillFromSparePart, type SparePartIndex } from "@/lib/mantencion/client/spare-part-search"
 import { parseLocaleNumber } from "@/lib/mantencion/normalize"
+import { formatQuantity, QUANTITY_MAX, quantityIssue, quantityPreview } from "@/lib/mantencion/quantity"
+import { requiresWholeQuantity } from "@/lib/utils"
 import { IconClose } from "./icons"
 import { SparePartField } from "./spare-part-field"
 import { FieldError, Label } from "./ui"
@@ -64,20 +66,35 @@ export function errorsFrom(issues: ReadonlyArray<{ path: ReadonlyArray<PropertyK
   return errors
 }
 
+/**
+ * Sólo las unidades fraccionables (metro, litro, kg) admiten decimales: con coma es-CL y de medio en medio con el stepper (UI-NP-26).
+ * Lo demás va entero, como antes. La regla es la del servidor (`partsNoteLineSchema`) y la de `requiresWholeQuantity`.
+ */
+export const fractionalUnit = (unit: string): boolean => !requiresWholeQuantity(unit)
+
 function Quantity({ line, number, onChange }: { line: LineState; number: number; onChange: (text: string) => void }) {
   const id = useId()
   const value = quantityOf(line)
-  const set = (next: number) => onChange(String(Math.min(10 ** QUANTITY_MAX_DIGITS - 1, Math.max(1, next))))
+  const fraction = fractionalUnit(line.unit)
+  const floor = fraction ? 0.5 : 1
+  const text = (amount: number) => (fraction ? formatQuantity(amount) : String(amount))
+  const set = (next: number) => onChange(text(Math.min(QUANTITY_MAX, Math.max(floor, next))))
+  const preview = value > 0 && line.unit && line.unit !== "unidad" ? quantityPreview(value, line.unit) : null
+  // Lo que la unidad no admite se dice al escribir, sin esperar al envío (el servidor lo vuelve a validar).
+  const issue = line.quantity.trim() === "" ? null : quantityIssue(line.quantity, line.unit)
+  const issueText = issue === "decimales" ? "La cantidad admite como máximo dos decimales." : issue === "entera" ? "Esta unidad se pide en cantidades enteras." : null
   return (
     <div>
       <Label htmlFor={id} size="sm">Cantidad</Label>
       <div className="stepper" style={{ width: "fit-content" }}>
-        <button type="button" aria-label={`Restar uno al repuesto ${number}`} disabled={value <= 1} onClick={() => set(value - 1)}>−</button>
-        <input id={id} className="stq" inputMode="numeric" pattern="[0-9]*" autoComplete="off" value={line.quantity} aria-invalid={value < 1}
-          onChange={(event) => onChange(event.target.value.replace(/\D/g, "").slice(0, QUANTITY_MAX_DIGITS))}
-          onBlur={() => { if (value < 1) onChange("1"); else if (String(value) !== line.quantity) onChange(String(value)) }} />
-        <button type="button" aria-label={`Sumar uno al repuesto ${number}`} onClick={() => set(value + 1)}>+</button>
+        <button type="button" aria-label={`Restar ${fraction ? "medio" : "uno"} al repuesto ${number}`} disabled={value <= floor} onClick={() => set(value - floor)}>−</button>
+        <input id={id} className="stq" inputMode={fraction ? "decimal" : "numeric"} pattern={fraction ? undefined : "[0-9]*"} autoComplete="off" value={line.quantity} aria-invalid={value < floor}
+          onChange={(event) => onChange(fraction ? event.target.value.replace(/[^\d,.]/g, "").slice(0, 12) : event.target.value.replace(/\D/g, "").slice(0, QUANTITY_MAX_DIGITS))}
+          onBlur={() => { if (value < floor) onChange(text(1)); else if (text(value) !== line.quantity) onChange(text(value)) }} />
+        <button type="button" aria-label={`Sumar ${fraction ? "medio" : "uno"} al repuesto ${number}`} onClick={() => set(value + floor)}>+</button>
       </div>
+      {issueText ? <FieldError message={issueText} /> : null}
+      {preview ? <div className="hint" style={{ marginTop: 4 }}>{preview}</div> : null}
     </div>
   )
 }
@@ -86,8 +103,8 @@ function Quantity({ line, number, onChange }: { line: LineState; number: number;
 function ChargeSelect({ id, value, choices, onChange }: { id: string; value: string; choices: ChargeChoices; onChange: (value: string) => void }) {
   return (
     <div>
-      <Label htmlFor={id} size="sm" hint="opcional">Cargo</Label>
-      <select id={id} className="inp sm" value={value} onChange={(event) => onChange(event.target.value)}>
+      <Label htmlFor={id} size="sm" hint="opcional">Cargo a</Label>
+      <select id={id} className="inp sm" value={value} onChange={(event) => onChange(event.target.value)} aria-describedby={`${id}-help`}>
         <option value={NO_CHARGE}>Sin cargo</option>
         {choices.costCenters.length > 0 ? (
           <optgroup label="Centro de costo">
@@ -100,6 +117,7 @@ function ChargeSelect({ id, value, choices, onChange }: { id: string; value: str
           </optgroup>
         ) : null}
       </select>
+      <div id={`${id}-help`} className="fnote" style={{ textAlign: "left", margin: "4px 0 0" }}>El equipo o el centro de costo al que se imputa.</div>
     </div>
   )
 }

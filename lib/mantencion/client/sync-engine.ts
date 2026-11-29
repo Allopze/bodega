@@ -38,6 +38,11 @@ export interface SyncReport {
   retried: number
   /** Autores cuya credencial no sirve: sus elementos esperan que entren de nuevo. */
   needsLogin: string[]
+  /**
+   * Cuentas cuya credencial la plataforma revocó (401 `device_revoked`). Sólo esas dicen «Acceso revocado»; las demás cuentas de
+   * este teléfono siguen por «Falta entrar» (UI-APP-34).
+   */
+  revokedUserIds: string[]
   /** Epoch ms del próximo intento que conviene programar; `null` si no hay ninguno con espera. */
   nextAttemptAt: number | null
   /** Otra sincronización ya estaba corriendo. */
@@ -46,9 +51,10 @@ export interface SyncReport {
   error?: string
 }
 
-type Outcome = "sent" | "rejected" | "retry" | "auth" | "network"
+type Outcome = "sent" | "rejected" | "retry" | "auth" | "revoked" | "network"
 
-const EMPTY: SyncReport = { sent: 0, rejected: 0, retried: 0, needsLogin: [], nextAttemptAt: null, busy: false }
+/** Un informe nuevo cada vez: los arreglos que llevan (`needsLogin`, `revokedUserIds`) no pueden compartirse entre pasadas. */
+const emptyReport = (): SyncReport => ({ sent: 0, rejected: 0, retried: 0, needsLogin: [], revokedUserIds: [], nextAttemptAt: null, busy: false })
 
 /** Espera antes de reintentar una pasada que reventó. Más que el backoff de un elemento: el fallo no es de red. */
 export const FAILED_PASS_RETRY_MS = 30_000
@@ -81,14 +87,14 @@ export function runSync(deps: SyncDeps = {}): Promise<SyncReport> {
  */
 function failedPass(cause: unknown): SyncReport {
   const message = cause instanceof Error && cause.message ? cause.message : "La sincronización falló."
-  return { ...EMPTY, needsLogin: [], error: message, nextAttemptAt: Date.now() + FAILED_PASS_RETRY_MS }
+  return { ...emptyReport(), error: message, nextAttemptAt: Date.now() + FAILED_PASS_RETRY_MS }
 }
 
 async function withCrossTabLock(work: () => Promise<SyncReport>): Promise<SyncReport> {
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks
   if (!locks?.request) return work()
   const result = await locks.request("mant-sync", { ifAvailable: true }, async (lock) => (lock ? work() : null))
-  return result ?? { ...EMPTY, busy: true }
+  return result ?? { ...emptyReport(), busy: true }
 }
 
 function failureMessage(failure: ApiFailure): string {
@@ -121,7 +127,7 @@ async function settleFailure(item: QueueItem, failure: ApiFailure, account: Devi
     }
     await markAccountNeedsLogin(account.userId)
     await markAuthorNeedsLogin(account.userId)
-    return "auth"
+    return failure.code === "device_revoked" ? "revoked" : "auth"
   }
   if (failure.kind === "reject") {
     await markRejected(item.id, failureMessage(failure), failure.field)
@@ -197,7 +203,7 @@ async function sendOne(item: QueueItem, account: DeviceAccount, deps: SyncDeps, 
   if (result.kind === "ok") {
     reportReachable(true)
     networkFailures = 0
-    await markSimpleSent(item.id)
+    await markSimpleSent(item.id, result.receivedAt ?? null)
     return "sent"
   }
   return settleFailure(item, result, account, now)
@@ -205,7 +211,7 @@ async function sendOne(item: QueueItem, account: DeviceAccount, deps: SyncDeps, 
 
 async function syncPass(deps: SyncDeps): Promise<SyncReport> {
   const now = deps.now?.() ?? Date.now()
-  const report: SyncReport = { ...EMPTY, needsLogin: [] }
+  const report: SyncReport = emptyReport()
   const queue = await listQueue()
   const blocked = new Set<string>()
   const sentBy = new Set<string>()
@@ -233,7 +239,11 @@ async function syncPass(deps: SyncDeps): Promise<SyncReport> {
     if (outcome === "sent") { report.sent++; sentBy.add(account.userId) }
     else if (outcome === "rejected") report.rejected++
     else if (outcome === "retry") report.retried++
-    else if (outcome === "auth") { blocked.add(account.userId); report.needsLogin.push(account.userId) }
+    else if (outcome === "auth" || outcome === "revoked") {
+      blocked.add(account.userId)
+      report.needsLogin.push(account.userId)
+      if (outcome === "revoked" && !report.revokedUserIds.includes(account.userId)) report.revokedUserIds.push(account.userId)
+    }
     else if (outcome === "network") { report.retried++; break }
   }
 

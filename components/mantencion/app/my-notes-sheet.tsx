@@ -4,6 +4,7 @@ import { useId, useState } from "react"
 import { shortWhen } from "@/lib/mantencion/client/home-model"
 import { splitMyNotes, type MyNote, type MyNoteLine } from "@/lib/mantencion/client/parts-notes-model"
 import { qtyText } from "@/lib/mantencion/client/ot-model"
+import { quantityPreview } from "@/lib/mantencion/quantity"
 import { discardRejectedNote } from "@/lib/mantencion/client/queue"
 import { useAppData } from "./app-context"
 import { Sheet } from "./dialog"
@@ -17,12 +18,13 @@ import { StageIcon } from "./ot-parts-section"
  */
 
 function LineRow({ line }: { line: MyNoteLine }) {
-  const unit = line.unit && line.unit !== "unidad" ? ` ${line.unit}` : ""
+  // La unidad concuerda con la cantidad («2 bidones», «1,5 litros»), igual que en la web (UI-NP-9).
+  const amount = line.unit && line.unit !== "unidad" ? quantityPreview(line.quantity, line.unit) : qtyText(line.quantity)
   return (
     <li className="prow">
       <span className={`pico ${line.tone}`} aria-hidden="true"><StageIcon line={line} /></span>
       <div className="prtxt">
-        <div className="prname"><span className="prq">{qtyText(line.quantity)}{unit}</span> <span>{line.description}</span></div>
+        <div className="prname"><span className="prq">{amount}</span> <span>{line.description}</span></div>
         <div className={`pst ${line.tone}`}>{line.label}</div>
         {line.detail ? <div className="hint" style={{ marginTop: 0 }}>{line.detail}</div> : null}
       </div>
@@ -102,7 +104,6 @@ export function MyNotesSheet({ notes, onClose }: { notes: MyNote[]; onClose: () 
       <Fold label="Cerradas, rechazadas y anuladas" count={closed.length}>
         {closed.map((note) => <NoteCard key={note.key} note={note} now={now} />)}
       </Fold>
-      <button type="button" className="btns wide" onClick={onClose}>Cerrar</button>
     </Sheet>
   )
 }

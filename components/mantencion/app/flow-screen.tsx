@@ -8,13 +8,15 @@ import { buildFlowEnv } from "@/lib/mantencion/client/flow-env"
 import { buildRecord, dropMissingPhotos } from "@/lib/mantencion/client/flow-record"
 import { draftHasContent, draftKey, firstStepIndex, stepsFor, type FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { checklistCounts, faltaText, validateAll } from "@/lib/mantencion/client/flow-validate"
+import { STEP_TITLES } from "@/lib/mantencion/client/flow-text"
+import { clockAheadWarning } from "@/lib/mantencion/client/freshness"
 import { commitRecord, newRecordItem } from "@/lib/mantencion/client/queue"
 import { getPhotos } from "@/lib/mantencion/client/photo-store"
 import { getOfflineSince } from "@/lib/mantencion/client/signal"
 import { plural } from "@/lib/mantencion/format"
 import { todayInChile } from "@/lib/utils"
 import { useAppActions, useAppData } from "./app-context"
-import { SaveOrDiscardDialog } from "./dialog"
+import { SaveOrDiscardDialog, useHistoryLayer } from "./dialog"
 import { IconBack, IconWifiOff } from "./icons"
 import { PautaStatus, StepPauta } from "./step-pauta"
 import { StepEquipo } from "./step-equipo"
@@ -30,7 +32,7 @@ import { FieldError } from "./ui"
  * trabajo hecho. Lo único que sale de aquí es «Firmar y guardar», que entra el
  * registro a la cola de envío en una sola transacción.
  */
-export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; onExit: () => void; onSigned: (id: string) => void }) {
+export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: { initial: FlowDraft; onExit: () => void; onSigned: (id: string) => void; clockAheadMs?: number | null }) {
   const { rows, stored, account, deviceId, appVersion, online } = useAppData()
   const { syncNow, toast } = useAppActions()
   const [draft, dispatch] = useReducer(flowReducer, initial)
@@ -124,6 +126,9 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
     if (draft.step <= firstStepIndex(draft)) requestExit()
     else dispatch({ type: "back" })
   }
+  // «Atrás» del teléfono: el mismo paso anterior (o salir, en el primero) que el botón de arriba (UI-APP-2). La capa se queda
+  // abierta: si el «atrás» sale del registro, el cierre de la pantalla quita su entrada.
+  useHistoryLayer(true, () => { back(); return true })
   const next = () => dispatch({ type: "next", env })
   const confirmAnd = (patch: Partial<FlowDraft>) => { dispatch({ type: "patch", patch }); dispatch({ type: "next", env }) }
 
@@ -199,9 +204,18 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
     fotos: "Revisar registro",
     trabajo: "Continuar a fotos",
   }[name]
+  // Equipo que ya no está en el teléfono: el pie ofrece la salida que el cuerpo explica (UI-APP-16). Sin esto, «Continuar» y
+  // «Firmar y guardar» no hacían nada visible.
+  const missingEquipment = name !== "equipo" && !row
+  const footText = missingEquipment ? (draft.workOrderId ? "Volver al inicio" : "Elegir otro equipo") : returning ? "Volver a revisar" : footLabel
+  const footAction = missingEquipment
+    ? (draft.workOrderId ? requestExit : () => dispatch({ type: "goStep", step: 0, backToReview: false }))
+    : name === "revisar" ? () => { void sign() } : next
   // «Continuar» queda siempre habilitado y valida al tocarlo: dice qué falta y lleva hasta ahí (el reductor deja los errores
   // a la vista y el efecto de arriba desplaza al primero). Sólo se bloquea mientras se guarda la firma, para no firmar dos veces.
   const footDisabled = name === "revisar" && signing
+  // Con el reloj del teléfono adelantado, el envío se rechaza: se avisa antes de firmar (UI-APP-28).
+  const clockWarning = name === "revisar" ? clockAheadWarning(clockAheadMs) : null
 
   const title = draft.kind === "P" ? "Nueva preventiva" : "Nueva correctiva"
   return (
@@ -210,23 +224,19 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
         <div className="toprow">
           <button type="button" className="ibtn" onClick={back} disabled={signing} aria-label={draft.step > firstStepIndex(draft) ? "Paso anterior" : "Volver al inicio"}><IconBack /></button>
           <div className="ttl">{title}</div>
-          <div className="stepn">PASO {draft.step + 1}/{steps.length}</div>
           <button type="button" className="exitb" onClick={requestExit} disabled={signing} aria-label="Salir del registro">Salir</button>
         </div>
         <div className="prog" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }} role="progressbar" aria-label="Avance del registro" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={draft.step + 1}>
           {steps.map((step, index) => <span key={step} className={index <= draft.step ? "on" : ""} />)}
         </div>
+        {/* «Paso 3 de 5 · Pauta»: el número y el nombre del paso, en una línea propia (UI-APP-15). */}
+        <div className="stepn stepline">Paso {draft.step + 1} de {steps.length} · {STEP_TITLES[name]}</div>
         {online ? null : <div className="offpill"><IconWifiOff />Sin señal · se guarda en el teléfono</div>}
       </div>
       {name === "pauta" && row ? <PautaStatus draft={draft} row={row} /> : null}
       <div className="body" id="flow-body" ref={bodyRef}>
         {name === "equipo" ? <StepEquipo draft={draft} dispatch={dispatch} /> : !row ? (
-          <>
-            <p className="hint">Este equipo ya no está en la lista del teléfono.</p>
-            {draft.workOrderId
-              ? <button type="button" className="btns wide" onClick={requestExit}>Volver al inicio</button>
-              : <button type="button" className="btns wide" onClick={() => dispatch({ type: "goStep", step: 0, backToReview: false })}>Elegir otro equipo</button>}
-          </>
+          <p className="hint">Este equipo ya no está en la lista del teléfono. Usa el botón de abajo para elegir otro.</p>
         ) : name === "lectura" ? (
           <StepLectura draft={draft} dispatch={dispatch} row={row} onChangeEquipment={draft.workOrderId ? undefined : () => dispatch({ type: "goStep", step: 0, backToReview: false })} onConfirm={confirmAnd} />
         ) : name === "pauta" ? <StepPauta draft={draft} dispatch={dispatch} />
@@ -236,8 +246,9 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
       </div>
       <div className="foot" id="foot">
         <FieldError message={notice ?? undefined} />
+        {clockWarning ? <div className="fnote" role="status" style={{ color: "var(--ink)" }}>{clockWarning}</div> : null}
         {footNote ? <div className="fnote">{footNote}</div> : null}
-        <button type="button" className="btnp" id={name === "revisar" ? "savebtn" : undefined} onClick={name === "revisar" ? () => { void sign() } : next} disabled={footDisabled}>{returning ? "Volver a revisar" : footLabel}</button>
+        <button type="button" className="btnp" id={name === "revisar" ? "savebtn" : undefined} onClick={footAction} disabled={footDisabled}>{footText}</button>
       </div>
       {confirmExit ? (
         <SaveOrDiscardDialog

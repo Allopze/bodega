@@ -113,6 +113,7 @@ async function loadOwnRecords(userId: string): Promise<CatalogOwnRecord[]> {
       review: mantRecords.review,
       intervalValue: mantRecords.intervalValue,
       unit: mantRecords.unit,
+      workOrderId: mantRecords.workOrderId,
     })
     .from(mantRecords)
     .where(or(eq(mantRecords.registeredBy, userId), eq(mantRecords.executorUserId, userId)))
@@ -130,6 +131,7 @@ async function loadOwnRecords(userId: string): Promise<CatalogOwnRecord[]> {
     review: row.review as MantReview,
     intervalValue: row.intervalValue,
     unit: row.unit as MantUnit,
+    workOrderId: row.workOrderId ?? null,
   }))
 }
 

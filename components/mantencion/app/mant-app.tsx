@@ -15,7 +15,7 @@ import type { DeviceAccount, QueueRecordItem } from "@/lib/mantencion/client/typ
 import { plural } from "@/lib/mantencion/format"
 import { AppActionsProvider, AppDataProvider, type AppActions } from "./app-context"
 import { Broken, Loading, NeedSignal, NoPermission, Revoked } from "./boot-screens"
-import { ConfirmDialog, CONTENT_ID, MODALS_ID } from "./dialog"
+import { ChoiceDialog, ConfirmDialog, CONTENT_ID, MODALS_ID } from "./dialog"
 import { DoneScreen } from "./done-screen"
 import { FlowScreen } from "./flow-screen"
 import { HomeScreen } from "./home-screen"
@@ -37,6 +37,21 @@ export function resetBootForTests(): void {
 
 interface SignOutAsk { pending: number; after?: () => Promise<void> }
 
+/**
+ * El destino de una corrección `?corregir=`. La OT (`ot=`, o la del registro anulado) sólo se conserva con un equipo: si el
+ * enlace no trae `equipo`, el equipo sale de la OT en el catálogo. Si ni así aparece, la corrección abre sin OT, como antes. El
+ * `ot=` viene de la URL: el servidor vuelve a validar que la OT sea del mismo equipo y del alcance al firmar (checkWorkOrderLink).
+ */
+export function correctionTarget(
+  orders: readonly { id: string; vehicleId: string }[],
+  vehicleId: string | null,
+  workOrderId: string | null,
+): { vehicleId: string | null; workOrderId: string | null } {
+  const order = workOrderId ? orders.find((entry) => entry.id === workOrderId) ?? null : null
+  const resolvedVehicle = vehicleId ?? order?.vehicleId ?? null
+  return { vehicleId: resolvedVehicle, workOrderId: workOrderId && resolvedVehicle ? workOrderId : null }
+}
+
 export interface MantAppProps {
   /** `issuedAt`: hora (ms) de emisión de la sesión de la plataforma (`sessionIssuedAt`); distingue un ingreso nuevo de una recarga (APP-1). */
   sessionUser: { id: string; name: string; email: string; issuedAt?: number }
@@ -52,7 +67,8 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
   const [screen, setScreen] = useState<Screen>({ name: "home" })
   const [message, setMessage] = useState<string | null>(null)
   const [signOutAsk, setSignOutAsk] = useState<SignOutAsk | null>(null)
-  const [chooseKind, setChooseKind] = useState<string | null>(null)
+  /** `?corregir=` sin tipo ni registro en el teléfono: se pregunta si era preventiva o correctiva (UI-APP-8). */
+  const [chooseKind, setChooseKind] = useState<{ recordId: string; vehicleId: string | null; workOrderId: string | null } | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const handledLink = useRef(false)
   const { link, clear: clearLink } = useCorrectionLink()
@@ -76,7 +92,7 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
 
   const ready = boot.status === "ready" && activeUserId !== null && (boot.result.pinSetupFor === null || pinSetupDone)
   const base = useMemo(() => (boot.status === "ready" ? { deviceId: boot.result.deviceId, appVersion } : null), [boot, appVersion])
-  const data = useDeviceData(activeUserId, base)
+  const { data, readError } = useDeviceData(activeUserId, base)
   const runtime = useMantRuntime(activeUserId, ready)
   const [draftAsk, setDraftAsk] = useState<{ kind: "P" | "C"; vehicleId: string | null; patch: Partial<FlowDraft>; preset: FlowDraft | null; existing: FlowDraft } | null>(null)
 
@@ -124,9 +140,12 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
     const known = data.stored?.catalog.myRecords.find((record) => record.id === link.recordId)
     const kind = link.kind ?? known?.kind ?? null
     const vehicleId = link.vehicleId ?? data.rows.find((row) => row.eq.code === known?.equipmentCode)?.eq.id ?? null
+    // La OT: la del enlace (`ot=`) o la del registro anulado en el catálogo. La corrección nace imputada a ella (UI-APP-11),
+    // y sólo con su equipo (ver `correctionTarget`).
+    const target = correctionTarget(data.stored?.catalog.workOrders ?? [], vehicleId, link.workOrderId ?? known?.workOrderId ?? null)
     clearLink()
-    if (!kind) { setChooseKind(link.recordId); return }
-    void startFlow(kind, vehicleId, { correctsRecordId: link.recordId })
+    if (!kind) { setChooseKind({ recordId: link.recordId, ...target }); return }
+    void startFlow(kind, target.vehicleId, { correctsRecordId: link.recordId, ...(target.workOrderId ? { workOrderId: target.workOrderId } : {}) })
   }, [link, data, ready, screen.name, startFlow, clearLink])
 
   const askSignOut = async (after?: () => Promise<void>) => {
@@ -178,17 +197,23 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
   }
 
   let content: React.ReactNode
-  if (boot.status === "error") content = <Broken message={boot.message} />
+  if (boot.status === "error") content = <Broken message={boot.message} onRetry={() => window.location.reload()} />
   else if (boot.status === "loading") content = <Loading />
   else if (boot.result.blocker === "no-permission") content = <NoPermission />
   else if (boot.result.blocker === "revoked") content = <Revoked onSignIn={() => void signOutToMantLogin()} />
   else if (boot.result.blocker === "needs-signal" || !activeUserId) content = <NeedSignal onRetry={() => window.location.reload()} />
   else if (boot.result.pinSetupFor && !pinSetupDone) {
     content = <PinSetup userId={boot.result.pinSetupFor} name={sessionUser.name} onDone={() => setPinSetupDone(true)} />
+  } else if (activeUserId !== null && runtime.revokedUserIds.includes(activeUserId)) {
+    // La plataforma revocó la credencial de ESTA cuenta: se dice así, no «sesión venció» (UI-APP-34). Las demás cuentas del
+    // teléfono no reciben este aviso: siguen por «Falta entrar».
+    content = <Revoked onSignIn={() => void signOutToMantLogin()} />
+  } else if (!data && readError) {
+    content = <Broken message="No pudimos leer los datos guardados en este teléfono. Reintenta; si sigue igual, avisa a tu jefatura." onRetry={() => window.location.reload()} />
   } else if (!data) content = <Loading />
   else {
     const body = screen.name === "flow" ? (
-      <FlowScreen key={screen.draft.id} initial={screen.draft} onExit={() => setScreen({ name: "home" })} onSigned={(itemId) => setScreen({ name: "done", itemId })} />
+      <FlowScreen key={screen.draft.id} initial={screen.draft} clockAheadMs={runtime.clockAheadMs} onExit={() => setScreen({ name: "home" })} onSigned={(itemId) => setScreen({ name: "done", itemId })} />
     ) : screen.name === "done" ? (
       <DoneScreen itemId={screen.itemId} onHome={() => setScreen({ name: "home" })} onStartOther={(kind, vehicleId) => { void startFlow(kind, vehicleId) }} />
     ) : (
@@ -201,6 +226,8 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
         onOtherAccount={() => { void askSignOut() }}
         onForgotPin={(account) => { void forgotPin(account) }}
         onSwitched={switched}
+        persistent={runtime.persistent}
+        clockAheadMs={runtime.clockAheadMs}
       />
     )
     content = <AppDataProvider value={data}><AppActionsProvider value={actions}>{body}</AppActionsProvider></AppDataProvider>
@@ -213,7 +240,7 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
       <div role="status" aria-live="polite" className={message ? "toast" : "sr"}>{message}</div>
       {signOutAsk ? (
         <ConfirmDialog
-          title="Tienes registros sin enviar"
+          title="Tienes registros por enviar"
           confirmLabel="Entrar con otra cuenta"
           cancelLabel="Cancelar"
           onCancel={() => setSignOutAsk(null)}
@@ -239,15 +266,16 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
         </ConfirmDialog>
       ) : null}
       {chooseKind ? (
-        <ConfirmDialog
+        <ChoiceDialog
           title="¿Qué vas a corregir?"
-          confirmLabel="Correctiva"
-          cancelLabel="Preventiva"
-          onCancel={() => { const id = chooseKind; setChooseKind(null); void startFlow("P", null, { correctsRecordId: id }) }}
-          onConfirm={() => { const id = chooseKind; setChooseKind(null); void startFlow("C", null, { correctsRecordId: id }) }}
+          firstLabel="Preventiva"
+          secondLabel="Correctiva"
+          onCancel={() => setChooseKind(null)}
+          onFirst={() => { const ask = chooseKind; setChooseKind(null); void startFlow("P", ask.vehicleId, { correctsRecordId: ask.recordId, ...(ask.workOrderId ? { workOrderId: ask.workOrderId } : {}) }) }}
+          onSecond={() => { const ask = chooseKind; setChooseKind(null); void startFlow("C", ask.vehicleId, { correctsRecordId: ask.recordId, ...(ask.workOrderId ? { workOrderId: ask.workOrderId } : {}) }) }}
         >
-          <p>No encontramos ese registro en el teléfono. Elige de qué tipo era y empieza el registro corregido.</p>
-        </ConfirmDialog>
+          <p>No encontramos ese registro en el teléfono. Elige de qué tipo era y empieza el registro corregido. Cancelar vuelve al inicio sin crear nada.</p>
+        </ChoiceDialog>
       ) : null}
     </>
   )

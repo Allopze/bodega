@@ -37,7 +37,9 @@ import type { MantViewer } from "./access"
 // 7 (2026-11-27): `ownPartsNotes` (mis notas de pedido, con y sin OT), `costCenters` y `user.canRequestParts` (notas de
 //    pedido sin OT desde el teléfono, ADR 0001).
 // 8 (2026-11-27): `spareParts` (repuestos activos del catálogo para buscarlos al pedir; sólo con `mant:np:create`).
-export const CATALOG_FORMAT = 8
+// 9 (2026-11-29): `workOrders[].currentWorksiteName` y `outOfWorksite` según la faena ACTUAL del equipo (no la de imputación),
+//    y `myRecords[].workOrderId` para «Crear registro corregido» con su OT (UI-APP-11, UI-APP-12).
+export const CATALOG_FORMAT = 9
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
 type Source = readonly [AnyPgTable, readonly AnyPgColumn[], SQL?]

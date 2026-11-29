@@ -6,11 +6,13 @@ import type {
   ObservationReply,
   SyncPartsNote,
   SyncRecord,
+  SyncAuthCode,
   SyncRecordResponse,
   SyncWarning,
   WorkOrderOpRequest,
   WorkshopUpdatePayload,
 } from "../contracts"
+import { isSyncAuthCode } from "../contracts"
 import type { StoredPhoto } from "./types"
 
 /**
@@ -30,11 +32,12 @@ import type { StoredPhoto } from "./types"
  */
 
 export type ApiFailure =
-  | { kind: "auth"; status: number; message: string; code?: string | null }
+  /** `device_revoked` / `session_expired` del 401 de sincronización; `revoked` lo da el arranque (403 de `requestCredential`). */
+  | { kind: "auth"; status: number; message: string; code?: SyncAuthCode | "revoked" | null }
   | { kind: "forbidden"; status: 403; message: string }
   | { kind: "retry"; message: string; retryAfterMs: number | null; network: boolean }
   | { kind: "reject"; status: number; code: string | null; field: string | null; message: string }
-export type ApiResult<T> = { kind: "ok"; value: T } | ApiFailure
+export type ApiResult<T> = { kind: "ok"; value: T; receivedAt?: string } | ApiFailure
 
 type FetchFn = typeof fetch
 
@@ -97,7 +100,9 @@ async function failureFrom(response: Response, fallback: string): Promise<ApiFai
     return { kind: "retry", message: `${UNEXPECTED_MESSAGE} (${response.status})`, retryAfterMs: retryAfter(response), network: false }
   }
   const kind = byStatus === "reject" && body?.code === "retry" ? "retry" : byStatus
-  if (kind === "auth") return { kind, status: response.status, message }
+  // `device_revoked` (401): jefatura revocó la credencial del teléfono. Se conserva el código para decir «Acceso revocado»
+  // y no «sesión venció» (UI-APP-34). Un 401 sin código, o con otro, sigue siendo sesión vencida.
+  if (kind === "auth") return { kind, status: response.status, message, code: isSyncAuthCode(body?.code) ? body.code : null }
   if (kind === "forbidden") return { kind, status: 403, message }
   if (kind === "retry") return { kind, message, retryAfterMs: retryAfter(response), network: false }
   return {
@@ -269,7 +274,10 @@ async function postSimple(path: string, token: string, payload: unknown, fetchIm
   // observaciones la mandan siempre). Un 200 de un proxy o de una página de error no aplicó nada: no se da por
   // enviado (APP-6, informe 26-11). Un `ok: false` con código de rechazo sí es un veredicto del servidor.
   const body = await readJson(response)
-  if (body?.ok === true) return { kind: "ok", value: null }
+  // La hora de recepción del servidor, si la trae: `markSimpleSent` la guarda en `receivedAt` (UI-APP-13). Sin ella, `value` y nada más.
+  if (body?.ok === true) {
+    return typeof body.receivedAt === "string" ? { kind: "ok", value: null, receivedAt: body.receivedAt } : { kind: "ok", value: null }
+  }
   if (isServerRejection(body)) {
     return { kind: "reject", status: response.status, code: String(body?.code), field: typeof body?.field === "string" ? body.field : null, message: messageFrom(body, fallback) }
   }

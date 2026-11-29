@@ -128,7 +128,7 @@ describe("«Mis notas»: lo que aún está en el teléfono", () => {
   it("un envío rechazado queda a la vista con su motivo hasta que se lee, y es de quien lo pidió", () => {
     const rejected = { ...freePartsNoteItem(1), status: "rejected" as const, lastError: "Esa faena no es de tu alcance." }
     const [note] = mine([], [rejected, { ...freePartsNoteItem(2, { authorUserId: "u-2" }), status: "rejected" as const }])
-    expect(note).toMatchObject({ state: "no_enviada", label: "No se pudo enviar", reason: "Esa faena no es de tu alcance.", open: true, queueId: rejected.id })
+    expect(note).toMatchObject({ state: "no_enviada", label: "Rechazado", reason: "Esa faena no es de tu alcance.", open: true, queueId: rejected.id })
     expect(mine([], [rejected, { ...freePartsNoteItem(2, { authorUserId: "u-2" }), status: "rejected" as const }])).toHaveLength(1)
   })
 

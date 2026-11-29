@@ -65,7 +65,9 @@ describe("OtRecordSheet: registrar la correctiva de la OT desde el PC", () => {
     registerWorkOrderRecordAction.mockResolvedValue({ ok: true, message: "Registro MC-BIO-0008 guardado y enlazado a la OT.", data: { recordId: "r", folio: "MC-BIO-0008", duplicate: false, warnings: [] } })
     const { sheet, onClose } = renderSheet()
     expect(sheet.getByText("Paso 1 de 4 · Lectura y fecha")).toBeTruthy()
-    expect(sheet.getByText("KA-135 · RBYD-98")).toBeTruthy()
+    // Mismo nombre que la OT y Equipos (UI-TRV-2): el código, y «Tipo · patente» debajo en su propio renglón.
+    expect(sheet.getByText("KA-135")).toBeTruthy()
+    expect(sheet.getByText(/RBYD-98/)).toBeTruthy()
     // Sin lectura no sigue.
     fireEvent.click(sheet.getByRole("button", { name: "Continuar" }))
     expect(await sheet.findByText("Ingresa la lectura del odómetro.")).toBeTruthy()

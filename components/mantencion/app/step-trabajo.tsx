@@ -55,6 +55,7 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
               <option value="">Elige…</option>
               {mechanics.map((mechanic) => <option key={mechanic.id} value={mechanic.id}>{mechanic.name}</option>)}
             </select>
+            {mechanics.length === 0 ? <p className="hint" style={{ margin: "6px 0 0" }}>No hay otros mecánicos con la app en estas faenas.</p> : null}
           </div>
         ) : null}
         {draft.executorKind === "externo" ? (
@@ -64,6 +65,7 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
               <option value="">Elige…</option>
               {(catalog?.workshops ?? []).map((workshop) => <option key={workshop.id} value={workshop.id}>{workshop.name}</option>)}
             </select>
+            {(catalog?.workshops ?? []).length === 0 ? <p className="hint" style={{ margin: "6px 0 0" }}>No hay talleres externos cargados.</p> : null}
           </div>
         ) : null}
         {goneExecutor ? <p className="hint" role="status">{staleMessage(goneExecutor)}</p> : null}
@@ -86,7 +88,7 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
 
       <div>
         <label className="lbl" htmlFor="trab">Trabajo realizado</label>
-        <textarea id="trab" className={errors.description ? "inp bad" : "inp"} rows={3} value={draft.description} placeholder="Qué se hizo y por qué" aria-invalid={Boolean(errors.description)}
+        <textarea id="trab" className={errors.description ? "inp bad" : "inp"} rows={3} value={draft.description} maxLength={4000} placeholder="Qué se hizo y por qué" aria-invalid={Boolean(errors.description)}
           onChange={(event) => dispatch({ type: "patch", patch: { description: event.target.value } })} />
         <FieldError message={errors.description} />
       </div>
