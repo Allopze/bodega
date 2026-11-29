@@ -21,7 +21,7 @@ const report = (over: Partial<PanelReportData> = {}): PanelReportData => ({
     includesOrders: true,
     summary: {
       total: 10, byType: { preventiva: 4, correctiva: 4, predictiva: 1, sin_clasificar: 1 }, classified: 9, correctivePercent: (4 / 9) * 100,
-      bySource: { historial: 7, ot: 3, registro: 2 }, workshopDays: { total: 15, withData: 3, withoutData: 7, inWorkshop: 1 }, laborHours: { total: 20, withData: 3, withoutData: 7 }, external: 1,
+      bySource: { historial: 7, ot: 3, registro: 2 }, workshopDays: { total: 15, withData: 3, withoutData: 7, inWorkshop: 1 }, laborHours: { total: 20, withData: 3, withoutData: 7 }, workshopDaysInPeriod: null, external: 1,
       series: [{ key: "2026-10", partial: false, preventiva: 4, correctiva: 4, predictiva: 1, sin_clasificar: 1 }],
       byWorksite: [{ key: "ws-1", name: "Biodiversa", worksiteId: "ws-1", count: 10, correctives: 4, workshopDays: 15, laborHours: 20 }],
       topCorrective: [{ vehicleId: "v-1", label: "KA-1 · AAAA-01", count: 3 }],
