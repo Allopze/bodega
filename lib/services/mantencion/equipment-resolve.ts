@@ -175,7 +175,8 @@ export async function loadEquipmentCatalogs(client: Reader): Promise<EquipmentCa
   }
 }
 
-const plateKey = (plate: string) => normalizePlate(plate) ?? normalizeCode(plate)
+/** Clave de comparación de una patente: la misma que usan la importación y el alta para decir «ya está en la flota». */
+export const plateKey = (plate: string) => normalizePlate(plate) ?? normalizeCode(plate)
 
 export function identityLabel(identity: VehicleIdentity): string {
   return identity.code ?? identity.plate

@@ -18,6 +18,13 @@ const actions = vi.hoisted(() => ({
 }))
 vi.mock("@/app/(app)/mantencion/pautas/[id]/actions", () => actions)
 vi.mock("@/lib/toast", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
+// La consulta de calce de «Nuevo equipo» (UI-EQ-1) es una acción de servidor: aquí se simula la respuesta de la flota.
+const calce = vi.hoisted(() => ({ fleetCalceAction: vi.fn() }))
+vi.mock("@/app/(app)/mantencion/equipos/actions", () => calce)
+// Radix Select (tipo y faena del formulario) necesita estas funciones, que jsdom no trae.
+Element.prototype.scrollIntoView = function scrollIntoView() {}
+Element.prototype.hasPointerCapture = () => false
+Element.prototype.releasePointerCapture = () => {}
 
 const { ScheduleMatrix } = await import("@/components/mantencion/jefatura/pautas/schedule-matrix")
 const { ScheduleBrandRules } = await import("@/components/mantencion/jefatura/pautas/schedule-brand-rules")
@@ -292,6 +299,138 @@ describe("EquipmentForm", () => {
     // Es sólo el alta: un equipo que ya existe se edita en «Editar vehículo» y «Editar mantención».
     expect(sent).not.toHaveProperty("vehicleId")
     expect(sent).not.toHaveProperty("status")
+  })
+})
+
+describe("UI-EQ-1: el aviso de calce y los campos de la flota bloqueados en «Nuevo equipo»", () => {
+  const blank = (): EquipmentFormValues => ({ ...EMPTY_EQUIPMENT_VALUES })
+  const renderCalce = () => {
+    const action = vi.fn(async () => ({ ok: false } as { ok: boolean }))
+    render(<EquipmentForm action={action} catalogs={CATALOGS} initial={blank()} submitLabel="Crear equipo" cancelHref="/mantencion/equipos" />)
+    return action
+  }
+  const match = (overrides: Partial<{ conflicts: string[]; canTransfer: boolean }> = {}) => ({
+    kind: "match" as const,
+    canTransfer: overrides.canTransfer ?? true,
+    match: {
+      vehicleId: "veh-115", code: "KA-115", plate: "BCDF-12", noPlate: false, equipmentTypeId: "t-km", typeName: "Camión",
+      worksiteId: "w1", worksiteName: "Arauco", model: "FH 460", year: 2019, conflicts: overrides.conflicts ?? [],
+    },
+  })
+  /** Escribe el código y sale del campo: es lo que dispara la consulta. */
+  async function typeCodeAndLeave(code: string) {
+    fireEvent.change(screen.getByLabelText(/^Código interno/), { target: { value: code } })
+    await act(async () => { fireEvent.blur(screen.getByLabelText(/^Código interno/)) })
+  }
+
+  it("un código que calza en todo muestra el aviso, bloquea identidad y faena con los datos de la flota, y envía esos datos", async () => {
+    calce.fleetCalceAction.mockResolvedValue(match())
+    const action = renderCalce()
+    await typeCodeAndLeave("KA-115")
+    expect(await screen.findByText("KA-115 ya está en la flota (Arauco · Camión · BCDF-12). Se incorporará a Mantención; sus datos de flota no cambian.")).toBeDefined()
+    expect((screen.getByRole("link", { name: "Trasladar equipos" }) as HTMLAnchorElement).getAttribute("href")).toBe("/flota/traslados")
+    // Identidad (código, patente, tipo, modelo y año) y faena: de sólo lectura o deshabilitadas.
+    expect((screen.getByLabelText(/^Código interno/) as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText(/^Patente/) as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText("Sin patente", { exact: true }) as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByRole("combobox", { name: /^Tipo de equipo/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole("combobox", { name: /^Faena/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByLabelText(/^Modelo/) as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText(/^Año/) as HTMLInputElement).readOnly).toBe(true)
+    // La marca es de Mantención (la lista de la pauta): sigue eligiéndose.
+    expect((screen.getByRole("combobox", { name: /^Marca/ }) as HTMLButtonElement).disabled).toBe(false)
+    // Salir de un campo ya bloqueado no vuelve a consultar la flota.
+    await act(async () => { fireEvent.blur(screen.getByLabelText(/^Código interno/)) })
+    expect(calce.fleetCalceAction).toHaveBeenCalledTimes(1)
+    // Los campos bloqueados viajan igual: el alta recibe los datos de la flota, no lo que hubiera en pantalla antes.
+    await act(async () => { fireEvent.submit(screen.getByRole("button", { name: "Crear equipo" }).closest("form")!) })
+    const data = (action.mock.calls[0] as unknown as [unknown, FormData])[1]
+    expect(Object.fromEntries([...data.entries()].filter(([, value]) => typeof value === "string"))).toMatchObject({
+      code: "KA-115", plate: "BCDF-12", equipmentTypeId: "t-km", worksiteId: "w1", model: "FH 460", year: "2019",
+    })
+  })
+
+  it("con diferencias con la flota avisa qué no calza y no bloquea nada", async () => {
+    calce.fleetCalceAction.mockResolvedValue(match({ conflicts: ["La faena de KA-115 es Arauco. Para cambiar de faena usa «Trasladar equipos»."] }))
+    renderCalce()
+    await typeCodeAndLeave("KA-115")
+    expect(await screen.findByText("KA-115 ya está en la flota (Arauco · Camión · BCDF-12), pero lo que escribiste no coincide: La faena de KA-115 es Arauco. Para cambiar de faena usa «Trasladar equipos».")).toBeDefined()
+    expect((screen.getByLabelText(/^Código interno/) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByRole("combobox", { name: /^Faena/ }) as HTMLButtonElement).disabled).toBe(false)
+    // Con diferencias no se ofrece «Usar otro código»: el aviso no bloqueó nada que haya que soltar.
+    expect(screen.queryByRole("button", { name: "Usar otro código" })).toBeNull()
+  })
+
+  it("con un vehículo fuera de las faenas de quien escribe muestra sólo el mensaje genérico y no bloquea", async () => {
+    const message = "Ese código o patente ya está en la flota de una faena que no administras: no puedes usarlo para incorporar un equipo."
+    calce.fleetCalceAction.mockResolvedValue({ kind: "outside", message })
+    renderCalce()
+    await typeCodeAndLeave("KA-120")
+    expect(await screen.findByText(message)).toBeDefined()
+    expect(screen.queryByRole("link", { name: "Trasladar equipos" })).toBeNull()
+    expect((screen.getByLabelText(/^Código interno/) as HTMLInputElement).readOnly).toBe(false)
+  })
+
+  it("un código que no está en la flota no muestra aviso", async () => {
+    calce.fleetCalceAction.mockResolvedValue({ kind: "none" })
+    renderCalce()
+    await typeCodeAndLeave("KA-999")
+    await waitFor(() => expect(calce.fleetCalceAction).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText(/ya está en la flota/)).toBeNull()
+  })
+
+  it("sin «Trasladar equipos» para quien no puede trasladar, el aviso no ofrece el enlace", async () => {
+    calce.fleetCalceAction.mockResolvedValue(match({ canTransfer: false }))
+    renderCalce()
+    await typeCodeAndLeave("KA-115")
+    expect(await screen.findByText("KA-115 ya está en la flota (Arauco · Camión · BCDF-12). Se incorporará a Mantención; sus datos de flota no cambian.")).toBeDefined()
+    expect(screen.queryByRole("link", { name: "Trasladar equipos" })).toBeNull()
+  })
+
+  /** El valor que envía el formulario en un campo oculto (las listas cerradas se muestran como botones). */
+  const hiddenValue = (container: HTMLElement, name: string) => container.querySelector<HTMLInputElement>(`input[type="hidden"][name="${name}"]`)?.value
+  async function pick(control: HTMLElement, option: string) {
+    fireEvent.click(control)
+    await act(async () => { fireEvent.click(await screen.findByRole("option", { name: option })) })
+  }
+
+  it("el aviso de calce limpio ofrece «Usar otro código»: lo quita, deja la identidad editable y lleva el foco al código", async () => {
+    calce.fleetCalceAction.mockResolvedValue(match())
+    renderCalce()
+    await typeCodeAndLeave("KA-115")
+    await screen.findByText("KA-115 ya está en la flota (Arauco · Camión · BCDF-12). Se incorporará a Mantención; sus datos de flota no cambian.")
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Usar otro código" })) })
+    expect(screen.queryByText(/ya está en la flota/)).toBeNull()
+    expect((screen.getByLabelText(/^Código interno/) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/^Patente/) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText("Sin patente", { exact: true }) as HTMLInputElement).disabled).toBe(false)
+    expect((screen.getByRole("combobox", { name: /^Tipo de equipo/ }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole("combobox", { name: /^Faena/ }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByLabelText(/^Modelo/) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/^Año/) as HTMLInputElement).readOnly).toBe(false)
+    expect(document.activeElement).toBe(screen.getByLabelText(/^Código interno/))
+  })
+
+  it("lo escrito antes del calce no se reemplaza, lo vacío lo completa la flota, y «Usar otro código» devuelve lo completado a vacío", async () => {
+    calce.fleetCalceAction.mockResolvedValue(match())
+    const { container } = render(<EquipmentForm action={vi.fn(async () => ({ ok: false } as { ok: boolean }))} catalogs={CATALOGS} initial={blank()} submitLabel="Crear equipo" cancelHref="/mantencion/equipos" />)
+    await pick(screen.getByRole("combobox", { name: /^Tipo de equipo/ }), "Camión")
+    fireEvent.change(screen.getByLabelText(/^Modelo/), { target: { value: "fh460" } })
+    await typeCodeAndLeave("KA-115")
+    await screen.findByText("KA-115 ya está en la flota (Arauco · Camión · BCDF-12). Se incorporará a Mantención; sus datos de flota no cambian.")
+    // Lo vacío se completó con lo de la flota; el tipo y el modelo que escribió la persona se quedaron como los escribió.
+    expect(hiddenValue(container, "equipmentTypeId")).toBe("t-km")
+    expect(hiddenValue(container, "worksiteId")).toBe("w1")
+    expect((screen.getByLabelText(/^Modelo/) as HTMLInputElement).value).toBe("fh460")
+    expect((screen.getByLabelText(/^Año/) as HTMLInputElement).value).toBe("2019")
+    expect((screen.getByLabelText(/^Patente/) as HTMLInputElement).value).toBe("BCDF-12")
+    // «Usar otro código» devuelve a vacío lo que la flota completó, y deja lo que escribió la persona.
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Usar otro código" })) })
+    expect(hiddenValue(container, "equipmentTypeId")).toBe("t-km")
+    expect(hiddenValue(container, "worksiteId")).toBe("")
+    expect((screen.getByLabelText(/^Modelo/) as HTMLInputElement).value).toBe("fh460")
+    expect((screen.getByLabelText(/^Año/) as HTMLInputElement).value).toBe("")
+    expect((screen.getByLabelText(/^Patente/) as HTMLInputElement).value).toBe("")
   })
 })
 

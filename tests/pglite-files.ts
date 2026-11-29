@@ -773,4 +773,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/co-l6-auditoria-atomica-pglite.test.ts",
   "lib/__tests__/co-l6-panel-costo-estadia-pglite.test.ts",
   "lib/__tests__/mantencion-pautas-alcance-pglite.test.ts",
+  // UI-EQ-1 (P0a): «Nuevo equipo» sobre un vehículo de la flota rechaza lo que no calza y no toca la identidad de la flota.
+  "lib/__tests__/mantencion-equipo-nuevo-en-flota-pglite.test.ts",
 ]

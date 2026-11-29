@@ -4,10 +4,15 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { VehiclePurchaseRecord } from "@/lib/services/vehicle-purchase-history"
 import type { EquipmentDetailData } from "./equipment-detail-types"
 
+// Los parámetros de la URL y el router se guardan aparte: los casos de «incorporado» los cambian antes de pintar.
+const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn() }))
 vi.mock("next/navigation", () => ({
   usePathname: () => "/mantencion/equipos/veh-1",
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ replace: nav.replace, push: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => nav.params,
 }))
+const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock("@/lib/toast", () => ({ toast: toastMock }))
 // La cabecera vive en el contexto del shell; acá sólo importa el contenido de la ficha.
 vi.mock("@/components/ui/page-header", () => ({
   PageHeader: ({ title, actions }: { title: string; actions?: React.ReactNode }) => <header><h1>{title}</h1>{actions}</header>,
@@ -49,6 +54,28 @@ const view = (overrides: Partial<EquipmentDetailData> = {}) => (
 )
 
 afterEach(cleanup)
+
+describe("UI-EQ-1: la ficha avisa cuando el alta incorporó un vehículo que ya estaba en la flota", () => {
+  afterEach(() => {
+    nav.params = new URLSearchParams()
+    nav.replace.mockClear()
+    toastMock.success.mockClear()
+  })
+
+  it("con ?incorporado=1 avisa una vez con el código y limpia la URL", () => {
+    nav.params = new URLSearchParams("incorporado=1")
+    render(view())
+    expect(toastMock.success).toHaveBeenCalledTimes(1)
+    expect(toastMock.success).toHaveBeenCalledWith("KA-107 ya estaba en la flota: se incorporó a Mantención.")
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/equipos/veh-1", { scroll: false })
+  })
+
+  it("sin el parámetro no avisa de incorporación", () => {
+    render(view())
+    expect(toastMock.success).not.toHaveBeenCalled()
+    expect(nav.replace).not.toHaveBeenCalled()
+  })
+})
 
 describe("ficha del equipo: «Repuestos y servicios comprados»", () => {
   it("sin la capacidad de ver compras (purchases null) la tarjeta no se dibuja", () => {

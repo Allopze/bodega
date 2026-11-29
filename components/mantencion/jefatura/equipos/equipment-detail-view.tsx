@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { usePathname, useRouter } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { PencilSimple } from "@phosphor-icons/react"
 import { VehiclePurchasesCard } from "@/components/fleet/vehicle-purchases-card"
 import { Button } from "@/components/ui/button"
@@ -20,6 +20,25 @@ import { EquipmentLifeSection } from "./equipment-life-section"
 import { EquipmentPartsCard } from "./equipment-parts-card"
 import { EquipmentPlanCard, EquipmentStatusCard } from "./equipment-read-sections"
 import type { EquipmentDetailData, EquipmentEditData } from "./equipment-detail-types"
+
+/**
+ * Tras incorporar un vehículo que ya estaba en la flota, el alta redirige aquí con `?incorporado=1` (UI-EQ-1): se avisa una
+ * vez y se limpia la URL. Va en su propio límite de Suspense porque `useSearchParams` lo exige, y no pinta nada.
+ */
+function IncorporationNotice({ code }: { code: string }) {
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
+  const incorporated = searchParams.get("incorporado") === "1"
+  const announcedRef = React.useRef(false)
+  React.useEffect(() => {
+    if (!incorporated || announcedRef.current) return
+    announcedRef.current = true
+    toast.success(`${code} ya estaba en la flota: se incorporó a Mantención.`)
+    router.replace(pathname, { scroll: false })
+  }, [incorporated, code, pathname, router])
+  return null
+}
 
 /**
  * Pestaña «Mantención» de la ficha única del vehículo (§10; ficha única desde la crítica
@@ -94,6 +113,9 @@ export function EquipmentDetailView({
 
   return (
     <PageContainer width="workbench">
+      <React.Suspense fallback={null}>
+        <IncorporationNotice code={data.code} />
+      </React.Suspense>
       <PageHeader
         title={header.title}
         description={header.description}

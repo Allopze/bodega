@@ -16,11 +16,12 @@ import {
   EQUIPMENT_FIELD_LABELS, diffEquipmentFields, summarizeChanges, writeEquipmentHistory, type EquipmentFields, type MantActor,
 } from "./equipment-history"
 import {
-  NEW_WORKSITE, equipmentFailure, loadEquipmentCurrent, loadScheduleCatalog, resolveEquipment, resolveEquipmentPlan, resolvePriorPreventive,
+  NEW_WORKSITE, equipmentFailure, loadEquipmentCurrent, loadScheduleCatalog, plateKey, resolveEquipment, resolveEquipmentPlan, resolvePriorPreventive,
   type EquipmentCurrent, type EquipmentInput, type EquipmentPlanInput, type EquipmentResult, type FieldErrors, type ResolvedEquipment,
   type VehicleIdentity,
 } from "./equipment-resolve"
 import { unitName } from "@/lib/mantencion/format"
+import { nameKey, normalizeCode, resolvePlate } from "@/lib/mantencion/normalize"
 import { maintenanceUnitOfMeter } from "@/lib/mantencion/padron-identity"
 import { getCurrentScheduleSnapshots } from "./schedule-versions"
 import { todayInChile } from "@/lib/utils"
@@ -55,6 +56,18 @@ export const INCORPORATION_ARRIVED_TODAY = "El equipo llegó a su faena actual h
 
 /** El traslado de una incorporación fue rechazado: aborta la transacción y se informa como error de la faena. */
 class IncorporationTransferRejected extends Error {}
+
+/**
+ * «Nuevo equipo» sobre un vehículo de la flota cuyos datos no calzan (UI-EQ-1): no se escribe nada y no se traslada.
+ * Lleva un error por campo para que el formulario lo marque donde corresponde.
+ */
+class FleetCalceRejected extends Error {
+  readonly fieldErrors: FieldErrors
+  constructor(fieldErrors: FieldErrors, message: string) {
+    super(message)
+    this.fieldErrors = fieldErrors
+  }
+}
 
 /** PK del perfil: el vehículo ya entró a la mantención (dos «incorporar» a la vez). */
 const PROFILE_PK = "mant_equipment_profiles_pkey"
@@ -120,6 +133,7 @@ export async function applyCreate(
   options: { transfersEnabled?: boolean } = {},
 ): Promise<{ vehicleId: string; incorporated: boolean }> {
   if (!resolved.worksite.id) throw new Error("La faena del equipo no se resolvió.")
+  const worksiteId = resolved.worksite.id
   const now = new Date().toISOString()
   const vehicleId = incorporate?.id ?? nanoid()
   const sharedValues = {
@@ -133,25 +147,52 @@ export async function applyCreate(
     worksiteId: resolved.worksite.id,
   }
   let before: EquipmentFields | null = null
+  // Lo que la flota guarda del vehículo que se incorpora: el historial y la auditoría lo dicen así (UI-EQ-1).
+  let fields: EquipmentFields = resolved.fields
   if (incorporate) {
+    // FOR SHARE, sin escribir: un traslado toma FOR UPDATE sobre la flota, así que espera a que confirme esta alta. El
+    // historial y la auditoría de esta transacción dicen la faena que se leyó aquí, no la que un traslado deja a mitad.
     const [row] = await tx
       .select({
         code: fuelVehicles.code, plate: fuelVehicles.plate, brand: fuelVehicles.brand, model: fuelVehicles.model,
         year: fuelVehicles.year, typeName: fuelEquipmentTypes.name, worksiteName: worksites.name, worksiteId: fuelVehicles.worksiteId,
+        equipmentTypeId: fuelVehicles.equipmentTypeId,
       })
       .from(fuelVehicles)
       .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
       .innerJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
       .where(eq(fuelVehicles.id, vehicleId))
       .limit(1)
+      .for("share", { of: fuelVehicles })
     if (row) {
       before = {
         code: row.code ?? "", plate: row.plate, noPlate: false, type: row.typeName, unit: null, brand: row.brand ?? "",
         model: row.model, year: row.year, worksite: row.worksiteName, schedule: null, initialReading: null, initialReadingDate: null,
       }
     }
-    // Incorporar a otra faena es un traslado: la faena del equipo sólo cambia por esa puerta.
-    if (row && row.worksiteId !== resolved.worksite.id) {
+    if (origin === "create") {
+      // UI-EQ-1: «Nuevo equipo» no pisa la flota. Código, patente, tipo y faena tienen que coincidir con los de la flota:
+      // si no, se rechaza sin escribir nada y sin trasladar (la faena sólo cambia con `transferVehiclesTx`, desde
+      // «Trasladar equipos»). Modelo y año son de la flota y el alta no los escribe.
+      if (!row) throw new Error("El vehículo de la flota ya no existe: recarga la página.")
+      const conflicts = fleetCalceConflicts(
+        { code: resolved.code, plate: resolved.plate, equipmentTypeId: resolved.type.id, worksiteId, model: resolved.model ?? "", year: resolved.year },
+        {
+          code: row.code, plate: row.plate, equipmentTypeId: row.equipmentTypeId, typeName: row.typeName,
+          worksiteId: row.worksiteId, worksiteName: row.worksiteName, model: row.model, year: row.year,
+        },
+      )
+      if (Object.keys(conflicts).length > 0) {
+        throw new FleetCalceRejected(conflicts, `${row.code ?? row.plate} ya está en la flota con otros datos: no se incorporó ni se cambió nada.`)
+      }
+      fields = {
+        ...resolved.fields, code: row.code ?? resolved.fields.code, plate: row.plate, type: row.typeName, worksite: row.worksiteName,
+        model: row.model, year: row.year,
+      }
+    }
+    // Tramo de traslado: «create» ya no lo alcanza (una faena distinta se rechaza antes, en `FleetCalceRejected`). Lo siguen
+    // usando «import» y «fleet». No se borra en este paquete.
+    if (origin !== "create" && row && row.worksiteId !== worksiteId) {
       if (!options.transfersEnabled) throw new IncorporationTransferRejected(INCORPORATION_TRANSFERS_DISABLED)
       // Mover el equipo de faena es un traslado: sin `flota:transfer` no se hace, aunque quien incorpora administre Mantención (FLO-1).
       if (!actor.permissions?.includes(TRANSFER_PERMISSION)) throw new IncorporationTransferRejected(USE_TRANSFER_MESSAGE)
@@ -176,11 +217,14 @@ export async function applyCreate(
         )
       }
     }
-    // «Incorporar desde la flota» sólo crea la ficha: el texto libre de marca de la flota se conserva.
-    // La faena no se escribe aquí: si cambia, ya la movió el traslado.
-    const { worksiteId: _worksiteId, ...sharedWithoutWorksite } = sharedValues
-    const { brand: _fleetBrand, ...fleetSafe } = sharedWithoutWorksite
-    await tx.update(fuelVehicles).set({ ...(origin === "fleet" ? fleetSafe : sharedWithoutWorksite), updatedAt: now }).where(eq(fuelVehicles.id, vehicleId))
+    // «Nuevo equipo» sobre un vehículo que calza no escribe la flota (UI-EQ-1).
+    if (origin !== "create") {
+      // «Incorporar desde la flota» sólo crea la ficha: el texto libre de marca de la flota se conserva.
+      // La faena no se escribe aquí: si cambia, ya la movió el traslado.
+      const { worksiteId: _worksiteId, ...sharedWithoutWorksite } = sharedValues
+      const { brand: _fleetBrand, ...fleetSafe } = sharedWithoutWorksite
+      await tx.update(fuelVehicles).set({ ...(origin === "fleet" ? fleetSafe : sharedWithoutWorksite), updatedAt: now }).where(eq(fuelVehicles.id, vehicleId))
+    }
   } else {
     // `meterType` y `performanceUnit` sólo se siembran en el alta: son editables por vehículo.
     await tx.insert(fuelVehicles).values({
@@ -201,7 +245,10 @@ export async function applyCreate(
     noPlate: resolved.noPlate,
     updatedBy: actor.userId,
   })
-  const changes = before ? diffEquipmentFields(before, resolved.fields) : {}
+  // «Nuevo equipo» no escribe la marca de texto de la flota: la del formulario va al perfil de Mantención. Por eso la marca de
+  // la flota no es referencia del diff; si lo fuera, el historial diría «Marca: VOLVO → Scania» aunque la flota no cambió.
+  const reference = before && origin === "create" ? { ...before, brand: fields.brand } : before
+  const changes = reference ? diffEquipmentFields(reference, fields) : {}
   const summary = origin === "import"
     ? (incorporate ? "Incorporado a la mantención desde la planilla de importación" : "Creado desde la planilla de importación")
     : origin === "fleet" ? "Incorporado a la mantención desde la flota"
@@ -220,7 +267,7 @@ export async function applyCreate(
     entityType: "mant_equipment",
     entityId: vehicleId,
     entityCode: resolved.code,
-    newState: { ...auditState(resolved.fields), incorporated: !!incorporate, origin },
+    newState: { ...auditState(fields), incorporated: !!incorporate, origin },
     worksiteId: resolved.worksite.id,
   }, tx)
   return { vehicleId, incorporated: !!incorporate }
@@ -250,10 +297,159 @@ export async function createEquipment(
       return { ok: true as const, data, message: data.incorporated ? "El vehículo ya estaba en la flota: se incorporó a la mantención." : "Equipo creado." }
     })
   } catch (error) {
+    if (error instanceof FleetCalceRejected) return equipmentFailure(error.fieldErrors, error.message)
     if (error instanceof IncorporationTransferRejected) return equipmentFailure({ worksiteId: error.message })
     const mapped = uniqueFailure(error, input.code)
     if (mapped) return mapped
     throw error
+  }
+}
+
+/** Lo que la flota guarda de un vehículo que calza con lo que escribe «Nuevo equipo». */
+export interface FleetCalceFacts {
+  code: string | null
+  plate: string
+  equipmentTypeId: string
+  typeName: string
+  worksiteId: string
+  worksiteName: string
+  model: string | null
+  year: number | null
+}
+
+/** Modelo para comparar: sin tildes, en minúsculas y sin espacios («FH 460» = «fh460»). */
+const modelKey = (value: string) => nameKey(value).replace(/\s+/g, "")
+
+/**
+ * Diferencias entre lo que escribe «Nuevo equipo» y la flota, para un vehículo que calza por código o patente (UI-EQ-1).
+ * Mismo criterio que la importación (`fleetConflicts`): código, patente, tipo y faena son de la flota compartida y el alta
+ * no los cambia. El modelo y el año también son de la flota: el alta no los escribe, así que un valor escrito que no calza
+ * se rechaza con su motivo y no se pierde en silencio. Un campo vacío no es una diferencia. Devuelve un mensaje por campo;
+ * vacío = calza.
+ */
+export function fleetCalceConflicts(
+  typed: { code: string; plate: string; equipmentTypeId: string; worksiteId: string; model: string; year: number | null },
+  fleet: FleetCalceFacts,
+): FieldErrors {
+  const errors: FieldErrors = {}
+  const label = fleet.code ?? fleet.plate
+  if (typed.code && normalizeCode(fleet.code ?? "") !== typed.code) {
+    errors.code = fleet.code
+      ? `La patente ${fleet.plate} es del equipo ${fleet.code} en la flota: usa ese código.`
+      : `La patente ${fleet.plate} es de un vehículo de la flota sin código: asígnale su código en Vehículos.`
+  }
+  if (typed.plate && plateKey(typed.plate) !== plateKey(fleet.plate)) {
+    errors.plate = `La patente de ${label} es ${fleet.plate} en la flota: no se cambia desde aquí. Corrígela en Vehículos.`
+  }
+  if (typed.equipmentTypeId && typed.equipmentTypeId !== fleet.equipmentTypeId) {
+    errors.equipmentTypeId = `${label} es «${fleet.typeName}» en la flota: el tipo no se cambia desde aquí. Cámbialo en Vehículos.`
+  }
+  if (typed.worksiteId && typed.worksiteId !== fleet.worksiteId) {
+    errors.worksiteId = `La faena de ${label} es ${fleet.worksiteName}. ${USE_TRANSFER_MESSAGE}`
+  }
+  if (typed.model.trim() && modelKey(typed.model) !== modelKey(fleet.model ?? "")) {
+    errors.model = fleet.model
+      ? `El modelo de ${label} en la flota es ${fleet.model}: no se cambia desde aquí. Corrígelo en Vehículos.`
+      : `La flota no tiene modelo para ${label}: no se completa desde aquí. Complétalo en Vehículos.`
+  }
+  if (typed.year !== null && typed.year !== fleet.year) {
+    errors.year = fleet.year !== null
+      ? `El año de ${label} en la flota es ${fleet.year}: no se cambia desde aquí. Corrígelo en Vehículos.`
+      : `La flota no tiene año para ${label}: no se completa desde aquí. Complétalo en Vehículos.`
+  }
+  return errors
+}
+
+/** Un equipo de la flota que «Nuevo equipo» puede incorporar, tal como lo muestra el formulario (UI-EQ-1). */
+export interface FleetCalceMatch {
+  vehicleId: string
+  code: string | null
+  plate: string
+  /** La flota lo tiene «Sin patente»: su patente es el código. */
+  noPlate: boolean
+  equipmentTypeId: string
+  typeName: string
+  worksiteId: string
+  worksiteName: string
+  model: string | null
+  year: number | null
+  /** Diferencias con lo escrito. Vacío = calza: el formulario bloquea la identidad y la faena. */
+  conflicts: string[]
+}
+
+/** Lo que dice la flota de un código o una patente que escribe «Nuevo equipo». Sólo lectura. */
+export type FleetCalceLookup =
+  | { kind: "none" }
+  | { kind: "outside"; message: string }
+  | { kind: "match"; match: FleetCalceMatch; canTransfer: boolean }
+
+/**
+ * Mensaje genérico para un vehículo fuera de las faenas de quien consulta: no dice ni su código, ni su patente, ni su faena
+ * ni su tipo. Confirma sólo que el código o la patente ya están en uso, lo mismo que el rechazo del alta.
+ */
+export const FLEET_CALCE_OUTSIDE = "Ese código o patente ya está en la flota de una faena que no administras: no puedes usarlo para incorporar un equipo."
+
+async function loadFleetCalceRows(client: Pick<Tx, "select">) {
+  const rows = await client
+    .select({
+      id: fuelVehicles.id, code: fuelVehicles.code, plate: fuelVehicles.plate, isActive: fuelVehicles.isActive,
+      equipmentTypeId: fuelVehicles.equipmentTypeId, typeName: fuelEquipmentTypes.name, typeActive: fuelEquipmentTypes.isActive,
+      worksiteId: fuelVehicles.worksiteId, worksiteName: worksites.name, worksiteActive: worksites.isActive,
+      model: fuelVehicles.model, year: fuelVehicles.year, profile: mantEquipmentProfiles.vehicleId,
+    })
+    .from(fuelVehicles)
+    .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
+    .innerJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
+    .leftJoin(mantEquipmentProfiles, eq(mantEquipmentProfiles.vehicleId, fuelVehicles.id))
+  return rows.map((row) => ({ ...row, hasProfile: row.profile !== null }))
+}
+
+/**
+ * Consulta de calce de «Nuevo equipo»: ¿el código o la patente que se escribe ya están en la flota? Usa el mismo criterio
+ * que el alta (`resolveEquipment`: primero el código, si no la patente) y no escribe nada. Un vehículo fuera de las faenas
+ * de quien consulta da sólo el mensaje genérico. Con perfil o dado de baja no hay incorporación: no se muestra aviso y el
+ * alta explica el motivo al enviar.
+ */
+export async function lookupFleetCalce(
+  actor: EquipmentActor,
+  input: { code: string; plate: string; noPlate: boolean; equipmentTypeId: string; worksiteId: string; model: string; year: number | null },
+): Promise<FleetCalceLookup> {
+  const code = normalizeCode(input.code)
+  if (!code) return { kind: "none" }
+  const plateResult = resolvePlate(input.plate, code, input.noPlate)
+  const plate = plateResult.ok ? plateResult.plate : ""
+  const fleet = await loadFleetCalceRows(db)
+  const codeHits = fleet.filter((row) => row.code !== null && normalizeCode(row.code) === code)
+  const plateHits = plate ? fleet.filter((row) => plateKey(row.plate) === plate) : []
+  const candidate = codeHits[0] ?? plateHits[0]
+  if (!candidate) return { kind: "none" }
+  if (!isWorksiteInScope(actorEquipmentScope(actor), candidate.worksiteId)) return { kind: "outside", message: FLEET_CALCE_OUTSIDE }
+  if (candidate.hasProfile || !candidate.isActive) return { kind: "none" }
+  const conflicts = Object.values(fleetCalceConflicts(
+    { code, plate, equipmentTypeId: input.equipmentTypeId, worksiteId: input.worksiteId, model: input.model, year: input.year },
+    candidate,
+  ))
+  // Un tipo o una faena inactivos no se pueden elegir en el formulario: el aviso lo dice aquí, en vez de bloquear campos
+  // que después el alta rechazaría sin explicarlo.
+  if (!candidate.typeActive) conflicts.push(`El tipo «${candidate.typeName}» está inactivo: no se puede incorporar el equipo hasta reactivarlo.`)
+  if (!candidate.worksiteActive) conflicts.push(`La faena ${candidate.worksiteName} está inactiva: no se puede incorporar el equipo hasta reactivarla.`)
+  const canTransfer = (actor.permissions ?? []).includes(TRANSFER_PERMISSION) && await isRouteOperational("/flota/traslados")
+  return {
+    kind: "match",
+    canTransfer,
+    match: {
+      vehicleId: candidate.id,
+      code: candidate.code,
+      plate: candidate.plate,
+      noPlate: candidate.code !== null && normalizeCode(candidate.plate) === normalizeCode(candidate.code),
+      equipmentTypeId: candidate.equipmentTypeId,
+      typeName: candidate.typeName,
+      worksiteId: candidate.worksiteId,
+      worksiteName: candidate.worksiteName,
+      model: candidate.model?.trim() || null,
+      year: candidate.year,
+      conflicts,
+    },
   }
 }
 
