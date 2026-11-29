@@ -30,7 +30,8 @@ describe("PanelTabs", () => {
         }}
       />,
     )
-    const carried = "unidad=h&desde=2026-01-01&hasta=2026-10-31&faena=ws-1"
+    // El equipo viaja entre pestañas (UI-PAN-12); frecuencia, página, x_*, estado y ficha no.
+    const carried = "unidad=h&desde=2026-01-01&hasta=2026-10-31&faena=ws-1&equipo=v-1"
     expect(hrefOf("Hoy")).toBe(`/mantencion/panel?${carried}`)
     expect(hrefOf("Planificación")).toBe(`/mantencion/panel?pestana=planificacion&${carried}`)
     expect(hrefOf("Correctivo")).toBe(`/mantencion/panel?pestana=correctivo&${carried}`)

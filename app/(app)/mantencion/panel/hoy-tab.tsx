@@ -1,13 +1,11 @@
 import type { Session } from "next-auth"
-import { BoardHeaderActions } from "@/components/dashboard/board-scope"
 import { Callout } from "@/components/ui/callout"
 import { DegradedDataBanner } from "@/components/ui/degraded-data-banner"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
-import { PeriodControl } from "@/components/ui/period-control"
 import { can } from "@/lib/auth/can"
 import { PARTS_NOTES_VIEW_PERMISSIONS } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-format"
-import { chartWindowCaption, DEFAULT_RANGE_LABEL, defaultIndicatorRange, indicatorPeriodLabel, resolveIndicatorPeriod } from "@/lib/indicators/period"
+import { chartWindowCaption, DEFAULT_RANGE_LABEL, indicatorPeriodLabel, resolveIndicatorPeriod } from "@/lib/indicators/period"
 import { logger } from "@/lib/logger"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
@@ -24,7 +22,6 @@ import {
 import {
   loadFindingsWithoutWork,
   loadMaintenanceWork,
-  loadPanelEquipment,
   loadScheduleCompliance,
   resolvePanelEquipment,
   summarizeMaintenanceWork,
@@ -34,10 +31,15 @@ import { listPartsNotes } from "@/lib/services/mantencion/parts-notes/query"
 import { loadReporteEquipos } from "@/lib/services/mantencion/reporte-equipos"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { hasNoEquipmentInScope, PanelEmptyState } from "@/components/mantencion/jefatura/panel/panel-empty"
-import { PanelEquipmentFilter } from "@/components/mantencion/jefatura/panel/panel-equipment-filter"
 import { PanelExcelButton, PanelPdfLink } from "@/components/mantencion/jefatura/panel/panel-export"
 import { PanelToday } from "@/components/mantencion/jefatura/panel/panel-today"
 import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
+import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
+import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
+import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
+import { parseLookerFilters } from "@/lib/services/mantencion/looker/filters"
+import { loadLookerOptions } from "@/lib/services/mantencion/looker/resolve"
+import type { LookerFilters, LookerOptions, ResolvedCrossFilters } from "@/lib/services/mantencion/looker/types"
 import { countUnassignedWorkOrders } from "@/lib/services/mantencion/work-orders/query"
 import { PautasSection, WorkOrdersSection } from "./indicators-sections"
 import { ReporteEquiposSection } from "./reporte-equipos-section"
@@ -57,24 +59,38 @@ function first(value: string | string[] | undefined): string | undefined {
  * Se devuelve el árbol directamente (no un componente) para que las pruebas del Panel sigan
  * viendo las secciones que la página monta, sin un nivel extra que las oculte.
  */
+/** Sin contexto cruzado: «Hoy» no tiene gráficos de clic que filtren la barra. */
+const NO_CROSS: ResolvedCrossFilters = {}
+
 export async function renderHoyTab(session: Session, params: SearchParams) {
   const viewer = viewerFromSession(session)
   const today = todayInChile()
   const period = resolveIndicatorPeriod({ desde: params.desde, hasta: params.hasta }, today)
   const worksites = await loadPanelWorksites(viewer)
-  // Una faena fuera del alcance (o inventada en la URL) se ignora: se mira todo lo visible.
-  const requested = first(params.faena)
-  const worksite = requested ? worksites.find((item) => item.id === requested) : undefined
+  // La barra es la de las cuatro pestañas (UI-PAN-12). «Hoy» lee una sola faena y un solo equipo: la primera de la
+  // lista que se ve (el Panel avisa si hay más). Sin frecuencia: «Hoy» no la usa, así que ni la barra ni los chips la muestran.
+  const barFilters: LookerFilters = { ...parseLookerFilters(params, today), frequencies: [] }
+  // Una faena fuera del alcance (o inventada en la URL) se ignora: se mira la siguiente elegida o todo lo visible.
+  const worksite = barFilters.worksiteIds
+    .map((id) => worksites.find((item) => item.id === id))
+    .find((item) => item !== undefined)
   const worksiteId = worksite?.id ?? null
   // El equipo de la URL vale sólo dentro del alcance (y de la faena elegida); uno ajeno o inventado se ignora.
-  const equipment = await resolvePanelEquipment(viewer, worksiteId ?? undefined, first(params.equipo)).catch((error: unknown) => {
+  const equipment = await resolvePanelEquipment(viewer, worksiteId ?? undefined, barFilters.equipmentIds[0]).catch((error: unknown) => {
     logger.error("[indicadores-mantencion] equipo elegido falló", error)
     return null
   })
-  const equipmentOptions = await loadPanelEquipment(viewer, worksiteId ?? undefined).catch((error: unknown) => {
-    logger.error("[indicadores-mantencion] opciones de equipo fallaron", error)
-    return []
+  // Las mismas opciones que las otras pestañas: la barra es una sola. Si fallan, la barra queda sin opciones pero «Hoy» carga.
+  const lookerOptions: LookerOptions = await loadLookerOptions(viewer).catch((error: unknown) => {
+    logger.error("[indicadores-mantencion] opciones de la barra fallaron", error)
+    return { worksites, equipment: [], frequencies: [] }
   })
+  const worksiteNotice = barFilters.worksiteIds.length > 1 && worksite
+    ? `Hoy mira una sola faena: ${worksite.name}. Para mirar otra, deja solo esa en Faena.`
+    : null
+  const equipmentNotice = barFilters.equipmentIds.length > 1 && equipment
+    ? `Hoy mira un solo equipo: ${equipment.label}. Para mirar otro, deja solo ese en Equipo.`
+    : null
 
   const canViewOrders = can(session, "mant:ot:view_worksite") || can(session, "mant:ot:view_all")
   const canExport = can(session, "mant:export")
@@ -188,65 +204,68 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
           { label: "Mantención" },
           { label: "Panel" },
         ]} />}
-        // Esqueleto común de los tableros: faena y período primero, después las exportaciones: «Exportar Excel»
-        // (las tablas «Ver datos» de la pantalla, una hoja por gráfico, más la hoja «Trabajos») y «Exportar PDF»
-        // (el informe del Panel), ambas con este período y esta faena.
-        actions={
-          <BoardHeaderActions
-            worksites={worksites}
-            worksiteId={worksiteId}
-            allLabel={allLabel}
-            period={<PeriodControl mode="range" from={period.requested.from} to={period.requested.to} defaultRange={{ ...defaultIndicatorRange(today), label: DEFAULT_RANGE_LABEL }} />}
-          >
-            {canExport ? (
-              <>
-                <PanelExcelButton title="Panel de mantención" range={{ from: period.from, to: period.to }} scope={exportScope} faena={worksiteId} equipo={equipment?.id ?? null} />
-                <PanelPdfLink from={period.from} to={period.to} faena={worksiteId} equipo={equipment?.id ?? null} />
-              </>
-            ) : null}
-          </BoardHeaderActions>
-        }
+        // Las exportaciones con este período y esta faena. Los filtros (faena, período y equipo) van en la barra
+        // debajo de las pestañas, igual que en Planificación, Correctivo y Preventivo (UI-PAN-12).
+        actions={canExport ? (
+          <>
+            <PanelExcelButton title="Panel de mantención" range={{ from: period.from, to: period.to }} scope={exportScope} faena={worksiteId} equipo={equipment?.id ?? null} />
+            <PanelPdfLink from={period.from} to={period.to} faena={worksiteId} equipo={equipment?.id ?? null} />
+          </>
+        ) : undefined}
       />
 
       {/* Sin este menú, desde «Hoy» no se llega a Planificación, Correctivo ni Preventivo sin escribir la URL. */}
       <PanelTabs active="hoy" params={params} />
 
-      {period.invalid && (
-        <Callout tone="warning" className="mb-4">El rango de fechas de la dirección no es válido: se muestra {DEFAULT_RANGE_LABEL}.</Callout>
-      )}
-      <DegradedDataBanner degraded={degraded} total={tracked} />
+      <LookerNavigationProvider>
+        <LookerFilterBar
+          filters={barFilters}
+          options={lookerOptions}
+          cross={NO_CROSS}
+          chips={filterChips(barFilters, lookerOptions, NO_CROSS)}
+          worksiteAllLabel={allLabel}
+        />
 
-      {noEquipment ? (
-        // Sin equipos ni registros en el alcance hay una sola causa y un solo aviso con su salida,
-        // en vez de una franja en cero y secciones vacías. Otra faena del selector puede tener equipos.
-        <PanelEmptyState canManage={can(session, "mant:equipment:manage")} />
-      ) : (
-        <>
-          <PanelEquipmentFilter options={equipmentOptions.map((item) => ({ id: item.id, label: item.label }))} value={equipment?.id ?? null} />
-          {byFleet && (
-            <PanelToday
-              unassignedOrders={unassignedOrders}
-              inWorkshop={pautas?.inWorkshop ?? null}
-              inWorkshopByOrder={pautas?.inWorkshopByOrder ?? null}
-              pendingReview={pendingReview}
-              pendingPartsNotes={pendingPartsNotes}
-              worksiteId={worksiteId}
-            />
+        {period.invalid && (
+          <Callout tone="warning" className="mb-4">El rango de fechas de la dirección no es válido: se muestra {DEFAULT_RANGE_LABEL}.</Callout>
+        )}
+        {worksiteNotice && <Callout tone="info" className="mb-4">{worksiteNotice}</Callout>}
+        {equipmentNotice && <Callout tone="info" className="mb-4">{equipmentNotice}</Callout>}
+        <DegradedDataBanner degraded={degraded} total={tracked} />
+
+        <LookerRegion>
+          {noEquipment ? (
+            // Sin equipos ni registros en el alcance hay una sola causa y un solo aviso con su salida,
+            // en vez de una franja en cero y secciones vacías. Otra faena del selector puede tener equipos.
+            <PanelEmptyState canManage={can(session, "mant:equipment:manage")} />
+          ) : (
+            <>
+              {byFleet && (
+                <PanelToday
+                  unassignedOrders={unassignedOrders}
+                  inWorkshop={pautas?.inWorkshop ?? null}
+                  inWorkshopByOrder={pautas?.inWorkshopByOrder ?? null}
+                  pendingReview={pendingReview}
+                  pendingPartsNotes={pendingPartsNotes}
+                  worksiteId={worksiteId}
+                />
+              )}
+              {equipment && (
+                <Callout tone="info" className="mb-4">
+                  Con {equipment.label} elegido, el Panel muestra sólo lo que se mide por equipo. Para ver los registros firmados, los reportes de turno y «Hoy», quita el equipo.
+                </Callout>
+              )}
+              <div className="space-y-8">
+                {canViewOrders && <WorkOrdersSection {...common} series={series} stats={stats} byStatus={byStatus} />}
+                <MaintenanceWorkSection {...trinorma} summary={work?.summary ?? null} includesOrders={work?.includesOrders ?? canViewOrders} />
+                {byFleet && <PautasSection {...common} pautas={pautas} records={records} outOfService={outOfService} ranking={ranking} showRanking={canViewOrders} />}
+                <FormsIndicatorsSection {...trinorma} compliance={compliance} findings={findings} />
+                {byFleet && <ReporteEquiposSection {...common} data={reporteEquipos} canViewInspections={can(session, "prevention:inspections:view")} />}
+              </div>
+            </>
           )}
-          {equipment && (
-            <Callout tone="info" className="mb-4">
-              Con {equipment.label} elegido, el Panel muestra sólo lo que se mide por equipo. Para ver los registros firmados, los reportes de turno y «Hoy», quita el equipo.
-            </Callout>
-          )}
-          <div className="space-y-8">
-            {canViewOrders && <WorkOrdersSection {...common} series={series} stats={stats} byStatus={byStatus} />}
-            <MaintenanceWorkSection {...trinorma} summary={work?.summary ?? null} includesOrders={work?.includesOrders ?? canViewOrders} />
-            {byFleet && <PautasSection {...common} pautas={pautas} records={records} outOfService={outOfService} ranking={ranking} showRanking={canViewOrders} />}
-            <FormsIndicatorsSection {...trinorma} compliance={compliance} findings={findings} />
-            {byFleet && <ReporteEquiposSection {...common} data={reporteEquipos} canViewInspections={can(session, "prevention:inspections:view")} />}
-          </div>
-        </>
-      )}
+        </LookerRegion>
+      </LookerNavigationProvider>
     </PageContainer>
   )
 }

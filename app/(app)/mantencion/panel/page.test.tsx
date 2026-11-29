@@ -67,6 +67,12 @@ vi.mock("./trinorma-sections", () => ({ MaintenanceWorkSection: () => null, Form
 vi.mock("@/components/mantencion/jefatura/panel/panel-export", () => ({ PanelExcelButton: () => null, PanelPdfLink: () => null }))
 // Las tres pestañas nuevas leen su contexto (filtros, opciones y filtros cruzados) con `loadLookerContext`.
 vi.mock("@/lib/services/mantencion/looker/resolve", () => ({
+  // «Hoy» monta la misma barra que las otras pestañas: sus opciones salen de aquí (UI-PAN-12).
+  loadLookerOptions: async () => ({
+    worksites: [{ id: "ws-1", name: "Biodiversa" }, { id: "ws-2", name: "Cholguán" }],
+    equipment: [{ id: "v-1", code: "KA-1", plate: "AAAA-01", label: "KA-1 · AAAA-01", worksiteId: "ws-1", worksiteName: "Biodiversa" }],
+    frequencies: [],
+  }),
   loadLookerContext: async (_viewer: unknown, raw: Record<string, string>) => ({
     filters: {
       tab: raw.pestana, unit: raw.unidad === "h" ? "h" : "km", from: "2026-11-01", to: "2026-11-10", requestedFrom: "2026-11-01", requestedTo: "2026-11-10", invalidPeriod: false,
@@ -87,9 +93,10 @@ vi.mock("@/components/mantencion/panel/looker/planning-date-filter", () => ({ Pl
 vi.mock("@/components/mantencion/jefatura/panel/panel-equipment-filter", () => ({ PanelEquipmentFilter: () => null }))
 
 import MantencionPanelPage from "./page"
-import { BoardHeaderActions } from "@/components/dashboard/board-scope"
 import { PageHeader } from "@/components/ui/page-header"
 import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
+import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
+import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
 import { LookerExcelButton } from "@/components/mantencion/panel/looker/looker-export-button"
 import { PanelEmptyState } from "@/components/mantencion/jefatura/panel/panel-empty"
 import { PanelExcelButton, PanelPdfLink } from "@/components/mantencion/jefatura/panel/panel-export"
@@ -123,6 +130,18 @@ function findElement(node: ReactNode, type: unknown): Found | null {
   if (!isValidElement(node)) return null
   if (node.type === type) return node as unknown as Found
   return findElement((node.props as { children?: ReactNode }).children, type)
+}
+
+/** Todos los elementos de un tipo dentro del árbol (no sólo el primero), en el orden en que aparecen. */
+function collectElements(node: ReactNode, type: unknown, out: Found[] = []): Found[] {
+  if (Array.isArray(node)) {
+    for (const child of node) collectElements(child as ReactNode, type, out)
+    return out
+  }
+  if (!isValidElement(node)) return out
+  if (node.type === type) out.push(node as unknown as Found)
+  collectElements((node.props as { children?: ReactNode }).children, type, out)
+  return out
 }
 
 const page = (searchParams: Record<string, string> = {}) => MantencionPanelPage({ searchParams: Promise.resolve(searchParams) })
@@ -169,11 +188,37 @@ describe("/mantencion/panel · menú de pestañas", () => {
     }
   })
 
-  it("el filtro por fechas va en la barra sólo en Planificación, y un rango malo se avisa", async () => {
-    expect(findElement(await page({ pestana: "planificacion" }), PlanningDateFilter)).not.toBeNull()
-    expect(findElement(await page({ pestana: "correctivo" }), PlanningDateFilter)).toBeNull()
+  // UI-PAN-10: los atajos quedan a la vista y la fecha de referencia con el rango van en «Más filtros de planificación».
+  it("el filtro por fechas de Planificación se reparte: atajos a la vista y fecha de referencia con el rango en la hoja; sólo en Planificación", async () => {
+    const planning = findElement(await page({ pestana: "planificacion" }), LookerFilterBar)!
+    expect(findElement(planning.props.children as ReactNode, PlanningDateFilter)!.props).toMatchObject({ part: "shortcuts" })
+    expect(findElement(planning.props.overflow as ReactNode, PlanningDateFilter)!.props).toMatchObject({ part: "range" })
+    const correctivo = findElement(await page({ pestana: "correctivo" }), LookerFilterBar)!
+    expect(findElement(correctivo.props.children as ReactNode, PlanningDateFilter)).toBeNull()
+    expect(correctivo.props.overflow).toBeUndefined()
+  })
+
+  it("un rango malo en Planificación se avisa, y sin rango malo no hay aviso", async () => {
     expect(findElement(await page({ pestana: "planificacion", fecha_hasta: "malo" }), Callout)).not.toBeNull()
     expect(findElement(await page({ pestana: "planificacion" }), Callout)).toBeNull()
+  })
+
+  // UI-PAN-13: la barra y el contenido comparten un proveedor, y el contenido va en una región que se atenúa al recalcular.
+  it("las tres pestañas Looker ponen la barra y el contenido bajo el mismo proveedor de carga (UI-PAN-13)", async () => {
+    const cases = [["planificacion", PlanificacionTab], ["correctivo", CorrectivoTab], ["preventivo", PreventivoTab]] as const
+    for (const [pestana, component] of cases) {
+      const provider = findElement(await page({ pestana }), LookerNavigationProvider)!
+      expect(findElement(provider.props.children as ReactNode, LookerFilterBar), pestana).not.toBeNull()
+      const region = findElement(provider.props.children as ReactNode, LookerRegion)!
+      expect(findElement(region.props.children as ReactNode, component), pestana).not.toBeNull()
+    }
+  })
+
+  // UI-PAN-35: sin pozo gris. `.mant-looker` sólo lleva la paleta; el fondo y el relleno se fueron.
+  it("el contenedor de las pestañas Looker no lleva fondo, borde redondeado ni relleno (UI-PAN-35)", async () => {
+    const boxes = collectElements(await page({ pestana: "correctivo" }), "div").filter((item) => String(item.props.className).includes("mant-looker"))
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0]!.props.className).toBe("mant-looker")
   })
 
   it("un enlace guardado con `pestana=camiones|maquinas` redirige a Correctivo con su unidad y el resto de los parámetros", async () => {
@@ -279,28 +324,52 @@ describe("/mantencion/panel · reportes de equipos", () => {
 })
 
 describe("/mantencion/panel · Excel", () => {
-  it("la cabecera lleva el control de faena y período; «Exportar Excel» sólo con `mant:export`", async () => {
+  // UI-PAN-12: la faena y el período de «Hoy» van en la barra de filtros (la misma de las otras pestañas); la cabecera
+  // sólo lleva las exportaciones.
+  it("la cabecera sólo lleva las exportaciones, con `mant:export`; la faena y el período van en la barra", async () => {
     const without = findElement(await page(), PageHeader)!.props.actions as ReactNode
-    expect(findElement(without, BoardHeaderActions)).not.toBeNull()
     expect(findElement(without, PanelExcelButton)).toBeNull()
     expect(findElement(without, PanelPdfLink)).toBeNull()
     session.permissions = ["mant:records:view_all", "mant:export"]
-    const actions = findElement(await page({ faena: "ws-1", desde: "2026-11-01", hasta: "2026-11-10" }), PageHeader)!.props.actions as ReactNode
-    expect(findElement(actions, BoardHeaderActions)!.props).toMatchObject({ worksiteId: "ws-1" })
+    const tree = await page({ faena: "ws-1", desde: "2026-11-01", hasta: "2026-11-10" })
+    const actions = findElement(tree, PageHeader)!.props.actions as ReactNode
     // Excel (con la hoja «Trabajos») y PDF reciben la misma faena y el mismo período que la pantalla.
     expect(findElement(actions, PanelExcelButton)!.props).toMatchObject({ title: "Panel de mantención", scope: { faena: "Biodiversa" }, range: { from: "2026-11-01", to: "2026-11-10" }, faena: "ws-1", equipo: null })
     expect(findElement(actions, PanelPdfLink)!.props).toMatchObject({ from: "2026-11-01", to: "2026-11-10", faena: "ws-1", equipo: null })
+    expect(findElement(tree, LookerFilterBar)!.props).toMatchObject({ filters: { tab: "hoy", worksiteIds: ["ws-1"], requestedFrom: "2026-11-01", requestedTo: "2026-11-10" } })
+  })
+
+  // Hoy lee una sola faena y un solo equipo: la primera de la lista (y el aviso lo dice).
+  it("con varias faenas, «Hoy» mira la primera que se ve y avisa", async () => {
+    const tree = await page({ faena: "ws-2,ws-1" })
+    expect(findElement(tree, PanelToday)!.props.worksiteId).toBe("ws-2")
+    const notices = collectElements(tree, Callout).map((item) => item.props.children)
+    expect(notices).toContain("Hoy mira una sola faena: Cholguán. Para mirar otra, deja solo esa en Faena.")
+  })
+
+  it("con varios equipos, «Hoy» mira el primero que se ve y avisa", async () => {
+    // Con un equipo elegido la franja no se pinta (sólo se mide por equipo), así que se mira la sección de trabajos.
+    const tree = await page({ equipo: "v-1,otro" })
+    expect(findElement(tree, MaintenanceWorkSection)!.props).toMatchObject({ equipment: { id: "v-1" } })
+    const notices = collectElements(tree, Callout).map((item) => item.props.children)
+    expect(notices).toContain("Hoy mira un solo equipo: KA-1 · AAAA-01. Para mirar otro, deja solo ese en Equipo.")
+  })
+
+  it("«Hoy» no lleva frecuencia: la barra la descarta, así que tampoco aparece en los chips", async () => {
+    const tree = await page({ frecuencia: "40000" })
+    expect(findElement(tree, LookerFilterBar)!.props.filters).toMatchObject({ tab: "hoy", frequencies: [] })
   })
 })
 
 describe("/mantencion/panel · rótulo de «todas las faenas»", () => {
   it("quien ve todas las faenas lee «Todas las faenas»; con alcance limitado, «Todas tus faenas»", async () => {
     session.permissions = ["mant:records:view_all", "mant:export"]
-    const global = findElement(await page(), PageHeader)!.props.actions as ReactNode
-    expect(findElement(global, BoardHeaderActions)!.props.allLabel).toBe("Todas las faenas")
+    // El rótulo viaja a la barra de «Hoy» (UI-PAN-12): la faena sin elegir dice el alcance de quien mira.
+    const global = findElement(await page(), LookerFilterBar)!
+    expect(global.props.worksiteAllLabel).toBe("Todas las faenas")
     session.permissions = ["mant:records:view_worksite", "mant:export"]
-    const limited = findElement(await page(), PageHeader)!.props.actions as ReactNode
-    expect(findElement(limited, BoardHeaderActions)!.props.allLabel).toBe("Todas tus faenas")
+    const limited = findElement(await page(), LookerFilterBar)!
+    expect(limited.props.worksiteAllLabel).toBe("Todas tus faenas")
   })
 })
 

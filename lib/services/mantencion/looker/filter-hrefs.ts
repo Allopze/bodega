@@ -110,11 +110,12 @@ export function clearFiltersHref(pathname: string, tab: LookerTab, unit: MantUni
 /* ── Pestañas y unidad ───────────────────────────────────────────────────── */
 
 /**
- * Parámetros que viajan al cambiar de pestaña: la unidad, el período y la faena son el contexto del Panel entero
- * (los mismos nombres en todas las pestañas). Todo lo demás pertenece a la pestaña que se deja: el equipo, la
- * frecuencia, los filtros cruzados `x_*`, la página, el estado y las fechas de Planificación y la ficha.
+ * Parámetros que viajan al cambiar de pestaña: la unidad, el período, la faena y el equipo son el contexto del Panel
+ * entero (los mismos nombres en todas las pestañas, y «Hoy» los lee igual). Todo lo demás pertenece a la pestaña que
+ * se deja: la frecuencia, los filtros cruzados `x_*`, la página, el estado y las fechas de Planificación y la ficha.
+ * El equipo viaja desde UI-PAN-12: antes se perdía al abrir otra pestaña, sin aviso.
  */
-export const TAB_CARRY_PARAMS = ["unidad", "desde", "hasta", "faena"] as const
+export const TAB_CARRY_PARAMS = ["unidad", "desde", "hasta", "faena", "equipo"] as const
 
 /**
  * Enlace a una pestaña del Panel. `current` son los parámetros de la URL donde se está: de ellos sólo se conservan
