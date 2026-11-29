@@ -657,3 +657,24 @@ listWorkOrderEquipmentOptions(viewer, options?: { vehicleId?: string })   // fil
 - **UI-PAN-23:** se acepta la propuesta 1. No se toca `toPlanningRow` ni `PlanningRow`; sólo dejan de leerse en el Excel.
 - **Resto de §4.4:** se aceptan las propuestas tal como están escritas.
 - **Commits:** cada paquete trabaja en su worktree (`.claude/worktrees/<paquete>`, rama `ui/mant-<paquete>`) sobre la punta de la rama de trabajo al comenzar su ola. Tras la revisión, el orquestador hace un commit por paquete, con los IDs en el mensaje, y lo integra en `ui/mantencion-2026-11-29` en el orden de §4.1.
+
+## 6. Ajustes a los contratos y al reparto, surgidos en la Ola 1
+
+- **C7 (`DateTimePicker`):** se mantiene el esquema de id `${id}-date` / `${id}-time`, porque cambiarlo rompía Combustibles, Prevención y dos E2E. Para cerrar UI-OT-10, P2a pone en `ot-action-dialogs.tsx` `htmlFor="ot-entry-at-date"`, `ot-exit-at-date` y `ot-receipt-at-date` (y el de conformidad), y pasa `dateLabel` y `timeLabel` («Fecha de ingreso» y «Hora de ingreso», etc.).
+- **UI-TRV-16:** P1g hizo la elipsis del breadcrumb. La parte «Más acciones» va en P2a (ficha de la OT) y en P2e (ficha del equipo, junto con UI-FIC-7 B).
+- **UI-APP-24:** P1c hizo `.sheet-stable` de 44 rem. El botón «Cerrar» en la cabecera de `Sheet` de la app va en P2g, incluido el ajuste de `equipment-history.test.tsx`, `ot-ui.test.tsx` y `sheet-dirty.test.tsx`.
+- **UI-TRV-7 `reviewRows`:** no se extrae. Las filas de «Revisar» de la PWA y del PC quedan separadas, porque su contenido difiere. P2g sólo adopta `flow-text.ts`.
+- **Tonos de notas (C3):** `NoteTone` usa el vocabulario canónico `signal|info|success|danger|neutral`.
+  - «Llegó una parte» va en `signal`.
+  - «Cerrada» y «Anulada» van en `neutral`.
+  - «Aceptada» y «En gestión» van en `signal`; «En gestión» se rotula «Por resolver».
+- **Tests de otros dueños ajustados en la Ola 1:** P1h ajustó `filters.test.ts` y `panel-tabs.test.tsx` (de P2h): el equipo viaja entre pestañas. P1e ajustó `ot-print.test.tsx` (de P2c): el impreso dice «Sin clasificar».
+- **Para P2i:** usar `stats.countedUntil` (siempre presente, `string | null`) y `summary.workshopDaysInPeriod` (`number | null`). Si el equipo elegido está en otra faena (`currentWorksiteId`), no pisar la faena elegida con la suya.
+- **Para P2e:** `app/(app)/flota/[id]/mantencion/page.tsx` llama `listWorkOrderEquipmentOptions(viewer, { vehicleId: id })` y lee el perfil una sola vez (UI-FIC-12).
+- **Para P2b:** pasar `partial` a `stageMeta` en `parts-note-detail.tsx`. La pestaña «Por revisar» pasa a «Por resolver» (UI-NP-8). Usar `parseQuantity`/`quantityIssue`/`quantityPreview` de `lib/mantencion/quantity.ts`.
+- **Para P2g:** `parts-note-form.tsx` usa `parseQuantity`/`quantityIssue`. `NOTE_TAG_TONE` de `my-notes-sheet.tsx` se reemplaza por `NOTE_STATUS_TONE` de C3.
+- **Para P2a, P2c y P2i:** al cambiar «Descargar PDF» a `PdfDownloadButton`, ajustar `e2e/mantencion-5-ot.spec.ts:456`, `record-actions.test.tsx` y `ot-actions.test.tsx`, que buscan un `link`.
+- **Seguimiento sin dueño (informe final):**
+  - `RankedList` sin `selectedKey` bajo 360 px.
+  - El párrafo «Esqueleto común de los tableros» de `app/(app)/AGENTS.md` ya no describe a «Hoy»; lo decide el usuario.
+  - `panel-equipment-filter.tsx` quedó huérfano.
