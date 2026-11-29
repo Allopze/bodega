@@ -6,8 +6,11 @@ import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor,
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { ENTRY, UUID, catalog, equipment, freshDb, workOrder } from "@/lib/mantencion/client/__tests__/fixtures"
 import { refreshCatalog } from "@/lib/mantencion/client/catalog-sync"
+import { STORE, idbGetAll } from "@/lib/mantencion/client/db"
 import { loadDraft, saveDraft } from "@/lib/mantencion/client/drafts"
-import { newDraft } from "@/lib/mantencion/client/flow-types"
+import { draftPhotoIds, newDraft, type FlowDraft } from "@/lib/mantencion/client/flow-types"
+import { deletePhoto, getPhoto, putPhoto } from "@/lib/mantencion/client/photo-store"
+import type { QueueRecordItem, StoredPhoto } from "@/lib/mantencion/client/types"
 import { MantApp, resetBootForTests } from "../mant-app"
 
 // El Blob de Node no entra a un FormData de jsdom: la subida de la foto se hace con una petición simple (la forma real del multipart se prueba en catalog-api.test.ts).
@@ -28,11 +31,25 @@ vi.mock("@/lib/mantencion/client/photo-capture", async (importOriginal) => ({
   })),
 }))
 
+// La firma puede retenerse justo antes de encolar (ver `holdCommit`): así una prueba toca «Salir» con el registro todavía fuera de la cola.
+const commitGate = vi.hoisted(() => ({ hold: null as Promise<void> | null }))
+vi.mock("@/lib/mantencion/client/queue", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/mantencion/client/queue")>()
+  return {
+    ...actual,
+    commitRecord: async (...args: Parameters<typeof actual.commitRecord>) => {
+      if (commitGate.hold) await commitGate.hold
+      return actual.commitRecord(...args)
+    },
+  }
+})
+
 const USER = { id: "u-1", name: "Javier Roa", email: "javier@e2e.chome.cl" }
 const CATALOG = catalog("u-1", [equipment({ readings: [{ value: 39_900, date: "2026-10-01", source: "MP-BIO-0001" }], state: "proxima", remaining: 100, nextReading: 40_000 })])
 const calls: Array<{ method: string; url: string; auth: string | null; body?: unknown }> = []
 
-function installServer(options: { online: boolean; catalog?: typeof CATALOG }) {
+/** `recordsDown`: el servidor no recibe registros (503): el registro se queda en la cola, sin enviar, y sus fotos siguen en el teléfono. */
+function installServer(options: { online: boolean; catalog?: typeof CATALOG; recordsDown?: boolean }) {
   Object.defineProperty(navigator, "onLine", { value: options.online, configurable: true })
   vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = String(url)
@@ -53,6 +70,7 @@ function installServer(options: { online: boolean; catalog?: typeof CATALOG }) {
       return json({ ok: true, id: body.id, workOrderId: body.workOrderId, status: "trabajo_terminado", receivedAt: new Date().toISOString(), duplicate: false, warnings: [] })
     }
     if (method === "POST" && path.endsWith("/sync/registros")) {
+      if (options.recordsDown) return json({}, 503)
       const body = JSON.parse(String(init?.body)) as { id: string }
       return json({ ok: true, id: body.id, folio: "MP-BIO-0042", receivedAt: new Date().toISOString(), duplicate: false, warnings: [] })
     }
@@ -78,8 +96,64 @@ async function openAndDefinePin() {
   await screen.findByRole("region", { name: "Le toca mantención" })
 }
 
-/** Preventiva completa desde «Le toca mantención» hasta «Firmar y guardar». */
-async function signPreventive() {
+/** Una foto guardada en el teléfono (Blob de Node, que IndexedDB también guarda en esta prueba). */
+function storedPhoto(id: string, kind: StoredPhoto["kind"]): StoredPhoto {
+  return {
+    id, authorUserId: "u-1", kind, blob: new NodeBlob(["jpeg"], { type: "image/jpeg" }) as unknown as Blob, sha256: "c".repeat(64),
+    width: 1600, height: 1200, stampedAt: "2026-10-28T15:00:00.000Z", takenAtExif: null, exif: null, deviceId: UUID(900),
+    uploaded: false, createdAt: "2026-10-28T15:00:00.000Z",
+  }
+}
+
+/**
+ * Anota en orden las escrituras de borradores y las bajas de blobs en IndexedDB (la misma idea que en
+ * `fotos-borrador-integridad.test.ts`): así se prueba que el borrador deja la foto antes de que su blob se borre.
+ */
+function recordStorageOrder(): { log: string[]; stop: () => void } {
+  const log: string[] = []
+  const put = IDBObjectStore.prototype.put
+  const remove = IDBObjectStore.prototype.delete
+  const putSpy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, ...args: [unknown, IDBValidKey?]) {
+    if (this.name === STORE.drafts) log.push(`borrador:${draftPhotoIds((args[0] as { draft: FlowDraft }).draft).join("+") || "sin-fotos"}`)
+    return put.apply(this, args)
+  })
+  const deleteSpy = vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(function (this: IDBObjectStore, ...args: [IDBValidKey | IDBKeyRange]) {
+    if (this.name === STORE.photos) log.push(`blob-borrado:${String(args[0])}`)
+    return remove.apply(this, args)
+  })
+  return { log, stop: () => { putSpy.mockRestore(); deleteSpy.mockRestore() } }
+}
+
+/** Retiene la firma justo antes de encolar hasta que se llame a `release()`. */
+function holdCommit(): { release: () => void } {
+  let open: () => void = () => {}
+  commitGate.hold = new Promise<void>((resolve) => { open = resolve })
+  return {
+    release: () => {
+      commitGate.hold = null
+      open()
+    },
+  }
+}
+
+/** Tras firmar, con la cola ya escrita: el borrador no reaparece, el registro está en la cola y sus fotos siguen en el teléfono. */
+async function expectSignedWithPhotos() {
+  // Deja vencer cualquier guardado diferido del borrador (el automático tarda 400 ms): si alguno recreara el borrador, aquí se vería.
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(await loadDraft("u-1", "P")).toBeNull()
+  const queued = await idbGetAll<QueueRecordItem>(STORE.queue)
+  expect(queued).toHaveLength(1)
+  // El registro sigue en la cola sin enviar: sus fotos no se sueltan por el envío (eso ocurre al confirmarlo el servidor).
+  expect(queued[0]?.status).not.toBe("sent")
+  expect(queued[0]?.photoIds).toHaveLength(2)
+  for (const id of queued[0]?.photoIds ?? []) expect(await getPhoto(id)).not.toBeNull()
+}
+
+/**
+ * Preventiva completa desde «Le toca mantención» hasta «Firmar y guardar». `beforeSign` corre justo antes del último
+ * toque (sirve para simular que una foto se pierde con la pantalla ya lista para firmar).
+ */
+async function signPreventive(options: { beforeSign?: () => Promise<void> } = {}) {
   const due = screen.getByRole("region", { name: "Le toca mantención" })
   fireEvent.click(within(due).getByRole("button", { name: /KA-140/ }))
   expect(await screen.findByText("PASO 2/5")).toBeTruthy()
@@ -123,6 +197,7 @@ async function signPreventive() {
   fireEvent.change(screen.getByLabelText(/^Notas/), { target: { value: "Sin novedad. Sticker nuevo." } })
   click("Volver a revisar")
   expect(await screen.findByText("Sin novedad. Sticker nuevo.")).toBeTruthy()
+  await options.beforeSign?.()
   click("Firmar y guardar")
 }
 
@@ -161,6 +236,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     URL.revokeObjectURL = vi.fn()
   })
   afterEach(async () => {
+    commitGate.hold = null
     await settleBackgroundWork()
     Object.defineProperty(navigator, "onLine", { value: true, configurable: true })
     window.history.replaceState(null, "", "/")
@@ -524,5 +600,155 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(await screen.findByText("PASO 2/5")).toBeTruthy()
     expect(screen.queryByRole("alertdialog")).toBeNull()
     await waitFor(async () => expect((await loadDraft("u-1", "P"))?.correctsRecordId).toBe(UUID(9)))
+  })
+
+  it("retomar un borrador cuya foto ya no está en el teléfono: el paso la muestra como «Falta» y el borrador la suelta", async () => {
+    installServer({ online: true })
+    // El borrador apunta a una foto cuyo blob ya no existe en el teléfono.
+    await saveDraft({ ...newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1" }), step: 3, photos: { filtros: UUID(31), sticker: null, correctiva: [] } })
+    await openAndDefinePin()
+    fireEvent.click(within(await screen.findByRole("region", { name: "Registros sin terminar" })).getByRole("button", { name: /^Seguir Preventiva sin terminar/ }))
+
+    expect(await screen.findByText("PASO 4/5")).toBeTruthy()
+    expect(screen.getByLabelText("Tomar foto de Filtros usados")).toBeTruthy()
+    expect(screen.queryByRole("img", { name: "Foto: Filtros usados" })).toBeNull()
+    await waitFor(async () => expect((await loadDraft("u-1", "P"))?.photos.filtros).toBeNull())
+    expect(await idbGetAll(STORE.queue)).toHaveLength(0)
+  })
+
+  it("«Seguir con esa» también retoma sin la foto que el teléfono ya no tiene", async () => {
+    installServer({ online: true })
+    await openAndDefinePin()
+    await saveDraft({ ...newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1" }), step: 3, photos: { filtros: UUID(32), sticker: null, correctiva: [] } })
+
+    fireEvent.click(screen.getByRole("button", { name: /^Mantención preventiva/ }))
+    const dialog = await screen.findByRole("alertdialog", { name: "Ya tienes una preventiva sin terminar" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Seguir con esa" }))
+
+    expect(await screen.findByText("PASO 4/5")).toBeTruthy()
+    expect(screen.getByLabelText("Tomar foto de Filtros usados")).toBeTruthy()
+    expect(screen.queryByRole("img", { name: "Foto: Filtros usados" })).toBeNull()
+  })
+
+  it("quitar una foto: el borrador guardado deja de referenciarla antes de que su blob se borre", async () => {
+    installServer({ online: true })
+    await putPhoto(storedPhoto(UUID(41), "filtros"))
+    await saveDraft({ ...newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1" }), step: 3, photos: { filtros: UUID(41), sticker: null, correctiva: [] } })
+    await openAndDefinePin()
+    fireEvent.click(within(await screen.findByRole("region", { name: "Registros sin terminar" })).getByRole("button", { name: /^Seguir Preventiva sin terminar/ }))
+    expect(await screen.findByRole("img", { name: "Foto: Filtros usados" })).toBeTruthy()
+
+    const recording = recordStorageOrder()
+    try {
+      click("Quitar foto de Filtros usados")
+      await waitFor(async () => expect(await getPhoto(UUID(41))).toBeNull())
+    } finally {
+      recording.stop()
+    }
+    const dropped = recording.log.indexOf("borrador:sin-fotos")
+    expect(dropped).toBeGreaterThanOrEqual(0)
+    expect(recording.log.indexOf(`blob-borrado:${UUID(41)}`)).toBeGreaterThan(dropped)
+  })
+
+  it("quitar una foto del trabajo (correctiva): mismo orden, el borrador la suelta antes de que se borre el blob", async () => {
+    installServer({ online: true })
+    await putPhoto(storedPhoto(UUID(51), "correctiva"))
+    await saveDraft({ ...newDraft({ userId: "u-1", kind: "C", vehicleId: "veh-1" }), step: 3, photos: { filtros: null, sticker: null, correctiva: [UUID(51)] } })
+    await openAndDefinePin()
+    fireEvent.click(within(await screen.findByRole("region", { name: "Registros sin terminar" })).getByRole("button", { name: /^Seguir Correctiva sin terminar/ }))
+    expect(await screen.findByRole("img", { name: "Foto 1 del trabajo" })).toBeTruthy()
+
+    const recording = recordStorageOrder()
+    try {
+      click("Quitar foto 1")
+      await waitFor(async () => expect(await getPhoto(UUID(51))).toBeNull())
+    } finally {
+      recording.stop()
+    }
+    const dropped = recording.log.indexOf("borrador:sin-fotos")
+    expect(dropped).toBeGreaterThanOrEqual(0)
+    expect(recording.log.indexOf(`blob-borrado:${UUID(51)}`)).toBeGreaterThan(dropped)
+  })
+
+  it("firmar con una foto que ya no está en el teléfono vuelve a «Fotos», dice cuál falta y no encola el registro", async () => {
+    installServer({ online: true })
+    await openAndDefinePin()
+    await signPreventive({
+      // La foto de los filtros se pierde justo antes del último toque.
+      beforeSign: async () => {
+        for (const stored of await idbGetAll<StoredPhoto>(STORE.photos)) if (stored.kind === "filtros") await deletePhoto(stored.id)
+      },
+    })
+
+    expect(await screen.findByText("Falta la foto de los filtros usados.")).toBeTruthy()
+    expect(screen.getByText("PASO 4/5")).toBeTruthy()
+    expect(await idbGetAll(STORE.queue)).toHaveLength(0)
+    expect(calls.some((call) => call.url.endsWith("/sync/registros"))).toBe(false)
+    // El borrador ya no apunta a la foto perdida: se vuelve a sacar y el registro sí se firma.
+    await waitFor(async () => expect((await loadDraft("u-1", "P"))?.photos.filtros).toBeNull())
+    fireEvent.change(screen.getByLabelText("Tomar foto de Filtros usados"), { target: { files: [new File(["x"], "foto.jpg", { type: "image/jpeg" })] } })
+    expect(await screen.findByRole("img", { name: "Foto: Filtros usados" })).toBeTruthy()
+    click("Volver a revisar")
+    click("Firmar y guardar")
+    expect(await screen.findByRole("heading", { name: "Registro guardado" })).toBeTruthy()
+  })
+
+  it("«Salir» durante la firma no responde: el botón está apagado, el borrador no reaparece y las fotos del registro siguen", async () => {
+    installServer({ online: true, recordsDown: true })
+    await openAndDefinePin()
+    const commit = holdCommit()
+    await signPreventive()
+
+    // La firma ya empezó y el registro todavía no entra a la cola: «Salir» no abre nada.
+    expect(screen.getByRole("button", { name: "Salir del registro" })).toHaveProperty("disabled", true)
+    fireEvent.click(screen.getByRole("button", { name: "Salir del registro" }))
+    expect(screen.queryByRole("alertdialog", { name: "¿Salir del registro?" })).toBeNull()
+
+    commit.release()
+    expect(await screen.findByRole("heading", { name: "Registro guardado" })).toBeTruthy()
+    await expectSignedWithPhotos()
+  })
+
+  it("con el diálogo de salir ya abierto, «Guardar y salir» y «Descartar registro» durante la firma tampoco hacen nada", async () => {
+    installServer({ online: true, recordsDown: true })
+    await openAndDefinePin()
+    const commit = holdCommit()
+    // En el navegador el diálogo deja inerte lo de atrás, así que no se puede firmar con él abierto: este caso lo cubre la guarda.
+    await signPreventive({
+      beforeSign: async () => {
+        click("Salir del registro")
+        await screen.findByRole("alertdialog", { name: "¿Salir del registro?" })
+      },
+    })
+
+    const dialog = screen.getByRole("alertdialog", { name: "¿Salir del registro?" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar y salir" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Descartar registro" }))
+    commit.release()
+
+    expect(await screen.findByRole("heading", { name: "Registro guardado" })).toBeTruthy()
+    // Si «Guardar y salir» hubiera corrido, la app mostraría el aviso de avance guardado y volvería al inicio.
+    expect(screen.queryByText("Avance guardado en este teléfono.")).toBeNull()
+    await expectSignedWithPhotos()
+  })
+
+  it("si leer las fotos del borrador falla, «Seguir» lo retoma tal cual en vez de dejar la pantalla sin abrir", async () => {
+    installServer({ online: true })
+    await putPhoto(storedPhoto(UUID(61), "filtros"))
+    await saveDraft({ ...newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1" }), step: 3, photos: { filtros: UUID(61), sticker: null, correctiva: [] } })
+    await openAndDefinePin()
+
+    const read = IDBObjectStore.prototype.get
+    const broken = vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(function (this: IDBObjectStore, ...args: [IDBValidKey | IDBKeyRange]) {
+      if (this.name === STORE.photos) throw new DOMException("sin acceso", "UnknownError")
+      return read.apply(this, args)
+    })
+    try {
+      fireEvent.click(within(await screen.findByRole("region", { name: "Registros sin terminar" })).getByRole("button", { name: /^Seguir Preventiva sin terminar/ }))
+      expect(await screen.findByText("PASO 4/5")).toBeTruthy()
+    } finally {
+      broken.mockRestore()
+    }
+    expect(screen.getByRole("button", { name: "Quitar foto de Filtros usados" })).toBeTruthy()
   })
 })

@@ -149,6 +149,16 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
     // Las fotos que ya no están en el teléfono salen del borrador: el paso las muestra como «Falta», no como «Lista» (APP4-7).
     void dropMissingPhotos(draftFromRejected(item, row)).then((draft) => startFlow(item.payload.kind, row.eq.id, { replacesQueueId: item.id }, draft))
   }
+  /**
+   * Retomar un borrador guardado («Seguir» y «Seguir con esa»). Las fotos cuyo blob ya no está en el teléfono salen del
+   * borrador: el paso las muestra como «Falta», no como «Lista», y el registro no se firma con una foto vacía (APP-3).
+   */
+  const resumeDraft = (draft: FlowDraft) => {
+    // Si leer las fotos falla (IndexedDB), el borrador se retoma tal cual: la pantalla no se queda sin abrir.
+    void dropMissingPhotos({ ...draft, errors: {} })
+      .then((fixed) => setScreen({ name: "flow", draft: fixed }))
+      .catch(() => setScreen({ name: "flow", draft: { ...draft, errors: {} } }))
+  }
   /** «Descartar» un rechazo irreparable: sale de la cola y sus fotos se liberan si nadie más las usa. */
   const discardRejected = (item: QueueRecordItem) => {
     void discardRejectedRecord(item.id)
@@ -184,7 +194,7 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
     ) : (
       <HomeScreen
         onStart={(kind, vehicleId, workOrderId) => { void startFlow(kind, vehicleId ?? null, workOrderId ? { workOrderId } : {}) }}
-        onResume={(draft) => setScreen({ name: "flow", draft: { ...draft, errors: {} } })}
+        onResume={resumeDraft}
         onFix={fixRejected}
         onDiscardRejected={discardRejected}
         onNeedLogin={needLogin}
@@ -218,7 +228,7 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
           confirmLabel="Empezar de cero"
           cancelLabel="Seguir con esa"
           danger
-          onCancel={() => { const existing = draftAsk.existing; setDraftAsk(null); setScreen({ name: "flow", draft: { ...existing, errors: {} } }) }}
+          onCancel={() => { const existing = draftAsk.existing; setDraftAsk(null); resumeDraft(existing) }}
           onConfirm={() => {
             const ask = draftAsk
             setDraftAsk(null)
