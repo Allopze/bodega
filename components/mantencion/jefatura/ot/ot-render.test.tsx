@@ -224,19 +224,35 @@ describe("OT de un equipo trasladado", () => {
 })
 
 describe("clasificación Trinorma en el detalle", () => {
-  it("sin tipo declarado ni casillas claras dice «No informado»; las casillas lo derivan", () => {
+  it("sin tipo declarado ni casillas claras dice «Sin clasificar» (como el Panel y el Historial); las casillas lo derivan", () => {
     const { rerender } = render(<OtHeaderSection detail={otDetail()} />)
-    expect(screen.getByText("Tipo de acción").nextElementSibling?.textContent).toBe("No informado")
+    expect(screen.getByText("Tipo de acción").nextElementSibling?.textContent).toBe("Sin clasificar")
     expect(screen.getByText("Horas hombre").nextElementSibling?.textContent).toBe("—")
     rerender(<OtHeaderSection detail={otDetail({
       actionType: "preventiva", effectiveActionType: "preventiva", specialties: ["mecanica", "hidraulica"], laborHours: 6.5,
-      executionWorksiteId: "ws-2", executionWorksiteName: "Santa Fe", daysStopped: 3,
+      executionWorksiteId: "ws-2", executionWorksiteName: "Santa Fe", status: "trabajo_terminado", daysStopped: 3,
     })} />)
     expect(screen.getByText("Tipo de acción").nextElementSibling?.textContent).toBe("Preventiva")
     expect(screen.getByText("Especialidades").nextElementSibling?.textContent).toBe("Mecánica, Hidráulica")
     expect(screen.getByText("Faena de ejecución").nextElementSibling?.textContent).toBe("Santa Fe")
     expect(screen.getByText("Horas hombre").nextElementSibling?.textContent).toContain("6,5")
     expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("3 días")
+  })
+
+  it("«Días en taller» de una OT en taller dice que sigue; una cerrada el mismo día dice «Mismo día», no «Desde hoy» (UI-OT-7, UI-FIC-4)", () => {
+    const { rerender } = render(<OtHeaderSection detail={otDetail({ daysInWorkshop: 0 })} />)
+    expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("Desde hoy (sigue en taller)")
+    rerender(<OtHeaderSection detail={otDetail({ daysInWorkshop: 3 })} />)
+    expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("3 días (sigue en taller)")
+    rerender(<OtHeaderSection detail={otDetail({ status: "cerrada", daysInWorkshop: 0, daysStopped: 0 })} />)
+    expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("Mismo día")
+    rerender(<OtHeaderSection detail={otDetail({ status: "trabajo_terminado", daysInWorkshop: 0, daysStopped: 1 })} />)
+    expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("1 día")
+  })
+
+  it("las horas hombre se leen con hasta dos decimales, como en la lista y el Historial (UI-TRV-1)", () => {
+    render(<OtHeaderSection detail={otDetail({ laborHours: 1.25 })} />)
+    expect(screen.getByText("Horas hombre").nextElementSibling?.textContent).toBe("1,25 h")
   })
 })
 

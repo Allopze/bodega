@@ -20,7 +20,7 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation, type OperationResult } from "@/lib/hooks/use-operation"
 import { ACTION_TYPES, ACTION_TYPE_LABELS, SPECIALTIES, SPECIALTY_LABELS, type ActionType, type Specialty } from "@/lib/mantencion/action-type"
-import { parseReadingInput } from "@/lib/mantencion/format"
+import { meterName, parseReadingInput, readingFromTyping } from "@/lib/mantencion/format"
 import { parseLocaleNumber } from "@/lib/mantencion/normalize"
 import {
   hasAtMostDecimals, OT_ITEM_KIND_LABELS, OT_ITEM_MAX_PER_KIND, OT_LABOR_HOURS_MAX, type OtItemKind,
@@ -57,12 +57,6 @@ function isoToChileLocal(iso: string): string {
 }
 
 /**
- * Corre una acción de la OT: el error (incluido «La OT cambió en otra sesión»)
- * queda dentro del diálogo, que sigue abierto con lo escrito; el éxito avisa con
- * un toast, cierra y refresca la página con la versión nueva. Si otra sesión se
- * adelantó, además se refresca para que el reenvío lleve la versión vigente.
- */
-/**
  * Horas hombre tecleadas (OT-8): el mismo parser numérico de la app. «1.250» son 1250 horas y «1,5» son 1,5; lo
  * ambiguo no se adivina. `null` = vacío, `"invalid"` = no se entiende.
  */
@@ -81,6 +75,12 @@ function laborHoursMessage(value: number | null | "invalid"): string {
   return "Usa como máximo dos decimales en las horas hombre."
 }
 
+/**
+ * Corre una acción de la OT: el error (incluido «La OT cambió en otra sesión»)
+ * queda dentro del diálogo, que sigue abierto con lo escrito; el éxito avisa con
+ * un toast, cierra y refresca la página con la versión nueva. Si otra sesión se
+ * adelantó, además se refresca para que el reenvío lleve la versión vigente.
+ */
 function useOtAction(onDone: () => void) {
   const router = useRouter()
   const operation = useOperation()
@@ -187,7 +187,7 @@ export function EntryDialog({
   const jump = result.ok ? result.jump : null
   const jumpPending = !!jump && result.ok && !(ackJump?.reading === result.value && ackJump.workDate === workDate)
   const readingError = !result.ok && (readingTouched || attempted) ? result.message : undefined
-  const meter = unit === "km" ? "Odómetro" : "Horómetro"
+  const meter = meterName(unit)
   // La lectura no desactiva el botón: si no se entiende o choca, el motivo se dice junto al campo.
   const valid = !!entryAt && !!estimate && (workshopKind === "interno" || !!workshopId)
 
@@ -264,7 +264,7 @@ export function EntryDialog({
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
-                label={`${meter} al ingresar`}
+                label={`${meter.charAt(0).toUpperCase()}${meter.slice(1)} al ingresar`}
                 htmlFor="ot-entry-reading"
                 required
                 error={readingError}
@@ -278,7 +278,7 @@ export function EntryDialog({
                   placeholder="0"
                   value={typed.text}
                   error={!!readingError}
-                  onChange={(event) => setReadingText(parseReadingInput(event.target.value).stored)}
+                  onChange={(event) => setReadingText(readingFromTyping(readingText, event.target.value))}
                   onBlur={() => setReadingTouched(true)}
                 />
               </Field>
@@ -691,7 +691,7 @@ export function ReclassifyDialog({
             <Field label="Tipo de acción" htmlFor="ot-reclass-tipo" required={actionTypeRequired}>
               <OptionSelect
                 id="ot-reclass-tipo"
-                emptyLabel={actionTypeRequired ? undefined : "Sin definir"}
+                emptyLabel={actionTypeRequired ? undefined : "Sin clasificar"}
                 placeholder="Elige el tipo de acción"
                 options={ACTION_TYPES.map((type) => ({ value: type, label: ACTION_TYPE_LABELS[type] }))}
                 value={actionType}

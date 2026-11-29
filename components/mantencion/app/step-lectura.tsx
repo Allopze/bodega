@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useRef, type Dispatch } from "react"
-import { brandAndModel, formatReading, parseReadingInput, recordKindText } from "@/lib/mantencion/format"
+import { brandAndModel, formatReading, parseReadingInput, readingFromTyping, recordKindText } from "@/lib/mantencion/format"
 import { equipmentLabel, type FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { FlowAction } from "@/lib/mantencion/client/flow"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
@@ -55,7 +55,7 @@ export function StepLectura({ draft, dispatch, row, onChangeEquipment, onConfirm
         <label className="lbl" htmlFor="lect">{unit === "km" ? "Odómetro actual" : "Horómetro actual"}</label>
         <div className={readingError ? "lect bad" : "lect"}>
           <input ref={readingRef} id="lect" inputMode="decimal" autoComplete="off" value={typed.text} placeholder="0" aria-describedby="lectinfo" aria-invalid={Boolean(readingError)}
-            onChange={(event) => dispatch({ type: "patch", patch: { readingText: parseReadingInput(event.target.value).stored } })} />
+            onChange={(event) => dispatch({ type: "patch", patch: { readingText: readingFromTyping(draft.readingText, event.target.value) } })} />
           <span className="mono" style={{ fontWeight: 600, color: "var(--gr)" }}>{unit}</span>
         </div>
         <div id="lectinfo">

@@ -13,7 +13,7 @@ import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import type { FlowAction } from "@/lib/mantencion/client/flow"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { analyzeLecture, type LectureAnalysis } from "@/lib/mantencion/client/flow-validate"
-import { brandAndModel, formatReading, parseReadingInput, recordKindText } from "@/lib/mantencion/format"
+import { brandAndModel, formatReading, parseReadingInput, readingFromTyping, recordKindText } from "@/lib/mantencion/format"
 import { formatDate, todayInChile } from "@/lib/utils"
 
 /** El equipo de la OT, fijo: el registro desde la ficha no deja cambiarlo. */
@@ -155,7 +155,7 @@ export function RecordStepLectura({ draft, dispatch, row, onConfirm }: {
           autoComplete="off"
           value={typed.text}
           placeholder="0"
-          onChange={(event) => dispatch({ type: "patch", patch: { readingText: parseReadingInput(event.target.value).stored } })}
+          onChange={(event) => dispatch({ type: "patch", patch: { readingText: readingFromTyping(draft.readingText, event.target.value) } })}
         />
       </Field>
 

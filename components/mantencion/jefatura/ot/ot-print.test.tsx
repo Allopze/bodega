@@ -34,9 +34,9 @@ describe("talonario de la OT para imprimir", () => {
     expect(screen.getByRole("heading", { name: "Trabajo realizado" })).toBeTruthy()
   })
 
-  it("sin clasificar imprime «No informado» y no abre «Trabajo realizado»", () => {
+  it("sin clasificar imprime «Sin clasificar» (como la pantalla; «No informado» sólo en el Excel) y no abre «Trabajo realizado»", () => {
     render(<OtDocument detail={otDetail()} linkedWork={[]} logoSrc="/x.svg" />)
-    expect(screen.getByText("No informado")).toBeTruthy()
+    expect(screen.getByText("Sin clasificar")).toBeTruthy()
     expect(screen.queryByRole("heading", { name: "Trabajo realizado" })).toBeNull()
   })
 

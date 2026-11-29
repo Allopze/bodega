@@ -118,6 +118,14 @@ describe("OtRecordSheet: registrar la correctiva de la OT desde el PC", () => {
     expect(await sheet.findByText(/Paso 2 de 4 · Trabajo/)).toBeTruthy()
   })
 
+  it("UI-APP-1: teclear la lectura dígito a dígito da «120.100», sin «Lectura inválida» al llegar al sexto dígito", () => {
+    const { sheet } = renderSheet()
+    const field = sheet.getByRole("textbox", { name: /Odómetro actual/ }) as HTMLInputElement
+    for (const digit of ["1", "2", "0", "1", "0", "0"]) fireEvent.change(field, { target: { value: field.value + digit } })
+    expect(field.value).toBe("120.100")
+    expect(sheet.queryByText(/Lectura inválida/)).toBeNull()
+  })
+
   it("un rechazo del servidor lleva al paso del campo con el mensaje a la vista", async () => {
     registerWorkOrderRecordAction.mockResolvedValue({ ok: false, message: "La lectura es menor que la del 01-10-2026.", fieldErrors: { reading: ["La lectura es menor que la del 01-10-2026."] } })
     const { sheet, onClose } = renderSheet()

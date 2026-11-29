@@ -1,5 +1,5 @@
 import { formatDate } from "@/lib/utils"
-import { formatNumber, formatReading } from "./format"
+import { formatNumber, formatReading, meterName, parseReadingInput } from "./format"
 import type { MantReading, MantUnit } from "./types"
 
 /**
@@ -109,4 +109,34 @@ export function checkReading(input: {
     }
   }
   return { ok: true, previous, jump: detectJump(previous, input.value, input.workDate, input.unit) }
+}
+
+/** Tope de la columna: el mismo que `workOrderEntrySchema` (`lib/mantencion/contracts.ts`). */
+export const ENTRY_READING_MAX = 99_999_999
+
+/** Las lecturas vigentes del equipo (y la inicial de su ficha) contra las que se contrasta el ingreso. */
+export interface EntryReadings {
+  readings: MantReading[]
+  initial: MantReading | null
+}
+
+export type EntryReadingResult =
+  | { ok: true; value: number; jump: ReadingJump | null }
+  | { ok: false; message: string }
+
+/**
+ * Qué dice la lectura escrita para el ingreso del día `workDate` (`YYYY-MM-DD`, la fecha de ingreso en hora de Chile):
+ * falta o no se entiende, pasa el tope, choca con otra lectura (`message` ya dice cuál y de qué fecha), o es válida
+ * y trae el salto por confirmar si lo hay. La usa «Registrar ingreso» de la OT, desde el PC y desde la app.
+ */
+export function checkEntryReading(input: { text: string; unit: MantUnit; workDate: string; known: EntryReadings | null }): EntryReadingResult {
+  const parsed = parseReadingInput(input.text)
+  // Lo mal escrito («5.4005», «1,234.5») no es un campo vacío: se dice qué pasa, sin adivinar el número (EQ-5).
+  if (parsed.invalid) return { ok: false, message: "Lectura inválida: revisa los puntos y comas." }
+  const value = parsed.value
+  if (value === null) return { ok: false, message: `Ingresa la lectura del ${meterName(input.unit)}.` }
+  if (value > ENTRY_READING_MAX) return { ok: false, message: `La lectura no puede pasar de ${formatNumber(ENTRY_READING_MAX)}.` }
+  if (!input.known) return { ok: true, value, jump: null }
+  const check = checkReading({ value, workDate: input.workDate, unit: input.unit, readings: input.known.readings, initial: input.known.initial })
+  return check.ok ? { ok: true, value, jump: check.jump } : { ok: false, message: check.message }
 }

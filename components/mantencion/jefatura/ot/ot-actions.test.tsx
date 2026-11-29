@@ -503,6 +503,17 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
     expect(km.queryByText(/Última lectura/)).toBeNull()
   })
 
+  it("UI-APP-1: teclear «4», «0», «3», «1», «2» en el horómetro da «40.312», sin «Lectura inválida»", async () => {
+    render(<OtActions {...props({ status: "asignada", entry: null, allowedTransitions: ["start"], entryReadings: HOURS_READINGS, unit: "h" })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar ingreso" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    const field = dialog.getByRole("textbox", { name: /Horómetro al ingresar/ }) as HTMLInputElement
+    // El navegador entrega lo que el campo ya mostraba más la tecla.
+    for (const digit of ["4", "0", "3", "1", "2"]) fireEvent.change(field, { target: { value: field.value + digit } })
+    expect(field.value).toBe("40.312")
+    expect(dialog.queryByText(/Lectura inválida/)).toBeNull()
+  })
+
   describe("corregir el ingreso: la lectura se lee y se valida como en la app", () => {
     const ENTRY_H = { ...otDetail().entry!, odometer: null, hourmeter: 7_600, entryAt: "2026-11-12T13:00:00.000Z", estimatedDeliveryDate: "2026-11-20" }
 

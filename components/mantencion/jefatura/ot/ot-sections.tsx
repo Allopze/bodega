@@ -15,7 +15,7 @@ import { SparePartIdentity, SparePartName, SparePartReference, sparePartIdentity
 import type { WorkOrderPartsOverview } from "@/lib/services/mantencion/parts/types"
 import { OtConsumptions, OtPartsOverview } from "../notas-pedido/ot-parts-overview"
 import { SectionCard } from "../shared/section-card"
-import { OT_STATE_META, actionTypeText, daysStoppedText, laborHoursText, specialtiesText } from "./ot-labels"
+import { OT_STAGE_LABELS, OT_STATE_META, actionTypeText, daysInWorkshopDetailText, laborHoursText, nextStepText, specialtiesText } from "./ot-labels"
 import { formatDay, sortEventsNewestFirst } from "./ot-format"
 import { formatDateTime, todayInChile } from "@/lib/utils"
 import { EstimateCell } from "./ot-table"
@@ -39,21 +39,8 @@ function Pending({ children }: { children: ReactNode }) {
   return <p className="text-sm text-[var(--color-text-muted)]">{children}</p>
 }
 
-/**
- * Qué falta para que la orden avance, en una frase. Es el «siguiente paso» del bloque «Avance»: el estado dice dónde está
- * la orden y esto dice qué sigue, sin que haya que deducirlo de cuatro tarjetas vacías.
- */
-export function nextStepText(detail: Pick<WorkOrderDetail, "status" | "assignedToName" | "needsLinkedRecord">): string {
-  switch (detail.status) {
-    case "solicitada": return "Falta asignar un mecánico."
-    case "asignada": return detail.assignedToName ? `Falta que ${detail.assignedToName} registre el ingreso del equipo al taller.` : "Falta registrar el ingreso del equipo al taller."
-    case "en_ejecucion": return detail.needsLinkedRecord ? "Falta registrar el trabajo y la salida de taller." : "Falta registrar la salida de taller."
-    case "trabajo_terminado": return "Falta recibir el equipo, a cargo de quien lo retira del taller."
-    case "recepcionada": return "Falta la conformidad en faena del administrador de contrato; con ella la orden se cierra."
-    case "cerrada": return "La orden está cerrada."
-    case "anulada": return "La orden está anulada."
-  }
-}
+// `nextStepText` vive en `ot-labels.ts` (UI-IMP-3): aquí se reexporta para quien ya lo importaba desde esta sección.
+export { nextStepText } from "./ot-labels"
 
 interface Stage {
   key: string
@@ -75,7 +62,7 @@ function stagesOf(detail: WorkOrderDetail): Stage[] {
   return [
     {
       key: "entry",
-      label: "Ingreso a taller",
+      label: OT_STAGE_LABELS.entry,
       at: entry?.entryAt ?? null,
       lines: entry
         ? [
@@ -91,19 +78,19 @@ function stagesOf(detail: WorkOrderDetail): Stage[] {
     },
     {
       key: "exit",
-      label: "Salida de taller",
+      label: OT_STAGE_LABELS.exit,
       at: exit?.exitAt ?? null,
       lines: exit?.finishedByName ? [`Registrada por ${exit.finishedByName}`] : [],
     },
     {
       key: "reception",
-      label: "Recepción del equipo",
+      label: OT_STAGE_LABELS.reception,
       at: reception?.receivedAt ?? null,
       lines: reception ? [`Recibió ${reception.receiverName}`, recorded(reception.recordedByName, reception.recordedAt)] : [],
     },
     {
       key: "faena",
-      label: "Conformidad en faena",
+      label: OT_STAGE_LABELS.faena,
       at: faenaReception?.receivedAt ?? null,
       lines: faenaReception ? [`Recibió ${faenaReception.receiverName}`, recorded(faenaReception.recordedByName, faenaReception.closedAt)] : [],
     },
@@ -124,7 +111,7 @@ export function OtProgressSection({ detail }: { detail: WorkOrderDetail }) {
         <p className="text-sm text-[var(--color-text)]">{nextStepText(detail)}</p>
         {detail.entry && detail.status === "en_ejecucion" && (
           <p className="text-sm text-[var(--color-text-muted)]">
-            Entrega estimada: <EstimateCell row={detail} />
+            {OT_STAGE_LABELS.estimate}: <EstimateCell row={detail} />
           </p>
         )}
       </div>
@@ -174,7 +161,7 @@ export function OtHeaderSection({ detail }: { detail: WorkOrderDetail }) {
         <DetailItem layout="stacked" label="Faena de imputación" value={detail.worksiteName} />
         {detail.executionWorksiteName && <DetailItem layout="stacked" label="Faena de ejecución" value={detail.executionWorksiteName} />}
         <DetailItem layout="stacked" label="Horas hombre" value={laborHoursText(detail.laborHours)} mono />
-        <DetailItem layout="stacked" label="Días en taller" value={daysStoppedText(detail.daysStopped)} mono />
+        <DetailItem layout="stacked" label="Días en taller" value={daysInWorkshopDetailText(detail)} mono />
       </dl>
     </SectionCard>
   )
