@@ -132,6 +132,7 @@ describe("«Historial de mantenciones» sin permiso de historial: lo firmado en 
   it("una sola etiqueta por fila: la revisión pendiente no se pinta, y «Vigente» es lo que queda", () => {
     render(
       <EquipmentLifeSection
+        vehicleId="veh-1"
         code="KA-107"
         life={{
           totals, hasMore: false, limit: 20,
@@ -194,7 +195,7 @@ describe("«Órdenes de trabajo» de la ficha", () => {
   })
 
   it("con permiso pero sin órdenes dice qué significa; si hay más de las que caben, enlaza a la lista", () => {
-    const { rerender } = render(<EquipmentLifeSection vehicleId="veh-1" life={life({ rows: [], total: 0 })} code="KA-107" />)
+    const { rerender } = render(<EquipmentLifeSection vehicleId="veh-1" life={life({ rows: [], total: 0, openTotal: 0, closedTotal: 0 })} code="KA-107" />)
     expect(screen.getByText("Este equipo aún no tiene órdenes de trabajo")).toBeTruthy()
     // El vacío es texto dentro de la tarjeta, no un segundo encabezado al nivel de su título.
     expect(screen.queryByRole("heading", { name: "Este equipo aún no tiene órdenes de trabajo" })).toBeNull()
@@ -267,7 +268,7 @@ describe("ficha del equipo: lectura inicial, lectura de ingreso y cambios (UI-EQ
   })
 
   it("con más de cinco cambios, los primeros cinco van a la vista y el resto tras «Mostrar N más» (UI-FIC-9)", () => {
-    const entries = Array.from({ length: 7 }, (_, index) => ({ id: `h-${index}`, createdAt: "2026-11-01T12:00:00.000Z", userName: "Ana", summary: `Cambio ${index + 1}` }))
+    const entries = Array.from({ length: 7 }, (_, index) => ({ id: `h-${index}`, action: "update" as const, changes: {}, createdAt: "2026-11-01T12:00:00.000Z", userName: "Ana", summary: `Cambio ${index + 1}` }))
     render(<EquipmentHistoryList entries={entries} />)
     expect(screen.getByText("Cambio 5")).toBeDefined()
     expect(screen.getByText("Mostrar 2 más")).toBeDefined()

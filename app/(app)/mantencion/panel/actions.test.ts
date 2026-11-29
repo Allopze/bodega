@@ -102,7 +102,7 @@ beforeEach(() => {
 
 async function readSheets(base64: string): Promise<string[]> {
   const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.load(Buffer.from(base64, "base64"))
+  await workbook.xlsx.load(Buffer.from(base64, "base64") as never)
   return workbook.worksheets.map((sheet) => sheet.name)
 }
 
@@ -250,7 +250,7 @@ describe("exportPanelBoardAction", () => {
     const result = await exportPanelBoardAction({ from: "2026-10-01", to: "2026-10-31", faena: "ws-1" })
     expect(result.ok).toBe(true)
     expect(hoy.resolveHoyScope).toHaveBeenCalledWith(expect.anything(), { desde: "2026-10-01", hasta: "2026-10-31", faena: "ws-1" }, expect.any(String))
-    if (!result.ok) return
+    if (!result.ok || !result.data) return
     const sheets = await readSheets(result.data.base64)
     expect(sheets[0]).toBe("Resumen")
     // «Trabajos» va después de las hojas del Panel; «Metadatos» lo agrega el generador del libro al final.
@@ -269,9 +269,9 @@ describe("exportPanelBoardAction", () => {
     hoy.resolveHoyScope.mockResolvedValueOnce({ ...scopeFixture, equipmentElsewhereNotice: "KA-1 · AAAA-01 ya no está en Biodiversa: ahora trabaja en Cholguán." })
     const result = await exportPanelBoardAction({ from: "2026-10-01", to: "2026-10-31", equipo: "v-1" })
     expect(result.ok).toBe(true)
-    if (!result.ok) return
+    if (!result.ok || !result.data) return
     const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.load(Buffer.from(result.data.base64, "base64"))
+    await workbook.xlsx.load(Buffer.from(result.data.base64, "base64") as never)
     expect(workbook.getWorksheet("Días fuera de servicio")!.getRow(2).getCell(2).value).toBe(2.5)
     expect(JSON.stringify(workbook.getWorksheet("Metadatos")!.getSheetValues())).toContain("ya no está en Biodiversa")
   })
@@ -281,7 +281,7 @@ describe("exportPanelBoardAction", () => {
     hoy.loadHoyPanelData.mockResolvedValueOnce({ ...hoyFixture({ reporte: null }), stats: null, compliance: null })
     const result = await exportPanelBoardAction({ from: "2026-10-01", to: "2026-10-31" })
     expect(result.ok).toBe(true)
-    if (!result.ok) return
+    if (!result.ok || !result.data) return
     const sheets = await readSheets(result.data.base64)
     expect(sheets).not.toContain("Fallas reportadas por sistema")
     expect(sheets).not.toContain("Horas operadas por equipo")
@@ -297,9 +297,9 @@ describe("exportPanelBoardAction", () => {
     })
     const result = await exportPanelBoardAction({ from: "2026-10-01", to: "2026-10-31" })
     expect(result.ok).toBe(true)
-    if (!result.ok) return
+    if (!result.ok || !result.data) return
     const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.load(Buffer.from(result.data.base64, "base64"))
+    await workbook.xlsx.load(Buffer.from(result.data.base64, "base64") as never)
     const trabajos = workbook.getWorksheet("Trabajos")!
     // Encabezado + una fila del período.
     expect(trabajos.rowCount).toBe(2)

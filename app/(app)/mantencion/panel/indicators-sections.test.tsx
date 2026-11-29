@@ -68,7 +68,7 @@ describe("ventana de los gráficos de evolución", () => {
         <PautasSection
           {...common}
           canExport
-          pautas={{ counts: counts({ al_dia: 2 }), total: 2, inWorkshop: 0, inWorkshopByOrder: 0 }}
+          pautas={{ counts: counts({ al_dia: 2 }), total: 2, inWorkshop: 0, inWorkshopByOrder: 0, dueIn7Days: 0 }}
           records={{ points: [{ key: "2026-11", preventive: 1, corrective: 0, partial: true }], preventive: 1, preventivePrevious: 0 }}
           outOfService={{ points: [{ key: "2026-11", days: 1, partial: true }], total: 1, totalPrevious: 0 }}
           ranking={[{ vehicleId: "v1", code: "KA-1", plate: "AAAA-01", count: 3 }]}
@@ -212,7 +212,7 @@ describe("WorkOrdersSection", () => {
 
 describe("PautasSection", () => {
   const base = {
-    pautas: { counts: counts({ vencida: 2, proxima: 1, al_dia: 5, sin_lecturas: 2, sin_pauta: 3, baja: 1 }), total: 14, inWorkshop: 1, inWorkshopByOrder: 1 },
+    pautas: { counts: counts({ vencida: 2, proxima: 1, al_dia: 5, sin_lecturas: 2, sin_pauta: 3, baja: 1 }), total: 14, inWorkshop: 1, inWorkshopByOrder: 1, dueIn7Days: 0 },
     records: { points: [{ key: "2026-11", preventive: 3, corrective: 1, partial: true }], preventive: 3, preventivePrevious: 2 },
     outOfService: { points: [{ key: "2026-11", days: 4.5, partial: true }], total: 4.5, totalPrevious: 3 },
     ranking: [{ vehicleId: "v1", code: "KA-1", plate: "AAAA-01", count: 3 }],
@@ -330,7 +330,7 @@ describe("PautasSection", () => {
     const { container } = render(
       <PautasSection
         {...common}
-        pautas={{ counts: counts(), total: 0, inWorkshop: 0, inWorkshopByOrder: 0 }}
+        pautas={{ counts: counts(), total: 0, inWorkshop: 0, inWorkshopByOrder: 0, dueIn7Days: 0 }}
         records={{ points: [{ key: "2026-11", preventive: 0, corrective: 0, partial: true }], preventive: 0, preventivePrevious: 0 }}
         outOfService={{ points: [{ key: "2026-11", days: 0, partial: true }], total: 0, totalPrevious: 0 }}
         ranking={[]}
@@ -344,7 +344,7 @@ describe("PautasSection", () => {
   })
 
   it("sin equipos con pauta el porcentaje no se inventa: la cifra dice qué falta", () => {
-    render(<PautasSection {...common} {...base} pautas={{ counts: counts({ sin_pauta: 4 }), total: 4, inWorkshop: 0, inWorkshopByOrder: 0 }} showRanking />)
+    render(<PautasSection {...common} {...base} pautas={{ counts: counts({ sin_pauta: 4 }), total: 4, inWorkshop: 0, inWorkshopByOrder: 0, dueIn7Days: 0 }} showRanking />)
     expect(screen.getByText("Aún no hay equipos con pauta")).toBeTruthy()
   })
 })

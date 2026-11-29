@@ -62,7 +62,7 @@ function onHistoryPop(event: PopStateEvent) {
   const arrived = layerTokenOf(event.state)
   // Una entrada de una capa que ya se cerró con su botón (o que nunca se apiló): se salta en silencio.
   if (arrived !== null && !historyLayers.some((layer) => layer.token === arrived)) { window.history.back(); return }
-  while (historyLayers.length > 0 && historyLayers[historyLayers.length - 1].token !== arrived) {
+  while (historyLayers.length > 0 && historyLayers.at(-1)?.token !== arrived) {
     const top = historyLayers.pop()
     if (!top) break
     // `back` devuelve `true` si la capa sigue abierta (p. ej. el registro vuelve un paso): se vuelve a apilar su entrada.

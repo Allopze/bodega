@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkOrderTab } from "@/lib/services/mantencion/work-orders/query"
-import type { WorkOrderPartsRequest } from "@/lib/services/mantencion/work-orders/types"
+import type { WorkOrderEventDetail, WorkOrderPartsRequest } from "@/lib/services/mantencion/work-orders/types"
 import { otDetail, otRow } from "./ot-fixtures"
 import { OT_FILTER_PARAMS, buildOtTabs, defaultOtTab, hasExplicitTab, hasWorkOrderFilters, parseWorkOrderQuery } from "./ot-filters"
 import { OtAside } from "./ot-aside"
@@ -612,8 +612,8 @@ describe("columna lateral", () => {
 
 describe("avisos, lateral y lista de la OT (2026-11-29)", () => {
   it("UI-OT-12: el aviso de devolución sólo vive en taller y dice el último motivo, sea rechazo o reapertura", () => {
-    const rejected = { id: "e1", type: "rejected", fromStatus: "recepcionada", toStatus: "en_ejecucion", reason: "Falta la pintura", changeSet: { stage: "conformidad" }, actorName: "Ana", createdAt: "2026-11-20T12:00:00.000Z" }
-    const reopened = { id: "e2", type: "reopened", fromStatus: "cerrada", toStatus: "en_ejecucion", reason: "Nueva falla", changeSet: null, actorName: "Ana", createdAt: "2026-11-25T12:00:00.000Z" }
+    const rejected: WorkOrderEventDetail = { id: "e1", type: "rejected", fromStatus: "recepcionada", toStatus: "en_ejecucion", reason: "Falta la pintura", changeSet: { stage: "conformidad" }, actorName: "Ana", createdAt: "2026-11-20T12:00:00.000Z" }
+    const reopened: WorkOrderEventDetail = { id: "e2", type: "reopened", fromStatus: "cerrada", toStatus: "en_ejecucion", reason: "Nueva falla", changeSet: null, actorName: "Ana", createdAt: "2026-11-25T12:00:00.000Z" }
     const { container, rerender } = render(<OtRejectionNotice detail={otDetail({ status: "en_ejecucion", rejectionCount: 1, events: [rejected, reopened] })} />)
     expect(screen.getByText("Esta orden fue reabierta")).toBeTruthy()
     expect(screen.getByText("Motivo: Nueva falla")).toBeTruthy()
@@ -630,7 +630,7 @@ describe("avisos, lateral y lista de la OT (2026-11-29)", () => {
   })
 
   it("UI-OT-30, UI-NP-15 y UI-OT-19: la asignación dice a quién, el rechazo dice en qué etapa, la línea de nota dice qué pasó y sin registros dice «Sin registros firmados.»", () => {
-    const events = [
+    const events: WorkOrderEventDetail[] = [
       { id: "a1", type: "assigned", fromStatus: "solicitada", toStatus: "asignada", reason: null, changeSet: { from: null, to: "u-2", toName: "Marta Lillo" }, actorName: "Ana", createdAt: "2026-11-20T10:00:00.000Z" },
       { id: "a2", type: "rejected", fromStatus: "recepcionada", toStatus: "en_ejecucion", reason: "Falta", changeSet: { stage: "conformidad" }, actorName: "Ana", createdAt: "2026-11-21T10:00:00.000Z" },
       { id: "a3", type: "parts_note_resolved", fromStatus: null, toStatus: null, reason: null, changeSet: { noteId: "n-1", code: "NP-2026-0007", resolution: "rechazada", itemDescription: "Filtro de combustible", quantity: 2 }, actorName: "Ana", createdAt: "2026-11-22T10:00:00.000Z" },
