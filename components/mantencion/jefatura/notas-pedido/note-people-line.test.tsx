@@ -26,7 +26,7 @@ describe("NotePeopleLine", () => {
 
   it("evento automático (una llegada, la recepción): «el sistema»", () => {
     render(<NotePeopleLine requestedByName="Javier Roa" lastEvent={event({ fromStatus: "en_compra", toStatus: "recibida_parcial", actorName: null })} />)
-    expect(line().textContent).toBe("Pide: Javier Roa · Última acción: Pasó a «Recibida parcial» por el sistema · 21-11-2026 06:30")
+    expect(line().textContent).toBe("Pide: Javier Roa · Última acción: Pasó a «Llegó una parte» por el sistema · 21-11-2026 06:30")
   })
 
   it("sin eventos sólo queda quién pide; sin nombre, un guion", () => {

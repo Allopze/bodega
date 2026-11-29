@@ -8,6 +8,9 @@ import { parseNoteAgeParam } from "@/lib/mantencion/parts-notes-age"
 import { isCivilDate } from "@/lib/validation/dates"
 import type { Permission } from "@/modules/permissions"
 import { formatDateRelative, formatQty } from "@/lib/utils"
+import { IN_FAENA_STAGE_TEXT, LINE_STAGE_TEXT, LINE_STAGE_TONE, PARTIAL_ARRIVAL_TEXT } from "@/lib/mantencion/parts-note-status"
+import { parseQuantity } from "@/lib/mantencion/quantity"
+import { toCents } from "@/lib/stock/quantity"
 
 // Ojo: sólo `import type` de los servicios. Este módulo lo importan componentes de cliente y los
 // servicios traen la base de datos; un import de valor la metería en el bundle.
@@ -83,7 +86,7 @@ export const NOTE_FILTER_PARAMS = ["faena", "q", "situacion", "urgencia", "urgen
 
 /**
  * Los estados exactos que la barra ofrece para afinar DENTRO de cada pestaña (`TAB_CONDITIONS`). «En compra» no ofrece
- * ninguno (la pestaña ya es el estado `en_compra`); «En recepción» ofrece sólo «Recibida parcial» (el resto de la pestaña
+ * ninguno (la pestaña ya es el estado `en_compra`); «En recepción» ofrece sólo «Llegó una parte» (el resto de la pestaña
  * son notas `en_compra` con OC emitida, que se distinguen de las que ya recibieron algo).
  */
 export const STATUSES_BY_TAB: Record<PartsNoteTab, readonly PartsNoteStatus[]> = {
@@ -207,30 +210,9 @@ export function buildPartsNotesTabs(counts: Record<PartsNoteTab, number>, concil
   return tabs
 }
 
-export const NOTE_STATUS_TEXT: Record<PartsNoteStatus, string> = {
-  enviada: "Enviada",
-  aceptada: "Aceptada",
-  en_espera: "En espera",
-  en_gestion: "En gestión",
-  en_compra: "En compra",
-  recibida_parcial: "Recibida parcial",
-  cerrada: "Cerrada",
-  rechazada: "Rechazada",
-  anulada: "Anulada",
-}
-
-/** Tono de la insignia de cada estado: lo que espera una decisión de jefatura va en naranja; lo que espera compras, en azul. */
-export const NOTE_STATUS_TONE: Record<PartsNoteStatus, "signal" | "info" | "success" | "danger" | "neutral"> = {
-  enviada: "signal",
-  aceptada: "info",
-  en_espera: "neutral",
-  en_gestion: "info",
-  en_compra: "info",
-  recibida_parcial: "success",
-  cerrada: "success",
-  rechazada: "danger",
-  anulada: "neutral",
-}
+// El vocabulario de los estados vive en `lib/mantencion/parts-note-status.ts` (fuente única de la web, la app, el impreso y
+// el Excel). Aquí se reexporta con los mismos nombres para quien ya lo importaba de esta ruta.
+export { NOTE_STATUS_DETAIL, NOTE_STATUS_TEXT, NOTE_STATUS_TONE, PARTIAL_ARRIVAL_TEXT } from "@/lib/mantencion/parts-note-status"
 
 /** Rótulo de cada acción de cabecera. Es el mismo de `NOTE_ACTIONS` (el servicio); una prueba cuida que no se separen. */
 export const NOTE_ACTION_LABELS: Record<NoteActionKey, string> = {
@@ -268,25 +250,25 @@ export function ageText(createdAt: string, now: Date = new Date()): string {
 
 // ── Etapa de una línea ───────────────────────────────────────────────────────
 
-/** La clave `en_bodega` es del contrato con el servicio; el rótulo dice «Reservado», porque lo que llega o sale del stock de la faena para una OT queda reservado para ella. */
-export const STAGE_TEXT: Record<PartsNoteLineStage, string> = {
-  pedido: "Pedido",
-  en_compra: "En compra",
-  en_bodega: "Reservado",
-  rechazado: "Rechazado",
-}
+/** El rótulo de cada etapa de la línea: el de `LINE_STAGE_TEXT` (fuente única), con el nombre que ya tenía este módulo. */
+export const STAGE_TEXT = LINE_STAGE_TEXT
 
 /** Insignia de la etapa: el naranja signal es de lo pendiente («Pedido»); lo ya resuelto va en otro tono. */
 export const STAGE_META: Record<PartsNoteLineStage, { label: string; variant: "signal" | "info" | "success" | "danger" }> = {
-  pedido: { label: STAGE_TEXT.pedido, variant: "signal" },
-  en_compra: { label: STAGE_TEXT.en_compra, variant: "info" },
-  en_bodega: { label: STAGE_TEXT.en_bodega, variant: "success" },
-  rechazado: { label: STAGE_TEXT.rechazado, variant: "danger" },
+  pedido: { label: LINE_STAGE_TEXT.pedido, variant: LINE_STAGE_TONE.pedido },
+  en_compra: { label: LINE_STAGE_TEXT.en_compra, variant: LINE_STAGE_TONE.en_compra },
+  en_bodega: { label: LINE_STAGE_TEXT.en_bodega, variant: LINE_STAGE_TONE.en_bodega },
+  rechazado: { label: LINE_STAGE_TEXT.rechazado, variant: LINE_STAGE_TONE.rechazado },
 }
 
-/** Sin OT lo que llega entra a stock libre de la faena, no queda reservado para ninguna orden: la insignia dice «En la faena». */
-export function stageMeta(stage: PartsNoteLineStage, hasWorkOrder: boolean): (typeof STAGE_META)[PartsNoteLineStage] {
-  return !hasWorkOrder && stage === "en_bodega" ? { label: "En la faena", variant: "success" } : STAGE_META[stage]
+/**
+ * La insignia de la etapa. Con llegada parcial (`partial`: llegó algo, pero no todo lo pedido) dice «Llegó una parte», en vez de
+ * «Reservado», que daría la línea por cerrada (UI-NP-10). Sin OT lo que llega entra a stock libre de la faena, no queda reservado
+ * para ninguna orden: dice «En la faena».
+ */
+export function stageMeta(stage: PartsNoteLineStage, hasWorkOrder: boolean, partial = false): (typeof STAGE_META)[PartsNoteLineStage] {
+  if (stage === "en_bodega" && partial) return { label: PARTIAL_ARRIVAL_TEXT, variant: "signal" }
+  return !hasWorkOrder && stage === "en_bodega" ? { label: IN_FAENA_STAGE_TEXT, variant: "success" } : STAGE_META[stage]
 }
 
 export type ProgressStep = { key: "pedido" | "en_compra" | "llego" | "usado"; label: string; state: "done" | "current" | "todo" }
@@ -304,9 +286,12 @@ export function lineProgress(
   const usage = options.usage ?? true
   const arrived = line.stage === "en_bodega" ? line.arrived : 0
   const used = line.stage === "en_bodega" ? line.used : 0
-  const reached = line.stage === "pedido" ? 0 : line.stage === "en_compra" ? 1 : usage && used > 0 ? 3 : 2
-  // Sin OT no hay consumo de una reserva: la cadena termina en lo que llegó a la faena.
-  const complete = arrived > 0 && (usage ? used >= arrived : arrived >= line.quantity)
+  // Mientras falte algo por llegar, el paso actual es «Llegó», aunque ya se haya usado lo que sí llegó (UI-NP-10).
+  const allArrived = arrived > 0 && toCents(arrived) >= toCents(line.quantity)
+  const reached = line.stage === "pedido" ? 0 : line.stage === "en_compra" ? 1 : usage && used > 0 && allArrived ? 3 : 2
+  // Lo llegado tiene que ser todo lo pedido; con OT, además, usado. Sin OT no hay consumo de una reserva: la cadena termina en lo
+  // que llegó a la faena.
+  const complete = allArrived && (!usage || toCents(used) >= toCents(arrived))
   const labels: Array<[ProgressStep["key"], string]> = [
     ["pedido", "Pedido"],
     ["en_compra", "En compra"],
@@ -335,10 +320,12 @@ export function consumptionMeta(status: RecordPartStockStatus): ConsumptionMeta 
   }
 }
 
-/** «1,5» o «1.5» → 1,5. Una cantidad ilegible vale 0 (y no pasa la validación). */
+/**
+ * «1,5» → 1,5 y «1.500» → 1500, como en el formulario de nueva nota y en la app (UI-NP-2). Una cantidad ilegible vale 0 y no pasa
+ * la validación. Delega en el parser único (`parseQuantity`).
+ */
 export function parseQty(text: string): number {
-  const value = Number(text.trim().replace(",", "."))
-  return Number.isFinite(value) ? value : 0
+  return parseQuantity(text) ?? 0
 }
 
 /** Cantidad para un campo de texto: coma decimal, sin ceros de más. */

@@ -12,7 +12,8 @@ import type { WorkOrderAvailablePart, WorkOrderPartsOverview } from "@/lib/servi
 import { formatQty } from "@/lib/utils"
 import { LineProgress } from "./line-progress"
 import { NoteReasonDialog } from "./note-reason-dialog"
-import { consumptionMeta, NOTE_STATUS_TEXT, parseQty, qtyInputText } from "./parts-notes-format"
+import { consumptionMeta, parseQty, qtyInputText } from "./parts-notes-format"
+import { NoteStatusBadge } from "./note-status-badge"
 import { isPartsNoteOpen } from "@/lib/mantencion/contracts"
 
 const TEXT_LINK = "font-mono text-sm font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
@@ -84,7 +85,7 @@ export function OtPartsOverview({ workOrderId, overview, canOpenNotes, canManage
                   {canOpenNotes
                     ? <Link href={`/mantencion/notas-pedido/${note.id}`} className={TEXT_LINK}>{note.code}</Link>
                     : <span className="font-mono text-sm font-semibold">{note.code}</span>}
-                  <span className="text-xs text-[var(--color-text-muted)]">{NOTE_STATUS_TEXT[note.status]}</span>
+                  <NoteStatusBadge status={note.status} />
                   {note.equipmentStopped && noteWaiting(note) && <Badge variant="signal" size="sm">Equipo detenido</Badge>}
                 </div>
                 <ul aria-label={`Líneas de ${note.code}`} className="mt-2 flex flex-col gap-2">

@@ -1,7 +1,8 @@
 import { MANT_PARTS_NOTE_MAX_LINES } from "@/lib/mantencion/contracts"
-import { parseLocaleNumber } from "@/lib/mantencion/normalize"
-import { isWholeCents } from "@/lib/stock/quantity"
+import { parseQuantity, quantityIssue, type QuantityIssue } from "@/lib/mantencion/quantity"
 import type { NewNoteOptions, NewNoteVehicle } from "@/lib/services/mantencion/parts-notes/new-note-options"
+
+export { parseQuantity }
 
 /**
  * Modelo del formulario «Nueva nota de pedido» (web): el borrador, sus cambios de faena y de OT, la validación previa al
@@ -163,20 +164,12 @@ export function changeWorkOrder(draft: NoteDraft, workOrderId: string, options: 
   }
 }
 
-/**
- * «1,5» y «1.5» valen lo mismo; «8.100» es ocho mil cien (punto de miles, como en el registro del mecánico), no 8,1
- * (ADR 0001, NP-1). `null` si no es una cantidad válida: mayor que cero, hasta 100.000 y con como máximo dos decimales.
- */
-export function parseQuantity(text: string): number | null {
-  const value = parseLocaleNumber(text.trim())
-  if (value === null || value === "invalid") return null
-  return value > 0 && value <= 100_000 && isWholeCents(value) ? value : null
-}
-
-/** Un número bien escrito con más de dos decimales: se dice «máximo dos decimales» y no «mayor que cero». */
-function hasTooManyDecimals(text: string): boolean {
-  const value = parseLocaleNumber(text.trim())
-  return typeof value === "number" && value > 0 && value <= 100_000 && !isWholeCents(value)
+/** Lo que se dice de cada falla de una cantidad (`quantityIssue`). */
+const QUANTITY_MESSAGE: Record<QuantityIssue, string> = {
+  vacia: "Indica una cantidad mayor que cero.",
+  invalida: "Indica una cantidad mayor que cero.",
+  decimales: "Usa como máximo dos decimales.",
+  entera: "Esta unidad se pide en números enteros.",
 }
 
 /** Errores por campo (`worksiteId`, `lines.<n>.description`…) con los mismos textos que da el servidor. Vacío = se puede enviar. */
@@ -186,9 +179,8 @@ export function validateDraft(draft: NoteDraft): Record<string, string> {
   if (draft.lines.length === 0 || draft.lines.every(isBlankLine)) errors.lines = "Agrega al menos un repuesto."
   draft.lines.forEach((line, index) => {
     if (line.description.trim().length < 3) errors[`lines.${index}.description`] = "Describe el repuesto (al menos 3 letras)."
-    if (parseQuantity(line.quantity) === null) {
-      errors[`lines.${index}.quantity`] = hasTooManyDecimals(line.quantity) ? "Usa como máximo dos decimales." : "Indica una cantidad mayor que cero."
-    }
+    const issue = quantityIssue(line.quantity, line.unit)
+    if (issue) errors[`lines.${index}.quantity`] = QUANTITY_MESSAGE[issue]
     if (!line.unit.trim()) errors[`lines.${index}.unit`] = "Indica la unidad."
   })
   return errors

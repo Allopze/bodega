@@ -99,7 +99,7 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     // La nota recibida en parte se ve con su estado; la cerrada, también.
     await expect(filaDe(page, notas.cerrada)).toContainText("Cerrada")
     await pestana(page, "En recepción").click()
-    await expect(filaDe(page, notas.recibida)).toContainText("Recibida parcial")
+    await expect(filaDe(page, notas.recibida)).toContainText("Llegó una parte")
     expect(errores).toEqual([])
   })
 
@@ -202,7 +202,7 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     expect((await notaPorId(notas.c.id))!.lines.map((linea) => linea.resolution)).toEqual(["rechazada", "rechazada"])
     expect(await motivosDeRechazo(notas.c.id)).toEqual([motivo, motivo])
     expect(await comprasDeNota(notas.c.id), "rechazar no compra nada").toEqual([])
-    // El lote rechaza línea por línea: a la primera la nota queda «En gestión» y con la última, rechazada (el estado se deriva de las líneas).
+    // El lote rechaza línea por línea: a la primera la nota queda «Por resolver» y con la última, rechazada (el estado se deriva de las líneas).
     expect((await eventosDeNota(notas.c.id)).map((evento) => `${evento.from ?? "·"}>${evento.to}`)).toEqual(["·>enviada", "enviada>en_gestion", "en_gestion>rechazada"])
 
     // Salió de «Por revisar» y está en «Cerradas», con su estado.

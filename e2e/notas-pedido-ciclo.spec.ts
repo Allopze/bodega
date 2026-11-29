@@ -18,7 +18,7 @@ import {
  *      líneas aparecen en la cola de /compras; la nota queda «En compra»;
  *   3  Compras toma la solicitud aprobada desde su cola, arma y emite la OC (catalogando la línea libre): la nota sigue «En compra»
  *      con la OC a la vista en cada línea. «Comprar» a mano (`?np=`) lo cubre `notas-pedido.spec.ts`;
- *   4  la recepción en faena de una parte → «Recibida parcial» y el stock de la faena sube; recibir más de lo comprado se rechaza;
+ *   4  la recepción en faena de una parte → «Llegó una parte» y el stock de la faena sube; recibir más de lo comprado se rechaza;
  *   5  la recepción del resto cierra la nota sola, y el historial cuenta todas las transiciones.
  *
  * Con estado y en orden, pero autocontenida: siembra su propio repuesto (sufijo por corrida). Usuarios de
@@ -284,7 +284,7 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
 
   // ── 4 · Recepción parcial en faena ──────────────────────────────────────────────────────────────
 
-  test("4 · recibir más de lo comprado se rechaza; la recepción parcial en faena deja la nota «Recibida parcial» y sube el stock", async ({ page }) => {
+  test("4 · recibir más de lo comprado se rechaza; la recepción parcial en faena deja la nota «Llegó una parte» y sube el stock", async ({ page }) => {
     expect(orderId, "depende del paso 3").toBeTruthy()
     const errores = vigilarConsola(page)
     await entrarPlataforma(page, ADMIN)
@@ -319,11 +319,11 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
     await expect(ingreso).toContainText(REPUESTO_CICLO.name)
     await expect(ingreso).toContainText("+1")
 
-    // La nota: «Recibida parcial», con lo que llegó de la línea del catálogo.
+    // La nota: «Llegó una parte», con lo que llegó de la línea del catálogo.
     await page.goto(detalle(nota.id))
-    await expect(page.getByText("Recibida parcial", { exact: true }).first()).toBeVisible()
+    await expect(page.getByText("Llegó una parte", { exact: true }).first()).toBeVisible()
     await expect(lineaDe(page, REPUESTO_CICLO.name).getByRole("list", { name: "Avance de la línea" })).toContainText(`Llegó 1/${CANTIDAD.catalogo}`)
-    await expect(historial(page).filter({ hasText: "Recibida parcial" })).toHaveCount(1)
+    await expect(historial(page).filter({ hasText: "Llegó una parte" })).toHaveCount(1)
     expect(errores).toEqual([])
   })
 
@@ -359,7 +359,7 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
     await page.goto(detalle(nota.id))
     await expect(historial(page)).toHaveCount(6, { timeout: 30_000 })
     await expect(historial(page).first()).toContainText("Nota creada")
-    await expect(historial(page).last()).toContainText("Recibida parcial")
+    await expect(historial(page).last()).toContainText("Llegó una parte")
     await expect(historial(page).last()).toContainText("Cerrada")
     await expect(historial(page).filter({ hasText: "Motivo: Esperando el visto bueno del jefe de taller" })).toHaveCount(1)
     await expect(page.getByText("Cerrada", { exact: true }).first()).toBeVisible()

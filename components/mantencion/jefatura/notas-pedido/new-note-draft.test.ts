@@ -77,6 +77,15 @@ describe("validación y envío", () => {
     expect(validateDraft(newDraft(SINGLE_WORKSITE_OPTIONS))).toMatchObject({ lines: "Agrega al menos un repuesto." })
   })
 
+  it("UI-NP-26: los decimales sólo en unidades fraccionables; una unidad contable pide números enteros", () => {
+    const withLine = (quantity: string, unit: string) => ({ ...filled(newDraft(SINGLE_WORKSITE_OPTIONS)), lines: [{ ...newLine("l1"), description: "Manguera", quantity, unit }] })
+    expect(validateDraft(withLine("1,5", "litro"))).toEqual({})
+    expect(validateDraft(withLine("2", "unidad"))).toEqual({})
+    expect(validateDraft(withLine("1,5", "unidad"))).toEqual({ "lines.0.quantity": "Esta unidad se pide en números enteros." })
+    expect(validateDraft(withLine("1,555", "litro"))).toEqual({ "lines.0.quantity": "Usa como máximo dos decimales." })
+    expect(validateDraft(withLine("0", "litro"))).toEqual({ "lines.0.quantity": "Indica una cantidad mayor que cero." })
+  })
+
   it("las líneas vacías se quitan antes de validar (siempre queda una) y los índices de error son los de la pantalla", () => {
     const draft = { ...newDraft(SINGLE_WORKSITE_OPTIONS), lines: [{ ...newLine("l1"), description: "Filtro", quantity: "1" }, newLine("l2"), newLine("l3")] }
     expect(pruneBlankLines(draft).lines.map((line) => line.key)).toEqual(["l1"])

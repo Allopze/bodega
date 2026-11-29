@@ -33,7 +33,7 @@ describe("«Repuestos» de la OT: notas de pedido", () => {
     // El primer elemento es la nota; los siguientes son sus líneas (anidadas).
     const note = notes().getAllByRole("listitem")[0]!
     expect(within(note).getByRole("link", { name: "NP-2026-0001" }).getAttribute("href")).toBe("/mantencion/notas-pedido/n1")
-    expect(within(note).getByText("En gestión")).toBeTruthy()
+    expect(within(note).getByText("Por resolver")).toBeTruthy()
     expect(within(note).getByText("Equipo detenido")).toBeTruthy()
     const chains = within(note).getAllByRole("list", { name: "Avance de la línea" })
     expect(chains).toHaveLength(2)

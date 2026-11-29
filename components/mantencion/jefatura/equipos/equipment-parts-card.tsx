@@ -6,7 +6,8 @@ import { isPartsNoteOpen } from "@/lib/mantencion/contracts"
 import { formatNumber, plural } from "@/lib/mantencion/format"
 import type { EquipmentConsumption, EquipmentList, EquipmentNote } from "@/lib/services/mantencion/equipment-parts"
 import { formatDate, formatQty } from "@/lib/utils"
-import { consumptionMeta, NOTE_STATUS_TEXT, NOTE_STATUS_TONE } from "../notas-pedido/parts-notes-format"
+import { consumptionMeta } from "../notas-pedido/parts-notes-format"
+import { NoteStatusBadge } from "../notas-pedido/note-status-badge"
 import { SectionCard } from "../shared/section-card"
 import type { EquipmentPartsData } from "./equipment-detail-types"
 
@@ -31,7 +32,7 @@ function NoteRow({ note, canOpenNotes, canOpenWorkOrders }: { note: EquipmentNot
     <li className="py-2.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Code href={canOpenNotes ? `/mantencion/notas-pedido/${note.id}` : null}>{note.code}</Code>
-        <Badge variant={NOTE_STATUS_TONE[note.status]} size="sm">{NOTE_STATUS_TEXT[note.status]}</Badge>
+        <NoteStatusBadge status={note.status} />
         {note.urgent && isPartsNoteOpen(note.status) && <Badge variant="signal" size="sm">Urgente</Badge>}
         <span className="ml-auto font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{formatDate(note.createdAt)}</span>
       </div>

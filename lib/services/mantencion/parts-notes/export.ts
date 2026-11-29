@@ -8,11 +8,11 @@ import {
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { PARTS_NOTE_STATUSES } from "@/lib/mantencion/contracts"
+import { LINE_STAGE_TEXT, NOTE_STATUS_TEXT } from "@/lib/mantencion/parts-note-status"
 import { EXCEL_DATETIME_FORMAT, excelDateTime } from "@/lib/reports/excel-dates"
 import { buildXlsxBuffer } from "@/lib/reports/export-module/excel-builder"
 import type { ReportCell, ReportData, ReportSheet } from "@/lib/reports/export-module/types"
 import { todayInChile } from "@/lib/utils"
-import { NOTE_STATUS_TEXT } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-format"
 import { viewerFromSession } from "../access"
 import type { NoteItemResolution, PartsNoteEvent, PartsNoteFilterSet, PartsNoteStatus, PartsNoteTab } from "../parts/types"
 import { NP_PERMISSIONS } from "./access"
@@ -38,11 +38,12 @@ export type PartsNotesExportOutcome =
   | { ok: true; buffer: ArrayBuffer; filename: string; truncated: boolean; rowLimit: number; noteCount: number }
   | { ok: false; reason: "forbidden"; message: string }
 
+/** La resolución de la línea con el rótulo de su etapa en pantalla (`LINE_STAGE_TEXT`), para que el libro y la bandeja digan lo mismo. */
 const RESOLUTION_TEXT: Record<NoteItemResolution, string> = {
-  pendiente: "Pendiente",
-  desde_stock: "Desde stock",
-  en_compra: "En compra",
-  rechazada: "Rechazada",
+  pendiente: LINE_STAGE_TEXT.pedido,
+  desde_stock: LINE_STAGE_TEXT.en_bodega,
+  en_compra: LINE_STAGE_TEXT.en_compra,
+  rechazada: LINE_STAGE_TEXT.rechazado,
 }
 
 const EVENT_KIND_TEXT: Record<PartsNoteEvent["kind"], string> = {

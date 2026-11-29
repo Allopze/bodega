@@ -52,7 +52,7 @@ const script = await import("@/scripts/np-recalcular-estados")
 /**
  * Estados de la nota de pedido que salen del historial y de las líneas (ADR 0001, 2026-11-27), contra Postgres de verdad:
  *
- *  - D23 · una nota «en espera» cuya OT termina sale de la espera (evento automático) en vez de quedar en «En gestión»;
+ *  - D23 · una nota «en espera» cuya OT termina sale de la espera (evento automático) en vez de quedar en «Por resolver» (antes «En gestión»);
  *  - D26 · «aceptada» se deriva del historial: sobrevive a una compra que muere y se borra con una reapertura;
  *  - D27 · una importada «Cerrada» muestra sus líneas como llegadas, sin cambiar el estado derivado;
  *  - D28 · el recálculo único de las notas anteriores a 0405 (simulación sin escritura, idempotente, sólo notas de la plataforma);
@@ -71,7 +71,7 @@ describe("nota en espera cuya OT termina (D23)", () => {
   it.each([
     ["cerrada", { kind: "cerrada" as const }, /orden de trabajo se cerró/],
     ["anulada", { kind: "anulada" as const, reason: "El equipo se dio de baja" }, /orden de trabajo se anuló: El equipo se dio de baja/],
-  ])("con la OT %s, la nota sale de la espera con un evento automático y no queda en «En gestión»", async (_name, end, reasonPattern) => {
+  ])("con la OT %s, la nota sale de la espera con un evento automático y no queda en «Por resolver»", async (_name, end, reasonPattern) => {
     const jefe = await viewerOf(IDS.jefe)
     const note = await phoneOtNote()
     expect((await holdPartsNote(jefe, { noteId: note.noteId, reason: "Esperando una cotización" })).ok).toBe(true)

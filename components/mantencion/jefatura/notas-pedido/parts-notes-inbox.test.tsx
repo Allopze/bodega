@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { noteRow } from "./notas-pedido-fixtures"
 import {
-  ageText, buildPartsNotesTabs, chargesText, defaultInboxTab, exportParamsOf, inboxHref, INBOX_TAB_LABELS, lineProgress, NOTE_FILTER_PARAMS, parsePartsNotesQuery, parsePartsNoteFilters, pendingLinesText, STATUSES_BY_TAB,
+  ageText, buildPartsNotesTabs, chargesText, defaultInboxTab, exportParamsOf, inboxHref, INBOX_TAB_LABELS, lineProgress, NOTE_FILTER_PARAMS, parsePartsNotesQuery, parsePartsNoteFilters, parseQty, pendingLinesText, stageMeta, STATUSES_BY_TAB,
 } from "./parts-notes-format"
 
 // jsdom no implementa `scrollIntoView`, que Radix Select llama al abrir la lista.
@@ -170,7 +170,7 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(screen.getByRole("button", { name: "Más filtros (2 activos)" })).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
     fireEvent.click(screen.getByRole("combobox", { name: "Filtrar por estado" }))
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Enviada", "Aceptada", "En espera", "En gestión"])
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Enviada", "Aceptada", "En espera", "Por resolver"])
     fireEvent.click(screen.getByRole("option", { name: "En espera" }))
     const [url] = navigation.replace.mock.calls.at(-1)! as [string]
     expect(new URLSearchParams(url.split("?")[1])).toEqual(new URLSearchParams("estado=por_revisar&situacion=en_espera&solicitante=Javier"))
@@ -188,7 +188,7 @@ describe("pestañas y filtros de la bandeja", () => {
     render(<PartsNotesFilters worksites={[]} allWorksitesLabel="Todas las faenas" tab="en_recepcion" />)
     fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
     fireEvent.click(screen.getByRole("combobox", { name: "Filtrar por estado" }))
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Recibida parcial"])
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Llegó una parte"])
   })
 
   it("cada filtro activo es una pastilla removible, y «Limpiar filtros» los quita todos sin tocar la pestaña", () => {
@@ -245,6 +245,44 @@ describe("textos de la fila", () => {
     expect(lineProgress({ ...base, stage: "en_bodega", arrived: 2, used: 2 })!.every((step) => step.state === "done")).toBe(true)
     // Una línea rechazada no avanza.
     expect(lineProgress({ ...base, stage: "rechazado" })).toBeNull()
+  })
+
+  it("con llegada parcial el paso actual es «Llegó», aunque ya se haya usado lo que llegó (UI-NP-10: pidió 5, llegaron 2, usaron 2)", () => {
+    const line = { quantity: 5, arrived: 2, used: 2, stage: "en_bodega" as const }
+    const steps = lineProgress(line)!
+    expect(steps.map((step) => step.label)).toEqual(["Pedido", "En compra", "Llegó 2/5", "Usado 2/2"])
+    expect(steps.map((step) => step.state)).toEqual(["done", "done", "current", "todo"])
+    // Sin OT no hay consumo: la cadena también se detiene en «Llegó», porque faltan 3.
+    expect(lineProgress(line, { usage: false })!.map((step) => step.state)).toEqual(["done", "done", "current"])
+  })
+
+  it("una línea no está completa mientras falte algo por llegar, aunque lo que llegó esté usado", () => {
+    const steps = lineProgress({ quantity: 5, arrived: 2, used: 2, stage: "en_bodega" })!
+    expect(steps.every((step) => step.state === "done")).toBe(false)
+  })
+
+  it("con todo lo pedido llegado y usado, la cadena queda hecha; con todo llegado y sin usar, falta «Usado»", () => {
+    expect(lineProgress({ quantity: 5, arrived: 5, used: 5, stage: "en_bodega" })!.every((step) => step.state === "done")).toBe(true)
+    expect(lineProgress({ quantity: 5, arrived: 5, used: 2, stage: "en_bodega" })!.map((step) => step.state)).toEqual(["done", "done", "done", "current"])
+    // Sin OT, llegar todo basta.
+    expect(lineProgress({ quantity: 5, arrived: 5, used: 0, stage: "en_bodega" }, { usage: false })!.every((step) => step.state === "done")).toBe(true)
+  })
+
+  it("la etapa de una llegada parcial dice «Llegó una parte» (naranja, pendiente); completa, «Reservado»; sin OT, «En la faena»", () => {
+    expect(stageMeta("en_bodega", true, true)).toEqual({ label: "Llegó una parte", variant: "signal" })
+    expect(stageMeta("en_bodega", true)).toEqual({ label: "Reservado", variant: "success" })
+    expect(stageMeta("en_bodega", false)).toEqual({ label: "En la faena", variant: "success" })
+    expect(stageMeta("pedido", true, true)).toEqual({ label: "Pedido", variant: "signal" })
+  })
+
+  it("UI-NP-2: «1.500», «1,5» y «1.500,5» se leen igual en la bandeja, la reserva y la liberación", () => {
+    expect(parseQty("1.500")).toBe(1500)
+    expect(parseQty("1,5")).toBe(1.5)
+    expect(parseQty("1.500,5")).toBe(1500.5)
+    expect(parseQty("1.5")).toBe(1.5)
+    // Una cantidad ilegible vale 0 y no pasa la validación.
+    expect(parseQty("abc")).toBe(0)
+    expect(parseQty("")).toBe(0)
   })
 })
 
@@ -312,7 +350,7 @@ describe("PartsNotesTable", () => {
     const statuses = ["enviada", "aceptada", "en_espera", "en_gestion", "en_compra", "recibida_parcial", "cerrada", "rechazada", "anulada"] as const
     render(<PartsNotesTable rows={statuses.map((status, index) => noteRow({ id: `n${index}`, code: `NP-${index}`, status }))} />)
     const labels = table().getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[4]!.textContent)
-    expect(labels).toEqual(["Enviada", "Aceptada", "En espera", "En gestión", "En compra", "Recibida parcial", "Cerrada", "Rechazada", "Anulada"])
+    expect(labels).toEqual(["Enviada", "Aceptada", "En espera", "Por resolver", "En compra", "Llegó una parte", "Cerrada", "Rechazada", "Anulada"])
   })
 
   it("«Equipo detenido» sólo en una nota que sigue pendiente; una cerrada no lleva el naranja", () => {
