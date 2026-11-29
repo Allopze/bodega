@@ -110,8 +110,9 @@ export function FilterToolbar({
                         Limpiar
                       </Button>
                     )}
+                    {/* Cada filtro ya se aplicó al cambiarlo: el botón sólo cierra la hoja. «Listo» lo dice; «Aplicar» hacía creer que faltaba un paso (UI-REG-17). */}
                     <Button type="button" onClick={() => setSheetOpen(false)}>
-                      Aplicar filtros
+                      Listo
                     </Button>
                   </SheetFooter>
                 </SheetContent>

@@ -27,6 +27,10 @@ import { formatCompactQty, formatQty } from "@/lib/utils"
  *   sus hijos a los lectores de pantalla y un enlace adentro es un control anidado (axe
  *   `nested-interactive`; crítica de Control operacional 2026-11-15, paso 6). Sin enlaces
  *   sigue siendo una imagen con nombre, y «Ver datos» trae las cifras.
+ * - Un ranking que además es filtro (Panel de Mantención) marca la fila elegida con
+ *   `selectedKey`: su rótulo lleva `aria-current` y las demás barras se atenúan. Con
+ *   `linkMode="replace"` el clic cambia la URL sin apilar historial ni mover el scroll.
+ *   Bajo 360 px esa marca no llega: `RankedList` no admite selección (pendiente).
  */
 
 export interface BarRankingItem {
@@ -52,9 +56,15 @@ export interface BarRankingChartProps {
   order?: "desc" | "input"
   limit?: number
   color?: string
+  /** Clave de la fila elegida (filtro del tablero). Sólo se marca si está entre las filas dibujadas. */
+  selectedKey?: string | null
+  /** Cómo navega un clic: `push` (por defecto) o `replace` sin mover el scroll, para filtros en la URL. */
+  linkMode?: "push" | "replace"
 }
 
 const ROW_HEIGHT = 30
+/** Opacidad de las barras no elegidas cuando hay una elegida (mismo criterio que `MonthlyWorkChart`). */
+const DIMMED_OPACITY = 0.25
 const MAX_LABEL = 22
 
 function truncate(label: string) {
@@ -69,6 +79,8 @@ export function BarRankingChart({
   order = "desc",
   limit = 8,
   color = CHART_COLORS.brand,
+  selectedKey = null,
+  linkMode = "push",
 }: BarRankingChartProps) {
   const motion = useChartMotion()
   const router = useRouter()
@@ -83,23 +95,41 @@ export function BarRankingChart({
   const labelWidth = Math.min(160, Math.max(56, Math.round(longest * 6.6) + 12))
   const config: ChartConfig = { value: { label: ariaLabel, color } }
   const clickable = rows.some((row) => row.href)
+  // La elegida atenúa a las demás sólo si está dibujada: un filtro fuera del límite no deja el gráfico apagado.
+  const focusKey = selectedKey !== null && rows.some((row) => row.key === selectedKey) ? selectedKey : null
 
   const go = (href: string | undefined) => (event?: MouseEvent) => {
     if (!href) return
     event?.preventDefault()
-    router.push(href)
+    if (linkMode === "replace") router.replace(href, { scroll: false })
+    else router.push(href)
+  }
+
+  // Bajo 360 px el ranking es `RankedList`, que sólo sabe navegar con `push`. Con `replace` el clic
+  // se resuelve aquí, en captura, antes de que el `Link` de la lista lo tome (`next/link` no navega
+  // si el evento ya viene `defaultPrevented`). Los clics con modificador siguen siendo del navegador.
+  const replaceNarrowLink = (event: MouseEvent<HTMLDivElement>) => {
+    if (linkMode !== "replace" || event.defaultPrevented || event.button !== 0) return
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null
+    const href = anchor?.getAttribute("href")
+    if (!href) return
+    event.preventDefault()
+    router.replace(href, { scroll: false })
   }
 
   const ranking = (
-    <RankedList
-      ariaLabel={ariaLabel}
-      format="count"
-      unit={unit}
-      order={order === "desc" ? "desc" : "input"}
-      limit={rows.length}
-      showShare={false}
-      items={rows.map((row) => ({ key: row.key, label: row.label, value: row.value, detail: row.detail, href: row.href }))}
-    />
+    <div onClickCapture={replaceNarrowLink}>
+      <RankedList
+        ariaLabel={ariaLabel}
+        format="count"
+        unit={unit}
+        order={order === "desc" ? "desc" : "input"}
+        limit={rows.length}
+        showShare={false}
+        items={rows.map((row) => ({ key: row.key, label: row.label, value: row.value, detail: row.detail, href: row.href }))}
+      />
+    </div>
   )
 
   return (
@@ -125,15 +155,21 @@ export function BarRankingChart({
             tick={({ x, y, payload }: { x?: number | string; y?: number | string; payload?: { value?: unknown } }) => {
               const value = String(payload?.value ?? "")
               const row = byShort.get(value)
+              const selected = focusKey !== null && row?.key === focusKey
               const text = (
-                <text x={x} y={y} dy={4} textAnchor="end" fontSize={12} fill="var(--color-text)">
+                <text x={x} y={y} dy={4} textAnchor="end" fontSize={12} fill="var(--color-text)" fontWeight={selected ? 600 : undefined}>
                   {value}
                 </text>
               )
               // El enlace cubre la fila entera del rótulo (su ancho y el alto de la fila), no sólo los
               // 12 px del texto: es el objetivo que se toca en móvil (crítica 2026-11-15, paso 6).
               return row?.href ? (
-                <a href={row.href} onClick={go(row.href)} className="cursor-pointer hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">
+                <a
+                  href={row.href}
+                  onClick={go(row.href)}
+                  aria-current={selected ? "true" : undefined}
+                  className="cursor-pointer hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
+                >
                   <title>{row.label}</title>
                   <rect x={Number(x ?? 0) - labelWidth} y={Number(y ?? 0) - ROW_HEIGHT / 2} width={labelWidth} height={ROW_HEIGHT} fill="transparent" />
                   {text}
@@ -168,7 +204,9 @@ export function BarRankingChart({
             onClick={(entry: { payload?: BarRankingItem }) => go(entry.payload?.href)()}
             {...motion}
           >
-            {data.map((row) => <Cell key={row.key} fill={row.color ?? color} />)}
+            {data.map((row) => (
+              <Cell key={row.key} fill={row.color ?? color} fillOpacity={focusKey !== null && row.key !== focusKey ? DIMMED_OPACITY : 1} />
+            ))}
             <LabelList
               dataKey="value"
               // Un `<text>` propio y no el de recharts: el suyo parte la cifra en dos líneas

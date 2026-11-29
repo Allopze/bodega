@@ -30,6 +30,7 @@ export function StageTabs({
   ariaLabel,
   param = "estado",
   pageParam = "page",
+  historyMode = "push",
 }: {
   tabs: StageTab[]
   ariaLabel: string
@@ -37,6 +38,12 @@ export function StageTabs({
   param?: string
   /** Parámetro de paginación de la lista: se quita al cambiar de pestaña. */
   pageParam?: string
+  /**
+   * Cómo entra cada pestaña al historial. `push` (por defecto) deja «Atrás» volver a la pestaña
+   * anterior, que es lo que esperan Solicitudes, Compras y el resto. `replace` es para las
+   * pestañas que sólo cambian la consulta (Registros): «Atrás» sale de la lista (UI-REG-10).
+   */
+  historyMode?: "push" | "replace"
 }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -69,6 +76,7 @@ export function StageTabs({
             key={tab.value || "all"}
             href={hrefFor(tab.value)}
             scroll={false}
+            replace={historyMode === "replace"}
             aria-current={active ? "page" : undefined}
             className={cn(
               "-mb-px inline-flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-3.5 text-sm font-medium sm:min-h-9",

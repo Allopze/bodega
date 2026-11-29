@@ -1,10 +1,21 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, act } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { cleanup, fireEvent, render, screen, act, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { FilterToolbar } from "./filter-toolbar"
 
 describe("FilterToolbar · Más filtros", () => {
   afterEach(cleanup)
+
+  it("el pie de la hoja dice «Listo» y sólo cierra: cada filtro ya se aplicó al cambiarlo (UI-REG-17)", async () => {
+    const onClearAll = vi.fn()
+    render(<FilterToolbar overflowFilters={<input aria-label="Extra" />} onClearAll={onClearAll} />)
+    fireEvent.click(screen.getByRole("button", { name: "Más filtros" }))
+    await screen.findByRole("dialog")
+    expect(screen.queryByRole("button", { name: "Aplicar filtros" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Listo" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(onClearAll).not.toHaveBeenCalled()
+  })
 
   it("el nombre accesible incluye el conteo (TIUX-57)", () => {
     render(<FilterToolbar overflowFilters={<div />} activeCount={1} />)

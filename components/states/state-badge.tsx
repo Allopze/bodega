@@ -1,7 +1,6 @@
 import * as React from "react"
 import { Badge } from "@/components/ui/badge"
 import type { ItemStatus } from "@/lib/services/item-state"
-import { cn } from "@/lib/utils"
 import type { VariantProps } from "class-variance-authority"
 import { badgeVariants } from "@/components/ui/badge"
 import { FEEDBACK_ESTADO_LABELS, FEEDBACK_TIPO_LABELS } from "@/lib/validation/feedback"
@@ -274,10 +273,7 @@ export function StateBadge({
       size={size}
       dot={dot}
       title={describeState(meta.description, officeName)}
-      className={cn(
-        meta.family === "signal" && "border-[1.5px]",
-        className,
-      )}
+      className={className}
     >
       {meta.label}
     </Badge>
@@ -325,7 +321,7 @@ export function MetaBadge({ meta, size = "default", title, className, children, 
       variant={meta.variant}
       size={size}
       title={title}
-      className={cn(meta.variant === "signal" && "border-[1.5px]", className)}
+      className={className}
       {...props}
     >
       {children ?? meta.label}

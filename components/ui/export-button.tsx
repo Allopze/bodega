@@ -93,6 +93,8 @@ export interface ExportLinkProps {
   className?: string
   /** `true` (default) descarga con el nombre que da el servidor; un `string` fija el nombre del archivo. */
   download?: boolean | string
+  /** Ícono del enlace. Por defecto, el de «Exportar Excel» (`EXPORT_ICON`); un PDF pasa `FilePdf`. */
+  icon?: React.ComponentType<{ className?: string }>
 }
 
 /**
@@ -109,11 +111,12 @@ export function ExportLink({
   size = "sm",
   className,
   download = true,
+  icon: Icon = EXPORT_ICON,
 }: ExportLinkProps) {
   return (
     <Button variant={variant} size={size} className={className} asChild>
       <a href={href} download={download || undefined} aria-label={ariaLabel}>
-        <EXPORT_ICON className="h-4 w-4 mr-1 shrink-0" />
+        <Icon className="h-4 w-4 mr-1 shrink-0" />
         {label}
       </a>
     </Button>
