@@ -127,6 +127,7 @@ describe("equipo detenido sólo con OT, como en la app (UI-NP-25)", () => {
       lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad" }],
     })
     expect(withOt.ok).toBe(true)
+    if (!withOt.ok) return
     // Con OT, el detenido es también urgente: así la nota no queda sin urgencia (B1).
     expect(await noteRow(withOt.noteId)).toMatchObject({ equipmentStopped: true, urgent: true })
     const withoutOt = await manual.createPartsNote(jefe, {
@@ -134,6 +135,7 @@ describe("equipo detenido sólo con OT, como en la app (UI-NP-25)", () => {
       lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad" }],
     })
     expect(withoutOt.ok).toBe(true)
+    if (!withoutOt.ok) return
     expect(await noteRow(withoutOt.noteId)).toMatchObject({ equipmentStopped: false, urgent: true })
   })
 })
