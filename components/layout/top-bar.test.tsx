@@ -7,6 +7,7 @@ import type { Session } from "next-auth"
 import { readFileSync } from "node:fs"
 import { consumePendingOpen, OPEN_COMMAND_PALETTE_EVENT } from "./command-palette-events"
 import { Breadcrumbs } from "@/components/ui/page-header"
+import { PAGE_GUTTER_X, PAGE_WIDE_MAX, PageContainer } from "@/components/ui/page-container"
 import { ShellHeaderProvider, useShellHeader, useWorksiteFilterPresence } from "./header-context"
 import { TopBar } from "./top-bar"
 
@@ -87,6 +88,30 @@ describe("TopBar", () => {
     )
 
     expect(await screen.findByRole("searchbox", { name: "Filtrar en esta página" })).toBeInTheDocument()
+  })
+
+  // Panel de mantención a ~1920 px (2026-11-30): la ruta y el título empezaban 8 px CSS
+  // antes que pestañas y filtros porque la barra usaba `md:px-6` y el contenedor `md:px-8`.
+  // El borde izquierdo (y el derecho, el de las acciones) sale de la misma columna: mismo
+  // gutter y mismo tope centrado que `PageContainer` en su variante por defecto.
+  describe("alineación con la columna de contenido", () => {
+    it("usa el mismo gutter y el mismo tope centrado que PageContainer `wide`", () => {
+      const view = render(
+        <ShellHeaderProvider>
+          <TopBar session={makeSession()} onMenuToggle={vi.fn()} />
+        </ShellHeaderProvider>,
+      )
+      const barra = view.container.querySelector("header")!.classList
+      const contenedor = render(<PageContainer>contenido</PageContainer>).container.firstElementChild!.classList
+
+      for (const clase of [...PAGE_GUTTER_X.split(" "), ...PAGE_WIDE_MAX.split(" "), "mx-auto"]) {
+        expect(barra.contains(clase), `la barra no trae ${clase}`).toBe(true)
+        expect(contenedor.contains(clase), `el contenedor no trae ${clase}`).toBe(true)
+      }
+      // El gutter suelto que la desalineaba no puede volver.
+      expect([...barra].filter((clase) => /^(?:[a-z0-9]+:)?px-\d+$/.test(clase)).sort())
+        .toEqual(PAGE_GUTTER_X.split(" ").sort())
+    })
   })
 
   describe("botón «Ir a…» (paleta de comandos)", () => {

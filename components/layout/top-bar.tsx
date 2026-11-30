@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 import { Compass, List, MagnifyingGlass, MapPin, X } from "@phosphor-icons/react"
 import type { Session as AuthSession } from "next-auth"
 import { cn } from "@/lib/utils"
+import { PAGE_GUTTER_X, PAGE_WIDE_MAX } from "@/components/ui/page-container"
 import { BrandMark } from "./brand-mark"
 import { requestOpenCommandPalette } from "./command-palette-events"
 import { useHasWorksiteFilter, useSafeShellHeader, useShellHeader } from "./header-context"
@@ -170,7 +171,17 @@ const TopBarInner = React.memo(function TopBarInner({
       // `min-h` y no `h` en desktop: las acciones ahora envuelven (ver su
       // contenedor) y con alto fijo una segunda fila se montaba sobre el
       // contenido. En el caso normal, una sola fila, mide lo mismo que antes.
-      "flex items-center h-[3.5rem] lg:h-auto lg:min-h-[4.5rem] lg:py-2 px-4 md:px-6 gap-3",
+      "flex items-center h-[3.5rem] lg:h-auto lg:min-h-[4.5rem] lg:py-2 gap-3",
+      // Misma columna que el contenido (`PageContainer`): mismo gutter y mismo
+      // tope centrado con `mx-auto`. Con `md:px-6` la ruta y el título empezaban
+      // 8 px CSS antes que pestañas y filtros, y en una ventana más ancha que
+      // el tope (≈1760 px de pozo) el contenido se centraba y la barra no.
+      // Las acciones de la derecha heredan el mismo borde por la misma razón.
+      // Las pantallas `form`/`workbench` conservan su columna angosta propia:
+      // la barra sigue la rejilla `wide`, que es la de casi toda la app.
+      PAGE_GUTTER_X,
+      "mx-auto",
+      PAGE_WIDE_MAX,
       // Sin fondo propio: la barra scrollea con el contenido (no es `sticky`),
       // así que hereda el del `<main>` y con él la sombra `inset` del pozo —
       // header y zona de trabajo quedan indistinguibles, sin costura ni
