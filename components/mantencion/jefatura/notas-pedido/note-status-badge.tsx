@@ -1,4 +1,4 @@
-import { WarningOctagon } from "@phosphor-icons/react"
+import { WarningOctagon } from "@phosphor-icons/react/dist/ssr"
 import { MetaBadge } from "@/components/states/state-badge"
 import { NOTE_STATUS_TEXT, NOTE_STATUS_TONE } from "@/lib/mantencion/parts-note-status"
 import type { PartsNoteStatus } from "@/lib/services/mantencion/parts/types"

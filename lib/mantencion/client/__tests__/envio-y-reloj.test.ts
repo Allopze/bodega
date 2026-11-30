@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto"
-import { beforeEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import { postWorkshopUpdate } from "../api"
 import { CLOCK_AHEAD_WARN_MS, clockAheadWarning, measureClockAheadMs } from "../freshness"
 import { isRetrying, RECENT_STATE_LABEL, retryingCount } from "../home-model"

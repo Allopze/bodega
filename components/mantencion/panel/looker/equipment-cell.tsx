@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation"
 import * as React from "react"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import type { CrossFilterAction } from "@/lib/services/mantencion/looker/filter-hrefs"
-import { cn } from "@/lib/utils"
 import { markFichaOpenedByPush } from "./equipment-check-sheet"
 import { FilterToggle } from "./filter-toggle"
 
