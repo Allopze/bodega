@@ -75,7 +75,9 @@ export function MultiSelectPopover({
           size="sm"
           disabled={disabled}
           aria-label={`${label}: ${shown}`}
-          className={cn("h-11 w-auto max-w-full justify-between gap-2 sm:h-9", className)}
+          // 34 px desde `sm`: la altura de los segmentados y del período con los que comparte la barra de filtros
+          // (antes 36 px, y se veía más alto que sus vecinos). En móvil, el objetivo táctil de 44 px.
+          className={cn("h-11 w-auto max-w-full justify-between gap-2 sm:h-[34px]", className)}
         >
           <span className="min-w-0 truncate text-left">
             <span className="text-[var(--color-text-muted)]">{label}: </span>

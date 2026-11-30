@@ -17,6 +17,21 @@ function open() {
 }
 
 describe("MultiSelectPopover", () => {
+  it("el botón mide 34 px desde sm, como los segmentados y el período de la barra (no 36), y 44 px en móvil", () => {
+    render(<MultiSelectPopover label="Faena" options={options} values={["v-1"]} onChange={vi.fn()} emptyLabel="Todas" />)
+    const classes = screen.getByRole("button", { name: /^Faena:/ }).className.split(/\s+/)
+    expect(classes).toContain("h-11")
+    expect(classes).toContain("sm:h-[34px]")
+    expect(classes).not.toContain("sm:h-9")
+    expect(classes).not.toContain("sm:h-[30px]")
+  })
+
+  it("el rótulo va dentro del botón («Faena: …») y es parte de su nombre accesible", () => {
+    render(<MultiSelectPopover label="Faena" options={options} values={[]} onChange={vi.fn()} emptyLabel="Todas" />)
+    const trigger = screen.getByRole("button", { name: "Faena: Todas" })
+    expect(trigger.textContent).toBe("Faena: Todas")
+  })
+
   it("el buscador mide 16 px en móvil (iOS hace zoom al enfocar campos de menos) y 12 px desde sm, como el Input", () => {
     open()
     const classes = screen.getByRole("searchbox", { name: "Buscar código" }).className.split(/\s+/)

@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type * as React from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { LookerFilters, LookerOptions, LookerTab } from "@/lib/services/mantencion/looker/types"
+import type { LookerFilters, LookerOptions, LookerTab, ResolvedCrossFilters } from "@/lib/services/mantencion/looker/types"
+import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
 import { tabHref, worksiteAction } from "@/lib/services/mantencion/looker/filter-hrefs"
 
 const nav = vi.hoisted(() => ({ search: "", replace: vi.fn() }))
@@ -17,6 +18,21 @@ import { FilterToggle } from "./filter-toggle"
 import { LookerNavigationProvider } from "./use-cross-filter"
 
 const OPTIONS: LookerOptions = { worksites: [{ id: "ws-1", name: "Cabrero" }, { id: "ws-2", name: "Teno" }], equipment: [], frequencies: [] }
+/** Con un equipo y una frecuencia, para los chips que de verdad se arman con `filterChips`. */
+const FULL: LookerOptions = {
+  worksites: OPTIONS.worksites,
+  equipment: [{
+    id: "v-1", code: "KA-143", plate: "SJFC-66", label: "KA-143 · SJFC-66", worksiteId: "ws-1", worksiteName: "Cabrero",
+    typeName: "Camión", unit: "km", scheduleId: "s-1", scheduleName: "Camiones", intervals: [40_000], frequency: 40_000,
+  }],
+  frequencies: [{ value: 40_000, unit: "km", label: "40.000 km" }],
+}
+const X_EQUIPO: ResolvedCrossFilters = {
+  equipment: {
+    id: "v-1", code: "KA-143", plate: "SJFC-66", label: "KA-143 · SJFC-66", worksiteId: "ws-1", worksiteName: "Cabrero",
+    unit: "km", intervals: [40_000], frequency: 40_000,
+  },
+}
 
 function filters(tab: LookerTab, unit: "km" | "h" = "km", extra: Partial<LookerFilters> = {}): LookerFilters {
   return {
@@ -30,6 +46,12 @@ const CHIPS = [{ key: "faena:ws-1", label: "Faena", value: "ws-1", displayValue:
 
 function bar(tab: LookerTab, unit: "km" | "h" = "km", children?: React.ReactNode, extra: Partial<LookerFilters> = {}) {
   return render(<LookerFilterBar filters={filters(tab, unit, extra)} options={OPTIONS} cross={{}} chips={CHIPS}>{children}</LookerFilterBar>)
+}
+
+/** La barra con los chips que arma la página (`filterChips`), no con una lista a mano. */
+function barWithRealChips(tab: LookerTab, extra: Partial<LookerFilters> = {}, cross: ResolvedCrossFilters = {}) {
+  const current = filters(tab, "km", extra)
+  return render(<LookerFilterBar filters={current} options={FULL} cross={cross} chips={filterChips(current, FULL, cross)} />)
 }
 
 beforeEach(() => {
@@ -105,6 +127,71 @@ describe("LookerFilterBar · período (PAN4-6)", () => {
     // El período que no se ve sigue en la dirección: la pestaña vecina lo recibe tal cual.
     const current = Object.fromEntries(params.entries())
     expect(tabHref("/mantencion/panel", "correctivo", current)).toBe("/mantencion/panel?pestana=correctivo&desde=2026-01-01&hasta=2026-10-31&faena=ws-1%2Cws-2")
+  })
+})
+
+describe("LookerFilterBar · «Filtros activos» no repite lo que la barra ya dice", () => {
+  it("con «Faena: Cabrero» elegida en el select no aparece «Filtros activos» ni su chip, pero «Borrar filtros» sí", () => {
+    for (const tab of ["planificacion", "correctivo", "preventivo", "hoy"] as const) {
+      barWithRealChips(tab)
+      expect(screen.getByRole("button", { name: "Faena: Cabrero" }), tab).toBeTruthy()
+      expect(screen.queryByText("Filtros activos:"), tab).toBeNull()
+      expect(screen.queryByRole("button", { name: /^Eliminar filtro/ }), tab).toBeNull()
+      expect(screen.getByRole("button", { name: "Borrar filtros" }), tab).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it("con un filtro cruzado (x_equipo) sí aparece «Filtros activos», con ese chip y sin repetir la faena del select", () => {
+    nav.search = "pestana=correctivo&faena=ws-1&x_equipo=v-1"
+    barWithRealChips("correctivo", {}, X_EQUIPO)
+    expect(screen.getByText("Filtros activos:")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Eliminar filtro Patente" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Faena" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Patente" }))
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/panel?pestana=correctivo&faena=ws-1", { scroll: false })
+  })
+
+  it("con varias faenas el select dice «2 seleccionados» y los chips son lo que nombra cada una", () => {
+    barWithRealChips("correctivo", { worksiteIds: ["ws-1", "ws-2"] })
+    expect(screen.getByRole("button", { name: "Faena: 2 seleccionados" })).toBeTruthy()
+    expect(screen.getByText("Filtros activos:")).toBeTruthy()
+    expect(screen.getAllByRole("button", { name: "Eliminar filtro Faena" })).toHaveLength(2)
+  })
+
+  it("la frecuencia se repite en «Filtros activos» sólo donde no hay control a la vista (Planificación la lleva en «Más filtros»)", () => {
+    barWithRealChips("correctivo", { frequencies: [40_000] })
+    expect(screen.getByRole("button", { name: "Frecuencia: 40.000 km" })).toBeTruthy()
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    cleanup()
+
+    barWithRealChips("planificacion", { frequencies: [40_000] })
+    expect(screen.queryByRole("button", { name: /^Frecuencia:/ })).toBeNull()
+    expect(screen.getByText("Filtros activos:")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Eliminar filtro Frecuencia" })).toBeTruthy()
+  })
+
+  it("sin ningún filtro no hay chips ni «Borrar filtros»", () => {
+    barWithRealChips("correctivo", { worksiteIds: [] })
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Borrar filtros" })).toBeNull()
+  })
+})
+
+describe("LookerFilterBar · rótulos dentro de los controles", () => {
+  it("la unidad no lleva un rótulo encima: conserva su nombre accesible y el resto de los controles dicen su nombre adentro", () => {
+    barWithRealChips("planificacion")
+    expect(screen.queryByText("Unidad de control")).toBeNull()
+    expect(document.querySelector("[data-looker-filter-bar] .text-eyebrow")).toBeNull()
+    expect(screen.getByRole("group", { name: "Unidad de control" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: /^Faena:/ }).textContent).toMatch(/^Faena:/)
+    expect(screen.getByRole("button", { name: /^Equipo:/ }).textContent).toMatch(/^Equipo:/)
+  })
+
+  it("«Más filtros de planificación» dice que los atajos de la barra incluyen las vencidas", () => {
+    barWithRealChips("planificacion")
+    fireEvent.click(screen.getByRole("button", { name: "Más filtros" }))
+    expect(screen.getByText(/atajos de 7, 30 y 90 días siguen en la barra e incluyen las vencidas/)).toBeTruthy()
   })
 })
 
