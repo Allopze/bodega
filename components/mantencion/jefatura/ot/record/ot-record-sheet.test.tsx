@@ -21,7 +21,7 @@ vi.mock("@/lib/mantencion/client/photo-capture", async (importOriginal) => ({
 }))
 
 const { OtRecordSheet } = await import("./ot-record-sheet")
-const { otRecordForm } = await import("../ot-fixtures")
+const { otRecordForm } = await import("../__tests__/ot-fixtures")
 const { availablePart } = await import("../../notas-pedido/notas-pedido-fixtures")
 
 const SHA = "a".repeat(64)

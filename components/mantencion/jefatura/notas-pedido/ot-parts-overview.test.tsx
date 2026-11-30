@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkOrderPartsRequest } from "@/lib/services/mantencion/work-orders/types"
-import { otDetail } from "../ot/ot-fixtures"
+import { otDetail } from "../ot/__tests__/ot-fixtures"
 import { availablePart, partsOverview } from "./notas-pedido-fixtures"
 
 const refresh = vi.fn()

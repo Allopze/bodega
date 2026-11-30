@@ -1,0 +1,60 @@
+import { fireEvent, screen } from "@testing-library/react"
+import type { OtActions } from "../ot-actions"
+import { otDetail } from "./ot-fixtures"
+
+type Props = React.ComponentProps<typeof OtActions>
+
+function props(overrides: Partial<Props> = {}): Props {
+  const detail = otDetail()
+  return {
+    workOrderId: detail.id, folio: detail.folio, version: 4, status: "en_ejecucion", allowedTransitions: [], canEditExecution: false, unit: "km",
+    entry: detail.entry, estimatedDeliveryDate: "2026-11-05", items: detail.items, assignedToUserId: "u-mec",
+    mechanics: [{ id: "u-mec", name: "Javier Roa", worksiteNames: ["Biodiversa"] }, { id: "u-2", name: "Marta Lillo", worksiteNames: ["Santa Fe", "Mininco"] }],
+    entryCatalogs: { workshops: [{ id: "w-1", name: "Taller Los Aromos" }], drivers: [] }, actorName: "Ana Pérez", pdfHref: "/api/mantencion/ot/ot-1/pdf",
+    canDownloadPdf: true,
+    repair: true, maintenance: false, needsLinkedRecord: false, recordForm: null, actorUserId: "u-mec", partsRequestHref: null,
+    canEditRequest: false, canReclassify: false, executionWorksites: [{ id: "ws-1", name: "Biodiversa" }, { id: "ws-2", name: "Santa Fe" }], actionTypeRequired: false,
+    request: {
+      equipmentLabel: "KA-135 · RBYD-98", worksiteId: "ws-1", worksiteName: "Biodiversa", repair: true, maintenance: false, requestDate: "2026-10-30",
+      requesterName: "Ana Pérez", repairDescription: "Pierde aceite por el cárter", observations: "Equipo crítico", actionType: "correctiva",
+      specialties: ["mecanica"], executionWorksiteId: null, annexItems: ["Cambiar pastillas de freno"], maintenanceItems: [],
+      laborHours: null, workPerformed: null, hasExit: false,
+    },
+    ...overrides,
+  }
+}
+
+/** Un equipo en horas con la última lectura firmada en 7.501 h (el caso de OT-STF-0024 de la auditoría). */
+const HOURS_READINGS = { readings: [{ value: 7501, date: "2026-11-10", source: "MC-STF-0003" }], initial: null }
+
+// UI-TRV-16: a la vista sólo la acción de la etapa; lo demás (marcar, rechazar, reabrir…) va en «Más acciones».
+const BUTTONS = ["Registrar ingreso", "Registrar trabajo", "Registrar salida", "Recibir equipo", "Dar conformidad", "Asignar"]
+
+const MENU = [
+  "Reasignar", "Desasignar", "Marcar ítems", "Editar orden", "Corregir tipo de acción", "Cambiar entrega estimada", "Corregir ingreso",
+  "Registrar otra correctiva", "Registrar otra preventiva", "Solicitar compra", "Rechazar", "Reabrir", "Anular",
+]
+
+function visibleButtons() {
+  return BUTTONS.filter((name) => screen.queryByRole("button", { name: new RegExp(`^${name}$`) }))
+}
+
+/** Abre «Más acciones» (Radix abre con pointerdown) y devuelve sus ítems, en orden; `[]` si el menú no se dibuja. */
+function openMenu() {
+  const trigger = screen.queryByRole("button", { name: /^Más acciones/ })
+  if (!trigger) return []
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
+  return MENU.filter((name) => screen.queryByRole("menuitem", { name: new RegExp(`^${name}$`) }))
+}
+
+/** Abre «Más acciones» y elige un ítem: lo que ya no está a la vista (UI-TRV-16). */
+function chooseFromMenu(name: string) {
+  openMenu()
+  fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${name}$`) }))
+}
+
+/** «Descargar PDF» es un botón que pide el archivo (`PdfDownloadButton`, UI-IMP-1), a la vista. */
+const pdfLink = () => screen.queryByRole("button", { name: "Descargar PDF" })
+
+export { props, visibleButtons, openMenu, pdfLink, chooseFromMenu, HOURS_READINGS }
+export type { Props }

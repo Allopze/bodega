@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { OtDocument } from "@/app/(print)/mantencion/ot/[id]/print/ot-document"
 import { OT_PRINT_STYLES } from "@/app/(print)/mantencion/ot/[id]/print/ot-print-styles"
 import { PRINT_DOCUMENT_SPECS, PRINT_READY_ATTRIBUTE } from "@/lib/pdf/print-specs"
-import { otDetail } from "./ot-fixtures"
+import { otDetail } from "./__tests__/ot-fixtures"
 
 afterEach(cleanup)
 
