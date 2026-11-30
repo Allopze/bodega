@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
+import { eq } from "drizzle-orm"
 import ExcelJS from "exceljs"
 import path from "node:path"
 import { beforeAll, describe, expect, it, vi } from "vitest"
@@ -13,8 +14,10 @@ import { migratePGlite } from "@/lib/testing/pglite-migrate"
  * y la actualización de uno ya existente (la corrida que repite el cambio no cambia nada).
  */
 
+// Cada SQL que ejecuta la importación, en orden: la prueba del candado mira en qué posición cae.
+const queries: string[] = []
 const pg = new PGlite()
-const testDb = drizzle(pg, { schema }) as unknown as DB
+const testDb = drizzle(pg, { schema, logger: { logQuery: (query: string) => { queries.push(query) } } }) as unknown as DB
 const testGlobal = globalThis as typeof globalThis & { __db?: DB }
 testGlobal.__db = testDb
 
@@ -25,6 +28,8 @@ vi.mock("@/db", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 
 const { commitEquipmentImport } = await import("@/lib/services/mantencion/equipment-import")
+const { applyUpdate } = await import("@/lib/services/mantencion/equipment")
+const { loadEquipmentCatalogs, loadEquipmentCurrent, resolveEquipment } = await import("@/lib/services/mantencion/equipment-resolve")
 
 const actor = { userId: "u-jefe-idem", email: "jefe-idem@example.test" }
 const TYPE = "t-camion-idem"
@@ -99,4 +104,63 @@ describe("importación de equipos: dos corridas iguales dejan cero diferencias",
     expect(second).toMatchObject({ ok: true, data: { updated: 0, unchanged: 1, errors: 0 } })
     expect(await snapshot()).toBe(afterFirst)
   })
+
+  it("confirmar toma el candado de la importación antes de leer o escribir nada", async () => {
+    queries.length = 0
+    const sinCambios = await workbookBuffer([["IM-1", null, null, null, null, null, null, null, null, null]])
+    expect(await commitEquipmentImport(actor, sinCambios, "candado.xlsx")).toMatchObject({ ok: true, data: { unchanged: 1, errors: 0 } })
+    // El candado con la clave propia de la importación de equipos es el primer SQL de la confirmación.
+    expect(queries.findIndex((query) => query.includes("pg_advisory_xact_lock(hashtext('mant-equipment-import'))"))).toBe(0)
+  })
+
+  it("una planilla con modelo y año vacíos no borra los que el equipo ya tiene", async () => {
+    // IM-1 quedó con el modelo P361 y el año 2020 en las pruebas anteriores: una celda vacía no es una orden de borrar.
+    const antes = await snapshot()
+    const vacia = await workbookBuffer([["IM-1", null, null, null, null, null, null, null, null, null]])
+    expect(await commitEquipmentImport(actor, vacia, "vacia.xlsx")).toMatchObject({ ok: true, data: { updated: 0, unchanged: 1, errors: 0 } })
+    expect(await datosDe("IM-1")).toMatchObject({ model: "P361", year: 2020 })
+    // Y no queda rastro: ni historial ni auditoría.
+    expect(await snapshot()).toBe(antes)
+  })
+
+  it("una planilla con modelo y año nuevos sí los cambia; el historial sólo registra esos dos campos y repetirla no escribe nada", async () => {
+    const historialAntes = (await testDb.select().from(schema.mantEquipmentHistory)).map((row) => row.id)
+    const nuevo = await workbookBuffer([["IM-1", null, null, null, "P362", 2021, null, null, null, null]])
+    expect(await commitEquipmentImport(actor, nuevo, "nuevo.xlsx")).toMatchObject({ ok: true, data: { updated: 1, errors: 0 } })
+    expect(await datosDe("IM-1")).toMatchObject({ model: "P362", year: 2021 })
+    const nuevas = (await testDb.select().from(schema.mantEquipmentHistory)).filter((row) => !historialAntes.includes(row.id))
+    expect(nuevas).toHaveLength(1)
+    expect(Object.keys(nuevas[0]!.changes).sort()).toEqual(["Año", "Modelo"])
+
+    const despues = await snapshot()
+    expect(await commitEquipmentImport(actor, nuevo, "nuevo.xlsx")).toMatchObject({ ok: true, data: { updated: 0, unchanged: 1, errors: 0 } })
+    expect(await snapshot()).toBe(despues)
+  })
+
+  it("applyUpdate no borra el modelo ni el año si lo resuelto llega vacío, y no escribe historial ni auditoría", async () => {
+    // La planilla hoy conserva ambos antes de llegar aquí (inputFromRow); la función no debe depender de eso.
+    const [vehiculo] = await testDb.select({ id: schema.fuelVehicles.id }).from(schema.fuelVehicles).where(eq(schema.fuelVehicles.code, "IM-1"))
+    const antes = await snapshot()
+    const escribio = await testDb.transaction(async (tx) => {
+      const current = await loadEquipmentCurrent(tx, vehiculo!.id)
+      const catalogs = await loadEquipmentCatalogs(tx)
+      const resuelto = await resolveEquipment(tx, {
+        code: current!.fields.code, plate: current!.fields.plate, noPlate: current!.fields.noPlate,
+        equipmentTypeId: current!.equipmentTypeId, brandId: current!.brandId, model: "", year: null,
+        worksiteId: current!.worksiteId, newWorksiteName: "", scheduleId: current!.scheduleId,
+        initialReading: current!.fields.initialReading, initialReadingDate: current!.fields.initialReadingDate,
+      }, { current: current!, catalogs, keepWorksiteId: current!.worksiteId, ignoreLockedInitialReading: true })
+      if (!resuelto.ok) throw new Error(`Resolución de prueba fallida: ${JSON.stringify(resuelto.fieldErrors)}`)
+      return applyUpdate(tx, actor, current!, resuelto.value, "import")
+    })
+    expect(escribio).toBe(false)
+    expect(await datosDe("IM-1")).toMatchObject({ model: "P362", year: 2021 })
+    expect(await snapshot()).toBe(antes)
+  })
 })
+
+async function datosDe(code: string) {
+  const [row] = await testDb.select({ model: schema.fuelVehicles.model, year: schema.fuelVehicles.year })
+    .from(schema.fuelVehicles).where(eq(schema.fuelVehicles.code, code))
+  return row
+}

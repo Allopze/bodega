@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
-import { asc, eq } from "drizzle-orm"
+import { and, asc, eq } from "drizzle-orm"
 import path from "node:path"
 import { afterAll, beforeAll, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest"
 import * as schema from "@/db/schema"
@@ -18,6 +18,7 @@ import { IDS, seedMantFixtures } from "./mantencion-sync-fixtures"
  * - la jefatura global (alcance «all») sigue viendo y asignando todo;
  * - un id de otra faena se rechaza ENTERO y sin escribir, aunque el resto de la selección sea válido;
  * - liberar una pauta sólo toca los equipos del alcance: los de otra faena conservan su pauta;
+ * - eliminar una pauta que tiene equipos de otra faena exige alcance total: a quien no lo tiene se le rechaza sin escribir;
  * - dos corridas con los mismos datos no dejan diferencias (la segunda no escribe);
  * - `recordAudit` va en la misma transacción que la escritura: si la transacción cae, cae también la auditoría.
  *
@@ -55,7 +56,7 @@ vi.mock("@/lib/audit", async (importOriginal) => {
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { equipmentScope, viewerFromSession } = await import("@/lib/services/mantencion/access")
 const { assignEquipment, assignEquipmentTx, listAssignCandidates } = await import("@/lib/services/mantencion/schedule-assign")
-const { loadScheduleEditor } = await import("@/lib/services/mantencion/schedules")
+const { createSchedule, deleteSchedule, loadScheduleEditor } = await import("@/lib/services/mantencion/schedules")
 
 // ── Actores ─────────────────────────────────────────────────────────────────
 
@@ -249,5 +250,60 @@ describe("UI-PAU-2 · el editor de pautas sólo lista, cuenta y asigna equipos d
     const resultado = expectOk(await assignEquipment(jefe, { scheduleId: IDS.schKm, vehicleIds: [IDS.truckBio] }))
     expect(resultado.data).toEqual({ added: 0, moved: 0, removed: 2 })
     expect(await assignments()).toMatchObject({ [IDS.truckBio]: IDS.schKm, [IDS.truckCho]: null, [IDS.truckAra]: null })
+  })
+})
+
+describe("UI-PAU-2 · eliminar una pauta suelta a sus equipos: sólo quien administra todas sus faenas", () => {
+  let pautas = 0
+  /** Pauta nueva con esos equipos (la jefatura la crea y asigna). Cada prueba tiene la suya: `schKm` no se borra. */
+  async function pautaCon(vehicleIds: string[]): Promise<string> {
+    const jefe = await actorFor(IDS.jefe)
+    pautas += 1
+    const creada = expectOk(await createSchedule(jefe, { name: `Pauta de prueba ${pautas}`, unit: "km", intervals: [10_000], copyFromId: null }))
+    expectOk(await assignEquipment(jefe, { scheduleId: creada.data.id, vehicleIds }))
+    return creada.data.id
+  }
+  async function pautaEnBase(id: string) {
+    const [row] = await testDb.select().from(schema.mantSchedules).where(eq(schema.mantSchedules.id, id))
+    return row!
+  }
+  /** Auditoría de la pauta, su creación incluida: las pruebas comparan cuántas filas había antes y después. */
+  async function auditoriaDe(id: string) {
+    return testDb.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityType, "mant_schedule"), eq(schema.auditLog.entityId, id)))
+  }
+
+  it("el encargado de Biodiversa no elimina una pauta que también tiene equipos de Cholguán: se rechaza, queda intacta y sin auditoría", async () => {
+    const id = await pautaCon([IDS.truckBio, IDS.truckCho])
+    const antes = await assignments()
+    const historialAntes = await historyCount()
+    const auditasAntes = (await auditoriaDe(id)).length
+
+    const rechazo = await deleteSchedule(await actorFor(IDS.supBio), id)
+    // El mensaje no nombra faenas ajenas ni cuenta sus equipos.
+    expect(rechazo).toEqual({
+      ok: false,
+      message: "No puedes eliminar esta pauta: tiene equipos de faenas que no administras. Quien administra todas las faenas puede eliminarla.",
+    })
+    expect((await pautaEnBase(id)).deletedAt).toBeNull()
+    expect(await assignments()).toEqual(antes)
+    expect(await historyCount()).toBe(historialAntes)
+    expect(await auditoriaDe(id)).toHaveLength(auditasAntes)
+  })
+
+  it("el encargado sí elimina una pauta cuyos equipos son todos de su faena", async () => {
+    const id = await pautaCon([IDS.truckBio])
+    const resultado = expectOk(await deleteSchedule(await actorFor(IDS.supBio), id))
+    expect(resultado.data).toEqual({ released: 1 })
+    expect((await pautaEnBase(id)).deletedAt).not.toBeNull()
+    expect(await assignments()).toMatchObject({ [IDS.truckBio]: null, [IDS.truckCho]: IDS.schKm, [IDS.truckAra]: IDS.schKm })
+  })
+
+  it("la jefatura global (alcance «all») sí elimina la pauta compartida: suelta a sus equipos de todas las faenas y queda auditado", async () => {
+    const id = await pautaCon([IDS.truckBio, IDS.truckCho])
+    const resultado = expectOk(await deleteSchedule(await actorFor(IDS.jefe), id))
+    expect(resultado.data).toEqual({ released: 2 })
+    expect((await pautaEnBase(id)).deletedAt).not.toBeNull()
+    expect(await assignments()).toMatchObject({ [IDS.truckBio]: null, [IDS.truckCho]: null })
+    expect((await auditoriaDe(id)).filter((row) => row.action === "delete")).toHaveLength(1)
   })
 })

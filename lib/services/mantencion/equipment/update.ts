@@ -37,7 +37,12 @@ export async function applyUpdate(
   resolved: ResolvedEquipment,
   origin: "update" | "import",
 ): Promise<boolean> {
-  const changes = diffEquipmentFields(current.fields, resolved.fields)
+  // Modelo y año: una celda vacía de la planilla no borra el dato que el equipo ya tiene; un valor nuevo sí reemplaza.
+  // Se resuelven ANTES de comparar: el diff, el historial y la auditoría sólo registran lo que de verdad se escribe.
+  const model = resolved.model || current.fields.model
+  const year = resolved.year ?? current.fields.year
+  const fields: EquipmentFields = { ...resolved.fields, model, year }
+  const changes = diffEquipmentFields(current.fields, fields)
   if (Object.keys(changes).length === 0) return false
   if (!resolved.worksite.id) throw new Error("La faena del equipo no se resolvió.")
   // Red de seguridad: la validación de filas ya rechaza un cambio de faena; si uno llegara hasta aquí, no se escribe.
@@ -56,8 +61,8 @@ export async function applyUpdate(
     type: resolved.type.slug,
     equipmentTypeId: resolved.type.id,
     brand: resolved.brand.name,
-    model: resolved.model,
-    year: resolved.year,
+    model,
+    year,
     // La faena no se escribe: sólo cambia por traslado (la planilla ya rechaza la fila que la cambia).
     // Cambiar a un tipo de otra unidad (sólo posible sin registros) lleva sus defaults de medidor.
     ...(typeUnitChanged ? { meterType: resolved.type.meterType, performanceUnit: resolved.type.performanceUnit } : {}),
@@ -92,7 +97,7 @@ export async function applyUpdate(
     entityId: current.vehicleId,
     entityCode: resolved.code,
     oldState: auditState(current.fields),
-    newState: auditState(resolved.fields),
+    newState: auditState(fields),
     worksiteId: resolved.worksite.id,
   }, tx)
   return true

@@ -11,7 +11,7 @@ import { cleanName, nameKey } from "@/lib/mantencion/normalize"
 import { inheritedIntervalFor } from "@/lib/mantencion/schedule"
 import type { MantBrandRuleValue, MantUnit } from "@/lib/mantencion/types"
 import { formatDate, todayInChile } from "@/lib/utils"
-import { isWorksiteInScope } from "./access"
+import { actorEquipmentScope, isWorksiteInScope } from "./access"
 import type { MantWorksiteScope } from "./fleet"
 import type { MantActionResult } from "./result"
 import { writeEquipmentHistory, type MantActor } from "./equipment-history"
@@ -353,10 +353,15 @@ async function copyScheduleBody(tx: Tx, sourceId: string, targetId: string, valu
   }
 }
 
+/** Rechazo de eliminar una pauta con equipos de otra faena. No nombra esas faenas ni cuenta sus equipos. */
+const SCHEDULE_OTHER_WORKSITE = "No puedes eliminar esta pauta: tiene equipos de faenas que no administras. Quien administra todas las faenas puede eliminarla."
+
 /**
  * Elimina una pauta (borrado lógico). Los equipos que la usaban quedan sin
  * pauta, cada uno con su rastro en el historial; los registros ya firmados no
- * cambian porque guardan su propio snapshot.
+ * cambian porque guardan su propio snapshot. Quien no tiene alcance «all» sólo la
+ * elimina si TODOS sus equipos (también las bajas) son de sus faenas: si no, se
+ * rechaza antes de escribir nada (UI-PAU-2).
  */
 export async function deleteSchedule(actor: MantActor, scheduleId: string, client?: Tx): Promise<MantActionResult<{ released: number }>> {
   const run = async (tx: Tx): Promise<MantActionResult<{ released: number }>> => {
@@ -364,9 +369,15 @@ export async function deleteSchedule(actor: MantActor, scheduleId: string, clien
       .where(and(eq(mantSchedules.id, scheduleId), isNull(mantSchedules.deletedAt))).for("update").limit(1)
     if (!schedule) return { ok: false as const, message: "Esa pauta ya no existe." }
     const holders = await tx
-      .select({ vehicleId: mantEquipmentProfiles.vehicleId })
+      .select({ vehicleId: mantEquipmentProfiles.vehicleId, worksiteId: fuelVehicles.worksiteId })
       .from(mantEquipmentProfiles)
+      .leftJoin(fuelVehicles, eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId))
       .where(eq(mantEquipmentProfiles.scheduleId, scheduleId))
+    // Sin faena conocida (`null`) no cuenta como dentro del alcance: con alcance parcial, se rechaza.
+    const scope = actorEquipmentScope(actor)
+    if (holders.some((holder) => !isWorksiteInScope(scope, holder.worksiteId))) {
+      return { ok: false as const, message: SCHEDULE_OTHER_WORKSITE }
+    }
     const now = new Date().toISOString()
     if (holders.length) {
       await tx.update(mantEquipmentProfiles)

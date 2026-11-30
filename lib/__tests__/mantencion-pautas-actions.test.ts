@@ -11,7 +11,8 @@ vi.mock("@/lib/services/mantencion/schedules", async (importOriginal) => ({
   createSchedule: mock.create, deleteSchedule: vi.fn(),
 }))
 
-const { createScheduleAction } = await import("@/app/(app)/mantencion/pautas/actions")
+const { createScheduleAction, deleteScheduleAction } = await import("@/app/(app)/mantencion/pautas/actions")
+const { deleteSchedule } = await import("@/lib/services/mantencion/schedules")
 const form = (unit: string) => {
   const data = new FormData()
   data.set("name", "Pauta de prueba"); data.set("unit", unit); data.set("intervals", "10000 20000")
@@ -39,5 +40,24 @@ describe("crear pauta: la unidad llega tal cual al servicio", () => {
     await createScheduleAction({ ok: false } as never, form("km"))
     expect(mock.create).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ unit: "km" }))
     expect(mock.redirect).toHaveBeenCalledWith("/mantencion/pautas/sch-1")
+  })
+})
+
+describe("eliminar pauta: el alcance por faena viaja con quien elimina", () => {
+  it("quien ve sólo su faena pasa ese alcance al servicio; la jefatura con alcance total pasa «all»", async () => {
+    vi.mocked(deleteSchedule).mockResolvedValue({ ok: true, data: { released: 0 }, message: "Pauta eliminada." })
+    mock.guard.mockResolvedValueOnce({
+      session: { user: { id: "sup", email: "sup@example.test", permissions: ["mant:schedules:manage", "mant:records:view_worksite"], worksiteIds: ["ws-bio"], isGlobal: false } },
+      error: null,
+    })
+    await deleteScheduleAction({ scheduleId: "sch-1" })
+    expect(deleteSchedule).toHaveBeenLastCalledWith(expect.objectContaining({ userId: "sup", scope: ["ws-bio"] }), "sch-1")
+
+    mock.guard.mockResolvedValueOnce({
+      session: { user: { id: "jefe", email: "jefe@example.test", permissions: ["mant:schedules:manage", "mant:records:view_all"], worksiteIds: [], isGlobal: true } },
+      error: null,
+    })
+    await deleteScheduleAction({ scheduleId: "sch-1" })
+    expect(deleteSchedule).toHaveBeenLastCalledWith(expect.objectContaining({ userId: "jefe", scope: "all" }), "sch-1")
   })
 })

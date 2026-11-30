@@ -1,5 +1,6 @@
 /** Confirmación: vuelve a validar el archivo y escribe las filas válidas en una sola transacción. */
 
+import { sql } from "drizzle-orm"
 import { db } from "@/db"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
@@ -14,6 +15,10 @@ import { resolveOrCreateWorksite } from "../worksites"
 import { parseEquipmentWorkbook } from "./parse"
 import { planImport, summarize } from "./plan"
 import { type ImportSummary } from "./types"
+
+// Candado de la confirmación, con clave propia (no la de la importación histórica): dos confirmaciones de la
+// planilla se serializan y la segunda lee lo que escribió la primera. Se toma al inicio de la transacción.
+const LOCK = sql`select pg_advisory_xact_lock(hashtext('mant-equipment-import'))`
 
 /** Confirma la importación: vuelve a validar el archivo y escribe las filas válidas en una sola transacción. */
 export interface CommitImportOptions {
@@ -33,6 +38,7 @@ export async function commitEquipmentImport(
   if (!parsed.ok) return { ok: false, message: parsed.message }
   const scope = actorEquipmentScope(actor)
   return db.transaction(async (tx) => {
+    await tx.execute(LOCK)
     const catalogs = await loadEquipmentCatalogs(tx)
     const currents = new Map((await loadEquipmentCurrents(tx)).map((item) => [item.vehicleId, item]))
     const createdWorksites: string[] = []
