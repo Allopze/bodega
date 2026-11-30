@@ -191,3 +191,6 @@ Control_vencimientos_Chome_consolidado.xlsx
 # Script local con credenciales de la base de dev: no se versiona (2026-11-24).
 /scripts/dbq.mjs
 Mockup_Panel_Mantencion_Looker.html
+
+# Instalación bajo demanda de scripts/typecheck-native.sh (TypeScript 7)
+/tools/typescript-native/node_modules

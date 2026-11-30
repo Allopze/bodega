@@ -82,14 +82,11 @@ jobs:
       - name: Audit dependencies (allowlist documentado)
         run: npm run check:security-audit
 
+      # Desde 2026-11-30 `npm run typecheck` corre TypeScript 7 (binario nativo,
+      # scripts/typecheck-native.sh), que no usa el heap de V8: el
+      # NODE_OPTIONS que pedía tsc 5 ya no aplica. Pico medido: ~6,0 GB con
+      # `--checkers 1`, por debajo de los ~7,1 GB que pedía tsc 5.
       - name: Typecheck
-        env:
-          # El runner hosted (7 GB) hace que tsc agote el heap por defecto de
-          # V8 (~2 GB) en este repo; no ocurre en desarrollo local con más
-          # memoria disponible. 6144 desde 2026-11-07: con 5120 main ya no tenía
-          # margen (tsc marca ~5,8 GB con heap holgado) y el pulido UI/UX lo hizo
-          # morir por heap. Mismo valor que scripts/run-resource-guard.sh.
-          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run typecheck
 
       - name: Lint

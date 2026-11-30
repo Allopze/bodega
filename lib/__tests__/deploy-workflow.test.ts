@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
@@ -91,22 +91,70 @@ function resolveProdImageHarness(configuredImages: string) {
   return spawnSync("bash", ["-c", source], { encoding: "utf8" })
 }
 
+type ShipScenario = "exito" | "registro-caido" | "tunel-mudo"
+
+// Corre las funciones REALES de envío de deploy-prod.sh con docker, ssh, curl y
+// el servidor reemplazados por stubs que registran cada llamada.
+function shipHarness(scenario: ShipScenario) {
+  const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+  const shipVars = deployScript.match(/^SHIP_[A-Z_]+=.*$/gm) ?? []
+  const source = [
+    "set -u -o pipefail",
+    'LOG="$(mktemp)"',
+    'STATE="$(mktemp -d)"',
+    `SCENARIO=${scenario}`,
+    ...shipVars,
+    "SHIP_TUNNEL_WAIT_SECONDS=2",
+    "prod_ssh_opts=()",
+    "PROD_SSH=prod",
+    `docker() {
+  echo "docker $*" >> "$LOG"
+  case "$1 \${2:-}" in
+    "image inspect") echo "capa-nueva" ;;
+    save*) echo "TAR" ;;
+  esac
+  return 0
+}`,
+    `prod_sh() {
+  echo "prod_sh $1" >> "$LOG"
+  case "$1" in
+    *"docker run -d"*) [ "$SCENARIO" = registro-caido ] && return 1; return 0 ;;
+    *"docker image inspect"*) if [ -f "$STATE/llego" ]; then echo "capa-nueva" | md5sum; else printf '' | md5sum; fi ;;
+    *"docker pull -q"*) touch "$STATE/llego" ;;
+    *"docker load"*) cat >/dev/null; touch "$STATE/llego" ;;
+  esac
+  return 0
+}`,
+    `ssh() { echo "ssh $*" >> "$LOG"; exec sleep 30 >/dev/null 2>&1; }`,
+    `curl() {
+  [ "$SCENARIO" = tunel-mudo ] && return 7
+  case "$*" in *manifests/current*) echo '{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}' ;; esac
+  return 0
+}`,
+    deployFunction(deployScript, "ship_registry_cleanup"),
+    deployFunction(deployScript, "ship_image_by_layers"),
+    deployFunction(deployScript, "ship_image_to_prod"),
+    "ship_image_to_prod ghcr.io/allopze/bodega:latest",
+    'echo "status=$?"',
+    "sleep 0.2",
+    '[ -z "$(jobs -rp)" ] && echo "SIN_TUNEL_VIVO"',
+    'echo "--- LOG"; cat "$LOG"',
+  ].join("\n\n")
+
+  return spawnSync("bash", ["-c", source], { encoding: "utf8", timeout: 20_000 })
+}
+
 describe("deploy workflow", () => {
-  it("builds and publishes the production Docker stage", () => {
-    const workflow = readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8")
-    const buildPushStep = workflow.match(/uses: docker\/build-push-action@v6[\s\S]*?(?=\n\s{6}- name:|\n\s{2}# Optional rollout job:|$)/)?.[0]
-
-    expect(buildPushStep).toBeDefined()
-    expect(buildPushStep).toContain("target: prod")
-  })
-
-  it("syncs the versioned Compose definition before recreating production", () => {
-    const workflow = readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8")
-
-    expect(workflow).toContain("uses: appleboy/scp-action@v0.1.7")
-    expect(workflow).toContain("source: docker-compose.yml")
-    expect(workflow).toContain("overwrite: true")
-    expect(workflow).toContain("backups/docker-compose-predeploy-${{ env.RELEASE_SHA }}.yml")
+  // 2026-11-30: `.github/workflows/deploy.yml` se borró. En toda su historia no
+  // completó un despliegue (fallaba hasta agosto y después salía `skipped` por el
+  // CI rojo), y divergía de este script: otro directorio, sin pasos de datos ni
+  // migración. Si el CI quedaba verde, se habría disparado solo.
+  it("despliega por un solo camino: ningún workflow de GitHub toca el servidor", () => {
+    const workflowsDir = path.join(repoRoot, ".github/workflows")
+    for (const file of readdirSync(workflowsDir)) {
+      const workflow = readFileSync(path.join(workflowsDir, file), "utf8")
+      expect(workflow, file).not.toMatch(/appleboy\/(ssh|scp)-action|docker compose (pull|up)/)
+    }
   })
 
   it("syncs Compose to the production host before the deploy uses it", () => {
@@ -580,15 +628,8 @@ exit $?
   })
 
   it("releases app before cron and verifies both images plus a protected smoke", () => {
-    const workflow = readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8")
     const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
 
-    expect(workflow).toContain("docker compose pull app cron")
-    expect(workflow).toContain("docker compose up -d --no-deps --force-recreate app")
-    expect(workflow).toContain("docker compose up -d --no-deps --force-recreate cron")
-    expect(workflow).toContain("/api/cron/dte-sync-health")
-    expect(workflow).toContain("for APP_CONTAINER in $APP_CONTAINERS")
-    expect(workflow).toContain("test \"$#\" -eq 1")
     expect(deployScript).toContain("--force-recreate app")
     expect(deployScript).toContain("--force-recreate cron")
     expect(deployScript).toContain("/api/cron/dte-sync-health")
@@ -597,14 +638,8 @@ exit $?
   })
 
   it("rolls back app and cron when any post-replacement verification fails before encrypted cutover", () => {
-    const workflow = readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8")
     const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
 
-    expect(workflow).toContain("trap rollback_release EXIT")
-    expect(workflow).toContain("ROLLBACK_ARMED=1")
-    expect(workflow).toContain("PREVIOUS_COMPOSE")
-    expect(workflow).toContain("docker compose up -d --no-deps --force-recreate app")
-    expect(workflow).toContain("docker compose up -d --no-deps --force-recreate cron")
     expect(deployScript).toContain("trap rollback_release EXIT")
     expect(deployScript).toContain("ROLLBACK_ARMED=1")
     expect(deployScript).toContain("HAS_PREVIOUS_IMAGE")
@@ -647,15 +682,96 @@ exit $?
   })
 
   it("refuses an automatic legacy rollback after encrypted-only cutover or an unknown cutover state", () => {
-    const workflow = readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8")
     const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
 
-    for (const source of [workflow, deployScript]) {
-      expect(source).toContain("dte.encryption_mode")
-      expect(source).toContain("CUTOVER_STATE")
-      expect(source).toContain('CUTOVER_STATE" = "encrypted_only"')
-      expect(source).toContain('CUTOVER_STATE" = "unknown"')
-      expect(source).toMatch(/[Aa]utomatic rollback/)
+    expect(deployScript).toContain("dte.encryption_mode")
+    expect(deployScript).toContain("CUTOVER_STATE")
+    expect(deployScript).toContain('CUTOVER_STATE" = "encrypted_only"')
+    expect(deployScript).toContain('CUTOVER_STATE" = "unknown"')
+    expect(deployScript).toMatch(/[Aa]utomatic rollback/)
+  })
+
+  // 2026-11-30: el contexto de build pesaba 1,96 GB (32 s) y la imagen llevaba
+  // 509 MB de snapshots de drizzle que el migrador no lee.
+  it("deja fuera del contexto los snapshots de drizzle y el material local pesado", () => {
+    const dockerignore = readFileSync(path.join(repoRoot, ".dockerignore"), "utf8")
+    const migrate = readFileSync(path.join(repoRoot, "scripts/migrate.mjs"), "utf8")
+    const dockerfile = readFileSync(path.join(repoRoot, "Dockerfile"), "utf8")
+
+    expect(dockerignore).toMatch(/^db\/migrations\/meta\/\*_snapshot\.json$/m)
+    // El migrador sólo necesita los .sql y el journal, que siguen entrando.
+    expect(dockerignore).not.toMatch(/^[^#\n]*(_journal|\*\.sql|db\/migrations\/?$)/m)
+    expect(migrate).not.toMatch(/snapshot/)
+    expect(dockerfile).toContain("COPY --from=build /app/db/migrations ./db/migrations")
+    for (const heavy of ["/referencia-resolver-onway", "/*.xlsx", "/tools"]) {
+      expect(dockerignore).toContain(heavy)
     }
+  })
+
+  it("construye la imagen bajo el lock del guardián de recursos", () => {
+    const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+
+    expect(deployScript).toContain(
+      'run_timed "Building image from $(pwd) (main)" bash scripts/run-resource-guard.sh docker buildx build',
+    )
+    expect(deployScript).toContain(
+      'run_timed "Building seed-dev image" bash scripts/run-resource-guard.sh docker buildx build',
+    )
+  })
+
+  it("multiplexa las sesiones SSH y el túnel del envío no se cuelga de la maestra", () => {
+    const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+
+    expect(deployScript).toMatch(/prod_ssh_opts\+=\(-o ControlMaster=auto -o "ControlPath=[^"]+" -o ControlPersist=\d+\)/)
+    // En ssh gana el primer valor de cada opción: detrás de prod_ssh_opts el
+    // ControlPath=none se ignoraba y el reenvío quedaba escuchando en la
+    // conexión maestra después del deploy (visto el 2026-11-30 en la prueba).
+    expect(deployFunction(deployScript, "ship_image_by_layers")).toMatch(
+      /ssh -o ControlPath=none -o ControlMaster=no -o ExitOnForwardFailure=yes "\$\{prod_ssh_opts\[@\]\}" -N/,
+    )
+  })
+
+  it("usa registry 3 para el envío por capas: el GC de 2.8 corrompió el registro", () => {
+    const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+
+    expect(deployScript).toMatch(/^SHIP_REGISTRY_IMAGE="\$\{SHIP_REGISTRY_IMAGE:-registry:3\.\d+\.\d+\}"$/m)
+    expect(deployFunction(deployScript, "ship_image_by_layers")).toContain("-p 127.0.0.1:$port:5000")
+  })
+
+  it("envía por capas, corre el GC y no deja túnel ni registro vivos", () => {
+    const result = shipHarness("exito")
+    const [out, log = ""] = result.stdout.split("--- LOG")
+
+    expect(result.status).toBe(0)
+    expect(out).toContain("status=0")
+    expect(out).toContain("enviada por capas")
+    expect(out).toContain("SIN_TUNEL_VIVO")
+    expect(log).not.toContain("docker save")
+    expect(log).toContain("registry garbage-collect --delete-untagged")
+    // El registro se borra después del GC, no sólo al arrancar.
+    const gc = log.indexOf("registry garbage-collect")
+    expect(log.lastIndexOf("prod_sh docker rm -f bodega-ship-registry >/dev/null 2>&1\n")).toBeGreaterThan(gc)
+  })
+
+  it("vuelve a docker save si el registro no levanta en el servidor", () => {
+    const result = shipHarness("registro-caido")
+    const [out, log = ""] = result.stdout.split("--- LOG")
+
+    expect(out).toContain("status=0")
+    expect(out).toContain("se reenvía la imagen entera")
+    expect(log).toContain("docker save ghcr.io/allopze/bodega:latest")
+    expect(log).not.toMatch(/^ssh /m)
+  })
+
+  it("vuelve a docker save y mata el túnel si el registro no responde", () => {
+    const result = shipHarness("tunel-mudo")
+    const [out, log = ""] = result.stdout.split("--- LOG")
+
+    expect(out).toContain("status=0")
+    expect(out).toContain("el túnel al registro no respondió")
+    expect(out).toContain("SIN_TUNEL_VIVO")
+    expect(log).toContain("docker save ghcr.io/allopze/bodega:latest")
+    expect(log).toContain("prod_sh docker rm -f bodega-ship-registry")
+    expect(log).not.toContain("docker push")
   })
 })

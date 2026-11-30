@@ -1,0 +1,9 @@
+{
+  "name": "bodega-typescript-native",
+  "private": true,
+  "description": "Compilador nativo de TypeScript 7 para la puerta de tipos (scripts/typecheck-native.sh). Vive aparte del package.json raíz porque su binario `tsc` choca con el de TypeScript 5, que siguen usando Next, ESLint y el editor.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "typescript": "7.0.2"
+  }
+}

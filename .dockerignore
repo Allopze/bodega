@@ -49,3 +49,41 @@ auditoria/
 docs/generado
 # Excels del RE-04 para scripts/importar-miper-*: datos de faena, no van en la imagen.
 importar-miper
+
+# Snapshots de drizzle-kit: 1 JSON de ~2,5 MB por migración (509 MB a la
+# 0406). Sólo los leen `drizzle-kit generate` y `db:verify-migrations`, en local
+# y en CI; el migrador de la imagen lee los `.sql` y `meta/_journal.json`.
+# Viajaban en cada build y quedaban dentro de la imagen.
+db/migrations/meta/*_snapshot.json
+
+# Material local de la raíz del checkout principal (no versionado o sólo de
+# referencia). Medido el 2026-11-30: el contexto pesaba 1,96 GB y tardaba 32 s
+# en llegar al builder; 1,1 GB eran de `referencia-resolver-onway/`.
+/referencia-resolver-onway
+/referencia
+/dashboards-referencia
+/Flota y mantenci*
+/Claude outputs
+/anexos
+/checklists
+/strix_runs
+/e2e
+/playwright
+/playwright-report
+/.agents
+/.impeccable
+/.superpowers
+/.VSCodeCounter
+/.codex
+/.omo
+/.react-doctor
+/.vscode
+/*.xlsx
+/*.html
+/*.pdf
+/*.csv
+/*.zip
+/*.traineddata
+
+# TypeScript 7 de la puerta de tipos: corre antes del build, no dentro de la imagen.
+/tools

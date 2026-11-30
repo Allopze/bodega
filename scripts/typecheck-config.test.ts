@@ -78,7 +78,34 @@ function rawExclude(config: string): string[] {
 describe("el chequeo de tipos no depende de lo que Next generó en .next", () => {
   it("`npm run typecheck` corre tsc con tsconfig.typecheck.json", () => {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }
-    expect(pkg.scripts.typecheck).toMatch(/\btsc\b.*-p tsconfig\.typecheck\.json/)
+    // La puerta corre TypeScript 7 a través de su script; el contraste con TypeScript 5 usa
+    // el mismo tsconfig.
+    expect(pkg.scripts.typecheck).toMatch(/\bscripts\/typecheck-native\.sh\b/)
+    const native = readFileSync(path.join(root, "scripts/typecheck-native.sh"), "utf8")
+    expect(native).toMatch(/^exec node "\$tsc" --noEmit .*-p tsconfig\.typecheck\.json/m)
+    expect(pkg.scripts["typecheck:tsc5"]).toMatch(/\btsc\b.*-p tsconfig\.typecheck\.json/)
+  })
+
+  it("TypeScript 7 vive aislado y fijado: su `tsc` no pisa el de TypeScript 5", () => {
+    // Como dependencia del package.json raíz, `node_modules/.bin/tsc` terminó apuntando a
+    // TypeScript 7 (2026-11-30), y Next, ESLint y el editor siguen sobre TypeScript 5.
+    const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>
+      devDependencies?: Record<string, string>
+    }
+    const rootDeps = Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })
+    const typescript7 = rootDeps.filter(
+      ([name, spec]) => /typescript@[~^]?7/.test(spec) || (name === "typescript" && /^[~^]?7/.test(spec)),
+    )
+    expect(typescript7).toEqual([])
+    const tool = JSON.parse(readFileSync(path.join(root, "tools/typescript-native/package.json"), "utf8")) as {
+      dependencies: Record<string, string>
+    }
+    expect(tool.dependencies.typescript).toMatch(/^7\.\d+\.\d+$/)
+    const lock = JSON.parse(readFileSync(path.join(root, "tools/typescript-native/package-lock.json"), "utf8")) as {
+      packages: Record<string, { version?: string }>
+    }
+    expect(lock.packages["node_modules/typescript"]?.version).toBe(tool.dependencies.typescript)
   })
 
   it("control: un include que nombre .next/** SÍ listaría los archivos generados", () => {
@@ -114,5 +141,7 @@ describe("el chequeo de tipos no depende de lo que Next generó en .next", () =>
     // paquete traería un script `typecheck` que apunta a un archivo que no viajó.
     const release = readFileSync(path.join(root, "scripts/release.ts"), "utf8")
     expect(release).toMatch(/['"]tsconfig\.typecheck\.json['"]/)
+    expect(release).toMatch(/['"]tools\/typescript-native\/package\.json['"]/)
+    expect(release).toMatch(/['"]tools\/typescript-native\/package-lock\.json['"]/)
   })
 })
