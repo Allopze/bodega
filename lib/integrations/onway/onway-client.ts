@@ -11,9 +11,11 @@ import {
   isOnwayChallengeSolvedUrl,
   onwayChallengeRemainingMs,
   parseOnwayChallengeInput,
+  type OnwayChallengeStartPhase,
   type OnwayChallengeStatus,
   type OnwayChallengeViewport,
 } from "./onway-interactive-auth-contract"
+import { auditOnwayChallengeOutcome } from "./onway-challenge-audit"
 import { isOnwayCaptchaBlockActive } from "./onway-auth-cooldown"
 import { readLatestOnwayRunAttempt } from "./onway-run-attempts"
 import { killProcessGroupsAndWait, listChromiumProcesses, processGroups } from "./browser-reaper"
@@ -381,6 +383,8 @@ interface OnwayClientState {
   challenge: OnwayChallenge | null
   /** Una apertura en curso todavía no dejó `challenge`: no se puede solapar. */
   challengeStarting: boolean
+  /** Etapa de la apertura en curso, para que la vista de quien la pidió la muestre. */
+  startPhase: { userId: string; phase: OnwayChallengeStartPhase } | null
 }
 
 declare global {
@@ -392,10 +396,12 @@ const state: OnwayClientState = globalThis.__onwayClient ??= {
   inFlight: null,
   challenge: null,
   challengeStarting: false,
+  startPhase: null,
 }
 // Un proceso que ya tenía el global de una versión anterior no trae los campos nuevos.
 state.challenge ??= null
 state.challengeStarting ??= false
+state.startPhase ??= null
 
 /**
  * Cierra el navegador del scraper y se asegura de que **no quede ningún
@@ -1103,6 +1109,17 @@ async function markChallengeSolved(challenge: OnwayChallenge): Promise<void> {
   const session = state.browserSession
   if (session) void saveOnwayProfile(session.context, session.account)
   logger.info("[flota/onway] verificación interactiva completada", { challengeId: challenge.id })
+  auditChallengeOutcome(challenge)
+}
+
+function auditChallengeOutcome(challenge: OnwayChallenge): void {
+  if (challenge.status === "awaiting") return
+  auditOnwayChallengeOutcome({
+    userId: challenge.userId,
+    challengeId: challenge.id,
+    outcome: challenge.status,
+    durationMs: Date.now() - challenge.createdAt,
+  })
 }
 
 async function endChallenge(
@@ -1111,6 +1128,7 @@ async function endChallenge(
 ): Promise<void> {
   if (challenge.status !== "awaiting") return
   challenge.status = status
+  auditChallengeOutcome(challenge)
   clearChallengeTimers(challenge)
   await unrouteChallenge(challenge)
   // Cancelado o vencido no deja sesión válida: el próximo intento necesita una
@@ -1162,9 +1180,21 @@ async function refreshChallengeStatus(challenge: OnwayChallenge): Promise<void> 
   if (Date.now() >= challenge.expiresAt) await endChallenge(challenge, "expired")
 }
 
-async function requireAwaitingChallenge(id: string, userId: string): Promise<OnwayChallenge> {
+/**
+ * `probe: false` se salta la consulta a Chromium (URL + botón de entrada) y
+ * sólo mira el estado en memoria y el vencimiento. La usan las imágenes (cada
+ * 700 ms) y los movimientos del mouse (hasta ~20 por segundo): el sondeo de
+ * estado de la vista ya consulta la página cada 1,2 s, y repetirlo en cada
+ * movimiento sólo encolaba trabajo en el mismo Chromium que la persona usa.
+ */
+async function requireAwaitingChallenge(
+  id: string,
+  userId: string,
+  { probe = true }: { probe?: boolean } = {},
+): Promise<OnwayChallenge> {
   const challenge = findChallenge(id, userId)
-  await refreshChallengeStatus(challenge)
+  if (probe) await refreshChallengeStatus(challenge)
+  else if (challenge.status === "awaiting" && Date.now() >= challenge.expiresAt) await endChallenge(challenge, "expired")
   if (challenge.status === "solved") throw new OnwayChallengeError("ONWAY_CHALLENGE_SOLVED")
   if (challenge.status === "expired") throw new OnwayChallengeError("ONWAY_CHALLENGE_EXPIRED")
   if (challenge.status !== "awaiting") throw new OnwayChallengeError("ONWAY_CHALLENGE_CLOSED")
@@ -1226,8 +1256,10 @@ async function waitForChallengeOrPortal(page: Page, timeoutMs: number): Promise<
 async function startOnwayInteractiveAuthenticationUnlocked(
   input: OnwayCredentials,
   actorUserId: string,
+  options: OnwayInteractiveAuthOptions,
 ): Promise<OnwayInteractiveAuthStart> {
   const credentials = validateOnwayCredentials(input)
+  const setPhase = (phase: OnwayChallengeStartPhase) => { state.startPhase = { userId: actorUserId, phase } }
 
   const existing = state.challenge
   if (existing) {
@@ -1244,10 +1276,16 @@ async function startOnwayInteractiveAuthenticationUnlocked(
   // rechazar a los 8 s le cerraba el botón a la persona cada vez que el cron
   // estaba leyendo el portal (46 s de promedio). Desde que `challengeStarting`
   // está activo, ninguna lectura nueva entra al portal.
+  if (state.inFlight) setPhase("waiting_read")
   if (!await waitForInFlightOnwayRead(ONWAY_CHALLENGE_INFLIGHT_WAIT_MS)) {
     throw new OnwayChallengeError("ONWAY_CHALLENGE_BUSY")
   }
 
+  // Recién aquí se abre el portal: la cuota de aperturas se cobra ahora, no por
+  // una espera que terminó en BUSY ni por reabrir la propia vista.
+  if (options.beforeOpen) await options.beforeOpen()
+
+  setPhase("opening")
   const { page } = await getBrowserSession(accountKey(credentials))
   try {
     await page.goto(TRACKING_URL, { waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS })
@@ -1271,6 +1309,7 @@ async function startOnwayInteractiveAuthenticationUnlocked(
       else throw error
     }
 
+    setPhase("submitting")
     if (formReady) {
       await fillEmptyCredentials(page, credentials)
       await page.locator('button[type="submit"]').click({ timeout: 10_000 }).catch(() => undefined)
@@ -1299,17 +1338,37 @@ async function startOnwayInteractiveAuthenticationUnlocked(
  * mientras la primera espera el desafío y una de las dos vistas quedaría
  * huérfana. La puerta es de proceso, igual que el navegador que protege.
  */
+export interface OnwayInteractiveAuthOptions {
+  /**
+   * Corre justo antes de abrir el portal, cuando ya no hay lectura en vuelo ni
+   * una vista que reutilizar. La ruta cobra ahí la cuota de aperturas; si lanza,
+   * la apertura se cancela sin tocar el navegador y el error se propaga tal cual.
+   */
+  beforeOpen?: () => Promise<void>
+}
+
 export async function startOnwayInteractiveAuthentication(
   input: OnwayCredentials,
   actorUserId: string,
+  options: OnwayInteractiveAuthOptions = {},
 ): Promise<OnwayInteractiveAuthStart> {
   if (state.challengeStarting) throw new OnwayChallengeError("ONWAY_CHALLENGE_ACTIVE")
   state.challengeStarting = true
   try {
-    return await startOnwayInteractiveAuthenticationUnlocked(input, actorUserId)
+    return await startOnwayInteractiveAuthenticationUnlocked(input, actorUserId, options)
   } finally {
     state.challengeStarting = false
+    state.startPhase = null
   }
+}
+
+/**
+ * Etapa de la apertura en curso, sólo para quien la pidió: a otra persona no
+ * le dice nada de la vista ajena. `null` si no hay apertura en curso.
+ */
+export function getOnwayInteractiveAuthStartPhase(userId: string): OnwayChallengeStartPhase | null {
+  const current = state.startPhase
+  return state.challengeStarting && current?.userId === userId ? current.phase : null
 }
 
 export async function getOnwayChallengeStatus(id: string, userId: string): Promise<OnwayChallengeStatusView> {
@@ -1323,7 +1382,8 @@ export async function getOnwayChallengeStatus(id: string, userId: string): Promi
  * persiste ni se registra: es la pantalla del portal, no evidencia.
  */
 export async function readOnwayChallengeFrame(id: string, userId: string): Promise<Buffer> {
-  const challenge = await requireAwaitingChallenge(id, userId)
+  // La captura ya detecta el mapa por URL; el resto lo resuelve el sondeo de estado.
+  const challenge = await requireAwaitingChallenge(id, userId, { probe: false })
   if (challenge.lastFrame && Date.now() - challenge.lastFrame.at < 250) return challenge.lastFrame.data
   if (!challenge.frameInFlight) {
     challenge.frameInFlight = challenge.page.screenshot({ type: "jpeg", quality: 65, timeout: 10_000 })
@@ -1348,7 +1408,8 @@ export async function readOnwayChallengeFrame(id: string, userId: string): Promi
 }
 
 export async function sendOnwayChallengeInput(id: string, userId: string, payload: unknown): Promise<void> {
-  const challenge = await requireAwaitingChallenge(id, userId)
+  const isMove = typeof payload === "object" && payload !== null && (payload as { kind?: unknown }).kind === "move"
+  const challenge = await requireAwaitingChallenge(id, userId, { probe: !isMove })
   const input = parseOnwayChallengeInput(payload, challenge.viewport)
   if (!input) throw new OnwayChallengeError("ONWAY_CHALLENGE_INPUT_INVALID")
   try {
@@ -1374,7 +1435,8 @@ export async function sendOnwayChallengeInput(id: string, userId: string, payloa
   } catch {
     throw new OnwayChallengeError("ONWAY_CHALLENGE_CLOSED")
   }
-  await refreshChallengeStatus(challenge)
+  // Un movimiento no resuelve el desafío; un clic o un Enter sí pueden.
+  if (input.kind !== "move") await refreshChallengeStatus(challenge)
 }
 
 export async function cancelOnwayChallenge(id: string, userId: string): Promise<OnwayChallengeStatusView> {

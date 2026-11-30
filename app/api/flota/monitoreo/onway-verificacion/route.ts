@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server"
 import { recordAudit } from "@/lib/audit"
-import { requirePermission } from "@/lib/auth/can"
+import { auth } from "@/lib/auth/auth"
+import { can, requirePermission } from "@/lib/auth/can"
+import { ONWAY_CHALLENGE_AUDIT_ENTITY } from "@/lib/integrations/onway/onway-challenge-audit"
 import {
   OnwayChallengeError,
   OnwayClientError,
+  getOnwayInteractiveAuthStartPhase,
   startOnwayInteractiveAuthentication,
   type OnwayChallengeErrorCode,
   type OnwayClientErrorCode,
@@ -46,6 +49,28 @@ const CLIENT_MESSAGE: Partial<Record<OnwayClientErrorCode, { status: number; mes
   ONWAY_CAPTCHA_BLOCKED: { status: 429, message: "Google bloqueó las consultas automatizadas desde este equipo. Espera unas horas antes de reintentar." },
 }
 
+/** La cuota se agotó justo antes de abrir el portal (`beforeOpen`). */
+class OpenQuotaExceededError extends Error {}
+
+/**
+ * GET /api/flota/monitoreo/onway-verificacion
+ *
+ * Etapa de la apertura en curso de quien pregunta, para que la vista diga si
+ * está esperando la actualización en curso o ya abriendo el portal. Sólo lee
+ * memoria: no consulta la base ni el navegador.
+ */
+export async function GET() {
+  const session = await auth()
+  if (!session) return NextResponse.json({ ok: false, code: "UNAUTHORIZED" }, { status: 401, headers: NO_STORE })
+  if (!can(session, "flota:manage_gps")) {
+    return NextResponse.json({ ok: false, code: "FORBIDDEN" }, { status: 403, headers: NO_STORE })
+  }
+  return NextResponse.json(
+    { ok: true, phase: getOnwayInteractiveAuthStartPhase(session.user.id) },
+    { headers: NO_STORE },
+  )
+}
+
 /**
  * POST /api/flota/monitoreo/onway-verificacion
  *
@@ -64,19 +89,6 @@ export async function POST() {
     )
   }
 
-  // Abrir un navegador es caro: tres intentos cada diez minutos alcanzan para
-  // reintentar un error real sin convertir el botón en un multiplicador de IP.
-  const quota = await consumeFixedWindowLimit(`onway-interactive-auth:${session.user.id}`, {
-    maxAttempts: 3,
-    lockMs: 10 * 60_000,
-  }).catch(() => ({ allowed: true, remaining: 3 }))
-  if (!quota.allowed) {
-    return NextResponse.json(
-      { ok: false, code: "RATE_LIMITED", message: "Abriste la verificación demasiadas veces. Espera unos minutos." },
-      { status: 429, headers: NO_STORE },
-    )
-  }
-
   const config = await readOnwayConfig()
   if (!config.hasCredentials) {
     return NextResponse.json(
@@ -86,9 +98,24 @@ export async function POST() {
   }
 
   try {
+    const userId = session.user.id
     const result = await startOnwayInteractiveAuthentication(
       { username: config.username, password: config.password },
-      session.user.id,
+      userId,
+      {
+        // Abrir el portal es caro: tres aperturas cada diez minutos alcanzan
+        // para reintentar un error real sin convertir el botón en un
+        // multiplicador de IP. Se cobra recién al abrir: reabrir la propia
+        // vista, chocar con la de otra persona o rendirse esperando la
+        // actualización en curso no gastan cuota.
+        beforeOpen: async () => {
+          const quota = await consumeFixedWindowLimit(`onway-interactive-auth:${userId}`, {
+            maxAttempts: 3,
+            lockMs: 10 * 60_000,
+          }).catch(() => ({ allowed: true, remaining: 3 }))
+          if (!quota.allowed) throw new OpenQuotaExceededError()
+        },
+      },
     )
     if (result.status === "authenticated") {
       return NextResponse.json({ ok: true, status: "authenticated" }, { headers: NO_STORE })
@@ -100,7 +127,7 @@ export async function POST() {
       userId: session.user.id,
       userEmail: session.user.email ?? undefined,
       action: "login",
-      entityType: "fleet_onway_interactive_auth",
+      entityType: ONWAY_CHALLENGE_AUDIT_ENTITY,
       entityId: result.challenge.id,
       newState: { outcome: "opened" },
     }).catch((error: unknown) => {
@@ -112,6 +139,12 @@ export async function POST() {
       { headers: NO_STORE },
     )
   } catch (error) {
+    if (error instanceof OpenQuotaExceededError) {
+      return NextResponse.json(
+        { ok: false, code: "RATE_LIMITED", message: "Abriste la verificación demasiadas veces. Espera unos minutos." },
+        { status: 429, headers: NO_STORE },
+      )
+    }
     if (error instanceof OnwayChallengeError) {
       const mapped = CHALLENGE_MESSAGE[error.code] ?? { status: 500, message: "No se pudo abrir la verificación de OnWay." }
       logger.warn("[flota/onway/verificacion]", { code: error.code })

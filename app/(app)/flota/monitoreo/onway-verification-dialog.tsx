@@ -3,6 +3,8 @@
 import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
+import { Field } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 import {
   Dialog,
   DialogContent,
@@ -12,8 +14,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
+  createOnwayInputQueue,
+  type OnwayInputQueue,
+  type OnwayQueuedInput,
+} from "@/lib/integrations/onway/onway-challenge-input-queue"
+import {
   ONWAY_CHALLENGE_KEYS,
+  sanitizeOnwayChallengeText,
   type OnwayChallengeKey,
+  type OnwayChallengeStartPhase,
   type OnwayChallengeStatus,
   type OnwayChallengeViewport,
 } from "@/lib/integrations/onway/onway-interactive-auth-contract"
@@ -23,6 +32,15 @@ const START_URL = "/api/flota/monitoreo/onway-verificacion"
 const FRAME_INTERVAL_MS = 700
 const STATUS_INTERVAL_MS = 1_200
 const MOVE_THROTTLE_MS = 45
+const PHASE_INTERVAL_MS = 1_500
+
+/** Qué dice la vista mientras el servidor prepara el portal. */
+const PHASE_MESSAGE: Record<OnwayChallengeStartPhase | "requesting", string> = {
+  requesting: "Preparando la verificación…",
+  waiting_read: "Esperando a que termine la actualización de OnWay en curso. Puede tardar hasta un minuto.",
+  opening: "Abriendo el portal de Entel OnWay…",
+  submitting: "Presentando las credenciales y esperando la respuesta del portal…",
+}
 
 type StartResponse = {
   ok?: boolean
@@ -48,6 +66,9 @@ function formatRemaining(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000))
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`
 }
+
+/** El desafío ya no acepta entradas: lo que queda en la cola no tiene a dónde ir. */
+const TERMINAL_STATUS = new Set([404, 409, 410])
 
 function cancelRequest(id: string): void {
   void fetch(`${START_URL}/${encodeURIComponent(id)}`, {
@@ -77,8 +98,13 @@ export function OnwayVerificationDialog({
   const [challengeId, setChallengeId] = React.useState<string | null>(null)
   const [frameUrl, setFrameUrl] = React.useState<string | null>(null)
   const [remainingMs, setRemainingMs] = React.useState(0)
+  const [startPhase, setStartPhase] = React.useState<OnwayChallengeStartPhase | "requesting">("requesting")
+  const [startedAt, setStartedAt] = React.useState(0)
+  const [elapsedS, setElapsedS] = React.useState(0)
+  const [code, setCode] = React.useState("")
 
   const imageRef = React.useRef<HTMLImageElement | null>(null)
+  const codeInputRef = React.useRef<HTMLInputElement | null>(null)
   const challengeIdRef = React.useRef<string | null>(null)
   const solvedRef = React.useRef(false)
   const pressedRef = React.useRef(false)
@@ -87,6 +113,29 @@ export function OnwayVerificationDialog({
   const expiresAtRef = React.useRef(0)
   const onVerifiedRef = React.useRef(onVerified)
   const onOpenChangeRef = React.useRef(onOpenChange)
+
+  const queueRef = React.useRef<OnwayInputQueue | null>(null)
+
+  // Una sola cola por vista: cada evento sale cuando el anterior respondió,
+  // así el servidor los aplica en el orden en que la persona los hizo
+  // (`onway-challenge-input-queue.ts`).
+  React.useEffect(() => {
+    const queue = createOnwayInputQueue(async (input: OnwayQueuedInput) => {
+      const id = challengeIdRef.current
+      if (!id || solvedRef.current) return "stop"
+      const response = await fetch(`${START_URL}/${encodeURIComponent(id)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      })
+      return TERMINAL_STATUS.has(response.status) ? "stop" : "ok"
+    })
+    queueRef.current = queue
+    return () => {
+      queue.clear()
+      if (queueRef.current === queue) queueRef.current = null
+    }
+  }, [])
 
   React.useEffect(() => { onVerifiedRef.current = onVerified }, [onVerified])
   React.useEffect(() => { onOpenChangeRef.current = onOpenChange }, [onOpenChange])
@@ -105,10 +154,12 @@ export function OnwayVerificationDialog({
     if (id && !solvedRef.current) cancelRequest(id)
     challengeIdRef.current = null
     solvedRef.current = false
+    queueRef.current?.clear()
     setChallengeId(null)
     setPhase("starting")
     setError(null)
     setRemainingMs(0)
+    setCode("")
     expiresAtRef.current = 0
     clearFrame()
   }, [open, clearFrame])
@@ -119,7 +170,10 @@ export function OnwayVerificationDialog({
     if (!open) return
     let cancelled = false
     solvedRef.current = false
+    queueRef.current?.clear()
     setPhase("starting")
+    setStartPhase("requesting")
+    setStartedAt(Date.now())
     setError(null)
     setChallengeId(null)
     challengeIdRef.current = null
@@ -164,6 +218,34 @@ export function OnwayVerificationDialog({
 
     return () => { cancelled = true }
   }, [open, attempt, clearFrame])
+
+  // Mientras el servidor prepara el portal (hasta ~2 min) la vista dice en qué
+  // etapa va, leída del servidor: nada de mensajes por tiempo transcurrido.
+  React.useEffect(() => {
+    if (!open || phase !== "starting") return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = async () => {
+      try {
+        const response = await fetch(`${START_URL}?t=${Date.now()}`, { cache: "no-store" })
+        const body = await response.json().catch(() => null) as { phase?: OnwayChallengeStartPhase | null } | null
+        if (stopped) return
+        if (response.ok && body?.phase) setStartPhase(body.phase)
+      } catch {
+        // La etapa es informativa: un sondeo perdido no cambia nada.
+      }
+      if (!stopped) timer = setTimeout(tick, PHASE_INTERVAL_MS)
+    }
+    timer = setTimeout(tick, 600)
+    return () => { stopped = true; if (timer) clearTimeout(timer) }
+  }, [open, phase, attempt])
+
+  React.useEffect(() => {
+    if (!open || phase !== "starting" || !startedAt) return
+    setElapsedS(0)
+    const timer = setInterval(() => setElapsedS(Math.floor((Date.now() - startedAt) / 1000)), 1_000)
+    return () => clearInterval(timer)
+  }, [open, phase, startedAt])
 
   // Frames: se piden uno a uno para no encolar capturas si una tarda más que el
   // intervalo. Un 404/409/410 corta el bucle; el estado decide el desenlace.
@@ -280,19 +362,24 @@ export function OnwayVerificationDialog({
     const id = challengeIdRef.current
     if (id && !solvedRef.current) cancelRequest(id)
     challengeIdRef.current = null
+    queueRef.current?.clear()
     if (frameUrlRef.current) URL.revokeObjectURL(frameUrlRef.current)
     frameUrlRef.current = null
   }, [])
 
-  const send = React.useCallback((payload: Record<string, unknown>) => {
-    const id = challengeIdRef.current
-    if (!id || solvedRef.current) return
-    void fetch(`${START_URL}/${encodeURIComponent(id)}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    }).catch(() => undefined)
+  const send = React.useCallback((payload: OnwayQueuedInput) => {
+    if (!challengeIdRef.current || solvedRef.current) return
+    queueRef.current?.push(payload)
   }, [])
+
+  /** Escribe un código en el campo activo del portal y lo confirma con Enter. */
+  const sendCode = React.useCallback((raw: string, submit: boolean): boolean => {
+    const text = sanitizeOnwayChallengeText(raw)
+    if (!text) return false
+    send({ kind: "text", text })
+    if (submit) send({ kind: "key", key: "Enter" })
+    return true
+  }, [send])
 
   function pointOf(event: React.PointerEvent<HTMLImageElement>) {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -330,6 +417,26 @@ export function OnwayVerificationDialog({
     if (point) send({ kind: "up", ...point })
   }
 
+  // Pegar sobre la imagen escribe lo copiado en el campo activo del portal: el
+  // OTP llega por correo y lo natural es copiarlo y pegarlo. No se confirma
+  // solo; la persona decide cuándo pulsar Enter.
+  function handlePaste(event: React.ClipboardEvent<HTMLImageElement>) {
+    if (!frameUrl) return
+    event.preventDefault()
+    if (!sendCode(event.clipboardData.getData("text"), false)) {
+      toast.error("Lo copiado no es un código que se pueda pegar.")
+    }
+  }
+
+  function handleCodeSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (sendCode(code, true)) setCode("")
+    else toast.error("Escribe el código que llegó por correo.")
+    // El botón se deshabilita al vaciarse el campo: sin esto el foco caía al
+    // documento y quien usa teclado tenía que volver a buscar el campo.
+    codeInputRef.current?.focus()
+  }
+
   function handleKeyDown(event: React.KeyboardEvent<HTMLImageElement>) {
     if (!frameUrl || event.metaKey || event.ctrlKey || event.altKey) return
     if (event.key === "Tab") {
@@ -355,7 +462,7 @@ export function OnwayVerificationDialog({
           <DialogTitle>Verificación de Entel OnWay</DialogTitle>
           <DialogDescription>
             {phase === "starting"
-              ? "El servidor está abriendo el portal y presentando las credenciales."
+              ? "El servidor abre el portal y presenta las credenciales. Si OnWay pide una verificación, aparece aquí."
               : "Resuelve aquí la verificación que pide el portal. Esta vista es el navegador del servidor."}
           </DialogDescription>
         </DialogHeader>
@@ -375,8 +482,11 @@ export function OnwayVerificationDialog({
             </DialogFooter>
           </div>
         ) : phase === "starting" ? (
-          <div className="flex min-h-48 items-center justify-center rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-2)]">
-            <p className="text-sm text-[var(--color-text-muted)]">Preparando la verificación…</p>
+          <div className="flex min-h-48 flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-6 text-center">
+            <p role="status" className="text-sm text-[var(--color-text-muted)]">{PHASE_MESSAGE[startPhase]}</p>
+            {elapsedS >= 5 ? (
+              <p className="text-xs tabular-nums text-[var(--color-text-subtle)]">{elapsedS} s</p>
+            ) : null}
           </div>
         ) : (
           <div className="space-y-3">
@@ -396,6 +506,7 @@ export function OnwayVerificationDialog({
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerUp}
                   onKeyDown={handleKeyDown}
+                  onPaste={handlePaste}
                 />
               ) : (
                 <div className="flex min-h-48 items-center justify-center text-sm text-white/70">
@@ -404,7 +515,32 @@ export function OnwayVerificationDialog({
               )}
             </div>
             <p className="text-xs text-[var(--color-text-muted)]">
-              Haz clic dentro de la imagen y escribe si el portal pide un código. No escribas tu contraseña: ya está ingresada.
+              Haz clic dentro de la imagen para resolver la verificación. No escribas tu contraseña: ya está ingresada.
+            </p>
+            <form className="flex items-end gap-2" onSubmit={handleCodeSubmit}>
+              <Field
+                label="Código de verificación"
+                htmlFor="onway-verification-code"
+                className="min-w-0 flex-1"
+              >
+                <Input
+                  ref={codeInputRef}
+                  id="onway-verification-code"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  aria-describedby="onway-verification-code-help"
+                  autoComplete="one-time-code"
+                  spellCheck={false}
+                  maxLength={200}
+                  disabled={!frameUrl}
+                />
+              </Field>
+              <Button type="submit" variant="secondary" disabled={!frameUrl || code.trim() === ""}>
+                Enviar código
+              </Button>
+            </form>
+            <p id="onway-verification-code-help" className="-mt-1 text-xs text-[var(--color-text-muted)]">
+              Si el portal pide un código, pégalo aquí o sobre la imagen. Se escribe en el campo seleccionado del portal y «Enviar código» lo confirma.
             </p>
             <DialogFooter className="items-center justify-between">
               <span className="text-xs tabular-nums text-[var(--color-text-subtle)]">

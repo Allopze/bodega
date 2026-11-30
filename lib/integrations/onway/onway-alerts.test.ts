@@ -70,7 +70,9 @@ describe("avisos de OnWay", () => {
       now: NOW,
     })
 
-    expect(notified().body).toContain("2026-11-22 01:30")
+    // 01:30 UTC del 22 son las 22:30 del 21 en Chile (verano, UTC−3).
+    expect(notified().body).toContain("21-11-2026 22:30")
+    expect(notified().body).not.toContain("UTC")
   })
 
   it("avisa una sola vez por código y día: el índice de dedupe evita el correo repetido", async () => {
