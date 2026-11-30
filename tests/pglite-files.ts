@@ -781,4 +781,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-ot-opciones-equipo-pglite.test.ts",
   // P2f (UI-PAU-8, UI-PAU-9, UI-PAU-4): asignación por cambios, aviso sin pauta y eliminación de pautas.
   "lib/__tests__/mantencion-pautas-asignacion-pglite.test.ts",
+  // P3e (UI-TRV-6): idempotencia de la confirmación de la importación de equipos (dos corridas iguales, cero diferencias).
+  "lib/__tests__/mantencion-equipment-import-idempotencia-pglite.test.ts",
 ]
