@@ -106,6 +106,8 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
   ]
 
   const STATUS_LABELS = PERMIT_STATUS_LABELS as Record<string, string>
+  // `inBar`: estado y faena se leen en su select de la barra. La «Vista» viene de las tarjetas de arriba, no de un
+  // control de la barra: su chip se queda.
   const activeChips: ActiveFilterChip[] = []
   if (quickFilter !== "all") activeChips.push({
     key: "vista",
@@ -113,10 +115,10 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
     value: quickFilter,
     displayValue: PERMIT_QUICK_FILTER_LABELS[quickFilter],
   })
-  if (status !== "all") activeChips.push({ key: "status", label: "Estado", value: status, displayValue: STATUS_LABELS[status] ?? status })
+  if (status !== "all") activeChips.push({ key: "status", label: "Estado", value: status, displayValue: STATUS_LABELS[status] ?? status, inBar: true })
   if (worksite !== "all") {
     const ws = permitWorksites.find((w) => w.id === worksite)
-    if (ws) activeChips.push({ key: "worksite", label: "Faena", value: worksite, displayValue: ws.name })
+    if (ws) activeChips.push({ key: "worksite", label: "Faena", value: worksite, displayValue: ws.name, inBar: true })
   }
   function handleRemoveChip(key: string) {
     setFilters({ [key]: null })

@@ -196,26 +196,29 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Llegó una parte"])
   })
 
-  it("cada filtro activo es una pastilla removible, y «Limpiar filtros» los quita todos sin tocar la pestaña", () => {
+  it("sólo los filtros sin control a la vista son pastilla (antigüedad, estado, equipo); «Limpiar filtros» los quita todos sin tocar la pestaña", () => {
     navigation.search = "estado=por_revisar&urgencia=urgente&antiguedad=14%2B&desde=2026-11-01&situacion=aceptada&equipo=KA-135&q=NP-1"
     render(<PartsNotesFilters worksites={[]} allWorksitesLabel="Todas las faenas" />)
-    for (const text of ["Urgencia:", "Antigüedad:", "Creada desde:", "Estado:", "Equipo:", "Búsqueda:"]) expect(screen.getByText(text)).toBeTruthy()
+    for (const text of ["Antigüedad:", "Estado:", "Equipo:"]) expect(screen.getByText(text)).toBeTruthy()
     expect(screen.getByTitle("14 días o más")).toBeTruthy()
-    // El valor de cada pastilla (los del selector de urgencia también dicen «Urgentes»: se mira el título de la pastilla).
-    expect(screen.getByTitle("Urgentes")).toBeTruthy()
     expect(screen.getByTitle("Aceptada")).toBeTruthy()
-    expect(screen.getByTitle("01-11-2026")).toBeTruthy()
+    // Urgencia, fecha de creación y búsqueda se leen en su control de la barra: no se repiten como pastilla.
+    for (const text of ["Urgencia:", "Creada desde:", "Búsqueda:"]) expect(screen.queryByText(text)).toBeNull()
+    expect(screen.queryByTitle("Urgentes")).toBeNull()
+    expect(screen.queryByTitle("01-11-2026")).toBeNull()
+    expect(screen.getByRole("combobox", { name: "Filtrar por urgencia" }).textContent).toContain("Urgentes")
+    expect(screen.getByRole("button", { name: "Creada desde: 01-11-2026" })).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
     const [url] = navigation.replace.mock.calls.at(-1)! as [string]
     expect(new URLSearchParams(url.split("?")[1])).toEqual(new URLSearchParams("estado=por_revisar"))
   })
 
-  it("«?urgente=1» se ve como el filtro de urgencia (selector y pastilla) y quitarlo limpia los dos parámetros", () => {
+  it("«?urgente=1» se ve como el filtro de urgencia en su selector, sin pastilla, y «Limpiar filtros» limpia los dos parámetros", () => {
     navigation.search = "estado=por_revisar&urgente=1"
     render(<PartsNotesFilters worksites={[]} allWorksitesLabel="Todas las faenas" />)
-    expect(screen.getByText("Urgencia:")).toBeTruthy()
     expect(screen.getByRole("combobox", { name: "Filtrar por urgencia" }).textContent).toContain("Urgentes")
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Urgencia" }))
+    expect(screen.queryByText("Urgencia:")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
     const [url] = navigation.replace.mock.calls.at(-1)! as [string]
     expect(new URLSearchParams(url.split("?")[1])).toEqual(new URLSearchParams("estado=por_revisar"))
   })

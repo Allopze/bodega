@@ -153,9 +153,11 @@ export function ActivityReadinessWorkbench({
     return [...byStatus.entries()]
   }, [visible])
 
+  // `inBar`: faena y tipo se leen en su select de la barra (siempre que el valor esté entre sus opciones: un enlace con
+  // un valor ajeno deja el select en blanco y el chip es lo único que lo nombra).
   const activeChips: ActiveFilterChip[] = [
-    ...(worksite ? [{ key: "faena", label: "Faena", value: worksite, displayValue: worksite }] : []),
-    ...(kind ? [{ key: "tipo", label: "Tipo", value: kind, displayValue: kind }] : []),
+    ...(worksite ? [{ key: "faena", label: "Faena", value: worksite, displayValue: worksite, inBar: worksiteOptions.includes(worksite) }] : []),
+    ...(kind ? [{ key: "tipo", label: "Tipo", value: kind, displayValue: kind, inBar: kindOptions.includes(kind) }] : []),
   ]
   const hasFilters = activeChips.length > 0 || view !== "all" || Boolean(searchQuery.trim())
 

@@ -39,13 +39,15 @@ export function TarjetasFilters({ worksites, suppliers, allWorksitesLabel = ALL_
   const get = (key: string) => searchParams.get(key) ?? ""
   const unlinkedOnly = get("sin_vincular") === "si"
 
+  // Todos los filtros de esta barra tienen su control a la vista (búsqueda, faena, proveedor, casilla): ningún chip se
+  // repite bajo ella (`inBar`), pero todos siguen contando para «Limpiar filtros».
   const chips: ActiveFilterChip[] = []
-  if (get("faena")) chips.push({ key: "faena", label: "Faena", value: get("faena"), displayValue: worksites.find((item) => item.value === get("faena"))?.label ?? get("faena") })
+  if (get("faena")) chips.push({ key: "faena", label: "Faena", value: get("faena"), displayValue: worksites.find((item) => item.value === get("faena"))?.label ?? get("faena"), inBar: true })
   // `proveedor` es el nombre de antes de este filtro (`?vista=registros&proveedor=`): se lee igual.
   const supplier = get("fuente") || get("proveedor")
-  if (supplier) chips.push({ key: get("fuente") ? "fuente" : "proveedor", label: "Proveedor", value: supplier, displayValue: suppliers.find((item) => item.value === supplier)?.label ?? supplier })
-  if (unlinkedOnly) chips.push({ key: "sin_vincular", label: "Patentes", value: "si", displayValue: "Sólo sin vincular" })
-  if (get("patente")) chips.push({ key: "patente", label: "Búsqueda", value: get("patente"), displayValue: get("patente") })
+  if (supplier) chips.push({ key: get("fuente") ? "fuente" : "proveedor", label: "Proveedor", value: supplier, displayValue: suppliers.find((item) => item.value === supplier)?.label ?? supplier, inBar: true })
+  if (unlinkedOnly) chips.push({ key: "sin_vincular", label: "Patentes", value: "si", displayValue: "Sólo sin vincular", inBar: true })
+  if (get("patente")) chips.push({ key: "patente", label: "Búsqueda", value: get("patente"), displayValue: get("patente"), inBar: true })
 
   return (
     <div aria-busy={isPending}>

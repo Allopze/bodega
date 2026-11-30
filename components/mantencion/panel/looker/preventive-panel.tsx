@@ -26,8 +26,8 @@ export function preventiveStatBar(summary: PreventiveCompliance): SummaryStat[] 
   return [
     { key: "pautas", label: "Pautas cerradas", value: summary.total, secondary: "en el período" },
     summary.average == null
-      ? { key: "cumplimiento", label: "Cumplimiento promedio", value: "Sin dato", valueKind: "text", secondary: "promedio de los % de cada pauta" }
-      : { key: "cumplimiento", label: "Cumplimiento promedio", value: formatPercent(summary.average, 1), secondary: "promedio de los % de cada pauta" },
+      ? { key: "cumplimiento", label: "Cumplimiento promedio", value: "Sin dato", valueKind: "text", secondary: "promedio por pauta" }
+      : { key: "cumplimiento", label: "Cumplimiento promedio", value: formatPercent(summary.average, 1), secondary: "promedio por pauta" },
     { key: "sin-hacer", label: "Ítems no realizados", value: summary.notDone, tone: "signal", secondary: "suma de todas las pautas" },
     { key: "fotos", label: "Pautas con fotos incompletas", value: summary.withoutPhotos, tone: "danger", secondary: "filtros o sticker faltante" },
   ]
@@ -108,19 +108,20 @@ export function PreventivePanel({
 
   return (
     <div className="flex flex-col gap-8">
-      {summary ? <SummaryBar numerals="sans" stats={preventiveStatBar(summary)} /> : <BlockFailed what="las cifras de pautas" retryHref={retryHref} />}
+      {summary ? <SummaryBar board numerals="sans" stats={preventiveStatBar(summary)} /> : <BlockFailed what="las cifras de pautas" retryHref={retryHref} />}
 
       <DashboardSection
         id="preventivo-cumplimiento"
         chartColumns={chartColumns}
         title="¿Se cumplen las pautas?"
-        note="Clic en un mes o en una faena filtra la tabla y el checklist."
+        // La pestaña ya hace la pregunta y cada gráfico trae su título: el h2 queda sólo para lectores de pantalla.
+        titleHidden
         coverage={cutover ? <p className="text-xs text-[var(--color-text-muted)]">{cutover}</p> : undefined}
         links={[]}
         charts={(
           <>
             <ChartSlot span={monthSpan!}>
-              <ChartFrame title="Cumplimiento por mes" description="Promedio de los % de cada pauta del mes; el mes en curso está incompleto.">
+              <ChartFrame title="Cumplimiento por mes" description="Promedio de los % de cada pauta del mes; el mes en curso está incompleto. Clic en un mes o en una faena filtra la tabla y el checklist.">
                 {!monthly ? <BlockFailed what="el cumplimiento por mes" retryHref={retryHref} /> : hasMonths ? (
                   <>
                     <MonthlyComplianceChartLazy data={months} ariaLabel="Cumplimiento por mes" selectedKey={selected.month} />

@@ -94,6 +94,7 @@ export function WorkOrdersSection({
 
   const summary = (
     <SummaryBar
+      board
       numerals="sans"
       stats={[
         ...(showStateChart ? [] : [{

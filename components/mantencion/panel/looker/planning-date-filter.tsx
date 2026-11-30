@@ -23,11 +23,16 @@ function upcomingPresets(today: string): PeriodControlPreset<DateRange>[] {
   ]
 }
 
+/** Nombre del grupo de atajos y su aclaración al pasar el cursor: el rótulo ya no ocupa una línea sobre la barra. */
+const SHORTCUTS_LABEL = "Próximos días, incluye las vencidas"
+const SHORTCUTS_HINT = "Próximos 7, 30 o 90 días. Sólo fijan el término del rango, así que incluyen las vencidas."
+
 /**
  * Filtro por fecha de Planificación: qué fecha se mira (la próxima mantención estimada o la última), el rango y los
- * atajos «Próximos N días». Cada gesto es un cambio de URL con `replace` y sin mover el scroll. Los atajos sólo
- * fijan el término —no el inicio— para que las vencidas (cuya fecha estimada ya pasó) sigan dentro; un segundo clic
- * sobre el vigente lo quita. El rango sin un extremo válido llega aquí como `null` y el control pide elegir uno.
+ * atajos de 7, 30 y 90 días («Próximos N días»). Cada gesto es un cambio de URL con `replace` y sin mover el scroll.
+ * Los atajos sólo fijan el término —no el inicio— para que las vencidas (cuya fecha estimada ya pasó) sigan dentro; un
+ * segundo clic sobre el vigente lo quita. El rango sin un extremo válido llega aquí como `null` y el control pide
+ * elegir uno.
  *
  * `part` reparte los controles entre la barra y «Más filtros de planificación» (UI-PAN-10): `"shortcuts"` son los
  * atajos (visibles), `"range"` son la fecha de referencia y el rango (dentro de la hoja). `"all"` los pone juntos.
@@ -78,16 +83,18 @@ export function PlanningDateFilter({ filters, today, part = "all" }: {
         </>
       )}
       {showShortcuts && (
-        <SegmentedControl
-          eyebrow="Atajos (incluyen las vencidas)"
-          ariaLabel="Atajos (incluyen las vencidas)"
-          items={DATE_SHORTCUT_DAYS.map((days) => ({
-            key: String(days),
-            label: `Próximos ${days} días`,
-            active: activeShortcut === days,
-            onClick: () => navigate(dateShortcutHref(pathname, current, today, days)),
-          }))}
-        />
+        <div title={SHORTCUTS_HINT}>
+          <SegmentedControl
+            variant="segmented"
+            ariaLabel={SHORTCUTS_LABEL}
+            items={DATE_SHORTCUT_DAYS.map((days) => ({
+              key: String(days),
+              label: `${days} días`,
+              active: activeShortcut === days,
+              onClick: () => navigate(dateShortcutHref(pathname, current, today, days)),
+            }))}
+          />
+        </div>
       )}
     </div>
   )

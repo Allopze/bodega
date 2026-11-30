@@ -72,6 +72,8 @@ export function AccessFilters({
     return () => clearTimeout(timer)
   }, [draft, search, apply])
 
+  // Faena y sistema tienen su select a la vista: sus chips no se repiten bajo la barra (`inBar`), pero siguen contando
+  // para «Limpiar filtros».
   const chips: ActiveFilterChip[] = []
   if (worksite) {
     chips.push({
@@ -79,6 +81,7 @@ export function AccessFilters({
       label: "Faena",
       value: worksite,
       displayValue: worksites.find((w) => w.id === worksite)?.name ?? worksite,
+      inBar: true,
     })
   }
   if (system) {
@@ -87,6 +90,7 @@ export function AccessFilters({
       label: "Sistema",
       value: system,
       displayValue: systems.find((s) => s.id === system)?.name ?? system,
+      inBar: true,
     })
   }
 

@@ -264,13 +264,17 @@ test("registros: indicadores con su rango, filtros en la URL y orden por columna
   await expect(page.getByRole("combobox", { name: "Revisión" })).toHaveCount(0)
   await page.keyboard.press("Escape")
 
-  // Tipo (lista) → sólo la correctiva, con su pastilla removible.
-  await page.getByRole("combobox", { name: "Filtrar por tipo de mantención" }).click()
+  // Tipo (lista) → sólo la correctiva. El selector de la barra ya lo dice, así que no hay pastilla; se quita eligiendo «Todos los tipos».
+  const tipo = page.getByRole("combobox", { name: "Filtrar por tipo de mantención" })
+  await tipo.click()
   await page.getByRole("option", { name: "Correctiva", exact: true }).click()
   await expect(page).toHaveURL(/tipo=C/)
   await expect(page.getByRole("link", { name: `Ver el registro ${rec.B.folio}` })).toBeVisible()
   await expect(page.getByRole("link", { name: `Ver el registro ${rec.A.folio}` })).toHaveCount(0)
-  await page.getByRole("button", { name: "Eliminar filtro Tipo" }).click()
+  await expect(tipo).toContainText("Correctiva")
+  await expect(page.getByRole("button", { name: "Eliminar filtro Tipo" })).toHaveCount(0)
+  await tipo.click()
+  await page.getByRole("option", { name: "Todos los tipos", exact: true }).click()
   await expect(page).not.toHaveURL(/tipo=C/)
 
   // Búsqueda en el servidor: código o patente del equipo, y también el folio.
@@ -285,7 +289,10 @@ test("registros: indicadores con su rango, filtros en la URL y orden por columna
   await expect(page).toHaveURL(new RegExp(`equipo=${folioCompacto}`))
   await expect(page.getByRole("link", { name: `Ver el registro ${rec.B.folio}` })).toBeVisible()
   await expect(page.getByRole("link", { name: `Ver el registro ${rec.C.folio}` })).toHaveCount(0)
-  await expect(page.getByRole("button", { name: "Eliminar filtro Búsqueda" })).toBeVisible()
+  // La búsqueda se lee en su propio campo: no hay pastilla, pero cuenta como filtro y «Limpiar filtros» sigue a la vista.
+  await expect(search).toHaveValue(folioCompacto)
+  await expect(page.getByRole("button", { name: "Eliminar filtro Búsqueda" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Limpiar filtros", exact: true })).toBeVisible()
   // Sin coincidencia, el vacío habla de la búsqueda (no de «otro período») y ofrece quitarla.
   await search.fill("mp-xyz-0000")
   await expect(page.getByRole("heading", { level: 2, name: "No hay un registro con ese folio, código o patente" })).toBeVisible()

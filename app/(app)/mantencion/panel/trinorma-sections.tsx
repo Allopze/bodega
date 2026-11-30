@@ -186,7 +186,7 @@ export function MaintenanceWorkSection({
       title="Trabajos de mantención"
       links={links}
       note={definition}
-      summary={<SummaryBar numerals="sans" stats={stats} />}
+      summary={<SummaryBar board numerals="sans" stats={stats} />}
       charts={
         <>
           <ChartSlot span={spans.type}>
@@ -375,7 +375,7 @@ export function FormsIndicatorsSection({
       id="pautas-hallazgos-formularios"
       title="Pautas y hallazgos de formularios"
       links={links}
-      summary={<SummaryBar numerals="sans" stats={stats} />}
+      summary={<SummaryBar board numerals="sans" stats={stats} />}
       charts={
         <>
           {findings && rows.length > 0 && (

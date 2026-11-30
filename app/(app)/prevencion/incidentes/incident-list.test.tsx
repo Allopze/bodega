@@ -135,6 +135,19 @@ describe("lista de incidentes — las tarjetas son condiciones que cruzan los es
     expect(replace).toHaveBeenLastCalledWith("/prevencion/incidentes?status=closed", { scroll: false })
   })
 
+  it("tipo de evento y faena se leen en su select y no se repiten como chip, pero siguen contando para «Limpiar filtros»", () => {
+    search = "eventType=work_accident&worksiteId=ws-1"
+    renderList()
+
+    expect(screen.getByRole("combobox", { name: "Tipo de evento" })).toHaveTextContent("Accidente del trabajo")
+    expect(screen.getByRole("combobox", { name: "Faena" })).toHaveTextContent("Faena Norte")
+    // Todo lo activo está en la barra: la fila «Filtros activos» no aparece, pero «Limpiar filtros» sigue.
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Tipo de evento" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Faena" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeTruthy()
+  })
+
   it("«Limpiar filtros» conserva la pestaña (el estado no es un filtro) y quita lo demás", () => {
     search = "status=closed&quick=fatal&eventType=work_accident"
     renderList()

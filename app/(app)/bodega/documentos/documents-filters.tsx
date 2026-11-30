@@ -41,24 +41,26 @@ export function DocumentsFilters({
     router.replace(qs ? `/bodega/documentos?${qs}` : "/bodega/documentos", { scroll: false })
   }
 
+  // Todos los filtros de esta barra tienen su control a la vista (búsqueda, tipo, faena y las dos fechas): ningún chip
+  // se repite bajo ella (`inBar`), pero todos siguen contando para «Limpiar filtros».
   const chips: ActiveFilterChip[] = []
-  if (current.q) chips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q })
+  if (current.q) chips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q, inBar: true })
   if (current.tipo) {
     const option = KIND_OPTIONS.find((item) => item.value === current.tipo)
-    if (option) chips.push({ key: "tipo", label: "Tipo", value: current.tipo, displayValue: option.label })
+    if (option) chips.push({ key: "tipo", label: "Tipo", value: current.tipo, displayValue: option.label, inBar: true })
   }
-  // Mismo criterio que en Bodega: el chip anuncia salirse de la bodega propia
-  // y quitarlo vuelve a ella; estando en ella no hay nada que anunciar.
+  // Mismo criterio que en Bodega: fuera de la bodega propia el chip cuenta como filtro (quitarlo vuelve a ella), pero
+  // el selector ya dice cuál se está mirando.
   const faena = current.faena ?? ""
   if (faena !== ownWorksiteId) {
     const worksite = worksites.find((item) => item.id === faena)
-    if (worksite) chips.push({ key: "faena", label: "Faena", value: worksite.id, displayValue: worksite.name })
+    if (worksite) chips.push({ key: "faena", label: "Faena", value: worksite.id, displayValue: worksite.name, inBar: true })
     else if (!faena && ownWorksiteId) {
-      chips.push({ key: "faena", label: "Faena", value: ALL_WORKSITES, displayValue: "Todas las faenas" })
+      chips.push({ key: "faena", label: "Faena", value: ALL_WORKSITES, displayValue: "Todas las faenas", inBar: true })
     }
   }
-  if (current.desde) chips.push({ key: "desde", label: "Desde", value: current.desde, displayValue: formatDate(current.desde) })
-  if (current.hasta) chips.push({ key: "hasta", label: "Hasta", value: current.hasta, displayValue: formatDate(current.hasta) })
+  if (current.desde) chips.push({ key: "desde", label: "Desde", value: current.desde, displayValue: formatDate(current.desde), inBar: true })
+  if (current.hasta) chips.push({ key: "hasta", label: "Hasta", value: current.hasta, displayValue: formatDate(current.hasta), inBar: true })
 
   return (
     <FilterToolbar

@@ -48,7 +48,7 @@ describe("CargasFilters: el estado en un solo control", () => {
     expect(screen.getAllByRole("combobox", { name: "Filtrar por estado" })).toHaveLength(1)
   })
 
-  it("las URL antiguas con pendiente=si siguen mostrándose, en el select y como chip", () => {
+  it("las URL antiguas con pendiente=si siguen mostrándose en el select", () => {
     current.query = "pendiente=si"
     render(<CargasFilters lookups={LOOKUPS} canViewPersonal />)
     expect(screen.getByRole("combobox", { name: "Filtrar por estado" })).toHaveTextContent("Con algo pendiente")
@@ -61,8 +61,54 @@ describe("CargasFilters: el estado en un solo control", () => {
     expect(screen.queryByRole("button", { name: /Más filtros \(1\)/ })).toBeNull()
   })
 
+  it("la pendiente de una URL antigua se lee en el select y no se repite como chip, pero sigue contando para «Limpiar filtros»", () => {
+    current.query = "pendiente=si"
+    render(<CargasFilters lookups={LOOKUPS} canViewPersonal />)
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    expect(screen.getByRole("button", { name: /limpiar filtros/i })).toBeInTheDocument()
+  })
+
+  it("con un estado puesto, la «pendiente» que el select no muestra conserva su chip", () => {
+    current.query = "estado=validada&pendiente=si"
+    render(<CargasFilters lookups={LOOKUPS} canViewPersonal />)
+    // El select dice «Validada»; «Con algo pendiente» ya no se lee en ninguna parte de la barra.
+    expect(screen.getByRole("button", { name: "Eliminar filtro Estado" }).parentElement).toHaveTextContent("Con algo pendiente")
+  })
+
   it("el filtro de «cómo llegó» dice «todas» cuando no hay ninguna elegida", () => {
     render(<CargasFilters lookups={LOOKUPS} canViewPersonal />)
     expect(screen.getByRole("button", { name: "Filtrar por cómo llegó la carga" })).toHaveTextContent("Cómo llegó: todas")
+  })
+})
+
+describe("CargasFilters: los chips no repiten lo que ya se lee en la barra", () => {
+  const WITH_WORKSITES: CargasFilterLookups = {
+    ...LOOKUPS,
+    worksites: [{ value: "ws-1", label: "Biodiversa" }],
+    suppliers: [{ value: "sup-1", label: "Copec" }],
+  }
+
+  it("faena y estado se leen en su select: no hay chip de ellos; el proveedor, que vive en «Más filtros», sí lo deja", () => {
+    current.query = "faena=ws-1&estado=validada&proveedor=sup-1"
+    render(<CargasFilters lookups={WITH_WORKSITES} canViewPersonal />)
+
+    expect(screen.getByRole("combobox", { name: "Filtrar por faena" })).toHaveTextContent("Biodiversa")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Faena" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Estado" })).toBeNull()
+    expect(screen.getByText("Filtros activos:")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Eliminar filtro Proveedor" }).parentElement).toHaveTextContent("Proveedor:Copec")
+  })
+
+  it("«Cómo llegó» con un solo origen se lee en su botón; con varios el botón sólo dice «(2)» y el chip lista cuáles", () => {
+    current.query = "como=qr"
+    const { unmount } = render(<CargasFilters lookups={LOOKUPS} canViewPersonal />)
+    expect(screen.getByRole("button", { name: "Filtrar por cómo llegó la carga" })).toHaveTextContent("Formulario en terreno (QR)")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Cómo llegó" })).toBeNull()
+    unmount()
+
+    current.query = "como=qr,app"
+    render(<CargasFilters lookups={LOOKUPS} canViewPersonal />)
+    expect(screen.getByRole("button", { name: "Filtrar por cómo llegó la carga" })).toHaveTextContent("Cómo llegó (2)")
+    expect(screen.getByRole("button", { name: "Eliminar filtro Cómo llegó" }).parentElement).toHaveTextContent("Formulario en terreno (QR), Registrada en la app")
   })
 })

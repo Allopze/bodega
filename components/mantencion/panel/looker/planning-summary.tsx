@@ -3,8 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { SummaryBarStatCell } from "@/components/ui/summary-bar-stat-cell"
-import type { SummaryLinkProps, SummaryStat } from "@/components/ui/summary-bar"
+import { SummaryBar, type SummaryLinkProps, type SummaryStat } from "@/components/ui/summary-bar"
 import { NEXT_THRESHOLD } from "@/lib/mantencion/status"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { planningStateHref } from "@/lib/services/mantencion/looker/filter-hrefs"
@@ -23,6 +22,7 @@ function cells(counts: PlanningData["counts"], unit: MantUnit): SummaryCell[] {
     { key: "vencida", state: "vencida", stat: { key: "vencida", label: "Vencidas", value: counts.vencida, tone: "danger", secondary: "superaron la próxima" } },
     { key: "proxima", state: "proxima", stat: { key: "proxima", label: "Próximas", value: counts.proxima, tone: "signal", secondary: `dentro del ${Math.round(NEXT_THRESHOLD * 100)} % final` } },
     { key: "al_dia", state: "al_dia", stat: { key: "al_dia", label: "Al día", value: counts.al_dia, secondary: "con margen" } },
+    // Más largo que lo que cabe al lado de la cifra: la tira lo pasa al `title`.
     { key: "sin_dato", state: "sin_dato", stat: { key: "sin_dato", label: "Sin cálculo", value: counts.sin_dato, secondary: "sin pauta, lectura o preventiva" } },
   ]
 }
@@ -39,33 +39,34 @@ export function PlanningSummary({ counts, unit }: { counts: PlanningData["counts
   const current = React.useMemo(() => new URLSearchParams(Array.from(searchParams.entries())), [searchParams])
   const activeState = current.get("estado")
 
+  const items = cells(counts, unit)
+  // Un `estado=` que no es de ninguna cifra no marca ninguna (tampoco «Equipos controlados»).
+  const activeKey = items.find(({ state }) => (state === null ? !activeState : activeState === state))?.key ?? null
+  const stats: SummaryStat[] = items.map(({ state, stat }) => ({
+    ...stat,
+    href: planningStateHref(pathname, current, state),
+    ...(state && state === activeState ? { hint: "filtrando" } : {}),
+  }))
+
+  const renderLink = ({ href, className, children, ...rest }: SummaryLinkProps, stat: SummaryStat) => {
+    const active = stat.key === activeKey
+    return (
+      <Link
+        href={href}
+        replace
+        scroll={false}
+        aria-current={active ? "true" : undefined}
+        className={cn(className, active && "bg-[var(--color-primary-tint)]")}
+        {...rest}
+      >
+        {children}
+      </Link>
+    )
+  }
+
   return (
-    <div data-planning-summary="" className="overflow-hidden border-y border-[var(--color-border)]">
-      <div className="-ml-px -mt-px flex flex-wrap">
-        {cells(counts, unit).map(({ key, state, stat }) => {
-          const active = state === null ? !activeState : activeState === state
-          const renderLink = ({ href, className, children, ...rest }: SummaryLinkProps) => (
-            <Link
-              href={href}
-              replace
-              scroll={false}
-              aria-current={active ? "true" : undefined}
-              className={cn(className, active && "bg-[var(--color-primary-tint)]")}
-              {...rest}
-            >
-              {children}
-            </Link>
-          )
-          return (
-            <SummaryBarStatCell
-              key={key}
-              numerals="sans"
-              renderLink={renderLink}
-              stat={{ ...stat, href: planningStateHref(pathname, current, state), ...(active && state ? { hint: "filtrando" } : {}) }}
-            />
-          )
-        })}
-      </div>
+    <div data-planning-summary="">
+      <SummaryBar board numerals="sans" stats={stats} renderLink={renderLink} />
     </div>
   )
 }

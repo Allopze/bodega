@@ -592,23 +592,28 @@ describe("plantillas: una fila por instrumento", () => {
     expect(screen.queryByText(/no se listan/)).toBeNull()
   })
 
-  it("la opción del filtro se llama «Reemplazadas o retiradas» y el chip activo lo dice", () => {
+  it("la opción del filtro se llama «Reemplazadas o retiradas» y el selector activo lo dice, sin repetirlo como chip", () => {
     nav.params = new URLSearchParams("estado=superseded")
     renderTemplates(trio())
-    expect(screen.getByText("Reemplazadas o retiradas", { selector: "span.font-medium" })).toBeTruthy()
+    expect(screen.getByRole("combobox", { name: "Filtrar plantillas por estado" })).toHaveTextContent("Reemplazadas o retiradas")
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Estado" })).toBeNull()
   })
 
   it("el contrato de la URL sigue siendo q, tipo y estado", () => {
     nav.params = new URLSearchParams("q=contenedores&tipo=inspection&estado=approved")
     renderTemplates([...trio(), template({ id: "o", code: "otra", name: "Observación de otra cosa", kind: "observation", status: "approved" })])
     expect(bodyRows()).toHaveLength(1)
-    // Los tres filtros activos son chips removibles; quitar uno sólo suelta ese parámetro.
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Tipo" }))
+    // Los tres filtros se leen en su control (búsqueda, tipo y estado): ninguno se repite como chip.
+    expect(screen.getByRole("searchbox", { name: "Buscar plantillas" })).toHaveValue("contenedores")
+    expect(screen.getByRole("combobox", { name: "Filtrar plantillas por tipo" })).toHaveTextContent("Inspección")
+    expect(screen.getByRole("combobox", { name: "Filtrar plantillas por estado" })).toHaveTextContent("Aprobada")
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    // «Limpiar filtros» sigue a mano y suelta los tres parámetros.
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
     const [url] = nav.replace.mock.calls.at(-1) ?? []
     const params = new URL(String(url), "http://localhost").searchParams
-    expect(params.has("tipo")).toBe(false)
-    expect(params.get("q")).toBe("contenedores")
-    expect(params.get("estado")).toBe("approved")
+    for (const key of ["q", "tipo", "estado"]) expect(params.has(key)).toBe(false)
   })
 
   it("un instrumento que sólo tiene versiones retiradas lo dice y ofrece verlas", () => {

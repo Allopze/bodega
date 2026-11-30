@@ -53,9 +53,11 @@ export function EppGapList({ gaps, canEscalate }: Props) {
   const blockingCount = gaps.filter((gap) => gap.enforcement === "blocking").length
 
   const GAP_TYPE_LABELS = EPP_GAP_TYPE_LABELS as Record<string, string>
+  // Los dos filtros tienen su select a la vista: sus chips no se repiten bajo la barra (`inBar`), pero siguen contando
+  // para «Limpiar filtros».
   const activeChips: ActiveFilterChip[] = []
-  if (enforcement !== "all") activeChips.push({ key: "exigibilidad", label: "Exigibilidad", value: enforcement, displayValue: ENFORCEMENT_LABELS[enforcement] ?? enforcement })
-  if (gapType !== "all") activeChips.push({ key: "tipo", label: "Tipo", value: gapType, displayValue: GAP_TYPE_LABELS[gapType] ?? gapType })
+  if (enforcement !== "all") activeChips.push({ key: "exigibilidad", label: "Exigibilidad", value: enforcement, displayValue: ENFORCEMENT_LABELS[enforcement] ?? enforcement, inBar: true })
+  if (gapType !== "all") activeChips.push({ key: "tipo", label: "Tipo", value: gapType, displayValue: GAP_TYPE_LABELS[gapType] ?? gapType, inBar: true })
   function handleRemoveChip(key: string) {
     setFilters({ [key]: null })
   }

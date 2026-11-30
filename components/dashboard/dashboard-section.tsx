@@ -34,7 +34,7 @@ export interface DashboardKpiGroup {
   content: ReactNode
 }
 
-export function DashboardSection({ id, title, kpis, kpiGroups, summary, charts, chartSlots, chartColumns = 3, links, note, coverage, chartsFirst = false }: {
+export function DashboardSection({ id, title, kpis, kpiGroups, summary, charts, chartSlots, chartColumns = 3, links, note, coverage, chartsFirst = false, titleHidden = false }: {
   /** Ancla y prefijo del `id` del título (`${id}-titulo`). */
   id: string
   title: string
@@ -76,6 +76,13 @@ export function DashboardSection({ id, title, kpis, kpiGroups, summary, charts, 
    * operativas (Prevención, Adquisiciones) lo accionable son los tiles.
    */
   chartsFirst?: boolean
+  /**
+   * El título queda sólo para lectores de pantalla (nombra la región) y la cabecera visible desaparece.
+   * Para la sección de gráficos que abre una pestaña: la pestaña ya hace la pregunta y cada gráfico trae
+   * su título, así que un h2 visible más su nota eran dos capas que repetían lo mismo (Panel, 2026-11-30).
+   * Con `titleHidden` no se pintan `note` ni `links`.
+   */
+  titleHidden?: boolean
 }) {
   const groups: DashboardKpiGroup[] = kpiGroups ?? (kpis ? [{ key: "default", label: null, content: kpis }] : [])
   // Bento del panel: 1 columna abajo, 2 en xl y 3 o 2 en 2xl según `chartColumns`. Cada gráfico
@@ -94,26 +101,31 @@ export function DashboardSection({ id, title, kpis, kpiGroups, summary, charts, 
   // pegada al borde superior.
   return (
     <section id={id} aria-labelledby={`${id}-titulo`} className="scroll-mt-4">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-[var(--color-border)] pb-2">
-        {/* Un escalón sobre los títulos de tarjeta (eyebrow): los
-            dominios son el nivel de navegación de la mitad inferior y a la
-            misma escala competían con sus propias tarjetas (§6.2). */}
-        <h2 id={`${id}-titulo`} className="text-h2 text-[var(--color-text)]">{title}</h2>
-        <div className="flex flex-wrap items-center gap-x-1">
-          {links.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              // 44 px en móvil, 32 px desde `sm` (crítica 2026-11-15, paso 6).
-              className="inline-flex min-h-11 items-center rounded-md px-1.5 text-xs font-semibold sm:min-h-8 text-[var(--color-text-muted)] hover:text-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </div>
-      </div>
-
-      {note && <p className="mb-3 text-xs text-[var(--color-text-muted)]">{note}</p>}
+      {titleHidden ? (
+        <h2 id={`${id}-titulo`} className="sr-only">{title}</h2>
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-[var(--color-border)] pb-2">
+            {/* Un escalón sobre los títulos de tarjeta (eyebrow): los
+                dominios son el nivel de navegación de la mitad inferior y a la
+                misma escala competían con sus propias tarjetas (§6.2). */}
+            <h2 id={`${id}-titulo`} className="text-h2 text-[var(--color-text)]">{title}</h2>
+            <div className="flex flex-wrap items-center gap-x-1">
+              {links.map((link) => (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  // 44 px en móvil, 32 px desde `sm` (crítica 2026-11-15, paso 6).
+                  className="inline-flex min-h-11 items-center rounded-md px-1.5 text-xs font-semibold sm:min-h-8 text-[var(--color-text-muted)] hover:text-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+                >
+                  {link.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+          {note && <p className="mb-3 text-xs text-[var(--color-text-muted)]">{note}</p>}
+        </>
+      )}
       {/* `empty:hidden`: un aviso sin meses no pinta nada y el contenedor no deja aire de más. */}
       {coverage && <div data-domain-coverage="" className="mb-3 empty:hidden">{coverage}</div>}
 

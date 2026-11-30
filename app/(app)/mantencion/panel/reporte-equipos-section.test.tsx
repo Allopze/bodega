@@ -95,7 +95,8 @@ describe("ReporteEquiposSection", () => {
     expect(container.querySelectorAll("[data-kpi-card]")).toHaveLength(0)
     const cells = stripCells(container)
     expect(cells).toHaveLength(4)
-    const labels = cells.map((cell) => cell.querySelector(".text-eyebrow")?.textContent)
+    // La tira de tablero pinta el rótulo como primer texto de la celda (`SummaryBar board`).
+    const labels = cells.map((cell) => cell.querySelector(":scope > span > span")?.textContent)
     expect(labels).toEqual(["Reportes recibidos", "Firmas completas", "Horas operadas", "Fallas abiertas"])
     // Sólo lo que la bandeja entiende: la búsqueda por el nombre de la plantilla y su vista de hallazgos abiertos.
     for (const cell of cells.slice(0, 3)) expect(cell.getAttribute("href")).toBe("/prevencion/inspecciones?q=Reporte+de+Equipos")
@@ -108,9 +109,9 @@ describe("ReporteEquiposSection", () => {
     expect(recibidos!.textContent).toContain("80%")
     expect(recibidos!.textContent).toContain("16 de 20 reportes esperados")
     expect(firmas!.textContent).toContain("75%")
-    expect(firmas!.textContent).toContain("12 de 16 reportes recibidos con todas las firmas")
+    expect(firmas!.textContent).toContain("12 de 16 reportes")
     expect(horas!.textContent).toContain("120,5")
-    expect(horas!.textContent).toContain("14 de 16 reportes recibidos")
+    expect(horas!.textContent).toContain("14 de 16 con horómetro")
     expect(fallas!.textContent).toContain("5")
     expect(fallas!.textContent).toContain("2 de seguridad")
   })

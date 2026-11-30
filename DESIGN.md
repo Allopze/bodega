@@ -602,13 +602,32 @@ son compartidas: `DashboardSection` (`components/dashboard/dashboard-section.tsx
 (`components/charts/lazy-chart.tsx`) para todo gráfico de Recharts.
 
 Los Indicadores son **en su mayoría gráficos** (decisión del usuario 2026-11-14):
-sin tiles —las cifras del período en una tira `SummaryBar numerals="sans"`—, los
+sin tiles —las cifras del período en una tira de una línea, `SummaryBar board
+numerals="sans"` (~40 px; la celda grande de 130 px no va en tableros)—, los
 rankings y repartos por categoría como barras horizontales (`BarRankingChart`,
 `components/charts/bar-ranking-chart.tsx`: un tono salvo que el color codifique un
 estado, la cifra escrita al final de cada barra, el rótulo como enlace), gráficos
-de a dos por fila en `xl` (`layoutChartSlots`, `lib/indicators/chart-layout.ts`) y
-ningún párrafo bajo un gráfico: lo que hay que advertir va a «Ver datos» o a la
-descripción.
+repartidos por `layoutChartGrid` (`lib/indicators/chart-layout.ts`, o
+`DashboardSection chartSlots`) y ningún párrafo bajo un gráfico: lo que hay que
+advertir va a «Ver datos» o a la descripción.
+
+Reglas de tablero agregadas tras la crítica del Panel de Mantención (2026-11-30):
+
+- **Sin columnas vacías en ningún ancho.** `layoutChartGrid` elige el ancho de cada
+  celda y si la grilla usa 3 o 2 columnas desde `2xl`: dos o cuatro gráficos van de
+  a dos; tres o seis, de a tres. Verificar siempre también a 1920 px.
+- **Un solo nivel de título.** La sección de gráficos que abre una pestaña no
+  repite la pregunta de la pestaña: `DashboardSection titleHidden` deja el h2 sólo
+  para lectores de pantalla, y cada gráfico trae su título.
+- **Gráficos hermanos se leen de corrido.** Dos gráficos por equipo en la misma fila
+  usan la misma anatomía de fila (una línea: rótulo angosto · barra con ancho
+  máximo · cifra pegada a la barra; `looker/bar-row.tsx` en el Panel), los mismos
+  equipos y el mismo orden.
+- **Una barra no satura donde importa.** Si el dato pasa de la meta (vencidos), lo
+  que pasa se dibuja al otro lado de la línea de la meta, proporcional, no como una
+  barra llena igual para todos.
+- **Un solo tono por estado.** La alerta («próxima», «algo tarde») usa el mismo
+  relleno naranjo en todos los gráficos; `--color-signal-ink` es texto, no relleno.
 
 ---
 
@@ -654,7 +673,7 @@ plataforma; el tablero suma su excepción de superficie (regla 7 de AGENTS.md).
 | `ChartSection` | Todo gráfico en una pantalla de módulo | `<figure>` con nombre = título, `summary` (la frase que responde), «Ver datos», estado vacío con CTA (A4), drill-down. En el tablero se usa `ChartFrame`. |
 | `ChartDataTable` | Alternativa textual | `<details>` «Ver datos»; server-safe. Con `excel={{ permission }}` ofrece «Exportar Excel» (opt-in). Ver «Exportar a Excel». |
 | `CoverageNotice` | Aviso de cobertura de un gráfico de combustible o integraciones | Una línea: qué meses de la ventana no tienen datos del proveedor o están incompletos y qué cifras quedan cortas. Ver «Aviso de cobertura de datos». |
-| `BulletBar` | Medida contra capacidad/meta | `role="meter"`; marcas rotuladas; reemplaza radiales y barras sin contexto. |
+| `BulletBar` | Medida contra capacidad/meta | `role="meter"`; marcas rotuladas; reemplaza radiales y barras sin contexto. Para una lista de filas por equipo en un tablero, la fila de una línea del Panel (`looker/bar-row.tsx`), no `BulletBar`. |
 | `AgingBar` | Pendientes por antigüedad | Tramos en orden cronológico, color secuencial, cifra visible por tramo, cada tramo enlaza a su subconjunto. |
 | `ComplianceCalendar` | Filas × períodos con estado | `<table>` real; ícono + color + texto oculto por celda; contenedor desplazable con foco de teclado. `statusLabels` cambia los rótulos (Fuentes: Completo/Parcial/Sin datos); `selected` y `linkNavigation` para cuando filtra la misma pantalla. Adaptador de programas de Prevención: `ProgramComplianceSection` (casillas, cierres mensuales del PDTP, sesiones del CPHS; `wording`/`statusLabels`/`legend` cambian el vocabulario cuando la celda no es una «actividad hecha», y `hrefFor` puede devolver `undefined` para una celda sin a dónde llevar). |
 | `MonthlyTrendChart` | Serie mensual: conteos apilados + una línea de % opcional | Eje de conteos a la izquierda y de % (0–100) a la derecha (A5b). El mes en curso es parcial (columna tenue, tramo punteado) y la línea se corta donde `rate` es `null` (sin dato o datos insuficientes, nunca 0). Los meses vacíos entre dos con datos se rellenan (`fillMonthSeries`): un hueco se ve. Inspecciones, alcotest y PPA. |
@@ -897,7 +916,14 @@ trabajo, qué acción se espera. Resumen (detalle en [AGENTS.md](AGENTS.md)):
 - **A1** — Máx. 4 tiles de KPI accionables sobre el contenido; secundarios en una
   tira compacta (`MetricBar`), no en tarjetas.
 - **A2** — 4–6 filtros primarios + "Más filtros (N)" en Collapsible/Sheet con
-  contador; chips removibles de filtros activos.
+  contador; chips removibles de filtros activos **sólo para lo que no se lee en un
+  control visible** (lo de «Más filtros», un clic en un gráfico, un enlace). Un chip
+  cuyo valor ya dice un select/segmentado/búsqueda de la barra se marca
+  `inBar: true` (`ActiveFilterChip`, `components/ui/filter-toolbar.tsx`): no se
+  pinta pero cuenta para «Limpiar filtros»; `inBar: "sm"` cuando el control sólo
+  está en la barra desde `sm` (se oculta por CSS, sin parpadeo). Los controles de la
+  barra llevan el rótulo adentro o un texto vacío que se explica solo («Todos los
+  clientes»), nunca un eyebrow encima, y miden lo mismo (34 px desde `sm`).
 - **A3** — La página **es la lista**; crear/registrar se dispara desde
   `PageHeader.actions` (Dialog/Sheet), no un formulario permanente.
 - **A4** — Empty states en lenguaje de usuario + CTA real.

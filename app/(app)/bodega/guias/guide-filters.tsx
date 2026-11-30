@@ -60,9 +60,11 @@ export function GuideFilters({ worksites, ownWorksiteId = "", current }: GuideFi
     router.replace(`?${params.toString()}`, { scroll: false })
   }
 
+  // `inBar`: búsqueda, estado, faena y las dos fechas se leen en su control de la barra y no se repiten bajo ella.
+  // `antiguedad` la elige el gráfico y no tiene control: su chip se queda.
   const activeChips: ActiveFilterChip[] = []
   if (current.q) {
-    activeChips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q })
+    activeChips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q, inBar: true })
   }
   // El estado por defecto no es un chip: no lo puso nadie y "Limpiar filtros"
   // no lo quitaría. El selector ya dice cuál se está mirando.
@@ -72,14 +74,15 @@ export function GuideFilters({ worksites, ownWorksiteId = "", current }: GuideFi
       label: "Estado",
       value: current.estado,
       displayValue: STATUS_OPTIONS.find((option) => option.value === current.estado)?.label ?? current.estado,
+      inBar: true,
     })
   }
   const faena = current.faena ?? ""
   if (faena !== ownWorksiteId) {
     const worksite = worksites.find((item) => item.id === faena)
-    if (worksite) activeChips.push({ key: "faena", label: "Faena", value: worksite.id, displayValue: worksite.name })
+    if (worksite) activeChips.push({ key: "faena", label: "Faena", value: worksite.id, displayValue: worksite.name, inBar: true })
     else if (!faena && ownWorksiteId) {
-      activeChips.push({ key: "faena", label: "Faena", value: ALL_WORKSITES, displayValue: "Todas las faenas" })
+      activeChips.push({ key: "faena", label: "Faena", value: ALL_WORKSITES, displayValue: "Todas las faenas", inBar: true })
     }
   }
   if (current.antiguedad) {
@@ -91,10 +94,10 @@ export function GuideFilters({ worksites, ownWorksiteId = "", current }: GuideFi
     })
   }
   if (current.desde) {
-    activeChips.push({ key: "desde", label: "Desde", value: current.desde, displayValue: formatDate(current.desde) })
+    activeChips.push({ key: "desde", label: "Desde", value: current.desde, displayValue: formatDate(current.desde), inBar: true })
   }
   if (current.hasta) {
-    activeChips.push({ key: "hasta", label: "Hasta", value: current.hasta, displayValue: formatDate(current.hasta) })
+    activeChips.push({ key: "hasta", label: "Hasta", value: current.hasta, displayValue: formatDate(current.hasta), inBar: true })
   }
 
   return (

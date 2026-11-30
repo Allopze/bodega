@@ -4,6 +4,49 @@ import type { FilterChip, LookerFilters, LookerOptions, PlanningState, ResolvedC
 
 /** Chips de la barra de filtros del tablero Looker. Módulo PURO. */
 
+/**
+ * Chip del Panel. `inBar` (contrato de `ActiveFilterChip`): el valor ya se lee por su nombre en un control visible de la
+ * barra, así que «Filtros activos» no lo repite; sigue contando como filtro (activa «Borrar filtros»).
+ */
+export type PanelFilterChip = FilterChip & { inBar?: boolean }
+
+function unique(values: Array<string | null | undefined>): string[] {
+  return [...new Set(values.filter((value): value is string => !!value))]
+}
+
+/**
+ * Valores que reflejan los controles de faena, equipo y frecuencia de la barra. Un clic en un gráfico (`x_*`) también
+ * los mueve: el equipo deriva su faena y su frecuencia, y el control los muestra aunque el filtro viva en su `x_*`.
+ * Una sola fuente para la barra y para los chips, de modo que lo que el control muestra y lo que el chip omite coincidan.
+ */
+export function barControlValues(
+  filters: Pick<LookerFilters, "worksiteIds" | "equipmentIds" | "frequencies">,
+  cross: ResolvedCrossFilters,
+): { worksites: string[]; equipment: string[]; frequencies: string[] } {
+  return {
+    worksites: unique([
+      ...filters.worksiteIds,
+      cross.worksite?.id,
+      cross.equipment?.worksiteId,
+      cross.work?.worksiteId,
+      cross.check?.worksiteId,
+    ]),
+    equipment: unique([...filters.equipmentIds, cross.equipment?.id]),
+    frequencies: unique([
+      ...filters.frequencies.map(String),
+      cross.equipment?.frequency ? String(cross.equipment.frequency) : undefined,
+    ]),
+  }
+}
+
+/**
+ * La frecuencia es un control de la barra en Correctivo y Preventivo. En Planificación vive en «Más filtros» (hoja
+ * cerrada) y «Hoy» no la usa: allí su chip sigue en «Filtros activos».
+ */
+export function frequencyInBar(tab: LookerFilters["tab"]): boolean {
+  return tab !== "planificacion" && tab !== "hoy"
+}
+
 /** «Pacífico (inactiva)»: una faena cerrada con historial se rotula así, como en Hoy (UI-PAN-20). */
 export function worksiteLabel(site: { name: string; isActive?: boolean }): string {
   return site.isActive === false ? `${site.name} (inactiva)` : site.name
@@ -26,11 +69,18 @@ export function dateRangeChipValue(filters: Pick<LookerFilters, "dateField" | "d
   return range
 }
 
-/** Chips de la barra. Un valor manual y su equivalente cruzado se muestran una sola vez. */
-export function filterChips(filters: LookerFilters, options: LookerOptions, cross: ResolvedCrossFilters): FilterChip[] {
-  const chips: FilterChip[] = []
+/**
+ * Chips de la barra. Un valor manual y su equivalente cruzado se muestran una sola vez.
+ *
+ * Marcan `inBar` los filtros manuales de faena, equipo y frecuencia cuyo control los nombra: es el caso cuando el control
+ * tiene exactamente ese valor y la opción existe (con varios dice «2 seleccionados» y con un id que ya no está entre las
+ * opciones diría el id crudo; ahí los chips son lo que explica el filtro). Los filtros cruzados (un clic en un gráfico), el
+ * estado y la fecha de Planificación, que no tienen control a la vista, quedan sin marca.
+ */
+export function filterChips(filters: LookerFilters, options: LookerOptions, cross: ResolvedCrossFilters): PanelFilterChip[] {
+  const chips: PanelFilterChip[] = []
   const seen = new Set<string>()
-  const push = (chip: FilterChip, dedupeKey: string) => {
+  const push = (chip: PanelFilterChip, dedupeKey: string) => {
     if (seen.has(dedupeKey)) return
     seen.add(dedupeKey)
     chips.push(chip)
@@ -43,16 +93,23 @@ export function filterChips(filters: LookerFilters, options: LookerOptions, cros
   }
   const equipmentLabel = (id: string) => options.equipment.find((equipment) => equipment.id === id)?.label ?? "Equipo inactivo"
 
+  const shown = barControlValues(filters, cross)
+  const named = (values: string[], value: string, known: boolean): { inBar?: true } =>
+    known && values.length === 1 && values[0] === value ? { inBar: true } : {}
+
   for (const id of filters.worksiteIds) {
-    push({ key: `faena:${id}`, label: "Faena", value: id, displayValue: worksiteName(id), param: "faena" }, `faena:${id}`)
+    const known = options.worksites.some((site) => site.id === id)
+    push({ key: `faena:${id}`, label: "Faena", value: id, displayValue: worksiteName(id), param: "faena", ...named(shown.worksites, id, known) }, `faena:${id}`)
   }
   for (const id of filters.equipmentIds) {
-    push({ key: `equipo:${id}`, label: "Equipo", value: id, displayValue: equipmentLabel(id), param: "equipo" }, `equipo:${id}`)
+    const known = options.equipment.some((equipment) => equipment.id === id)
+    push({ key: `equipo:${id}`, label: "Equipo", value: id, displayValue: equipmentLabel(id), param: "equipo", ...named(shown.equipment, id, known) }, `equipo:${id}`)
   }
   for (const value of filters.frequencies) {
     const option = options.frequencies.find((frequency) => frequency.value === value)
     const label = option?.label ?? String(value)
-    push({ key: `frecuencia:${value}`, label: "Frecuencia", value: String(value), displayValue: label, param: "frecuencia" }, `frecuencia:${value}`)
+    const inBar = frequencyInBar(filters.tab) ? named(shown.frequencies, String(value), !!option) : {}
+    push({ key: `frecuencia:${value}`, label: "Frecuencia", value: String(value), displayValue: label, param: "frecuencia", ...inBar }, `frecuencia:${value}`)
   }
   if (filters.tab === "planificacion") {
     if (filters.planningState) {

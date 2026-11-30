@@ -61,11 +61,13 @@ test.describe("E2E 6 · Equipos", () => {
     await page.getByRole("button", { name: /^Ordenar por Faena/ }).click()
     await expect(faenaHeader).not.toHaveAttribute("aria-sort", /./)
 
-    // El estado viaja en la URL (el panel enlaza así) y aparece como filtro activo que se puede quitar.
+    // El estado viaja en la URL (el panel enlaza así) y se lee en su selector de la barra: no se repite en un chip, pero sigue contando
+    // como filtro activo y «Limpiar filtros» lo quita.
     await page.goto("/mantencion/equipos?estado=proxima")
-    await expect(page.getByRole("button", { name: "Eliminar filtro Estado de mantención", exact: true })).toBeVisible()
+    await expect(page.getByRole("combobox", { name: "Estado de mantención", exact: true })).toContainText("Próxima")
+    await expect(page.getByRole("button", { name: "Eliminar filtro Estado de mantención", exact: true })).toHaveCount(0)
     await expect(page.getByRole("row").nth(1)).toContainText("Próxima")
-    await page.getByRole("button", { name: "Eliminar filtro Estado de mantención", exact: true }).click()
+    await page.getByRole("button", { name: "Limpiar filtros", exact: true }).click()
     await expect(page).not.toHaveURL(/estado=/)
     expect(errors).toEqual([])
   })
@@ -282,11 +284,10 @@ test.describe("E2E 6 · Equipos", () => {
     await page.getByRole("radio", { name: "Dado de baja", exact: true }).check()
     // Dar de baja pide confirmar antes de enviar (UI-FIC-1): el diálogo repite el motivo escrito y la baja sólo sigue si se acepta.
     const confirmarBaja = () => page.getByRole("dialog", { name: "¿Dar de baja QA-IM1?" }).getByRole("button", { name: "Dar de baja", exact: true }).click()
-    // Sin motivo no se da de baja: aun confirmando, el servidor lo rechaza.
+    // Sin motivo no se da de baja: el formulario marca el campo y no abre la confirmación (el servidor valida igual).
     await page.getByRole("button", { name: "Guardar cambios", exact: true }).click()
-    await expect(page.getByRole("dialog", { name: "¿Dar de baja QA-IM1?" }).getByText("sin motivo escrito")).toBeVisible()
-    await confirmarBaja()
     await expect(page.getByText(/Explica el motivo de la baja en al menos 10 caracteres/)).toBeVisible()
+    await expect(page.getByRole("dialog", { name: "¿Dar de baja QA-IM1?" })).toHaveCount(0)
     await page.getByRole("textbox", { name: "Motivo de la baja", exact: true }).fill("Vendido a un tercero")
     await page.getByRole("button", { name: "Guardar cambios", exact: true }).click()
     await expect(page.getByRole("dialog", { name: "¿Dar de baja QA-IM1?" }).getByText("Vendido a un tercero")).toBeVisible()

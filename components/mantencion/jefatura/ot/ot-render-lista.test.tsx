@@ -99,31 +99,35 @@ describe("filtros y pestañas de la lista", () => {
     navigation.search = ""
   })
 
-  it("«Pedida» es un período de rango (UI-OT-33): las dos fechas se resumen en una sola pastilla, «Pedida entre … y …» (OTN-16)", () => {
+  it("«Pedida» es un período de rango (UI-OT-33): se lee en su control de la barra y no se repite como pastilla (OTN-16)", () => {
     navigation.search = "estado=abiertas&desde=2026-10-01&hasta=2026-10-31"
     render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
-    expect(screen.getByRole("group", { name: "Pedida" })).toBeTruthy()
+    const grupo = screen.getByRole("group", { name: "Pedida" })
+    expect(grupo).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^Pedida desde/ })).toBeNull()
-    expect(screen.getByText("Pedida:")).toBeTruthy()
-    expect(screen.getByText("entre 01-10-2026 y 31-10-2026")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Eliminar filtro Pedida" })).toBeTruthy()
+    // Con el período a la vista no hay fila «Filtros activos»: sólo «Limpiar filtros» sigue disponible.
+    expect(screen.queryByText("Pedida:")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Pedida" })).toBeNull()
     expect(screen.queryByText("Desde:")).toBeNull()
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeTruthy()
     navigation.search = ""
   })
 
-  it("con un solo extremo, la pastilla dice «desde» o «hasta», y quitarla limpia las dos fechas", () => {
+  it("con un solo extremo o con los dos, el período no deja pastilla y «Limpiar filtros» limpia las dos fechas", () => {
     navigation.search = "estado=abiertas&desde=2026-10-01"
     const { unmount } = render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
-    expect(screen.getByText("desde 01-10-2026")).toBeTruthy()
+    expect(screen.queryByText("desde 01-10-2026")).toBeNull()
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeTruthy()
     unmount()
     navigation.search = "estado=abiertas&hasta=2026-10-31"
     const second = render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
-    expect(screen.getByText("hasta 31-10-2026")).toBeTruthy()
+    expect(screen.queryByText("hasta 31-10-2026")).toBeNull()
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeTruthy()
     second.unmount()
     navigation.search = "estado=abiertas&desde=2026-10-01&hasta=2026-10-31"
     navigation.replace.mockClear()
     render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Pedida" }))
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
     const url = String(navigation.replace.mock.calls.at(-1)?.[0] ?? "")
     expect(url).not.toContain("desde=")
     expect(url).not.toContain("hasta=")

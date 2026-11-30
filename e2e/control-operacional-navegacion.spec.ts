@@ -728,9 +728,10 @@ test.describe("Control operacional — tiles del panel", () => {
     await tileHacia(page, TILE.detenidos).click()
     await expect(page).toHaveURL(/\/flota\?estado=detenidos$/)
 
-    // El filtro activo se anuncia de dos maneras y se puede quitar: chip + selector.
-    await expect(page.getByRole("button", { name: "Eliminar filtro Estado", exact: true })).toBeVisible()
+    // El filtro activo se lee en su selector de la barra y no se repite en un chip, pero sigue contando como filtro: «Limpiar filtros».
     await expect(page.getByRole("combobox", { name: "Estado operacional", exact: true })).toContainText("Detenidos")
+    await expect(page.getByRole("button", { name: "Eliminar filtro Estado", exact: true })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Limpiar filtros", exact: true })).toBeVisible()
   })
 
   test("«Documentos vencidos» abre Vehículos con el vencimiento que cuenta ya aplicado", async ({ page }) => {
@@ -740,8 +741,10 @@ test.describe("Control operacional — tiles del panel", () => {
     await tile.click()
     await expect(page).toHaveURL((url) => `${url.pathname}${url.search}` === href)
 
-    await expect(page.getByRole("button", { name: "Eliminar filtro Vencimiento", exact: true })).toBeVisible()
+    // Igual que arriba: el selector «Vencimiento documental» lo dice y no hay chip, pero «Limpiar filtros» sigue disponible.
     await expect(page.getByRole("combobox", { name: "Vencimiento documental", exact: true })).toContainText(DOCUMENTOS_DESTINOS[href])
+    await expect(page.getByRole("button", { name: "Eliminar filtro Vencimiento", exact: true })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Limpiar filtros", exact: true })).toBeVisible()
   })
 
   test("«Combustible por revisar» abre «Por revisar» en sus pendientes", async ({ page }) => {

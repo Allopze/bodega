@@ -58,25 +58,29 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
   const partsPending = getFilter("repuestos") === "pendientes"
 
   const chips: ActiveFilterChip[] = []
-  const add = (key: string, label: string, value: string, displayValue: string | undefined) => {
-    if (value) chips.push({ key, label, value, displayValue: displayValue ?? value })
+  const add = (key: string, label: string, value: string, displayValue: string | undefined, inBar = false) => {
+    if (value) chips.push({ key, label, value, displayValue: displayValue ?? value, inBar })
   }
+  // `inBar`: faena (si el selector se dibuja), mecánico, período de la orden y búsqueda se leen en su control de la
+  // barra y no se repiten bajo ella. «todas las abiertas», el equipo, el cierre y los repuestos pendientes llegan por
+  // enlace y no tienen control: su chip se queda.
   if (openTab) chips.push({ key: "estado", label: "Estado", value: "abiertas", displayValue: "todas las abiertas" })
-  add("faena", "Faena", worksiteId, options.worksites.find((item) => item.id === worksiteId)?.name)
+  const hasWorksiteOption = options.worksites.some((item) => item.id === worksiteId)
+  add("faena", "Faena", worksiteId, options.worksites.find((item) => item.id === worksiteId)?.name, showWorksite && hasWorksiteOption)
   add("equipo", "Equipo", vehicleId, equipment.find((item) => item.id === vehicleId)?.label)
-  add("mecanico", "Mecánico", mechanicId, options.mechanics.find((item) => item.id === mechanicId)?.name)
+  add("mecanico", "Mecánico", mechanicId, options.mechanics.find((item) => item.id === mechanicId)?.name, options.mechanics.some((item) => item.id === mechanicId))
   // `desde`/`hasta` filtran por la fecha de la orden, no por el ingreso ni el cierre: el rótulo lo dice (OTN-16).
   // UI-OT-33: el período es un `PeriodControl` de rango y se resume en una sola pastilla, «Pedida entre … y …».
   if (from || to) {
     const range = from && to ? `entre ${formatDate(from)} y ${formatDate(to)}` : from ? `desde ${formatDate(from)}` : `hasta ${formatDate(to)}`
-    chips.push({ key: "pedida", label: "Pedida", value: `${from}|${to}`, displayValue: range })
+    chips.push({ key: "pedida", label: "Pedida", value: `${from}|${to}`, displayValue: range, inBar: true })
   }
   // El día de cierre llega por el enlace del Panel y no tiene control (A2): un solo chip para el rango, que quita los dos.
   if (closedFrom || closedTo) {
     const range = closedFrom && closedTo ? `entre ${formatDate(closedFrom)} y ${formatDate(closedTo)}` : closedFrom ? `desde ${formatDate(closedFrom)}` : `hasta ${formatDate(closedTo)}`
     chips.push({ key: "cerrada", label: "Cerradas", value: `${closedFrom}|${closedTo}`, displayValue: range })
   }
-  add("q", "Búsqueda", q, q)
+  add("q", "Búsqueda", q, q, true)
   // Sin control propio (A2): llega por el enlace del tile de OT o de la ficha y se quita desde el chip.
   add("repuestos", "Repuestos", partsPending ? "pendientes" : "", "pendientes")
 

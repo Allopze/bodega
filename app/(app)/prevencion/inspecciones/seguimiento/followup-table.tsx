@@ -140,13 +140,15 @@ function FollowupFilters({ worksites, filter, setFilter, clearFilters }: {
 }) {
 
   // Quitar un filtro es borrar su parámetro; el buscador se resincroniza solo con la URL.
+  // Los cuatro filtros tienen su control a la vista y ningún chip se repite bajo la barra (`inBar`); sólo una faena
+  // fuera del alcance (su select quedaría en blanco) conserva el chip, porque es lo único que la nombra.
   const chips: ActiveFilterChip[] = []
-  if (filter.search) chips.push({ key: "q", label: "Búsqueda", value: filter.search, displayValue: filter.search })
-  if (filter.status) chips.push({ key: "estado", label: "Estado", value: filter.status, displayValue: FOLLOWUP_STATUS_LABELS[filter.status] })
-  if (filter.kind) chips.push({ key: "tipo", label: "Tipo", value: filter.kind, displayValue: INSPECTION_KIND_LABELS[filter.kind] ?? filter.kind })
+  if (filter.search) chips.push({ key: "q", label: "Búsqueda", value: filter.search, displayValue: filter.search, inBar: true })
+  if (filter.status) chips.push({ key: "estado", label: "Estado", value: filter.status, displayValue: FOLLOWUP_STATUS_LABELS[filter.status], inBar: true })
+  if (filter.kind) chips.push({ key: "tipo", label: "Tipo", value: filter.kind, displayValue: INSPECTION_KIND_LABELS[filter.kind] ?? filter.kind, inBar: true })
   if (filter.worksiteId) {
     const worksite = worksites.find((item) => item.id === filter.worksiteId)
-    chips.push({ key: "faena", label: "Faena", value: filter.worksiteId, displayValue: worksite?.name ?? "Faena no disponible" })
+    chips.push({ key: "faena", label: "Faena", value: filter.worksiteId, displayValue: worksite?.name ?? "Faena no disponible", inBar: Boolean(worksite) })
   }
 
   return (

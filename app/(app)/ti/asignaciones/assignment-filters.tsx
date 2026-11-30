@@ -48,6 +48,8 @@ export function AssignmentFilters({ worksites, counts }: {
         label: "Faena",
         value: worksiteId,
         displayValue: worksites.find((w) => w.id === worksiteId)?.name ?? "Faena",
+        // El selector de la barra ya dice la faena; el chip sólo cuenta como filtro activo.
+        inBar: true,
       }]
     : []
 

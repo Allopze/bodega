@@ -11,17 +11,11 @@ import { DEFAULT_RANGE_LABEL, defaultIndicatorRange } from "@/lib/indicators/per
 import { UNIT_OPTIONS } from "@/lib/mantencion/format"
 import { frequencyLabel } from "@/lib/services/mantencion/looker/filters"
 import { clearFiltersHref, removeChipHref, unitHref } from "@/lib/services/mantencion/looker/filter-hrefs"
-import { worksiteLabel } from "@/lib/services/mantencion/looker/filter-chips"
-import type {
-  FilterChip, LookerFilters, LookerOptions, ResolvedCrossFilters,
-} from "@/lib/services/mantencion/looker/types"
+import { barControlValues, frequencyInBar, worksiteLabel, type PanelFilterChip } from "@/lib/services/mantencion/looker/filter-chips"
+import type { LookerFilters, LookerOptions, ResolvedCrossFilters } from "@/lib/services/mantencion/looker/types"
 import { cn } from "@/lib/utils"
 import { MultiSelectPopover, type MultiOption } from "./multi-select-popover"
 import { useLookerNavigation } from "./use-cross-filter"
-
-function unique(values: Array<string | null | undefined>): string[] {
-  return [...new Set(values.filter((value): value is string => !!value))]
-}
 
 /**
  * Planificación es el estado de hoy de cada equipo: ninguna de sus consultas filtra por fecha, así que su barra no
@@ -60,10 +54,14 @@ function planningMoreCount(filters: LookerFilters): number {
  *
  * «Hoy» no tiene unidad ni frecuencia, y lee una sola faena y un solo equipo: el primero de la lista (el Panel avisa).
  * En Planificación, la fecha de referencia, el rango y la frecuencia van en «Más filtros de planificación» (UI-PAN-10);
- * los atajos «Próximos N días» (`children`) quedan a la vista.
+ * los atajos de 7, 30 y 90 días (`children`) quedan a la vista.
  *
  * Los controles reflejan lo que fijó un clic (el equipo deriva su faena y su frecuencia), pero el clic sigue viviendo en
  * su propio parámetro `x_*`: cambiarlo a mano limpia el filtro cruzado de esa dimensión para que no se contradigan.
+ *
+ * Los rótulos van dentro de cada control («Faena: Biodiversa») o en su nombre accesible (la unidad, los atajos): nada de
+ * líneas de texto encima. Los chips con `inBar` (el valor ya se lee en un control) no se repiten en «Filtros activos»;
+ * ahí quedan los filtros de un clic en un gráfico y los que sólo viven en «Más filtros».
  */
 export function LookerFilterBar({
   filters,
@@ -77,7 +75,7 @@ export function LookerFilterBar({
   filters: LookerFilters
   options: LookerOptions
   cross: ResolvedCrossFilters
-  chips: FilterChip[]
+  chips: PanelFilterChip[]
   /** Controles propios de la pestaña a la vista, después del período (los atajos de Planificación). */
   children?: React.ReactNode
   /** Controles propios que van en «Más filtros de planificación» (la fecha de referencia y el rango). Sólo Planificación. */
@@ -95,18 +93,7 @@ export function LookerFilterBar({
   const planning = filters.tab === "planificacion"
   const showPeriod = hasPeriod(filters.tab)
 
-  const worksiteValues = unique([
-    ...filters.worksiteIds,
-    cross.worksite?.id,
-    cross.equipment?.worksiteId,
-    cross.work?.worksiteId,
-    cross.check?.worksiteId,
-  ])
-  const equipmentValues = unique([...filters.equipmentIds, cross.equipment?.id])
-  const frequencyValues = unique([
-    ...filters.frequencies.map(String),
-    cross.equipment?.frequency ? String(cross.equipment.frequency) : undefined,
-  ])
+  const { worksites: worksiteValues, equipment: equipmentValues, frequencies: frequencyValues } = barControlValues(filters, cross)
 
   const worksiteOptions: MultiOption[] = options.worksites.map((site) => ({ value: site.id, label: worksiteLabel(site) }))
   const equipmentOptions: MultiOption[] = options.equipment.map((equipment) => ({
@@ -161,14 +148,13 @@ export function LookerFilterBar({
         hasActiveFilters={chips.length > 0}
         clearLabel="Borrar filtros"
         overflowTitle={planning ? "Más filtros de planificación" : undefined}
-        overflowDescription={planning ? "Fecha de referencia, rango y frecuencia. Los atajos «Próximos N días» siguen en la barra." : undefined}
+        overflowDescription={planning ? "Fecha de referencia, rango y frecuencia. Los atajos de 7, 30 y 90 días siguen en la barra e incluyen las vencidas." : undefined}
         activeCount={planning ? planningMoreCount(filters) : undefined}
         overflowFilters={planning ? (<>{overflow}{frequencyControl}</>) : undefined}
       >
         {!isHoy && (
           <SegmentedControl
             variant="segmented"
-            eyebrow="Unidad de control"
             ariaLabel="Unidad de control"
             items={UNIT_OPTIONS.map(({ value: unit, label }) => ({
               key: unit,
@@ -202,7 +188,7 @@ export function LookerFilterBar({
           emptyLabel="Todos"
           searchPlaceholder="Buscar código o patente..."
         />
-        {!planning && !isHoy && frequencyControl}
+        {frequencyInBar(filters.tab) && frequencyControl}
       </FilterToolbar>
     </div>
   )

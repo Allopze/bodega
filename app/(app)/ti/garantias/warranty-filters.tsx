@@ -67,11 +67,13 @@ export function WarrantyFilters({
       </div>
       <FilterToolbar
         className="mb-0"
+        // `inBar`: el selector de la barra ya dice la faena; el chip sólo cuenta como filtro activo.
         activeChips={faena ? [{
           key: "faena",
           label: "Faena",
           value: faena,
           displayValue: worksites.find((w) => w.id === faena)?.name ?? "Faena",
+          inBar: true,
         }] : []}
         onRemoveChip={() => router.replace(href(view, ""), { scroll: false })}
         onClearAll={() => router.replace(href(view, ""), { scroll: false })}

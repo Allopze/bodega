@@ -67,19 +67,30 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("chips de filtros activos", () => {
-  it("muestran cada filtro activo con su nombre legible, no con su id", () => {
+  it("sólo quedan como chip los filtros sin control a la vista, con su nombre legible y no con su id", () => {
     renderFilters("q=bomba&faena=ws-1&equipo=veh-1&origen=ot&taller=externo&especialidad=mecanica", {
       period: "todo",
       worksiteName: "Faena de prueba",
       vehicleLabel: "EQ-01 · ABCD12",
     })
-    expect(chip("Búsqueda").textContent).toBe("Búsqueda:bomba")
-    expect(chip("Faena").textContent).toBe("Faena:Faena de prueba")
+    // Sin control en la barra (el equipo llega por enlace; taller y especialidad viven en «Más filtros»).
     expect(chip("Equipo").textContent).toBe("Equipo:EQ-01 · ABCD12")
-    expect(chip("Origen").textContent).toBe("Origen:Orden de trabajo")
     expect(chip("Hecho por").textContent).toBe("Hecho por:Externo")
     expect(chip("Especialidad").textContent).toBe("Especialidad:Mecánica")
-    expect(chip("Período").textContent).toBe("Período:Todo el historial")
+  })
+
+  it("búsqueda, faena, origen y período se leen en su control de la barra y no se repiten como chip", () => {
+    renderFilters("q=bomba&faena=ws-1&origen=ot&periodo=todo", { period: "todo", worksiteName: "Faena de prueba" })
+    expect(screen.getByRole("searchbox", { name: "Buscar en el historial de mantenciones" })).toHaveValue("bomba")
+    expect(screen.getByRole("combobox", { name: "Filtrar por faena" })).toHaveTextContent("Faena de prueba")
+    expect(screen.getByRole("combobox", { name: "Filtrar por origen del trabajo" })).toHaveTextContent("Orden de trabajo")
+    expect(screen.getByRole("button", { name: "Todo" }).getAttribute("aria-pressed")).toBe("true")
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    for (const label of ["Búsqueda", "Faena", "Origen", "Período"]) {
+      expect(screen.queryByRole("button", { name: `Eliminar filtro ${label}` })).toBeNull()
+    }
+    // El conteo no cambia: «Limpiar filtros» sigue disponible.
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeDefined()
   })
 
   it("el tipo elegido es un chip con su nombre, aunque su control esté en «Más filtros»", () => {
@@ -87,8 +98,8 @@ describe("chips de filtros activos", () => {
     expect(chip("Tipo").textContent).toBe("Tipo:Preventivas")
   })
 
-  it("sin nombre de faena ni de equipo, el chip dice «La elegida» y «El elegido» en vez de mostrar un id", () => {
-    renderFilters("faena=ws-1&equipo=veh-1")
+  it("sin nombre de equipo el chip dice «El elegido» en vez de un id, y una faena fuera de las opciones («La elegida») conserva su chip", () => {
+    renderFilters("faena=ws-9&equipo=veh-1")
     expect(chip("Faena").textContent).toBe("Faena:La elegida")
     expect(chip("Equipo").textContent).toBe("Equipo:El elegido")
   })
@@ -99,30 +110,18 @@ describe("chips de filtros activos", () => {
     expect(screen.queryByRole("button", { name: /Eliminar filtro (Desde|Hasta)/ })).toBeNull()
   })
 
-  it("en rango personalizado, desde y hasta son chips con la fecha en formato chileno", () => {
+  it("en rango personalizado, desde y hasta se leen en sus calendarios con la fecha en formato chileno, sin chips", () => {
     renderFilters("periodo=personalizado&desde=2026-01-05&hasta=2026-03-31", { period: "personalizado", from: "2026-01-05", to: "2026-03-31" })
-    expect(chip("Desde").textContent).toBe("Desde:05-01-2026")
-    expect(chip("Hasta").textContent).toBe("Hasta:31-03-2026")
-    expect(screen.queryByRole("button", { name: /Eliminar filtro Período/ })).toBeNull()
+    expect(screen.getByRole("button", { name: /^Trabajos desde/ })).toHaveTextContent("05-01-2026")
+    expect(screen.getByRole("button", { name: /^Trabajos hasta/ })).toHaveTextContent("31-03-2026")
+    expect(screen.queryByRole("button", { name: /Eliminar filtro (Período|Desde|Hasta)/ })).toBeNull()
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
   })
 
-  it("quitar un chip de fecha borra desde y hasta juntos: un rango a medias no es un período", () => {
-    renderFilters("desde=2026-01-05&hasta=2026-03-31", { period: "personalizado", from: "2026-01-05", to: "2026-03-31" })
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Desde" }))
-    expect(nav.setFilters).toHaveBeenCalledWith({ desde: null, hasta: null })
-    expect(nav.setFilter).not.toHaveBeenCalled()
-  })
-
-  it("quitar «Hasta» también borra «Desde»", () => {
-    renderFilters("desde=2026-01-05&hasta=2026-03-31", { period: "personalizado", from: "2026-01-05", to: "2026-03-31" })
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Hasta" }))
-    expect(nav.setFilters).toHaveBeenCalledWith({ desde: null, hasta: null })
-  })
-
-  it("quitar otro chip sólo borra ese filtro de la URL", () => {
-    renderFilters("q=bomba&origen=ot")
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Búsqueda" }))
-    expect(nav.setFilter).toHaveBeenCalledWith("q", null)
+  it("quitar un chip sin control a la vista sólo borra ese filtro de la URL", () => {
+    renderFilters("q=bomba&equipo=veh-1")
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Equipo" }))
+    expect(nav.setFilter).toHaveBeenCalledWith("equipo", null)
     expect(nav.setFilters).not.toHaveBeenCalled()
   })
 

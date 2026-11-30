@@ -94,8 +94,8 @@ describe("PautasSection", () => {
     expect(bar.getAttribute("href")).toBe("/mantencion/equipos?estado=sin_preventiva")
     expect(bar.getAttribute("data-detail")).toBe("Sin información de preventiva")
     const stat = within(region).getByRole("link", { name: /Equipos con la pauta al día/ })
-    // UI-PAN-34: la cifra dice sólo «N de M equipos con pauta»; «sin información de preventiva» vive en el gráfico.
-    expect(stat.textContent).toContain("4 de 8 equipos con pauta · hoy")
+    // UI-PAN-34: la cifra dice sólo «N de M con pauta»; «sin información de preventiva» vive en el gráfico.
+    expect(stat.textContent).toContain("4 de 8 con pauta · hoy")
     expect(stat.textContent).not.toMatch(/sin información de preventiva/)
     // 4 al día sobre 1 + 4 + 3 con pauta = 50 %: los sin información cuentan en el total, no como al día.
     expect(stat.textContent).toContain("50%")

@@ -113,11 +113,13 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
   const hayFiltroActivo = Boolean(status) || source !== "all" || worksite !== "all" || Boolean(condition) || Boolean(query)
 
   const SOURCE_LABELS = CAPA_SOURCE_LABELS as Record<string, string>
+  // `inBar`: fuente y faena se leen en su select de la barra. La «Vista» (condición) viene de las tarjetas de arriba o de
+  // «Más filtros», no de un control de la barra: su chip se queda.
   const activeChips: ActiveFilterChip[] = []
-  if (source !== "all") activeChips.push({ key: "source", label: "Fuente", value: source, displayValue: SOURCE_LABELS[source] ?? source })
+  if (source !== "all") activeChips.push({ key: "source", label: "Fuente", value: source, displayValue: SOURCE_LABELS[source] ?? source, inBar: true })
   if (worksite !== "all") {
     const ws = worksites.find((w) => w.id === worksite)
-    if (ws) activeChips.push({ key: "worksite", label: "Faena", value: worksite, displayValue: ws.name })
+    if (ws) activeChips.push({ key: "worksite", label: "Faena", value: worksite, displayValue: ws.name, inBar: true })
   }
   if (condition) {
     activeChips.push({ key: "quick", label: "Vista", value: condition, displayValue: CAPA_QUICK_FILTER_LABELS[condition] })

@@ -146,12 +146,14 @@ export function InspectionTemplatesPanel({ templates, catalogActivities = [], do
   const previousOf = (item: TemplateItem) => templates.find((candidate) => candidate.supersededByTemplateId === item.id) ?? null
 
   /* ── Filtros ─────────────────────────────────────────────────────────────── */
+  // Los tres filtros tienen su control a la vista (búsqueda, tipo y estado): ningún chip se repite bajo la barra
+  // (`inBar`), pero todos siguen contando para «Limpiar filtros».
   const chips: ActiveFilterChip[] = []
-  if (urlQuery) chips.push({ key: "q", label: "Búsqueda", value: urlQuery, displayValue: urlQuery })
+  if (urlQuery) chips.push({ key: "q", label: "Búsqueda", value: urlQuery, displayValue: urlQuery, inBar: true })
   const kindOption = KIND_OPTIONS.find((option) => option.value === kind)
-  if (kindOption) chips.push({ key: "tipo", label: "Tipo", value: kind, displayValue: String(kindOption.label) })
+  if (kindOption) chips.push({ key: "tipo", label: "Tipo", value: kind, displayValue: String(kindOption.label), inBar: true })
   const statusOption = STATUS_OPTIONS.find((option) => option.value === status)
-  if (statusOption) chips.push({ key: "estado", label: "Estado", value: status, displayValue: String(statusOption.label) })
+  if (statusOption) chips.push({ key: "estado", label: "Estado", value: status, displayValue: String(statusOption.label), inBar: true })
   const clearAll = () => setFilters({ q: null, tipo: null, estado: null })
 
   const rowProps = { ctx, silentlyUnwiredById, orphanApprovedById, onOpen: openDialog, previousOf }

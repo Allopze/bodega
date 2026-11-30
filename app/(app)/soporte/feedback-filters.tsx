@@ -41,8 +41,10 @@ export function FeedbackFilters({ current }: { current: FeedbackListQuery }) {
     router.replace(query ? `/soporte?${query}` : "/soporte", { scroll: false })
   }
 
+  // Los cinco filtros tienen su control a la vista (búsqueda y cuatro selects): ningún chip se repite bajo la barra
+  // (`inBar`), pero todos siguen contando para «Limpiar filtros».
   const chips: ActiveFilterChip[] = []
-  if (current.q) chips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q })
+  if (current.q) chips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q, inBar: true })
   for (const [key, value, label, options] of [
     ["estado", current.estado, "Estado", STATUS_OPTIONS],
     ["tipo", current.tipo, "Tipo", TYPE_OPTIONS],
@@ -50,7 +52,7 @@ export function FeedbackFilters({ current }: { current: FeedbackListQuery }) {
     ["sla", current.sla, "SLA", SLA_OPTIONS],
   ] as const) {
     const option = options.find((item) => item.value === value)
-    if (option) chips.push({ key, label, value: option.value, displayValue: option.label })
+    if (option) chips.push({ key, label, value: option.value, displayValue: option.label, inBar: true })
   }
 
   return (

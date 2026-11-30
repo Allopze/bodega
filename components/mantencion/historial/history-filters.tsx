@@ -69,18 +69,21 @@ export function HistoryFilters({ worksites, state, typeCounts, allWorksitesLabel
   // Una faena cerrada se rotula «(inactiva)», igual que en Registros (UI-HIS-13).
   const worksiteOptions: OptionSelectOption[] = worksites.map((site) => ({ value: site.id, label: site.isActive ? site.name : `${site.name} (inactiva)` }))
 
+  // `inBar`: búsqueda, faena (si está entre las opciones), origen, período «Todo» y las fechas del rango se leen en su
+  // control de la barra y no se repiten bajo ella. `equipo` llega por enlace y tipo/taller/especialidad viven en «Más
+  // filtros»: esos chips se quedan.
   const chips: ActiveFilterChip[] = []
-  if (q) chips.push({ key: "q", label: "Búsqueda", value: q, displayValue: q })
-  if (worksiteId) chips.push({ key: "faena", label: "Faena", value: worksiteId, displayValue: state.worksiteName ?? "La elegida" })
+  if (q) chips.push({ key: "q", label: "Búsqueda", value: q, displayValue: q, inBar: true })
+  if (worksiteId) chips.push({ key: "faena", label: "Faena", value: worksiteId, displayValue: state.worksiteName ?? "La elegida", inBar: worksiteOptions.some((option) => option.value === worksiteId) })
   if (vehicleId) chips.push({ key: "equipo", label: "Equipo", value: vehicleId, displayValue: state.vehicleLabel ?? "El elegido" })
-  if (source) chips.push({ key: "origen", label: "Origen", value: source, displayValue: String(SOURCE_OPTIONS.find((option) => option.value === source)?.label ?? source) })
+  if (source) chips.push({ key: "origen", label: "Origen", value: source, displayValue: String(SOURCE_OPTIONS.find((option) => option.value === source)?.label ?? source), inBar: SOURCE_OPTIONS.some((option) => option.value === source) })
   if (typeOption) chips.push({ key: "tipo", label: "Tipo", value: typeOption.type, displayValue: typeOption.label })
   if (workshop) chips.push({ key: "taller", label: "Hecho por", value: workshop, displayValue: workshop === "externo" ? "Externo" : "Interno" })
   if (specialty) chips.push({ key: "especialidad", label: "Especialidad", value: specialty, displayValue: String(SPECIALTY_OPTIONS.find((option) => option.value === specialty)?.label ?? specialty) })
-  if (state.period === "todo") chips.push({ key: "periodo", label: "Período", value: "todo", displayValue: "Todo el historial" })
+  if (state.period === "todo") chips.push({ key: "periodo", label: "Período", value: "todo", displayValue: "Todo el historial", inBar: true })
   if (state.period === "personalizado") {
-    chips.push({ key: "desde", label: "Desde", value: state.from, displayValue: formatDate(state.from) })
-    chips.push({ key: "hasta", label: "Hasta", value: state.to, displayValue: formatDate(state.to) })
+    chips.push({ key: "desde", label: "Desde", value: state.from, displayValue: formatDate(state.from), inBar: true })
+    chips.push({ key: "hasta", label: "Hasta", value: state.to, displayValue: formatDate(state.to), inBar: true })
   }
 
   function changePeriod(next: HistoryPeriodKind) {

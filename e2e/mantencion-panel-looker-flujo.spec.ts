@@ -154,8 +154,9 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
     await expect(row(table, FLOW.late.plate)).toBeVisible()
     await expect(row(table, FLOW.ok.plate)).toBeVisible()
 
-    const shortcuts = page.getByRole("group", { name: "Atajos (incluyen las vencidas)" })
-    const in30 = shortcuts.getByRole("button", { name: "Próximos 30 días", exact: true })
+    // El grupo de atajos se llama «Próximos días, incluye las vencidas» (sin rótulo visible encima) y sus botones, «7 días», «30 días» y «90 días».
+    const shortcuts = page.getByRole("group", { name: "Próximos días, incluye las vencidas", exact: true })
+    const in30 = shortcuts.getByRole("button", { name: "30 días", exact: true })
     await in30.click()
     await expect.poll(() => param(page, "fecha_hasta")).toBe(chileDay(30))
     expect(param(page, "fecha_desde")).toBeNull()
@@ -313,18 +314,20 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
     await expect.poll(() => param(page, "ficha")).toBeNull()
   })
 
-  await test.step("9c. teclado: los atajos «Próximos N días» y el embudo de Planificación", async () => {
+  await test.step("9c. teclado: los atajos de 7, 30 y 90 días y el embudo de Planificación", async () => {
     await page.goto(tabUrl("planificacion", { faena: A, unidad: "h" }))
     await ready(page)
-    const shortcuts = page.getByRole("group", { name: "Atajos (incluyen las vencidas)" })
-    const in30 = shortcuts.getByRole("button", { name: "Próximos 30 días", exact: true })
-    await tabFrom(page, page.getByText("Atajos (incluyen las vencidas)", { exact: true }), in30)
+    const shortcuts = page.getByRole("group", { name: "Próximos días, incluye las vencidas", exact: true })
+    const in30 = shortcuts.getByRole("button", { name: "30 días", exact: true })
+    // El grupo ya no tiene un rótulo visible desde el que partir: se parte de la pregunta de la pestaña, que va justo antes de la barra de
+    // filtros (un clic en texto no navega ni abre nada y fija el punto de partida de Tab: unidad, «7 días» y «30 días»).
+    await tabFrom(page, page.getByText("¿Qué equipo necesita mantención y cuándo?"), in30)
     await expect(in30).toBeFocused()
     await pressTwice(page, in30, "fecha_hasta", chileDay(30))
 
-    // Las flechas de Tab entre atajos: el siguiente es «Próximos 90 días» y se opera igual.
+    // Las flechas de Tab entre atajos: el siguiente es «90 días» y se opera igual.
     await page.keyboard.press("Tab")
-    const in90 = shortcuts.getByRole("button", { name: "Próximos 90 días", exact: true })
+    const in90 = shortcuts.getByRole("button", { name: "90 días", exact: true })
     await expect(in90).toBeFocused()
     await pressTwice(page, in90, "fecha_hasta", chileDay(90))
 

@@ -59,12 +59,14 @@ export function ContainerList({ rows, worksites, canManage }: {
     && (status === "all" || row.status === status)
     && (search === "" || `${row.code} ${row.location}`.toLocaleLowerCase("es-CL").includes(search.toLocaleLowerCase("es-CL"))))
 
+  // Faena y estado tienen su select a la vista: sus chips no se repiten bajo la barra (`inBar`), pero siguen contando
+  // para «Limpiar filtros».
   const chips: ActiveFilterChip[] = []
   if (worksite !== "all") {
     const name = worksites.find((item) => item.id === worksite)?.name
-    if (name) chips.push({ key: "faena", label: "Faena", value: worksite, displayValue: name })
+    if (name) chips.push({ key: "faena", label: "Faena", value: worksite, displayValue: name, inBar: true })
   }
-  if (status !== "all") chips.push({ key: "estado", label: "Estado", value: status, displayValue: statusLabel(status) })
+  if (status !== "all") chips.push({ key: "estado", label: "Estado", value: status, displayValue: statusLabel(status), inBar: true })
 
   return <div className="space-y-4">
     <FilterToolbar

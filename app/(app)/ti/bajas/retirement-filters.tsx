@@ -29,9 +29,11 @@ export function RetirementFilters({
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
   }
 
+  // Motivo y faena tienen su select a la vista: sus chips no se repiten bajo la barra (`inBar`), pero siguen contando
+  // para «Limpiar filtros».
   const chips: ActiveFilterChip[] = []
-  if (current.motivo) chips.push({ key: "motivo", label: "Motivo", value: current.motivo, displayValue: IT_RETIREMENT_REASON_META[current.motivo] ?? current.motivo })
-  if (current.faena) chips.push({ key: "faena", label: "Faena", value: current.faena, displayValue: worksites.find((w) => w.id === current.faena)?.name ?? "Faena" })
+  if (current.motivo) chips.push({ key: "motivo", label: "Motivo", value: current.motivo, displayValue: IT_RETIREMENT_REASON_META[current.motivo] ?? current.motivo, inBar: true })
+  if (current.faena) chips.push({ key: "faena", label: "Faena", value: current.faena, displayValue: worksites.find((w) => w.id === current.faena)?.name ?? "Faena", inBar: true })
 
   const trigger = "h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]"
   return (

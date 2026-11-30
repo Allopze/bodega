@@ -53,18 +53,31 @@ describe("buscador de Registros", () => {
     expect(screen.queryByRole("searchbox", { name: /Buscar equipo/ })).toBeNull()
   })
 
-  it("conserva `equipo` como parámetro y muestra lo escrito en la pastilla «Búsqueda»", () => {
+  it("conserva `equipo` como parámetro y lo escrito se lee en el buscador, sin repetirlo como pastilla «Búsqueda»", () => {
     renderFilters("equipo=MP-STF-0147")
     expect(screen.getByRole("searchbox", { name: "Folio, código o patente" })).toHaveValue("MP-STF-0147")
-    const chip = screen.getByRole("button", { name: "Eliminar filtro Búsqueda" }).parentElement as HTMLElement
-    expect(chip.textContent).toBe("Búsqueda:MP-STF-0147")
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Búsqueda" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Eliminar filtro Equipo" })).toBeNull()
+    // El conteo no cambia: «Limpiar filtros» sigue disponible.
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeInTheDocument()
   })
 
-  it("quitar la pastilla borra sólo el parámetro `equipo`", () => {
+  it("«Limpiar filtros» borra el parámetro `equipo` junto con el resto", () => {
     renderFilters("equipo=ka91&tipo=C")
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Búsqueda" }))
-    expect(nav.setFilter).toHaveBeenCalledWith("equipo", null)
-    expect(nav.setFilters).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
+    expect(nav.setFilters).toHaveBeenCalledTimes(1)
+    expect(nav.setFilters.mock.calls[0]![0]).toMatchObject({ equipo: null, tipo: null })
+  })
+
+  it("el tipo se lee en su selector y no se repite como chip; un filtro de «Más filtros» (estado del registro) sí deja el suyo", () => {
+    renderFilters("tipo=C&estado=anulado")
+    expect(screen.getByRole("combobox", { name: "Filtrar por tipo de mantención" })).toHaveTextContent("Correctiva")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Tipo" })).toBeNull()
+    expect(screen.getByText("Filtros activos:")).toBeInTheDocument()
+    const chip = screen.getByRole("button", { name: "Eliminar filtro Estado del registro" }).parentElement as HTMLElement
+    expect(chip.textContent).toBe("Estado del registro:Anulados")
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Estado del registro" }))
+    expect(nav.setFilter).toHaveBeenCalledWith("estado", null)
   })
 })

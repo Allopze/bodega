@@ -152,8 +152,9 @@ test("una URL con un equipo y una frecuencia de la otra unidad no produce chips 
 
 test("Planificación: la fecha estimada, el rango por fechas y los atajos «Próximos N días» dejan las vencidas dentro", async ({ page }) => {
   const filters = page.locator("[data-planning-date-filter]")
-  const shortcuts = filters.getByRole("group", { name: "Atajos (incluyen las vencidas)" })
-  const shortcut = (days: number) => shortcuts.getByRole("button", { name: `Próximos ${days} días`, exact: true })
+  // El grupo se llama «Próximos días, incluye las vencidas» (ya no hay un rótulo visible encima) y sus botones, «7 días», «30 días» y «90 días».
+  const shortcuts = filters.getByRole("group", { name: "Próximos días, incluye las vencidas", exact: true })
+  const shortcut = (days: number) => shortcuts.getByRole("button", { name: `${days} días`, exact: true })
   const rowOf = (plate: string) => row(planningTable(page, "h"), plate)
   const summary = page.locator("[data-planning-summary]")
   const stat = (name: string) => summary.getByRole("link", { name: new RegExp(`^${name}`) })
@@ -255,8 +256,11 @@ test("Planificación: «Faltantes» y «¿Se hizo a tiempo?» son filtros por eq
   // «¿A tiempo?»: la vencida se hizo a tiempo (tocaba y se hizo a las 3.000 h); la máquina de la regla vigente, 20 h tarde.
   await expect(barOf(timing, FLOW.late.code)).toContainText("A tiempo")
   await expect(barOf(timing, EX.machine.code)).toContainText("20 h tarde")
+  // Los dos gráficos hablan de los mismos equipos: «¿a tiempo?» trae las mismas filas que «Faltantes» y en el mismo orden (lo más vencido arriba).
+  const rowCodes = (group: Locator) => group.getByRole("button").evaluateAll((nodes) => nodes.map((node) => (node.getAttribute("aria-label") ?? "").split(":")[0]))
+  expect(await rowCodes(timing)).toEqual(await rowCodes(remaining))
 
-  const lateBar = remaining.getByRole("button", { name: new RegExp(`^${FLOW.late.code}`) })
+  const lateBar =remaining.getByRole("button", { name: new RegExp(`^${FLOW.late.code}`) })
   await lateBar.click()
   await expect.poll(() => param(page, "x_equipo")).toBe(FLOW.late.id)
   await expect(lateBar).toHaveAttribute("aria-pressed", "true")
@@ -391,7 +395,8 @@ test("el teclado opera las barras de faena + mecánico y la leyenda del gráfico
   await ready(page)
   await test.step("barra de faena + mecánico", async () => {
     const bar = barOf(barsOf(page, "Cumplimiento por faena y mecánico"), `${QA.wsB.name} · ${QA.mechanicB}`)
-    await tabTo(page, page.getByRole("heading", { name: "¿Se cumplen las pautas?", exact: true }), bar)
+    // El h2 «¿Se cumplen las pautas?» es sólo para lectores de pantalla (1 px, no se puede pulsar): se parte del título visible del primer gráfico.
+    await tabTo(page, page.getByRole("heading", { name: "Cumplimiento por mes", exact: true }), bar)
     await operate(bar, ["x_faena", "x_mecanico"])
     // Lo que fija es la dupla: la faena B y su mecánico (no un valor cualquiera).
     await page.keyboard.press("Enter")
@@ -408,7 +413,8 @@ test("el teclado opera las barras de faena + mecánico y la leyenda del gráfico
   // cuyo elegido lleva `aria-current="true"` en vez de `aria-pressed`. Enter fija el filtro; Enter de nuevo lo quita.
   await test.step("barra de conductor (enlace)", async () => {
     const driver = rankLinkOf(barsOf(page, "Horas trabajadas por conductor"), QA.driverA.name)
-    await tabTo(page, page.getByRole("heading", { name: "¿Dónde se concentra el trabajo?", exact: true }), driver)
+    // Ídem: el h2 «¿Dónde se concentra el trabajo?» es sr-only; se parte del título visible del primer gráfico de la sección.
+    await tabTo(page, page.getByRole("heading", { name: "Horas y registros por equipo", exact: true }), driver)
     await expect(driver).not.toHaveAttribute("aria-current", /./)
     await page.keyboard.press("Enter")
     await expect.poll(() => param(page, "x_conductor"), "Enter fija x_conductor").toBe(QA.driverA.name)

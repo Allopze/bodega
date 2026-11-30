@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { plural } from "@/lib/mantencion/format"
 import { cn, formatPercent, formatQty } from "@/lib/utils"
 import type { CrossFilterAction } from "@/lib/services/mantencion/looker/filter-hrefs"
-import { FilterToggle } from "./filter-toggle"
+import { BAR_FILL, BAR_GROUP_CLASS, BarRow, type BarTone } from "./bar-row"
 
 export interface CrossFilterBarItem {
   key: string
@@ -15,6 +15,11 @@ export interface CrossFilterBarItem {
   color?: string
   /** Tamaño de la muestra de un porcentaje (pautas): se dice junto al % (UI-PAN-15). */
   n?: number
+  /**
+   * Sin dato que dibujar («Sin dato» en un delta): la fila conserva su sitio y su cifra, atenuada, pero sin barra.
+   * Así dos gráficos de los mismos equipos tienen las mismas filas aunque a uno le falte la lectura.
+   */
+  noData?: boolean
 }
 
 const TONE_TEXT: Record<NonNullable<CrossFilterBarItem["tone"]>, string> = {
@@ -24,13 +29,8 @@ const TONE_TEXT: Record<NonNullable<CrossFilterBarItem["tone"]>, string> = {
   muted: "text-[var(--color-text-muted)]",
 }
 
-/** Color de la barra de un delta por tono: verde a tiempo o antes, ámbar algo tarde, rojo muy tarde (UI-PAN-17). */
-const DELTA_BAR_COLOR: Record<NonNullable<CrossFilterBarItem["tone"]>, string> = {
-  ok: "var(--mant-green)",
-  warn: "var(--mant-orange)",
-  danger: "var(--color-danger)",
-  muted: "var(--mant-green)",
-}
+/** Tono de la barra de un delta: verde a tiempo o antes, naranja algo tarde, rojo muy tarde (UI-PAN-17). El relleno es el de `BAR_FILL`. */
+const DELTA_TONE: Record<NonNullable<CrossFilterBarItem["tone"]>, BarTone> = { ok: "ok", warn: "warn", danger: "danger", muted: "ok" }
 
 function valueText(value: number, mode: "rank" | "percent" | "delta", unit: string, digits: number, n?: number, minN?: number): string {
   if (mode === "percent") {
@@ -44,8 +44,8 @@ function valueText(value: number, mode: "rank" | "percent" | "delta", unit: stri
 }
 
 /**
- * Barras horizontales de un ranking, un % de cumplimiento o un delta. Cada fila es un
- * `FilterToggle` (button real con `aria-pressed`), así el teclado filtra igual que el mouse.
+ * Barras horizontales de un ranking, un % de cumplimiento o un delta. Cada fila es un `BarRow` (rótulo · pista ·
+ * cifra pegada) y éste, un `FilterToggle` (button real con `aria-pressed`): el teclado filtra igual que el mouse.
  * El componente que emite el filtro lo ignora en su consulta: todas las filas siguen visibles y
  * sólo se atenúan las demás.
  */
@@ -57,6 +57,7 @@ export function CrossFilterBars({
   mode = "rank",
   max,
   limit,
+  limitNote = "ordena por magnitud",
   minN,
   format,
   selectedKey,
@@ -74,6 +75,8 @@ export function CrossFilterBars({
   /** Denominador de las barras. En `percent` es 100; en `delta`, el mayor valor absoluto. */
   max?: number
   limit?: number
+  /** Cómo se ordenan las filas, para la nota «N de M; …» cuando `limit` deja filas fuera. */
+  limitNote?: string
   /** Muestra mínima de un porcentaje: bajo ella el % se cambia por «Pocas pautas» y la fila va al final. */
   minN?: number
   /** Texto de la cifra de cada fila, en vez del número con su unidad («14.394 km tarde», «A tiempo»). */
@@ -89,7 +92,7 @@ export function CrossFilterBars({
 }) {
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-start gap-2 px-1 py-3">
+      <div className="flex flex-col items-start gap-2 py-3">
         <p className="text-sm text-[var(--color-text-muted)]">{emptyMessage}</p>
         {emptyAction}
       </div>
@@ -104,74 +107,49 @@ export function CrossFilterBars({
     : Math.max(1, max ?? (mode === "percent" ? 100 : Math.max(...shown.map((item) => Math.abs(item.value)))))
 
   return (
-    <div role="group" aria-label={ariaLabel} className={cn("flex flex-col gap-0.5", className)}>
+    <div role="group" aria-label={ariaLabel} className={cn(BAR_GROUP_CLASS, className)}>
       {shown.map((item) => {
         const active = selectedKey === item.key
         const ratio = Math.min(1, Math.abs(item.value) / maxAbs)
         const negative = mode === "delta" && item.value < 0
-        // Un atraso dentro del margen («A tiempo») es verde aunque el valor sea negativo: el tono ya lo dice.
         const fullLabel = item.sublabel ? `${item.label} · ${item.sublabel}` : item.label
-        const color = mode === "delta"
-          ? DELTA_BAR_COLOR[item.tone ?? "ok"]
-          : mode === "percent" ? "var(--mant-green)" : item.color ?? "var(--mant-green)"
         // Con muestra bajo el mínimo la barra no compite: se atenúa y el % no se dibuja (UI-PAN-15).
         const thin = minN != null && item.n != null && item.n < minN
+        const color = mode === "percent" ? "var(--mant-green)" : item.color ?? "var(--mant-green)"
         return (
-          <FilterToggle
+          <BarRow
             key={item.key}
             action={actionFor(item)}
-            aria-label={`${fullLabel}: ${textOf(item)}`}
-            className={cn(
-              "w-full gap-2 px-1 py-1",
-              // Con segunda línea la etiqueta ocupa toda la fila en móvil y la barra baja debajo.
-              item.sublabel && "flex-wrap gap-y-1 sm:flex-nowrap",
-              selectedKey && !active && "opacity-40",
-              mode === "delta" && "items-center",
-            )}
+            ariaLabel={`${fullLabel}: ${textOf(item)}`}
             title={item.detail ? `${fullLabel} · ${item.detail}` : fullLabel}
+            label={item.label}
+            sublabel={item.sublabel}
+            valueText={textOf(item)}
+            valueClassName={item.noData ? "text-[var(--color-text-muted)]" : item.tone ? TONE_TEXT[item.tone] : undefined}
+            dimmed={selectedKey != null && !active}
           >
-            {item.sublabel ? (
-              <span className="w-full min-w-0 shrink-0 text-xs text-[var(--color-text)] sm:w-48">
-                <span className="block truncate">{item.label}</span>
-                <span className="block truncate text-2xs text-[var(--color-text-muted)]">{item.sublabel}</span>
-              </span>
+            {item.noData ? undefined : mode === "delta" ? (
+              <>
+                <span className="absolute inset-y-0 left-1/2 w-px bg-[var(--color-border-strong)]" />
+                <span
+                  className="absolute inset-y-0 rounded-full"
+                  style={{
+                    left: negative ? `${50 - ratio * 50}%` : "50%",
+                    width: `${ratio * 50}%`,
+                    // Un atraso dentro del margen («A tiempo») es verde aunque el valor sea negativo: el tono ya lo dice.
+                    ...BAR_FILL[DELTA_TONE[item.tone ?? "ok"]],
+                  }}
+                />
+              </>
             ) : (
-              <span className="w-28 shrink-0 truncate text-xs text-[var(--color-text)] sm:w-36">{item.label}</span>
+              <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${ratio * 100}%`, background: color, opacity: thin ? 0.4 : undefined }} />
             )}
-            <span className="relative h-2 min-w-0 flex-1 rounded-full bg-[var(--color-surface-3)]" aria-hidden>
-              {mode === "delta" ? (
-                <>
-                  <span className="absolute inset-y-0 left-1/2 w-px bg-[var(--color-border-strong)]" />
-                  <span
-                    className="absolute inset-y-0 rounded-full"
-                    style={{
-                      left: negative ? `${50 - ratio * 50}%` : "50%",
-                      width: `${ratio * 50}%`,
-                      background: color,
-                      // El borde naranja cumple 3:1 sobre la pista; el relleno solo no (UI-PAN-17).
-                      border: item.tone === "warn" ? "1px solid var(--mant-orange-edge)" : undefined,
-                    }}
-                  />
-                </>
-              ) : (
-                <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${ratio * 100}%`, background: color, opacity: thin ? 0.4 : undefined }} />
-              )}
-            </span>
-            <span className={cn(
-              // Sans y del tamaño del rótulo, como la cifra de `BarRankingChart` y de `BulletBar`: en mono de 11 px
-              // se leía como de otro sistema junto al gráfico de al lado (Planificación, 2026-11-30).
-              "shrink-0 text-right text-xs font-medium tabular-nums",
-              format ? "w-28" : "w-20",
-              item.tone ? TONE_TEXT[item.tone] : "text-[var(--color-text)]",
-            )}>
-              {textOf(item)}
-            </span>
-          </FilterToggle>
+          </BarRow>
         )
       })}
       {limit && items.length > limit && (
         <p className="flex flex-wrap items-baseline gap-x-2 px-1 pt-1 text-2xs text-[var(--color-text-subtle)]">
-          <span>{limit} de {items.length}; ordena por magnitud.</span>
+          <span>{limit} de {items.length}; {limitNote}.</span>
           {viewAllHref && (
             <a href={viewAllHref} className="font-semibold text-[var(--color-primary-ink)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
               Ver todos

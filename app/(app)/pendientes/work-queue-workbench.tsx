@@ -134,11 +134,13 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
   const priority = searchParams.get("priority")
   const status = searchParams.get("estado")
   const quickLabel = QUICK_FILTERS.find(([value]) => value === activeQuick)?.[1]
-  if (query) activeChips.push({ key: "q", label: "Búsqueda", value: query, displayValue: query })
-  if (quickLabel && activeQuick !== "all") activeChips.push({ key: "quick", label: "Vista rápida", value: activeQuick, displayValue: quickLabel })
+  // `inBar`: la búsqueda y las vistas rápidas (píldoras con la activa marcada) están justo sobre la barra y la faena es
+  // su select; ninguno se repite bajo ella. Módulo, prioridad y estado sólo viven en «Más filtros»: su chip se queda.
+  if (query) activeChips.push({ key: "q", label: "Búsqueda", value: query, displayValue: query, inBar: true })
+  if (quickLabel && activeQuick !== "all") activeChips.push({ key: "quick", label: "Vista rápida", value: activeQuick, displayValue: quickLabel, inBar: true })
   if (worksiteId && worksiteId !== "all") {
     const worksite = worksites.find((item) => item.id === worksiteId)
-    if (worksite) activeChips.push({ key: "faena", label: "Faena", value: worksiteId, displayValue: worksite.name })
+    if (worksite) activeChips.push({ key: "faena", label: "Faena", value: worksiteId, displayValue: worksite.name, inBar: true })
   }
   if (moduleFilter && moduleFilter !== "all") activeChips.push({ key: "module", label: "Módulo", value: moduleFilter, displayValue: OPERATIONAL_MODULE_LABELS[moduleFilter as keyof typeof OPERATIONAL_MODULE_LABELS] ?? moduleFilter })
   if (priority && priority !== "all") activeChips.push({ key: "priority", label: "Prioridad", value: priority, displayValue: PRIORITY_LABELS[priority] ?? priority })

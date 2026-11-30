@@ -4,7 +4,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { ChartSlot } from "@/components/ui/dashboard-panel"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
 import { CHART_COLORS } from "@/lib/chart-palette"
-import { EQUIPMENT_STATE_LABEL, plural } from "@/lib/mantencion/format"
+import { EQUIPMENT_STATE_LABEL } from "@/lib/mantencion/format"
 import type { MantEquipmentState } from "@/lib/mantencion/types"
 import {
   pautaCompliance,
@@ -103,6 +103,7 @@ export function PautasSection({
 
   const summary = (
     <SummaryBar
+      board
       numerals="sans"
       stats={[
         pautas && compliance
@@ -114,7 +115,7 @@ export function PautasSection({
               secondary: compliance.percent === null
                 ? "Aún no hay equipos con pauta"
                 // Sin lecturas, sin preventiva y declaradas ya están en el gráfico y en su nota (UI-PAN-34).
-                : `${formatQty(compliance.onTime)} de ${plural(compliance.withSchedule, "equipo con pauta", "equipos con pauta")} · hoy`,
+                : `${formatQty(compliance.onTime)} de ${formatQty(compliance.withSchedule)} con pauta · hoy`,
               tone: pautas.counts.vencida > 0 ? "signal" : undefined,
               // El porcentaje cuenta los equipos «al día»: la lista es ese conjunto, no su complemento (vencidas).
               href: equiposHref({ estado: "al_dia" }),

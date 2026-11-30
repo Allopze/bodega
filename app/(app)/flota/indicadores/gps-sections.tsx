@@ -221,7 +221,7 @@ export function UsageSection({ usage, period, excel }: { usage: GpsUsageIndicato
       coverage={usage.linkedVehicles < usage.fleetVehicles
         ? <CoverageLine>{`${usage.linkedVehicles} de los ${usage.fleetVehicles} vehículos de la flota tienen GPS (Entel OnWay, Wialon o VisionLink): las cifras de esta sección son de ellos.`}</CoverageLine>
         : undefined}
-      summary={<SummaryBar numerals="sans" stats={[
+      summary={<SummaryBar board numerals="sans" stats={[
         {
           key: "km",
           label: "Km recorridos",
@@ -428,7 +428,7 @@ export function DrivingSection({ idle, driving, period, canViewIdle, excel }: {
           {`${idle ? `El motor en vacío sólo incluye equipos con telemetría VisionLink (${idle.vehicles}). ` : ""}Los viajes y las alertas, sólo equipos con Entel OnWay.`}
         </CoverageLine>
       }
-      summary={drivingStats.length > 0 ? <SummaryBar numerals="sans" stats={drivingStats} /> : undefined}
+      summary={drivingStats.length > 0 ? <SummaryBar board numerals="sans" stats={drivingStats} /> : undefined}
       chartSlots={[
         ...(canViewIdle && idle && idleData.some((point) => (point.workingHours ?? 0) + (point.idleHours ?? 0) > 0) ? [{
           key: "ralenti",

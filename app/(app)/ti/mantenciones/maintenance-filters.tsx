@@ -36,11 +36,13 @@ export function MaintenanceFilters({
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
   }
 
+  // Los cuatro filtros tienen su control a la vista (tipo, faena y las dos fechas): ningún chip se repite bajo la barra
+  // (`inBar`), pero todos siguen contando para «Limpiar filtros».
   const chips: ActiveFilterChip[] = []
-  if (current.tipo) chips.push({ key: "tipo", label: "Tipo", value: current.tipo, displayValue: IT_MAINTENANCE_TYPE_META[current.tipo] ?? current.tipo })
-  if (current.faena) chips.push({ key: "faena", label: "Faena", value: current.faena, displayValue: worksites.find((w) => w.id === current.faena)?.name ?? "Faena" })
-  if (current.desde) chips.push({ key: "desde", label: "Desde", value: current.desde, displayValue: formatDate(current.desde) })
-  if (current.hasta) chips.push({ key: "hasta", label: "Hasta", value: current.hasta, displayValue: formatDate(current.hasta) })
+  if (current.tipo) chips.push({ key: "tipo", label: "Tipo", value: current.tipo, displayValue: IT_MAINTENANCE_TYPE_META[current.tipo] ?? current.tipo, inBar: true })
+  if (current.faena) chips.push({ key: "faena", label: "Faena", value: current.faena, displayValue: worksites.find((w) => w.id === current.faena)?.name ?? "Faena", inBar: true })
+  if (current.desde) chips.push({ key: "desde", label: "Desde", value: current.desde, displayValue: formatDate(current.desde), inBar: true })
+  if (current.hasta) chips.push({ key: "hasta", label: "Hasta", value: current.hasta, displayValue: formatDate(current.hasta), inBar: true })
 
   const trigger = "h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]"
   return (

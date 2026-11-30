@@ -188,12 +188,17 @@ export function CargasFilters({ lookups, canViewPersonal }: { lookups: CargasFil
 
   const label = (options: CargasFilterOption[], value: string) => options.find((option) => option.value === value)?.label ?? value
 
+  // `inBar`: el control de la barra ya muestra el valor (el select de faena y el de estado; «Cómo llegó» sólo con un
+  // origen, porque con varios su botón dice «(2)» y no cuáles). Lo de «Más filtros» y lo que llega por enlace
+  // (`equipo`) no tiene control en la barra: su chip se queda.
   const chips: ActiveFilterChip[] = []
-  const addChip = (key: string, chipLabel: string, value: string) => { if (value) chips.push({ key, label: chipLabel, value, displayValue: value }) }
-  if (get("faena")) addChip("faena", "Faena", label(lookups.worksites, get("faena")))
-  if (origins.length > 0) addChip("como", "Cómo llegó", origins.map((slug) => FUEL_LOAD_ORIGIN_LABEL[slug]).join(", "))
-  if (stateSlug) addChip("estado", "Estado", FUEL_LOAD_STATE_LABEL[stateSlug])
-  if (pendingOnly) addChip("pendiente", "Estado", "Con algo pendiente")
+  const addChip = (key: string, chipLabel: string, value: string, inBar = false) => { if (value) chips.push({ key, label: chipLabel, value, displayValue: value, inBar }) }
+  // El select de estado muestra UN valor: el estado de la carga o, si no hay, el primer «pendiente» puesto.
+  const shownInState = (value: string) => stateValue === value
+  if (get("faena")) addChip("faena", "Faena", label(lookups.worksites, get("faena")), true)
+  if (origins.length > 0) addChip("como", "Cómo llegó", origins.map((slug) => FUEL_LOAD_ORIGIN_LABEL[slug]).join(", "), origins.length === 1)
+  if (stateSlug) addChip("estado", "Estado", FUEL_LOAD_STATE_LABEL[stateSlug], true)
+  if (pendingOnly) addChip("pendiente", "Estado", "Con algo pendiente", shownInState("con-algo-pendiente"))
   if (get("equipo")) addChip("equipo", "Equipo", lookups.equipmentLabel ?? "Equipo elegido")
   if (get("tipo")) addChip("tipo", "Tipo de equipo", label(lookups.equipmentTypes, get("tipo")))
   if (get("marca")) addChip("marca", "Marca", get("marca"))
@@ -212,11 +217,11 @@ export function CargasFilters({ lookups, canViewPersonal }: { lookups: CargasFil
   if (get("punto_carga") || get("punto")) addChip(get("punto_carga") ? "punto_carga" : "punto", "Punto de carga", label(lookups.loadingPoints, get("punto_carga") || get("punto")))
   if (get("mias") === "si") addChip("mias", "Registradas", "Registradas por mí")
   if (get("observaciones") === "si") addChip("observaciones", "Observaciones", "Sólo con observaciones")
-  if (get("anomalia") === "si") addChip("anomalia", "Estado", "Con un caso abierto")
+  if (get("anomalia") === "si") addChip("anomalia", "Estado", "Con un caso abierto", shownInState("con-caso-abierto"))
   if (get("anomalia_tipo")) addChip("anomalia_tipo", "Tipo de caso", label(lookups.anomalyRules, get("anomalia_tipo")))
   if (get("anomalia_severidad")) addChip("anomalia_severidad", "Gravedad", ANOMALY_RULE_SEVERITY_LABELS[get("anomalia_severidad") as keyof typeof ANOMALY_RULE_SEVERITY_LABELS] ?? get("anomalia_severidad"))
   if (get("anomalia_responsable")) addChip("anomalia_responsable", "Responsable", label(lookups.anomalyAssignees, get("anomalia_responsable")))
-  if (get("revision") === "si") addChip("revision", "Estado", "Con un pedido de revisión abierto")
+  if (get("revision") === "si") addChip("revision", "Estado", "Con un pedido de revisión abierto", shownInState("con-pedido-abierto"))
 
   // El conteo de «Más filtros» incluye el alias antiguo `punto` (que se lee como `punto_carga`).
   const advancedCount = advancedActive.length + (get("punto") && !get("punto_carga") ? 1 : 0)
