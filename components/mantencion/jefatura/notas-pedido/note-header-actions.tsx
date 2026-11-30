@@ -8,9 +8,9 @@ import {
 } from "@/app/(app)/mantencion/notas-pedido/actions"
 import { Button } from "@/components/ui/button"
 import { useOperation, type OperationResult } from "@/lib/hooks/use-operation"
-import type { NoteActionKey } from "@/lib/services/mantencion/parts-notes/transitions"
+import type { NoteActionKey, VoidBlocker } from "@/lib/services/mantencion/parts-notes/transitions"
 import { NoteReasonDialog } from "./note-reason-dialog"
-import { NOTE_ACTION_LABELS } from "./parts-notes-format"
+import { isStaleNoteMessage, NOTE_ACTION_LABELS } from "./parts-notes-format"
 
 type ReasonAction = Exclude<NoteActionKey, "aceptar">
 
@@ -45,7 +45,7 @@ const REASON_ACTIONS: Record<ReasonAction, {
   },
   rechazar: {
     title: (code) => `Rechazar ${code}`,
-    description: "Se rechazan todas las líneas que siguen pendientes, con este motivo, y el solicitante lo ve. Después se puede reabrir.",
+    description: "Se rechazan todas las líneas que siguen pendientes, con este motivo, y quien la pidió lo ve. Después se puede reabrir.",
     label: "Motivo del rechazo",
     destructive: true,
     run: (noteId, reason) => rejectPartsNoteAction({ noteId, reason }),
@@ -70,29 +70,75 @@ const REASON_ACTIONS: Record<ReasonAction, {
 }
 
 /**
+ * Lo que impide anular, dicho antes del enlace (UI-NP-1, opción B): «Anula primero la solicitud» + el folio, o la OT donde se
+ * libera. El enlace sólo va si quien mira puede abrir ese destino (M1): si no, el folio queda como texto, igual que `CodeLink`.
+ */
+function VoidBlockerNote({ blocker, canOpenRequests, canOpenWorkOrder }: { blocker: VoidBlocker; canOpenRequests: boolean; canOpenWorkOrder: boolean }) {
+  const canOpen = blocker.target === "solicitud" ? canOpenRequests : blocker.target === "ot" ? canOpenWorkOrder : false
+  const href = canOpen ? blocker.href : null
+  return (
+    <p className="text-sm text-[var(--color-text-muted)]">
+      {blocker.text}{" "}
+      {href && blocker.linkLabel
+        ? <Link href={href} className={REQUEST_LINK}>{blocker.linkLabel}</Link>
+        : blocker.linkLabel && <span className="font-mono font-semibold">{blocker.linkLabel}</span>}
+    </p>
+  )
+}
+
+/**
  * Acciones de cabecera de la nota en el encabezado de la página (acciones de toda la nota: regla 5 de `app/AGENTS.md`).
  * Muestra sólo las que el servidor dijo que valen para quien mira (`actions`, de `allowedNoteActions`). «Aceptar y enviar a
  * compra» no pide confirmación ni motivo y deja a la vista el enlace a la solicitud que salió; las demás piden un motivo
- * escrito en un diálogo. El servidor vuelve a validar estado, permiso y alcance en cada una: esto es presentación, no
- * autorización.
+ * escrito en un diálogo. Con un impedimento para anular (`voidBlocker`), «Anular nota» no se ofrece: se dice qué falta
+ * (UI-NP-1). El servidor vuelve a validar estado, permiso y alcance en cada una: esto es presentación, no autorización.
  */
-export function NoteHeaderActions({ noteId, code, actions }: { noteId: string; code: string; actions: readonly NoteActionKey[] }) {
+export function NoteHeaderActions({ noteId, code, actions, voidBlocker = null, canOpenRequests = false, canOpenWorkOrder = false }: {
+  noteId: string
+  code: string
+  actions: readonly NoteActionKey[]
+  voidBlocker?: VoidBlocker | null
+  /** Quien mira puede abrir las solicitudes y las OT: sólo entonces el impedimento para anular las enlaza (M1). */
+  canOpenRequests?: boolean
+  canOpenWorkOrder?: boolean
+}) {
   const router = useRouter()
   const op = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
   const [dialog, setDialog] = React.useState<ReasonAction | null>(null)
   const [sent, setSent] = React.useState<SentRequest | null>(null)
-  if (actions.length === 0 && !sent) return null
+  // El botón que abrió el diálogo: al cerrarlo, el foco vuelve ahí (UI-TRV-17).
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+  const shown = voidBlocker ? actions.filter((key) => key !== "anular") : actions
+  if (shown.length === 0 && !sent && !voidBlocker) return null
   const spec = dialog ? REASON_ACTIONS[dialog] : null
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        {actions.map((key) => key === "aceptar" ? (
-          <Button key={key} size="sm" loading={op.pending} onClick={() => op.run(() => acceptPartsNoteAction({ noteId }), (result) => setSent(sentRequestOf(result.data)))}>
+        {shown.map((key) => key === "aceptar" ? (
+          <Button
+            key={key}
+            size="sm"
+            loading={op.pending}
+            onClick={() => op.run(
+              () => acceptPartsNoteAction({ noteId }),
+              (result) => setSent(sentRequestOf(result.data)),
+              // Una nota que cambió mientras se veía (ya cerrada, ya anulada): la pantalla se refresca para mostrar lo vigente (M4).
+              (result) => { if (isStaleNoteMessage(result.message)) router.refresh() },
+            )}
+          >
             {ACCEPT_LABEL}
           </Button>
         ) : (
-          <Button key={key} variant="secondary" size="sm" disabled={op.pending} onClick={() => setDialog(key)}>{NOTE_ACTION_LABELS[key]}</Button>
+          <Button
+            key={key}
+            variant="secondary"
+            size="sm"
+            disabled={op.pending}
+            onClick={(event) => { triggerRef.current = event.currentTarget; setDialog(key) }}
+          >
+            {NOTE_ACTION_LABELS[key]}
+          </Button>
         ))}
         {sent && (
           <p className="text-sm text-[var(--color-text-muted)]">
@@ -100,6 +146,7 @@ export function NoteHeaderActions({ noteId, code, actions }: { noteId: string; c
             <Link href={`/solicitudes/${sent.requestId}`} className={REQUEST_LINK}>{sent.requestCode}</Link>.
           </p>
         )}
+        {voidBlocker && <VoidBlockerNote blocker={voidBlocker} canOpenRequests={canOpenRequests} canOpenWorkOrder={canOpenWorkOrder} />}
       </div>
       {dialog && spec && (
         <NoteReasonDialog
@@ -111,6 +158,7 @@ export function NoteHeaderActions({ noteId, code, actions }: { noteId: string; c
           destructive={spec.destructive}
           action={(reason) => spec.run(noteId, reason)}
           successMessage={spec.success}
+          returnFocusRef={triggerRef}
         />
       )}
     </>

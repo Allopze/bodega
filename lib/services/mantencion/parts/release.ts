@@ -8,6 +8,7 @@ import type { Tx } from "@/db"
 import { mantPartsAllocations, mantPartsAllocationSources, mantWorkOrderEvents } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { recordAudit } from "@/lib/audit"
+import { REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { consumedSql, roundQty, toCents } from "@/lib/services/stock-reservations"
 import { planReleaseToLinesTx, returnReleasedLinesTx, type ReturnedNoteLine } from "../parts-notes/line-release"
 import { allocationRemainingTx, lockForStockTx } from "./allocations"
@@ -87,7 +88,7 @@ export async function releaseAllocationTx(tx: Tx, input: {
   userEmail?: string
 }): Promise<{ released: number; returnedLines: ReturnedNoteLine[] }> {
   const reason = input.reason.trim()
-  if (reason.length < 5) throw new PartsValidationError("Indica el motivo (al menos 5 letras).", "reason")
+  if (reason.length < REASON_MIN_LENGTH) throw new PartsValidationError(`Indica el motivo (al menos ${REASON_MIN_LENGTH} caracteres).`, "reason")
   const [allocation] = await tx
     .select({ workOrderId: mantPartsAllocations.workOrderId, worksiteId: mantPartsAllocations.worksiteId, productId: mantPartsAllocations.productId, status: mantPartsAllocations.status })
     .from(mantPartsAllocations)

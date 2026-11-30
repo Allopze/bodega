@@ -4,9 +4,9 @@ import type { ReactNode } from "react"
 import { formatHours, formatReading, parseReadingInput } from "@/lib/mantencion/format"
 import type { FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
-import { partsFilled, parseQuantity } from "@/lib/mantencion/client/flow-validate"
 import { stepsFor, totalHours, type FlowStep } from "@/lib/mantencion/client/flow-types"
 import { findWorkOrder } from "@/lib/mantencion/client/ot-model"
+import { jobSummaryLine, names } from "@/lib/mantencion/client/flow-text"
 import { formatDate } from "@/lib/utils"
 import { useAppData } from "./app-context"
 import { EquipmentSummary } from "./step-lectura"
@@ -22,8 +22,6 @@ function Row({ label, children, step, onChange }: { label: string; children: Rea
     </>
   )
 }
-
-const names = (ids: string[], list: Array<{ id: string; name: string }>) => ids.map((id) => list.find((item) => item.id === id)?.name ?? id)
 
 /**
  * Revisar: todo lo ingresado en un resumen; cada dato tiene «Cambiar», que lleva
@@ -83,22 +81,21 @@ export function StepRevisar({ draft, row, onChange }: { draft: FlowDraft; row: F
       : `${names([draft.executorWorkshopId], catalog?.workshops ?? []).join("")} (externo)`
   const oil = draft.noOilChange ? "No se cambió" : names(draft.oilIds, catalog?.oils ?? []).join(", ")
   const workTypes = catalog?.workTypes ?? []
-  const jobLines = draft.jobs.map((job) => {
-    const parts = job.noParts ? "sin repuestos" : partsFilled(job).map((part) => `${parseQuantity(part.quantity)} × ${part.description.trim()}`).join(", ")
-    return `${names([job.workTypeId], workTypes).join("")} · ${formatHours(job.hours)} · ${parts}`
-  })
+  const jobLines = draft.jobs.map((job) => jobSummaryLine(job, workTypes))
   return (
     <>
       <EquipmentSummary row={row} />
       <dl className="dl">
-        <Row label="Trabajo" step={at("trabajo")} onChange={onChange}>Correctiva · {names(draft.jobs.map((job) => job.workTypeId), workTypes).join(", ")}</Row>
         <Row label="Lectura" step={at("lectura")} onChange={onChange}><span className="mono" style={{ fontSize: 15 }}>{formatReading(reading, unit)}</span></Row>
         <Row label="Fecha" step={at("lectura")} onChange={onChange}>{formatDate(draft.workDate)}</Row>
         <Row label="Hecho por" step={at("trabajo")} onChange={onChange}>{who}</Row>
         <Row label="Aceite" step={at("trabajo")} onChange={onChange}>{oil}</Row>
         <Row label="Detalle" step={at("trabajo")} onChange={onChange}>{draft.description}</Row>
-        <Row label="Trabajos" step={at("trabajo")} onChange={onChange}>{jobLines.map((line) => <div key={line}>{line}</div>)}</Row>
-        <Row label="Horas" step={at("trabajo")} onChange={onChange}>{formatHours(totalHours(draft.jobs))} en total</Row>
+        {/* Un solo «Cambiar» para los trabajos y su total: antes eran tres filas que repetían lo mismo (UI-APP-27). */}
+        <Row label="Trabajos" step={at("trabajo")} onChange={onChange}>
+          {jobLines.map((line) => <div key={line}>{line}</div>)}
+          <div>Total: {formatHours(totalHours(draft.jobs))}</div>
+        </Row>
         {draft.workOrderId
           ? <><dt>Orden de trabajo</dt><dd><span className="mono nw" style={{ fontSize: 15 }}>{findWorkOrder(catalog, draft.workOrderId)?.folio ?? "Enlazada"}</span></dd></>
           : <Row label="En taller" step={at("trabajo")} onChange={onChange}>{draft.inWorkshop ? `Sí, desde ${formatDate(draft.workshopEntryDate)}. ${draft.workshopReason.trim()}` : "No"}</Row>}

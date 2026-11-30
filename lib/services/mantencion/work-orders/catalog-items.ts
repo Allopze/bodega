@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, or } from "drizzle-orm"
 import { db } from "@/db"
-import { mantRecords, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, users, worksites } from "@/db/schema"
+import { fuelVehicles, mantRecords, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, users, worksites } from "@/db/schema"
 import type { CatalogWorkOrder } from "@/lib/mantencion/contracts"
 import type { OtItemDone, OtItemKind, OtItemOrigin, OtStatus, OtWorkshopKind } from "@/lib/mantencion/work-order-states"
 import type { MantViewer } from "../access"
@@ -44,7 +44,11 @@ async function hydrate(viewer: MantViewer, rows: Array<{ ot: typeof mantWorkOrde
 
   // La unidad de la lectura de ingreso es la VIGENTE del equipo, no la sellada al crear la OT (OT-15).
   const units = await currentUnitsOf(rows.map((row) => row.ot.vehicleId))
+  // La faena VIGENTE del equipo (UI-APP-12): un traslado la cambia; la de imputación de la OT no.
+  const worksitesNow = await currentWorksitesOf(rows.map((row) => row.ot.vehicleId))
   return rows.map(({ ot, worksiteName, assignedToName }): CatalogWorkOrder => {
+    const current = worksitesNow.get(ot.vehicleId)
+    const currentWorksiteId = current?.worksiteId ?? ot.worksiteId
     const back = lastReturn.get(ot.id)
     // La última devolución a taller trae su motivo al teléfono: un rechazo o una reapertura (OT-6).
     const returned = back && ot.status === "en_ejecucion" ? back : null
@@ -59,7 +63,8 @@ async function hydrate(viewer: MantViewer, rows: Array<{ ot: typeof mantWorkOrde
       unit: units.get(ot.vehicleId) ?? ot.equipmentSnapshot.unit,
       worksiteId: ot.worksiteId,
       worksiteName,
-      outOfWorksite: !viewer.isGlobal && !viewer.worksiteIds.includes(ot.worksiteId),
+      currentWorksiteName: current?.worksiteName ?? worksiteName,
+      outOfWorksite: !viewer.isGlobal && !viewer.worksiteIds.includes(currentWorksiteId),
       repair: ot.repair,
       maintenance: ot.maintenance,
       requestDate: ot.requestDate,
@@ -97,6 +102,19 @@ async function hydrate(viewer: MantViewer, rows: Array<{ ot: typeof mantWorkOrde
         .map((record) => ({ id: record.id, folio: record.folio, kind: record.kind as "P" | "C", signedAt: iso(record.signedAt) })),
     }
   })
+}
+
+/** La faena vigente de cada equipo (`fuel_vehicles.worksite_id`) y su nombre. Un equipo que ya no existe no aparece. */
+async function currentWorksitesOf(vehicleIds: readonly string[]): Promise<Map<string, { worksiteId: string | null; worksiteName: string | null }>> {
+  const found = new Map<string, { worksiteId: string | null; worksiteName: string | null }>()
+  if (vehicleIds.length === 0) return found
+  const rows = await db
+    .select({ id: fuelVehicles.id, worksiteId: fuelVehicles.worksiteId, worksiteName: worksites.name })
+    .from(fuelVehicles)
+    .leftJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
+    .where(inArray(fuelVehicles.id, [...vehicleIds]))
+  for (const row of rows) found.set(row.id, { worksiteId: row.worksiteId, worksiteName: row.worksiteName })
+  return found
 }
 
 export async function loadCatalogWorkOrders(viewer: MantViewer): Promise<{ workOrders: CatalogWorkOrder[] }> {

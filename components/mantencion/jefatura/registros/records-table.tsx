@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
 import { CaretDown, CaretUp, CaretUpDown } from "@phosphor-icons/react/dist/ssr"
+import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
@@ -28,6 +29,9 @@ const SORTABLE: Record<string, SortableColumn> = {
 const ATTENTION = "font-medium text-[var(--color-signal-ink)]"
 const QUIET = "text-[var(--color-text-muted)]"
 
+/** Lo que de otra faena se lee, sin acciones (UI-REG-7). */
+const READ_ONLY_NOTE = "De otra faena: sólo lectura"
+
 const LIST = new Intl.ListFormat("es", { style: "long", type: "conjunction" })
 
 function alertNames(row: RecordListRow): string[] {
@@ -46,6 +50,10 @@ function alertNames(row: RecordListRow): string[] {
  * o esperando al mecánico—, revisado, alertas). Antes la celda mezclaba cuatro
  * dimensiones en textos de colores y chips de dos estilos. La revisión
  * «Pendiente» no se pinta: es lo normal y las pestañas ya cuentan lo que falta.
+ *
+ * La línea principal dice el resultado del trabajo, nunca el estado de la OT
+ * («Cerrada» y «Por recibir» son del ciclo de la orden, UI-REG-24): una correctiva
+ * que ya no está en taller dice «Fuera de taller».
  */
 export function RecordState({ row }: { row: RecordListRow }) {
   if (row.status === "anulado") {
@@ -66,7 +74,7 @@ export function RecordState({ row }: { row: RecordListRow }) {
     const days = row.workshop.daysStopped
     primary = <span className={ATTENTION}>En taller · {days ? plural(days, "día", "días") : "desde hoy"}</span>
   } else {
-    primary = <span className={QUIET}>Cerrada</span>
+    primary = <span className={QUIET}>Fuera de taller</span>
   }
 
   const notes: ReactNode[] = []
@@ -94,23 +102,24 @@ export function RecordState({ row }: { row: RecordListRow }) {
   )
 }
 
-function equipmentLabel(row: RecordListRow) {
-  const equipment = row.equipment
-  const showPlate = !equipment.noPlate && equipment.plate !== equipment.code
-  return (
-    <>
-      <span className="font-semibold">{equipment.code}</span>
-      {showPlate && <span className="text-[var(--color-text-muted)]"> · {equipment.plate}</span>}
-    </>
-  )
-}
-
 function ExecutorLine({ row }: { row: RecordListRow }) {
   if (row.executorKind === "yo") return null
   return (
     <div className="text-xs text-[var(--color-text-muted)]">
       {executorText({ executorKind: row.executorKind, registeredByName: row.registeredByName, executorName: row.executorName })}
     </div>
+  )
+}
+
+/** El equipo como en Equipos y en la OT: código primero, tipo y patente debajo (UI-TRV-2). */
+function equipmentIdentity(row: RecordListRow) {
+  const { equipment } = row
+  return (
+    <VehicleIdentity
+      code={equipment.code}
+      plate={equipment.noPlate ? "Sin patente" : equipment.plate}
+      type={equipment.type}
+    />
   )
 }
 
@@ -124,7 +133,8 @@ function ExecutorLine({ row }: { row: RecordListRow }) {
  *
  * Con `selectable` (quien puede revisar), cada registro que admite revisión lleva una casilla
  * —columna en la tabla, esquina de la tarjeta—: la selección vive en `RecordSelectionProvider`,
- * que envuelve la lista, y las dos casillas de una misma fila marcan lo mismo.
+ * que envuelve la lista, y las dos casillas de una misma fila marcan lo mismo. Lo de otra faena
+ * se lee con «De otra faena: sólo lectura» y sin casilla.
  *
  * Cada enlace al detalle lleva `?lista=` con los filtros y el orden de la lista,
  * para que el detalle ofrezca anterior y siguiente dentro de ella.
@@ -169,23 +179,30 @@ export function RecordsTable({
           return (
             <li key={row.id}>
               <ResponsiveDataListCard
+                headingLevel={2}
                 title={<span className="font-mono text-sm font-semibold">{folio}</span>}
-                status={selectable ? <RecordSelectCheckbox row={row} folio={folio} /> : undefined}
-                description={<><span className="whitespace-nowrap font-mono tabular-nums">{formatDate(row.workDate)}</span> · {row.worksiteName}</>}
+                // La casilla tiene un área de 44 px (-m-3 p-3) para elegirla con el pulgar, sin cambiar su tamaño.
+                status={selectable ? <span className="-m-3 p-3"><RecordSelectCheckbox row={row} folio={folio} /></span> : undefined}
+                description={(
+                  <>
+                    <span className="whitespace-nowrap font-mono tabular-nums">{formatDate(row.workDate)}</span> · {row.worksiteName}
+                    {!row.canAct && <span className={`block text-xs ${QUIET}`}>{READ_ONLY_NOTE}</span>}
+                  </>
+                )}
                 actions={(
                   <Button asChild variant="secondary" size="sm" className="w-full">
                     <Link href={recordDetailHref(row.id, listQuery)} aria-label={`Ver el registro ${folio}`}>Ver el registro</Link>
                   </Button>
                 )}
               >
-                <ResponsiveDataListField label="Equipo"><span className="font-mono text-sm text-[var(--color-text)]">{equipmentLabel(row)}</span></ResponsiveDataListField>
+                <ResponsiveDataListField label="Equipo">{equipmentIdentity(row)}</ResponsiveDataListField>
                 <ResponsiveDataListField label="Tipo"><span className="text-[var(--color-text)]">{recordKindText(row.kind, row.intervalValue, row.unit)}</span></ResponsiveDataListField>
                 <ResponsiveDataListField label="Hecho por">
                   <span className="text-[var(--color-text)]">{row.executorName}</span>
                   <ExecutorLine row={row} />
                 </ResponsiveDataListField>
                 <ResponsiveDataListField label="Lectura"><span className="whitespace-nowrap font-mono text-sm tabular-nums text-[var(--color-text)]">{formatReading(row.reading, row.unit)}</span></ResponsiveDataListField>
-                <ResponsiveDataListField label="Estado" className="col-span-2"><RecordState row={row} /></ResponsiveDataListField>
+                <ResponsiveDataListField label="Resultado" className="col-span-2"><RecordState row={row} /></ResponsiveDataListField>
               </ResponsiveDataListCard>
             </li>
           )
@@ -204,7 +221,7 @@ export function RecordsTable({
               <TableHead>Tipo</TableHead>
               <TableHead>Hecho por</TableHead>
               {header(SORTABLE.lectura!)}
-              <TableHead>Estado</TableHead>
+              <TableHead>Resultado</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -221,8 +238,11 @@ export function RecordsTable({
                   </Link>
                 </TableCell>
                 <TableCell className="whitespace-nowrap font-mono text-sm tabular-nums">{formatDate(row.workDate)}</TableCell>
-                <TableCell>{row.worksiteName}</TableCell>
-                <TableCell className="whitespace-nowrap font-mono text-sm">{equipmentLabel(row)}</TableCell>
+                <TableCell>
+                  {row.worksiteName}
+                  {!row.canAct && <span className={`block text-xs ${QUIET}`}>{READ_ONLY_NOTE}</span>}
+                </TableCell>
+                <TableCell>{equipmentIdentity(row)}</TableCell>
                 <TableCell className="whitespace-nowrap">{recordKindText(row.kind, row.intervalValue, row.unit)}</TableCell>
                 <TableCell>
                   <div>{row.executorName}</div>

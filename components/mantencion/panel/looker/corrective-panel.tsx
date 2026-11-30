@@ -1,3 +1,5 @@
+import { BarRankingChart } from "@/components/charts/bar-ranking-chart"
+import { ChartDataTable } from "@/components/charts/chart-data-table"
 import { ChartFrame } from "@/components/charts/chart-frame"
 import { DenseChart } from "@/components/charts/dense-chart"
 import { HoursRecordsComboChartLazy } from "@/components/charts/hours-records-combo-chart-lazy"
@@ -5,14 +7,27 @@ import { MonthlyWorkChartLazy } from "@/components/charts/monthly-work-chart-laz
 import { DashboardSection } from "@/components/dashboard/dashboard-section"
 import { ChartSlot, PanelBlock } from "@/components/ui/dashboard-panel"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
+import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
 import { plural } from "@/lib/mantencion/format"
-import { conductorAction, equipmentAction } from "@/lib/services/mantencion/looker/filter-hrefs"
+import { conductorAction, equipmentAction, type CrossFilterAction } from "@/lib/services/mantencion/looker/filter-hrefs"
 import type { CorrectivePage, CorrectiveStats, DriverRow, EquipmentSeriesRow, MonthlyCount } from "@/lib/services/mantencion/looker/types"
-import { formatQty } from "@/lib/utils"
+import { formatDate, formatQty } from "@/lib/utils"
+import { BlockFailed, ClearFiltersAction } from "./filter-bar"
 import { CorrectiveWorkTable } from "./corrective-table"
-import { CrossFilterBars } from "./cross-filter-bars"
 
-/** Cifras de la tira. «Sin foto» va en naranja (`signal`): es respaldo pendiente de subir, no una falla crítica. */
+/**
+ * UI-PAN-2: los registros firmados en la plataforma cuentan desde el corte; antes, los formularios importados. Se dice
+ * sólo si el período toca el tiempo anterior al corte (Correctivo y Preventivo lo comparten).
+ */
+export function formsCutoverNote(period: { from: string }): string | null {
+  if (period.from > FORMS_LAST_COUNTED_DATE) return null
+  return `Hasta el ${formatDate(FORMS_LAST_COUNTED_DATE)} cuentan los formularios importados; desde el ${formatDate(FORMS_CUTOVER_DATE)}, los registros firmados en la plataforma. Un registro firmado antes de esa fecha se ve en Registros, no aquí.`
+}
+
+/**
+ * Cifras de la tira. «Sin foto» va en naranja (`signal`): es respaldo pendiente de subir, no una falla crítica. Ninguna
+ * cifra enlaza todavía: el total no tiene verificado que el Historial cuente lo mismo (UI-PAN-9, pendiente).
+ */
 export function correctiveStatBar(stats: CorrectiveStats, controlled: number): SummaryStat[] {
   const photoShare = stats.photoEligible > 0 ? Math.round((stats.withoutPhoto * 100) / stats.photoEligible) : null
   return [
@@ -24,7 +39,7 @@ export function correctiveStatBar(stats: CorrectiveStats, controlled: number): S
     },
     {
       key: "hours",
-      label: "Horas de trabajo",
+      label: "Horas hombre",
       value: formatQty(stats.hours, undefined, { maximumFractionDigits: 1 }),
       secondary: "Las que declara cada trabajo",
     },
@@ -32,7 +47,7 @@ export function correctiveStatBar(stats: CorrectiveStats, controlled: number): S
       key: "equipment",
       label: "Equipos con correctivo",
       value: stats.equipment,
-      secondary: `de ${controlled} ${controlled === 1 ? "controlado" : "controlados"}`,
+      secondary: `de ${controlled} ${controlled === 1 ? "activo controlado" : "activos controlados"}`,
     },
     {
       key: "withoutPhoto",
@@ -63,91 +78,125 @@ export function CorrectivePanel({
   period,
   hrefForPage,
   selected,
+  actionHref,
+  clearHref,
+  retryHref,
 }: {
-  stats: CorrectiveStats
+  /** Cada bloque es `null` si no cargó: su celda dice cuál y «Intentar de nuevo» (UI-PAN-22). */
+  stats: CorrectiveStats | null
   /** Equipos de esta unidad dentro del alcance de los filtros: el «de N controlados». */
   controlled: number
-  series: EquipmentSeriesRow[]
-  drivers: DriverRow[]
-  monthly: MonthlyCount[]
-  page: CorrectivePage
+  series: EquipmentSeriesRow[] | null
+  drivers: DriverRow[] | null
+  monthly: MonthlyCount[] | null
+  page: CorrectivePage | null
   unit: "km" | "h"
   period: { from: string; to: string }
   hrefForPage: (page: number) => string
   selected: { workId: string | null; driverKey: string | null; equipmentId: string | null; monthKey: string | null }
+  /** Href de un clic del ranking: lo arma el servidor con los parámetros de la URL (los rankings son cliente). */
+  actionHref: (action: CrossFilterAction) => string
+  /** Quitar los filtros de la barra: el CTA de los estados vacíos (UI-PAN-31). */
+  clearHref?: string
+  /** A dónde vuelve «Intentar de nuevo» de un bloque que no cargó (UI-PAN-22). */
+  retryHref?: string
 }) {
-  const hasMonthly = monthly.some((month) => month.count > 0)
+  const hasMonthly = monthly?.some((month) => month.count > 0) ?? false
+  const clearAction = clearHref ? <ClearFiltersAction href={clearHref} /> : undefined
+  const cutover = formsCutoverNote(period)
+  const seriesRows = (series ?? []).map((row) => [row.label, formatQty(row.hours, undefined, { maximumFractionDigits: 1 }), String(row.records)])
+  const monthlyRows = (monthly ?? []).map((month) => [month.label, String(month.count)])
 
   return (
     <div className="flex flex-col gap-8">
-      <SummaryBar numerals="sans" stats={correctiveStatBar(stats, controlled)} />
+      {stats ? <SummaryBar numerals="sans" stats={correctiveStatBar(stats, controlled)} /> : <BlockFailed what="las cifras de correctivos" retryHref={retryHref} />}
 
       <DashboardSection
         id="correctivo-concentracion"
         title="¿Dónde se concentra el trabajo?"
         note="Clic en un equipo, un conductor o un mes filtra el resto de la pestaña."
+        coverage={cutover ? <p className="text-xs text-[var(--color-text-muted)]">{cutover}</p> : undefined}
         links={[]}
         charts={(
           <>
             {/* El combinado va a fila completa; conductor y meses, de a dos por fila (en 2xl, que tiene 3 columnas, los meses toman dos para no dejar hueco). */}
             <ChartSlot span="full">
               <ChartFrame title="Horas y registros por equipo" description="Barras: horas trabajadas. Línea: número de registros. Los 8 equipos con más horas.">
-                {series.length === 0 ? (
-                  <p className="text-sm text-[var(--color-text-muted)]">Sin trabajos con equipo en el período.</p>
+                {!series ? <BlockFailed what="las horas por equipo" retryHref={retryHref} /> : series.length === 0 ? (
+                  <div className="flex flex-col items-start gap-2">
+                    <p className="text-sm text-[var(--color-text-muted)]">Sin trabajos con equipo en el período.</p>
+                    {clearAction}
+                  </div>
                 ) : (
-                  // Bajo 360 px las patentes del eje no se leen: el gráfico pasa a la lista de horas por equipo, que filtra igual.
-                  <DenseChart
-                    when={series.length > 6}
-                    fallback={(
-                      <CrossFilterBars
-                        ariaLabel="Horas trabajadas por equipo"
-                        items={series.map((row) => ({ key: row.vehicleId, label: row.label, value: row.hours, detail: plural(row.records, "registro", "registros") }))}
-                        unit=" h"
-                        digits={1}
-                        mode="rank"
+                  // Bajo 360 px las patentes del eje no se leen: el gráfico pasa al ranking de horas por equipo, que filtra igual.
+                  <>
+                    <DenseChart
+                      when={series.length > 6}
+                      fallback={(
+                        <BarRankingChart
+                          ariaLabel="Horas trabajadas por equipo"
+                          items={series.map((row) => ({ key: row.vehicleId, label: row.label, value: row.hours, detail: plural(row.records, "registro", "registros"), href: actionHref(equipmentAction(row.vehicleId, row.vehicleId === selected.equipmentId)) }))}
+                          unit=" h"
+                          digits={1}
+                          selectedKey={selected.equipmentId}
+                          linkMode="replace"
+                          limit={series.length}
+                        />
+                      )}
+                    >
+                      <HoursRecordsComboChartLazy
+                        data={series.map((row) => ({ key: row.vehicleId, label: row.label, hours: row.hours, records: row.records }))}
+                        ariaLabel="Horas trabajadas y número de registros por equipo"
                         selectedKey={selected.equipmentId}
-                        actionFor={(item) => equipmentAction(item.key, item.key === selected.equipmentId)}
                       />
-                    )}
-                  >
-                    <HoursRecordsComboChartLazy
-                      data={series.map((row) => ({ key: row.vehicleId, label: row.label, hours: row.hours, records: row.records }))}
-                      ariaLabel="Horas trabajadas y número de registros por equipo"
-                      selectedKey={selected.equipmentId}
-                    />
-                  </DenseChart>
+                    </DenseChart>
+                    <ChartDataTable caption="Horas y registros por equipo" headers={["Equipo", "Horas", "Registros"]} rows={seriesRows} />
+                  </>
                 )}
               </ChartFrame>
             </ChartSlot>
             <ChartSlot span="one">
               <ChartFrame title="Horas trabajadas por conductor" description="Las 10 personas con más horas, repartidas entre los conductores de cada trabajo. Los nombres del histórico son texto libre.">
-                <CrossFilterBars
-                  ariaLabel="Horas trabajadas por conductor"
-                  items={drivers.slice(0, 10).map((driver) => ({
-                    key: driver.key,
-                    label: driver.label,
-                    value: driver.hours,
-                    detail: plural(driver.records, "registro", "registros"),
-                  }))}
-                  unit=" h"
-                  digits={1}
-                  mode="rank"
-                  selectedKey={selected.driverKey}
-                  actionFor={(item) => conductorAction(item.label, item.key === selected.driverKey)}
-                  emptyMessage="Sin conductores registrados en el período."
-                />
+                {!drivers ? <BlockFailed what="las horas por conductor" retryHref={retryHref} /> : drivers.length === 0 ? (
+                  <div className="flex flex-col items-start gap-2">
+                    <p className="text-sm text-[var(--color-text-muted)]">Sin conductores registrados en el período.</p>
+                    {clearAction}
+                  </div>
+                ) : (
+                  <BarRankingChart
+                    ariaLabel="Horas trabajadas por conductor"
+                    items={drivers.slice(0, 10).map((driver) => ({
+                      key: driver.key,
+                      label: driver.label,
+                      value: driver.hours,
+                      detail: plural(driver.records, "registro", "registros"),
+                      href: actionHref(conductorAction(driver.label, driver.key === selected.driverKey)),
+                    }))}
+                    unit=" h"
+                    digits={1}
+                    selectedKey={selected.driverKey}
+                    linkMode="replace"
+                    limit={10}
+                  />
+                )}
               </ChartFrame>
             </ChartSlot>
             <ChartSlot span="one" className="2xl:col-span-2">
               <ChartFrame title="Trabajos correctivos por mes" description="Trabajos con ingreso a taller en cada mes del período; el mes en curso está incompleto.">
-                {hasMonthly ? (
-                  <MonthlyWorkChartLazy
-                    data={monthly.map((month) => ({ key: month.key, label: month.label, count: month.count, partial: month.partial }))}
-                    ariaLabel="Trabajos correctivos por mes"
-                    selectedKey={selected.monthKey}
-                  />
+                {!monthly ? <BlockFailed what="los trabajos por mes" retryHref={retryHref} /> : hasMonthly ? (
+                  <>
+                    <MonthlyWorkChartLazy
+                      data={monthly.map((month) => ({ key: month.key, label: month.label, count: month.count, partial: month.partial }))}
+                      ariaLabel="Trabajos correctivos por mes"
+                      selectedKey={selected.monthKey}
+                    />
+                    <ChartDataTable caption="Trabajos correctivos por mes" headers={["Mes", "Trabajos"]} rows={monthlyRows} />
+                  </>
                 ) : (
-                  <p className="text-sm text-[var(--color-text-muted)]">Sin trabajos correctivos en el período.</p>
+                  <div className="flex flex-col items-start gap-2">
+                    <p className="text-sm text-[var(--color-text-muted)]">Sin trabajos correctivos en el período.</p>
+                    {clearAction}
+                  </div>
                 )}
               </ChartFrame>
             </ChartSlot>
@@ -164,15 +213,20 @@ export function CorrectivePanel({
           <PanelBlock span="full" padding="none">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-[var(--color-border)] px-4 py-3">
               <p className="text-xs text-[var(--color-text-muted)]">Del más reciente al más antiguo.</p>
-              <p className="font-mono text-2xs tabular-nums text-[var(--color-text-muted)]">{plural(page.total, "trabajo", "trabajos")}</p>
+              {page && <p className="font-mono text-2xs tabular-nums text-[var(--color-text-muted)]">{plural(page.total, "trabajo", "trabajos")}</p>}
             </div>
+            {page ? (
             <CorrectiveWorkTable
               page={page}
               unit={unit}
               period={period}
               hrefForPage={hrefForPage}
               selectedWorkId={selected.workId}
+              clearHref={clearHref}
             />
+            ) : (
+              <BlockFailed what="los trabajos del período" retryHref={retryHref} />
+            )}
           </PanelBlock>
         )}
       />

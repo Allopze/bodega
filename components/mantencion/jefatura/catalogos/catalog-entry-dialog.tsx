@@ -15,6 +15,16 @@ export type CatalogEntryDialogState =
   | { mode: "create" }
   | { mode: "rename"; id: string; name: string }
 
+/**
+ * Qué cambia al renombrar, según cómo guarda cada catálogo (UI-CAT-1). Los aceites guardan el nombre como texto en
+ * cada correctiva: el cambio vale desde ahora. El resto está enlazado a la entrada y cambia en las listas.
+ */
+function renameNote(catalog: MantCatalogKey): string {
+  return catalog === "oils"
+    ? "Sólo cambia lo que se elija de ahora en adelante; los registros ya hechos conservan el nombre anterior."
+    : "Cambia en las listas y en lo que enlaza a esta entrada; los documentos ya firmados conservan el nombre con que se firmaron."
+}
+
 /** Alta o renombre de una entrada: un solo campo, con el error del servidor (duplicado, largo) bajo él. */
 export function CatalogEntryDialog({ catalog, state, onClose }: { catalog: MantCatalogKey; state: CatalogEntryDialogState | null; onClose: () => void }) {
   return (
@@ -51,7 +61,7 @@ function EntryForm({ catalog, state, onClose }: { catalog: MantCatalogKey; state
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {renaming
-              ? "Cambia en todo lo que ya la usa. Si el nombre ya existe en el catálogo, no se guarda."
+              ? `${renameNote(catalog)} Si el nombre ya existe en el catálogo, no se guarda.`
               : "Si existe una inactiva con ese nombre, se reactiva."}
           </DialogDescription>
         </DialogHeader>

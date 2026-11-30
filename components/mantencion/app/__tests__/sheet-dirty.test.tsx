@@ -121,15 +121,15 @@ describe("cada hoja con formulario avisa cuando hay algo escrito", () => {
   it("OtItemsEditor: sin cambios el fondo cierra; al marcar un ítem pregunta", () => {
     const order = workOrder({ status: "en_ejecucion", entry: ENTRY })
     const onClose = openOt(order)
-    fireEvent.click(screen.getByRole("button", { name: /Marcar ítems SÍ \/ NO/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Marcar ítems Sí \/ No/ }))
     tapBackdrop()
     expect(onClose).toHaveBeenCalledTimes(1)
     cleanup()
     document.body.innerHTML = '<div id="mant-content"></div><div id="mant-modals"></div>'
 
     const again = openOt(order)
-    fireEvent.click(screen.getByRole("button", { name: /Marcar ítems SÍ \/ NO/ }))
-    fireEvent.click(screen.getAllByRole("button", { name: "SÍ" })[0]!)
+    fireEvent.click(screen.getByRole("button", { name: /Marcar ítems Sí \/ No/ }))
+    fireEvent.click(screen.getAllByRole("button", { name: "Sí" })[0]!)
     tapBackdrop()
     expect(asking()).toBeTruthy()
     expect(again).not.toHaveBeenCalled()
@@ -137,19 +137,19 @@ describe("cada hoja con formulario avisa cuando hay algo escrito", () => {
 
   it("OtItemsEditor: «Volver» con cambios pregunta y «Descartar» vuelve a la OT", async () => {
     openOt(workOrder({ status: "en_ejecucion", entry: ENTRY }))
-    fireEvent.click(screen.getByRole("button", { name: /Marcar ítems SÍ \/ NO/ }))
-    fireEvent.click(screen.getAllByRole("button", { name: "NO" })[0]!)
+    fireEvent.click(screen.getByRole("button", { name: /Marcar ítems Sí \/ No/ }))
+    fireEvent.click(screen.getAllByRole("button", { name: "No" })[0]!)
     fireEvent.click(screen.getByRole("button", { name: "Volver" }))
     expect(asking()).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Guardar marcas" })).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Descartar" }))
     await waitFor(() => expect(screen.queryByRole("button", { name: "Guardar marcas" })).toBeNull())
-    expect(screen.getByRole("button", { name: /Marcar ítems SÍ \/ NO/ })).toBeTruthy()
+    expect(screen.getByRole("button", { name: /Marcar ítems Sí \/ No/ })).toBeTruthy()
   })
 
   it("OtItemsEditor: un ítem a medio escribir también cuenta", () => {
     openOt(workOrder({ status: "en_ejecucion", entry: ENTRY }))
-    fireEvent.click(screen.getByRole("button", { name: /Marcar ítems SÍ \/ NO/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Marcar ítems Sí \/ No/ }))
     fireEvent.change(screen.getByLabelText("Agregar ítem a «Mantenciones solicitadas o asignadas en taller»"), { target: { value: "Rev" } })
     tapBackdrop()
     expect(asking()).toBeTruthy()
@@ -205,7 +205,7 @@ describe("cada hoja con formulario avisa cuando hay algo escrito", () => {
     const observation: CatalogObservation = { id: "o1", recordId: "r1", folio: "MC-BIO-0003", equipmentCode: "KA-140", text: "Falta la foto del cárter", by: "Marcela Soto", createdAt: "2026-10-28T12:00:00.000Z", response: null }
     const onClose = vi.fn()
     withApp(<ObservationSheet observations={[observation]} onClose={onClose} />)
-    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
+    fireEvent.click(screen.getAllByRole("button", { name: "Cerrar" })[0]!)
     expect(onClose).toHaveBeenCalledTimes(1)
 
     fireEvent.change(screen.getByLabelText("Tu respuesta"), { target: { value: "Ya la subí" } })

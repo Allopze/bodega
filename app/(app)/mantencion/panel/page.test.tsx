@@ -4,8 +4,19 @@
  * estado vacío único y el Excel sólo con `mant:export`.
  */
 import type { ReactNode } from "react"
-import { isValidElement } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { PageHeader } from "@/components/ui/page-header"
+import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
+import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
+import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
+import { LookerExcelButton } from "@/components/mantencion/panel/looker/looker-export-button"
+import { PanelEmptyState } from "@/components/mantencion/jefatura/panel/panel-empty"
+import { CorrectivoTab } from "./correctivo-tab"
+import { PlanificacionTab } from "./planificacion-tab"
+import { PreventivoTab } from "./preventivo-tab"
+import { PlanningDateFilter } from "@/components/mantencion/panel/looker/planning-date-filter"
+import { Callout } from "@/components/ui/callout"
+import { collectElements, findElement, page } from "./panel-test-support"
 
 const session = vi.hoisted(() => ({ permissions: ["mant:records:view_all"] as string[] }))
 const scope = vi.hoisted(() => ({ equipment: 3, records: 5, inWorkshop: 1 }))
@@ -37,7 +48,10 @@ vi.mock("@/lib/services/mantencion/access", () => ({
   equipmentScope: () => (session.permissions.includes("mant:records:view_all") ? "all" : ["ws-1"]),
 }))
 vi.mock("@/lib/services/mantencion/panel", () => ({
-  loadPanelWorksites: async () => [{ id: "ws-1", name: "Biodiversa" }, { id: "ws-2", name: "Cholguán" }],
+  // Por visor: `u-ws1` sólo ve ws-1 (como un alcance limitado); el resto ve las dos faenas.
+  loadPanelWorksites: async (viewer: { userId: string }) => (viewer.userId === "u-ws1"
+    ? [{ id: "ws-1", name: "Biodiversa", isActive: true }]
+    : [{ id: "ws-1", name: "Biodiversa", isActive: true }, { id: "ws-2", name: "Cholguán", isActive: true }]),
   countPendingReview: async () => 4,
 }))
 vi.mock("@/lib/services/mantencion/work-orders/query", () => ({ countUnassignedWorkOrders: unassigned }))
@@ -47,7 +61,7 @@ vi.mock("@/lib/services/mantencion/indicators", () => ({
   loadWorkOrderPeriodStats: async () => ({}),
   loadOpenWorkOrdersByStatus: async () => [],
   loadTopRepairEquipment: async () => [],
-  loadPautaState: async () => ({ counts: {}, total: scope.equipment, inWorkshop: scope.inWorkshop, inWorkshopByOrder: scope.inWorkshop }),
+  loadPautaState: async () => ({ counts: {}, total: scope.equipment, inWorkshop: scope.inWorkshop, inWorkshopByOrder: scope.inWorkshop, dueIn7Days: 2 }),
   loadRecordIndicators: loaders.records,
   loadOutOfService: loaders.outOfService,
 }))
@@ -57,6 +71,8 @@ vi.mock("@/lib/services/mantencion/maintenance-work", () => ({
   loadFindingsWithoutWork: work.findings,
   loadPanelEquipment: async () => [{ id: "v-1", label: "KA-1 · AAAA-01" }],
   resolvePanelEquipment: async (_viewer: unknown, _worksite: unknown, id: string | undefined) => (id === equipmentInScope.id ? equipmentInScope : null),
+  // Como el servicio real: el equipo del alcance del visor, con la faena donde trabaja hoy.
+  resolvePanelEquipmentInScope: async (viewer: { userId: string }, id: string | undefined) => (viewer.userId !== "u-ws1" && id === equipmentInScope.id ? { ...equipmentInScope, currentWorksiteId: equipmentInScope.worksiteId } : null),
   summarizeMaintenanceWork: (rows: unknown[]) => ({ total: rows.length, series: [] as Array<Record<string, number>> }),
 }))
 vi.mock("@/lib/services/mantencion/reporte-equipos", () => ({ loadReporteEquipos: reporteEquipos }))
@@ -67,6 +83,12 @@ vi.mock("./trinorma-sections", () => ({ MaintenanceWorkSection: () => null, Form
 vi.mock("@/components/mantencion/jefatura/panel/panel-export", () => ({ PanelExcelButton: () => null, PanelPdfLink: () => null }))
 // Las tres pestañas nuevas leen su contexto (filtros, opciones y filtros cruzados) con `loadLookerContext`.
 vi.mock("@/lib/services/mantencion/looker/resolve", () => ({
+  // «Hoy» monta la misma barra que las otras pestañas: sus opciones salen de aquí (UI-PAN-12).
+  loadLookerOptions: async () => ({
+    worksites: [{ id: "ws-1", name: "Biodiversa" }, { id: "ws-2", name: "Cholguán" }],
+    equipment: [{ id: "v-1", code: "KA-1", plate: "AAAA-01", label: "KA-1 · AAAA-01", worksiteId: "ws-1", worksiteName: "Biodiversa" }],
+    frequencies: [],
+  }),
   loadLookerContext: async (_viewer: unknown, raw: Record<string, string>) => ({
     filters: {
       tab: raw.pestana, unit: raw.unidad === "h" ? "h" : "km", from: "2026-11-01", to: "2026-11-10", requestedFrom: "2026-11-01", requestedTo: "2026-11-10", invalidPeriod: false,
@@ -86,46 +108,17 @@ vi.mock("./preventivo-tab", () => ({ PreventivoTab: () => null }))
 vi.mock("@/components/mantencion/panel/looker/planning-date-filter", () => ({ PlanningDateFilter: () => null }))
 vi.mock("@/components/mantencion/jefatura/panel/panel-equipment-filter", () => ({ PanelEquipmentFilter: () => null }))
 
-import MantencionPanelPage from "./page"
-import { BoardHeaderActions } from "@/components/dashboard/board-scope"
-import { PageHeader } from "@/components/ui/page-header"
-import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
-import { LookerExcelButton } from "@/components/mantencion/panel/looker/looker-export-button"
-import { PanelEmptyState } from "@/components/mantencion/jefatura/panel/panel-empty"
-import { PanelExcelButton, PanelPdfLink } from "@/components/mantencion/jefatura/panel/panel-export"
-import { PanelToday } from "@/components/mantencion/jefatura/panel/panel-today"
-import { PautasSection, WorkOrdersSection } from "./indicators-sections"
-import { CorrectivoTab } from "./correctivo-tab"
-import { PlanificacionTab } from "./planificacion-tab"
-import { PreventivoTab } from "./preventivo-tab"
-import { PlanningDateFilter } from "@/components/mantencion/panel/looker/planning-date-filter"
-import { Callout } from "@/components/ui/callout"
-import { FormsIndicatorsSection, MaintenanceWorkSection } from "./trinorma-sections"
-import { ReporteEquiposSection } from "./reporte-equipos-section"
-
 afterEach(() => {
   vi.useRealTimers()
   session.permissions = ["mant:records:view_all"]
   Object.assign(scope, { equipment: 3, records: 5, inWorkshop: 1 })
   unassigned.mockClear()
   partsNotes.mockClear()
+  // Un «una vez» que una prueba no consume (p. ej. sin permiso no se llama al cargador) no puede colarse en la siguiente.
+  reporteEquipos.mockReset().mockResolvedValue({ hasRuns: true })
+  work.load.mockReset().mockResolvedValue({ rows: [], includesOrders: true })
+  work.findings.mockReset().mockResolvedValue({ days: 7, total: 0, withWork: 0, withoutWork: 0, inWindow: 0, unlinked: 0, byEquipment: [] })
 })
-
-type Found = { props: Record<string, unknown> }
-function findElement(node: ReactNode, type: unknown): Found | null {
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      const found = findElement(child as ReactNode, type)
-      if (found) return found
-    }
-    return null
-  }
-  if (!isValidElement(node)) return null
-  if (node.type === type) return node as unknown as Found
-  return findElement((node.props as { children?: ReactNode }).children, type)
-}
-
-const page = (searchParams: Record<string, string> = {}) => MantencionPanelPage({ searchParams: Promise.resolve(searchParams) })
 
 describe("/mantencion/panel · menú de pestañas", () => {
   // Sin este menú, desde el Panel por defecto no se llega a Planificación, Correctivo ni Preventivo
@@ -169,11 +162,37 @@ describe("/mantencion/panel · menú de pestañas", () => {
     }
   })
 
-  it("el filtro por fechas va en la barra sólo en Planificación, y un rango malo se avisa", async () => {
-    expect(findElement(await page({ pestana: "planificacion" }), PlanningDateFilter)).not.toBeNull()
-    expect(findElement(await page({ pestana: "correctivo" }), PlanningDateFilter)).toBeNull()
+  // UI-PAN-10: los atajos quedan a la vista y la fecha de referencia con el rango van en «Más filtros de planificación».
+  it("el filtro por fechas de Planificación se reparte: atajos a la vista y fecha de referencia con el rango en la hoja; sólo en Planificación", async () => {
+    const planning = findElement(await page({ pestana: "planificacion" }), LookerFilterBar)!
+    expect(findElement(planning.props.children as ReactNode, PlanningDateFilter)!.props).toMatchObject({ part: "shortcuts" })
+    expect(findElement(planning.props.overflow as ReactNode, PlanningDateFilter)!.props).toMatchObject({ part: "range" })
+    const correctivo = findElement(await page({ pestana: "correctivo" }), LookerFilterBar)!
+    expect(findElement(correctivo.props.children as ReactNode, PlanningDateFilter)).toBeNull()
+    expect(correctivo.props.overflow).toBeUndefined()
+  })
+
+  it("un rango malo en Planificación se avisa, y sin rango malo no hay aviso", async () => {
     expect(findElement(await page({ pestana: "planificacion", fecha_hasta: "malo" }), Callout)).not.toBeNull()
     expect(findElement(await page({ pestana: "planificacion" }), Callout)).toBeNull()
+  })
+
+  // UI-PAN-13: la barra y el contenido comparten un proveedor, y el contenido va en una región que se atenúa al recalcular.
+  it("las tres pestañas Looker ponen la barra y el contenido bajo el mismo proveedor de carga (UI-PAN-13)", async () => {
+    const cases = [["planificacion", PlanificacionTab], ["correctivo", CorrectivoTab], ["preventivo", PreventivoTab]] as const
+    for (const [pestana, component] of cases) {
+      const provider = findElement(await page({ pestana }), LookerNavigationProvider)!
+      expect(findElement(provider.props.children as ReactNode, LookerFilterBar), pestana).not.toBeNull()
+      const region = findElement(provider.props.children as ReactNode, LookerRegion)!
+      expect(findElement(region.props.children as ReactNode, component), pestana).not.toBeNull()
+    }
+  })
+
+  // UI-PAN-35: sin pozo gris. `.mant-looker` sólo lleva la paleta; el fondo y el relleno se fueron.
+  it("el contenedor de las pestañas Looker no lleva fondo, borde redondeado ni relleno (UI-PAN-35)", async () => {
+    const boxes = collectElements(await page({ pestana: "correctivo" }), "div").filter((item) => String(item.props.className).includes("mant-looker"))
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0]!.props.className).toBe("mant-looker")
   })
 
   it("un enlace guardado con `pestana=camiones|maquinas` redirige a Correctivo con su unidad y el resto de los parámetros", async () => {
@@ -187,200 +206,6 @@ describe("/mantencion/panel · menú de pestañas", () => {
     const tree = await page()
     expect(findElement(tree, PanelEmptyState)).not.toBeNull()
     expect(findElement(tree, PanelTabs)!.props).toMatchObject({ active: "hoy" })
-  })
-})
-
-describe("/mantencion/panel · franja «Hoy» y gráficos", () => {
-  it("con permiso de órdenes la franja trae las órdenes por asignar y se pintan los gráficos de OT", async () => {
-    session.permissions = ["mant:records:view_all", "mant:ot:view_all"]
-    const tree = await page()
-    expect(findElement(tree, PanelToday)!.props).toMatchObject({ unassignedOrders: 2, inWorkshop: 1, pendingReview: 4, worksiteId: null })
-    expect(findElement(tree, WorkOrdersSection)).not.toBeNull()
-  })
-
-  it("sin permiso de órdenes no se consultan ni se ofrecen", async () => {
-    const tree = await page()
-    expect(unassigned).not.toHaveBeenCalled()
-    expect(findElement(tree, PanelToday)!.props.unassignedOrders).toBeNull()
-    expect(findElement(tree, WorkOrdersSection)).toBeNull()
-  })
-
-  it("con permiso de notas de pedido la franja trae las pendientes (la cifra de la pestaña, sin traer filas)", async () => {
-    session.permissions = ["mant:records:view_all", "mant:np:view_worksite"]
-    const tree = await page({ faena: "ws-2" })
-    expect(findElement(tree, PanelToday)!.props.pendingPartsNotes).toBe(5)
-    expect(partsNotes).toHaveBeenCalledWith(expect.anything(), { tab: "por_revisar", worksiteId: "ws-2", page: 1, pageSize: 1 })
-  })
-
-  it("sin permiso de notas de pedido no se consultan ni se ofrecen; quien administra también las ve", async () => {
-    const tree = await page()
-    expect(partsNotes).not.toHaveBeenCalled()
-    expect(findElement(tree, PanelToday)!.props.pendingPartsNotes).toBeNull()
-    session.permissions = ["mant:records:view_all", "mant:np:manage"]
-    expect(findElement(await page(), PanelToday)!.props.pendingPartsNotes).toBe(5)
-  })
-
-  it("con un equipo elegido la franja no se pinta y las notas de pedido tampoco se consultan", async () => {
-    session.permissions = ["mant:records:view_all", "mant:np:view_worksite"]
-    await page({ equipo: "v-1" })
-    expect(partsNotes).not.toHaveBeenCalled()
-  })
-
-  it("la faena elegida acota la franja; una faena fuera del alcance se ignora", async () => {
-    session.permissions = ["mant:records:view_all", "mant:ot:view_all"]
-    expect(findElement(await page({ faena: "ws-2" }), PanelToday)!.props.worksiteId).toBe("ws-2")
-    expect(unassigned).toHaveBeenLastCalledWith(expect.anything(), "ws-2")
-    expect(findElement(await page({ faena: "otra" }), PanelToday)!.props.worksiteId).toBeNull()
-  })
-})
-
-describe("/mantencion/panel · ventana de los gráficos", () => {
-  it("el mes en curso pide las series sobre los seis meses que terminan en él y las secciones reciben el pie de la ventana", async () => {
-    session.permissions = ["mant:records:view_all", "mant:ot:view_all"]
-    // Fecha fija: el mes «en curso» se corta en hoy y la ventana se cuenta hacia atrás desde ahí.
-    vi.useFakeTimers({ toFake: ["Date"] })
-    vi.setSystemTime(new Date("2026-11-15T15:00:00Z"))
-    const tree = await page({ desde: "2026-11-01", hasta: "2026-11-30" })
-    const query = loaders.series.mock.calls.at(-1)![1] as { from: string; to: string; chart: { from: string; to: string; granularity: string; isHistory: boolean } }
-    // El período sigue siendo el mes (cortado en hoy); la serie mira seis meses, por mes.
-    expect(query.from).toBe("2026-11-01")
-    expect(query.to).toBe("2026-11-15")
-    expect(query.chart).toMatchObject({ granularity: "month", isHistory: true })
-    expect(query.chart.from).toBe("2026-06-01")
-    expect(query.chart.to).toBe(query.to)
-    expect(loaders.records.mock.calls.at(-1)![1]).toMatchObject({ chart: query.chart })
-    expect(loaders.outOfService.mock.calls.at(-1)![1]).toMatchObject({ chart: query.chart })
-    const props = findElement(tree, WorkOrdersSection)!.props
-    expect(props.chart).toMatchObject({ isHistory: true })
-    expect(props.chartNote).toMatch(/^Últimos 6 meses, hasta noviembre de 2026 · /)
-    expect(String(props.scopeNote)).not.toMatch(/Últimos/)
-  })
-})
-
-describe("/mantencion/panel · reportes de equipos", () => {
-  it("se consulta con el período y la faena de la pantalla y la sección recibe los datos", async () => {
-    const tree = await page({ desde: "2026-11-01", hasta: "2026-11-10", faena: "ws-2" })
-    expect(reporteEquipos).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ from: "2026-11-01", to: "2026-11-10", worksiteId: "ws-2" }))
-    const section = findElement(tree, ReporteEquiposSection)!
-    expect(section.props).toMatchObject({ data: { hasRuns: true }, worksiteId: "ws-2", canViewInspections: false })
-  })
-
-  it("el enlace a Inspecciones sólo se ofrece con `prevention:inspections:view`", async () => {
-    session.permissions = ["mant:records:view_all", "prevention:inspections:view"]
-    expect(findElement(await page(), ReporteEquiposSection)!.props.canViewInspections).toBe(true)
-  })
-
-  it("si la consulta falla, la sección recibe null (la página avisa por el banner) y el resto del Panel sigue", async () => {
-    reporteEquipos.mockRejectedValueOnce(new Error("sin base"))
-    const tree = await page()
-    expect(findElement(tree, ReporteEquiposSection)!.props.data).toBeNull()
-    expect(findElement(tree, PanelToday)).not.toBeNull()
-  })
-})
-
-describe("/mantencion/panel · Excel", () => {
-  it("la cabecera lleva el control de faena y período; «Exportar Excel» sólo con `mant:export`", async () => {
-    const without = findElement(await page(), PageHeader)!.props.actions as ReactNode
-    expect(findElement(without, BoardHeaderActions)).not.toBeNull()
-    expect(findElement(without, PanelExcelButton)).toBeNull()
-    expect(findElement(without, PanelPdfLink)).toBeNull()
-    session.permissions = ["mant:records:view_all", "mant:export"]
-    const actions = findElement(await page({ faena: "ws-1", desde: "2026-11-01", hasta: "2026-11-10" }), PageHeader)!.props.actions as ReactNode
-    expect(findElement(actions, BoardHeaderActions)!.props).toMatchObject({ worksiteId: "ws-1" })
-    // Excel (con la hoja «Trabajos») y PDF reciben la misma faena y el mismo período que la pantalla.
-    expect(findElement(actions, PanelExcelButton)!.props).toMatchObject({ title: "Panel de mantención", scope: { faena: "Biodiversa" }, range: { from: "2026-11-01", to: "2026-11-10" }, faena: "ws-1", equipo: null })
-    expect(findElement(actions, PanelPdfLink)!.props).toMatchObject({ from: "2026-11-01", to: "2026-11-10", faena: "ws-1", equipo: null })
-  })
-})
-
-describe("/mantencion/panel · rótulo de «todas las faenas»", () => {
-  it("quien ve todas las faenas lee «Todas las faenas»; con alcance limitado, «Todas tus faenas»", async () => {
-    session.permissions = ["mant:records:view_all", "mant:export"]
-    const global = findElement(await page(), PageHeader)!.props.actions as ReactNode
-    expect(findElement(global, BoardHeaderActions)!.props.allLabel).toBe("Todas las faenas")
-    session.permissions = ["mant:records:view_worksite", "mant:export"]
-    const limited = findElement(await page(), PageHeader)!.props.actions as ReactNode
-    expect(findElement(limited, BoardHeaderActions)!.props.allLabel).toBe("Todas tus faenas")
-  })
-})
-
-describe("/mantencion/panel · sin equipos en el alcance", () => {
-  it("sin equipos ni registros muestra un solo estado vacío y no la franja ni los gráficos", async () => {
-    Object.assign(scope, { equipment: 0, records: 0, inWorkshop: 0 })
-    reporteEquipos.mockResolvedValueOnce({ hasRuns: false })
-    const tree = await page()
-    expect(findElement(tree, PanelEmptyState)).not.toBeNull()
-    expect(findElement(tree, PanelToday)).toBeNull()
-  })
-
-  it("PANN-1: sin equipos pero con trabajos del historial, hallazgos o reportes de turno el Panel se dibuja", async () => {
-    Object.assign(scope, { equipment: 0, records: 0, inWorkshop: 0 })
-    // Trabajos del historial / OT.
-    reporteEquipos.mockResolvedValueOnce({ hasRuns: false })
-    work.load.mockResolvedValueOnce({ rows: [{}] as never[], includesOrders: true })
-    expect(findElement(await page(), PanelEmptyState)).toBeNull()
-    // Hallazgos de inspecciones (aunque su equipo no esté vinculado).
-    reporteEquipos.mockResolvedValueOnce({ hasRuns: false })
-    work.findings.mockResolvedValueOnce({ days: 7, total: 0, withWork: 0, withoutWork: 0, inWindow: 0, unlinked: 2, byEquipment: [] })
-    expect(findElement(await page(), PanelEmptyState)).toBeNull()
-    // Reportes de turno de equipos.
-    expect(findElement(await page(), PanelEmptyState)).toBeNull()
-  })
-
-  it("con registros el panel se dibuja aunque la flota activa sea cero", async () => {
-    Object.assign(scope, { equipment: 0, records: 2, inWorkshop: 0 })
-    expect(findElement(await page(), PanelEmptyState)).toBeNull()
-  })
-})
-
-describe("/mantencion/panel · trabajos de mantención y equipo elegido", () => {
-  it("la sección de trabajos y la de pautas de formularios se pintan con el período y la faena de la pantalla", async () => {
-    const tree = await page({ desde: "2026-11-01", hasta: "2026-11-10", faena: "ws-2" })
-    expect(work.load).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ worksiteId: "ws-2", to: "2026-11-10" }))
-    expect(findElement(tree, MaintenanceWorkSection)!.props).toMatchObject({ includesOrders: true, summary: { total: 0 } })
-    expect(findElement(tree, FormsIndicatorsSection)).not.toBeNull()
-    expect(findElement(tree, PautasSection)).not.toBeNull()
-  })
-
-  it("un equipo del alcance acota las consultas por equipo y deja fuera lo que se mide por faena", async () => {
-    session.permissions = ["mant:records:view_all", "mant:ot:view_all"]
-    const tree = await page({ equipo: "v-1" })
-    expect(work.load).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ vehicleId: "v-1" }))
-    expect(work.findings).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ vehicleId: "v-1" }))
-    expect(loaders.series.mock.calls.at(-1)![1]).toMatchObject({ vehicleId: "v-1" })
-    expect(findElement(tree, MaintenanceWorkSection)!.props).toMatchObject({ equipment: { id: "v-1" } })
-    expect(findElement(tree, PanelToday)).toBeNull()
-    expect(findElement(tree, PautasSection)).toBeNull()
-    expect(findElement(tree, ReporteEquiposSection)).toBeNull()
-    expect(findElement(tree, WorkOrdersSection)).not.toBeNull()
-  })
-
-  it("PANN-5: las secciones reciben el equipo elegido para llevarlo a sus enlaces; sin equipo, null", async () => {
-    session.permissions = ["mant:records:view_all", "mant:ot:view_all"]
-    expect(findElement(await page({ equipo: "v-1" }), WorkOrdersSection)!.props).toMatchObject({ equipmentId: "v-1" })
-    expect(findElement(await page(), WorkOrdersSection)!.props).toMatchObject({ equipmentId: null })
-    expect(findElement(await page({ equipo: "otro-equipo" }), WorkOrdersSection)!.props).toMatchObject({ equipmentId: null })
-  })
-
-  it("un equipo fuera del alcance o inventado se ignora, como una faena ajena", async () => {
-    const tree = await page({ equipo: "otro-equipo" })
-    expect(findElement(tree, MaintenanceWorkSection)!.props.equipment).toBeNull()
-    expect(findElement(tree, PanelToday)).not.toBeNull()
-    expect(work.load.mock.calls.at(-1)![1]).not.toHaveProperty("vehicleId")
-  })
-
-  it("el Excel y el PDF llevan el equipo elegido", async () => {
-    session.permissions = ["mant:records:view_all", "mant:export"]
-    const actions = findElement(await page({ equipo: "v-1" }), PageHeader)!.props.actions as ReactNode
-    expect(findElement(actions, PanelExcelButton)!.props).toMatchObject({ equipo: "v-1", scope: { equipo: "KA-1 · AAAA-01" } })
-    expect(findElement(actions, PanelPdfLink)!.props).toMatchObject({ equipo: "v-1" })
-  })
-
-  it("si una consulta de trabajos falla, su sección recibe null y el resto del Panel sigue", async () => {
-    work.findings.mockRejectedValueOnce(new Error("sin base"))
-    const tree = await page()
-    expect(findElement(tree, FormsIndicatorsSection)!.props.findings).toBeNull()
-    expect(findElement(tree, MaintenanceWorkSection)).not.toBeNull()
   })
 })
 

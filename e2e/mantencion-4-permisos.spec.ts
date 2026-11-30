@@ -152,9 +152,9 @@ test("jefatura ve la alerta fuera de faena y revoca la credencial del dispositiv
   await page.keyboard.press("Escape")
   // Una sección por persona (`role="group"`, con su correo) y, dentro, un renglón por dispositivo.
   const person = page.getByRole("group").filter({ hasText: MEC2 })
-  const device = person.getByRole("listitem").filter({ has: page.getByRole("button", { name: /Revocar/ }) }).first()
-  await device.getByRole("button", { name: /Revocar/ }).click()
-  await page.getByRole("dialog").getByRole("button", { name: /Revocar/ }).click()
+  const device = person.getByRole("listitem").filter({ has: page.getByRole("button", { name: /Desconectar/ }) }).first()
+  await device.getByRole("button", { name: /Desconectar/ }).click()
+  await page.getByRole("dialog").getByRole("button", { name: /Desconectar/ }).click()
   // El dispositivo revocado deja de ser «conectado» y pasa a «anteriores», plegado bajo la persona.
   const previous = person.locator("summary").filter({ hasText: /^Ver \d+ anterior(es)?$/ })
   await expect(previous).toBeVisible()

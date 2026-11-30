@@ -379,15 +379,16 @@ describe("exportación a Excel (R16)", () => {
     const byDescription = (description: string) => rows.find((row) => row["Descripción"] === description)!
 
     expect(byDescription("Cable de acero")).toMatchObject({
-      Nota: await code(board.n1.noteId), Faena: "Biodiversa", Solicitante: "Alexis Morales", OT: "Sin OT", Urgente: "Sí", "Estado actual": "Aceptada", Cargo: "KA-135", Resolución: "Pendiente", "Llegó a la faena": 0,
+      Nota: await code(board.n1.noteId), Faena: "Biodiversa", Solicitante: "Alexis Morales", OT: "Sin OT", Urgente: "Sí", "Estado actual": "Aceptada", Cargo: "KA-135", Resolución: "Pedido", "Llegó a la faena": 0,
     })
     expect(byDescription("Guantes de cuero")).toMatchObject({ "Estado actual": "En espera", "Motivo de la espera": "Falta cotizar con el proveedor", Cargo: "Taller Biodiversa", "Proveedor sugerido": "Repuestos Tr" })
     expect(byDescription("Filtro de aceite")).toMatchObject({ OT: "OT-TR-1", "Equipo de la nota": "KA-135", "Equipo detenido": "Sí", Solicitante: "Javier Roa", "N° de parte": "FA-1", Cantidad: 2 })
     expect(byDescription("Aceite hidráulico")).toMatchObject({ Unidad: "litro", Cantidad: 20 })
     expect(byDescription("Rodamiento 6205")).toMatchObject({ "Referencia externa": "CHOME-900", Solicitante: "Taller Biodiversa", Cargo: "CR43-51-52", OT: "Sin OT" })
-    expect(byDescription("Burlete de puerta")).toMatchObject({ "Estado actual": "Rechazada", Resolución: "Rechazada", "Motivo de la resolución": "Ya hay en la faena" })
+    // La resolución usa el rótulo de la etapa en pantalla («Rechazado»), no el del estado de la nota («Rechazada»).
+    expect(byDescription("Burlete de puerta")).toMatchObject({ "Estado actual": "Rechazada", Resolución: "Rechazado", "Motivo de la resolución": "Ya hay en la faena" })
     expect(byDescription("Filtro de combustible")).toMatchObject({
-      "Estado actual": "Recibida parcial", Resolución: "En compra", "Artículo del catálogo": "Filtro de combustible", "Llegó a la faena": 1,
+      "Estado actual": "Llegó una parte", Resolución: "En compra", "Artículo del catálogo": "Filtro de combustible", "Llegó a la faena": 1,
       "Solicitud de compra": expect.stringMatching(/^SOL-TR-/), OC: expect.stringMatching(/^OC-TR-/), "Proveedor de la OC": "Repuestos Tr",
     })
   })
@@ -399,7 +400,7 @@ describe("exportación a Excel (R16)", () => {
     const sheet = (await workbookOf(result.buffer)).getWorksheet("Notas de pedido")!
     const rows = rowsOf(sheet)
     const header = (sheet.getRow(1).values as string[]).slice(1)
-    expect(header.slice(-9)).toEqual(["Enviada el", "Aceptada el", "En espera el", "En gestión el", "En compra el", "Recibida parcial el", "Cerrada el", "Rechazada el", "Anulada el"])
+    expect(header.slice(-9)).toEqual(["Enviada el", "Aceptada el", "En espera el", "Por resolver el", "En compra el", "Llegó una parte el", "Cerrada el", "Rechazada el", "Anulada el"])
 
     const cable = rows.find((row) => row["Descripción"] === "Cable de acero")!
     // 27-nov 02:30 UTC = 26-nov 23:30 hora de pared de Chile.
@@ -413,7 +414,7 @@ describe("exportación a Excel (R16)", () => {
     expect(cable["Cerrada el"] ?? "").toBe("")
     const parcial = rows.find((row) => row["Descripción"] === "Filtro de combustible")!
     expect(parcial["En compra el"]).toBeInstanceOf(Date)
-    expect(parcial["Recibida parcial el"]).toBeInstanceOf(Date)
+    expect(parcial["Llegó una parte el"]).toBeInstanceOf(Date)
     expect(board.n5.noteId).toBeTruthy()
   })
 
@@ -431,7 +432,7 @@ describe("exportación a Excel (R16)", () => {
     expect(created.length).toBeGreaterThanOrEqual(6)
     // Sin quien lo hizo (la nota importada), el historial dice «Automático».
     expect(history.find((row) => row.Nota === "NP-TR-IMP")).toMatchObject({ Evento: "Creada", Quién: "Automático" })
-    expect(history.find((row) => row["Estado nuevo"] === "Recibida parcial")).toMatchObject({ "Estado anterior": "En compra", Evento: "Cambio de estado" })
+    expect(history.find((row) => row["Estado nuevo"] === "Llegó una parte")).toMatchObject({ "Estado anterior": "En compra", Evento: "Cambio de estado" })
     // Un renglón por evento: los de cada nota juntos y en orden.
     const withDate = history.filter((row) => row.Fecha instanceof Date)
     expect(withDate).toHaveLength(history.length)

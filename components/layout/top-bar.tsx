@@ -79,7 +79,11 @@ const OWN_SEARCH_PATTERNS = [
   /^\/ti\/activos\/[^/]+$/,
   // Mantención: «Importar» es una carga de archivo y la ficha de un equipo no
   // tiene lista que la shell pueda filtrar. La lista `/mantencion/equipos` lo conserva.
-  /^\/mantencion\/equipos\/[^/]+$/,
+  // «Incorporar desde la flota» SÍ tiene lista (su tabla filtra con `useSafeShellHeader`),
+  // así que queda fuera del patrón y conserva el buscador de la shell (UI-EQ-2).
+  /^\/mantencion\/equipos\/(?!incorporar$)[^/]+$/,
+  // La ficha de un repuesto no tiene lista que la shell pueda filtrar (UI-REP-1).
+  /^\/mantencion\/repuestos\/[^/]+$/,
   // Mantención: `/mantencion/ir?folio=` resuelve un folio y redirige; si no lo encuentra muestra un estado vacío,
   // sin lista que la shell pueda filtrar.
   /^\/mantencion\/ir$/,
@@ -95,6 +99,8 @@ const OWN_SEARCH_PATTERNS = [
   // Las pestañas de la ficha única del vehículo (crítica 2026-11-15): tampoco tienen una lista
   // que la shell pueda filtrar. Mantención y Combustible no lo tenían en sus fichas anteriores.
   /^\/flota\/(?!conductores\/|monitoreo\/|indicadores\/)[^/]+\/(?:flota|mantencion|combustible)$/,
+  // Acceso denegado: la página no tiene lista que la shell pueda filtrar (UI-TRV-18).
+  /^\/forbidden$/,
 ]
 
 /**
@@ -203,8 +209,14 @@ const TopBarInner = React.memo(function TopBarInner({
               {/* El breadcrumb sólo existía en el bloque local del `PageHeader`,
                   que es `lg:sr-only`: las páginas lo construían y en desktop no se
                   dibujaba en ninguna parte (auditoría UI/UX 2026-07-29, A-12). */}
+              {/* La elipsis va por tramo: `truncate` en el contenedor no recortaba con «…» porque la
+                  miga son elementos en línea (UI-TRV-16). Cada enlace y cada tramo se recorta y los
+                  separadores «/» no encogen. Sin tope de ancho fijo: el tope lo pone el ancho de la
+                  columna del título (el 40 % quedó fuera por decisión de revisión). */}
               {header.breadcrumb && (
-                <div className="hidden min-w-0 truncate xl:block">{header.breadcrumb}</div>
+                <div className="hidden min-w-0 xl:block [&_a]:truncate [&_span]:truncate [&_[aria-hidden]]:shrink-0">
+                  {header.breadcrumb}
+                </div>
               )}
               {/* Eco visual del PageHeader, que en `lg` queda `sr-only` pero
                   sigue en el árbol de accesibilidad con su <h1> y su

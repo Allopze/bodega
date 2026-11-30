@@ -3,7 +3,7 @@ import { isSessionRevokedByCredentialChange } from "@/lib/auth/session-revocatio
 import { logger } from "@/lib/logger"
 import { consumeFixedWindowLimit } from "@/lib/services/rate-limit"
 import { isRouteOperational } from "@/lib/services/module-toggles"
-import { authenticateDeviceToken } from "./device-credentials"
+import { authenticateDeviceToken, deviceCredentialRejection } from "./device-credentials"
 import type { MantViewer } from "./access"
 
 /**
@@ -16,7 +16,12 @@ import type { MantViewer } from "./access"
  * desde la base, interruptor del módulo y límite de tasa.
  */
 
-export type SyncAuthFailureCode = "unauthorized" | "forbidden" | "rate_limited" | "error"
+/**
+ * `device_revoked`: jefatura desconectó este teléfono (la app dice «Acceso revocado»). `session_expired`: la credencial
+ * o la sesión de la persona venció y basta entrar de nuevo. `unauthorized`: lo demás (sin credencial, token desconocido,
+ * cuenta inactiva).
+ */
+export type SyncAuthFailureCode = "unauthorized" | "device_revoked" | "session_expired" | "forbidden" | "rate_limited" | "error"
 
 export interface SyncAuthFailure {
   status: 401 | 403 | 429 | 503
@@ -42,7 +47,9 @@ const RATE_LIMIT = { maxAttempts: 600, lockMs: 60_000 } as const
 
 const FAILURES = {
   noToken: { status: 401, code: "unauthorized", message: "Falta la credencial del dispositivo. Entra de nuevo con señal." },
-  badToken: { status: 401, code: "unauthorized", message: "La credencial del dispositivo venció o fue revocada. Entra de nuevo con señal." },
+  badToken: { status: 401, code: "unauthorized", message: "La credencial del dispositivo no es válida. Entra de nuevo con señal." },
+  revoked: { status: 401, code: "device_revoked", message: "Jefatura desconectó este teléfono de la app del mecánico. Habla con jefatura." },
+  expired: { status: 401, code: "session_expired", message: "La sesión venció. Entra de nuevo con señal." },
   inactive: { status: 401, code: "unauthorized", message: "Tu cuenta ya no está activa. Habla con jefatura." },
   noPermission: { status: 403, code: "forbidden", message: "Tu cuenta no tiene permiso para usar la app del mecánico." },
   moduleOff: { status: 503, code: "error", message: "La mantención está inactiva temporalmente. Tus registros siguen guardados en el teléfono." },
@@ -61,13 +68,17 @@ export async function authenticateSyncRequest(request: Request, options: { pathn
   if (!token) return { ok: false, failure: FAILURES.noToken }
 
   const credential = await authenticateDeviceToken(token)
-  if (!credential) return { ok: false, failure: FAILURES.badToken }
+  if (!credential) {
+    const rejection = await deviceCredentialRejection(token)
+    if (rejection === "revoked") return { ok: false, failure: FAILURES.revoked }
+    return { ok: false, failure: rejection === "expired" ? FAILURES.expired : FAILURES.badToken }
+  }
 
   // RBAC SIEMPRE fresco (sin caché de 5 s): revocar el rol corta la sync al instante.
   const rbac = await getUserRbacById(credential.userId, true)
   if (!rbac || !rbac.isActive) return { ok: false, failure: FAILURES.inactive }
   // Restablecer la contraseña corta también la app: una credencial emitida antes deja de valer (AUTH-003, auditoría 2026-11-11).
-  if (isSessionRevokedByCredentialChange(Date.parse(credential.createdAt), rbac.sessionsValidFrom)) return { ok: false, failure: FAILURES.badToken }
+  if (isSessionRevokedByCredentialChange(Date.parse(credential.createdAt), rbac.sessionsValidFrom)) return { ok: false, failure: FAILURES.expired }
   if (!rbac.permissions.includes("mant:app:use")) return { ok: false, failure: FAILURES.noPermission }
 
   if (!(await isRouteOperational(options.pathname))) return { ok: false, failure: FAILURES.moduleOff }

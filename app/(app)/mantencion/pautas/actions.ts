@@ -7,6 +7,7 @@ import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { guardPermission } from "@/lib/auth/can"
 import type { ExportActionResult } from "@/components/ui/export-button"
 import type { MantUnit } from "@/lib/mantencion/types"
+import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import { exportSchedules } from "@/lib/services/mantencion/export-schedules"
 import type { MantActionResult } from "@/lib/services/mantencion/result"
 import { createSchedule, deleteSchedule, parseIntervalList } from "@/lib/services/mantencion/schedules"
@@ -59,7 +60,9 @@ export async function deleteScheduleAction(input: { scheduleId: string }): Promi
   const parsed = z.object({ scheduleId: z.string().trim().min(1).max(64) }).safeParse(input)
   if (!parsed.success) return { ok: false, message: "No se reconoce la pauta." }
   try {
-    const result = await deleteSchedule(actor(guard.session), parsed.data.scheduleId)
+    // Mismo alcance que la asignación (UI-PAU-2): eliminar suelta a los equipos, así que el servicio lo rechaza si alguno es de una faena ajena.
+    const scope = equipmentScope(viewerFromSession(guard.session))
+    const result = await deleteSchedule({ ...actor(guard.session), scope }, parsed.data.scheduleId)
     // No se revalida la ruta de la pauta borrada: el editor abierto mostraría un «no encontrada»
     // antes de que el cliente navegue a la lista.
     if (result.ok) revalidateSchedules()

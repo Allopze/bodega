@@ -3,7 +3,7 @@
 import * as React from "react"
 import { Button } from "@/components/ui/button"
 import type { WorkOrderAvailablePart } from "@/lib/services/mantencion/parts/types"
-import { formatQty } from "@/lib/utils"
+import { quantityWithUnit } from "./parts-notes-format"
 
 /**
  * «Disponibles para esta OT»: los repuestos que llegaron a la faena y quedaron reservados para la orden. Un chip por
@@ -26,7 +26,7 @@ export function AvailablePartChips({ available, left, onAdd }: {
           const remaining = left[part.allocationId] ?? part.remaining
           return (
             <Button key={part.allocationId} type="button" size="sm" variant="secondary" disabled={remaining <= 0} onClick={() => onAdd(part)}>
-              {part.name} · {formatQty(remaining)} disp.
+              {part.name} · {quantityWithUnit(remaining, part.unit)} disp.
             </Button>
           )
         })}

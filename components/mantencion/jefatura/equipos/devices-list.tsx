@@ -85,9 +85,9 @@ export function DevicesList({ groups, canRevoke }: { groups: DevicePersonGroup[]
       <ConfirmDialog
         open={target !== null}
         onOpenChange={(open) => { if (!open) setTarget(null) }}
-        title={target ? `Revocar el acceso de ${target.userName}` : "Revocar acceso"}
-        description={`El dispositivo «${target?.deviceName ?? ""}» dejará de sincronizar y se cerrarán todas las sesiones de ${target?.userName ?? "la persona"}, también en sus otros equipos. Tendrá que volver a entrar con su contraseña. Sus registros sin enviar no se pierden.`}
-        confirmLabel="Revocar acceso"
+        title={target ? `Desconectar a ${target.userName}` : "Desconectar"}
+        description={`Se cerrarán todas sus sesiones, no sólo este teléfono. El dispositivo «${target?.deviceName ?? ""}» dejará de sincronizar y ${target?.userName ?? "la persona"} tendrá que volver a entrar con su contraseña, también en sus otros equipos. Sus registros sin enviar no se pierden.`}
+        confirmLabel="Desconectar"
         variant="destructive"
         loading={op.pending}
         onConfirm={revoke}
@@ -104,6 +104,9 @@ function PersonCard({ group, canRevoke, onRevoke }: { group: DevicePersonGroup; 
         <div className="min-w-0">
           <h2 id={headingId} className="text-h3 break-words text-[var(--color-text)]">{group.userName}</h2>
           <p className="break-all text-xs text-[var(--color-text-muted)]">{group.userEmail}</p>
+          {group.worksiteNames.length > 0 && (
+            <p className="text-xs text-[var(--color-text-muted)]">Faena: {group.worksiteNames.join(", ")}</p>
+          )}
         </div>
         <p className="text-xs text-[var(--color-text-muted)]">
           {group.active.length > 0 ? `${plural(group.active.length, "dispositivo conectado", "dispositivos conectados")}` : "Sin dispositivos conectados"}
@@ -151,8 +154,8 @@ function DeviceRow({ device, userName, canRevoke, onRevoke }: { device: DeviceVi
         </div>
       </div>
       {canRevoke && device.status === "vigente" && (
-        <Button variant="ghost-danger" size="sm" onClick={() => onRevoke(device)} aria-label={`Revocar el acceso de ${userName} en ${device.name}`}>
-          Revocar
+        <Button variant="ghost-danger" size="sm" onClick={() => onRevoke(device)} aria-label={`Desconectar a ${userName} de ${device.name}`}>
+          Desconectar
         </Button>
       )}
     </li>

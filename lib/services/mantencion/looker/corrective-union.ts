@@ -129,7 +129,8 @@ function buildBranches(viewer: MantViewer, filters: LookerFilters, query: Return
     .where(and(
       ne(mantWorkOrders.status, "anulada"),
       isNotNull(mantWorkOrders.workshopEntryAt),
-      or(eq(mantWorkOrders.actionType, "correctiva"), and(isNull(mantWorkOrders.actionType), eq(mantWorkOrders.repair, true))),
+      // Sin tipo, correctiva sólo si es reparación y no mantención: la misma regla que `workOrderActionType` («Hoy» la usa).
+      or(eq(mantWorkOrders.actionType, "correctiva"), and(isNull(mantWorkOrders.actionType), eq(mantWorkOrders.repair, true), eq(mantWorkOrders.maintenance, false))),
       sql`${OT_DATE} >= ${filters.from} AND ${OT_DATE} <= ${filters.to}`,
       workOrderVisibilitySql(workOrderVisibility(viewer)),
       worksiteScopeSqlFor(scope, mantWorkOrders.worksiteId),

@@ -1,12 +1,13 @@
 "use client"
 
 import * as React from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import { PeriodControl, defaultRangePresets, monthRange, shiftDateRange, type DateRange, type PeriodControlPreset } from "@/components/ui/period-control"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { activeDateShortcut, dateFieldHref, dateShortcutHref, DATE_SHORTCUT_DAYS } from "@/lib/services/mantencion/looker/filter-hrefs"
 import type { LookerFilters } from "@/lib/services/mantencion/looker/types"
 import { addMonths } from "@/lib/utils"
+import { useLookerNavigation } from "./use-cross-filter"
 
 /**
  * Accesos rápidos del rango para fechas que miran hacia adelante (la próxima mantención estimada). Los de la última
@@ -27,44 +28,56 @@ function upcomingPresets(today: string): PeriodControlPreset<DateRange>[] {
  * atajos «Próximos N días». Cada gesto es un cambio de URL con `replace` y sin mover el scroll. Los atajos sólo
  * fijan el término —no el inicio— para que las vencidas (cuya fecha estimada ya pasó) sigan dentro; un segundo clic
  * sobre el vigente lo quita. El rango sin un extremo válido llega aquí como `null` y el control pide elegir uno.
+ *
+ * `part` reparte los controles entre la barra y «Más filtros de planificación» (UI-PAN-10): `"shortcuts"` son los
+ * atajos (visibles), `"range"` son la fecha de referencia y el rango (dentro de la hoja). `"all"` los pone juntos.
  */
-export function PlanningDateFilter({ filters, today }: { filters: Pick<LookerFilters, "dateField" | "dateFrom" | "dateTo">; today: string }) {
-  const router = useRouter()
+export function PlanningDateFilter({ filters, today, part = "all" }: {
+  filters: Pick<LookerFilters, "dateField" | "dateFrom" | "dateTo">
+  today: string
+  part?: "all" | "shortcuts" | "range"
+}) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const [pending, startTransition] = React.useTransition()
+  const { navigate } = useLookerNavigation()
   const current = React.useMemo(() => new URLSearchParams(Array.from(searchParams.entries())), [searchParams])
   const upcoming = filters.dateField === "proxima"
   const activeShortcut = upcoming ? activeDateShortcut(current, today) : null
   const hasRange = !!filters.dateFrom && !!filters.dateTo
+  const showRange = part !== "shortcuts"
+  const showShortcuts = part !== "range" && upcoming
 
-  const go = (href: string) => startTransition(() => router.replace(href, { scroll: false }))
+  if (!showRange && !showShortcuts) return null
 
   return (
-    <div className="flex flex-wrap items-end gap-x-4 gap-y-2" data-planning-date-filter="" aria-busy={pending || undefined}>
-      <SegmentedControl
-        variant="segmented"
-        eyebrow="Filtrar por fecha de"
-        ariaLabel="Filtrar por fecha de"
-        items={[
-          { key: "proxima", label: "Próxima mantención (estimada)", active: upcoming, onClick: () => !upcoming && go(dateFieldHref(pathname, current, "proxima")) },
-          { key: "ultima", label: "Última mantención", active: !upcoming, onClick: () => upcoming && go(dateFieldHref(pathname, current, "ultima")) },
-        ]}
-      />
-      <div className="space-y-1">
-        <p className="text-eyebrow pl-0.5 text-[var(--color-text-faint)]">Entre estas fechas</p>
-        <PeriodControl
-          mode="range"
-          from={hasRange ? filters.dateFrom! : ""}
-          to={hasRange ? filters.dateTo! : ""}
-          fromParam="fecha_desde"
-          toParam="fecha_hasta"
-          groupLabel="Rango de fechas"
-          today={today}
-          presets={upcoming ? upcomingPresets(today) : defaultRangePresets(today)}
-        />
-      </div>
-      {upcoming && (
+    <div className="flex flex-wrap items-end gap-x-4 gap-y-2" data-planning-date-filter="">
+      {showRange && (
+        <>
+          <SegmentedControl
+            variant="segmented"
+            eyebrow="Filtrar por fecha de"
+            ariaLabel="Filtrar por fecha de"
+            items={[
+              { key: "proxima", label: "Próxima mantención (estimada)", active: upcoming, onClick: () => !upcoming && navigate(dateFieldHref(pathname, current, "proxima")) },
+              { key: "ultima", label: "Última mantención", active: !upcoming, onClick: () => upcoming && navigate(dateFieldHref(pathname, current, "ultima")) },
+            ]}
+          />
+          <div className="space-y-1">
+            <p className="text-eyebrow pl-0.5 text-[var(--color-text-faint)]">Entre estas fechas</p>
+            <PeriodControl
+              mode="range"
+              from={hasRange ? filters.dateFrom! : ""}
+              to={hasRange ? filters.dateTo! : ""}
+              fromParam="fecha_desde"
+              toParam="fecha_hasta"
+              groupLabel="Rango de fechas"
+              today={today}
+              presets={upcoming ? upcomingPresets(today) : defaultRangePresets(today)}
+            />
+          </div>
+        </>
+      )}
+      {showShortcuts && (
         <SegmentedControl
           eyebrow="Atajos (incluyen las vencidas)"
           ariaLabel="Atajos (incluyen las vencidas)"
@@ -72,7 +85,7 @@ export function PlanningDateFilter({ filters, today }: { filters: Pick<LookerFil
             key: String(days),
             label: `Próximos ${days} días`,
             active: activeShortcut === days,
-            onClick: () => go(dateShortcutHref(pathname, current, today, days)),
+            onClick: () => navigate(dateShortcutHref(pathname, current, today, days)),
           }))}
         />
       )}

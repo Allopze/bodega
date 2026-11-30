@@ -33,7 +33,7 @@ function writeSchedule(sheet: ExcelJS.Worksheet, snapshot: MantScheduleSnapshot,
   const intervalHeaders = snapshot.intervals.map((value) => formatReading(value, snapshot.unit))
   sheet.columns = [
     { header: "Sistema", key: "group", width: 22 },
-    { header: "Actividad", key: "item", width: 46 },
+    { header: "Ítem", key: "item", width: 46 },
     ...intervalHeaders.map((header, index) => ({ header, key: `iv${index}`, width: 14 })),
     { header: "Nota", key: "note", width: 18 },
   ]
@@ -50,7 +50,7 @@ function writeSchedule(sheet: ExcelJS.Worksheet, snapshot: MantScheduleSnapshot,
   sheet.addRow([])
   const title = sheet.addRow(["Reglas por marca"])
   title.font = { bold: true }
-  const header = sheet.addRow(["", "Actividad", ...brands.map((brand) => brand.name)])
+  const header = sheet.addRow(["", "Ítem", ...brands.map((brand) => brand.name)])
   header.font = { bold: true }
   for (const rule of rows) {
     sheet.addRow(["", rule.activity, ...brands.map((brand) => RULE_LABEL[rule.values[brand.id] ?? "A"])])
@@ -89,7 +89,8 @@ export async function exportSchedules(
   let rowCount = 0
   const unpublished: string[] = []
   for (const schedule of wanted) {
-    const live = await loadScheduleEditor(schedule.id)
+    // El exportador no lee equipos: el alcance «all» sólo afecta a los conteos de equipos, que aquí no se usan.
+    const live = await loadScheduleEditor(schedule.id, "all")
     if (!live) continue
     // Invariante: toda pauta viva tiene su snapshot publicado; si faltara, se arma desde el estado vivo.
     const snapshot = await getScheduleSnapshot(schedule.id, live.version) ?? await buildScheduleSnapshot(db, schedule.id, live.version)

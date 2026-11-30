@@ -2,12 +2,14 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, like, lte, or, sql,
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import {
-  mantRecordCorrectives, mantRecordItems, mantRecordObservations, mantRecords, mantWorkshopUpdates, users, worksites,
+  fuelVehicles, mantRecordCorrectives, mantRecordItems, mantRecordObservations, mantRecords, mantWorkOrders, mantWorkshopUpdates, users, worksites,
   type MantEquipmentSnapshot,
 } from "@/db/schema"
 import { escapeLikePattern } from "@/lib/utils"
+import { isOwnRecord } from "@/lib/mantencion/record-review-batch"
 import type { MantExecutorKind, MantRecordKind, MantRecordStatus, MantReview, MantUnit } from "@/lib/mantencion/types"
-import { recordVisibility, recordVisibilitySql, type MantViewer } from "./access"
+import { canActOnRecord, recordVisibility, recordVisibilitySql, type MantViewer, type RecordVisibility } from "./access"
+import { canSeeWorkOrder, workOrderVisibility } from "./work-orders/access"
 import { loadWorkshopCases } from "./records-workshop"
 import type { RecordFilters, RecordListQuery, RecordSortKey } from "./records-filters"
 import { RECORDS_PAGE_SIZE, compactSearchKey } from "./records-filters"
@@ -48,9 +50,24 @@ function searchCondition(text: string): SQL {
   )!
 }
 
+/**
+ * Lo que quien mira puede ACTUAR (observar, revisar, anular): la faena del registro o lo propio. Es `canActOnRecord`
+ * escrito como SQL. Un equipo trasladado se ve en la hoja de vida, pero se actúa desde la faena que lo firmó.
+ */
+function recordActSql(visibility: RecordVisibility): SQL {
+  if (visibility.kind === "all") return sql`true`
+  const parts: SQL[] = []
+  if (visibility.worksiteIds.length) parts.push(inArray(mantRecords.worksiteId, visibility.worksiteIds))
+  if (visibility.ownUserId) {
+    parts.push(eq(mantRecords.registeredBy, visibility.ownUserId), eq(mantRecords.executorUserId, visibility.ownUserId))
+  }
+  return parts.length ? or(...parts)! : sql`false`
+}
+
 /** Predicado común de la lista, los indicadores y la exportación. */
 export function recordsWhere(viewer: MantViewer, filters: RecordFilters): SQL {
-  const conditions: Array<SQL | undefined> = [recordVisibilitySql(recordVisibility(viewer))]
+  const visibility = recordVisibility(viewer)
+  const conditions: Array<SQL | undefined> = [recordVisibilitySql(visibility)]
   if (filters.worksiteId) conditions.push(eq(mantRecords.worksiteId, filters.worksiteId))
   if (filters.kind) conditions.push(eq(mantRecords.kind, filters.kind))
   if (filters.equipment) conditions.push(searchCondition(filters.equipment))
@@ -65,6 +82,8 @@ export function recordsWhere(viewer: MantViewer, filters: RecordFilters): SQL {
   if (filters.review) {
     // Las pestañas de revisión hablan de trabajo por hacer: un registro anulado ya no lo es.
     conditions.push(eq(mantRecords.review, filters.review), eq(mantRecords.status, "vigente"))
+    // «Por revisar» es trabajo de quien mira: un registro de otra faena (equipo trasladado) no entra (UI-REG-7).
+    if (filters.review === "pendiente") conditions.push(recordActSql(visibility))
   }
   if (filters.alert === "salto") conditions.push(eq(mantRecords.readingJumpAlert, true))
   if (filters.alert === "fuera") conditions.push(eq(mantRecords.outOfWorksite, true))
@@ -125,6 +144,13 @@ export interface RecordListRow {
    * lo que ya espera a jefatura. Sin observaciones, es `false`.
    */
   lastObservationAnswered?: boolean
+  /**
+   * Quien mira puede observar, revisar o anular este registro (`canActOnRecord`): es de una de sus faenas o es lo
+   * propio. Lo que es de otra faena se lee, sin acciones (UI-REG-7).
+   */
+  canAct: boolean
+  /** Lo firmó o lo ejecutó quien mira: nadie revisa lo que firmó o ejecutó (`isOwnRecord`, UI-REG-4). */
+  ownRecord: boolean
 }
 
 /** Columnas de orden. Siempre hay un desempate estable para que la paginación no repita ni pierda filas. */
@@ -135,7 +161,8 @@ function orderBy(sort: RecordSortKey, dir: "asc" | "desc"): SQL[] {
     case "folio": return [direction(mantRecords.folio), ...tie]
     case "equipo": return [direction(sql`${mantRecords.equipmentSnapshot}->>'code'`), ...tie]
     case "faena": return [direction(worksites.name), ...tie]
-    case "lectura": return [direction(mantRecords.reading), ...tie]
+    // Km y horas no se comparan entre sí: primero la unidad (siempre igual), después la lectura (UI-REG-22).
+    case "lectura": return [asc(mantRecords.unit), direction(mantRecords.reading), ...tie]
     default: return [direction(mantRecords.workDate), direction(mantRecords.receivedAt), asc(mantRecords.id)]
   }
 }
@@ -151,6 +178,7 @@ export async function listRecords(
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
   const page = Math.min(query.page, totalPages)
   const registrar = alias(users, "registrar")
+  const visibility = recordVisibility(viewer)
 
   const rows = await db
     .select({
@@ -159,6 +187,8 @@ export async function listRecords(
       kind: mantRecords.kind,
       vehicleId: mantRecords.vehicleId,
       equipment: mantRecords.equipmentSnapshot,
+      worksiteId: mantRecords.worksiteId,
+      executorUserId: mantRecords.executorUserId,
       worksiteName: worksites.name,
       reading: mantRecords.reading,
       unit: mantRecords.unit,
@@ -197,35 +227,40 @@ export async function listRecords(
   return {
     total,
     page,
-    rows: rows.map((row): RecordListRow => ({
-      id: row.id,
-      folio: row.folio,
-      kind: row.kind as MantRecordKind,
-      vehicleId: row.vehicleId,
-      equipment: row.equipment,
-      worksiteName: row.worksiteName,
-      reading: row.reading,
-      unit: row.unit as MantUnit,
-      workDate: row.workDate,
-      signedAt: row.signedAt,
-      receivedAt: row.receivedAt,
-      status: row.status as MantRecordStatus,
-      review: row.review as MantReview,
-      intervalValue: row.intervalValue,
-      executorKind: row.executorKind as MantExecutorKind,
-      executorName: row.executorName,
-      registeredById: row.registeredById,
-      registeredByName: row.registeredByName,
-      notDoneCount: row.notDoneCount,
-      alerts: {
-        jump: row.jump,
-        outOfWorksite: row.outOfWorksite,
-        manualSchedule: row.kind === "P" && row.intervalValue !== row.suggestedIntervalValue,
-        duplicate: row.duplicateOf !== null,
-      },
-      workshop: open.has(row.id) ? { daysStopped: open.get(row.id)!.daysStopped, stale: open.get(row.id)!.stale } : null,
-      lastObservationAnswered: row.lastObservationAnswered,
-    })),
+    rows: rows.map((row): RecordListRow => {
+      const actor = { registeredBy: row.registeredById, executorUserId: row.executorUserId }
+      return {
+        id: row.id,
+        folio: row.folio,
+        kind: row.kind as MantRecordKind,
+        vehicleId: row.vehicleId,
+        equipment: row.equipment,
+        worksiteName: row.worksiteName,
+        reading: row.reading,
+        unit: row.unit as MantUnit,
+        workDate: row.workDate,
+        signedAt: row.signedAt,
+        receivedAt: row.receivedAt,
+        status: row.status as MantRecordStatus,
+        review: row.review as MantReview,
+        intervalValue: row.intervalValue,
+        executorKind: row.executorKind as MantExecutorKind,
+        executorName: row.executorName,
+        registeredById: row.registeredById,
+        registeredByName: row.registeredByName,
+        notDoneCount: row.notDoneCount,
+        alerts: {
+          jump: row.jump,
+          outOfWorksite: row.outOfWorksite,
+          manualSchedule: row.kind === "P" && row.intervalValue !== row.suggestedIntervalValue,
+          duplicate: row.duplicateOf !== null,
+        },
+        workshop: open.has(row.id) ? { daysStopped: open.get(row.id)!.daysStopped, stale: open.get(row.id)!.stale } : null,
+        lastObservationAnswered: row.lastObservationAnswered,
+        canAct: canActOnRecord(visibility, { worksiteId: row.worksiteId, ...actor }),
+        ownRecord: isOwnRecord(actor, viewer.userId),
+      }
+    }),
   }
 }
 
@@ -270,6 +305,38 @@ export async function loadRecordNeighbors(viewer: MantViewer, query: RecordListQ
   }
 }
 
+export interface RecordWorkOrderLink {
+  id: string
+  folio: string
+  /** Quien mira puede abrir la OT (su alcance de órdenes, el mismo de la ficha). Si no, sólo se muestra el folio. */
+  canOpen: boolean
+}
+
+/**
+ * La OT a la que el registro da el trabajo, para enlazarla desde el detalle y para llevarla a la corrección.
+ * Con el alcance del registro (`recordVisibilitySql`): `null` si el registro no es de quien mira o no tiene OT.
+ */
+export async function loadRecordWorkOrderLink(viewer: MantViewer, recordId: string): Promise<RecordWorkOrderLink | null> {
+  const [row] = await db
+    .select({
+      id: mantWorkOrders.id,
+      folio: mantWorkOrders.folio,
+      worksiteId: mantWorkOrders.worksiteId,
+      vehicleWorksiteId: fuelVehicles.worksiteId,
+      requestedByUserId: mantWorkOrders.requestedByUserId,
+      assignedToUserId: mantWorkOrders.assignedToUserId,
+      status: mantWorkOrders.status,
+    })
+    .from(mantRecords)
+    .innerJoin(mantWorkOrders, eq(mantWorkOrders.id, mantRecords.workOrderId))
+    .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantWorkOrders.vehicleId))
+    .where(and(eq(mantRecords.id, recordId), recordVisibilitySql(recordVisibility(viewer))))
+    .limit(1)
+  if (!row) return null
+  const canOpen = canSeeWorkOrder(workOrderVisibility(viewer), row)
+  return { id: row.id, folio: row.folio, canOpen }
+}
+
 /**
  * Cuántos registros hay en cada pestaña de revisión, con los demás filtros de la
  * lista aplicados (el de revisión no, porque cada conteo es el suyo). Sólo cuentan
@@ -277,8 +344,13 @@ export async function loadRecordNeighbors(viewer: MantViewer, query: RecordListQ
  */
 export async function loadRecordReviewCounts(viewer: MantViewer, filters: RecordFilters): Promise<Record<MantReview, number>> {
   const where = and(recordsWhere(viewer, { ...filters, review: undefined }), eq(mantRecords.status, "vigente"))
+  const act = recordActSql(recordVisibility(viewer))
   const rows = await db
-    .select({ review: mantRecords.review, total: sql<number>`count(*)::int` })
+    .select({
+      review: mantRecords.review,
+      // «Por revisar» cuenta lo mismo que lista su pestaña: sólo lo que quien mira puede revisar (UI-REG-7).
+      total: sql<number>`(count(*) filter (where ${mantRecords.review} <> 'pendiente' or ${act}))::int`,
+    })
     .from(mantRecords)
     .where(where)
     .groupBy(mantRecords.review)

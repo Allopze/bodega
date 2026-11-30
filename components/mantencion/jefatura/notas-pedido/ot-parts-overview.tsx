@@ -4,7 +4,6 @@ import * as React from "react"
 import Link from "next/link"
 import { releaseAllocationAction } from "@/app/(app)/mantencion/notas-pedido/actions"
 import { MetaBadge } from "@/components/states/state-badge"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -12,7 +11,8 @@ import type { WorkOrderAvailablePart, WorkOrderPartsOverview } from "@/lib/servi
 import { formatQty } from "@/lib/utils"
 import { LineProgress } from "./line-progress"
 import { NoteReasonDialog } from "./note-reason-dialog"
-import { consumptionMeta, NOTE_STATUS_TEXT, parseQty, qtyInputText } from "./parts-notes-format"
+import { consumptionMeta, parseQty, qtyInputText, quantityWithUnit } from "./parts-notes-format"
+import { NotePriorityFlag, NoteStatusBadge } from "./note-status-badge"
 import { isPartsNoteOpen } from "@/lib/mantencion/contracts"
 
 const TEXT_LINK = "font-mono text-sm font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
@@ -40,13 +40,14 @@ function ReleaseButton({ workOrderId, part }: { workOrderId: string; part: WorkO
           label="Motivo"
           submitLabel="Liberar"
           extraValid={parsed > 0 && !tooMuch && !whole}
+          extraError={whole ? "Este repuesto va en unidades enteras." : `Puedes liberar hasta ${quantityWithUnit(part.remaining, part.unit)}.`}
           extra={(
             <Field
               label="Cantidad a liberar"
               htmlFor="np-release-quantity"
               required
-              helper={`Reservado: ${formatQty(part.remaining)}.`}
-              error={tooMuch ? `Puedes liberar hasta ${formatQty(part.remaining)}.` : whole ? "Este repuesto va en unidades enteras." : undefined}
+              helper={`Reservado: ${quantityWithUnit(part.remaining, part.unit)}.`}
+              error={tooMuch ? `Puedes liberar hasta ${quantityWithUnit(part.remaining, part.unit)}.` : whole ? "Este repuesto va en unidades enteras." : undefined}
             >
               <Input id="np-release-quantity" inputMode="decimal" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
             </Field>
@@ -84,14 +85,14 @@ export function OtPartsOverview({ workOrderId, overview, canOpenNotes, canManage
                   {canOpenNotes
                     ? <Link href={`/mantencion/notas-pedido/${note.id}`} className={TEXT_LINK}>{note.code}</Link>
                     : <span className="font-mono text-sm font-semibold">{note.code}</span>}
-                  <span className="text-xs text-[var(--color-text-muted)]">{NOTE_STATUS_TEXT[note.status]}</span>
-                  {note.equipmentStopped && noteWaiting(note) && <Badge variant="signal" size="sm">Equipo detenido</Badge>}
+                  <NoteStatusBadge status={note.status} />
+                  {note.equipmentStopped && noteWaiting(note) && <NotePriorityFlag kind="detenido" />}
                 </div>
                 <ul aria-label={`Líneas de ${note.code}`} className="mt-2 flex flex-col gap-2">
                   {note.lines.map((line) => (
                     <li key={line.id} className="flex flex-col gap-0.5">
                       <span className="text-sm text-[var(--color-text)]">
-                        {line.description} <span className="font-mono text-xs tabular-nums text-[var(--color-text-muted)]">× {formatQty(line.quantity)}</span>
+                        {line.description} <span className="whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-text-muted)]">× {quantityWithUnit(line.quantity, line.unit)}</span>
                       </span>
                       {line.stage === "rechazado"
                         ? <span className="text-xs text-[var(--color-text-muted)]">Rechazado: {line.rejectionReason ?? "sin motivo"}</span>
@@ -111,7 +112,7 @@ export function OtPartsOverview({ workOrderId, overview, canOpenNotes, canManage
             {reserved.map((part) => (
               <li key={part.allocationId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="min-w-0 text-[var(--color-text)]">
-                  <span className="tabular-nums">{formatQty(part.remaining)} × {part.name}</span>
+                  <span className="font-mono tabular-nums whitespace-nowrap">{quantityWithUnit(part.remaining, part.unit)}</span> × {part.name}
                   <span className="block text-xs text-[var(--color-text-muted)]">
                     En {part.worksiteName}{part.partNumber ? ` · N° de parte ${part.partNumber}` : ""}
                   </span>

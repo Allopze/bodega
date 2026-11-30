@@ -277,6 +277,12 @@ describe("pautas, registros y disponibilidad", () => {
     expect(result.totalPrevious).toBe(3)
     expect(result.points.map((point) => point.partial)).toEqual([false, false, true])
   })
+  // UI-PAN-5 (2): «Vencen en 7 días». Sin pauta asignada ningún equipo tiene fecha que estimar: la cifra es cero, no «al día».
+  it("«Vencen en 7 días» no cuenta equipos sin pauta: sin fecha estimada no hay vencimiento que decir", async () => {
+    const state = await loadPautaState(GLOBAL, undefined, TODAY)
+    expect(state.dueIn7Days).toBe(0)
+    expect((await loadPautaState(SCOPED_A, undefined, TODAY)).dueIn7Days).toBe(0)
+  })
 })
 
 describe("ventana de los gráficos de evolución vs período", () => {
@@ -394,5 +400,88 @@ describe("faenas del selector del Panel (PAN-8)", () => {
       await testDb.delete(schema.worksites).where(eq(schema.worksites.id, EXTRA.sinConfig))
       await testDb.delete(schema.worksites).where(eq(schema.worksites.id, EXTRA.inactiva))
     }
+  })
+})
+
+describe("faenas inactivas con historial en el selector (UI-PAN-20)", () => {
+  it("una faena cerrada con historial de mantención se ofrece con su estado; sin historial no", async () => {
+    const now = new Date().toISOString()
+    const closed = "ws-ind-cerrada"
+    await testDb.insert(schema.worksites).values({ id: closed, name: "Pacifico", code: "CERRADA", isActive: false, createdAt: now, updatedAt: now })
+    await insertRecord({ id: "p-cerrada", kind: "C", vehicleId: V.a1, worksiteId: closed, workDate: "2026-10-20" })
+    try {
+      expect(await loadPanelWorksites(GLOBAL)).toContainEqual({ id: closed, name: "Pacifico", isActive: false })
+      // Con alcance limitado, la faena cerrada de otra no se ofrece.
+      expect((await loadPanelWorksites(SCOPED_A)).map((item) => item.id)).toEqual([WS.a])
+    } finally {
+      await testDb.delete(schema.mantRecords).where(eq(schema.mantRecords.id, "p-cerrada"))
+      await testDb.delete(schema.worksites).where(eq(schema.worksites.id, closed))
+    }
+  })
+})
+
+/**
+ * «Vencen en 7 días» con equipos de verdad: lecturas y una pauta de 10.000 km que `loadFleet` lee como en producción.
+ * Hoy es 2026-11-13. La próxima preventiva de cada equipo es 110.000 km (preventiva de 100.000 km + 10.000).
+ *   - KA-D1 vencido: 115.000 km el 12-11 → restante −5.000.
+ *   - KA-D2 vence en 8 días (20-11 = hoy + 7): 109.200 km el 12-11, con 100 km/día → restante 800.
+ *   - KA-D3 vence en 9 días (21-11 = hoy + 8): 109.100 km el 12-11 → restante 900. No cuenta.
+ *   - KA-D4 sin lecturas: no se puede decir cuándo vence. No cuenta.
+ *   - KA-D5 vencido en la faena B: cuenta para quien ve todas, no para quien ve sólo la A.
+ */
+describe("«Vencen en 7 días» con equipos de verdad (UI-PAN-5)", () => {
+  const DUE = { venc: "v-due-venc", seven: "v-due-7", eight: "v-due-8", nolec: "v-due-nolec", vencB: "v-due-venc-b" } as const
+  const vehicle = (id: string, code: string, plate: string, worksiteId: string) => ({ id, code, plate, type: "Camión", equipmentTypeId: "fet-ind", worksiteId, model: "R450", year: 2021, brand: "Scania" })
+  const record = (id: string, kind: "P" | "C", vehicleId: string, worksiteName: string, worksiteId: string, reading: number, workDate: string) => ({
+    id, folio: `MR-${id}`, kind, vehicleId, equipmentSnapshot: snapshot("KA-D", "DDDD-00", worksiteName), worksiteId,
+    reading, unit: "km", workDate, registeredBy: U.mech, executorKind: "yo", executorUserId: U.mech, executorName: "Mecánico de Prueba",
+    signedAt: `${workDate}T15:00:00Z`, receivedAt: `${workDate}T15:00:00Z`, status: "vigente",
+    ...(kind === "P" ? { scheduleVersion: 1, scheduleNameSnapshot: "Camiones due", intervalValue: 10_000, suggestedIntervalValue: 10_000, notes: "Preventiva de prueba" } : {}),
+  })
+
+  beforeAll(async () => {
+    await testDb.insert(schema.mantSchedules).values({ id: "s-due", name: "Camiones due", nameKey: "camiones-due", unit: "km", version: 1 })
+    await testDb.insert(schema.mantScheduleVersions).values({
+      scheduleId: "s-due",
+      version: 1,
+      snapshot: { id: "s-due", name: "Camiones due", unit: "km", version: 1, intervals: [10_000], groups: [], brandRules: [] },
+      summary: "Pauta de 10.000 km de prueba",
+      createdBy: U.mech,
+    })
+    await testDb.insert(schema.fuelVehicles).values([
+      vehicle(DUE.venc, "KA-D1", "DDDD-01", WS.a),
+      vehicle(DUE.seven, "KA-D2", "DDDD-02", WS.a),
+      vehicle(DUE.eight, "KA-D3", "DDDD-03", WS.a),
+      vehicle(DUE.nolec, "KA-D4", "DDDD-04", WS.a),
+      vehicle(DUE.vencB, "KA-D5", "DDDD-05", WS.b),
+    ])
+    await testDb.insert(schema.mantEquipmentProfiles).values(Object.values(DUE).map((vehicleId) => ({ vehicleId, brandId: "b-ind", scheduleId: "s-due" })))
+    await testDb.insert(schema.mantRecords).values([
+      // Preventiva de 100.000 km (fuera de la ventana de 30 días) y dos lecturas de correctivas en la ventana.
+      record("due-p-venc", "P", DUE.venc, "Faena A", WS.a, 100_000, "2026-09-01"),
+      record("due-c1-venc", "C", DUE.venc, "Faena A", WS.a, 106_400, "2026-10-15"),
+      record("due-c2-venc", "C", DUE.venc, "Faena A", WS.a, 115_000, "2026-11-12"),
+      record("due-p-7", "P", DUE.seven, "Faena A", WS.a, 100_000, "2026-09-01"),
+      record("due-c1-7", "C", DUE.seven, "Faena A", WS.a, 106_400, "2026-10-15"),
+      record("due-c2-7", "C", DUE.seven, "Faena A", WS.a, 109_200, "2026-11-12"),
+      record("due-p-8", "P", DUE.eight, "Faena A", WS.a, 100_000, "2026-09-01"),
+      record("due-c1-8", "C", DUE.eight, "Faena A", WS.a, 106_300, "2026-10-15"),
+      record("due-c2-8", "C", DUE.eight, "Faena A", WS.a, 109_100, "2026-11-12"),
+      record("due-p-vencb", "P", DUE.vencB, "Faena B", WS.b, 100_000, "2026-09-01"),
+      record("due-c1-vencb", "C", DUE.vencB, "Faena B", WS.b, 106_400, "2026-10-15"),
+      record("due-c2-vencb", "C", DUE.vencB, "Faena B", WS.b, 115_000, "2026-11-12"),
+    ])
+  })
+
+  it("cuenta la vencida y la que vence en 7 días (20-11), no la de 8 días ni la que no tiene lecturas", async () => {
+    const state = await loadPautaState(SCOPED_A, undefined, TODAY)
+    // Estados que la cifra usa, para que una fixture mal armada falle aquí y no en el número.
+    expect(state.counts).toMatchObject({ vencida: 1, proxima: 2, sin_lecturas: 1 })
+    expect(state.dueIn7Days).toBe(2)
+  })
+
+  it("el alcance de la faena: la vencida de otra faena no cuenta para quien sólo ve la suya", async () => {
+    expect((await loadPautaState(SCOPED_A, undefined, TODAY)).dueIn7Days).toBe(2)
+    expect((await loadPautaState(GLOBAL, undefined, TODAY)).dueIn7Days).toBe(3)
   })
 })

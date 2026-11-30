@@ -21,7 +21,8 @@ export function HistoricalImportPanel() {
   const [stage, setStage] = React.useState<Stage>({ name: "choose" })
   const hydrated = React.useSyncExternalStore(subscribeHydration, clientHydrated, serverNotHydrated)
   const read = useOperation()
-  const commit = useOperation({ feedback: "toast" })
+  // Modo mensaje: un fallo se queda bajo el botón para que la persona lo lea antes de reintentar (UI-HIS-5).
+  const commit = useOperation()
 
   function start(file: File) {
     const body = new FormData(); body.set("file", file)

@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { Fragment } from "react"
+import { vehicleIdentityParts } from "@/components/fleet/vehicle-identity"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { bucketLabel } from "@/lib/indicators/period"
@@ -119,7 +120,7 @@ export function WorkMatrixView({ matrix, params }: { matrix: WorkMatrix; params:
             : "No hay trabajos de equipos identificados entre estas fechas. Amplía el período o quita algún filtro (faena, origen, tipo) para verlos."}
           action={params.period === "todo" ? undefined : (
             <Button asChild variant="secondary">
-              <Link href={historyHref(params, { period: "todo" })} scroll={false}>Ver todo el historial</Link>
+              <Link href={historyHref(params, { period: "todo" })} replace scroll={false}>Ver todo el historial</Link>
             </Button>
           )}
         />
@@ -167,7 +168,7 @@ function WithoutEquipmentNotice({ count, params }: { count: number; params: Hist
     : `${formatNumber(count)} trabajos sin equipo identificado no aparecen aquí; se resuelven en `
   return (
     <p className="text-xs text-[var(--color-text-muted)]">
-      {sentence}“<Link href={historyHref(params, { view: "formularios" })} scroll={false} className="font-medium text-[var(--color-text)] underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-1">Respuestas de formularios</Link>”.
+      {sentence}“<Link href={historyHref(params, { view: "formularios" })} replace scroll={false} className="font-medium text-[var(--color-text)] underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-1">Respuestas de formularios</Link>”.
     </p>
   )
 }
@@ -221,17 +222,20 @@ function MatrixTable({ matrix, params }: { matrix: WorkMatrix; params: HistoryPa
 
 function MatrixRowCells({ row, matrix, params }: { row: MatrixRow; matrix: WorkMatrix; params: HistoryParams }) {
   const equipmentHref = historyHref(params, { view: "historial", vehicleId: row.vehicleId })
+  const rowName = row.code || row.plate ? vehicleIdentityParts({ code: row.code, plate: row.plate, type: row.type }) : { primary: row.label, secondary: null }
   const totalText = `${row.label}, total: ${plural(row.total, "trabajo", "trabajos")}, ${plural(row.correctives, "correctiva", "correctivas")}`
   return (
     <tr>
       <th scope="row" className="sticky left-0 z-10 bg-[var(--color-surface)] pr-3 text-left font-normal text-[var(--color-text)]">
         <Link
           href={equipmentHref}
-          scroll={false}
+          replace scroll={false}
           title={row.label}
-          className="flex h-10 max-w-48 items-center rounded-[var(--radius-sm)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1"
+          className="flex h-10 max-w-48 flex-col justify-center rounded-[var(--radius-sm)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1"
         >
-          <span className="truncate">{row.label}</span>
+          {/* El mismo nombre que `VehicleIdentity` (código en mono, «Tipo · patente» debajo), con la lista como destino. */}
+          <span className="truncate font-mono text-sm font-medium tabular-nums text-[var(--color-text)]">{rowName.primary}</span>
+          {rowName.secondary && <span className="truncate text-xs text-[var(--color-text-muted)]">{rowName.secondary}</span>}
         </Link>
       </th>
       {matrix.months.map((month) => {
@@ -252,7 +256,7 @@ function MatrixRowCells({ row, matrix, params }: { row: MatrixRow; matrix: WorkM
       <td className="p-0">
         <Link
           href={equipmentHref}
-          scroll={false}
+          replace scroll={false}
           aria-label={totalText}
           title={totalText}
           className="flex h-10 flex-col justify-center rounded-[var(--radius-sm)] px-1 hover:ring-1 hover:ring-[var(--color-border-control)] focus-visible:outline-2 focus-visible:outline-offset-1"
@@ -273,7 +277,7 @@ function CountLink({ row, month, cell, params, maxCell }: { row: MatrixRow; mont
   return (
     <Link
       href={href}
-      scroll={false}
+      replace scroll={false}
       aria-label={text}
       title={text}
       data-kind={kind}

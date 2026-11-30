@@ -72,11 +72,14 @@ export function JobsField({ draft, dispatch, workTypes, ready = true, partsAvail
             ))}
           </div>
         </>
+      ) : ready && workTypes.length === 0 ? (
+        // Sin tipos de trabajo cargados, la lista no ofrece nada: se dice por qué, no sólo se calla (UI-APP-17).
+        <p className="hint" style={{ marginTop: 12 }}>No hay tipos de trabajo. Avisa a tu jefatura.</p>
       ) : null}
       <FieldError message={draft.errors.workTypes} />
 
       {draft.jobs.length > 0 ? (
-        <p style={{ margin: "12px 0 0", fontSize: 17, fontWeight: 700 }} aria-live="polite">Total: {formatHours(total)}</p>
+        <p style={{ margin: "12px 0 0", fontSize: 17, fontWeight: 600 }} aria-live="polite">Total: {formatHours(total)}</p>
       ) : null}
       {total > HOURS_WARNING ? <p className="hint">Son más de {HOURS_WARNING} horas en total. Si está bien, sigue.</p> : null}
       <FieldError message={draft.errors.hours} />
@@ -135,11 +138,38 @@ function AvailableChips({ id, jobs, available, onAdd }: { id: string; jobs: read
   )
 }
 
+/**
+ * Una clave por línea de repuesto que sobrevive a quitar otra (UI-OT-23): con la posición como clave, al quitar una línea React
+ * reutiliza el campo de la siguiente y el foco se pierde. Vive sólo en la pantalla; el borrador no cambia de forma.
+ */
+function usePartKeys(count: number) {
+  const [state, setState] = useState(() => ({ ids: Array.from({ length: count }, (_, index) => index), next: count }))
+  let current = state
+  // Un repuesto que llega de bodega o se agrega desde fuera cambia el largo: se ajustan las claves.
+  if (state.ids.length !== count) {
+    const ids = state.ids.slice(0, count)
+    let next = state.next
+    while (ids.length < count) ids.push(next++)
+    current = { ids, next }
+    setState(current)
+  }
+  return {
+    keyAt: (index: number) => current.ids[index] ?? index,
+    drop: (index: number) => setState((previous) => ({ ids: previous.ids.filter((_, position) => position !== index), next: previous.next })),
+  }
+}
+
 function JobCard({ job, name, error, dispatch, onRemove, jobs, available }: {
   job: FlowJob; name: string; error: string | undefined; dispatch: Dispatch<FlowAction>; onRemove: () => void
   jobs: readonly FlowJob[]; available: readonly CatalogPartsAvailable[]
 }) {
   const id = job.workTypeId
+  const partKeys = usePartKeys(job.parts.length)
+  // Quitar una línea suelta su clave antes del cambio, para que la vecina conserve la suya.
+  const dispatchPart: Dispatch<FlowAction> = (action) => {
+    if (action.type === "jobPartRemove") partKeys.drop(action.index)
+    dispatch(action)
+  }
   return (
     <div className="card" role="group" aria-label={`Trabajo ${name}`}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
@@ -161,14 +191,14 @@ function JobCard({ job, name, error, dispatch, onRemove, jobs, available }: {
         <>
           <div className="list" style={{ gap: 6 }}>
             {job.parts.map((part, index) => isStockPart(part) ? (
-              <StockLine key={index} part={part} index={index} workTypeId={id} jobs={jobs} available={available} dispatch={dispatch} />
+              <StockLine key={partKeys.keyAt(index)} part={part} index={index} workTypeId={id} jobs={jobs} available={available} dispatch={dispatchPart} />
             ) : (
-              <div className="rep" key={index}>
+              <div className="rep" key={partKeys.keyAt(index)}>
                 <input className="inp q" aria-label={`Cantidad del repuesto ${index + 1} de ${name}`} inputMode="decimal" value={part.quantity}
                   onChange={(event) => dispatch({ type: "jobPart", workTypeId: id, index, field: "quantity", text: event.target.value })} />
-                <input className="inp" id={`rep-${id}-${index}`} aria-label={`Repuesto ${index + 1} de ${name}`} value={part.description} placeholder="Ej: Filtro de aceite"
+                <input className="inp" id={`rep-${id}-${index}`} aria-label={`Repuesto ${index + 1} de ${name}`} value={part.description} maxLength={300} placeholder="Ej: Filtro de aceite"
                   onChange={(event) => dispatch({ type: "jobPart", workTypeId: id, index, field: "description", text: event.target.value })} />
-                <button type="button" className="ibtn sm" aria-label={`Quitar repuesto ${index + 1} de ${name}`} onClick={() => dispatch({ type: "jobPartRemove", workTypeId: id, index })}><IconClose /></button>
+                <button type="button" className="ibtn sm" aria-label={`Quitar repuesto ${index + 1} de ${name}`} onClick={() => dispatchPart({ type: "jobPartRemove", workTypeId: id, index })}><IconClose /></button>
               </div>
             ))}
           </div>

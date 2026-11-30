@@ -6,9 +6,10 @@ import { plural } from "@/lib/mantencion/format"
 import { discardDraft } from "@/lib/mantencion/client/drafts"
 import { dueRows, equipmentLabel, workshopEntries, type WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
-import { buildRecent, openObservations, refreshOutcomeMessage, rejectedNotes, rejectedRecords, worksiteSummary } from "@/lib/mantencion/client/home-model"
+import { buildRecent, openObservations, refreshOutcomeMessage, rejectedNotes, rejectedRecords, retryingCount, worksiteSummary } from "@/lib/mantencion/client/home-model"
 import { buildOtViews, type OtView } from "@/lib/mantencion/client/ot-model"
 import { discardRejectedNote, queueStats, STALE_PENDING_MS } from "@/lib/mantencion/client/queue"
+import { clockAheadWarning } from "@/lib/mantencion/client/freshness"
 import type { DeviceAccount, QueueRecordItem } from "@/lib/mantencion/client/types"
 import { formatDateTime } from "@/lib/utils"
 import { AccountSheet } from "./account-sheet"
@@ -41,9 +42,13 @@ export interface HomeProps {
   onOtherAccount: () => void
   onForgotPin: (account: DeviceAccount) => void
   onSwitched: (account: DeviceAccount) => void
+  /** `false`: el navegador no dejó guardar sin que el sistema borre los datos (UI-APP-36). `null`: aún no se sabe. */
+  persistent?: boolean | null
+  /** Cuánto va adelantado el reloj del teléfono (UI-APP-28). `null` si no se midió. */
+  clockAheadMs?: number | null
 }
 
-function SignalLine({ online, pending, sending, old }: { online: boolean; pending: number; sending: boolean; old: boolean }) {
+function SignalLine({ online, pending, sending, old, retrying }: { online: boolean; pending: number; sending: boolean; old: boolean; retrying: number }) {
   if (!online) {
     return (
       <div className={old ? "netl warn" : "netl"}>
@@ -57,6 +62,8 @@ function SignalLine({ online, pending, sending, old }: { online: boolean; pendin
     )
   }
   if (sending) return <div className="netl"><IconWifi /><span>Enviando los registros guardados…</span></div>
+  // Con señal, pero la plataforma no contesta: se dice por qué el envío no sale (UI-APP-6).
+  if (retrying > 0) return <div className="netl warn"><IconWifi /><span>Con señal · la plataforma no responde, se reintenta sola</span></div>
   return (
     <div className={old ? "netl warn" : "netl"}>
       <IconWifi />
@@ -65,7 +72,7 @@ function SignalLine({ online, pending, sending, old }: { online: boolean; pendin
   )
 }
 
-export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeedLogin, onOtherAccount, onForgotPin, onSwitched }: HomeProps) {
+export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeedLogin, onOtherAccount, onForgotPin, onSwitched, persistent = null, clockAheadMs = null }: HomeProps) {
   const { account, stored, rows, queue, online, now } = useAppData()
   const { toast, refreshCatalog } = useAppActions()
   const drafts = useDrafts(account.userId)
@@ -84,6 +91,8 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
   const fleetHistory = useFleetHistory()
 
   const stats = queueStats(queue, account.userId, now)
+  const retrying = retryingCount(queue, account.userId)
+  const clockWarning = clockAheadWarning(clockAheadMs)
   const sending = queue.some((item) => item.authorUserId === account.userId && item.status === "sending")
   const old = stats.oldestPendingMs !== null && stats.oldestPendingMs > STALE_PENDING_MS
   const due = useMemo(() => dueRows(rows), [rows])
@@ -144,11 +153,13 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
           </>
         ) : null}
         {/* Los que esperan que entren de nuevo no «se envían solos»: lo dice el aviso de sesión de arriba (APP-20). */}
-        <SignalLine online={online} pending={stats.pending - stats.needsLogin} sending={sending} old={old} />
+        <SignalLine online={online} pending={stats.pending - stats.needsLogin} sending={sending} old={old} retrying={retrying} />
+        {persistent === false ? <p className="hint" style={{ margin: "4px 0 0" }}>Instala la app para que tus registros no se borren.</p> : null}
       </header>
 
       <div className="body">
         <InstallPrompt />
+        {clockWarning ? <Banner><strong>Revisa la hora del teléfono</strong><div>{clockWarning}</div></Banner> : null}
         {stats.needsLogin > 0 ? (
           <Banner action={<button type="button" className="lnk" onClick={onNeedLogin}>Entrar de nuevo</button>}>
             <strong>Tu sesión venció</strong>

@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic"
 export default async function DevicesPage() {
   let session
   try {
-    session = await requirePermission("mant:devices:manage", "/mantencion/equipos")
+    session = await requirePermission("mant:devices:manage", "/mantencion/dispositivos")
   } catch {
     redirect("/forbidden")
   }

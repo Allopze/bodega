@@ -5,9 +5,10 @@ import { Callout } from "@/components/ui/callout"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { LookerExcelButton } from "@/components/mantencion/panel/looker/looker-export-button"
-import { LookerFilterBar } from "@/components/mantencion/panel/looker/filter-bar"
+import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
 import { PanelTabs, PANEL_TABS } from "@/components/mantencion/panel/looker/panel-tabs"
 import { PlanningDateFilter } from "@/components/mantencion/panel/looker/planning-date-filter"
+import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
 import { can, requireAnyPermission } from "@/lib/auth/can"
 import { DEFAULT_RANGE_LABEL } from "@/lib/indicators/period"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
@@ -34,7 +35,8 @@ const PANEL = "/mantencion/panel"
  *
  * Compatibilidad: un enlace guardado con `pestana=camiones|maquinas` (las pestañas «Por kilómetros» y «Por horas»
  * de antes) se redirige a `pestana=correctivo` con su unidad y el resto de los parámetros intactos, así la URL que
- * queda es la canónica (las pestañas, los chips y el botón de exportar ven el valor nuevo).
+ * queda es la canónica (las pestañas, los chips y el botón de exportar ven el valor nuevo). Esa compatibilidad se
+ * retira el 01-03-2027 (UI-PAN-41): hasta entonces sigue aquí (`legacyTabRedirect`, `isLegacyLookerTab`).
  *
  * Gate: `mant:records:view_*`. Las consultas de OT y de registros vuelven a aplicar su propia
  * visibilidad y el alcance por faena: ocultar una pestaña no es autorización.
@@ -88,14 +90,25 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
         </Callout>
       )}
 
-      <div className="mant-looker rounded-[var(--radius-2xl)] bg-[var(--mant-bg)] p-3 md:p-5">
-        <LookerFilterBar filters={context.filters} options={context.options} cross={context.cross} chips={chips}>
-          {tab === "planificacion" ? <PlanningDateFilter filters={context.filters} today={today} /> : null}
-        </LookerFilterBar>
-        {tab === "planificacion" && <PlanificacionTab context={context} viewer={viewer} rawParams={params} />}
-        {tab === "correctivo" && <CorrectivoTab context={context} viewer={viewer} rawParams={params} />}
-        {tab === "preventivo" && <PreventivoTab context={context} viewer={viewer} rawParams={params} />}
-      </div>
+      {/* Sin pozo (UI-PAN-35): la barra y el contenido van sobre el lienzo, como en «Hoy». `.mant-looker` sólo lleva la paleta. */}
+      <LookerNavigationProvider>
+        <div className="mant-looker">
+          <LookerFilterBar
+            filters={context.filters}
+            options={context.options}
+            cross={context.cross}
+            chips={chips}
+            overflow={tab === "planificacion" ? <PlanningDateFilter filters={context.filters} today={today} part="range" /> : undefined}
+          >
+            {tab === "planificacion" ? <PlanningDateFilter filters={context.filters} today={today} part="shortcuts" /> : null}
+          </LookerFilterBar>
+          <LookerRegion>
+            {tab === "planificacion" && <PlanificacionTab context={context} viewer={viewer} rawParams={params} />}
+            {tab === "correctivo" && <CorrectivoTab context={context} viewer={viewer} rawParams={params} />}
+            {tab === "preventivo" && <PreventivoTab context={context} viewer={viewer} rawParams={params} />}
+          </LookerRegion>
+        </div>
+      </LookerNavigationProvider>
     </PageContainer>
   )
 }

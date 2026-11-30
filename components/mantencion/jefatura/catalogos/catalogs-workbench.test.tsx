@@ -42,7 +42,7 @@ afterEach(cleanup)
 describe("CatalogsWorkbench", () => {
   it("muestra las pestañas con su contador, el estado y los usos de cada fila", () => {
     render(<CatalogsWorkbench catalog="brands" rows={ROWS} counts={COUNTS} />)
-    expect(screen.getByRole("heading", { name: "Catálogos de mantención" })).toBeTruthy()
+    expect(screen.getByRole("heading", { name: "Marcas, talleres y tipos" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Nueva marca" })).toBeTruthy()
     expect(screen.getByRole("link", { name: "Marcas · 3" }).getAttribute("aria-current")).toBe("page")
     expect(screen.getByRole("link", { name: "Aceites · 0" })).toBeTruthy()
@@ -107,5 +107,21 @@ describe("CatalogsWorkbench", () => {
     fireEvent.click(tableRow("Antigua").getByRole("button", { name: "Activar «Antigua»" }))
     await waitFor(() => expect(actions.setCatalogEntryActiveAction).toHaveBeenCalledWith({ catalog: "brands", id: "b3", active: true }))
     expect(screen.queryByRole("dialog")).toBeNull()
+  })
+})
+
+describe("renombrar: el texto dice lo que cambia según el catálogo (UI-CAT-1)", () => {
+  it("una marca cambia en las listas y en lo que la enlaza, y ya no promete «todo lo que ya la usa»", () => {
+    render(<CatalogsWorkbench catalog="brands" rows={ROWS} counts={COUNTS} />)
+    fireEvent.click(screen.getAllByRole("button", { name: "Renombrar «Scania»" })[0]!)
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByText(/Cambia en las listas y en lo que enlaza a esta entrada; los documentos ya firmados conservan/)).toBeTruthy()
+    expect(within(dialog).queryByText(/Cambia en todo lo que ya la usa/)).toBeNull()
+  })
+
+  it("un aceite sólo cambia lo que se elija de ahora en adelante", () => {
+    render(<CatalogsWorkbench catalog="oils" rows={[{ id: "o1", name: "15W-40", isActive: true, usage: null, usageText: "" }]} counts={COUNTS} />)
+    fireEvent.click(screen.getAllByRole("button", { name: "Renombrar «15W-40»" })[0]!)
+    expect(within(screen.getByRole("dialog")).getByText(/Sólo cambia lo que se elija de ahora en adelante; los registros ya hechos conservan el nombre anterior\./)).toBeTruthy()
   })
 })

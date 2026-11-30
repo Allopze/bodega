@@ -74,7 +74,7 @@ describe("ot-model: catálogo + cola", () => {
 
     const [blocked] = buildOtViews(WITH({ workOrders: [unmarked] }), [linkedRecord(1)], USER).mine
     expect(blocked?.flags.canFinish).toBe(false)
-    expect(blocked?.finishBlockers).toEqual(["Faltan 2 ítems por marcar con SÍ o NO"])
+    expect(blocked?.finishBlockers).toEqual(["Faltan 2 ítems por marcar con Sí o No"])
   })
 
   it("«terminar» pendiente deja la OT por recibir y ya no permite trabajar", () => {

@@ -19,8 +19,10 @@ import { acceptPartsNote, holdPartsNote, rejectPartsNote, reopenPartsNote, voidP
 import type { ReturnedNoteLine } from "@/lib/services/mantencion/parts-notes/line-release"
 import type { PartsActionResult } from "@/lib/services/mantencion/parts/types"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
+import { REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { formatQty } from "@/lib/utils"
 import type { Permission } from "@/modules/permissions"
+import { isStaleNoteMessage } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-format"
 
 /**
  * Acciones de la bandeja y del detalle de notas de pedido (ADR mantención 0001). Cada una revalida el permiso
@@ -34,8 +36,8 @@ const MANAGE: Permission[] = ["mant:np:manage"]
 /** Reabrir tiene su propio permiso: quien resuelve notas no necesariamente puede reabrirlas. */
 const REOPEN: Permission[] = ["mant:np:reopen"]
 
-/** El mismo largo mínimo del motivo que exige `releaseAllocationTx` y que pide la pantalla. */
-const REASON_MIN = 5
+/** El umbral único del motivo (`REASON_MIN_LENGTH`), el mismo que pide la pantalla (UI-NP-30). */
+const REASON_MIN = REASON_MIN_LENGTH
 const id = z.string().trim().min(1).max(64).regex(/^[\w-]+$/, "Identificador inválido.")
 const reason = z.string().trim().min(REASON_MIN, `Escribe un motivo de al menos ${REASON_MIN} caracteres.`).max(1000)
 const quantity = z.number().positive("La cantidad debe ser mayor que cero.").max(100_000)
@@ -46,11 +48,18 @@ export interface NoteActionState {
   fieldErrors?: Record<string, string[]>
   /** Aceptar envía la nota a compra: la solicitud que salió, para que la pantalla enlace a ella. */
   data?: { requestId: string; requestCode: string; approved: boolean }
+  /** El dato que la pantalla muestra ya no es el vigente (otra persona lo resolvió): la pantalla se refresca (UI-NP-32). */
+  stale?: boolean
 }
 
 function toState(result: PartsActionResult): NoteActionState {
   if (result.ok) return { ok: true, ...(result.message ? { message: result.message } : {}) }
-  return { ok: false, message: result.message, ...(result.field ? { fieldErrors: { [result.field]: [result.message] } } : {}) }
+  return {
+    ok: false,
+    message: result.message,
+    ...(result.field ? { fieldErrors: { [result.field]: [result.message] } } : {}),
+    ...(isStaleNoteMessage(result.message) ? { stale: true } : {}),
+  }
 }
 
 /** Refresca la bandeja, el detalle de la nota, las OT (su sección «Repuestos» y el aviso al cerrar) y el Panel. */
@@ -231,7 +240,9 @@ export async function releaseAllocationAction(input: unknown): Promise<NoteActio
     }))
     const returned = released.returnedLines ?? []
     refreshNotes()
+    // Las líneas que vuelven a pendiente son trabajo nuevo de jefatura: el menú y «Mis pendientes» se enteran al tiro (UI-NP-16).
     for (const noteId of new Set(returned.map((line) => line.noteId))) revalidatePath(`${PATH}/${noteId}`)
+    await Promise.all([...new Set(returned.map((line) => line.noteId))].map((noteId) => revalidateQueueOfNote(noteId)))
     return { ok: true, message: `Liberaste ${formatQty(released.released)} de «${allocation.name}»; pasa a stock libre de ${allocation.worksiteName}.${returnedLinesText(returned)}` }
   } catch (error) {
     return actionErrorResult(error, "No se pudo liberar el repuesto.")

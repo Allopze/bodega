@@ -13,20 +13,20 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { useOperation } from "@/lib/hooks/use-operation"
 import type { PartsNoteDetailLine, PartsNoteStockOption } from "@/lib/services/mantencion/parts/types"
 import { toast } from "@/lib/toast"
-import { formatQty } from "@/lib/utils"
 import { NoteReasonDialog } from "./note-reason-dialog"
-import { parseQty, qtyInputText } from "./parts-notes-format"
+import { isStaleNoteMessage, parseQty, qtyInputText, quantityWithUnit } from "./parts-notes-format"
 
 /**
  * Reservar de la bodega: qué repuesto (el mecánico pide en texto libre, así que jefatura elige entre los que
  * tienen stock libre en la faena del equipo), cuánto hay libre, cuánto reservar y confirmar.
  */
-function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenChange }: {
+function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenChange, returnFocusRef }: {
   noteId: string
   line: PartsNoteDetailLine
   worksiteName: string
   stockOptions: PartsNoteStockOption[]
   onOpenChange: (open: boolean) => void
+  returnFocusRef: React.RefObject<HTMLElement | null>
 }) {
   const router = useRouter()
   const op = useOperation()
@@ -34,7 +34,10 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
   // ser el que pidió (un clic reservaría el equivocado). Jefatura elige siempre.
   const [productId, setProductId] = React.useState(line.productId ?? "")
   const chosen = stockOptions.find((option) => option.productId === productId)
-  const free = productId === line.productId ? (line.freeInWorksite ?? chosen?.free ?? 0) : (chosen?.free ?? 0)
+  const sameProduct = productId === line.productId
+  const free = sameProduct ? (line.freeInWorksite ?? chosen?.free ?? 0) : (chosen?.free ?? 0)
+  // La unidad es la del repuesto elegido: la de la línea sólo vale si es el mismo repuesto que pidió el mecánico.
+  const unit = sameProduct ? line.unit : (chosen?.unit ?? line.unit)
   const max = Math.min(line.quantity, free)
   const [quantity, setQuantity] = React.useState(qtyInputText(max))
   React.useEffect(() => { setQuantity(qtyInputText(max)) }, [max])
@@ -44,10 +47,10 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
   // Reservar menos de lo pedido resuelve sólo esa cantidad: el saldo queda como una línea pendiente nueva (NP4-3).
   const balance = Math.round(line.quantity * 100) - Math.round(parsed * 100)
   const partial = valid && balance > 0
-  const name = (productId === line.productId ? line.productName : chosen?.name) ?? line.description
+  const name = (sameProduct ? line.productName : chosen?.name) ?? line.description
   const options = stockOptions.map((option) => ({
     value: option.productId,
-    label: `${option.name}${option.partNumber ? ` · ${option.partNumber}` : ""} · ${formatQty(option.free)} libres`,
+    label: `${option.name}${option.partNumber ? ` · ${option.partNumber}` : ""} · ${quantityWithUnit(option.free, option.unit)} libres`,
   }))
 
   function submit(event: React.FormEvent) {
@@ -60,17 +63,17 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
         onOpenChange(false)
         router.refresh()
       },
-      (result) => { if (/otra persona|otra sesi[oó]n|ya no/i.test(result.message ?? "")) router.refresh() },
+      (result) => { if (isStaleNoteMessage(result.message)) router.refresh() },
     )
   }
 
   return (
     <Dialog open onOpenChange={(next) => { if (!op.pending) onOpenChange(next) }}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); returnFocusRef.current?.focus() }}>
         <form onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>Reservar de bodega</DialogTitle>
-            <DialogDescription>{name}: queda reservado para esta orden de trabajo y el mecánico lo ve disponible.</DialogDescription>
+            <DialogDescription>{name}: queda reservado para esta orden de trabajo y quien ejecuta la orden lo ve disponible.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">
             {!line.productId && (
@@ -78,7 +81,7 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
                 label="Repuesto de la bodega"
                 htmlFor="np-take-product"
                 required
-                helper={`El mecánico pidió «${line.description}». Elige cuál de los repuestos con stock en ${worksiteName} es.`}
+                helper={`Quien la pidió escribió «${line.description}». Elige cuál de los repuestos con stock en ${worksiteName} es.`}
               >
                 <OptionSelect id="np-take-product" aria-label="Repuesto de la bodega" value={productId} placeholder="Elige el repuesto…" onValueChange={setProductId} options={options} />
               </Field>
@@ -86,7 +89,7 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
             {/* Hasta elegir el repuesto no hay saldo que mostrar: «0 libres» se leía como si no hubiera stock. */}
             {productId && (
               <p role="status" className={free > 0 ? "text-sm font-semibold text-[var(--color-text)]" : "text-sm font-semibold text-[var(--color-warning-ink)]"}>
-                {formatQty(free)} libres en {worksiteName}
+                {`${quantityWithUnit(free, unit)} libres en ${worksiteName}`}
               </p>
             )}
             {productId && free <= 0 && <p className="text-sm text-[var(--color-text-muted)]">No hay stock libre de este repuesto en la faena: cómpralo o espera a que llegue.</p>}
@@ -94,14 +97,14 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
               label="Cantidad a reservar"
               htmlFor="np-take-quantity"
               required
-              helper={`Pediste ${formatQty(line.quantity)}${max < line.quantity && free > 0 ? `; el tope es lo libre (${formatQty(free)}).` : "."}`}
-              error={tooMuch ? `Puedes reservar hasta ${formatQty(max)}.` : undefined}
+              helper={`Pidió ${quantityWithUnit(line.quantity, line.unit)}${max < line.quantity && free > 0 ? `; el tope es lo libre (${quantityWithUnit(free, unit)}).` : "."}`}
+              error={tooMuch ? `Puedes reservar hasta ${quantityWithUnit(max, unit)}.` : undefined}
             >
               <Input id="np-take-quantity" inputMode="decimal" value={quantity} disabled={free <= 0} onChange={(event) => setQuantity(event.target.value)} />
             </Field>
             {partial && (
               <p role="status" className="text-sm text-[var(--color-text)]">
-                Reservas {formatQty(parsed)} de {formatQty(line.quantity)}: el saldo ({formatQty(balance / 100)}) queda como una línea pendiente nueva de esta nota, para comprarlo o rechazarlo.
+                Reservas {quantityWithUnit(parsed, unit)} de {quantityWithUnit(line.quantity, line.unit)}: el saldo ({quantityWithUnit(balance / 100, unit)}) queda como una línea pendiente nueva de esta nota, para comprarlo o rechazarlo.
               </p>
             )}
           </div>
@@ -117,10 +120,11 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
 }
 
 /**
- * Las salidas de una línea pendiente: «Reservar de bodega», «Enviar a compra» (arma y envía la solicitud de esa línea de
- * una vez, como en el lote de la bandeja), «Comprar» (abre la solicitud de repuestos con la nota precargada) y «Rechazar»
- * (con motivo). Quien administra la nota ve todas; quien sólo compra (`mant:np:purchase`), «Comprar». Una nota sin OT no
- * aparta stock: no ofrece «Reservar de bodega». El servidor vuelve a validar permiso, alcance y estado en cada acción.
+ * Las salidas de una línea pendiente: «Reservar de bodega», «Enviar esta línea a compra» (arma y envía la solicitud de esa
+ * línea de una vez, como en el lote de la bandeja), «Armar solicitud…» (abre la solicitud de repuestos con la nota precargada,
+ * para completarla antes de enviar) y «Rechazar esta línea» (con motivo). Quien administra la nota ve todas; quien sólo compra
+ * (`mant:np:purchase`), «Armar solicitud…». Una nota sin OT no aparta stock: no ofrece «Reservar de bodega». El servidor vuelve
+ * a validar permiso, alcance y estado en cada acción.
  */
 export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOptions = [], canManage = true, hasWorkOrder = true }: {
   noteId: string
@@ -130,13 +134,16 @@ export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOpti
   buyHref: string | null
   /** Repuestos con stock libre en la faena del equipo, para elegir cuando la línea vino en texto libre. */
   stockOptions?: PartsNoteStockOption[]
-  /** Resolver la línea (reservar, rechazar). Sin él sólo se ofrece comprar. */
+  /** Resolver la línea (reservar, rechazar). Sin él sólo se ofrece armar la solicitud. */
   canManage?: boolean
   /** La nota tiene OT: sin ella no hay reserva. */
   hasWorkOrder?: boolean
 }) {
   const router = useRouter()
   const [dialog, setDialog] = React.useState<"take" | "reject" | null>(null)
+  // El botón que abrió cada diálogo: al cerrarlo, el foco vuelve ahí (UI-TRV-17).
+  const takeRef = React.useRef<HTMLButtonElement | null>(null)
+  const rejectRef = React.useRef<HTMLButtonElement | null>(null)
   // Sin diálogo de confirmación (enviar a compra no es destructivo): el resultado sale en un aviso y la ficha se refresca.
   const send = useOperation({ feedback: "toast" })
   const canTake = line.productId !== null || stockOptions.length > 0
@@ -152,29 +159,56 @@ export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOpti
         return { ok: res.ok, message: res.message }
       },
       () => router.refresh(),
-      (result) => { if (/otra persona|otra sesi[oó]n|ya no/i.test(result.message ?? "")) router.refresh() },
+      (result) => { if (isStaleNoteMessage(result.message)) router.refresh() },
     )
   }
 
   return (
     <div className="mt-3 flex flex-col gap-2 border-t border-[var(--color-border)] pt-3">
       <div className="flex flex-wrap items-center gap-2">
-        {showTake && <Button type="button" variant="secondary" size="sm" disabled={!canTake} onClick={() => setDialog("take")}>Reservar de bodega</Button>}
-        {canManage && <Button type="button" variant="secondary" size="sm" loading={send.pending} onClick={sendToPurchase}>Enviar a compra</Button>}
-        {buyHref && <Button asChild variant="secondary" size="sm"><Link href={buyHref}>Comprar</Link></Button>}
-        {canManage && <Button type="button" variant="ghost-danger" size="sm" onClick={() => setDialog("reject")}>Rechazar</Button>}
+        {showTake && (
+          <Button
+            ref={takeRef}
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={!canTake}
+            onClick={() => setDialog("take")}
+          >
+            Reservar de bodega
+          </Button>
+        )}
+        {canManage && <Button type="button" variant="secondary" size="sm" loading={send.pending} onClick={sendToPurchase}>Enviar esta línea a compra</Button>}
+        {buyHref && (
+          <Button asChild variant="ghost" size="sm" title="Abre la solicitud con esta línea para completarla antes de enviar">
+            <Link href={buyHref}>Armar solicitud…</Link>
+          </Button>
+        )}
+        {canManage && (
+          <Button ref={rejectRef} type="button" variant="ghost-danger" size="sm" onClick={() => setDialog("reject")}>Rechazar esta línea</Button>
+        )}
       </div>
-      {showTake && !canTake && <p className="text-xs text-[var(--color-text-muted)]">No hay repuestos con stock libre en {worksiteName}: se puede comprar o rechazar.</p>}
-      {dialog === "take" && <TakeFromStockDialog noteId={noteId} line={line} worksiteName={worksiteName} stockOptions={stockOptions} onOpenChange={(open) => { if (!open) setDialog(null) }} />}
+      {showTake && !canTake && <p className="text-xs text-[var(--color-text-muted)]">No hay repuestos con stock libre en {worksiteName}: se puede enviar a compra o rechazar.</p>}
+      {dialog === "take" && (
+        <TakeFromStockDialog
+          noteId={noteId}
+          line={line}
+          worksiteName={worksiteName}
+          stockOptions={stockOptions}
+          onOpenChange={(open) => { if (!open) setDialog(null) }}
+          returnFocusRef={takeRef}
+        />
+      )}
       {dialog === "reject" && (
         <NoteReasonDialog
           onOpenChange={(open) => { if (!open) setDialog(null) }}
-          title="Rechazar la línea"
-          description={`${line.description}: el mecánico verá tu motivo y la línea no se compra ni se reserva de la bodega.`}
+          title="Rechazar esta línea"
+          description={`${line.description}: quien la pidió verá tu motivo y la línea no se compra ni se reserva de la bodega.`}
           submitLabel="Rechazar"
           destructive
           action={(reason) => rejectNoteItemAction({ noteId, itemId: line.id, reason })}
           successMessage="Línea rechazada"
+          returnFocusRef={rejectRef}
         />
       )}
     </div>

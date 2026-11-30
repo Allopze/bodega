@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "next-auth"
 import { readFileSync } from "node:fs"
 import { consumePendingOpen, OPEN_COMMAND_PALETTE_EVENT } from "./command-palette-events"
-import { ShellHeaderProvider, useWorksiteFilterPresence } from "./header-context"
+import { Breadcrumbs } from "@/components/ui/page-header"
+import { ShellHeaderProvider, useShellHeader, useWorksiteFilterPresence } from "./header-context"
 import { TopBar } from "./top-bar"
 
 let pathname = "/dashboard"
@@ -146,6 +147,46 @@ describe("TopBar", () => {
       fireEvent.click(screen.getByRole("button", { name: "Ir a…" }))
       expect(consumePendingOpen()).toBe(true)
       expect(consumePendingOpen()).toBe(false)
+    })
+  })
+
+  describe("migas de la página (UI-TRV-16)", () => {
+    // Fija el encabezado de la shell como lo hace un `PageHeader`.
+    function Page({ breadcrumb }: { breadcrumb: React.ReactNode }) {
+      const { setHeader } = useShellHeader()
+      React.useEffect(() => {
+        setHeader({ title: "Órdenes de trabajo", breadcrumb })
+        return () => setHeader({})
+      }, [breadcrumb, setHeader])
+      return null
+    }
+
+    it("se recortan con elipsis por tramo: el bloque es `min-w-0` y no fija un tope de ancho", () => {
+      const migas = (
+        <Breadcrumbs items={[
+          { label: "Control operacional" },
+          { label: "Mantención" },
+          { label: "Órdenes de trabajo con un nombre muy largo para la barra superior" },
+        ]} />
+      )
+      render(
+        <ShellHeaderProvider>
+          <TopBar session={makeSession()} onMenuToggle={vi.fn()} />
+          <Page breadcrumb={migas} />
+        </ShellHeaderProvider>,
+      )
+      const nav = screen.getByRole("navigation", { name: "Navegación estructural" })
+      const bloque = nav.parentElement!
+      expect(bloque).toHaveClass("min-w-0")
+      // Sin tope fijo ni `shrink-0`: con ellos el bloque no encogería y la elipsis nunca se dibujaría.
+      expect(bloque).not.toHaveClass("max-w-[40%]")
+      expect(bloque).not.toHaveClass("shrink-0")
+      // Cada tramo (enlace o texto) trae su recorte; el «/» separador no encoge.
+      expect(bloque.className).toContain("[&_span]:truncate")
+      expect(bloque.className).toContain("[&_a]:truncate")
+      expect(bloque.className).toContain("[&_[aria-hidden]]:shrink-0")
+      // El contenedor ya no recorta por sí solo: con hijos en línea esa elipsis no se dibujaba.
+      expect(bloque).not.toHaveClass("truncate")
     })
   })
 

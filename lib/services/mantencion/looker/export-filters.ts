@@ -21,7 +21,8 @@ export const EXPORT_TAB_LABEL: Record<ExportTab, string> = {
 /** «Correctivo», «Planificación»: el nombre de la pestaña, para el título del libro y el nombre del archivo. */
 export const EXPORT_TAB_SHORT: Record<ExportTab, string> = EXPORT_TAB_LABEL
 
-export const UNIT_LABEL = { km: "Por kilómetros", h: "Por horas" } as const
+/** Los mismos rótulos que el control de unidad de la pantalla (`UNIT_OPTIONS`, UI-TRV-11). */
+export const UNIT_LABEL = { km: "Kilómetros", h: "Horas" } as const
 
 const dates = (from: string, to: string) => `${formatDate(from)} al ${formatDate(to)}`
 
@@ -49,11 +50,13 @@ export function filtersSheet({ tab, context, notes }: { tab: ExportTab; context:
   // Planificación es el estado de hoy: no tiene período (PAN4-6), pero sí su filtro por fechas y por estado.
   if (tab !== "planificacion") rows.push(["Período", periodText(filters)])
 
-  // Las opciones traen sólo las faenas y los equipos ACTIVOS del alcance, y las consultas de datos no miran la actividad: un
-  // id que no está entre ellas puede ser ajeno (sin filas) o estar inactivo (con filas). No se sabe cuál, así que no se afirma
-  // «sin datos» ni «fuera de tu alcance» a secas, y no se resuelve ni se repite el nombre (ni el id) de una faena que no está
-  // entre las opciones.
-  const known = filters.worksiteIds.flatMap((id) => options.worksites.find((site) => site.id === id)?.name ?? [])
+  // Las opciones traen las faenas del alcance: las activas y las inactivas con historial (éstas rotuladas «(inactiva)», como en
+  // la pantalla, UI-PAN-20). Un id que no está entre ellas puede ser ajeno (sin filas) o inactivo sin historial: no se sabe
+  // cuál, así que no se afirma «sin datos» ni «fuera de tu alcance» a secas, y no se resuelve ni se repite su nombre (ni el id).
+  const known = filters.worksiteIds.flatMap((id) => {
+    const site = options.worksites.find((option) => option.id === id)
+    return site ? `${site.name}${site.isActive === false ? " (inactiva)" : ""}` : []
+  })
   rows.push(["Faenas", filters.worksiteIds.length === 0
     ? "Todas las faenas de tu alcance"
     : namedOrCounted(known, filters.worksiteIds.length - known.length, { one: "faena", many: "faenas", inactive: "inactiva" })])

@@ -21,6 +21,16 @@ export function isReviewableRecord(row: { status: string; review: string }): boo
   return row.status !== "anulado" && row.review !== "revisado"
 }
 
+/**
+ * ¿Se puede ELEGIR en la lista para marcar como revisado? Además de admitir revisión, quien mira tiene que poder
+ * actuar sobre el registro (su faena o lo propio, `canAct`: un equipo trasladado no se revisa desde la faena de
+ * origen, UI-REG-7) y el registro no puede ser suyo (`ownRecord`: nadie revisa lo que firmó o ejecutó, UI-REG-4).
+ * La lista lo calcula en el servidor; el lote y el servidor vuelven a exigirlo.
+ */
+export function isSelectableForReview(row: { status: string; review: string; canAct: boolean; ownRecord: boolean }): boolean {
+  return isReviewableRecord(row) && row.canAct && !row.ownRecord
+}
+
 export interface RecordSelection {
   /** Los elegidos que siguen estando en la página y admiten revisión, en el orden de la lista. */
   ids: string[]

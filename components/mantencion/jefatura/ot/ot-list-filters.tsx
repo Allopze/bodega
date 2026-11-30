@@ -1,9 +1,9 @@
 "use client"
 
-import { DatePicker } from "@/components/ui/date-picker"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
+import { PeriodControl } from "@/components/ui/period-control"
 import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import type { WorkOrderFilterOptions } from "@/lib/services/mantencion/work-orders/query"
@@ -19,7 +19,7 @@ export interface OtFilterEquipment {
 
 /**
  * Filtros de la lista de OT (A2): cinco primarios —búsqueda, faena, mecánico,
- * pedida desde y pedida hasta (la fecha de la orden)— con una pastilla removible por cada filtro activo (también
+ * pedida (el período de la fecha de la orden, UI-OT-33)— con una pastilla removible por cada filtro activo (también
  * «Equipo» y «Repuestos: pendientes», que no tienen control propio). El estado NO
  * está aquí: son las pestañas sobre la tabla (A5). Todo vive en la URL
  * (`router.replace`, sin mover el scroll) y la búsqueda es del servidor, por eso
@@ -30,7 +30,17 @@ export interface OtFilterEquipment {
  * campos con lupa no dejaban claro cuál usar. `?equipo=<id>` sigue siendo válido
  * (la ficha del equipo enlaza así a sus órdenes) y se ve como pastilla removible.
  */
-export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORKSITES_LABEL }: { options: WorkOrderFilterOptions; equipment: OtFilterEquipment[]; /** Rótulo de «todas» del selector de faena según el alcance (`allWorksitesLabel`); sin él, el global. */ allWorksitesLabel?: string }) {
+export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORKSITES_LABEL, openTab = false }: {
+  options: WorkOrderFilterOptions
+  equipment: OtFilterEquipment[]
+  /** Rótulo de «todas» del selector de faena según el alcance (`allWorksitesLabel`); sin él, el global. */
+  allWorksitesLabel?: string
+  /**
+   * La lista muestra «todas las abiertas» (`?estado=abiertas`, que ya no es una pestaña): un chip removible lo dice
+   * y quitarlo vuelve a la lista por estado (UI-OT-17).
+   */
+  openTab?: boolean
+}) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters({ pageKey: "pagina" })
   const showWorksite = options.worksites.length > 1
 
@@ -51,12 +61,16 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
   const add = (key: string, label: string, value: string, displayValue: string | undefined) => {
     if (value) chips.push({ key, label, value, displayValue: displayValue ?? value })
   }
+  if (openTab) chips.push({ key: "estado", label: "Estado", value: "abiertas", displayValue: "todas las abiertas" })
   add("faena", "Faena", worksiteId, options.worksites.find((item) => item.id === worksiteId)?.name)
   add("equipo", "Equipo", vehicleId, equipment.find((item) => item.id === vehicleId)?.label)
   add("mecanico", "Mecánico", mechanicId, options.mechanics.find((item) => item.id === mechanicId)?.name)
   // `desde`/`hasta` filtran por la fecha de la orden, no por el ingreso ni el cierre: el rótulo lo dice (OTN-16).
-  add("desde", "Pedida desde", from, from ? formatDate(from) : undefined)
-  add("hasta", "Pedida hasta", to, to ? formatDate(to) : undefined)
+  // UI-OT-33: el período es un `PeriodControl` de rango y se resume en una sola pastilla, «Pedida entre … y …».
+  if (from || to) {
+    const range = from && to ? `entre ${formatDate(from)} y ${formatDate(to)}` : from ? `desde ${formatDate(from)}` : `hasta ${formatDate(to)}`
+    chips.push({ key: "pedida", label: "Pedida", value: `${from}|${to}`, displayValue: range })
+  }
   // El día de cierre llega por el enlace del Panel y no tiene control (A2): un solo chip para el rango, que quita los dos.
   if (closedFrom || closedTo) {
     const range = closedFrom && closedTo ? `entre ${formatDate(closedFrom)} y ${formatDate(closedTo)}` : closedFrom ? `desde ${formatDate(closedFrom)}` : `hasta ${formatDate(closedTo)}`
@@ -69,8 +83,16 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
   return (
     <FilterToolbar
       activeChips={chips}
-      onRemoveChip={(key) => (key === "cerrada" ? setFilters({ cerradaDesde: null, cerradaHasta: null }) : setFilter(key, null))}
-      onClearAll={() => setFilters(Object.fromEntries(OT_FILTER_PARAMS.map((key) => [key, null])))}
+      onRemoveChip={(key) => {
+        if (key === "cerrada") return setFilters({ cerradaDesde: null, cerradaHasta: null })
+        if (key === "pedida") return setFilters({ desde: null, hasta: null })
+        // Quitar «todas las abiertas» vuelve a la lista por estado: el parámetro sin valor hace que la página elija la pestaña.
+        if (key === "estado") return setFilter("estado", null)
+        return setFilter(key, null)
+      }}
+      // «Limpiar filtros» quita también «todas las abiertas» (`estado`), pero sólo ese: en las demás pestañas la limpieza
+      // no cambia de pestaña (regla A5).
+      onClearAll={() => setFilters({ ...Object.fromEntries(OT_FILTER_PARAMS.map((key) => [key, null])), ...(openTab ? { estado: null } : {}) })}
     >
       <FilterSearchInput
         param="q"
@@ -83,14 +105,8 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
         <OptionSelect aria-label="Filtrar por faena" className={BAR_SELECT_CLASS} emptyLabel={allWorksitesLabel} options={worksiteOptions} value={worksiteId} onValueChange={(v) => setFilter("faena", v)} />
       )}
       <OptionSelect aria-label="Filtrar por mecánico" className={BAR_SELECT_CLASS} emptyLabel="Todos los mecánicos" options={mechanicOptions} value={mechanicId} onValueChange={(v) => setFilter("mecanico", v)} />
-      <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
-        <div className="min-w-0 sm:w-36">
-          <DatePicker ariaLabel="Pedida desde" placeholder="Pedida desde" value={from} max={to || undefined} onChange={(iso) => setFilter("desde", iso)} />
-        </div>
-        <div className="min-w-0 sm:w-36">
-          <DatePicker ariaLabel="Pedida hasta" placeholder="Pedida hasta" value={to} min={from || undefined} onChange={(iso) => setFilter("hasta", iso)} />
-        </div>
-      </div>
+      {/* UI-OT-33: la fecha de la orden se elige con el control de período (regla A6), no con dos calendarios sueltos. */}
+      <PeriodControl mode="range" from={from} to={to} groupLabel="Pedida" />
     </FilterToolbar>
   )
 }

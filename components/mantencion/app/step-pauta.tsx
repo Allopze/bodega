@@ -92,7 +92,7 @@ export function StepPauta({ draft, dispatch }: { draft: FlowDraft; dispatch: Dis
                       {value === "NR" ? (
                         <div className="mot">
                           <label className="lbl lbl-sm" htmlFor={reasonId}>¿Por qué no se realizó?</label>
-                          <input id={reasonId} className="inp" value={draft.reasons[item.key] ?? ""} placeholder="O escribe el motivo" onChange={(event) => dispatch({ type: "reason", key: item.key, text: event.target.value })} />
+                          <input id={reasonId} className="inp" value={draft.reasons[item.key] ?? ""} maxLength={300} placeholder="O escribe el motivo" onChange={(event) => dispatch({ type: "reason", key: item.key, text: event.target.value })} />
                           <div className="chips motq" role="group" aria-label={`Motivos rápidos para ${item.name}`}>
                             {REASON_SHORTCUTS.map((reason) => (
                               <button key={reason} type="button" className="chip xs" aria-pressed={(draft.reasons[item.key] ?? "") === reason} onClick={() => dispatch({ type: "reason", key: item.key, text: reason })}>{reason}</button>

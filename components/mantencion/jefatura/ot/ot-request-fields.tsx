@@ -175,7 +175,7 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
       >
         <OptionSelect
           id="ot-tipo-accion"
-          emptyLabel={actionTypeRequired ? undefined : "Sin definir"}
+          emptyLabel={actionTypeRequired ? undefined : "Sin clasificar"}
           placeholder="Elige el tipo de acción"
           options={ACTION_TYPES.map((type) => ({ value: type, label: ACTION_TYPE_LABELS[type] }))}
           value={values.actionType}

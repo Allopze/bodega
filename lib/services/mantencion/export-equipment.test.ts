@@ -41,4 +41,24 @@ describe("Excel de equipos: origen de la última preventiva", () => {
     expect([2, 3, 4].map((r) => sheet.getRow(r).getCell(origin).value)).toEqual(["Declarada, anterior a la plataforma", "Firmada", ""])
     expect([2, 3, 4].map((r) => sheet.getRow(r).getCell(support).value)).toEqual(["OT-1234", "MANT-BIO-0012", ""])
   })
+
+  it("en horas las lecturas llevan decimales y en kilómetros siguen enteras; la columna se llama «Estado de mantención» (UI-EQ-11, UI-EQ-12)", async () => {
+    const withReading = (code: string, unit: string) => ({
+      ...fleetRow(code, null), unit,
+      status: { state: "al_dia", currentReading: { value: 5400.5, date: "2026-09-01" }, nextReading: null, remaining: null, nextIntervalValue: null, lastPreventive: null },
+    })
+    loadFleet.mockResolvedValue([withReading("KA-1", "km"), withReading("CR-1", "h")])
+    const { base64 } = await exportEquipment(SESSION, { vehicleIds: ["v-KA-1", "v-CR-1"], includeRetired: false, filters: {} })
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(Buffer.from(base64, "base64") as never)
+    const sheet = workbook.getWorksheet("Equipos")!
+    const headers = (sheet.getRow(1).values as unknown[]).slice(1)
+    const codeColumn = headers.indexOf("Código") + 1
+    const readingColumn = headers.indexOf("Lectura actual") + 1
+    expect(headers).toContain("Estado de mantención")
+    expect(headers).not.toContain("Estado")
+    const rowOf = (code: string) => [2, 3].find((r) => sheet.getRow(r).getCell(codeColumn).value === code)!
+    expect(sheet.getRow(rowOf("CR-1")).getCell(readingColumn).numFmt).toBe("#,##0.0")
+    expect(sheet.getRow(rowOf("KA-1")).getCell(readingColumn).numFmt).not.toBe("#,##0.0")
+  })
 })

@@ -26,10 +26,19 @@ describe("lista de pautas", () => {
     expect(within(within(table).getByRole("row", { name: /Excavadoras/ })).getByText("Con reglas")).toBeTruthy()
   })
 
-  it("una pauta sin actividades se marca como incompleta", () => {
+  it("una pauta sin ítems se marca como incompleta", () => {
     render(<SchedulesTable rows={[row({ itemCount: 0 }), row({ id: "s2", name: "Excavadoras" })]} />)
     const table = screen.getByRole("table")
-    expect(within(within(table).getByRole("row", { name: /Camiones y tractos/ })).getByText("Sin actividades")).toBeTruthy()
-    expect(within(within(table).getByRole("row", { name: /Excavadoras/ })).queryByText("Sin actividades")).toBeNull()
+    expect(within(within(table).getByRole("row", { name: /Camiones y tractos/ })).getByText("Sin ítems")).toBeTruthy()
+    expect(within(within(table).getByRole("row", { name: /Excavadoras/ })).queryByText("Sin ítems")).toBeNull()
+  })
+
+  it("cada intervalo lleva su unidad y la tabla no repite una columna «Unidad» (UI-PAU-7)", () => {
+    render(<SchedulesTable rows={[row(), row({ id: "s2", name: "Excavadoras", unit: "h", intervals: [250, 500] })]} />)
+    const table = screen.getByRole("table")
+    expect(within(table).queryByRole("columnheader", { name: "Unidad" })).toBeNull()
+    expect(within(table).getByRole("columnheader", { name: "Ítems" })).toBeTruthy()
+    expect(within(table).getByRole("row", { name: /Camiones y tractos/ }).textContent).toContain("10.000 km · 20.000 km")
+    expect(within(table).getByRole("row", { name: /Excavadoras/ }).textContent).toContain("250 h · 500 h")
   })
 })

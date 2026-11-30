@@ -73,7 +73,13 @@ interface QueueBase {
   lastError: string | null
   createdAt: string
   updatedAt: string
+  /** Hora del ENVÍO en el teléfono (reloj del teléfono). `pruneSent` la usa: no se mezcla con la del servidor. */
   sentAt: string | null
+  /**
+   * Hora de RECEPCIÓN del servidor, si la respuesta la trae (UI-APP-13). Se compara con el catálogo, que también la arma el
+   * servidor; así un teléfono adelantado o atrasado no cambia qué cuenta como enviado. Sin ella vale `sentAt`.
+   */
+  receivedAt?: string | null
 }
 
 export interface RecordSummary {

@@ -1,4 +1,6 @@
+import type { ReactNode } from "react"
 import { BulletBar } from "@/components/charts/bullet-bar"
+import { vehicleIdentityParts } from "@/components/fleet/vehicle-identity"
 import { NEXT_THRESHOLD } from "@/lib/mantencion/status"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { equipmentAction } from "@/lib/services/mantencion/looker/filter-hrefs"
@@ -26,48 +28,75 @@ export function RemainingBars({
   unit,
   selectedId,
   emptyMessage,
+  emptyAction,
+  limit,
+  viewAllHref,
 }: {
   rows: readonly PlanningRow[]
   unit: MantUnit
   selectedId: string | null
   emptyMessage: string
+  /** Acción del estado vacío (UI-PAN-31). */
+  emptyAction?: ReactNode
+  /** Los N más críticos (lo que falta más bajo primero); el resto va a la tabla (UI-PAN-44). */
+  limit?: number
+  /** Enlace «Ver todos» a la tabla completa, cuando `limit` deja filas fuera. */
+  viewAllHref?: string
 }) {
-  const shown = remainingBarRows(rows)
-  if (shown.length === 0) {
-    return <p className="px-1 py-3 text-sm text-[var(--color-text-muted)]">{emptyMessage}</p>
+  const all = remainingBarRows(rows)
+  if (all.length === 0) {
+    return (
+      <div className="flex flex-col items-start gap-2 px-1 py-3">
+        <p className="text-sm text-[var(--color-text-muted)]">{emptyMessage}</p>
+        {emptyAction}
+      </div>
+    )
   }
+  const shown = limit ? all.slice(0, limit) : all
   return (
+    <div className="flex flex-col gap-1">
     <div role="group" aria-label="Faltantes para la próxima mantención por equipo" className="flex max-h-[32rem] flex-col gap-0.5 overflow-y-auto pr-1">
-      {shown.map((row) => {
-        const base = row.base!
-        const remaining = row.remaining!
-        const tone = remainingTone(row)
-        const text = remainingText(remaining, unit)!
-        const estimate = estimateLine(row)
-        const name = row.plate || row.code
-        const active = selectedId === row.vehicleId
-        return (
-          <FilterToggle
-            key={row.vehicleId}
-            action={equipmentAction(row.vehicleId, active)}
-            aria-label={`${name}: ${text}. ${estimate.title ? "Sin fecha estimada" : `Fecha estimada ${estimate.text}`}`}
-            title={`${row.label}${row.worksiteName ? ` · ${row.worksiteName}` : ""}`}
-            className={cn("min-h-11 w-full flex-col items-stretch gap-0 px-1 py-1.5 sm:min-h-8", selectedId && !active && "opacity-40")}
-          >
-            <BulletBar
-              compact
-              label={name}
-              value={base - remaining}
-              max={base}
-              valueText={text}
-              tone={BULLET_TONE[tone]}
-              markers={[{ value: base * (1 - NEXT_THRESHOLD), label: `${Math.round((1 - NEXT_THRESHOLD) * 100)} % del intervalo` }]}
-              note={estimate.text}
-              noteTitle={estimate.title}
-            />
-          </FilterToggle>
-        )
-      })}
+        {shown.map((row) => {
+          const base = row.base!
+          const remaining = row.remaining!
+          const tone = remainingTone(row)
+          const text = remainingText(remaining, unit)!
+          const estimate = estimateLine(row)
+          const name = vehicleIdentityParts({ code: row.code, plate: row.plate }).primary
+          const active = selectedId === row.vehicleId
+          return (
+            <FilterToggle
+              key={row.vehicleId}
+              action={equipmentAction(row.vehicleId, active)}
+              aria-label={`${name}: ${text}. ${estimate.title ? "Sin fecha estimada" : `Fecha estimada ${estimate.text}`}`}
+              title={`${row.label}${row.worksiteName ? ` · ${row.worksiteName}` : ""}`}
+              className={cn("min-h-11 w-full flex-col items-stretch gap-0 px-1 py-1.5 sm:min-h-8", selectedId && !active && "opacity-40")}
+            >
+              <BulletBar
+                compact
+                label={name}
+                value={base - remaining}
+                max={base}
+                valueText={text}
+                tone={BULLET_TONE[tone]}
+                markers={[{ value: base * (1 - NEXT_THRESHOLD), label: `${Math.round((1 - NEXT_THRESHOLD) * 100)} % del intervalo` }]}
+                note={estimate.text}
+                noteTitle={estimate.title}
+              />
+            </FilterToggle>
+          )
+        })}
+    </div>
+    {limit && all.length > limit && (
+      <p className="flex flex-wrap items-baseline gap-x-2 px-1 text-2xs text-[var(--color-text-subtle)]">
+        <span>{limit} de {all.length}; ordena por lo que falta.</span>
+        {viewAllHref && (
+          <a href={viewAllHref} className="font-semibold text-[var(--color-primary-ink)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
+            Ver todos
+          </a>
+        )}
+      </p>
+    )}
     </div>
   )
 }

@@ -11,7 +11,7 @@ const MONTHS = ["2026-09", "2026-10", "2026-11"]
 const CAPTION = "Trabajos por equipo y mes"
 const [SEP, OCT, NOV] = MONTHS.map((month) => bucketLabel(month, "month"))
 
-type Source = Pick<MaintenanceHistoryRow, "vehicleId" | "equipmentLabel" | "worksiteName" | "date" | "actionType">
+type Source = Pick<MaintenanceHistoryRow, "vehicleId" | "equipmentLabel" | "worksiteName" | "date" | "actionType"> & Partial<Pick<MaintenanceHistoryRow, "vehicleCode" | "vehiclePlate" | "vehicleType">>
 
 function work(overrides: Partial<Source>): Source {
   return { vehicleId: "veh-1", equipmentLabel: "KA-79", worksiteName: "Santa Fe", date: "2026-09-02", actionType: "preventiva", ...overrides }
@@ -60,6 +60,12 @@ describe("WorkMatrixView — la matriz equipos × meses", () => {
     const groupRows = [...container.querySelectorAll("tbody tr")].filter((tr) => tr.querySelector("td") === null)
     expect(groupRows.map((tr) => tr.textContent)).toEqual(["Santa Fe", "Sin faena"])
     expect([...container.querySelectorAll('th[scope="row"]')].map((th) => th.textContent)).toEqual(["KA-79", "KA-12", "TO-37"])
+  })
+
+  it("el equipo se nombra como `VehicleIdentity`: código primero y «Tipo · patente» debajo (UI-TRV-2)", () => {
+    renderMatrix([work({ vehicleCode: "KA-79", vehiclePlate: "ABCD12", vehicleType: "Camión", date: "2026-09-02" })])
+    expect(screen.getByText("KA-79")).toBeDefined()
+    expect(screen.getByText("Camión · ABCD12")).toBeDefined()
   })
 
   it("cada celda con trabajo enlaza al equipo y al mes, con el período de ese mes", () => {

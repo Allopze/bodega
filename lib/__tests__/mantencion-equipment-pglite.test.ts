@@ -8,7 +8,7 @@ import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import { setVehicleWorksiteForTest } from "@/lib/testing/fleet-stays"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
-import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
+import { todayInChile } from "@/lib/utils"
 
 /*
  * Equipos de mantención (§10) contra Postgres de verdad: alta, incorporación de
@@ -39,7 +39,7 @@ const { loadEquipmentCurrent } = await import("@/lib/services/mantencion/equipme
 const { previewEquipmentImport, commitEquipmentImport, buildEquipmentTemplate, similarName } = await import("@/lib/services/mantencion/equipment-import")
 
 const actor = { userId: "u-jefe-eq", email: "jefe@example.test" }
-// Quien además puede trasladar equipos: incorporar un equipo de la flota a OTRA faena cambia su faena (FLO-1).
+// Quien además tiene «flota:transfer». Desde UI-EQ-1 el alta no traslada a nadie: con otra faena se rechaza, aunque lo tenga.
 const traslada = { ...actor, permissions: ["flota:transfer"] }
 // `camion` y `tracto` son de la familia camiones. Ya no tienen regla propia (2026-11-26): nacen con la unidad de su tipo
 // (odómetro, km) y quien los da de alta puede elegir horas; la faena no interviene.
@@ -187,28 +187,31 @@ describe("alta", () => {
     expect((await profileOf(vehicleId))?.noPlate).toBe(true)
   })
 
-  it("incorpora un vehículo que ya estaba en la flota sin duplicarlo", async () => {
+  it("incorpora un vehículo de la flota que calza en todo, sin duplicarlo ni cambiar su identidad", async () => {
     const before = (await testDb.select().from(schema.fuelVehicles)).length
-    const result = await createEquipment(traslada, input({ code: "KA-300", plate: "GHJK-34", model: "FH 460", brandId: B.volvo, worksiteId: WS.arauco }))
+    const [antes] = await testDb.select().from(schema.fuelVehicles).where(eq(schema.fuelVehicles.id, "veh-flota"))
+    // Modelo y año en blanco, como la flota: lo que se escribe y no calza con la flota se rechaza (UI-EQ-1).
+    const result = await createEquipment(traslada, input({ code: "KA-300", plate: "GHJK-34", model: "", year: null, brandId: B.volvo, worksiteId: WS.cholguan }))
     expect(result).toMatchObject({ ok: true, data: { vehicleId: "veh-flota", incorporated: true } })
     expect((await testDb.select().from(schema.fuelVehicles)).length).toBe(before)
+    // «Nuevo equipo» no escribe la flota (UI-EQ-1): la fila del vehículo queda como estaba; la marca de la lista va al perfil.
     const [vehicle] = await testDb.select().from(schema.fuelVehicles).where(eq(schema.fuelVehicles.id, "veh-flota"))
-    expect(vehicle).toMatchObject({ plate: "GHJK-34", brand: "Volvo", model: "FH 460", worksiteId: WS.arauco })
-    // Incorporarlo a otra faena es un traslado (la faena sólo cambia por esa puerta): con folio, hoy y su motivo.
-    const transfers = await testDb.select().from(schema.fleetTransfers)
-    expect(transfers).toEqual([expect.objectContaining({
-      folio: "TR-0001", toWorksiteId: WS.arauco, effectiveDate: todayInChile(),
-      reason: "Incorporación a Mantención de equipos", authorizedBy: "Jefatura Equipos", createdBy: actor.userId,
-    })])
-    const stays = await testDb.select().from(schema.fuelVehicleWorksiteIntervals)
-      .where(eq(schema.fuelVehicleWorksiteIntervals.vehicleId, "veh-flota"))
-    expect(stays.map((stay) => [stay.worksiteId, stay.source]).sort()).toEqual([[WS.arauco, "traslado"], [WS.cholguan, "alta"]])
-    expect(stays.find((stay) => stay.worksiteId === WS.arauco)).toMatchObject({ startedOn: todayInChile(), endedOn: null, transferId: transfers[0]!.id })
+    expect(vehicle).toEqual(antes)
+    expect(await testDb.select().from(schema.fleetTransfers)).toHaveLength(0)
     expect(await profileOf("veh-flota")).toMatchObject({ brandId: B.volvo })
     const [entry] = await listEquipmentHistory("veh-flota")
     expect(entry?.summary).toMatch(/incorporado a la mantención desde la flota/)
     // Una vez incorporado, el mismo código ya es un duplicado.
     expect(await createEquipment(actor, input({ code: "KA-300", plate: "GHJK-34" }))).toMatchObject({ ok: false })
+  })
+
+  it("«Nuevo equipo» sobre un vehículo de la flota en otra faena se rechaza y no lo traslada (UI-EQ-1)", async () => {
+    await testDb.insert(schema.fuelVehicles).values({ id: "veh-otra-faena", plate: "PRTV15", code: "KA-320", type: "test-camion", equipmentTypeId: T.km, worksiteId: WS.cholguan, isActive: true })
+    const result = await createEquipment(traslada, input({ code: "KA-320", plate: "PRTV-15", model: "", year: null, worksiteId: WS.arauco }))
+    expect(!result.ok && result.fieldErrors).toEqual({ worksiteId: "La faena de KA-320 es Cholguan. Para cambiar de faena usa «Trasladar equipos»." })
+    expect(await testDb.select().from(schema.fleetTransfers)).toHaveLength(0)
+    expect(await vehicleByCode("KA-320")).toEqual([expect.objectContaining({ worksiteId: WS.cholguan })])
+    expect(await profileOf("veh-otra-faena")).toBeUndefined()
   })
 
   it("no incorpora un vehículo inactivo de la flota y avisa qué hacer", async () => {
@@ -590,32 +593,33 @@ describe("las asignaciones de proveedor siguen al equipo cuando cambia de faena"
     return { active: rows.filter((row) => row.isActive), closed: rows.filter((row) => !row.isActive) }
   }
 
-  it("al incorporar un vehículo de la flota en otra faena", async () => {
+  it("«Nuevo equipo» en otra faena no mueve la asignación de proveedor del vehículo (UI-EQ-1)", async () => {
     await testDb.insert(schema.fuelVehicles).values({ id: "veh-flota-map", plate: "DFGH56", code: "KA-310", type: "test-camion", equipmentTypeId: T.km, worksiteId: WS.cholguan, isActive: true })
     await mapPlate("veh-flota-map", "DFGH56", WS.cholguan)
-    await createdId(await createEquipment(traslada, input({ code: "KA-310", plate: "DFGH-56", worksiteId: WS.arauco })))
+    const result = await createEquipment(traslada, input({ code: "KA-310", plate: "DFGH-56", worksiteId: WS.arauco }))
+    expect(!result.ok && result.fieldErrors.worksiteId).toBe("La faena de KA-310 es Cholguan. Para cambiar de faena usa «Trasladar equipos».")
+    // El rechazo no deja rastro: la asignación sigue vigente en la faena de siempre, sin versión nueva.
     const { active, closed } = await activeMapping("DFGH56")
-    // La asignación se mueve con el traslado: la nueva rige desde el día del traslado.
-    expect(active).toEqual([expect.objectContaining({ worksiteId: WS.arauco, vehicleId: "veh-flota-map", version: 2, effectiveFrom: todayInChile() })])
-    expect(closed).toEqual([expect.objectContaining({ worksiteId: WS.cholguan, version: 1 })])
+    expect(active).toEqual([expect.objectContaining({ worksiteId: WS.cholguan, vehicleId: "veh-flota-map", version: 1 })])
+    expect(closed).toEqual([])
   })
 
-  // Contratos por faena: el contrato de un equipo es de la faena donde está. Incorporar a Mantención un
-  // vehículo de la flota en otra faena lo traslada (applyCreate → transferVehiclesTx), y el traslado
-  // cierra el contrato de la faena que deja.
-  it("mover un equipo de faena al incorporarlo cierra su asignación de contrato", async () => {
+  // Contratos por faena: el contrato de un equipo es de la faena donde está. «Nuevo equipo» no cambia la faena de un
+  // vehículo de la flota (UI-EQ-1): si la faena no calza, el alta se rechaza y el contrato de la faena actual sigue abierto.
+  it("«Nuevo equipo» en otra faena no cierra la asignación de contrato del vehículo", async () => {
     const vehicleId = "veh-flota-ctr"
     await testDb.insert(schema.fuelVehicles).values({ id: vehicleId, plate: "DFGH57", code: "KA-712", type: "test-camion", equipmentTypeId: T.km, worksiteId: WS.cholguan, isActive: true })
     await testDb.insert(schema.clients).values({ id: "cl-ctr", rut: "76123456-0", name: "Maderas Arauco S.A." })
     await testDb.insert(schema.contracts).values({ id: "c-ctr", code: "CTR-2026-0001", clientId: "cl-ctr", name: "Movimiento de residuos", worksiteId: WS.cholguan, billingCycle: "none" })
     await testDb.insert(schema.contractVehicleAssignments).values({ id: "a-ctr", contractId: "c-ctr", vehicleId, validFrom: "2020-01-01" })
 
-    await createdId(await createEquipment(traslada, input({ code: "KA-712", plate: "DFGH-57", worksiteId: WS.arauco })))
+    const result = await createEquipment(traslada, input({ code: "KA-712", plate: "DFGH-57", worksiteId: WS.arauco }))
+    expect(result.ok).toBe(false)
 
     const [vehicle] = await testDb.select().from(schema.fuelVehicles).where(eq(schema.fuelVehicles.id, vehicleId))
-    expect(vehicle?.worksiteId).toBe(WS.arauco)
+    expect(vehicle?.worksiteId).toBe(WS.cholguan)
     const [assignment] = await testDb.select().from(schema.contractVehicleAssignments).where(eq(schema.contractVehicleAssignments.id, "a-ctr"))
-    expect(assignment?.validTo).toBe(addDaysToPlainDate(todayInChile(), -1))
+    expect(assignment?.validTo).toBeNull()
   })
 })
 
@@ -768,7 +772,8 @@ describe("unidad de medida del equipo: se elige al dar de alta, por defecto la d
 
   it("(a4) un vehículo que ya estaba en la flota se incorpora con la unidad elegida y su medidor de Combustible no cambia", async () => {
     await testDb.insert(schema.fuelVehicles).values({ id: "veh-flota-h", plate: "BCDG23", code: "CM-112", type: "test-camion-prod", equipmentTypeId: T.camion, worksiteId: WS.arauco, isActive: true, meterType: "odometer" })
-    const id = await createdId(await createEquipment(actor, input({ code: "CM-112", plate: "BCDG-23", equipmentTypeId: T.camion, worksiteId: WS.arauco, unit: "h", scheduleId: scheduleH })))
+    // Modelo y año en blanco, como la flota (UI-EQ-1: lo escrito que no calza con la flota se rechaza, no se pierde).
+    const id = await createdId(await createEquipment(actor, input({ code: "CM-112", plate: "BCDG-23", equipmentTypeId: T.camion, worksiteId: WS.arauco, unit: "h", scheduleId: scheduleH, model: "", year: null })))
     expect(id).toBe("veh-flota-h")
     expect(await profileOf(id)).toMatchObject({ unit: "h", scheduleId: scheduleH })
     expect(await fuelRow(id)).toMatchObject({ meterType: "odometer" })

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { checkPin, setActiveAccount } from "@/lib/mantencion/client/accounts"
 import { queueStats } from "@/lib/mantencion/client/queue"
 import type { DeviceAccount } from "@/lib/mantencion/client/types"
@@ -15,6 +15,12 @@ import { initials } from "./ui"
  * el PIN de la elegida (con o sin señal, D7). «Entrar con otra cuenta» pasa por
  * el login normal de la plataforma y agrega a alguien nuevo.
  */
+/** «0:25»: el tiempo que queda de un bloqueo de PIN. */
+export function countdownText(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+}
+
 export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin }: {
   onClose: () => void
   onSwitched: (account: DeviceAccount) => void
@@ -25,7 +31,23 @@ export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin 
   const [picked, setPicked] = useState<DeviceAccount | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
+  /** Hasta cuándo está bloqueado el PIN de la cuenta elegida; el teclado se apaga hasta entonces (UI-APP-19). */
+  const [lockedUntil, setLockedUntil] = useState<number | null>(null)
+  const [clock, setClock] = useState(() => Date.now())
+  const remaining = lockedUntil === null ? 0 : Math.max(0, lockedUntil - clock)
+  const locked = remaining > 0
   const others = accounts.filter((entry) => entry.userId !== account.userId)
+
+  // Cuenta regresiva de un segundo mientras dura el bloqueo; al vencer, el teclado vuelve a estar disponible.
+  useEffect(() => {
+    if (lockedUntil === null) return
+    const timer = setInterval(() => {
+      const at = Date.now()
+      setClock(at)
+      if (at >= lockedUntil) { setLockedUntil(null); setError(null) }
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [lockedUntil])
 
   const verify = async (pin: string) => {
     if (!picked) return
@@ -38,8 +60,9 @@ export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin 
         return
       }
       if (result.locked) {
-        const seconds = Math.max(1, Math.ceil((result.until - Date.now()) / 1000))
-        setError(`Demasiados intentos. Espera ${seconds >= 60 ? `${Math.ceil(seconds / 60)} min` : `${seconds} s`} y vuelve a intentar.`)
+        setClock(Date.now())
+        setLockedUntil(result.until)
+        setError(null)
       } else {
         setError(result.attemptsLeft > 0 ? `PIN incorrecto. Te ${result.attemptsLeft === 1 ? "queda 1 intento" : `quedan ${result.attemptsLeft} intentos`}.` : "Esta cuenta no tiene PIN en este teléfono. Entra con su contraseña.")
       }
@@ -49,14 +72,17 @@ export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin 
   }
 
   if (picked) {
+    const lockText = locked ? `Bloqueado. Podrás intentar de nuevo en ${countdownText(remaining)}.` : null
     return (
       <Sheet title={`PIN de ${picked.name}`} onClose={onClose}>
         <p className="hint" style={{ margin: 0 }}>Escribe los 4 números de tu PIN para registrar como {picked.name}.</p>
-        <PinPad onComplete={(pin) => { void verify(pin) }} error={error} disabled={checking} />
+        <PinPad onComplete={(pin) => { void verify(pin) }} error={lockText ?? error} disabled={checking || locked} />
         <div className="banner-actions" style={{ marginTop: 0 }}>
-          <button type="button" className="btns" onClick={() => { setPicked(null); setError(null) }}>Elegir otra cuenta</button>
+          <button type="button" className="btns" onClick={() => { setPicked(null); setError(null); setLockedUntil(null) }}>Elegir otra cuenta</button>
           <button type="button" className="lnk" onClick={() => onForgotPin(picked)} disabled={!online} title={online ? undefined : "Necesitas señal para entrar con tu contraseña."}>Olvidé mi PIN</button>
         </div>
+        {/* Lo que pasa al tocar «Olvidé mi PIN» se dice antes: no se pide nada más que la contraseña (UI-APP-20). */}
+        <p className="hint" style={{ margin: 0 }}>Para crear un PIN nuevo entras otra vez con tu correo y contraseña.</p>
         {!online ? <p className="hint" style={{ margin: 0 }}>Para cambiar el PIN necesitas señal: se hace entrando con tu contraseña.</p> : null}
       </Sheet>
     )
@@ -72,7 +98,7 @@ export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin 
           {others.map((entry) => {
             const pending = queueStats(queue, entry.userId, now).pending
             return (
-              <button key={entry.userId} type="button" className="eqrow" style={{ minHeight: 56 }} onClick={() => { setPicked(entry); setError(null) }}>
+              <button key={entry.userId} type="button" className="eqrow" style={{ minHeight: 56 }} onClick={() => { setPicked(entry); setError(null); setLockedUntil(null) }}>
                 <span className="avatar" aria-hidden="true">{initials(entry.name)}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 16, fontWeight: 600 }}>{entry.name}</span>
@@ -86,6 +112,7 @@ export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin 
         <p className="empty">Todavía no entró nadie más en este teléfono. Con «Entrar con otra cuenta» puedes agregar a otro mecánico.</p>
       )}
       <button type="button" className="btns wide" onClick={onOtherAccount}>Entrar con otra cuenta</button>
+      <p className="hint" style={{ margin: 0 }}>Entras con tu correo y contraseña, y agregas a otra persona a este teléfono.</p>
       <button type="button" className="btns wide" onClick={onClose}>Cancelar</button>
     </Sheet>
   )

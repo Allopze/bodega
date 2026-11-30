@@ -88,9 +88,9 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
   return (
     <>
       <PageHeader
-        title="Catálogos de mantención"
+        title="Marcas, talleres y tipos"
         description="Marcas, talleres, conductores, tipos de trabajo y aceites que se ofrecen en equipos, pautas y en la app del mecánico."
-        breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Catálogos de mantención" }]}
+        breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Marcas, talleres y tipos" }]}
         // Con el catálogo vacío el botón es el llamado del estado vacío: dos iguales a la vista no suman.
         actions={hasRows && canEdit ? <Button size="sm" onClick={create}><Plus size={14} aria-hidden />{labels.create}</Button> : undefined}
       />
@@ -104,7 +104,6 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
             href: CATALOG_SLUGS[key] ? `${BASE}?catalogo=${CATALOG_SLUGS[key]}` : BASE,
           }))}
         />
-        <p className="max-w-3xl text-sm text-[var(--color-text-muted)]">{labels.purpose}</p>
         {!canEdit && (
           <Callout tone="info" title="Sólo lectura">
             Son comunes a todas las faenas y los cambia sólo la jefatura que ve todas. Si falta una entrada, pídesela.

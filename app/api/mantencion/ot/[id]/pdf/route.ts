@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server"
 import { requireAnyPermission } from "@/lib/auth/can"
 import { recordAudit } from "@/lib/audit"
 import { PrintRenderError, printCredentialFromCookieHeader, renderPrintPageToPdf } from "@/lib/pdf/render-print-page"
@@ -26,12 +27,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   try {
     session = await requireAnyPermission(["mant:ot:view_worksite", "mant:ot:view_all"], "/mantencion/ot")
   } catch {
-    return new Response("No autorizado", { status: 403 })
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 })
   }
 
   const { id } = await params
   const detail = await loadWorkOrderDetail(viewerFromSession(session), id)
-  if (!detail) return new Response("Orden de trabajo no encontrada", { status: 404 })
+  if (!detail) return NextResponse.json({ error: "Orden de trabajo no encontrada" }, { status: 404 })
 
   let buffer: Buffer
   try {
@@ -42,7 +43,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       credential: printCredentialFromCookieHeader(req.headers.get("cookie")),
     })
   } catch (error) {
-    if (error instanceof PrintRenderError) return new Response("No se pudo generar el PDF de la orden", { status: 502 })
+    if (error instanceof PrintRenderError) return NextResponse.json({ error: "No se pudo generar el PDF de la orden" }, { status: 502 })
     throw error
   }
 

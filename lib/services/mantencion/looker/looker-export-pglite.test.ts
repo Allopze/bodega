@@ -247,7 +247,7 @@ describe("Excel de Camiones · filtros de la URL", () => {
     expect(dataRows(workbook, "Correctivos")).toEqual([])
     expect(workbook.getWorksheet("Correctivos")!.getRow(1).getCell(8).value).toBe("Horómetro (h)")
     expect(dataRows(workbook, "Filtros")).toContainEqual(["Pestaña", "Correctivo"])
-    expect(dataRows(workbook, "Filtros")).toContainEqual(["Unidad de control", "Por horas"])
+    expect(dataRows(workbook, "Filtros")).toContainEqual(["Unidad de control", "Horas"])
   })
 
   it("sobre el tope de filas corta la hoja y lo dice dentro del libro", async () => {
@@ -318,7 +318,7 @@ describe("Excel de Planificación", () => {
     const rowB = km.find((row) => row[1] === B.code)!
     // Sin preventiva ni lecturas: frecuencia, última mantención, A, B, actual, próxima, delta y faltantes quedan vacíos (no en cero).
     // La razón de que no haya fecha estimada va a «Observación» (en la pantalla es el `title` del «—»).
-    expect(rowB.slice(5)).toEqual(["", "", "", "", "", "", "", "", "", "", "Sin dato", "Sin fecha estimada: Sin lecturas suficientes en los últimos 30 días para calcular el uso diario"])
+    expect(rowB.slice(5)).toEqual(["", "", "", "", "", "", "", "", "", "", "Sin lecturas", "Sin fecha estimada: Sin lecturas suficientes en los últimos 30 días para calcular el uso diario"])
     expect((await exportOf(globalSession, "planificacion", { unidad: "h" })).workbook.worksheets.map((sheet) => sheet.name)).toEqual(["Consolidado por horas", "Filtros", "Metadatos"])
     // Orden de la pantalla: por faltantes, así que A (faltan 9.000) va antes que B (sin dato); la fecha es una fecha de Excel con formato de día.
     const sheet = workbook.getWorksheet("Consolidado por kilómetros")!
@@ -355,7 +355,7 @@ describe("Excel de Camiones · faenas y equipos que no están entre las opciones
     expect(dataRows(workbook, "Filtros")).toContainEqual(["Faenas", A.name])
   })
 
-  it("faena INACTIVA del alcance: las hojas traen sus filas y «Filtros» no afirma «sin datos» ni la nombra", async () => {
+  it("faena INACTIVA del alcance con historial: las hojas traen sus filas y «Filtros» la nombra «(inactiva)», como la pantalla (UI-PAN-20)", async () => {
     for (const session of [scopedToAC, globalSession]) {
       const { workbook } = await exportOf(session, "camiones", { ...SEPTEMBER, faena: C.ws })
       const correctives = dataRows(workbook, "Correctivos")
@@ -363,9 +363,8 @@ describe("Excel de Camiones · faenas y equipos que no están entre las opciones
       expect(correctives.every((row) => row[6] === C.name)).toBe(true)
       expect(dataRows(workbook, "Conductores")).toEqual([["ANA CIERRE", 3, 3]])
       const filters = dataRows(workbook, "Filtros")
-      expect(filters).toContainEqual(["Faenas", SINNOMBRE])
+      expect(filters).toContainEqual(["Faenas", `${C.name} (inactiva)`])
       expect(JSON.stringify(filters)).not.toMatch(/sin datos/)
-      expect(JSON.stringify(filters)).not.toContain(C.name)
       expect(JSON.stringify(filters)).not.toContain(C.ws)
     }
   })

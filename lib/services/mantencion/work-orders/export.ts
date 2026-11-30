@@ -146,7 +146,8 @@ export async function exportWorkOrders(input: {
         OT_ITEM_KIND_LABELS[item.kind as OtItemKind],
         item.origin === "taller" ? "Agregado en taller" : "Solicitud",
         item.description,
-        item.done === "si" ? "SÍ" : item.done === "no" ? "NO" : "Sin marcar",
+        // UI-IMP-2: «Sí/No», como en la pantalla (opción B: el talonario no se pudo contrastar). Lo fija el test del Excel de ítems.
+        item.done === "si" ? "Sí" : item.done === "no" ? "No" : "Sin marcar",
         item.note ?? "",
       ]),
     },

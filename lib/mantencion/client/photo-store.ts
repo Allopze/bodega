@@ -1,4 +1,4 @@
-import { STORE, idbDelete, idbGet, idbGetAll, idbPut, req, runTx } from "./db"
+import { STORE, idbGet, idbGetAll, idbPut, req, runTx } from "./db"
 import { emit } from "./events"
 import type { StoredPhoto } from "./types"
 
@@ -19,10 +19,6 @@ export async function getPhoto(id: string): Promise<StoredPhoto | null> {
 
 export async function getPhotos(ids: readonly string[]): Promise<Array<StoredPhoto | null>> {
   return runTx([STORE.photos], "readonly", (s) => Promise.all(ids.map(async (id) => ((await req(s.photos.get(id))) as StoredPhoto | undefined) ?? null)))
-}
-
-export async function deletePhoto(id: string): Promise<void> {
-  await idbDelete(STORE.photos, id)
 }
 
 export async function deletePhotos(ids: readonly string[]): Promise<void> {

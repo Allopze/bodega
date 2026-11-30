@@ -685,8 +685,11 @@ export const pgliteTestFiles = [
   "lib/__tests__/trinorma-consolidado-pglite.test.ts",
   "lib/__tests__/trinorma-ot-pglite.test.ts",
   "lib/__tests__/trinorma-tablero-pglite.test.ts",
-  // Tablero de mantención estilo Looker: unión correctiva, cumplimiento y matriz (2026-11-23).
-  "lib/services/mantencion/looker/looker-pglite.test.ts",
+  // Tablero de mantención estilo Looker (2026-11-23), partido por pestaña (UI-TRV-6): cada suite migra su base y el seed común está en lib/__tests__/mantencion-looker-fixtures.ts.
+  "lib/services/mantencion/looker/looker-pglite-pestanas.test.ts",
+  "lib/services/mantencion/looker/looker-pglite-correctivo.test.ts",
+  "lib/services/mantencion/looker/looker-pglite-correctivo-auditoria.test.ts",
+  "lib/services/mantencion/looker/looker-pglite-unidad.test.ts",
   // Ficha de un equipo en Preventivo: pautas, lo no realizado con o sin motivo y alcance por faena (2026-11-27).
   "lib/services/mantencion/looker/equipment-check-detail-pglite.test.ts",
   // «Exportar Excel» de las pestañas Looker: filtros de la URL, alcance por faena y filas sin paginar (2026-11-24).
@@ -774,4 +777,15 @@ export const pgliteTestFiles = [
   "lib/__tests__/co-l6-consumos-revert-pglite.test.ts",
   "lib/__tests__/co-l6-auditoria-atomica-pglite.test.ts",
   "lib/__tests__/co-l6-panel-costo-estadia-pglite.test.ts",
+  "lib/__tests__/mantencion-pautas-alcance-pglite.test.ts",
+  // UI-EQ-1 (P0a): «Nuevo equipo» sobre un vehículo de la flota rechaza lo que no calza y no toca la identidad de la flota.
+  "lib/__tests__/mantencion-equipo-nuevo-en-flota-pglite.test.ts",
+  // UI-PAN-7, UI-PAN-8, UI-PAN-19, UI-PAN-21, UI-HIS-1, UI-HIS-16 y UI-TRV-2 (P1f): servicios de datos del Panel y del Historial.
+  "lib/__tests__/mantencion-trabajos-panel-pglite.test.ts",
+  // UI-FIC-12 (P1f): opciones de equipo de una OT con filtro por equipo en SQL.
+  "lib/__tests__/mantencion-ot-opciones-equipo-pglite.test.ts",
+  // P2f (UI-PAU-8, UI-PAU-9, UI-PAU-4): asignación por cambios, aviso sin pauta y eliminación de pautas.
+  "lib/__tests__/mantencion-pautas-asignacion-pglite.test.ts",
+  // P3e (UI-TRV-6): idempotencia de la confirmación de la importación de equipos (dos corridas iguales, cero diferencias).
+  "lib/__tests__/mantencion-equipment-import-idempotencia-pglite.test.ts",
 ]

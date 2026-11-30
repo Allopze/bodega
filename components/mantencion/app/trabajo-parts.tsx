@@ -23,7 +23,10 @@ export function StaleChip({ name, noun, onRemove }: { name: string | null; noun:
 export function DriversField({ draft, dispatch, drivers, ready = true }: { draft: FlowDraft; dispatch: Dispatch<FlowAction>; drivers: Array<{ id: string; name: string }>; ready?: boolean }) {
   const key = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim()
   const query = key(draft.driverQuery)
-  const results = query ? drivers.filter((driver) => !draft.driverIds.includes(driver.id) && key(driver.name).includes(query)).slice(0, 6) : []
+  // Hasta 6 resultados; si hay más, se pide escribir más letras (antes se recortaban sin avisar, UI-APP-17).
+  const matches = query ? drivers.filter((driver) => !draft.driverIds.includes(driver.id) && key(driver.name).includes(query)) : []
+  const results = matches.slice(0, 6)
+  const countText = matches.length > 0 ? `${matches.length} ${matches.length === 1 ? "conductor encontrado" : "conductores encontrados"}` : "No hay conductores con ese apellido."
   const chosen = draft.driverIds.map((id) => drivers.find((driver) => driver.id === id)).filter((driver): driver is { id: string; name: string } => Boolean(driver))
   // Sin catálogo bajado no se puede decir que alguien «ya no está»: no se juzga.
   const gone = staleIds(draft.driverIds, ready ? drivers : null)
@@ -35,15 +38,16 @@ export function DriversField({ draft, dispatch, drivers, ready = true }: { draft
         <IconSearch />
         <input id="cq" type="search" value={draft.driverQuery} placeholder="Busca por apellido" autoComplete="off" onChange={(event) => dispatch({ type: "patch", patch: { driverQuery: event.target.value } })} />
       </div>
-      <div role="status">
-        {query ? (results.length > 0 ? (
-          <div className="condres" role="group" aria-label="Conductores encontrados">
-            {results.map((driver) => (
-              <button key={driver.id} type="button" onClick={() => { dispatch({ type: "toggleId", field: "driverIds", id: driver.id, name: driver.name }); dispatch({ type: "patch", patch: { driverQuery: "" } }); requestAnimationFrame(() => document.getElementById("cq")?.focus()) }}>{driver.name}</button>
-            ))}
-          </div>
-        ) : <p className="hint">No hay conductores con ese apellido.</p>) : null}
-      </div>
+      {/* Sólo el conteo se anuncia: la lista de nombres no se lee con cada tecla (UI-APP-33). */}
+      {query ? <p className="hint" role="status">{countText}</p> : null}
+      {results.length > 0 ? (
+        <div className="condres" role="group" aria-label="Conductores encontrados">
+          {results.map((driver) => (
+            <button key={driver.id} type="button" onClick={() => { dispatch({ type: "toggleId", field: "driverIds", id: driver.id, name: driver.name }); dispatch({ type: "patch", patch: { driverQuery: "" } }); requestAnimationFrame(() => document.getElementById("cq")?.focus()) }}>{driver.name}</button>
+          ))}
+        </div>
+      ) : null}
+      {matches.length > results.length ? <p className="hint">Hay más: escribe más letras del apellido.</p> : null}
       {chosen.length > 0 || gone.length > 0 ? (
         <div className="chips" style={{ marginTop: 10 }}>
           {gone.map((id) => <StaleChip key={id} name={draft.idNames?.[id] ?? null} noun="un conductor" onRemove={() => dispatch({ type: "toggleId", field: "driverIds", id })} />)}

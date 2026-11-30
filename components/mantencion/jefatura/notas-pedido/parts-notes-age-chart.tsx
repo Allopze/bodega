@@ -24,6 +24,13 @@ export function PartsNotesAgeChart({ counts, active, path, raw }: {
 }) {
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0)
   if (total === 0) return null
+  // Una franja que sólo repite «todas de hoy» ocupa espacio sin decidir nada (A5): se dibuja cuando alguna nota ya lleva
+  // 3 días o más, o cuando hay un tramo elegido que debe poder quitarse. Si no, una línea lo dice (UI-NP-34).
+  const [, ...older] = NOTE_AGE_BUCKETS
+  const olderCount = older.reduce((sum, bucket) => sum + counts[bucket.key], 0)
+  if (olderCount === 0 && !active) {
+    return <p role="status" className="mb-3 text-sm text-[var(--color-text-muted)]">Ninguna nota lleva más de 2 días en su estado.</p>
+  }
 
   const buckets: AgingBucket[] = NOTE_AGE_BUCKETS.map((bucket) => ({
     label: bucket.label,

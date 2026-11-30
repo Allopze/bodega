@@ -1,6 +1,5 @@
 "use client"
 
-import { DatePicker } from "@/components/ui/date-picker"
 import { Field } from "@/components/ui/field"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
@@ -28,12 +27,12 @@ const ALERT_OPTIONS: OptionSelectOption[] = RECORD_ALERTS.map((value) => ({ valu
 const SITUATION_OPTIONS: OptionSelectOption[] = RECORD_SITUATIONS.map((value) => ({ value, label: RECORD_SITUATION_LABEL[value] }))
 
 /**
- * Filtros de «Registros» (A2): seis primarios a la vista (la búsqueda por folio,
- * código o patente, faena, tipo, «Hecho por», desde y hasta) y el resto en
- * «Más filtros (N)», con una pastilla removible por cada filtro activo. Todo
- * vive en la URL (`router.replace`, sin mover el scroll) y la lista se filtra
- * en el servidor: por eso la búsqueda es propia y esta ruta está en
- * `ROUTES_WITH_OWN_SEARCH`.
+ * Filtros de «Registros» (A2): la búsqueda por folio, código o patente, faena, tipo y
+ * «Hecho por» a la vista, y el resto en «Más filtros (N)», con una pastilla removible por
+ * cada filtro activo. El período de calendario (desde y hasta) es un `PeriodControl` en la
+ * cabecera de la página (regla de período, UI-HIS-4). Todo vive en la URL (`router.replace`,
+ * sin mover el scroll) y la lista se filtra en el servidor: por eso la búsqueda es propia y
+ * esta ruta está en `ROUTES_WITH_OWN_SEARCH`.
  *
  * La revisión NO está aquí: son las pestañas sobre la tabla (regla A5, una
  * dimensión = una representación), así que ni es un filtro del panel ni cuenta
@@ -45,7 +44,7 @@ const SITUATION_OPTIONS: OptionSelectOption[] = RECORD_SITUATIONS.map((value) =>
  * del trabajo» (en taller, con ítems no realizados) son las dos mitades de la
  * columna «Estado».
  */
-export function RecordsFilters({ options }: { options: RecordFilterOptions }) {
+export function RecordsFilters({ options, allWorksitesLabel = "Todas las faenas" }: { options: RecordFilterOptions; allWorksitesLabel?: string }) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters()
   const filters = parseRecordFilters(Object.fromEntries(searchParams.entries()))
   const showWorksite = options.worksites.length > 1
@@ -62,6 +61,8 @@ export function RecordsFilters({ options }: { options: RecordFilterOptions }) {
   add("faena", "Faena", filters.worksiteId, labelOf(worksiteOptions, filters.worksiteId))
   add("tipo", "Tipo", filters.kind, labelOf(KIND_OPTIONS, filters.kind))
   add("hecho", "Hecho por", filters.executor, labelOf(options.executors, filters.executor))
+  // El período lo dibuja `PeriodControl` en la cabecera; sus pastillas quedan aquí para que un extremo suelto
+  // (sólo «Desde», o sólo «Hasta») se vea y se quite (A2).
   add("desde", "Desde", filters.from, filters.from ? formatDate(filters.from) : "")
   add("hasta", "Hasta", filters.to, filters.to ? formatDate(filters.to) : "")
   add("registro", "Registrado por", filters.registeredBy, labelOf(options.registrars, filters.registeredBy))
@@ -96,19 +97,11 @@ export function RecordsFilters({ options }: { options: RecordFilterOptions }) {
     >
       <FilterSearchInput param="equipo" placeholder="Folio, código o patente" ariaLabel="Folio, código o patente" className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-52" />
       {showWorksite && (
-        <OptionSelect aria-label="Filtrar por faena" className={BAR_SELECT_CLASS} emptyLabel="Todas las faenas" options={worksiteOptions} value={getFilter("faena")} onValueChange={(v) => setFilter("faena", v)} />
+        // «Todas las faenas» sólo para quien ve la empresa entera; con alcance limitado, «Todas tus faenas» (UI-REG-8).
+        <OptionSelect aria-label="Filtrar por faena" className={BAR_SELECT_CLASS} emptyLabel={allWorksitesLabel} options={worksiteOptions} value={getFilter("faena")} onValueChange={(v) => setFilter("faena", v)} />
       )}
       <OptionSelect aria-label="Filtrar por tipo de mantención" className={BAR_SELECT_CLASS} emptyLabel="Todos los tipos" options={KIND_OPTIONS} value={getFilter("tipo")} onValueChange={(v) => setFilter("tipo", v)} />
-      <OptionSelect aria-label="Filtrar por quién hizo el trabajo" className={BAR_SELECT_CLASS} emptyLabel="Todos los mecánicos" options={options.executors} value={getFilter("hecho")} onValueChange={(v) => setFilter("hecho", v)} />
-      {/* Bajo `sm` las dos fechas comparten fila: apiladas costaban dos filas de 44 px. */}
-      <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
-        <div className="min-w-0 sm:w-32">
-          <DatePicker ariaLabel="Desde" placeholder="Desde" value={getFilter("desde")} max={filters.to} onChange={(iso) => setFilter("desde", iso)} />
-        </div>
-        <div className="min-w-0 sm:w-32">
-          <DatePicker ariaLabel="Hasta" placeholder="Hasta" value={getFilter("hasta")} min={filters.from} onChange={(iso) => setFilter("hasta", iso)} />
-        </div>
-      </div>
+      <OptionSelect aria-label="Filtrar por quién hizo el trabajo" className={BAR_SELECT_CLASS} emptyLabel="Todos" options={options.executors} value={getFilter("hecho")} onValueChange={(v) => setFilter("hecho", v)} />
     </FilterToolbar>
   )
 }

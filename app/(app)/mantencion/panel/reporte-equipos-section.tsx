@@ -25,7 +25,8 @@ import { OpenFailuresAgeChart, ReportsPerDayChart } from "./reporte-equipos-char
  *
  * Los enlaces van a la bandeja de Inspecciones de Prevención, que no filtra por plantilla: lo que sí
  * entiende es la búsqueda de texto (`q`, que mira el nombre de la plantilla), la faena y la vista de
- * hallazgos abiertos. Quien no puede ver inspecciones recibe las cifras sin enlace.
+ * hallazgos abiertos. Sin `prevention:inspections:view` la sección no se carga ni se dibuja (UI-PAN-39): las
+ * cifras de reportes de turno son de Prevención, y el servidor tampoco las lee sin ese permiso.
  */
 
 const INSPECTIONS = "/prevencion/inspecciones"
@@ -48,7 +49,7 @@ export function ReporteEquiposSection({
   data: ReporteEquiposIndicators | null
   canViewInspections: boolean
 }) {
-  if (!data || !data.hasRuns) return null
+  if (!canViewInspections || !data || !data.hasRuns) return null
 
   const { coverage, signatures, hours, failures, bySystem } = data
   const faena = common.worksiteId ?? undefined

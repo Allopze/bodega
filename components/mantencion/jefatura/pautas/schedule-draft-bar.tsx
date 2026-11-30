@@ -5,8 +5,13 @@ import { CaretDown, CaretUp, PencilSimpleLine } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { formatNumber } from "@/lib/mantencion/format"
 
-/** Alto fijo de la barra en escritorio: el encabezado de la matriz se pega justo debajo (`DRAFT_BAR_OFFSET`). */
-export const DRAFT_BAR_OFFSET = "top-14"
+/**
+ * La barra no tiene un alto fijo: en anchos medios el texto envuelve y mide más de 56 px. El editor mide su alto real
+ * (`onHeightChange`) y lo fija en esta variable; el encabezado de la matriz se pega justo debajo de la barra (UI-PAU-5).
+ */
+export const DRAFT_BAR_HEIGHT_VAR = "--draft-bar-h"
+/** Clase `top-*` del encabezado de la matriz cuando la barra está pegada arriba. */
+export const DRAFT_BAR_TOP = "top-[var(--draft-bar-h)]"
 
 /** Cuántos cambios hay: la última línea puede ser «y N cambios más». */
 export function draftChangeCount(changes: string[]): number {
@@ -22,18 +27,34 @@ export function draftChangeCount(changes: string[]): number {
  * está la secundaria, «Descartar cambios». La lista completa se abre sobre el
  * contenido, así la barra no cambia de alto.
  */
-export function ScheduleDraftBar({ version, changes, pending, onDiscard }: {
+export function ScheduleDraftBar({ version, changes, pending, onDiscard, onHeightChange }: {
   version: number
   changes: string[]
   pending: boolean
   onDiscard: () => void
+  /** Avisa el alto medido de la barra, cada vez que cambia (sirve para fijar `DRAFT_BAR_HEIGHT_VAR`). */
+  onHeightChange?: (height: number) => void
 }) {
   const [open, setOpen] = React.useState(false)
   const listId = React.useId()
+  const barRef = React.useRef<HTMLElement>(null)
   const count = draftChangeCount(changes)
   const Caret = open ? CaretUp : CaretDown
+
+  React.useEffect(() => {
+    const node = barRef.current
+    if (!node || !onHeightChange) return
+    const report = () => onHeightChange(node.getBoundingClientRect().height)
+    report()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(report)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [onHeightChange])
+
   return (
     <section
+      ref={barRef}
       aria-label="Cambios sin publicar"
       className="sticky top-0 z-20 -mx-1 flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-xl)] border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] px-3 py-2 md:flex-nowrap"
     >

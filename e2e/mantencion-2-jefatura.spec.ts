@@ -223,7 +223,7 @@ test("el panel abre con la franja «Hoy» y cada cifra lleva a su subconjunto", 
 test("el panel exporta las tablas de sus gráficos, una hoja por gráfico", async ({ page }) => {
   await login(page, JEFE)
   await page.goto("/mantencion/panel")
-  const { workbook, filename } = await download(page, "Exportar Excel: Panel de mantención, una hoja por gráfico y la hoja Trabajos")
+  const { workbook, filename } = await download(page, "Exportar Excel: Panel de mantención, resumen y una hoja por tabla, con la hoja Trabajos")
   expect(filename).toMatch(/^panel_de_mantencion_\d{4}-\d{2}-\d{2}\.xlsx$/)
   const names = workbook.worksheets.map((sheet) => sheet.name)
   expect(names.length).toBeGreaterThan(1)
@@ -339,7 +339,7 @@ test("registros: el Excel trae sus cinco hojas, fechas reales y la autoría «en
   let authorship = ""
   sheet.eachRow((row, index) => {
     if (index === 1) return
-    for (const name of ["Fecha del trabajo", "Firmado en el teléfono", "Recibido en la plataforma"]) {
+    for (const name of ["Fecha del trabajo", "Firmado el", "Recibido en la plataforma"]) {
       const cell = row.getCell(column(name))
       expect(cell.value, `${name} debe ser una fecha`).toBeInstanceOf(Date)
       expect(cell.type).toBe(ExcelJS.ValueType.Date)
@@ -374,7 +374,10 @@ test("detalle: datos, alertas, firmas y visor de fotos a pantalla completa", asy
   await expect(photoAlert).toContainText("«Sticker de mantención»")
   await expect(photoAlert).toContainText("Pide una foto nueva o confirma con el mecánico.")
   await expect(photoAlert.getByRole("link", { name: "Ver la foto" })).toHaveAttribute("href", `#foto-${photoIds.a2}`)
-  await expect(page.getByRole("heading", { level: 2, name: "Firma del mecánico" })).toBeVisible()
+  // La firma (quién y cuándo) vive en «Datos del registro»: ya no hay una tarjeta «Firma del mecánico» aparte (UI-REG-14).
+  await expect(page.getByRole("heading", { level: 2, name: "Datos del registro" })).toBeVisible()
+  await expect(page.getByText("Firmado el", { exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Firma del mecánico" })).toHaveCount(0)
   await expect(page.getByText(/segunda etapa/)).toHaveCount(0)
   await expect(page.getByRole("heading", { level: 2, name: "Notas del mecánico" })).toBeVisible()
 
@@ -531,6 +534,7 @@ test("anular exige motivo, ofrece el registro corregido y desaparece de los cál
 
   const after = page.getByRole("dialog", { name: "Registro anulado" })
   await expect(after).toBeVisible()
+  // `rec.A` es una preventiva sin OT: el enlace lleva sólo el registro. Con OT, la app recibe también `&ot=<id>` (UI-APP-11).
   await expect(after.getByRole("link", { name: "Crear registro corregido" })).toHaveAttribute("href", `/m/mantencion?corregir=${rec.A.id}`)
   // «Cerrar» existe dos veces (el botón del pie y la X del diálogo): da igual cuál.
   await after.getByRole("button", { name: "Cerrar", exact: true }).first().click()

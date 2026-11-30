@@ -79,16 +79,21 @@ test("la lista une formularios y órdenes de trabajo, cuenta lo mismo que el Pan
   await page.goto(FAENA_A)
   await expectPageTitle(page, "Historial de mantenciones")
   await expect(textoVisible(page, new RegExp(`^${TOTAL} trabajos del 01-10-2026 al 20-11-2026 en ${QA.wsA.name}\\.`))).toBeVisible()
-  // El tipo se elige en un solo control, con el conteo de cada uno (A5).
-  await expect(page.getByRole("link", { name: `Todos (${TOTAL})`, exact: true })).toBeVisible()
-  await expect(page.getByRole("link", { name: `Correctivas (${TOTAL})`, exact: true })).toBeVisible()
-  await expect(page.getByRole("link", { name: "Preventivas (0)", exact: true })).toBeVisible()
+  // El tipo se elige en un solo control, dentro de «Más filtros», con el conteo de cada uno (A5).
+  await page.getByRole("button", { name: /^Más filtros/ }).click()
+  const tipos = page.getByRole("group", { name: "Filtrar por tipo de trabajo" })
+  await expect(tipos.getByRole("button", { name: `Todos (${TOTAL})`, exact: true })).toBeVisible()
+  await expect(tipos.getByRole("button", { name: `Correctivas (${TOTAL})`, exact: true })).toBeVisible()
+  await expect(tipos.getByRole("button", { name: "Preventivas (0)", exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Listo", exact: true }).click()
   // La OT del camión A1 es lo más reciente y trae su trabajo; las dos fuentes conviven en la misma tabla.
   await expect(rows(page)).toHaveCount(25)
-  await expect(rows(page).first()).toContainText(A1)
+  await expect(rows(page).first()).toContainText(QA.a1.code)
+  await expect(rows(page).first()).toContainText(QA.a1.plate)
   await expect(rows(page).first()).toContainText(`QA_ Trabajo correctivo ${QA.a1.code}`)
   await expect(rows(page).first()).toContainText("Orden de trabajo")
-  await expect(rows(page).nth(2)).toContainText(X1)
+  await expect(rows(page).nth(2)).toContainText(EX.bulk.code)
+  await expect(rows(page).nth(2)).toContainText(EX.bulk.plate)
   await expect(rows(page).nth(2)).toContainText("Formulario")
   // Página 2: los 7 trabajos que no caben en la primera.
   await page.goto(`${FAENA_A}&page=2`)
@@ -110,9 +115,11 @@ test("la búsqueda, el orden y la agrupación viajan en la URL y las filas los s
 
   // Orden por equipo: el enlace de la cabecera cambia la URL y la primera fila es la del equipo que va primero.
   await page.goto(FAENA_A)
-  await page.getByRole("region", { name: TABLE }).getByRole("link", { name: "Equipo", exact: true }).click()
+  // El nombre accesible de una cabecera ordenable incluye su estado oculto («Equipo, ordenar»): se busca por el rótulo.
+  await page.getByRole("region", { name: TABLE }).getByRole("link", { name: /^Equipo\b/ }).click()
   await expect(page).toHaveURL(/orden=equipo/)
-  await expect(rows(page).first()).toContainText(A1)
+  await expect(rows(page).first()).toContainText(QA.a1.code)
+  await expect(rows(page).first()).toContainText(QA.a1.plate)
 
   // Agrupar por equipo: aparece un encabezado por equipo, con su conteo.
   await page.getByRole("link", { name: "Por equipo", exact: true }).click()
@@ -187,7 +194,8 @@ test("la ficha del trabajo del formulario resume el trabajo, pliega los datos or
   await expectPageTitle(page, "Trabajo del formulario")
   await expect(page.getByText(middle!.text, { exact: true })).toBeVisible()
   await expect(page.getByText("Correctiva", { exact: true })).toBeVisible()
-  await expect(page.getByText("151000", { exact: true })).toBeVisible()
+  // La lectura se escribe con su unidad y separador de miles, como en el resto de la plataforma («151.000 km»).
+  await expect(page.getByText("151.000 km", { exact: true })).toBeVisible()
   // Los datos tal como venían en el formulario van plegados hasta que se piden.
   await expect(page.getByText("CONDUCTOR", { exact: true })).toBeHidden()
   await page.getByText(/^Ver los \d+ campos tal como venían en el formulario$/).click()
@@ -215,9 +223,11 @@ test("la hoja de vida del equipo muestra su línea de tiempo y lleva al historia
   await expect(page.getByText(/aún no tiene mantenciones/)).toHaveCount(0)
   // «Exportar Excel» baja lo mismo que muestra la tarjeta. El camión X1 no tiene nada firmado: antes respondía
   // «Este equipo todavía no tiene mantenciones que puedas exportar».
+  // «Exportar Excel» está en «Más acciones» de la ficha (UI-FIC-7): se abre el menú y se elige el ítem.
+  await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 30_000 }),
-    page.getByRole("button", { name: "Exportar Excel del historial de mantenciones", exact: true }).filter({ visible: true }).click(),
+    page.getByRole("menuitem", { name: "Exportar Excel", exact: true }).click(),
   ])
   expect(download.suggestedFilename()).toMatch(new RegExp(`^historial-${EX.bulk.code}-\\d{4}-\\d{2}-\\d{2}\\.xlsx$`))
   const book = await readBook(download)
@@ -237,14 +247,14 @@ test("«Órdenes de trabajo cerradas» avisa dónde están los trabajos anterior
   await login(page, ADMIN)
   await page.goto("/mantencion/ot?estado=cerrada")
   await expectPageTitle(page, "Órdenes de trabajo")
-  // Acotado al contenido: el menú lateral también tiene un ítem «Historial de mantenciones» (desde 2026-11-26).
-  const link = page.getByRole("main").getByRole("link", { name: "Historial de mantenciones", exact: true })
+  // El aviso en prosa se retiró (UI-OT-17): el enlace al Historial va en las acciones de la cabecera de «Cerradas». Acotado a
+  // la cabecera: el menú lateral también tiene un ítem «Historial de mantenciones» (desde 2026-11-26).
+  const link = page.getByRole("banner").getByRole("link", { name: "Historial de mantenciones", exact: true })
   await expect(link).toHaveAttribute("href", "/mantencion/registros/historicos")
-  await expect(textoVisible(page, /Los trabajos de los formularios y los registros firmados están en el/)).toBeVisible()
-  // Sólo en «Cerradas»: en las otras pestañas el aviso sobra.
+  // Sólo en «Cerradas»: en las otras pestañas el enlace sobra.
   await page.goto("/mantencion/ot?estado=en_ejecucion")
   await expectPageTitle(page, "Órdenes de trabajo")
-  await expect(page.getByRole("main").getByRole("link", { name: "Historial de mantenciones", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("banner").getByRole("link", { name: "Historial de mantenciones", exact: true })).toHaveCount(0)
   // Y el enlace lleva a la lista unificada.
   await page.goto("/mantencion/ot?estado=cerrada")
   await link.click()
@@ -275,13 +285,11 @@ test("en el teléfono la lista son tarjetas con vista previa y no desborda", asy
     await expect(page.getByRole("list", { name: "Trabajos de mantención como tarjetas" }).getByRole("button", { name: /^Vista previa del trabajo de / }).first()).toBeVisible()
     await page.waitForLoadState("networkidle")
     expect(await noOverflow(page)).toBe(true)
-    // El selector de tipo no cabe en 390 px: cada opción en una línea y el control se desplaza dentro de su caja, no la página.
+    // El tipo vive en «Más filtros», una hoja que cabe en 390 px: sus opciones se acomodan en líneas y la página no se desborda.
+    await page.getByRole("button", { name: /^Más filtros/ }).click()
     const tipos = page.getByRole("group", { name: "Filtrar por tipo de trabajo" })
-    await expect(tipos.getByRole("link", { name: /^Sin clasificar/ })).toHaveCount(1)
-    expect(await tipos.evaluate((group) => {
-      const box = group.parentElement as HTMLElement
-      return box.scrollWidth > box.clientWidth && getComputedStyle(box).overflowX === "auto"
-    })).toBe(true)
+    await expect(tipos.getByRole("button", { name: /^Sin clasificar/ })).toHaveCount(1)
+    await page.getByRole("button", { name: "Listo", exact: true }).click()
     // La matriz se desplaza dentro de su contenedor: la página (y el pozo) no.
     await page.goto(`${FAENA_A}&vista=matriz`)
     await expect(page.getByRole("table", { name: "Trabajos por equipo y mes" })).toBeVisible()

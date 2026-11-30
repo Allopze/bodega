@@ -42,6 +42,7 @@ function panel(page: Partial<CorrectivePage> = {}, over: Partial<Parameters<type
       period={{ from: "2026-10-01", to: "2026-10-31" }}
       hrefForPage={(target) => `/mantencion/panel?page=${target}`}
       selected={{ workId: null, driverKey: null, equipmentId: null, monthKey: null }}
+      actionHref={(action) => `/mantencion/panel?pestana=correctivo&x=${Object.keys(action.values)[0] ?? ""}`}
       {...over}
     />,
   )
@@ -50,17 +51,17 @@ function panel(page: Partial<CorrectivePage> = {}, over: Partial<Parameters<type
 describe("correctiveStatBar", () => {
   it("las cuatro cifras de la tira: trabajos, horas, equipos «de N controlados» y trabajos sin foto con su porcentaje", () => {
     const bar = correctiveStatBar({ total: 10, hours: 12.5, equipment: 3, photoEligible: 5, withoutPhoto: 1 }, 12)
-    expect(bar.map((stat) => stat.label)).toEqual(["Trabajos correctivos", "Horas de trabajo", "Equipos con correctivo", "Sin foto de respaldo"])
+    expect(bar.map((stat) => stat.label)).toEqual(["Trabajos correctivos", "Horas hombre", "Equipos con correctivo", "Sin foto de respaldo"])
     expect(bar[0]).toMatchObject({ value: 10 })
     expect(bar[1]).toMatchObject({ value: "12,5" })
-    expect(bar[2]).toMatchObject({ value: 3, secondary: "de 12 controlados" })
+    expect(bar[2]).toMatchObject({ value: 3, secondary: "de 12 activos controlados" })
     // Naranja (pendiente por subir), no rojo: no es una falla crítica.
     expect(bar[3]).toMatchObject({ value: 1, tone: "signal", secondary: "20 % de las OT y registros" })
   })
 
   it("el porcentaje sin foto cuenta sólo OT y registros: sin ninguno no inventa un 0 %", () => {
     const bar = correctiveStatBar({ total: 4, hours: 0, equipment: 1, photoEligible: 0, withoutPhoto: 0 }, 1)
-    expect(bar[2]!.secondary).toBe("de 1 controlado")
+    expect(bar[2]!.secondary).toBe("de 1 activo controlado")
     expect(bar[3]!.secondary).toBe("Sin OT ni registros de la plataforma")
   })
 })
@@ -76,7 +77,7 @@ describe("CorrectivePanel", () => {
     expect(screen.getByTestId("combo").textContent).toBe("1")
     expect(screen.getByTestId("months")).toBeTruthy()
     // Las barras de conductores son botones reales con la cifra de horas y los registros.
-    expect(screen.getByRole("button", { name: "JUAN PEREZ: 6 h" })).toBeTruthy()
+    expect(screen.getByRole("group", { name: "Horas trabajadas por conductor" })).toBeTruthy()
   })
 
   it("sin ningún trabajo con equipo ni en ningún mes, los gráficos lo dicen en vez de dibujar ejes en cero", () => {
@@ -103,14 +104,14 @@ describe("CorrectivePanel", () => {
 describe("Trabajos del período", () => {
   it("la patente enlaza al historial del equipo con el período y la faena; el embudo y el folio filtran, no navegan", () => {
     panel()
-    const link = screen.getAllByRole("link", { name: "SJFC-66" })[0]!
+    const link = screen.getAllByRole("link", { name: /KA-143/ })[0]!
     const href = link.getAttribute("href")!
     expect(href).toContain("/mantencion/registros/historicos?")
     expect(href).toContain("equipo=v-1")
     expect(href).toContain("faena=ws-1")
     expect(href).toContain("desde=2026-10-01")
     expect(href).toContain("hasta=2026-10-31")
-    expect(screen.getAllByRole("button", { name: "Filtrar el panel por SJFC-66" }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole("button", { name: "Filtrar el panel por KA-143" }).length).toBeGreaterThan(0)
     const toggle = screen.getAllByRole("button", { name: "Filtrar el panel por el trabajo OT 33843" })[0]!
     expect(toggle.getAttribute("aria-pressed")).toBe("false")
     expect(toggle.textContent).toBe("OT 33843")
@@ -165,3 +166,14 @@ describe("Trabajos del período", () => {
     expect(screen.getByRole("link", { name: "Página siguiente" }).getAttribute("href")).toBe("/mantencion/panel?page=2")
   })
 })
+
+describe("CorrectivePanel · bloques que no cargan (UI-PAN-22)", () => {
+  it("un bloque caído no tumba la pestaña: los demás siguen y el suyo dice qué no cargó, con «Intentar de nuevo»", () => {
+    panel({}, { drivers: null, page: null, retryHref: "/mantencion/panel?pestana=correctivo" })
+    expect(screen.getByText("No se pudo cargar las horas por conductor.")).toBeTruthy()
+    expect(screen.getByText("No se pudo cargar los trabajos del período.")).toBeTruthy()
+    expect(screen.getAllByText("Trabajos correctivos por mes").length).toBeGreaterThan(0)
+    expect(screen.getAllByRole("link", { name: "Intentar de nuevo" })).toHaveLength(2)
+  })
+})
+

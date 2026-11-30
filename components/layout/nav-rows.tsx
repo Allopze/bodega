@@ -6,11 +6,21 @@ import * as Collapsible from "@radix-ui/react-collapsible"
 import { CaretDown } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import { NAV_ICONS } from "./nav-icons"
-import { isHrefActive, visibleHrefsOf, type AreaNode, type NavItem } from "./nav-items"
+import { badgeLabelOf, isHrefActive, visibleHrefsOf, type AreaNode, type NavItem } from "./nav-items"
 
-function CountBadge({ count }: { count: number }) {
+/**
+ * Cifra de pendientes del menú. Con `label` (UI-NAV-3) dice qué cuenta, con el número exacto: el «99+» no basta
+ * y «Notas de pedido 3» no dice que son las que le tocan a esa persona. `role="img"` porque un `aria-label`
+ * sobre un `span` sin rol no lo lee ningún lector de pantalla.
+ */
+function CountBadge({ count, label }: { count: number; label?: string | null }) {
   return (
-    <span className="ml-auto shrink-0 rounded-full bg-signal-tint px-1.5 py-0.5 font-mono text-2xs font-semibold tabular-nums text-signal-ink">
+    <span
+      className="ml-auto shrink-0 rounded-full bg-signal-tint px-1.5 py-0.5 font-mono text-2xs font-semibold tabular-nums text-signal-ink"
+      title={label ?? undefined}
+      role={label ? "img" : undefined}
+      aria-label={label ?? undefined}
+    >
       {count > 99 ? "99+" : count}
     </span>
   )
@@ -88,7 +98,7 @@ function LeafRow({
     >
       {Icon && <Icon size={20} weight="regular" className={navIconClass(active)} />}
       <span title={item.label} className="flex-1 truncate">{item.label}</span>
-      {count > 0 && <CountBadge count={count} />}
+      {count > 0 && <CountBadge count={count} label={badgeLabelOf(item.href, count)} />}
     </Link>
   )
 }
@@ -140,7 +150,7 @@ function BranchRow({
         >
           {Icon && <Icon size={20} weight="regular" className={navIconClass(active, childActive)} />}
           <span title={item.label} className="flex-1 truncate">{item.label}</span>
-          {count > 0 && <CountBadge count={count} />}
+          {count > 0 && <CountBadge count={count} label={badgeLabelOf(item.href, count)} />}
         </Link>
         <Collapsible.Trigger asChild>
           <button type="button" aria-label={`Mostrar destinos de ${item.label}`} aria-expanded={open} className="flex shrink-0 items-center self-stretch px-2 text-text-faint hover:text-(--color-text)">

@@ -110,7 +110,7 @@ test.describe("Nota de pedido · casos negativos", () => {
     for (const reason of ["abc", "   ", ""]) {
       const respuesta = await repetirAccion(page, acciones.en_espera, { noteId: rechazable.id, reason })
       expect(respuesta.ok, `motivo «${reason}»`).toBe(false)
-      expect(respuesta.raw).toContain("Escribe un motivo de al menos 5 caracteres.")
+      expect(respuesta.raw).toContain("Escribe un motivo de al menos 10 caracteres.")
     }
     // Con motivo válido pero la nota ya en espera: tampoco.
     expect(await repetirAccion(page, acciones.en_espera, { noteId: rechazable.id, reason: "Otro motivo válido" })).toMatchObject({ ok: false, message: `La nota ${rechazable.code} ya está en espera.` })
@@ -281,7 +281,7 @@ test.describe("Nota de pedido · casos negativos", () => {
     for (const nombre of [ACEPTAR_Y_ENVIAR, "Poner en espera", "Rechazar nota", "Anular nota", "Reabrir"]) {
       await expect(page.getByRole("button", { name: nombre, exact: true })).toHaveCount(0)
     }
-    // Una nota anulada sale de «Por revisar» y queda en «Cerradas» (como las notas finales).
+    // Una nota anulada sale de «Por resolver» y queda en «Cerradas» (como las notas finales).
     await page.goto("/mantencion/notas-pedido?estado=por_revisar")
     await expect(listRecord(page, rechazable.code)).toHaveCount(0)
     await page.goto("/mantencion/notas-pedido?estado=cerradas")

@@ -16,8 +16,8 @@ import { can, requireAnyPermission } from "@/lib/auth/can"
 import { recordKindText } from "@/lib/mantencion/format"
 import { canObserveRecord, viewerFromSession } from "@/lib/services/mantencion/access"
 import { loadRecordDetail } from "@/lib/services/mantencion/records-detail"
-import { parseRecordListContext, recordDetailHref, recordListHref, type RawSearchParams } from "@/lib/services/mantencion/records-filters"
-import { loadRecordNeighbors } from "@/lib/services/mantencion/records-query"
+import { correctionHref, parseRecordListContext, recordDetailHref, recordListHref, type RawSearchParams } from "@/lib/services/mantencion/records-filters"
+import { loadRecordNeighbors, loadRecordWorkOrderLink } from "@/lib/services/mantencion/records-query"
 import { formatDateTime } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
@@ -35,9 +35,10 @@ export default async function RecordDetailPage({ params, searchParams }: { param
   // De qué lista se llegó (`?lista=`), si se llegó desde una: da el anterior y el siguiente y el «Volver».
   const context = parseRecordListContext(await searchParams)
   // `null` cubre «no existe» y «no es de tu alcance»: el mismo 404, sin confirmar que el id existe.
-  const [detail, neighbors] = await Promise.all([
+  const [detail, neighbors, workOrder] = await Promise.all([
     loadRecordDetail(viewer, id),
     context ? loadRecordNeighbors(viewer, context.query, id) : Promise.resolve(null),
+    loadRecordWorkOrderLink(viewer, id),
   ])
   if (!detail) notFound()
   const listHref = context ? recordListHref(context.listQuery, neighbors?.position) : "/mantencion/registros"
@@ -57,6 +58,8 @@ export default async function RecordDetailPage({ params, searchParams }: { param
   const folio = detail.folio ?? "Sin folio"
   const equipmentName = `${detail.equipment.code}${detail.equipment.noPlate || detail.equipment.plate === detail.equipment.code ? "" : ` · ${detail.equipment.plate}`}`
   const voided = detail.status === "anulado"
+  // La corrección sale de la app del mecánico: sólo la ofrece quien puede usarla y actúa sobre el registro.
+  const correct = detail.canAct && can(session, "mant:app:use") ? correctionHref(detail.id, workOrder?.id ?? null) : null
 
   return (
     <PageContainer width="workbench">
@@ -70,7 +73,9 @@ export default async function RecordDetailPage({ params, searchParams }: { param
           { label: folio },
         ]}
         actions={
+          // `key` por registro: al pasar al siguiente, el texto a medias de «Observar» no viaja con el componente (UI-REG-2).
           <RecordActions
+            key={detail.id}
             recordId={detail.id}
             folio={detail.folio}
             status={detail.status}
@@ -79,7 +84,7 @@ export default async function RecordDetailPage({ params, searchParams }: { param
             canObserve={detail.canAct && can(session, "mant:records:observe") && canObserveRecord(viewer, detail)}
             canReview={detail.canAct && can(session, "mant:records:review") && !isOwnRecord({ registeredBy: detail.registeredById, executorUserId: detail.executorUserId }, session.user.id)}
             canVoid={detail.canAct && can(session, "mant:records:void")}
-            canCorrect={detail.canAct && can(session, "mant:app:use")}
+            correctHref={correct}
             queue={queue}
           />
         }
@@ -116,6 +121,12 @@ export default async function RecordDetailPage({ params, searchParams }: { param
           <p>No cuenta en las lecturas, el estado de los equipos ni los indicadores.</p>
           <p className="mt-1.5">Motivo: {detail.voided.reason}</p>
           <p className="mt-0.5">{detail.voided.userName} · {formatDateTime(detail.voided.createdAt)}</p>
+          {/* Sin corrección, el camino a ella queda a la vista aunque se haya cerrado el diálogo de anular (UI-REG-20). */}
+          {correct && !detail.correctedBy && (
+            <Link href={correct} className="mt-2 inline-flex min-h-11 items-center font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline sm:min-h-6">
+              Crear registro corregido
+            </Link>
+          )}
         </Callout>
       )}
 
@@ -125,7 +136,7 @@ export default async function RecordDetailPage({ params, searchParams }: { param
         <div className="flex min-w-0 flex-col gap-4">
           <EquipmentSection detail={detail} />
           <RecordDataSection detail={detail} />
-          {detail.kind === "P" ? <PreventiveSection detail={detail} /> : <CorrectiveSections detail={detail} />}
+          {detail.kind === "P" ? <PreventiveSection detail={detail} /> : <CorrectiveSections detail={detail} workOrder={workOrder} />}
         </div>
         <RecordAside detail={detail} photos={<PhotoGallery photos={photos} />} />
       </div>

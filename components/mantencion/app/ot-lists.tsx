@@ -1,28 +1,12 @@
 "use client"
 
-import { useState, type CSSProperties } from "react"
+import { useState } from "react"
 import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import { isClosedStatus, type OtView, type OtViews } from "@/lib/mantencion/client/ot-model"
-import { OT_STATUS_LABELS, type OtStatus } from "@/lib/mantencion/work-order-states"
+import { OT_STATUS_LABELS, OT_STATUS_TONES, workOrderTypeText } from "@/lib/mantencion/work-order-states"
+import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
 import { formatDate } from "@/lib/utils"
 import { IconChevronDown, IconChevronRight, IconChevronUp } from "./icons"
-
-/** «Reparación», «Mantención» o «Reparación y mantención», según lo marcado en el talonario. */
-export function otKindText(ot: { repair: boolean; maintenance: boolean }): string {
-  if (ot.repair && ot.maintenance) return "Reparación y mantención"
-  return ot.repair ? "Reparación" : "Mantención"
-}
-
-/** Sólo `en_ejecucion` y `trabajo_terminado` piden atención (ámbar); cerrada se ve tranquila; el resto va en verde suave. */
-const TAG_STYLE: Record<OtStatus, CSSProperties> = {
-  solicitada: { background: "var(--ln3)", color: "var(--ink)" },
-  asignada: { background: "var(--gt)", color: "var(--gi)" },
-  en_ejecucion: { background: "#fff3c4", color: "#5c4600" },
-  trabajo_terminado: { background: "var(--gt)", color: "var(--gi)" },
-  recepcionada: { background: "var(--gt)", color: "var(--gi)" },
-  cerrada: { background: "var(--ln3)", color: "var(--ink)" },
-  anulada: { background: "#fbe3dc", color: "#8f1c12" },
-}
 
 function OtCard({ view, onOpen }: { view: OtView; onOpen: (view: OtView) => void }) {
   const { ot } = view
@@ -31,15 +15,15 @@ function OtCard({ view, onOpen }: { view: OtView; onOpen: (view: OtView) => void
     <button type="button" className="duerow" style={{ alignItems: "flex-start" }} onClick={() => onOpen(view)}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="c">{eq}</div>
-        <div className="d"><span className="mono nw" style={{ fontSize: 14 }}>{ot.folio}</span> · {otKindText(ot)}</div>
+        <div className="d"><span className="mono nw" style={{ fontSize: 14 }}>{ot.folio}</span> · {workOrderTypeText(ot)}</div>
         {ot.entry ? <div className="d">Entrega estimada: <span className="nw">{formatDate(ot.entry.estimatedDeliveryDate)}</span></div> : null}
-        {ot.outOfWorksite ? <div className="d">Equipo de otra faena · {ot.worksiteName}</div> : null}
-        {view.returnedReason ? <div className="d" style={{ color: "var(--err)", fontWeight: 700 }}>Devuelta: {view.returnedReason}</div> : null}
-        {view.rejected.length > 0 ? <div className="d" style={{ color: "var(--err)", fontWeight: 700 }}>Un cambio no se pudo enviar. Ábrela para verlo.</div> : null}
+        {ot.outOfWorksite ? <div className="d">Equipo de otra faena · {ot.currentWorksiteName ?? ot.worksiteName}</div> : null}
+        {view.returnedReason ? <div className="d" style={{ color: "var(--err)", fontWeight: 600 }}>Devuelta: {view.returnedReason}</div> : null}
+        {view.rejected.length > 0 ? <div className="d" style={{ color: "var(--err)", fontWeight: 600 }}>Un cambio no se pudo enviar. Ábrela para verlo.</div> : null}
       </div>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flexShrink: 0 }}>
-        <span className="dtag" style={TAG_STYLE[ot.status]}>{OT_STATUS_LABELS[ot.status]}</span>
-        {view.pending ? <span className="dtag" style={{ background: "var(--amt)", color: "var(--ink)" }}>Sin enviar</span> : null}
+        <span className={`dtag t-${OT_STATUS_TONES[ot.status]}`}>{OT_STATUS_LABELS[ot.status]}</span>
+        {view.pending ? <span className="dtag t-signal">{SYNC_LABEL.pending}</span> : null}
       </div>
       <IconChevronRight />
     </button>

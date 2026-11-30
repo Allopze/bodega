@@ -209,7 +209,7 @@ export async function registrarCorrectivaDesdeOt(
   const { folio } = opciones
   const nombreRepuesto = opciones.repuesto ?? REPUESTO.name
   await app.getByRole("dialog", { name: folio, exact: true }).getByRole("button", { name: "Registrar correctiva", exact: true }).click()
-  await expect(app.getByText("PASO 2/5")).toBeVisible()
+  await expect(app.getByText("Paso 2 de 5")).toBeVisible()
   await expect(app.getByRole("button", { name: /^Cambiar equipo/ })).toHaveCount(0)
   await expect(app.getByText(/Última lectura registrada: [\d.]+|No hay lecturas anteriores de este equipo\./)).toBeVisible()
   // La última lectura vigente la dice la propia pantalla (un registro anulado deja de contar): sólo se sube 1, sin salto que confirmar.
@@ -249,7 +249,7 @@ export async function registrarCorrectivaDesdeOt(
   await expect(app.getByRole("group", { name: "Orden de trabajo" }).getByText(folio)).toBeVisible()
   await app.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
 
-  await expect(app.getByText("PASO 4/5")).toBeVisible()
+  await expect(app.getByText("Paso 4 de 5")).toBeVisible()
   await app.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(app, `${opciones.equipoCode} NP`))
   await expect(app.getByRole("img", { name: "Foto 1 del trabajo" })).toBeVisible()
   await app.getByRole("button", { name: "Revisar registro", exact: true }).click()

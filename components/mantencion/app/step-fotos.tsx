@@ -4,6 +4,7 @@ import type { Dispatch } from "react"
 import type { FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { FlowAction } from "@/lib/mantencion/client/flow"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
+import { NO_NEWS } from "@/lib/mantencion/client/flow-text"
 import { PhotoGrid, PhotoSlot } from "./photo-slot"
 import { FieldError } from "./ui"
 import type { PhotoCaptureContext } from "./use-photo"
@@ -11,9 +12,6 @@ import type { PhotoCaptureContext } from "./use-photo"
 export function photoContext(draft: FlowDraft, row: FleetRow, deviceId: string, kind: PhotoCaptureContext["kind"]): PhotoCaptureContext {
   return { authorUserId: draft.userId, deviceId, kind, equipment: { code: row.eq.code, plate: row.eq.plate } }
 }
-
-/** Lo que dice «Sin novedad»: el atajo de las notas obligatorias. Se puede editar después. */
-export const NO_NEWS = "Sin novedad"
 
 /**
  * Paso «Fotos». Preventiva: la foto de los filtros, la del sticker y las notas
@@ -43,7 +41,7 @@ export function StepFotos({ draft, dispatch, row, deviceId }: { draft: FlowDraft
         onChange={(id) => dispatch({ type: "photo", slot: "sticker", id })} />
       <div>
         <label className="lbl" htmlFor="obs">Notas <small>· obligatorias</small></label>
-        <textarea id="obs" className={draft.errors.notes ? "inp bad" : "inp"} rows={3} value={draft.notes} placeholder="Qué encontraste, qué queda pendiente" aria-invalid={Boolean(draft.errors.notes)}
+        <textarea id="obs" className={draft.errors.notes ? "inp bad" : "inp"} rows={3} value={draft.notes} maxLength={2000} placeholder="Qué encontraste, qué queda pendiente" aria-invalid={Boolean(draft.errors.notes)}
           onChange={(event) => dispatch({ type: "patch", patch: { notes: event.target.value } })} />
         {shortcut ? (
           <div className="chips" style={{ marginTop: 8 }}>

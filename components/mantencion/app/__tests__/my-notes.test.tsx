@@ -66,7 +66,7 @@ describe("hoja «Mis notas»", () => {
     expect(first.getByText("hoy 14:00")).toBeTruthy()
 
     const second = within(sheet().getByRole("region", { name: "NP-2026-0100" }))
-    expect(second.getByText("En gestión")).toBeTruthy()
+    expect(second.getByText("Por resolver")).toBeTruthy()
     expect(second.getByText("KA-140 · SGCP-84 · OT-BIO-0001")).toBeTruthy()
     expect(second.getByText("Pedido")).toBeTruthy()
   })
@@ -123,7 +123,7 @@ describe("hoja «Mis notas»", () => {
     await enqueueSimple(rejected)
     renderNotes([], [rejected])
     const card = within(sheet().getByRole("region", { name: "Pedido de repuestos" }))
-    expect(card.getByText("No se pudo enviar")).toBeTruthy()
+    expect(card.getByText("Rechazado")).toBeTruthy()
     expect(card.getByText("Motivo: Esa faena no es de tu alcance.")).toBeTruthy()
     fireEvent.click(card.getByRole("button", { name: "Entendido" }))
     await waitFor(async () => expect((await listQueue()).some((item) => item.type === "parts_note")).toBe(false))

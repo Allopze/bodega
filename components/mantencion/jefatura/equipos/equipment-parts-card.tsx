@@ -6,7 +6,8 @@ import { isPartsNoteOpen } from "@/lib/mantencion/contracts"
 import { formatNumber, plural } from "@/lib/mantencion/format"
 import type { EquipmentConsumption, EquipmentList, EquipmentNote } from "@/lib/services/mantencion/equipment-parts"
 import { formatDate, formatQty } from "@/lib/utils"
-import { consumptionMeta, NOTE_STATUS_TEXT, NOTE_STATUS_TONE } from "../notas-pedido/parts-notes-format"
+import { consumptionMeta } from "../notas-pedido/parts-notes-format"
+import { NoteStatusBadge } from "../notas-pedido/note-status-badge"
 import { SectionCard } from "../shared/section-card"
 import type { EquipmentPartsData } from "./equipment-detail-types"
 
@@ -15,7 +16,7 @@ export const PARTS_VISIBLE_ROWS = 5
 /** Líneas de una nota que se resumen en su fila. */
 const NOTE_LINES_SHOWN = 3
 
-const LINK = "inline-flex min-h-11 items-center font-mono text-xs font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline sm:min-h-0"
+const LINK = "inline-flex min-h-11 items-center font-mono text-xs font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline sm:min-h-6"
 const MUTED = "text-xs text-[var(--color-text-muted)]"
 
 /** Código con enlace sólo si quien mira puede abrir el destino: un enlace que da 403/404 es peor que ninguno. */
@@ -31,14 +32,14 @@ function NoteRow({ note, canOpenNotes, canOpenWorkOrders }: { note: EquipmentNot
     <li className="py-2.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Code href={canOpenNotes ? `/mantencion/notas-pedido/${note.id}` : null}>{note.code}</Code>
-        <Badge variant={NOTE_STATUS_TONE[note.status]} size="sm">{NOTE_STATUS_TEXT[note.status]}</Badge>
+        <NoteStatusBadge status={note.status} />
         {note.urgent && isPartsNoteOpen(note.status) && <Badge variant="signal" size="sm">Urgente</Badge>}
         <span className="ml-auto font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{formatDate(note.createdAt)}</span>
       </div>
       <p className={`mt-0.5 ${MUTED}`}>
         {note.workOrderId && note.workOrderFolio
           ? (canOpenWorkOrders
-            ? <Link href={`/mantencion/ot/${note.workOrderId}`} className="font-mono text-[var(--color-primary-ink)] underline-offset-2 hover:underline">{note.workOrderFolio}</Link>
+            ? <Link href={`/mantencion/ot/${note.workOrderId}`} className="inline-flex min-h-6 items-center font-mono text-[var(--color-primary-ink)] underline-offset-2 hover:underline">{note.workOrderFolio}</Link>
             : <span className="font-mono">{note.workOrderFolio}</span>)
           : "Sin OT"}
         {note.otherChargeLines > 0 && <> · {plural(note.otherChargeLines, "línea más con otro cargo", "líneas más con otro cargo")}</>}
@@ -80,7 +81,7 @@ function ConsumptionRow({ row }: { row: EquipmentConsumption }) {
  * Una lista corta de entrada: las primeras `PARTS_VISIBLE_ROWS` filas y, si hay más, el resto tras un «Mostrar N más»
  * nativo (`<details>`, sin JavaScript). Con el tope del servicio, 50 filas por lista no caben a la vista de una ficha.
  */
-function FoldedRows<T extends { id: string }>({ label, rows, renderRow }: { label: string; rows: T[]; renderRow: (row: T) => ReactNode }) {
+export function FoldedRows<T extends { id: string }>({ label, rows, renderRow }: { label: string; rows: T[]; renderRow: (row: T) => ReactNode }) {
   const head = rows.slice(0, PARTS_VISIBLE_ROWS)
   const rest = rows.slice(PARTS_VISIBLE_ROWS)
   const listClass = "divide-y divide-[var(--color-border)]"
@@ -128,7 +129,7 @@ export function EquipmentPartsCard({ parts }: { parts: EquipmentPartsData | null
   if (!parts || (!parts.notes && !parts.consumptions)) return null
   const { notes, consumptions, canOpenNotes, canOpenWorkOrders } = parts
   return (
-    <SectionCard title="Notas de pedido y repuestos usados" description="Lo que se pidió para este equipo y lo que sus mantenciones declararon usar.">
+    <SectionCard title="Notas de pedido y repuestos usados">
       {notes && <NotesSection notes={notes} canOpenNotes={canOpenNotes} canOpenWorkOrders={canOpenWorkOrders} />}
       {consumptions && <ConsumptionsSection consumptions={consumptions} />}
     </SectionCard>

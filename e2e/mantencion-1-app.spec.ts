@@ -85,7 +85,7 @@ async function registrarCorrectiva(page: Page, opciones: { indice?: number; desc
   await page.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
 
   // Las fotos tienen su propio paso (4/5), a todo el ancho como las de la preventiva.
-  await expect(page.getByText("PASO 4/5")).toBeVisible()
+  await expect(page.getByText("Paso 4 de 5")).toBeVisible()
   const cantidad = opciones.fotos ?? 1
   for (let n = 1; n <= cantidad; n++) {
     await page.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(page, `${codigo} foto ${n}`))
@@ -176,7 +176,7 @@ test.describe("App del mecánico", () => {
     await primero.click()
 
     // Entra directo al paso 2 con el equipo ya elegido.
-    await expect(pagina.getByText("PASO 2/5")).toBeVisible()
+    await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
     const ultima = await ultimaLectura(pagina)
     await campoLectura(pagina).fill(String(ultima + 110))
     await expect(pagina.getByText(/toca la de 40\.000 km/)).toBeVisible()
@@ -186,7 +186,7 @@ test.describe("App del mecánico", () => {
     // «Continuar» no se bloquea: con ítems sin marcar valida al tocarlo, dice cuántos faltan y se queda en la pauta.
     await pagina.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
     await expect(pagina.getByRole("alert").filter({ hasText: /^Faltan \d+ ítems por marcar\.$/ })).toBeVisible()
-    await expect(pagina.getByText("PASO 3/5")).toBeVisible()
+    await expect(pagina.getByText("Paso 3 de 5")).toBeVisible()
     for (let vuelta = 0; vuelta < 12; vuelta++) {
       const todo = pagina.getByRole("button", { name: /^(Todo realizado en|Marcar los \d+ que faltan)/ })
       if (!(await todo.count())) break
@@ -217,7 +217,7 @@ test.describe("App del mecánico", () => {
     // «Cambiar» lleva al paso y vuelve DIRECTO a Revisar.
     await expect(pagina.getByText(`Firmas como ${NOMBRE_MEC1}.`)).toBeVisible()
     await pagina.getByRole("button", { name: "Cambiar notas", exact: true }).click()
-    await expect(pagina.getByText("PASO 4/5")).toBeVisible()
+    await expect(pagina.getByText("Paso 4 de 5")).toBeVisible()
     await pagina.getByLabel(/^Notas/).fill("Sin novedad. Se cambió el sticker.")
     await pagina.getByRole("button", { name: "Volver a revisar", exact: true }).click()
     await expect(pagina.getByRole("button", { name: "Firmar y guardar", exact: true })).toBeVisible()
@@ -260,7 +260,8 @@ test.describe("App del mecánico", () => {
     await pagina.reload()
     await expect(pagina.getByRole("heading", { name: /^(Buenos días|Buenas tardes|Buenas noches), / })).toBeVisible({ timeout: 30_000 })
     await expect(resumen(pagina).getByText("Folio pendiente")).toBeVisible()
-    await expect(resumen(pagina).getByText("En el teléfono")).toBeVisible()
+    // Pendiente de envío se dice «Por enviar» en toda la app (UI-APP-5; antes «En el teléfono»).
+    await expect(resumen(pagina).getByText("Por enviar", { exact: true })).toBeVisible()
     await expect(pagina.getByRole("region", { name: /^Equipos? en taller$/ }).getByText(codigoCorrectiva)).toBeVisible()
     await expect(pagina.getByText(/Sin señal · 2 registros guardados|Sin señal · 1 registro guardado/)).toBeVisible()
 
@@ -289,9 +290,9 @@ test.describe("App del mecánico", () => {
 
     const aviso = pagina.getByRole("alert").filter({ hasText: "Son 363.000 km más que la última vez. ¿Está bien?" })
     await expect(aviso).toBeVisible()
-    await expect(pagina.getByText("PASO 2/5")).toBeVisible() // no avanzó sin confirmar
+    await expect(pagina.getByText("Paso 2 de 5")).toBeVisible() // no avanzó sin confirmar
     await aviso.getByRole("button", { name: "Sí, está bien", exact: true }).click()
-    await expect(pagina.getByText("PASO 3/5")).toBeVisible()
+    await expect(pagina.getByText("Paso 3 de 5")).toBeVisible()
 
     // Mismo orden que `registrarCorrectiva`: trabajos con sus repuestos y «¿sigue en taller?»; después, las fotos en su paso.
     await pagina.getByRole("group", { name: "Agregar trabajo" }).getByRole("button").first().click()
@@ -355,7 +356,8 @@ test.describe("Historial del equipo", () => {
       const detalle = pagina.getByRole("dialog", { name: /^MC-BIO-\d{4}$/ })
       await expect(detalle.getByText(NOMBRE_MEC1)).toBeVisible()
       await expect(detalle.getByRole("region", { name: "Fotos del registro" }).getByRole("img")).toHaveCount(3, { timeout: 30_000 })
-      await detalle.getByRole("button", { name: "Cerrar", exact: true }).click()
+      // La hoja trae dos «Cerrar» (UI-APP-24): el de la cabecera y el del pie; se usa el de la cabecera.
+      await detalle.getByRole("button", { name: "Cerrar", exact: true }).first().click()
 
       // Sin señal y tras recargar: el historial y las fotos ya vistas siguen en el teléfono.
       await telefono.setOffline(true)
@@ -389,7 +391,7 @@ test.describe("Salir de un registro", () => {
       const codigo = ((await fila.innerText()).split("\n")[0] ?? "").split(" · ")[0] ?? ""
       await fila.click()
       await pagina.getByRole("button", { name: `Continuar con ${codigo}`, exact: true }).click()
-      await expect(pagina.getByText("PASO 2/5")).toBeVisible()
+      await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
 
       // «Salir» está en la barra de arriba en cada paso; el diálogo conserva por defecto.
       await pagina.getByRole("button", { name: "Salir del registro", exact: true }).click()
@@ -398,7 +400,7 @@ test.describe("Salir de un registro", () => {
       await expect(dialogo.getByRole("button", { name: "Guardar y salir", exact: true })).toBeFocused()
       await dialogo.getByRole("button", { name: "Seguir registrando", exact: true }).click()
       await expect(dialogo).toHaveCount(0)
-      await expect(pagina.getByText("PASO 2/5")).toBeVisible()
+      await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
 
       await pagina.getByRole("button", { name: "Salir del registro", exact: true }).click()
       await dialogo.getByRole("button", { name: "Guardar y salir", exact: true }).click()
@@ -409,7 +411,7 @@ test.describe("Salir de un registro", () => {
       await pagina.reload()
       await expect(borradores.getByText(new RegExp(`^Correctiva sin terminar · ${codigo}`))).toBeVisible({ timeout: 30_000 })
       await borradores.getByRole("button", { name: /^Seguir Correctiva sin terminar/ }).click()
-      await expect(pagina.getByText("PASO 2/5")).toBeVisible()
+      await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
 
       // Descartar es la única forma de perderlo.
       await pagina.getByRole("button", { name: "Salir del registro", exact: true }).click()

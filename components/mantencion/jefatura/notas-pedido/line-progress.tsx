@@ -24,7 +24,9 @@ export function LineProgress({ line, usage = true }: { line: { stage: PartsNoteL
           )}
         >
           {index > 0 && <span aria-hidden className="text-[var(--color-text-faint)]">{" → "}</span>}
-          <span className="font-mono tabular-nums">{step.label}</span>
+          {/* La palabra va en la fuente del cuerpo y sólo la cifra en mono: los rótulos no compiten con los números (UI-NP-21). */}
+          <span>{step.word}</span>
+          {step.figure && <span className="font-mono tabular-nums">{` ${step.figure}`}</span>}
         </li>
       ))}
     </ol>

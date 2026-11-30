@@ -1,16 +1,19 @@
 "use client"
 
 import * as React from "react"
-import { usePathname, useRouter } from "next/navigation"
-import { PencilSimple } from "@phosphor-icons/react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { CaretDown, PencilSimple } from "@phosphor-icons/react"
 import { VehiclePurchasesCard } from "@/components/fleet/vehicle-purchases-card"
 import { Button } from "@/components/ui/button"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader, type BreadcrumbItem } from "@/components/ui/page-header"
-import { ExportButton } from "@/components/ui/export-button"
+import { useXlsxExport } from "@/components/ui/export-button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { NewWorkOrderCta, type NewOtSheetProps } from "@/components/mantencion/jefatura/ot/new-ot-sheet"
 import { updateEquipmentPlanAction } from "@/app/(app)/mantencion/equipos/actions"
 import { exportEquipmentHistoryAction } from "@/app/(app)/mantencion/equipos/[id]/actions"
+import { useVehicleEditor } from "@/app/(app)/flota/[id]/_ficha/vehicle-edit-button"
+import { useVehicleOwnershipEditor } from "@/app/(app)/flota/[id]/_ficha/vehicle-ownership-button"
 import { toast } from "@/lib/toast"
 import { EquipmentPlanForm } from "./equipment-plan-form"
 import { EMPTY_PRIOR_PREVENTIVE, EquipmentPriorPreventiveFields } from "./equipment-prior-preventive-fields"
@@ -22,14 +25,90 @@ import { EquipmentPlanCard, EquipmentStatusCard } from "./equipment-read-section
 import type { EquipmentDetailData, EquipmentEditData } from "./equipment-detail-types"
 
 /**
+ * Tras incorporar un vehículo que ya estaba en la flota, el alta redirige aquí con `?incorporado=1` (UI-EQ-1): se avisa una
+ * vez y se limpia la URL. Va en su propio límite de Suspense porque `useSearchParams` lo exige, y no pinta nada.
+ */
+function IncorporationNotice({ code }: { code: string }) {
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
+  const incorporated = searchParams.get("incorporado") === "1"
+  const announcedRef = React.useRef(false)
+  React.useEffect(() => {
+    if (!incorporated || announcedRef.current) return
+    announcedRef.current = true
+    toast.success(`${code} ya estaba en la flota: se incorporó a Mantención.`)
+    router.replace(pathname, { scroll: false })
+  }, [incorporated, code, pathname, router])
+  return null
+}
+
+/** «Más acciones» (atributo `data-mant-acciones`) al que vuelve el foco tras cerrar el plan: la cabecera existe dos veces (escritorio y móvil). */
+function focusVisibleMoreActions() {
+  const trigger = Array.from(document.querySelectorAll<HTMLElement>("[data-mant-acciones]")).find((el) => el.getClientRects().length > 0)
+  trigger?.focus()
+}
+
+/**
+ * «Más acciones» de la cabecera de la ficha (UI-FIC-7 B, UI-TRV-16): lo que no es la tarea de todos los días. La
+ * cabecera sólo muestra «Crear orden de trabajo»; el resto va aquí, como en la ficha de la OT. Los diálogos de la
+ * identidad y del propietario se dibujan fuera del menú, que se desmonta al cerrarse.
+ */
+function EquipmentMoreActions({ vehicleId, canExport, onEditPlan, vehicleEditable }: {
+  vehicleId: string
+  canExport: boolean
+  /** Abre «Editar plan de mantención»; `null` si quien mira no puede administrar equipos o ya está editando. */
+  onEditPlan: (() => void) | null
+  /** `true` si quien mira puede editar el vehículo (padrón): habilita «Editar vehículo» y «Propietario y ubicación». */
+  vehicleEditable: boolean
+}) {
+  const exporter = useXlsxExport(exportEquipmentHistoryAction, vehicleId)
+  const vehicle = useVehicleEditor(vehicleId)
+  const owner = useVehicleOwnershipEditor(vehicleId)
+  const triggerRef = React.useRef<HTMLButtonElement>(null)
+  if (!canExport && !onEditPlan && !vehicleEditable) return null
+  return (
+    <>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button ref={triggerRef} variant="ghost" size="sm" loading={exporter.loading} data-mant-acciones="">
+            Más acciones
+            <CaretDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          // Mientras el menú termina su salida (120–150 ms) sigue montado y escucha los clics fuera. Un clic en
+          // «Más acciones» lo abriría y, en el mismo gesto, ese cierre lo cerraba de nuevo. Lo decide el disparador.
+          onPointerDownOutside={(event) => {
+            if (event.target instanceof Node && triggerRef.current?.contains(event.target)) event.preventDefault()
+          }}
+        >
+          {onEditPlan && (
+            <DropdownMenuItem onSelect={onEditPlan}>
+              <PencilSimple size={14} aria-hidden className="mr-2" />
+              Editar plan de mantención
+            </DropdownMenuItem>
+          )}
+          {vehicleEditable && <DropdownMenuItem onSelect={() => vehicle.openEditor()}>Editar vehículo</DropdownMenuItem>}
+          {vehicleEditable && <DropdownMenuItem onSelect={() => owner.openEditor()}>Propietario y ubicación</DropdownMenuItem>}
+          {canExport && <DropdownMenuItem onSelect={() => exporter.run()}>Exportar Excel</DropdownMenuItem>}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {vehicle.dialog}
+      {owner.dialog}
+    </>
+  )
+}
+
+/**
  * Pestaña «Mantención» de la ficha única del vehículo (§10; ficha única desde la crítica
- * 2026-11-15). La cabecera y las pestañas son las de la ficha (`header`, `tabs`, y «Editar
- * vehículo» en `fichaActions`); las demás acciones son las de Mantención. Se abre en modo LECTURA
- * —estado de mantención (con el taller y las lecturas), plan de mantención, historial de cambios,
- * compras vinculadas, notas de pedido y repuestos usados, seguro, historial de mantenciones y órdenes de trabajo— y «Editar plan de mantención» cambia la columna principal por
- * el formulario de la pauta, la lectura inicial y la baja. La identidad del equipo se edita sólo en
- * «Editar vehículo» (paso 4b). Las acciones viven en `PageHeader` (regla de layout 5); por eso
- * este componente de cliente es quien lo rinde.
+ * 2026-11-15). La cabecera y las pestañas son las de la ficha (`header`, `tabs`); las demás acciones son las de
+ * Mantención. Se abre en modo LECTURA —estado de mantención (con el taller y las lecturas), plan de mantención,
+ * historial de cambios, compras vinculadas, notas de pedido y repuestos usados, seguro, historial de mantenciones
+ * y órdenes de trabajo— y «Editar plan de mantención» cambia la columna principal por el formulario de la pauta, la
+ * lectura inicial y la baja. La identidad del equipo se edita en «Editar vehículo», en «Más acciones» (paso 4b).
+ * Las acciones viven en `PageHeader` (regla de layout 5); por eso este componente de cliente es quien lo rinde.
  */
 export function EquipmentDetailView({
   data,
@@ -41,6 +120,8 @@ export function EquipmentDetailView({
   header,
   tabs = null,
   fichaActions = null,
+  vehicleEdit = null,
+  orderNotice = null,
   showInsurance = true,
   showIdentity = true,
 }: {
@@ -49,11 +130,17 @@ export function EquipmentDetailView({
   header: { title: string; description: string; breadcrumb: BreadcrumbItem[] }
   /** Las pestañas de la ficha; `null` cuando quien mira sólo ve Mantención. */
   tabs?: React.ReactNode
-  /** Acciones comunes a todas las pestañas de la ficha («Editar vehículo»). */
+  /** Acciones comunes a todas las pestañas de la ficha, que van junto a la cabecera (la insignia «En uso personal»). */
   fichaActions?: React.ReactNode
   /**
-   * Marca, modelo y año: los dice la pestaña Flota. Aquí sólo para quien no la ve (supervisor de
-   * mantención); el código, el tipo, la patente y la faena ya van en la cabecera.
+   * El vehículo que se edita desde «Más acciones» («Editar vehículo» y «Propietario y ubicación»); `null` si quien mira no
+   * puede editarlo (sin `admin:fleet_vehicles` o fuera de su faena).
+   */
+  vehicleEdit?: { vehicleId: string } | null
+  /** Aviso junto a la cabecera cuando el equipo no admite órdenes (dado de baja); `null` si no hay nada que decir. */
+  orderNotice?: string | null
+  /**
+   * Marca, modelo y año: los dice la pestaña Flota. Aquí sólo para quien no la ve (supervisor de mantención); el código, el tipo, la patente y la faena ya van en la cabecera.
    */
   showIdentity?: boolean
   /**
@@ -64,7 +151,7 @@ export function EquipmentDetailView({
   /** `null` si la persona no puede administrar equipos: la ficha es sólo de lectura. */
   edit: EquipmentEditData | null
   canSeeSchedules: boolean
-  /** `mant:export`: muestra «Exportar Excel» (el servidor lo vuelve a exigir). */
+  /** `mant:export`: muestra «Exportar Excel» en «Más acciones» (el servidor lo vuelve a exigir). */
   canExport: boolean
   justCreated: boolean
   /**
@@ -87,6 +174,12 @@ export function EquipmentDetailView({
     router.replace(pathname, { scroll: false })
   }, [justCreated, data.code, pathname, router])
 
+  // Al cerrar el plan (guardado o cancelado) el foco vuelve a «Más acciones», desde donde se abrió (UI-FIC-5).
+  const closePlan = React.useCallback(() => {
+    setEditing(false)
+    requestAnimationFrame(focusVisibleMoreActions)
+  }, [])
+
   // El seguro sólo ocupa el primer lugar de la columna cuando hay algo que hacer con él (por vencer o vencido);
   // con datos al día, o sin datos, va después del historial: no es lo primero que se busca en un equipo.
   const insurance = <EquipmentInsuranceCard insurance={data.insurance} vehicleId={data.vehicleId} canViewFleet={data.canViewFleet} />
@@ -94,6 +187,9 @@ export function EquipmentDetailView({
 
   return (
     <PageContainer width="workbench">
+      <React.Suspense fallback={null}>
+        <IncorporationNotice code={data.code} />
+      </React.Suspense>
       <PageHeader
         title={header.title}
         description={header.description}
@@ -101,8 +197,13 @@ export function EquipmentDetailView({
         actions={(
           <>
             {newOrder && !editing && <NewWorkOrderCta {...newOrder} triggerLabel="Crear orden de trabajo" triggerVariant="primary" />}
-            {canExport && <ExportButton action={exportEquipmentHistoryAction} filters={data.vehicleId} label="Exportar Excel" ariaLabel="Exportar Excel del historial de mantenciones" />}
-            {edit && !editing && <Button variant="secondary" size="sm" onClick={() => setEditing(true)}><PencilSimple size={14} aria-hidden />Editar plan de mantención</Button>}
+            {orderNotice && !editing && <span className="self-center text-xs text-[var(--color-text-muted)]">{orderNotice}</span>}
+            <EquipmentMoreActions
+              vehicleId={data.vehicleId}
+              canExport={canExport}
+              onEditPlan={edit && !editing ? () => setEditing(true) : null}
+              vehicleEditable={Boolean(vehicleEdit)}
+            />
             {fichaActions}
           </>
         )}
@@ -114,6 +215,7 @@ export function EquipmentDetailView({
             <EquipmentPlanForm
               action={updateEquipmentPlanAction}
               vehicleId={data.vehicleId}
+              code={data.code}
               unit={data.unit}
               schedules={edit.schedules}
               initial={edit.initial}
@@ -128,12 +230,12 @@ export function EquipmentDetailView({
                   error={error}
                 />
               )}
-              onCancel={() => setEditing(false)}
-              onSaved={() => setEditing(false)}
+              onCancel={closePlan}
+              onSaved={closePlan}
             />
           ) : (
             <>
-              <EquipmentStatusCard data={data} />
+              <EquipmentStatusCard data={data} canEditPlan={edit !== null} />
               <EquipmentPlanCard data={data} canSeeSchedules={canSeeSchedules} showIdentity={showIdentity} />
               <EquipmentPartsCard parts={data.parts} />
             </>
@@ -148,7 +250,7 @@ export function EquipmentDetailView({
       </div>
       {/* Ancho completo: el historial de mantenciones y las órdenes de trabajo no caben en la columna lateral. */}
       <div className="mt-5">
-        <EquipmentLifeSection life={data.life} code={data.code} />
+        <EquipmentLifeSection life={data.life} code={data.code} vehicleId={data.vehicleId} />
       </div>
     </PageContainer>
   )

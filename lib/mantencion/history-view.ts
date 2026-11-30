@@ -201,6 +201,46 @@ export function historyHref(params: HistoryParams, overrides: HistoryOverrides =
   return text ? `${HISTORY_PATH}?${text}` : HISTORY_PATH
 }
 
+// ── Lista de origen (`?lista=`) ────────────────────────────────────────────
+
+/** Parámetro del detalle de un trabajo que recuerda de qué lista se llegó (como `?lista=` en Registros). */
+export const HISTORY_LIST_PARAM = "lista"
+
+/** La consulta de la lista tal como está en pantalla (filtros, orden, grupo, vista y página), sin el `?`. */
+export function historyListQuery(params: HistoryParams): string {
+  const href = historyHref(params)
+  const index = href.indexOf("?")
+  return index === -1 ? "" : href.slice(index + 1)
+}
+
+/** Dirección de un trabajo con la lista de la que se viene, para que «Volver a la lista» la reconstruya. */
+export function withHistoryList(detailHref: string, list: HistoryParams): string {
+  return `${detailHref}?${HISTORY_LIST_PARAM}=${encodeURIComponent(historyListQuery(list))}`
+}
+
+/**
+ * La lista de origen que trae el detalle, reinterpretada con el mismo parser de la lista: un valor inventado no filtra
+ * por algo que no existe. `null` = se llegó al detalle sin lista (enlace directo).
+ */
+export function historyListFromRaw(raw: RawParams, today: string): HistoryParams | null {
+  if (raw[HISTORY_LIST_PARAM] === undefined) return null
+  const query = new URLSearchParams(first(raw[HISTORY_LIST_PARAM]))
+  const record: RawParams = {}
+  for (const key of new Set(query.keys())) record[key] = query.get(key) ?? undefined
+  return parseHistoryParams(record, today)
+}
+
+// ── Lectura del equipo ─────────────────────────────────────────────────────
+
+/**
+ * La lectura de un trabajo como la muestran la lista, la vista previa, la ficha y el Excel (UI-HIS-1). Sin lectura, `null`
+ * (la pantalla pone «—»). Un número sin unidad se marca «· sin unidad»: no se adivina si son km o h.
+ */
+export function historyReadingText(detail: { reading: string | null; readingWithoutUnit?: boolean }): string | null {
+  if (detail.reading === null) return null
+  return detail.readingWithoutUnit ? `${detail.reading} · sin unidad` : detail.reading
+}
+
 // ── Filtros, orden y grupos sobre lo ya leído ──────────────────────────────
 
 const rowSearchText = (row: MaintenanceHistoryRow) => nameKey([
@@ -310,7 +350,12 @@ export interface MatrixCell {
 
 export interface MatrixRow {
   vehicleId: string
+  /** Como se nombra el equipo en la lista (código · patente, o el texto original). */
   label: string
+  /** Código, patente y tipo para `VehicleIdentity` (UI-TRV-2). */
+  code: string | null
+  plate: string | null
+  type: string | null
   worksiteName: string | null
   total: number
   correctives: number
@@ -342,7 +387,10 @@ export function matrixCellKind(cell: MatrixCell): MatrixCellKind {
  * faena y, dentro de ella, el que más correctivas tuvo primero. Las filas que caen fuera de `months` no cuentan.
  */
 export function buildWorkMatrix(
-  rows: ReadonlyArray<Pick<MaintenanceHistoryRow, "vehicleId" | "equipmentLabel" | "worksiteName" | "date" | "actionType">>,
+  rows: ReadonlyArray<
+    Pick<MaintenanceHistoryRow, "vehicleId" | "equipmentLabel" | "worksiteName" | "date" | "actionType">
+    & Partial<Pick<MaintenanceHistoryRow, "vehicleCode" | "vehiclePlate" | "vehicleType">>
+  >,
   months: readonly string[],
   limit = MATRIX_MAX_ROWS,
 ): WorkMatrix {
@@ -353,7 +401,10 @@ export function buildWorkMatrix(
     const month = row.date.slice(0, 7)
     if (!wanted.has(month)) continue
     if (!row.vehicleId) { withoutEquipment += 1; continue }
-    const item = byVehicle.get(row.vehicleId) ?? { vehicleId: row.vehicleId, label: row.equipmentLabel, worksiteName: row.worksiteName, total: 0, correctives: 0, cells: {} }
+    const item = byVehicle.get(row.vehicleId) ?? {
+      vehicleId: row.vehicleId, label: row.equipmentLabel, code: row.vehicleCode ?? null, plate: row.vehiclePlate ?? null, type: row.vehicleType ?? null,
+      worksiteName: row.worksiteName, total: 0, correctives: 0, cells: {},
+    }
     const cell = item.cells[month] ?? { total: 0, correctiva: 0, preventiva: 0, predictiva: 0, sin_clasificar: 0 }
     cell.total += 1
     cell[row.actionType] += 1

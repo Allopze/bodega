@@ -49,7 +49,7 @@ const COLUMNS: Array<{ header: string; key: string; width: number; numeric?: boo
   { header: "Faena", key: "worksite", width: 20 },
   { header: "Pauta", key: "schedule", width: 24 },
   { header: "Unidad", key: "unit", width: 9 },
-  { header: "Estado", key: "state", width: 14 },
+  { header: "Estado de mantención", key: "state", width: 22 },
   { header: "Lectura actual", key: "reading", width: 15, numeric: true },
   { header: "Fecha de la lectura", key: "readingDate", width: 18, date: true },
   { header: "Próxima mantención", key: "next", width: 19, numeric: true },
@@ -61,6 +61,10 @@ const COLUMNS: Array<{ header: string; key: string; width: number; numeric?: boo
   { header: "Respaldo", key: "lastEvidence", width: 24 },
   { header: "En taller", key: "workshop", width: 10 },
 ]
+
+/** Columnas de lectura y de lo que falta: en horas llevan decimales (UI-EQ-11). */
+const HOUR_READING_KEYS = ["reading", "next", "remaining", "nextInterval", "lastReading"] as const
+const HOUR_NUMBER_FORMAT = "#,##0.0"
 
 function rowValues(row: FleetRow) {
   const { status } = row
@@ -115,6 +119,12 @@ export async function exportEquipment(
     if (column.date) target.numFmt = EXCEL_DATE_FORMAT
     if (column.numeric) target.numFmt = column.key === "year" ? "0" : "#,##0"
   }
+  // Las horas se muestran con decimales como en la pantalla («5.400,5 h»); los kilómetros siguen enteros.
+  rows.forEach((row, index) => {
+    if (row.unit !== "h") return
+    const excelRow = sheet.getRow(index + 2)
+    for (const key of HOUR_READING_KEYS) excelRow.getCell(COLUMNS.findIndex((column) => column.key === key) + 1).numFmt = HOUR_NUMBER_FORMAT
+  })
   styleHeaderRow(sheet, COLUMNS.length)
   await addExportMetadataSheet(workbook, session, { filters: input.filters, rowCount: rows.length })
 

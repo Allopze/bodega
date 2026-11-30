@@ -6,22 +6,16 @@ import { formatDate, formatDateTime } from "@/lib/utils"
 import { SectionCard } from "../shared/section-card"
 
 /**
- * Columna lateral del detalle: fotos de respaldo, firma del mecánico, observaciones
- * con su respuesta e historial del equipo. Las fotos llegan ya armadas (`photos`) para
- * que esta pieza siga siendo de servidor y sólo la galería sea de cliente.
+ * Columna lateral del detalle: fotos de respaldo, observaciones con su respuesta e
+ * historial del equipo. Quién firmó y cuándo están en «Datos del registro», no aquí
+ * (UI-REG-14). Las fotos llegan ya armadas (`photos`) para que esta pieza siga siendo
+ * de servidor y sólo la galería sea de cliente.
  */
 export function RecordAside({ detail, photos }: { detail: RecordDetail; photos: ReactNode }) {
   return (
     <aside aria-label="Fotos, firma, observaciones e historial" className="flex min-w-0 flex-col gap-4">
       <SectionCard title="Fotos de respaldo">
         {photos}
-      </SectionCard>
-
-      <SectionCard title="Firma del mecánico">
-        <p className="text-base font-semibold text-[var(--color-text)]">{detail.registeredByName}</p>
-        <p className="mt-0.5 text-sm text-[var(--color-text-muted)]">
-          Firmado con su cuenta · <span className="whitespace-nowrap font-mono tabular-nums">{formatDateTime(detail.signedAt)}</span>
-        </p>
       </SectionCard>
 
       {detail.observations.length > 0 && (

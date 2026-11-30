@@ -39,6 +39,9 @@ vi.mock("@/lib/email/smtp", () => ({
 }))
 
 const transitions = await import("@/lib/services/mantencion/parts-notes/transitions")
+const manual = await import("@/lib/services/mantencion/parts-notes/create-manual")
+const context = await import("@/lib/services/mantencion/parts-notes/context")
+const query = await import("@/lib/services/mantencion/parts-notes/query")
 const { allowedNoteActions } = transitions
 const resolver = await import("@/lib/services/mantencion/parts-notes/resolve")
 
@@ -83,6 +86,98 @@ describe("matriz de acciones de cabecera (función pura)", () => {
   it("sin permiso de gestión no hay acciones de cabecera; anulada no admite ninguna", () => {
     expect(allowedNoteActions("enviada", { manage: false, reopen: false }, open)).toEqual([])
     expect(allowedNoteActions("anulada", both, { rejectedLines: 3, workOrderOpen: true })).toEqual([])
+  })
+})
+
+describe("la ficha dice qué impide anular, en lectura (UI-NP-1)", () => {
+  it("una línea apartada de la bodega impide anular: la ficha lo dice y enlaza la OT donde se libera; sin permiso no se calcula", async () => {
+    const jefe = await viewerOf(IDS.jefe)
+    // Dos líneas: una se aparta de la bodega y la otra sigue pendiente, así la nota sigue abierta y ofrece «Anular nota».
+    const note = await phoneOtNote()
+    const [first] = note.itemIds as [string, string]
+    const product = await makeProduct("Filtro de combustible")
+    await ingress(product, 4)
+    expect((await resolver.resolveNoteItemFromStock(jefe, { itemId: first, productId: product, quantity: 2 })).ok).toBe(true)
+    const detail = await query.getPartsNote(jefe, note.noteId)
+    expect(detail?.actions).toContain("anular")
+    expect(detail?.voidBlocker).toMatchObject({ href: `/mantencion/ot/${OT_ID}` })
+    expect(detail?.voidBlocker?.text).toContain("libérala en la OT")
+    const mecanico = await viewerOf(IDS.mecBio)
+    expect((await query.getPartsNote(mecanico, note.noteId))?.voidBlocker ?? null).toBeNull()
+  })
+})
+
+describe("el rastro de la OT dice qué repuesto y cuánto se rechazó (UI-NP-15)", () => {
+  it("rechazar una línea deja en el evento de la OT el repuesto, la cantidad y el código de la nota", async () => {
+    const jefe = await viewerOf(IDS.jefe)
+    const note = await phoneOtNote()
+    const [first] = note.itemIds as [string, string]
+    expect((await resolver.rejectNoteItem(jefe, { itemId: first, reason: "Ya hay en la faena" })).ok).toBe(true)
+    const events = await testDb.select().from(schema.mantWorkOrderEvents).where(eq(schema.mantWorkOrderEvents.workOrderId, OT_ID))
+    const event = events.find((row) => row.type === "parts_note_resolved" && (row.changeSet as Record<string, unknown> | null)?.itemId === first)
+    expect(event?.changeSet).toMatchObject({ noteCode: note.code, noteId: note.noteId, itemDescription: "Filtro de aceite", quantity: 2, reason: "Ya hay en la faena" })
+  })
+})
+
+describe("equipo detenido sólo con OT, como en la app (UI-NP-25)", () => {
+  it("con OT la nota guarda «equipo detenido»; sin OT se ignora y la nota no queda detenida", async () => {
+    const jefe = await viewerOf(IDS.jefe)
+    const withOt = await manual.createPartsNote(jefe, {
+      clientOpId: "op-np25-con-ot", worksiteId: IDS.wsBio, workOrderId: OT_ID, urgent: false, equipmentStopped: true,
+      lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad" }],
+    })
+    expect(withOt.ok).toBe(true)
+    if (!withOt.ok) return
+    // Con OT, el detenido es también urgente: así la nota no queda sin urgencia (B1).
+    expect(await noteRow(withOt.noteId)).toMatchObject({ equipmentStopped: true, urgent: true })
+    const withoutOt = await manual.createPartsNote(jefe, {
+      clientOpId: "op-np25-sin-ot", worksiteId: IDS.wsBio, urgent: true, equipmentStopped: true,
+      lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad" }],
+    })
+    expect(withoutOt.ok).toBe(true)
+    if (!withoutOt.ok) return
+    expect(await noteRow(withoutOt.noteId)).toMatchObject({ equipmentStopped: false, urgent: true })
+  })
+})
+
+describe("impedimento para anular (UI-NP-1, función pura)", () => {
+  // Una compra viva bloquea y enlaza su solicitud; una cancelada o rechazada no. Una línea apartada de la bodega se libera en la OT.
+  const purchase = (over: Record<string, unknown>) => ({
+    noteItemId: "i-live", requestItemId: "ri-1", status: "approved", requestId: "req-7", requestCode: "SOL-0007",
+    requestStatus: "approved", orderId: null, orderCode: null, ...over,
+  })
+
+  it("una compra en curso bloquea, dice «Anula primero la solicitud» y enlaza su folio; una compra muerta no bloquea", () => {
+    const live = transitions.voidBlockerOf({
+      code: "NP-1", workOrder: null,
+      items: [{ id: "i-live", description: "Filtro", resolution: "en_compra" }],
+      purchases: new Map([["i-live", [purchase({})]]]),
+    })
+    expect(live).toMatchObject({ text: "Anula primero la solicitud", linkLabel: "SOL-0007", href: "/solicitudes/req-7", target: "solicitud" })
+    expect(live!.reason).toContain("anula esa solicitud antes de anular la nota NP-1")
+
+    const dead = transitions.voidBlockerOf({
+      code: "NP-1", workOrder: null,
+      items: [{ id: "i-dead", description: "Filtro", resolution: "en_compra" }],
+      purchases: new Map([["i-dead", [purchase({ noteItemId: "i-dead", status: "rejected", requestStatus: "cancelled", requestId: "req-8", requestCode: "SOL-0008" })]]]),
+    })
+    expect(dead).toBeNull()
+  })
+
+  it("una línea apartada de la bodega bloquea y lleva a la OT donde se libera", () => {
+    const blocker = transitions.voidBlockerOf({
+      code: "NP-2", workOrder: { id: "ot-9", folio: "OT-9" },
+      items: [{ id: "i-stock", description: "Manguera", resolution: "desde_stock" }],
+      purchases: new Map(),
+    })
+    expect(blocker).toMatchObject({ linkLabel: "OT-9", href: "/mantencion/ot/ot-9", target: "ot" })
+    expect(blocker!.text).toContain("libérala en la OT")
+    expect(transitions.voidBlockerOf({ code: "NP-2", workOrder: null, items: [{ id: "i-stock", description: "Manguera", resolution: "desde_stock" }], purchases: new Map() })).toMatchObject({ href: null, linkLabel: null })
+  })
+
+  it("el motivo de anular se pide con el umbral único de 10 caracteres (requireReason de context.ts)", () => {
+    expect(() => context.requireReason("123456789", "de la anulación")).toThrow("al menos 10 caracteres")
+    expect(context.requireReason("  1234567890  ", "de la anulación")).toBe("1234567890")
   })
 })
 
@@ -139,15 +234,15 @@ describe("transiciones de cabecera sobre una nota con OT", () => {
       .toBe(`La nota ${note.code} ya está anulada.`)
   })
 
-  it("el motivo es obligatorio (al menos 5 letras) para poner en espera, rechazar, anular y reabrir", async () => {
+  it("el motivo es obligatorio (al menos 10 caracteres) para poner en espera, rechazar, anular y reabrir", async () => {
     const jefe = await viewerOf(IDS.jefe)
     const note = await phoneOtNote()
     expect(await refused(() => transitions.holdPartsNote(jefe, { noteId: note.noteId, reason: "  abc " }), note.noteId))
-      .toEqual({ message: "Escribe el motivo de la espera (al menos 5 letras).", field: "reason" })
+      .toEqual({ message: "Escribe el motivo de la espera (al menos 10 caracteres).", field: "reason" })
     expect(await refused(() => transitions.rejectPartsNote(jefe, { noteId: note.noteId }), note.noteId))
-      .toEqual({ message: "Escribe el motivo del rechazo (al menos 5 letras).", field: "reason" })
+      .toEqual({ message: "Escribe el motivo del rechazo (al menos 10 caracteres).", field: "reason" })
     expect(await refused(() => transitions.voidPartsNote(jefe, { noteId: note.noteId, reason: "    " }), note.noteId))
-      .toEqual({ message: "Escribe el motivo de la anulación (al menos 5 letras).", field: "reason" })
+      .toEqual({ message: "Escribe el motivo de la anulación (al menos 10 caracteres).", field: "reason" })
     // Aceptar no pide motivo.
     expect(await transitions.acceptPartsNote(jefe, { noteId: note.noteId })).toMatchObject({ ok: true })
   })

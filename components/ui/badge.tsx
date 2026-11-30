@@ -32,7 +32,9 @@ const badgeVariants = cva(
         primary:  "text-[var(--color-primary-ink)] bg-[var(--color-primary-tint)]",
         success:  "text-[var(--color-success-ink)] bg-[var(--color-success-tint)]",
         warning:  "text-[var(--color-warning-ink)] bg-[var(--color-warning-tint)]",
-        signal:   "text-[var(--color-signal-ink)] bg-[var(--color-signal-tint)]",
+        // El aro de 1,5 px (currentColor, o sea el -ink) es la marca de lo pendiente: lo lleva
+        // toda insignia `signal`, sin que cada módulo lo repita (UI-TRV-9).
+        signal:   "text-[var(--color-signal-ink)] bg-[var(--color-signal-tint)] border-[1.5px]",
         info:     "text-[var(--color-info-ink)] bg-[var(--color-info-tint)]",
         danger:   "text-[var(--color-danger-ink)] bg-[var(--color-danger-tint)]",
         outline:  "text-[var(--color-text-muted)] border border-[var(--color-border)] bg-transparent",

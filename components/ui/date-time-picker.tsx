@@ -31,6 +31,17 @@ export interface DateTimePickerProps {
    */
   min?: string
   max?: string
+  /**
+   * Nombre de la fecha y de la hora, que se anuncian dentro del grupo
+   * («Fecha de ingreso» / «Hora de ingreso»). Por defecto «Fecha» y «Hora».
+   */
+  dateLabel?: string
+  timeLabel?: string
+  /**
+   * `Field` lo inyecta apuntando a su etiqueta: el grupo queda con ese nombre.
+   * Hay que declararlo y reenviarlo; sin esto el grupo no tenía nombre.
+   */
+  "aria-labelledby"?: string
   "aria-describedby"?: string
 }
 
@@ -49,6 +60,9 @@ export function DateTimePicker({
   error,
   min,
   max,
+  dateLabel = "Fecha",
+  timeLabel = "Hora",
+  "aria-labelledby": ariaLabelledBy,
   "aria-describedby": ariaDescribedBy,
 }: DateTimePickerProps) {
   const initial = splitDateTime(defaultValue)
@@ -67,7 +81,7 @@ export function DateTimePicker({
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_8rem] gap-2">
+    <div role="group" aria-labelledby={ariaLabelledBy} className="grid grid-cols-[minmax(0,1fr)_8rem] gap-2">
       {name && <input type="hidden" name={name} value={current.date ? `${current.date}T${current.time}` : ""} />}
       <DatePicker
         id={id ? `${id}-date` : undefined}
@@ -77,7 +91,7 @@ export function DateTimePicker({
         error={error}
         min={min?.slice(0, 10) || undefined}
         max={max?.slice(0, 10) || undefined}
-        ariaLabel="Fecha"
+        ariaLabel={dateLabel}
         aria-describedby={ariaDescribedBy}
       />
       <Input
@@ -86,7 +100,7 @@ export function DateTimePicker({
         value={current.time}
         onChange={(event) => update(current.date, event.target.value)}
         disabled={disabled}
-        aria-label="Hora"
+        aria-label={timeLabel}
         aria-describedby={ariaDescribedBy}
         aria-invalid={error || undefined}
       />

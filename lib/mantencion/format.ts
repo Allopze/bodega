@@ -9,6 +9,8 @@ import type { MantEquipmentStatus, MantUnit } from "./types"
 
 const INTEGER = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 0 })
 const ONE_DECIMAL = new Intl.NumberFormat("es-CL", { minimumFractionDigits: 0, maximumFractionDigits: 1 })
+/** Horas hombre: la columna es `numeric(8,2)`, así que hasta dos decimales (UI-TRV-1). */
+const TWO_DECIMALS = new Intl.NumberFormat("es-CL", { minimumFractionDigits: 0, maximumFractionDigits: 2 })
 
 export function formatNumber(value: number): string {
   return Number.isInteger(value) ? INTEGER.format(value) : ONE_DECIMAL.format(value)
@@ -27,9 +29,9 @@ export function meterName(unit: MantUnit): string {
   return unit === "km" ? "odómetro" : "horómetro"
 }
 
-/** `1,5 h`, `1 h`. */
+/** `1,5 h`, `1,25 h`, `1 h`. Hasta dos decimales, como la base (UI-TRV-1). */
 export function formatHours(hours: number): string {
-  return `${ONE_DECIMAL.format(hours)} h`
+  return `${TWO_DECIMALS.format(hours)} h`
 }
 
 /** Miles de tres en tres: «8.100», «1.234.567». Un punto que no cumple esto no es separador de miles. */
@@ -101,6 +103,23 @@ export function parseReadingInput(raw: string): { value: number | null; text: st
   }
 }
 
+/**
+ * El nuevo `stored` del campo de lectura a partir del anterior y del texto que dejó el navegador (UI-APP-1, contrato C1).
+ *
+ * Al teclear, el campo recibe lo que ya mostraba más una tecla («4.031» + «2» = «4.0312»). Se parsea lo guardado más
+ * el resto, así «4.0312» es 40312 y no «inválido». Al borrar desde el final, los puntos que quedan son de miles (el
+ * texto mostrado es el formateado), así que se quitan y se lee el número: «4.031» sin el «1» es 403, no 4,0.
+ * Pegar o editar en medio no es tecleo: se lee lo recibido tal cual, y lo que no se entiende queda marcado `invalid`.
+ */
+export function readingFromTyping(previousStored: string, next: string): string {
+  const shown = parseReadingInput(previousStored)
+  if (!shown.invalid && shown.text !== "") {
+    if (next.startsWith(shown.text)) return parseReadingInput(previousStored + next.slice(shown.text.length)).stored
+    if (next.length < shown.text.length && shown.text.startsWith(next)) return parseReadingInput(next.replace(/\./g, "")).stored
+  }
+  return parseReadingInput(next).stored
+}
+
 /** «faltan 141 km» / «pasada por 312 km». */
 export function remainingText(status: Pick<MantEquipmentStatus, "remaining">, unit: MantUnit): string {
   if (status.remaining == null) return ""
@@ -156,7 +175,8 @@ export const EQUIPMENT_STATE_LABEL = {
 
 export const ITEM_VALUE_LABEL = { R: "Realizado", NR: "No realizado", NA: "No aplica" } as const
 
-export const REVIEW_LABEL = { pendiente: "Pendiente", observado: "Observado", revisado: "Revisado" } as const
+/** Una sola fuente para la revisión de un registro: la pantalla, la pestaña y los Excel dicen lo mismo (UI-REG-6). */
+export const REVIEW_LABEL = { pendiente: "Por revisar", observado: "Observado", revisado: "Revisado" } as const
 
 export const RECORD_STATUS_LABEL = { vigente: "Vigente", anulado: "Anulado" } as const
 
@@ -168,6 +188,30 @@ export const PHOTO_KIND_LABEL = {
 
 export function plural(count: number, one: string, many: string): string {
   return `${formatNumber(count)} ${count === 1 ? one : many}`
+}
+
+/**
+ * Qué mide el equipo, con su rótulo. Lo leen el alta, la incorporación, la pauta y el Panel, para que la misma
+ * decisión («¿en qué se mide?») se nombre igual en todas partes (UI-TRV-11).
+ */
+export const UNIT_OPTIONS: { value: MantUnit; label: string }[] = [
+  { value: "km", label: "Kilómetros" },
+  { value: "h", label: "Horas" },
+]
+
+export function unitLabel(unit: MantUnit): string {
+  return UNIT_OPTIONS.find((option) => option.value === unit)?.label ?? unit
+}
+
+/**
+ * Días en taller del detalle, la lista y la línea de tiempo: «—» sin días calculables, «Mismo día» o «Desde hoy» en
+ * cero, y «N días». `exited` dice si el equipo ya salió: un tramo cerrado el mismo día no es «Desde hoy» (UI-FIC-4,
+ * UI-OT-7, UI-OT-26).
+ */
+export function workshopDaysText(days: number | null, state: { exited: boolean }): string {
+  if (days == null) return "—"
+  if (days === 0) return state.exited ? "Mismo día" : "Desde hoy"
+  return plural(days, "día", "días")
 }
 
 /** «Preventiva 40.000 km» / «Correctiva». */

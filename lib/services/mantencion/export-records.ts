@@ -186,7 +186,7 @@ export async function exportRecords(input: {
   })
 
   const recordHeaders = [
-    "Folio", "Tipo", "Estado", "Revisión", "Fecha del trabajo", "Firmado en el teléfono", "Recibido en la plataforma",
+    "Folio", "Tipo", "Estado", "Revisión", "Fecha del trabajo", "Firmado el", "Recibido en la plataforma",
     "Faena", "Equipo", "Patente", "Tipo de equipo", "Marca", "Modelo", "Año", "Lectura", "Unidad",
     "Pauta", "Intervalo", "Intervalo sugerido", "Intervalo elegido a mano", "Motivo del intervalo a mano",
     "Hecho por", "Registrado por", "Detalle de autoría",

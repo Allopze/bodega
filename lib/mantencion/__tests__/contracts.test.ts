@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { correctiveRecordSchema, observationReplySchema, photoMetaSchema, preventiveRecordSchema, syncRecordSchema, workshopUpdateSchema } from "../contracts"
+import { correctiveRecordSchema, observationReplySchema, partsNoteLineSchema, photoMetaSchema, preventiveRecordSchema, syncRecordSchema, workshopUpdateSchema } from "../contracts"
 
 /*
  * Lo que el CONTRATO ya impide (reglas 8 y 9). Las reglas que cruzan campos o
@@ -170,5 +170,24 @@ describe("taller y observaciones", () => {
   it("la respuesta a una observación no puede ir vacía", () => {
     expect(observationReplySchema.safeParse({ observationId: "obs-1", response: "Listo" }).success).toBe(true)
     expect(observationReplySchema.safeParse({ observationId: "obs-1", response: " " }).success).toBe(false)
+  })
+})
+
+describe("cantidades de una línea de pedido (UI-NP-26)", () => {
+  const line = (quantity: number, unitOfMeasure: string) => ({ description: "Manguera hidráulica", quantity, unitOfMeasure, partNumber: null, productId: null })
+
+  it("decimales sólo en unidades fraccionables (metro, litro, kg), con hasta dos decimales", () => {
+    expect(partsNoteLineSchema.safeParse(line(1.5, "litro")).success).toBe(true)
+    expect(partsNoteLineSchema.safeParse(line(0.5, "metro")).success).toBe(true)
+    expect(partsNoteLineSchema.safeParse(line(2, "unidad")).success).toBe(true)
+  })
+
+  it("rechaza decimales en una unidad entera y más de dos decimales, en el campo de la cantidad", () => {
+    const entera = partsNoteLineSchema.safeParse(line(1.5, "unidad"))
+    expect(entera.success).toBe(false)
+    expect(entera.success ? [] : entera.error.issues.map((issue) => issue.path.join("."))).toEqual(["quantity"])
+    const tresDecimales = partsNoteLineSchema.safeParse(line(1.555, "litro"))
+    expect(tresDecimales.success).toBe(false)
+    expect(tresDecimales.success ? "" : tresDecimales.error.issues[0]?.message).toBe("La cantidad admite como máximo dos decimales.")
   })
 })

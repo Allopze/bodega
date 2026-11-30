@@ -89,10 +89,10 @@ describe("sección «Repuestos» de la OT", () => {
     expect(row.textContent).toContain("NP-2026-0001")
   })
 
-  it("un pedido aún en el teléfono se ve «Pedido · por enviar»", () => {
+  it("un pedido aún en el teléfono se ve «Por enviar»", () => {
     renderOt(workOrder(), [partsNoteItem(1, { lines: [{ description: "Pastillas de freno", quantity: 4, unitOfMeasure: "unidad", partNumber: null, productId: null }] })])
     const section = within(screen.getByRole("region", { name: "Repuestos" }))
-    expect(section.getByText("Pedido · por enviar")).toBeTruthy()
+    expect(section.getByText("Por enviar")).toBeTruthy()
     expect(section.getByText(/Pastillas de freno/)).toBeTruthy()
   })
 
@@ -120,7 +120,7 @@ describe("sección «Repuestos» de la OT", () => {
     const rejected: QueuePartsNoteItem = { ...partsNoteItem(1), status: "rejected", lastError: "La OT ya no admite pedidos de repuestos." }
     await enqueueSimple(rejected)
     renderOt(workOrder(), [rejected])
-    expect(screen.getByText("No se pudo enviar el pedido de repuestos")).toBeTruthy()
+    expect(screen.getByText("Rechazado: pedido de repuestos")).toBeTruthy()
     expect(screen.getByText("La OT ya no admite pedidos de repuestos.")).toBeTruthy()
     click("Entendido")
     await waitFor(async () => expect(await parts()).toHaveLength(0))

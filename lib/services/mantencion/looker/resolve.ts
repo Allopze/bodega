@@ -306,8 +306,10 @@ export async function resolveCrossFilters(
 
 /**
  * Contexto completo de una pestaña Looker: filtros parseados, opciones y filtros cruzados resueltos.
- * Camiones y Máquinas reciben sólo los equipos y frecuencias de su unidad (`scopeLookerToTab`); un
- * equipo de la otra unidad que llegue por la URL, manual o cruzado, se ignora.
+ * Planificación, Correctivo y Preventivo reciben sólo los equipos y frecuencias de su unidad (`scopeLookerToTab`); un
+ * equipo de la otra unidad que llegue por la URL, manual o cruzado, se ignora. Las pestañas antiguas `camiones` y
+ * `maquinas` ya no existen como pestañas: se leen como Correctivo (ver `LEGACY_LOOKER_TABS`) y ese respaldo se retira
+ * el 01-03-2027.
  */
 export async function loadLookerContext(viewer: MantViewer, raw: Raw, today: string = todayInChile()): Promise<LookerContext> {
   const { filters, options } = scopeLookerToTab(parseLookerFilters(raw, today), await loadLookerOptions(viewer))

@@ -33,13 +33,21 @@ function SkeletonRow({ cols = 4, className }: { cols?: number; className?: strin
   )
 }
 
-/** Page-level skeleton for initial load */
+/**
+ * Page-level skeleton for initial load. Se anuncia como estado ocupado (`role="status"`,
+ * `aria-busy` y «Cargando…» para el lector de pantalla): sin eso, la carga de una página
+ * era muda para quien usa lector (UI-TRV-3). El texto va fuera de la lista dividida para
+ * que el borde de `divide-y` no lo tome.
+ */
 function SkeletonPage({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="space-y-0 divide-y divide-[var(--color-border)]">
-      {Array.from({ length: rows }).map((_, i) => (
-        <SkeletonRow key={i} cols={4} />
-      ))}
+    <div role="status" aria-busy="true">
+      <span className="sr-only">Cargando…</span>
+      <div className="space-y-0 divide-y divide-[var(--color-border)]">
+        {Array.from({ length: rows }).map((_, i) => (
+          <SkeletonRow key={i} cols={4} />
+        ))}
+      </div>
     </div>
   )
 }

@@ -62,7 +62,14 @@ export async function renameCatalogEntryAction(input: { catalog: string; id: str
     name: parsed.data.name,
     actor: { userId: guard.session.user.id, email: guard.session.user.email },
   })
-  if (result.ok) revalidatePath(PATH)
+  if (result.ok) {
+    revalidatePath(PATH)
+    // La marca se ve en la flota (`fuel_vehicles.brand`) y en los equipos de Mantención: sus páginas cambian con ella (UI-CAT-2).
+    if (parsed.data.catalog === "brands") {
+      revalidatePath("/flota", "layout")
+      revalidatePath("/mantencion/equipos", "layout")
+    }
+  }
   return result
 }
 

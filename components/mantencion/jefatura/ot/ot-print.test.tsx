@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { OtDocument } from "@/app/(print)/mantencion/ot/[id]/print/ot-document"
 import { OT_PRINT_STYLES } from "@/app/(print)/mantencion/ot/[id]/print/ot-print-styles"
 import { PRINT_DOCUMENT_SPECS, PRINT_READY_ATTRIBUTE } from "@/lib/pdf/print-specs"
-import { otDetail } from "./ot-fixtures"
+import { otDetail } from "./__tests__/ot-fixtures"
 
 afterEach(cleanup)
 
@@ -27,16 +27,28 @@ describe("talonario de la OT para imprimir", () => {
 
   it("lleva tipo, especialidades, horas, faena de ejecución, días detenido y trabajo realizado", () => {
     render(<OtDocument detail={otDetail({
-      actionType: "correctiva", effectiveActionType: "correctiva", specialties: ["electrica"], laborHours: 4, executionWorksiteId: "ws-2",
+      status: "cerrada", actionType: "correctiva", effectiveActionType: "correctiva", specialties: ["electrica"], laborHours: 4, executionWorksiteId: "ws-2",
       executionWorksiteName: "Santa Fe", daysStopped: 1, workPerformed: "Se cambió el alternador",
     })} linkedWork={[]} logoSrc="/x.svg" />)
     for (const text of ["Correctiva", "Eléctrica", "4 h", "Santa Fe", "1 día", "Se cambió el alternador"]) expect(screen.getByText(text)).toBeTruthy()
     expect(screen.getByRole("heading", { name: "Trabajo realizado" })).toBeTruthy()
   })
 
-  it("sin clasificar imprime «No informado» y no abre «Trabajo realizado»", () => {
+  it("mientras la OT está en taller, «Días en taller» cuenta los días que lleva y lo dice, como la lista (UI-OT-7)", () => {
+    render(<OtDocument detail={otDetail({ status: "en_ejecucion", daysInWorkshop: 3, daysStopped: null })} linkedWork={[]} logoSrc="/x.svg" />)
+    const dias = screen.getByText("Días en taller").closest("div")!
+    expect(dias.textContent).toContain("3 días (sigue en taller)")
+    expect(dias.textContent).not.toContain("—")
+  })
+
+  it("el siguiente paso sale del mismo texto que la pantalla (UI-IMP-3)", () => {
+    render(<OtDocument detail={otDetail({ status: "trabajo_terminado" })} linkedWork={[]} logoSrc="/x.svg" />)
+    expect(screen.getByText("Falta recibir el equipo, a cargo de quien lo retira del taller.")).toBeTruthy()
+  })
+
+  it("sin clasificar imprime «Sin clasificar» (como la pantalla; «No informado» sólo en el Excel) y no abre «Trabajo realizado»", () => {
     render(<OtDocument detail={otDetail()} linkedWork={[]} logoSrc="/x.svg" />)
-    expect(screen.getByText("No informado")).toBeTruthy()
+    expect(screen.getByText("Sin clasificar")).toBeTruthy()
     expect(screen.queryByRole("heading", { name: "Trabajo realizado" })).toBeNull()
   })
 
@@ -47,28 +59,29 @@ describe("talonario de la OT para imprimir", () => {
     expect(group.textContent).toContain("Mantención: marcada")
   })
 
-  it("las dos listas salen numeradas con SÍ / NO y sólo con lo pedido (sin líneas en blanco)", () => {
+  it("las dos listas salen numeradas con Sí/No y sólo con lo pedido (sin líneas en blanco)", () => {
     render(<OtDocument detail={full()} linkedWork={[]} logoSrc="/x.svg" />)
     const anexos = within(screen.getByRole("heading", { name: "Trabajos anexos (reparación)" }).closest("section")!)
     expect(anexos.getByText("Cambiar pastillas de freno")).toBeTruthy()
-    expect(anexos.getByText("SÍ")).toBeTruthy()
+    expect(anexos.getByText("Sí")).toBeTruthy()
     // Impresas, las líneas vacías del papel parecían datos que faltaban.
     expect(screen.getByRole("heading", { name: "Trabajos anexos (reparación)" }).closest("section")!.querySelectorAll("tbody tr")).toHaveLength(2)
     const mant = within(screen.getByRole("heading", { name: /^Registro de mantenciones/ }).closest("section")!)
-    expect(mant.getByText("NO")).toBeTruthy()
+    expect(mant.getByText("No")).toBeTruthy()
     expect(mant.getByText("Falta el filtro")).toBeTruthy()
   })
 
   it("trae los cuatro recuadros del papel con sus datos", () => {
     render(<OtDocument detail={full()} linkedWork={[]} logoSrc="/x.svg" />)
-    for (const name of ["Ingreso a taller", "Salida taller", "Recepción", "Recepción en faena"]) {
+    // Los rótulos de etapa son los de la pantalla (`OT_STAGE_LABELS`), con «(Recepción en faena)» en el talonario.
+    for (const name of ["Ingreso a taller", "Salida de taller", "Recepción del equipo", "Conformidad en faena (Recepción en faena)"]) {
       expect(screen.getByRole("heading", { name })).toBeTruthy()
     }
     const ingreso = within(screen.getByRole("heading", { name: "Ingreso a taller" }).closest("section")!)
     for (const text of ["Luis Mena", "Taller Los Aromos", "Pedro Díaz", "120.500 km", "05-11-2026"]) expect(ingreso.getByText(text)).toBeTruthy()
-    const recepcion = within(screen.getByRole("heading", { name: "Recepción" }).closest("section")!)
+    const recepcion = within(screen.getByRole("heading", { name: "Recepción del equipo" }).closest("section")!)
     expect(recepcion.getByText("Marco Vera")).toBeTruthy()
-    const faena = within(screen.getByRole("heading", { name: "Recepción en faena" }).closest("section")!)
+    const faena = within(screen.getByRole("heading", { name: "Conformidad en faena (Recepción en faena)" }).closest("section")!)
     expect(faena.getByText("Ana Pérez")).toBeTruthy()
     // «Sr.» era abreviatura del papel: impreso se leía como un título.
     expect(faena.getByText("Recibido por")).toBeTruthy()
@@ -130,8 +143,13 @@ describe("talonario de la OT para imprimir", () => {
     expect(spec.waitForImages).toBe(false)
   })
 
-  it("los estilos cubren el @page A4 y el recuadro de SÍ / NO", () => {
+  it("los estilos cubren el @page A4 y el recuadro de Sí/No", () => {
     expect(OT_PRINT_STYLES).toContain("@page { size: A4;")
     expect(OT_PRINT_STYLES).toContain("td.yn")
+  })
+
+  it("en un teléfono (bajo 600 px) el talonario no desborda: margen menor y folios que pueden partirse (UI-IMP-8)", () => {
+    expect(OT_PRINT_STYLES).toContain("@media (max-width: 600px)")
+    expect(OT_PRINT_STYLES).toContain("td.nw { white-space: normal; }")
   })
 })

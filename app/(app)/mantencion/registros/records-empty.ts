@@ -30,7 +30,7 @@ export function emptyCopy(review: MantReview | undefined, filtered: boolean, sea
     }
   }
   if (review === "pendiente") {
-    return { title: "No hay registros por revisar", description: "Llegan apenas un mecánico los firma y su teléfono los sincroniza." }
+    return { title: "No hay registros por revisar", description: "Llegan apenas un mecánico los firma." }
   }
   if (review === "observado") {
     return { title: "No hay registros observados", description: "Quedan los registros con corrección pedida, hasta que los marques como revisados." }
@@ -38,7 +38,7 @@ export function emptyCopy(review: MantReview | undefined, filtered: boolean, sea
   if (review === "revisado") {
     return { title: "Aún no hay registros revisados", description: "Aparece al marcar un registro como revisado." }
   }
-  return { title: "Aún no hay registros firmados", description: "Llegan apenas un mecánico firma una mantención y su teléfono la sincroniza." }
+  return { title: "Aún no hay registros firmados", description: "Llegan apenas un mecánico firma una mantención." }
 }
 
 /**

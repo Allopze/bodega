@@ -80,12 +80,6 @@ export async function activeReservationsTx(
   return rows.map((row) => ({ ...row, quantity: Number(row.quantity), remaining: roundQty(Number(row.remaining)) }))
 }
 
-/** Σ restante de las reservas activas de (faena, producto). */
-export async function reservedQuantityTx(tx: Tx, worksiteId: string, productId: string): Promise<number> {
-  const rows = await activeReservationsTx(tx, worksiteId, productId)
-  return roundQty(rows.reduce((sum, row) => sum + row.remaining, 0))
-}
-
 /** Bloquea (FOR UPDATE) la fila de stock si existe y devuelve su cantidad (0 si no existe). */
 export async function lockedStockQuantityTx(tx: Tx, worksiteId: string, productId: string): Promise<number> {
   const [row] = await tx

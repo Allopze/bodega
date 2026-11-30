@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   brandAndModel, dueText, EQUIPMENT_STATE_LABEL, executorText, formatHours, formatNumber, formatReading, meterName, parseReadingInput,
-  plural, recordKindText, remainingText, unitName,
+  plural, readingFromTyping, recordKindText, REVIEW_LABEL, remainingText, UNIT_OPTIONS, unitLabel, unitName, workshopDaysText,
 } from "../format"
 import { MANT_EQUIPMENT_STATES } from "../types"
 
@@ -174,5 +174,75 @@ describe("regla 10 · otro mecánico", () => {
   it("taller externo: nombra el taller y quién registró", () => {
     expect(executorText({ executorKind: "externo", registeredByName: "Javier Roa", executorName: "Maestranza Melo" }))
       .toBe("Maestranza Melo (taller externo) · registrado por Javier Roa")
+  })
+})
+
+/** Lo que muestra el campo (`value={parseReadingInput(stored).text}`) para un valor guardado. */
+const shown = (stored: string) => parseReadingInput(stored).text
+
+describe("tecleo de la lectura (UI-APP-1, contrato C1)", () => {
+  it("teclear «4», «0», «3», «1», «2» uno por uno da «40.312» en cada paso y nunca «inválida»", () => {
+    let stored = ""
+    const steps: string[] = []
+    for (const key of ["4", "0", "3", "1", "2"]) {
+      // El navegador entrega lo que el campo ya mostraba más la tecla.
+      stored = readingFromTyping(stored, shown(stored) + key)
+      steps.push(shown(stored))
+      expect(parseReadingInput(stored).invalid).toBeUndefined()
+    }
+    expect(steps).toEqual(["4", "40", "403", "4.031", "40.312"])
+    expect(parseReadingInput(stored).value).toBe(40_312)
+  })
+
+  it("sigue con 6 y 7 dígitos, y con la coma decimal al final", () => {
+    expect(shown(readingFromTyping("123456", shown("123456") + "7"))).toBe("1.234.567")
+    let stored = ""
+    for (const key of ["5", "4", "0", "0", ",", "5"]) stored = readingFromTyping(stored, shown(stored) + key)
+    expect(shown(stored)).toBe("5.400,5")
+    expect(parseReadingInput(stored).value).toBe(5_400.5)
+  })
+
+  it("borrar desde el final no inventa un decimal: «40.312» sin el «2» es 4.031, no 4,0", () => {
+    expect(readingFromTyping("40312", "40.31")).toBe("4031")
+    expect(shown(readingFromTyping("4031", "4.03"))).toBe("403")
+    expect(readingFromTyping("5400,", "5.400")).toBe("5400")
+    expect(readingFromTyping("1", "")).toBe("")
+  })
+
+  it("pegar o editar en medio no es tecleo: lo que no se entiende queda marcado, y un número limpio se acepta", () => {
+    expect(parseReadingInput(readingFromTyping("40312", "4.0312")).invalid).toBe(true)
+    expect(parseReadingInput(readingFromTyping("", "5.4005")).invalid).toBe(true)
+    expect(readingFromTyping("40312", "40312")).toBe("40312")
+    expect(readingFromTyping("", "")).toBe("")
+  })
+
+  it("el texto de un valor ya guardado sigue la misma regla: el campo muestra «40.312» y tecla «3» da «403.123»", () => {
+    expect(readingFromTyping("40312", shown("40312") + "3")).toBe("403123")
+    expect(shown(readingFromTyping("40312", shown("40312") + "3"))).toBe("403.123")
+  })
+})
+
+describe("horas, días en taller, revisión y unidades (UI-TRV-1, UI-FIC-4, UI-REG-6, UI-TRV-11)", () => {
+  it("formatHours muestra hasta dos decimales: 1,25 h no es 1,3 h", () => {
+    expect(formatHours(1.25)).toBe("1,25 h")
+    expect(formatHours(12.75)).toBe("12,75 h")
+    expect(formatHours(1.5)).toBe("1,5 h")
+  })
+
+  it("workshopDaysText: «—» sin días; «Mismo día» o «Desde hoy» según haya salido; «N días» con miles", () => {
+    expect(workshopDaysText(null, { exited: true })).toBe("—")
+    expect(workshopDaysText(null, { exited: false })).toBe("—")
+    expect(workshopDaysText(0, { exited: true })).toBe("Mismo día")
+    expect(workshopDaysText(0, { exited: false })).toBe("Desde hoy")
+    expect(workshopDaysText(1, { exited: true })).toBe("1 día")
+    expect(workshopDaysText(3, { exited: false })).toBe("3 días")
+    expect(workshopDaysText(1_500, { exited: true })).toBe("1.500 días")
+  })
+
+  it("una sola fuente para «por revisar» y para las unidades", () => {
+    expect(REVIEW_LABEL.pendiente).toBe("Por revisar")
+    expect(UNIT_OPTIONS).toEqual([{ value: "km", label: "Kilómetros" }, { value: "h", label: "Horas" }])
+    expect(unitLabel("km")).toBe("Kilómetros")
+    expect(unitLabel("h")).toBe("Horas")
   })
 })

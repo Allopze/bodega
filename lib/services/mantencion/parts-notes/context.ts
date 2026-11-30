@@ -5,6 +5,7 @@ import { fuelVehicles, mantPartsNoteItems, mantPartsNotes, mantWorkOrders, works
 import type { MantViewer } from "../access"
 import type { PartsActionResult } from "../parts/types"
 import { canManageNote } from "./access"
+import { REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 
 /**
  * Piezas comunes de las escrituras de jefatura sobre una NP: el rechazo con
@@ -164,9 +165,9 @@ export function assertCanManage(viewer: MantViewer, note: { noteWorksiteId: stri
 export const NOT_FOUND_ITEM = "Esa línea de la nota de pedido ya no existe."
 export const NOT_FOUND_NOTE = "Esa nota de pedido ya no existe."
 
-/** Motivo (≥ 5 letras) de un rechazo o una anulación. */
+/** Motivo (≥ `REASON_MIN_LENGTH` caracteres) de un rechazo o una anulación: el umbral único del repo (UI-NP-30). */
 export function requireReason(reason: string, subject: string): string {
   const text = reason.trim()
-  if (text.length < 5) throw new NoteRefusal(`Escribe el motivo ${subject} (al menos 5 letras).`, "reason")
+  if (text.length < REASON_MIN_LENGTH) throw new NoteRefusal(`Escribe el motivo ${subject} (al menos ${REASON_MIN_LENGTH} caracteres).`, "reason")
   return text
 }

@@ -18,17 +18,17 @@ const NONE = "__none__"
 const NEW = "__new__"
 
 /**
- * «Propietario y ubicación» de la cabecera de la ficha (Trinorma): la empresa dueña del equipo, que se
- * elige del catálogo o se crea en línea, y la casilla «Ubicación por confirmar». Ninguna de las dos
- * cambia la faena del equipo; esa sólo se mueve con «Trasladar equipos». Pide los datos al abrir.
+ * Propietario y ubicación de la ficha: el hook devuelve la apertura y el diálogo, para que quien lo abre desde
+ * «Más acciones» lo dibuje fuera del menú (que se desmonta al cerrarse). Pide los datos al abrir.
  */
-export function VehicleOwnershipButton({ vehicleId }: { vehicleId: string }) {
+export function useVehicleOwnershipEditor(vehicleId: string) {
   const [payload, setPayload] = React.useState<VehicleOwnershipPayload | null>(null)
   const [open, setOpen] = React.useState(false)
   const [openCount, setOpenCount] = React.useState(0)
   const { pending, run } = useOperation()
 
   function openEditor() {
+    if (pending) return
     run(
       async () => {
         const result = await loadVehicleOwnershipAction(vehicleId)
@@ -43,15 +43,28 @@ export function VehicleOwnershipButton({ vehicleId }: { vehicleId: string }) {
     )
   }
 
+  const dialog = payload ? (
+    <OwnershipDialog key={openCount} vehicleId={vehicleId} payload={payload} open={open} onClose={() => setOpen(false)} />
+  ) : null
+
+  return { openEditor, pending, dialog }
+}
+
+/**
+ * «Propietario y ubicación» de la cabecera de la ficha (Trinorma): la empresa dueña del equipo, que se
+ * elige del catálogo o se crea en línea, y la casilla «Ubicación por confirmar». Ninguna de las dos
+ * cambia la faena del equipo; esa sólo se mueve con «Trasladar equipos». Mientras abre sigue enfocable
+ * (`aria-disabled`, no `disabled`): ver `VehicleEditButton` (UI-TRV-17).
+ */
+export function VehicleOwnershipButton({ vehicleId }: { vehicleId: string }) {
+  const editor = useVehicleOwnershipEditor(vehicleId)
   return (
     <>
-      <Button variant="secondary" size="sm" onClick={openEditor} disabled={pending} aria-busy={pending || undefined}>
+      <Button variant="secondary" size="sm" onClick={editor.openEditor} aria-disabled={editor.pending || undefined} aria-busy={editor.pending || undefined}>
         <Buildings size={14} aria-hidden />
-        {pending ? "Abriendo…" : "Propietario y ubicación"}
+        {editor.pending ? "Abriendo…" : "Propietario y ubicación"}
       </Button>
-      {payload ? (
-        <OwnershipDialog key={openCount} vehicleId={vehicleId} payload={payload} open={open} onClose={() => setOpen(false)} />
-      ) : null}
+      {editor.dialog}
     </>
   )
 }

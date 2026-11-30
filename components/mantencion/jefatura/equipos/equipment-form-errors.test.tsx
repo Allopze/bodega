@@ -76,6 +76,17 @@ describe("«Nuevo equipo»: el error sin campo se ve", () => {
   })
 })
 
+describe("UI-EQ-1: el rechazo por diferencias con la flota se ve en su campo", () => {
+  it("la faena que no calza va bajo «Faena» y el aviso general no se repite", async () => {
+    const message = "KA-115 ya está en la flota con otros datos: no se incorporó ni se cambió nada."
+    const reason = "La faena de KA-115 es Cholguán. Para cambiar de faena usa «Trasladar equipos»."
+    render(<EquipmentForm action={vi.fn(async () => ({ ok: false, message, fieldErrors: { worksiteId: [reason] } }) as ActionState)} catalogs={CATALOGS} initial={EMPTY_EQUIPMENT_VALUES} submitLabel="Crear equipo" />)
+    await submit("Crear equipo")
+    expect(screen.getAllByText(reason)).toHaveLength(1)
+    expect(screen.queryByText(message)).toBeNull()
+  })
+})
+
 describe("EQN-4: el rótulo y la ayuda de la lectura", () => {
   it("se llama «Lectura inicial» y la ayuda ya no promete calcular sin preventiva", () => {
     render(

@@ -80,3 +80,57 @@ describe("CrossFilterBars · texto propio de la cifra", () => {
     expect(screen.getByRole("button", { name: "KA-135: -14.394 km" })).toBeTruthy()
   })
 })
+
+describe("CrossFilterBars · muestra de cada porcentaje (UI-PAN-15)", () => {
+  it("el % va con su número de pautas: «62% · 40 pautas»", () => {
+    render(
+      <CrossFilterBars
+        ariaLabel="cumplimiento"
+        items={[{ key: "a", label: "Faena A", sublabel: "Ana", value: 62, n: 40 }]}
+        unit="%"
+        mode="percent"
+        max={100}
+        actionFor={(item) => mechanicAction("ws-1", item.sublabel ?? item.label, false)}
+      />,
+    )
+    expect(screen.getByRole("button", { name: "Faena A · Ana: 62% · 40 pautas" })).toBeTruthy()
+  })
+
+  it("bajo la muestra mínima dice «Pocas pautas» y la fila va al final, aunque su % sea el menor", () => {
+    render(
+      <CrossFilterBars
+        ariaLabel="cumplimiento"
+        items={[
+          { key: "x", label: "Faena X", value: 0, n: 1 },
+          { key: "y", label: "Faena Y", value: 90, n: 40 },
+        ]}
+        unit="%"
+        mode="percent"
+        max={100}
+        minN={3}
+        actionFor={(item) => mechanicAction("ws-1", item.label, false)}
+      />,
+    )
+    const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))
+    expect(names).toEqual(["Faena Y: 90% · 40 pautas", "Faena X: Pocas pautas · 1 pauta"])
+  })
+})
+
+describe("CrossFilterBars · los más críticos con «Ver todos» (UI-PAN-44)", () => {
+  it("con `limit` dibuja sólo esas filas, dice cuántas hay y enlaza la tabla completa", () => {
+    const items = Array.from({ length: 20 }, (_, i) => ({ key: `e${i}`, label: `E${i}`, value: 20 - i }))
+    render(
+      <CrossFilterBars
+        ariaLabel="equipos"
+        items={items}
+        mode="rank"
+        limit={15}
+        viewAllHref="#planificacion-detalle"
+        actionFor={(item) => mechanicAction("ws-1", item.label, false)}
+      />,
+    )
+    expect(screen.getAllByRole("button")).toHaveLength(15)
+    expect(screen.getByText("15 de 20; ordena por magnitud.")).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Ver todos" }).getAttribute("href")).toBe("#planificacion-detalle")
+  })
+})

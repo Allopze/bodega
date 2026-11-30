@@ -102,10 +102,10 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
               {summary.series.map((point) => (
                 <tr key={point.key}>
                   <td>{bucketLabel(point.key, data.period.chart.granularity)}{point.partial ? " (parcial)" : ""}</td>
-                  <td className="num">{point.preventiva}</td>
-                  <td className="num">{point.correctiva}</td>
-                  <td className="num">{point.predictiva}</td>
-                  <td className="num">{point.sin_clasificar}</td>
+                  <td className="num">{formatQty(point.preventiva)}</td>
+                  <td className="num">{formatQty(point.correctiva)}</td>
+                  <td className="num">{formatQty(point.predictiva)}</td>
+                  <td className="num">{formatQty(point.sin_clasificar)}</td>
                 </tr>
               ))}
             </tbody>
@@ -122,8 +122,8 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
                   {summary.byWorksite.map((site) => (
                     <tr key={site.key}>
                       <td>{site.name}</td>
-                      <td className="num">{site.count}</td>
-                      <td className="num">{site.correctives}</td>
+                      <td className="num">{formatQty(site.count)}</td>
+                      <td className="num">{formatQty(site.correctives)}</td>
                       <td className="num">{days(site.workshopDays)}</td>
                       <td className="num">{days(site.laborHours)}</td>
                     </tr>
@@ -141,7 +141,7 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
                 <thead><tr><th>Equipo</th><th className="num">Correctivas</th></tr></thead>
                 <tbody>
                   {summary.topCorrective.slice(0, 15).map((row) => (
-                    <tr key={row.vehicleId}><td>{row.label}</td><td className="num">{row.count}</td></tr>
+                    <tr key={row.vehicleId}><td>{row.label}</td><td className="num">{formatQty(row.count)}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -160,7 +160,7 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
               {MANT_EQUIPMENT_STATES.filter((state) => state !== "baja").map((state) => (
                 <tr key={state}>
                   <td>{state === "sin_pauta" ? "Sin pauta definida" : EQUIPMENT_STATE_LABEL[state]}</td>
-                  <td className="num">{pautas.counts[state]}</td>
+                  <td className="num">{formatQty(pautas.counts[state])}</td>
                 </tr>
               ))}
             </tbody>
@@ -225,7 +225,7 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
                   <tr key={row.vehicleId}>
                     <td>{row.label}</td>
                     <td>{row.worksiteName ?? "Sin faena"}</td>
-                    <td className="num">{row.count}</td>
+                    <td className="num">{formatQty(row.count)}</td>
                     <td>{formatDate(row.firstFoundOn)}</td>
                     <td>{row.items.join("; ")}</td>
                   </tr>
@@ -249,7 +249,7 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
             <table>
               <thead><tr><th>OT abiertas hoy, por estado</th><th className="num">OT</th></tr></thead>
               <tbody>
-                {openOrders.map((item) => (<tr key={item.status}><td>{OT_STATUS_LABELS[item.status]}</td><td className="num">{item.count}</td></tr>))}
+                {openOrders.map((item) => (<tr key={item.status}><td>{OT_STATUS_LABELS[item.status]}</td><td className="num">{formatQty(item.count)}</td></tr>))}
               </tbody>
             </table>
           ) : null}

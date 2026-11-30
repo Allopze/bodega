@@ -10,6 +10,8 @@
  */
 
 import { isCivilDate } from "@/lib/validation/dates"
+import type { SummaryStat } from "@/components/ui/summary-bar"
+import { plural } from "@/lib/mantencion/format"
 
 export const RECORD_SORT_KEYS = ["fecha", "folio", "equipo", "faena", "lectura"] as const
 export type RecordSortKey = (typeof RECORD_SORT_KEYS)[number]
@@ -193,6 +195,17 @@ export function recordDetailHref(id: string, listQuery: string | null): string {
 }
 
 /**
+ * «Crear registro corregido»: la app del mecánico con el registro que se corrige y, si lo tiene, la OT a la que
+ * daba el trabajo (`?corregir=<registro>&ot=<OT>`). Sin la OT, el borrador no ofrece «Disponibles para esta OT» ni
+ * queda enlazado (UI-APP-11).
+ */
+export function correctionHref(recordId: string, workOrderId: string | null): string {
+  const params = new URLSearchParams({ corregir: recordId })
+  if (workOrderId) params.set("ot", workOrderId)
+  return `/m/mantencion?${params.toString()}`
+}
+
+/**
  * Lee `?lista=` del detalle. `null` = se llegó al detalle por otro camino (sin
  * lista). La consulta se vuelve a interpretar con el mismo `parseRecordQuery`
  * de la lista: un valor inventado no filtra por algo que no existe, y el
@@ -209,8 +222,57 @@ export function parseRecordListContext(raw: RawSearchParams): { query: RecordLis
 }
 
 /** La lista con sus filtros, en la página que corresponde a la posición del registro. */
+/** Lo que la tira de indicadores de Registros toma de `loadRecordIndicators`. */
+export interface RecordStatsInput {
+  workshopEquipment: number
+  workshopStale: number
+  notDoneItems: number
+  notDoneRecords: number
+}
+
+/**
+ * La tira de indicadores de Registros. Sus cifras salen de los indicadores SIN la pestaña de revisión (UI-REG-13), así
+ * que cada enlace abre la lista en «Todos» con la misma consulta: si no, la lista recortada por «Por revisar» no
+ * coincidiría con la cifra. Un indicador en cero no se dibuja.
+ */
+export function recordIndicatorStats(indicators: RecordStatsInput, current: Record<string, string>): SummaryStat[] {
+  const hrefWith = (overrides: Record<string, string>): string => {
+    const params = new URLSearchParams(current)
+    params.delete("page")
+    for (const [key, value] of Object.entries(overrides)) params.set(key, value)
+    return `${LIST_PATH}?${params.toString()}`
+  }
+  const stats: SummaryStat[] = []
+  if (indicators.workshopEquipment > 0) {
+    stats.push({
+      key: "workshop",
+      // Sólo los de una correctiva de esta lista: «Equipos en taller» a secas es la cifra del Panel, que suma
+      // también los que están por una OT, y las dos se leían como el mismo número que no cuadraba.
+      label: "Equipos en taller por correctiva",
+      value: indicators.workshopEquipment,
+      tone: indicators.workshopStale > 0 ? "signal" : undefined,
+      secondary: indicators.workshopStale > 0 ? `${plural(indicators.workshopStale, "sin actualizar", "sin actualizar")} hace más de 2 días` : "Todos con estado al día",
+      href: hrefWith({ tipo: "C", situacion: "en_taller", estado: "vigente", revision: "todos" }),
+    })
+  }
+  if (indicators.notDoneItems > 0) {
+    stats.push({
+      key: "not-done",
+      label: "Ítems no realizados",
+      value: indicators.notDoneItems,
+      tone: "signal",
+      secondary: `En ${plural(indicators.notDoneRecords, "preventiva", "preventivas")}`,
+      href: hrefWith({ tipo: "P", situacion: "no_realizados", estado: "vigente", revision: "todos" }),
+    })
+  }
+  return stats
+}
+
 export function recordListHref(listQuery: string, position?: number | null): string {
   const params = new URLSearchParams(listQuery)
+  // «Todos» no es un filtro, así que no viaja en `recordFiltersToParams`: sin pestaña explícita, la lista caería en
+  // la pestaña por defecto de quien revisa («Por revisar») y perdería la que se dejó (UI-REG-1).
+  if (!params.has("revision")) params.set("revision", "todos")
   const page = position && position > 0 ? Math.ceil(position / RECORDS_PAGE_SIZE) : 1
   if (page > 1) params.set("page", String(page))
   const query = params.toString()

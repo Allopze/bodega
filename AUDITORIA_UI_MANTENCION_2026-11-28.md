@@ -3707,3 +3707,278 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Fuera de UI:** ninguno
 - **Mockup:** sin cambio visual
 
+## Estado de la implementación (fase 4, 2026-11-30)
+
+Rama `ui/mantencion-2026-11-29` sobre main 52442405c, sin push ni merge. De 269 hallazgos: 249 hechos, 17 parciales y 3 diferidos. Los parciales dicen qué falta. Commit = el que lo implementa (algunos hallazgos se reparten entre varios paquetes).
+
+| Hallazgo | Estado | Commit | Nota |
+|---|---|---|---|
+| UI-EQ-1 | Hecho | d31cf4200, 911833fb1 |  |
+| UI-PAN-1 | Hecho | cc6457785 |  |
+| UI-OT-10 | Hecho | d481f65f1, a23433ef9 |  |
+| UI-NP-1 | Hecho | db375dc0f |  |
+| UI-NP-2 | Hecho | dabcac3de |  |
+| UI-FIC-1 | Hecho (sólo texto y confirmación) | d45e404bf | Según la respuesta del usuario. |
+| UI-APP-1 | Hecho | 3069ab1a7 |  |
+| UI-APP-2 | Hecho | 1c207e8e7 |  |
+| UI-APP-3 | Hecho | 38ce700a1 |  |
+| UI-APP-10 | Hecho | bd460a3e4 |  |
+| UI-APP-37 | Hecho | bd460a3e4 |  |
+| UI-TRV-14 | Hecho | d481f65f1 |  |
+| UI-PAN-2 | Hecho | cc6457785 |  |
+| UI-PAN-3 | Hecho | 828e1b601, cc6457785 |  |
+| UI-PAN-4 | Hecho | cc6457785 |  |
+| UI-PAN-5 | Hecho | 828e1b601, cc6457785 |  |
+| UI-PAN-6 | Diferido | — | Plan aparte `PLAN_HITOS_PREVENTIVA_2026-11-29.md`, sin implementar. |
+| UI-PAN-7 | Hecho | 8720ba891, 828e1b601, cc6457785 |  |
+| UI-PAN-8 | Hecho | 8720ba891, 6f0961acd, 828e1b601 |  |
+| UI-PAN-9 | Parcial | 828e1b601, cc6457785 | Cifras de Hoy enlazadas; las de Correctivo y Preventivo todavía no. |
+| UI-PAN-10 | Hecho | a808811f4 |  |
+| UI-PAN-11 | Hecho | cc6457785 |  |
+| UI-PAN-12 | Hecho | a808811f4 |  |
+| UI-PAN-13 | Hecho | a808811f4 |  |
+| UI-PAN-14 | Hecho | cc6457785 |  |
+| UI-PAN-15 | Hecho | cc6457785 |  |
+| UI-PAN-16 | Hecho | cc6457785 |  |
+| UI-PAN-17 | Hecho | bd460a3e4, cc6457785 |  |
+| UI-PAN-18 | Hecho | cc6457785 |  |
+| UI-PAN-19 | Hecho | 8720ba891, 828e1b601 |  |
+| UI-PAN-20 | Hecho | 828e1b601, cc6457785, 583cea66c |  |
+| UI-PAN-21 | Hecho | 8720ba891, 828e1b601 |  |
+| UI-OT-1 | Hecho | a23433ef9 |  |
+| UI-OT-2 | Parcial | a23433ef9 | Aviso de conflicto con texto; sin el botón «Cerrar y ver los cambios». |
+| UI-OT-3 | Hecho | a23433ef9 |  |
+| UI-OT-4 | Hecho | a23433ef9 |  |
+| UI-OT-5 | Hecho | a23433ef9 |  |
+| UI-OT-6 | Hecho | a23433ef9 |  |
+| UI-OT-7 | Hecho | 3069ab1a7, 52d65be0d, a23433ef9 |  |
+| UI-OT-8 | Hecho | 1c207e8e7, a23433ef9 |  |
+| UI-OT-9 | Hecho | 1c207e8e7 |  |
+| UI-OT-11 | Hecho | 3069ab1a7, 426f0a773, 828e1b601, a23433ef9 |  |
+| UI-OT-12 | Hecho | a23433ef9 |  |
+| UI-OT-13 | Parcial | a23433ef9 | Columnas por pestaña y «Tipo de acción»; sin filtro por tipo. |
+| UI-OT-18 | Hecho | a23433ef9 |  |
+| UI-NP-3 | Hecho | db375dc0f |  |
+| UI-NP-4 | Hecho | db375dc0f |  |
+| UI-NP-5 | Hecho | db375dc0f |  |
+| UI-NP-6 | Hecho | db375dc0f |  |
+| UI-NP-7 | Parcial | db375dc0f | (1) hecho; (2) no: se conservan las salidas por línea porque la cabecera no ofrece reservar ni enviar a compra. |
+| UI-NP-8 | Hecho | 828e1b601, db375dc0f |  |
+| UI-NP-9 | Parcial | 1c207e8e7, db375dc0f | Unidad en ficha, OT, reservas, conciliación y chips; no en los consumos de la OT (el contrato no la trae). |
+| UI-NP-10 | Hecho | dabcac3de |  |
+| UI-NP-11 | Hecho | a23433ef9, db375dc0f |  |
+| UI-NP-12 | Hecho | db375dc0f |  |
+| UI-NP-13 | Hecho | dabcac3de |  |
+| UI-NP-14 | Hecho | db375dc0f |  |
+| UI-NP-15 | Hecho | a23433ef9, db375dc0f |  |
+| UI-NP-35 | Hecho | db375dc0f |  |
+| UI-REG-1 | Hecho | 52d65be0d |  |
+| UI-REG-2 | Hecho | 52d65be0d |  |
+| UI-REG-3 | Hecho | 52d65be0d |  |
+| UI-REG-4 | Hecho | 52d65be0d |  |
+| UI-REG-5 | Hecho | 52d65be0d |  |
+| UI-REG-6 | Hecho | 3069ab1a7, 52d65be0d |  |
+| UI-REG-7 | Hecho | 52d65be0d |  |
+| UI-REG-8 | Hecho | 52d65be0d, 426f0a773 |  |
+| UI-REG-24 | Hecho | 52d65be0d |  |
+| UI-HIS-1 | Hecho | 8720ba891, 426f0a773, d45e404bf |  |
+| UI-HIS-2 | Hecho | 426f0a773 |  |
+| UI-HIS-3 | Hecho | 426f0a773 |  |
+| UI-HIS-4 | Hecho | 52d65be0d, 426f0a773 |  |
+| UI-HIS-5 | Hecho | 426f0a773 |  |
+| UI-HIS-6 | Hecho | 426f0a773 |  |
+| UI-HIS-15 | Hecho | 426f0a773 |  |
+| UI-EQ-2 | Hecho | ef4198d32 |  |
+| UI-EQ-3 | Hecho | d45e404bf |  |
+| UI-EQ-4 | Hecho | d45e404bf |  |
+| UI-EQ-5 | Hecho | d45e404bf |  |
+| UI-EQ-6 | Parcial | d45e404bf | Columna «Se medirá en»; sin aviso de lectura no razonable (falta un umbral de negocio). |
+| UI-EQ-14 | Hecho | d45e404bf |  |
+| UI-FIC-2 | Hecho | d45e404bf |  |
+| UI-FIC-3 | Hecho | d45e404bf |  |
+| UI-FIC-4 | Hecho | 3069ab1a7, d45e404bf, a23433ef9 |  |
+| UI-FIC-5 | Hecho | d45e404bf |  |
+| UI-FIC-6 | Parcial | d45e404bf | (a) y (b) hechos; (c) no. |
+| UI-FIC-7 | Hecho | d45e404bf |  |
+| UI-FIC-14 | Hecho | d45e404bf |  |
+| UI-PAU-1 | Hecho | c25b558d7 |  |
+| UI-PAU-2 | Hecho | eec4bcb16 |  |
+| UI-PAU-3 | Hecho | c25b558d7 |  |
+| UI-REP-1 | Hecho | ef4198d32 |  |
+| UI-IMP-1 | Hecho | ef111d7e7, 52d65be0d, 828e1b601, a23433ef9 |  |
+| UI-APP-4 | Hecho | 1c207e8e7 |  |
+| UI-APP-5 | Hecho | 1c207e8e7 |  |
+| UI-APP-6 | Hecho | 1c207e8e7 |  |
+| UI-APP-7 | Hecho | 1c207e8e7 |  |
+| UI-APP-8 | Hecho | 1c207e8e7 |  |
+| UI-APP-9 | Hecho | bd460a3e4 |  |
+| UI-APP-11 | Hecho | 52d65be0d, 1c207e8e7 |  |
+| UI-APP-12 | Hecho | 1c207e8e7 |  |
+| UI-APP-13 | Parcial | 1c207e8e7 | Taller, OT y notas usan la hora del servidor; observaciones sigue con el reloj del teléfono (la ruta no devuelve hora). |
+| UI-TRV-1 | Hecho | 3069ab1a7 |  |
+| UI-TRV-2 | Hecho | 8720ba891, c25b558d7, 52d65be0d, 426f0a773, 828e1b601, d45e404bf, 1c207e8e7, cc6457785, a23433ef9, db375dc0f |  |
+| UI-TRV-3 | Hecho | ef4198d32 |  |
+| UI-TRV-4 | Hecho | ef4198d32, f336ff00a |  |
+| UI-TRV-5 | Hecho | cc6457785 |  |
+| UI-TRV-6 | Hecho | df97d0f74, 876588ab5, fa477d55a, 2436430d2, fa9a59f53 |  |
+| UI-TRV-15 | Hecho | d481f65f1 |  |
+| UI-TRV-16 | Hecho | ef4198d32, a23433ef9 |  |
+| UI-TRV-17 | Hecho | d481f65f1, 52d65be0d, d45e404bf, a23433ef9, db375dc0f |  |
+| UI-NAV-1 | Hecho | ef4198d32, ad4e2d33d |  |
+| UI-NAV-2 | Hecho | ef4198d32 |  |
+| UI-NAV-3 | Hecho | ef4198d32 |  |
+| UI-PAN-22 | Parcial | cc6457785 | Correctivo y Preventivo fallan por bloque; Planificación tiene un solo cargador. |
+| UI-PAN-23 | Hecho | cc6457785 |  |
+| UI-PAN-24 | Hecho | cc6457785 |  |
+| UI-PAN-25 | Hecho | cc6457785 |  |
+| UI-PAN-26 | Hecho | 828e1b601 |  |
+| UI-PAN-27 | Hecho | 828e1b601 |  |
+| UI-PAN-28 | Hecho | cc6457785 |  |
+| UI-PAN-29 | Hecho | cc6457785 |  |
+| UI-PAN-30 | Hecho | cc6457785 |  |
+| UI-PAN-31 | Hecho | cc6457785 |  |
+| UI-PAN-32 | Hecho | cc6457785 |  |
+| UI-PAN-33 | Hecho | 828e1b601 |  |
+| UI-PAN-34 | Hecho | 828e1b601 |  |
+| UI-PAN-35 | Hecho | a808811f4 |  |
+| UI-PAN-36 | Hecho | 828e1b601 |  |
+| UI-PAN-37 | Hecho | 828e1b601 |  |
+| UI-PAN-38 | Hecho | 828e1b601 |  |
+| UI-PAN-39 | Hecho | 828e1b601 |  |
+| UI-PAN-40 | Hecho | cc6457785 |  |
+| UI-PAN-45 | Hecho | 828e1b601 |  |
+| UI-OT-14 | Hecho | 1c207e8e7, a23433ef9 |  |
+| UI-OT-15 | Hecho | a23433ef9 |  |
+| UI-OT-16 | Hecho | a23433ef9 |  |
+| UI-OT-17 | Hecho | a23433ef9 |  |
+| UI-OT-19 | Hecho | a23433ef9 |  |
+| UI-OT-20 | Hecho | a23433ef9 |  |
+| UI-OT-21 | Hecho | a23433ef9 |  |
+| UI-OT-22 | Hecho | a23433ef9 |  |
+| UI-OT-23 | Hecho | 1c207e8e7, a23433ef9 |  |
+| UI-OT-24 | Hecho | a23433ef9 |  |
+| UI-OT-25 | Hecho | 1c207e8e7 |  |
+| UI-OT-26 | Hecho | 3069ab1a7, a23433ef9, 2436430d2 |  |
+| UI-OT-27 | Hecho | a23433ef9 |  |
+| UI-OT-28 | Hecho | a23433ef9 |  |
+| UI-OT-29 | Hecho | a23433ef9 |  |
+| UI-OT-30 | Hecho | a23433ef9 |  |
+| UI-OT-31 | Hecho | a23433ef9 |  |
+| UI-OT-32 | Hecho | a23433ef9 |  |
+| UI-OT-34 | Hecho | a23433ef9 |  |
+| UI-OT-35 | Parcial | a23433ef9 | El folio es el enlace de la tarjeta; la tarjeta completa no es tocable. |
+| UI-NP-16 | Hecho | db375dc0f |  |
+| UI-NP-17 | Hecho | db375dc0f |  |
+| UI-NP-18 | Hecho | db375dc0f |  |
+| UI-NP-19 | Parcial | db375dc0f | Interruptor de líneas a 44 px; la casilla no (primitivo `Checkbox`). |
+| UI-NP-20 | Hecho | db375dc0f |  |
+| UI-NP-21 | Hecho | db375dc0f |  |
+| UI-NP-22 | Hecho | db375dc0f |  |
+| UI-NP-23 | Hecho | db375dc0f |  |
+| UI-NP-24 | Hecho | db375dc0f |  |
+| UI-NP-25 | Hecho | 1c207e8e7, db375dc0f |  |
+| UI-NP-26 | Hecho | dabcac3de, 1c207e8e7, db375dc0f |  |
+| UI-NP-27 | Diferido | — | Pide columna nueva; va con el plan de hitos. |
+| UI-NP-28 | Hecho | db375dc0f |  |
+| UI-NP-29 | Hecho | ef4198d32 |  |
+| UI-NP-33 | Hecho | dabcac3de |  |
+| UI-NP-34 | Hecho | db375dc0f |  |
+| UI-REG-9 | Hecho | 52d65be0d, 426f0a773 |  |
+| UI-REG-10 | Hecho | ef111d7e7, 52d65be0d, 426f0a773 |  |
+| UI-REG-11 | Hecho | 52d65be0d, 426f0a773 |  |
+| UI-REG-12 | Hecho | 52d65be0d, 426f0a773 |  |
+| UI-REG-13 | Hecho | 52d65be0d |  |
+| UI-REG-14 | Hecho | 52d65be0d |  |
+| UI-REG-15 | Hecho | 52d65be0d |  |
+| UI-REG-16 | Hecho | 52d65be0d |  |
+| UI-REG-17 | Hecho | ef111d7e7 |  |
+| UI-REG-18 | Hecho | 52d65be0d |  |
+| UI-REG-19 | Hecho | 52d65be0d |  |
+| UI-REG-20 | Hecho | 52d65be0d |  |
+| UI-REG-21 | Hecho con desviación | 52d65be0d | Informa cuántos tienen alerta u observación; sin diálogo de confirmación (regla del usuario: sin confirmaciones rutinarias). |
+| UI-REG-22 | Hecho | 52d65be0d |  |
+| UI-HIS-7 | Hecho | 52d65be0d, 426f0a773 |  |
+| UI-HIS-8 | Hecho | 426f0a773 |  |
+| UI-HIS-9 | Hecho | 426f0a773, 828e1b601 |  |
+| UI-HIS-10 | Hecho | 426f0a773 |  |
+| UI-HIS-11 | Hecho (opción A) | d45e404bf | Enlace a formularios del equipo; no abre la hoja de OT desde el vacío. |
+| UI-HIS-12 | Hecho | 426f0a773 |  |
+| UI-HIS-13 | Hecho | 426f0a773 |  |
+| UI-HIS-16 | Hecho | 8720ba891, 426f0a773 |  |
+| UI-EQ-7 | Hecho | d45e404bf |  |
+| UI-EQ-8 | Hecho | d45e404bf |  |
+| UI-EQ-9 | Hecho | c25b558d7, d45e404bf |  |
+| UI-EQ-10 | Hecho | d45e404bf |  |
+| UI-EQ-11 | Hecho | d45e404bf |  |
+| UI-EQ-12 | Hecho | d45e404bf |  |
+| UI-FIC-8 | Hecho | d45e404bf, 1c207e8e7 |  |
+| UI-FIC-9 | Hecho | d45e404bf |  |
+| UI-FIC-10 | Hecho | a23433ef9 |  |
+| UI-FIC-11 | Hecho | 426f0a773, d45e404bf |  |
+| UI-FIC-12 | Hecho | 8720ba891, d45e404bf |  |
+| UI-PAU-4 | Hecho | c25b558d7 |  |
+| UI-PAU-5 | Hecho | c25b558d7 |  |
+| UI-PAU-6 | Hecho | c25b558d7, d45e404bf |  |
+| UI-PAU-7 | Hecho | c25b558d7 |  |
+| UI-PAU-8 | Hecho | c25b558d7 |  |
+| UI-PAU-9 | Hecho | c25b558d7 |  |
+| UI-PAU-10 | Hecho | c25b558d7 |  |
+| UI-CAT-1 | Hecho | c25b558d7 |  |
+| UI-CAT-2 | Hecho | c25b558d7 |  |
+| UI-DIS-1 | Hecho | d45e404bf |  |
+| UI-DIS-2 | Hecho | d45e404bf |  |
+| UI-REP-2 | Hecho | db375dc0f |  |
+| UI-IMP-2 | Hecho (opción B) | 3069ab1a7, 52d65be0d, 1c207e8e7, a23433ef9 | «Sí/No» en todas partes: no se pudo leer el HEIC del talonario. |
+| UI-IMP-3 | Hecho | 3069ab1a7, 52d65be0d |  |
+| UI-IMP-4 | Hecho | 52d65be0d |  |
+| UI-IMP-5 | Hecho | 52d65be0d |  |
+| UI-IMP-6 | Hecho | 52d65be0d |  |
+| UI-IMP-7 | Hecho | 828e1b601 |  |
+| UI-IMP-8 | Hecho | 52d65be0d |  |
+| UI-APP-14 | Hecho | 1c207e8e7 |  |
+| UI-APP-15 | Hecho | 1c207e8e7 |  |
+| UI-APP-16 | Hecho | 1c207e8e7 |  |
+| UI-APP-17 | Hecho | 1c207e8e7 |  |
+| UI-APP-18 | Hecho | 1c207e8e7 |  |
+| UI-APP-19 | Hecho | 1c207e8e7 |  |
+| UI-APP-20 | Hecho | 1c207e8e7 |  |
+| UI-APP-21 | Hecho | bd460a3e4 |  |
+| UI-APP-22 | Hecho | bd460a3e4 |  |
+| UI-APP-23 | Hecho | 1c207e8e7 |  |
+| UI-APP-24 | Parcial | bd460a3e4 | «Cerrar» en la cabecera de la hoja; quedan pies «Cerrar» en `equipment-history-sheet`, `history-search-sheet` y `record-detail-sheet`. |
+| UI-APP-25 | Hecho | bd460a3e4 |  |
+| UI-APP-26 | Hecho | 1c207e8e7 |  |
+| UI-APP-27 | Hecho | 1c207e8e7 |  |
+| UI-APP-28 | Hecho | 1c207e8e7 |  |
+| UI-APP-29 | Hecho | 1c207e8e7 |  |
+| UI-APP-30 | Hecho | 1c207e8e7 |  |
+| UI-APP-31 | Parcial | 1c207e8e7 | «Deshacer» en la foto con nombre; las miniaturas de la correctiva siguen quitando al instante. |
+| UI-APP-32 | Hecho | 1c207e8e7 |  |
+| UI-APP-33 | Hecho | 1c207e8e7 |  |
+| UI-APP-34 | Hecho | d45e404bf, 1c207e8e7 |  |
+| UI-APP-35 | Hecho | bd460a3e4 |  |
+| UI-APP-38 | Hecho | 1c207e8e7, db375dc0f |  |
+| UI-TRV-7 | Parcial | 3069ab1a7, dabcac3de, 52d65be0d, 1c207e8e7, cc6457785, db375dc0f | Queda un ternario de unidad en `corrective-table.tsx`. |
+| UI-TRV-8 | Hecho | 52d65be0d, 426f0a773 |  |
+| UI-TRV-9 | Hecho | ef111d7e7 |  |
+| UI-TRV-10 | Hecho | ef111d7e7, 828e1b601 |  |
+| UI-TRV-11 | Hecho | 3069ab1a7, c25b558d7, d45e404bf, cc6457785 |  |
+| UI-TRV-18 | Hecho | ef4198d32 |  |
+| UI-NAV-4 | Hecho con límite | d45e404bf | La lectura de ingreso sale de las 10 OT más recientes de la hoja de vida. |
+| UI-PAN-41 | Hecho | 828e1b601, cc6457785 |  |
+| UI-PAN-42 | Parcial | ef111d7e7, cc6457785 | Correctivo con BarRankingChart; el cumplimiento de Preventivo sigue en CrossFilterBars (falta escala 0–100 en el primitivo). |
+| UI-PAN-43 | Hecho | 828e1b601 |  |
+| UI-PAN-44 | Hecho | cc6457785 |  |
+| UI-OT-33 | Hecho | a23433ef9 |  |
+| UI-OT-36 | Diferido | — | Plan de hitos. |
+| UI-NP-30 | Hecho | d481f65f1, db375dc0f |  |
+| UI-NP-31 | Hecho | db375dc0f |  |
+| UI-NP-32 | Hecho | db375dc0f |  |
+| UI-REG-23 | Hecho | 426f0a773 |  |
+| UI-HIS-14 | Hecho | df97d0f74 |  |
+| UI-EQ-13 | Hecho | d45e404bf |  |
+| UI-FIC-13 | Hecho | ef4198d32, a23433ef9 |  |
+| UI-REP-3 | Hecho | db375dc0f |  |
+| UI-APP-36 | Parcial | 1c207e8e7 | Aviso de persistencia en la pantalla; no queda en meta ni en el heartbeat. |
+| UI-TRV-12 | Hecho | bd460a3e4 |  |
+| UI-TRV-13 | Parcial | bd460a3e4, ef4198d32, 17b6b661f | (a)–(f) con guarda; (e) audita la ficha de repuesto, las de OT, nota, registro y pauta esperan un fixture E2E con id fijo. |

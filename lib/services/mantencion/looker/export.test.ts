@@ -84,7 +84,7 @@ describe("buildLookerExport · Planificación", () => {
     const result = await buildLookerExport(session, { tab: "planificacion", params: { unidad: "h", estado: "vencida" }, today: "2026-11-24" })
     expect(loadContext).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), { unidad: "h", estado: "vencida", pestana: "planificacion" }, "2026-11-24")
     expect(await sheetNames(result.base64)).toEqual(["Consolidado por horas", "Filtros", "Metadatos"])
-    expect(result.title).toBe("Panel de mantención · Planificación · Por horas")
+    expect(result.title).toBe("Panel de mantención · Planificación · Horas")
     expect(result.sheets).toEqual([{ title: "Consolidado por horas", rowCount: 2 }])
     expect(result.truncated).toBe(false)
     const km = await buildLookerExport(session, { tab: "planificacion", params: {}, today: "2026-11-24" })
@@ -96,7 +96,7 @@ describe("buildLookerExport · Planificación", () => {
     const metadata = (await load(result.base64)).getWorksheet("Metadatos")!
     const rows = new Map(metadata.getSheetValues().slice(1).map((row) => [(row as unknown[])[1], (row as unknown[])[2]]))
     expect(String(rows.get("Filtros aplicados"))).toContain("Planificación")
-    expect(String(rows.get("Filtros aplicados"))).toContain("Por kilómetros")
+    expect(String(rows.get("Filtros aplicados"))).toContain("Kilómetros")
   })
 })
 
@@ -109,7 +109,7 @@ describe("buildLookerExport · Correctivo", () => {
     expect(workbook.getWorksheet("Correctivos")!.rowCount).toBe(4)
     const hours = await buildLookerExport(session, { tab: "correctivo", params: { unidad: "h" }, today: "2026-11-24" })
     expect((await load(hours.base64)).getWorksheet("Correctivos")!.getRow(1).getCell(8).value).toBe("Horómetro (h)")
-    expect(hours.title).toBe("Panel de mantención · Correctivo · Por horas")
+    expect(hours.title).toBe("Panel de mantención · Correctivo · Horas")
   })
 
   it("pide TODAS las filas del filtro (sin página) y la serie completa", async () => {

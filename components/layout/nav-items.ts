@@ -48,6 +48,31 @@ export const DASHBOARD_ITEM = {
   iconName: "SquaresFour",
 } as const
 
+/**
+ * Ítems que el menú pone junto a un hermano aunque los declare otro módulo. Sólo cambia el lugar: el ítem
+ * sigue siendo del módulo que lo declara, así que su interruptor (`HREF_TO_MODULE`) no cambia. «Catálogo de
+ * repuestos» es del módulo `repuestos` y va junto a Notas de pedido (UI-NAV-1).
+ */
+const PLACED_NEXT_TO: ReadonlyMap<string, string> = new Map([
+  ["/mantencion/repuestos", "/mantencion/notas-pedido"],
+])
+
+/** Mueve cada ítem de `PLACED_NEXT_TO` justo detrás de su hermano, si ambos están en el área y en el mismo grupo. */
+function placeNextToSiblings(items: NavItem[]): NavItem[] {
+  const ordered = [...items]
+  for (const [href, anchor] of PLACED_NEXT_TO) {
+    const from = ordered.findIndex((item) => item.href === href)
+    const to = ordered.findIndex((item) => item.href === anchor)
+    // `noUncheckedIndexedAccess`: el acceso por índice puede ser `undefined`, así que se comprueba antes de usarlo.
+    const moved = from === -1 ? undefined : ordered[from]
+    const anchorItem = to === -1 ? undefined : ordered[to]
+    if (!moved || !anchorItem || moved.group !== anchorItem.group) continue
+    ordered.splice(from, 1)
+    ordered.splice(ordered.findIndex((item) => item.href === anchor) + 1, 0, moved)
+  }
+  return ordered
+}
+
 /** Árbol completo de áreas (sin filtrar), derivado del registry una sola vez. */
 function buildAreaTree(): AreaNode[] {
   const itemsByArea = new Map<string, NavItem[]>()
@@ -62,7 +87,7 @@ function buildAreaTree(): AreaNode[] {
   const areas: AreaNode[] = []
   for (const area of [...AREAS].sort((left, right) => left.order - right.order)) {
     const items = itemsByArea.get(area.id) ?? []
-    if (items.length > 0) areas.push({ ...area, items: sortByGroup(items) })
+    if (items.length > 0) areas.push({ ...area, items: placeNextToSiblings(sortByGroup(items)) })
   }
   return areas
 }
@@ -208,6 +233,22 @@ export function getVisibleAreas(
 /** Los `href` (ítems e hijos) que estas áreas muestran: la entrada de `isHrefActive` para los alias con comodín. */
 export function visibleHrefsOf(areas: readonly AreaNode[]): Set<string> {
   return new Set(areas.flatMap((area) => area.items.flatMap((item) => [item.href, ...(item.children ?? []).map((child) => child.href)])))
+}
+
+/**
+ * Lo que dice el número de un ítem con `badge: "count"`, como `title` y `aria-label` (UI-NAV-3). La cifra es de lo
+ * que le toca a esta persona, no la de la pestaña a la que lleva: el rótulo lo dice. Null si el ítem no tiene uno.
+ */
+export function badgeLabelOf(href: string, count: number): string | null {
+  const uno = count === 1
+  switch (href) {
+    case "/mantencion/notas-pedido":
+      return uno ? "1 nota por resolver que te toca a ti" : `${count} notas por resolver que te tocan a ti`
+    case "/mantencion/registros":
+      return uno ? "1 registro por revisar que te toca a ti" : `${count} registros por revisar que te tocan a ti`
+    default:
+      return null
+  }
 }
 
 /**

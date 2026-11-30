@@ -14,9 +14,9 @@ import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { ServerPagination } from "@/components/ui/server-pagination"
-import { can, requireAnyPermission } from "@/lib/auth/can"
+import { can, canAny, requireAnyPermission } from "@/lib/auth/can"
+import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { bucketLabel } from "@/lib/indicators/period"
-import { ACTION_TYPE_LABELS, type ActionTypeOrUnknown } from "@/lib/mantencion/action-type"
 import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
 import { plural } from "@/lib/mantencion/format"
 import {
@@ -27,20 +27,14 @@ import { resolvePagination } from "@/lib/pagination"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import { resolveHistoricalWorksiteFilter, countHistoricalPending } from "@/lib/services/mantencion/historical-import"
 import { loadHistoryWorksites } from "@/lib/services/mantencion/history-options"
-import { loadMaintenanceHistory, summarizeMaintenanceWork } from "@/lib/services/mantencion/maintenance-work"
+import { loadMaintenanceHistory, resolvePanelEquipmentInScope, summarizeMaintenanceWork } from "@/lib/services/mantencion/maintenance-work"
+import { VEHICLE_FICHA_AREA_PERMISSIONS } from "@/lib/services/vehicle-ficha"
 import { formatDate, todayInChile } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Historial de mantenciones" }
 export const dynamic = "force-dynamic"
 
 type Raw = Record<string, string | string[] | undefined>
-
-const TYPE_TABS: ReadonlyArray<{ type: ActionTypeOrUnknown; label: string }> = [
-  { type: "correctiva", label: "Correctivas" },
-  { type: "preventiva", label: "Preventivas" },
-  { type: "predictiva", label: "Predictivas" },
-  { type: "sin_clasificar", label: ACTION_TYPE_LABELS.sin_clasificar },
-]
 
 /**
  * En el teléfono estos selectores no caben en una fila. Sin esto cada opción partía su texto en dos líneas, el control no
@@ -68,28 +62,46 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
   const viewer = viewerFromSession(session)
   const canImport = can(session, "mant:equipment:manage") && can(session, "mant:records:view_all")
   const canExport = can(session, "mant:export")
+  // La ficha del equipo es de quien tiene un área de Mantención (la misma regla de `/flota/[id]`): el código sólo enlaza entonces.
+  const canOpenFicha = canAny(session, ...VEHICLE_FICHA_AREA_PERMISSIONS.mantencion)
   const pending = canImport ? await countHistoricalPending(viewer) : 0
 
+  // Una sola forma de ver los mismos trabajos («Ver como»): la lista, agrupada o no, o la matriz (UI-HIS-3).
   const viewItems = [
-    { key: "historial", label: "Historial", active: params.view === "historial", href: historyHref(params, { view: "historial" }) },
-    { key: "matriz", label: "Equipos por mes", active: params.view === "matriz", href: historyHref(params, { view: "matriz" }) },
-    { key: "formularios", label: pending > 0 ? `Respuestas de formularios · ${pending} por completar` : "Respuestas de formularios", active: params.view === "formularios", href: historyHref(params, { view: "formularios" }) },
+    { key: "lista", label: "Lista", active: params.view === "historial" && !params.group, href: historyHref(params, { view: "historial", group: null }) },
+    { key: "equipo", label: "Por equipo", active: params.view === "historial" && params.group === "equipo", href: historyHref(params, { view: "historial", group: "equipo" }) },
+    { key: "mes", label: "Por mes", active: params.view === "historial" && params.group === "mes", href: historyHref(params, { view: "historial", group: "mes" }) },
+    { key: "matriz", label: "Equipos por mes", active: params.view === "matriz", href: historyHref(params, { view: "matriz", group: null }) },
   ]
 
   const header = (
     <PageHeader
       title="Historial de mantenciones"
-      description="Todo lo que se le hizo a los equipos: formularios anteriores, órdenes de trabajo y registros firmados."
+      description={`Todo lo que se le hizo a los equipos: formularios anteriores y órdenes de trabajo; desde el ${formatDate(FORMS_CUTOVER_DATE)} también los registros firmados.`}
       breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Historial de mantenciones" }]}
       actions={(
         <>
           {canExport && params.view !== "formularios" && <HistoryExportButton params={Object.fromEntries(new URL(historyHref(params, { page: 1 }), "http://localhost").searchParams)} />}
-          {canImport && <Button asChild variant="secondary"><Link href={`${HISTORY_PATH}/importar`}>Importar respuestas de formularios</Link></Button>}
+          {canImport && <Button asChild variant="secondary" size="sm"><Link href={`${HISTORY_PATH}/importar`}>Importar respuestas de formularios</Link></Button>}
         </>
       )}
     />
   )
-  const views = <SegmentedControl ariaLabel="Vista del historial" variant="segmented" items={viewItems} className={`mb-3 ${SCROLLABLE_SEGMENTS}`} />
+  // «Respuestas de formularios» es otro conjunto de datos: va aparte, como enlace, no dentro de «Ver como».
+  const views = (
+    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <SegmentedControl ariaLabel="Ver como" variant="segmented" items={viewItems} className={SCROLLABLE_SEGMENTS} />
+      <Link
+        href={historyHref(params, { view: "formularios", group: null })}
+        replace
+        scroll={false}
+        aria-current={params.view === "formularios" ? "page" : undefined}
+        className="text-sm font-medium text-[var(--color-primary-ink)] hover:underline"
+      >
+        {pending > 0 ? `Respuestas de formularios · ${pending} por completar` : "Respuestas de formularios"}
+      </Link>
+    </div>
+  )
 
   if (params.view === "formularios") {
     return (
@@ -103,7 +115,7 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
 
   // Una faena fuera del alcance (o inventada en la URL) no se pasa al cargador: se trata como «sin filtro», igual que en el Panel.
   const worksite = await resolveHistoricalWorksiteFilter(viewer, params.worksiteId || undefined)
-  const [worksites, loaded] = await Promise.all([
+  const [worksites, loaded, vehicle] = await Promise.all([
     loadHistoryWorksites(viewer),
     loadMaintenanceHistory(viewer, {
       from: params.from,
@@ -112,6 +124,8 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
       ...(params.vehicleId ? { vehicleId: params.vehicleId } : {}),
       today,
     }),
+    // El rótulo del equipo sale de su id, no de las filas cargadas: un equipo sin trabajos en el período también se nombra (UI-HIS-16).
+    resolvePanelEquipmentInScope(viewer, params.vehicleId || undefined),
   ])
   const effective: HistoryParams = worksite || !params.worksiteId ? params : { ...params, worksiteId: "" }
   const filtered = filterHistoryRows(loaded.rows, effective)
@@ -124,25 +138,19 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
   const pagination = resolvePagination({ pageParam: String(effective.page), totalItems: ordered.length, pageSize: HISTORY_PAGE_SIZE })
   const pageRows = ordered.slice((pagination.page - 1) * HISTORY_PAGE_SIZE, pagination.page * HISTORY_PAGE_SIZE)
   const months = historyMonths(effective.from, effective.to)
-  const vehicleLabel = effective.vehicleId ? loaded.rows.find((row) => row.vehicleId === effective.vehicleId)?.equipmentLabel : undefined
-  const scopeNote = worksite?.name ?? (equipmentScope(viewer) === "all" ? "Todas las faenas" : "Tus faenas")
+  const vehicleLabel = vehicle?.label
+  // El mismo rótulo que el filtro de faenas: quien tiene alcance limitado lee «Todas tus faenas», no «Todas las faenas» (UI-REG-8).
+  const scopeNote = worksite?.name ?? allWorksitesLabel(equipmentScope(viewer) === "all")
   // La matriz dibuja a lo más los últimos meses del período: si el período es más largo, se dice (la cabecera cuenta todo).
   const matrixWindowed = months[0]! > effective.from.slice(0, 7)
-
-  const typeItems = [
-    { key: "todos", label: `Todos (${allTypes})`, active: !effective.type, href: historyHref(effective, { type: null }) },
-    ...TYPE_TABS.map(({ type, label }) => ({ key: type, label: `${label} (${typeCounts[type]})`, active: effective.type === type, href: historyHref(effective, { type }) })),
-  ]
-  const groupItems = [
-    { key: "ninguno", label: "Sin agrupar", active: !effective.group, href: historyHref(effective, { group: null }) },
-    { key: "equipo", label: "Por equipo", active: effective.group === "equipo", href: historyHref(effective, { group: "equipo" }) },
-    { key: "mes", label: "Por mes", active: effective.group === "mes", href: historyHref(effective, { group: "mes" }) },
-  ]
 
   const summary = filtered.length > 0
     ? summarizeMaintenanceWork(filtered, { from: effective.from, to: effective.to, chart: { from: `${months[0]}-01`, to: effective.to, granularity: "month" }, today })
     : null
   const hasFilters = Boolean(effective.q || effective.vehicleId || effective.worksiteId || effective.source || effective.type || effective.workshop || effective.specialty)
+  // Hasta el corte, los registros firmados cuentan desde el 01-12-2026: un período que empieza antes no lo muestra todo (UI-HIS-15).
+  const showCutoverNotice = effective.view !== "formularios" && effective.from < FORMS_CUTOVER_DATE
+  const recordsHref = effective.vehicleId ? `/mantencion/registros?equipo=${encodeURIComponent(effective.vehicleId)}` : "/mantencion/registros"
 
   return (
     <PageContainer>
@@ -159,9 +167,12 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
           period: effective.period,
           from: effective.from,
           to: effective.to,
+          today,
           ...(worksite ? { worksiteName: worksite.name } : {}),
           ...(vehicleLabel ? { vehicleLabel } : {}),
         }}
+        typeCounts={{ total: allTypes, byType: typeCounts }}
+        allWorksitesLabel={allWorksitesLabel(equipmentScope(viewer) === "all")}
       />
 
       <div className="mb-3 text-sm text-[var(--color-text-muted)]">
@@ -175,12 +186,16 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
         </details>
       </div>
 
-      {summary && effective.view === "historial" && <HistorySummary summary={summary} params={effective} scopeNote={scopeNote} includesOrders={loaded.includesOrders} />}
+      {summary && effective.view === "historial" && (
+        <HistorySummary summary={summary} params={effective} scopeNote={scopeNote} includesOrders={loaded.includesOrders} chartsOpen={!hasFilters} />
+      )}
 
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <SegmentedControl ariaLabel="Filtrar por tipo de trabajo" variant="segmented" items={typeItems} className={SCROLLABLE_SEGMENTS} />
-        {effective.view === "historial" && <SegmentedControl ariaLabel="Agrupar los trabajos" variant="segmented" items={groupItems} className={SCROLLABLE_SEGMENTS} />}
-      </div>
+      {showCutoverNotice && (
+        <Callout tone="info" className="mb-3">
+          Los registros firmados en la plataforma cuentan desde el {formatDate(FORMS_CUTOVER_DATE)}. Antes de esa fecha están en{" "}
+          <Link href={recordsHref} className="font-medium underline underline-offset-2 hover:no-underline">Registros firmados</Link>.
+        </Callout>
+      )}
 
       {ordered.length === 0 ? (
         <EmptyState
@@ -207,7 +222,7 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
         </>
       ) : (
         <>
-          <HistoryTable rows={pageRows} params={effective} />
+          <HistoryTable rows={pageRows} params={effective} canOpenFicha={canOpenFicha} />
           <ServerPagination pagination={pagination} hrefForPage={(target) => historyHref(effective, { page: target })} />
         </>
       )}

@@ -28,7 +28,7 @@ describe("pestaña «Por conciliar»", () => {
     const row = table().getAllByRole("row")[1]!
     expect(within(row).getByText("0 libres ahora")).toBeTruthy()
     expect(row.textContent).not.toContain("No alcanza")
-    expect(within(row).getByRole("button", { name: /Descontar ahora/ })).toBeTruthy()
+    expect(within(row).getByRole("button", { name: /Descontar/ })).toBeTruthy()
   })
 
   it("lista el registro, la OT, la faena, el repuesto, la cantidad, lo libre ahora y la nota", () => {
@@ -43,7 +43,7 @@ describe("pestaña «Por conciliar»", () => {
     expect(row.textContent).toContain("Filtro de aceite motor")
     expect(within(row).getByText("3 libres ahora")).toBeTruthy()
     expect(row.textContent).toContain("No había stock al sincronizar")
-    expect(within(row).getByRole("button", { name: /Descontar ahora/ })).toBeTruthy()
+    expect(within(row).getByRole("button", { name: /Descontar/ })).toBeTruthy()
     expect(within(row).getByRole("button", { name: /No salió de bodega/ })).toBeTruthy()
   })
 
@@ -55,10 +55,10 @@ describe("pestaña «Por conciliar»", () => {
     expect(row.textContent).toContain("Sin orden")
   })
 
-  it("«Descontar ahora» concilia en modo aplicar, sin pedir confirmación, y refresca", async () => {
+  it("«Descontar» concilia en modo aplicar, sin pedir confirmación, y refresca", async () => {
     actions.conciliatePartAction.mockResolvedValue({ ok: true, message: "Descontaste 2 de «Filtro de aceite motor»." })
     render(<ConciliationList rows={[pendingRow()]} />)
-    fireEvent.click(within(table().getAllByRole("row")[1]!).getByRole("button", { name: /Descontar ahora/ }))
+    fireEvent.click(within(table().getAllByRole("row")[1]!).getByRole("button", { name: /Descontar/ }))
     await waitFor(() => expect(actions.conciliatePartAction).toHaveBeenCalledWith({ recordPartId: "rp-1", mode: "aplicar" }))
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(toastSuccess).toHaveBeenCalledWith("Descontaste 2 de «Filtro de aceite motor».")
@@ -68,12 +68,12 @@ describe("pestaña «Por conciliar»", () => {
     actions.conciliatePartAction.mockResolvedValue({ ok: false, message: "Esa línea ya fue conciliada." })
     render(<ConciliationList rows={[pendingRow()]} />)
     const row = within(table().getAllByRole("row")[1]!)
-    fireEvent.click(row.getByRole("button", { name: /Descontar ahora/ }))
+    fireEvent.click(row.getByRole("button", { name: /Descontar/ }))
     expect((await row.findByRole("alert")).textContent).toContain("Esa línea ya fue conciliada.")
     expect(toastSuccess).not.toHaveBeenCalled()
   })
 
-  it("«No salió de bodega» exige un motivo de al menos 5 caracteres y concilia sin movimiento", async () => {
+  it("«No salió de bodega» exige un motivo de al menos 10 caracteres y concilia sin movimiento", async () => {
     actions.conciliatePartAction.mockResolvedValue({ ok: true })
     render(<ConciliationList rows={[pendingRow()]} />)
     fireEvent.click(within(table().getAllByRole("row")[1]!).getByRole("button", { name: /No salió de bodega/ }))
@@ -93,7 +93,7 @@ describe("pestaña «Por conciliar»", () => {
     expect(cards).toHaveLength(2)
     expect(within(cards[1]!).getByText("Correa")).toBeTruthy()
     expect(within(cards[0]!).getByText("3 libres ahora")).toBeTruthy()
-    expect(within(cards[0]!).getByRole("button", { name: /Descontar ahora/ })).toBeTruthy()
+    expect(within(cards[0]!).getByRole("button", { name: /Descontar/ })).toBeTruthy()
     expect(within(cards[0]!).getByRole("button", { name: /No salió de bodega/ })).toBeTruthy()
   })
 })

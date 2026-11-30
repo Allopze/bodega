@@ -206,7 +206,7 @@ describe("D4 · medidor del tipo y pautas", () => {
   it("«N equipos» de la pauta cuenta lo mismo que sus candidatos: los que tienen unidad de medida", async () => {
     const created = ok(await createSchedule(ACTOR, { name: "Pauta D4 km", unit: "km", intervals: [10_000], copyFromId: null }))
     const scheduleId = created.data.id
-    const candidates = (await listAssignCandidates(scheduleId))!.candidates
+    const candidates = (await listAssignCandidates(scheduleId, "all"))!.candidates
     ok(await assignEquipment(ACTOR, { scheduleId, vehicleIds: candidates.map((candidate) => candidate.vehicleId) }))
     // Un equipo de un tipo sin medidor quedó con la pauta (dato viejo): antes inflaba el conteo.
     await testDb.update(schema.mantEquipmentProfiles).set({ scheduleId }).where(eq(schema.mantEquipmentProfiles.vehicleId, V.noMeter))
@@ -263,7 +263,7 @@ describe("D5 · fillMissingCells cuenta sólo las actividades visibles", () => {
     const first = ok(await addScheduleItem(ACTOR, { scheduleId, groupName: "Motor", name: "Revisión aceite" }))
     if (!first.data) throw new Error("El alta del ítem no devolvió sus identificadores")
     groupId = first.data.groupId
-    interval20 = (await loadScheduleEditor(scheduleId))!.intervals.find((interval) => interval.value === 20_000)!.id
+    interval20 = (await loadScheduleEditor(scheduleId, "all"))!.intervals.find((interval) => interval.value === 20_000)!.id
     // El intervalo se quita ANTES de crear el ítem: éste nace sin celda en esa columna.
     ok(await setScheduleIntervalActive(ACTOR, { scheduleId, intervalId: interval20, active: false }))
     const hidden = ok(await addScheduleItem(ACTOR, { scheduleId, groupId, name: "Ítem que se quita" }))
@@ -279,14 +279,14 @@ describe("D5 · fillMissingCells cuenta sólo las actividades visibles", () => {
     const cells = await testDb.select().from(schema.mantScheduleItemIntervals)
       .where(eq(schema.mantScheduleItemIntervals.itemId, hiddenItem))
     expect(cells.some((cell) => cell.intervalId === interval20)).toBe(true)
-    expect((await loadScheduleEditor(scheduleId))!.intervals.find((interval) => interval.id === interval20)?.needsReview).toBe(false)
+    expect((await loadScheduleEditor(scheduleId, "all"))!.intervals.find((interval) => interval.id === interval20)?.needsReview).toBe(false)
   })
 
   it("una actividad visible sí se anuncia y deja la columna por revisar", async () => {
     ok(await setScheduleIntervalActive(ACTOR, { scheduleId, intervalId: interval20, active: false }))
     ok(await addScheduleItem(ACTOR, { scheduleId, groupId, name: "Frenos de servicio" }))
     const restored = ok(await addScheduleInterval(ACTOR, { scheduleId, value: 20_000 }))
-    expect(restored.message).toBe("Intervalo de 20.000 km restituido con su columna. 1 actividad nueva heredó su valor de la columna de 10.000 km. Revisa la columna.")
-    expect((await loadScheduleEditor(scheduleId))!.intervals.find((interval) => interval.id === interval20)?.needsReview).toBe(true)
+    expect(restored.message).toBe("Intervalo de 20.000 km restituido con su columna. 1 ítem nuevo heredó su valor de la columna de 10.000 km. Revisa la columna.")
+    expect((await loadScheduleEditor(scheduleId, "all"))!.intervals.find((interval) => interval.id === interval20)?.needsReview).toBe(true)
   })
 })

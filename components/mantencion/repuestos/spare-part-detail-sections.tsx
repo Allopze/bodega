@@ -8,12 +8,11 @@ import { DetailItem } from "@/components/ui/detail-item"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { TableCell, TableCellNum, TableHead, TableHeader, TableRoot, Table, TableBody, TableRow } from "@/components/ui/table"
+import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { plural } from "@/lib/mantencion/format"
 import type {
-  SparePartPriceHistoryEntry,
   SparePartPurchaseLine,
   SparePartRecord,
-  SparePartSupplierPrice,
   SparePartVehicleUsage,
 } from "@/lib/services/spare-parts-catalog"
 import { formatCLP, formatDate, formatQty } from "@/lib/utils"
@@ -47,7 +46,7 @@ function RequestPartsButton({ access }: { access: SparePartLinkAccess }) {
 }
 
 /** La tabla en escritorio y las tarjetas en móvil; las dos quedan en el DOM. */
-function Responsive({ cards, cardsLabel, table }: { cards: ReactNode; cardsLabel: string; table: ReactNode }) {
+export function Responsive({ cards, cardsLabel, table }: { cards: ReactNode; cardsLabel: string; table: ReactNode }) {
   return (
     <>
       <ul aria-label={cardsLabel} className="flex flex-col gap-2 md:hidden">{cards}</ul>
@@ -57,7 +56,7 @@ function Responsive({ cards, cardsLabel, table }: { cards: ReactNode; cardsLabel
 }
 
 const LINK_CLASS = "font-mono text-xs text-[var(--color-primary-ink)] underline-offset-4 hover:underline"
-const MUTED = "text-[var(--color-text-subtle)]"
+export const MUTED = "text-[var(--color-text-subtle)]"
 
 /** Origen de un precio del historial, en lenguaje de usuario (nunca el valor crudo del enum). */
 export const PRICE_SOURCE_LABELS: Record<string, string> = {
@@ -73,7 +72,7 @@ export function priceSourceLabel(source: string): string {
   return PRICE_SOURCE_LABELS[source] ?? "Otro origen"
 }
 
-function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
+export function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2">
       <div>
@@ -85,7 +84,7 @@ function Section({ id, title, description, children }: { id: string; title: stri
   )
 }
 
-function EmptyCard({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
+export function EmptyCard({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
   return (
     <Card>
       <EmptyState compact align="start" className="py-5" title={title} description={description} action={action} />
@@ -154,151 +153,11 @@ export function SparePartDataCard({ part, unitLabel, bodegaHref = null }: { part
   )
 }
 
-/* ── Proveedores y precio vigente ─────────────────────────────────────────── */
-
-export function SupplierPricesSection({ suppliers, ordersHref }: { suppliers: SparePartSupplierPrice[]; ordersHref: string | null }) {
-  return (
-    <Section id="rp-suppliers" title="Proveedores y precio vigente">
-      {suppliers.length === 0 ? (
-        <EmptyCard
-          title="Todavía no hay precios registrados"
-          description="Se llena al emitir una orden de compra."
-          action={ordersHref ? <Button asChild size="sm" variant="secondary"><Link href={ordersHref}>Ver órdenes de compra</Link></Button> : undefined}
-        />
-      ) : (
-        <Responsive
-          cardsLabel="Proveedores y precios"
-          cards={suppliers.map((supplier) => (
-            <li key={supplier.supplierId}>
-              <ResponsiveDataListCard
-                title={supplier.supplierName}
-                status={supplier.isPreferred ? <Badge variant="primary" size="sm">Preferido</Badge> : undefined}
-              >
-                <ResponsiveDataListField label="Precio unitario">
-                  {supplier.unitPrice === null ? "Sin precio" : <span className="font-mono">{formatCLP(supplier.unitPrice)}</span>}
-                </ResponsiveDataListField>
-                <ResponsiveDataListField label="Actualizado"><span className="font-mono">{formatDate(supplier.lastUpdated)}</span></ResponsiveDataListField>
-              </ResponsiveDataListCard>
-            </li>
-          ))}
-          table={(
-            <TableRoot aria-label="Tabla de proveedores y precios">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Proveedor</TableHead>
-                    <TableHead className="text-right">Precio unitario</TableHead>
-                    <TableHead>Actualizado</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {suppliers.map((supplier) => (
-                    <TableRow key={supplier.supplierId}>
-                      <TableCell>
-                        <span className="font-medium">{supplier.supplierName}</span>
-                        {supplier.isPreferred && <Badge variant="primary" size="sm" className="ml-2 align-middle">Preferido</Badge>}
-                      </TableCell>
-                      <TableCellNum>{supplier.unitPrice === null ? <span className={MUTED}>Sin precio</span> : formatCLP(supplier.unitPrice)}</TableCellNum>
-                      <TableCell nowrap className="font-mono text-sm">{formatDate(supplier.lastUpdated)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableRoot>
-          )}
-        />
-      )}
-    </Section>
-  )
-}
-
-/* ── Historial de precio ───────────────────────────────────────────────────── */
-
-/**
- * Tabla compacta, sin gráfico: con pocas compras una línea de dos o tres puntos es ruido, y la comparación que
- * importa («antes → ahora», con el proveedor y el origen) se lee mejor en filas.
- */
-export function PriceHistorySection({ history }: { history: SparePartPriceHistoryEntry[] }) {
-  return (
-    <Section id="rp-history" title="Historial de precio">
-      {history.length === 0 ? (
-        <EmptyCard
-          title="Sin cambios de precio"
-          description="Se anota cuando un proveedor cobra un precio distinto, al emitir una orden de compra o al conciliar una factura."
-        />
-      ) : (
-        <Responsive
-          cardsLabel="Historial de precio"
-          cards={history.map((entry) => (
-            <li key={entry.id}>
-              <ResponsiveDataListCard
-                title={entry.supplierName}
-                description={<span className="font-mono">{formatDate(entry.effectiveDate)}</span>}
-              >
-                <ResponsiveDataListField label="Antes">
-                  {entry.previousPrice === null ? "—" : <span className="font-mono">{formatCLP(entry.previousPrice)}</span>}
-                </ResponsiveDataListField>
-                <ResponsiveDataListField label="Ahora">
-                  {entry.newPrice === null ? "Sin precio" : <span className="font-mono font-medium text-[var(--color-text)]">{formatCLP(entry.newPrice)}</span>}
-                </ResponsiveDataListField>
-                <ResponsiveDataListField label="Origen" className="col-span-2">
-                  {priceSourceLabel(entry.source)}{entry.createdByName ? ` · ${entry.createdByName}` : ""}
-                </ResponsiveDataListField>
-              </ResponsiveDataListCard>
-            </li>
-          ))}
-          table={(
-            <TableRoot aria-label="Tabla del historial de precio">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Fecha</TableHead>
-                    <TableHead>Proveedor</TableHead>
-                    <TableHead className="text-right">Antes</TableHead>
-                    <TableHead className="text-right">Ahora</TableHead>
-                    <TableHead>Origen</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {history.map((entry) => (
-                    <TableRow key={entry.id}>
-                      <TableCell nowrap className="font-mono text-sm">{formatDate(entry.effectiveDate)}</TableCell>
-                      <TableCell>{entry.supplierName}</TableCell>
-                      <TableCellNum className={MUTED}>{entry.previousPrice === null ? "—" : formatCLP(entry.previousPrice)}</TableCellNum>
-                      <TableCellNum className="font-medium">{entry.newPrice === null ? "Sin precio" : formatCLP(entry.newPrice)}</TableCellNum>
-                      <TableCell>
-                        {priceSourceLabel(entry.source)}
-                        {entry.createdByName && <span className={`block text-xs ${MUTED}`}>{entry.createdByName}</span>}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableRoot>
-          )}
-        />
-      )}
-    </Section>
-  )
-}
-
 /* ── Comprado para ─────────────────────────────────────────────────────────── */
-
-function vehicleLabelOf(vehicle: { vehicleCode: string | null; vehiclePlate: string }): string {
-  return vehicle.vehicleCode && vehicle.vehicleCode !== vehicle.vehiclePlate
-    ? `${vehicle.vehicleCode} · ${vehicle.vehiclePlate}`
-    : vehicle.vehiclePlate
-}
-
-function VehicleName({ label, href }: { label: string; href: string | null }) {
-  return href
-    ? <Link href={href} className="font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline">{label}</Link>
-    : <span className="font-medium">{label}</span>
-}
 
 export function PurchasedForSection({ usage, access }: { usage: SparePartVehicleUsage[]; access: SparePartLinkAccess }) {
   return (
-    <Section id="rp-vehicles" title="Comprado para" description="Equipos con orden de compra emitida para este repuesto.">
+    <Section id="rp-vehicles" title="Comprado para">
       {usage.length === 0 ? (
         <EmptyCard
           title="Todavía no se compró para ningún equipo"
@@ -311,7 +170,7 @@ export function PurchasedForSection({ usage, access }: { usage: SparePartVehicle
           cards={usage.map((vehicle) => (
             <li key={vehicle.vehicleId}>
               <ResponsiveDataListCard
-                title={<VehicleName label={vehicleLabelOf(vehicle)} href={access.vehicleHref?.(vehicle.vehicleId) ?? null} />}
+                title={<VehicleIdentity code={vehicle.vehicleCode} plate={vehicle.vehiclePlate} href={access.vehicleHref?.(vehicle.vehicleId) ?? null} />}
                 description={[vehicle.vehicleBrand, vehicle.vehicleModel].filter(Boolean).join(" ") || undefined}
               >
                 <ResponsiveDataListField label="Compras">{vehicle.requestCount}</ResponsiveDataListField>
@@ -335,7 +194,7 @@ export function PurchasedForSection({ usage, access }: { usage: SparePartVehicle
                     return (
                       <TableRow key={vehicle.vehicleId}>
                         <TableCell>
-                          <VehicleName label={vehicleLabelOf(vehicle)} href={access.vehicleHref?.(vehicle.vehicleId) ?? null} />
+                          <VehicleIdentity code={vehicle.vehicleCode} plate={vehicle.vehiclePlate} href={access.vehicleHref?.(vehicle.vehicleId) ?? null} />
                         </TableCell>
                         <TableCell>{[vehicle.vehicleBrand, vehicle.vehicleModel].filter(Boolean).join(" ") || <span className={MUTED}>—</span>}</TableCell>
                         <TableCellNum>{vehicle.requestCount}</TableCellNum>
@@ -369,13 +228,11 @@ function LineCodes({ line, access }: { line: SparePartPurchaseLine; access: Spar
   )
 }
 
+/** El equipo de la línea con la identidad de siempre (código en mono y patente debajo), enlazado a su ficha si quien mira puede abrirla. */
 function LineVehicle({ line, access }: { line: SparePartPurchaseLine; access: SparePartLinkAccess }) {
-  if (!line.vehiclePlate) return <span className={MUTED}>—</span>
-  const label = vehicleLabelOf({ vehicleCode: line.vehicleCode, vehiclePlate: line.vehiclePlate })
+  if (!line.vehiclePlate && !line.vehicleCode) return <span className={MUTED}>—</span>
   const href = line.vehicleId ? access.vehicleHref?.(line.vehicleId) ?? null : null
-  return href
-    ? <Link href={href} className="text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline">{label}</Link>
-    : <>{label}</>
+  return <VehicleIdentity code={line.vehicleCode} plate={line.vehiclePlate} href={href} />
 }
 
 export function RecentLinesSection({ lines, access }: { lines: SparePartPurchaseLine[]; access: SparePartLinkAccess }) {

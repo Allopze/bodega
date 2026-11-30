@@ -3,9 +3,10 @@ import { PreventivePanel } from "@/components/mantencion/panel/looker/preventive
 import { historyHref, parseHistoryParams } from "@/lib/mantencion/history-view"
 import type { MantViewer } from "@/lib/services/mantencion/access"
 import { loadEquipmentCheckDetail } from "@/lib/services/mantencion/looker/equipment-check-detail"
-import { sheetHref } from "@/lib/services/mantencion/looker/filter-hrefs"
+import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
+import { clearFiltersHref, sheetHref } from "@/lib/services/mantencion/looker/filter-hrefs"
 import type { LookerContext } from "@/lib/services/mantencion/looker/types"
-import { loadPreventiveTabData } from "@/lib/services/mantencion/looker/work-data"
+import { loadPreventiveTabView } from "@/lib/services/mantencion/looker/work-data"
 import { todayInChile } from "@/lib/utils"
 
 const PANEL = "/mantencion/panel"
@@ -33,11 +34,13 @@ export async function PreventivoTab({
   viewer: MantViewer
   rawParams: Record<string, string | string[] | undefined>
 }) {
-  const { filters, cross } = context
+  const { filters, cross, options } = context
   const today = todayInChile()
+  // «Borrar filtros» sólo si hay algo que borrar (UI-PAN-31).
+  const clearHref = filterChips(filters, options, cross).length > 0 ? clearFiltersHref(PANEL, "preventivo", filters.unit) : undefined
   const vehicleId = filters.sheetVehicleId
   const [data, detail] = await Promise.all([
-    loadPreventiveTabData(viewer, context),
+    loadPreventiveTabView(viewer, context),
     vehicleId ? loadEquipmentCheckDetail(viewer, vehicleId, { from: filters.from, to: filters.to }, filters.sheetCheckId) : Promise.resolve(null),
   ])
 
@@ -60,6 +63,9 @@ export async function PreventivoTab({
         }}
         currentMonth={today.slice(0, 7)}
         hrefForCheck={(check) => (check.vehicleId ? sheetHref(PANEL, current, check.vehicleId, check.id) : null)}
+        period={{ from: filters.from, to: filters.to }}
+        clearHref={clearHref}
+        retryHref={`${PANEL}?${current.toString()}`}
       />
       {vehicleId && <EquipmentCheckSheet vehicleId={vehicleId} detail={detail} historyHref={history} />}
     </>

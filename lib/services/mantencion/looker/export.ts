@@ -74,7 +74,7 @@ export async function buildLookerExport(session: Session, input: LookerExportInp
   if (tab === "planificacion") {
     const data = await loadPlanningTabData(viewer, context)
     sheets = [capSheet(planningSheet(data.rows, unit), maxRows, truncation)]
-    readingNotes = planningNotes(cross, unit)
+    readingNotes = planningNotes(cross, unit, data.undated)
   } else if (tab === "correctivo") {
     const data = await loadCorrectiveTabData(
       viewer,

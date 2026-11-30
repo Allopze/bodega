@@ -1,6 +1,9 @@
-import { OT_STATE_META, actionTypeText, daysStoppedText, equipmentText, laborHoursText, specialtiesText } from "@/components/mantencion/jefatura/ot/ot-labels"
+import {
+  OT_STAGE_LABELS, OT_STATE_META, actionTypeText, daysInWorkshopDetailText, equipmentText, laborHoursText, nextStepText, specialtiesText,
+} from "@/components/mantencion/jefatura/ot/ot-labels"
 import { formatTimeOnly } from "@/components/mantencion/jefatura/ot/ot-format"
-import { formatNumber } from "@/lib/mantencion/format"
+import { formatNumber, plural } from "@/lib/mantencion/format"
+import { daysBetween } from "@/lib/mantencion/readings"
 import type { OtItemKind } from "@/lib/mantencion/work-order-states"
 import type { WorkOrderLinkedWork } from "@/lib/services/mantencion/work-orders/linked-work"
 import type { WorkOrderDetail } from "@/lib/services/mantencion/work-orders/types"
@@ -9,8 +12,9 @@ import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
 /**
  * Talonario de la OT para imprimir. Replica el papel: Nº, equipo, REPARACIÓN /
  * MANTENCIÓN, fecha y solicitante; la descripción; las dos listas numeradas con
- * SÍ / NO; observaciones; y los cuatro recuadros de INGRESO, SALIDA, RECEPCIÓN y
- * RECEPCIÓN EN FAENA. Se genera al vuelo, nunca se archiva: la OT cambia.
+ * Sí / No; observaciones; y los cuatro recuadros de ingreso, salida, recepción y
+ * conformidad en faena. Los rótulos de etapa son los de la pantalla (`OT_STAGE_LABELS`).
+ * Se genera al vuelo, nunca se archiva: la OT cambia.
  *
  * A diferencia del papel, abre con «Resultado» (estado, conformidad,
  * devoluciones y plazo) y lista los trabajos que el mecánico firmó contra la
@@ -52,7 +56,7 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
         </div>
         <dl className="grid">
           <Item label="Equipo" value={equipmentText(detail)} mono />
-          <Item label="Fecha OT" value={formatDate(detail.requestDate)} mono />
+          <Item label="Fecha de la orden" value={formatDate(detail.requestDate)} mono />
           <Item label="Solicitante" value={detail.requesterName} />
           <Item label="Tipo de equipo" value={detail.equipmentType} />
           <Item label="Mecánico" value={detail.assignedToName ?? "Sin asignar"} />
@@ -62,7 +66,7 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
           <Item label="Faena de imputación" value={detail.worksiteName} />
           {detail.executionWorksiteName && <Item label="Faena de ejecución" value={detail.executionWorksiteName} />}
           <Item label="Horas hombre" value={laborHoursText(detail.laborHours)} mono />
-          <Item label="Días en taller" value={daysStoppedText(detail.daysStopped)} mono />
+          <Item label="Días en taller" value={daysInWorkshopDetailText(detail)} mono />
         </dl>
       </section>
 
@@ -97,7 +101,7 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
         <dl className="grid">
           <Item label="Fecha ingreso" value={entry ? formatDate(entry.entryAt) : "—"} mono />
           <Item label="Hora ingreso" value={entry ? formatTimeOnly(entry.entryAt) : "—"} mono />
-          <Item label="Fec. estimada entrega" value={entry ? formatDate(entry.estimatedDeliveryDate) : "—"} mono />
+          <Item label={OT_STAGE_LABELS.estimate} value={entry ? formatDate(entry.estimatedDeliveryDate) : "—"} mono />
           <Item label="Taller" value={entry ? entry.workshopName ?? (entry.workshopKind === "interno" ? "Interno" : "Externo") : "—"} />
           <Item label="Encargado" value={entry?.workshopManagerName ?? "—"} />
           <Item label="Operador" value={entry?.operatorName ?? "—"} />
@@ -107,7 +111,7 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
       </section>
 
       <section>
-        <h2>Salida taller</h2>
+        <h2>{OT_STAGE_LABELS.exit}</h2>
         <dl className="grid">
           <Item label="Fecha" value={detail.exit ? formatDate(detail.exit.exitAt) : "—"} mono />
           <Item label="Hora" value={detail.exit ? formatTimeOnly(detail.exit.exitAt) : "—"} mono />
@@ -115,7 +119,7 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
       </section>
 
       <section>
-        <h2>Recepción</h2>
+        <h2>{OT_STAGE_LABELS.reception}</h2>
         <dl className="grid">
           <Item label="Fecha" value={detail.reception ? formatDate(detail.reception.receivedAt) : "—"} mono />
           <Item label="Hora" value={detail.reception ? formatTimeOnly(detail.reception.receivedAt) : "—"} mono />
@@ -124,7 +128,7 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
       </section>
 
       <section>
-        <h2>Recepción en faena</h2>
+        <h2>{OT_STAGE_LABELS.conformityPaper}</h2>
         <dl className="grid">
           <Item label="Fecha" value={detail.faenaReception ? formatDate(detail.faenaReception.receivedAt) : "—"} mono />
           <Item label="Hora" value={detail.faenaReception ? formatTimeOnly(detail.faenaReception.receivedAt) : "—"} mono />
@@ -146,7 +150,7 @@ function Item({ label, value, mono }: { label: string; value: string; mono?: boo
   )
 }
 
-/** Líneas numeradas con SÍ / NO. Sólo las pedidas: las líneas vacías del papel, impresas, parecían datos que faltaban. */
+/** Líneas numeradas con Sí/No. Sólo las pedidas: las líneas vacías del papel, impresas, parecían datos que faltaban. */
 function ItemTable({ detail, kind, title }: { detail: WorkOrderDetail; kind: OtItemKind; title: string }) {
   const items = detail.items.filter((item) => item.kind === kind).sort((a, b) => a.sortOrder - b.sortOrder)
   return (
@@ -155,7 +159,7 @@ function ItemTable({ detail, kind, title }: { detail: WorkOrderDetail; kind: OtI
       {items.length === 0 ? <p className="pending">No se pidieron.</p> : (
         <table>
           <thead>
-            <tr><th className="n">N°</th><th>Trabajo</th><th>SÍ / NO</th></tr>
+            <tr><th className="n">N°</th><th>Trabajo</th><th>Sí/No</th></tr>
           </thead>
           <tbody>
             {items.map((item, index) => (
@@ -165,7 +169,7 @@ function ItemTable({ detail, kind, title }: { detail: WorkOrderDetail; kind: OtI
                   {item.description}
                   {item.note && <div className="note">{item.note}</div>}
                 </td>
-                <td className={`yn ${item.done === "no" ? "no" : ""}`}>{item.done === "si" ? "SÍ" : item.done === "no" ? "NO" : <span className="blank">Sin marcar</span>}</td>
+                <td className={`yn ${item.done === "no" ? "no" : ""}`}>{item.done === "si" ? "Sí" : item.done === "no" ? "No" : <span className="blank">Sin marcar</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -173,15 +177,6 @@ function ItemTable({ detail, kind, title }: { detail: WorkOrderDetail; kind: OtI
       )}
     </section>
   )
-}
-
-/** Días calendario entre dos fechas `aaaa-mm-dd`. */
-function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
-}
-
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`
 }
 
 /** Plazo: la salida real (o hoy, si sigue en taller) contra la entrega estimada. */
@@ -206,14 +201,6 @@ function deadlineText(detail: WorkOrderDetail): string | null {
   return null
 }
 
-/** Lo que falta en cada etapa, dicho como el siguiente paso. */
-const NEXT_STEP: Partial<Record<WorkOrderDetail["status"], string>> = {
-  solicitada: "Falta asignar un mecánico.",
-  asignada: "Falta registrar el ingreso a taller.",
-  trabajo_terminado: "Salió de taller; falta registrar la recepción.",
-  recepcionada: "Recibido; falta la recepción en faena (conformidad).",
-}
-
 function Outcome({ detail }: { detail: WorkOrderDetail }) {
   const rejections = detail.events.filter((event) => event.type === "rejected").sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   const lastRejection = rejections.at(-1)
@@ -225,7 +212,7 @@ function Outcome({ detail }: { detail: WorkOrderDetail }) {
       <ul>
         {detail.faenaReception ? (
           <li><strong>Conforme.</strong> Recepción en faena de {detail.faenaReception.receiverName}, el {formatDateTime(detail.faenaReception.receivedAt)}.</li>
-        ) : NEXT_STEP[detail.status] ? <li>{NEXT_STEP[detail.status]}</li> : null}
+        ) : detail.status === "anulada" ? null : <li>{nextStepText(detail)}</li>}
         {lastRejection && (
           <li>
             <strong>Devuelta {plural(detail.rejectionCount || rejections.length, "vez", "veces")}.</strong>

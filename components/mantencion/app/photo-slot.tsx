@@ -1,6 +1,6 @@
 "use client"
 
-import type { ChangeEvent } from "react"
+import { useEffect, useRef, useState, type ChangeEvent } from "react"
 import { releasePhoto } from "@/lib/mantencion/client/drafts"
 import { IconCamera, IconCheck, IconClose } from "./icons"
 import { usePhotoCapture, usePhotoUrl, type PhotoCaptureContext } from "./use-photo"
@@ -14,6 +14,47 @@ function CameraInput({ label, onFile, disabled }: { label: string; onFile: (file
   }
   // Cámara trasera: es la que se usa para fotografiar el equipo.
   return <input className="sr" type="file" accept="image/*" capture="environment" aria-label={label} onChange={change} disabled={disabled} />
+}
+
+/** Cuánto dura el «Deshacer» de «Quitar» (UI-APP-31). */
+export const UNDO_REMOVE_MS = 5_000
+
+/**
+ * «Quitar» con deshacer: la foto sigue en el borrador durante la ventana, así su blob sigue referenciado; al vencer se quita del
+ * borrador y se suelta. Si la pantalla se desmonta antes (el mecánico cambió de paso o salió), la quita se CONFIRMA, no se cancela:
+ * ya la pidió. El borrador guardado sigue reteniendo el blob hasta que se guarde sin ella (`releasePhoto`).
+ */
+function useUndoRemove(commit: (id: string) => void) {
+  const [pending, setPending] = useState<string | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingId = useRef<string | null>(null)
+  const commitRef = useRef(commit)
+  useEffect(() => { commitRef.current = commit })
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    const id = pendingId.current
+    pendingId.current = null
+    if (id !== null) commitRef.current(id)
+  }, [])
+  const start = (id: string) => {
+    if (timer.current) clearTimeout(timer.current)
+    pendingId.current = id
+    setPending(id)
+    timer.current = setTimeout(() => {
+      timer.current = null
+      pendingId.current = null
+      setPending(null)
+      commitRef.current(id)
+    }, UNDO_REMOVE_MS)
+  }
+  const undo = () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    pendingId.current = null
+    setPending(null)
+  }
+  return { pending, start, undo }
 }
 
 /** Una foto obligatoria con nombre propio (filtros / sticker): tomar, ver, repetir o quitar. */
@@ -34,22 +75,24 @@ export function PhotoSlot({ number, label, photoId, context, error, onChange }: 
     onChange(id)
     if (previous) void releasePhoto(previous)
   }
-  const remove = () => {
-    if (!photoId) return
-    const previous = photoId
-    clearError()
-    onChange(null)
-    void releasePhoto(previous)
-  }
   const shown = error ?? captureError ?? undefined
+  // «Quitar» no borra al instante: se puede deshacer 5 s (UI-APP-31). Al vencer, la foto sale del borrador y se suelta.
+  const undoRemove = useUndoRemove((id) => { onChange(null); void releasePhoto(id) })
+  const removing = photoId !== null && undoRemove.pending === photoId
 
   return (
     <div className="slot">
       <div className="sloth">
         <strong>{number} · {label}</strong>
-        {photoId ? <span className="ok"><IconCheck />Lista</span> : <span className="miss">Falta</span>}
+        {/* Con la quita pendiente la foto ya no está «Lista»: se dice que se quita (no se confunde con una foto en uso). */}
+        {removing ? <span className="miss">Quitando…</span> : photoId ? <span className="ok"><IconCheck />Lista</span> : <span className="miss">Falta</span>}
       </div>
-      {photoId ? (
+      {removing ? (
+        <div className="phrow" role="status">
+          <span>Foto quitada.</span>
+          <button type="button" className="lnk" style={{ alignSelf: "center" }} onClick={undoRemove.undo}>Deshacer</button>
+        </div>
+      ) : photoId ? (
         <>
           {/* eslint-disable-next-line @next/next/no-img-element -- vista previa de un Blob local (blob:), no pasa por el optimizador */}
           {url ? <img className="ph" src={url} alt={`Foto: ${label}`} /> : <div className="ph" style={{ minHeight: 120 }} />}
@@ -58,7 +101,7 @@ export function PhotoSlot({ number, label, photoId, context, error, onChange }: 
               {busy ? "Guardando…" : "Repetir foto"}
               <CameraInput label={`Repetir foto de ${label}`} onFile={(file) => { void take(file) }} disabled={busy} />
             </label>
-            <button type="button" className="lnk" style={{ alignSelf: "center" }} onClick={remove} aria-label={`Quitar foto de ${label}`}>Quitar</button>
+            <button type="button" className="lnk" style={{ alignSelf: "center" }} onClick={() => { if (photoId) { clearError(); undoRemove.start(photoId) } }} aria-label={`Quitar foto de ${label}`}>Quitar</button>
           </div>
         </>
       ) : (

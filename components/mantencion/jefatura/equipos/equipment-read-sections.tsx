@@ -62,11 +62,25 @@ function PreventiveOrigin({ preventive, declaredBy }: { preventive: { origin?: "
   )
 }
 
+/**
+ * La lectura de ingreso a taller más reciente que anotó una OT del equipo, en la unidad con que se mide. Es un dato
+ * aparte: no cambia la última lectura ni lo que cuenta como lectura para las pautas (UI-NAV-4, B).
+ */
+function entryReadingOf(data: EquipmentDetailData): { value: number; date: string } | null {
+  const latest = (data.life.workOrders?.rows ?? [])
+    .filter((row) => row.workshopEntryAt && (data.unit === "km" ? row.entryOdometer != null : row.entryHourmeter != null))
+    .sort((a, b) => (b.workshopEntryAt ?? "").localeCompare(a.workshopEntryAt ?? ""))[0]
+  if (!latest?.workshopEntryAt) return null
+  const value = data.unit === "km" ? latest.entryOdometer : latest.entryHourmeter
+  return value == null ? null : { value, date: todayInChile(latest.workshopEntryAt) }
+}
+
 /** Estado de mantención del equipo: lectura, próxima mantención y última preventiva. */
-export function EquipmentStatusCard({ data }: { data: EquipmentDetailData }) {
+export function EquipmentStatusCard({ data, canEditPlan = false }: { data: EquipmentDetailData; canEditPlan?: boolean }) {
   const { status, unit } = data
   const last = status.lastPreventive
   const sourceLabel = MANT_GPS_SOURCE_LABEL[data.gpsReadingSource ?? "gps"]
+  const entryReading = entryReadingOf(data)
   return (
     <SectionCard title="Mantención">
       <div className="mb-3">
@@ -80,11 +94,28 @@ export function EquipmentStatusCard({ data }: { data: EquipmentDetailData }) {
           «Editar plan de mantención» con su respaldo.
         </p>
       ) : null}
+      {status.state === "sin_lecturas" ? (
+        // Sólo quien puede editar el plan ve dónde cargarla; a los demás no se les da una instrucción que no pueden cumplir.
+        <p className="mb-3 text-sm text-[var(--color-text-muted)]">
+          {canEditPlan
+            ? "Falta la lectura inicial. Cárgala en «Editar plan de mantención» o espera la primera firma."
+            : "Falta la lectura inicial. La carga la jefatura de mantención."}
+        </p>
+      ) : null}
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         <DetailItem layout="stacked" mono label="Última lectura" value={status.currentReading ? <ValueOnDate value={<NoBreak>{formatReading(status.currentReading.value, unit)}</NoBreak>} date={status.currentReading.date} /> : null} />
         <DetailItem layout="stacked" mono label="Próxima mantención" value={status.nextReading != null ? <NoBreak>{formatReading(status.nextReading, unit)}</NoBreak> : null} />
-        <DetailItem layout="stacked" label="Diferencia" value={status.remaining != null ? remainingText(status, unit) : null} />
-        <DetailItem layout="stacked" label="Intervalo que toca" value={status.nextIntervalValue != null ? formatReading(status.nextIntervalValue, unit) : null} />
+        {/* Las cifras con su unidad no se parten en dos líneas: «faltan 986 km» va entero (UI-FIC-8). */}
+        <DetailItem layout="stacked" label="Diferencia" value={status.remaining != null ? <NoBreak>{remainingText(status, unit)}</NoBreak> : null} />
+        <DetailItem layout="stacked" label="Intervalo que toca" value={status.nextIntervalValue != null ? <NoBreak>{formatReading(status.nextIntervalValue, unit)}</NoBreak> : null} />
+        {entryReading ? (
+          <DetailItem
+            layout="stacked"
+            mono
+            label="Lectura de ingreso a taller"
+            value={<ValueOnDate value={<NoBreak>{formatReading(entryReading.value, unit)}</NoBreak>} date={entryReading.date} />}
+          />
+        ) : null}
         <DetailItem
           layout="stacked"
           label="Última preventiva"

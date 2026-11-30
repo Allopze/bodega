@@ -10,11 +10,12 @@ import type { BulkLineDecision, BulkLinesResult } from "@/lib/services/mantencio
 import { pluralize } from "@/lib/utils"
 import { linesText, notesText } from "./note-lines-select"
 import { NoteReasonDialog } from "./note-reason-dialog"
+import { BULK_DONE } from "./parts-notes-format"
 
 /**
  * Barra de decisiones en lote de la bandeja de notas de pedido (ADR 0001, D33): sobre las líneas pendientes elegidas,
- * «Enviar a compra», «Sacar de bodega» y «Rechazar». Sigue el patrón de `BulkApproveBar` (`sticky` al pie del contenedor
- * de scroll, anuncio por `role="status"`), y como allí comprar y sacar de bodega salen de un clic: sólo se confirma lo
+ * «Enviar a compra», «Reservar de bodega» y «Rechazar». Sigue el patrón de `BulkApproveBar` (`sticky` al pie del contenedor
+ * de scroll, anuncio por `role="status"`), y como allí comprar y reservar salen de un clic: sólo se confirma lo
  * destructivo, y rechazar pide el motivo en un diálogo.
  *
  * El servidor agrupa por nota y procesa cada una en su transacción, así que el resultado puede ser mixto. Por eso, en
@@ -30,18 +31,11 @@ interface Outcome {
   result?: BulkLinesResult
 }
 
-/** Lo hecho, en singular y plural («1 línea enviada a compra», «2 líneas sacadas de bodega»). */
-const DONE: Record<BulkLineDecision, readonly [string, string]> = {
-  comprar: ["enviada a compra", "enviadas a compra"],
-  bodega: ["sacada de bodega", "sacadas de bodega"],
-  rechazar: ["rechazada", "rechazadas"],
-}
-
-/** El titular del resultado: lo que salió, contado en líneas. Sin detalle estructurado (la petición ni llegó a procesarse) vale el mensaje del servidor. */
+/** El titular del resultado: lo que salió, contado en líneas («1 línea enviada a compra», «2 líneas reservadas de bodega»). Sin detalle estructurado (la petición ni llegó a procesarse) vale el mensaje del servidor. */
 function headlineOf(decision: BulkLineDecision, res: OperationResult, result: BulkLinesResult | undefined): string {
   if (!result) return res.message || "No se pudo completar la acción."
   if (result.ok === 0) return "No se decidió ninguna línea."
-  return `${linesText(result.ok)} ${DONE[decision][result.ok === 1 ? 0 : 1]}.`
+  return `${linesText(result.ok)} ${BULK_DONE[decision][result.ok === 1 ? 0 : 1]}.`
 }
 
 export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, onClear }: {
@@ -52,6 +46,8 @@ export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, onCl
   onClear: () => void
 }) {
   const op = useOperation()
+  // El botón «Rechazar» de la barra: al cerrar el diálogo, el foco vuelve a él (UI-TRV-17).
+  const rejectRef = React.useRef<HTMLButtonElement | null>(null)
   const [outcome, setOutcome] = React.useState<Outcome | null>(null)
   const [running, setRunning] = React.useState<BulkLineDecision | null>(null)
   // Lo que se va a rechazar queda fijo al abrir el diálogo: al salir las líneas la selección se vacía antes de que cierre.
@@ -121,7 +117,7 @@ export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, onCl
                     <X size={14} />
                     Quitar selección
                   </Button>
-                  <Button type="button" variant="ghost-danger" size="sm" onClick={() => setRejecting({ lines: count, notes: noteCount })} disabled={op.pending}>Rechazar</Button>
+                  <Button ref={rejectRef} type="button" variant="ghost-danger" size="sm" onClick={() => setRejecting({ lines: count, notes: noteCount })} disabled={op.pending}>Rechazar</Button>
                   <Button
                     type="button"
                     variant="secondary"
@@ -131,7 +127,7 @@ export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, onCl
                     disabled={op.pending || !canTakeFromStock}
                     title={canTakeFromStock ? undefined : "Una nota sin OT no aparta stock: el repuesto ya está libre en la bodega de la faena."}
                   >
-                    Sacar de bodega
+                    Reservar de bodega
                   </Button>
                   <Button type="button" variant="primary" size="sm" onClick={() => run("comprar")} loading={op.pending && running === "comprar"} disabled={op.pending}>Enviar a compra</Button>
                 </div>
@@ -144,11 +140,12 @@ export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, onCl
         <NoteReasonDialog
           onOpenChange={(open) => { if (!open) setRejecting(null) }}
           title="Rechazar las líneas"
-          description={`${linesText(rejecting.lines)} de ${notesText(rejecting.notes)} no se compran ni se sacan de la bodega. Quien las pidió verá tu motivo.`}
+          description={`${linesText(rejecting.lines)} de ${notesText(rejecting.notes)} no se compran ni se reservan de la bodega. Quien las pidió verá tu motivo.`}
           submitLabel="Rechazar"
           destructive
           action={reject}
           successMessage="Líneas rechazadas."
+          returnFocusRef={rejectRef}
         />
       )}
     </>

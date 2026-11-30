@@ -1,3 +1,4 @@
+import { remainingText as remainingTextOf } from "@/lib/mantencion/format"
 import { NEXT_THRESHOLD } from "@/lib/mantencion/status"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { formatDate, formatQty } from "@/lib/utils"
@@ -54,13 +55,11 @@ export function isOnTime(row: Pick<TimingRow, "delta" | "base">): boolean {
   return Math.abs(row.delta) <= (row.base ? row.base / 100 : 0)
 }
 
-const symbolOf = (unit: MantUnit) => (unit === "km" ? "km" : "h")
-
 /** «14.394 km tarde», «360 km antes» o «A tiempo». `delta` es A − B. */
 export function timingText(row: Pick<TimingRow, "delta" | "base">, unit: MantUnit): string {
   if (row.delta == null) return "Sin dato"
   if (isOnTime(row)) return "A tiempo"
-  const amount = `${formatQty(Math.abs(row.delta), undefined, { maximumFractionDigits: unit === "h" ? 1 : 0 })} ${symbolOf(unit)}`
+  const amount = `${formatQty(Math.abs(row.delta), undefined, { maximumFractionDigits: unit === "h" ? 1 : 0 })} ${unit}`
   return row.delta < 0 ? `${amount} tarde` : `${amount} antes`
 }
 
@@ -76,15 +75,17 @@ export function timingTone(row: Pick<TimingRow, "delta" | "base">): PlanningTone
 export function timingDetail(row: Pick<TimingRow, "programmed" | "real">, unit: MantUnit): string | null {
   if (row.programmed == null || row.real == null) return null
   const digits = unit === "h" ? 1 : 0
-  const at = (value: number) => `${formatQty(value, undefined, { maximumFractionDigits: digits })} ${symbolOf(unit)}`
+  const at = (value: number) => `${formatQty(value, undefined, { maximumFractionDigits: digits })} ${unit}`
   return `Tocaba a los ${at(row.programmed)} y se hizo a los ${at(row.real)}`
 }
 
-/** «Faltan 3.144 km» o «Vencida por 11.801 km»; `null` sin dato. */
+/**
+ * «faltan 3.144 km», «pasada por 11.801 km» o «ya corresponde»; `null` sin dato. Es el mismo texto que la ficha del
+ * equipo y la app (`remainingText` de `lib/mantencion/format.ts`, UI-TRV-5): una cifra, una frase.
+ */
 export function remainingText(remaining: number | null, unit: MantUnit): string | null {
   if (remaining == null) return null
-  const amount = `${formatQty(Math.abs(remaining), undefined, { maximumFractionDigits: unit === "h" ? 1 : 0 })} ${symbolOf(unit)}`
-  return remaining <= 0 ? `Vencida por ${amount}` : `Faltan ${amount}`
+  return remainingTextOf({ remaining }, unit)
 }
 
 /** «≈ 16-12-2026», «desde ≈ 09-10-2026» si ya venció; sin estimación, «—» con la razón en `title`. */
@@ -97,5 +98,5 @@ export function estimateLine(row: Pick<PlanningRow, "estimatedDate" | "estimateN
 /** «≈ 240 km/día»; `null` si no se pudo calcular el uso. */
 export function usageText(row: Pick<PlanningRow, "dailyUsage">, unit: MantUnit): string | null {
   if (row.dailyUsage == null) return null
-  return `≈ ${formatQty(row.dailyUsage, undefined, { maximumFractionDigits: 1 })} ${symbolOf(unit)}/día`
+  return `≈ ${formatQty(row.dailyUsage, undefined, { maximumFractionDigits: 1 })} ${unit}/día`
 }

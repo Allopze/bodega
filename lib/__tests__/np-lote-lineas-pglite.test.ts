@@ -170,11 +170,11 @@ describe("«Sacar de bodega» en lote", () => {
 })
 
 describe("«Rechazar» en lote", () => {
-  it("exige el motivo (5 letras) antes de tocar nada", async () => {
+  it("exige el motivo (10 caracteres) antes de tocar nada", async () => {
     const note = await manualNote([{ description: "Filtro de aceite" }])
     for (const reason of [undefined, "", "  no ", "abc"]) {
       expect(await message(async () => decidePartsNoteLinesInBulk(await jefe(), { decision: "rechazar", lineIds: note.itemIds, ...(reason === undefined ? {} : { reason }) })))
-        .toBe("Escribe el motivo del rechazo (al menos 5 letras).")
+        .toBe("Escribe el motivo del rechazo (al menos 10 caracteres).")
     }
     expect(await resolutionOf(note.itemIds[0]!)).toBe("pendiente")
   })

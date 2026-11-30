@@ -1,26 +1,24 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { PartsNotesExportButton } from "./parts-notes-export-button"
 
 afterEach(cleanup)
 
 describe("PartsNotesExportButton", () => {
-  it("el enlace de descarga lleva la pestaña y los filtros de la bandeja, sin los vacíos", () => {
-    render(<PartsNotesExportButton tabLabel="Pendientes" params={{ estado: "pendientes", faena: "ws-2", urgencia: "urgente", desde: undefined, equipo: "" }} />)
-    fireEvent.click(screen.getByRole("button", { name: /Exportar Excel/ }))
-    const link = screen.getByRole("link", { name: /Descargar/ })
+  it("es un enlace de descarga (ExportLink, sin diálogo) que lleva la pestaña y los filtros de la bandeja, sin los vacíos", () => {
+    render(<PartsNotesExportButton tabLabel="Por resolver" params={{ estado: "por_revisar", faena: "ws-2", urgencia: "urgente", desde: undefined, equipo: "" }} />)
+    const link = screen.getByRole("link", { name: /Exportar Excel de «Por resolver»/ })
     const url = new URL(link.getAttribute("href")!, "http://localhost")
     expect(url.pathname).toBe("/api/mantencion/notas-pedido/export")
-    expect(Object.fromEntries(url.searchParams)).toEqual({ estado: "pendientes", faena: "ws-2", urgencia: "urgente" })
+    expect(Object.fromEntries(url.searchParams)).toEqual({ estado: "por_revisar", faena: "ws-2", urgencia: "urgente" })
     expect(link.hasAttribute("download")).toBe(true)
   })
 
-  it("el diálogo dice qué se exporta: la pestaña, una fila por línea y la hoja de historial; sin selector de fechas propio", () => {
+  it("el nombre accesible dice qué se exporta: una fila por línea y el historial en otra hoja; no abre diálogo", () => {
     render(<PartsNotesExportButton tabLabel="Cerradas" params={{ estado: "cerradas" }} />)
-    fireEvent.click(screen.getByRole("button", { name: /Exportar Excel/ }))
-    expect(screen.getByText(/notas de «Cerradas»/)).toBeTruthy()
-    expect(screen.getByText(/una fila por línea/)).toBeTruthy()
-    expect(screen.queryByText("Desde")).toBeNull()
+    const link = screen.getByRole("link", { name: /una fila por línea/ })
+    expect(link.getAttribute("aria-label")).toContain("Cerradas")
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 })

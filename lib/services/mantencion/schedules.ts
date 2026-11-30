@@ -11,6 +11,8 @@ import { cleanName, nameKey } from "@/lib/mantencion/normalize"
 import { inheritedIntervalFor } from "@/lib/mantencion/schedule"
 import type { MantBrandRuleValue, MantUnit } from "@/lib/mantencion/types"
 import { formatDate, todayInChile } from "@/lib/utils"
+import { actorEquipmentScope, isWorksiteInScope } from "./access"
+import type { MantWorksiteScope } from "./fleet"
 import type { MantActionResult } from "./result"
 import { writeEquipmentHistory, type MantActor } from "./equipment-history"
 import { listDirtyScheduleIds, scheduleDraftDiff } from "./schedule-draft"
@@ -120,15 +122,26 @@ export interface ScheduleEditorModel {
   intervals: EditorInterval[]
   groups: EditorGroup[]
   brandRules: { brands: Array<{ id: string; name: string }>; rows: EditorBrandRuleRow[] }
+  /** `total` y `byWorksite` cuentan sólo los equipos activos del alcance de quien mira. */
   equipment: { total: number; byWorksite: Array<{ worksiteId: string; worksiteName: string; count: number }> }
+  /**
+   * Todos los equipos con esta pauta, también las bajas y los de otras faenas: es lo que suelta eliminarla
+   * (UI-PAU-4). No depende del alcance de quien mira.
+   */
+  assignedEquipment: number
 }
 
-/** Todo lo que el editor necesita de una pauta viva, o `null` si no existe. */
-export async function loadScheduleEditor(scheduleId: string): Promise<ScheduleEditorModel | null> {
+/**
+ * Todo lo que el editor necesita de una pauta viva, o `null` si no existe. `scope` acota el recuento de
+ * equipos («Equipos con esta pauta», el total y el desglose por faena) a las faenas de quien mira; la pauta
+ * en sí es la misma para todos. Es OBLIGATORIO, sin valor por defecto: quien quiera el recuento de todas las faenas
+ * pasa `"all"` de forma explícita (el exportador de pautas, que no lee equipos, y las pruebas).
+ */
+export async function loadScheduleEditor(scheduleId: string, scope: MantWorksiteScope): Promise<ScheduleEditorModel | null> {
   const [schedule] = await db.select().from(mantSchedules)
     .where(and(eq(mantSchedules.id, scheduleId), isNull(mantSchedules.deletedAt))).limit(1)
   if (!schedule) return null
-  const [intervals, groups, items, rules, equipment, draft] = await Promise.all([
+  const [intervals, groups, items, rules, equipment, assignedRows, draft] = await Promise.all([
     db.select().from(mantScheduleIntervals)
       .where(and(eq(mantScheduleIntervals.scheduleId, scheduleId), eq(mantScheduleIntervals.isActive, true)))
       .orderBy(asc(mantScheduleIntervals.value)),
@@ -151,6 +164,7 @@ export async function loadScheduleEditor(scheduleId: string): Promise<ScheduleEd
       .innerJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
       .where(eq(mantEquipmentProfiles.scheduleId, scheduleId))
       .groupBy(worksites.id, worksites.name),
+    db.select({ n: sql<number>`count(*)::int` }).from(mantEquipmentProfiles).where(eq(mantEquipmentProfiles.scheduleId, scheduleId)),
     scheduleDraftDiff(scheduleId),
   ])
   const itemIds = items.map((item) => item.id)
@@ -170,6 +184,7 @@ export async function loadScheduleEditor(scheduleId: string): Promise<ScheduleEd
     rows.set(rule.activity, row)
   }
   const equipmentRows = equipment
+    .filter((row) => isWorksiteInScope(scope, row.worksiteId))
     .map((row) => ({ worksiteId: row.worksiteId, worksiteName: row.worksiteName, count: row.n }))
     .sort((a, b) => b.count - a.count || a.worksiteName.localeCompare(b.worksiteName, "es"))
 
@@ -200,6 +215,7 @@ export async function loadScheduleEditor(scheduleId: string): Promise<ScheduleEd
       rows: [...rows.values()],
     },
     equipment: { total: equipmentRows.reduce((sum, row) => sum + row.count, 0), byWorksite: equipmentRows },
+    assignedEquipment: assignedRows[0]?.n ?? 0,
   }
 }
 
@@ -337,10 +353,15 @@ async function copyScheduleBody(tx: Tx, sourceId: string, targetId: string, valu
   }
 }
 
+/** Rechazo de eliminar una pauta con equipos de otra faena. No nombra esas faenas ni cuenta sus equipos. */
+const SCHEDULE_OTHER_WORKSITE = "No puedes eliminar esta pauta: tiene equipos de faenas que no administras. Quien administra todas las faenas puede eliminarla."
+
 /**
  * Elimina una pauta (borrado lógico). Los equipos que la usaban quedan sin
  * pauta, cada uno con su rastro en el historial; los registros ya firmados no
- * cambian porque guardan su propio snapshot.
+ * cambian porque guardan su propio snapshot. Quien no tiene alcance «all» sólo la
+ * elimina si TODOS sus equipos (también las bajas) son de sus faenas: si no, se
+ * rechaza antes de escribir nada (UI-PAU-2).
  */
 export async function deleteSchedule(actor: MantActor, scheduleId: string, client?: Tx): Promise<MantActionResult<{ released: number }>> {
   const run = async (tx: Tx): Promise<MantActionResult<{ released: number }>> => {
@@ -348,9 +369,15 @@ export async function deleteSchedule(actor: MantActor, scheduleId: string, clien
       .where(and(eq(mantSchedules.id, scheduleId), isNull(mantSchedules.deletedAt))).for("update").limit(1)
     if (!schedule) return { ok: false as const, message: "Esa pauta ya no existe." }
     const holders = await tx
-      .select({ vehicleId: mantEquipmentProfiles.vehicleId })
+      .select({ vehicleId: mantEquipmentProfiles.vehicleId, worksiteId: fuelVehicles.worksiteId })
       .from(mantEquipmentProfiles)
+      .leftJoin(fuelVehicles, eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId))
       .where(eq(mantEquipmentProfiles.scheduleId, scheduleId))
+    // Sin faena conocida (`null`) no cuenta como dentro del alcance: con alcance parcial, se rechaza.
+    const scope = actorEquipmentScope(actor)
+    if (holders.some((holder) => !isWorksiteInScope(scope, holder.worksiteId))) {
+      return { ok: false as const, message: SCHEDULE_OTHER_WORKSITE }
+    }
     const now = new Date().toISOString()
     if (holders.length) {
       await tx.update(mantEquipmentProfiles)
@@ -384,13 +411,32 @@ export async function deleteSchedule(actor: MantActor, scheduleId: string, clien
   return client ? run(client) : db.transaction(run)
 }
 
-/** Equipos activos sin pauta (o con la pauta eliminada): el aviso de la lista de pautas. */
-export async function countActiveEquipmentWithoutSchedule(): Promise<number> {
+/** Alcance por faena de la flota, como `loadFleet` (`all` no filtra; `[]` no devuelve nada). */
+function worksiteScopeClause(scope: MantWorksiteScope) {
+  if (scope === "all") return undefined
+  if (scope.length === 0) return sql`false`
+  return inArray(fuelVehicles.worksiteId, scope)
+}
+
+/**
+ * Equipos activos sin pauta viva: el aviso de la lista de pautas (UI-PAU-8). Es la MISMA definición que la lista
+ * «sin pauta» de Equipos (`loadFleet` con `!retired && scheduleId === null`): tiene perfil, está activo, su unidad
+ * efectiva es odómetro u horómetro (un equipo sin unidad no aparece en la flota), no tiene pauta viva y está en
+ * `scope`, el alcance de quien mira. Es OBLIGATORIO, sin valor por defecto.
+ */
+export async function countActiveEquipmentWithoutSchedule(scope: MantWorksiteScope): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(mantEquipmentProfiles)
     .innerJoin(fuelVehicles, and(eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId), eq(fuelVehicles.isActive, true)))
+    .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
+    .innerJoin(mantBrands, eq(mantBrands.id, mantEquipmentProfiles.brandId))
+    .innerJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
     .leftJoin(mantSchedules, and(eq(mantSchedules.id, mantEquipmentProfiles.scheduleId), isNull(mantSchedules.deletedAt)))
-    .where(isNull(mantSchedules.id))
+    .where(and(
+      isNull(mantSchedules.id),
+      inArray(effectiveMeterSql, ["odometer", "hour_meter"]),
+      worksiteScopeClause(scope),
+    ))
   return row?.n ?? 0
 }

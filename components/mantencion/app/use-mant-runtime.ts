@@ -1,8 +1,9 @@
 "use client"
 
-import { useCallback, useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { canSync, getAccount, getActiveAccountId, listAccounts } from "@/lib/mantencion/client/accounts"
 import { refreshCatalog, type RefreshOutcome } from "@/lib/mantencion/client/catalog-sync"
+import { measureClockAheadMs } from "@/lib/mantencion/client/freshness"
 import { refreshHistory } from "@/lib/mantencion/client/history-sync"
 import { referencedPhotoIds } from "@/lib/mantencion/client/drafts"
 import { collectOrphanPhotos } from "@/lib/mantencion/client/photo-store"
@@ -57,11 +58,24 @@ export async function reportMantHeartbeat(force: boolean): Promise<void> {
  */
 export function useMantRuntime(activeUserId: string | null, ready: boolean) {
   const loop = useRef<SyncLoop | null>(null)
+  /** Cuentas cuya credencial la plataforma revocó (UI-APP-34). La app dice «Acceso revocado» sólo a la cuenta activa, si está aquí. */
+  const [revokedUserIds, setRevokedUserIds] = useState<string[]>([])
+  /**
+   * El navegador dejó guardar sin que el sistema borre los registros y las fotos (UI-APP-36). `null` mientras no se sabe.
+   * Vive en memoria: se vuelve a pedir en cada apertura.
+   */
+  const [persistent, setPersistent] = useState<boolean | null>(null)
+  /** Cuánto va adelantado el reloj del teléfono, medido al abrir (UI-APP-28). `null` si no se pudo medir. */
+  const [clockAheadMs, setClockAheadMs] = useState<number | null>(null)
 
   useEffect(() => {
     if (!ready) return
     const stopSignal = startSignalTracking()
-    void registerMantServiceWorker().then(() => { void requestPersistentStorage(); void registerBackgroundSync() })
+    void registerMantServiceWorker().then(() => {
+      void requestPersistentStorage().then(setPersistent)
+      void registerBackgroundSync()
+    })
+    void measureClockAheadMs().then(setClockAheadMs).catch(() => setClockAheadMs(null))
     void (async () => {
       // Lo que quedó «enviando» porque se cerró la app a media subida vuelve a pendiente
       // (el barrido toma el cerrojo `mant-sync`, el mismo del motor: ver `queue.ts`).
@@ -79,7 +93,12 @@ export function useMantRuntime(activeUserId: string | null, ready: boolean) {
     if (!ready) return
     // `startSyncLoop` no llama al callback cuando otra pestaña tenía el cerrojo
     // (`busy`); el resto de las pasadas avisa, con freno (ver `heartbeat.ts`).
-    const sync = startSyncLoop(() => { void reportMantHeartbeat(false) })
+    const sync = startSyncLoop((report) => {
+      if (report.revokedUserIds.length > 0) {
+        setRevokedUserIds((current) => [...new Set([...current, ...report.revokedUserIds])])
+      }
+      void reportMantHeartbeat(false)
+    })
     loop.current = sync
     return () => { sync.stop(); loop.current = null }
   }, [ready])
@@ -115,5 +134,5 @@ export function useMantRuntime(activeUserId: string | null, ready: boolean) {
     return refreshCatalog(activeUserId)
   }, [activeUserId])
 
-  return { syncNow, refresh }
+  return { syncNow, refresh, revokedUserIds, persistent, clockAheadMs }
 }

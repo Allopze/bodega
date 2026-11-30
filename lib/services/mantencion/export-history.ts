@@ -3,7 +3,7 @@ import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { ACTION_TYPE_LABELS, SPECIALTY_LABELS, type Specialty } from "@/lib/mantencion/action-type"
 import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
-import { filterHistoryRows, HISTORY_MAX_ROWS, HISTORY_SOURCE_LABELS, sortHistoryRows, type HistoryParams } from "@/lib/mantencion/history-view"
+import { filterHistoryRows, HISTORY_MAX_ROWS, HISTORY_SOURCE_LABELS, historyReadingText, sortHistoryRows, type HistoryParams } from "@/lib/mantencion/history-view"
 import { EXCEL_DATE_FORMAT, excelPlainDate } from "@/lib/reports/excel-dates"
 import { buildXlsxBuffer } from "@/lib/reports/export-module/excel-builder"
 import type { ReportCell, ReportData } from "@/lib/reports/export-module/types"
@@ -11,7 +11,7 @@ import { formatDate, todayInChile } from "@/lib/utils"
 import { viewerFromSession } from "./access"
 import { resolveHistoricalWorksiteFilter } from "./historical-import"
 import type { ExportOutcome } from "./export-records"
-import { loadMaintenanceHistory, type MaintenanceHistoryRow } from "./maintenance-work"
+import { loadMaintenanceHistory, resolvePanelEquipmentInScope, type MaintenanceHistoryRow } from "./maintenance-work"
 
 /**
  * «Exportar Excel» del Historial de mantenciones: las mismas filas que muestra la lista con sus filtros (período,
@@ -40,7 +40,8 @@ export function historySheetRow(row: MaintenanceHistoryRow): ReportCell[] {
     detail.orderText,
     ACTION_TYPE_LABELS[row.actionType],
     detail.description || null,
-    detail.reading,
+    // La misma lectura que la pantalla: con su unidad, y «· sin unidad» si el equipo no permite darla (UI-HIS-1).
+    historyReadingText(detail),
     row.laborHours,
     excelPlainDate(detail.entryDate),
     excelPlainDate(detail.exitDate),
@@ -75,9 +76,11 @@ export async function exportHistory(input: { session: Session; params: HistoryPa
   const truncated = ordered.length > HISTORY_MAX_ROWS
   const kept = truncated ? ordered.slice(0, HISTORY_MAX_ROWS) : ordered
 
+  // El equipo se nombra como en la pantalla (código · patente), no por su id; fuera del alcance dice sólo «El elegido».
+  const vehicle = params.vehicleId ? await resolvePanelEquipmentInScope(viewer, params.vehicleId) : null
   const filters = {
     faena: worksite?.name,
-    equipo: params.vehicleId || undefined,
+    equipo: params.vehicleId ? (vehicle?.label ?? "El elegido") : undefined,
     origen: params.source ? HISTORY_SOURCE_LABELS[params.source] : undefined,
     tipo: params.type ? ACTION_TYPE_LABELS[params.type] : undefined,
     taller: params.workshop,

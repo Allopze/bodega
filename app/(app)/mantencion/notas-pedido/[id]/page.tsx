@@ -37,16 +37,18 @@ export default async function PartsNoteDetailPage({ params }: { params: Promise<
 
   return (
     <PageContainer width="workbench">
+      {/* La OT y la faena ya están en «Datos de la nota»: el encabezado no las repite (UI-NP-23). */}
       <PageHeader
         title={note.equipmentCode ? `${note.code} · ${note.equipmentCode}` : note.code}
-        description={`${note.workOrderFolio ?? "Sin OT"} · ${note.worksiteName}`}
         breadcrumb={[
           { label: "Control operacional", href: "/control-operacional" },
           { label: "Mantención" },
           { label: "Notas de pedido", href: "/mantencion/notas-pedido" },
           { label: note.code },
         ]}
-        actions={note.actions.length > 0 ? <NoteHeaderActions noteId={note.id} code={note.code} actions={note.actions} /> : undefined}
+        actions={note.actions.length > 0 || note.voidBlocker
+          ? <NoteHeaderActions noteId={note.id} code={note.code} actions={note.actions} voidBlocker={note.voidBlocker} canOpenRequests={canOpenRequests} canOpenWorkOrder={canOpenWorkOrder} />
+          : undefined}
       />
       <PartsNoteDetailView
         note={note}

@@ -91,3 +91,26 @@ export async function checkFreshness(renderedAt: string, options: FreshnessOptio
   if (last.kind === "ok") return { fresh: isFreshAt(last.serverNowMs, Date.parse(renderedAt)), reachability: "ok" }
   return { fresh: false, reachability: last.kind }
 }
+
+/**
+ * Lo que el servidor tolera de adelanto en la hora de firma del teléfono (`SIGNED_AT_TOLERANCE_MS` del servidor): más que esto,
+ * el envío se rechaza. Con este umbral la app avisa antes de firmar (UI-APP-28).
+ */
+export const CLOCK_AHEAD_WARN_MS = 5 * 60_000
+
+/**
+ * Cuánto va ADELANTADO el reloj del teléfono respecto del servidor, en ms (negativo si va atrasado). Se mide con la misma
+ * consulta sin caché de `checkFreshness`. `null` si no hubo respuesta con cabecera `Date` (sin red, un 5xx): no hay con qué comparar.
+ */
+export async function measureClockAheadMs(options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {}): Promise<number | null> {
+  const probe = await probeOnce(options.fetchImpl ?? fetch, options.timeoutMs ?? PROBE_TIMEOUT_MS)
+  if (probe.kind !== "ok") return null
+  return Date.now() - probe.serverNowMs
+}
+
+/** La frase del aviso de reloj adelantado, o `null` si el desfase no llega al umbral. */
+export function clockAheadWarning(aheadMs: number | null): string | null {
+  if (aheadMs === null || aheadMs < CLOCK_AHEAD_WARN_MS) return null
+  const minutes = Math.round(aheadMs / 60_000)
+  return `La hora de tu teléfono va ${minutes} minutos adelantada. Corrígela antes de firmar: si no, el envío se rechaza.`
+}

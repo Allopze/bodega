@@ -15,7 +15,7 @@ import { toast } from "@/lib/toast"
 import { deleteScheduleAction, exportSchedulesAction } from "@/app/(app)/mantencion/pautas/actions"
 import { discardScheduleDraftAction, publishScheduleAction } from "@/app/(app)/mantencion/pautas/[id]/actions"
 import { AssignEquipmentDialog } from "./assign-equipment-dialog"
-import { DRAFT_BAR_OFFSET, draftChangeCount, ScheduleDraftBar } from "./schedule-draft-bar"
+import { DRAFT_BAR_HEIGHT_VAR, DRAFT_BAR_TOP, draftChangeCount, ScheduleDraftBar } from "./schedule-draft-bar"
 import { ScheduleBrandRules } from "./schedule-brand-rules"
 import { ScheduleEquipmentPanel } from "./schedule-equipment-panel"
 import { ScheduleIntervalsCard } from "./schedule-intervals-card"
@@ -36,6 +36,8 @@ export function ScheduleEditor({ model, candidates, canExport }: { model: Schedu
   const [assignOpen, setAssignOpen] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
   const [discardOpen, setDiscardOpen] = React.useState(false)
+  // Alto real de la barra de borrador (UI-PAU-5): el encabezado de la matriz se pega justo debajo.
+  const [barHeight, setBarHeight] = React.useState(0)
   const { pending, edit } = useScheduleEdit()
   const dirty = model.draft.dirty
   const changeCount = draftChangeCount(model.draft.changes)
@@ -83,18 +85,18 @@ export function ScheduleEditor({ model, candidates, canExport }: { model: Schedu
           </div>
         )}
       />
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-5" style={dirty ? ({ [DRAFT_BAR_HEIGHT_VAR]: `${barHeight}px` } as React.CSSProperties) : undefined}>
         {activityCount === 0 && (
-          <Callout tone="warning" title="Esta pauta aún no tiene actividades">
-            Mientras no tenga ninguna, el mecánico no puede registrar una mantención preventiva con ella. Agrega las actividades en la matriz.
+          <Callout tone="warning" title="Esta pauta aún no tiene ítems">
+            Mientras no tenga ninguno, el mecánico no puede registrar una mantención preventiva con ella. Agrega los ítems en la matriz.
           </Callout>
         )}
-        {dirty && <ScheduleDraftBar version={model.version} changes={model.draft.changes} pending={pending} onDiscard={() => setDiscardOpen(true)} />}
+        {dirty && <ScheduleDraftBar version={model.version} changes={model.draft.changes} pending={pending} onDiscard={() => setDiscardOpen(true)} onHeightChange={setBarHeight} />}
         <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
           <ScheduleNameCard scheduleId={model.id} name={model.name} origin={model.origin} />
-          <ScheduleIntervalsCard scheduleId={model.id} unit={model.unit} intervals={model.intervals} equipmentCount={equipmentCount} />
+          <ScheduleIntervalsCard scheduleId={model.id} unit={model.unit} intervals={model.intervals} equipmentCount={equipmentCount} version={model.version} />
         </div>
-        <ScheduleMatrix scheduleId={model.id} unit={model.unit} intervals={model.intervals} groups={model.groups} headerTop={dirty ? DRAFT_BAR_OFFSET : "top-0"} />
+        <ScheduleMatrix scheduleId={model.id} unit={model.unit} intervals={model.intervals} groups={model.groups} headerTop={dirty ? DRAFT_BAR_TOP : "top-0"} />
         {model.brandRules.rows.length > 0 && (
           <ScheduleBrandRules scheduleId={model.id} brands={model.brandRules.brands} rows={model.brandRules.rows} />
         )}
@@ -125,7 +127,7 @@ export function ScheduleEditor({ model, candidates, canExport }: { model: Schedu
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title={`¿Eliminar la pauta «${model.name}»?`}
-        description={`${equipmentCount > 0 ? `${plural(equipmentCount, "equipo quedará", "equipos quedarán")} sin pauta y no se les podrá registrar preventivas. ` : ""}Los registros ya firmados no cambian.`}
+        description={`${model.assignedEquipment > 0 ? `${plural(model.assignedEquipment, "equipo quedará", "equipos quedarán")} sin pauta y no se les podrá registrar preventivas. ` : ""}Los registros ya firmados no cambian. No se puede deshacer desde la plataforma: para recuperarla habría que crearla de nuevo y volver a asignar los equipos.`}
         confirmLabel="Eliminar pauta"
         variant="destructive"
         loading={pending}

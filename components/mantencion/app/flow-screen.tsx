@@ -1,19 +1,22 @@
 "use client"
 
 import { useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { createDraftSaver, discardDraft, saveDraft } from "@/lib/mantencion/client/drafts"
+import { createDraftSaver, discardDraft, releaseDeferredPhotos, saveDraft, waitForDraftWrites } from "@/lib/mantencion/client/drafts"
 import { StorageFullError } from "@/lib/mantencion/client/db"
 import { flowReducer } from "@/lib/mantencion/client/flow"
 import { buildFlowEnv } from "@/lib/mantencion/client/flow-env"
-import { buildRecord } from "@/lib/mantencion/client/flow-record"
+import { buildRecord, dropMissingPhotos } from "@/lib/mantencion/client/flow-record"
 import { draftHasContent, draftKey, firstStepIndex, stepsFor, type FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { checklistCounts, faltaText, validateAll } from "@/lib/mantencion/client/flow-validate"
+import { STEP_TITLES } from "@/lib/mantencion/client/flow-text"
+import { clockAheadWarning } from "@/lib/mantencion/client/freshness"
 import { commitRecord, newRecordItem } from "@/lib/mantencion/client/queue"
+import { getPhotos } from "@/lib/mantencion/client/photo-store"
 import { getOfflineSince } from "@/lib/mantencion/client/signal"
 import { plural } from "@/lib/mantencion/format"
 import { todayInChile } from "@/lib/utils"
 import { useAppActions, useAppData } from "./app-context"
-import { SaveOrDiscardDialog } from "./dialog"
+import { SaveOrDiscardDialog, useHistoryLayer } from "./dialog"
 import { IconBack, IconWifiOff } from "./icons"
 import { PautaStatus, StepPauta } from "./step-pauta"
 import { StepEquipo } from "./step-equipo"
@@ -29,7 +32,7 @@ import { FieldError } from "./ui"
  * trabajo hecho. Lo único que sale de aquí es «Firmar y guardar», que entra el
  * registro a la cola de envío en una sola transacción.
  */
-export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; onExit: () => void; onSigned: (id: string) => void }) {
+export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: { initial: FlowDraft; onExit: () => void; onSigned: (id: string) => void; clockAheadMs?: number | null }) {
   const { rows, stored, account, deviceId, appVersion, online } = useAppData()
   const { syncNow, toast } = useAppActions()
   const [draft, dispatch] = useReducer(flowReducer, initial)
@@ -37,6 +40,8 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
   const [exiting, setExiting] = useState(false)
   const [exitError, setExitError] = useState<string | null>(null)
   const [signing, setSigning] = useState(false)
+  // Cerrojo síncrono: el estado `signing` llega tarde si se toca dos veces antes del siguiente render.
+  const signLock = useRef(false)
   const [notice, setNotice] = useState<string | null>(null)
   const finished = useRef(false)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -74,6 +79,8 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
 
   /** «Descartar registro»: borra el borrador y sus fotos. Sólo se llega aquí por una elección explícita. */
   const discardAndExit = async () => {
+    // Con la firma en curso el registro ya va camino a la cola: descartar ahora borraría sus fotos antes de encolarlo.
+    if (signLock.current) return
     finished.current = true
     saver.cancel()
     try {
@@ -89,6 +96,8 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
   }
   /** «Guardar y salir»: deja el borrador guardado y vuelve al inicio, que lo ofrece para seguir. */
   const saveAndExit = async () => {
+    // Con la firma en curso, guardar el borrador lo recrearía después de encolar el registro.
+    if (signLock.current) return
     setExiting(true)
     setExitError(null)
     saver.cancel()
@@ -106,13 +115,38 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
   }
   const closeExit = () => { setConfirmExit(false); setExitError(null) }
   // Sin equipo ni fotos no hay nada que guardar: se sale sin preguntar.
-  const requestExit = () => { if (draftHasContent(draft)) setConfirmExit(true); else void discardAndExit() }
-  const back = () => { if (draft.step <= firstStepIndex(draft)) requestExit(); else dispatch({ type: "back" }) }
+  // Durante la firma no se sale ni se retrocede: el registro ya está en camino a la cola.
+  const requestExit = () => {
+    if (signLock.current) return
+    if (draftHasContent(draft)) setConfirmExit(true)
+    else void discardAndExit()
+  }
+  const back = () => {
+    if (signLock.current) return
+    if (draft.step <= firstStepIndex(draft)) requestExit()
+    else dispatch({ type: "back" })
+  }
+  // «Atrás» del teléfono: el mismo paso anterior (o salir, en el primero) que el botón de arriba (UI-APP-2). La capa se queda
+  // abierta: si el «atrás» sale del registro, el cierre de la pantalla quita su entrada.
+  useHistoryLayer(true, () => { back(); return true })
   const next = () => dispatch({ type: "next", env })
   const confirmAnd = (patch: Partial<FlowDraft>) => { dispatch({ type: "patch", patch }); dispatch({ type: "next", env }) }
 
+  /**
+   * Una foto del registro ya no está en el teléfono: no se encola. Se quita del borrador y se vuelve al paso «Fotos»
+   * diciendo cuál falta; el mecánico la vuelve a sacar y firma de nuevo.
+   */
+  const backToMissingPhotos = async () => {
+    const cleaned = await dropMissingPhotos(draft)
+    const missing = Object.fromEntries(Object.entries(env.validate(cleaned, "fotos")).filter(([key]) => key.startsWith("photo")))
+    if (Object.keys(missing).length === 0) missing.photos = "Falta una foto del trabajo."
+    dispatch({ type: "patch", patch: { photos: cleaned.photos } })
+    dispatch({ type: "goStep", step: steps.indexOf("fotos"), backToReview: true })
+    dispatch({ type: "errors", errors: missing })
+  }
+
   const sign = async () => {
-    if (signing || !row) return
+    if (signing || signLock.current || !row) return
     const problem = validateAll(draft, steps, ctx)
     if (problem) {
       dispatch({ type: "goStep", step: steps.indexOf(problem.step), backToReview: true })
@@ -122,20 +156,36 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
     }
     const built = buildRecord(draft, { row, deviceId, appVersion, offlineSince: getOfflineSince(), now: new Date() })
     if (!built.ok) { setNotice(built.message); return }
+    signLock.current = true
     setSigning(true)
     setNotice(null)
-    saver.cancel()
     try {
+      // Antes de encolar, cada foto del registro tiene que estar en el teléfono. Si una falta, no se firma.
+      const blobs = await getPhotos(built.photoIds)
+      if (blobs.some((blob) => blob === null)) {
+        await backToMissingPhotos()
+        signLock.current = false
+        setSigning(false)
+        return
+      }
+      saver.cancel()
+      // Desde aquí la pantalla ya no programa guardados del borrador: ninguno puede recrearlo después de firmar.
+      finished.current = true
+      // Un guardado ya pedido termina antes de sacar el borrador: no puede volver a crearlo después de firmar.
+      await waitForDraftWrites()
       await commitRecord(
         newRecordItem({ authorUserId: account.userId, payload: built.payload, summary: built.summary, photoIds: built.photoIds }),
         { draftKey: draftKey(draft.userId, draft.kind), replaceQueueId: draft.replacesQueueId },
       )
-      finished.current = true
+      // Las fotos que el mecánico quitó antes de firmar ya no las usa nadie: se sueltan. Las del registro las retiene la cola.
+      void releaseDeferredPhotos()
       syncNow()
       onSigned(draft.id)
     } catch (cause) {
-      // Nada se guardó: el borrador sigue aquí tal cual.
+      // Nada se guardó: el borrador sigue aquí tal cual y vuelve a poder guardarse con el siguiente cambio.
+      finished.current = false
       setNotice(cause instanceof StorageFullError ? cause.message : "No pudimos guardar el registro. Lo que ingresaste sigue aquí: intenta de nuevo.")
+      signLock.current = false
       setSigning(false)
     }
   }
@@ -154,34 +204,39 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
     fotos: "Revisar registro",
     trabajo: "Continuar a fotos",
   }[name]
+  // Equipo que ya no está en el teléfono: el pie ofrece la salida que el cuerpo explica (UI-APP-16). Sin esto, «Continuar» y
+  // «Firmar y guardar» no hacían nada visible.
+  const missingEquipment = name !== "equipo" && !row
+  const footText = missingEquipment ? (draft.workOrderId ? "Volver al inicio" : "Elegir otro equipo") : returning ? "Volver a revisar" : footLabel
+  const footAction = missingEquipment
+    ? (draft.workOrderId ? requestExit : () => dispatch({ type: "goStep", step: 0, backToReview: false }))
+    : name === "revisar" ? () => { void sign() } : next
   // «Continuar» queda siempre habilitado y valida al tocarlo: dice qué falta y lleva hasta ahí (el reductor deja los errores
   // a la vista y el efecto de arriba desplaza al primero). Sólo se bloquea mientras se guarda la firma, para no firmar dos veces.
   const footDisabled = name === "revisar" && signing
+  // Con el reloj del teléfono adelantado, el envío se rechaza: se avisa antes de firmar (UI-APP-28).
+  const clockWarning = name === "revisar" ? clockAheadWarning(clockAheadMs) : null
 
   const title = draft.kind === "P" ? "Nueva preventiva" : "Nueva correctiva"
   return (
     <div className="scr">
       <div className="top">
         <div className="toprow">
-          <button type="button" className="ibtn" onClick={back} aria-label={draft.step > firstStepIndex(draft) ? "Paso anterior" : "Volver al inicio"}><IconBack /></button>
+          <button type="button" className="ibtn" onClick={back} disabled={signing} aria-label={draft.step > firstStepIndex(draft) ? "Paso anterior" : "Volver al inicio"}><IconBack /></button>
           <div className="ttl">{title}</div>
-          <div className="stepn">PASO {draft.step + 1}/{steps.length}</div>
-          <button type="button" className="exitb" onClick={requestExit} aria-label="Salir del registro">Salir</button>
+          <button type="button" className="exitb" onClick={requestExit} disabled={signing} aria-label="Salir del registro">Salir</button>
         </div>
         <div className="prog" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }} role="progressbar" aria-label="Avance del registro" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={draft.step + 1}>
           {steps.map((step, index) => <span key={step} className={index <= draft.step ? "on" : ""} />)}
         </div>
+        {/* «Paso 3 de 5 · Pauta»: el número y el nombre del paso, en una línea propia (UI-APP-15). */}
+        <div className="stepn stepline">Paso {draft.step + 1} de {steps.length} · {STEP_TITLES[name]}</div>
         {online ? null : <div className="offpill"><IconWifiOff />Sin señal · se guarda en el teléfono</div>}
       </div>
       {name === "pauta" && row ? <PautaStatus draft={draft} row={row} /> : null}
       <div className="body" id="flow-body" ref={bodyRef}>
         {name === "equipo" ? <StepEquipo draft={draft} dispatch={dispatch} /> : !row ? (
-          <>
-            <p className="hint">Este equipo ya no está en la lista del teléfono.</p>
-            {draft.workOrderId
-              ? <button type="button" className="btns wide" onClick={requestExit}>Volver al inicio</button>
-              : <button type="button" className="btns wide" onClick={() => dispatch({ type: "goStep", step: 0, backToReview: false })}>Elegir otro equipo</button>}
-          </>
+          <p className="hint">Este equipo ya no está en la lista del teléfono. Usa el botón de abajo para elegir otro.</p>
         ) : name === "lectura" ? (
           <StepLectura draft={draft} dispatch={dispatch} row={row} onChangeEquipment={draft.workOrderId ? undefined : () => dispatch({ type: "goStep", step: 0, backToReview: false })} onConfirm={confirmAnd} />
         ) : name === "pauta" ? <StepPauta draft={draft} dispatch={dispatch} />
@@ -191,8 +246,9 @@ export function FlowScreen({ initial, onExit, onSigned }: { initial: FlowDraft; 
       </div>
       <div className="foot" id="foot">
         <FieldError message={notice ?? undefined} />
+        {clockWarning ? <div className="fnote" role="status" style={{ color: "var(--ink)" }}>{clockWarning}</div> : null}
         {footNote ? <div className="fnote">{footNote}</div> : null}
-        <button type="button" className="btnp" id={name === "revisar" ? "savebtn" : undefined} onClick={name === "revisar" ? () => { void sign() } : next} disabled={footDisabled}>{returning ? "Volver a revisar" : footLabel}</button>
+        <button type="button" className="btnp" id={name === "revisar" ? "savebtn" : undefined} onClick={footAction} disabled={footDisabled}>{footText}</button>
       </div>
       {confirmExit ? (
         <SaveOrDiscardDialog

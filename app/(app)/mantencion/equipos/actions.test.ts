@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const guard = vi.hoisted(() => vi.fn())
 const createEquipment = vi.hoisted(() => vi.fn())
 const updateEquipmentPlan = vi.hoisted(() => vi.fn())
+const lookupFleetCalce = vi.hoisted(() => vi.fn())
 const incorporateFleetVehicles = vi.hoisted(() => vi.fn())
 
 vi.mock("@/db", () => ({ db: {} }))
@@ -17,12 +18,12 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(`redirect:${href}`) } }))
 vi.mock("@/lib/auth/can", () => ({ guardPermission: guard }))
 vi.mock("@/lib/services/mantencion/access", () => ({ equipmentScope: () => "all", viewerFromSession: () => ({}) }))
-vi.mock("@/lib/services/mantencion/equipment", () => ({ createEquipment, updateEquipmentPlan }))
+vi.mock("@/lib/services/mantencion/equipment", () => ({ createEquipment, lookupFleetCalce, updateEquipmentPlan }))
 vi.mock("@/lib/services/mantencion/equipment-import", () => ({ buildEquipmentTemplate: vi.fn(), commitEquipmentImport: vi.fn(), IMPORT_MAX_BYTES: 5_000_000, previewEquipmentImport: vi.fn() }))
 vi.mock("@/lib/services/mantencion/export-equipment", () => ({ exportEquipment: vi.fn() }))
 vi.mock("@/lib/services/mantencion/fleet-incorporation", () => ({ INCORPORATE_MAX_ROWS: 200, incorporateFleetVehicles }))
 
-const { createEquipmentAction, incorporateFleetAction, updateEquipmentPlanAction } = await import("./actions")
+const { createEquipmentAction, fleetCalceAction, incorporateFleetAction, updateEquipmentPlanAction } = await import("./actions")
 
 const SESSION = { user: { id: "u-jefe", email: "jefe@chome.test" } }
 
@@ -78,6 +79,64 @@ describe("la unidad de mantención del alta (2026-11-26)", () => {
     await incorporateFleetAction({ rows: [{ ...row, vehicleId: "v-1", unit: "h" }, { ...row, vehicleId: "v-2", unit: "" }, { ...row, vehicleId: "v-3" }] })
     const sent = incorporateFleetVehicles.mock.calls[0]![1] as Array<{ vehicleId: string; unit: string | null }>
     expect(sent.map((item) => [item.vehicleId, item.unit])).toEqual([["v-1", "h"], ["v-2", null], ["v-3", null]])
+  })
+})
+
+describe("UI-EQ-1: «Nuevo equipo» sobre un vehículo que ya está en la flota", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    guard.mockResolvedValue({ session: SESSION })
+  })
+
+  it("una incorporación vuelve a la ficha con ?incorporado=1, no con ?creado=1", async () => {
+    createEquipment.mockResolvedValue({ ok: true, data: { vehicleId: "veh-1", incorporated: true }, message: "El vehículo ya estaba en la flota: se incorporó a la mantención." })
+    await expect(createEquipmentAction({ ok: false }, form({ code: "KA-115", plate: "BCDF-12" })))
+      .rejects.toThrow("redirect:/flota/veh-1/mantencion?incorporado=1")
+  })
+
+  it("un alta nueva sigue cayendo en ?creado=1", async () => {
+    createEquipment.mockResolvedValue({ ok: true, data: { vehicleId: "veh-2", incorporated: false }, message: "Equipo creado." })
+    await expect(createEquipmentAction({ ok: false }, form({ code: "KA-116", plate: "GHJK-34" })))
+      .rejects.toThrow("redirect:/flota/veh-2/mantencion?creado=1")
+  })
+
+  it("un rechazo por diferencias con la flota vuelve con sus errores en cada campo, sin redirigir", async () => {
+    const message = "KA-115 ya está en la flota con otros datos: no se incorporó ni se cambió nada."
+    createEquipment.mockResolvedValue({ ok: false, message, fieldErrors: { worksiteId: "La faena de KA-115 es Cholguán. Para cambiar de faena usa «Trasladar equipos»." } })
+    const state = await createEquipmentAction({ ok: false }, form({ code: "KA-115", plate: "BCDF-12", worksiteId: "ws-arauco" }))
+    expect(state).toEqual({ ok: false, message, fieldErrors: { worksiteId: ["La faena de KA-115 es Cholguán. Para cambiar de faena usa «Trasladar equipos»."] } })
+  })
+})
+
+describe("UI-EQ-1: la consulta de calce del formulario", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    guard.mockResolvedValue({ session: SESSION })
+  })
+
+  it("pasa código, patente, listas, modelo y año al servicio, y devuelve lo que responde", async () => {
+    lookupFleetCalce.mockResolvedValue({ kind: "none" })
+    const input = { code: "KA-115", plate: "BCDF-12", noPlate: false, equipmentTypeId: "t-camion", worksiteId: "ws-cholguan", model: "FH 460", year: "2019" }
+    expect(await fleetCalceAction(input)).toEqual({ kind: "none" })
+    expect(lookupFleetCalce).toHaveBeenCalledWith(expect.objectContaining({ userId: "u-jefe" }), { ...input, year: 2019 })
+  })
+
+  it("un año vacío o que no es de cuatro dígitos llega como «sin año», y el servicio no lo compara", async () => {
+    lookupFleetCalce.mockResolvedValue({ kind: "none" })
+    await fleetCalceAction({ code: "KA-115", plate: "", noPlate: false, equipmentTypeId: "", worksiteId: "", model: "", year: "" })
+    await fleetCalceAction({ code: "KA-115", plate: "", noPlate: false, equipmentTypeId: "", worksiteId: "", model: "", year: "20x" })
+    expect(lookupFleetCalce.mock.calls.map(([, input]) => (input as { year: number | null }).year)).toEqual([null, null])
+  })
+
+  it("sin el permiso no consulta la flota y responde «sin coincidencia»", async () => {
+    guard.mockResolvedValue({ session: null, error: { ok: false, message: "No tienes permiso." } })
+    expect(await fleetCalceAction({ code: "KA-115", plate: "", noPlate: false, equipmentTypeId: "", worksiteId: "", model: "", year: "" })).toEqual({ kind: "none" })
+    expect(lookupFleetCalce).not.toHaveBeenCalled()
+  })
+
+  it("una entrada mal formada no llega al servicio", async () => {
+    expect(await fleetCalceAction({ code: 42 } as never)).toEqual({ kind: "none" })
+    expect(lookupFleetCalce).not.toHaveBeenCalled()
   })
 })
 

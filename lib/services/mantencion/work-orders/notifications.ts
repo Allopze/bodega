@@ -151,6 +151,8 @@ async function recipients(plan: NotificationPlan): Promise<string[]> {
       if (plan.assigneeUserId) ids.push(plan.assigneeUserId)
       break
     case "voided":
+      // UI-OT-31: la jefatura de la faena (`mant:ot:manage`) también se entera; antes sólo llegaba al asignado y a quien anuló.
+      ids.push(...await forPermission(OT_PERMISSIONS.manage))
       if (plan.assigneeUserId) ids.push(plan.assigneeUserId)
       ids.push(plan.requestedByUserId)
       break

@@ -20,7 +20,7 @@ import {
  *   3  el mecánico registra la correctiva con el chip de lo reservado, pero a sus espaldas alguien retiró el repuesto de la
  *      bodega: el registro se guarda igual (nunca se rechaza por stock), el uso queda «pendiente de conciliar» y el stock
  *      sigue en 0, sin movimiento de uso;
- *   4  «Por conciliar»: «Descontar ahora» no alcanza y no mueve nada; «No salió de bodega» cierra la línea sin movimiento.
+ *   4  «Por conciliar»: «Descontar» no alcanza y no mueve nada; «No salió de bodega» cierra la línea sin movimiento.
  *
  * Usuarios de `e2e/fixtures/mantencion-setup.ts` (contraseña `chome2026`).
  */
@@ -156,7 +156,7 @@ test.describe("Nota de pedido con OT · consumo sin stock", () => {
     expect(erroresApp).toEqual([])
   })
 
-  test("4 · «Por conciliar»: «Descontar ahora» no alcanza y no mueve nada; «No salió de bodega» cierra la línea sin movimiento", async ({ page }) => {
+  test("4 · «Por conciliar»: «Descontar» no alcanza y no mueve nada; «No salió de bodega» cierra la línea sin movimiento", async ({ page }) => {
     expect(registroFolio, "depende del paso 3").not.toBe("")
     const errores = vigilarConsola(page)
     await entrarPlataforma(page, JEFE)
@@ -169,8 +169,8 @@ test.describe("Nota de pedido con OT · consumo sin stock", () => {
     // NP-13: el texto dice cuánto faltaba y dónde, en vez de «No alcanza para lo declarado».
     await expect(fila).toContainText("Faltaban 1 en la bodega")
 
-    // «Descontar ahora»: sigue faltando; el servidor lo dice y no escribe nada.
-    await fila.getByRole("button", { name: /^Descontar ahora/ }).click()
+    // «Descontar»: sigue faltando; el servidor lo dice y no escribe nada.
+    await fila.getByRole("button", { name: /^Descontar / }).click()
     await expect(fila.getByRole("alert")).toBeVisible({ timeout: 30_000 })
     expect(await stockEnFaena(equipo.worksiteId, REPUESTO_CONSUMO.id)).toBe(0)
     expect((await consumosDeLaOt(otId))[0]).toMatchObject({ stockStatus: "pendiente_conciliar", movementId: null })

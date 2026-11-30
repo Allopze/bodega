@@ -19,7 +19,7 @@ export const toggleRowId = (groupId: string) => `g:${groupId}`
 export const addRowId = (groupId: string) => `a:${groupId}`
 
 /**
- * Primera columna («Actividad»): fija a la izquierda cuando la tabla se desplaza en
+ * Primera columna («Ítem»): fija a la izquierda cuando la tabla se desplaza en
  * horizontal (móvil), con una línea a la derecha para separarla de las casillas que pasan por debajo.
  */
 export const FIRST_COLUMN_CLASS = "left-0 bg-[var(--color-surface)] max-md:shadow-[1px_0_0_0_var(--color-border)]"
@@ -102,7 +102,7 @@ function AddItemRow({ group, colSpan, busy, onAdd, onClose }: {
             value={name}
             maxLength={120}
             autoComplete="off"
-            placeholder={`Nombre de la actividad en ${group.name}`}
+            placeholder={`Nombre del ítem en ${group.name}`}
             className="max-w-md flex-1"
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Escape") onClose() }}

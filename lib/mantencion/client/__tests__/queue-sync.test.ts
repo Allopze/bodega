@@ -408,3 +408,39 @@ describe("barrido de arranque (lo que quedó «enviando»)", () => {
     expect(await getQueueItem(R1)).toMatchObject({ status: "pending", attempts: 0, nextAttemptAt: 0, lastError: null })
   })
 })
+
+/** UI-APP-34: la revocación es de la CUENTA que recibió el 401 `device_revoked`; las demás cuentas del teléfono no la heredan. */
+describe("revocación por cuenta (UI-APP-34)", () => {
+  beforeEach(freshDb)
+
+  async function twoAccountsRecords() {
+    await saveAccount(account("u-1"))
+    await saveAccount(account("u-2"))
+    for (const [id, author, base] of [[UUID(1), "u-1", 20], [UUID(2), "u-2", 30]] as const) {
+      await putPhoto(photo(UUID(base), author))
+      await putPhoto(photo(UUID(base + 1), author, { kind: "sticker" }))
+      await commitRecord(recordItem(id, author, [UUID(base), UUID(base + 1)], `2026-10-28T15:0${base / 10}:00.000Z`), { draftKey: `${author}:P` })
+    }
+  }
+
+  it("un 401 device_revoked marca revocada sólo la cuenta de ese envío; la otra sigue su camino", async () => {
+    await twoAccountsRecords()
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(url).endsWith("/sync/registros")) return new Response(null, { status: 200 })
+      const auth = (init?.headers as Record<string, string>).Authorization
+      return auth === "Bearer token-u-1" ? json(401, { code: "device_revoked", message: "Jefatura revocó el acceso." }) : json(200, { ...ACCEPTED, id: "x" })
+    })
+    const report = await runSync({ fetchImpl: fetchImpl as unknown as typeof fetch, skipCatalogRefresh: true })
+    expect(report.revokedUserIds).toEqual(["u-1"])
+    expect(report.needsLogin).toEqual(["u-1"])
+    expect(report.sent).toBe(1)
+  })
+
+  it("un 401 sin el código de revocación es sesión vencida: no marca ninguna cuenta como revocada", async () => {
+    await twoAccountsRecords()
+    const fetchImpl = vi.fn(async () => json(401, { message: "vencida" }))
+    const report = await runSync({ fetchImpl: fetchImpl as unknown as typeof fetch, skipCatalogRefresh: true })
+    expect(report.revokedUserIds).toEqual([])
+    expect(report.needsLogin.length).toBeGreaterThan(0)
+  })
+})

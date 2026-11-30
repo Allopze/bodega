@@ -64,51 +64,59 @@ export function EquipmentFilters({ options, canViewGps = true, allWorksitesLabel
   add("faena", "Faena", filters.worksiteId, labelOf(options.worksites, filters.worksiteId))
   add("tipo", "Tipo", filters.typeId, labelOf(options.types, filters.typeId))
   add("pauta", "Pauta", filters.scheduleId, filters.scheduleId === NO_SCHEDULE ? "Sin pauta" : labelOf(options.schedules, filters.scheduleId))
-  // «Mantención» y no «Estado»: para Flota el estado de un equipo es operativo / en mantención / fuera de servicio.
-  add("estado", "Mantención", filters.state, labelOf(STATE_OPTIONS, filters.state))
+  // «Estado de mantención» en el chip, la columna y el Excel: para Flota el estado de un equipo es otra cosa (UI-EQ-12).
+  add("estado", "Estado de mantención", filters.state, labelOf(STATE_OPTIONS, filters.state))
   if (canViewGps) add("estimacionGps", "Estimación GPS", filters.gpsEstimate, labelOf(GPS_STATE_OPTIONS, filters.gpsEstimate))
   // «En taller» se elige con su casilla o llega desde la cifra del Panel; el chip lo quita (A2).
   if (filters.inWorkshop) chips.push({ key: "taller", label: "Situación", value: "1", displayValue: "En taller" })
   if (filters.includeRetired && filters.state !== "baja") chips.push({ key: "bajas", label: "Incluye", value: "1", displayValue: "dados de baja" })
 
   const scheduleOptions: OptionSelectOption[] = [...options.schedules, { value: NO_SCHEDULE, label: "Sin pauta" }]
+  // Cuatro filtros de uso diario a la vista (A2); el resto va en «Más filtros de equipos», con el número de los que están puestos.
+  const overflowActive = [canViewGps && filters.gpsEstimate, filters.inWorkshop, filters.includeRetired].filter(Boolean).length
 
   return (
     <FilterToolbar
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => setFilters(Object.fromEntries(FILTER_KEYS.map((key) => [key, null])))}
+      activeCount={overflowActive}
+      overflowTitle="Más filtros de equipos"
+      overflowFilters={(
+        <div className="flex flex-col gap-4">
+          {canViewGps && (
+            <OptionSelect aria-label="Filtrar por estimación GPS" className={SELECT_CLASS} emptyLabel="Toda estimación GPS" options={GPS_STATE_OPTIONS} value={getFilter("estimacionGps")} onValueChange={(v) => setFilter("estimacionGps", v)} />
+          )}
+          {/* Las dos casillas van juntas y bajan de fila como un solo grupo. */}
+          <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2">
+            <Checkbox
+              id="eq-f-taller"
+              label="En taller"
+              checked={inWorkshop}
+              onChange={(event) => {
+                setInWorkshop(event.target.checked)
+                setFilter("taller", event.target.checked ? "1" : null)
+              }}
+            />
+            <Checkbox
+              id="eq-f-bajas"
+              label="Mostrar dados de baja"
+              checked={includeRetired}
+              // Con «Estado: Dado de baja» las bajas ya están a la vista: la casilla no se puede apagar.
+              disabled={filters.state === "baja"}
+              onChange={(event) => {
+                setIncludeRetired(event.target.checked)
+                setFilter("bajas", event.target.checked ? "1" : null)
+              }}
+            />
+          </div>
+        </div>
+      )}
     >
       <OptionSelect aria-label="Filtrar por faena" className={SELECT_CLASS} emptyLabel={allWorksitesLabel} options={options.worksites} value={getFilter("faena")} onValueChange={(v) => setFilter("faena", v)} />
       <OptionSelect aria-label="Filtrar por tipo de equipo" className={SELECT_CLASS} emptyLabel="Todos los tipos" options={options.types} value={getFilter("tipo")} onValueChange={(v) => setFilter("tipo", v)} />
       <OptionSelect aria-label="Filtrar por pauta" className={SELECT_CLASS} emptyLabel="Todas las pautas" options={scheduleOptions} value={getFilter("pauta")} onValueChange={(v) => setFilter("pauta", v)} />
-      <OptionSelect aria-label="Filtrar por estado de mantención" className={SELECT_CLASS} emptyLabel="Todos los estados" options={STATE_OPTIONS} value={getFilter("estado")} onValueChange={(v) => setFilter("estado", v)} />
-      {canViewGps && (
-        <OptionSelect aria-label="Filtrar por estimación GPS" className={SELECT_CLASS} emptyLabel="Toda estimación GPS" options={GPS_STATE_OPTIONS} value={getFilter("estimacionGps")} onValueChange={(v) => setFilter("estimacionGps", v)} />
-      )}
-      {/* Las dos casillas van juntas, centradas con los selectores, y bajan de fila como un solo grupo. */}
-      <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 sm:min-h-8">
-        <Checkbox
-          id="eq-f-taller"
-          label="En taller"
-          checked={inWorkshop}
-          onChange={(event) => {
-            setInWorkshop(event.target.checked)
-            setFilter("taller", event.target.checked ? "1" : null)
-          }}
-        />
-        <Checkbox
-          id="eq-f-bajas"
-          label="Mostrar dados de baja"
-          checked={includeRetired}
-          // Con «Estado: Dado de baja» las bajas ya están a la vista: la casilla no se puede apagar.
-          disabled={filters.state === "baja"}
-          onChange={(event) => {
-            setIncludeRetired(event.target.checked)
-            setFilter("bajas", event.target.checked ? "1" : null)
-          }}
-        />
-      </div>
+      <OptionSelect aria-label="Estado de mantención" className={SELECT_CLASS} emptyLabel="Todos" options={STATE_OPTIONS} value={getFilter("estado")} onValueChange={(v) => setFilter("estado", v)} />
     </FilterToolbar>
   )
 }

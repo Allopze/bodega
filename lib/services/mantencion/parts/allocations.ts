@@ -235,7 +235,8 @@ export async function addToAllocationTx(tx: Tx, input: {
   return { allocationId }
 }
 
-async function consumerOf(tx: Reader, allocationId: string): Promise<string> {
+/** El mensaje de consumo de una reserva, o `null` si nada se descontó de ella (sólo se liberó a mano: no es un consumo). */
+async function consumerOf(tx: Reader, allocationId: string): Promise<string | null> {
   const [row] = await tx
     .select({ recordFolio: mantRecords.folio, workOrderFolio: mantWorkOrders.folio })
     .from(mantRecordParts)
@@ -245,7 +246,7 @@ async function consumerOf(tx: Reader, allocationId: string): Promise<string> {
     .where(and(eq(mantRecordParts.allocationId, allocationId), eq(mantRecordParts.stockStatus, "descontado")))
     .orderBy(desc(mantRecords.receivedAt))
     .limit(1)
-  if (!row) return "Ya se usó en una orden de trabajo."
+  if (!row) return null
   return `Ya se usó en el registro ${row.recordFolio ?? "sin folio"} de la OT ${row.workOrderFolio}.`
 }
 
@@ -296,9 +297,17 @@ export async function shrinkAllocationsForSourceTx(tx: Tx, input: {
     if (toCents(pending) <= 0) break
     const contributed = roundQty(groups.reduce((sum, group) => sum + group.contributed, 0))
     if (toCents(contributed) <= 0) continue
-    const cut = roundQty(Math.min(contributed, pending))
+    // Lo que queda reservado de la reserva decide cuánto se rebaja. Lo que la fuente aportó y ya se liberó a mano (`liberacion`,
+    // sin recepción) ya no está reservado: no es un consumo y no impide anular (UI-NP-14). Sólo lo descontado de la OT lo impide,
+    // y lo dice con el registro. Lo que sobra sin reserva lo decide la guarda del stock al egresar.
+    const wanted = roundQty(Math.min(contributed, pending))
     const remaining = await allocationRemainingTx(tx, allocationId)
-    if (toCents(remaining) < toCents(cut)) throw new Error(await consumerOf(tx, allocationId))
+    const cut = roundQty(Math.max(0, Math.min(wanted, remaining)))
+    if (toCents(cut) < toCents(wanted)) {
+      const consumer = await consumerOf(tx, allocationId)
+      if (consumer) throw new Error(consumer)
+    }
+    if (toCents(cut) <= 0) continue
 
     // A qué líneas se atribuye: a cada una hasta lo que esa fuente le aportó (en orden estable); el resto, sin línea.
     const parts: Array<{ noteItemId: string | null; quantity: number }> = []

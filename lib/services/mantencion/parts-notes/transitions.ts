@@ -1,12 +1,13 @@
 import { and, asc, eq } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import { mantPartsNoteItems } from "@/db/schema"
+import { NOTE_STATUS_TEXT } from "@/lib/mantencion/parts-note-status"
 import { OT_OPEN_STATUSES } from "@/lib/mantencion/work-order-states"
 import { inWorksiteScope, NP_PERMISSIONS } from "./access"
 import type { MantViewer } from "../access"
 import type { PartsActionResult, PartsNoteStatus } from "../parts/types"
 import { guarded, loadNoteContext, lockWorkOrdersShare, NoteRefusal, NOT_FOUND_NOTE, requireReason, type NoteContext } from "./context"
-import { loadPurchases } from "./lines"
+import { loadPurchases, type PurchaseRow } from "./lines"
 import { setNoteStatusTx } from "./set-status"
 import { allPurchasesDead, deriveNoteStatusTx, recalcNoteStatusTx } from "./status"
 import { writeTrail } from "./trail"
@@ -39,7 +40,7 @@ export interface NoteActionSpec {
   from: readonly PartsNoteStatus[]
   /** Hacia dónde: un estado fijo, o `derivado` (lo fijan las líneas). Aceptar desde la espera también deriva si ya hay líneas resueltas. */
   to: PartsNoteStatus | "derivado"
-  /** Exige motivo de al menos 5 letras. */
+  /** Exige motivo de al menos `REASON_MIN_LENGTH` caracteres (el umbral único del repo, UI-NP-30; lo aplica `requireReason`). */
   reason: boolean
   /** Permiso: `manage` (con alcance de faena) o `reopen`. */
   permission: "manage" | "reopen"
@@ -83,16 +84,10 @@ export function allowedNoteActions(status: PartsNoteStatus, perms: NoteActionPer
   })
 }
 
+/** El estado en minúscula para una frase («La nota X está …»), a partir del rótulo único de C3. «Llegó una parte» no encaja en la frase. */
 const STATUS_LABEL: Record<PartsNoteStatus, string> = {
-  enviada: "enviada",
-  aceptada: "aceptada",
-  en_espera: "en espera",
-  en_gestion: "en gestión",
-  en_compra: "en compra",
-  recibida_parcial: "recibida parcial",
-  cerrada: "cerrada",
-  rechazada: "rechazada",
-  anulada: "anulada",
+  ...Object.fromEntries(Object.entries(NOTE_STATUS_TEXT).map(([status, text]) => [status, text.toLowerCase()])) as Record<PartsNoteStatus, string>,
+  recibida_parcial: "con una parte recibida",
 }
 
 const REASON_SUBJECT: Record<NoteActionKey, string> = {
@@ -143,7 +138,7 @@ async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { no
     return db.transaction(async (tx): Promise<PartsActionResult> => {
       await lockWorkOrdersShare(tx, [first.workOrderId])
       const items = await tx
-        .select({ id: mantPartsNoteItems.id, description: mantPartsNoteItems.description, resolution: mantPartsNoteItems.resolution, sortOrder: mantPartsNoteItems.sortOrder })
+        .select({ id: mantPartsNoteItems.id, description: mantPartsNoteItems.description, quantity: mantPartsNoteItems.quantity, resolution: mantPartsNoteItems.resolution, sortOrder: mantPartsNoteItems.sortOrder })
         .from(mantPartsNoteItems)
         .where(eq(mantPartsNoteItems.noteId, input.noteId))
         .orderBy(asc(mantPartsNoteItems.id))
@@ -154,7 +149,7 @@ async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { no
       const rejectedIds = items.filter((item) => item.resolution === "rechazada").map((item) => item.id)
       // Anular: lo que lo impide en las líneas (un repuesto apartado, una compra en curso) se dice antes que el estado de la nota,
       // que con esas líneas suele ser «cerrada» o «en compra».
-      if (key === "anular" && note.status !== "anulada") await assertNoteCanBeVoided(tx, items, note.code)
+      if (key === "anular" && note.status !== "anulada") await assertNoteCanBeVoided(tx, items, note)
       const facts: NoteActionFacts = { rejectedLines: rejectedIds.length, workOrderOpen: workOrderOpenOf(note) }
       const perms: NoteActionPermissions = { manage: viewer.permissions.includes(NP_PERMISSIONS.manage), reopen: viewer.permissions.includes(NP_PERMISSIONS.reopen) }
       if (!allowedNoteActions(note.status as PartsNoteStatus, perms, facts).includes(key)) refuseAction(key, note, facts.rejectedLines)
@@ -189,7 +184,7 @@ async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { no
           for (const item of pending) {
             await rejectLineTx(tx, {
               itemId: item.id, noteId: note.noteId, code: note.code, noteWorksiteId: note.worksiteId,
-              workOrderId: note.workOrderId, resolution: "pendiente",
+              workOrderId: note.workOrderId, resolution: "pendiente", description: item.description, quantity: Number(item.quantity),
             }, { reason: reason ?? "", actor, skipRecalc: true })
           }
           const next = await recalcNoteStatusTx(tx, note.noteId, { force: true, actorUserId: viewer.userId, reason })
@@ -209,11 +204,12 @@ async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { no
             await tx.update(mantPartsNoteItems).set({
               resolution: "pendiente", resolutionReason: null, resolvedByUserId: null, resolvedAt: null,
             }).where(and(eq(mantPartsNoteItems.id, itemId), eq(mantPartsNoteItems.resolution, "rechazada")))
+            const item = items.find((candidate) => candidate.id === itemId)
             await writeTrail(tx, {
               workOrderId: note.workOrderId, worksiteId: note.worksiteId, noteId: note.noteId, code: note.code,
               actor, action: "update", reason,
               oldState: { itemId, resolution: "rechazada" },
-              changeSet: { itemId, resolution: "pendiente", reopened: true },
+              changeSet: { itemId, resolution: "pendiente", reopened: true, itemDescription: item?.description ?? null, quantity: item ? Number(item.quantity) : null },
             })
           }
           const next = await recalcNoteStatusTx(tx, note.noteId, { force: true, actorUserId: viewer.userId, reason })
@@ -231,21 +227,66 @@ function workOrderOpenOf(note: Pick<NoteContext, "workOrderId" | "workOrderStatu
   return !note.workOrderId || (!!note.workOrderStatus && (OT_OPEN_STATUSES as readonly string[]).includes(note.workOrderStatus))
 }
 
+/** Lo mínimo de una línea que decide si la nota se puede anular. */
+export interface VoidBlockerItem { id: string; description: string; resolution: string }
+
 /**
- * Anular sólo si ninguna línea se apartó del stock (eso se libera antes) ni tiene una compra en curso (esa solicitud se anula
- * antes). Con la NP bloqueada.
+ * Lo que impide anular la nota hoy. `reason` es la frase que el servidor da al rechazar; `text` y `linkLabel` son lo que la
+ * ficha dice antes del enlace («Anula primero la solicitud» + «REP-2026-0001»). `href` es `null` cuando no hay adónde ir.
  */
-async function assertNoteCanBeVoided(tx: Tx, items: ReadonlyArray<{ id: string; description: string; resolution: string }>, code: string): Promise<void> {
-  const purchases = await loadPurchases(tx, items.map((item) => item.id))
-  for (const item of items) {
+export interface VoidBlocker {
+  reason: string
+  text: string
+  linkLabel: string | null
+  href: string | null
+  /** Qué abre el enlace: la solicitud de compra o la OT. Sin permiso para ese destino, la ficha no lo enlaza (M1). */
+  target: "solicitud" | "ot" | null
+}
+
+/**
+ * El primer impedimento para anular, o `null`: un repuesto ya apartado de la bodega (se libera en la OT) o una compra en curso
+ * (esa solicitud se anula antes). Función pura sobre las líneas y sus compras: la usa el servidor al anular, con la NP bloqueada,
+ * y la ficha al cargar, en lectura, para decir qué falta antes del botón (UI-NP-1). Sin bloqueos nuevos.
+ */
+export function voidBlockerOf(input: {
+  code: string
+  workOrder: { id: string; folio: string | null } | null
+  items: readonly VoidBlockerItem[]
+  purchases: ReadonlyMap<string, readonly PurchaseRow[]>
+}): VoidBlocker | null {
+  for (const item of input.items) {
     if (item.resolution === "desde_stock") {
-      throw new NoteRefusal(`«${item.description}» ya se apartó del stock de la faena: libera esa reserva antes de anular la nota.`)
+      const { workOrder } = input
+      return {
+        reason: `«${item.description}» ya se apartó del stock de la faena: libera esa reserva antes de anular la nota.`,
+        text: `«${item.description}» ya está apartado de la bodega: libérala en la OT`,
+        linkLabel: workOrder?.folio ?? null,
+        href: workOrder ? `/mantencion/ot/${workOrder.id}` : null,
+        target: workOrder ? "ot" : null,
+      }
     }
-    const liveness = (purchases.get(item.id) ?? []).map((row) => ({ itemStatus: row.status, requestStatus: row.requestStatus }))
-    if (item.resolution === "en_compra" && !allPurchasesDead(liveness)) {
-      throw new NoteRefusal(`«${item.description}» tiene una compra en curso: anula esa solicitud antes de anular la nota ${code}.`)
+    if (item.resolution !== "en_compra") continue
+    const rows = input.purchases.get(item.id) ?? []
+    const live = rows.find((row) => !allPurchasesDead([{ itemStatus: row.status, requestStatus: row.requestStatus }]))
+    if (live) {
+      return {
+        reason: `«${item.description}» tiene una compra en curso: anula esa solicitud antes de anular la nota ${input.code}.`,
+        text: "Anula primero la solicitud",
+        linkLabel: live.requestCode,
+        href: `/solicitudes/${live.requestId}`,
+        target: "solicitud",
+      }
     }
   }
+  return null
+}
+
+/** Anular sólo si ningún impedimento de `voidBlockerOf` aplica. Con la NP bloqueada. */
+async function assertNoteCanBeVoided(tx: Tx, items: readonly VoidBlockerItem[], note: NoteContext): Promise<void> {
+  const purchases = await loadPurchases(tx, items.map((item) => item.id))
+  const workOrder = note.workOrderId ? { id: note.workOrderId, folio: note.workOrderFolio } : null
+  const blocker = voidBlockerOf({ code: note.code, workOrder, items, purchases })
+  if (blocker) throw new NoteRefusal(blocker.reason)
 }
 
 export function acceptPartsNote(viewer: MantViewer, input: { noteId: string; reason?: string }): Promise<PartsActionResult> {

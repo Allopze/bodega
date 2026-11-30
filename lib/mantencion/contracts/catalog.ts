@@ -1,0 +1,109 @@
+import type { MantEquipmentState, MantPreventiveSummary, MantRecordStatus, MantReview, MantScheduleSnapshot, MantUnit } from "../types"
+import type { CatalogCostCenter, CatalogPartsNote, CatalogSparePart } from "./catalog-parts"
+import type { CatalogWorkOrder } from "./catalog-work-orders"
+
+// ── Catálogo: GET /api/mantencion/sync/catalogo[?alcance=todos] (ETag) ──────
+
+export interface CatalogEquipment {
+  id: string
+  code: string
+  plate: string
+  noPlate: boolean
+  typeName: string
+  unit: MantUnit
+  brandId: string
+  brandName: string
+  model: string | null
+  worksiteId: string
+  worksiteName: string
+  scheduleId: string | null
+  /** Lecturas vigentes recientes (hasta 12) + la inicial, para validar sin señal (regla 2). */
+  readings: Array<{ value: number; date: string; source: string }>
+  initialReading: { value: number; date: string } | null
+  state: MantEquipmentState
+  nextReading: number | null
+  remaining: number | null
+  nextIntervalValue: number | null
+  lastPreventive: MantPreventiveSummary | null
+  /** Preventivas vigentes recientes (hasta 5), para el aviso de duplicado (regla 7). */
+  recentPreventives: Array<{ id: string; folio: string | null; reading: number; date: string; intervalValue: number }>
+  /**
+   * Correctiva abierta con el equipo en taller (regla 11). `recordId` es el id de la OT
+   * cuando el equipo lo detuvo una orden de trabajo; `workOrderId` viene fijo en ese caso
+   * (el id para abrir la OT) y `null` cuando el taller es de una correctiva.
+   */
+  workshop: { recordId: string; workOrderId: string | null; folio: string | null; entryDate: string | null; lastActivityDate: string; stale: boolean; daysStopped: number | null } | null
+}
+
+export interface CatalogOwnRecord {
+  id: string
+  folio: string | null
+  kind: "P" | "C"
+  equipmentCode: string
+  equipmentPlate: string
+  workDate: string
+  receivedAt: string
+  status: MantRecordStatus
+  review: MantReview
+  intervalValue: number | null
+  unit: MantUnit
+  /** La OT a la que se imputó el registro, si la tiene: «Crear registro corregido» la lleva a la corrección (UI-APP-11). Opcional: los catálogos guardados antes no la traen. */
+  workOrderId?: string | null
+}
+
+export interface CatalogObservation {
+  id: string
+  recordId: string
+  folio: string | null
+  equipmentCode: string
+  text: string
+  by: string
+  createdAt: string
+  response: string | null
+}
+
+export interface MantCatalog {
+  /** Igual al ETag de la respuesta. */
+  version: string
+  generatedAt: string
+  /** `canRequestParts`: puede pedir repuestos sin OT (`mant:np:create`); un catálogo antiguo no lo trae y la app lo da por falso. */
+  user: { id: string; name: string; worksiteIds: string[]; canRequestParts?: boolean }
+  worksites: Array<{ id: string; name: string }>
+  /** `alcance=mias` (por defecto): equipos activos de sus faenas, completos. */
+  equipment: CatalogEquipment[]
+  schedules: MantScheduleSnapshot[]
+  brands: Array<{ id: string; name: string }>
+  workshops: Array<{ id: string; name: string }>
+  drivers: Array<{ id: string; name: string }>
+  workTypes: Array<{ id: string; name: string }>
+  oils: Array<{ id: string; name: string }>
+  /** Personas que pueden figurar como «otro mecánico» (tienen la app y comparten faena). */
+  mechanics: Array<{ id: string; name: string }>
+  myRecords: CatalogOwnRecord[]
+  observations: CatalogObservation[]
+  /**
+   * OT asignadas a mí (abiertas y las cerradas de los últimos 7 días). Opcional:
+   * un catálogo guardado antes de 2026-11 no lo trae y la app lo toma como `[]`.
+   */
+  workOrders?: CatalogWorkOrder[]
+  /**
+   * Mis notas de pedido, con y sin OT: las abiertas y las cerradas, rechazadas o anuladas de los últimos 30 días, SÓLO las que
+   * pidió quien descarga (`requested_by_user_id`). Opcional: catálogos de formato < 7 no lo traen.
+   */
+  ownPartsNotes?: CatalogPartsNote[]
+  /** Centros de costo activos de sus faenas. Opcional, como `ownPartsNotes`. */
+  costCenters?: CatalogCostCenter[]
+  /**
+   * Repuestos activos del catálogo, para buscarlos al pedir (con o sin OT). Sólo con `mant:np:create`; opcional: catálogos
+   * de formato < 8 no lo traen y la app ofrece sólo texto libre.
+   */
+  spareParts?: CatalogSparePart[]
+}
+
+/** `alcance=todos`: el resto de los equipos activos, en versión liviana (sin historial). */
+export type CatalogOtherEquipment = Omit<CatalogEquipment, "recentPreventives" | "workshop"> & { recentPreventives: []; workshop: null }
+
+export interface MantCatalogOthers {
+  version: string
+  equipment: CatalogOtherEquipment[]
+}

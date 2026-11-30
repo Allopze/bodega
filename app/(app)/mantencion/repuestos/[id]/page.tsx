@@ -3,14 +3,14 @@ import { notFound, redirect } from "next/navigation"
 import { SparePartDetailActions } from "@/components/mantencion/repuestos/spare-part-detail-actions"
 import {
   NoActivityNotice,
-  PriceHistorySection,
   PurchasedForSection,
   RecentLinesSection,
   SparePartDataCard,
-  SupplierPricesSection,
   purchaseSummary,
   type SparePartLinkAccess,
 } from "@/components/mantencion/repuestos/spare-part-detail-sections"
+import { PriceHistorySection } from "@/components/mantencion/repuestos/price-history-section"
+import { SupplierPricesSection } from "@/components/mantencion/repuestos/supplier-prices-section"
 import { Callout } from "@/components/ui/callout"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"

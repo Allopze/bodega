@@ -1,8 +1,10 @@
 "use client"
 
 import { useId, useState, type ReactNode } from "react"
+import { quantityPreview } from "@/lib/mantencion/quantity"
 import { discardRejectedNote } from "@/lib/mantencion/client/queue"
 import { partStatusText, qtyText, type OtPartLine, type OtPartStage, type OtView } from "@/lib/mantencion/client/ot-model"
+import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
 import { PartsNoteSheet } from "./parts-note-sheet"
 import { Banner } from "./ui"
 
@@ -22,12 +24,13 @@ export function StageIcon({ line }: { line: { stage: OtPartStage; used: number }
 
 function PartRow({ line }: { line: OtPartLine }) {
   const status = partStatusText(line)
-  const unit = line.unit && line.unit !== "unidad" ? ` ${line.unit}` : ""
+  // La unidad concuerda con la cantidad («2 bidones», «1,5 litros»), igual que en la web (UI-NP-9).
+  const amount = line.unit && line.unit !== "unidad" ? quantityPreview(line.quantity, line.unit) : qtyText(line.quantity)
   return (
     <li className="prow">
       <span className={`pico ${status.tone}`} aria-hidden="true"><StageIcon line={line} /></span>
       <div className="prtxt">
-        <div className="prname"><span className="prq">{qtyText(line.quantity)}{unit}</span> <span>{line.description}</span></div>
+        <div className="prname"><span className="prq">{amount}</span> <span>{line.description}</span></div>
         <div className={`pst ${status.tone}`}>{status.label}</div>
         {status.detail ? <div className="hint" style={{ marginTop: 0 }}>{status.detail}</div> : null}
         {line.noteCode ? <div className="prnp">{line.noteCode}</div> : null}
@@ -52,7 +55,7 @@ export function OtPartsSection({ view }: { view: OtView }) {
       {saved ? <Banner tone="ok">Pedido guardado en el teléfono. Se envía cuando haya señal.</Banner> : null}
       {partsRejected.map((rejected) => (
         <Banner key={rejected.id} action={<button type="button" className="lnk" onClick={() => { void discardRejectedNote(rejected.id) }}>Entendido</button>}>
-          <strong>No se pudo enviar el pedido de repuestos</strong>
+          <strong>{SYNC_LABEL.rejected}: pedido de repuestos</strong>
           <div>{rejected.message}</div>
         </Banner>
       ))}

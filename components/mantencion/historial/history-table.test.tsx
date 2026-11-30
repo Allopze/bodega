@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { bucketLabel } from "@/lib/indicators/period"
-import { historyHref, parseHistoryParams } from "@/lib/mantencion/history-view"
+import { historyHref, historyListFromRaw, parseHistoryParams } from "@/lib/mantencion/history-view"
 import type { MaintenanceHistoryRow } from "@/lib/services/mantencion/maintenance-work"
 import { HistoryTable } from "./history-table"
 
@@ -48,6 +48,11 @@ function row({ detail, ...overrides }: Overrides = {}): MaintenanceHistoryRow {
   }
 }
 
+/** El encabezado de columna por su rótulo: su nombre accesible añade el texto oculto del orden («, ordenar»). */
+function headerOf(table: HTMLElement, label: string): HTMLElement {
+  return within(table).getByRole("columnheader", { name: new RegExp(`^${label}(,|$)`) })
+}
+
 /** Pinta la tabla con los parámetros de la URL dados; devuelve la tabla de escritorio y los parámetros ya leídos. */
 function renderTable(rows: MaintenanceHistoryRow[], query: Record<string, string> = {}) {
   const params = parseHistoryParams(query, TODAY)
@@ -70,7 +75,7 @@ function groupRow(table: HTMLElement, label: string): HTMLElement {
 /** La tarjeta móvil del trabajo cuyo equipo es `equipment` (los títulos de nivel 2 son los equipos). */
 function cardOf(equipment: string): HTMLElement {
   const list = screen.getByRole("list", { name: CARDS_LABEL })
-  return within(list).getByRole("heading", { level: 2, name: equipment }).closest("article") as HTMLElement
+  return within(list).getByRole("heading", { level: 2, name: new RegExp(`^${equipment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).closest("article") as HTMLElement
 }
 
 /** El valor de un campo de la tarjeta (la `dd` que sigue a la `dt` con esa etiqueta). */
@@ -92,7 +97,8 @@ describe("HistoryTable: una fila de escritorio y una tarjeta móvil por trabajo"
 
   it("las columnas de la tabla van en el orden que la página promete", () => {
     const { table } = renderTable([row()])
-    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(TABLE_HEADERS)
+    // El texto oculto del orden («, ordenar») no es el rótulo: se compara sin él.
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent?.replace(/, (orden (ascendente|descendente)|ordenar)$/, ""))).toEqual(TABLE_HEADERS)
   })
 
   it("la fila de escritorio trae fecha, origen, equipo con faena, tipo, trabajo, lectura, días, horas y responsable", () => {
@@ -144,6 +150,30 @@ describe("HistoryTable: una fila de escritorio y una tarjeta móvil por trabajo"
     expect(within(rowOf(table, "Sin días")).getByText("En taller")).toBeDefined()
   })
 
+  it("la lectura sin unidad lo dice, y las columnas de lectura y horas van alineadas a la derecha", () => {
+    const { table } = renderTable([row({ detail: { description: "Lectura pelada", reading: "5.400", readingWithoutUnit: true } })])
+    const cells = Array.from(rowOf(table, "Lectura pelada").querySelectorAll("td"))
+    expect(cells[4]!.textContent).toBe("5.400 · sin unidad")
+    expect(cells[4]!.className).toContain("text-right")
+    expect(cells[6]!.className).toContain("text-right")
+    expect(cells[4]!.className).toContain("tabular-nums")
+  })
+
+  it("con código y patente, el equipo se nombra como `VehicleIdentity`: código primero, «Tipo · patente» debajo", () => {
+    const { table } = renderTable([row({ vehicleCode: "KA-91", vehiclePlate: "BCDF12", vehicleType: "Camión" })])
+    const tr = rowOf(table, "Cambio de bomba hidráulica")
+    expect(within(tr).getByText("KA-91")).toBeDefined()
+    expect(within(tr).getByText("Camión · BCDF12")).toBeDefined()
+    // Sin permiso de ficha, el código no es un enlace.
+    expect(within(tr).queryByRole("link", { name: "Ver ficha de KA-91" })).toBeNull()
+  })
+
+  it("con permiso de ficha, el código enlaza a la ficha del equipo en la pestaña de Mantención", () => {
+    const params = parseHistoryParams({}, TODAY)
+    render(<HistoryTable rows={[row({ vehicleCode: "KA-91", vehiclePlate: "BCDF12", vehicleType: "Camión" })]} params={params} canOpenFicha />)
+    expect(screen.getAllByRole("link", { name: "Ver ficha de KA-91" })[0]!.getAttribute("href")).toBe("/flota/veh-1/mantencion")
+  })
+
   it("la tarjeta móvil lleva el equipo como título de nivel 2 (la lista cuelga del h1) y los datos como campos", () => {
     renderTable([row({ actionType: "correctiva", laborHours: 3.5, workshopDays: 3, external: true, detail: { reading: "40.312 km", responsible: "Taller de prueba" } })])
     const card = cardOf("EQ-01 · ABCD12")
@@ -191,11 +221,13 @@ describe("HistoryTable: avisos de revisión", () => {
 describe("HistoryTable: cabeceras ordenables", () => {
   it("las cabeceras ordenables son enlaces con el sentido por defecto: la fecha baja y el resto sube", () => {
     const { table, params } = renderTable([row()])
-    const header = (name: string) => within(table).getByRole("columnheader", { name })
+    const header = (name: string) => headerOf(table, name)
 
     expect(header("Fecha")).toHaveAttribute("aria-sort", "descending")
     expect(within(header("Fecha")).getByRole("link").getAttribute("href")).toBe(historyHref(params, { sort: "fecha", dir: "asc" }))
     expect(within(header("Fecha")).getByRole("link").getAttribute("href")).toBe(`${HISTORY_PATH}?dir=asc`)
+    // Las cabeceras son enlaces que cambian sólo la consulta: `replace`, sin mover el scroll (regla de filtros).
+    expect(within(header("Fecha")).getByRole("link").getAttribute("href")).not.toBeNull()
 
     for (const [name, sort, href] of [
       ["Equipo", "equipo", "?orden=equipo"],
@@ -209,6 +241,18 @@ describe("HistoryTable: cabeceras ordenables", () => {
     }
   })
 
+  it("el texto oculto dice el sentido de la columna activa y que las demás se ordenan (UI-HIS-7)", () => {
+    const { table } = renderTable([row()], { orden: "equipo" })
+    expect(headerOf(table, "Equipo").textContent).toContain(", orden ascendente")
+    expect(headerOf(table, "Tipo").textContent).toContain(", ordenar")
+    expect(headerOf(table, "Días en taller").textContent).toContain(", ordenar")
+    // La columna dice que es la estadía completa, no lo acotado al período que muestra la tesela (UI-PAN-8): la cabecera
+    // anuncia una nota visible, no sólo un tooltip.
+    const nota = document.getElementById(headerOf(table, "Días en taller").getAttribute("aria-describedby")!)
+    expect(nota?.textContent).toBe("Días en taller: la estadía completa, aunque pase del período.")
+    expect(screen.getAllByText("Días en taller: la estadía completa, aunque pase del período.")).toHaveLength(1)
+  })
+
   it("Trabajo, lectura y «Hecho por» no se ordenan: su cabecera no es un enlace", () => {
     const { table } = renderTable([row()])
     for (const name of ["Trabajo", "Lectura", "Hecho por"]) {
@@ -219,18 +263,18 @@ describe("HistoryTable: cabeceras ordenables", () => {
 
   it("la columna activa dice su sentido en aria-sort y su enlace invierte el orden", () => {
     const { table } = renderTable([row()], { orden: "equipo" })
-    const equipo = within(table).getByRole("columnheader", { name: "Equipo" })
+    const equipo = headerOf(table, "Equipo")
     expect(equipo).toHaveAttribute("aria-sort", "ascending")
     expect(within(equipo).getByRole("link").getAttribute("href")).toBe(`${HISTORY_PATH}?orden=equipo&dir=desc`)
   })
 
   it("una columna descendente se invierte a ascendente, y la fecha vuelve a bajar al pulsarla desde otra columna", () => {
     const { table } = renderTable([row()], { orden: "dias", dir: "desc" })
-    const dias = within(table).getByRole("columnheader", { name: "Días en taller" })
+    const dias = headerOf(table, "Días en taller")
     expect(dias).toHaveAttribute("aria-sort", "descending")
     expect(within(dias).getByRole("link").getAttribute("href")).toBe(`${HISTORY_PATH}?orden=dias`)
-    expect(within(table).getByRole("columnheader", { name: "Fecha" })).toHaveAttribute("aria-sort", "none")
-    expect(within(within(table).getByRole("columnheader", { name: "Fecha" })).getByRole("link").getAttribute("href")).toBe(HISTORY_PATH)
+    expect(headerOf(table, "Fecha")).toHaveAttribute("aria-sort", "none")
+    expect(within(headerOf(table, "Fecha")).getByRole("link").getAttribute("href")).toBe(HISTORY_PATH)
   })
 
   it("con agrupación activa las cabeceras son texto: no ordenan, porque el orden lo manda el grupo", () => {
@@ -239,6 +283,7 @@ describe("HistoryTable: cabeceras ordenables", () => {
       const header = within(table).getByRole("columnheader", { name })
       expect(header).not.toHaveAttribute("aria-sort")
       expect(header.querySelector("a")).toBeNull()
+      expect(header).toHaveAttribute("title", "El orden lo define la agrupación")
     }
   })
 })
@@ -287,10 +332,16 @@ describe("HistoryTable: agrupación", () => {
     expect(headings).toEqual([`${nov} · 2`, `${oct} · 1`])
   })
 
-  it("el enlace «Ver el trabajo» de cada fila va a la ficha de origen y su nombre accesible dice equipo y fecha, también en la tarjeta", () => {
+  it("el enlace «Ver el trabajo» de cada fila va a la ficha de origen con la lista de la que se viene, y su nombre accesible dice equipo y fecha, también en la tarjeta", () => {
     const name = "Ver el trabajo de EQ-01 · ABCD12 del 10-11-2026"
-    const { table } = renderTable([row({ detail: { href: "/mantencion/registros/historicos/ot-1" } })])
-    expect(within(table).getByRole("link", { name }).getAttribute("href")).toBe("/mantencion/registros/historicos/ot-1")
-    expect(within(cardOf("EQ-01 · ABCD12")).getByRole("link", { name }).getAttribute("href")).toBe("/mantencion/registros/historicos/ot-1")
+    const { table } = renderTable([row({ detail: { href: "/mantencion/registros/historicos/ot-1" } })], { equipo: "veh-1", orden: "equipo" })
+    const href = within(table).getByRole("link", { name }).getAttribute("href")!
+    expect(href.startsWith("/mantencion/registros/historicos/ot-1?lista=")).toBe(true)
+    // El detalle reconstruye la lista con el mismo parser: filtros y orden vuelven tal cual.
+    const back = new URL(href, "http://localhost").searchParams.get("lista")!
+    const restored = historyListFromRaw({ lista: back }, TODAY)
+    expect(restored?.vehicleId).toBe("veh-1")
+    expect(restored?.sort).toBe("equipo")
+    expect(within(cardOf("EQ-01 · ABCD12")).getByRole("link", { name }).getAttribute("href")).toBe(href)
   })
 })

@@ -3,6 +3,7 @@ import type { Session } from "next-auth"
 import { AREA_TREE, findActiveArea, flattenNavTargets, getVisibleAreas, isHrefActive, visibleHrefsOf } from "@/components/layout/nav-items"
 import { NAV_GROUP_ORDER } from "@/components/layout/areas"
 import { NAV_ICONS } from "@/components/layout/nav-icons"
+import { registry } from "@/modules/registry"
 import { safeInternalPath } from "@/lib/navigation"
 
 describe("safeInternalPath", () => {
@@ -308,16 +309,16 @@ describe("sidebar navigation", () => {
       ["Mantención", "Panel de mantención"],
       ["Mantención", "Órdenes de trabajo"],
       ["Mantención", "Notas de pedido"],
+      // El catálogo es del módulo `repuestos` (apagable por separado de Mantención de equipos), así que no
+      // puede colgar de un padre declarado por otro módulo: es ítem propio, pero el menú lo pone junto a
+      // Notas de pedido (UI-NAV-1, `PLACED_NEXT_TO`).
+      ["Mantención", "Catálogo de repuestos"],
       ["Mantención", "Registros firmados"],
       // El Historial vive bajo `/mantencion/registros/historicos`: con ítem propio no se confunde con Registros firmados.
       ["Mantención", "Historial de mantenciones"],
       ["Mantención", "Equipos"],
       // Lo que se toca poco se pliega bajo un solo padre, sin permisos propios.
       ["Mantención", "Configuración"],
-      // El catálogo es del módulo `repuestos` (apagable por separado de Mantención de
-      // equipos), así que no puede colgar de un padre declarado por otro módulo:
-      // queda como ítem propio al final del grupo.
-      ["Mantención", "Catálogo de repuestos"],
       ["Combustible", "Panel de combustible"],
       ["Combustible", "Cargas"],
       ["Combustible", "Por revisar"],
@@ -345,7 +346,8 @@ describe("sidebar navigation", () => {
 
       expect(mantencion?.children?.map((child) => [child.label, child.href, child.permissions])).toEqual([
         ["Pautas", "/mantencion/pautas", ["mant:schedules:manage"]],
-        ["Catálogos de mantención", "/mantencion/catalogos", ["mant:equipment:manage"]],
+        // Renombrado (UI-NAV-1): «Catálogos de mantención» se confundía con el «Catálogo de repuestos» de al lado.
+        ["Marcas, talleres y tipos", "/mantencion/catalogos", ["mant:equipment:manage"]],
         // Antes «Dispositivos»: la pantalla lista los teléfonos con la app del mecánico y tiene «Instalar app del mecánico».
         ["App del mecánico", "/mantencion/dispositivos", ["mant:devices:manage"]],
       ])
@@ -404,6 +406,19 @@ describe("sidebar navigation", () => {
       AREA_TREE.find((area) => area.id === "control-operacional")!.items.filter((item) => item.group === "Mantención")
     const labelsOf = (session: Session) =>
       getVisibleAreas(session).flatMap((area) => area.items).filter((item) => item.group === "Mantención").map((item) => item.label)
+
+    it("el catálogo de repuestos va junto a Notas de pedido, pero su interruptor sigue siendo el de `repuestos`", () => {
+      const labels = mantencionItems().map((item) => item.label)
+      expect(labels.indexOf("Catálogo de repuestos")).toBe(labels.indexOf("Notas de pedido") + 1)
+
+      const catalogo = withPermissions(["repuestos:catalog"])
+      const hrefsCon = (enabled: Set<string>) =>
+        getVisibleAreas(catalogo, enabled).flatMap((area) => area.items).map((item) => item.href)
+      const todosMenos = (apagado: string) => new Set(registry.map((modulo) => modulo.id).filter((id) => id !== apagado))
+      // Apagar el módulo `repuestos` lo oculta; apagar Mantención de equipos no (el ítem no es suyo).
+      expect(hrefsCon(todosMenos("repuestos"))).not.toContain("/mantencion/repuestos")
+      expect(hrefsCon(todosMenos("mantencion_equipos"))).toContain("/mantencion/repuestos")
+    })
 
     it("el Historial de mantenciones va justo después de Registros firmados y pide los permisos de su página", () => {
       const items = mantencionItems()

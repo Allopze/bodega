@@ -87,23 +87,28 @@ function refused(result: { ok: boolean; message?: string; field?: string }) {
   return result as { ok: false; message: string; field?: string }
 }
 
-const entry = (): WorkOrderEntryPayload => ({
+/**
+ * Ingreso a taller por el servicio real. Cholguán parte de una lectura inicial de 20.000 km (`mantencion-sync-fixtures`):
+ * el odómetro de ingreso no puede quedar debajo ni a más de 5.000 km de ella (la web no confirma saltos).
+ */
+const entry = (vehicleId: string = IDS.truckBio): WorkOrderEntryPayload => ({
   workshopKind: "interno", workshopId: null, workshopManagerName: "Don Pedro", operatorDriverId: IDS.driver1, operatorName: null,
-  entryAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), odometer: 12_000, hourmeter: null,
+  entryAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), odometer: vehicleId === IDS.truckCho ? 22_000 : 12_000, hourmeter: null,
   estimatedDeliveryDate: addDaysToPlainDate(today, 3),
 })
 
 /** OT por el servicio real: la crea la jefatura, la asigna y el mecánico la deja «En taller». */
 async function newOt(options: { vehicleId?: string; mechanic?: string } = {}): Promise<string> {
   const mechanic = options.mechanic ?? IDS.mecBio
+  const vehicleId = options.vehicleId ?? IDS.truckBio
   const input = createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId: options.vehicleId ?? IDS.truckBio, repair: true, maintenance: false, requestDate: today,
+    clientRequestId: crypto.randomUUID(), vehicleId, repair: true, maintenance: false, requestDate: today,
     requesterName: "Alexis Morales", repairDescription: "Fuga de aceite en el motor", observations: null,
     annexItems: ["Cambiar manguera de aire"], maintenanceItems: [], assignedToUserId: null,
   })
   const id = ok(await createWorkOrder(await actorOf(IDS.jefe), input)).id
   ok(await transitions.assignWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, assignedToUserId: mechanic }))
-  ok(await transitions.startWorkOrder(await actorOf(mechanic), { workOrderId: id, entry: entry() }))
+  ok(await transitions.startWorkOrder(await actorOf(mechanic), { workOrderId: id, entry: entry(vehicleId) }))
   return id
 }
 

@@ -66,3 +66,28 @@ describe("PlanningDateFilter", () => {
     expect(document.querySelector("input[type=date]")).toBeNull()
   })
 })
+
+// UI-PAN-10: los atajos quedan a la vista y la fecha de referencia con el rango va en «Más filtros de planificación».
+describe("PlanningDateFilter · reparto entre la barra y la hoja (part)", () => {
+  it("part=\"shortcuts\" trae sólo los atajos, sin la fecha de referencia ni el rango", () => {
+    cleanup()
+    render(<PlanningDateFilter today={TODAY} part="shortcuts" filters={{ dateField: "proxima", dateFrom: null, dateTo: null }} />)
+    expect(screen.getByRole("group", { name: "Atajos (incluyen las vencidas)" })).toBeTruthy()
+    expect(screen.queryByRole("group", { name: "Filtrar por fecha de" })).toBeNull()
+    expect(screen.queryByRole("group", { name: "Rango de fechas" })).toBeNull()
+  })
+
+  it("part=\"range\" trae la fecha de referencia y el rango, sin atajos", () => {
+    cleanup()
+    render(<PlanningDateFilter today={TODAY} part="range" filters={{ dateField: "proxima", dateFrom: null, dateTo: null }} />)
+    expect(screen.getByRole("group", { name: "Filtrar por fecha de" })).toBeTruthy()
+    expect(screen.getByRole("group", { name: "Rango de fechas" })).toBeTruthy()
+    expect(screen.queryByRole("group", { name: "Atajos (incluyen las vencidas)" })).toBeNull()
+  })
+
+  it("con la fecha de la última mantención los atajos no aparecen, y part=\"shortcuts\" no pinta nada", () => {
+    cleanup()
+    const { container } = render(<PlanningDateFilter today={TODAY} part="shortcuts" filters={{ dateField: "ultima", dateFrom: null, dateTo: null }} />)
+    expect(container.firstChild).toBeNull()
+  })
+})

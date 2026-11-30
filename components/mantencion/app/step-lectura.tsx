@@ -1,15 +1,16 @@
 "use client"
 
-import { useMemo, useRef, type Dispatch } from "react"
-import { brandAndModel, formatReading, parseReadingInput, recordKindText } from "@/lib/mantencion/format"
+import { useMemo, useRef, useState, type Dispatch } from "react"
+import type { AppHistoryRecord } from "@/lib/mantencion/contracts"
+import { brandAndModel, formatReading, parseReadingInput, readingFromTyping, recordKindText } from "@/lib/mantencion/format"
 import { equipmentLabel, type FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { FlowAction } from "@/lib/mantencion/client/flow"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { analyzeLecture } from "@/lib/mantencion/client/flow-validate"
 import { formatDate, todayInChile } from "@/lib/utils"
-import { useAppData } from "./app-context"
-import { IconExternal } from "./icons"
 import { PautaBox } from "./pauta-box"
+import { RecordDetailSheet } from "./record-detail-sheet"
+import { useFleetHistory } from "./use-history"
 import { FieldError } from "./ui"
 
 export function EquipmentSummary({ row, onChange }: { row: FleetRow; onChange?: (() => void) | undefined }) {
@@ -38,9 +39,14 @@ export function StepLectura({ draft, dispatch, row, onChangeEquipment, onConfirm
   /** Aplica el cambio y sigue al paso siguiente en un solo gesto. */
   onConfirm: (patch: Partial<FlowDraft>) => void
 }) {
-  const { online } = useAppData()
   const readingRef = useRef<HTMLInputElement>(null)
   const analysis = useMemo(() => analyzeLecture(draft, row), [draft, row])
+  // La preventiva repetida está en el historial que el teléfono ya tiene: se abre aquí, dentro de la app, también sin señal (UI-APP-7).
+  const fleetHistory = useFleetHistory()
+  const [openedDuplicate, setOpenedDuplicate] = useState<AppHistoryRecord | null>(null)
+  const duplicateRecord = analysis.duplicate
+    ? (fleetHistory.byVehicle?.[row.eq.id] ?? []).find((record) => record.id === analysis.duplicate?.id) ?? null
+    : null
   const { errors } = draft
   const unit = row.eq.unit
   const last = row.status.currentReading
@@ -55,7 +61,7 @@ export function StepLectura({ draft, dispatch, row, onChangeEquipment, onConfirm
         <label className="lbl" htmlFor="lect">{unit === "km" ? "Odómetro actual" : "Horómetro actual"}</label>
         <div className={readingError ? "lect bad" : "lect"}>
           <input ref={readingRef} id="lect" inputMode="decimal" autoComplete="off" value={typed.text} placeholder="0" aria-describedby="lectinfo" aria-invalid={Boolean(readingError)}
-            onChange={(event) => dispatch({ type: "patch", patch: { readingText: parseReadingInput(event.target.value).stored } })} />
+            onChange={(event) => dispatch({ type: "patch", patch: { readingText: readingFromTyping(draft.readingText, event.target.value) } })} />
           <span className="mono" style={{ fontWeight: 600, color: "var(--gr)" }}>{unit}</span>
         </div>
         <div id="lectinfo">
@@ -83,8 +89,8 @@ export function StepLectura({ draft, dispatch, row, onChangeEquipment, onConfirm
           <strong>Ya hay una preventiva parecida de este equipo.</strong>
           <div>
             {analysis.duplicate.folio ?? "Un registro de este teléfono"}: {recordKindText("P", analysis.duplicate.intervalValue, unit)} a {formatReading(analysis.duplicate.reading, unit)}, el {formatDate(analysis.duplicate.date)}.{" "}
-            {online && analysis.duplicate.folio ? (
-              <a className="lnk" style={{ minHeight: 44 }} href={`/mantencion/registros/${analysis.duplicate.id}`} target="_blank" rel="noopener noreferrer">Ver ese registro<IconExternal /></a>
+            {duplicateRecord ? (
+              <button type="button" className="lnk" style={{ minHeight: 44 }} onClick={() => setOpenedDuplicate(duplicateRecord)}>Ver ese registro</button>
             ) : null}
           </div>
           <div className="row">
@@ -100,6 +106,7 @@ export function StepLectura({ draft, dispatch, row, onChangeEquipment, onConfirm
           onChange={(event) => dispatch({ type: "patch", patch: { workDate: event.target.value } })} />
         <FieldError message={errors.workDate} />
       </div>
+      {openedDuplicate ? <RecordDetailSheet record={openedDuplicate} onClose={() => setOpenedDuplicate(null)} /> : null}
     </>
   )
 }

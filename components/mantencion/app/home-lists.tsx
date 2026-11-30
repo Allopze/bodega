@@ -6,6 +6,7 @@ import { equipmentLabel, isWorkOrderEntry, workshopWorkOrderId, type FleetRow, t
 import type { AppHistoryRecord, CatalogObservation } from "@/lib/mantencion/contracts"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import type { QueueRecordItem } from "@/lib/mantencion/client/types"
+import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
 import { IconCheck, IconChevronRight } from "./icons"
 import { Banner } from "./ui"
 
@@ -18,7 +19,8 @@ export function DueSection({ rows, onPick }: { rows: FleetRow[]; onPick: (row: F
         <button key={row.eq.id} type="button" className="duerow" onClick={() => onPick(row)}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="c">{equipmentLabel(row.eq)}</div>
-            <div className="d">{dueText(row.status, row.eq.unit)}</div>
+            {/* Cifra y unidad no se parten en dos líneas: «faltan 986 km» va entera (UI-FIC-8). */}
+            <div className="d nw">{dueText(row.status, row.eq.unit)}</div>
           </div>
           {row.status.state === "vencida" ? <span className="dtag v">Vencida</span> : <span className="dtag p">Próxima</span>}
           <IconChevronRight />
@@ -140,7 +142,7 @@ export function RejectedNotesSection({ notes, onDismiss }: { notes: RejectedNote
   if (notes.length === 0) return null
   return (
     <section className="sect" aria-labelledby="h-rej-notes">
-      <div className="cap" id="h-rej-notes">No se pudo enviar</div>
+      <div className="cap" id="h-rej-notes">{SYNC_LABEL.rejected}s</div>
       {notes.map((note) => (
         <Banner key={note.id} action={<button type="button" className="lnk" onClick={() => onDismiss(note)} aria-label={`Entendido: ${note.title}`}>Entendido</button>}>
           <strong>{note.title}</strong>

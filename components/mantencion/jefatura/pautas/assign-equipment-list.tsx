@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { Badge } from "@/components/ui/badge"
+import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import type { AssignCandidate } from "@/lib/services/mantencion/schedule-assign"
 import { changeFor, type RowChange } from "./assign-summary"
 
@@ -66,8 +67,7 @@ export function AssignEquipmentList({ candidates, selected, scheduleId, onToggle
                         className="h-4 w-4 shrink-0 accent-[var(--color-primary)]"
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="font-mono text-sm font-semibold">{item.code}</span>
-                        <span className="block truncate text-xs text-[var(--color-text-muted)]">{item.typeName} · {item.brandName}</span>
+                        <VehicleIdentity code={item.code} plate={item.plate} type={`${item.typeName} · ${item.brandName}`} />
                       </span>
                       <ChangeTag change={change} candidate={item} />
                     </label>

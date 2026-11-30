@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Estado compartido con los mocks (se levanta antes de los imports): la URL que lee el componente y los
@@ -24,17 +24,21 @@ vi.mock("@/lib/hooks/use-url-filters", () => ({
   }),
 }))
 
-import { HistoryFilters, type HistoryFiltersState } from "./history-filters"
+import { HistoryFilters, type HistoryFiltersState, type HistoryTypeCounts } from "./history-filters"
 
 const WORKSITES = [
   { id: "ws-1", name: "Faena de prueba", isActive: true },
   { id: "ws-2", name: "Faena cerrada de prueba", isActive: false },
 ]
-const DEFAULT_PERIOD: HistoryFiltersState = { period: "12m", from: "2025-12-01", to: "2026-11-25" }
+const TODAY = "2026-11-25"
+const DEFAULT_PERIOD: HistoryFiltersState = { period: "12m", from: "2025-12-01", to: TODAY, today: TODAY }
+const TYPE_COUNTS: HistoryTypeCounts = { total: 10, byType: { correctiva: 4, preventiva: 3, predictiva: 1, sin_clasificar: 2 } }
 
-function renderFilters(query: string, state: Partial<HistoryFiltersState> = {}, worksites = WORKSITES) {
+function renderFilters(query: string, state: Partial<HistoryFiltersState> = {}, worksites = WORKSITES, allWorksitesLabel = "Todas las faenas") {
   nav.params = new URLSearchParams(query)
-  return render(<HistoryFilters worksites={worksites} state={{ ...DEFAULT_PERIOD, ...state }} />)
+  return render(
+    <HistoryFilters worksites={worksites} state={{ ...DEFAULT_PERIOD, ...state }} typeCounts={TYPE_COUNTS} allWorksitesLabel={allWorksitesLabel} />,
+  )
 }
 
 /** La pastilla de un filtro activo, por el nombre de su botón «Eliminar filtro …». */
@@ -42,9 +46,10 @@ function chip(label: string): HTMLElement {
   return screen.getByRole("button", { name: `Eliminar filtro ${label}` }).parentElement as HTMLElement
 }
 
-/** El panel «Más filtros»: el `details` que contiene su resumen. */
-function moreFilters(): HTMLDetailsElement {
-  return screen.getByText(/^Más filtros/).closest("details") as HTMLDetailsElement
+/** Abre «Más filtros» y devuelve su hoja. */
+function openMoreFilters(): HTMLElement {
+  fireEvent.click(screen.getByRole("button", { name: /^Más filtros/ }))
+  return screen.getByRole("dialog")
 }
 
 /** Abre un selector de la barra y devuelve el texto de sus opciones. */
@@ -75,6 +80,11 @@ describe("chips de filtros activos", () => {
     expect(chip("Hecho por").textContent).toBe("Hecho por:Externo")
     expect(chip("Especialidad").textContent).toBe("Especialidad:Mecánica")
     expect(chip("Período").textContent).toBe("Período:Todo el historial")
+  })
+
+  it("el tipo elegido es un chip con su nombre, aunque su control esté en «Más filtros»", () => {
+    renderFilters("tipo=preventiva")
+    expect(chip("Tipo").textContent).toBe("Tipo:Preventivas")
   })
 
   it("sin nombre de faena ni de equipo, el chip dice «La elegida» y «El elegido» en vez de mostrar un id", () => {
@@ -116,7 +126,13 @@ describe("chips de filtros activos", () => {
     expect(nav.setFilters).not.toHaveBeenCalled()
   })
 
-  it("«Limpiar filtros» borra todo, también el tipo, que esta barra no muestra", () => {
+  it("quitar el chip de tipo escribe sólo `tipo` en la URL", () => {
+    renderFilters("tipo=correctiva")
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Tipo" }))
+    expect(nav.setFilter).toHaveBeenCalledWith("tipo", null)
+  })
+
+  it("«Limpiar filtros» borra todo, también el tipo", () => {
     renderFilters("q=bomba&tipo=correctiva")
     fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
     expect(nav.setFilters).toHaveBeenCalledWith({
@@ -126,25 +142,46 @@ describe("chips de filtros activos", () => {
 })
 
 describe("«Más filtros»", () => {
-  it("sin taller ni especialidad activos, el panel dice «Más filtros» y va cerrado", () => {
+  it("sin nada activo dentro, el botón dice «Más filtros» y la hoja está cerrada", () => {
     renderFilters("origen=ot")
-    expect(screen.getByText("Más filtros", { selector: "summary" })).toBeDefined()
-    expect(moreFilters()).not.toHaveAttribute("open")
+    expect(screen.getByRole("button", { name: "Más filtros" })).toBeDefined()
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 
-  it("con taller o especialidad activos, el contador lo dice y el panel se abre solo", () => {
+  it("con taller o especialidad activos, el contador lo dice", () => {
     const { unmount } = renderFilters("taller=externo&especialidad=mecanica")
-    expect(screen.getByText("Más filtros (2)", { selector: "summary" })).toBeDefined()
-    expect(moreFilters()).toHaveAttribute("open")
+    expect(screen.getByRole("button", { name: "Más filtros (2 activos)" })).toBeDefined()
     unmount()
     renderFilters("taller=interno")
-    expect(screen.getByText("Más filtros (1)", { selector: "summary" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Más filtros (1 activo)" })).toBeDefined()
   })
 
-  it("el contador cuenta sólo los filtros que van dentro del panel, no los que están a la vista", () => {
+  it("el tipo cuenta dentro del contador, porque su control vive en la hoja", () => {
+    renderFilters("tipo=correctiva&origen=ot")
+    expect(screen.getByRole("button", { name: "Más filtros (1 activo)" })).toBeDefined()
+  })
+
+  it("el contador cuenta sólo los filtros que van dentro de la hoja, no los que están a la vista", () => {
     renderFilters("faena=ws-1&origen=ot&periodo=todo", { period: "todo" })
-    expect(screen.getByText("Más filtros", { selector: "summary" })).toBeDefined()
-    expect(moreFilters()).not.toHaveAttribute("open")
+    expect(screen.getByRole("button", { name: "Más filtros" })).toBeDefined()
+  })
+
+  it("la hoja trae el tipo de trabajo con sus conteos, y elegir uno escribe sólo ese filtro", () => {
+    renderFilters("")
+    const dialog = openMoreFilters()
+    expect(within(dialog).getByRole("heading", { name: "Más filtros del historial" })).toBeDefined()
+    const tipos = within(dialog).getByRole("group", { name: "Filtrar por tipo de trabajo" })
+    expect(within(tipos).getByRole("button", { name: "Todos (10)" }).getAttribute("aria-pressed")).toBe("true")
+    fireEvent.click(within(tipos).getByRole("button", { name: "Preventivas (3)" }))
+    expect(nav.setFilter).toHaveBeenCalledWith("tipo", "preventiva")
+    expect(nav.setFilters).not.toHaveBeenCalled()
+  })
+
+  it("«Todos» quita el tipo de la URL", () => {
+    renderFilters("tipo=correctiva")
+    const dialog = openMoreFilters()
+    fireEvent.click(within(within(dialog).getByRole("group", { name: "Filtrar por tipo de trabajo" })).getByRole("button", { name: "Todos (10)" }))
+    expect(nav.setFilter).toHaveBeenCalledWith("tipo", null)
   })
 })
 
@@ -161,32 +198,48 @@ describe("fechas Desde y Hasta", () => {
 })
 
 describe("período", () => {
-  it("elegir «Todo el historial» pide período todo y quita las fechas", () => {
+  it("el período es un control segmentado «12 meses | Todo | Rango» y marca el activo", () => {
     renderFilters("")
-    optionsOf("Período del historial")
-    fireEvent.click(screen.getByRole("option", { name: "Todo el historial" }))
+    const periodo = screen.getByRole("group", { name: "Período del historial" })
+    expect(within(periodo).getByRole("button", { name: "12 meses" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(periodo).getByRole("button", { name: "Todo" }).getAttribute("aria-pressed")).toBe("false")
+    expect(within(periodo).getByRole("button", { name: "Rango" }).getAttribute("aria-pressed")).toBe("false")
+  })
+
+  it("elegir «Todo» pide período todo y quita las fechas", () => {
+    renderFilters("")
+    fireEvent.click(screen.getByRole("button", { name: "Todo" }))
     expect(nav.setFilters).toHaveBeenCalledWith({ periodo: "todo", desde: null, hasta: null })
   })
 
-  it("volver a «Últimos 12 meses» quita el período de la URL, que vuelve al de por defecto", () => {
-    renderFilters("periodo=todo", { period: "todo" })
-    optionsOf("Período del historial")
-    fireEvent.click(screen.getByRole("option", { name: "Últimos 12 meses" }))
+  it("volver a «12 meses» quita el período de la URL, que vuelve al de por defecto", () => {
+    renderFilters("periodo=todo", { period: "todo", from: "2000-01-01" })
+    fireEvent.click(screen.getByRole("button", { name: "12 meses" }))
     expect(nav.setFilters).toHaveBeenCalledWith({ periodo: null, desde: null, hasta: null })
   })
 
-  it("elegir «Rango de fechas» conserva el rango que ya se ve", () => {
+  it("elegir «Rango» conserva el rango que ya se ve", () => {
     renderFilters("")
-    optionsOf("Período del historial")
-    fireEvent.click(screen.getByRole("option", { name: "Rango de fechas" }))
-    expect(nav.setFilters).toHaveBeenCalledWith({ periodo: null, desde: "2025-12-01", hasta: "2026-11-25" })
+    fireEvent.click(screen.getByRole("button", { name: "Rango" }))
+    expect(nav.setFilters).toHaveBeenCalledWith({ periodo: null, desde: "2025-12-01", hasta: TODAY })
+  })
+
+  it("elegir «Rango» desde «Todo» parte de los últimos 12 meses, no de 01-01-2000", () => {
+    renderFilters("periodo=todo", { period: "todo", from: "2000-01-01" })
+    fireEvent.click(screen.getByRole("button", { name: "Rango" }))
+    expect(nav.setFilters).toHaveBeenCalledWith({ periodo: null, desde: "2025-12-01", hasta: TODAY })
   })
 })
 
 describe("faenas", () => {
-  it("una faena cerrada lleva «(cerrada)» en la lista; una activa no", () => {
+  it("una faena cerrada lleva «(inactiva)» en la lista; una activa no", () => {
     renderFilters("")
-    expect(optionsOf("Filtrar por faena")).toEqual(["Todas las faenas", "Faena de prueba", "Faena cerrada de prueba (cerrada)"])
+    expect(optionsOf("Filtrar por faena")).toEqual(["Todas las faenas", "Faena de prueba", "Faena cerrada de prueba (inactiva)"])
+  })
+
+  it("con alcance limitado, la opción de todas dice «Todas tus faenas»", () => {
+    renderFilters("", {}, WORKSITES, "Todas tus faenas")
+    expect(optionsOf("Filtrar por faena")[0]).toBe("Todas tus faenas")
   })
 
   it("elegir una faena escribe sólo ese filtro en la URL", () => {
@@ -196,7 +249,6 @@ describe("faenas", () => {
     expect(nav.setFilter).toHaveBeenCalledWith("faena", "ws-1")
     expect(nav.setFilters).not.toHaveBeenCalled()
   })
-
 })
 
 describe("buscador", () => {

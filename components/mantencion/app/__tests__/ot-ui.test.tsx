@@ -8,6 +8,7 @@ import { buildOtViews, type OtView } from "@/lib/mantencion/client/ot-model"
 import { listQueue } from "@/lib/mantencion/client/queue"
 import type { QueueItem, QueueWorkOrderItem, StoredCatalog } from "@/lib/mantencion/client/types"
 import type { CatalogWorkOrder } from "@/lib/mantencion/contracts"
+import { OT_STATUSES, OT_STATUS_TONES } from "@/lib/mantencion/work-order-states"
 import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
 import { OtSection } from "../ot-lists"
 import { OtSheet } from "../ot-sheet"
@@ -68,6 +69,18 @@ describe("inicio: «Órdenes de trabajo»", () => {
     expect(within(section).getByRole("button", { name: /OT-BIO-0008/ }).textContent).toContain("Asignada")
   })
 
+  it("cada estado lleva el tono de jefatura (OT_STATUS_TONES) como clase .dtag.t-<tono>", () => {
+    const list = OT_STATUSES.map((status, index) => workOrder({ id: `tono-${index}`, folio: `OT-TONO-${index}`, status }))
+    const { container } = render(<OtSection views={views(stored(list))} onOpen={() => {}} />)
+    // Las cerradas (cerrada, anulada) van en un «Fold» que monta sus tarjetas sólo al abrirse.
+    fireEvent.click(screen.getByRole("button", { name: /Cerradas recientes/ }))
+    const cards = Array.from(container.querySelectorAll("button.duerow"))
+    OT_STATUSES.forEach((status, index) => {
+      const card = cards.find((element) => element.textContent?.includes(`OT-TONO-${index}`))
+      expect(card?.querySelector(".dtag")?.className, status).toBe(`dtag t-${OT_STATUS_TONES[status]}`)
+    })
+  })
+
   it("sin «OT disponibles»: el mecánico no toma OT; una asignada de otra faena lleva un aviso suave", () => {
     const outside = workOrder({ id: "c", folio: "OT-CHO-0002", outOfWorksite: true, worksiteName: "Cholguan" })
     render(<OtSection views={views(stored([outside]))} onOpen={() => {}} />)
@@ -85,7 +98,7 @@ describe("inicio: «Órdenes de trabajo»", () => {
     render(<OtSection views={views(base, [otOpItem(1, { action: "start", entry: { ...ENTRY, workshopId: null, operatorDriverId: null } })])} onOpen={() => {}} />)
     const card = screen.getByRole("button", { name: /OT-BIO-0001/ })
     expect(card.textContent).toContain("En taller")
-    expect(card.textContent).toContain("Sin enviar")
+    expect(card.textContent).toContain("Por enviar")
   })
 })
 
@@ -130,14 +143,14 @@ describe("hoja de la OT", () => {
     })
   })
 
-  it("ítems: marca SÍ/NO, agrega uno del taller y guarda una sola operación", async () => {
+  it("ítems: marca Sí/No, agrega uno del taller y guarda una sola operación", async () => {
     const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY })])
     renderSheet(views(base).mine[0]!, base)
-    click(/Marcar ítems SÍ \/ NO \(2\)/)
+    click(/Marcar ítems Sí \/ No \(2\)/)
     const first = screen.getByRole("group", { name: "Cambiar manguera de freno" })
-    fireEvent.click(within(first).getByRole("button", { name: "SÍ" }))
+    fireEvent.click(within(first).getByRole("button", { name: "Sí" }))
     const second = screen.getByRole("group", { name: "Cambio de aceite" })
-    fireEvent.click(within(second).getByRole("button", { name: "NO" }))
+    fireEvent.click(within(second).getByRole("button", { name: "No" }))
     fireEvent.change(screen.getByLabelText("Motivo de «Cambio de aceite» (opcional)"), { target: { value: "no había aceite" } })
     fireEvent.change(screen.getByLabelText("Agregar ítem a «Mantenciones solicitadas o asignadas en taller»"), { target: { value: "Revisar luces" } })
     click("Agregar a «Mantenciones solicitadas o asignadas en taller»")
@@ -156,7 +169,7 @@ describe("hoja de la OT", () => {
     const items = Array.from({ length: 12 }, (_, i) => ({ id: `m${i}`, kind: "mantencion" as const, origin: "solicitud" as const, description: `Ítem ${i + 1}`, done: null, note: null }))
     const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY, items })])
     renderSheet(views(base).mine[0]!, base)
-    click(/Marcar ítems SÍ \/ NO/)
+    click(/Marcar ítems Sí \/ No/)
     expect(screen.getByText("Llegaste al máximo de 12 ítems en esta lista.")).toBeTruthy()
   })
 
@@ -183,7 +196,7 @@ describe("hoja de la OT", () => {
     const blocked = stored([workOrder({ status: "en_ejecucion", entry: ENTRY })])
     const first = renderSheet(views(blocked).mine[0]!, blocked)
     click("Registrar salida de taller")
-    expect(screen.getByText("Faltan 2 ítems por marcar con SÍ o NO")).toBeTruthy()
+    expect(screen.getByText("Faltan 2 ítems por marcar con Sí o No")).toBeTruthy()
     expect(screen.getByText("Registra al menos una correctiva o preventiva de esta OT")).toBeTruthy()
     click("Registrar salida y avisar")
     expect(await screen.findByText(/Todavía no puedes registrar la salida: faltan 2 ítems por marcar/)).toBeTruthy()
@@ -220,7 +233,7 @@ describe("hoja de la OT", () => {
     const rejected = { ...otOpItem(1, { action: "items", marks: [{ itemId: "it-1", done: "si", note: null }], added: [] }), status: "rejected" as const, lastError: "La OT ya no está en ejecución." }
     renderSheet(views(base, [rejected]).mine[0]!, base, vi.fn(), [rejected])
     expect(screen.getByText("Devuelta: Falta apretar la manguera")).toBeTruthy()
-    expect(screen.getByText("No se pudo enviar: Marcas de ítems")).toBeTruthy()
+    expect(screen.getByText("Rechazado: Marcas de ítems")).toBeTruthy()
     expect(screen.getByText("La OT ya no está en ejecución.")).toBeTruthy()
   })
 
@@ -229,7 +242,7 @@ describe("hoja de la OT", () => {
     renderSheet(views(base).mine[0]!, base)
     expect(screen.queryByRole("button", { name: "Registrar correctiva" })).toBeNull()
     expect(screen.queryByRole("button", { name: /Registrar salida/ })).toBeNull()
-    expect(screen.getByRole("button", { name: "Cerrar" })).toBeTruthy()
-    expect(screen.getByText("Salida taller")).toBeTruthy()
+    expect(screen.getAllByRole("button", { name: "Cerrar" }).length).toBeGreaterThan(0)
+    expect(screen.getByText("Salida de taller")).toBeTruthy()
   })
 })

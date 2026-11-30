@@ -151,7 +151,7 @@ describe("catálogo", () => {
     expect(after.status).toBe(200)
     const body = (await after.json()) as MantCatalog
     expect(body.version).not.toBe(first.body.version)
-    expect(body.myRecords).toEqual([expect.objectContaining({ id: created.id, folio: created.folio, kind: "C", equipmentCode: "KA-135", status: "vigente", review: "pendiente", unit: "km" })])
+    expect(body.myRecords).toEqual([expect.objectContaining({ id: created.id, folio: created.folio, kind: "C", equipmentCode: "KA-135", status: "vigente", review: "pendiente", unit: "km", workOrderId: null })])
     expect(body.equipment.find((equipment) => equipment.code === "KA-135")?.readings[0]).toMatchObject({ value: 12_000, source: created.folio })
   })
 

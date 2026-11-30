@@ -116,13 +116,13 @@ export async function limpiarNotasLote(): Promise<void> {
   })
 }
 
-export type Pestana = "Por revisar" | "En compra" | "En recepción" | "Cerradas"
+export type Pestana = "Por resolver" | "En compra" | "En recepción" | "Cerradas"
 export type ConteoPestanas = Record<Pestana, number>
-export const PESTANAS: readonly Pestana[] = ["Por revisar", "En compra", "En recepción", "Cerradas"]
+export const PESTANAS: readonly Pestana[] = ["Por resolver", "En compra", "En recepción", "Cerradas"]
 
 export const pestanas = (page: Page) => page.getByRole("navigation", { name: "Estado de las notas de pedido", exact: true })
 
-/** El contador que cada pestaña muestra junto a su nombre («Por revisar 3»). */
+/** El contador que cada pestaña muestra junto a su nombre («Por resolver 3»). */
 export async function leerPestanas(page: Page): Promise<ConteoPestanas> {
   const conteo = {} as ConteoPestanas
   for (const nombre of PESTANAS) {

@@ -5,6 +5,7 @@ import { cleanName, findByNameKey, isValidPlate, normalizeCode, normalizePlate }
 import { defaultMaintenanceUnit } from "@/lib/mantencion/equipment-unit"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { isUniqueViolation } from "@/lib/action-error"
+import { recordAudit } from "@/lib/audit"
 import { actorEquipmentScope, isWorksiteInScope } from "./access"
 import { ensureCatalogEntry } from "./catalogs"
 import { applyCreate } from "./equipment"
@@ -23,11 +24,16 @@ import type { MantWorksiteScope } from "./fleet"
 
 export const INCORPORATE_MAX_ROWS = 500
 
+/** Id provisional de una marca nueva mientras la fila se valida: no se escribe en la base hasta que la fila pasa. */
+const PENDING_BRAND_ID = "__marca-nueva__"
+
 export interface IncorporationCandidate {
   vehicleId: string
   code: string | null
   plate: string
   typeName: string
+  /** «Sin patente» en la flota: la patente es el mismo código, así que no se dice dos veces. */
+  noPlate: boolean
   /** La unidad con que nace si nadie elige otra: la de su tipo. */
   unit: MantUnit
   worksiteId: string
@@ -91,7 +97,7 @@ export async function listIncorporationCandidates(scope: MantWorksiteScope, cata
     if (!unit) continue
     const schedules = lists.schedules.filter((schedule) => schedule.unit === unit)
     candidates.push({
-      vehicleId: row.vehicleId, code: row.code, plate: row.plate, typeName: row.typeName, unit,
+      vehicleId: row.vehicleId, code: row.code, plate: row.plate, typeName: row.typeName, noPlate: plateIsCode(row.plate, row.code), unit,
       worksiteId: row.worksiteId, worksiteName: row.worksiteName, fleetBrand: row.brand?.trim() || null,
       model: row.model?.trim() || null, year: row.year,
       suggestedBrandId: row.brand ? findByNameKey(activeBrands, row.brand)?.id ?? null : null,
@@ -157,16 +163,26 @@ export async function incorporateFleetVehicles(actor: MantActor, rows: Incorpora
       if (!isWorksiteInScope(scope, identity.worksiteId)) { fail("Ese vehículo es de una faena que no administras."); continue }
       const blocker = blockerFor(identity)
       if (blocker) { fail(blocker); continue }
+      // Una marca nueva se valida como si existiera y se escribe sólo si la fila entera pasa (UI-EQ-10): antes quedaba
+      // en el catálogo aunque la fila fallara después, sin ningún equipo.
       let brandId = row.brandId
+      let newBrand: string | null = null
       if (row.newBrandName?.trim()) {
         const typedBrand = cleanName(row.newBrandName)
         if (typedBrand.length < 2 || typedBrand.length > 80) { fail("El nombre de la marca debe tener entre 2 y 80 caracteres."); continue }
         if (scope !== "all") { fail("Sólo la jefatura que ve todas las faenas puede crear marcas: elige una de la lista."); continue }
-        const brand = await ensureCatalogEntry(tx, "brands", row.newBrandName)
-        if (!catalogs.brands.some((item) => item.id === brand.id)) catalogs.brands.push({ id: brand.id, name: cleanName(row.newBrandName), isActive: true })
-        if (!catalogs.brands.find((item) => item.id === brand.id)?.isActive) { fail(`La marca «${cleanName(row.newBrandName)}» está desactivada. Actívala en Mantención › Catálogos.`); continue }
-        brandId = brand.id
+        const existing = findByNameKey(catalogs.brands, typedBrand)
+        if (existing) {
+          if (!existing.isActive) { fail(`La marca «${typedBrand}» está desactivada. Actívala en Mantención › Catálogos.`); continue }
+          brandId = existing.id
+        } else {
+          newBrand = typedBrand
+          brandId = PENDING_BRAND_ID
+        }
       }
+      const checkCatalogs: EquipmentCatalogs = newBrand
+        ? { ...catalogs, brands: [...catalogs.brands, { id: PENDING_BRAND_ID, name: newBrand, isActive: true }] }
+        : catalogs
       const detail = detailOf.get(row.vehicleId)
       const input: EquipmentInput = {
         code: identity.code ?? "",
@@ -183,10 +199,29 @@ export async function incorporateFleetVehicles(actor: MantActor, rows: Incorpora
         initialReadingDate: row.initialReadingDate,
         unit: row.unit,
       }
-      const resolved = await resolveEquipment(tx, input, { current: null, catalogs, keepWorksiteId: identity.worksiteId })
+      const resolved = await resolveEquipment(tx, input, { current: null, catalogs: checkCatalogs, keepWorksiteId: identity.worksiteId })
       if (!resolved.ok) { fail(...Object.values(resolved.fieldErrors)); continue }
       if (resolved.incorporate?.id !== row.vehicleId) { fail("El código o la patente chocan con otro vehículo de la flota: corrígelo en Vehículos."); continue }
-      await applyCreate(tx, actor, resolved.value, resolved.incorporate, "fleet")
+      let value = resolved.value
+      if (newBrand) {
+        // La fila pasó: ahora sí se crea la marca y el equipo nace con su id real.
+        const brand = await ensureCatalogEntry(tx, "brands", newBrand)
+        // Quien crea la marca queda en la bitácora, en la misma transacción que el equipo (como el alta de catálogos).
+        if (brand.created) {
+          await recordAudit({
+            userId: actor.userId,
+            userEmail: actor.email ?? undefined,
+            action: "create",
+            entityType: "mant_brand",
+            entityId: brand.id,
+            entityCode: newBrand,
+            newState: { catalog: "brands", name: newBrand, isActive: true },
+          }, tx)
+        }
+        if (!catalogs.brands.some((item) => item.id === brand.id)) catalogs.brands.push({ id: brand.id, name: newBrand, isActive: true })
+        value = { ...value, brand: { id: brand.id, name: newBrand } }
+      }
+      await applyCreate(tx, actor, value, resolved.incorporate, "fleet")
       Object.assign(identity, { hasProfile: true })
       incorporated++
       results.push({ vehicleId: row.vehicleId, ok: true, messages: [] })

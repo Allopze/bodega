@@ -1,6 +1,6 @@
 /**
  * Ficha de una nota de pedido: se prueba el cableado de la página (qué permiso decide el enlace a Bodega), no el
- * componente (eso lo cubre `parts-note-detail.test.tsx`). Mostrar el enlace no es autorización: Bodega valida igual.
+ * componente (eso lo cubren los `parts-note-detail-*.test.tsx`). Mostrar el enlace no es autorización: Bodega valida igual.
  */
 import type { ReactNode } from "react"
 import { isValidElement } from "react"
@@ -117,10 +117,10 @@ describe("/mantencion/notas-pedido/[id] · encabezado y modo lectura", () => {
     expect(findElement(await page(), PartsNoteDetailView)!.props.buyHref).toBeNull()
   })
 
-  it("una nota sin OT ni equipo titula con su código y dice «Sin OT» en la bajada", async () => {
+  it("una nota sin OT ni equipo titula con su código; la OT y la faena van en «Datos de la nota», no en la bajada", async () => {
     getNote.mockResolvedValue(noteDetail({ workOrderId: null, workOrderFolio: null, equipmentCode: "", equipmentPlate: "" }))
-    expect(await header()).toMatchObject({ title: "NP-2026-0001", description: "Sin OT · Biodiversa" })
+    expect(await header()).toMatchObject({ title: "NP-2026-0001" })
     getNote.mockResolvedValue(noteDetail())
-    expect(await header()).toMatchObject({ title: "NP-2026-0001 · KA-135", description: "OT-BIO-0001 · Biodiversa" })
+    expect(await header()).toMatchObject({ title: "NP-2026-0001 · KA-135" })
   })
 })

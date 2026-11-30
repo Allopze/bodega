@@ -50,14 +50,11 @@ export default async function ForbiddenPage({
               </Button>
             </>
           ) : (
-            <>
-              <Button asChild>
-                <Link href="/dashboard">Volver al panel</Link>
-              </Button>
-              <Button asChild variant="secondary">
-                <Link href="/solicitudes">Ver mis solicitudes</Link>
-              </Button>
-            </>
+            // Sólo «Volver al panel»: «Ver mis solicitudes» era una acción de Compras que no lleva a nada útil
+            // desde Mantención (UI-TRV-18).
+            <Button asChild>
+              <Link href="/dashboard">Volver al panel</Link>
+            </Button>
           )}
         </div>
       </div>

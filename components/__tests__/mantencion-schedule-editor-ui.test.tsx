@@ -19,8 +19,21 @@ const actions = vi.hoisted(() => ({
   clearIntervalReviewAction: vi.fn(async () => ({ ok: true, version: 7, data: {} })),
   setScheduleIntervalActiveAction: vi.fn(async () => ({ ok: true, version: 8, data: {} })),
   renameScheduleAction: vi.fn(async () => ({ ok: true, version: 9, message: "Nombre guardado.", data: {} })),
+  assignEquipmentChangesAction: vi.fn(async (_input: unknown) => ({ ok: true, message: "Asignación guardada.", data: { added: 0, moved: 0, removed: 0 } }) as { ok: boolean; message: string; data?: unknown }),
+  publishScheduleAction: vi.fn(async (_input: unknown) => ({ ok: true, version: 4, message: "Versión publicada.", data: {} })),
+  discardScheduleDraftAction: vi.fn(async (_input: unknown) => ({ ok: true, message: "Cambios descartados.", data: {} })),
 }))
 vi.mock("@/app/(app)/mantencion/pautas/[id]/actions", () => actions)
+const pautasActions = vi.hoisted(() => ({
+  deleteScheduleAction: vi.fn(async (_input: unknown) => ({ ok: true, message: "Pauta eliminada.", data: { released: 0 } }) as { ok: boolean; message: string; data?: unknown }),
+  exportSchedulesAction: vi.fn(),
+}))
+vi.mock("@/app/(app)/mantencion/pautas/actions", () => pautasActions)
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/mantencion/pautas/s1",
+  useSearchParams: () => new URLSearchParams(),
+}))
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: toastMock }))
 
@@ -28,10 +41,13 @@ const { ScheduleMatrix } = await import("@/components/mantencion/jefatura/pautas
 const { ScheduleBrandRules } = await import("@/components/mantencion/jefatura/pautas/schedule-brand-rules")
 const { ScheduleIntervalsCard } = await import("@/components/mantencion/jefatura/pautas/schedule-intervals-card")
 const { ScheduleNameCard } = await import("@/components/mantencion/jefatura/pautas/schedule-name-card")
-const { ScheduleDraftBar, draftChangeCount } = await import("@/components/mantencion/jefatura/pautas/schedule-draft-bar")
+const { ScheduleDraftBar, draftChangeCount, DRAFT_BAR_TOP } = await import("@/components/mantencion/jefatura/pautas/schedule-draft-bar")
+const { AssignEquipmentDialog } = await import("@/components/mantencion/jefatura/pautas/assign-equipment-dialog")
+const { ScheduleEditor } = await import("@/components/mantencion/jefatura/pautas/schedule-editor")
 const { ShellHeaderProvider } = await import("@/components/layout/header-context")
 
-import type { EditorGroup, EditorInterval } from "@/lib/services/mantencion/schedules"
+import type { EditorGroup, EditorInterval, ScheduleEditorModel } from "@/lib/services/mantencion/schedules"
+import type { AssignCandidate } from "@/lib/services/mantencion/schedule-assign"
 
 const INTERVALS: EditorInterval[] = [
   { id: "i1", value: 10000, needsReview: false },
@@ -67,7 +83,7 @@ describe("ScheduleMatrix: teclado", () => {
 
   it("la matriz entera es una sola parada de Tab, con los botones de sistema y «+ Agregar ítem» dentro", () => {
     renderMatrix()
-    const table = screen.getByRole("table", { name: /Actividades de la pauta por intervalo/ })
+    const table = screen.getByRole("table", { name: /Ítems de la pauta por intervalo/ })
     const buttons = gridButtons(table)
     // 3 ítems × (3 intervalos + «Quitar») + 2 de plegar sistema + 2 de «+ Agregar ítem».
     expect(buttons).toHaveLength(16)
@@ -89,7 +105,7 @@ describe("ScheduleMatrix: teclado", () => {
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" })
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" })
     expect(document.activeElement).toBe(addItem("Motor"))
-    const table = screen.getByRole("table", { name: /Actividades de la pauta por intervalo/ })
+    const table = screen.getByRole("table", { name: /Ítems de la pauta por intervalo/ })
     expect(tabStops(gridButtons(table))).toEqual([addItem("Motor")])
   })
 
@@ -110,7 +126,7 @@ describe("ScheduleMatrix: teclado", () => {
     expect(document.activeElement).toBe(cell("Escaneo electrónico", "10.000 km"))
 
     // La parada de Tab sigue al foco.
-    const table = screen.getByRole("table", { name: /Actividades de la pauta por intervalo/ })
+    const table = screen.getByRole("table", { name: /Ítems de la pauta por intervalo/ })
     expect(tabStops(gridButtons(table))).toEqual([cell("Escaneo electrónico", "10.000 km")])
   })
 
@@ -142,7 +158,7 @@ describe("ScheduleMatrix: teclado", () => {
     const last = cell("Pastillas", "10.000 km")
     last.focus()
     fireEvent.click(toggle("Frenos"))
-    const table = screen.getByRole("table", { name: /Actividades de la pauta por intervalo/ })
+    const table = screen.getByRole("table", { name: /Ítems de la pauta por intervalo/ })
     const stops = tabStops(gridButtons(table))
     expect(stops).toHaveLength(1)
     expect(table.contains(stops[0]!)).toBe(true)
@@ -170,7 +186,7 @@ describe("ScheduleBrandRules: teclado", () => {
 
   it("la tabla es una sola parada de Tab y las flechas mueven el foco", () => {
     renderRules()
-    const table = screen.getByRole("table", { name: /Reglas por marca de cada actividad/ })
+    const table = screen.getByRole("table", { name: /Reglas por marca de cada ítem/ })
     const buttons = within(table).getAllByRole("button")
     expect(buttons).toHaveLength(4)
     expect(tabStops(buttons)).toEqual([buttons[0]])
@@ -185,7 +201,7 @@ describe("ScheduleBrandRules: teclado", () => {
 
 describe("ScheduleIntervalsCard: quitar un intervalo", () => {
   const renderCard = (props: Partial<React.ComponentProps<typeof ScheduleIntervalsCard>> = {}) => render(
-    <ScheduleIntervalsCard scheduleId="s1" unit="km" intervals={INTERVALS} equipmentCount={70} {...props} />,
+    <ScheduleIntervalsCard scheduleId="s1" unit="km" intervals={INTERVALS} equipmentCount={70} version={3} {...props} />,
   )
 
   it("no se quita con un clic: pide confirmar y dice a cuántos equipos alcanza", async () => {
@@ -225,8 +241,15 @@ describe("ScheduleIntervalsCard: quitar un intervalo", () => {
     renderCard({ equipmentCount: 0 })
     fireEvent.click(screen.getByRole("button", { name: "Quitar el intervalo de 10.000 km" }))
     const dialog = await screen.findByRole("dialog")
-    expect(dialog.textContent).toContain("Ningún equipo usa esta pauta todavía, así que nadie deja de tener la mantención de 10.000 km.")
-    expect(dialog.textContent).toContain("Es el intervalo base: la app pasará a redondear la lectura a 20.000 km.")
+    expect(dialog.textContent).toContain("Ningún equipo usa esta pauta todavía, así que al publicar la versión 4 nadie dejará de tener la mantención de 10.000 km.")
+    expect(dialog.textContent).toContain("Es el intervalo base: al publicar, la app pasará a redondear la lectura a 20.000 km.")
+  })
+
+  it("con equipos asignados dice en qué versión dejan la mantención, no que ya la dejaron (UI-PAU-10)", async () => {
+    renderCard({ equipmentCount: 70, version: 3 })
+    fireEvent.click(screen.getByRole("button", { name: "Quitar el intervalo de 10.000 km" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("Cuando publiques la versión 4, 70 equipos asignados dejarán de tener la mantención de 10.000 km.")
   })
 
   it("el único intervalo no se puede quitar, y el motivo se ve (no sólo en un title)", () => {
@@ -269,5 +292,100 @@ describe("ScheduleDraftBar: cambios sin publicar", () => {
     expect(screen.getByText("Ítem quitado: «Frenos»")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Descartar cambios" }))
     expect(onDiscard).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("AssignEquipmentDialog: sólo lo cambiado y cerrar sin perder cambios (UI-PAU-6, UI-PAU-9)", () => {
+  const CANDIDATES: AssignCandidate[] = [
+    { vehicleId: "v1", code: "KA-1", plate: "BCDF-11", typeName: "Camión", brandName: "Scania", worksiteId: "w1", worksiteName: "Arauco", scheduleId: "s1", scheduleName: "Camiones" },
+    { vehicleId: "v2", code: "KA-2", plate: "BCDF-12", typeName: "Camión", brandName: "Scania", worksiteId: "w1", worksiteName: "Arauco", scheduleId: null, scheduleName: null },
+    { vehicleId: "v3", code: "KA-3", plate: "BCDF-13", typeName: "Tracto", brandName: "Volvo", worksiteId: "w2", worksiteName: "Teno", scheduleId: "s9", scheduleName: "Tractos" },
+  ]
+  const renderDialog = (onOpenChange = vi.fn()) => render(
+    <AssignEquipmentDialog open onOpenChange={onOpenChange} scheduleId="s1" scheduleName="Camiones" unit="km" candidates={CANDIDATES} />,
+  )
+  const check = (code: string) => fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(code) }))
+
+  beforeEach(() => {
+    actions.assignEquipmentChangesAction.mockResolvedValue({ ok: true, message: "Asignación guardada.", data: { added: 1, moved: 1, removed: 1 } })
+  })
+
+  it("guarda sólo lo que cambió: lo marcado con la pauta que mostró la lista, y lo desmarcado que la tenía", async () => {
+    renderDialog()
+    check("KA-2")
+    check("KA-3")
+    check("KA-1")
+    fireEvent.click(screen.getByRole("button", { name: "Guardar asignación" }))
+    await waitFor(() => expect(actions.assignEquipmentChangesAction).toHaveBeenCalledWith({
+      scheduleId: "s1",
+      added: [{ vehicleId: "v2", fromScheduleId: null }, { vehicleId: "v3", fromScheduleId: "s9" }],
+      removed: ["v1"],
+    }))
+    expect(actions.assignEquipmentChangesAction).toHaveBeenCalledTimes(1)
+  })
+
+  it("cerrar con cambios sin guardar pide confirmar: sólo «Descartar selección» cierra", async () => {
+    const onOpenChange = vi.fn()
+    renderDialog(onOpenChange)
+    check("KA-2")
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(await screen.findByText("¿Descartar la selección?")).toBeTruthy()
+    expect(screen.getByText("Se pierden 1 cambio sin guardar. La pauta queda como estaba.")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Descartar selección" }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("sin cambios, Cancelar cierra sin preguntar", () => {
+    const onOpenChange = vi.fn()
+    renderDialog(onOpenChange)
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(screen.queryByText("¿Descartar la selección?")).toBeNull()
+  })
+
+  it("si el servidor rechaza porque un equipo cambió de pauta, avisa y la ventana sigue abierta", async () => {
+    actions.assignEquipmentChangesAction.mockResolvedValueOnce({ ok: false, message: "KA-2 cambió de pauta mientras editabas." })
+    const onOpenChange = vi.fn()
+    renderDialog(onOpenChange)
+    check("KA-2")
+    fireEvent.click(screen.getByRole("button", { name: "Guardar asignación" }))
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("KA-2 cambió de pauta mientras editabas."))
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+})
+
+describe("ScheduleEditor: eliminar la pauta dice cuántos equipos suelta y que no se deshace (UI-PAU-4)", () => {
+  const MODEL: ScheduleEditorModel = {
+    id: "s1", name: "Camiones", unit: "km", version: 3, origin: null,
+    draft: { dirty: false, changes: [] }, intervals: INTERVALS, groups: GROUPS,
+    brandRules: { brands: [], rows: [] },
+    equipment: { total: 2, byWorksite: [{ worksiteId: "w1", worksiteName: "Arauco", count: 2 }] },
+    assignedEquipment: 4,
+  }
+
+  it("cuenta todos los equipos que la eliminación suelta, no sólo los activos de la faena, y lo dice", async () => {
+    render(<ShellHeaderProvider><ScheduleEditor model={MODEL} candidates={[]} canExport={false} /></ShellHeaderProvider>)
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar pauta" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("4 equipos quedarán sin pauta y no se les podrá registrar preventivas.")
+    expect(dialog.textContent).toContain("No se puede deshacer desde la plataforma: para recuperarla habría que crearla de nuevo y volver a asignar los equipos.")
+  })
+})
+
+describe("ScheduleDraftBar y matriz: el encabezado se pega debajo de la barra medida (UI-PAU-5)", () => {
+  it("la barra avisa su alto al montarse, para fijar la variable del editor", () => {
+    const onHeightChange = vi.fn()
+    render(<ScheduleDraftBar version={3} changes={["Ítem quitado: «Frenos»"]} pending={false} onDiscard={vi.fn()} onHeightChange={onHeightChange} />)
+    expect(onHeightChange).toHaveBeenCalledWith(expect.any(Number))
+  })
+
+  it("con cambios sin publicar, el encabezado de la matriz usa la altura medida y no un alto fijo", () => {
+    render(
+      <ShellHeaderProvider>
+        <ScheduleMatrix scheduleId="s1" unit="km" intervals={INTERVALS} groups={GROUPS} headerTop={DRAFT_BAR_TOP} />
+      </ShellHeaderProvider>,
+    )
+    expect(screen.getByRole("columnheader", { name: "Ítem" }).className).toContain("top-[var(--draft-bar-h)]")
   })
 })

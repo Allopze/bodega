@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { expectPageTitle, login } from "./helpers"
 import { CHECKS, NOT_DONE_ITEM, PERIOD, QA, cleanupLooker, leftovers, seedLooker } from "./mantencion-panel-looker-seed"
 import {
-  FLOW, accessIsOriginal, barOf, barsOf, chileDay, chipsOf, cleanupExtra, equipmentTable, extraLeftovers, filterBar, funnelOf, param, paramsOf,
-  planningTable, ready, row, seedExtra, tabUrl, watchProblems, withSql, workTable,
+  FLOW, accessIsOriginal, barsOf, chileDay, chipsOf, cleanupExtra, equipmentTable, extraLeftovers, filterBar, funnelOf, param, paramsOf,
+  planningTable, rankLinkOf, ready, row, seedExtra, tabUrl, watchProblems, withSql, workTable,
 } from "./mantencion-panel-looker-seed-extra"
 
 /**
@@ -100,7 +100,7 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
     // Canónica: la pestaña nueva, el período y la faena; la unidad por kilómetros no se escribe.
     expect(paramsOf(page)).toEqual({ pestana: "correctivo", ...PERIOD_PARAMS, faena: A })
     await expect(nav.getByRole("link", { name: "Correctivo", exact: true })).toHaveAttribute("aria-current", "page")
-    await expect(unit().getByRole("link", { name: "Por kilómetros", exact: true })).toHaveAttribute("aria-current", "page")
+    await expect(unit().getByRole("link", { name: "Kilómetros", exact: true })).toHaveAttribute("aria-current", "page")
     await ready(page)
     await expect(row(workTable(page), QA.otA1)).toBeVisible()
     await expect(row(workTable(page), QA.otM1)).toHaveCount(0)
@@ -108,10 +108,10 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
 
   /* ── 2. «Por horas» ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
   await test.step("2. «Por horas» cambia de unidad y de trabajos", async () => {
-    await unit().getByRole("link", { name: "Por horas", exact: true }).click()
+    await unit().getByRole("link", { name: "Horas", exact: true }).click()
     await expect.poll(() => param(page, "unidad")).toBe("h")
     expect(paramsOf(page)).toEqual({ pestana: "correctivo", unidad: "h", ...PERIOD_PARAMS, faena: A })
-    await expect(unit().getByRole("link", { name: "Por horas", exact: true })).toHaveAttribute("aria-current", "page")
+    await expect(unit().getByRole("link", { name: "Horas", exact: true })).toHaveAttribute("aria-current", "page")
     await expect(workTable(page).getByRole("columnheader", { name: "Horómetro" })).toBeVisible()
     await expect(row(workTable(page), QA.otM1)).toBeVisible()
     await expect(row(workTable(page), FLOW.workRef)).toBeVisible()
@@ -123,21 +123,22 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
   /* ── 3. Un conductor: chip y tabla; el segundo clic lo quita ─────────────────────────────────────────────────────────────── */
   await test.step("3. filtrar por un conductor y quitarlo con un segundo clic", async () => {
     const drivers = barsOf(page, "Horas trabajadas por conductor")
-    const bar = barOf(drivers, QA.driverM.name)
+    // Un ranking que filtra: el rótulo de cada conductor es un enlace y el elegido lleva `aria-current` (UI-PAN-42).
+    const bar = rankLinkOf(drivers, QA.driverM.name)
     await bar.click()
     await expect.poll(() => param(page, "x_conductor")).toBe(QA.driverM.name)
     await expect(chip("Conductor")).toContainText(QA.driverM.name)
-    await expect(bar).toHaveAttribute("aria-pressed", "true")
+    await expect(bar).toHaveAttribute("aria-current", "true")
     await expect(row(workTable(page), QA.otM1)).toBeVisible()
     await expect(row(workTable(page), FLOW.workRef)).toHaveCount(0)
     await expect(page.getByText("1 trabajo", { exact: true })).toBeVisible()
     // El gráfico no se filtra a sí mismo: el otro conductor sigue a la vista, atenuado.
-    await expect(barOf(drivers, FLOW.driver)).toBeVisible()
+    await expect(rankLinkOf(drivers, FLOW.driver)).toBeVisible()
 
     await bar.click()
     await expect.poll(() => param(page, "x_conductor")).toBeNull()
     await expect(chip("Conductor")).toHaveCount(0)
-    await expect(bar).toHaveAttribute("aria-pressed", "false")
+    await expect(bar).not.toHaveAttribute("aria-current", /./)
     await expect(row(workTable(page), FLOW.workRef)).toBeVisible()
     await expect(page.getByText("2 trabajos", { exact: true })).toBeVisible()
   })
@@ -181,7 +182,7 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
   /* ── 6. La patente abre el historial filtrado; «atrás» vuelve con los filtros ───────────────────────────────────────────── */
   await test.step("6. la patente abre el historial del equipo y «atrás» vuelve al panel con sus filtros", async () => {
     const panelUrl = page.url()
-    await row(planningTable(page, "h"), FLOW.late.plate).getByRole("link", { name: FLOW.late.plate, exact: true }).click()
+    await row(planningTable(page, "h"), FLOW.late.plate).getByRole("link", { name: new RegExp(FLOW.late.code) }).click()
     await expect(page).toHaveURL(new RegExp(`/mantencion/registros/historicos\\?.*equipo=${FLOW.late.id}`))
     await expectPageTitle(page, "Historial de mantenciones")
 
@@ -202,8 +203,8 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
     await ready(page)
     const preventiveUrl = page.url()
 
-    await equipmentTable(page).getByRole("link", { name: QA.m1.plate, exact: true }).click()
-    const sheet = page.getByRole("dialog", { name: QA.m1.plate })
+    await equipmentTable(page).getByRole("link", { name: new RegExp(QA.m1.code) }).click()
+    const sheet = page.getByRole("dialog", { name: QA.m1.code })
     await expect(sheet).toBeVisible()
     await expect.poll(() => param(page, "ficha")).toBe(QA.m1.id)
     expect(param(page, "pauta")).toBeNull()
@@ -249,7 +250,7 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
   /* ── 8. Recarga con ficha y pauta en la URL; Escape cierra ──────────────────────────────────────────────────────────────── */
   await test.step("8. recargar con ficha y pauta; Escape cierra", async () => {
     await page.goto(`${page.url()}&ficha=${QA.m1.id}&pauta=h:${M1_OCT}`)
-    const sheet = page.getByRole("dialog", { name: QA.m1.plate })
+    const sheet = page.getByRole("dialog", { name: QA.m1.code })
     await expect(sheet).toBeVisible()
     await expect(sheet.getByRole("tab", { selected: true })).toContainText("600 H")
     await page.reload()
@@ -268,16 +269,16 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
 
   /* ── 9. Teclado completo ────────────────────────────────────────────────────────────────────────────────────────────────── */
   await test.step("9a. teclado: el embudo de un equipo (Enter fija, Espacio quita)", async () => {
-    const funnel = funnelOf(equipmentTable(page), `Filtrar el panel por ${QA.m1.plate}`)
+    const funnel = funnelOf(equipmentTable(page), `Filtrar el panel por ${QA.m1.code}`)
     await tabFrom(page, page.getByRole("heading", { name: "Cumplimiento por equipo", exact: true }), funnel)
     await pressTwice(page, funnel, "x_equipo", QA.m1.id)
   })
 
   await test.step("9b. teclado: la ficha se abre con Enter y las pestañas de pautas con las flechas, Inicio y Fin", async () => {
-    const link = equipmentTable(page).getByRole("link", { name: QA.m1.plate, exact: true })
+    const link = equipmentTable(page).getByRole("link", { name: new RegExp(QA.m1.code) })
     await tabFrom(page, page.getByRole("heading", { name: "Cumplimiento por equipo", exact: true }), link)
     await page.keyboard.press("Enter")
-    const sheet = page.getByRole("dialog", { name: QA.m1.plate })
+    const sheet = page.getByRole("dialog", { name: QA.m1.code })
     await expect(sheet).toBeVisible()
     await expect.poll(() => param(page, "ficha")).toBe(QA.m1.id)
 
@@ -327,7 +328,7 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
     await expect(in90).toBeFocused()
     await pressTwice(page, in90, "fecha_hasta", chileDay(90))
 
-    const funnel = funnelOf(planningTable(page, "h"), `Filtrar el panel por ${FLOW.late.plate}`)
+    const funnel = funnelOf(planningTable(page, "h"), `Filtrar el panel por ${FLOW.late.code}`)
     await tabFrom(page, page.getByRole("heading", { name: "Detalle por equipo", exact: true }), funnel)
     await pressTwice(page, funnel, "x_equipo", FLOW.late.id)
   })

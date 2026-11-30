@@ -20,10 +20,11 @@ export const TAB_QUESTION: Record<Exclude<LookerTab, "hoy">, string> = {
 }
 
 /**
- * Pestañas del Panel. Cada una es un enlace que lleva `pestana` y conserva la unidad, el período y la faena de la
- * URL actual (`unidad`, `desde`, `hasta`, `faena`): quien eligió «por horas, enero a octubre» en una faena no los
- * pierde al cambiar de pestaña. Los filtros propios de la pestaña que se deja (equipo, frecuencia, `x_*`, página,
- * estado, fechas y ficha) se reinician. Los valores viejos de la URL (`camiones`, `maquinas`) los redirige la página.
+ * Pestañas del Panel. Cada una es un enlace que lleva `pestana` y conserva la unidad, el período, la faena y el equipo de
+ * la URL actual (`unidad`, `desde`, `hasta`, `faena`, `equipo`): quien eligió «por horas, enero a octubre» en una faena no
+ * los pierde al cambiar de pestaña, y el equipo tampoco (UI-PAN-12). Los filtros propios de la pestaña que se deja
+ * (frecuencia, `x_*`, página, estado, fechas y ficha) se reinician. Los valores viejos de la URL (`camiones`, `maquinas`)
+ * los redirige la página.
  * No es un control de formulario.
  */
 export function PanelTabs({ active, params }: { active: LookerTab; /** Los parámetros de la URL actual, tal como los entrega la página. */ params: Record<string, string | string[] | undefined> }) {

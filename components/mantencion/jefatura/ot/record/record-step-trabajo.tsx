@@ -46,9 +46,31 @@ interface StockAids {
   onAdd: (workTypeId: string, part: WorkOrderAvailablePart) => void
 }
 
+/**
+ * Una clave por línea de repuesto que sobrevive a quitar otra (UI-OT-23): con la posición como clave, al quitar la línea 2 de 5
+ * React reutiliza el campo de la línea 3 y el foco se pierde. Vive sólo en la pantalla; el borrador no cambia de forma.
+ */
+function usePartKeys(count: number) {
+  const [state, setState] = React.useState(() => ({ ids: Array.from({ length: count }, (_, index) => index), next: count }))
+  let current = state
+  // Una línea que llegó desde fuera (un repuesto de bodega) o un trabajo recuperado cambia el largo: se ajustan las claves.
+  if (state.ids.length !== count) {
+    const ids = state.ids.slice(0, count)
+    let next = state.next
+    while (ids.length < count) ids.push(next++)
+    current = { ids, next }
+    setState(current)
+  }
+  return {
+    keyAt: (index: number) => current.ids[index] ?? index,
+    drop: (index: number) => setState((previous) => ({ ids: previous.ids.filter((_, position) => position !== index), next: previous.next })),
+  }
+}
+
 function JobCard({ job, name, error, dispatch, stock }: { job: FlowJob; name: string; error: string | undefined; dispatch: React.Dispatch<FlowAction>; stock: StockAids }) {
   const id = job.workTypeId
   const left = leftByAllocation(stock.available, stock.jobs)
+  const partKeys = usePartKeys(job.parts.length)
   return (
     <div role="group" aria-label={`Trabajo ${name}`} className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] p-3">
       <div className="flex items-center justify-between gap-2">
@@ -75,7 +97,7 @@ function JobCard({ job, name, error, dispatch, stock }: { job: FlowJob; name: st
             const reserved = isStockPart(part) ? stock.available.find((candidate) => candidate.allocationId === part.allocationId) : undefined
             const max = reserved ? stockLineMax(stock.jobs, reserved, part) : null
             return (
-              <div key={index} className="grid grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-2">
+              <div key={partKeys.keyAt(index)} className="grid grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-2">
                 <Input aria-label={`Cantidad del repuesto ${index + 1} de ${name}`} inputMode="decimal" value={part.quantity}
                   onChange={(event) => dispatch({
                     type: "jobPart", workTypeId: id, index, field: "quantity",
@@ -84,7 +106,7 @@ function JobCard({ job, name, error, dispatch, stock }: { job: FlowJob; name: st
                 <Input aria-label={`Repuesto ${index + 1} de ${name}`} value={part.description} placeholder="Ej: Filtro de aceite" maxLength={300} readOnly={!!reserved}
                   onChange={(event) => dispatch({ type: "jobPart", workTypeId: id, index, field: "description", text: event.target.value })} />
                 <Button type="button" size="sm" variant="ghost" aria-label={`Quitar repuesto ${index + 1} de ${name}`}
-                  onClick={() => dispatch({ type: "jobPartRemove", workTypeId: id, index })}><X className="h-4 w-4" aria-hidden /></Button>
+                  onClick={() => { partKeys.drop(index); dispatch({ type: "jobPartRemove", workTypeId: id, index }) }}><X className="h-4 w-4" aria-hidden /></Button>
                 {reserved && max !== null && (
                   <p className="col-span-3 -mt-1 text-xs text-[var(--color-text-muted)]">De la bodega, reservado para esta OT · hasta {formatQty(max)}</p>
                 )}
@@ -139,7 +161,7 @@ export function RecordStepTrabajo({ draft, dispatch, row, catalogs, folio, avail
       <RecordEquipment row={row} />
 
       <section aria-labelledby="ot-rec-jobs" className="flex flex-col gap-3">
-        <h3 id="ot-rec-jobs" className="text-sm font-semibold">Trabajos realizados <span className="font-normal text-[var(--color-text-muted)]">· uno por tipo de trabajo</span></h3>
+        <h3 id="ot-rec-jobs" className="text-sm font-semibold">Trabajos realizados <span className="ml-0.5 text-[var(--color-danger)]" aria-hidden>*</span> <span className="font-normal text-[var(--color-text-muted)]">· uno por tipo de trabajo</span></h3>
         {draft.jobs.map((job) => (
           <JobCard key={job.workTypeId} job={job} name={nameOf(job.workTypeId)} error={errors[`job:${job.workTypeId}`]} dispatch={dispatch} stock={stock} />
         ))}
@@ -184,7 +206,7 @@ export function RecordStepTrabajo({ draft, dispatch, row, catalogs, folio, avail
       </div>
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-semibold">Cambio de aceite <span className="font-normal text-[var(--color-text-muted)]">· puedes marcar varios</span></legend>
+        <legend className="mb-1 text-sm font-semibold">Cambio de aceite <span className="ml-0.5 text-[var(--color-danger)]" aria-hidden>*</span> <span className="font-normal text-[var(--color-text-muted)]">· puedes marcar varios</span></legend>
         {catalogs.oils.map((oil) => (
           <Checkbox key={oil.id} label={oil.name} checked={draft.oilIds.includes(oil.id)} onChange={() => dispatch({ type: "toggleId", field: "oilIds", id: oil.id })} />
         ))}
@@ -198,7 +220,7 @@ export function RecordStepTrabajo({ draft, dispatch, row, catalogs, folio, avail
       </Field>
 
       <div className="flex flex-col gap-2">
-        <Field label="Conductores de las últimas 24 h" htmlFor="ot-rec-drivers" helper="Todos los que usaron el equipo." error={errors.drivers}>
+        <Field label="Conductores de las últimas 24 h" htmlFor="ot-rec-drivers" required helper="Todos los que usaron el equipo." error={errors.drivers}>
           <Combobox id="ot-rec-drivers" options={driverOptions} value="" placeholder="Busca por apellido"
             onChange={(value) => { if (value) dispatch({ type: "toggleId", field: "driverIds", id: value }) }} />
         </Field>

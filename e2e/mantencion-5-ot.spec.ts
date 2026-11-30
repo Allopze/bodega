@@ -128,7 +128,7 @@ test.describe("Orden de trabajo (OT)", () => {
   async function registrarCorrectivaDesdeOt(descripcion: string) {
     await app.getByRole("dialog").getByRole("button", { name: "Registrar correctiva", exact: true }).click()
     // El equipo es el de la OT: el flujo entra directo a la lectura.
-    await expect(app.getByText("PASO 2/5")).toBeVisible()
+    await expect(app.getByText("Paso 2 de 5")).toBeVisible()
     await expect(app.getByRole("button", { name: /^Cambiar equipo/ })).toHaveCount(0)
     // Si el equipo ya tiene lecturas, la app dice cuál fue la última; si no, manda la que dejó el ingreso.
     await expect(app.getByText(/Última lectura registrada: [\d.]+|No hay lecturas anteriores de este equipo\./)).toBeVisible()
@@ -152,7 +152,7 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(app.getByText("Nº de OT en papel")).toHaveCount(0)
     await app.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
 
-    await expect(app.getByText("PASO 4/5")).toBeVisible()
+    await expect(app.getByText("Paso 4 de 5")).toBeVisible()
     await app.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(app, `${equipo.code} OT`))
     await expect(app.getByRole("img", { name: "Foto 1 del trabajo" })).toBeVisible()
     await app.getByRole("button", { name: "Revisar registro", exact: true }).click()
@@ -308,9 +308,9 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(hoja.getByRole("button", { name: "Registrar ingreso a taller", exact: true })).toHaveCount(0)
 
     // Marca los ítems: el de reparación SÍ, el de mantención NO (con motivo).
-    await hoja.getByRole("button", { name: /^Marcar ítems SÍ \/ NO/ }).click()
-    await hoja.getByRole("group", { name: ITEM_ANEXO }).getByRole("button", { name: "SÍ", exact: true }).click()
-    await hoja.getByRole("group", { name: ITEM_MANTENCION }).getByRole("button", { name: "NO", exact: true }).click()
+    await hoja.getByRole("button", { name: /^Marcar ítems Sí \/ No/ }).click()
+    await hoja.getByRole("group", { name: ITEM_ANEXO }).getByRole("button", { name: "Sí", exact: true }).click()
+    await hoja.getByRole("group", { name: ITEM_MANTENCION }).getByRole("button", { name: "No", exact: true }).click()
     await hoja.getByLabel(new RegExp(`Motivo de «${ITEM_MANTENCION}»`)).fill("QA_ Faltó el filtro")
     await hoja.getByRole("button", { name: "Guardar marcas", exact: true }).click()
     await expect(hoja.getByText("todos marcados")).toBeVisible({ timeout: 30_000 })
@@ -330,7 +330,7 @@ test.describe("Orden de trabajo (OT)", () => {
     await app.getByRole("dialog").getByRole("button", { name: "Cerrar", exact: true }).click()
     const tarjeta = app.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(folio) })
     await expect(tarjeta.getByText("Por recibir")).toBeVisible({ timeout: 30_000 })
-    await expect(tarjeta.getByText("Sin enviar")).toHaveCount(0)
+    await expect(tarjeta.getByText("Por enviar", { exact: true })).toHaveCount(0)
     expect((await estadoOt(folio))?.linked).toBe(1)
     expect(erroresApp).toEqual([])
   })
@@ -348,7 +348,9 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(dialogo(page)).toHaveCount(0)
     await expectEstadoEnFicha(page, "Por conformidad")
 
-    await page.getByRole("button", { name: "Rechazar", exact: true }).click()
+    // «Rechazar» va en «Más acciones» (UI-TRV-16): se elige desde el menú.
+    await page.getByRole("button", { name: /^Más acciones/ }).click()
+    await page.getByRole("menuitem", { name: "Rechazar", exact: true }).click()
     // Sin motivo no se puede rechazar.
     await expect(dialogo(page).getByRole("button", { name: "Rechazar", exact: true })).toBeDisabled()
     await dialogo(page).getByLabel("¿Qué hay que corregir?").fill(MOTIVO_RECHAZO)
@@ -434,9 +436,15 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(dialogo(page)).toHaveCount(0)
     await expectEstadoEnFicha(page, "Cerrada")
     expect((await estadoOt(folio))?.status).toBe("cerrada")
-    // Cerrada: ya no hay acciones de flujo (sólo el PDF).
-    for (const accion of ["Recibir equipo", "Rechazar", "Dar conformidad", "Registrar salida"]) {
+    // Cerrada: ya no hay acciones de flujo (sólo el PDF). Tampoco «Rechazar» en «Más acciones», si hay menú.
+    for (const accion of ["Recibir equipo", "Dar conformidad", "Registrar salida"]) {
       await expect(page.getByRole("button", { name: accion, exact: true })).toHaveCount(0)
+    }
+    const menuCerrada = page.getByRole("button", { name: /^Más acciones/ })
+    if (await menuCerrada.count()) {
+      await menuCerrada.click()
+      await expect(page.getByRole("menuitem", { name: "Rechazar", exact: true })).toHaveCount(0)
+      await page.keyboard.press("Escape")
     }
 
     const historial = page.getByRole("list", { name: "Movimientos de la orden de trabajo" })
@@ -453,7 +461,8 @@ test.describe("Orden de trabajo (OT)", () => {
 
     // PDF: «Descargar PDF» está a la vista (ya no en «Más acciones») y descarga un PDF de verdad.
     const descarga = page.waitForEvent("download", { timeout: 90_000 })
-    await page.getByRole("link", { name: "Descargar PDF" }).click()
+    // UI-IMP-1: «Descargar PDF» es un botón que pide el archivo y muestra «Generando…» (ya no es un enlace).
+    await page.getByRole("button", { name: "Descargar PDF" }).click()
     const archivo = await descarga
     expect(archivo.suggestedFilename()).toMatch(/\.pdf$/i)
     const respuesta = await page.request.get(`/api/mantencion/ot/${otId}/pdf`)

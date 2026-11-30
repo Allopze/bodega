@@ -165,7 +165,7 @@ describe("unidad por equipo: flota, registros y pautas", () => {
   })
 
   it("(d) la pauta en horas ofrece al camión en horas y no al de km del mismo tipo", async () => {
-    const hours = await listAssignCandidates(IDS.schH)
+    const hours = await listAssignCandidates(IDS.schH, "all")
     expect(hours?.schedule.unit).toBe("h")
     const hourIds = hours?.candidates.map((candidate) => candidate.vehicleId) ?? []
     expect(hourIds).toContain(HOURS_TRUCK)
@@ -173,7 +173,7 @@ describe("unidad por equipo: flota, registros y pautas", () => {
     expect(hourIds).not.toContain(IDS.truckCho)
     expect(hourIds).not.toContain(IDS.truckBio)
 
-    const km = await listAssignCandidates(IDS.schKm)
+    const km = await listAssignCandidates(IDS.schKm, "all")
     const kmIds = km?.candidates.map((candidate) => candidate.vehicleId) ?? []
     expect(kmIds).toContain(IDS.truckCho)
     expect(kmIds).not.toContain(HOURS_TRUCK)

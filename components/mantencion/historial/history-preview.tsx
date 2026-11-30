@@ -7,9 +7,10 @@ import {
 } from "@/components/ui/sheet"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { SPECIALTY_LABELS, type Specialty } from "@/lib/mantencion/action-type"
 import { formatHours } from "@/lib/mantencion/format"
-import { HISTORY_SOURCE_LABELS } from "@/lib/mantencion/history-view"
+import { HISTORY_SOURCE_LABELS, historyReadingText } from "@/lib/mantencion/history-view"
 import type { MaintenanceHistoryRow } from "@/lib/services/mantencion/maintenance-work"
 import { formatDate } from "@/lib/utils"
 import { ActionTypeBadge } from "./action-type-badge"
@@ -31,12 +32,14 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
  * la fila (`detail`), así que abrirla no consulta nada. «Ver el trabajo» lleva a la fuente del trabajo
  * (respuesta del formulario, orden de trabajo o registro firmado).
  */
-export function HistoryPreviewButton({ row, children, className, visibleText }: {
+export function HistoryPreviewButton({ row, children, className, visibleText, detailHref }: {
   row: MaintenanceHistoryRow
   children: React.ReactNode
   className?: string
   /** El texto que el botón muestra: el nombre accesible lo contiene (WCAG 2.5.3, control por voz). */
   visibleText?: string
+  /** A dónde lleva «Ver el trabajo»: la ficha de origen, con la lista de la que se viene (`?lista=`). */
+  detailHref?: string
 }) {
   const [open, setOpen] = React.useState(false)
   const { detail } = row
@@ -57,7 +60,11 @@ export function HistoryPreviewButton({ row, children, className, visibleText }: 
         <SheetContent className="sm:max-w-lg">
           <SheetHeader>
             <div className="min-w-0">
-              <SheetTitle>{row.equipmentLabel}</SheetTitle>
+              <SheetTitle>
+                {row.vehicleId && (row.vehicleCode || row.vehiclePlate)
+                  ? <VehicleIdentity code={row.vehicleCode} plate={row.vehiclePlate} type={row.vehicleType} />
+                  : row.equipmentLabel}
+              </SheetTitle>
               <SheetDescription>
                 {when} · {HISTORY_SOURCE_LABELS[row.source]}{row.reference ? ` ${row.reference}` : ""}
               </SheetDescription>
@@ -79,7 +86,7 @@ export function HistoryPreviewButton({ row, children, className, visibleText }: 
 
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
               <Fact label="Faena">{row.worksiteName ?? "Sin faena"}</Fact>
-              <Fact label="Lectura del equipo">{detail.reading ?? DASH}</Fact>
+              <Fact label="Lectura del equipo">{historyReadingText(detail) ?? DASH}</Fact>
               <Fact label="Ingreso a taller">{detail.entryDate ? formatDate(detail.entryDate) : DASH}</Fact>
               <Fact label="Salida de taller">{detail.exitDate ? formatDate(detail.exitDate) : DASH}</Fact>
               <Fact label="Días en taller">{workshopText(row)}</Fact>
@@ -96,7 +103,7 @@ export function HistoryPreviewButton({ row, children, className, visibleText }: 
           </SheetBody>
           <SheetFooter>
             <Button asChild>
-              <Link href={detail.href}>Ver el trabajo</Link>
+              <Link href={detailHref ?? detail.href}>Ver el trabajo</Link>
             </Button>
           </SheetFooter>
         </SheetContent>

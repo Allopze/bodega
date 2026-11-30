@@ -1,17 +1,23 @@
 "use client"
 
 import * as React from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import Link from "next/link"
+import { usePathname, useSearchParams } from "next/navigation"
+import { Button } from "@/components/ui/button"
 import { FilterToolbar } from "@/components/ui/filter-toolbar"
 import { PeriodControl } from "@/components/ui/period-control"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { DEFAULT_RANGE_LABEL, defaultIndicatorRange } from "@/lib/indicators/period"
+import { UNIT_OPTIONS } from "@/lib/mantencion/format"
 import { frequencyLabel } from "@/lib/services/mantencion/looker/filters"
 import { clearFiltersHref, removeChipHref, unitHref } from "@/lib/services/mantencion/looker/filter-hrefs"
+import { worksiteLabel } from "@/lib/services/mantencion/looker/filter-chips"
 import type {
   FilterChip, LookerFilters, LookerOptions, ResolvedCrossFilters,
 } from "@/lib/services/mantencion/looker/types"
+import { cn } from "@/lib/utils"
 import { MultiSelectPopover, type MultiOption } from "./multi-select-popover"
+import { useLookerNavigation } from "./use-cross-filter"
 
 function unique(values: Array<string | null | undefined>): string[] {
   return [...new Set(values.filter((value): value is string => !!value))]
@@ -38,11 +44,26 @@ function keepPeriod(href: string, current: URLSearchParams): string {
 }
 
 /**
- * Barra de filtros de las pestañas Looker: la unidad de control (km u horas, un enlace que suelta lo que nombra un
- * equipo de la otra unidad), el rango (salvo en Planificación, que no tiene período y trae su filtro por fechas en
- * `children`), faena múltiple, equipo con búsqueda y frecuencia. Los controles reflejan lo que fijó un clic (el equipo deriva su faena y su
- * frecuencia), pero el clic sigue viviendo en su propio parámetro `x_*`: cambiarlo a mano
- * limpia el filtro cruzado de esa dimensión para que no se contradigan.
+ * Filtros de «Más filtros de planificación» que están activos: la frecuencia, la fecha de referencia cuando no es la
+ * próxima y el rango. Un atajo también fija el rango y se cuenta, porque la hoja lo muestra.
+ */
+function planningMoreCount(filters: LookerFilters): number {
+  return (filters.frequencies.length > 0 ? 1 : 0)
+    + (filters.dateField === "ultima" ? 1 : 0)
+    + (filters.dateFrom || filters.dateTo ? 1 : 0)
+}
+
+/**
+ * Barra de filtros de las cuatro pestañas del Panel (UI-PAN-12): «Hoy» y Planificación, Correctivo y Preventivo usan
+ * esta misma barra. La unidad de control (km u horas, un enlace que suelta lo que nombra un equipo de la otra unidad),
+ * el rango (salvo en Planificación, que no tiene período), faena múltiple, equipo con búsqueda y frecuencia.
+ *
+ * «Hoy» no tiene unidad ni frecuencia, y lee una sola faena y un solo equipo: el primero de la lista (el Panel avisa).
+ * En Planificación, la fecha de referencia, el rango y la frecuencia van en «Más filtros de planificación» (UI-PAN-10);
+ * los atajos «Próximos N días» (`children`) quedan a la vista.
+ *
+ * Los controles reflejan lo que fijó un clic (el equipo deriva su faena y su frecuencia), pero el clic sigue viviendo en
+ * su propio parámetro `x_*`: cambiarlo a mano limpia el filtro cruzado de esa dimensión para que no se contradigan.
  */
 export function LookerFilterBar({
   filters,
@@ -50,20 +71,29 @@ export function LookerFilterBar({
   cross,
   chips,
   children,
+  overflow,
+  worksiteAllLabel = "Todas",
 }: {
   filters: LookerFilters
   options: LookerOptions
   cross: ResolvedCrossFilters
   chips: FilterChip[]
-  /** Controles propios de la pestaña (el filtro por fechas de Planificación), después del período. */
+  /** Controles propios de la pestaña a la vista, después del período (los atajos de Planificación). */
   children?: React.ReactNode
+  /** Controles propios que van en «Más filtros de planificación» (la fecha de referencia y el rango). Sólo Planificación. */
+  overflow?: React.ReactNode
+  /** Rótulo de la faena cuando no hay ninguna elegida. «Hoy» lo da según el alcance («Todas tus faenas»). */
+  worksiteAllLabel?: string
 }) {
-  const router = useRouter()
+  const { navigate } = useLookerNavigation()
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const [pending, startTransition] = React.useTransition()
   const [ready, setReady] = React.useState(false)
   React.useEffect(() => setReady(true), [])
+
+  const isHoy = filters.tab === "hoy"
+  const planning = filters.tab === "planificacion"
+  const showPeriod = hasPeriod(filters.tab)
 
   const worksiteValues = unique([
     ...filters.worksiteIds,
@@ -78,7 +108,7 @@ export function LookerFilterBar({
     cross.equipment?.frequency ? String(cross.equipment.frequency) : undefined,
   ])
 
-  const worksiteOptions: MultiOption[] = options.worksites.map((site) => ({ value: site.id, label: site.name }))
+  const worksiteOptions: MultiOption[] = options.worksites.map((site) => ({ value: site.id, label: worksiteLabel(site) }))
   const equipmentOptions: MultiOption[] = options.equipment.map((equipment) => ({
     value: equipment.id,
     label: equipment.label,
@@ -89,10 +119,6 @@ export function LookerFilterBar({
     label: frequencyLabel(frequency.value, frequency.unit),
     hint: frequency.unit,
   }))
-
-  function navigate(href: string) {
-    startTransition(() => router.replace(href, { scroll: false }))
-  }
 
   function setMulti(param: "faena" | "equipo" | "frecuencia", values: string[]) {
     const params = new URLSearchParams(Array.from(searchParams.entries()))
@@ -106,15 +132,24 @@ export function LookerFilterBar({
     navigate(query ? `${pathname}?${query}` : pathname)
   }
 
-  const showPeriod = hasPeriod(filters.tab)
   const clear = () => {
     const href = clearFiltersHref(pathname, filters.tab, filters.unit)
     // Sin el control a la vista, borrar filtros no puede llevarse el período que se eligió en otra pestaña.
     navigate(showPeriod ? href : keepPeriod(href, new URLSearchParams(Array.from(searchParams.entries()))))
   }
 
+  const frequencyControl = (
+    <MultiSelectPopover
+      label="Frecuencia"
+      options={frequencyOptions}
+      values={frequencyValues}
+      onChange={(values) => setMulti("frecuencia", values)}
+      emptyLabel="Todas"
+    />
+  )
+
   return (
-    <div data-looker-filter-bar="" data-looker-filter-ready={ready ? "" : undefined} aria-busy={pending || undefined}>
+    <div data-looker-filter-bar="" data-looker-filter-ready={ready ? "" : undefined}>
       <FilterToolbar
         activeChips={chips}
         onRemoveChip={(key) => {
@@ -125,18 +160,24 @@ export function LookerFilterBar({
         onClearAll={clear}
         hasActiveFilters={chips.length > 0}
         clearLabel="Borrar filtros"
+        overflowTitle={planning ? "Más filtros de planificación" : undefined}
+        overflowDescription={planning ? "Fecha de referencia, rango y frecuencia. Los atajos «Próximos N días» siguen en la barra." : undefined}
+        activeCount={planning ? planningMoreCount(filters) : undefined}
+        overflowFilters={planning ? (<>{overflow}{frequencyControl}</>) : undefined}
       >
-        <SegmentedControl
-          variant="segmented"
-          eyebrow="Unidad de control"
-          ariaLabel="Unidad de control"
-          items={([["km", "Por kilómetros"], ["h", "Por horas"]] as const).map(([unit, label]) => ({
-            key: unit,
-            label,
-            active: filters.unit === unit,
-            href: unitHref(pathname, new URLSearchParams(Array.from(searchParams.entries())), unit),
-          }))}
-        />
+        {!isHoy && (
+          <SegmentedControl
+            variant="segmented"
+            eyebrow="Unidad de control"
+            ariaLabel="Unidad de control"
+            items={UNIT_OPTIONS.map(({ value: unit, label }) => ({
+              key: unit,
+              label,
+              active: filters.unit === unit,
+              href: unitHref(pathname, new URLSearchParams(Array.from(searchParams.entries())), unit),
+            }))}
+          />
+        )}
         {showPeriod && (
           <PeriodControl
             mode="range"
@@ -151,7 +192,7 @@ export function LookerFilterBar({
           options={worksiteOptions}
           values={worksiteValues}
           onChange={(values) => setMulti("faena", values)}
-          emptyLabel="Todas"
+          emptyLabel={worksiteAllLabel}
         />
         <MultiSelectPopover
           label="Equipo"
@@ -161,14 +202,58 @@ export function LookerFilterBar({
           emptyLabel="Todos"
           searchPlaceholder="Buscar código o patente..."
         />
-        <MultiSelectPopover
-          label="Frecuencia"
-          options={frequencyOptions}
-          values={frequencyValues}
-          onChange={(values) => setMulti("frecuencia", values)}
-          emptyLabel="Todas"
-        />
+        {!planning && !isHoy && frequencyControl}
       </FilterToolbar>
+    </div>
+  )
+}
+
+/**
+ * Región de contenido de una pestaña Looker (UI-PAN-13): se atenúa y no recibe clics mientras el servidor recalcula el
+ * cambio de URL, para que nadie pulse dos veces lo que no ha cambiado todavía. `aria-busy` se lo dice a un lector de
+ * pantalla. Sólo utilidades: no toca `globals.css`.
+ */
+export function LookerRegion({ children }: { children: React.ReactNode }) {
+  const { pending } = useLookerNavigation()
+  return (
+    <div
+      data-looker-region=""
+      aria-busy={pending || undefined}
+      className={cn(
+        "transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-out)] motion-reduce:transition-none",
+        pending && "pointer-events-none opacity-60",
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
+/**
+ * «Borrar filtros» como acción de un estado vacío del Panel (UI-PAN-31): el mismo destino que la barra, con su CTA
+ * a la vista en vez de pedir que se suba a buscarlo.
+ */
+export function ClearFiltersAction({ href }: { href: string }) {
+  return (
+    <Button asChild variant="secondary" size="sm">
+      <Link href={href} scroll={false}>Borrar filtros</Link>
+    </Button>
+  )
+}
+
+/**
+ * Un bloque que no cargó (UI-PAN-22): dice cuál, y «Intentar de nuevo» vuelve a pedir la pantalla. El resto de la
+ * pestaña sigue; el enlace es del servidor, sin JavaScript.
+ */
+export function BlockFailed({ what, retryHref }: { what: string; retryHref?: string }) {
+  return (
+    <div role="status" className="flex flex-col items-start gap-2 px-1 py-3">
+      <p className="text-sm text-[var(--color-text-muted)]">No se pudo cargar {what}.</p>
+      {retryHref && (
+        <Button asChild variant="secondary" size="sm">
+          <Link href={retryHref} scroll={false}>Intentar de nuevo</Link>
+        </Button>
+      )}
     </div>
   )
 }

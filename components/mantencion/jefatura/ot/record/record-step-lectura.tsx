@@ -3,26 +3,27 @@
 import { isDeclaredPreventive, PRIOR_PREVENTIVE_LABEL, preventiveSupportText } from "@/lib/mantencion/preventive-origin"
 import * as React from "react"
 import Link from "next/link"
+import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { FleetRow } from "@/lib/mantencion/client/fleet-view"
-import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import type { FlowAction } from "@/lib/mantencion/client/flow"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { analyzeLecture, type LectureAnalysis } from "@/lib/mantencion/client/flow-validate"
-import { brandAndModel, formatReading, parseReadingInput, recordKindText } from "@/lib/mantencion/format"
+import { brandAndModel, formatReading, parseReadingInput, readingFromTyping, recordKindText } from "@/lib/mantencion/format"
 import { formatDate, todayInChile } from "@/lib/utils"
 
 /** El equipo de la OT, fijo: el registro desde la ficha no deja cambiarlo. */
 export function RecordEquipment({ row }: { row: FleetRow }) {
+  // El mismo nombre que la OT, Equipos e Historial: código en mono y «Tipo · patente» debajo (UI-TRV-2).
   return (
     <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2">
-      <p className="font-mono text-sm font-semibold text-[var(--color-text)]">{equipmentLabel(row.eq)}</p>
+      <VehicleIdentity code={row.eq.code} plate={row.eq.noPlate ? "Sin patente" : row.eq.plate} type={row.eq.typeName} />
       <p className="text-xs text-[var(--color-text-muted)]">
-        {[brandAndModel(row.eq.brandName, row.eq.model), row.eq.typeName, row.eq.worksiteName].filter(Boolean).join(" · ")}
+        {[brandAndModel(row.eq.brandName, row.eq.model), row.eq.worksiteName].filter(Boolean).join(" · ")}
       </p>
     </div>
   )
@@ -142,7 +143,7 @@ export function RecordStepLectura({ draft, dispatch, row, onConfirm }: {
     <div className="flex flex-col gap-4">
       <RecordEquipment row={row} />
       <Field
-        label={unit === "km" ? "Odómetro actual" : "Horómetro actual"}
+        label={unit === "km" ? "Odómetro actual (km)" : "Horómetro actual (h)"}
         htmlFor="ot-rec-reading"
         required
         error={readingError}
@@ -155,7 +156,7 @@ export function RecordStepLectura({ draft, dispatch, row, onConfirm }: {
           autoComplete="off"
           value={typed.text}
           placeholder="0"
-          onChange={(event) => dispatch({ type: "patch", patch: { readingText: parseReadingInput(event.target.value).stored } })}
+          onChange={(event) => dispatch({ type: "patch", patch: { readingText: readingFromTyping(draft.readingText, event.target.value) } })}
         />
       </Field>
 

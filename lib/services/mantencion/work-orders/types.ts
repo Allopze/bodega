@@ -52,6 +52,8 @@ export interface WorkOrderListRow {
   equipmentWorksiteName: string
   repair: boolean
   maintenance: boolean
+  /** Tipo de acción declarado; null = no declarado. Para la columna «Tipo de acción» (UI-OT-13). */
+  actionType?: ActionType | null
   requestDate: string
   requesterName: string
   assignedToUserId: string | null

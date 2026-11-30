@@ -64,7 +64,7 @@ test.describe("PDTP — objetivos y filtro de actividades", () => {
     await page.getByRole("button", { name: "Más filtros", exact: true }).click()
     await page.getByRole("combobox", { name: "Seleccionar objetivo" }).click()
     await page.getByRole("option", { name: /Objetivo E2E/ }).click()
-    await page.getByRole("button", { name: "Aplicar filtros", exact: true }).click()
+    await page.getByRole("button", { name: "Listo", exact: true }).click()
     await page.waitForLoadState("networkidle").catch(() => undefined)
 
     await expect(page).toHaveURL(/[?&]objetivo=/)

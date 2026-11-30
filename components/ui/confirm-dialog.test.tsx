@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import * as React from "react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ConfirmDialog } from "./confirm-dialog"
+
+afterEach(cleanup)
 
 describe("ConfirmDialog", () => {
   it("con `error`, muestra el motivo dentro del diálogo como alerta", () => {
@@ -11,5 +14,91 @@ describe("ConfirmDialog", () => {
   it("sin `error` no hay alerta", () => {
     render(<ConfirmDialog open onOpenChange={vi.fn()} title="Eliminar la medida" description="Se elimina." onConfirm={vi.fn()} />)
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("con `confirmDisabled` el botón de confirmar no se puede pulsar aunque el motivo sea válido; por defecto sí", () => {
+    const onConfirm = vi.fn()
+    const { rerender } = render(
+      <ConfirmDialog open onOpenChange={vi.fn()} title="Liberar" description="Se libera." reasonLabel="Motivo" confirmDisabled onConfirm={onConfirm}>
+        <p>Cantidad fuera de rango</p>
+      </ConfirmDialog>,
+    )
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "El equipo se trasladó" } })
+    const confirm = screen.getByRole("button", { name: "Confirmar" }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(confirm)
+    expect(onConfirm).not.toHaveBeenCalled()
+    rerender(
+      <ConfirmDialog open onOpenChange={vi.fn()} title="Liberar" description="Se libera." reasonLabel="Motivo" onConfirm={onConfirm}>
+        <p>Cantidad fuera de rango</p>
+      </ConfirmDialog>,
+    )
+    expect((screen.getByRole("button", { name: "Confirmar" }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it("dibuja `children` entre la descripción y el campo de motivo", () => {
+    render(
+      <ConfirmDialog
+        open
+        onOpenChange={vi.fn()}
+        title="Anular la nota"
+        description="La nota queda anulada."
+        reasonLabel="Motivo"
+        onConfirm={vi.fn()}
+      >
+        <p>Consecuencia en la OT</p>
+      </ConfirmDialog>,
+    )
+
+    const description = screen.getByText("La nota queda anulada.")
+    const consequence = screen.getByText("Consecuencia en la OT")
+    const reason = screen.getByLabelText("Motivo")
+    expect(description.compareDocumentPosition(consequence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(consequence.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("con motivo, no deja confirmar por debajo de 10 caracteres", () => {
+    const onConfirm = vi.fn()
+    render(<ConfirmDialog open onOpenChange={vi.fn()} title="Anular" description="Se anula." reasonLabel="Motivo" onConfirm={onConfirm} />)
+
+    const confirm = screen.getByRole("button", { name: "Confirmar" })
+    const reason = screen.getByLabelText("Motivo")
+    expect((confirm as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(reason, { target: { value: "123456789" } })
+    expect((confirm as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(reason, { target: { value: "1234567890" } })
+    expect((confirm as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(confirm)
+    expect(onConfirm).toHaveBeenCalledWith("1234567890")
+  })
+
+  // Causa: el campo `autoFocus` de dentro del diálogo se enfoca antes de que el
+  // hook de retorno de foco vea el disparador. Con `children` pasa igual que con
+  // cualquier otro campo del contenido.
+  it("Escape devuelve el foco al botón que lo abrió aunque un campo de `children` tenga autoFocus", async () => {
+    function Harness() {
+      const [open, setOpen] = React.useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>Anular nota</button>
+          <ConfirmDialog open={open} onOpenChange={setOpen} title="Anular la nota" description="Se anula." onConfirm={vi.fn()}>
+            <textarea aria-label="Observación" autoFocus />
+          </ConfirmDialog>
+        </>
+      )
+    }
+    render(<Harness />)
+    const trigger = screen.getByRole("button", { name: "Anular nota" })
+    trigger.focus()
+    fireEvent.click(trigger)
+
+    const observacion = await screen.findByRole("textbox", { name: "Observación" })
+    await waitFor(() => expect(document.activeElement).toBe(observacion))
+    fireEvent.keyDown(observacion, { key: "Escape" })
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 })

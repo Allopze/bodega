@@ -75,3 +75,32 @@ describe("acciones de Catálogos", () => {
     expect(revalidatePath).not.toHaveBeenCalled()
   })
 })
+
+describe("renombrar una marca revalida también la flota y los equipos de Mantención (UI-CAT-2)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    guard.mockResolvedValue({ session: SESSION, error: null })
+    service.renameCatalogEntry.mockResolvedValue({ ok: true, message: "Renombrada a «Scania AB».", data: { id: "b1", name: "Scania AB" } })
+  })
+
+  it("renombrar una marca con éxito revalida el catálogo, /flota y /mantencion/equipos con sus subrutas", async () => {
+    expect(await renameCatalogEntryAction({ catalog: "brands", id: "b1", name: "Scania AB" })).toMatchObject({ ok: true, data: { name: "Scania AB" } })
+    expect(revalidatePath).toHaveBeenCalledWith("/mantencion/catalogos")
+    expect(revalidatePath).toHaveBeenCalledWith("/flota", "layout")
+    expect(revalidatePath).toHaveBeenCalledWith("/mantencion/equipos", "layout")
+  })
+
+  it("renombrar otra entrada del catálogo revalida sólo su lista", async () => {
+    service.renameCatalogEntry.mockResolvedValueOnce({ ok: true, message: "Renombrado a «Taller Cholguán».", data: { id: "w1", name: "Taller Cholguán" } })
+    await renameCatalogEntryAction({ catalog: "workshops", id: "w1", name: "Taller Cholguán" })
+    expect(revalidatePath).toHaveBeenCalledWith("/mantencion/catalogos")
+    expect(revalidatePath).not.toHaveBeenCalledWith("/flota", "layout")
+    expect(revalidatePath).not.toHaveBeenCalledWith("/mantencion/equipos", "layout")
+  })
+
+  it("si la marca no se renombra (nombre repetido), no revalida la flota", async () => {
+    service.renameCatalogEntry.mockResolvedValueOnce({ ok: false, field: "name", message: "Ya existe una marca llamada «Volvo»." })
+    expect(await renameCatalogEntryAction({ catalog: "brands", id: "b1", name: "Volvo" })).toMatchObject({ ok: false, field: "name" })
+    expect(revalidatePath).not.toHaveBeenCalled()
+  })
+})

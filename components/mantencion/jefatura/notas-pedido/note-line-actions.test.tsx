@@ -19,29 +19,29 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 const props = { noteId: "n1", line: noteLine({ id: "line-9" }), worksiteName: "Biodiversa", buyHref: "/solicitudes/nueva?tipo=repuestos&np=n1" }
 
-describe("«Enviar a compra» de una línea", () => {
+describe("«Enviar esta línea a compra» de una línea", () => {
   it("lo ve quien administra la nota, junto a las demás salidas", () => {
     render(<NoteLineActions {...props} canManage />)
-    for (const name of ["Reservar de bodega", "Enviar a compra", "Rechazar"]) expect(screen.getByRole("button", { name })).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Comprar" })).toBeTruthy()
+    for (const name of ["Reservar de bodega", "Enviar esta línea a compra", "Rechazar esta línea"]) expect(screen.getByRole("button", { name })).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Armar solicitud…" })).toBeTruthy()
   })
 
-  it("quien sólo compra no lo ve: conserva «Comprar», que arma la solicitud a mano", () => {
+  it("quien sólo compra no lo ve: conserva «Armar solicitud…», que abre la solicitud a mano", () => {
     render(<NoteLineActions {...props} canManage={false} />)
-    expect(screen.queryByRole("button", { name: "Enviar a compra" })).toBeNull()
-    expect(screen.getByRole("link", { name: "Comprar" }).getAttribute("href")).toBe(props.buyHref)
+    expect(screen.queryByRole("button", { name: "Enviar esta línea a compra" })).toBeNull()
+    expect(screen.getByRole("link", { name: "Armar solicitud…" }).getAttribute("href")).toBe(props.buyHref)
   })
 
   it("una nota sin OT no ofrece reservar, pero sí enviar a compra", () => {
     render(<NoteLineActions {...props} canManage hasWorkOrder={false} />)
     expect(screen.queryByRole("button", { name: "Reservar de bodega" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Enviar a compra" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Enviar esta línea a compra" })).toBeTruthy()
   })
 
   it("envía sólo esa línea, sin confirmar; avisa con el mensaje del servidor y refresca la ficha", async () => {
     mocks.decide.mockResolvedValue({ ok: true, message: "1 línea enviada a compra (SOL-0004).", result: { ok: 1, failed: [], requests: [{ code: "SOL-0004", id: "req-4", approved: true }] } })
     render(<NoteLineActions {...props} canManage />)
-    fireEvent.click(screen.getByRole("button", { name: "Enviar a compra" }))
+    fireEvent.click(screen.getByRole("button", { name: "Enviar esta línea a compra" }))
     expect(screen.queryByRole("dialog")).toBeNull()
     await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("1 línea enviada a compra (SOL-0004)."))
     expect(mocks.decide).toHaveBeenCalledWith({ lineIds: ["line-9"], decision: "comprar" })
@@ -53,7 +53,7 @@ describe("«Enviar a compra» de una línea", () => {
       ok: false, message: "No se decidió ninguna línea.", result: { ok: 0, failed: [{ noteCode: "NP-2026-0001", message: "La nota está en espera: acéptala primero." }], requests: [] },
     })
     render(<NoteLineActions {...props} canManage />)
-    fireEvent.click(screen.getByRole("button", { name: "Enviar a compra" }))
+    fireEvent.click(screen.getByRole("button", { name: "Enviar esta línea a compra" }))
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("La nota está en espera: acéptala primero."))
     expect(mocks.refresh).not.toHaveBeenCalled()
   })
@@ -61,7 +61,7 @@ describe("«Enviar a compra» de una línea", () => {
   it("si el servidor rechaza la petición muestra su mensaje", async () => {
     mocks.decide.mockResolvedValue({ ok: false, message: "No tienes permiso para esta acción." })
     render(<NoteLineActions {...props} canManage />)
-    fireEvent.click(screen.getByRole("button", { name: "Enviar a compra" }))
+    fireEvent.click(screen.getByRole("button", { name: "Enviar esta línea a compra" }))
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("No tienes permiso para esta acción."))
   })
 })

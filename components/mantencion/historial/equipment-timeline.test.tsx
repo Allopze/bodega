@@ -167,7 +167,19 @@ describe("«Historial de mantenciones» de la hoja de vida", () => {
   it("el pie enlaza al historial completo de este equipo, sin filtrar por período", () => {
     render(<EquipmentTimelineCard vehicleId="veh-1" timeline={timeline([work("h-1", "2026-10-03")], { total: 42 })} />)
     expect(screen.getByRole("link", { name: "Ver todo el historial de este equipo" }).getAttribute("href")).toBe("/mantencion/registros/historicos?equipo=veh-1&periodo=todo")
-    expect(screen.getByText("Incluye formularios anteriores, órdenes de trabajo y registros firmados.")).toBeDefined()
+    // Dice cuántos trabajos muestra la tarjeta y cuántos hay en total (UI-FIC-6 b).
+    expect(screen.getByText("Mostrando 1 de 42 trabajos.")).toBeDefined()
+  })
+
+  it("ofrece los atajos «Mes pasado» y «Últimos 3 meses» con su período en el historial del equipo (UI-FIC-6 a)", () => {
+    render(<EquipmentTimelineCard vehicleId="veh-1" timeline={timeline([work("h-1", "2026-10-03")], { total: 1 })} />)
+    const lastMonth = screen.getByRole("link", { name: "Mes pasado" }).getAttribute("href") ?? ""
+    const lastThree = screen.getByRole("link", { name: "Últimos 3 meses" }).getAttribute("href") ?? ""
+    expect(lastMonth).toMatch(/equipo=veh-1/)
+    expect(lastMonth).toMatch(/desde=\d{4}-\d{2}-01/)
+    expect(lastMonth).toMatch(/hasta=\d{4}-\d{2}-(28|29|30|31)/)
+    expect(lastThree).toMatch(/desde=\d{4}-\d{2}-01/)
+    expect(lastThree).toMatch(/equipo=veh-1/)
   })
 
   it("el enlace del pie no repite una cifra que la lista a la que lleva podría no tener", () => {
@@ -179,8 +191,16 @@ describe("«Historial de mantenciones» de la hoja de vida", () => {
     render(<EquipmentTimelineCard vehicleId="veh-1" timeline={timeline([])} />)
     expect(screen.getByText("Este equipo aún no tiene trabajos en el historial")).toBeDefined()
     expect(screen.getByText(/una faena que tu perfil no alcanza/)).toBeDefined()
-    expect(screen.queryByRole("link")).toBeNull()
+    // El paso siguiente que sí existe: las respuestas de formularios del equipo (UI-HIS-11, A).
+    const link = screen.getByRole("link", { name: "Ver respuestas de formularios de este equipo" })
+    expect(link.getAttribute("href")).toMatch(/vista=formularios/)
+    expect(link.getAttribute("href")).toMatch(/equipo=veh-1/)
     expect(screen.queryByRole("listitem")).toBeNull()
+  })
+
+  it("una lectura sin unidad (formulario) se dice como tal, para no leerla como km ni horas (UI-HIS-1)", () => {
+    render(<EquipmentTimelineCard vehicleId="veh-1" timeline={timeline([work("h-1", "2026-10-03", { detail: { reading: "14568", readingWithoutUnit: true } })])} />)
+    expect(items()[0]!.textContent).toContain("Lectura 14568 (sin unidad)")
   })
 
   it("avisa cuando el perfil no ve todas las órdenes de trabajo del equipo", () => {

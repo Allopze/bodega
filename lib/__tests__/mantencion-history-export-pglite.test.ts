@@ -9,7 +9,9 @@ import type { DB } from "@/db"
 import type { HistoryParams } from "@/lib/mantencion/history-view"
 import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
 import type { ExportOutcome } from "@/lib/services/mantencion/export-records"
+import type { MaintenanceHistoryRow } from "@/lib/services/mantencion/maintenance-work"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
+import { setVehicleWorksiteForTest } from "@/lib/testing/fleet-stays"
 
 /**
  * «Exportar Excel» del Historial de mantenciones (`exportHistory`) contra Postgres de verdad. Lo que fija:
@@ -50,7 +52,7 @@ const testGlobal = globalThis as typeof globalThis & { __historyExportDb?: DB }
 testGlobal.__historyExportDb = testDb
 vi.mock("@/db", () => ({ get db() { return testGlobal.__historyExportDb }, get Tx() { return undefined } }))
 
-const { exportHistory, HISTORY_EXPORT_HEADERS } = await import("@/lib/services/mantencion/export-history")
+const { exportHistory, HISTORY_EXPORT_HEADERS, historySheetRow } = await import("@/lib/services/mantencion/export-history")
 const { filterHistoryRows, parseHistoryParams, sortHistoryRows } = await import("@/lib/mantencion/history-view")
 const { loadMaintenanceHistory } = await import("@/lib/services/mantencion/maintenance-work")
 const { viewerFromSession } = await import("@/lib/services/mantencion/access")
@@ -657,6 +659,12 @@ describe("metadatos del libro", () => {
     expect(notes).toContain("sin anuladas ni filas de prueba")
   })
 
+  it("«Filtros aplicados» nombra el equipo como la pantalla (código · patente), no por su id", async () => {
+    const outcome = await exportHistory({ session: JEFE, params: parseHistoryParams({ equipo: V.a, desde: "2026-11-01", hasta: "2026-12-31" }, TODAY) })
+    const applied = metaValues(metadataOf(await bookOf(outcome)), "Filtros aplicados")
+    expect(JSON.parse(applied[0]!)).toEqual({ equipo: "KA-HX1 · HXA-001" })
+  })
+
   it("«Filtros aplicados» no lista un filtro que no se aplicó (nada de «taller: null» sin filtro de taller)", async () => {
     const entries = metadataOf(await bookOf(await exportHistory({ session: JEFE, params: PARAMS })))
     const applied = metaValues(entries, "Filtros aplicados")
@@ -697,5 +705,54 @@ describe("tope de filas", () => {
     } finally {
       cap.max = 20_000
     }
+  })
+})
+
+describe("lectura del libro igual que la pantalla (UI-HIS-1)", () => {
+  /** Un trabajo sin equipo vinculado: sólo importa su lectura para la celda «Lectura» (índice 8). */
+  function sheetRow(reading: { reading: string | null; readingWithoutUnit?: boolean }): MaintenanceHistoryRow {
+    return {
+      id: "h:lectura", source: "historial", reference: "", date: "2026-11-10", vehicleId: null, equipmentLabel: "Texto del formulario",
+      worksiteId: null, worksiteName: null, actionType: "correctiva", laborHours: null, workshopDays: null, inWorkshop: false, external: null,
+      detail: {
+        description: "Cambio de bomba", entryDate: null, exitDate: null, orderText: null, responsible: null, specialties: [], contract: null,
+        href: "/mantencion/registros/historicos/h-lectura", unlinkedEquipment: true, unlinkedWorksite: true, qualityNotes: null, ...reading,
+      },
+    }
+  }
+  const LECTURA = HISTORY_EXPORT_HEADERS.indexOf("Lectura")
+
+  it("una lectura sin unidad sale con «· sin unidad», como en la lista", () => {
+    expect(historySheetRow(sheetRow({ reading: "5.400", readingWithoutUnit: true }))[LECTURA]).toBe("5.400 · sin unidad")
+  })
+
+  it("una lectura con unidad sale tal cual y sin lectura la celda queda vacía, nunca en cero", () => {
+    expect(historySheetRow(sheetRow({ reading: "12.345 km", readingWithoutUnit: false }))[LECTURA]).toBe("12.345 km")
+    expect(historySheetRow(sheetRow({ reading: null }))[LECTURA]).toBeNull()
+  })
+})
+
+describe("«El elegido» fuera del alcance: nunca código · patente (UI-HIS-16)", () => {
+  it("un supervisor de la faena A filtra por un equipo que hoy está en la faena B: el libro dice «El elegido», sin su código ni su patente", async () => {
+    // El equipo trabajó en la faena A y después se trasladó a B: sus trabajos de A siguen siendo de A, pero el equipo ya no es
+    // de su alcance. El traslado va por el helper de pruebas, que respeta las estadías (un UPDATE directo lo frena la base).
+    // El fixture ya trae su estadía abierta en A: el helper la cierra el día antes y abre la de B.
+    await setVehicleWorksiteForTest(testDb, V.a, WS.b, "2026-12-15")
+    try {
+      const outcome = await exportHistory({ session: SUP_A, params: parseHistoryParams({ equipo: V.a, desde: "2026-11-01", hasta: "2026-12-31" }, TODAY) })
+      expect(outcome.ok).toBe(true)
+      const entries = metadataOf(await bookOf(outcome))
+      expect(JSON.parse(metaValues(entries, "Filtros aplicados")[0]!)).toEqual({ equipo: "El elegido" })
+      const metadata = JSON.stringify(entries)
+      expect(metadata).not.toContain(EQUIPMENT[V.a]!.code)
+      expect(metadata).not.toContain(EQUIPMENT[V.a]!.plate)
+    } finally {
+      await setVehicleWorksiteForTest(testDb, V.a, WS.a, "2026-12-20")
+    }
+  })
+
+  it("un equipo de la faena B filtrado por un supervisor de A no deja rastro: no hay trabajos y el mensaje no nombra al equipo", async () => {
+    const outcome = await exportHistory({ session: SUP_A, params: parseHistoryParams({ equipo: V.b, desde: "2026-11-01", hasta: "2026-12-31" }, TODAY) })
+    expect(outcome).toEqual({ ok: false, message: "No hay trabajos para exportar con estos filtros." })
   })
 })

@@ -9,7 +9,7 @@ import { MANT_WEB_PHOTO_TYPES } from "@/lib/mantencion/contracts"
 import type { FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { FlowAction } from "@/lib/mantencion/client/flow"
 import { stepsFor, totalHours, type FlowDraft, type FlowStep } from "@/lib/mantencion/client/flow-types"
-import { parseQuantity, partsFilled } from "@/lib/mantencion/client/flow-validate"
+import { jobSummaryLine, names, NO_NEWS } from "@/lib/mantencion/client/flow-text"
 import { formatHours, formatReading, parseReadingInput } from "@/lib/mantencion/format"
 import type { MantPhotoKind } from "@/lib/mantencion/types"
 import { formatDate } from "@/lib/utils"
@@ -35,7 +35,6 @@ const ACCEPT = MANT_WEB_PHOTO_TYPES.join(",")
 const ERROR = "text-xs text-[var(--color-danger-ink)]"
 
 /** Lo que dice «Sin novedad»: el atajo de las notas obligatorias. */
-export const NO_NEWS = "Sin novedad"
 
 function Thumb({ photo, label, onRemove }: { photo: LoadedPhoto; label: string; onRemove: () => void }) {
   return (
@@ -139,8 +138,6 @@ export function RecordStepFotos({ draft, dispatch, handlers }: { draft: FlowDraf
   )
 }
 
-const names = (ids: readonly string[], list: ReadonlyArray<{ id: string; name: string }>) => ids.map((id) => list.find((item) => item.id === id)?.name ?? id)
-
 function Row({ label, children, onChange }: { label: string; children: React.ReactNode; onChange?: () => void }) {
   return (
     <div className="grid grid-cols-[8rem_minmax(0,1fr)_auto] items-baseline gap-2 border-t border-[var(--color-border)] py-2 first:border-t-0">
@@ -157,6 +154,11 @@ function Row({ label, children, onChange }: { label: string; children: React.Rea
  * Revisar: todo lo ingresado; cada dato lleva «Cambiar», que va a su paso y
  * vuelve directo aquí (salvo que el cambio deje inválido un paso intermedio).
  */
+/** Lo que el PC dice antes de firmar, como la app: el registro firmado no se edita (UI-OT-9). */
+function SignNote({ userName }: { userName: string }) {
+  return <p className="text-sm text-[var(--color-text-muted)]">Firmas como {userName}. Después de guardar no se puede editar.</p>
+}
+
 export function RecordStepRevisar({ draft, dispatch, row, catalogs, folio, userName }: {
   draft: FlowDraft
   dispatch: React.Dispatch<FlowAction>
@@ -187,6 +189,7 @@ export function RecordStepRevisar({ draft, dispatch, row, catalogs, folio, userN
           <Row label="Fotos" onChange={go("fotos")}>{[draft.photos.filtros, draft.photos.sticker].filter(Boolean).length} de 2</Row>
           <Row label="Notas" onChange={go("fotos")}>{draft.notes}</Row>
         </dl>
+        <SignNote userName={userName} />
       </div>
     )
   }
@@ -204,10 +207,7 @@ export function RecordStepRevisar({ draft, dispatch, row, catalogs, folio, userN
         <Row label="Lectura" onChange={go("lectura")}><span className="font-mono tabular-nums">{formatReading(reading, unit)}</span></Row>
         <Row label="Fecha" onChange={go("lectura")}>{formatDate(draft.workDate)}</Row>
         <Row label="Trabajos" onChange={go("trabajo")}>
-          {draft.jobs.map((job) => {
-            const parts = job.noParts ? "sin repuestos" : partsFilled(job).map((part) => `${parseQuantity(part.quantity)} × ${part.description.trim()}`).join(", ")
-            return <span key={job.workTypeId} className="block">{names([job.workTypeId], catalogs.workTypes).join("")} · {formatHours(job.hours)} · {parts}</span>
-          })}
+          {draft.jobs.map((job) => <span key={job.workTypeId} className="block">{jobSummaryLine(job, catalogs.workTypes)}</span>)}
         </Row>
         <Row label="Horas" onChange={go("trabajo")}>{formatHours(totalHours(draft.jobs))} en total</Row>
         <Row label="Hecho por" onChange={go("trabajo")}>{who}</Row>
@@ -216,6 +216,7 @@ export function RecordStepRevisar({ draft, dispatch, row, catalogs, folio, userN
         <Row label="Conductores" onChange={go("trabajo")}>{names(draft.driverIds, catalogs.drivers).join(", ")}</Row>
         <Row label="Fotos" onChange={go("fotos")}>{draft.photos.correctiva.length}</Row>
       </dl>
+      <SignNote userName={userName} />
     </div>
   )
 }

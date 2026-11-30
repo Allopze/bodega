@@ -180,3 +180,9 @@ export function targetStatus(transition: OtTransition, current: OtStatus): OtSta
 export function formatWorkOrderFolio(worksiteFolioCode: string, sequence: number): string {
   return `OT-${worksiteFolioCode}-${String(sequence).padStart(4, "0")}`
 }
+
+/** REPARACIÓN / MANTENCIÓN / ambas, como se marca en el talonario. Una sola fuente para la lista, la ficha, la app y el PDF (UI-TRV-7). */
+export function workOrderTypeText(order: { repair: boolean; maintenance: boolean }): string {
+  if (order.repair && order.maintenance) return "Reparación y mantención"
+  return order.repair ? "Reparación" : "Mantención"
+}

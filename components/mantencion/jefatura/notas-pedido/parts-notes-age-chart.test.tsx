@@ -39,3 +39,16 @@ describe("PartsNotesAgeChart", () => {
     expect(nav.getByRole("link", { name: /14 días o más/ }).getAttribute("href")).toBe(`${PATH}?estado=por_revisar&antiguedad=14%2B`)
   })
 })
+
+describe("PartsNotesAgeChart: sin notas de tres días o más no dibuja la franja (UI-NP-34)", () => {
+  it("si todas las notas llevan 0–2 días, dice que ninguna lleva más de 2 días y no dibuja la franja", () => {
+    render(<PartsNotesAgeChart counts={{ "0-2": 4, "3-6": 0, "7-13": 0, "14+": 0 }} active={undefined} path={PATH} raw={{}} />)
+    expect(screen.getByRole("status").textContent).toBe("Ninguna nota lleva más de 2 días en su estado.")
+    expect(screen.queryByText("Antigüedad en este estado")).toBeNull()
+  })
+
+  it("con un tramo elegido la franja se dibuja aunque ya no haya notas de tres días o más, para poder quitarlo", () => {
+    render(<PartsNotesAgeChart counts={{ "0-2": 4, "3-6": 0, "7-13": 0, "14+": 0 }} active="0-2" path={PATH} raw={{ antiguedad: "0-2" }} />)
+    expect(screen.getByText("Antigüedad en este estado")).toBeTruthy()
+  })
+})

@@ -12,7 +12,7 @@ type Mark = { done: "si" | "no" | null; note: string }
 type Added = { id: string; kind: OtItemKind; description: string }
 
 /**
- * SÍ/NO por cada ítem pedido, y los ítems que se agregan en el taller. Se guarda
+ * Sí/No por cada ítem pedido, y los ítems que se agregan en el taller. Se guarda
  * todo junto con un solo botón (una operación, no una por toque). Un ítem recién
  * agregado se marca después de guardar: así la plataforma ya lo conoce.
  */
@@ -53,13 +53,13 @@ export function OtItemsEditor({ view, saving, error, onSubmit, onBack }: {
       const note = mark.done === "no" ? mark.note.trim() || null : null
       return mark.done === item.done && note === (item.note ?? null) ? [] : [{ itemId: item.id, done: mark.done, note }]
     })
-    if (changed.length === 0 && added.length === 0) { setProblem("No cambiaste nada: marca algún ítem con SÍ o NO, o agrega uno."); return }
+    if (changed.length === 0 && added.length === 0) { setProblem("No cambiaste nada: marca algún ítem con Sí o No, o agrega uno."); return }
     onSubmit({ action: "items", marks: changed, added })
   }
 
   return (
     <>
-      <p className="hint" style={{ marginTop: 0 }}>Marca cada ítem pedido con SÍ (se hizo) o NO (no se hizo). Para registrar la salida todos deben tener una respuesta.</p>
+      <p className="hint" style={{ marginTop: 0 }}>Marca cada ítem pedido con Sí (se hizo) o No (no se hizo). Para registrar la salida todos deben tener una respuesta.</p>
       {OT_ITEM_KINDS.map((kind) => {
         const items = ot.items.filter((item) => item.kind === kind)
         const fresh = added.filter((item) => item.kind === kind)
@@ -75,8 +75,8 @@ export function OtItemsEditor({ view, saving, error, onSubmit, onBack }: {
                 <div key={item.id} className="card" style={{ padding: 12 }}>
                   <div id={`it-${item.id}`} style={{ fontSize: 16, marginBottom: 8 }}>{item.description}{item.origin === "taller" ? <span className="hint"> · agregado en taller</span> : null}</div>
                   <div className="seg" role="group" aria-labelledby={`it-${item.id}`} style={{ gridTemplateColumns: "1fr 1fr" }}>
-                    <button type="button" aria-pressed={mark.done === "si"} onClick={() => setMark(item.id, { done: "si" })}>SÍ</button>
-                    <button type="button" aria-pressed={mark.done === "no"} onClick={() => setMark(item.id, { done: "no" })}>NO</button>
+                    <button type="button" aria-pressed={mark.done === "si"} onClick={() => setMark(item.id, { done: "si" })}>Sí</button>
+                    <button type="button" aria-pressed={mark.done === "no"} onClick={() => setMark(item.id, { done: "no" })}>No</button>
                   </div>
                   {mark.done === "no" ? (
                     <input className="inp sm" style={{ marginTop: 8 }} aria-label={`Motivo de «${item.description}» (opcional)`} placeholder="Motivo (opcional)" maxLength={300} value={mark.note} autoComplete="off" onChange={(event) => setMark(item.id, { note: event.target.value })} />

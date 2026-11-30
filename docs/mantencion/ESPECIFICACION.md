@@ -216,12 +216,15 @@ diferencias, sin duplicar.
 
 ## 14. Diseño
 
-Tokens Chome: verde #27894d (#1e6e3e para fondos con texto blanco), ámbar #ffd51e, naranjo #f39200, gris
-#4b4f54, negro #1d1d1b, fondo #f5f7f6; títulos Exo, cuerpo Myriad Pro (Source Sans 3), metadatos Geist Mono.
+Tokens Chome: verde #27894d (#1e6e3e para fondos con texto blanco), ámbar #ffd51e, naranjo #f39200 (sólo
+relleno; bordes y texto naranja #8a4b00, y en el Panel el borde #b35c00), gris #4b4f54, negro #1d1d1b, fondo
+#f5f7f6; títulos Exo, cuerpo Myriad Pro (Source Sans 3), metadatos Geist Mono. La paleta completa de la PWA y del
+Panel es una excepción documentada en DESIGN.md («Excepciones de paleta»).
 Reutilizar componentes y tokens de la plataforma. Minimalismo editorial, retícula modular, aire; sin
 glassmorphism, degradados, sombras pesadas ni exceso de tarjetas. Estados (siempre con texto o ícono): Vencida
-#b42318/#fbe3dc, Próxima #c99a00/#fff3c4, Al día verde, Sin datos gris. Gráficos: preventiva #1e6e3e,
-correctiva #f39200. AA: foco visible, teclado completo en jefatura, `aria-pressed`/`aria-expanded`, diálogos con
+#8f1c12/#fbe3dc, Próxima #5c4600/#fff3c4 (así las pinta la PWA, con los tonos de la jefatura), Al día verde, Sin
+datos gris. Gráficos del Panel: verde #27894d y naranja #f39200 con borde #b35c00 (la versión anterior pedía
+#b42318, #c99a00 y naranja para correctiva, que el módulo no implementa). AA: foco visible, teclado completo en jefatura, `aria-pressed`/`aria-expanded`, diálogos con
 foco atrapado y Esc, alt en fotos, contraste ≥ 4,5:1. Fechas dd-mm-aaaa, miles con punto, decimales con coma,
 unidades siempre visibles.
 

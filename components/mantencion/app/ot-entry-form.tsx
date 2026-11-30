@@ -2,8 +2,8 @@
 
 import { useState } from "react"
 import { workOrderEntrySchema } from "@/lib/mantencion/contracts"
-import { formatReading, meterName, parseReadingInput } from "@/lib/mantencion/format"
-import { checkReading } from "@/lib/mantencion/readings"
+import { formatReading, meterName, parseReadingInput, readingFromTyping } from "@/lib/mantencion/format"
+import { checkEntryReading } from "@/lib/mantencion/readings"
 import type { OtView } from "@/lib/mantencion/client/ot-model"
 import { isFuture, nowLocalMax, nowLocalValue } from "@/lib/mantencion/client/ot-time"
 import { todayInChile } from "@/lib/utils"
@@ -56,14 +56,16 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
     const when = entryAt ? new Date(entryAt) : null
     if (!when || Number.isNaN(when.getTime())) next.entryAt = "Indica la fecha y la hora de ingreso."
     else if (isFuture(when)) next.entryAt = "El ingreso no puede ser en el futuro."
-    const parsedReading = parseReadingInput(readingText)
-    const reading = parsedReading.value
-    if (parsedReading.invalid) next.reading = "Lectura inválida: revisa los puntos y comas."
-    else if (reading === null) next.reading = `Ingresa la lectura del ${meterName(ot.unit)}.`
-    else if (row && when && !Number.isNaN(when.getTime())) {
-      const check = checkReading({ value: reading, workDate: todayInChile(when), unit: ot.unit, readings: row.readings, initial: row.initial })
-      if (!check.ok) next.reading = check.message
-    }
+    const reading = parseReadingInput(readingText).value
+    // Las mismas reglas que el PC (`checkEntryReading`): lo mal escrito, el tope, la lectura vigente y su fecha.
+    const validWhen = when && !Number.isNaN(when.getTime()) ? when : null
+    const check = checkEntryReading({
+      text: readingText,
+      unit: ot.unit,
+      workDate: validWhen ? todayInChile(validWhen) : todayInChile(),
+      known: row ? { readings: row.readings, initial: row.initial } : null,
+    })
+    if (!check.ok) next.reading = check.message
     if (!estimate) next.estimate = "Indica la entrega estimada."
     else if (entryDay && estimate < entryDay) next.estimate = "La entrega no puede ser antes del ingreso."
     setErrors(next)
@@ -129,7 +131,7 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
       <div>
         <Label htmlFor="ot-lectura">{ot.unit === "km" ? "Odómetro al ingresar" : "Horómetro al ingresar"}</Label>
         <input id="ot-lectura" className={errors.reading ? "inp bad" : "inp"} inputMode="decimal" autoComplete="off" value={parseReadingInput(readingText).text} aria-invalid={Boolean(errors.reading)}
-          onChange={(event) => { setReadingText(event.target.value); setErrors({}) }} />
+          onChange={(event) => { setReadingText(readingFromTyping(readingText, event.target.value)); setErrors({}) }} />
         {last ? <p className="hint">Última lectura del {meter}: <span className="mono">{formatReading(last.value, ot.unit)}</span></p> : null}
         <FieldError message={errors.reading} />
       </div>

@@ -17,9 +17,11 @@ describe("«Mis notas»: estado en lenguaje simple y motivo a la vista", () => {
   it("cada estado del servidor se dice con palabras y tono", () => {
     const states = ["enviada", "aceptada", "en_espera", "en_gestion", "en_compra", "recibida_parcial", "cerrada", "rechazada", "anulada"] as const
     const labels = states.map((status, index) => mine([ownNote({ id: `n-${index}`, status, createdAt: `2026-10-28T10:0${index}:00.000Z` })])[0]!)
-    expect(labels.map((note) => note.label)).toEqual(["Enviada", "Aceptada", "En espera", "En gestión", "En compra", "Llegó una parte", "Cerrada", "Rechazada", "Anulada"])
-    expect(labels.find((note) => note.state === "cerrada")?.tone).toBe("ok")
-    expect(labels.find((note) => note.state === "rechazada")?.tone).toBe("bad")
+    expect(labels.map((note) => note.label)).toEqual(["Enviada", "Aceptada", "En espera", "Por resolver", "En compra", "Llegó una parte", "Cerrada", "Rechazada", "Anulada"])
+    // El tono es el de la web (una sola fuente): lo pendiente en naranja, lo cerrado en gris, lo rechazado en rojo.
+    expect(labels.map((note) => note.tone)).toEqual(["signal", "signal", "neutral", "signal", "info", "signal", "neutral", "danger", "neutral"])
+    expect(labels.find((note) => note.state === "cerrada")?.tone).toBe("neutral")
+    expect(labels.find((note) => note.state === "rechazada")?.tone).toBe("danger")
     for (const note of labels) expect(note.detail.length).toBeGreaterThan(0)
   })
 
@@ -53,7 +55,10 @@ describe("«Mis notas»: estado en lenguaje simple y motivo a la vista", () => {
 
   it("el avance de recepción por línea dice «Llegó 2 de 5», y «Usado» aparte cuando la línea ya se consumió", () => {
     expect(noteLineText({ stage: "en_bodega", quantity: 5, arrived: 2, used: 0, rejectionReason: null })).toMatchObject({ label: "Llegó 2 de 5", tone: "info", complete: false })
-    expect(noteLineText({ stage: "en_bodega", quantity: 5, arrived: 5, used: 0, rejectionReason: null })).toMatchObject({ label: "Llegó 5 de 5", tone: "ok", complete: true })
+    expect(noteLineText({ stage: "en_bodega", quantity: 5, arrived: 5, used: 0, rejectionReason: null })).toMatchObject({ label: "Llegó 5 de 5", tone: "success", complete: true })
+    // La línea pedida, en compra y rechazada usan los tonos de la web: naranja lo pendiente, rojo lo rechazado.
+    expect(noteLineText({ stage: "pedido", quantity: 5, arrived: 0, used: 0, rejectionReason: null })).toMatchObject({ label: "Pedido", tone: "signal" })
+    expect(noteLineText({ stage: "rechazado", quantity: 5, arrived: 0, used: 0, rejectionReason: "Ya hay" })).toMatchObject({ label: "Rechazado: Ya hay", tone: "danger" })
     expect(noteLineText({ stage: "en_bodega", quantity: 2, arrived: 1.5, used: 1, rejectionReason: null })).toMatchObject({ label: "Llegó 1,5 de 2", detail: "Usado 1 de 1,5" })
     expect(noteLineText({ stage: "en_compra", quantity: 5, arrived: 0, used: 0, rejectionReason: null })).toMatchObject({ label: "En compra" })
     expect(noteLineText({ stage: "por_enviar", quantity: 5, arrived: 0, used: 0, rejectionReason: null })).toMatchObject({ label: "Por enviar" })
@@ -123,7 +128,7 @@ describe("«Mis notas»: lo que aún está en el teléfono", () => {
   it("un envío rechazado queda a la vista con su motivo hasta que se lee, y es de quien lo pidió", () => {
     const rejected = { ...freePartsNoteItem(1), status: "rejected" as const, lastError: "Esa faena no es de tu alcance." }
     const [note] = mine([], [rejected, { ...freePartsNoteItem(2, { authorUserId: "u-2" }), status: "rejected" as const }])
-    expect(note).toMatchObject({ state: "no_enviada", label: "No se pudo enviar", reason: "Esa faena no es de tu alcance.", open: true, queueId: rejected.id })
+    expect(note).toMatchObject({ state: "no_enviada", label: "Rechazado", reason: "Esa faena no es de tu alcance.", open: true, queueId: rejected.id })
     expect(mine([], [rejected, { ...freePartsNoteItem(2, { authorUserId: "u-2" }), status: "rejected" as const }])).toHaveLength(1)
   })
 

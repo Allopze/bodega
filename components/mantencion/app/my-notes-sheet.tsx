@@ -1,9 +1,10 @@
 "use client"
 
-import { useId, useState, type CSSProperties } from "react"
+import { useId, useState } from "react"
 import { shortWhen } from "@/lib/mantencion/client/home-model"
-import { splitMyNotes, type MyNote, type MyNoteLine, type NoteTone } from "@/lib/mantencion/client/parts-notes-model"
+import { splitMyNotes, type MyNote, type MyNoteLine } from "@/lib/mantencion/client/parts-notes-model"
 import { qtyText } from "@/lib/mantencion/client/ot-model"
+import { quantityPreview } from "@/lib/mantencion/quantity"
 import { discardRejectedNote } from "@/lib/mantencion/client/queue"
 import { useAppData } from "./app-context"
 import { Sheet } from "./dialog"
@@ -16,21 +17,14 @@ import { StageIcon } from "./ot-parts-section"
  * Las que aún están en el teléfono salen «Por enviar». Es una lista de lectura: pedir más se hace desde «Pedir repuestos».
  */
 
-/** El estado nunca va sólo en color: es el texto de la etiqueta; el color lo refuerza. */
-const TAG: Record<NoteTone, CSSProperties> = {
-  wait: { background: "#fff3c4", color: "#5c4600" },
-  info: { background: "var(--ln3)", color: "var(--ink)" },
-  ok: { background: "var(--gt)", color: "var(--gi)" },
-  bad: { background: "#fbe3dc", color: "#8f1c12" },
-}
-
 function LineRow({ line }: { line: MyNoteLine }) {
-  const unit = line.unit && line.unit !== "unidad" ? ` ${line.unit}` : ""
+  // La unidad concuerda con la cantidad («2 bidones», «1,5 litros»), igual que en la web (UI-NP-9).
+  const amount = line.unit && line.unit !== "unidad" ? quantityPreview(line.quantity, line.unit) : qtyText(line.quantity)
   return (
     <li className="prow">
       <span className={`pico ${line.tone}`} aria-hidden="true"><StageIcon line={line} /></span>
       <div className="prtxt">
-        <div className="prname"><span className="prq">{qtyText(line.quantity)}{unit}</span> <span>{line.description}</span></div>
+        <div className="prname"><span className="prq">{amount}</span> <span>{line.description}</span></div>
         <div className={`pst ${line.tone}`}>{line.label}</div>
         {line.detail ? <div className="hint" style={{ marginTop: 0 }}>{line.detail}</div> : null}
       </div>
@@ -52,6 +46,8 @@ function arrivalsText(note: MyNote): string {
 function NoteCard({ note, now }: { note: MyNote; now: number }) {
   const heading = useId()
   const lines = note.lines
+  // Como `string`: el tipo llega del modelo (`NoteStatusTone` en la base de P1d); la comparación vale igual con cualquiera de los dos.
+  const tone: string = note.tone
   const arrivals = note.arrivedLines > 0 && note.state !== "por_enviar" && note.state !== "no_enviada"
   return (
     <section className="card" aria-labelledby={heading} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -62,15 +58,16 @@ function NoteCard({ note, now }: { note: MyNote; now: number }) {
           <div className="hint" style={{ marginTop: 0 }}>{shortWhen(note.createdAt, now)}</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flexShrink: 0 }}>
-          <span className="dtag" style={TAG[note.tone]}>{note.label}</span>
-          {note.urgent ? <span className="dtag" style={TAG.bad}>Urgente</span> : null}
+          {/* El estado nunca va sólo en color: es el texto de la etiqueta. Tono canónico (`NoteStatusTone`): signal, info, success, danger, neutral. */}
+          <span className={`dtag t-${note.tone}`}>{note.label}</span>
+          {note.urgent ? <span className="dtag t-danger">Urgente</span> : null}
         </div>
       </div>
       <div className="hint" style={{ margin: 0 }}>{note.detail}</div>
       {note.reason ? (
-        <div className={note.tone === "bad" ? "pst bad" : "pst"}>{note.state === "en_espera" ? "Motivo de la espera" : "Motivo"}: {note.reason}</div>
+        <div className={tone === "danger" ? "pst danger" : "pst"}>{note.state === "en_espera" ? "Motivo de la espera" : "Motivo"}: {note.reason}</div>
       ) : null}
-      {arrivals ? <div className="pst ok">{arrivalsText(note)}</div> : null}
+      {arrivals ? <div className="pst success">{arrivalsText(note)}</div> : null}
       {note.observation ? <div className="hint" style={{ margin: 0 }}>Tu observación: {note.observation}</div> : null}
       <ul className="prlist" aria-label={`Repuestos de ${note.code ?? "este pedido"}`}>
         {lines.map((line) => <LineRow key={line.key} line={line} />)}
@@ -107,7 +104,6 @@ export function MyNotesSheet({ notes, onClose }: { notes: MyNote[]; onClose: () 
       <Fold label="Cerradas, rechazadas y anuladas" count={closed.length}>
         {closed.map((note) => <NoteCard key={note.key} note={note} now={now} />)}
       </Fold>
-      <button type="button" className="btns wide" onClick={onClose}>Cerrar</button>
     </Sheet>
   )
 }

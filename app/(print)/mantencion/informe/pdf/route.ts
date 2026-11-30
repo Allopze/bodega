@@ -9,6 +9,14 @@ import { loadPanelReport, REPORT_PERMISSION } from "../report-data"
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
+/**
+ * Error en JSON `{ error }`, como lo lee `PdfDownloadButton`: sin esto, el navegador bajaba el texto de error como si
+ * fuera el PDF (UI-IMP-1).
+ */
+function pdfError(message: string, status: number): Response {
+  return Response.json({ error: message }, { status })
+}
+
 /** El informe no tiene entidad: se imprime la hoja fija con la faena y el período en la query. */
 const INFORME_SPEC = PRINT_DOCUMENT_SPECS.mantencion_informe
 
@@ -23,9 +31,9 @@ export async function GET(req: Request) {
   try {
     session = await requireAnyPermission(["mant:records:view_worksite", "mant:records:view_all"], "/mantencion/panel")
   } catch {
-    return new Response("No autorizado", { status: 403 })
+    return pdfError("No autorizado", 403)
   }
-  if (!can(session, REPORT_PERMISSION)) return new Response("No autorizado", { status: 403 })
+  if (!can(session, REPORT_PERMISSION)) return pdfError("No autorizado", 403)
 
   const incoming = new URL(req.url).searchParams
   // Sólo se reenvían los cuatro filtros, que la página vuelve a validar contra el alcance.
@@ -48,7 +56,7 @@ export async function GET(req: Request) {
       credential: printCredentialFromCookieHeader(req.headers.get("cookie")),
     })
   } catch (error) {
-    if (error instanceof PrintRenderError) return new Response("No se pudo generar el informe", { status: 502 })
+    if (error instanceof PrintRenderError) return pdfError("No se pudo generar el informe. Inténtalo de nuevo.", 502)
     throw error
   }
 

@@ -17,8 +17,8 @@ import {
  *      saca de la espera: nace UNA solicitud de repuestos ya aprobada, sin OT y en la faena de la nota, con sus dos líneas, y esas
  *      líneas aparecen en la cola de /compras; la nota queda «En compra»;
  *   3  Compras toma la solicitud aprobada desde su cola, arma y emite la OC (catalogando la línea libre): la nota sigue «En compra»
- *      con la OC a la vista en cada línea. «Comprar» a mano (`?np=`) lo cubre `notas-pedido.spec.ts`;
- *   4  la recepción en faena de una parte → «Recibida parcial» y el stock de la faena sube; recibir más de lo comprado se rechaza;
+ *      con la OC a la vista en cada línea. «Armar solicitud…» a mano (`?np=`) lo cubre `notas-pedido.spec.ts`;
+ *   4  la recepción en faena de una parte → «Llegó una parte» y el stock de la faena sube; recibir más de lo comprado se rechaza;
  *   5  la recepción del resto cierra la nota sola, y el historial cuenta todas las transiciones.
  *
  * Con estado y en orden, pero autocontenida: siembra su propio repuesto (sufijo por corrida). Usuarios de
@@ -126,7 +126,7 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
     await expect(page.getByText("Sin OT", { exact: true }).first()).toBeVisible()
     await expect(lineaDe(page, REPUESTO_CICLO.name)).toContainText(`Cargo: ${equipo.code}`)
     await expect(lineaDe(page, LIBRE_CICLO)).toContainText("× 2")
-    for (const nombre of [ACEPTAR_Y_ENVIAR, "Poner en espera", "Rechazar nota", "Anular nota", "Comprar", "Enviar a compra", "Reservar de bodega"]) {
+    for (const nombre of [ACEPTAR_Y_ENVIAR, "Poner en espera", "Rechazar nota", "Anular nota", "Armar solicitud…", "Enviar esta línea a compra", "Reservar de bodega"]) {
       await expect(page.getByRole("button", { name: nombre, exact: true }), `«${nombre}» no se ofrece a quien sólo pide`).toHaveCount(0)
       await expect(page.getByRole("link", { name: nombre, exact: true })).toHaveCount(0)
     }
@@ -147,15 +147,15 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
     await fila.getByRole("link", { name: nota.code, exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${detalle(nota.id)}$`))
     // Sin OT no se aparta stock: la línea del catálogo ofrece enviar a compra, comprar o rechazar, no reservar.
-    await expect(lineaDe(page, REPUESTO_CICLO.name).getByRole("link", { name: "Comprar", exact: true })).toBeVisible()
-    await expect(lineaDe(page, REPUESTO_CICLO.name).getByRole("button", { name: "Enviar a compra", exact: true })).toBeVisible()
+    await expect(lineaDe(page, REPUESTO_CICLO.name).getByRole("link", { name: "Armar solicitud…", exact: true })).toBeVisible()
+    await expect(lineaDe(page, REPUESTO_CICLO.name).getByRole("button", { name: "Enviar esta línea a compra", exact: true })).toBeVisible()
     await expect(lineaDe(page, REPUESTO_CICLO.name).getByRole("button", { name: "Reservar de bodega", exact: true })).toHaveCount(0)
     // Aceptar es aprobar la compra: el botón lo dice (no hay un «Aceptar» a secas).
     await expect(page.getByRole("button", { name: ACEPTAR_Y_ENVIAR, exact: true })).toBeVisible()
     await expect(page.getByRole("button", { name: "Aceptar", exact: true })).toHaveCount(0)
     expect(await comprasDeNota(nota.id), "antes de aceptar no hay solicitud").toEqual([])
 
-    // En espera (desde «enviada»): el motivo es obligatorio (al menos 5 letras) y se muestra en la nota.
+    // En espera (desde «enviada»): el motivo es obligatorio (al menos 10 caracteres) y se muestra en la nota.
     await page.getByRole("button", { name: "Poner en espera", exact: true }).click()
     const dialogo = page.getByRole("dialog", { name: `Poner ${nota.code} en espera` })
     const confirmar = dialogo.getByRole("button", { name: "Poner en espera", exact: true })
@@ -170,9 +170,9 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
     await expect(page.getByText("Esta nota está en espera")).toBeVisible()
     await expect(page.getByText("Motivo: Esperando el visto bueno del jefe de taller").first()).toBeVisible()
     // En espera las líneas no se resuelven ni se envían a compra: sólo queda aceptar la nota (o rechazarla o anularla).
-    await expect(page.getByRole("link", { name: "Comprar", exact: true })).toHaveCount(0)
-    await expect(page.getByRole("button", { name: "Enviar a compra", exact: true })).toHaveCount(0)
-    await expect(lineaDe(page, LIBRE_CICLO).getByRole("button", { name: "Rechazar", exact: true })).toHaveCount(0)
+    await expect(page.getByRole("link", { name: "Armar solicitud…", exact: true })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Enviar esta línea a compra", exact: true })).toHaveCount(0)
+    await expect(lineaDe(page, LIBRE_CICLO).getByRole("button", { name: "Rechazar esta línea", exact: true })).toHaveCount(0)
     await expect(page.getByRole("button", { name: "Poner en espera", exact: true })).toHaveCount(0)
     expect(await comprasDeNota(nota.id), "en espera no sale ninguna solicitud").toEqual([])
 
@@ -204,8 +204,8 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
     await page.reload()
     await expect(page.getByText("En compra", { exact: true }).first()).toBeVisible({ timeout: 30_000 })
     await expect(page.getByRole("button", { name: ACEPTAR_Y_ENVIAR, exact: true })).toHaveCount(0)
-    await expect(page.getByRole("button", { name: "Enviar a compra", exact: true })).toHaveCount(0)
-    await expect(page.getByRole("link", { name: "Comprar", exact: true })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Enviar esta línea a compra", exact: true })).toHaveCount(0)
+    await expect(page.getByRole("link", { name: "Armar solicitud…", exact: true })).toHaveCount(0)
     await expect(lineaDe(page, LIBRE_CICLO).getByRole("list", { name: `Compras de ${LIBRE_CICLO}` }).getByRole("link", { name: compras[0]!.requestCode })).toBeVisible()
 
     // Las dos líneas caen solas en la cola «Pendientes de orden de compra» de /compras, a nombre de la solicitud aprobada.
@@ -284,7 +284,7 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
 
   // ── 4 · Recepción parcial en faena ──────────────────────────────────────────────────────────────
 
-  test("4 · recibir más de lo comprado se rechaza; la recepción parcial en faena deja la nota «Recibida parcial» y sube el stock", async ({ page }) => {
+  test("4 · recibir más de lo comprado se rechaza; la recepción parcial en faena deja la nota «Llegó una parte» y sube el stock", async ({ page }) => {
     expect(orderId, "depende del paso 3").toBeTruthy()
     const errores = vigilarConsola(page)
     await entrarPlataforma(page, ADMIN)
@@ -319,11 +319,11 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
     await expect(ingreso).toContainText(REPUESTO_CICLO.name)
     await expect(ingreso).toContainText("+1")
 
-    // La nota: «Recibida parcial», con lo que llegó de la línea del catálogo.
+    // La nota: «Llegó una parte», con lo que llegó de la línea del catálogo.
     await page.goto(detalle(nota.id))
-    await expect(page.getByText("Recibida parcial", { exact: true }).first()).toBeVisible()
+    await expect(page.getByText("Llegó una parte", { exact: true }).first()).toBeVisible()
     await expect(lineaDe(page, REPUESTO_CICLO.name).getByRole("list", { name: "Avance de la línea" })).toContainText(`Llegó 1/${CANTIDAD.catalogo}`)
-    await expect(historial(page).filter({ hasText: "Recibida parcial" })).toHaveCount(1)
+    await expect(historial(page).filter({ hasText: "Llegó una parte" })).toHaveCount(1)
     expect(errores).toEqual([])
   })
 
@@ -359,7 +359,7 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
     await page.goto(detalle(nota.id))
     await expect(historial(page)).toHaveCount(6, { timeout: 30_000 })
     await expect(historial(page).first()).toContainText("Nota creada")
-    await expect(historial(page).last()).toContainText("Recibida parcial")
+    await expect(historial(page).last()).toContainText("Llegó una parte")
     await expect(historial(page).last()).toContainText("Cerrada")
     await expect(historial(page).filter({ hasText: "Motivo: Esperando el visto bueno del jefe de taller" })).toHaveCount(1)
     await expect(page.getByText("Cerrada", { exact: true }).first()).toBeVisible()
@@ -367,7 +367,7 @@ test.describe("Nota de pedido sin OT · ciclo completo", () => {
     for (const nombre of [ACEPTAR_Y_ENVIAR, "Poner en espera", "Rechazar nota", "Anular nota"]) {
       await expect(page.getByRole("button", { name: nombre, exact: true })).toHaveCount(0)
     }
-    await expect(page.getByRole("link", { name: "Comprar", exact: true })).toHaveCount(0)
+    await expect(page.getByRole("link", { name: "Armar solicitud…", exact: true })).toHaveCount(0)
 
     // La bandeja la pasa a «Cerradas».
     await page.goto("/mantencion/notas-pedido?estado=cerradas")

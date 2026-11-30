@@ -8,7 +8,9 @@ import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { guardPermission } from "@/lib/auth/can"
 import type { ExportActionResult } from "@/components/ui/export-button"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
-import { createEquipment, updateEquipmentPlan, type EquipmentInput, type EquipmentResult } from "@/lib/services/mantencion/equipment"
+import {
+  createEquipment, lookupFleetCalce, updateEquipmentPlan, type EquipmentInput, type EquipmentResult, type FleetCalceLookup,
+} from "@/lib/services/mantencion/equipment"
 import { buildEquipmentTemplate, commitEquipmentImport, IMPORT_MAX_BYTES, previewEquipmentImport, type ImportPreview, type ImportSummary } from "@/lib/services/mantencion/equipment-import"
 import { exportEquipment } from "@/lib/services/mantencion/export-equipment"
 import { INCORPORATE_MAX_ROWS, incorporateFleetVehicles, type IncorporationResult } from "@/lib/services/mantencion/fleet-incorporation"
@@ -94,19 +96,45 @@ export async function createEquipmentAction(_prev: ActionState, formData: FormDa
   const guard = await guardPermission("mant:equipment:manage", PATH)
   if (guard.error) return guard.error
   let vehicleId: string
+  let incorporated = false
   const input = readEquipmentForm(formData)
   try {
     const result = await createEquipment(equipmentActor(guard.session), input)
     if (!result.ok) return toState(result)
     vehicleId = result.data.vehicleId
+    incorporated = result.data.incorporated
   } catch (error) {
     // El índice único del código (tras normalizarlo) es la última barrera: «KA-071» y «KA-71» son el mismo equipo.
     const message = duplicateEquipmentCodeMessage(input.code)
     return actionErrorResult(error, "No se pudo crear el equipo. Inténtalo de nuevo.", { unique: { [FUEL_VEHICLE_CODE_UNIQUE]: message } })
   }
   revalidateEquipment(vehicleId)
-  // Cae en la ficha del equipo recién creado, ya en modo lectura.
-  redirect(`${vehicleFichaHref(vehicleId, "mantencion")}?creado=1`)
+  // Cae en la ficha del equipo recién creado, ya en modo lectura. Si era un vehículo que ya estaba en la flota, lo dice (UI-EQ-1).
+  redirect(`${vehicleFichaHref(vehicleId, "mantencion")}?${incorporated ? "incorporado" : "creado"}=1`)
+}
+
+const fleetCalceSchema = z.object({
+  code: z.string().max(40),
+  plate: z.string().max(20),
+  noPlate: z.boolean(),
+  equipmentTypeId: z.string().max(64),
+  worksiteId: z.string().max(64),
+  model: z.string().max(120),
+  /** Tal como lo escribe el formulario (sólo dígitos o vacío): el servidor lo lleva a número. */
+  year: z.string().max(6),
+})
+
+/**
+ * Consulta de «Nuevo equipo» (UI-EQ-1): ¿el código o la patente que se escribe ya están en la flota? Sólo lee; el alta
+ * vuelve a validar todo al enviar. Quien no tiene el permiso recibe «sin coincidencia», no un dato de la flota.
+ */
+export async function fleetCalceAction(input: z.input<typeof fleetCalceSchema>): Promise<FleetCalceLookup> {
+  const guard = await guardPermission("mant:equipment:manage", PATH)
+  if (guard.error) return { kind: "none" }
+  const parsed = fleetCalceSchema.safeParse(input)
+  if (!parsed.success) return { kind: "none" }
+  const year = /^\d{4}$/.test(parsed.data.year.trim()) ? Number(parsed.data.year.trim()) : null
+  return lookupFleetCalce(equipmentActor(guard.session), { ...parsed.data, year })
 }
 
 /**

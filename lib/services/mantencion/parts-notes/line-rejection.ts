@@ -48,6 +48,9 @@ export interface RejectableLine {
   /** Null: nota sin OT. */
   workOrderId: string | null
   resolution: string
+  /** Para el rastro de la OT (UI-NP-15): qué repuesto y cuánto. Opcionales: quien no los tiene (un cierre automático) no los escribe. */
+  description?: string
+  quantity?: number
 }
 
 /**
@@ -76,7 +79,12 @@ export async function rejectLineTx(tx: Tx, line: RejectableLine, input: {
     workOrderId: line.workOrderId, worksiteId: line.noteWorksiteId, noteId: line.noteId, code: line.code,
     actor: input.actor, action: "update", reason: input.reason,
     oldState: { itemId: line.itemId, resolution: line.resolution },
-    changeSet: { itemId: line.itemId, resolution: "rechazada", reason: input.reason, ...input.extra },
+    changeSet: {
+      itemId: line.itemId, resolution: "rechazada", reason: input.reason,
+      ...(line.description !== undefined ? { itemDescription: line.description } : {}),
+      ...(line.quantity !== undefined ? { quantity: line.quantity } : {}),
+      ...input.extra,
+    },
   })
 }
 

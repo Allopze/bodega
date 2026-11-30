@@ -51,7 +51,7 @@ describe("hoja de Planificación", () => {
   it("horas: los rótulos hablan de horas, y lo que el equipo no tiene queda vacío, nunca en cero", () => {
     const sheet = planningSheet([
       planRow({
-        unit: "h", plate: "TO-37", code: "TO-37", scheduleName: null, frequency: null, lastDate: null, programmed: null, real: null,
+        unit: "h", plate: "TO-37", code: "TO-37", scheduleName: null, frequency: null, lastDate: null, programmed: null, real: null, state: "sin_pauta",
         current: null, next: null, delta: null, remaining: null, base: null, dailyUsage: null, estimatedDate: null, estimateNote: null,
       }),
     ], "h")
@@ -59,7 +59,7 @@ describe("hoja de Planificación", () => {
     expect(sheet.headers).toContain("Tocaba a los (h)")
     expect(sheet.headers).toContain("Frecuencia (h)")
     expect(sheet.headers).toContain("Uso diario (h/día)")
-    expect(sheet.rows[0]).toEqual(["TO-37", "TO-37", "Camión", "Teno", null, null, null, null, null, null, null, null, null, null, null, "Sin dato", null])
+    expect(sheet.rows[0]).toEqual(["TO-37", "TO-37", "Camión", "Teno", null, null, null, null, null, null, null, null, null, null, null, "Sin pauta", null])
   })
 
   it("el estado sigue el semáforo de la pantalla: vencida, próxima o al día", () => {
@@ -76,8 +76,9 @@ describe("hoja de Planificación", () => {
     expect(observation({ manual: true, manualReason: null })).toBe("Intervalo ajustado a mano")
     expect(observation({ declared: true, evidence: "Planilla 2026" })).toBe("Preventiva declarada (respaldo: Planilla 2026)")
     expect(observation({ declared: true, evidence: null })).toBe("Preventiva declarada")
-    expect(observation({ outOfRange: true })).toBe("La última mantención queda fuera del período elegido")
-    expect(observation({ manual: true, manualReason: "x", outOfRange: true })).toBe("Intervalo ajustado a mano: x; La última mantención queda fuera del período elegido")
+    // La última mantención no se compara con un período que la pestaña no tiene: no hay observación de rango (UI-PAN-23).
+    expect(observation({ outOfRange: true })).toBeNull()
+    expect(observation({ manual: true, manualReason: "x", outOfRange: true })).toBe("Intervalo ajustado a mano: x")
     expect(observation({ estimatedDate: null, estimateNote: "El equipo no registra uso en los últimos 30 días" })).toBe("Sin fecha estimada: El equipo no registra uso en los últimos 30 días")
   })
 
@@ -267,7 +268,7 @@ describe("hoja «Filtros»", () => {
     expect(sheet.worksheetName).toBe("Filtros")
     expect(sheet.headers).toEqual(["Concepto", "Detalle"])
     expect(detail(sheet, "Pestaña")).toEqual(["Correctivo"])
-    expect(detail(sheet, "Unidad de control")).toEqual(["Por kilómetros"])
+    expect(detail(sheet, "Unidad de control")).toEqual(["Kilómetros"])
     expect(detail(sheet, "Período")).toEqual(["01-10-2026 al 31-10-2026"])
     expect(detail(sheet, "Faenas")).toEqual(["Todas las faenas de tu alcance"])
     expect(detail(sheet, "Equipos")).toEqual(["Todos"])
@@ -316,7 +317,7 @@ describe("hoja «Filtros»", () => {
       notes: [],
     })
     expect(detail(sheet, "Pestaña")).toEqual(["Preventivo"])
-    expect(detail(sheet, "Unidad de control")).toEqual(["Por horas"])
+    expect(detail(sheet, "Unidad de control")).toEqual(["Horas"])
     // Las opciones traen sólo faenas ACTIVAS del alcance: una faena que no está ahí puede ser ajena o estar cerrada, y el
     // libro puede traer filas de ella. Por eso no dice «sin datos» ni «fuera de tu alcance» a secas.
     expect(detail(sheet, "Faenas")).toEqual(["1 faena sin nombre disponible (fuera de tu alcance o inactiva)"])
@@ -357,7 +358,7 @@ describe("hoja «Filtros»", () => {
       context: context({ filters: { tab: "planificacion", unit: "h", planningState: "vencida", dateField: "ultima", dateFrom: "2026-06-01", dateTo: "2026-09-30" } }),
       notes: [],
     })
-    expect(detail(sheet, "Unidad de control")).toEqual(["Por horas"])
+    expect(detail(sheet, "Unidad de control")).toEqual(["Horas"])
     expect(detail(sheet, "Estado")).toEqual(["Vencidas"])
     expect(detail(sheet, "Última mantención")).toEqual(["01-06-2026 al 30-09-2026"])
     const shortcut = filtersSheet({ tab: "planificacion", context: context({ filters: { tab: "planificacion", dateTo: "2026-12-27" } }), notes: [] })
@@ -366,3 +367,12 @@ describe("hoja «Filtros»", () => {
     expect(detail(invalid, "Fechas")[0]).toMatch(/no eran válidas/)
   })
 })
+
+describe("Hoja de Planificación · nota del rango de fechas (UI-PAN-1)", () => {
+  it("dice que las vencidas entran siempre y cuántas próximas sin fecha quedan fuera del rango", () => {
+    const cross = {} as Parameters<typeof planningNotes>[0]
+    expect(planningNotes(cross, "km", 3).join(" ")).toContain("Con un rango de fechas, las vencidas entran siempre. Las próximas sin fecha estimada no entran (son 3).")
+    expect(planningNotes(cross, "km").join(" ")).toContain("Las próximas sin fecha estimada no entran.")
+  })
+})
+

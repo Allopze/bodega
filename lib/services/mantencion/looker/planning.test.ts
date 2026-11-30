@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import type { FleetRow } from "../fleet"
-import { buildPlanningData, matchesDateRange, planningStateOf, remainingTone, toPlanningRow } from "./planning"
+import { buildPlanningData, countUndatedPlanning, matchesDateRange, planningStateOf, remainingTone, toPlanningRow } from "./planning"
+import { dateShortcutHref } from "./filter-hrefs"
+import { parseLookerFilters } from "./filters"
 import { isOnTime, remainingText, timingDetail, timingText, timingTone } from "./planning-rules"
 import type { PlanningRow } from "./types"
 
@@ -173,10 +175,10 @@ describe("Planificación · ¿se hizo a tiempo?", () => {
     expect(timingDetail({ programmed: null, real: 10 }, "km")).toBeNull()
   })
 
-  it("«Faltan» y «Vencida por»", () => {
-    expect(remainingText(3_144, "km")).toBe("Faltan 3.144 km")
-    expect(remainingText(-11_801, "km")).toBe("Vencida por 11.801 km")
-    expect(remainingText(0, "h")).toBe("Vencida por 0 h")
+  it("«Faltan», «pasada por» y «ya corresponde», el mismo texto que la ficha (UI-TRV-5)", () => {
+    expect(remainingText(3_144, "km")).toBe("faltan 3.144 km")
+    expect(remainingText(-11_801, "km")).toBe("pasada por 11.801 km")
+    expect(remainingText(0, "h")).toBe("ya corresponde")
     expect(remainingText(null, "km")).toBeNull()
   })
 })
@@ -233,3 +235,54 @@ describe("Planificación · rango de fechas y cifras", () => {
     expect(planningStateOf(data.rows[4]!)).toBe("sin_dato")
   })
 })
+
+describe("Planificación · vencidas y próximas sin fecha (UI-PAN-1)", () => {
+  // Una vencida sin fecha estimada (sin lecturas en 30 días) no sale de los atajos ni del rango de fechas de la próxima.
+  const overdueNoDate = planned({ vehicleId: "f", code: "F", remaining: -500, base: 10_000, estimatedDate: null, lastDate: null })
+  const upcomingNoDate = planned({ vehicleId: "d", code: "D", remaining: 9_000, base: 10_000, estimatedDate: null, lastDate: null })
+  const noCalc = planned({ vehicleId: "e", code: "E", remaining: null, base: null, estimatedDate: null, lastDate: null })
+  const rows = [overdueNoDate, upcomingNoDate, noCalc]
+
+  it("con un atajo (`hasta`) la vencida sin fecha entra y cuenta en «Vencidas»", () => {
+    const data = buildPlanningData(rows, { ...NO_FILTER, dateTo: "2026-12-27" }, null)
+    expect(data.rows.map((r) => r.code)).toEqual(["F"])
+    expect(data.counts.vencida).toBe(1)
+  })
+
+  it("con un rango explícito la vencida sin fecha también entra; la próxima sin fecha no", () => {
+    const data = buildPlanningData(rows, { ...NO_FILTER, dateFrom: "2026-11-01", dateTo: "2027-12-31" }, null)
+    expect(data.rows.map((r) => r.code)).toEqual(["F"])
+  })
+
+  it("con `ultima` la regla no aplica: la vencida sin fecha de última mantención queda fuera", () => {
+    const filters = { ...NO_FILTER, dateField: "ultima" as const, dateTo: "2026-12-27" }
+    expect(matchesDateRange(overdueNoDate, filters)).toBe(false)
+  })
+
+  it("cuenta las próximas sin fecha que el rango deja fuera, sin las vencidas ni las sin cálculo", () => {
+    expect(countUndatedPlanning(rows, { ...NO_FILTER, dateTo: "2026-12-27" })).toBe(1)
+    expect(countUndatedPlanning(rows, NO_FILTER)).toBe(0)
+    expect(countUndatedPlanning(rows, { ...NO_FILTER, dateField: "ultima", dateTo: "2026-12-27" })).toBe(0)
+  })
+
+  it("con `estado` el conteo sólo cuenta las de ese estado", () => {
+    expect(countUndatedPlanning(rows, { ...NO_FILTER, dateTo: "2026-12-27", planningState: "vencida" })).toBe(0)
+    expect(countUndatedPlanning(rows, { ...NO_FILTER, dateTo: "2026-12-27", planningState: "al_dia" })).toBe(1)
+  })
+})
+
+describe("Planificación · «Próximos 7 días» produce el filtro que enlaza Hoy (UI-PAN-5)", () => {
+  it("fecha_hasta = hoy chileno + 7, sin fecha desde y con la faena elegida; una vencida sin fecha entra", () => {
+    const today = "2026-11-29"
+    const href = dateShortcutHref("/mantencion/panel", new URLSearchParams("pestana=planificacion&faena=ws-1"), today, 7)
+    const params = Object.fromEntries(new URL(href, "http://panel.test").searchParams)
+    const filters = parseLookerFilters(params, today)
+    expect(filters.dateField).toBe("proxima")
+    expect(filters.dateTo).toBe("2026-12-06")
+    expect(filters.dateFrom).toBeFalsy()
+    expect(filters.worksiteIds).toEqual(["ws-1"])
+    const overdue = planned({ vehicleId: "v", code: "V", remaining: -300, base: 10_000, estimatedDate: null, lastDate: null })
+    expect(buildPlanningData([overdue], filters, null).rows.map((r) => r.code)).toEqual(["V"])
+  })
+})
+

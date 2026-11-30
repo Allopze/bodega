@@ -6,6 +6,7 @@ import {
 } from "./filter-hrefs"
 import { filterChips } from "./filter-chips"
 import type { LookerOptions, ResolvedCrossFilters } from "./types"
+import { worksiteLabel } from "./filter-chips"
 
 const TODAY = "2026-11-23"
 
@@ -76,14 +77,15 @@ describe("filtros efectivos", () => {
     expect(queryFilters(parseLookerFilters({}, TODAY), noCross).unit).toBeNull()
   })
 
-  it("un filtro cruzado de equipo reemplaza al manual y deriva faena y unidad", () => {
+  it("un filtro cruzado de equipo reemplaza al manual y no pisa la faena del filtro (UI-PAN-18)", () => {
     const filters = parseLookerFilters({ pestana: "correctivo", faena: "ws-2", equipo: "v-2" }, TODAY)
     const cross: ResolvedCrossFilters = {
       equipment: { id: "v-1", code: "KA-143", plate: "SJFC-66", label: "KA-143 · SJFC-66", worksiteId: "ws-1", worksiteName: "Teno", unit: "km", intervals: [10_000, 40_000], frequency: 40_000 },
     }
     const query = queryFilters(filters, cross)
     expect(query.equipmentIds).toEqual(["v-1"])
-    expect(query.worksiteIds).toEqual(["ws-1"])
+    // La faena sigue siendo la del filtro manual: el equipo acota por sí solo, y lo hecho en otra faena cuenta.
+    expect(query.worksiteIds).toEqual(["ws-2"])
     expect(query.frequencies).toEqual([])
     expect(query.unit).toBe("km")
   })
@@ -247,29 +249,31 @@ describe("enlace entre pestañas del Panel", () => {
   it("conserva la unidad, el período y la faena al cambiar de pestaña, en el mismo orden para toda pestaña", () => {
     for (const tab of ["planificacion", "correctivo", "preventivo"] as const) {
       const params = queryOf(tabHref(PANEL, tab, CURRENT))
-      expect([...params.keys()]).toEqual(["pestana", "unidad", "desde", "hasta", "faena"])
+      expect([...params.keys()]).toEqual(["pestana", "unidad", "desde", "hasta", "faena", "equipo"])
       expect(params.get("unidad")).toBe("h")
       expect(params.get("pestana")).toBe(tab)
       expect(params.get("desde")).toBe("2026-01-01")
       expect(params.get("hasta")).toBe("2026-10-31")
       // Varias faenas viajan igual que las deja la barra de filtros: separadas por coma.
       expect(params.get("faena")).toBe("ws-1,ws-2")
+      // El equipo también viaja (UI-PAN-12).
+      expect(params.get("equipo")).toBe("v-1")
     }
   })
 
   it("«Hoy» conserva unidad, período y faena, sin `pestana` (la unidad vuelve al regresar)", () => {
-    expect(tabHref(PANEL, "hoy", CURRENT)).toBe(`${PANEL}?unidad=h&desde=2026-01-01&hasta=2026-10-31&faena=ws-1%2Cws-2`)
+    expect(tabHref(PANEL, "hoy", CURRENT)).toBe(`${PANEL}?unidad=h&desde=2026-01-01&hasta=2026-10-31&faena=ws-1%2Cws-2&equipo=v-1`)
   })
 
   it("la unidad km es la de por defecto y no se escribe", () => {
     expect(queryOf(tabHref(PANEL, "preventivo", { unidad: "km", faena: "ws-1" })).has("unidad")).toBe(false)
   })
 
-  it("descarta los filtros cruzados, el equipo, la frecuencia, la página, el estado, las fechas y la ficha de la pestaña que se deja", () => {
+  it("descarta los filtros cruzados, la frecuencia, la página, el estado, las fechas y la ficha de la pestaña que se deja (el equipo sí viaja)", () => {
     for (const tab of ["hoy", "planificacion", "correctivo", "preventivo"] as const) {
       const params = queryOf(tabHref(PANEL, tab, CURRENT))
       for (const dropped of [
-        "equipo", "frecuencia", "page", "x_equipo", "x_ot", "x_check", "x_conductor", "x_mes", "x_faena", "x_mecanico",
+        "frecuencia", "page", "x_equipo", "x_ot", "x_check", "x_conductor", "x_mes", "x_faena", "x_mecanico",
         "estado", "fecha", "fecha_desde", "fecha_hasta", "ficha", "pauta",
       ]) {
         expect(params.has(dropped), `${tab} no debe llevar ${dropped}`).toBe(false)
@@ -287,7 +291,7 @@ describe("enlace entre pestañas del Panel", () => {
   it("lo que viaja se lee igual en la pestaña de llegada (mismo período y misma faena)", () => {
     const raw = Object.fromEntries(queryOf(tabHref(PANEL, "preventivo", CURRENT)).entries())
     const arrived = parseLookerFilters(raw, "2026-11-26")
-    expect(arrived).toMatchObject({ tab: "preventivo", unit: "h", planningState: null, dateFrom: null, sheetVehicleId: null, from: "2026-01-01", to: "2026-10-31", worksiteIds: ["ws-1", "ws-2"], equipmentIds: [], frequencies: [], page: 1 })
+    expect(arrived).toMatchObject({ tab: "preventivo", unit: "h", planningState: null, dateFrom: null, sheetVehicleId: null, from: "2026-01-01", to: "2026-10-31", worksiteIds: ["ws-1", "ws-2"], equipmentIds: ["v-1"], frequencies: [], page: 1 })
     expect(arrived.cross).toEqual({})
   })
 })
@@ -434,3 +438,12 @@ describe("enlaces de unidad, estado, fechas y ficha", () => {
     expect(closeSheetHref(P, q(open))).toBe(`${P}?pestana=preventivo&faena=ws-1&x_mes=2026-10`)
   })
 })
+
+describe("Faenas inactivas con historial en el filtro (UI-PAN-20)", () => {
+  it("una faena cerrada se rotula «(inactiva)», igual que en Hoy; una activa, con su nombre", () => {
+    expect(worksiteLabel({ name: "Pacífico", isActive: false })).toBe("Pacífico (inactiva)")
+    expect(worksiteLabel({ name: "Santa Fe", isActive: true })).toBe("Santa Fe")
+    expect(worksiteLabel({ name: "Santa Fe" })).toBe("Santa Fe")
+  })
+})
+

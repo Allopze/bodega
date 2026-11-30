@@ -11,7 +11,9 @@ function EventTitle({ event }: { event: PartsNoteEvent }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {event.fromStatus && <NoteStatusBadge status={event.fromStatus} />}
-      <span aria-label="a" className="text-[var(--color-text-faint)]">→</span>
+      {/* La flecha es decorativa: el lector anuncia «pasó a» (UI-NP-20). */}
+      <span className="sr-only">pasó a</span>
+      <span aria-hidden className="text-[var(--color-text-faint)]">→</span>
       {to}
     </span>
   )

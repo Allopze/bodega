@@ -113,6 +113,8 @@ export function sanitizeDraft(raw: unknown, options: NewNoteOptions): NoteDraft 
     worksiteId,
     workOrderId,
     urgent: raw.urgent === true,
+    // «Equipo detenido» (con OT) se guarda y se restaura; sólo cuando es verdadero, así un borrador de antes queda igual (UI-NP-25).
+    ...(raw.equipmentStopped === true ? { equipmentStopped: true } : {}),
     notes: text(raw.notes, NEW_NOTE_NOTES_MAX),
     lines: lines.length ? lines : [newLine("l1", defaultCharge(options, workOrderId))],
   }

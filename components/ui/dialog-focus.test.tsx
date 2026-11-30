@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import * as React from "react"
-import { cleanup, fireEvent, render, screen, act } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, act, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet"
 
-function Harness({ kind }: { kind: "dialog" | "sheet" }) {
+function Harness({ kind, autoFocusField = false }: { kind: "dialog" | "sheet"; autoFocusField?: boolean }) {
   const [open, setOpen] = React.useState(false)
   const Root = kind === "dialog" ? Dialog : Sheet
   const Content = kind === "dialog" ? DialogContent : SheetContent
@@ -19,6 +19,7 @@ function Harness({ kind }: { kind: "dialog" | "sheet" }) {
           <Title>Título</Title>
           <Desc>Descripción</Desc>
           <input aria-label="Campo" />
+          {autoFocusField && <textarea aria-label="Motivo" autoFocus />}
         </Content>
       </Root>
     </>
@@ -38,6 +39,21 @@ describe.each(["dialog", "sheet"] as const)("retorno de foco (%s) sin Trigger de
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(screen.queryByRole("dialog")).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  // Causa: React enfoca el `autoFocus` al montar, antes de que Radix llame a
+  // `onOpenAutoFocus`; el hook guardaba ese campo (que luego se desmonta) y el
+  // foco caía en <body>. El disparador tiene que ser el botón que abrió.
+  it("devuelve el foco al botón aunque el diálogo abra con un campo autoFocus", async () => {
+    render(<Harness kind={kind} autoFocusField />)
+    const button = screen.getByRole("button", { name: "Abrir" })
+    button.focus()
+    fireEvent.click(button)
+    const motivo = await screen.findByRole("textbox", { name: "Motivo" })
+    await waitFor(() => expect(document.activeElement).toBe(motivo))
+    fireEvent.keyDown(motivo, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(document.activeElement).toBe(button)
   })
 })

@@ -13,18 +13,32 @@ import { cn, formatDate } from "@/lib/utils"
 import { CheckDetailView } from "./check-detail-view"
 
 /**
- * Cuándo se abrió la ficha: si ya hubo una navegación dentro de esta pantalla, la ficha se abrió con un `push` y
- * «atrás» la cierra; si la pantalla cargó con `ficha` en la dirección (un enlace compartido o una recarga), no hay
- * nada atrás a lo que volver y se cierra con `replace`. `FichaSessionMark` (siempre montado en el panel) marca el
- * primer montaje; la ficha lo lee al montarse.
+ * Cómo se abrió la ficha (UI-PAN-24). Un clic dentro del Panel la abre con un `push`: quien navega lo marca justo antes
+ * con `markFichaOpenedByPush`, y «Cerrar» vuelve atrás. Un enlace compartido o una recarga (`ficha` ya en la URL), y
+ * volver a la ficha con «atrás» desde otra página, no tienen a qué volver: se cierran con `replace`. La marca se lee al
+ * montar la ficha y se borra en su efecto, así no sobrevive a la siguiente apertura.
  */
-let panelMounted = false
+let pendingFichaPush = false
 
-export function FichaSessionMark() {
-  React.useEffect(() => {
-    panelMounted = true
-  }, [])
-  return null
+export function markFichaOpenedByPush() {
+  pendingFichaPush = true
+}
+
+/**
+ * Enlace a una ficha dentro del Panel. Vive aquí, en un módulo de cliente, porque un `onClick` no puede venir de un
+ * componente de servidor como la matriz. Sólo un clic normal cuenta como apertura con `push`: con otro botón o un
+ * modificador el navegador abre otra pestaña (UI-PAN-24; misma regla que `EquipmentCell`).
+ */
+export function FichaLink(props: React.ComponentProps<typeof Link>) {
+  return (
+    <Link
+      {...props}
+      onClick={(event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        markFichaOpenedByPush()
+      }}
+    />
+  )
 }
 
 /**
@@ -48,7 +62,10 @@ export function EquipmentCheckSheet({
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const [open, setOpen] = React.useState(true)
-  const [openedByPush] = React.useState(() => panelMounted)
+  const [openedByPush] = React.useState(() => pendingFichaPush)
+  React.useEffect(() => {
+    pendingFichaPush = false
+  }, [])
   const [pending, startTransition] = React.useTransition()
   const selectedId = detail?.selected?.id ?? ""
   const [shownId, setShownId] = React.useOptimistic(selectedId)
@@ -68,8 +85,9 @@ export function EquipmentCheckSheet({
   }
 
   const vehicle = detail?.vehicle
-  const name = vehicle ? vehicle.plate || vehicle.code || "Equipo" : "Equipo"
-  const subtitle = vehicle ? [vehicle.plate ? vehicle.code : null, vehicle.typeName, vehicle.worksiteName].filter(Boolean).join(" · ") : ""
+  // Código primero; la patente va con el tipo, como en `VehicleIdentity` (UI-TRV-2).
+  const name = vehicle ? vehicle.code || vehicle.plate || "Equipo" : "Equipo"
+  const subtitle = vehicle ? [vehicle.typeName, vehicle.plate && vehicle.plate !== vehicle.code ? vehicle.plate : null, vehicle.worksiteName].filter(Boolean).join(" · ") : ""
   const selected = detail?.selected ?? null
   const totalNotDone = detail?.checks.reduce((sum, check) => sum + check.notDone, 0) ?? 0
 

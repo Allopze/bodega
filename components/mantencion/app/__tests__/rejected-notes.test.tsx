@@ -9,7 +9,7 @@ const notes: RejectedNote[] = [
   { id: "o1", type: "ot", title: "KA-140 · OT-BIO-0001 · Registrar salida de taller", message: "La OT ya no está en taller." },
 ]
 
-describe("«No se pudo enviar» en la portada", () => {
+describe("«Rechazados» en la portada", () => {
   it("no pinta nada sin rechazos", () => {
     const { container } = render(<RejectedNotesSection notes={[]} onDismiss={() => {}} />)
     expect(container.textContent).toBe("")
@@ -18,7 +18,7 @@ describe("«No se pudo enviar» en la portada", () => {
   it("lista cada rechazo con su motivo y lo descarta con «Entendido»", () => {
     const dismiss = vi.fn()
     render(<RejectedNotesSection notes={notes} onDismiss={dismiss} />)
-    expect(screen.getByText("No se pudo enviar")).toBeTruthy()
+    expect(screen.getByText("Rechazados")).toBeTruthy()
     expect(screen.getByText("El equipo ya salió de taller.")).toBeTruthy()
     expect(screen.getByText("La OT ya no está en taller.")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Entendido: KA-140 · OT-BIO-0001 · Registrar salida de taller" }))

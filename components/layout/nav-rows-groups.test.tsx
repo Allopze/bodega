@@ -202,3 +202,38 @@ describe("la ficha del equipo en el menú (alias con comodín)", () => {
     expect(findActiveArea([control(["flota:view", "mant:records:view_worksite"])], FICHA)).toBe("control-operacional")
   })
 })
+
+describe("la cifra de pendientes dice qué cuenta (UI-NAV-3)", () => {
+  const MANTENCION: AreaNode = {
+    id: "control-operacional", label: "Control operacional", iconName: "Car", order: 15,
+    items: [
+      { label: "Notas de pedido", href: "/mantencion/notas-pedido", iconName: "Tray", group: "Mantención", badge: "count" },
+      { label: "Registros firmados", href: "/mantencion/registros", iconName: "ClipboardText", group: "Mantención", badge: "count" },
+    ],
+  }
+
+  it("«Notas de pedido» y «Registros firmados» traen su rótulo como title y aria-label, con el número exacto", () => {
+    render(<AreaItems area={MANTENCION} pathname="/bodega" badgeCounts={{ "/mantencion/notas-pedido": 3, "/mantencion/registros": 76 }} />)
+    const notas = screen.getByRole("img", { name: "3 notas por resolver que te tocan a ti" })
+    expect(notas.getAttribute("title")).toBe("3 notas por resolver que te tocan a ti")
+    expect(notas.textContent).toBe("3")
+    expect(screen.getByRole("img", { name: "76 registros por revisar que te tocan a ti" }).textContent).toBe("76")
+  })
+
+  it("en singular dice «1 nota» y «1 registro», y con más de 99 muestra 99+ pero el rótulo lleva el número exacto", () => {
+    const { unmount } = render(<AreaItems area={MANTENCION} pathname="/bodega" badgeCounts={{ "/mantencion/notas-pedido": 1, "/mantencion/registros": 1 }} />)
+    expect(screen.getByRole("img", { name: "1 nota por resolver que te toca a ti" })).toBeTruthy()
+    expect(screen.getByRole("img", { name: "1 registro por revisar que te toca a ti" }).textContent).toBe("1")
+    unmount()
+    const { unmount: otro } = render(<AreaItems area={MANTENCION} pathname="/bodega" badgeCounts={{ "/mantencion/registros": 120 }} />)
+    const registros = screen.getByRole("img", { name: "120 registros por revisar que te tocan a ti" })
+    expect(registros.textContent).toBe("99+")
+    otro()
+  })
+
+  it("un ítem sin rótulo propio («Por revisar») mantiene su cifra sin role de imagen", () => {
+    const { container } = render(<AreaItems area={AREA} pathname="/bodega" badgeCounts={{ "/combustibles/revisar": 88 }} />)
+    expect(container.querySelectorAll("[role='img'][aria-label]")).toHaveLength(0)
+    expect(container.textContent).toContain("88")
+  })
+})

@@ -1,3 +1,4 @@
+import { EQUIPMENT_STATE_LABEL } from "@/lib/mantencion/format"
 import { NEXT_THRESHOLD } from "@/lib/mantencion/status"
 import type { MantUnit } from "@/lib/mantencion/types"
 import type { ReportCell, ReportSheet } from "@/lib/reports/export-module/types"
@@ -29,7 +30,6 @@ function observation(row: PlanningRow): string | null {
   const parts: string[] = []
   if (row.manual) parts.push(row.manualReason ? `Intervalo ajustado a mano: ${row.manualReason}` : "Intervalo ajustado a mano")
   if (row.declared) parts.push(row.evidence ? `Preventiva declarada (respaldo: ${row.evidence})` : "Preventiva declarada")
-  if (row.outOfRange) parts.push("La última mantención queda fuera del período elegido")
   if (row.estimatedDate == null && row.estimateNote) parts.push(`Sin fecha estimada: ${row.estimateNote}`)
   return parts.length > 0 ? parts.join("; ") : null
 }
@@ -54,7 +54,8 @@ export function planningSheet(rows: readonly PlanningRow[], unit: MantUnit): Rep
     row.remaining,
     excelPlainDate(row.estimatedDate),
     row.dailyUsage,
-    STATE[remainingTone(row)],
+    // Sin cálculo, la causa de la pantalla («Sin pauta», «Sin lecturas»…), no un «Sin dato» genérico (UI-PAN-4).
+    row.remaining == null ? (EQUIPMENT_STATE_LABEL[row.state as keyof typeof EQUIPMENT_STATE_LABEL] ?? "Sin cálculo") : STATE[remainingTone(row)],
     observation(row),
   ])
   return {
@@ -80,15 +81,19 @@ export function planningSheet(rows: readonly PlanningRow[], unit: MantUnit): Rep
 }
 
 /** Las notas de lectura de la pantalla (y la de la selección por equipo) para la hoja «Filtros». */
-export function planningNotes(cross: ResolvedCrossFilters, unit: MantUnit): string[] {
+/**
+ * `undated`: cuántas próximas no tienen fecha estimada y quedan fuera de un rango (`PlanningTabData.undated`). Sin él,
+ * la nota dice la regla sin el número.
+ */
+export function planningNotes(cross: ResolvedCrossFilters, unit: MantUnit, undated?: number): string[] {
   const symbol = unit === "km" ? "km" : "horas"
   const notes = [
     "Próxima = punto de la última mantención + intervalo base de la pauta. Si el jefe de mantención ajustó el intervalo, la columna «Observación» lo indica con su motivo.",
     `«Tocaba a los» es el punto de la pauta en que correspondía la última mantención; «Se hizo a los», la lectura real de ese día. La próxima se calcula desde el punto que tocaba, aunque se haya hecho tarde. «¿A tiempo?» dice la diferencia en ${symbol} entre ambos puntos; hasta el 1 % del intervalo cuenta como a tiempo.`,
     `«Faltan» = próxima − lectura actual (cero o negativo: vencida). «Estado» sigue el semáforo de la pantalla: Vencida (faltan 0 o menos), Próxima (faltan hasta el ${Math.round(NEXT_THRESHOLD * 100)} % del intervalo base) y Al día. Filas ordenadas por lo que falta: lo vencido primero.`,
-    "La fecha estimada usa el uso diario de los últimos 30 días (lecturas del equipo y, si es más nueva, la del GPS). Es una referencia: no cambia el estado. Sin lecturas suficientes, sin uso o con un uso poco creíble queda vacía y la observación dice por qué.",
-    "La última mantención de un equipo puede quedar fuera del período elegido: se muestra igual para no esconder lo vencido (la observación lo dice).",
+    "La fecha estimada usa el uso diario de los últimos 30 días (lecturas oficiales del equipo). Es una referencia: no cambia el estado. Sin lecturas suficientes, sin uso o con un uso poco creíble queda vacía y la observación dice por qué.",
     "Una celda vacía es un dato que no existe, no un cero (p. ej. un equipo sin lectura, sin pauta o sin mantención).",
+    `Con un rango de fechas, las vencidas entran siempre. Las próximas sin fecha estimada no entran${undated === undefined ? "" : ` (son ${undated})`}.`,
   ]
   if (cross.equipment && !cross.equipment.derivedFrom) {
     notes.push("Como en la pantalla, el equipo elegido con un clic no recorta la hoja: queda completa y sólo se resalta ese equipo en la tabla.")

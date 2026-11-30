@@ -6,20 +6,22 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
+import { PeriodControl } from "@/components/ui/period-control"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { StageTabs, type StageTab } from "@/components/ui/stage-tabs"
-import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
+import { SummaryBar, type SummaryLinkProps } from "@/components/ui/summary-bar"
 import { RecordsFilters } from "@/components/mantencion/jefatura/registros/records-filters"
 import { RecordSelectionProvider, RecordsBulkBar, RecordsSelectAll } from "@/components/mantencion/jefatura/registros/record-selection"
 import { RecordsTable } from "@/components/mantencion/jefatura/registros/records-table"
 import { can, requireAnyPermission } from "@/lib/auth/can"
-import { plural } from "@/lib/mantencion/format"
-import { isReviewableRecord } from "@/lib/mantencion/record-review-batch"
+import { allWorksitesLabel } from "@/lib/auth/worksite-label"
+import { REVIEW_LABEL, plural } from "@/lib/mantencion/format"
+import { isSelectableForReview } from "@/lib/mantencion/record-review-batch"
 import type { MantReview } from "@/lib/mantencion/types"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
-import { viewerFromSession } from "@/lib/services/mantencion/access"
+import { recordVisibility, viewerFromSession } from "@/lib/services/mantencion/access"
 import {
-  RECORDS_PAGE_SIZE, RECORD_FILTER_PARAMS, hasRecordFilters, parseRecordQuery, recordQueryToParams, type RawSearchParams, type RecordSortKey,
+  RECORDS_PAGE_SIZE, RECORD_FILTER_PARAMS, hasRecordFilters, parseRecordQuery, recordIndicatorStats, recordQueryToParams, type RawSearchParams, type RecordSortKey,
 } from "@/lib/services/mantencion/records-filters"
 import { listRecords, loadRecordFilterOptions, loadRecordIndicators, loadRecordReviewCounts } from "@/lib/services/mantencion/records-query"
 import { formatDate } from "@/lib/utils"
@@ -60,7 +62,8 @@ function hrefWith(current: Record<string, string>, overrides: Record<string, str
  */
 function buildReviewTabs(counts: Record<MantReview, number>): StageTab[] {
   return [
-    { value: "pendiente", label: "Por revisar", count: counts.pendiente, countTone: "signal" },
+    // El rótulo sale de la fuente única del estado de revisión (UI-REG-6): el Excel y la insignia dicen lo mismo.
+    { value: "pendiente", label: REVIEW_LABEL.pendiente, count: counts.pendiente, countTone: "signal" },
     { value: "observado", label: "Observados", count: counts.observado },
     { value: "revisado", label: "Revisados", count: counts.revisado },
     { value: "todos", label: "Todos" },
@@ -83,15 +86,19 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
     // `?revision=` para que la pestaña activa se vea marcada y los enlaces que piden «todos» lo digan.
     // Si la URL ya trae un filtro (`?estado=anulado`, `?equipo=…`), quien la armó pidió ese subconjunto
     // completo: recortarlo a «Por revisar» escondía, p. ej., los anulados enlazados desde un registro.
+    // La página se conserva: quien llega con `?page=4` sin pestaña no vuelve a la primera (UI-REG-1).
     const hasFilters = Object.keys(params).some((key) => key !== "pagina" && key !== "page")
-    redirect(hrefWith(params, { revision: canReview && !hasFilters ? "pendiente" : "todos" }))
+    const target = new URLSearchParams(params)
+    target.set("revision", canReview && !hasFilters ? "pendiente" : "todos")
+    redirect(`${PATHNAME}?${target.toString()}`)
   }
   const query = parseRecordQuery(raw)
 
   const [options, list, indicators, reviewCounts] = await Promise.all([
     loadRecordFilterOptions(viewer),
     listRecords(viewer, query),
-    loadRecordIndicators(viewer, query.filters),
+    // El titular cuenta el total de la lista sin la pestaña: la revisión ya la dicen las pestañas (UI-REG-13).
+    loadRecordIndicators(viewer, { ...query.filters, review: undefined }),
     loadRecordReviewCounts(viewer, query.filters),
   ])
 
@@ -125,29 +132,8 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
   // Una fila compacta, no tarjetas (regla A1): sólo lo que lleva a un subconjunto. El total vive en el
   // titular y la revisión en las pestañas (A5: una cifra no se repite en dos controles). Un indicador en
   // cero no se dibuja: «0 · Ninguno detenido» no cambia ninguna decisión (auditoría 2026-11-13, M9).
-  const stats: SummaryStat[] = []
-  if (indicators.workshopEquipment > 0) {
-    stats.push({
-      key: "workshop",
-      // Sólo los de una correctiva de esta lista: «Equipos en taller» a secas es la cifra del Panel, que suma
-      // también los que están por una OT, y las dos se leían como el mismo número que no cuadraba.
-      label: "Equipos en taller por correctiva",
-      value: indicators.workshopEquipment,
-      tone: indicators.workshopStale > 0 ? "signal" : undefined,
-      secondary: indicators.workshopStale > 0 ? `${plural(indicators.workshopStale, "sin actualizar", "sin actualizar")} hace más de 2 días` : "Todos con estado al día",
-      href: hrefWith(params, { tipo: "C", situacion: "en_taller", estado: "vigente" }),
-    })
-  }
-  if (indicators.notDoneItems > 0) {
-    stats.push({
-      key: "not-done",
-      label: "Ítems no realizados",
-      value: indicators.notDoneItems,
-      tone: "signal",
-      secondary: `En ${plural(indicators.notDoneRecords, "preventiva", "preventivas")}`,
-      href: hrefWith(params, { tipo: "P", situacion: "no_realizados", estado: "vigente" }),
-    })
-  }
+  // Las cifras enlazan a la lista en «Todos» con la misma consulta (`recordIndicatorStats`, UI-REG-13).
+  const stats = recordIndicatorStats(indicators, params)
 
   const empty = emptyCopy(query.filters.review, filtered, searchOnly)
   // «Quitar los filtros» deja la pestaña y el orden en los que se está: sólo suelta lo que filtra.
@@ -155,16 +141,24 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
   const allHref = hrefWith(params, { revision: "todos" })
   const clearSearchHref = hrefWith(params, { equipo: null })
 
+  // Las cifras y las pestañas sólo cambian la consulta: se reemplaza la entrada del historial, sin mover el scroll (UI-REG-10).
+  const statLink = ({ href, className, children, "data-pressable": pressable }: SummaryLinkProps) => (
+    <Link href={href} replace scroll={false} className={className} data-pressable={pressable}>{children}</Link>
+  )
+  const worksitesLabel = allWorksitesLabel(recordVisibility(viewer).kind === "all")
+
   return (
     <PageContainer>
       <PageHeader
         title="Registros firmados"
-        description="Las mantenciones firmadas por los mecánicos."
+        description="Revisa, observa o anula lo que firmaron los mecánicos."
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Registros firmados" }]}
         actions={
           <>
+            {/* Período de calendario: `PeriodControl` (regla de período, UI-HIS-4). Sin rango, el listado es todo el historial. */}
+            <PeriodControl mode="range" from={query.filters.from ?? ""} to={query.filters.to ?? ""} groupLabel="Período de los registros" />
             {(can(session, "mant:records:view_worksite") || can(session, "mant:records:view_all")) && (
-              <Button asChild variant="secondary"><Link href="/mantencion/registros/historicos">Historial de mantenciones</Link></Button>
+              <Button asChild variant="secondary" size="sm"><Link href="/mantencion/registros/historicos">Historial de mantenciones</Link></Button>
             )}
             {canExport && <RecordsExportButton params={params} />}
           </>
@@ -174,17 +168,17 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
       {stats.length > 0 && (
         <section aria-labelledby="registros-indicadores" className="mb-5">
           <h2 id="registros-indicadores" className="mb-2 text-sm font-semibold text-[var(--color-text)]">{range}</h2>
-          <SummaryBar stats={stats} />
+          <SummaryBar stats={stats} renderLink={statLink} />
         </section>
       )}
 
       <div className="mb-3">
         <Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
-          <StageTabs tabs={reviewTabs} ariaLabel="Revisión de los registros" param="revision" />
+          <StageTabs tabs={reviewTabs} ariaLabel="Revisión de los registros" param="revision" historyMode="replace" />
         </Suspense>
       </div>
 
-      <RecordsFilters options={options} />
+      <RecordsFilters options={options} allWorksitesLabel={worksitesLabel} />
 
       {list.rows.length === 0 ? (
         <EmptyState
@@ -206,12 +200,20 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
         />
       ) : (
         <>
-          {/* «Marcar como revisados» en lote: sólo para quien revisa; observar y anular siguen caso por caso. */}
+          {/* «Marcar como revisados» en lote: sólo para quien revisa; observar y anular siguen caso por caso. Lo que
+              no se puede elegir (de otra faena, lo propio) llega sin casilla: el servidor lo calcula por fila. */}
           {canReview ? (
-            <RecordSelectionProvider rows={list.rows.map((row) => ({ id: row.id, status: row.status, review: row.review }))}>
+            <RecordSelectionProvider rows={list.rows.map((row) => ({
+              id: row.id,
+              status: row.status,
+              review: row.review,
+              canAct: row.canAct,
+              ownRecord: row.ownRecord,
+              alerted: Object.values(row.alerts).some(Boolean),
+            }))}>
               <RecordsBulkBar />
               <RecordsSelectAll />
-              <RecordsTable rows={list.rows} sort={query.sort} dir={query.dir} sortHref={sortHref} listQuery={listQuery} selectable={list.rows.some(isReviewableRecord)} />
+              <RecordsTable rows={list.rows} sort={query.sort} dir={query.dir} sortHref={sortHref} listQuery={listQuery} selectable={list.rows.some(isSelectableForReview)} />
             </RecordSelectionProvider>
           ) : (
             <RecordsTable rows={list.rows} sort={query.sort} dir={query.dir} sortHref={sortHref} listQuery={listQuery} />

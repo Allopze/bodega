@@ -42,7 +42,7 @@ describe("BulkLinesBar", () => {
     const { onClear } = mount()
     expect(region().textContent).toContain("3 líneas de 2 notas")
     expect(status().textContent).toBe("3 líneas elegidas de 2 notas")
-    for (const name of ["Enviar a compra", "Sacar de bodega", "Rechazar", "Quitar selección"]) expect(within(region()).getByRole("button", { name })).toBeTruthy()
+    for (const name of ["Enviar a compra", "Reservar de bodega", "Rechazar", "Quitar selección"]) expect(within(region()).getByRole("button", { name })).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Quitar selección" }))
     expect(onClear).toHaveBeenCalledTimes(1)
   })
@@ -74,13 +74,13 @@ describe("BulkLinesBar", () => {
     expect(region().textContent).toContain("espera su aprobación")
   })
 
-  it("«Sacar de bodega» manda la decisión «bodega» sin confirmar", async () => {
+  it("«Reservar de bodega» manda la decisión «bodega» sin confirmar", async () => {
     mocks.decide.mockResolvedValue(done({ result: { ok: 3, failed: [], requests: [] } }))
     const { onClear } = mount()
-    fireEvent.click(screen.getByRole("button", { name: "Sacar de bodega" }))
+    fireEvent.click(screen.getByRole("button", { name: "Reservar de bodega" }))
     await waitFor(() => expect(onClear).toHaveBeenCalled())
     expect(mocks.decide).toHaveBeenCalledWith({ lineIds: ["l1", "l2", "l3"], decision: "bodega" })
-    expect(within(region()).getByText("3 líneas sacadas de bodega.")).toBeTruthy()
+    expect(within(region()).getByText("3 líneas reservadas de bodega.")).toBeTruthy()
     expect(within(region()).queryByRole("link")).toBeNull()
   })
 
@@ -105,7 +105,7 @@ describe("BulkLinesBar", () => {
       result: { ok: 0, failed: [{ noteCode: "NP-2026-0001", message: "Una nota sin OT no aparta stock." }], requests: [] },
     })
     const { onClear } = mount()
-    fireEvent.click(screen.getByRole("button", { name: "Sacar de bodega" }))
+    fireEvent.click(screen.getByRole("button", { name: "Reservar de bodega" }))
     await waitFor(() => expect(within(region()).getByText("No se decidió ninguna línea.")).toBeTruthy())
     expect(onClear).not.toHaveBeenCalled()
     expect(region().textContent).toContain("Una nota sin OT no aparta stock.")
@@ -157,9 +157,9 @@ describe("BulkLinesBar", () => {
     expect(region().textContent).toContain("1 línea de 1 nota")
   })
 
-  it("«Sacar de bodega» queda deshabilitado, con el motivo, cuando ninguna nota elegida tiene OT", () => {
+  it("«Reservar de bodega» queda deshabilitado, con el motivo, cuando ninguna nota elegida tiene OT", () => {
     mount({ canTakeFromStock: false })
-    const button = screen.getByRole("button", { name: "Sacar de bodega" }) as HTMLButtonElement
+    const button = screen.getByRole("button", { name: "Reservar de bodega" }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(button.title).toMatch(/sin OT no aparta stock/)
     expect((screen.getByRole("button", { name: "Enviar a compra" }) as HTMLButtonElement).disabled).toBe(false)
@@ -171,11 +171,11 @@ describe("BulkLinesBar", () => {
       return screen.getByRole("dialog")
     }
 
-    it("abre un diálogo que pide el motivo (mínimo 5 letras) y no decide hasta confirmarlo", () => {
+    it("abre un diálogo que pide el motivo (mínimo 10 caracteres) y no decide hasta confirmarlo", () => {
       mount()
       const dialog = within(openDialog())
       expect(dialog.getByText("Rechazar las líneas")).toBeTruthy()
-      expect(dialog.getByText(/3 líneas de 2 notas no se compran ni se sacan de la bodega/)).toBeTruthy()
+      expect(dialog.getByText(/3 líneas de 2 notas no se compran ni se reservan de la bodega/)).toBeTruthy()
       const submit = dialog.getByRole("button", { name: "Rechazar" }) as HTMLButtonElement
       expect(submit.disabled).toBe(true)
       fireEvent.change(dialog.getByLabelText(/Motivo/), { target: { value: "ya  " } })

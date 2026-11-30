@@ -581,6 +581,26 @@ describe("detalle de cada trabajo", () => {
   })
 })
 
+describe("horas y equipo por fila (UI-PAN-7, UI-TRV-2)", () => {
+  it("una OT sin horas propias toma las de su registro vigente; con horas propias, gana la OT", async () => {
+    // o-rec no declara horas y su registro vinculado sí (1,5 h): la misma regla que la pestaña Correctivo.
+    const rows = await historyRows(GLOBAL, PANEL)
+    expect(rowOf(rows, "ot:o-rec")).toMatchObject({ laborHours: 1.5 })
+    expect(rowOf(rows, "ot:o-a1")).toMatchObject({ laborHours: 6 })
+  })
+
+  it("cada fila trae código, patente y tipo del equipo vinculado, y null si no está vinculado", async () => {
+    const rows = await historyRows(GLOBAL, PANEL)
+    expect(rowOf(rows, "h:h-a1")).toMatchObject({ vehicleCode: "KA-HA1", vehiclePlate: "AAAA-01", vehicleType: "Camión" })
+    expect(rowOf(rows, "h:h-nov")).toMatchObject({ vehicleCode: null, vehiclePlate: null, vehicleType: null })
+  })
+
+  it("la lectura del historial no marca «sin unidad» cuando el texto trae su unidad", async () => {
+    const rows = await historyRows(GLOBAL, PANEL)
+    expect(rowOf(rows, "h:h-a1").detail).toMatchObject({ reading: "12.345 km", readingWithoutUnit: false })
+  })
+})
+
 describe("vecinos del historial y pendientes del importador", () => {
   it("anterior y siguiente son los dos trabajos vecinos del mismo equipo: sin pruebas ni otros equipos", async () => {
     // Sin fijar el lado: hn-t (prueba, entre hn-b y hn-d) y hn-x/hn-u (otro equipo o sin equipo) no son vecinos.

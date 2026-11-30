@@ -1,6 +1,6 @@
 import { MetaBadge } from "@/components/states/state-badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
-import { plural } from "@/lib/mantencion/format"
+import { plural, unitLabel } from "@/lib/mantencion/format"
 import type { ImportPreview, ImportRowKind } from "@/lib/services/mantencion/equipment-import"
 
 const KIND: Record<ImportRowKind, { label: string; variant: "success" | "info" | "warning" | "neutral" | "danger" }> = {
@@ -41,6 +41,8 @@ export function ImportPreviewTable({ rows }: { rows: ImportPreview["rows"] }) {
           <TableRow className="hover:bg-transparent">
             <TableHead>Fila</TableHead>
             <TableHead>Código</TableHead>
+            {/* La unidad con que quedará cada equipo: la del tipo, salvo que la planilla diga otra (UI-EQ-6). */}
+            <TableHead>Se medirá en</TableHead>
             <TableHead>Qué pasa</TableHead>
             <TableHead>Detalle</TableHead>
           </TableRow>
@@ -50,6 +52,7 @@ export function ImportPreviewTable({ rows }: { rows: ImportPreview["rows"] }) {
             <TableRow key={row.row} className={row.kind === "error" ? "bg-[var(--color-danger-tint)]/50" : undefined}>
               <TableCell className="font-mono text-xs tabular-nums">{row.row}</TableCell>
               <TableCell className="font-mono text-sm font-semibold">{row.code || "—"}</TableCell>
+              <TableCell className="text-sm">{row.unit ? unitLabel(row.unit) : <span className="text-[var(--color-text-subtle)]">—</span>}</TableCell>
               <TableCell><MetaBadge meta={KIND[row.kind]} size="sm" /></TableCell>
               <TableCell className="text-sm">
                 {row.kind === "error" ? (

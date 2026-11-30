@@ -58,7 +58,12 @@ export function ScheduleBrandRules({ scheduleId, brands, rows }: {
   return (
     <SectionCard
       title="Diferencias por marca"
-      description="Sólo las actividades que cambian según la marca. Con «No aplica» la app oculta el ítem para esa marca; con «Revisar» lo muestra con el aviso «Confirmar con pauta del fabricante». Las marcas que no figuran aquí aplican todos los ítems."
+      action={(
+        <details className="max-w-xs text-right text-sm">
+          <summary className="cursor-pointer font-medium text-[var(--color-primary-ink)] hover:underline">¿Cómo se lee?</summary>
+          <p className="mt-1 text-left text-[var(--color-text-muted)]">Sólo los ítems que cambian según la marca. Con «No aplica» la app oculta el ítem para esa marca; con «Revisar» lo muestra con el aviso «Confirmar con pauta del fabricante». Las marcas que no figuran aquí aplican todos los ítems.</p>
+        </details>
+      )}
     >
       <ul className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm" aria-label="Significado de los símbolos">
         {(Object.keys(RULE) as MantBrandRuleValue[]).map((key) => {
@@ -77,10 +82,10 @@ export function ScheduleBrandRules({ scheduleId, brands, rows }: {
           Las casillas son una sola parada de tabulación: usa las flechas para moverte y Enter o espacio para cambiar la regla.
         </p>
         <Table aria-describedby={hintId} className="min-w-[40rem]">
-          <caption className="sr-only">Reglas por marca de cada actividad</caption>
+          <caption className="sr-only">Reglas por marca de cada ítem</caption>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="min-w-44 px-3 py-2">Actividad</TableHead>
+              <TableHead className="min-w-44 px-3 py-2">Ítem</TableHead>
               {brands.map((brand) => <TableHead key={brand.id} className="px-2 py-2 text-center">{brand.name}</TableHead>)}
             </TableRow>
           </TableHeader>

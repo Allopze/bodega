@@ -21,7 +21,7 @@ vi.mock("@/lib/mantencion/client/photo-capture", async (importOriginal) => ({
 }))
 
 const { OtRecordSheet } = await import("./ot-record-sheet")
-const { otRecordForm } = await import("../ot-fixtures")
+const { otRecordForm } = await import("../__tests__/ot-fixtures")
 const { availablePart } = await import("../../notas-pedido/notas-pedido-fixtures")
 
 const SHA = "a".repeat(64)
@@ -65,7 +65,9 @@ describe("OtRecordSheet: registrar la correctiva de la OT desde el PC", () => {
     registerWorkOrderRecordAction.mockResolvedValue({ ok: true, message: "Registro MC-BIO-0008 guardado y enlazado a la OT.", data: { recordId: "r", folio: "MC-BIO-0008", duplicate: false, warnings: [] } })
     const { sheet, onClose } = renderSheet()
     expect(sheet.getByText("Paso 1 de 4 · Lectura y fecha")).toBeTruthy()
-    expect(sheet.getByText("KA-135 · RBYD-98")).toBeTruthy()
+    // Mismo nombre que la OT y Equipos (UI-TRV-2): el código, y «Tipo · patente» debajo en su propio renglón.
+    expect(sheet.getByText("KA-135")).toBeTruthy()
+    expect(sheet.getByText(/RBYD-98/)).toBeTruthy()
     // Sin lectura no sigue.
     fireEvent.click(sheet.getByRole("button", { name: "Continuar" }))
     expect(await sheet.findByText("Ingresa la lectura del odómetro.")).toBeTruthy()
@@ -116,6 +118,14 @@ describe("OtRecordSheet: registrar la correctiva de la OT desde el PC", () => {
     expect(await sheet.findByText(/más que la última vez\. ¿Está bien\?/)).toBeTruthy()
     fireEvent.click(sheet.getByRole("button", { name: "Sí, está bien" }))
     expect(await sheet.findByText(/Paso 2 de 4 · Trabajo/)).toBeTruthy()
+  })
+
+  it("UI-APP-1: teclear la lectura dígito a dígito da «120.100», sin «Lectura inválida» al llegar al sexto dígito", () => {
+    const { sheet } = renderSheet()
+    const field = sheet.getByRole("textbox", { name: /Odómetro actual/ }) as HTMLInputElement
+    for (const digit of ["1", "2", "0", "1", "0", "0"]) fireEvent.change(field, { target: { value: field.value + digit } })
+    expect(field.value).toBe("120.100")
+    expect(sheet.queryByText(/Lectura inválida/)).toBeNull()
   })
 
   it("un rechazo del servidor lleva al paso del campo con el mensaje a la vista", async () => {
@@ -246,22 +256,22 @@ describe("OtRecordSheet: repuestos reservados para la OT (chips «Disponibles pa
     const { sheet } = renderSheet("C", vi.fn(), AVAILABLE)
     await toWork(sheet)
     const chips = within(sheet.getByRole("group", { name: "Disponibles para esta OT" }))
-    expect(chips.getByRole("button", { name: "Filtro de aceite · 2 disp." })).toBeTruthy()
-    expect(chips.getByRole("button", { name: "Correa · 1,5 disp." })).toBeTruthy()
+    expect(chips.getByRole("button", { name: "Filtro de aceite · 2 unidades disp." })).toBeTruthy()
+    expect(chips.getByRole("button", { name: "Correa · 1,5 unidades disp." })).toBeTruthy()
 
-    fireEvent.click(chips.getByRole("button", { name: "Filtro de aceite · 2 disp." }))
+    fireEvent.click(chips.getByRole("button", { name: "Filtro de aceite · 2 unidades disp." }))
     // La línea en blanco del trabajo se reemplaza: una sola línea, de la bodega, con el nombre fijo.
     expect((sheet.getByRole("textbox", { name: "Cantidad del repuesto 1 de Mecánico" }) as HTMLInputElement).value).toBe("1")
     const name = sheet.getByRole("textbox", { name: "Repuesto 1 de Mecánico" }) as HTMLInputElement
     expect(name.value).toBe("Filtro de aceite")
     expect(name.readOnly).toBe(true)
     expect(sheet.queryByRole("textbox", { name: "Repuesto 2 de Mecánico" })).toBeNull()
-    expect(chips.getByRole("button", { name: "Filtro de aceite · 1 disp." })).toBeTruthy()
+    expect(chips.getByRole("button", { name: "Filtro de aceite · 1 unidad disp." })).toBeTruthy()
 
     // Otro clic suma a la misma línea hasta agotar lo disponible; con 0 disponible el chip no se puede usar.
-    fireEvent.click(chips.getByRole("button", { name: "Filtro de aceite · 1 disp." }))
+    fireEvent.click(chips.getByRole("button", { name: "Filtro de aceite · 1 unidad disp." }))
     expect((sheet.getByRole("textbox", { name: "Cantidad del repuesto 1 de Mecánico" }) as HTMLInputElement).value).toBe("2")
-    expect((chips.getByRole("button", { name: "Filtro de aceite · 0 disp." }) as HTMLButtonElement).disabled).toBe(true)
+    expect((chips.getByRole("button", { name: "Filtro de aceite · 0 unidades disp." }) as HTMLButtonElement).disabled).toBe(true)
 
     // Escribir más de lo reservado lo deja en el tope; una unidad entera no admite decimales.
     const quantity = sheet.getByRole("textbox", { name: "Cantidad del repuesto 1 de Mecánico" }) as HTMLInputElement
@@ -275,9 +285,9 @@ describe("OtRecordSheet: repuestos reservados para la OT (chips «Disponibles pa
     const { sheet } = renderSheet("C", vi.fn(), AVAILABLE)
     await toWork(sheet)
     const chips = within(sheet.getByRole("group", { name: "Disponibles para esta OT" }))
-    fireEvent.click(chips.getByRole("button", { name: "Correa · 1,5 disp." }))
+    fireEvent.click(chips.getByRole("button", { name: "Correa · 1,5 unidades disp." }))
     // 1,5 reservados: la línea parte en 1 y el chip dice lo que queda.
-    expect(chips.getByRole("button", { name: "Correa · 0,5 disp." })).toBeTruthy()
+    expect(chips.getByRole("button", { name: "Correa · 0,5 unidades disp." })).toBeTruthy()
     fireEvent.click(sheet.getByRole("button", { name: "Agregar repuesto" }))
     fireEvent.change(sheet.getByRole("textbox", { name: "Repuesto 2 de Mecánico" }), { target: { value: "Grasa" } })
     // El texto libre no consume reservas ni tiene tope.
@@ -290,8 +300,8 @@ describe("OtRecordSheet: repuestos reservados para la OT (chips «Disponibles pa
     const { sheet } = renderSheet("C", vi.fn(), AVAILABLE)
     await toWork(sheet)
     const chips = within(sheet.getByRole("group", { name: "Disponibles para esta OT" }))
-    fireEvent.click(chips.getByRole("button", { name: "Filtro de aceite · 2 disp." }))
-    fireEvent.click(chips.getByRole("button", { name: "Filtro de aceite · 1 disp." }))
+    fireEvent.click(chips.getByRole("button", { name: "Filtro de aceite · 2 unidades disp." }))
+    fireEvent.click(chips.getByRole("button", { name: "Filtro de aceite · 1 unidad disp." }))
     fireEvent.click(sheet.getByRole("button", { name: "Agregar repuesto" }))
     fireEvent.change(sheet.getByRole("textbox", { name: "Repuesto 2 de Mecánico" }), { target: { value: "Grasa" } })
 

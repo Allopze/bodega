@@ -15,9 +15,11 @@ import {
   AXE_TAGS,
   dynamicRoutesWithoutFixture,
   EXCLUDED_ROUTES,
+  FICHAS_MANTENCION,
   ROUTE_URL_OVERRIDES,
   uncoveredStaticRoutes,
 } from "./accessibility-targets"
+import { REPUESTOS_CATALOGO_E2E } from "./fixtures/repuestos-catalogo-setup"
 
 describe("UX-001 — la regla de contraste no puede volver a apagarse", () => {
   /**
@@ -199,6 +201,40 @@ describe("UX-002 — el alcance de la auditoría no puede volver a ser una lista
     for (const pattern of [...Object.keys(EXCLUDED_ROUTES), ...Object.keys(ROUTE_URL_OVERRIDES)]) {
       expect({ pattern, existe: patterns.has(pattern) }).toEqual({ pattern, existe: true })
     }
+  })
+
+  it("el repuesto de Mantención se audita con el id fijo del catálogo sembrado", () => {
+    expect(ROUTE_URL_OVERRIDES["/mantencion/repuestos/[id]"]).toBe(`/mantencion/repuestos/${REPUESTOS_CATALOGO_E2E.vehiclePart.id}`)
+  })
+
+  describe("UI-TRV-13e — las seis fichas dinámicas de Mantención", () => {
+    const patterns = new Set(discoverRoutePatterns().map((route) => route.pattern))
+    const entries = Object.entries(FICHAS_MANTENCION)
+
+    it("son las seis fichas y todas son rutas reales", () => {
+      expect(entries.map(([pattern]) => pattern).sort()).toEqual([
+        "/flota/[id]/mantencion",
+        "/mantencion/notas-pedido/[id]",
+        "/mantencion/ot/[id]",
+        "/mantencion/pautas/[id]",
+        "/mantencion/registros/[id]",
+        "/mantencion/repuestos/[id]",
+      ])
+      for (const [pattern] of entries) expect({ pattern, existe: patterns.has(pattern) }).toEqual({ pattern, existe: true })
+    })
+
+    it.each(entries.filter(([, ficha]) => ficha.estado !== "pendiente").map(([pattern]) => [pattern]))("%s tiene URL fija en ROUTE_URL_OVERRIDES", (pattern) => {
+      expect(pattern in ROUTE_URL_OVERRIDES).toBe(true)
+    })
+
+    it.each(entries.filter(([, ficha]) => ficha.estado === "pendiente").map(([pattern]) => [pattern]))(
+      "%s está pendiente: sin URL fija y declarada como deuda visible",
+      (pattern) => {
+        // Si alguien le da URL, debe pasar a «auditada» aquí: así la deuda no se borra en silencio.
+        expect(pattern in ROUTE_URL_OVERRIDES, `${pattern} ya tiene URL: márcala como auditada en FICHAS_MANTENCION`).toBe(false)
+        expect(dynamicRoutesWithoutFixture()).toContain(pattern)
+      },
+    )
   })
 
   it("declara qué rutas dinámicas siguen sin fixture en vez de callarlas", () => {

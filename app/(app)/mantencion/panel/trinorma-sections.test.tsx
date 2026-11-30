@@ -18,7 +18,8 @@ vi.mock("@/components/charts/bar-ranking-chart-lazy", () => ({
 vi.mock("./indicators-charts-lazy", () => ({
   WorkTypeChart: (props: { source: string; scopeNote: string }) => <div data-testid="chart-type" data-source={props.source} data-note={props.scopeNote} />,
 }))
-vi.mock("@/components/charts/chart-data-export", () => ({ ChartDataExport: () => null }))
+vi.mock("@/components/charts/chart-data-export", () => ({ ChartDataExport: vi.fn(() => null) }))
+import { ChartDataExport } from "@/components/charts/chart-data-export"
 
 import { FormsIndicatorsSection, MaintenanceWorkSection } from "./trinorma-sections"
 
@@ -45,6 +46,7 @@ const summary = (over: Partial<MaintenanceWorkSummary> = {}): MaintenanceWorkSum
   bySource: { historial: 7, ot: 3, registro: 2 },
   workshopDays: { total: 15, withData: 3, withoutData: 7, inWorkshop: 1 },
   laborHours: { total: 20, withData: 3, withoutData: 7 },
+  workshopDaysInPeriod: 15,
   external: 1,
   series: [{ key: "2026-10", partial: false, preventiva: 4, correctiva: 4, predictiva: 1, sin_clasificar: 1 }],
   byWorksite: [
@@ -136,12 +138,12 @@ describe("Trabajos de mantención", () => {
 
 describe("Pautas y hallazgos de formularios", () => {
   it("«Sin pauta definida» no se repite aquí: vive en el semáforo de la sección de pautas (una dimensión, una representación)", () => {
-    render(<FormsIndicatorsSection {...common} compliance={{ checks: 4, withCompliance: 3, averagePercent: 76.7 }} findings={findings()} />)
+    render(<FormsIndicatorsSection {...common} compliance={{ checks: 4, withCompliance: 3, averagePercent: 76.7, countedUntil: null }} findings={findings()} />)
     expect(screen.getByRole("region", { name: "Pautas y hallazgos de formularios" }).textContent).not.toMatch(/Sin pauta/)
   })
 
   it("el cumplimiento importado va rotulado «Checklist de pauta (formularios)» y aclara que no es el semáforo", () => {
-    render(<FormsIndicatorsSection {...common} compliance={{ checks: 4, withCompliance: 3, averagePercent: 76.7 }} findings={findings()} />)
+    render(<FormsIndicatorsSection {...common} compliance={{ checks: 4, withCompliance: 3, averagePercent: 76.7, countedUntil: null }} findings={findings()} />)
     const region = screen.getByRole("region", { name: "Pautas y hallazgos de formularios" })
     expect(within(region).getByText("Checklist de pauta (formularios)")).toBeTruthy()
     expect(within(region).getByText(/Promedio de 3 pautas importadas · no es el semáforo de la plataforma/)).toBeTruthy()
@@ -167,5 +169,46 @@ describe("Pautas y hallazgos de formularios", () => {
     render(<FormsIndicatorsSection {...common} compliance={null} findings={findings({ withoutWork: 0 })} />)
     const region = screen.getByRole("region", { name: "Pautas y hallazgos de formularios" })
     expect(within(region).getAllByText("Ninguno")).toHaveLength(1)
+  })
+})
+
+describe("Panel de Hoy: la fuente va una vez, a las notas de «Ver datos» (UI-HIS-9)", () => {
+  it("los rankings y las tablas de trabajos y de hallazgos no dicen la fuente en la descripción y la llevan en su hoja de datos", () => {
+    vi.mocked(ChartDataExport).mockClear()
+    // Con permiso de exportar hay hoja de datos («Ver datos») y, en ella, la fuente.
+    render(<MaintenanceWorkSection {...common} canExport summary={summary()} includesOrders />)
+    expect(screen.queryByText(/Fuente:/)).toBeNull()
+    const notes = vi.mocked(ChartDataExport).mock.calls.flatMap((call) => (call[0] as { notes?: readonly string[] }).notes ?? [])
+    expect(notes.some((note) => note.includes("· Fuente: historial de formularios"))).toBe(true)
+    vi.mocked(ChartDataExport).mockClear()
+    const withRows = findings({ byEquipment: [{ vehicleId: "v-1", label: "KA-1 · AAAA-01", worksiteName: "Faena A", count: 2, firstFoundOn: "2026-10-10", items: ["Motor: fuga"] }] })
+    render(<FormsIndicatorsSection {...common} canExport compliance={null} findings={withRows} />)
+    expect(screen.queryByText(/Fuente:/)).toBeNull()
+    const findingNotes = vi.mocked(ChartDataExport).mock.calls.flatMap((call) => (call[0] as { notes?: readonly string[] }).notes ?? [])
+    expect(findingNotes.some((note) => note.includes("Fuente: inspecciones importadas de formularios"))).toBe(true)
+  })
+})
+
+describe("Panel de Hoy: cada cifra dice de qué es y lleva a su lista (UI-PAN-8, UI-PAN-9, UI-PAN-21)", () => {
+  it("«Días en taller» se acota al período: muestra workshopDaysInPeriod y enlaza al Historial", () => {
+    render(<MaintenanceWorkSection {...common} summary={summary({ workshopDaysInPeriod: 4 })} includesOrders />)
+    const region = screen.getByRole("region", { name: "Trabajos de mantención" })
+    const stat = within(region).getByRole("link", { name: /Días en taller/ })
+    expect(stat.textContent).toContain("4")
+    expect(stat.textContent).toContain("Dentro del período")
+    expect(stat.getAttribute("href")).toBe("/mantencion/registros/historicos?desde=2026-10-01&hasta=2026-10-31")
+  })
+
+  it("«Correctivas» y «Horas hombre» son enlaces: las correctivas del Historial y el Historial del período", () => {
+    render(<MaintenanceWorkSection {...common} summary={summary()} includesOrders />)
+    const region = screen.getByRole("region", { name: "Trabajos de mantención" })
+    expect(within(region).getByRole("link", { name: /Correctivas/ }).getAttribute("href")).toBe("/mantencion/registros/historicos?desde=2026-10-01&hasta=2026-10-31&tipo=correctiva")
+    expect(within(region).getByRole("link", { name: /Horas hombre/ }).getAttribute("href")).toBe("/mantencion/registros/historicos?desde=2026-10-01&hasta=2026-10-31")
+  })
+
+  it("el cumplimiento de formularios se rotula «sólo formularios, hasta el …» cuando el período llega al corte", () => {
+    render(<FormsIndicatorsSection {...common} compliance={{ checks: 4, withCompliance: 3, averagePercent: 76.7, countedUntil: "2026-11-30" }} findings={findings()} />)
+    const region = screen.getByRole("region", { name: "Pautas y hallazgos de formularios" })
+    expect(within(region).getByRole("link", { name: /Checklist de pauta/ }).textContent).toContain("Sólo formularios, hasta el 30-11-2026")
   })
 })

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import type { IncorporationCandidate } from "@/lib/services/mantencion/fleet-incorporation"
 
@@ -18,12 +18,19 @@ vi.mock("@/app/(app)/mantencion/equipos/actions", () => ({ incorporateFleetActio
 // `PageHeader` usa el router de Next (no montado en jsdom); sólo importa el botón de acción que arma el panel.
 vi.mock("@/components/ui/page-header", () => ({ PageHeader: ({ actions }: { actions?: ReactNode }) => <header>{actions}</header> }))
 vi.mock("@/lib/toast", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
+// El panel vuelve a la ficha tras incorporar el vehículo que se eligió desde allí (UI-FIC-3): el router se mockea.
+const routerPush = vi.hoisted(() => vi.fn())
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), push: routerPush }),
+  usePathname: () => "/mantencion/equipos/incorporar",
+  useSearchParams: () => new URLSearchParams(),
+}))
 
 const { FleetIncorporationPanel } = await import("./fleet-incorporation-panel")
 
 const candidate = (over: Partial<IncorporationCandidate>): IncorporationCandidate => ({
   vehicleId: "v-1", code: "KA-1", plate: "BCDF-12", typeName: "Camión", unit: "km", worksiteId: "w-1", worksiteName: "Santa Fe",
-  fleetBrand: "Volvo", model: null, year: null, suggestedBrandId: "b-volvo", suggestedScheduleId: "s-km", blocker: null, ...over,
+  fleetBrand: "Volvo", model: null, year: null, suggestedBrandId: "b-volvo", suggestedScheduleId: "s-km", blocker: null, noPlate: false, ...over,
 })
 const CANDIDATES = [
   candidate({}),
@@ -101,3 +108,44 @@ describe("«Incorporar desde la flota»: la unidad por fila", () => {
     expect(unitSelect("KA-1").textContent).toContain("Horas")
   })
 })
+
+describe("«Incorporar desde la flota» desde la ficha de un vehículo (UI-FIC-3, UI-EQ-8, UI-EQ-14)", () => {
+  const panel = (focusVehicleId: string | null = null, candidates: IncorporationCandidate[] = CANDIDATES) => (
+    <FleetIncorporationPanel candidates={candidates} brands={[{ id: "b-volvo", name: "Volvo" }]} schedules={SCHEDULES} today="2026-11-26" focusVehicleId={focusVehicleId} />
+  )
+
+  it("con el vehículo de la ficha, la tabla arranca sólo con él; «Ver todos los pendientes» trae la lista completa", () => {
+    render(panel("v-2"))
+    expect(screen.getAllByRole("combobox", { name: "Unidad de EX-1" }).length).toBeGreaterThan(0)
+    expect(screen.queryAllByRole("combobox", { name: "Unidad de KA-1" })).toHaveLength(0)
+    fireEvent.click(screen.getByRole("button", { name: "Ver todos los pendientes" }))
+    expect(screen.getAllByRole("combobox", { name: "Unidad de KA-1" }).length).toBeGreaterThan(0)
+  })
+
+  it("tras incorporar el vehículo que llegó desde su ficha, vuelve a ella con el aviso de ya estaba en la flota", async () => {
+    incorporate.mockResolvedValue({ ok: true, message: "1 equipo incorporado", data: { incorporated: 1, rows: [{ vehicleId: "v-2", ok: true, messages: [] }] } })
+    render(panel("v-2"))
+    fireEvent.click(screen.getAllByRole("checkbox", { name: "Incorporar EX-1" })[0]!)
+    fireEvent.click(screen.getByRole("button", { name: "Incorporar 1 equipo" }))
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/flota/v-2/mantencion?incorporado=1"))
+  })
+
+  it("un vehículo bloqueado enlaza a su ficha de Flota para corregirlo, y su motivo no va como `<p>` suelto en la lista", () => {
+    const blocked = candidate({ vehicleId: "v-9", code: null, plate: "XX-99", blocker: "No tiene código interno: asígnalo en Vehículos." })
+    const { container } = render(panel(null, [blocked]))
+    expect(screen.getAllByRole("link", { name: "Corregir en Vehículos" })[0]!.getAttribute("href")).toBe("/flota/v-9/flota")
+    expect(container.querySelectorAll("dl > p")).toHaveLength(0)
+  })
+})
+
+describe("«Incorporar desde la flota»: un solo formulario por fila (UI-EQ-13)", () => {
+  it("la tarjeta (móvil) y la fila (escritorio) traen los mismos campos, con sus nombres accesibles", () => {
+    render(<FleetIncorporationPanel candidates={[candidate({})]} brands={[{ id: "b-volvo", name: "Volvo" }]} schedules={SCHEDULES} today="2026-11-26" />)
+    // Dos vistas en el DOM, con el mismo control: uno por vista para cada campo.
+    expect(screen.getAllByRole("combobox", { name: "Unidad de KA-1" })).toHaveLength(2)
+    expect(screen.getAllByRole("combobox", { name: "Pauta de KA-1" })).toHaveLength(2)
+    expect(screen.getAllByRole("textbox", { name: "Lectura actual de KA-1, en kilómetros" })).toHaveLength(2)
+    expect(screen.getAllByRole("combobox", { name: "Marca de KA-1" })).toHaveLength(2)
+  })
+})
+

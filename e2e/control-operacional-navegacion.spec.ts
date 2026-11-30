@@ -160,6 +160,8 @@ const MENU_DEL_AREA: ReadonlyArray<{ grupo: string; destinos: readonly DestinoDe
       { href: "/mantencion/ot", nombre: empiezaCon("Órdenes de trabajo") },
       // Bandeja de las notas de pedido de repuestos (2026-11-26): el administrador del seed tiene `mant:np:*`.
       { href: "/mantencion/notas-pedido", nombre: empiezaCon("Notas de pedido") },
+      // Junto a Notas de pedido desde 2026-11-29 (UI-NAV-1); sigue siendo del módulo `repuestos`.
+      { href: "/mantencion/repuestos", nombre: "Catálogo de repuestos" },
       { href: "/mantencion/registros", nombre: empiezaCon("Registros firmados") },
       // Ítem propio desde 2026-11-26: antes el Historial marcaba «Registros firmados».
       { href: "/mantencion/registros/historicos", nombre: "Historial de mantenciones" },
@@ -169,12 +171,10 @@ const MENU_DEL_AREA: ReadonlyArray<{ grupo: string; destinos: readonly DestinoDe
         nombre: "Configuración",
         hijos: [
           { href: "/mantencion/pautas", nombre: "Pautas" },
-          { href: "/mantencion/catalogos", nombre: "Catálogos de mantención" },
+          { href: "/mantencion/catalogos", nombre: "Marcas, talleres y tipos" },
           { href: "/mantencion/dispositivos", nombre: "App del mecánico" },
         ],
       },
-      // El catálogo es del módulo `repuestos`, apagable por separado de Mantención de equipos: no puede colgar del padre de otro módulo.
-      { href: "/mantencion/repuestos", nombre: "Catálogo de repuestos" },
     ],
   },
   {

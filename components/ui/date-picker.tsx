@@ -128,11 +128,15 @@ export function DatePicker({
           </button>
         </PopoverTrigger>
 
+        {/*
+          Al abrir, el foco va al día elegido (o a hoy) y no al primer botón del
+          calendario: `autoFocus` de DayPicker lo enfoca al montar, y Radix no
+          mueve el foco porque ya está dentro del contenido. Así las flechas
+          mueven entre días y Esc devuelve el foco al disparador (UI-TRV-14).
+        */}
         <PopoverContent
           className="w-auto p-0"
           align="start"
-          // Prevent popover from stealing aria focus from trigger on open
-          onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <DayPicker
             mode="single"
@@ -146,7 +150,9 @@ export function DatePicker({
               ...(toDate   ? [{ after:  toDate   }] : []),
             ]}
             defaultMonth={initialMonth}
-            showOutsideDays
+            autoFocus
+            // Sin días del mes vecino: se podían elegir creyendo estar en el mes
+            // mostrado, y su texto al 35 % de opacidad no cumplía contraste (UI-TRV-15).
             fixedWeeks
             classNames={{
               root:         "p-3 select-none",
@@ -182,7 +188,7 @@ export function DatePicker({
               ),
               selected:     "!bg-[var(--color-primary)] !text-white rounded-[var(--radius-sm)]",
               today:        "font-semibold ring-1 ring-[var(--color-primary-line)] rounded-[var(--radius-sm)]",
-              outside:      "opacity-35",
+              outside:      "text-[var(--color-text-muted)]",
               disabled:     "opacity-35 pointer-events-none",
               hidden:       "invisible",
             }}

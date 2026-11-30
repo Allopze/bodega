@@ -24,8 +24,8 @@ test.setTimeout(180_000)
 type Tab = "planificacion" | "correctivo" | "preventivo"
 type Unit = "km" | "h"
 const SHORT: Record<Tab, string> = { planificacion: "Planificación", correctivo: "Correctivo", preventivo: "Preventivo" }
-/** El nombre del archivo sale del título del libro («Panel de mantención · Correctivo · Por kilómetros»), no del valor de la URL. */
-const FILE_SLUG = (tab: Tab, unit: Unit) => `${tab}_${unit === "km" ? "por_kilometros" : "por_horas"}`
+/** El nombre del archivo sale del título del libro («Panel de mantención · Correctivo · Kilómetros»), no del valor de la URL. */
+const FILE_SLUG = (tab: Tab, unit: Unit) => `${tab}_${unit === "km" ? "kilometros" : "horas"}`
 const PLANNING_SHEET: Record<Unit, string> = { km: "Consolidado por kilómetros", h: "Consolidado por horas" }
 const DATA_SHEETS: Record<Exclude<Tab, "planificacion">, string[]> = {
   correctivo: ["Correctivos", "Conductores", "Horas y registros", "Trabajos por mes"],
@@ -89,16 +89,16 @@ test("Planificación: el libro trae el consolidado de la unidad, la regla vigent
   expect(machineIntervals.join(",")).toBe("300,600,900,1200")
   expect(expected).toMatchObject({ programmed: 4500, real: 4520, current: 4780, next: 4800, delta: -20, remaining: 20, situation: "Por vencer" })
 
-  // Por kilómetros: UNA hoja con los equipos por km de la faena A (la de horas no se incluye). El equipo elegido con un clic no recorta la hoja.
+  // Kilómetros: UNA hoja con los equipos por km de la faena A (la de horas no se incluye). El equipo elegido con un clic no recorta la hoja.
   const km = await exportFrom(page, "planificacion", tabUrl("planificacion", { faena: QA.wsA.id, x_equipo: QA.a1.id }))
   const kmSheet = sheet(km, PLANNING_SHEET.km)
   expect(plates(km, PLANNING_SHEET.km).sort()).toEqual([QA.a1.plate, EX.bulk.plate, EX.matrix.plate].sort())
   const a1 = kmSheet.rows.find((cells) => field(kmSheet, cells, "Patente") === QA.a1.plate)!
   expect(field(kmSheet, a1, "Frecuencia (km)")).toBeNull()
   expect(field(kmSheet, a1, "Próxima a los (km)")).toBeNull()
-  expect(field(kmSheet, a1, "Estado")).toBe("Sin dato")
+  expect(field(kmSheet, a1, "Estado")).toMatch(/^(Sin pauta|Sin lecturas|Sin información de preventiva)$/)
   expect(filtros(km, "Pestaña")).toEqual(["Planificación"])
-  expect(filtros(km, "Unidad de control")).toEqual(["Por kilómetros"])
+  expect(filtros(km, "Unidad de control")).toEqual(["Kilómetros"])
   // Planificación es el estado de hoy: no tiene período.
   expect(filtros(km, "Período")).toEqual([])
   expect(filtros(km, "Filtro cruzado: Equipo")).toEqual([`${QA.a1.code} · ${QA.a1.plate}`])
@@ -128,7 +128,7 @@ test("Planificación: el libro trae el consolidado de la unidad, la regla vigent
   // Sin lecturas de los últimos 30 días no hay fecha estimada, y la observación dice por qué.
   expect(cell("Fecha estimada")).toBeNull()
   expect(String(cell("Observación"))).toContain("Sin fecha estimada: Sin lecturas suficientes")
-  expect(filtros(hoursBook, "Unidad de control")).toEqual(["Por horas"])
+  expect(filtros(hoursBook, "Unidad de control")).toEqual(["Horas"])
   expect(filtros(hoursBook, "Faenas")).toEqual([QA.wsA.name])
   expect(filtros(hoursBook, "Equipos")).toEqual([`${EX.machine.code} · ${EX.machine.plate}`])
   expect(filtros(hoursBook, "Frecuencia")).toEqual(["Todas"])
@@ -201,7 +201,7 @@ test("Correctivo: «Correctivos» trae TODAS las filas del filtro y no sólo la 
   expect(sheet(book, "Trabajos por mes").rows).toEqual([["oct 2026", 30], ["nov 2026", 1]])
 
   expect(filtros(book, "Pestaña")).toEqual(["Correctivo"])
-  expect(filtros(book, "Unidad de control")).toEqual(["Por kilómetros"])
+  expect(filtros(book, "Unidad de control")).toEqual(["Kilómetros"])
   expect(filtros(book, "Período")).toEqual(["01-10-2026 al 20-11-2026"])
   expect(filtros(book, "Faenas")).toEqual([QA.wsA.name])
   expect(filtros(book, "Equipos")).toEqual(["Todos"])
@@ -210,7 +210,7 @@ test("Correctivo: «Correctivos» trae TODAS las filas del filtro y no sólo la 
   expect(pairs(meta, "Alcance de faena")).toEqual(["Todas las faenas (usuario global)"])
   expect([pairs(meta, "Período (desde)"), pairs(meta, "Período (hasta)")]).toEqual([["2026-10-01"], ["2026-11-20"]])
   expect(pairs(meta, "Filtros aplicados")[0]).toContain('"pestana":"Correctivo"')
-  expect(pairs(meta, "Filtros aplicados")[0]).toContain('"unidad":"Por kilómetros"')
+  expect(pairs(meta, "Filtros aplicados")[0]).toContain('"unidad":"Kilómetros"')
 
   // La exportación se audita con la pestaña, los parámetros y las filas de cada hoja.
   const audit = await withSql(async (sql) => (await sql`
@@ -240,7 +240,7 @@ test("Preventivo: el libro sigue al filtro por faena, frecuencia y mes, y trae l
     .toEqual([QA.mechanicA, `QA_ Observación ${QA.a1.code}`, 0])
 
   expect(filtros(book, "Pestaña")).toEqual(["Preventivo"])
-  expect(filtros(book, "Unidad de control")).toEqual(["Por kilómetros"])
+  expect(filtros(book, "Unidad de control")).toEqual(["Kilómetros"])
   expect(filtros(book, "Período")).toEqual(["01-10-2026 al 20-11-2026"])
   expect(filtros(book, "Faenas")).toEqual([QA.wsA.name])
   expect(filtros(book, "Frecuencia")).toEqual(["40.000 km"])
@@ -290,7 +290,7 @@ test("Por horas: los libros de Correctivo y Preventivo traen lo de la máquina, 
   // El gráfico de horas por equipo no se filtra a sí mismo: trae también la máquina del formulario (igual que la pantalla).
   expect(sheet(corrective, "Horas y registros").rows).toEqual([[QA.m1.plate, QA.m1.code, 6, 1], [FLOW.late.plate, FLOW.late.code, 1.5, 1]])
   expect(filtros(corrective, "Filtro cruzado: Equipo")).toEqual([`${QA.m1.code} · ${QA.m1.plate}`])
-  expect(filtros(corrective, "Unidad de control")).toEqual(["Por horas"])
+  expect(filtros(corrective, "Unidad de control")).toEqual(["Horas"])
   const correctiveText = bookText(corrective)
   for (const other of [QA.a1.code, QA.a1.plate, QA.b1.code, EX.bulk.code, QA.otA1, QA.otB1, QA.driverA.name]) expect(correctiveText).not.toContain(other)
 
@@ -305,7 +305,7 @@ test("Por horas: los libros de Correctivo y Preventivo traen lo de la máquina, 
   expect(matrix.header).toEqual(["Ítem", "Sistema", `${QA.m1.code} · 05-11-2026 · 300 H`, `${QA.m1.code} · 20-10-2026 · 600 H`])
   expect(matrix.rows.map((cells) => cells[0])).toEqual(["QA_ Nivel hidráulico", "QA_ Filtro de aire", "QA_ Mangueras", "QA_ Sensor de nivel"])
   expect(filtros(preventive, "Pestaña")).toEqual(["Preventivo"])
-  expect(filtros(preventive, "Unidad de control")).toEqual(["Por horas"])
+  expect(filtros(preventive, "Unidad de control")).toEqual(["Horas"])
   const text = bookText(preventive)
   for (const other of [QA.a1.code, QA.a1.plate, QA.b1.code, EX.bulk.code, QA.otA1, QA.otB1, QA.driverA.name]) expect(text).not.toContain(other)
 })

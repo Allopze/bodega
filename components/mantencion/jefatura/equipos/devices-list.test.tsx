@@ -20,11 +20,11 @@ function device(overrides: Partial<DeviceView> = {}): DeviceView {
 }
 
 const ANA: DevicePersonGroup = {
-  userId: "u1", userName: "Ana Pérez", userEmail: "ana@chome.cl",
+  userId: "u1", userName: "Ana Pérez", userEmail: "ana@chome.cl", worksiteNames: ["Santa Fe"],
   active: [device(), device({ id: "c2", name: "Safari en iPhone", lastUse: "ayer, 19:10", code: "bbbbbbbb", searchText: "Safari en iPhone iPhone · Safari bbbbbbbb-1" })],
   past: [device({ id: "c3", name: "Edge en Windows", status: "revocada", lastUse: "hace 5 días (25-10-2026)", connected: "20-10-2026", endDate: "29-10-2026", code: "cccccccc", searchText: "Edge en Windows cccccccc-2" })],
 }
-const BETO: DevicePersonGroup = { userId: "u2", userName: "Beto Soto", userEmail: "beto@chome.cl", active: [], past: [device({ id: "c4", status: "vencida", endDate: "01-10-2026", code: "dddddddd", searchText: "dddddddd-3" })] }
+const BETO: DevicePersonGroup = { userId: "u2", userName: "Beto Soto", userEmail: "beto@chome.cl", worksiteNames: [], active: [], past: [device({ id: "c4", status: "vencida", endDate: "01-10-2026", code: "dddddddd", searchText: "dddddddd-3" })] }
 
 function Search({ query }: { query: string }) {
   const { setSearchQuery } = useSafeShellHeader()
@@ -61,29 +61,29 @@ describe("DevicesList", () => {
     const past = within(summary.closest("details")!)
     expect(past.getByText("Revocada")).toBeDefined()
     expect(past.getByText("revocada el 29-10-2026")).toBeDefined()
-    expect(past.queryByRole("button", { name: /Revocar/ })).toBeNull()
+    expect(past.queryByRole("button", { name: /Desconectar/ })).toBeNull()
     // Los dos conectados sí se pueden revocar, cada uno con su nombre accesible.
-    expect(within(ana).getAllByRole("button", { name: /^Revocar el acceso de Ana Pérez en / })).toHaveLength(2)
+    expect(within(ana).getAllByRole("button", { name: /^Desconectar a Ana Pérez de / })).toHaveLength(2)
   })
 
   it("revocar pide confirmación con la persona y el dispositivo, y llama a la acción con su id", async () => {
     renderList([ANA])
-    fireEvent.click(screen.getByRole("button", { name: "Revocar el acceso de Ana Pérez en Safari en iPhone" }))
+    fireEvent.click(screen.getByRole("button", { name: "Desconectar a Ana Pérez de Safari en iPhone" }))
     const dialog = await screen.findByRole("dialog")
-    expect(within(dialog).getByText("Revocar el acceso de Ana Pérez")).toBeDefined()
+    expect(within(dialog).getByText("Desconectar a Ana Pérez")).toBeDefined()
     expect(within(dialog).getByText(/«Safari en iPhone» dejará de sincronizar/)).toBeDefined()
-    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Revocar acceso" })) })
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Desconectar" })) })
     expect(revokeDeviceAction).toHaveBeenCalledWith({ credentialId: "c2" })
   })
 
   it("la búsqueda de la barra superior encuentra a la persona (todos sus teléfonos) o un teléfono por su código", async () => {
     const { unmount } = renderList([ANA, BETO], "ana pérez")
     await waitFor(() => expect(screen.queryByRole("group", { name: "Beto Soto" })).toBeNull())
-    expect(within(screen.getByRole("group", { name: "Ana Pérez" })).getAllByRole("button", { name: /Revocar/ })).toHaveLength(2)
+    expect(within(screen.getByRole("group", { name: "Ana Pérez" })).getAllByRole("button", { name: /Desconectar/ })).toHaveLength(2)
     unmount()
 
     renderList([ANA, BETO], "bbbbbbbb")
-    await waitFor(() => expect(within(screen.getByRole("group", { name: "Ana Pérez" })).getAllByRole("button", { name: /Revocar/ })).toHaveLength(1))
+    await waitFor(() => expect(within(screen.getByRole("group", { name: "Ana Pérez" })).getAllByRole("button", { name: /Desconectar/ })).toHaveLength(1))
     expect(screen.queryByRole("group", { name: "Beto Soto" })).toBeNull()
   })
 

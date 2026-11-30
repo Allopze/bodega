@@ -35,8 +35,8 @@ const COMPARE: Record<SortKey, (a: EquipmentListRow, b: EquipmentListRow) => num
 /** Qué es la «Estimación GPS»: sin esto la columna no dice de dónde sale su estado ni por qué puede diferir del oficial. */
 const GPS_HELP = "Estado de mantención calculado con la última lectura del GPS, cuando es más nueva que la última lectura registrada. No reemplaza al estado oficial."
 
-// «Mantención» y no «Estado»: el estado de un equipo para Flota es operativo / en mantención / fuera de servicio; esta
-// columna dice si su pauta está vencida, próxima o al día (auditoría 2026-11-13, T6).
+// «Estado de mantención» y no «Estado»: el estado de un equipo para Flota es operativo / en mantención / fuera de servicio;
+// esta columna dice si su pauta está vencida, próxima o al día (auditoría 2026-11-13, T6). El mismo rótulo va en el filtro y en el Excel (UI-EQ-12).
 const COLUMNS: Array<{ key: SortKey | null; label: string; help?: string }> = [
   { key: "cod", label: "Equipo" },
   { key: null, label: "Marca y modelo" },
@@ -45,7 +45,7 @@ const COLUMNS: Array<{ key: SortKey | null; label: string; help?: string }> = [
   { key: null, label: "Última lectura" },
   { key: "prox", label: "Próxima mantención" },
   { key: null, label: "Estimación GPS", help: GPS_HELP },
-  { key: "estado", label: "Mantención" },
+  { key: "estado", label: "Estado de mantención" },
 ]
 
 function SortHeader({ column, sort, onSort }: { column: (typeof COLUMNS)[number]; sort: { key: SortKey; dir: SortDir } | null; onSort: (key: SortKey) => void }) {
@@ -122,7 +122,7 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
           ? "Prueba con otra faena, tipo, pauta o estado, o quita los filtros."
           : pendingFleet > 0
             ? `${plural(pendingFleet, "vehículo ya está", "vehículos ya están")} en la flota: sólo falta elegir su marca y su pauta.`
-            : "Agrega equipos uno a uno o impórtalos desde Excel."}
+            : canManage ? "Agrega equipos uno a uno o impórtalos desde Excel." : "Pídele a la jefatura de mantención que agregue los equipos de tu faena."}
         action={filtered
           ? <Button asChild variant="secondary" size="sm"><Link href="/mantencion/equipos">Quitar los filtros</Link></Button>
           : !canManage ? undefined
@@ -156,14 +156,12 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
               className="flex min-h-11 flex-col gap-1.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 transition-colors duration-(--duration-fast) hover:bg-[var(--color-surface-2)]"
             >
               <span className="flex items-baseline justify-between gap-3">
-                <span className="whitespace-nowrap font-mono text-sm font-semibold text-[var(--color-primary-ink)]">
-                  {row.code}
-                  {row.showPlate && <span className="ml-2 font-normal text-[var(--color-text-muted)]">{row.plate}</span>}
-                </span>
+                {/* La misma identidad que la tabla de escritorio: código, y debajo «tipo · patente» (UI-TRV-2). */}
+                <VehicleIdentity code={row.code} plate={row.showPlate ? row.plate : row.noPlate ? "Sin patente" : null} type={row.typeName} />
                 <span className="truncate text-xs text-[var(--color-text-muted)]">{row.worksiteName}</span>
               </span>
               <span className="text-sm text-[var(--color-text)]">
-                {[row.typeName, brandAndModel(row.brandName, row.model)].filter(Boolean).join(" · ")}
+                {brandAndModel(row.brandName, row.model) || "—"}
               </span>
               <span className="text-xs text-[var(--color-text-muted)]">
                 {row.hasSchedule ? row.scheduleName : "Sin pauta"}

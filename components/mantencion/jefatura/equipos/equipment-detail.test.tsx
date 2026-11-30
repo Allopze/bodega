@@ -5,6 +5,7 @@ import type { EquipmentInsurance, LifeRow } from "@/lib/services/mantencion/equi
 import type { MaintenanceHistoryRow } from "@/lib/services/mantencion/maintenance-work"
 import type { EquipmentDetailData } from "./equipment-detail-types"
 import { EquipmentInsuranceCard, insuranceNeedsAttention } from "./equipment-insurance-card"
+import { EquipmentHistoryList } from "./equipment-history-list"
 import { EquipmentLifeSection } from "./equipment-life-section"
 import { EquipmentPlanCard, EquipmentStatusCard } from "./equipment-read-sections"
 
@@ -122,7 +123,7 @@ describe("«Historial de mantenciones» sin permiso de historial: lo firmado en 
   const totals = { active: 3, activeCorrective: 1, activePreventive: 2, activeHours: 3.5, voided: 1 }
 
   it("lleva el mismo título que la línea de tiempo y, sin registros, dice que faltan los firmados", () => {
-    render(<EquipmentLifeSection code="KA-107" life={data().life} />)
+    render(<EquipmentLifeSection vehicleId="veh-1" code="KA-107" life={data().life} />)
     expect(screen.getAllByRole("heading", { name: "Historial de mantenciones" })).toHaveLength(1)
     expect(screen.queryByRole("heading", { name: "Hoja de vida" })).toBeNull()
     expect(screen.getByText("Este equipo aún no tiene mantenciones firmadas")).toBeDefined()
@@ -131,6 +132,7 @@ describe("«Historial de mantenciones» sin permiso de historial: lo firmado en 
   it("una sola etiqueta por fila: la revisión pendiente no se pinta, y «Vigente» es lo que queda", () => {
     render(
       <EquipmentLifeSection
+        vehicleId="veh-1"
         code="KA-107"
         life={{
           totals, hasMore: false, limit: 20,
@@ -151,7 +153,7 @@ describe("«Historial de mantenciones» sin permiso de historial: lo firmado en 
   })
 
   it("la tabla no lleva marco propio dentro de la tarjeta y los folios llegan a 44 px en móvil", () => {
-    render(<EquipmentLifeSection code="KA-107" life={{ totals, hasMore: true, limit: 20, rows: [lifeRow()] }} />)
+    render(<EquipmentLifeSection vehicleId="veh-1" code="KA-107" life={{ totals, hasMore: true, limit: 20, rows: [lifeRow()] }} />)
     const region = screen.getByRole("region", { name: "Mantenciones del equipo KA-107" })
     // `framed={false}`: ni borde, ni radio, ni fondo propios dentro de la tarjeta.
     expect(region.className).not.toMatch(/\bborder\b/)
@@ -164,16 +166,18 @@ describe("«Historial de mantenciones» sin permiso de historial: lo firmado en 
 describe("«Órdenes de trabajo» de la ficha", () => {
   const workOrders = (overrides: Partial<NonNullable<EquipmentDetailData["life"]["workOrders"]>> = {}) => ({
     total: 2,
+    openTotal: 1,
+    closedTotal: 1,
     rows: [
-      { id: "ot-1", folio: "OT-SAN-0001", status: "en_ejecucion" as const, repair: true, maintenance: false, requestDate: "2026-10-30", workshopEntryAt: "2026-10-31T13:00:00.000Z", workshopExitAt: null, daysInWorkshop: 2 },
-      { id: "ot-2", folio: "OT-SAN-0002", status: "cerrada" as const, repair: false, maintenance: true, requestDate: "2026-09-10", workshopEntryAt: null, workshopExitAt: null, daysInWorkshop: null },
+      { id: "ot-1", folio: "OT-SAN-0001", status: "en_ejecucion" as const, repair: true, maintenance: false, requestDate: "2026-10-30", workshopEntryAt: "2026-10-31T13:00:00.000Z", workshopExitAt: null, daysInWorkshop: 2, entryOdometer: null, entryHourmeter: null },
+      { id: "ot-2", folio: "OT-SAN-0002", status: "cerrada" as const, repair: false, maintenance: true, requestDate: "2026-09-10", workshopEntryAt: null, workshopExitAt: null, daysInWorkshop: null, entryOdometer: null, entryHourmeter: null },
     ],
     ...overrides,
   })
   const life = (workOrders: EquipmentDetailData["life"]["workOrders"]) => ({ ...data().life, workOrders })
 
   it("lista folio (enlace), estado, ingreso → salida y días en taller", () => {
-    render(<EquipmentLifeSection life={life(workOrders())} code="KA-107" />)
+    render(<EquipmentLifeSection vehicleId="veh-1" life={life(workOrders())} code="KA-107" />)
     const t = within(screen.getByRole("region", { name: "Órdenes de trabajo del equipo KA-107" }))
     expect(t.getByRole("link", { name: "OT-SAN-0001" }).getAttribute("href")).toBe("/mantencion/ot/ot-1")
     expect(t.getByText("En taller")).toBeTruthy()
@@ -184,19 +188,22 @@ describe("«Órdenes de trabajo» de la ficha", () => {
   })
 
   it("sin permiso de OT (null o ausente) la sección no se dibuja", () => {
-    const { rerender } = render(<EquipmentLifeSection life={life(null)} code="KA-107" />)
+    const { rerender } = render(<EquipmentLifeSection vehicleId="veh-1" life={life(null)} code="KA-107" />)
     expect(screen.queryByRole("heading", { name: "Órdenes de trabajo" })).toBeNull()
-    rerender(<EquipmentLifeSection life={data().life} code="KA-107" />)
+    rerender(<EquipmentLifeSection vehicleId="veh-1" life={data().life} code="KA-107" />)
     expect(screen.queryByRole("heading", { name: "Órdenes de trabajo" })).toBeNull()
   })
 
   it("con permiso pero sin órdenes dice qué significa; si hay más de las que caben, enlaza a la lista", () => {
-    const { rerender } = render(<EquipmentLifeSection life={life({ rows: [], total: 0 })} code="KA-107" />)
+    const { rerender } = render(<EquipmentLifeSection vehicleId="veh-1" life={life({ rows: [], total: 0, openTotal: 0, closedTotal: 0 })} code="KA-107" />)
     expect(screen.getByText("Este equipo aún no tiene órdenes de trabajo")).toBeTruthy()
     // El vacío es texto dentro de la tarjeta, no un segundo encabezado al nivel de su título.
     expect(screen.queryByRole("heading", { name: "Este equipo aún no tiene órdenes de trabajo" })).toBeNull()
-    rerender(<EquipmentLifeSection life={life(workOrders({ total: 14 }))} code="KA-107" />)
-    expect(screen.getByRole("link", { name: "Ver todas en la lista de órdenes" }).getAttribute("href")).toBe("/mantencion/ot?estado=abiertas&q=KA-107")
+    rerender(<EquipmentLifeSection vehicleId="veh-1" life={life(workOrders({ total: 14, openTotal: 3, closedTotal: 11 }))} code="KA-107" />)
+    // Abiertas y cerradas en enlaces separados, cada uno con su número y con el equipo (`equipo=`), no con texto libre (UI-FIC-2).
+    expect(screen.getByRole("link", { name: "Ver abiertas (3)" }).getAttribute("href")).toBe("/mantencion/ot?estado=abiertas&equipo=veh-1")
+    expect(screen.getByRole("link", { name: "Ver cerradas (11)" }).getAttribute("href")).toBe("/mantencion/ot?estado=cerrada&equipo=veh-1")
+    expect(screen.queryByRole("link", { name: "Ver todas en la lista de órdenes" })).toBeNull()
   })
 })
 
@@ -212,7 +219,7 @@ describe("«Historial de mantenciones» en la hoja de vida", () => {
   const withTimeline = (timeline: EquipmentDetailData["life"]["timeline"]) => ({ ...data().life, timeline })
 
   it("dibuja la línea de tiempo del equipo, con su enlace al historial completo", () => {
-    render(<EquipmentLifeSection code="KA-107" life={withTimeline({ rows: [historyRow], total: 1, includesOrders: true, vehicleId: "veh-1" })} />)
+    render(<EquipmentLifeSection vehicleId="veh-1" code="KA-107" life={withTimeline({ rows: [historyRow], total: 1, includesOrders: true, vehicleId: "veh-1" })} />)
     expect(screen.getByRole("heading", { name: "Historial de mantenciones" })).toBeDefined()
     expect(screen.getByRole("link", { name: "Correctiva, 03-10-2026, Formulario: Cambio de bomba" }).getAttribute("href")).toBe("/mantencion/registros/historicos/h-1")
     expect(screen.getByRole("link", { name: "Ver todo el historial de este equipo" }).getAttribute("href")).toBe("/mantencion/registros/historicos?equipo=veh-1&periodo=todo")
@@ -221,18 +228,50 @@ describe("«Historial de mantenciones» en la hoja de vida", () => {
   // Regresión (2026-11-26): debajo de años de formularios, una segunda tarjeta «Hoja de vida» decía «Este equipo
   // aún no tiene mantenciones» porque sólo leía lo firmado en la app. Con la línea de tiempo, la tarjeta es una sola.
   it("con la línea de tiempo no hay una segunda tarjeta que diga que el equipo no tiene mantenciones", () => {
-    render(<EquipmentLifeSection code="KA-107" life={withTimeline({ rows: [historyRow], total: 1, includesOrders: true, vehicleId: "veh-1" })} />)
+    render(<EquipmentLifeSection vehicleId="veh-1" code="KA-107" life={withTimeline({ rows: [historyRow], total: 1, includesOrders: true, vehicleId: "veh-1" })} />)
     expect(screen.getAllByRole("heading", { name: "Historial de mantenciones" })).toHaveLength(1)
     expect(screen.queryByRole("heading", { name: "Hoja de vida" })).toBeNull()
     expect(screen.queryByText(/aún no tiene mantenciones/)).toBeNull()
   })
 
   it("sin permiso de historial (null o ausente) la tarjeta es la de lo firmado, y ya no aparece «Historial anterior»", () => {
-    const { rerender } = render(<EquipmentLifeSection code="KA-107" life={withTimeline(null)} />)
+    const { rerender } = render(<EquipmentLifeSection vehicleId="veh-1" code="KA-107" life={withTimeline(null)} />)
     expect(screen.getAllByRole("heading", { name: "Historial de mantenciones" })).toHaveLength(1)
     expect(screen.getByText("Este equipo aún no tiene mantenciones firmadas")).toBeDefined()
-    rerender(<EquipmentLifeSection code="KA-107" life={data().life} />)
+    rerender(<EquipmentLifeSection vehicleId="veh-1" code="KA-107" life={data().life} />)
     expect(screen.getByText("Este equipo aún no tiene mantenciones firmadas")).toBeDefined()
     expect(screen.queryByText("Historial anterior")).toBeNull()
   })
 })
+
+describe("ficha del equipo: lectura inicial, lectura de ingreso y cambios (UI-EQ-4, UI-NAV-4, UI-FIC-9)", () => {
+  it("un equipo sin lecturas dice qué falta y cómo salir (UI-EQ-4), a quien puede editar el plan", () => {
+    const base = data()
+    render(<EquipmentStatusCard canEditPlan data={{ ...base, status: { ...base.status, state: "sin_lecturas" } }} />)
+    expect(screen.getByText("Falta la lectura inicial. Cárgala en «Editar plan de mantención» o espera la primera firma.")).toBeDefined()
+  })
+
+  it("sin permiso para editar el plan, el mismo aviso no manda a «Editar plan de mantención» (no es una instrucción que no puede cumplir)", () => {
+    const base = data()
+    render(<EquipmentStatusCard data={{ ...base, status: { ...base.status, state: "sin_lecturas" } }} />)
+    expect(screen.getByText("Falta la lectura inicial. La carga la jefatura de mantención.")).toBeDefined()
+    expect(screen.queryByText(/Editar plan de mantención/)).toBeNull()
+  })
+
+  it("la lectura que anotó el ingreso a taller de una OT se muestra aparte, en la unidad del equipo, sin cambiar la última lectura (UI-NAV-4)", () => {
+    const base = data()
+    const order = { id: "ot-1", folio: "OT-SAN-0001", status: "en_ejecucion" as const, repair: true, maintenance: false, requestDate: "2026-11-20", workshopEntryAt: "2026-11-25T13:00:00.000Z", workshopExitAt: null, daysInWorkshop: 4, entryOdometer: 4933, entryHourmeter: null }
+    render(<EquipmentStatusCard data={{ ...base, unit: "km", life: { ...base.life, workOrders: { rows: [order], total: 1, openTotal: 1, closedTotal: 0 } } }} />)
+    expect(screen.getByText("Lectura de ingreso a taller")).toBeDefined()
+    expect(screen.getByText(/4\.933 km/)).toBeDefined()
+    expect(screen.getByText(/Última lectura/)).toBeDefined()
+  })
+
+  it("con más de cinco cambios, los primeros cinco van a la vista y el resto tras «Mostrar N más» (UI-FIC-9)", () => {
+    const entries = Array.from({ length: 7 }, (_, index) => ({ id: `h-${index}`, action: "update" as const, changes: {}, createdAt: "2026-11-01T12:00:00.000Z", userName: "Ana", summary: `Cambio ${index + 1}` }))
+    render(<EquipmentHistoryList entries={entries} />)
+    expect(screen.getByText("Cambio 5")).toBeDefined()
+    expect(screen.getByText("Mostrar 2 más")).toBeDefined()
+  })
+})
+

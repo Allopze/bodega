@@ -239,7 +239,7 @@ describe("libro de Excel del historial", () => {
     expect(sheet.autoFilter).toBeTruthy()
     const headers = (sheet.getRow(1).values as unknown[]).slice(1)
     const column = (name: string) => headers.indexOf(name) + 1
-    for (const name of ["Fecha del trabajo", "Firmado en el teléfono", "Recibido en la plataforma"]) {
+    for (const name of ["Fecha del trabajo", "Firmado el", "Recibido en la plataforma"]) {
       const cell = sheet.getRow(2).getCell(column(name))
       expect(cell.value).toBeInstanceOf(Date)
       expect(cell.type).toBe(ExcelJS.ValueType.Date)
@@ -275,7 +275,8 @@ describe("libro de Excel del historial", () => {
     const headers = [...HISTORY_EXPORT_HEADERS] as string[]
     expect(row.getCell(headers.indexOf("Origen") + 1).value).toBe("Formulario")
     expect(row.getCell(headers.indexOf("Trabajo") + 1).value).toBe("MONTAR Y TENSAR ORUGA")
-    expect(row.getCell(headers.indexOf("Lectura") + 1).value).toBe("13939")
+    // La lectura del formulario sale con la unidad del equipo (UI-HIS-1, P1f): «13.939 h», no el número crudo.
+    expect(row.getCell(headers.indexOf("Lectura") + 1).value).toBe("13.939 h")
   })
 
   it("un supervisor sólo exporta lo que ve, y no puede exportar un equipo de otra faena", async () => {
