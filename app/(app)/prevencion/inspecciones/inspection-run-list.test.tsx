@@ -324,14 +324,10 @@ describe("bandeja de inspecciones — chips de filtros activos", () => {
   })
 
   it.each([
-    ["Estado", "estado=planned&pagina=3", "estado"],
-    ["Tipo", "tipo=audit&pagina=3", "tipo"],
-    ["Faena", "faena=ws-1&pagina=3", "faena"],
-    ["Búsqueda", "q=extintor&pagina=3", "q"],
     ["Responsable", "responsable=u1&pagina=3", "responsable"],
     ["Ejecutada desde", "desde=2026-01-01&pagina=3", "desde"],
     ["Ejecutada hasta", "hasta=2026-01-31&pagina=3", "hasta"],
-  ])("quitar el chip «%s» borra también la página", (label, query, key) => {
+  ])("quitar el chip «%s» (de «Más filtros») borra también la página", (label, query, key) => {
     startAt(query)
     renderList({}, { assignees: [{ id: "u1", name: "Lorena Alvarado" }] })
     fireEvent.click(screen.getByRole("button", { name: `Eliminar filtro ${label}` }))
@@ -341,14 +337,27 @@ describe("bandeja de inspecciones — chips de filtros activos", () => {
     expect(params.has("pagina")).toBe(false)
   })
 
-  it("quitar el chip de búsqueda vacía también el borrador del buscador", () => {
-    startAt("q=extintor")
+  it("estado, tipo, faena y búsqueda se leen en su control de la barra: no se repiten como chip, pero «Limpiar filtros» sigue", () => {
+    startAt("estado=planned&tipo=audit&faena=ws-1&q=extintor")
     renderList()
-    const buscador = screen.getByRole("searchbox", { name: "Buscar inspecciones" })
-    expect(buscador).toHaveValue("extintor")
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Búsqueda" }))
-    // Sin esto el debounce del borrador volvería a escribir `q` en la URL.
-    expect(buscador).toHaveValue("")
+    expect(screen.getByRole("combobox", { name: "Estado de la inspección" })).toHaveTextContent("Pendiente de ejecución")
+    expect(screen.getByRole("combobox", { name: "Faena" })).toHaveTextContent("Teno - Arauco")
+    expect(screen.getByRole("searchbox", { name: "Buscar inspecciones" })).toHaveValue("extintor")
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    for (const label of ["Estado", "Tipo", "Faena", "Búsqueda"]) {
+      expect(screen.queryByRole("button", { name: `Eliminar filtro ${label}` })).toBeNull()
+    }
+    fireEvent.click(screen.getByRole("button", { name: /limpiar filtros/i }))
+    const params = lastNavigation()
+    for (const key of ["estado", "tipo", "faena", "q"]) expect(params.has(key)).toBe(false)
+  })
+
+  it("un filtro de «Más filtros» sí deja su chip aunque los de la barra no lo hagan", () => {
+    startAt("estado=planned&responsable=u1")
+    renderList({}, { assignees: [{ id: "u1", name: "Lorena Alvarado" }] })
+    expect(screen.getByText("Filtros activos:")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Eliminar filtro Responsable" }).parentElement).toHaveTextContent("Responsable:Lorena Alvarado")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Estado" })).toBeNull()
   })
 })
 

@@ -66,19 +66,20 @@ export function BodegaFilters({ view, worksites, products = [], ownWorksiteId = 
     router.replace(qs ? `/bodega?${qs}` : "/bodega", { scroll: false })
   }
 
+  // `inBar`: búsqueda, faena, tipo y producto se leen en su control de la barra. «Mostrar: Sin stock con demanda» llega
+  // por el aviso de Stock y el período vive en «Más filtros»: esos chips se quedan.
   const chips: ActiveFilterChip[] = []
   if (current.q) {
-    chips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q })
+    chips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q, inBar: true })
   }
-  // El chip de faena anuncia haberse salido de la bodega propia, y quitarlo
-  // vuelve a ella. Estando en la bodega propia no hay nada que anunciar: el
-  // selector ya dice cuál se está mirando.
+  // Fuera de la bodega propia el chip de faena cuenta como filtro (quitarlo vuelve a ella), pero el selector ya dice
+  // cuál se está mirando («Todas las faenas» incluida): no se repite bajo la barra.
   const faena = current.faena ?? ""
   if (faena !== ownWorksiteId) {
     const worksite = worksites.find((item) => item.id === faena)
-    if (worksite) chips.push({ key: "faena", label: "Faena", value: worksite.id, displayValue: worksite.name })
+    if (worksite) chips.push({ key: "faena", label: "Faena", value: worksite.id, displayValue: worksite.name, inBar: true })
     else if (!faena && ownWorksiteId) {
-      chips.push({ key: "faena", label: "Faena", value: ALL_WORKSITES, displayValue: "Todas las faenas" })
+      chips.push({ key: "faena", label: "Faena", value: ALL_WORKSITES, displayValue: "Todas las faenas", inBar: true })
     }
   }
   if (view === "stock" && current.demanda) {
@@ -91,6 +92,7 @@ export function BodegaFilters({ view, worksites, products = [], ownWorksiteId = 
         label: "Tipo",
         value: current.tipo,
         displayValue: MOVEMENT_TYPE_LABELS[current.tipo] ?? current.tipo,
+        inBar: true,
       })
     }
     if (current.producto) {
@@ -100,6 +102,8 @@ export function BodegaFilters({ view, worksites, products = [], ownWorksiteId = 
         label: "Producto",
         value: current.producto,
         displayValue: product?.name ?? current.producto,
+        // El select de producto sólo se pinta si hay productos.
+        inBar: products.length > 0,
       })
     }
     if (current.desde) {

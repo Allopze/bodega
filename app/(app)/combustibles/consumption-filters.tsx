@@ -27,10 +27,14 @@ const FILTER_KEYS = ["fuente", "patente", "asociacion", "proveedor"] as const
 
 const LINK_LABEL = { yes: "Con equipo vinculado", no: "Sin equipo vinculado" } as const
 
-function buildChips(filters: ConsumptionFiltersProps["currentFilters"], proveedor: string | undefined): ActiveFilterChip[] {
+/**
+ * `inBar`: la fuente (select, sólo en tarjetas) y la patente (campo) se leen en la barra y no se repiten bajo ella.
+ * El vínculo vive en «Más filtros» y el proveedor llega del gráfico de la planilla: sin control a la vista, su chip se queda.
+ */
+function buildChips(section: ConsumptionFiltersProps["section"], filters: ConsumptionFiltersProps["currentFilters"], proveedor: string | undefined): ActiveFilterChip[] {
   const chips: Array<ActiveFilterChip | null> = [
-    filters.fuente ? { key: "fuente", label: "Fuente", value: filters.fuente, displayValue: fuelRecordSourceLabel(filters.fuente) } : null,
-    filters.patente ? { key: "patente", label: "Patente", value: filters.patente, displayValue: filters.patente } : null,
+    filters.fuente ? { key: "fuente", label: "Fuente", value: filters.fuente, displayValue: fuelRecordSourceLabel(filters.fuente), inBar: section === "tarjetas" } : null,
+    filters.patente ? { key: "patente", label: "Patente", value: filters.patente, displayValue: filters.patente, inBar: true } : null,
     filters.associated ? { key: "asociacion", label: "Vínculo", value: filters.associated, displayValue: LINK_LABEL[filters.associated] } : null,
     proveedor ? { key: "proveedor", label: "Proveedor", value: proveedor, displayValue: proveedor } : null,
   ]
@@ -50,7 +54,7 @@ export function ConsumptionFiltersBar({ section, fuentes, currentFilters, provee
   const searchParams = useSearchParams()
   const [isPending, startTransition] = useTransition()
   const [patenteDraft, setPatenteDraft] = useState(currentFilters.patente ?? "")
-  const chips = useMemo(() => buildChips(currentFilters, proveedor), [currentFilters, proveedor])
+  const chips = useMemo(() => buildChips(section, currentFilters, proveedor), [section, currentFilters, proveedor])
 
   // Resincroniza el input cuando la patente cambia en la URL (p. ej. al quitar
   // un chip). Ajustar durante el render en vez de en un efecto evita que el

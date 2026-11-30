@@ -108,11 +108,15 @@ export function ConsolidatedFilters({
    * selector está arriba mostrando cuál es, y la X del chip no podía
    * quitarla —la vista siempre necesita un alcance y el servicio volvía a
    * poner el de por defecto—, así que era un botón que no hacía nada.
+   *
+   * `inBar`: el estado y la búsqueda se leen en su control de la barra y no se repiten bajo ella. Categoría,
+   * solicitante, proveedor, «solo pendientes» y fechas viven en «Más filtros»; `oc_pendiente` llega por enlace
+   * desde un indicador: esos chips se quedan.
    */
   const chips: ActiveFilterChip[] = []
 
   if (hasNonDefaultStatusFilter(current.estado)) {
-    chips.push({ key: "estado", label: "Estado", value: current.estado, displayValue: statusFilterLabel(current.estado) })
+    chips.push({ key: "estado", label: "Estado", value: current.estado, displayValue: statusFilterLabel(current.estado), inBar: true })
   }
   if (current.categoria) {
     const catName = categories.find((c) => c.id === current.categoria)?.name ?? current.categoria
@@ -135,7 +139,7 @@ export function ConsolidatedFilters({
     chips.push({ key: "oc_pendiente", label: "OC", value: "true", displayValue: "OC pendiente de recepción" })
   }
   if (current.q) {
-    chips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: `"${current.q}"` })
+    chips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: `"${current.q}"`, inBar: true })
   }
   if (current.desde) {
     chips.push({ key: "desde", label: "Desde", value: current.desde, displayValue: current.desde })

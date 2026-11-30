@@ -66,13 +66,15 @@ function SearchInput({ current }: { current: string }) {
 export function FleetFilters({ operationalStatuses, responsibleUsers, current, warningDays }: FleetFiltersProps) {
   const { setFilter, clearFilters } = useUrlFilters()
 
+  // `inBar`: búsqueda, estado, responsable, vencimiento y ubicación se leen en su control de la barra y no se repiten
+  // bajo ella. `revision` llega por enlace y no tiene control: su chip se queda.
   const activeChips: ActiveFilterChip[] = []
   if (current.estado) {
-    activeChips.push({ key: "estado", label: "Estado", value: current.estado, displayValue: formatFleetStatusFilter(current.estado) })
+    activeChips.push({ key: "estado", label: "Estado", value: current.estado, displayValue: formatFleetStatusFilter(current.estado), inBar: true })
   }
   if (current.responsable) {
     const resp = responsibleUsers.find((r) => r.id === current.responsable)
-    if (resp) activeChips.push({ key: "responsable", label: "Responsable", value: resp.id, displayValue: resp.name })
+    if (resp) activeChips.push({ key: "responsable", label: "Responsable", value: resp.id, displayValue: resp.name, inBar: true })
   }
   if (current.vencimiento) {
     const vencLabel = current.vencimiento === "vencidos"
@@ -80,7 +82,7 @@ export function FleetFilters({ operationalStatuses, responsibleUsers, current, w
       : current.vencimiento === "proximos"
         ? `Próximos a vencer (${warningDays} días)`
         : "Al día"
-    activeChips.push({ key: "vencimiento", label: "Vencimiento", value: current.vencimiento, displayValue: vencLabel })
+    activeChips.push({ key: "vencimiento", label: "Vencimiento", value: current.vencimiento, displayValue: vencLabel, inBar: true })
   }
   if (current.revision === "estado") {
     activeChips.push({
@@ -91,10 +93,10 @@ export function FleetFilters({ operationalStatuses, responsibleUsers, current, w
     })
   }
   if (current.ubicacion === LOCATION_PENDING_FILTER) {
-    activeChips.push({ key: "ubicacion", label: "Ubicación", value: LOCATION_PENDING_FILTER, displayValue: "Por confirmar" })
+    activeChips.push({ key: "ubicacion", label: "Ubicación", value: LOCATION_PENDING_FILTER, displayValue: "Por confirmar", inBar: true })
   }
   if (current.q) {
-    activeChips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q })
+    activeChips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q, inBar: true })
   }
 
   return (

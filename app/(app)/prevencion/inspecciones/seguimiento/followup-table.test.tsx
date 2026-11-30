@@ -349,18 +349,30 @@ describe("Seguimiento de inspecciones — filtros", () => {
     expect(lastNavigation().get("q")).toBe("sello")
   })
 
-  it("los filtros activos aparecen como chips con su nombre y se quitan uno a uno", () => {
+  it("los filtros activos se leen en su control de la barra y no se repiten como chips", () => {
     nav.params = new URLSearchParams("estado=sin_capa&faena=ws-2&tipo=observation&q=bodega")
     renderTable([SIN_CAPA], { filter: { status: "sin_capa", worksiteId: "ws-2", kind: "observation", search: "bodega" } })
 
-    for (const text of ["Estado:", "Sin acción CAPA", "Faena:", "Faena Sur", "Tipo:", "Observación planeada", "Búsqueda:", "bodega"]) {
-      expect(screen.getAllByText(text).length).toBeGreaterThan(0)
+    expect(screen.getByRole("combobox", { name: "Estado" })).toHaveTextContent("Sin acción CAPA")
+    expect(screen.getByRole("combobox", { name: "Faena" })).toHaveTextContent("Faena Sur")
+    expect(screen.getByRole("combobox", { name: "Tipo de instrumento" })).toHaveTextContent("Observación planeada")
+    expect(screen.getByRole("searchbox", { name: "Buscar en el seguimiento" })).toHaveValue("bodega")
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    for (const label of ["Estado", "Faena", "Tipo", "Búsqueda"]) {
+      expect(screen.queryByRole("button", { name: `Eliminar filtro ${label}` })).toBeNull()
     }
+    // El conteo no cambia: «Limpiar filtros» sigue disponible.
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeTruthy()
+  })
 
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Estado" }))
-    const params = lastNavigation()
-    expect(params.has("estado")).toBe(false)
-    expect(params.get("faena")).toBe("ws-2")
+  it("una faena fuera del alcance deja su chip: el select queda en blanco y el chip es lo único que la nombra", () => {
+    nav.params = new URLSearchParams("faena=ws-ajena")
+    renderTable([SIN_CAPA], { filter: { worksiteId: "ws-ajena" } })
+
+    expect(screen.getByText("Filtros activos:")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Eliminar filtro Faena" }).parentElement).toHaveTextContent("Faena no disponible")
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Faena" }))
+    expect(lastNavigation().has("faena")).toBe(false)
   })
 
   it("«Limpiar filtros» vuelve a la ruta sin parámetros", () => {

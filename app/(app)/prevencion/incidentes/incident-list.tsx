@@ -92,11 +92,12 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
   ]
 
   const EVENT_LABELS = INCIDENT_EVENT_LABELS as Record<string, string>
+  // `inBar`: tipo de evento y faena se leen en su select de la barra y no se repiten bajo ella.
   const activeChips: ActiveFilterChip[] = []
-  if (eventType !== "all") activeChips.push({ key: "eventType", label: "Tipo de evento", value: eventType, displayValue: EVENT_LABELS[eventType] ?? eventType })
+  if (eventType !== "all") activeChips.push({ key: "eventType", label: "Tipo de evento", value: eventType, displayValue: EVENT_LABELS[eventType] ?? eventType, inBar: true })
   if (worksiteId !== "all") {
     const ws = worksites.find((w) => w.id === worksiteId)
-    if (ws) activeChips.push({ key: "worksiteId", label: "Faena", value: worksiteId, displayValue: ws.name })
+    if (ws) activeChips.push({ key: "worksiteId", label: "Faena", value: worksiteId, displayValue: ws.name, inBar: true })
   }
   function handleRemoveChip(key: string) {
     setFilters({ [key]: null })

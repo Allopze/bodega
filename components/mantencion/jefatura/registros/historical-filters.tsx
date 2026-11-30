@@ -29,11 +29,13 @@ export function HistoricalFilters({ worksiteName }: { worksiteName?: string }) {
   const to = getFilter("hasta")
   const worksiteId = getFilter("faena")
 
+  // `inBar`: búsqueda, «Por completar» y las dos fechas se leen en su control de la barra y no se repiten bajo ella.
+  // La faena y el equipo llegan por enlace y no tienen control: su chip se queda.
   const chips: ActiveFilterChip[] = []
-  if (q) chips.push({ key: "q", label: "Búsqueda", value: q, displayValue: q })
-  if (pending) chips.push({ key: "vinculo", label: "Por completar", value: pending, displayValue: String(HISTORICAL_PENDING_OPTIONS.find((option) => option.value === pending)?.label ?? pending) })
-  if (from) chips.push({ key: "desde", label: "Desde", value: from, displayValue: formatDate(from) })
-  if (to) chips.push({ key: "hasta", label: "Hasta", value: to, displayValue: formatDate(to) })
+  if (q) chips.push({ key: "q", label: "Búsqueda", value: q, displayValue: q, inBar: true })
+  if (pending) chips.push({ key: "vinculo", label: "Por completar", value: pending, displayValue: String(HISTORICAL_PENDING_OPTIONS.find((option) => option.value === pending)?.label ?? pending), inBar: HISTORICAL_PENDING_OPTIONS.some((option) => option.value === pending) })
+  if (from) chips.push({ key: "desde", label: "Desde", value: from, displayValue: formatDate(from), inBar: true })
+  if (to) chips.push({ key: "hasta", label: "Hasta", value: to, displayValue: formatDate(to), inBar: true })
   if (worksiteId) chips.push({ key: "faena", label: "Faena", value: worksiteId, displayValue: worksiteName ?? "La del Panel" })
   if (vehicleId) chips.push({ key: "equipo", label: "Equipo", value: vehicleId, displayValue: "El de la ficha" })
 

@@ -58,20 +58,23 @@ export function EquipmentFilters({ options, canViewGps = true, allWorksitesLabel
   const labelOf = (list: OptionSelectOption[], value: string | undefined) => String(list.find((item) => item.value === value)?.label ?? value ?? "")
 
   const chips: ActiveFilterChip[] = []
-  const add = (key: string, label: string, value: string | undefined, displayValue: string) => {
-    if (value) chips.push({ key, label, value, displayValue })
+  const add = (key: string, label: string, value: string | undefined, displayValue: string, inBar = false) => {
+    if (value) chips.push({ key, label, value, displayValue, inBar })
   }
-  add("faena", "Faena", filters.worksiteId, labelOf(options.worksites, filters.worksiteId))
-  add("tipo", "Tipo", filters.typeId, labelOf(options.types, filters.typeId))
-  add("pauta", "Pauta", filters.scheduleId, filters.scheduleId === NO_SCHEDULE ? "Sin pauta" : labelOf(options.schedules, filters.scheduleId))
+  const inList = (list: OptionSelectOption[], value: string | undefined) => list.some((item) => item.value === value)
+  const scheduleOptions: OptionSelectOption[] = [...options.schedules, { value: NO_SCHEDULE, label: "Sin pauta" }]
+  // `inBar`: faena, tipo, pauta y estado se leen en su select de la barra y no se repiten bajo ella. Estimación GPS,
+  // «En taller» y «dados de baja» viven en «Más filtros» (o llegan desde el Panel): esos chips se quedan.
+  add("faena", "Faena", filters.worksiteId, labelOf(options.worksites, filters.worksiteId), inList(options.worksites, filters.worksiteId))
+  add("tipo", "Tipo", filters.typeId, labelOf(options.types, filters.typeId), inList(options.types, filters.typeId))
+  add("pauta", "Pauta", filters.scheduleId, filters.scheduleId === NO_SCHEDULE ? "Sin pauta" : labelOf(options.schedules, filters.scheduleId), inList(scheduleOptions, filters.scheduleId))
   // «Estado de mantención» en el chip, la columna y el Excel: para Flota el estado de un equipo es otra cosa (UI-EQ-12).
-  add("estado", "Estado de mantención", filters.state, labelOf(STATE_OPTIONS, filters.state))
+  add("estado", "Estado de mantención", filters.state, labelOf(STATE_OPTIONS, filters.state), inList(STATE_OPTIONS, filters.state))
   if (canViewGps) add("estimacionGps", "Estimación GPS", filters.gpsEstimate, labelOf(GPS_STATE_OPTIONS, filters.gpsEstimate))
   // «En taller» se elige con su casilla o llega desde la cifra del Panel; el chip lo quita (A2).
   if (filters.inWorkshop) chips.push({ key: "taller", label: "Situación", value: "1", displayValue: "En taller" })
   if (filters.includeRetired && filters.state !== "baja") chips.push({ key: "bajas", label: "Incluye", value: "1", displayValue: "dados de baja" })
 
-  const scheduleOptions: OptionSelectOption[] = [...options.schedules, { value: NO_SCHEDULE, label: "Sin pauta" }]
   // Cuatro filtros de uso diario a la vista (A2); el resto va en «Más filtros de equipos», con el número de los que están puestos.
   const overflowActive = [canViewGps && filters.gpsEstimate, filters.inWorkshop, filters.includeRetired].filter(Boolean).length
 

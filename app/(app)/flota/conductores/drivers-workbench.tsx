@@ -211,6 +211,8 @@ export function DriversWorkbench({
       label: "Faena",
       value: faena,
       displayValue: worksites.find((worksite) => worksite.id === faena)?.name ?? "Faena seleccionada",
+      // El selector de la barra ya dice la faena; el chip sólo cuenta como filtro activo.
+      inBar: true,
     })
   }
 

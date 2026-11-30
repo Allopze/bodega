@@ -134,6 +134,27 @@ describe("lista CAPA — las tarjetas son condiciones que cruzan los estados", (
     expect(replace).toHaveBeenCalledWith("/prevencion/capa?status=open", { scroll: false })
   })
 
+  it("fuente y faena se leen en su select y no se repiten como chip; la «Vista», que viene de una tarjeta, sí deja el suyo", () => {
+    search = "source=inspection&worksite=ws-1&vista=overdue"
+    renderList()
+
+    expect(screen.getByRole("combobox", { name: "Fuente CAPA" })).toHaveTextContent("Inspección")
+    expect(screen.getByRole("combobox", { name: "Faena CAPA" })).toHaveTextContent("Faena Norte")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Fuente" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Faena" })).toBeNull()
+    // Sigue la fila «Filtros activos», sólo con lo que no tiene control en la barra.
+    expect(screen.getByText("Filtros activos:")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Eliminar filtro Vista" })).toBeTruthy()
+  })
+
+  it("si todos los filtros activos están en la barra, desaparece la fila «Filtros activos» pero «Limpiar filtros» sigue", () => {
+    search = "source=inspection&worksite=ws-1"
+    renderList()
+
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeTruthy()
+  })
+
   it("«Limpiar filtros» conserva la pestaña (el estado no es un filtro) y quita lo demás", () => {
     search = "status=in_progress&vista=overdue&source=inspection&page=2"
     renderList()

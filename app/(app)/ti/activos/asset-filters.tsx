@@ -6,6 +6,7 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useMediaQuery } from "@/lib/hooks/use-media-query"
 import { IT_ASSET_STATUS_META } from "@/lib/services/ti/constants"
 
 const ALL = "_all"
@@ -84,6 +85,9 @@ export function AssetFilters({ types, workers, worksites, suppliers, current }: 
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  // Tipo, estado, faena y orden están en la barra sólo desde `sm`; en el teléfono viven en «Más filtros» y su chip es
+  // lo único que dice qué está aplicado.
+  const primaryInBar = useMediaQuery("(min-width: 640px)")
 
   function setParam(key: string, value: string | null) {
     // URL viva, no el `current` del render del servidor: si el usuario escribe
@@ -196,20 +200,23 @@ export function AssetFilters({ types, workers, worksites, suppliers, current }: 
 
   // Chips removibles de TODOS los filtros activos (A2). Antes solo cubrían los
   // cinco plegados: con tipo/estado/faena aplicados no se veía ninguno y el
-  // badge de «Más filtros» decía 0 porque cuenta solo ese panel.
+  // badge de «Más filtros» decía 0 porque cuenta solo ese panel. `inBar`: la
+  // búsqueda y, desde `sm`, tipo/estado/faena/orden se leen en su control de la
+  // barra y no se repiten bajo ella; los de «Más filtros» y `reparacion` (viene
+  // de un enlace) se quedan.
   const chips: ActiveFilterChip[] = [
     typeof current.q === "string" && current.q
-      ? { key: "q", label: "Búsqueda", value: current.q, displayValue: current.q } : null,
+      ? { key: "q", label: "Búsqueda", value: current.q, displayValue: current.q, inBar: true } : null,
     current.reparacion === "demorada"
       ? { key: "reparacion", label: "Reparación", value: "demorada", displayValue: "Demorada (+14 días)" } : null,
     typeof current.orden === "string" && current.orden && current.orden !== "codigo"
-      ? { key: "orden", label: "Orden", value: current.orden, displayValue: ORDER_OPTIONS.find((o) => o.value === current.orden)?.label ?? current.orden } : null,
+      ? { key: "orden", label: "Orden", value: current.orden, displayValue: ORDER_OPTIONS.find((o) => o.value === current.orden)?.label ?? current.orden, inBar: primaryInBar } : null,
     typeof current.tipo === "string" && current.tipo
-      ? { key: "tipo", label: "Tipo", value: current.tipo, displayValue: types.find((t) => t.id === current.tipo)?.name ?? "—" } : null,
+      ? { key: "tipo", label: "Tipo", value: current.tipo, displayValue: types.find((t) => t.id === current.tipo)?.name ?? "—", inBar: primaryInBar } : null,
     typeof current.estado === "string" && current.estado
-      ? { key: "estado", label: "Estado", value: current.estado, displayValue: IT_ASSET_STATUS_META[current.estado]?.label ?? current.estado } : null,
+      ? { key: "estado", label: "Estado", value: current.estado, displayValue: IT_ASSET_STATUS_META[current.estado]?.label ?? current.estado, inBar: primaryInBar } : null,
     typeof current.faena === "string" && current.faena
-      ? { key: "faena", label: "Faena", value: current.faena, displayValue: worksites.find((w) => w.id === current.faena)?.name ?? "—" } : null,
+      ? { key: "faena", label: "Faena", value: current.faena, displayValue: worksites.find((w) => w.id === current.faena)?.name ?? "—", inBar: primaryInBar } : null,
     typeof current.trabajador === "string" && current.trabajador
       ? { key: "trabajador", label: "Trabajador", value: current.trabajador, displayValue: workerLabel(workers.find((w) => w.id === current.trabajador) ?? { name: "—", lastName: "" }) } : null,
     typeof current.proveedor === "string" && current.proveedor

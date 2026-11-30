@@ -121,13 +121,16 @@ export function InventoryList({ rows, points, worksites, canManage, canService, 
   const visibleAssets = rows.filter((row) => (worksite === "all" || row.worksiteId === worksite) && (kind === "all" || row.kind === kind))
   const visiblePoints = points.filter((point) => (worksite === "all" || point.worksiteId === worksite) && (coverageFilter === "all" || point.state === coverageFilter || (coverageFilter === "gap" && ["uncovered", "incomplete"].includes(point.state))))
 
+  // Faena y el filtro propio de cada vista (tipo en Activos, cobertura en Puntos) tienen su select a la vista: sus
+  // chips no se repiten bajo la barra (`inBar`), pero siguen contando para «Limpiar filtros». Un tipo ajeno a la lista
+  // (enlace viejo) deja el select en blanco y conserva el chip.
   const chips: ActiveFilterChip[] = []
   if (worksite !== "all") {
     const name = worksites.find((item) => item.id === worksite)?.name
-    if (name) chips.push({ key: "faena", label: "Faena", value: worksite, displayValue: name })
+    if (name) chips.push({ key: "faena", label: "Faena", value: worksite, displayValue: name, inBar: true })
   }
-  if (kind !== "all" && view === "activos") chips.push({ key: "tipo", label: "Tipo", value: kind, displayValue: kind })
-  if (coverageFilter !== "all" && view === "puntos") chips.push({ key: "cobertura", label: "Cobertura", value: coverageFilter, displayValue: coverageFilter === "gap" ? "Brechas" : COVERAGE_META[coverageFilter as CoveragePointRow["state"]]?.label ?? coverageFilter })
+  if (kind !== "all" && view === "activos") chips.push({ key: "tipo", label: "Tipo", value: kind, displayValue: kind, inBar: kinds.includes(kind) })
+  if (coverageFilter !== "all" && view === "puntos") chips.push({ key: "cobertura", label: "Cobertura", value: coverageFilter, displayValue: coverageFilter === "gap" ? "Brechas" : COVERAGE_META[coverageFilter as CoveragePointRow["state"]]?.label ?? coverageFilter, inBar: true })
 
   const covered = points.filter((point) => point.state === "covered" || point.state === "attention").length
   const gaps = points.filter((point) => point.state === "uncovered" || point.state === "incomplete").length

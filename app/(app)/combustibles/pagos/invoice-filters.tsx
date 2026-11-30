@@ -52,12 +52,14 @@ export function InvoiceFilters({ equipment, suppliers, worksites, products, curr
   const product = products.find((p) => p.id === current.productoId)
   const productValue = current.productoId || (current.producto ? `legacy:${current.producto}` : "")
 
+  // `inBar`: faena (si el selector se muestra), equipo y estado se leen en su control de la barra. Servicio, proveedor y
+  // producto sólo viven en «Más filtros»: su chip se queda.
   const chips: ActiveFilterChip[] = []
   const worksite = worksites.find((w) => w.id === current.faena)
-  if (current.faena && worksite) chips.push({ key: "faena", label: "Faena", value: current.faena, displayValue: worksite.name })
+  if (current.faena && worksite) chips.push({ key: "faena", label: "Faena", value: current.faena, displayValue: worksite.name, inBar: worksites.length > 1 })
   const vehicle = equipment.find((e) => e.value === current.equipo)
-  if (current.equipo && vehicle) chips.push({ key: "equipo", label: "Equipo", value: current.equipo, displayValue: vehicle.label })
-  if (current.estado) chips.push({ key: "estado", label: "Estado", value: current.estado, displayValue: FUEL_LOAD_STATUS_LABELS[current.estado]?.label ?? current.estado })
+  if (current.equipo && vehicle) chips.push({ key: "equipo", label: "Equipo", value: current.equipo, displayValue: vehicle.label, inBar: true })
+  if (current.estado) chips.push({ key: "estado", label: "Estado", value: current.estado, displayValue: FUEL_LOAD_STATUS_LABELS[current.estado]?.label ?? current.estado, inBar: true })
   if (current.servicio) chips.push({ key: "servicio", label: "Tarjeta", value: current.servicio, displayValue: SERVICE_TYPE_LABELS[current.servicio] ?? current.servicio })
   if (current.proveedor && supplier) chips.push({ key: "proveedor", label: "Proveedor", value: current.proveedor, displayValue: supplier.name })
   if (productValue) chips.push({ key: "producto", label: "Producto", value: productValue, displayValue: product?.name ?? current.producto })

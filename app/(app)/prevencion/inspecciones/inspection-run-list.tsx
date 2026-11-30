@@ -245,18 +245,20 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
   const totalPages = Math.max(1, Math.ceil(summary.total / pageSize))
 
   const KIND_LABELS = INSPECTION_KIND_LABELS as Record<string, string>
+  // `inBar`: estado, tipo, faena y búsqueda se leen en su control de la barra y no se repiten bajo ella. La «Vista» viene
+  // de los tiles de arriba y responsable/rango viven en «Más filtros»: esos chips se quedan.
   const activeChips: ActiveFilterChip[] = []
-  if (status !== "all") activeChips.push({ key: "estado", label: "Estado", value: status, displayValue: inspectionTaskStatusLabel(status) })
+  if (status !== "all") activeChips.push({ key: "estado", label: "Estado", value: status, displayValue: inspectionTaskStatusLabel(status), inBar: true })
   // La vista rápida también es un filtro activo: sin chip, `?vista=critical`
   // dejaba la lista acotada sin ningún rótulo que lo dijera ni cómo quitarlo.
   const activeView = metrics.find((metric) => metric.key === quickFilter)
   if (activeView) activeChips.push({ key: "vista", label: "Vista", value: quickFilter, displayValue: activeView.label })
-  if (kind !== "all") activeChips.push({ key: "tipo", label: "Tipo", value: kind, displayValue: KIND_LABELS[kind] ?? kind })
+  if (kind !== "all") activeChips.push({ key: "tipo", label: "Tipo", value: kind, displayValue: KIND_LABELS[kind] ?? kind, inBar: true })
   if (worksite !== "all") {
     const ws = runWorksites.find((w) => w.id === worksite)
-    if (ws) activeChips.push({ key: "faena", label: "Faena", value: worksite, displayValue: ws.name })
+    if (ws) activeChips.push({ key: "faena", label: "Faena", value: worksite, displayValue: ws.name, inBar: true })
   }
-  if (search) activeChips.push({ key: "q", label: "Búsqueda", value: search, displayValue: search })
+  if (search) activeChips.push({ key: "q", label: "Búsqueda", value: search, displayValue: search, inBar: true })
   // I-10: responsable y rango de ejecución, aunque vivan en el sheet "Más
   // filtros" — el estado sigue visible como chip para no esconderlo.
   if (responsable !== "all") {

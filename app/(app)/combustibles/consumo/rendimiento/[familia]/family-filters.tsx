@@ -55,9 +55,11 @@ export function FamilyFilters({ worksites, mandantes, media, vehicles, allWorksi
     [vehicles],
   )
 
+  // `inBar`: faena y mandante se leen en su selector de la barra (el de mandante sólo existe si hay mandantes). Tipo de
+  // rendimiento, medio y equipo viven en «Más filtros»: su chip se queda.
   const chips: ActiveFilterChip[] = []
-  if (worksite) chips.push({ key: "faena", label: "Faena", value: worksite, displayValue: worksites.find((item) => item.id === worksite)?.name ?? worksite })
-  if (mandante) chips.push({ key: "mandante", label: "Mandante", value: mandante, displayValue: mandantes.find((item) => item.id === mandante)?.name ?? mandante })
+  if (worksite) chips.push({ key: "faena", label: "Faena", value: worksite, displayValue: worksites.find((item) => item.id === worksite)?.name ?? worksite, inBar: true })
+  if (mandante) chips.push({ key: "mandante", label: "Mandante", value: mandante, displayValue: mandantes.find((item) => item.id === mandante)?.name ?? mandante, inBar: mandantes.length > 0 })
   if (unit) chips.push({ key: "unidad", label: "Rendimiento", value: unit, displayValue: UNIT_LABELS[unit] ?? unit })
   if (medium) chips.push({ key: "medio", label: "Medio", value: medium, displayValue: media.find((item) => item.id === medium)?.name ?? medium })
   if (equipment) chips.push({ key: "equipo", label: "Equipo", value: equipment, displayValue: equipmentOptions.find((option) => option.value === equipment)?.label ?? equipment })

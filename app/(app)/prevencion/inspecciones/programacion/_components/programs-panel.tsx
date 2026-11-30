@@ -109,13 +109,15 @@ export function InspectionProgramsPanel({
     setFilters(key === "estado" ? { estado: null, vista: null } : { [key]: null })
   }
 
+  // Los tres filtros tienen su control a la vista (estado, faena y búsqueda): ningún chip se repite bajo la barra
+  // (`inBar`), pero todos siguen contando para «Limpiar filtros».
   const activeChips: ActiveFilterChip[] = []
-  if (stateFilter !== "all") activeChips.push({ key: "estado", label: "Estado", value: stateFilter, displayValue: STATE_LABELS[stateFilter] })
+  if (stateFilter !== "all") activeChips.push({ key: "estado", label: "Estado", value: stateFilter, displayValue: STATE_LABELS[stateFilter], inBar: true })
   if (worksite !== "all") {
     const found = worksites.find((item) => item.id === worksite)
-    if (found) activeChips.push({ key: "faena", label: "Faena", value: worksite, displayValue: found.name })
+    if (found) activeChips.push({ key: "faena", label: "Faena", value: worksite, displayValue: found.name, inBar: true })
   }
-  if (query) activeChips.push({ key: "q", label: "Búsqueda", value: query, displayValue: query })
+  if (query) activeChips.push({ key: "q", label: "Búsqueda", value: query, displayValue: query, inBar: true })
   const isFiltered = stateFilter !== "all" || worksite !== "all" || query !== ""
 
   const countLabel = `${isFiltered && programs.length !== visiblePrograms.length ? `${visiblePrograms.length} de ${programs.length}` : visiblePrograms.length} ${programs.length === 1 ? "programación" : "programaciones"}`

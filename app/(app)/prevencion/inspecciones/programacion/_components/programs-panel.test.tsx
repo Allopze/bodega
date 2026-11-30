@@ -140,7 +140,7 @@ describe("programación: la barra de filtros", () => {
     expect(lastUrl().url.searchParams.get("faena")).toBe("ws-1")
   })
 
-  it("vista=vencidas deja el select en «Vencidas», muestra sólo las vencidas y las dice en un chip", () => {
+  it("vista=vencidas deja el select en «Vencidas» y muestra sólo las vencidas, sin repetirlo como chip", () => {
     nav.params = new URLSearchParams("vista=vencidas")
     renderPanel([
       program({ id: "vencida", templateName: "Vencida de ayer", nextDueOn: OVERDUE }),
@@ -149,11 +149,13 @@ describe("programación: la barra de filtros", () => {
     expect(screen.getByRole("combobox", { name: "Filtrar programaciones por estado" }).textContent).toContain("Vencidas")
     expect(table().getByText("Vencida de ayer")).toBeTruthy()
     expect(table().queryByText("Al día")).toBeNull()
-    expect(screen.getByText("Estado:")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Eliminar filtro Estado" })).toBeTruthy()
+    // El select ya lo dice: no hay fila «Filtros activos», pero «Limpiar filtros» sigue.
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Estado" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeTruthy()
   })
 
-  it("estado=overdue (enlace de antes) se lee como la vista de vencidas, y quitar el chip limpia las dos claves", () => {
+  it("estado=overdue (enlace de antes) se lee como la vista de vencidas, y «Limpiar filtros» limpia las dos claves", () => {
     nav.params = new URLSearchParams("estado=overdue&faena=ws-1")
     renderPanel([
       program({ id: "vencida", templateName: "Vencida de ayer", nextDueOn: OVERDUE }),
@@ -163,11 +165,11 @@ describe("programación: la barra de filtros", () => {
     expect(table().getByText("Vencida de ayer")).toBeTruthy()
     expect(table().queryByText("Al día")).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Estado" }))
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
     const { url } = lastUrl()
     expect(url.searchParams.has("estado")).toBe(false)
     expect(url.searchParams.has("vista")).toBe(false)
-    expect(url.searchParams.get("faena")).toBe("ws-1")
+    expect(url.searchParams.has("faena")).toBe(false)
   })
 
   it("estado=paused&vista=vencidas ya no da un vacío falso: manda la vista de vencidas", () => {
@@ -176,18 +178,19 @@ describe("programación: la barra de filtros", () => {
     expect(table().getByText("Vencida de ayer")).toBeTruthy()
   })
 
-  it("estado, faena y búsqueda aparecen como chips y «Limpiar filtros» los quita todos", () => {
+  it("estado, faena y búsqueda se leen en su control, no se repiten como chips, y «Limpiar filtros» los quita todos", () => {
     nav.params = new URLSearchParams("estado=active&faena=ws-1&q=extintor")
     renderPanel([
       program({ id: "a", templateName: "Inspección de Extintores" }),
       program({ id: "b", templateName: "Otra", worksiteId: "ws-2", worksiteName: "Santa Fe" }),
     ])
+    expect(screen.getByRole("combobox", { name: "Filtrar programaciones por estado" })).toHaveTextContent("Activas")
+    expect(screen.getByRole("combobox", { name: "Filtrar programaciones por faena" })).toHaveTextContent("Teno - Arauco")
+    expect(screen.getByRole("searchbox", { name: "Buscar programaciones" })).toHaveValue("extintor")
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
     for (const key of ["Estado", "Faena", "Búsqueda"]) {
-      expect(screen.getByRole("button", { name: `Eliminar filtro ${key}` })).toBeTruthy()
+      expect(screen.queryByRole("button", { name: `Eliminar filtro ${key}` })).toBeNull()
     }
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Faena" }))
-    expect(lastUrl().url.searchParams.has("faena")).toBe(false)
-    expect(lastUrl().url.searchParams.get("estado")).toBe("active")
 
     fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
     expect(lastUrl().url.search).toBe("")

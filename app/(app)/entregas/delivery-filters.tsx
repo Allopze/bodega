@@ -41,10 +41,12 @@ export function DeliveryFilters({ worksites, faena, q = "" }: DeliveryFiltersPro
   }
   const setFaena = (value: string) => setParam("faena", value)
 
+  // Los dos filtros tienen su control a la vista (búsqueda y faena): ningún chip se repite bajo la barra (`inBar`),
+  // pero ambos siguen contando para «Limpiar filtros».
   const activeChips: ActiveFilterChip[] = []
-  if (q) activeChips.push({ key: "q", label: "Búsqueda", value: q, displayValue: q })
+  if (q) activeChips.push({ key: "q", label: "Búsqueda", value: q, displayValue: q, inBar: true })
   const worksite = worksites.find((item) => item.id === faena)
-  if (worksite) activeChips.push({ key: "faena", label: "Faena", value: worksite.id, displayValue: worksite.name })
+  if (worksite) activeChips.push({ key: "faena", label: "Faena", value: worksite.id, displayValue: worksite.name, inBar: true })
 
   return (
     <FilterToolbar

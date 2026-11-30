@@ -45,16 +45,18 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
   const statusOptions = onConciliation ? [] : STATUSES_BY_TAB[tab].map((status) => ({ value: status, label: NOTE_STATUS_TEXT[status] }))
 
   const chips: ActiveFilterChip[] = []
-  const add = (key: string, label: string, value: string | undefined, displayValue?: string) => {
-    if (value) chips.push({ key, label, value, displayValue: displayValue ?? value })
+  const add = (key: string, label: string, value: string | undefined, displayValue?: string, inBar = false) => {
+    if (value) chips.push({ key, label, value, displayValue: displayValue ?? value, inBar })
   }
-  add("faena", "Faena", worksiteId, worksites.find((item) => item.id === worksiteId)?.name)
-  add("q", "Búsqueda", filters.q)
+  // `inBar`: faena (si el selector se dibuja), búsqueda, urgencia y las dos fechas se leen en su control de la barra y
+  // no se repiten bajo ella. La antigüedad la elige el gráfico y el resto vive en «Más filtros»: esos chips se quedan.
+  add("faena", "Faena", worksiteId, worksites.find((item) => item.id === worksiteId)?.name, showWorksite && worksites.some((item) => item.id === worksiteId))
+  add("q", "Búsqueda", filters.q, undefined, true)
   if (!onConciliation) {
-    add("urgencia", "Urgencia", urgency?.value, urgency?.label)
+    add("urgencia", "Urgencia", urgency?.value, urgency?.label, true)
     add("antiguedad", "Antigüedad", filters.age, filters.age ? noteAgeBucketLabel(filters.age) ?? filters.age : undefined)
-    add("desde", "Creada desde", from, from ? formatDate(from) : undefined)
-    add("hasta", "Creada hasta", to, to ? formatDate(to) : undefined)
+    add("desde", "Creada desde", from, from ? formatDate(from) : undefined, true)
+    add("hasta", "Creada hasta", to, to ? formatDate(to) : undefined, true)
     add("situacion", "Estado", filters.status, filters.status ? NOTE_STATUS_TEXT[filters.status] : undefined)
     add("solicitante", "Solicitante", filters.requester)
     add("equipo", "Equipo", filters.equipment)

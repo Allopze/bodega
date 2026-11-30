@@ -62,9 +62,11 @@ export function ControlFilters({
   const managedKeys = ["faena", "mandante", ...extraKeys]
   const hasFilters = managedKeys.some((key) => searchParams.has(key))
 
+  // Faena y mandante se leen en su selector de la barra: sus chips no se repiten bajo ella (`inBar`) pero siguen
+  // contando como filtro activo. Los `extraChips` de la vista los marca quien los arma.
   const chips: ActiveFilterChip[] = []
-  if (worksiteId) chips.push({ key: "faena", label: "Faena", value: worksiteId, displayValue: worksites.find((item) => item.id === worksiteId)?.name ?? worksiteId })
-  if (mandanteId && mandantes) chips.push({ key: "mandante", label: "Mandante", value: mandanteId, displayValue: mandantes.find((item) => item.id === mandanteId)?.name ?? mandanteId })
+  if (worksiteId) chips.push({ key: "faena", label: "Faena", value: worksiteId, displayValue: worksites.find((item) => item.id === worksiteId)?.name ?? worksiteId, inBar: true })
+  if (mandanteId && mandantes) chips.push({ key: "mandante", label: "Mandante", value: mandanteId, displayValue: mandantes.find((item) => item.id === mandanteId)?.name ?? mandanteId, inBar: true })
   chips.push(...extraChips)
 
   return (

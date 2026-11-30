@@ -53,14 +53,17 @@ export function RecordsFilters({ options, allWorksitesLabel = "Todas las faenas"
   const labelOf = (list: OptionSelectOption[], value: string | undefined) => String(list.find((item) => item.value === value)?.label ?? value ?? "")
 
   const chips: ActiveFilterChip[] = []
-  const add = (key: string, label: string, value: string | undefined, displayValue: string) => {
-    if (value) chips.push({ key, label, value, displayValue })
+  const add = (key: string, label: string, value: string | undefined, displayValue: string, inBar = false) => {
+    if (value) chips.push({ key, label, value, displayValue, inBar })
   }
+  const inList = (list: OptionSelectOption[], value: string | undefined) => list.some((item) => item.value === value)
+  // `inBar`: la búsqueda, la faena (si el selector se dibuja), el tipo y «Hecho por» se leen en su control de la barra
+  // y no se repiten bajo ella. El período vive en la cabecera y el resto en «Más filtros»: esos chips se quedan.
   // El parámetro sigue siendo `equipo` (los enlaces que ya existen lo traen), pero busca también por folio.
-  add("equipo", "Búsqueda", filters.equipment, filters.equipment ?? "")
-  add("faena", "Faena", filters.worksiteId, labelOf(worksiteOptions, filters.worksiteId))
-  add("tipo", "Tipo", filters.kind, labelOf(KIND_OPTIONS, filters.kind))
-  add("hecho", "Hecho por", filters.executor, labelOf(options.executors, filters.executor))
+  add("equipo", "Búsqueda", filters.equipment, filters.equipment ?? "", true)
+  add("faena", "Faena", filters.worksiteId, labelOf(worksiteOptions, filters.worksiteId), showWorksite && inList(worksiteOptions, filters.worksiteId))
+  add("tipo", "Tipo", filters.kind, labelOf(KIND_OPTIONS, filters.kind), inList(KIND_OPTIONS, filters.kind))
+  add("hecho", "Hecho por", filters.executor, labelOf(options.executors, filters.executor), inList(options.executors, filters.executor))
   // El período lo dibuja `PeriodControl` en la cabecera; sus pastillas quedan aquí para que un extremo suelto
   // (sólo «Desde», o sólo «Hasta») se vea y se quite (A2).
   add("desde", "Desde", filters.from, filters.from ? formatDate(filters.from) : "")

@@ -47,9 +47,20 @@ export function InboxFilterBar({
   const showWorksites = worksites.length > 1
   if (!showWorksites && !showSeverity && !showState && chips.length === 0) return null
 
+  // `inBar`: faena, gravedad y estado del caso se leen en su select de la barra (la faena, sólo si está entre sus
+  // opciones: una «Otra faena» deja el select en blanco y su chip es lo único que la nombra). La regla y la carga
+  // llegan por enlace y no tienen control: su chip se queda.
+  const shownInBar = (chip: ActiveFilterChip) => {
+    if (chip.key === "faena") return showWorksites && worksites.some((worksite) => worksite.id === chip.value)
+    if (chip.key === "severidad") return showSeverity
+    if (chip.key === "estado") return showState
+    return false
+  }
+  const toolbarChips = chips.map((chip) => (shownInBar(chip) ? { ...chip, inBar: true } : chip))
+
   return (
     <FilterToolbar
-      activeChips={chips}
+      activeChips={toolbarChips}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => setFilters(Object.fromEntries(FILTER_KEYS.map((key) => [key, null])))}
       hasActiveFilters={chips.length > 0}

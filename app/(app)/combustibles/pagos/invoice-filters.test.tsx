@@ -50,22 +50,35 @@ describe("InvoiceFilters", () => {
     expect(screen.queryByText("Tipo de tarjeta")).toBeNull()
   })
 
-  it("cuenta los filtros que viven tras «Más filtros» y muestra un chip por cada filtro activo", () => {
+  it("cuenta los filtros que viven tras «Más filtros» y deja un chip sólo para ellos: el estado ya se lee en su selector", () => {
     renderFilters({ estado: "draft", proveedor: "sup-1", servicio: "TAE", productoId: "prod-1" })
 
     expect(screen.getByRole("button", { name: "Más filtros (3 activos)" })).toBeInTheDocument()
+    // El filtro de la barra no se repite bajo ella: lo dice su selector.
+    expect(screen.getByRole("combobox", { name: "Filtrar por estado" })).toHaveTextContent("Borrador")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Estado" })).toBeNull()
+    // Los de «Más filtros» no tienen control a la vista: su chip sí aparece.
+    expect(screen.getByText("Filtros activos:")).toBeInTheDocument()
     const chip = (label: string) => screen.getByRole("button", { name: `Eliminar filtro ${label}` }).closest("span")
-    expect(chip("Estado")).toHaveTextContent("Estado:Borrador")
     expect(chip("Proveedor")).toHaveTextContent("Proveedor:Copec")
     expect(chip("Tarjeta")).toHaveTextContent("Tarjeta:Tarjeta Copec de abastecimiento")
     expect(chip("Producto")).toHaveTextContent("Producto:Diésel")
   })
 
-  it("quitar un chip cambia la URL sin mover el scroll, conserva el período, vuelve a la página 1 y borra el nombre antiguo", () => {
-    mockSearch.value = "periodo=2026-10&status=draft&estado=draft&page=3&pagina=3&proveedor=sup-1"
-    renderFilters({ estado: "draft", proveedor: "sup-1" })
+  it("si todos los filtros activos están en la barra, la fila «Filtros activos» no aparece pero «Limpiar filtros» sigue", () => {
+    renderFilters({ estado: "draft", faena: "ws-1", equipo: "veh-1" })
 
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Estado" }))
+    expect(screen.queryByText("Filtros activos:")).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Eliminar filtro/ })).toBeNull()
+    expect(screen.getByRole("combobox", { name: "Filtrar por faena" })).toHaveTextContent("Biodiversa")
+    expect(screen.getByRole("button", { name: /limpiar filtros/i })).toBeInTheDocument()
+  })
+
+  it("quitar un chip cambia la URL sin mover el scroll, conserva el período, vuelve a la página 1 y borra el nombre antiguo", () => {
+    mockSearch.value = "periodo=2026-10&service=TAE&servicio=TAE&page=3&pagina=3&proveedor=sup-1"
+    renderFilters({ servicio: "TAE", proveedor: "sup-1" })
+
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Tarjeta" }))
 
     expect(mockReplace).toHaveBeenCalledTimes(1)
     const [url, options] = mockReplace.mock.calls[0]!
@@ -73,7 +86,7 @@ describe("InvoiceFilters", () => {
     const params = new URL(url, "http://x").searchParams
     expect(params.get("periodo")).toBe("2026-10")
     expect(params.get("proveedor")).toBe("sup-1")
-    for (const gone of ["estado", "status", "page", "pagina"]) expect(params.has(gone)).toBe(false)
+    for (const gone of ["servicio", "service", "page", "pagina"]) expect(params.has(gone)).toBe(false)
   })
 
   it("«Limpiar filtros» quita los filtros y la búsqueda, pero no el período", () => {

@@ -70,15 +70,17 @@ export function TicketFilters({
   const priorityOptions: OptionSelectOption[] = IT_TICKET_PRIORITIES.map((p) => ({ value: p, label: IT_TICKET_PRIORITY_META[p]?.label ?? p }))
   const categoryOptions: OptionSelectOption[] = IT_TICKET_CATEGORIES.map((c) => ({ value: c, label: IT_TICKET_CATEGORY_META[c] ?? c }))
 
+  // `inBar`: búsqueda, responsable, vencimiento y prioridad se leen en su control de la barra y no se repiten bajo
+  // ella. Categoría y faena sólo viven en «Más filtros»: su chip se queda.
   const chips: ActiveFilterChip[] = []
-  const addChip = (key: string, label: string, value: string, options: OptionSelectOption[]) => {
+  const addChip = (key: string, label: string, value: string, options: OptionSelectOption[], inBar = false) => {
     const match = options.find((o) => o.value === value)
-    if (match) chips.push({ key, label, value, displayValue: String(match.label) })
+    if (match) chips.push({ key, label, value, displayValue: String(match.label), inBar })
   }
-  if (q) chips.push({ key: "q", label: "Búsqueda", value: q, displayValue: q })
-  addChip("asignado", "Responsable", assignee, ASSIGNEE_OPTIONS)
-  addChip("vencimiento", "Vencimiento", due, DUE_OPTIONS)
-  addChip("prioridad", "Prioridad", priority, priorityOptions)
+  if (q) chips.push({ key: "q", label: "Búsqueda", value: q, displayValue: q, inBar: true })
+  addChip("asignado", "Responsable", assignee, ASSIGNEE_OPTIONS, true)
+  addChip("vencimiento", "Vencimiento", due, DUE_OPTIONS, true)
+  addChip("prioridad", "Prioridad", priority, priorityOptions, true)
   addChip("categoria", "Categoría", category, categoryOptions)
   addChip("faena", "Faena", worksite, worksiteOptions)
 

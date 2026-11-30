@@ -123,7 +123,7 @@ describe("selector del estado del caso", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it("el chip del estado se quita solo y «Limpiar filtros» quita estado y carga, pero no el tipo ni el período", () => {
+  it("el estado se lee en su selector y no se repite como chip; el de la carga, que llega por enlace, sí queda y se quita solo", () => {
     nav.params = new URLSearchParams("tipo=caso&periodo=2026-10&estado=in_review&ref=tae_pwa%3Asub-1&severidad=high")
     const chips: ActiveFilterChip[] = [
       { key: "estado", label: "Estado", value: "in_review", displayValue: "Tomada" },
@@ -131,18 +131,42 @@ describe("selector del estado del caso", () => {
     ]
     renderBar({ chips })
 
-    // Cada chip se lee «rótulo: valor», en palabras (nada de «Registro de origen» ni valores crudos).
+    // El selector ya dice «Tomada»: su chip no se repite bajo la barra, pero cuenta como filtro activo.
+    expect(screen.getByRole("combobox", STATE_FILTER)).toHaveTextContent("Tomada")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Estado" })).toBeNull()
+    // La carga no tiene control: su chip se lee «rótulo: valor», en palabras (nada de «Registro de origen» ni valores crudos).
     const chip = (label: string) => screen.getByRole("button", { name: `Eliminar filtro ${label}` }).closest("span")
-    expect(chip("Estado")).toHaveTextContent("Estado:Tomada")
     expect(chip("Carga")).toHaveTextContent("Carga:Sólo los casos de la carga elegida")
 
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Estado" }))
-    expect(lastUrl().params.has("estado")).toBe(false)
-    expect(lastUrl().params.get("ref")).toBe("tae_pwa:sub-1")
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Carga" }))
+    expect(lastUrl().params.has("ref")).toBe(false)
+    expect(lastUrl().params.get("estado")).toBe("in_review")
 
     nav.replace.mockClear()
     fireEvent.click(screen.getByRole("button", { name: /limpiar filtros/i }))
     const { params } = lastUrl()
     expect(params.toString()).toBe("tipo=caso&periodo=2026-10")
+  })
+
+  it("el chip de un filtro cuyo selector no se dibuja (fuera de los casos pendientes) se queda", () => {
+    nav.params = new URLSearchParams("estado=in_review")
+    renderBar({ showSeverity: false, showState: false, chips: [{ key: "estado", label: "Estado", value: "in_review", displayValue: "Tomada" }] })
+
+    expect(screen.getByText("Filtros activos:")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Eliminar filtro Estado" })).toBeTruthy()
+  })
+
+  it("una «Otra faena» fuera de las opciones deja su chip: el selector queda en blanco", () => {
+    nav.params = new URLSearchParams("faena=ws-9")
+    const two = [{ id: "ws-1", name: "Faena Norte" }, { id: "ws-2", name: "Faena Sur" }]
+    renderBar({ worksites: two, showSeverity: false, showState: false, chips: [{ key: "faena", label: "Faena", value: "ws-9", displayValue: "Otra faena" }] })
+
+    expect(screen.getByRole("button", { name: "Eliminar filtro Faena" })).toBeTruthy()
+    cleanup()
+    nav.params = new URLSearchParams("faena=ws-2")
+    renderBar({ worksites: two, showSeverity: false, showState: false, chips: [{ key: "faena", label: "Faena", value: "ws-2", displayValue: "Faena Sur" }] })
+
+    expect(screen.getByRole("combobox", { name: "Filtrar por faena" })).toHaveTextContent("Faena Sur")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Faena" })).toBeNull()
   })
 })
