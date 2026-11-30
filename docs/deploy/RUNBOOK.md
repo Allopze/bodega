@@ -30,12 +30,18 @@ app cuando el problema es la base sólo agrega un arranque fallido al historial.
 
 ## Un deploy dejó la aplicación rota
 
-El pipeline (`.github/workflows/deploy.yml`) corre en este orden: `build-and-push` →
-`migrate` → `sync-rbac`. Conviene identificar en cuál de los tres quedó.
+El único camino de despliegue es `npm run deploy:prod` (`scripts/deploy-prod.sh`), que se
+corre desde una copia limpia de `main`: chequeo de tipos → etiqueta `:prev` y `pg_dump` en
+el servidor → build de la imagen acá → envío al servidor por capas → preflights →
+`migrate` → pasos de datos → `sync-rbac` → recrear `app` y `cron` → smokes. El log marca
+cada paso con `==>` y su duración; conviene identificar en cuál quedó. El workflow
+`.github/workflows/deploy.yml` se borró el 2026-11-30: nunca completó un despliegue y
+divergía de este script (otro directorio, sin pasos de datos ni migración).
 
-- **Falló `migrate`**: la imagen nueva existe pero el esquema quedó atrás. `db:verify-migrations` corre antes de `db:migrate` justo para frenar acá. No promover la imagen; resolver la migración primero. `drizzle-kit migrate` es idempotente, así que reintentar es seguro.
-- **Falló `sync-rbac`**: el esquema está al día pero los permisos no. Síntoma típico: pantallas que responden 403 a quien debería entrar. Los permisos se derivan de los manifiestos de módulo, así que el paso se puede reejecutar solo.
-- **La imagen arrancó y falla**: volver al tag anterior. Las imágenes están en `ghcr.io` y `docker-compose.yml` toma `IMAGE_TAG`, así que un rollback es fijar el tag previo y recrear el servicio.
+- **Falló antes de `Recreating app container`**: producción sigue con la imagen anterior. Si falló `migrate`, el esquema quedó atrás y la imagen nueva no se usa; resolver la migración y repetir el deploy (`drizzle-kit migrate` es idempotente). El volcado previo queda en `backups/prod-<fecha>.dump` del servidor.
+- **Falló `sync-rbac`**: el esquema está al día pero los permisos no. Síntoma típico: pantallas que responden 403 a quien debería entrar. Los permisos se derivan de los manifiestos de módulo, así que el paso se puede reejecutar solo (`docker compose run --rm sync-rbac`).
+- **La imagen arrancó y falla**: el script revierte solo a `:prev` si falla una verificación posterior al reemplazo (salvo con el corte DTE `encrypted_only`). A mano: `docker tag <imagen>:prev <imagen>:latest` y recrear `app` y `cron`.
+- **El envío por capas falló**: no es un fallo del deploy; el script lo avisa y reenvía la imagen entera con `docker save`. `SHIP_BY_LAYERS=0` lo salta de entrada.
 
 > **Un rollback de imagen no revierte migraciones.** Si el deploy aplicó una migración
 > destructiva, volver a la imagen anterior deja código viejo contra esquema nuevo. Ese

@@ -91,6 +91,15 @@ run_timed() {
 }
 
 prod_ssh_opts=(-o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -i "$PROD_SSH_KEY")
+# Un deploy abre unas 70 sesiones SSH y, por el túnel, cada una levantaba su
+# propio `cloudflared` y repetía el handshake. Con ControlMaster viajan todas
+# por una sola conexión; la maestra se cierra sola 2 min después del último uso.
+# `PROD_SSH_MULTIPLEX=0` vuelve a una conexión por comando.
+if [ "${PROD_SSH_MULTIPLEX:-1}" != "0" ]; then
+  prod_ssh_control_dir="${XDG_RUNTIME_DIR:-/tmp}/bodega-deploy-ssh-$(id -u)"
+  mkdir -p "$prod_ssh_control_dir" && chmod 700 "$prod_ssh_control_dir"
+  prod_ssh_opts+=(-o ControlMaster=auto -o "ControlPath=$prod_ssh_control_dir/%C" -o ControlPersist=120)
+fi
 case "${PROD_SSH#*@}" in
   # El registro está proxeado por Cloudflare, así que el 22 no pasa de largo.
   # Si algún día prod queda accesible por IP directa, esto se apaga solo.
@@ -396,18 +405,114 @@ if [ -z "$PROD_MAP_STYLE_URL" ]; then
   echo "    AVISO: NEXT_PUBLIC_MAP_STYLE_URL no está en $PROD_DIR/.env; el mapa GPS no se mostrará en producción."
 fi
 
-run_timed "Building image from $(pwd) (main)" docker buildx build --builder "$BUILDER" --target prod --tag "$IMAGE" --load --progress=plain \
+# El build pasa por el guardián de recursos para tomar su lock: `next build`
+# corre dentro de BuildKit con 8 GB de heap, y sin el lock otra sesión podía
+# lanzar vitest o un typecheck encima justo en ese momento.
+run_timed "Building image from $(pwd) (main)" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target prod --tag "$IMAGE" --load --progress=plain \
   --build-arg BODEGA_BUILD_SKIP_TYPECHECK=1 \
   --build-arg NEXT_PUBLIC_SENTRY_DSN="$PROD_SENTRY_PUBLIC_DSN" \
   --build-arg NEXT_PUBLIC_MAP_STYLE_URL="$PROD_MAP_STYLE_URL" \
   --build-arg BODEGA_BUILD_SHA="$(git rev-parse --short=12 HEAD)" .
 
 # Prod dejó de compartir el daemon Docker con este checkout, así que la imagen
-# recién construida tiene que viajar.
-# ponytail: `docker save` manda TODAS las capas en cada despliegue (~700 MB,
-# unos 3 min por el túnel). Si eso llega a molestar, el reemplazo es push/pull
-# contra GHCR, que sólo mueve las capas cambiadas, a cambio de dejar un PAT en
-# el servidor.
+# recién construida tiene que viajar. `docker save` mandaba TODAS las capas en
+# cada despliegue (~700 MB, unos 3 min por el túnel), incluida la de Chromium
+# (864 MB sin comprimir) que casi nunca cambia.
+#
+# Ahora viaja por capas: el servidor levanta un registro efímero sólo en su
+# 127.0.0.1, este box lo alcanza por un túnel SSH y `docker push` sube sólo los
+# blobs que el registro no tiene. El volumen del registro conserva las capas de
+# la imagen anterior, que es lo que hace incremental el envío siguiente; el GC
+# del final deja sólo las de la imagen actual. No hay token ni puerto público:
+# el registro muere al terminar el envío.
+#
+# `registry:3`, no `registry:2`: medido el 2026-11-30, el GC con
+# `--delete-untagged` de 2.8.3 borró el manifiesto etiquetado de una imagen OCI
+# y dejó el registro corrupto; 3.0.0 conserva la vigente y borra sólo lo
+# huérfano. Si algo del camino por capas falla, se vuelve a `docker save`.
+# `SHIP_BY_LAYERS=0` lo apaga.
+SHIP_REGISTRY_IMAGE="${SHIP_REGISTRY_IMAGE:-registry:3.0.0}"
+SHIP_REGISTRY_PORT="${SHIP_REGISTRY_PORT:-5055}"
+SHIP_REGISTRY_CONTAINER="${SHIP_REGISTRY_CONTAINER:-bodega-ship-registry}"
+SHIP_REGISTRY_VOLUME="${SHIP_REGISTRY_VOLUME:-bodega-ship-registry}"
+SHIP_TUNNEL_WAIT_SECONDS="${SHIP_TUNNEL_WAIT_SECONDS:-30}"
+
+ship_registry_cleanup() {
+  [ -n "${ship_tunnel_pid:-}" ] && kill "$ship_tunnel_pid" 2>/dev/null && wait "$ship_tunnel_pid" 2>/dev/null
+  ship_tunnel_pid=""
+  [ -n "${ship_local_ref:-}" ] && docker image rm "$ship_local_ref" >/dev/null 2>&1
+  ship_local_ref=""
+  prod_sh "docker rm -f $(printf '%q' "$SHIP_REGISTRY_CONTAINER") >/dev/null 2>&1" || true
+}
+
+# Devuelve distinto de cero ante cualquier falla, sin dejar nada a medias: el
+# llamador cae a `docker save`. Corre como condición de `if`, así que `set -e`
+# no aplica adentro y cada paso se comprueba a mano.
+ship_image_by_layers() {
+  local image="$1"
+  local port="$SHIP_REGISTRY_PORT" name ref media_type attempt
+  name="${image##*/}"
+  name="${name%%:*}"
+  ref="127.0.0.1:$port/ship/$name:current"
+  ship_tunnel_pid=""
+  ship_local_ref=""
+
+  if ! prod_sh "docker rm -f $(printf '%q' "$SHIP_REGISTRY_CONTAINER") >/dev/null 2>&1; docker pull -q $(printf '%q' "$SHIP_REGISTRY_IMAGE") >/dev/null && docker run -d --name $(printf '%q' "$SHIP_REGISTRY_CONTAINER") -p 127.0.0.1:$port:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true -v $(printf '%q' "$SHIP_REGISTRY_VOLUME"):/var/lib/registry $(printf '%q' "$SHIP_REGISTRY_IMAGE") >/dev/null"; then
+    echo "    no se pudo levantar el registro efímero en el servidor"
+    ship_registry_cleanup
+    return 1
+  fi
+
+  # Conexión propia (ControlPath=none): el túnel vive sólo mientras dura el
+  # push y se corta matando el proceso. Va ANTES de `prod_ssh_opts` porque en
+  # ssh gana el primer valor de cada opción: detrás, el reenvío quedaba
+  # colgado de la conexión maestra y seguía escuchando después del deploy.
+  ssh -o ControlPath=none -o ControlMaster=no -o ExitOnForwardFailure=yes "${prod_ssh_opts[@]}" -N \
+    -L "127.0.0.1:$port:127.0.0.1:$port" "$PROD_SSH" &
+  ship_tunnel_pid=$!
+  for attempt in $(seq 1 "$SHIP_TUNNEL_WAIT_SECONDS"); do
+    curl -sf --max-time 2 "http://127.0.0.1:$port/v2/" >/dev/null 2>&1 && break
+    if ! kill -0 "$ship_tunnel_pid" 2>/dev/null || [ "$attempt" -eq "$SHIP_TUNNEL_WAIT_SECONDS" ]; then
+      echo "    el túnel al registro no respondió (¿el puerto $port local está ocupado?)"
+      ship_registry_cleanup
+      return 1
+    fi
+    sleep 1
+  done
+
+  ship_local_ref="$ref"
+  if ! docker tag "$image" "$ref" || ! docker push --quiet "$ref" >/dev/null; then
+    echo "    falló el docker push al registro efímero"
+    ship_registry_cleanup
+    return 1
+  fi
+  # El GC de abajo sólo es seguro con un manifiesto simple: ante un índice
+  # (atestaciones de buildx) borraría los manifiestos hijos. Si aparece uno,
+  # se omite el GC y el registro conserva todo hasta el próximo envío.
+  media_type="$(curl -sf --max-time 10 \
+    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+    "http://127.0.0.1:$port/v2/ship/$name/manifests/current" | sed -n 's/.*"mediaType"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
+  kill "$ship_tunnel_pid" 2>/dev/null && wait "$ship_tunnel_pid" 2>/dev/null
+  ship_tunnel_pid=""
+
+  # El servidor baja la imagen de su propio 127.0.0.1: copia local, sin red.
+  if ! prod_sh "docker pull -q $(printf '%q' "$ref") >/dev/null && docker tag $(printf '%q' "$ref") $(printf '%q' "$image") && docker image rm $(printf '%q' "$ref") >/dev/null"; then
+    echo "    el servidor no pudo bajar la imagen del registro efímero"
+    ship_registry_cleanup
+    return 1
+  fi
+
+  case "$media_type" in
+    application/vnd.oci.image.manifest.v1+json|application/vnd.docker.distribution.manifest.v2+json)
+      prod_sh "docker exec $(printf '%q' "$SHIP_REGISTRY_CONTAINER") registry garbage-collect --delete-untagged /etc/distribution/config.yml >/dev/null 2>&1" \
+        || echo "    AVISO: falló el GC del registro efímero; el próximo envío igual es incremental"
+      ;;
+    *) echo "    AVISO: manifiesto '${media_type:-desconocido}'; se omite el GC del registro efímero" ;;
+  esac
+  ship_registry_cleanup
+  return 0
+}
+
 ship_image_to_prod() {
   # Se compara por capas y no por `.Id`: con el almacén de imágenes de
   # containerd (Docker 29+) el ID se recalcula al cargar, así que una imagen
@@ -421,6 +526,18 @@ ship_image_to_prod() {
     echo "    el servidor ya tiene esta imagen; no se reenvía"
     return 0
   fi
+  if [ "${SHIP_BY_LAYERS:-1}" != "0" ]; then
+    if ship_image_by_layers "$image"; then
+      remote_layers="$(prod_sh "docker image inspect $(printf '%q' "$image") --format $(printf '%q' "$fingerprint") 2>/dev/null | md5sum" | tr -d '\r')"
+      if [ "$local_layers" = "$remote_layers" ]; then
+        echo "    enviada por capas (sólo los blobs que el servidor no tenía)"
+        return 0
+      fi
+      echo "    AVISO: tras el envío por capas el servidor no tiene las mismas capas; se reenvía entera"
+    else
+      echo "    AVISO: el envío por capas falló; se reenvía la imagen entera"
+    fi
+  fi
   docker save "$image" | gzip -1 | prod_sh 'gunzip | docker load'
 }
 
@@ -430,7 +547,7 @@ run_timed "Enviando la imagen a $PROD_SSH" ship_image_to_prod
 # Se construye y envía sólo en deploy:dev; deploy:prod no entra a esta rama.
 SEED_DEV_IMAGE="${IMAGE}-seed-dev"
 if [ "${DEPLOY_LABEL:-}" = "dev" ] && [ "${PROD_DIR%/}" != "/srv/plataforma" ]; then
-  run_timed "Building seed-dev image" docker buildx build --builder "$BUILDER" --target dev --tag "$SEED_DEV_IMAGE" --load --progress=plain .
+  run_timed "Building seed-dev image" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target dev --tag "$SEED_DEV_IMAGE" --load --progress=plain .
   run_timed "Enviando la imagen seed-dev a $PROD_SSH" ship_image_to_prod "$SEED_DEV_IMAGE"
 fi
 

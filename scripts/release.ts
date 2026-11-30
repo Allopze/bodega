@@ -20,6 +20,8 @@ const filesToCopy = [
   'proxy.ts',
   'tsconfig.json',
   'tsconfig.typecheck.json',
+  'tools/typescript-native/package.json',
+  'tools/typescript-native/package-lock.json',
   'app',
   'components',
   'db',
