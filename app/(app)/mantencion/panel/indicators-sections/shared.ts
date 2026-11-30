@@ -1,0 +1,73 @@
+import type { ChartDataExcel } from "@/components/charts/chart-data-table"
+import type { ChartWindow, IndicatorGranularity } from "@/lib/indicators/period"
+import { layoutChartSlots, type SlotSpan } from "@/lib/indicators/chart-layout"
+import { formatQty } from "@/lib/utils"
+
+/**
+ * Piezas que comparten las secciones de los Indicadores de mantención: el contrato `Common` (período,
+ * ventana de los gráficos, alcance y permiso de exportar), los enlaces, las anchuras de los gráficos y el Excel.
+ * Sin JSX: lo usan `ordenes-trabajo-section.tsx`, `pautas-section.tsx`, `pautas-hoy-chart.tsx` y
+ * `ranking-reparacion-chart.tsx`; el índice `../indicators-sections.tsx` reexporta lo que consumen
+ * `hoy-tab.tsx`, `trinorma-sections.tsx` y `reporte-equipos-section.tsx`.
+ */
+
+export interface Common {
+  from: string
+  to: string
+  granularity: IndicatorGranularity
+  /**
+   * Ventana de los gráficos de evolución (`period.chart`): el período, o los seis meses que terminan en él.
+   * Las cifras de la tira, los rankings y lo de «hoy» siguen al período (`from`/`to`); las series, a ésta.
+   */
+  chart: ChartWindow
+  /** «Últimos 6 meses, hasta noviembre de 2026 · todas las faenas»: va bajo el título de los gráficos de evolución. */
+  chartNote: string
+  /** Faena elegida (ya validada contra el alcance), o `null` = todas. */
+  worksiteId: string | null
+  /** Equipo elegido (ya validado contra el alcance), o `null`/ausente = toda la flota: los enlaces a las OT lo llevan. */
+  equipmentId?: string | null
+  /** «01-09-2026 al 13-11-2026 · todas las faenas»: el período; va bajo el título de los rankings y listas. */
+  scopeNote: string
+  canExport: boolean
+}
+
+const PERIOD_VS = "vs. período anterior"
+
+/** Código primero y la patente después, sin repetir: la misma regla que el resto del Panel (UI-TRV-2). */
+export function equipmentText(code: string, plate: string): string {
+  const parts = [code, plate].filter((part, index, all) => part && all.indexOf(part) === index)
+  return parts.join(" · ") || "Equipo"
+}
+
+export function withParams(base: string, params: Record<string, string | null | undefined>): string {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, value)
+  const text = query.toString()
+  return text ? `${base}?${text}` : base
+}
+
+/**
+ * Anchos de los gráficos que de verdad se pintan, en su orden (`layoutChartSlots`): todos son
+ * de tipo «one» (dos por fila en `xl`, tres en `2xl`) y el reparto sólo ensancha uno para cerrar
+ * una fila; los que no se pintan no ocupan lugar.
+ */
+export function spansFor<T extends string>(cells: Array<{ id: T; visible: boolean }>): Record<T, SlotSpan> {
+  const shown = cells.filter((cell) => cell.visible)
+  const spans = layoutChartSlots(shown.map(() => "one" as const))
+  const result = {} as Record<T, SlotSpan>
+  for (const cell of cells) result[cell.id] = "one"
+  shown.forEach((cell, index) => { result[cell.id] = spans[index]! })
+  return result
+}
+
+/** «+50 % vs. período anterior»: la variación va como texto en la tira, junto a la cifra. */
+export function trendHint(change: number | null): string | undefined {
+  if (change === null) return undefined
+  const rounded = Math.round(change)
+  return `${rounded > 0 ? "+" : ""}${formatQty(rounded)} % ${PERIOD_VS}`
+}
+
+/** `note`: el del período (`scopeNote`) o el de la ventana de un gráfico de evolución (`chartNote`). */
+export function excelFor(common: Common, note: string): ChartDataExcel | undefined {
+  return common.canExport ? { permission: "mant:export", notes: [note] } : undefined
+}

@@ -16,7 +16,7 @@ vi.mock("@/components/charts/bar-ranking-chart-lazy", () => ({
     </div>
   ),
 }))
-vi.mock("@/app/(app)/mantencion/panel/indicators-charts-lazy", () => ({
+vi.mock("@/components/charts/work-type-chart-lazy", () => ({
   WorkTypeChart: (props: { data: unknown[]; granularity: string; source: string; scopeNote: string; excel?: unknown }) => (
     <div
       data-testid="chart-type"
