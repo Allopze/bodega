@@ -93,10 +93,11 @@ describe("pestaña Preventivo", () => {
   it("abre con la tira de cifras del período: pautas, cumplimiento, ítems no realizados y pautas con fotos incompletas", async () => {
     await render_()
     const strip = screen.getByText("Pautas cerradas").closest("div.overflow-hidden")!
-    const cells = Array.from(strip.querySelectorAll(":scope > div > div")).map((cell) => cell.textContent)
+    // Tira de tablero (`SummaryBar board`): cada celda es un `div` dentro de su envoltorio, que lleva el separador «·».
+    const cells = Array.from(strip.querySelectorAll(":scope > div > div > div")).map((cell) => cell.textContent)
     expect(cells).toEqual([
       "Pautas cerradas5en el período",
-      "Cumplimiento promedio94,3%promedio de los % de cada pauta",
+      "Cumplimiento promedio94,3%promedio por pauta",
       "Ítems no realizados7suma de todas las pautas",
       "Pautas con fotos incompletas2filtros o sticker faltante",
     ])
@@ -107,7 +108,11 @@ describe("pestaña Preventivo", () => {
     expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
       "¿Se cumplen las pautas?", "Cumplimiento por equipo", "¿Qué se hizo en cada pauta?",
     ])
-    expect(screen.getByText("Clic en un mes o en una faena filtra la tabla y el checklist.")).toBeTruthy()
+    // La pregunta de la pestaña no se repite como título: el h2 de la primera sección queda sólo para lectores de pantalla,
+    // y su nota pasó a la descripción del gráfico mensual.
+    expect(screen.getByRole("heading", { level: 2, name: "¿Se cumplen las pautas?" })).toHaveClass("sr-only")
+    expect(screen.getByRole("heading", { level: 2, name: "Cumplimiento por equipo" })).not.toHaveClass("sr-only")
+    expect(screen.getByText(/Clic en un mes o en una faena filtra la tabla y el checklist\./)).toBeTruthy()
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(data.detail).not.toHaveBeenCalled()
   })

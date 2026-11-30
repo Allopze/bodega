@@ -1,7 +1,5 @@
-import type { ReactNode } from "react"
 import type { Session } from "next-auth"
 import Link from "next/link"
-import { GasPump, Gauge, Receipt, Truck } from "@phosphor-icons/react/dist/ssr"
 import { CoverageNotice } from "@/components/charts/coverage-notice"
 import { Button } from "@/components/ui/button"
 import { DashboardSection } from "@/components/dashboard/dashboard-section"
@@ -55,20 +53,18 @@ function variationHint(pct: number, versus: string): string {
  * un cero ni «—». `notComparable` reemplaza la variación cuando una fuente no trae datos hasta el
  * día que se compara: la caída sería de la fuente, no de las cargas.
  */
-function figureStat({ figure, key, label, detail, icon, href, notComparable = null }: {
+function figureStat({ figure, key, label, detail, href, notComparable = null }: {
   figure: PanelFigure
   key: string
   label: string
   detail: string
-  icon: ReactNode
   href: string
   notComparable?: string | null
 }): SummaryStat {
-  if (figure.value === null) return { key, label, icon, href, value: figure.emptyHint, valueKind: "text" }
+  if (figure.value === null) return { key, label, href, value: figure.emptyHint, valueKind: "text" }
   return {
     key,
     label,
-    icon,
     href,
     value: `${figure.value} ${figure.unit}`,
     hint: notComparable ?? (figure.variation ? variationHint(figure.variation.pct, variationLabel(figure.variation)) : undefined),
@@ -195,18 +191,16 @@ export async function ConsumoSection({ session, period, worksiteId }: { session:
       key: "litros",
       label: "Litros cargados",
       detail: `${equipmentCount(figures.equipmentCount)} · ${figures.liters.hint ?? period.label}`,
-      icon: <GasPump size={16} />,
       // Sin cargas la cifra lleva a donde se cargan; con cargas, al detalle de litros.
       href: withPeriod(figures.liters.value === null ? FUEL_PATHS.cargas : FUEL_PATHS.consumoLitros),
     }))
   }
   if (canViewCosts && ledger.data && cost) {
     stats.push(cost.amount === null
-      ? { key: "costo", label: "Costo del libro de Copec", icon: <Receipt size={16} />, href: withPeriod(CONSUMO_LITROS_TARJETAS), value: "Sin datos del proveedor en este período", valueKind: "text" }
+      ? { key: "costo", label: "Costo del libro de Copec", href: withPeriod(CONSUMO_LITROS_TARJETAS), value: "Sin datos del proveedor en este período", valueKind: "text" }
       : {
         key: "costo",
         label: "Costo del libro de Copec",
-        icon: <Receipt size={16} />,
         href: withPeriod(CONSUMO_LITROS_TARJETAS),
         value: formatCLP(cost.amount),
         hint: cost.pct !== null && windows.previous ? variationHint(cost.pct, `vs. ${windows.previous.inLabel}`) : undefined,
@@ -219,7 +213,6 @@ export async function ConsumoSection({ session, period, worksiteId }: { session:
       key: "camiones",
       label: "Camiones · km/L",
       detail: figures.trucks.hint ?? period.label,
-      icon: <Truck size={16} />,
       href: withPeriod(fuelPerformanceHref(PERFORMANCE_FAMILY_SLUGS.camiones)),
     }))
     stats.push(figureStat({
@@ -227,7 +220,6 @@ export async function ConsumoSection({ session, period, worksiteId }: { session:
       key: "maquinaria",
       label: "Maquinaria · L/h",
       detail: figures.machinery.hint ?? period.label,
-      icon: <Gauge size={16} />,
       href: withPeriod(fuelPerformanceHref(PERFORMANCE_FAMILY_SLUGS.maquinaria)),
     }))
   }
@@ -242,7 +234,7 @@ export async function ConsumoSection({ session, period, worksiteId }: { session:
         chartColumns={chartColumns}
         note={canViewCosts && !period.isWholeMonths ? "El costo viene del libro de Copec, que es mensual, así que se toman los meses completos del período." : undefined}
         coverage={<CoverageNotice {...coverageInput} sourcesHref={sourcesHref ? withPeriod(sourcesHref) : undefined} />}
-        summary={stats.length > 0 ? <SummaryBar numerals="sans" stats={stats} /> : undefined}
+        summary={stats.length > 0 ? <SummaryBar board numerals="sans" stats={stats} /> : undefined}
         charts={
           <>
             {costSpan === null ? null : ledger.failed ? <BlockError what="el costo por mes" span={costSpan} /> : (

@@ -81,6 +81,7 @@ export function ReporteEquiposSection({
   const noReceived = signatures.received === 0
   const summary = (
     <SummaryBar
+      board
       numerals="sans"
       stats={[
         coverage.percent === null
@@ -98,7 +99,7 @@ export function ReporteEquiposSection({
               key: "firmas-completas",
               label: "Firmas completas",
               value: percentText(signatures.percent),
-              secondary: `${formatQty(signatures.complete)} de ${plural(signatures.received, "reporte recibido", "reportes recibidos")} con todas las firmas`,
+              secondary: `${formatQty(signatures.complete)} de ${plural(signatures.received, "reporte", "reportes")}`,
               href: reportsHref,
             },
         hours.measuredReports === 0
@@ -114,7 +115,7 @@ export function ReporteEquiposSection({
               key: "horas-operadas",
               label: "Horas operadas",
               value: formatQty(hours.total, undefined, { maximumFractionDigits: 1 }),
-              secondary: `Horómetro de ${formatQty(hours.measuredReports)} de ${plural(signatures.received, "reporte recibido", "reportes recibidos")}`,
+              secondary: `${formatQty(hours.measuredReports)} de ${formatQty(signatures.received)} con horómetro`,
               href: reportsHref,
             },
         failures.total === 0

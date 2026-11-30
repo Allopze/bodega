@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import { SummaryBar, type SummaryLinkProps } from "./summary-bar"
+import { SummaryBar, type SummaryLinkProps, type SummaryStat } from "./summary-bar"
+import { BOARD_SECONDARY_INLINE_MAX } from "./summary-bar-compact-strip"
 
 describe("SummaryBar", () => {
   it("con `renderLink`, cada cifra con `href` navega con el enlace que le pasan", () => {
@@ -62,6 +63,89 @@ describe("SummaryBar", () => {
   it("un valor ya formateado (string) se pinta tal cual", () => {
     render(<SummaryBar stats={[{ key: "a", label: "Gasto", value: "$1.171.436" }]} />)
     expect(screen.getByText("$1.171.436")).toBeInTheDocument()
+  })
+
+  describe("tira de tablero (`board`)", () => {
+    const stats = [
+      { key: "a", label: "Vencidas", value: 3, tone: "danger" as const, secondary: "superaron la próxima", href: "/x?estado=vencida" },
+      { key: "b", label: "Al día", value: 0, secondary: "con margen" },
+    ]
+
+    it("las cifras van en sans semibold tabular-nums con `numerals=\"sans\"`, y en mono si no se pide", () => {
+      const { unmount } = render(<SummaryBar board numerals="sans" stats={[{ key: "a", label: "Km", value: 12345 }]} />)
+      expect(screen.getByText("12.345")).toHaveClass("font-sans", "font-semibold", "tabular-nums")
+      expect(screen.getByText("12.345")).not.toHaveClass("font-mono")
+      unmount()
+      render(<SummaryBar board stats={[{ key: "a", label: "Km", value: 12345 }]} />)
+      expect(screen.getByText("12.345")).toHaveClass("font-mono", "font-semibold", "tabular-nums")
+    })
+
+    it("con `renderLink` la cifra navega con ese enlace, que sabe cuál es y marca la vigente con `aria-current` y «filtrando»", () => {
+      const renderLink = vi.fn(({ href, className, children, ...rest }: SummaryLinkProps, stat: SummaryStat) => (
+        <a href={href} className={className} aria-current={stat.key === "a" ? "true" : undefined} data-testid="propio" {...rest}>{children}</a>
+      ))
+      render(<SummaryBar board numerals="sans" renderLink={renderLink} stats={[{ ...stats[0]!, hint: "filtrando" }, stats[1]!]} />)
+      const link = screen.getByRole("link", { name: /^Vencidas/ })
+      expect(link).toHaveAttribute("href", "/x?estado=vencida")
+      expect(link).toHaveAttribute("data-testid", "propio")
+      expect(link).toHaveAttribute("data-pressable")
+      expect(link).toHaveAttribute("aria-current", "true")
+      expect(link).toHaveTextContent("filtrando")
+      // Objetivo táctil de 44 px en móvil y 32 desde `sm`.
+      expect(link).toHaveClass("min-h-11", "sm:min-h-8")
+      expect(renderLink).toHaveBeenCalledTimes(1)
+      expect(renderLink.mock.calls[0]![1]).toMatchObject({ key: "a" })
+      expect(screen.getAllByRole("link")).toHaveLength(1)
+    })
+
+    it("sin `renderLink` usa el enlace de Next", () => {
+      render(<SummaryBar board stats={stats} />)
+      expect(screen.getByRole("link", { name: /^Vencidas/ })).toHaveAttribute("href", "/x?estado=vencida")
+    })
+
+    it("conserva el tono en la cifra y la variación (`hint`), y un cero queda atenuado", () => {
+      render(<SummaryBar board numerals="sans" stats={[{ ...stats[0]!, hint: "+5 % vs. período anterior" }, stats[1]!]} />)
+      expect(screen.getByText("3")).toHaveClass("text-[var(--color-danger-ink)]")
+      expect(screen.getByText("+5 % vs. período anterior")).toHaveClass("text-[var(--color-danger-ink)]")
+      expect(screen.getByText("0")).toHaveClass("text-[var(--color-text-faint)]")
+    })
+
+    it("un valor-frase va en sans medio y sin tono, aunque la cifra lo pida", () => {
+      render(<SummaryBar board stats={[{ key: "a", label: "Disponibilidad", value: "Sin dato", valueKind: "text", tone: "danger", toneWhenZero: true }]} />)
+      const text = screen.getByText("Sin dato")
+      expect(text).toHaveClass("font-medium", "text-[var(--color-text-muted)]")
+      expect(text).not.toHaveClass("font-mono", "tabular-nums", "text-[var(--color-danger-ink)]")
+    })
+
+    it("un `secondary` corto va al lado de la cifra; uno largo, en el `title` y sólo para lectores de pantalla en escritorio", () => {
+      const largo = "sin pauta, lectura o preventiva"
+      expect(largo.length).toBeGreaterThan(BOARD_SECONDARY_INLINE_MAX)
+      render(<SummaryBar board stats={[{ key: "a", label: "Vencidas", value: 3, secondary: "superaron la próxima" }, { key: "b", label: "Sin cálculo", value: 1, secondary: largo }]} />)
+      const corto = screen.getByText("superaron la próxima")
+      expect(corto).not.toHaveClass("sm:sr-only")
+      expect(corto.parentElement).not.toHaveAttribute("title")
+      const lejos = screen.getByText(largo)
+      expect(lejos).toHaveClass("sm:sr-only")
+      expect(lejos.parentElement).toHaveAttribute("title", largo)
+    })
+
+    it("una sola fila alineada a la izquierda con separadores «·» que los lectores de pantalla no leen", () => {
+      const { container } = render(<SummaryBar board stats={[...stats, { key: "c", label: "Próximas", value: 2 }]} />)
+      const row = container.firstElementChild!.firstElementChild!
+      expect(row).toHaveClass("flex", "flex-wrap")
+      expect(row).not.toHaveClass("justify-end")
+      expect(container.firstElementChild).not.toHaveClass("justify-end")
+      const dots = Array.from(container.querySelectorAll("[aria-hidden]")).filter((node) => node.textContent === "·")
+      // Entre cifras: la primera no lleva separador.
+      expect(dots).toHaveLength(2)
+    })
+
+    it("no cambia la variante compacta del TopBar: a la derecha, en mono y sin texto secundario", () => {
+      const { container } = render(<SummaryBar compact stats={stats} />)
+      expect(container.firstElementChild).toHaveClass("justify-end")
+      expect(screen.getByText("3")).toHaveClass("font-mono")
+      expect(screen.queryByText("superaron la próxima")).toBeNull()
+    })
   })
 
   describe("tono", () => {

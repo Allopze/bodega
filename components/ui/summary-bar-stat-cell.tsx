@@ -5,7 +5,7 @@ import { Progress } from "./progress"
 import type { SummaryLinkProps, SummaryStat } from "./summary-bar"
 import { SUMMARY_TONE_TEXT, activeSummaryTone } from "./summary-bar-tone"
 
-export function SummaryBarStatCell({ stat, renderLink, numerals = "mono" }: { stat: SummaryStat; renderLink?: (props: SummaryLinkProps) => React.ReactNode; numerals?: "mono" | "sans" }) {
+export function SummaryBarStatCell({ stat, renderLink, numerals = "mono" }: { stat: SummaryStat; renderLink?: (props: SummaryLinkProps, stat: SummaryStat) => React.ReactNode; numerals?: "mono" | "sans" }) {
   const isText = stat.valueKind === "text"
   const isZero = !isText && typeof stat.value === "number" && stat.value === 0
   const tone = activeSummaryTone(stat, { isText })
@@ -56,6 +56,6 @@ export function SummaryBarStatCell({ stat, renderLink, numerals = "mono" }: { st
   const cellClass = "group flex-1 min-w-[8.5rem] border-l border-t border-[var(--color-border)]"
   if (!stat.href) return <div className={cellClass}>{body}</div>
   const linkClass = cn(cellClass, "block hover:bg-[var(--color-surface-2)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-primary)]")
-  if (renderLink) return <>{renderLink({ href: stat.href, className: linkClass, children: body, "data-pressable": "" })}</>
+  if (renderLink) return <>{renderLink({ href: stat.href, className: linkClass, children: body, "data-pressable": "" }, stat)}</>
   return <Link href={stat.href} data-pressable className={linkClass}>{body}</Link>
 }

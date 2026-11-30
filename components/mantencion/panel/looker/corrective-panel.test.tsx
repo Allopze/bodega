@@ -71,7 +71,11 @@ describe("CorrectivePanel", () => {
     panel()
     expect(screen.getByRole("heading", { level: 2, name: "¿Dónde se concentra el trabajo?" })).toBeTruthy()
     expect(screen.getByRole("heading", { level: 2, name: "Trabajos del período" })).toBeTruthy()
-    expect(screen.getByText("Clic en un equipo, un conductor o un mes filtra el resto de la pestaña.")).toBeTruthy()
+    // El h2 de la primera sección queda sólo para lectores de pantalla (la pestaña ya hace la pregunta) y su nota
+    // pasó a la descripción del primer gráfico.
+    expect(screen.getByRole("heading", { level: 2, name: "¿Dónde se concentra el trabajo?" })).toHaveClass("sr-only")
+    expect(screen.getByRole("heading", { level: 2, name: "Trabajos del período" })).not.toHaveClass("sr-only")
+    expect(screen.getByText(/Clic en un equipo, un conductor o un mes filtra el resto de la pestaña\./)).toBeTruthy()
     expect(screen.queryByRole("table", { name: "Conductores del período" })).toBeNull()
     expect(screen.getByText("Trabajos correctivos")).toBeTruthy()
     expect(screen.getByTestId("combo").textContent).toBe("1")

@@ -25,7 +25,7 @@ export function formsCutoverNote(period: { from: string }): string | null {
 }
 
 /**
- * Cifras de la tira. «Sin foto» va en naranja (`signal`): es respaldo pendiente de subir, no una falla crítica. Ninguna
+ * Cifras de la tira (`SummaryBar board`: un `secondary` de más de 28 caracteres pasa al `title`). «Sin foto» va en naranja (`signal`): es respaldo pendiente de subir, no una falla crítica. Ninguna
  * cifra enlaza todavía: el total no tiene verificado que el Historial cuente lo mismo (UI-PAN-9, pendiente).
  */
 export function correctiveStatBar(stats: CorrectiveStats, controlled: number): SummaryStat[] {
@@ -63,7 +63,8 @@ export function correctiveStatBar(stats: CorrectiveStats, controlled: number): S
 
 /**
  * Pestaña Correctivo, en una sola columna: la tira de cifras, ¿dónde se concentra el trabajo? (equipos, conductores y
- * meses) y la tabla de trabajos. Cada sección es un `h2` con su pregunta y UN panel de celdas. El clic en un equipo,
+ * meses) y la tabla de trabajos. Cada sección es un `h2` con su pregunta (el de la primera, sólo para lectores de
+ * pantalla: la pestaña ya hace esa pregunta) y UN panel de celdas. El clic en un equipo,
  * un conductor o un mes filtra el resto de la pestaña; cada bloque ignora la dimensión que él mismo emite (el
  * cargador lo decide, ver `corrective-tab-data.ts`), así sus propias barras siguen todas a la vista.
  */
@@ -109,19 +110,20 @@ export function CorrectivePanel({
 
   return (
     <div className="flex flex-col gap-8">
-      {stats ? <SummaryBar numerals="sans" stats={correctiveStatBar(stats, controlled)} /> : <BlockFailed what="las cifras de correctivos" retryHref={retryHref} />}
+      {stats ? <SummaryBar board numerals="sans" stats={correctiveStatBar(stats, controlled)} /> : <BlockFailed what="las cifras de correctivos" retryHref={retryHref} />}
 
       <DashboardSection
         id="correctivo-concentracion"
         title="¿Dónde se concentra el trabajo?"
-        note="Clic en un equipo, un conductor o un mes filtra el resto de la pestaña."
+        // La pestaña ya hace la pregunta y cada gráfico trae su título: el h2 queda sólo para lectores de pantalla.
+        titleHidden
         coverage={cutover ? <p className="text-xs text-[var(--color-text-muted)]">{cutover}</p> : undefined}
         links={[]}
         charts={(
           <>
             {/* El combinado va a fila completa; conductor y meses, de a dos por fila (en 2xl, que tiene 3 columnas, los meses toman dos para no dejar hueco). */}
             <ChartSlot span="full">
-              <ChartFrame title="Horas y registros por equipo" description="Barras: horas trabajadas. Línea: número de registros. Los 8 equipos con más horas.">
+              <ChartFrame title="Horas y registros por equipo" description="Barras: horas trabajadas. Línea: número de registros. Los 8 equipos con más horas. Clic en un equipo, un conductor o un mes filtra el resto de la pestaña.">
                 {!series ? <BlockFailed what="las horas por equipo" retryHref={retryHref} /> : series.length === 0 ? (
                   <div className="flex flex-col items-start gap-2">
                     <p className="text-sm text-[var(--color-text-muted)]">Sin trabajos con equipo en el período.</p>
