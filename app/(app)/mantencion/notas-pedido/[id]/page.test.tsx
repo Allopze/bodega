@@ -1,6 +1,6 @@
 /**
  * Ficha de una nota de pedido: se prueba el cableado de la página (qué permiso decide el enlace a Bodega), no el
- * componente (eso lo cubre `parts-note-detail.test.tsx`). Mostrar el enlace no es autorización: Bodega valida igual.
+ * componente (eso lo cubren los `parts-note-detail-*.test.tsx`). Mostrar el enlace no es autorización: Bodega valida igual.
  */
 import type { ReactNode } from "react"
 import { isValidElement } from "react"

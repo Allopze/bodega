@@ -1,0 +1,53 @@
+import type { MantUnit } from "../types"
+import type { OtItemDone, OtItemKind, OtItemOrigin, OtStatus } from "../work-order-states"
+import type { CatalogPartsAvailable, CatalogPartsNote } from "./catalog-parts"
+import type { WorkOrderEntryPayload } from "./work-order-sync"
+
+// ── Catálogo: órdenes de trabajo ─────────────────────────────────────────────
+
+export interface CatalogWorkOrderItem {
+  id: string
+  kind: OtItemKind
+  origin: OtItemOrigin
+  description: string
+  done: OtItemDone | null
+  note: string | null
+}
+
+export interface CatalogWorkOrder {
+  id: string
+  folio: string
+  status: OtStatus
+  vehicleId: string
+  /** Resumen del equipo: la OT puede ser de un equipo que sólo está en el catálogo liviano. */
+  equipmentCode: string
+  equipmentPlate: string
+  equipmentType: string
+  unit: MantUnit
+  /** Faena de imputación de la OT (horas, cargos). No cambia con un traslado del equipo. */
+  worksiteId: string
+  worksiteName: string
+  /** Faena ACTUAL del equipo (`fuel_vehicles.worksite_id`): la que dice la app. Opcional: catálogos guardados antes no la traen. */
+  currentWorksiteName?: string | null
+  /** El equipo está hoy en una faena que no es del mecánico (sólo un aviso; puede trabajarla igual). Mide la faena ACTUAL (UI-APP-12). */
+  outOfWorksite: boolean
+  repair: boolean
+  maintenance: boolean
+  requestDate: string
+  requesterName: string
+  repairDescription: string | null
+  observations: string | null
+  assignedToUserId: string | null
+  assignedToName: string | null
+  entry: (Omit<WorkOrderEntryPayload, "workshopId" | "operatorDriverId"> & { workshopName: string | null }) | null
+  exitAt: string | null
+  items: CatalogWorkOrderItem[]
+  /** Último rechazo en recepción, para mostrar «Devuelta: <motivo>». */
+  lastRejection: { count: number; reason: string; at: string } | null
+  /** Notas de pedido de esta OT (ADR mantención 0001). Opcional: catálogos de formato < 6 no lo traen. */
+  partsNotes?: CatalogPartsNote[]
+  /** Repuestos reservados para esta OT y sin usar. Opcional, como `partsNotes`. */
+  partsAvailable?: CatalogPartsAvailable[]
+  /** Registros firmados enlazados (correctivas o preventivas) desde el último rechazo. */
+  linkedRecords: Array<{ id: string; folio: string | null; kind: "P" | "C"; signedAt: string }>
+}
