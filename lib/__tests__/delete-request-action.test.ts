@@ -19,7 +19,7 @@ import type { Session } from "next-auth"
 
 const mockState = vi.hoisted(() => ({
   requestResult: undefined as {
-    id: string; requesterId: string; worksiteId: string; status: string
+    id: string; code?: string; requesterId: string; worksiteId: string; status: string
   } | undefined,
 }))
 
@@ -82,6 +82,7 @@ function makeRequest(overrides: Partial<{
 }> = {}): typeof mockState.requestResult {
   return {
     id: "req-123",
+    code: "SOL-0123",
     requesterId: "u-requester",
     worksiteId: "ws-1",
     status: "draft",
@@ -95,7 +96,7 @@ describe("deleteRequestAction — permission & authorization", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockState.requestResult = undefined
-    mockDeleteRequest.mockResolvedValue(undefined)
+    mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
   })
 
   // ── Permission gate ───────────────────────────────────────────────────────
@@ -121,7 +122,7 @@ describe("deleteRequestAction — permission & authorization", () => {
         worksiteIds: ["ws-1"],
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-test" })
-      mockDeleteRequest.mockResolvedValue(undefined)
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
       expect(result.ok).toBe(true)
     })
@@ -138,7 +139,7 @@ describe("deleteRequestAction — permission & authorization", () => {
         worksiteIds: [],
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-test" })
-      mockDeleteRequest.mockResolvedValue(undefined)
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
       expect(result.ok).toBe(true)
     })
@@ -181,7 +182,7 @@ describe("deleteRequestAction — permission & authorization", () => {
         worksiteIds: ["ws-1"],
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-test" })
-      mockDeleteRequest.mockResolvedValue(undefined)
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
       expect(result.ok).toBe(true)
     })
@@ -197,29 +198,28 @@ describe("deleteRequestAction — permission & authorization", () => {
       expect(result.message).toBe("Solo puedes eliminar tus propias solicitudes")
     })
 
-    it("rechaza incluso a un eliminador privilegiado una solicitud que entró a aprobación", async () => {
+    it("permite al solicitante borrar su solicitud aprobada (SOL-0073)", async () => {
       mockAuthFn.mockResolvedValue(makeSession({
-        roles: ["secretaria"],
-        permissions: ["requests:delete", "requests:view_all"],
-        worksiteIds: [],
+        permissions: ["requests:view_own"],
+        worksiteIds: ["ws-1"],
       }))
-      mockState.requestResult = makeRequest({ requesterId: "u-other", status: "submitted" })
+      mockState.requestResult = makeRequest({ requesterId: "u-test", status: "in_purchasing" })
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: ["OC-2026-0071"] })
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
-      expect(result.ok).toBe(false)
-      expect(result.message).toBe("Sólo se pueden eliminar borradores sin decisiones de aprobación")
-      expect(mockDeleteRequest).not.toHaveBeenCalled()
+      expect(result.ok).toBe(true)
+      expect(result.message).toBe("Solicitud SOL-0123 eliminada junto con OC-2026-0071 (en borrador)")
     })
 
-    it("rechaza un eliminador privilegiado sobre una solicitud submitted", async () => {
+    it("rechaza incluso a un eliminador privilegiado una solicitud cerrada", async () => {
       mockAuthFn.mockResolvedValue(makeSession({
         roles: ["secretaria"],
         permissions: ["requests:delete", "requests:view_all"],
         worksiteIds: [],
       }))
-      mockState.requestResult = makeRequest({ requesterId: "u-other", status: "submitted" })
+      mockState.requestResult = makeRequest({ requesterId: "u-other", status: "closed" })
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
       expect(result.ok).toBe(false)
-      expect(result.message).toBe("Sólo se pueden eliminar borradores sin decisiones de aprobación")
+      expect(result.message).toBe("No se puede eliminar una solicitud rechazada, cancelada o cerrada")
       expect(mockDeleteRequest).not.toHaveBeenCalled()
     })
 
@@ -230,7 +230,7 @@ describe("deleteRequestAction — permission & authorization", () => {
         worksiteIds: [],
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-other-person" })
-      mockDeleteRequest.mockResolvedValue(undefined)
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
       expect(result.ok).toBe(true)
     })
@@ -243,7 +243,7 @@ describe("deleteRequestAction — permission & authorization", () => {
         worksiteIds: [],
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-jefa" })
-      mockDeleteRequest.mockResolvedValue(undefined)
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
       expect(result.ok).toBe(true)
     })
@@ -270,7 +270,7 @@ describe("deleteRequestAction — permission & authorization", () => {
         worksiteIds: ["ws-faena-1"],
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-test", worksiteId: "ws-faena-1" })
-      mockDeleteRequest.mockResolvedValue(undefined)
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
       expect(result.ok).toBe(true)
     })
@@ -282,7 +282,7 @@ describe("deleteRequestAction — permission & authorization", () => {
         worksiteIds: [],
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-other", worksiteId: "ws-cualquiera" })
-      mockDeleteRequest.mockResolvedValue(undefined)
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
       expect(result.ok).toBe(true)
     })
@@ -294,7 +294,7 @@ describe("deleteRequestAction — permission & authorization", () => {
         worksiteIds: [],
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-other", worksiteId: "ws-cualquiera" })
-      mockDeleteRequest.mockResolvedValue(undefined)
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
       expect(result.ok).toBe(true)
     })
@@ -309,10 +309,24 @@ describe("deleteRequestAction — permission & authorization", () => {
         worksiteIds: ["ws-1"],
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-test" })
-      mockDeleteRequest.mockRejectedValueOnce(new Error("Error de base de datos"))
+      // Error del driver (trae `cause`): no se filtra al usuario.
+      mockDeleteRequest.mockRejectedValueOnce(new Error("Error de base de datos", { cause: new Error("23503") }))
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
       expect(result.ok).toBe(false)
       expect(result.message).toBe("Error al eliminar la solicitud")
+    })
+
+    it("muestra la guarda del servicio cuando la solicitud ya tiene compra emitida", async () => {
+      mockAuthFn.mockResolvedValue(makeSession({
+        permissions: ["requests:view_own"],
+        worksiteIds: ["ws-1"],
+      }))
+      mockState.requestResult = makeRequest({ requesterId: "u-test", status: "in_purchasing" })
+      const guard = "No se puede eliminar: la solicitud está en OC-2026-0070, que ya se emitió. Anula la OC desde Compras y cancela la solicitud."
+      mockDeleteRequest.mockRejectedValueOnce(new Error(guard))
+      const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
+      expect(result.ok).toBe(false)
+      expect(result.message).toBe(guard)
     })
   })
 
@@ -325,12 +339,12 @@ describe("deleteRequestAction — permission & authorization", () => {
         worksiteIds: ["ws-1"],
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-test" })
-      mockDeleteRequest.mockResolvedValue(undefined)
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
 
       const result = await deleteRequestAction({ ok: false, message: "" }, makeFormData())
 
       expect(result.ok).toBe(true)
-      expect(result.message).toBe("Solicitud eliminada correctamente")
+      expect(result.message).toBe("Solicitud SOL-0123 eliminada")
       expect(mockDeleteRequest).toHaveBeenCalledWith(
         "req-123",
         "u-test",
@@ -345,7 +359,7 @@ describe("deleteRequestAction — permission & authorization", () => {
         email: undefined,
       }))
       mockState.requestResult = makeRequest({ requesterId: "u-test" })
-      mockDeleteRequest.mockResolvedValue(undefined)
+      mockDeleteRequest.mockResolvedValue({ deletedOrderCodes: [] })
 
       await deleteRequestAction({ ok: false, message: "" }, makeFormData())
 

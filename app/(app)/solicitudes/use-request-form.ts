@@ -246,8 +246,10 @@ export function useRequestForm({
     ? initialRequestType
     : undefined
   const canDeleteRequest = isEdit
-    && (DELETABLE_REQUEST_STATUSES as readonly string[]).includes(editRequest.status)
-    && (userPermissions.includes("requests:delete") || userPermissions.includes("requests:view_own"))
+    && (editRequest.canDelete ?? (
+      (DELETABLE_REQUEST_STATUSES as readonly string[]).includes(editRequest.status)
+      && (userPermissions.includes("requests:delete") || userPermissions.includes("requests:view_own"))
+    ))
   const canCancelRequest = isEdit
     && isRequestCancellable(editRequest.status)
     && (userPermissions.includes("requests:create") || userPermissions.includes("requests:view_all"))
