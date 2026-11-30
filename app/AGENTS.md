@@ -59,6 +59,11 @@ import { PageHeader } from "@/components/ui/page-header"
 `PageContainer` (`components/ui/page-container.tsx`) provides consistent
 padding (`px-4 md:px-8 py-2 md:py-3`) and max-width. Choose a width:
 
+The gutter and the `wide` cap are exported as `PAGE_GUTTER_X` / `PAGE_WIDE_MAX`
+and the `TopBar` uses the same ones, so the breadcrumb and title start at the same
+x as the content (before, `md:px-6` vs `md:px-8` left them 8 px apart, and up to
+60 px on wide screens). Never hard-code a different horizontal gutter in the shell.
+
 | `width`      | Max-width  | Use case                          |
 |-------------|------------|-----------------------------------|
 | `wide`      | 1760px     | Tables, dashboards, lists (default) |

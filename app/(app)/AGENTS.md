@@ -46,12 +46,15 @@ Lo que **no** se relaja:
   mayoría gráficos** (decisión del usuario 2026-11-14, que lo tuvo que repetir:
   la primera versión abría cada sección con una banda de tiles y la mitad de las
   celdas eran listas). Por eso **no llevan tiles**: las cifras del período van en
-  una tira compacta (`SummaryBar numerals="sans"` en el `summary` de
-  `DashboardSection`, máximo 4 por sección, cada una accionable), un ranking o un
-  reparto por categoría se dibuja con `BarRankingChart`
+  una tira compacta de una línea (`SummaryBar board numerals="sans"` en el
+  `summary` de `DashboardSection`, máximo 4 por sección, cada una accionable), un
+  ranking o un reparto por categoría se dibuja con `BarRankingChart`
   (`components/charts/bar-ranking-chart.tsx`) y no con `RankedList`/`ShareBar`, y
-  los gráficos van de a dos por fila en `xl` (`layoutChartSlots`,
-  `lib/indicators/chart-layout.ts`). Cada sección contesta una sola pregunta.
+  los gráficos se reparten con `layoutChartGrid` (`lib/indicators/chart-layout.ts`)
+  o `DashboardSection chartSlots`: ninguna columna vacía ni en `xl` ni en `2xl`.
+  Cada sección contesta una sola pregunta; la que abre una pestaña va con
+  `titleHidden` (la pestaña ya hace la pregunta). Ver «Reglas de tablero» en
+  `DESIGN.md`.
   **En Mantención y Combustible los Indicadores son el Panel** (decisión del
   usuario 2026-11-14; `/mantencion/indicadores` y `/combustibles/indicadores`
   redirigen al Panel): lo pendiente va en una sola franja arriba de los
