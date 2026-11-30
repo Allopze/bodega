@@ -3,6 +3,7 @@
  * 2026-11-14). Se prueba el cableado de la página: qué se consulta según los permisos, el
  * estado vacío único y el Excel sólo con `mant:export`.
  */
+import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { PageHeader } from "@/components/ui/page-header"
 import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"

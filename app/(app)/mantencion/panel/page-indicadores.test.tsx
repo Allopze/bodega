@@ -2,6 +2,7 @@
  * Indicadores del Panel de mantención: la ventana de los gráficos de evolución, los reportes de equipos, las secciones
  * de trabajos y de pautas, y el estado vacío sin equipos. Mocks idénticos a `page.test.tsx`.
  */
+import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { PageHeader } from "@/components/ui/page-header"
 import { PanelEmptyState } from "@/components/mantencion/jefatura/panel/panel-empty"

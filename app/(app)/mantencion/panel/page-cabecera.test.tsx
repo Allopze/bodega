@@ -2,6 +2,7 @@
  * Cabecera del Panel de mantención: el Excel (sólo con `mant:export`) y el rótulo de «todas las faenas». Mocks
  * idénticos a `page.test.tsx`.
  */
+import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { PageHeader } from "@/components/ui/page-header"
 import { LookerFilterBar } from "@/components/mantencion/panel/looker/filter-bar"
