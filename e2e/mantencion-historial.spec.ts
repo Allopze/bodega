@@ -88,10 +88,12 @@ test("la lista une formularios y órdenes de trabajo, cuenta lo mismo que el Pan
   await page.getByRole("button", { name: "Listo", exact: true }).click()
   // La OT del camión A1 es lo más reciente y trae su trabajo; las dos fuentes conviven en la misma tabla.
   await expect(rows(page)).toHaveCount(25)
-  await expect(rows(page).first()).toContainText(A1)
+  await expect(rows(page).first()).toContainText(QA.a1.code)
+  await expect(rows(page).first()).toContainText(QA.a1.plate)
   await expect(rows(page).first()).toContainText(`QA_ Trabajo correctivo ${QA.a1.code}`)
   await expect(rows(page).first()).toContainText("Orden de trabajo")
-  await expect(rows(page).nth(2)).toContainText(X1)
+  await expect(rows(page).nth(2)).toContainText(EX.bulk.code)
+  await expect(rows(page).nth(2)).toContainText(EX.bulk.plate)
   await expect(rows(page).nth(2)).toContainText("Formulario")
   // Página 2: los 7 trabajos que no caben en la primera.
   await page.goto(`${FAENA_A}&page=2`)
@@ -116,7 +118,8 @@ test("la búsqueda, el orden y la agrupación viajan en la URL y las filas los s
   // El nombre accesible de una cabecera ordenable incluye su estado oculto («Equipo, ordenar»): se busca por el rótulo.
   await page.getByRole("region", { name: TABLE }).getByRole("link", { name: /^Equipo\b/ }).click()
   await expect(page).toHaveURL(/orden=equipo/)
-  await expect(rows(page).first()).toContainText(A1)
+  await expect(rows(page).first()).toContainText(QA.a1.code)
+  await expect(rows(page).first()).toContainText(QA.a1.plate)
 
   // Agrupar por equipo: aparece un encabezado por equipo, con su conteo.
   await page.getByRole("link", { name: "Por equipo", exact: true }).click()
@@ -191,7 +194,8 @@ test("la ficha del trabajo del formulario resume el trabajo, pliega los datos or
   await expectPageTitle(page, "Trabajo del formulario")
   await expect(page.getByText(middle!.text, { exact: true })).toBeVisible()
   await expect(page.getByText("Correctiva", { exact: true })).toBeVisible()
-  await expect(page.getByText("151000", { exact: true })).toBeVisible()
+  // La lectura se escribe con su unidad y separador de miles, como en el resto de la plataforma («151.000 km»).
+  await expect(page.getByText("151.000 km", { exact: true })).toBeVisible()
   // Los datos tal como venían en el formulario van plegados hasta que se piden.
   await expect(page.getByText("CONDUCTOR", { exact: true })).toBeHidden()
   await page.getByText(/^Ver los \d+ campos tal como venían en el formulario$/).click()
@@ -243,14 +247,14 @@ test("«Órdenes de trabajo cerradas» avisa dónde están los trabajos anterior
   await login(page, ADMIN)
   await page.goto("/mantencion/ot?estado=cerrada")
   await expectPageTitle(page, "Órdenes de trabajo")
-  // Acotado al contenido: el menú lateral también tiene un ítem «Historial de mantenciones» (desde 2026-11-26).
-  const link = page.getByRole("main").getByRole("link", { name: "Historial de mantenciones", exact: true })
+  // El aviso en prosa se retiró (UI-OT-17): el enlace al Historial va en las acciones de la cabecera de «Cerradas». Acotado a
+  // la cabecera: el menú lateral también tiene un ítem «Historial de mantenciones» (desde 2026-11-26).
+  const link = page.getByRole("banner").getByRole("link", { name: "Historial de mantenciones", exact: true })
   await expect(link).toHaveAttribute("href", "/mantencion/registros/historicos")
-  await expect(textoVisible(page, /Los trabajos de los formularios y los registros firmados están en el/)).toBeVisible()
-  // Sólo en «Cerradas»: en las otras pestañas el aviso sobra.
+  // Sólo en «Cerradas»: en las otras pestañas el enlace sobra.
   await page.goto("/mantencion/ot?estado=en_ejecucion")
   await expectPageTitle(page, "Órdenes de trabajo")
-  await expect(page.getByRole("main").getByRole("link", { name: "Historial de mantenciones", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("banner").getByRole("link", { name: "Historial de mantenciones", exact: true })).toHaveCount(0)
   // Y el enlace lleva a la lista unificada.
   await page.goto("/mantencion/ot?estado=cerrada")
   await link.click()

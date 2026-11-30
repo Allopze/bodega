@@ -153,10 +153,11 @@ test.describe("E2E 7 · Pautas", () => {
     const cell = page.getByRole("button", { name: "Inspección visual general en 50.000 km", exact: true })
     const version = (await scheduleState(SCHEDULE))!.version
 
-    // En esta etapa la pauta aún no tiene equipos: el diálogo lo dice en vez de inventar un número.
+    // En esta etapa la pauta aún no tiene equipos: el diálogo lo dice en vez de inventar un número, y nombra la versión en que
+    // ocurriría (nada cambia hasta publicar: UI-PAU-10).
     await remove.click()
     const dialog = page.getByRole("dialog")
-    await expect(dialog.getByText("Ningún equipo usa esta pauta todavía, así que nadie deja de tener la mantención de 50.000 km.")).toBeVisible()
+    await expect(dialog.getByText(`Ningún equipo usa esta pauta todavía, así que al publicar la versión ${version + 1} nadie dejará de tener la mantención de 50.000 km.`)).toBeVisible()
     await expect(dialog.getByText("Los registros ya firmados no cambian.")).toBeVisible()
     await dialog.getByRole("button", { name: "Cancelar", exact: true }).click()
     await expect(dialog).toBeHidden()
@@ -457,6 +458,8 @@ test.describe("E2E 7 · Pautas", () => {
       await page.getByRole("radio", { name: "Dado de baja", exact: true }).check()
       await page.getByRole("textbox", { name: "Motivo de la baja", exact: true }).fill("Equipo de prueba automática")
       await page.getByRole("button", { name: "Guardar cambios", exact: true }).click()
+      // Dar de baja pide confirmar (UI-FIC-1).
+      await page.getByRole("dialog", { name: /^¿Dar de baja / }).getByRole("button", { name: "Dar de baja", exact: true }).click()
       await expect(fichaValue(page, "Estado")).toContainText("Dado de baja")
     }
   })

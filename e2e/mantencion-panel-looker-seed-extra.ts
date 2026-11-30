@@ -331,6 +331,11 @@ export const row = (table: Locator, text: string) => table.getByRole("row", { na
 export const barsOf = (page: Page, name: string) => page.getByRole("group", { name })
 /** El botón de una barra o fila de un ranking: el nombre empieza por la etiqueta y sigue la cifra («QA_ CONDUCTOR: 2,5 h»). */
 export const barOf = (group: Locator, label: string) => group.getByRole("button", { name: new RegExp(`^${rx(label).source}`) })
+/**
+ * La fila de un ranking que enlaza (`BarRankingChart` con `href`: «Horas trabajadas por conductor»): su rótulo es un enlace del SVG,
+ * cuyo nombre empieza por la etiqueta, y la elegida lleva `aria-current="true"` (no `aria-pressed`: no es un botón). UI-PAN-42.
+ */
+export const rankLinkOf = (group: Locator, label: string) => group.getByRole("link", { name: new RegExp(`^${rx(label).source}`) })
 /** El embudo de una fila (equipo) o de una columna (pauta). */
 export const funnelOf = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true })
 /** Quita `unidad`, `pestana`… de la comparación: los parámetros de una URL como objeto, sin importar el orden. */

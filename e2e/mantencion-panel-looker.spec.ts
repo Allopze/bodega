@@ -4,7 +4,7 @@ import {
   CHECKS, CUTOVER, NOT_DONE_ITEM, PERIOD, QA, RUTA, cleanupLooker, leftovers, seedLooker, seedNativePreventive, withSql,
 } from "./mantencion-panel-looker-seed"
 import {
-  barOf, barsOf, chileDay, chipsOf, equipmentTable, filterBar, funnelOf, matrixOf, param, paramsOf, planningTable, ready, row, rx, tabTo, tabUrl,
+  barOf, barsOf, chileDay, chipsOf, equipmentTable, filterBar, funnelOf, matrixOf, param, paramsOf, planningTable, rankLinkOf, ready, row, rx, tabTo, tabUrl,
   watchProblems, workTable,
 } from "./mantencion-panel-looker-seed-extra"
 
@@ -74,9 +74,10 @@ test("las cuatro pestañas cargan sus bloques, la pregunta que responden y la ba
   for (const stat of ["Trabajos correctivos", "Horas hombre", "Equipos con correctivo", "Sin foto de respaldo"]) {
     await expect(page.getByText(stat, { exact: true }).first()).toBeVisible()
   }
-  await expect(page.getByText("Horas y registros por equipo", { exact: true })).toBeVisible()
-  await expect(page.getByText("Horas trabajadas por conductor", { exact: true })).toBeVisible()
-  await expect(page.getByText("Trabajos correctivos por mes", { exact: true })).toBeVisible()
+  // Por rol de encabezado: cada tabla «Ver datos» repite el título del gráfico en un `<caption>` oculto (dos nodos de texto).
+  await expect(page.getByRole("heading", { name: "Horas y registros por equipo", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Horas trabajadas por conductor", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Trabajos correctivos por mes", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "Trabajos del período", exact: true })).toBeVisible()
   await expect(row(workTable(page), QA.otA1)).toBeVisible()
   // La tabla de conductores ya no existe: quedan las barras.
@@ -85,8 +86,8 @@ test("las cuatro pestañas cargan sus bloques, la pregunta que responden y la ba
 
   await page.goto(urlA("preventivo"))
   await expect(page.getByText("¿Se están cumpliendo las pautas y con qué evidencia?")).toBeVisible()
-  await expect(page.getByText("Cumplimiento por mes", { exact: true })).toBeVisible()
-  await expect(page.getByText("Cumplimiento por faena y mecánico", { exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cumplimiento por mes", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cumplimiento por faena y mecánico", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "Cumplimiento por equipo", exact: true })).toBeVisible()
   await expect(equipmentTable(page)).toBeVisible()
   await expect(matrixOf(page)).toBeVisible()
@@ -155,25 +156,27 @@ test("Correctivo: un trabajo filtra a sus conductores y un conductor deja la tab
   await page.goto(urlA("correctivo"))
   await ready(page)
   const drivers = barsOf(page, "Horas trabajadas por conductor")
-  await expect(barOf(drivers, QA.driverA.name)).toBeVisible()
+  // El ranking de conductores filtra y enlaza: cada fila es un enlace y la elegida lleva `aria-current` (UI-PAN-42).
+  await expect(rankLinkOf(drivers, QA.driverA.name)).toBeVisible()
 
   const otButton = workButton(page, QA.otA1)
   await otButton.click()
   await expect.poll(() => param(page, "x_ot")).not.toBeNull()
   await expect(chip(page, "OT", QA.otA1)).toBeVisible()
   await expect(otButton).toHaveAttribute("aria-pressed", "true")
-  await expect(barOf(drivers, QA.driverA.name)).toBeVisible()
-  await expect(barOf(drivers, QA.driverM.name)).toHaveCount(0)
+  await expect(rankLinkOf(drivers, QA.driverA.name)).toBeVisible()
+  await expect(rankLinkOf(drivers, QA.driverM.name)).toHaveCount(0)
 
-  const driverBar = barOf(drivers, QA.driverA.name)
+  const driverBar = rankLinkOf(drivers, QA.driverA.name)
   await driverBar.click()
   await expect.poll(() => param(page, "x_conductor")).toBe(QA.driverA.name)
   await expect(chip(page, "Conductor", QA.driverA.name)).toBeVisible()
-  await expect(driverBar).toHaveAttribute("aria-pressed", "true")
+  await expect(driverBar).toHaveAttribute("aria-current", "true")
   await expect(row(workTable(page), QA.otA1)).toBeVisible()
 
   await driverBar.click()
   await expect.poll(() => param(page, "x_conductor")).toBeNull()
+  await expect(driverBar).not.toHaveAttribute("aria-current", /./)
   await otButton.click()
   await expect.poll(() => param(page, "x_ot")).toBeNull()
   await expect(filterBar(page).getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(1) // sólo la faena de la URL
@@ -215,7 +218,7 @@ test("Preventivo: el embudo de un equipo filtra la matriz y el de una columna fi
   await equipmentFunnel.click()
   await expect.poll(() => param(page, "x_equipo")).toBe(QA.a1.id)
   await expect(chip(page, "Patente", QA.a1.plate)).toBeVisible()
-  await expect(matrix.getByRole("columnheader", { name: rx(QA.m1.plate) })).toHaveCount(0)
+  await expect(matrix.getByRole("columnheader", { name: rx(QA.m1.code) })).toHaveCount(0)
   await expect(matrix.getByRole("columnheader", { name: rx(QA.a1.code) })).toHaveCount(2)
   // La tabla no se filtra a sí misma por el equipo: sigue completa y resalta su fila.
   await expect(row(equipmentTable(page), QA.a1.plate)).toHaveAttribute("data-selected", "true")
@@ -431,8 +434,9 @@ test("Preventivo: las barras de mes y de faena + mecánico filtran, se quitan co
 test("Correctivo: el gráfico combinado y las columnas por mes filtran la tabla y los conductores", async ({ page }) => {
   await page.goto(tabUrl("correctivo"))
   await ready(page)
-  const legendA = page.getByRole("button", { name: QA.a1.plate, exact: true })
-  const legendB = page.getByRole("button", { name: QA.b1.plate, exact: true })
+  // La leyenda nombra cada equipo por su código (no por la patente; UI-TRV-2).
+  const legendA = page.getByRole("button", { name: QA.a1.code, exact: true })
+  const legendB = page.getByRole("button", { name: QA.b1.code, exact: true })
   const drivers = barsOf(page, "Horas trabajadas por conductor")
   await expect(legendB).toBeVisible()
   await expect(row(workTable(page), QA.otA1)).toBeVisible()
@@ -445,8 +449,8 @@ test("Correctivo: el gráfico combinado y las columnas por mes filtran la tabla 
   await expect(chip(page, "Patente", QA.b1.plate)).toBeVisible()
   await expect(row(workTable(page), QA.otB1)).toBeVisible()
   await expect(row(workTable(page), QA.otA1)).toHaveCount(0)
-  await expect(barOf(drivers, QA.driverB.name)).toBeVisible()
-  await expect(barOf(drivers, QA.driverA.name)).toHaveCount(0)
+  await expect(rankLinkOf(drivers, QA.driverB.name)).toBeVisible()
+  await expect(rankLinkOf(drivers, QA.driverA.name)).toHaveCount(0)
   // El gráfico no se filtra a sí mismo: las dos barras siguen ahí.
   await expect(legendA).toBeVisible()
 
@@ -454,12 +458,12 @@ test("Correctivo: el gráfico combinado y las columnas por mes filtran la tabla 
   await legendB.click()
   await expect.poll(() => param(page, "x_equipo")).toBeNull()
   await expect(row(workTable(page), QA.otA1)).toBeVisible()
-  await expect(barOf(drivers, QA.driverA.name)).toBeVisible()
+  await expect(rankLinkOf(drivers, QA.driverA.name)).toBeVisible()
 
   await legendA.click()
   await expect.poll(() => param(page, "x_equipo")).toBe(QA.a1.id)
   await expect(row(workTable(page), QA.otB1)).toHaveCount(0)
-  await expect(barOf(drivers, QA.driverB.name)).toHaveCount(0)
+  await expect(rankLinkOf(drivers, QA.driverB.name)).toHaveCount(0)
   await legendA.click()
 
   // Las columnas por mes: noviembre sólo tiene la OT del camión A1 (12-11); octubre, la del B1 (20-10).
@@ -500,7 +504,7 @@ test("recargar con x_check, x_mes y x_conductor reconstruye el estado de cada pe
     const expectRebuilt = async () => {
       await expect(chip(page, "Conductor", QA.driverB.name)).toBeVisible()
       await expect(chip(page, "Mes", "octubre 2026")).toBeVisible()
-      await expect(barOf(barsOf(page, "Horas trabajadas por conductor"), QA.driverB.name)).toHaveAttribute("aria-pressed", "true")
+      await expect(rankLinkOf(barsOf(page, "Horas trabajadas por conductor"), QA.driverB.name)).toHaveAttribute("aria-current", "true")
       await expect(row(workTable(page), QA.otB1)).toBeVisible()
       await expect(row(workTable(page), QA.otA1)).toHaveCount(0)
     }
@@ -560,9 +564,10 @@ test("«Por horas» muestra de punta a punta lo de la máquina y nada de los cam
   await expect(row(workTable(page), QA.otM1)).toContainText(/4\.?510 h/)
   await expect(row(workTable(page), QA.otA1)).toHaveCount(0)
   await expect(row(workTable(page), QA.otB1)).toHaveCount(0)
-  await expect(barOf(barsOf(page, "Horas trabajadas por conductor"), QA.driverM.name)).toContainText(/6 h/)
-  await expect(barOf(barsOf(page, "Horas trabajadas por conductor"), QA.driverA.name)).toHaveCount(0)
-  await expect(page.getByRole("button", { name: QA.m1.plate, exact: true })).toBeVisible()
+  await expect(rankLinkOf(barsOf(page, "Horas trabajadas por conductor"), QA.driverM.name)).toBeVisible()
+  await expect(barsOf(page, "Horas trabajadas por conductor").getByText("6 h", { exact: true })).toBeVisible()
+  await expect(rankLinkOf(barsOf(page, "Horas trabajadas por conductor"), QA.driverA.name)).toHaveCount(0)
+  await expect(page.getByRole("button", { name: QA.m1.code, exact: true })).toBeVisible()
   await expect(page.getByRole("img", { name: /Barras: horas trabajadas; línea: número de registros/ })).toBeVisible()
 
   // Preventivo: las dos pautas de horas del histórico, su matriz y sus barras.
@@ -572,7 +577,8 @@ test("«Por horas» muestra de punta a punta lo de la máquina y nada de los cam
   await expect(row(equipmentTable(page), QA.m1.plate)).toContainText("600 H")
   await expect(row(equipmentTable(page), QA.a1.plate)).toHaveCount(0)
   const matrix = matrixOf(page)
-  await expect(matrix.getByRole("columnheader", { name: rx(QA.m1.plate) })).toHaveCount(2)
+  // El encabezado de cada pauta nombra al equipo por su código (UI-TRV-2).
+  await expect(matrix.getByRole("columnheader", { name: rx(QA.m1.code) })).toHaveCount(2)
   await expect(matrix.getByRole("img", { name: "QA_ Nivel hidráulico: Realizado" }).first()).toBeVisible()
   await expect(matrix.getByRole("img", { name: `${NOT_DONE_ITEM}: No realizado` }).first()).toBeVisible()
   await expect(matrix.getByRole("img", { name: /QA_ Revisión frenos/ })).toHaveCount(0)

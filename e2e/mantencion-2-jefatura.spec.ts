@@ -223,7 +223,7 @@ test("el panel abre con la franja «Hoy» y cada cifra lleva a su subconjunto", 
 test("el panel exporta las tablas de sus gráficos, una hoja por gráfico", async ({ page }) => {
   await login(page, JEFE)
   await page.goto("/mantencion/panel")
-  const { workbook, filename } = await download(page, "Exportar Excel: Panel de mantención, una hoja por gráfico y la hoja Trabajos")
+  const { workbook, filename } = await download(page, "Exportar Excel: Panel de mantención, resumen y una hoja por tabla, con la hoja Trabajos")
   expect(filename).toMatch(/^panel_de_mantencion_\d{4}-\d{2}-\d{2}\.xlsx$/)
   const names = workbook.worksheets.map((sheet) => sheet.name)
   expect(names.length).toBeGreaterThan(1)

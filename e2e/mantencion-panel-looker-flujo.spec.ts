@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { expectPageTitle, login } from "./helpers"
 import { CHECKS, NOT_DONE_ITEM, PERIOD, QA, cleanupLooker, leftovers, seedLooker } from "./mantencion-panel-looker-seed"
 import {
-  FLOW, accessIsOriginal, barOf, barsOf, chileDay, chipsOf, cleanupExtra, equipmentTable, extraLeftovers, filterBar, funnelOf, param, paramsOf,
-  planningTable, ready, row, seedExtra, tabUrl, watchProblems, withSql, workTable,
+  FLOW, accessIsOriginal, barsOf, chileDay, chipsOf, cleanupExtra, equipmentTable, extraLeftovers, filterBar, funnelOf, param, paramsOf,
+  planningTable, rankLinkOf, ready, row, seedExtra, tabUrl, watchProblems, withSql, workTable,
 } from "./mantencion-panel-looker-seed-extra"
 
 /**
@@ -123,21 +123,22 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
   /* ── 3. Un conductor: chip y tabla; el segundo clic lo quita ─────────────────────────────────────────────────────────────── */
   await test.step("3. filtrar por un conductor y quitarlo con un segundo clic", async () => {
     const drivers = barsOf(page, "Horas trabajadas por conductor")
-    const bar = barOf(drivers, QA.driverM.name)
+    // Un ranking que filtra: el rótulo de cada conductor es un enlace y el elegido lleva `aria-current` (UI-PAN-42).
+    const bar = rankLinkOf(drivers, QA.driverM.name)
     await bar.click()
     await expect.poll(() => param(page, "x_conductor")).toBe(QA.driverM.name)
     await expect(chip("Conductor")).toContainText(QA.driverM.name)
-    await expect(bar).toHaveAttribute("aria-pressed", "true")
+    await expect(bar).toHaveAttribute("aria-current", "true")
     await expect(row(workTable(page), QA.otM1)).toBeVisible()
     await expect(row(workTable(page), FLOW.workRef)).toHaveCount(0)
     await expect(page.getByText("1 trabajo", { exact: true })).toBeVisible()
     // El gráfico no se filtra a sí mismo: el otro conductor sigue a la vista, atenuado.
-    await expect(barOf(drivers, FLOW.driver)).toBeVisible()
+    await expect(rankLinkOf(drivers, FLOW.driver)).toBeVisible()
 
     await bar.click()
     await expect.poll(() => param(page, "x_conductor")).toBeNull()
     await expect(chip("Conductor")).toHaveCount(0)
-    await expect(bar).toHaveAttribute("aria-pressed", "false")
+    await expect(bar).not.toHaveAttribute("aria-current", /./)
     await expect(row(workTable(page), FLOW.workRef)).toBeVisible()
     await expect(page.getByText("2 trabajos", { exact: true })).toBeVisible()
   })
