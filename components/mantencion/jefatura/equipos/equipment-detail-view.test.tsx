@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { VehiclePurchaseRecord } from "@/lib/services/vehicle-purchase-history"
 import type { EquipmentDetailData } from "./equipment-detail-types"
@@ -323,5 +323,64 @@ describe("ficha del equipo: «Notas de pedido y repuestos usados»", () => {
     expect(screen.getByRole("heading", { name: "Notas de pedido y repuestos usados" })).toBeDefined()
     chooseMore("Editar plan de mantención")
     expect(screen.queryByRole("heading", { name: "Notas de pedido y repuestos usados" })).toBeNull()
+  })
+})
+
+describe("«Más acciones» mientras el menú todavía termina su salida", () => {
+  const realGetComputedStyle = window.getComputedStyle.bind(window)
+  afterEach(() => { vi.restoreAllMocks() })
+
+  /**
+   * jsdom no anima: Radix quitaría el menú en el mismo instante en que se cierra. Aquí su salida dura hasta que
+   * alguien la termina, como en el navegador (120–150 ms), y el menú sigue montado escuchando los clics fuera.
+   */
+  function slowMenuExit() {
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element: Element, pseudo?: string | null) => {
+      const style = realGetComputedStyle(element, pseudo)
+      if (element.getAttribute("role") !== "menu") return style
+      Object.defineProperty(style, "animationName", {
+        configurable: true,
+        get: () => (element.getAttribute("data-state") === "closed" ? "menu-out" : "menu-in"),
+      })
+      return style
+    })
+  }
+
+  const edit = {
+    schedules: [{ id: "s1", name: "Camiones y tractos", unit: "km" as const, intervalCount: 5 }],
+    initial: { scheduleId: "s1", initialReading: "90.000", initialReadingDate: "2026-09-01", retired: false, retiredReason: "" },
+  }
+  const trigger = () => screen.getByRole("button", { name: /^Más acciones/ })
+  const menuState = () => document.querySelector('[role="menu"]')?.getAttribute("data-state")
+
+  it("el clic en «Más acciones» durante la salida abre el menú y lo deja abierto", async () => {
+    slowMenuExit()
+    render(<EquipmentDetailView data={data()} edit={edit} canSeeSchedules={false} canExport justCreated={false} header={HEADER} />)
+    openMore()
+    // Radix empieza a escuchar los clics fuera del menú en el siguiente turno, como en el uso real.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Editar plan de mantención" }))
+    expect(screen.getByRole("form", { name: "Editar plan de mantención" })).toBeDefined()
+    // Precondición: el menú sigue en el DOM, cerrándose.
+    expect(menuState()).toBe("closed")
+
+    openMore()
+    expect(trigger().getAttribute("aria-expanded")).toBe("true")
+    expect(menuState()).toBe("open")
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(trigger().getAttribute("aria-expanded")).toBe("true")
+    expect(menuState()).toBe("open")
+  })
+
+  it("«Cancelar» del plan devuelve el foco a «Más acciones» (UI-FIC-5)", async () => {
+    // `focusVisibleMoreActions` sólo toma los disparadores con cajas en pantalla; jsdom no calcula ninguna.
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList)
+    render(<EquipmentDetailView data={data()} edit={edit} canSeeSchedules={false} canExport justCreated={false} header={HEADER} />)
+    chooseMore("Editar plan de mantención")
+    // El foco está en «Cancelar» cuando se cancela: al desmontarse, sólo el retorno de `closePlan` lo lleva al disparador.
+    const cancel = within(screen.getByRole("form", { name: "Editar plan de mantención" })).getByRole("button", { name: "Cancelar" })
+    cancel.focus()
+    fireEvent.click(cancel)
+    await waitFor(() => expect(document.activeElement).toBe(trigger()))
   })
 })

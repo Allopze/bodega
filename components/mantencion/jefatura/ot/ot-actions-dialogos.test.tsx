@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OtTransition } from "@/lib/mantencion/work-order-states"
-import { props, chooseFromMenu, HOURS_READINGS, type Props, openMenu } from "./__tests__/ot-actions-support"
+import { props, chooseFromMenu, HOURS_READINGS, type Props, openMenu, menuState, slowMenuExit } from "./__tests__/ot-actions-support"
 
 // jsdom no implementa `scrollIntoView`, que Radix Select llama al abrir la lista.
 Element.prototype.scrollIntoView = function scrollIntoView() {}
@@ -271,6 +271,29 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
     await waitFor(() => expect(actions.unassignWorkOrderAction).toHaveBeenCalledWith({ workOrderId: "ot-1", expectedVersion: 4 }))
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("«Más acciones» se vuelve a abrir mientras el menú termina su salida tras desasignar", async () => {
+    const spy = slowMenuExit()
+    try {
+      actions.unassignWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "solicitada" } })
+      render(<OtActions {...props({ status: "asignada", allowedTransitions: ["unassign"] as OtTransition[] })} />)
+      openMenu()
+      // Radix empieza a escuchar los clics fuera del menú en el siguiente turno, como en el uso real.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      fireEvent.click(screen.getByRole("menuitem", { name: "Desasignar" }))
+      await waitFor(() => expect(actions.unassignWorkOrderAction).toHaveBeenCalled())
+      // Mientras la acción está en curso el disparador queda deshabilitado (`loading`); al terminar vuelve a estar disponible.
+      await waitFor(() => expect(screen.getByRole("button", { name: /^Más acciones/ }).hasAttribute("disabled")).toBe(false))
+      expect(menuState()).toBe("closed")
+
+      const trigger = screen.getByRole("button", { name: /^Más acciones/ })
+      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
+      expect(trigger.getAttribute("aria-expanded")).toBe("true")
+      expect(menuState()).toBe("open")
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it("marcar ítems: sólo envía lo que cambió y agrega ítems de taller", async () => {

@@ -147,6 +147,7 @@ export function OtActions(props: OtActionsProps) {
   // Desasignar no tiene diálogo: su error va en un toast (UI-OT-21), no también en la barra.
   const unassignOp = useOperation({ feedback: "toast" })
   const voidOp = useOperation()
+  const moreRef = React.useRef<HTMLButtonElement>(null)
   const allowed = new Set(props.allowedTransitions)
   const base: OtBase = { workOrderId: props.workOrderId, expectedVersion: props.version }
   const dialogProps = { open: true, onOpenChange: (open: boolean) => { if (!open) setDialog(null) }, base, folio: props.folio }
@@ -234,12 +235,19 @@ export function OtActions(props: OtActionsProps) {
       {hasMenu && (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" loading={unassignOp.pending}>
+            <Button ref={moreRef} variant="ghost" size="sm" loading={unassignOp.pending}>
               Más acciones
               <CaretDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          {/* Mientras el menú termina su salida sigue montado y escucha los clics fuera: un clic en «Más acciones» lo
+              abriría y, en el mismo gesto, ese cierre lo cerraba de nuevo. Lo decide el disparador (mismo arreglo que la ficha). */}
+          <DropdownMenuContent
+            align="end"
+            onPointerDownOutside={(event) => {
+              if (event.target instanceof Node && moreRef.current?.contains(event.target)) event.preventDefault()
+            }}
+          >
             {canAssignFromMenu && (
               <DropdownMenuItem onSelect={() => setDialog("assign")}>{props.assignedToUserId ? "Reasignar" : "Asignar"}</DropdownMenuItem>
             )}

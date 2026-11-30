@@ -1,4 +1,5 @@
 import { fireEvent, screen } from "@testing-library/react"
+import { vi } from "vitest"
 import type { OtActions } from "../ot-actions"
 import { otDetail } from "./ot-fixtures"
 
@@ -56,5 +57,25 @@ function chooseFromMenu(name: string) {
 /** «Descargar PDF» es un botón que pide el archivo (`PdfDownloadButton`, UI-IMP-1), a la vista. */
 const pdfLink = () => screen.queryByRole("button", { name: "Descargar PDF" })
 
-export { props, visibleButtons, openMenu, pdfLink, chooseFromMenu, HOURS_READINGS }
+/**
+ * jsdom no anima: Radix quitaría el menú en el mismo instante en que se cierra. Esta simulación deja su salida pendiente
+ * (como los 120–150 ms del navegador) y mantiene el menú montado escuchando los clics fuera.
+ */
+function slowMenuExit() {
+  const realGetComputedStyle = window.getComputedStyle.bind(window)
+  return vi.spyOn(window, "getComputedStyle").mockImplementation((element: Element, pseudo?: string | null) => {
+    const style = realGetComputedStyle(element, pseudo)
+    if (element.getAttribute("role") !== "menu") return style
+    Object.defineProperty(style, "animationName", {
+      configurable: true,
+      get: () => (element.getAttribute("data-state") === "closed" ? "menu-out" : "menu-in"),
+    })
+    return style
+  })
+}
+
+/** El `data-state` del menú que está en el DOM (abierto, o cerrándose); `undefined` si ya no existe. */
+const menuState = () => document.querySelector('[role="menu"]')?.getAttribute("data-state")
+
+export { props, visibleButtons, openMenu, pdfLink, chooseFromMenu, HOURS_READINGS, slowMenuExit, menuState }
 export type { Props }

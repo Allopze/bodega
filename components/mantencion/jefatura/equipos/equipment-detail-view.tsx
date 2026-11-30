@@ -65,17 +65,25 @@ function EquipmentMoreActions({ vehicleId, canExport, onEditPlan, vehicleEditabl
   const exporter = useXlsxExport(exportEquipmentHistoryAction, vehicleId)
   const vehicle = useVehicleEditor(vehicleId)
   const owner = useVehicleOwnershipEditor(vehicleId)
+  const triggerRef = React.useRef<HTMLButtonElement>(null)
   if (!canExport && !onEditPlan && !vehicleEditable) return null
   return (
     <>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" loading={exporter.loading} data-mant-acciones="">
+          <Button ref={triggerRef} variant="ghost" size="sm" loading={exporter.loading} data-mant-acciones="">
             Más acciones
             <CaretDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          // Mientras el menú termina su salida (120–150 ms) sigue montado y escucha los clics fuera. Un clic en
+          // «Más acciones» lo abriría y, en el mismo gesto, ese cierre lo cerraba de nuevo. Lo decide el disparador.
+          onPointerDownOutside={(event) => {
+            if (event.target instanceof Node && triggerRef.current?.contains(event.target)) event.preventDefault()
+          }}
+        >
           {onEditPlan && (
             <DropdownMenuItem onSelect={onEditPlan}>
               <PencilSimple size={14} aria-hidden className="mr-2" />

@@ -10,6 +10,7 @@ import { plural } from "@/lib/mantencion/format"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { toast } from "@/lib/toast"
 import type { ActionState } from "@/lib/validation/operations"
+import { isValidReason, reasonRequiredMessage } from "@/lib/validation/reason-thresholds"
 import { EquipmentPlanFields, type EquipmentPlanValues } from "./equipment-plan-fields"
 import { EquipmentStatusFields } from "./equipment-status-fields"
 import type { EquipmentFormCatalogs } from "./equipment-form-types"
@@ -83,7 +84,20 @@ export function EquipmentPlanForm({
   const bajaNueva = values.retired && !initial.retired
   const changedCount = (Object.keys(initial) as Array<keyof EquipmentPlanFormValues>).filter((key) => values[key] !== initial[key]).length
 
+  // El motivo de una baja nueva es obligatorio, y el servidor lo exige igual. Sin motivo válido no se abre la
+  // confirmación: el error va en el campo y el foco llega allí (UI-FIC-1). Se quita solo cuando el motivo ya vale.
+  const [reasonAttempted, setReasonAttempted] = React.useState(false)
+  const reasonError = reasonAttempted && bajaNueva && !isValidReason(values.retiredReason)
+    ? reasonRequiredMessage("el motivo de la baja")
+    : undefined
+
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    if (bajaNueva && !isValidReason(values.retiredReason)) {
+      event.preventDefault()
+      setReasonAttempted(true)
+      formRef.current?.querySelector<HTMLTextAreaElement>('textarea[name="retiredReason"]')?.focus()
+      return
+    }
     if (bajaNueva && !confirmedRef.current) {
       event.preventDefault()
       setConfirming("baja")
@@ -114,7 +128,7 @@ export function EquipmentPlanForm({
         <div className="grid gap-4 md:grid-cols-2">
           <EquipmentPlanFields unit={unit} schedules={schedules} values={values} readingLocked={readingLocked} error={error} onChange={patch} />
         </div>
-        <EquipmentStatusFields retired={values.retired} reason={values.retiredReason} error={error("retiredReason")} onChange={patch} />
+        <EquipmentStatusFields retired={values.retired} reason={values.retiredReason} error={reasonError ?? error("retiredReason")} onChange={patch} />
         {extra?.({ error, scheduleId: values.scheduleId })}
         <div className="mt-6 flex flex-wrap gap-2">
           <SubmitButton label="Guardar cambios" loadingLabel="Guardando…" />
