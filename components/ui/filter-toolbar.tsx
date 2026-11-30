@@ -14,6 +14,12 @@ export interface ActiveFilterChip {
   label: string
   value: string
   displayValue: string
+  /**
+   * El valor ya se lee en un control visible de la barra («Faena: Biodiversa»): el chip no se repite en
+   * «Filtros activos», pero sigue contando como filtro activo (activa «Borrar filtros»). Los filtros que sólo
+   * viven en «Más filtros» o que no tienen control (un clic en un gráfico) van sin esta marca.
+   */
+  inBar?: boolean
 }
 
 export interface FilterToolbarProps {
@@ -50,6 +56,8 @@ export function FilterToolbar({
   const [sheetOpen, setSheetOpen] = React.useState(false)
 
   const isFiltered = hasActiveFilters || activeChips.length > 0 || activeCount > 0
+  // Sólo los que no se ven en un control de la barra: repetirlos en chips duplicaba cada valor (Panel, 2026-11-30).
+  const hiddenChips = activeChips.filter((chip) => !chip.inBar)
 
   return (
     <div className={cn("flex flex-col gap-2.5 mb-4", className)}>
@@ -138,10 +146,10 @@ export function FilterToolbar({
       </div>
 
       {/* Removable chips */}
-      {activeChips.length > 0 && (
+      {hiddenChips.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-[var(--color-text-subtle)] font-medium">Filtros activos:</span>
-          {activeChips.map((chip) => (
+          {hiddenChips.map((chip) => (
             <span
               key={`${chip.key}-${chip.value}`}
               className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-0.5 text-xs text-[var(--color-text)]"
