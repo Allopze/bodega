@@ -168,6 +168,9 @@ export function BarRankingChart({
                   href={row.href}
                   onClick={go(row.href)}
                   aria-current={selected ? "true" : undefined}
+                  // El nombre del enlace lleva la cifra: sin esto el lector de pantalla oye sólo el rótulo y el
+                  // valor queda suelto en el SVG (revisión E2E 2026-11-30, ranking de conductores).
+                  aria-label={`${row.label}: ${format(row.value)}`}
                   className="cursor-pointer hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
                 >
                   <title>{row.label}</title>
