@@ -15,8 +15,10 @@
  * Mismo patrón de escaneo estático que `tabs-primitive-contract.test.ts`: sin
  * navegador y en cada `npm test`, no depende de repetir una auditoría manual.
  *
- * No cubre los asistentes por pasos porque no se detectan por importaciones;
- * para esos la regla está escrita en DESIGN.md («Modales multivista»).
+ * Los asistentes por pasos (UI-TRV-13c) no se detectan por importaciones: se
+ * detectan por su bifurcación. Un modal que compara el paso activo con dos o más
+ * valores distintos (`step === "lectura"`, `draft.step === 2`) es un asistente
+ * y pasa `stableHeight`, igual que una vista con pestañas.
  */
 import { describe, it, expect } from "vitest"
 import { readdirSync, readFileSync } from "node:fs"
@@ -68,7 +70,40 @@ function importsFrom(source: string, modulePattern: RegExp): Set<string> {
   return names
 }
 
+/** Una comparación del paso activo con un literal: `step === "lectura"`, `draft.step === 2`, `currentStep === 1`. */
+const STEP_BRANCH = /\b(?:\w+\.)*\w*[Ss]tep\w*\s*===\s*("[^"]*"|\d+)/g
+
+/** Un asistente por pasos: un modal (`SheetContent`/`DialogContent`) que bifurca su contenido por el paso activo. */
+function esAsistentePorPasos(source: string): boolean {
+  const modal = importsFrom(source, MODAL_MODULES)
+  const usaModal = modal.has("SheetContent") || modal.has("DialogContent")
+  const pasos = new Set([...source.matchAll(STEP_BRANCH)].map((match) => match[1]))
+  return usaModal && pasos.size >= 2
+}
+
 const files = scannedFiles()
+const asistentes = files.filter((relPath) => esAsistentePorPasos(readFileSync(path.join(ROOT, relPath), "utf8")))
+
+describe("modales por pasos — alto estable", () => {
+  it("el detector encuentra los asistentes y distingue un modal de una sola vista", () => {
+    expect(asistentes).toContain("components/mantencion/jefatura/ot/record/ot-record-sheet.tsx")
+    expect(asistentes.length).toBeGreaterThanOrEqual(4)
+
+    const modal = `import { SheetContent } from "@/components/ui/sheet"\n`
+    expect(esAsistentePorPasos(modal + `const a = step === "uno" ? 1 : 0; const b = step === "dos"`)).toBe(true)
+    expect(esAsistentePorPasos(modal + `const a = step === "uno"`)).toBe(false)
+    expect(esAsistentePorPasos(`const a = step === "uno"; const b = step === "dos"`)).toBe(false)
+  })
+
+  it.each(asistentes)("%s: un asistente por pasos pasa stableHeight", (relPath) => {
+    const source = readFileSync(path.join(ROOT, relPath), "utf8")
+    expect(
+      source.includes("stableHeight"),
+      `${relPath} es un asistente por pasos sin \`stableHeight\`: la caja cambia de alto al cambiar de paso. ` +
+        "Pásalo a SheetContent/DialogContent; no lo arregles con un `h-`/`max-h-` local. Ver DESIGN.md § Modales multivista.",
+    ).toBe(true)
+  })
+})
 
 describe("modales multivista — alto estable", () => {
   it("encuentra archivos que escanear (el glob no quedó vacío)", () => {

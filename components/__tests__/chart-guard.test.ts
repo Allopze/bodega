@@ -39,6 +39,9 @@
  *    tabla o un `RankedList`. Los demás gráficos densos (varias categorías, varios
  *    paneles) están en `DENSAS` y el test exige que sigan usándolo.
  *
+ * Las barras CSS del Panel de Mantención (sin recharts) tienen su guarda en
+ * `chart-guard-mantencion.test.ts`, con los mismos primitivos (`chart-guard-helpers.ts`).
+ *
  * ── Por qué estas reglas no tienen falsos positivos ────────────────────────
  *
  * Igual criterio que `scripts/migration-sql-checks.mjs`: una regla entra sólo si
@@ -66,11 +69,14 @@
  * de la lista (el test avisa de las entradas muertas).
  */
 import { describe, it, expect } from "vitest"
-import { readdirSync, readFileSync, existsSync } from "node:fs"
+import { existsSync } from "node:fs"
 import path from "node:path"
 import ts from "typescript"
+import {
+  attributeNames, colorLiterals, lineOf, listFiles, opening, parse, read, ROOT, walk, where,
+  type Hit, type Opening,
+} from "./chart-guard-helpers"
 
-const ROOT = process.cwd()
 const SCANNED_ROOTS = ["app", "components"]
 
 /** Se mira además del inventario por importación (ver regla 1). */
@@ -125,35 +131,9 @@ const DENSAS: Record<string, string> = {
 
 // ─── Análisis del árbol ───────────────────────────────────────────────────
 
-type Hit = { line: number; text: string }
-
-function parse(relPath: string, source: string): ts.SourceFile {
-  return ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
-}
-
-function lineOf(sf: ts.SourceFile, node: ts.Node): number {
-  return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1
-}
-
-type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement
-
-function opening(node: ts.Node): Opening | null {
-  if (ts.isJsxElement(node)) return node.openingElement
-  if (ts.isJsxSelfClosingElement(node)) return node
-  return null
-}
-
 /** `foo` o `Ns.Foo` → texto del tag. */
 function tagText(el: Opening, sf: ts.SourceFile): string {
   return el.tagName.getText(sf)
-}
-
-function attributeNames(el: Opening): Set<string> {
-  const names = new Set<string>()
-  for (const prop of el.attributes.properties) {
-    if (ts.isJsxAttribute(prop)) names.add(prop.name.getText())
-  }
-  return names
 }
 
 /** Nombre local → nombre importado, y los espacios de nombres, de los `import … from "recharts"` de valor. */
@@ -185,34 +165,6 @@ function rechartsName(el: Opening, imports: ReturnType<typeof rechartsImports>):
     return tag.name.text
   }
   return null
-}
-
-function walk(node: ts.Node, visit: (node: ts.Node) => void) {
-  visit(node)
-  ts.forEachChild(node, (child) => walk(child, visit))
-}
-
-const COLOR_PATTERNS: RegExp[] = [
-  // Hex de 3, 4, 6 u 8 dígitos: ni `&#8212;` (entidad) ni `#fade-in` (ancla o clase) lo son.
-  /(?<![\w&])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/i,
-  // Notación funcional de color. `color-mix(in oklab, …)` no coincide: aquí no hay paréntesis tras `oklab`.
-  /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i,
-]
-
-/** Literales de color en cadenas del archivo (comillas y plantillas; nunca comentarios). */
-function colorLiterals(relPath: string, source: string): Hit[] {
-  const sf = parse(relPath, source)
-  const hits: Hit[] = []
-  walk(sf, (node) => {
-    if (
-      ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ||
-      ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)
-    ) {
-      const text = node.text
-      if (COLOR_PATTERNS.some((pattern) => pattern.test(text))) hits.push({ line: lineOf(sf, node), text: text.slice(0, 60) })
-    }
-  })
-  return hits
 }
 
 /** Nombres locales que el archivo **importa** (de cualquier módulo): un componente declarado aquí no cuenta. */
@@ -311,18 +263,7 @@ function importsRecharts(source: string, relPath: string): boolean {
   return names.size > 0 || namespaces.size > 0
 }
 
-function listFiles(): string[] {
-  return SCANNED_ROOTS.flatMap((root) =>
-    readdirSync(path.join(ROOT, root), { recursive: true, encoding: "utf8" })
-      .map((entry) => `${root}/${entry.split(path.sep).join("/")}`)
-      .filter((rel) => rel.endsWith(".tsx") && !rel.endsWith(".test.tsx") && !rel.includes("/node_modules/")),
-  ).sort()
-}
-
-const read = (relPath: string) => readFileSync(path.join(ROOT, relPath), "utf8")
-const where = (relPath: string, hits: Hit[]) => hits.map((hit) => `  ${relPath}:${hit.line}  ${hit.text}`).join("\n")
-
-const allFiles = listFiles()
+const allFiles = listFiles(SCANNED_ROOTS)
 const chartFiles = allFiles.filter((rel) => importsRecharts(read(rel), rel))
 const colorFiles = [...new Set([...chartFiles, ...allFiles.filter((rel) => rel.startsWith(INVENTORY_DIR)), ...COLOR_EXTRA_FILES])].sort()
 

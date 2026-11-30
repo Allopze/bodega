@@ -84,6 +84,47 @@ export const ROUTE_URL_OVERRIDES: Record<string, string> = {
   "/flota/[id]/flota": "/flota/fuel-veh-e2e/flota",
   "/flota/[id]/mantencion": "/flota/fuel-veh-e2e/mantencion",
   "/flota/[id]/combustible": "/flota/fuel-veh-e2e/combustible",
+  // Un repuesto del catálogo sembrado, con id fijo (`REPUESTOS_CATALOGO_E2E.vehiclePart` en
+  // `e2e/fixtures/repuestos-catalogo-setup.ts`). La prueba lo compara con ese fixture.
+  "/mantencion/repuestos/[id]": "/mantencion/repuestos/rpt-e2e-filtro",
+}
+
+/**
+ * UI-TRV-13e: las seis fichas dinámicas de Mantención y cómo se auditan.
+ *
+ * - `auditada`: la URL concreta sale de un fixture con id fijo y entra en `ROUTE_URL_OVERRIDES`.
+ * - `parcial`: hay URL fija, pero no muestra la ficha con datos de Mantención (ver `motivo`).
+ * - `pendiente`: el sembrado E2E no deja ningún id fijo; se queda como deuda visible
+ *   (`dynamicRoutesWithoutFixture`). Si alguien le da URL, pasa a `auditada`: la prueba lo exige.
+ *
+ * No se inventa ningún fixture aquí: el sembrado vive en `e2e/setup-db.ts` y en
+ * `e2e/fixtures/mantencion-setup.ts`, fuera de este módulo.
+ */
+export const FICHAS_MANTENCION: Record<string, { estado: "auditada" | "parcial" | "pendiente"; motivo: string }> = {
+  "/mantencion/ot/[id]": {
+    estado: "pendiente",
+    motivo: "Las OT de las specs nacen con UUID al azar; el sembrado global no deja ninguna.",
+  },
+  "/mantencion/notas-pedido/[id]": {
+    estado: "pendiente",
+    motivo: "Las notas de las specs nacen con randomUUID() en sus helpers; el sembrado global no deja ninguna.",
+  },
+  "/mantencion/registros/[id]": {
+    estado: "pendiente",
+    motivo: "Los registros de las specs se toman de la propia página o nacen con randomUUID(); no hay id fijo.",
+  },
+  "/flota/[id]/mantencion": {
+    estado: "parcial",
+    motivo: "Es la pestaña Mantención de la ficha del vehículo, que `/mantencion/equipos/[id]` redirige. El vehículo fijo (`fuel-veh-e2e`) no tiene perfil de Mantención: audita el estado «no está en el plan de mantención», no la hoja de vida.",
+  },
+  "/mantencion/pautas/[id]": {
+    estado: "pendiente",
+    motivo: "La pauta del sembrado recibe un id al azar (`nanoid`); `p-camiones` es la clave del JSON, no el id de la fila.",
+  },
+  "/mantencion/repuestos/[id]": {
+    estado: "auditada",
+    motivo: "Producto del catálogo sembrado con id fijo (`seedRepuestosCatalogoE2E`).",
+  },
 }
 
 /**
