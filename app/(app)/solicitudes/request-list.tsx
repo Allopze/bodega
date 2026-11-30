@@ -16,15 +16,13 @@ import { TableRow, TableCell, TableCellNum } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { formatDate } from "@/lib/utils"
-import { toast } from "@/lib/toast"
 import { PriorityBadge } from "@/components/ui/priority-badge"
 import { URGENCY_OPTIONS } from "@/lib/urgency-labels"
-import { useActionState, useTransition } from "react"
+import { useOperation } from "@/lib/hooks/use-operation"
 import { deleteRequestAction } from "./actions"
-import { DELETABLE_REQUEST_STATUSES, isOwnerDeletable } from "@/lib/services/requests-delete.constants"
+import { LIST_DELETABLE_REQUEST_STATUSES, deleteRequestConfirmText } from "@/lib/services/requests-delete.constants"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { REQUEST_TYPE_LABELS, REQUEST_TYPE_VARIANTS } from "@/lib/request-types"
-import type { ActionState } from "@/lib/validation/operations"
 
 export type RequestRow = {
   id:            string
@@ -75,21 +73,16 @@ function RequestStage({ r }: { r: RequestRow }) {
   )
 }
 
-function DeleteRequestButton({ requestId, code }: { requestId: string; code: string }) {
-  const [state, action] = useActionState<ActionState, FormData>(deleteRequestAction, INITIAL_STATE)
-  const [pending, startTransition] = useTransition()
+function DeleteRequestButton({ requestId, code, status }: { requestId: string; code: string; status: string }) {
+  // useOperation y no useActionState: al borrar, la lista se refresca y esta
+  // fila se desmonta antes de que un efecto alcance a mostrar el aviso.
+  const { pending, run } = useOperation({ feedback: "toast" })
   const [open, setOpen] = React.useState(false)
-
-  React.useEffect(() => {
-    if (!state.message) return
-    if (state.ok) toast.success(state.message)
-    else toast.error(state.message)
-  }, [state])
 
   function handleConfirm() {
     const fd = new FormData()
     fd.set("requestId", requestId)
-    startTransition(() => action(fd))
+    run(() => deleteRequestAction(INITIAL_STATE, fd))
     setOpen(false)
   }
 
@@ -111,7 +104,7 @@ function DeleteRequestButton({ requestId, code }: { requestId: string; code: str
         open={open}
         onOpenChange={setOpen}
         title="¿Eliminar solicitud?"
-        description={`La solicitud ${code} será eliminada permanentemente junto con todos sus ítems y archivos adjuntos. Esta acción no se puede deshacer.`}
+        description={deleteRequestConfirmText(code, status)}
         confirmLabel="Eliminar"
         variant="destructive"
         loading={pending}
@@ -199,8 +192,8 @@ export function RequestList({
           // eliminar sin caer en el mismo error de interactivo-anidado que ya
           // se corrigió una vez en este repo.
           const canDelete = canDeleteAny
-            ? (DELETABLE_REQUEST_STATUSES as readonly string[]).includes(r.status)
-            : (r.requesterId === currentUserId && isOwnerDeletable(r.status))
+            ? (LIST_DELETABLE_REQUEST_STATUSES as readonly string[]).includes(r.status)
+            : (r.requesterId === currentUserId && (LIST_DELETABLE_REQUEST_STATUSES as readonly string[]).includes(r.status))
           return (
             <article
               role="link"
@@ -227,7 +220,7 @@ export function RequestList({
                   {BADGE_STATUSES.has(r.status) && <StateBadge state={r.status} entity="request" size="sm" />}
                   {canDelete && (
                     <div onClick={(e) => e.stopPropagation()}>
-                      <DeleteRequestButton requestId={r.id} code={r.code} />
+                      <DeleteRequestButton requestId={r.id} code={r.code} status={r.status} />
                     </div>
                   )}
                 </div>
@@ -265,8 +258,8 @@ export function RequestList({
           // B-1: con permiso privilegiado se pueden eliminar todos los estados borrables;
           // el dueño sin permiso, solo los que no están en el pipeline de aprobación.
           const canDelete = canDeleteAny
-            ? (DELETABLE_REQUEST_STATUSES as readonly string[]).includes(r.status)
-            : (r.requesterId === currentUserId && isOwnerDeletable(r.status))
+            ? (LIST_DELETABLE_REQUEST_STATUSES as readonly string[]).includes(r.status)
+            : (r.requesterId === currentUserId && (LIST_DELETABLE_REQUEST_STATUSES as readonly string[]).includes(r.status))
           return (
             <TableRow
               key={r.id}
@@ -313,7 +306,7 @@ export function RequestList({
               </TableCell>
               <TableCell onClick={(e) => e.stopPropagation()}>
                 {canDelete && (
-                  <DeleteRequestButton requestId={r.id} code={r.code} />
+                  <DeleteRequestButton requestId={r.id} code={r.code} status={r.status} />
                 )}
               </TableCell>
             </TableRow>

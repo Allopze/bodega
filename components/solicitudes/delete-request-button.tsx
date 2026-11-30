@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { toast } from "@/lib/toast"
 import { deleteRequestAction } from "@/app/(app)/solicitudes/actions"
-import { DELETABLE_REQUEST_STATUSES } from "@/lib/services/requests-delete.constants"
+import { DELETABLE_REQUEST_STATUSES, deleteRequestConfirmText } from "@/lib/services/requests-delete.constants"
 import { INITIAL_STATE } from "@/lib/form-state"
 import type { ActionState } from "@/lib/validation/operations"
 
@@ -76,7 +76,7 @@ const DeleteRequestButtonInner = React.memo(function DeleteRequestButtonInner({
         open={open}
         onOpenChange={setOpen}
         title="¿Eliminar solicitud?"
-        description={`La solicitud ${requestCode} será eliminada permanentemente junto con todos sus ítems y archivos adjuntos. Esta acción no se puede deshacer.`}
+        description={deleteRequestConfirmText(requestCode, requestStatus)}
         confirmLabel="Eliminar"
         variant="destructive"
         loading={pending}

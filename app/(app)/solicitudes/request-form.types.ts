@@ -96,6 +96,8 @@ export interface EditRequest {
   status:      string
   notes:       string | null
   items:       EditItem[]
+  /** Calculado en el servidor: dueño o `requests:delete`, y estado borrable. */
+  canDelete?:  boolean
 }
 
 export interface EditItem {

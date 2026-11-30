@@ -250,6 +250,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/notification-service.test.ts",
   "lib/__tests__/operational-assignments.test.ts",
   "lib/__tests__/pending-purchase-queue.test.ts",
+  // Borrado de solicitudes aprobadas con OC en borrador (SOL-0073, 2026-11-30).
+  "lib/__tests__/requests-delete-approved-pglite.test.ts",
   "lib/__tests__/pdtp-coverage-r2.test.ts",
   "lib/__tests__/pdtp-compliance-zero.test.ts",
   // I12 (T7b): cifras doradas y presupuesto de consultas del cumplimiento PDTP.

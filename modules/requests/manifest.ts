@@ -13,7 +13,7 @@ export const requestsModule = {
     "requests:create":    { id: "p-req-create", description: "Crear solicitudes" },
     "requests:view_own":  { id: "p-req-own",    description: "Ver solicitudes propias" },
     "requests:view_all":  { id: "p-req-all",    description: "Ver todas las solicitudes" },
-    "requests:delete":    { id: "p-req-delete", description: "Eliminar solicitudes no aprobadas" },
+    "requests:delete":    { id: "p-req-delete", description: "Eliminar solicitudes sin compra emitida" },
   },
   nav: [
     {

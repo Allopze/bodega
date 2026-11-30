@@ -1,5 +1,6 @@
 "use server"
 
+import { redirect } from "next/navigation"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { purchaseRequests } from "@/db/schema"
@@ -8,6 +9,7 @@ import { deleteRequest } from "@/lib/services/requests-delete"
 import { isOwnerDeletable, isRequestDeletable } from "@/lib/services/requests-delete.constants"
 import { type ActionState } from "@/lib/validation/operations"
 import { logger } from "@/lib/logger"
+import { safeActionMessage } from "@/lib/action-error"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
 
 const REVALIDATE = "/solicitudes"
@@ -34,7 +36,7 @@ export async function deleteRequestAction(_prev: ActionState, formData: FormData
     return { ok: false, message: "Solo puedes eliminar tus propias solicitudes" }
   }
   if (!isRequestDeletable(request.status)) {
-    return { ok: false, message: "Sólo se pueden eliminar borradores sin decisiones de aprobación" }
+    return { ok: false, message: "No se puede eliminar una solicitud rechazada, cancelada o cerrada" }
   }
   if (!canDeleteAny && !isOwnerDeletable(request.status)) {
     return { ok: false, message: "No puedes eliminar esta solicitud" }
@@ -43,13 +45,23 @@ export async function deleteRequestAction(_prev: ActionState, formData: FormData
     return { ok: false, message: "No tienes acceso a la faena de esta solicitud" }
   }
 
+  let deletedOrderCodes: string[]
   try {
-    await deleteRequest(requestId, session.user.id, { userEmail: session.user.email ?? undefined })
+    ({ deletedOrderCodes } = await deleteRequest(requestId, session.user.id, { userEmail: session.user.email ?? undefined }))
   } catch (e) {
     logger.error("[deleteRequestAction]", e)
-    return { ok: false, message: "Error al eliminar la solicitud" }
+    return { ok: false, message: safeActionMessage(e, "Error al eliminar la solicitud") }
   }
 
-  revalidateOperationalViews([REVALIDATE])
-  return { ok: true, message: "Solicitud eliminada correctamente" }
+  revalidateOperationalViews([REVALIDATE, "/compras", "/aprobaciones"])
+  // Desde la ficha: la revalidación re-renderiza al instante la ruta actual, que
+  // ya no existe (404) antes de que el cliente alcance a navegar. Igual que
+  // «Cancelar», se vuelve a la lista desde el servidor.
+  if (formData.get("redirectTo") === REVALIDATE) redirect(REVALIDATE)
+  return {
+    ok: true,
+    message: deletedOrderCodes.length > 0
+      ? `Solicitud ${request.code} eliminada junto con ${deletedOrderCodes.join(", ")} (en borrador)`
+      : `Solicitud ${request.code} eliminada`,
+  }
 }

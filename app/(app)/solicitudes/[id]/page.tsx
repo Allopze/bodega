@@ -14,6 +14,8 @@ import { PRODUCT_UNIT_CODES } from "@/lib/products/units"
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm"
 import { can, canAccessWorksite, requireAuth } from "@/lib/auth/can"
 import { canViewRequestDetail } from "./access"
+import { isDeleteBlockingItemStatus, isRequestDeletable } from "@/lib/services/requests-delete.constants"
+import { requestHasIssuedOrder } from "@/lib/services/requests-delete"
 import { QUOTATION_TYPES } from "@/lib/request-types"
 import { getOperationalSettings, getPdfMaxSizeMb } from "@/lib/services/system-settings"
 import { listVehicleOptionsForRequests } from "@/lib/services/request-vehicle-options"
@@ -80,6 +82,13 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
   // merece prueba propia (REQ-001).
   const isOwner = request.requesterId === session.user.id
   if (!canViewRequestDetail(session, request)) notFound()
+
+  // El botón sólo aparece si el servicio lo va a aceptar: sin ítems comprados
+  // o entregados y sin OC emitida (una OC en borrador se elimina con ella).
+  const canDelete = (isOwner || can(session, "requests:delete"))
+    && isRequestDeletable(request.status)
+    && !request.items.some((item) => isDeleteBlockingItemStatus(item.status))
+    && !(request.status !== "draft" && await requestHasIssuedOrder(request.id))
 
   // ── Quotation panel data (repuestos/servicios) ─────────────────────────────
   const isEditable = request.status === "draft"
@@ -491,6 +500,7 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
     requiredDate: request.requiredDate ?? request.items.find((item) => item.requiredDate)?.requiredDate ?? null,
     status:       request.status,
     notes:        request.notes,
+    canDelete,
     items: request.items.map((item) => ({
       id:                  item.id,
       updatedAt:           item.updatedAt,

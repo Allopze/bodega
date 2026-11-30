@@ -2,7 +2,8 @@
 
 import * as React from "react"
 import { useEffect, useState } from "react"
-import { ArrowLeft, Info, Plus, Warning } from "@phosphor-icons/react"
+import { ArrowLeft, Info, Plus, Trash, Warning } from "@phosphor-icons/react"
+import { deleteRequestConfirmText } from "@/lib/services/requests-delete.constants"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
@@ -691,6 +692,18 @@ export function RequestForm({
         {form.readOnly && (
           <div className="flex items-center justify-between gap-3 pt-2">
             <p className="text-xs text-text-subtle">Esta solicitud está en estado <strong>{form.statusLabel}</strong> y no puede modificarse.</p>
+            <div className="flex items-center gap-1">
+            {form.canDeleteRequest && (
+              <Button
+                type="button" variant="ghost" size="sm"
+                className="text-[var(--color-danger)] hover:text-[var(--color-danger)]"
+                disabled={form.isDeleting}
+                onClick={() => form.setDeleteConfirmOpen(true)}
+              >
+                <Trash size={14} aria-hidden />
+                Eliminar
+              </Button>
+            )}
             {form.canCancelRequest && (
               <Dialog>
                 <DialogTrigger asChild>
@@ -716,6 +729,7 @@ export function RequestForm({
                 </DialogContent>
               </Dialog>
             )}
+            </div>
           </div>
         )}
 
@@ -752,11 +766,12 @@ export function RequestForm({
             open={form.deleteConfirmOpen}
             onOpenChange={form.setDeleteConfirmOpen}
             title="¿Eliminar solicitud?"
-            description={`La solicitud ${editRequest!.code} será eliminada permanentemente junto con todos sus ítems y archivos adjuntos. Esta acción no se puede deshacer.`}
+            description={deleteRequestConfirmText(editRequest!.code, editRequest!.status)}
             confirmLabel="Eliminar" variant="destructive" loading={form.isDeleting}
             onConfirm={() => {
               const fd = new FormData()
               fd.set("requestId", editRequest!.id)
+              fd.set("redirectTo", "/solicitudes")
               form.startDeleteTransition(() => form.deleteAction(fd))
               form.setDeleteConfirmOpen(false)
             }}
