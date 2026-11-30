@@ -132,7 +132,7 @@ export function WorkOrdersSection({
 
   const excel = excelFor(common, common.scopeNote)
   const chartExcel = excelFor(common, common.chartNote)
-  const spans = spansFor([
+  const { spans, columns: chartColumns } = spansFor([
     { id: "state", visible: showStateChart },
     { id: "flow", visible: !!series && series.some((point) => point.created + point.closed + point.backlog > 0) },
     { id: "mix", visible: !!series && series.some((point) => point.created > 0) },
@@ -140,6 +140,7 @@ export function WorkOrdersSection({
 
   return (
     <DashboardSection
+      chartColumns={chartColumns}
       id="ordenes-trabajo"
       title="Órdenes de trabajo"
       links={links}

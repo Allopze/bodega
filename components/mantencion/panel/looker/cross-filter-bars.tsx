@@ -158,7 +158,9 @@ export function CrossFilterBars({
               )}
             </span>
             <span className={cn(
-              "shrink-0 text-right font-mono text-2xs tabular-nums",
+              // Sans y del tamaño del rótulo, como la cifra de `BarRankingChart` y de `BulletBar`: en mono de 11 px
+              // se leía como de otro sistema junto al gráfico de al lado (Planificación, 2026-11-30).
+              "shrink-0 text-right text-xs font-medium tabular-nums",
               format ? "w-28" : "w-20",
               item.tone ? TONE_TEXT[item.tone] : "text-[var(--color-text)]",
             )}>

@@ -28,6 +28,7 @@ import {
 } from "../dashboard-domain-charts"
 
 import type { DomainSectionsProps } from "./shared"
+import { layoutPresentSlots } from "@/lib/indicators/chart-layout"
 import { pct } from "./shared"
 import { DASHBOARD_GLOSSARY } from "../dashboard-glossary"
 
@@ -138,8 +139,21 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
   // no hay requisitos evaluados", que sería afirmar algo que no se sabe.
   const legalFailed = showLegal && legal === null
 
+  // Ancho de cada gráfico que se dibuja y columnas de 2xl: sin filas a medias en ningún corte, falte el que falte.
+  const {
+    spans: [sstTrendSpan, sstAccidentSpan, matrixSpan, materialSpan, pdtpSpan],
+    columns: chartColumns,
+  } = layoutPresentSlots([
+    { kind: "wide", present: sstPoints.length > 0 },
+    { kind: "one", present: sstPoints.length > 0 },
+    { kind: "one", present: matrixRows.length > 0 },
+    { kind: "wide", present: materialEnvPoints.length > 0 },
+    { kind: "one", present: pdtpRows.length > 0 },
+  ])
+
   return (
     <DomainSection
+      chartColumns={chartColumns}
       domain={DASHBOARD_DOMAINS.prevencion}
       note="Las tasas y los eventos son anuales por norma; no siguen el período elegido arriba."
       links={[
@@ -220,15 +234,15 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
         /*
          * Cada gráfico va en su `ChartSlot`: si devuelve `null` (sin siniestros
          * en el año, tasas en cero) la celda se oculta en vez de dejar un hueco
-         * del ancho de dos columnas. El orden —tasas, accidentes, cobertura
-         * MIPER, eventos, PDTP por faena— cierra filas completas tanto en la
-         * grilla de 3 columnas (2xl) como en la de 2 (xl) cuando todo está.
+         * del ancho de dos columnas. El ancho de cada uno sale de
+         * `layoutPresentSlots` con los que de verdad se dibujan: ninguna fila
+         * queda a medias en xl ni en 2xl, falte el que falte.
          */
         <>
-          {sstPoints.length > 0 && <ChartSlot span="wide"><SstTrendChart data={sstPoints} /></ChartSlot>}
-          {sstPoints.length > 0 && <ChartSlot><SstAccidentChart data={sstPoints} /></ChartSlot>}
+          {sstPoints.length > 0 && <ChartSlot span={sstTrendSpan ?? "wide"}><SstTrendChart data={sstPoints} /></ChartSlot>}
+          {sstPoints.length > 0 && <ChartSlot span={sstAccidentSpan ?? "one"}><SstAccidentChart data={sstPoints} /></ChartSlot>}
           {matrixRows.length > 0 && (
-            <ChartSlot>
+            <ChartSlot span={matrixSpan ?? "one"}>
               <ChartFrame title="Cobertura de la matriz de riesgos" description="MIPER: procesos y cargos con matriz de identificación de peligros y evaluación de riesgos publicada">
                 <RankedList
                   items={matrixRows} format="percent" mode="threshold" thresholds={COMPLIANCE_THRESHOLDS}
@@ -242,12 +256,12 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
               </ChartFrame>
             </ChartSlot>
           )}
-          {materialEnvPoints.length > 0 && <ChartSlot span="wide"><MaterialEnvironmentalChart data={materialEnvPoints} /></ChartSlot>}
+          {materialEnvPoints.length > 0 && <ChartSlot span={materialSpan ?? "wide"}><MaterialEnvironmentalChart data={materialEnvPoints} /></ChartSlot>}
           {pdtpRows.length > 0 && (
             /* Una columna, junto a la cobertura MIPER: como lista ya no necesita
                el ancho de un gráfico de barras, y a ancho completo dejaba a la
                cobertura sola en su fila con media fila vacía. */
-            <ChartSlot>
+            <ChartSlot span={pdtpSpan ?? "one"}>
               <ChartFrame title="Cumplimiento del PDTP por faena" description={`Programa de trabajo preventivo ${pdtpYear}: comparativa entre las faenas del alcance`}>
                 {pdtpAllZero ? (
                   <EmptyState

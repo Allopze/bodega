@@ -120,8 +120,11 @@ describe("pestaña Planificación · faltantes y «¿a tiempo?»", () => {
     expect(group.getByText("desde ≈ 09-10-2026")).toBeTruthy()
     expect(group.getByText("faltan 3.144 km")).toBeTruthy()
     expect(group.getByText("≈ 16-12-2026")).toBeTruthy()
-    const none = group.getByText("—")
-    expect(none.getAttribute("title")).toBe("El equipo no registra uso en los últimos 30 días")
+    // Sin fecha estimada la barra no lleva nota (antes, un «—» por fila): lo dice su nombre accesible y,
+    // una vez, la descripción del gráfico.
+    expect(group.queryByText("—")).toBeNull()
+    expect(group.getByRole("button", { name: /KA-3: faltan 6\.000 km\. Sin fecha estimada/ })).toBeTruthy()
+    expect(screen.getByText(/1 equipo no tiene fecha estimada; el detalle por equipo dice por qué/)).toBeTruthy()
     expect(group.getByRole("button", { name: /KA-1: pasada por 11\.801 km/ })).toBeTruthy()
     // El equipo sin pauta no se dibuja y la descripción lo dice.
     expect(screen.getByText(/1 equipo sin pauta o lectura no aparece/)).toBeTruthy()

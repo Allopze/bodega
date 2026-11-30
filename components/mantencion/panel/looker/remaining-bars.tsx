@@ -20,7 +20,7 @@ export function remainingBarRows(rows: readonly PlanningRow[]): PlanningRow[] {
  * «Faltantes para la próxima mantención»: una fila por equipo, de lo más vencido a lo más lejano (las filas ya llegan
  * ordenadas por lo que falta). La barra es la parte del intervalo ya recorrida (`(base − faltan) ÷ base`, llena si
  * está vencida) con una marca en el umbral de «próxima» (85 %); el texto dice siempre cuánto falta o cuánto lleva
- * vencida y, debajo, la fecha estimada. Cada fila es un `FilterToggle` (`x_equipo`): el teclado filtra igual que el
+ * vencida y, debajo, la fecha estimada cuando la hay. Cada fila es un `FilterToggle` (`x_equipo`): el teclado filtra igual que el
  * mouse, y el gráfico ignora ese filtro para seguir completo.
  */
 export function RemainingBars({
@@ -80,8 +80,9 @@ export function RemainingBars({
                 valueText={text}
                 tone={BULLET_TONE[tone]}
                 markers={[{ value: base * (1 - NEXT_THRESHOLD), label: `${Math.round((1 - NEXT_THRESHOLD) * 100)} % del intervalo` }]}
-                note={estimate.text}
-                noteTitle={estimate.title}
+                // Sin fecha estimada no hay nota: un «—» bajo cada barra repetía la nada fila por fila. La
+                // descripción del gráfico dice cuántos no la tienen y el detalle por equipo, por qué.
+                note={row.estimatedDate ? estimate.text : undefined}
               />
             </FilterToggle>
           )

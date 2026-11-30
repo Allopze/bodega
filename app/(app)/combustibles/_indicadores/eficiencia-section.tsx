@@ -99,7 +99,7 @@ export async function EficienciaSection({ session, period, worksiteId }: { sessi
   ]
 
   // Una celda por gráfico que se dibuja (o por su aviso de error); el ancho reparte la fila sin dejar huecos.
-  const [kmSpan, hourSpan, idleSpan] = chartSpans([
+  const { spans: [kmSpan, hourSpan, idleSpan], columns: chartColumns } = chartSpans([
     rates.failed || rateUnits.includes("km_per_liter"),
     rates.failed ? false : rateUnits.includes("liters_per_hour"),
     idle.failed || idleRows.length > 0,
@@ -135,6 +135,7 @@ export async function EficienciaSection({ session, period, worksiteId }: { sessi
         id="eficiencia"
         title="Eficiencia"
         links={links}
+        chartColumns={chartColumns}
         coverage={coverageNote || idleRows.length > 0 ? (
           <div className="grid gap-1.5">
             <CoverageNotice {...coverageInput} sourcesHref={sourcesHref ? withPeriod(sourcesHref) : undefined} />

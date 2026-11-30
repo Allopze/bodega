@@ -4,7 +4,7 @@ import { MonthlyComplianceChartLazy } from "@/components/charts/monthly-complian
 import { DashboardSection } from "@/components/dashboard/dashboard-section"
 import { ChartSlot, PanelBlock } from "@/components/ui/dashboard-panel"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
-import { layoutChartSlots } from "@/lib/indicators/chart-layout"
+import { layoutChartGrid } from "@/lib/indicators/chart-layout"
 import { plural } from "@/lib/mantencion/format"
 import { mechanicAction, worksiteAction } from "@/lib/services/mantencion/looker/filter-hrefs"
 import type { PreventiveTabView } from "@/lib/services/mantencion/looker/work-data"
@@ -74,7 +74,7 @@ export function PreventivePanel({
   retryHref?: string
 }) {
   const { summary, monthly, byWorksite, byPlate, matrix } = data
-  const [monthSpan, worksiteSpan] = layoutChartSlots(["one", "one"])
+  const { spans: [monthSpan, worksiteSpan], columns: chartColumns } = layoutChartGrid(["one", "one"])
   const clearAction = clearHref ? <ClearFiltersAction href={clearHref} /> : undefined
   const cutover = period ? formsCutoverNote(period) : null
 
@@ -112,6 +112,7 @@ export function PreventivePanel({
 
       <DashboardSection
         id="preventivo-cumplimiento"
+        chartColumns={chartColumns}
         title="¿Se cumplen las pautas?"
         note="Clic en un mes o en una faena filtra la tabla y el checklist."
         coverage={cutover ? <p className="text-xs text-[var(--color-text-muted)]">{cutover}</p> : undefined}

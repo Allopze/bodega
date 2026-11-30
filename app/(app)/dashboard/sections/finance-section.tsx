@@ -23,6 +23,7 @@ import { analyticsFilters, type DomainSectionsProps } from "./shared"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { fuelSourcesHref } from "@/lib/combustibles/coverage-notice"
 import { CoverageNotice } from "@/components/charts/coverage-notice"
+import { layoutPresentSlots } from "@/lib/indicators/chart-layout"
 
 /**
  * Finanzas: **toda la plata**, en las dos direcciones.
@@ -314,22 +315,27 @@ export async function FinanceSection({ session, scope }: DomainSectionsProps) {
 
   const sumOf = (items: RankedItems) => items.reduce((sum, item) => sum + item.value, 0)
 
-  // Celdas de una columna que se dibujan, en orden. Con un número impar, la última
-  // quedaba sola en su fila a 2 columnas (xl) con un hueco al lado (recorrido del
-  // 2026-11-04: «Antigüedad de la deuda» sola cuando no hay donut ni rankings).
-  const singleSlots = [
-    billing ? "aging" : null,
-    analytics && analytics.spendByModule.some((row) => row.totalAmount > 0) ? "donut" : null,
-    supplierItems.length > 0 ? "suppliers" : null,
-    billing && salesCurrency && clientItems.length > 0 ? "clients" : null,
-  ].filter((slot): slot is string => slot !== null)
-  const singleSpan = (slot: string) =>
-    singleSlots.length % 2 === 1 && singleSlots[singleSlots.length - 1] === slot ? "fillXl" as const : "one" as const
+  // Celdas que se dibujan, en orden, y su ancho (`layoutPresentSlots`): ninguna fila queda a medias en xl
+  // (2 columnas) ni en 2xl (3 o 2). Antes una celda impar quedaba sola con un hueco al lado (recorrido del
+  // 2026-11-04: «Antigüedad de la deuda» sola cuando no hay donut ni rankings), y en 2xl cualquier número
+  // de celdas que no llenara filas de 3 dejaba columnas vacías.
+  const {
+    spans: [trendSpan, agingSpan, donutSpan, suppliersSpan, clientsSpan, worksiteSpan],
+    columns: chartColumns,
+  } = layoutPresentSlots([
+    { kind: "wide", present: Boolean(billing && billing.monthly.length > 0) },
+    { kind: "one", present: Boolean(billing) },
+    { kind: "one", present: Boolean(analytics && analytics.spendByModule.some((row) => row.totalAmount > 0)) },
+    { kind: "one", present: supplierItems.length > 0 },
+    { kind: "one", present: Boolean(billing && salesCurrency && clientItems.length > 0) },
+    { kind: "full", present: worksiteItems.length > 0 },
+  ])
 
   return (
     <DomainSection
       domain={DASHBOARD_DOMAINS.finanzas}
       chartsFirst
+      chartColumns={chartColumns}
       note={notes.length > 0 ? notes.join(" ") : undefined}
       coverage={canSeeFuelCosts ? (
         <CoverageNotice
@@ -348,7 +354,7 @@ export async function FinanceSection({ session, scope }: DomainSectionsProps) {
       charts={
         <>
           {billing && billing.monthly.length > 0 && (
-            <ChartSlot span="wide">
+            <ChartSlot span={trendSpan ?? "wide"}>
               <BillingFlowChart data={billing.monthly.map((row) => ({
                 period: row.period, invoiced: row.invoiced, collected: row.collected,
               }))} />
@@ -358,7 +364,7 @@ export async function FinanceSection({ session, scope }: DomainSectionsProps) {
             // Se dibuja también sin deuda: con los tiles «Pendiente de cobro» y
             // «Vencido» fuera, este es el único lugar donde dice «Sin saldo
             // pendiente». Los tramos van en el orden de `AGING_BUCKETS`.
-            <ChartSlot span={singleSpan("aging")}>
+            <ChartSlot span={agingSpan ?? "one"}>
               <DebtAgingChart
                 description={`Saldo pendiente por días desde el vencimiento${onlyCurrency(debtCurrency, billing.outstandingByCurrency)}`}
                 currency={debtCurrency ?? "CLP"}
@@ -380,8 +386,8 @@ export async function FinanceSection({ session, scope }: DomainSectionsProps) {
               />
             </ChartSlot>
           )}
-          {analytics && (
-            <ChartSlot span={singleSpan("donut")}>
+          {analytics && donutSpan && (
+            <ChartSlot span={donutSpan}>
               <CompositionDonutChart
                 title="Gasto por módulo" description={`De qué se compone el gasto en ${periodo}`}
                 totalLabel="del período" format="clp"
@@ -390,14 +396,14 @@ export async function FinanceSection({ session, scope }: DomainSectionsProps) {
             </ChartSlot>
           )}
           {supplierItems.length > 0 && (
-            <ChartSlot span={singleSpan("suppliers")}>
+            <ChartSlot span={suppliersSpan ?? "one"}>
               <ChartFrame title="Proveedores por gasto" description="Concentración de compra en el período" aside={<RankingTotal value={sumOf(supplierItems)} />}>
                 <RankedList items={supplierItems} format="clp" mode="share" order="input" limit={supplierItems.length} ariaLabel="Proveedores por gasto" />
               </ChartFrame>
             </ChartSlot>
           )}
           {billing && salesCurrency && clientItems.length > 0 && (
-            <ChartSlot span={singleSpan("clients")}>
+            <ChartSlot span={clientsSpan ?? "one"}>
               <ChartFrame
                 title="Principales clientes"
                 description={`Facturación del período atribuida a un cliente${onlyCurrency(salesCurrency, billing.invoicedByCurrency)}`}
@@ -410,7 +416,7 @@ export async function FinanceSection({ session, scope }: DomainSectionsProps) {
           {worksiteItems.length > 0 && (
             /* Ancho completo: cerraba la grilla solo en su fila (I-09) y un
                ranking de faenas gana con rótulos más largos. */
-            <ChartSlot span="full">
+            <ChartSlot span={worksiteSpan ?? "full"}>
               <ChartFrame
                 title="Inversión por faena"
                 description={`Monto comprometido por centro de costos · acumulado histórico${worksiteItems.length > WORKSITE_LIMIT ? ` · ${WORKSITE_LIMIT} principales de ${worksiteItems.length}` : ""}`}

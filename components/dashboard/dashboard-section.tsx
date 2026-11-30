@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
-import { DashboardPanel } from "@/components/ui/dashboard-panel"
+import { ChartSlot, DashboardPanel } from "@/components/ui/dashboard-panel"
+import { layoutChartGrid, type ChartColumns, type SlotKind } from "@/lib/indicators/chart-layout"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /**
@@ -19,6 +20,13 @@ import { Skeleton } from "@/components/ui/skeleton"
  * **cada KPI y cada gráfico declara su propia ventana** y la cabecera no promete
  * una que no puede cumplir.
  */
+/** Un gráfico de la sección con su tipo de ancho; `DashboardSection` reparte las celdas. */
+export interface DashboardChartSlot {
+  key: string
+  kind: SlotKind
+  node: ReactNode
+}
+
 export interface DashboardKpiGroup {
   key: string
   /** Rótulo de la fila. `null` la deja sin encabezado (grupo único). */
@@ -26,7 +34,7 @@ export interface DashboardKpiGroup {
   content: ReactNode
 }
 
-export function DashboardSection({ id, title, kpis, kpiGroups, summary, charts, links, note, coverage, chartsFirst = false }: {
+export function DashboardSection({ id, title, kpis, kpiGroups, summary, charts, chartSlots, chartColumns = 3, links, note, coverage, chartsFirst = false }: {
   /** Ancla y prefijo del `id` del título (`${id}-titulo`). */
   id: string
   title: string
@@ -40,7 +48,19 @@ export function DashboardSection({ id, title, kpis, kpiGroups, summary, charts, 
   kpiGroups?: DashboardKpiGroup[]
   /** Métricas secundarias en tira editorial, fuera del conteo de tiles. */
   summary?: ReactNode
-  charts: ReactNode
+  /** Celdas ya armadas (`ChartSlot` con su ancho de `layoutChartGrid`). Excluyente con `chartSlots`. */
+  charts?: ReactNode
+  /**
+   * Los gráficos que de verdad se dibujan, con su tipo: la sección elige el ancho de cada celda y
+   * las columnas de `2xl` (`layoutChartGrid`). Es la forma preferida: no deja columnas vacías.
+   */
+  chartSlots?: DashboardChartSlot[]
+  /**
+   * Columnas de los gráficos en `2xl` (en `xl` siempre son 2). Sale de `layoutChartGrid` junto
+   * con el ancho de cada `ChartSlot`: 3 sólo si las celdas cierran todas las filas. Con dos o
+   * cuatro gráficos una grilla de 3 deja una columna vacía que se lee como media tarjeta en blanco.
+   */
+  chartColumns?: ChartColumns
   links: Array<{ label: string; href: string }>
   /** Advertencia de alcance cuando alguna cifra no puede respetar el filtro. */
   note?: string
@@ -58,10 +78,18 @@ export function DashboardSection({ id, title, kpis, kpiGroups, summary, charts, 
   chartsFirst?: boolean
 }) {
   const groups: DashboardKpiGroup[] = kpiGroups ?? (kpis ? [{ key: "default", label: null, content: kpis }] : [])
-  // Bento del panel: 3 columnas en 2xl, 2 en xl, 1 abajo. Cada gráfico va en un
-  // `ChartSlot` (con `span="wide"` las series temporales); el slot se oculta si
-  // el gráfico no tiene datos, así que no quedan huecos.
-  const chartsPanel = <DashboardPanel cols="charts">{charts}</DashboardPanel>
+  // Bento del panel: 1 columna abajo, 2 en xl y 3 o 2 en 2xl según `chartColumns`. Cada gráfico
+  // va en un `ChartSlot` con el ancho que le dio `layoutChartGrid`; el slot se oculta si el
+  // gráfico no tiene datos.
+  const grid = chartSlots ? layoutChartGrid(chartSlots.map((slot) => slot.kind)) : null
+  const columns = grid?.columns ?? chartColumns
+  const chartsPanel = (
+    <DashboardPanel cols={columns === 2 ? "charts2" : "charts"}>
+      {chartSlots && grid
+        ? chartSlots.map((slot, index) => <ChartSlot key={slot.key} span={grid.spans[index]}>{slot.node}</ChartSlot>)
+        : charts}
+    </DashboardPanel>
+  )
   // Ya no hay capas sticky sobre el pozo: sólo aire para que el ancla no quede
   // pegada al borde superior.
   return (

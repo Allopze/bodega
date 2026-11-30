@@ -64,8 +64,9 @@ export function BulletBar({ label, value, max, valueText, markers = [], tone = "
   return (
     <div className={cn("min-w-0", className)}>
       <div className="flex items-baseline justify-between gap-3">
-        <span className="truncate text-sm font-medium text-[var(--color-text)]">{label}</span>
-        <span className={cn("shrink-0 text-sm tabular-nums", compact ? cn("font-medium", COMPACT_VALUE[tone]) : "text-[var(--color-text)]")}>{valueText}</span>
+        {/* En una fila de lista el rótulo y la cifra van a 12 px, como los rankings del tablero junto a los que se dibuja. */}
+        <span className={cn("truncate font-medium text-[var(--color-text)]", compact ? "text-xs" : "text-sm")}>{label}</span>
+        <span className={cn("shrink-0 tabular-nums", compact ? cn("text-xs font-medium", COMPACT_VALUE[tone]) : "text-sm text-[var(--color-text)]")}>{valueText}</span>
       </div>
       <div
         role="meter"

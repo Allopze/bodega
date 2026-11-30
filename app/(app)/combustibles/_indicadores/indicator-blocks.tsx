@@ -4,7 +4,7 @@ import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "@/componen
 import { ChartSlot } from "@/components/ui/dashboard-panel"
 import { BarRankingChartLazy } from "@/components/charts/bar-ranking-chart-lazy"
 import type { BarRankingItem } from "@/components/charts/bar-ranking-chart"
-import { layoutChartSlots, type SlotKind, type SlotSpan } from "@/lib/indicators/chart-layout"
+import { layoutPresentSlots, type ChartColumns, type SlotSpan } from "@/lib/indicators/chart-layout"
 import { SectionError } from "../consumo/_components/charts/overview-section"
 
 /**
@@ -15,14 +15,12 @@ import { SectionError } from "../consumo/_components/charts/overview-section"
  */
 
 /**
- * Ancho de cada gráfico según cuáles se dibujan (`present[i]`: con datos o con su aviso de error).
- * Todos son del tipo «uno»: dos por fila en `xl`, tres en `2xl`, y `layoutChartSlots` sólo ensancha
- * una celda para cerrar la fila. Un gráfico ausente devuelve `null` y no cuenta para el reparto.
+ * Ancho de cada gráfico según cuáles se dibujan (`present[i]`: con datos o con su aviso de error) y
+ * columnas de la grilla en `2xl` (`layoutChartGrid`): todos son del tipo «uno» y el reparto no deja
+ * columnas vacías en ningún corte. Un gráfico ausente devuelve `null` y no cuenta para el reparto.
  */
-export function chartSpans(present: readonly boolean[]): (SlotSpan | null)[] {
-  const spans = layoutChartSlots(present.filter(Boolean).map((): SlotKind => "one"))
-  let next = 0
-  return present.map((isPresent) => (isPresent ? (spans[next++] ?? "one") : null))
+export function chartSpans(present: readonly boolean[]): { spans: (SlotSpan | null)[]; columns: ChartColumns } {
+  return layoutPresentSlots(present.map((isPresent) => ({ kind: "one" as const, present: isPresent })))
 }
 
 export interface BlockHeadline {

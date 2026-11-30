@@ -133,7 +133,7 @@ export function ReporteEquiposSection({
   )
 
   const excel = excelFor(common, common.scopeNote)
-  const spans = spansFor([
+  const { spans, columns: chartColumns } = spansFor([
     { id: "perDay", visible: coverage.points.some((point) => point.expected + point.received > 0) },
     { id: "hours", visible: hours.byEquipment.length > 0 },
     { id: "age", visible: failures.byEquipment.length > 0 },
@@ -156,6 +156,7 @@ export function ReporteEquiposSection({
 
   return (
     <DashboardSection
+      chartColumns={chartColumns}
       id="reportes-equipos"
       title="Reportes de equipos"
       links={links}

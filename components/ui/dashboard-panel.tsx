@@ -28,6 +28,12 @@ const PANEL_COLS = {
   // reparte el ancho en vez de dejar media fila vacía.
   kpis: "sm:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]",
   charts: "xl:grid-cols-2 2xl:grid-cols-3",
+  /**
+   * Gráficos que no llenan filas de 3 (dos, cuatro): se quedan en 2 columnas también en `2xl`.
+   * Lo elige `layoutChartGrid`. Una celda `full` o `fillXl` que llegue igual ocupa la fila de 2
+   * en vez de abrir una tercera columna implícita.
+   */
+  charts2: "xl:grid-cols-2 2xl:[&>[data-span=full]]:col-span-2 2xl:[&>[data-span=fillXl]]:col-span-2",
   /** Resumen: 12 columnas desde `lg`, los bloques eligen su ancho. */
   twelve: "lg:grid-cols-12",
   single: "",
@@ -87,7 +93,7 @@ export function PanelBlock({
   children?: ReactNode
 }) {
   return (
-    <div className={cn("min-w-0 border-l border-t border-[var(--color-border)] bg-[var(--color-surface)]", BLOCK_SPAN[span], BLOCK_PADDING[padding], className)}>
+    <div data-span={span} className={cn("min-w-0 border-l border-t border-[var(--color-border)] bg-[var(--color-surface)]", BLOCK_SPAN[span], BLOCK_PADDING[padding], className)}>
       {children}
     </div>
   )
