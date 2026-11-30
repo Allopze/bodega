@@ -1,6 +1,6 @@
 import type { ChartDataExcel } from "@/components/charts/chart-data-table"
 import type { ChartWindow, IndicatorGranularity } from "@/lib/indicators/period"
-import { layoutChartSlots, type SlotSpan } from "@/lib/indicators/chart-layout"
+import { layoutChartGrid, type ChartColumns, type SlotSpan } from "@/lib/indicators/chart-layout"
 import { formatQty } from "@/lib/utils"
 
 /**
@@ -47,17 +47,17 @@ export function withParams(base: string, params: Record<string, string | null | 
 }
 
 /**
- * Anchos de los gráficos que de verdad se pintan, en su orden (`layoutChartSlots`): todos son
- * de tipo «one» (dos por fila en `xl`, tres en `2xl`) y el reparto sólo ensancha uno para cerrar
- * una fila; los que no se pintan no ocupan lugar.
+ * Anchos de los gráficos que de verdad se pintan, en su orden, y las columnas de la grilla en `2xl`
+ * (`layoutChartGrid`): todos son de tipo «one» y el reparto no deja columnas vacías en ningún corte
+ * (dos o cuatro van de a dos; tres o seis, de a tres). Los que no se pintan no ocupan lugar.
  */
-export function spansFor<T extends string>(cells: Array<{ id: T; visible: boolean }>): Record<T, SlotSpan> {
+export function spansFor<T extends string>(cells: Array<{ id: T; visible: boolean }>): { spans: Record<T, SlotSpan>; columns: ChartColumns } {
   const shown = cells.filter((cell) => cell.visible)
-  const spans = layoutChartSlots(shown.map(() => "one" as const))
-  const result = {} as Record<T, SlotSpan>
-  for (const cell of cells) result[cell.id] = "one"
-  shown.forEach((cell, index) => { result[cell.id] = spans[index]! })
-  return result
+  const grid = layoutChartGrid(shown.map(() => "one" as const))
+  const spans = {} as Record<T, SlotSpan>
+  for (const cell of cells) spans[cell.id] = "one"
+  shown.forEach((cell, index) => { spans[cell.id] = grid.spans[index]! })
+  return { spans, columns: grid.columns }
 }
 
 /** «+50 % vs. período anterior»: la variación va como texto en la tira, junto a la cifra. */

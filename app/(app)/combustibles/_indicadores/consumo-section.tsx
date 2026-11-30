@@ -179,7 +179,7 @@ export async function ConsumoSection({ session, period, worksiteId }: { session:
 
   // Qué gráficos ocupan celda (con datos o con su aviso de error) y, según cuántos sean, el ancho de cada uno:
   // así no quedan filas a medias en `xl` (2 columnas) ni en `2xl` (3). El costo sólo con `view_costs`.
-  const [costSpan, mediumSpan, worksiteSpan, typeSpan] = chartSpans([
+  const { spans: [costSpan, mediumSpan, worksiteSpan, typeSpan], columns: chartColumns } = chartSpans([
     canViewCosts && (ledger.failed || ledgerHasCost(ledgerPoints)),
     monthly.failed || (mediumData?.points.length ?? 0) > 0,
     byWorksite.failed || showWorksiteRanking,
@@ -239,6 +239,7 @@ export async function ConsumoSection({ session, period, worksiteId }: { session:
         id="consumo"
         title="Consumo"
         links={links}
+        chartColumns={chartColumns}
         note={canViewCosts && !period.isWholeMonths ? "El costo viene del libro de Copec, que es mensual, así que se toman los meses completos del período." : undefined}
         coverage={<CoverageNotice {...coverageInput} sourcesHref={sourcesHref ? withPeriod(sourcesHref) : undefined} />}
         summary={stats.length > 0 ? <SummaryBar numerals="sans" stats={stats} /> : undefined}

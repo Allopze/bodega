@@ -1,4 +1,3 @@
-import type { ReactNode } from "react"
 import Link from "next/link"
 import { Info } from "@phosphor-icons/react/dist/ssr"
 import { Button } from "@/components/ui/button"
@@ -21,7 +20,6 @@ import type {
 import { formatPercent, formatQty, todayInChile } from "@/lib/utils"
 import { GpsAlertsChart, GpsIdleChart, GpsTripsChart, GpsUsageChart } from "./gps-charts-lazy"
 import { alertBucketLabel, alertBucketTitle, hasComparableBase, hoursText, kmText, percentChange, rangeText } from "./gps-format"
-import { layoutChartSlots, type SlotKind } from "@/lib/indicators/chart-layout"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
 
 const MONITORING = "/flota/monitoreo"
@@ -70,16 +68,6 @@ function EmptyBlock({ title, description, ctaLabel, ctaHref }: { title: string; 
       />
     </ChartSlot>
   )
-}
-
-/**
- * Las celdas del panel de gráficos. Cuáles existen se sabe aquí (un gráfico sin datos no
- * se agrega), y `layoutChartSlots` elige el ancho de cada una para que ninguna fila quede
- * a medias en `xl` ni en `2xl`.
- */
-function ChartSlots({ slots }: { slots: Array<{ key: string; kind: SlotKind; node: ReactNode }> }) {
-  const spans = layoutChartSlots(slots.map((slot) => slot.kind))
-  return <>{slots.map((slot, index) => <ChartSlot key={slot.key} span={spans[index]}>{slot.node}</ChartSlot>)}</>
 }
 
 /** Un ranking con su cabecera, su cifra de conclusión y «Ver datos». `null` sin filas. */
@@ -264,7 +252,7 @@ export function UsageSection({ usage, period, excel }: { usage: GpsUsageIndicato
           href: MONITORING,
         },
       ]} />}
-      charts={<ChartSlots slots={[
+      chartSlots={[
         ...(chartData.some((point) => point.km > 0 || point.hours > 0) ? [{
           key: "uso",
           kind: "one" as const,
@@ -312,7 +300,7 @@ export function UsageSection({ usage, period, excel }: { usage: GpsUsageIndicato
             />
           ),
         }] : []),
-      ]} />}
+      ]}
     />
   )
 }
@@ -441,7 +429,7 @@ export function DrivingSection({ idle, driving, period, canViewIdle, excel }: {
         </CoverageLine>
       }
       summary={drivingStats.length > 0 ? <SummaryBar numerals="sans" stats={drivingStats} /> : undefined}
-      charts={<ChartSlots slots={[
+      chartSlots={[
         ...(canViewIdle && idle && idleData.some((point) => (point.workingHours ?? 0) + (point.idleHours ?? 0) > 0) ? [{
           key: "ralenti",
           kind: "one" as const,
@@ -486,7 +474,7 @@ export function DrivingSection({ idle, driving, period, canViewIdle, excel }: {
             />
           ),
         }] : []),
-      ]} />}
+      ]}
     />
   )
 }

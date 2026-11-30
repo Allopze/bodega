@@ -14,6 +14,7 @@ import { OperationalTrendChart } from "../dashboard-domain-charts"
 import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "../charts/chart-frame"
 
 import type { DomainSectionsProps } from "./shared"
+import { layoutPresentSlots } from "@/lib/indicators/chart-layout"
 import { moduleWorkloadHref } from "./shared"
 import { ORDERS_ISSUED_METRIC } from "../dashboard-metric-definitions"
 
@@ -61,8 +62,15 @@ export async function AcquisitionsSection({ session, scope, moduleWorkload, queu
   const previousOrders = periodMetrics.ordersIssued.previous
   const ordersTrend = previousOrders === null ? undefined : periodMetrics.ordersIssued.current - previousOrders
 
+  // Sin la lista por módulo la tendencia queda sola: en una grilla de 3 dejaba una columna vacía en 2xl.
+  const { spans: [trendSpan, workloadSpan], columns: chartColumns } = layoutPresentSlots([
+    { kind: "wide", present: true },
+    { kind: "one", present: moduleWorkload.length > 0 },
+  ])
+
   return (
     <DomainSection
+      chartColumns={chartColumns}
       domain={DASHBOARD_DOMAINS.adquisiciones}
       links={[{ label: "Compras", href: "/compras" }, { label: "Analítica", href: "/analitica" }, { label: "Finanzas", href: "/dashboard?vista=finanzas" }]}
       kpis={
@@ -83,12 +91,12 @@ export async function AcquisitionsSection({ session, scope, moduleWorkload, queu
       }
       charts={
         <>
-          <ChartSlot span="wide">
+          <ChartSlot span={trendSpan ?? "wide"}>
             <OperationalTrendChart data={trend.map((p) => ({ month: p.month, requests: p.requests, orders: p.orders, receipts: p.receipts }))} />
           </ChartSlot>
           {moduleWorkload.length > 0 && (
             // 2 + 1 en 2xl; en xl (2 columnas) la lista toma la fila para no dejar un hueco al lado.
-            <ChartSlot className="xl:col-span-2 2xl:col-span-1">
+            <ChartSlot span={workloadSpan ?? "one"}>
               {/* Lista y no barras: el color de cada barra no codificaba nada, y
                   cada módulo ahora lleva a su cola ya filtrada. */}
               <ChartFrame

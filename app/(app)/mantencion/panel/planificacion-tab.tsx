@@ -9,7 +9,7 @@ import { PlanningTable } from "@/components/mantencion/panel/looker/planning-tab
 import { RemainingBars, remainingBarRows } from "@/components/mantencion/panel/looker/remaining-bars"
 import { NEXT_THRESHOLD } from "@/lib/mantencion/status"
 import { plural } from "@/lib/mantencion/format"
-import { layoutChartSlots } from "@/lib/indicators/chart-layout"
+import { layoutChartGrid } from "@/lib/indicators/chart-layout"
 import type { MantViewer } from "@/lib/services/mantencion/access"
 import { filterChips, PLANNING_STATE_LABEL } from "@/lib/services/mantencion/looker/filter-chips"
 import { clearFiltersHref, equipmentAction } from "@/lib/services/mantencion/looker/filter-hrefs"
@@ -69,11 +69,13 @@ export async function PlanificacionTab({
   const unitLabel = unit === "km" ? "por kilómetros" : "por horas"
   const timing = timingItems(data.rows, unit)
   const excluded = data.rows.length - remainingBarRows(data.rows).length
-  const [leftSpan, rightSpan] = layoutChartSlots(["one", "one"])
+  const { spans: [leftSpan, rightSpan], columns: chartColumns } = layoutChartGrid(["one", "one"])
   // «Borrar filtros» sólo si hay algo que borrar: en una vista sin filtros el CTA no haría nada.
   const clearHref = filterChips(filters, options, cross).length > 0 ? clearFiltersHref(PANEL, "planificacion", unit) : undefined
   const clearAction = clearHref ? <ClearFiltersAction href={clearHref} /> : undefined
-  const remainingDescription = `Barra: parte del intervalo ya recorrida. La marca es el ${Math.round((1 - NEXT_THRESHOLD) * 100)} % (umbral de «próxima»). La próxima es el punto en que tocaba la última mantención + el intervalo base de la pauta, aunque se haya hecho tarde.${excluded > 0 ? ` ${plural(excluded, "equipo sin pauta o lectura no aparece", "equipos sin pauta o lectura no aparecen")}.` : ""}`
+  // Los que se dibujan sin fecha estimada se cuentan aquí una vez, en vez de un «—» bajo cada barra.
+  const undatedDrawn = remainingBarRows(data.rows).slice(0, TOP_EQUIPMENT).filter((row) => !row.estimatedDate).length
+  const remainingDescription = `Barra: parte del intervalo ya recorrida. La marca es el ${Math.round((1 - NEXT_THRESHOLD) * 100)} % (umbral de «próxima»). La próxima es el punto en que tocaba la última mantención + el intervalo base de la pauta, aunque se haya hecho tarde.${excluded > 0 ? ` ${plural(excluded, "equipo sin pauta o lectura no aparece", "equipos sin pauta o lectura no aparecen")}.` : ""}${undatedDrawn > 0 ? ` ${plural(undatedDrawn, "equipo no tiene", "equipos no tienen")} fecha estimada; el detalle por equipo dice por qué.` : ""}`
   const emptyTitle = filters.planningState && data.counts.total > 0
     ? `Ningún equipo está en estado «${PLANNING_STATE_LABEL[filters.planningState]}»`
     : `Sin equipos ${unitLabel} con estos filtros`
@@ -95,6 +97,7 @@ export async function PlanificacionTab({
 
       <DashboardSection
         id="planificacion-faltan"
+        chartColumns={chartColumns}
         title="¿Cuánto le falta a cada equipo?"
         note="Ordenado por lo que falta: arriba lo vencido. Clic en un equipo lo filtra."
         links={[]}

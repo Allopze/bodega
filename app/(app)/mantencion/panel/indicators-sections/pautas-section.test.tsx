@@ -135,7 +135,7 @@ describe("PautasSection", () => {
   it("sin equipos repetidos (ranking vacío) no se pinta la celda del ranking", () => {
     render(<PautasSection {...common} {...base} ranking={[]} showRanking />)
     expect(screen.queryByText("Equipos con más OT de reparación")).toBeNull()
-    // Con tres gráficos «one» la fila a 2 columnas quedaría coja: `layoutChartSlots` ensancha uno para cerrarla.
+    // Con tres gráficos «one» la fila a 2 columnas quedaría coja: `layoutChartGrid` ensancha uno para cerrarla.
     const cells = [
       screen.getByTestId("chart-records"),
       screen.getByRole("heading", { name: "Estado de las pautas hoy" }),

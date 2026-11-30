@@ -164,7 +164,7 @@ export function PautasSection({
   const rankingTop = rankingRows[0]
   // Con empate en la cima no hay un «equipo con más»: se dice cuántos empatan.
   const rankingLeaders = rankingTop ? rankingRows.filter((row) => row.count === rankingTop.count) : []
-  const spans = spansFor([
+  const { spans, columns: chartColumns } = spansFor([
     { id: "records", visible: !!records && records.points.some((point) => point.preventive + point.corrective > 0) },
     { id: "pautas", visible: !!pautas && barTotal > 0 },
     { id: "ranking", visible: !!rankingTop },
@@ -173,6 +173,7 @@ export function PautasSection({
 
   return (
     <DashboardSection
+      chartColumns={chartColumns}
       id="pautas-disponibilidad"
       title="Pautas y disponibilidad"
       links={links}

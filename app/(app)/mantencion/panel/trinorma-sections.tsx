@@ -172,7 +172,7 @@ export function MaintenanceWorkSection({
   const topHoursTies = hoursByWorksite.filter((site) => site.laborHours === topHours.laborHours).length
   const siteHref = (site: { worksiteId: string | null }) => (site.worksiteId ? panelHref(common, { faena: site.worksiteId, equipo: null }) : undefined)
   const corrective = summary.topCorrective
-  const spans = spansFor([
+  const { spans, columns: chartColumns } = spansFor([
     { id: "type", visible: seriesTotal > 0 },
     { id: "days", visible: daysByWorksite.length > 0 },
     { id: "hours", visible: hoursByWorksite.length > 0 },
@@ -181,6 +181,7 @@ export function MaintenanceWorkSection({
 
   return (
     <DashboardSection
+      chartColumns={chartColumns}
       id="trabajos-mantencion"
       title="Trabajos de mantención"
       links={links}
@@ -366,10 +367,11 @@ export function FormsIndicatorsSection({
 
   const rows = findings?.byEquipment ?? []
   const excel = excelFor(common, `${note} · Fuente: inspecciones importadas de formularios y trabajos del equipo (historial y OT)`)
-  const spans = spansFor([{ id: "findings", visible: rows.length > 0 }])
+  const { spans, columns: chartColumns } = spansFor([{ id: "findings", visible: rows.length > 0 }])
 
   return (
     <DashboardSection
+      chartColumns={chartColumns}
       id="pautas-hallazgos-formularios"
       title="Pautas y hallazgos de formularios"
       links={links}
