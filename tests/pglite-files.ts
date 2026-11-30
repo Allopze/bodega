@@ -683,8 +683,11 @@ export const pgliteTestFiles = [
   "lib/__tests__/trinorma-consolidado-pglite.test.ts",
   "lib/__tests__/trinorma-ot-pglite.test.ts",
   "lib/__tests__/trinorma-tablero-pglite.test.ts",
-  // Tablero de mantención estilo Looker: unión correctiva, cumplimiento y matriz (2026-11-23).
-  "lib/services/mantencion/looker/looker-pglite.test.ts",
+  // Tablero de mantención estilo Looker (2026-11-23), partido por pestaña (UI-TRV-6): cada suite migra su base y el seed común está en lib/__tests__/mantencion-looker-fixtures.ts.
+  "lib/services/mantencion/looker/looker-pglite-pestanas.test.ts",
+  "lib/services/mantencion/looker/looker-pglite-correctivo.test.ts",
+  "lib/services/mantencion/looker/looker-pglite-correctivo-auditoria.test.ts",
+  "lib/services/mantencion/looker/looker-pglite-unidad.test.ts",
   // Ficha de un equipo en Preventivo: pautas, lo no realizado con o sin motivo y alcance por faena (2026-11-27).
   "lib/services/mantencion/looker/equipment-check-detail-pglite.test.ts",
   // «Exportar Excel» de las pestañas Looker: filtros de la URL, alcance por faena y filas sin paginar (2026-11-24).
