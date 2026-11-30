@@ -116,6 +116,57 @@ describe("CrossFilterBars · muestra de cada porcentaje (UI-PAN-15)", () => {
   })
 })
 
+describe("CrossFilterBars · filas de una línea", () => {
+  const items = [
+    { key: "v-1", label: "KA-1", value: -2_000, tone: "warn" as const },
+    { key: "v-2", label: "KA-2", value: 0, tone: "muted" as const, noData: true },
+  ]
+  const text = (item: { noData?: boolean }) => (item.noData ? "Sin dato" : "2.000 km tarde")
+  const delta = () => render(
+    <CrossFilterBars ariaLabel="delta" items={items} mode="delta" format={text} actionFor={(item) => ({ values: { x_equipo: item.key }, active: false })} />,
+  )
+
+  it("rótulo, pista y cifra en una fila de altura mínima fija, con la pista acotada y el grupo sin corrimiento", () => {
+    delta()
+    const group = screen.getByRole("group", { name: "delta" })
+    expect(group.className).toContain("-mx-1")
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.className).toContain("min-h-11")
+      expect(button.className).toContain("sm:min-h-8")
+      expect(button.children).toHaveLength(3)
+      expect(button.children[1]!.className).toContain("max-w-md")
+    }
+  })
+
+  it("«algo tarde» se rellena con el naranja de alerta y su borde; la cifra, con la tinta de advertencia", () => {
+    delta()
+    const bar = screen.getByRole("button", { name: "KA-1: 2.000 km tarde" }).querySelector("[style*='mant-orange']") as HTMLElement
+    expect(bar.style.background).toBe("var(--mant-orange)")
+    expect(bar.style.border).toContain("var(--mant-orange-edge)")
+    expect(screen.getByText("2.000 km tarde").className).toContain("text-[var(--color-warning-ink)]")
+  })
+
+  it("una fila sin dato conserva su sitio con la cifra atenuada y sin barra", () => {
+    delta()
+    const button = screen.getByRole("button", { name: "KA-2: Sin dato" })
+    expect(button.querySelector("[style]")).toBeNull()
+    expect(screen.getByText("Sin dato").className).toContain("text-[var(--color-text-muted)]")
+  })
+
+  it("la nota de un límite dice cómo se ordenan las filas", () => {
+    render(
+      <CrossFilterBars
+        ariaLabel="equipos"
+        items={Array.from({ length: 4 }, (_, i) => ({ key: `e${i}`, label: `E${i}`, value: i }))}
+        limit={2}
+        limitNote="mismo orden que Faltantes"
+        actionFor={(item) => ({ values: { x_equipo: item.key }, active: false })}
+      />,
+    )
+    expect(screen.getByText("2 de 4; mismo orden que Faltantes.")).toBeTruthy()
+  })
+})
+
 describe("CrossFilterBars · los más críticos con «Ver todos» (UI-PAN-44)", () => {
   it("con `limit` dibuja sólo esas filas, dice cuántas hay y enlaza la tabla completa", () => {
     const items = Array.from({ length: 20 }, (_, i) => ({ key: `e${i}`, label: `E${i}`, value: 20 - i }))

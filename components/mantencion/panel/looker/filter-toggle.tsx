@@ -9,6 +9,10 @@ import { useCrossFilter } from "./use-cross-filter"
  * Control enfocable de un filtro cruzado. Es un `<button>` real (`aria-pressed`, Enter y
  * Espacio) y no un `<tr>` con rol inventado: la fila también responde al clic, pero el teclado
  * opera siempre este botón. Un segundo clic quita el filtro.
+ *
+ * Lleva `px-1` para que el fondo del hover y el foco no queden pegados al texto. Una fila de gráfico que quiera su
+ * contenido alineado con el título del `ChartFrame` no lo quita aquí (los demás usos dependen de él): compensa con
+ * el `-mx-1` de su grupo (`BAR_GROUP_CLASS` en `bar-row.tsx`).
  */
 export function FilterToggle({
   action,

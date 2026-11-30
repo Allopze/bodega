@@ -28,19 +28,22 @@ const DETAIL_ANCHOR = "#planificacion-detalle"
 const NO_TIMING = "No hay mantenciones con lectura programada y real."
 const NO_REMAINING = "Ningún equipo tiene pauta y lectura para calcular lo que le falta."
 
-/** Equipos con las dos lecturas de su última mantención, del mayor desvío al menor. El rótulo es el código (UI-TRV-2). */
-function timingItems(rows: PlanningRow[], unit: "km" | "h") {
-  const withDelta = rows.filter((row) => row.delta != null)
-  const items = withDelta
-    .sort((a, b) => Math.abs(b.delta!) - Math.abs(a.delta!))
-    .map((row) => ({
-      key: row.vehicleId,
-      label: vehicleIdentityParts({ code: row.code, plate: row.plate }).primary,
-      value: row.delta!,
-      tone: timingTone(row),
-      detail: timingDetail(row, unit) ?? undefined,
-    }))
-  const text = new Map(withDelta.map((row) => [row.vehicleId, timingText(row, unit)]))
+/**
+ * Las filas de «¿a tiempo?»: las MISMAS que dibuja «Faltantes» y en el mismo orden (lo más vencido arriba), para que
+ * un equipo esté a la misma altura en los dos gráficos y se lean de corrido. Uno sin lectura programada y real
+ * (`delta == null`) igual ocupa su fila, con «Sin dato» y sin barra. El rótulo es el código (UI-TRV-2).
+ */
+function timingItems(rows: readonly PlanningRow[], unit: "km" | "h") {
+  const drawn = remainingBarRows(rows)
+  const items = drawn.map((row) => ({
+    key: row.vehicleId,
+    label: vehicleIdentityParts({ code: row.code, plate: row.plate }).primary,
+    value: row.delta ?? 0,
+    tone: timingTone(row),
+    detail: timingDetail(row, unit) ?? undefined,
+    noData: row.delta == null,
+  }))
+  const text = new Map(drawn.map((row) => [row.vehicleId, timingText(row, unit)]))
   return { items, text }
 }
 
@@ -68,14 +71,15 @@ export async function PlanificacionTab({
   const today = todayInChile()
   const unitLabel = unit === "km" ? "por kilómetros" : "por horas"
   const timing = timingItems(data.rows, unit)
-  const excluded = data.rows.length - remainingBarRows(data.rows).length
   const { spans: [leftSpan, rightSpan], columns: chartColumns } = layoutChartGrid(["one", "one"])
   // «Borrar filtros» sólo si hay algo que borrar: en una vista sin filtros el CTA no haría nada.
   const clearHref = filterChips(filters, options, cross).length > 0 ? clearFiltersHref(PANEL, "planificacion", unit) : undefined
   const clearAction = clearHref ? <ClearFiltersAction href={clearHref} /> : undefined
-  // Los que se dibujan sin fecha estimada se cuentan aquí una vez, en vez de un «—» bajo cada barra.
+  // Los que se dibujan sin fecha estimada se cuentan aquí una vez, en vez de repetirlo fila por fila.
   const undatedDrawn = remainingBarRows(data.rows).slice(0, TOP_EQUIPMENT).filter((row) => !row.estimatedDate).length
-  const remainingDescription = `Barra: parte del intervalo ya recorrida. La marca es el ${Math.round((1 - NEXT_THRESHOLD) * 100)} % (umbral de «próxima»). La próxima es el punto en que tocaba la última mantención + el intervalo base de la pauta, aunque se haya hecho tarde.${excluded > 0 ? ` ${plural(excluded, "equipo sin pauta o lectura no aparece", "equipos sin pauta o lectura no aparecen")}.` : ""}${undatedDrawn > 0 ? ` ${plural(undatedDrawn, "equipo no tiene", "equipos no tienen")} fecha estimada; el detalle por equipo dice por qué.` : ""}`
+  // Una línea: la leyenda de la barra. Los equipos sin pauta o lectura ya están en la tira de cifras («Sin cálculo»); la fecha
+  // estimada está en el nombre y el `title` de cada fila, y sólo se avisa de los que no la tienen.
+  const remainingDescription = `La línea es cuando toca; la marca, el ${Math.round((1 - NEXT_THRESHOLD) * 100)} % del intervalo. Lo vencido sigue a la derecha.${undatedDrawn > 0 ? ` ${plural(undatedDrawn, "equipo sin fecha estimada", "equipos sin fecha estimada")}.` : ""}`
   const emptyTitle = filters.planningState && data.counts.total > 0
     ? `Ningún equipo está en estado «${PLANNING_STATE_LABEL[filters.planningState]}»`
     : `Sin equipos ${unitLabel} con estos filtros`
@@ -99,7 +103,7 @@ export async function PlanificacionTab({
         id="planificacion-faltan"
         chartColumns={chartColumns}
         title="¿Cuánto le falta a cada equipo?"
-        note="Ordenado por lo que falta: arriba lo vencido. Clic en un equipo lo filtra."
+        titleHidden
         links={[]}
         charts={(
           <>
@@ -119,7 +123,7 @@ export async function PlanificacionTab({
             <ChartSlot span={rightSpan!}>
               <ChartFrame
                 title="¿Se hizo a tiempo la última mantención?"
-                description={`${unit === "km" ? "Cuántos kilómetros" : "Cuántas horas"} de diferencia hubo entre cuando tocaba y cuando se hizo. Verde: a tiempo o antes. Ámbar: algo tarde. Rojo: muy tarde.`}
+                description={`Diferencia en ${unit === "km" ? "km" : "horas"} entre cuando tocaba y cuando se hizo. Verde: a tiempo o antes; naranja: algo tarde; rojo: muy tarde.`}
               >
                 <CrossFilterBars
                   ariaLabel={`Diferencia entre cuando tocaba y cuando se hizo la última mantención, por equipo (${unit === "km" ? "kilómetros" : "horas"})`}
@@ -131,6 +135,7 @@ export async function PlanificacionTab({
                   emptyMessage={NO_TIMING}
                   emptyAction={clearAction}
                   limit={TOP_EQUIPMENT}
+                  limitNote="mismo orden que Faltantes"
                   viewAllHref={DETAIL_ANCHOR}
                 />
               </ChartFrame>

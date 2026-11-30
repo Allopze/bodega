@@ -58,11 +58,11 @@ describe("pestaña Planificación · sin período (PAN4-6)", () => {
     expect(document.body.textContent).not.toMatch(/en el período/i)
   })
 
-  it("la pregunta de cada sección dice qué mide; la explicación de «próxima» va al gráfico de faltantes (UI-PAN-14)", async () => {
+  it("la pregunta de cada sección dice qué mide; la leyenda de la barra va al gráfico de faltantes (UI-PAN-14)", async () => {
     data.load.mockResolvedValue(planning([]))
     await renderTab()
     expect(screen.getByText(/La última mantención de cada equipo/)).toBeTruthy()
-    expect(screen.getAllByText(/aunque se haya hecho tarde/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/La línea es cuando toca; la marca, el 85 % del intervalo/)).toBeTruthy()
   })
 
   it("una última mantención lejana se muestra sin la nota de «fuera de rango» al pasar el cursor", async () => {
@@ -84,7 +84,10 @@ describe("pestaña Planificación · secciones", () => {
     expect(screen.getByRole("heading", { level: 3, name: "Faltantes para la próxima mantención" })).toBeTruthy()
     expect(screen.getByRole("heading", { level: 3, name: "¿Se hizo a tiempo la última mantención?" })).toBeTruthy()
     expect(document.querySelectorAll("[data-dashboard-panel]")).toHaveLength(2)
-    expect(screen.getByText(/La marca es el 85 % \(umbral de «próxima»\)/)).toBeTruthy()
+    // La leyenda del gráfico de faltantes es una línea y el título de la sección, sólo para lectores de pantalla.
+    expect(screen.getByText("La línea es cuando toca; la marca, el 85 % del intervalo. Lo vencido sigue a la derecha.")).toBeTruthy()
+    expect(screen.getByRole("heading", { level: 2, name: "¿Cuánto le falta a cada equipo?" }).className).toContain("sr-only")
+    expect(screen.queryByText(/Clic en un equipo lo filtra/)).toBeNull()
   })
 
   it("la tira de cifras filtra por estado con enlaces que reemplazan y marca la vigente", async () => {
@@ -106,7 +109,7 @@ describe("pestaña Planificación · secciones", () => {
 })
 
 describe("pestaña Planificación · faltantes y «¿a tiempo?»", () => {
-  it("cada equipo dice cuánto falta o cuánto lleva vencido, con su fecha estimada", async () => {
+  it("cada equipo dice cuánto falta o cuánto lleva vencido; la fecha estimada va en su nombre accesible y su title", async () => {
     data.load.mockResolvedValue(planning([
       planningRow({ vehicleId: "v-1", plate: "AAAA11", code: "KA-1", remaining: -11_801, estimatedDate: "2026-10-09" }),
       planningRow({ vehicleId: "v-2", plate: "BBBB22", code: "KA-2", remaining: 3_144, estimatedDate: "2026-12-16" }),
@@ -117,17 +120,17 @@ describe("pestaña Planificación · faltantes y «¿a tiempo?»", () => {
     const group = within(screen.getByRole("group", { name: "Faltantes para la próxima mantención por equipo" }))
     expect(group.getAllByRole("button")).toHaveLength(3)
     expect(group.getByText("pasada por 11.801 km")).toBeTruthy()
-    expect(group.getByText("desde ≈ 09-10-2026")).toBeTruthy()
     expect(group.getByText("faltan 3.144 km")).toBeTruthy()
-    expect(group.getByText("≈ 16-12-2026")).toBeTruthy()
-    // Sin fecha estimada la barra no lleva nota (antes, un «—» por fila): lo dice su nombre accesible y,
-    // una vez, la descripción del gráfico.
+    // Una sola línea por equipo: la fecha ya no es una segunda línea de la fila, ni hay un «—» fila por fila.
+    expect(group.queryByText(/≈/)).toBeNull()
     expect(group.queryByText("—")).toBeNull()
-    expect(group.getByRole("button", { name: /KA-3: faltan 6\.000 km\. Sin fecha estimada/ })).toBeTruthy()
-    expect(screen.getByText(/1 equipo no tiene fecha estimada; el detalle por equipo dice por qué/)).toBeTruthy()
-    expect(group.getByRole("button", { name: /KA-1: pasada por 11\.801 km/ })).toBeTruthy()
-    // El equipo sin pauta no se dibuja y la descripción lo dice.
-    expect(screen.getByText(/1 equipo sin pauta o lectura no aparece/)).toBeTruthy()
+    expect(group.getByRole("button", { name: /KA-1: pasada por 11\.801 km\. Fecha estimada desde ≈ 09-10-2026/ })).toBeTruthy()
+    expect(group.getByRole("button", { name: /KA-2: faltan 3\.144 km\. Fecha estimada ≈ 16-12-2026/ }).getAttribute("title")).toBe("KA-135 · RBYD98 · Cabrero · Fecha estimada ≈ 16-12-2026")
+    const undated = group.getByRole("button", { name: /KA-3: faltan 6\.000 km\. Sin fecha estimada/ })
+    expect(undated.getAttribute("title")).toContain("Sin fecha estimada: El equipo no registra uso en los últimos 30 días")
+    // La leyenda sólo avisa de los que no tienen fecha; los sin pauta o lectura ya están en la tira de cifras y no se dibujan.
+    expect(screen.getByText(/1 equipo sin fecha estimada\./)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/sin pauta o lectura no aparece/)
     expect(group.queryByText(/DDDD44/)).toBeNull()
   })
 
@@ -148,7 +151,122 @@ describe("pestaña Planificación · faltantes y «¿a tiempo?»", () => {
   it("en horas habla de horas", async () => {
     data.load.mockResolvedValue(planning([planningRow({ unit: "h", remaining: 80, dailyUsage: 8 })]))
     await renderTab(contextOf({ unit: "h" }))
-    expect(screen.getByText(/^Cuántas horas de diferencia/)).toBeTruthy()
+    expect(screen.getByText(/^Diferencia en horas entre cuando tocaba y cuando se hizo/)).toBeTruthy()
+  })
+})
+
+/** Los códigos de los botones de un grupo de barras, en el orden en que se dibujan. */
+const codesOf = (group: HTMLElement) => within(group).getAllByRole("button").map((button) => button.getAttribute("aria-label")!.split(":")[0])
+
+describe("pestaña Planificación · los dos gráficos son de los mismos equipos", () => {
+  const rows = () => [
+    // Fuera de orden a propósito: el orden de las filas es el de «Faltantes» (lo más vencido arriba), no el de la magnitud del desvío.
+    planningRow({ vehicleId: "v-1", plate: "AAAA11", code: "KA-1", remaining: -2_000, delta: -100 }),
+    planningRow({ vehicleId: "v-2", plate: "BBBB22", code: "KA-2", remaining: 1_000, delta: -9_000, base: 10_000 }),
+    planningRow({ vehicleId: "v-3", plate: "CCCC33", code: "KA-3", remaining: 4_000, delta: null, programmed: null, real: null }),
+    planningRow({ vehicleId: "v-4", plate: "DDDD44", code: "KA-4", remaining: 8_000, delta: 5_000 }),
+    // Sin pauta o lectura: no se dibuja en ninguno de los dos.
+    planningRow({ vehicleId: "v-5", plate: "EEEE55", code: "KA-5", remaining: null, next: null, base: null, delta: -50_000 }),
+  ]
+  const groups = () => ({
+    remaining: screen.getByRole("group", { name: "Faltantes para la próxima mantención por equipo" }),
+    timing: screen.getByRole("group", { name: /Diferencia entre cuando tocaba y cuando se hizo/ }),
+  })
+
+  it("mismas filas en el mismo orden; el equipo sin dato ocupa su fila con «Sin dato» y sin barra", async () => {
+    data.load.mockResolvedValue(planning(rows()))
+    await renderTab()
+    const { remaining, timing } = groups()
+    expect(codesOf(remaining)).toEqual(["KA-1", "KA-2", "KA-3", "KA-4"])
+    expect(codesOf(timing)).toEqual(codesOf(remaining))
+    // Con desvío 9.000 en KA-2 y 100 en KA-1, el orden por magnitud habría puesto a KA-2 primero y a KA-3 fuera.
+    const noData = within(timing).getByRole("button", { name: "KA-3: Sin dato" })
+    expect(noData.textContent).toBe("KA-3Sin dato")
+    expect(noData.querySelector("[style]")).toBeNull()
+    expect(noData.querySelector(".text-\\[var\\(--color-text-muted\\)\\]")).toBeTruthy()
+    expect(within(timing).queryByText(/KA-5/)).toBeNull()
+  })
+
+  it("con más de 15 equipos los dos dibujan los mismos 15 primeros y dicen cuántos hay", async () => {
+    const many = Array.from({ length: 20 }, (_, i) => planningRow({
+      vehicleId: `v-${i}`, plate: `P${String(i).padStart(5, "0")}`, code: `KA-${i + 1}`, remaining: i * 100 - 500, delta: i % 3 === 0 ? null : -(i * 10),
+    }))
+    data.load.mockResolvedValue(planning(many))
+    await renderTab()
+    const { remaining, timing } = groups()
+    expect(codesOf(remaining)).toHaveLength(15)
+    expect(codesOf(timing)).toEqual(codesOf(remaining))
+    expect(screen.getByText("15 de 20; ordena por lo que falta.")).toBeTruthy()
+    expect(screen.getByText("15 de 20; mismo orden que Faltantes.")).toBeTruthy()
+  })
+
+  it("cada fila tiene la misma anatomía y la misma altura mínima en uno y otro", async () => {
+    data.load.mockResolvedValue(planning(rows()))
+    await renderTab()
+    const { remaining, timing } = groups()
+    const buttons = [...within(remaining).getAllByRole("button"), ...within(timing).getAllByRole("button")]
+    for (const button of buttons) {
+      expect(button.className).toContain("min-h-11")
+      expect(button.className).toContain("sm:min-h-8")
+      // rótulo · pista · cifra
+      expect(button.children).toHaveLength(3)
+      expect(button.children[1]!.className).toContain("max-w-md")
+    }
+    // El grupo devuelve el `px-1` de las filas al borde: el rótulo parte en la x del título del gráfico.
+    expect(remaining.className).toContain("-mx-1")
+    expect(timing.className).toContain("-mx-1")
+  })
+
+  it("la alerta «próxima» y «algo tarde» usa el mismo relleno en los dos gráficos", async () => {
+    data.load.mockResolvedValue(planning([
+      planningRow({ vehicleId: "v-1", code: "KA-1", plate: "AAAA11", remaining: 1_000, base: 10_000, delta: -300, programmed: 10_000, real: 10_300 }),
+    ]))
+    await renderTab()
+    const { remaining, timing } = groups()
+    const fillOf = (group: HTMLElement) => {
+      const bar = group.querySelector("button [style*='mant-orange']") as HTMLElement
+      return [bar.style.background, bar.style.border]
+    }
+    expect(fillOf(remaining)).toEqual(fillOf(timing))
+    expect(fillOf(remaining)[0]).toBe("var(--mant-orange)")
+    expect(fillOf(remaining)[1]).toContain("var(--mant-orange-edge)")
+    // El texto en alerta sigue siendo la tinta de advertencia (AA), no el relleno.
+    expect(within(remaining).getByText("faltan 1.000 km").className).toContain("text-[var(--color-warning-ink)]")
+    expect(within(timing).getByText("300 km tarde").className).toContain("text-[var(--color-warning-ink)]")
+  })
+})
+
+describe("pestaña Planificación · faltantes no satura", () => {
+  const overdueWidth = (button: HTMLElement) => parseFloat((button.querySelector("[data-remaining-overdue]") as HTMLElement).style.width)
+
+  it("dos vencidos distintos (36.251 y 30.447 km) dan barras de vencido distintas, proporcionales al mayor", async () => {
+    data.load.mockResolvedValue(planning([
+      planningRow({ vehicleId: "v-1", code: "KA-1", plate: "AAAA11", remaining: -36_251, base: 40_000 }),
+      planningRow({ vehicleId: "v-2", code: "KA-2", plate: "BBBB22", remaining: -30_447, base: 40_000 }),
+      planningRow({ vehicleId: "v-3", code: "KA-3", plate: "CCCC33", remaining: -3_625, base: 40_000 }),
+    ]))
+    await renderTab()
+    const group = within(screen.getByRole("group", { name: "Faltantes para la próxima mantención por equipo" }))
+    const [first, second, third] = ["KA-1", "KA-2", "KA-3"].map((code) => group.getByRole("button", { name: new RegExp(`^${code}:`) }))
+    // El mayor vencido ocupa todo el tramo de la derecha de la línea (30 % de la pista) y los demás, su proporción.
+    expect(overdueWidth(first!)).toBeCloseTo(30, 5)
+    expect(overdueWidth(second!)).toBeCloseTo(30 * 30_447 / 36_251, 5)
+    expect(overdueWidth(second!)).toBeLessThan(overdueWidth(first!))
+    expect(overdueWidth(third!)).toBeCloseTo(30 * 3_625 / 36_251, 5)
+    // Lo recorrido del intervalo se llena entero hasta la línea (70 %) en las tres.
+    for (const button of [first!, second!, third!]) expect((button.querySelector("[data-remaining-done]") as HTMLElement).style.width).toBe("70%")
+    expect(first!.textContent).toContain("pasada por 36.251 km")
+    expect(second!.textContent).toContain("pasada por 30.447 km")
+  })
+
+  it("lo que aún no vence se llena sólo a la izquierda de la línea, sin barra de vencido", async () => {
+    data.load.mockResolvedValue(planning([
+      planningRow({ vehicleId: "v-1", code: "KA-1", plate: "AAAA11", remaining: 5_000, base: 10_000 }),
+    ]))
+    await renderTab()
+    const button = within(screen.getByRole("group", { name: "Faltantes para la próxima mantención por equipo" })).getByRole("button")
+    expect((button.querySelector("[data-remaining-done]") as HTMLElement).style.width).toBe("35%")
+    expect(button.querySelector("[data-remaining-overdue]")).toBeNull()
   })
 })
 
