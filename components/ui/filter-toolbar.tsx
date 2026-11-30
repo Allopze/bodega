@@ -18,8 +18,11 @@ export interface ActiveFilterChip {
    * El valor ya se lee en un control visible de la barra («Faena: Biodiversa»): el chip no se repite en
    * «Filtros activos», pero sigue contando como filtro activo (activa «Borrar filtros»). Los filtros que sólo
    * viven en «Más filtros» o que no tienen control (un clic en un gráfico) van sin esta marca.
+   * `"sm"`: el control sólo se ve desde `sm` (en el teléfono vive en «Más filtros»): el chip se ve en el
+   * teléfono y se oculta desde `sm` por CSS, sin esperar a JavaScript (un `useMediaQuery` lo dejaba ver un
+   * instante en escritorio).
    */
-  inBar?: boolean
+  inBar?: boolean | "sm"
 }
 
 export interface FilterToolbarProps {
@@ -57,7 +60,9 @@ export function FilterToolbar({
 
   const isFiltered = hasActiveFilters || activeChips.length > 0 || activeCount > 0
   // Sólo los que no se ven en un control de la barra: repetirlos en chips duplicaba cada valor (Panel, 2026-11-30).
-  const hiddenChips = activeChips.filter((chip) => !chip.inBar)
+  const hiddenChips = activeChips.filter((chip) => chip.inBar !== true)
+  // Si todos los que quedan se ocultan desde `sm`, la fila entera (con su rótulo) también.
+  const rowOnlyOnPhone = hiddenChips.length > 0 && hiddenChips.every((chip) => chip.inBar === "sm")
 
   return (
     <div className={cn("flex flex-col gap-2.5 mb-4", className)}>
@@ -76,10 +81,11 @@ export function FilterToolbar({
 
           {overflowFilters && (
             <>
+              {/* Tamaño estándar (34 px): con `sm` (30 px) era el único control más bajo que los segmentados y
+                  filtros de la barra (Panel de mantención, 2026-11-30). */}
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
                 onClick={() => setSheetOpen(true)}
                 className="relative"
                 // Visible: "Más filtros" + insignia. Sin esto el nombre
@@ -147,12 +153,12 @@ export function FilterToolbar({
 
       {/* Removable chips */}
       {hiddenChips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className={cn("flex flex-wrap items-center gap-1.5", rowOnlyOnPhone && "sm:hidden")}>
           <span className="text-xs text-[var(--color-text-subtle)] font-medium">Filtros activos:</span>
           {hiddenChips.map((chip) => (
             <span
               key={`${chip.key}-${chip.value}`}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-0.5 text-xs text-[var(--color-text)]"
+              className={cn("inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-0.5 text-xs text-[var(--color-text)]", chip.inBar === "sm" && "sm:hidden")}
             >
               <span className="text-[var(--color-text-subtle)]">{chip.label}:</span>
               <span className="max-w-[12rem] truncate font-medium" title={chip.displayValue}>{chip.displayValue}</span>

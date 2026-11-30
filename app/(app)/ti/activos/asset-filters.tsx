@@ -6,7 +6,6 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { useMediaQuery } from "@/lib/hooks/use-media-query"
 import { IT_ASSET_STATUS_META } from "@/lib/services/ti/constants"
 
 const ALL = "_all"
@@ -86,8 +85,8 @@ export function AssetFilters({ types, workers, worksites, suppliers, current }: 
   const pathname = usePathname()
   const searchParams = useSearchParams()
   // Tipo, estado, faena y orden están en la barra sólo desde `sm`; en el teléfono viven en «Más filtros» y su chip es
-  // lo único que dice qué está aplicado.
-  const primaryInBar = useMediaQuery("(min-width: 640px)")
+  // lo único que dice qué está aplicado. `"sm"` oculta el chip desde `sm` por CSS (sin parpadeo al hidratar).
+  const primaryInBar = "sm" as const
 
   function setParam(key: string, value: string | null) {
     // URL viva, no el `current` del render del servidor: si el usuario escribe
