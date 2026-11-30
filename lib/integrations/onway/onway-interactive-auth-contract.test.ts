@@ -5,6 +5,7 @@ import {
   isOnwayChallengeSolvedUrl,
   onwayChallengeRemainingMs,
   parseOnwayChallengeInput,
+  sanitizeOnwayChallengeText,
 } from "./onway-interactive-auth-contract"
 
 const viewport = { width: 1_280, height: 720 }
@@ -62,5 +63,23 @@ describe("navegación permitida y vencimiento", () => {
     expect(onwayChallengeRemainingMs(10_000, "awaiting", 9_000)).toBe(1_000)
     expect(onwayChallengeRemainingMs(10_000, "awaiting", 11_000)).toBe(0)
     expect(onwayChallengeRemainingMs(10_000, "solved", 0)).toBe(0)
+  })
+})
+
+describe("sanitizeOnwayChallengeText", () => {
+  it("limpia el código copiado de un correo: saltos, tabulaciones y espacios en los extremos", () => {
+    expect(sanitizeOnwayChallengeText("  123456\r\n")).toBe("123456")
+    expect(sanitizeOnwayChallengeText("\t12 34 56\n")).toBe("12 34 56")
+    expect(sanitizeOnwayChallengeText("12\u000734")).toBe("1234")
+  })
+
+  it("lo que queda se acepta como texto de la vista", () => {
+    const text = sanitizeOnwayChallengeText(" 987654\n")!
+    expect(parseOnwayChallengeInput({ kind: "text", text }, viewport)).toEqual({ kind: "text", text: "987654" })
+  })
+
+  it("rechaza lo vacío y lo que excede el tope", () => {
+    expect(sanitizeOnwayChallengeText(" \n\t ")).toBeNull()
+    expect(sanitizeOnwayChallengeText("x".repeat(201))).toBeNull()
   })
 })

@@ -19,6 +19,13 @@ export const ONWAY_CHALLENGE_MAX_TEXT = 200
 
 export type OnwayChallengeStatus = "awaiting" | "solved" | "expired" | "cancelled" | "failed"
 
+/**
+ * En qué va la apertura de la vista. La apertura puede tardar cerca de dos
+ * minutos (esperar la lectura en curso, abrir el portal, presentar la
+ * credencial) y la vista lo dice por etapa en vez de un «Preparando…» mudo.
+ */
+export type OnwayChallengeStartPhase = "waiting_read" | "opening" | "submitting"
+
 export interface OnwayChallengeViewport {
   width: number
   height: number
@@ -49,6 +56,21 @@ export type OnwayChallengeInput =
   | { kind: "up"; x: number; y: number }
   | { kind: "text"; text: string }
   | { kind: "key"; key: OnwayChallengeKey }
+
+// Los caracteres de control no aportan a un código y sí permiten colar
+// secuencias raras en la página; Enter/Backspace viajan como `key`.
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/
+
+/**
+ * Deja un código pegado o escrito en el campo de la vista listo para enviarse:
+ * sin saltos de línea ni tabulaciones (un correo los arrastra al copiar) y sin
+ * espacios en los extremos. `null` si no queda nada o excede el tope.
+ */
+export function sanitizeOnwayChallengeText(raw: string): string | null {
+  const text = raw.replace(/[\r\n\t]+/g, "").replace(new RegExp(CONTROL_CHARS.source, "g"), "").trim()
+  if (text.length === 0 || text.length > ONWAY_CHALLENGE_MAX_TEXT) return null
+  return text
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
@@ -89,9 +111,7 @@ export function parseOnwayChallengeInput(
       if (typeof input.text !== "string") return null
       const text = input.text
       if (text.length === 0 || text.length > ONWAY_CHALLENGE_MAX_TEXT) return null
-      // Los caracteres de control no aportan a un código y sí permiten colar
-      // secuencias raras en la página; Enter/Backspace viajan como `key`.
-      if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(text)) return null
+      if (CONTROL_CHARS.test(text)) return null
       return { kind: "text", text }
     }
     case "key": {

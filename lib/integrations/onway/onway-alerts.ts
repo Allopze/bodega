@@ -24,7 +24,7 @@
  * registra sus propios errores.
  */
 import { logger } from "@/lib/logger"
-import { todayInChile } from "@/lib/utils"
+import { formatDateTime, todayInChile } from "@/lib/utils"
 import { createNotifications } from "@/lib/services/notification-create"
 import { getUserIdsWithPermission } from "@/lib/services/notification-targeting"
 import type { OnwayClientErrorCode } from "./onway-client"
@@ -59,8 +59,10 @@ export interface OnwayAlertInput {
 
 /** Texto de usuario: qué pasó y qué hacer, sin códigos técnicos en el título. */
 function messageFor(input: OnwayAlertInput): { title: string; body: string } {
+  // En hora de Chile, como el resto de la plataforma: el ISO cortado decía
+  // «01:30 UTC» para una posición que en Monitoreo GPS figura a las 22:30.
   const stale = input.latestObservedAt
-    ? ` La última posición recibida es del ${input.latestObservedAt.slice(0, 16).replace("T", " ")} UTC.`
+    ? ` La última posición recibida es del ${formatDateTime(input.latestObservedAt)}.`
     : ""
   switch (input.code) {
     case "ONWAY_INTERACTIVE_AUTH_REQUIRED":
