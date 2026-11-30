@@ -87,8 +87,10 @@ test.describe("Inspecciones — programación: un solo filtro de estado", () => 
     await expect(fila.getByText("Detenida", { exact: true })).toBeVisible()
     await expect(fila.getByRole("button", { name: "Reactivar" })).toBeVisible()
 
-    // Un solo chip de estado, y quitarlo limpia la URL.
-    await page.getByRole("button", { name: "Eliminar filtro Estado" }).click()
+    // El estado se lee en el selector y no se repite en un chip, pero cuenta como filtro: «Limpiar filtros» lo quita y limpia la URL.
+    await expect(page.getByRole("combobox", { name: "Filtrar programaciones por estado" })).toHaveText("Detenidas")
+    await expect(page.getByRole("button", { name: "Eliminar filtro Estado" })).toHaveCount(0)
+    await page.getByRole("button", { name: "Limpiar filtros" }).click()
     await expect(page).not.toHaveURL(/estado=|vista=/, { timeout: 30_000 })
 
     // El enlace de la bandeja (`vista=vencidas`) y la forma vieja (`estado=overdue`) abren el mismo filtro.

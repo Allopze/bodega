@@ -780,8 +780,11 @@ test.describe.serial("Combustible — casos de una carga: filtro por estado, fic
     await expect(filas).toHaveCount(1)
     await expect(filas.first()).toContainText("QA_E2E regla media")
 
-    // El chip quita el filtro y el selector vuelve a «Cualquier estado».
-    await page.getByRole("button", { name: "Eliminar filtro Estado", exact: true }).click()
+    // El selector ya dice «Tomada»: no hay chip del estado. Se quita eligiendo «Cualquier estado» y el selector vuelve a ese valor.
+    await expect(estado).toContainText("Tomada")
+    await expect(page.getByRole("button", { name: "Eliminar filtro Estado", exact: true })).toHaveCount(0)
+    await estado.click()
+    await page.getByRole("option", { name: "Cualquier estado", exact: true }).click()
     await expect(page).not.toHaveURL(/estado=/)
     await expect(estado).toContainText("Cualquier estado")
     await expect(filas).toHaveCount(3)

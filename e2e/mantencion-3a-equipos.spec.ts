@@ -61,11 +61,13 @@ test.describe("E2E 6 · Equipos", () => {
     await page.getByRole("button", { name: /^Ordenar por Faena/ }).click()
     await expect(faenaHeader).not.toHaveAttribute("aria-sort", /./)
 
-    // El estado viaja en la URL (el panel enlaza así) y aparece como filtro activo que se puede quitar.
+    // El estado viaja en la URL (el panel enlaza así) y se lee en su selector de la barra: no se repite en un chip, pero sigue contando
+    // como filtro activo y «Limpiar filtros» lo quita.
     await page.goto("/mantencion/equipos?estado=proxima")
-    await expect(page.getByRole("button", { name: "Eliminar filtro Estado de mantención", exact: true })).toBeVisible()
+    await expect(page.getByRole("combobox", { name: "Estado de mantención", exact: true })).toContainText("Próxima")
+    await expect(page.getByRole("button", { name: "Eliminar filtro Estado de mantención", exact: true })).toHaveCount(0)
     await expect(page.getByRole("row").nth(1)).toContainText("Próxima")
-    await page.getByRole("button", { name: "Eliminar filtro Estado de mantención", exact: true }).click()
+    await page.getByRole("button", { name: "Limpiar filtros", exact: true }).click()
     await expect(page).not.toHaveURL(/estado=/)
     expect(errors).toEqual([])
   })

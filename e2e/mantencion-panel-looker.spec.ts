@@ -66,6 +66,8 @@ test("las cuatro pestañas cargan sus bloques, la pregunta que responden y la ba
   await expect(page.locator("[data-planning-summary]")).toBeVisible()
   await expect(page.getByText("Faltantes para la próxima mantención", { exact: true })).toBeVisible()
   await expect(page.getByText("¿Se hizo a tiempo la última mantención?", { exact: true })).toBeVisible()
+  // El título de la sección (h2) queda sólo para lectores de pantalla: está en el árbol, pero lo que se ve es el título de cada gráfico.
+  await expect(page.getByRole("heading", { name: "¿Cuánto le falta a cada equipo?", exact: true })).toBeAttached()
   await expect(row(planningTable(page), QA.a1.plate)).toBeVisible()
   await expect(filterBar(page)).toBeVisible()
 
@@ -74,6 +76,7 @@ test("las cuatro pestañas cargan sus bloques, la pregunta que responden y la ba
   for (const stat of ["Trabajos correctivos", "Horas hombre", "Equipos con correctivo", "Sin foto de respaldo"]) {
     await expect(page.getByText(stat, { exact: true }).first()).toBeVisible()
   }
+  await expect(page.getByRole("heading", { name: "¿Dónde se concentra el trabajo?", exact: true })).toBeAttached() // h2 sólo para lectores de pantalla
   // Por rol de encabezado: cada tabla «Ver datos» repite el título del gráfico en un `<caption>` oculto (dos nodos de texto).
   await expect(page.getByRole("heading", { name: "Horas y registros por equipo", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "Horas trabajadas por conductor", exact: true })).toBeVisible()
@@ -86,6 +89,7 @@ test("las cuatro pestañas cargan sus bloques, la pregunta que responden y la ba
 
   await page.goto(urlA("preventivo"))
   await expect(page.getByText("¿Se están cumpliendo las pautas y con qué evidencia?")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "¿Se cumplen las pautas?", exact: true })).toBeAttached() // h2 sólo para lectores de pantalla
   await expect(page.getByRole("heading", { name: "Cumplimiento por mes", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "Cumplimiento por faena y mecánico", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "Cumplimiento por equipo", exact: true })).toBeVisible()
@@ -179,7 +183,10 @@ test("Correctivo: un trabajo filtra a sus conductores y un conductor deja la tab
   await expect(driverBar).not.toHaveAttribute("aria-current", /./)
   await otButton.click()
   await expect.poll(() => param(page, "x_ot")).toBeNull()
-  await expect(filterBar(page).getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(1) // sólo la faena de la URL
+  // Sólo queda la faena de la URL y el control «Faena: …» ya la nombra: no hay chip ni «Filtros activos:», pero sigue contando como filtro.
+  await expect(filterBar(page).getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(0)
+  await expect(filterBar(page)).not.toContainText("Filtros activos:")
+  await expect(filterBar(page).getByRole("button", { name: "Borrar filtros" })).toBeVisible()
 })
 
 test("Correctivo: el clic en una fila filtra por el trabajo, el embudo por el equipo y la patente sólo abre su historial", async ({ page }) => {
@@ -313,7 +320,7 @@ test("cambiar de pestaña conserva la unidad, el período y la faena y suelta el
   await expect(row(equipmentTable(page), QA.m1.plate)).toBeVisible()
 })
 
-test("la barra filtra por faena múltiple, equipo con buscador y frecuencia, y cada uno queda en la URL y en un chip", async ({ page }) => {
+test("la barra filtra por faena múltiple, equipo con buscador y frecuencia, y cada uno queda en la URL y en su control", async ({ page }) => {
   await page.goto(tabUrl("preventivo"))
   await ready(page)
   const bar = filterBar(page)
@@ -325,6 +332,7 @@ test("la barra filtra por faena múltiple, equipo con buscador y frecuencia, y c
   await expect.poll(() => param(page, "faena")).toBe(`${QA.wsA.id},${QA.wsB.id}`)
   await expect(page.getByRole("checkbox", { name: QA.wsB.name, exact: true })).toBeChecked()
   await page.keyboard.press("Escape")
+  // Con dos faenas el control dice «2 seleccionados» y ya no nombra a ninguna: sus dos chips sí se ven.
   await expect(bar.getByRole("button", { name: "Faena: 2 seleccionados" })).toBeVisible()
   await expect(chip(page, "Faena", QA.wsA.name)).toBeVisible()
   await expect(chip(page, "Faena", QA.wsB.name)).toBeVisible()
@@ -336,46 +344,78 @@ test("la barra filtra por faena múltiple, equipo con buscador y frecuencia, y c
   await page.getByRole("checkbox", { name: rx(QA.a1.code) }).click()
   await expect.poll(() => param(page, "equipo")).toBe(QA.a1.id)
   await page.keyboard.press("Escape")
-  await expect(chip(page, "Equipo", rx(QA.a1.code))).toBeVisible()
+  // Un solo equipo: el control lo nombra («Equipo: …») y no se repite como chip.
+  await expect(bar.getByRole("button", { name: /^Equipo:/ })).toHaveAccessibleName(new RegExp(`^Equipo: .*${rx(QA.a1.code).source}`))
+  await expect(chip(page, "Equipo")).toHaveCount(0)
 
   await bar.getByRole("button", { name: /^Frecuencia:/ }).click()
   await page.getByRole("checkbox", { name: /^40\.000 km/ }).click()
   await expect.poll(() => param(page, "frecuencia")).toBe("40000")
   await page.keyboard.press("Escape")
-  await expect(chip(page, "Frecuencia", "40.000 km")).toBeVisible()
+  await expect(bar.getByRole("button", { name: "Frecuencia: 40.000 km", exact: true })).toBeVisible()
+  await expect(chip(page, "Frecuencia")).toHaveCount(0)
 
+  // Quedan los dos chips de las faenas (el control no las nombra), «Filtros activos:» y «Borrar filtros»; equipo y frecuencia cuentan igual.
+  await expect(bar.getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(2)
+  await expect(bar.getByText("Filtros activos:")).toBeVisible()
+  await expect(bar.getByRole("button", { name: "Borrar filtros" })).toBeVisible()
   // Los tres filtros acotan lo que se ve: sólo el camión A1 y sólo su pauta de 40.000 km.
-  await expect(bar.getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(4)
   await expect(row(equipmentTable(page), QA.a1.plate)).toContainText("40.000 KM")
   await expect(row(equipmentTable(page), QA.a1.plate)).not.toContainText("10.000 KM")
   await expect(row(equipmentTable(page), QA.b1.plate)).toHaveCount(0)
   expect(param(page, "desde")).toBe(new URLSearchParams(PERIOD).get("desde"))
 })
 
-test("quitar un chip deja el resto de los chips y de los parámetros", async ({ page }) => {
+test("quitar un filtro deja el resto de los filtros y de los parámetros", async ({ page }) => {
   await page.goto(tabUrl("preventivo", { faena: `${QA.wsA.id},${QA.wsB.id}`, equipo: QA.a1.id, frecuencia: "40000" }))
   await ready(page)
+  const bar = filterBar(page)
   const remove = (label: string, value?: string | RegExp) => chip(page, label, value).getByRole("button", { name: `Eliminar filtro ${label}`, exact: true }).click()
-  await expect(filterBar(page).getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(4)
+  /** Equipo y frecuencia se leen en su control y no tienen chip: se quitan eligiendo «Todos»/«Todas» en su popover. */
+  const clearFromControl = async (label: "Equipo" | "Frecuencia", all: "Todos" | "Todas") => {
+    await bar.getByRole("button", { name: new RegExp(`^${label}:`) }).click()
+    await page.getByRole("dialog").filter({ has: page.getByRole("checkbox") }).getByRole("checkbox", { name: all, exact: true }).click()
+    await page.keyboard.press("Escape")
+  }
 
+  // Con dos faenas el control dice «2 seleccionados»: sus dos chips se ven. El equipo y la frecuencia ya están en su control.
+  await expect(bar.getByRole("button", { name: "Faena: 2 seleccionados" })).toBeVisible()
+  await expect(bar.getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(2)
+  await expect(chip(page, "Faena")).toHaveCount(2)
+  await expect(chip(page, "Equipo")).toHaveCount(0)
+  await expect(chip(page, "Frecuencia")).toHaveCount(0)
+  await expect(bar.getByRole("button", { name: /^Equipo:/ })).toHaveAccessibleName(new RegExp(`^Equipo: .*${rx(QA.a1.code).source}`))
+  await expect(bar.getByRole("button", { name: "Frecuencia: 40.000 km", exact: true })).toBeVisible()
+
+  // Quitar una faena deja la otra, el equipo y la frecuencia. La que queda es la única del control: pasa a leerse ahí y su chip se va.
   await remove("Faena", QA.wsB.name)
   await expect.poll(() => param(page, "faena")).toBe(QA.wsA.id)
-  await expect(chip(page, "Faena")).toHaveCount(1)
-  await expect(chip(page, "Faena", QA.wsA.name)).toBeVisible()
   expect(param(page, "equipo")).toBe(QA.a1.id)
   expect(param(page, "frecuencia")).toBe("40000")
+  await expect(bar.getByRole("button", { name: `Faena: ${QA.wsA.name}`, exact: true })).toBeVisible()
+  await expect(bar.getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(0)
+  await expect(bar.getByText("Filtros activos:")).toHaveCount(0)
+  // Sin chips sigue habiendo filtros: «Borrar filtros» no desaparece.
+  await expect(bar.getByRole("button", { name: "Borrar filtros" })).toBeVisible()
 
-  await remove("Frecuencia")
+  await clearFromControl("Frecuencia", "Todas")
   await expect.poll(() => param(page, "frecuencia")).toBeNull()
-  await expect(filterBar(page).getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(2)
   expect(param(page, "faena")).toBe(QA.wsA.id)
   expect(param(page, "equipo")).toBe(QA.a1.id)
+  await expect(bar.getByRole("button", { name: "Frecuencia: Todas", exact: true })).toBeVisible()
 
-  await remove("Equipo")
+  await clearFromControl("Equipo", "Todos")
   await expect.poll(() => param(page, "equipo")).toBeNull()
-  await expect(chip(page, "Faena", QA.wsA.name)).toBeVisible()
+  expect(param(page, "faena")).toBe(QA.wsA.id)
   expect(param(page, "desde")).toBe(new URLSearchParams(PERIOD).get("desde"))
   expect(param(page, "pestana")).toBe("preventivo")
+  await expect(bar.getByRole("button", { name: "Equipo: Todos", exact: true })).toBeVisible()
+  await expect(bar.getByRole("button", { name: `Faena: ${QA.wsA.name}`, exact: true })).toBeVisible()
+
+  // La faena que queda es el último filtro: «Borrar filtros» la quita.
+  await bar.getByRole("button", { name: "Borrar filtros" }).click()
+  await expect.poll(() => param(page, "faena")).toBeNull()
+  await expect(bar.getByRole("button", { name: "Borrar filtros" })).toHaveCount(0)
 })
 
 test("Preventivo: las barras de mes y de faena + mecánico filtran, se quitan con un segundo clic y sobreviven a la recarga", async ({ page }) => {
@@ -549,7 +589,8 @@ test("el teclado opera un trabajo, una pauta de la matriz y una barra con Enter 
   })
   await test.step("barra de mes", async () => {
     const control = page.getByRole("button", { name: /^oct 2026/ })
-    await tabTo(page, page.getByRole("heading", { name: "¿Se cumplen las pautas?", exact: true }), control)
+    // El h2 «¿Se cumplen las pautas?» es sólo para lectores de pantalla (1 px, no se puede pulsar): se parte del título visible del primer gráfico.
+    await tabTo(page, page.getByRole("heading", { name: "Cumplimiento por mes", exact: true }), control)
     await pressTwice(control, "x_mes")
   })
 })

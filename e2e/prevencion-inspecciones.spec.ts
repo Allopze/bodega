@@ -155,16 +155,18 @@ test.describe("Inspecciones — bandeja de ejecuciones", () => {
     await expect(page.getByRole("row").filter({ hasText: "INSP-E2E-0003" })).toBeVisible({ timeout: 30_000 })
   })
 
-  test("el filtro por estado deja su chip y se puede limpiar", async ({ page }) => {
+  test("el filtro por estado se lee en su selector, cuenta como filtro y se puede limpiar", async ({ page }) => {
     await page.getByLabel("Estado de la inspección").click()
     await page.getByRole("option", { name: "Pendiente de ejecución", exact: true }).click()
 
     await expect(page).toHaveURL(/estado=planned/, { timeout: 15_000 })
     await expect(page.getByRole("row").filter({ hasText: "INSP-E2E-0003" })).toHaveCount(0)
-    // El chip, y no el rótulo del selector: ése muestra el estado aunque no
-    // quede ninguna fila, así que la aserción sería vacía.
-    await expect(page.getByText("Filtros activos:")).toBeVisible()
-    await expect(page.getByRole("button", { name: "Eliminar filtro Estado" })).toBeVisible()
+    // El selector de la barra ya dice el estado: no se repite en un chip («Filtros activos:» ni «Eliminar filtro Estado»), pero sigue
+    // contando como filtro y «Limpiar filtros» sigue a la vista.
+    await expect(page.getByLabel("Estado de la inspección")).toContainText("Pendiente de ejecución")
+    await expect(page.getByText("Filtros activos:")).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Eliminar filtro Estado" })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Limpiar filtros" })).toBeVisible()
 
     await page.getByRole("button", { name: "Limpiar filtros" }).click()
     await expect(page).not.toHaveURL(/estado=planned/, { timeout: 15_000 })

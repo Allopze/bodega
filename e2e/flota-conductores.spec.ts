@@ -84,7 +84,7 @@ test.describe("Flota — Conductores", () => {
     await expect(filaDe(page, NOMBRES.vencida)).toContainText("Prórroga por 6 meses")
   })
 
-  test("el filtro de faena viaja en la URL y se quita con su chip", async ({ page }) => {
+  test("el filtro de faena viaja en la URL y se quita desde su selector", async ({ page }) => {
     await page.goto("/flota/conductores?estado=todos")
 
     await page.getByRole("combobox", { name: "Faena", exact: true }).click()
@@ -92,9 +92,16 @@ test.describe("Flota — Conductores", () => {
     await expect(page).toHaveURL(/faena=ws-e2e/)
     await expect(textoVisible(page, NOMBRES.vencida)).toBeVisible()
 
-    await page.getByRole("button", { name: "Eliminar filtro Faena", exact: true }).click()
-    await expect(page).not.toHaveURL(/faena=/)
+    // El selector de la barra ya dice la faena: no hay chip que la repita bajo la barra («Filtros activos:» ni «Eliminar filtro Faena»).
+    await expect(page.getByRole("combobox", { name: "Faena", exact: true })).toContainText("Faena E2E")
     await expect(page.getByRole("button", { name: "Eliminar filtro Faena", exact: true })).toHaveCount(0)
+    await expect(page.getByText("Filtros activos:")).toHaveCount(0)
+
+    // Se quita eligiendo «Todas las faenas» en el mismo selector.
+    await page.getByRole("combobox", { name: "Faena", exact: true }).click()
+    await page.getByRole("option", { name: "Todas las faenas", exact: true }).click()
+    await expect(page).not.toHaveURL(/faena=/)
+    await expect(page.getByRole("combobox", { name: "Faena", exact: true })).toContainText("Todas las faenas")
   })
 
   test("elegir clases y fecha y guardar renueva una licencia vencida", async ({ page }) => {
