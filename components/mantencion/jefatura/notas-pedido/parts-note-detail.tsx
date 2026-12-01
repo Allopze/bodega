@@ -14,7 +14,7 @@ import { NoteHistory } from "./note-history"
 import { NotePeopleLine } from "./note-people-line"
 import { NoteLineActions } from "./note-line-actions"
 import { NotePriorityFlag, NoteStatusBadge } from "./note-status-badge"
-import { ageText, isNotePending, quantityWithUnit, stageMeta } from "./parts-notes-format"
+import { ageText, isNotePending, lineActionsCoveredByHeader, quantityWithUnit, stageMeta } from "./parts-notes-format"
 import { isPartsNoteOpen } from "@/lib/mantencion/contracts"
 
 /** La nota con lo que impide anularla (`getPartsNote`): sólo quien puede anular recibe `voidBlocker` distinto de `null`. */
@@ -25,6 +25,25 @@ const PLAIN_LINK = "text-[var(--color-primary-ink)] underline-offset-2 hover:und
 
 function CodeLink({ href, children }: { href: string | null; children: ReactNode }) {
   return href ? <Link href={href} className={TEXT_LINK}>{children}</Link> : <span className="font-mono text-sm">{children}</span>
+}
+
+/**
+ * Lo que impide anular la nota, dicho bajo el encabezado (UI-NP-1, opción B): «Anula primero la solicitud» + el folio, o la OT
+ * donde se libera. Vivía en el encabezado, donde la oración larga le quitaba el sitio a la miga de pan. El enlace sólo va si quien
+ * mira puede abrir ese destino (M1): si no, el folio queda como texto, igual que `CodeLink`.
+ */
+function VoidBlockerNotice({ blocker, canOpenRequests, canOpenWorkOrder }: { blocker: VoidBlocker; canOpenRequests: boolean; canOpenWorkOrder: boolean }) {
+  const canOpen = blocker.target === "solicitud" ? canOpenRequests : blocker.target === "ot" ? canOpenWorkOrder : false
+  const href = canOpen ? blocker.href : null
+  return (
+    <Callout tone="info" title="No se puede anular todavía">
+      <p>
+        {blocker.text}{" "}
+        {blocker.linkLabel && <CodeLink href={href}>{blocker.linkLabel}</CodeLink>}
+        {blocker.linkLabel && "."}
+      </p>
+    </Callout>
+  )
 }
 
 function lineResolvedText(line: PartsNoteDetailLine): string | null {
@@ -42,11 +61,13 @@ function suggestedSupplierText(line: PartsNoteDetailLine): string | null {
   return text || null
 }
 
-function Line({ note, line, canAct, buyHref, canOpenRequests, canOpenOrders, canOpenBodega }: {
+function Line({ note, line, canAct, inHeader, buyHref, canOpenRequests, canOpenOrders, canOpenBodega }: {
   note: PartsNoteDetail
   line: PartsNoteDetailLine
   /** Hay algo que hacer con esta línea (está pendiente, la nota admite resolverla y quien mira puede). */
   canAct: boolean
+  /** Lo que la cabecera ya ofrece para esta línea cuando es la única pendiente: la línea no lo repite. */
+  inHeader: { send: boolean; reject: boolean }
   buyHref: string | null
   canOpenRequests: boolean
   canOpenOrders: boolean
@@ -113,6 +134,7 @@ function Line({ note, line, canAct, buyHref, canOpenRequests, canOpenOrders, can
           stockOptions={note.stockOptions ?? []}
           canManage={note.canManage}
           hasWorkOrder={hasWorkOrder}
+          inHeader={inHeader}
         />
       )}
     </li>
@@ -124,8 +146,10 @@ function Line({ note, line, canAct, buyHref, canOpenRequests, canOpenOrders, can
  * llegó y se usó, sus compras y —para quien la administra y mientras la línea siga pendiente— las tres salidas:
  * reservar de bodega, comprar o rechazar. Cada línea del catálogo enlaza a Bodega, ya filtrada por el producto y por
  * la faena de la OT, para quien puede abrirla. Las acciones de toda la nota (aceptar, poner en espera, rechazar, reabrir, anular)
- * viven en el encabezado de la página (`NoteHeaderActions`) y el «Historial» cierra la ficha. Una nota sin OT dice «Sin OT» y el
- * cargo de cada línea, y no ofrece reservar de bodega.
+ * viven en el encabezado de la página (`NoteHeaderActions`) y el «Historial» cierra la ficha. Con una sola línea pendiente, lo que
+ * la cabecera ya ofrece para la nota no se repite en la línea (`lineActionsCoveredByHeader`). Si algo impide anular la nota, el
+ * aviso va bajo el encabezado y no dentro de él. Una nota sin OT dice «Sin OT» y el cargo de cada línea, y no ofrece reservar de
+ * bodega.
  * Componente de servidor; sólo las acciones son de cliente.
  */
 export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRequests, canOpenOrders, canOpenBodega }: {
@@ -142,6 +166,7 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
   const pending = isNotePending({ status: note.status, pendingLines })
   // En espera las líneas no se resuelven (el servidor lo rechaza): se acepta primero. Quien sólo compra ve únicamente «Comprar».
   const canAct = open && note.status !== "en_espera" && (note.canManage || note.canBuy)
+  const inHeader = lineActionsCoveredByHeader(pendingLines, note.actions)
   return (
     <div className="flex flex-col gap-4">
       {/* Quién pide y la última acción del historial, justo bajo el título de la página. */}
@@ -157,6 +182,7 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
           {note.canManage && <p className="mt-1">Acéptala para seguir resolviendo sus líneas.</p>}
         </Callout>
       )}
+      {note.voidBlocker && <VoidBlockerNotice blocker={note.voidBlocker} canOpenRequests={canOpenRequests} canOpenWorkOrder={canOpenWorkOrder} />}
       <SectionCard title="Datos de la nota">
         <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
           <DetailItem
@@ -198,6 +224,7 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
               note={note}
               line={line}
               canAct={canAct && line.resolution === "pendiente"}
+              inHeader={inHeader}
               buyHref={buyHref}
               canOpenRequests={canOpenRequests}
               canOpenOrders={canOpenOrders}

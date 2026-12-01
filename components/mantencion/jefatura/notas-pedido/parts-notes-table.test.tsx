@@ -181,7 +181,7 @@ describe("PartsNotesTable seleccionable", () => {
   })
 })
 
-describe("PartsNotesTable fuera de «Por resolver» (UI-NP-4)", () => {
+describe("PartsNotesTable fuera de «Pendientes» (UI-NP-4)", () => {
   it("la columna de líneas dice el total («3 líneas»), no un «0 de 3» que nunca cambia", () => {
     render(<PartsNotesTable rows={rows} pending={false} />)
     const headers = table().getAllByRole("columnheader").map((header) => header.textContent)

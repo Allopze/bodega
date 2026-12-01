@@ -55,14 +55,17 @@ export const PARTS_NOTES_PAGE_SIZE = 50
 export type InboxTab = PartsNoteTab | "por_conciliar"
 
 /**
- * Las pestañas siguen el recorrido de la compra (fase 2, 2026-11-27): «Por resolver» (valor de URL `por_revisar`, que no cambia)
+ * Las pestañas siguen el recorrido de la compra (fase 2, 2026-11-27): «Pendientes» (valor de URL `por_revisar`, que no cambia)
  * son las notas con alguna línea por resolver (y la cifra del Panel); «En compra», las que ya se enviaron a compra y aún
  * esperan su orden de compra; «En recepción», las que ya tienen OC (o llegaron en parte) y esperan lo que falta; «Cerradas»,
  * lo cerrado, lo rechazado y lo anulado. «Por conciliar» no es una lista de notas: son consumos de mecánicos sin stock.
- * Con UI-NP-8 la cola se llama «Por resolver» en todas partes: pestaña, vacío, Panel y «Mis pendientes».
+ *
+ * El nombre de una pestaña nunca es el de un estado que sólo tienen algunas de sus filas: la cola se llamaba «Por resolver»
+ * (UI-NP-8) y dentro de ella unas notas decían «Por resolver» (`en_gestion`) junto a otras que decían «Enviada». Hoy la pestaña
+ * es «Pendientes», como la columna «Líneas pendientes» que cuenta lo que falta decidir; los estados de las filas no cambian.
  */
 export const INBOX_TAB_LABELS: Record<InboxTab, string> = {
-  por_revisar: "Por resolver",
+  por_revisar: "Pendientes",
   en_compra: "En compra",
   en_recepcion: "En recepción",
   cerradas: "Cerradas",
@@ -269,7 +272,22 @@ export const NOTE_ACTION_LABELS: Record<NoteActionKey, string> = {
   reabrir: "Reabrir",
 }
 
-/** Cuántas líneas pendientes hay: un número (la ficha) o las líneas mismas (la bandeja, sólo en «Por revisar»). */
+/**
+ * Con UNA sola línea pendiente, lo que la cabecera de la ficha ya hace por la nota entera no se repite en la línea: «Aceptar y
+ * enviar a compra» envía a Compras justo esa línea, igual que «Enviar esta línea a compra», y «Rechazar nota» rechaza justo esa
+ * línea, igual que «Rechazar esta línea». Ofrecer los dos pares era mostrar el mismo gesto en dos niveles (8 controles para una
+ * nota de una línea). Queda la cabecera, que es donde el servidor decide qué vale para quien mira (`allowedNoteActions`), y la
+ * línea conserva lo que la cabecera no puede hacer («Reservar de bodega», «Armar solicitud…»). La regla sigue lo que la cabecera
+ * ofrece de verdad: «Aceptar» sólo existe con la nota «enviada» (o en espera, donde la línea no actúa), así que en una nota
+ * «aceptada» o «en gestión» la línea conserva «Enviar esta línea a compra». Con varias líneas pendientes no hay equivalencia:
+ * cada línea conserva sus acciones y la cabecera las suyas, sobre toda la nota.
+ */
+export function lineActionsCoveredByHeader(pendingLines: number, headerActions: readonly NoteActionKey[]): { send: boolean; reject: boolean } {
+  const single = pendingLines === 1
+  return { send: single && headerActions.includes("aceptar"), reject: single && headerActions.includes("rechazar") }
+}
+
+/** Cuántas líneas pendientes hay: un número (la ficha) o las líneas mismas (la bandeja, sólo en «Pendientes»). */
 const pendingCount = (pending: number | readonly unknown[]) => (typeof pending === "number" ? pending : pending.length)
 
 /** «2 de 3»: las líneas que faltan resolver sobre el total de la nota. */

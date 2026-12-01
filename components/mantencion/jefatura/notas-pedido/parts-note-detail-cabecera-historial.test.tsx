@@ -58,6 +58,37 @@ describe("PartsNoteDetailView: cabecera", () => {
   })
 })
 
+describe("PartsNoteDetailView: lo que impide anular va bajo el encabezado (UI-NP-1, M1)", () => {
+  const otBlocker = { reason: "r", text: "«Pasador de balde» ya está apartado de la bodega: libéralo en la OT", linkLabel: "OT-BIO-0001", href: "/mantencion/ot/ot-1", target: "ot" as const }
+  const requestBlocker = { reason: "r", text: "Anula primero la solicitud", linkLabel: "SOL-0007", href: "/solicitudes/req-7", target: "solicitud" as const }
+
+  it("dice qué falta con un título propio y enlaza la OT con permiso de la OT; sin él, el folio queda como texto", () => {
+    view({ note: { ...noteDetail({ status: "en_gestion", actions: ["rechazar", "anular"] }), voidBlocker: otBlocker } })
+    const notice = within(screen.getByText("No se puede anular todavía").closest("[role=status]") as HTMLElement)
+    expect(notice.getByText(/ya está apartado de la bodega: libéralo en la OT/)).toBeTruthy()
+    expect(notice.getByRole("link", { name: "OT-BIO-0001" }).getAttribute("href")).toBe("/mantencion/ot/ot-1")
+    cleanup()
+    view({ canOpenWorkOrder: false, canOpenRequests: true, note: { ...noteDetail(), voidBlocker: otBlocker } })
+    expect(screen.queryByRole("link", { name: "OT-BIO-0001" })).toBeNull()
+    const text = within(screen.getByText("No se puede anular todavía").closest("[role=status]") as HTMLElement)
+    expect(text.getByText("OT-BIO-0001")).toBeTruthy()
+  })
+
+  it("una solicitud sólo se enlaza con permiso de solicitudes, no con el de la OT", () => {
+    view({ canOpenWorkOrder: true, canOpenRequests: false, note: { ...noteDetail(), voidBlocker: requestBlocker } })
+    expect(screen.queryByRole("link", { name: "SOL-0007" })).toBeNull()
+    expect(screen.getByText("SOL-0007")).toBeTruthy()
+    cleanup()
+    view({ canOpenWorkOrder: false, canOpenRequests: true, note: { ...noteDetail(), voidBlocker: requestBlocker } })
+    expect(screen.getByRole("link", { name: "SOL-0007" }).getAttribute("href")).toBe("/solicitudes/req-7")
+  })
+
+  it("sin impedimento no hay aviso", () => {
+    view({ note: { ...noteDetail(), voidBlocker: null } })
+    expect(screen.queryByText("No se puede anular todavía")).toBeNull()
+  })
+})
+
 describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
   const events = [
     { id: "e1", kind: "creada" as const, fromStatus: null, toStatus: "enviada" as const, reason: null, actorName: "Javier Roa", itemDescription: null, createdAt: "2026-11-20T15:00:00.000Z" },

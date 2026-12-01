@@ -12,6 +12,8 @@ import { setNoteStatusTx } from "./set-status"
 import { allPurchasesDead, deriveNoteStatusTx, recalcNoteStatusTx } from "./status"
 import { writeTrail } from "./trail"
 import { rejectLineTx } from "./line-rejection"
+import { notifyAfterCommit } from "@/lib/services/notification-create"
+import { notifyPartsNoteItemRejected, type PartsNoteRejectedNotice } from "./notifications"
 
 /** El único camino que escribe el estado de la nota (con su evento): se reexporta aquí, donde vive el contrato de transiciones. */
 export { setNoteStatusTx, type SetNoteStatusOptions, type SetNoteStatusResult } from "./set-status"
@@ -128,7 +130,11 @@ function assertActionAllowed(viewer: MantViewer, key: NoteActionKey, note: { wor
  * de estado con `setNoteStatusTx` y rastro (evento de la OT si la hay, y auditoría de la NP).
  */
 async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { noteId: string; reason?: string }): Promise<PartsActionResult> {
-  return guarded(async () => {
+  // Rechazar la nota entera avisa a quien la pidió igual que rechazar una línea (`rejectNoteItem`): un aviso por línea, con la
+  // misma clave de deduplicación, enviado cuando la transacción ya confirmó. Sin esto, una nota de una sola línea —que desde el
+  // 2026-12-01 sólo se rechaza desde la cabecera— dejaba al mecánico sin saber que su pedido no va.
+  const notices: PartsNoteRejectedNotice[] = []
+  const result = await guarded(async () => {
     const spec = NOTE_ACTIONS[key]
     const reason = spec.reason ? requireReason(input.reason ?? "", REASON_SUBJECT[key]) : (input.reason?.trim() || null)
     const first = await loadNoteContext(db, input.noteId)
@@ -186,6 +192,10 @@ async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { no
               itemId: item.id, noteId: note.noteId, code: note.code, noteWorksiteId: note.worksiteId,
               workOrderId: note.workOrderId, resolution: "pendiente", description: item.description, quantity: Number(item.quantity),
             }, { reason: reason ?? "", actor, skipRecalc: true })
+            notices.push({
+              noteId: note.noteId, noteItemId: item.id, code: note.code, workOrderId: note.workOrderId,
+              description: item.description, reason: reason ?? "", authorUserId: note.requestedByUserId, actorUserId: viewer.userId,
+            })
           }
           const next = await recalcNoteStatusTx(tx, note.noteId, { force: true, actorUserId: viewer.userId, reason })
           await trail({ rejectedItems: pendingIds, count: pendingIds.length }, next)
@@ -220,6 +230,8 @@ async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { no
       }
     })
   })
+  if (result.ok) for (const notice of notices) notifyAfterCommit(() => notifyPartsNoteItemRejected(notice))
+  return result
 }
 
 /** La OT de la NP sigue abierta (sin OT, `true`: nada la cierra). */

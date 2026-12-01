@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { noteRow } from "./notas-pedido-fixtures"
 import {
-  ageText, buildPartsNotesTabs, chargesText, defaultInboxTab, exportParamsOf, inboxHref, INBOX_TAB_LABELS, lineProgress, NOTE_FILTER_PARAMS, parsePartsNotesQuery, parsePartsNoteFilters, parseQty, pendingLinesText, stageMeta, STATUSES_BY_TAB, isStaleNoteMessage,
+  ageText, buildPartsNotesTabs, chargesText, defaultInboxTab, exportParamsOf, inboxHref, INBOX_TAB_LABELS, lineActionsCoveredByHeader, lineProgress, NOTE_FILTER_PARAMS, NOTE_STATUS_TEXT, parsePartsNotesQuery, parsePartsNoteFilters, parseQty, pendingLinesText, stageMeta, STATUSES_BY_TAB, isStaleNoteMessage,
 } from "./parts-notes-format"
 
 // jsdom no implementa `scrollIntoView`, que Radix Select llama al abrir la lista.
@@ -25,7 +25,7 @@ beforeEach(() => { navigation.replace.mockClear(); navigation.search = "estado=p
 afterEach(cleanup)
 
 describe("pestañas y filtros de la bandeja", () => {
-  it("sin estado rige «Por revisar» (o la que se pida) y la URL no marcada pide redirigir; «Por conciliar» sólo con manage", () => {
+  it("sin estado rige «Pendientes» (o la que se pida) y la URL no marcada pide redirigir; «Por conciliar» sólo con manage", () => {
     expect(parsePartsNotesQuery({}, true)).toMatchObject({ tab: "por_revisar", explicitTab: false, page: 1 })
     expect(parsePartsNotesQuery({}, false, "en_compra")).toMatchObject({ tab: "en_compra", explicitTab: false })
     expect(parsePartsNotesQuery({ estado: "cerradas", faena: "ws-2", q: " KA-135 ", pagina: "3" }, false))
@@ -45,20 +45,20 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(parsePartsNotesQuery({ estado: "en_gestion", faena: "ws-2" }, false)).toMatchObject({ tab: "en_compra", explicitTab: false, worksiteId: "ws-2" })
   })
 
-  it("la pestaña por defecto: quien sólo compra abre «En compra»; quien administra o sólo ve lo suyo, «Por revisar»", () => {
+  it("la pestaña por defecto: quien sólo compra abre «En compra»; quien administra o sólo ve lo suyo, «Pendientes»", () => {
     expect(defaultInboxTab({ canManage: true, canPurchase: true })).toBe("por_revisar")
     expect(defaultInboxTab({ canManage: true, canPurchase: false })).toBe("por_revisar")
     expect(defaultInboxTab({ canManage: false, canPurchase: true })).toBe("en_compra")
     expect(defaultInboxTab({ canManage: false, canPurchase: false })).toBe("por_revisar")
   })
 
-  it("Por resolver · En compra · En recepción · Cerradas con su conteo; «Por conciliar» sólo cuando se ofrece", () => {
+  it("Pendientes · En compra · En recepción · Cerradas con su conteo; «Por conciliar» sólo cuando se ofrece", () => {
     const counts = { por_revisar: 4, en_compra: 2, en_recepcion: 3, cerradas: 17 }
     expect(buildPartsNotesTabs(counts, null).map((tab) => [tab.value, tab.label, tab.count])).toEqual([
-      ["por_revisar", "Por resolver", 4], ["en_compra", "En compra", 2], ["en_recepcion", "En recepción", 3], ["cerradas", "Cerradas", 17],
+      ["por_revisar", "Pendientes", 4], ["en_compra", "En compra", 2], ["en_recepcion", "En recepción", 3], ["cerradas", "Cerradas", 17],
     ])
     const withConciliation = buildPartsNotesTabs(counts, 3)
-    expect(withConciliation.map((tab) => tab.label)).toEqual(["Por resolver", "En compra", "En recepción", "Cerradas", "Por conciliar"])
+    expect(withConciliation.map((tab) => tab.label)).toEqual(["Pendientes", "En compra", "En recepción", "Cerradas", "Por conciliar"])
     expect(withConciliation[4]).toMatchObject({ value: "por_conciliar", count: 3, countTone: "signal" })
     // El naranja es del trabajo de quien mira (por defecto, revisar): «Cerradas» no lo lleva.
     expect(withConciliation.map((tab) => tab.countTone)).toEqual(["signal", undefined, undefined, undefined, "signal"])
@@ -67,11 +67,28 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(INBOX_TAB_LABELS.por_conciliar).toBe("Por conciliar")
   })
 
+  it("la cola de las notas por decidir se llama «Pendientes», que no es el rótulo de ningún estado (sus filas dicen «Enviada», «Aceptada», «En espera» o «Por resolver»); la URL sigue siendo `por_revisar`", () => {
+    expect(Object.values(NOTE_STATUS_TEXT).map((text) => text.toLowerCase())).not.toContain(INBOX_TAB_LABELS.por_revisar.toLowerCase())
+    expect(INBOX_TAB_LABELS.por_revisar).toBe("Pendientes")
+    expect(buildPartsNotesTabs({ por_revisar: 1, en_compra: 0, en_recepcion: 0, cerradas: 0 }, null)[0]).toMatchObject({ value: "por_revisar", label: "Pendientes" })
+    expect(parsePartsNotesQuery({ estado: "por_revisar" }, false)).toMatchObject({ tab: "por_revisar", explicitTab: true })
+  })
+
+  it("con una sola línea pendiente la línea no repite lo que la cabecera ya ofrece; con varias, nada se cubre", () => {
+    expect(lineActionsCoveredByHeader(1, ["aceptar", "en_espera", "rechazar", "anular"])).toEqual({ send: true, reject: true })
+    // «Aceptar» sólo existe con la nota «enviada»: en una «aceptada» o «en gestión» la línea conserva «Enviar».
+    expect(lineActionsCoveredByHeader(1, ["en_espera", "rechazar", "anular"])).toEqual({ send: false, reject: true })
+    expect(lineActionsCoveredByHeader(1, ["rechazar", "anular"])).toEqual({ send: false, reject: true })
+    expect(lineActionsCoveredByHeader(1, [])).toEqual({ send: false, reject: false })
+    expect(lineActionsCoveredByHeader(2, ["aceptar", "en_espera", "rechazar", "anular"])).toEqual({ send: false, reject: false })
+    expect(lineActionsCoveredByHeader(0, ["aceptar", "rechazar"])).toEqual({ send: false, reject: false })
+  })
+
   it("las pestañas se pintan como enlaces con el conteo en el nombre y la activa marcada", () => {
     render(<StageTabs tabs={buildPartsNotesTabs({ por_revisar: 4, en_compra: 2, en_recepcion: 3, cerradas: 17 }, 3)} ariaLabel="Estado de las notas de pedido" pageParam="pagina" />)
     const nav = within(screen.getByRole("navigation", { name: "Estado de las notas de pedido" }))
-    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Por resolver 4", "En compra 2", "En recepción 3", "Cerradas 17", "Por conciliar 3"])
-    expect(nav.getByRole("link", { name: /^Por resolver\s*4$/ }).getAttribute("aria-current")).toBe("page")
+    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Pendientes 4", "En compra 2", "En recepción 3", "Cerradas 17", "Por conciliar 3"])
+    expect(nav.getByRole("link", { name: /^Pendientes\s*4$/ }).getAttribute("aria-current")).toBe("page")
     expect(nav.getByRole("link", { name: /^Cerradas\s*17$/ }).getAttribute("href")).toBe("/mantencion/notas-pedido?estado=cerradas")
   })
 

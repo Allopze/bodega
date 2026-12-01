@@ -16,9 +16,9 @@ import {
  *      tiene stock en la faena (sembrado).
  *   2  SIN señal, el mecánico pide dos repuestos (uno con el nombre del repuesto de catálogo, otro
  *      texto libre) con «Enviar pedido»; vuelve la señal y la nota se envía sola.
- *   3  jefatura ve la nota en «Por resolver», resuelve la línea del catálogo con «Reservar de bodega» y
+ *   3  jefatura ve la nota en «Pendientes», resuelve la línea del catálogo con «Reservar de bodega» y
  *      comprueba el enlace «Armar solicitud…» de la otra (solicitud de repuestos prellenada desde la nota). Con una línea
- *      resuelta y otra pendiente, la nota sigue en «Por resolver» (por resolver: 1 de 2).
+ *      resuelta y otra pendiente, la nota sigue en «Pendientes» (líneas pendientes: 1 de 2).
  *   4  el mecánico refresca el catálogo, ve «Llegó · 1 disponible» y registra una correctiva de la
  *      OT con el chip «Disponibles para esta OT».
  *   5  el kárdex de Bodega muestra «Uso en mantención» enlazado al registro y a la OT; el stock bajó 1.
@@ -212,18 +212,18 @@ test.describe("Notas de pedido de repuestos", () => {
 
   // ── 3 · Jefatura resuelve ─────────────────────────────────────────────────────────────────────────
 
-  test("3 · jefatura ve la nota en «Por resolver», reserva el repuesto de la bodega y comprueba el enlace «Armar solicitud…» de la otra línea", async ({ page }) => {
+  test("3 · jefatura ve la nota en «Pendientes», reserva el repuesto de la bodega y comprueba el enlace «Armar solicitud…» de la otra línea", async ({ page }) => {
     expect(nota.id, "depende del paso 2").not.toBe("")
     const errores = vigilarConsola(page)
     await entrarPlataforma(page, JEFE)
 
-    // Bandeja: la nota está en «Por resolver», con el equipo detenido a la vista.
+    // Bandeja: la nota está en «Pendientes», con el equipo detenido a la vista.
     await page.goto("/mantencion/notas-pedido")
     await expect(page).toHaveURL(/\/mantencion\/notas-pedido\?estado=por_revisar/)
     await expect(page.getByRole("heading", { level: 1, name: "Notas de pedido" })).toBeVisible()
     const pestanas = page.getByRole("navigation", { name: "Estado de las notas de pedido" })
-    for (const etiqueta of [/^Por resolver/, /^En compra/, /^En recepción/, /^Cerradas/, /^Por conciliar/]) await expect(pestanas.getByRole("link", { name: etiqueta })).toBeVisible()
-    await expect(pestanas.getByRole("link", { name: /^Por resolver/ })).toHaveAttribute("aria-current", "page")
+    for (const etiqueta of [/^Pendientes/, /^En compra/, /^En recepción/, /^Cerradas/, /^Por conciliar/]) await expect(pestanas.getByRole("link", { name: etiqueta })).toBeVisible()
+    await expect(pestanas.getByRole("link", { name: /^Pendientes/ })).toHaveAttribute("aria-current", "page")
     const fila = listRecord(page, nota.code)
     await expect(fila).toBeVisible({ timeout: 30_000 })
     await expect(fila).toContainText("Equipo detenido")
@@ -271,7 +271,13 @@ test.describe("Notas de pedido de repuestos", () => {
     // La otra línea no es de catálogo: su salida es «Armar solicitud…», que abre la solicitud de repuestos con la nota precargada.
     const comprar = lineaLibre.getByRole("link", { name: "Armar solicitud…", exact: true })
     await expect(comprar).toHaveAttribute("href", `/solicitudes/nueva?tipo=repuestos&np=${nota.id}`)
-    await expect(lineaLibre.getByRole("button", { name: "Rechazar esta línea", exact: true })).toBeVisible()
+    // Con UNA sola línea pendiente la línea no repite lo que ya ofrece la cabecera: el rechazo es «Rechazar nota» (en gestión no hay
+    // «Aceptar», así que «Enviar esta línea a compra» sigue en la línea) y, con lo reservado, anular lo explica el aviso bajo el encabezado.
+    await expect(lineaLibre.getByRole("button", { name: "Enviar esta línea a compra", exact: true })).toBeVisible()
+    await expect(lineaLibre.getByRole("button", { name: "Rechazar esta línea", exact: true })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Rechazar nota", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Anular nota", exact: true })).toHaveCount(0)
+    await expect(page.getByText("No se puede anular todavía")).toBeVisible()
     await comprar.click()
     await expect(page).toHaveURL(new RegExp(`/solicitudes/nueva\\?tipo=repuestos&np=${nota.id}$`))
     await expect(textoVisible(page, `Solicitud desde la nota de pedido ${nota.code} de la OT ${folio}. Revisa las cantidades antes de enviar.`)).toBeVisible({ timeout: 30_000 })
@@ -283,7 +289,7 @@ test.describe("Notas de pedido de repuestos", () => {
     // El equipo estaba detenido: la urgencia sale crítica.
     await expect(page.locator("#urgency")).toContainText("Crítica")
 
-    // «Por resolver» es toda nota abierta con una línea pendiente, aunque tenga otra ya resuelta: sigue en «Por resolver», con lo que falta.
+    // «Pendientes» es toda nota abierta con una línea pendiente, aunque tenga otra ya resuelta: sigue en «Pendientes», con lo que falta.
     await page.goto("/mantencion/notas-pedido?estado=por_revisar")
     const filaPendiente = listRecord(page, nota.code)
     await expect(filaPendiente).toBeVisible({ timeout: 30_000 })

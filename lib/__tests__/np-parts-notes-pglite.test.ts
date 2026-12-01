@@ -615,6 +615,22 @@ describe("rechazar y anular", () => {
     expect(await resolver.rejectNoteItem(await viewerOf(IDS.mecBio), { itemId: note.itemIds[0]!, reason: "Intento de un mecánico" })).toMatchObject({ ok: false })
   })
 
+  it("rechazar la nota entera avisa al autor una vez por línea pendiente, como el rechazo por línea (2026-12-01)", async () => {
+    const { rejectPartsNote } = await import("@/lib/services/mantencion/parts-notes/transitions")
+    const note = await createNote(IDS.mecBio, OT.a)
+    const jefe = await viewerOf(IDS.jefe)
+    // Una línea ya rechazada no vuelve a avisar: sólo las pendientes al rechazar la nota.
+    expect((await resolver.rejectNoteItem(jefe, { itemId: note.itemIds[0]!, reason: "Ya hay uno en bodega de oficina" })).ok).toBe(true)
+    await vi.waitFor(async () => expect(await notificationsOf("mant_np_rejected")).toHaveLength(1))
+
+    expect((await rejectPartsNote(jefe, { noteId: note.noteId, reason: "La reparación se hace en taller externo" })).ok).toBe(true)
+    expect((await noteRow(note.noteId)).status).toBe("rechazada")
+    await vi.waitFor(async () => expect(await notificationsOf("mant_np_rejected")).toHaveLength(note.itemIds.length))
+    const bodies = (await notificationsOf("mant_np_rejected")).map((row) => row.body)
+    expect(bodies.filter((body) => body?.endsWith("Rechazado: La reparación se hace en taller externo"))).toHaveLength(note.itemIds.length - 1)
+    expect((await notificationsOf("mant_np_rejected")).every((row) => row.userId === IDS.mecBio)).toBe(true)
+  })
+
   it("una línea con una compra en curso no se resuelve ni se rechaza; si todas sus compras murieron, vuelve a poder gestionarse", async () => {
     const filter = await makeProduct("Filtro de aceite")
     await ingress(filter, 5)

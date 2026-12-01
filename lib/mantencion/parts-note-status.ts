@@ -5,8 +5,9 @@
  *
  * Decisiones de producto (auditoría UI de Mantención, 2026-11-29, §2): «Llegó una parte» en la app y en la web; «Anulada» en
  * gris, porque es un estado final y no un error; «En gestión» y «Aceptada» en naranja, porque siguen pendientes de jefatura; «Llegó
- * una parte» también en naranja, porque sigue pendiente lo que falta por llegar. La
- * insignia de «En gestión» toma el nombre de su pestaña, «Por resolver».
+ * una parte» también en naranja, porque sigue pendiente lo que falta por llegar. La insignia de «En gestión» dice «Por resolver»
+ * (las líneas que quedan); la pestaña de la cola ya no se llama así sino «Pendientes» (`INBOX_TAB_LABELS`), para que el nombre de
+ * una pestaña no coincida con el estado que sólo tienen algunas de sus filas (crítica de UI de Mantención, 2026-12-01).
  */
 import type { PartsNoteLineStage, PartsNoteStatus } from "./contracts"
 
