@@ -33,6 +33,11 @@ const {
 const { countPendingReview, loadPanelQueueCounts, loadPanelWorksites, loadRecordSeries } = await import("@/lib/services/mantencion/panel")
 const { loadDueVehicleIds } = await import("@/lib/services/mantencion/indicators/pautas")
 const { getOperationalWorkCounts } = await import("@/lib/services/operational-work-queue")
+const { listRecords } = await import("@/lib/services/mantencion/records-query")
+const { parseRecordQuery } = await import("@/lib/services/mantencion/records-filters")
+const { countUnassignedWorkOrders, listWorkOrders } = await import("@/lib/services/mantencion/work-orders/query")
+const { parseWorkOrderQuery } = await import("@/components/mantencion/jefatura/ot/ot-filters")
+const { panelTodayHrefs, reviewElsewhereText } = await import("@/components/mantencion/jefatura/panel/panel-today")
 
 const TODAY = "2026-11-13"
 const NOW = new Date("2026-11-13T15:00:00Z")
@@ -533,5 +538,43 @@ describe("lo que le toca a quien mira en la franja «Hoy» = lo que cuenta el me
     const counts = await loadPanelQueueCounts(sessionOf(U.reqA), viewerOf(U.reqA), WS.b)
     expect(counts.reviewable).toBe(await countPendingReview(GLOBAL, WS.b))
     expect(counts.orders.assign).toBe(1)
+  })
+})
+
+// R7 (crítica 2026-12-01): cada cifra de la franja abre una lista que cuenta lo mismo. Se abre el `href` con el parser de la
+// pantalla de destino y se compara su total con la cifra (o, para «por revisar», con lo que dice el secundario).
+describe("cada cifra de la franja «Hoy» abre una lista que cuenta lo mismo", () => {
+  const paramsOf = (href: string) => Object.fromEntries(new URL(href, "http://chome.test").searchParams)
+  const sessionOf = (userId: string) => ({
+    user: {
+      id: userId, name: userId, email: `${userId}@chome.test`, isGlobal: true, roles: ["jefe_mantencion"], worksiteIds: [],
+      permissions: ["mant:records:view_all", "mant:records:review", "mant:ot:view_all", "mant:ot:manage", "operations:view_work"],
+    },
+    expires: "2099-01-01T00:00:00.000Z",
+  }) as unknown as Parameters<typeof loadPanelQueueCounts>[0]
+
+  it("«Órdenes por asignar» = la pestaña «Por asignar» de Órdenes de trabajo, con y sin faena", async () => {
+    for (const worksiteId of [null, WS.a, WS.b]) {
+      const href = panelTodayHrefs(worksiteId).unassigned
+      const list = await listWorkOrders(GLOBAL, { ...parseWorkOrderQuery(paramsOf(href)), page: 1, pageSize: 100 })
+      expect(list.total, href).toBe(await countUnassignedWorkOrders(GLOBAL, worksiteId ?? undefined))
+    }
+  })
+
+  it("«Registros por revisar» abre la cola de Registros: lista todos los pendientes y el secundario dice cuántos no le tocan", async () => {
+    // U.mech firmó los registros: ninguno le toca (nadie revisa lo propio) y la cola los lista igual. A U.reqA le tocan todos.
+    for (const [userId, worksiteId] of [[U.mech, null], [U.mech, WS.a], [U.mech, WS.b], [U.reqA, null]] as const) {
+      const href = panelTodayHrefs(worksiteId).review
+      const viewer = { ...GLOBAL, userId }
+      const list = await listRecords(viewer, parseRecordQuery(paramsOf(href)))
+      const visible = await countPendingReview(viewer, worksiteId ?? undefined)
+      expect(list.total, href).toBe(visible)
+      const counts = await loadPanelQueueCounts(sessionOf(userId), viewer, worksiteId ?? undefined)
+      const reviewable = counts.reviewable ?? 0
+      // La cifra (lo que puede resolver) más lo que revisa otra persona es lo que lista el destino.
+      const text = reviewElsewhereText(visible, reviewable, counts.ownPending)
+      if (visible - reviewable === 0) expect(text).toBeUndefined()
+      else expect(text).toMatch(new RegExp(`\\b${visible - reviewable}\\b.* (lo|los) revisa otra persona`))
+    }
   })
 })

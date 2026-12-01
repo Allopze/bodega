@@ -52,20 +52,23 @@ const summary = (over: Partial<MaintenanceWorkSummary> = {}): MaintenanceWorkSum
   byWorksite: [
     { key: "ws-a", name: "Faena A", worksiteId: "ws-a", count: 7, correctives: 2, workshopDays: 15, laborHours: 10 },
     { key: "ws-b", name: "Faena B", worksiteId: "ws-b", count: 2, correctives: 1, workshopDays: 0, laborHours: 10 },
+    { key: "ws-c", name: "Faena C", worksiteId: "ws-c", count: 1, correctives: 0, workshopDays: 5, laborHours: 0 },
   ],
-  topCorrective: [{ vehicleId: "v-1", label: "KA-1 · AAAA-01", count: 3 }],
+  topCorrective: [{ vehicleId: "v-1", label: "KA-1 · AAAA-01", count: 3 }, { vehicleId: "v-2", label: "KA-2 · AAAA-02", count: 2 }],
   ...over,
 })
 
 const findings = (over: Partial<FindingsWithoutWork> = {}): FindingsWithoutWork => ({ days: 7, total: 6, withWork: 2, withoutWork: 3, inWindow: 1, unlinked: 1, byEquipment: [], ...over })
 
 describe("Trabajos de mantención", () => {
-  it("la tira dice el % de correctivas con los «sin clasificar» aparte y de dónde sale cada cifra", () => {
+  // R6 (crítica 2026-12-01): el % de correctivas es el titular del gráfico por tipo (misma base); la tira dice la cuenta.
+  it("la tira dice cuántas correctivas hay, de cuántos clasificados, con los «sin clasificar» aparte y de dónde sale cada cifra", () => {
     render(<MaintenanceWorkSection {...common} summary={summary()} includesOrders />)
     const region = screen.getByRole("region", { name: "Trabajos de mantención" })
-    expect(within(region).getByText(/^44\s?%$/)).toBeTruthy()
-    // Corto: la `n` queda junto a la cifra también en escritorio (un secundario largo se oculta allí).
-    expect(within(region).getByText("4 de 9 · 1 sin clasificar")).toBeTruthy()
+    const correctivas = within(region).getByRole("link", { name: /^Correctivas/ })
+    expect(correctivas.textContent).toContain("4")
+    expect(correctivas.textContent).not.toMatch(/%/)
+    expect(within(region).getByText("de 9 · 1 sin clasificar")).toBeTruthy()
     expect(within(region).getByText("7 del historial · 3 de OT · 2 registros")).toBeTruthy()
     // Los días en taller dicen cuántos trabajos no traen fechas: no son un total «completo».
     expect(within(region).getByText(/3 trabajos con fechas · 7 sin ellas · 1 en taller hoy/)).toBeTruthy()
@@ -99,16 +102,24 @@ describe("Trabajos de mantención", () => {
     expect(screen.getByText(/días en taller en Faena A, la faena con más/)).toBeTruthy()
   })
 
+  // R3 (crítica 2026-12-01): una sola faena con días en taller no dibuja una barra aislada; queda el enlace a esa faena.
+  it("con una sola faena con días en taller, el titular dice la cifra y no hay barra", () => {
+    render(<MaintenanceWorkSection {...common} summary={summary({ byWorksite: [{ key: "ws-a", name: "Faena A", worksiteId: "ws-a", count: 7, correctives: 2, workshopDays: 15, laborHours: 0 }] })} includesOrders />)
+    expect(screen.queryByRole("img", { name: /Días en taller por faena/ })).toBeNull()
+    expect(screen.getByText(/días en taller en Faena A, la única faena con días registrados/)).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Ver sólo Faena A" }).getAttribute("href")).toBe("/mantencion/panel?desde=2026-10-01&hasta=2026-10-31&faena=ws-a")
+  })
+
   it("sin permiso de órdenes la fuente lo dice y no hay enlace a las OT", () => {
     render(<MaintenanceWorkSection {...common} summary={summary()} includesOrders={false} />)
     expect(screen.getByTestId("chart-type").getAttribute("data-source")).toMatch(/tu perfil no ve todas las órdenes de trabajo de su alcance/)
     expect(screen.queryByRole("link", { name: "Órdenes de trabajo" })).toBeNull()
   })
 
-  it("sin trabajos clasificados dice «Sin dato», no 0 %", () => {
+  it("sin trabajos clasificados dice «Ninguna» y por qué, no 0 %", () => {
     render(<MaintenanceWorkSection {...common} summary={summary({ correctivePercent: null, classified: 0, byType: { preventiva: 0, correctiva: 0, predictiva: 0, sin_clasificar: 10 } })} includesOrders />)
     const stat = screen.getByRole("region", { name: "Trabajos de mantención" })
-    expect(within(stat).getByText("Sin dato")).toBeTruthy()
+    expect(within(stat).getByText("Ninguna")).toBeTruthy()
     expect(within(stat).getByText(/Ningún trabajo clasificado por tipo · 10 sin clasificar/)).toBeTruthy()
   })
 
@@ -156,7 +167,10 @@ describe("Pautas y hallazgos de formularios", () => {
         {...common}
        
         compliance={null}
-        findings={findings({ byEquipment: [{ vehicleId: "v-2", label: "KA-2 · AAAA-02", worksiteName: "Faena A", count: 2, firstFoundOn: "2026-10-12", items: ["Frenos: Freno de servicio"] }] })}
+        findings={findings({ byEquipment: [
+          { vehicleId: "v-2", label: "KA-2 · AAAA-02", worksiteName: "Faena A", count: 2, firstFoundOn: "2026-10-12", items: ["Frenos: Freno de servicio"] },
+          { vehicleId: "v-3", label: "KA-3 · AAAA-03", worksiteName: "Faena A", count: 1, firstFoundOn: "2026-10-14", items: ["Luces: Foco"] },
+        ] })}
       />,
     )
     const region = screen.getByRole("region", { name: "Pautas y hallazgos de formularios" })

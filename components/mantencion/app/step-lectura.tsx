@@ -11,6 +11,7 @@ import { formatDate, todayInChile } from "@/lib/utils"
 import { PautaBox } from "./pauta-box"
 import { RecordDetailSheet } from "./record-detail-sheet"
 import { useFleetHistory } from "./use-history"
+import { IconCheck } from "./icons"
 import { FieldError } from "./ui"
 
 export function EquipmentSummary({ row, onChange }: { row: FleetRow; onChange?: (() => void) | undefined }) {
@@ -28,7 +29,8 @@ export function EquipmentSummary({ row, onChange }: { row: FleetRow; onChange?: 
 /**
  * Paso 2: lectura y fecha. En una preventiva dice qué pauta toca. Los avisos que
  * piden confirmar (salto de lectura, preventiva repetida) salen aquí, en la
- * pantalla, y no en un cuadro que tape lo que se está corrigiendo.
+ * pantalla, y no en un cuadro que tape lo que se está corrigiendo. El salto se
+ * pregunta al teclear; la preventiva repetida, al tocar «Ver pauta».
  */
 export function StepLectura({ draft, dispatch, row, canAdjustMilestone = false, onChangeEquipment, onConfirm }: {
   draft: FlowDraft
@@ -55,6 +57,9 @@ export function StepLectura({ draft, dispatch, row, canAdjustMilestone = false, 
   const typed = parseReadingInput(draft.readingText)
   // Lo mal escrito no es un campo vacío: el aviso dice qué pasa (EQ-5).
   const readingError = typed.invalid ? "Lectura inválida: revisa los puntos y comas." : errors.reading
+  // Salto de lectura con la lectura ya válida: se pregunta mientras no se confirme esta misma lectura en esta misma fecha.
+  const jumpAcked = Boolean(analysis.jump) && draft.ackJump?.reading === analysis.value && draft.ackJump?.workDate === draft.workDate
+  const jumpOpen = Boolean(analysis.jump) && analysis.value !== null && !readingError && !jumpAcked
 
   return (
     <>
@@ -74,14 +79,18 @@ export function StepLectura({ draft, dispatch, row, canAdjustMilestone = false, 
         </div>
       </div>
 
-      {errors.jump && analysis.value !== null ? (
-        <div className="ask" role="alert">
-          <strong>{errors.jump}</strong>
+      {/* El salto de lectura se pregunta al teclear, bajo el campo, y no al tocar «Ver pauta» (crítica 2026-12-01, R4): responder
+          «Sí, está bien» deja la lectura confirmada y un solo toque de «Ver pauta» avanza. La guarda sigue en la validación del paso. */}
+      {jumpOpen ? (
+        <div className="ask" role={errors.jump ? "alert" : "status"}>
+          <strong>{analysis.jump?.question}</strong>
           <div className="row">
-            <button type="button" className="btns" onClick={() => onConfirm({ ackJump: { reading: analysis.value ?? 0, workDate: draft.workDate } })}>Sí, está bien</button>
-            <button type="button" className="btns" onClick={() => readingRef.current?.focus()}>Corregir la lectura</button>
+            <button type="button" className="btns" onClick={() => dispatch({ type: "patch", patch: { ackJump: { reading: analysis.value ?? 0, workDate: draft.workDate } } })}>Sí, está bien</button>
+            <button type="button" className="btns" onClick={() => { readingRef.current?.focus(); readingRef.current?.select() }}>Corregir la lectura</button>
           </div>
         </div>
+      ) : jumpAcked ? (
+        <p className="hint okline" role="status"><IconCheck />Lectura confirmada.</p>
       ) : null}
 
       {draft.kind === "P" ? <div><PautaBox draft={draft} dispatch={dispatch} row={row} analysis={analysis} canAdjustMilestone={canAdjustMilestone} /></div> : null}

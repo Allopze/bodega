@@ -147,15 +147,14 @@ describe("/mantencion/panel · franja «Hoy» y gráficos", () => {
   })
 
   // P1 (crítica 2026-12-01): la franja usa la definición del menú (la cola) para «por revisar» y aclara las OT.
-  it("pasa a la franja lo que le toca a quien mira según la cola, si asigna OT y si puede abrir Mis pendientes", async () => {
+  it("pasa a la franja lo que le toca a quien mira según la cola y si asigna OT", async () => {
     session.permissions = ["mant:records:view_all", "mant:records:review", "mant:ot:view_all", "mant:ot:manage", "operations:view_work"]
     expect(findElement(await page(), PanelToday)!.props).toMatchObject({
       canAssign: true,
-      canOpenQueue: true,
       queue: { reviewable: 3, ownPending: 1, orders: { assign: 2, receive: 1 } },
     })
     session.permissions = ["mant:records:view_all", "mant:ot:view_worksite"]
-    expect(findElement(await page(), PanelToday)!.props).toMatchObject({ canAssign: false, canOpenQueue: false })
+    expect(findElement(await page(), PanelToday)!.props).toMatchObject({ canAssign: false })
   })
 
   it("con un equipo elegido la franja no se pinta y no se piden las pautas ni los días fuera de servicio (UI-PAN-33)", async () => {

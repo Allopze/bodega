@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
-  NO_SCHEDULE, dueWithinLabel, filterFleet, hasEquipmentListFilters, matchesEquipmentSearch, parseEquipmentListFilters, sortFleetByState,
-  toEquipmentListRow,
+  NO_SCHEDULE, dueWithinLabel, filterFleet, hasEquipmentListFilters, matchesEquipmentSearch, offersWorkOrderAction, parseEquipmentListFilters,
+  sortFleetByState, toEquipmentListRow,
 } from "@/lib/services/mantencion/equipment-list"
 import type { FleetRow } from "@/lib/services/mantencion/fleet"
 import type { MantEquipmentState } from "@/lib/mantencion/types"
@@ -131,5 +131,13 @@ describe("toEquipmentListRow y matchesEquipmentSearch", () => {
     expect(matchesEquipmentSearch(item, "rbyd")).toBe(true)
     expect(matchesEquipmentSearch(item, "ka-135 volvo")).toBe(false)
     expect(matchesEquipmentSearch(item, "   ")).toBe(true)
+  })
+})
+
+describe("offersWorkOrderAction", () => {
+  it("sólo los equipos vencidos o próximos llevan «Crear OT» / «Ver OT» en la fila", () => {
+    const offered = (["vencida", "proxima", "al_dia", "sin_preventiva", "sin_lecturas", "sin_pauta", "baja"] as const)
+      .filter((state) => offersWorkOrderAction(toEquipmentListRow(row("KA-1", state))))
+    expect(offered).toEqual(["vencida", "proxima"])
   })
 })

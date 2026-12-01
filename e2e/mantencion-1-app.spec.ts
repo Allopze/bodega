@@ -180,8 +180,11 @@ test.describe("App del mecánico", () => {
     const ultima = await ultimaLectura(pagina)
     await campoLectura(pagina).fill(String(ultima + 110))
     // UI-PAN-6: la pendiente se hace siempre. El equipo tiene hecha la de 30.000 (declarada), así que toca la de 40.000, y a 40.010 va a tiempo.
-    await expect(pagina.getByText(/Toca la de 40\.000 km · a tiempo/)).toBeVisible()
-    await expect(pagina.getByRole("button", { name: "Elegir otro intervalo" })).toHaveCount(0)
+    // Una línea con lo que toca y los ítems; «a tiempo» va tras «Ver detalle» (crítica 2026-12-01, R3).
+    await expect(pagina.getByTestId("hito-titular")).toHaveText(/^Toca la de 40\.000 km · \d+ ítems$/)
+    await pagina.getByRole("button", { name: "Ver detalle", exact: true }).click()
+    await expect(pagina.getByText("Va a tiempo.", { exact: true })).toBeVisible()
+    await expect(pagina.getByRole("button", { name: "Elegir otra", exact: true })).toHaveCount(0)
     await pagina.getByRole("button", { name: "Ver pauta", exact: true }).click()
 
     // Pauta: «Todo realizado» y «Listo · seguir con …», sistema por sistema.
@@ -288,12 +291,19 @@ test.describe("App del mecánico", () => {
     await pagina.getByRole("button", { name: `Continuar con ${codigo}`, exact: true }).click()
     const ultima = await ultimaLectura(pagina)
     await campoLectura(pagina).fill(String(ultima + 363_000))
-    await pagina.getByRole("button", { name: "Continuar", exact: true }).click()
 
-    const aviso = pagina.getByRole("alert").filter({ hasText: "Son 363.000 km más que la última vez. ¿Está bien?" })
+    // La pregunta sale bajo el campo al teclear (crítica 2026-12-01, R4), sin tocar «Continuar».
+    const pregunta = "Son 363.000 km más que la última vez. ¿Está bien?"
+    await expect(pagina.getByRole("status").filter({ hasText: pregunta })).toBeVisible()
+    // La guarda sigue: sin responder no avanza, y la pregunta pasa a alerta.
+    await pagina.getByRole("button", { name: "Continuar", exact: true }).click()
+    const aviso = pagina.getByRole("alert").filter({ hasText: pregunta })
     await expect(aviso).toBeVisible()
     await expect(pagina.getByText("Paso 2 de 5")).toBeVisible() // no avanzó sin confirmar
     await aviso.getByRole("button", { name: "Sí, está bien", exact: true }).click()
+    await expect(pagina.getByText("Lectura confirmada.", { exact: true })).toBeVisible()
+    // Respondida, un solo toque avanza.
+    await pagina.getByRole("button", { name: "Continuar", exact: true }).click()
     await expect(pagina.getByText("Paso 3 de 5")).toBeVisible()
 
     // Mismo orden que `registrarCorrectiva`: trabajos con sus repuestos y «¿sigue en taller?»; después, las fotos en su paso.
@@ -339,11 +349,11 @@ test.describe("App del mecánico", () => {
     await campoLectura(pagina).fill(String(ultima + 600))
 
     // Lo que toca sale de lo que ya se hizo, no de la lectura: «Toca la de X km» y qué tan atrasada o adelantada va. El mecánico no elige otro intervalo
-    // ni salta a la que sigue (eso es de jefatura): sin «Elegir otro intervalo», sin «Hacer la de … en su lugar» y sin los chips de intervalos.
+    // ni salta a la que sigue (eso es de jefatura): sin «Elegir otra», sin «Hacer la de … en su lugar» y sin los chips de mantenciones.
     await expect(pagina.getByTestId("hito-titular")).toHaveText(/^Toca la de [\d.]+ km/)
-    await expect(pagina.getByRole("button", { name: "Elegir otro intervalo", exact: true })).toHaveCount(0)
+    await expect(pagina.getByRole("button", { name: "Elegir otra", exact: true })).toHaveCount(0)
     await expect(pagina.getByRole("button", { name: /^Hacer la de / })).toHaveCount(0)
-    await expect(pagina.getByRole("group", { name: "Intervalo a usar" })).toHaveCount(0)
+    await expect(pagina.getByRole("group", { name: "Mantención a usar" })).toHaveCount(0)
     await pagina.getByRole("button", { name: "Ver pauta", exact: true }).click()
 
     for (let vuelta = 0; vuelta < 12; vuelta++) {

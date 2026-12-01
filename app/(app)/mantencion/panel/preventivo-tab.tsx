@@ -4,7 +4,7 @@ import { historyHref, parseHistoryParams } from "@/lib/mantencion/history-view"
 import type { MantViewer } from "@/lib/services/mantencion/access"
 import { loadEquipmentCheckDetail } from "@/lib/services/mantencion/looker/equipment-check-detail"
 import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
-import { clearFiltersHref, sheetHref } from "@/lib/services/mantencion/looker/filter-hrefs"
+import { clearFiltersHref, widerPeriodAction, sheetHref } from "@/lib/services/mantencion/looker/filter-hrefs"
 import type { LookerContext } from "@/lib/services/mantencion/looker/types"
 import { loadPreventiveTabView } from "@/lib/services/mantencion/looker/work-data"
 import { todayInChile } from "@/lib/utils"
@@ -45,6 +45,8 @@ export async function PreventivoTab({
   ])
 
   const current = currentParams(rawParams)
+  // Los vacíos por período ofrecen un rango más amplio con la misma faena y el mismo equipo (crítica 2026-12-01, R2).
+  const widerPeriod = widerPeriodAction(PANEL, current, { from: filters.requestedFrom, to: filters.requestedTo }, today)
   const history = vehicleId
     ? historyHref(parseHistoryParams({}, today), { vehicleId, type: "preventiva", period: "personalizado", from: filters.from, to: filters.to })
     : null
@@ -65,6 +67,7 @@ export async function PreventivoTab({
         hrefForCheck={(check) => (check.vehicleId ? sheetHref(PANEL, current, check.vehicleId, check.id) : null)}
         period={{ from: filters.from, to: filters.to }}
         clearHref={clearHref}
+        widerPeriod={widerPeriod}
         retryHref={`${PANEL}?${current.toString()}`}
       />
       {vehicleId && <EquipmentCheckSheet vehicleId={vehicleId} detail={detail} historyHref={history} />}

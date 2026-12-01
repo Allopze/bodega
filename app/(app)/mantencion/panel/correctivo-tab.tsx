@@ -5,8 +5,9 @@ import { loadCorrectivePage } from "@/lib/services/mantencion/looker/corrective"
 import { loadCorrectiveTabView } from "@/lib/services/mantencion/looker/corrective-tab-data"
 import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
 import { controlledEquipmentIds } from "@/lib/services/mantencion/looker/filters"
-import { buildCrossFilterHref, clearFiltersHref } from "@/lib/services/mantencion/looker/filter-hrefs"
+import { buildCrossFilterHref, clearFiltersHref, widerPeriodAction } from "@/lib/services/mantencion/looker/filter-hrefs"
 import type { LookerContext } from "@/lib/services/mantencion/looker/types"
+import { todayInChile } from "@/lib/utils"
 
 const PANEL = "/mantencion/panel"
 
@@ -38,6 +39,8 @@ export async function CorrectivoTab({
   const current = currentParams(rawParams)
   // «Borrar filtros» sólo si hay algo que borrar (UI-PAN-31).
   const clearHref = filterChips(filters, options, cross).length > 0 ? clearFiltersHref(PANEL, "correctivo", filters.unit) : undefined
+  // Los vacíos por período ofrecen un rango más amplio con la misma faena y el mismo equipo (crítica 2026-12-01, R2).
+  const widerPeriod = widerPeriodAction(PANEL, current, { from: filters.requestedFrom, to: filters.requestedTo }, todayInChile())
 
   // Los equipos controlados que los filtros dejan dentro: la base del «de N activos controlados» (misma regla que el numerador).
   const controlled = controlledEquipmentIds(context).length
@@ -61,6 +64,7 @@ export async function CorrectivoTab({
       }}
       actionHref={(action) => buildCrossFilterHref(PANEL, current, action)}
       clearHref={clearHref}
+      widerPeriod={widerPeriod}
       retryHref={`${PANEL}?${current.toString()}`}
     />
   )

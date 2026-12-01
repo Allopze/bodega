@@ -277,7 +277,7 @@ export function buildHoyBoardTables(data: HoyPanelData, labels: HoyBoardLabels):
     }
     if (hasSomething(series.flatMap((point) => [point.repairOnly, point.maintenanceOnly, point.both]))) {
       tables.push({
-        title: "Reparación y mantención",
+        title: "Reparación y mantención en las OT creadas",
         headers: ["Período", "Reparación", "Mantención", "Reparación y mantención"],
         rows: series.map((point) => [bucketText(point.key, point.partial, chartGranularity), point.repairOnly, point.maintenanceOnly, point.both]),
       })
@@ -287,7 +287,7 @@ export function buildHoyBoardTables(data: HoyPanelData, labels: HoyBoardLabels):
   // Pautas y disponibilidad (sólo con la faena o la flota completa, como en la pantalla).
   if (data.byFleet && data.records && hasSomething(data.records.points.flatMap((point) => [point.preventive, point.corrective]))) {
     tables.push({
-      title: "Registros preventivos y correctivos",
+      title: "Registros firmados: preventivos y correctivos",
       headers: ["Período", "Preventivos", "Correctivos"],
       rows: data.records.points.map((point) => [bucketText(point.key, point.partial, chartGranularity), point.preventive, point.corrective]),
     })

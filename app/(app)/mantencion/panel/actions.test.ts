@@ -133,8 +133,8 @@ describe("buildHoyBoardTables: las hojas salen de los mismos datos que la pantal
       "Resumen",
       "OT abiertas hoy, por estado",
       "Órdenes de trabajo: creadas, cerradas y en cola",
-      "Reparación y mantención",
-      "Registros preventivos y correctivos",
+      "Reparación y mantención en las OT creadas",
+      "Registros firmados: preventivos y correctivos",
       "Estado de las pautas hoy",
       "Preventivas declaradas",
       "Equipos con más OT de reparación",
@@ -178,7 +178,7 @@ describe("buildHoyBoardTables: las hojas salen de los mismos datos que la pantal
   it("con un equipo elegido (sin flota) no sale ninguna hoja de flota ni de reportes, aunque los datos vengan", () => {
     const titles = buildHoyBoardTables(hoyFixture({ byFleet: false }), labels).map((table) => table.title)
     expect(titles).not.toContain("Estado de las pautas hoy")
-    expect(titles).not.toContain("Registros preventivos y correctivos")
+    expect(titles).not.toContain("Registros firmados: preventivos y correctivos")
     expect(titles).not.toContain("Días en taller por faena")
     expect(titles).not.toContain("Reportes recibidos por mes")
     expect(titles).not.toContain("Equipos con más OT de reparación")

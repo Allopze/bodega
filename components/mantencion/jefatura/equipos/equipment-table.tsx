@@ -11,7 +11,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRo
 import { Tooltip } from "@/components/ui/tooltip"
 import { MANT_GPS_SOURCE_LABEL } from "@/lib/mantencion/gps-estimate"
 import { brandAndModel, EQUIPMENT_STATE_LABEL, formatNumber, formatReading, plural, remainingText } from "@/lib/mantencion/format"
-import { matchesEquipmentSearch, type EquipmentListRow } from "@/lib/services/mantencion/equipment-list"
+import { matchesEquipmentSearch, offersWorkOrderAction, type EquipmentListRow } from "@/lib/services/mantencion/equipment-list"
+import type { EquipmentOpenWorkOrder } from "@/lib/services/mantencion/equipment"
+import { NewWorkOrderCta, type NewOtSheetProps } from "@/components/mantencion/jefatura/ot/new-ot-sheet"
 import { formatDate } from "@/lib/utils"
 import { EquipmentStateBadge } from "../shared/equipment-state-badge"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
@@ -78,6 +80,44 @@ function SortHeader({ column, sort, onSort }: { column: (typeof COLUMNS)[number]
   )
 }
 
+/**
+ * La OT desde la fila (crítica de UI 2026-12-01, P1): de la cifra «Vencen en 7 días» a la orden en dos pasos, sin pasar
+ * por la ficha. `newOrder` es el formulario de nueva OT cargado una vez para la página (sin el equipo: cada fila pone
+ * el suyo); `null` = sin permiso de crear. `openByVehicle` trae la OT abierta de cada equipo vencido o próximo.
+ */
+export interface EquipmentOrderActions {
+  newOrder: Omit<NewOtSheetProps, "defaultVehicleId" | "triggerLabel" | "triggerVariant">
+  openByVehicle: Record<string, EquipmentOpenWorkOrder>
+}
+
+type RowOrderAction = { kind: "ver"; order: EquipmentOpenWorkOrder } | { kind: "crear" } | null
+
+/**
+ * Qué ofrece la fila: sólo vencida o próxima. Con una OT abierta, «Ver OT-XXX» (no se duplica); si no, «Crear OT»
+ * cuando el equipo está entre los que admiten una OT (activo y del alcance de quien crea). Lo demás, nada.
+ */
+function rowOrderAction(row: EquipmentListRow, actions: EquipmentOrderActions | null | undefined, creatable: ReadonlySet<string>): RowOrderAction {
+  if (!actions || !offersWorkOrderAction(row)) return null
+  const order = actions.openByVehicle[row.id]
+  if (order) return { kind: "ver", order }
+  return creatable.has(row.id) ? { kind: "crear" } : null
+}
+
+function OrderAction({ action, row, newOrder }: { action: Exclude<RowOrderAction, null>; row: EquipmentListRow; newOrder: EquipmentOrderActions["newOrder"] }) {
+  if (action.kind === "ver") {
+    const more = action.order.count - 1
+    return (
+      <Button asChild variant="ghost" size="sm">
+        <Link href={`/mantencion/ot/${action.order.id}`} title={more > 0 ? `El equipo tiene ${plural(action.order.count, "orden abierta", "órdenes abiertas")}: esta es la más reciente.` : undefined}>
+          <span>Ver <span className="font-mono tabular-nums">{action.order.folio}</span></span>
+          {more > 0 && <span className="text-[var(--color-text-muted)]">+{more}</span>}
+        </Link>
+      </Button>
+    )
+  }
+  return <NewWorkOrderCta {...newOrder} defaultVehicleId={row.id} triggerLabel="Crear OT" triggerVariant="secondary" />
+}
+
 function NextMaintenance({ row }: { row: EquipmentListRow }) {
   if (row.nextReading == null) return <span className="text-[var(--color-text-subtle)]">—</span>
   return (
@@ -96,8 +136,14 @@ function NextMaintenance({ row }: { row: EquipmentListRow }) {
  * tercer clic vuelve al orden por estado. «Mostrar 50 más» agranda la ventana
  * sobre la lista ya ordenada, no sobre una página.
  */
-export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, pendingFleet = 0 }: { rows: EquipmentListRow[]; canManage: boolean; canViewGps?: boolean; filtered: boolean; pendingFleet?: number }) {
-  const columns = canViewGps ? COLUMNS : COLUMNS.filter((column) => column.label !== "Estimación GPS")
+export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, pendingFleet = 0, orderActions = null }: {
+  rows: EquipmentListRow[]
+  canManage: boolean
+  canViewGps?: boolean
+  filtered: boolean
+  pendingFleet?: number
+  orderActions?: EquipmentOrderActions | null
+}) {
   const { searchQuery } = useSafeShellHeader()
   const [sort, setSort] = React.useState<{ key: SortKey; dir: SortDir } | null>(null)
   const [limit, setLimit] = React.useState(EQUIPMENT_PAGE)
@@ -108,6 +154,13 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
     const sorted = [...matching].sort(COMPARE[sort.key])
     return sort.dir === "asc" ? sorted : sorted.reverse()
   }, [rows, searchQuery, sort])
+
+  const creatable = React.useMemo(() => new Set(orderActions?.newOrder.equipment.map((item) => item.id) ?? []), [orderActions])
+  // «Estimación GPS» sólo cuando alguna fila de la lista tiene el dato: una columna entera de «—» no informa nada.
+  const showGps = canViewGps && visible.some((row) => row.gpsState !== null)
+  const columns = showGps ? COLUMNS : COLUMNS.filter((column) => column.label !== "Estimación GPS")
+  const actionOf = (row: EquipmentListRow) => rowOrderAction(row, orderActions, creatable)
+  const showActions = visible.some((row) => actionOf(row) !== null)
 
   const toggleSort = (key: SortKey) => setSort((current) => {
     if (current?.key !== key) return { key, dir: "asc" }
@@ -149,91 +202,109 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
         {shown.length === 0 && (
           <li className="py-6 text-center text-sm text-[var(--color-text-muted)]">Ningún equipo coincide con «{searchQuery.trim()}».</li>
         )}
-        {shown.map((row) => (
-          <li key={row.id}>
-            <Link
-              href={vehicleFichaHref(row.id, "mantencion")}
-              className="flex min-h-11 flex-col gap-1.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 transition-colors duration-(--duration-fast) hover:bg-[var(--color-surface-2)]"
-            >
-              <span className="flex items-baseline justify-between gap-3">
-                {/* La misma identidad que la tabla de escritorio: código, y debajo «tipo · patente» (UI-TRV-2). */}
-                <VehicleIdentity code={row.code} plate={row.showPlate ? row.plate : row.noPlate ? "Sin patente" : null} type={row.typeName} />
-                <span className="truncate text-xs text-[var(--color-text-muted)]">{row.worksiteName}</span>
-              </span>
-              <span className="text-sm text-[var(--color-text)]">
-                {brandAndModel(row.brandName, row.model) || "—"}
-              </span>
-              <span className="text-xs text-[var(--color-text-muted)]">
-                {row.hasSchedule ? row.scheduleName : "Sin pauta"}
-                {row.reading != null && <> · <span className="whitespace-nowrap font-mono tabular-nums">{formatReading(row.reading, row.unit)}</span></>}
-              </span>
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <EquipmentStateBadge state={row.state} workshop={row.inWorkshop ? { days: row.workshopDays ?? null } : null} />
-                {row.inWorkshop && row.workshopStale && <span className="text-xs font-semibold text-[var(--color-signal-ink)]">Sin actualizar</span>}
-                {canViewGps && row.gpsState && <span className="text-xs text-[var(--color-text-muted)]">{MANT_GPS_SOURCE_LABEL[row.gpsSource ?? "gps"]}: {EQUIPMENT_STATE_LABEL[row.gpsState]}</span>}
-              </span>
-            </Link>
-          </li>
-        ))}
+        {shown.map((row) => {
+          const action = actionOf(row)
+          return (
+            <li key={row.id} className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)]">
+              <Link
+                href={vehicleFichaHref(row.id, "mantencion")}
+                className="flex min-h-11 flex-col gap-1.5 px-4 py-3 transition-colors duration-(--duration-fast) hover:bg-[var(--color-surface-2)]"
+              >
+                <span className="flex items-baseline justify-between gap-3">
+                  {/* La misma identidad que la tabla de escritorio: código, y debajo «tipo · patente» (UI-TRV-2). */}
+                  <VehicleIdentity code={row.code} plate={row.showPlate ? row.plate : row.noPlate ? "Sin patente" : null} type={row.typeName} />
+                  <span className="truncate text-xs text-[var(--color-text-muted)]">{row.worksiteName}</span>
+                </span>
+                <span className="text-sm text-[var(--color-text)]">
+                  {brandAndModel(row.brandName, row.model) || "—"}
+                </span>
+                <span className="text-xs text-[var(--color-text-muted)]">
+                  {row.hasSchedule ? row.scheduleName : "Sin pauta"}
+                  {row.reading != null && <> · <span className="whitespace-nowrap font-mono tabular-nums">{formatReading(row.reading, row.unit)}</span></>}
+                </span>
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <EquipmentStateBadge state={row.state} workshop={row.inWorkshop ? { days: row.workshopDays ?? null } : null} />
+                  {row.inWorkshop && row.workshopStale && <span className="text-xs font-semibold text-[var(--color-signal-ink)]">Sin actualizar</span>}
+                  {canViewGps && row.gpsState && <span className="text-xs text-[var(--color-text-muted)]">{MANT_GPS_SOURCE_LABEL[row.gpsSource ?? "gps"]}: {EQUIPMENT_STATE_LABEL[row.gpsState]}</span>}
+                </span>
+              </Link>
+              {/* La acción va fuera del enlace de la tarjeta (un botón dentro de un enlace no es válido); 44 px en móvil. */}
+              {action && orderActions && (
+                <div className="flex justify-end border-t border-[var(--color-border)] px-3 py-1">
+                  <OrderAction action={action} row={row} newOrder={orderActions.newOrder} />
+                </div>
+              )}
+            </li>
+          )
+        })}
       </ul>
       <TableRoot aria-label="Equipos de mantención" className="hidden md:block">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               {columns.map((column) => <SortHeader key={column.label} column={column} sort={sort} onSort={toggleSort} />)}
+              {showActions && <TableHead><span className="sr-only">Acciones</span></TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {shown.length === 0 && (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={columns.length} className="py-8 text-center text-[var(--color-text-muted)]">
+                <TableCell colSpan={columns.length + (showActions ? 1 : 0)} className="py-8 text-center text-[var(--color-text-muted)]">
                   Ningún equipo coincide con «{searchQuery.trim()}».
                 </TableCell>
               </TableRow>
             )}
-            {shown.map((row) => (
-              <TableRow key={row.id} className={row.state === "baja" ? "bg-[var(--color-surface-2)]/60" : undefined}>
-                <TableCell className="whitespace-nowrap">
-                  {/* El mismo «código, y debajo tipo · patente» de todo el área; el enlace conserva el código como nombre. */}
-                  <VehicleIdentity code={row.code} plate={row.showPlate ? row.plate : row.noPlate ? "Sin patente" : null} type={row.typeName} href={vehicleFichaHref(row.id, "mantencion")} linkLabel={row.code} />
-                </TableCell>
-                <TableCell>
-                  {[brandAndModel(row.brandName, row.model), row.year].filter(Boolean).join(" · ") || <span className="text-[var(--color-text-subtle)]">—</span>}
-                </TableCell>
-                <TableCell>{row.worksiteName}</TableCell>
-                <TableCell>{row.hasSchedule ? row.scheduleName : <span className="text-[var(--color-text-subtle)]">Sin pauta</span>}</TableCell>
-                <TableCell className="whitespace-nowrap">
-                  {row.reading == null ? <span className="text-[var(--color-text-subtle)]">—</span> : (
-                    <>
-                      <span className="font-mono text-sm tabular-nums">{formatReading(row.reading, row.unit)}</span>
-                      {row.readingDate && <div className="text-xs text-[var(--color-text-muted)]">{formatDate(row.readingDate)}</div>}
-                    </>
-                  )}
-                </TableCell>
-                <TableCell className="whitespace-nowrap"><NextMaintenance row={row} /></TableCell>
-                {canViewGps && (
+            {shown.map((row) => {
+              const action = actionOf(row)
+              return (
+                <TableRow key={row.id} className={row.state === "baja" ? "bg-[var(--color-surface-2)]/60" : undefined}>
                   <TableCell className="whitespace-nowrap">
-                    {row.gpsState ? (
-                      <div className="flex flex-col gap-0.5" title={`Estimación con lectura ${MANT_GPS_SOURCE_LABEL[row.gpsSource ?? "gps"]}`}>
-                        <EquipmentStateBadge state={row.gpsState} workshop={null} />
-                        {row.gpsRemaining != null && (
-                          <span className="text-xs text-[var(--color-text-muted)]">
-                            {remainingText({ remaining: row.gpsRemaining }, row.unit)}
-                          </span>
-                        )}
-                      </div>
-                    ) : <span className="text-[var(--color-text-subtle)]">—</span>}
+                    {/* El mismo «código, y debajo tipo · patente» de todo el área; el enlace conserva el código como nombre. */}
+                    <VehicleIdentity code={row.code} plate={row.showPlate ? row.plate : row.noPlate ? "Sin patente" : null} type={row.typeName} href={vehicleFichaHref(row.id, "mantencion")} linkLabel={row.code} />
                   </TableCell>
-                )}
-                <TableCell>
-                  {/* Sin fecha de ingreso (`workshopDays` nulo) no hay cuántos días decir: la etiqueta dice sólo «En taller». */}
-                  <EquipmentStateBadge state={row.state} workshop={row.inWorkshop ? { days: row.workshopDays ?? null } : null} />
-                  {row.inWorkshop && row.workshopStale && (
-                    <div className="mt-1 text-xs font-semibold text-[var(--color-signal-ink)]">Sin actualizar</div>
+                  <TableCell>
+                    {[brandAndModel(row.brandName, row.model), row.year].filter(Boolean).join(" · ") || <span className="text-[var(--color-text-subtle)]">—</span>}
+                  </TableCell>
+                  <TableCell>{row.worksiteName}</TableCell>
+                  <TableCell>{row.hasSchedule ? row.scheduleName : <span className="text-[var(--color-text-subtle)]">Sin pauta</span>}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {row.reading == null ? <span className="text-[var(--color-text-subtle)]">—</span> : (
+                      <>
+                        <span className="font-mono text-sm tabular-nums">{formatReading(row.reading, row.unit)}</span>
+                        {row.readingDate && <div className="text-xs text-[var(--color-text-muted)]">{formatDate(row.readingDate)}</div>}
+                      </>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap"><NextMaintenance row={row} /></TableCell>
+                  {showGps && (
+                    <TableCell className="whitespace-nowrap">
+                      {row.gpsState ? (
+                        <div className="flex flex-col gap-0.5" title={`Estimación con lectura ${MANT_GPS_SOURCE_LABEL[row.gpsSource ?? "gps"]}`}>
+                          <EquipmentStateBadge state={row.gpsState} workshop={null} />
+                          {row.gpsRemaining != null && (
+                            <span className="text-xs text-[var(--color-text-muted)]">
+                              {remainingText({ remaining: row.gpsRemaining }, row.unit)}
+                            </span>
+                          )}
+                        </div>
+                      ) : <span className="text-[var(--color-text-subtle)]">—</span>}
+                    </TableCell>
                   )}
-                </TableCell>
-              </TableRow>
-            ))}
+                  <TableCell>
+                    {/* Sin fecha de ingreso (`workshopDays` nulo) no hay cuántos días decir: la etiqueta dice sólo «En taller». */}
+                    <EquipmentStateBadge size="default" state={row.state} workshop={row.inWorkshop ? { days: row.workshopDays ?? null } : null} />
+                    {row.inWorkshop && row.workshopStale && (
+                      <div className="mt-1 text-xs font-semibold text-[var(--color-signal-ink)]">Sin actualizar</div>
+                    )}
+                  </TableCell>
+                  {showActions && (
+                    <TableCell className="whitespace-nowrap text-right">
+                      {action && orderActions && <OrderAction action={action} row={row} newOrder={orderActions.newOrder} />}
+                    </TableCell>
+                  )}
+                </TableRow>
+              )
+            })}
           </TableBody>
         </Table>
       </TableRoot>

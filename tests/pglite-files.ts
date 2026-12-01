@@ -496,6 +496,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-work-orders-metrics-pglite.test.ts",
   // Mantención de equipos: alta, incorporación, patente, faena nueva, baja e importación (L4).
   "lib/__tests__/mantencion-equipment-pglite.test.ts",
+  // «Crear OT / Ver OT-…» en la lista de Equipos: la OT abierta por equipo, con el alcance de la lista de OT (2026-12-01).
+  "lib/__tests__/mantencion-equipment-open-ot-pglite.test.ts",
   // Mantención de equipos: administración de los cinco catálogos (alta, reactivación, renombre, baja, auditoría, ETag).
   "lib/__tests__/mantencion-catalog-admin-pglite.test.ts",
   // Mantención de equipos: edición de pautas con versión y snapshot, copia, asignación y baja (L4).

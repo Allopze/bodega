@@ -10,7 +10,7 @@ import { PanelTabs, PANEL_TABS } from "@/components/mantencion/panel/looker/pane
 import { PlanningDateFilter } from "@/components/mantencion/panel/looker/planning-date-filter"
 import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
 import { can, requireAnyPermission } from "@/lib/auth/can"
-import { DEFAULT_RANGE_LABEL } from "@/lib/indicators/period"
+import { earlyMonthAwareRange } from "@/lib/indicators/period"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
 import { legacyTabRedirect, parseLookerTab, pickFilterParams } from "@/lib/services/mantencion/looker/filters"
@@ -81,7 +81,7 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
       {/* Planificación no usa el período (es el estado de hoy, PAN4-6): un rango malo en la dirección no le cambia nada. */}
       {context.filters.invalidPeriod && tab !== "planificacion" && (
         <Callout tone="warning" className="mb-4">
-          El rango de fechas de la dirección no es válido: se muestra {DEFAULT_RANGE_LABEL}.
+          El rango de fechas de la dirección no es válido: el Panel muestra {earlyMonthAwareRange(today).label}.
         </Callout>
       )}
       {context.filters.invalidDateRange && tab === "planificacion" && (

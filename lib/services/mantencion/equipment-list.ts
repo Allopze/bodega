@@ -201,6 +201,16 @@ export function toEquipmentListRow(row: FleetRow): EquipmentListRow {
   }
 }
 
+/**
+ * Estados de pauta en que la fila de Equipos ofrece la OT («Crear OT» o «Ver OT-XXX»): los que deciden quién
+ * entra a taller. Al día, sin lecturas, sin pauta o de baja no llevan acción (crítica de UI 2026-12-01, P1).
+ */
+const WORK_ORDER_ACTION_STATES: ReadonlySet<MantEquipmentState> = new Set(["vencida", "proxima"])
+
+export function offersWorkOrderAction(row: Pick<EquipmentListRow, "state">): boolean {
+  return WORK_ORDER_ACTION_STATES.has(row.state)
+}
+
 /** Búsqueda del TopBar sobre la fila: código, patente, tipo, marca, modelo, faena y pauta, sin tildes ni mayúsculas. */
 export function matchesEquipmentSearch(row: EquipmentListRow, query: string): boolean {
   const needle = nameKey(query)

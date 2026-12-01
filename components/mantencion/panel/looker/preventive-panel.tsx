@@ -1,4 +1,4 @@
-import { ChartFrame } from "@/components/charts/chart-frame"
+import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "@/components/charts/chart-frame"
 import { ChartDataTable } from "@/components/charts/chart-data-table"
 import { MonthlyComplianceChartLazy } from "@/components/charts/monthly-compliance-chart-lazy"
 import { DashboardSection } from "@/components/dashboard/dashboard-section"
@@ -12,7 +12,7 @@ import type { MatrixCheck, PreventiveCompliance } from "@/lib/services/mantencio
 import { formatPercent } from "@/lib/utils"
 import { ChecklistMatrixView } from "./checklist-matrix"
 import { CrossFilterBars } from "./cross-filter-bars"
-import { BlockFailed, ClearFiltersAction } from "./filter-bar"
+import { BlockFailed, PeriodEmptyActions, type WiderPeriod } from "./filter-bar"
 import { formsCutoverNote } from "./corrective-panel"
 import { ComplianceByEquipmentTable } from "./preventive-tables"
 
@@ -59,6 +59,7 @@ export function PreventivePanel({
   hrefForCheck,
   period,
   clearHref,
+  widerPeriod,
   retryHref,
 }: {
   data: PreventiveTabView
@@ -70,12 +71,15 @@ export function PreventivePanel({
   period?: { from: string; to: string }
   /** Quitar los filtros de la barra: el CTA de los estados vacíos (UI-PAN-31). */
   clearHref?: string
+  /** Un rango más amplio para los vacíos por período («Ver últimos 30 días»); `null` si el período ya es largo (R2). */
+  widerPeriod?: WiderPeriod | null
   /** A dónde vuelve «Intentar de nuevo» de un bloque que no cargó: la misma pantalla (UI-PAN-22). */
   retryHref?: string
 }) {
   const { summary, monthly, byWorksite, byPlate, matrix } = data
   const { spans: [monthSpan, worksiteSpan], columns: chartColumns } = layoutChartGrid(["one", "one"])
-  const clearAction = clearHref ? <ClearFiltersAction href={clearHref} /> : undefined
+  // Un vacío por período ofrece el rango más amplio y, si hay filtros, borrarlos (crítica 2026-12-01, R2).
+  const clearAction = <PeriodEmptyActions wider={widerPeriod} clearHref={clearHref} />
   const cutover = period ? formsCutoverNote(period) : null
 
   const months = (monthly?.byMonth ?? []).map((bucket) => ({
@@ -86,6 +90,8 @@ export function PreventivePanel({
     partial: bucket.key === currentMonth,
   }))
   const hasMonths = months.some((month) => month.percent != null)
+  // Un solo mes con dato no dibuja un eje con una barra aislada: la cifra va en una línea (R3).
+  const singleMonth = months.length === 1 && months[0]!.percent != null ? months[0]! : null
 
   const worksiteBuckets = (byWorksite?.byWorksiteMechanic ?? []).filter((bucket) => bucket.percent != null && !!bucket.worksiteId)
   const worksiteItems = worksiteBuckets.slice(0, WORKSITE_BARS).map((bucket) => ({
@@ -104,6 +110,8 @@ export function PreventivePanel({
     bucket.percent == null ? "—" : formatPercent(bucket.percent, 0),
     String(bucket.checks),
   ])
+  // Una sola faena y mecánico: la cifra en una línea, sin la barra aislada (R3). Bajo la muestra mínima no hay %.
+  const singleWorksite = worksiteItems.length === 1 && worksiteBuckets.length === 1 ? worksiteItems[0]! : null
   const selectedWorksiteMechanic = selected.worksiteId && selected.mechanicKey ? `${selected.worksiteId}|${selected.mechanicKey}` : null
 
   return (
@@ -121,8 +129,21 @@ export function PreventivePanel({
         charts={(
           <>
             <ChartSlot span={monthSpan!}>
-              <ChartFrame title="Cumplimiento por mes" description="Promedio de los % de cada pauta del mes; el mes en curso está incompleto. Clic en un mes o en una faena filtra la tabla y el checklist.">
-                {!monthly ? <BlockFailed what="el cumplimiento por mes" retryHref={retryHref} /> : hasMonths ? (
+              <ChartFrame
+                title="Cumplimiento por mes"
+                description={singleMonth
+                  ? "Promedio de los % de cada pauta; el período cabe en un mes."
+                  : "Promedio de los % de cada pauta del mes; el mes en curso está incompleto. Clic en un mes o en una faena filtra la tabla y el checklist."}
+                headline={singleMonth ? (
+                  <>
+                    <ChartHeadlineValue>{singleMonth.checks < MIN_CHECKS ? "Pocas pautas" : formatPercent(singleMonth.percent!, 0)}</ChartHeadlineValue>
+                    <ChartHeadlineCaption>de cumplimiento en {singleMonth.label} · {plural(singleMonth.checks, "pauta", "pautas")}{singleMonth.partial ? ", mes en curso" : ""}</ChartHeadlineCaption>
+                  </>
+                ) : undefined}
+              >
+                {!monthly ? <BlockFailed what="el cumplimiento por mes" retryHref={retryHref} /> : singleMonth ? (
+                  <ChartDataTable caption="Cumplimiento por mes" headers={["Mes", "Cumplimiento", "Pautas"]} rows={monthRows} />
+                ) : hasMonths ? (
                   <>
                     <MonthlyComplianceChartLazy data={months} ariaLabel="Cumplimiento por mes" selectedKey={selected.month} />
                     <ChartDataTable caption="Cumplimiento por mes" headers={["Mes", "Cumplimiento", "Pautas"]} rows={monthRows} />
@@ -138,9 +159,19 @@ export function PreventivePanel({
             <ChartSlot span={worksiteSpan!}>
               <ChartFrame
                 title="Cumplimiento por faena y mecánico"
-                description={`Los ${WORKSITE_BARS} de menor cumplimiento, el más bajo primero. Los nombres del histórico son texto libre.`}
+                description={singleWorksite
+                  ? "Una sola faena y mecánico con pautas en el período. Los nombres del histórico son texto libre."
+                  : `Los ${WORKSITE_BARS} de menor cumplimiento, el más bajo primero. Los nombres del histórico son texto libre.`}
+                headline={singleWorksite ? (
+                  <>
+                    <ChartHeadlineValue>{(singleWorksite.n ?? 0) < MIN_CHECKS ? "Pocas pautas" : formatPercent(singleWorksite.value, 0)}</ChartHeadlineValue>
+                    <ChartHeadlineCaption>en {singleWorksite.label} · {singleWorksite.sublabel} · {singleWorksite.detail}</ChartHeadlineCaption>
+                  </>
+                ) : undefined}
               >
-                {!byWorksite ? <BlockFailed what="el cumplimiento por faena y mecánico" retryHref={retryHref} /> : (
+                {!byWorksite ? <BlockFailed what="el cumplimiento por faena y mecánico" retryHref={retryHref} /> : singleWorksite ? (
+                  <ChartDataTable caption="Cumplimiento por faena y mecánico" headers={["Faena", "Mecánico", "Cumplimiento", "Pautas"]} rows={worksiteRows} />
+                ) : (
                 <>
                 <CrossFilterBars
                   ariaLabel="Cumplimiento por faena y mecánico"
@@ -179,7 +210,7 @@ export function PreventivePanel({
         charts={(
           <PanelBlock span="full" padding="none">
             {byPlate ? (
-              <ComplianceByEquipmentTable rows={byPlate.byPlate} selectedId={selected.equipmentId} openId={selected.openVehicleId} clearHref={clearHref} />
+              <ComplianceByEquipmentTable rows={byPlate.byPlate} selectedId={selected.equipmentId} openId={selected.openVehicleId} clearHref={clearHref} widerPeriod={widerPeriod} />
             ) : (
               <BlockFailed what="el cumplimiento por equipo" retryHref={retryHref} />
             )}
@@ -193,7 +224,7 @@ export function PreventivePanel({
         note="Cada columna es una pauta. La patente abre sus ítems; el embudo filtra el panel por esa pauta."
         links={[]}
         charts={matrix ? (
-          <ChecklistMatrixView matrix={matrix} selectedCheckId={selected.checkId} hrefForCheck={hrefForCheck} totalChecks={summary?.total} clearHref={clearHref} />
+          <ChecklistMatrixView matrix={matrix} selectedCheckId={selected.checkId} hrefForCheck={hrefForCheck} totalChecks={summary?.total} clearHref={clearHref} widerPeriod={widerPeriod} />
         ) : (
           <BlockFailed what="la matriz de pautas" retryHref={retryHref} />
         )}

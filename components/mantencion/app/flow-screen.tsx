@@ -86,7 +86,9 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
   useEffect(() => {
     if (Object.keys(draft.errors).length === 0) return
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>(".err, .ask")?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" }))
+    // `.ask` sólo cuando es un error: la pregunta del salto ya está a la vista mientras se teclea (role="status") y no debe
+    // ganarle al error de otro campo.
+    requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>('.err, .ask[role="alert"]')?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" }))
   }, [draft.errors])
 
   /** «Descartar registro»: borra el borrador y sus fotos. Sólo se llega aquí por una elección explícita. */

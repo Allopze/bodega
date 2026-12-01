@@ -142,7 +142,7 @@ function validateLectura(draft: FlowDraft, ctx: FlowCtx, errors: FlowErrors): vo
       else if (draft.intervalReason.trim().length < MIN_JUMP_REASON) {
         errors.ivReason = `Explica por qué se hace la de ${formatReading(covered, row.eq.unit)} en vez de la de ${formatReading(pending ?? covered, row.eq.unit)} (mínimo ${MIN_JUMP_REASON} caracteres).`
       }
-    } else if (analysis.manual && draft.intervalReason.trim().length < MIN_NOTE) errors.ivReason = "Explica por qué usas otro intervalo."
+    } else if (analysis.manual && draft.intervalReason.trim().length < MIN_NOTE) errors.ivReason = "Explica por qué eliges otra mantención."
   }
   if (Object.keys(errors).length > 0 || analysis.value === null) return
   // Avisos que se confirman una vez: el salto de lectura (regla 3) y la preventiva repetida (regla 7).

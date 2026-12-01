@@ -36,12 +36,16 @@ export function workshopBadgeLabel(workshop: EquipmentWorkshopMark): string {
   return workshop.days <= 0 ? "En taller · desde hoy" : `En taller · ${plural(workshop.days, "día", "días")}`
 }
 
-export function EquipmentStateBadge({ state, workshop }: { state: MantEquipmentState; workshop?: EquipmentWorkshopMark | null }) {
-  const stateBadge = <MetaBadge meta={{ label: EQUIPMENT_STATE_LABEL[state], variant: VARIANT[state] }} size="sm" />
+/**
+ * `size="default"` (12 px) donde el estado es la columna que decide, como «Estado de mantención» en la lista de
+ * Equipos: a 11 px sobre el fondo pálido «Vencida» se leía mal (crítica 2026-12-01).
+ */
+export function EquipmentStateBadge({ state, workshop, size = "sm" }: { state: MantEquipmentState; workshop?: EquipmentWorkshopMark | null; size?: "sm" | "default" }) {
+  const stateBadge = <MetaBadge meta={{ label: EQUIPMENT_STATE_LABEL[state], variant: VARIANT[state] }} size={size} />
   if (!workshop) return stateBadge
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <MetaBadge meta={{ label: workshopBadgeLabel(workshop), variant: "signal" }} size="sm" />
+      <MetaBadge meta={{ label: workshopBadgeLabel(workshop), variant: "signal" }} size={size} />
       {stateBadge}
     </span>
   )

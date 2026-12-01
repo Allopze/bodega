@@ -1,4 +1,4 @@
-import { formatReading } from "../format"
+import { formatReading, plural } from "../format"
 import { LATE_DANGER_FRACTION, serviceOfMilestone } from "../milestones"
 import { isDeclaredPreventive, PRIOR_PREVENTIVE_LABEL, preventiveSupportText } from "../preventive-origin"
 import { formatDate } from "@/lib/utils"
@@ -26,6 +26,15 @@ export interface MilestoneView {
   /** El hito pendiente y el que cubre el salto, para el motivo («en vez de la de 80.000 km»). */
   pendingLabel: string | null
   skipLabelShort: string | null
+  /**
+   * La app del mecánico (crítica 2026-12-01, R3): una sola línea con lo que importa al teclear la lectura, en lenguaje del
+   * taller: «Toca la de 10.000 km · 26 ítems». Sigue a lo que se usará (la elegida en la primera, la del salto de jefatura).
+   */
+  summary: string
+  /** Sólo la primera del equipo (`ancla`): lo que el mecánico tiene que hacer, visible bajo `summary`. */
+  confirm: string | null
+  /** Lo demás va tras «Ver detalle»: atraso, por confirmar, la anterior y la pauta. Una oración por línea. */
+  details: string[]
 }
 
 export function milestoneView(analysis: LectureAnalysis, row: FleetRow): MilestoneView | null {
@@ -44,6 +53,10 @@ export function milestoneView(analysis: LectureAnalysis, row: FleetRow): Milesto
     ? `${isDeclaredPreventive(last) ? `La anterior fue la de ${formatReading(last.intervalValue, unit)}, ${PRIOR_PREVENTIVE_LABEL.toLowerCase()}` : `La anterior fue la de ${formatReading(last.intervalValue, unit)}`}, el ${formatDate(last.date)}${support ? `, ${support}` : ""}.`
     : null
   const none = { skipLabel: null, skipping: null, pendingLabel: null, skipLabelShort: null }
+  const items = plural(analysis.items.length, "ítem", "ítems")
+  const used = analysis.intervalValue ?? analysis.suggestion?.intervalValue ?? 0
+  const pauta = `Pauta: ${schedule.name}.`
+  const byReading = `Por la lectura ${formatReading(value, unit)} correspondería la de ${formatReading(analysis.suggestion?.intervalValue ?? 0, unit)}.`
 
   if (milestone.mode === "sin_resolver") {
     return {
@@ -51,6 +64,9 @@ export function milestoneView(analysis: LectureAnalysis, row: FleetRow): Milesto
       headline: "Falta confirmar la mantención anterior; jefatura la está revisando.",
       hint: `Por la lectura ${formatReading(value, unit)} correspondería la de ${formatReading(analysis.suggestion?.intervalValue ?? 0, unit)}. El registro queda por confirmar.`,
       ...none,
+      summary: `Toca la de ${formatReading(used, unit)} · ${items}`,
+      confirm: null,
+      details: ["Jefatura está revisando la mantención anterior: este registro queda por confirmar.", byReading, ...(previous ? [previous] : []), pauta],
     }
   }
   if (milestone.mode === "ancla") {
@@ -59,6 +75,9 @@ export function milestoneView(analysis: LectureAnalysis, row: FleetRow): Milesto
       headline: "Sin mantención anterior registrada: confirma cuál toca.",
       hint: `Por la lectura ${formatReading(value, unit)} correspondería la de ${formatReading(analysis.suggestion?.intervalValue ?? 0, unit)}.`,
       ...none,
+      summary: `Toca la de ${formatReading(used, unit)} · ${items}`,
+      confirm: "Es la primera de este equipo en la app: revisa que sea la que toca.",
+      details: [`No hay mantención anterior registrada. ${byReading}`, pauta],
     }
   }
 
@@ -69,6 +88,7 @@ export function milestoneView(analysis: LectureAnalysis, row: FleetRow): Milesto
     ? "a tiempo"
     : `${lateness.kind === "atrasada" ? "atrasada" : "adelantada"} ${formatReading(lateness.amount, unit)}`
   const tone = !lateness || lateness.kind !== "atrasada" ? "ok" : lateness.amount >= milestone.base * LATE_DANGER_FRACTION ? "danger" : "warn"
+  const lateSentence = late === "a tiempo" ? "Va a tiempo." : `Va ${late}.`
   return {
     mode: "pendiente", tone, previous, hint: null,
     headline: `Toca la de ${name(pending)} · ${late}`,
@@ -76,5 +96,8 @@ export function milestoneView(analysis: LectureAnalysis, row: FleetRow): Milesto
     skipping: milestone.skipping ? `Cubre la de ${name(pending)} y la de ${name(skipTo)} · decisión de jefatura` : null,
     pendingLabel: name(pending),
     skipLabelShort: name(skipTo),
+    summary: `Toca la de ${name(milestone.covered)} · ${items}`,
+    confirm: null,
+    details: [lateSentence, ...(previous ? [previous] : []), pauta],
   }
 }

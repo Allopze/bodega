@@ -18,13 +18,14 @@ import { useEnterAdvancesFields } from "@/lib/hooks/use-enter-advances-fields"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import type { WorkOrderEquipmentOption } from "@/lib/services/mantencion/work-orders/query"
+import { actionTypeForChecks } from "@/lib/mantencion/action-type"
 import {
-  buildCreatePayload, checksForActionType, hiddenFieldMessage, OtRequestFields, visibleFieldKeys, type FormValues,
+  buildCreatePayload, hiddenFieldMessage, OtRequestFields, visibleFieldKeys, type FormValues,
 } from "./ot-request-fields"
 import { DiscardConfirm, useDiscardGuard } from "./ot-action-dialogs"
 
 // El formulario compartido vive en `ot-request-fields.tsx`; se reexporta por quien ya lo importaba desde aquí.
-export { buildCreatePayload, checksForActionType }
+export { buildCreatePayload }
 export type { FormValues }
 
 export interface NewOtSheetProps {
@@ -56,11 +57,13 @@ export interface NewOtSheetProps {
   defaultVehicleId?: string
 }
 
+/** Parte pidiendo una reparación (lo más común) y con el tipo de acción que eso deduce: correctiva. */
 function initialValues(props: Pick<NewOtSheetProps, "today" | "defaultRequesterName" | "defaultVehicleId">): FormValues {
+  const checks = { repair: true, maintenance: false }
   return {
-    vehicleId: props.defaultVehicleId ?? "", repair: true, maintenance: false, requestDate: props.today, requesterName: props.defaultRequesterName,
+    vehicleId: props.defaultVehicleId ?? "", ...checks, requestDate: props.today, requesterName: props.defaultRequesterName,
     repairDescription: "", observations: "", annexItems: [], maintenanceItems: [], assignedToUserId: "",
-    actionType: "", specialties: [], executionWorksiteId: "",
+    actionType: actionTypeForChecks(checks) ?? "", specialties: [], executionWorksiteId: "",
   }
 }
 

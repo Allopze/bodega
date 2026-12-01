@@ -29,6 +29,28 @@
 .rrow .c { font: 600 14px/1.2 var(--fm); }
 .rrow .d { font-size: 15px; color: var(--gr); margin-top: 3px; }
 .stamp { font-size: 14px; color: var(--mu); text-align: center; padding-top: 4px; }
+/* Pie fijo «Nuevo registro» del inicio con OT abiertas (crítica 2026-12-01, R1): dos botones de 56 px, al alcance del pulgar.
+   Es un `.foot` (fuera del `.body` que desplaza), así que el contenido nunca queda debajo y respeta el área segura. */
+.newfoot { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
+.newfoot-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.newb { min-height: 56px; padding: 0 12px; border-radius: 8px; border: 2px solid var(--gi); background: var(--gi); color: #fff; font: 600 18px/1.1 var(--ft); }
+.newb.alt { background: #fff; color: var(--ink); border-color: var(--ink); }
+/* Horizontal (poca altura): el rótulo queda para el lector de pantalla y el botón baja a 52 px, para no comerse la lista. */
+@media (max-height: 480px) {
+  .newfoot { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .newfoot-cap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: -1px; }
+  .newb { min-height: 52px; }
+  /* Con el teléfono acostado la cabecera fija del inicio dejaba ~120 px de lista: ahí desplaza toda la pantalla (la cabecera
+     se va) y el pie queda pegado abajo. */
+  .scr.home { overflow-y: auto; overscroll-behavior-y: contain; }
+  .scr.home > .body { flex: none; overflow: visible; }
+  .scr.home > .foot { position: sticky; bottom: 0; z-index: 1; }
+}
+/* Observaciones por responder: una línea neutra que se toca entera, no una franja de aviso (R2). */
+.obsl { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 0 12px 0 14px; background: #fff; border: 1px solid var(--ln); border-radius: 8px; color: var(--ink); text-align: left; font-size: 16px; }
+.obsl-t { font-weight: 600; }
+.obsl-v { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; color: var(--gi); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.obsl-v svg { color: var(--gr); }
 
 /* Lista de equipos y resumen */
 .list { display: flex; flex-direction: column; gap: 8px; }
@@ -50,6 +72,14 @@
 .ask { background: var(--amt); border: 1px solid var(--amb); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 16px; line-height: 1.4; }
 .ask .row { display: flex; flex-wrap: wrap; gap: 8px; }
 .ask .row > button { flex: 1 1 140px; }
+/* Lo que toca hacer en la preventiva: una línea y «Ver detalle» (R3). */
+.pbox { display: flex; flex-direction: column; gap: 4px; }
+.pbox-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
+.pbox-line { margin: 0; font: 600 18px/1.25 var(--ft); }
+.pbox-row .lnk { align-self: center; }
+.pbox-detail { display: flex; flex-direction: column; }
+.pbox-detail .hint { margin-top: 4px; }
+.okline { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--gi); font-weight: 600; }
 
 /* Pauta */
 .pstat { flex-shrink: 0; background: #fff; border-bottom: 1px solid var(--ln); padding: 12px 20px; }

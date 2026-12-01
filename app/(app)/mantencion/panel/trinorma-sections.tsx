@@ -5,6 +5,7 @@ import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "@/componen
 import { DashboardSection } from "@/components/dashboard/dashboard-section"
 import { ChartSlot } from "@/components/ui/dashboard-panel"
 import { EmptyState } from "@/components/ui/empty-state"
+import { WiderPeriodAction } from "@/components/mantencion/panel/looker/filter-bar"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
 import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
 import { plural } from "@/lib/mantencion/format"
@@ -18,6 +19,7 @@ import { formatDate, formatPercent, formatQty } from "@/lib/utils"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
 import { enoughSample, excelFor, INSUFFICIENT_DATA, spansFor, withParams, type Common } from "./indicators-sections"
 import { WorkTypeChart } from "./indicators-charts-lazy"
+import { SingleDatumLink } from "./indicators-sections/single-datum"
 
 /**
  * Las dos secciones que reemplazan al Looker (Trinorma, R5): «Trabajos de mantención» (historial de
@@ -104,8 +106,10 @@ export function MaintenanceWorkSection({
             <EmptyState
               compact
               title="No hay trabajos de mantención en este período"
-              description="Prueba con otro período."
-              action={<Link href={historyHref} className="text-xs font-semibold text-[var(--color-primary-ink)] hover:underline">Ver el historial de mantenciones</Link>}
+              // La sección mira también los meses de sus gráficos: un rango reciente sólo cambia algo si el período ya pasó (R2).
+              description={common.widerWindow ? "Prueba con un rango más reciente." : "Tampoco en los meses anteriores que miran los gráficos. Elige otro período arriba."}
+              action={common.widerWindow ? <WiderPeriodAction wider={common.widerWindow} /> : undefined}
+              secondaryAction={<Link href={historyHref} className="inline-flex min-h-11 items-center text-xs font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0">Ver el historial de mantenciones</Link>}
             />
           </ChartSlot>
         }
@@ -126,15 +130,16 @@ export function MaintenanceWorkSection({
     {
       key: "trabajos-correctivas",
       label: "Correctivas",
-      // Con pocos trabajos clasificados el porcentaje no se publica (DESIGN.md: una tasa nunca va sin su `n`).
-      value: summary.correctivePercent === null ? "Sin dato" : enoughSample(summary.classified) ? formatPercent(summary.correctivePercent, 0) : INSUFFICIENT_DATA,
-      valueKind: summary.correctivePercent === null || !enoughSample(summary.classified) ? "text" : "number",
-      // Las correctivas del período, en el Historial (UI-PAN-9): la cifra lleva a su lista.
+      // Una cuenta, no un %: el % de correctivas sobre los trabajos clasificados ya es el titular de «Trabajos de
+      // mantención por tipo», con la misma base (crítica 2026-12-01, R6: la misma pregunta con dos cifras en la sección).
+      // La cuenta es la del período y su lista la del Historial con `tipo=correctiva` (UI-PAN-9).
+      value: byType.correctiva === 0 ? "Ninguna" : byType.correctiva,
+      valueKind: byType.correctiva === 0 ? "text" : "number",
       href: withParams(HISTORY_PATH, { desde: common.from, hasta: common.to, faena, equipo: common.equipment?.id, tipo: "correctiva" }),
-      // Corto a propósito: la `n` («61 de 66») queda junto a la cifra también en escritorio, donde un texto largo se oculta.
-      secondary: summary.correctivePercent === null
+      secondary: summary.classified === 0
         ? `Ningún trabajo clasificado por tipo · ${formatQty(byType.sin_clasificar)} sin clasificar`
-        : `${formatQty(byType.correctiva)} de ${formatQty(summary.classified)}${byType.sin_clasificar > 0 ? ` · ${formatQty(byType.sin_clasificar)} sin clasificar` : ""}`,
+        // Corto a propósito («15 de 17 · 6 sin clasificar»): en escritorio un secundario largo se oculta y la `n` se perdía.
+        : `de ${formatQty(summary.classified)}${byType.sin_clasificar > 0 ? ` · ${formatQty(byType.sin_clasificar)} sin clasificar` : " clasificados"}`,
     },
     {
       key: "trabajos-dias-taller",
@@ -172,7 +177,8 @@ export function MaintenanceWorkSection({
   // Igual que los días: el total de horas ya está en la tira; el titular dice la faena que más horas suma.
   const topHours = hoursByWorksite.reduce((top, site) => (site.laborHours > top.laborHours ? site : top), hoursByWorksite[0] ?? { name: "", laborHours: 0 })
   const topHoursTies = hoursByWorksite.filter((site) => site.laborHours === topHours.laborHours).length
-  const siteHref = (site: { worksiteId: string | null }) => (site.worksiteId ? panelHref(common, { faena: site.worksiteId, equipo: null }) : undefined)
+  // Sin enlace a la faena ya elegida: llevaría a la misma pantalla.
+  const siteHref = (site: { worksiteId: string | null }) => (site.worksiteId && site.worksiteId !== common.worksiteId ? panelHref(common, { faena: site.worksiteId, equipo: null }) : undefined)
   const corrective = summary.topCorrective
   const { spans, columns: chartColumns } = spansFor([
     { id: "type", visible: seriesTotal > 0 },
@@ -209,7 +215,9 @@ export function MaintenanceWorkSection({
                   <>
                     <ChartHeadlineValue>{formatDays(topDays.workshopDays)}</ChartHeadlineValue>
                     <ChartHeadlineCaption>
-                      {daysByWorksite.filter((site) => site.workshopDays === topDays.workshopDays).length === 1
+                      {daysByWorksite.length === 1
+                        ? `días en taller en ${topDays.name}, la única faena con días registrados`
+                        : daysByWorksite.filter((site) => site.workshopDays === topDays.workshopDays).length === 1
                         ? `días en taller en ${topDays.name}, la faena con más`
                         : `días en taller en cada una de las ${plural(daysByWorksite.filter((site) => site.workshopDays === topDays.workshopDays).length, "faena", "faenas")} con más`}
                       ; sólo cuentan los trabajos con fecha de ingreso y de salida
@@ -217,6 +225,10 @@ export function MaintenanceWorkSection({
                   </>
                 }
               >
+                {/* Una sola faena: la cifra ya está en el titular, sin barra aislada (R3). */}
+                {daysByWorksite.length === 1 ? (
+                  <SingleDatumLink href={siteHref(daysByWorksite[0]!)}>Ver sólo {daysByWorksite[0]!.name}</SingleDatumLink>
+                ) : (
                 <BarRankingChartLazy
                   ariaLabel="Días en taller por faena"
                   unit=" días"
@@ -225,6 +237,7 @@ export function MaintenanceWorkSection({
                   digits={1}
                   items={daysByWorksite.map((site) => ({ key: site.key, label: site.name, value: site.workshopDays, href: siteHref(site) }))}
                 />
+                )}
                 <ChartDataTable
                   caption="Días en taller por faena"
                   headers={["Faena", "Días en taller", "Trabajos"]}
@@ -243,7 +256,9 @@ export function MaintenanceWorkSection({
                   <>
                     <ChartHeadlineValue>{formatDays(topHours.laborHours)}</ChartHeadlineValue>
                     <ChartHeadlineCaption>
-                      {topHoursTies === 1
+                      {hoursByWorksite.length === 1
+                        ? `horas hombre en ${topHours.name}, la única faena con horas informadas`
+                        : topHoursTies === 1
                         ? `horas hombre en ${topHours.name}, la faena con más`
                         : `horas hombre en cada una de las ${plural(topHoursTies, "faena", "faenas")} con más`}
                       ; los trabajos sin horas no suman
@@ -251,6 +266,9 @@ export function MaintenanceWorkSection({
                   </>
                 }
               >
+                {hoursByWorksite.length === 1 ? (
+                  <SingleDatumLink href={siteHref(hoursByWorksite[0]!)}>Ver sólo {hoursByWorksite[0]!.name}</SingleDatumLink>
+                ) : (
                 <BarRankingChartLazy
                   ariaLabel="Horas hombre por faena"
                   unit=" h"
@@ -259,6 +277,7 @@ export function MaintenanceWorkSection({
                   digits={1}
                   items={hoursByWorksite.map((site) => ({ key: site.key, label: site.name, value: site.laborHours, href: siteHref(site) }))}
                 />
+                )}
                 <ChartDataTable
                   caption="Horas hombre por faena"
                   headers={["Faena", "Horas hombre", "Trabajos"]}
@@ -277,13 +296,18 @@ export function MaintenanceWorkSection({
                   <>
                     <ChartHeadlineValue>{formatQty(corrective[0]!.count)}</ChartHeadlineValue>
                     <ChartHeadlineCaption>
-                      {corrective.filter((row) => row.count === corrective[0]!.count).length === 1
+                      {corrective.length === 1
+                        ? `correctivas en ${corrective[0]!.label}, el único equipo con 2 o más`
+                        : corrective.filter((row) => row.count === corrective[0]!.count).length === 1
                         ? `correctivas en ${corrective[0]!.label}, el equipo con más`
                         : `equipos empatan con ${formatQty(corrective[0]!.count)} correctivas`}
                     </ChartHeadlineCaption>
                   </>
                 }
               >
+                {corrective.length === 1 ? (
+                  <SingleDatumLink href={corrective[0]!.vehicleId === common.equipment?.id ? undefined : panelHref(common, { equipo: corrective[0]!.vehicleId })}>Ver sólo {corrective[0]!.label}</SingleDatumLink>
+                ) : (
                 <BarRankingChartLazy
                   ariaLabel="Equipos con más trabajos correctivos"
                   unit=" correctivas"
@@ -297,6 +321,7 @@ export function MaintenanceWorkSection({
                     href: panelHref(common, { equipo: row.vehicleId }),
                   }))}
                 />
+                )}
                 <ChartDataTable
                   caption="Equipos con más correctivas"
                   headers={["Equipo", "Correctivas"]}
@@ -394,6 +419,9 @@ export function FormsIndicatorsSection({
                   </>
                 }
               >
+                {rows.length === 1 ? (
+                  <SingleDatumLink href={rows[0]!.vehicleId === common.equipment?.id ? undefined : panelHref(common, { equipo: rows[0]!.vehicleId })}>Ver sólo {rows[0]!.label}</SingleDatumLink>
+                ) : (
                 <BarRankingChartLazy
                   ariaLabel="Hallazgos en mal estado sin trabajo por equipo"
                   unit=" hallazgos"
@@ -407,6 +435,7 @@ export function FormsIndicatorsSection({
                     href: panelHref(common, { equipo: row.vehicleId }),
                   }))}
                 />
+                )}
                 <ChartDataTable
                   caption="Hallazgos «mal estado» sin trabajo, por equipo"
                   headers={["Equipo", "Faena", "Hallazgos", "Desde", "Ítems"]}

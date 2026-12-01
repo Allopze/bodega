@@ -11,8 +11,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn(), 
 vi.mock("@/app/(app)/mantencion/ot/actions", () => ({ createWorkOrderAction: (...args: unknown[]) => createWorkOrderAction(...args) }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
 
-const { NewWorkOrderCta, buildCreatePayload, checksForActionType } = await import("./new-ot-sheet")
-const { discardNotices } = await import("./ot-request-fields")
+const { NewWorkOrderCta, buildCreatePayload } = await import("./new-ot-sheet")
+const { discardNotices, requestKindOf, withRequestKind } = await import("./ot-request-fields")
 
 const EQUIPMENT = [
   { id: "veh-1", code: "KA-135", plate: "RBYD-98", typeName: "Camión", worksiteId: "ws-1", worksiteName: "Biodiversa", unit: "km" as const },
@@ -89,7 +89,7 @@ describe("«Nueva orden»", () => {
     render(<NewWorkOrderCta {...BASE} />)
     const sheet = await openSheet()
     expect(sheet.queryByText("Mantenciones solicitadas o asignadas en taller")).toBeNull()
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Mantención" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Las dos" }))
     expect(sheet.getByText("Mantenciones solicitadas o asignadas en taller")).toBeTruthy()
     const add = sheet.getAllByRole("button", { name: "Agregar línea" })[1]!
     for (let i = 0; i < 14; i++) fireEvent.click(add)
@@ -128,10 +128,10 @@ describe("«Nueva orden»", () => {
     fireEvent.focus(sheet.getByRole("combobox", { name: /Equipo/ }))
     fireEvent.mouseDown(await screen.findByRole("option", { name: /EX-04/ }))
     fireEvent.change(sheet.getByRole("textbox", { name: /^Reparación/ }), { target: { value: "Pierde aceite por el cárter" } })
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Mantención" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Las dos" }))
     fireEvent.click(sheet.getAllByRole("button", { name: "Agregar línea" })[1]!)
     fireEvent.change(sheet.getByRole("textbox", { name: "Mantenciones solicitadas o asignadas en taller, línea 1" }), { target: { value: "ab" } })
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Mantención" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Reparación" }))
     expect(sheet.queryByText("Mantenciones solicitadas o asignadas en taller")).toBeNull()
     fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
     await waitFor(() => expect(createWorkOrderAction).toHaveBeenCalled())
@@ -179,35 +179,104 @@ describe("buildCreatePayload", () => {
     })
   })
 
-  it("el tipo prellena las casillas: correctiva = reparación; preventiva y predictiva = mantención", () => {
-    expect(checksForActionType("correctiva")).toEqual({ repair: true, maintenance: false })
-    expect(checksForActionType("preventiva")).toEqual({ repair: false, maintenance: true })
-    expect(checksForActionType("predictiva")).toEqual({ repair: false, maintenance: true })
+})
+
+describe("withRequestKind: lo que se pide marca las casillas y deduce el tipo de acción", () => {
+  const base = { repair: true, maintenance: false, actionType: "correctiva" as const }
+
+  it("reparación = correctiva, mantención = preventiva, las dos = sin deducir", () => {
+    expect(withRequestKind(base, "mantencion")).toEqual({ repair: false, maintenance: true, actionType: "preventiva" })
+    expect(withRequestKind(base, "ambas")).toEqual({ repair: true, maintenance: true, actionType: "" })
+    expect(withRequestKind({ repair: true, maintenance: true, actionType: "" as const }, "reparacion")).toEqual(base)
+  })
+
+  it("un tipo elegido a mano que no es el deducido no se pisa", () => {
+    expect(withRequestKind({ ...base, actionType: "predictiva" as const }, "mantencion")).toEqual({ repair: false, maintenance: true, actionType: "predictiva" })
+    expect(withRequestKind({ repair: true, maintenance: true, actionType: "correctiva" as const }, "mantencion").actionType).toBe("correctiva")
+  })
+
+  it("requestKindOf lee las casillas", () => {
+    expect(requestKindOf({ repair: true, maintenance: false })).toBe("reparacion")
+    expect(requestKindOf({ repair: false, maintenance: true })).toBe("mantencion")
+    expect(requestKindOf({ repair: true, maintenance: true })).toBe("ambas")
+    expect(requestKindOf({ repair: false, maintenance: false })).toBeNull()
   })
 })
 
-describe("«Nueva orden»: el tipo de acción prellena las casillas (sólo en el alta)", () => {
+describe("«Nueva orden»: una sola pregunta de clasificación a la vista (crítica 2026-12-01, P2)", () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
 
-  it("elegir «Preventiva» marca Mantención y desmarca Reparación; en «Editar orden» no se toca (OT4-6)", async () => {
+  const pressed = (sheet: ReturnType<typeof within>, name: string) => sheet.getByRole("button", { name }).getAttribute("aria-pressed")
+  const summary = (sheet: ReturnType<typeof within>) => sheet.getByText(/^Más opciones/).textContent
+
+  it("«¿Qué se pide?» reemplaza a las casillas; el tipo de acción se deduce y se lee en «Más opciones», sin nota que se contradiga", async () => {
     render(<NewWorkOrderCta {...BASE} />)
     const sheet = await openSheet()
-    expect((sheet.getByRole("checkbox", { name: "Reparación" }) as HTMLInputElement).checked).toBe(true)
-    fireEvent.click(sheet.getByRole("combobox", { name: /Tipo de acción/ }))
-    fireEvent.click(await screen.findByRole("option", { name: "Preventiva" }))
-    expect((sheet.getByRole("checkbox", { name: "Reparación" }) as HTMLInputElement).checked).toBe(false)
-    expect((sheet.getByRole("checkbox", { name: "Mantención" }) as HTMLInputElement).checked).toBe(true)
-    // En el alta, la ayuda sigue explicando el prellenado y no hay avisos de lo que se borra.
-    expect(sheet.getByText(/Al elegirla se marca Reparación/)).toBeTruthy()
+    expect(sheet.getByText("¿Qué se pide?")).toBeTruthy()
+    expect(sheet.queryByRole("checkbox", { name: "Reparación" })).toBeNull()
+    expect(sheet.queryByRole("checkbox", { name: "Mantención" })).toBeNull()
+    expect(sheet.queryByText(/Al elegirla se marca/)).toBeNull()
+    expect(pressed(sheet, "Reparación")).toBe("true")
+    expect(summary(sheet)).toContain("Tipo de acción: Correctiva")
+    fireEvent.click(sheet.getByRole("button", { name: "Mantención" }))
+    expect(pressed(sheet, "Mantención")).toBe("true")
+    expect(summary(sheet)).toContain("Tipo de acción: Preventiva")
+    fireEvent.click(sheet.getByRole("button", { name: "Las dos" }))
+    expect(summary(sheet)).toContain("Tipo de acción: Sin clasificar")
+    // En el alta no hay avisos de lo que se borra.
     expect(sheet.queryByRole("status")?.textContent ?? "").toBe("")
+  })
+
+  it("elegir el tipo en «Más opciones» no cambia lo que se pide, y cambiar lo que se pide no pisa un tipo elegido a mano", async () => {
+    render(<NewWorkOrderCta {...BASE} />)
+    const sheet = await openSheet()
+    fireEvent.click(sheet.getByRole("combobox", { name: /Tipo de acción/ }))
+    fireEvent.click(await screen.findByRole("option", { name: "Predictiva" }))
+    expect(pressed(sheet, "Reparación")).toBe("true")
+    fireEvent.click(sheet.getByRole("button", { name: "Mantención" }))
+    expect(summary(sheet)).toContain("Tipo de acción: Predictiva")
+    expect(sheet.getByText("Por lo que se pide sería preventiva.")).toBeTruthy()
+  })
+
+  it("el tipo deducido viaja en el payload: una reparación sale correctiva", async () => {
+    createWorkOrderAction.mockResolvedValue({ ok: false, message: "x" })
+    render(<NewWorkOrderCta {...BASE} />)
+    const sheet = await openSheet()
+    fireEvent.focus(sheet.getByRole("combobox", { name: /Equipo/ }))
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /EX-04/ }))
+    fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
+    await waitFor(() => expect(createWorkOrderAction).toHaveBeenCalled())
+    const payload = JSON.parse(String((createWorkOrderAction.mock.calls[0]![1] as FormData).get("payload")))
+    expect(payload).toMatchObject({ repair: true, maintenance: false, actionType: "correctiva" })
+  })
+
+  it("con el tipo obligatorio y «Las dos», «Más opciones» se abre sola para elegirlo", async () => {
+    render(<NewWorkOrderCta {...BASE} actionTypeRequired />)
+    const sheet = await openSheet()
+    const details = sheet.getByText(/^Más opciones/).closest("details")!
+    expect(details.open).toBe(false)
+    fireEvent.click(sheet.getByRole("button", { name: "Las dos" }))
+    expect(details.open).toBe(true)
+    expect(sheet.getByText("Con reparación y mantención no se deduce: elígelo.")).toBeTruthy()
+  })
+
+  it("un error del servidor en un campo de «Más opciones» la abre, para que se vea bajo su campo", async () => {
+    createWorkOrderAction.mockResolvedValue({ ok: false, message: "Revisa los campos marcados.", fieldErrors: { actionType: ["Elige el tipo de acción: preventiva, correctiva o predictiva."] } })
+    render(<NewWorkOrderCta {...BASE} />)
+    const sheet = await openSheet()
+    fireEvent.focus(sheet.getByRole("combobox", { name: /Equipo/ }))
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /EX-04/ }))
+    fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
+    expect(await sheet.findByText("Elige el tipo de acción: preventiva, correctiva o predictiva.")).toBeTruthy()
+    expect(sheet.getByText(/^Más opciones/).closest("details")!.open).toBe(true)
   })
 
   it("el aviso de lo que se borra sólo existe al editar: en el alta no hay nada guardado que perder", async () => {
     render(<NewWorkOrderCta {...BASE} />)
     const sheet = await openSheet()
     fireEvent.change(sheet.getByRole("textbox", { name: /^Reparación/ }), { target: { value: "Fuga de aceite" } })
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Reparación" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Mantención" }))
     expect(sheet.queryByText(/Al guardar se borra/)).toBeNull()
   })
 })
@@ -261,7 +330,7 @@ describe("clasificación Trinorma en el formulario", () => {
     await waitFor(() => expect(createWorkOrderAction).toHaveBeenCalled())
     const payload = JSON.parse(String((createWorkOrderAction.mock.calls[0]![1] as FormData).get("payload")))
     expect(payload.specialties).toEqual(["mecanica", "electrica"])
-    expect(payload.actionType).toBeNull()
+    expect(payload.actionType).toBe("correctiva")
   })
 })
 

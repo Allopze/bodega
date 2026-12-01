@@ -5,21 +5,28 @@ import type { CatalogObservation } from "@/lib/mantencion/contracts"
 import type { WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
 import type { RecentRow } from "@/lib/mantencion/client/home-model"
 import { UUID, recordItem } from "@/lib/mantencion/client/__tests__/fixtures"
-import { ObservationBanner, RecentSection, RejectedSection, WorkshopSection } from "../home-lists"
+import { ObservationLine, RecentSection, RejectedSection, WorkshopSection } from "../home-lists"
 
 const observation = (id: string, recordId: string): CatalogObservation => ({
   id, recordId, folio: "MP-BIO-0001", equipmentCode: "KA-140", text: "Falta la foto del sticker", by: "Alexis", createdAt: "2026-10-27T12:00:00.000Z", response: null,
 })
 
 describe("avisos del inicio", () => {
-  it("una observación se dice en singular y varias en plural, con el pronombre que corresponde", () => {
-    const { rerender } = render(<ObservationBanner observations={[observation("o1", "r1")]} onOpen={() => {}} />)
-    expect(screen.getByText("Tu supervisor dejó una observación. Respóndela para cerrarla.")).toBeTruthy()
-    expect(screen.getByText("1 registro observado")).toBeTruthy()
+  it("las observaciones van en una sola línea que se toca entera, en singular o plural, y abre la hoja", () => {
+    const onOpen = vi.fn()
+    const { rerender } = render(<ObservationLine observations={[observation("o1", "r1")]} onOpen={onOpen} />)
+    // Una línea, no una franja de aviso (crítica 2026-12-01, R2): sin el «Respóndelas» que sonaba a reproche.
+    const line = screen.getByRole("button", { name: /^1 observación por responder/ })
+    expect(screen.queryByText(/Respónde/)).toBeNull()
+    fireEvent.click(line)
+    expect(onOpen).toHaveBeenCalledTimes(1)
 
-    rerender(<ObservationBanner observations={[observation("o1", "r1"), observation("o2", "r1"), observation("o3", "r2")]} onOpen={() => {}} />)
-    expect(screen.getByText("Tu supervisor dejó observaciones. Respóndelas para cerrarlas.")).toBeTruthy()
-    expect(screen.getByText("2 registros observados")).toBeTruthy()
+    // Cuenta observaciones (cada una se responde), no registros.
+    rerender(<ObservationLine observations={[observation("o1", "r1"), observation("o2", "r1"), observation("o3", "r2")]} onOpen={onOpen} />)
+    expect(screen.getByRole("button", { name: /^3 observaciones por responder/ })).toBeTruthy()
+
+    rerender(<ObservationLine observations={[]} onOpen={onOpen} />)
+    expect(screen.queryByRole("button")).toBeNull()
   })
 
   it("el folio no se parte en dos líneas", () => {

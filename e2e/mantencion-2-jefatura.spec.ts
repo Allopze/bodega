@@ -251,17 +251,11 @@ test("«Registros por revisar» lleva a quien revisa a la lista de lo que le toc
   await expectPageTitle(page, "Panel de mantención")
   const review = page.getByRole("region", { name: "Pendientes de hoy" }).getByRole("link", { name: /^Registros por revisar/ })
   await expect(review).toBeVisible()
-  // Si hay más que revisa otra persona (por ejemplo, registros que firmó él), la lista es su cola de «Mis pendientes»; si no, la
-  // pestaña «Por revisar» de Registros muestra exactamente lo que cuenta la cifra.
-  const hayAjenos = /revisa otra persona/.test(await review.innerText())
+  // R4 (crítica 2026-12-01): siempre abre la cola «Por revisar» de Registros, que lista todos los pendientes; si hay
+  // pendientes que revisa otra persona, la franja dice «De N pendientes; M los revisa otra persona» y la cola lo repite.
   await review.click()
-  if (hayAjenos) {
-    await expect(page).toHaveURL(/\/pendientes\?module=mantencion&estado=por_revisar/)
-    await expect(page.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
-  } else {
-    await expect(page).toHaveURL(/\/mantencion\/registros\?revision=pendiente&estado=vigente/)
-    await expect(page.getByRole("navigation", { name: "Revisión de los registros" }).getByRole("link", { name: /^Por revisar/ })).toHaveAttribute("aria-current", "page")
-  }
+  await expect(page).toHaveURL(/\/mantencion\/registros\?revision=pendiente/)
+  await expect(page.getByRole("navigation", { name: "Revisión de los registros" }).getByRole("link", { name: /^Por revisar/ })).toHaveAttribute("aria-current", "page")
   expect(consoleErrors, `errores de consola: ${consoleErrors.join(" | ")}`).toEqual([])
 })
 

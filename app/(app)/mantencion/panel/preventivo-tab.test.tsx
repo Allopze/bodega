@@ -194,3 +194,36 @@ describe("pestaña Preventivo · bloques que no cargan (UI-PAN-22)", () => {
   })
 })
 
+
+// Crítica 2026-12-01 (R2, R3): el día 1 del mes la pestaña abría vacía y sus vacíos decían «Prueba con otro período» sin botón.
+describe("pestaña Preventivo · período corto", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("cada vacío por período ofrece «Ver últimos 30 días» con la misma faena", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-01T15:00:00Z"))
+    data.tab.mockResolvedValue({ summary: compliance(), monthly: compliance(), byWorksite: compliance(), byPlate: compliance(), matrix: { checks: [], items: [], withoutDetail: 0 } })
+    render(await PreventivoTab({
+      context: { ...context(), filters: { ...context().filters, from: "2026-12-01", to: "2026-12-01", requestedFrom: "2026-12-01", requestedTo: "2026-12-31" } } as LookerContext,
+      viewer: VIEWER,
+      rawParams: { pestana: "preventivo", desde: "2026-12-01", hasta: "2026-12-31", faena: "ws-1" },
+    }))
+    const wider = screen.getAllByRole("link", { name: "Ver últimos 30 días" })
+    // Cumplimiento por mes, por faena y mecánico, por equipo (la tabla lo dibuja en escritorio y en móvil) y la matriz.
+    expect(wider).toHaveLength(5)
+    for (const link of wider) expect(link.getAttribute("href")).toBe("/mantencion/panel?pestana=preventivo&desde=2026-11-02&hasta=2026-12-01&faena=ws-1")
+  })
+
+  it("con un solo mes y una sola faena, los gráficos dicen la cifra en una línea en vez de una barra aislada", async () => {
+    data.tab.mockResolvedValue({
+      ...tabData(),
+      monthly: compliance({ byMonth: [{ key: "2026-10", label: "oct 2026", percent: 96, checks: 3 }] }),
+      byWorksite: compliance({ byWorksiteMechanic: [{ key: "ws-1|a", label: "Faena A · Ana", percent: 70, checks: 4, worksiteId: "ws-1", worksiteName: "Faena A", mechanicKey: "ana", mechanicLabel: "Ana" }] }),
+    })
+    await render_()
+    expect(screen.queryByRole("img", { name: "Cumplimiento por mes" })).toBeNull()
+    expect(screen.getByText(/de cumplimiento en oct 2026 · 3 pautas/)).toBeTruthy()
+    expect(screen.queryByRole("group", { name: "Cumplimiento por faena y mecánico" })).toBeNull()
+    expect(screen.getByText("en Faena A · Ana · 4 pautas")).toBeTruthy()
+  })
+})

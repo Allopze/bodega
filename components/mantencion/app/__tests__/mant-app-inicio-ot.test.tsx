@@ -39,7 +39,7 @@ vi.mock("@/lib/mantencion/client/queue", async (importOriginal) => {
 
 describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () => {
   setupMantAppSuite(commitGate)
-  it("el inicio pone las OT abiertas (el trabajo del día) tras el aviso, luego «Nuevo registro» y las listas al final", async () => {
+  it("con OT abiertas: las OT primero, las observaciones en una línea bajo ellas y «Nuevo registro» fijo al pie", async () => {
     const full = catalog("u-1", [equipment({ readings: [{ value: 39_900, date: "2026-10-01", source: "MP-BIO-0001" }], state: "proxima", remaining: 100, nextReading: 40_000 })])
     full.workOrders = [workOrder({ status: "en_ejecucion", entry: ENTRY })]
     full.observations = [
@@ -49,22 +49,47 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     installServer({ online: true, catalog: full })
     await openAndDefinePin()
 
-    const aviso = screen.getByText("1 registro observado")
-    expect(screen.getByText("Tu supervisor dejó observaciones. Respóndelas para cerrarlas.")).toBeTruthy()
+    // Crítica 2026-12-01: lo primero no es un reproche (R2) y empezar un registro no pide desplazarse (R1).
+    const aviso = screen.getByRole("button", { name: /^2 observaciones por responder/ })
+    expect(screen.queryByText(/registros? observados?/)).toBeNull()
     const nuevo = screen.getByRole("region", { name: "Nuevo registro" })
     const toca = screen.getByRole("region", { name: "Le toca mantención" })
     const ordenes = screen.getByRole("region", { name: "Órdenes de trabajo" })
     const ultimos = screen.getByRole("region", { name: "Mis últimos registros" })
     const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-    // Cabecera y aviso primero; con una OT abierta asignada, ella va antes que «Nuevo registro»; las listas al final.
-    expect(before(screen.getByRole("heading", { level: 1 }), aviso)).toBe(true)
-    expect(before(aviso, ordenes)).toBe(true)
-    expect(before(ordenes, nuevo)).toBe(true)
-    expect(before(nuevo, toca)).toBe(true)
+    expect(before(screen.getByRole("heading", { level: 1 }), ordenes)).toBe(true)
+    expect(before(ordenes, aviso)).toBe(true)
+    expect(before(aviso, toca)).toBe(true)
     expect(before(toca, ultimos)).toBe(true)
-    // El botón de cada tipo sigue dentro de la región.
+    // El pie va fuera de la lista que desplaza y al final del documento (orden de lectura = orden en pantalla).
+    expect(nuevo.classList.contains("foot")).toBe(true)
+    expect(before(ultimos, nuevo)).toBe(true)
+    expect(nuevo.closest(".body")).toBeNull()
+    // Un solo par de botones: los grandes de arriba no se duplican.
+    expect(screen.getAllByRole("button", { name: /^Mantención preventiva/ })).toHaveLength(1)
     expect(within(nuevo).getByRole("button", { name: /^Mantención preventiva/ })).toBeTruthy()
     expect(within(nuevo).getByRole("button", { name: /^Mantención correctiva/ })).toBeTruthy()
+
+    // La línea abre la misma hoja de antes.
+    fireEvent.click(aviso)
+    expect(await screen.findByText("Falta el filtro")).toBeTruthy()
+  })
+
+  it("sin OT abiertas: «Nuevo registro» arriba con los botones grandes y las observaciones en una línea antes", async () => {
+    const full = catalog("u-1", [equipment({ readings: [{ value: 39_900, date: "2026-10-01", source: "MP-BIO-0001" }], state: "proxima", remaining: 100, nextReading: 40_000 })])
+    full.observations = [
+      { id: "ob-1", recordId: "r-1", folio: "MP-BIO-0001", equipmentCode: "KA-140", text: "Falta la foto del sticker", by: "Alexis", createdAt: "2026-10-27T12:00:00.000Z", response: null },
+    ]
+    installServer({ online: true, catalog: full })
+    await openAndDefinePin()
+
+    const aviso = screen.getByRole("button", { name: /^1 observación por responder/ })
+    const nuevo = screen.getByRole("region", { name: "Nuevo registro" })
+    const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(before(aviso, nuevo)).toBe(true)
+    expect(before(nuevo, screen.getByRole("region", { name: "Le toca mantención" }))).toBe(true)
+    expect(nuevo.classList.contains("foot")).toBe(false)
+    expect(nuevo.closest(".body")).not.toBeNull()
   })
 
   it("con varias faenas el encabezado dice «3 faenas» y ofrece verlas; con una dice su nombre", async () => {

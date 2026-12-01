@@ -4,7 +4,7 @@ import { DegradedDataBanner } from "@/components/ui/degraded-data-banner"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { can } from "@/lib/auth/can"
-import { chartWindowCaption, DEFAULT_RANGE_LABEL, resolveIndicatorPeriod, type IndicatorPeriod } from "@/lib/indicators/period"
+import { chartWindowCaption, earlyMonthAwareRange, type IndicatorPeriod } from "@/lib/indicators/period"
 import { logger } from "@/lib/logger"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { equipmentScope, viewerFromSession, type MantViewer } from "@/lib/services/mantencion/access"
@@ -38,7 +38,8 @@ import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
 import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
 import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
 import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
-import { parseLookerFilters } from "@/lib/services/mantencion/looker/filters"
+import { parseLookerFilters, resolvePanelPeriod } from "@/lib/services/mantencion/looker/filters"
+import { widerPeriodAction } from "@/lib/services/mantencion/looker/filter-hrefs"
 import { loadLookerOptions } from "@/lib/services/mantencion/looker/resolve"
 import type { LookerFilters, LookerOptions, ResolvedCrossFilters } from "@/lib/services/mantencion/looker/types"
 import { countUnassignedWorkOrders } from "@/lib/services/mantencion/work-orders/query"
@@ -91,7 +92,8 @@ export function hoyFlags(session: Session): HoyFlags {
  * esta misma función: el libro sale con lo que el Panel muestra, con el alcance de quien exporta.
  */
 export async function resolveHoyScope(viewer: MantViewer, params: SearchParams, today: string = todayInChile()): Promise<HoyScope> {
-  const period = resolveIndicatorPeriod({ desde: params.desde, hasta: params.hasta }, today)
+  // Sin período en la URL, el del Panel: los últimos 30 días mientras el mes en curso tenga menos de 7 (crítica 2026-12-01).
+  const period = resolvePanelPeriod({ desde: params.desde, hasta: params.hasta }, today)
   const worksites = await loadPanelWorksites(viewer)
   // La barra es la de las cuatro pestañas (UI-PAN-12). «Hoy» lee una sola faena y un solo equipo: la primera de la
   // lista que se ve (el Panel avisa si hay más). Sin frecuencia: «Hoy» no la usa, así que ni la barra ni los chips la muestran.
@@ -298,6 +300,14 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
   const scopeName = worksite ? worksiteText(worksite) : worksites.length === 1 ? worksiteText(worksites[0]!) : labels.allLabel.toLowerCase()
   const scopeNote = `${labels.periodo} · ${scopeName}`
   const chartNote = `${chartWindowCaption(period.chart, (range) => `${formatDate(range.from)} al ${formatDate(range.to)}`)} · ${scopeName}`
+  // Salidas de los vacíos por período (crítica 2026-12-01, R2), con la faena y el equipo de la URL. La de la ventana de
+  // los gráficos sólo si el período ya pasó: si llega a hoy, un rango reciente cae en la misma ventana (mismo vacío).
+  const urlParams = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) urlParams.append(key, item)
+  }
+  const widerPeriod = widerPeriodAction("/mantencion/panel", urlParams, period.requested, today)
+  const widerWindow = period.to < today ? widerPeriod : null
   const common = {
     from: period.from,
     to: period.to,
@@ -308,6 +318,8 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
     equipmentId: equipment?.id ?? null,
     scopeNote,
     canExport,
+    widerPeriod,
+    widerWindow,
   }
   const trinorma = {
     ...common,
@@ -350,7 +362,7 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
         />
 
         {period.invalid && (
-          <Callout tone="warning" className="mb-4">El rango de fechas de la dirección no es válido: se muestra {DEFAULT_RANGE_LABEL}.</Callout>
+          <Callout tone="warning" className="mb-4">El rango de fechas de la dirección no es válido: el Panel muestra {earlyMonthAwareRange(today).label}.</Callout>
         )}
         {worksiteNotice && <Callout tone="info" className="mb-4">{worksiteNotice}</Callout>}
         {equipmentNotice && <Callout tone="info" className="mb-4">{equipmentNotice}</Callout>}
@@ -371,7 +383,6 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
                   inWorkshopByOrder={pautas?.inWorkshopByOrder ?? null}
                   canAssign={can(session, "mant:ot:manage")}
                   queue={queue}
-                  canOpenQueue={can(session, "operations:view_work")}
                   pendingReview={pendingReview}
                   canReview={canReview}
                   dueIn7Days={pautas?.dueIn7Days ?? null}

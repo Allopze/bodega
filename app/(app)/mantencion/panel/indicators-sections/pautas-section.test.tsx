@@ -40,10 +40,10 @@ describe("PautasSection", () => {
     pautas: { counts: counts({ vencida: 2, proxima: 1, al_dia: 5, sin_lecturas: 2, sin_pauta: 3, baja: 1 }), total: 14, inWorkshop: 1, inWorkshopByOrder: 1, dueIn7Days: 0 },
     records: { points: [{ key: "2026-11", preventive: 3, corrective: 1, partial: true }], preventive: 3, preventivePrevious: 2 },
     outOfService: { points: [{ key: "2026-11", days: 4.5, partial: true }], total: 4.5, totalPrevious: 3 },
-    ranking: [{ vehicleId: "v1", code: "KA-1", plate: "AAAA-01", count: 3 }],
+    ranking: [{ vehicleId: "v1", code: "KA-1", plate: "AAAA-01", count: 3 }, { vehicleId: "v2", code: "KA-2", plate: "AAAA-02", count: 2 }],
   }
 
-  it("tres cifras con enlace en la tira; el % de pautas al día sale de al día sobre los equipos con pauta", () => {
+  it("dos cifras con enlace en la tira; el % de pautas al día sale de al día sobre los equipos con pauta", () => {
     const { container } = render(<PautasSection {...common} {...base} showRanking />)
     const region = screen.getByRole("region", { name: "Pautas y disponibilidad" })
     expect(container.querySelectorAll("[data-kpi-card]")).toHaveLength(0)
@@ -55,9 +55,9 @@ describe("PautasSection", () => {
     expect(preventivos.getAttribute("href")).toContain("tipo=P")
     // 3 vs 2: +50 %.
     expect(preventivos.textContent).toContain("+50 % vs. período anterior")
-    const dias = within(region).getByRole("link", { name: /Días fuera de servicio/ })
-    expect(dias.getAttribute("href")).toBe("/mantencion/equipos?taller=1")
-    expect(dias.textContent).toContain("+50 % vs. período anterior")
+    // R5 (crítica 2026-12-01): «Días fuera de servicio» no enlaza: Equipos «en taller» es lo de hoy, otra magnitud.
+    expect(within(region).queryByRole("link", { name: /Días fuera de servicio/ })).toBeNull()
+    expect(region.textContent).toContain("+50 % vs. período anterior")
     for (const id of ["chart-records", "chart-days"]) expect(screen.getByTestId(id)).toBeTruthy()
     // Las pautas de hoy y el ranking son gráficos de barras, no franjas ni listas.
     const pautas = within(region).getByRole("img", { name: /^Equipos por estado de pauta hoy/ })
@@ -130,6 +130,14 @@ describe("PautasSection", () => {
     )
     expect(screen.getByText("3 equipos empatan con 2 OT de reparación en el período")).toBeTruthy()
     expect(screen.queryByText(/el equipo con más/)).toBeNull()
+  })
+
+  // R3 (crítica 2026-12-01): un solo equipo no dibuja una barra aislada; la cifra va en el titular y queda su ficha.
+  it("con un solo equipo en el ranking, el titular dice la cifra y no hay barra", () => {
+    render(<PautasSection {...common} {...base} ranking={[{ vehicleId: "v1", code: "KA-1", plate: "AAAA-01", count: 3 }]} showRanking />)
+    expect(screen.queryByRole("img", { name: /^Equipos con más órdenes de trabajo de reparación/ })).toBeNull()
+    expect(screen.getByText(/OT de reparación en KA-1, el único equipo con 2 o más en el período/)).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Ver la ficha de KA-1" }).getAttribute("href")).toBe("/flota/v1/mantencion")
   })
 
   it("sin equipos repetidos (ranking vacío) no se pinta la celda del ranking", () => {

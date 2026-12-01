@@ -232,7 +232,7 @@ describe("lectura", () => {
     const ctx = ctxFor({ lastPreventive: null, milestone: { covered: null, unresolved: false } })
     const env = buildFlowEnv(ctx)
     let draft = run(start(ctx), ctx, { type: "patch", patch: { readingText: "40312", intervalIndex: 1 } }, { type: "next", env })
-    expect(draft.errors.ivReason).toBe("Explica por qué usas otro intervalo.")
+    expect(draft.errors.ivReason).toBe("Explica por qué eliges otra mantención.")
     draft = run(draft, ctx, { type: "patch", patch: { intervalReason: "la anterior quedó incompleta", workDate: "2026-12-01" } }, { type: "next", env })
     expect(draft.errors.workDate).toMatch(/futura/)
   })

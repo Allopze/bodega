@@ -9,15 +9,19 @@ import { AddEquipmentButton } from "@/components/mantencion/jefatura/equipos/add
 import { MechanicAppInstallDialog } from "@/components/mantencion/jefatura/shared/mechanic-app-install-dialog"
 import { EquipmentExportButton } from "@/components/mantencion/jefatura/equipos/equipment-export-button"
 import { EquipmentFilters } from "@/components/mantencion/jefatura/equipos/equipment-filters"
-import { EquipmentTable } from "@/components/mantencion/jefatura/equipos/equipment-table"
+import { EquipmentTable, type EquipmentOrderActions } from "@/components/mantencion/jefatura/equipos/equipment-table"
 import { can, requireAnyPermission } from "@/lib/auth/can"
 import { EQUIPMENT_STATE_LABEL, plural } from "@/lib/mantencion/format"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import {
-  NO_SCHEDULE, dueWithinLabel, filterFleet, hasEquipmentListFilters, parseEquipmentListFilters, sortFleetByState, toEquipmentListRow,
-  type RawSearchParams,
+  NO_SCHEDULE, dueWithinLabel, filterFleet, hasEquipmentListFilters, offersWorkOrderAction, parseEquipmentListFilters, sortFleetByState,
+  toEquipmentListRow, type EquipmentListRow, type RawSearchParams,
 } from "@/lib/services/mantencion/equipment-list"
+import { loadOpenWorkOrdersByVehicle } from "@/lib/services/mantencion/equipment"
+import { listAssignableMechanics, listExecutionWorksiteOptions, listWorkOrderEquipmentOptions, listWorksiteMechanics } from "@/lib/services/mantencion/work-orders/query"
+import { getOperationalSettings } from "@/lib/services/system-settings"
+import type { MantViewer } from "@/lib/services/mantencion/access"
 import { loadFleet } from "@/lib/services/mantencion/fleet"
 import { todayInChile } from "@/lib/utils"
 import { loadDueVehicleIds } from "@/lib/services/mantencion/indicators/pautas"
@@ -86,6 +90,11 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
   const showBlockedFleet = blockedFleet > 0
   const showWithoutReadings = withoutReadings > 0 && filters.state !== "sin_lecturas"
   const canExport = can(session, "mant:export")
+  // «Crear OT» en la fila de un equipo vencido o próximo (crítica de UI 2026-12-01, P1): el mismo formulario de la
+  // ficha, con el equipo elegido. Sólo con permiso de crear; las opciones se cargan una vez para toda la página.
+  const orderActions = can(session, "mant:ot:create")
+    ? await loadOrderActions(viewer, rows, { canManageOrders: can(session, "mant:ot:manage"), requesterName: session.user.name ?? "" })
+    : null
   // La app se reparte por QR. Quien administra los dispositivos lo hace desde «App del mecánico» (ítem del menú, con su
   // propio botón «Instalar app»); la supervisión de faena, que no entra ahí, la reparte desde esta cabecera.
   const canDevices = can(session, "mant:devices:manage")
@@ -138,8 +147,41 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
           </Callout>
         )}
         <EquipmentFilters options={options} canViewGps={canViewFleet} allWorksitesLabel={allWorksitesLabel(equipmentScope(viewer) === "all")} />
-        <EquipmentTable rows={rows} canManage={canManage} canViewGps={canViewFleet} filtered={hasEquipmentListFilters(filters)} pendingFleet={pendingFleet} />
+        <EquipmentTable rows={rows} canManage={canManage} canViewGps={canViewFleet} filtered={hasEquipmentListFilters(filters)} pendingFleet={pendingFleet} orderActions={orderActions} />
       </div>
     </PageContainer>
   )
+}
+
+/**
+ * Lo que necesita la acción de OT de la fila: el formulario de nueva OT (mismas reglas que la lista de órdenes y la
+ * ficha: la jefatura asigna a cualquier mecánico; el administrador de contrato, a los de la faena del equipo) y la OT
+ * abierta de cada equipo, para mostrar «Ver OT-XXX» en vez de duplicarla. `createWorkOrder` vuelve a validar permiso
+ * y alcance; ocultar el botón no autoriza nada. Sin filas vencidas o próximas no se consulta nada.
+ */
+async function loadOrderActions(
+  viewer: MantViewer,
+  rows: readonly EquipmentListRow[],
+  { canManageOrders, requesterName }: { canManageOrders: boolean; requesterName: string },
+): Promise<EquipmentOrderActions | null> {
+  const actionable = rows.filter(offersWorkOrderAction).map((row) => row.id)
+  if (actionable.length === 0) return null
+  const [equipment, mechanics, worksiteMechanics, worksites, settings, openByVehicle] = await Promise.all([
+    // Los equipos a los que se les puede pedir una OT (activos, del alcance): una fila fuera de esta lista no la ofrece.
+    listWorkOrderEquipmentOptions(viewer),
+    canManageOrders ? listAssignableMechanics() : Promise.resolve(null),
+    canManageOrders ? Promise.resolve(null) : listWorksiteMechanics(viewer),
+    listExecutionWorksiteOptions(),
+    getOperationalSettings(),
+    loadOpenWorkOrdersByVehicle(viewer, actionable),
+  ])
+  return {
+    newOrder: {
+      equipment, mechanics, worksiteMechanics, worksites,
+      actionTypeRequired: settings.mantencionActionTypeRequired === 1,
+      today: todayInChile(),
+      defaultRequesterName: requesterName,
+    },
+    openByVehicle,
+  }
 }

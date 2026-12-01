@@ -1,5 +1,4 @@
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
-import { plural } from "@/lib/mantencion/format"
 import type { PanelQueueCounts } from "@/lib/services/mantencion/panel"
 import { formatQty } from "@/lib/utils"
 
@@ -48,16 +47,41 @@ export function orderQueueText(queue: PanelQueueCounts | null, unassigned: numbe
 /**
  * Los registros por revisar que NO le tocan a quien mira: los suyos (nadie revisa lo propio) y los de las faenas que
  * revisa otra persona (el supervisor de la faena va primero: `queue-owners.ts`). La cifra es la del menú; esto explica
- * la diferencia con la pestaña «Por revisar» de Registros, que los muestra todos.
+ * la diferencia con la cola «Por revisar» de Registros, que los muestra todos: «De 71 pendientes; 3 los revisa otra
+ * persona» (crítica 2026-12-01, R4: el «(1 tuyo)» de antes no se entendía sin leer el código). Que alguno sea propio lo
+ * dice la cola misma, arriba de la tabla.
  */
 export function reviewElsewhereText(visible: number | null, reviewable: number, own: number): string | undefined {
   const others = visible === null ? 0 : Math.max(0, visible - reviewable - own)
   const elsewhere = own + others
   if (elsewhere === 0) return undefined
-  const mineNote = own > 0 ? ` (${plural(own, "tuyo", "tuyos")})` : ""
-  return reviewable === 0
-    ? `${formatQty(elsewhere)} ${elsewhere === 1 ? "lo revisa" : "los revisa"} otra persona${mineNote}`
-    : `Y ${formatQty(elsewhere)} más que revisa otra persona${mineNote}`
+  const who = `${formatQty(elsewhere)} ${elsewhere === 1 ? "lo revisa" : "los revisa"} otra persona`
+  // Nada le toca a quien mira («Ninguno»): todos los pendientes son de otra persona.
+  if (reviewable === 0) return elsewhere === 1 ? "El pendiente lo revisa otra persona" : `Los ${formatQty(elsewhere)} pendientes los revisa otra persona`
+  if (visible === null) return who
+  return `De ${formatQty(visible)} pendientes; ${who}`
+}
+
+/**
+ * La cola «Por revisar» de Registros, con la faena elegida: el destino de «Registros por revisar» (R4). Lista todos los
+ * pendientes visibles y dice arriba de la tabla cuántos revisa otra persona, la misma cuenta que el secundario de la
+ * franja. La revisión ya implica registros vigentes: no hace falta `estado=vigente` (que además contaba como filtro).
+ */
+export function pendingReviewHref(worksiteId: string | null): string {
+  return `/mantencion/registros?revision=pendiente${worksiteId ? `&faena=${encodeURIComponent(worksiteId)}` : ""}`
+}
+
+/**
+ * Los destinos de las cifras de la franja, con la faena elegida. Una prueba contra Postgres
+ * (`indicators-pglite.test.ts`) abre cada uno con el parser de su pantalla y compara lo que lista con la cifra (R7).
+ */
+export function panelTodayHrefs(worksiteId: string | null): { unassigned: string; inWorkshop: string; review: string } {
+  const faena = worksiteId ? `&faena=${encodeURIComponent(worksiteId)}` : ""
+  return {
+    unassigned: `/mantencion/ot?estado=solicitada${faena}`,
+    inWorkshop: `/mantencion/equipos?taller=1${faena}`,
+    review: pendingReviewHref(worksiteId),
+  }
 }
 
 /**
@@ -75,7 +99,6 @@ export function PanelToday({
   unassignedOrders,
   canAssign = true,
   queue = null,
-  canOpenQueue = false,
   inWorkshop,
   inWorkshopByOrder = null,
   pendingReview,
@@ -89,8 +112,6 @@ export function PanelToday({
   canAssign?: boolean
   /** Lo que le toca a quien mira según la cola de trabajo (la definición del menú); `null` = no se pudo leer. */
   queue?: PanelQueueCounts | null
-  /** Puede abrir Mis pendientes (`operations:view_work`): el destino de los registros que le tocan. */
-  canOpenQueue?: boolean
   inWorkshop: number | null
   /** De los equipos en taller, los que están por una OT en ejecución; el resto, por una correctiva sin OT. */
   inWorkshopByOrder?: number | null
@@ -104,7 +125,7 @@ export function PanelToday({
   dueHref: string
   worksiteId: string | null
 }) {
-  const faena = worksiteId ? `&faena=${encodeURIComponent(worksiteId)}` : ""
+  const hrefs = panelTodayHrefs(worksiteId)
   const stats: SummaryStat[] = []
   if (unassignedOrders !== null) {
     stats.push({
@@ -115,7 +136,7 @@ export function PanelToday({
       // Para quien no asigna es un dato, no su pendiente: sin tono de alerta.
       ...(canAssign && unassignedOrders > 0 ? { tone: "signal" as const } : {}),
       secondary: orderQueueText(queue, unassignedOrders, canAssign),
-      ...(unassignedOrders > 0 ? { href: `/mantencion/ot?estado=solicitada${faena}` } : {}),
+      ...(unassignedOrders > 0 ? { href: hrefs.unassigned } : {}),
     })
   }
   if (inWorkshop !== null) {
@@ -125,10 +146,10 @@ export function PanelToday({
       value: inWorkshop === 0 ? "Ninguno" : inWorkshop,
       valueKind: inWorkshop === 0 ? "text" : "number",
       secondary: workshopBreakdown(inWorkshop, inWorkshopByOrder),
-      ...(inWorkshop > 0 ? { href: `/mantencion/equipos?taller=1${faena}` } : {}),
+      ...(inWorkshop > 0 ? { href: hrefs.inWorkshop } : {}),
     })
   }
-  if (pendingReview !== null) stats.push(reviewStat({ pendingReview, canReview, queue, canOpenQueue, faena }))
+  if (pendingReview !== null) stats.push(reviewStat({ pendingReview, canReview, queue, worksiteId }))
   if (dueIn7Days !== null) {
     stats.push({
       key: "vencen-7-dias",
@@ -151,19 +172,19 @@ export function PanelToday({
 }
 
 /**
- * «Registros por revisar». Para quien revisa, la cifra es la del menú (los que puede resolver) y el secundario dice
- * cuántos más hay que revisa otra persona; el enlace abre una lista con ese mismo conjunto: la pestaña «Por revisar» de
- * Registros si coinciden, o la cola de Mis pendientes filtrada a la revisión si no. Para quien no revisa, la cifra es
- * informativa: todos los pendientes visibles, sin alerta ni enlace (UI-PAN-37).
+ * «Registros por revisar». Para quien revisa, la cifra es la del menú (los que puede resolver) y el secundario dice de
+ * cuántos pendientes sale y cuántos revisa otra persona; el enlace abre la cola «Por revisar» de Registros, que lista
+ * todos los pendientes y repite esa misma cuenta arriba de la tabla (crítica 2026-12-01, R4). Antes, con pendientes
+ * ajenos, abría Mis pendientes: siete filas agrupadas por faena en vez de los registros. Para quien no revisa, la cifra
+ * es informativa: todos los pendientes visibles, sin alerta ni enlace (UI-PAN-37).
  */
-function reviewStat({ pendingReview, canReview, queue, canOpenQueue, faena }: {
+function reviewStat({ pendingReview, canReview, queue, worksiteId }: {
   pendingReview: number
   canReview: boolean
   queue: PanelQueueCounts | null
-  canOpenQueue: boolean
-  faena: string
+  worksiteId: string | null
 }): SummaryStat {
-  const recordsHref = `/mantencion/registros?revision=pendiente&estado=vigente${faena}`
+  const recordsHref = pendingReviewHref(worksiteId)
   const base = { key: "por-revisar", label: "Registros por revisar" }
   if (!canReview) {
     return { ...base, value: pendingReview === 0 ? "Ninguno" : pendingReview, valueKind: pendingReview === 0 ? "text" : "number" }
@@ -179,8 +200,8 @@ function reviewStat({ pendingReview, canReview, queue, canOpenQueue, faena }: {
   }
   const mine = queue.reviewable ?? 0
   const elsewhere = reviewElsewhereText(pendingReview, mine, queue.ownPending)
-  // La pestaña de Registros muestra todos los pendientes visibles: sólo es el destino exacto si no hay ninguno ajeno.
-  const href = mine === 0 ? undefined : !elsewhere ? recordsHref : canOpenQueue ? `/pendientes?module=mantencion&estado=por_revisar${faena}` : recordsHref
+  // En cero no hay enlace: «Ninguno» no abre una cola que no es de quien mira.
+  const href = mine === 0 ? undefined : recordsHref
   return {
     ...base,
     value: mine === 0 ? "Ninguno" : mine,

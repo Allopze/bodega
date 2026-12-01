@@ -1,4 +1,4 @@
-import { bucketLabel, isPlainDate, resolveIndicatorPeriod, type IndicatorPeriod } from "@/lib/indicators/period"
+import { bucketLabel, earlyMonthAwareRange, isPlainDate, resolveIndicatorPeriod, type IndicatorPeriod } from "@/lib/indicators/period"
 import { MONTH_NAMES, formatQty, todayInChile } from "@/lib/utils"
 import type { MantUnit } from "@/lib/mantencion/types"
 import {
@@ -100,8 +100,28 @@ function parseDateBound(raw: Raw, key: string): string | null | undefined {
   return isPlainDate(value) ? value : null
 }
 
+/**
+ * El período del Panel de mantención (todas sus pestañas con período y sus libros Excel): el de la URL si trae uno
+ * válido; sin `desde` ni `hasta`, o con un rango inválido, el por defecto del Panel (`earlyMonthAwareRange`): los
+ * últimos 30 días mientras el mes en curso tenga menos de 7, para que el día 1 no abra vacío (crítica 2026-12-01).
+ * `isDefault` se mide contra ese por defecto. El resto de la plataforma sigue con `resolveIndicatorPeriod`.
+ */
+export function resolvePanelPeriod(input: { desde?: string | string[]; hasta?: string | string[] }, today: string = todayInChile()): IndicatorPeriod {
+  const fallback = earlyMonthAwareRange(today)
+  const asFallback = (invalid: boolean): IndicatorPeriod => ({
+    ...resolveIndicatorPeriod({ desde: fallback.from, hasta: fallback.to }, today),
+    isDefault: true,
+    invalid,
+  })
+  const asked = typeof input.desde === "string" || typeof input.hasta === "string"
+  if (!asked) return asFallback(false)
+  const period = resolveIndicatorPeriod(input, today)
+  if (period.invalid) return asFallback(true)
+  return { ...period, isDefault: period.requested.from === fallback.from && period.requested.to === fallback.to }
+}
+
 export function parseLookerFilters(raw: Raw, today: string = todayInChile()): LookerFilters {
-  const period: IndicatorPeriod = resolveIndicatorPeriod({ desde: raw.desde, hasta: raw.hasta }, today)
+  const period: IndicatorPeriod = resolvePanelPeriod({ desde: raw.desde, hasta: raw.hasta }, today)
   const pageText = first(raw, "page")
   const page = pageText ? Number.parseInt(pageText, 10) : 1
   const rawFrom = parseDateBound(raw, "fecha_desde")
