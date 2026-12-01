@@ -69,6 +69,19 @@ describe("inicio: «Órdenes de trabajo»", () => {
     expect(within(section).getByRole("button", { name: /OT-BIO-0008/ }).textContent).toContain("Asignada")
   })
 
+  it("una entrega estimada ya pasada con la OT en taller dice «vencida» en el inicio y en la hoja; una futura no", () => {
+    const late = workOrder({ id: "v1", folio: "OT-BIO-0009", status: "en_ejecucion", entry: { ...ENTRY, estimatedDeliveryDate: "2026-10-30" } })
+    const future = workOrder({ id: "v2", folio: "OT-BIO-0010", status: "en_ejecucion", entry: { ...ENTRY, estimatedDeliveryDate: "2099-01-15" } })
+    const catalogStored = stored([late, future])
+    render(<OtSection views={views(catalogStored)} onOpen={() => {}} />)
+    const section = screen.getByRole("region", { name: "Órdenes de trabajo" })
+    expect(within(section).getByRole("button", { name: /OT-BIO-0009/ }).textContent).toContain("Entrega estimada: 30-10-2026 · vencida")
+    expect(within(section).getByRole("button", { name: /OT-BIO-0010/ }).textContent).not.toContain("vencida")
+    cleanup()
+    renderSheet(views(catalogStored).mine.find((view) => view.ot.id === "v1") as OtView, catalogStored)
+    expect(screen.getByRole("dialog").textContent).toContain("30-10-2026 · vencida")
+  })
+
   it("cada estado lleva el tono de jefatura (OT_STATUS_TONES) como clase .dtag.t-<tono>", () => {
     const list = OT_STATUSES.map((status, index) => workOrder({ id: `tono-${index}`, folio: `OT-TONO-${index}`, status }))
     const { container } = render(<OtSection views={views(stored(list))} onOpen={() => {}} />)

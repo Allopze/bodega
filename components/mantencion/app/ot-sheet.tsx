@@ -17,7 +17,7 @@ import { useAppData } from "./app-context"
 import { Sheet, useSheetDirty, useSheetGuard } from "./dialog"
 import { OtEntryForm } from "./ot-entry-form"
 import { OtItemsEditor } from "./ot-items"
-import { Fold } from "./ot-lists"
+import { entregaVencida, Fold } from "./ot-lists"
 import { hasPartsContent, OtPartsSection } from "./ot-parts-section"
 import { useOtOp, type OtOpBody } from "./use-ot-op"
 import { Banner, FieldError, Label } from "./ui"
@@ -257,7 +257,12 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
           <dl className="dl">
             <Row label="Pide">{workOrderTypeText(ot)}</Row>
             {ot.repairDescription ? <Row label="Reparación">{ot.repairDescription}</Row> : null}
-            {entry ? <Row label="Entrega estimada"><span className="mono nw">{formatDate(entry.estimatedDeliveryDate)}</span></Row> : null}
+            {entry ? (
+              <Row label="Entrega estimada">
+                <span className="mono nw">{formatDate(entry.estimatedDeliveryDate)}</span>
+                {entregaVencida(ot) ? <span className="venc"> · vencida</span> : null}
+              </Row>
+            ) : null}
           </dl>
 
           {ot.items.length > 0 ? (

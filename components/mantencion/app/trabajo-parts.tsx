@@ -36,7 +36,7 @@ export function DriversField({ draft, dispatch, drivers, ready = true }: { draft
       <label className="lbl" htmlFor="cq">Conductores de las últimas 24 h <small>· todos los que lo usaron</small></label>
       <div className="search">
         <IconSearch />
-        <input id="cq" type="search" value={draft.driverQuery} placeholder="Busca por apellido" autoComplete="off" onChange={(event) => dispatch({ type: "patch", patch: { driverQuery: event.target.value } })} />
+        <input id="cq" type="search" value={draft.driverQuery} placeholder="Busca por apellido" autoComplete="off" aria-invalid={Boolean(draft.errors.drivers)} aria-describedby={draft.errors.drivers ? "err-drivers" : undefined} onChange={(event) => dispatch({ type: "patch", patch: { driverQuery: event.target.value } })} />
       </div>
       {/* Sólo el conteo se anuncia: la lista de nombres no se lee con cada tecla (UI-APP-33). */}
       {query ? <p className="hint" role="status">{countText}</p> : null}
@@ -58,7 +58,7 @@ export function DriversField({ draft, dispatch, drivers, ready = true }: { draft
           ))}
         </div>
       ) : null}
-      <FieldError message={draft.errors.drivers} />
+      <FieldError id="err-drivers" message={draft.errors.drivers} />
     </div>
   )
 }

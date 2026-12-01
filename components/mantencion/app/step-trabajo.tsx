@@ -60,7 +60,7 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
         {draft.executorKind === "otro_mecanico" ? (
           <div style={{ marginTop: 12 }}>
             <label className="lbl" htmlFor="otroMec">Mecánico</label>
-            <select id="otroMec" className="inp" value={mechanics.some((mechanic) => mechanic.id === draft.executorUserId) ? draft.executorUserId : ""} onChange={(event) => dispatch({ type: "patch", patch: { executorUserId: event.target.value, ...named(mechanics, event.target.value) } })}>
+            <select id="otroMec" className={errors.executor ? "inp bad" : "inp"} aria-invalid={Boolean(errors.executor)} aria-describedby={errors.executor ? "err-executor" : undefined} value={mechanics.some((mechanic) => mechanic.id === draft.executorUserId) ? draft.executorUserId : ""} onChange={(event) => dispatch({ type: "patch", patch: { executorUserId: event.target.value, ...named(mechanics, event.target.value) } })}>
               <option value="">Elige…</option>
               {mechanics.map((mechanic) => <option key={mechanic.id} value={mechanic.id}>{mechanic.name}</option>)}
             </select>
@@ -70,7 +70,7 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
         {draft.executorKind === "externo" ? (
           <div style={{ marginTop: 12 }}>
             <label className="lbl" htmlFor="taller">Taller externo</label>
-            <select id="taller" className="inp" value={(catalog?.workshops ?? []).some((workshop) => workshop.id === draft.executorWorkshopId) ? draft.executorWorkshopId : ""} onChange={(event) => dispatch({ type: "patch", patch: { executorWorkshopId: event.target.value, ...named(catalog?.workshops ?? [], event.target.value) } })}>
+            <select id="taller" className={errors.executor ? "inp bad" : "inp"} aria-invalid={Boolean(errors.executor)} aria-describedby={errors.executor ? "err-executor" : undefined} value={(catalog?.workshops ?? []).some((workshop) => workshop.id === draft.executorWorkshopId) ? draft.executorWorkshopId : ""} onChange={(event) => dispatch({ type: "patch", patch: { executorWorkshopId: event.target.value, ...named(catalog?.workshops ?? [], event.target.value) } })}>
               <option value="">Elige…</option>
               {(catalog?.workshops ?? []).map((workshop) => <option key={workshop.id} value={workshop.id}>{workshop.name}</option>)}
             </select>
@@ -78,7 +78,7 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
           </div>
         ) : null}
         {goneExecutor ? <p className="hint" role="status">{staleMessage(goneExecutor)}</p> : null}
-        <FieldError message={errors.executor} />
+        <FieldError id="err-executor" message={errors.executor} />
       </div>
 
       {/* Aceite tras una pregunta (crítica 2026-12-01, R5): las variedades se muestran sólo si se cambió. La respuesta sigue
@@ -89,6 +89,7 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
           <button type="button" aria-pressed={oilShown && !draft.noOilChange} onClick={() => { if (draft.noOilChange) dispatch({ type: "noOilChange" }); setOilOpen(true) }}>Sí, se cambió</button>
           <button type="button" aria-pressed={draft.noOilChange} onClick={() => { if (!draft.noOilChange) dispatch({ type: "noOilChange" }); setOilOpen(false) }}>No se cambió aceite</button>
         </div>
+        <FieldError id="err-oil" message={errors.oil} />
         {oilShown && !draft.noOilChange ? (
           <>
             <div className="lbl lbl-sm" style={{ marginTop: 12 }}>Cuáles <small>· puedes marcar varios</small></div>
@@ -101,14 +102,13 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
             </div>
           </>
         ) : null}
-        <FieldError message={errors.oil} />
       </div>
 
       <div>
         <label className="lbl" htmlFor="trab">Trabajo realizado</label>
-        <textarea id="trab" className={errors.description ? "inp bad" : "inp"} rows={3} value={draft.description} maxLength={4000} placeholder="Qué se hizo y por qué" aria-invalid={Boolean(errors.description)}
+        <textarea id="trab" className={errors.description ? "inp bad" : "inp"} rows={3} value={draft.description} maxLength={4000} placeholder="Qué se hizo y por qué" aria-invalid={Boolean(errors.description)} aria-describedby={errors.description ? "err-description" : undefined}
           onChange={(event) => dispatch({ type: "patch", patch: { description: event.target.value } })} />
-        <FieldError message={errors.description} />
+        <FieldError id="err-description" message={errors.description} />
       </div>
 
       {linked ? (
@@ -136,18 +136,18 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
           <button type="button" aria-pressed={draft.inWorkshop === true} onClick={() => dispatch({ type: "patch", patch: { inWorkshop: true } })}>Sí, sigue</button>
           <button type="button" aria-pressed={draft.inWorkshop === false} onClick={() => dispatch({ type: "patch", patch: { inWorkshop: false } })}>No, ya salió</button>
         </div>
+        <FieldError id="err-workshop" message={errors.workshop} />
         {draft.inWorkshop ? (
           <>
             <label className="lbl" htmlFor="ingreso" style={{ marginTop: 12 }}>Entró a taller el</label>
             <input id="ingreso" type="date" className="inp" value={draft.workshopEntryDate} max={today} onChange={(event) => dispatch({ type: "patch", patch: { workshopEntryDate: event.target.value } })} />
             <label className="lbl" htmlFor="motivo" style={{ marginTop: 12 }}>¿Por qué sigue en taller?</label>
             <textarea id="motivo" className={errors.workshopReason ? "inp bad" : "inp"} rows={2} value={draft.workshopReason} maxLength={1000} placeholder="Ej: Espera un repuesto importado"
-              aria-invalid={Boolean(errors.workshopReason)} onChange={(event) => dispatch({ type: "patch", patch: { workshopReason: event.target.value } })} />
-            <FieldError message={errors.workshopReason} />
+              aria-invalid={Boolean(errors.workshopReason)} aria-describedby={errors.workshopReason ? "err-workshop-reason" : undefined} onChange={(event) => dispatch({ type: "patch", patch: { workshopReason: event.target.value } })} />
+            <FieldError id="err-workshop-reason" message={errors.workshopReason} />
             <p className="hint">Si pasa más de 1 día, la app te pedirá actualizar el estado cada 2 días.</p>
           </>
         ) : null}
-        <FieldError message={errors.workshop} />
       </div>}
     </>
   )
