@@ -137,6 +137,12 @@ test("siembra de registros propios con fotos reales", async () => {
     })}`
     await sql`insert into mant_records ${sql({ ...base(rec.B.id, rec.B.folio, "C", bio2, USER.mec2, USER.mec1, "otro_mecanico", "Mecánico Uno E2E", chileDay(-3), 120_300) })}`
     await sql`insert into mant_records ${sql({ ...base(rec.C.id, rec.C.folio, "P", other, USER.jefe, USER.jefe, "yo", "Jefatura Mantención E2E", chileDay(-2), 120_400), ...preventive })}`
+    // UI-PAN-6: el hito de cada preventiva se guarda al firmar. D es un salto decidido por jefatura: tocaba el 40.000 y se hizo el 60.000.
+    await sql`insert into mant_record_milestones ${sql([
+      { record_id: rec.A.id, covered: 40_000, due: 40_000, basis: "migrada", reason: null, decided_by: null, decided_at: null },
+      { record_id: rec.C.id, covered: 40_000, due: 40_000, basis: "migrada", reason: null, decided_by: null, decided_at: null },
+      { record_id: rec.D.id, covered: 60_000, due: 40_000, basis: "salto", reason: "Pedido de la jefatura", decided_by: USER.jefe, decided_at: now },
+    ])}`
 
     // postgres-js arma las columnas con las claves de la primera fila: todas llevan las mismas.
     const item = (recordId: string, key: string, group: string, name: string, order: number, value: "R" | "NR", reason: string | null = null, warning = false) => ({
@@ -409,14 +415,16 @@ test("detalle: datos, alertas, firmas y visor de fotos a pantalla completa", asy
   await expect(dialog).toBeHidden()
   await expect(thumb).toBeFocused()
 
-  // D lleva las tres etiquetas de alerta y el enlace a la preventiva que duplica.
+  // D lleva las tres etiquetas de alerta y el enlace a la preventiva que duplica. Su «intervalo a mano» es ahora el SALTO de hito que decidió jefatura.
   await page.goto(`/mantencion/registros/${rec.D.id}`)
   const alerts = page.getByRole("list", { name: "Alertas del registro" })
   await expect(alerts).toContainText("Salto de lectura")
-  await expect(alerts).toContainText("Intervalo elegido a mano")
+  await expect(alerts).toContainText("Salto de hito")
   await expect(alerts).toContainText("Posible preventiva duplicada")
   await expect(alerts.getByRole("link", { name: new RegExp(rec.A.folio) })).toHaveAttribute("href", `/mantencion/registros/${rec.A.id}`)
-  await expect(page.getByText(/Motivo: Pedido de la jefatura/)).toBeVisible()
+  await expect(page.getByText(/Motivo: Pedido de la jefatura/).first()).toBeVisible()
+  // El detalle dice qué hito cubrió, qué tocaba y quién lo decidió.
+  await expect(page.getByText(/Cubre la de 60\.000 km y la de 40\.000 km \(que tocaba\) · decidido por Jefatura Mantención E2E/)).toBeVisible()
 
   // B se registró en nombre de otro mecánico y trae su trabajo, repuestos, taller y las tres fotos.
   await page.goto(`/mantencion/registros/${rec.B.id}`)

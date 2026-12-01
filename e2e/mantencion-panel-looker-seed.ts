@@ -303,6 +303,8 @@ export async function seedNativePreventive(sql: Sql, workDate: string) {
     insert into mant_record_items (id, record_id, item_key, group_name, item_name, sort_order, value, reason)
     values (${randomUUID()}, ${recordId}, 'qa1', 'Motor', 'QA_ Cambio aceite motor', 0, 'R', null),
            (${randomUUID()}, ${recordId}, 'qa2', 'Frenos', 'QA_ Revisión frenos', 1, 'NR', 'QA_ Sin repuesto')`
+  // UI-PAN-6: el hito se guarda al firmar. Tocaba y cubrió el 160.000 (la lectura del registro).
+  await sql`insert into mant_record_milestones (record_id, covered, due, basis) values (${recordId}, 160000, 160000, 'migrada')`
   const photo = await storePhoto(QA.photoPreventive)
   await sql`
     insert into mant_record_photos (id, record_id, kind, storage_key, mime_type, sha256, bytes, width, height, stamped_at, uploaded_by, sort_order)
