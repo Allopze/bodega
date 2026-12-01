@@ -10,7 +10,7 @@ import { nanoid } from "@/lib/id"
 import { recordAudit } from "@/lib/audit"
 import { generateInvitationToken, hashInvitationToken } from "@/lib/auth/bootstrap"
 import { canAccessWorksite } from "@/lib/auth/can"
-import { buildInvitationUrl, isInvitationUsable, parseInvitationJson } from "@/lib/auth/invitations"
+import { buildInvitationUrl, getInvitationStatus, isInvitationUsable, parseInvitationJson } from "@/lib/auth/invitations"
 import { isPasswordSetupPending } from "@/lib/auth/password-setup"
 import { getAppBaseUrl, sendInvitationEmail } from "@/lib/email/smtp"
 import type { ActionState } from "@/lib/validation/masters"
@@ -139,7 +139,11 @@ export async function resendInvitation(
   })
   if (!invitation) return { ok: false, message: "Invitación no encontrada" }
   if (invitation.acceptedAt) return { ok: false, message: "La invitación ya fue aceptada" }
-  if (!isInvitationUsable(invitation)) {
+  // Una vencida se reenvía igual: el reenvío la reemplaza por una nueva con
+  // plazo nuevo, que es justo lo que la persona necesita. Las canceladas y las
+  // reemplazadas no (la vigente es otra o alguien decidió anularla).
+  const status = getInvitationStatus(invitation)
+  if (status !== "pending" && status !== "expired") {
     return { ok: false, message: "La invitación ya no está pendiente" }
   }
   const scopeError = await validateInvitationRoleScope(session, invitation)
