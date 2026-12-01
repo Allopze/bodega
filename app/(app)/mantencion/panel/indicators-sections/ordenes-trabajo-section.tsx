@@ -12,12 +12,30 @@ import { OT_STATUS_LABELS, type OtStatus } from "@/lib/mantencion/work-order-sta
 import { percentChange, type WorkOrderPeriodStats, type WorkOrderSeriesPoint } from "@/lib/services/mantencion/indicators"
 import { formatQty } from "@/lib/utils"
 import { WorkOrderFlowChart, WorkOrderMixChart } from "../indicators-charts-lazy"
-import { excelFor, spansFor, trendHint, withParams, type Common } from "./shared"
+import { enoughSample, excelFor, INSUFFICIENT_DATA, spansFor, trendHint, withParams, type Common } from "./shared"
 
-/** «18,5 h» hasta dos días; sobre eso, en días: 126 h se leen mejor como «5,3 días». */
-function formatDuration(hours: number): string {
+/** «45 min» bajo una hora (no «0,75 h»); «18,5 h» hasta dos días; sobre eso, en días: 126 h se leen mejor como «5,3 días». */
+export function formatDuration(hours: number): string {
+  if (hours < 1) return `${formatQty(Math.max(1, Math.round(hours * 60)))} min`
   if (hours < 48) return formatHours(hours)
   return `${formatQty(hours / 24, undefined, { maximumFractionDigits: 1 })} días`
+}
+
+/**
+ * «Tiempo medio de reparación» con su `n` siempre a la vista y, bajo `MIN_RATE_SAMPLE` reparaciones medidas, «Datos
+ * insuficientes» en vez del promedio (DESIGN.md: un plazo nunca va sin su `n`). Con dos reparaciones de un minuto el
+ * Panel decía «0,02 h» como si fuera el tiempo del taller (P1, crítica 2026-12-01).
+ */
+export function mttrStat(stats: WorkOrderPeriodStats, href: string): SummaryStat {
+  const base = { key: "mttr", label: "Tiempo medio de reparación", href }
+  const n = stats.repairMeasured ?? stats.repairClosed
+  // «Sin dato» queda para una consulta que falló; aquí la cifra existe y dice qué falta (crítica 2026-11-15).
+  if (stats.mttrHours === null || n === 0) {
+    return { ...base, value: "Sin reparaciones", valueKind: "text", secondary: "Aún no hay reparaciones cerradas con su paso por taller" }
+  }
+  const sample = plural(n, "reparación", "reparaciones")
+  if (!enoughSample(n)) return { ...base, value: INSUFFICIENT_DATA, valueKind: "text", secondary: `Sólo ${sample}` }
+  return { ...base, value: formatDuration(stats.mttrHours), valueKind: "number", secondary: `De ${sample}` }
 }
 
 // ── Sección 1: Órdenes de trabajo ──────────────────────────────────────────
@@ -116,17 +134,7 @@ export function WorkOrdersSection({
               href: closedList,
             }
           : { key: "ot-cerradas", label: "OT cerradas en el período", value: "Sin dato", valueKind: "text", secondary: "No se pudo calcular", href: closedList },
-        stats
-          ? {
-              key: "mttr",
-              label: "Tiempo medio de reparación",
-              // «Sin dato» queda para una consulta que falló; aquí la cifra existe y dice qué falta (crítica 2026-11-15).
-              value: stats.mttrHours === null ? "Sin reparaciones" : formatDuration(stats.mttrHours),
-              valueKind: stats.mttrHours === null ? "text" : "number",
-              secondary: stats.mttrHours === null ? "Aún no hay reparaciones cerradas con su paso por taller" : `Promedio de ${plural(stats.repairClosed, "reparación cerrada", "reparaciones cerradas")}`,
-              href: closedList,
-            }
-          : { key: "mttr", label: "Tiempo medio de reparación", value: "Sin dato", valueKind: "text", secondary: "No se pudo calcular", href: closedList },
+        stats ? mttrStat(stats, closedList) : { key: "mttr", label: "Tiempo medio de reparación", value: "Sin dato", valueKind: "text", secondary: "No se pudo calcular", href: closedList },
       ] satisfies SummaryStat[]}
     />
   )

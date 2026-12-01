@@ -32,11 +32,11 @@ vi.mock("../indicators-charts-lazy", () => ({
 }))
 vi.mock("@/components/charts/chart-data-export", () => ({ ChartDataExport: () => null }))
 
-import { WorkOrdersSection } from "./ordenes-trabajo-section"
+import { formatDuration, mttrStat, WorkOrdersSection } from "./ordenes-trabajo-section"
 import { common, point } from "./fixtures"
 
 describe("WorkOrdersSection", () => {
-  const stats = { closed: 4, closedPrevious: 2, mttrHours: 27, repairClosed: 3 }
+  const stats = { closed: 4, closedPrevious: 2, mttrHours: 27, repairClosed: 6, repairMeasured: 5 }
 
   it("una tira de cifras con enlace a /mantencion/ot, variación en texto y sin tiles ni enums crudos", () => {
     const { container } = render(
@@ -154,5 +154,23 @@ describe("WorkOrdersSection", () => {
     const mttr = screen.getByRole("link", { name: /^Tiempo medio de reparación/ })
     expect(mttr.textContent).toContain("Sin reparaciones")
     expect(mttr.textContent).not.toContain("Sin dato")
+  })
+
+  // P1 (crítica 2026-12-01): «0,02 h» sobre 2 reparaciones. Un plazo va con su `n` y, bajo 5, dice «Datos insuficientes».
+  it("el tiempo medio de reparación lleva su n y, con menos de 5 reparaciones medidas, dice «Datos insuficientes»", () => {
+    const few = mttrStat({ closed: 2, closedPrevious: 0, mttrHours: 0.02, repairClosed: 2, repairMeasured: 2 }, "/x")
+    expect(few).toMatchObject({ value: "Datos insuficientes", valueKind: "text", secondary: "Sólo 2 reparaciones" })
+    const enough = mttrStat({ closed: 6, closedPrevious: 0, mttrHours: 27, repairClosed: 7, repairMeasured: 5 }, "/x")
+    expect(enough).toMatchObject({ value: "27 h", valueKind: "number", secondary: "De 5 reparaciones" })
+    // Los datos viejos sin `repairMeasured` usan las cerradas como muestra.
+    expect(mttrStat({ closed: 1, closedPrevious: 0, mttrHours: 3, repairClosed: 1 }, "/x").secondary).toBe("Sólo 1 reparación")
+    expect(mttrStat({ closed: 0, closedPrevious: 0, mttrHours: null, repairClosed: 0, repairMeasured: 0 }, "/x").value).toBe("Sin reparaciones")
+  })
+
+  it("las duraciones cortas van en minutos, las medianas en horas y las largas en días", () => {
+    expect(formatDuration(0.02)).toBe("1 min")
+    expect(formatDuration(0.75)).toBe("45 min")
+    expect(formatDuration(27)).toBe("27 h")
+    expect(formatDuration(126)).toBe("5,3 días")
   })
 })

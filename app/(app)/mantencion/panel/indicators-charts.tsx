@@ -37,6 +37,8 @@ import {
 import { ongoingAbovePeak, ongoingPeakClause } from "@/lib/indicators/peak"
 import { CHART_COLORS } from "@/lib/chart-palette"
 import { formatPercent, formatQty } from "@/lib/utils"
+import { plural } from "@/lib/mantencion/format"
+import { enoughSample } from "./indicators-sections/shared"
 
 // Reexports: `bucketFullLabel`, `peakOf`, `BucketPoint` y `StackedBucketsChart` siguen saliendo de aquí
 // (los consumen `reporte-equipos-charts.tsx` y los tests). `WorkTypeChart` vive en `components/charts/`.
@@ -80,9 +82,12 @@ export function WorkOrderMixChart(props: ChartCommon & { data: WorkOrderMixPoint
         const rows = at ? [at] : all
         const total = rows.reduce((sum, point) => sum + point.repairOnly + point.maintenanceOnly + point.both, 0)
         const repairs = rows.reduce((sum, point) => sum + point.repairOnly + point.both, 0)
+        const when = at ? `, ${bucketFullLabel(at.key, props.granularity)}` : ""
+        // Con pocas OT el porcentaje no se publica (DESIGN.md: una tasa nunca va sin su `n` ni con muestra chica).
+        if (!enoughSample(total)) return { value: "—", caption: `datos insuficientes para un porcentaje (${plural(total, "OT creada", "OT creadas")}${when})` }
         return {
-          value: total > 0 ? formatPercent((repairs / total) * 100, 0) : "—",
-          caption: `de las OT creadas son reparaciones (${formatQty(repairs)} de ${formatQty(total)}${at ? `, ${bucketFullLabel(at.key, props.granularity)}` : ""})`,
+          value: formatPercent((repairs / total) * 100, 0),
+          caption: `de las OT creadas son reparaciones (${formatQty(repairs)} de ${formatQty(total)}${when})`,
         }
       }}
     />
@@ -117,9 +122,11 @@ export function RecordsKindChart(props: ChartCommon & { data: RecordsPoint[] }) 
         const corrective = rows.reduce((sum, point) => sum + point.corrective, 0)
         const total = preventive + corrective
         // El titular no repite el tile «Registros preventivos»: dice qué parte del trabajo firmado fue correctivo.
+        const when = at ? `, ${bucketFullLabel(at.key, props.granularity)}` : ""
+        if (!enoughSample(total)) return { value: "—", caption: `datos insuficientes para un porcentaje (${plural(total, "registro", "registros")}${when})` }
         return {
-          value: total > 0 ? formatPercent((corrective / total) * 100, 0) : "—",
-          caption: `de los registros fueron correctivos (${formatQty(corrective)} de ${formatQty(total)}${at ? `, ${bucketFullLabel(at.key, props.granularity)}` : ""})`,
+          value: formatPercent((corrective / total) * 100, 0),
+          caption: `de los registros fueron correctivos (${formatQty(corrective)} de ${formatQty(total)}${when})`,
         }
       }}
     />

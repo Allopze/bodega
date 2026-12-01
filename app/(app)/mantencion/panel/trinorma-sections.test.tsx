@@ -64,7 +64,8 @@ describe("Trabajos de mantención", () => {
     render(<MaintenanceWorkSection {...common} summary={summary()} includesOrders />)
     const region = screen.getByRole("region", { name: "Trabajos de mantención" })
     expect(within(region).getByText(/^44\s?%$/)).toBeTruthy()
-    expect(within(region).getByText(/4 de 9 clasificados · 1 sin clasificar aparte/)).toBeTruthy()
+    // Corto: la `n` queda junto a la cifra también en escritorio (un secundario largo se oculta allí).
+    expect(within(region).getByText("4 de 9 · 1 sin clasificar")).toBeTruthy()
     expect(within(region).getByText("7 del historial · 3 de OT · 2 registros")).toBeTruthy()
     // Los días en taller dicen cuántos trabajos no traen fechas: no son un total «completo».
     expect(within(region).getByText(/3 trabajos con fechas · 7 sin ellas · 1 en taller hoy/)).toBeTruthy()

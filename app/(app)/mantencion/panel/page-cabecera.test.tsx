@@ -47,6 +47,8 @@ vi.mock("@/lib/services/mantencion/panel", () => ({
     ? [{ id: "ws-1", name: "Biodiversa", isActive: true }]
     : [{ id: "ws-1", name: "Biodiversa", isActive: true }, { id: "ws-2", name: "Cholguán", isActive: true }]),
   countPendingReview: async () => 4,
+  // Lo que le toca a quien mira según la cola (la definición del menú): 3 de los 4 pendientes, 1 propio.
+  loadPanelQueueCounts: async () => ({ reviewable: 3, ownPending: 1, orders: { assign: 2, receive: 1, conform: 0, start: 0, work: 0 } }),
 }))
 vi.mock("@/lib/services/mantencion/work-orders/query", () => ({ countUnassignedWorkOrders: unassigned }))
 vi.mock("@/lib/services/mantencion/parts-notes/query", () => ({ listPartsNotes: partsNotes }))

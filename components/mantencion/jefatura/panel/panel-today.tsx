@@ -1,4 +1,6 @@
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
+import { plural } from "@/lib/mantencion/format"
+import type { PanelQueueCounts } from "@/lib/services/mantencion/panel"
 import { formatQty } from "@/lib/utils"
 
 /**
@@ -16,17 +18,64 @@ export function workshopBreakdown(total: number, byOrder: number | null): string
 }
 
 /**
+ * «9 esperan una acción tuya: 7 por asignar · 2 por recibir»: las OT de la cola de trabajo, las mismas que cuenta el
+ * aviso de «Órdenes de trabajo» en el menú. La franja cuenta las OT por asignar de la faena (lo que lista la pestaña
+ * «Por asignar»); el menú cuenta lo que le toca a quien mira. Sin este texto eran dos números para «mis OT» (P1).
+ * `undefined` cuando no hay nada que aclarar: la cifra ya es lo mismo que el menú.
+ */
+export function orderQueueText(queue: PanelQueueCounts | null, unassigned: number, canAssign: boolean): string | undefined {
+  const parts: string[] = []
+  if (!canAssign) parts.push("Las asigna la jefatura")
+  if (queue) {
+    const { assign, receive, conform, start, work } = queue.orders
+    const mine = assign + receive + conform + start + work
+    // Sólo «por asignar» y es esta misma cifra: el menú dice lo mismo, no hay nada que aclarar.
+    const same = canAssign && mine === assign && assign === unassigned
+    if (mine > 0 && !same) {
+      const kinds = [
+        assign > 0 ? `${formatQty(assign)} por asignar` : null,
+        receive > 0 ? `${formatQty(receive)} por recibir` : null,
+        conform > 0 ? `${formatQty(conform)} por dar conformidad` : null,
+        start + work > 0 ? `${formatQty(start + work)} ${start + work === 1 ? "asignada" : "asignadas"} a ti` : null,
+      ].filter((part): part is string => part !== null)
+      const head = `${formatQty(mine)} ${mine === 1 ? "espera" : "esperan"} una acción tuya`
+      parts.push(kinds.length > 1 ? `${head}: ${kinds.join(" · ")}` : head)
+    }
+  }
+  return parts.length > 0 ? parts.join(" · ") : undefined
+}
+
+/**
+ * Los registros por revisar que NO le tocan a quien mira: los suyos (nadie revisa lo propio) y los de las faenas que
+ * revisa otra persona (el supervisor de la faena va primero: `queue-owners.ts`). La cifra es la del menú; esto explica
+ * la diferencia con la pestaña «Por revisar» de Registros, que los muestra todos.
+ */
+export function reviewElsewhereText(visible: number | null, reviewable: number, own: number): string | undefined {
+  const others = visible === null ? 0 : Math.max(0, visible - reviewable - own)
+  const elsewhere = own + others
+  if (elsewhere === 0) return undefined
+  const mineNote = own > 0 ? ` (${plural(own, "tuyo", "tuyos")})` : ""
+  return reviewable === 0
+    ? `${formatQty(elsewhere)} ${elsewhere === 1 ? "lo revisa" : "los revisa"} otra persona${mineNote}`
+    : `Y ${formatQty(elsewhere)} más que revisa otra persona${mineNote}`
+}
+
+/**
  * Franja de pendientes de la pestaña «Hoy» del Panel de mantención: lo pendiente ahora, antes de los gráficos del período
  * (decisión del usuario 2026-11-14: el Panel abre con lo pendiente y debajo van los gráficos).
  * No depende del período elegido, sólo de la faena: un equipo en taller o una orden sin
  * mecánico es trabajo de hoy, no una cifra de los últimos seis meses.
  *
- * Cada cifra lleva a su subconjunto. `null` = la persona no puede ver ese dato (órdenes sin
+ * Cada cifra lleva a una lista que muestra exactamente lo que cuenta (DESIGN.md, «Drill-down»), con la faena elegida.
+ * En cero no hay enlace: «Ninguna» no abre una lista vacía. `null` = la persona no puede ver ese dato (órdenes sin
  * `mant:ot:view_*`) o la consulta falló: la cifra no se ofrece en vez de mostrar un cero falso.
  * Máximo cuatro cifras (regla A1). Las notas de pedido por resolver ya tienen su número en el menú: no se repiten aquí.
  */
 export function PanelToday({
   unassignedOrders,
+  canAssign = true,
+  queue = null,
+  canOpenQueue = false,
   inWorkshop,
   inWorkshopByOrder = null,
   pendingReview,
@@ -36,15 +85,22 @@ export function PanelToday({
   worksiteId,
 }: {
   unassignedOrders: number | null
+  /** Quien asigna mecánico (`mant:ot:manage`): para él «por asignar» es su trabajo y va en tono de alerta. */
+  canAssign?: boolean
+  /** Lo que le toca a quien mira según la cola de trabajo (la definición del menú); `null` = no se pudo leer. */
+  queue?: PanelQueueCounts | null
+  /** Puede abrir Mis pendientes (`operations:view_work`): el destino de los registros que le tocan. */
+  canOpenQueue?: boolean
   inWorkshop: number | null
   /** De los equipos en taller, los que están por una OT en ejecución; el resto, por una correctiva sin OT. */
   inWorkshopByOrder?: number | null
+  /** Pendientes de revisión visibles en la faena (todos, también los propios): la pestaña «Por revisar» de Registros. */
   pendingReview: number | null
   /** Quien revisa registros (`mant:records:review`) ve el pendiente en tono de alerta y con enlace (UI-PAN-37). */
   canReview: boolean
-  /** Equipos cuya próxima preventiva vence en 7 días, o ya están vencidos (km y horas juntas); `null` = no se pudo calcular. */
+  /** Equipos vencidos o cuya próxima preventiva vence en 7 días (km y horas juntas); `null` = no se pudo calcular. */
   dueIn7Days: number | null
-  /** Planificación filtrada a los próximos 7 días, con la faena elegida. */
+  /** Equipos con `?vence=7` y la faena elegida: la lista de los mismos equipos que cuenta la cifra. */
   dueHref: string
   worksiteId: string | null
 }) {
@@ -56,8 +112,10 @@ export function PanelToday({
       label: "Órdenes por asignar",
       value: unassignedOrders === 0 ? "Ninguna" : unassignedOrders,
       valueKind: unassignedOrders === 0 ? "text" : "number",
-      tone: "signal",
-      href: `/mantencion/ot?estado=solicitada${faena}`,
+      // Para quien no asigna es un dato, no su pendiente: sin tono de alerta.
+      ...(canAssign && unassignedOrders > 0 ? { tone: "signal" as const } : {}),
+      secondary: orderQueueText(queue, unassignedOrders, canAssign),
+      ...(unassignedOrders > 0 ? { href: `/mantencion/ot?estado=solicitada${faena}` } : {}),
     })
   }
   if (inWorkshop !== null) {
@@ -67,28 +125,19 @@ export function PanelToday({
       value: inWorkshop === 0 ? "Ninguno" : inWorkshop,
       valueKind: inWorkshop === 0 ? "text" : "number",
       secondary: workshopBreakdown(inWorkshop, inWorkshopByOrder),
-      href: `/mantencion/equipos?taller=1${faena}`,
+      ...(inWorkshop > 0 ? { href: `/mantencion/equipos?taller=1${faena}` } : {}),
     })
   }
-  if (pendingReview !== null) {
-    stats.push({
-      key: "por-revisar",
-      label: "Registros por revisar",
-      value: pendingReview === 0 ? "Ninguno" : pendingReview,
-      valueKind: pendingReview === 0 ? "text" : "number",
-      // Sin el permiso de revisar, la cifra es informativa: ni alerta ni enlace a una pestaña que no puede usar.
-      ...(canReview ? { tone: "signal" as const, href: `/mantencion/registros?revision=pendiente&estado=vigente${faena}` } : {}),
-    })
-  }
+  if (pendingReview !== null) stats.push(reviewStat({ pendingReview, canReview, queue, canOpenQueue, faena }))
   if (dueIn7Days !== null) {
     stats.push({
       key: "vencen-7-dias",
       label: "Vencen en 7 días",
-      value: dueIn7Days === 0 ? "Ninguna" : dueIn7Days,
+      value: dueIn7Days === 0 ? "Ninguno" : dueIn7Days,
       valueKind: dueIn7Days === 0 ? "text" : "number",
       tone: dueIn7Days > 0 ? "signal" : undefined,
-      secondary: "Vencidas y próximas, sin GPS · el enlace abre una unidad a la vez",
-      href: dueHref,
+      secondary: "Equipos vencidos o con su preventiva en los próximos 7 días",
+      ...(dueIn7Days > 0 ? { href: dueHref } : {}),
     })
   }
   if (stats.length === 0) return null
@@ -99,4 +148,45 @@ export function PanelToday({
       <SummaryBar numerals="sans" stats={stats} />
     </section>
   )
+}
+
+/**
+ * «Registros por revisar». Para quien revisa, la cifra es la del menú (los que puede resolver) y el secundario dice
+ * cuántos más hay que revisa otra persona; el enlace abre una lista con ese mismo conjunto: la pestaña «Por revisar» de
+ * Registros si coinciden, o la cola de Mis pendientes filtrada a la revisión si no. Para quien no revisa, la cifra es
+ * informativa: todos los pendientes visibles, sin alerta ni enlace (UI-PAN-37).
+ */
+function reviewStat({ pendingReview, canReview, queue, canOpenQueue, faena }: {
+  pendingReview: number
+  canReview: boolean
+  queue: PanelQueueCounts | null
+  canOpenQueue: boolean
+  faena: string
+}): SummaryStat {
+  const recordsHref = `/mantencion/registros?revision=pendiente&estado=vigente${faena}`
+  const base = { key: "por-revisar", label: "Registros por revisar" }
+  if (!canReview) {
+    return { ...base, value: pendingReview === 0 ? "Ninguno" : pendingReview, valueKind: pendingReview === 0 ? "text" : "number" }
+  }
+  // Sin la cola (la lectura falló) queda la cifra de la pestaña de Registros, que sí coincide con su destino.
+  if (!queue) {
+    return {
+      ...base,
+      value: pendingReview === 0 ? "Ninguno" : pendingReview,
+      valueKind: pendingReview === 0 ? "text" : "number",
+      ...(pendingReview > 0 ? { tone: "signal" as const, href: recordsHref, secondary: "Incluye los que revisa otra persona" } : {}),
+    }
+  }
+  const mine = queue.reviewable ?? 0
+  const elsewhere = reviewElsewhereText(pendingReview, mine, queue.ownPending)
+  // La pestaña de Registros muestra todos los pendientes visibles: sólo es el destino exacto si no hay ninguno ajeno.
+  const href = mine === 0 ? undefined : !elsewhere ? recordsHref : canOpenQueue ? `/pendientes?module=mantencion&estado=por_revisar${faena}` : recordsHref
+  return {
+    ...base,
+    value: mine === 0 ? "Ninguno" : mine,
+    valueKind: mine === 0 ? "text" : "number",
+    ...(mine > 0 ? { tone: "signal" as const } : {}),
+    secondary: elsewhere,
+    ...(href ? { href } : {}),
+  }
 }

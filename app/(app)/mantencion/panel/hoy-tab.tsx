@@ -28,7 +28,7 @@ import {
   type PanelEquipment,
   type ScheduleComplianceStats,
 } from "@/lib/services/mantencion/maintenance-work"
-import { countPendingReview, loadPanelWorksites, type HoyPanelData } from "@/lib/services/mantencion/panel"
+import { countPendingReview, loadPanelQueueCounts, loadPanelWorksites, type HoyPanelData, type PanelQueueCounts } from "@/lib/services/mantencion/panel"
 import { loadReporteEquipos } from "@/lib/services/mantencion/reporte-equipos"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { hasNoEquipmentInScope, PanelEmptyState } from "@/components/mantencion/jefatura/panel/panel-empty"
@@ -38,11 +38,11 @@ import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
 import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
 import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
 import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
-import { dateShortcutTo } from "@/lib/services/mantencion/looker/filter-hrefs"
 import { parseLookerFilters } from "@/lib/services/mantencion/looker/filters"
 import { loadLookerOptions } from "@/lib/services/mantencion/looker/resolve"
 import type { LookerFilters, LookerOptions, ResolvedCrossFilters } from "@/lib/services/mantencion/looker/types"
 import { countUnassignedWorkOrders } from "@/lib/services/mantencion/work-orders/query"
+import { DUE_SOON_DAYS } from "@/lib/services/mantencion/equipment-list"
 import { PautasSection, WorkOrdersSection } from "./indicators-sections"
 import { ReporteEquiposSection } from "./reporte-equipos-section"
 import { FormsIndicatorsSection, MaintenanceWorkSection } from "./trinorma-sections"
@@ -267,15 +267,19 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
     ? `Hoy mira un solo equipo: ${equipment.label}. Para mirar otro, deja solo ese en Equipo.`
     : null
 
-  const [loaded, unassignedOrders, pendingReview] = await Promise.all([
+  const canReview = can(session, "mant:records:review")
+  const [loaded, unassignedOrders, pendingReview, queue] = await Promise.all([
     loadHoyPanelData(viewer, scope, flags, tracker),
     flags.canViewOrders && byFleet ? tracker.track(countUnassignedWorkOrders(viewer, worksiteId ?? undefined), "órdenes por asignar") : none<number>(),
     // Cuenta para todo el que entra al Panel; sólo quien revisa ve el pendiente en tono de alerta y con enlace (UI-PAN-37).
     byFleet ? tracker.track(countPendingReview(viewer, worksiteId ?? undefined), "registros por revisar") : none<number>(),
+    // Lo que le toca a quien mira, con la definición del menú (cola de trabajo): la cifra de revisión y el desglose de OT.
+    byFleet && (canReview || flags.canViewOrders)
+      ? tracker.track(loadPanelQueueCounts(session, viewer, worksiteId ?? undefined), "tus pendientes de la cola")
+      : none<PanelQueueCounts>(),
   ])
   const { stats, compliance, series, byStatus, ranking, pautas, records, outOfService, work, findings, reporte } = loaded
   const canExport = can(session, "mant:export")
-  const canReview = can(session, "mant:records:review")
   const canManageEquipment = can(session, "mant:equipment:manage")
 
   // Sin equipos, sin registros, sin órdenes ni trabajos, hallazgos o reportes en el alcance: el Panel entero estaría vacío por una sola causa.
@@ -365,10 +369,14 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
                   unassignedOrders={unassignedOrders}
                   inWorkshop={pautas?.inWorkshop ?? null}
                   inWorkshopByOrder={pautas?.inWorkshopByOrder ?? null}
+                  canAssign={can(session, "mant:ot:manage")}
+                  queue={queue}
+                  canOpenQueue={can(session, "operations:view_work")}
                   pendingReview={pendingReview}
                   canReview={canReview}
                   dueIn7Days={pautas?.dueIn7Days ?? null}
-                  dueHref={`/mantencion/panel?${new URLSearchParams({ pestana: "planificacion", fecha_hasta: dateShortcutTo(today, 7), ...(worksiteId ? { faena: worksiteId } : {}) }).toString()}`}
+                  // Equipos mezcla km y horas: lista los mismos equipos que cuenta la cifra (`dueWithin`), con la faena.
+                  dueHref={`/mantencion/equipos?${new URLSearchParams({ vence: String(DUE_SOON_DAYS), ...(worksiteId ? { faena: worksiteId } : {}) }).toString()}`}
                   worksiteId={worksiteId}
                 />
               )}

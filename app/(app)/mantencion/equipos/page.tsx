@@ -15,10 +15,12 @@ import { EQUIPMENT_STATE_LABEL, plural } from "@/lib/mantencion/format"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import {
-  NO_SCHEDULE, filterFleet, hasEquipmentListFilters, parseEquipmentListFilters, sortFleetByState, toEquipmentListRow,
+  NO_SCHEDULE, dueWithinLabel, filterFleet, hasEquipmentListFilters, parseEquipmentListFilters, sortFleetByState, toEquipmentListRow,
   type RawSearchParams,
 } from "@/lib/services/mantencion/equipment-list"
 import { loadFleet } from "@/lib/services/mantencion/fleet"
+import { todayInChile } from "@/lib/utils"
+import { loadDueVehicleIds } from "@/lib/services/mantencion/indicators/pautas"
 import { listIncorporationCandidates } from "@/lib/services/mantencion/fleet-incorporation"
 
 export const metadata: Metadata = { title: "Equipos" }
@@ -39,13 +41,18 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
   if (!canViewFleet) filters.gpsEstimate = undefined
 
   // Toda la flota del alcance (con bajas): de ahí salen las opciones de los filtros y los conteos.
-  const fleet = await loadFleet({
-    scope: equipmentScope(viewer),
-    includeRetired: true,
-    readingsPerEquipment: 1,
-    includeGpsEstimate: canViewFleet,
-  })
-  const rows = sortFleetByState(filterFleet(fleet, filters)).map(toEquipmentListRow)
+  // `?vence=7` (la cifra «Vencen en 7 días» del Panel): el conjunto sale de la misma cuenta de la cifra, que estima la
+  // fecha con todas las lecturas y sin GPS. Esta lista lee una lectura por equipo, así que no se recalcula aquí.
+  const [fleet, dueVehicleIds] = await Promise.all([
+    loadFleet({
+      scope: equipmentScope(viewer),
+      includeRetired: true,
+      readingsPerEquipment: 1,
+      includeGpsEstimate: canViewFleet,
+    }),
+    filters.dueWithinDays !== undefined ? loadDueVehicleIds(viewer, todayInChile(), filters.dueWithinDays) : Promise.resolve(undefined),
+  ])
+  const rows = sortFleetByState(filterFleet(fleet, filters, { dueVehicleIds })).map(toEquipmentListRow)
   const withoutSchedule = fleet.filter((row) => !row.retired && row.scheduleId === null).length
 
   type Choice = { value: string; label: string }
@@ -64,6 +71,7 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
   if (filters.state) filterLabels.estado = EQUIPMENT_STATE_LABEL[filters.state]
   if (filters.gpsEstimate) filterLabels.estimacionGps = filters.gpsEstimate === "vencida" ? "Vencida (estimación GPS)" : "Próxima (estimación GPS)"
   if (filters.inWorkshop) filterLabels.situacion = "En taller"
+  if (filters.dueWithinDays !== undefined) filterLabels.preventiva = dueWithinLabel(filters.dueWithinDays)
 
   const canManage = can(session, "mant:equipment:manage")
   // Vehículos de la flota sin ficha de mantención: se incorporan sin volver a escribirlos. Los que tienen un bloqueo
