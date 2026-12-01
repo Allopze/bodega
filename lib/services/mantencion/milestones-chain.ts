@@ -31,7 +31,7 @@ export interface DeclaredPreventive {
 
 export interface ChainSource {
   declared: DeclaredPreventive
-  records: Array<ChainRecord & { receivedAt: string }>
+  records: Array<ChainRecord & { receivedAt: string; folio: string | null }>
 }
 
 /** Preventivas vigentes del equipo EN SU UNIDAD ACTUAL, en el orden de la cadena, y su declarada. */
@@ -49,6 +49,7 @@ export async function loadChainSource(tx: Tx, vehicleId: string): Promise<ChainS
   const rows = await tx
     .select({
       id: mantRecords.id,
+      folio: mantRecords.folio,
       reading: mantRecords.reading,
       workDate: mantRecords.workDate,
       receivedAt: mantRecords.receivedAt,
@@ -84,6 +85,7 @@ export async function loadChainSource(tx: Tx, vehicleId: string): Promise<ChainS
     }
     records.push({
       id: row.id,
+      folio: row.folio,
       reading: row.reading,
       workDate: row.workDate,
       receivedAt: row.receivedAt,
@@ -139,6 +141,9 @@ export interface ChainResult {
   decisions: ChainDecision[]
   /** Hito fijado a la declarada por esta pasada (`null` si no se tocó). */
   declaredFixed: number | null
+  /** Lo que se leyó (antes de escribir) y la declarada con el hito que le quedó: sirven para proyectar el estado. */
+  source: ChainSource
+  declared: DeclaredPreventive
 }
 
 /**
@@ -173,7 +178,7 @@ export async function resolveVehicleChain(
   }
   const { decisions } = resolveChain({ declared, records: source.records, maxDeviationBases: options.maxDeviationBases })
   if (!options.dryRun) await persistDecisions(tx, decisions)
-  return { decisions, declaredFixed }
+  return { decisions, declaredFixed, source, declared }
 }
 
 /** Las preventivas vigentes de los equipos dados que todavía no tienen fila de hito (verificación post-deploy). */

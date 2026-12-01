@@ -29,7 +29,7 @@ function detail(overrides: Partial<RecordDetail> = {}): RecordDetail {
     executorKind: "yo", executorName: "Javier Roa", readingJumpAlert: false, readingJumpConfirmed: false, duplicateConfirmed: false, duplicateOf: null,
     correctsRecord: null, correctedBy: null,
     schedule: { name: "Camiones y tractos", version: 2, intervalValue: 40_000, suggestedIntervalValue: 40_000, manualReason: null },
-    milestone: null,
+    milestone: null, milestoneCandidates: [],
     notes: "Sin novedad", corrective: null, photos: [], observations: [], voided: null, stampGap: null, history: [], pdfStorageKey: null,
     groups: [
       { name: "Motor", items: [{ key: "k1", name: "Revisión aceite motor", value: "R", reason: null, manufacturerWarning: false }] },

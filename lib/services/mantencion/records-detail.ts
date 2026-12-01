@@ -7,7 +7,7 @@ import {
   type MantEquipmentSnapshot,
 } from "@/db/schema"
 import type { MilestoneInfo } from "@/lib/mantencion/milestone-text"
-import type { MilestoneBasis } from "@/lib/mantencion/milestones"
+import { candidateMilestones, type MilestoneBasis } from "@/lib/mantencion/milestones"
 import { readingBounds } from "@/lib/mantencion/readings"
 import { workshopState, type WorkshopState } from "@/lib/mantencion/status"
 import type {
@@ -18,6 +18,7 @@ import { canActOnRecord, canSeeRecord, recordVisibility, recordVisibilitySql, ty
 import { effectiveUnitSql } from "./fleet"
 import { STAMP_GAP_LIMIT_HOURS } from "./records-filters"
 import { loadRecordJobs, type RecordJob } from "./records-jobs"
+import { getScheduleSnapshot } from "./schedule-versions"
 
 /**
  * Todo lo que muestran el detalle de un registro, su PDF y su Excel individual,
@@ -88,6 +89,8 @@ export interface RecordDetail {
   } | null
   /** Hito de la preventiva (UI-PAN-6): lo que cubrió, lo que tocaba y, en un salto, quién lo decidió y por qué. `null` sin fila de hito. */
   milestone: MilestoneInfo | null
+  /** Los hitos que puede confirmar jefatura en una preventiva «por confirmar» (los del servicio hecho, los más cercanos a la lectura primero); vacío en el resto. */
+  milestoneCandidates: number[]
   notes: string | null
   /** Preventiva: ítems en el orden de la pauta, agrupados por sistema. */
   groups: Array<{ name: string; items: RecordDetailItem[] }>
@@ -259,6 +262,12 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
     groups.set(item.groupName, list)
   }
 
+  let milestoneCandidates: number[] = []
+  if (milestoneRow?.basis === "por_confirmar" && record.scheduleId && record.scheduleVersion != null && record.intervalValue != null) {
+    const snapshot = await getScheduleSnapshot(record.scheduleId, record.scheduleVersion)
+    if (snapshot) milestoneCandidates = candidateMilestones(snapshot.intervals, snapshot.cyclic, record.intervalValue, record.reading, 6)
+  }
+
   const correctiveRow = corrective[0]
   const orderedPhotos = photos
     .map((photo) => ({ ...photo, kind: photo.kind as MantPhotoKind }))
@@ -313,6 +322,7 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
         manualReason: record.manualScheduleReason,
       }
       : null,
+    milestoneCandidates,
     milestone: milestoneRow
       ? { covered: milestoneRow.covered, due: milestoneRow.due, basis: milestoneRow.basis as MilestoneBasis, reviewCode: milestoneRow.reviewCode, reason: milestoneRow.reason, decidedByName: milestoneRow.decidedByName, decidedAt: milestoneRow.decidedAt }
       : null,

@@ -6,6 +6,7 @@ import { guardPermission } from "@/lib/auth/can"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { exportRecords, type ExportOutcome } from "@/lib/services/mantencion/export-records"
 import { MAX_REVIEW_BATCH } from "@/lib/mantencion/record-review-batch"
+import { confirmRecordMilestone } from "@/lib/services/mantencion/milestones-confirm"
 import { markRecordReviewed, markRecordsReviewed, observeRecord, voidRecord, type MarkRecordsReviewedResult } from "@/lib/services/mantencion/record-lifecycle"
 import type { MantActionResult } from "@/lib/services/mantencion/result"
 import { revalidateQueueOfRecords } from "@/lib/services/mantencion/queue-revalidation"
@@ -86,6 +87,25 @@ export async function voidRecordAction(input: { recordId: string; reason: string
   const result = await voidRecord({ recordId: parsed.data.recordId, reason: parsed.data.reason, viewer: viewerFromSession(guard.session) })
   if (result.ok) await revalidateRecord(parsed.data.recordId)
   return result
+}
+
+/**
+ * Jefatura confirma el hito de una preventiva «por confirmar» (UI-PAN-6). Pide `mant:schedules:manage` EN el servidor (el mismo
+ * permiso que decide un salto); el servicio vuelve a verificarlo y valida que el hito sea de ese servicio. Deja quién, cuándo y por
+ * qué, con su auditoría en la misma transacción, y cambia la próxima mantención del equipo: se refrescan el detalle, la lista, la
+ * ficha del equipo y el Panel.
+ */
+export async function confirmRecordMilestoneAction(input: { recordId: string; covered: number; reason: string }): Promise<MantActionResult> {
+  const guard = await guardPermission("mant:schedules:manage", "/mantencion/registros")
+  if (guard.error) return guard.error
+  const parsed = z.object({ recordId, covered: z.number().int().positive("Elige el hito que cubrió esta preventiva."), reason: reasonSchema("por qué confirmas ese hito") }).safeParse(input)
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa los datos.", field: String(parsed.error.issues[0]?.path[0] ?? "") || undefined }
+  const result = await confirmRecordMilestone({ ...parsed.data, viewer: viewerFromSession(guard.session) })
+  if (!result.ok) return result
+  await revalidateRecord(parsed.data.recordId)
+  revalidatePath(`/flota/${result.data.vehicleId}/mantencion`)
+  revalidatePath("/mantencion/equipos")
+  return { ok: true, message: result.message }
 }
 
 /** Excel de ESTE registro (el mismo libro de cinco hojas, con una fila en la primera). */

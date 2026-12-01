@@ -10,6 +10,7 @@ import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
 import type { RecordWorkOrderLink } from "@/lib/services/mantencion/records-query"
 import { formatDate, formatDateTime } from "@/lib/utils"
 import { SectionCard } from "../shared/section-card"
+import { ConfirmMilestone } from "./confirm-milestone"
 import { recordAlertTags } from "./record-alerts"
 
 const GRID = "grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3"
@@ -71,7 +72,7 @@ export function EquipmentSection({ detail }: { detail: RecordDetail }) {
   )
 }
 
-export function RecordDataSection({ detail }: { detail: RecordDetail }) {
+export function RecordDataSection({ detail, canConfirmMilestone = false }: { detail: RecordDetail; canConfirmMilestone?: boolean }) {
   // Sin fila de hito (registro anterior a los hitos) vale la comparación de siempre; con ella, el hito lo dice mejor.
   const manual = !!detail.schedule && !detail.milestone && detail.schedule.intervalValue !== detail.schedule.suggestedIntervalValue
   const milestone = milestoneText(detail.milestone, detail.unit)
@@ -117,7 +118,21 @@ export function RecordDataSection({ detail }: { detail: RecordDetail }) {
               }
             />
           )}
-          {milestone && <DetailItem layout="stacked" label="Hito" value={milestone} />}
+          {milestone && (
+            <DetailItem
+              layout="stacked"
+              label="Hito"
+              value={(
+                <>
+                  {milestone}
+                  {/* Jefatura lo resuelve aquí mismo: elige el hito y deja su motivo (UI-PAN-6). */}
+                  {canConfirmMilestone && detail.status === "vigente" && detail.milestone?.basis === "por_confirmar" && detail.milestoneCandidates.length > 0 && (
+                    <span className="mt-2 block"><ConfirmMilestone recordId={detail.id} unit={detail.unit} candidates={detail.milestoneCandidates} folio={detail.folio} /></span>
+                  )}
+                </>
+              )}
+            />
+          )}
         </dl>
         {proxy && (
           <p className="mt-4 rounded-lg bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text)]">

@@ -127,7 +127,7 @@ export function recordAlertTags(detail: AlertSource): RecordAlertTag[] {
       label: "Hito por confirmar",
       title: "Falta confirmar el hito de esta preventiva",
       message: `No se pudo fijar qué hito cubrió esta mantención sin adivinar${milestone.reviewCode ? ` (${milestoneReasonText(milestone.reviewCode)})` : ""}. Mientras tanto, la próxima mantención de este equipo se calcula con la regla anterior y sale marcada.`,
-      action: "Confirma el hito en «Confirmar hito» (arriba, en este registro): queda con tu nombre y un motivo.",
+      action: "Confirma el hito con «Confirmar hito», en los datos del registro: queda con tu nombre y un motivo.",
       anchor: { href: DATA_ANCHOR, label: "Ver los datos del registro" },
     })
   }
