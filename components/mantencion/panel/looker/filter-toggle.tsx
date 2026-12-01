@@ -19,6 +19,7 @@ export function FilterToggle({
   children,
   className,
   title,
+  activeTitle,
   pressedClassName,
   "aria-label": ariaLabel,
 }: {
@@ -26,6 +27,8 @@ export function FilterToggle({
   children: React.ReactNode
   className?: string
   title?: string
+  /** El `title` mientras el filtro está activo (el clic lo quita). Sin él, «Quitar este filtro» o `title`. */
+  activeTitle?: string
   /** Clase adicional cuando el filtro está activo. */
   pressedClassName?: string
   "aria-label"?: string
@@ -44,7 +47,7 @@ export function FilterToggle({
       aria-label={ariaLabel}
       aria-pressed={active}
       aria-busy={pending || undefined}
-      title={title ?? (active ? "Quitar este filtro" : "Filtrar por este valor")}
+      title={active ? (activeTitle ?? title ?? "Quitar este filtro") : (title ?? "Filtrar por este valor")}
       onClick={(event) => {
         // La fila entera también es clickeable: sin esto, el botón y la fila togglearían dos veces.
         event.stopPropagation()

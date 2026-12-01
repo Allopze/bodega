@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import * as React from "react"
 import { describe, it, expect, afterEach, vi } from "vitest"
 import { render, screen, cleanup, fireEvent } from "@testing-library/react"
 
@@ -11,7 +12,7 @@ vi.mock("next/navigation", () => ({
 
 import { DataTable } from "@/components/ui/data-table"
 import { ShellHeaderProvider } from "@/components/layout/header-context"
-import { TableRow, TableCell } from "@/components/ui/table"
+import { TableRow, TableCell, TableRoot, Table, TableBody } from "@/components/ui/table"
 
 const COLUMNS = [
   { key: "name", label: "Nombre", sortable: true },
@@ -305,5 +306,56 @@ describe("DataTable", () => {
     expect(style).toContain("display:none")
     expect(style).not.toContain("nth-child(1)")
     expect(style).not.toContain("nth-child(3)")
+  })
+
+  it("sin `scrollHint`, la tabla no cambia: la región es la raíz, sin envoltorio ni pista", () => {
+    const { container } = render(
+      withProvider(<DataTable caption="Usuarios de prueba" columns={COLUMNS} rows={ROWS} searchKeys={["name"]} renderRow={() => null} />),
+    )
+    const region = screen.getByRole("region")
+    expect(region.parentElement?.hasAttribute("data-scroll-hint-root")).toBe(false)
+    expect(container.querySelector("[data-scroll-hint-edge]")).toBeNull()
+    expect(document.head.querySelector('style[data-href="table-scroll-hint"]')).toBeNull()
+  })
+
+  it("con `scrollHint`, DataTable la pasa a TableRoot: pista en ambos bordes, oculta a lectores, y la región intacta", () => {
+    const { container } = render(
+      withProvider(
+        <DataTable caption="Usuarios de prueba" columns={COLUMNS} rows={ROWS} searchKeys={["name"]} renderRow={() => null} scrollHint stickyFirstColumn framed={false} />,
+      ),
+    )
+    const region = screen.getByRole("region")
+    const root = region.parentElement!
+    expect(root.hasAttribute("data-scroll-hint-root")).toBe(true)
+    // Sin marco, la pista no se recorta al radio del borde.
+    expect(root.hasAttribute("data-framed")).toBe(false)
+    // La región sigue siendo la que desplaza, con su nombre y la primera columna fija.
+    expect(region).toHaveAttribute("aria-label", "Tabla con desplazamiento horizontal")
+    expect(region).toHaveAttribute("data-sticky-col", "true")
+    expect(region.className).toContain("overflow-x-auto")
+    const edges = Array.from(container.querySelectorAll("[data-scroll-hint-edge]"))
+    expect(edges.map((edge) => edge.getAttribute("data-scroll-hint-edge"))).toEqual(["start", "end"])
+    for (const edge of edges) expect(edge).toHaveAttribute("aria-hidden", "true")
+  })
+
+  it("`TableRoot scrollHint` sin JS: una sola hoja de reglas por documento, con la línea de tiempo del desplazamiento", () => {
+    const ref = React.createRef<HTMLDivElement>()
+    render(
+      <>
+        <TableRoot ref={ref} scrollHint aria-label="Primera" className="mt-2"><Table><TableBody /></Table></TableRoot>
+        <TableRoot scrollHint aria-label="Segunda"><Table><TableBody /></Table></TableRoot>
+      </>,
+    )
+    // `ref` y `className` siguen yendo a la región desplazable, no al envoltorio.
+    expect(ref.current).toBe(screen.getByRole("region", { name: "Primera" }))
+    expect(ref.current?.className).toContain("mt-2")
+    expect(screen.getByRole("region", { name: "Segunda" }).parentElement).toHaveAttribute("data-framed", "")
+    const sheets = document.querySelectorAll('style[data-href="table-scroll-hint"]')
+    expect(sheets).toHaveLength(1)
+    const css = sheets[0]!.textContent ?? ""
+    expect(css).toContain("@supports (animation-timeline: scroll())")
+    expect(css).toContain("scroll-timeline: --table-scroll-x x")
+    // Colores del tema, no literales.
+    expect(css).toContain("var(--color-overlay)")
   })
 })

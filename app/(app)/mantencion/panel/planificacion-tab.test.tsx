@@ -61,7 +61,8 @@ describe("pestaña Planificación · sin período (PAN4-6)", () => {
   it("la pregunta de cada sección dice qué mide; la leyenda de la barra va al gráfico de faltantes (UI-PAN-14)", async () => {
     data.load.mockResolvedValue(planning([]))
     await renderTab()
-    expect(screen.getByText(/La última mantención de cada equipo/)).toBeTruthy()
+    // El detalle por equipo dice en una línea de dónde sale la fecha estimada (crítica P2, 2026-12-01).
+    expect(screen.getByText("La fecha estimada sale del uso diario de los últimos 30 días.")).toBeTruthy()
     expect(screen.getByText(/La línea es cuando toca; la marca, el 85 % del intervalo/)).toBeTruthy()
   })
 
@@ -275,19 +276,50 @@ describe("pestaña Planificación · detalle por equipo", () => {
     data.load.mockResolvedValue(planning([planningRow()]))
     await renderTab()
     const table = within(screen.getByRole("table", { name: /Detalle por equipo/ }))
-    for (const header of ["Equipo", "Última mantención", "Tocaba a los", "Se hizo a los", "¿A tiempo?", "Lectura actual", "Próxima a los", "Faltan", "Fecha estimada", "Estado"]) {
-      expect(table.getByRole("columnheader", { name: new RegExp(header.replace("?", "\\?")) })).toBeTruthy()
-    }
+    // Ocho columnas y «Estado» junto al equipo: «Tocaba a los» y «Se hizo a los» viven dentro de «¿A tiempo?» (crítica P2).
+    expect(table.getAllByRole("columnheader").map((th) => th.textContent?.trim())).toEqual(
+      ["Equipo", "Estado", "Última mantención", "¿A tiempo?", "Lectura actual (km)", "Próxima a los (km)", "Faltan (km)", "Fecha estimada"],
+    )
     const link = table.getByRole("link", { name: /KA-135/ })
     expect(link.getAttribute("href")).toContain("/mantencion/registros/historicos")
     expect(link.getAttribute("href")).toContain("equipo=v-1")
-    expect(table.getByRole("button", { name: "Filtrar el panel por KA-135" })).toBeTruthy()
+    // El embudo se explica solo: su `title` repite el nombre accesible.
+    expect(table.getByRole("button", { name: "Filtrar el panel por KA-135" }).getAttribute("title")).toBe("Filtrar el panel por KA-135")
     expect(table.getByText("Cada 10.000 km")).toBeTruthy()
     expect(table.getByText("≈ 240 km/día")).toBeTruthy()
     expect(table.getByText("≈ 16-12-2026")).toBeTruthy()
     expect(table.getByText("350 km tarde")).toBeTruthy()
     expect(table.getByText("Al día")).toBeTruthy()
     expect(screen.getByText("1 equipo")).toBeTruthy()
+    // Debajo del veredicto, cuándo tocaba y cuándo se hizo; la celda lo dice entero en su `title`.
+    const timing = table.getByText("350 km tarde").closest("td")!
+    expect(timing.textContent).toContain("Tocaba 10.000 · se hizo 10.350")
+    expect(timing.getAttribute("title")).toBe("Tocaba a los 10.000 km y se hizo a los 10.350 km")
+    // La nota de la sección dice en una línea de dónde sale la fecha, sin explicar la interfaz.
+    expect(screen.getByText("La fecha estimada sale del uso diario de los últimos 30 días.")).toBeTruthy()
+    expect(document.body.textContent).not.toContain("La patente abre su historial")
+  })
+
+  it("las palabras van en sans tenue y las cifras en mono (DESIGN.md)", async () => {
+    data.load.mockResolvedValue(planning([
+      planningRow({ vehicleId: "v-2", code: "KA-2", lastDate: null, current: null, delta: null, programmed: null, milestoneToConfirm: true, real: 9_000 }),
+    ]))
+    await renderTab()
+    const table = within(screen.getByRole("table", { name: /Detalle por equipo/ }))
+    for (const word of ["Sin mantención", "Sin lectura", "Por confirmar"]) {
+      const node = table.getByText(word)
+      expect(node.closest(".font-mono")).toBeNull()
+    }
+    expect(table.getByText("Cada 10.000 km").closest(".font-mono")).toBeNull()
+    expect(table.getByText("9.000").className).toContain("font-mono")
+  })
+
+  it("la tabla lleva la pista de desplazamiento horizontal y la primera columna fija", async () => {
+    data.load.mockResolvedValue(planning([planningRow()]))
+    await renderTab()
+    const region = screen.getByRole("table", { name: /Detalle por equipo/ }).closest("[role=region]")!
+    expect(region.getAttribute("data-sticky-col")).toBe("true")
+    expect(region.parentElement?.hasAttribute("data-scroll-hint-root")).toBe(true)
   })
 
   it("un equipo sin estimación muestra «—» con la razón y conserva las marcas de ajuste y declarada", async () => {

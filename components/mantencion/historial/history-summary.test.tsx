@@ -75,6 +75,15 @@ describe("Resumen del historial de mantenciones", () => {
     expect(within(region).getAllByText("7 sin dato")).toHaveLength(2)
   })
 
+  it("el resumen cuelga de un h2 (oculto) para que el esquema no salte del h1 a los h3 de los gráficos", () => {
+    render(<HistorySummary summary={summary()} params={params} scopeNote={NOTE} includesOrders />)
+    const heading = screen.getByRole("heading", { level: 2, name: "Resumen del historial" })
+    expect(heading.className).toContain("sr-only")
+    expect(screen.getByRole("region", { name: "Resumen del historial" }).getAttribute("aria-labelledby")).toBe(heading.id)
+    // Los títulos de los gráficos siguen siendo h3, ahora bajo ese h2.
+    expect(screen.getAllByRole("heading", { level: 3 }).length).toBeGreaterThan(0)
+  })
+
   it("con filtros activos los gráficos del período van plegados, para dejar la lista a la vista (UI-HIS-10)", () => {
     const { container } = render(<HistorySummary summary={summary()} params={params} scopeNote={NOTE} includesOrders chartsOpen={false} />)
     expect(container.querySelector("details")!.hasAttribute("open")).toBe(false)

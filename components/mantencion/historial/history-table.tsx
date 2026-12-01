@@ -76,30 +76,46 @@ interface RowProps {
   canOpenFicha: boolean
 }
 
+/**
+ * Celdas de la tabla de escritorio: `px-3` en vez de `px-4`. Con siete columnas, ese margen es lo que deja a «Trabajo» sus
+ * 28rem a 1440 px sin empujar «Ver el trabajo» fuera de la vista (crítica P2, 2026-12-01).
+ */
+const CELL = "px-3 align-top"
+/** Cabecera que puede partir en dos líneas («Días en / taller») en vez de ensanchar su columna. */
+const WRAP_HEAD = "px-3 whitespace-normal"
+
 function DesktopRow({ row, params, canOpenFicha }: RowProps) {
   const detailHref = withHistoryList(row.detail.href, params)
+  const reading = historyReadingText(row.detail)
+  const responsible = responsibleText(row)
   return (
     <TableRow>
-      <TableCell className="whitespace-nowrap align-top">
-        <span className="block">{formatDate(row.date)}</span>
-        <span className="block text-xs text-[var(--color-text-muted)]">{HISTORY_SOURCE_LABELS[row.source]}</span>
+      {/* Cuándo y con qué lectura: la lectura del día va bajo la fecha (era una columna aparte). */}
+      <TableCell className={CELL}>
+        <span className="block whitespace-nowrap tabular-nums">{formatDate(row.date)}</span>
+        <span className="block whitespace-nowrap text-xs text-[var(--color-text-muted)]">{HISTORY_SOURCE_LABELS[row.source]}</span>
+        {reading && (
+          <span className="block whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-text-muted)]">
+            <span className="sr-only">Lectura: </span>{reading}
+          </span>
+        )}
       </TableCell>
-      <TableCell className="align-top">
+      <TableCell className={CELL}>
         <EquipmentName row={row} href={canOpenFicha && row.vehicleId ? vehicleFichaHref(row.vehicleId, "mantencion") : null} />
         <span className="block text-xs text-[var(--color-text-muted)]">{row.worksiteName ?? "Sin faena"}</span>
         <ReviewNotes row={row} />
       </TableCell>
-      <TableCell className="align-top"><ActionTypeBadge type={row.actionType} /></TableCell>
-      <TableCell className="max-w-sm align-top">
+      <TableCell className={CELL}><ActionTypeBadge type={row.actionType} /></TableCell>
+      {/* Qué se hizo y quién: «Hecho por» va bajo el trabajo (era una columna aparte). */}
+      <TableCell className={CELL}>
         <HistoryPreviewButton row={row} visibleText={row.detail.description || "No informado"} detailHref={detailHref}>
           <span className="line-clamp-2">{row.detail.description || "No informado"}</span>
         </HistoryPreviewButton>
+        {responsible !== DASH && <span className="mt-0.5 block text-xs text-[var(--color-text-muted)]">Hecho por: {responsible}</span>}
       </TableCell>
-      <TableCellNum className="align-top">{historyReadingText(row.detail) ?? DASH}</TableCellNum>
-      <TableCell className="whitespace-nowrap align-top">{workshopText(row)}</TableCell>
-      <TableCellNum className="align-top">{row.laborHours === null ? DASH : formatHours(row.laborHours)}</TableCellNum>
-      <TableCell className="align-top">{responsibleText(row)}</TableCell>
-      <TableCell className="whitespace-nowrap text-right align-top">
+      <TableCell className={CELL}>{workshopText(row)}</TableCell>
+      <TableCellNum className={CELL}>{row.laborHours === null ? DASH : formatHours(row.laborHours)}</TableCellNum>
+      <TableCell className={`${CELL} whitespace-nowrap text-right`}>
         <Link
           href={detailHref}
           className="text-sm font-semibold text-[var(--color-primary-ink)] hover:underline"
@@ -119,7 +135,8 @@ function MobileCard({ row, params, canOpenFicha }: RowProps) {
       <ResponsiveDataListCard
         // La lista es el contenido de la página: sus tarjetas cuelgan del h1.
         headingLevel={2}
-        title={<EquipmentName row={row} href={canOpenFicha && row.vehicleId ? vehicleFichaHref(row.vehicleId, "mantencion") : null} />}
+        // El código que abre la ficha es un objetivo táctil de 44 px: la tarjeta sólo se ve en el teléfono.
+        title={<span className="[&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center"><EquipmentName row={row} href={canOpenFicha && row.vehicleId ? vehicleFichaHref(row.vehicleId, "mantencion") : null} /></span>}
         description={`${row.worksiteName ?? "Sin faena"} · ${formatDate(row.date)} · ${HISTORY_SOURCE_LABELS[row.source]}`}
         status={<ActionTypeBadge type={row.actionType} />}
         actions={(
@@ -170,27 +187,27 @@ export function HistoryTable({ rows, params, canOpenFicha = false }: { rows: rea
       </ul>
 
       <div className="hidden md:block">
-        <TableRoot aria-label="Trabajos de mantención">
+        {/* Siete columnas y «Trabajo» con al menos 28rem: a 1440 px entra completa. Más angosta, se desplaza de lado y la pista
+            del borde lo dice (`scrollHint`). */}
+        <TableRoot aria-label="Trabajos de mantención" scrollHint>
           <Table>
             <TableHeader>
               <TableRow>
-                <SortHead label="Fecha" sort="fecha" params={params} sortable={sortable} />
-                <SortHead label="Equipo" sort="equipo" params={params} sortable={sortable} />
-                <SortHead label="Tipo" sort="tipo" params={params} sortable={sortable} />
-                <TableHead>Trabajo</TableHead>
-                <TableHead className="text-right">Lectura</TableHead>
+                <SortHead label="Fecha" sort="fecha" params={params} sortable={sortable} className="px-3" />
+                <SortHead label="Equipo" sort="equipo" params={params} sortable={sortable} className="px-3" />
+                <SortHead label="Tipo" sort="tipo" params={params} sortable={sortable} className="px-3" />
+                <TableHead className="min-w-[28rem] px-3">Trabajo</TableHead>
                 {/* El rótulo de la tesela es «en el período»; esta columna es la estadía completa de cada trabajo (sin acotar). */}
-                <SortHead label="Días en taller" sort="dias" params={params} sortable={sortable} describedBy={DAYS_NOTE_ID} />
-                <SortHead label="Horas hombre" sort="horas" params={params} sortable={sortable} align="end" className="text-right" />
-                <TableHead>Hecho por</TableHead>
-                <TableHead><span className="sr-only">Ficha</span></TableHead>
+                <SortHead label="Días en taller" sort="dias" params={params} sortable={sortable} describedBy={DAYS_NOTE_ID} className={`${WRAP_HEAD} min-w-24`} />
+                <SortHead label="Horas hombre" sort="horas" params={params} sortable={sortable} align="end" className={`${WRAP_HEAD} text-right`} />
+                <TableHead className="px-3"><span className="sr-only">Ficha</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {groups.flatMap((group) => [
                 ...(params.group ? [(
                   <TableRow key={`g-${group.key}`} className="bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-2)]">
-                    <TableCell colSpan={9} className="py-2 text-sm font-semibold">
+                    <TableCell colSpan={7} className="px-3 py-2 text-sm font-semibold">
                       {params.group === "equipo" && group.key !== NO_EQUIPMENT_KEY
                         ? <Link href={historyHref(params, { vehicleId: group.key, group: null })} replace scroll={false} className="hover:underline">{group.label}</Link>
                         : group.label}

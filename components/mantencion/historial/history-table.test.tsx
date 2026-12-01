@@ -9,7 +9,8 @@ import { HistoryTable } from "./history-table"
 const TODAY = "2026-11-25"
 const HISTORY_PATH = "/mantencion/registros/historicos"
 const CARDS_LABEL = "Trabajos de mantención como tarjetas"
-const TABLE_HEADERS = ["Fecha", "Equipo", "Tipo", "Trabajo", "Lectura", "Días en taller", "Horas hombre", "Hecho por", "Ficha"]
+/** Siete columnas (crítica P2, 2026-12-01): la lectura va bajo la fecha y «Hecho por», bajo el trabajo. */
+const TABLE_HEADERS = ["Fecha", "Equipo", "Tipo", "Trabajo", "Días en taller", "Horas hombre", "Ficha"]
 
 type Overrides = Partial<Omit<MaintenanceHistoryRow, "detail">> & { detail?: Partial<MaintenanceHistoryRow["detail"]> }
 
@@ -123,7 +124,11 @@ describe("HistoryTable: una fila de escritorio y una tarjeta móvil por trabajo"
     expect(within(tr).getByText("40.312 km")).toBeDefined()
     expect(within(tr).getByText("3 días")).toBeDefined()
     expect(within(tr).getByText("3,5 h")).toBeDefined()
-    expect(within(tr).getByText("Externo · Taller de prueba")).toBeDefined()
+    expect(within(tr).getByText("Hecho por: Externo · Taller de prueba")).toBeDefined()
+    // La lectura va en la celda de la fecha, y «Hecho por», en la del trabajo.
+    const cells = Array.from(tr.querySelectorAll("td"))
+    expect(cells[0]!.textContent).toContain("40.312 km")
+    expect(cells[3]!.textContent).toContain("Hecho por: Externo · Taller de prueba")
   })
 
   it("un trabajo sin faena lo dice con «Sin faena» en la fila", () => {
@@ -137,8 +142,9 @@ describe("HistoryTable: una fila de escritorio y una tarjeta móvil por trabajo"
     expect(cells[3]!.textContent).toBe("No informado")
     expect(cells[4]!.textContent).toBe("—")
     expect(cells[5]!.textContent).toBe("—")
-    expect(cells[6]!.textContent).toBe("—")
-    expect(cells[7]!.textContent).toBe("—")
+    // Sin lectura ni responsable, la fecha y el trabajo no agregan una línea vacía ni un «—» suelto.
+    expect(cells[0]!.textContent).not.toContain("Lectura")
+    expect(cells[3]!.textContent).not.toContain("Hecho por")
   })
 
   it("un trabajo que sigue en taller lo dice en la columna de días", () => {
@@ -150,13 +156,15 @@ describe("HistoryTable: una fila de escritorio y una tarjeta móvil por trabajo"
     expect(within(rowOf(table, "Sin días")).getByText("En taller")).toBeDefined()
   })
 
-  it("la lectura sin unidad lo dice, y las columnas de lectura y horas van alineadas a la derecha", () => {
+  it("la lectura sin unidad lo dice bajo la fecha, en mono, y las horas van alineadas a la derecha", () => {
     const { table } = renderTable([row({ detail: { description: "Lectura pelada", reading: "5.400", readingWithoutUnit: true } })])
     const cells = Array.from(rowOf(table, "Lectura pelada").querySelectorAll("td"))
-    expect(cells[4]!.textContent).toBe("5.400 · sin unidad")
-    expect(cells[4]!.className).toContain("text-right")
-    expect(cells[6]!.className).toContain("text-right")
-    expect(cells[4]!.className).toContain("tabular-nums")
+    const reading = within(cells[0]!).getByText("5.400 · sin unidad")
+    expect(reading.className).toContain("font-mono")
+    expect(reading.className).toContain("tabular-nums")
+    // El rótulo va oculto: el lector de pantalla oye «Lectura: 5.400 · sin unidad».
+    expect(reading.textContent).toBe("Lectura: 5.400 · sin unidad")
+    expect(cells[5]!.className).toContain("text-right")
   })
 
   it("con código y patente, el equipo se nombra como `VehicleIdentity`: código primero, «Tipo · patente» debajo", () => {
@@ -253,12 +261,17 @@ describe("HistoryTable: cabeceras ordenables", () => {
     expect(screen.getAllByText("Días en taller: la estadía completa, aunque pase del período.")).toHaveLength(1)
   })
 
-  it("Trabajo, lectura y «Hecho por» no se ordenan: su cabecera no es un enlace", () => {
+  it("Trabajo no se ordena: su cabecera no es un enlace", () => {
     const { table } = renderTable([row()])
-    for (const name of ["Trabajo", "Lectura", "Hecho por"]) {
-      expect(within(table).getByRole("columnheader", { name })).not.toHaveAttribute("aria-sort")
-      expect(within(table).getByRole("columnheader", { name }).querySelector("a")).toBeNull()
-    }
+    expect(within(table).getByRole("columnheader", { name: "Trabajo" })).not.toHaveAttribute("aria-sort")
+    expect(within(table).getByRole("columnheader", { name: "Trabajo" }).querySelector("a")).toBeNull()
+  })
+
+  it("«Trabajo» tiene al menos 28rem y la región avisa cuando la tabla sigue de lado (crítica P2)", () => {
+    const { table } = renderTable([row()])
+    expect(within(table).getByRole("columnheader", { name: "Trabajo" }).className).toContain("min-w-[28rem]")
+    const region = screen.getByRole("region", { name: "Trabajos de mantención" })
+    expect(region.parentElement?.hasAttribute("data-scroll-hint-root")).toBe(true)
   })
 
   it("la columna activa dice su sentido en aria-sort y su enlace invierte el orden", () => {
