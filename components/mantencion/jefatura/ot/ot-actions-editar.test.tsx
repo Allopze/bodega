@@ -68,7 +68,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     expect((sheet.getByRole("textbox", { name: /Solicitante/ }) as HTMLInputElement).value).toBe("Ana Pérez")
     expect((sheet.getByRole("textbox", { name: /^Reparación/ }) as HTMLTextAreaElement).value).toBe("Pierde aceite por el cárter")
     expect((sheet.getByRole("textbox", { name: "Observaciones" }) as HTMLTextAreaElement).value).toBe("Equipo crítico")
-    expect((sheet.getByRole("checkbox", { name: "Reparación" }) as HTMLInputElement).checked).toBe(true)
+    expect(sheet.getByRole("button", { name: "Reparación" }).getAttribute("aria-pressed")).toBe("true")
     expect((sheet.getByRole("checkbox", { name: "Mecánica" }) as HTMLInputElement).checked).toBe(true)
     expect((sheet.getByRole("textbox", { name: "Trabajos anexos (reparación), línea 1" }) as HTMLInputElement).value).toBe("Cambiar pastillas de freno")
     expect(sheet.getByRole("button", { name: /Fecha de la orden/ }).textContent).toContain("30-10-2026")
@@ -102,11 +102,11 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     openMenu()
     fireEvent.click(screen.getByRole("menuitem", { name: "Editar orden" }))
     const sheet = within(await screen.findByRole("dialog"))
-    // Marca Mantención, escribe un ítem, la desmarca: la lista queda oculta.
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Mantención" }))
+    // Pide las dos, escribe un ítem de mantención y vuelve a sólo reparación: la lista queda oculta.
+    fireEvent.click(sheet.getByRole("button", { name: "Las dos" }))
     fireEvent.click(sheet.getAllByRole("button", { name: "Agregar línea" })[1]!)
     fireEvent.change(sheet.getByRole("textbox", { name: "Mantenciones solicitadas o asignadas en taller, línea 1" }), { target: { value: "Cambio de aceite" } })
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Mantención" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Reparación" }))
     expect(sheet.queryByText("Mantenciones solicitadas o asignadas en taller")).toBeNull()
     fireEvent.click(sheet.getByRole("button", { name: "Guardar cambios" }))
     await waitFor(() => expect(actions.editWorkOrderAction).toHaveBeenCalled())
@@ -124,13 +124,13 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     return within(await screen.findByRole("dialog"))
   }
 
-  it("editar: elegir el tipo de acción NO cambia Reparación ni Mantención, y guardar conserva la descripción y los ítems", async () => {
+  it("editar: elegir el tipo de acción NO cambia lo que se pide, y guardar conserva la descripción y los ítems", async () => {
     const sheet = await openEdit()
     fireEvent.click(sheet.getByRole("combobox", { name: /Tipo de acción/ }))
     fireEvent.click(await screen.findByRole("option", { name: "Preventiva" }))
     expect(sheet.getByRole("combobox", { name: /Tipo de acción/ }).textContent).toContain("Preventiva")
-    expect((sheet.getByRole("checkbox", { name: "Reparación" }) as HTMLInputElement).checked).toBe(true)
-    expect((sheet.getByRole("checkbox", { name: "Mantención" }) as HTMLInputElement).checked).toBe(false)
+    expect(sheet.getByRole("button", { name: "Reparación" }).getAttribute("aria-pressed")).toBe("true")
+    expect(sheet.getByRole("button", { name: "Mantención" }).getAttribute("aria-pressed")).toBe("false")
     expect((sheet.getByRole("textbox", { name: /^Reparación/ }) as HTMLTextAreaElement).value).toBe("Pierde aceite por el cárter")
     // Nada que perder: ningún aviso.
     expect(sheet.queryByText(/Al guardar se borra/)).toBeNull()
@@ -142,36 +142,50 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     })
   })
 
-  it("editar: el texto de ayuda del tipo de acción ya no promete marcar casillas", async () => {
+  it("editar: una OT sin tipo guardado no lo recibe en silencio; la ayuda dice cuál sería por lo que se pide", async () => {
     const sheet = await openEdit()
-    expect(sheet.getByText("Elegirlo no cambia lo marcado en «Tipo de trabajo».")).toBeTruthy()
+    expect(sheet.getByText("Por lo que se pide sería correctiva.")).toBeTruthy()
     expect(sheet.queryByText(/Al elegirla se marca Reparación/)).toBeNull()
+    fireEvent.change(sheet.getByRole("textbox", { name: "Observaciones" }), { target: { value: "Urgente" } })
+    fireEvent.click(sheet.getByRole("button", { name: "Guardar cambios" }))
+    await waitFor(() => expect(actions.editWorkOrderAction).toHaveBeenCalled())
+    expect(actions.editWorkOrderAction.mock.calls[0]![0]).toMatchObject({ actionType: null })
   })
 
-  it("editar: desmarcar a mano un tipo con contenido avisa qué se borra al guardar, sin diálogo, y recuperarlo quita el aviso", async () => {
+  it("editar: cambiar lo que se pide en una OT sin tipo lo deduce (mantención = preventiva)", async () => {
+    const sheet = await openEdit()
+    fireEvent.click(sheet.getByRole("button", { name: "Mantención" }))
+    fireEvent.click(sheet.getAllByRole("button", { name: "Agregar línea" })[0]!)
+    fireEvent.change(sheet.getByRole("textbox", { name: "Mantenciones solicitadas o asignadas en taller, línea 1" }), { target: { value: "Cambio de aceite" } })
+    fireEvent.click(sheet.getByRole("button", { name: "Guardar cambios" }))
+    await waitFor(() => expect(actions.editWorkOrderAction).toHaveBeenCalled())
+    expect(actions.editWorkOrderAction.mock.calls[0]![0]).toMatchObject({ repair: false, maintenance: true, actionType: "preventiva", maintenanceItems: ["Cambio de aceite"] })
+  })
+
+  it("editar: dejar de pedir algo con contenido avisa qué se borra al guardar, sin diálogo, y recuperarlo quita el aviso", async () => {
     const sheet = await openEdit()
     expect(sheet.getByRole("status").textContent).toBe("")
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Reparación" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Mantención" }))
     expect(sheet.getByRole("status").textContent).toBe("Al guardar se borran la descripción y 1 trabajo anexo.")
     // Un solo diálogo en pantalla: el aviso no abre otro.
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Reparación" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Reparación" }))
     expect(sheet.getByRole("status").textContent).toBe("")
     expect((sheet.getByRole("textbox", { name: /^Reparación/ }) as HTMLTextAreaElement).value).toBe("Pierde aceite por el cárter")
     // Sin descripción, el aviso habla sólo de los trabajos; en plural concuerda.
     fireEvent.change(sheet.getByRole("textbox", { name: /^Reparación/ }), { target: { value: "  " } })
     fireEvent.click(sheet.getAllByRole("button", { name: "Agregar línea" })[0]!)
     fireEvent.change(sheet.getByRole("textbox", { name: "Trabajos anexos (reparación), línea 2" }), { target: { value: "Rectificar discos" } })
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Reparación" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Mantención" }))
     expect(sheet.getByRole("status").textContent).toBe("Al guardar se borran 2 trabajos anexos.")
   })
 
-  it("editar: Mantención desmarcada con líneas dice cuántas se borran", async () => {
+  it("editar: dejar de pedir Mantención con líneas dice cuántas se borran", async () => {
     const sheet = await openEdit()
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Mantención" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Las dos" }))
     fireEvent.click(sheet.getAllByRole("button", { name: "Agregar línea" })[1]!)
     fireEvent.change(sheet.getByRole("textbox", { name: "Mantenciones solicitadas o asignadas en taller, línea 1" }), { target: { value: "Cambio de aceite" } })
-    fireEvent.click(sheet.getByRole("checkbox", { name: "Mantención" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Reparación" }))
     expect(sheet.getByRole("status").textContent).toBe("Al guardar se borra 1 mantención solicitada.")
   })
 

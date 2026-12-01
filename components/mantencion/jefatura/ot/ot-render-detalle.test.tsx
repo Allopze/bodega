@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { otDetail, otRow } from "./__tests__/ot-fixtures"
 import {
   OtHeaderSection, OtItemsSection, OtProgressSection, OtRejectionNotice, OtRepairSection, OtTransferredNotice,
-  OtVoidedNotice, nextStepText,
+  OtVoidedNotice, nextStepText, requestShownAbove,
 } from "./ot-sections"
 import { OtTable } from "./ot-table"
 
@@ -41,10 +41,14 @@ describe("OT de un equipo trasladado", () => {
 })
 
 describe("clasificación Trinorma en el detalle", () => {
-  it("sin tipo declarado ni casillas claras dice «Sin clasificar» (como el Panel y el Historial); las casillas lo derivan", () => {
+  it("sin tipo declarado ni casillas claras dice «Sin clasificar» (como el Panel y el Historial); los datos vacíos no se dibujan", () => {
     const { rerender } = render(<OtHeaderSection detail={otDetail()} />)
     expect(screen.getByText("Tipo de acción").nextElementSibling?.textContent).toBe("Sin clasificar")
-    expect(screen.getByText("Horas hombre").nextElementSibling?.textContent).toBe("—")
+    // Crítica 2026-12-01 (P2): un «—» no informa; sin horas ni especialidades ni faena de ejecución, no hay fila.
+    expect(screen.queryByText("Horas hombre")).toBeNull()
+    expect(screen.queryByText("Especialidades")).toBeNull()
+    expect(screen.queryByText("Faena de ejecución")).toBeNull()
+    expect(screen.queryByText("—")).toBeNull()
     rerender(<OtHeaderSection detail={otDetail({
       actionType: "preventiva", effectiveActionType: "preventiva", specialties: ["mecanica", "hidraulica"], laborHours: 6.5,
       executionWorksiteId: "ws-2", executionWorksiteName: "Santa Fe", status: "trabajo_terminado", daysStopped: 3,
@@ -58,9 +62,9 @@ describe("clasificación Trinorma en el detalle", () => {
 
   it("«Días en taller» de una OT en taller dice que sigue; una cerrada el mismo día dice «Mismo día», no «Desde hoy» (UI-OT-7, UI-FIC-4)", () => {
     const { rerender } = render(<OtHeaderSection detail={otDetail({ daysInWorkshop: 0 })} />)
-    expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("Desde hoy (sigue en taller)")
+    expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("Desde hoy · sigue en taller")
     rerender(<OtHeaderSection detail={otDetail({ daysInWorkshop: 3 })} />)
-    expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("3 días (sigue en taller)")
+    expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("3 días · sigue en taller")
     rerender(<OtHeaderSection detail={otDetail({ status: "cerrada", daysInWorkshop: 0, daysStopped: 0 })} />)
     expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("Mismo día")
     rerender(<OtHeaderSection detail={otDetail({ status: "trabajo_terminado", daysInWorkshop: 0, daysStopped: 1 })} />)
@@ -74,11 +78,14 @@ describe("clasificación Trinorma en el detalle", () => {
 })
 
 describe("secciones del detalle, en el orden del talonario", () => {
-  it("cabecera: REPARACIÓN / MANTENCIÓN marcadas, fecha, solicitante y mecánico; folio, equipo y faena ya van en el título", () => {
-    render(<OtHeaderSection detail={otDetail({ repair: true, maintenance: false })} />)
-    const group = screen.getByRole("group", { name: "Tipo de trabajo" })
-    expect(group.textContent).toContain("Reparación: marcada")
-    expect(group.textContent).toContain("Mantención: sin marcar")
+  it("cabecera: qué pide en texto, fecha, solicitante y mecánico; folio, equipo y faena ya van en el título", () => {
+    const { rerender } = render(<OtHeaderSection detail={otDetail({ repair: true, maintenance: false })} />)
+    // Las casillas de papel parecían controles: ahora es un dato de texto (crítica 2026-12-01, P2).
+    expect(screen.queryByRole("group", { name: "Tipo de trabajo" })).toBeNull()
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.getByText("Pide").nextElementSibling?.textContent).toBe("Reparación")
+    rerender(<OtHeaderSection detail={otDetail({ repair: true, maintenance: true })} />)
+    expect(screen.getByText("Pide").nextElementSibling?.textContent).toBe("Reparación y mantención")
     expect(screen.getByText("Fecha de la orden")).toBeTruthy()
     expect(screen.queryByText("Fecha OT")).toBeNull()
     expect(screen.getByText("30-10-2026")).toBeTruthy()
@@ -89,6 +96,36 @@ describe("secciones del detalle, en el orden del talonario", () => {
     expect(screen.queryByText("OT-BIO-0001")).toBeNull()
     expect(screen.queryByText("KA-135 · RBYD-98")).toBeNull()
     expect(screen.queryByText("Faena")).toBeNull()
+  })
+
+  it("el tipo de acción deducido de lo que se pide se lee sin jerga: «Correctiva», no «(según la casilla Reparación)»", () => {
+    render(<OtHeaderSection detail={otDetail({ repair: true, maintenance: false, actionType: null, effectiveActionType: "correctiva" })} />)
+    expect(screen.getByText("Tipo de acción").nextElementSibling?.textContent).toBe("Correctiva")
+    expect(screen.queryByText(/según la casilla/)).toBeNull()
+  })
+
+  it("sin mecánico no hay fila «Mecánico»: «Avance» ya dice que falta asignarlo", () => {
+    render(<OtHeaderSection detail={otDetail({ status: "solicitada", assignedToName: null, assignedAt: null })} />)
+    expect(screen.queryByText("Mecánico")).toBeNull()
+    expect(screen.queryByText("Sin asignar")).toBeNull()
+  })
+
+  it("en el teléfono «Datos de la orden» se pliega y abre plegada si lo pedido ya está arriba; sin nada arriba, abierta", () => {
+    expect(requestShownAbove(otDetail())).toBe(true)
+    expect(requestShownAbove(otDetail({ repairDescription: null, items: [], observations: null }))).toBe(false)
+    expect(requestShownAbove(otDetail({ repair: false, maintenance: true, items: [], observations: null }))).toBe(false)
+    render(<OtHeaderSection detail={otDetail()} />)
+    const toggle = screen.getByRole("button", { name: "Ver datos de la orden" })
+    expect(toggle.getAttribute("aria-expanded")).toBe("false")
+    // Plegada sólo bajo md: en escritorio el CSS la muestra igual.
+    const content = document.getElementById(toggle.getAttribute("aria-controls")!)!
+    expect(content.className).toBe("hidden md:block")
+    fireEvent.click(toggle)
+    expect(screen.getByRole("button", { name: "Ocultar datos de la orden" }).getAttribute("aria-expanded")).toBe("true")
+    expect(content.className).toBe("")
+    cleanup()
+    render(<OtHeaderSection detail={otDetail({ repairDescription: null, items: [], observations: null })} />)
+    expect(screen.getByRole("button", { name: "Ocultar datos de la orden" }).getAttribute("aria-expanded")).toBe("true")
   })
 
   it("la descripción de la reparación sólo aparece si se marcó REPARACIÓN", () => {

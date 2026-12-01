@@ -54,9 +54,18 @@ export function actionTypeFromText(text: string | null | undefined): ActionTypeO
  */
 export function workOrderActionType(order: { actionType: string | null; repair: boolean; maintenance: boolean }): ActionTypeOrUnknown {
   if (isActionType(order.actionType)) return order.actionType
-  if (order.repair && !order.maintenance) return "correctiva"
-  if (order.maintenance && !order.repair) return "preventiva"
-  return "sin_clasificar"
+  return actionTypeForChecks(order) ?? "sin_clasificar"
+}
+
+/**
+ * El tipo de acción que dicen sin ambigüedad las casillas del papel: sólo «Reparación» = correctiva, sólo
+ * «Mantención» = preventiva; las dos o ninguna = `null` (no se adivina). Es la regla con que la OT sin tipo
+ * declarado se clasifica (`workOrderActionType`) y con que «Nueva orden» propone el tipo a partir de lo que se pide.
+ */
+export function actionTypeForChecks(checks: { repair: boolean; maintenance: boolean }): ActionType | null {
+  if (checks.repair && !checks.maintenance) return "correctiva"
+  if (checks.maintenance && !checks.repair) return "preventiva"
+  return null
 }
 
 /**

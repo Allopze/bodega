@@ -178,10 +178,12 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <OtProgressSection detail={detail} />
-          <OtHeaderSection detail={detail} equipmentHref={equipmentHref} />
+          {/* Lo pedido —qué falla y qué se encargó— va justo bajo «Avance»; los datos de la orden, después (crítica 2026-12-01, P2). */}
           <OtRepairSection detail={detail} />
           <OtItemsSection detail={detail} kind="anexo" />
           <OtItemsSection detail={detail} kind="mantencion" />
+          <OtObservationsSection detail={detail} />
+          <OtHeaderSection detail={detail} equipmentHref={equipmentHref} />
           <OtPartsRequestsSection
             detail={detail}
             canOpenRequests={canOpenRequests}
@@ -193,7 +195,6 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             canManageNotes={canManageNotes}
           />
           <OtWorkPerformedSection detail={detail} />
-          <OtObservationsSection detail={detail} />
         </div>
         <OtAside detail={detail} canOpenNotes={canOpenNotes} />
       </div>

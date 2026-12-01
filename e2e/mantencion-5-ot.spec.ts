@@ -201,8 +201,8 @@ test.describe("Orden de trabajo (OT)", () => {
     // La OT queda asignada al mecánico de su faena; con dos en Biodiversa, se elige entre ellos.
     await selectRadixById(page, "ot-mecanico", NOMBRE_MECANICO_BIO)
 
-    // REPARACIÓN viene marcada; se agrega MANTENCIÓN y una línea en cada lista.
-    await hoja.getByRole("checkbox", { name: "Mantención", exact: true }).check()
+    // «¿Qué se pide?» parte en Reparación; se piden las dos y una línea en cada lista.
+    await hoja.getByRole("group", { name: "Qué se pide" }).getByRole("button", { name: "Las dos", exact: true }).click()
     await hoja.locator("#ot-reparacion-desc").fill(DESCRIPCION)
     await hoja.getByRole("button", { name: "Agregar línea" }).first().click()
     await hoja.getByRole("textbox", { name: /Trabajos anexos \(reparación\), línea 1/ }).fill(ITEM_ANEXO)

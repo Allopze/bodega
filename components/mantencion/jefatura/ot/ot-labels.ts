@@ -103,18 +103,6 @@ export function actionTypeText(type: ActionTypeOrUnknown): string {
 }
 
 /**
- * El tipo de acción de la ficha y del impreso (UI-OT-11). Si la OT lo declaró, dice el tipo; si no, el que se deduce
- * de la casilla marcada se rotula como deducido («Correctiva (según la casilla Reparación)»), para que no parezca
- * declarado. Sin casillas claras, «Sin clasificar».
- */
-export function actionTypeDetailText(detail: { actionType: string | null; effectiveActionType: ActionTypeOrUnknown }): string {
-  if (isActionType(detail.actionType)) return actionTypeText(detail.effectiveActionType)
-  if (detail.effectiveActionType === "sin_clasificar") return actionTypeText("sin_clasificar")
-  const casilla = detail.effectiveActionType === "correctiva" ? "Reparación" : "Mantención"
-  return `${actionTypeText(detail.effectiveActionType)} (según la casilla ${casilla})`
-}
-
-/**
  * El tipo de la OT en UNA columna de la lista (crítica 2026-12-01, P1): lo que pide la OT («Reparación», «Mantención» o
  * las dos) y, sólo si se declaró un tipo de acción que la casilla no dice ya, ese tipo («Reparación · Predictiva»).
  * Lo que se deduce de la casilla no se repite: «Correctiva (por Reparación)» decía dos veces lo mismo.

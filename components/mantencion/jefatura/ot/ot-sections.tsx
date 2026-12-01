@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
-import { CheckCircle, Circle, CheckSquare, Square } from "@phosphor-icons/react/dist/ssr"
+import { CheckCircle, Circle } from "@phosphor-icons/react/dist/ssr"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { DetailItem } from "@/components/ui/detail-item"
@@ -15,24 +15,15 @@ import type { WorkOrderPartsOverview } from "@/lib/services/mantencion/parts/typ
 import { OtConsumptions, OtPartsOverview } from "../notas-pedido/ot-parts-overview"
 import { SectionCard } from "../shared/section-card"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
-import { OT_STAGE_LABELS, OT_STATE_META, actionTypeDetailText, daysInWorkshopDetailText, laborHoursText, nextStepText, otEventLabel, specialtiesText } from "./ot-labels"
+import {
+  OT_STAGE_LABELS, OT_STATE_META, actionTypeText, daysInWorkshopDetailText, laborHoursText, nextStepText, otEventLabel, specialtiesText, workOrderTypeText,
+} from "./ot-labels"
+import { PhoneFoldCard } from "./ot-phone-fold-card"
 import { sortEventsNewestFirst } from "./ot-format"
 import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
 import { EstimateCell } from "./ot-table"
 
 const GRID = "grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3"
-
-/** Casilla de papel: marcada o no, con el texto que la lee un lector de pantalla. */
-function PaperCheck({ checked, label }: { checked: boolean; label: string }) {
-  const Icon = checked ? CheckSquare : Square
-  return (
-    <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-text)]">
-      <Icon size={18} weight={checked ? "fill" : "regular"} aria-hidden className={checked ? "text-[var(--color-primary-ink)]" : "text-[var(--color-text-subtle)]"} />
-      {label}
-      <span className="sr-only">{checked ? ": marcada" : ": sin marcar"}</span>
-    </span>
-  )
-}
 
 /** Un paso del taller que aún no ocurre: se dice en texto, no con un hueco. */
 function Pending({ children }: { children: ReactNode }) {
@@ -141,39 +132,63 @@ export function OtProgressSection({ detail }: { detail: WorkOrderDetail }) {
 }
 
 /**
- * «Datos de la orden»: tipo, fecha, solicitante, mecánico y quién la creó. El folio y la faena ya están en el título de
- * la página. El equipo va como identidad (código primero, como en la lista) y enlaza a su ficha si quien mira puede
- * verla (`equipmentHref`, lo decide la página con `VEHICLE_FICHA_AREA_PERMISSIONS`; UI-TRV-2).
+ * ¿La ficha ya muestra arriba lo pedido? La descripción de la reparación, una línea de trabajo (anexo o mantención)
+ * o las observaciones. Con eso a la vista, «Datos de la orden» abre plegada en el teléfono.
+ */
+export function requestShownAbove(detail: Pick<WorkOrderDetail, "repair" | "repairDescription" | "items" | "observations">): boolean {
+  return (detail.repair && !!detail.repairDescription?.trim()) || detail.items.length > 0 || !!detail.observations?.trim()
+}
+
+/**
+ * «Datos de la orden»: qué pide, su clasificación, fecha, solicitante, equipo, mecánico y quién la creó. Va DESPUÉS de
+ * lo pedido (crítica 2026-12-01, P2): quien abre una OT quiere saber primero qué falla. Sólo dibuja los datos que
+ * tienen valor: un «—» no informa (sin especialidades, sin horas, sin mecánico —«Avance» ya dice que falta
+ * asignarlo—, sin días en taller). Lo que pide se lee en texto («Reparación y mantención»), no con casillas de papel
+ * que parecían controles, y el tipo de acción sin la nota «(según la casilla…)». En el teléfono se pliega y abre
+ * plegada si lo pedido ya está arriba (`requestShownAbove`); en escritorio queda abierta.
+ *
+ * El folio y la faena van en el título de la página. El equipo va como identidad (código primero, como en la lista) y
+ * enlaza a su ficha si quien mira puede verla (`equipmentHref`, lo decide la página con
+ * `VEHICLE_FICHA_AREA_PERMISSIONS`; UI-TRV-2).
  */
 export function OtHeaderSection({ detail, equipmentHref = null }: { detail: WorkOrderDetail; equipmentHref?: string | null }) {
+  const days = daysInWorkshopDetailText(detail)
   return (
-    <SectionCard title="Datos de la orden">
-      <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2" role="group" aria-label="Tipo de trabajo">
-        <PaperCheck checked={detail.repair} label="Reparación" />
-        <PaperCheck checked={detail.maintenance} label="Mantención" />
-      </div>
+    <PhoneFoldCard title="Datos de la orden" startFolded={requestShownAbove(detail)}>
       <dl className={GRID}>
+        <DetailItem layout="stacked" label="Pide" value={workOrderTypeText(detail)} />
+        <DetailItem layout="stacked" label="Tipo de acción" value={actionTypeText(detail.effectiveActionType)} />
+        {detail.specialties.length > 0 && <DetailItem layout="stacked" label="Especialidades" value={specialtiesText(detail.specialties)} />}
         <DetailItem layout="stacked" label="Fecha de la orden" value={formatDate(detail.requestDate)} mono />
         <DetailItem layout="stacked" label="Solicitante" value={detail.requesterName} />
+        <DetailItem layout="stacked" label="Creada por" value={detail.requestedByName} />
         <DetailItem
           layout="stacked"
           label="Equipo"
           value={<VehicleIdentity code={detail.equipmentCode} plate={detail.equipmentPlate} type={detail.equipmentType} href={equipmentHref} />}
         />
-        <DetailItem
-          layout="stacked"
-          label="Mecánico"
-          value={detail.assignedToName ? `${detail.assignedToName}${detail.assignedAt ? ` · desde ${formatDateTime(detail.assignedAt)}` : ""}` : "Sin asignar"}
-        />
-        <DetailItem layout="stacked" label="Creada por" value={detail.requestedByName} />
-        <DetailItem layout="stacked" label="Tipo de acción" value={actionTypeDetailText(detail)} />
-        <DetailItem layout="stacked" label="Especialidades" value={specialtiesText(detail.specialties)} />
+        {detail.assignedToName && (
+          <DetailItem
+            layout="stacked"
+            label="Mecánico"
+            value={`${detail.assignedToName}${detail.assignedAt ? ` · desde ${formatDateTime(detail.assignedAt)}` : ""}`}
+          />
+        )}
         <DetailItem layout="stacked" label="Faena de imputación" value={detail.worksiteName} />
         {detail.executionWorksiteName && <DetailItem layout="stacked" label="Faena de ejecución" value={detail.executionWorksiteName} />}
-        <DetailItem layout="stacked" label="Horas hombre" value={laborHoursText(detail.laborHours)} mono />
-        <DetailItem layout="stacked" label="Días en taller" value={daysInWorkshopDetailText(detail)} mono />
+        {detail.laborHours != null && <DetailItem layout="stacked" label="Horas hombre" value={laborHoursText(detail.laborHours)} mono />}
+        {days !== "—" && (
+          <DetailItem
+            layout="stacked"
+            label="Días en taller"
+            // La cifra va en mono y la aclaración en sans tenue: «(sigue en taller)» es prosa, no dato (DESIGN.md).
+            value={days.endsWith(" (sigue en taller)")
+              ? <><span className="font-mono tabular-nums">{days.slice(0, -" (sigue en taller)".length)}</span> <span className="text-[var(--color-text-subtle)]">· sigue en taller</span></>
+              : <span className="font-mono tabular-nums">{days}</span>}
+          />
+        )}
       </dl>
-    </SectionCard>
+    </PhoneFoldCard>
   )
 }
 

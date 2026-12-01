@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { actionTypeFromText, specialtiesFromText, workOrderActionType } from "../action-type"
+import { actionTypeForChecks, actionTypeFromText, specialtiesFromText, workOrderActionType } from "../action-type"
 
 describe("actionTypeFromText", () => {
   it.each([
@@ -25,6 +25,18 @@ describe("workOrderActionType", () => {
     expect(workOrderActionType({ actionType: null, repair: true, maintenance: false })).toBe("correctiva")
     expect(workOrderActionType({ actionType: null, repair: false, maintenance: true })).toBe("preventiva")
     expect(workOrderActionType({ actionType: null, repair: true, maintenance: true })).toBe("sin_clasificar")
+  })
+})
+
+describe("actionTypeForChecks", () => {
+  it("lo que se pide dice el tipo sólo si es una cosa: reparación = correctiva, mantención = preventiva", () => {
+    expect(actionTypeForChecks({ repair: true, maintenance: false })).toBe("correctiva")
+    expect(actionTypeForChecks({ repair: false, maintenance: true })).toBe("preventiva")
+  })
+
+  it("las dos o ninguna no se adivinan", () => {
+    expect(actionTypeForChecks({ repair: true, maintenance: true })).toBeNull()
+    expect(actionTypeForChecks({ repair: false, maintenance: false })).toBeNull()
   })
 })
 

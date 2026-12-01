@@ -1,13 +1,17 @@
 "use client"
 
 import * as React from "react"
+import { CaretRight } from "@phosphor-icons/react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Textarea } from "@/components/ui/textarea"
-import { ACTION_TYPES, ACTION_TYPE_LABELS, SPECIALTIES, SPECIALTY_LABELS, type ActionType, type Specialty } from "@/lib/mantencion/action-type"
+import {
+  ACTION_TYPES, ACTION_TYPE_LABELS, SPECIALTIES, SPECIALTY_LABELS, actionTypeForChecks, type ActionType, type Specialty,
+} from "@/lib/mantencion/action-type"
 import { OtItemListEditor } from "./ot-item-list-editor"
 
 /**
@@ -32,12 +36,37 @@ export interface FormValues {
   executionWorksiteId: string
 }
 
+/** Lo que pide la OT, en la única pregunta de clasificación que queda a la vista (crítica 2026-12-01, P2). */
+export type RequestKind = "reparacion" | "mantencion" | "ambas"
+
+const REQUEST_KINDS: Array<{ value: RequestKind; label: string }> = [
+  { value: "reparacion", label: "Reparación" },
+  { value: "mantencion", label: "Mantención" },
+  { value: "ambas", label: "Las dos" },
+]
+
+/** «Reparación», «Mantención» o «Las dos» según las casillas del talonario; `null` sin ninguna marcada. */
+export function requestKindOf(checks: { repair: boolean; maintenance: boolean }): RequestKind | null {
+  if (checks.repair && checks.maintenance) return "ambas"
+  if (checks.repair) return "reparacion"
+  if (checks.maintenance) return "mantencion"
+  return null
+}
+
+function checksForKind(kind: RequestKind): { repair: boolean; maintenance: boolean } {
+  return { repair: kind !== "mantencion", maintenance: kind !== "reparacion" }
+}
+
 /**
- * Al elegir el tipo de acción se prellenan las casillas del papel de forma coherente: correctiva es
- * reparación; preventiva y predictiva son mantención. Siguen editables (una OT puede ser las dos).
+ * Cambia lo que se pide y, con eso, las casillas del talonario. El tipo de acción lo sigue con la regla de siempre
+ * (`actionTypeForChecks`: reparación = correctiva, mantención = preventiva, las dos = sin deducir) mientras nadie
+ * haya elegido otro a mano: uno elegido en «Más opciones» (p. ej. predictiva) no se pisa. Un tipo vacío, o igual al
+ * que dicen las casillas, cuenta como «sigue a lo que se pide».
  */
-export function checksForActionType(type: ActionType): { repair: boolean; maintenance: boolean } {
-  return type === "correctiva" ? { repair: true, maintenance: false } : { repair: false, maintenance: true }
+export function withRequestKind<T extends Pick<FormValues, "repair" | "maintenance" | "actionType">>(current: T, kind: RequestKind): T {
+  const checks = checksForKind(kind)
+  const follows = current.actionType === "" || current.actionType === actionTypeForChecks(current)
+  return { ...current, ...checks, ...(follows ? { actionType: actionTypeForChecks(checks) ?? "" } : {}) }
 }
 
 /** Líneas sin texto fuera: la lista guarda también las que se están escribiendo. */
@@ -144,14 +173,18 @@ export interface OtRequestFieldsProps {
   /** Faenas elegibles como «Faena de ejecución» (sin la del equipo). Sin ellas, el campo no se ofrece. */
   executionOptions: Array<{ value: string; label: string }>
   /**
-   * «Editar orden»: elegir el tipo de acción NO toca Reparación ni Mantención (hacerlo borraba, al guardar, la
-   * descripción y los trabajos anexos de una OT ya pedida: OT4-6) y desmarcar un tipo con contenido avisa qué se
-   * pierde. En el alta, el tipo sigue prellenando las casillas.
+   * «Editar orden»: cambiar lo que se pide con contenido ya escrito avisa qué se pierde al guardar (OT4-6), sin
+   * diálogo. En el alta no hay nada guardado que perder.
    */
   editing?: boolean
 }
 
-/** De «Tipo de acción» a «Observaciones», en el orden del talonario. */
+/**
+ * De «¿Qué se pide?» a «Observaciones», en el orden del talonario, y «Más opciones» al final. Una sola pregunta de
+ * clasificación queda a la vista: el tipo de acción se deduce de ella (`withRequestKind`) y se corrige, junto con las
+ * especialidades y la faena de ejecución, en «Más opciones», que se abre sola si hay que elegir el tipo o si uno de sus
+ * campos trae un error.
+ */
 export function OtRequestFields({ values, setValues, fieldError, actionTypeRequired, executionOptions, editing = false }: OtRequestFieldsProps) {
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => setValues((current) => ({ ...current, [key]: value }))
   const toggleSpecialty = (specialty: Specialty, checked: boolean) => setValues((current) => ({
@@ -161,56 +194,25 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
 
   const notices = editing ? discardNotices(values) : { repair: null, maintenance: null }
   const discardText = [notices.repair, notices.maintenance].filter((text): text is string => text !== null)
+  const kind = requestKindOf(values)
+  const kindError = fieldError("repair", "maintenance")
 
   return (
     <>
-      <Field
-        label="Tipo de acción"
-        htmlFor="ot-tipo-accion"
-        required={actionTypeRequired}
-        error={fieldError("actionType")}
-        helper={editing
-          ? "Elegirlo no cambia lo marcado en «Tipo de trabajo»."
-          : "Al elegirla se marca Reparación (correctiva) o Mantención (preventiva y predictiva); puedes ajustarlas."}
-      >
-        <OptionSelect
-          id="ot-tipo-accion"
-          emptyLabel={actionTypeRequired ? undefined : "Sin clasificar"}
-          placeholder="Elige el tipo de acción"
-          options={ACTION_TYPES.map((type) => ({ value: type, label: ACTION_TYPE_LABELS[type] }))}
-          value={values.actionType}
-          onValueChange={(value) => setValues((current) => {
-            const type = (ACTION_TYPES as readonly string[]).includes(value) ? (value as ActionType) : ""
-            if (!type) return { ...current, actionType: "" }
-            return editing ? { ...current, actionType: type } : { ...current, actionType: type, ...checksForActionType(type) }
-          })}
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 text-sm font-medium text-[var(--color-text)]">¿Qué se pide? <span aria-hidden className="text-[var(--color-danger)]">*</span></legend>
+        <SegmentedControl
+          variant="segmented"
+          ariaLabel="Qué se pide"
+          items={REQUEST_KINDS.map((option) => ({
+            key: option.value,
+            label: option.label,
+            active: kind === option.value,
+            onClick: () => setValues((current) => withRequestKind(current, option.value)),
+          }))}
         />
-      </Field>
-
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1.5 text-sm font-medium text-[var(--color-text)]">Especialidades</legend>
-        <div className="flex flex-wrap gap-x-6 gap-y-2">
-          {SPECIALTIES.map((specialty) => (
-            <Checkbox
-              key={specialty}
-              id={`ot-esp-${specialty}`}
-              label={SPECIALTY_LABELS[specialty]}
-              checked={values.specialties.includes(specialty)}
-              onChange={(event) => toggleSpecialty(specialty, event.target.checked)}
-            />
-          ))}
-        </div>
-        {fieldError("specialties") && <p role="alert" className="text-xs text-[var(--color-danger)]">{fieldError("specialties")}</p>}
-      </fieldset>
-
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1.5 text-sm font-medium text-[var(--color-text)]">Tipo de trabajo <span aria-hidden className="text-[var(--color-danger)]">*</span></legend>
-        <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <Checkbox id="ot-reparacion" label="Reparación" checked={values.repair} onChange={(event) => set("repair", event.target.checked)} />
-          <Checkbox id="ot-mantencion" label="Mantención" checked={values.maintenance} onChange={(event) => set("maintenance", event.target.checked)} />
-        </div>
-        {fieldError("repair", "maintenance") && <p role="alert" className="text-xs text-[var(--color-danger)]">{fieldError("repair", "maintenance")}</p>}
-        {/* Región viva siempre presente: el aviso aparece al desmarcar y un lector de pantalla lo anuncia. */}
+        {kindError && <p role="alert" className="text-xs text-[var(--color-danger)]">{kindError}</p>}
+        {/* Región viva siempre presente: el aviso aparece al cambiar lo que se pide y un lector de pantalla lo anuncia. */}
         <div role="status" className="flex flex-col gap-1 empty:hidden">
           {discardText.map((text) => <p key={text} className="text-xs text-[var(--color-warning-ink)]">{text}</p>)}
         </div>
@@ -262,21 +264,112 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
         />
       )}
 
-      {executionOptions.length > 0 && (
-        <Field label="Faena de ejecución (opcional)" htmlFor="ot-faena-ejecucion" error={fieldError("executionWorksiteId")} helper="Sólo si el trabajo se hará en el taller de otra faena. Si lo dejas vacío, se hace en la del equipo.">
-          <OptionSelect
-            id="ot-faena-ejecucion"
-            emptyLabel="La misma del equipo"
-            options={executionOptions}
-            value={values.executionWorksiteId}
-            onValueChange={(value) => set("executionWorksiteId", value)}
-          />
-        </Field>
-      )}
-
       <Field label="Observaciones" htmlFor="ot-observaciones" error={fieldError("observations")}>
         <Textarea id="ot-observaciones" value={values.observations} maxLength={2000} rows={2} onChange={(event) => set("observations", event.target.value)} />
       </Field>
+
+      <MoreOptions
+        values={values}
+        setValues={setValues}
+        fieldError={fieldError}
+        actionTypeRequired={actionTypeRequired}
+        executionOptions={executionOptions}
+        toggleSpecialty={toggleSpecialty}
+      />
     </>
+  )
+}
+
+/** Ayuda del tipo de acción: de dónde sale el que está elegido, sin explicar casillas que ya no se ven. */
+function actionTypeHelper(values: Pick<FormValues, "repair" | "maintenance" | "actionType">, required: boolean): string {
+  const derived = actionTypeForChecks(values)
+  if (derived === null) return required ? "Con reparación y mantención no se deduce: elígelo." : "Con reparación y mantención no se deduce: elígelo si lo sabes."
+  if (values.actionType === derived) return "Sale de lo que se pide. Cámbialo sólo si no corresponde."
+  return `Por lo que se pide sería ${ACTION_TYPE_LABELS[derived].toLowerCase()}.`
+}
+
+/**
+ * «Más opciones»: tipo de acción, especialidades y faena de ejecución, plegados. El rótulo dice lo vigente sin abrirlo
+ * («Tipo de acción: Correctiva · Mecánica»), igual que «Más opciones · Origen» de las inspecciones. Se abre solo
+ * cuando hay algo que decidir aquí: el tipo es obligatorio y no se dedujo, o el servidor devolvió un error de uno de
+ * estos campos (un error dentro de un pliegue cerrado no se vería).
+ */
+function MoreOptions({
+  values, setValues, fieldError, actionTypeRequired = false, executionOptions, toggleSpecialty,
+}: Pick<OtRequestFieldsProps, "values" | "setValues" | "fieldError" | "actionTypeRequired" | "executionOptions"> & {
+  toggleSpecialty: (specialty: Specialty, checked: boolean) => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const insideError = fieldError("actionType") ?? fieldError("specialties") ?? fieldError("executionWorksiteId")
+  const mustOpen = (actionTypeRequired && values.actionType === "") || !!insideError
+
+  const executionName = executionOptions.find((option) => option.value === values.executionWorksiteId)?.label
+  const summary = [
+    `Tipo de acción: ${values.actionType ? ACTION_TYPE_LABELS[values.actionType] : "Sin clasificar"}`,
+    values.specialties.length ? values.specialties.map((specialty) => SPECIALTY_LABELS[specialty]).join(", ") : null,
+    executionName ? `Se ejecuta en ${executionName}` : null,
+  ].filter(Boolean).join(" · ")
+
+  return (
+    <details
+      open={open || mustOpen}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="group rounded-[var(--radius-lg)] border border-[var(--color-border)]"
+    >
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] sm:min-h-9 [&::-webkit-details-marker]:hidden">
+        <CaretRight size={14} aria-hidden className="shrink-0 group-open:rotate-90" />
+        <span>Más opciones <span className="font-normal">· {summary}</span></span>
+      </summary>
+      <div className="flex flex-col gap-4 border-t border-[var(--color-border)] px-3 py-3">
+        <Field
+          label="Tipo de acción"
+          htmlFor="ot-tipo-accion"
+          required={actionTypeRequired}
+          error={fieldError("actionType")}
+          helper={actionTypeHelper(values, actionTypeRequired)}
+        >
+          <OptionSelect
+            id="ot-tipo-accion"
+            emptyLabel={actionTypeRequired ? undefined : "Sin clasificar"}
+            placeholder="Elige el tipo de acción"
+            options={ACTION_TYPES.map((type) => ({ value: type, label: ACTION_TYPE_LABELS[type] }))}
+            value={values.actionType}
+            // Elegirlo no toca lo que se pide: hacerlo borraba, al guardar, la descripción y los anexos de una OT ya pedida (OT4-6).
+            onValueChange={(value) => setValues((current) => ({
+              ...current,
+              actionType: (ACTION_TYPES as readonly string[]).includes(value) ? (value as ActionType) : "",
+            }))}
+          />
+        </Field>
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1.5 text-sm font-medium text-[var(--color-text)]">Especialidades</legend>
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            {SPECIALTIES.map((specialty) => (
+              <Checkbox
+                key={specialty}
+                id={`ot-esp-${specialty}`}
+                label={SPECIALTY_LABELS[specialty]}
+                checked={values.specialties.includes(specialty)}
+                onChange={(event) => toggleSpecialty(specialty, event.target.checked)}
+              />
+            ))}
+          </div>
+          {fieldError("specialties") && <p role="alert" className="text-xs text-[var(--color-danger)]">{fieldError("specialties")}</p>}
+        </fieldset>
+
+        {executionOptions.length > 0 && (
+          <Field label="Faena de ejecución (opcional)" htmlFor="ot-faena-ejecucion" error={fieldError("executionWorksiteId")} helper="Sólo si el trabajo se hará en el taller de otra faena. Si lo dejas vacío, se hace en la del equipo.">
+            <OptionSelect
+              id="ot-faena-ejecucion"
+              emptyLabel="La misma del equipo"
+              options={executionOptions}
+              value={values.executionWorksiteId}
+              onValueChange={(value) => setValues((current) => ({ ...current, executionWorksiteId: value }))}
+            />
+          </Field>
+        )}
+      </div>
+    </details>
   )
 }
