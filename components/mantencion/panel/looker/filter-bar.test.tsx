@@ -98,14 +98,15 @@ describe("LookerFilterBar · período (PAN4-6)", () => {
     nav.search = "pestana=planificacion&desde=2026-01-01&hasta=2026-10-31&faena=ws-1&x_equipo=v-1"
     bar("planificacion")
     fireEvent.click(screen.getByRole("button", { name: "Borrar filtros" }))
-    expect(nav.replace).toHaveBeenCalledWith("/mantencion/panel?pestana=planificacion&desde=2026-01-01&hasta=2026-10-31", { scroll: false })
+    // La unidad queda escrita aunque sea kilómetros: sin ella Planificación abriría en la que tiene vencidas.
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/panel?pestana=planificacion&unidad=km&desde=2026-01-01&hasta=2026-10-31", { scroll: false })
   })
 
-  it("en Planificación sin período en la URL, «Borrar filtros» deja sólo la pestaña", () => {
-    nav.search = "pestana=planificacion&faena=ws-1"
-    bar("planificacion")
+  it("en Planificación sin período en la URL, «Borrar filtros» deja sólo la pestaña y la unidad", () => {
+    nav.search = "pestana=planificacion&unidad=h&faena=ws-1"
+    bar("planificacion", "h")
     fireEvent.click(screen.getByRole("button", { name: "Borrar filtros" }))
-    expect(nav.replace).toHaveBeenCalledWith("/mantencion/panel?pestana=planificacion", { scroll: false })
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/panel?pestana=planificacion&unidad=h", { scroll: false })
   })
 
   it("en las otras pestañas «Borrar filtros» sigue llevando el período a su valor por defecto", () => {
@@ -229,6 +230,36 @@ describe("LookerFilterBar · unidad de control", () => {
     expect(km.getAttribute("aria-current")).toBe("page")
     expect(hours.getAttribute("aria-current")).toBeNull()
     expect(hours.getAttribute("href")).toBe("/mantencion/panel?pestana=preventivo&faena=ws-1&unidad=h")
+  })
+
+  // R1 (crítica 2026-12-01, tercera tanda): el segmento dice cuántos equipos hay y cuántos vencidos, para no abrir a ciegas.
+  describe("con los equipos de cada unidad (Planificación)", () => {
+    const COUNTS = { km: { total: 14, overdue: 0 }, h: { total: 114, overdue: 7 } }
+
+    it("rotula cada segmento con sus equipos y, si los hay, sus vencidas, y mantiene el enlace y la unidad vigente", () => {
+      nav.search = "pestana=planificacion&unidad=h&faena=ws-1"
+      render(<LookerFilterBar filters={filters("planificacion", "h")} options={OPTIONS} cross={{}} chips={CHIPS} unitCounts={COUNTS} />)
+      const group = screen.getByRole("group", { name: "Unidad de control" })
+      expect(group.textContent).toBe("Kilómetros · 14Horas · 114 · 7 vencidas")
+      const km = screen.getByRole("link", { name: "Kilómetros · 14" })
+      expect(screen.getByRole("link", { name: "Horas · 114 · 7 vencidas" }).getAttribute("aria-current")).toBe("page")
+      // En Planificación, kilómetros va escrito: sin `unidad` la pestaña elegiría horas, que es donde están las vencidas.
+      expect(km.getAttribute("href")).toBe("/mantencion/panel?pestana=planificacion&unidad=km&faena=ws-1")
+    })
+
+    it("una sola vencida va en singular y sin vencidas no dice «0 vencidas»", () => {
+      nav.search = "pestana=planificacion&unidad=km"
+      render(<LookerFilterBar filters={filters("planificacion")} options={OPTIONS} cross={{}} chips={CHIPS} unitCounts={{ km: { total: 8, overdue: 1 }, h: { total: 0, overdue: 0 } }} />)
+      expect(screen.getByRole("group", { name: "Unidad de control" }).textContent).toBe("Kilómetros · 8 · 1 vencidaHoras · 0")
+    })
+
+    it("sin las cifras (otra pestaña, o la consulta falló) los segmentos llevan sólo su nombre", () => {
+      nav.search = "pestana=correctivo"
+      const { rerender } = render(<LookerFilterBar filters={filters("correctivo")} options={OPTIONS} cross={{}} chips={CHIPS} />)
+      expect(screen.getByRole("group", { name: "Unidad de control" }).textContent).toBe("KilómetrosHoras")
+      rerender(<LookerFilterBar filters={filters("planificacion")} options={OPTIONS} cross={{}} chips={CHIPS} unitCounts={null} />)
+      expect(screen.getByRole("group", { name: "Unidad de control" }).textContent).toBe("KilómetrosHoras")
+    })
   })
 
   it("los controles propios de la pestaña van en la barra (los atajos de Planificación)", () => {

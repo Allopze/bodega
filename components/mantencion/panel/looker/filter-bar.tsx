@@ -12,6 +12,7 @@ import { UNIT_OPTIONS } from "@/lib/mantencion/format"
 import { frequencyLabel } from "@/lib/services/mantencion/looker/filters"
 import { clearFiltersHref, removeChipHref, unitHref } from "@/lib/services/mantencion/looker/filter-hrefs"
 import { barControlValues, frequencyInBar, worksiteLabel, type PanelFilterChip } from "@/lib/services/mantencion/looker/filter-chips"
+import { unitSegmentLabel, type PlanningUnitCounts } from "@/lib/services/mantencion/looker/planning-unit"
 import type { LookerFilters, LookerOptions, ResolvedCrossFilters } from "@/lib/services/mantencion/looker/types"
 import { cn } from "@/lib/utils"
 import { MultiSelectPopover, type MultiOption } from "./multi-select-popover"
@@ -71,6 +72,7 @@ export function LookerFilterBar({
   children,
   overflow,
   worksiteAllLabel = "Todas",
+  unitCounts,
 }: {
   filters: LookerFilters
   options: LookerOptions
@@ -82,6 +84,11 @@ export function LookerFilterBar({
   overflow?: React.ReactNode
   /** Rótulo de la faena cuando no hay ninguna elegida. «Hoy» lo da según el alcance («Todas tus faenas»). */
   worksiteAllLabel?: string
+  /**
+   * Planificación: los equipos y las vencidas de cada unidad, en el propio segmento («Horas · 114 · 7 vencidas»). Sin él,
+   * o si la consulta falló, el segmento lleva sólo el nombre.
+   */
+  unitCounts?: PlanningUnitCounts | null
 }) {
   const { navigate } = useLookerNavigation()
   const pathname = usePathname()
@@ -158,7 +165,7 @@ export function LookerFilterBar({
             ariaLabel="Unidad de control"
             items={UNIT_OPTIONS.map(({ value: unit, label }) => ({
               key: unit,
-              label,
+              label: unitSegmentLabel(label, unitCounts?.[unit]),
               active: filters.unit === unit,
               href: unitHref(pathname, new URLSearchParams(Array.from(searchParams.entries())), unit),
             }))}

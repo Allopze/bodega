@@ -70,6 +70,14 @@ describe("PautasSection", () => {
     expect(region.textContent).not.toMatch(/sin_pauta|sin_lecturas/)
   })
 
+  // R3 (tercera tanda): dos medidas de días con nombres parecidos. Cada rótulo dice qué cuenta y de dónde sale.
+  it("«Días fuera de servicio, por equipo» dice que cuenta días-equipo según el estado de cada equipo", () => {
+    render(<PautasSection {...common} {...base} showRanking />)
+    const region = screen.getByRole("region", { name: "Pautas y disponibilidad" })
+    expect(within(region).getByText("Días fuera de servicio, por equipo")).toBeTruthy()
+    expect(region.textContent).toContain("Días-equipo en mantención o fuera de servicio, según el estado de cada equipo")
+  })
+
   it("PAN-6: con faena, «Equipos con la pauta al día» lleva a los al día de esa faena", () => {
     render(<PautasSection {...common} {...base} worksiteId="ws-1" showRanking />)
     expect(screen.getByRole("link", { name: /Equipos con la pauta al día/ }).getAttribute("href")).toBe("/mantencion/equipos?faena=ws-1&estado=al_dia")

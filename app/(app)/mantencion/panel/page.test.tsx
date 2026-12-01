@@ -31,6 +31,10 @@ const work = vi.hoisted(() => ({
   findings: vi.fn(async (..._args: unknown[]) => ({ days: 7, total: 0, withWork: 0, withoutWork: 0, inWindow: 0, unlinked: 0, byEquipment: [] })),
 }))
 const reporteEquipos = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ hasRuns: true })))
+// Los equipos y vencidas de cada unidad que lee Planificación: por defecto, 14 por km sin vencidas y 114 por horas con 7.
+const planningCounts = vi.hoisted(() => ({
+  load: vi.fn(async (..._args: unknown[]) => ({ km: { total: 14, overdue: 0 }, h: { total: 114, overdue: 7 } })),
+}))
 const loaders = vi.hoisted(() => ({
   series: vi.fn(async (..._args: unknown[]) => [{ key: "2026-10", created: 1, closed: 0, backlog: 1 }]),
   records: vi.fn(async (..._args: unknown[]) => ({ points: [{ key: "2026-10", preventive: scope.records, corrective: 0, partial: false }], preventive: scope.records, preventivePrevious: 0 })),
@@ -91,6 +95,7 @@ vi.mock("@/lib/services/mantencion/looker/resolve", () => ({
     equipment: [{ id: "v-1", code: "KA-1", plate: "AAAA-01", label: "KA-1 · AAAA-01", worksiteId: "ws-1", worksiteName: "Biodiversa" }],
     frequencies: [],
   }),
+  loadPlanningUnitCounts: planningCounts.load,
   loadLookerContext: async (_viewer: unknown, raw: Record<string, string>) => ({
     filters: {
       tab: raw.pestana, unit: raw.unidad === "h" ? "h" : "km", from: "2026-11-01", to: "2026-11-10", requestedFrom: "2026-11-01", requestedTo: "2026-11-10", invalidPeriod: false,
@@ -116,6 +121,7 @@ afterEach(() => {
   Object.assign(scope, { equipment: 3, records: 5, inWorkshop: 1 })
   unassigned.mockClear()
   partsNotes.mockClear()
+  planningCounts.load.mockReset().mockResolvedValue({ km: { total: 14, overdue: 0 }, h: { total: 114, overdue: 7 } })
   // Un «una vez» que una prueba no consume (p. ej. sin permiso no se llama al cargador) no puede colarse en la siguiente.
   reporteEquipos.mockReset().mockResolvedValue({ hasRuns: true })
   work.load.mockReset().mockResolvedValue({ rows: [], includesOrders: true })
@@ -146,7 +152,7 @@ describe("/mantencion/panel · menú de pestañas", () => {
 
   it("la miga nombra la pestaña y la pregunta va bajo las pestañas (no en la descripción de la cabecera)", async () => {
     for (const [pestana, label] of [["planificacion", "Planificación"], ["correctivo", "Correctivo"], ["preventivo", "Preventivo"]] as const) {
-      const header = findElement(await page({ pestana }), PageHeader)!
+      const header = findElement(await page({ pestana, unidad: "km" }), PageHeader)!
       const items = (header.props.breadcrumb as { props: { items: Array<{ label: string }> } }).props.items
       expect(items.at(-1)!.label).toBe(label)
       expect(header.props.description).toBeUndefined()
@@ -166,24 +172,24 @@ describe("/mantencion/panel · menú de pestañas", () => {
 
   // UI-PAN-10: los atajos quedan a la vista y la fecha de referencia con el rango van en «Más filtros de planificación».
   it("el filtro por fechas de Planificación se reparte: atajos a la vista y fecha de referencia con el rango en la hoja; sólo en Planificación", async () => {
-    const planning = findElement(await page({ pestana: "planificacion" }), LookerFilterBar)!
+    const planning = findElement(await page({ pestana: "planificacion", unidad: "km" }), LookerFilterBar)!
     expect(findElement(planning.props.children as ReactNode, PlanningDateFilter)!.props).toMatchObject({ part: "shortcuts" })
     expect(findElement(planning.props.overflow as ReactNode, PlanningDateFilter)!.props).toMatchObject({ part: "range" })
-    const correctivo = findElement(await page({ pestana: "correctivo" }), LookerFilterBar)!
+    const correctivo = findElement(await page({ pestana: "correctivo", unidad: "km" }), LookerFilterBar)!
     expect(findElement(correctivo.props.children as ReactNode, PlanningDateFilter)).toBeNull()
     expect(correctivo.props.overflow).toBeUndefined()
   })
 
   it("un rango malo en Planificación se avisa, y sin rango malo no hay aviso", async () => {
-    expect(findElement(await page({ pestana: "planificacion", fecha_hasta: "malo" }), Callout)).not.toBeNull()
-    expect(findElement(await page({ pestana: "planificacion" }), Callout)).toBeNull()
+    expect(findElement(await page({ pestana: "planificacion", unidad: "km", fecha_hasta: "malo" }), Callout)).not.toBeNull()
+    expect(findElement(await page({ pestana: "planificacion", unidad: "km" }), Callout)).toBeNull()
   })
 
   // UI-PAN-13: la barra y el contenido comparten un proveedor, y el contenido va en una región que se atenúa al recalcular.
   it("las tres pestañas Looker ponen la barra y el contenido bajo el mismo proveedor de carga (UI-PAN-13)", async () => {
     const cases = [["planificacion", PlanificacionTab], ["correctivo", CorrectivoTab], ["preventivo", PreventivoTab]] as const
     for (const [pestana, component] of cases) {
-      const provider = findElement(await page({ pestana }), LookerNavigationProvider)!
+      const provider = findElement(await page({ pestana, unidad: "km" }), LookerNavigationProvider)!
       expect(findElement(provider.props.children as ReactNode, LookerFilterBar), pestana).not.toBeNull()
       const region = findElement(provider.props.children as ReactNode, LookerRegion)!
       expect(findElement(region.props.children as ReactNode, component), pestana).not.toBeNull()
@@ -211,12 +217,70 @@ describe("/mantencion/panel · menú de pestañas", () => {
   })
 })
 
+// R1 (crítica 2026-12-01, tercera tanda): Planificación abría siempre en kilómetros: 14 equipos y «Vencidas 0», mientras los 114 por
+// horas (7 vencidas) quedaban detrás de un segmento sin cifras. Sin `unidad` abre en la que tiene vencidas y deja la URL escrita.
+describe("/mantencion/panel · Planificación sin `unidad`", () => {
+  it("redirige a la misma URL con la unidad que tiene vencidas, y conserva el resto de los parámetros", async () => {
+    await expect(page({ pestana: "planificacion" })).rejects.toThrow("redirect:/mantencion/panel?pestana=planificacion&unidad=h")
+    await expect(page({ pestana: "planificacion", faena: "ws-1", estado: "vencida", fecha_hasta: "2026-12-27" }))
+      .rejects.toThrow("redirect:/mantencion/panel?pestana=planificacion&faena=ws-1&estado=vencida&fecha_hasta=2026-12-27&unidad=h")
+  })
+
+  it("si km es la unidad con vencidas, o las dos empatan, abre en kilómetros y lo deja escrito", async () => {
+    planningCounts.load.mockResolvedValue({ km: { total: 10, overdue: 3 }, h: { total: 90, overdue: 0 } })
+    await expect(page({ pestana: "planificacion" })).rejects.toThrow("redirect:/mantencion/panel?pestana=planificacion&unidad=km")
+    planningCounts.load.mockResolvedValue({ km: { total: 0, overdue: 0 }, h: { total: 0, overdue: 0 } })
+    await expect(page({ pestana: "planificacion" })).rejects.toThrow("redirect:/mantencion/panel?pestana=planificacion&unidad=km")
+  })
+
+  it("un valor inválido de `unidad` también deja que la pestaña elija, y lo reemplaza", async () => {
+    await expect(page({ pestana: "planificacion", unidad: "horas" })).rejects.toThrow("redirect:/mantencion/panel?pestana=planificacion&unidad=h")
+  })
+
+  it("respeta la unidad explícita, aunque la otra tenga las vencidas: no redirige y la barra recibe las cifras de las dos", async () => {
+    for (const unidad of ["km", "h"]) {
+      const tree = await page({ pestana: "planificacion", unidad })
+      const bar = findElement(tree, LookerFilterBar)!
+      expect(bar.props.filters).toMatchObject({ tab: "planificacion", unit: unidad })
+      expect(bar.props.unitCounts).toEqual({ km: { total: 14, overdue: 0 }, h: { total: 114, overdue: 7 } })
+    }
+  })
+
+  it("las cifras de los segmentos se cuentan con la faena de la URL (varias, como las deja la barra), nada más", async () => {
+    await page({ pestana: "planificacion", unidad: "h", faena: "ws-1,ws-2", equipo: "v-1", frecuencia: "900" })
+    expect(planningCounts.load).toHaveBeenCalledTimes(1)
+    expect(planningCounts.load).toHaveBeenCalledWith(expect.anything(), ["ws-1", "ws-2"], expect.any(String))
+  })
+
+  it("si las cifras no se pueden leer la pestaña sigue, sin cifras en los segmentos y, sin `unidad`, en kilómetros como antes", async () => {
+    planningCounts.load.mockRejectedValue(new Error("db caída"))
+    const tree = await page({ pestana: "planificacion" })
+    expect(findElement(tree, LookerFilterBar)!.props).toMatchObject({ unitCounts: null, filters: { unit: "km" } })
+    expect(findElement(tree, PlanificacionTab)).not.toBeNull()
+  })
+
+  it("Correctivo y Preventivo no cambian: sin `unidad` abren en kilómetros, sin redirigir y sin pedir las cifras", async () => {
+    for (const pestana of ["correctivo", "preventivo"]) {
+      const tree = await page({ pestana })
+      const bar = findElement(tree, LookerFilterBar)!
+      expect(bar.props.filters, pestana).toMatchObject({ unit: "km" })
+      expect(bar.props.unitCounts, pestana).toBeNull()
+    }
+    expect(planningCounts.load).not.toHaveBeenCalled()
+  })
+
+  it("las pestañas conservan la unidad elegida: a Planificación viaja también kilómetros, para que no vuelva a elegir sola", async () => {
+    const tabs = findElement(await page({ pestana: "planificacion", unidad: "km" }), PanelTabs)!
+    expect(tabs.props.params).toMatchObject({ unidad: "km" })
+  })
+})
+
 describe("/mantencion/panel · Exportar Excel de Planificación, Correctivo y Preventivo", () => {
   const tabs = ["planificacion", "correctivo", "preventivo"] as const
 
   it("«Exportar Excel» sólo aparece con `mant:export`: sin él, la cabecera de las tres pestañas no lo trae", async () => {
     for (const pestana of tabs) {
-      const header = findElement(await page({ pestana }), PageHeader)!
+      const header = findElement(await page({ pestana, unidad: "km" }), PageHeader)!
       expect(findElement(header.props.actions as ReactNode, LookerExcelButton), pestana).toBeNull()
     }
   })
@@ -224,10 +288,10 @@ describe("/mantencion/panel · Exportar Excel de Planificación, Correctivo y Pr
   it("con `mant:export` el botón está en la cabecera de las tres pestañas y lleva la pestaña y los filtros de la URL", async () => {
     session.permissions = ["mant:records:view_all", "mant:export"]
     for (const pestana of tabs) {
-      const header = findElement(await page({ pestana }), PageHeader)!
+      const header = findElement(await page({ pestana, unidad: "km" }), PageHeader)!
       const button = findElement(header.props.actions as ReactNode, LookerExcelButton)
       expect(button, pestana).not.toBeNull()
-      expect(button!.props).toMatchObject({ tab: pestana, params: {} })
+      expect(button!.props).toMatchObject({ tab: pestana, params: { unidad: "km" } })
     }
   })
 

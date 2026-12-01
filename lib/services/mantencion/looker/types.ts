@@ -51,7 +51,10 @@ export interface RawCrossFilters {
 
 export interface LookerFilters {
   tab: LookerTab
-  /** Unidad de control de Planificación, Correctivo y Preventivo (`unidad`; km por defecto). */
+  /**
+   * Unidad de control de Planificación, Correctivo y Preventivo (`unidad`; km por defecto). Planificación sin `unidad`
+   * no llega aquí: la página redirige antes a la unidad que tiene vencidas (`pickPlanningUnit`).
+   */
   unit: MantUnit
   /** Período efectivo, ya cortado en hoy. */
   from: string

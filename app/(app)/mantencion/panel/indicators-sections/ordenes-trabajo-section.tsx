@@ -53,11 +53,17 @@ export function WorkOrdersSection({
   series,
   stats,
   byStatus,
+  unassignedInStrip = null,
   ...common
 }: Common & {
   series: WorkOrderSeriesPoint[] | null
   stats: WorkOrderPeriodStats | null
   byStatus: Array<{ status: OtStatus; count: number }> | null
+  /**
+   * Las órdenes por asignar que la franja «Hoy» ya dice como su primera cifra, o `null` si la franja no las muestra (quien
+   * no asigna, un equipo elegido). Si coincide con la barra «Por asignar», el gráfico no la repite: una cifra, un lugar (R3).
+   */
+  unassignedInStrip?: number | null
 }) {
   const { worksiteId, equipmentId } = common
   const faena = worksiteId ?? undefined
@@ -68,8 +74,18 @@ export function WorkOrdersSection({
     open === 0 && stats.closed === 0 && stats.closedPrevious === 0 &&
     series.every((point) => point.created === 0 && point.closed === 0 && point.backlog === 0)
 
-  // Un enlace de acción, no el título otra vez: «Ver las 21 OT abiertas» (UI-PAN-45).
-  const openLinkLabel = open === null || open === 0 ? "Ver órdenes abiertas" : open === 1 ? "Ver la OT abierta" : `Ver las ${formatQty(open)} OT abiertas`
+  // «Por asignar» ya es la primera cifra de la franja «Hoy» y la barra diría lo mismo: el gráfico la omite y se queda con las
+  // etapas que ya tienen mecánico. Sólo si la franja y la barra cuentan lo mismo; si no coinciden, se muestran las dos.
+  const unassignedBar = byStatus?.find((item) => item.status === "solicitada")?.count ?? 0
+  const hidesUnassigned = unassignedInStrip !== null && unassignedInStrip > 0 && unassignedInStrip === unassignedBar
+  const stages = (byStatus ?? []).filter((item) => !(hidesUnassigned && item.status === "solicitada"))
+
+  // Un enlace de acción, no el título otra vez: «Ver las 21 OT abiertas» (UI-PAN-45). El total de abiertas se dice una sola
+  // vez: en el titular del gráfico o, si el gráfico no lo dice (omitió «Por asignar», o no hay gráfico y lo dice la tira),
+  // aquí sólo cuando el titular habla de las OT con mecánico.
+  const openLinkLabel = open === null || open === 0
+    ? "Ver órdenes abiertas"
+    : open === 1 ? "Ver la OT abierta" : hidesUnassigned && stages.length > 0 ? `Ver las ${formatQty(open)} OT abiertas` : "Ver las OT abiertas"
   const links = [
     { label: openLinkLabel, href: withParams("/mantencion/ot", { estado: "abiertas", faena, equipo }) },
   ]
@@ -101,14 +117,17 @@ export function WorkOrdersSection({
   // Las cifras «cerradas en el período» y el tiempo de reparación miden las OT cerradas en el período: la
   // lista se abre sobre esos mismos días de cierre, no sobre todas las cerradas de la historia.
   const closedList = otHref({ estado: "cerrada", cerradaDesde: common.from, cerradaHasta: common.to })
-  const segments = (byStatus ?? []).map((item) => ({
-    key: item.status,
-    label: OT_STATUS_LABELS[item.status],
-    value: item.count,
-    color: OPEN_OT_COLOR,
-    href: otHref({ estado: item.status }),
-  }))
+  const segments = stages
+    .map((item) => ({
+      key: item.status,
+      label: OT_STATUS_LABELS[item.status],
+      value: item.count,
+      color: OPEN_OT_COLOR,
+      href: otHref({ estado: item.status }),
+    }))
   const top = [...segments].sort((a, b) => b.value - a.value)[0]
+  // Lo que suman las barras que se dibujan: con «Por asignar» omitida son las OT que ya tienen mecánico.
+  const drawn = segments.reduce((sum, item) => sum + item.value, 0)
   // Con el gráfico «OT abiertas hoy, por estado» a la vista, su total va en su titular y no se
   // repite en la tira (A5): eran la misma cifra en dos lugares. Sin gráfico, la tira la dice.
   const showStateChart = !!top && open !== null
@@ -165,12 +184,16 @@ export function WorkOrdersSection({
             <ChartSlot span={spans.state}>
               <ChartFrame
                 title="OT abiertas hoy, por estado"
-                description="Hoy · Fuente: órdenes de trabajo"
+                description={hidesUnassigned ? `Hoy · Fuente: órdenes de trabajo · sin las ${formatQty(unassignedBar)} por asignar, que van arriba` : "Hoy · Fuente: órdenes de trabajo"}
                 headline={
                   <>
                     <ChartHeadlineValue>{formatQty(top.value)}</ChartHeadlineValue>
                     <ChartHeadlineCaption>
-                      {open === top.value
+                      {hidesUnassigned
+                        ? drawn === top.value
+                          ? `${drawn === 1 ? "OT con mecánico, en" : "OT con mecánico, todas en"} «${top.label}»`
+                          : `de ${formatQty(drawn)} OT con mecánico están en «${top.label}», la etapa con más`
+                        : open === top.value
                         ? `${open === 1 ? "OT abierta, en" : "OT abiertas, todas en"} «${top.label}»`
                         : `de ${formatQty(open)} OT abiertas están en «${top.label}», la etapa con más`}
                     </ChartHeadlineCaption>

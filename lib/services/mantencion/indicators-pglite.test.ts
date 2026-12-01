@@ -37,7 +37,10 @@ const { listRecords } = await import("@/lib/services/mantencion/records-query")
 const { parseRecordQuery } = await import("@/lib/services/mantencion/records-filters")
 const { countUnassignedWorkOrders, listWorkOrders } = await import("@/lib/services/mantencion/work-orders/query")
 const { parseWorkOrderQuery } = await import("@/components/mantencion/jefatura/ot/ot-filters")
-const { panelTodayHrefs, reviewElsewhereText } = await import("@/components/mantencion/jefatura/panel/panel-today")
+const { dueThisWeek, panelTodayHrefs, reviewElsewhereText } = await import("@/components/mantencion/jefatura/panel/panel-today")
+const { filterFleet, parseEquipmentListFilters } = await import("@/lib/services/mantencion/equipment-list")
+const { loadFleet } = await import("@/lib/services/mantencion/fleet")
+const { equipmentScope } = await import("@/lib/services/mantencion/access")
 
 const TODAY = "2026-11-13"
 const NOW = new Date("2026-11-13T15:00:00Z")
@@ -502,6 +505,36 @@ describe("«Vencen en 7 días» con equipos de verdad (UI-PAN-5)", () => {
     const global = await loadDueVehicleIds(GLOBAL, TODAY)
     expect([...global].sort()).toEqual([DUE.seven, DUE.venc, DUE.vencB].sort())
   })
+
+  // R2 (tercera tanda): «Vencen en 7 días» eran las mismas vencidas. La franja dice «Mantenciones vencidas N» (lo que lista
+  // `?estado=vencida`) y «y M vencen esta semana» (lo que `?vence=7` suma a las vencidas): se abre cada destino con el parser de
+  // Equipos y la cuenta de la franja es la de su lista.
+  it("«Mantenciones vencidas» = Equipos `?estado=vencida`, y «vencen esta semana» es lo que `?vence=7` agrega a esas, con y sin faena", async () => {
+    const paramsOf = (href: string) => Object.fromEntries(new URL(href, "http://chome.test").searchParams)
+    const listed = async (viewer: Parameters<typeof loadPautaState>[0], href: string) => {
+      const filters = parseEquipmentListFilters(paramsOf(href))
+      // Como la página de Equipos: la flota del alcance, y para `?vence=` el conjunto de `loadDueVehicleIds`.
+      const fleet = await loadFleet({ scope: equipmentScope(viewer), includeRetired: true, readingsPerEquipment: 1, today: TODAY })
+      const dueVehicleIds = filters.dueWithinDays !== undefined ? await loadDueVehicleIds(viewer, TODAY, filters.dueWithinDays) : undefined
+      return filterFleet(fleet, filters, { dueVehicleIds }).map((row) => row.vehicleId)
+    }
+    for (const [viewer, worksiteId] of [[SCOPED_A, null], [GLOBAL, null], [GLOBAL, WS.a], [GLOBAL, WS.b]] as const) {
+      const state = await loadPautaState(viewer, worksiteId ?? undefined, TODAY)
+      const hrefs = panelTodayHrefs(worksiteId)
+      const overdue = await listed(viewer, hrefs.overdue)
+      const dueSoon = await listed(viewer, hrefs.dueSoon)
+      expect(overdue.length, hrefs.overdue).toBe(state.counts.vencida)
+      expect(dueSoon.length, hrefs.dueSoon).toBe(state.dueIn7Days)
+      // Las vencidas están dentro de las que `?vence=7` lista, y lo que éste agrega es lo que dice «vencen esta semana».
+      for (const id of overdue) expect(dueSoon, id).toContain(id)
+      expect(dueSoon.length - overdue.length).toBe(dueThisWeek(state.counts.vencida, state.dueIn7Days))
+    }
+    // Fixture: KA-D1 ya vencida y KA-D2 vence el 20-11, dentro de la semana. KA-D5 (faena B) sólo la ve quien ve esa faena.
+    const scoped = await loadPautaState(SCOPED_A, undefined, TODAY)
+    expect([scoped.counts.vencida, dueThisWeek(scoped.counts.vencida, scoped.dueIn7Days)]).toEqual([1, 1])
+    const global = await loadPautaState(GLOBAL, undefined, TODAY)
+    expect([global.counts.vencida, dueThisWeek(global.counts.vencida, global.dueIn7Days)]).toEqual([2, 1])
+  })
 })
 
 // P1 (crítica 2026-12-01): la franja decía 71 por revisar y el menú 68. La franja de quien revisa cuenta lo del menú.
@@ -576,5 +609,74 @@ describe("cada cifra de la franja «Hoy» abre una lista que cuenta lo mismo", (
       if (visible - reviewable === 0) expect(text).toBeUndefined()
       else expect(text).toMatch(new RegExp(`\\b${visible - reviewable}\\b.* (lo|los) revisa otra persona`))
     }
+  })
+})
+
+// R2 (tercera tanda): «OT que te esperan» suma las OT de la cola de quien mira y abre la pestaña de la primera acción con trabajo. Se
+// abre cada destino con el parser de Órdenes de trabajo y la lista cuenta lo mismo que la cola, con y sin faena. Las asignadas a ti
+// llevan `mecanico` en la URL: sin él la pestaña lista las de todos los mecánicos.
+describe("«OT que te esperan» abre las pestañas que cuentan lo mismo que la cola", () => {
+  const paramsOf = (href: string) => Object.fromEntries(new URL(href, "http://chome.test").searchParams)
+  const OT_PERMISSIONS = ["mant:records:view_all", "mant:ot:view_all", "operations:view_work"]
+  const sessionOf = (userId: string, extra: string[]) => ({
+    user: { id: userId, name: userId, email: `${userId}@chome.test`, isGlobal: true, roles: ["admin_contrato"], worksiteIds: [], permissions: [...OT_PERMISSIONS, ...extra] },
+    expires: "2099-01-01T00:00:00.000Z",
+  }) as unknown as Parameters<typeof loadPanelQueueCounts>[0]
+  const viewerOf = (userId: string) => ({ ...GLOBAL, userId })
+
+  const waiting = (id: string, vehicleId: string, worksiteId: string, status: "asignada" | "trabajo_terminado" | "recepcionada", assignedTo: string) => ({
+    id, folio: `OT-${id}`, vehicleId, worksiteId, equipmentSnapshot: SNAP[vehicleId as keyof typeof SNAP], repair: true, maintenance: false,
+    requestDate: "2026-11-06", requestedByUserId: U.reqA, requesterName: "Solicitante de Prueba", repairDescription: "Reparación de prueba",
+    status, assignedToUserId: assignedTo, assignedByUserId: U.mech, assignedAt: "2026-11-07T12:00:00Z",
+    ...(status === "asignada" ? {} : { workshopKind: "interno", workshopEntryAt: "2026-11-08T12:00:00Z", estimatedDeliveryDate: "2026-12-01", startedAt: "2026-11-08T12:00:00Z", startedByUserId: assignedTo }),
+    ...(status === "asignada" ? {} : { workshopExitAt: "2026-11-09T12:00:00Z", finishedAt: "2026-11-09T12:00:00Z", finishedByUserId: assignedTo }),
+    ...(status === "recepcionada" ? { receivedAt: "2026-11-10T12:00:00Z", receiverName: "Recibe Taller", receivedByUserId: assignedTo, receivedRecordedAt: "2026-11-10T12:00:00Z" } : {}),
+  })
+
+  beforeAll(async () => {
+    await testDb.insert(schema.mantWorkOrders).values([
+      waiting("w-recibir-a", V.a1, WS.a, "trabajo_terminado", U.mech),
+      waiting("w-conf-a1", V.a1, WS.a, "recepcionada", U.mech),
+      waiting("w-conf-a2", V.a2, WS.a, "recepcionada", U.mech),
+      waiting("w-conf-b", V.b1, WS.b, "recepcionada", U.mech),
+      // Dos asignadas por ingresar: una de U.mech y otra de otro mecánico, que a U.mech no le tocan.
+      waiting("w-asig-mech", V.a1, WS.a, "asignada", U.mech),
+      waiting("w-asig-otro", V.a2, WS.a, "asignada", U.reqA),
+    ])
+  })
+
+  it("recibir y dar la conformidad: la pestaña de cada una lista lo mismo que la cola, con y sin faena", async () => {
+    const userId = U.reqB
+    const session = sessionOf(userId, ["mant:ot:receive", "mant:ot:conform"])
+    for (const worksiteId of [null, WS.a, WS.b]) {
+      const counts = await loadPanelQueueCounts(session, viewerOf(userId), worksiteId ?? undefined)
+      const hrefs = panelTodayHrefs(worksiteId, userId)
+      for (const action of ["receive", "conform"] as const) {
+        const list = await listWorkOrders(viewerOf(userId), { ...parseWorkOrderQuery(paramsOf(hrefs.orders[action])), page: 1, pageSize: 100 })
+        expect(list.total, hrefs.orders[action]).toBe(counts.orders[action])
+      }
+    }
+    // Fixture: 1 por recibir y 3 por dar conformidad (2 en la faena A y 1 en la B); quien no asigna no tiene «por asignar».
+    const all = await loadPanelQueueCounts(session, viewerOf(userId), undefined)
+    expect(all.orders).toEqual({ assign: 0, receive: 1, conform: 3, start: 0, work: 0 })
+    expect((await loadPanelQueueCounts(session, viewerOf(userId), WS.b)).orders.conform).toBe(1)
+  })
+
+  it("las asignadas a ti (por ingresar y en taller) se listan con tu mecánico: sin él la pestaña mostraría las de otros", async () => {
+    const userId = U.mech
+    const session = sessionOf(userId, ["mant:ot:execute"])
+    for (const worksiteId of [null, WS.a, WS.b]) {
+      const counts = await loadPanelQueueCounts(session, viewerOf(userId), worksiteId ?? undefined)
+      const hrefs = panelTodayHrefs(worksiteId, userId)
+      for (const action of ["start", "work"] as const) {
+        const list = await listWorkOrders(viewerOf(userId), { ...parseWorkOrderQuery(paramsOf(hrefs.orders[action])), page: 1, pageSize: 100 })
+        expect(list.total, hrefs.orders[action]).toBe(counts.orders[action])
+      }
+    }
+    const counts = await loadPanelQueueCounts(session, viewerOf(userId), undefined)
+    expect(counts.orders.start).toBe(1)
+    // Sin `mecanico` la misma pestaña lista también la OT asignada a otro mecánico: dos filas, no la una que le toca.
+    const withoutMine = panelTodayHrefs(null).orders.start
+    expect((await listWorkOrders(viewerOf(userId), { ...parseWorkOrderQuery(paramsOf(withoutMine)), page: 1, pageSize: 100 })).total).toBe(2)
   })
 })

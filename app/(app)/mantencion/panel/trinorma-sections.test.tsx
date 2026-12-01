@@ -185,6 +185,62 @@ describe("Pautas y hallazgos de formularios", () => {
     const region = screen.getByRole("region", { name: "Pautas y hallazgos de formularios" })
     expect(within(region).getAllByText("Ninguno")).toHaveLength(1)
   })
+
+  // R3 (crítica 2026-12-01, tercera tanda): una sección con todas sus cifras en «Datos insuficientes» o «Ninguno» y sin gráfico
+  // era un bloque vacío. Se reduce a una línea que dice por qué.
+  describe("sin nada que decir se reduce a una línea", () => {
+    const empty = findings({ total: 0, withWork: 0, withoutWork: 0, inWindow: 0, unlinked: 0, byEquipment: [] })
+
+    it("pocas pautas y ningún hallazgo sin trabajo: una línea, sin bloque, sin cifras en «Datos insuficientes» ni «Ninguno»", () => {
+      const { container } = render(
+        <FormsIndicatorsSection {...common} compliance={{ checks: 3, withCompliance: 3, averagePercent: 80, countedUntil: "2026-11-30" }} findings={empty} />,
+      )
+      expect(screen.queryByRole("region", { name: "Pautas y hallazgos de formularios" })).toBeNull()
+      expect(container.querySelector("[data-summary-bar], table, [role=img]")).toBeNull()
+      expect(container.textContent).toBe("Pautas y hallazgos de formularios: sólo 3 pautas importadas, pocas para un promedio (los formularios cuentan hasta el 30-11-2026); ningún hallazgo «mal estado» en el período.")
+      expect(container.textContent).not.toMatch(/Datos insuficientes|Ninguno/)
+      // El `id` de la sección se conserva (las pruebas E2E reconocen la sección por él, con encabezado o sin él).
+      expect(container.querySelector("#pautas-hallazgos-formularios")).not.toBeNull()
+    })
+
+    it("sin pautas importadas en el período lo dice así", () => {
+      const { container } = render(<FormsIndicatorsSection {...common} compliance={{ checks: 0, withCompliance: 0, averagePercent: null, countedUntil: null }} findings={empty} />)
+      expect(container.textContent).toBe("Pautas y hallazgos de formularios: sin pautas importadas de formularios en el período; ningún hallazgo «mal estado» en el período.")
+    })
+
+    it("con hallazgos que ya tienen trabajo lo dice, con singular y plural", () => {
+      const { container, rerender } = render(
+        <FormsIndicatorsSection {...common} compliance={{ checks: 0, withCompliance: 0, averagePercent: null, countedUntil: null }} findings={findings({ total: 4, withWork: 4, withoutWork: 0, inWindow: 0, unlinked: 0 })} />,
+      )
+      expect(container.textContent).toContain("los 4 hallazgos «mal estado» del período tienen trabajo")
+      rerender(<FormsIndicatorsSection {...common} compliance={{ checks: 0, withCompliance: 0, averagePercent: null, countedUntil: null }} findings={findings({ total: 1, withWork: 1, withoutWork: 0, inWindow: 0, unlinked: 0 })} />)
+      expect(container.textContent).toContain("el hallazgo «mal estado» del período tiene trabajo")
+    })
+
+    it("con una cifra que decir la sección se queda: pautas suficientes, hallazgos sin trabajo, algo dentro del plazo o sin equipo", () => {
+      const enough = { checks: 6, withCompliance: 6, averagePercent: 90, countedUntil: null }
+      const few = { checks: 1, withCompliance: 1, averagePercent: 50, countedUntil: null }
+      const cases: Array<[string, Parameters<typeof FormsIndicatorsSection>[0]["compliance"], FindingsWithoutWork]> = [
+        ["pautas suficientes", enough, empty],
+        ["hallazgos sin trabajo", few, findings({ total: 3, withWork: 0, withoutWork: 3, inWindow: 0, unlinked: 0 })],
+        ["uno dentro del plazo", few, findings({ total: 1, withWork: 0, withoutWork: 0, inWindow: 1, unlinked: 0 })],
+        ["uno sin equipo vinculado", few, findings({ total: 1, withWork: 0, withoutWork: 0, inWindow: 0, unlinked: 1 })],
+      ]
+      for (const [name, compliance, found] of cases) {
+        render(<FormsIndicatorsSection {...common} compliance={compliance} findings={found} />)
+        expect(screen.queryByRole("region", { name: "Pautas y hallazgos de formularios" }), name).not.toBeNull()
+        cleanup()
+      }
+    })
+
+    it("una consulta que falló no cuenta como vacía: la sección dice «No se pudo calcular»", () => {
+      render(<FormsIndicatorsSection {...common} compliance={null} findings={empty} />)
+      expect(screen.getByRole("region", { name: "Pautas y hallazgos de formularios" }).textContent).toContain("No se pudo calcular")
+      cleanup()
+      render(<FormsIndicatorsSection {...common} compliance={{ checks: 0, withCompliance: 0, averagePercent: null, countedUntil: null }} findings={null} />)
+      expect(screen.getByRole("region", { name: "Pautas y hallazgos de formularios" }).textContent).toContain("No se pudo calcular")
+    })
+  })
 })
 
 describe("Panel de Hoy: la fuente va una vez, a las notas de «Ver datos» (UI-HIS-9)", () => {
@@ -210,7 +266,7 @@ describe("Panel de Hoy: cada cifra dice de qué es y lleva a su lista (UI-PAN-8,
     const region = screen.getByRole("region", { name: "Trabajos de mantención" })
     const stat = within(region).getByRole("link", { name: /Días en taller/ })
     expect(stat.textContent).toContain("4")
-    expect(stat.textContent).toContain("Dentro del período")
+    expect(stat.textContent).toContain("dentro del período")
     expect(stat.getAttribute("href")).toBe("/mantencion/registros/historicos?desde=2026-10-01&hasta=2026-10-31")
   })
 
@@ -219,6 +275,19 @@ describe("Panel de Hoy: cada cifra dice de qué es y lleva a su lista (UI-PAN-8,
     const region = screen.getByRole("region", { name: "Trabajos de mantención" })
     expect(within(region).getByRole("link", { name: /Correctivas/ }).getAttribute("href")).toBe("/mantencion/registros/historicos?desde=2026-10-01&hasta=2026-10-31&tipo=correctiva")
     expect(within(region).getByRole("link", { name: /Horas hombre/ }).getAttribute("href")).toBe("/mantencion/registros/historicos?desde=2026-10-01&hasta=2026-10-31")
+  })
+
+  // R3 (tercera tanda): «Días en taller 83», «Días fuera de servicio 41,9» y «39,7 días-equipo en nov» parecían la misma medida con
+  // números distintos. Son dos: la de los trabajos y la de los equipos, y cada rótulo dice cuál es y de dónde sale.
+  it("«Días en taller» dice que suma lo que duró cada trabajo, por trabajo y según sus fechas de ingreso y salida", () => {
+    render(<MaintenanceWorkSection {...common} summary={summary({ workshopDaysInPeriod: 83 })} includesOrders />)
+    const stat = within(screen.getByRole("region", { name: "Trabajos de mantención" })).getByRole("link", { name: /Días en taller, por trabajo/ })
+    expect(stat.textContent).toContain("83")
+    expect(stat.textContent).toContain("Suma de lo que duró cada trabajo en taller, dentro del período")
+    // Quien no tiene fechas de ingreso y salida no ve un número: lo dice.
+    cleanup()
+    render(<MaintenanceWorkSection {...common} summary={summary({ workshopDaysInPeriod: null })} includesOrders />)
+    expect(screen.getByRole("link", { name: /Días en taller, por trabajo/ }).textContent).toContain("Sin dato")
   })
 
   it("el cumplimiento de formularios se rotula «sólo formularios, hasta el …» cuando el período llega al corte", () => {

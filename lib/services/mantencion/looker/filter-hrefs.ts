@@ -99,11 +99,15 @@ export function removeChipHref(pathname: string, current: URLSearchParams, chip:
   return hrefOf(pathname, params)
 }
 
-/** «Borrar filtros»: quedan la pestaña y la unidad (que no es un filtro sino la vista de la pestaña). */
+/**
+ * «Borrar filtros»: quedan la pestaña y la unidad (que no es un filtro sino la vista de la pestaña). En Planificación la
+ * unidad va SIEMPRE escrita, también en kilómetros: sin `unidad` esa pestaña elige sola la que tiene vencidas
+ * (`pickPlanningUnit`), y «Borrar filtros» no puede cambiarte de unidad.
+ */
 export function clearFiltersHref(pathname: string, tab: LookerTab, unit: MantUnit = "km"): string {
   if (tab === "hoy") return pathname
   const params = new URLSearchParams({ pestana: tab })
-  if (unit === "h") params.set("unidad", "h")
+  if (unit === "h" || tab === "planificacion") params.set("unidad", unit)
   return hrefOf(pathname, params)
 }
 
@@ -129,8 +133,9 @@ export function tabHref(pathname: string, tab: LookerTab, current: Raw = {}): st
     const list = Array.isArray(value) ? value : value === undefined ? [] : [value]
     for (const item of list) {
       if (item.trim() === "") continue
-      // `km` es el valor por defecto: no se escribe.
-      if (key === "unidad" && item !== "h") continue
+      // La unidad que está en la URL es una elección y viaja entera, también kilómetros: Planificación, sin unidad, abre en la que
+      // tiene vencidas, y quien eligió kilómetros no puede perderlos al ir a otra pestaña y volver. Un valor inválido no viaja.
+      if (key === "unidad" && item !== "h" && item !== "km") continue
       params.append(key, item)
     }
   }
@@ -146,7 +151,8 @@ export const UNIT_DROP_PARAMS = ["equipo", "frecuencia", "x_equipo", "x_ot", "x_
 export function unitHref(pathname: string, current: URLSearchParams, unit: MantUnit): string {
   const params = copy(current)
   for (const key of UNIT_DROP_PARAMS) params.delete(key)
-  if (unit === "h") params.set("unidad", "h")
+  // En Planificación, kilómetros también se escribe: sin `unidad` la pestaña abre en la que tiene vencidas, que puede ser horas.
+  if (unit === "h" || params.get("pestana") === "planificacion") params.set("unidad", unit)
   else params.delete("unidad")
   return hrefOf(pathname, params)
 }

@@ -90,7 +90,8 @@ test("Planificación: el libro trae el consolidado de la unidad, la regla vigent
   expect(expected).toMatchObject({ programmed: 4500, real: 4520, current: 4780, next: 4800, delta: -20, remaining: 20, situation: "Por vencer" })
 
   // Kilómetros: UNA hoja con los equipos por km de la faena A (la de horas no se incluye). El equipo elegido con un clic no recorta la hoja.
-  const km = await exportFrom(page, "planificacion", tabUrl("planificacion", { faena: QA.wsA.id, x_equipo: QA.a1.id }))
+  // Sin `unidad`, Planificación abre en la que tiene vencidas (horas, aquí): los kilómetros se piden.
+  const km = await exportFrom(page, "planificacion", tabUrl("planificacion", { faena: QA.wsA.id, unidad: "km", x_equipo: QA.a1.id }))
   const kmSheet = sheet(km, PLANNING_SHEET.km)
   expect(plates(km, PLANNING_SHEET.km).sort()).toEqual([QA.a1.plate, EX.bulk.plate, EX.matrix.plate].sort())
   const a1 = kmSheet.rows.find((cells) => field(kmSheet, cells, "Patente") === QA.a1.plate)!
@@ -396,7 +397,7 @@ test("el alcance por faena se aplica en el servidor: el administrador ve la faen
   expect(filtros(own, "Faenas")).toEqual([QA.wsA.name])
   for (const foreign of FAENA_B) expect(bookText(own)).not.toContain(foreign)
   // Sin pedir faena, el alcance la pone: cada fila del consolidado es de la faena A (3 equipos por km sembrados) y no hay de la B.
-  const all = await exportFrom(page, "planificacion", tabUrl("planificacion"))
+  const all = await exportFrom(page, "planificacion", tabUrl("planificacion", { unidad: "km" }))
   const faenas = (book: Book, name: string) => sheet(book, name).rows.map((cells) => field(sheet(book, name), cells, "Faena"))
   expect(faenas(all, PLANNING_SHEET.km)).toEqual(Array(3).fill(QA.wsA.name))
   expect(filtros(all, "Faenas")).toEqual(["Todas las faenas de tu alcance"])

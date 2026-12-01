@@ -143,13 +143,16 @@ export function MaintenanceWorkSection({
     },
     {
       key: "trabajos-dias-taller",
-      label: "Días en taller",
-      // Acotados al período (UI-PAN-8): los días que caen dentro de él, como «Días fuera de servicio» junto a esta cifra.
+      // «Por trabajo»: suma lo que duró cada trabajo con fecha de ingreso y de salida, así que dos trabajos del mismo equipo el
+      // mismo día cuentan dos veces. «Días fuera de servicio, por equipo» (Pautas y disponibilidad) cuenta cada equipo una vez
+      // por día según su estado: son dos medidas, no dos veces la misma (crítica 2026-12-01, tercera tanda, R3).
+      label: "Días en taller, por trabajo",
+      // Acotados al período (UI-PAN-8): los días que caen dentro de él.
       value: summary.workshopDaysInPeriod === null ? "Sin dato" : formatDays(summary.workshopDaysInPeriod),
       valueKind: summary.workshopDaysInPeriod === null ? "text" : "number",
       secondary: summary.workshopDaysInPeriod === null
         ? "Ningún trabajo del período trae fecha de ingreso y de salida"
-        : `Dentro del período · ${plural(workshopDays.withData, "trabajo con fechas", "trabajos con fechas")} · ${formatQty(workshopDays.withoutData)} sin ellas${workshopDays.inWorkshop > 0 ? ` · ${formatQty(workshopDays.inWorkshop)} en taller hoy` : ""}`,
+        : `Suma de lo que duró cada trabajo en taller, dentro del período · ${plural(workshopDays.withData, "trabajo con fechas", "trabajos con fechas")} · ${formatQty(workshopDays.withoutData)} sin ellas${workshopDays.inWorkshop > 0 ? ` · ${formatQty(workshopDays.inWorkshop)} en taller hoy` : ""}`,
       href: historyHref,
     },
     {
@@ -393,6 +396,29 @@ export function FormsIndicatorsSection({
   }
 
   const rows = findings?.byEquipment ?? []
+
+  // Sin una cifra que decir (pocas pautas o ninguna, ningún hallazgo sin trabajo) y sin gráfico, la sección entera era un
+  // bloque de «Datos insuficientes» y «Ninguno»: se reduce a una línea que dice por qué (crítica 2026-12-01, tercera tanda, R3).
+  // Una consulta que falló no cuenta como vacía: ahí se queda «No se pudo calcular».
+  // Un hallazgo todavía dentro del plazo o sin equipo vinculado es algo que mirar: ahí la sección se queda.
+  if (compliance && findings && rows.length === 0 && findings.withoutWork === 0 && findings.inWindow === 0 && findings.unlinked === 0
+    && (compliance.averagePercent === null || !enoughSample(compliance.withCompliance))) {
+    const checks = compliance.averagePercent === null
+      ? "sin pautas importadas de formularios en el período"
+      : `sólo ${plural(compliance.withCompliance, "pauta importada", "pautas importadas")}, pocas para un promedio`
+    const until = compliance.countedUntil ? ` (los formularios cuentan hasta el ${formatDate(compliance.countedUntil)})` : ""
+    const noFindings = findings.total === 0
+      ? "ningún hallazgo «mal estado» en el período"
+      : findings.total === 1
+      ? "el hallazgo «mal estado» del período tiene trabajo"
+      : `los ${plural(findings.total, "hallazgo", "hallazgos")} «mal estado» del período tienen trabajo`
+    return (
+      <p id="pautas-hallazgos-formularios" className="text-sm text-[var(--color-text-muted)]">
+        Pautas y hallazgos de formularios: {checks}{until}; {noFindings}.
+      </p>
+    )
+  }
+
   const excel = excelFor(common, `${note} · Fuente: inspecciones importadas de formularios y trabajos del equipo (historial y OT)`)
   const { spans, columns: chartColumns } = spansFor([{ id: "findings", visible: rows.length > 0 }])
 

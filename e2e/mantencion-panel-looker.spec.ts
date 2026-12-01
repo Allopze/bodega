@@ -59,7 +59,8 @@ test.afterEach(() => {
 test("las cuatro pestañas cargan sus bloques, la pregunta que responden y la barra de filtros", async ({ page }) => {
   const nav = page.getByRole("navigation", { name: "Secciones del panel de mantención" })
 
-  await page.goto(urlA("planificacion"))
+  // Sin `unidad`, Planificación abre en la que tiene vencidas (R1, tercera tanda): estas pantallas se miran por kilómetros.
+  await page.goto(urlA("planificacion", { unidad: "km" }))
   await expectPageTitle(page, "Panel de mantención")
   await expect(nav.getByRole("link", { name: "Planificación", exact: true })).toHaveAttribute("aria-current", "page")
   await expect(page.getByText("¿Qué equipo necesita mantención y cuándo?")).toBeVisible()
@@ -117,7 +118,7 @@ test("las pestañas viejas «camiones» y «maquinas» redirigen a Correctivo co
 })
 
 test("Planificación: la tira de cifras filtra por estado, el segundo clic lo quita y un equipo se filtra con su embudo", async ({ page }) => {
-  await page.goto(urlA("planificacion"))
+  await page.goto(urlA("planificacion", { unidad: "km" }))
   await ready(page)
   const summary = page.locator("[data-planning-summary]")
   const unknown = summary.getByRole("link", { name: /^Sin cálculo/ })
@@ -305,11 +306,12 @@ test("cambiar de pestaña conserva la unidad, el período y la faena y suelta el
   expect(paramsOf(page)).toEqual({ unidad: "h", ...Object.fromEntries(new URLSearchParams(PERIOD)), faena: A })
 
   // Planificación (estado y fechas) → Correctivo: los parámetros propios no viajan.
-  await page.goto(urlA("planificacion", { estado: "vencida", fecha_hasta: chileDay(30) }))
+  await page.goto(urlA("planificacion", { unidad: "km", estado: "vencida", fecha_hasta: chileDay(30) }))
   await ready(page, { cross: false })
   await nav.getByRole("link", { name: "Correctivo", exact: true }).click()
   await expect(page).toHaveURL(/pestana=correctivo/)
-  expect(paramsOf(page)).toEqual({ pestana: "correctivo", ...Object.fromEntries(new URLSearchParams(PERIOD)), faena: A })
+  // La unidad elegida (kilómetros, escrita en la URL de Planificación) viaja con el período y la faena; el estado y las fechas, no.
+  expect(paramsOf(page)).toEqual({ pestana: "correctivo", unidad: "km", ...Object.fromEntries(new URLSearchParams(PERIOD)), faena: A })
 
   // Cambiar de unidad suelta el equipo, la frecuencia, el filtro cruzado y la ficha; el período y la faena quedan.
   await page.goto(urlA("preventivo", { equipo: QA.a1.id, frecuencia: "40000", x_equipo: QA.a1.id }))
@@ -698,9 +700,12 @@ test("la pestaña Hoy carga el título, la franja de pendientes y las secciones 
   await expectPageTitle(page, "Panel de mantención")
   await expect(page.getByRole("region", { name: "Pendientes de hoy" })).toBeVisible()
   // «Reportes de equipos» no se pinta sin reportes diarios transcritos, así que no es parte de la pasada de humo.
-  for (const section of ["Órdenes de trabajo", "Trabajos de mantención", "Pautas y disponibilidad", "Pautas y hallazgos de formularios"]) {
+  for (const section of ["Órdenes de trabajo", "Trabajos de mantención", "Pautas y disponibilidad"]) {
     await expect(page.getByRole("heading", { name: section, exact: true }).first()).toBeVisible()
   }
+  // «Pautas y hallazgos de formularios» se reduce a una línea cuando no tiene cifras que decir (R3, tercera tanda): se reconoce por
+  // su `id`, con encabezado o sin él.
+  await expect(page.locator("#pautas-hallazgos-formularios")).toBeVisible()
   // Sin parámetros abre la misma pestaña.
   await page.goto(RUTA)
   await expect(page.getByRole("region", { name: "Pendientes de hoy" })).toBeVisible()

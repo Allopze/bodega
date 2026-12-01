@@ -116,18 +116,27 @@ test.describe("Panel de mantención: gráficos", () => {
     await esperarGraficos(page)
 
     const ordenes = page.getByRole("region", { name: "Órdenes de trabajo", exact: true })
-    // Las OT abiertas son el total del gráfico por estado: su cifra va en el titular del gráfico, no en la tira (A5, paso 5).
-    await expect(ordenes.getByRole("link", { name: /^OT abiertas/ })).toHaveCount(0)
-    await expect(ordenes.getByText(/OT abiertas?(,| están)/).first()).toBeVisible()
+    // La sembrada «Por asignar» es la primera cifra de la franja «Hoy» (R2, tercera tanda): el gráfico por estado ya no repite esa barra.
+    await expect(page.getByRole("region", { name: "Pendientes de hoy" }).getByRole("link", { name: /^Órdenes por asignar/ })).toBeVisible()
+    // Las OT abiertas por estado son un gráfico de barras. Con enlaces por estado el ranking es un grupo con nombre, no una imagen
+    // (paso 6: nada interactivo dentro de role=img). Si la sembrada es la única abierta, el gráfico no se dibuja y la tira dice «OT abiertas».
+    const nombre = /^OT abiertas hoy por estado/
+    const porEstado = ordenes.getByRole("group", { name: nombre }).or(ordenes.getByRole("img", { name: nombre }))
+    if (await porEstado.count() > 0) {
+      await expect(porEstado).toBeVisible()
+      await expect(porEstado.getByText("Por asignar", { exact: true })).toHaveCount(0)
+      await expect(ordenes.locator('[data-chart-kind="bars"]').first()).toBeVisible()
+      // Las OT abiertas son el total del gráfico por estado: su cifra va en el titular del gráfico, no en la tira (A5, paso 5). Sin la
+      // barra «Por asignar» el titular habla de las OT con mecánico, y el total de abiertas queda en el enlace de la sección.
+      await expect(ordenes.getByRole("link", { name: /^OT abiertas/ })).toHaveCount(0)
+      await expect(ordenes.getByText(/OT (abiertas?|con mecánico)(,| están)/).first()).toBeVisible()
+    } else {
+      await expect(ordenes.getByRole("link", { name: /^OT abiertas/ })).toBeVisible()
+    }
     await expect(ordenes.getByRole("link", { name: /OT cerradas en el período/ })).toBeVisible()
     await expect(ordenes.getByRole("link", { name: /Tiempo medio de reparación/ })).toBeVisible()
     // La OT no lleva costo (decisión 2026-11-17): la tira no publica mano de obra.
     await expect(ordenes.getByRole("link", { name: /Mano de obra/ })).toHaveCount(0)
-    // Las OT abiertas por estado son un gráfico de barras (la sembrada «Por asignar» cuenta una).
-    // Con enlaces por estado el ranking es un grupo con nombre, no una imagen (paso 6: nada interactivo dentro de role=img).
-    const porEstado = ordenes.getByRole("group", { name: /^OT abiertas hoy por estado/ })
-    await expect(porEstado).toBeVisible()
-    await expect(ordenes.locator('[data-chart-kind="bars"]').first()).toBeVisible()
     // El titular del gráfico dice la cifra, y «Ver datos» trae la misma tabla en texto.
     await expect(ordenes.getByRole("heading", { name: "Órdenes de trabajo: creadas, cerradas y en cola", exact: true })).toBeVisible()
     await expect(ordenes.getByText("Ver datos", { exact: true }).first()).toBeVisible()

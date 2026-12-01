@@ -53,14 +53,14 @@ describe("WorkOrdersSection", () => {
     const strip = within(region).getAllByRole("link").filter((link) => (link.getAttribute("href") ?? "").startsWith("/mantencion/ot?") && /OT cerradas|Tiempo medio/.test(link.textContent ?? ""))
     // Las OT abiertas son el total del gráfico por estado: su cifra va en el titular del gráfico, no repetida en la tira (A5).
     expect(strip).toHaveLength(2)
-    // UI-PAN-45: el enlace de acción dice cuántas hay, no repite el título de la sección.
-    expect(within(region).getByRole("link", { name: "Ver las 3 OT abiertas" })).toBeTruthy()
+    // R3 (tercera tanda): el total de abiertas se dice una vez. Aquí el titular del gráfico ya dice «de 3 OT abiertas»: el enlace
+    // de acción no repite la cifra.
+    expect(within(region).getByRole("link", { name: "Ver las OT abiertas" })).toBeTruthy()
     // La OT no lleva costo (decisión 2026-11-17): la tira no publica mano de obra ni costo alguno.
     expect(region.textContent).not.toMatch(/Mano de obra|costo/i)
     expect(within(region).queryByRole("link", { name: /^OT abiertas/ })).toBeNull()
     expect(within(region).getByText("de 3 OT abiertas están en «Por asignar», la etapa con más")).toBeTruthy()
-    // UI-PAN-45: el enlace de acción dice cuántas hay («Ver las 3 OT abiertas»), no repite el título.
-    expect(within(region).getByRole("link", { name: /^Ver las 3 OT abiertas/ }).getAttribute("href")).toBe("/mantencion/ot?estado=abiertas")
+    expect(within(region).getByRole("link", { name: /^Ver las OT abiertas/ }).getAttribute("href")).toBe("/mantencion/ot?estado=abiertas")
     // 4 vs 2 cerradas: +100 %, como texto junto a la cifra.
     expect(within(region).getByRole("link", { name: /^OT cerradas en el período/ }).textContent).toContain("+100 % vs. período anterior")
     expect(within(region).getByText("27 h")).toBeTruthy()
@@ -74,6 +74,61 @@ describe("WorkOrdersSection", () => {
     expect(region.textContent).not.toMatch(/solicitada|en_ejecucion/)
     expect(screen.getByTestId("chart-flow")).toBeTruthy()
     expect(screen.getByTestId("chart-mix")).toBeTruthy()
+  })
+
+  // R3 (crítica 2026-12-01, tercera tanda): «Por asignar 5» estaba en la franja «Hoy» y en una barra, y «26 OT abiertas» en el
+  // enlace y en el titular. Cada cifra se dice una vez.
+  describe("no repite lo que la franja «Hoy» ya dice", () => {
+    const byStatus = [
+      { status: "solicitada" as const, count: 5 }, { status: "asignada" as const, count: 7 }, { status: "en_ejecucion" as const, count: 7 },
+      { status: "trabajo_terminado" as const, count: 3 }, { status: "recepcionada" as const, count: 4 },
+    ]
+    const flow = [point("2026-11", { created: 3, closed: 1, backlog: 2 })]
+    const chartOf = () => within(screen.getByRole("region", { name: "Órdenes de trabajo" })).getByRole("img", { name: /^OT abiertas hoy por estado/ })
+
+    it("si la franja ya dice las por asignar, el gráfico omite esa barra, el titular habla de las OT con mecánico y el enlace dice el total de abiertas", () => {
+      render(<WorkOrdersSection {...common} series={flow} stats={stats} byStatus={byStatus} unassignedInStrip={5} />)
+      const region = screen.getByRole("region", { name: "Órdenes de trabajo" })
+      expect([...chartOf().querySelectorAll("li")].map((item) => item.textContent)).toEqual([
+        "Asignada: 7", "En taller: 7", "Por recibir: 3", "Por conformidad: 4",
+      ])
+      expect(within(region).getByText("de 21 OT con mecánico están en «Asignada», la etapa con más")).toBeTruthy()
+      // El 26 se dice una sola vez: en el enlace, no en el titular.
+      expect(within(region).getByRole("link", { name: "Ver las 26 OT abiertas" })).toBeTruthy()
+      expect(region.textContent).not.toMatch(/de 26 OT abiertas/)
+      // Y la nota del gráfico dice adónde fue la barra.
+      expect(region.textContent).toContain("sin las 5 por asignar, que van arriba")
+      // La tabla «Ver datos» es la misma que el gráfico.
+      expect(within(region).queryByRole("rowheader", { name: "Por asignar" })).toBeNull()
+    })
+
+    it("sin la franja (quien no asigna, o con un equipo elegido) la barra se queda, con el total en el titular y sin cifra en el enlace", () => {
+      render(<WorkOrdersSection {...common} series={flow} stats={stats} byStatus={byStatus} unassignedInStrip={null} />)
+      const region = screen.getByRole("region", { name: "Órdenes de trabajo" })
+      expect([...chartOf().querySelectorAll("li")].map((item) => item.textContent)).toContain("Por asignar: 5")
+      expect(within(region).getByText("de 26 OT abiertas están en «Asignada», la etapa con más")).toBeTruthy()
+      expect(within(region).getByRole("link", { name: "Ver las OT abiertas" })).toBeTruthy()
+      expect(region.textContent).not.toContain("que van arriba")
+    })
+
+    it("si la franja y la barra no cuentan lo mismo, no se omite nada: no se esconde una diferencia", () => {
+      render(<WorkOrdersSection {...common} series={flow} stats={stats} byStatus={byStatus} unassignedInStrip={4} />)
+      expect([...chartOf().querySelectorAll("li")].map((item) => item.textContent)).toContain("Por asignar: 5")
+    })
+
+    it("la franja en «Ninguna» no deja una nota sobre una barra que no existe", () => {
+      render(<WorkOrdersSection {...common} series={flow} stats={stats} byStatus={byStatus.filter((item) => item.status !== "solicitada")} unassignedInStrip={0} />)
+      const region = screen.getByRole("region", { name: "Órdenes de trabajo" })
+      expect(region.textContent).not.toContain("que van arriba")
+      expect(within(region).getByText("de 21 OT abiertas están en «Asignada», la etapa con más")).toBeTruthy()
+    })
+
+    it("si sólo hay OT por asignar y la franja las dice, el gráfico no queda vacío: la tira de OT abiertas toma el relevo", () => {
+      render(<WorkOrdersSection {...common} series={flow} stats={stats} byStatus={[{ status: "solicitada", count: 2 }]} unassignedInStrip={2} />)
+      const region = screen.getByRole("region", { name: "Órdenes de trabajo" })
+      expect(within(region).queryByRole("img", { name: /^OT abiertas hoy por estado/ })).toBeNull()
+      expect(within(region).getByRole("link", { name: /^OT abiertas/ })).toBeTruthy()
+    })
   })
 
   it("el filtro de faena viaja a los enlaces", () => {
