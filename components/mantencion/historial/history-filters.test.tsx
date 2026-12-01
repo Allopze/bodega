@@ -112,8 +112,8 @@ describe("chips de filtros activos", () => {
 
   it("en rango personalizado, desde y hasta se leen en sus calendarios con la fecha en formato chileno, sin chips", () => {
     renderFilters("periodo=personalizado&desde=2026-01-05&hasta=2026-03-31", { period: "personalizado", from: "2026-01-05", to: "2026-03-31" })
-    expect(screen.getByRole("button", { name: /^Trabajos desde/ })).toHaveTextContent("05-01-2026")
-    expect(screen.getByRole("button", { name: /^Trabajos hasta/ })).toHaveTextContent("31-03-2026")
+    expect(screen.getByRole("button", { name: /^Mantenciones desde/ })).toHaveTextContent("05-01-2026")
+    expect(screen.getByRole("button", { name: /^Mantenciones hasta/ })).toHaveTextContent("31-03-2026")
     expect(screen.queryByRole("button", { name: /Eliminar filtro (Período|Desde|Hasta)/ })).toBeNull()
     expect(screen.queryByText("Filtros activos:")).toBeNull()
   })
@@ -187,12 +187,12 @@ describe("«Más filtros»", () => {
 describe("fechas Desde y Hasta", () => {
   it("sólo aparecen con período personalizado", () => {
     const { unmount } = renderFilters("")
-    expect(screen.queryByRole("button", { name: /^Trabajos desde/ })).toBeNull()
-    expect(screen.queryByRole("button", { name: /^Trabajos hasta/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Mantenciones desde/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Mantenciones hasta/ })).toBeNull()
     unmount()
     renderFilters("periodo=personalizado&desde=2026-01-05&hasta=2026-03-31", { period: "personalizado", from: "2026-01-05", to: "2026-03-31" })
-    expect(screen.getByRole("button", { name: /^Trabajos desde/ })).toBeDefined()
-    expect(screen.getByRole("button", { name: /^Trabajos hasta/ })).toBeDefined()
+    expect(screen.getByRole("button", { name: /^Mantenciones desde/ })).toBeDefined()
+    expect(screen.getByRole("button", { name: /^Mantenciones hasta/ })).toBeDefined()
   })
 })
 

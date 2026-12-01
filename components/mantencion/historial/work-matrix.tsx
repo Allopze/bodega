@@ -37,7 +37,7 @@ import { cn } from "@/lib/utils"
  * página y la desborda.
  */
 
-const CAPTION = "Trabajos por equipo y mes"
+const CAPTION = "Mantenciones por equipo y mes"
 
 /** Orden fijo del desglose y de la leyenda: las correctivas primero, que es lo que Mantención mira. */
 const KINDS: readonly ActionTypeOrUnknown[] = ["correctiva", "preventiva", "predictiva", "sin_clasificar"]

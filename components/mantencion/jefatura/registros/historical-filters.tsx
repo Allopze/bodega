@@ -58,8 +58,8 @@ export function HistoricalFilters({ worksiteName }: { worksiteName?: string }) {
         value={pending}
         onValueChange={(value) => setFilter("vinculo", value)}
       />
-      <DatePicker ariaLabel="Trabajos desde" placeholder="Desde" value={from} max={to || undefined} onChange={(value) => setFilter("desde", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
-      <DatePicker ariaLabel="Trabajos hasta" placeholder="Hasta" value={to} min={from || undefined} onChange={(value) => setFilter("hasta", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
+      <DatePicker ariaLabel="Mantenciones desde" placeholder="Desde" value={from} max={to || undefined} onChange={(value) => setFilter("desde", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
+      <DatePicker ariaLabel="Mantenciones hasta" placeholder="Hasta" value={to} min={from || undefined} onChange={(value) => setFilter("hasta", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
     </FilterToolbar>
   )
 }

@@ -134,8 +134,8 @@ export function HistoryFilters({ worksites, state, typeCounts, allWorksitesLabel
       <SegmentedControl ariaLabel="Período del historial" variant="segmented" items={periodItems} className="max-w-full" />
       {state.period === "personalizado" && (
         <>
-          <DatePicker ariaLabel="Trabajos desde" placeholder="Desde" value={state.from} max={state.to} onChange={(value) => setFilter("desde", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
-          <DatePicker ariaLabel="Trabajos hasta" placeholder="Hasta" value={state.to} min={state.from} max={state.today} onChange={(value) => setFilter("hasta", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
+          <DatePicker ariaLabel="Mantenciones desde" placeholder="Desde" value={state.from} max={state.to} onChange={(value) => setFilter("desde", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
+          <DatePicker ariaLabel="Mantenciones hasta" placeholder="Hasta" value={state.to} min={state.from} max={state.today} onChange={(value) => setFilter("hasta", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
         </>
       )}
     </FilterToolbar>

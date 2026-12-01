@@ -153,7 +153,7 @@ export function EquipmentCheckSheet({
 
             <SheetFooter className="justify-between">
               {historyHref ? (
-                <Button asChild variant="secondary" size="sm"><Link href={historyHref}>Historial del equipo</Link></Button>
+                <Button asChild variant="secondary" size="sm"><Link href={historyHref}>Historial de mantenciones del equipo</Link></Button>
               ) : <span />}
               {selected?.recordId && (
                 <Button asChild variant="secondary" size="sm">

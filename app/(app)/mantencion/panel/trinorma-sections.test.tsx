@@ -79,7 +79,7 @@ describe("Trabajos de mantención", () => {
   it("la cifra de trabajos enlaza al Historial de mantenciones (que reproduce la suma de las tres fuentes) y la sección define el corte", () => {
     render(<MaintenanceWorkSection {...common} summary={summary()} includesOrders />)
     const region = screen.getByRole("region", { name: "Trabajos de mantención" })
-    expect(within(region).getByRole("link", { name: /Trabajos del período/ }).getAttribute("href")).toBe("/mantencion/registros/historicos?desde=2026-10-01&hasta=2026-10-31")
+    expect(within(region).getByRole("link", { name: /Mantenciones del período/ }).getAttribute("href")).toBe("/mantencion/registros/historicos?desde=2026-10-01&hasta=2026-10-31")
     expect(within(region).getByText("Hasta el 30-11-2026 cuentan los formularios; desde el 01-12-2026, los registros firmados en la plataforma. Las OT cuentan cuando entran a taller.")).toBeTruthy()
   })
 

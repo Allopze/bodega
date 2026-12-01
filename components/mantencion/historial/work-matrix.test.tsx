@@ -8,7 +8,7 @@ import { WorkMatrixView, cellBreakdown, cellSurface } from "./work-matrix"
 
 const TODAY = "2026-11-25"
 const MONTHS = ["2026-09", "2026-10", "2026-11"]
-const CAPTION = "Trabajos por equipo y mes"
+const CAPTION = "Mantenciones por equipo y mes"
 const [SEP, OCT, NOV] = MONTHS.map((month) => bucketLabel(month, "month"))
 
 type Source = Pick<MaintenanceHistoryRow, "vehicleId" | "equipmentLabel" | "worksiteName" | "date" | "actionType"> & Partial<Pick<MaintenanceHistoryRow, "vehicleCode" | "vehiclePlate" | "vehicleType">>

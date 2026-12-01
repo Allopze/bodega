@@ -74,7 +74,7 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
       {!summary ? <Unavailable what="Trabajos de mantención" /> : (
         <>
           <div className="figures">
-            <Figure label="Trabajos del período" value={formatQty(summary.total)} aside={workSources(summary.bySource, work?.includesOrders !== false)} />
+            <Figure label="Mantenciones del período" value={formatQty(summary.total)} aside={workSources(summary.bySource, work?.includesOrders !== false)} />
             <Figure
               label="Correctivas"
               value={summary.correctivePercent === null ? "Sin dato" : formatPercent(summary.correctivePercent, 0)}
