@@ -326,15 +326,28 @@ export function reviewableRecordsWhere(userId: string, resolution: OwnedResoluti
     AND (${mantRecords.executorUserId} IS NULL OR ${mantRecords.executorUserId} <> ${userId})`
 }
 
+/**
+ * Antigüedad del registro pendiente más viejo de la faena que pasa a «alta» y a «crítica». Son los mismos tramos
+ * del atraso de «Mis pendientes» (`overdueTone` en `work-queue-workbench.tsx`: más de 7 y más de 30 días).
+ */
+export const RECORD_REVIEW_HIGH_AFTER_DAYS = 7
+export const RECORD_REVIEW_CRITICAL_AFTER_DAYS = 30
+
 /** 7. Registros por revisar: UNA fila por faena (la revisión real es en lote) con el conteo en el título. */
 function recordsBranch(userId: string, resolution: OwnedResolution): SQL {
+  const oldest = sql`MIN(${mantRecords.receivedAt})`
   return sql`${projection({
     sourceType: "mant_records", sourceId: sql`${mantRecords.worksiteId}`, actionKey: "review", code: sql`NULL::text`,
     title: sql`CONCAT('Revisar ', COUNT(*), CASE WHEN COUNT(*) = 1 THEN ' registro' ELSE ' registros' END, ' de mantención')`,
     subtitle: subtitleSql(null, noticeOf("review", resolution)),
     worksiteId: sql`${mantRecords.worksiteId}`, worksiteName: sql`${worksites.name}`,
     status: sql`'por_revisar'::text`, statusLabel: label("Por revisar"),
-    priority: NORMAL, blocked: NOT_BLOCKED, createdAt: sql`MIN(${mantRecords.receivedAt})::text`, sourceDueAt: NO_DATE,
+    // La prioridad la marca el pendiente más viejo: una faena con un registro de hace un mes no puede verse «normal».
+    priority: sql`CASE
+      WHEN ${oldest} < now() - make_interval(days => ${RECORD_REVIEW_CRITICAL_AFTER_DAYS}::int) THEN 'critical'::text
+      WHEN ${oldest} < now() - make_interval(days => ${RECORD_REVIEW_HIGH_AFTER_DAYS}::int) THEN 'high'::text
+      ELSE 'normal'::text END`,
+    blocked: NOT_BLOCKED, createdAt: sql`${oldest}::text`, sourceDueAt: NO_DATE,
     href: sql`CONCAT('/mantencion/registros?revision=pendiente&estado=vigente&faena=', ${mantRecords.worksiteId})`, ctaLabel: "Revisar registros",
   })}
     FROM ${mantRecords}

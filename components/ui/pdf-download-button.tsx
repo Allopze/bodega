@@ -26,22 +26,10 @@ export interface PdfDownloadButtonProps {
 }
 
 /**
- * «Descargar PDF» de una OT, un registro o un informe. Chromium tarda varios segundos en
- * generar el documento: como enlace plano no se veía nada, la persona volvía a pulsar y se
- * renderizaban (y auditaban) varios PDF. Este botón pide el archivo, muestra el estado de
- * carga y, si falla, avisa con el mensaje del servidor en vez de bajar un texto de error
- * como si fuera el PDF (UI-IMP-1).
+ * El comportamiento de «Descargar PDF» sin el botón: para ofrecerlo como ítem de un menú («Más acciones») con el
+ * mismo estado de carga y el mismo manejo de errores (integración de la crítica de UI, 2026-12-01).
  */
-export function PdfDownloadButton({
-  href,
-  label = "Descargar PDF",
-  pendingLabel = "Generando…",
-  ariaLabel,
-  fileName,
-  variant = "secondary",
-  size = "sm",
-  className,
-}: PdfDownloadButtonProps) {
+export function usePdfDownload(href: string, fileName?: string): { pending: boolean; download: () => void } {
   const { pending, run } = useOperation()
 
   function download() {
@@ -65,6 +53,28 @@ export function PdfDownloadButton({
       (result) => toast.error(result.message ?? PDF_ERROR_MESSAGE),
     )
   }
+
+  return { pending, download }
+}
+
+/**
+ * «Descargar PDF» de una OT, un registro o un informe. Chromium tarda varios segundos en
+ * generar el documento: como enlace plano no se veía nada, la persona volvía a pulsar y se
+ * renderizaban (y auditaban) varios PDF. Este botón pide el archivo, muestra el estado de
+ * carga y, si falla, avisa con el mensaje del servidor en vez de bajar un texto de error
+ * como si fuera el PDF (UI-IMP-1).
+ */
+export function PdfDownloadButton({
+  href,
+  label = "Descargar PDF",
+  pendingLabel = "Generando…",
+  ariaLabel,
+  fileName,
+  variant = "secondary",
+  size = "sm",
+  className,
+}: PdfDownloadButtonProps) {
+  const { pending, download } = usePdfDownload(href, fileName)
 
   return (
     <Button

@@ -153,6 +153,12 @@ async function insertNote(input: {
   })))
 }
 
+/** Un registro recibido hace `n` días (a las 10:00 UTC): la antigüedad de la fila no depende de la fecha en que corra la suite. */
+const receivedDaysAgo = (n: number) => {
+  const day = new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)
+  return `${day}T10:00:00Z`
+}
+
 async function insertRecord(input: {
   id: string; worksiteId: string; vehicleId: string; registeredBy: string; executorUserId?: string
   review?: "pendiente" | "observado" | "revisado"; status?: "vigente" | "anulado"; receivedAt?: string
@@ -195,15 +201,16 @@ beforeAll(async () => {
 
   // Biodiversa: dos de Javier, uno que firmó el supervisor (no se ofrece al supervisor, sí al jefe), uno observado, uno revisado y uno anulado.
   const bio = { worksiteId: IDS.wsBio, vehicleId: IDS.truckBio }
-  await insertRecord({ id: "r-bio-1", ...bio, registeredBy: IDS.mecBio, receivedAt: "2026-11-02T10:00:00Z" })
-  await insertRecord({ id: "r-bio-2", ...bio, registeredBy: IDS.mecBio, receivedAt: "2026-11-03T10:00:00Z" })
+  // r-bio-1 es el pendiente más viejo de la faena (40 días): la fila sale «crítica».
+  await insertRecord({ id: "r-bio-1", ...bio, registeredBy: IDS.mecBio, receivedAt: receivedDaysAgo(40) })
+  await insertRecord({ id: "r-bio-2", ...bio, registeredBy: IDS.mecBio, receivedAt: receivedDaysAgo(3) })
   await insertRecord({ id: "r-bio-sup", ...bio, registeredBy: IDS.supBio })
   await insertRecord({ id: "r-bio-obs", ...bio, registeredBy: IDS.mecBio, review: "observado" })
   await insertRecord({ id: "r-bio-ok", ...bio, registeredBy: IDS.mecBio, review: "revisado" })
   await insertRecord({ id: "r-bio-void", ...bio, registeredBy: IDS.mecBio, status: "anulado" })
   // Cholguán (sin supervisor) y Arauco (sin nadie).
   const cho = { worksiteId: IDS.wsCho, vehicleId: IDS.truckCho }
-  await insertRecord({ id: "r-cho-1", ...cho, registeredBy: IDS.mecCho, receivedAt: "2026-11-01T10:00:00Z" })
+  await insertRecord({ id: "r-cho-1", ...cho, registeredBy: IDS.mecCho, receivedAt: receivedDaysAgo(10) })
   await insertRecord({ id: "r-cho-2", ...cho, registeredBy: IDS.mecCho })
   await insertRecord({ id: "r-ara-1", worksiteId: IDS.wsAra, vehicleId: IDS.truckAra, registeredBy: IDS.mecBio })
 })
@@ -244,13 +251,13 @@ describe("matriz rol × alcance: cada persona ve sólo lo suyo", () => {
     const [row] = mantencion(queue.items)
     // r-bio-1 y r-bio-2 (de Javier). No cuenta el que firmó él, ni el observado, ni el revisado, ni el anulado.
     expect(row).toMatchObject({
-      title: "Revisar 2 registros de mantención", status: "por_revisar", statusLabel: "Por revisar", priority: "normal",
+      title: "Revisar 2 registros de mantención", status: "por_revisar", statusLabel: "Por revisar", priority: "critical",
       worksiteId: IDS.wsBio, worksiteName: "Biodiversa", ctaLabel: "Revisar registros", sourceDueAt: null,
       href: `/mantencion/registros?revision=pendiente&estado=vigente&faena=${IDS.wsBio}`,
       subtitle: "",
     })
-    // La antigüedad es la del registro más antiguo pendiente.
-    expect(row!.createdAt.startsWith("2026-11-02")).toBe(true)
+    // La antigüedad es la del registro más antiguo pendiente (40 días), y la prioridad sale de ésa.
+    expect(row!.createdAt.startsWith(receivedDaysAgo(40).slice(0, 10))).toBe(true)
   })
 
   it("el administrador de contrato de Biodiversa: recibir y dar la conformidad en su faena, y ninguna nota", async () => {
@@ -348,6 +355,9 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
       ["Arauco", "Revisar 1 registro de mantención", "Sin supervisor en la faena"],
       ["Cholguán", "Revisar 2 registros de mantención", "Sin supervisor en la faena"],
     ])
+    // Prioridad por antigüedad del pendiente más viejo: Cholguán tiene uno de 10 días («alta»); Arauco, uno de hoy («normal»).
+    expect(records.find((item) => item.worksiteName === "Cholguán")).toMatchObject({ priority: "high", createdAt: expect.stringMatching(new RegExp(`^${receivedDaysAgo(10).slice(0, 10)}`)) })
+    expect(records.find((item) => item.worksiteName === "Arauco")).toMatchObject({ priority: "normal" })
     // Asignar es del jefe por naturaleza: no hay nada que explicar. Las notas, tampoco (el jefe va primero).
     expect(items.find((item) => item.sourceId === OT("sol-bio"))!.subtitle).toBe("Reparación")
     // La casilla «mantención» del talonario se dice «Mantención».

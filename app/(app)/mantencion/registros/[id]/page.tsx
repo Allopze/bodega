@@ -140,10 +140,11 @@ export default async function RecordDetailPage({ params, searchParams }: { param
       <RecordAlerts detail={detail} canConfirmMilestone={detail.canAct && can(session, "mant:schedules:manage")} />
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        {/* Orden de lectura: lo que se hizo, luego los datos del registro y, al final, el equipo (el aviso va arriba). */}
         <div className="flex min-w-0 flex-col gap-4">
-          <EquipmentSection detail={detail} />
-          <RecordDataSection detail={detail} />
           {detail.kind === "P" ? <PreventiveSection detail={detail} /> : <CorrectiveSections detail={detail} workOrder={workOrder} />}
+          <RecordDataSection detail={detail} />
+          <EquipmentSection detail={detail} />
         </div>
         <RecordAside detail={detail} photos={<PhotoGallery photos={photos} />} />
       </div>

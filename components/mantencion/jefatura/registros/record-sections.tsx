@@ -8,7 +8,8 @@ import { executorText, formatHours, formatNumber, formatReading, plural } from "
 import { milestoneText } from "@/lib/mantencion/milestone-text"
 import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
 import type { RecordWorkOrderLink } from "@/lib/services/mantencion/records-query"
-import { formatDate, formatDateTime } from "@/lib/utils"
+import { chileDateParts, cn, formatDate, formatDateTime } from "@/lib/utils"
+import { workshopDaysBetween } from "@/lib/services/mantencion/work-sources/workshop-days"
 import { SectionCard } from "../shared/section-card"
 import { ConfirmMilestone } from "./confirm-milestone"
 import { recordAlertTags } from "./record-alerts"
@@ -213,14 +214,26 @@ export function PreventiveSection({ detail }: { detail: RecordDetail }) {
   )
 }
 
+/** Fecha civil de Chile (`YYYY-MM-DD`) de un instante. */
+function chileDate(instant: string): string {
+  const { year, month, day } = chileDateParts(instant)
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+}
+
 export function CorrectiveSections({ detail, workOrder }: { detail: RecordDetail; workOrder?: RecordWorkOrderLink | null }) {
   const corrective = detail.corrective
   if (!corrective) return null
   const workshop = corrective.workshop
+  // El taller propio del registro manda; si no lo trae, el de la OT enlazada (la OT lleva el estado de taller).
+  const entryViaOrder = !corrective.workshopEntryDate && workOrder?.workshopEntryAt ? workOrder : null
+  // Con el taller de la OT, sus días van de la entrada a la salida en fechas civiles de Chile (como en la OT).
+  const orderDays = entryViaOrder ? workshopDaysBetween(chileDate(entryViaOrder.workshopEntryAt!), entryViaOrder.workshopExitAt ? chileDate(entryViaOrder.workshopExitAt) : null) : null
   return (
     <>
       <SectionCard title="Trabajo realizado">
-        <dl className={GRID}>
+        {/* Primero lo que se hizo; el aceite y la OT van después, como datos de apoyo. */}
+        <p className="whitespace-pre-wrap text-sm text-[var(--color-text)]">{corrective.description}</p>
+        <dl className={cn(GRID, "mt-4")}>
           <DetailItem layout="stacked" label="Cambio de aceite" value={corrective.oils.length ? corrective.oils.join(", ") : "No se cambió aceite"} />
           {/* La OT se abre desde el registro cuando quien mira puede verla (UI-REG-19); si no, sólo el folio. */}
           {(workOrder || corrective.workOrder) && (
@@ -234,7 +247,6 @@ export function CorrectiveSections({ detail, workOrder }: { detail: RecordDetail
             />
           )}
         </dl>
-        <p className="mt-4 whitespace-pre-wrap text-sm text-[var(--color-text)]">{corrective.description}</p>
       </SectionCard>
 
       <SectionCard title="Trabajos y repuestos">
@@ -268,17 +280,31 @@ export function CorrectiveSections({ detail, workOrder }: { detail: RecordDetail
 
       <SectionCard title="Taller">
         <dl className={GRID}>
-          <DetailItem layout="stacked" label="Entró a taller" value={corrective.workshopEntryDate ? formatDate(corrective.workshopEntryDate) : "No pasó por taller"} mono />
+          <DetailItem
+            layout="stacked"
+            label="Entró a taller"
+            value={corrective.workshopEntryDate
+              ? formatDate(corrective.workshopEntryDate)
+              : entryViaOrder
+                ? `Por la ${entryViaOrder.folio}, el ${formatDate(entryViaOrder.workshopEntryAt!)}`
+                : "No pasó por taller"}
+            // Sólo la fecha es dato: la frase con la OT va en sans para que no se parta en mono.
+            mono={!entryViaOrder}
+          />
           <DetailItem
             layout="stacked"
             label="Salida de taller"
-            value={workshop ? (workshop.inWorkshop ? <span className="text-[var(--color-signal-ink)]">Aún en taller</span> : workshop.exitDate ? formatDate(workshop.exitDate) : null) : null}
+            value={entryViaOrder
+              ? (entryViaOrder.workshopExitAt ? formatDate(entryViaOrder.workshopExitAt) : <span className="text-[var(--color-signal-ink)]">Aún en taller</span>)
+              : workshop ? (workshop.inWorkshop ? <span className="text-[var(--color-signal-ink)]">Aún en taller</span> : workshop.exitDate ? formatDate(workshop.exitDate) : null) : null}
             mono
           />
           <DetailItem
             layout="stacked"
             label="Días en taller"
-            value={workshop?.daysStopped != null ? plural(workshop.daysStopped, "día", "días") : null}
+            value={entryViaOrder
+              ? (orderDays != null ? plural(orderDays, "día", "días") : null)
+              : workshop?.daysStopped != null ? plural(workshop.daysStopped, "día", "días") : null}
             mono
           />
           {corrective.workshopReason && <DetailItem layout="stacked" label="Motivo de seguir en taller" value={corrective.workshopReason} />}

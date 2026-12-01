@@ -72,7 +72,7 @@ export function RecordState({ row }: { row: RecordListRow }) {
   if (row.status === "anulado") {
     return (
       <div className="flex flex-col items-start gap-1">
-        <Badge variant="danger" size="sm">Anulado</Badge>
+        <Badge variant="danger">Anulado</Badge>
         <span className={`text-xs ${QUIET}`}>No cuenta en el Panel</span>
       </div>
     )

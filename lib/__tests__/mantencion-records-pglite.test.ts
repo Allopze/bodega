@@ -878,7 +878,7 @@ describe("alcance de la revisión (UI-REG-4, UI-REG-7, UI-REG-22)", () => {
       repair: true, repairDescription: "Cambio de correa", requestDate: daysAgo(3), requestedByUserId: IDS.jefe, requesterName: "Alexis Morales",
     })
     await testDb.update(schema.mantRecords).set({ workOrderId: "ot-registro-bio" }).where(eq(schema.mantRecords.id, R.prev))
-    expect(await loadRecordWorkOrderLink(await jefe(), R.prev)).toEqual({ id: "ot-registro-bio", folio: "OT-BIO-0901", canOpen: true })
+    expect(await loadRecordWorkOrderLink(await jefe(), R.prev)).toEqual({ id: "ot-registro-bio", folio: "OT-BIO-0901", canOpen: true, workshopEntryAt: null, workshopExitAt: null })
     // Un registro sin OT no tiene enlace.
     expect(await loadRecordWorkOrderLink(await jefe(), R.manual)).toBeNull()
     // Quien no ve el registro no obtiene ni su OT.
@@ -888,7 +888,7 @@ describe("alcance de la revisión (UI-REG-4, UI-REG-7, UI-REG-22)", () => {
   it("quien ve el registro pero no la OT lo ve con el folio y sin enlace: la OT la pidió jefatura y no está asignada a él (UI-REG-19)", async () => {
     // El mecánico firmó el registro (lo ve por ser suyo), pero la OT no es suya: no la pidió ni tiene asignada.
     const link = await loadRecordWorkOrderLink(await viewerOf(IDS.mecBio), R.prev)
-    expect(link).toEqual({ id: "ot-registro-bio", folio: "OT-BIO-0901", canOpen: false })
+    expect(link).toEqual({ id: "ot-registro-bio", folio: "OT-BIO-0901", canOpen: false, workshopEntryAt: null, workshopExitAt: null })
   })
 
   it("lo de otra faena se ve en «Todos», sin acción, y no es «Por revisar» ni se cuenta en su pestaña (UI-REG-7)", async () => {
