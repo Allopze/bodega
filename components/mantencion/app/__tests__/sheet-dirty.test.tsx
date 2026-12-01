@@ -8,7 +8,7 @@ import { buildRows, type WorkshopEntry } from "@/lib/mantencion/client/fleet-vie
 import { buildOtViews } from "@/lib/mantencion/client/ot-model"
 import type { StoredCatalog } from "@/lib/mantencion/client/types"
 import type { CatalogObservation, CatalogWorkOrder } from "@/lib/mantencion/contracts"
-import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
+import { AppActionsProvider, AppDataProvider, TOAST_MS, type AppActions, type AppData } from "../app-context"
 import { Sheet } from "../dialog"
 import { ObservationSheet } from "../observation-sheet"
 import { OtSheet } from "../ot-sheet"
@@ -217,13 +217,17 @@ describe("cada hoja con formulario avisa cuando hay algo escrito", () => {
 })
 
 describe("aviso breve (.toast)", () => {
-  it("no recibe toques y queda por encima del pie fijo", () => {
+  it("se cierra con un toque, dura lo bastante para leerse y queda por encima del pie fijo y de la barra de la hoja", () => {
     const css = readFileSync("app/(mecanico)/mant-app.css", "utf8")
     const rule = (selector: string) => css.split("\n").find((line) => line.startsWith(`${selector} {`)) ?? ""
     const toast = rule(".toast")
-    expect(toast).toContain("pointer-events: none")
+    // Recibe toques (un toque lo cierra): no puede ser `pointer-events: none`.
+    expect(toast).not.toContain("pointer-events: none")
     const bottom = /bottom: calc\((\d+)px \+ env\(safe-area-inset-bottom\)\)/.exec(toast)
-    // .foot: 10px de relleno + botón de 56px + 16px + 1px de borde.
+    // .foot: 10px de relleno + botón de 56px + 16px + 1px de borde; .sheet-foot: 12px + 56px + 12px + 1px de borde.
     expect(Number(bottom?.[1])).toBeGreaterThanOrEqual(10 + 56 + 16 + 1)
+    expect(Number(bottom?.[1])).toBeGreaterThanOrEqual(12 + 56 + 12 + 1)
+    expect(TOAST_MS).toBeGreaterThanOrEqual(6_000)
+    expect(TOAST_MS).toBeLessThanOrEqual(8_000)
   })
 })

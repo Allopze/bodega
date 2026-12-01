@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import { isClosedStatus, type OtView, type OtViews } from "@/lib/mantencion/client/ot-model"
 import { OT_STATUS_LABELS, OT_STATUS_TONES, workOrderTypeText } from "@/lib/mantencion/work-order-states"
@@ -30,32 +30,55 @@ function OtCard({ view, onOpen }: { view: OtView; onOpen: (view: OtView) => void
   )
 }
 
-function Fold({ id, label, count, defaultOpen = false, children }: { id: string; label: string; count: number; defaultOpen?: boolean; children: React.ReactNode }) {
+/**
+ * Un bloque plegable con su botón «rótulo (n)». Sin `count` el rótulo va solo; con `count` en 0 no ocupa lugar.
+ * Lo usan «Cerradas recientes» y, en la hoja de la OT, «Datos de la orden».
+ */
+export function Fold({ id, label, count, defaultOpen = false, children }: { id: string; label: string; count?: number; defaultOpen?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(defaultOpen)
   if (count === 0) return null
   return (
     <div className="sect" style={{ gap: 8 }}>
       <button type="button" className="lnk" aria-expanded={open} aria-controls={id} onClick={() => setOpen((value) => !value)}>
-        {label} ({count}){open ? <IconChevronUp /> : <IconChevronDown />}
+        {label}{count === undefined ? "" : ` (${count})`}{open ? <IconChevronUp /> : <IconChevronDown />}
       </button>
       {open ? <div id={id} className="sect" style={{ gap: 8 }}>{children}</div> : null}
     </div>
   )
 }
 
+/** Con más abiertas que esto (y al menos dos de más), el inicio muestra las primeras y un «Ver todas (N)». */
+export const OT_HOME_LIMIT = 3
+
 /**
  * «Órdenes de trabajo»: las asignadas a mí (lo que pide acción primero) y las
  * cerradas recientes (plegadas). Sin OT no ocupa lugar en el inicio. El
  * mecánico no toma OT: se las asignan.
+ *
+ * Con `limit`, de las abiertas se ven las primeras (ya vienen ordenadas por urgencia: en taller, asignadas, entrega más
+ * próxima) y un «Ver todas (N)» despliega el resto en el mismo lugar. Si sobraría una sola, se muestran todas.
  */
-export function OtSection({ views, onOpen }: { views: OtViews; onOpen: (view: OtView) => void }) {
+export function OtSection({ views, onOpen, limit }: { views: OtViews; onOpen: (view: OtView) => void; limit?: number }) {
+  const [all, setAll] = useState(false)
+  const listId = useId()
   const open = views.mine.filter((view) => !isClosedStatus(view.ot.status))
   const closed = views.mine.filter((view) => isClosedStatus(view.ot.status))
   if (views.mine.length === 0) return null
+  const capped = limit !== undefined && open.length > limit + 1
+  const shown = capped && !all ? open.slice(0, limit) : open
   return (
     <section className="sect" aria-labelledby="h-ot">
       <div className="cap" id="h-ot">Órdenes de trabajo</div>
-      {open.length === 0 ? <p className="empty">No tienes órdenes de trabajo abiertas.</p> : open.map((view) => <OtCard key={view.ot.id} view={view} onOpen={onOpen} />)}
+      {open.length === 0 ? <p className="empty">No tienes órdenes de trabajo abiertas.</p> : (
+        <div id={listId} className="sect">
+          {shown.map((view) => <OtCard key={view.ot.id} view={view} onOpen={onOpen} />)}
+        </div>
+      )}
+      {capped ? (
+        <button type="button" className="lnk" aria-expanded={all} aria-controls={listId} onClick={() => setAll((value) => !value)}>
+          {all ? "Ver menos" : `Ver todas (${open.length})`}{all ? <IconChevronUp /> : <IconChevronDown />}
+        </button>
+      ) : null}
       <Fold id="ot-cerradas" label="Cerradas recientes" count={closed.length}>
         {closed.map((view) => <OtCard key={view.ot.id} view={view} onOpen={onOpen} />)}
       </Fold>

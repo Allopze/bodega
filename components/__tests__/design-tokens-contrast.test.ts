@@ -283,6 +283,16 @@ describe("tipografía de la PWA del mecánico — UI-TRV-12 (DESIGN.md, «Tipogr
     expect(Number(size?.[1])).toBeGreaterThanOrEqual(14)
     expect(Number(weight?.[1])).toBe(600)
   })
+
+  // Los rótulos de sección y de paso no son datos: van en sans. El mono queda para patentes, folios, lecturas y fechas.
+  it.each([".cap", ".stepn"])("%s va en sans, peso 600 y al menos 14 px", (selector) => {
+    const rule = ruleOf(selector)
+    expect(rule, `regla ${selector}`).not.toBe("")
+    expect(rule).not.toContain("var(--fm)")
+    expect(rule).toMatch(/var\(--fb\)/)
+    expect(Number(/font:\s*\d+\s+(\d+)px/.exec(rule)?.[1])).toBeGreaterThanOrEqual(14)
+    expect(Number(/font:\s*(\d+)\b/.exec(rule)?.[1])).toBe(600)
+  })
 })
 
 describe("tonos de estado de la PWA — UI-APP-9 (los mismos tonos que la jefatura)", () => {

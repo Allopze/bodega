@@ -111,9 +111,10 @@ describe("sección «Repuestos» de la OT", () => {
     renderOt(workOrder({ status: "cerrada" }))
     expect(screen.queryByRole("region", { name: "Repuestos" })).toBeNull()
     cleanup()
+    // Sin nada pedido no hay tarjeta «Repuestos»: «Pedir repuestos» queda entre las otras acciones de la OT.
     renderOt(workOrder())
-    const section = within(screen.getByRole("region", { name: "Repuestos" }))
-    expect(section.getByText("Aún no pediste repuestos para esta OT.")).toBeTruthy()
+    expect(screen.queryByRole("region", { name: "Repuestos" })).toBeNull()
+    expect(within(screen.getByRole("region", { name: "Más acciones" })).getByRole("button", { name: "Pedir repuestos" })).toBeTruthy()
   })
 
   it("si el servidor rechazó el pedido, avisa con su mensaje y «Entendido» lo descarta", async () => {

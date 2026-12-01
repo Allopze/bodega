@@ -6,7 +6,9 @@ import { isFuture, nowLocalMax, nowLocalValue } from "@/lib/mantencion/client/ot
 import { discardRejectedOtOp } from "@/lib/mantencion/client/queue"
 import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import type { OtView } from "@/lib/mantencion/client/ot-model"
-import { OT_ITEM_KIND_LABELS, OT_STATUS_LABELS, workOrderTypeText, type OtItemKind } from "@/lib/mantencion/work-order-states"
+import { OT_ITEM_KIND_LABELS, OT_STATUS_LABELS, OT_STATUS_TONES, workOrderTypeText, type OtItemKind } from "@/lib/mantencion/work-order-states"
+import { recordOptions } from "@/lib/mantencion/record-options"
+import type { MantRecordKind } from "@/lib/mantencion/types"
 import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
 import type { WorkOrderOpRequest } from "@/lib/mantencion/contracts"
 import { formatDate, formatDateTime, toLocalInputValue, todayInChile } from "@/lib/utils"
@@ -15,11 +17,12 @@ import { useAppData } from "./app-context"
 import { Sheet, useSheetDirty, useSheetGuard } from "./dialog"
 import { OtEntryForm } from "./ot-entry-form"
 import { OtItemsEditor } from "./ot-items"
-import { OtPartsSection } from "./ot-parts-section"
+import { Fold } from "./ot-lists"
+import { hasPartsContent, OtPartsSection } from "./ot-parts-section"
 import { useOtOp, type OtOpBody } from "./use-ot-op"
 import { Banner, FieldError, Label } from "./ui"
 
-type Mode = "main" | "entry" | "estimate" | "items" | "finish"
+type Mode = "main" | "entry" | "estimate" | "items" | "finish" | "record"
 
 // «take» sigue rotulado: un «tomar» viejo de la cola (retirado en 2026-11) se muestra rechazado.
 const ACTION_LABEL: Record<WorkOrderOpRequest["action"], string> = {
@@ -29,7 +32,7 @@ const ACTION_LABEL: Record<WorkOrderOpRequest["action"], string> = {
   items: "Marcas de ítems",
   finish: "Registrar salida",
 }
-const TITLES: Record<Mode, string | null> = { main: null, entry: "Ingreso a taller", estimate: "Entrega estimada", items: "Ítems de la OT", finish: "Registrar salida de taller" }
+const TITLES: Record<Mode, string | null> = { main: null, entry: "Ingreso a taller", estimate: "Entrega estimada", items: "Ítems de la OT", finish: "Registrar salida de taller", record: "Registrar el trabajo" }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -129,12 +132,36 @@ function FinishForm({ view, saving, error, onSubmit, onBack }: { view: OtView; s
   )
 }
 
+/** El paso que toca en la OT: lo que va en la barra de abajo como única acción principal. `null`: no hay nada que hacer. */
+export type OtStep = "start" | "record" | "items" | "finish"
+
+/**
+ * El siguiente paso, con las mismas banderas que deciden qué se puede hacer (`view.flags`, las guardias del servidor):
+ * asignada → ingreso a taller; en taller sin trabajo enlazado → registrar el trabajo (como la ficha web, que lo propone
+ * mientras falta el registro que exige la salida); con ítems sin Sí/No → marcarlos; con todo listo → la salida.
+ * La salida exige las dos cosas (ítems marcados y un registro enlazado) en cualquier orden; se propone primero el trabajo
+ * porque los ítems se marcan con lo que se hizo.
+ */
+export function otNextStep(view: Pick<OtView, "flags" | "linked" | "unmarked">): OtStep | null {
+  if (view.flags.canStart) return "start"
+  if (!view.flags.canWork) return null
+  if (view.linked.length === 0) return "record"
+  if (view.unmarked > 0) return "items"
+  return "finish"
+}
+
+const RECORD_LABEL: Record<MantRecordKind, string> = { C: "Registrar correctiva", P: "Registrar preventiva" }
+
 /**
  * Una OT en la mano del mecánico. Lo que puede hacer depende del estado
  * (`view.flags`, las mismas guardias del servidor): registrar el ingreso a
  * taller, marcar los ítems, cambiar la entrega estimada, registrar el
- * trabajo con la correctiva o preventiva de siempre, y registrar la salida. Todo se guarda
+ * trabajo con la correctiva o preventiva que pide la OT, y registrar la salida. Todo se guarda
  * en el teléfono y se envía solo; sin confirmaciones en lo rutinario.
+ *
+ * Arriba va lo que se lee de un vistazo (equipo, estado, lo pedido, la entrega y la devolución); el resto de los datos
+ * queda plegado en «Datos de la orden». El paso que toca (`otNextStep`) es la única acción principal, fija al pie; lo
+ * demás que se puede hacer sigue en «Más acciones», al final.
  */
 export function OtSheet({ view, onClose, onRegister, onHistory }: {
   view: OtView
@@ -146,7 +173,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
   const [mode, setMode] = useState<Mode>("main")
   const { ot, flags } = view
   const op = useOtOp(view)
-  const { account } = useAppData()
+  const { account, rows } = useAppData()
 
   const run = async (body: OtOpBody, done: string, next: Mode = "main") => {
     if (await op.submit(body, done)) setMode(next)
@@ -158,19 +185,65 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
   const entry = ot.entry
   const meter = entry?.odometer != null ? formatReading(entry.odometer, "km") : entry?.hourmeter != null ? formatReading(entry.hourmeter, "h") : null
 
+  // Qué registro pide la OT: la misma regla que la ficha web (`recordOptions`). La preventiva exige la pauta del equipo.
+  const schedule = rows.find((row) => row.eq.id === ot.vehicleId)?.schedule ?? null
+  const options = recordOptions({ repair: ot.repair, maintenance: ot.maintenance, hasSchedule: (schedule?.intervals.length ?? 0) > 0 })
+  const enabled = options.filter((option) => !option.disabled)
+  const noSchedule = options.some((option) => option.disabled)
+  const direct = enabled.length === 1 ? enabled[0]?.kind ?? null : null
+
+  const step = otNextStep(view)
+  const itemsLabel = `Marcar ítems Sí / No${view.unmarked > 0 ? ` (${view.unmarked})` : ""}`
+  const recordWork = () => { if (direct) onRegister(direct, view); else go("record") }
+  const primary = step === "start" ? { label: "Registrar ingreso a taller", onClick: () => go("entry") }
+    : step === "record" ? { label: direct ? RECORD_LABEL[direct] : "Registrar el trabajo", onClick: recordWork }
+    : step === "items" ? { label: itemsLabel, onClick: () => go("items") }
+    : step === "finish" ? { label: "Registrar salida de taller", onClick: () => go("finish") }
+    : null
+
+  // Lo demás que se puede hacer en esta etapa, sin competir con la principal. Nada de lo de antes deja de estar.
+  const secondary: { label: string; onClick: () => void }[] = []
+  if (flags.canWork) {
+    // Otro registro después del primero; mientras falta el primero, la principal ya lo ofrece.
+    if (step !== "record") for (const option of enabled) secondary.push({ label: RECORD_LABEL[option.kind], onClick: () => onRegister(option.kind, view) })
+    if (step !== "items") secondary.push({ label: itemsLabel, onClick: () => go("items") })
+    secondary.push({ label: "Cambiar entrega estimada", onClick: () => go("estimate") })
+    if (step !== "finish") secondary.push({ label: "Registrar salida de taller", onClick: () => go("finish") })
+  }
+  const partsInBody = hasPartsContent(view)
+  const askParts = !partsInBody && flags.canRequestParts
+  const hasMore = secondary.length > 0 || askParts
+  // Al pie, a mano del pulgar: la acción de la etapa o, al elegir el registro, las dos opciones con el mismo peso.
+  const footer = mode === "main" && primary
+    ? <button type="button" className="btnp" onClick={primary.onClick}>{primary.label}</button>
+    : mode === "record"
+      ? <>{enabled.map((option) => <button key={option.kind} type="button" className="btns wide" onClick={() => onRegister(option.kind, view)}>{RECORD_LABEL[option.kind]}</button>)}</>
+      : null
+
   return (
-    <Sheet title={title} onClose={onClose} stable>
+    <Sheet title={title} onClose={onClose} stable footer={footer}>
       {mode === "entry" ? <OtEntryForm view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Ingreso registrado.") }} onBack={() => go("main")} /> : null}
       {mode === "estimate" ? <EstimateForm view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Entrega estimada actualizada.") }} onBack={() => go("main")} /> : null}
       {mode === "items" ? <OtItemsEditor view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Ítems guardados.") }} onBack={() => go("main")} /> : null}
       {mode === "finish" ? <FinishForm view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Salida registrada.") }} onBack={() => go("main")} /> : null}
+      {mode === "record" ? (
+        <>
+          <p className="hint" style={{ marginTop: 0 }}>Esta OT pide {workOrderTypeText(ot).toLowerCase()}. Elige abajo qué vas a registrar.</p>
+          <button type="button" className="btns wide" onClick={() => go("main")}>Volver</button>
+        </>
+      ) : null}
       {mode === "main" ? (
         <>
           <div>
-            <div className="mono" style={{ fontWeight: 600 }}>{eq}</div>
-            <p className="hint">{OT_STATUS_LABELS[ot.status]}{ot.assignedToName && !mine ? ` · ${ot.assignedToName}` : ""}{view.pending ? ` · hay cambios ${SYNC_LABEL.pending.toLowerCase()}` : ""}</p>
-            {onHistory ? <button type="button" className="lnk" style={{ marginTop: 4 }} onClick={() => onHistory(ot.vehicleId)}>Historial del equipo</button> : null}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+              <div className="mono" style={{ fontWeight: 600, fontSize: 17 }}>{eq}</div>
+              <span className={`dtag t-${OT_STATUS_TONES[ot.status]}`}>{OT_STATUS_LABELS[ot.status]}</span>
+            </div>
+            {(ot.assignedToName && !mine) || view.pending ? (
+              <p className="hint">{[ot.assignedToName && !mine ? ot.assignedToName : null, view.pending ? `Hay cambios ${SYNC_LABEL.pending.toLowerCase()}` : null].filter(Boolean).join(" · ")}</p>
+            ) : null}
             {ot.outOfWorksite ? <p className="hint">Equipo de otra faena ({ot.currentWorksiteName ?? ot.worksiteName}). Puedes trabajarla igual.</p> : null}
+            {onHistory ? <button type="button" className="lnk" style={{ marginTop: 4 }} onClick={() => onHistory(ot.vehicleId)}>Historial del equipo</button> : null}
           </div>
           {view.returnedReason ? <Banner><strong>Devuelta: {view.returnedReason}</strong><div>Corrige lo que falta, registra el trabajo de nuevo y registra la salida otra vez.</div></Banner> : null}
           {view.rejected.map((rejected) => (
@@ -180,22 +253,11 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
             </Banner>
           ))}
 
+          {/* Lo pedido y cuándo se entrega: lo que el mecánico necesita a la vista. */}
           <dl className="dl">
-            <Row label="Tipo">{workOrderTypeText(ot)}</Row>
-            <Row label="Solicitó">{ot.requesterName} · {formatDate(ot.requestDate)}</Row>
+            <Row label="Pide">{workOrderTypeText(ot)}</Row>
             {ot.repairDescription ? <Row label="Reparación">{ot.repairDescription}</Row> : null}
-            {ot.observations ? <Row label="Observaciones">{ot.observations}</Row> : null}
-            {entry ? (
-              <>
-                <Row label="Taller">{entry.workshopKind === "interno" ? "Interno" : "Externo"}{entry.workshopName ? ` · ${entry.workshopName}` : ""}</Row>
-                {entry.workshopManagerName ? <Row label="Encargado">{entry.workshopManagerName}</Row> : null}
-                {entry.operatorName ? <Row label="Operador">{entry.operatorName}</Row> : null}
-                <Row label="Ingreso">{formatDateTime(entry.entryAt)}</Row>
-                {meter ? <Row label={entry.odometer != null ? "Odómetro" : "Horómetro"}><span className="mono">{meter}</span></Row> : null}
-                <Row label="Entrega estimada">{formatDate(entry.estimatedDeliveryDate)}</Row>
-              </>
-            ) : null}
-            {ot.exitAt ? <Row label="Salida de taller">{formatDateTime(ot.exitAt)}</Row> : null}
+            {entry ? <Row label="Entrega estimada"><span className="mono nw">{formatDate(entry.estimatedDeliveryDate)}</span></Row> : null}
           </dl>
 
           {ot.items.length > 0 ? (
@@ -234,18 +296,33 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
             </div>
           ) : null}
 
-          <OtPartsSection view={view} />
+          {partsInBody ? <OtPartsSection view={view} /> : null}
 
-          {flags.canStart ? <button type="button" className="btnp" onClick={() => go("entry")}>Registrar ingreso a taller</button> : null}
-          {flags.canWork ? (
-            <>
-              <div className="cap">Registrar el trabajo</div>
-              <button type="button" className="btns wide" onClick={() => onRegister("C", view)}>Registrar correctiva</button>
-              <button type="button" className="btns wide" onClick={() => onRegister("P", view)}>Registrar preventiva</button>
-              <button type="button" className="btns wide" onClick={() => go("items")}>Marcar ítems Sí / No{view.unmarked > 0 ? ` (${view.unmarked})` : ""}</button>
-              <button type="button" className="btns wide" onClick={() => go("estimate")}>Cambiar entrega estimada</button>
-              <button type="button" className="btnp" onClick={() => go("finish")}>Registrar salida de taller</button>
-            </>
+          {/* Sin nada que hacer (OT por recibir o cerrada), los datos son el contenido: se abren solos. */}
+          <Fold id={`ot-datos-${ot.id}`} label="Datos de la orden" defaultOpen={primary === null}>
+            <dl className="dl">
+              <Row label="Solicitó">{ot.requesterName} · <span className="mono nw">{formatDate(ot.requestDate)}</span></Row>
+              {ot.observations ? <Row label="Observaciones">{ot.observations}</Row> : null}
+              {entry ? (
+                <>
+                  <Row label="Taller">{entry.workshopKind === "interno" ? "Interno" : "Externo"}{entry.workshopName ? ` · ${entry.workshopName}` : ""}</Row>
+                  {entry.workshopManagerName ? <Row label="Encargado">{entry.workshopManagerName}</Row> : null}
+                  {entry.operatorName ? <Row label="Operador">{entry.operatorName}</Row> : null}
+                  <Row label="Ingreso"><span className="mono nw">{formatDateTime(entry.entryAt)}</span></Row>
+                  {meter ? <Row label={entry.odometer != null ? "Odómetro" : "Horómetro"}><span className="mono">{meter}</span></Row> : null}
+                </>
+              ) : null}
+              {ot.exitAt ? <Row label="Salida de taller"><span className="mono nw">{formatDateTime(ot.exitAt)}</span></Row> : null}
+            </dl>
+          </Fold>
+
+          {hasMore ? (
+            <section className="sect" aria-labelledby={`ot-mas-${ot.id}`}>
+              <div className="cap" id={`ot-mas-${ot.id}`}>Más acciones</div>
+              {secondary.map((action) => <button key={action.label} type="button" className="btns wide" onClick={action.onClick}>{action.label}</button>)}
+              {askParts ? <OtPartsSection view={view} /> : null}
+              {flags.canWork && noSchedule ? <p className="hint" style={{ marginTop: 0 }}>La preventiva no está disponible: el equipo no tiene pauta.</p> : null}
+            </section>
           ) : null}
           <FieldError message={op.error ?? undefined} />
         </>

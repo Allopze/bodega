@@ -13,7 +13,7 @@ import { isOnline } from "@/lib/mantencion/client/signal"
 import { signOutToMantLogin } from "@/lib/mantencion/client/session"
 import type { DeviceAccount, QueueRecordItem } from "@/lib/mantencion/client/types"
 import { plural } from "@/lib/mantencion/format"
-import { AppActionsProvider, AppDataProvider, type AppActions } from "./app-context"
+import { AppActionsProvider, AppDataProvider, TOAST_MS, type AppActions } from "./app-context"
 import { Broken, Loading, NeedSignal, NoPermission, Revoked } from "./boot-screens"
 import { ChoiceDialog, ConfirmDialog, CONTENT_ID, MODALS_ID } from "./dialog"
 import { DoneScreen } from "./done-screen"
@@ -99,7 +99,12 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
   const toast = useCallback((text: string) => {
     setMessage(text)
     if (toastTimer.current) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setMessage(null), 4_000)
+    toastTimer.current = setTimeout(() => setMessage(null), TOAST_MS)
+  }, [])
+  /** Un toque cierra el aviso antes de tiempo. */
+  const dismissToast = useCallback(() => {
+    if (toastTimer.current) clearTimeout(toastTimer.current)
+    setMessage(null)
   }, [])
   const actions = useMemo<AppActions>(() => ({ syncNow: runtime.syncNow, refreshCatalog: runtime.refresh, toast }), [runtime.syncNow, runtime.refresh, toast])
 
@@ -237,7 +242,11 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
     <>
       <div id={CONTENT_ID} className="mant-shell">{content}</div>
       <div id={MODALS_ID} />
-      <div role="status" aria-live="polite" className={message ? "toast" : "sr"}>{message}</div>
+      {/* La región viva queda siempre montada (así el lector anuncia cada aviso); el aviso es un botón que se cierra al
+          tocarlo. Fuera del orden de Tab: se va solo y el foco nunca queda en algo que desaparece. */}
+      <div role="status" aria-live="polite">
+        {message ? <button type="button" className="toast" tabIndex={-1} onClick={dismissToast}>{message}</button> : null}
+      </div>
       {signOutAsk ? (
         <ConfirmDialog
           title="Tienes registros por enviar"

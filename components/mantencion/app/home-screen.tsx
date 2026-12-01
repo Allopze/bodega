@@ -7,7 +7,7 @@ import { discardDraft } from "@/lib/mantencion/client/drafts"
 import { dueRows, equipmentLabel, workshopEntries, type WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { buildRecent, openObservations, refreshOutcomeMessage, rejectedNotes, rejectedRecords, retryingCount, worksiteSummary } from "@/lib/mantencion/client/home-model"
-import { buildOtViews, type OtView } from "@/lib/mantencion/client/ot-model"
+import { buildOtViews, isClosedStatus, type OtView } from "@/lib/mantencion/client/ot-model"
 import { discardRejectedNote, queueStats, STALE_PENDING_MS } from "@/lib/mantencion/client/queue"
 import { clockAheadWarning } from "@/lib/mantencion/client/freshness"
 import type { DeviceAccount, QueueRecordItem } from "@/lib/mantencion/client/types"
@@ -20,7 +20,7 @@ import { HistorySearchSheet } from "./history-search-sheet"
 import { DraftBanners, DueSection, ObservationBanner, RecentSection, RejectedNotesSection, RejectedSection, WorkshopSection } from "./home-lists"
 import { IconChevronDown, IconChevronRight, IconChevronUp, IconWifi, IconWifiOff } from "./icons"
 import { ObservationSheet } from "./observation-sheet"
-import { OtSection } from "./ot-lists"
+import { OT_HOME_LIMIT, OtSection } from "./ot-lists"
 import { OtSheet } from "./ot-sheet"
 import { PartsHomeSection } from "./parts-home"
 import { RecordDetailSheet } from "./record-detail-sheet"
@@ -109,6 +109,8 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
     for (const records of Object.values(fleetHistory.byVehicle ?? {})) for (const record of records) byId.set(record.id, record)
     return byId
   }, [fleetHistory.byVehicle])
+  // Con OT abiertas asignadas, ese es el trabajo del día: va antes que «Nuevo registro» (R4 de la crítica 2026-12-01).
+  const hasOpenOt = otViews.mine.some((view) => !isClosedStatus(view.ot.status))
   const openOtView = openOt ? otViews.mine.find((view) => view.ot.id === openOt) ?? null : null
   const equipmentOf = (vehicleId: string | null) => {
     const row = rows.find((entry) => entry.eq.id === vehicleId)
@@ -177,7 +179,10 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
           </Banner>
         ) : null}
 
-        {/* Lo que más usa el mecánico va primero, antes de las listas: en un teléfono de 844 px de alto debe quedar sobre el pliegue. */}
+        {/* El trabajo del día primero: las OT abiertas asignadas, las más urgentes arriba y el resto tras «Ver todas». */}
+        {hasOpenOt ? <OtSection views={otViews} onOpen={(view) => setOpenOt(view.ot.id)} limit={OT_HOME_LIMIT} /> : null}
+
+        {/* Lo que más usa el mecánico va antes de las listas: en un teléfono de 844 px de alto debe quedar sobre el pliegue. */}
         <section className="sect" aria-labelledby="h-nuevo">
           <div className="cap" id="h-nuevo">Nuevo registro</div>
           <button type="button" className="bigbtn" onClick={() => start("P")}>Mantención preventiva<IconChevronRight /></button>
@@ -192,7 +197,8 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
 
         <DueSection rows={due} onPick={(row) => start("P", row.eq.id)} />
 
-        <OtSection views={otViews} onOpen={(view) => setOpenOt(view.ot.id)} />
+        {/* Sin OT abiertas, sólo quedan las cerradas recientes: van con las demás listas. */}
+        {hasOpenOt ? null : <OtSection views={otViews} onOpen={(view) => setOpenOt(view.ot.id)} />}
 
         <WorkshopSection entries={inWorkshop} onUpdate={setWorkshop} onOpenWorkOrder={openWorkOrder} />
         <RecentSection rows={recent} now={now} records={historyById} onOpen={setOpenRecord} />

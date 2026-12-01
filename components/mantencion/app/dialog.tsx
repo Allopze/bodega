@@ -333,6 +333,11 @@ export interface SheetProps {
    * adentro puede declararlo desde ellos con `useSheetDirty`.
    */
   dirty?: boolean
+  /**
+   * Barra fija al pie de la hoja (`.sheet-foot`): la acción que toca, siempre a mano del pulgar aunque la hoja
+   * desplace. Va después del contenido en el DOM, así que el orden de lectura y de Tab sigue siendo título → contenido → acción.
+   */
+  footer?: ReactNode
 }
 
 interface SheetGuard {
@@ -361,7 +366,7 @@ export function useSheetDirty(dirty: boolean) {
 }
 
 /** Hoja inferior: para tareas cortas que no justifican cambiar de pantalla. */
-export function Sheet({ title, children, onClose, initialFocus, stable = false, dirty = false }: SheetProps) {
+export function Sheet({ title, children, onClose, initialFocus, stable = false, dirty = false, footer }: SheetProps) {
   const titleId = useId()
   const panel = useRef<HTMLDivElement>(null)
   const [registered, setRegistered] = useState<ReadonlySet<string>>(() => new Set())
@@ -414,12 +419,15 @@ export function Sheet({ title, children, onClose, initialFocus, stable = false, 
   return (
     <Portal>
       <div className="sheetbg" inert={asking ? true : undefined} onClick={(event) => { if (event.target === event.currentTarget) requestClose() }}>
-        <div ref={panel} className={stable ? "sheet sheet-stable" : "sheet"} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+        <div ref={panel} className={["sheet", stable ? "sheet-stable" : "", footer ? "has-foot" : ""].filter(Boolean).join(" ")} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
           <div className="sheet-head">
             <h2 className="h2" id={titleId} style={{ fontSize: 22 }}>{title}</h2>
             <button type="button" className="sheet-close" onClick={requestClose}>Cerrar</button>
           </div>
-          <SheetGuardContext.Provider value={guard}>{children}</SheetGuardContext.Provider>
+          <SheetGuardContext.Provider value={guard}>
+            {children}
+            {footer ? <div className="sheet-foot">{footer}</div> : null}
+          </SheetGuardContext.Provider>
         </div>
       </div>
       {asking ? (
