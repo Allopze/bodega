@@ -8,7 +8,7 @@ import {
 } from "@/app/(app)/mantencion/notas-pedido/actions"
 import { Button } from "@/components/ui/button"
 import { useOperation, type OperationResult } from "@/lib/hooks/use-operation"
-import type { NoteActionKey, VoidBlocker } from "@/lib/services/mantencion/parts-notes/transitions"
+import type { NoteActionKey } from "@/lib/services/mantencion/parts-notes/transitions"
 import { NoteReasonDialog } from "./note-reason-dialog"
 import { isStaleNoteMessage, NOTE_ACTION_LABELS } from "./parts-notes-format"
 
@@ -45,7 +45,8 @@ const REASON_ACTIONS: Record<ReasonAction, {
   },
   rechazar: {
     title: (code) => `Rechazar ${code}`,
-    description: "Se rechazan todas las líneas que siguen pendientes, con este motivo, y quien la pidió lo ve. Después se puede reabrir.",
+    // Rechazar y anular se parecen y no son lo mismo: cada diálogo dice qué hace y remite al otro (crítica de UI, 2026-12-01).
+    description: "No se aprueba lo que sigue pendiente: esas líneas quedan rechazadas con tu motivo, que ve quien pidió la nota, y se pueden reabrir. Si la nota se cargó por error, anúlala.",
     label: "Motivo del rechazo",
     destructive: true,
     run: (noteId, reason) => rejectPartsNoteAction({ noteId, reason }),
@@ -53,7 +54,7 @@ const REASON_ACTIONS: Record<ReasonAction, {
   },
   anular: {
     title: (code) => `Anular ${code}`,
-    description: "Queda visible como anulada, con su motivo, y deja de esperar repuestos. No se puede deshacer.",
+    description: "Para una nota cargada por error: queda anulada, con su motivo, y deja de esperar repuestos y de contar como pendiente. No se puede deshacer. Si sólo no apruebas lo pedido, recházala.",
     label: "Motivo de la anulación",
     destructive: true,
     run: (noteId, reason) => voidPartsNoteAction({ noteId, reason }),
@@ -70,37 +71,19 @@ const REASON_ACTIONS: Record<ReasonAction, {
 }
 
 /**
- * Lo que impide anular, dicho antes del enlace (UI-NP-1, opción B): «Anula primero la solicitud» + el folio, o la OT donde se
- * libera. El enlace sólo va si quien mira puede abrir ese destino (M1): si no, el folio queda como texto, igual que `CodeLink`.
- */
-function VoidBlockerNote({ blocker, canOpenRequests, canOpenWorkOrder }: { blocker: VoidBlocker; canOpenRequests: boolean; canOpenWorkOrder: boolean }) {
-  const canOpen = blocker.target === "solicitud" ? canOpenRequests : blocker.target === "ot" ? canOpenWorkOrder : false
-  const href = canOpen ? blocker.href : null
-  return (
-    <p className="text-sm text-[var(--color-text-muted)]">
-      {blocker.text}{" "}
-      {href && blocker.linkLabel
-        ? <Link href={href} className={REQUEST_LINK}>{blocker.linkLabel}</Link>
-        : blocker.linkLabel && <span className="font-mono font-semibold">{blocker.linkLabel}</span>}
-    </p>
-  )
-}
-
-/**
  * Acciones de cabecera de la nota en el encabezado de la página (acciones de toda la nota: regla 5 de `app/AGENTS.md`).
- * Muestra sólo las que el servidor dijo que valen para quien mira (`actions`, de `allowedNoteActions`). «Aceptar y enviar a
- * compra» no pide confirmación ni motivo y deja a la vista el enlace a la solicitud que salió; las demás piden un motivo
- * escrito en un diálogo. Con un impedimento para anular (`voidBlocker`), «Anular nota» no se ofrece: se dice qué falta
- * (UI-NP-1). El servidor vuelve a validar estado, permiso y alcance en cada una: esto es presentación, no autorización.
+ * Muestra sólo las que el servidor dijo que valen para quien mira (`actions`, de `allowedNoteActions`; la página ya quitó «Anular
+ * nota» si algo lo impide y lo dice bajo el encabezado, UI-NP-1). «Aceptar y enviar a compra» no pide confirmación ni motivo y
+ * deja a la vista el enlace a la solicitud que salió; las demás piden un motivo escrito en un diálogo. El servidor vuelve a
+ * validar estado, permiso y alcance en cada una: esto es presentación, no autorización.
+ *
+ * El encabezado comparte fila con la miga de pan: sólo lleva botones y, tras aceptar, la frase corta de la solicitud. Una oración
+ * larga aquí corta la miga («Control op… / Mant… / Notas de pedido»).
  */
-export function NoteHeaderActions({ noteId, code, actions, voidBlocker = null, canOpenRequests = false, canOpenWorkOrder = false }: {
+export function NoteHeaderActions({ noteId, code, actions }: {
   noteId: string
   code: string
   actions: readonly NoteActionKey[]
-  voidBlocker?: VoidBlocker | null
-  /** Quien mira puede abrir las solicitudes y las OT: sólo entonces el impedimento para anular las enlaza (M1). */
-  canOpenRequests?: boolean
-  canOpenWorkOrder?: boolean
 }) {
   const router = useRouter()
   const op = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
@@ -108,14 +91,13 @@ export function NoteHeaderActions({ noteId, code, actions, voidBlocker = null, c
   const [sent, setSent] = React.useState<SentRequest | null>(null)
   // El botón que abrió el diálogo: al cerrarlo, el foco vuelve ahí (UI-TRV-17).
   const triggerRef = React.useRef<HTMLButtonElement | null>(null)
-  const shown = voidBlocker ? actions.filter((key) => key !== "anular") : actions
-  if (shown.length === 0 && !sent && !voidBlocker) return null
+  if (actions.length === 0 && !sent) return null
   const spec = dialog ? REASON_ACTIONS[dialog] : null
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        {shown.map((key) => key === "aceptar" ? (
+        {actions.map((key) => key === "aceptar" ? (
           <Button
             key={key}
             size="sm"
@@ -146,7 +128,6 @@ export function NoteHeaderActions({ noteId, code, actions, voidBlocker = null, c
             <Link href={`/solicitudes/${sent.requestId}`} className={REQUEST_LINK}>{sent.requestCode}</Link>.
           </p>
         )}
-        {voidBlocker && <VoidBlockerNote blocker={voidBlocker} canOpenRequests={canOpenRequests} canOpenWorkOrder={canOpenWorkOrder} />}
       </div>
       {dialog && spec && (
         <NoteReasonDialog

@@ -125,8 +125,12 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
  * para completarla antes de enviar) y «Rechazar esta línea» (con motivo). Quien administra la nota ve todas; quien sólo compra
  * (`mant:np:purchase`), «Armar solicitud…». Una nota sin OT no aparta stock: no ofrece «Reservar de bodega». El servidor vuelve
  * a validar permiso, alcance y estado en cada acción.
+ *
+ * `inHeader`: con una sola línea pendiente la cabecera de la ficha ya ofrece lo mismo para toda la nota («Aceptar y enviar a
+ * compra», «Rechazar nota»; `lineActionsCoveredByHeader`): aquí no se repite, para no mostrar el mismo gesto en dos niveles.
+ * Si no queda nada que ofrecer, la línea no dibuja la barra de acciones.
  */
-export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOptions = [], canManage = true, hasWorkOrder = true }: {
+export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOptions = [], canManage = true, hasWorkOrder = true, inHeader }: {
   noteId: string
   line: PartsNoteDetailLine
   worksiteName: string
@@ -138,6 +142,8 @@ export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOpti
   canManage?: boolean
   /** La nota tiene OT: sin ella no hay reserva. */
   hasWorkOrder?: boolean
+  /** Lo que la cabecera ya ofrece para esta línea, la única pendiente: no se repite aquí. */
+  inHeader?: { send: boolean; reject: boolean }
 }) {
   const router = useRouter()
   const [dialog, setDialog] = React.useState<"take" | "reject" | null>(null)
@@ -148,7 +154,9 @@ export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOpti
   const send = useOperation({ feedback: "toast" })
   const canTake = line.productId !== null || stockOptions.length > 0
   const showTake = canManage && hasWorkOrder
-  if (!canManage && !buyHref) return null
+  const showSend = canManage && !inHeader?.send
+  const showReject = canManage && !inHeader?.reject
+  if (!showTake && !showSend && !showReject && !buyHref) return null
 
   function sendToPurchase() {
     send.run(
@@ -178,13 +186,13 @@ export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOpti
             Reservar de bodega
           </Button>
         )}
-        {canManage && <Button type="button" variant="secondary" size="sm" loading={send.pending} onClick={sendToPurchase}>Enviar esta línea a compra</Button>}
+        {showSend && <Button type="button" variant="secondary" size="sm" loading={send.pending} onClick={sendToPurchase}>Enviar esta línea a compra</Button>}
         {buyHref && (
           <Button asChild variant="ghost" size="sm" title="Abre la solicitud con esta línea para completarla antes de enviar">
             <Link href={buyHref}>Armar solicitud…</Link>
           </Button>
         )}
-        {canManage && (
+        {showReject && (
           <Button ref={rejectRef} type="button" variant="ghost-danger" size="sm" onClick={() => setDialog("reject")}>Rechazar esta línea</Button>
         )}
       </div>

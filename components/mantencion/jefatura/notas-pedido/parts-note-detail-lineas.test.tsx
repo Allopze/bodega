@@ -119,6 +119,70 @@ describe("PartsNoteDetailView: líneas", () => {
     expect(resolved!.queryByRole("link", { name: "Armar solicitud…" })).toBeNull()
   })
 
+  describe("con una sola línea pendiente, la línea no repite lo que ya ofrece la cabecera (crítica de UI, 2026-12-01)", () => {
+    const send = "Enviar esta línea a compra"
+    const reject = "Rechazar esta línea"
+    const pendingLine = (id: string, description: string) => noteLine({ id, description, productId: null, freeInWorksite: null })
+
+    it("nota «enviada» de una línea: la cabecera acepta y rechaza; la línea conserva sólo lo que la cabecera no hace", () => {
+      view({ note: noteDetail({ status: "enviada", actions: ["aceptar", "en_espera", "rechazar", "anular"] }) })
+      const [line] = lineItems().map((item) => within(item))
+      expect(line!.getByRole("button", { name: "Reservar de bodega" })).toBeTruthy()
+      expect(line!.getByRole("link", { name: "Armar solicitud…" })).toBeTruthy()
+      expect(line!.queryByRole("button", { name: send })).toBeNull()
+      expect(line!.queryByRole("button", { name: reject })).toBeNull()
+    })
+
+    it("nota «aceptada»: la cabecera ya no acepta, así que la línea conserva «Enviar esta línea a compra»; «Rechazar nota» sí cubre el rechazo", () => {
+      view({ note: noteDetail({ status: "aceptada", actions: ["en_espera", "rechazar", "anular"] }) })
+      const [line] = lineItems().map((item) => within(item))
+      expect(line!.getByRole("button", { name: send })).toBeTruthy()
+      expect(line!.queryByRole("button", { name: reject })).toBeNull()
+    })
+
+    it("nota «en gestión» con una línea que sigue pendiente entre otras ya resueltas: igual, sin «Rechazar esta línea»", () => {
+      view({
+        note: noteDetail({
+          status: "en_gestion",
+          actions: ["rechazar", "anular"],
+          lines: [noteLine({ id: "i0", description: "Filtro ya reservado", resolution: "desde_stock", stage: "en_bodega" }), pendingLine("i1", "Correa")],
+        }),
+      })
+      const pending = lineItems().map((item) => within(item)).find((item) => item.queryByText("Correa"))!
+      expect(pending.getByRole("button", { name: send })).toBeTruthy()
+      expect(pending.queryByRole("button", { name: reject })).toBeNull()
+    })
+
+    it("con varias líneas pendientes cada una conserva sus acciones y la cabecera las suyas: sin cambios", () => {
+      view({ note: noteDetail({ status: "enviada", actions: ["aceptar", "en_espera", "rechazar", "anular"], lines: [pendingLine("i1", "Correa"), pendingLine("i2", "Filtro")] }) })
+      for (const line of lineItems().map((item) => within(item))) {
+        expect(line.getByRole("button", { name: send })).toBeTruthy()
+        expect(line.getByRole("button", { name: reject })).toBeTruthy()
+      }
+    })
+
+    it("en espera la línea no actúa y la cabecera conserva «Rechazar nota»: no se quita nada de lo que se puede hacer", () => {
+      view({ note: noteDetail({ status: "en_espera", holdReason: "Falta confirmar el modelo", actions: ["aceptar", "rechazar", "anular"] }) })
+      const [line] = lineItems().map((item) => within(item))
+      expect(line!.queryByRole("button")).toBeNull()
+    })
+
+    it("sin nada propio que ofrecer (sin OT ni enlace para armar la solicitud) la línea no dibuja la barra de acciones", () => {
+      view({ buyHref: null, note: noteDetail({ status: "enviada", workOrderId: null, workOrderFolio: null, actions: ["aceptar", "en_espera", "rechazar", "anular"] }) })
+      const [line] = lineItems()
+      expect(within(line!).queryByRole("button")).toBeNull()
+      expect(within(line!).queryByRole("link", { name: "Armar solicitud…" })).toBeNull()
+      expect(line!.querySelector(".border-t")).toBeNull()
+    })
+
+    it("quien sólo compra (sin permiso de administrar, sin acciones de cabecera) conserva «Armar solicitud…»", () => {
+      view({ note: noteDetail({ canManage: false, canBuy: true, actions: [] }) })
+      const [line] = lineItems().map((item) => within(item))
+      expect(line!.getByRole("link", { name: "Armar solicitud…" })).toBeTruthy()
+      expect(line!.queryByRole("button")).toBeNull()
+    })
+  })
+
   it("una nota cerrada, rechazada o anulada no ofrece ninguna acción de línea, aunque una línea siga pendiente o «en compra» sin compra (importadas)", () => {
     for (const status of ["cerrada", "rechazada", "anulada"] as const) {
       view({

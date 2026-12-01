@@ -11,7 +11,7 @@ import {
  * Bandeja de notas de pedido de punta a punta (ADR mantención 0001, D30 a D34 y puntos 3 y 4 de la fase 2), con la interfaz real y
  * sólo en escritorio (el chip «N urgentes» vive en la barra superior, de xl para arriba):
  *
- *   1  las pestañas «Por resolver», «En compra», «En recepción» y «Cerradas» cuentan y listan cada nota en UNA sola;
+ *   1  las pestañas «Pendientes», «En compra», «En recepción» y «Cerradas» cuentan y listan cada nota en UNA sola;
  *   2  elegir líneas de DOS notas con las casillas y «Enviar a compra» desde la barra al pie: el aviso trae los enlaces a las
  *      solicitudes, las notas pasan a «En compra» y en la base las solicitudes nacieron APROBADAS (decisión de jefatura);
  *   3  «Rechazar» en lote exige un motivo (diálogo) y deja la nota en «Cerradas», rechazada;
@@ -61,7 +61,7 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     await page.goto(BANDEJA)
     // Sin pestaña en la URL, jefatura abre donde está su trabajo y la pestaña activa queda marcada.
     await expect(page).toHaveURL(/estado=por_revisar/, { timeout: 30_000 })
-    await expect(pestana(page, "Por resolver")).toHaveAttribute("aria-current", "page")
+    await expect(pestana(page, "Pendientes")).toHaveAttribute("aria-current", "page")
     const antes: ConteoPestanas = await leerPestanas(page)
 
     base = await idsBase()
@@ -78,14 +78,14 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     await page.reload()
     const despues = await leerPestanas(page)
     expect(despues).toEqual({
-      "Por resolver": antes["Por resolver"] + 5, "En compra": antes["En compra"], "En recepción": antes["En recepción"] + 1, "Cerradas": antes["Cerradas"] + 1,
+      "Pendientes": antes["Pendientes"] + 5, "En compra": antes["En compra"], "En recepción": antes["En recepción"] + 1, "Cerradas": antes["Cerradas"] + 1,
     })
 
     // Acotada a esta corrida: cada pestaña dice cuántas son suyas y lista cada nota donde corresponde, y en ninguna otra.
     await page.goto(MIAS("por_revisar"))
-    await expect.poll(() => leerPestanas(page), { timeout: 30_000 }).toEqual({ "Por resolver": 5, "En compra": 0, "En recepción": 1, "Cerradas": 1 })
+    await expect.poll(() => leerPestanas(page), { timeout: 30_000 }).toEqual({ "Pendientes": 5, "En compra": 0, "En recepción": 1, "Cerradas": 1 })
     const dondeEsta: Record<Pestana, Clave[]> = {
-      "Por resolver": ["a", "b", "c", "urgente", "antigua"], "En compra": [], "En recepción": ["recibida"], "Cerradas": ["cerrada"],
+      "Pendientes": ["a", "b", "c", "urgente", "antigua"], "En compra": [], "En recepción": ["recibida"], "Cerradas": ["cerrada"],
     }
     for (const nombre of PESTANAS) {
       await pestana(page, nombre).click()
@@ -153,10 +153,10 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
       expect((await eventosDeNota(nota.id)).at(-1)).toMatchObject({ kind: "transicion", to: "en_compra" })
     }
 
-    // Las dos notas salieron de «Por resolver» y están en «En compra» (esperan su orden de compra).
+    // Las dos notas salieron de «Pendientes» y están en «En compra» (esperan su orden de compra).
     await expect(filaDe(page, notas.a)).toHaveCount(0, { timeout: 30_000 })
     await expect(filaDe(page, notas.b)).toHaveCount(0)
-    await expect.poll(() => leerPestanas(page), { timeout: 30_000 }).toEqual({ "Por resolver": 3, "En compra": 2, "En recepción": 1, "Cerradas": 1 })
+    await expect.poll(() => leerPestanas(page), { timeout: 30_000 }).toEqual({ "Pendientes": 3, "En compra": 2, "En recepción": 1, "Cerradas": 1 })
     await pestana(page, "En compra").click()
     await expect(pestana(page, "En compra")).toHaveAttribute("aria-current", "page", { timeout: 30_000 })
     for (const nota of [notas.a, notas.b]) {
@@ -205,9 +205,9 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     // El lote rechaza línea por línea: a la primera la nota queda «Por resolver» y con la última, rechazada (el estado se deriva de las líneas).
     expect((await eventosDeNota(notas.c.id)).map((evento) => `${evento.from ?? "·"}>${evento.to}`)).toEqual(["·>enviada", "enviada>en_gestion", "en_gestion>rechazada"])
 
-    // Salió de «Por resolver» y está en «Cerradas», con su estado.
+    // Salió de «Pendientes» y está en «Cerradas», con su estado.
     await expect(filaDe(page, notas.c)).toHaveCount(0, { timeout: 30_000 })
-    await expect.poll(() => leerPestanas(page), { timeout: 30_000 }).toEqual({ "Por resolver": 2, "En compra": 2, "En recepción": 1, "Cerradas": 2 })
+    await expect.poll(() => leerPestanas(page), { timeout: 30_000 }).toEqual({ "Pendientes": 2, "En compra": 2, "En recepción": 1, "Cerradas": 2 })
     await pestana(page, "Cerradas").click()
     await expect(filaDe(page, notas.c)).toBeVisible({ timeout: 30_000 })
     await expect(filaDe(page, notas.c)).toContainText("Rechazada")

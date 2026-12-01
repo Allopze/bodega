@@ -65,3 +65,29 @@ describe("«Enviar esta línea a compra» de una línea", () => {
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("No tienes permiso para esta acción."))
   })
 })
+
+describe("`inHeader`: lo que la cabecera ya ofrece para la línea única no se repite", () => {
+  it("sin nada en la cabecera se ve todo, como siempre", () => {
+    render(<NoteLineActions {...props} canManage inHeader={{ send: false, reject: false }} />)
+    for (const name of ["Reservar de bodega", "Enviar esta línea a compra", "Rechazar esta línea"]) expect(screen.getByRole("button", { name })).toBeTruthy()
+  })
+
+  it("con «Aceptar y enviar a compra» y «Rechazar nota» arriba, la línea sólo conserva reservar y armar la solicitud", () => {
+    render(<NoteLineActions {...props} canManage inHeader={{ send: true, reject: true }} />)
+    expect(screen.getByRole("button", { name: "Reservar de bodega" })).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Armar solicitud…" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Enviar esta línea a compra" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Rechazar esta línea" })).toBeNull()
+  })
+
+  it("cada mitad es independiente: la cabecera puede cubrir sólo el rechazo", () => {
+    render(<NoteLineActions {...props} canManage inHeader={{ send: false, reject: true }} />)
+    expect(screen.getByRole("button", { name: "Enviar esta línea a compra" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Rechazar esta línea" })).toBeNull()
+  })
+
+  it("si no queda nada que ofrecer no dibuja nada", () => {
+    const { container } = render(<NoteLineActions {...props} buyHref={null} hasWorkOrder={false} canManage inHeader={{ send: true, reject: true }} />)
+    expect(container.textContent).toBe("")
+  })
+})

@@ -13,8 +13,10 @@ import { can, requireAnyPermission } from "@/lib/auth/can"
 import { earlyMonthAwareRange } from "@/lib/indicators/period"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
-import { legacyTabRedirect, parseLookerTab, pickFilterParams } from "@/lib/services/mantencion/looker/filters"
-import { loadLookerContext } from "@/lib/services/mantencion/looker/resolve"
+import { legacyTabRedirect, multiValue, parseLookerTab, pickFilterParams } from "@/lib/services/mantencion/looker/filters"
+import { hasExplicitUnit, pickPlanningUnit, withUnitHref } from "@/lib/services/mantencion/looker/planning-unit"
+import { loadLookerContext, loadPlanningUnitCounts } from "@/lib/services/mantencion/looker/resolve"
+import { logger } from "@/lib/logger"
 import { todayInChile } from "@/lib/utils"
 import { CorrectivoTab } from "./correctivo-tab"
 import { renderHoyTab } from "./hoy-tab"
@@ -30,8 +32,14 @@ const PANEL = "/mantencion/panel"
 
 /**
  * Panel de mantención con cuatro pestañas: «Hoy» (el Panel operativo de siempre), Planificación, Correctivo y
- * Preventivo. La pestaña viaja en `pestana` y la unidad de control en `unidad` (km por defecto, omitido en la URL);
- * cada pestaña es un enlace que conserva la unidad, el período y la faena y suelta los filtros propios.
+ * Preventivo. La pestaña viaja en `pestana` y la unidad de control en `unidad` (km por defecto, omitido en la URL de
+ * Correctivo y Preventivo); cada pestaña es un enlace que conserva la unidad, el período y la faena y suelta los filtros
+ * propios.
+ *
+ * Planificación sin `unidad` abre en la unidad que tiene equipos vencidos (o, si las dos o ninguna, en la que tiene más
+ * equipos): la página redirige a la misma URL con `unidad` escrita, así no cambia sola al tocar un filtro y el Excel, los
+ * chips y los enlaces de las pestañas ven la unidad que se ve (crítica 2026-12-01, R1). Abría en kilómetros: 14 equipos y
+ * «Vencidas 0» mientras los 114 por horas (7 vencidas) quedaban detrás de un segmento sin cifras.
  *
  * Compatibilidad: un enlace guardado con `pestana=camiones|maquinas` (las pestañas «Por kilómetros» y «Por horas»
  * de antes) se redirige a `pestana=correctivo` con su unidad y el resto de los parámetros intactos, así la URL que
@@ -57,7 +65,20 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
 
   const viewer = viewerFromSession(session)
   const today = todayInChile()
-  const context = await loadLookerContext(viewer, params, today)
+
+  // Planificación: los equipos y las vencidas de cada unidad, para decidir con cuál abre y para rotular los segmentos.
+  // Si la consulta falla la pestaña sigue (sin cifras en los segmentos y en kilómetros, como antes): es un complemento.
+  const unitCounts = tab === "planificacion"
+    ? loadPlanningUnitCounts(viewer, multiValue(params, "faena"), today).catch((error: unknown) => {
+      logger.error("[panel-mantencion] equipos por unidad fallaron", error)
+      return null
+    })
+    : null
+  if (unitCounts && !hasExplicitUnit(params)) {
+    const counts = await unitCounts
+    if (counts) redirect(withUnitHref(PANEL, params, pickPlanningUnit(counts)))
+  }
+  const [context, planningUnitCounts] = await Promise.all([loadLookerContext(viewer, params, today), unitCounts])
   const chips = filterChips(context.filters, context.options, context.cross)
   const tabLabel = PANEL_TABS.find((item) => item.value === tab)?.label ?? ""
 
@@ -99,6 +120,7 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
             cross={context.cross}
             chips={chips}
             overflow={tab === "planificacion" ? <PlanningDateFilter filters={context.filters} today={today} part="range" /> : undefined}
+            unitCounts={planningUnitCounts}
           >
             {tab === "planificacion" ? <PlanningDateFilter filters={context.filters} today={today} part="shortcuts" /> : null}
           </LookerFilterBar>

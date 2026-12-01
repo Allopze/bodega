@@ -98,14 +98,20 @@ test("jefatura ve el hito por confirmar en la bandeja y en el detalle, y lo conf
   await expect(alerts).toContainText("Hito por confirmar")
   await expect(page.getByText(/Hito por confirmar: El servicio hecho no es el que tocaba ni el siguiente|Hito por confirmar: Se hizo el servicio siguiente al que tocaba, sin decisión de jefatura/).first()).toBeVisible()
 
-  // «Confirmar hito»: los candidatos son los hitos del servicio hecho (40.000 km), los más cercanos a la lectura primero.
+  // «Confirmar hito»: los candidatos son los hitos del servicio hecho (40.000 km), los más cercanos a la lectura primero, escritos
+  // como «Hito de los 40.000 km» (la cifra pelada se confundiría con el tipo de pauta) y con su distancia a la lectura.
   await page.getByRole("button", { name: "Confirmar hito", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: new RegExp(`^Confirmar el hito de ${record.folio}`) })
   await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText("no se puede cambiar después")
   const submit = dialog.getByRole("button", { name: "Confirmar hito", exact: true })
   await expect(submit).toBeDisabled()
-  await dialog.getByRole("combobox", { name: /^Hito que cubrió/ }).click()
-  await page.getByRole("option", { name: "40.000 km", exact: true }).click()
+  const hito = dialog.getByRole("radiogroup", { name: /^Hito que cubrió/ }).getByRole("radio", { name: "Hito de los 40.000 km", exact: true })
+  // La más cercana a la lectura (38.000 km) ya viene elegida y lo dice; elegirla de nuevo no cambia nada.
+  await expect(hito).toBeChecked()
+  await expect(hito).toContainText("la más cercana")
+  await hito.click()
+  await expect(hito).toBeChecked()
   // Sin motivo (o con uno corto) no se confirma.
   await dialog.getByLabel(/^Motivo/).fill("corto")
   await expect(submit).toBeDisabled()

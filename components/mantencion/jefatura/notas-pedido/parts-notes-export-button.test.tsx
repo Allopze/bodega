@@ -7,8 +7,8 @@ afterEach(cleanup)
 
 describe("PartsNotesExportButton", () => {
   it("es un enlace de descarga (ExportLink, sin diálogo) que lleva la pestaña y los filtros de la bandeja, sin los vacíos", () => {
-    render(<PartsNotesExportButton tabLabel="Por resolver" params={{ estado: "por_revisar", faena: "ws-2", urgencia: "urgente", desde: undefined, equipo: "" }} />)
-    const link = screen.getByRole("link", { name: /Exportar Excel de «Por resolver»/ })
+    render(<PartsNotesExportButton tabLabel="Pendientes" params={{ estado: "por_revisar", faena: "ws-2", urgencia: "urgente", desde: undefined, equipo: "" }} />)
+    const link = screen.getByRole("link", { name: /Exportar Excel de «Pendientes»/ })
     const url = new URL(link.getAttribute("href")!, "http://localhost")
     expect(url.pathname).toBe("/api/mantencion/notas-pedido/export")
     expect(Object.fromEntries(url.searchParams)).toEqual({ estado: "por_revisar", faena: "ws-2", urgencia: "urgente" })

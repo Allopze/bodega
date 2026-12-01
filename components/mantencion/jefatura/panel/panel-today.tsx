@@ -1,5 +1,6 @@
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
-import type { PanelQueueCounts } from "@/lib/services/mantencion/panel"
+import { DUE_SOON_DAYS } from "@/lib/services/mantencion/equipment-list"
+import type { PanelQueueCounts, QueueOrderAction } from "@/lib/services/mantencion/panel"
 import { formatQty } from "@/lib/utils"
 
 /**
@@ -71,16 +72,98 @@ export function pendingReviewHref(worksiteId: string | null): string {
   return `/mantencion/registros?revision=pendiente${worksiteId ? `&faena=${encodeURIComponent(worksiteId)}` : ""}`
 }
 
+/** La pestaña de «Órdenes de trabajo» donde espera cada acción de la cola: la lista que abre «OT que te esperan». */
+const ORDER_ACTION_TAB: Record<QueueOrderAction, string> = {
+  assign: "solicitada",
+  receive: "trabajo_terminado",
+  conform: "recepcionada",
+  start: "asignada",
+  work: "en_ejecucion",
+}
+
+/** Las acciones de OT en el orden del flujo; la primera con trabajo es el destino de «OT que te esperan». */
+const ORDER_ACTIONS: readonly QueueOrderAction[] = ["assign", "receive", "conform", "start", "work"]
+
+/** Las que la cola reparte por mecánico asignado: su lista lleva `mecanico=<quien mira>` para mostrar sólo las suyas. */
+const MINE_ACTIONS: readonly QueueOrderAction[] = ["start", "work"]
+
 /**
  * Los destinos de las cifras de la franja, con la faena elegida. Una prueba contra Postgres
  * (`indicators-pglite.test.ts`) abre cada uno con el parser de su pantalla y compara lo que lista con la cifra (R7).
+ * `userId` es quien mira: las OT «asignadas a ti» se listan con su `mecanico`.
  */
-export function panelTodayHrefs(worksiteId: string | null): { unassigned: string; inWorkshop: string; review: string } {
+export function panelTodayHrefs(worksiteId: string | null, userId?: string): {
+  unassigned: string
+  inWorkshop: string
+  review: string
+  overdue: string
+  dueSoon: string
+  orders: Record<QueueOrderAction, string>
+} {
   const faena = worksiteId ? `&faena=${encodeURIComponent(worksiteId)}` : ""
+  const orders = Object.fromEntries(ORDER_ACTIONS.map((action) => {
+    const mine = MINE_ACTIONS.includes(action) && userId ? `&mecanico=${encodeURIComponent(userId)}` : ""
+    return [action, `/mantencion/ot?estado=${ORDER_ACTION_TAB[action]}${faena}${mine}`]
+  })) as Record<QueueOrderAction, string>
   return {
-    unassigned: `/mantencion/ot?estado=solicitada${faena}`,
+    unassigned: orders.assign,
     inWorkshop: `/mantencion/equipos?taller=1${faena}`,
     review: pendingReviewHref(worksiteId),
+    // Los equipos vencidos (`estado=vencida`) y los vencidos o por vencer en la semana (`vence=7`): Equipos mezcla km y horas.
+    overdue: `/mantencion/equipos?estado=vencida${faena}`,
+    dueSoon: `/mantencion/equipos?vence=${DUE_SOON_DAYS}${faena}`,
+    orders,
+  }
+}
+
+/** Las OT de la cola de quien mira, por acción, en el orden del flujo y sin las que están en cero. */
+function waitingOrders(queue: PanelQueueCounts | null): Array<{ action: QueueOrderAction; count: number }> {
+  if (!queue) return []
+  return ORDER_ACTIONS.map((action) => ({ action, count: queue.orders[action] })).filter((item) => item.count > 0)
+}
+
+/**
+ * Qué lleva la primera celda de la franja (crítica 2026-12-01, tercera tanda, R2): para quien asigna mecánico, las
+ * órdenes por asignar; para quien no asigna pero tiene OT que esperan su acción (recibir el equipo, dar la conformidad,
+ * ingresar o trabajar la suya), «OT que te esperan»; sin nada que hacer, la celda neutra de siempre. `null` = no ve las
+ * órdenes y la celda no se ofrece. Lo usa también el gráfico de OT abiertas para no repetir «Por asignar» si la franja ya lo dice.
+ */
+export function ordersCellKind({ unassignedOrders, canAssign, queue }: { unassignedOrders: number | null; canAssign: boolean; queue: PanelQueueCounts | null }): "unassigned" | "waiting" | null {
+  if (unassignedOrders === null) return null
+  return !canAssign && waitingOrders(queue).length > 0 ? "waiting" : "unassigned"
+}
+
+/** «1 por recibir · 4 por dar conformidad»: de qué se componen las OT que te esperan. Una sola acción sólo nombra la etapa. */
+function waitingText(items: Array<{ action: QueueOrderAction; count: number }>): string {
+  const mine = items.filter((item) => MINE_ACTIONS.includes(item.action)).reduce((sum, item) => sum + item.count, 0)
+  const kinds = [
+    ...items.filter((item) => !MINE_ACTIONS.includes(item.action)).map((item) => ({
+      count: item.count,
+      text: item.action === "assign" ? "por asignar" : item.action === "receive" ? "por recibir" : "por dar conformidad",
+    })),
+    ...(mine > 0 ? [{ count: mine, text: mine === 1 ? "asignada a ti" : "asignadas a ti" }] : []),
+  ]
+  return kinds.length === 1 ? kinds[0]!.text : kinds.map((kind) => `${formatQty(kind.count)} ${kind.text}`).join(" · ")
+}
+
+/**
+ * «OT que te esperan N»: la primera celda de quien no asigna. Con una sola etapa abre su lista; con varias no enlaza y
+ * el secundario dice cuántas hay en cada una (ninguna pestaña las lista todas). Para
+ * las asignadas a ti (ingresar o trabajar la suya) la lista va filtrada por tu mecánico, y con la faena elegida.
+ */
+function waitingStat(queue: PanelQueueCounts | null, hrefs: ReturnType<typeof panelTodayHrefs>): SummaryStat | null {
+  const items = waitingOrders(queue)
+  if (items.length === 0) return null
+  const total = items.reduce((sum, item) => sum + item.count, 0)
+  return {
+    key: "ot-te-esperan",
+    label: "OT que te esperan",
+    value: total,
+    tone: "signal",
+    secondary: waitingText(items),
+    // Una cifra enlaza sólo a una lista que muestra lo mismo que cuenta: con OT en varias etapas ninguna pestaña las
+    // lista todas, así que la cifra no enlaza y el secundario dice cuántas hay en cada una (integración 2026-12-01).
+    href: items.length === 1 ? hrefs.orders[items[0]!.action] : undefined,
   }
 }
 
@@ -94,17 +177,22 @@ export function panelTodayHrefs(worksiteId: string | null): { unassigned: string
  * En cero no hay enlace: «Ninguna» no abre una lista vacía. `null` = la persona no puede ver ese dato (órdenes sin
  * `mant:ot:view_*`) o la consulta falló: la cifra no se ofrece en vez de mostrar un cero falso.
  * Máximo cuatro cifras (regla A1). Las notas de pedido por resolver ya tienen su número en el menú: no se repiten aquí.
+ *
+ * Empieza por lo que le toca a quien mira (crítica 2026-12-01, tercera tanda, R2): «Órdenes por asignar» para quien asigna
+ * mecánico; «OT que te esperan» para quien no asigna pero tiene OT que esperan su acción (`ordersCellKind`). Y separa lo
+ * vencido de lo que vence: «Mantenciones vencidas» y, debajo, cuántas más vencen esta semana (antes eran las mismas 7).
  */
 export function PanelToday({
   unassignedOrders,
   canAssign = true,
   queue = null,
+  userId,
   inWorkshop,
   inWorkshopByOrder = null,
   pendingReview,
   canReview,
+  overdue = null,
   dueIn7Days,
-  dueHref,
   worksiteId,
 }: {
   unassignedOrders: number | null
@@ -112,6 +200,8 @@ export function PanelToday({
   canAssign?: boolean
   /** Lo que le toca a quien mira según la cola de trabajo (la definición del menú); `null` = no se pudo leer. */
   queue?: PanelQueueCounts | null
+  /** Quien mira: «asignadas a ti» se abre con su mecánico. Sin él esa lista no se puede acotar a él. */
+  userId?: string
   inWorkshop: number | null
   /** De los equipos en taller, los que están por una OT en ejecución; el resto, por una correctiva sin OT. */
   inWorkshopByOrder?: number | null
@@ -119,15 +209,19 @@ export function PanelToday({
   pendingReview: number | null
   /** Quien revisa registros (`mant:records:review`) ve el pendiente en tono de alerta y con enlace (UI-PAN-37). */
   canReview: boolean
-  /** Equipos vencidos o cuya próxima preventiva vence en 7 días (km y horas juntas); `null` = no se pudo calcular. */
+  /** Equipos con la próxima mantención vencida (km y horas juntas): lo que lista `/mantencion/equipos?estado=vencida`. */
+  overdue?: number | null
+  /** Equipos vencidos o cuya próxima preventiva vence en 7 días (km y horas juntas): lo que lista `?vence=7`; `null` = no se pudo calcular. */
   dueIn7Days: number | null
-  /** Equipos con `?vence=7` y la faena elegida: la lista de los mismos equipos que cuenta la cifra. */
-  dueHref: string
   worksiteId: string | null
 }) {
-  const hrefs = panelTodayHrefs(worksiteId)
+  const hrefs = panelTodayHrefs(worksiteId, userId)
   const stats: SummaryStat[] = []
-  if (unassignedOrders !== null) {
+  const first = ordersCellKind({ unassignedOrders, canAssign, queue })
+  if (first === "waiting") {
+    const waiting = waitingStat(queue, hrefs)
+    if (waiting) stats.push(waiting)
+  } else if (first === "unassigned" && unassignedOrders !== null) {
     stats.push({
       key: "ot-por-asignar",
       label: "Órdenes por asignar",
@@ -150,17 +244,7 @@ export function PanelToday({
     })
   }
   if (pendingReview !== null) stats.push(reviewStat({ pendingReview, canReview, queue, worksiteId }))
-  if (dueIn7Days !== null) {
-    stats.push({
-      key: "vencen-7-dias",
-      label: "Vencen en 7 días",
-      value: dueIn7Days === 0 ? "Ninguno" : dueIn7Days,
-      valueKind: dueIn7Days === 0 ? "text" : "number",
-      tone: dueIn7Days > 0 ? "signal" : undefined,
-      secondary: "Equipos vencidos o con su preventiva en los próximos 7 días",
-      ...(dueIn7Days > 0 ? { href: dueHref } : {}),
-    })
-  }
+  if (overdue !== null && dueIn7Days !== null) stats.push(overdueStat(overdue, dueIn7Days, hrefs))
   if (stats.length === 0) return null
 
   return (
@@ -169,6 +253,37 @@ export function PanelToday({
       <SummaryBar numerals="sans" stats={stats} />
     </section>
   )
+}
+
+/**
+ * Cuántas mantenciones vencen esta semana además de las ya vencidas: lo que `?vence=7` lista de más sobre `estado=vencida`
+ * (la cifra «vencen en 7 días» incluye a las vencidas). Nunca negativa.
+ */
+export function dueThisWeek(overdue: number, dueIn7Days: number): number {
+  return Math.max(0, dueIn7Days - overdue)
+}
+
+/**
+ * «Mantenciones vencidas» (antes «Vencen en 7 días», que eran las mismas 7 vencidas: ninguna vencía esa semana). La cifra
+ * es sólo lo vencido, y el secundario dice cuántas más vencen esta semana. El enlace abre lo que la cifra cuenta:
+ * `estado=vencida`. Sin vencidas pero con alguna por vencer, abre `vence=7`, que entonces lista justo esas. La tira admite un
+ * enlace por cifra: con vencidas y por vencer a la vez, la semana se lee en el secundario pero no se abre aparte (`vence=7`
+ * listaría las vencidas más esas, y la cifra dejaría de ser lo que lista su destino).
+ */
+function overdueStat(overdue: number, dueIn7Days: number, hrefs: ReturnType<typeof panelTodayHrefs>): SummaryStat {
+  const soon = dueThisWeek(overdue, dueIn7Days)
+  const soonText = soon === 0
+    ? overdue === 0 ? "ni vence ninguna esta semana" : "ninguna vence esta semana"
+    : `${overdue === 0 ? "" : "y "}${formatQty(soon)} ${soon === 1 ? "vence" : "vencen"} esta semana`
+  return {
+    key: "vencidas",
+    label: "Mantenciones vencidas",
+    value: overdue === 0 ? "Ninguna" : overdue,
+    valueKind: overdue === 0 ? "text" : "number",
+    tone: overdue > 0 ? "signal" : undefined,
+    secondary: soonText,
+    ...(overdue > 0 ? { href: hrefs.overdue } : soon > 0 ? { href: hrefs.dueSoon } : {}),
+  }
 }
 
 /**

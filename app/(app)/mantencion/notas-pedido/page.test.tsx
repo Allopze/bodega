@@ -85,12 +85,12 @@ describe("/mantencion/notas-pedido · acceso", () => {
     expect(listNotes).not.toHaveBeenCalled()
   })
 
-  it("sin pestaña en la URL redirige a «Por resolver» conservando la faena y la búsqueda", async () => {
+  it("sin pestaña en la URL redirige a «Pendientes» conservando la faena y la búsqueda", async () => {
     expect(await redirectTarget({})).toBe("redirect:/mantencion/notas-pedido?estado=por_revisar")
     expect(await redirectTarget({ faena: "ws-2", q: "KA-135" })).toBe("redirect:/mantencion/notas-pedido?faena=ws-2&q=KA-135&estado=por_revisar")
   })
 
-  it("quien sólo compra (purchase sin manage) abre en «En compra»; quien administra, en «Por resolver»", async () => {
+  it("quien sólo compra (purchase sin manage) abre en «En compra»; quien administra, en «Pendientes»", async () => {
     session.permissions = ["mant:np:purchase"]
     expect(await redirectTarget({})).toBe("redirect:/mantencion/notas-pedido?estado=en_compra")
     session.permissions = ["mant:np:purchase", "mant:np:manage"]
@@ -114,7 +114,7 @@ describe("/mantencion/notas-pedido · pestañas", () => {
   it("quien sólo ve: cuatro pestañas con su conteo y sin consultar la conciliación", async () => {
     const tree = await page()
     const tabs = findElement(tree, StageTabs)!.props.tabs as Array<{ label: string; count: number }>
-    expect(tabs.map((tab) => [tab.label, tab.count])).toEqual([["Por resolver", 4], ["En compra", 2], ["En recepción", 3], ["Cerradas", 17]])
+    expect(tabs.map((tab) => [tab.label, tab.count])).toEqual([["Pendientes", 4], ["En compra", 2], ["En recepción", 3], ["Cerradas", 17]])
     expect(listConciliation).not.toHaveBeenCalled()
     expect(findElement(tree, PartsNotesTable)!.props.rows).toEqual([noteRow()])
     expect(listNotes).toHaveBeenCalledWith(expect.objectContaining({ userId: "u-1" }), expect.objectContaining({ tab: "por_revisar", page: 1, pageSize: 50 }))
@@ -123,7 +123,7 @@ describe("/mantencion/notas-pedido · pestañas", () => {
   it("quien administra suma «Por conciliar» con su conteo", async () => {
     session.permissions = ["mant:np:view_worksite", "mant:np:manage"]
     const tabs = findElement(await page(), StageTabs)!.props.tabs as Array<{ label: string; count: number }>
-    expect(tabs.map((tab) => [tab.label, tab.count])).toEqual([["Por resolver", 4], ["En compra", 2], ["En recepción", 3], ["Cerradas", 17], ["Por conciliar", 3]])
+    expect(tabs.map((tab) => [tab.label, tab.count])).toEqual([["Pendientes", 4], ["En compra", 2], ["En recepción", 3], ["Cerradas", 17], ["Por conciliar", 3]])
     // Fuera de esa pestaña la conciliación sólo se pide para contar.
     expect(listConciliation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ page: 1, pageSize: 1 }))
   })
@@ -186,7 +186,7 @@ describe("/mantencion/notas-pedido · vacíos y encabezado", () => {
     const tree = await page()
     expect(findElement(tree, PartsNotesTable)).toBeNull()
     const empty = findElement(tree, EmptyState)!.props
-    expect(empty.title).toBe("No hay notas por resolver")
+    expect(empty.title).toBe("No hay notas pendientes")
     expect(String(empty.description)).toMatch(/repuestos/)
     // Cada pestaña dice qué significa su vacío con sus propias palabras.
     const titles = new Map<string, string>()
@@ -196,6 +196,14 @@ describe("/mantencion/notas-pedido · vacíos y encabezado", () => {
       en_recepcion: "No hay notas esperando su recepción",
       cerradas: "Aún no hay notas cerradas",
     })
+  })
+
+  it("el vacío de las demás pestañas lleva a la cola con su nombre de hoy, «Pendientes», y la misma URL (`estado=por_revisar`)", async () => {
+    listNotes.mockResolvedValue(listResult({ rows: [], total: 0 }))
+    const action = findElement(await page({ estado: "cerradas" }), EmptyState)!.props.action as ReactNode
+    const link = findElement(action, Link)!
+    expect(link.props.href).toBe("/mantencion/notas-pedido?estado=por_revisar")
+    expect(link.props.children).toBe("Ver las notas pendientes")
   })
 
   it("con filtros activos el vacío ofrece quitarlos", async () => {
@@ -300,7 +308,7 @@ describe("/mantencion/notas-pedido · antigüedad y urgentes", () => {
     expect(await signalsOf({ estado: "por_conciliar" })).toBeNull()
   })
 
-  it("la tabla ofrece la selección sólo a quien administra y sólo en «Por resolver»", async () => {
+  it("la tabla ofrece la selección sólo a quien administra y sólo en «Pendientes»", async () => {
     session.permissions = ["mant:np:view_worksite"]
     expect(findElement(await page({ estado: "por_revisar" }), PartsNotesTable)!.props.selectable).toBe(false)
     session.permissions = ["mant:np:view_worksite", "mant:np:manage"]

@@ -44,7 +44,15 @@ export function RecordAlerts({ detail, canConfirmMilestone = false }: { detail: 
             <p className="mt-0.5">{tag.message}</p>
             {tag.key === "milestone" && confirmHere ? (
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <ConfirmMilestone recordId={detail.id} unit={detail.unit} candidates={detail.milestoneCandidates} folio={detail.folio} />
+                <ConfirmMilestone
+                  recordId={detail.id}
+                  unit={detail.unit}
+                  candidates={detail.milestoneCandidates}
+                  folio={detail.folio}
+                  reading={detail.reading}
+                  service={detail.schedule?.intervalValue ?? null}
+                  equipmentCode={detail.equipment.code}
+                />
                 <span>{tag.action}</span>
               </div>
             ) : (

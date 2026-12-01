@@ -112,25 +112,27 @@ describe("NoteHeaderActions", () => {
   })
 })
 
-describe("el impedimento para anular enlaza sólo lo que quien mira puede abrir (M1, UI-NP-1)", () => {
-  const otBlocker = { reason: "r", text: "libérala en la OT", linkLabel: "OT-BIO-0001", href: "/mantencion/ot/ot-1", target: "ot" as const }
-  const requestBlocker = { reason: "r", text: "Anula primero la solicitud", linkLabel: "SOL-0007", href: "/solicitudes/req-7", target: "solicitud" as const }
+describe("«Rechazar nota» y «Anular nota» se distinguen en su diálogo", () => {
+  const open = async (label: string, key: "rechazar" | "anular") => {
+    render(<NoteHeaderActions noteId="n1" code="NP-2026-0001" actions={[key]} />)
+    fireEvent.click(screen.getByRole("button", { name: label }))
+    return within(await screen.findByRole("dialog"))
+  }
 
-  it("con permiso de la OT el folio enlaza la OT; sin él queda como texto", () => {
-    const { unmount } = render(<NoteHeaderActions noteId="n1" code="NP-1" actions={["anular"]} voidBlocker={otBlocker} canOpenWorkOrder />)
-    expect(screen.getByRole("link", { name: "OT-BIO-0001" }).getAttribute("href")).toBe("/mantencion/ot/ot-1")
-    unmount()
-    render(<NoteHeaderActions noteId="n1" code="NP-1" actions={["anular"]} voidBlocker={otBlocker} canOpenRequests />)
-    expect(screen.queryByRole("link", { name: "OT-BIO-0001" })).toBeNull()
-    expect(screen.getByText("OT-BIO-0001")).toBeTruthy()
+  it("rechazar dice que no se aprueba lo pendiente, que quien pidió ve el motivo y que se puede reabrir; remite a anular para un error de carga", async () => {
+    const dialog = await open("Rechazar nota", "rechazar")
+    const text = dialog.getByText(/No se aprueba lo que sigue pendiente/).textContent ?? ""
+    expect(text).toMatch(/quedan rechazadas con tu motivo, que ve quien pidió la nota/)
+    expect(text).toMatch(/se pueden reabrir/)
+    expect(text).toMatch(/Si la nota se cargó por error, anúlala/)
   })
 
-  it("una solicitud sólo se enlaza con permiso de solicitudes, no con el de la OT", () => {
-    const { unmount } = render(<NoteHeaderActions noteId="n1" code="NP-1" actions={["anular"]} voidBlocker={requestBlocker} canOpenWorkOrder />)
-    expect(screen.queryByRole("link", { name: "SOL-0007" })).toBeNull()
-    unmount()
-    render(<NoteHeaderActions noteId="n1" code="NP-1" actions={["anular"]} voidBlocker={requestBlocker} canOpenRequests />)
-    expect(screen.getByRole("link", { name: "SOL-0007" }).getAttribute("href")).toBe("/solicitudes/req-7")
+  it("anular dice que es para una nota cargada por error, que deja de contar como pendiente y no se deshace; remite a rechazar para no aprobar lo pedido", async () => {
+    const dialog = await open("Anular nota", "anular")
+    const text = dialog.getByText(/Para una nota cargada por error/).textContent ?? ""
+    expect(text).toMatch(/queda anulada, con su motivo, y deja de esperar repuestos y de contar como pendiente/)
+    expect(text).toMatch(/No se puede deshacer/)
+    expect(text).toMatch(/Si sólo no apruebas lo pedido, recházala/)
   })
 })
 

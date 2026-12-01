@@ -15,7 +15,7 @@ import { NotePriorityFlag, NoteStatusBadge } from "./note-status-badge"
 import { ageText, chargesText, isNotePending, PARTS_NOTES_PAGE_SIZE, pendingLinesText } from "./parts-notes-format"
 
 /**
- * Las columnas de la tabla. «Líneas pendientes» («2 de 3») sólo donde la nota se decide, «Por resolver»; en las demás pestañas,
+ * Las columnas de la tabla. «Líneas pendientes» («2 de 3») sólo donde la nota se decide, «Pendientes»; en las demás pestañas,
  * el total de líneas: «0 de 3» en «En compra» era siempre cero y no informaba nada (UI-NP-4).
  */
 const COLUMNS_BY_MODE = {
@@ -99,14 +99,14 @@ function CardLines({ row, selection, open, onToggle }: { row: PartsNoteListRow; 
  * por su cuenta: `disableInternalSearch`). En escritorio una tabla; bajo `md`, las mismas filas como tarjetas con una
  * acción de 44 px.
  *
- * Con `selectable` (quien administra las notas, en «Por revisar») cada fila con líneas pendientes lleva una casilla que
+ * Con `selectable` (quien administra las notas, en «Pendientes») cada fila con líneas pendientes lleva una casilla que
  * elige TODAS las suyas, se puede desplegar para marcar líneas sueltas, y sobre la tabla hay un «elegir todo» de la página;
  * la barra del lote (`BulkLinesBar`) aparece con la selección y decide las líneas elegidas sin salir de la bandeja.
  */
 export function PartsNotesTable({ rows, selectable = false, pending = true }: {
   rows: PartsNoteListRow[]
   selectable?: boolean
-  /** «Por resolver»: la columna cuenta las líneas que faltan; en las demás pestañas, el total de líneas. */
+  /** «Pendientes»: la columna cuenta las líneas que faltan; en las demás pestañas, el total de líneas. */
   pending?: boolean
 }) {
   const selection = useLineSelection(rows, selectable)

@@ -9,12 +9,13 @@ import { nameKey } from "@/lib/mantencion/normalize"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { formatDate, formatQty, todayInChile } from "@/lib/utils"
 import { equipmentScope, recordVisibility, recordVisibilitySql, type MantViewer } from "../access"
-import { unitFromMeter } from "../fleet"
+import { loadFleet, unitFromMeter } from "../fleet"
 import { loadPanelWorksites } from "../panel"
 import { getCurrentScheduleSnapshots } from "../schedule-versions"
 import { effectiveMeterSql } from "../unit-sql"
 import { workOrderVisibility, workOrderVisibilitySql } from "../work-orders/access"
 import { monthLabel, parseLookerFilters } from "./filters"
+import { countPlanningUnits, type PlanningUnitCounts } from "./planning-unit"
 import { scopeLookerToTab } from "./tab-scope"
 import type {
   LookerContext, LookerEquipmentOption, LookerFilters, LookerFrequencyOption, LookerOptions,
@@ -315,6 +316,17 @@ export async function loadLookerContext(viewer: MantViewer, raw: Raw, today: str
   const { filters, options } = scopeLookerToTab(parseLookerFilters(raw, today), await loadLookerOptions(viewer))
   const cross = await resolveCrossFilters(viewer, filters, options)
   return { filters, options, cross }
+}
+
+/**
+ * Cuántos equipos activos tiene cada unidad en el alcance de quien mira y cuántos de ellos están vencidos: lo que dicen
+ * los segmentos «Kilómetros · 14» y «Horas · 114 · 7 vencidas» de Planificación y lo que decide con qué unidad abre
+ * cuando la URL no trae `unidad` (`pickPlanningUnit`). Sólo acota la faena (`faena`): el equipo, la frecuencia y las
+ * fechas son filtros de UNA unidad y no cambian dónde está el trabajo. Misma fuente que la tabla: `loadFleet`.
+ */
+export async function loadPlanningUnitCounts(viewer: MantViewer, worksiteIds: readonly string[], today: string = todayInChile()): Promise<PlanningUnitCounts> {
+  const fleet = await loadFleet({ scope: effectiveWorksiteIds(viewer, [...worksiteIds]), today })
+  return countPlanningUnits(fleet)
 }
 
 /** Ids de faena efectivos: intersección del alcance del usuario con lo pedido. */

@@ -21,7 +21,7 @@ vi.mock("@/db", () => ({
 }))
 
 const { loadChecklistMatrix, loadComplianceChecks, loadPreventiveCompliance } = await import("@/lib/services/mantencion/looker/preventive")
-const { loadLookerContext, loadLookerOptions } = await import("@/lib/services/mantencion/looker/resolve")
+const { loadLookerContext, loadLookerOptions, loadPlanningUnitCounts } = await import("@/lib/services/mantencion/looker/resolve")
 const { loadPlanningData } = await import("@/lib/services/mantencion/looker/planning")
 
 beforeAll(async () => {
@@ -81,6 +81,34 @@ describe("Planificación · opciones y A/B", () => {
     expect(row.next).toBe(160_000)
     expect(row.remaining).toBe(9_000)
     expect(row.frequency).toBe(40_000)
+  })
+})
+
+// R1 (crítica 2026-12-01, tercera tanda): los segmentos «Kilómetros · N» y «Horas · N · M vencidas», y con cuál abre Planificación sin
+// `unidad`, salen de estas cifras. Cuentan lo mismo que la tira de la pestaña de cada unidad («Equipos controlados» y «Vencidas»).
+describe("Planificación · equipos y vencidas de cada unidad", () => {
+  it("cada unidad cuenta lo mismo que la tira de su pestaña, sin otros filtros", async () => {
+    const counts = await loadPlanningUnitCounts(GLOBAL, [], "2026-11-23")
+    for (const unit of ["km", "h"] as const) {
+      const planning = await loadPlanningData(GLOBAL, { ...filters("2026-12-01", "2026-12-31"), unit }, {})
+      expect(counts[unit], unit).toEqual({ total: planning.counts.total, overdue: planning.counts.vencida })
+    }
+    // Los tres camiones y la máquina por horas del seed: las dos unidades tienen equipos.
+    expect([counts.km.total, counts.h.total]).toEqual([3, 1])
+  })
+
+  it("la faena acota las cifras; una faena que no existe, o que el visor no ve, no cuenta ningún equipo", async () => {
+    expect(await loadPlanningUnitCounts(GLOBAL, ["ws-looker"], "2026-11-23")).toEqual(await loadPlanningUnitCounts(GLOBAL, [], "2026-11-23"))
+    const none = { km: { total: 0, overdue: 0 }, h: { total: 0, overdue: 0 } }
+    expect(await loadPlanningUnitCounts(GLOBAL, ["ws-que-no-existe"], "2026-11-23")).toEqual(none)
+    expect(await loadPlanningUnitCounts({ ...GLOBAL, isGlobal: false, permissions: ["mant:records:view_worksite"], worksiteIds: ["otra-faena"] }, [], "2026-11-23")).toEqual(none)
+  })
+
+  it("el equipo, la frecuencia y las fechas no mueven las cifras: son filtros de una sola unidad", async () => {
+    // Las cifras no reciben esos filtros: la pestaña de una unidad con un equipo elegido sigue diciendo cuántos equipos hay en la otra.
+    const counts = await loadPlanningUnitCounts(GLOBAL, [], "2026-11-23")
+    const withEquipment = await loadPlanningData(GLOBAL, { ...filters("2026-12-01", "2026-12-31"), unit: "km", equipmentIds: [V.rec] }, {})
+    expect(withEquipment.counts.total).toBeLessThan(counts.km.total)
   })
 })
 

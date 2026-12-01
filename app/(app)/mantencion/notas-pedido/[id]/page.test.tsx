@@ -101,6 +101,17 @@ describe("/mantencion/notas-pedido/[id] · encabezado y modo lectura", () => {
     expect(findElement(actions, NoteHeaderActions)!.props).toMatchObject({ noteId: "n1", code: "NP-2026-0001", actions: ["aceptar", "en_espera", "rechazar", "anular"] })
   })
 
+  it("si algo impide anular, «Anular nota» no va en el encabezado y el aviso va en la ficha, no en el encabezado (la miga de pan no se corta)", async () => {
+    const blocker = { reason: "r", text: "Anula primero la solicitud", linkLabel: "SOL-0007", href: "/solicitudes/req-7", target: "solicitud" as const }
+    getNote.mockResolvedValue({ ...noteDetail({ actions: ["en_espera", "rechazar", "anular"] }), voidBlocker: blocker })
+    const tree = await page()
+    expect(findElement((await header()).actions as ReactNode, NoteHeaderActions)!.props.actions).toEqual(["en_espera", "rechazar"])
+    expect(findElement(tree, PartsNoteDetailView)!.props.note).toMatchObject({ voidBlocker: blocker })
+    // Con «Anular nota» como única acción posible, el encabezado no lleva nada.
+    getNote.mockResolvedValue({ ...noteDetail({ actions: ["anular"] }), voidBlocker: blocker })
+    expect((await header()).actions).toBeUndefined()
+  })
+
   it("quien sólo ve su propia nota (view_own) no recibe acciones: sin botones de cabecera ni «Comprar»", async () => {
     session.permissions = ["mant:np:view_own", "repuestos:create"]
     getNote.mockResolvedValue(noteDetail({ actions: [], canManage: false, canBuy: false }))

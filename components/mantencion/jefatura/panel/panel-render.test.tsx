@@ -2,24 +2,23 @@
 import { cleanup, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { hasNoEquipmentInScope, PanelEmptyState } from "./panel-empty"
-import { orderQueueText, PanelToday, reviewElsewhereText, workshopBreakdown } from "./panel-today"
+import { dueThisWeek, orderQueueText, ordersCellKind, PanelToday, panelTodayHrefs, reviewElsewhereText, workshopBreakdown } from "./panel-today"
 
 afterEach(cleanup)
 
 describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
   const hrefOf = (name: RegExp) => screen.getByRole("link", { name }).getAttribute("href")
-  const dueHref = "/mantencion/equipos?vence=7&faena=ws-1"
   // Sin una cifra por defecto: cada prueba enciende sólo lo que mira.
-  const base = { unassignedOrders: null, inWorkshop: null, pendingReview: null, canReview: true, dueIn7Days: null, dueHref, worksiteId: null }
+  const base = { unassignedOrders: null, inWorkshop: null, pendingReview: null, canReview: true, overdue: null, dueIn7Days: null, worksiteId: null }
 
   it("cada cifra lleva a su subconjunto con la faena elegida", () => {
-    render(<PanelToday {...base} unassignedOrders={2} inWorkshop={3} pendingReview={5} dueIn7Days={4} worksiteId="ws-1" />)
+    render(<PanelToday {...base} unassignedOrders={2} inWorkshop={3} pendingReview={5} overdue={3} dueIn7Days={4} worksiteId="ws-1" />)
     const today = screen.getByRole("region", { name: "Pendientes de hoy" })
     expect(within(today).getAllByRole("link")).toHaveLength(4)
     expect(hrefOf(/Órdenes por asignar/)).toBe("/mantencion/ot?estado=solicitada&faena=ws-1")
     expect(hrefOf(/Equipos en taller/)).toBe("/mantencion/equipos?taller=1&faena=ws-1")
     expect(hrefOf(/Registros por revisar/)).toBe("/mantencion/registros?revision=pendiente&faena=ws-1")
-    expect(hrefOf(/Vencen en 7 días/)).toBe(dueHref)
+    expect(hrefOf(/Mantenciones vencidas/)).toBe("/mantencion/equipos?estado=vencida&faena=ws-1")
   })
 
   it("no repite el título de la pestaña: la franja es una región con nombre y sin encabezado visible", () => {
@@ -32,13 +31,14 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
 
   // R5 (crítica 2026-12-01): «Ninguna» no abre una lista vacía.
   it("sin nada pendiente lo dice con palabras, no con ceros pelados, y sin enlaces a listas vacías", () => {
-    render(<PanelToday {...base} unassignedOrders={0} inWorkshop={0} pendingReview={0} dueIn7Days={0} />)
+    render(<PanelToday {...base} unassignedOrders={0} inWorkshop={0} pendingReview={0} overdue={0} dueIn7Days={0} />)
     const today = screen.getByRole("region", { name: "Pendientes de hoy" })
     expect(within(today).queryAllByRole("link")).toHaveLength(0)
     expect(today.textContent).toContain("Órdenes por asignarNinguna")
     expect(today.textContent).toContain("Equipos en tallerNinguno")
     expect(today.textContent).toContain("Registros por revisarNinguno")
-    expect(today.textContent).toContain("Vencen en 7 díasNinguno")
+    expect(today.textContent).toContain("Mantenciones vencidasNinguna")
+    expect(today.textContent).toContain("ni vence ninguna esta semana")
   })
 
   it("una cifra grande se escribe entera, con separador de miles", () => {
@@ -67,18 +67,65 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
 
   // UI-PAN-5 (2): «Vencen en 7 días» reemplaza a las notas de pedido en la franja (UI-NP-8: el número ya está en el menú).
   // P1 (crítica 2026-12-01): el destino lista los mismos equipos (Equipos mezcla km y horas), no Planificación por unidad.
-  it("«Vencen en 7 días» lleva a los mismos equipos en Equipos y dice qué cuenta; sin dato no se ofrece", () => {
-    const { rerender } = render(<PanelToday {...base} unassignedOrders={2} inWorkshop={3} pendingReview={5} dueIn7Days={4} />)
-    const today = screen.getByRole("region", { name: "Pendientes de hoy" })
-    // Cuatro cifras en la misma tira compacta (regla A1: máximo 4, cada una accionable), y ninguna de notas.
-    expect(within(today).getAllByRole("link")).toHaveLength(4)
-    const due = screen.getByRole("link", { name: /Vencen en 7 días/ })
-    expect(due.textContent).toContain("Equipos vencidos o con su preventiva en los próximos 7 días")
-    expect(due.textContent).not.toContain("una unidad a la vez")
-    expect(due.getAttribute("href")).toBe(dueHref)
-    expect(screen.queryByRole("link", { name: /Notas de pedido/ })).toBeNull()
-    rerender(<PanelToday {...base} inWorkshop={1} dueIn7Days={null} />)
-    expect(screen.queryByRole("link", { name: /Vencen en 7 días/ })).toBeNull()
+  // R2 (tercera tanda): «Vencen en 7 días» eran las mismas 7 vencidas (ninguna vencía esa semana). Ahora la cifra es lo
+  // vencido y el secundario dice cuántas más vencen esta semana.
+  describe("«Mantenciones vencidas» separa lo vencido de lo que vence esta semana", () => {
+    const due = () => screen.getByRole("region", { name: "Pendientes de hoy" })
+
+    it("la cifra es sólo lo vencido, el secundario dice cuántas vencen esta semana, y abre lo que la cifra cuenta", () => {
+      // 9 equipos vencidos o por vencer en 7 días: 7 ya vencidos y 2 que vencen esta semana.
+      render(<PanelToday {...base} inWorkshop={3} overdue={7} dueIn7Days={9} worksiteId="ws-2" />)
+      const link = screen.getByRole("link", { name: /Mantenciones vencidas/ })
+      expect(link.textContent).toContain("7")
+      expect(link.textContent).toContain("y 2 vencen esta semana")
+      expect(link.textContent).not.toContain("9")
+      expect(link.getAttribute("href")).toBe("/mantencion/equipos?estado=vencida&faena=ws-2")
+      expect(screen.queryByText(/Vencen en 7 días/)).toBeNull()
+      expect(screen.queryByRole("link", { name: /Notas de pedido/ })).toBeNull()
+    })
+
+    it("vencidas y ninguna más esta semana: lo dice, y no inventa «vencen»", () => {
+      render(<PanelToday {...base} inWorkshop={3} overdue={7} dueIn7Days={7} />)
+      expect(screen.getByRole("link", { name: /Mantenciones vencidas/ }).textContent).toContain("ninguna vence esta semana")
+    })
+
+    it("una sola que vence va en singular", () => {
+      render(<PanelToday {...base} inWorkshop={3} overdue={2} dueIn7Days={3} />)
+      expect(screen.getByRole("link", { name: /Mantenciones vencidas/ }).textContent).toContain("y 1 vence esta semana")
+    })
+
+    it("sin vencidas pero con alguna por vencer, la cifra dice «Ninguna» y el enlace abre `vence=7`, que lista justo esas", () => {
+      render(<PanelToday {...base} inWorkshop={3} overdue={0} dueIn7Days={2} worksiteId="ws-1" />)
+      const link = screen.getByRole("link", { name: /Mantenciones vencidas/ })
+      expect(link.textContent).toContain("Ninguna")
+      expect(link.textContent).toContain("2 vencen esta semana")
+      expect(link.getAttribute("href")).toBe("/mantencion/equipos?vence=7&faena=ws-1")
+    })
+
+    it("sin vencidas ni por vencer no hay enlace a una lista vacía", () => {
+      render(<PanelToday {...base} inWorkshop={3} overdue={0} dueIn7Days={0} />)
+      expect(screen.queryByRole("link", { name: /Mantenciones vencidas/ })).toBeNull()
+      expect(due().textContent).toContain("Mantenciones vencidasNinguna")
+    })
+
+    it("sin dato (la consulta falló) la cifra no se ofrece, en vez de un cero falso", () => {
+      render(<PanelToday {...base} inWorkshop={1} overdue={null} dueIn7Days={null} />)
+      expect(due().textContent).not.toContain("Mantenciones vencidas")
+      cleanup()
+      render(<PanelToday {...base} inWorkshop={1} overdue={4} dueIn7Days={null} />)
+      expect(due().textContent).not.toContain("Mantenciones vencidas")
+    })
+
+    it("cuatro cifras en la misma tira (regla A1: máximo 4, cada una accionable)", () => {
+      render(<PanelToday {...base} unassignedOrders={2} inWorkshop={3} pendingReview={5} overdue={4} dueIn7Days={4} />)
+      expect(within(due()).getAllByRole("link")).toHaveLength(4)
+    })
+
+    it("lo que vence esta semana nunca es negativo", () => {
+      expect(dueThisWeek(7, 9)).toBe(2)
+      expect(dueThisWeek(7, 7)).toBe(0)
+      expect(dueThisWeek(7, 5)).toBe(0)
+    })
   })
 
   // UI-PAN-37: el pendiente de revisión es alerta y enlace sólo para quien revisa.
@@ -163,6 +210,103 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
       expect(orderQueueText(orders({ start: 1, work: 2, receive: 1 }), 7, false)).toBe("Las asigna la jefatura · 4 esperan una acción tuya: 1 por recibir · 3 asignadas a ti")
       expect(orderQueueText(orders({}), 0, false)).toBe("Las asigna la jefatura")
     })
+  })
+
+  // R2 (tercera tanda): el administrador de contrato veía «4 · Las asigna la jefatura» y su trabajo real (recibir y dar la
+  // conformidad) en letra chica y sin enlace. La primera celda es lo que le toca a quien mira.
+  describe("la primera celda empieza por lo que te toca", () => {
+    const orders = (o: Partial<Record<"assign" | "receive" | "conform" | "start" | "work", number>>) =>
+      ({ reviewable: null, ownPending: 0, orders: { assign: 0, receive: 0, conform: 0, start: 0, work: 0, ...o } })
+
+    it("quien no asigna pero tiene OT que esperan su acción ve «OT que te esperan», con la suma y de qué se compone", () => {
+      render(<PanelToday {...base} unassignedOrders={4} canAssign={false} queue={orders({ receive: 1, conform: 4 })} worksiteId="ws-1" />)
+      const region = screen.getByRole("region", { name: "Pendientes de hoy" })
+      // Sin enlace (varias etapas): la celda se lee en la franja.
+      const cell = { textContent: region.textContent }
+      expect(cell.textContent).toMatch(/OT que te esperan\s*5/)
+      expect(cell.textContent).toContain("1 por recibir · 4 por dar conformidad")
+      // Lo que no es suyo ya no encabeza la franja.
+      expect(screen.queryByText(/Las asigna la jefatura/)).toBeNull()
+      expect(screen.queryByRole("link", { name: /Órdenes por asignar/ })).toBeNull()
+    })
+
+    it("con varias etapas la cifra no enlaza: ninguna pestaña lista todas las OT que cuenta (integración 2026-12-01)", () => {
+      render(<PanelToday {...base} unassignedOrders={4} canAssign={false} queue={orders({ receive: 1, conform: 4 })} worksiteId="ws-1" />)
+      expect(screen.queryByRole("link", { name: /OT que te esperan/ })).toBeNull()
+      expect(screen.getByText("OT que te esperan")).toBeTruthy()
+    })
+
+    it("con una sola acción abre su pestaña y el secundario sólo nombra la etapa", () => {
+      render(<PanelToday {...base} unassignedOrders={4} canAssign={false} queue={orders({ conform: 3 })} />)
+      const cell = screen.getByRole("link", { name: /OT que te esperan/ })
+      expect(cell.textContent).toContain("3")
+      expect(cell.textContent).toContain("por dar conformidad")
+      expect(cell.textContent).not.toContain("3 por dar conformidad")
+      expect(cell.getAttribute("href")).toBe("/mantencion/ot?estado=recepcionada")
+    })
+
+    it("las asignadas a ti (ingresar o trabajar la suya) se abren con tu mecánico, para que la lista cuente lo mismo", () => {
+      render(<PanelToday {...base} unassignedOrders={4} canAssign={false} userId="u-1" queue={orders({ start: 2 })} worksiteId="ws-1" />)
+      const cell = screen.getByRole("link", { name: /OT que te esperan/ })
+      expect(cell.textContent).toContain("2")
+      expect(cell.getAttribute("href")).toBe("/mantencion/ot?estado=asignada&faena=ws-1&mecanico=u-1")
+    })
+
+    it("quien asigna sigue viendo «Órdenes por asignar», con su secundario de siempre, aunque tenga más OT esperándolo", () => {
+      render(<PanelToday {...base} unassignedOrders={5} canAssign queue={orders({ assign: 5, receive: 2 })} />)
+      expect(screen.getByRole("link", { name: /Órdenes por asignar/ }).textContent).toContain("7 esperan una acción tuya: 5 por asignar · 2 por recibir")
+      expect(screen.queryByText(/OT que te esperan/)).toBeNull()
+    })
+
+    it("sin acciones pendientes y sin permiso de asignar queda la celda neutra de siempre", () => {
+      render(<PanelToday {...base} unassignedOrders={4} canAssign={false} queue={orders({})} />)
+      const cell = screen.getByRole("link", { name: /Órdenes por asignar/ })
+      expect(cell.textContent).toContain("4")
+      expect(cell.textContent).toContain("Las asigna la jefatura")
+      expect(screen.queryByText(/OT que te esperan/)).toBeNull()
+    })
+
+    it("si la cola no se pudo leer, la celda neutra: no se inventa un «te esperan»", () => {
+      render(<PanelToday {...base} unassignedOrders={4} canAssign={false} queue={null} />)
+      expect(screen.getByRole("link", { name: /Órdenes por asignar/ })).toBeTruthy()
+      expect(screen.queryByText(/OT que te esperan/)).toBeNull()
+    })
+
+    it("sin permiso de ver las órdenes no hay primera celda de OT", () => {
+      render(<PanelToday {...base} unassignedOrders={null} canAssign={false} queue={orders({ conform: 3 })} inWorkshop={1} />)
+      expect(screen.queryByText(/OT que te esperan/)).toBeNull()
+      expect(screen.queryByText(/Órdenes por asignar/)).toBeNull()
+    })
+
+    it("`ordersCellKind` dice qué celda va, y es lo que usa el gráfico de OT para no repetir «Por asignar»", () => {
+      expect(ordersCellKind({ unassignedOrders: 5, canAssign: true, queue: orders({ assign: 5 }) })).toBe("unassigned")
+      expect(ordersCellKind({ unassignedOrders: 4, canAssign: false, queue: orders({ conform: 4 }) })).toBe("waiting")
+      expect(ordersCellKind({ unassignedOrders: 4, canAssign: false, queue: orders({}) })).toBe("unassigned")
+      expect(ordersCellKind({ unassignedOrders: 4, canAssign: false, queue: null })).toBe("unassigned")
+      expect(ordersCellKind({ unassignedOrders: null, canAssign: true, queue: orders({ assign: 5 }) })).toBeNull()
+    })
+  })
+
+  it("los destinos de la franja: cada acción de OT abre su pestaña, con la faena y (las suyas) con su mecánico", () => {
+    expect(panelTodayHrefs(null)).toEqual({
+      unassigned: "/mantencion/ot?estado=solicitada",
+      inWorkshop: "/mantencion/equipos?taller=1",
+      review: "/mantencion/registros?revision=pendiente",
+      overdue: "/mantencion/equipos?estado=vencida",
+      dueSoon: "/mantencion/equipos?vence=7",
+      orders: {
+        assign: "/mantencion/ot?estado=solicitada",
+        receive: "/mantencion/ot?estado=trabajo_terminado",
+        conform: "/mantencion/ot?estado=recepcionada",
+        start: "/mantencion/ot?estado=asignada",
+        work: "/mantencion/ot?estado=en_ejecucion",
+      },
+    })
+    const scoped = panelTodayHrefs("ws 1", "u-9")
+    expect(scoped.orders.receive).toBe("/mantencion/ot?estado=trabajo_terminado&faena=ws%201")
+    expect(scoped.orders.start).toBe("/mantencion/ot?estado=asignada&faena=ws%201&mecanico=u-9")
+    expect(scoped.orders.work).toBe("/mantencion/ot?estado=en_ejecucion&faena=ws%201&mecanico=u-9")
+    expect(scoped.overdue).toBe("/mantencion/equipos?estado=vencida&faena=ws%201")
   })
 
   it("sin ninguna cifra que mostrar no deja una franja vacía", () => {

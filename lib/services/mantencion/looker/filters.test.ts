@@ -201,11 +201,14 @@ describe("chips y limpieza", () => {
     expect(params.get("page")).toBeNull()
   })
 
-  it("borrar filtros conserva la pestaña y la unidad (km no se escribe)", () => {
+  it("borrar filtros conserva la pestaña y la unidad (km no se escribe, salvo en Planificación)", () => {
     expect(clearFiltersHref("/mantencion/panel", "correctivo")).toBe("/mantencion/panel?pestana=correctivo")
     expect(clearFiltersHref("/mantencion/panel", "preventivo", "h")).toBe("/mantencion/panel?pestana=preventivo&unidad=h")
     expect(clearFiltersHref("/mantencion/panel", "hoy")).toBe("/mantencion/panel")
     expect(tabHref("/mantencion/panel", "preventivo")).toBe("/mantencion/panel?pestana=preventivo")
+    // Planificación sin `unidad` abre en la que tiene vencidas: «Borrar filtros» no puede cambiarte de unidad.
+    expect(clearFiltersHref("/mantencion/panel", "planificacion", "km")).toBe("/mantencion/panel?pestana=planificacion&unidad=km")
+    expect(clearFiltersHref("/mantencion/panel", "planificacion", "h")).toBe("/mantencion/panel?pestana=planificacion&unidad=h")
   })
 
   it("el chip del rango de fechas quita los dos extremos y `fecha`", () => {
@@ -265,8 +268,19 @@ describe("enlace entre pestañas del Panel", () => {
     expect(tabHref(PANEL, "hoy", CURRENT)).toBe(`${PANEL}?unidad=h&desde=2026-01-01&hasta=2026-10-31&faena=ws-1%2Cws-2&equipo=v-1`)
   })
 
-  it("la unidad km es la de por defecto y no se escribe", () => {
-    expect(queryOf(tabHref(PANEL, "preventivo", { unidad: "km", faena: "ws-1" })).has("unidad")).toBe(false)
+  // R1 (tercera tanda): Planificación sin `unidad` abre en la que tiene vencidas. Kilómetros ya no es «lo de siempre» que se omite:
+  // quien lo eligió lo lleva escrito a cualquier pestaña, para no perderlo al ir a otra y volver.
+  it("la unidad de la URL viaja entera a toda pestaña, kilómetros incluido; sin unidad no se inventa una", () => {
+    for (const tab of ["planificacion", "correctivo", "preventivo", "hoy"] as const) {
+      expect(queryOf(tabHref(PANEL, tab, { unidad: "km", faena: "ws-1" })).get("unidad"), tab).toBe("km")
+      expect(queryOf(tabHref(PANEL, tab, { unidad: "h" })).get("unidad"), tab).toBe("h")
+      expect(queryOf(tabHref(PANEL, tab, { faena: "ws-1" })).has("unidad"), tab).toBe(false)
+    }
+  })
+
+  it("un valor inválido de `unidad` no viaja: la pestaña de destino elige", () => {
+    expect(queryOf(tabHref(PANEL, "planificacion", { unidad: "horas", faena: "ws-1" })).has("unidad")).toBe(false)
+    expect(queryOf(tabHref(PANEL, "correctivo", { unidad: "" })).has("unidad")).toBe(false)
   })
 
   it("descarta los filtros cruzados, la frecuencia, la página, el estado, las fechas y la ficha de la pestaña que se deja (el equipo sí viaja)", () => {
@@ -402,6 +416,13 @@ describe("enlaces de unidad, estado, fechas y ficha", () => {
     expect(params.get("fecha_hasta")).toBe("2026-12-27")
     expect(params.get("x_conductor")).toBe("JUAN")
     expect(q(unitHref(P, new URLSearchParams("pestana=correctivo&unidad=h"), "km")).has("unidad")).toBe(false)
+  })
+
+  it("en Planificación, elegir kilómetros lo escribe: sin `unidad` la pestaña abriría en la que tiene vencidas", () => {
+    expect(q(unitHref(P, new URLSearchParams("pestana=planificacion&unidad=h&faena=ws-1&equipo=v-2"), "km")).get("unidad")).toBe("km")
+    expect(q(unitHref(P, new URLSearchParams("pestana=planificacion&faena=ws-1"), "h")).get("unidad")).toBe("h")
+    // Lo que nombra un equipo se suelta igual.
+    expect(q(unitHref(P, new URLSearchParams("pestana=planificacion&equipo=v-2"), "km")).has("equipo")).toBe(false)
   })
 
   it("una cifra de la tira fija el estado y un segundo clic lo quita; «Equipos controlados» lo quita", () => {

@@ -33,7 +33,7 @@ import { loadReporteEquipos } from "@/lib/services/mantencion/reporte-equipos"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { hasNoEquipmentInScope, PanelEmptyState } from "@/components/mantencion/jefatura/panel/panel-empty"
 import { PanelExcelButton, PanelPdfLink } from "@/components/mantencion/jefatura/panel/panel-export"
-import { PanelToday } from "@/components/mantencion/jefatura/panel/panel-today"
+import { ordersCellKind, PanelToday } from "@/components/mantencion/jefatura/panel/panel-today"
 import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
 import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
 import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
@@ -43,7 +43,6 @@ import { widerPeriodAction } from "@/lib/services/mantencion/looker/filter-hrefs
 import { loadLookerOptions } from "@/lib/services/mantencion/looker/resolve"
 import type { LookerFilters, LookerOptions, ResolvedCrossFilters } from "@/lib/services/mantencion/looker/types"
 import { countUnassignedWorkOrders } from "@/lib/services/mantencion/work-orders/query"
-import { DUE_SOON_DAYS } from "@/lib/services/mantencion/equipment-list"
 import { PautasSection, WorkOrdersSection } from "./indicators-sections"
 import { ReporteEquiposSection } from "./reporte-equipos-section"
 import { FormsIndicatorsSection, MaintenanceWorkSection } from "./trinorma-sections"
@@ -270,6 +269,7 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
     : null
 
   const canReview = can(session, "mant:records:review")
+  const canAssign = can(session, "mant:ot:manage")
   const [loaded, unassignedOrders, pendingReview, queue] = await Promise.all([
     loadHoyPanelData(viewer, scope, flags, tracker),
     flags.canViewOrders && byFleet ? tracker.track(countUnassignedWorkOrders(viewer, worksiteId ?? undefined), "órdenes por asignar") : none<number>(),
@@ -381,13 +381,14 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
                   unassignedOrders={unassignedOrders}
                   inWorkshop={pautas?.inWorkshop ?? null}
                   inWorkshopByOrder={pautas?.inWorkshopByOrder ?? null}
-                  canAssign={can(session, "mant:ot:manage")}
+                  canAssign={canAssign}
                   queue={queue}
+                  userId={session.user.id}
                   pendingReview={pendingReview}
                   canReview={canReview}
+                  // Vencidas y vencidas o por vencer en 7 días, en km y horas juntas: Equipos lista los mismos equipos que cuentan.
+                  overdue={pautas?.counts?.vencida ?? null}
                   dueIn7Days={pautas?.dueIn7Days ?? null}
-                  // Equipos mezcla km y horas: lista los mismos equipos que cuenta la cifra (`dueWithin`), con la faena.
-                  dueHref={`/mantencion/equipos?${new URLSearchParams({ vence: String(DUE_SOON_DAYS), ...(worksiteId ? { faena: worksiteId } : {}) }).toString()}`}
                   worksiteId={worksiteId}
                 />
               )}
@@ -397,7 +398,16 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
                 </Callout>
               )}
               <div className="space-y-8">
-                {flags.canViewOrders && <WorkOrdersSection {...common} series={series} stats={stats} byStatus={byStatus} />}
+                {flags.canViewOrders && (
+                  <WorkOrdersSection
+                    {...common}
+                    series={series}
+                    stats={stats}
+                    byStatus={byStatus}
+                    // «Por asignar» ya es la primera cifra de la franja: el gráfico no la repite (R3).
+                    unassignedInStrip={byFleet && ordersCellKind({ unassignedOrders, canAssign, queue }) === "unassigned" ? unassignedOrders : null}
+                  />
+                )}
                 <MaintenanceWorkSection {...trinorma} summary={work?.summary ?? null} includesOrders={work?.includesOrders ?? flags.canViewOrders} />
                 {byFleet && <PautasSection {...common} pautas={pautas} records={records} outOfService={outOfService} ranking={ranking} showRanking={flags.canViewOrders} />}
                 <FormsIndicatorsSection {...trinorma} compliance={compliance} findings={findings} />
