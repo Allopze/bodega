@@ -581,7 +581,7 @@ describe("resendInvitation", () => {
 
     expect(res.ok).toBe(true)
     expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ sendCount: 2 }))
-    const inserted = mockInsertValues.mock.calls[0][0] as { expiresAt: string }
+    const inserted = mockInsertValues.mock.calls[0]?.[0] as { expiresAt: string }
     expect(new Date(inserted.expiresAt).getTime()).toBeGreaterThan(Date.now() + 6 * 86_400_000)
   })
 
