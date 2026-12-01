@@ -1,6 +1,7 @@
 import type { ChartDataExcel } from "@/components/charts/chart-data-table"
 import type { ChartWindow, IndicatorGranularity } from "@/lib/indicators/period"
 import { layoutChartGrid, type ChartColumns, type SlotSpan } from "@/lib/indicators/chart-layout"
+import { LEAD_TIME_MIN_SAMPLE } from "@/lib/services/analytics-module/lead-time-shape"
 import { formatQty } from "@/lib/utils"
 
 /**
@@ -29,6 +30,18 @@ export interface Common {
   /** «01-09-2026 al 13-11-2026 · todas las faenas»: el período; va bajo el título de los rankings y listas. */
   scopeNote: string
   canExport: boolean
+}
+
+/**
+ * Una tasa o un plazo del Panel con menos de esta muestra dice «Datos insuficientes» y no un número (DESIGN.md,
+ * «Gráficos › Reglas»): el mismo umbral que los plazos de Analítica (`LEAD_TIME_MIN_SAMPLE`). La `n` va siempre al lado.
+ */
+export const MIN_RATE_SAMPLE = LEAD_TIME_MIN_SAMPLE
+export const INSUFFICIENT_DATA = "Datos insuficientes"
+
+/** ¿La muestra alcanza para publicar una tasa o un promedio? */
+export function enoughSample(n: number): boolean {
+  return n >= MIN_RATE_SAMPLE
 }
 
 const PERIOD_VS = "vs. período anterior"

@@ -8,7 +8,7 @@ import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { EQUIPMENT_STATE_LABEL } from "@/lib/mantencion/format"
 import { MANT_EQUIPMENT_STATES } from "@/lib/mantencion/types"
-import { NO_SCHEDULE, parseEquipmentListFilters } from "@/lib/services/mantencion/equipment-list"
+import { NO_SCHEDULE, dueWithinLabel, parseEquipmentListFilters } from "@/lib/services/mantencion/equipment-list"
 
 const SELECT_CLASS = "h-11 w-full text-xs sm:h-8 sm:w-44"
 
@@ -27,7 +27,7 @@ export interface EquipmentFilterOptions {
 }
 
 /** Todo lo que la barra escribe en la URL: «Limpiar filtros» los quita todos. */
-const FILTER_KEYS = ["faena", "tipo", "pauta", "estado", "estimacionGps", "bajas", "taller"] as const
+const FILTER_KEYS = ["faena", "tipo", "pauta", "estado", "estimacionGps", "bajas", "taller", "vence"] as const
 
 /**
  * Casilla ligada a un parámetro de la URL. Responde al toque antes de que termine la navegación y, si la URL
@@ -73,6 +73,8 @@ export function EquipmentFilters({ options, canViewGps = true, allWorksitesLabel
   if (canViewGps) add("estimacionGps", "Estimación GPS", filters.gpsEstimate, labelOf(GPS_STATE_OPTIONS, filters.gpsEstimate))
   // «En taller» se elige con su casilla o llega desde la cifra del Panel; el chip lo quita (A2).
   if (filters.inWorkshop) chips.push({ key: "taller", label: "Situación", value: "1", displayValue: "En taller" })
+  // «Vencen en 7 días» del Panel llega con `?vence=7`: no tiene control propio, sólo su chip, que lo quita.
+  if (filters.dueWithinDays !== undefined) chips.push({ key: "vence", label: "Preventiva", value: String(filters.dueWithinDays), displayValue: dueWithinLabel(filters.dueWithinDays) })
   if (filters.includeRetired && filters.state !== "baja") chips.push({ key: "bajas", label: "Incluye", value: "1", displayValue: "dados de baja" })
 
   // Cuatro filtros de uso diario a la vista (A2); el resto va en «Más filtros de equipos», con el número de los que están puestos.

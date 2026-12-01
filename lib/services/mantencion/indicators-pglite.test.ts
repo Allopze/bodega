@@ -30,7 +30,9 @@ const {
   loadOpenWorkOrdersByStatus, loadOutOfService, loadPautaState, loadRecordIndicators,
   loadTopRepairEquipment, loadWorkOrderPeriodStats, loadWorkOrderSeries,
 } = await import("@/lib/services/mantencion/indicators")
-const { countPendingReview, loadPanelWorksites, loadRecordSeries } = await import("@/lib/services/mantencion/panel")
+const { countPendingReview, loadPanelQueueCounts, loadPanelWorksites, loadRecordSeries } = await import("@/lib/services/mantencion/panel")
+const { loadDueVehicleIds } = await import("@/lib/services/mantencion/indicators/pautas")
+const { getOperationalWorkCounts } = await import("@/lib/services/operational-work-queue")
 
 const TODAY = "2026-11-13"
 const NOW = new Date("2026-11-13T15:00:00Z")
@@ -216,6 +218,8 @@ describe("órdenes de trabajo", () => {
     expect(stats.closed).toBe(2)
     expect(stats.closedPrevious).toBe(1)
     expect(stats.repairClosed).toBe(2)
+    // La muestra del promedio: las reparaciones cerradas con entrada y salida de taller.
+    expect(stats.repairMeasured).toBe(2)
     // a1: 48 h; a2: 6 h → promedio 27 h.
     expect(stats.mttrHours).toBeCloseTo(27, 5)
     // La OT no lleva costo (decisión 2026-11-17): el período no publica uno.
@@ -483,5 +487,51 @@ describe("«Vencen en 7 días» con equipos de verdad (UI-PAN-5)", () => {
   it("el alcance de la faena: la vencida de otra faena no cuenta para quien sólo ve la suya", async () => {
     expect((await loadPautaState(SCOPED_A, undefined, TODAY)).dueIn7Days).toBe(2)
     expect((await loadPautaState(GLOBAL, undefined, TODAY)).dueIn7Days).toBe(3)
+  })
+
+  // P1 (crítica 2026-12-01): el destino de la cifra (`/mantencion/equipos?vence=7`) lista exactamente esos equipos.
+  it("el conjunto que filtra Equipos con `?vence=7` es el mismo que cuenta la cifra, con el mismo alcance", async () => {
+    const scoped = await loadDueVehicleIds(SCOPED_A, TODAY)
+    expect([...scoped].sort()).toEqual([DUE.seven, DUE.venc].sort())
+    expect(scoped.size).toBe((await loadPautaState(SCOPED_A, undefined, TODAY)).dueIn7Days)
+    const global = await loadDueVehicleIds(GLOBAL, TODAY)
+    expect([...global].sort()).toEqual([DUE.seven, DUE.venc, DUE.vencB].sort())
+  })
+})
+
+// P1 (crítica 2026-12-01): la franja decía 71 por revisar y el menú 68. La franja de quien revisa cuenta lo del menú.
+describe("lo que le toca a quien mira en la franja «Hoy» = lo que cuenta el menú", () => {
+  const sessionOf = (userId: string) => ({
+    user: {
+      id: userId, name: userId, email: `${userId}@chome.test`, isGlobal: true, roles: ["jefe_mantencion"], worksiteIds: [],
+      permissions: ["mant:records:view_all", "mant:records:review", "mant:ot:view_all", "mant:ot:manage", "operations:view_work"],
+    },
+    expires: "2099-01-01T00:00:00.000Z",
+  }) as unknown as Parameters<typeof loadPanelQueueCounts>[0]
+  const viewerOf = (userId: string) => ({ ...GLOBAL, userId })
+
+  it("los registros que puede revisar y las OT que esperan su acción son los del aviso del menú; los propios van aparte", async () => {
+    // U.mech firmó los registros: los suyos no le tocan (nadie revisa lo propio). A U.reqA le tocan todos.
+    for (const userId of [U.mech, U.reqA]) {
+      const session = sessionOf(userId)
+      const counts = await loadPanelQueueCounts(session, viewerOf(userId), undefined)
+      const menu = await getOperationalWorkCounts(session)
+      expect(counts.reviewable).toBe(menu!.registros)
+      expect(Object.values(counts.orders).reduce((sum, n) => sum + n, 0)).toBe(menu!.ot)
+    }
+    const visible = await countPendingReview(GLOBAL, undefined)
+    const mech = await loadPanelQueueCounts(sessionOf(U.mech), viewerOf(U.mech), undefined)
+    expect(mech.ownPending).toBeGreaterThan(0)
+    expect(mech.reviewable! + mech.ownPending).toBe(visible)
+    const other = await loadPanelQueueCounts(sessionOf(U.reqA), viewerOf(U.reqA), undefined)
+    expect(other).toMatchObject({ reviewable: visible, ownPending: 0 })
+    // Dos OT solicitadas (a3 en A, b1 en B): por asignar para quien gestiona OT.
+    expect(other.orders.assign).toBe(2)
+  })
+
+  it("la faena elegida en el Panel acota las dos cifras", async () => {
+    const counts = await loadPanelQueueCounts(sessionOf(U.reqA), viewerOf(U.reqA), WS.b)
+    expect(counts.reviewable).toBe(await countPendingReview(GLOBAL, WS.b))
+    expect(counts.orders.assign).toBe(1)
   })
 })

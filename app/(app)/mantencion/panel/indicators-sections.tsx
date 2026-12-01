@@ -9,6 +9,6 @@
  */
 
 export type { Common } from "./indicators-sections/shared"
-export { equipmentText, excelFor, spansFor, withParams } from "./indicators-sections/shared"
+export { enoughSample, equipmentText, excelFor, INSUFFICIENT_DATA, MIN_RATE_SAMPLE, spansFor, withParams } from "./indicators-sections/shared"
 export { WorkOrdersSection } from "./indicators-sections/ordenes-trabajo-section"
 export { PautasSection } from "./indicators-sections/pautas-section"

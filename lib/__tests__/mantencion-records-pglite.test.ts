@@ -41,7 +41,7 @@ process.env.STORAGE_PATH = storageDir
 
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { viewerFromSession } = await import("@/lib/services/mantencion/access")
-const { listRecords, loadRecordFilterOptions, loadRecordIndicators, loadRecordNeighbors, loadRecordReviewCounts, loadRecordWorkOrderLink } = await import("@/lib/services/mantencion/records-query")
+const { listRecords, loadOwnPendingCount, loadRecordFilterOptions, loadRecordIndicators, loadRecordNeighbors, loadRecordReviewCounts, loadRecordWorkOrderLink } = await import("@/lib/services/mantencion/records-query")
 const { loadRecordDetail } = await import("@/lib/services/mantencion/records-detail")
 const { loadFleet } = await import("@/lib/services/mantencion/fleet")
 const { filterFleet } = await import("@/lib/services/mantencion/equipment-list")
@@ -269,6 +269,29 @@ describe("filtros", () => {
     expect(first.total).toBe(5)
     // Una página fuera de rango se lleva a la última.
     expect((await listRecords(viewer, { filters: {}, sort: "folio", dir: "asc", page: 99 }, 2)).page).toBe(3)
+  })
+
+  it("«Por revisar» por alerta: primero lo que tiene alguna (la misma de la columna) y, dentro de cada grupo, lo más reciente", async () => {
+    const viewer = await viewerOf(IDS.jefe)
+    const list = await listRecords(viewer, { filters: {}, sort: "alerta", dir: "desc", page: 1 }, 100)
+    const inOrder = (rows: Array<{ folio: string | null }>) => rows.map((row) => row.folio)
+    expect(inOrder(list.rows)).toEqual(["MC-BIO-0001", "MP-ARA-0001", "MP-BIO-0002", "MP-BIO-0001", "MC-CHO-0001"])
+    expect(list.rows.map((row) => Object.values(row.alerts).some(Boolean))).toEqual([true, true, true, false, false])
+    // Paginado en el servidor sin repetir ni perder filas, y «siguiente» del detalle en el mismo orden.
+    const pages = await Promise.all([1, 2, 3].map((page) => listRecords(viewer, { filters: {}, sort: "alerta", dir: "desc", page }, 2)))
+    expect(pages.flatMap((page) => inOrder(page.rows))).toEqual(inOrder(list.rows))
+    const neighbors = await loadRecordNeighbors(viewer, { filters: {}, sort: "alerta", dir: "desc", page: 1 }, R.manual)
+    expect(neighbors).toMatchObject({ position: 3, previous: { id: R.duplicate }, next: { id: R.prev } })
+  })
+
+  it("cuenta cuántos de «Por revisar» son de quien mira (los firmó o los ejecutó)", async () => {
+    // El de Arauco lo firmó el jefe; los de Biodiversa, el mecánico (uno lo firmó otro en su nombre).
+    expect(await loadOwnPendingCount(await viewerOf(IDS.jefe), {})).toBe(1)
+    expect(await loadOwnPendingCount(await viewerOf(IDS.mecBio), {})).toBe(2)
+    expect(await loadOwnPendingCount(await viewerOf(IDS.supBio), {})).toBe(0)
+    const rows = (await listAs(IDS.mecBio)).rows
+    expect(rows.find((row) => row.id === R.prev)?.ownedAs).toBe("registro")
+    expect(rows.find((row) => row.id === R.manual)?.ownedAs).toBe("ejecucion")
   })
 
   it("la fila trae el estado de taller de la correctiva abierta", async () => {

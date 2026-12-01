@@ -130,16 +130,51 @@ describe("elegir registros para revisarlos en lote", () => {
     expect(screen.getByRole("button", { name: "Marcar 2 como revisados" })).toBeDefined()
   })
 
-  it("la barra cuenta lo elegido con alertas y observados antes de marcarlo", () => {
+  it("«Seleccionar todos» deja fuera lo que tiene alerta y la barra lo dice; a mano sí se puede elegir, y la barra lo cuenta", () => {
+    const jump = { jump: true, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false }
     renderList([
-      row("1", { alerts: { jump: true, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false } }),
+      row("1", { alerts: jump }),
+      row("8", { alerts: { ...jump, jump: false, milestoneToConfirm: true } }),
       row("2", { review: "observado" }),
       row("7"),
     ])
     fireEvent.click(screen.getByRole("checkbox", { name: "Seleccionar todos los de esta página" }))
+    expect(screen.getByRole("button", { name: "Marcar 2 como revisados" })).toBeDefined()
     const bar = screen.getByRole("region", { name: "Registros elegidos" })
-    expect(bar.textContent).toContain("De ellos, 1 con alerta y 1 observado.")
+    expect(bar.textContent).toContain("2 con alerta no se incluyen: revísalos uno a uno.")
+    expect(bar.textContent).toContain("De ellos, 1 observado.")
     expect(bar.textContent).toContain("Un observado sin respuesta del mecánico se cierra sin respuesta al marcarlo.")
+    expect((screen.getByRole("checkbox", { name: "Seleccionar todos los de esta página" }) as HTMLInputElement).checked).toBe(true)
+    // Una fila con alerta se sigue pudiendo marcar a mano: es una decisión explícita, sin diálogo.
+    fireEvent.click(table().getByRole("checkbox", { name: "Elegir el registro MP-1" }))
+    expect(screen.getByRole("button", { name: "Marcar 3 como revisados" })).toBeDefined()
+    expect(bar.textContent).toContain("De ellos, 1 con alerta y 1 observado.")
+    expect(bar.textContent).toContain("1 con alerta no se incluye: revísalo por separado.")
+    expect(screen.queryByRole("dialog")).toBeNull()
+    // Quitar «todos» suelta también lo elegido a mano.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Seleccionar todos los de esta página" }))
+    expect(screen.queryByRole("region", { name: "Registros elegidos" })).toBeNull()
+  })
+
+  it("lo propio dice por qué no tiene casilla («Lo registraste tú» o «Lo hiciste tú»), sólo para quien revisa", () => {
+    const rows = [row("1"), row("5", { ownRecord: true, ownedAs: "registro" }), row("6", { ownRecord: true, ownedAs: "ejecucion" }), row("9", { ownRecord: true, ownedAs: "registro", review: "revisado" })]
+    renderList(rows)
+    const rowOf = (folio: string) => within(table().getByRole("link", { name: `Ver el registro ${folio}` }).closest("tr") as HTMLElement)
+    expect(rowOf("MP-5").getByText("Lo registraste tú")).toBeTruthy()
+    expect(rowOf("MP-6").getByText("Lo hiciste tú")).toBeTruthy()
+    // Ya revisado no hay casilla que echar de menos.
+    expect(rowOf("MP-9").queryByText(/Lo registraste tú/)).toBeNull()
+    expect(cards().getByText("Lo registraste tú")).toBeTruthy()
+    cleanup()
+    render(<RecordsTable rows={rows} sort="fecha" dir="desc" sortHref={() => "/x"} listQuery="" />)
+    expect(screen.queryByText("Lo registraste tú")).toBeNull()
+  })
+
+  it("en el teléfono la casilla de la tarjeta tiene 44 px para el pulgar sin agrandar su dibujo", () => {
+    renderList()
+    const box = cards().getByRole("checkbox", { name: "Elegir el registro MP-1" })
+    expect(box.className).toContain("h-4 w-4")
+    expect(box.closest("label")!.parentElement!.className).toContain("[&>label]:size-11")
   })
 
   it("sin proveedor (quien no revisa) o sin `selectable` no hay casillas", () => {

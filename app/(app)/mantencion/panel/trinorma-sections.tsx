@@ -16,7 +16,7 @@ import {
 } from "@/lib/services/mantencion/maintenance-work"
 import { formatDate, formatPercent, formatQty } from "@/lib/utils"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
-import { excelFor, spansFor, withParams, type Common } from "./indicators-sections"
+import { enoughSample, excelFor, INSUFFICIENT_DATA, spansFor, withParams, type Common } from "./indicators-sections"
 import { WorkTypeChart } from "./indicators-charts-lazy"
 
 /**
@@ -126,13 +126,15 @@ export function MaintenanceWorkSection({
     {
       key: "trabajos-correctivas",
       label: "Correctivas",
-      value: summary.correctivePercent === null ? "Sin dato" : formatPercent(summary.correctivePercent, 0),
-      valueKind: summary.correctivePercent === null ? "text" : "number",
+      // Con pocos trabajos clasificados el porcentaje no se publica (DESIGN.md: una tasa nunca va sin su `n`).
+      value: summary.correctivePercent === null ? "Sin dato" : enoughSample(summary.classified) ? formatPercent(summary.correctivePercent, 0) : INSUFFICIENT_DATA,
+      valueKind: summary.correctivePercent === null || !enoughSample(summary.classified) ? "text" : "number",
       // Las correctivas del período, en el Historial (UI-PAN-9): la cifra lleva a su lista.
       href: withParams(HISTORY_PATH, { desde: common.from, hasta: common.to, faena, equipo: common.equipment?.id, tipo: "correctiva" }),
+      // Corto a propósito: la `n` («61 de 66») queda junto a la cifra también en escritorio, donde un texto largo se oculta.
       secondary: summary.correctivePercent === null
         ? `Ningún trabajo clasificado por tipo · ${formatQty(byType.sin_clasificar)} sin clasificar`
-        : `${formatQty(byType.correctiva)} de ${formatQty(summary.classified)} clasificados · ${formatQty(byType.sin_clasificar)} sin clasificar aparte`,
+        : `${formatQty(byType.correctiva)} de ${formatQty(summary.classified)}${byType.sin_clasificar > 0 ? ` · ${formatQty(byType.sin_clasificar)} sin clasificar` : ""}`,
     },
     {
       key: "trabajos-dias-taller",
@@ -334,8 +336,8 @@ export function FormsIndicatorsSection({
     stats.push({
       key: "checklist-pauta",
       label: "Checklist de pauta (formularios)",
-      value: compliance.averagePercent === null ? "Sin dato" : formatPercent(compliance.averagePercent, 0),
-      valueKind: compliance.averagePercent === null ? "text" : "number",
+      value: compliance.averagePercent === null ? "Sin dato" : enoughSample(compliance.withCompliance) ? formatPercent(compliance.averagePercent, 0) : INSUFFICIENT_DATA,
+      valueKind: compliance.averagePercent === null || !enoughSample(compliance.withCompliance) ? "text" : "number",
       secondary: compliance.averagePercent === null
         ? [untilText, "Sin pautas importadas de formularios en el período"].filter(Boolean).join(" · ")
         : [untilText, `Promedio de ${plural(compliance.withCompliance, "pauta importada", "pautas importadas")} · no es el semáforo de la plataforma`].filter(Boolean).join(" · "),

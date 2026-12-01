@@ -104,7 +104,8 @@ export function RecordsFilters({ options, allWorksitesLabel = "Todas las faenas"
         <OptionSelect aria-label="Filtrar por faena" className={BAR_SELECT_CLASS} emptyLabel={allWorksitesLabel} options={worksiteOptions} value={getFilter("faena")} onValueChange={(v) => setFilter("faena", v)} />
       )}
       <OptionSelect aria-label="Filtrar por tipo de mantención" className={BAR_SELECT_CLASS} emptyLabel="Todos los tipos" options={KIND_OPTIONS} value={getFilter("tipo")} onValueChange={(v) => setFilter("tipo", v)} />
-      <OptionSelect aria-label="Filtrar por quién hizo el trabajo" className={BAR_SELECT_CLASS} emptyLabel="Todos" options={options.executors} value={getFilter("hecho")} onValueChange={(v) => setFilter("hecho", v)} />
+      {/* Como sus vecinas («Todas las faenas», «Todos los tipos»), la opción vacía dice de qué es: «Todos» a secas no lo decía. */}
+      <OptionSelect aria-label="Filtrar por quién hizo el trabajo" className={BAR_SELECT_CLASS} emptyLabel="Todos los mecánicos y talleres" options={options.executors} value={getFilter("hecho")} onValueChange={(v) => setFilter("hecho", v)} />
     </FilterToolbar>
   )
 }

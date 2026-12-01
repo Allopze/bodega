@@ -220,8 +220,18 @@ misma de la plataforma:
 - **Cuerpo de 15 a 17 px**, como declara la cabecera de la PWA. Las etiquetas
   auxiliares (`.stepn`, `.stamp`, `.eqrow .f`, `.ivchips small`) van en 14 px y
   los botones de la pauta (`.tri button`) en 15 px.
+- **Rótulos en sans** (2026-12-01): los encabezados de sección (`.cap`) y el
+  rótulo de paso (`.stepn`) van en la fuente de cuerpo, no en mono. El mono queda
+  para datos (patente, folio, lecturas, fechas): al sol era la letra más fina de
+  la pantalla.
+- **Hoja de OT: una acción principal por etapa** (2026-12-01). La hoja lleva una
+  barra fija al pie (`.sheet-foot`) con la acción que toca según la etapa
+  (ingreso, registrar el trabajo, marcar ítems, salida), la misma que propone la
+  ficha web; el resto va en «Más acciones». Los datos de sólo lectura se pliegan
+  bajo «Datos de la orden». Qué registro se ofrece lo decide `recordOptions`
+  (`lib/mantencion/record-options.ts`), compartida con la web.
 - La guarda es `components/__tests__/design-tokens-contrast.test.ts`: el 700 sólo
-  en la marca y el piso de 14 px en las tres clases.
+  en la marca, el piso de 14 px en las tres clases y los rótulos en sans.
 
 ---
 
@@ -443,6 +453,11 @@ dos marcos concéntricos con el mismo radio a 20 px de distancia: una tarjeta
 dentro de una tarjeta. En ese caso se pasa `framed={false}` a `DataTable` o a
 `TableRoot`; si la `Card` sólo aporta un título, se quita la `Card` y la tabla
 queda como única superficie con el título como encabezado de sección.
+
+**Pista de desplazamiento: `scrollHint`.** Opcional (apagada por defecto) en `TableRoot` y
+`DataTable`: desvanecido con `--color-overlay` en el borde hacia el que la tabla sigue (con
+`stickyFirstColumn`, una sombra junto a la columna fija). Sólo CSS (`scroll-timeline`), sin salto
+de layout ni movimiento propio; sin soporte no se dibuja. Primero intenta que las columnas quepan.
 
 ### Otros
 

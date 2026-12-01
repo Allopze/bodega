@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { expect, test, type Page } from "@playwright/test"
 import type postgres from "postgres"
 import { AXE_DISABLED_RULES, AXE_TAGS } from "./accessibility-targets"
-import { clearRateLimits, selectRadixById } from "./helpers"
+import { clearRateLimits } from "./helpers"
 import { chileDay, withSql } from "./mantencion-3-helpers"
 
 /**
@@ -301,7 +301,8 @@ test.describe("Mantención en «Mis pendientes»", () => {
     await page.getByRole("link", { name: `Asignar mecánico a ${datos.equipoA}` }).first().click()
     await expect(page).toHaveURL(/\/mantencion\/ot\/[^/]+$/)
     await page.getByRole("button", { name: "Asignar", exact: true }).click()
-    await selectRadixById(page, "ot-assign-mechanic", new RegExp(NOMBRE_MECANICO))
+    // El diálogo elige con radios (crítica 2026-12-01, P1): cada mecánico con sus faenas y su carga.
+    await page.getByRole("dialog").getByRole("radio", { name: new RegExp(NOMBRE_MECANICO) }).check()
     await page.getByRole("dialog").getByRole("button", { name: /^(Asignar|Reasignar)$/ }).click()
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(page.getByTestId("ot-estado")).toHaveText("Asignada", { timeout: 30_000 })

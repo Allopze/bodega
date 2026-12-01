@@ -26,6 +26,14 @@ const TONE: Record<PlanningTone, string> = {
 }
 
 const NEG = Number.NEGATIVE_INFINITY
+/**
+ * Cabecera que puede partir en dos líneas («Lectura actual / (km)») en vez de ensanchar la tabla. El botón de orden
+ * centra su texto por defecto: al partir, las líneas se alinean con la columna.
+ */
+const WRAP_HEAD = "whitespace-normal [&_button]:text-left"
+const WRAP_HEAD_NUM = "whitespace-normal [&_button]:text-right"
+/** Una palabra en una celda numérica («Sin lectura»): sans tenue, no mono (DESIGN.md). */
+const WORD = "font-sans text-[var(--color-text-muted)]"
 
 function numberText(value: number | null, unit: MantUnit): string {
   return value == null ? "—" : `${formatQty(value, undefined, { maximumFractionDigits: unit === "h" ? 1 : 0 })}`
@@ -64,21 +72,61 @@ function noCalcText(row: PlanningRow): string {
   return EQUIPMENT_STATE_LABEL[row.state as keyof typeof EQUIPMENT_STATE_LABEL] ?? "Sin cálculo"
 }
 
-/** El `title` de «Tocaba a los»: qué hito tocaba y, si se hizo otro (salto de jefatura), cuál cubrió. */
-function programmedTitle(row: PlanningRow, unit: MantUnit): string | undefined {
+/**
+ * El `title` de «¿A tiempo?»: cuándo tocaba y cuándo se hizo y, si jefatura saltó de hito, cuál cubrió. Es la celda
+ * que reúne las antiguas «Tocaba a los» y «Se hizo a los» (crítica P2, 2026-12-01).
+ */
+function timingTitle(row: PlanningRow, unit: MantUnit): string {
   if (row.milestoneToConfirm) return "El hito de esta mantención está por confirmar: jefatura lo resuelve desde el registro."
-  if (row.programmed == null) return "Sin una mantención programada"
-  if (row.covered != null && row.covered !== row.programmed) return `Tocaba el hito de ${numberText(row.programmed, unit)} y se hizo el de ${numberText(row.covered, unit)} (salto decidido por jefatura).`
-  return `Tocaba el hito de ${numberText(row.programmed, unit)}`
+  if (row.programmed == null) return row.real == null ? "Sin una mantención programada ni lectura de la última" : "Sin una mantención programada"
+  const detail = timingDetail(row, unit) ?? `Tocaba el hito de ${numberText(row.programmed, unit)}; sin lectura de la última mantención`
+  if (row.covered != null && row.covered !== row.programmed) return `${detail}. Se hizo el hito de ${numberText(row.covered, unit)} (salto decidido por jefatura).`
+  return detail
+}
+
+/** Una cifra suelta en mono; la frase que la rodea queda en sans (DESIGN.md). */
+function Figure({ children }: { children: ReactNode }) {
+  return <span className="font-mono tabular-nums">{children}</span>
+}
+
+/**
+ * «¿A tiempo?»: el veredicto arriba y, debajo y tenue, cuándo tocaba y cuándo se hizo. Antes eran tres columnas
+ * («Tocaba a los», «Se hizo a los», «¿A tiempo?») que a 1440 px empujaban «Faltan», «Fecha estimada» y «Estado» fuera
+ * de la vista. El orden de la columna sigue siendo por la diferencia (`delta`).
+ */
+function Timing({ row, unit }: { row: PlanningRow; unit: MantUnit }) {
+  const text = row.delta == null ? (row.milestoneToConfirm ? "Por confirmar" : "Sin dato") : timingText(row, unit)
+  // «A tiempo» es una palabra (sans); «350 km tarde» lleva una cifra con unidad (mono).
+  const verdict = row.delta == null
+    ? <span className={TONE.muted}>{text}</span>
+    : <ToneText tone={timingTone(row)}><span className={/\d/.test(text) ? "font-mono tabular-nums" : undefined}>{text}</span></ToneText>
+  // Con el hito por confirmar el veredicto ya lo dice: debajo sólo cuándo se hizo.
+  const programmed = row.milestoneToConfirm || row.programmed == null ? null : <Figure>{numberText(row.programmed, unit)}</Figure>
+  const real = row.real == null ? null : <Figure>{numberText(row.real, unit)}</Figure>
+  return (
+    <>
+      <span className="block">{verdict}</span>
+      {(programmed || real) && (
+        <span className="mt-0.5 block text-2xs text-[var(--color-text-muted)]">
+          {programmed && <>Tocaba {programmed}</>}
+          {programmed && real && " · "}
+          {real && <>{programmed ? "se hizo" : "Se hizo a los"} {real}</>}
+        </span>
+      )}
+    </>
+  )
 }
 
 function LastMaintenance({ row, unit }: { row: PlanningRow; unit: MantUnit }) {
   const every = row.frequency ?? row.base
   return (
     <>
-      <span className="font-mono text-xs">{row.lastDate ? formatDate(row.lastDate) : "Sin mantención"}</span>
+      {row.lastDate
+        ? <span className="block font-mono text-xs tabular-nums">{formatDate(row.lastDate)}</span>
+        : <span className={cn("block text-xs", TONE.muted)}>Sin mantención</span>}
       <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs text-[var(--color-text-muted)]">
-        {every ? <span className="font-mono">Cada {numberText(every, unit)} {unit === "km" ? "km" : "h"}</span> : null}
+        {/* Una frase («Cada 10.000 km»): sans tenue con cifras tabulares, no mono (DESIGN.md: mono sólo para el dato suelto). */}
+        {every ? <span className="tabular-nums">Cada {numberText(every, unit)} {unit === "km" ? "km" : "h"}</span> : null}
         {row.manual && (
           <span className="inline-flex items-center gap-1 text-[var(--color-warning-ink)]" title={row.manualReason ? `Salto decidido por jefatura: ${row.manualReason}` : "Salto decidido por jefatura"}>
             <PencilSimple size={11} weight="bold" aria-hidden />
@@ -129,18 +177,19 @@ export function PlanningTable({
 }) {
   const symbol = unit
   const historyBase = parseHistoryParams({}, today)
-  // Las columnas de lectura llevan la unidad: «Lectura actual (km)» (UI-PAN-16).
+  // Las columnas de lectura llevan la unidad: «Lectura actual (km)» (UI-PAN-16). Ocho columnas, no diez: «Tocaba a los» y
+  // «Se hizo a los» van dentro de «¿A tiempo?» y «Estado» sube junto al equipo, así a 1440 px se leen «Estado», «Faltan» y
+  // «Fecha estimada» sin desplazar de lado (crítica P2, 2026-12-01). Las cabeceras pueden partir en dos líneas
+  // (`whitespace-normal`): la tabla prefiere una cabecera de dos líneas a una columna fuera de la vista.
   const columns: ColumnDef[] = [
     { key: "plate", label: "Equipo", sortable: true, width: "w-40", sortValue: (row: PlanningRow) => row.code || row.plate },
-    { key: "lastDate", label: "Última mantención", sortable: true, sortValue: (row: PlanningRow) => row.lastDate ?? "" },
-    { key: "programmed", label: `Tocaba a los (${symbol})`, numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.programmed ?? NEG },
-    { key: "real", label: `Se hizo a los (${symbol})`, numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.real ?? NEG },
-    { key: "timing", label: "¿A tiempo?", sortable: true, sortValue: (row: PlanningRow) => row.delta ?? Number.POSITIVE_INFINITY },
-    { key: "current", label: `Lectura actual (${symbol})`, numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.current ?? NEG },
-    { key: "next", label: `Próxima a los (${symbol})`, numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.next ?? NEG },
-    { key: "remaining", label: `Faltan (${symbol})`, numeric: true, sortable: true, sortValue: (row: PlanningRow) => row.remaining ?? Number.POSITIVE_INFINITY },
-    { key: "estimated", label: "Fecha estimada", sortable: true, sortValue: (row: PlanningRow) => row.estimatedDate ?? "9999-12-31" },
-    { key: "state", label: "Estado", sortable: true, sortValue: (row: PlanningRow) => row.remaining ?? Number.POSITIVE_INFINITY },
+    { key: "state", label: "Estado", sortable: true, width: WRAP_HEAD, sortValue: (row: PlanningRow) => row.remaining ?? Number.POSITIVE_INFINITY },
+    { key: "lastDate", label: "Última mantención", sortable: true, width: WRAP_HEAD, sortValue: (row: PlanningRow) => row.lastDate ?? "" },
+    { key: "timing", label: "¿A tiempo?", sortable: true, width: WRAP_HEAD, sortValue: (row: PlanningRow) => row.delta ?? Number.POSITIVE_INFINITY },
+    { key: "current", label: `Lectura actual (${symbol})`, numeric: true, sortable: true, width: WRAP_HEAD_NUM, sortValue: (row: PlanningRow) => row.current ?? NEG },
+    { key: "next", label: `Próxima a los (${symbol})`, numeric: true, sortable: true, width: WRAP_HEAD_NUM, sortValue: (row: PlanningRow) => row.next ?? NEG },
+    { key: "remaining", label: `Faltan (${symbol})`, numeric: true, sortable: true, width: WRAP_HEAD_NUM, sortValue: (row: PlanningRow) => row.remaining ?? Number.POSITIVE_INFINITY },
+    { key: "estimated", label: "Fecha estimada", sortable: true, width: WRAP_HEAD, sortValue: (row: PlanningRow) => row.estimatedDate ?? "9999-12-31" },
   ]
 
   return (
@@ -161,6 +210,7 @@ export function PlanningTable({
         disableInternalSearch
         hideDensityToggle
         stickyFirstColumn
+        scrollHint
         framed={false}
         pageSize={50}
         emptyTitle={emptyTitle}
@@ -170,7 +220,6 @@ export function PlanningTable({
         renderRow={(row) => {
           const action = equipmentAction(row.vehicleId, selectedId === row.vehicleId)
           const remainingToneOf = remainingTone(row)
-          const timing = timingTone(row)
           const estimate = estimateLine(row)
           const usage = usageText(row, unit)
           const state = planningStateOf(row)
@@ -179,21 +228,23 @@ export function PlanningTable({
               <TableCell>
                 <Equipment row={row} selectedId={selectedId} historyBase={historyBase} />
               </TableCell>
+              <TableCell>
+                {row.remaining == null ? <span className={TONE.muted}>{noCalcText(row)}</span> : <ToneText tone={remainingToneOf}>{PLANNING_STATE_NAME[state]}</ToneText>}
+              </TableCell>
               <TableCell nowrap>
                 <LastMaintenance row={row} unit={unit} />
               </TableCell>
-              <TableCellNum className={row.milestoneToConfirm ? TONE.muted : undefined} title={programmedTitle(row, unit)}>{row.milestoneToConfirm ? "Por confirmar" : numberText(row.programmed, unit)}</TableCellNum>
-              <TableCellNum title={row.real == null ? "Sin lectura de la última mantención" : undefined}>{numberText(row.real, unit)}</TableCellNum>
-              <TableCell nowrap className="font-mono text-xs tabular-nums" title={timingDetail(row, unit) ?? "Sin datos para comparar"}>
-                {row.delta == null ? <span className={TONE.muted}>{row.milestoneToConfirm ? "Por confirmar" : "—"}</span> : <ToneText tone={timing}>{timingText(row, unit)}</ToneText>}
+              <TableCell nowrap title={timingTitle(row, unit)}>
+                <Timing row={row} unit={unit} />
               </TableCell>
-              <TableCellNum className={row.current == null ? TONE.muted : undefined} title={row.current == null ? "El equipo no tiene lecturas" : undefined}>
+              <TableCellNum className={row.current == null ? WORD : undefined} title={row.current == null ? "El equipo no tiene lecturas" : undefined}>
                 {row.current == null ? "Sin lectura" : numberText(row.current, unit)}
               </TableCellNum>
+              {/* Sin próxima, la causa ya está en «Estado»: aquí sólo la raya, con la causa en el `title`. */}
               <TableCellNum className={row.next == null ? TONE.muted : undefined} title={row.next == null ? noCalcText(row) : undefined}>
-                {row.next == null ? noCalcText(row) : numberText(row.next, unit)}
+                {row.next == null ? "—" : numberText(row.next, unit)}
               </TableCellNum>
-              <TableCellNum title={row.remaining == null ? "Sin pauta, sin lectura o sin preventiva" : remainingText(row.remaining, unit) ?? undefined}>
+              <TableCellNum className={row.remaining != null && row.remaining <= 0 ? "font-sans" : undefined} title={row.remaining == null ? "Sin pauta, sin lectura o sin preventiva" : remainingText(row.remaining, unit) ?? undefined}>
                 {row.remaining == null ? (
                   <span className={TONE.muted}>—</span>
                 ) : (
@@ -205,9 +256,6 @@ export function PlanningTable({
               <TableCell nowrap>
                 <span className={cn("font-mono text-xs tabular-nums", row.estimatedDate ? undefined : TONE.muted)} title={estimate.title}>{estimate.text}</span>
                 {usage && <span className="mt-0.5 block font-mono text-2xs tabular-nums text-[var(--color-text-muted)]">{usage}</span>}
-              </TableCell>
-              <TableCell nowrap>
-                {row.remaining == null ? <span className={TONE.muted}>{noCalcText(row)}</span> : <ToneText tone={remainingToneOf}>{PLANNING_STATE_NAME[state]}</ToneText>}
               </TableCell>
             </CrossFilterRow>
           )
@@ -221,8 +269,8 @@ export function PlanningTable({
                 <ToneText tone={remainingTone(row)}>{PLANNING_STATE_NAME[planningStateOf(row)]}</ToneText>
               </div>
               <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                <div><dt className="text-[var(--color-text-muted)]">Última mantención</dt><dd className="font-mono">{row.lastDate ? formatDate(row.lastDate) : "Sin mantención"}</dd></div>
-                <div><dt className="text-[var(--color-text-muted)]">¿A tiempo?</dt><dd className={cn("font-mono tabular-nums", TONE[timingTone(row)])}>{row.delta == null ? (row.milestoneToConfirm ? "Por confirmar" : "—") : timingText(row, unit)}</dd></div>
+                <div><dt className="text-[var(--color-text-muted)]">Última mantención</dt><dd className={row.lastDate ? "font-mono tabular-nums" : TONE.muted}>{row.lastDate ? formatDate(row.lastDate) : "Sin mantención"}</dd></div>
+                <div><dt className="text-[var(--color-text-muted)]">¿A tiempo?</dt><dd className={cn(row.delta != null && /\d/.test(timingText(row, unit)) && "font-mono tabular-nums", TONE[timingTone(row)])}>{row.delta == null ? (row.milestoneToConfirm ? "Por confirmar" : "—") : timingText(row, unit)}</dd></div>
                 <div><dt className="text-[var(--color-text-muted)]">Tocaba / se hizo ({symbol})</dt><dd className="font-mono tabular-nums">{row.milestoneToConfirm ? "Por confirmar" : numberText(row.programmed, unit)} / {numberText(row.real, unit)}</dd></div>
                 <div><dt className="text-[var(--color-text-muted)]">Actual / próxima ({symbol})</dt><dd className="font-mono tabular-nums">{numberText(row.current, unit)} / {row.next == null ? noCalcText(row) : numberText(row.next, unit)}</dd></div>
                 <div><dt className="text-[var(--color-text-muted)]">Faltan</dt><dd className={cn("font-mono tabular-nums", TONE[remainingTone(row)])}>{remainingText(row.remaining, unit) ?? "—"}</dd></div>

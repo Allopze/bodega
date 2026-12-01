@@ -147,17 +147,42 @@ describe("lista de registros", () => {
     expect(table().queryByText("Pendiente")).toBeNull()
   })
 
-  it("registrado por otro mecánico dice «en nombre de» y las alertas van en una línea de texto, no en chips", () => {
+  it("registrado por otro mecánico dice «en nombre de»", () => {
     render(<RecordsTable
       sort="fecha" dir="desc" sortHref={sortHref} listQuery=""
-      rows={[row({
-        executorKind: "otro_mecanico", executorName: "Javier Roa", registeredByName: "Deivis González",
-        alerts: { jump: true, outOfWorksite: true, manualSchedule: true, milestoneToConfirm: false, duplicate: true },
-      })]}
+      rows={[row({ executorKind: "otro_mecanico", executorName: "Javier Roa", registeredByName: "Deivis González" })]}
     />)
-    const t = table()
-    expect(t.getByText("Registrado por Deivis González en nombre de Javier Roa")).toBeTruthy()
-    expect(t.getByText("Alertas: salto de lectura, fuera de faena, salto de hito o pauta a mano y duplicado")).toBeTruthy()
+    expect(table().getByText("Registrado por Deivis González en nombre de Javier Roa")).toBeTruthy()
+  })
+
+  it("las alertas tienen su columna «Alerta», ordenable y en el naranja de lo pendiente; «Resultado» dice sólo el resultado", () => {
+    render(<RecordsTable
+      sort="alerta" dir="desc" sortHref={sortHref} listQuery=""
+      rows={[
+        row({ id: "a", folio: "MC-A", kind: "C", intervalValue: null, alerts: { jump: true, outOfWorksite: true, manualSchedule: false, milestoneToConfirm: false, duplicate: false } }),
+        row({ id: "b", folio: "MP-B", alerts: { jump: false, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: true, duplicate: false } }),
+        row({ id: "c", folio: "MP-C" }),
+        // Un anulado ya no pide revisión: no alerta aunque la tenga.
+        row({ id: "d", folio: "MP-D", status: "anulado", alerts: { jump: true, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false } }),
+      ]}
+    />)
+    const header = screen.getByRole("columnheader", { name: /^Alerta/ })
+    expect(header.getAttribute("aria-sort")).toBe("descending")
+    expect(within(header).getByRole("link").getAttribute("href")).toBe("/mantencion/registros?orden=alerta")
+    const cells = (folio: string) => within(table().getByRole("link", { name: `Ver el registro ${folio}` }).closest("tr") as HTMLElement).getAllByRole("cell")
+    // Casilla ausente (sin proveedor): Folio, Alerta, Fecha…
+    const alertOf = (folio: string) => cells(folio)[1]!
+    expect(alertOf("MC-A").textContent).toBe("Salto de lecturaFuera de faena")
+    expect(alertOf("MC-A").querySelector("span")!.className).toContain("--color-signal-ink")
+    expect(alertOf("MP-B").textContent).toBe("Hito por confirmar")
+    expect(alertOf("MP-C").textContent).toBe("Sin alertas")
+    expect(alertOf("MP-D").textContent).toBe("Sin alertas")
+    // «Resultado» ya no repite la alerta.
+    expect(cells("MC-A").at(-1)!.textContent).toBe("Fuera de taller")
+    expect(table().queryByText(/^Alertas?:/)).toBeNull()
+    // En las tarjetas, la alerta es un campo propio, sólo cuando la hay.
+    expect(cards().getAllByText("Alerta")).toHaveLength(2)
+    expect(cards().getByText("Hito por confirmar")).toBeTruthy()
   })
 
   it("un equipo sin patente muestra sólo el código", () => {
@@ -241,6 +266,34 @@ describe("detalle de un registro", () => {
     render(<RecordAlerts detail={detail({ readingJumpAlert: true, outOfWorksite: true })} />)
     expect(screen.getByText("Este registro tiene 2 alertas")).toBeTruthy()
     expect(screen.getByRole("list", { name: "Alertas del registro" }).innerHTML).not.toContain("uppercase")
+  })
+
+  it("hito por confirmar: dos líneas sin jerga y, para quien puede, «Confirmar hito» dentro del mismo aviso", () => {
+    const pending = detail({
+      milestone: { covered: null, due: 80_000, basis: "por_confirmar", reviewCode: "salto_sin_decision", reason: null, decidedByName: null, decidedAt: null },
+      milestoneCandidates: [80_000, 120_000],
+    })
+    const { unmount } = render(<RecordAlerts detail={pending} canConfirmMilestone />)
+    const list = screen.getByRole("list", { name: "Alertas del registro" })
+    expect(within(list).getByText("Hito por confirmar")).toBeTruthy()
+    expect(within(list).getByText("Falta confirmar qué hito cubrió esta preventiva. Mientras tanto, la próxima mantención del equipo es provisoria.")).toBeTruthy()
+    expect(within(list).getByRole("button", { name: "Confirmar hito" })).toBeTruthy()
+    expect(list.textContent).not.toMatch(/sin adivinar|regla anterior/)
+    unmount()
+    // Sin permiso (supervisión) no hay botón: dice quién lo confirma y lleva al dato.
+    render(<RecordAlerts detail={pending} />)
+    expect(screen.queryByRole("button", { name: "Confirmar hito" })).toBeNull()
+    expect(screen.getByText("Lo confirma la jefatura de mantención.")).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Ver los datos del registro" }).getAttribute("href")).toBe("#datos-del-registro")
+  })
+
+  it("el dato «Hito» sigue en los datos del registro, sin el botón (que vive en el aviso)", () => {
+    render(<RecordDataSection detail={detail({
+      milestone: { covered: null, due: 80_000, basis: "por_confirmar", reviewCode: "salto_sin_decision", reason: null, decidedByName: null, decidedAt: null },
+      milestoneCandidates: [80_000],
+    })} />)
+    expect(screen.getByText("Hito")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Confirmar hito" })).toBeNull()
   })
 
   it("sin alertas no dibuja la lista", () => {

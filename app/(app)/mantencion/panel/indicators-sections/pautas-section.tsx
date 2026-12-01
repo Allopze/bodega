@@ -16,7 +16,7 @@ import {
 } from "@/lib/services/mantencion/indicators"
 import { formatPercent, formatQty } from "@/lib/utils"
 import { OutOfServiceChart, RecordsKindChart } from "../indicators-charts-lazy"
-import { excelFor, spansFor, trendHint, withParams, type Common } from "./shared"
+import { enoughSample, excelFor, INSUFFICIENT_DATA, spansFor, trendHint, withParams, type Common } from "./shared"
 import { PautasHoyChart } from "./pautas-hoy-chart"
 import { RankingReparacionChart } from "./ranking-reparacion-chart"
 
@@ -110,8 +110,9 @@ export function PautasSection({
           ? {
               key: "pauta-al-dia",
               label: "Equipos con la pauta al día",
-              value: compliance.percent === null ? "Sin dato" : formatPercent(compliance.percent, 0),
-              valueKind: compliance.percent === null ? "text" : "number",
+              // Con menos de `MIN_RATE_SAMPLE` equipos con pauta el porcentaje no se publica; la `n` sigue al lado.
+              value: compliance.percent === null ? "Sin dato" : enoughSample(compliance.withSchedule) ? formatPercent(compliance.percent, 0) : INSUFFICIENT_DATA,
+              valueKind: compliance.percent === null || !enoughSample(compliance.withSchedule) ? "text" : "number",
               secondary: compliance.percent === null
                 ? "Aún no hay equipos con pauta"
                 // Sin lecturas, sin preventiva y declaradas ya están en el gráfico y en su nota (UI-PAN-34).

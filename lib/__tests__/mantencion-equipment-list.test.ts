@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  NO_SCHEDULE, filterFleet, hasEquipmentListFilters, matchesEquipmentSearch, parseEquipmentListFilters, sortFleetByState,
+  NO_SCHEDULE, dueWithinLabel, filterFleet, hasEquipmentListFilters, matchesEquipmentSearch, parseEquipmentListFilters, sortFleetByState,
   toEquipmentListRow,
 } from "@/lib/services/mantencion/equipment-list"
 import type { FleetRow } from "@/lib/services/mantencion/fleet"
@@ -80,6 +80,22 @@ describe("filterFleet y sortFleetByState", () => {
     expect(filterFleet(withShop, { includeRetired: false, inWorkshop: true }).map((item) => item.code)).toEqual(["T-1", "T-2"])
     // Se combina con los demás filtros, que sólo achican.
     expect(filterFleet(withShop, { includeRetired: false, inWorkshop: true, state: "vencida" }).map((item) => item.code)).toEqual(["T-1"])
+  })
+
+  // P1 (crítica 2026-12-01): la cifra «Vencen en 7 días» del Panel enlaza aquí con `?vence=7`; la lista es su conjunto.
+  it("«vence=7» deja sólo los equipos del conjunto calculado, en km y horas, y se combina con los demás filtros", () => {
+    const fleet = [row("K-1", "vencida"), row("H-1", "al_dia", { unit: "h" }), row("K-2", "al_dia"), row("H-2", "proxima", { unit: "h", worksiteId: "ws-2" })]
+    expect(parseEquipmentListFilters({ vence: "7" }).dueWithinDays).toBe(7)
+    expect(parseEquipmentListFilters({ vence: "0" }).dueWithinDays).toBe(0)
+    for (const bad of ["siete", "-1", "91", "7.5", ""]) expect(parseEquipmentListFilters({ vence: bad }).dueWithinDays).toBeUndefined()
+    expect(hasEquipmentListFilters(parseEquipmentListFilters({ vence: "7" }))).toBe(true)
+    const due = new Set(["v-K-1", "v-H-1", "v-H-2"])
+    expect(filterFleet(fleet, { includeRetired: false, dueWithinDays: 7 }, { dueVehicleIds: due }).map((item) => item.code)).toEqual(["K-1", "H-1", "H-2"])
+    expect(filterFleet(fleet, { includeRetired: false, dueWithinDays: 7, worksiteId: "ws-2" }, { dueVehicleIds: due }).map((item) => item.code)).toEqual(["H-2"])
+    // Sin el conjunto no se muestra la flota entera bajo un chip que dice otra cosa.
+    expect(filterFleet(fleet, { includeRetired: false, dueWithinDays: 7 })).toEqual([])
+    expect(dueWithinLabel(7)).toBe("Vencidos o en 7 días")
+    expect(dueWithinLabel(1)).toBe("Vencidos o en 1 día")
   })
 
   it("la fracción de urgencia usa el intervalo base para no mezclar kilómetros con horas", () => {

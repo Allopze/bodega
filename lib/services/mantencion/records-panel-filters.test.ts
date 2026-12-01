@@ -81,6 +81,21 @@ describe("la lista que viaja al detalle (?lista=)", () => {
       .toBe("tipo=P&revision=pendiente&orden=folio&dir=desc")
   })
 
+  it("«Por revisar» se ordena por alerta si nadie eligió otro orden; el orden elegido manda y viaja", () => {
+    expect(parseRecordQuery({ revision: "pendiente" })).toMatchObject({ sort: "alerta", dir: "desc" })
+    expect(parseRecordQuery({ revision: "observado" })).toMatchObject({ sort: "fecha", dir: "desc" })
+    expect(parseRecordQuery({ revision: "todos" })).toMatchObject({ sort: "fecha", dir: "desc" })
+    expect(parseRecordQuery({ revision: "pendiente", orden: "fecha" })).toMatchObject({ sort: "fecha", dir: "desc" })
+    expect(parseRecordQuery({ orden: "alerta" })).toMatchObject({ sort: "alerta", dir: "desc" })
+    // Lo que ya es el valor por omisión de la pestaña no se escribe; lo elegido, sí.
+    expect(recordQueryToParams(parseRecordQuery({ revision: "pendiente" })).toString()).toBe("revision=pendiente")
+    expect(recordQueryToParams(parseRecordQuery({ revision: "pendiente", orden: "fecha" })).toString()).toBe("revision=pendiente&orden=fecha")
+    expect(recordQueryToParams(parseRecordQuery({ revision: "pendiente", orden: "alerta", dir: "asc" })).toString()).toBe("revision=pendiente&dir=asc")
+    expect(recordQueryToParams(parseRecordQuery({ orden: "alerta" })).toString()).toBe("orden=alerta")
+    // La lista que viaja al detalle se vuelve a leer igual: anterior y siguiente siguen el orden de la cola.
+    expect(parseRecordListContext({ lista: "revision=pendiente" })?.query).toMatchObject({ sort: "alerta", dir: "desc" })
+  })
+
   it("el enlace al detalle lleva la lista; la lista vacía también viaja", () => {
     expect(recordDetailHref("rec 1", null)).toBe("/mantencion/registros/rec%201")
     expect(recordDetailHref("rec-1", "")).toBe("/mantencion/registros/rec-1?lista=")

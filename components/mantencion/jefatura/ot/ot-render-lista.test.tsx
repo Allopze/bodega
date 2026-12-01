@@ -18,6 +18,10 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(navigation.search),
 }))
 
+// La tabla suma «Asignar» y el lote (`ot-assign`), que importan acciones de servidor: aquí no se llaman.
+vi.mock("@/app/(app)/mantencion/ot/actions", () => ({ assignWorkOrdersAction: vi.fn() }))
+vi.mock("@/app/(app)/mantencion/ot/[id]/actions", () => ({ assignWorkOrderAction: vi.fn() }))
+
 const { OtListFilters } = await import("./ot-list-filters")
 
 beforeEach(() => navigation.replace.mockClear())
@@ -249,13 +253,50 @@ describe("limpiar filtros y rótulos (revisión 2026-11-29)", () => {
     expect(otEventLabel(note({}))).toBe("Nota de pedido resuelta")
   })
 
-  it("UI-OT-11 en la lista: lo deducido de la casilla se rotula como en la ficha; lo declarado no", () => {
+  it("P1 (2026-12-01): el tipo va en UNA columna; lo que la casilla ya dice no se repite y lo declarado distinto se suma", () => {
     render(<OtTable tab="en_ejecucion" rows={[
       otRow({ actionType: null, repair: true, maintenance: false }),
       otRow({ id: "ot-2", folio: "OT-BIO-0002", actionType: "preventiva", repair: false, maintenance: true }),
+      otRow({ id: "ot-3", folio: "OT-BIO-0003", actionType: "predictiva", repair: true, maintenance: false }),
     ]} />)
-    expect(table().getByText("Correctiva (por Reparación)")).toBeTruthy()
-    expect(table().getByText("Preventiva")).toBeTruthy()
-    expect(table().queryByText("Preventiva (por Mantención)")).toBeNull()
+    expect(table().getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Folio", "Equipo", "Tipo", "Estado", "Mecánico", "Ingreso", "Entrega estimada", "Días en taller"])
+    expect(table().getByText("Reparación")).toBeTruthy()
+    expect(table().getByText("Mantención")).toBeTruthy()
+    expect(table().getByText("Reparación · Predictiva")).toBeTruthy()
+    expect(table().queryByText(/\(por /)).toBeNull()
+    // La faena va bajo el equipo, no en una columna propia.
+    expect(table().getAllByText("Biodiversa")).toHaveLength(3)
+  })
+})
+
+describe("«Por asignar» (crítica 2026-12-01, P1)", () => {
+  const pending = (overrides: Parameters<typeof otRow>[0] = {}) => otRow({
+    status: "solicitada", assignedToUserId: null, assignedToName: null, workshopEntryAt: null, estimatedDeliveryDate: null, daysInWorkshop: null,
+    version: 1, problem: "Fuga de aceite en la manguera del cilindro de levante", ...overrides,
+  })
+
+  it("columnas: folio, equipo con su faena, problema con el tipo debajo, pedida con «hace», solicitante", () => {
+    render(<OtTable tab="solicitada" rows={[pending({ requestDate: "2020-01-01" })]} />)
+    expect(table().getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Folio", "Equipo", "Problema", "Pedida", "Solicitante"])
+    const problem = table().getByText("Fuga de aceite en la manguera del cilindro de levante")
+    // El texto completo queda en `title`: la celda lo corta a dos líneas.
+    expect(problem.getAttribute("title")).toBe("Fuga de aceite en la manguera del cilindro de levante")
+    expect(problem.className).toContain("line-clamp-2")
+    expect(table().getByText("Reparación")).toBeTruthy()
+    expect(table().getByText(/^Hace \d+ días$/)).toBeTruthy()
+    expect(table().getByText("Biodiversa")).toBeTruthy()
+  })
+
+  it("sin descripción lo dice en tenue; el equipo detenido según Flota se dice con texto", () => {
+    render(<OtTable tab="solicitada" rows={[pending({ problem: null, equipmentStopped: true })]} />)
+    expect(table().getByText("Sin descripción")).toBeTruthy()
+    expect(table().getByText("Equipo detenido")).toBeTruthy()
+    expect(cards().getByText("Equipo detenido")).toBeTruthy()
+  })
+
+  it("sin permiso de asignar (sin `assignable`) no hay casillas ni «Asignar»", () => {
+    render(<OtTable tab="solicitada" rows={[pending()]} />)
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Asignar/ })).toBeNull()
   })
 })

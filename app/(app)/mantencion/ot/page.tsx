@@ -12,11 +12,12 @@ import { NewWorkOrderCta } from "@/components/mantencion/jefatura/ot/new-ot-shee
 import { OT_FILTER_PARAMS, buildOtTabs, defaultOtTab, hasExplicitTab, hasWorkOrderFilters, parseWorkOrderQuery, type RawSearchParams } from "@/components/mantencion/jefatura/ot/ot-filters"
 import { OtListFilters } from "@/components/mantencion/jefatura/ot/ot-list-filters"
 import { OtTable } from "@/components/mantencion/jefatura/ot/ot-table"
+import { OtAssignBulkBar, OtAssignProvider, type AssignableRow } from "@/components/mantencion/jefatura/ot/ot-assign"
 import { can, requireAnyPermission } from "@/lib/auth/can"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
-import { workOrderVisibility } from "@/lib/services/mantencion/work-orders/access"
+import { canAssignFromList, workOrderVisibility } from "@/lib/services/mantencion/work-orders/access"
 import {
   listAssignableMechanics, listExecutionWorksiteOptions, listWorkOrderEquipmentOptions, listWorkOrders, listWorksiteMechanics, loadWorkOrderFilterOptions, type WorkOrderTab,
 } from "@/lib/services/mantencion/work-orders/query"
@@ -86,16 +87,31 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
     redirect(`${PATHNAME}?${target.toString()}`)
   }
 
+  // «Por asignar» con permiso de asignar: «Asignar» en la fila y en lote (crítica 2026-12-01, P1).
+  const assigning = filters.tab === "solicitada" && canManage
   const [options, list, equipment, mechanics, worksiteMechanics, executionWorksites, settings] = await Promise.all([
     loadWorkOrderFilterOptions(viewer),
     listWorkOrders(viewer, filters),
     listWorkOrderEquipmentOptions(viewer),
-    canCreate && canManage ? listAssignableMechanics() : Promise.resolve(null),
+    (canCreate && canManage) || assigning ? listAssignableMechanics() : Promise.resolve(null),
     // Sin jefatura, la OT queda asignada al mecánico de la faena del equipo.
     canCreate && !canManage ? listWorksiteMechanics(viewer) : Promise.resolve(null),
     canCreate ? listExecutionWorksiteOptions() : Promise.resolve([]),
     getOperationalSettings(),
   ])
+
+  // Qué filas ofrecen «Asignar»: la misma regla que la ficha (`canActOnWorkOrder`), resuelta aquí; la acción la vuelve a exigir.
+  const assignRows: AssignableRow[] = assigning && mechanics
+    ? list.rows.map((row) => ({
+      id: row.id,
+      folio: row.folio,
+      version: row.version ?? 0,
+      worksiteId: row.equipmentWorksiteId,
+      worksiteName: row.equipmentWorksiteName,
+      canAssign: row.version !== undefined && canAssignFromList(viewer, row),
+    }))
+    : []
+  const assignableIds = new Set(assignRows.filter((row) => row.canAssign).map((row) => row.id))
 
   const pagination = resolvePagination({ pageParam: String(filters.page), totalItems: list.total, pageSize: filters.pageSize })
   const filtered = hasWorkOrderFilters(filters)
@@ -173,10 +189,18 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
                 : undefined}
         />
       ) : (
-        <>
-          <OtTable rows={list.rows} tab={filters.tab} />
-          <ServerPagination pagination={pagination} hrefForPage={(page) => buildPaginationHref(PATHNAME, raw, page, "pagina")} />
-        </>
+        assignableIds.size > 0 && mechanics ? (
+          <OtAssignProvider rows={assignRows} mechanics={mechanics}>
+            <OtTable rows={list.rows} tab={filters.tab} assignable={assignableIds} />
+            <ServerPagination pagination={pagination} hrefForPage={(page) => buildPaginationHref(PATHNAME, raw, page, "pagina")} />
+            <OtAssignBulkBar />
+          </OtAssignProvider>
+        ) : (
+          <>
+            <OtTable rows={list.rows} tab={filters.tab} />
+            <ServerPagination pagination={pagination} hrefForPage={(page) => buildPaginationHref(PATHNAME, raw, page, "pagina")} />
+          </>
+        )
       )}
     </PageContainer>
   )

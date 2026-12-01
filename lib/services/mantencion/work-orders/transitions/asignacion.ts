@@ -1,7 +1,8 @@
+import { db } from "@/db"
 import { canActOnWorkOrder } from "../access"
 import { accessFactsOf, applyChange, planFor, refuse, runLocked, type LockedResult } from "../core"
 import { findAssignableMechanic } from "../mechanics"
-import type { WorkOrderActor } from "../types"
+import type { WorkOrderActor, WorkOrderResult } from "../types"
 import { type Base, assertAct, nowIso } from "./common"
 
 // ── Asignación ──────────────────────────────────────────────────────────────
@@ -33,6 +34,38 @@ export async function assignWorkOrder(actor: WorkOrderActor, input: Base & { ass
       ],
     }
   })
+}
+
+// `type` y no `interface`: viaja como `data` de un `OperationResult` (`Record<string, unknown>`), y una
+// interfaz no tiene firma de índice.
+export type AssignBatchResult = {
+  /** OT que quedaron con el mecánico, con su versión nueva. */
+  assigned: Array<{ workOrderId: string; version: number }>
+  /** OT que no se asignaron, con el motivo que dio el servicio (el mismo texto que en la ficha). */
+  failed: Array<{ workOrderId: string; message: string }>
+}
+
+/**
+ * «Asignar a…» en lote: la MISMA `assignWorkOrder` OT por OT, cada una en su transacción, con su bloqueo, su
+ * comprobación de permiso y alcance (`canActOnWorkOrder`), su versión esperada, su evento y su aviso al mecánico. Una
+ * que falla no deshace las demás: el resultado dice cuáles quedaron y cuáles no, con su motivo. Sin un mecánico
+ * elegible no se intenta ninguna. El tope de tamaño lo pone el esquema (`MAX_ASSIGN_BATCH`).
+ */
+export async function assignWorkOrders(
+  actor: WorkOrderActor,
+  input: { assignedToUserId: string; workOrders: Array<{ workOrderId: string; expectedVersion: number }> },
+): Promise<WorkOrderResult<AssignBatchResult>> {
+  if (!(await findAssignableMechanic(db, input.assignedToUserId))) {
+    return { ok: false, message: "Ese mecánico no existe, está inactivo o no puede ejecutar órdenes de trabajo.", field: "assignedToUserId", code: "invalid" }
+  }
+  const result: AssignBatchResult = { assigned: [], failed: [] }
+  // En serie: cada OT bloquea su equipo; en paralelo, dos OT del mismo equipo se esperarían sin ganar nada.
+  for (const item of input.workOrders) {
+    const outcome = await assignWorkOrder(actor, { ...item, assignedToUserId: input.assignedToUserId })
+    if (outcome.ok) result.assigned.push({ workOrderId: item.workOrderId, version: outcome.value.version })
+    else result.failed.push({ workOrderId: item.workOrderId, message: outcome.message })
+  }
+  return { ok: true, value: result }
 }
 
 /** Devuelve la OT a «por asignar» (sólo desde «asignada», antes del ingreso a taller). */

@@ -53,6 +53,8 @@ export interface DataTableProps<T extends Record<string, unknown>> {
    * (`Card`, `Section`): ver `TableRoot.framed`. Por defecto `true`.
    */
   framed?: boolean
+  /** Pista de desplazamiento horizontal en el borde: ver `TableRoot.scrollHint`. Por defecto `false`. */
+  scrollHint?: boolean
   emptyTitle?:  string
   emptyDescription?: string
   emptyAction?: React.ReactNode

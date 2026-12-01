@@ -29,7 +29,7 @@ import { resolveHistoricalWorksiteFilter, countHistoricalPending } from "@/lib/s
 import { loadHistoryWorksites } from "@/lib/services/mantencion/history-options"
 import { loadMaintenanceHistory, resolvePanelEquipmentInScope, summarizeMaintenanceWork } from "@/lib/services/mantencion/maintenance-work"
 import { VEHICLE_FICHA_AREA_PERMISSIONS } from "@/lib/services/vehicle-ficha"
-import { formatDate, todayInChile } from "@/lib/utils"
+import { cn, formatDate, todayInChile } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Historial de mantenciones" }
 export const dynamic = "force-dynamic"
@@ -87,7 +87,8 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
       )}
     />
   )
-  // «Respuestas de formularios» es otro conjunto de datos: va aparte, como enlace, no dentro de «Ver como».
+  // «Respuestas de formularios» es otro conjunto de datos: va aparte, como enlace, no dentro de «Ver como». Se lee como enlace
+  // y no como una quinta pestaña: subrayado, al otro extremo de la fila y separado por una línea (crítica P2, 2026-12-01).
   const views = (
     <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
       <SegmentedControl ariaLabel="Ver como" variant="segmented" items={viewItems} className={SCROLLABLE_SEGMENTS} />
@@ -96,7 +97,11 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
         replace
         scroll={false}
         aria-current={params.view === "formularios" ? "page" : undefined}
-        className="text-sm font-medium text-[var(--color-primary-ink)] hover:underline"
+        className={cn(
+          "inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-primary-ink)] underline decoration-[var(--color-border-strong)] underline-offset-4",
+          "hover:decoration-current sm:ml-auto sm:min-h-0 sm:border-l sm:border-[var(--color-border)] sm:pl-4",
+          "aria-[current=page]:font-semibold aria-[current=page]:decoration-current",
+        )}
       >
         {pending > 0 ? `Respuestas de formularios · ${pending} por completar` : "Respuestas de formularios"}
       </Link>
@@ -178,23 +183,25 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
       <div className="mb-3 text-sm text-[var(--color-text-muted)]">
         <p>{plural(ordered.length, "trabajo", "trabajos")} {periodText(effective)}{worksite ? ` en ${worksite.name}` : ""}.</p>
         <details className="mt-1 text-xs">
-          <summary className="w-fit cursor-pointer text-[var(--color-primary-ink)] hover:underline">Qué cuenta</summary>
+          {/* 44 px de alto en el teléfono; en escritorio, la línea de texto de siempre. */}
+          <summary className="flex min-h-11 w-fit cursor-pointer items-center text-[var(--color-primary-ink)] hover:underline sm:block sm:min-h-0">Qué cuenta</summary>
           <p className="mt-1 max-w-3xl">
             Los formularios hasta el {formatDate(FORMS_LAST_COUNTED_DATE)}, las órdenes de trabajo que entraron a taller y, desde el {formatDate(FORMS_CUTOVER_DATE)}, los registros firmados; sin anuladas ni pruebas.
             Las respuestas posteriores al corte y las posibles pruebas se ven en «Respuestas de formularios».
           </p>
+          {/* El aviso del corte vivía en una franja propia sobre la lista y la empujaba bajo el pliegue (crítica P2): es parte de qué cuenta. */}
+          {showCutoverNotice && (
+            <p className="mt-1 max-w-3xl">
+              Los registros firmados antes del {formatDate(FORMS_CUTOVER_DATE)} están en{" "}
+              <Link href={recordsHref} className="font-medium text-[var(--color-primary-ink)] underline underline-offset-2 hover:no-underline">Registros firmados</Link>.
+            </p>
+          )}
         </details>
       </div>
 
       {summary && effective.view === "historial" && (
-        <HistorySummary summary={summary} params={effective} scopeNote={scopeNote} includesOrders={loaded.includesOrders} chartsOpen={!hasFilters} />
-      )}
-
-      {showCutoverNotice && (
-        <Callout tone="info" className="mb-3">
-          Los registros firmados en la plataforma cuentan desde el {formatDate(FORMS_CUTOVER_DATE)}. Antes de esa fecha están en{" "}
-          <Link href={recordsHref} className="font-medium underline underline-offset-2 hover:no-underline">Registros firmados</Link>.
-        </Callout>
+        // En «Lista» la lista va primero: los gráficos abren plegados (a un clic). Agrupada, como antes: abiertos sin filtros.
+        <HistorySummary summary={summary} params={effective} scopeNote={scopeNote} includesOrders={loaded.includesOrders} chartsOpen={Boolean(effective.group) && !hasFilters} />
       )}
 
       {ordered.length === 0 ? (

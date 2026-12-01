@@ -5,6 +5,9 @@ import type { RefreshOutcome } from "@/lib/mantencion/client/catalog-sync"
 import type { FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { DeviceAccount, QueueItem, StoredCatalog } from "@/lib/mantencion/client/types"
 
+/** Cuánto dura el aviso breve (`toast`): lo bastante para leerlo con guantes y a pleno sol (antes 4 s). Un toque lo cierra antes. */
+export const TOAST_MS = 7_000
+
 /** Lo que cualquier pantalla de la app necesita saber del teléfono. */
 export interface AppData {
   deviceId: string

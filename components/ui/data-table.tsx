@@ -86,6 +86,7 @@ const DataTableInner = <T extends Record<string, unknown>>({
   hideDensityToggle = false,
   stickyFirstColumn = false,
   framed = true,
+  scrollHint = false,
   viewKey,
   onVisibleRowsChange,
 }: DataTableProps<T>) => {
@@ -378,7 +379,7 @@ const DataTableInner = <T extends Record<string, unknown>>({
       )}
 
       {/* Table */}
-      <TableRoot framed={framed} data-density={density} data-sticky-col={stickyFirstColumn || undefined} className={renderMobileCard ? "hidden md:block" : undefined}>
+      <TableRoot framed={framed} scrollHint={scrollHint} data-density={density} data-sticky-col={stickyFirstColumn || undefined} className={renderMobileCard ? "hidden md:block" : undefined}>
         {/* Ocultar una columna quitaba su `<th>` pero no sus `<td>`: `renderRow`
             es del llamador y la tabla no puede filtrar sus celdas. La fila se
             corría y los valores quedaban bajo el encabezado equivocado. Como el

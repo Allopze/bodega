@@ -1,4 +1,5 @@
 import { and, asc, eq, exists, gte, inArray, lte, or, sql, type SQL } from "drizzle-orm"
+import type { Session } from "next-auth"
 import { db } from "@/db"
 import { mantHistoricalRecords, mantRecords, mantWorkOrders, worksites } from "@/db/schema"
 import { bucketLabel, type IndicatorGranularity } from "@/lib/indicators/period"
@@ -12,6 +13,7 @@ import type { FindingsWithoutWork, MaintenanceWorkRow, MaintenanceWorkSummary } 
 import type { OutOfServiceIndicators, PautaState, RecordIndicators, RepairRankingRow, WorkOrderSeriesPoint } from "./indicators"
 import type { ReporteEquiposIndicators } from "./reporte-equipos"
 import { AGE_BUCKETS } from "./reporte-equipos-metrics"
+import { loadMantencionQueueOwnership, mantencionRecordsToReviewWhere, mantencionSourceBranches } from "./work-queue-sources"
 
 /**
  * Lecturas compartidas del Panel de mantención (`/mantencion/panel`) y de sus Indicadores. Reglas que
@@ -97,6 +99,67 @@ export async function countPendingReview(viewer: MantViewer, worksiteId: string 
     .from(mantRecords)
     .where(and(recordsBase(viewer, worksiteId), eq(mantRecords.review, "pendiente")))
   return row?.n ?? 0
+}
+
+/** Las acciones de OT que la cola reparte (`work-queue-sources.ts`): las mismas filas que cuenta el aviso del menú. */
+export const QUEUE_ORDER_ACTIONS = ["assign", "receive", "conform", "start", "work"] as const
+export type QueueOrderAction = (typeof QUEUE_ORDER_ACTIONS)[number]
+
+/**
+ * Lo que le toca a quien mira, con la definición de la cola de trabajo y del menú lateral (P1, crítica 2026-12-01: el
+ * Panel decía 71 por revisar y el menú 68). Se acota a la faena elegida en el Panel con la misma columna `worksite_id`
+ * que usa el filtro «Faena» de Mis pendientes.
+ */
+export interface PanelQueueCounts {
+  /** Registros que esta persona puede revisar (los del aviso del menú); `null` si no revisa en ninguna faena. */
+  reviewable: number | null
+  /** Pendientes visibles que firmó o ejecutó ella misma: nadie revisa lo propio (`markRecordReviewed`). */
+  ownPending: number
+  /** Filas de OT de la cola por acción (por asignar, por recibir, por conformidad y las suyas por ingresar o en taller). */
+  orders: Record<QueueOrderAction, number>
+}
+
+/** postgres-js devuelve el arreglo directo; PGlite lo envuelve en `rows`. */
+function resultRows<T>(result: unknown): T[] {
+  return ((result as { rows?: unknown[] }).rows ?? (result as unknown[])) as T[]
+}
+
+/**
+ * Cuenta, para la franja «Hoy», lo mismo que cuenta el menú: arma las ramas de la cola de ESTA sesión
+ * (`mantencionSourceBranches`) y el predicado por registro (`mantencionRecordsToReviewWhere`) sin repetir su regla, y
+ * los acota a la faena elegida. Los pendientes propios salen del mismo alcance que `countPendingReview`.
+ */
+export async function loadPanelQueueCounts(session: Session, viewer: MantViewer, worksiteId: string | undefined): Promise<PanelQueueCounts> {
+  const ownership = await loadMantencionQueueOwnership(session)
+  const reviewWhere = mantencionRecordsToReviewWhere(session, ownership)
+  const branches = mantencionSourceBranches(session, ownership)
+  const userId = session.user.id
+  const inWorksite = worksiteId ? eq(mantRecords.worksiteId, worksiteId) : undefined
+
+  const [reviewable, ownPending, orderRows] = await Promise.all([
+    reviewWhere
+      ? db.select({ n: sql<number>`count(*)::int` }).from(mantRecords).where(and(reviewWhere, inWorksite)).then(([row]) => row?.n ?? 0)
+      : Promise.resolve(null),
+    db.select({ n: sql<number>`count(*)::int` }).from(mantRecords).where(and(
+      recordsBase(viewer, worksiteId),
+      eq(mantRecords.review, "pendiente"),
+      or(eq(mantRecords.registeredBy, userId), eq(mantRecords.executorUserId, userId)),
+    )).then(([row]) => row?.n ?? 0),
+    branches.length === 0
+      ? Promise.resolve([] as Array<{ action_key: string; n: number | string }>)
+      : db.execute(sql`
+          SELECT action_key, COUNT(*)::int AS n
+          FROM (${sql.join(branches.map((branch) => branch.query), sql` UNION ALL `)}) AS panel_queue
+          WHERE source_type = 'mant_work_order'${worksiteId ? sql` AND worksite_id = ${worksiteId}` : sql``}
+          GROUP BY action_key
+        `).then((result) => resultRows<{ action_key: string; n: number | string }>(result)),
+  ])
+
+  const orders = Object.fromEntries(QUEUE_ORDER_ACTIONS.map((action) => [action, 0])) as Record<QueueOrderAction, number>
+  for (const row of orderRows) {
+    if ((QUEUE_ORDER_ACTIONS as readonly string[]).includes(row.action_key)) orders[row.action_key as QueueOrderAction] = Number(row.n)
+  }
+  return { reviewable, ownPending, orders }
 }
 
 /**

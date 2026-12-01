@@ -95,3 +95,19 @@ describe("RecordActions: observar", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger))
   })
 })
+
+describe("RecordActions: lo propio", () => {
+  it("donde iría «Marcar revisado», dice por qué no está: lo revisa otra persona", () => {
+    render(<RecordActions {...BASE} canReview={false} ownReviewNote="Lo registraste tú: lo revisa otra persona." />)
+    expect(screen.queryByRole("button", { name: /Marcar revisado/ })).toBeNull()
+    expect(screen.getByText("Lo registraste tú: lo revisa otra persona.")).toBeTruthy()
+  })
+
+  it("no lo dice si ya está revisado o anulado: ahí no falta nada", () => {
+    const { unmount } = render(<RecordActions {...BASE} review="revisado" ownReviewNote="Lo registraste tú: lo revisa otra persona." />)
+    expect(screen.queryByText(/lo revisa otra persona/)).toBeNull()
+    unmount()
+    render(<RecordActions {...BASE} status="anulado" ownReviewNote="Lo registraste tú: lo revisa otra persona." />)
+    expect(screen.queryByText(/lo revisa otra persona/)).toBeNull()
+  })
+})

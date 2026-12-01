@@ -59,7 +59,8 @@ export function EquipmentCell({
         <span
           onClickCapture={onClickCapture}
           onClick={(event) => event.stopPropagation()}
-          className="inline-flex min-h-8 items-center"
+          // En el teléfono el código es un objetivo táctil de 44 px (como el embudo); desde `sm`, la fila densa de siempre.
+          className="inline-flex min-h-8 items-center [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center sm:[&_a]:min-h-0"
         >
           <VehicleIdentity code={code || null} plate={plate || null} type={type} href={href} linkLabel={linkTitle} />
         </span>
@@ -69,6 +70,9 @@ export function EquipmentCell({
         <FilterToggle
           action={filterAction}
           aria-label={`Filtrar el panel por ${name}`}
+          // El embudo se explica solo: el `title` repite su nombre accesible (y dice que el segundo clic lo quita).
+          title={`Filtrar el panel por ${name}`}
+          activeTitle={`Quitar el filtro de ${name}`}
           className="min-h-11 min-w-11 shrink-0 justify-center text-[var(--color-text-muted)] sm:min-h-8 sm:min-w-8"
         >
           <Funnel size={14} weight="bold" aria-hidden />

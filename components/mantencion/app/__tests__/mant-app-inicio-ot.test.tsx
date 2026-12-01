@@ -39,7 +39,7 @@ vi.mock("@/lib/mantencion/client/queue", async (importOriginal) => {
 
 describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () => {
   setupMantAppSuite(commitGate)
-  it("el inicio pone «Nuevo registro» tras el aviso de observaciones y antes de las listas", async () => {
+  it("el inicio pone las OT abiertas (el trabajo del día) tras el aviso, luego «Nuevo registro» y las listas al final", async () => {
     const full = catalog("u-1", [equipment({ readings: [{ value: 39_900, date: "2026-10-01", source: "MP-BIO-0001" }], state: "proxima", remaining: 100, nextReading: 40_000 })])
     full.workOrders = [workOrder({ status: "en_ejecucion", entry: ENTRY })]
     full.observations = [
@@ -56,12 +56,12 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     const ordenes = screen.getByRole("region", { name: "Órdenes de trabajo" })
     const ultimos = screen.getByRole("region", { name: "Mis últimos registros" })
     const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-    // Cabecera y aviso primero; después lo que más se usa; las listas al final.
+    // Cabecera y aviso primero; con una OT abierta asignada, ella va antes que «Nuevo registro»; las listas al final.
     expect(before(screen.getByRole("heading", { level: 1 }), aviso)).toBe(true)
-    expect(before(aviso, nuevo)).toBe(true)
+    expect(before(aviso, ordenes)).toBe(true)
+    expect(before(ordenes, nuevo)).toBe(true)
     expect(before(nuevo, toca)).toBe(true)
-    expect(before(toca, ordenes)).toBe(true)
-    expect(before(ordenes, ultimos)).toBe(true)
+    expect(before(toca, ultimos)).toBe(true)
     // El botón de cada tipo sigue dentro de la región.
     expect(within(nuevo).getByRole("button", { name: /^Mantención preventiva/ })).toBeTruthy()
     expect(within(nuevo).getByRole("button", { name: /^Mantención correctiva/ })).toBeTruthy()
@@ -93,6 +93,8 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
 
     const section = screen.getByRole("region", { name: "Órdenes de trabajo" })
     fireEvent.click(within(section).getByRole("button", { name: /OT-BIO-0001/ }))
+    // La OT pide reparación y mantención y el equipo tiene pauta: la acción de la etapa pregunta cuál, en un paso.
+    click("Registrar el trabajo")
     click("Registrar correctiva")
 
     // Equipo fijo: parte en «Lectura», sin «Cambiar equipo», y «Volver» sale del registro.
@@ -152,8 +154,9 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     fireEvent.click(within(section).getByRole("button", { name: "Abrir la OT de KA-140" }))
 
     expect(await screen.findByRole("heading", { name: "OT-BIO-0001" })).toBeTruthy()
-    // El mismo OtSheet de siempre: ingreso/ítems/entrega/trabajo/salida, sin acciones nuevas.
-    expect(screen.getByRole("button", { name: "Registrar correctiva" })).toBeTruthy()
+    // El mismo OtSheet de siempre: ingreso/ítems/entrega/trabajo/salida, sin acciones nuevas. Sin trabajo enlazado, la
+    // acción de la etapa es registrarlo (la OT pide las dos cosas: se elige en un paso).
+    expect(screen.getByRole("button", { name: "Registrar el trabajo" })).toBeTruthy()
     expect(screen.getByRole("button", { name: /Marcar ítems Sí \/ No/ })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Registrar salida de taller" })).toBeTruthy()
   })

@@ -1,8 +1,8 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { users, worksites, worksiteUsers } from "@/db/schema"
+import { mantWorkOrders, users, worksites, worksiteUsers } from "@/db/schema"
 import { isTemporaryAccountExpired } from "@/lib/auth/temporary-account"
-import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
+import { OT_OPEN_STATUSES, OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import { userHasPermissionSql } from "../sync-app-users"
 
 /**
@@ -68,17 +68,46 @@ export async function findWorksiteMechanics(client: Reader, worksiteIds: readonl
     .map((row) => ({ id: row.id, name: row.name, worksiteId: row.worksiteId }))
 }
 
-/** Para el selector de asignación: cada mecánico con las faenas que tiene asignadas (información, no restricción). */
-export async function listAssignableMechanicsWithWorksites(): Promise<Array<{ id: string; name: string; worksiteNames: string[] }>> {
+/** Una opción del selector de asignación: quién es, de qué faenas es y cuánto trabajo tiene hoy. */
+export interface AssignableMechanicOption extends AssignableMechanic {
+  worksiteNames: string[]
+  /** Ids de sus faenas activas, en el mismo orden que `worksiteNames`: el diálogo pone primero a los de la faena de la OT. */
+  worksiteIds: string[]
+  /** Carga: OT abiertas (ni cerradas ni anuladas) que tiene asignadas hoy, de cualquier faena. */
+  openWorkOrders: number
+}
+
+/**
+ * Para el selector de asignación: cada mecánico con las faenas que tiene asignadas (información, no restricción) y su
+ * carga. Quién es elegible no cambia: lo decide `findAssignableMechanics`.
+ */
+export async function listAssignableMechanicsWithWorksites(): Promise<AssignableMechanicOption[]> {
   const mechanics = await findAssignableMechanics(db)
   if (mechanics.length === 0) return []
-  const rows = await db
-    .select({ userId: worksiteUsers.userId, name: worksites.name })
-    .from(worksiteUsers)
-    .innerJoin(worksites, eq(worksites.id, worksiteUsers.worksiteId))
-    .where(and(inArray(worksiteUsers.userId, mechanics.map((mechanic) => mechanic.id)), eq(worksites.isActive, true)))
-    .orderBy(asc(worksites.name))
-  const byUser = new Map<string, string[]>()
-  for (const row of rows) byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), row.name])
-  return mechanics.map((mechanic) => ({ ...mechanic, worksiteNames: byUser.get(mechanic.id) ?? [] }))
+  const ids = mechanics.map((mechanic) => mechanic.id)
+  const [rows, loads] = await Promise.all([
+    db
+      .select({ userId: worksiteUsers.userId, worksiteId: worksites.id, name: worksites.name })
+      .from(worksiteUsers)
+      .innerJoin(worksites, eq(worksites.id, worksiteUsers.worksiteId))
+      .where(and(inArray(worksiteUsers.userId, ids), eq(worksites.isActive, true)))
+      .orderBy(asc(worksites.name)),
+    db
+      .select({ userId: mantWorkOrders.assignedToUserId, count: sql<number>`count(*)::int` })
+      .from(mantWorkOrders)
+      .where(and(inArray(mantWorkOrders.assignedToUserId, ids), inArray(mantWorkOrders.status, [...OT_OPEN_STATUSES])))
+      .groupBy(mantWorkOrders.assignedToUserId),
+  ])
+  const byUser = new Map<string, Array<{ id: string; name: string }>>()
+  for (const row of rows) byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), { id: row.worksiteId, name: row.name }])
+  const loadOf = new Map(loads.map((row) => [row.userId, Number(row.count)]))
+  return mechanics.map((mechanic) => {
+    const own = byUser.get(mechanic.id) ?? []
+    return {
+      ...mechanic,
+      worksiteNames: own.map((worksite) => worksite.name),
+      worksiteIds: own.map((worksite) => worksite.id),
+      openWorkOrders: loadOf.get(mechanic.id) ?? 0,
+    }
+  })
 }

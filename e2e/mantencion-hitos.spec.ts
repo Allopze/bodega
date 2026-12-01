@@ -90,7 +90,8 @@ test("jefatura ve el hito por confirmar en la bandeja y en el detalle, y lo conf
   // La bandeja: el filtro «Hito por confirmar» de los registros trae esta preventiva y la marca en su línea de alertas.
   await page.goto("/mantencion/registros?alerta=hito")
   await expectPageTitle(page, "Registros firmados")
-  await expect(page.getByRole("link", { name: record.folio, exact: true }).first()).toBeVisible()
+  // El enlace de la fila lleva el nombre accesible «Ver el registro {folio}» (el folio es su texto, no su nombre).
+  await expect(page.getByRole("link", { name: `Ver el registro ${record.folio}`, exact: true })).toBeVisible()
 
   await page.goto(`/mantencion/registros/${record.id}`)
   const alerts = page.getByRole("list", { name: "Alertas del registro" })
@@ -128,7 +129,7 @@ test("jefatura ve el hito por confirmar en la bandeja y en el detalle, y lo conf
 
   // Ya no está en la bandeja de los que faltan confirmar.
   await page.goto("/mantencion/registros?alerta=hito")
-  await expect(page.getByRole("link", { name: record.folio, exact: true })).toHaveCount(0)
+  await expect(page.getByRole("link", { name: `Ver el registro ${record.folio}`, exact: true })).toHaveCount(0)
   expect(consoleErrors, `errores de consola: ${consoleErrors.join(" | ")}`).toEqual([])
 })
 

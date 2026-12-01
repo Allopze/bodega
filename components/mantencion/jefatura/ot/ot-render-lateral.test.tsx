@@ -114,9 +114,11 @@ describe("avisos, lateral y lista de la OT (2026-11-29)", () => {
 
   it("UI-OT-13: «Por asignar» enseña cuándo se pidió y quién, sin columnas de ingreso ni días en taller", () => {
     render(<OtTable tab="solicitada" rows={[otRow({ status: "solicitada", assignedToName: null, workshopEntryAt: null, daysInWorkshop: null, estimatedDeliveryDate: null })]} />)
-    expect(table().getByRole("columnheader", { name: "Pedida el" })).toBeTruthy()
+    // Desde el 2026-12-01 la cola dice qué hay que resolver: «Problema» reemplaza a «Tipo» y «Tipo de acción».
+    expect(table().getByRole("columnheader", { name: "Problema" })).toBeTruthy()
+    expect(table().getByRole("columnheader", { name: "Pedida" })).toBeTruthy()
     expect(table().getByRole("columnheader", { name: "Solicitante" })).toBeTruthy()
-    expect(table().getByRole("columnheader", { name: "Tipo de acción" })).toBeTruthy()
+    expect(table().queryByRole("columnheader", { name: "Tipo de acción" })).toBeNull()
     expect(table().queryByRole("columnheader", { name: "Ingreso" })).toBeNull()
     expect(table().queryByRole("columnheader", { name: "Días en taller" })).toBeNull()
   })

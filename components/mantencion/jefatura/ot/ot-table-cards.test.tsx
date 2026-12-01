@@ -12,6 +12,11 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: str
 
 import { OtTable } from "./ot-table"
 
+// La tabla suma «Asignar» y el lote (`ot-assign`), que importan acciones de servidor: aquí no se llaman.
+vi.mock("@/app/(app)/mantencion/ot/actions", () => ({ assignWorkOrdersAction: vi.fn() }))
+vi.mock("@/app/(app)/mantencion/ot/[id]/actions", () => ({ assignWorkOrderAction: vi.fn() }))
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+
 function row(overrides: Partial<WorkOrderListRow> = {}): WorkOrderListRow {
   return {
     id: "ot-1", folio: "OT-PAC-0008", status: "solicitada", vehicleId: "veh-1", equipmentCode: "KA-119", equipmentPlate: "JFDB-88",

@@ -147,7 +147,8 @@ export async function PlanificacionTab({
       <DashboardSection
         id="planificacion-detalle"
         title="Detalle por equipo"
-        note="La última mantención de cada equipo, cuánto falta para la próxima y la fecha en que se estima. La patente abre su historial; el embudo filtra el panel. La fecha estimada usa el uso diario de los últimos 30 días."
+        // Una línea con lo que la tabla no dice: de dónde sale la fecha. El código y el embudo se explican con su nombre y su `title`.
+        note="La fecha estimada sale del uso diario de los últimos 30 días."
         links={[]}
         charts={(
           <PlanningTable

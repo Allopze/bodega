@@ -6,7 +6,7 @@ import { ListChecks } from "@phosphor-icons/react"
 import { markRecordsReviewedAction } from "@/app/(app)/mantencion/registros/[id]/actions"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { MAX_REVIEW_BATCH, isSelectableForReview, summarizeRecordSelection } from "@/lib/mantencion/record-review-batch"
+import { MAX_REVIEW_BATCH, isReviewableRecord, isSelectableForReview, summarizeRecordSelection } from "@/lib/mantencion/record-review-batch"
 import { plural } from "@/lib/mantencion/format"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
@@ -29,13 +29,18 @@ interface SelectableRow {
   canAct: boolean
   /** Lo firmó o lo ejecutó quien mira: no se revisa lo propio (UI-REG-4). */
   ownRecord: boolean
-  /** Tiene alguna alerta: la barra lo cuenta antes de marcarlo (UI-REG-21). */
+  /**
+   * Tiene alguna alerta: «Seleccionar todos» no lo incluye —se revisa de a uno— y la barra lo cuenta si se eligió a
+   * mano (UI-REG-21).
+   */
   alerted: boolean
 }
 
 interface SelectionContextValue {
   /** Registros de la página que admiten revisión. */
   reviewable: SelectableRow[]
+  /** Los que «Seleccionar todos» elige: los que admiten revisión y no tienen alerta. */
+  bulk: SelectableRow[]
   selected: ReadonlySet<string>
   toggle: (id: string, on: boolean) => void
   setAll: (on: boolean) => void
@@ -47,20 +52,23 @@ const SelectionContext = createContext<SelectionContextValue | null>(null)
 export function RecordSelectionProvider({ rows, children }: { rows: SelectableRow[]; children: ReactNode }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const reviewable = useMemo(() => rows.filter(isSelectableForReview), [rows])
+  const bulk = useMemo(() => reviewable.filter((row) => !row.alerted), [reviewable])
   // Lo que ya no está en la página, o ya no admite revisión (se revisó, cambió de pestaña), sale solo de la selección.
   const effective = useMemo(() => new Set(summarizeRecordSelection(reviewable, selected).ids), [reviewable, selected])
 
   const value = useMemo<SelectionContextValue>(() => ({
     reviewable,
+    bulk,
     selected: effective,
     toggle: (id, on) => setSelected((current) => {
       const next = new Set(current)
       if (on) next.add(id); else next.delete(id)
       return next
     }),
-    setAll: (on) => setSelected(on ? new Set(reviewable.map((row) => row.id)) : new Set()),
+    // Lo que tiene alerta no entra en «todos»: se mira de a uno. Si ya se eligió a mano, se respeta.
+    setAll: (on) => setSelected((current) => on ? new Set([...current, ...bulk.map((row) => row.id)]) : new Set()),
     clear: () => setSelected(new Set()),
-  }), [reviewable, effective])
+  }), [reviewable, bulk, effective])
 
   return <SelectionContext.Provider value={value}>{children}</SelectionContext.Provider>
 }
@@ -79,19 +87,31 @@ export function RecordSelectCheckbox({ row, folio }: { row: Pick<SelectableRow, 
   )
 }
 
-/** «Seleccionar todos los de esta página»: sólo los que admiten revisión. */
+/**
+ * Por qué una fila que admite revisión no lleva casilla: es de quien mira (UI-REG-4). Discreto, bajo el folio. Sólo
+ * con proveedor (quien revisa): a quien no revisa no le falta ninguna casilla que explicar.
+ */
+export function RecordOwnNote({ row }: { row: Pick<SelectableRow, "status" | "review" | "canAct" | "ownRecord"> & { ownedAs?: "registro" | "ejecucion" | null } }) {
+  const selection = useContext(SelectionContext)
+  if (!selection || !row.ownRecord || !row.canAct || !isReviewableRecord(row)) return null
+  return <span className="block text-xs font-normal text-[var(--color-text-muted)]">{row.ownedAs === "ejecucion" ? "Lo hiciste tú" : "Lo registraste tú"}</span>
+}
+
+/** «Seleccionar todos los de esta página»: los que admiten revisión y no tienen alerta. */
 export function RecordsSelectAll() {
   const selection = useContext(SelectionContext)
   const ref = useRef<HTMLInputElement>(null)
-  const total = selection?.reviewable.length ?? 0
+  const bulk = selection?.bulk ?? []
+  const total = bulk.length
+  const all = total > 0 && bulk.every((row) => selection?.selected.has(row.id))
   const count = selection?.selected.size ?? 0
-  const all = total > 0 && count === total
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = count > 0 && !all
   }, [count, all])
   if (!selection || total < 2) return null
   return (
-    <div className="mb-2 px-1">
+    // En el teléfono la fila mide 44 px de alto para el pulgar; en escritorio, la de siempre.
+    <div className="px-1 [&>label]:min-h-11 sm:[&>label]:min-h-6">
       <Checkbox
         ref={ref}
         label="Seleccionar todos los de esta página"
@@ -122,6 +142,8 @@ export function RecordsBulkBar() {
   const observed = chosenRows.filter((row) => row.review === "observado").length
   const attention = [alerted > 0 ? plural(alerted, "con alerta", "con alertas") : null, observed > 0 ? plural(observed, "observado", "observados") : null]
     .filter(Boolean).join(" y ")
+  // Lo que tiene alerta y quedó fuera: «Seleccionar todos» no lo toma, y la barra lo dice para que no se pierda.
+  const leftOut = selection.reviewable.filter((row) => row.alerted && !chosen.has(row.id)).length
 
   function submit() {
     if (!selection || ids.tooMany) return
@@ -151,6 +173,11 @@ export function RecordsBulkBar() {
       {attention ? (
         <p className="basis-full text-xs text-[var(--color-success-ink)]">
           De ellos, {attention}.{observed > 0 ? " Un observado sin respuesta del mecánico se cierra sin respuesta al marcarlo." : ""}
+        </p>
+      ) : null}
+      {leftOut > 0 ? (
+        <p className="basis-full text-xs text-[var(--color-success-ink)]">
+          {leftOut === 1 ? "1 con alerta no se incluye: revísalo por separado." : `${leftOut} con alerta no se incluyen: revísalos uno a uno.`}
         </p>
       ) : null}
       {ids.tooMany ? <p className="basis-full text-xs text-[var(--color-success-ink)]">Elige hasta {MAX_REVIEW_BATCH} registros por vez.</p> : null}

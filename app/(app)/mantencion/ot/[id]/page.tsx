@@ -127,6 +127,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             items={detail.items}
             assignedToUserId={detail.assignedToUserId}
             mechanics={mechanics}
+            equipmentWorksite={{ id: detail.equipmentWorksiteId, name: detail.equipmentWorksiteName }}
             entryCatalogs={entryCatalogs}
             entryReadings={entryReadings}
             actorName={session.user.name ?? ""}

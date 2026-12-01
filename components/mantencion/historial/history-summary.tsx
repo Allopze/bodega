@@ -10,7 +10,7 @@ import type { MaintenanceWorkSummary } from "@/lib/services/mantencion/maintenan
 import { cn, formatDate, formatPercent, formatQty } from "@/lib/utils"
 
 /**
- * El resumen encima de la lista del Historial de mantenciones: tres cifras en una tira, dos gráficos (trabajos por
+ * El resumen encima de la lista del Historial de mantenciones: dos cifras en una línea, dos gráficos (trabajos por
  * tipo y equipos con más correctivas) y una línea de apoyo. Es una lista con resumen, no un tablero (regla 7 de
  * `app/AGENTS.md`): la tarjeta es blanca y las cifras van en la tira, sin tiles. Los conteos por tipo no se repiten
  * aquí: el tipo ya se elige en el selector de la página (A5).
@@ -53,6 +53,8 @@ function sourceText(params: HistoryParams, includesOrders: boolean): string {
   if (params.source === "ot") return "órdenes de trabajo que entraron a taller"
   return includesOrders ? `${forms}, órdenes de trabajo y ${records}` : `${forms} y ${records}`
 }
+
+const HEADING_ID = "historial-resumen"
 
 export function HistorySummary({ summary, params, scopeNote, includesOrders, chartsOpen = true }: {
   summary: MaintenanceWorkSummary
@@ -140,12 +142,16 @@ export function HistorySummary({ summary, params, scopeNote, includesOrders, cha
   const showFooter = showCorrectives || !includesOrders
 
   return (
-    <section aria-label="Resumen del historial" className="overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-      <SummaryBar stats={stats} />
+    // `h2` (oculto) para que el esquema no salte del `h1` de la página a los `h3` de los gráficos (`ChartFrame`).
+    <section aria-labelledby={HEADING_ID} className="mb-3 overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+      <h2 id={HEADING_ID} className="sr-only">Resumen del historial</h2>
+      {/* Las dos cifras en una línea (`board`), no en celdas de ~90 px: la lista es lo principal (crítica P2, 2026-12-01). */}
+      {/* El margen va por fuera: la tira recorta su propio borde izquierdo para esconder el «·» de cada línea. */}
+      <div className="px-3"><SummaryBar board stats={stats} /></div>
       {hasCharts && (
-        // Abiertos sin filtros; con filtros activos se pliegan para dejar la lista a la vista (UI-HIS-10).
+        // La página decide: plegados en «Lista» o con filtros activos, para dejar la lista a la vista (UI-HIS-10).
         <details open={chartsOpen} className="group border-t border-[var(--color-border)]">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-2.5 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-2)] [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-5 py-2.5 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-2)] sm:min-h-0 [&::-webkit-details-marker]:hidden">
             <span>Gráficos del período</span>
             <CaretDown aria-hidden size={14} weight="bold" className="transition-transform group-open:rotate-180" />
           </summary>

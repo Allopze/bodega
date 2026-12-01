@@ -34,6 +34,12 @@ export interface EquipmentListFilters {
    * lectura GPS cuando es más nueva.
    */
   gpsEstimate?: Extract<MantEquipmentState, "vencida" | "proxima">
+  /**
+   * Sólo los vencidos o con la próxima preventiva estimada para dentro de N días (`?vence=7`), en km y en horas a la
+   * vez. Es el destino de la cifra «Vencen en 7 días» del Panel: el conjunto lo calcula `loadDueVehicleIds` (la
+   * misma `dueWithin` de la cifra) y llega a `filterFleet` como `dueVehicleIds`.
+   */
+  dueWithinDays?: number
   /** «Mostrar dados de baja»: los incluye junto a los activos. */
   includeRetired: boolean
 }
@@ -58,17 +64,42 @@ export function parseEquipmentListFilters(raw: RawSearchParams): EquipmentListFi
     state: knownState,
     inWorkshop: first(raw, "taller") === "1" ? true : undefined,
     gpsEstimate: gpsEstimate === "vencida" || gpsEstimate === "proxima" ? gpsEstimate : undefined,
+    dueWithinDays: parseDueWithinDays(first(raw, "vence")),
     // Pedir «Dado de baja» sin marcar la casilla igual tiene que mostrar las bajas.
     includeRetired: first(raw, "bajas") === "1" || knownState === "baja",
   }
 }
 
-export function hasEquipmentListFilters(filters: EquipmentListFilters): boolean {
-  return !!(filters.worksiteId || filters.typeId || filters.scheduleId || filters.state || filters.inWorkshop || filters.gpsEstimate || filters.includeRetired)
+/** Días de la cifra «Vencen en 7 días» del Panel, que enlaza aquí con `?vence=7`. */
+export const DUE_SOON_DAYS = 7
+
+/** Tope de días del filtro `?vence=`: más allá la estimación por uso diario deja de ser útil. */
+const MAX_DUE_WITHIN_DAYS = 90
+
+/** `?vence=7` → 7. Un valor que no es un entero entre 0 y 90 se ignora (como los demás filtros). */
+function parseDueWithinDays(text: string | undefined): number | undefined {
+  if (!text || !/^\d{1,3}$/.test(text)) return undefined
+  const days = Number(text)
+  return days <= MAX_DUE_WITHIN_DAYS ? days : undefined
 }
 
-export function filterFleet(rows: readonly FleetRow[], filters: EquipmentListFilters): FleetRow[] {
+/** El texto del filtro `?vence=` en su chip y en el Excel: «Vencidos o en 7 días». */
+export function dueWithinLabel(days: number): string {
+  if (days === 0) return "Vencidos o hoy"
+  return days === 1 ? "Vencidos o en 1 día" : `Vencidos o en ${days} días`
+}
+
+export function hasEquipmentListFilters(filters: EquipmentListFilters): boolean {
+  return !!(filters.worksiteId || filters.typeId || filters.scheduleId || filters.state || filters.inWorkshop || filters.gpsEstimate || filters.includeRetired || filters.dueWithinDays !== undefined)
+}
+
+/**
+ * `dueVehicleIds`: el conjunto de `?vence=` ya calculado en el servidor (`loadDueVehicleIds`). Si el filtro está puesto
+ * y el conjunto no llega, la lista queda vacía: nunca se muestra la flota entera bajo un chip que dice otra cosa.
+ */
+export function filterFleet(rows: readonly FleetRow[], filters: EquipmentListFilters, context: { dueVehicleIds?: ReadonlySet<string> } = {}): FleetRow[] {
   return rows.filter((row) => {
+    if (filters.dueWithinDays !== undefined && !context.dueVehicleIds?.has(row.vehicleId)) return false
     if (row.retired && !filters.includeRetired) return false
     if (filters.worksiteId && row.worksiteId !== filters.worksiteId) return false
     if (filters.typeId && row.typeId !== filters.typeId) return false

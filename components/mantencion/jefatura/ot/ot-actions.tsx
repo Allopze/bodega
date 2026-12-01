@@ -10,7 +10,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { PdfDownloadButton } from "@/components/ui/pdf-download-button"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { recordOptions } from "@/lib/mantencion/record-options"
 import type { MantUnit } from "@/lib/mantencion/types"
+import type { MechanicOption } from "./ot-action-dialogs/mechanic-picker"
 import type { OtStatus, OtTransition } from "@/lib/mantencion/work-order-states"
 import type { WorkOrderRecordForm } from "@/lib/services/mantencion/web-record"
 import type { WorkOrderDetail, WorkOrderItemDetail } from "@/lib/services/mantencion/work-orders/types"
@@ -42,7 +44,9 @@ export interface OtActionsProps {
   items: WorkOrderItemDetail[]
   assignedToUserId: string | null
   /** Sólo se carga cuando `assign` está permitida. */
-  mechanics: Array<{ id: string; name: string; worksiteNames: string[] }> | null
+  mechanics: MechanicOption[] | null
+  /** Faena actual del equipo: en «Asignar», sus mecánicos van primero. Sin ella, la faena de la OT. */
+  equipmentWorksite?: { id: string; name: string }
   /** Sólo se carga cuando se puede registrar o corregir el ingreso. */
   entryCatalogs: { workshops: Array<{ id: string; name: string }>; drivers: Array<{ id: string; name: string }> } | null
   /**
@@ -102,20 +106,8 @@ export interface OtActionsProps {
   availableParts?: WorkOrderAvailablePart[]
 }
 
-type RecordOption = { kind: RecordKind; disabled: boolean }
-
-/**
- * Qué registros ofrece la OT: correctiva si pide reparación, preventiva si pide
- * mantención (las dos si no dice). La preventiva exige pauta; si es lo único que
- * pide y el equipo no la tiene, igual se ofrece la correctiva.
- */
-export function recordOptions(input: { repair: boolean; maintenance: boolean; hasSchedule: boolean }): RecordOption[] {
-  const kinds: RecordKind[] = []
-  if (input.repair || !input.maintenance) kinds.push("C")
-  if (input.maintenance || !input.repair) kinds.push("P")
-  const options = kinds.map((kind) => ({ kind, disabled: kind === "P" && !input.hasSchedule }))
-  return options.every((option) => option.disabled) ? [{ kind: "C", disabled: false }, ...options] : options
-}
+// La regla vive en `lib/` para que la app del mecánico ofrezca lo mismo que esta ficha.
+export { recordOptions }
 
 /** Qué más pasa al anular una OT que nació de un hallazgo de inspección (OT-1). */
 export const INSPECTION_CAPA_VOID_NOTICE = "Nació de un hallazgo de inspección: si su acción correctiva (CAPA) sigue en curso, se cancela con este motivo y el hallazgo queda abierto para que Prevención lo derive de nuevo."
@@ -308,7 +300,12 @@ export function OtActions(props: OtActionsProps) {
         />
       )}
       {dialog === "assign" && props.mechanics && (
-        <AssignDialog {...dialogProps} mechanics={props.mechanics} currentUserId={props.assignedToUserId} />
+        <AssignDialog
+          {...dialogProps}
+          mechanics={props.mechanics}
+          currentUserId={props.assignedToUserId}
+          worksite={props.equipmentWorksite ?? { id: props.request.worksiteId, name: props.request.worksiteName }}
+        />
       )}
       {dialog === "entry" && props.entryCatalogs && (
         <EntryDialog {...dialogProps} unit={props.unit} entry={props.entry} catalogs={props.entryCatalogs} correcting={!!props.entry} readings={props.entryReadings ?? null} />

@@ -8,8 +8,6 @@ import { WorkOrdersSection } from "./indicators-sections"
 import { Callout } from "@/components/ui/callout"
 import { MaintenanceWorkSection } from "./trinorma-sections"
 import { resolveHoyScope } from "./hoy-tab"
-import { dateShortcutTo } from "@/lib/services/mantencion/looker/filter-hrefs"
-import { todayInChile } from "@/lib/utils"
 import { collectElements, findElement, page } from "./panel-test-support"
 
 const session = vi.hoisted(() => ({ permissions: ["mant:records:view_all"] as string[] }))
@@ -47,6 +45,8 @@ vi.mock("@/lib/services/mantencion/panel", () => ({
     ? [{ id: "ws-1", name: "Biodiversa", isActive: true }]
     : [{ id: "ws-1", name: "Biodiversa", isActive: true }, { id: "ws-2", name: "Cholguán", isActive: true }]),
   countPendingReview: async () => 4,
+  // Lo que le toca a quien mira según la cola (la definición del menú): 3 de los 4 pendientes, 1 propio.
+  loadPanelQueueCounts: async () => ({ reviewable: 3, ownPending: 1, orders: { assign: 2, receive: 1, conform: 0, start: 0, work: 0 } }),
 }))
 vi.mock("@/lib/services/mantencion/work-orders/query", () => ({ countUnassignedWorkOrders: unassigned }))
 vi.mock("@/lib/services/mantencion/parts-notes/query", () => ({ listPartsNotes: partsNotes }))
@@ -130,11 +130,12 @@ describe("/mantencion/panel · franja «Hoy» y gráficos", () => {
   })
 
   // UI-PAN-5 (2): «Vencen en 7 días» reemplaza a las notas en la franja; el número de notas ya está en el menú (UI-NP-8).
-  it("la franja trae «Vencen en 7 días» con su enlace a Planificación de la semana y sin notas de pedido", async () => {
+  // P1 (crítica 2026-12-01): Planificación abre una unidad a la vez y la cifra mezcla km y horas; Equipos lista los mismos.
+  it("la franja trae «Vencen en 7 días» con su enlace a los mismos equipos en Equipos y sin notas de pedido", async () => {
     session.permissions = ["mant:records:view_all", "mant:np:view_worksite"]
     const today = findElement(await page({ faena: "ws-2" }), PanelToday)!.props
     expect(today).toMatchObject({ dueIn7Days: 2, worksiteId: "ws-2" })
-    expect(today.dueHref).toBe(`/mantencion/panel?pestana=planificacion&fecha_hasta=${dateShortcutTo(todayInChile(), 7)}&faena=ws-2`)
+    expect(today.dueHref).toBe("/mantencion/equipos?vence=7&faena=ws-2")
     expect(today).not.toHaveProperty("pendingPartsNotes")
     expect(partsNotes).not.toHaveBeenCalled()
   })
@@ -143,6 +144,18 @@ describe("/mantencion/panel · franja «Hoy» y gráficos", () => {
     expect(findElement(await page(), PanelToday)!.props).toMatchObject({ pendingReview: 4, canReview: false })
     session.permissions = ["mant:records:view_all", "mant:records:review"]
     expect(findElement(await page(), PanelToday)!.props).toMatchObject({ canReview: true })
+  })
+
+  // P1 (crítica 2026-12-01): la franja usa la definición del menú (la cola) para «por revisar» y aclara las OT.
+  it("pasa a la franja lo que le toca a quien mira según la cola, si asigna OT y si puede abrir Mis pendientes", async () => {
+    session.permissions = ["mant:records:view_all", "mant:records:review", "mant:ot:view_all", "mant:ot:manage", "operations:view_work"]
+    expect(findElement(await page(), PanelToday)!.props).toMatchObject({
+      canAssign: true,
+      canOpenQueue: true,
+      queue: { reviewable: 3, ownPending: 1, orders: { assign: 2, receive: 1 } },
+    })
+    session.permissions = ["mant:records:view_all", "mant:ot:view_worksite"]
+    expect(findElement(await page(), PanelToday)!.props).toMatchObject({ canAssign: false, canOpenQueue: false })
   })
 
   it("con un equipo elegido la franja no se pinta y no se piden las pautas ni los días fuera de servicio (UI-PAN-33)", async () => {

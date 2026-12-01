@@ -48,8 +48,9 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
     render(<OtActions {...props({ status: "solicitada", assignedToUserId: null, allowedTransitions: ["assign"] })} />)
     fireEvent.click(screen.getByRole("button", { name: "Asignar" }))
     const dialog = within(await screen.findByRole("dialog"))
-    fireEvent.click(dialog.getByRole("combobox", { name: /Mecánico/ }))
-    fireEvent.click(await screen.findByRole("option", { name: "Marta Lillo · Santa Fe, Mininco" }))
+    // Radios con la persona y sus faenas (crítica 2026-12-01, P1): ya no es un desplegable.
+    expect(dialog.getByRole("group", { name: "Mecánico" })).toBeTruthy()
+    fireEvent.click(dialog.getByRole("radio", { name: /Marta Lillo.*Santa Fe, Mininco/ }))
     fireEvent.click(dialog.getByRole("button", { name: "Asignar" }))
     await waitFor(() => expect(actions.assignWorkOrderAction).toHaveBeenCalledWith({ workOrderId: "ot-1", expectedVersion: 4, assignedToUserId: "u-2" }))
     await waitFor(() => expect(refresh).toHaveBeenCalled())

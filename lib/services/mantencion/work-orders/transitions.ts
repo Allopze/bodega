@@ -2,7 +2,8 @@
 // Este archivo sólo reexporta lo que ya exportaba, para que los consumidores no cambien.
 
 export type { Base } from "./transitions/common"
-export { assignWorkOrder, unassignWorkOrder } from "./transitions/asignacion"
+export type { AssignBatchResult } from "./transitions/asignacion"
+export { assignWorkOrder, assignWorkOrders, unassignWorkOrder } from "./transitions/asignacion"
 export { instantOrClamp, startWorkOrder, updateWorkOrderEntry, changeWorkOrderEstimate } from "./transitions/ingreso"
 export type { MarkItemsInput } from "./transitions/items"
 export { markWorkOrderItems } from "./transitions/items"

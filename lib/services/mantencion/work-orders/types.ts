@@ -74,6 +74,18 @@ export interface WorkOrderListRow {
    */
   waitingParts: boolean
   createdAt: string
+  /**
+   * Versión de la OT, para asignar desde la lista con el mismo bloqueo optimista que la ficha. La lista siempre la trae;
+   * es opcional sólo porque el detalle la declara aparte.
+   */
+  version?: number
+  /**
+   * Lo que hay que resolver, para «Por asignar»: la descripción de la reparación; si no hay (una mantención), los trabajos
+   * pedidos; si tampoco, las observaciones. `null` si la OT no dice nada.
+   */
+  problem?: string | null
+  /** El equipo está detenido según Flota (`operational_status` en mantención o fuera de servicio). */
+  equipmentStopped?: boolean
 }
 
 export interface WorkOrderItemDetail {

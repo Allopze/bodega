@@ -10,8 +10,8 @@ import type { QueueItem, QueueWorkOrderItem, StoredCatalog } from "@/lib/mantenc
 import type { CatalogWorkOrder } from "@/lib/mantencion/contracts"
 import { OT_STATUSES, OT_STATUS_TONES } from "@/lib/mantencion/work-order-states"
 import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
-import { OtSection } from "../ot-lists"
-import { OtSheet } from "../ot-sheet"
+import { OT_HOME_LIMIT, OtSection } from "../ot-lists"
+import { OtSheet, otNextStep } from "../ot-sheet"
 
 const USER = { id: "u-1", name: "Javier Roa" }
 const actions = (): AppActions => ({ syncNow: vi.fn(), refreshCatalog: vi.fn(async () => "unchanged" as const), toast: vi.fn() })
@@ -93,12 +93,122 @@ describe("inicio: «Órdenes de trabajo»", () => {
     expect(container.innerHTML).toBe("")
   })
 
+  it("con muchas abiertas muestra las primeras (las más urgentes) y «Ver todas (N)» despliega el resto", () => {
+    const list = Array.from({ length: 6 }, (_, i) => workOrder({ id: `m-${i}`, folio: `OT-BIO-001${i}` }))
+    list[4] = workOrder({ id: "m-4", folio: "OT-BIO-0014", status: "en_ejecucion", entry: ENTRY })
+    render(<OtSection views={views(stored(list))} onOpen={() => {}} limit={OT_HOME_LIMIT} />)
+    const section = within(screen.getByRole("region", { name: "Órdenes de trabajo" }))
+    const cards = () => section.getAllByRole("button", { name: /OT-BIO-/ })
+    expect(cards()).toHaveLength(OT_HOME_LIMIT)
+    // La que está en taller va primero: el orden de la lista ya es por urgencia.
+    expect(cards()[0]!.textContent).toContain("OT-BIO-0014")
+    const all = section.getByRole("button", { name: "Ver todas (6)" })
+    expect(all.getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(all)
+    expect(cards()).toHaveLength(6)
+    expect(section.getByRole("button", { name: "Ver menos" }).getAttribute("aria-expanded")).toBe("true")
+  })
+
+  it("si sobraría una sola, muestra todas sin «Ver todas»", () => {
+    const list = Array.from({ length: OT_HOME_LIMIT + 1 }, (_, i) => workOrder({ id: `n-${i}`, folio: `OT-BIO-002${i}` }))
+    render(<OtSection views={views(stored(list))} onOpen={() => {}} limit={OT_HOME_LIMIT} />)
+    expect(screen.getAllByRole("button", { name: /OT-BIO-/ })).toHaveLength(OT_HOME_LIMIT + 1)
+    expect(screen.queryByRole("button", { name: /Ver todas/ })).toBeNull()
+  })
+
   it("una operación guardada sin enviar se nota en la tarjeta", () => {
     const base = stored([workOrder()])
     render(<OtSection views={views(base, [otOpItem(1, { action: "start", entry: { ...ENTRY, workshopId: null, operatorDriverId: null } })])} onOpen={() => {}} />)
     const card = screen.getByRole("button", { name: /OT-BIO-0001/ })
     expect(card.textContent).toContain("En taller")
     expect(card.textContent).toContain("Por enviar")
+  })
+})
+
+describe("hoja de la OT: el paso que toca", () => {
+  const done = (ot: CatalogWorkOrder) => ({ ...ot, items: ot.items.map((item) => ({ ...item, done: "si" as const })) })
+  const linked = [{ id: UUID(9), folio: "MC-BIO-0003", kind: "C" as const, signedAt: "2026-10-28T16:00:00.000Z" }]
+  const stepOf = (ot: CatalogWorkOrder) => otNextStep(views(stored([ot])).mine[0]!)
+  const bar = () => document.querySelector(".sheet-foot")
+
+  it("ingreso → trabajo → ítems → salida, con las mismas banderas que deciden qué se puede hacer", () => {
+    expect(stepOf(workOrder())).toBe("start")
+    expect(stepOf(workOrder({ status: "en_ejecucion", entry: ENTRY }))).toBe("record")
+    expect(stepOf(workOrder({ status: "en_ejecucion", entry: ENTRY, linkedRecords: linked }))).toBe("items")
+    expect(stepOf(done(workOrder({ status: "en_ejecucion", entry: ENTRY, linkedRecords: linked })))).toBe("finish")
+    expect(stepOf(workOrder({ status: "trabajo_terminado", entry: ENTRY }))).toBeNull()
+    expect(stepOf(workOrder({ status: "cerrada", entry: ENTRY }))).toBeNull()
+  })
+
+  it("una sola acción principal, fija al pie; el resto queda en «Más acciones» sin repetirla", () => {
+    const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY, linkedRecords: linked })])
+    renderSheet(views(base).mine[0]!, base)
+    const foot = bar()
+    expect(foot?.querySelectorAll("button")).toHaveLength(1)
+    expect(foot?.textContent).toBe("Marcar ítems Sí / No (2)")
+    const more = within(screen.getByRole("region", { name: "Más acciones" }))
+    expect(more.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Registrar correctiva", "Registrar preventiva", "Cambiar entrega estimada", "Registrar salida de taller", "Pedir repuestos",
+    ])
+    expect(screen.getAllByRole("button", { name: /^Marcar ítems/ })).toHaveLength(1)
+  })
+
+  it("arriba lo pedido y la entrega; los demás datos van plegados en «Datos de la orden»", () => {
+    const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY, observations: "Lo trajo el operador" })])
+    renderSheet(views(base).mine[0]!, base)
+    expect(screen.getByText("Reparación y mantención")).toBeTruthy()
+    expect(screen.getByText("Fuga de aceite en el cárter")).toBeTruthy()
+    expect(screen.getByText("30-10-2026")).toBeTruthy()
+    expect(screen.queryByText("Solicitó")).toBeNull()
+    expect(screen.queryByText("Lo trajo el operador")).toBeNull()
+    const fold = screen.getByRole("button", { name: "Datos de la orden" })
+    expect(fold.getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(fold)
+    expect(screen.getByText("Solicitó")).toBeTruthy()
+    expect(screen.getByText("Lo trajo el operador")).toBeTruthy()
+    expect(screen.getByText("Ingreso")).toBeTruthy()
+  })
+
+  it("una OT sólo de reparación ofrece sólo la correctiva, directo desde la barra", () => {
+    const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY, maintenance: false })])
+    const view = views(base).mine[0]!
+    const { onRegister } = renderSheet(view, base)
+    expect(bar()?.textContent).toBe("Registrar correctiva")
+    expect(screen.queryByRole("button", { name: "Registrar preventiva" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Registrar el trabajo" })).toBeNull()
+    click("Registrar correctiva")
+    expect(onRegister).toHaveBeenLastCalledWith("C", view)
+  })
+
+  it("si pide mantención y el equipo no tiene pauta, ofrece la correctiva y dice por qué no la preventiva", () => {
+    const noSchedule: StoredCatalog = { ...stored([]), catalog: { ...catalog("u-1", [equipment({ scheduleId: null })]), workOrders: [workOrder({ status: "en_ejecucion", entry: ENTRY, repair: false })] } }
+    renderSheet(views(noSchedule).mine[0]!, noSchedule)
+    expect(bar()?.textContent).toBe("Registrar correctiva")
+    expect(screen.queryByRole("button", { name: "Registrar preventiva" })).toBeNull()
+    expect(screen.getByText("La preventiva no está disponible: el equipo no tiene pauta.")).toBeTruthy()
+  })
+
+  it("asignada: la barra registra el ingreso y «Pedir repuestos» sigue a mano", () => {
+    const base = stored([workOrder()])
+    renderSheet(views(base).mine[0]!, base)
+    expect(bar()?.textContent).toBe("Registrar ingreso a taller")
+    expect(within(screen.getByRole("region", { name: "Más acciones" })).getByRole("button", { name: "Pedir repuestos" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Registrar salida/ })).toBeNull()
+  })
+
+  it("sin nada que hacer no hay barra y los datos de la orden se ven abiertos", () => {
+    const base = stored([workOrder({ status: "trabajo_terminado", entry: ENTRY, exitAt: "2026-10-29T12:00:00.000Z" })])
+    renderSheet(views(base).mine[0]!, base)
+    expect(bar()).toBeNull()
+    expect(screen.getByRole("button", { name: "Datos de la orden" }).getAttribute("aria-expanded")).toBe("true")
+    expect(screen.queryByRole("region", { name: "Más acciones" })).toBeNull()
+  })
+
+  it("la barra sólo acompaña la vista principal: dentro de un formulario no está", () => {
+    const base = stored([workOrder()])
+    renderSheet(views(base).mine[0]!, base)
+    click("Registrar ingreso a taller")
+    expect(bar()).toBeNull()
   })
 })
 
@@ -221,6 +331,13 @@ describe("hoja de la OT", () => {
     const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY })])
     const view = views(base).mine[0]!
     const { onRegister } = renderSheet(view, base)
+    // Pide reparación y mantención, y el equipo tiene pauta: dos opciones, se elige en un paso.
+    click("Registrar el trabajo")
+    expect(screen.getByRole("heading", { name: "Registrar el trabajo" })).toBeTruthy()
+    // Las dos opciones van al pie, con el mismo peso (ninguna es la principal).
+    expect(Array.from(document.querySelectorAll(".sheet-foot button")).map((button) => [button.textContent, button.className])).toEqual([
+      ["Registrar correctiva", "btns wide"], ["Registrar preventiva", "btns wide"],
+    ])
     click("Registrar correctiva")
     expect(onRegister).toHaveBeenLastCalledWith("C", view)
     click("Registrar preventiva")

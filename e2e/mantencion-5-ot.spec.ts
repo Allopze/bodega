@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test"
 import { clearRateLimits, cerrarSesion, selectRadixById, textoVisible } from "./helpers"
-import { campoLectura, definirPin, entrar, jpeg, nuevoContexto } from "./mantencion-app-helpers"
+import { abrirDatosDeLaOrden, campoLectura, definirPin, entrar, jpeg, nuevoContexto, registrarDesdeLaOt } from "./mantencion-app-helpers"
 import { chileDay, withSql } from "./mantencion-3-helpers"
 
 /**
@@ -126,7 +126,8 @@ test.describe("Orden de trabajo (OT)", () => {
 
   /** Registra la correctiva de la OT abierta en la app (equipo fijo, sin «¿queda en taller?»). Termina en «Registro guardado» ya enviado. */
   async function registrarCorrectivaDesdeOt(descripcion: string) {
-    await app.getByRole("dialog").getByRole("button", { name: "Registrar correctiva", exact: true }).click()
+    // La OT pide reparación y mantención: según la pauta que el teléfono conozca del equipo, «Registrar el trabajo» ofrece elegir el tipo.
+    await registrarDesdeLaOt(app, "correctiva")
     // El equipo es el de la OT: el flujo entra directo a la lectura.
     await expect(app.getByText("Paso 2 de 5")).toBeVisible()
     await expect(app.getByRole("button", { name: /^Cambiar equipo/ })).toHaveCount(0)
@@ -257,7 +258,8 @@ test.describe("Orden de trabajo (OT)", () => {
     // Ya asignada, «Reasignar» está en «Más acciones».
     await page.getByRole("button", { name: /^Más acciones/ }).click()
     await page.getByRole("menuitem", { name: "Reasignar", exact: true }).click()
-    await selectRadixById(page, "ot-assign-mechanic", new RegExp(NOMBRE_MECANICO))
+    // El diálogo elige con radios (crítica 2026-12-01, P1): la persona, sus faenas y su carga.
+    await dialogo(page).getByRole("radio", { name: new RegExp(NOMBRE_MECANICO) }).check()
     await dialogo(page).getByRole("button", { name: /^(Asignar|Reasignar)$/ }).click()
     await expect(dialogo(page)).toHaveCount(0)
     await expectEstadoEnFicha(page, "Asignada")
@@ -304,6 +306,8 @@ test.describe("Orden de trabajo (OT)", () => {
     await hoja.getByLabel("Entrega estimada").fill(chileDay(3))
     await hoja.getByRole("button", { name: "Registrar ingreso", exact: true }).click()
     await esperarEstado(folio, "en_ejecucion")
+    // El ingreso queda en «Datos de la orden», plegado mientras haya algo que hacer: se abre para verlo.
+    await abrirDatosDeLaOrden(hoja)
     await expect(hoja.getByText("Ingreso", { exact: true })).toBeVisible()
     await expect(hoja.getByRole("button", { name: "Registrar ingreso a taller", exact: true })).toHaveCount(0)
 

@@ -20,9 +20,72 @@ interface TableRootProps extends React.HTMLAttributes<HTMLDivElement> {
    * (auditoría UI/UX Control operacional 2026-11-13, §8). Por defecto `true`.
    */
   framed?: boolean
+  /**
+   * Pista de que la tabla sigue de lado: un desvanecido en el borde hacia el que
+   * queda contenido oculto (a la derecha al inicio, a la izquierda tras desplazar).
+   * Sólo CSS (`scroll-timeline`): sin JS, sin salto de layout y sin movimiento
+   * propio (la opacidad sigue al desplazamiento, así que `prefers-reduced-motion`
+   * no tiene nada que apagar). Con la primera columna fija (`data-sticky-col`),
+   * la pista izquierda es una sombra junto a esa columna. Un navegador sin
+   * `animation-timeline` no la dibuja. Apagada por defecto. `className` y `ref`
+   * siguen yendo a la región desplazable; la pista vive en un contenedor que la
+   * envuelve.
+   */
+  scrollHint?: boolean
 }
 
+/**
+ * Reglas de `scrollHint`. Van en un `<style>` con `href` + `precedence`: React lo
+ * sube al `<head>` una sola vez aunque haya varias tablas, sin tocar la hoja
+ * global. Todas cuelgan de `[data-scroll-hint-root]`.
+ */
+const SCROLL_HINT_CSS = `
+@supports (animation-timeline: scroll()) {
+  [data-scroll-hint-root] { timeline-scope: --table-scroll-x; }
+  [data-scroll-hint-root] > [role="region"] { scroll-timeline: --table-scroll-x x; }
+  [data-scroll-hint-root] > [data-scroll-hint-edge] { position: absolute; top: 0; bottom: 0; width: 1.5rem; pointer-events: none; opacity: 0; }
+  [data-scroll-hint-root] > [data-scroll-hint-edge="start"] {
+    left: 0;
+    background: linear-gradient(to right, color-mix(in oklab, var(--color-overlay) 45%, transparent), transparent);
+    animation: table-scroll-hint-start linear both; animation-timeline: --table-scroll-x;
+  }
+  [data-scroll-hint-root] > [data-scroll-hint-edge="end"] {
+    right: 0;
+    background: linear-gradient(to left, color-mix(in oklab, var(--color-overlay) 45%, transparent), transparent);
+    animation: table-scroll-hint-end linear both; animation-timeline: --table-scroll-x;
+  }
+  [data-scroll-hint-root][data-framed] > [data-scroll-hint-edge] { top: 1px; bottom: 1px; }
+  [data-scroll-hint-root][data-framed] > [data-scroll-hint-edge="start"] { left: 1px; border-radius: var(--radius-2xl) 0 0 var(--radius-2xl); }
+  [data-scroll-hint-root][data-framed] > [data-scroll-hint-edge="end"] { right: 1px; border-radius: 0 var(--radius-2xl) var(--radius-2xl) 0; }
+  /* Con la primera columna fija, el desvanecido izquierdo taparía el identificador: la pista es una sombra en el borde
+     derecho de esa columna, con la línea de tiempo anónima de la región que la desplaza. */
+  [data-scroll-hint-root]:has(> [data-sticky-col="true"]) > [data-scroll-hint-edge="start"] { display: none; }
+  [data-scroll-hint-root] > [data-sticky-col="true"] :is(thead, tbody) > tr > :first-child {
+    animation: table-scroll-hint-sticky linear both; animation-timeline: scroll(nearest x);
+  }
+}
+@keyframes table-scroll-hint-start { 0% { opacity: 0; } 8%, 100% { opacity: 1; } }
+@keyframes table-scroll-hint-end { 0%, 92% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes table-scroll-hint-sticky { 0% { box-shadow: none; } 8%, 100% { box-shadow: 6px 0 8px -6px var(--color-overlay); } }
+`
+
 const TableRoot = React.forwardRef<HTMLDivElement, TableRootProps>(
+  ({ scrollHint = false, ...props }, ref) => {
+    const region = <TableRegion ref={ref} {...props} />
+    if (!scrollHint) return region
+    return (
+      <div data-scroll-hint-root="" data-framed={props.framed === false ? undefined : ""} className="relative">
+        <style href="table-scroll-hint" precedence="default">{SCROLL_HINT_CSS}</style>
+        {region}
+        <span aria-hidden data-scroll-hint-edge="start" />
+        <span aria-hidden data-scroll-hint-edge="end" />
+      </div>
+    )
+  },
+)
+TableRoot.displayName = "TableRoot"
+
+const TableRegion = React.forwardRef<HTMLDivElement, Omit<TableRootProps, "scrollHint">>(
   ({ className, stickyHeader = false, framed = true, ...props }, ref) => (
     <div
       ref={ref}
@@ -51,9 +114,9 @@ const TableRoot = React.forwardRef<HTMLDivElement, TableRootProps>(
     />
   )
 )
-TableRoot.displayName = "TableRoot"
+TableRegion.displayName = "TableRegion"
 
-const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
+const Table =React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
     <table
       ref={ref}

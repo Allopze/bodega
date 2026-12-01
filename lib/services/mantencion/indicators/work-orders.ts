@@ -130,6 +130,12 @@ export interface WorkOrderPeriodStats {
   /** Horas promedio en taller de las reparaciones cerradas en el período; `null` si no hubo ninguna que medir. */
   mttrHours: number | null
   repairClosed: number
+  /**
+   * De esas reparaciones, las que tienen entrada y salida de taller: la muestra (`n`) del promedio. El promedio divide
+   * por éstas, no por todas las cerradas: una sin fechas no suma horas y antes bajaba el promedio como si fuera 0 h.
+   * Opcional sólo para los datos de prueba anteriores; el servicio siempre lo trae.
+   */
+  repairMeasured?: number
 }
 
 /** Cifras del período para los tiles de OT (mismas definiciones que `getVehicleWorkOrderMetrics`). */
@@ -146,16 +152,18 @@ export async function loadWorkOrderPeriodStats(viewer: MantViewer, query: MantIn
     closed: sql<number>`(COUNT(*) FILTER (WHERE ${closedNow}))::int`,
     closedPrevious: sql<number>`(COUNT(*) FILTER (WHERE ${closedIn(prevStart, prevEnd)}))::int`,
     repairClosed: sql<number>`(COUNT(*) FILTER (WHERE ${closedNow} AND ${mantWorkOrders.repair}))::int`,
+    repairMeasured: sql<number>`(COUNT(*) FILTER (WHERE ${repairMeasured}))::int`,
     repairHours: sql<number>`COALESCE(SUM(EXTRACT(EPOCH FROM (${mantWorkOrders.workshopExitAt} - ${mantWorkOrders.workshopEntryAt})) / 3600) FILTER (WHERE ${repairMeasured}), 0)::float8`,
   })
     .from(mantWorkOrders)
     .where(and(ne(mantWorkOrders.status, "anulada"), workOrderScope(viewer, query.worksiteId, query.vehicleId)))
-  const repairClosed = Number(row?.repairClosed ?? 0)
+  const repairMeasuredCount = Number(row?.repairMeasured ?? 0)
   return {
     closed: Number(row?.closed ?? 0),
     closedPrevious: Number(row?.closedPrevious ?? 0),
-    repairClosed,
-    mttrHours: meanTimeToRepairHours(repairClosed, Number(row?.repairHours ?? 0)),
+    repairClosed: Number(row?.repairClosed ?? 0),
+    repairMeasured: repairMeasuredCount,
+    mttrHours: meanTimeToRepairHours(repairMeasuredCount, Number(row?.repairHours ?? 0)),
   }
 }
 

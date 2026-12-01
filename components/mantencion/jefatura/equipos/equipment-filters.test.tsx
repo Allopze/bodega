@@ -94,3 +94,19 @@ describe("«En taller» como filtro de Equipos", () => {
     expect(taller().checked).toBe(false)
   })
 })
+
+// P1 (crítica 2026-12-01): «Vencen en 7 días» del Panel llega a Equipos con `?vence=7`, visible y quitable.
+describe("«Vence en N días» como filtro de Equipos", () => {
+  it("con `?vence=7` muestra su chip y quitarlo deja los demás filtros", () => {
+    renderFilters("vence=7&faena=ws-1")
+    const chip = screen.getByRole("button", { name: /Eliminar filtro Preventiva/ })
+    expect(chip.closest("[data-chip], li, span, div")!.textContent).toContain("Vencidos o en 7 días")
+    fireEvent.click(chip)
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/equipos?faena=ws-1", { scroll: false })
+  })
+
+  it("un valor que no es un número de días no pone chip", () => {
+    renderFilters("vence=pronto")
+    expect(screen.queryByRole("button", { name: /Eliminar filtro Preventiva/ })).toBeNull()
+  })
+})

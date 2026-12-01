@@ -6,7 +6,7 @@ import { listMantCatalogs } from "../../catalogs"
 import { unitFromMeter } from "../../fleet"
 import { effectiveMeterSql } from "../../unit-sql"
 import { workOrderVisibility } from "../access"
-import { findAssignableMechanics, findWorksiteMechanics, listAssignableMechanicsWithWorksites, type WorksiteMechanic } from "../mechanics"
+import { findAssignableMechanics, findWorksiteMechanics, listAssignableMechanicsWithWorksites, type AssignableMechanicOption, type WorksiteMechanic } from "../mechanics"
 
 export interface WorkOrderFilterOptions {
   worksites: Array<{ id: string; name: string }>
@@ -86,7 +86,7 @@ export async function listWorkOrderEquipmentOptions(viewer: MantViewer, options?
 }
 
 /** Mecánicos asignables: activos con `mant:ot:execute`, de TODAS las faenas. */
-export async function listAssignableMechanics(): Promise<Array<{ id: string; name: string; worksiteNames: string[] }>> {
+export async function listAssignableMechanics(): Promise<AssignableMechanicOption[]> {
   return listAssignableMechanicsWithWorksites()
 }
 

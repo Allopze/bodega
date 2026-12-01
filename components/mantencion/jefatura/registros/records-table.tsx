@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
-import { CaretDown, CaretUp, CaretUpDown } from "@phosphor-icons/react/dist/ssr"
+import { CaretDown, CaretUp, CaretUpDown, Warning } from "@phosphor-icons/react/dist/ssr"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -8,9 +8,9 @@ import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { executorText, formatReading, plural, recordKindText } from "@/lib/mantencion/format"
 import type { RecordListRow } from "@/lib/services/mantencion/records-query"
-import { recordDetailHref, type RecordSortKey, type SortDirection } from "@/lib/services/mantencion/records-filters"
+import { RECORD_ALERT_LABEL, RECORD_ROW_ALERTS, recordDetailHref, type RecordSortKey, type SortDirection } from "@/lib/services/mantencion/records-filters"
 import { formatDate } from "@/lib/utils"
-import { RecordSelectCheckbox } from "./record-selection"
+import { RecordOwnNote, RecordSelectCheckbox } from "./record-selection"
 
 interface SortableColumn {
   key: RecordSortKey
@@ -23,6 +23,7 @@ const SORTABLE: Record<string, SortableColumn> = {
   faena: { key: "faena", label: "Faena" },
   equipo: { key: "equipo", label: "Equipo" },
   lectura: { key: "lectura", label: "Lectura" },
+  alerta: { key: "alerta", label: "Alerta" },
 }
 
 /** Lo que pide atención va en tono de señal (nunca rojo: el rojo es de lo anulado); lo resuelto, apagado. */
@@ -32,24 +33,35 @@ const QUIET = "text-[var(--color-text-muted)]"
 /** Lo que de otra faena se lee, sin acciones (UI-REG-7). */
 const READ_ONLY_NOTE = "De otra faena: sólo lectura"
 
-const LIST = new Intl.ListFormat("es", { style: "long", type: "conjunction" })
+/** Las alertas de un registro vigente, con el rótulo del filtro «Alerta». Un anulado ya no pide revisión: no alerta. */
+export function recordAlertLabels(row: Pick<RecordListRow, "status" | "alerts">): string[] {
+  if (row.status === "anulado") return []
+  return RECORD_ROW_ALERTS.filter(([key]) => row.alerts[key]).map(([, filter]) => RECORD_ALERT_LABEL[filter])
+}
 
-function alertNames(row: RecordListRow): string[] {
-  const names: string[] = []
-  if (row.alerts.jump) names.push("salto de lectura")
-  if (row.alerts.outOfWorksite) names.push("fuera de faena")
-  if (row.alerts.manualSchedule) names.push("salto de hito o pauta a mano")
-  if (row.alerts.milestoneToConfirm) names.push("hito por confirmar")
-  if (row.alerts.duplicate) names.push("duplicado")
-  return names
+/**
+ * La columna «Alerta»: lo que hay que mirar antes de dar el registro por revisado, en el naranja de lo pendiente, con
+ * ícono y texto (nunca sólo color). Sin alertas la celda queda en blanco: así lo que sí alerta salta a la vista.
+ */
+export function RecordAlertCell({ row }: { row: Pick<RecordListRow, "status" | "alerts"> }) {
+  const labels = recordAlertLabels(row)
+  if (labels.length === 0) return <span className="sr-only">Sin alertas</span>
+  return (
+    <span className="flex items-start gap-1.5 text-sm font-medium text-[var(--color-signal-ink)]">
+      <Warning size={14} weight="fill" className="mt-0.5 shrink-0" aria-hidden />
+      <span className="flex flex-col gap-0.5">
+        {labels.map((label) => <span key={label}>{label}</span>)}
+      </span>
+    </span>
+  )
 }
 
 /**
  * Estado de un registro en lo mínimo que decide qué hacer con él: UNA línea
  * principal —cómo salió el trabajo— y, como mucho, una secundaria con lo que
  * requiere atención o ya se resolvió (sin actualizar, observado —con respuesta
- * o esperando al mecánico—, revisado, alertas). Antes la celda mezclaba cuatro
- * dimensiones en textos de colores y chips de dos estilos. La revisión
+ * o esperando al mecánico—, revisado). Las alertas tienen su propia columna
+ * («Alerta», `RecordAlertCell`): aquí competían con «Fuera de taller». La revisión
  * «Pendiente» no se pinta: es lo normal y las pestañas ya cuentan lo que falta.
  *
  * La línea principal dice el resultado del trabajo, nunca el estado de la OT
@@ -86,8 +98,6 @@ export function RecordState({ row }: { row: RecordListRow }) {
     notes.push(<span key="review" className={row.lastObservationAnswered ? ATTENTION : QUIET}>Observado · {row.lastObservationAnswered ? "con respuesta" : "espera al mecánico"}</span>)
   }
   if (row.review === "revisado") notes.push(<span key="review" className="font-medium text-[var(--color-success-ink)]">Revisado</span>)
-  const alerts = alertNames(row)
-  if (alerts.length > 0) notes.push(<span key="alerts">{alerts.length === 1 ? "Alerta" : "Alertas"}: {LIST.format(alerts)}</span>)
 
   return (
     <div className="flex flex-col gap-0.5">
@@ -135,7 +145,7 @@ function equipmentIdentity(row: RecordListRow) {
  * Con `selectable` (quien puede revisar), cada registro que admite revisión lleva una casilla
  * —columna en la tabla, esquina de la tarjeta—: la selección vive en `RecordSelectionProvider`,
  * que envuelve la lista, y las dos casillas de una misma fila marcan lo mismo. Lo de otra faena
- * se lee con «De otra faena: sólo lectura» y sin casilla.
+ * se lee con «De otra faena: sólo lectura» y sin casilla; lo propio, con «Lo registraste tú» (`RecordOwnNote`).
  *
  * Cada enlace al detalle lleva `?lista=` con los filtros y el orden de la lista,
  * para que el detalle ofrezca anterior y siguiente dentro de ella.
@@ -182,12 +192,14 @@ export function RecordsTable({
               <ResponsiveDataListCard
                 headingLevel={2}
                 title={<span className="font-mono text-sm font-semibold">{folio}</span>}
-                // La casilla tiene un área de 44 px (-m-3 p-3) para elegirla con el pulgar, sin cambiar su tamaño.
-                status={selectable ? <span className="-m-3 p-3"><RecordSelectCheckbox row={row} folio={folio} /></span> : undefined}
+                // La casilla dibuja 16 px, pero su `<label>` mide 44 × 44 para elegirla con el pulgar; el margen negativo
+                // lo compensa para que la tarjeta no crezca.
+                status={selectable ? <span className="-m-3.5 flex [&>label]:size-11 [&>label]:justify-center"><RecordSelectCheckbox row={row} folio={folio} /></span> : undefined}
                 description={(
                   <>
                     <span className="whitespace-nowrap font-mono tabular-nums">{formatDate(row.workDate)}</span> · {row.worksiteName}
                     {!row.canAct && <span className={`block text-xs ${QUIET}`}>{READ_ONLY_NOTE}</span>}
+                    <RecordOwnNote row={row} />
                   </>
                 )}
                 actions={(
@@ -196,6 +208,9 @@ export function RecordsTable({
                   </Button>
                 )}
               >
+                {recordAlertLabels(row).length > 0 && (
+                  <ResponsiveDataListField label="Alerta" className="col-span-2"><RecordAlertCell row={row} /></ResponsiveDataListField>
+                )}
                 <ResponsiveDataListField label="Equipo">{equipmentIdentity(row)}</ResponsiveDataListField>
                 <ResponsiveDataListField label="Tipo"><span className="text-[var(--color-text)]">{recordKindText(row.kind, row.intervalValue, row.unit)}</span></ResponsiveDataListField>
                 <ResponsiveDataListField label="Hecho por">
@@ -210,12 +225,13 @@ export function RecordsTable({
         })}
       </ul>
 
-      <TableRoot className="hidden md:block" aria-label="Registros de mantención">
+      <TableRoot scrollHint className="hidden md:block" aria-label="Registros de mantención">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               {selectable && <TableHead className="w-10"><span className="sr-only">Elegir</span></TableHead>}
               {header(SORTABLE.folio!)}
+              {header(SORTABLE.alerta!)}
               {header(SORTABLE.fecha!)}
               {header(SORTABLE.faena!)}
               {header(SORTABLE.equipo!)}
@@ -237,7 +253,9 @@ export function RecordsTable({
                   >
                     {row.folio ?? "Sin folio"}
                   </Link>
+                  <RecordOwnNote row={row} />
                 </TableCell>
+                <TableCell className="min-w-36"><RecordAlertCell row={row} /></TableCell>
                 <TableCell className="whitespace-nowrap font-mono text-sm tabular-nums">{formatDate(row.workDate)}</TableCell>
                 <TableCell>
                   {row.worksiteName}
