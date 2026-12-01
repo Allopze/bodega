@@ -17,7 +17,8 @@ import { expectPageTitle, login, textoVisible } from "./helpers"
  * real nunca alcanza), con fotos reales en `storage/mantencion/`, en equipos de
  * Biodiversa fuera de los tres que usan las specs de la app («Próximos» a 40.000)
  * y uno de otra faena. Así se verifican las vistas de jefatura sin acoplarlas a
- * cómo se crearon los registros (eso ya lo prueban las specs del mecánico).
+ * cómo se crearon los registros (eso ya lo prueban las specs del mecánico). Siembra además
+ * una OT «por asignar» (`OT-QA-JEF-0001`) para la franja «Hoy» del Panel, y la borra al terminar.
  *
  * Los locators siguen «Locators in this repository» de AGENTS.md: `getByRole`
  * (ignora los nodos ocultos de las vistas duplicadas) y `exact: true` cuando un
@@ -34,6 +35,8 @@ test.setTimeout(180_000)
 const JEFE = "jefe.mant@e2e.chome.cl"
 const SUPERVISOR = "supervisor@e2e.chome.cl"
 const USER = { mec1: "user-mant-mec1-e2e", mec2: "user-mant-mec2-e2e", jefe: "user-mant-jefe-e2e" } as const
+/** Una OT «por asignar» sembrada aquí: una cifra en cero ya no es un enlace, y sin ella la franja «Hoy» no tendría el de «Órdenes por asignar». */
+const OT_POR_ASIGNAR = "OT-QA-JEF-0001"
 
 interface Seeded { id: string; folio: string; code: string; plate: string }
 interface Vehicle { id: string; code: string; plate: string; worksite_id: string; worksite: string }
@@ -122,6 +125,10 @@ test("siembra de registros propios con fotos reales", async () => {
       code: v.code, plate: v.plate, noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: v.worksite, unit: "km",
     })
     const now = new Date().toISOString()
+    await sql`delete from mant_work_orders where folio = ${OT_POR_ASIGNAR}`
+    await sql`
+      insert into mant_work_orders (id, folio, vehicle_id, worksite_id, equipment_snapshot, repair, maintenance, request_date, requested_by_user_id, requester_name, repair_description, status)
+      values (${randomUUID()}, ${OT_POR_ASIGNAR}, ${bio1.id}, ${bio1.worksite_id}, ${snapshot(bio1)}, true, false, ${chileDay(-2)}, ${USER.jefe}, 'QA_Jefatura', 'QA_ Reparación por asignar de la franja Hoy', 'solicitada')`
     const base = (id: string, folio: string, kind: "P" | "C", v: Vehicle, registeredBy: string, executorUserId: string, executorKind: string, executorName: string, workDate: string, reading: number) => ({
       id, folio, kind, vehicle_id: v.id, equipment_snapshot: snapshot(v), worksite_id: v.worksite_id, out_of_worksite: false, reading, unit: "km",
       work_date: workDate, registered_by: registeredBy, executor_kind: executorKind, executor_user_id: executorUserId, executor_name: executorName,
@@ -192,6 +199,16 @@ test("siembra de registros propios con fotos reales", async () => {
   }
 })
 
+test.afterAll(async () => {
+  const url = resolveE2eDatabaseUrl()
+  const sql = postgres(url!, { max: 1 })
+  try {
+    await sql`delete from mant_work_orders where folio = ${OT_POR_ASIGNAR}`
+  } finally {
+    await sql.end()
+  }
+})
+
 test("el panel abre con la franja «Hoy» y cada cifra lleva a su subconjunto", async ({ page }) => {
   const consoleErrors = trackConsole(page)
   await login(page, JEFE)
@@ -201,26 +218,50 @@ test("el panel abre con la franja «Hoy» y cada cifra lleva a su subconjunto", 
   // Los Indicadores son el Panel (2026-11-14): lo pendiente va en una franja, no en tarjetas.
   expect(await page.locator("[data-kpi-card]").count()).toBe(0)
   const today = page.getByRole("region", { name: "Pendientes de hoy" })
+  // Una cifra con algo que ver es un enlace; en cero no lo es («Ninguna» no abre una lista vacía).
   await expect(today.getByRole("link", { name: /^Órdenes por asignar/ })).toBeVisible()
   await expect(today.getByRole("link", { name: /^Equipos en taller/ })).toBeVisible()
-  await expect(today.getByRole("link", { name: /^Registros por revisar/ })).toBeVisible()
+  // «Registros por revisar» es lo que le toca a quien mira (la cifra del menú): el supervisor de Biodiversa revisa primero los
+  // de su faena, así que para la jefatura puede ser «Ninguno» y entonces no es un enlace. Su destino se prueba con el supervisor.
+  await expect(today.getByText("Registros por revisar", { exact: true })).toBeVisible()
 
   // Cada cifra lleva a su subconjunto, no al total.
   await today.getByRole("link", { name: /^Órdenes por asignar/ }).click()
   await expect(page).toHaveURL(/\/mantencion\/ot\?estado=solicitada/)
+  // La OT sembrada «por asignar» es de la lista a la que lleva la cifra.
+  await expect(page.getByRole("link", { name: `Ver la OT ${OT_POR_ASIGNAR}`, exact: true })).toBeVisible()
   await page.goto("/mantencion/panel")
   await page.getByRole("region", { name: "Pendientes de hoy" }).getByRole("link", { name: /^Equipos en taller/ }).click()
   await expect(page).toHaveURL(/\/mantencion\/equipos\?taller=1/)
   // La correctiva abierta sembrada deja su equipo en la lista de Equipos en taller.
   await expect(textoVisible(page, rec.B.code).first()).toBeVisible()
-  await page.goto("/mantencion/panel")
-  await page.getByRole("region", { name: "Pendientes de hoy" }).getByRole("link", { name: /^Registros por revisar/ }).click()
-  await expect(page).toHaveURL(/\/mantencion\/registros\?revision=pendiente&estado=vigente/)
 
   // Debajo de la franja van los gráficos del período.
   await page.goto("/mantencion/panel")
   // Imagen con nombre, o grupo con nombre si sus barras enlazan (paso 6).
   await expect(page.getByRole("img", { name: /Equipos por estado de pauta hoy/ }).or(page.getByRole("group", { name: /Equipos por estado de pauta hoy/ }))).toBeVisible()
+  expect(consoleErrors, `errores de consola: ${consoleErrors.join(" | ")}`).toEqual([])
+})
+
+test("«Registros por revisar» lleva a quien revisa a la lista de lo que le toca", async ({ page }) => {
+  const consoleErrors = trackConsole(page)
+  // El supervisor de Biodiversa revisa A, B y D (ninguno es suyo): la cifra del Panel es la del menú y es un enlace.
+  await login(page, SUPERVISOR)
+  await page.goto("/mantencion/panel")
+  await expectPageTitle(page, "Panel de mantención")
+  const review = page.getByRole("region", { name: "Pendientes de hoy" }).getByRole("link", { name: /^Registros por revisar/ })
+  await expect(review).toBeVisible()
+  // Si hay más que revisa otra persona (por ejemplo, registros que firmó él), la lista es su cola de «Mis pendientes»; si no, la
+  // pestaña «Por revisar» de Registros muestra exactamente lo que cuenta la cifra.
+  const hayAjenos = /revisa otra persona/.test(await review.innerText())
+  await review.click()
+  if (hayAjenos) {
+    await expect(page).toHaveURL(/\/pendientes\?module=mantencion&estado=por_revisar/)
+    await expect(page.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
+  } else {
+    await expect(page).toHaveURL(/\/mantencion\/registros\?revision=pendiente&estado=vigente/)
+    await expect(page.getByRole("navigation", { name: "Revisión de los registros" }).getByRole("link", { name: /^Por revisar/ })).toHaveAttribute("aria-current", "page")
+  }
   expect(consoleErrors, `errores de consola: ${consoleErrors.join(" | ")}`).toEqual([])
 })
 
@@ -243,7 +284,13 @@ test("registros: indicadores con su rango, filtros en la URL y orden por columna
   await login(page, JEFE)
   await page.goto("/mantencion/registros")
   await expectPageTitle(page, "Registros firmados")
-  await expect(page.getByRole("heading", { level: 2, name: /^\d+ registros? vigentes? del \d{2}-\d{2}-\d{4} al \d{2}-\d{2}-\d{4}/ })).toBeVisible()
+  // «Por revisar» es la cola: abre ordenada por alerta y sin las cifras de gestión encima (viven en «Todos»).
+  const indicatorsHeading = page.getByRole("heading", { level: 2, name: /^\d+ registros? vigentes? del \d{2}-\d{2}-\d{4} al \d{2}-\d{2}-\d{4}/ })
+  await expect(indicatorsHeading).toHaveCount(0)
+  await expect(page.getByRole("columnheader", { name: /^Alerta/ })).toHaveAttribute("aria-sort", "descending")
+  // Por fecha, los cuatro sembrados (los más recientes) caen en la primera página.
+  await page.getByRole("link", { name: /^Fecha/ }).click()
+  await expect(page).toHaveURL(/orden=fecha/)
   for (const seeded of [rec.A, rec.B, rec.C, rec.D]) {
     await expect(page.getByRole("link", { name: `Ver el registro ${seeded.folio}` })).toBeVisible()
   }
@@ -266,6 +313,7 @@ test("registros: indicadores con su rango, filtros en la URL y orden por columna
   await tabs.getByRole("link", { name: "Todos", exact: true }).click()
   await expect(page).toHaveURL(/revision=todos/)
   await expect(tabs.getByRole("link", { name: "Todos", exact: true })).toHaveAttribute("aria-current", "page")
+  await expect(indicatorsHeading).toBeVisible()
   await page.getByRole("button", { name: "Más filtros", exact: true }).click()
   await expect(page.getByRole("combobox", { name: "Revisión" })).toHaveCount(0)
   await page.keyboard.press("Escape")
@@ -479,31 +527,32 @@ test("la cola de revisión: anterior y siguiente, «Marcar revisado y siguiente�
   // A y D comparten equipo: es la pareja de pendientes que ninguna otra spec toca.
   const queue = `/mantencion/registros?revision=pendiente&equipo=${encodeURIComponent(rec.A.code)}`
   await page.goto(queue)
-  await expect(page.getByRole("link", { name: `Ver el registro ${rec.D.folio}` })).toBeVisible()
-  await page.getByRole("link", { name: `Ver el registro ${rec.A.folio}` }).click()
-  await expect(page).toHaveURL(new RegExp(`/mantencion/registros/${rec.A.id}\\?lista=`))
+  await expect(page.getByRole("link", { name: `Ver el registro ${rec.A.folio}` })).toBeVisible()
+  await page.getByRole("link", { name: `Ver el registro ${rec.D.folio}` }).click()
+  await expect(page).toHaveURL(new RegExp(`/mantencion/registros/${rec.D.id}\\?lista=`))
 
-  // A es la más reciente: no tiene anterior; el siguiente es D. Recorrer no apila historial (`replace`).
+  // «Por revisar» pone primero lo que tiene alerta: D (salto de lectura, duplicado) va antes que A, que no tiene.
+  // D no tiene anterior; el siguiente es A. Recorrer no apila historial (`replace`).
   const nav = page.getByRole("navigation", { name: "Lista de registros" })
   await expect(nav).toContainText("1 de 2")
   await expect(nav.getByRole("button", { name: "Anterior", exact: true })).toBeDisabled()
-  await nav.getByRole("link", { name: new RegExp(`^Siguiente: ${rec.D.folio}`) }).click()
-  await expect(page).toHaveURL(new RegExp(`/mantencion/registros/${rec.D.id}\\?lista=`))
-  await expect(nav).toContainText("2 de 2")
-  await nav.getByRole("link", { name: new RegExp(`^Anterior: ${rec.A.folio}`) }).click()
+  await nav.getByRole("link", { name: new RegExp(`^Siguiente: ${rec.A.folio}`) }).click()
   await expect(page).toHaveURL(new RegExp(`/mantencion/registros/${rec.A.id}\\?lista=`))
+  await expect(nav).toContainText("2 de 2")
+  await nav.getByRole("link", { name: new RegExp(`^Anterior: ${rec.D.folio}`) }).click()
+  await expect(page).toHaveURL(new RegExp(`/mantencion/registros/${rec.D.id}\\?lista=`))
 
   // «Volver a la lista» vuelve a ella con sus filtros.
   await nav.getByRole("link", { name: "Volver a la lista" }).click()
   await expect(page).toHaveURL(/revision=pendiente/)
   await expect(page).toHaveURL(/equipo=/)
-  await page.getByRole("link", { name: `Ver el registro ${rec.A.folio}` }).click()
+  await page.getByRole("link", { name: `Ver el registro ${rec.D.folio}` }).click()
 
   // La acción principal sigue con el siguiente de la lista, sin pedir confirmación.
   await page.getByRole("button", { name: "Marcar revisado y siguiente", exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/mantencion/registros/${rec.D.id}\\?lista=`))
+  await expect(page).toHaveURL(new RegExp(`/mantencion/registros/${rec.A.id}\\?lista=`))
   await expect(nav).toContainText("1 de 1")
-  // Revisada, A salió de «Por revisar»: D es el último. Al marcarlo no queda ninguno y vuelve a la lista.
+  // Revisada, D salió de «Por revisar»: A es el último. Al marcarlo no queda ninguno y vuelve a la lista.
   await page.getByRole("button", { name: "Marcar revisado y siguiente", exact: true }).click()
   await expect(page).toHaveURL(/\/mantencion\/registros\?/)
   await expect(page.getByText(/No quedan registros por revisar/)).toBeVisible()

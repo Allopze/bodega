@@ -1,9 +1,9 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test"
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test"
 import { clearRateLimits } from "./helpers"
 
 /**
  * Ayudas de la app del mecánico (`/m/mantencion`) compartidas por
- * `mantencion-1-app.spec.ts` y `mantencion-5-ot.spec.ts`. No es un `*.spec.ts`:
+ * `mantencion-1-app.spec.ts`, `mantencion-5-ot.spec.ts` y `notas-pedido.spec.ts`. No es un `*.spec.ts`:
  * Playwright no lo ejecuta, y importar un spec desde otro registraría sus
  * pruebas dos veces.
  */
@@ -63,3 +63,30 @@ export async function ultimaLectura(page: Page): Promise<number> {
 
 export const campoLectura = (page: Page) => page.getByLabel(/Odómetro actual|Horómetro actual/)
 
+/**
+ * «Datos de la orden» de la hoja de una OT en la app. Mientras queda algo por hacer la hoja abre con lo pedido arriba y la acción
+ * de la etapa en la barra; el solicitante, el taller y el ingreso están plegados aquí dentro. Lo abre y espera a que se vea.
+ */
+export async function abrirDatosDeLaOrden(hoja: Locator) {
+  const datos = hoja.getByRole("button", { name: "Datos de la orden", exact: true })
+  await expect(datos).toHaveAttribute("aria-expanded", "false")
+  await datos.click()
+  await expect(datos).toHaveAttribute("aria-expanded", "true")
+}
+
+/**
+ * «Registrar correctiva» o «Registrar preventiva» desde la hoja de una OT abierta en la app. Si la OT pide reparación Y mantención
+ * y el teléfono conoce la pauta del equipo, la acción principal es «Registrar el trabajo» y lleva a un paso donde se elige el tipo;
+ * si no la conoce (equipo de otra faena que el teléfono sólo sabe por la OT) sólo se ofrece la correctiva y su botón ya es la acción
+ * principal. Las dos formas son la interfaz real: se resuelve la que haya, siempre con el mismo botón final.
+ */
+export async function registrarDesdeLaOt(app: Page, tipo: "correctiva" | "preventiva") {
+  const rotulo = tipo === "correctiva" ? "Registrar correctiva" : "Registrar preventiva"
+  // Con el paso de elección abierto la hoja cambia de título («Registrar el trabajo»): se busca por rol, no por el folio.
+  const hoja = app.getByRole("dialog")
+  const elegir = hoja.getByRole("button", { name: "Registrar el trabajo", exact: true })
+  const directo = hoja.getByRole("button", { name: rotulo, exact: true })
+  await expect(elegir.or(directo)).toBeVisible()
+  if (await elegir.count()) await elegir.click()
+  await directo.click()
+}

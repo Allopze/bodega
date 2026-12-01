@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test"
 import { cerrarSesion, listRecord, login, selectRadixById, textoVisible } from "./helpers"
 import { chileDay } from "./mantencion-3-helpers"
-import { definirPin, entrar, nuevoContexto } from "./mantencion-app-helpers"
+import { abrirDatosDeLaOrden, definirPin, entrar, nuevoContexto } from "./mantencion-app-helpers"
 import {
   ADMIN_CONTRATO, JEFE, MECANICO, NOMBRE_MECANICO, PIN, REPUESTO, REPUESTO_LIBRE,
   consumosDeLaOt, entrarPlataforma, equipoDePrueba, esperarEstado, eventosDeLaOt,
@@ -64,6 +64,8 @@ test.describe("Notas de pedido de repuestos", () => {
     await expect(hoja).toHaveCount(0)
   }
   const seccionRepuestos = (hoja: Locator) => hoja.getByRole("region", { name: "Repuestos", exact: true })
+  /** Lo que se puede hacer además de la acción de la etapa (la barra de abajo): sin nada pedido, «Pedir repuestos» vive aquí. */
+  const masAcciones = (hoja: Locator) => hoja.getByRole("region", { name: "Más acciones", exact: true })
   const filaRepuesto = (hoja: Locator, texto: string) => seccionRepuestos(hoja).getByRole("listitem").filter({ hasText: texto })
 
   /**
@@ -131,8 +133,9 @@ test.describe("Notas de pedido de repuestos", () => {
     const otEnApp = app.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(folio) })
     await expect(otEnApp).toBeVisible({ timeout: 30_000 })
     const sheet = await abrirOtEnApp()
-    // Sin pedidos todavía: la sección «Repuestos» lo dice y ofrece pedir.
-    await expect(seccionRepuestos(sheet).getByText("Aún no pediste repuestos para esta OT.")).toBeVisible()
+    // Sin pedidos todavía no hay tarjeta «Repuestos»: «Pedir repuestos» queda entre las otras acciones de la OT.
+    await expect(seccionRepuestos(sheet)).toHaveCount(0)
+    await expect(masAcciones(sheet).getByRole("button", { name: "Pedir repuestos", exact: true })).toBeVisible()
     await sheet.getByRole("button", { name: "Registrar ingreso a taller", exact: true }).click()
     // La hoja cambia de título al entrar al formulario del ingreso.
     const ingreso = app.getByRole("dialog", { name: "Ingreso a taller", exact: true })
@@ -143,6 +146,8 @@ test.describe("Notas de pedido de repuestos", () => {
     await ingreso.getByLabel("Entrega estimada").fill(chileDay(3))
     await ingreso.getByRole("button", { name: "Registrar ingreso", exact: true }).click()
     await esperarEstado(folio, "en_ejecucion")
+    // El ingreso queda en «Datos de la orden», plegado mientras haya algo que hacer: se abre para verlo.
+    await abrirDatosDeLaOrden(sheet)
     await expect(sheet.getByText("Ingreso", { exact: true })).toBeVisible()
     await cerrarOtEnApp(sheet)
   })
@@ -152,10 +157,10 @@ test.describe("Notas de pedido de repuestos", () => {
   test("2 · sin señal el mecánico pide dos repuestos: queda en el teléfono y, al volver la señal, la nota se envía", async () => {
     expect(otId, "depende del paso 1").not.toBe("")
     const sheet = await abrirOtEnApp()
-    const repuestos = seccionRepuestos(sheet)
 
     await telefono.setOffline(true)
-    await repuestos.getByRole("button", { name: "Pedir repuestos", exact: true }).click()
+    // Aún sin líneas, «Pedir repuestos» está en «Más acciones» (la tarjeta «Repuestos» aparece con la primera).
+    await masAcciones(sheet).getByRole("button", { name: "Pedir repuestos", exact: true }).click()
     const pedido = app.getByRole("dialog", { name: "Pedir repuestos", exact: true })
     await expect(pedido).toBeVisible()
 
@@ -174,7 +179,8 @@ test.describe("Notas de pedido de repuestos", () => {
 
     await pedido.getByRole("button", { name: "Enviar pedido", exact: true }).click()
     await expect(pedido).toHaveCount(0)
-    await expect(repuestos.getByText("Pedido guardado en el teléfono. Se envía cuando haya señal.")).toBeVisible()
+    // Con la primera línea la tarjeta «Repuestos» aparece en otro lugar de la hoja: el aviso es el breve de la app (un botón que se cierra al tocarlo).
+    await expect(app.getByRole("button", { name: "Pedido guardado en el teléfono. Se envía cuando haya señal.", exact: true })).toBeVisible()
     await expect(filaRepuesto(sheet, REPUESTO.name)).toContainText("Pedido · por enviar")
     await expect(filaRepuesto(sheet, REPUESTO_LIBRE)).toContainText("Pedido · por enviar")
     expect(await notaDeLaOt(otId), "sin señal el servidor no ve la nota").toBeNull()
