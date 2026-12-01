@@ -13,7 +13,7 @@ import { isCivilDate } from "@/lib/validation/dates"
 import type { SummaryStat } from "@/components/ui/summary-bar"
 import { plural } from "@/lib/mantencion/format"
 
-export const RECORD_SORT_KEYS = ["fecha", "folio", "equipo", "faena", "lectura"] as const
+export const RECORD_SORT_KEYS = ["fecha", "folio", "equipo", "faena", "lectura", "alerta"] as const
 export type RecordSortKey = (typeof RECORD_SORT_KEYS)[number]
 export type SortDirection = "asc" | "desc"
 
@@ -30,6 +30,18 @@ export const RECORD_ALERT_LABEL: Record<RecordAlertFilter, string> = {
   hito: "Hito por confirmar",
   duplicado: "Preventiva duplicada",
 }
+
+/**
+ * Las alertas de una fila de la lista (`RecordListRow.alerts`) con el filtro que les corresponde: la columna «Alerta»
+ * las nombra con el mismo rótulo que el filtro de «Más filtros», así la lista y el filtro hablan igual.
+ */
+export const RECORD_ROW_ALERTS = [
+  ["jump", "salto"],
+  ["outOfWorksite", "fuera"],
+  ["manualSchedule", "pauta"],
+  ["milestoneToConfirm", "hito"],
+  ["duplicate", "duplicado"],
+] as const satisfies ReadonlyArray<readonly [string, RecordAlertFilter]>
 
 export const RECORD_SITUATION_LABEL: Record<RecordSituationFilter, string> = {
   en_taller: "Equipo aún en taller",
@@ -118,13 +130,27 @@ export function parseRecordFilters(raw: RawSearchParams): RecordFilters {
   return filters
 }
 
+/**
+ * El orden de la lista cuando nadie eligió uno. «Por revisar» es una cola de trabajo: primero lo que tiene alguna
+ * alerta y, dentro de cada grupo, lo más reciente (`alerta`). El resto de las pestañas, por fecha. El orden que se
+ * elige en las cabeceras manda sobre éste (viaja en `orden`).
+ */
+export function defaultRecordSort(filters: Pick<RecordFilters, "review">): RecordSortKey {
+  return filters.review === "pendiente" ? "alerta" : "fecha"
+}
+
+/** La fecha parte de lo más reciente y la alerta, de lo que la tiene; el resto de las columnas, de la A a la Z. */
+export function defaultRecordDir(sort: RecordSortKey): SortDirection {
+  return sort === "fecha" || sort === "alerta" ? "desc" : "asc"
+}
+
 export function parseRecordQuery(raw: RawSearchParams): RecordListQuery {
-  const sort = oneOf(one(raw, "orden"), RECORD_SORT_KEYS) ?? "fecha"
+  const filters = parseRecordFilters(raw)
+  const sort = oneOf(one(raw, "orden"), RECORD_SORT_KEYS) ?? defaultRecordSort(filters)
   const dirRaw = oneOf(one(raw, "dir"), ["asc", "desc"] as const)
-  // La fecha parte de lo más reciente; el resto de las columnas, de la A a la Z.
-  const dir: SortDirection = dirRaw ?? (sort === "fecha" ? "desc" : "asc")
+  const dir: SortDirection = dirRaw ?? defaultRecordDir(sort)
   const page = Number.parseInt(one(raw, "page"), 10)
-  return { filters: parseRecordFilters(raw), sort, dir, page: Number.isFinite(page) && page > 0 ? page : 1 }
+  return { filters, sort, dir, page: Number.isFinite(page) && page > 0 ? page : 1 }
 }
 
 /** Filtros → parámetros de URL (la inversa de `parseRecordFilters`). */
@@ -174,9 +200,8 @@ export const RECORD_REVIEW_TABS = ["pendiente", "observado", "revisado"] as cons
  */
 export function recordQueryToParams(query: Pick<RecordListQuery, "filters" | "sort" | "dir">): URLSearchParams {
   const params = recordFiltersToParams(query.filters)
-  const defaultDir: SortDirection = query.sort === "fecha" ? "desc" : "asc"
-  if (query.sort !== "fecha") params.set("orden", query.sort)
-  if (query.dir !== defaultDir) params.set("dir", query.dir)
+  if (query.sort !== defaultRecordSort(query.filters)) params.set("orden", query.sort)
+  if (query.dir !== defaultRecordDir(query.sort)) params.set("dir", query.dir)
   return params
 }
 

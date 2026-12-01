@@ -21,9 +21,11 @@ import type { MantReview } from "@/lib/mantencion/types"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { recordVisibility, viewerFromSession } from "@/lib/services/mantencion/access"
 import {
-  RECORDS_PAGE_SIZE, RECORD_FILTER_PARAMS, hasRecordFilters, parseRecordQuery, recordIndicatorStats, recordQueryToParams, type RawSearchParams, type RecordSortKey,
+  RECORDS_PAGE_SIZE, RECORD_FILTER_PARAMS, defaultRecordDir, hasRecordFilters, parseRecordQuery, recordIndicatorStats, recordQueryToParams,
+  type RawSearchParams, type RecordSortKey,
 } from "@/lib/services/mantencion/records-filters"
-import { listRecords, loadRecordFilterOptions, loadRecordIndicators, loadRecordReviewCounts } from "@/lib/services/mantencion/records-query"
+import { loadPanelQueueCounts } from "@/lib/services/mantencion/panel"
+import { listRecords, loadOwnPendingCount, loadRecordFilterOptions, loadRecordIndicators, loadRecordReviewCounts } from "@/lib/services/mantencion/records-query"
 import { formatDate } from "@/lib/utils"
 import { RecordsExportButton } from "./records-export-button"
 import { emptyCopy, isSearchOnly } from "./records-empty"
@@ -93,13 +95,28 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
     redirect(`${PATHNAME}?${target.toString()}`)
   }
   const query = parseRecordQuery(raw)
+  // Las cifras de gestión (equipos en taller, ítems no realizados) viven en «Todos»: en una pestaña de revisión
+  // empujaban la cola a media pantalla y sus enlaces sacaban de ella (crítica 2026-12-01, R4).
+  const showIndicators = !query.filters.review
+  const inQueue = canReview && query.filters.review === "pendiente"
+  // La cola tal cual (a lo más filtrada por faena) es la que cuenta el aviso del menú: sólo ahí las dos cifras
+  // son comparables. Con otro filtro puesto la nota habla sólo de lo propio.
+  const plainQueue = inQueue && !hasRecordFilters({
+    ...query.filters,
+    review: undefined,
+    worksiteId: undefined,
+    status: query.filters.status === "vigente" ? undefined : query.filters.status,
+  })
 
-  const [options, list, indicators, reviewCounts] = await Promise.all([
+  const [options, list, indicators, reviewCounts, ownPending, queueCounts] = await Promise.all([
     loadRecordFilterOptions(viewer),
     listRecords(viewer, query),
     // El titular cuenta el total de la lista sin la pestaña: la revisión ya la dicen las pestañas (UI-REG-13).
-    loadRecordIndicators(viewer, { ...query.filters, review: undefined }),
+    showIndicators ? loadRecordIndicators(viewer, { ...query.filters, review: undefined }) : Promise.resolve(null),
     loadRecordReviewCounts(viewer, query.filters),
+    inQueue ? loadOwnPendingCount(viewer, query.filters) : Promise.resolve(0),
+    // El mismo conteo que usa la franja del Panel y que coincide con el aviso del menú.
+    plainQueue ? loadPanelQueueCounts(session, viewer, query.filters.worksiteId) : Promise.resolve(null),
   ])
 
   const reviewTabs = buildReviewTabs(reviewCounts)
@@ -119,21 +136,38 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
 
   const sortHref = (key: RecordSortKey) => {
     const sameColumn = query.sort === key
-    const next = sameColumn ? (query.dir === "asc" ? "desc" : "asc") : key === "fecha" ? "desc" : "asc"
+    const next = sameColumn ? (query.dir === "asc" ? "desc" : "asc") : defaultRecordDir(key)
     return hrefWith(params, { orden: key, dir: next })
   }
 
-  const range = indicators.range
-    ? `${plural(indicators.total, "registro vigente", "registros vigentes")} del ${formatDate(indicators.range.from)} al ${formatDate(indicators.range.to)}`
-    : query.filters.status === "anulado"
-      ? "Los registros anulados no cuentan en el Panel"
-      : "Sin registros con estos filtros"
+  const range = !indicators
+    ? null
+    : indicators.range
+      ? `${plural(indicators.total, "registro vigente", "registros vigentes")} del ${formatDate(indicators.range.from)} al ${formatDate(indicators.range.to)}`
+      : query.filters.status === "anulado"
+        ? "Los registros anulados no cuentan en el Panel"
+        : "Sin registros con estos filtros"
 
   // Una fila compacta, no tarjetas (regla A1): sólo lo que lleva a un subconjunto. El total vive en el
   // titular y la revisión en las pestañas (A5: una cifra no se repite en dos controles). Un indicador en
   // cero no se dibuja: «0 · Ninguno detenido» no cambia ninguna decisión (auditoría 2026-11-13, M9).
   // Las cifras enlazan a la lista en «Todos» con la misma consulta (`recordIndicatorStats`, UI-REG-13).
-  const stats = recordIndicatorStats(indicators, params)
+  const stats = indicators ? recordIndicatorStats(indicators, params) : []
+
+  // La pestaña cuenta también lo que firmó o ejecutó quien mira (es trabajo de su faena) y el menú no (nadie revisa
+  // lo suyo): sin decirlo, 71 y 68 parecían un error (UI-REG-4).
+  const ownOnlyNote = inQueue && ownPending > 0
+    ? ownPending === reviewCounts.pendiente
+      ? ownPending === 1 ? "Es tuyo: lo revisa otra persona." : "Todos son tuyos: los revisa otra persona."
+      : `${ownPending} de los ${reviewCounts.pendiente} ${ownPending === 1 ? "es tuyo: lo revisa" : "son tuyos: los revisa"} otra persona.`
+    : null
+  // Además de lo propio, la cola de cada quien deja fuera lo que revisa primero otra persona (el supervisor de la
+  // faena): la nota dice el total que no le toca, para que la pestaña menos la nota dé la cifra del menú.
+  const elsewhere = queueCounts?.reviewable != null ? Math.max(0, reviewCounts.pendiente - queueCounts.reviewable) : 0
+  const ownWithin = Math.min(ownPending, elsewhere)
+  const ownNote = elsewhere > ownPending && elsewhere < reviewCounts.pendiente
+    ? `${elsewhere} de los ${reviewCounts.pendiente} los revisa otra persona${ownWithin > 0 ? ` (${ownWithin} ${ownWithin === 1 ? "es tuyo" : "son tuyos"})` : ""}.`
+    : ownOnlyNote
 
   const empty = emptyCopy(query.filters.review, filtered, searchOnly)
   // «Quitar los filtros» deja la pestaña y el orden en los que se está: sólo suelta lo que filtra.
@@ -165,7 +199,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
         }
       />
 
-      {stats.length > 0 && (
+      {range && stats.length > 0 && (
         <section aria-labelledby="registros-indicadores" className="mb-5">
           <h2 id="registros-indicadores" className="mb-2 text-sm font-semibold text-[var(--color-text)]">{range}</h2>
           <SummaryBar stats={stats} renderLink={statLink} />
@@ -212,7 +246,11 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
               alerted: Object.values(row.alerts).some(Boolean),
             }))}>
               <RecordsBulkBar />
-              <RecordsSelectAll />
+              {/* «Seleccionar todos» y por qué algunas filas no tienen casilla, en una sola línea sobre la tabla. */}
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 empty:hidden">
+                <RecordsSelectAll />
+                {ownNote && <p className="px-1 text-xs text-[var(--color-text-muted)]">{ownNote}</p>}
+              </div>
               <RecordsTable rows={list.rows} sort={query.sort} dir={query.dir} sortHref={sortHref} listQuery={listQuery} selectable={list.rows.some(isSelectableForReview)} />
             </RecordSelectionProvider>
           ) : (

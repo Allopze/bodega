@@ -134,15 +134,23 @@ describe("nombre de cada foto", () => {
     expect(tags[0]!.message).toBe("Tocaba la de 80.000 km y se hizo la de 120.000 km, que cubre las dos: lo decidió Ana Pérez el 03-12-2026. Motivo: Se adelantó por la parada.")
   })
 
-  it("un hito por confirmar avisa y dice dónde confirmarlo; uno pendiente o migrado no alerta aunque el intervalo difiera", () => {
-    const review = recordAlertTags({
+  it("un hito por confirmar dice qué falta, por qué importa y qué hacer, sin jerga; uno pendiente o migrado no alerta aunque el intervalo difiera", () => {
+    const source = {
       ...clean,
-      milestone: { covered: null, due: 80_000, basis: "por_confirmar", reviewCode: "salto_sin_decision", reason: null, decidedByName: null, decidedAt: null },
-    })
+      milestone: { covered: null, due: 80_000, basis: "por_confirmar" as const, reviewCode: "salto_sin_decision", reason: null, decidedByName: null, decidedAt: null },
+    }
+    const review = recordAlertTags(source, { canConfirmMilestone: true })
     expect(review.map((tag) => tag.key)).toEqual(["milestone"])
-    expect(review[0]!.label).toBe("Hito por confirmar")
-    expect(review[0]!.message).toContain("se hizo el servicio siguiente al que tocaba, sin decisión de jefatura")
-    expect(review[0]!.action).toContain("Confirmar hito")
+    expect(review[0]!).toMatchObject({ label: "Hito por confirmar", title: "Hito por confirmar" })
+    expect(review[0]!.message).toBe("Falta confirmar qué hito cubrió esta preventiva. Mientras tanto, la próxima mantención del equipo es provisoria.")
+    expect(`${review[0]!.message} ${review[0]!.action}`).not.toMatch(/sin adivinar|regla anterior/)
+    // Quien puede confirmarlo tiene el botón al lado: no se le manda a otra tarjeta.
+    expect(review[0]!.action).toBe("Elige el hito que cubrió: queda con tu nombre y un motivo.")
+    expect(review[0]!.anchor).toBeUndefined()
+    // Sin permiso (o en el PDF), dice quién lo confirma y lleva al dato.
+    const readOnly = recordAlertTags(source)
+    expect(readOnly[0]!.action).toBe("Lo confirma la jefatura de mantención.")
+    expect(readOnly[0]!.anchor?.href).toBe("#datos-del-registro")
     const quiet = recordAlertTags({
       ...clean,
       schedule: { name: "Camiones", version: 1, intervalValue: 20_000, suggestedIntervalValue: 40_000, manualReason: null },

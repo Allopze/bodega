@@ -69,6 +69,22 @@ function hasBasis(...bases: string[]): SQL {
   return sql`exists (select 1 from ${mantRecordMilestones} m where m.record_id = ${mantRecords.id} and m.basis in (${sql.join(bases.map((basis) => sql`${basis}`), sql`, `)}))`
 }
 
+/**
+ * El registro vigente tiene alguna de las alertas que la lista muestra en su columna «Alerta» (las mismas de
+ * `RecordListRow.alerts` y del filtro «Alerta»). Es lo que ordena «Por revisar»: primero lo que hay que mirar.
+ */
+function alertedSql(): SQL {
+  return sql`(${mantRecords.status} = 'vigente' and (
+    ${mantRecords.readingJumpAlert}
+    or ${mantRecords.outOfWorksite}
+    or ${mantRecords.duplicateOfRecordId} is not null
+    or (${mantRecords.kind} = 'P' and (
+      ${hasBasis("salto", "por_confirmar")}
+      or (${mantRecords.intervalValue} is distinct from ${mantRecords.suggestedIntervalValue} and not ${hasBasis("pendiente", "migrada", "por_confirmar")})
+    ))
+  ))`
+}
+
 /** Predicado común de la lista, los indicadores y la exportación. */
 export function recordsWhere(viewer: MantViewer, filters: RecordFilters): SQL {
   const visibility = recordVisibility(viewer)
@@ -158,6 +174,11 @@ export interface RecordListRow {
   canAct: boolean
   /** Lo firmó o lo ejecutó quien mira: nadie revisa lo que firmó o ejecutó (`isOwnRecord`, UI-REG-4). */
   ownRecord: boolean
+  /**
+   * Por qué es propio, para decirlo en la fila sin casilla: lo firmó quien mira (`registro`) o sólo lo ejecutó
+   * (`ejecucion`). Ausente o `null` cuando no es propio.
+   */
+  ownedAs?: "registro" | "ejecucion" | null
 }
 
 /** Columnas de orden. Siempre hay un desempate estable para que la paginación no repita ni pierda filas. */
@@ -170,6 +191,8 @@ function orderBy(sort: RecordSortKey, dir: "asc" | "desc"): SQL[] {
     case "faena": return [direction(worksites.name), ...tie]
     // Km y horas no se comparan entre sí: primero la unidad (siempre igual), después la lectura (UI-REG-22).
     case "lectura": return [asc(mantRecords.unit), direction(mantRecords.reading), ...tie]
+    // La cola de «Por revisar»: lo que tiene alguna alerta primero (`desc`) y, dentro de cada grupo, lo más reciente.
+    case "alerta": return [direction(alertedSql()), desc(mantRecords.workDate), desc(mantRecords.receivedAt), asc(mantRecords.id)]
     default: return [direction(mantRecords.workDate), direction(mantRecords.receivedAt), asc(mantRecords.id)]
   }
 }
@@ -268,6 +291,7 @@ export async function listRecords(
         lastObservationAnswered: row.lastObservationAnswered,
         canAct: canActOnRecord(visibility, { worksiteId: row.worksiteId, ...actor }),
         ownRecord: isOwnRecord(actor, viewer.userId),
+        ownedAs: row.registeredById === viewer.userId ? "registro" : row.executorUserId === viewer.userId ? "ejecucion" : null,
       }
     }),
   }
@@ -366,6 +390,20 @@ export async function loadRecordReviewCounts(viewer: MantViewer, filters: Record
   const counts: Record<MantReview, number> = { pendiente: 0, observado: 0, revisado: 0 }
   for (const row of rows) counts[row.review as MantReview] = row.total
   return counts
+}
+
+/**
+ * Cuántos de «Por revisar» (con los demás filtros de la lista) los firmó o ejecutó quien mira. Están en la pestaña
+ * —son trabajo pendiente de su faena— pero no los puede revisar él (UI-REG-4): la lista lo dice junto al contador,
+ * para que la pestaña y el contador del menú (que no los cuenta) no parezcan no cuadrar.
+ */
+export async function loadOwnPendingCount(viewer: MantViewer, filters: RecordFilters): Promise<number> {
+  const own = or(eq(mantRecords.registeredBy, viewer.userId), eq(mantRecords.executorUserId, viewer.userId))
+  const [row] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(mantRecords)
+    .where(and(recordsWhere(viewer, { ...filters, review: "pendiente" }), own))
+  return row?.total ?? 0
 }
 
 export interface RecordIndicators {

@@ -24,6 +24,11 @@ export interface RecordActionsProps {
   canExport: boolean
   canObserve: boolean
   canReview: boolean
+  /**
+   * El registro es de quien mira y por eso no tiene «Marcar revisado» (UI-REG-4): el texto que va en su lugar
+   * («Lo registraste tú: lo revisa otra persona.»). `null` si no corresponde.
+   */
+  ownReviewNote?: string | null
   canVoid: boolean
   /**
    * Adónde lleva «Crear registro corregido» (la app del mecánico, con la OT si la hay). `null` cuando quien mira
@@ -51,7 +56,7 @@ export interface RecordActionsProps {
  * los de escribir algo (observar) o destruir algo (anular), con el verbo en el
  * botón; nunca `window.confirm`.
  */
-export function RecordActions({ recordId, folio, status, review, canExport, canObserve, canReview, canVoid, correctHref, queue }: RecordActionsProps) {
+export function RecordActions({ recordId, folio, status, review, canExport, canObserve, canReview, ownReviewNote = null, canVoid, correctHref, queue }: RecordActionsProps) {
   const router = useRouter()
   const [observeOpen, setObserveOpen] = React.useState(false)
   const [voidOpen, setVoidOpen] = React.useState(false)
@@ -115,6 +120,9 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
           <CheckCircle className="h-4 w-4 shrink-0" weight="bold" aria-hidden />
           {queue ? "Marcar revisado y siguiente" : "Marcar revisado"}
         </Button>
+      )}
+      {active && !canReview && ownReviewNote && review !== "revisado" && (
+        <p className="text-xs text-[var(--color-text-muted)]">{ownReviewNote}</p>
       )}
       {active && canObserve && (
         <Button variant="secondary" size="sm" onClick={() => { observe.setMessage(""); setObserveOpen(true) }}>

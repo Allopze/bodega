@@ -1,5 +1,4 @@
 import { formatNumber, formatReading, plural } from "@/lib/mantencion/format"
-import { MILESTONE_REVIEW_LABELS, type MilestoneReviewCode } from "@/lib/mantencion/milestones"
 import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
 import { STAMP_GAP_LIMIT_HOURS } from "@/lib/services/mantencion/records-filters"
 import { formatDate, formatDateTime } from "@/lib/utils"
@@ -47,13 +46,15 @@ export function gapText(hours: number): string {
 
 export const DATA_ANCHOR = "#datos-del-registro"
 
-/** «El servicio hecho no calza con ningún hito cercano a la lectura», dicho en minúscula dentro de una frase. */
-function milestoneReasonText(code: string): string {
-  const text = MILESTONE_REVIEW_LABELS[code as MilestoneReviewCode] ?? code
-  return text.charAt(0).toLowerCase() + text.slice(1)
+export interface RecordAlertOptions {
+  /**
+   * Quien mira puede confirmar aquí el hito por confirmar (el botón «Confirmar hito» va dentro del aviso). Sin esto
+   * —el PDF, la supervisión— el aviso dice quién lo confirma.
+   */
+  canConfirmMilestone?: boolean
 }
 
-export function recordAlertTags(detail: AlertSource): RecordAlertTag[] {
+export function recordAlertTags(detail: AlertSource, options: RecordAlertOptions = {}): RecordAlertTag[] {
   const tags: RecordAlertTag[] = []
 
   if (detail.readingJumpAlert) {
@@ -122,13 +123,17 @@ export function recordAlertTags(detail: AlertSource): RecordAlertTag[] {
   }
 
   if (milestone?.basis === "por_confirmar") {
+    // Dos líneas: qué falta y por qué importa; y qué hacer (con el botón al lado, para quien puede). El motivo técnico
+    // («la mantención anterior también está por confirmar») queda en «Hito», en los datos del registro.
     tags.push({
       key: "milestone",
       label: "Hito por confirmar",
-      title: "Falta confirmar el hito de esta preventiva",
-      message: `No se pudo fijar qué hito cubrió esta mantención sin adivinar${milestone.reviewCode ? ` (${milestoneReasonText(milestone.reviewCode)})` : ""}. Mientras tanto, la próxima mantención de este equipo se calcula con la regla anterior y sale marcada.`,
-      action: "Confirma el hito con «Confirmar hito», en los datos del registro: queda con tu nombre y un motivo.",
-      anchor: { href: DATA_ANCHOR, label: "Ver los datos del registro" },
+      title: "Hito por confirmar",
+      message: "Falta confirmar qué hito cubrió esta preventiva. Mientras tanto, la próxima mantención del equipo es provisoria.",
+      action: options.canConfirmMilestone
+        ? "Elige el hito que cubrió: queda con tu nombre y un motivo."
+        : "Lo confirma la jefatura de mantención.",
+      anchor: options.canConfirmMilestone ? undefined : { href: DATA_ANCHOR, label: "Ver los datos del registro" },
     })
   }
 

@@ -80,4 +80,10 @@ describe("buscador de Registros", () => {
     fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Estado del registro" }))
     expect(nav.setFilter).toHaveBeenCalledWith("estado", null)
   })
+
+  it("sin elegir a nadie, «Hecho por» dice de qué es («Todos» a secas no lo decía), como sus vecinos", () => {
+    renderFilters("")
+    expect(screen.getByRole("combobox", { name: "Filtrar por quién hizo el trabajo" })).toHaveTextContent("Todos los mecánicos y talleres")
+    expect(screen.getByRole("combobox", { name: "Filtrar por tipo de mantención" })).toHaveTextContent("Todos los tipos")
+  })
 })

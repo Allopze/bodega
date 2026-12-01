@@ -60,6 +60,12 @@ export default async function RecordDetailPage({ params, searchParams }: { param
   const voided = detail.status === "anulado"
   // La corrección sale de la app del mecánico: sólo la ofrece quien puede usarla y actúa sobre el registro.
   const correct = detail.canAct && can(session, "mant:app:use") ? correctionHref(detail.id, workOrder?.id ?? null) : null
+  // Nadie revisa lo que firmó o ejecutó (UI-REG-4): donde iría «Marcar revisado», una línea dice por qué no está.
+  const own = isOwnRecord({ registeredBy: detail.registeredById, executorUserId: detail.executorUserId }, session.user.id)
+  const mayReview = detail.canAct && can(session, "mant:records:review")
+  const ownReviewNote = mayReview && own
+    ? `${detail.registeredById === session.user.id ? "Lo registraste tú" : "Lo hiciste tú"}: lo revisa otra persona.`
+    : null
 
   return (
     <PageContainer width="workbench">
@@ -82,7 +88,8 @@ export default async function RecordDetailPage({ params, searchParams }: { param
             review={detail.review}
             canExport={can(session, "mant:export")}
             canObserve={detail.canAct && can(session, "mant:records:observe") && canObserveRecord(viewer, detail)}
-            canReview={detail.canAct && can(session, "mant:records:review") && !isOwnRecord({ registeredBy: detail.registeredById, executorUserId: detail.executorUserId }, session.user.id)}
+            canReview={mayReview && !own}
+            ownReviewNote={ownReviewNote}
             canVoid={detail.canAct && can(session, "mant:records:void")}
             correctHref={correct}
             queue={queue}
@@ -130,12 +137,12 @@ export default async function RecordDetailPage({ params, searchParams }: { param
         </Callout>
       )}
 
-      <RecordAlerts detail={detail} />
+      <RecordAlerts detail={detail} canConfirmMilestone={detail.canAct && can(session, "mant:schedules:manage")} />
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <EquipmentSection detail={detail} />
-          <RecordDataSection detail={detail} canConfirmMilestone={detail.canAct && can(session, "mant:schedules:manage")} />
+          <RecordDataSection detail={detail} />
           {detail.kind === "P" ? <PreventiveSection detail={detail} /> : <CorrectiveSections detail={detail} workOrder={workOrder} />}
         </div>
         <RecordAside detail={detail} photos={<PhotoGallery photos={photos} />} />

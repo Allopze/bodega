@@ -23,8 +23,11 @@ const ALERT_LINK = "inline-flex min-h-11 items-center font-medium underline unde
  * (la foto, las lecturas) o al registro que la explica. Todo es texto visible:
  * nada vive sólo en un `title`.
  */
-export function RecordAlerts({ detail }: { detail: RecordDetail }) {
-  const tags = recordAlertTags(detail)
+export function RecordAlerts({ detail, canConfirmMilestone = false }: { detail: RecordDetail; canConfirmMilestone?: boolean }) {
+  // «Confirmar hito» va en el mismo aviso que lo pide (antes estaba dos tarjetas más abajo, en «Hito»). La regla de
+  // quién puede es la de siempre: `mant:schedules:manage` y actuar sobre el registro, y el servidor la vuelve a pedir.
+  const confirmHere = canConfirmMilestone && detail.status === "vigente" && detail.milestone?.basis === "por_confirmar" && detail.milestoneCandidates.length > 0
+  const tags = recordAlertTags(detail, { canConfirmMilestone: confirmHere })
   if (tags.length === 0) return null
   return (
     <Callout
@@ -39,7 +42,14 @@ export function RecordAlerts({ detail }: { detail: RecordDetail }) {
           <li key={tag.key} className="py-2.5 first:pt-1 last:pb-0">
             <p className="font-semibold">{tag.title}</p>
             <p className="mt-0.5">{tag.message}</p>
-            <p className="mt-0.5">{tag.action}</p>
+            {tag.key === "milestone" && confirmHere ? (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <ConfirmMilestone recordId={detail.id} unit={detail.unit} candidates={detail.milestoneCandidates} folio={detail.folio} />
+                <span>{tag.action}</span>
+              </div>
+            ) : (
+              <p className="mt-0.5">{tag.action}</p>
+            )}
             {tag.anchor && <a href={tag.anchor.href} className={ALERT_LINK}>{tag.anchor.label}</a>}
             {tag.linkTo && (
               <Link href={`/mantencion/registros/${tag.linkTo.id}`} className={ALERT_LINK}>
@@ -72,7 +82,7 @@ export function EquipmentSection({ detail }: { detail: RecordDetail }) {
   )
 }
 
-export function RecordDataSection({ detail, canConfirmMilestone = false }: { detail: RecordDetail; canConfirmMilestone?: boolean }) {
+export function RecordDataSection({ detail }: { detail: RecordDetail }) {
   // Sin fila de hito (registro anterior a los hitos) vale la comparación de siempre; con ella, el hito lo dice mejor.
   const manual = !!detail.schedule && !detail.milestone && detail.schedule.intervalValue !== detail.schedule.suggestedIntervalValue
   const milestone = milestoneText(detail.milestone, detail.unit)
@@ -122,15 +132,8 @@ export function RecordDataSection({ detail, canConfirmMilestone = false }: { det
             <DetailItem
               layout="stacked"
               label="Hito"
-              value={(
-                <>
-                  {milestone}
-                  {/* Jefatura lo resuelve aquí mismo: elige el hito y deja su motivo (UI-PAN-6). */}
-                  {canConfirmMilestone && detail.status === "vigente" && detail.milestone?.basis === "por_confirmar" && detail.milestoneCandidates.length > 0 && (
-                    <span className="mt-2 block"><ConfirmMilestone recordId={detail.id} unit={detail.unit} candidates={detail.milestoneCandidates} folio={detail.folio} /></span>
-                  )}
-                </>
-              )}
+              // El dato queda aquí; «Confirmar hito» vive en el aviso que lo pide (`RecordAlerts`, UI-PAN-6).
+              value={milestone}
             />
           )}
         </dl>
