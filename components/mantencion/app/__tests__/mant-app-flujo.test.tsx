@@ -142,11 +142,19 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
     // Lo último cubierto fue el 30.000: toca el 40.000. Hecha a los 55.000, sigue siendo la de 40.000, atrasada 15.000 km.
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "55000" } })
-    expect(await screen.findByText(/Toca la de 40\.000 km · atrasada 15\.000 km/)).toBeTruthy()
+    // Una línea con lo que importa; el atraso y la anterior, tras «Ver detalle» (R3).
+    expect(await screen.findByText("Toca la de 40.000 km · 4 ítems")).toBeTruthy()
+    expect(screen.queryByText(/atrasada 15\.000 km/)).toBeNull()
+    const detail = screen.getByRole("button", { name: "Ver detalle" })
+    expect(detail.getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(detail)
+    expect(screen.getByRole("button", { name: "Ocultar detalle" }).getAttribute("aria-expanded")).toBe("true")
+    expect(screen.getByText("Va atrasada 15.000 km.")).toBeTruthy()
     expect(screen.getByText(/La anterior fue la de 10\.000 km, el 12-09-2026/)).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "Elegir otro intervalo" })).toBeNull()
+    expect(screen.queryByText(/hito|intervalo/i)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Elegir otra" })).toBeNull()
     expect(screen.queryByRole("button", { name: /Hacer la de .* en su lugar/ })).toBeNull()
-    expect(screen.queryByRole("group", { name: "Intervalo a usar" })).toBeNull()
+    expect(screen.queryByRole("group", { name: "Mantención a usar" })).toBeNull()
   })
 
   it("con permiso de jefatura la lectura ofrece el salto: cubre las dos y pide el motivo", async () => {
@@ -160,5 +168,78 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(screen.getByText(/decisión de jefatura/)).toBeTruthy()
     click("Ver pauta")
     expect(await screen.findByText(/mínimo 10 caracteres/)).toBeTruthy()
+  })
+
+  it("el salto de lectura se pregunta al teclear; respondido, un solo toque de «Continuar» avanza (R4)", async () => {
+    installServer({ online: true })
+    await openAndDefinePin()
+    click(/^Mantención correctiva/)
+    fireEvent.click(within(await screen.findByRole("group", { name: "Equipos" })).getByRole("button", { name: /KA-140/ }))
+    click("Continuar con KA-140")
+    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    // La última fue 39.900 km: 90.000 es un salto. La pregunta sale bajo el campo sin tocar el botón.
+    fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "90000" } })
+    expect(screen.getByText(/Son 50\.100 km más que la última vez\. ¿Está bien\?/)).toBeTruthy()
+
+    // La guarda sigue: sin responder, «Continuar» no avanza y la pregunta pasa a alerta.
+    click("Continuar")
+    expect(screen.getByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(screen.getByRole("alert").textContent).toMatch(/¿Está bien\?/)
+
+    // Responder no avanza solo: deja la lectura confirmada, y un toque de «Continuar» pasa al paso 3.
+    click("Sí, está bien")
+    expect(await screen.findByText("Lectura confirmada.")).toBeTruthy()
+    expect(screen.queryByText(/¿Está bien\?/)).toBeNull()
+    expect(screen.getByText(/Paso 2 de 5/)).toBeTruthy()
+    click("Continuar")
+    expect(await screen.findByText(/Paso 3 de 5/)).toBeTruthy()
+
+    // Cambiar la lectura confirmada la vuelve a preguntar.
+    click("Paso anterior")
+    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "95000" } })
+    expect(await screen.findByText(/Son 55\.100 km más que la última vez/)).toBeTruthy()
+  })
+
+  it("correctiva, paso 3: los aceites se ven al decir que sí y el Nº de OT en papel tras su enlace (R5)", async () => {
+    installServer({ online: true })
+    await openAndDefinePin()
+    click(/^Mantención correctiva/)
+    fireEvent.click(within(await screen.findByRole("group", { name: "Equipos" })).getByRole("button", { name: /KA-140/ }))
+    click("Continuar con KA-140")
+    fireEvent.change(await screen.findByLabelText("Odómetro actual"), { target: { value: "40100" } })
+    click("Continuar")
+    expect(await screen.findByText(/Paso 3 de 5/)).toBeTruthy()
+
+    // Plegado de entrada: ni las variedades de aceite ni el campo del papel.
+    expect(screen.queryByRole("group", { name: "Aceites cambiados" })).toBeNull()
+    expect(screen.queryByLabelText(/Nº de OT en papel/)).toBeNull()
+    const yes = screen.getByRole("button", { name: "Sí, se cambió" })
+    const no = screen.getByRole("button", { name: "No se cambió aceite" })
+    expect(yes.getAttribute("aria-pressed")).toBe("false")
+    expect(no.getAttribute("aria-pressed")).toBe("false")
+
+    // Sigue siendo obligatorio responder: sin respuesta, el aviso de siempre.
+    click("Continuar a fotos")
+    expect(await screen.findByText("Marca qué aceite se cambió, o «No se cambió aceite».")).toBeTruthy()
+
+    fireEvent.click(yes)
+    const oils = screen.getByRole("group", { name: "Aceites cambiados" })
+    fireEvent.click(within(oils).getByRole("button", { name: "Motor" }))
+    expect(within(oils).getByRole("button", { name: "Motor" }).getAttribute("aria-pressed")).toBe("true")
+    expect(yes.getAttribute("aria-pressed")).toBe("true")
+
+    // «No» quita los aceites y los pliega; «Sí» los vuelve a mostrar, ya sin marcar.
+    fireEvent.click(no)
+    expect(no.getAttribute("aria-pressed")).toBe("true")
+    expect(screen.queryByRole("group", { name: "Aceites cambiados" })).toBeNull()
+    fireEvent.click(yes)
+    expect(within(screen.getByRole("group", { name: "Aceites cambiados" })).getByRole("button", { name: "Motor" }).getAttribute("aria-pressed")).toBe("false")
+    expect(no.getAttribute("aria-pressed")).toBe("false")
+
+    // El Nº de OT en papel sigue pudiéndose escribir.
+    click("Agregar Nº de OT en papel")
+    fireEvent.change(screen.getByLabelText(/Nº de OT en papel/), { target: { value: "4521" } })
+    expect(screen.getByLabelText(/Nº de OT en papel/)).toHaveProperty("value", "4521")
   })
 })

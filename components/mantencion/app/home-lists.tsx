@@ -1,7 +1,7 @@
 "use client"
 
 import { dueText, plural } from "@/lib/mantencion/format"
-import { daysInWorkshopText, observedRecordCount, RECENT_STATE_LABEL, shortWhen, type RecentRow, type RejectedNote } from "@/lib/mantencion/client/home-model"
+import { daysInWorkshopText, RECENT_STATE_LABEL, shortWhen, type RecentRow, type RejectedNote } from "@/lib/mantencion/client/home-model"
 import { equipmentLabel, isWorkOrderEntry, workshopWorkOrderId, type FleetRow, type WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
 import type { AppHistoryRecord, CatalogObservation } from "@/lib/mantencion/contracts"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
@@ -153,15 +153,17 @@ export function RejectedNotesSection({ notes, onDismiss }: { notes: RejectedNote
   )
 }
 
-export function ObservationBanner({ observations, onOpen }: { observations: CatalogObservation[]; onOpen: () => void }) {
+/**
+ * Observaciones de la supervisión por responder: una línea, no una franja de aviso (crítica 2026-12-01, R2). Con OT abiertas va
+ * bajo ellas; sin OT, en el mismo lugar de antes. Abre la misma hoja para ver y responder.
+ */
+export function ObservationLine({ observations, onOpen }: { observations: CatalogObservation[]; onOpen: () => void }) {
   if (observations.length === 0) return null
-  const count = observedRecordCount(observations)
   return (
-    <Banner action={<button type="button" className="lnk" onClick={onOpen}>Ver y responder</button>}>
-      <strong>{plural(count, "registro observado", "registros observados")}</strong>
-      {/* El título ya dice cuántos registros; el cuerpo no repite la cifra. */}
-      <div>{observations.length === 1 ? "Tu supervisor dejó una observación. Respóndela para cerrarla." : "Tu supervisor dejó observaciones. Respóndelas para cerrarlas."}</div>
-    </Banner>
+    <button type="button" className="obsl" aria-haspopup="dialog" onClick={onOpen}>
+      <span className="obsl-t">{plural(observations.length, "observación por responder", "observaciones por responder")}</span>
+      <span className="obsl-v">Ver<IconChevronRight /></span>
+    </button>
   )
 }
 

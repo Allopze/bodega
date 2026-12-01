@@ -17,7 +17,7 @@ import { useAppActions, useAppData } from "./app-context"
 import { ConfirmDialog } from "./dialog"
 import { EquipmentHistorySheet } from "./equipment-history-sheet"
 import { HistorySearchSheet } from "./history-search-sheet"
-import { DraftBanners, DueSection, ObservationBanner, RecentSection, RejectedNotesSection, RejectedSection, WorkshopSection } from "./home-lists"
+import { DraftBanners, DueSection, ObservationLine, RecentSection, RejectedNotesSection, RejectedSection, WorkshopSection } from "./home-lists"
 import { IconChevronDown, IconChevronRight, IconChevronUp, IconWifi, IconWifiOff } from "./icons"
 import { ObservationSheet } from "./observation-sheet"
 import { OT_HOME_LIMIT, OtSection } from "./ot-lists"
@@ -134,7 +134,7 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
   }
 
   return (
-    <div className="scr">
+    <div className="scr home">
       <header className="home-h">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div className="brand"><b>CHOME</b><span className="cap" style={{ fontSize: 11 }}>Mantención</span></div>
@@ -170,7 +170,8 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
         ) : null}
         <RejectedSection items={rejected} onFix={onFix} onDiscard={setDiscardingRejected} />
         <RejectedNotesSection notes={notes} onDismiss={(note) => { void discardRejectedNote(note.id) }} />
-        <ObservationBanner observations={observations} onOpen={() => setObservationsOpen(true)} />
+        {/* Sin OT abiertas, las observaciones van aquí; con OT, en una línea bajo ellas: lo primero no es un reproche (R2). */}
+        {hasOpenOt ? null : <ObservationLine observations={observations} onOpen={() => setObservationsOpen(true)} />}
         <DraftBanners drafts={drafts} equipmentOf={equipmentOf} onResume={onResume} onDiscard={setDiscarding} />
         {!stored ? (
           <Banner>
@@ -181,13 +182,16 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
 
         {/* El trabajo del día primero: las OT abiertas asignadas, las más urgentes arriba y el resto tras «Ver todas». */}
         {hasOpenOt ? <OtSection views={otViews} onOpen={(view) => setOpenOt(view.ot.id)} limit={OT_HOME_LIMIT} /> : null}
+        {hasOpenOt ? <ObservationLine observations={observations} onOpen={() => setObservationsOpen(true)} /> : null}
 
-        {/* Lo que más usa el mecánico va antes de las listas: en un teléfono de 844 px de alto debe quedar sobre el pliegue. */}
-        <section className="sect" aria-labelledby="h-nuevo">
-          <div className="cap" id="h-nuevo">Nuevo registro</div>
-          <button type="button" className="bigbtn" onClick={() => start("P")}>Mantención preventiva<IconChevronRight /></button>
-          <button type="button" className="bigbtn alt" onClick={() => start("C")}>Mantención correctiva<IconChevronRight /></button>
-        </section>
+        {/* Sin OT, lo que más usa el mecánico va antes de las listas, sobre el pliegue. Con OT va en el pie fijo, abajo. */}
+        {hasOpenOt ? null : (
+          <section className="sect" aria-labelledby="h-nuevo">
+            <div className="cap" id="h-nuevo">Nuevo registro</div>
+            <button type="button" className="bigbtn" onClick={() => start("P")}>Mantención preventiva<IconChevronRight /></button>
+            <button type="button" className="bigbtn alt" onClick={() => start("C")}>Mantención correctiva<IconChevronRight /></button>
+          </section>
+        )}
 
         <section className="sect">
           <button type="button" className="btns wide" aria-haspopup="dialog" onClick={() => setSearchingHistory(true)}>Historial de un equipo</button>
@@ -218,6 +222,18 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
           </div>
         ) : null}
       </div>
+
+      {/* Con OT abiertas, «Nuevo registro» queda fijo al pie: se empieza un registro sin desplazarse (crítica 2026-12-01, R1). Va
+          al final del documento, como el pie del registro, para que el orden de lectura y de Tab siga al de la pantalla. */}
+      {hasOpenOt ? (
+        <section className="foot newfoot" aria-labelledby="h-nuevo">
+          <div className="cap newfoot-cap" id="h-nuevo">Nuevo registro</div>
+          <div className="newfoot-row">
+            <button type="button" className="newb" aria-label="Mantención preventiva" onClick={() => start("P")}>Preventiva</button>
+            <button type="button" className="newb alt" aria-label="Mantención correctiva" onClick={() => start("C")}>Correctiva</button>
+          </div>
+        </section>
+      ) : null}
 
       {accountOpen ? (
         <AccountSheet

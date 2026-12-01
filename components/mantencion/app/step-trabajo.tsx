@@ -1,6 +1,6 @@
 "use client"
 
-import type { Dispatch } from "react"
+import { useState, type Dispatch } from "react"
 import type { FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { FlowAction } from "@/lib/mantencion/client/flow"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
@@ -13,7 +13,11 @@ import { JobsField } from "./trabajo-jobs"
 import { DriversField, StaleChip } from "./trabajo-parts"
 import { CheckBox, FieldError } from "./ui"
 
-/** Paso 3 (correctiva): qué se hizo, quién, con qué, cuánto tardó y en qué quedó el equipo. Las fotos van en el paso siguiente. */
+/**
+ * Paso 3 (correctiva): qué se hizo, quién, con qué, cuánto tardó y en qué quedó el equipo. Las fotos van en el paso siguiente.
+ * Lo que no siempre aplica va plegado (crítica 2026-12-01, R5): los aceites tras «¿Se cambió aceite?» y el Nº de OT en papel
+ * tras un enlace. Conductores y taller siguen a la vista porque son obligatorios.
+ */
 export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispatch: Dispatch<FlowAction>; row: FleetRow }) {
   const { stored, account, queue } = useAppData()
   const catalog = stored?.catalog
@@ -29,6 +33,11 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
   const linked = draft.workOrderId ? (findWorkOrder(catalog, draft.workOrderId)?.folio ?? "Orden de trabajo") : null
   // Lo reservado para la OT y sin usar (ADR mantención 0001): sólo con una OT; sin ella no hay de dónde sacar repuestos de bodega.
   const available = draft.workOrderId ? availablePartsFor(catalog, queue, account.userId, draft.workOrderId) : []
+  // Lo opcional se pliega (R5) pero nunca esconde lo ya ingresado: un borrador con aceites o con Nº de OT en papel lo muestra abierto.
+  const [oilOpen, setOilOpen] = useState(false)
+  const [paperOpen, setPaperOpen] = useState(false)
+  const oilShown = oilOpen || draft.oilIds.length > 0
+  const paperShown = paperOpen || draft.workOrder.trim() !== ""
 
   /** El nombre del recién elegido, para poder decir «Quita “X”» si deja de estar disponible. */
   const named = (list: ReadonlyArray<{ id: string; name: string }>, id: string): Pick<Partial<FlowDraft>, "idNames"> => {
@@ -72,17 +81,26 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
         <FieldError message={errors.executor} />
       </div>
 
+      {/* Aceite tras una pregunta (crítica 2026-12-01, R5): las variedades se muestran sólo si se cambió. La respuesta sigue
+          siendo obligatoria, como antes: o los aceites, o «No se cambió aceite». */}
       <div>
-        <div className="lbl">Cambio de aceite <small>· puedes marcar varios</small></div>
-        <div className="chips" role="group" aria-label="Aceites cambiados">
-          {goneOils.map((id) => <StaleChip key={id} name={draft.idNames?.[id] ?? null} noun="un aceite" onRemove={() => dispatch({ type: "toggleId", field: "oilIds", id })} />)}
-          {(catalog?.oils ?? []).map((oil) => {
-            const on = draft.oilIds.includes(oil.id)
-            return <button key={oil.id} type="button" className="chip" aria-pressed={on} onClick={() => dispatch({ type: "toggleId", field: "oilIds", id: oil.id, name: oil.name })}><CheckBox on={on} />{oil.name}</button>
-          })}
+        <div className="lbl" id="aceite-lbl">¿Se cambió aceite?</div>
+        <div className="seg" role="group" aria-labelledby="aceite-lbl" style={{ gridTemplateColumns: "1fr 1fr" }}>
+          <button type="button" aria-pressed={oilShown && !draft.noOilChange} onClick={() => { if (draft.noOilChange) dispatch({ type: "noOilChange" }); setOilOpen(true) }}>Sí, se cambió</button>
+          <button type="button" aria-pressed={draft.noOilChange} onClick={() => { if (!draft.noOilChange) dispatch({ type: "noOilChange" }); setOilOpen(false) }}>No se cambió aceite</button>
         </div>
-        <div className="orl"><span>o</span></div>
-        <button type="button" className="chip" aria-pressed={draft.noOilChange} onClick={() => dispatch({ type: "noOilChange" })}>No se cambió aceite</button>
+        {oilShown && !draft.noOilChange ? (
+          <>
+            <div className="lbl lbl-sm" style={{ marginTop: 12 }}>Cuáles <small>· puedes marcar varios</small></div>
+            <div className="chips" role="group" aria-label="Aceites cambiados">
+              {goneOils.map((id) => <StaleChip key={id} name={draft.idNames?.[id] ?? null} noun="un aceite" onRemove={() => dispatch({ type: "toggleId", field: "oilIds", id })} />)}
+              {(catalog?.oils ?? []).map((oil) => {
+                const on = draft.oilIds.includes(oil.id)
+                return <button key={oil.id} type="button" className="chip" aria-pressed={on} onClick={() => dispatch({ type: "toggleId", field: "oilIds", id: oil.id, name: oil.name })}><CheckBox on={on} />{oil.name}</button>
+              })}
+            </div>
+          </>
+        ) : null}
         <FieldError message={errors.oil} />
       </div>
 
@@ -99,11 +117,15 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
           <div role="group" aria-labelledby="ot-chip-lbl"><span className="dtag p mono nw" style={{ fontSize: 14 }}>{linked}</span></div>
           <p className="hint">Este trabajo queda enlazado a la OT. El ingreso y la salida de taller se registran en la OT.</p>
         </div>
-      ) : (
+      ) : paperShown ? (
         <div>
           <label className="lbl" htmlFor="orden">Nº de OT en papel <small>· si tiene</small></label>
           <input id="orden" className="inp" value={draft.workOrder} maxLength={60} autoComplete="off" onChange={(event) => dispatch({ type: "patch", patch: { workOrder: event.target.value } })} />
         </div>
+      ) : (
+        // Opcional y poco usado: plegado tras un enlace; con un número ya escrito (borrador) se ve abierto.
+        <button type="button" className="lnk" aria-expanded={false}
+          onClick={() => { setPaperOpen(true); requestAnimationFrame(() => document.getElementById("orden")?.focus()) }}>Agregar Nº de OT en papel</button>
       )}
 
       <DriversField draft={draft} dispatch={dispatch} drivers={catalog?.drivers ?? []} ready={ready} />
