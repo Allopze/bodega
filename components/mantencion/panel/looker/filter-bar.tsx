@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { FilterToolbar } from "@/components/ui/filter-toolbar"
 import { PeriodControl } from "@/components/ui/period-control"
 import { SegmentedControl } from "@/components/ui/segmented-control"
-import { DEFAULT_RANGE_LABEL, defaultIndicatorRange } from "@/lib/indicators/period"
+import { earlyMonthAwareRange } from "@/lib/indicators/period"
 import { UNIT_OPTIONS } from "@/lib/mantencion/format"
 import { frequencyLabel } from "@/lib/services/mantencion/looker/filters"
 import { clearFiltersHref, removeChipHref, unitHref } from "@/lib/services/mantencion/looker/filter-hrefs"
@@ -169,7 +169,8 @@ export function LookerFilterBar({
             mode="range"
             from={filters.requestedFrom}
             to={filters.requestedTo}
-            defaultRange={{ ...defaultIndicatorRange(), label: DEFAULT_RANGE_LABEL }}
+            // El por defecto del Panel (los últimos 30 días los primeros 6 días del mes): «Volver a …» lleva a lo que abre sin parámetros.
+            defaultRange={earlyMonthAwareRange()}
           />
         )}
         {children}
@@ -224,6 +225,38 @@ export function ClearFiltersAction({ href }: { href: string }) {
     <Button asChild variant="secondary" size="sm">
       <Link href={href} scroll={false}>Borrar filtros</Link>
     </Button>
+  )
+}
+
+/** Un rango más amplio para un vacío por período (`widerPeriodAction`): «Ver últimos 30 días» o «Ver últimos 90 días». */
+export interface WiderPeriod {
+  label: string
+  href: string
+}
+
+/**
+ * «Ver últimos 30 días» como acción de un estado vacío *por período* del Panel (crítica 2026-12-01, R2): la salida a
+ * la vista en vez de «Prueba con otro período» sin botón. Conserva faena y equipo (lo arma `widerPeriodAction`).
+ */
+export function WiderPeriodAction({ wider }: { wider: WiderPeriod }) {
+  return (
+    <Button asChild variant="secondary" size="sm">
+      <Link href={wider.href} scroll={false}>{wider.label}</Link>
+    </Button>
+  )
+}
+
+/**
+ * Las salidas de un vacío por período, juntas: el rango más amplio primero y «Borrar filtros» al lado. `null` si no
+ * hay ninguna (el período ya es largo y no hay filtros que borrar).
+ */
+export function PeriodEmptyActions({ wider, clearHref }: { wider?: WiderPeriod | null; clearHref?: string }) {
+  if (!wider && !clearHref) return null
+  return (
+    <div className="flex flex-wrap gap-2">
+      {wider && <WiderPeriodAction wider={wider} />}
+      {clearHref && <ClearFiltersAction href={clearHref} />}
+    </div>
   )
 }
 

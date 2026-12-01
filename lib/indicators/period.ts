@@ -94,6 +94,27 @@ export function defaultIndicatorRange(today: string = todayInChile()): DateRange
   return { from, to: `${from.slice(0, 8)}${pad(lastDayOfMonth(from))}` }
 }
 
+/** Días del mes en curso (hoy incluido) desde los que «este mes» ya tiene qué mostrar. */
+export const EARLY_MONTH_MIN_DAYS = 7
+/** Largo de la ventana que reemplaza al mes en sus primeros días: el atajo «Últimos 30 días» de `PeriodControl`. */
+export const EARLY_MONTH_TRAILING_DAYS = 30
+
+/**
+ * Período por defecto de un tablero que no debe abrir vacío el primero de cada mes (el Panel de mantención, crítica
+ * 2026-12-01): este mes desde el día 7; antes, los últimos 30 días con hoy incluido (la definición de
+ * `trailingDaysRange`, la del atajo del control, que así sale marcado). `label` es cómo se nombra en una frase
+ * («Volver a …», «se muestran …»). `defaultIndicatorRange` no cambia: el resto de la plataforma abre en el mes.
+ */
+export function earlyMonthAwareRange(today: string = todayInChile()): DateRange & { label: string; trailing: boolean } {
+  if (Number(today.slice(8, 10)) >= EARLY_MONTH_MIN_DAYS) return { ...defaultIndicatorRange(today), label: DEFAULT_RANGE_LABEL, trailing: false }
+  return {
+    from: addDaysToPlainDate(today, -(EARLY_MONTH_TRAILING_DAYS - 1)),
+    to: today,
+    label: `los últimos ${EARLY_MONTH_TRAILING_DAYS} días`,
+    trailing: true,
+  }
+}
+
 export function indicatorGranularity(from: string, to: string): IndicatorGranularity {
   return rangeLengthDays(from, to) <= DAY_GRANULARITY_MAX_DAYS ? "day" : "month"
 }

@@ -34,9 +34,9 @@ function panel(page: Partial<CorrectivePage> = {}, over: Partial<Parameters<type
     <CorrectivePanel
       stats={stats}
       controlled={12}
-      series={[{ vehicleId: "v-1", label: "SJFC-66", code: "KA-143", plate: "SJFC-66", records: 2, hours: 6 }]}
-      drivers={[{ key: "juan perez", label: "JUAN PEREZ", records: 2, hours: 6 }]}
-      monthly={[{ key: "2026-10", label: "oct 2026", count: 5, partial: false }]}
+      series={[{ vehicleId: "v-1", label: "SJFC-66", code: "KA-143", plate: "SJFC-66", records: 2, hours: 6 }, { vehicleId: "v-2", label: "KCH-12", code: "KA-12", plate: "KCH-12", records: 1, hours: 2 }]}
+      drivers={[{ key: "juan perez", label: "JUAN PEREZ", records: 2, hours: 6 }, { key: "ana soto", label: "ANA SOTO", records: 1, hours: 2 }]}
+      monthly={[{ key: "2026-09", label: "sept 2026", count: 2, partial: false }, { key: "2026-10", label: "oct 2026", count: 5, partial: false }]}
       page={{ rows: [work()], total: 1, page: 1, pageSize: 25, ...page }}
       unit="km"
       period={{ from: "2026-10-01", to: "2026-10-31" }}
@@ -78,7 +78,7 @@ describe("CorrectivePanel", () => {
     expect(screen.getByText(/Clic en un equipo, un conductor o un mes filtra el resto de la pestaña\./)).toBeTruthy()
     expect(screen.queryByRole("table", { name: "Conductores del período" })).toBeNull()
     expect(screen.getByText("Trabajos correctivos")).toBeTruthy()
-    expect(screen.getByTestId("combo").textContent).toBe("1")
+    expect(screen.getByTestId("combo").textContent).toBe("2")
     expect(screen.getByTestId("months")).toBeTruthy()
     // Las barras de conductores son botones reales con la cifra de horas y los registros.
     expect(screen.getByRole("group", { name: "Horas trabajadas por conductor" })).toBeTruthy()
@@ -97,6 +97,37 @@ describe("CorrectivePanel", () => {
     expect(screen.getByText("Sin trabajos correctivos en el período.")).toBeTruthy()
     expect(screen.getByText("Sin conductores registrados en el período.")).toBeTruthy()
     expect(screen.getByText("Sin trabajos correctivos con estos filtros")).toBeTruthy()
+  })
+
+  // R3 (crítica 2026-12-01): un gráfico con un solo dato no dibuja un eje con una barra aislada; dice la cifra.
+  it("con un solo equipo, un solo conductor y un solo mes, cada gráfico dice su cifra en una línea", () => {
+    panel({}, {
+      series: [{ vehicleId: "v-1", label: "KA-140", code: "KA-140", plate: "SGCP-84", records: 1, hours: 1 }],
+      drivers: [{ key: "aedo", label: "AEDO POLANCO JOSE A.", records: 1, hours: 1 }],
+      monthly: [{ key: "2026-12", label: "dic 2026", count: 1, partial: true }],
+    })
+    expect(screen.queryByTestId("combo")).toBeNull()
+    expect(screen.queryByTestId("months")).toBeNull()
+    expect(screen.queryByRole("group", { name: "Horas trabajadas por conductor" })).toBeNull()
+    expect(screen.getByText("trabajadas en KA-140 · 1 registro")).toBeTruthy()
+    expect(screen.getByText("trabajadas por AEDO POLANCO JOSE A. · 1 registro")).toBeTruthy()
+    expect(screen.getByText("trabajo correctivo en dic 2026, mes en curso")).toBeTruthy()
+  })
+
+  // R2 (crítica 2026-12-01): un vacío por período trae su salida real, además de «Borrar filtros».
+  it("los vacíos por período ofrecen un rango más amplio que conserva los filtros", () => {
+    panel({ rows: [], total: 0 }, {
+      series: [],
+      drivers: [],
+      monthly: [{ key: "2026-12", label: "dic 2026", count: 0, partial: true }],
+      widerPeriod: { label: "Ver últimos 30 días", href: "/mantencion/panel?pestana=correctivo&desde=2026-11-02&hasta=2026-12-01&faena=f1" },
+      clearHref: "/mantencion/panel?pestana=correctivo",
+    })
+    const wider = screen.getAllByRole("link", { name: "Ver últimos 30 días" })
+    // Equipos, conductores, meses y la tabla de trabajos.
+    expect(wider).toHaveLength(4)
+    expect(wider[0]!.getAttribute("href")).toContain("faena=f1")
+    expect(screen.getAllByRole("link", { name: "Borrar filtros" })).toHaveLength(4)
   })
 
   it("el mes elegido llega al gráfico para atenuar los demás", () => {

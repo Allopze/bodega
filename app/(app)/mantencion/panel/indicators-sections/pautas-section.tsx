@@ -139,9 +139,11 @@ export function PautasSection({
               value: formatDays(outOfService.total),
               hint: trendHint(daysTrend),
               secondary: outOfService.total === 0 ? "Ningún equipo estuvo detenido en el período" : "Días-equipo en mantención o fuera de servicio",
-              href: equiposHref({ taller: "1" }),
+              // Sin enlace (crítica 2026-12-01, R5): antes abría Equipos «en taller hoy», otra magnitud. Ninguna lista
+              // muestra los días-equipo del período (salen del estado operacional, no de los trabajos); el gráfico de al
+              // lado los reparte por mes.
             }
-          : { key: "dias-fuera-servicio", label: "Días fuera de servicio", value: "Sin dato", valueKind: "text", secondary: "No se pudo calcular", href: equiposHref({ taller: "1" }) },
+          : { key: "dias-fuera-servicio", label: "Días fuera de servicio", value: "Sin dato", valueKind: "text", secondary: "No se pudo calcular" },
       ] satisfies SummaryStat[]}
     />
   )

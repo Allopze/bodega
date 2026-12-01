@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { legacyTabRedirect, monthLabel, multiValue, parseLookerFilters, parseLookerTab, parseLookerUnit, pickFilterParams, queryFilters } from "./filters"
+import { legacyTabRedirect, monthLabel, multiValue, parseLookerFilters, parseLookerTab, parseLookerUnit, pickFilterParams, queryFilters, resolvePanelPeriod } from "./filters"
 import {
   activeDateShortcut, buildCrossFilterHref, checkAction, clearFiltersHref, closeSheetHref, crossFilterActive, dateFieldHref,
   dateShortcutHref, equipmentAction, planningStateHref, removeChipHref, sheetHref, tabHref, unitHref, workAction,
@@ -447,3 +447,24 @@ describe("Faenas inactivas con historial en el filtro (UI-PAN-20)", () => {
   })
 })
 
+
+// Crítica 2026-12-01 (R1): el día 1 del mes el Panel abría vacío. Sin período en la URL abre en los últimos 30 días.
+describe("resolvePanelPeriod · el Panel no abre vacío los primeros días del mes", () => {
+  it("sin `desde` ni `hasta`, el día 1 mide los últimos 30 días y lo marca como el por defecto", () => {
+    const period = resolvePanelPeriod({}, "2026-12-01")
+    expect(period).toMatchObject({ from: "2026-11-02", to: "2026-12-01", requested: { from: "2026-11-02", to: "2026-12-01" }, isDefault: true, invalid: false })
+    expect(parseLookerFilters({}, "2026-12-01")).toMatchObject({ from: "2026-11-02", requestedFrom: "2026-11-02", requestedTo: "2026-12-01" })
+  })
+
+  it("desde el día 7, este mes, como antes", () => {
+    expect(resolvePanelPeriod({}, "2026-12-07")).toMatchObject({ from: "2026-12-01", to: "2026-12-07", requested: { from: "2026-12-01", to: "2026-12-31" }, isDefault: true })
+  })
+
+  it("un `desde`/`hasta` explícito se respeta, aunque sea el mes en curso el día 1", () => {
+    expect(resolvePanelPeriod({ desde: "2026-12-01", hasta: "2026-12-31" }, "2026-12-01")).toMatchObject({ from: "2026-12-01", to: "2026-12-01", isDefault: false, invalid: false })
+  })
+
+  it("un rango inválido cae al por defecto del Panel y lo dice", () => {
+    expect(resolvePanelPeriod({ desde: "2026-12-10", hasta: "2026-12-01" }, "2026-12-01")).toMatchObject({ from: "2026-11-02", to: "2026-12-01", invalid: true })
+  })
+})

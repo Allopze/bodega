@@ -1,4 +1,4 @@
-import { addDaysToPlainDate } from "@/lib/utils"
+import { addDaysToPlainDate, trailingDaysRange } from "@/lib/utils"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { multiValue, type Raw } from "./filters"
 import type { FilterChip, LookerTab, PlanningState } from "./types"
@@ -214,4 +214,35 @@ export function closeSheetHref(pathname: string, current: URLSearchParams): stri
   params.delete("ficha")
   params.delete("pauta")
   return hrefOf(pathname, params)
+}
+
+/* ── Estado vacío por período: ver un rango más amplio ───────────────────── */
+
+/** Ventanas que ofrece un vacío por período, de la más corta a la más larga: los atajos de 30 y 90 días del control. */
+export const WIDER_PERIOD_DAYS = [30, 90] as const
+
+/**
+ * La acción de un estado vacío *por período* del Panel (crítica 2026-12-01, R2): «Ver últimos 30 días» si el período
+ * vigente no los cubre; si ya los cubre, «Ver últimos 90 días»; si cubre ambos, `null` (otro rango no va a llenar la
+ * celda: queda «Borrar filtros»). Conserva la pestaña, la unidad, la faena, el equipo y los demás filtros; suelta la
+ * página y el mes elegido con un clic (`x_mes`), que podría quedar fuera del rango nuevo. Las ventanas son las de
+ * `trailingDaysRange`, la definición de los atajos del control: al llegar, el control marca el atajo.
+ */
+export function widerPeriodAction(
+  pathname: string,
+  current: URLSearchParams,
+  requested: { from: string; to: string },
+  today: string,
+): { label: string; href: string } | null {
+  for (const days of WIDER_PERIOD_DAYS) {
+    const window = trailingDaysRange(days, today)
+    if (requested.from <= window.from && requested.to >= window.to) continue
+    const params = copy(current)
+    params.set("desde", window.from)
+    params.set("hasta", window.to)
+    params.delete("page")
+    params.delete("x_mes")
+    return { label: `Ver últimos ${days} días`, href: hrefOf(pathname, params) }
+  }
+  return null
 }

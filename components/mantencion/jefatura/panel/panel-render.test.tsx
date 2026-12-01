@@ -18,7 +18,7 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
     expect(within(today).getAllByRole("link")).toHaveLength(4)
     expect(hrefOf(/Órdenes por asignar/)).toBe("/mantencion/ot?estado=solicitada&faena=ws-1")
     expect(hrefOf(/Equipos en taller/)).toBe("/mantencion/equipos?taller=1&faena=ws-1")
-    expect(hrefOf(/Registros por revisar/)).toBe("/mantencion/registros?revision=pendiente&estado=vigente&faena=ws-1")
+    expect(hrefOf(/Registros por revisar/)).toBe("/mantencion/registros?revision=pendiente&faena=ws-1")
     expect(hrefOf(/Vencen en 7 días/)).toBe(dueHref)
   })
 
@@ -87,52 +87,57 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
     expect(screen.queryByRole("link", { name: /Registros por revisar/ })).toBeNull()
     expect(screen.getByRole("region", { name: "Pendientes de hoy" }).textContent).toContain("Registros por revisar")
     rerender(<PanelToday {...base} pendingReview={5} canReview />)
-    expect(hrefOf(/Registros por revisar/)).toBe("/mantencion/registros?revision=pendiente&estado=vigente")
+    expect(hrefOf(/Registros por revisar/)).toBe("/mantencion/registros?revision=pendiente")
   })
 
   // P1 (crítica 2026-12-01): el menú decía 68 y la franja 71. Para quien revisa, la cifra es la del menú.
   describe("«Registros por revisar» con la definición del menú", () => {
     const queue = (reviewable: number | null, ownPending: number) => ({ reviewable, ownPending, orders: { assign: 0, receive: 0, conform: 0, start: 0, work: 0 } })
 
-    it("la cifra es la que puede resolver y el secundario dice cuántos revisa otra persona; enlaza a la cola filtrada", () => {
-      render(<PanelToday {...base} pendingReview={71} queue={queue(68, 1)} canOpenQueue worksiteId="ws-1" />)
+    // R4 (crítica 2026-12-01): la cifra abre la cola «Por revisar» de Registros, que lista los 71 y explica los 3 ajenos.
+    it("la cifra es la que puede resolver, el secundario dice de cuántos sale y enlaza a la cola de Registros con la faena", () => {
+      render(<PanelToday {...base} pendingReview={71} queue={queue(68, 1)} worksiteId="ws-1" />)
       const link = screen.getByRole("link", { name: /Registros por revisar/ })
       expect(link.textContent).toContain("68")
-      expect(link.textContent).toContain("Y 3 más que revisa otra persona (1 tuyo)")
-      expect(link.getAttribute("href")).toBe("/pendientes?module=mantencion&estado=por_revisar&faena=ws-1")
+      expect(link.textContent).toContain("De 71 pendientes; 3 los revisa otra persona")
+      expect(link.textContent).not.toContain("tuyo")
+      expect(link.getAttribute("href")).toBe("/mantencion/registros?revision=pendiente&faena=ws-1")
     })
 
     it("si todo lo pendiente le toca, la pestaña «Por revisar» de Registros ya es el mismo conjunto", () => {
-      render(<PanelToday {...base} pendingReview={5} queue={queue(5, 0)} canOpenQueue />)
+      render(<PanelToday {...base} pendingReview={5} queue={queue(5, 0)} />)
       const link = screen.getByRole("link", { name: /Registros por revisar/ })
-      expect(link.getAttribute("href")).toBe("/mantencion/registros?revision=pendiente&estado=vigente")
+      expect(link.getAttribute("href")).toBe("/mantencion/registros?revision=pendiente")
       expect(link.textContent).not.toContain("otra persona")
     })
 
-    it("sin Mis pendientes, va a Registros y el secundario explica la diferencia", () => {
+    it("con pendientes ajenos también va a Registros y el secundario explica la diferencia", () => {
       render(<PanelToday {...base} pendingReview={5} queue={queue(3, 2)} />)
-      expect(hrefOf(/Registros por revisar/)).toBe("/mantencion/registros?revision=pendiente&estado=vigente")
+      expect(hrefOf(/Registros por revisar/)).toBe("/mantencion/registros?revision=pendiente")
+      expect(screen.getByRole("link", { name: /Registros por revisar/ }).textContent).toContain("De 5 pendientes; 2 los revisa otra persona")
     })
 
     it("si no le toca ninguno, dice «Ninguno», sin alerta ni enlace, y quién los revisa", () => {
-      render(<PanelToday {...base} pendingReview={2} queue={queue(null, 2)} canOpenQueue />)
+      render(<PanelToday {...base} pendingReview={2} queue={queue(null, 2)} />)
       const today = screen.getByRole("region", { name: "Pendientes de hoy" })
       expect(within(today).queryByRole("link", { name: /Registros por revisar/ })).toBeNull()
       expect(today.textContent).toContain("Ninguno")
-      expect(today.textContent).toContain("2 los revisa otra persona (2 tuyos)")
+      expect(today.textContent).toContain("Los 2 pendientes los revisa otra persona")
     })
 
     it("si la cola no se pudo leer, queda la cifra de Registros con su enlace y lo dice", () => {
       render(<PanelToday {...base} pendingReview={5} queue={null} />)
       const link = screen.getByRole("link", { name: /Registros por revisar/ })
       expect(link.textContent).toContain("Incluye los que revisa otra persona")
-      expect(link.getAttribute("href")).toBe("/mantencion/registros?revision=pendiente&estado=vigente")
+      expect(link.getAttribute("href")).toBe("/mantencion/registros?revision=pendiente")
     })
 
     it("textos del secundario", () => {
-      expect(reviewElsewhereText(71, 68, 1)).toBe("Y 3 más que revisa otra persona (1 tuyo)")
-      expect(reviewElsewhereText(10, 8, 0)).toBe("Y 2 más que revisa otra persona")
-      expect(reviewElsewhereText(1, 0, 1)).toBe("1 lo revisa otra persona (1 tuyo)")
+      // Se entiende sola, en una línea: de cuántos sale la cifra y cuántos no le tocan (R4).
+      expect(reviewElsewhereText(71, 68, 1)).toBe("De 71 pendientes; 3 los revisa otra persona")
+      expect(reviewElsewhereText(10, 8, 0)).toBe("De 10 pendientes; 2 los revisa otra persona")
+      expect(reviewElsewhereText(1, 0, 1)).toBe("El pendiente lo revisa otra persona")
+      expect(reviewElsewhereText(3, 0, 1)).toBe("Los 3 pendientes los revisa otra persona")
       expect(reviewElsewhereText(4, 4, 0)).toBeUndefined()
       expect(reviewElsewhereText(null, 4, 0)).toBeUndefined()
     })

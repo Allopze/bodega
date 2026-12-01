@@ -1,6 +1,6 @@
 import { BarRankingChart } from "@/components/charts/bar-ranking-chart"
 import { ChartDataTable } from "@/components/charts/chart-data-table"
-import { ChartFrame } from "@/components/charts/chart-frame"
+import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "@/components/charts/chart-frame"
 import { DenseChart } from "@/components/charts/dense-chart"
 import { HoursRecordsComboChartLazy } from "@/components/charts/hours-records-combo-chart-lazy"
 import { MonthlyWorkChartLazy } from "@/components/charts/monthly-work-chart-lazy"
@@ -12,7 +12,7 @@ import { plural } from "@/lib/mantencion/format"
 import { conductorAction, equipmentAction, type CrossFilterAction } from "@/lib/services/mantencion/looker/filter-hrefs"
 import type { CorrectivePage, CorrectiveStats, DriverRow, EquipmentSeriesRow, MonthlyCount } from "@/lib/services/mantencion/looker/types"
 import { formatDate, formatQty } from "@/lib/utils"
-import { BlockFailed, ClearFiltersAction } from "./filter-bar"
+import { BlockFailed, PeriodEmptyActions, type WiderPeriod } from "./filter-bar"
 import { CorrectiveWorkTable } from "./corrective-table"
 
 /**
@@ -81,6 +81,7 @@ export function CorrectivePanel({
   selected,
   actionHref,
   clearHref,
+  widerPeriod,
   retryHref,
 }: {
   /** Cada bloque es `null` si no cargó: su celda dice cuál y «Intentar de nuevo» (UI-PAN-22). */
@@ -99,11 +100,19 @@ export function CorrectivePanel({
   actionHref: (action: CrossFilterAction) => string
   /** Quitar los filtros de la barra: el CTA de los estados vacíos (UI-PAN-31). */
   clearHref?: string
+  /** Un rango más amplio para los vacíos por período («Ver últimos 30 días»); `null` si el período ya es largo. */
+  widerPeriod?: WiderPeriod | null
   /** A dónde vuelve «Intentar de nuevo» de un bloque que no cargó (UI-PAN-22). */
   retryHref?: string
 }) {
   const hasMonthly = monthly?.some((month) => month.count > 0) ?? false
-  const clearAction = clearHref ? <ClearFiltersAction href={clearHref} /> : undefined
+  // Un vacío por período ofrece el rango más amplio y, si hay filtros, borrarlos (crítica 2026-12-01, R2).
+  const clearAction = <PeriodEmptyActions wider={widerPeriod} clearHref={clearHref} />
+  // Un gráfico con un solo dato no dibuja un eje con una barra aislada: dice la cifra en una línea (R3).
+  const singleEquipment = series?.length === 1 ? series[0]! : null
+  const singleDriver = drivers?.length === 1 ? drivers[0]! : null
+  const singleMonth = monthly?.length === 1 && hasMonthly ? monthly[0]! : null
+  const hoursText = (hours: number) => `${formatQty(hours, undefined, { maximumFractionDigits: 1 })} h`
   const cutover = formsCutoverNote(period)
   const seriesRows = (series ?? []).map((row) => [row.label, formatQty(row.hours, undefined, { maximumFractionDigits: 1 }), String(row.records)])
   const monthlyRows = (monthly ?? []).map((month) => [month.label, String(month.count)])
@@ -123,8 +132,21 @@ export function CorrectivePanel({
           <>
             {/* El combinado va a fila completa; conductor y meses, de a dos por fila (en 2xl, que tiene 3 columnas, los meses toman dos para no dejar hueco). */}
             <ChartSlot span="full">
-              <ChartFrame title="Horas y registros por equipo" description="Barras: horas trabajadas. Línea: número de registros. Los 8 equipos con más horas. Clic en un equipo, un conductor o un mes filtra el resto de la pestaña.">
-                {!series ? <BlockFailed what="las horas por equipo" retryHref={retryHref} /> : series.length === 0 ? (
+              <ChartFrame
+                title="Horas y registros por equipo"
+                description={singleEquipment
+                  ? "Un solo equipo tiene trabajos en el período: no hay con qué compararlo."
+                  : "Barras: horas trabajadas. Línea: número de registros. Los 8 equipos con más horas. Clic en un equipo, un conductor o un mes filtra el resto de la pestaña."}
+                headline={singleEquipment ? (
+                  <>
+                    <ChartHeadlineValue>{hoursText(singleEquipment.hours)}</ChartHeadlineValue>
+                    <ChartHeadlineCaption>trabajadas en {singleEquipment.label} · {plural(singleEquipment.records, "registro", "registros")}</ChartHeadlineCaption>
+                  </>
+                ) : undefined}
+              >
+                {!series ? <BlockFailed what="las horas por equipo" retryHref={retryHref} /> : singleEquipment ? (
+                  <ChartDataTable caption="Horas y registros por equipo" headers={["Equipo", "Horas", "Registros"]} rows={seriesRows} />
+                ) : series.length === 0 ? (
                   <div className="flex flex-col items-start gap-2">
                     <p className="text-sm text-[var(--color-text-muted)]">Sin trabajos con equipo en el período.</p>
                     {clearAction}
@@ -158,8 +180,19 @@ export function CorrectivePanel({
               </ChartFrame>
             </ChartSlot>
             <ChartSlot span="one">
-              <ChartFrame title="Horas trabajadas por conductor" description="Las 10 personas con más horas, repartidas entre los conductores de cada trabajo. Los nombres del histórico son texto libre.">
-                {!drivers ? <BlockFailed what="las horas por conductor" retryHref={retryHref} /> : drivers.length === 0 ? (
+              <ChartFrame
+                title="Horas trabajadas por conductor"
+                description={singleDriver
+                  ? "Un solo conductor en los trabajos del período. Los nombres del histórico son texto libre."
+                  : "Las 10 personas con más horas, repartidas entre los conductores de cada trabajo. Los nombres del histórico son texto libre."}
+                headline={singleDriver ? (
+                  <>
+                    <ChartHeadlineValue>{hoursText(singleDriver.hours)}</ChartHeadlineValue>
+                    <ChartHeadlineCaption>trabajadas por {singleDriver.label} · {plural(singleDriver.records, "registro", "registros")}</ChartHeadlineCaption>
+                  </>
+                ) : undefined}
+              >
+                {!drivers ? <BlockFailed what="las horas por conductor" retryHref={retryHref} /> : singleDriver ? null : drivers.length === 0 ? (
                   <div className="flex flex-col items-start gap-2">
                     <p className="text-sm text-[var(--color-text-muted)]">Sin conductores registrados en el período.</p>
                     {clearAction}
@@ -184,8 +217,21 @@ export function CorrectivePanel({
               </ChartFrame>
             </ChartSlot>
             <ChartSlot span="one" className="2xl:col-span-2">
-              <ChartFrame title="Trabajos correctivos por mes" description="Trabajos con ingreso a taller en cada mes del período; el mes en curso está incompleto.">
-                {!monthly ? <BlockFailed what="los trabajos por mes" retryHref={retryHref} /> : hasMonthly ? (
+              <ChartFrame
+                title="Trabajos correctivos por mes"
+                description={singleMonth
+                  ? "Trabajos con ingreso a taller; el período cabe en un mes."
+                  : "Trabajos con ingreso a taller en cada mes del período; el mes en curso está incompleto."}
+                headline={singleMonth ? (
+                  <>
+                    <ChartHeadlineValue>{formatQty(singleMonth.count)}</ChartHeadlineValue>
+                    <ChartHeadlineCaption>{singleMonth.count === 1 ? "trabajo correctivo" : "trabajos correctivos"} en {singleMonth.label}{singleMonth.partial ? ", mes en curso" : ""}</ChartHeadlineCaption>
+                  </>
+                ) : undefined}
+              >
+                {!monthly ? <BlockFailed what="los trabajos por mes" retryHref={retryHref} /> : singleMonth ? (
+                  <ChartDataTable caption="Trabajos correctivos por mes" headers={["Mes", "Trabajos"]} rows={monthlyRows} />
+                ) : hasMonthly ? (
                   <>
                     <MonthlyWorkChartLazy
                       data={monthly.map((month) => ({ key: month.key, label: month.label, count: month.count, partial: month.partial }))}
@@ -225,6 +271,7 @@ export function CorrectivePanel({
               hrefForPage={hrefForPage}
               selectedWorkId={selected.workId}
               clearHref={clearHref}
+              widerPeriod={widerPeriod}
             />
             ) : (
               <BlockFailed what="los trabajos del período" retryHref={retryHref} />

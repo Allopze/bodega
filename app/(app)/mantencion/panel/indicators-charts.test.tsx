@@ -85,7 +85,7 @@ describe("gráficos de los Indicadores de mantención", () => {
       </>,
     )
     expect(screen.getByText("25%")).toBeTruthy()
-    expect(screen.getByText(/de los registros fueron correctivos \(2 de 8\)/)).toBeTruthy()
+    expect(screen.getByText(/de los registros firmados fueron correctivos \(2 de 8\)/)).toBeTruthy()
     expect(screen.getAllByText("12,5").length).toBeGreaterThan(0)
     expect(screen.getByText(/días-equipo fuera de servicio en oct 2026, el período con más/)).toBeTruthy()
     // La suma (16,9) es la del tile; el gráfico no la repite.

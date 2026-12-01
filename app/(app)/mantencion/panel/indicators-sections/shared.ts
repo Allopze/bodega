@@ -1,4 +1,5 @@
 import type { ChartDataExcel } from "@/components/charts/chart-data-table"
+import type { WiderPeriod } from "@/components/mantencion/panel/looker/filter-bar"
 import type { ChartWindow, IndicatorGranularity } from "@/lib/indicators/period"
 import { layoutChartGrid, type ChartColumns, type SlotSpan } from "@/lib/indicators/chart-layout"
 import { LEAD_TIME_MIN_SAMPLE } from "@/lib/services/analytics-module/lead-time-shape"
@@ -30,6 +31,17 @@ export interface Common {
   /** «01-09-2026 al 13-11-2026 · todas las faenas»: el período; va bajo el título de los rankings y listas. */
   scopeNote: string
   canExport: boolean
+  /**
+   * Salida de un vacío que se mide sobre el período («Ver últimos 30 días», con la misma faena y equipo): `null` si el
+   * período ya cubre los últimos 90 días (crítica 2026-12-01, R2).
+   */
+  widerPeriod?: WiderPeriod | null
+  /**
+   * Lo mismo para un vacío que se mide sobre la ventana de los gráficos (los seis meses que terminan en el período):
+   * sólo si el período terminó antes de hoy. Si llega a hoy, un rango reciente cae dentro de esa misma ventana y
+   * mostraría el mismo vacío.
+   */
+  widerWindow?: WiderPeriod | null
 }
 
 /**

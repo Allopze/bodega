@@ -5,6 +5,7 @@ import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
 import type { RepairRankingRow } from "@/lib/services/mantencion/indicators"
 import { formatQty } from "@/lib/utils"
 import { equipmentText } from "./shared"
+import { SingleDatumLink } from "./single-datum"
 
 /**
  * «Equipos con más OT de reparación»: un ranking por equipo (sólo los que tienen 2 o más) y su tabla «Ver datos».
@@ -26,6 +27,8 @@ export function RankingReparacionChart({
   scopeNote: string
   excel: ChartDataExcel | undefined
 }) {
+  // Un solo equipo con 2 o más: la cifra va en el titular y no se dibuja una barra aislada (R3).
+  const single = rows.length === 1
   return (
     <ChartFrame
       title="Equipos con más OT de reparación"
@@ -34,13 +37,18 @@ export function RankingReparacionChart({
         <>
           <ChartHeadlineValue>{formatQty(top.count)}</ChartHeadlineValue>
           <ChartHeadlineCaption>
-            {leaders.length === 1
+            {single
+              ? `OT de reparación en ${top.code}, el único equipo con 2 o más en el período`
+              : leaders.length === 1
               ? `OT de reparación en ${top.code}, el equipo con más en el período`
               : `${leaders.length} equipos empatan con ${formatQty(top.count)} OT de reparación en el período`}
           </ChartHeadlineCaption>
         </>
       }
     >
+      {single ? (
+        <SingleDatumLink href={vehicleFichaHref(top.vehicleId, "mantencion")}>Ver la ficha de {top.code}</SingleDatumLink>
+      ) : (
       <BarRankingChartLazy
         ariaLabel="Equipos con más órdenes de trabajo de reparación"
         unit=" OT"
@@ -53,6 +61,7 @@ export function RankingReparacionChart({
           href: vehicleFichaHref(row.vehicleId, "mantencion"),
         }))}
       />
+      )}
       <ChartDataTable
         caption="Equipos con más OT de reparación"
         headers={["Equipo", "Patente", "OT de reparación"]}

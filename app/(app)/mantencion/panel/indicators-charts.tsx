@@ -72,7 +72,9 @@ export function WorkOrderMixChart(props: ChartCommon & { data: WorkOrderMixPoint
   return (
     <StackedBucketsChart
       {...props}
-      title="Reparación y mantención"
+      // La base va en el título (crítica 2026-12-01, R6): tres gráficos de «Hoy» responden «¿qué parte es correctiva?»
+      // sobre bases distintas (OT creadas, trabajos del historial, registros firmados) y cada uno dice la suya.
+      title="Reparación y mantención en las OT creadas"
       source="órdenes de trabajo creadas"
       describeSource={false}
       ariaLabel="Órdenes de trabajo creadas por período, reparación y mantención apiladas"
@@ -110,7 +112,7 @@ export function RecordsKindChart(props: ChartCommon & { data: RecordsPoint[] }) 
   return (
     <StackedBucketsChart
       {...props}
-      title="Registros preventivos y correctivos"
+      title="Registros firmados: preventivos y correctivos"
       source="registros firmados vigentes"
       describeSource={false}
       ariaLabel="Registros firmados por período, preventivos y correctivos apilados"
@@ -126,7 +128,7 @@ export function RecordsKindChart(props: ChartCommon & { data: RecordsPoint[] }) 
         if (!enoughSample(total)) return { value: "—", caption: `datos insuficientes para un porcentaje (${plural(total, "registro", "registros")}${when})` }
         return {
           value: formatPercent((corrective / total) * 100, 0),
-          caption: `de los registros fueron correctivos (${formatQty(corrective)} de ${formatQty(total)}${when})`,
+          caption: `de los registros firmados fueron correctivos (${formatQty(corrective)} de ${formatQty(total)}${when})`,
         }
       }}
     />

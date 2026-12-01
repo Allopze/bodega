@@ -4,6 +4,7 @@ import { ChartDataTable } from "@/components/charts/chart-data-table"
 import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "@/components/charts/chart-frame"
 import { DashboardSection } from "@/components/dashboard/dashboard-section"
 import { EmptyState } from "@/components/ui/empty-state"
+import { WiderPeriodAction } from "@/components/mantencion/panel/looker/filter-bar"
 import { ChartSlot } from "@/components/ui/dashboard-panel"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
 import { CHART_COLORS } from "@/lib/chart-palette"
@@ -85,7 +86,9 @@ export function WorkOrdersSection({
               compact
               title="Todavía no hay órdenes de trabajo en este período"
               description="Aparecerán cuando se pida una reparación o una mantención para un equipo."
-              action={<Link href="/mantencion/ot" className="text-xs font-semibold text-[var(--color-primary-ink)] hover:underline">Ver órdenes de trabajo</Link>}
+              // Con un período pasado, el rango reciente puede tener órdenes (R2); si no, la lista de OT.
+              action={common.widerWindow ? <WiderPeriodAction wider={common.widerWindow} /> : undefined}
+              secondaryAction={<Link href="/mantencion/ot" className="inline-flex min-h-11 items-center text-xs font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0">Ver órdenes de trabajo</Link>}
             />
           </ChartSlot>
         }

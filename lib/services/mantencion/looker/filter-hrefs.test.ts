@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { TAB_CARRY_PARAMS, tabHref } from "./filter-hrefs"
+import { TAB_CARRY_PARAMS, tabHref, widerPeriodAction } from "./filter-hrefs"
 
 /**
  * UI-PAN-12: el equipo elegido viaja al cambiar de pestaña (en «Hoy» y en las otras tres), igual que la unidad, el
@@ -47,5 +47,27 @@ describe("tabHref · el equipo viaja entre pestañas (UI-PAN-12)", () => {
 
   it("«Hoy» sigue sin `pestana` y con el equipo en la URL", () => {
     expect(tabHref(PANEL, "hoy", { equipo: "v-1" })).toBe(`${PANEL}?equipo=v-1`)
+  })
+})
+
+// Crítica 2026-12-01 (R2): cada vacío por período ofrece un rango más amplio que conserva faena y equipo.
+describe("widerPeriodAction · el vacío por período ofrece un rango más amplio", () => {
+  const TODAY = "2026-12-01"
+  const params = (query: string) => new URLSearchParams(query)
+
+  it("con el mes en curso ofrece los últimos 30 días y conserva pestaña, faena y equipo", () => {
+    const action = widerPeriodAction("/mantencion/panel", params("pestana=preventivo&desde=2026-12-01&hasta=2026-12-31&faena=f1&equipo=e1&page=3&x_mes=2026-12"), { from: "2026-12-01", to: "2026-12-31" }, TODAY)
+    expect(action?.label).toBe("Ver últimos 30 días")
+    const next = new URL(action!.href, "http://x").searchParams
+    expect(Object.fromEntries(next)).toEqual({ pestana: "preventivo", desde: "2026-11-02", hasta: "2026-12-01", faena: "f1", equipo: "e1" })
+  })
+
+  it("ya en los últimos 30 días ofrece los 90; con 90 o más, nada", () => {
+    expect(widerPeriodAction("/p", params(""), { from: "2026-11-02", to: "2026-12-01" }, TODAY)).toEqual({ label: "Ver últimos 90 días", href: "/p?desde=2026-09-03&hasta=2026-12-01" })
+    expect(widerPeriodAction("/p", params(""), { from: "2026-09-01", to: "2026-12-01" }, TODAY)).toBeNull()
+  })
+
+  it("un mes pasado no cubre los últimos 30 días: los ofrece", () => {
+    expect(widerPeriodAction("/p", params("desde=2026-10-01&hasta=2026-10-31"), { from: "2026-10-01", to: "2026-10-31" }, TODAY)?.label).toBe("Ver últimos 30 días")
   })
 })

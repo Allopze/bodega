@@ -1,7 +1,7 @@
 import { Funnel } from "@phosphor-icons/react/dist/ssr"
 import { plural } from "@/lib/mantencion/format"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ClearFiltersAction } from "./filter-bar"
+import { PeriodEmptyActions, type WiderPeriod } from "./filter-bar"
 import { FichaLink } from "./equipment-check-sheet"
 import { PanelBlock } from "@/components/ui/dashboard-panel"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, TableRoot } from "@/components/ui/table"
@@ -34,6 +34,7 @@ export function ChecklistMatrixView({
   hrefForCheck,
   totalChecks,
   clearHref,
+  widerPeriod,
 }: {
   matrix: ChecklistMatrix
   selectedCheckId: string | null
@@ -41,6 +42,8 @@ export function ChecklistMatrixView({
   totalChecks?: number
   /** Quitar los filtros de la barra: el CTA del estado vacío (UI-PAN-31). */
   clearHref?: string
+  /** Un rango más amplio para el vacío («Ver últimos 30 días»), conservando faena y equipo (R2). */
+  widerPeriod?: WiderPeriod | null
   /** Enlace a la ficha del equipo de la pauta; `null` si la pauta no tiene equipo vinculado. */
   hrefForCheck: (check: MatrixCheck) => string | null
 }) {
@@ -53,7 +56,7 @@ export function ChecklistMatrixView({
           description={matrix.withoutDetail > 0
             ? `${matrix.withoutDetail} de las últimas pautas no traen el detalle por ítem. Se incorpora al reimportar el consolidado.`
             : "Prueba con otro período o quita algún filtro."}
-          action={clearHref ? <ClearFiltersAction href={clearHref} /> : undefined}
+          action={<PeriodEmptyActions wider={widerPeriod} clearHref={clearHref} />}
         />
       </PanelBlock>
     )

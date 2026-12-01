@@ -11,7 +11,7 @@ import { photosText } from "@/lib/services/mantencion/looker/preventive-summary"
 import type { ComplianceByPlate } from "@/lib/services/mantencion/looker/types"
 import { cn, formatDate } from "@/lib/utils"
 import { ComplianceBar } from "./compliance-bar"
-import { ClearFiltersAction } from "./filter-bar"
+import { PeriodEmptyActions, type WiderPeriod } from "./filter-bar"
 import { markFichaOpenedByPush } from "./equipment-check-sheet"
 import { EquipmentCell } from "./equipment-cell"
 
@@ -61,6 +61,7 @@ export function ComplianceByEquipmentTable({
   selectedId,
   openId,
   clearHref,
+  widerPeriod,
 }: {
   rows: ComplianceByPlate[]
   /** Equipo del filtro cruzado (se resalta). */
@@ -69,6 +70,8 @@ export function ComplianceByEquipmentTable({
   openId: string | null
   /** Quitar los filtros de la barra: el CTA del estado vacío (UI-PAN-31). */
   clearHref?: string
+  /** Un rango más amplio para el vacío («Ver últimos 30 días»), conservando faena y equipo (R2). */
+  widerPeriod?: WiderPeriod | null
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -105,7 +108,7 @@ export function ComplianceByEquipmentTable({
       pageSize={25}
       emptyTitle="Sin pautas en el período"
       emptyDescription="Prueba con otro período o quita algún filtro."
-      emptyAction={clearHref ? <ClearFiltersAction href={clearHref} /> : undefined}
+      emptyAction={<PeriodEmptyActions wider={widerPeriod} clearHref={clearHref} />}
       tableClassName="text-xs"
       renderRow={(row) => {
         const href = hrefFor(row)

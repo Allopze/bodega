@@ -5,6 +5,7 @@ import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "@/componen
 import { DashboardSection } from "@/components/dashboard/dashboard-section"
 import { ChartSlot } from "@/components/ui/dashboard-panel"
 import { EmptyState } from "@/components/ui/empty-state"
+import { WiderPeriodAction } from "@/components/mantencion/panel/looker/filter-bar"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
 import { plural } from "@/lib/mantencion/format"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
@@ -70,7 +71,9 @@ export function ReporteEquiposSection({
               compact
               title="No hay reportes de equipos en este período"
               description="Aparecerán cuando se transcriban los reportes diarios de los equipos."
-              action={reportsHref ? <Link href={reportsHref} className="text-xs font-semibold text-[var(--color-primary-ink)] hover:underline">Ver reportes en Inspecciones</Link> : undefined}
+              // Se mide sobre el período: un rango más amplio puede tenerlos (R2).
+              action={common.widerPeriod ? <WiderPeriodAction wider={common.widerPeriod} /> : undefined}
+              secondaryAction={reportsHref ? <Link href={reportsHref} className="inline-flex min-h-11 items-center text-xs font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0">Ver reportes en Inspecciones</Link> : undefined}
             />
           </ChartSlot>
         }

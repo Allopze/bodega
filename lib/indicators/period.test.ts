@@ -5,6 +5,7 @@ import {
   chartWindow,
   chartWindowCaption,
   defaultIndicatorRange,
+  earlyMonthAwareRange,
   indicatorPeriodLabel,
   indicatorGranularity,
   isPartialBucket,
@@ -84,5 +85,27 @@ describe("período de Indicadores", () => {
     expect(bucketLabel("2026-09", "month")).toBe("sept 2026")
     expect(isPartialBucket("2026-11", "month", TODAY)).toBe(true)
     expect(isPartialBucket("2026-10", "month", TODAY)).toBe(false)
+  })
+})
+
+// Crítica 2026-12-01: el primero de cada mes el Panel de mantención abría vacío. Sólo ese tablero cambia su por defecto.
+describe("período por defecto que evita el mes recién empezado (earlyMonthAwareRange)", () => {
+  it("los días 1 y 6 abren en los últimos 30 días, con hoy incluido (el atajo del control)", () => {
+    expect(earlyMonthAwareRange("2026-12-01")).toEqual({ from: "2026-11-02", to: "2026-12-01", label: "los últimos 30 días", trailing: true })
+    expect(earlyMonthAwareRange("2026-12-06")).toEqual({ from: "2026-11-07", to: "2026-12-06", label: "los últimos 30 días", trailing: true })
+  })
+
+  it("desde el día 7 vuelve a este mes, el mismo rango que `defaultIndicatorRange`", () => {
+    expect(earlyMonthAwareRange("2026-12-07")).toEqual({ ...defaultIndicatorRange("2026-12-07"), label: "este mes", trailing: false })
+    expect(earlyMonthAwareRange("2026-11-15")).toEqual({ from: "2026-11-01", to: "2026-11-30", label: "este mes", trailing: false })
+  })
+
+  it("en el cambio de año cruza al año anterior sin perder días", () => {
+    expect(earlyMonthAwareRange("2027-01-01")).toMatchObject({ from: "2026-12-03", to: "2027-01-01", trailing: true })
+    expect(earlyMonthAwareRange("2026-12-31")).toMatchObject({ from: "2026-12-01", to: "2026-12-31", trailing: false })
+  })
+
+  it("`defaultIndicatorRange` no cambia para el resto de la plataforma", () => {
+    expect(defaultIndicatorRange("2026-12-01")).toEqual({ from: "2026-12-01", to: "2026-12-31" })
   })
 })

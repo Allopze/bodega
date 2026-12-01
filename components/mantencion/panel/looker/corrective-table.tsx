@@ -7,7 +7,7 @@ import { equipmentAction, workAction } from "@/lib/services/mantencion/looker/fi
 import type { CorrectivePage, CorrectiveWorkRow } from "@/lib/services/mantencion/looker/types"
 import { cn, formatDate, formatQty, todayInChile } from "@/lib/utils"
 import { CrossFilterRow } from "./cross-filter-row"
-import { ClearFiltersAction } from "./filter-bar"
+import { PeriodEmptyActions, type WiderPeriod } from "./filter-bar"
 import { EquipmentCell } from "./equipment-cell"
 import { FilterToggle } from "./filter-toggle"
 import { WorkPhoto } from "./work-photo"
@@ -56,6 +56,7 @@ export function CorrectiveWorkTable({
   hrefForPage,
   selectedWorkId,
   clearHref,
+  widerPeriod,
 }: {
   page: CorrectivePage
   unit: "km" | "h"
@@ -65,6 +66,8 @@ export function CorrectiveWorkTable({
   selectedWorkId: string | null
   /** Quitar los filtros de la barra: el CTA del estado vacío (UI-PAN-31). */
   clearHref?: string
+  /** Un rango más amplio para el vacío («Ver últimos 30 días»), conservando faena y equipo (R2). */
+  widerPeriod?: WiderPeriod | null
 }) {
   if (page.rows.length === 0) {
     return (
@@ -72,7 +75,7 @@ export function CorrectiveWorkTable({
         compact
         title="Sin trabajos correctivos con estos filtros"
         description="Prueba con otro período, otra faena u otro equipo. Una OT entra cuando registra el ingreso a taller."
-        action={clearHref ? <ClearFiltersAction href={clearHref} /> : undefined}
+        action={<PeriodEmptyActions wider={widerPeriod} clearHref={clearHref} />}
       />
     )
   }
