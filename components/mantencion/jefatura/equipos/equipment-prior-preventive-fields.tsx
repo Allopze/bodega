@@ -6,7 +6,8 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
-import { formatReading } from "@/lib/mantencion/format"
+import { formatReading, parseReadingInput } from "@/lib/mantencion/format"
+import { candidateMilestones } from "@/lib/mantencion/milestones"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { todayInChile } from "@/lib/utils"
 
@@ -17,10 +18,12 @@ export interface PriorPreventiveValues {
   date: string
   reading: string
   interval: string
+  /** Hito que cubrió (UI-PAN-6): lo elige jefatura entre los más cercanos a la lectura con ese servicio. */
+  milestone: string
   evidence: string
 }
 
-export const EMPTY_PRIOR_PREVENTIVE: PriorPreventiveValues = { date: "", reading: "", interval: "", evidence: "" }
+export const EMPTY_PRIOR_PREVENTIVE: PriorPreventiveValues = { date: "", reading: "", interval: "", milestone: "", evidence: "" }
 
 /**
  * «Preventiva anterior a la plataforma (declarada)» de «Editar plan de mantención»: la última preventiva
@@ -33,6 +36,7 @@ export const EMPTY_PRIOR_PREVENTIVE: PriorPreventiveValues = { date: "", reading
 export function EquipmentPriorPreventiveFields({
   unit,
   intervals,
+  cyclic = false,
   hasSchedule,
   initial,
   error,
@@ -40,6 +44,8 @@ export function EquipmentPriorPreventiveFields({
   unit: MantUnit
   /** Intervalos de la pauta elegida (la del formulario); vacío si no tiene pauta. */
   intervals: readonly number[]
+  /** La pauta elegida es cíclica: decide qué servicio le toca a cada hito. */
+  cyclic?: boolean
   hasSchedule: boolean
   initial: PriorPreventiveValues
   error: (field: string) => string | undefined
@@ -50,6 +56,14 @@ export function EquipmentPriorPreventiveFields({
   // Si el servicio guardado ya no está en la pauta elegida se ofrece igual, para que no desaparezca en silencio.
   const options = [...new Set([...intervals, ...(values.interval && !intervals.includes(Number(values.interval)) ? [Number(values.interval)] : [])])]
     .sort((a, b) => a - b)
+    .map((value) => ({ value: String(value), label: formatReading(value, unit) }))
+  // El hito (UI-PAN-6): las lecturas nominales con ese servicio, las más cercanas a la lectura de la preventiva primero.
+  const reading = parseReadingInput(values.reading).value
+  const service = Number(values.interval)
+  const candidates = intervals.length > 0 && service > 0 && reading !== null && intervals.includes(service)
+    ? candidateMilestones(intervals, cyclic, service, reading, 6)
+    : []
+  const milestoneOptions = [...new Set([...candidates, ...(Number(values.milestone) > 0 && !candidates.includes(Number(values.milestone)) ? [Number(values.milestone)] : [])])]
     .map((value) => ({ value: String(value), label: formatReading(value, unit) }))
 
   return (
@@ -75,6 +89,15 @@ export function EquipmentPriorPreventiveFields({
           <OptionSelect
             id="eq-prior-interval" name="priorPreventiveInterval" className={SELECT} emptyLabel="Sin servicio" disabled={!hasSchedule || options.length === 0}
             value={values.interval} error={!!error("priorPreventiveInterval")} onValueChange={(v) => patch({ interval: v })} options={options}
+          />
+        </Field>
+        <Field
+          label="Hito que cubrió" htmlFor="eq-prior-milestone" error={error("priorPreventiveMilestone")}
+          helper={milestoneOptions.length === 0 ? "Elige primero la lectura y el servicio: aquí salen los hitos que les corresponden." : "El hito es la lectura nominal de la mantención (por ejemplo 400.000 km), no la lectura del día. Las más cercanas van primero."}
+        >
+          <OptionSelect
+            id="eq-prior-milestone" name="priorPreventiveMilestone" className={SELECT} emptyLabel={values.milestone ? "Sin hito" : "Por confirmar"} disabled={milestoneOptions.length === 0}
+            value={values.milestone} error={!!error("priorPreventiveMilestone")} onValueChange={(v) => patch({ milestone: v })} options={milestoneOptions}
           />
         </Field>
         <Field label="Respaldo" htmlFor="eq-prior-evidence" error={error("priorPreventiveEvidence")} helper="Número de orden de trabajo o de factura.">

@@ -24,6 +24,17 @@ import { baseInterval, serviceOfPoint } from "./schedule"
 export const MILESTONE_BASES = ["pendiente", "salto", "ancla", "repetida", "migrada", "confirmada", "por_confirmar"] as const
 export type MilestoneBasis = (typeof MILESTONE_BASES)[number]
 
+/** Cómo se dice cada base en pantallas, Excel e impresos. */
+export const MILESTONE_BASIS_LABEL: Record<MilestoneBasis, string> = {
+  pendiente: "La pendiente",
+  salto: "Salto decidido por jefatura",
+  ancla: "Primera mantención del equipo",
+  repetida: "Hito ya cubierto",
+  migrada: "Calculado al cargar los hitos",
+  confirmada: "Confirmado por jefatura",
+  por_confirmar: "Por confirmar",
+}
+
 /** Por qué un hito quedó por confirmar (obligatorio si y sólo si `basis = 'por_confirmar'`). */
 export const MILESTONE_REVIEW_CODES = [
   "servicio_no_calza",

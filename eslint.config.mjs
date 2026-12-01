@@ -303,8 +303,6 @@ const MILESTONE_LEGACY_ALLOWED = [
   "lib/mantencion/status.ts",
   "lib/mantencion/client/flow-validate.ts",
   "lib/services/mantencion/records-create-milestone.ts",
-  // Temporal hasta el paso 5 del plan (Panel): toPlanningRow pasa a leer el hito guardado.
-  "lib/services/mantencion/looker/planning.ts",
 ]
 
 const eslintConfig = defineConfig([

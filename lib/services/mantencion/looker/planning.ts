@@ -1,4 +1,3 @@
-import { legacyPointForReading } from "@/lib/mantencion/schedule"
 import { todayInChile } from "@/lib/utils"
 import type { MantViewer } from "../access"
 import { loadFleet, type FleetRow } from "../fleet"
@@ -12,10 +11,12 @@ import { PLANNING_STATES, type CrossDimension, type LookerFilters, type Planning
  * Datos de la pestaña Planificación. `loadFleet` es la única fuente del estado de un equipo:
  * lecturas, última preventiva, intervalos y la próxima que calcula `equipmentStatus`.
  *
- * A = punto programado de la última mantención (`legacyPointForReading`, «tocaba a los»), B = lectura real de esa
- * mantención («se hizo a los»). El delta es A − B y los faltantes son `status.remaining` (próxima − lectura actual).
- * La próxima usa la regla vigente del módulo: punto de la última preventiva + intervalo base. La fecha estimada
- * (`planning-estimate.ts`) es una referencia y nunca cambia el estado.
+ * A = hito que tocaba al firmar la última mantención (guardado en `mant_record_milestones`, «tocaba a los»; el de la
+ * declarada se mide contra sí misma), B = lectura real de esa mantención («se hizo a los»). El delta es A − B y los
+ * faltantes son `status.remaining` (próxima − lectura actual). La próxima es el hito siguiente al cubierto (UI-PAN-6:
+ * la pendiente se hace siempre). Con el hito por confirmar, A y el delta quedan vacíos —nunca un número calculado con la
+ * regla vieja— y la fila lo dice; el estado sigue con la regla vieja marcada para que el equipo no desaparezca de la
+ * lista. La fecha estimada (`planning-estimate.ts`) es una referencia y nunca cambia el estado.
  */
 
 export { planningStateOf, remainingTone, timingText, timingTone, type PlanningTone } from "./planning-rules"
@@ -33,11 +34,14 @@ export function toPlanningRow(row: FleetRow, period: { from: string; to: string 
   const last = row.status.lastPreventive
   const signed = signedPreventive(row)
   const base = row.intervals.length ? row.intervals[0]! : null
-  const programmed = last && row.intervals.length ? legacyPointForReading(row.intervals, last.reading, row.cyclic).point : null
+  // El hito de la última mantención: el de la firmada (su `due`), o el de la declarada. Sin hito conocido = por confirmar.
+  const covered = last ? (last.origin === "declarada" ? last.milestone ?? null : signed?.milestone ?? null) : null
+  const programmed = last && covered !== null ? (last.origin === "declarada" ? covered : signed?.dueMilestone ?? covered) : null
+  const milestoneToConfirm = !!last && covered === null
   const real = last?.reading ?? null
   const current = row.status.currentReading?.value ?? null
   const frequency = last?.intervalValue && last.intervalValue > 0 ? last.intervalValue : null
-  const manual = !!signed && signed.suggestedIntervalValue != null && signed.intervalValue !== signed.suggestedIntervalValue
+  const manual = signed?.milestoneBasis === "salto"
   const estimate = estimateNextDate({
     unit: row.unit,
     readings: row.readings,
@@ -70,7 +74,10 @@ export function toPlanningRow(row: FleetRow, period: { from: string; to: string 
     declared: last?.origin === "declarada",
     evidence: last?.origin === "declarada" ? last.evidence?.trim() || null : null,
     manual,
-    manualReason: manual ? signed?.manualScheduleReason?.trim() || null : null,
+    manualReason: manual ? signed?.milestoneReason?.trim() || signed?.manualScheduleReason?.trim() || null : null,
+    covered,
+    milestoneBasis: last?.origin === "declarada" ? null : signed?.milestoneBasis ?? null,
+    milestoneToConfirm,
     outOfRange: !!last && (last.date < period.from || last.date > period.to),
     dailyUsage: estimate.dailyUsage,
     estimatedDate: estimate.estimatedDate,

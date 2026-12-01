@@ -32,6 +32,8 @@ export interface EquipmentDetailData {
     remaining: number | null
     nextIntervalValue: number | null
     lastPreventive: MantPreventiveSummary | null
+    /** La cadena de hitos no está resuelta (UI-PAN-6): la próxima sale de la regla anterior y la tarjeta lo dice. */
+    milestoneUnresolved?: boolean
   }
   /** Correctiva abierta con el equipo en taller: ingreso, días detenido y fecha de la última novedad (`YYYY-MM-DD`). */
   workshop: { entryDate: string | null; daysStopped: number | null; stale: boolean; lastActivityDate: string } | null
@@ -79,6 +81,8 @@ export interface PriorPreventiveView {
   date: string
   reading: number
   intervalValue: number
+  /** Hito que cubrió (UI-PAN-6); `null` = por confirmar. */
+  milestone: number | null
   /** Número de orden de trabajo o de factura. */
   evidence: string
   declaredByName: string | null
@@ -94,6 +98,8 @@ export interface EquipmentEditData {
   initial: EquipmentPlanFormValues
   /** Intervalos de cada pauta (por id), para elegir el servicio de la preventiva declarada. */
   scheduleIntervals?: Record<string, number[]>
+  /** Cuáles de esas pautas son cíclicas (por id): decide qué servicio le toca a cada hito (UI-PAN-6). */
+  scheduleCyclic?: Record<string, boolean>
   /** `profileUpdatedAt` al abrir la ficha: viaja al servidor para no pisar una edición concurrente. */
   expectedUpdatedAt?: string
   /** La preventiva declarada guardada, ya como texto de formulario; vacía si no hay. */

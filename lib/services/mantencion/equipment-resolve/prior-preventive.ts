@@ -1,6 +1,7 @@
 /** Preventiva declarada anterior a la plataforma: validación y respaldo. */
 
 import { formatNumber, formatReading } from "@/lib/mantencion/format"
+import { serviceOfMilestone } from "@/lib/mantencion/milestones"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { formatDate } from "@/lib/utils"
 import { type FieldErrors } from "./types"
@@ -19,6 +20,12 @@ export interface PriorPreventiveInput {
   date: string | null
   reading: number | null
   intervalValue: number | null
+  /**
+   * El hito que cubrió (UI-PAN-6): la lectura nominal, múltiplo de la base de la pauta (400.000, no 414.394), cuyo servicio es
+   * `intervalValue`. Una declaración nueva o editada lo exige; sin él (`undefined` o `null`) sólo vale una declaración que no
+   * cambió y ya estaba por confirmar (`plan.allowMissingMilestone`).
+   */
+  milestone?: number | null
   evidence: string | null
 }
 
@@ -26,6 +33,8 @@ export interface ResolvedPriorPreventive {
   date: string
   reading: number
   intervalValue: number
+  /** `null` = por confirmar (sólo una declaración anterior a los hitos que no cambió). */
+  milestone: number | null
   evidence: string
 }
 
@@ -68,6 +77,10 @@ export function resolvePriorPreventive(
     unit?: MantUnit | null
     /** El servicio de la declaración guardada: sigue valiendo aunque la pauta se haya republicado sin él. */
     storedInterval?: number | null
+    /** La pauta es cíclica (para saber qué servicio le toca a un hito). */
+    cyclic?: boolean
+    /** La declaración guardada no cambió y su hito está por confirmar: guardar otra cosa de la ficha no obliga a resolverlo. */
+    allowMissingMilestone?: boolean
   },
   today: string,
 ): { value: ResolvedPriorPreventive | null; errors: FieldErrors } {
@@ -112,6 +125,19 @@ export function resolvePriorPreventive(
   else if (input.intervalValue !== null && !plan.intervals.includes(input.intervalValue) && input.intervalValue !== plan.storedInterval) {
     errors.priorPreventiveInterval = `Ese servicio no existe en la pauta del equipo (${plan.intervals.join(", ")}).`
   }
+  // El hito (UI-PAN-6): lo que cubrió la preventiva, no la lectura. Es un dato guardado, jamás se deduce de la lectura redondeada.
+  const milestone = input.milestone ?? null
+  if (milestone === null) {
+    if (!plan.allowMissingMilestone) errors.priorPreventiveMilestone = "Indica qué hito cubrió esa preventiva (por ejemplo, el de 400.000 km)."
+  } else if (!Number.isInteger(milestone) || milestone <= 0) {
+    errors.priorPreventiveMilestone = "El hito tiene que ser un número entero mayor que cero."
+  } else if (plan.hasSchedule && plan.intervals.length > 0) {
+    const base = Math.min(...plan.intervals)
+    if (milestone % base !== 0) errors.priorPreventiveMilestone = `El hito tiene que ser un múltiplo de ${plan.unit ? formatReading(base, plan.unit) : formatNumber(base)}, el intervalo base de la pauta.`
+    else if (input.intervalValue !== null && plan.intervals.includes(input.intervalValue) && serviceOfMilestone(plan.intervals, plan.cyclic, milestone) !== input.intervalValue) {
+      errors.priorPreventiveMilestone = `El hito de ${plan.unit ? formatReading(milestone, plan.unit) : formatNumber(milestone)} no corresponde al servicio de ${plan.unit ? formatReading(input.intervalValue, plan.unit) : formatNumber(input.intervalValue)}.`
+    }
+  }
   if (Object.keys(errors).length > 0) return { value: null, errors }
-  return { value: { date: input.date as string, reading: input.reading as number, intervalValue: input.intervalValue as number, evidence }, errors }
+  return { value: { date: input.date as string, reading: input.reading as number, intervalValue: input.intervalValue as number, milestone, evidence }, errors }
 }

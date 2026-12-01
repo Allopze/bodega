@@ -5,6 +5,7 @@ import { Callout } from "@/components/ui/callout"
 import { DetailItem } from "@/components/ui/detail-item"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { executorText, formatHours, formatNumber, formatReading, plural } from "@/lib/mantencion/format"
+import { milestoneText } from "@/lib/mantencion/milestone-text"
 import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
 import type { RecordWorkOrderLink } from "@/lib/services/mantencion/records-query"
 import { formatDate, formatDateTime } from "@/lib/utils"
@@ -71,7 +72,9 @@ export function EquipmentSection({ detail }: { detail: RecordDetail }) {
 }
 
 export function RecordDataSection({ detail }: { detail: RecordDetail }) {
-  const manual = !!detail.schedule && detail.schedule.intervalValue !== detail.schedule.suggestedIntervalValue
+  // Sin fila de hito (registro anterior a los hitos) vale la comparación de siempre; con ella, el hito lo dice mejor.
+  const manual = !!detail.schedule && !detail.milestone && detail.schedule.intervalValue !== detail.schedule.suggestedIntervalValue
+  const milestone = milestoneText(detail.milestone, detail.unit)
   const proxy = detail.executorKind !== "yo"
   return (
     <div id="datos-del-registro" className="scroll-mt-4">
@@ -114,6 +117,7 @@ export function RecordDataSection({ detail }: { detail: RecordDetail }) {
               }
             />
           )}
+          {milestone && <DetailItem layout="stacked" label="Hito" value={milestone} />}
         </dl>
         {proxy && (
           <p className="mt-4 rounded-lg bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text)]">

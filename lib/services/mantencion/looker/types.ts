@@ -1,3 +1,4 @@
+import type { MilestoneBasis } from "@/lib/mantencion/milestones"
 import type { MantEquipmentState, MantUnit } from "@/lib/mantencion/types"
 
 /**
@@ -190,7 +191,10 @@ export interface PlanningRow extends Record<string, unknown> {
   /** Intervalo de la última preventiva (la «frecuencia» de la fila). */
   frequency: number | null
   lastDate: string | null
-  /** Km/h programados de la última mantención (A). */
+  /**
+   * Km/h programados de la última mantención (A): el hito que tocaba al firmarla, guardado (UI-PAN-6), no el
+   * redondeo de su lectura. `null` si el hito está por confirmar: un valor calculado con la regla vieja sería peor que un hueco.
+   */
   programmed: number | null
   /** Km/h reales de la última mantención (B). */
   real: number | null
@@ -205,9 +209,15 @@ export interface PlanningRow extends Record<string, unknown> {
   /** La última preventiva es anterior a la plataforma y está declarada con respaldo. */
   declared: boolean
   evidence: string | null
-  /** El jefe de mantención eligió otro intervalo del sugerido. */
+  /** El jefe de mantención decidió un salto: hizo el hito siguiente al que tocaba (UI-PAN-6). */
   manual: boolean
   manualReason: string | null
+  /** Hito que cubrió la última mantención (`null` si está por confirmar). */
+  covered: number | null
+  /** Por qué el hito quedó así (`pendiente`, `salto`, `ancla`, `migrada`…); `null` si no hay fila. */
+  milestoneBasis: MilestoneBasis | null
+  /** El hito de la última mantención está por confirmar: «Tocaba a los» y «¿A tiempo?» dicen «Por confirmar». */
+  milestoneToConfirm: boolean
   /** La última mantención queda fuera del rango pedido (la fila igual se muestra). */
   outOfRange: boolean
   /** Uso diario de los últimos 30 días (km/día u h/día); `null` si no se puede estimar. Es referencia. */

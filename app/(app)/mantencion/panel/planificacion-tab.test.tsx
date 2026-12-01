@@ -29,7 +29,7 @@ function planningRow(overrides: Partial<PlanningRow> = {}): PlanningRow {
   return {
     vehicleId: "v-1", code: "KA-135", plate: "RBYD98", label: "KA-135 · RBYD98", typeName: "Camión", worksiteId: "ws-1", worksiteName: "Cabrero", unit: "km",
     scheduleName: "Camiones y tractos", intervals: [10_000], frequency: 10_000, lastDate: "2026-03-10", programmed: 10_000, real: 10_350, current: 15_000, next: 20_000,
-    delta: -350, remaining: 5_000, base: 10_000, state: "al_dia", declared: false, evidence: null, manual: false, manualReason: null, outOfRange: false,
+    delta: -350, remaining: 5_000, base: 10_000, state: "al_dia", declared: false, evidence: null, manual: false, manualReason: null, covered: 10_000, milestoneBasis: "pendiente", milestoneToConfirm: false, outOfRange: false,
     dailyUsage: 240, estimatedDate: "2026-12-16", estimateNote: null, ...overrides,
   }
 }
@@ -297,7 +297,7 @@ describe("pestaña Planificación · detalle por equipo", () => {
     await renderTab()
     const table = within(screen.getByRole("table", { name: /Detalle por equipo/ }))
     expect(table.getAllByText("—").some((node) => node.getAttribute("title")?.startsWith("Sin lecturas suficientes"))).toBe(true)
-    expect(table.getByText("Ajustada")).toBeTruthy()
+    expect(table.getByText("Salto")).toBeTruthy()
     expect(table.getByText("Declarada")).toBeTruthy()
   })
 

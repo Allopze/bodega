@@ -46,6 +46,8 @@ export interface EquipmentFields {
   priorPreventiveDate?: string | null
   priorPreventiveReading?: number | null
   priorPreventiveInterval?: number | null
+  /** Hito que cubrió la preventiva declarada (UI-PAN-6); `null` = por confirmar. */
+  priorPreventiveMilestone?: number | null
   priorPreventiveEvidence?: string | null
 }
 
@@ -66,6 +68,7 @@ export const EQUIPMENT_FIELD_LABELS: Record<keyof EquipmentFields, string> = {
   priorPreventiveDate: "Fecha de la preventiva declarada (anterior a la plataforma)",
   priorPreventiveReading: "Lectura de la preventiva declarada",
   priorPreventiveInterval: "Servicio de la preventiva declarada",
+  priorPreventiveMilestone: "Hito de la preventiva declarada",
   priorPreventiveEvidence: "Respaldo de la preventiva declarada",
 }
 

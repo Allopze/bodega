@@ -3,12 +3,13 @@ import { alias } from "drizzle-orm/pg-core"
 import type { Session } from "next-auth"
 import { db } from "@/db"
 import {
-  mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordJobs, mantRecordParts, mantRecordVoids, mantRecords,
+  mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordJobs, mantRecordMilestones, mantRecordParts, mantRecordVoids, mantRecords,
   mantWorkshopUpdates, users, worksites,
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { executorText, ITEM_VALUE_LABEL, RECORD_STATUS_LABEL, REVIEW_LABEL } from "@/lib/mantencion/format"
+import { MILESTONE_BASIS_LABEL } from "@/lib/mantencion/milestones"
 import { workshopState } from "@/lib/mantencion/status"
 import type { MantExecutorKind, MantItemValue, MantRecordKind, MantRecordStatus, MantReview } from "@/lib/mantencion/types"
 import { EXCEL_DATE_FORMAT, EXCEL_DATETIME_FORMAT, excelDateTime, excelPlainDate } from "@/lib/reports/excel-dates"
@@ -56,6 +57,7 @@ export async function exportRecords(input: {
 
   const registrar = alias(users, "registrar")
   const voider = alias(users, "voider")
+  const decider = alias(users, "decider")
   const duplicate = alias(mantRecords, "duplicate")
   const corrects = alias(mantRecords, "corrects")
 
@@ -69,7 +71,9 @@ export async function exportRecords(input: {
       voidReason: mantRecordVoids.reason,
       voidAt: mantRecordVoids.createdAt,
       voidBy: voider.name,
+      milestoneDecidedByName: decider.name,
       corrective: mantRecordCorrectives,
+      milestone: mantRecordMilestones,
       done: itemCount("R"),
       notDone: itemCount("NR"),
       notApplicable: itemCount("NA"),
@@ -82,6 +86,8 @@ export async function exportRecords(input: {
     .leftJoin(mantRecordVoids, eq(mantRecordVoids.recordId, mantRecords.id))
     .leftJoin(voider, eq(voider.id, mantRecordVoids.userId))
     .leftJoin(mantRecordCorrectives, eq(mantRecordCorrectives.recordId, mantRecords.id))
+    .leftJoin(mantRecordMilestones, eq(mantRecordMilestones.recordId, mantRecords.id))
+    .leftJoin(decider, eq(decider.id, mantRecordMilestones.decidedBy))
     .where(where)
     .orderBy(desc(mantRecords.workDate), desc(mantRecords.receivedAt), asc(mantRecords.id))
     .limit(RECORDS_EXPORT_LIMIT + 1)
@@ -133,6 +139,9 @@ export async function exportRecords(input: {
   const recordRows: ReportCell[][] = kept.map((row) => {
     const r = row.record
     const c = row.corrective
+    const hito = row.milestone
+    // «Elegida a mano» es el salto de jefatura (UI-PAN-6); sin hito guardado (o por confirmar, repetida, ancla) vale la comparación de siempre.
+    const byHand = r.kind === "P" && (hito?.basis === "salto" || (hito?.basis !== "pendiente" && hito?.basis !== "migrada" && hito?.basis !== "por_confirmar" && r.intervalValue !== r.suggestedIntervalValue))
     // Sólo el vigente tiene estado de taller: un anulado no acumula «días en taller».
     const workshop = c?.inWorkshop && r.status === "vigente"
       ? workshopState({ inWorkshop: true, entryDate: c.workshopEntryDate, workDate: r.workDate, updates: updatesByRecord.get(r.id) ?? [] }, today)
@@ -157,8 +166,8 @@ export async function exportRecords(input: {
       r.scheduleNameSnapshot ?? "",
       r.intervalValue,
       r.suggestedIntervalValue,
-      r.kind === "P" ? yesNo(r.intervalValue !== r.suggestedIntervalValue) : "",
-      r.manualScheduleReason ?? "",
+      r.kind === "P" ? yesNo(byHand) : "",
+      hito?.basis === "salto" ? hito.reason ?? "" : r.manualScheduleReason ?? "",
       r.executorName,
       row.registeredByName,
       executorText({ executorKind: r.executorKind as MantExecutorKind, registeredByName: row.registeredByName, executorName: r.executorName }),
@@ -182,6 +191,12 @@ export async function exportRecords(input: {
       row.voidReason ?? "",
       row.voidBy ?? "",
       excelDateTime(row.voidAt),
+      // Hitos de la preventiva (UI-PAN-6): lo que tocaba, lo que cubrió y de dónde salió el dato.
+      r.kind === "P" ? hito?.due ?? null : null,
+      r.kind === "P" ? hito?.covered ?? null : null,
+      r.kind === "P" ? (hito ? MILESTONE_BASIS_LABEL[hito.basis as keyof typeof MILESTONE_BASIS_LABEL] ?? hito.basis : "Sin hito") : "",
+      hito?.decidedBy ? row.milestoneDecidedByName ?? "" : "",
+      excelDateTime(hito?.decidedAt),
     ]
   })
 
@@ -193,10 +208,12 @@ export async function exportRecords(input: {
     "Ítems realizados", "Ítems no realizados", "Ítems no aplica", "Observaciones",
     "Tipos de trabajo", "Aceites", "Trabajo realizado", "Horas", "Pasó por taller", "Entró a taller", "Salió de taller", "Días en taller", "Motivo de seguir en taller",
     "Salto de lectura", "Fuera de faena", "Duplicado de", "Corrige a", "Motivo de anulación", "Anulado por", "Anulado el",
+    "Hito que tocaba", "Hito que cubrió", "Base del hito", "Salto decidido por", "Salto decidido el",
   ]
   const recordFormats: Record<number, string> = {
     4: EXCEL_DATE_FORMAT, 5: EXCEL_DATETIME_FORMAT, 6: EXCEL_DATETIME_FORMAT,
     17: "#,##0", 18: "#,##0", 31: "0.0", 33: EXCEL_DATE_FORMAT, 34: EXCEL_DATE_FORMAT, 43: EXCEL_DATETIME_FORMAT,
+    44: "#,##0", 45: "#,##0", 48: EXCEL_DATETIME_FORMAT,
   }
 
   const leadHeaders = ["Folio", "Fecha del trabajo", "Faena", "Equipo", "Patente"]

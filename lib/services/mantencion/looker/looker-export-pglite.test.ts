@@ -86,6 +86,8 @@ beforeAll(async () => {
     signedAt: "2026-10-10T15:00:00Z", receivedAt: "2026-10-10T15:00:00Z", status: "vigente", review: "pendiente", scheduleVersion: 1,
     scheduleNameSnapshot: "Camiones", intervalValue: 40_000, suggestedIntervalValue: 40_000, notes: "Pauta de octubre",
   })
+  // UI-PAN-6: tocaba y cubrió el 150.000 (el hito se guarda al firmar, no se deduce de la lectura).
+  await testDb.insert(schema.mantRecordMilestones).values({ recordId: "rec-prev-a", covered: 150_000, due: 150_000, basis: "migrada" })
 
   // Correctivas del historial de octubre: 30 en A (todas con el conductor JUAN PEREZ) y 2 en B (PEDRO SOTO).
   const hist = (n: number, site: typeof A, driver: string) => ({

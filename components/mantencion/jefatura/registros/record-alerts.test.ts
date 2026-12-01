@@ -6,7 +6,7 @@ const equipment = { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Cam
 
 const clean = {
   readingJumpAlert: false, readingJumpConfirmed: false, outOfWorksite: false, worksiteName: "Biodiversa",
-  schedule: null, duplicateOf: null, duplicateConfirmed: false, stampGap: null, photos: [],
+  schedule: null, milestone: null, duplicateOf: null, duplicateConfirmed: false, stampGap: null, photos: [],
   reading: 40_312, unit: "km" as const, previousReading: null, equipment, receivedAt: "2026-10-30T15:00:00.000Z", offlineSince: null,
 }
 
@@ -121,5 +121,33 @@ describe("nombre de cada foto", () => {
     expect(photoCaption(corrective, 0)).toBe("Foto del trabajo 1 de 3")
     expect(photoCaption(corrective, 2)).toBe("Foto del trabajo 3 de 3")
     expect(photoCaption(corrective, 9)).toBe("")
+  })
+
+  it("un salto de hito dice qué tocaba, qué se hizo, quién lo decidió y el motivo (reemplaza la alerta de intervalo a mano)", () => {
+    const tags = recordAlertTags({
+      ...clean,
+      schedule: { name: "Camiones", version: 1, intervalValue: 120_000, suggestedIntervalValue: 80_000, manualReason: "Se adelantó por la parada" },
+      milestone: { covered: 120_000, due: 80_000, basis: "salto", reviewCode: null, reason: "Se adelantó por la parada", decidedByName: "Ana Pérez", decidedAt: "2026-12-03T14:00:00.000Z" },
+    })
+    expect(tags).toHaveLength(1)
+    expect(tags[0]).toMatchObject({ key: "manual", label: "Salto de hito", title: "Salto de hito decidido por jefatura" })
+    expect(tags[0]!.message).toBe("Tocaba la de 80.000 km y se hizo la de 120.000 km, que cubre las dos: lo decidió Ana Pérez el 03-12-2026. Motivo: Se adelantó por la parada.")
+  })
+
+  it("un hito por confirmar avisa y dice dónde confirmarlo; uno pendiente o migrado no alerta aunque el intervalo difiera", () => {
+    const review = recordAlertTags({
+      ...clean,
+      milestone: { covered: null, due: 80_000, basis: "por_confirmar", reviewCode: "salto_sin_decision", reason: null, decidedByName: null, decidedAt: null },
+    })
+    expect(review.map((tag) => tag.key)).toEqual(["milestone"])
+    expect(review[0]!.label).toBe("Hito por confirmar")
+    expect(review[0]!.message).toContain("se hizo el servicio siguiente al que tocaba, sin decisión de jefatura")
+    expect(review[0]!.action).toContain("Confirmar hito")
+    const quiet = recordAlertTags({
+      ...clean,
+      schedule: { name: "Camiones", version: 1, intervalValue: 20_000, suggestedIntervalValue: 40_000, manualReason: null },
+      milestone: { covered: 80_000, due: 80_000, basis: "pendiente", reviewCode: null, reason: null, decidedByName: null, decidedAt: null },
+    })
+    expect(quiet).toEqual([])
   })
 })

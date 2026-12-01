@@ -31,7 +31,7 @@ const context = (tab: Exclude<LookerTab, "hoy">, unit: "km" | "h" = "km"): Looke
 const plan = (over: Partial<PlanningRow> = {}): PlanningRow => ({
   vehicleId: "v-1", code: "KA-143", plate: "SJFC-66", label: "KA-143 · SJFC-66", typeName: "Camión", worksiteId: "ws-1", worksiteName: "Teno", unit: "km",
   scheduleName: "Camiones", intervals: [40_000], frequency: 40_000, lastDate: "2026-10-15", programmed: 340_000, real: 339_990, current: 345_000,
-  next: 350_000, delta: 10, remaining: 5_000, base: 10_000, state: "al_dia", declared: false, evidence: null, manual: false, manualReason: null,
+  next: 350_000, delta: 10, remaining: 5_000, base: 10_000, state: "al_dia", declared: false, evidence: null, manual: false, manualReason: null, covered: 340_000, milestoneBasis: "pendiente", milestoneToConfirm: false,
   outOfRange: false, dailyUsage: 200, estimatedDate: "2026-12-20", estimateNote: null, ...over,
 })
 
@@ -252,6 +252,6 @@ describe("buildLookerExport · neutralización de fórmulas", () => {
     const values = (sheet.getRow(2).values as unknown[]).slice(1)
     expect(values).toEqual(expect.arrayContaining([`'${PLUS}`, `'${MINUS}`, `'${AT}`, `'${EQ}`]))
     for (const value of values) if (typeof value === "string") expect(value).not.toMatch(/^[=+\-@]/)
-    expect(String(sheet.getRow(2).getCell(17).value)).toBe("Intervalo ajustado a mano: =1+1; Preventiva declarada (respaldo: @SUM(1))")
+    expect(String(sheet.getRow(2).getCell(17).value)).toBe("Salto decidido: =1+1; Preventiva declarada (respaldo: @SUM(1))")
   })
 })

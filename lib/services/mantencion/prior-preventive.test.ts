@@ -6,7 +6,8 @@ import { isEvidenceReference, resolveEquipmentPlan, resolvePriorPreventive, type
 // salieron de la auditoría del 2026-11-22.
 
 const plan = { initialReading: 435_410, initialReadingDate: "2026-11-20", hasSchedule: true, intervals: [10_000, 20_000, 40_000] }
-const ok = { date: "2026-08-20", reading: 414_394, intervalValue: 40_000, evidence: "OT 35513" }
+// UI-PAN-6: la declarada lleva el HITO que cubrió (400.000), no la lectura redondeada. La pauta de la prueba es 10/20/40 mil km: el hito 400.000 es de 40.000 km.
+const ok = { date: "2026-08-20", reading: 414_394, intervalValue: 40_000, milestone: 400_000, evidence: "OT 35513" }
 
 describe("el respaldo tiene que ser una referencia verificable", () => {
   it("acepta números de orden de trabajo y de factura", () => {
@@ -31,6 +32,25 @@ describe("validación de la declaración contra la lectura inicial y la pauta", 
     expect(resolvePriorPreventive(ok, plan, "2026-11-22")).toEqual({ value: ok, errors: {} })
   })
 
+  it("el hito es obligatorio, múltiplo de la base y de ese servicio; una declarada anterior a los hitos que no cambió puede seguir sin él", () => {
+    const missing = resolvePriorPreventive({ ...ok, milestone: null }, plan, "2026-11-22")
+    expect(missing.value).toBeNull()
+    expect(missing.errors.priorPreventiveMilestone).toMatch(/Indica qué hito cubrió/)
+    expect(resolvePriorPreventive({ ...ok, milestone: undefined }, plan, "2026-11-22").errors.priorPreventiveMilestone).toBeTruthy()
+    expect(resolvePriorPreventive({ ...ok, milestone: 414_394 }, plan, "2026-11-22").errors.priorPreventiveMilestone).toMatch(/múltiplo de/)
+    expect(resolvePriorPreventive({ ...ok, milestone: -10_000 }, plan, "2026-11-22").errors.priorPreventiveMilestone).toBeTruthy()
+    // 410.000 es de 10.000 km en esta pauta, no de 40.000.
+    expect(resolvePriorPreventive({ ...ok, milestone: 410_000 }, plan, "2026-11-22").errors.priorPreventiveMilestone).toMatch(/no corresponde al servicio/)
+    expect(resolvePriorPreventive({ ...ok, milestone: null }, { ...plan, allowMissingMilestone: true }, "2026-11-22")).toEqual({ value: { ...ok, milestone: null }, errors: {} })
+  })
+
+  it("en una pauta cíclica el servicio de un hito vuelve al primero al cerrar el ciclo", () => {
+    const cyclic = { ...plan, intervals: [40_000, 80_000, 120_000], cyclic: true }
+    const input = { ...ok, milestone: 160_000, intervalValue: 40_000 }
+    expect(resolvePriorPreventive(input, cyclic, "2026-11-22").errors.priorPreventiveMilestone).toBeUndefined()
+    expect(resolvePriorPreventive({ ...input, milestone: 200_000 }, cyclic, "2026-11-22").errors.priorPreventiveMilestone).toMatch(/no corresponde al servicio/)
+  })
+
   it("rechaza una fecha posterior a la lectura inicial y una lectura mayor que la inicial", () => {
     const result = resolvePriorPreventive({ ...ok, date: "2026-11-21", reading: 435_411 }, plan, "2026-11-22")
     expect(Object.keys(result.errors).sort()).toEqual(["priorPreventiveDate", "priorPreventiveReading"])
@@ -50,7 +70,7 @@ describe("validación de la declaración contra la lectura inicial y la pauta", 
 const fields: EquipmentFields = {
   code: "KCH-133", plate: "SRCJ-47", noPlate: false, type: "Tracto", brand: "MAN", model: null, year: 2023, worksite: "Biodiversa",
   schedule: "Camiones y tractos", initialReading: 435_410, initialReadingDate: "2026-11-20",
-  priorPreventiveDate: "2026-08-20", priorPreventiveReading: 414_394, priorPreventiveInterval: 40_000, priorPreventiveEvidence: "OT 35513",
+  priorPreventiveDate: "2026-08-20", priorPreventiveReading: 414_394, priorPreventiveInterval: 40_000, priorPreventiveMilestone: 400_000, priorPreventiveEvidence: "OT 35513",
 }
 const current = {
   vehicleId: "v1", worksiteId: "w1", equipmentTypeId: "t1", active: true, retiredReason: null, unit: "km", recordCount: 0, activeRecordCount: 0, firstActiveRecord: null,

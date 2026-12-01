@@ -19,13 +19,22 @@ function planRow(over: Partial<PlanningRow> = {}): PlanningRow {
     vehicleId: "v-1", code: "KA-143", plate: "SJFC-66", label: "KA-143 · SJFC-66", typeName: "Camión", worksiteId: "ws-1",
     worksiteName: "Teno", unit: "km", scheduleName: "Camiones", intervals: [10_000, 40_000], frequency: 40_000,
     lastDate: "2026-10-15", programmed: 340_000, real: 339_990, current: 345_000, next: 350_000, delta: 10, remaining: 5_000,
-    base: 10_000, state: "al_dia", declared: false, evidence: null, manual: false, manualReason: null, outOfRange: false,
+    base: 10_000, state: "al_dia", declared: false, evidence: null, manual: false, manualReason: null, covered: 340_000, milestoneBasis: "pendiente", milestoneToConfirm: false, outOfRange: false,
     dailyUsage: 240, estimatedDate: "2026-12-17", estimateNote: null,
     ...over,
   }
 }
 
 describe("hoja de Planificación", () => {
+  it("con el hito por confirmar, «Tocaba a los» y «¿A tiempo?» dicen «Por confirmar» (nunca un número de la regla vieja)", () => {
+    const [row] = planningSheet([planRow({ milestoneToConfirm: true, programmed: null, delta: null, covered: null, milestoneBasis: "por_confirmar" })], "km").rows
+    expect(row![7]).toBe("Por confirmar")
+    expect(row![9]).toBe("Por confirmar")
+    expect(row![8]).toBe(339_990)
+    expect(row![16]).toBe("Hito por confirmar")
+  })
+
+
   it("km: una fila por equipo con tocaba, se hizo, ¿a tiempo?, lectura, próxima y faltan como números, y las fechas como fecha de Excel", () => {
     const sheet = planningSheet([planRow()], "km")
     expect(sheet.worksheetName).toBe("Consolidado por kilómetros")
@@ -72,20 +81,21 @@ describe("hoja de Planificación", () => {
 
   it("la observación dice lo que la pantalla marca con un lápiz, «Declarada» o un tooltip, y por qué no hay fecha estimada", () => {
     const observation = (over: Partial<PlanningRow>) => planningSheet([planRow(over)], "km").rows[0]![16]
-    expect(observation({ manual: true, manualReason: "Terreno difícil" })).toBe("Intervalo ajustado a mano: Terreno difícil")
-    expect(observation({ manual: true, manualReason: null })).toBe("Intervalo ajustado a mano")
+    expect(observation({ manual: true, manualReason: "Terreno difícil" })).toBe("Salto decidido: Terreno difícil")
+    expect(observation({ manual: true, manualReason: null })).toBe("Salto decidido por jefatura")
+    expect(observation({ milestoneToConfirm: true, programmed: null, delta: null })).toBe("Hito por confirmar")
     expect(observation({ declared: true, evidence: "Planilla 2026" })).toBe("Preventiva declarada (respaldo: Planilla 2026)")
     expect(observation({ declared: true, evidence: null })).toBe("Preventiva declarada")
     // La última mantención no se compara con un período que la pestaña no tiene: no hay observación de rango (UI-PAN-23).
     expect(observation({ outOfRange: true })).toBeNull()
-    expect(observation({ manual: true, manualReason: "x", outOfRange: true })).toBe("Intervalo ajustado a mano: x")
+    expect(observation({ manual: true, manualReason: "x", outOfRange: true })).toBe("Salto decidido: x")
     expect(observation({ estimatedDate: null, estimateNote: "El equipo no registra uso en los últimos 30 días" })).toBe("Sin fecha estimada: El equipo no registra uso en los últimos 30 días")
   })
 
   it("las notas explican tocaba/se hizo, faltan, la fecha estimada y la regla de «próxima»; con un equipo elegido avisan que la hoja queda completa", () => {
     const base = planningNotes({}, "km").join("\n")
-    expect(base).toMatch(/Próxima = punto de la última mantención \+ intervalo base/)
-    expect(base).toMatch(/«Tocaba a los» es el punto de la pauta/)
+    expect(base).toMatch(/La pendiente se hace siempre: la próxima mantención es el hito siguiente al que cubrió la última/)
+    expect(base).toMatch(/«Tocaba a los» es el hito de la pauta/)
     expect(base).toMatch(/«Faltan» = próxima − lectura actual/)
     expect(base).toMatch(/uso diario de los últimos 30 días/)
     expect(base).toMatch(/dato que no existe, no un cero/)

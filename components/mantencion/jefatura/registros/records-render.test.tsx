@@ -16,7 +16,7 @@ function row(overrides: Partial<RecordListRow> = {}): RecordListRow {
     id: "rec-1", folio: "MP-BIO-0001", kind: "P", vehicleId: "veh-1", equipment, worksiteName: "Biodiversa", reading: 40_312, unit: "km",
     workDate: "2026-10-27", signedAt: "2026-10-27T15:00:00.000Z", receivedAt: "2026-10-27T15:01:00.000Z", status: "vigente", review: "pendiente",
     intervalValue: 40_000, executorKind: "yo", executorName: "Javier Roa", registeredById: "u-1", registeredByName: "Javier Roa", notDoneCount: 0,
-    alerts: { jump: false, outOfWorksite: false, manualSchedule: false, duplicate: false }, workshop: null,
+    alerts: { jump: false, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false }, workshop: null,
     canAct: true, ownRecord: false, ...overrides,
   }
 }
@@ -29,6 +29,7 @@ function detail(overrides: Partial<RecordDetail> = {}): RecordDetail {
     executorKind: "yo", executorName: "Javier Roa", readingJumpAlert: false, readingJumpConfirmed: false, duplicateConfirmed: false, duplicateOf: null,
     correctsRecord: null, correctedBy: null,
     schedule: { name: "Camiones y tractos", version: 2, intervalValue: 40_000, suggestedIntervalValue: 40_000, manualReason: null },
+    milestone: null,
     notes: "Sin novedad", corrective: null, photos: [], observations: [], voided: null, stampGap: null, history: [], pdfStorageKey: null,
     groups: [
       { name: "Motor", items: [{ key: "k1", name: "Revisión aceite motor", value: "R", reason: null, manufacturerWarning: false }] },
@@ -151,12 +152,12 @@ describe("lista de registros", () => {
       sort="fecha" dir="desc" sortHref={sortHref} listQuery=""
       rows={[row({
         executorKind: "otro_mecanico", executorName: "Javier Roa", registeredByName: "Deivis González",
-        alerts: { jump: true, outOfWorksite: true, manualSchedule: true, duplicate: true },
+        alerts: { jump: true, outOfWorksite: true, manualSchedule: true, milestoneToConfirm: false, duplicate: true },
       })]}
     />)
     const t = table()
     expect(t.getByText("Registrado por Deivis González en nombre de Javier Roa")).toBeTruthy()
-    expect(t.getByText("Alertas: salto de lectura, fuera de faena, pauta a mano y duplicado")).toBeTruthy()
+    expect(t.getByText("Alertas: salto de lectura, fuera de faena, salto de hito o pauta a mano y duplicado")).toBeTruthy()
   })
 
   it("un equipo sin patente muestra sólo el código", () => {

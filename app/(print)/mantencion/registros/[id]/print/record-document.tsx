@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { photoCaption } from "@/components/mantencion/jefatura/registros/photo-labels"
 import { recordAlertTags } from "@/components/mantencion/jefatura/registros/record-alerts"
 import { executorText, formatHours, formatNumber, formatReading, ITEM_VALUE_LABEL, plural, recordKindText } from "@/lib/mantencion/format"
+import { milestonePrintLine } from "@/lib/mantencion/milestone-text"
 import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
 import { formatDate, formatDateTime } from "@/lib/utils"
 
@@ -14,6 +15,7 @@ import { formatDate, formatDateTime } from "@/lib/utils"
 export function RecordDocument({ detail, logoSrc }: { detail: RecordDetail; logoSrc: string }) {
   const folio = detail.folio ?? "Folio pendiente"
   const tags = recordAlertTags(detail)
+  const milestoneLine = milestonePrintLine(detail.milestone, detail.unit)
   const equipment = detail.equipment
   const plate = equipment.noPlate || equipment.plate === equipment.code ? "Sin patente" : equipment.plate
 
@@ -86,7 +88,9 @@ export function RecordDocument({ detail, logoSrc }: { detail: RecordDetail; logo
               value={`${detail.schedule.name} (versión ${detail.schedule.version}) · ${formatReading(detail.schedule.intervalValue, detail.unit)}`}
             />
           )}
-          {detail.schedule && detail.schedule.intervalValue !== detail.schedule.suggestedIntervalValue && (
+          {/* Hito de la preventiva (UI-PAN-6): lo que tocaba, lo que cubrió y, si hubo salto, quién, cuándo y por qué. */}
+          {milestoneLine && <Item wide label="Hito" value={milestoneLine} />}
+          {!detail.milestone && detail.schedule && detail.schedule.intervalValue !== detail.schedule.suggestedIntervalValue && (
             <Item
               wide
               label={`Elegida a mano (la sugerida era ${formatReading(detail.schedule.suggestedIntervalValue, detail.unit)})`}

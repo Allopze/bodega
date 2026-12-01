@@ -792,4 +792,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-hitos-migracion-pglite.test.ts",
   // UI-PAN-6: registro de una preventiva con hitos (pendiente, atraso, salto con permiso y auditoría, payload anterior, orden).
   "lib/__tests__/mantencion-hitos-registro-pglite.test.ts",
+  // UI-PAN-6: los hitos en lo que se ve (hoja de vida, detalle, lista y filtros, Excel de registros y de equipos, fila del Panel).
+  "lib/__tests__/mantencion-hitos-vistas-pglite.test.ts",
 ]

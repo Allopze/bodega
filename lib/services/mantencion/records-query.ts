@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, like, lte, or, sql,
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import {
-  fuelVehicles, mantRecordCorrectives, mantRecordItems, mantRecordObservations, mantRecords, mantWorkOrders, mantWorkshopUpdates, users, worksites,
+  fuelVehicles, mantRecordCorrectives, mantRecordItems, mantRecordMilestones, mantRecordObservations, mantRecords, mantWorkOrders, mantWorkshopUpdates, users, worksites,
   type MantEquipmentSnapshot,
 } from "@/db/schema"
 import { escapeLikePattern } from "@/lib/utils"
@@ -64,6 +64,11 @@ function recordActSql(visibility: RecordVisibility): SQL {
   return parts.length ? or(...parts)! : sql`false`
 }
 
+/** El registro tiene fila de hito con alguna de estas bases (subconsulta correlacionada). */
+function hasBasis(...bases: string[]): SQL {
+  return sql`exists (select 1 from ${mantRecordMilestones} m where m.record_id = ${mantRecords.id} and m.basis in (${sql.join(bases.map((basis) => sql`${basis}`), sql`, `)}))`
+}
+
 /** Predicado común de la lista, los indicadores y la exportación. */
 export function recordsWhere(viewer: MantViewer, filters: RecordFilters): SQL {
   const visibility = recordVisibility(viewer)
@@ -88,8 +93,10 @@ export function recordsWhere(viewer: MantViewer, filters: RecordFilters): SQL {
   if (filters.alert === "salto") conditions.push(eq(mantRecords.readingJumpAlert, true))
   if (filters.alert === "fuera") conditions.push(eq(mantRecords.outOfWorksite, true))
   if (filters.alert === "pauta") {
-    conditions.push(and(eq(mantRecords.kind, "P"), sql`${mantRecords.intervalValue} is distinct from ${mantRecords.suggestedIntervalValue}`))
+    // Un salto de jefatura (UI-PAN-6) o, sin hito que lo explique (ancla, repetida, por confirmar o anterior a los hitos), un intervalo distinto del sugerido.
+    conditions.push(and(eq(mantRecords.kind, "P"), sql`(${hasBasis("salto")} or (${mantRecords.intervalValue} is distinct from ${mantRecords.suggestedIntervalValue} and not ${hasBasis("pendiente", "migrada", "por_confirmar")}))`))
   }
+  if (filters.alert === "hito") conditions.push(and(eq(mantRecords.kind, "P"), eq(mantRecords.status, "vigente"), hasBasis("por_confirmar")))
   if (filters.alert === "duplicado") conditions.push(isNotNull(mantRecords.duplicateOfRecordId))
   if (filters.situation === "en_taller") {
     conditions.push(and(
@@ -135,7 +142,7 @@ export interface RecordListRow {
   registeredByName: string
   /** Preventiva: ítems «No realizado». */
   notDoneCount: number
-  alerts: { jump: boolean; outOfWorksite: boolean; manualSchedule: boolean; duplicate: boolean }
+  alerts: { jump: boolean; outOfWorksite: boolean; manualSchedule: boolean; milestoneToConfirm: boolean; duplicate: boolean }
   /** Correctiva que dejó el equipo en taller y sigue ahí. */
   workshop: { daysStopped: number | null; stale: boolean } | null
   /**
@@ -206,6 +213,7 @@ export async function listRecords(
       jump: mantRecords.readingJumpAlert,
       outOfWorksite: mantRecords.outOfWorksite,
       duplicateOf: mantRecords.duplicateOfRecordId,
+      milestoneBasis: sql<string | null>`(select m.basis from ${mantRecordMilestones} m where m.record_id = ${mantRecords.id})`,
       notDoneCount: sql<number>`(select count(*)::int from ${mantRecordItems} i where i.record_id = ${mantRecords.id} and i.value = 'NR')`,
       // Sólo la última observación (por el índice record_id, created_at): no se traen todas a memoria.
       lastObservationAnswered: sql<boolean>`coalesce((select o.responded_at is not null from ${mantRecordObservations} o where o.record_id = ${mantRecords.id} order by o.created_at desc, o.id desc limit 1), false)`,
@@ -252,7 +260,8 @@ export async function listRecords(
         alerts: {
           jump: row.jump,
           outOfWorksite: row.outOfWorksite,
-          manualSchedule: row.kind === "P" && row.intervalValue !== row.suggestedIntervalValue,
+          manualSchedule: row.kind === "P" && (row.milestoneBasis === "salto" || (row.milestoneBasis !== "pendiente" && row.milestoneBasis !== "migrada" && row.milestoneBasis !== "por_confirmar" && row.intervalValue !== row.suggestedIntervalValue)),
+          milestoneToConfirm: row.kind === "P" && row.milestoneBasis === "por_confirmar",
           duplicate: row.duplicateOf !== null,
         },
         workshop: open.has(row.id) ? { daysStopped: open.get(row.id)!.daysStopped, stale: open.get(row.id)!.stale } : null,

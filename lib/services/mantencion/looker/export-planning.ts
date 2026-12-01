@@ -18,6 +18,9 @@ export const PLANNING_SHEET_NAMES: Record<MantUnit, string> = {
   h: "Consolidado por horas",
 }
 
+/** El hito está por confirmar: ni un hueco ni un número calculado con la regla vieja (UI-PAN-6). */
+const TO_CONFIRM = "Por confirmar"
+
 const STATE: Record<PlanningTone, string> = {
   danger: "Vencida",
   warn: "Próxima",
@@ -28,7 +31,8 @@ const STATE: Record<PlanningTone, string> = {
 /** La observación dice lo que la pantalla marca con un lápiz, con «Declarada» o con el tooltip de la fecha. */
 function observation(row: PlanningRow): string | null {
   const parts: string[] = []
-  if (row.manual) parts.push(row.manualReason ? `Intervalo ajustado a mano: ${row.manualReason}` : "Intervalo ajustado a mano")
+  if (row.manual) parts.push(row.manualReason ? `Salto decidido: ${row.manualReason}` : "Salto decidido por jefatura")
+  if (row.milestoneToConfirm) parts.push("Hito por confirmar")
   if (row.declared) parts.push(row.evidence ? `Preventiva declarada (respaldo: ${row.evidence})` : "Preventiva declarada")
   if (row.estimatedDate == null && row.estimateNote) parts.push(`Sin fecha estimada: ${row.estimateNote}`)
   return parts.length > 0 ? parts.join("; ") : null
@@ -46,9 +50,9 @@ export function planningSheet(rows: readonly PlanningRow[], unit: MantUnit): Rep
     row.scheduleName,
     row.frequency,
     excelPlainDate(row.lastDate),
-    row.programmed,
+    row.milestoneToConfirm ? TO_CONFIRM : row.programmed,
     row.real,
-    row.delta == null ? null : timingText(row, unit),
+    row.delta == null ? (row.milestoneToConfirm ? TO_CONFIRM : null) : timingText(row, unit),
     row.current,
     row.next,
     row.remaining,
@@ -88,8 +92,8 @@ export function planningSheet(rows: readonly PlanningRow[], unit: MantUnit): Rep
 export function planningNotes(cross: ResolvedCrossFilters, unit: MantUnit, undated?: number): string[] {
   const symbol = unit === "km" ? "km" : "horas"
   const notes = [
-    "Próxima = punto de la última mantención + intervalo base de la pauta. Si el jefe de mantención ajustó el intervalo, la columna «Observación» lo indica con su motivo.",
-    `«Tocaba a los» es el punto de la pauta en que correspondía la última mantención; «Se hizo a los», la lectura real de ese día. La próxima se calcula desde el punto que tocaba, aunque se haya hecho tarde. «¿A tiempo?» dice la diferencia en ${symbol} entre ambos puntos; hasta el 1 % del intervalo cuenta como a tiempo.`,
+    "La pendiente se hace siempre: la próxima mantención es el hito siguiente al que cubrió la última, aunque se haya hecho tarde o antes. Si jefatura decidió hacer el hito siguiente al pendiente (un salto), la columna «Observación» lo indica con su motivo.",
+    `«Tocaba a los» es el hito de la pauta que correspondía a la última mantención (guardado al firmarla); «Se hizo a los», la lectura real de ese día. «¿A tiempo?» dice la diferencia en ${symbol} entre ambos puntos; hasta el 1 % del intervalo cuenta como a tiempo. Si el hito está por confirmar, ambas columnas dicen «Por confirmar» hasta que jefatura lo resuelva.`,
     `«Faltan» = próxima − lectura actual (cero o negativo: vencida). «Estado» sigue el semáforo de la pantalla: Vencida (faltan 0 o menos), Próxima (faltan hasta el ${Math.round(NEXT_THRESHOLD * 100)} % del intervalo base) y Al día. Filas ordenadas por lo que falta: lo vencido primero.`,
     "La fecha estimada usa el uso diario de los últimos 30 días (lecturas oficiales del equipo). Es una referencia: no cambia el estado. Sin lecturas suficientes, sin uso o con un uso poco creíble queda vacía y la observación dice por qué.",
     "Una celda vacía es un dato que no existe, no un cero (p. ej. un equipo sin lectura, sin pauta o sin mantención).",

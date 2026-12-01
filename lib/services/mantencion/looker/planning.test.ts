@@ -68,16 +68,69 @@ describe("Planificación · A, B, delta y faltantes", () => {
     expect(planned.manual).toBe(false)
   })
 
-  it("marca el ajuste manual con su motivo", () => {
+  it("marca el salto de jefatura con su motivo: tocaba el 340.000 y se hizo el 350.000", () => {
     const planned = toPlanningRow(row({
       recentPreventives: [{
-        id: "p-1", folio: "P-0001", reading: 339_990, date: "2026-10-15", intervalValue: 10_000,
+        id: "p-1", folio: "P-0001", reading: 349_000, date: "2026-10-15", intervalValue: 10_000,
         suggestedIntervalValue: 40_000, manualScheduleReason: "El jefe adelantó el servicio",
-        milestone: 340_000, dueMilestone: 340_000, milestoneBasis: "pendiente", milestoneReason: null,
+        milestone: 350_000, dueMilestone: 340_000, milestoneBasis: "salto", milestoneReason: "El jefe adelantó el servicio",
       }],
+      status: {
+        state: "al_dia", currentReading: { value: 349_500, date: "2026-11-01", source: "P-0002" }, nextReading: 360_000, remaining: 10_500, nextIntervalValue: 10_000,
+        lastPreventive: { reading: 349_000, date: "2026-10-15", intervalValue: 10_000, milestone: 350_000, origin: "firmada", evidence: "P-0001" },
+      },
     }), period)
     expect(planned.manual).toBe(true)
     expect(planned.manualReason).toBe("El jefe adelantó el servicio")
+    // Se mide contra lo que tocaba (decisión 1A), no contra el hito elegido.
+    expect(planned.programmed).toBe(340_000)
+    expect(planned.covered).toBe(350_000)
+    expect(planned.delta).toBe(-9_000)
+    expect(planned.milestoneBasis).toBe("salto")
+  })
+
+  it("una mantención atrasada más de medio intervalo sale TARDE (antes salía «antes» en verde): tocaba el 80.000, se hizo a los 101.000", () => {
+    const planned = toPlanningRow(row({
+      intervals: [40_000, 80_000, 120_000], cyclic: true,
+      recentPreventives: [{
+        id: "p-1", folio: "P-0001", reading: 101_000, date: "2026-10-15", intervalValue: 80_000, suggestedIntervalValue: 80_000, manualScheduleReason: null,
+        milestone: 80_000, dueMilestone: 80_000, milestoneBasis: "pendiente", milestoneReason: null,
+      }],
+      status: {
+        state: "al_dia", currentReading: { value: 102_000, date: "2026-11-01", source: "P-0002" }, nextReading: 120_000, remaining: 18_000, nextIntervalValue: 120_000,
+        lastPreventive: { reading: 101_000, date: "2026-10-15", intervalValue: 80_000, milestone: 80_000, origin: "firmada", evidence: "P-0001" },
+      },
+    }), period)
+    expect(planned).toMatchObject({ programmed: 80_000, real: 101_000, delta: -21_000, next: 120_000, base: 40_000 })
+    expect(timingText(planned, "km")).toBe("21.000 km tarde")
+    expect(timingTone(planned)).toBe("danger")
+  })
+
+  it("con el hito por confirmar no hay «Tocaba a los» ni diferencia: ningún número calculado con la regla vieja", () => {
+    const planned = toPlanningRow(row({
+      recentPreventives: [{
+        id: "p-1", folio: "P-0001", reading: 339_990, date: "2026-10-15", intervalValue: 40_000, suggestedIntervalValue: 40_000, manualScheduleReason: null,
+        milestone: null, dueMilestone: 340_000, milestoneBasis: "por_confirmar", milestoneReason: null,
+      }],
+      status: {
+        state: "proxima", currentReading: { value: 345_000, date: "2026-11-01", source: "P-0002" }, nextReading: 350_000, remaining: 5_000, nextIntervalValue: 10_000,
+        lastPreventive: { reading: 339_990, date: "2026-10-15", intervalValue: 40_000, milestone: null, origin: "firmada", evidence: "P-0001" }, milestoneUnresolved: true,
+      },
+    }), period)
+    expect(planned).toMatchObject({ programmed: null, delta: null, covered: null, milestoneToConfirm: true, milestoneBasis: "por_confirmar", real: 339_990 })
+    // El estado y la próxima siguen (con la regla vieja marcada): el equipo no desaparece de la lista.
+    expect(planned).toMatchObject({ next: 350_000, remaining: 5_000, state: "proxima" })
+  })
+
+  it("la declarada se mide contra su propio hito; sin hito queda por confirmar", () => {
+    const status = (milestone: number | null) => ({
+      state: "al_dia" as const, currentReading: { value: 1_000, date: "2026-11-01", source: "x" }, nextReading: 1_200, remaining: 200, nextIntervalValue: 300,
+      lastPreventive: { reading: 910, date: "2026-09-01", intervalValue: 300, milestone, origin: "declarada" as const, evidence: "Factura 123" },
+    })
+    const withMilestone = toPlanningRow(row({ recentPreventives: [], status: status(900) }), period)
+    expect(withMilestone).toMatchObject({ programmed: 900, covered: 900, delta: -10, milestoneToConfirm: false, declared: true, milestoneBasis: null })
+    const without = toPlanningRow(row({ recentPreventives: [], status: status(null) }), period)
+    expect(without).toMatchObject({ programmed: null, delta: null, milestoneToConfirm: true })
   })
 
   it("rotula la preventiva declarada y su respaldo", () => {

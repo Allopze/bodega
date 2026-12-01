@@ -222,7 +222,6 @@ describe("legacyPointForReading: sólo para quien no tiene cadena de hitos", () 
     "lib/mantencion/status.ts",
     "lib/mantencion/client/flow-validate.ts",
     "lib/services/mantencion/records-create-milestone.ts",
-    "lib/services/mantencion/looker/planning.ts",
   ]
 
   function sources(dir: string, out: string[] = []): string[] {

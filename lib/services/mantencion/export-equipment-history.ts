@@ -113,17 +113,26 @@ export async function exportEquipmentHistory(session: Session, vehicleId: string
     excelDateTime(r.voidedAt),
     excelDateTime(r.signedAt),
     excelDateTime(r.receivedAt),
+    // Hitos de la preventiva (UI-PAN-6): lo que tocaba, lo que cubrió y, si hubo salto, quién, cuándo y por qué.
+    r.kind === "P" ? r.milestone?.due ?? null : null,
+    r.kind === "P" ? r.milestone?.covered ?? null : null,
+    r.milestone?.basis === "salto" ? r.milestone.decidedByName ?? "" : "",
+    r.milestone?.basis === "salto" ? excelDateTime(r.milestone.decidedAt) : null,
+    r.milestone?.basis === "salto" ? r.milestone.reason ?? "" : "",
+    r.kind === "P" ? yesNo(r.milestone?.basis === "por_confirmar") : "",
   ])
   const signedHeaders = [
     "Folio", "Fecha del trabajo", "Tipo", "Intervalo", "Faena", "Lectura", "Unidad", "Lectura anterior",
     "Hecho por", "Registrado por", "Detalle de autoría", "Horas", "Pasó por taller", "Entró a taller", "Salió de taller", "Días en taller",
     "Estado", "Revisión", "Motivo de anulación", "Anulado por", "Anulado el", "Firmado el", "Recibido en la plataforma",
+    "Hito que tocaba", "Hito que cubrió", "Salto decidido por", "Salto decidido el", "Motivo del salto", "Hito por confirmar",
   ]
 
   const leadFormats = { 1: EXCEL_DATE_FORMAT }
   const signedFormats = {
     1: EXCEL_DATE_FORMAT, 3: "#,##0", 5: "#,##0.0", 7: "#,##0.0", 11: "0.0",
     13: EXCEL_DATE_FORMAT, 14: EXCEL_DATE_FORMAT, 20: EXCEL_DATETIME_FORMAT, 21: EXCEL_DATETIME_FORMAT, 22: EXCEL_DATETIME_FORMAT,
+    23: "#,##0", 24: "#,##0", 26: EXCEL_DATETIME_FORMAT,
   }
   const signedSheet: ReportSheet = { worksheetName: SIGNED_SHEET, headers: signedHeaders, rows: signedRows, columnFormats: signedFormats }
   const signedDetail: ReportSheet[] = [
