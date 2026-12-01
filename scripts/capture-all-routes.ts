@@ -124,6 +124,15 @@ loadEnvConfig(process.cwd())
 
 export type CaptureMode = "modals" | "tabs" | "interactive" | "full"
 
+/**
+ * Clave de origen del trabajo del historial que respalda
+ * `/mantencion/registros/historicos/[id]`. `getHistoricalRecord` exige 64 hex
+ * (la clave es el SHA-256 del formulario original), así que no puede derivarse
+ * del slug como las demás fichas: se fija acá y la ruta y el fixture la
+ * comparten, igual que los demás IDs de auditoría.
+ */
+const HISTORICAL_RECORD_CAPTURE_KEY = "a".repeat(64)
+
 const desktop = { name: "desktop", width: 1920, height: 1080 }
 const mobile = { name: "mobile", width: 390, height: 844 }
 
@@ -665,6 +674,10 @@ const routeTargets: RouteTarget[] = [
   { slug: "seguimiento-documento", path: "/seguimiento?tab=documento", auth: true, notes: "Buscador por código, sin consulta" },
   { slug: "seguimiento-documento-resultado", path: "/seguimiento?tab=documento&codigo=OC-2026-0001", auth: true, notes: "Expediente resuelto desde el código de la OC" },
   { slug: "bodega-trazabilidad", path: "/bodega/trazabilidad", auth: true, allowedPaths: ["/seguimiento"], captureView: false, notes: "Compatibilidad: redirige a Seguimiento de solicitudes." },
+  /* El detalle de ítem se mudó a `/seguimiento/[itemId]`; esta página sólo redirige
+   * (lo documenta su propio `page.tsx`). Declarada para que el patrón dinámico
+   * tenga su fixture y el redirect siga demostrado. */
+  { slug: "bodega-trazabilidad-item-legacy", path: "/bodega/trazabilidad/req-item-audit-1", auth: true, allowedPaths: ["/seguimiento/req-item-audit-1"], captureView: false, notes: "Compatibilidad: redirige al detalle de Seguimiento." },
   { slug: "trazabilidad", path: "/trazabilidad", auth: true, allowedPaths: ["/seguimiento"], captureView: false, notes: "Compatibilidad: redirige a Seguimiento de solicitudes." },
   { slug: "trazabilidad-detalle", path: "/trazabilidad/req-item-audit-1", auth: true, allowedPaths: ["/seguimiento/req-item-audit-1"], captureView: false, notes: "Compatibilidad: redirección." },
   { slug: "trazabilidad-trabajador", path: "/trazabilidad/trabajador/worker-audit-1", auth: true, allowedPaths: ["/bodega/trazabilidad/trabajador/worker-audit-1"], captureView: false, notes: "Compatibilidad: redirección." },
@@ -696,14 +709,33 @@ const routeTargets: RouteTarget[] = [
   // Mantención de equipos (módulo nuevo): fixtures propios para que las capturas
   // muestren el panel, un registro con su PDF y el editor de pautas con datos.
   { slug: "mantencion-panel", path: "/mantencion/panel", auth: true },
-  { slug: "mantencion-registros", path: "/mantencion/registros", auth: true },
+  // Son enlaces con query, no tabs ARIA: el barrido de interacciones no los descubre.
+  { slug: "mantencion-panel-planificacion", path: "/mantencion/panel?pestana=planificacion", auth: true },
+  { slug: "mantencion-panel-correctivo", path: "/mantencion/panel?pestana=correctivo", auth: true },
+  { slug: "mantencion-panel-preventivo", path: "/mantencion/panel?pestana=preventivo", auth: true },
+  { slug: "mantencion-panel-correctivo-datos", path: "/mantencion/panel?pestana=correctivo&desde=2026-05-01&hasta=2026-06-30", auth: true, notes: "Período de los ejemplos de captura." },
+  { slug: "mantencion-panel-preventivo-datos", path: "/mantencion/panel?pestana=preventivo&desde=2026-05-01&hasta=2026-06-30", auth: true, notes: "Período de los ejemplos de captura." },
+  /* Entradas de menú que sólo redirigen (lo dice cada `page.tsx`): sin declarar
+   * su destino, la corrida las marcaba «URL final no declarada» y el gate de
+   * integridad del módulo quedaba en rojo por seis rutas que funcionan. */
+  { slug: "mantencion", path: "/mantencion", auth: true, allowedPaths: ["/mantencion/panel"], captureView: false, notes: "Entrada del módulo: abre el Panel, o el Registro/OT según el permiso." },
+  { slug: "mantencion-registros", path: "/mantencion/registros", auth: true, allowedPaths: ["/mantencion/registros?revision=pendiente"], notes: "Sin pestaña, la lista abre en «Por revisar»." },
+  { slug: "mantencion-configuracion", path: "/mantencion/configuracion", auth: true, allowedPaths: ["/mantencion/pautas"], captureView: false, notes: "Entrada de Configuración: abre la primera pantalla que el permiso deja ver." },
+  { slug: "mantencion-indicadores", path: "/mantencion/indicadores", auth: true, allowedPaths: ["/mantencion/panel"], captureView: false, notes: "Compatibilidad: los Indicadores son ahora el Panel (2026-11-14)." },
+  { slug: "mantencion-notas-pedido", path: "/mantencion/notas-pedido", auth: true, allowedPaths: ["/mantencion/notas-pedido?estado=por_revisar"], notes: "Sin pestaña, la bandeja abre en «Por revisar»." },
+  { slug: "mantencion-ot", path: "/mantencion/ot", auth: true, allowedPaths: ["/mantencion/ot?estado=en_ejecucion"], notes: "Sin pestaña, la lista abre en la primera etapa con trabajo." },
   { slug: "mantencion-registro-detalle", path: "/mantencion/registros/mant-record-audit-1", auth: true },
   { slug: "mantencion-registro-print", path: "/mantencion/registros/mant-record-audit-1/print", auth: true },
+  /* El detalle de un trabajo del historial de formularios. La clave de origen es
+   * un SHA-256 de 64 hex (`getHistoricalRecord` rechaza cualquier otra forma), así
+   * que la URL no puede ser legible: el fixture la fija y la ruta la declara. */
+  { slug: "mantencion-registro-historico-detalle", path: `/mantencion/registros/historicos/${HISTORICAL_RECORD_CAPTURE_KEY}`, auth: true },
   { slug: "mantencion-ot-detalle", path: "/mantencion/ot/mant-ot-audit-1", auth: true },
   { slug: "mantencion-ot-print", path: "/mantencion/ot/mant-ot-audit-1/print", auth: true },
   { slug: "mantencion-nota-pedido-detalle", path: "/mantencion/notas-pedido/mant-np-audit-1", auth: true },
   { slug: "mantencion-equipos", path: "/mantencion/equipos", auth: true },
   { slug: "mantencion-equipo-detalle-legacy", path: "/mantencion/equipos/fuel-veh-audit-1", auth: true, allowedPaths: ["/flota/fuel-veh-audit-1/mantencion"], captureView: false, notes: "Compatibilidad: redirige a la pestaña Mantención de la ficha del vehículo." },
+  { slug: "mantencion-equipo-ficha", path: "/flota/fuel-veh-audit-1/mantencion", auth: true },
   { slug: "mantencion-equipo-nuevo", path: "/mantencion/equipos/nuevo", auth: true },
   { slug: "mantencion-equipo-importar", path: "/mantencion/equipos/importar", auth: true },
   { slug: "mantencion-pautas", path: "/mantencion/pautas", auth: true },
@@ -712,6 +744,10 @@ const routeTargets: RouteTarget[] = [
   { slug: "mantencion-repuestos", path: "/mantencion/repuestos", auth: true },
   { slug: "mantencion-repuesto-detalle", path: "/mantencion/repuestos/rpt-audit-1", auth: true },
   { slug: "mantencion-app", path: "/m/mantencion", auth: true },
+  /* La puerta de la app instalada. Es pública (`PUBLIC_PATHS`) y el barrido de
+   * rutas sin sesión la alcanza antes del login, que es justo el estado que hay
+   * que documentar: quien abre la app sin sesión ve este formulario. */
+  { slug: "mantencion-app-entrar", path: "/m/mantencion/entrar", auth: false, notes: "Login propio de la app del mecánico (sin sesión, sin datos)." },
   { slug: "ti", path: "/ti", auth: true },
   { slug: "ti-activos", path: "/ti/activos", auth: true },
   { slug: "ti-activo-detalle", path: "/ti/activos/it-asset-audit-1", auth: true },
@@ -862,6 +898,7 @@ const routeTargets: RouteTarget[] = [
   { slug: "prevencion-incidentes-re20-print", path: "/prevencion/incidentes/inc-audit-1/re20/print", auth: true, notes: "Expediente RE-20 imprimible (RE-20-02 a RE-20-13); las secciones reservadas solo aparecen con propósito." },
   { slug: "prevencion-incidentes-procedimiento", path: "/prevencion/incidentes/inc-audit-1/procedimiento", auth: true, expectedStatus: 404, captureView: false, notes: "No existe página App Router para este subpath: la investigación RE-20 se gestiona dentro del detalle canónico del incidente." },
   { slug: "prevencion-miper", path: "/prevencion/miper", auth: true },
+  { slug: "prevencion-miper-detalle", path: "/prevencion/miper/risk-matrix-audit-1", auth: true, notes: "Espacio de trabajo de la MIPER faena Mininco (matriz legacy sembrada): resumen, matriz y programa." },
   { slug: "prevencion-miper-control", path: "/prevencion/miper/controles/risk-control-audit-1", auth: true },
   { slug: "prevencion-cgrd-mapa", path: "/prevencion/cgrd/mapa", auth: true, notes: "Mapa de riesgos: instrumento propio del DS 44 art. 62, alojado en CGRD desde el 2026-09-22." },
   { slug: "prevencion-requisitos-legales", path: "/prevencion/requisitos-legales", auth: true },
@@ -999,7 +1036,7 @@ const seedCoverage: CaptureSeedArea[] = [
   { section: "dte", fixtures: ["documento conciliado con factura de OC", "documento sin vínculo interno", "nota de crédito recibida", "corrida de sincronización con conciliación parcial"] },
   { section: "analitica", fixtures: ["compras", "combustible", "flota", "EPP"] },
   { section: "flota", fixtures: ["vehículos activos", "cargas de combustible"] },
-  { section: "mantencion", fixtures: ["panel con indicadores", "registro preventivo con su PDF", "equipo con perfil y pauta", "pauta con matriz", "credencial de dispositivo", "repuesto de catálogo con N° de parte"] },
+  { section: "mantencion", fixtures: ["panel con indicadores", "registro preventivo con su PDF", "trabajo del historial de formularios con equipo y faena vinculados", "equipo con perfil y pauta", "pauta con matriz", "credencial de dispositivo", "repuesto de catálogo con N° de parte"] },
   { section: "ti", fixtures: ["activo asignado con acta de custodia", "ticket TI abierto asociado a activo", "activo disponible con garantía vigente", "activo con garantía vencida y reparación costosa", "garantía por vencer dentro de 30 días", "licencia con asignaciones a trabajador y equipo", "mantención correctiva con costo alto", "mantención preventiva", "baja de activo autorizada", "sistemas de acceso con trabajador activo y suspendido", "checklist de alta con tareas pendientes", "proveedor TI con vínculo de reparación y de venta"] },
   { section: "combustibles", fixtures: ["cargas de combustible", "lote de consumos con registros asociados y sin asociar", "lote de log operacional con faena pendiente de asociar", "carga TAE con resultado público", "lote TAE histórico con carga observada y rechazo", "vehículos de combustible", "proveedores de combustible", "cuentas corrientes", "reportes mensuales"] },
   { section: "repuestos", fixtures: ["solicitud de repuestos", "ítem libre", "cotización pendiente"] },
@@ -1121,9 +1158,16 @@ function buildCaptureRouteInventory(): CaptureRouteInventory {
   const declaredRoutes = routeTargets.map((route) => ({ ...route }))
   const autoDiscovered = createDiscoveredCaptureRoutes(discovered, declaredRoutes)
   const allRoutes = [...declaredRoutes, ...autoDiscovered]
+  /* Un patrón dinámico sólo lo cubre un destino declarado a mano: las rutas
+   * automáticas son siempre estáticas y su pathname puede coincidir con un
+   * `[param]` por pura casualidad de segmentos. Comparar contra todas las rutas
+   * daba por cubierto `/mantencion/registros/historicos/[id]` con la página
+   * hermana `/mantencion/registros/historicos/importar`, y el detalle de un
+   * trabajo del historial nunca se capturaba mientras el inventario juraba que
+   * no faltaba nada. */
   const unresolvedDynamicPatterns = discovered.filter((pattern) =>
     pattern.dynamic
-    && !patternMatchesAnyRoute(pattern, allRoutes)
+    && !patternMatchesAnyRoute(pattern, declaredRoutes)
   )
 
   return { discovered, routes: allRoutes, autoDiscovered, unresolvedDynamicPatterns }
@@ -5940,6 +5984,9 @@ async function prepareDatabase(captureDbUrl: string) {
     requestedByUserId: userId,
     requesterName: "Admin E2E",
     repairDescription: "Ruido en el tren delantero al frenar",
+    actionType: "correctiva",
+    laborHours: 4.5,
+    workPerformed: "Cambio de pastillas y revisión de discos de freno",
     status: "en_ejecucion",
     assignedToUserId: userId,
     assignedByUserId: userId,
@@ -5978,6 +6025,71 @@ async function prepareDatabase(captureDbUrl: string) {
     tokenHash: "a".repeat(64), label: "Tablet de captura", createdAt: now,
     expiresAt: new Date(Date.parse(now) + 30 * 86_400_000).toISOString(),
   }).onConflictDoNothing()
+  /* Trabajo del historial de formularios: respalda la lista
+   * `/mantencion/registros/historicos` y el detalle `[id]`. Va vinculado al
+   * equipo y a la faena de los demás fixtures para que la ficha muestre la
+   * lectura con unidad, los vecinos del equipo y el enlace a `/flota/[id]`, en
+   * vez de las advertencias de «equipo/faena sin identificar». */
+  await db.insert(schema.mantHistoricalRecords).values({
+    sourceKey: HISTORICAL_RECORD_CAPTURE_KEY,
+    fingerprint: "capture-historical-record-1",
+    sourceFile: "Consolidado mantención 2026.xlsx",
+    sourceSheet: "MAYO",
+    sourceRow: 42,
+    submittedAt: "2026-05-14T15:20:00.000",
+    worksiteText: "Faena Mininco",
+    worksiteId,
+    equipmentText: "FD-71-22",
+    vehicleId: "fuel-veh-audit-1",
+    equipmentMatch: "linked",
+    orderText: "MPSTF-0147",
+    kindText: "Mantención preventiva",
+    readingText: "10.050",
+    description: "Cambio de aceite, filtros y revisión de frenos del equipo de supervisión.",
+    entryDate: "2026-05-12",
+    exitDate: "2026-05-14",
+    hoursText: "6,5",
+    fields: [
+      { header: "Fecha de envío", value: "2026-05-14" },
+      { header: "Equipo", value: "FD-71-22" },
+      { header: "Faena", value: "Faena Mininco" },
+      { header: "N° de orden", value: "MPSTF-0147" },
+      { header: "Tipo de trabajo", value: "Mantención preventiva" },
+      { header: "Lectura del equipo (km)", value: "10.050" },
+      { header: "Trabajo realizado", value: "Cambio de aceite, filtros y revisión de frenos del equipo de supervisión." },
+      { header: "Horas hombre", value: "6,5" },
+      { header: "Taller externo", value: "MAESTRANZA MELO" },
+      { header: "Correo", value: "supervisor@chome.cl" },
+    ],
+    importedBy: userId,
+    sourceRecordId: "MT-00042",
+    originSource: "Formulario anterior",
+    actionType: "preventiva",
+    laborHours: 6.5,
+    downtimeDays: 2,
+    specialties: ["mecanica"],
+    contractText: "Rodantes",
+    qualityNotes: null,
+    isTest: false,
+  }).onConflictDoNothing()
+
+  // Pauta histórica con detalle: alimenta los gráficos y la matriz preventivos
+  // en el período fijo de las vistas de ejemplo, independiente del mes actual.
+  await db.insert(schema.mantHistoricalScheduleChecks).values({
+    sourceKey: "capture-check-audit-1", fingerprint: "capture-check-audit-1",
+    sourceFile: "pautas-ejemplo.xlsx", sourceSheet: "PREVENTIVAS", sourceRow: 2,
+    submittedAt: "2026-05-14 12:00:00", performedOn: "2026-05-14",
+    formKind: "CAMIONES", scheduleLabel: "10.000 KM", equipmentText: "FD-71-22",
+    vehicleId: "fuel-veh-audit-1", equipmentMatch: "linked", worksiteText: "Faena Mininco", worksiteId,
+    reading: 10_050, doneCount: 2, notDoneCount: 1, notApplicableCount: 0, compliance: 0.6667,
+    mechanic: "Mecánico de ejemplo", observations: "Revisar desgaste de pastillas de freno.",
+    fields: [], importedBy: userId,
+  }).onConflictDoNothing()
+  await db.insert(schema.mantHistoricalScheduleItems).values([
+    { sourceKey: "capture-check-item-1", checkSourceKey: "capture-check-audit-1", itemName: "Cambio de aceite", result: "realizado", sortOrder: 0 },
+    { sourceKey: "capture-check-item-2", checkSourceKey: "capture-check-audit-1", itemName: "Cambio de filtros", result: "realizado", sortOrder: 1 },
+    { sourceKey: "capture-check-item-3", checkSourceKey: "capture-check-audit-1", itemName: "Revisión de frenos", result: "no_realizado", sortOrder: 2 },
+  ]).onConflictDoNothing()
 
   await pgClient.end()
 }

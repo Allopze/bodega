@@ -33,6 +33,21 @@ import {
 
 const root = process.cwd()
 
+describe("capturas de mantención", () => {
+  it("incluye las secciones enlazadas del panel y la ficha de mantención del equipo", () => {
+    const paths = getCaptureRoutes("mantencion").map((route) => route.path)
+    expect(paths).toEqual(expect.arrayContaining([
+      "/mantencion/panel",
+      "/mantencion/panel?pestana=planificacion",
+      "/mantencion/panel?pestana=correctivo",
+      "/mantencion/panel?pestana=preventivo",
+      "/mantencion/panel?pestana=correctivo&desde=2026-05-01&hasta=2026-06-30",
+      "/mantencion/panel?pestana=preventivo&desde=2026-05-01&hasta=2026-06-30",
+      "/flota/fuel-veh-audit-1/mantencion",
+    ]))
+  })
+})
+
 describe("shiftCaptureDateMonths", () => {
   /**
    * Los fixtures de vigencias (garantías TI, licencias, comité GRD) usan
@@ -202,9 +217,31 @@ describe("capture-all-routes route inventory", () => {
     expect(orphans).toEqual([])
   })
 
+  /*
+   * Un patrón dinámico sólo queda cubierto por un destino declarado a mano. Las
+   * rutas automáticas son estáticas y su pathname puede coincidir con un
+   * `[param]` por casualidad de segmentos: así `/mantencion/registros/historicos/
+   * [id]` se daba por cubierto con la página hermana `.../importar`, el detalle
+   * de un trabajo del historial nunca se capturaba y el inventario juraba que no
+   * faltaba nada. La prueba compara contra los destinos manuales, no contra todos.
+   */
+  it("exige un fixture propio para cada patrón dinámico, sin darlo por cubierto con una página hermana", () => {
+    const inventory = getCaptureRouteInventory()
+    const manualPathnames = (inventory.routes as RouteTarget[])
+      .filter((route) => route.source !== "filesystem")
+      .map((route) => new URL(route.path, "http://localhost").pathname)
+
+    expect(inventory.unresolvedDynamicPatterns).toEqual([])
+    // El caso original: la página estática hermana no puede tapar el patrón.
+    expect(routePatternMatches("/mantencion/registros/historicos/[id]", "/mantencion/registros/historicos/importar")).toBe(true)
+    expect(manualPathnames.filter((pathname) =>
+      routePatternMatches("/mantencion/registros/historicos/[id]", pathname)
+      && pathname !== "/mantencion/registros/historicos/importar",
+    )).not.toHaveLength(0)
+  })
+
   it("declares representative mock data for every operational section", () => {
     const sections = getCaptureSeedCoverage().map((area) => area.section)
-
     expect(sections).toEqual(expect.arrayContaining([
       "dashboard",
       "solicitudes",
@@ -279,6 +316,9 @@ describe("capture-all-routes route inventory", () => {
       expect.objectContaining({ slug: "prevencion-higiene-programa-detalle", path: "/prevencion/higiene/programas/programa-audit-1" }),
       expect.objectContaining({ slug: "prevencion-documentacion-detalle", path: "/prevencion/documentacion/doc-audit-1" }),
       expect.objectContaining({ slug: "prevencion-miper-control", path: "/prevencion/miper/controles/risk-control-audit-1" }),
+      expect.objectContaining({ slug: "prevencion-miper-detalle", path: "/prevencion/miper/risk-matrix-audit-1" }),
+      expect.objectContaining({ slug: "mantencion-registro-historico-detalle" }),
+      expect.objectContaining({ slug: "bodega-trazabilidad-item-legacy", captureView: false }),
       expect.objectContaining({ slug: "prevencion-incidentes-detalle", path: "/prevencion/incidentes/inc-audit-1" }),
       expect.objectContaining({ slug: "prevencion-incidentes-procedimiento", expectedStatus: 404, captureView: false }),
       expect.objectContaining({ slug: "prevencion-inspeccion-detalle", path: "/prevencion/inspecciones/insp-audit-1" }),
