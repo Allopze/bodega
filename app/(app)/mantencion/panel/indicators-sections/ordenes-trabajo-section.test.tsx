@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen, within } from "@testing-library/react"
+import { CHART_COLORS } from "@/lib/chart-palette"
 import { describe, expect, it, vi } from "vitest"
 
 // Los gráficos de recharts se sustituyen: aquí se mira la estructura de las secciones (tira de cifras,
@@ -69,8 +70,8 @@ describe("WorkOrdersSection", () => {
     expect(chart.getAttribute("data-order")).toBe("input")
     expect(within(chart).getByRole("link", { name: "Por asignar" }).getAttribute("href")).toBe("/mantencion/ot?estado=solicitada")
     expect(within(chart).getByText(/En taller/)).toBeTruthy()
-    // Un solo tono, el de lo pendiente: ninguna etapa abierta sale en el verde de lo terminado (paso 5).
-    expect([...chart.querySelectorAll("li")].map((item) => item.getAttribute("data-color"))).toEqual(["var(--color-signal)", "var(--color-signal)"])
+    // Sólo «Por asignar» va en naranja (lo pendiente); la etapa en curso va en el tono categórico, no en el naranja (punto 5).
+    expect([...chart.querySelectorAll("li")].map((item) => item.getAttribute("data-color"))).toEqual(["var(--color-signal)", CHART_COLORS.violet])
     expect(region.textContent).not.toMatch(/solicitada|en_ejecucion/)
     expect(screen.getByTestId("chart-flow")).toBeTruthy()
     expect(screen.getByTestId("chart-mix")).toBeTruthy()

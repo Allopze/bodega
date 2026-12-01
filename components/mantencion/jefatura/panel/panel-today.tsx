@@ -266,9 +266,8 @@ export function dueThisWeek(overdue: number, dueIn7Days: number): number {
 /**
  * «Mantenciones vencidas» (antes «Vencen en 7 días», que eran las mismas 7 vencidas: ninguna vencía esa semana). La cifra
  * es sólo lo vencido, y el secundario dice cuántas más vencen esta semana. El enlace abre lo que la cifra cuenta:
- * `estado=vencida`. Sin vencidas pero con alguna por vencer, abre `vence=7`, que entonces lista justo esas. La tira admite un
- * enlace por cifra: con vencidas y por vencer a la vez, la semana se lee en el secundario pero no se abre aparte (`vence=7`
- * listaría las vencidas más esas, y la cifra dejaría de ser lo que lista su destino).
+ * `estado=vencida`. Sin vencidas pero con alguna por vencer, abre `vence=7`, que entonces lista justo esas. Con vencidas y
+ * por vencer a la vez, la semana es su propio enlace (`secondaryHref`, `vence=7`).
  */
 function overdueStat(overdue: number, dueIn7Days: number, hrefs: ReturnType<typeof panelTodayHrefs>): SummaryStat {
   const soon = dueThisWeek(overdue, dueIn7Days)
@@ -282,7 +281,11 @@ function overdueStat(overdue: number, dueIn7Days: number, hrefs: ReturnType<type
     valueKind: overdue === 0 ? "text" : "number",
     tone: overdue > 0 ? "signal" : undefined,
     secondary: soonText,
-    ...(overdue > 0 ? { href: hrefs.overdue } : soon > 0 ? { href: hrefs.dueSoon } : {}),
+    // Con vencidas, la cifra abre las vencidas y el «y N vencen esta semana» abre `vence=7` (que lista también
+    // las vencidas, arriba de esas N). Sin vencidas, la cifra es el texto «Ninguna» y el enlace va en la semana.
+    ...(overdue > 0
+      ? { href: hrefs.overdue, ...(soon > 0 ? { secondaryHref: hrefs.dueSoon } : {}) }
+      : soon > 0 ? { href: hrefs.dueSoon } : {}),
   }
 }
 

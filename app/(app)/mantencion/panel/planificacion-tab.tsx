@@ -77,9 +77,9 @@ export async function PlanificacionTab({
   const clearAction = clearHref ? <ClearFiltersAction href={clearHref} /> : undefined
   // Los que se dibujan sin fecha estimada se cuentan aquí una vez, en vez de repetirlo fila por fila.
   const undatedDrawn = remainingBarRows(data.rows).slice(0, TOP_EQUIPMENT).filter((row) => !row.estimatedDate).length
-  // Una línea: la leyenda de la barra. Los equipos sin pauta o lectura ya están en la tira de cifras («Sin cálculo»); la fecha
+  // Una línea: la leyenda de la barra. Los equipos sin pauta o lectura ya están en la tira de cifras («Sin próxima calculada»); la fecha
   // estimada está en el nombre y el `title` de cada fila, y sólo se avisa de los que no la tienen.
-  const remainingDescription = `La línea es cuando toca; la marca, el ${Math.round((1 - NEXT_THRESHOLD) * 100)} % del intervalo. Lo vencido sigue a la derecha.${undatedDrawn > 0 ? ` ${plural(undatedDrawn, "equipo sin fecha estimada", "equipos sin fecha estimada")}.` : ""}`
+  const remainingDescription = `La barra es lo recorrido del intervalo: cuanto más larga, menos falta. La línea marca cuando toca, la marca el ${Math.round((1 - NEXT_THRESHOLD) * 100)} % y lo vencido sigue a la derecha.${undatedDrawn > 0 ? ` ${plural(undatedDrawn, "equipo sin fecha estimada", "equipos sin fecha estimada")}.` : ""}`
   const emptyTitle = filters.planningState && data.counts.total > 0
     ? `Ningún equipo está en estado «${PLANNING_STATE_LABEL[filters.planningState]}»`
     : `Sin equipos ${unitLabel} con estos filtros`
@@ -108,7 +108,7 @@ export async function PlanificacionTab({
         charts={(
           <>
             <ChartSlot span={leftSpan!}>
-              <ChartFrame title="Faltantes para la próxima mantención" description={remainingDescription}>
+              <ChartFrame title="Avance hacia la próxima mantención" description={remainingDescription}>
                 <RemainingBars
                   rows={data.rows}
                   unit={unit}

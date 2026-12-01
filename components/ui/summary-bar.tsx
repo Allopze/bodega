@@ -35,6 +35,12 @@ export interface SummaryStat {
    * en el `title` si no cabe; ver `BOARD_SECONDARY_INLINE_MAX`). No en `compact`.
    */
   secondary?: string
+  /**
+   * Enlace propio del texto secundario, distinto de `href` (p. ej. «y 3 vencen esta semana» abre otra lista). Opcional:
+   * sin él, el texto secundario va dentro del enlace de la cifra como siempre. En la celda grande es un enlace táctil
+   * de 44 px en móvil; en la tira de tablero, la misma idea dentro de su línea.
+   */
+  secondaryHref?: string
   /** Mini barra de progreso 0–100. Solo modo completo. */
   progress?: number
 }

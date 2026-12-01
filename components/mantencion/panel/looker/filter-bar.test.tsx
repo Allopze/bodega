@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type * as React from "react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LookerFilters, LookerOptions, LookerTab, ResolvedCrossFilters } from "@/lib/services/mantencion/looker/types"
 import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
 import { tabHref, worksiteAction } from "@/lib/services/mantencion/looker/filter-hrefs"
+import { rememberPanelFaena } from "@/lib/services/mantencion/looker/panel-faena-memory"
 
 const nav = vi.hoisted(() => ({ search: "", replace: vi.fn() }))
 vi.mock("next/navigation", () => ({
@@ -12,6 +13,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(nav.search),
 }))
+
+const presence = vi.hoisted(() => vi.fn())
+vi.mock("@/components/layout/header-context", () => ({ useWorksiteFilterPresence: presence }))
 
 import { LookerFilterBar, LookerRegion } from "./filter-bar"
 import { FilterToggle } from "./filter-toggle"
@@ -307,5 +311,31 @@ describe("LookerRegion · estado de carga compartido (UI-PAN-13)", () => {
     const region = document.querySelector("[data-looker-region]") as HTMLElement
     expect(region.getAttribute("aria-busy")).toBeNull()
     expect(region.className).not.toContain("opacity-60")
+  })
+})
+
+describe("LookerFilterBar · faena del Panel (cuarta tanda, puntos 7 y 8)", () => {
+  beforeAll(() => {
+    // La cookie del Panel tiene `Path=/mantencion/panel`: jsdom sólo la guarda si la página está ahí.
+    window.history.replaceState({}, "", "/mantencion/panel")
+  })
+  afterEach(() => {
+    rememberPanelFaena([])
+  })
+
+  it("declara su propio filtro de faena: el chip «Tu faena» del TopBar no se muestra mientras el Panel lo tiene", () => {
+    render(<LookerFilterBar filters={filters("correctivo")} options={OPTIONS} cross={{}} chips={CHIPS}>{null}</LookerFilterBar>)
+    expect(presence).toHaveBeenCalled()
+  })
+
+  it("recuerda en el navegador la faena que se ve, para la próxima vez que se abra el Panel sin `faena`", () => {
+    render(<LookerFilterBar filters={filters("correctivo", "km", { worksiteIds: ["ws-1"] })} options={OPTIONS} cross={{}} chips={CHIPS}>{null}</LookerFilterBar>)
+    expect(document.cookie).toContain("chome_mant_panel_faena=ws-1")
+  })
+
+  it("sin faena no deja ninguna recordada", () => {
+    rememberPanelFaena(["ws-2"])
+    render(<LookerFilterBar filters={filters("correctivo")} options={OPTIONS} cross={{}} chips={[]}>{null}</LookerFilterBar>)
+    expect(document.cookie).not.toContain("chome_mant_panel_faena=ws-2")
   })
 })

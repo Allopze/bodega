@@ -120,7 +120,7 @@ test("Planificación: el libro trae el consolidado de la unidad, la regla vigent
   expect(cell("Última mantención")).toBe(MACHINE_PRIOR.date)
   expect(cell("Tocaba a los (h)")).toBe(expected.programmed)
   expect(cell("Se hizo a los (h)")).toBe(expected.real)
-  expect(cell("¿A tiempo?")).toBe("20 h tarde")
+  expect(cell("¿La última fue a tiempo?")).toBe("20 h tarde")
   expect(cell("Lectura actual (h)")).toBe(expected.current)
   expect(cell("Próxima a los (h)")).toBe(expected.next)
   expect(cell("Faltan (h)")).toBe(expected.remaining)

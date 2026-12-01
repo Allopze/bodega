@@ -56,7 +56,7 @@ export const PLANNING_STATE_LABEL: Record<PlanningState, string> = {
   vencida: "Vencidas",
   proxima: "Próximas",
   al_dia: "Al día",
-  sin_dato: "Sin cálculo",
+  sin_dato: "Sin próxima calculada",
 }
 
 /** «Próxima mantención: hasta 27-12-2026», «Última mantención: 01-06-2026 al 30-09-2026». */

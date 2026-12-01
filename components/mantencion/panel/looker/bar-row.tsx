@@ -48,7 +48,8 @@ export function BarRow({
   label: string
   /** Segunda línea del rótulo (la faena sobre el mecánico): se lee entera en vez de cortarse. */
   sublabel?: string
-  valueText: string
+  /** La cifra; puede llevar una línea tenue debajo (p. ej. «Lectura por revisar») sin mover la pista de su sitio. */
+  valueText: ReactNode
   /** Color de la cifra (el estado en texto `-ink`); por defecto, el texto normal. */
   valueClassName?: string
   /** Fila no elegida mientras otra lo está. */

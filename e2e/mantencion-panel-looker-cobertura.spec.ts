@@ -167,7 +167,7 @@ test("Planificación: la fecha estimada, el rango por fechas y los atajos «Pró
   await expect(stat("Vencidas")).toContainText("1")
   await expect(stat("Próximas")).toContainText("1")
   await expect(stat("Al día")).toContainText("1")
-  await expect(stat("Sin cálculo")).toContainText("1")
+  await expect(stat("Sin próxima calculada")).toContainText("1")
   // Ya venció (faltan −100 h): la fecha estimada parte de la última lectura (hace 2 días) y retrocede 100 h ÷ 5,6 h/día = 18 días.
   await expect(rowOf(FLOW.late.plate)).toContainText(`desde ≈ ${dmy(chileDay(-20))}`)
   await expect(rowOf(FLOW.late.plate)).toContainText("≈ 5,6 h/día")
@@ -244,7 +244,7 @@ test("Planificación: la fecha estimada, el rango por fechas y los atajos «Pró
 test("Planificación: «Faltantes» y «¿Se hizo a tiempo?» son filtros por equipo que no se filtran a sí mismos", async ({ page }) => {
   await page.goto(urlA("planificacion", { unidad: "h" }))
   await ready(page)
-  const remaining = barsOf(page, "Faltantes para la próxima mantención por equipo")
+  const remaining = barsOf(page, "Avance hacia la próxima mantención por equipo")
   const timing = page.getByRole("group", { name: /^Diferencia entre cuando tocaba y cuando se hizo/ })
   const rowOf = (plate: string) => row(planningTable(page, "h"), plate)
 
@@ -350,7 +350,7 @@ test("el detalle por equipo de horas muestra tocaba, se hizo, actual, próxima y
   const headers = (await table.getByRole("columnheader").allInnerTexts()).map((text) => text.trim())
   // Ocho columnas (crítica P2, 2026-12-01): «Estado» junto al equipo y tocaba/se hizo dentro de «¿A tiempo?».
   expect(headers).toEqual([
-    "Equipo", "Estado", "Última mantención", "¿A tiempo?", "Lectura actual (h)", "Próxima a los (h)", "Faltan (h)", "Fecha estimada",
+    "Equipo", "Estado", "Última mantención", "¿La última fue a tiempo?", "Lectura actual (h)", "Próxima a los (h)", "Faltan (h)", "Fecha estimada",
   ])
   const machine = row(table, EX.machine.plate)
   await expect(machine).toHaveCount(1)
@@ -364,8 +364,8 @@ test("el detalle por equipo de horas muestra tocaba, se hizo, actual, próxima y
   expect(at("Última mantención")).toContain("Declarada")
   expect(at("Última mantención")).toContain(`Cada ${MACHINE_PRIOR.interval} h`)
   // «¿A tiempo?»: el veredicto y, debajo, «Tocaba A · se hizo B».
-  const [verdict, when] = at("¿A tiempo?").split("\n").map((line) => line.trim())
-  expect(verdict).toBe("20 h tarde")
+  const [verdict, when] = at("¿La última fue a tiempo?").split("\n").map((line) => line.trim())
+  expect(verdict).toBe("Última: 20 h tarde")
   const [tocaba, hecha] = when!.split("·")
   expect(num(tocaba!)).toBe(expected.programmed)
   expect(num(hecha!)).toBe(expected.real)
@@ -374,7 +374,7 @@ test("el detalle por equipo de horas muestra tocaba, se hizo, actual, próxima y
   expect(num(at("Faltan (h)"))).toBe(expected.remaining)
   expect(at("Estado")).toBe(expected.situation === "Por vencer" ? "Próxima" : expected.situation)
   // El detalle de cada cifra va en su `title`: tocaba/se hizo en «¿A tiempo?», lo que falta en «Faltan».
-  await expect(machine.getByRole("cell").nth(headers.indexOf("¿A tiempo?"))).toHaveAttribute("title", "Tocaba a los 4.500 h y se hizo a los 4.520 h")
+  await expect(machine.getByRole("cell").nth(headers.indexOf("¿La última fue a tiempo?"))).toHaveAttribute("title", "Tocaba a los 4.500 h y se hizo a los 4.520 h")
   await expect(machine.getByRole("cell").nth(headers.indexOf("Faltan (h)"))).toHaveAttribute("title", "faltan 20 h")
   // El gráfico de «¿a tiempo?» dice lo mismo que la tabla, y la tabla trae sólo la fila del equipo pedido.
   await expect(barOf(page.getByRole("group", { name: /^Diferencia entre cuando tocaba/ }), EX.machine.code)).toContainText("20 h tarde")
@@ -392,14 +392,14 @@ test("una mantención atrasada más de medio intervalo sale TARDE y en rojo (ant
   const cells = (await late.getByRole("cell").allInnerTexts()).map((text) => text.trim())
   const at = (header: string) => cells[headers.indexOf(header)]!
   // «¿A tiempo?»: el veredicto y, debajo, «Tocaba A · se hizo B» (antes, dos columnas aparte).
-  const [verdict, when] = at("¿A tiempo?").split("\n").map((line) => line.trim())
-  expect(verdict).toBe("200 h tarde")
+  const [verdict, when] = at("¿La última fue a tiempo?").split("\n").map((line) => line.trim())
+  expect(verdict).toBe("Última: 200 h tarde")
   const [tocaba, hecha] = when!.split("·")
   expect(num(tocaba!)).toBe(LATE_PRIOR.milestone)
   expect(num(hecha!)).toBe(LATE_PRIOR.reading)
   // La próxima es el hito siguiente al cubierto: 4.800, no el 5.100 que daba el redondeo.
   expect(num(at("Próxima a los (h)"))).toBe(4800)
-  const timingCell = late.getByRole("cell").nth(headers.indexOf("¿A tiempo?"))
+  const timingCell = late.getByRole("cell").nth(headers.indexOf("¿La última fue a tiempo?"))
   await expect(timingCell).toHaveAttribute("title", "Tocaba a los 4.500 h y se hizo a los 4.700 h")
   // «Tarde» en rojo: el texto va dentro del tono de peligro, no el de «a tiempo».
   await expect(timingCell.getByText("200 h tarde").locator("xpath=ancestor-or-self::*[contains(@class, 'danger-ink')][1]")).toHaveCount(1)

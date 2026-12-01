@@ -32,7 +32,7 @@ import { countPendingReview, loadPanelQueueCounts, loadPanelWorksites, type HoyP
 import { loadReporteEquipos } from "@/lib/services/mantencion/reporte-equipos"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { hasNoEquipmentInScope, PanelEmptyState } from "@/components/mantencion/jefatura/panel/panel-empty"
-import { PanelExcelButton, PanelPdfLink } from "@/components/mantencion/jefatura/panel/panel-export"
+import { PanelExcelButton, PanelExportRowPhone, PanelPdfLink } from "@/components/mantencion/jefatura/panel/panel-export"
 import { ordersCellKind, PanelToday } from "@/components/mantencion/jefatura/panel/panel-today"
 import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
 import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
@@ -341,11 +341,12 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
         ]} />}
         // Las exportaciones con este período y esta faena. Los filtros (faena, período y equipo) van en la barra
         // debajo de las pestañas, igual que en Planificación, Correctivo y Preventivo (UI-PAN-12).
+        // En el teléfono van al final de la página (`PanelExportRowPhone`): en la cabecera empujaban las pestañas y las cifras.
         actions={canExport ? (
-          <>
+          <div className="hidden items-center gap-2 sm:flex">
             <PanelExcelButton from={period.from} to={period.to} faena={worksiteId} equipo={equipment?.id ?? null} />
             <PanelPdfLink from={period.from} to={period.to} faena={worksiteId} equipo={equipment?.id ?? null} />
-          </>
+          </div>
         ) : undefined}
       />
 
@@ -416,6 +417,12 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
             </>
           )}
         </LookerRegion>
+        {canExport && (
+          <PanelExportRowPhone>
+            <PanelExcelButton from={period.from} to={period.to} faena={worksiteId} equipo={equipment?.id ?? null} />
+            <PanelPdfLink from={period.from} to={period.to} faena={worksiteId} equipo={equipment?.id ?? null} />
+          </PanelExportRowPhone>
+        )}
       </LookerNavigationProvider>
     </PageContainer>
   )

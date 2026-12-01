@@ -232,7 +232,7 @@ export function MaintenanceWorkSection({
                 {daysByWorksite.length === 1 ? (
                   <SingleDatumLink href={siteHref(daysByWorksite[0]!)}>Ver sólo {daysByWorksite[0]!.name}</SingleDatumLink>
                 ) : (
-                <BarRankingChartLazy
+                <BarRankingChartLazy rowHeight={44}
                   ariaLabel="Días en taller por faena"
                   unit=" días"
                   order="desc"
@@ -272,7 +272,7 @@ export function MaintenanceWorkSection({
                 {hoursByWorksite.length === 1 ? (
                   <SingleDatumLink href={siteHref(hoursByWorksite[0]!)}>Ver sólo {hoursByWorksite[0]!.name}</SingleDatumLink>
                 ) : (
-                <BarRankingChartLazy
+                <BarRankingChartLazy rowHeight={44}
                   ariaLabel="Horas hombre por faena"
                   unit=" h"
                   order="desc"
@@ -311,7 +311,7 @@ export function MaintenanceWorkSection({
                 {corrective.length === 1 ? (
                   <SingleDatumLink href={corrective[0]!.vehicleId === common.equipment?.id ? undefined : panelHref(common, { equipo: corrective[0]!.vehicleId })}>Ver sólo {corrective[0]!.label}</SingleDatumLink>
                 ) : (
-                <BarRankingChartLazy
+                <BarRankingChartLazy rowHeight={44}
                   ariaLabel="Equipos con más trabajos correctivos"
                   unit=" correctivas"
                   order="desc"
@@ -448,7 +448,7 @@ export function FormsIndicatorsSection({
                 {rows.length === 1 ? (
                   <SingleDatumLink href={rows[0]!.vehicleId === common.equipment?.id ? undefined : panelHref(common, { equipo: rows[0]!.vehicleId })}>Ver sólo {rows[0]!.label}</SingleDatumLink>
                 ) : (
-                <BarRankingChartLazy
+                <BarRankingChartLazy rowHeight={44}
                   ariaLabel="Hallazgos en mal estado sin trabajo por equipo"
                   unit=" hallazgos"
                   order="desc"

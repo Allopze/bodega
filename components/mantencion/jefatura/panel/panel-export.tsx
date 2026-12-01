@@ -1,5 +1,6 @@
 "use client"
 
+import type { ReactNode } from "react"
 import { exportPanelBoardAction, type PanelExportInput } from "@/app/(app)/mantencion/panel/actions"
 import { ExportButton } from "@/components/ui/export-button"
 import { PdfDownloadButton } from "@/components/ui/pdf-download-button"
@@ -22,6 +23,20 @@ export function PanelExcelButton({ from, to, faena, equipo }: {
       filters={filters}
       ariaLabel="Exportar Excel: Panel de mantención, resumen y una hoja por tabla, con la hoja Trabajos"
     />
+  )
+}
+
+/**
+ * Las exportaciones en el teléfono (< 640 px): al final de la página, con el mismo tamaño de objetivo. En la cabecera
+ * iban antes de las pestañas y de las cifras, y el usuario tenía que pasar todo eso para llegar a los dos botones que
+ * más usa al cerrar. En escritorio la cabecera las muestra (`hidden sm:flex` en quien las pasa).
+ */
+export function PanelExportRowPhone({ children }: { children: ReactNode }) {
+  return (
+    <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-4 sm:hidden">
+      <span className="w-full text-xs text-[var(--color-text-muted)]">Exportar</span>
+      {children}
+    </div>
   )
 }
 

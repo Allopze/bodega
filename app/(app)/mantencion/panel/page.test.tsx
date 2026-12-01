@@ -41,7 +41,11 @@ const loaders = vi.hoisted(() => ({
   outOfService: vi.fn(async (..._args: unknown[]) => ({ points: [], total: 0, totalPrevious: 0 })),
 }))
 
+const remembered = vi.hoisted(() => ({ faena: undefined as string | undefined }))
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(`redirect:${href}`) } }))
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: (name: string) => (name === "chome_mant_panel_faena" && remembered.faena ? { name, value: remembered.faena } : undefined) }),
+}))
 vi.mock("@/lib/auth/can", () => ({
   requireAnyPermission: async () => ({ user: { id: "u-1", permissions: session.permissions } }),
   can: (current: { user?: { permissions?: string[] } } | null, permission: string) => Boolean(current?.user?.permissions?.includes(permission)),
@@ -86,7 +90,7 @@ vi.mock("@/components/ui/page-header", () => ({ PageHeader: () => null, Breadcru
 vi.mock("./indicators-sections", () => ({ WorkOrdersSection: () => null, PautasSection: () => null }))
 vi.mock("./reporte-equipos-section", () => ({ ReporteEquiposSection: () => null }))
 vi.mock("./trinorma-sections", () => ({ MaintenanceWorkSection: () => null, FormsIndicatorsSection: () => null }))
-vi.mock("@/components/mantencion/jefatura/panel/panel-export", () => ({ PanelExcelButton: () => null, PanelPdfLink: () => null }))
+vi.mock("@/components/mantencion/jefatura/panel/panel-export", () => ({ PanelExcelButton: () => null, PanelPdfLink: () => null, PanelExportRowPhone: ({ children }: { children: unknown }) => children }))
 // Las tres pestañas nuevas leen su contexto (filtros, opciones y filtros cruzados) con `loadLookerContext`.
 vi.mock("@/lib/services/mantencion/looker/resolve", () => ({
   // «Hoy» monta la misma barra que las otras pestañas: sus opciones salen de aquí (UI-PAN-12).
@@ -309,5 +313,36 @@ describe("/mantencion/panel · Exportar Excel de Planificación, Correctivo y Pr
     session.permissions = ["mant:records:view_all", "mant:export"]
     const header = findElement(await page({ pestana: "hoy" }), PageHeader)!
     expect(findElement(header.props.actions as ReactNode, LookerExcelButton)).toBeNull()
+  })
+
+  describe("faena recordada (punto 8)", () => {
+    it("sin `faena` en la URL abre con la que se recordó, si está en el alcance de quien mira", async () => {
+      remembered.faena = "ws-2"
+      try {
+        await expect(page({ pestana: "planificacion", unidad: "km" })).rejects.toThrow("redirect:/mantencion/panel?pestana=planificacion&unidad=km&faena=ws-2")
+      } finally {
+        remembered.faena = undefined
+      }
+    })
+
+    it("una faena recordada fuera del alcance se ignora: no redirige", async () => {
+      remembered.faena = "ws-fuera"
+      try {
+        const tree = await page({ pestana: "planificacion", unidad: "km" })
+        expect(tree).toBeTruthy()
+      } finally {
+        remembered.faena = undefined
+      }
+    })
+
+    it("con `faena` en la URL no mira la cookie: no redirige aunque haya una recordada", async () => {
+      remembered.faena = "ws-2"
+      try {
+        const tree = await page({ faena: "ws-1", pestana: "planificacion", unidad: "km" })
+        expect(tree).toBeTruthy()
+      } finally {
+        remembered.faena = undefined
+      }
+    })
   })
 })

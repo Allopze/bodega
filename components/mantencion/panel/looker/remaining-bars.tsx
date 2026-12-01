@@ -28,6 +28,14 @@ export function remainingBarRows(rows: readonly PlanningRow[]): PlanningRow[] {
   return rows.filter((row) => row.remaining != null && row.base != null && row.base > 0)
 }
 
+/**
+ * Lectura por revisar: lo que falta supera el intervalo completo (p. ej. «faltan 419.500 km» con intervalo de 10.000).
+ * Casi siempre es una lectura o una pauta mal cargadas: la fila lo dice en texto y no sólo con la barra vacía.
+ */
+export function isReviewRow(row: Pick<PlanningRow, "remaining" | "base">): boolean {
+  return row.remaining != null && row.base != null && row.base > 0 && row.remaining > row.base
+}
+
 /** Lo vencido de una fila (en la unidad de la pauta); 0 si no lo está. */
 function overdueOf(row: Pick<PlanningRow, "remaining">): number {
   return row.remaining != null && row.remaining < 0 ? -row.remaining : 0
@@ -47,9 +55,10 @@ export function remainingGeometry(row: Pick<PlanningRow, "remaining" | "base">, 
 }
 
 /**
- * «Faltantes para la próxima mantención»: una fila por equipo, de lo más vencido a lo más lejano (las filas ya llegan
- * ordenadas por lo que falta). La línea oscura es «cuando toca»; a su izquierda se llena la parte del intervalo ya
- * recorrida, con una marca en el umbral de «próxima» (85 %), y lo vencido sigue a su derecha en rojo, proporcional al
+ * «Avance hacia la próxima mantención»: una fila por equipo, de lo más vencido a lo más lejano (las filas ya llegan
+ * ordenadas por lo que falta). La barra es lo RECORRIDO del intervalo (cuanto más larga, menos falta); la línea oscura
+ * es «cuando toca»; a su izquierda se llena la parte del intervalo ya recorrida, con una marca en el umbral de «próxima»
+ * (85 %), y lo vencido sigue a su derecha en rojo, proporcional al
  * mayor vencido entre las filas dibujadas. La cifra dice siempre cuánto falta o cuánto lleva vencida; la fecha estimada
  * va en el nombre accesible y en el `title`, no en la fila, para que sea de una sola línea como la de «¿a tiempo?».
  * Cada fila es un `FilterToggle` (`x_equipo`): el teclado filtra igual que el mouse, y el gráfico ignora ese filtro
@@ -87,7 +96,7 @@ export function RemainingBars({
   const shown = limit ? all.slice(0, limit) : all
   const maxOverdue = Math.max(0, ...shown.map(overdueOf))
   return (
-    <div role="group" aria-label="Faltantes para la próxima mantención por equipo" className={BAR_GROUP_CLASS}>
+    <div role="group" aria-label="Avance hacia la próxima mantención por equipo" className={BAR_GROUP_CLASS}>
       {shown.map((row) => {
         const tone = TONE[remainingTone(row)]
         const text = remainingText(row.remaining!, unit)!
@@ -96,15 +105,23 @@ export function RemainingBars({
         const estimateText = estimate.title ? "Sin fecha estimada" : `Fecha estimada ${estimate.text}`
         const { done, overdue } = remainingGeometry(row, maxOverdue)
         const active = selectedId === row.vehicleId
+        const review = isReviewRow(row)
         return (
           <BarRow
             key={row.vehicleId}
             action={equipmentAction(row.vehicleId, active)}
-            ariaLabel={`${name}: ${text}. ${estimateText}`}
+            ariaLabel={`${name}: ${text}.${review ? " Lectura por revisar." : ""} ${estimateText}`}
             // Sin fecha estimada el `title` da la razón (el equipo no registra uso, etc.).
             title={`${row.label}${row.worksiteName ? ` · ${row.worksiteName}` : ""} · ${estimate.title ? `Sin fecha estimada: ${estimate.title}` : estimateText}`}
             label={name}
-            valueText={text}
+            // Texto, no sólo color: una fila por revisar lo dice bajo la cifra. Va en la columna de la cifra y no en el
+            // rótulo, para que la pista de todas las filas empiece en el mismo sitio.
+            valueText={review ? (
+              <>
+                {text}
+                <span className="block text-2xs font-normal text-[var(--color-text-muted)]">Lectura por revisar</span>
+              </>
+            ) : text}
             valueClassName={VALUE_TEXT[tone]}
             dimmed={selectedId != null && !active}
           >

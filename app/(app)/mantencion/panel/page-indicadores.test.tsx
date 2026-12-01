@@ -32,7 +32,11 @@ const loaders = vi.hoisted(() => ({
   outOfService: vi.fn(async (..._args: unknown[]) => ({ points: [], total: 0, totalPrevious: 0 })),
 }))
 
+const remembered = vi.hoisted(() => ({ faena: undefined as string | undefined }))
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(`redirect:${href}`) } }))
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: (name: string) => (name === "chome_mant_panel_faena" && remembered.faena ? { name, value: remembered.faena } : undefined) }),
+}))
 vi.mock("@/lib/auth/can", () => ({
   requireAnyPermission: async () => ({ user: { id: "u-1", permissions: session.permissions } }),
   can: (current: { user?: { permissions?: string[] } } | null, permission: string) => Boolean(current?.user?.permissions?.includes(permission)),
@@ -77,7 +81,7 @@ vi.mock("@/components/ui/page-header", () => ({ PageHeader: () => null, Breadcru
 vi.mock("./indicators-sections", () => ({ WorkOrdersSection: () => null, PautasSection: () => null }))
 vi.mock("./reporte-equipos-section", () => ({ ReporteEquiposSection: () => null }))
 vi.mock("./trinorma-sections", () => ({ MaintenanceWorkSection: () => null, FormsIndicatorsSection: () => null }))
-vi.mock("@/components/mantencion/jefatura/panel/panel-export", () => ({ PanelExcelButton: () => null, PanelPdfLink: () => null }))
+vi.mock("@/components/mantencion/jefatura/panel/panel-export", () => ({ PanelExcelButton: () => null, PanelPdfLink: () => null, PanelExportRowPhone: ({ children }: { children: unknown }) => children }))
 // Las tres pestañas nuevas leen su contexto (filtros, opciones y filtros cruzados) con `loadLookerContext`.
 vi.mock("@/lib/services/mantencion/looker/resolve", () => ({
   // «Hoy» monta la misma barra que las otras pestañas: sus opciones salen de aquí (UI-PAN-12).
