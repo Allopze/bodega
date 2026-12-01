@@ -409,7 +409,8 @@ RUN ./node_modules/.bin/esbuild scripts/download-backup-cloudreve.ts \
 # `backfill-mant-milestones` fija el hito de las preventivas de Mantención que
 # ya existen (UI-PAN-6: la pendiente se hace siempre). También corre en el
 # servicio `migrate`, con `--apply`, justo después de la migración 0407; sin esa
-# bandera sólo ensaya (no escribe).
+# bandera sólo ensaya (no escribe). ExcelJS es CommonJS y necesita `require`,
+# `__filename` y `__dirname` disponibles incluso dentro del bundle ESM.
 RUN ./node_modules/.bin/esbuild \
     scripts/backfill-fuel-meter-readings.ts \
     scripts/seed-fuel-anomaly-rules.ts \
@@ -421,6 +422,7 @@ RUN ./node_modules/.bin/esbuild \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outdir=/tmp/fuel \
     --out-extension:.js=.mjs
 
