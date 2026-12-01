@@ -42,7 +42,9 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
   const urgency = URGENCY_OPTIONS.find((option) => option.value === (filters.urgent === undefined ? undefined : filters.urgent ? "urgente" : "normal"))
   const from = filters.from ?? ""
   const to = filters.to ?? ""
-  const statusOptions = onConciliation ? [] : STATUSES_BY_TAB[tab].map((status) => ({ value: status, label: NOTE_STATUS_TEXT[status] }))
+  // En «Cerradas» el estado exacto lo elige el filtro por resultado de arriba (`PartsNotesClosedFilter`): no se repite aquí.
+  const statusInChips = tab === "cerradas"
+  const statusOptions = onConciliation || statusInChips ? [] : STATUSES_BY_TAB[tab].map((status) => ({ value: status, label: NOTE_STATUS_TEXT[status] }))
 
   const chips: ActiveFilterChip[] = []
   const add = (key: string, label: string, value: string | undefined, displayValue?: string, inBar = false) => {
@@ -57,7 +59,7 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
     add("antiguedad", "Antigüedad", filters.age, filters.age ? noteAgeBucketLabel(filters.age) ?? filters.age : undefined)
     add("desde", "Creada desde", from, from ? formatDate(from) : undefined, true)
     add("hasta", "Creada hasta", to, to ? formatDate(to) : undefined, true)
-    add("situacion", "Estado", filters.status, filters.status ? NOTE_STATUS_TEXT[filters.status] : undefined)
+    add("situacion", "Estado", filters.status, filters.status ? NOTE_STATUS_TEXT[filters.status] : undefined, statusInChips)
     add("solicitante", "Solicitante", filters.requester)
     add("equipo", "Equipo", filters.equipment)
     add("articulo", "Repuesto", filters.article)
@@ -66,7 +68,7 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
   return (
     <FilterToolbar
       activeChips={chips}
-      activeCount={onConciliation ? 0 : advancedFilterCount(filters)}
+      activeCount={onConciliation ? 0 : advancedFilterCount(filters) - (statusInChips && filters.status ? 1 : 0)}
       onRemoveChip={(key) => (key === "urgencia" ? setFilters({ urgencia: null, urgente: null }) : setFilter(key, null))}
       onClearAll={() => setFilters(Object.fromEntries(NOTE_FILTER_PARAMS.map((key) => [key, null])))}
       overflowTitle="Más filtros de las notas"

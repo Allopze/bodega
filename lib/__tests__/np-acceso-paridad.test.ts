@@ -11,7 +11,7 @@ const { NP_PERMISSIONS, noteVisibility } = await import("@/lib/services/mantenci
 
 /**
  * Paridad de acceso a las notas de pedido: la bandeja, su ficha, su ítem del menú y todo lo que decide «¿puede abrir las
- * notas?» (el aviso del menú, el resolvedor de folios, el Panel, la OT y la hoja de vida del equipo) hablan del MISMO conjunto de
+ * notas?» (el aviso del menú, el resolvedor de folios, la OT y la hoja de vida del equipo) hablan del MISMO conjunto de
  * permisos que `noteVisibility` (el alcance que pone el servidor): ver las de sus faenas, resolverlas, comprarlas o ver las
  * propias. Reabrir y exportar no abren la bandeja por sí solos.
  */
@@ -32,13 +32,13 @@ describe("acceso a las notas de pedido", () => {
     expect(new Set(item!.permissions)).toEqual(new Set(PARTS_NOTES_VIEW_PERMISSIONS))
   })
 
-  it("el aviso del menú, el resolvedor de folios, el Panel, la OT y la hoja de vida del equipo usan esa misma fuente", () => {
+  it("el aviso del menú, el resolvedor de folios, la OT y la hoja de vida del equipo usan esa misma fuente", () => {
     const root = process.cwd()
     const source = (file: string) => readFileSync(path.join(root, file), "utf8")
     for (const file of [
       "app/(app)/layout.tsx",
       "app/(app)/mantencion/ir/resolve-folio.ts",
-      "app/(app)/mantencion/panel/hoy-tab.tsx",
+      // El Panel ya no muestra notas de pedido (828e1b601: su cifra vive en el aviso del menú), así que no consulta permisos de notas.
       "app/(app)/mantencion/ot/[id]/page.tsx",
     ]) {
       expect(source(file), file).toContain("PARTS_NOTES_VIEW_PERMISSIONS")

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation"
 import { Suspense } from "react"
 import { ConciliationList } from "@/components/mantencion/jefatura/notas-pedido/conciliation-list"
 import { PartsNotesAgeChart } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-age-chart"
+import { PartsNotesClosedFilter } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-closed-filter"
 import { PartsNotesFilters } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-filters"
 import { PartsNotesExportButton } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-export-button"
 import {
@@ -136,6 +137,18 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
           <StageTabs tabs={buildPartsNotesTabs(list.counts, canManage ? (conciliation?.total ?? 0) : null, defaultTab)} ariaLabel="Estado de las notas de pedido" pageParam="pagina" />
         </Suspense>
       </div>
+
+      {/* Dentro de «Cerradas», el resultado (cerrada, rechazada o anulada) se elige con chips, cada uno con su cifra. */}
+      {query.tab === "cerradas" && (
+        <div className="mb-3">
+          <PartsNotesClosedFilter
+            counts={{ total: list.counts.cerradas, ...list.closedCounts }}
+            active={filters.status}
+            path={PATHNAME}
+            raw={raw}
+          />
+        </div>
+      )}
 
       {/* Bajo `lg` la cabecera no muestra sus señales (`PageHeader`): las urgentes van aquí para que no falten en el teléfono (UI-NP-17). */}
       {!onConciliation && <div className="mb-3 lg:hidden"><HeaderSignals signals={headerSignals} allClearLabel="Sin urgentes" /></div>}

@@ -5,9 +5,9 @@
  *
  * Decisiones de producto (auditoría UI de Mantención, 2026-11-29, §2): «Llegó una parte» en la app y en la web; «Anulada» en
  * gris, porque es un estado final y no un error; «En gestión» y «Aceptada» en naranja, porque siguen pendientes de jefatura; «Llegó
- * una parte» también en naranja, porque sigue pendiente lo que falta por llegar. La insignia de «En gestión» dice «Por resolver»
- * (las líneas que quedan); la pestaña de la cola ya no se llama así sino «Pendientes» (`INBOX_TAB_LABELS`), para que el nombre de
- * una pestaña no coincida con el estado que sólo tienen algunas de sus filas (crítica de UI de Mantención, 2026-12-01).
+ * una parte» también en naranja, porque sigue pendiente lo que falta por llegar. La pestaña de la cola se llama «Pendientes»
+ * (`INBOX_TAB_LABELS`) y no como este estado: el nombre de una pestaña no debe coincidir con el de un estado que sólo tienen algunas
+ * de sus filas (crítica de UI de Mantención, 2026-12-01). El valor interno `en_gestion` no cambia; sólo su rótulo.
  */
 import type { PartsNoteLineStage, PartsNoteStatus } from "./contracts"
 
@@ -19,7 +19,7 @@ export const NOTE_STATUS_TEXT: Record<PartsNoteStatus, string> = {
   enviada: "Enviada",
   aceptada: "Aceptada",
   en_espera: "En espera",
-  en_gestion: "Por resolver",
+  en_gestion: "En gestión",
   en_compra: "En compra",
   recibida_parcial: "Llegó una parte",
   cerrada: "Cerrada",

@@ -67,7 +67,7 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(INBOX_TAB_LABELS.por_conciliar).toBe("Por conciliar")
   })
 
-  it("la cola de las notas por decidir se llama «Pendientes», que no es el rótulo de ningún estado (sus filas dicen «Enviada», «Aceptada», «En espera» o «Por resolver»); la URL sigue siendo `por_revisar`", () => {
+  it("la cola de las notas por decidir se llama «Pendientes», que no es el rótulo de ningún estado (sus filas dicen «Enviada», «Aceptada», «En espera» o «En gestión»); la URL sigue siendo `por_revisar`", () => {
     expect(Object.values(NOTE_STATUS_TEXT).map((text) => text.toLowerCase())).not.toContain(INBOX_TAB_LABELS.por_revisar.toLowerCase())
     expect(INBOX_TAB_LABELS.por_revisar).toBe("Pendientes")
     expect(buildPartsNotesTabs({ por_revisar: 1, en_compra: 0, en_recepcion: 0, cerradas: 0 }, null)[0]).toMatchObject({ value: "por_revisar", label: "Pendientes" })
@@ -192,7 +192,7 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(screen.getByRole("button", { name: "Más filtros (2 activos)" })).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
     fireEvent.click(screen.getByRole("combobox", { name: "Filtrar por estado" }))
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Enviada", "Aceptada", "En espera", "Por resolver"])
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Enviada", "Aceptada", "En espera", "En gestión"])
     fireEvent.click(screen.getByRole("option", { name: "En espera" }))
     const [url] = navigation.replace.mock.calls.at(-1)! as [string]
     expect(new URLSearchParams(url.split("?")[1])).toEqual(new URLSearchParams("estado=por_revisar&situacion=en_espera&solicitante=Javier"))
@@ -375,7 +375,7 @@ describe("PartsNotesTable", () => {
     const statuses = ["enviada", "aceptada", "en_espera", "en_gestion", "en_compra", "recibida_parcial", "cerrada", "rechazada", "anulada"] as const
     render(<PartsNotesTable rows={statuses.map((status, index) => noteRow({ id: `n${index}`, code: `NP-${index}`, status }))} />)
     const labels = table().getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[4]!.textContent)
-    expect(labels).toEqual(["Enviada", "Aceptada", "En espera", "Por resolver", "En compra", "Llegó una parte", "Cerrada", "Rechazada", "Anulada"])
+    expect(labels).toEqual(["Enviada", "Aceptada", "En espera", "En gestión", "En compra", "Llegó una parte", "Cerrada", "Rechazada", "Anulada"])
   })
 
   it("«Equipo detenido» sólo en una nota que sigue pendiente; una cerrada no lleva el naranja", () => {

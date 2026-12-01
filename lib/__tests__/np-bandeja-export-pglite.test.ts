@@ -400,7 +400,7 @@ describe("exportación a Excel (R16)", () => {
     const sheet = (await workbookOf(result.buffer)).getWorksheet("Notas de pedido")!
     const rows = rowsOf(sheet)
     const header = (sheet.getRow(1).values as string[]).slice(1)
-    expect(header.slice(-9)).toEqual(["Enviada el", "Aceptada el", "En espera el", "Por resolver el", "En compra el", "Llegó una parte el", "Cerrada el", "Rechazada el", "Anulada el"])
+    expect(header.slice(-9)).toEqual(["Enviada el", "Aceptada el", "En espera el", "En gestión el", "En compra el", "Llegó una parte el", "Cerrada el", "Rechazada el", "Anulada el"])
 
     const cable = rows.find((row) => row["Descripción"] === "Cable de acero")!
     // 27-nov 02:30 UTC = 26-nov 23:30 hora de pared de Chile.
