@@ -306,12 +306,12 @@ describe("clasificación Trinorma en el formulario", () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
 
-  it("muestra la faena de imputación del equipo (no editable) y marca el tipo como obligatorio con el interruptor", async () => {
+  it("muestra la faena que paga la orden (la del equipo) (no editable) y marca el tipo como obligatorio con el interruptor", async () => {
     render(<NewWorkOrderCta {...BASE} actionTypeRequired worksites={[{ id: "ws-1", name: "Biodiversa" }, { id: "ws-2", name: "Santa Fe" }]} />)
     const sheet = await openSheet()
     fireEvent.focus(sheet.getByRole("combobox", { name: /Equipo/ }))
     fireEvent.mouseDown(await screen.findByRole("option", { name: /KA-135 · RBYD-98/ }))
-    const imputation = sheet.getByRole("textbox", { name: /Faena de imputación/ }) as HTMLInputElement
+    const imputation = sheet.getByRole("textbox", { name: /Faena que paga la orden/ }) as HTMLInputElement
     expect(imputation.value).toBe("Biodiversa")
     expect(imputation.readOnly).toBe(true)
     expect(sheet.getByText("Tipo de acción").parentElement?.textContent).toContain("*")

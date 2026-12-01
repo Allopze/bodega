@@ -106,7 +106,7 @@ describe("filtros y pestañas de la lista", () => {
   it("«Pedida» es un período de rango (UI-OT-33): se lee en su control de la barra y no se repite como pastilla (OTN-16)", () => {
     navigation.search = "estado=abiertas&desde=2026-10-01&hasta=2026-10-31"
     render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
-    const grupo = screen.getByRole("group", { name: "Pedida" })
+    const grupo = screen.getByRole("group", { name: "Fecha de pedido" })
     expect(grupo).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^Pedida desde/ })).toBeNull()
     // Con el período a la vista no hay fila «Filtros activos»: sólo «Limpiar filtros» sigue disponible.

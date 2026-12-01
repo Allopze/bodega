@@ -110,7 +110,7 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
       )}
       <OptionSelect aria-label="Filtrar por mecánico" className={BAR_SELECT_CLASS} emptyLabel="Todos los mecánicos" options={mechanicOptions} value={mechanicId} onValueChange={(v) => setFilter("mecanico", v)} />
       {/* UI-OT-33: la fecha de la orden se elige con el control de período (regla A6), no con dos calendarios sueltos. */}
-      <PeriodControl mode="range" from={from} to={to} groupLabel="Pedida" />
+      <PeriodControl mode="range" from={from} to={to} groupLabel="Fecha de pedido" />
     </FilterToolbar>
   )
 }

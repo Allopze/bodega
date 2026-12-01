@@ -174,7 +174,7 @@ export function OtHeaderSection({ detail, equipmentHref = null }: { detail: Work
             value={`${detail.assignedToName}${detail.assignedAt ? ` · desde ${formatDateTime(detail.assignedAt)}` : ""}`}
           />
         )}
-        <DetailItem layout="stacked" label="Faena de imputación" value={detail.worksiteName} />
+        <DetailItem layout="stacked" label="Faena que paga la orden" value={detail.worksiteName} />
         {detail.executionWorksiteName && <DetailItem layout="stacked" label="Faena de ejecución" value={detail.executionWorksiteName} />}
         {detail.laborHours != null && <DetailItem layout="stacked" label="Horas hombre" value={laborHoursText(detail.laborHours)} mono />}
         {days !== "—" && (
@@ -310,11 +310,12 @@ export function OtPartsRequestsSection({
 }) {
   const lines = detail.partsRequests
   const today = todayInChile()
+  // Dos caminos con nombres que se distinguen solos: la nota la revisa Mantención; la solicitud va directo a compras.
   const requestLink = partsRequestHref
-    ? <Button asChild variant="secondary" size="sm"><Link href={partsRequestHref}>Solicitar compra</Link></Button>
+    ? <Button asChild variant="secondary" size="sm"><Link href={partsRequestHref}>Solicitud de compra</Link></Button>
     : null
   const noteLink = partsNoteHref
-    ? <Button asChild variant="primary" size="sm"><Link href={partsNoteHref}>Pedir repuestos</Link></Button>
+    ? <Button asChild variant="primary" size="sm"><Link href={partsNoteHref}>Nota de repuestos</Link></Button>
     : null
   const openableIds = detail.linkedRecords.filter((record) => record.canOpen).map((record) => record.id)
   const openable = new Set(openableIds)
@@ -323,7 +324,15 @@ export function OtPartsRequestsSection({
   const nothingYet = lines.length === 0 && !hasNotes && !hasConsumptions
 
   return (
-    <SectionCard title="Repuestos" action={noteLink || requestLink ? <div className="flex flex-wrap items-center gap-2">{noteLink}{requestLink}</div> : null}>
+    <SectionCard
+      title="Repuestos"
+      action={noteLink || requestLink ? (
+        <div className="flex flex-col items-start gap-1 sm:items-end">
+          <div className="flex flex-wrap items-center gap-2">{noteLink}{requestLink}</div>
+          <p className="text-xs text-[var(--color-text-muted)]">La nota la revisa Mantención; la solicitud va directo a compras.</p>
+        </div>
+      ) : null}
+    >
       {overview && <div className={hasNotes ? "mb-4" : undefined}><OtPartsOverview workOrderId={detail.id} overview={overview} canOpenNotes={canOpenNotes} canManage={canManageNotes} /></div>}
       {lines.length > 0 && (
         <>
@@ -336,7 +345,7 @@ export function OtPartsRequestsSection({
                 <ResponsiveDataListCard
                   title={<SparePartName name={line.description} product={line} canOpen={canOpenSpareParts} />}
                   description={sparePartIdentity(line) ? <SparePartIdentity product={line} className="font-mono" /> : undefined}
-                  status={<StateBadge state={line.itemStatus} entity="item" size="sm" />}
+                  status={<StateBadge state={line.itemStatus} entity="item" />}
                 >
                   <ResponsiveDataListField label="Solicitud">
                     {canOpenRequests
@@ -379,7 +388,7 @@ export function OtPartsRequestsSection({
                       </TableCell>
                       <TableCell><SparePartReference name={line.description} product={line} canOpen={canOpenSpareParts} /></TableCell>
                       <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">{quantityText(line)}</TableCell>
-                      <TableCell><StateBadge state={line.itemStatus} entity="item" size="sm" /></TableCell>
+                      <TableCell><StateBadge state={line.itemStatus} entity="item" /></TableCell>
                       <TableCell className="whitespace-nowrap font-mono text-sm">
                         {line.orderCode ?? <span className="text-[var(--color-text-muted)]">—</span>}
                       </TableCell>
@@ -451,7 +460,7 @@ export function OtTransferredNotice({ detail }: { detail: Pick<WorkOrderDetail, 
     <Callout tone="info" className="mb-4">
       <p>
         El equipo está ahora en {detail.equipmentWorksiteName}; la recepción y la conformidad las da esa faena.
-        Las horas quedan imputadas a {detail.worksiteName}.
+        Las horas las paga {detail.worksiteName}.
       </p>
     </Callout>
   )

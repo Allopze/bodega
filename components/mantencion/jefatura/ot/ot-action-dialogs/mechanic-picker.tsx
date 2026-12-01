@@ -4,9 +4,11 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 
 /**
- * A quién se asigna una OT (crítica 2026-12-01, P1): primero quienes son de la faena del equipo, luego el resto bajo
- * «Otras faenas», cada uno con cuántas OT abiertas tiene hoy. Quién aparece no cambia: es la lista de siempre
- * (`listAssignableMechanics`, todo usuario activo con `mant:ot:execute`); sólo cambia el orden y lo que se ve.
+ * A quién se asigna una OT (crítica 2026-12-01, P1 y P10): primero los mecánicos (rol `mecanico`), de la faena del
+ * equipo antes, luego el resto de ellos bajo «Otras faenas», cada uno con cuántas OT abiertas tiene hoy. Quienes sólo
+ * tienen `mant:ot:execute` por otro rol (jefatura, supervisión, compras) van después, bajo «Otras personas que pueden
+ * ejecutar órdenes». Quién aparece no cambia: es la lista de siempre (`listAssignableMechanics`, todo usuario activo con
+ * `mant:ot:execute`); sólo cambia el orden y lo que se ve.
  *
  * Radios nativos dentro de un `fieldset` (el mismo patrón que «Estado del equipo»): Tab entra al grupo, las flechas
  * recorren las dos secciones (comparten `name`) y cada opción se nombra con la persona, sus faenas y su carga.
@@ -20,6 +22,19 @@ export interface MechanicOption {
   worksiteIds?: string[]
   /** OT abiertas que tiene asignadas hoy. */
   openWorkOrders?: number
+  /** Tiene el rol de mecánico. Sin el dato (`undefined`) cuenta como mecánico: la lista de siempre no se separa. */
+  isMechanicRole?: boolean
+}
+
+/** Título del grupo de quienes sólo pueden ejecutar órdenes por otro rol (P10). */
+export const OTHER_EXECUTORS_TITLE = "Otras personas que pueden ejecutar órdenes"
+
+/** Separa a los mecánicos (rol `mecanico`) de quienes sólo tienen el permiso de ejecutar, conservando el orden de la lista. */
+export function splitMechanicRole<T extends MechanicOption>(mechanics: readonly T[]): { mechanics: T[]; others: T[] } {
+  return {
+    mechanics: mechanics.filter((mechanic) => mechanic.isMechanicRole !== false),
+    others: mechanics.filter((mechanic) => mechanic.isMechanicRole === false),
+  }
 }
 
 /** «Sin OT abiertas», «1 OT abierta», «3 OT abiertas»; `null` si no se cargó la carga. */
@@ -60,7 +75,8 @@ export function MechanicPicker({
   disabled?: boolean
 }) {
   const name = React.useId()
-  const { near, rest } = groupMechanicsByWorksite(mechanics, worksites.map((worksite) => worksite.id))
+  const split = splitMechanicRole(mechanics)
+  const { near, rest } = groupMechanicsByWorksite(split.mechanics, worksites.map((worksite) => worksite.id))
   const nearIds = new Set(worksites.map((worksite) => worksite.id))
 
   function option(mechanic: MechanicOption, showWorksites: boolean) {
@@ -117,6 +133,11 @@ export function MechanicPicker({
       {rest.length > 0 && (
         <MechanicGroup title={near.length > 0 ? "Otras faenas" : null} separated={near.length > 0}>
           {rest.map((mechanic) => option(mechanic, true))}
+        </MechanicGroup>
+      )}
+      {split.others.length > 0 && (
+        <MechanicGroup title={OTHER_EXECUTORS_TITLE} separated={split.mechanics.length > 0}>
+          {split.others.map((mechanic) => option(mechanic, true))}
         </MechanicGroup>
       )}
     </fieldset>

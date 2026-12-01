@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { mantWorkOrders, users, worksites, worksiteUsers } from "@/db/schema"
+import { mantWorkOrders, roles, users, userRoles, worksites, worksiteUsers } from "@/db/schema"
 import { isTemporaryAccountExpired } from "@/lib/auth/temporary-account"
 import { OT_OPEN_STATUSES, OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import { userHasPermissionSql } from "../sync-app-users"
@@ -75,6 +75,11 @@ export interface AssignableMechanicOption extends AssignableMechanic {
   worksiteIds: string[]
   /** Carga: OT abiertas (ni cerradas ni anuladas) que tiene asignadas hoy, de cualquier faena. */
   openWorkOrders: number
+  /**
+   * Tiene el rol de mecánico (`mecanico`). El diálogo lo usa para mostrar primero a los mecánicos y luego, bajo un
+   * separador, a quienes sólo tienen `mant:ot:execute` por otro rol (jefatura, supervisión, compras). No cambia quién es elegible.
+   */
+  isMechanicRole: boolean
 }
 
 /**
@@ -85,7 +90,7 @@ export async function listAssignableMechanicsWithWorksites(): Promise<Assignable
   const mechanics = await findAssignableMechanics(db)
   if (mechanics.length === 0) return []
   const ids = mechanics.map((mechanic) => mechanic.id)
-  const [rows, loads] = await Promise.all([
+  const [rows, loads, mechanicRoleRows] = await Promise.all([
     db
       .select({ userId: worksiteUsers.userId, worksiteId: worksites.id, name: worksites.name })
       .from(worksiteUsers)
@@ -97,7 +102,13 @@ export async function listAssignableMechanicsWithWorksites(): Promise<Assignable
       .from(mantWorkOrders)
       .where(and(inArray(mantWorkOrders.assignedToUserId, ids), inArray(mantWorkOrders.status, [...OT_OPEN_STATUSES])))
       .groupBy(mantWorkOrders.assignedToUserId),
+    db
+      .select({ userId: userRoles.userId })
+      .from(userRoles)
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(and(inArray(userRoles.userId, ids), eq(roles.name, "mecanico"))),
   ])
+  const mechanicRole = new Set(mechanicRoleRows.map((row) => row.userId))
   const byUser = new Map<string, Array<{ id: string; name: string }>>()
   for (const row of rows) byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), { id: row.worksiteId, name: row.name }])
   const loadOf = new Map(loads.map((row) => [row.userId, Number(row.count)]))
@@ -108,6 +119,7 @@ export async function listAssignableMechanicsWithWorksites(): Promise<Assignable
       worksiteNames: own.map((worksite) => worksite.name),
       worksiteIds: own.map((worksite) => worksite.id),
       openWorkOrders: loadOf.get(mechanic.id) ?? 0,
+      isMechanicRole: mechanicRole.has(mechanic.id),
     }
   })
 }

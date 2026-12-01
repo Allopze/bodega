@@ -31,6 +31,25 @@ const cardTerms = () => within(screen.getByRole("list", { name: "Órdenes de tra
 
 afterEach(cleanup)
 
+describe("«Por asignar»: lo que pide atención del equipo, en texto (crítica 2026-12-01, P9)", () => {
+  it("una preventiva vencida y una nota urgente abierta se dicen con palabras, en la tabla y en la tarjeta", () => {
+    render(<OtTable rows={[row({ equipmentOverdue: true, equipmentUrgentNote: true })]} tab="solicitada" assignable={new Set()} />)
+    expect(screen.getAllByText("Preventiva vencida").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Nota de repuestos urgente").length).toBeGreaterThan(0)
+  })
+
+  it("sin marcas no dibuja ninguna", () => {
+    render(<OtTable rows={[row()]} tab="solicitada" />)
+    expect(screen.queryByText("Preventiva vencida")).toBeNull()
+    expect(screen.queryByText("Nota de repuestos urgente")).toBeNull()
+  })
+
+  it("fuera de «Por asignar» no se muestran aunque la fila las traiga", () => {
+    render(<OtTable rows={[row({ status: "asignada", equipmentOverdue: true })]} tab="asignada" />)
+    expect(screen.queryByText("Preventiva vencida")).toBeNull()
+  })
+})
+
 describe("tarjetas de OT en el móvil", () => {
   it("una OT por asignar no muestra campos vacíos", () => {
     render(<OtTable rows={[row()]} />)

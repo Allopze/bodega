@@ -73,9 +73,21 @@ export const OT_VISIBLE_TABS = ["solicitada", "asignada", "en_ejecucion", "traba
  * La pestaña con la que abre la lista cuando la URL no elige ninguna: «Por asignar» —lo primero que hace la
  * jefatura— o, si no hay nada por asignar, la primera etapa del flujo con trabajo. Con todo vacío, la primera.
  * Quien sólo ejecuta no ve «Por asignar» (`hide`).
+ *
+ * `own`: lo que le toca a ESA persona por pestaña (su cola). Si lo pasa, abre en la primera pestaña donde tiene una
+ * acción pendiente (crítica 2026-12-01, P11: la administradora de contrato no aterriza en «Por asignar»). Quien asigna
+ * no lo pasa y sigue abriendo en «Por asignar».
  */
-export function defaultOtTab(counts: Record<WorkOrderTab, number>, hide: readonly WorkOrderTab[] = []): WorkOrderTab {
+export function defaultOtTab(
+  counts: Record<WorkOrderTab, number>,
+  hide: readonly WorkOrderTab[] = [],
+  own?: Partial<Record<WorkOrderTab, number>>,
+): WorkOrderTab {
   const flow = OT_VISIBLE_TABS.filter((tab) => tab !== "cerrada" && tab !== "anulada" && !hide.includes(tab))
+  if (own) {
+    const mine = flow.find((tab) => (own[tab] ?? 0) > 0)
+    if (mine) return mine
+  }
   return flow.find((tab) => counts[tab] > 0) ?? flow[0] ?? "solicitada"
 }
 

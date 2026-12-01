@@ -86,6 +86,10 @@ export interface WorkOrderListRow {
   problem?: string | null
   /** El equipo está detenido según Flota (`operational_status` en mantención o fuera de servicio). */
   equipmentStopped?: boolean
+  /** «Por asignar»: la preventiva del equipo está vencida (estado de Equipos, `loadFleet`). */
+  equipmentOverdue?: boolean
+  /** «Por asignar»: el equipo tiene una nota de pedido abierta, urgente o con el equipo detenido. */
+  equipmentUrgentNote?: boolean
 }
 
 export interface WorkOrderItemDetail {

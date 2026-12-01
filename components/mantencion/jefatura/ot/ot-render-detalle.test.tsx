@@ -30,7 +30,7 @@ describe("OT de un equipo trasladado", () => {
   it("con el equipo en otra faena, una línea: quién da la recepción y la conformidad y adónde van las horas", () => {
     render(<OtTransferredNotice detail={otDetail({ equipmentWorksiteId: "ws-2", equipmentWorksiteName: "Mininco" })} />)
     expect(screen.getByRole("status").textContent).toContain(
-      "El equipo está ahora en Mininco; la recepción y la conformidad las da esa faena. Las horas quedan imputadas a Biodiversa.",
+      "El equipo está ahora en Mininco; la recepción y la conformidad las da esa faena. Las horas las paga Biodiversa.",
     )
   })
 
