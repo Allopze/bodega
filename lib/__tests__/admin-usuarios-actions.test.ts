@@ -558,6 +558,56 @@ describe("resendInvitation", () => {
     expect(mockRecordAudit).not.toHaveBeenCalled()
   })
 
+  it("resends an expired invitation with a fresh expiry (the panel shows «Reenviar» on expired ones)", async () => {
+    const createdAt = new Date(Date.now() - 11 * 86_400_000)
+    mockFindFirstInvitation.mockResolvedValueOnce({
+      id: "inv-expired",
+      email: "pending@chome.cl",
+      name: "Pending User",
+      roleIdsJson: "[\"role-admin\"]",
+      worksiteAssignmentsJson: "[{\"worksiteId\":\"ws-1\",\"isPrimary\":true}]",
+      invitedByUserId: "admin-old",
+      createdAt: createdAt.toISOString(),
+      expiresAt: new Date(createdAt.getTime() + 7 * 86_400_000).toISOString(),
+      acceptedAt: null,
+      cancelledAt: null,
+      replacedAt: null,
+      sendCount: 1,
+    })
+
+    const fd = new FormData()
+    fd.set("id", "inv-expired")
+    const res = await resendInvitation(prevState, fd)
+
+    expect(res.ok).toBe(true)
+    expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ sendCount: 2 }))
+    const inserted = mockInsertValues.mock.calls[0][0] as { expiresAt: string }
+    expect(new Date(inserted.expiresAt).getTime()).toBeGreaterThan(Date.now() + 6 * 86_400_000)
+  })
+
+  it("does not resend a cancelled invitation", async () => {
+    mockFindFirstInvitation.mockResolvedValueOnce({
+      id: "inv-cancelled",
+      email: "pending@chome.cl",
+      roleIdsJson: "[]",
+      worksiteAssignmentsJson: "[]",
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      acceptedAt: null,
+      cancelledAt: new Date().toISOString(),
+      replacedAt: null,
+      sendCount: 1,
+    })
+
+    const fd = new FormData()
+    fd.set("id", "inv-cancelled")
+    const res = await resendInvitation(prevState, fd)
+
+    expect(res.ok).toBe(false)
+    expect(res.message).toBe("La invitación ya no está pendiente")
+    expect(mockInsertValues).not.toHaveBeenCalled()
+  })
+
   it("denies admin-role invitation resend when actor cannot manage admins", async () => {
     mockCanManageAdministratorRole.mockReturnValueOnce(false)
     mockFindFirstInvitation.mockResolvedValueOnce({
