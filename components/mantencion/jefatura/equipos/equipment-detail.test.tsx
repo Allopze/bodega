@@ -262,7 +262,7 @@ describe("ficha del equipo: lectura inicial, lectura de ingreso y cambios (UI-EQ
     const base = data()
     const order = { id: "ot-1", folio: "OT-SAN-0001", status: "en_ejecucion" as const, repair: true, maintenance: false, requestDate: "2026-11-20", workshopEntryAt: "2026-11-25T13:00:00.000Z", workshopExitAt: null, daysInWorkshop: 4, entryOdometer: 4933, entryHourmeter: null }
     render(<EquipmentStatusCard data={{ ...base, unit: "km", life: { ...base.life, workOrders: { rows: [order], total: 1, openTotal: 1, closedTotal: 0 } } }} />)
-    expect(screen.getByText("Lectura de ingreso a taller")).toBeDefined()
+    expect(screen.getByText("Lectura al entrar a taller (OT-SAN-0001)")).toBeDefined()
     expect(screen.getByText(/4\.933 km/)).toBeDefined()
     expect(screen.getByText(/Última lectura/)).toBeDefined()
   })

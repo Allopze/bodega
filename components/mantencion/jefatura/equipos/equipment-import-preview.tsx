@@ -53,7 +53,7 @@ export function ImportPreviewTable({ rows }: { rows: ImportPreview["rows"] }) {
               <TableCell className="font-mono text-xs tabular-nums">{row.row}</TableCell>
               <TableCell className="font-mono text-sm font-semibold">{row.code || "—"}</TableCell>
               <TableCell className="text-sm">{row.unit ? unitLabel(row.unit) : <span className="text-[var(--color-text-subtle)]">—</span>}</TableCell>
-              <TableCell><MetaBadge meta={KIND[row.kind]} size="sm" /></TableCell>
+              <TableCell><MetaBadge meta={KIND[row.kind]} /></TableCell>
               <TableCell className="text-sm">
                 {row.kind === "error" ? (
                   <ul className="list-inside list-disc text-[var(--color-danger-ink)]">

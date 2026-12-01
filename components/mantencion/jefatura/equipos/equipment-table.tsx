@@ -3,7 +3,6 @@
 import * as React from "react"
 import Link from "next/link"
 import { CaretDown, CaretUp, CaretUpDown } from "@phosphor-icons/react"
-import { useSafeShellHeader } from "@/components/layout/header-context"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -11,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRo
 import { Tooltip } from "@/components/ui/tooltip"
 import { MANT_GPS_SOURCE_LABEL } from "@/lib/mantencion/gps-estimate"
 import { brandAndModel, EQUIPMENT_STATE_LABEL, formatNumber, formatReading, plural, remainingText } from "@/lib/mantencion/format"
-import { matchesEquipmentSearch, offersWorkOrderAction, type EquipmentListRow } from "@/lib/services/mantencion/equipment-list"
+import { offersWorkOrderAction, type EquipmentListRow } from "@/lib/services/mantencion/equipment-list"
 import type { EquipmentOpenWorkOrder } from "@/lib/services/mantencion/equipment"
 import { NewWorkOrderCta, type NewOtSheetProps } from "@/components/mantencion/jefatura/ot/new-ot-sheet"
 import { formatDate } from "@/lib/utils"
@@ -129,9 +128,8 @@ function NextMaintenance({ row }: { row: EquipmentListRow }) {
 }
 
 /**
- * Tabla de «Equipos». La búsqueda de texto es la de la barra superior
- * (`useSafeShellHeader`): filtra la lista que el servidor ya recortó con los
- * filtros estructurados de la URL. El orden por defecto es el del servidor
+ * Tabla de «Equipos». La búsqueda de texto (`?q=`) y los filtros estructurados
+ * los aplica el servidor sobre la flota: aquí llega la lista ya recortada. El orden por defecto es el del servidor
  * (vencida → próxima → al día → …); cada encabezado ordenable lo reemplaza y un
  * tercer clic vuelve al orden por estado. «Mostrar 50 más» agranda la ventana
  * sobre la lista ya ordenada, no sobre una página.
@@ -144,16 +142,14 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
   pendingFleet?: number
   orderActions?: EquipmentOrderActions | null
 }) {
-  const { searchQuery } = useSafeShellHeader()
   const [sort, setSort] = React.useState<{ key: SortKey; dir: SortDir } | null>(null)
   const [limit, setLimit] = React.useState(EQUIPMENT_PAGE)
 
   const visible = React.useMemo(() => {
-    const matching = rows.filter((row) => matchesEquipmentSearch(row, searchQuery))
-    if (!sort) return matching
-    const sorted = [...matching].sort(COMPARE[sort.key])
+    if (!sort) return rows
+    const sorted = [...rows].sort(COMPARE[sort.key])
     return sort.dir === "asc" ? sorted : sorted.reverse()
-  }, [rows, searchQuery, sort])
+  }, [rows, sort])
 
   const creatable = React.useMemo(() => new Set(orderActions?.newOrder.equipment.map((item) => item.id) ?? []), [orderActions])
   // «Estimación GPS» sólo cuando alguna fila de la lista tiene el dato: una columna entera de «—» no informa nada.
@@ -200,7 +196,7 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
       {/* Móvil: una tarjeta por equipo. A 390 px la tabla dejaba el estado fuera de la pantalla. */}
       <ul className="flex flex-col gap-2 md:hidden" aria-label="Equipos de mantención">
         {shown.length === 0 && (
-          <li className="py-6 text-center text-sm text-[var(--color-text-muted)]">Ningún equipo coincide con «{searchQuery.trim()}».</li>
+          <li className="py-6 text-center text-sm text-[var(--color-text-muted)]">Ningún equipo coincide con la búsqueda.</li>
         )}
         {shown.map((row) => {
           const action = actionOf(row)
@@ -250,7 +246,7 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
             {shown.length === 0 && (
               <TableRow className="hover:bg-transparent">
                 <TableCell colSpan={columns.length + (showActions ? 1 : 0)} className="py-8 text-center text-[var(--color-text-muted)]">
-                  Ningún equipo coincide con «{searchQuery.trim()}».
+                  Ningún equipo coincide con la búsqueda.
                 </TableCell>
               </TableRow>
             )}

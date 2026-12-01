@@ -54,7 +54,7 @@ describe("tarjeta «Notas de pedido y repuestos usados» de la ficha del equipo"
     render(<EquipmentPartsCard parts={parts()} />)
     const row = within(screen.getByRole("list", { name: "Notas de pedido del equipo" })).getByRole("listitem")
     expect(within(row).getByRole("link", { name: "NP-2026-0001" }).getAttribute("href")).toBe("/mantencion/notas-pedido/n-1")
-    expect(within(row).getByText("Por resolver")).toBeDefined()
+    expect(within(row).getByText("En gestión")).toBeDefined()
     expect(within(row).getByText("10-11-2026")).toBeDefined()
     expect(within(row).getByRole("link", { name: "OT-BIO-0007" }).getAttribute("href")).toBe("/mantencion/ot/ot-1")
     expect(row.textContent).toContain("2 × Filtro hidráulico · 1 × Sello de pluma")

@@ -235,8 +235,12 @@ export function EquipmentDetailView({
               onSaved={closePlan}
             />
           ) : (
+            <EquipmentStatusCard data={data} canEditPlan={edit !== null} />
+          )}
+          {/* El historial de mantenciones va justo después del estado: es lo que se busca al abrir un equipo (crítica 2026-12-01). */}
+          <EquipmentLifeSection life={data.life} code={data.code} vehicleId={data.vehicleId} />
+          {!(edit && editing) && (
             <>
-              <EquipmentStatusCard data={data} canEditPlan={edit !== null} />
               <EquipmentPlanCard data={data} canSeeSchedules={canSeeSchedules} showIdentity={showIdentity} />
               <EquipmentPartsCard parts={data.parts} />
             </>
@@ -248,10 +252,6 @@ export function EquipmentDetailView({
           {data.purchases && <VehiclePurchasesCard records={data.purchases} {...data.purchaseLinks} />}
           {showInsurance && !insuranceFirst && insurance}
         </div>
-      </div>
-      {/* Ancho completo: el historial de mantenciones y las órdenes de trabajo no caben en la columna lateral. */}
-      <div className="mt-5">
-        <EquipmentLifeSection life={data.life} code={data.code} vehicleId={data.vehicleId} />
       </div>
     </PageContainer>
   )

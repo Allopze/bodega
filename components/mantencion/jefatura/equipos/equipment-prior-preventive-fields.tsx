@@ -6,6 +6,7 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
+import { milestoneChoices } from "@/components/mantencion/jefatura/registros/confirm-milestone"
 import { formatReading, parseReadingInput } from "@/lib/mantencion/format"
 import { candidateMilestones } from "@/lib/mantencion/milestones"
 import type { MantUnit } from "@/lib/mantencion/types"
@@ -63,8 +64,10 @@ export function EquipmentPriorPreventiveFields({
   const candidates = intervals.length > 0 && service > 0 && reading !== null && intervals.includes(service)
     ? candidateMilestones(intervals, cyclic, service, reading, 6)
     : []
-  const milestoneOptions = [...new Set([...candidates, ...(Number(values.milestone) > 0 && !candidates.includes(Number(values.milestone)) ? [Number(values.milestone)] : [])])]
-    .map((value) => ({ value: String(value), label: formatReading(value, unit) }))
+  // Mismo texto que «Confirmar hito»: «Hito de los 240.000 km» con su distancia a la lectura, para no confundirlo con el tipo de pauta.
+  const milestoneList = [...new Set([...candidates, ...(Number(values.milestone) > 0 && !candidates.includes(Number(values.milestone)) ? [Number(values.milestone)] : [])])]
+  const milestoneOptions = milestoneChoices(milestoneList, unit, reading ?? undefined).options
+    .map((option) => ({ value: String(option.value), label: option.description ? `${option.title} · ${option.description}` : option.title }))
 
   return (
     <fieldset className="mt-6 border-t border-[var(--color-border)] pt-5">

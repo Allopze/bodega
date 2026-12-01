@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ScheduleListRow } from "@/lib/services/mantencion/schedules"
-import { SchedulesTable } from "./schedules-table"
+import { matchesScheduleSearch, SchedulesTable } from "./schedules-table"
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
@@ -40,5 +40,14 @@ describe("lista de pautas", () => {
     expect(within(table).getByRole("columnheader", { name: "Ítems" })).toBeTruthy()
     expect(within(table).getByRole("row", { name: /Camiones y tractos/ }).textContent).toContain("10.000 km · 20.000 km")
     expect(within(table).getByRole("row", { name: /Excavadoras/ }).textContent).toContain("250 h · 500 h")
+  })
+})
+
+describe("búsqueda de pautas (?q=)", () => {
+  it("todas las palabras del término deben estar en el nombre, sin tildes ni mayúsculas", () => {
+    expect(matchesScheduleSearch(row(), "")).toBe(true)
+    expect(matchesScheduleSearch(row(), "CAMIONES")).toBe(true)
+    expect(matchesScheduleSearch(row(), "camiónes tractos")).toBe(true)
+    expect(matchesScheduleSearch(row(), "excavadoras")).toBe(false)
   })
 })

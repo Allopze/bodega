@@ -66,6 +66,11 @@ const FORM_ROUTE = /\/(editar|nuevo|crear)(\/|$)/
  *  buscadores propios y rotulados: la regla de búsqueda pide ocultar el de la
  *  shell. La portada, el catálogo y la ficha de control lo conservan. */
 const OWN_SEARCH_PATTERNS = [
+  // Equipos y Pautas de Mantención buscan en la página con `?q=` (crítica de UI 2026-12-01). Sólo las listas:
+  // `/mantencion/equipos/incorporar` conserva el buscador de la cabecera.
+  /^\/mantencion\/(equipos|pautas)$/,
+  // La ayuda de Mantención son guías, no una lista: no hay nada que filtrar.
+  /^\/mantencion\/ayuda$/,
   /^\/prevencion\/miper\/(?!factores(?:\/|$)|controles(?:\/|$))[^/]+$/,
   // Portadas sin una colección filtrable: el índice de módulos y los indicadores
   // de facturación son enlaces o métricas, no listas.

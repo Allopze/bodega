@@ -270,7 +270,7 @@ test.describe("E2E 6 · Equipos", () => {
   test("la búsqueda de la barra superior encuentra el equipo importado", async ({ page }) => {
     await asJefe(page)
     await page.goto("/mantencion/equipos")
-    await page.getByRole("searchbox", { name: "Filtrar en esta página", exact: true }).fill("qa-im")
+    await page.getByRole("searchbox", { name: "Buscar equipos por código, patente, marca o faena", exact: true }).fill("qa-im")
     await expect(page.getByRole("link", { name: "QA-IM1", exact: true })).toBeVisible()
     await expect(page.getByRole("link", { name: "QA-EQ1", exact: true })).toHaveCount(0)
   })
@@ -297,7 +297,7 @@ test.describe("E2E 6 · Equipos", () => {
     await expect(page.getByText(/Dado de baja: Vendido a un tercero/)).toBeVisible()
 
     await page.goto("/mantencion/equipos")
-    await page.getByRole("searchbox", { name: "Filtrar en esta página", exact: true }).fill("qa-im1")
+    await page.getByRole("searchbox", { name: "Buscar equipos por código, patente, marca o faena", exact: true }).fill("qa-im1")
     await expect(page.getByRole("link", { name: "QA-IM1", exact: true })).toHaveCount(0)
     await openEquipmentMoreFilters(page)
     await page.getByLabel("Mostrar dados de baja", { exact: true }).check()
