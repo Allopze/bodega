@@ -90,7 +90,7 @@ function Line({ note, line, canAct, inHeader, buyHref, canOpenRequests, canOpenO
           </p>
           {identity && <p className="mt-0.5 break-words text-xs text-[var(--color-text-muted)]">{identity}</p>}
         </div>
-        <MetaBadge meta={stageMeta(line.stage, hasWorkOrder)} size="sm" />
+        <MetaBadge meta={stageMeta(line.stage, hasWorkOrder)} />
       </div>
       {(line.charge?.label || supplier) && (
         <p className="mt-1.5 break-words text-xs text-[var(--color-text-muted)]">

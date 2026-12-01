@@ -66,7 +66,7 @@ function workshopText(row: LifeRow): string {
  */
 function LifeStatus({ row }: { row: LifeRow }) {
   if (row.status === "anulado" || row.review !== "pendiente") return <RecordStatusBadges status={row.status} review={row.review} />
-  return <Badge variant="outline" size="sm">Vigente</Badge>
+  return <Badge variant="outline">Vigente</Badge>
 }
 
 /**

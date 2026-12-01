@@ -89,7 +89,7 @@ export function EquipmentInsuranceCard({
             ? (
               <span className="inline-flex flex-wrap items-center gap-2">
                 <span className="font-mono">{formatDate(insurance.expiresAt)}</span>
-                <MetaBadge meta={badge} size="sm" />
+                <MetaBadge meta={badge} />
                 {text && <span className="text-xs text-[var(--color-text-muted)]">{text}</span>}
               </span>
             )
@@ -108,7 +108,7 @@ export function EquipmentInsuranceCard({
               </span>
               <span className="flex shrink-0 items-center gap-2 text-xs text-[var(--color-text-muted)]">
                 {doc.expiresAt && <span>{doc.current ? "Vence" : "Vencía"} {formatDate(doc.expiresAt)}</span>}
-                <MetaBadge meta={doc.current ? { label: "Vigente", variant: "success" } : { label: "Anterior", variant: "outline" }} size="sm" />
+                <MetaBadge meta={doc.current ? { label: "Vigente", variant: "success" } : { label: "Anterior", variant: "outline" }} />
               </span>
             </li>
           ))}

@@ -100,7 +100,7 @@ export function OtProgressSection({ detail }: { detail: WorkOrderDetail }) {
   return (
     <SectionCard title="Avance">
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span data-testid="ot-estado"><MetaBadge meta={OT_STATE_META[detail.status]} size="sm" /></span>
+        <span data-testid="ot-estado"><MetaBadge meta={OT_STATE_META[detail.status]} /></span>
         <p className="text-sm text-[var(--color-text)]">{nextStepText(detail)}</p>
         {detail.entry && detail.status === "en_ejecucion" && (
           <p className="text-sm text-[var(--color-text-muted)]">

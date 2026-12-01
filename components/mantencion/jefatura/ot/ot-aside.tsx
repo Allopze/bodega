@@ -104,7 +104,7 @@ export function OtTimeline({ events, canOpenNotes = false }: { events: WorkOrder
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-sm font-semibold text-[var(--color-text)]">
                   {otEventLabel(event)}
                   {event.toStatus && event.fromStatus !== event.toStatus && (
-                    <MetaBadge meta={OT_STATE_META[event.toStatus]} size="sm" />
+                    <MetaBadge meta={OT_STATE_META[event.toStatus]} />
                   )}
                 </p>
                 {change && <p className="mt-0.5 font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{change}</p>}
@@ -154,7 +154,7 @@ export function OtLinks({ detail }: { detail: WorkOrderDetail }) {
                         : <span className="font-mono font-semibold">{label}</span>}
                       <span className="block text-xs text-[var(--color-text-muted)]">
                         {RECORD_KIND_LABELS[record.kind]} · {formatDate(record.workDate)}
-                        {record.status === "anulado" && <MetaBadge meta={{ label: "Anulado", variant: "neutral" }} size="sm" className="ml-1.5" />}
+                        {record.status === "anulado" && <MetaBadge meta={{ label: "Anulado", variant: "neutral" }} className="ml-1.5" />}
                         {!record.canOpen && " · sin acceso para abrirlo"}
                       </span>
                     </span>

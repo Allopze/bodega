@@ -128,7 +128,7 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
               return (
                 <TableRow key={row.id}>
                   <TableCell className={row.isActive ? "font-medium" : "font-medium text-[var(--color-text-muted)]"}>{row.name}</TableCell>
-                  <TableCell>{row.isActive ? <Badge variant="success" size="sm">Activa</Badge> : <Badge variant="neutral" size="sm">Inactiva</Badge>}</TableCell>
+                  <TableCell>{row.isActive ? <Badge variant="success">Activa</Badge> : <Badge variant="neutral">Inactiva</Badge>}</TableCell>
                   {row.usage !== null && <TableCell><UsageText row={row} /></TableCell>}
                   <TableCell>{rowActions(row)}</TableCell>
                 </TableRow>
@@ -140,7 +140,7 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
                 <div key={row.id} className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
                   <div className="flex items-start justify-between gap-2">
                     <p className="min-w-0 break-words font-semibold">{row.name}</p>
-                    {row.isActive ? <Badge variant="success" size="sm">Activa</Badge> : <Badge variant="neutral" size="sm">Inactiva</Badge>}
+                    {row.isActive ? <Badge variant="success">Activa</Badge> : <Badge variant="neutral">Inactiva</Badge>}
                   </div>
                   {row.usage !== null && <p className="mt-1 text-xs text-[var(--color-text-muted)]"><UsageText row={row} /></p>}
                   <div className="mt-2">{rowActions(row)}</div>
