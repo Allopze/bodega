@@ -83,7 +83,8 @@ export function OtRecordSheet({ kind, workOrderId, folio, userId, userName, form
   }))
   const row = React.useMemo(() => buildRow(form.equipment, form.schedule, [], new Set(form.worksiteIds)), [form])
   const today = todayInChile()
-  const env = React.useMemo(() => buildFlowEnv({ row, today }), [row, today])
+  const canAdjustMilestone = form.canAdjustMilestone
+  const env = React.useMemo(() => buildFlowEnv({ row, today, canAdjustMilestone }), [row, today, canAdjustMilestone])
   const steps = stepsFor(kind)
   const step = steps[draft.step] ?? "lectura"
   const op = useOperation()
@@ -198,7 +199,7 @@ export function OtRecordSheet({ kind, workOrderId, folio, userId, userName, form
             <SheetCloseButton />
           </SheetHeader>
           <SheetBody>
-            {step === "lectura" && <RecordStepLectura draft={draft} dispatch={dispatch} row={row} onConfirm={confirmAndNext} />}
+            {step === "lectura" && <RecordStepLectura draft={draft} dispatch={dispatch} row={row} canAdjustMilestone={canAdjustMilestone} onConfirm={confirmAndNext} />}
             {step === "trabajo" && <RecordStepTrabajo draft={draft} dispatch={dispatch} row={row} catalogs={catalogs} folio={folio} availableParts={availableParts} />}
             {step === "pauta" && <RecordStepPauta draft={draft} dispatch={dispatch} row={row} />}
             {step === "fotos" && <RecordStepFotos draft={draft} dispatch={dispatch} handlers={handlers} />}

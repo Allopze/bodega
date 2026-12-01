@@ -81,7 +81,10 @@ export function buildRecord(draft: FlowDraft, input: SignInput): BuiltRecord {
       scheduleVersion: schedule.version,
       intervalValue: draft.intervalValue,
       suggestedIntervalValue: draft.suggestedIntervalValue,
-      manualScheduleReason: draft.intervalValue === draft.suggestedIntervalValue ? null : draft.intervalReason.trim(),
+      // El salto de jefatura siempre lleva su motivo (10+ caracteres), aunque su servicio coincida con el sugerido.
+      manualScheduleReason: draft.skipNext || draft.intervalValue !== draft.suggestedIntervalValue ? draft.intervalReason.trim() : null,
+      ...(draft.milestone !== null ? { milestone: draft.milestone } : {}),
+      ...(draft.dueMilestone !== null ? { dueMilestone: draft.dueMilestone } : {}),
       items: draft.checklist.map((item) => {
         const value = (draft.marks[item.key] ?? "R") as MantItemValue
         return { itemKey: item.key, value, reason: value === "NR" ? (draft.reasons[item.key] ?? "").trim() : null }
@@ -135,6 +138,8 @@ export function buildRecord(draft: FlowDraft, input: SignInput): BuiltRecord {
       equipmentPlate: row.eq.plate,
       unit: row.eq.unit,
       intervalValue: draft.kind === "P" ? draft.intervalValue : null,
+      // Con la cadena sin resolver el servidor lo deja por confirmar: localmente tampoco se supone un hito.
+      milestone: draft.kind === "P" && analysis.milestone && analysis.milestone.mode !== "sin_resolver" ? draft.milestone : null,
       workDate: draft.workDate,
       reading,
       inWorkshop: candidate.kind === "C" && candidate.inWorkshop,
@@ -146,7 +151,7 @@ export function buildRecord(draft: FlowDraft, input: SignInput): BuiltRecord {
 /** A qué paso lleva un rechazo, según el campo que señaló el servidor. */
 export function stepForRejection(field: string | null): FlowStep {
   if (!field) return "revisar"
-  if (/^(reading|workDate|vehicleId|interval|schedule|manualSchedule)/.test(field)) return "lectura"
+  if (/^(reading|workDate|vehicleId|interval|schedule|manualSchedule|milestone|dueMilestone)/.test(field)) return "lectura"
   if (/^(items|notes|photos)/.test(field)) return field.startsWith("items") ? "pauta" : "fotos"
   if (/^(workType|oil|executor|description|parts|hours|inWorkshop|workshop|workOrder|driver)/.test(field)) return "trabajo"
   return "revisar"
@@ -196,7 +201,10 @@ export function draftFromRejected(item: QueueRecordItem, row: FleetRow, now: Dat
   if (payload.kind === "P") {
     const intervals = schedule?.intervals ?? []
     const intervalIndex = intervals.indexOf(payload.intervalValue)
-    const analysis = analyzeLecture({ ...draft, intervalIndex: intervalIndex >= 0 ? intervalIndex : null }, row)
+    const first = analyzeLecture({ ...draft, intervalIndex: intervalIndex >= 0 ? intervalIndex : null }, row)
+    // Un salto de jefatura se reconoce porque su hito es el siguiente al pendiente.
+    const skipNext = payload.milestone !== undefined && first.milestone?.mode === "pendiente" && payload.milestone === first.milestone.skipTo
+    const analysis = skipNext ? analyzeLecture({ ...draft, skipNext: true, intervalIndex: null }, row) : first
     const items = schedule && analysis.intervalValue !== null ? checklistFor(schedule, analysis.intervalValue, row.eq.brandId) : []
     const marks: Record<string, MantItemValue> = {}
     const reasons: Record<string, string> = {}
@@ -208,11 +216,14 @@ export function draftFromRejected(item: QueueRecordItem, row: FleetRow, now: Dat
     return {
       ...draft,
       step: stepsFor("P").length - 1,
-      intervalIndex: analysis.manual ? intervalIndex : null,
+      intervalIndex: analysis.manual && analysis.milestone?.mode === "ancla" ? intervalIndex : null,
+      skipNext,
       intervalReason: payload.manualScheduleReason ?? "",
       checklist: items,
       intervalValue: analysis.intervalValue,
       suggestedIntervalValue: analysis.suggestion?.intervalValue ?? null,
+      milestone: analysis.milestone?.covered ?? null,
+      dueMilestone: analysis.milestone?.due ?? null,
       marks,
       reasons,
       openGroup: -1,

@@ -89,6 +89,11 @@ export interface RecordSummary {
   equipmentPlate: string
   unit: MantUnit
   intervalValue: number | null
+  /**
+   * Hito que cubre la preventiva (UI-PAN-6). Ausente o `null` = sin hito (cola de la app anterior, o cadena sin resolver): el
+   * estado local usa la regla vieja, marcado «por confirmar», hasta que el catálogo nuevo llegue.
+   */
+  milestone?: number | null
   workDate: string
   reading: number
   inWorkshop: boolean

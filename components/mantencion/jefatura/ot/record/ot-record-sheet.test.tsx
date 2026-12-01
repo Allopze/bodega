@@ -26,8 +26,8 @@ const { availablePart } = await import("../../notas-pedido/notas-pedido-fixtures
 
 const SHA = "a".repeat(64)
 
-function renderSheet(kind: "C" | "P" = "C", onClose = vi.fn(), availableParts?: React.ComponentProps<typeof OtRecordSheet>["availableParts"]) {
-  render(<OtRecordSheet kind={kind} workOrderId="ot-1" folio="OT-BIO-0001" userId="u-mec" userName="Javier Roa" form={otRecordForm()} availableParts={availableParts} onClose={onClose} />)
+function renderSheet(kind: "C" | "P" = "C", onClose = vi.fn(), availableParts?: React.ComponentProps<typeof OtRecordSheet>["availableParts"], form = otRecordForm()) {
+  render(<OtRecordSheet kind={kind} workOrderId="ot-1" folio="OT-BIO-0001" userId="u-mec" userName="Javier Roa" form={form} availableParts={availableParts} onClose={onClose} />)
   return { sheet: within(screen.getByRole("dialog")), onClose }
 }
 
@@ -170,7 +170,9 @@ describe("OtRecordSheet: preventiva", () => {
     expect(sheet.getByText(/^Intervalo que toca · /)).toBeTruthy()
     expect(sheet.getByRole("button", { name: "Elegir otro intervalo" })).toBeTruthy()
     expect(sheet.queryByText(/Pauta que corresponde|otra pauta/)).toBeNull()
-    expect(sheet.getByText(/toca la de 20\.000 km/)).toBeTruthy()
+    // Sin mantención anterior (ancla): se confirma cuál toca, y la lectura sólo orienta.
+    expect(sheet.getByText("Sin mantención anterior registrada: confirma cuál toca.")).toBeTruthy()
+    expect(sheet.getByText(/correspondería la de 20\.000 km/)).toBeTruthy()
     fireEvent.click(sheet.getByRole("button", { name: "Continuar" }))
     expect(await sheet.findByText(/Paso 2 de 4 · Pauta/)).toBeTruthy()
     fireEvent.click(sheet.getByRole("button", { name: "Continuar a fotos" }))
@@ -189,7 +191,7 @@ describe("OtRecordSheet: preventiva", () => {
   })
 })
 
-describe("OtRecordSheet: elegir otro intervalo", () => {
+describe("OtRecordSheet: elegir otro intervalo (sólo el ancla, sin mantención anterior)", () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
 
@@ -199,9 +201,50 @@ describe("OtRecordSheet: elegir otro intervalo", () => {
     fireEvent.click(sheet.getByRole("button", { name: "Elegir otro intervalo" }))
     const group = within(sheet.getByRole("group", { name: "Intervalo a usar" }))
     fireEvent.click(group.getByRole("button", { name: "10.000 km" }))
-    expect(sheet.getByText(/^Lo elegiste a mano\. Por la lectura correspondía la de 20\.000 km\./)).toBeTruthy()
+    expect(sheet.getByText(/correspondería la de 20\.000 km/)).toBeTruthy()
     expect(sheet.getByRole("textbox", { name: /¿Por qué usas otro intervalo\?/ })).toBeTruthy()
     expect(sheet.queryByText(/otra pauta|Elegida a mano/)).toBeNull()
+  })
+})
+
+describe("OtRecordSheet: la pendiente se hace siempre (UI-PAN-6)", () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(cleanup)
+
+  /** Lo último cubierto fue el 100.000: toca el 110.000 (servicio de 10.000 km), y la lectura va en 120.100: atrasada. */
+  const chained = (canAdjustMilestone: boolean) => {
+    const base = otRecordForm({ canAdjustMilestone })
+    return { ...base, equipment: { ...base.equipment, milestone: { covered: 100_000, unresolved: false }, lastPreventive: { reading: 100_200, date: "2026-09-12", intervalValue: 20_000, milestone: 100_000 } } }
+  }
+
+  it("sin permiso dice qué toca y qué tan atrasada va, y no ofrece otro intervalo ni el salto", () => {
+    const { sheet } = renderSheet("P", vi.fn(), undefined, chained(false))
+    fireEvent.change(sheet.getByRole("textbox", { name: /Odómetro actual/ }), { target: { value: "120100" } })
+    expect(sheet.getByText(/Toca la de 10\.000 km \(a los 110\.000 km\) · atrasada 10\.100 km/)).toBeTruthy()
+    expect(sheet.getByText(/La anterior fue la de 20\.000 km, el 12-09-2026/)).toBeTruthy()
+    expect(sheet.queryByRole("button", { name: "Elegir otro intervalo" })).toBeNull()
+    expect(sheet.queryByRole("button", { name: /Hacer la de .* en su lugar/ })).toBeNull()
+  })
+
+  it("con permiso ofrece el salto: pide el motivo (10+ caracteres) y dice que cubre las dos", () => {
+    const { sheet } = renderSheet("P", vi.fn(), undefined, chained(true))
+    fireEvent.change(sheet.getByRole("textbox", { name: /Odómetro actual/ }), { target: { value: "120100" } })
+    fireEvent.click(sheet.getByRole("button", { name: /Hacer la de 20\.000 km \(a los 120\.000 km\) en su lugar \(cubre las dos\)/ }))
+    expect(sheet.getByText(/Cubre la de 10\.000 km \(a los 110\.000 km\) y la de 20\.000 km \(a los 120\.000 km\) · decisión de jefatura/)).toBeTruthy()
+    fireEvent.change(sheet.getByRole("textbox", { name: /¿Por qué se hace la que sigue\?/ }), { target: { value: "corto" } })
+    fireEvent.click(sheet.getByRole("button", { name: "Continuar" }))
+    expect(sheet.getByText(/mínimo 10 caracteres/)).toBeTruthy()
+    fireEvent.click(sheet.getByRole("button", { name: "Volver a la que toca" }))
+    expect(sheet.queryByRole("textbox", { name: /¿Por qué se hace la que sigue\?/ })).toBeNull()
+  })
+
+  it("con la cadena sin resolver no decide a favor de lo último firmado: avisa y no ofrece nada", () => {
+    const base = otRecordForm({ canAdjustMilestone: true })
+    const form = { ...base, equipment: { ...base.equipment, milestone: { covered: null, unresolved: true }, lastPreventive: { reading: 100_200, date: "2026-09-12", intervalValue: 20_000 } } }
+    const { sheet } = renderSheet("P", vi.fn(), undefined, form)
+    fireEvent.change(sheet.getByRole("textbox", { name: /Odómetro actual/ }), { target: { value: "120100" } })
+    expect(sheet.getByText("Falta confirmar la mantención anterior; jefatura la está revisando.")).toBeTruthy()
+    expect(sheet.queryByRole("button", { name: /Hacer la de|Elegir otro intervalo/ })).toBeNull()
   })
 })
 

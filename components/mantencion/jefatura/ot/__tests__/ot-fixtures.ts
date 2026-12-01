@@ -75,6 +75,7 @@ export function otRecordForm(overrides: Partial<WorkOrderRecordForm> = {}): Work
       scheduleId: "sch-km", readings: [{ value: 120_000, date: "2026-10-01", source: "MC-BIO-0006" }],
       initialReading: { value: 100_000, date: "2026-01-01" }, state: "al_dia", nextReading: 130_000, remaining: 10_000,
       nextIntervalValue: 10_000, lastPreventive: null, recentPreventives: [], workshop: null,
+      milestone: { covered: null, unresolved: false },
     },
     schedule: {
       id: "sch-km", name: "Camiones y tractos", unit: "km", version: 1, intervals: [10_000, 20_000],
@@ -82,6 +83,7 @@ export function otRecordForm(overrides: Partial<WorkOrderRecordForm> = {}): Work
       brandRules: [],
     },
     worksiteIds: ["ws-1"],
+    canAdjustMilestone: false,
     workTypes: [{ id: "wt-mec", name: "Mecánico" }, { id: "wt-sold", name: "Soldadura" }],
     oils: [{ id: "oil-motor", name: "Motor" }],
     drivers: [{ id: "dr-1", name: "AEDO POLANCO JOSE A." }],

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { createDraftSaver, discardDraft, releaseDeferredPhotos, saveDraft, waitForDraftWrites } from "@/lib/mantencion/client/drafts"
 import { StorageFullError } from "@/lib/mantencion/client/db"
 import { flowReducer } from "@/lib/mantencion/client/flow"
-import { buildFlowEnv } from "@/lib/mantencion/client/flow-env"
+import { buildFlowEnv, reconcileDraft } from "@/lib/mantencion/client/flow-env"
 import { buildRecord, dropMissingPhotos } from "@/lib/mantencion/client/flow-record"
 import { draftHasContent, draftKey, firstStepIndex, stepsFor, type FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { checklistCounts, faltaText, validateAll } from "@/lib/mantencion/client/flow-validate"
@@ -53,8 +53,20 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
   const name = steps[draft.step] ?? "equipo"
   const row = useMemo(() => rows.find((entry) => entry.eq.id === draft.vehicleId) ?? null, [rows, draft.vehicleId])
   const catalog = stored?.catalog ?? null
-  const ctx = useMemo(() => ({ row, today: todayInChile(), catalog }), [row, catalog])
+  const canAdjustMilestone = catalog?.user.canAdjustMilestone === true
+  const ctx = useMemo(() => ({ row, today: todayInChile(), catalog, canAdjustMilestone }), [row, catalog, canAdjustMilestone])
   const env = useMemo(() => buildFlowEnv(ctx), [ctx])
+
+  // Un borrador guardado antes de los hitos se reconcilia una vez, al abrirlo con la fila del equipo (UI-PAN-6).
+  const reconciled = useRef(false)
+  useEffect(() => {
+    if (reconciled.current || !row) return
+    reconciled.current = true
+    const fix = reconcileDraft(initial, row)
+    if (!fix) return
+    dispatch({ type: "patch", patch: fix.patch })
+    if (fix.notice) setNotice(fix.notice)
+  }, [initial, row])
 
   useEffect(() => {
     if (finished.current || !draftHasContent(draft)) return
@@ -238,7 +250,7 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
         {name === "equipo" ? <StepEquipo draft={draft} dispatch={dispatch} /> : !row ? (
           <p className="hint">Este equipo ya no está en la lista del teléfono. Usa el botón de abajo para elegir otro.</p>
         ) : name === "lectura" ? (
-          <StepLectura draft={draft} dispatch={dispatch} row={row} onChangeEquipment={draft.workOrderId ? undefined : () => dispatch({ type: "goStep", step: 0, backToReview: false })} onConfirm={confirmAnd} />
+          <StepLectura draft={draft} dispatch={dispatch} row={row} canAdjustMilestone={canAdjustMilestone} onChangeEquipment={draft.workOrderId ? undefined : () => dispatch({ type: "goStep", step: 0, backToReview: false })} onConfirm={confirmAnd} />
         ) : name === "pauta" ? <StepPauta draft={draft} dispatch={dispatch} />
           : name === "fotos" ? <StepFotos draft={draft} dispatch={dispatch} row={row} deviceId={deviceId} />
             : name === "trabajo" ? <StepTrabajo draft={draft} dispatch={dispatch} row={row} />

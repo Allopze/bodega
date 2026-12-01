@@ -130,9 +130,10 @@ export async function signPreventive(options: { beforeSign?: () => Promise<void>
   fireEvent.click(within(due).getByRole("button", { name: /KA-140/ }))
   expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40010" } })
-  expect(await screen.findByText(/toca la de/)).toBeTruthy()
+  // UI-PAN-6: la pendiente se hace siempre. Lo último cubierto fue el 30.000, así que toca el 40.000, y el mecánico no elige otro.
+  expect(await screen.findByText(/Toca la de 40\.000 km · a tiempo/)).toBeTruthy()
   expect(screen.getByText(/^Intervalo que toca/)).toBeTruthy()
-  expect(screen.getByRole("button", { name: "Elegir otro intervalo" })).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Elegir otro intervalo" })).toBeNull()
   expect(screen.getByLabelText("Odómetro actual")).toHaveProperty("value", "40.010")
   click("Ver pauta")
 

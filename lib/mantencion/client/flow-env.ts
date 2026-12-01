@@ -1,6 +1,8 @@
+import { formatReading } from "../format"
 import { groupChecklist } from "../schedule"
+import type { FleetRow } from "./fleet-view"
 import type { FlowEnv } from "./flow"
-import type { FlowDraft } from "./flow-types"
+import { stepsFor, type FlowDraft } from "./flow-types"
 import { analyzeLecture, groupDone, validateStep, type FlowCtx } from "./flow-validate"
 
 /**
@@ -27,8 +29,38 @@ function leaveLectura(draft: FlowDraft, ctx: FlowCtx): Partial<FlowDraft> | null
     checklist: analysis.items,
     intervalValue: analysis.intervalValue,
     suggestedIntervalValue: analysis.suggestion?.intervalValue ?? null,
+    // El hito se congela con el resto: lo que se firma es lo que se vio aquí, aunque el catálogo cambie después.
+    milestone: analysis.milestone?.covered ?? null,
+    dueMilestone: analysis.milestone?.due ?? null,
     marks,
     reasons,
     openGroup: groups.findIndex((group) => !groupDone(next, group.items)),
+  }
+}
+
+/**
+ * Un borrador de preventiva guardado ANTES de los hitos (UI-PAN-6) tiene la pauta congelada pero no el hito. Al abrirlo, con la
+ * fila del equipo a mano, se reconcilia (plan §7.3):
+ * - si su servicio congelado es el del pendiente, se completa el hito y no se toca nada más;
+ * - si no, vuelve al paso «Lectura» con el aviso de lo que tocaba, y conserva las marcas de los ítems que siguen en el checklist
+ *   (`leaveLectura` ya las filtra al salir). Lo elegido a mano en otra época se descarta, salvo en el ancla.
+ * Devuelve `null` si no hay nada que hacer (correctiva, borrador sin pauta congelada o que ya trae su hito).
+ */
+export function reconcileDraft(draft: FlowDraft, row: FleetRow | null): { patch: Partial<FlowDraft>; notice: string | null } | null {
+  if (draft.kind !== "P" || draft.milestone !== null || draft.intervalValue === null || !row) return null
+  const lectura = stepsFor("P").indexOf("lectura")
+  if (draft.step <= lectura) return null
+  const analysis = analyzeLecture({ ...draft, skipNext: false }, row)
+  const milestone = analysis.milestone
+  if (!milestone || analysis.value === null) return null
+  const complete = { milestone: milestone.covered, dueMilestone: milestone.due, skipNext: false }
+  if (milestone.mode !== "pendiente" || draft.intervalValue === analysis.intervalValue) return { patch: complete, notice: null }
+  const unit = row.eq.unit
+  return {
+    patch: {
+      step: lectura, ret: null, skipNext: false, intervalIndex: null, intervalOpen: false, intervalReason: "",
+      milestone: null, dueMilestone: null, intervalValue: null, suggestedIntervalValue: null, checklist: [],
+    },
+    notice: `Revisa la pauta: tocaba la de ${formatReading(analysis.intervalValue ?? draft.intervalValue, unit)}.`,
   }
 }

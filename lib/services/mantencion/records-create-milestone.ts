@@ -65,7 +65,7 @@ export function planMilestone(input: SyncPreventiveRecord, vehicle: VehicleConte
   if (serviceOfMilestone(snapshot.intervals, snapshot.cyclic, milestone) !== input.intervalValue) {
     return reject(`El hito ${formatReading(milestone, snapshot.unit)} corresponde a otro intervalo que el de ${formatReading(input.intervalValue, snapshot.unit)}. Actualiza la app y vuelve a hacer la preventiva.`, "milestone")
   }
-  if (input.dueMilestone !== undefined && input.dueMilestone !== pending && !chain.broken) {
+  if (input.dueMilestone !== undefined && chain.covered !== null && !chain.broken && input.dueMilestone !== pending) {
     logger.info("[mantencion/hitos] el teléfono suponía otro hito pendiente", { code: "MANT_MILESTONE_DUE_MISMATCH", vehicleId: vehicle.vehicleId, phone: input.dueMilestone, server: pending })
   }
 

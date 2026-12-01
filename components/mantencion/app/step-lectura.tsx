@@ -30,10 +30,12 @@ export function EquipmentSummary({ row, onChange }: { row: FleetRow; onChange?: 
  * piden confirmar (salto de lectura, preventiva repetida) salen aquí, en la
  * pantalla, y no en un cuadro que tape lo que se está corrigiendo.
  */
-export function StepLectura({ draft, dispatch, row, onChangeEquipment, onConfirm }: {
+export function StepLectura({ draft, dispatch, row, canAdjustMilestone = false, onChangeEquipment, onConfirm }: {
   draft: FlowDraft
   dispatch: Dispatch<FlowAction>
   row: FleetRow
+  /** Puede decidir un salto de hito (jefatura): sin él, la pendiente es la única opción (UI-PAN-6). */
+  canAdjustMilestone?: boolean
   /** Sin él (registro desde una OT) el equipo queda fijo y no hay «Cambiar». */
   onChangeEquipment?: (() => void) | undefined
   /** Aplica el cambio y sigue al paso siguiente en un solo gesto. */
@@ -82,7 +84,7 @@ export function StepLectura({ draft, dispatch, row, onChangeEquipment, onConfirm
         </div>
       ) : null}
 
-      {draft.kind === "P" ? <div><PautaBox draft={draft} dispatch={dispatch} row={row} analysis={analysis} /></div> : null}
+      {draft.kind === "P" ? <div><PautaBox draft={draft} dispatch={dispatch} row={row} analysis={analysis} canAdjustMilestone={canAdjustMilestone} /></div> : null}
 
       {errors.duplicate && analysis.duplicate ? (
         <div className="ask" role="alert">
