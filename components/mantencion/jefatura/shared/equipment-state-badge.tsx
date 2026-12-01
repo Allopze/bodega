@@ -40,7 +40,7 @@ export function workshopBadgeLabel(workshop: EquipmentWorkshopMark): string {
  * `size="default"` (12 px) donde el estado es la columna que decide, como «Estado de mantención» en la lista de
  * Equipos: a 11 px sobre el fondo pálido «Vencida» se leía mal (crítica 2026-12-01).
  */
-export function EquipmentStateBadge({ state, workshop, size = "sm" }: { state: MantEquipmentState; workshop?: EquipmentWorkshopMark | null; size?: "sm" | "default" }) {
+export function EquipmentStateBadge({ state, workshop, size = "default" }: { state: MantEquipmentState; workshop?: EquipmentWorkshopMark | null; size?: "sm" | "default" }) {
   const stateBadge = <MetaBadge meta={{ label: EQUIPMENT_STATE_LABEL[state], variant: VARIANT[state] }} size={size} />
   if (!workshop) return stateBadge
   return (

@@ -385,7 +385,7 @@ test.describe("App del mecánico", () => {
   })
 })
 
-test.describe("Historial del equipo", () => {
+test.describe("Historial de mantenciones del equipo", () => {
   test("6 · otro mecánico ve el historial del equipo y el detalle con fotos; sin señal sigue viéndolo", async ({ browser }) => {
     test.skip(!equipoCorrectivaMec1, "Depende de la correctiva del escenario 2")
     const telefono = await nuevoContexto(browser, { width: 390, height: 844 })
@@ -397,11 +397,11 @@ test.describe("Historial del equipo", () => {
       await esperarSwListo(pagina)
 
       const abrirHistorial = async () => {
-        await pagina.getByRole("button", { name: "Historial de un equipo", exact: true }).click()
-        const buscador = pagina.getByRole("dialog", { name: "Historial de un equipo" })
+        await pagina.getByRole("button", { name: "Historial de mantenciones", exact: true }).click()
+        const buscador = pagina.getByRole("dialog", { name: "Historial de mantenciones", exact: true })
         await buscador.getByRole("searchbox").fill(equipoCorrectivaMec1)
         await buscador.getByRole("group", { name: "Equipos" }).getByRole("button", { name: new RegExp(equipoCorrectivaMec1) }).first().click()
-        return pagina.getByRole("dialog", { name: "Historial del equipo" })
+        return pagina.getByRole("dialog", { name: "Historial de mantenciones", exact: true })
       }
 
       // Con señal: el trabajo de OTRO mecánico aparece, con su autor.

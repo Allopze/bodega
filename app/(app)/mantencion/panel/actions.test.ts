@@ -172,7 +172,7 @@ describe("buildHoyBoardTables: las hojas salen de los mismos datos que la pantal
     const resumen = buildHoyBoardTables(hoyFixture(), labels)[0]!
     expect(resumen.rows).toContainEqual(["Período", "01-10-2026 al 31-10-2026"])
     expect(resumen.rows).toContainEqual(["Vencen en 7 días", 3])
-    expect(resumen.rows).toContainEqual(["Trabajos del período", 1])
+    expect(resumen.rows).toContainEqual(["Mantenciones del período", 1])
   })
 
   it("con un equipo elegido (sin flota) no sale ninguna hoja de flota ni de reportes, aunque los datos vengan", () => {

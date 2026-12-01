@@ -25,7 +25,7 @@ export function SupplierPricesSection({ suppliers, ordersHref }: { suppliers: Sp
             <li key={supplier.supplierId}>
               <ResponsiveDataListCard
                 title={supplier.supplierName}
-                status={supplier.isPreferred ? <Badge variant="primary" size="sm">Preferido</Badge> : undefined}
+                status={supplier.isPreferred ? <Badge variant="primary">Preferido</Badge> : undefined}
               >
                 <ResponsiveDataListField label="Precio unitario">
                   {supplier.unitPrice === null ? "Sin precio" : <span className="font-mono">{formatCLP(supplier.unitPrice)}</span>}
@@ -49,7 +49,7 @@ export function SupplierPricesSection({ suppliers, ordersHref }: { suppliers: Sp
                     <TableRow key={supplier.supplierId}>
                       <TableCell>
                         <span className="font-medium">{supplier.supplierName}</span>
-                        {supplier.isPreferred && <Badge variant="primary" size="sm" className="ml-2 align-middle">Preferido</Badge>}
+                        {supplier.isPreferred && <Badge variant="primary" className="ml-2 align-middle">Preferido</Badge>}
                       </TableCell>
                       <TableCellNum>{supplier.unitPrice === null ? <span className={MUTED}>Sin precio</span> : formatCLP(supplier.unitPrice)}</TableCellNum>
                       <TableCell nowrap className="font-mono text-sm">{formatDate(supplier.lastUpdated)}</TableCell>

@@ -166,7 +166,7 @@ describe("pestaña Preventivo · ficha", () => {
     const dialog = screen.getByRole("dialog")
     expect(within(dialog).getByRole("heading", { name: "KA-F1" })).toBeTruthy()
     // El pie lleva al historial del equipo, de preventivas y con el período del panel.
-    const history = within(dialog).getByRole("link", { name: "Historial del equipo" }).getAttribute("href")!
+    const history = within(dialog).getByRole("link", { name: "Historial de mantenciones del equipo" }).getAttribute("href")!
     expect(history).toContain("/mantencion/registros/historicos?")
     expect(history).toContain("equipo=v-1")
     expect(history).toContain("tipo=preventiva")

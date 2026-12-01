@@ -100,7 +100,7 @@ test("la lista une formularios y órdenes de trabajo, cuenta lo mismo que el Pan
   await expect(rows(page)).toHaveCount(TOTAL - 25)
   // El Panel enlaza a esta lista con el mismo período y faena y su total coincide: la prueba de PGlite fija la igualdad.
   await page.goto(`/mantencion/panel?${PERIOD}&faena=${QA.wsA.id}`)
-  await page.getByRole("link", { name: /Trabajos del período/ }).click()
+  await page.getByRole("link", { name: /Mantenciones del período/ }).click()
   await expect(page).toHaveURL(new RegExp(`/mantencion/registros/historicos\\?desde=2026-10-01&hasta=2026-11-20&faena=${QA.wsA.id}`))
   await expect(textoVisible(page, new RegExp(`^${TOTAL} trabajos del 01-10-2026`))).toBeVisible()
 })
@@ -174,7 +174,7 @@ test("«Exportar Excel» baja las mismas filas que la lista, con sus filtros", a
 test("la matriz cuenta trabajos por equipo y mes y cada celda lleva a su lista", async ({ page }) => {
   await login(page, ADMIN)
   await page.goto(`${FAENA_A}&vista=matriz`)
-  const matrix = page.getByRole("table", { name: "Trabajos por equipo y mes" })
+  const matrix = page.getByRole("table", { name: "Mantenciones por equipo y mes" })
   await expect(matrix).toBeVisible()
   // Octubre: los 30 correctivos del formulario del camión X1.
   const cell = matrix.getByRole("link", { name: `${X1}, oct 2026: ${EX.bulkRows} trabajos: ${EX.bulkRows} correctivas` })
@@ -292,7 +292,7 @@ test("en el teléfono la lista son tarjetas con vista previa y no desborda", asy
     await page.getByRole("button", { name: "Listo", exact: true }).click()
     // La matriz se desplaza dentro de su contenedor: la página (y el pozo) no.
     await page.goto(`${FAENA_A}&vista=matriz`)
-    await expect(page.getByRole("table", { name: "Trabajos por equipo y mes" })).toBeVisible()
+    await expect(page.getByRole("table", { name: "Mantenciones por equipo y mes" })).toBeVisible()
     await page.waitForLoadState("networkidle")
     expect(await noOverflow(page)).toBe(true)
   } finally {

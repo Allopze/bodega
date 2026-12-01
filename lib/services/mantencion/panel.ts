@@ -349,7 +349,7 @@ export function buildHoyBoardTables(data: HoyPanelData, labels: HoyBoardLabels):
       if (daysByWorksite.length > 0) {
         tables.push({
           title: "Días en taller por faena",
-          headers: ["Faena", "Días en taller", "Trabajos"],
+          headers: ["Faena", "Días en taller", "Mantenciones"],
           rows: daysByWorksite.map((site) => [site.name, oneDecimal(site.workshopDays), site.count]),
         })
       }
@@ -357,7 +357,7 @@ export function buildHoyBoardTables(data: HoyPanelData, labels: HoyBoardLabels):
       if (hoursByWorksite.length > 0) {
         tables.push({
           title: "Horas hombre por faena",
-          headers: ["Faena", "Horas hombre", "Trabajos"],
+          headers: ["Faena", "Horas hombre", "Mantenciones"],
           rows: hoursByWorksite.map((site) => [site.name, oneDecimal(site.laborHours), site.count]),
         })
       }
@@ -425,7 +425,7 @@ function resumenTable(data: HoyPanelData, labels: HoyBoardLabels): HoyBoardTable
     ["Faena", labels.faena],
     ["Equipo", labels.equipo ?? "Todos los equipos"],
   ]
-  if (data.work) rows.push(["Trabajos del período", data.work.summary.total])
+  if (data.work) rows.push(["Mantenciones del período", data.work.summary.total])
   if (data.byStatus) rows.push(["OT abiertas", data.byStatus.reduce((sum, item) => sum + item.count, 0)])
   if (data.pautas && data.byFleet) {
     rows.push(["Equipos en taller", data.pautas.inWorkshop])

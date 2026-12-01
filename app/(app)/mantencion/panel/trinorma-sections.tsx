@@ -76,7 +76,7 @@ export function MaintenanceWorkSection({
 }) {
   const faena = common.worksiteId ?? undefined
   // El Historial de mantenciones recibe el período, la faena y el equipo de la sección: es la misma suma de las tres
-  // fuentes, con el mismo corte, así que su total es el «Trabajos del período» de abajo.
+  // fuentes, con el mismo corte, así que su total es el «Mantenciones del período» de abajo.
   const historyHref = withParams(HISTORY_PATH, { desde: common.from, hasta: common.to, faena, equipo: common.equipment?.id })
   const links = [
     { label: "Historial de mantenciones", href: historyHref },
@@ -121,7 +121,7 @@ export function MaintenanceWorkSection({
   const stats: SummaryStat[] = [
     {
       key: "trabajos-total",
-      label: "Trabajos del período",
+      label: "Mantenciones del período",
       value: summary.total,
       // El Historial de mantenciones reproduce esta suma de las tres fuentes (PANN-4); el desglose va en el subtítulo.
       href: historyHref,
@@ -243,7 +243,7 @@ export function MaintenanceWorkSection({
                 )}
                 <ChartDataTable
                   caption="Días en taller por faena"
-                  headers={["Faena", "Días en taller", "Trabajos"]}
+                  headers={["Faena", "Días en taller", "Mantenciones"]}
                   rows={daysByWorksite.map((site) => [site.name, formatDays(site.workshopDays), site.count])}
                   excel={excel}
                 />
@@ -283,7 +283,7 @@ export function MaintenanceWorkSection({
                 )}
                 <ChartDataTable
                   caption="Horas hombre por faena"
-                  headers={["Faena", "Horas hombre", "Trabajos"]}
+                  headers={["Faena", "Horas hombre", "Mantenciones"]}
                   rows={hoursByWorksite.map((site) => [site.name, formatDays(site.laborHours), site.count])}
                   excel={excel}
                 />

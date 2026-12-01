@@ -243,7 +243,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
               <p className="hint">{[ot.assignedToName && !mine ? ot.assignedToName : null, view.pending ? `Hay cambios ${SYNC_LABEL.pending.toLowerCase()}` : null].filter(Boolean).join(" · ")}</p>
             ) : null}
             {ot.outOfWorksite ? <p className="hint">Equipo de otra faena ({ot.currentWorksiteName ?? ot.worksiteName}). Puedes trabajarla igual.</p> : null}
-            {onHistory ? <button type="button" className="lnk" style={{ marginTop: 4 }} onClick={() => onHistory(ot.vehicleId)}>Historial del equipo</button> : null}
+            {onHistory ? <button type="button" className="lnk" style={{ marginTop: 4 }} onClick={() => onHistory(ot.vehicleId)}>Historial de mantenciones</button> : null}
           </div>
           {view.returnedReason ? <Banner><strong>Devuelta: {view.returnedReason}</strong><div>Corrige lo que falta, registra el trabajo de nuevo y registra la salida otra vez.</div></Banner> : null}
           {view.rejected.map((rejected) => (

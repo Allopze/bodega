@@ -232,7 +232,7 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
     const notApplicable = sheet.locator("details").filter({ hasText: "No aplica en este nivel" })
     await expect(notApplicable).toHaveJSProperty("open", false)
     // Pie: historial del equipo (preventivas del período) y, si la pauta es de la plataforma, el registro.
-    await expect(sheet.getByRole("link", { name: "Historial del equipo", exact: true })).toHaveAttribute("href", new RegExp(`equipo=${QA.m1.id}.*tipo=preventiva|tipo=preventiva.*equipo=${QA.m1.id}`))
+    await expect(sheet.getByRole("link", { name: "Historial de mantenciones del equipo", exact: true })).toHaveAttribute("href", new RegExp(`equipo=${QA.m1.id}.*tipo=preventiva|tipo=preventiva.*equipo=${QA.m1.id}`))
 
     // Otra pauta: el panel de detalle cambia y la URL guarda la pauta (con `replace`).
     await tabs.getByRole("tab").nth(1).click()
@@ -307,8 +307,8 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
     await expect(sheet.getByRole("region", { name: "Ítems que no se hicieron" })).not.toContainText(NOT_DONE_ITEM)
 
     // Tab sigue por el panel y por el pie sin escapar del diálogo, y Escape lo cierra devolviendo el foco al panel.
-    await focusByTab(page, sheet.getByRole("link", { name: "Historial del equipo", exact: true }))
-    await expect(sheet.getByRole("link", { name: "Historial del equipo", exact: true })).toBeFocused()
+    await focusByTab(page, sheet.getByRole("link", { name: "Historial de mantenciones del equipo", exact: true }))
+    await expect(sheet.getByRole("link", { name: "Historial de mantenciones del equipo", exact: true })).toBeFocused()
     await page.keyboard.press("Escape")
     await expect(sheet).toBeHidden()
     await expect.poll(() => param(page, "ficha")).toBeNull()

@@ -33,7 +33,7 @@ function NoteRow({ note, canOpenNotes, canOpenWorkOrders }: { note: EquipmentNot
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Code href={canOpenNotes ? `/mantencion/notas-pedido/${note.id}` : null}>{note.code}</Code>
         <NoteStatusBadge status={note.status} />
-        {note.urgent && isPartsNoteOpen(note.status) && <Badge variant="signal" size="sm">Urgente</Badge>}
+        {note.urgent && isPartsNoteOpen(note.status) && <Badge variant="signal">Urgente</Badge>}
         <span className="ml-auto font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{formatDate(note.createdAt)}</span>
       </div>
       <p className={`mt-0.5 ${MUTED}`}>
@@ -71,7 +71,7 @@ function ConsumptionRow({ row }: { row: EquipmentConsumption }) {
         <span className="font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{formatDate(row.workDate)}</span>
         <Link href={`/mantencion/registros/${row.recordId}`} className={LINK}>{row.recordFolio ?? "Registro"}</Link>
         {row.sku && <span className={`font-mono ${MUTED}`}>{row.sku}</span>}
-        {meta && <MetaBadge meta={meta} size="sm" title={row.stockNote ?? undefined} />}
+        {meta && <MetaBadge meta={meta} title={row.stockNote ?? undefined} />}
       </div>
     </li>
   )

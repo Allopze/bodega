@@ -141,7 +141,7 @@ function DeviceRow({ device, userName, canRevoke, onRevoke }: { device: DeviceVi
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-[var(--color-text)]">
             <span className="break-words">{device.name}</span>
             {/* Lo vigente ya está bajo «N dispositivos conectados»: la etiqueta sólo distingue lo vencido y lo revocado. */}
-            {device.status !== "vigente" && <MetaBadge meta={STATUS[device.status]} size="sm" />}
+            {device.status !== "vigente" && <MetaBadge meta={STATUS[device.status]} />}
           </p>
           <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">Último uso: {device.lastUse}</p>
           <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">

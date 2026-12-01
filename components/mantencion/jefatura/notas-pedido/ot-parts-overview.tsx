@@ -149,7 +149,7 @@ export function OtConsumptions({ consumptions, openableRecordIds }: {
               ? <Link href={`/mantencion/registros/${part.recordId}`} className={TEXT_LINK}>{part.recordFolio ?? "Registro"}</Link>
               : <span className="font-mono text-sm text-[var(--color-text-muted)]">{part.recordFolio ?? "Registro"}</span>}
             {meta && (
-              <MetaBadge meta={meta} size="sm">
+              <MetaBadge meta={meta}>
                 {meta.label}{part.stockStatus === "pendiente_conciliar" && part.stockNote ? `: ${part.stockNote}` : ""}
               </MetaBadge>
             )}

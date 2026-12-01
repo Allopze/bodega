@@ -100,7 +100,7 @@ describe("Ficha del equipo", () => {
 
   it("el pie lleva al historial del equipo y, en una pauta de la plataforma, al registro con su folio", () => {
     renderSheet()
-    expect(screen.getByRole("link", { name: "Historial del equipo" }).getAttribute("href")).toBe("/mantencion/registros/historicos?equipo=v-1&tipo=preventiva")
+    expect(screen.getByRole("link", { name: "Historial de mantenciones del equipo" }).getAttribute("href")).toBe("/mantencion/registros/historicos?equipo=v-1&tipo=preventiva")
     expect(screen.getByRole("link", { name: "Ver el registro MR-P-77" }).getAttribute("href")).toBe("/mantencion/registros/rec-1")
     cleanup()
     renderSheet({ detail: { ...detail, selected: { ...selected, source: "historial", recordId: null, folio: null } } })

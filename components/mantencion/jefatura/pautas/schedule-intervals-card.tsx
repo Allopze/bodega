@@ -110,7 +110,7 @@ export function ScheduleIntervalsCard({ scheduleId, unit, intervals, equipmentCo
             className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border-control)] bg-[var(--color-surface)] py-0 pl-3 pr-0.5 font-mono text-sm sm:py-0.5"
           >
             {formatReading(interval.value, unit)}
-            {interval.needsReview && <Badge variant="warning" size="sm">Por revisar</Badge>}
+            {interval.needsReview && <Badge variant="warning">Por revisar</Badge>}
             <Button
               type="button"
               variant="ghost"

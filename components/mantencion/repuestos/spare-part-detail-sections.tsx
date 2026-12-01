@@ -126,7 +126,7 @@ export function SparePartDataCard({ part, unitLabel, bodegaHref = null }: { part
       </CardHeader>
       <CardContent>
         <dl className="divide-y divide-[var(--color-border)]">
-          <DetailItem label="Estado" value={part.isActive ? <Badge variant="success" size="sm">Activo</Badge> : <Badge variant="default" size="sm">Inactivo</Badge>} />
+          <DetailItem label="Estado" value={part.isActive ? <Badge variant="success">Activo</Badge> : <Badge variant="default">Inactivo</Badge>} />
           <DetailItem label="SKU" value={part.sku} mono />
           <DetailItem label="N° de parte" value={part.partNumber} mono />
           <DetailItem label="Marca del repuesto" value={part.partBrand} />
@@ -223,7 +223,7 @@ function LineCodes({ line, access }: { line: SparePartPurchaseLine; access: Spar
       {line.orderId && line.orderCode
         ? <Code href={access.canOpenOrders ? `/compras/${line.orderId}` : null}>{line.orderCode}</Code>
         : <span className={`text-xs ${MUTED}`}>Sin orden de compra</span>}
-      {line.orderStatus && <StateBadge state={line.orderStatus} entity="oc" size="sm" />}
+      {line.orderStatus && <StateBadge state={line.orderStatus} entity="oc" />}
     </div>
   )
 }

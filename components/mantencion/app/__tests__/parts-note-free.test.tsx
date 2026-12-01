@@ -101,12 +101,12 @@ describe("pedir repuestos sin OT", () => {
 
     fireEvent.change(line(1).getByLabelText("¿Qué repuesto necesitas?"), { target: { value: "Rodamiento 6205" } })
     fireEvent.click(line(1).getByRole("button", { name: "Sumar uno al repuesto 1" }))
-    fireEvent.change(line(1).getByLabelText("Cargo a · opcional"), { target: { value: "c:cc-bio" } })
+    fireEvent.change(line(1).getByLabelText("Patente o centro de costo · opcional"), { target: { value: "c:cc-bio" } })
     click("+ Otro repuesto")
     // La línea nueva hereda el cargo de la anterior: casi siempre es para lo mismo.
-    expect((line(2).getByLabelText("Cargo a · opcional") as HTMLSelectElement).value).toBe("c:cc-bio")
+    expect((line(2).getByLabelText("Patente o centro de costo · opcional") as HTMLSelectElement).value).toBe("c:cc-bio")
     fireEvent.change(line(2).getByLabelText("¿Qué repuesto necesitas?"), { target: { value: "Cable de acero" } })
-    fireEvent.change(line(2).getByLabelText("Cargo a · opcional"), { target: { value: "v:veh-2" } })
+    fireEvent.change(line(2).getByLabelText("Patente o centro de costo · opcional"), { target: { value: "v:veh-2" } })
     fireEvent.click(screen.getByRole("switch", { name: "Es urgente" }))
     fireEvent.change(screen.getByLabelText("Observación · opcional"), { target: { value: "Para el taller de Biodiversa" } })
     click("Enviar pedido")
@@ -147,16 +147,16 @@ describe("pedir repuestos sin OT", () => {
   it("el cargo ofrece los centros de costo y los equipos de la faena; sin centros en el catálogo sólo equipos; sin nada, no hay cargo", () => {
     renderHome(stored())
     click("Pedir repuestos")
-    const select = line(1).getByLabelText("Cargo a · opcional") as HTMLSelectElement
-    expect([...select.options].map((option) => option.textContent)).toEqual(["Sin cargo", "Taller", "CR-52 · Retroexcavadora", "KA-140 · SGCP-84 · Camión"])
+    const select = line(1).getByLabelText("Patente o centro de costo · opcional") as HTMLSelectElement
+    expect([...select.options].map((option) => option.textContent)).toEqual(["Ninguno", "Taller", "CR-52 · Retroexcavadora", "KA-140 · SGCP-84 · Camión"])
     cleanup()
     renderHome(stored({ costCenters: undefined }))
     click("Pedir repuestos")
-    expect([...(line(1).getByLabelText("Cargo a · opcional") as HTMLSelectElement).options].map((option) => option.textContent)).toEqual(["Sin cargo", "CR-52 · Retroexcavadora", "KA-140 · SGCP-84 · Camión"])
+    expect([...(line(1).getByLabelText("Patente o centro de costo · opcional") as HTMLSelectElement).options].map((option) => option.textContent)).toEqual(["Ninguno", "CR-52 · Retroexcavadora", "KA-140 · SGCP-84 · Camión"])
     cleanup()
     renderHome(stored({ costCenters: undefined, equipment: [] }))
     click("Pedir repuestos")
-    expect(line(1).queryByLabelText("Cargo a · opcional")).toBeNull()
+    expect(line(1).queryByLabelText("Patente o centro de costo · opcional")).toBeNull()
   })
 
   it("con varias faenas hay que elegir una; mientras no se elija no se guarda nada y se dice junto al campo", async () => {
@@ -172,7 +172,7 @@ describe("pedir repuestos sin OT", () => {
     expect([...sites.options].map((option) => option.textContent)).toEqual(["Elige la faena", "Biodiversa", "Cholguán"])
     fireEvent.change(sites, { target: { value: "ws-cho" } })
     // Sin cargo elegido en otra faena: las opciones son las de Cholguán.
-    expect([...(line(1).getByLabelText("Cargo a · opcional") as HTMLSelectElement).options].map((option) => option.textContent)).toEqual(["Sin cargo", "Taller Cholguán", "ZZ-1 · Camión"])
+    expect([...(line(1).getByLabelText("Patente o centro de costo · opcional") as HTMLSelectElement).options].map((option) => option.textContent)).toEqual(["Ninguno", "Taller Cholguán", "ZZ-1 · Camión"])
     click("Enviar pedido")
     await waitFor(async () => expect(await parts()).toHaveLength(1))
     expect((await parts())[0]).toMatchObject({ payload: { worksiteId: "ws-cho" }, summary: { worksiteName: "Cholguán" } })
@@ -182,10 +182,10 @@ describe("pedir repuestos sin OT", () => {
     renderHome(stored(TWO_SITES))
     click("Pedir repuestos")
     fireEvent.change(dialog().getByLabelText("Faena"), { target: { value: "ws-bio" } })
-    fireEvent.change(line(1).getByLabelText("Cargo a · opcional"), { target: { value: "v:veh-2" } })
-    expect((line(1).getByLabelText("Cargo a · opcional") as HTMLSelectElement).value).toBe("v:veh-2")
+    fireEvent.change(line(1).getByLabelText("Patente o centro de costo · opcional"), { target: { value: "v:veh-2" } })
+    expect((line(1).getByLabelText("Patente o centro de costo · opcional") as HTMLSelectElement).value).toBe("v:veh-2")
     fireEvent.change(dialog().getByLabelText("Faena"), { target: { value: "ws-cho" } })
-    expect((line(1).getByLabelText("Cargo a · opcional") as HTMLSelectElement).value).toBe("")
+    expect((line(1).getByLabelText("Patente o centro de costo · opcional") as HTMLSelectElement).value).toBe("")
   })
 
   it("valida junto al campo como el pedido de una OT, y lo escrito se conserva", async () => {

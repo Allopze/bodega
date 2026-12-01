@@ -20,9 +20,9 @@ function GroupCheckbox({ id, checked, partial, label, onChange }: { id: string; 
 }
 
 function ChangeTag({ change, candidate }: { change: RowChange; candidate: AssignCandidate }) {
-  if (change === "add") return <Badge variant="success" size="sm">Se agrega</Badge>
-  if (change === "move") return <Badge variant="warning" size="sm">Cambia desde «{candidate.scheduleName}»</Badge>
-  if (change === "remove") return <Badge variant="danger" size="sm">Quedará sin pauta</Badge>
+  if (change === "add") return <Badge variant="success">Se agrega</Badge>
+  if (change === "move") return <Badge variant="warning">Cambia desde «{candidate.scheduleName}»</Badge>
+  if (change === "remove") return <Badge variant="danger">Quedará sin pauta</Badge>
   if (change === "none" && candidate.scheduleName) return <span className="text-xs text-[var(--color-text-muted)]">Hoy: {candidate.scheduleName}</span>
   if (change === "none") return <span className="text-xs text-[var(--color-text-muted)]">Sin pauta</span>
   return null
