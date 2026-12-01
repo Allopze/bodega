@@ -85,6 +85,8 @@ const COLUMNS: ColumnDef[] = [
 ]
 
 const LINK_CLASS = "font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
+/** En la tarjeta del teléfono el nombre es el enlace principal: `min-h-11` (44 px) garantiza el área táctil; `py-3` centra el texto. */
+const MOBILE_TITLE_LINK_CLASS = `${LINK_CLASS} min-h-11 py-3`
 const MUTED = "text-[var(--color-text-subtle)]"
 
 function emptyCopy(tab: SparePartTab, hasInactive: boolean) {
@@ -231,7 +233,9 @@ export function SparePartsCatalogView({ rows, counts, tab, units }: SparePartsCa
             return (
               <ResponsiveDataListCard
                 key={row.id}
-                title={<Link href={`/mantencion/repuestos/${row.id}`} className={LINK_CLASS}>{row.name}</Link>}
+                // La lista es el contenido de la página, justo bajo el `h1`: sin esto el título salta de h1 a h3.
+                headingLevel={2}
+                title={<Link href={`/mantencion/repuestos/${row.id}`} className={MOBILE_TITLE_LINK_CLASS}>{row.name}</Link>}
                 description={identityLine(row)}
               >
                 <ResponsiveDataListField label="Proveedor"><SupplierValue row={row} /></ResponsiveDataListField>

@@ -101,6 +101,16 @@ describe("SparePartsCatalogView — lista", () => {
     expect(screen.getAllByText("Sin compras").length).toBeGreaterThan(0)
   })
 
+  it("las tarjetas del teléfono titulan con h2 (la lista va bajo el h1) y el nombre-enlace tiene área táctil de 44 px", () => {
+    renderView({ rows: [FILTER], counts: { active: 1, inactive: 0 } })
+    const headings = screen.getAllByRole("heading", { name: "Filtro de aceite", level: 2 })
+    expect(headings.length).toBeGreaterThan(0)
+    expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0)
+    // `min-h-11` (44 px) es el área táctil mínima del nombre-enlace en el teléfono.
+    const mobileLink = screen.getAllByRole("link", { name: "Filtro de aceite" }).find((node) => node.className.includes("min-h-11"))
+    expect(mobileLink).toBeTruthy()
+  })
+
   it("sin preferido muestra el último proveedor, y sin compras el precio de referencia rotulado", () => {
     const emitted = { ...SEAL, id: "rep-3", name: "Correa", lastSupplierName: "Frenos Bío Bío", lastPrice: 14_000 }
     const referenceOnly = { ...SEAL, id: "rep-4", name: "Rodamiento", referencePrice: 9_990 }

@@ -10,7 +10,7 @@ import type { ColumnDef } from "@/components/ui/data-table.types"
 import { Callout } from "@/components/ui/callout"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageHeader } from "@/components/ui/page-header"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { StageTabs } from "@/components/ui/stage-tabs"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { CATALOG_LABELS, CATALOG_ORDER, CATALOG_SLUGS } from "@/lib/mantencion/catalog-labels"
@@ -21,7 +21,6 @@ import { CatalogEntryDialog, type CatalogEntryDialogState } from "./catalog-entr
 
 type Row = CatalogAdminRow & Record<string, unknown>
 
-const BASE = "/mantencion/catalogos"
 
 /** Total de entradas de cada catálogo, para el contador de su pestaña. */
 export type CatalogCounts = Record<MantCatalogKey, number>
@@ -95,15 +94,18 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
         actions={hasRows && canEdit ? <Button size="sm" onClick={create}><Plus size={14} aria-hidden />{labels.create}</Button> : undefined}
       />
       <div className="flex flex-col gap-4">
-        <SegmentedControl
-          ariaLabel="Catálogo"
-          items={CATALOG_ORDER.map((key) => ({
-            key,
-            label: `${CATALOG_LABELS[key].tab} · ${counts[key]}`,
-            active: key === catalog,
-            href: CATALOG_SLUGS[key] ? `${BASE}?catalogo=${CATALOG_SLUGS[key]}` : BASE,
-          }))}
-        />
+        {/* Mismas pestañas subrayadas con contador que OT y Registros (`StageTabs`). Cada una conserva su URL: `?catalogo=<slug>`, y Marcas no lleva parámetro. */}
+        <React.Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
+          <StageTabs
+            ariaLabel="Catálogo"
+            param="catalogo"
+            tabs={CATALOG_ORDER.map((key) => ({
+              value: CATALOG_SLUGS[key],
+              label: CATALOG_LABELS[key].tab,
+              count: counts[key],
+            }))}
+          />
+        </React.Suspense>
         {!canEdit && (
           <Callout tone="info" title="Sólo lectura">
             Son comunes a todas las faenas y los cambia sólo la jefatura que ve todas. Si falta una entrada, pídesela.

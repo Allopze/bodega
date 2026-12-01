@@ -319,6 +319,8 @@ describe("sidebar navigation", () => {
       ["Mantención", "Equipos"],
       // Lo que se toca poco se pliega bajo un solo padre, sin permisos propios.
       ["Mantención", "Configuración"],
+      // Guías de tarea (sólo lectura), con el permiso del Panel.
+      ["Mantención", "Ayuda"],
       ["Combustible", "Panel de combustible"],
       ["Combustible", "Cargas"],
       ["Combustible", "Por revisar"],

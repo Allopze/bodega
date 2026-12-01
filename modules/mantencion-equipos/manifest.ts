@@ -167,6 +167,15 @@ export const mantencionEquiposModule = {
             { label: "App del mecánico", href: "/mantencion/dispositivos", permissions: ["mant:devices:manage"] },
           ],
         },
+        {
+          // Guías de tarea (sólo lectura). Mismo permiso que el Panel, que es la entrada de quien mantiene;
+          // la página lo valida igual en el servidor (`requireAnyPermission`).
+          label: "Ayuda",
+          href: "/mantencion/ayuda",
+          iconName: "Lifebuoy",
+          permissions: ["mant:records:view_worksite", "mant:records:view_all"],
+          group: "Mantención",
+        },
       ],
     },
   ],
