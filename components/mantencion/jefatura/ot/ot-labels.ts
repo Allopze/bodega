@@ -114,6 +114,18 @@ export function actionTypeDetailText(detail: { actionType: string | null; effect
   return `${actionTypeText(detail.effectiveActionType)} (según la casilla ${casilla})`
 }
 
+/**
+ * El tipo de la OT en UNA columna de la lista (crítica 2026-12-01, P1): lo que pide la OT («Reparación», «Mantención» o
+ * las dos) y, sólo si se declaró un tipo de acción que la casilla no dice ya, ese tipo («Reparación · Predictiva»).
+ * Lo que se deduce de la casilla no se repite: «Correctiva (por Reparación)» decía dos veces lo mismo.
+ */
+export function workOrderKindText(row: { repair: boolean; maintenance: boolean; actionType?: string | null }): string {
+  const kind = workOrderTypeText(row)
+  if (!isActionType(row.actionType)) return kind
+  const implied = row.repair && !row.maintenance ? "correctiva" : row.maintenance && !row.repair ? "preventiva" : null
+  return implied === row.actionType ? kind : `${kind} · ${actionTypeText(row.actionType)}`
+}
+
 /** «Mecánica, Soldadura»; «—» sin especialidades. */
 export function specialtiesText(specialties: readonly Specialty[]): string {
   return specialties.length ? specialties.map((specialty) => SPECIALTY_LABELS[specialty]).join(", ") : "—"

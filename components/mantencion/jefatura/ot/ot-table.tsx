@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { MetaBadge } from "@/components/states/state-badge"
+import { NotePriorityFlag } from "@/components/mantencion/jefatura/notas-pedido/note-status-badge"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { daysBetween } from "@/lib/mantencion/readings"
@@ -8,8 +9,8 @@ import type { WorkOrderTab } from "@/lib/services/mantencion/work-orders/query"
 import type { WorkOrderListRow } from "@/lib/services/mantencion/work-orders/types"
 import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
-import { OT_STATE_META, actionTypeText, workOrderTypeText } from "./ot-labels"
-import { workOrderActionType } from "@/lib/mantencion/action-type"
+import { OT_STATE_META, workOrderKindText } from "./ot-labels"
+import { OtAssignRowButton, OtRowSelect, OtSelectAll } from "./ot-assign"
 
 /** Lo vencido va en tono de señal, nunca rojo (el rojo es de lo anulado). */
 const OVERDUE = "font-semibold text-[var(--color-signal-ink)]"
@@ -48,6 +49,21 @@ function EquipmentElsewhereNote({ row }: { row: Pick<WorkOrderListRow, "worksite
   return <span className="block text-xs text-[var(--color-text-muted)]">Equipo ahora en {row.equipmentWorksiteName}</span>
 }
 
+/**
+ * El equipo, y debajo su faena (crítica 2026-12-01, P1: la faena era una columna que partía en tres líneas). En «Por
+ * asignar», si Flota tiene el equipo detenido (en mantención o fuera de servicio), se dice con texto e ícono.
+ */
+function EquipmentCell({ row, showStopped = false }: { row: WorkOrderListRow; showStopped?: boolean }) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      <VehicleIdentity code={row.equipmentCode} plate={row.equipmentPlate} type={row.equipmentType} />
+      <span className="text-xs text-[var(--color-text-muted)]">{row.worksiteName}</span>
+      <EquipmentElsewhereNote row={row} />
+      {showStopped && row.equipmentStopped && <span className="mt-0.5"><NotePriorityFlag kind="detenido" /></span>}
+    </div>
+  )
+}
+
 function StatusCell({ row }: { row: WorkOrderListRow }) {
   return (
     <div className="flex flex-col items-start gap-1">
@@ -62,23 +78,42 @@ function StatusCell({ row }: { row: WorkOrderListRow }) {
   )
 }
 
-/** Tipo de acción de la fila, como en la ficha: el declarado, o el deducido de la casilla (rotulado). */
-function actionTypeCellText(row: WorkOrderListRow): string {
-  const type = workOrderActionType({ actionType: row.actionType ?? null, repair: row.repair, maintenance: row.maintenance })
-  // Lo que se deduce de la casilla se rotula como en la ficha (UI-OT-11), en versión corta.
-  if (row.actionType == null && type !== "sin_clasificar") return `${actionTypeText(type)} (por ${type === "correctiva" ? "Reparación" : "Mantención"})`
-  return actionTypeText(type)
-}
-
-/** «Hace N días» desde la solicitud: lo que lleva esperando un pedido por asignar (UI-OT-13). */
+/** Cuánto lleva esperando un pedido por asignar (UI-OT-13). */
 function waitingText(row: WorkOrderListRow): string {
   const days = daysBetween(row.requestDate, todayInChile())
-  return days <= 0 ? "Hoy" : `${days} ${days === 1 ? "día" : "días"}`
+  return days <= 0 ? "Hoy" : `Hace ${days} ${days === 1 ? "día" : "días"}`
 }
 
 /**
- * Lo que se ve de cada pestaña (UI-OT-13). «Por asignar» enseña cuándo se pidió y quién lo pidió: Ingreso, Entrega
- * estimada y Días en taller no existen todavía y eran columnas con «—». «Asignadas» no tiene Ingreso ni Días aún.
+ * Lo pedido en la OT, a dos líneas con el texto completo en `title`, y el tipo una sola vez, tenue, debajo. Sin
+ * descripción lo dice en tenue (no inventa una).
+ */
+function ProblemCell({ row }: { row: WorkOrderListRow }) {
+  return (
+    <div className="min-w-0">
+      {row.problem
+        ? <p className="line-clamp-2 text-sm text-[var(--color-text)]" title={row.problem}>{row.problem}</p>
+        : <p className={`text-sm ${QUIET}`}>Sin descripción</p>}
+      <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{workOrderKindText(row)}</p>
+    </div>
+  )
+}
+
+/** Ingreso a taller en dos líneas (fecha y hora) para que la tabla de «En taller» quepa a 1440 px. */
+function EntryCell({ at }: { at: string | null }) {
+  if (!at) return <span className={QUIET}>—</span>
+  const [date, time] = formatDateTime(at).split(" ")
+  return (
+    <span className="whitespace-nowrap font-mono text-sm tabular-nums">
+      {date}
+      {time && <span className="block text-xs text-[var(--color-text-muted)]">{time}</span>}
+    </span>
+  )
+}
+
+/**
+ * Lo que se ve de cada pestaña (UI-OT-13). «Por asignar» enseña qué falla, cuándo y quién lo pidió: Ingreso, Entrega
+ * estimada y Días en taller no existen todavía. «Asignadas» no tiene Ingreso ni Días aún.
  */
 function columnsFor(tab: WorkOrderTab | undefined): { showStatus: boolean; showAssignee: boolean; showWorkshop: boolean; requestColumns: boolean } {
   if (tab === "solicitada") return { showStatus: false, showAssignee: false, showWorkshop: false, requestColumns: true }
@@ -87,15 +122,18 @@ function columnsFor(tab: WorkOrderTab | undefined): { showStatus: boolean; showA
 }
 
 /**
- * Lista de OT. Componente de servidor. En escritorio una tabla; bajo `md` las
- * mismas filas como tarjetas. Ambas quedan en el DOM (ver «Locators in this repository» de AGENTS.md).
- * El folio es el enlace de la tarjeta (UI-OT-35): no hay un botón «Ver la OT» que dobla su alto.
+ * Lista de OT. Componente de servidor. En escritorio una tabla; bajo `md` las mismas filas como tarjetas. Ambas quedan en
+ * el DOM (ver «Locators in this repository» de AGENTS.md). El folio es el enlace de la fila (UI-OT-35).
+ *
+ * `assignable`: las OT de «Por asignar» que quien mira puede asignar (lo decide la página con la regla de la ficha).
+ * Con alguna, la tabla suma la casilla del lote y «Asignar» en la fila; necesita `OtAssignProvider` alrededor.
  */
-export function OtTable({ rows, tab }: { rows: WorkOrderListRow[]; tab?: WorkOrderTab }) {
+export function OtTable({ rows, tab, assignable }: { rows: WorkOrderListRow[]; tab?: WorkOrderTab; assignable?: ReadonlySet<string> }) {
   const columns = columnsFor(tab)
+  const canAssign = columns.requestColumns && !!assignable && assignable.size > 0
   return (
     <>
-      <ul aria-label="Órdenes de trabajo como tarjetas" className="grid gap-3 md:hidden">
+      <ul aria-label="Órdenes de trabajo como tarjetas" className="grid gap-3 md:hidden" data-ot-assign-scope="">
         {rows.map((row) => (
           <li key={row.id}>
             <ResponsiveDataListCard
@@ -111,21 +149,31 @@ export function OtTable({ rows, tab }: { rows: WorkOrderListRow[]; tab?: WorkOrd
                   <VehicleIdentity code={row.equipmentCode} plate={row.equipmentPlate} type={row.equipmentType} />
                   <span className="block text-xs text-[var(--color-text-muted)]">{row.worksiteName}</span>
                   <EquipmentElsewhereNote row={row} />
+                  {columns.requestColumns && row.equipmentStopped && <span className="mt-0.5 block"><NotePriorityFlag kind="detenido" /></span>}
                 </>
               )}
               status={<MetaBadge meta={OT_STATE_META[row.status]} size="sm" />}
+              actions={canAssign && assignable?.has(row.id) ? <OtAssignRowButton id={row.id} folio={row.folio} card /> : undefined}
             >
               {/* Sólo los datos que la OT ya tiene: una «Por asignar» mostraba tres campos con «—»
-                  (crítica 2026-11-15, paso 7). La tabla de escritorio conserva todas las columnas. */}
-              <ResponsiveDataListField label="Tipo"><span className="text-[var(--color-text)]">{workOrderTypeText(row)} · {actionTypeCellText(row)}</span></ResponsiveDataListField>
+                  (crítica 2026-11-15, paso 7). */}
               {columns.requestColumns ? (
                 <>
-                  <ResponsiveDataListField label="Pedida el"><span className="font-mono tabular-nums text-[var(--color-text)]">{formatDate(row.requestDate)}</span></ResponsiveDataListField>
-                  <ResponsiveDataListField label="Hace"><span className="text-[var(--color-text)]">{waitingText(row)}</span></ResponsiveDataListField>
+                  <ResponsiveDataListField label="Problema" className="col-span-2">
+                    {row.problem
+                      ? <span className="line-clamp-3 text-[var(--color-text)]">{row.problem}</span>
+                      : <span>Sin descripción</span>}
+                    <span className="mt-0.5 block">{workOrderKindText(row)}</span>
+                  </ResponsiveDataListField>
+                  <ResponsiveDataListField label="Pedida">
+                    <span className="font-mono tabular-nums text-[var(--color-text)]">{formatDate(row.requestDate)}</span>
+                    <span className="block">{waitingText(row)}</span>
+                  </ResponsiveDataListField>
                   <ResponsiveDataListField label="Solicitante"><span className="text-[var(--color-text)]">{row.requesterName}</span></ResponsiveDataListField>
                 </>
               ) : (
                 <>
+                  <ResponsiveDataListField label="Tipo"><span className="text-[var(--color-text)]">{workOrderKindText(row)}</span></ResponsiveDataListField>
                   {columns.showAssignee && <ResponsiveDataListField label="Mecánico"><span className="text-[var(--color-text)]">{row.assignedToName ?? "Sin asignar"}</span></ResponsiveDataListField>}
                   {row.workshopEntryAt && (
                     <ResponsiveDataListField label="Ingreso">
@@ -147,23 +195,23 @@ export function OtTable({ rows, tab }: { rows: WorkOrderListRow[]; tab?: WorkOrd
         ))}
       </ul>
 
-      <TableRoot className="hidden md:block" aria-label="Órdenes de trabajo">
+      <TableRoot scrollHint className="hidden md:block" aria-label="Órdenes de trabajo" data-ot-assign-scope="">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
+              {canAssign && <TableHead className="w-10 pr-0"><OtSelectAll /></TableHead>}
               <TableHead>Folio</TableHead>
               <TableHead>Equipo</TableHead>
-              <TableHead>Faena</TableHead>
-              <TableHead>Tipo</TableHead>
-              <TableHead>Tipo de acción</TableHead>
               {columns.requestColumns ? (
                 <>
-                  <TableHead>Pedida el</TableHead>
-                  <TableHead>Hace</TableHead>
+                  <TableHead className="w-full min-w-56">Problema</TableHead>
+                  <TableHead>Pedida</TableHead>
                   <TableHead>Solicitante</TableHead>
+                  {canAssign && <TableHead><span className="sr-only">Acciones</span></TableHead>}
                 </>
               ) : (
                 <>
+                  <TableHead>Tipo</TableHead>
                   {columns.showStatus && <TableHead>Estado</TableHead>}
                   {columns.showAssignee && <TableHead>Mecánico</TableHead>}
                   {columns.showWorkshop && <TableHead>Ingreso</TableHead>}
@@ -176,6 +224,7 @@ export function OtTable({ rows, tab }: { rows: WorkOrderListRow[]; tab?: WorkOrd
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.id} className={row.status === "anulada" ? "bg-[var(--color-surface-2)]/60" : undefined}>
+                {canAssign && <TableCell className="w-10 pr-0">{assignable?.has(row.id) && <OtRowSelect id={row.id} folio={row.folio} />}</TableCell>}
                 <TableCell className="whitespace-nowrap">
                   {/* UI-OT-35: el folio es el enlace de la fila, con el mismo nombre accesible de siempre. */}
                   <Link
@@ -186,23 +235,23 @@ export function OtTable({ rows, tab }: { rows: WorkOrderListRow[]; tab?: WorkOrd
                     {row.folio}
                   </Link>
                 </TableCell>
-                <TableCell><VehicleIdentity code={row.equipmentCode} plate={row.equipmentPlate} type={row.equipmentType} /></TableCell>
-                <TableCell>{row.worksiteName}<EquipmentElsewhereNote row={row} /></TableCell>
-                <TableCell className="whitespace-nowrap">{workOrderTypeText(row)}</TableCell>
-                <TableCell className="whitespace-nowrap">{actionTypeCellText(row)}</TableCell>
+                <TableCell><EquipmentCell row={row} showStopped={columns.requestColumns} /></TableCell>
                 {columns.requestColumns ? (
                   <>
-                    <TableCell className="whitespace-nowrap font-mono text-sm tabular-nums">{formatDate(row.requestDate)}</TableCell>
-                    <TableCell className="whitespace-nowrap text-sm">{waitingText(row)}</TableCell>
-                    <TableCell className="text-sm">{row.requesterName}</TableCell>
+                    <TableCell className="min-w-56"><ProblemCell row={row} /></TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <span className="font-mono text-sm tabular-nums">{formatDate(row.requestDate)}</span>
+                      <span className="block text-xs text-[var(--color-text-muted)]">{waitingText(row)}</span>
+                    </TableCell>
+                    <TableCell className="min-w-32 text-sm">{row.requesterName}</TableCell>
+                    {canAssign && <TableCell className="text-right">{assignable?.has(row.id) && <OtAssignRowButton id={row.id} folio={row.folio} />}</TableCell>}
                   </>
                 ) : (
                   <>
+                    <TableCell className="min-w-28 max-w-40 text-sm">{workOrderKindText(row)}</TableCell>
                     {columns.showStatus && <TableCell><StatusCell row={row} /></TableCell>}
-                    {columns.showAssignee && <TableCell>{row.assignedToName ?? <span className={QUIET}>Sin asignar</span>}</TableCell>}
-                    {columns.showWorkshop && (
-                      <TableCell className="whitespace-nowrap font-mono text-sm tabular-nums">{row.workshopEntryAt ? formatDateTime(row.workshopEntryAt) : <span className={QUIET}>—</span>}</TableCell>
-                    )}
+                    {columns.showAssignee && <TableCell className="min-w-32">{row.assignedToName ?? <span className={QUIET}>Sin asignar</span>}</TableCell>}
+                    {columns.showWorkshop && <TableCell><EntryCell at={row.workshopEntryAt} /></TableCell>}
                     {columns.showWorkshop && <TableCell className="text-sm"><EstimateCell row={row} /></TableCell>}
                     {columns.showWorkshop && <TableCell className="whitespace-nowrap">{daysText(row)}</TableCell>}
                   </>

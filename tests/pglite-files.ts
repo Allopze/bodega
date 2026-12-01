@@ -489,6 +489,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-unidad-por-equipo-fleet-pglite.test.ts",
   // Órdenes de trabajo (2026-11): alta, transiciones por rol, concurrencia, rechazo, CAPA y avisos; y la sincronización del teléfono.
   "lib/__tests__/mantencion-work-orders-pglite.test.ts",
+  // Asignar varias OT de una vez desde la lista: permiso, alcance, fallo parcial y tope (2026-12-01).
+  "lib/__tests__/mantencion-work-orders-asignacion-lote-pglite.test.ts",
   "lib/__tests__/mantencion-work-orders-sync-pglite.test.ts",
   "lib/__tests__/mantencion-work-orders-web-record-pglite.test.ts",
   "lib/__tests__/mantencion-work-orders-metrics-pglite.test.ts",

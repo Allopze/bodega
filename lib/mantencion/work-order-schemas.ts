@@ -114,6 +114,21 @@ export const reclassifyWorkOrderSchema = z.object({
 export type ReclassifyWorkOrderInput = z.infer<typeof reclassifyWorkOrderSchema>
 
 export const assignWorkOrderSchema = z.object({ workOrderId: id, expectedVersion, assignedToUserId: id })
+
+/** Tope de «Asignar a…» en lote: una página de la lista (la página por defecto es de 25; 50 es el máximo razonable). */
+export const MAX_ASSIGN_BATCH = 50
+
+/** Asignar varias OT de «Por asignar» a un mismo mecánico; cada una lleva su versión, como en la ficha. */
+export const assignWorkOrdersSchema = z.object({
+  assignedToUserId: id,
+  workOrders: z
+    .array(z.object({ workOrderId: id, expectedVersion }))
+    .min(1, "Elige al menos una orden.")
+    .max(MAX_ASSIGN_BATCH, `Elige hasta ${MAX_ASSIGN_BATCH} órdenes por vez.`)
+    .refine((list) => new Set(list.map((item) => item.workOrderId)).size === list.length, "Hay una orden repetida."),
+})
+export type AssignWorkOrdersInput = z.infer<typeof assignWorkOrdersSchema>
+
 export const unassignWorkOrderSchema = z.object({ workOrderId: id, expectedVersion })
 
 /**

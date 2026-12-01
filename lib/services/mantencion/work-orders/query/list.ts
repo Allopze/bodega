@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, gte, inArray, lte, or, sql, type SQL } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
-import { fuelVehicles, mantWorkOrders, users, worksites } from "@/db/schema"
+import { fuelVehicles, mantWorkOrderItems, mantWorkOrders, users, worksites } from "@/db/schema"
+import { FLEET_STOPPED_STATUSES } from "@/lib/fleet-overview-filters"
 import { isActionType } from "@/lib/mantencion/action-type"
 import { OT_OPEN_STATUSES, type OtStatus } from "@/lib/mantencion/work-order-states"
 import { todayInChile } from "@/lib/utils"
@@ -104,6 +105,8 @@ type ListSource = {
   /** Tipo de acción declarado (null = no declarado). Lo lee la lista (UI-OT-13). */
   actionType?: string | null
   workshopExitAt: string | null; rejectionCount: number; waitingParts: boolean; createdAt: string
+  /** Sólo la lista los trae (el detalle tiene los suyos). */
+  version?: number; problem?: string | null; operationalStatus?: string | null
 }
 
 function toListRow(row: ListSource, today: string, events: readonly WorkshopEventRow[] = []): WorkOrderListRow {
@@ -134,6 +137,11 @@ function toListRow(row: ListSource, today: string, events: readonly WorkshopEven
     rejectionCount: row.rejectionCount,
     waitingParts: row.waitingParts,
     createdAt: iso(row.createdAt),
+    ...(row.version !== undefined ? { version: row.version } : {}),
+    ...(row.problem !== undefined ? { problem: row.problem?.trim() || null } : {}),
+    ...(row.operationalStatus !== undefined
+      ? { equipmentStopped: (FLEET_STOPPED_STATUSES as readonly string[]).includes(row.operationalStatus ?? "") }
+      : {}),
   }
 }
 
@@ -162,6 +170,16 @@ const listColumns = {
   rejectionCount: mantWorkOrders.rejectionCount,
   // Una OT cerrada ya soltó el equipo: no espera repuesto aunque le queden líneas sin recibir.
   waitingParts: sql<boolean>`(${isOpenSql()} AND ${partsPendingExistsSql(mantWorkOrders.id)})`,
+  version: mantWorkOrders.version,
+  // «Problema» de «Por asignar»: lo que la OT ya guarda, en este orden. Una subconsulta por fila de la página (≤200).
+  problem: sql<string | null>`coalesce(
+    nullif(btrim(${mantWorkOrders.repairDescription}), ''),
+    (select string_agg(${mantWorkOrderItems.description}, ' · ' order by ${mantWorkOrderItems.kind}, ${mantWorkOrderItems.sortOrder})
+       from ${mantWorkOrderItems}
+      where ${mantWorkOrderItems.workOrderId} = ${mantWorkOrders.id} and ${mantWorkOrderItems.origin} = 'solicitud'),
+    nullif(btrim(${mantWorkOrders.observations}), '')
+  )`,
+  operationalStatus: fuelVehicles.operationalStatus,
   createdAt: mantWorkOrders.createdAt,
 }
 

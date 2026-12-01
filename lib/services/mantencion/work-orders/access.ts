@@ -184,6 +184,20 @@ export function canActOnWorkOrder(viewer: AccessViewer, ot: WorkOrderAccessFacts
   return allow
 }
 
+/**
+ * ¿Ofrece la lista «Asignar» (y la casilla del lote) en esta fila? La misma regla que la ficha y el servicio
+ * (`canActOnWorkOrder(…, "assign")`): `assign` es de actor «any», así que quién creó la OT no cuenta. Es sólo para
+ * dibujar: la acción la vuelve a exigir bajo bloqueo.
+ */
+export function canAssignFromList(
+  viewer: AccessViewer,
+  row: { status: string; worksiteId: string; equipmentWorksiteId: string; assignedToUserId: string | null },
+): boolean {
+  return canActOnWorkOrder(viewer, {
+    status: row.status, worksiteId: row.worksiteId, vehicleWorksiteId: row.equipmentWorksiteId, requestedByUserId: "", assignedToUserId: row.assignedToUserId,
+  }, "assign").ok
+}
+
 /** Editar el ingreso, la fecha estimada y los ítems mientras está en taller: el asignado o la jefatura. */
 export function canEditExecution(viewer: AccessViewer, ot: WorkOrderAccessFacts): AccessCheck {
   if (!isOtStatus(ot.status) || !OT_EXECUTION_EDITABLE.includes(ot.status)) {

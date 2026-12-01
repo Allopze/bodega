@@ -3,40 +3,64 @@
 import * as React from "react"
 import { assignWorkOrderAction } from "@/app/(app)/mantencion/ot/[id]/actions"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field } from "@/components/ui/field"
-import { OptionSelect } from "@/components/ui/option-select"
+import { MechanicPicker, type MechanicOption } from "./mechanic-picker"
 import { type DialogProps, useFrozenBase, useOtAction } from "./use-ot-action"
 import { ErrorLine, Footer } from "./parts"
 
 // ── Asignar / reasignar ──────────────────────────────────────────────────────
 
+/** Qué dice el diálogo según haya o no alguien de la faena del equipo (la lista ya los pone primero). */
+export function assignDescription(worksite: { id: string; name: string } | null | undefined, mechanics: readonly MechanicOption[]): string {
+  if (!worksite || !mechanics.some((mechanic) => mechanic.worksiteIds)) return "Puedes asignarla a un mecánico de cualquier faena. Le avisamos por la app."
+  const anyNear = mechanics.some((mechanic) => mechanic.worksiteIds?.includes(worksite.id))
+  return anyNear
+    ? `El equipo está en ${worksite.name}: primero va su gente. También puedes elegir a alguien de otra faena. Le avisamos por la app.`
+    : `El equipo está en ${worksite.name} y nadie de esa faena recibe órdenes: elige a alguien de otra. Le avisamos por la app.`
+}
+
 export function AssignDialog({
-  open, onOpenChange, base, folio, mechanics, currentUserId,
-}: DialogProps & { mechanics: Array<{ id: string; name: string; worksiteNames: string[] }>; currentUserId: string | null }) {
+  open, onOpenChange, base, folio, mechanics, currentUserId, worksite, onAssigned, onCloseAutoFocus,
+}: DialogProps & {
+  mechanics: MechanicOption[]
+  currentUserId: string | null
+  /** Faena actual del equipo: sus mecánicos van primero. Sin ella, la lista de siempre. */
+  worksite?: { id: string; name: string } | null
+  /** Tras asignar (antes de refrescar): la lista elige adónde va el foco cuando la fila desaparece. */
+  onAssigned?: () => void
+  onCloseAutoFocus?: (event: Event) => void
+}) {
   const frozen = useFrozenBase(base)
   const [mechanicId, setMechanicId] = React.useState("")
-  const op = useOtAction(() => onOpenChange(false))
+  const op = useOtAction(() => {
+    onAssigned?.()
+    onOpenChange(false)
+  })
   const reassigning = !!currentUserId
-  const options = mechanics.map((mechanic) => ({
-    value: mechanic.id,
-    label: mechanic.worksiteNames.length ? `${mechanic.name} · ${mechanic.worksiteNames.join(", ")}` : mechanic.name,
-    textValue: mechanic.name,
-  }))
+  const chosen = mechanics.find((mechanic) => mechanic.id === mechanicId)
   function submit(event: React.FormEvent) {
     event.preventDefault()
-    op.run(() => assignWorkOrderAction({ ...frozen, assignedToUserId: mechanicId }), reassigning ? "Mecánico reasignado" : "Mecánico asignado")
+    if (!mechanicId) return
+    const okMessage = chosen
+      ? `${folio} ${reassigning ? "reasignada" : "asignada"} a ${chosen.name}`
+      : reassigning ? "Mecánico reasignado" : "Mecánico asignado"
+    op.run(() => assignWorkOrderAction({ ...frozen, assignedToUserId: mechanicId }), okMessage)
   }
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!op.pending) onOpenChange(next) }}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <form onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>{reassigning ? "Reasignar" : "Asignar"} {folio}</DialogTitle>
-            <DialogDescription>Puedes asignarla a un mecánico de cualquier faena. Le avisamos por la app.</DialogDescription>
+            <DialogDescription>{assignDescription(worksite, mechanics)}</DialogDescription>
           </DialogHeader>
-          <Field label="Mecánico" htmlFor="ot-assign-mechanic" required>
-            <OptionSelect id="ot-assign-mechanic" placeholder="Elige un mecánico" options={options} value={mechanicId} onValueChange={setMechanicId} />
-          </Field>
+          <MechanicPicker
+            mechanics={mechanics}
+            worksites={worksite ? [worksite] : []}
+            value={mechanicId}
+            onChange={setMechanicId}
+            currentUserId={currentUserId}
+            disabled={op.pending}
+          />
           <ErrorLine message={op.message} />
           <Footer pending={op.pending} onCancel={() => onOpenChange(false)} submitLabel={reassigning ? "Reasignar" : "Asignar"} disabled={!mechanicId || mechanicId === currentUserId} />
         </form>
