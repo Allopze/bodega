@@ -371,3 +371,7 @@ AGENTS exige verla en la app: sembrar `bodega_dev` (clon de prod con datos mock,
 5. En el historial, un servicio con más de 2 intervalos base de atraso (o adelanto) respecto del hito pendiente, ¿se asigna solo siguiendo la regla (A) o va a revisión de jefatura (B, lo que supone este plan; el dry-run muestra cuántos son antes de decidir)?
 6. «Ajustables a mano»: ¿significa sólo el salto de este plan (A) o también mover el valor de un hito sin registrar nada (el 80.000 pasa a 85.000)? Eso no existe hoy y pide una columna aparte, fuera de este plan (B).
 7. ¿Confirmas que el mecánico deja de poder «Elegir otro intervalo» (hoy puede, con motivo de 3 caracteres) y que repetir o rehacer un servicio se hace anulando el registro y volviendo a registrar (regla 13)?
+
+## Decisiones del usuario (2026-11-30)
+
+Respondidas por el usuario: se implementa exactamente lo que el plan supone. **1A** («Tocaba a los» muestra el pendiente con marca «Salto»), **2A** (sin anterior, el mecánico elige el hito de arranque con motivo), **3A** (el salto sólo con `mant:schedules:manage`), **4A** (hito por confirmar: regla vieja marcada «por confirmar»), **5B** (más de 2 intervalos base de desvío va a revisión de jefatura), **6A** («ajustable» = sólo el salto) y **7 confirmada** (el mecánico deja de poder «Elegir otro intervalo»; rehacer = anular y registrar).
