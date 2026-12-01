@@ -2850,6 +2850,13 @@
       "when": 1795896238592,
       "tag": "0406_open_manta",
       "breakpoints": true
+    },
+    {
+      "idx": 407,
+      "version": "7",
+      "when": 1796091733994,
+      "tag": "0407_large_trish_tilby",
+      "breakpoints": true
     }
   ]
 }

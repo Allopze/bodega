@@ -788,4 +788,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-pautas-asignacion-pglite.test.ts",
   // P3e (UI-TRV-6): idempotencia de la confirmación de la importación de equipos (dos corridas iguales, cero diferencias).
   "lib/__tests__/mantencion-equipment-import-idempotencia-pglite.test.ts",
+  // UI-PAN-6 (hitos de la preventiva, 0407): tabla mant_record_milestones, columna de la declarada y sus CHECK.
+  "lib/__tests__/mantencion-hitos-migracion-pglite.test.ts",
 ]
