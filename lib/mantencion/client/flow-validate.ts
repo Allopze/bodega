@@ -1,6 +1,6 @@
 import { meterName, parseReadingInput, plural } from "../format"
 import { checkReading, type ReadingCheck, type ReadingJump } from "../readings"
-import { baseInterval, checkItemResults, checklistFor, suggestInterval } from "../schedule"
+import { baseInterval, checkItemResults, checklistFor, legacyPointForReading } from "../schedule"
 import { findDuplicatePreventive, type PreventiveRef } from "../status"
 import { parseLocaleNumber } from "../normalize"
 import type { MantChecklistItem, MantScheduleSnapshot, MantSuggestion } from "../types"
@@ -103,7 +103,7 @@ export function analyzeLecture(draft: FlowDraft, row: FleetRow | null): LectureA
   const jump = check.ok ? check.jump : null
   if (draft.kind !== "P" || !schedule || schedule.intervals.length === 0) return { ...empty, check, jump }
 
-  const suggestion = suggestInterval(schedule.intervals, value, schedule.cyclic)
+  const suggestion = legacyPointForReading(schedule.intervals, value, schedule.cyclic)
   const chosen = draft.intervalIndex !== null && draft.intervalIndex < schedule.intervals.length ? draft.intervalIndex : suggestion.index
   const intervalValue = schedule.intervals[chosen] ?? suggestion.intervalValue
   const duplicate = findDuplicatePreventive({

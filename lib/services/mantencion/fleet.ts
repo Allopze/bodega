@@ -45,7 +45,7 @@ export interface FleetRow {
   scheduleName: string | null
   /** Intervalos activos de su pauta, ordenados. */
   intervals: number[]
-  /** Pauta cíclica (ver `suggestInterval`). */
+  /** Pauta cíclica (ver `serviceOfPoint`). */
   cyclic: boolean
   retired: boolean
   retiredReason: string | null

@@ -2,7 +2,7 @@ import type { Tx } from "@/db"
 import type { SyncPreventiveRecord, SyncRecord, SyncWarning } from "@/lib/mantencion/contracts"
 import { formatReading, meterName, unitName } from "@/lib/mantencion/format"
 import { checkReading } from "@/lib/mantencion/readings"
-import { baseInterval, checkItemResults, checklistFor, suggestInterval } from "@/lib/mantencion/schedule"
+import { baseInterval, checkItemResults, checklistFor, legacyPointForReading } from "@/lib/mantencion/schedule"
 import { findDuplicatePreventive } from "@/lib/mantencion/status"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { getScheduleSnapshot } from "./schedule-versions"
@@ -169,7 +169,7 @@ async function validatePreventive(
   }
 
   // El servidor recalcula la sugerencia: lo que declaró el teléfono no cuenta (regla 4).
-  const suggested = suggestInterval(snapshot.intervals, input.reading, snapshot.cyclic)
+  const suggested = legacyPointForReading(snapshot.intervals, input.reading, snapshot.cyclic)
   const manualReason = input.manualScheduleReason?.trim() ?? ""
   const manual = input.intervalValue !== suggested.intervalValue
   if (manual && manualReason.length < 3) {

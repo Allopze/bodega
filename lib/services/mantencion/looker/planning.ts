@@ -1,4 +1,4 @@
-import { suggestInterval } from "@/lib/mantencion/schedule"
+import { legacyPointForReading } from "@/lib/mantencion/schedule"
 import { todayInChile } from "@/lib/utils"
 import type { MantViewer } from "../access"
 import { loadFleet, type FleetRow } from "../fleet"
@@ -12,7 +12,7 @@ import { PLANNING_STATES, type CrossDimension, type LookerFilters, type Planning
  * Datos de la pestaña Planificación. `loadFleet` es la única fuente del estado de un equipo:
  * lecturas, última preventiva, intervalos y la próxima que calcula `equipmentStatus`.
  *
- * A = punto programado de la última mantención (`suggestInterval`, «tocaba a los»), B = lectura real de esa
+ * A = punto programado de la última mantención (`legacyPointForReading`, «tocaba a los»), B = lectura real de esa
  * mantención («se hizo a los»). El delta es A − B y los faltantes son `status.remaining` (próxima − lectura actual).
  * La próxima usa la regla vigente del módulo: punto de la última preventiva + intervalo base. La fecha estimada
  * (`planning-estimate.ts`) es una referencia y nunca cambia el estado.
@@ -33,7 +33,7 @@ export function toPlanningRow(row: FleetRow, period: { from: string; to: string 
   const last = row.status.lastPreventive
   const signed = signedPreventive(row)
   const base = row.intervals.length ? row.intervals[0]! : null
-  const programmed = last && row.intervals.length ? suggestInterval(row.intervals, last.reading, row.cyclic).point : null
+  const programmed = last && row.intervals.length ? legacyPointForReading(row.intervals, last.reading, row.cyclic).point : null
   const real = last?.reading ?? null
   const current = row.status.currentReading?.value ?? null
   const frequency = last?.intervalValue && last.intervalValue > 0 ? last.intervalValue : null

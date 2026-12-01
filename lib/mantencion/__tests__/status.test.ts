@@ -60,25 +60,81 @@ describe("regla 6 · estado de mantención", () => {
     expect(status.nextReading).toBeGreaterThan(414_394)
   })
 
-  it("con preventiva: próxima = punto sugerido de la última + base", () => {
+  it("con preventiva: próxima = el hito siguiente al cubierto (UI-PAN-6)", () => {
     const last = { reading: 20_000, date: "2026-05-01", intervalValue: 20_000 }
-    const status = equipmentStatus(input({ readings: [reading(24_000)], lastPreventive: last }))
-    expect(status).toMatchObject({ state: "al_dia", nextReading: 30_000, remaining: 6_000, nextIntervalValue: 10_000 })
+    const status = equipmentStatus(input({ readings: [reading(24_000)], lastPreventive: last, coveredMilestone: 20_000 }))
+    expect(status).toMatchObject({ state: "al_dia", nextReading: 30_000, remaining: 6_000, nextIntervalValue: 10_000, milestone: 20_000, milestoneUnresolved: false })
   })
 
-  it("una preventiva hecha algo tarde se redondea a su punto (41.200 km cuenta como la de 40.000)", () => {
+  it("la lectura de la preventiva ya no decide la próxima: 41.200 km hecha como la de 40.000 → toca la de 50.000", () => {
     const last = { reading: 41_200, date: "2026-05-01", intervalValue: 40_000 }
-    expect(equipmentStatus(input({ readings: [reading(41_500)], lastPreventive: last })).nextReading).toBe(50_000)
+    expect(equipmentStatus(input({ readings: [reading(41_500)], lastPreventive: last, coveredMilestone: 40_000 })).nextReading).toBe(50_000)
+  })
+
+  describe("tabla de casos de UI-PAN-6 (pauta cíclica 40/80/120 mil km, base 40.000)", () => {
+    const CYCLIC = [40_000, 80_000, 120_000]
+    const at = (lastReading: number, covered: number, now: number) =>
+      equipmentStatus(input({
+        intervals: CYCLIC, cyclic: true, readings: [reading(now)], coveredMilestone: covered,
+        lastPreventive: { reading: lastReading, date: "2026-05-01", intervalValue: covered },
+      }))
+
+    it("caso 3: el 80.000 hecho a los 101.000 deja 120.000 como próxima (antes saltaba a 160.000)", () => {
+      expect(at(101_000, 80_000, 101_000)).toMatchObject({ nextReading: 120_000, remaining: 19_000, nextIntervalValue: 120_000, state: "al_dia" })
+    })
+
+    it("caso 4: el 80.000 hecho a los 125.000 deja el 120.000 vencido de inmediato", () => {
+      expect(at(125_000, 80_000, 125_000)).toMatchObject({ nextReading: 120_000, remaining: -5_000, state: "vencida" })
+    })
+
+    it("caso 6: el 80.000 hecho a los 55.000 (adelantado más de medio intervalo) no vuelve a tocar", () => {
+      expect(at(55_000, 80_000, 55_000)).toMatchObject({ nextReading: 120_000, nextIntervalValue: 120_000, state: "al_dia" })
+    })
+
+    it("caso 7: cierra el ciclo y vuelve al primer servicio (el 120.000 hecho a los 141.000 → 160.000, de 40.000)", () => {
+      expect(at(141_000, 120_000, 141_000)).toMatchObject({ nextReading: 160_000, nextIntervalValue: 40_000 })
+    })
+
+    it("caso 8: el 80.000 hecho a los 115.000 deja el 120.000 «próxima» (faltan 5.000)", () => {
+      expect(at(115_000, 80_000, 115_000)).toMatchObject({ nextReading: 120_000, remaining: 5_000, state: "proxima" })
+    })
+
+    it("caso 9: tras un salto (120.000 cubierto) la próxima es 160.000", () => {
+      expect(at(115_000, 120_000, 115_000)).toMatchObject({ nextReading: 160_000, nextIntervalValue: 40_000 })
+    })
+
+    it("caso 16: una pauta con otra base toma el primer múltiplo de la base vigente sobre lo cubierto (70.000 → 80.000)", () => {
+      expect(at(70_000, 70_000, 71_000)).toMatchObject({ nextReading: 80_000, nextIntervalValue: 80_000 })
+    })
+  })
+
+  describe("cadena de hitos sin resolver (decisión 4A: regla vieja, marcada)", () => {
+    const last = { reading: 101_000, date: "2026-05-01", intervalValue: 80_000 }
+    const CYCLIC = [40_000, 80_000, 120_000]
+
+    it("con la preventiva más reciente por confirmar usa la regla vieja y lo dice", () => {
+      const status = equipmentStatus(input({ intervals: CYCLIC, cyclic: true, readings: [reading(102_000)], lastPreventive: last, coveredMilestone: 40_000, milestoneUnresolved: true }))
+      expect(status).toMatchObject({ nextReading: 160_000, milestoneUnresolved: true, milestone: null })
+    })
+
+    it("una preventiva sin ningún hito conocido (catálogo o cola anteriores) también sale marcada", () => {
+      const status = equipmentStatus(input({ intervals: CYCLIC, cyclic: true, readings: [reading(102_000)], lastPreventive: last }))
+      expect(status).toMatchObject({ nextReading: 160_000, milestoneUnresolved: true })
+    })
+
+    it("sin preventiva no hay nada que confirmar", () => {
+      expect(equipmentStatus(input({ readings: [reading(3_500)] })).milestoneUnresolved).toBe(false)
+    })
   })
 
   it("el intervalo de la próxima es el que toca en esa lectura (la de 40.000 km se anuncia como tal)", () => {
     const last = { reading: 30_000, date: "2026-05-01", intervalValue: 10_000 }
-    expect(equipmentStatus(input({ readings: [reading(31_000)], lastPreventive: last }))).toMatchObject({ nextReading: 40_000, nextIntervalValue: 40_000 })
+    expect(equipmentStatus(input({ readings: [reading(31_000)], lastPreventive: last, coveredMilestone: 30_000 }))).toMatchObject({ nextReading: 40_000, nextIntervalValue: 40_000 })
   })
 
   describe("umbral exacto del 15 % de la base (km: 1.500)", () => {
     const last = { reading: 20_000, date: "2026-05-01", intervalValue: 20_000 }
-    const at = (value: number) => equipmentStatus(input({ readings: [reading(value)], lastPreventive: last }))
+    const at = (value: number) => equipmentStatus(input({ readings: [reading(value)], lastPreventive: last, coveredMilestone: 20_000 }))
 
     it("falta justo el 15 %: próxima", () => {
       expect(at(28_500)).toMatchObject({ state: "proxima", remaining: 1_500 })
@@ -97,7 +153,7 @@ describe("regla 6 · estado de mantención", () => {
 
   describe("umbral exacto del 15 % en horas (base 300 h: 45 h)", () => {
     const last = { reading: 5_400, date: "2026-05-01", intervalValue: 900 }
-    const at = (value: number) => equipmentStatus(input({ intervals: HORAS, readings: [reading(value)], lastPreventive: last }))
+    const at = (value: number) => equipmentStatus(input({ intervals: HORAS, readings: [reading(value)], lastPreventive: last, coveredMilestone: 5_400 }))
 
     it("5.400 h → toca la siguiente a las 5.700 h, anunciada como la de 300 h", () => {
       expect(at(5_500)).toMatchObject({ nextReading: 5_700, nextIntervalValue: 300, state: "al_dia" })

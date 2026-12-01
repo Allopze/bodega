@@ -44,7 +44,7 @@ import { loadXlsxTolerant } from "@/lib/reports/xlsx-normalize"
 import { EVIDENCE_REFERENCE_MESSAGE, isEvidenceReference, loadEquipmentCurrent } from "@/lib/services/mantencion/equipment-resolve"
 import { updateEquipmentPlanTx } from "@/lib/services/mantencion/equipment"
 import { getCurrentScheduleSnapshots } from "@/lib/services/mantencion/schedule-versions"
-import { suggestInterval } from "@/lib/mantencion/schedule"
+import { legacyPointForReading } from "@/lib/mantencion/schedule"
 
 export const MANAGE_PERMISSION = "mant:equipment:manage"
 const LOCK_KEY = "trinorma-lecturas-preventivas"
@@ -319,7 +319,7 @@ function buildFromForms(row: PreventiveRow, november: NovemberReading | null, fi
   const ot = row.formOt.replace(/^OT\s*/i, "").trim()
   if (!/^\d+$/.test(ot)) return { ok: false, reason: "sin respuesta del Jefe y la preventiva de los formularios no trae un número de OT que sirva de respaldo" }
   if (origin.intervals.length === 0) return { ok: false, reason: "la pauta del equipo no tiene intervalos" }
-  const service = suggestInterval(origin.intervals, reading, origin.cyclic).intervalValue
+  const service = legacyPointForReading(origin.intervals, reading, origin.cyclic).intervalValue
   const built = buildCandidate({ ...row, answer: "Confirma", service, evidence: `OT ${ot}` }, november, fileName)
   if (!built.ok) return built
   return {

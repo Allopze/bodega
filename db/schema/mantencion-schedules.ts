@@ -22,7 +22,7 @@ export const mantSchedules = pgTable("mant_schedules", {
   /**
    * Pauta cíclica (2026-11-26): el ciclo es el MAYOR intervalo activo y la secuencia de servicios
    * vuelve al primero al terminarlo (300, 600, 900, 1.200, 1.500 = 300…). Sin marcar rige la regla 4
-   * (el mayor intervalo que divide la lectura). Ver `suggestInterval`.
+   * (el mayor intervalo que divide la lectura). Ver `serviceOfPoint`.
    */
   cyclic:    boolean("cyclic").notNull().default(false),
   version:   integer("version").notNull().default(1),

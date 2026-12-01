@@ -1,5 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join, relative } from "node:path"
 import { describe, expect, it } from "vitest"
-import { baseInterval, checkItemResults, checklistFor, groupChecklist, inheritedIntervalFor, suggestInterval } from "../schedule"
+import { baseInterval, checkItemResults, checklistFor, groupChecklist, inheritedIntervalFor, legacyPointForReading } from "../schedule"
 import type { MantChecklistItem, MantScheduleSnapshot } from "../types"
 
 const KM = [10_000, 20_000, 40_000, 80_000, 160_000]
@@ -7,39 +9,39 @@ const HORAS = [300, 600, 900, 1_200]
 
 describe("regla 4 · pauta sugerida", () => {
   it("5.400 h en maquinaria sugiere la de 900 h", () => {
-    expect(suggestInterval(HORAS, 5_400)).toEqual({ index: 2, intervalValue: 900, point: 5_400 })
+    expect(legacyPointForReading(HORAS, 5_400)).toEqual({ index: 2, intervalValue: 900, point: 5_400 })
   })
 
   it("redondea la lectura al intervalo base y elige el MAYOR intervalo que divide el punto", () => {
-    expect(suggestInterval(KM, 40_312)).toEqual({ index: 2, intervalValue: 40_000, point: 40_000 })
-    expect(suggestInterval(KM, 160_000)).toMatchObject({ intervalValue: 160_000, point: 160_000 })
-    expect(suggestInterval(KM, 100_000)).toMatchObject({ intervalValue: 20_000, point: 100_000 })
-    expect(suggestInterval(KM, 90_000)).toMatchObject({ intervalValue: 10_000, point: 90_000 })
-    expect(suggestInterval(KM, 80_000)).toMatchObject({ intervalValue: 80_000 })
+    expect(legacyPointForReading(KM, 40_312)).toEqual({ index: 2, intervalValue: 40_000, point: 40_000 })
+    expect(legacyPointForReading(KM, 160_000)).toMatchObject({ intervalValue: 160_000, point: 160_000 })
+    expect(legacyPointForReading(KM, 100_000)).toMatchObject({ intervalValue: 20_000, point: 100_000 })
+    expect(legacyPointForReading(KM, 90_000)).toMatchObject({ intervalValue: 10_000, point: 90_000 })
+    expect(legacyPointForReading(KM, 80_000)).toMatchObject({ intervalValue: 80_000 })
   })
 
   it("el punto nunca baja de la base", () => {
-    expect(suggestInterval(KM, 0)).toMatchObject({ intervalValue: 10_000, point: 10_000 })
-    expect(suggestInterval(KM, 3_000)).toMatchObject({ intervalValue: 10_000, point: 10_000 })
-    expect(suggestInterval(KM, 4_999)).toMatchObject({ point: 10_000 })
+    expect(legacyPointForReading(KM, 0)).toMatchObject({ intervalValue: 10_000, point: 10_000 })
+    expect(legacyPointForReading(KM, 3_000)).toMatchObject({ intervalValue: 10_000, point: 10_000 })
+    expect(legacyPointForReading(KM, 4_999)).toMatchObject({ point: 10_000 })
   })
 
   it("la mitad exacta sube (Math.round) y justo debajo baja", () => {
-    expect(suggestInterval(KM, 15_000)).toMatchObject({ point: 20_000, intervalValue: 20_000 })
-    expect(suggestInterval(KM, 14_999)).toMatchObject({ point: 10_000, intervalValue: 10_000 })
+    expect(legacyPointForReading(KM, 15_000)).toMatchObject({ point: 20_000, intervalValue: 20_000 })
+    expect(legacyPointForReading(KM, 14_999)).toMatchObject({ point: 10_000, intervalValue: 10_000 })
   })
 
   it("no depende del orden en que vengan los intervalos; el índice es sobre la lista ordenada", () => {
-    expect(suggestInterval([40_000, 10_000, 20_000], 40_000)).toEqual({ index: 2, intervalValue: 40_000, point: 40_000 })
+    expect(legacyPointForReading([40_000, 10_000, 20_000], 40_000)).toEqual({ index: 2, intervalValue: 40_000, point: 40_000 })
   })
 
   it("si ningún intervalo mayor divide el punto, queda la base", () => {
-    expect(suggestInterval([300, 700], 900)).toMatchObject({ intervalValue: 300, point: 900 })
-    expect(suggestInterval([300, 700], 2_100)).toMatchObject({ intervalValue: 700 })
+    expect(legacyPointForReading([300, 700], 900)).toMatchObject({ intervalValue: 300, point: 900 })
+    expect(legacyPointForReading([300, 700], 2_100)).toMatchObject({ intervalValue: 700 })
   })
 
   it("una pauta sin intervalos es un error de programación, no un resultado", () => {
-    expect(() => suggestInterval([], 100)).toThrow("La pauta no tiene intervalos")
+    expect(() => legacyPointForReading([], 100)).toThrow("La pauta no tiene intervalos")
   })
 
   it("baseInterval es el menor", () => {
@@ -180,35 +182,68 @@ describe("pauta cíclica (2026-11-26)", () => {
   const formula = (intervals: number[], reading: number) => intervals[((reading / intervals[0]! - 1) % intervals.length)]
 
   it("el hito vuelve al primero al cerrar el ciclo", () => {
-    expect(suggestInterval(A, 1_500, true)).toEqual({ index: 0, intervalValue: 300, point: 1_500 })
-    expect(suggestInterval(A, 2_400, true)).toMatchObject({ intervalValue: 1_200 })
-    expect(suggestInterval(B, 160_000, true)).toEqual({ index: 0, intervalValue: 40_000, point: 160_000 })
-    expect(suggestInterval(B, 240_000, true)).toMatchObject({ intervalValue: 120_000 })
-    expect(suggestInterval(C, 1_200, true)).toEqual({ index: 0, intervalValue: 300, point: 1_200 })
-    expect(suggestInterval(C, 1_800, true)).toMatchObject({ intervalValue: 900 })
+    expect(legacyPointForReading(A, 1_500, true)).toEqual({ index: 0, intervalValue: 300, point: 1_500 })
+    expect(legacyPointForReading(A, 2_400, true)).toMatchObject({ intervalValue: 1_200 })
+    expect(legacyPointForReading(B, 160_000, true)).toEqual({ index: 0, intervalValue: 40_000, point: 160_000 })
+    expect(legacyPointForReading(B, 240_000, true)).toMatchObject({ intervalValue: 120_000 })
+    expect(legacyPointForReading(C, 1_200, true)).toEqual({ index: 0, intervalValue: 300, point: 1_200 })
+    expect(legacyPointForReading(C, 1_800, true)).toMatchObject({ intervalValue: 900 })
   })
 
   it("coincide con la fórmula del encargo en varias vueltas", () => {
     for (const intervals of [A, B, C]) {
       for (let step = 1; step <= intervals.length * 4; step++) {
         const reading = step * intervals[0]!
-        expect(suggestInterval(intervals, reading, true).intervalValue).toBe(formula(intervals, reading))
+        expect(legacyPointForReading(intervals, reading, true).intervalValue).toBe(formula(intervals, reading))
       }
     }
   })
 
   it("redondea la lectura al hito base igual que la regla 4", () => {
-    expect(suggestInterval(B, 158_700, true)).toMatchObject({ point: 160_000, intervalValue: 40_000 })
-    expect(suggestInterval(A, 100, true)).toMatchObject({ point: 300, intervalValue: 300 })
+    expect(legacyPointForReading(B, 158_700, true)).toMatchObject({ point: 160_000, intervalValue: 40_000 })
+    expect(legacyPointForReading(A, 100, true)).toMatchObject({ point: 300, intervalValue: 300 })
   })
 
   it("sin marcar, la pauta sigue con la regla 4 (las pautas existentes no cambian)", () => {
-    expect(suggestInterval(A, 1_800)).toMatchObject({ intervalValue: 900 })
-    expect(suggestInterval(B, 160_000)).toMatchObject({ intervalValue: 80_000 })
-    expect(suggestInterval(A, 1_800, true)).toMatchObject({ intervalValue: 600 })
+    expect(legacyPointForReading(A, 1_800)).toMatchObject({ intervalValue: 900 })
+    expect(legacyPointForReading(B, 160_000)).toMatchObject({ intervalValue: 80_000 })
+    expect(legacyPointForReading(A, 1_800, true)).toMatchObject({ intervalValue: 600 })
   })
 
   it("una posición que no es un hito (pauta editada con saltos irregulares) cae a la regla 4", () => {
-    expect(suggestInterval([300, 700, 1_000], 1_600, true)).toMatchObject({ point: 1_500, intervalValue: 300 })
+    expect(legacyPointForReading([300, 700, 1_000], 1_600, true)).toMatchObject({ point: 1_500, intervalValue: 300 })
+  })
+})
+
+describe("legacyPointForReading: sólo para quien no tiene cadena de hitos", () => {
+  // Misma lista que MILESTONE_LEGACY_ALLOWED de eslint.config.mjs (la regla de ESLint y esta prueba se apoyan).
+  const ALLOWED = [
+    "lib/mantencion/schedule.ts",
+    "lib/mantencion/status.ts",
+    "lib/mantencion/client/flow-validate.ts",
+    "lib/services/mantencion/records-create-validate.ts",
+    "lib/services/mantencion/milestones-backfill.ts",
+    "lib/services/mantencion/milestones-chain.ts",
+    "lib/services/mantencion/looker/planning.ts",
+  ]
+
+  function sources(dir: string, out: string[] = []): string[] {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === ".next") continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) sources(full, out)
+      else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) && !full.includes("__tests__")) out.push(full)
+    }
+    return out
+  }
+
+  it("ningún otro archivo de la aplicación la importa", () => {
+    const root = process.cwd()
+    const offenders = ["lib", "app", "components", "modules"]
+      .flatMap((dir) => sources(join(root, dir)))
+      .filter((file) => /\blegacyPointForReading\b/.test(readFileSync(file, "utf8")))
+      .map((file) => relative(root, file))
+      .filter((file) => !ALLOWED.includes(file))
+    expect(offenders).toEqual([])
   })
 })

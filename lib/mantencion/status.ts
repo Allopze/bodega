@@ -1,5 +1,6 @@
 import { currentReading, daysBetween } from "./readings"
-import { baseInterval, suggestInterval } from "./schedule"
+import { nextMilestone, serviceOfMilestone } from "./milestones"
+import { baseInterval, legacyPointForReading } from "./schedule"
 import type { MantEquipmentState, MantEquipmentStatus, MantPreventiveSummary, MantReading } from "./types"
 
 /**
@@ -14,7 +15,7 @@ export interface StatusInput {
   retired: boolean
   /** Intervalos activos de la pauta asignada; `null` = sin pauta. */
   intervals: readonly number[] | null
-  /** Pauta cíclica (ver `suggestInterval`). */
+  /** Pauta cíclica (ver `legacyPointForReading`). */
   cyclic?: boolean
   readings: readonly MantReading[]
   initial: MantReading | null
@@ -23,6 +24,13 @@ export interface StatusInput {
    * plataforma (`newerPreventive`).
    */
   lastPreventive: MantPreventiveSummary | null
+  /**
+   * El mayor hito cubierto por las preventivas vigentes y la declarada (UI-PAN-6). `null` o ausente
+   * con una preventiva que manda = la cadena de hitos no se conoce: se usa la regla vieja, marcada.
+   */
+  coveredMilestone?: number | null
+  /** La preventiva más reciente está «por confirmar»: tampoco se confía en `coveredMilestone`. */
+  milestoneUnresolved?: boolean
 }
 
 /**
@@ -36,8 +44,14 @@ export function newerPreventive<T extends { date: string; reading: number }>(a: 
 }
 
 /**
- * Regla 6.
- * - próxima = punto sugerido de la última preventiva (firmada o declarada) + base;
+ * Regla 6 (UI-PAN-6, 2026-11-30: la pendiente se hace siempre).
+ * - próxima = el hito siguiente al mayor cubierto por las preventivas vigentes y la declarada
+ *   (`coveredMilestone`, un dato guardado: no se deduce de la lectura), y su intervalo es el
+ *   servicio de ese hito;
+ * - si la cadena de hitos no está resuelta (`milestoneUnresolved`, o hay una preventiva que manda
+ *   y ningún hito conocido) se usa la regla vieja —el punto redondeado de la lectura— y el estado
+ *   sale marcado `milestoneUnresolved`, para que el equipo no desaparezca de la lista mientras
+ *   jefatura confirma el hito (decisión 4A);
  * - sin ninguna preventiva: si la lectura todavía no llega al primer servicio (equipo nuevo), la
  *   próxima es la base; si ya pasó, el estado es `sin_preventiva` y no se calcula la próxima. Antes
  *   se suponía (piso(lectura / base) + 1) × base, un «al día» sin respaldo (Trinorma, 2026-11-21);
@@ -52,9 +66,20 @@ export function equipmentStatus(input: StatusInput): MantEquipmentStatus {
 
   const base = baseInterval(input.intervals)
   if (!input.lastPreventive && current.value >= base) return { state: "sin_preventiva", ...empty }
-  const nextReading = input.lastPreventive
-    ? suggestInterval(input.intervals, input.lastPreventive.reading, input.cyclic).point + base
-    : base
+  const covered = input.coveredMilestone ?? null
+  const resolved = Boolean(input.lastPreventive) && !input.milestoneUnresolved && covered !== null
+  let nextReading: number
+  let nextIntervalValue: number
+  if (!input.lastPreventive) {
+    nextReading = base
+    nextIntervalValue = serviceOfMilestone(input.intervals, input.cyclic, nextReading)
+  } else if (resolved) {
+    nextReading = nextMilestone(base, covered!)
+    nextIntervalValue = serviceOfMilestone(input.intervals, input.cyclic, nextReading)
+  } else {
+    nextReading = legacyPointForReading(input.intervals, input.lastPreventive.reading, input.cyclic).point + base
+    nextIntervalValue = legacyPointForReading(input.intervals, nextReading, input.cyclic).intervalValue
+  }
   const remaining = nextReading - current.value
   const state: MantEquipmentState = remaining <= 0 ? "vencida" : remaining <= base * NEXT_THRESHOLD ? "proxima" : "al_dia"
   return {
@@ -62,8 +87,10 @@ export function equipmentStatus(input: StatusInput): MantEquipmentStatus {
     currentReading: current,
     nextReading,
     remaining,
-    nextIntervalValue: suggestInterval(input.intervals, nextReading, input.cyclic).intervalValue,
+    nextIntervalValue,
     lastPreventive: input.lastPreventive,
+    milestone: resolved ? covered : null,
+    milestoneUnresolved: Boolean(input.lastPreventive) && !resolved,
   }
 }
 

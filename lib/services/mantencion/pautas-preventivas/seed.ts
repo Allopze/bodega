@@ -14,7 +14,7 @@ import { ITEMS_MAQUINARIA } from "./items-maquinaria"
 /**
  * Pautas de mantención preventiva de los formularios externos (encargo del 2026-11-26): A
  * maquinaria por horas, B camiones/tractos por km y C camiones/tractos por horas. Las tres son
- * cíclicas: el ciclo es el mayor hito y la secuencia vuelve al primero (`suggestInterval`).
+ * cíclicas: el ciclo es el mayor hito y la secuencia vuelve al primero (`serviceOfPoint`).
  *
  * - Clave estable de la pauta: su nombre normalizado (`name_key`, único entre las vivas); clave de
  *   cada ítem: `itemKey` fijo por posición (`m01`…, `c01`…).

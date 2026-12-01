@@ -2,7 +2,7 @@ import { expect, type Download, type Locator, type Page } from "@playwright/test
 import { randomUUID } from "node:crypto"
 import ExcelJS from "exceljs"
 import postgres from "postgres"
-import { baseInterval, suggestInterval } from "../lib/mantencion/schedule"
+import { baseInterval, legacyPointForReading } from "../lib/mantencion/schedule"
 import { trackConsole } from "./mantencion-3-helpers"
 import { PERIOD, QA, RUTA, withSql } from "./mantencion-panel-looker-seed"
 
@@ -423,7 +423,7 @@ export function pairs(sheet: Sheet, concept: string): string[] {
 
 /** La fila que expresa la regla vigente para la máquina extra: lo que debe mostrar la pantalla y traer el Excel. */
 export function machinePlanning(intervals: readonly number[]) {
-  const programmed = suggestInterval(intervals, MACHINE_PRIOR.reading).point
+  const programmed = legacyPointForReading(intervals, MACHINE_PRIOR.reading).point
   const base = baseInterval(intervals)
   const next = programmed + base
   const remaining = next - MACHINE_CURRENT.reading
