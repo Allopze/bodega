@@ -130,11 +130,12 @@ export async function backfillMilestones(options: MilestonesBackfillOptions): Pr
   const registros: MilestoneRecordDetail[] = []
 
   for (const vehicleId of ids) {
+    // El ensayo corre en una transacción de SÓLO LECTURA: la base misma impide que escriba (y no toma el candado, que es una escritura).
+    // La corrida real toma el candado del perfil, que serializa con un registro que llegue durante el deploy (el mismo de `createRecord`).
     const result = await db.transaction(async (tx) => {
-      // El candado del perfil serializa con un registro que llegue durante el deploy (el mismo de `createRecord`).
-      await tx.select({ id: mantEquipmentProfiles.vehicleId }).from(mantEquipmentProfiles).where(eq(mantEquipmentProfiles.vehicleId, vehicleId)).for("update")
+      if (!options.dryRun) await tx.select({ id: mantEquipmentProfiles.vehicleId }).from(mantEquipmentProfiles).where(eq(mantEquipmentProfiles.vehicleId, vehicleId)).for("update")
       return resolveVehicleChain(tx, vehicleId, { dryRun: options.dryRun, maxDeviationBases: options.maxDeviationBases })
-    })
+    }, options.dryRun ? { accessMode: "read only" } : undefined)
     const effective = effectiveRows(result)
     for (const row of effective) {
       report.preventivas.total += 1
@@ -187,7 +188,7 @@ export async function backfillMilestones(options: MilestonesBackfillOptions): Pr
     })
   }
 
-  report.sinFila = await db.transaction((tx) => countRecordsWithoutMilestone(tx, ids))
+  report.sinFila = await db.transaction((tx) => countRecordsWithoutMilestone(tx, ids), { accessMode: "read only" })
   if (options.detail) {
     report.equiposDetalle = equipos
     report.registrosDetalle = registros
