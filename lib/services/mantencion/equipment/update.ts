@@ -174,7 +174,7 @@ export async function updateEquipmentPlanTx(
     const sameAsStored = !!sent && prior.date !== null && sent.date === prior.date && sent.reading === prior.reading && sent.intervalValue === prior.intervalValue && (sent.evidence?.trim() ?? "") === prior.evidence
     const resolved = resolvePriorPreventive(input.priorPreventive ?? empty, {
       initialReading, initialReadingDate, hasSchedule: !!schedule, intervals, storedInterval: prior.intervalValue, firstActiveRecord: current.firstActiveRecord, unit: current.unit,
-      cyclic: published?.cyclic === true, allowMissingMilestone: sameAsStored && prior.milestone === null,
+      cyclic: published?.cyclic === true, allowMissingMilestone: (sameAsStored && prior.milestone === null) || sent?.allowMissingMilestone === true,
     }, today)
     if (Object.keys(resolved.errors).length > 0) return equipmentFailure(resolved.errors)
     const value = resolved.value

@@ -301,7 +301,7 @@ const LEGACY_POINT_RESTRICTION = {
 }
 const MILESTONE_LEGACY_ALLOWED = [
   "lib/mantencion/status.ts",
-  "lib/mantencion/client/flow-validate.ts",
+  "lib/mantencion/client/flow-lecture.ts",
   "lib/services/mantencion/records-create-milestone.ts",
 ]
 

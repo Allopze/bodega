@@ -15,7 +15,16 @@ export interface EquipmentPlanInput {
    * Preventiva anterior a la plataforma: `undefined` = no viene (se conserva la guardada);
    * `null` o todo vacío = se borra. Quién la declaró y de dónde salió van a la ficha y a la bitácora.
    */
-  priorPreventive?: (PriorPreventiveInput & { declaredBy?: string | null; source?: string | null }) | null
+  priorPreventive?: (PriorPreventiveInput & {
+    declaredBy?: string | null
+    source?: string | null
+    /**
+     * Sólo para las cargas masivas anteriores a los hitos (UI-PAN-6), p. ej. `apply-trinorma-lecturas-preventivas`: la declarada se guarda sin hito
+     * y queda por confirmar hasta que el backfill (o jefatura) lo fije. Nunca viaja desde el formulario: la acción arma el objeto campo a campo y no
+     * lo lee, así que «Editar plan de mantención» siempre exige el hito.
+     */
+    allowMissingMilestone?: boolean
+  }) | null
   /** `profileUpdatedAt` que vio el formulario; si la ficha cambió después, no se guarda (edición concurrente). */
   expectedUpdatedAt?: string | null
 }

@@ -220,7 +220,7 @@ describe("legacyPointForReading: sólo para quien no tiene cadena de hitos", () 
   const ALLOWED = [
     "lib/mantencion/schedule.ts",
     "lib/mantencion/status.ts",
-    "lib/mantencion/client/flow-validate.ts",
+    "lib/mantencion/client/flow-lecture.ts",
     "lib/services/mantencion/records-create-milestone.ts",
   ]
 

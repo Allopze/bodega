@@ -467,7 +467,8 @@ export async function applyTrinormaLecturasPreventivas(options: ApplyLecturasOpt
             scheduleId: current.scheduleId,
             initialReading: target.initialReading,
             initialReadingDate: target.initialReadingDate,
-            priorPreventive: { ...target.prior, declaredBy: declarer.userId, source: target.source },
+            // Carga anterior a los hitos (UI-PAN-6): la declarada queda por confirmar y la fija el backfill (`db:backfill-mant-milestones`).
+            priorPreventive: { ...target.prior, declaredBy: declarer.userId, source: target.source, allowMissingMilestone: true },
           },
           { active: current.active, retiredReason: current.retiredReason ?? "" },
         )
