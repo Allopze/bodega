@@ -32,6 +32,7 @@ const { confirmRecordMilestone } = await import("@/lib/services/mantencion/miles
 const { createRecord } = await import("@/lib/services/mantencion/records-create")
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { loadFleet } = await import("@/lib/services/mantencion/fleet")
+const { listRecords } = await import("@/lib/services/mantencion/records-query")
 const { buildReportWorkbook, resolveMode } = await import("../../scripts/backfill-mant-milestones")
 
 async function viewerOf(userId: string) {
@@ -279,6 +280,21 @@ describe("confirmación de jefatura", () => {
     expect(await confirmRecordMilestone({ recordId: id, covered: 45_000, reason: "Lo revisé con el mecánico", viewer: jefe })).toMatchObject({ ok: false, field: "covered" })
     expect((await byId()).get(id)).toMatchObject({ basis: "por_confirmar" })
     expect(await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityType, "mant_record_milestone"))).toEqual([])
+  })
+
+  it("el alcance manda además del permiso: quien tiene mant:schedules:manage pero está acotado a otra faena no la confirma ni la ve en la bandeja", async () => {
+    const id = await doubtful()
+    // Un rol acotado al que se le delegó el permiso: mira registros de SU faena (Cholguán), no los de Biodiversa.
+    const scoped = { userId: IDS.mecCho, email: null, permissions: ["mant:schedules:manage", "mant:records:view_worksite"], worksiteIds: [IDS.wsCho], isGlobal: false }
+    expect(await confirmRecordMilestone({ recordId: id, covered: 40_000, reason: "Lo revisé con el mecánico", viewer: scoped })).toEqual({ ok: false, message: "No encontramos ese registro." })
+    expect((await byId()).get(id)).toMatchObject({ basis: "por_confirmar" })
+    expect(await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityType, "mant_record_milestone"))).toEqual([])
+    const tray = await listRecords(scoped, { filters: { alert: "hito" }, sort: "fecha", dir: "desc", page: 1 })
+    expect(tray.rows).toEqual([])
+    // La misma bandeja, con el alcance de la faena del registro, sí la trae y sí la puede confirmar.
+    const own = { ...scoped, worksiteIds: [IDS.wsBio] }
+    expect((await listRecords(own, { filters: { alert: "hito" }, sort: "fecha", dir: "desc", page: 1 })).rows.map((row) => row.id)).toEqual([id])
+    expect(await confirmRecordMilestone({ recordId: id, covered: 40_000, reason: "Lo revisé con el mecánico", viewer: own })).toMatchObject({ ok: true })
   })
 
   it("no se confirma dos veces, ni una anulada, ni una que ya tiene su hito", async () => {

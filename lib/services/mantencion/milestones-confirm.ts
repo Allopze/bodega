@@ -5,7 +5,7 @@ import { recordAudit } from "@/lib/audit"
 import { formatReading } from "@/lib/mantencion/format"
 import { MIN_JUMP_REASON, serviceOfMilestone } from "@/lib/mantencion/milestones"
 import { baseInterval } from "@/lib/mantencion/schedule"
-import { hasMantPermission, type MantViewer } from "./access"
+import { canActOnRecord, hasMantPermission, recordVisibility, type MantViewer } from "./access"
 import { resolveVehicleChain } from "./milestones-chain"
 import type { MantActionResult } from "./result"
 import { getScheduleSnapshot } from "./schedule-versions"
@@ -19,6 +19,9 @@ import { getScheduleSnapshot } from "./schedule-versions"
  */
 
 export const CONFIRM_PERMISSION = "mant:schedules:manage"
+
+/** El mismo mensaje de `record-lifecycle`: un registro fuera del alcance no confirma que exista. */
+const NOT_FOUND = "No encontramos ese registro."
 
 const fail = (message: string, field?: string): { ok: false; message: string; field?: string } => ({ ok: false, message, ...(field ? { field } : {}) })
 
@@ -39,12 +42,16 @@ export async function confirmRecordMilestone(input: ConfirmMilestoneInput): Prom
     const [record] = await tx
       .select({
         id: mantRecords.id, folio: mantRecords.folio, vehicleId: mantRecords.vehicleId, kind: mantRecords.kind, status: mantRecords.status, worksiteId: mantRecords.worksiteId,
+        registeredBy: mantRecords.registeredBy, executorUserId: mantRecords.executorUserId,
         unit: mantRecords.unit, intervalValue: mantRecords.intervalValue, scheduleId: mantRecords.scheduleId, scheduleVersion: mantRecords.scheduleVersion,
       })
       .from(mantRecords)
       .where(eq(mantRecords.id, input.recordId))
       .limit(1)
-    if (!record || record.kind !== "P") return fail("Ese registro no es una preventiva.")
+    // Como observar, revisar y anular: la faena del registro (o lo propio) manda, no sólo el permiso. Tener `mant:schedules:manage`
+    // delegado a un rol acotado no abre los registros de otra faena.
+    if (!record || !canActOnRecord(recordVisibility(input.viewer), record)) return fail(NOT_FOUND)
+    if (record.kind !== "P") return fail("Ese registro no es una preventiva.")
     if (record.status !== "vigente") return fail("Ese registro está anulado: no cuenta en la cadena de hitos.")
     // El mismo candado de `createRecord`: un registro que llegue ahora espera, y ve la cadena ya resuelta.
     await tx.select({ id: mantEquipmentProfiles.vehicleId }).from(mantEquipmentProfiles).where(eq(mantEquipmentProfiles.vehicleId, record.vehicleId)).for("update")
