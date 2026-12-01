@@ -1,7 +1,7 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import {
-  mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordJobs, mantRecordParts, mantRecordPhotos, mantRecords,
+  mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordJobs, mantRecordMilestones, mantRecordParts, mantRecordPhotos, mantRecords,
   mantWorkOrderEvents, mantWorkOrders,
   type MantEquipmentSnapshot,
 } from "@/db/schema"
@@ -319,6 +319,32 @@ async function insertRecord(
       reason: item.reason,
       manufacturerWarning: item.manufacturerWarning,
     })))
+    // El hito (UI-PAN-6): la tabla hija nace con el registro, en la misma transacción.
+    const milestone = preventive.milestone
+    await tx.insert(mantRecordMilestones).values({
+      recordId: input.id,
+      covered: milestone.covered,
+      due: milestone.due,
+      basis: milestone.basis,
+      reviewCode: milestone.reviewCode,
+      reason: milestone.reason,
+      decidedBy: milestone.decidedBy,
+      decidedAt: milestone.basis === "salto" ? sql`now()` : null,
+    })
+    // Un salto es una decisión de jefatura: queda su rastro propio (quién, cuándo y por qué), atómico con el registro.
+    if (milestone.basis === "salto" && milestone.due !== null && milestone.covered !== null) {
+      await recordAudit({
+        userId: author.userId,
+        userEmail: author.viewer.email ?? undefined,
+        action: "create",
+        entityType: "mant_record_milestone",
+        entityId: input.id,
+        entityCode: folio,
+        worksiteId: vehicle.worksiteId,
+        reason: milestone.reason ?? undefined,
+        newState: { due: milestone.due, covered: milestone.covered, skipped: [milestone.due], decidedBy: author.userId },
+      }, tx)
+    }
   }
   if (corrective) {
     await tx.insert(mantRecordCorrectives).values({

@@ -2,11 +2,12 @@ import type { Tx } from "@/db"
 import type { SyncPreventiveRecord, SyncRecord, SyncWarning } from "@/lib/mantencion/contracts"
 import { formatReading, meterName, unitName } from "@/lib/mantencion/format"
 import { checkReading } from "@/lib/mantencion/readings"
-import { baseInterval, checkItemResults, checklistFor, legacyPointForReading } from "@/lib/mantencion/schedule"
+import { baseInterval, checkItemResults, checklistFor } from "@/lib/mantencion/schedule"
 import { findDuplicatePreventive } from "@/lib/mantencion/status"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { getScheduleSnapshot } from "./schedule-versions"
 import { loadPhotos, loadVehicleHistory, type VehicleContext, type VehicleHistory } from "./records-create-context"
+import { planMilestone } from "./records-create-milestone"
 import { validateCorrective } from "./records-create-validate-corrective"
 import {
   invalid, reject, type Author, type PlanItem, type PreventivePlan, type RecordFailure, type RecordPlan, type Validated,
@@ -67,7 +68,7 @@ export async function validateRecord(
   let corrective: RecordPlan["corrective"] = null
   let executor: RecordPlan["executor"] = { kind: "yo", userId: author.userId, workshopId: null, name: author.name }
   if (input.kind === "P") {
-    const checked = await validatePreventive(tx, input, vehicle, history)
+    const checked = await validatePreventive(tx, input, vehicle, history, author)
     if (!checked.ok) return checked
     preventive = checked.value.preventive
     warnings.push(...checked.value.warnings)
@@ -157,6 +158,7 @@ async function validatePreventive(
   input: SyncPreventiveRecord,
   vehicle: VehicleContext,
   history: VehicleHistory,
+  author: Author,
 ): Promise<Validated<{ preventive: PreventivePlan; warnings: SyncWarning[] }>> {
   // Se revalida contra la versión con que se firmó, no contra la vigente (decisión 8 del plan).
   const snapshot = await getScheduleSnapshot(input.scheduleId, input.scheduleVersion, tx)
@@ -168,13 +170,9 @@ async function validatePreventive(
     return reject(`La pauta no tiene un intervalo de ${formatReading(input.intervalValue, snapshot.unit)}.`, "intervalValue")
   }
 
-  // El servidor recalcula la sugerencia: lo que declaró el teléfono no cuenta (regla 4).
-  const suggested = legacyPointForReading(snapshot.intervals, input.reading, snapshot.cyclic)
-  const manualReason = input.manualScheduleReason?.trim() ?? ""
-  const manual = input.intervalValue !== suggested.intervalValue
-  if (manual && manualReason.length < 3) {
-    return reject(`Tocaba la de ${formatReading(suggested.intervalValue, snapshot.unit)}. Para hacer otra, escribe el motivo.`, "manualScheduleReason")
-  }
+  // El hito lo decide el servidor con la cadena del equipo (UI-PAN-6): lo que cubrieron las preventivas anteriores, no la lectura.
+  const planned = planMilestone(input, vehicle, history, snapshot, author)
+  if (!planned.ok) return planned
 
   const checklist = checklistFor(snapshot, input.intervalValue, vehicle.brandId)
   if (checklist.length === 0) {
@@ -230,11 +228,12 @@ async function validatePreventive(
         scheduleVersion: input.scheduleVersion,
         scheduleName: snapshot.name,
         intervalValue: input.intervalValue,
-        suggestedIntervalValue: suggested.intervalValue,
-        manualScheduleReason: manual ? manualReason : null,
+        suggestedIntervalValue: planned.value.suggestedIntervalValue,
+        manualScheduleReason: planned.value.manualScheduleReason,
         notes: input.notes,
         items,
         duplicateOf,
+        milestone: planned.value.milestone,
       },
     },
   }

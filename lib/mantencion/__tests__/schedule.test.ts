@@ -221,9 +221,7 @@ describe("legacyPointForReading: sólo para quien no tiene cadena de hitos", () 
     "lib/mantencion/schedule.ts",
     "lib/mantencion/status.ts",
     "lib/mantencion/client/flow-validate.ts",
-    "lib/services/mantencion/records-create-validate.ts",
-    "lib/services/mantencion/milestones-backfill.ts",
-    "lib/services/mantencion/milestones-chain.ts",
+    "lib/services/mantencion/records-create-milestone.ts",
     "lib/services/mantencion/looker/planning.ts",
   ]
 

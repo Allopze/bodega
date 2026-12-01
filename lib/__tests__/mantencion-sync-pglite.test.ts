@@ -201,7 +201,8 @@ describe("registro preventivo", () => {
 
   it("una pauta manual exige motivo y se guardan sugerida, usada y motivo", async () => {
     const ctx = await contextOf(IDS.mecBio)
-    const manual = { intervalValue: 20_000, items: [
+    // Primera preventiva del equipo (ancla): el mecánico elige el hito de arranque; si no es el que sugiere la lectura, con motivo.
+    const manual = { intervalValue: 20_000, milestone: 20_000, items: [
       { itemKey: "k1", value: "R", reason: null }, { itemKey: "k2", value: "R", reason: null }, { itemKey: "k4", value: "R", reason: null },
     ] }
     const noReason = failure(await createRecord(await preventive(IDS.mecBio, { ...manual, manualScheduleReason: null }), ctx))

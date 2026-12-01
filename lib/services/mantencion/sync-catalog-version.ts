@@ -6,7 +6,7 @@ import {
   costCenters,
   fuelEquipmentTypes, fuelVehicles, mantBrands, mantDrivers, mantEquipmentProfiles, mantOils, mantRecordObservations,
   mantPartsAllocations, mantPartsAllocationSources, mantPartsNoteItems, mantPartsNotes,
-  mantRecords, mantSchedules, mantScheduleVersions, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, mantWorkshops,
+  mantRecordMilestones, mantRecords, mantSchedules, mantScheduleVersions, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, mantWorkshops,
   mantWorkshopUpdates, mantWorkTypes, products, receipts, rolePermissions, userPermissions, userRoles, users, worksites, worksiteUsers,
 } from "@/db/schema"
 import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
@@ -39,13 +39,19 @@ import type { MantViewer } from "./access"
 // 8 (2026-11-27): `spareParts` (repuestos activos del catálogo para buscarlos al pedir; sólo con `mant:np:create`).
 // 9 (2026-11-29): `workOrders[].currentWorksiteName` y `outOfWorksite` según la faena ACTUAL del equipo (no la de imputación),
 //    y `myRecords[].workOrderId` para «Crear registro corregido» con su OT (UI-APP-11, UI-APP-12).
-export const CATALOG_FORMAT = 9
+// 10 (2026-11-30): hitos de la preventiva (UI-PAN-6). `equipment[].milestone` y `recentPreventives[].milestone`, y
+//    `user.canAdjustMilestone`; sobre todo, `nextReading` / `nextIntervalValue` / `state` cambian de valor (la próxima sale
+//    del hito siguiente al cubierto, no de la lectura redondeada) SIN que ninguna fila de `mant_records` se toque: sin este
+//    bump la huella no cambiaría y los teléfonos seguirían con el estado viejo.
+export const CATALOG_FORMAT = 10
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
 type Source = readonly [AnyPgTable, readonly AnyPgColumn[], SQL?]
 
 const SOURCES: readonly Source[] = [
   [mantRecords, [mantRecords.receivedAt, mantRecords.updatedAt]],
+  // Hitos de las preventivas (formato 10): una confirmación de jefatura o el backfill cambian la próxima del equipo sin tocar el registro firmado.
+  [mantRecordMilestones, [mantRecordMilestones.updatedAt, mantRecordMilestones.createdAt]],
   [mantWorkshopUpdates, [mantWorkshopUpdates.receivedAt]],
   // Órdenes de trabajo (2026-11): lo que el mecánico ve de sus OT. Formato 3: sin las «por asignar» (ya no se toman).
   [mantWorkOrders, [mantWorkOrders.updatedAt]],

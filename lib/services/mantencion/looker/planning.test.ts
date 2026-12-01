@@ -35,7 +35,9 @@ function row(overrides: Partial<FleetRow> = {}): FleetRow {
     recentPreventives: [{
       id: "p-1", folio: "P-0001", reading: 339_990, date: "2026-10-15", intervalValue: 40_000,
       suggestedIntervalValue: 40_000, manualScheduleReason: null,
+      milestone: 340_000, dueMilestone: 340_000, milestoneBasis: "pendiente", milestoneReason: null,
     }],
+    milestone: { covered: 340_000, unresolved: false, toConfirm: 0, declaredToConfirm: false },
     status: {
       state: "proxima",
       currentReading: { value: 345_000, date: "2026-11-01", source: "P-0002" },
@@ -71,6 +73,7 @@ describe("Planificación · A, B, delta y faltantes", () => {
       recentPreventives: [{
         id: "p-1", folio: "P-0001", reading: 339_990, date: "2026-10-15", intervalValue: 10_000,
         suggestedIntervalValue: 40_000, manualScheduleReason: "El jefe adelantó el servicio",
+        milestone: 340_000, dueMilestone: 340_000, milestoneBasis: "pendiente", milestoneReason: null,
       }],
     }), period)
     expect(planned.manual).toBe(true)
