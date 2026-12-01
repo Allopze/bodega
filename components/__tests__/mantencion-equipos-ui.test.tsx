@@ -74,15 +74,16 @@ describe("EquipmentTable", () => {
     expect(header.getAttribute("aria-sort")).toBeNull()
   })
 
-  it("la búsqueda de la barra superior filtra la lista y dice cuando nada coincide", async () => {
+  it("la búsqueda de la cabecera ya no filtra la lista: Equipos busca en la página con `?q=` (2026-12-01)", async () => {
     render(
       <ShellHeaderProvider>
         <Search query="ka-007" />
         <EquipmentTable rows={rows} canManage filtered={false} />
       </ShellHeaderProvider>,
     )
-    await waitFor(() => expect(screen.getByText("Mostrando 1 de 1 equipo")).toBeDefined())
-    expect(screen.getByRole("link", { name: "KA-007" })).toBeDefined()
+    // El servidor filtra por `?q=`; la tabla muestra lo que recibe, sin volver a filtrar por la cabecera.
+    await waitFor(() => expect(screen.getByRole("link", { name: "KA-007" })).toBeDefined())
+    expect(screen.getAllByRole("link", { name: /^KA-0/ }).length).toBeGreaterThan(1)
   })
 
   it("el estado va con texto y el equipo sin patente lo dice", () => {

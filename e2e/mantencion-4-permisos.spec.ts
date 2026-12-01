@@ -52,6 +52,8 @@ test("un mecánico no entra a las vistas de jefatura por URL (sí a sus órdenes
   // La app del mecánico no está en el menú de la plataforma: es una PWA aparte.
   await page.goto("/mantencion/registros")
   await expect(page.getByRole("link", { name: "App del mecánico", exact: true })).toHaveCount(0)
+  // «Ayuda» de Mantención sigue el permiso del Panel: el mecánico no la ve en el menú.
+  await expect(page.getByRole("link", { name: "Ayuda", exact: true })).toHaveCount(0)
   await page.goto("/m/mantencion")
   await expect(page).toHaveURL(/\/m\/mantencion/)
   await cerrarSesion(page)

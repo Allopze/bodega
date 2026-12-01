@@ -343,6 +343,13 @@ export interface RecordWorkOrderLink {
   folio: string
   /** Quien mira puede abrir la OT (su alcance de órdenes, el mismo de la ficha). Si no, sólo se muestra el folio. */
   canOpen: boolean
+  /**
+   * Cuándo entró la OT a taller. El registro de la correctiva no la copia (la OT ya lleva el estado de taller), así que la
+   * ficha la toma de aquí cuando el registro no trae taller propio. `null`: la OT nunca entró a taller.
+   */
+  workshopEntryAt: string | null
+  /** Cuándo salió la OT de taller (`null`: sigue en taller o nunca entró). */
+  workshopExitAt: string | null
 }
 
 /**
@@ -359,6 +366,8 @@ export async function loadRecordWorkOrderLink(viewer: MantViewer, recordId: stri
       requestedByUserId: mantWorkOrders.requestedByUserId,
       assignedToUserId: mantWorkOrders.assignedToUserId,
       status: mantWorkOrders.status,
+      workshopEntryAt: mantWorkOrders.workshopEntryAt,
+      workshopExitAt: mantWorkOrders.workshopExitAt,
     })
     .from(mantRecords)
     .innerJoin(mantWorkOrders, eq(mantWorkOrders.id, mantRecords.workOrderId))
@@ -367,7 +376,7 @@ export async function loadRecordWorkOrderLink(viewer: MantViewer, recordId: stri
     .limit(1)
   if (!row) return null
   const canOpen = canSeeWorkOrder(workOrderVisibility(viewer), row)
-  return { id: row.id, folio: row.folio, canOpen }
+  return { id: row.id, folio: row.folio, canOpen, workshopEntryAt: row.workshopEntryAt ?? null, workshopExitAt: row.workshopExitAt ?? null }
 }
 
 /**

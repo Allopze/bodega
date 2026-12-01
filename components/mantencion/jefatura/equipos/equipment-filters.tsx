@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
+import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
 import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
@@ -27,7 +28,7 @@ export interface EquipmentFilterOptions {
 }
 
 /** Todo lo que la barra escribe en la URL: «Limpiar filtros» los quita todos. */
-const FILTER_KEYS = ["faena", "tipo", "pauta", "estado", "estimacionGps", "bajas", "taller", "vence"] as const
+const FILTER_KEYS = ["q", "faena", "tipo", "pauta", "estado", "estimacionGps", "bajas", "taller", "vence"] as const
 
 /**
  * Casilla ligada a un parámetro de la URL. Responde al toque antes de que termine la navegación y, si la URL
@@ -44,9 +45,8 @@ function useUrlToggle(urlValue: boolean) {
 }
 
 /**
- * Filtros estructurados de «Equipos» (A2): faena, tipo, pauta y estado, más las
- * casillas «En taller» y «Mostrar dados de baja». La búsqueda de texto NO está aquí: la pone el
- * buscador de la barra superior, que filtra la lista ya cargada. Todo vive en la
+ * Filtros de «Equipos» (A2): búsqueda de texto (`?q=`, que filtra en el servidor), faena, tipo, pauta y estado, más las
+ * casillas «En taller» y «Mostrar dados de baja». Todo vive en la
  * URL (`router.replace`, sin mover el scroll), así que el panel puede enlazar con
  * `?estado=vencida` o `?taller=1` y el filtro sobrevive a recargar la página.
  */
@@ -65,6 +65,7 @@ export function EquipmentFilters({ options, canViewGps = true, allWorksitesLabel
   const scheduleOptions: OptionSelectOption[] = [...options.schedules, { value: NO_SCHEDULE, label: "Sin pauta" }]
   // `inBar`: faena, tipo, pauta y estado se leen en su select de la barra y no se repiten bajo ella. Estimación GPS,
   // «En taller» y «dados de baja» viven en «Más filtros» (o llegan desde el Panel): esos chips se quedan.
+  add("q", "Búsqueda", filters.q, filters.q ?? "", true)
   add("faena", "Faena", filters.worksiteId, labelOf(options.worksites, filters.worksiteId), inList(options.worksites, filters.worksiteId))
   add("tipo", "Tipo", filters.typeId, labelOf(options.types, filters.typeId), inList(options.types, filters.typeId))
   add("pauta", "Pauta", filters.scheduleId, filters.scheduleId === NO_SCHEDULE ? "Sin pauta" : labelOf(options.schedules, filters.scheduleId), inList(scheduleOptions, filters.scheduleId))
@@ -118,10 +119,17 @@ export function EquipmentFilters({ options, canViewGps = true, allWorksitesLabel
         </div>
       )}
     >
+      <FilterSearchInput
+        param="q"
+        pageKeys={[]}
+        placeholder="Código, patente, marca o faena"
+        ariaLabel="Buscar equipos por código, patente, marca o faena"
+        className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
+      />
       <OptionSelect aria-label="Filtrar por faena" className={SELECT_CLASS} emptyLabel={allWorksitesLabel} options={options.worksites} value={getFilter("faena")} onValueChange={(v) => setFilter("faena", v)} />
       <OptionSelect aria-label="Filtrar por tipo de equipo" className={SELECT_CLASS} emptyLabel="Todos los tipos" options={options.types} value={getFilter("tipo")} onValueChange={(v) => setFilter("tipo", v)} />
       <OptionSelect aria-label="Filtrar por pauta" className={SELECT_CLASS} emptyLabel="Todas las pautas" options={scheduleOptions} value={getFilter("pauta")} onValueChange={(v) => setFilter("pauta", v)} />
-      <OptionSelect aria-label="Estado de mantención" className={SELECT_CLASS} emptyLabel="Todos" options={STATE_OPTIONS} value={getFilter("estado")} onValueChange={(v) => setFilter("estado", v)} />
+      <OptionSelect aria-label="Estado de mantención" className={SELECT_CLASS} emptyLabel="Todos los estados" options={STATE_OPTIONS} value={getFilter("estado")} onValueChange={(v) => setFilter("estado", v)} />
     </FilterToolbar>
   )
 }

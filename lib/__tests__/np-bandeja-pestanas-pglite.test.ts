@@ -211,6 +211,11 @@ describe("urgentes abiertas del alcance", () => {
     // La faena elegida acota la cifra; el resto de los filtros (la pestaña, la búsqueda) no.
     const onlyBio = await query.listPartsNotes(jefe, { tab: "cerradas", worksiteId: IDS.wsBio, q: "no-existe", ...page })
     expect(onlyBio.urgentByTab).toEqual({ por_revisar: 1, en_compra: 1, en_recepcion: 1, cerradas: 0 })
+    // «Cerradas» reparte sus notas por resultado (con el resto de los filtros): la rechazada cuenta, las otras no hay.
+    const closedList = await query.listPartsNotes(jefe, { tab: "cerradas", ...page })
+    expect(closedList.closedCounts).toEqual({ cerrada: 0, rechazada: 1, anulada: 0 })
+    expect(closedList.counts.cerradas).toBe(1)
+    expect((await query.listPartsNotes(jefe, { tab: "por_revisar", ...page })).closedCounts).toEqual({ cerrada: 0, rechazada: 0, anulada: 0 })
     expect(onlyBio.urgentOpen).toBe(3)
     // Quien ve una sola faena sólo cuenta las suyas.
     expect((await query.listPartsNotes(await viewerOf(IDS.supBio), { tab: "por_revisar", ...page })).urgentOpen).toBe(3)

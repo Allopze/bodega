@@ -3,13 +3,14 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { CheckCircle, ChatCircleText } from "@phosphor-icons/react"
+import { CaretDown, CheckCircle, ChatCircleText } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
-import { ExportButton } from "@/components/ui/export-button"
+import { useXlsxExport } from "@/components/ui/export-button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Field } from "@/components/ui/field"
-import { PdfDownloadButton } from "@/components/ui/pdf-download-button"
+import { usePdfDownload } from "@/components/ui/pdf-download-button"
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
@@ -43,6 +44,29 @@ export interface RecordActionsProps {
   queue: { nextHref: string | null; listHref: string } | null
 }
 
+/** Lo que hay abierto encima de la página: mientras esté, la tecla R no marca nada detrás. */
+const OPEN_LAYER_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]'
+
+/**
+ * ¿Esta tecla dispara «Marcar revisado y siguiente»? Sólo una «r» sin Ctrl, Alt ni Meta, con el foco fuera de un campo
+ * de texto (escribir una observación no debe marcar el registro) y sin diálogo ni menú abierto.
+ */
+export function isReviewShortcut(
+  event: { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; repeat?: boolean; target: EventTarget | null },
+  layerOpen: boolean,
+): boolean {
+  if (event.key !== "r" && event.key !== "R") return false
+  if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return false
+  if (layerOpen) return false
+  return !isEditableTarget(event.target)
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"
+}
+
 /**
  * Acciones del detalle (§10), todas según permiso. Van en `PageHeader.actions`
  * (regla 5 de AGENTS.md) y se leen por peso: UNA acción principal («Marcar
@@ -65,8 +89,13 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
   const observe = useOperation()
   const reviewOp = useOperation()
   const voidOp = useOperation()
+  const exporter = useXlsxExport(exportRecordAction, { recordId })
+  // «Descargar PDF» va en «Más acciones» con «Exportar Excel»: cinco botones en la cabecera cortaban la miga a 1440 px.
+  const pdf = usePdfDownload(`/api/mantencion/registros/${recordId}/pdf`)
   const active = status === "vigente"
   const label = folio ?? "el registro"
+  // La tecla R sólo existe en la lista («Marcar revisado y siguiente»), y sólo mientras el botón se puede pulsar.
+  const shortcutOn = queue !== null && active && canReview && review !== "revisado" && !reviewOp.pending
 
   /** Cerrar «Observar» descarta lo escrito: lo que quedó a medias no pasa a otro registro ni a otra apertura (UI-REG-2). */
   function closeObserve() {
@@ -96,6 +125,20 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
     )
   }
 
+  // El atajo llama a la última versión de `markReviewed` (la de este render), sin volver a suscribir el listener en cada tecla.
+  const markRef = React.useRef(markReviewed)
+  React.useEffect(() => { markRef.current = markReviewed })
+  React.useEffect(() => {
+    if (!shortcutOn) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (!isReviewShortcut(event, document.querySelector(OPEN_LAYER_SELECTOR) !== null)) return
+      event.preventDefault()
+      markRef.current()
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => document.removeEventListener("keydown", onKeyDown)
+  }, [shortcutOn])
+
   function sendObservation(event: React.FormEvent) {
     event.preventDefault()
     observe.run(
@@ -116,6 +159,9 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
           size="sm"
           loading={reviewOp.pending}
           onClick={markReviewed}
+          // El atajo sólo existe en la lista: aquí el nombre accesible y el `title` dicen la tecla.
+          aria-keyshortcuts={queue ? "R" : undefined}
+          title={queue ? "Marcar revisado y siguiente (tecla R)" : undefined}
         >
           <CheckCircle className="h-4 w-4 shrink-0" weight="bold" aria-hidden />
           {queue ? "Marcar revisado y siguiente" : "Marcar revisado"}
@@ -130,8 +176,22 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
           Observar
         </Button>
       )}
-      {canExport && <ExportButton action={exportRecordAction} filters={{ recordId }} />}
-      {canExport && <PdfDownloadButton href={`/api/mantencion/registros/${recordId}/pdf`} />}
+      {canExport && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm">
+              Más acciones
+              <CaretDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => exporter.run()}>Exportar Excel</DropdownMenuItem>
+            <DropdownMenuItem disabled={pdf.pending} onSelect={() => pdf.download()}>
+              {pdf.pending ? "Generando PDF…" : "Descargar PDF"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {active && canVoid && (
         <Button variant="ghost-danger" size="sm" onClick={() => { voidOp.setMessage(""); setVoidOpen(true) }}>
           Anular

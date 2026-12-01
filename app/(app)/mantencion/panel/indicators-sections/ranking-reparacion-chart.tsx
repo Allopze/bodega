@@ -49,7 +49,7 @@ export function RankingReparacionChart({
       {single ? (
         <SingleDatumLink href={vehicleFichaHref(top.vehicleId, "mantencion")}>Ver la ficha de {top.code}</SingleDatumLink>
       ) : (
-      <BarRankingChartLazy
+      <BarRankingChartLazy rowHeight={44}
         ariaLabel="Equipos con más órdenes de trabajo de reparación"
         unit=" OT"
         order="desc"

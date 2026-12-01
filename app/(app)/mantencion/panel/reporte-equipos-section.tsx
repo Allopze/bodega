@@ -188,7 +188,7 @@ export function ReporteEquiposSection({
                   </>
                 }
               >
-                <BarRankingChartLazy
+                <BarRankingChartLazy rowHeight={44}
                   ariaLabel="Horas operadas por equipo"
                   unit=" h"
                   digits={1}
@@ -250,7 +250,7 @@ export function ReporteEquiposSection({
                   </>
                 }
               >
-                <BarRankingChartLazy
+                <BarRankingChartLazy rowHeight={44}
                   ariaLabel="Fallas reportadas por sistema"
                   unit=" fallas"
                   order="desc"

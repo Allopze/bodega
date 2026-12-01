@@ -14,8 +14,11 @@ export function SummaryBarStatCell({ stat, renderLink, numerals = "mono" }: { st
   // tira muestra «2246» junto a «$1.171.436» (auditoría UX-06, 2026-11-07).
   const displayValue = typeof stat.value === "number" ? formatQty(stat.value) : stat.value
 
-  const body = (
-    <div className="px-4 py-3">
+  // Con `secondaryHref` el texto secundario es su propio enlace: no puede ir dentro del enlace de la cifra (un enlace
+  // dentro de otro no es válido). Así la cifra y el «y N vencen…» navegan a lugares distintos.
+  const splitSecondary = !!(stat.secondary && stat.secondaryHref)
+  const body = (withSecondary: boolean) => (
+    <div className={cn("px-4", withSecondary ? "py-3" : "pt-3")}>
       <div className="flex items-center gap-1.5">
         {stat.icon && <span className={cn(
           "shrink-0 transition-colors duration-[var(--duration-fast)]",
@@ -49,13 +52,29 @@ export function SummaryBarStatCell({ stat, renderLink, numerals = "mono" }: { st
           <Progress value={stat.progress} label={stat.label} size="sm" className="mb-1.5 flex-1" />
         )}
       </div>
-      {stat.secondary && <p className="mt-1 text-xs text-[var(--color-text-subtle)]">{stat.secondary}</p>}
+      {withSecondary && stat.secondary && <p className="mt-1 text-xs text-[var(--color-text-subtle)]">{stat.secondary}</p>}
     </div>
   )
 
   const cellClass = "group flex-1 min-w-[8.5rem] border-l border-t border-[var(--color-border)]"
-  if (!stat.href) return <div className={cellClass}>{body}</div>
+  if (splitSecondary) {
+    // Enlace táctil de 44 px en móvil (32 desde `sm`) para el texto secundario; la cifra conserva su área completa.
+    const secondaryLink = (
+      <div className="px-4 pb-3 pt-1 text-xs">
+        <Link href={stat.secondaryHref!} data-pressable className="inline-flex min-h-11 items-center font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-0">
+          {stat.secondary}
+        </Link>
+      </div>
+    )
+    if (!stat.href) return <div className={cellClass}>{body(false)}{secondaryLink}</div>
+    const mainLinkClass = "block hover:bg-[var(--color-surface-2)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-primary)]"
+    const main = renderLink
+      ? renderLink({ href: stat.href, className: mainLinkClass, children: body(false), "data-pressable": "" }, stat)
+      : <Link href={stat.href} data-pressable className={mainLinkClass}>{body(false)}</Link>
+    return <div className={cellClass}>{main}{secondaryLink}</div>
+  }
+  if (!stat.href) return <div className={cellClass}>{body(true)}</div>
   const linkClass = cn(cellClass, "block hover:bg-[var(--color-surface-2)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-primary)]")
-  if (renderLink) return <>{renderLink({ href: stat.href, className: linkClass, children: body, "data-pressable": "" }, stat)}</>
-  return <Link href={stat.href} data-pressable className={linkClass}>{body}</Link>
+  if (renderLink) return <>{renderLink({ href: stat.href, className: linkClass, children: body(true), "data-pressable": "" }, stat)}</>
+  return <Link href={stat.href} data-pressable className={linkClass}>{body(true)}</Link>
 }

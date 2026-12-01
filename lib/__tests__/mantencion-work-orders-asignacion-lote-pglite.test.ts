@@ -166,11 +166,27 @@ describe("lo que la lista necesita para asignar", () => {
     try {
       const { rows } = await listWorkOrders(await viewerOf(IDS.jefe), { tab: "solicitada", page: 1, pageSize: 25 })
       const byId = new Map(rows.map((row) => [row.id, row]))
-      expect(byId.get(repair)).toMatchObject({ version: 1, problem: "Fuga de aceite en el motor", equipmentStopped: false })
+      expect(byId.get(repair)).toMatchObject({ version: 1, problem: "Fuga de aceite en el motor", equipmentStopped: false, equipmentOverdue: false, equipmentUrgentNote: false })
       // Sin descripción de reparación, el problema son los trabajos pedidos.
       expect(byId.get(maintenance)).toMatchObject({ version: 1, problem: "Cambio de aceite · Engrase general", equipmentStopped: true })
     } finally {
       await testDb.update(schema.fuelVehicles).set({ operationalStatus: "operativo" }).where(eq(schema.fuelVehicles.id, IDS.machineBio))
+    }
+  })
+
+  it("una nota de pedido abierta y urgente del equipo marca la OT por asignar; una cerrada no (crítica 2026-12-01, P9)", async () => {
+    const urgent = await pending(IDS.truckBio)
+    const quiet = await pending(IDS.machineBio, { repair: false, maintenance: true, repairDescription: null, maintenanceItems: ["Cambio de aceite"] })
+    const noteBase = { worksiteId: IDS.wsBio, vehicleId: IDS.truckBio, requestedByUserId: IDS.jefe, urgent: true, equipmentStopped: false }
+    await testDb.insert(schema.mantPartsNotes).values({ id: "np-p9-abierta", code: "NP-P9-0001", status: "enviada", ...noteBase })
+    await testDb.insert(schema.mantPartsNotes).values({ id: "np-p9-cerrada", code: "NP-P9-0002", status: "cerrada", ...noteBase, vehicleId: IDS.machineBio })
+    try {
+      const { rows } = await listWorkOrders(await viewerOf(IDS.jefe), { tab: "solicitada", page: 1, pageSize: 25 })
+      const byId = new Map(rows.map((row) => [row.id, row]))
+      expect(byId.get(urgent)).toMatchObject({ equipmentUrgentNote: true })
+      expect(byId.get(quiet)).toMatchObject({ equipmentUrgentNote: false })
+    } finally {
+      await testDb.delete(schema.mantPartsNotes).where(inArray(schema.mantPartsNotes.id, ["np-p9-abierta", "np-p9-cerrada"]))
     }
   })
 
@@ -182,5 +198,8 @@ describe("lo que la lista necesita para asignar", () => {
     expect(mechanics.find((mechanic) => mechanic.id === IDS.mecBio)).toMatchObject({ worksiteIds: [IDS.wsBio], openWorkOrders: 0 })
     expect(mechanics.map((mechanic) => mechanic.id)).toEqual(expect.arrayContaining([IDS.mecBio, IDS.mecBio2, IDS.mecCho, IDS.jefe, IDS.supBio]))
     expect(mechanics.map((mechanic) => mechanic.id)).not.toContain(IDS.inactive)
+    // El rol de mecánico separa a quien sólo ejecuta por otro rol (jefatura): quién es elegible no cambia.
+    expect(mechanics.find((mechanic) => mechanic.id === IDS.mecBio)).toMatchObject({ isMechanicRole: true })
+    expect(mechanics.find((mechanic) => mechanic.id === IDS.jefe)).toMatchObject({ isMechanicRole: false })
   })
 })

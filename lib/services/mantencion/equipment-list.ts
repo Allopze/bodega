@@ -42,6 +42,8 @@ export interface EquipmentListFilters {
   dueWithinDays?: number
   /** «Mostrar dados de baja»: los incluye junto a los activos. */
   includeRetired: boolean
+  /** Búsqueda de texto de la lista (`?q=`): código, patente, tipo, marca, modelo, faena y pauta. Se aplica en el servidor. */
+  q?: string
 }
 
 export type RawSearchParams = Record<string, string | string[] | undefined>
@@ -67,6 +69,7 @@ export function parseEquipmentListFilters(raw: RawSearchParams): EquipmentListFi
     dueWithinDays: parseDueWithinDays(first(raw, "vence")),
     // Pedir «Dado de baja» sin marcar la casilla igual tiene que mostrar las bajas.
     includeRetired: first(raw, "bajas") === "1" || knownState === "baja",
+    q: first(raw, "q"),
   }
 }
 
@@ -90,7 +93,7 @@ export function dueWithinLabel(days: number): string {
 }
 
 export function hasEquipmentListFilters(filters: EquipmentListFilters): boolean {
-  return !!(filters.worksiteId || filters.typeId || filters.scheduleId || filters.state || filters.inWorkshop || filters.gpsEstimate || filters.includeRetired || filters.dueWithinDays !== undefined)
+  return !!(filters.worksiteId || filters.typeId || filters.scheduleId || filters.state || filters.inWorkshop || filters.gpsEstimate || filters.includeRetired || filters.dueWithinDays !== undefined || filters.q)
 }
 
 /**
@@ -211,7 +214,7 @@ export function offersWorkOrderAction(row: Pick<EquipmentListRow, "state">): boo
   return WORK_ORDER_ACTION_STATES.has(row.state)
 }
 
-/** Búsqueda del TopBar sobre la fila: código, patente, tipo, marca, modelo, faena y pauta, sin tildes ni mayúsculas. */
+/** Búsqueda de la lista sobre la fila: código, patente, tipo, marca, modelo, faena y pauta, sin tildes ni mayúsculas. */
 export function matchesEquipmentSearch(row: EquipmentListRow, query: string): boolean {
   const needle = nameKey(query)
   if (!needle) return true

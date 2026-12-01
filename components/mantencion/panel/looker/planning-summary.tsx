@@ -23,7 +23,7 @@ function cells(counts: PlanningData["counts"], unit: MantUnit): SummaryCell[] {
     { key: "proxima", state: "proxima", stat: { key: "proxima", label: "Próximas", value: counts.proxima, tone: "signal", secondary: `dentro del ${Math.round(NEXT_THRESHOLD * 100)} % final` } },
     { key: "al_dia", state: "al_dia", stat: { key: "al_dia", label: "Al día", value: counts.al_dia, secondary: "con margen" } },
     // Más largo que lo que cabe al lado de la cifra: la tira lo pasa al `title`.
-    { key: "sin_dato", state: "sin_dato", stat: { key: "sin_dato", label: "Sin cálculo", value: counts.sin_dato, secondary: "sin pauta, lectura o preventiva" } },
+    { key: "sin_dato", state: "sin_dato", stat: { key: "sin_dato", label: "Sin próxima calculada", value: counts.sin_dato, secondary: "sin pauta, lectura o preventiva" } },
   ]
 }
 

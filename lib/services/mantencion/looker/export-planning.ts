@@ -66,7 +66,7 @@ export function planningSheet(rows: readonly PlanningRow[], unit: MantUnit): Rep
     worksheetName: PLANNING_SHEET_NAMES[unit],
     headers: [
       "Patente", "Código", "Tipo de equipo", "Faena", "Pauta", `Frecuencia (${symbol})`, "Última mantención",
-      `Tocaba a los (${symbol})`, `Se hizo a los (${symbol})`, "¿A tiempo?", `Lectura actual (${symbol})`, `Próxima a los (${symbol})`,
+      `Tocaba a los (${symbol})`, `Se hizo a los (${symbol})`, "¿La última fue a tiempo?", `Lectura actual (${symbol})`, `Próxima a los (${symbol})`,
       `Faltan (${symbol})`, "Fecha estimada", `Uso diario (${symbol}/día)`, "Estado", "Observación",
     ],
     rows: data,

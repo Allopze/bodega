@@ -199,4 +199,54 @@ describe("SummaryBar", () => {
       expect(screen.getByText("0")).not.toHaveClass("text-[var(--color-danger-ink)]")
     })
   })
+
+  describe("`secondaryHref`: el texto secundario es su propio enlace", () => {
+    it("sin `secondaryHref` el secundario sigue dentro del enlace de la cifra", () => {
+      render(<SummaryBar stats={[{ key: "a", label: "Vencidas", value: 3, href: "/vencidas", secondary: "y 2 vencen esta semana" }]} />)
+      const link = screen.getByRole("link", { name: /^Vencidas/ })
+      expect(link).toHaveAttribute("href", "/vencidas")
+      expect(link).toHaveTextContent("y 2 vencen esta semana")
+      expect(screen.getAllByRole("link")).toHaveLength(1)
+    })
+
+    it("con `secondaryHref` la cifra y el secundario son dos enlaces distintos, ninguno dentro del otro", () => {
+      render(<SummaryBar stats={[{ key: "a", label: "Vencidas", value: 3, href: "/vencidas", secondary: "y 2 vencen esta semana", secondaryHref: "/vence-7" }]} />)
+      const cifra = screen.getByRole("link", { name: /^Vencidas/ })
+      const semana = screen.getByRole("link", { name: "y 2 vencen esta semana" })
+      expect(cifra).toHaveAttribute("href", "/vencidas")
+      expect(semana).toHaveAttribute("href", "/vence-7")
+      expect(cifra.contains(semana)).toBe(false)
+      expect(semana).toHaveAttribute("data-pressable")
+    })
+
+    it("el enlace del secundario tiene 44 px de alto en móvil (32 desde `sm`)", () => {
+      render(<SummaryBar stats={[{ key: "a", label: "Vencidas", value: 3, href: "/vencidas", secondary: "y 2 vencen", secondaryHref: "/vence-7" }]} />)
+      expect(screen.getByRole("link", { name: "y 2 vencen" })).toHaveClass("min-h-11", "sm:min-h-0")
+    })
+
+    it("con `renderLink`, la cifra usa ese enlace y el secundario sigue siendo el de Next", () => {
+      const renderLink = vi.fn(({ href, className, children, ...rest }: SummaryLinkProps) => (
+        <a href={href} className={className} data-testid="propio" {...rest}>{children}</a>
+      ))
+      render(<SummaryBar renderLink={renderLink} stats={[{ key: "a", label: "Vencidas", value: 3, href: "/vencidas", secondary: "y 2 vencen", secondaryHref: "/vence-7" }]} />)
+      expect(screen.getByRole("link", { name: /^Vencidas/ })).toHaveAttribute("data-testid", "propio")
+      expect(screen.getByRole("link", { name: "y 2 vencen" })).not.toHaveAttribute("data-testid")
+      expect(renderLink).toHaveBeenCalledTimes(1)
+    })
+
+    it("sin `href` la cifra no es enlace y el secundario sí", () => {
+      render(<SummaryBar stats={[{ key: "a", label: "Vencidas", value: 0, secondary: "y 2 vencen", secondaryHref: "/vence-7" }]} />)
+      expect(screen.getAllByRole("link")).toHaveLength(1)
+      expect(screen.getByRole("link", { name: "y 2 vencen" })).toHaveAttribute("href", "/vence-7")
+    })
+
+    it("en la tira de tablero el secundario con `secondaryHref` es un enlace aparte", () => {
+      render(<SummaryBar board numerals="sans" stats={[{ key: "a", label: "Vencidas", value: 3, href: "/vencidas", secondary: "y 2 vencen", secondaryHref: "/vence-7" }]} />)
+      const cifra = screen.getByRole("link", { name: /^Vencidas/ })
+      const semana = screen.getByRole("link", { name: "y 2 vencen" })
+      expect(cifra).toHaveAttribute("href", "/vencidas")
+      expect(semana).toHaveAttribute("href", "/vence-7")
+      expect(cifra.contains(semana)).toBe(false)
+    })
+  })
 })

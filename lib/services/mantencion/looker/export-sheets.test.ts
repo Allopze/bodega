@@ -40,7 +40,7 @@ describe("hoja de Planificación", () => {
     expect(sheet.worksheetName).toBe("Consolidado por kilómetros")
     expect(sheet.headers).toEqual([
       "Patente", "Código", "Tipo de equipo", "Faena", "Pauta", "Frecuencia (km)", "Última mantención",
-      "Tocaba a los (km)", "Se hizo a los (km)", "¿A tiempo?", "Lectura actual (km)", "Próxima a los (km)", "Faltan (km)",
+      "Tocaba a los (km)", "Se hizo a los (km)", "¿La última fue a tiempo?", "Lectura actual (km)", "Próxima a los (km)", "Faltan (km)",
       "Fecha estimada", "Uso diario (km/día)", "Estado", "Observación",
     ])
     expect(sheet.rows).toEqual([[

@@ -97,25 +97,43 @@ function BoardStrip({ stats, className, renderLink, numerals }: Omit<StripProps,
         {stats.map((stat, i) => {
           const { isText, tone, display, valueClass } = valueParts(stat, numerals, true)
           const longSecondary = !!stat.secondary && stat.secondary.length > BOARD_SECONDARY_INLINE_MAX
+          // Con `secondaryHref` el texto secundario es su propio enlace y no va dentro del de la cifra (no se anidan).
+          const split = !!stat.secondary && !!stat.secondaryHref
           const body = (
-            <span title={longSecondary ? stat.secondary : undefined} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+            <span title={longSecondary && !split ? stat.secondary : undefined} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
               <span className="text-[var(--color-text-muted)]">{stat.label}</span>
               <span className={cn(valueClass, !isText && "text-base")}>{display}</span>
               {stat.hint && <span className={cn("text-xs font-medium tabular-nums", family, tone ? SUMMARY_TONE_TEXT[tone] : "text-[var(--color-text-subtle)]")}>{stat.hint}</span>}
               {/* Largo: en escritorio queda para el cursor y los lectores de pantalla; en móvil, a la vista. */}
-              {stat.secondary && <span className={cn("text-xs text-[var(--color-text-subtle)]", longSecondary && "sm:sr-only")}>{stat.secondary}</span>}
+              {stat.secondary && !split && <span className={cn("text-xs text-[var(--color-text-subtle)]", longSecondary && "sm:sr-only")}>{stat.secondary}</span>}
             </span>
+          )
+          // Enlace propio del secundario: 44 px en móvil (32 desde `sm`), como el de la cifra.
+          const secondaryNode = split ? (
+            <Link
+              href={stat.secondaryHref!}
+              data-pressable
+              className="inline-flex min-h-11 items-center text-xs font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-8"
+            >
+              {stat.secondary}
+            </Link>
+          ) : null
+          const main = !stat.href ? (
+            <div className={cellClass}>{body}</div>
+          ) : renderLink ? (
+            <>{renderLink({ href: stat.href, className: linkClass, children: body, "data-pressable": "" }, stat)}</>
+          ) : (
+            <Link href={stat.href} data-pressable className={linkClass}>{body}</Link>
           )
           return (
             <div key={stat.key} className="relative min-w-0 max-w-full pl-5">
               {i > 0 && <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--color-border-strong)]" aria-hidden>·</span>}
-              {!stat.href ? (
-                <div className={cellClass}>{body}</div>
-              ) : renderLink ? (
-                <>{renderLink({ href: stat.href, className: linkClass, children: body, "data-pressable": "" }, stat)}</>
-              ) : (
-                <Link href={stat.href} data-pressable className={linkClass}>{body}</Link>
-              )}
+              {split ? (
+                <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2">
+                  {main}
+                  {secondaryNode}
+                </div>
+              ) : main}
             </div>
           )
         })}

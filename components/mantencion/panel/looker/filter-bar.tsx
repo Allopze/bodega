@@ -3,6 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Button } from "@/components/ui/button"
 import { FilterToolbar } from "@/components/ui/filter-toolbar"
 import { PeriodControl } from "@/components/ui/period-control"
@@ -10,6 +11,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control"
 import { earlyMonthAwareRange } from "@/lib/indicators/period"
 import { UNIT_OPTIONS } from "@/lib/mantencion/format"
 import { frequencyLabel } from "@/lib/services/mantencion/looker/filters"
+import { rememberPanelFaena } from "@/lib/services/mantencion/looker/panel-faena-memory"
 import { clearFiltersHref, removeChipHref, unitHref } from "@/lib/services/mantencion/looker/filter-hrefs"
 import { barControlValues, frequencyInBar, worksiteLabel, type PanelFilterChip } from "@/lib/services/mantencion/looker/filter-chips"
 import { unitSegmentLabel, type PlanningUnitCounts } from "@/lib/services/mantencion/looker/planning-unit"
@@ -95,12 +97,19 @@ export function LookerFilterBar({
   const searchParams = useSearchParams()
   const [ready, setReady] = React.useState(false)
   React.useEffect(() => setReady(true), [])
+  // El Panel tiene su propio filtro de faena: el chip «Tu faena» del TopBar no se muestra mientras esta barra está (punto 7).
+  useWorksiteFilterPresence()
 
   const isHoy = filters.tab === "hoy"
   const planning = filters.tab === "planificacion"
   const showPeriod = hasPeriod(filters.tab)
 
   const { worksites: worksiteValues, equipment: equipmentValues, frequencies: frequencyValues } = barControlValues(filters, cross)
+  // La faena que se ve queda recordada para la próxima vez que se abra el Panel sin `faena` (punto 8).
+  const worksiteKey = worksiteValues.join(",")
+  React.useEffect(() => {
+    rememberPanelFaena(worksiteKey ? worksiteKey.split(",") : [])
+  }, [worksiteKey])
 
   const worksiteOptions: MultiOption[] = options.worksites.map((site) => ({ value: site.id, label: worksiteLabel(site) }))
   const equipmentOptions: MultiOption[] = options.equipment.map((equipment) => ({
@@ -115,6 +124,8 @@ export function LookerFilterBar({
   }))
 
   function setMulti(param: "faena" | "equipo" | "frecuencia", values: string[]) {
+    // «Todas» borra la faena recordada antes de navegar: si no, el Panel la volvería a poner al abrir sin `faena`.
+    if (param === "faena" && values.length === 0) rememberPanelFaena([])
     const params = new URLSearchParams(Array.from(searchParams.entries()))
     if (values.length > 0) params.set(param, values.join(","))
     else params.delete(param)
@@ -127,6 +138,8 @@ export function LookerFilterBar({
   }
 
   const clear = () => {
+    // Borrar filtros también suelta la faena recordada: si no, el Panel la volvía a poner al abrir sin `faena`.
+    rememberPanelFaena([])
     const href = clearFiltersHref(pathname, filters.tab, filters.unit)
     // Sin el control a la vista, borrar filtros no puede llevarse el período que se eligió en otra pestaña.
     navigate(showPeriod ? href : keepPeriod(href, new URLSearchParams(Array.from(searchParams.entries()))))
@@ -149,6 +162,8 @@ export function LookerFilterBar({
         onRemoveChip={(key) => {
           const chip = chips.find((item) => item.key === key)
           if (!chip) return
+          // Quitar una faena deja recordadas sólo las que quedan (la cookie se lee antes de que corra el efecto).
+          if (chip.param === "faena") rememberPanelFaena(worksiteValues.filter((id) => id !== chip.value))
           navigate(removeChipHref(pathname, new URLSearchParams(Array.from(searchParams.entries())), chip))
         }}
         onClearAll={clear}
@@ -230,7 +245,7 @@ export function LookerRegion({ children }: { children: React.ReactNode }) {
 export function ClearFiltersAction({ href }: { href: string }) {
   return (
     <Button asChild variant="secondary" size="sm">
-      <Link href={href} scroll={false}>Borrar filtros</Link>
+      <Link href={href} scroll={false} onClick={() => rememberPanelFaena([])}>Borrar filtros</Link>
     </Button>
   )
 }

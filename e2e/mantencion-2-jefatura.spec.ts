@@ -511,7 +511,8 @@ test("PDF: páginas, folio, firma de jefatura pendiente y el mismo archivo en la
 test("Excel de un solo registro desde su detalle", async ({ page }) => {
   await login(page, JEFE)
   await page.goto(`/mantencion/registros/${rec.D.id}`)
-  const { workbook, filename } = await download(page, "Exportar Excel")
+  // Desde el detalle el Excel está en «Más acciones» (la cabecera deja a la vista la acción principal).
+  const { workbook, filename } = await download(page, "Exportar Excel", { trigger: "Más acciones", item: "Exportar Excel" })
   expect(filename).toContain(rec.D.folio)
   expect(workbook.getWorksheet("Registros")!.rowCount).toBe(2)
 })

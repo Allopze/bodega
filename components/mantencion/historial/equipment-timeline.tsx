@@ -96,9 +96,9 @@ function TimelineItem({ row }: { row: MaintenanceHistoryRow }) {
         className="block rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <ActionTypeBadge type={row.actionType} size="sm" />
+          <ActionTypeBadge type={row.actionType} />
           <time dateTime={row.date} className="text-xs text-[var(--color-text-muted)]">{date}</time>
-          <Badge variant="outline" size="sm">{HISTORY_SOURCE_LABELS[row.source]}</Badge>
+          <Badge variant="outline">{HISTORY_SOURCE_LABELS[row.source]}</Badge>
         </div>
         <p className={hasDescription ? "mt-1 line-clamp-2 text-sm text-[var(--color-text)]" : "mt-1 text-sm text-[var(--color-text-muted)]"}>
           {line}

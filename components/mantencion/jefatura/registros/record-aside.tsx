@@ -43,7 +43,7 @@ export function RecordAside({ detail, photos }: { detail: RecordDetail; photos: 
         </SectionCard>
       )}
 
-      <SectionCard title="Historial del equipo">
+      <SectionCard title="Historial de mantenciones del equipo">
         {detail.history.length === 0 ? (
           <p className="text-sm text-[var(--color-text-muted)]">Este es el único registro del equipo.</p>
         ) : (

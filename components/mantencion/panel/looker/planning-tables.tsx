@@ -10,7 +10,7 @@ import { historyHref, parseHistoryParams } from "@/lib/mantencion/history-view"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { equipmentAction } from "@/lib/services/mantencion/looker/filter-hrefs"
 import {
-  PLANNING_STATE_NAME, estimateLine, planningStateOf, remainingText, remainingTone, timingDetail, timingText, timingTone, usageText, type PlanningTone,
+  PLANNING_STATE_NAME, estimateLine, isOnTime, planningStateOf, remainingText, remainingTone, timingDetail, timingText, timingTone, usageText, type PlanningTone,
 } from "@/lib/services/mantencion/looker/planning-rules"
 import type { PlanningRow } from "@/lib/services/mantencion/looker/types"
 import { cn, formatDate, formatQty } from "@/lib/utils"
@@ -69,7 +69,7 @@ function Equipment({ row, selectedId, historyBase }: { row: PlanningRow; selecte
  * dice el estado del equipo (UI-PAN-4). Nunca un «Sin pauta» genérico.
  */
 function noCalcText(row: PlanningRow): string {
-  return EQUIPMENT_STATE_LABEL[row.state as keyof typeof EQUIPMENT_STATE_LABEL] ?? "Sin cálculo"
+  return EQUIPMENT_STATE_LABEL[row.state as keyof typeof EQUIPMENT_STATE_LABEL] ?? "Sin próxima calculada"
 }
 
 /**
@@ -90,16 +90,19 @@ function Figure({ children }: { children: ReactNode }) {
 }
 
 /**
- * «¿A tiempo?»: el veredicto arriba y, debajo y tenue, cuándo tocaba y cuándo se hizo. Antes eran tres columnas
+ * «¿La última fue a tiempo?»: el veredicto arriba y, debajo y tenue, cuándo tocaba y cuándo se hizo.
+ * El veredicto dice que habla de la ÚLTIMA mantención: «Última: 2.208 km tarde», para no leerlo junto a «Estado»
+ * (que habla de la próxima) como si fueran lo mismo. Antes eran tres columnas
  * («Tocaba a los», «Se hizo a los», «¿A tiempo?») que a 1440 px empujaban «Faltan», «Fecha estimada» y «Estado» fuera
  * de la vista. El orden de la columna sigue siendo por la diferencia (`delta`).
  */
 function Timing({ row, unit }: { row: PlanningRow; unit: MantUnit }) {
   const text = row.delta == null ? (row.milestoneToConfirm ? "Por confirmar" : "Sin dato") : timingText(row, unit)
-  // «A tiempo» es una palabra (sans); «350 km tarde» lleva una cifra con unidad (mono).
+  // «Última: a tiempo» / «Última: 350 km tarde»: la cifra con unidad va en mono; la frase, en sans.
+  const shown = row.delta == null ? text : `Última: ${isOnTime(row) ? "a tiempo" : text}`
   const verdict = row.delta == null
     ? <span className={TONE.muted}>{text}</span>
-    : <ToneText tone={timingTone(row)}><span className={/\d/.test(text) ? "font-mono tabular-nums" : undefined}>{text}</span></ToneText>
+    : <ToneText tone={timingTone(row)}><span className={/\d/.test(shown) ? "font-mono tabular-nums" : undefined}>{shown}</span></ToneText>
   // Con el hito por confirmar el veredicto ya lo dice: debajo sólo cuándo se hizo.
   const programmed = row.milestoneToConfirm || row.programmed == null ? null : <Figure>{numberText(row.programmed, unit)}</Figure>
   const real = row.real == null ? null : <Figure>{numberText(row.real, unit)}</Figure>
@@ -185,7 +188,7 @@ export function PlanningTable({
     { key: "plate", label: "Equipo", sortable: true, width: "w-40", sortValue: (row: PlanningRow) => row.code || row.plate },
     { key: "state", label: "Estado", sortable: true, width: WRAP_HEAD, sortValue: (row: PlanningRow) => row.remaining ?? Number.POSITIVE_INFINITY },
     { key: "lastDate", label: "Última mantención", sortable: true, width: WRAP_HEAD, sortValue: (row: PlanningRow) => row.lastDate ?? "" },
-    { key: "timing", label: "¿A tiempo?", sortable: true, width: WRAP_HEAD, sortValue: (row: PlanningRow) => row.delta ?? Number.POSITIVE_INFINITY },
+    { key: "timing", label: "¿La última fue a tiempo?", sortable: true, width: WRAP_HEAD, sortValue: (row: PlanningRow) => row.delta ?? Number.POSITIVE_INFINITY },
     { key: "current", label: `Lectura actual (${symbol})`, numeric: true, sortable: true, width: WRAP_HEAD_NUM, sortValue: (row: PlanningRow) => row.current ?? NEG },
     { key: "next", label: `Próxima a los (${symbol})`, numeric: true, sortable: true, width: WRAP_HEAD_NUM, sortValue: (row: PlanningRow) => row.next ?? NEG },
     { key: "remaining", label: `Faltan (${symbol})`, numeric: true, sortable: true, width: WRAP_HEAD_NUM, sortValue: (row: PlanningRow) => row.remaining ?? Number.POSITIVE_INFINITY },
@@ -270,7 +273,7 @@ export function PlanningTable({
               </div>
               <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
                 <div><dt className="text-[var(--color-text-muted)]">Última mantención</dt><dd className={row.lastDate ? "font-mono tabular-nums" : TONE.muted}>{row.lastDate ? formatDate(row.lastDate) : "Sin mantención"}</dd></div>
-                <div><dt className="text-[var(--color-text-muted)]">¿A tiempo?</dt><dd className={cn(row.delta != null && /\d/.test(timingText(row, unit)) && "font-mono tabular-nums", TONE[timingTone(row)])}>{row.delta == null ? (row.milestoneToConfirm ? "Por confirmar" : "—") : timingText(row, unit)}</dd></div>
+                <div><dt className="text-[var(--color-text-muted)]">¿La última fue a tiempo?</dt><dd className={cn(row.delta != null && /\d/.test(timingText(row, unit)) && "font-mono tabular-nums", TONE[timingTone(row)])}>{row.delta == null ? (row.milestoneToConfirm ? "Por confirmar" : "—") : timingText(row, unit)}</dd></div>
                 <div><dt className="text-[var(--color-text-muted)]">Tocaba / se hizo ({symbol})</dt><dd className="font-mono tabular-nums">{row.milestoneToConfirm ? "Por confirmar" : numberText(row.programmed, unit)} / {numberText(row.real, unit)}</dd></div>
                 <div><dt className="text-[var(--color-text-muted)]">Actual / próxima ({symbol})</dt><dd className="font-mono tabular-nums">{numberText(row.current, unit)} / {row.next == null ? noCalcText(row) : numberText(row.next, unit)}</dd></div>
                 <div><dt className="text-[var(--color-text-muted)]">Faltan</dt><dd className={cn("font-mono tabular-nums", TONE[remainingTone(row)])}>{remainingText(row.remaining, unit) ?? "—"}</dd></div>

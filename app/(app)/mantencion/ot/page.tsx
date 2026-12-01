@@ -17,6 +17,7 @@ import { can, requireAnyPermission } from "@/lib/auth/can"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
+import { QUEUE_ORDER_ACTIONS, loadPanelQueueCounts, type QueueOrderAction } from "@/lib/services/mantencion/panel"
 import { canAssignFromList, workOrderVisibility } from "@/lib/services/mantencion/work-orders/access"
 import {
   listAssignableMechanics, listExecutionWorksiteOptions, listWorkOrderEquipmentOptions, listWorkOrders, listWorksiteMechanics, loadWorkOrderFilterOptions, type WorkOrderTab,
@@ -29,6 +30,15 @@ export const metadata: Metadata = { title: "Órdenes de trabajo" }
 export const dynamic = "force-dynamic"
 
 const PATHNAME = "/mantencion/ot"
+
+/** Pestaña de la lista en la que actúa cada acción de la cola (`loadPanelQueueCounts`). */
+const QUEUE_TAB: Record<QueueOrderAction, WorkOrderTab> = {
+  assign: "solicitada",
+  start: "asignada",
+  work: "en_ejecucion",
+  receive: "trabajo_terminado",
+  conform: "recepcionada",
+}
 
 /**
  * Qué dice una pestaña vacía: qué significa y qué hacer, sin jerga (regla A4). Con filtros, nombra la búsqueda y sólo
@@ -78,12 +88,18 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
     // Sin pestaña en la URL: «Por asignar» o, si no hay nada, la primera etapa con trabajo. El destino es una URL
     // con `?estado=` para que la pestaña activa se vea marcada y «Por asignar» no cambie de sentido al vaciarse.
     const { counts } = await listWorkOrders(viewer, { ...filters, page: 1, pageSize: 1 })
+    // Quien no asigna abre donde le toca actuar (su cola, la misma del Panel y del menú); quien asigna, en «Por asignar».
+    let own: Partial<Record<WorkOrderTab, number>> | undefined
+    if (!canManage) {
+      const queue = await loadPanelQueueCounts(session, viewer, undefined)
+      own = Object.fromEntries(QUEUE_ORDER_ACTIONS.map((action) => [QUEUE_TAB[action], queue.orders[action]]))
+    }
     const target = new URLSearchParams()
     for (const [key, value] of Object.entries(raw)) {
       const text = Array.isArray(value) ? value[0] : value
       if (text) target.set(key, text)
     }
-    target.set("estado", defaultOtTab(counts, hiddenTabs))
+    target.set("estado", defaultOtTab(counts, hiddenTabs, own))
     redirect(`${PATHNAME}?${target.toString()}`)
   }
 

@@ -48,7 +48,10 @@ describe("buscador de la shell", () => {
   it("Mantención (UI-EQ-2): «Incorporar desde la flota» conserva el buscador de la shell; la ficha de un equipo no", () => {
     // Su tabla filtra con `useSafeShellHeader`: ocultar el buscador dejaba el filtro sin entrada.
     expect(hidesShellSearch("/mantencion/equipos/incorporar")).toBe(false)
-    expect(hidesShellSearch("/mantencion/equipos")).toBe(false)
+    // Desde el 2026-12-01 la lista de Equipos y la de Pautas buscan en la página (`?q=`): la cabecera no repite el buscador.
+    expect(hidesShellSearch("/mantencion/equipos")).toBe(true)
+    expect(hidesShellSearch("/mantencion/pautas")).toBe(true)
+    expect(hidesShellSearch("/mantencion/ayuda")).toBe(true)
     expect(hidesShellSearch("/mantencion/equipos/veh-1")).toBe(true)
   })
   it("Mantención (UI-REP-1): la ficha de un repuesto no tiene lista; el catálogo sí la conserva", () => {

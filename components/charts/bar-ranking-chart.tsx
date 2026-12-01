@@ -60,9 +60,14 @@ export interface BarRankingChartProps {
   selectedKey?: string | null
   /** Cómo navega un clic: `push` (por defecto) o `replace` sin mover el scroll, para filtros en la URL. */
   linkMode?: "push" | "replace"
+  /**
+   * Alto de cada fila, en px (30 por defecto). Con enlaces en el rótulo, 44 da el objetivo táctil mínimo en el teléfono;
+   * el área del enlace de cada fila mide lo mismo que la fila.
+   */
+  rowHeight?: number
 }
 
-const ROW_HEIGHT = 30
+const DEFAULT_ROW_HEIGHT = 30
 /** Opacidad de las barras no elegidas cuando hay una elegida (mismo criterio que `MonthlyWorkChart`). */
 const DIMMED_OPACITY = 0.25
 const MAX_LABEL = 22
@@ -81,6 +86,7 @@ export function BarRankingChart({
   color = CHART_COLORS.brand,
   selectedKey = null,
   linkMode = "push",
+  rowHeight = DEFAULT_ROW_HEIGHT,
 }: BarRankingChartProps) {
   const motion = useChartMotion()
   const router = useRouter()
@@ -139,7 +145,7 @@ export function BarRankingChart({
         className="aspect-auto w-full"
         // El mínimo cubre un ranking de una fila; con 120 px, uno de dos filas separaba sus barras más que
         // el de cuatro de al lado (crítica 2026-11-15, «Uso por faena» en km y en horas).
-        style={{ height: Math.max(72, data.length * ROW_HEIGHT + 24) }}
+        style={{ height: Math.max(72, data.length * rowHeight + 24) }}
         role={clickable ? "group" : "img"}
         aria-label={clickable ? ariaLabel : `${ariaLabel}; «Ver datos» trae las cifras exactas`}
       >
@@ -174,7 +180,7 @@ export function BarRankingChart({
                   className="cursor-pointer hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
                 >
                   <title>{row.label}</title>
-                  <rect x={Number(x ?? 0) - labelWidth} y={Number(y ?? 0) - ROW_HEIGHT / 2} width={labelWidth} height={ROW_HEIGHT} fill="transparent" />
+                  <rect x={Number(x ?? 0) - labelWidth} y={Number(y ?? 0) - rowHeight / 2} width={labelWidth} height={rowHeight} fill="transparent" />
                   {text}
                 </a>
               ) : (

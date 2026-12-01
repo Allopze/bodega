@@ -232,7 +232,7 @@ function EquipmentWorkOrdersSection({ workOrders, code, vehicleId, impact }: { w
                   </Link>
                 )}
                 description={workOrderTypeText(row)}
-                status={<MetaBadge meta={OT_STATE_META[row.status]} size="sm" />}
+                status={<MetaBadge meta={OT_STATE_META[row.status]} />}
               >
                 <ResponsiveDataListField label="Ingreso → salida" className="col-span-2">
                   <span className="font-mono tabular-nums">
@@ -272,7 +272,7 @@ function EquipmentWorkOrdersSection({ workOrders, code, vehicleId, impact }: { w
                     </Link>
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-xs">{workOrderTypeText(row)}</TableCell>
-                  <TableCell><MetaBadge meta={OT_STATE_META[row.status]} size="sm" /></TableCell>
+                  <TableCell><MetaBadge meta={OT_STATE_META[row.status]} /></TableCell>
                   <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">
                     {row.workshopEntryAt
                       ? `${formatDateTime(row.workshopEntryAt)} → ${row.workshopExitAt ? formatDateTime(row.workshopExitAt) : "sigue en taller"}`

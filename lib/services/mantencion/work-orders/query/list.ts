@@ -1,12 +1,15 @@
 import { and, asc, desc, eq, gte, inArray, lte, or, sql, type SQL } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
-import { fuelVehicles, mantWorkOrderItems, mantWorkOrders, users, worksites } from "@/db/schema"
+import { fuelVehicles, mantPartsNotes, mantWorkOrderItems, mantWorkOrders, users, worksites } from "@/db/schema"
 import { FLEET_STOPPED_STATUSES } from "@/lib/fleet-overview-filters"
 import { isActionType } from "@/lib/mantencion/action-type"
 import { OT_OPEN_STATUSES, type OtStatus } from "@/lib/mantencion/work-order-states"
 import { todayInChile } from "@/lib/utils"
 import { type MantViewer } from "../../access"
+import { loadFleet } from "../../fleet"
+import { noteVisibility, noteVisibilitySql } from "../../parts-notes/access"
+import { OPEN_NOTE_STATUSES } from "../../parts-notes/status"
 import { vehicleNowInWorksitesSql, workOrderVisibility, workOrderVisibilitySql } from "../access"
 import { partsPendingExistsSql } from "../parts-requests"
 import type { WorkOrderListRow } from "../types"
@@ -188,6 +191,29 @@ export function workOrdersWhere(viewer: MantViewer, filters: Omit<WorkOrderListF
   return and(baseWhere(viewer, filters), tabWhere(filters.tab))!
 }
 
+/**
+ * Marcas del equipo para «Por asignar» (crítica 2026-12-01, P9): la preventiva vencida (el estado de Equipos, el mismo
+ * `loadFleet`) y una nota de pedido abierta urgente o con el equipo detenido. Una consulta por página: sólo los equipos
+ * de esas filas, y las notas con el alcance de quien mira (`noteVisibility`).
+ */
+async function equipmentAlerts(viewer: MantViewer, vehicleIds: readonly string[]): Promise<{ overdue: Set<string>; urgentNote: Set<string> }> {
+  const overdue = new Set<string>()
+  const urgentNote = new Set<string>()
+  if (vehicleIds.length === 0) return { overdue, urgentNote }
+  const [fleet, notes] = await Promise.all([
+    loadFleet({ scope: "all", vehicleIds: [...vehicleIds], includeRetired: false }),
+    db.selectDistinct({ vehicleId: mantPartsNotes.vehicleId }).from(mantPartsNotes).where(and(
+      inArray(mantPartsNotes.vehicleId, [...vehicleIds]),
+      inArray(mantPartsNotes.status, [...OPEN_NOTE_STATUSES]),
+      or(eq(mantPartsNotes.urgent, true), eq(mantPartsNotes.equipmentStopped, true)),
+      noteVisibilitySql(noteVisibility(viewer)),
+    )),
+  ])
+  for (const row of fleet) if (row.status.state === "vencida") overdue.add(row.vehicleId)
+  for (const row of notes) if (row.vehicleId) urgentNote.add(row.vehicleId)
+  return { overdue, urgentNote }
+}
+
 export async function listWorkOrders(viewer: MantViewer, filters: WorkOrderListFilters): Promise<WorkOrderListResult> {
   const base = baseWhere(viewer, filters)
   const pageSize = Math.min(Math.max(1, filters.pageSize), MAX_PAGE_SIZE)
@@ -224,7 +250,16 @@ export async function listWorkOrders(viewer: MantViewer, filters: WorkOrderListF
     rows = await pageRows(Math.ceil(counts[filters.tab] / pageSize))
   }
   const spellEvents = await loadWorkshopEvents(rows.map((row) => row.id))
-  return { rows: rows.map((row) => toListRow(row, today, spellEvents.get(row.id))), total: counts[filters.tab], counts }
+  // Las marcas del equipo sólo se piden en «Por asignar», la única pestaña que las muestra.
+  const alerts = filters.tab === "solicitada" ? await equipmentAlerts(viewer, rows.map((row) => row.vehicleId)) : null
+  return {
+    rows: rows.map((row) => ({
+      ...toListRow(row, today, spellEvents.get(row.id)),
+      ...(alerts ? { equipmentOverdue: alerts.overdue.has(row.vehicleId), equipmentUrgentNote: alerts.urgentNote.has(row.vehicleId) } : {}),
+    })),
+    total: counts[filters.tab],
+    counts,
+  }
 }
 
 /**

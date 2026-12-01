@@ -5,8 +5,16 @@ import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import { isClosedStatus, type OtView, type OtViews } from "@/lib/mantencion/client/ot-model"
 import { OT_STATUS_LABELS, OT_STATUS_TONES, workOrderTypeText } from "@/lib/mantencion/work-order-states"
 import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
-import { formatDate } from "@/lib/utils"
+import { formatDate, todayInChile } from "@/lib/utils"
 import { IconChevronDown, IconChevronRight, IconChevronUp } from "./icons"
+
+/**
+ * La entrega estimada ya pasó y la OT sigue en taller: se avisa en la tarjeta del inicio y en la hoja.
+ * `today` por defecto es hoy en Chile; las fechas son `YYYY-MM-DD`, así que comparar como texto es correcto.
+ */
+export function entregaVencida(ot: OtView["ot"], today: string = todayInChile()): boolean {
+  return ot.status === "en_ejecucion" && ot.entry !== null && ot.entry.estimatedDeliveryDate < today
+}
 
 function OtCard({ view, onOpen }: { view: OtView; onOpen: (view: OtView) => void }) {
   const { ot } = view
@@ -16,7 +24,12 @@ function OtCard({ view, onOpen }: { view: OtView; onOpen: (view: OtView) => void
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="c">{eq}</div>
         <div className="d"><span className="mono nw" style={{ fontSize: 14 }}>{ot.folio}</span> · {workOrderTypeText(ot)}</div>
-        {ot.entry ? <div className="d">Entrega estimada: <span className="nw">{formatDate(ot.entry.estimatedDeliveryDate)}</span></div> : null}
+        {ot.entry ? (
+          <div className="d">
+            Entrega estimada: <span className="nw">{formatDate(ot.entry.estimatedDeliveryDate)}</span>
+            {entregaVencida(ot) ? <span className="venc"> · vencida</span> : null}
+          </div>
+        ) : null}
         {ot.outOfWorksite ? <div className="d">Equipo de otra faena · {ot.currentWorksiteName ?? ot.worksiteName}</div> : null}
         {view.returnedReason ? <div className="d" style={{ color: "var(--err)", fontWeight: 600 }}>Devuelta: {view.returnedReason}</div> : null}
         {view.rejected.length > 0 ? <div className="d" style={{ color: "var(--err)", fontWeight: 600 }}>Un cambio no se pudo enviar. Ábrela para verlo.</div> : null}

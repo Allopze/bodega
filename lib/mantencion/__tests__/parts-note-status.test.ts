@@ -10,7 +10,7 @@ describe("estados de la nota de pedido: texto y tono de los nueve (UI-NP-13, UI-
       ["enviada", "Enviada", "signal"],
       ["aceptada", "Aceptada", "signal"],
       ["en_espera", "En espera", "neutral"],
-      ["en_gestion", "Por resolver", "signal"],
+      ["en_gestion", "En gestión", "signal"],
       ["en_compra", "En compra", "info"],
       ["recibida_parcial", "Llegó una parte", "signal"],
       ["cerrada", "Cerrada", "neutral"],

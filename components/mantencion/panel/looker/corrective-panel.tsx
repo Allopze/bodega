@@ -17,10 +17,11 @@ import { CorrectiveWorkTable } from "./corrective-table"
 
 /**
  * UI-PAN-2: los registros firmados en la plataforma cuentan desde el corte; antes, los formularios importados. Se dice
- * sólo si el período toca el tiempo anterior al corte (Correctivo y Preventivo lo comparten).
+ * sólo si la pestaña muestra datos de AMBOS lados del corte (el período empieza antes del último día de formularios y
+ * termina después del corte). Un período todo de un lado no lo necesita, y el aviso no se repite en cada pestaña.
  */
-export function formsCutoverNote(period: { from: string }): string | null {
-  if (period.from > FORMS_LAST_COUNTED_DATE) return null
+export function formsCutoverNote(period: { from: string; to: string }): string | null {
+  if (period.from > FORMS_LAST_COUNTED_DATE || period.to < FORMS_CUTOVER_DATE) return null
   return `Hasta el ${formatDate(FORMS_LAST_COUNTED_DATE)} cuentan los formularios importados; desde el ${formatDate(FORMS_CUTOVER_DATE)}, los registros firmados en la plataforma. Un registro firmado antes de esa fecha se ve en Registros, no aquí.`
 }
 
@@ -157,7 +158,7 @@ export function CorrectivePanel({
                     <DenseChart
                       when={series.length > 6}
                       fallback={(
-                        <BarRankingChart
+                        <BarRankingChart rowHeight={44}
                           ariaLabel="Horas trabajadas por equipo"
                           items={series.map((row) => ({ key: row.vehicleId, label: row.label, value: row.hours, detail: plural(row.records, "registro", "registros"), href: actionHref(equipmentAction(row.vehicleId, row.vehicleId === selected.equipmentId)) }))}
                           unit=" h"
@@ -198,7 +199,7 @@ export function CorrectivePanel({
                     {clearAction}
                   </div>
                 ) : (
-                  <BarRankingChart
+                  <BarRankingChart rowHeight={44}
                     ariaLabel="Horas trabajadas por conductor"
                     items={drivers.slice(0, 10).map((driver) => ({
                       key: driver.key,

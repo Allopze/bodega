@@ -88,7 +88,19 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     // `.ask` sólo cuando es un error: la pregunta del salto ya está a la vista mientras se teclea (role="status") y no debe
     // ganarle al error de otro campo.
-    requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>('.err, .ask[role="alert"]')?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" }))
+    requestAnimationFrame(() => {
+      const first = bodyRef.current?.querySelector<HTMLElement>('.err, .ask[role="alert"]')
+      if (!first) return
+      const behavior: ScrollBehavior = reduce ? "auto" : "smooth"
+      // Un error de campo (`.err`) va dentro de su campo: se desplaza al campo y el foco cae en su control (el marcado, o el
+      // primero). La pregunta de salto (`.ask`) sólo se muestra, sin mover el foco que ya tiene.
+      if (!first.classList.contains("err")) { first.scrollIntoView({ block: "center", behavior }); return }
+      const field = first.parentElement
+      const control = field?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? field?.querySelector<HTMLElement>("input:not([type='hidden']), textarea, select, button")
+      const target: HTMLElement = field ?? first
+      target.scrollIntoView({ block: "center", behavior })
+      control?.focus({ preventScroll: true })
+    })
   }, [draft.errors])
 
   /** «Descartar registro»: borra el borrador y sus fotos. Sólo se llega aquí por una elección explícita. */

@@ -33,7 +33,7 @@ const BUTTONS = ["Registrar ingreso", "Registrar trabajo", "Registrar salida", "
 
 const MENU = [
   "Reasignar", "Desasignar", "Marcar ítems", "Editar orden", "Corregir tipo de acción", "Cambiar entrega estimada", "Corregir ingreso",
-  "Registrar otra correctiva", "Registrar otra preventiva", "Solicitar compra", "Rechazar", "Reabrir", "Anular",
+  "Registrar otra correctiva", "Registrar otra preventiva", "Solicitud de compra", "Rechazar", "Reabrir", "Anular",
 ]
 
 function visibleButtons() {

@@ -66,13 +66,13 @@ function PreventiveOrigin({ preventive, declaredBy }: { preventive: { origin?: "
  * La lectura de ingreso a taller más reciente que anotó una OT del equipo, en la unidad con que se mide. Es un dato
  * aparte: no cambia la última lectura ni lo que cuenta como lectura para las pautas (UI-NAV-4, B).
  */
-function entryReadingOf(data: EquipmentDetailData): { value: number; date: string } | null {
+function entryReadingOf(data: EquipmentDetailData): { value: number; date: string; folio: string } | null {
   const latest = (data.life.workOrders?.rows ?? [])
     .filter((row) => row.workshopEntryAt && (data.unit === "km" ? row.entryOdometer != null : row.entryHourmeter != null))
     .sort((a, b) => (b.workshopEntryAt ?? "").localeCompare(a.workshopEntryAt ?? ""))[0]
   if (!latest?.workshopEntryAt) return null
   const value = data.unit === "km" ? latest.entryOdometer : latest.entryHourmeter
-  return value == null ? null : { value, date: todayInChile(latest.workshopEntryAt) }
+  return value == null ? null : { value, date: todayInChile(latest.workshopEntryAt), folio: latest.folio }
 }
 
 /** Estado de mantención del equipo: lectura, próxima mantención y última preventiva. */
@@ -119,7 +119,7 @@ export function EquipmentStatusCard({ data, canEditPlan = false }: { data: Equip
           <DetailItem
             layout="stacked"
             mono
-            label="Lectura de ingreso a taller"
+            label={`Lectura al entrar a taller (${entryReading.folio})`}
             value={<ValueOnDate value={<NoBreak>{formatReading(entryReading.value, unit)}</NoBreak>} date={entryReading.date} />}
           />
         ) : null}

@@ -108,21 +108,21 @@ describe("OtActions: sólo se dibuja lo que allowedTransitions permite", () => {
   })
 })
 
-describe("OtActions: «Solicitar compra»", () => {
+describe("OtActions: «Solicitud de compra»", () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
 
   const HREF = "/solicitudes/nueva?tipo=repuestos&ot=ot-1"
 
-  it("«Solicitar compra» sólo aparece en el menú con partsRequestHref", () => {
+  it("«Solicitud de compra» sólo aparece en el menú con partsRequestHref", () => {
     render(<OtActions {...props({ allowedTransitions: ["finish"] })} />)
-    expect(openMenu()).not.toContain("Solicitar compra")
+    expect(openMenu()).not.toContain("Solicitud de compra")
     cleanup()
     render(<OtActions {...props({ allowedTransitions: ["finish"], partsRequestHref: HREF })} />)
     // Va en «Más acciones», y no como botón suelto en la cabecera.
-    expect(openMenu()).toEqual(["Solicitar compra"])
-    expect(screen.getByRole("menuitem", { name: "Solicitar compra" }).getAttribute("href")).toBe(HREF)
-    expect(screen.queryByRole("button", { name: "Solicitar compra" })).toBeNull()
+    expect(openMenu()).toEqual(["Solicitud de compra"])
+    expect(screen.getByRole("menuitem", { name: "Solicitud de compra" }).getAttribute("href")).toBe(HREF)
+    expect(screen.queryByRole("button", { name: "Solicitud de compra" })).toBeNull()
   })
 })
 

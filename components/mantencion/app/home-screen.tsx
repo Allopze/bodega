@@ -156,11 +156,12 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
         ) : null}
         {/* Los que esperan que entren de nuevo no «se envían solos»: lo dice el aviso de sesión de arriba (APP-20). */}
         <SignalLine online={online} pending={stats.pending - stats.needsLogin} sending={sending} old={old} retrying={retrying} />
-        {persistent === false ? <p className="hint" style={{ margin: "4px 0 0" }}>Instala la app para que tus registros no se borren.</p> : null}
+        {persistent === false ? <InstallPrompt variant="inline" /> : null}
       </header>
 
-      <div className="body">
-        <InstallPrompt />
+      <main className="body" aria-label="Trabajo de hoy">
+        {/* Sin almacenamiento persistente, la invitación ya va en la cabecera con su botón. */}
+        {persistent === false ? null : <InstallPrompt />}
         {clockWarning ? <Banner><strong>Revisa la hora del teléfono</strong><div>{clockWarning}</div></Banner> : null}
         {stats.needsLogin > 0 ? (
           <Banner action={<button type="button" className="lnk" onClick={onNeedLogin}>Entrar de nuevo</button>}>
@@ -221,7 +222,7 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
             </button>
           </div>
         ) : null}
-      </div>
+      </main>
 
       {/* Con OT abiertas, «Nuevo registro» queda fijo al pie: se empieza un registro sin desplazarse (crítica 2026-12-01, R1). Va
           al final del documento, como el pie del registro, para que el orden de lectura y de Tab siga al de la pantalla. */}

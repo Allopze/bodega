@@ -16,8 +16,8 @@ export function RecordStatusBadges({
   review: MantReview
   showPending?: boolean
 }) {
-  if (status === "anulado") return <Badge variant="danger" size="sm">Anulado</Badge>
-  if (review === "observado") return <Badge variant="signal" size="sm">{REVIEW_LABEL.observado}</Badge>
-  if (review === "revisado") return <Badge variant="success" size="sm">{REVIEW_LABEL.revisado}</Badge>
-  return showPending ? <Badge variant="neutral" size="sm">{REVIEW_LABEL.pendiente}</Badge> : null
+  if (status === "anulado") return <Badge variant="danger">Anulado</Badge>
+  if (review === "observado") return <Badge variant="signal">{REVIEW_LABEL.observado}</Badge>
+  if (review === "revisado") return <Badge variant="success">{REVIEW_LABEL.revisado}</Badge>
+  return showPending ? <Badge variant="neutral">{REVIEW_LABEL.pendiente}</Badge> : null
 }

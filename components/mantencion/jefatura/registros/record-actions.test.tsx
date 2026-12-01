@@ -5,12 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 const exportRecordAction = vi.fn()
 const downloaded = vi.fn()
 const observeRecordAction = vi.hoisted(() => vi.fn())
+const markReviewedAction = vi.hoisted(() => vi.fn())
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }))
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }))
 vi.mock("@/app/(app)/mantencion/registros/[id]/actions", () => ({
   exportRecordAction: (...args: unknown[]) => exportRecordAction(...args),
-  markRecordReviewedAction: vi.fn(),
+  markRecordReviewedAction: (...args: unknown[]) => markReviewedAction(...args),
   observeRecordAction,
   voidRecordAction: vi.fn(),
 }))
@@ -18,7 +19,7 @@ vi.mock("@/lib/toast", () => ({ toast: toastMock }))
 // La descarga real crea un <a> con data URI; aquí sólo importa que se pida con el nombre correcto.
 HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) { downloaded(this.download) }
 
-const { RecordActions } = await import("./record-actions")
+const { RecordActions, isReviewShortcut } = await import("./record-actions")
 
 const BASE = {
   recordId: "rec-1", folio: "MP-BIO-0001", status: "vigente" as const, review: "pendiente" as const,
@@ -28,24 +29,27 @@ const BASE = {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 
 describe("RecordActions: exportar", () => {
-  it("el Excel es el «Exportar Excel» de la plataforma y el PDF es una acción aparte", async () => {
+  it("el Excel y el PDF van en «Más acciones»: la cabecera no corta la miga (2026-12-01)", async () => {
     exportRecordAction.mockResolvedValue({ ok: true, data: { base64: "AAAA", filename: "registro-MP-BIO-0001.xlsx" } })
     render(<RecordActions {...BASE} />)
     // Ya no hay un menú «Exportar ▾» que esconda las dos descargas.
     expect(screen.queryByRole("button", { name: "Exportar" })).toBeNull()
+    // El Excel no se ve en la cabecera: está en el menú «Más acciones».
+    expect(screen.queryByRole("button", { name: "Exportar Excel" })).toBeNull()
 
-    // El PDF es un botón con estado de carga (UI-IMP-1), no un enlace plano.
+    // El PDF tampoco va en la cabecera, ni como enlace plano ni como botón.
     expect(screen.queryByRole("link", { name: "Descargar PDF" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Descargar PDF" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Descargar PDF" })).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Exportar Excel" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Más acciones" }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Exportar Excel" }))
     await waitFor(() => expect(downloaded).toHaveBeenCalledWith("registro-MP-BIO-0001.xlsx"))
     expect(exportRecordAction).toHaveBeenCalledWith({ recordId: "rec-1" })
   })
 
   it("sin permiso de exportar no se dibuja ninguna de las dos descargas", () => {
     render(<RecordActions {...BASE} canExport={false} />)
-    expect(screen.queryByRole("button", { name: "Exportar Excel" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Más acciones" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Descargar PDF" })).toBeNull()
   })
 
@@ -55,7 +59,8 @@ describe("RecordActions: exportar", () => {
     }))
     vi.stubGlobal("fetch", fetchMock)
     render(<RecordActions {...BASE} />)
-    fireEvent.click(screen.getByRole("button", { name: "Descargar PDF" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Más acciones" }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Descargar PDF" }))
     await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("El registro no tiene PDF disponible."))
     expect(fetchMock).toHaveBeenCalledWith("/api/mantencion/registros/rec-1/pdf")
     expect(downloaded).not.toHaveBeenCalled()
@@ -109,5 +114,63 @@ describe("RecordActions: lo propio", () => {
     unmount()
     render(<RecordActions {...BASE} status="anulado" ownReviewNote="Lo registraste tú: lo revisa otra persona." />)
     expect(screen.queryByText(/lo revisa otra persona/)).toBeNull()
+  })
+})
+
+describe("RecordActions: atajo R en «Marcar revisado y siguiente»", () => {
+  const inQueue = { ...BASE, canReview: true, queue: { nextHref: "/mantencion/registros/rec-2", listHref: "/mantencion/registros" } }
+
+  it("el botón declara la tecla en aria-keyshortcuts y en el title", () => {
+    render(<RecordActions {...inQueue} />)
+    const button = screen.getByRole("button", { name: "Marcar revisado y siguiente" })
+    expect(button.getAttribute("aria-keyshortcuts")).toBe("R")
+    expect(button.getAttribute("title")).toBe("Marcar revisado y siguiente (tecla R)")
+  })
+
+  it("fuera de una lista no hay atajo: ni tecla ni declaración", () => {
+    render(<RecordActions {...BASE} canReview />)
+    const button = screen.getByRole("button", { name: "Marcar revisado" })
+    expect(button.getAttribute("aria-keyshortcuts")).toBeNull()
+    fireEvent.keyDown(document, { key: "r" })
+    expect(markReviewedAction).not.toHaveBeenCalled()
+  })
+
+  it("con el foco fuera de un campo, la R marca el registro", async () => {
+    markReviewedAction.mockResolvedValue({ ok: true, message: "Registro marcado como revisado." })
+    render(<RecordActions {...inQueue} />)
+    fireEvent.keyDown(document.body, { key: "r" })
+    await waitFor(() => expect(markReviewedAction).toHaveBeenCalledWith({ recordId: "rec-1" }))
+  })
+
+  it("dentro de un campo de texto no dispara: escribir una observación no marca el registro", () => {
+    render(<RecordActions {...inQueue} />)
+    const field = document.createElement("input")
+    document.body.append(field)
+    try {
+      field.focus()
+      fireEvent.keyDown(field, { key: "r" })
+      expect(markReviewedAction).not.toHaveBeenCalled()
+    } finally {
+      field.remove()
+    }
+  })
+
+  it("con un diálogo abierto no dispara", () => {
+    render(<RecordActions {...inQueue} canObserve />)
+    fireEvent.click(screen.getByRole("button", { name: "Observar" }))
+    fireEvent.keyDown(document.body, { key: "r" })
+    expect(markReviewedAction).not.toHaveBeenCalled()
+  })
+
+  it("las combinaciones con Ctrl, Alt o Meta no cuentan, ni la tecla repetida", () => {
+    const base = { key: "r", ctrlKey: false, altKey: false, metaKey: false, target: document.body }
+    expect(isReviewShortcut(base, false)).toBe(true)
+    expect(isReviewShortcut({ ...base, key: "R" }, false)).toBe(true)
+    expect(isReviewShortcut({ ...base, ctrlKey: true }, false)).toBe(false)
+    expect(isReviewShortcut({ ...base, altKey: true }, false)).toBe(false)
+    expect(isReviewShortcut({ ...base, metaKey: true }, false)).toBe(false)
+    expect(isReviewShortcut({ ...base, repeat: true }, false)).toBe(false)
+    expect(isReviewShortcut({ ...base, key: "s" }, false)).toBe(false)
+    expect(isReviewShortcut(base, true)).toBe(false)
   })
 })

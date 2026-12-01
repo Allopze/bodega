@@ -40,7 +40,7 @@ export const noteHasUnorderedPurchaseSql = sql`exists (
 
 /**
  * Qué agrupa cada pestaña de la bandeja (fase 2, 2026-11-27): el recorrido de la compra, cada nota en UNA sola.
- *  - «Por resolver» (valor de URL `por_revisar`): queda alguna línea por resolver (los estados de antes de comprar).
+ *  - «Pendientes» (valor de URL `por_revisar`): queda alguna línea por resolver (los estados de antes de comprar).
  *  - «En compra»: ninguna línea pendiente y alguna compra viva aún sin orden de compra activa.
  *  - «En recepción»: recibida parcial, o todas sus compras vivas ya tienen OC activa y falta que lleguen.
  *  - «Cerradas»: cerrada, rechazada o anulada.

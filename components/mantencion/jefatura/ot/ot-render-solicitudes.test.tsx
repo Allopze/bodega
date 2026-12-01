@@ -94,25 +94,25 @@ describe("«Solicitudes de compra» de la OT", () => {
     render(<OtPartsRequestsSection detail={otDetail()} canOpenRequests partsRequestHref={PEDIR_REPUESTOS} />)
     expect(screen.getByText("Sin compras ni consumos.")).toBeTruthy()
     expect(screen.queryByText("Sin solicitudes de compra")).toBeNull()
-    const cta = screen.getAllByRole("link", { name: "Solicitar compra" })
+    const cta = screen.getAllByRole("link", { name: "Solicitud de compra" })
     expect(cta).toHaveLength(1)
     expect(cta[0]!.getAttribute("href")).toBe(PEDIR_REPUESTOS)
     expect(screen.queryByRole("region", { name: "Solicitudes de compra" })).toBeNull()
   })
 
-  it("«Pedir repuestos» (la nota de pedido) va primero y «Solicitar compra» queda como secundaria (UI-NP-11)", () => {
+  it("«Nota de repuestos» (la nota de pedido) va primero y «Solicitud de compra» queda como secundaria (UI-NP-11)", () => {
     render(<OtPartsRequestsSection detail={otDetail()} canOpenRequests partsRequestHref={PEDIR_REPUESTOS} partsNoteHref="/mantencion/notas-pedido/nueva?ot=ot-1" />)
-    const note = screen.getByRole("link", { name: "Pedir repuestos" })
+    const note = screen.getByRole("link", { name: "Nota de repuestos" })
     expect(note.getAttribute("href")).toBe("/mantencion/notas-pedido/nueva?ot=ot-1")
-    const request = screen.getByRole("link", { name: "Solicitar compra" })
+    const request = screen.getByRole("link", { name: "Solicitud de compra" })
     // El orden del DOM es el de lectura: la nota antes que la compra directa.
     expect(note.compareDocumentPosition(request) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByText(/Pide repuestos con una nota: jefatura los reserva de la bodega o los compra\./)).toBeTruthy()
   })
 
-  it("sin permiso para crear notas, «Pedir repuestos» no aparece", () => {
+  it("sin permiso para crear notas, «Nota de repuestos» no aparece", () => {
     render(<OtPartsRequestsSection detail={otDetail()} canOpenRequests partsRequestHref={null} partsNoteHref={null} />)
-    expect(screen.queryByRole("link", { name: "Pedir repuestos" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Nota de repuestos" })).toBeNull()
   })
 
   it("no tiene observaciones: la sección no se dibuja (UI-OT-18)", () => {
@@ -125,9 +125,9 @@ describe("«Solicitudes de compra» de la OT", () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it("con solicitudes, «Solicitar compra» queda en la cabecera de la sección, una sola vez", () => {
+  it("con solicitudes, «Solicitud de compra» queda en la cabecera de la sección, una sola vez", () => {
     render(<OtPartsRequestsSection detail={otDetail({ partsRequests: [partsLine()] })} canOpenRequests partsRequestHref={PEDIR_REPUESTOS} />)
-    const cta = screen.getAllByRole("link", { name: "Solicitar compra" })
+    const cta = screen.getAllByRole("link", { name: "Solicitud de compra" })
     expect(cta).toHaveLength(1)
     expect(cta[0]!.getAttribute("href")).toBe(PEDIR_REPUESTOS)
   })
@@ -135,7 +135,7 @@ describe("«Solicitudes de compra» de la OT", () => {
   it("sin permiso para pedir (o con la OT cerrada) no ofrece pedir y lo dice en una línea", () => {
     render(<OtPartsRequestsSection detail={otDetail()} canOpenRequests={false} partsRequestHref={null} />)
     expect(screen.getByText("Sin compras ni consumos.")).toBeTruthy()
-    expect(screen.queryByRole("link", { name: "Solicitar compra" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "Solicitud de compra" })).toBeNull()
   })
 
   it("el SKU y el N° de parte no se parten a mitad de token (tarjetas móviles y tabla): sólo se corta entre campos (UX-9)", () => {

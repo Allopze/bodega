@@ -222,6 +222,8 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     // Sigue siendo obligatorio responder: sin respuesta, el aviso de siempre.
     click("Continuar a fotos")
     expect(await screen.findByText("Marca qué aceite se cambió, o «No se cambió aceite».")).toBeTruthy()
+    // El primer error se lleva el foco dentro del paso (no queda en el pie ni en el encabezado).
+    await waitFor(() => expect(document.activeElement?.closest("#flow-body")).not.toBeNull())
 
     fireEvent.click(yes)
     const oils = screen.getByRole("group", { name: "Aceites cambiados" })

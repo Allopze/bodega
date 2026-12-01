@@ -1,10 +1,12 @@
 import type { Metadata } from "next"
+import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import type { Session } from "next-auth"
 import { Callout } from "@/components/ui/callout"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { LookerExcelButton } from "@/components/mantencion/panel/looker/looker-export-button"
+import { PanelExportRowPhone } from "@/components/mantencion/jefatura/panel/panel-export"
 import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
 import { PanelTabs, PANEL_TABS } from "@/components/mantencion/panel/looker/panel-tabs"
 import { PlanningDateFilter } from "@/components/mantencion/panel/looker/planning-date-filter"
@@ -12,8 +14,10 @@ import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/u
 import { can, requireAnyPermission } from "@/lib/auth/can"
 import { earlyMonthAwareRange } from "@/lib/indicators/period"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
+import { loadPanelWorksites } from "@/lib/services/mantencion/panel"
 import { filterChips } from "@/lib/services/mantencion/looker/filter-chips"
 import { legacyTabRedirect, multiValue, parseLookerTab, pickFilterParams } from "@/lib/services/mantencion/looker/filters"
+import { PANEL_FAENA_COOKIE, parsePanelFaenaCookie, withRememberedFaenaHref } from "@/lib/services/mantencion/looker/panel-faena-memory"
 import { hasExplicitUnit, pickPlanningUnit, withUnitHref } from "@/lib/services/mantencion/looker/planning-unit"
 import { loadLookerContext, loadPlanningUnitCounts } from "@/lib/services/mantencion/looker/resolve"
 import { logger } from "@/lib/logger"
@@ -59,11 +63,21 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
   const params = await searchParams
   const legacy = legacyTabRedirect(PANEL, params)
   if (legacy) redirect(legacy)
+  const viewer = viewerFromSession(session)
+  // Sin `faena` en la URL, el Panel abre con la última que la persona eligió (punto 8). La cookie sólo cuenta si la
+  // faena está en el alcance de quien mira: si no, se ignora y se abre con todas, como antes. Una sola redirección.
+  if (params.faena === undefined) {
+    const remembered = parsePanelFaenaCookie((await cookies()).get(PANEL_FAENA_COOKIE)?.value)
+    if (remembered.length > 0) {
+      const allowed = new Set((await loadPanelWorksites(viewer)).map((site) => site.id))
+      const valid = remembered.filter((id) => allowed.has(id))
+      if (valid.length > 0) redirect(withRememberedFaenaHref(PANEL, params, valid))
+    }
+  }
   const tab = parseLookerTab(params)
 
   if (tab === "hoy") return renderHoyTab(session, params)
 
-  const viewer = viewerFromSession(session)
   const today = todayInChile()
 
   // Planificación: los equipos y las vencidas de cada unidad, para decidir con cuál abre y para rotular los segmentos.
@@ -94,7 +108,8 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
         ]} />}
         // Acción de página: el libro de la pestaña con los filtros de la URL, sólo con `mant:export` (el mismo criterio que
         // el Excel de «Hoy»). La acción de servidor vuelve a exigirlo y arma el libro con el alcance de quien exporta.
-        actions={can(session, "mant:export") ? <LookerExcelButton tab={tab} params={pickFilterParams(params)} /> : undefined}
+        // En el teléfono, el mismo botón va al final de la página (abajo): en la cabecera iba antes de las pestañas.
+        actions={can(session, "mant:export") ? <div className="hidden sm:flex"><LookerExcelButton tab={tab} params={pickFilterParams(params)} /></div> : undefined}
       />
 
       <PanelTabs active={tab} params={params} />
@@ -129,6 +144,11 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
             {tab === "correctivo" && <CorrectivoTab context={context} viewer={viewer} rawParams={params} />}
             {tab === "preventivo" && <PreventivoTab context={context} viewer={viewer} rawParams={params} />}
           </LookerRegion>
+          {can(session, "mant:export") && (
+            <PanelExportRowPhone>
+              <LookerExcelButton tab={tab} params={pickFilterParams(params)} />
+            </PanelExportRowPhone>
+          )}
         </div>
       </LookerNavigationProvider>
     </PageContainer>

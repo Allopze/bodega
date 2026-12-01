@@ -14,7 +14,8 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
   it("cada cifra lleva a su subconjunto con la faena elegida", () => {
     render(<PanelToday {...base} unassignedOrders={2} inWorkshop={3} pendingReview={5} overdue={3} dueIn7Days={4} worksiteId="ws-1" />)
     const today = screen.getByRole("region", { name: "Pendientes de hoy" })
-    expect(within(today).getAllByRole("link")).toHaveLength(4)
+    // Cuatro cifras y, con vencidas y una por vencer esta semana, el enlace de la semana: cinco enlaces.
+    expect(within(today).getAllByRole("link")).toHaveLength(5)
     expect(hrefOf(/Órdenes por asignar/)).toBe("/mantencion/ot?estado=solicitada&faena=ws-1")
     expect(hrefOf(/Equipos en taller/)).toBe("/mantencion/equipos?taller=1&faena=ws-1")
     expect(hrefOf(/Registros por revisar/)).toBe("/mantencion/registros?revision=pendiente&faena=ws-1")
@@ -77,9 +78,12 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
       render(<PanelToday {...base} inWorkshop={3} overdue={7} dueIn7Days={9} worksiteId="ws-2" />)
       const link = screen.getByRole("link", { name: /Mantenciones vencidas/ })
       expect(link.textContent).toContain("7")
-      expect(link.textContent).toContain("y 2 vencen esta semana")
       expect(link.textContent).not.toContain("9")
       expect(link.getAttribute("href")).toBe("/mantencion/equipos?estado=vencida&faena=ws-2")
+      // «y 2 vencen esta semana» es su propio enlace, a `vence=7` (no anidado dentro de la cifra).
+      const week = screen.getByRole("link", { name: "y 2 vencen esta semana" })
+      expect(week.getAttribute("href")).toBe("/mantencion/equipos?vence=7&faena=ws-2")
+      expect(link.contains(week)).toBe(false)
       expect(screen.queryByText(/Vencen en 7 días/)).toBeNull()
       expect(screen.queryByRole("link", { name: /Notas de pedido/ })).toBeNull()
     })
@@ -91,7 +95,7 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
 
     it("una sola que vence va en singular", () => {
       render(<PanelToday {...base} inWorkshop={3} overdue={2} dueIn7Days={3} />)
-      expect(screen.getByRole("link", { name: /Mantenciones vencidas/ }).textContent).toContain("y 1 vence esta semana")
+      expect(screen.getByRole("link", { name: "y 1 vence esta semana" })).toBeTruthy()
     })
 
     it("sin vencidas pero con alguna por vencer, la cifra dice «Ninguna» y el enlace abre `vence=7`, que lista justo esas", () => {

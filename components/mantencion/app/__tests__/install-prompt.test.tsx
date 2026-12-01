@@ -21,7 +21,7 @@ describe("InstallPrompt", () => {
   beforeEach(() => { window.localStorage.clear() })
   afterEach(() => { setUserAgent(DESKTOP) })
 
-  it("en Chrome, cuando el navegador la ofrece, muestra «Instalar app» y abre el diálogo nativo", async () => {
+  it("en Chrome, cuando el navegador la ofrece, muestra «Instalar» y abre el diálogo nativo", async () => {
     setUserAgent(DESKTOP)
     await renderPrompt()
     expect(screen.queryByRole("region", { name: /Instala la app/ })).not.toBeInTheDocument()
@@ -32,15 +32,17 @@ describe("InstallPrompt", () => {
         prompt, userChoice: Promise.resolve({ outcome: "accepted" }),
       }))
     })
-    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Instalar app" })) })
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Instalar" })) })
     expect(prompt).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole("region", { name: /Instala la app/ })).not.toBeInTheDocument()
   })
 
-  it("en iPhone muestra los pasos de Safari y «Ahora no» la calla", async () => {
+  it("en iPhone ofrece «Cómo instalarla» con los pasos de Safari y «Ahora no» la calla", async () => {
     setUserAgent(IPHONE)
     await renderPrompt()
-    expect(await screen.findByRole("region", { name: "Instala la app en tu iPhone" })).toBeInTheDocument()
+    expect(await screen.findByRole("region", { name: "Instala la app en este teléfono" })).toBeInTheDocument()
+    expect(screen.queryByText("Agregar a inicio")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Cómo instalarla" }))
     expect(screen.getByText("Agregar a inicio")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Ahora no" }))
     expect(screen.queryByRole("region", { name: /Instala la app/ })).not.toBeInTheDocument()

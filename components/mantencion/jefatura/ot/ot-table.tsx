@@ -12,8 +12,8 @@ import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { OT_STATE_META, workOrderKindText } from "./ot-labels"
 import { OtAssignRowButton, OtRowSelect, OtSelectAll } from "./ot-assign"
 
-/** Lo vencido va en tono de señal, nunca rojo (el rojo es de lo anulado). */
-const OVERDUE = "font-semibold text-[var(--color-signal-ink)]"
+/** Lo vencido va en el tono de peligro de la insignia «Vencida» de Equipos (crítica 2026-12-01, P35), con su palabra. */
+const OVERDUE = "font-semibold text-[var(--color-danger-ink)]"
 const QUIET = "text-[var(--color-text-muted)]"
 
 /** Entrega estimada: la fecha y, si ya pasó y la OT sigue en taller, «vencida» en texto (no sólo color). */
@@ -41,12 +41,26 @@ function WaitingPartsNote() {
 }
 
 /**
- * Marca de la OT cuyo equipo se trasladó: la OT sigue al equipo, así que la faena de la fila (imputación)
+ * Marca de la OT cuyo equipo se trasladó: la OT sigue al equipo, así que la faena de la fila (la que paga la orden)
  * ya no es donde está. En texto, sin color de alarma: no es un problema, es un dato.
  */
 function EquipmentElsewhereNote({ row }: { row: Pick<WorkOrderListRow, "worksiteId" | "equipmentWorksiteId" | "equipmentWorksiteName"> }) {
   if (row.equipmentWorksiteId === row.worksiteId) return null
   return <span className="block text-xs text-[var(--color-text-muted)]">Equipo ahora en {row.equipmentWorksiteName}</span>
+}
+
+/**
+ * Lo que pide atención del equipo antes de asignar (crítica 2026-12-01, P9), en texto: la preventiva vencida y la nota de
+ * pedido urgente o con el equipo detenido. Sólo en «Por asignar» (lo decide la lista).
+ */
+function EquipmentAlertMarks({ row }: { row: Pick<WorkOrderListRow, "equipmentOverdue" | "equipmentUrgentNote"> }) {
+  if (!row.equipmentOverdue && !row.equipmentUrgentNote) return null
+  return (
+    <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+      {row.equipmentOverdue && <span className="font-semibold text-[var(--color-danger-ink)]">Preventiva vencida</span>}
+      {row.equipmentUrgentNote && <span className="font-semibold text-[var(--color-signal-ink)]">Nota de repuestos urgente</span>}
+    </span>
+  )
 }
 
 /**
@@ -60,6 +74,7 @@ function EquipmentCell({ row, showStopped = false }: { row: WorkOrderListRow; sh
       <span className="text-xs text-[var(--color-text-muted)]">{row.worksiteName}</span>
       <EquipmentElsewhereNote row={row} />
       {showStopped && row.equipmentStopped && <span className="mt-0.5"><NotePriorityFlag kind="detenido" /></span>}
+      {showStopped && <EquipmentAlertMarks row={row} />}
     </div>
   )
 }
@@ -67,7 +82,7 @@ function EquipmentCell({ row, showStopped = false }: { row: WorkOrderListRow; sh
 function StatusCell({ row }: { row: WorkOrderListRow }) {
   return (
     <div className="flex flex-col items-start gap-1">
-      <MetaBadge meta={OT_STATE_META[row.status]} size="sm" />
+      <MetaBadge meta={OT_STATE_META[row.status]} />
       {row.rejectionCount > 0 && row.status !== "cerrada" && row.status !== "anulada" && (
         <span className="text-xs font-medium text-[var(--color-signal-ink)]">
           {row.rejectionCount === 1 ? "Devuelta 1 vez" : `Devuelta ${row.rejectionCount} veces`}
@@ -150,9 +165,10 @@ export function OtTable({ rows, tab, assignable }: { rows: WorkOrderListRow[]; t
                   <span className="block text-xs text-[var(--color-text-muted)]">{row.worksiteName}</span>
                   <EquipmentElsewhereNote row={row} />
                   {columns.requestColumns && row.equipmentStopped && <span className="mt-0.5 block"><NotePriorityFlag kind="detenido" /></span>}
+                  {columns.requestColumns && <EquipmentAlertMarks row={row} />}
                 </>
               )}
-              status={<MetaBadge meta={OT_STATE_META[row.status]} size="sm" />}
+              status={<MetaBadge meta={OT_STATE_META[row.status]} />}
               actions={canAssign && assignable?.has(row.id) ? <OtAssignRowButton id={row.id} folio={row.folio} card /> : undefined}
             >
               {/* Sólo los datos que la OT ya tiene: una «Por asignar» mostraba tres campos con «—»

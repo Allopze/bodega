@@ -65,7 +65,7 @@ test("las cuatro pestañas cargan sus bloques, la pregunta que responden y la ba
   await expect(nav.getByRole("link", { name: "Planificación", exact: true })).toHaveAttribute("aria-current", "page")
   await expect(page.getByText("¿Qué equipo necesita mantención y cuándo?")).toBeVisible()
   await expect(page.locator("[data-planning-summary]")).toBeVisible()
-  await expect(page.getByText("Faltantes para la próxima mantención", { exact: true })).toBeVisible()
+  await expect(page.getByText("Avance hacia la próxima mantención", { exact: true })).toBeVisible()
   await expect(page.getByText("¿Se hizo a tiempo la última mantención?", { exact: true })).toBeVisible()
   // El título de la sección (h2) queda sólo para lectores de pantalla: está en el árbol, pero lo que se ve es el título de cada gráfico.
   await expect(page.getByRole("heading", { name: "¿Cuánto le falta a cada equipo?", exact: true })).toBeAttached()
@@ -121,7 +121,7 @@ test("Planificación: la tira de cifras filtra por estado, el segundo clic lo qu
   await page.goto(urlA("planificacion", { unidad: "km" }))
   await ready(page)
   const summary = page.locator("[data-planning-summary]")
-  const unknown = summary.getByRole("link", { name: /^Sin cálculo/ })
+  const unknown = summary.getByRole("link", { name: /^Sin próxima calculada/ })
   // El camión A1 no tiene pauta ni lectura: es el único de la faena A por kilómetros.
   await expect(summary.getByRole("link", { name: /^Equipos controlados/ })).toContainText("1")
   await expect(unknown).toContainText("1")
@@ -131,7 +131,7 @@ test("Planificación: la tira de cifras filtra por estado, el segundo clic lo qu
   await expect.poll(() => param(page, "estado")).toBe("sin_dato")
   await expect(unknown).toHaveAttribute("aria-current", "true")
   await expect(unknown).toContainText("filtrando")
-  await expect(chip(page, "Estado", "Sin cálculo")).toBeVisible()
+  await expect(chip(page, "Estado", "Sin próxima calculada")).toBeVisible()
   await expect(row(planningTable(page), QA.a1.plate)).toBeVisible()
 
   await unknown.click()

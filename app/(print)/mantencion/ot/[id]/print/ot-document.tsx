@@ -63,7 +63,7 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
           {detail.requestedByName !== detail.requesterName && <Item label="Creada por" value={detail.requestedByName} />}
           <Item label="Tipo de acción" value={actionTypeText(detail.effectiveActionType)} />
           <Item label="Especialidades" value={specialtiesText(detail.specialties)} />
-          <Item label="Faena de imputación" value={detail.worksiteName} />
+          <Item label="Faena que paga la orden" value={detail.worksiteName} />
           {detail.executionWorksiteName && <Item label="Faena de ejecución" value={detail.executionWorksiteName} />}
           <Item label="Horas hombre" value={laborHoursText(detail.laborHours)} mono />
           <Item label="Días en taller" value={daysInWorkshopDetailText(detail)} mono />

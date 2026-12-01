@@ -63,7 +63,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     fireEvent.click(screen.getByRole("menuitem", { name: "Editar orden" }))
     const sheet = within(await screen.findByRole("dialog"))
     expect(sheet.getByText("Editar la orden OT-BIO-0001")).toBeTruthy()
-    expect(sheet.getByText(/el folio se imputa a ella\./)).toBeTruthy()
+    expect(sheet.getByText(/a ella se carga el costo de la orden\./)).toBeTruthy()
     expect(sheet.queryByText(/costos/)).toBeNull()
     expect((sheet.getByRole("textbox", { name: /Solicitante/ }) as HTMLInputElement).value).toBe("Ana Pérez")
     expect((sheet.getByRole("textbox", { name: /^Reparación/ }) as HTMLTextAreaElement).value).toBe("Pierde aceite por el cárter")

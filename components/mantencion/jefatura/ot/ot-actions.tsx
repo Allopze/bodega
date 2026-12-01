@@ -4,7 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { CaretDown, CheckCircle, NotePencil, Package, Truck, UserPlus } from "@phosphor-icons/react"
-import { unassignWorkOrderAction, voidWorkOrderAction } from "@/app/(app)/mantencion/ot/[id]/actions"
+import { assignWorkOrderAction, unassignWorkOrderAction, voidWorkOrderAction } from "@/app/(app)/mantencion/ot/[id]/actions"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -109,6 +109,9 @@ export interface OtActionsProps {
 // La regla vive en `lib/` para que la app del mecánico ofrezca lo mismo que esta ficha.
 export { recordOptions }
 
+/** Cuánto dura el aviso con «Deshacer» tras desasignar: lo justo para alcanzarlo sin volver a abrir la OT. */
+const UNDO_TOAST_DURATION = 8000
+
 /** Qué más pasa al anular una OT que nació de un hallazgo de inspección (OT-1). */
 export const INSPECTION_CAPA_VOID_NOTICE = "Nació de un hallazgo de inspección: si su acción correctiva (CAPA) sigue en curso, se cancela con este motivo y el hallazgo queda abierto para que Prevención lo derive de nuevo."
 
@@ -137,7 +140,8 @@ export function OtActions(props: OtActionsProps) {
   const router = useRouter()
   const [dialog, setDialog] = React.useState<DialogName>(null)
   // Desasignar no tiene diálogo: su error va en un toast (UI-OT-21), no también en la barra.
-  const unassignOp = useOperation({ feedback: "toast" })
+  const unassignOp = useOperation()
+  const undoOp = useOperation()
   const voidOp = useOperation()
   const moreRef = React.useRef<HTMLButtonElement>(null)
   const allowed = new Set(props.allowedTransitions)
@@ -162,11 +166,40 @@ export function OtActions(props: OtActionsProps) {
     || showCorrectEntry || moreRecordOptions.length > 0 || !!props.partsRequestHref || canReject || allowed.has("reopen")
   const hasMenu = hasRoutineItems || allowed.has("void")
 
+  /**
+   * «Desasignar» con deshacer (crítica 2026-12-01, P13): el aviso ofrece volver a asignar a la misma persona, con la versión
+   * que dejó la desasignación. Sin diálogo nuevo: la acción de asignar existente y su misma validación.
+   */
   function unassign() {
+    const previous = props.assignedToUserId
     unassignOp.run(
       () => unassignWorkOrderAction(base),
-      () => router.refresh(),
-      (result) => { if (/otra sesi[oó]n/i.test(result.message ?? "")) router.refresh() },
+      (result) => {
+        router.refresh()
+        const version = typeof result.data?.version === "number" ? result.data.version : null
+        toast.success(`${props.folio} vuelve a «Por asignar»`, {
+          duration: UNDO_TOAST_DURATION,
+          action: previous && version !== null ? { label: "Deshacer", onClick: () => undoUnassign(previous, version) } : undefined,
+        })
+      },
+      (result) => {
+        if (/otra sesi[oó]n/i.test(result.message ?? "")) router.refresh()
+        toast.error(result.message ?? "No se pudo desasignar la orden.")
+      },
+    )
+  }
+
+  function undoUnassign(assignedToUserId: string, expectedVersion: number) {
+    undoOp.run(
+      () => assignWorkOrderAction({ workOrderId: props.workOrderId, expectedVersion, assignedToUserId }),
+      () => {
+        router.refresh()
+        toast.success(`${props.folio} asignada de nuevo`)
+      },
+      (result) => {
+        router.refresh()
+        toast.error(result.message ?? "No se pudo volver a asignar la orden.")
+      },
     )
   }
 
@@ -255,7 +288,7 @@ export function OtActions(props: OtActionsProps) {
             {props.partsRequestHref && (
               <DropdownMenuItem asChild>
                 <Link href={props.partsRequestHref} className="flex items-center gap-2">
-                  <Package className="h-4 w-4 shrink-0" aria-hidden /> Solicitar compra
+                  <Package className="h-4 w-4 shrink-0" aria-hidden /> Solicitud de compra
                 </Link>
               </DropdownMenuItem>
             )}

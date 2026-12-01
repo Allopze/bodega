@@ -42,12 +42,19 @@ export function mttrStat(stats: WorkOrderPeriodStats, href: string): SummaryStat
 // ── Sección 1: Órdenes de trabajo ──────────────────────────────────────────
 
 /**
- * Las OT abiertas, por etapa, van en un solo tono: el de lo pendiente, porque toda OT abierta
- * espera a alguien. Antes cada etapa tenía su color y «Por conformidad» salía en el verde de lo
- * terminado, y «En taller» en un ocre casi igual al naranja de «Por asignar» (crítica 2026-11-15,
- * paso 5). Las barras ya dicen su etapa con palabras.
+ * Color de cada etapa de las OT abiertas. El naranja (`signal`) es sólo para lo PENDIENTE de asignar: «Por asignar» es
+ * la única que espera una decisión de jefatura. Las demás etapas están en curso, no son alerta, así que van en el tono
+ * categórico del sistema (`CHART_COLORS`, DESIGN.md «Gráficos»), sin el naranja y sin hex. La etapa dice su nombre en
+ * la barra, así que el color no es lo único que la identifica (crítica 2026-12-01, cuarta tanda, punto 5).
  */
-const OPEN_OT_COLOR = CHART_COLORS.signal
+const OPEN_OT_STAGE_COLOR: Partial<Record<OtStatus, string>> = {
+  solicitada: CHART_COLORS.signal,
+  asignada: CHART_COLORS.blue,
+  en_ejecucion: CHART_COLORS.violet,
+  trabajo_terminado: CHART_COLORS.teal,
+  recepcionada: CHART_COLORS.slate,
+}
+const OPEN_OT_COLOR_DEFAULT = CHART_COLORS.slate
 
 export function WorkOrdersSection({
   series,
@@ -122,7 +129,7 @@ export function WorkOrdersSection({
       key: item.status,
       label: OT_STATUS_LABELS[item.status],
       value: item.count,
-      color: OPEN_OT_COLOR,
+      color: OPEN_OT_STAGE_COLOR[item.status] ?? OPEN_OT_COLOR_DEFAULT,
       href: otHref({ estado: item.status }),
     }))
   const top = [...segments].sort((a, b) => b.value - a.value)[0]
@@ -200,7 +207,8 @@ export function WorkOrdersSection({
                   </>
                 }
               >
-                <BarRankingChartLazy items={segments} ariaLabel="OT abiertas hoy por estado" unit=" OT" order="input" limit={8} />
+                {/* Filas de 44 px: el rótulo de cada etapa es un enlace y en el teléfono debe tocarse con el dedo. */}
+                <BarRankingChartLazy items={segments} ariaLabel="OT abiertas hoy por estado" unit=" OT" order="input" limit={8} rowHeight={44} />
                 <ChartDataTable
                   caption="OT abiertas hoy, por estado"
                   headers={["Estado", "OT"]}

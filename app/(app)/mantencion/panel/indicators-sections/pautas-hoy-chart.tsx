@@ -52,7 +52,7 @@ export function PautasHoyChart({
     >
       {/* El gráfico omite los estados en 0 (una fila sin barra ni cifra se lee como un error), como las demás composiciones
           de la plataforma; «Ver datos» conserva todos los estados, con su 0. */}
-      <BarRankingChartLazy items={segments.filter((segment) => segment.value > 0)} ariaLabel="Equipos por estado de pauta hoy" unit=" equipos" order="input" limit={8} />
+      <BarRankingChartLazy rowHeight={44} items={segments.filter((segment) => segment.value > 0)} ariaLabel="Equipos por estado de pauta hoy" unit=" equipos" order="input" limit={8} />
       <ChartDataTable
         caption="Estado de las pautas hoy"
         headers={["Estado", "Equipos"]}

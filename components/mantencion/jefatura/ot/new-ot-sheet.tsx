@@ -213,7 +213,7 @@ function NewOtForm({
           </Field>
 
           {chosen && (
-            <Field label="Faena de imputación" htmlFor="ot-faena-imputacion" helper="Es la faena del equipo y no se cambia aquí: el folio se imputa a ella.">
+            <Field label="Faena que paga la orden" htmlFor="ot-faena-imputacion" helper="Es la faena del equipo y no se cambia aquí: a ella se carga el costo de la orden.">
               <Input id="ot-faena-imputacion" value={chosen.worksiteName} readOnly />
             </Field>
           )}

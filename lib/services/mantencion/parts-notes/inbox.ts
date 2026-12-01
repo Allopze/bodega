@@ -10,6 +10,9 @@ import { noteVisibility } from "./access"
 import { statusSinceSql } from "./history"
 import { noteAgeDaysSql, noteAgeFilterSql, noteFilterConditions, statusCondition, TAB_CONDITIONS } from "./list-filters"
 
+/** Los tres resultados de la pestaña «Cerradas» (la única que mezcla estados finales distintos). */
+export type ClosedNoteStatus = Extract<PartsNoteStatus, "cerrada" | "rechazada" | "anulada">
+
 /**
  * Bandeja de notas de pedido (NP): las filas de la pestaña activa y todo lo que la acompaña (conteos por pestaña, tramos de
  * antigüedad para el gráfico y urgentes abiertas). El alcance lo pone SIEMPRE el servidor (`access.ts`): un filtro de la URL
@@ -18,6 +21,7 @@ import { noteAgeDaysSql, noteAgeFilterSql, noteFilterConditions, statusCondition
  */
 
 const emptyCounts = (): Record<PartsNoteTab, number> => ({ por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 0 })
+const emptyClosedCounts = (): Record<ClosedNoteStatus, number> => ({ cerrada: 0, rechazada: 0, anulada: 0 })
 const MAX_PAGE_SIZE = 200
 const iso = (value: string) => new Date(value).toISOString()
 
@@ -36,6 +40,11 @@ export interface PartsNotesList {
   urgentOpen: number
   /** Lo mismo repartido por pestaña (la de cerradas siempre 0): a cuál llevar el enlace «N urgentes». */
   urgentByTab: Record<PartsNoteTab, number>
+  /**
+   * Notas cerradas, rechazadas y anuladas con el resto de los filtros (sin el estado exacto): las cifras del filtro por resultado de
+   * «Cerradas». Sólo se cuentan en esa pestaña; en las demás van en cero.
+   */
+  closedCounts: Record<ClosedNoteStatus, number>
 }
 
 /** Líneas totales de la NP, para la columna «n de m». */
@@ -131,6 +140,25 @@ async function countByAge(where: SQL | undefined, today: string): Promise<NoteAg
   } as NoteAgeCounts
 }
 
+/** Cuántas notas hay de cada resultado de «Cerradas» (una sola lectura). */
+async function countClosedByStatus(where: SQL | undefined): Promise<Record<ClosedNoteStatus, number>> {
+  const [counted] = await db
+    .select({
+      cerrada: countWhere(statusCondition("cerrada")),
+      rechazada: countWhere(statusCondition("rechazada")),
+      anulada: countWhere(statusCondition("anulada")),
+    })
+    .from(mantPartsNotes)
+    .leftJoin(mantWorkOrders, eq(mantWorkOrders.id, mantPartsNotes.workOrderId))
+    .leftJoin(fuelVehicles, eq(fuelVehicles.id, mantPartsNotes.vehicleId))
+    .where(where)
+  return {
+    cerrada: Number(counted?.cerrada ?? 0),
+    rechazada: Number(counted?.rechazada ?? 0),
+    anulada: Number(counted?.anulada ?? 0),
+  }
+}
+
 async function countUrgentOpen(where: SQL | undefined): Promise<Record<PartsNoteTab, number>> {
   const [counted] = await db
     .select({
@@ -150,7 +178,7 @@ async function countUrgentOpen(where: SQL | undefined): Promise<Record<PartsNote
 
 export async function listPartsNotes(viewer: MantViewer, filters: PartsNoteListFilters): Promise<PartsNotesList> {
   if (noteVisibility(viewer).kind === "none") {
-    return { rows: [], total: 0, counts: emptyCounts(), ageCounts: { ...EMPTY_NOTE_AGE_COUNTS }, urgentOpen: 0, urgentByTab: emptyCounts() }
+    return { rows: [], total: 0, counts: emptyCounts(), ageCounts: { ...EMPTY_NOTE_AGE_COUNTS }, urgentOpen: 0, urgentByTab: emptyCounts(), closedCounts: emptyClosedCounts() }
   }
   const today = todayInChile(filters.now)
   const pageSize = Math.min(Math.max(Math.trunc(filters.pageSize ?? 25) || 25, 1), MAX_PAGE_SIZE)
@@ -159,11 +187,12 @@ export async function listPartsNotes(viewer: MantViewer, filters: PartsNoteListF
   const exact = filters.status ? statusCondition(filters.status) : undefined
   const where = and(...base, TAB_CONDITIONS[filters.tab], exact)
 
-  const [counts, ageCounts, urgentByTab] = await Promise.all([
+  const [counts, ageCounts, urgentByTab, closedCounts] = await Promise.all([
     // El estado exacto NO entra en los conteos: las pestañas dicen cuánto hay con el resto de los filtros.
     countByTab(and(...base)),
     countByAge(and(...noteFilterConditions(viewer, { ...filters, age: undefined }, { today }), TAB_CONDITIONS[filters.tab], exact), today),
     countUrgentOpen(and(...noteFilterConditions(viewer, { worksiteId: filters.worksiteId }, { today }))),
+    filters.tab === "cerradas" ? countClosedByStatus(and(...base, TAB_CONDITIONS.cerradas)) : Promise.resolve(emptyClosedCounts()),
   ])
   // Con un estado exacto el total de la lista ya no es el de la pestaña: la paginación tiene que contar lo que se ve.
   let total = counts[filters.tab]
@@ -213,7 +242,7 @@ export async function listPartsNotes(viewer: MantViewer, filters: PartsNoteListF
     .offset((page - 1) * pageSize)
 
   const noteIds = rows.map((row) => row.id)
-  // Las líneas pendientes sólo se piden donde se deciden (la pestaña «Por resolver», `por_revisar`): en las otras pestañas no queda ninguna por resolver.
+  // Las líneas pendientes sólo se piden donde se deciden (la pestaña «Pendientes», `por_revisar`): en las otras pestañas no queda ninguna por resolver.
   const [charges, pending] = await Promise.all([
     loadChargeLabels(noteIds),
     filters.tab === "por_revisar" ? loadPendingLines(noteIds) : Promise.resolve(new Map<string, PartsNotePendingLine[]>()),
@@ -237,5 +266,6 @@ export async function listPartsNotes(viewer: MantViewer, filters: PartsNoteListF
     ageCounts,
     urgentOpen: urgentByTab.por_revisar + urgentByTab.en_compra + urgentByTab.en_recepcion,
     urgentByTab,
+    closedCounts,
   }
 }

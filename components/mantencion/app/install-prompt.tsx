@@ -7,12 +7,23 @@ import {
 } from "@/lib/mantencion/client/install"
 import { IconInstall, IconShare } from "./icons"
 
+const IOS_STEPS = [
+  { key: "share", content: <>Toca <strong>Compartir</strong> <IconShare /> en la barra de Safari.</> },
+  { key: "add", content: <>Elige <strong>Agregar a inicio</strong>.</> },
+  { key: "confirm", content: <>Toca <strong>Agregar</strong>.</> },
+]
+const ANDROID_STEPS = [
+  { key: "menu", content: <>Abre el menú <strong aria-label="de tres puntos">⋮</strong> del navegador.</> },
+  { key: "install", content: <>Toca <strong>Instalar app</strong> o <strong>Agregar a la pantalla principal</strong>.</> },
+]
+
 /**
  * Invitación a instalar la app, arriba del login y del inicio, mientras la app
  * se abra en el navegador y no desde la pantalla de inicio. Se calla tres días
  * con «Ahora no». La lógica de cuándo mostrarla vive en `lib/mantencion/client/install.ts`.
+ * `variant="inline"` la deja en una línea de cabecera (con su botón al lado).
  */
-export function InstallPrompt() {
+export function InstallPrompt({ variant = "banner" }: { variant?: "banner" | "inline" }) {
   const snapshot = useSyncExternalStore(subscribeInstall, installSnapshot, () => "server")
   // Plataforma y si ya corre instalada: `navigator` y `matchMedia` no existen en el servidor y
   // leerlos en el render (o en un efecto que luego pinta de nuevo) haría que el HTML del
@@ -24,6 +35,7 @@ export function InstallPrompt() {
   // 0 mientras no se monta, porque el HTML del servidor no sabe nada del teléfono.
   const [openedAt, setOpenedAt] = useState(0)
   const [snoozedAt, setSnoozedAt] = useState<number | null>(null)
+  const [stepsOpen, setStepsOpen] = useState(false)
   useEffect(() => {
     setSnoozedAt(readSnooze())
     setOpenedAt(Date.now())
@@ -48,44 +60,49 @@ export function InstallPrompt() {
     setSnoozedAt(now)
   }
   const laterButton = <button type="button" className="lnk" onClick={later}>Ahora no</button>
+  const text = "Instala la app en este teléfono: así funciona sin señal y no se pierden los borradores."
+  const steps = mode === "ios" ? IOS_STEPS : ANDROID_STEPS
 
+  // Sin el navegador no hay botón que apretar: los pasos se abren con un enlace, no quedan a la vista de entrada.
+  const actions = mode === "prompt" ? (
+    <>
+      <button type="button" className="btns pri" style={{ minHeight: 52 }} onClick={() => { void promptInstall() }}>
+        <IconInstall />Instalar
+      </button>
+      {laterButton}
+    </>
+  ) : (
+    <>
+      <button type="button" className="lnk" aria-expanded={stepsOpen} aria-controls="install-steps" onClick={() => setStepsOpen((open) => !open)}>
+        Cómo instalarla
+      </button>
+      {laterButton}
+    </>
+  )
+
+  const body = (
+    <>
+      <div>{text}</div>
+      {mode !== "prompt" && stepsOpen ? (
+        <ol id="install-steps" className="banner-steps">
+          {steps.map((step) => <li key={step.key}>{step.content}</li>)}
+        </ol>
+      ) : null}
+      <div className="banner-actions">{actions}</div>
+    </>
+  )
+
+  // En la cabecera del inicio (sin la barra de registros que se borran, va el texto con su botón al lado).
+  if (variant === "inline") {
+    return (
+      <section className="install-inline" aria-label="Instala la app en este teléfono">
+        {body}
+      </section>
+    )
+  }
   return (
-    <section className="banner okb" aria-labelledby="install-title" style={{ flexDirection: "column", gap: 0, textAlign: "left" }}>
-      <strong id="install-title" style={{ fontSize: 16 }}>
-        {mode === "ios" ? "Instala la app en tu iPhone" : "Instala la app en tu teléfono"}
-      </strong>
-      <div>Queda en tu pantalla de inicio, se abre sin el navegador y funciona sin señal.</div>
-
-      {mode === "prompt" ? (
-        <div className="banner-actions">
-          <button type="button" className="btns pri" onClick={() => { void promptInstall() }}>
-            <IconInstall />Instalar app
-          </button>
-          {laterButton}
-        </div>
-      ) : null}
-
-      {mode === "ios" ? (
-        <>
-          <ol className="banner-steps">
-            <li>Toca <strong>Compartir</strong> <IconShare /> en la barra de Safari.</li>
-            <li>Elige <strong>Agregar a inicio</strong>.</li>
-            <li>Toca <strong>Agregar</strong>.</li>
-          </ol>
-          <div className="hint" style={{ fontSize: 14 }}>Si no ves «Compartir», abre este enlace en Safari.</div>
-          <div className="banner-actions">{laterButton}</div>
-        </>
-      ) : null}
-
-      {mode === "android-manual" ? (
-        <>
-          <ol className="banner-steps">
-            <li>Abre el menú <strong aria-label="de tres puntos">⋮</strong> del navegador.</li>
-            <li>Toca <strong>Instalar app</strong> o <strong>Agregar a la pantalla principal</strong>.</li>
-          </ol>
-          <div className="banner-actions">{laterButton}</div>
-        </>
-      ) : null}
+    <section className="banner okb" aria-label="Instala la app en este teléfono" style={{ flexDirection: "column", gap: 0, textAlign: "left" }}>
+      {body}
     </section>
   )
 }

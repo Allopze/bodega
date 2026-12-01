@@ -15,7 +15,7 @@ import { EQUIPMENT_STATE_LABEL, plural } from "@/lib/mantencion/format"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import {
-  NO_SCHEDULE, dueWithinLabel, filterFleet, hasEquipmentListFilters, offersWorkOrderAction, parseEquipmentListFilters, sortFleetByState,
+  NO_SCHEDULE, dueWithinLabel, filterFleet, hasEquipmentListFilters, matchesEquipmentSearch, offersWorkOrderAction, parseEquipmentListFilters, sortFleetByState,
   toEquipmentListRow, type EquipmentListRow, type RawSearchParams,
 } from "@/lib/services/mantencion/equipment-list"
 import { loadOpenWorkOrdersByVehicle } from "@/lib/services/mantencion/equipment"
@@ -56,7 +56,9 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
     }),
     filters.dueWithinDays !== undefined ? loadDueVehicleIds(viewer, todayInChile(), filters.dueWithinDays) : Promise.resolve(undefined),
   ])
+  // La búsqueda (`?q=`) es del servidor: el campo va junto a los filtros y el término viaja en la URL.
   const rows = sortFleetByState(filterFleet(fleet, filters, { dueVehicleIds })).map(toEquipmentListRow)
+    .filter((row) => !filters.q || matchesEquipmentSearch(row, filters.q))
   const withoutSchedule = fleet.filter((row) => !row.retired && row.scheduleId === null).length
 
   type Choice = { value: string; label: string }
@@ -76,6 +78,7 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
   if (filters.gpsEstimate) filterLabels.estimacionGps = filters.gpsEstimate === "vencida" ? "Vencida (estimación GPS)" : "Próxima (estimación GPS)"
   if (filters.inWorkshop) filterLabels.situacion = "En taller"
   if (filters.dueWithinDays !== undefined) filterLabels.preventiva = dueWithinLabel(filters.dueWithinDays)
+  if (filters.q) filterLabels["búsqueda"] = filters.q
 
   const canManage = can(session, "mant:equipment:manage")
   // Vehículos de la flota sin ficha de mantención: se incorporan sin volver a escribirlos. Los que tienen un bloqueo

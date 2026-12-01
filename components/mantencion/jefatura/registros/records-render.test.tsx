@@ -308,16 +308,38 @@ describe("detalle de un registro", () => {
     }
     const { unmount } = render(<CorrectiveSections
       detail={detail({ kind: "C", schedule: null, groups: [], corrective })}
-      workOrder={{ id: "ot-1", folio: "OT-BIO-0001", canOpen: true }}
+      workOrder={{ id: "ot-1", folio: "OT-BIO-0001", canOpen: true, workshopEntryAt: null, workshopExitAt: null }}
     />)
     expect(screen.getByRole("link", { name: "OT-BIO-0001" }).getAttribute("href")).toBe("/mantencion/ot/ot-1")
     unmount()
     render(<CorrectiveSections
       detail={detail({ kind: "C", schedule: null, groups: [], corrective })}
-      workOrder={{ id: "ot-1", folio: "OT-BIO-0001", canOpen: false }}
+      workOrder={{ id: "ot-1", folio: "OT-BIO-0001", canOpen: false, workshopEntryAt: null, workshopExitAt: null }}
     />)
     expect(screen.queryByRole("link", { name: "OT-BIO-0001" })).toBeNull()
     expect(screen.getByText("OT-BIO-0001")).toBeTruthy()
+  })
+
+  it("correctiva sin taller propio: la entrada de la OT enlazada se lee en Taller, y lo que se hizo va antes que el aceite", () => {
+    const corrective = {
+      workTypes: ["Mecánico"], oils: [], description: "Cambio de manguera", hours: 1, inWorkshop: false, workshopEntryDate: null,
+      workOrder: "OT-BIO-0005", workshopReason: null, jobs: [], drivers: [], workshop: null, updates: [],
+    }
+    const { container } = render(<CorrectiveSections
+      detail={detail({ kind: "C", schedule: null, groups: [], corrective })}
+      workOrder={{ id: "ot-5", folio: "OT-BIO-0005", canOpen: true, workshopEntryAt: "2026-11-15T15:00:00Z", workshopExitAt: "2026-11-18T20:00:00Z" }}
+    />)
+    // La OT lleva el taller: el registro no lo copia, así que la ficha no debe decir «No pasó por taller».
+    expect(screen.getByText("Por la OT-BIO-0005, el 15-11-2026")).toBeTruthy()
+    // Y de la OT salen también la salida y los días en taller (2026-12-01).
+    expect(screen.getByText("Salida de taller").nextElementSibling?.textContent).toBe("18-11-2026")
+    expect(screen.getByText("Días en taller").nextElementSibling?.textContent).toBe("3 días")
+    expect(screen.queryByText("No pasó por taller")).toBeNull()
+    // Primero la descripción (lo que se hizo) y después el aceite.
+    const description = screen.getByText("Cambio de manguera")
+    const oil = screen.getByText("No se cambió aceite")
+    expect(description.compareDocumentPosition(oil) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(container.textContent!.indexOf("Cambio de manguera")).toBeLessThan(container.textContent!.indexOf("No se cambió aceite"))
   })
 
   it("correctiva: trabajo, aceite, repuestos, taller con su novedad y conductores", () => {

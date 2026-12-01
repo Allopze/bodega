@@ -17,7 +17,7 @@ describe("«Mis notas»: estado en lenguaje simple y motivo a la vista", () => {
   it("cada estado del servidor se dice con palabras y tono", () => {
     const states = ["enviada", "aceptada", "en_espera", "en_gestion", "en_compra", "recibida_parcial", "cerrada", "rechazada", "anulada"] as const
     const labels = states.map((status, index) => mine([ownNote({ id: `n-${index}`, status, createdAt: `2026-10-28T10:0${index}:00.000Z` })])[0]!)
-    expect(labels.map((note) => note.label)).toEqual(["Enviada", "Aceptada", "En espera", "Por resolver", "En compra", "Llegó una parte", "Cerrada", "Rechazada", "Anulada"])
+    expect(labels.map((note) => note.label)).toEqual(["Enviada", "Aceptada", "En espera", "En gestión", "En compra", "Llegó una parte", "Cerrada", "Rechazada", "Anulada"])
     // El tono es el de la web (una sola fuente): lo pendiente en naranja, lo cerrado en gris, lo rechazado en rojo.
     expect(labels.map((note) => note.tone)).toEqual(["signal", "signal", "neutral", "signal", "info", "signal", "neutral", "danger", "neutral"])
     expect(labels.find((note) => note.state === "cerrada")?.tone).toBe("neutral")

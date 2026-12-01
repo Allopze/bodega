@@ -63,7 +63,7 @@ describe("pestaña Planificación · sin período (PAN4-6)", () => {
     await renderTab()
     // El detalle por equipo dice en una línea de dónde sale la fecha estimada (crítica P2, 2026-12-01).
     expect(screen.getByText("La fecha estimada sale del uso diario de los últimos 30 días.")).toBeTruthy()
-    expect(screen.getByText(/La línea es cuando toca; la marca, el 85 % del intervalo/)).toBeTruthy()
+    expect(screen.getByText(/La barra es lo recorrido del intervalo/)).toBeTruthy()
   })
 
   it("una última mantención lejana se muestra sin la nota de «fuera de rango» al pasar el cursor", async () => {
@@ -82,11 +82,11 @@ describe("pestaña Planificación · secciones", () => {
     await renderTab()
     expect(screen.getByRole("heading", { level: 2, name: "¿Cuánto le falta a cada equipo?" })).toBeTruthy()
     expect(screen.getByRole("heading", { level: 2, name: "Detalle por equipo" })).toBeTruthy()
-    expect(screen.getByRole("heading", { level: 3, name: "Faltantes para la próxima mantención" })).toBeTruthy()
+    expect(screen.getByRole("heading", { level: 3, name: "Avance hacia la próxima mantención" })).toBeTruthy()
     expect(screen.getByRole("heading", { level: 3, name: "¿Se hizo a tiempo la última mantención?" })).toBeTruthy()
     expect(document.querySelectorAll("[data-dashboard-panel]")).toHaveLength(2)
     // La leyenda del gráfico de faltantes es una línea y el título de la sección, sólo para lectores de pantalla.
-    expect(screen.getByText("La línea es cuando toca; la marca, el 85 % del intervalo. Lo vencido sigue a la derecha.")).toBeTruthy()
+    expect(screen.getByText("La barra es lo recorrido del intervalo: cuanto más larga, menos falta. La línea marca cuando toca, la marca el 85 % y lo vencido sigue a la derecha.")).toBeTruthy()
     expect(screen.getByRole("heading", { level: 2, name: "¿Cuánto le falta a cada equipo?" }).className).toContain("sr-only")
     expect(screen.queryByText(/Clic en un equipo lo filtra/)).toBeNull()
   })
@@ -118,7 +118,7 @@ describe("pestaña Planificación · faltantes y «¿a tiempo?»", () => {
       planningRow({ vehicleId: "v-4", plate: "DDDD44", code: "KA-4", remaining: null, next: null, base: null }),
     ]))
     await renderTab()
-    const group = within(screen.getByRole("group", { name: "Faltantes para la próxima mantención por equipo" }))
+    const group = within(screen.getByRole("group", { name: "Avance hacia la próxima mantención por equipo" }))
     expect(group.getAllByRole("button")).toHaveLength(3)
     expect(group.getByText("pasada por 11.801 km")).toBeTruthy()
     expect(group.getByText("faltan 3.144 km")).toBeTruthy()
@@ -170,7 +170,7 @@ describe("pestaña Planificación · los dos gráficos son de los mismos equipos
     planningRow({ vehicleId: "v-5", plate: "EEEE55", code: "KA-5", remaining: null, next: null, base: null, delta: -50_000 }),
   ]
   const groups = () => ({
-    remaining: screen.getByRole("group", { name: "Faltantes para la próxima mantención por equipo" }),
+    remaining: screen.getByRole("group", { name: "Avance hacia la próxima mantención por equipo" }),
     timing: screen.getByRole("group", { name: /Diferencia entre cuando tocaba y cuando se hizo/ }),
   })
 
@@ -247,7 +247,7 @@ describe("pestaña Planificación · faltantes no satura", () => {
       planningRow({ vehicleId: "v-3", code: "KA-3", plate: "CCCC33", remaining: -3_625, base: 40_000 }),
     ]))
     await renderTab()
-    const group = within(screen.getByRole("group", { name: "Faltantes para la próxima mantención por equipo" }))
+    const group = within(screen.getByRole("group", { name: "Avance hacia la próxima mantención por equipo" }))
     const [first, second, third] = ["KA-1", "KA-2", "KA-3"].map((code) => group.getByRole("button", { name: new RegExp(`^${code}:`) }))
     // El mayor vencido ocupa todo el tramo de la derecha de la línea (30 % de la pista) y los demás, su proporción.
     expect(overdueWidth(first!)).toBeCloseTo(30, 5)
@@ -265,7 +265,7 @@ describe("pestaña Planificación · faltantes no satura", () => {
       planningRow({ vehicleId: "v-1", code: "KA-1", plate: "AAAA11", remaining: 5_000, base: 10_000 }),
     ]))
     await renderTab()
-    const button = within(screen.getByRole("group", { name: "Faltantes para la próxima mantención por equipo" })).getByRole("button")
+    const button = within(screen.getByRole("group", { name: "Avance hacia la próxima mantención por equipo" })).getByRole("button")
     expect((button.querySelector("[data-remaining-done]") as HTMLElement).style.width).toBe("35%")
     expect(button.querySelector("[data-remaining-overdue]")).toBeNull()
   })
@@ -278,7 +278,7 @@ describe("pestaña Planificación · detalle por equipo", () => {
     const table = within(screen.getByRole("table", { name: /Detalle por equipo/ }))
     // Ocho columnas y «Estado» junto al equipo: «Tocaba a los» y «Se hizo a los» viven dentro de «¿A tiempo?» (crítica P2).
     expect(table.getAllByRole("columnheader").map((th) => th.textContent?.trim())).toEqual(
-      ["Equipo", "Estado", "Última mantención", "¿A tiempo?", "Lectura actual (km)", "Próxima a los (km)", "Faltan (km)", "Fecha estimada"],
+      ["Equipo", "Estado", "Última mantención", "¿La última fue a tiempo?", "Lectura actual (km)", "Próxima a los (km)", "Faltan (km)", "Fecha estimada"],
     )
     const link = table.getByRole("link", { name: /KA-135/ })
     expect(link.getAttribute("href")).toContain("/mantencion/registros/historicos")
@@ -288,11 +288,11 @@ describe("pestaña Planificación · detalle por equipo", () => {
     expect(table.getByText("Cada 10.000 km")).toBeTruthy()
     expect(table.getByText("≈ 240 km/día")).toBeTruthy()
     expect(table.getByText("≈ 16-12-2026")).toBeTruthy()
-    expect(table.getByText("350 km tarde")).toBeTruthy()
+    expect(table.getByText("Última: 350 km tarde")).toBeTruthy()
     expect(table.getByText("Al día")).toBeTruthy()
     expect(screen.getByText("1 equipo")).toBeTruthy()
     // Debajo del veredicto, cuándo tocaba y cuándo se hizo; la celda lo dice entero en su `title`.
-    const timing = table.getByText("350 km tarde").closest("td")!
+    const timing = table.getByText("Última: 350 km tarde").closest("td")!
     expect(timing.textContent).toContain("Tocaba 10.000 · se hizo 10.350")
     expect(timing.getAttribute("title")).toBe("Tocaba a los 10.000 km y se hizo a los 10.350 km")
     // La nota de la sección dice en una línea de dónde sale la fecha, sin explicar la interfaz.
