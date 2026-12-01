@@ -55,6 +55,7 @@ const ERRORS_CLEARED_BY: Partial<Record<keyof FlowDraft, string[]>> = {
   workDate: ["workDate", "reading", "jump", "duplicate"],
   intervalIndex: ["ivReason", "duplicate"],
   intervalReason: ["ivReason"],
+  skipNext: ["ivReason", "duplicate"],
   notes: ["notes"],
   jobs: ["workTypes", "hours"],
   oilIds: ["oil"],
@@ -149,8 +150,8 @@ export function flowReducer(draft: FlowDraft, action: FlowAction): FlowDraft {
       if (draft.vehicleId === action.vehicleId) return patched(draft, { schedule: draft.schedule ?? action.schedule })
       return patched(draft, {
         vehicleId: action.vehicleId, schedule: action.schedule,
-        readingText: "", intervalIndex: null, intervalOpen: false, intervalReason: "", ackJump: null, ackDuplicate: null,
-        checklist: [], intervalValue: null, suggestedIntervalValue: null, marks: {}, reasons: {}, openGroup: 0,
+        readingText: "", intervalIndex: null, intervalOpen: false, intervalReason: "", skipNext: false, ackJump: null, ackDuplicate: null,
+        checklist: [], intervalValue: null, suggestedIntervalValue: null, milestone: null, dueMilestone: null, marks: {}, reasons: {}, openGroup: 0,
         // Las fotos llevan quemado el sello del equipo anterior: no se conservan.
         photos: { filtros: null, sticker: null, correctiva: [] },
       })

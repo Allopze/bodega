@@ -156,7 +156,7 @@ export async function seedMantencionE2E(db: DB, options: { hashedPassword: strin
     await db.update(schema.mantEquipmentProfiles)
       .set({
         initialReading: 39_900, initialReadingDate: initialDate,
-        priorPreventiveDate: priorDate, priorPreventiveReading: 30_000, priorPreventiveInterval: 10_000,
+        priorPreventiveDate: priorDate, priorPreventiveReading: 30_000, priorPreventiveInterval: 10_000, priorPreventiveMilestone: 30_000,
         priorPreventiveEvidence: "OT E2E-30000", priorPreventiveSource: "Carga inicial E2E",
       })
       .where(inArray(schema.mantEquipmentProfiles.vehicleId, kmVehicles.map((row) => row.vehicleId)))

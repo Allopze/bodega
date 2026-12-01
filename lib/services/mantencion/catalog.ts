@@ -83,7 +83,11 @@ export function toCatalogEquipment(row: FleetRow): CatalogEquipment {
     remaining: row.status.remaining,
     nextIntervalValue: row.status.nextIntervalValue,
     lastPreventive: row.status.lastPreventive,
-    recentPreventives: row.recentPreventives,
+    // Sólo lo que la app usa (duplicado y hito): el motivo de un salto es de jefatura y no baja a los teléfonos.
+    recentPreventives: row.recentPreventives.map((item) => ({
+      id: item.id, folio: item.folio, reading: item.reading, date: item.date, intervalValue: item.intervalValue, milestone: item.milestone,
+    })),
+    milestone: { covered: row.milestone.covered, unresolved: row.milestone.unresolved },
     workshop: row.workshop
       ? {
         recordId: row.workshop.recordId,
@@ -228,7 +232,7 @@ export async function buildCatalog(
   return {
     version,
     generatedAt: new Date().toISOString(),
-    user: { id: viewer.userId, name: context.userName, worksiteIds: places.mine.map((row) => row.id), canRequestParts },
+    user: { id: viewer.userId, name: context.userName, worksiteIds: places.mine.map((row) => row.id), canRequestParts, canAdjustMilestone: viewer.permissions.includes("mant:schedules:manage") },
     worksites: places.mine,
     equipment: fleet.map(toCatalogEquipment),
     schedules,

@@ -38,7 +38,8 @@ function alertNames(row: RecordListRow): string[] {
   const names: string[] = []
   if (row.alerts.jump) names.push("salto de lectura")
   if (row.alerts.outOfWorksite) names.push("fuera de faena")
-  if (row.alerts.manualSchedule) names.push("pauta a mano")
+  if (row.alerts.manualSchedule) names.push("salto de hito o pauta a mano")
+  if (row.alerts.milestoneToConfirm) names.push("hito por confirmar")
   if (row.alerts.duplicate) names.push("duplicado")
   return names
 }

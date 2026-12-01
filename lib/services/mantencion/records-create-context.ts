@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm"
 import type { Tx } from "@/db"
 import {
-  fuelEquipmentTypes, fuelVehicles, mantBrands, mantDrivers, mantEquipmentProfiles, mantOils, mantRecordPhotos,
+  fuelEquipmentTypes, fuelVehicles, mantBrands, mantDrivers, mantEquipmentProfiles, mantOils, mantRecordMilestones, mantRecordPhotos,
   mantRecords, mantSchedules, mantWorkshops, mantWorkTypes, worksites,
 } from "@/db/schema"
 import type { PreventiveRef } from "@/lib/mantencion/status"
@@ -34,6 +34,8 @@ export interface VehicleContext {
   /** Versión VIGENTE de la pauta asignada hoy (para la advertencia `schedule_outdated`). */
   scheduleVersion: number | null
   initial: MantReading | null
+  /** La preventiva declarada anterior a la plataforma, con su hito (UI-PAN-6); parte de la cadena de hitos. */
+  declared: { present: boolean; date: string | null; reading: number | null; milestone: number | null }
 }
 
 /**
@@ -70,6 +72,10 @@ export async function lockAndLoadVehicle(tx: Tx, vehicleId: string): Promise<Veh
       noPlate: mantEquipmentProfiles.noPlate,
       initialReading: mantEquipmentProfiles.initialReading,
       initialReadingDate: mantEquipmentProfiles.initialReadingDate,
+      priorDate: mantEquipmentProfiles.priorPreventiveDate,
+      priorReading: mantEquipmentProfiles.priorPreventiveReading,
+      priorInterval: mantEquipmentProfiles.priorPreventiveInterval,
+      priorMilestone: mantEquipmentProfiles.priorPreventiveMilestone,
     })
     .from(mantEquipmentProfiles)
     .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId))
@@ -103,6 +109,12 @@ export async function lockAndLoadVehicle(tx: Tx, vehicleId: string): Promise<Veh
     initial: row.initialReading != null && row.initialReadingDate
       ? { value: row.initialReading, date: row.initialReadingDate, source: "Lectura inicial" }
       : null,
+    declared: {
+      present: row.priorDate != null && row.priorReading != null && row.priorInterval != null,
+      date: row.priorDate,
+      reading: row.priorReading,
+      milestone: row.priorMilestone,
+    },
   }
 }
 
@@ -110,6 +122,8 @@ export interface VehicleHistory {
   /** TODAS las lecturas vigentes del equipo (regla 2 valida contra la historia completa, no contra las 12 del catálogo). */
   readings: MantReading[]
   preventives: PreventiveRef[]
+  /** Las preventivas vigentes con su hito cubierto (`null` = sin fila o por confirmar): la cadena de hitos del equipo. */
+  chain: Array<{ workDate: string; reading: number; covered: number | null }>
 }
 
 /**
@@ -125,11 +139,13 @@ export async function loadVehicleHistory(tx: Tx, vehicleId: string): Promise<Veh
       reading: mantRecords.reading,
       workDate: mantRecords.workDate,
       intervalValue: mantRecords.intervalValue,
+      covered: mantRecordMilestones.covered,
     })
     .from(mantRecords)
     .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantRecords.vehicleId))
     .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
     .leftJoin(mantEquipmentProfiles, eq(mantEquipmentProfiles.vehicleId, mantRecords.vehicleId))
+    .leftJoin(mantRecordMilestones, eq(mantRecordMilestones.recordId, mantRecords.id))
     .where(and(
       eq(mantRecords.vehicleId, vehicleId),
       eq(mantRecords.status, "vigente"),
@@ -140,6 +156,9 @@ export async function loadVehicleHistory(tx: Tx, vehicleId: string): Promise<Veh
     preventives: rows
       .filter((row) => row.kind === "P" && row.intervalValue != null)
       .map((row) => ({ id: row.id, folio: row.folio, reading: row.reading, date: row.workDate, intervalValue: row.intervalValue ?? 0 })),
+    chain: rows
+      .filter((row) => row.kind === "P" && row.intervalValue != null)
+      .map((row) => ({ workDate: row.workDate, reading: row.reading, covered: row.covered })),
   }
 }
 

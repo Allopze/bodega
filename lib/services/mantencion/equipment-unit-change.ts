@@ -105,6 +105,7 @@ export async function setEquipmentUnit(
     priorPreventiveDate: null,
     priorPreventiveReading: null,
     priorPreventiveInterval: null,
+    priorPreventiveMilestone: null,
     priorPreventiveEvidence: null,
   }
   const changes = diffEquipmentFields(current.fields, next)
@@ -118,6 +119,7 @@ export async function setEquipmentUnit(
     priorPreventiveDate: null,
     priorPreventiveReading: null,
     priorPreventiveInterval: null,
+    priorPreventiveMilestone: null,
     priorPreventiveEvidence: null,
     priorPreventiveDeclaredBy: null,
     priorPreventiveSource: null,

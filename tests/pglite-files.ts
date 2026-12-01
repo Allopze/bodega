@@ -788,4 +788,12 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-pautas-asignacion-pglite.test.ts",
   // P3e (UI-TRV-6): idempotencia de la confirmación de la importación de equipos (dos corridas iguales, cero diferencias).
   "lib/__tests__/mantencion-equipment-import-idempotencia-pglite.test.ts",
+  // UI-PAN-6 (hitos de la preventiva, 0407): tabla mant_record_milestones, columna de la declarada y sus CHECK.
+  "lib/__tests__/mantencion-hitos-migracion-pglite.test.ts",
+  // UI-PAN-6: registro de una preventiva con hitos (pendiente, atraso, salto con permiso y auditoría, payload anterior, orden).
+  "lib/__tests__/mantencion-hitos-registro-pglite.test.ts",
+  // UI-PAN-6: los hitos en lo que se ve (hoja de vida, detalle, lista y filtros, Excel de registros y de equipos, fila del Panel).
+  "lib/__tests__/mantencion-hitos-vistas-pglite.test.ts",
+  // UI-PAN-6: backfill de los hitos (primera calzada, salto sin decisión, declarada, idempotencia, ensayo, reanudación) y confirmación de jefatura.
+  "lib/__tests__/mantencion-hitos-backfill-pglite.test.ts",
 ]

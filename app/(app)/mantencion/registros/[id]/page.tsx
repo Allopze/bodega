@@ -135,7 +135,7 @@ export default async function RecordDetailPage({ params, searchParams }: { param
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <EquipmentSection detail={detail} />
-          <RecordDataSection detail={detail} />
+          <RecordDataSection detail={detail} canConfirmMilestone={detail.canAct && can(session, "mant:schedules:manage")} />
           {detail.kind === "P" ? <PreventiveSection detail={detail} /> : <CorrectiveSections detail={detail} workOrder={workOrder} />}
         </div>
         <RecordAside detail={detail} photos={<PhotoGallery photos={photos} />} />

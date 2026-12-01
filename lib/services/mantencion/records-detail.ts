@@ -2,10 +2,12 @@ import { and, asc, desc, eq, lt, ne, or } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import {
-  fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordObservations,
+  fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordMilestones, mantRecordObservations,
   mantRecordPhotos, mantRecordVoids, mantRecords, mantWorkshopUpdates, users, worksites,
   type MantEquipmentSnapshot,
 } from "@/db/schema"
+import type { MilestoneInfo } from "@/lib/mantencion/milestone-text"
+import { candidateMilestones, type MilestoneBasis } from "@/lib/mantencion/milestones"
 import { readingBounds } from "@/lib/mantencion/readings"
 import { workshopState, type WorkshopState } from "@/lib/mantencion/status"
 import type {
@@ -16,6 +18,7 @@ import { canActOnRecord, canSeeRecord, recordVisibility, recordVisibilitySql, ty
 import { effectiveUnitSql } from "./fleet"
 import { STAMP_GAP_LIMIT_HOURS } from "./records-filters"
 import { loadRecordJobs, type RecordJob } from "./records-jobs"
+import { getScheduleSnapshot } from "./schedule-versions"
 
 /**
  * Todo lo que muestran el detalle de un registro, su PDF y su Excel individual,
@@ -84,6 +87,10 @@ export interface RecordDetail {
     suggestedIntervalValue: number
     manualReason: string | null
   } | null
+  /** Hito de la preventiva (UI-PAN-6): lo que cubrió, lo que tocaba y, en un salto, quién lo decidió y por qué. `null` sin fila de hito. */
+  milestone: MilestoneInfo | null
+  /** Los hitos que puede confirmar jefatura en una preventiva «por confirmar» (los del servicio hecho, los más cercanos a la lectura primero); vacío en el resto. */
+  milestoneCandidates: number[]
   notes: string | null
   /** Preventiva: ítems en el orden de la pauta, agrupados por sistema. */
   groups: Array<{ name: string; items: RecordDetailItem[] }>
@@ -166,7 +173,7 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
   const isCorrective = record.kind === "C"
 
   const [
-    items, corrective, jobs, drivers, updates, photos, observations, [voidRow], [correctedByRow], history, readings, [profile],
+    items, corrective, jobs, drivers, updates, photos, observations, [voidRow], [correctedByRow], history, readings, [profile], [milestoneRow],
   ] = await Promise.all([
     record.kind === "P"
       ? db.select().from(mantRecordItems).where(eq(mantRecordItems.recordId, id)).orderBy(asc(mantRecordItems.sortOrder), asc(mantRecordItems.itemName))
@@ -229,6 +236,14 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
       .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId))
       .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
       .where(eq(mantEquipmentProfiles.vehicleId, record.vehicleId)).limit(1),
+    // El hito de la preventiva (UI-PAN-6), con el nombre de quien decidió un salto o confirmó.
+    record.kind === "P"
+      ? db.select({
+        covered: mantRecordMilestones.covered, due: mantRecordMilestones.due, basis: mantRecordMilestones.basis, reviewCode: mantRecordMilestones.reviewCode,
+        reason: mantRecordMilestones.reason, decidedAt: mantRecordMilestones.decidedAt, decidedByName: users.name,
+      }).from(mantRecordMilestones).leftJoin(users, eq(users.id, mantRecordMilestones.decidedBy))
+        .where(eq(mantRecordMilestones.recordId, id)).limit(1)
+      : Promise.resolve([] as Array<{ covered: number | null; due: number | null; basis: string; reviewCode: string | null; reason: string | null; decidedAt: string | null; decidedByName: string | null }>),
   ])
 
   const initial: MantReading | null = profile?.value != null && profile.date && profile.unit === record.unit
@@ -245,6 +260,12 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
     const list = groups.get(item.groupName) ?? []
     list.push({ key: item.itemKey, name: item.itemName, value: item.value as MantItemValue, reason: item.reason, manufacturerWarning: item.manufacturerWarning })
     groups.set(item.groupName, list)
+  }
+
+  let milestoneCandidates: number[] = []
+  if (milestoneRow?.basis === "por_confirmar" && record.scheduleId && record.scheduleVersion != null && record.intervalValue != null) {
+    const snapshot = await getScheduleSnapshot(record.scheduleId, record.scheduleVersion)
+    if (snapshot) milestoneCandidates = candidateMilestones(snapshot.intervals, snapshot.cyclic, record.intervalValue, record.reading, 6)
   }
 
   const correctiveRow = corrective[0]
@@ -300,6 +321,10 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
         suggestedIntervalValue: record.suggestedIntervalValue,
         manualReason: record.manualScheduleReason,
       }
+      : null,
+    milestoneCandidates,
+    milestone: milestoneRow
+      ? { covered: milestoneRow.covered, due: milestoneRow.due, basis: milestoneRow.basis as MilestoneBasis, reviewCode: milestoneRow.reviewCode, reason: milestoneRow.reason, decidedByName: milestoneRow.decidedByName, decidedAt: milestoneRow.decidedAt }
       : null,
     notes: record.notes,
     groups: [...groups].map(([name, list]) => ({ name, items: list })),

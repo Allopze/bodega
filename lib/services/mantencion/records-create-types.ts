@@ -1,3 +1,4 @@
+import type { MilestoneReviewCode } from "@/lib/mantencion/milestones"
 import type { PreventiveRef } from "@/lib/mantencion/status"
 import type { MantExecutorKind, MantItemValue, MantPhotoKind } from "@/lib/mantencion/types"
 import type { SyncWarning } from "@/lib/mantencion/contracts"
@@ -42,6 +43,17 @@ export interface PlanItem {
   manufacturerWarning: boolean
 }
 
+/** El hito que se guarda con la preventiva (`mant_record_milestones`). */
+export interface MilestonePlan {
+  basis: "pendiente" | "salto" | "ancla" | "repetida" | "por_confirmar"
+  covered: number | null
+  due: number | null
+  reviewCode: MilestoneReviewCode | null
+  /** Motivo del salto (≥ 10 caracteres). */
+  reason: string | null
+  decidedBy: string | null
+}
+
 export interface PreventivePlan {
   scheduleId: string
   scheduleVersion: number
@@ -52,6 +64,7 @@ export interface PreventivePlan {
   notes: string
   items: PlanItem[]
   duplicateOf: PreventiveRef | null
+  milestone: MilestonePlan
 }
 
 export interface CorrectiveJobPlan {

@@ -179,6 +179,7 @@ export default async function EquipmentDetailPage({
       remaining: status.remaining,
       nextIntervalValue: status.nextIntervalValue,
       lastPreventive: status.lastPreventive,
+      milestoneUnresolved: status.milestoneUnresolved,
     },
     workshop: workshop ? { entryDate: workshop.entryDate, daysStopped: workshop.daysStopped, stale: workshop.stale, lastActivityDate: workshop.lastActivityDate } : null,
     gpsStatus: row.gpsStatus,
@@ -228,9 +229,10 @@ export default async function EquipmentDetailPage({
           retiredReason: row.retiredReason ?? "",
         },
         scheduleIntervals: Object.fromEntries(publishedSchedules.map((item) => [item.id, item.intervals])),
+        scheduleCyclic: Object.fromEntries(publishedSchedules.map((item) => [item.id, item.cyclic === true])),
         expectedUpdatedAt: profileUpdatedAt ?? undefined,
         priorPreventive: priorPreventive
-          ? { date: priorPreventive.date, reading: formatNumber(priorPreventive.reading), interval: String(priorPreventive.intervalValue), evidence: priorPreventive.evidence }
+          ? { date: priorPreventive.date, reading: formatNumber(priorPreventive.reading), interval: String(priorPreventive.intervalValue), milestone: priorPreventive.milestone === null ? "" : String(priorPreventive.milestone), evidence: priorPreventive.evidence }
           : undefined,
       }
     : null
@@ -272,6 +274,7 @@ async function priorPreventiveOf(current: EquipmentCurrentRow | undefined): Prom
     date: fields.priorPreventiveDate,
     reading: fields.priorPreventiveReading,
     intervalValue: fields.priorPreventiveInterval,
+    milestone: fields.priorPreventiveMilestone ?? null,
     evidence: fields.priorPreventiveEvidence,
     declaredByName,
     source: current.priorPreventiveSource,

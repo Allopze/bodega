@@ -55,6 +55,7 @@ const COLUMNS: Array<{ header: string; key: string; width: number; numeric?: boo
   { header: "Próxima mantención", key: "next", width: 19, numeric: true },
   { header: "Falta (negativo = pasada)", key: "remaining", width: 24, numeric: true },
   { header: "Intervalo que toca", key: "nextInterval", width: 18, numeric: true },
+  { header: "Hito por confirmar", key: "milestoneToConfirm", width: 18 },
   { header: "Última preventiva (lectura)", key: "lastReading", width: 25, numeric: true },
   { header: "Fecha de la última preventiva", key: "lastDate", width: 27, date: true },
   { header: "Origen de la última preventiva", key: "lastOrigin", width: 34 },
@@ -85,6 +86,8 @@ function rowValues(row: FleetRow) {
     // Negativo = pasada, igual que en pantalla: el Excel se ordena y filtra como número.
     remaining: status.remaining,
     nextInterval: status.nextIntervalValue,
+    // La próxima de un equipo con el hito por confirmar sale de la regla vieja: se avisa (UI-PAN-6, decisión 4A).
+    milestoneToConfirm: status.milestoneUnresolved ? "Sí" : "No",
     lastReading: status.lastPreventive?.reading ?? null,
     lastDate: excelPlainDate(status.lastPreventive?.date),
     // La declarada (anterior a la plataforma) nunca sale como firmada: rótulo y respaldo (folio en la firmada).

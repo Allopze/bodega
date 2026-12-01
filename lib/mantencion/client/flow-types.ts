@@ -77,10 +77,16 @@ export interface FlowDraft {
   /** Sólo dígitos. */
   readingText: string
   workDate: string
-  /** Intervalo elegido a mano (índice en `schedule.intervals`); `null` = la sugerida. */
+  /**
+   * Intervalo elegido a mano (índice en `schedule.intervals`); `null` = la sugerida. Sólo se usa en el ANCLA (primera
+   * preventiva del equipo, sin anterior): con la cadena de hitos resuelta la pendiente se hace siempre (UI-PAN-6).
+   */
   intervalIndex: number | null
   intervalOpen: boolean
+  /** Motivo del intervalo elegido en el ancla (3+ caracteres) o del salto (10+). */
   intervalReason: string
+  /** Salto de jefatura: hacer el hito siguiente al pendiente en su lugar (cubre los dos). Exige permiso y motivo. */
+  skipNext: boolean
   ackJump: { reading: number; workDate: string } | null
   /** Id de la preventiva anterior que el mecánico vio y aceptó repetir. */
   ackDuplicate: string | null
@@ -89,6 +95,9 @@ export interface FlowDraft {
   checklist: MantChecklistItem[]
   intervalValue: number | null
   suggestedIntervalValue: number | null
+  /** Hito que cubre la preventiva y el que tocaba (UI-PAN-6), congelados al salir de «Lectura». */
+  milestone: number | null
+  dueMilestone: number | null
   marks: Record<string, MantItemValue>
   reasons: Record<string, string>
   openGroup: number
@@ -154,11 +163,14 @@ export function newDraft(input: { userId: string; kind: "P" | "C"; vehicleId?: s
     intervalIndex: null,
     intervalOpen: false,
     intervalReason: "",
+    skipNext: false,
     ackJump: null,
     ackDuplicate: null,
     checklist: [],
     intervalValue: null,
     suggestedIntervalValue: null,
+    milestone: null,
+    dueMilestone: null,
     marks: {},
     reasons: {},
     openGroup: 0,
@@ -237,5 +249,6 @@ function migrateSteps(draft: FlowDraft): FlowDraft {
   }
   const last = stepsFor(draft.kind).length - 1
   // Un borrador de antes de las OT no trae `workOrderId`: se lee como «sin OT».
-  return { ...draft, workOrderId: draft.workOrderId ?? null, stepsVersion: STEPS_VERSION, step: clamp(step, 0, last), ret: ret === null ? null : clamp(ret, 0, last) }
+  // Un borrador de antes de los hitos (UI-PAN-6) no trae `skipNext`, `milestone` ni `dueMilestone`.
+  return { ...draft, workOrderId: draft.workOrderId ?? null, skipNext: draft.skipNext ?? false, milestone: draft.milestone ?? null, dueMilestone: draft.dueMilestone ?? null, stepsVersion: STEPS_VERSION, step: clamp(step, 0, last), ret: ret === null ? null : clamp(ret, 0, last) }
 }

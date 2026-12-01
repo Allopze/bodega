@@ -179,7 +179,9 @@ test.describe("App del mecánico", () => {
     await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
     const ultima = await ultimaLectura(pagina)
     await campoLectura(pagina).fill(String(ultima + 110))
-    await expect(pagina.getByText(/toca la de 40\.000 km/)).toBeVisible()
+    // UI-PAN-6: la pendiente se hace siempre. El equipo tiene hecha la de 30.000 (declarada), así que toca la de 40.000, y a 40.010 va a tiempo.
+    await expect(pagina.getByText(/Toca la de 40\.000 km · a tiempo/)).toBeVisible()
+    await expect(pagina.getByRole("button", { name: "Elegir otro intervalo" })).toHaveCount(0)
     await pagina.getByRole("button", { name: "Ver pauta", exact: true }).click()
 
     // Pauta: «Todo realizado» y «Listo · seguir con …», sistema por sistema.
@@ -324,6 +326,50 @@ test.describe("App del mecánico", () => {
     } finally {
       await jefatura.close()
     }
+    expect(errores).toEqual([])
+  })
+  test("7 · la pendiente se hace siempre: la app dice qué toca sin ofrecer otro intervalo, y una preventiva firmada sin señal llega al volver, una sola vez", async () => {
+    await pagina.getByRole("button", { name: "Volver al inicio", exact: true }).click().catch(() => {})
+    await pagina.getByRole("button", { name: /^Mantención preventiva/ }).click()
+    const fila = pagina.getByRole("group", { name: "Equipos", exact: true }).getByRole("button").first()
+    const codigo = ((await fila.innerText()).split("\n")[0] ?? "").split(" · ")[0] ?? ""
+    await fila.click()
+    await pagina.getByRole("button", { name: `Continuar con ${codigo}`, exact: true }).click()
+    const ultima = await ultimaLectura(pagina)
+    await campoLectura(pagina).fill(String(ultima + 600))
+
+    // Lo que toca sale de lo que ya se hizo, no de la lectura: «Toca la de X km» y qué tan atrasada o adelantada va. El mecánico no elige otro intervalo
+    // ni salta a la que sigue (eso es de jefatura): sin «Elegir otro intervalo», sin «Hacer la de … en su lugar» y sin los chips de intervalos.
+    await expect(pagina.getByTestId("hito-titular")).toHaveText(/^Toca la de [\d.]+ km/)
+    await expect(pagina.getByRole("button", { name: "Elegir otro intervalo", exact: true })).toHaveCount(0)
+    await expect(pagina.getByRole("button", { name: /^Hacer la de / })).toHaveCount(0)
+    await expect(pagina.getByRole("group", { name: "Intervalo a usar" })).toHaveCount(0)
+    await pagina.getByRole("button", { name: "Ver pauta", exact: true }).click()
+
+    for (let vuelta = 0; vuelta < 12; vuelta++) {
+      const todo = pagina.getByRole("button", { name: /^(Todo realizado en|Marcar los \d+ que faltan)/ })
+      if (!(await todo.count())) break
+      await todo.first().click()
+      await pagina.getByRole("button", { name: /^Listo · / }).click()
+    }
+    await expect(pagina.getByText("Pauta completa.")).toBeVisible()
+    await pagina.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
+    await pagina.getByLabel("Tomar foto de Filtros usados").setInputFiles(await jpeg(pagina, "Filtros"))
+    await expect(pagina.getByRole("img", { name: "Foto: Filtros usados" })).toBeVisible()
+    await pagina.getByLabel("Tomar foto de Sticker de mantención realizada").setInputFiles(await jpeg(pagina, "Sticker"))
+    await expect(pagina.getByRole("img", { name: "Foto: Sticker de mantención realizada" })).toBeVisible()
+    await pagina.getByRole("button", { name: "Sin novedad", exact: true }).click()
+    await pagina.getByRole("button", { name: "Revisar registro", exact: true }).click()
+
+    // Se firma SIN señal: queda en el teléfono con el hito que vio el mecánico y se envía solo al volver la señal.
+    await telefono.setOffline(true)
+    await pagina.getByRole("button", { name: "Firmar y guardar", exact: true }).click()
+    await expect(pagina.getByText("Folio pendiente · " + codigo)).toBeVisible()
+    await telefono.setOffline(false)
+    await expect(pagina.getByText("Ya llegó a la plataforma.")).toBeVisible({ timeout: 90_000 })
+    const enviados = respuestasRegistro.filter((respuesta) => respuesta.estado === 200)
+    const ids = enviados.map((respuesta) => respuesta.id)
+    expect(new Set(ids).size).toBe(ids.length)
     expect(errores).toEqual([])
   })
 })

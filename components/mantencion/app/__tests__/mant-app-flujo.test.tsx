@@ -3,7 +3,7 @@ import "fake-indexeddb/auto"
 import { Blob as NodeBlob } from "node:buffer"
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import { click, installServer, openAndDefinePin, setupMantAppSuite } from "./mant-app-support"
+import { CATALOG, click, installServer, openAndDefinePin, setupMantAppSuite } from "./mant-app-support"
 
 // El Blob de Node no entra a un FormData de jsdom: la subida de la foto se hace con una petición simple (la forma real del multipart se prueba en catalog-api.test.ts).
 vi.mock("@/lib/mantencion/client/api", async (importOriginal) => ({
@@ -135,20 +135,30 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(await screen.findByRole("button", { name: "Firmar y guardar" })).toBeTruthy()
   })
 
-  it("en la lectura, otro intervalo se elige con ese nombre y pide su motivo", async () => {
+  it("en la lectura, la pendiente es la única opción del mecánico: ni otro intervalo ni el salto de jefatura", async () => {
     installServer({ online: true })
     await openAndDefinePin()
     fireEvent.click(within(screen.getByRole("region", { name: "Le toca mantención" })).getByRole("button", { name: /KA-140/ }))
     expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
-    fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40010" } })
-    expect(await screen.findByText(/toca la de/)).toBeTruthy()
+    // Lo último cubierto fue el 30.000: toca el 40.000. Hecha a los 55.000, sigue siendo la de 40.000, atrasada 15.000 km.
+    fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "55000" } })
+    expect(await screen.findByText(/Toca la de 40\.000 km · atrasada 15\.000 km/)).toBeTruthy()
+    expect(screen.getByText(/La anterior fue la de 10\.000 km, el 12-09-2026/)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Elegir otro intervalo" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Hacer la de .* en su lugar/ })).toBeNull()
+    expect(screen.queryByRole("group", { name: "Intervalo a usar" })).toBeNull()
+  })
 
-    click("Elegir otro intervalo")
-    const chips = within(screen.getByRole("group", { name: "Intervalo a usar" })).getAllByRole("button")
-    fireEvent.click(chips.find((chip) => chip.getAttribute("aria-pressed") === "false")!)
-    expect(await screen.findByLabelText("¿Por qué usas otro intervalo?")).toBeTruthy()
-    expect(screen.getByText(/Lo elegiste a mano\./)).toBeTruthy()
+  it("con permiso de jefatura la lectura ofrece el salto: cubre las dos y pide el motivo", async () => {
+    installServer({ online: true, catalog: { ...CATALOG, user: { ...CATALOG.user, canAdjustMilestone: true } } })
+    await openAndDefinePin()
+    fireEvent.click(within(screen.getByRole("region", { name: "Le toca mantención" })).getByRole("button", { name: /KA-140/ }))
+    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40010" } })
+    click(/Hacer la de .* en su lugar \(cubre las dos\)/)
+    expect(await screen.findByLabelText("¿Por qué se hace la que sigue?")).toBeTruthy()
+    expect(screen.getByText(/decisión de jefatura/)).toBeTruthy()
     click("Ver pauta")
-    expect(await screen.findByText("Explica por qué usas otro intervalo.")).toBeTruthy()
+    expect(await screen.findByText(/mínimo 10 caracteres/)).toBeTruthy()
   })
 })

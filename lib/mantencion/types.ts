@@ -35,7 +35,7 @@ export interface MantScheduleSnapshot {
   unit: MantUnit
   version: number
   intervals: number[]
-  /** Pauta cíclica (ver `suggestInterval`). Ausente en snapshots anteriores a 2026-11-26 = no cíclica. */
+  /** Pauta cíclica (ver `serviceOfPoint`). Ausente en snapshots anteriores a 2026-11-26 = no cíclica. */
   cyclic?: boolean
   groups: Array<{
     name: string
@@ -74,13 +74,20 @@ export interface MantSuggestion {
 export interface MantEquipmentStatus {
   state: MantEquipmentState
   currentReading: MantReading | null
-  /** Lectura en que toca la próxima preventiva. */
+  /** Lectura en que toca la próxima preventiva (el hito siguiente al mayor cubierto). */
   nextReading: number | null
   /** `nextReading − lectura actual`; ≤ 0 es vencida. */
   remaining: number | null
   /** Intervalo de la pauta que toca en `nextReading`. */
   nextIntervalValue: number | null
   lastPreventive: MantPreventiveSummary | null
+  /** Mayor hito cubierto por las preventivas vigentes y la declarada (UI-PAN-6); `null` si no se conoce. */
+  milestone?: number | null
+  /**
+   * La cadena de hitos del equipo no está resuelta (su preventiva más reciente está «por confirmar»,
+   * o el dato aún no llegó al teléfono): la próxima sale con la regla vieja y se muestra marcada.
+   */
+  milestoneUnresolved?: boolean
 }
 
 /**
@@ -93,6 +100,8 @@ export interface MantPreventiveSummary {
   reading: number
   date: string
   intervalValue: number
+  /** Hito que cubrió (UI-PAN-6). Ausente o `null` = aún sin hito fijado («por confirmar»). */
+  milestone?: number | null
   origin?: "firmada" | "declarada"
   evidence?: string | null
 }

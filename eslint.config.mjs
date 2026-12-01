@@ -290,6 +290,21 @@ const UTC_TODAY_RESTRICTIONS = [
   },
 ];
 
+/** Hitos de la preventiva (UI-PAN-6): el hito se guarda, no se deduce de la lectura. Ver
+ *  lib/mantencion/milestones.ts. `legacyPointForReading` (la antigua `suggestInterval`) sólo la usan
+ *  los archivos de MILESTONE_LEGACY_ALLOWED; `lib/mantencion/__tests__/schedule.test.ts` repite la
+ *  lista con una prueba arquitectónica. */
+const LEGACY_POINT_RESTRICTION = {
+  selector: "ImportSpecifier[imported.name='legacyPointForReading']",
+  message:
+    "[hitos] No deduzcas el hito de la lectura redondeada: usa lib/mantencion/milestones.ts (el hito se guarda). legacyPointForReading sólo sirve al ancla, a los payloads antiguos, al backfill y al estado «por confirmar».",
+}
+const MILESTONE_LEGACY_ALLOWED = [
+  "lib/mantencion/status.ts",
+  "lib/mantencion/client/flow-lecture.ts",
+  "lib/services/mantencion/records-create-milestone.ts",
+]
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -340,7 +355,7 @@ const eslintConfig = defineConfig([
       "local/no-sql-alias-order-by": "error",
       "local/no-bare-to-locale": "error",
       "local/no-raw-badge-variant-map": "error",
-      "no-restricted-syntax": ["error", ...UTC_TODAY_RESTRICTIONS],
+      "no-restricted-syntax": ["error", ...UTC_TODAY_RESTRICTIONS, LEGACY_POINT_RESTRICTION],
       "@typescript-eslint/no-unused-vars": [
         "warn",
         {
@@ -398,6 +413,11 @@ const eslintConfig = defineConfig([
       "e2e/**/*.{ts,tsx}",
     ],
     rules: { "no-restricted-syntax": "off" },
+  },
+  // ── Hitos: los pocos archivos que sí pueden usar legacyPointForReading ─────
+  {
+    files: MILESTONE_LEGACY_ALLOWED,
+    rules: { "no-restricted-syntax": ["error", ...UTC_TODAY_RESTRICTIONS] },
   },
   // ── Design system: el feedback pasa siempre por el wrapper de toast ────────
   // lib/toast.ts añade barra de progreso y duración de error consistentes.

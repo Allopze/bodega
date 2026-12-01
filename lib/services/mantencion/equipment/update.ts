@@ -160,23 +160,31 @@ export async function updateEquipmentPlanTx(
     date: current.fields.priorPreventiveDate ?? null,
     reading: current.fields.priorPreventiveReading ?? null,
     intervalValue: current.fields.priorPreventiveInterval ?? null,
+    milestone: current.fields.priorPreventiveMilestone ?? null,
     evidence: current.fields.priorPreventiveEvidence ?? null,
     declaredBy: current.priorPreventiveDeclaredBy,
     source: current.priorPreventiveSource,
   }
   if (input.priorPreventive !== undefined) {
-    const intervals = schedule ? ((await getCurrentScheduleSnapshots([schedule.id], tx))[0]?.intervals ?? []) : []
-    const empty = { date: null, reading: null, intervalValue: null, evidence: null }
-    const resolved = resolvePriorPreventive(input.priorPreventive ?? empty, { initialReading, initialReadingDate, hasSchedule: !!schedule, intervals, storedInterval: prior.intervalValue, firstActiveRecord: current.firstActiveRecord, unit: current.unit }, today)
+    const published = schedule ? (await getCurrentScheduleSnapshots([schedule.id], tx))[0] : undefined
+    const intervals = published?.intervals ?? []
+    const empty = { date: null, reading: null, intervalValue: null, milestone: null, evidence: null }
+    // La declaración que no cambió y sigue sin hito (por confirmar) no obliga a resolverlo al guardar otra cosa de la ficha (UI-PAN-6).
+    const sent = input.priorPreventive
+    const sameAsStored = !!sent && prior.date !== null && sent.date === prior.date && sent.reading === prior.reading && sent.intervalValue === prior.intervalValue && (sent.evidence?.trim() ?? "") === prior.evidence
+    const resolved = resolvePriorPreventive(input.priorPreventive ?? empty, {
+      initialReading, initialReadingDate, hasSchedule: !!schedule, intervals, storedInterval: prior.intervalValue, firstActiveRecord: current.firstActiveRecord, unit: current.unit,
+      cyclic: published?.cyclic === true, allowMissingMilestone: (sameAsStored && prior.milestone === null) || sent?.allowMissingMilestone === true,
+    }, today)
     if (Object.keys(resolved.errors).length > 0) return equipmentFailure(resolved.errors)
     const value = resolved.value
     // La misma declaración vuelve con cada guardado del formulario: si no cambió, se conserva quién la
     // declaró y de dónde salió (si no, editar la pauta pisaría al Jefe y a la planilla con quien guardó).
     const unchanged = value !== null
       && value.date === prior.date && value.reading === prior.reading
-      && value.intervalValue === prior.intervalValue && value.evidence === prior.evidence
+      && value.intervalValue === prior.intervalValue && value.milestone === prior.milestone && value.evidence === prior.evidence
     prior = !value
-      ? { date: null, reading: null, intervalValue: null, evidence: null, declaredBy: null, source: null }
+      ? { date: null, reading: null, intervalValue: null, milestone: null, evidence: null, declaredBy: null, source: null }
       : unchanged
         ? { ...value, declaredBy: prior.declaredBy, source: prior.source }
         : { ...value, declaredBy: input.priorPreventive?.declaredBy ?? actor.userId, source: input.priorPreventive?.source?.trim() || "Editar mantención" }
@@ -189,6 +197,7 @@ export async function updateEquipmentPlanTx(
     priorPreventiveDate: prior.date,
     priorPreventiveReading: prior.reading,
     priorPreventiveInterval: prior.intervalValue,
+    priorPreventiveMilestone: prior.milestone,
     priorPreventiveEvidence: prior.evidence,
   }
   const changes = diffEquipmentFields(current.fields, fields)
@@ -202,6 +211,7 @@ export async function updateEquipmentPlanTx(
       priorPreventiveDate: prior.date,
       priorPreventiveReading: prior.reading,
       priorPreventiveInterval: prior.intervalValue,
+      priorPreventiveMilestone: prior.milestone,
       priorPreventiveEvidence: prior.evidence,
       priorPreventiveDeclaredBy: prior.declaredBy,
       priorPreventiveSource: prior.source,

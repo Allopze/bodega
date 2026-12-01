@@ -628,7 +628,8 @@ describe("las asignaciones de proveedor siguen al equipo cuando cambia de faena"
 // vigentes fijan la lectura; la declarada se valida contra el primer registro vigente.
 describe("EQN-1: preventiva declarada en un equipo con registros y sin lectura inicial", () => {
   const active = { active: true, retiredReason: "" }
-  const prior = { date: "2026-08-20", reading: 4_000, intervalValue: 10_000, evidence: "OT 35513", declaredBy: actor.userId, source: "Editar mantención" }
+  // UI-PAN-6: la declarada lleva el hito que cubrió (el de 10.000 km), no la lectura redondeada.
+  const prior = { date: "2026-08-20", reading: 4_000, intervalValue: 10_000, milestone: 10_000, evidence: "OT 35513", declaredBy: actor.userId, source: "Editar mantención" }
   const plan = (priorPreventive?: typeof prior | null) => ({ scheduleId: scheduleKm, initialReading: null, initialReadingDate: null, priorPreventive })
 
   async function addRecord(vehicleId: string, id: string, workDate: string, reading: number, status: "vigente" | "anulado", receivedAt?: string) {
@@ -648,7 +649,7 @@ describe("EQN-1: preventiva declarada en un equipo con registros y sin lectura i
     const vehicleId = await equipmentWithRecords("KA-701", "BCDF-81", [["rec-eqn-1", "2026-10-10", 5_000, "vigente"]])
     const saved = await updateEquipmentPlan(actor, vehicleId, plan(prior), active)
     expect(saved).toMatchObject({ ok: true, data: { changed: true } })
-    expect(await profileOf(vehicleId)).toMatchObject({ initialReading: null, priorPreventiveDate: "2026-08-20", priorPreventiveReading: 4_000, priorPreventiveInterval: 10_000 })
+    expect(await profileOf(vehicleId)).toMatchObject({ initialReading: null, priorPreventiveDate: "2026-08-20", priorPreventiveReading: 4_000, priorPreventiveInterval: 10_000, priorPreventiveMilestone: 10_000 })
     // Editar otra cosa después no lo trata como «quitar la lectura inicial».
     expect(await updateEquipmentPlan(actor, vehicleId, { ...plan(prior), scheduleId: null, priorPreventive: undefined }, active)).toMatchObject({ ok: true })
   })
@@ -862,7 +863,7 @@ describe("unidad de medida del equipo: se elige al dar de alta, por defecto la d
       id = await createdId(await createEquipment(actor, input({ code: "CM-200", plate: "BCDG-40", equipmentTypeId: T.camion, worksiteId: WS.arauco, unit: "h", scheduleId: scheduleH, initialReading: 1_000, initialReadingDate: "2026-09-01" })))
       expect(await updateEquipmentPlan(actor, id, {
         scheduleId: scheduleH, initialReading: 1_000, initialReadingDate: "2026-09-01",
-        priorPreventive: { date: "2026-08-15", reading: 900, intervalValue: 300, evidence: "OT 12345" },
+        priorPreventive: { date: "2026-08-15", reading: 900, intervalValue: 300, milestone: 900, evidence: "OT 12345" },
       }, { active: true, retiredReason: "" })).toMatchObject({ ok: true })
       await testDb.insert(schema.mantRecords).values({
         id: "rec-cm-200", kind: "C", vehicleId: id, equipmentSnapshot: { code: "CM-200", plate: "BCDG-20", noPlate: false, type: "Camión", brand: "Scania", model: null, year: null, worksite: "Arauco", unit: "h" },
@@ -877,7 +878,7 @@ describe("unidad de medida del equipo: se elige al dar de alta, por defecto la d
       expect(result).toMatchObject({ ok: true, data: { changed: true, unit: "km" } })
       expect(await profileOf(id)).toMatchObject({
         unit: "km", scheduleId: null, initialReading: null, initialReadingDate: null,
-        priorPreventiveDate: null, priorPreventiveReading: null, priorPreventiveInterval: null, priorPreventiveEvidence: null,
+        priorPreventiveDate: null, priorPreventiveReading: null, priorPreventiveInterval: null, priorPreventiveMilestone: null, priorPreventiveEvidence: null,
         priorPreventiveDeclaredBy: null, priorPreventiveSource: null,
       })
       // Los registros siguen como se midieron: son historia, no se anulan ni se reescriben.
@@ -891,7 +892,7 @@ describe("unidad de medida del equipo: se elige al dar de alta, por defecto la d
       expect(entry?.summary).toContain("Unidad de medida: horas → kilómetros")
       expect(entry?.summary).toContain(`Motivo: ${REASON}`)
       expect(Object.keys(entry?.changes ?? {}).sort()).toEqual([
-        "Fecha de la lectura inicial", "Fecha de la preventiva declarada (anterior a la plataforma)", "Lectura de la preventiva declarada",
+        "Fecha de la lectura inicial", "Fecha de la preventiva declarada (anterior a la plataforma)", "Hito de la preventiva declarada", "Lectura de la preventiva declarada",
         "Lectura inicial", "Pauta", "Respaldo de la preventiva declarada", "Servicio de la preventiva declarada", "Unidad de medida",
       ])
       expect((await listEquipmentHistory(id)).length).toBe(historyBefore + 1)

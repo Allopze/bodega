@@ -88,6 +88,13 @@ export function EquipmentStatusCard({ data, canEditPlan = false }: { data: Equip
         <EquipmentStateBadge state={status.state} workshop={data.workshop ? { days: data.workshop.daysStopped ?? null } : null} />
       </div>
       {data.workshop && <WorkshopNote workshop={data.workshop} />}
+      {status.milestoneUnresolved ? (
+        // UI-PAN-6 (decisión 4A): el estado sigue con la regla vieja, marcado, hasta que jefatura confirme el hito.
+        <p className="mb-3 rounded-lg bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text)]" role="note">
+          Falta confirmar el hito de la última preventiva. Mientras tanto la próxima mantención se calcula con la regla anterior
+          {canEditPlan ? " y puede cambiar: confirma el hito en el registro (o, si es la declarada, en «Editar plan de mantención»)." : " y puede cambiar cuando jefatura lo confirme."}
+        </p>
+      ) : null}
       {status.state === "sin_preventiva" ? (
         <p className="mb-3 text-sm text-[var(--color-text-muted)]">
           Sin preventiva firmada ni declarada no hay próxima mantención. Si hubo una antes de la plataforma, declárala en

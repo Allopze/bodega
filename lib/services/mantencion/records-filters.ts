@@ -17,7 +17,7 @@ export const RECORD_SORT_KEYS = ["fecha", "folio", "equipo", "faena", "lectura"]
 export type RecordSortKey = (typeof RECORD_SORT_KEYS)[number]
 export type SortDirection = "asc" | "desc"
 
-export const RECORD_ALERTS = ["salto", "fuera", "pauta", "duplicado"] as const
+export const RECORD_ALERTS = ["salto", "fuera", "pauta", "hito", "duplicado"] as const
 export type RecordAlertFilter = (typeof RECORD_ALERTS)[number]
 
 export const RECORD_SITUATIONS = ["en_taller", "paso_taller", "no_realizados"] as const
@@ -26,7 +26,8 @@ export type RecordSituationFilter = (typeof RECORD_SITUATIONS)[number]
 export const RECORD_ALERT_LABEL: Record<RecordAlertFilter, string> = {
   salto: "Salto de lectura",
   fuera: "Fuera de faena",
-  pauta: "Intervalo elegido a mano",
+  pauta: "Salto de hito o intervalo a mano",
+  hito: "Hito por confirmar",
   duplicado: "Preventiva duplicada",
 }
 

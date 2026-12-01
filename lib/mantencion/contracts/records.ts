@@ -32,6 +32,14 @@ export const preventiveRecordSchema = z.object({
   intervalValue: z.number().int().positive(),
   suggestedIntervalValue: z.number().int().positive(),
   manualScheduleReason: z.string().trim().max(500).nullable(),
+  /**
+   * Hito que cubre la preventiva (UI-PAN-6, 2026-11-30): lectura nominal, múltiplo de la base de la
+   * pauta. Opcional: un teléfono con la versión anterior de la app no lo manda y el servidor lo
+   * deriva (lo que no sea el pendiente queda por confirmar, nunca se rechaza).
+   */
+  milestone: z.number().int().positive().optional(),
+  /** Lo que el teléfono creía pendiente; el servidor lo recalcula y sólo deja rastro si difiere. */
+  dueMilestone: z.number().int().positive().optional(),
   items: z.array(z.object({
     itemKey: z.string().min(1).max(64),
     value: z.enum(["R", "NR", "NA"]),

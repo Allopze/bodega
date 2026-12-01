@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { expectPageTitle, login } from "./helpers"
 import { PERIOD, QA, cleanupLooker, leftovers, seedLooker } from "./mantencion-panel-looker-seed"
 import {
-  EX, FLOW, MATRIX_DAYS, MACHINE_PRIOR, SEPTEMBER, accessIsOriginal, barOf, barsOf, chileDay, chipsOf, cleanupExtra, equipmentTable, extraLeftovers, filterBar,
+  EX, FLOW, LATE_PRIOR, MATRIX_DAYS, MACHINE_PRIOR, SEPTEMBER, accessIsOriginal, barOf, barsOf, chileDay, chipsOf, cleanupExtra, equipmentTable, extraLeftovers, filterBar,
   funnelOf, machinePlanning, matrixOf, param, paramsOf, planningTable, rankLinkOf, ready, row, rx, seedExtra, tabTo, tabUrl, watchProblems, withSql, workTable,
 } from "./mantencion-panel-looker-seed-extra"
 
@@ -34,7 +34,7 @@ test.beforeAll(async () => {
   await withSql(async (sql) => {
     await cleanupExtra(sql)
     await seedLooker(sql)
-    machineIntervals = await seedExtra(sql, { matrix: true, machine: true, flow: true })
+    machineIntervals = await seedExtra(sql, { matrix: true, machine: true, flow: true, late: true })
   })
 })
 test.afterAll(async () => {
@@ -374,6 +374,27 @@ test("el detalle por equipo de horas muestra tocaba, se hizo, actual, próxima y
   // El gráfico de «¿a tiempo?» dice lo mismo que la tabla, y la tabla trae sólo la fila del equipo pedido.
   await expect(barOf(page.getByRole("group", { name: /^Diferencia entre cuando tocaba/ }), EX.machine.code)).toContainText("20 h tarde")
   await expect(table.getByRole("row")).toHaveCount(2)
+})
+
+test("una mantención atrasada más de medio intervalo sale TARDE y en rojo (antes salía «antes» en verde), medida contra el hito guardado", async ({ page }) => {
+  // La declarada de QA-LK-X6: tocaba el 4.500 y se hizo a las 4.700 (200 h tarde; medio intervalo base son 150 h). El redondeo viejo la subía al 4.800.
+  await page.goto(urlA("planificacion", { unidad: "h", equipo: EX.late.id }))
+  await ready(page)
+  const table = planningTable(page, "h")
+  const headers = (await table.getByRole("columnheader").allInnerTexts()).map((text) => text.trim())
+  const late = row(table, EX.late.plate)
+  await expect(late).toHaveCount(1)
+  const cells = (await late.getByRole("cell").allInnerTexts()).map((text) => text.trim())
+  const at = (header: string) => cells[headers.indexOf(header)]!
+  expect(num(at("Tocaba a los (h)"))).toBe(LATE_PRIOR.milestone)
+  expect(num(at("Se hizo a los (h)"))).toBe(LATE_PRIOR.reading)
+  expect(at("¿A tiempo?")).toBe("200 h tarde")
+  // La próxima es el hito siguiente al cubierto: 4.800, no el 5.100 que daba el redondeo.
+  expect(num(at("Próxima a los (h)"))).toBe(4800)
+  await expect(late.getByRole("cell").nth(4)).toHaveAttribute("title", "Tocaba a los 4.500 h y se hizo a los 4.700 h")
+  // «Tarde» en rojo: el texto lleva el token de peligro, no el de «a tiempo».
+  await expect(late.getByRole("cell").nth(4).getByText("200 h tarde")).toHaveClass(/danger-ink/)
+  await expect(barOf(page.getByRole("group", { name: /^Diferencia entre cuando tocaba/ }), EX.late.code)).toContainText("200 h tarde")
 })
 
 test("el teclado opera las barras de faena + mecánico y la leyenda del gráfico combinado con Enter y Espacio, y el ranking de conductores (enlaces) con Enter", async ({ page }) => {

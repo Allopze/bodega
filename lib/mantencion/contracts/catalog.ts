@@ -25,8 +25,17 @@ export interface CatalogEquipment {
   remaining: number | null
   nextIntervalValue: number | null
   lastPreventive: MantPreventiveSummary | null
-  /** Preventivas vigentes recientes (hasta 5), para el aviso de duplicado (regla 7). */
-  recentPreventives: Array<{ id: string; folio: string | null; reading: number; date: string; intervalValue: number }>
+  /**
+   * Preventivas vigentes recientes (hasta 5), para el aviso de duplicado (regla 7). `milestone` es el
+   * hito que cubrió (UI-PAN-6); ausente o `null` = sin hito (catálogo anterior o por confirmar).
+   */
+  recentPreventives: Array<{ id: string; folio: string | null; reading: number; date: string; intervalValue: number; milestone?: number | null }>
+  /**
+   * Cadena de hitos del equipo (UI-PAN-6): el mayor hito cubierto y si la cadena está sin resolver (su
+   * preventiva más reciente está por confirmar: `nextReading` sale de la regla vieja). Opcional: un
+   * catálogo guardado antes del formato 10 no lo trae y la app lo toma como «sin dato».
+   */
+  milestone?: { covered: number | null; unresolved: boolean }
   /**
    * Correctiva abierta con el equipo en taller (regla 11). `recordId` es el id de la OT
    * cuando el equipo lo detuvo una orden de trabajo; `workOrderId` viene fijo en ese caso
@@ -67,7 +76,11 @@ export interface MantCatalog {
   version: string
   generatedAt: string
   /** `canRequestParts`: puede pedir repuestos sin OT (`mant:np:create`); un catálogo antiguo no lo trae y la app lo da por falso. */
-  user: { id: string; name: string; worksiteIds: string[]; canRequestParts?: boolean }
+  /**
+   * `canAdjustMilestone`: puede decidir un salto de hito (`mant:schedules:manage`, UI-PAN-6); un catálogo antiguo no lo trae y
+   * la app lo da por falso. El control real es del servidor.
+   */
+  user: { id: string; name: string; worksiteIds: string[]; canRequestParts?: boolean; canAdjustMilestone?: boolean }
   worksites: Array<{ id: string; name: string }>
   /** `alcance=mias` (por defecto): equipos activos de sus faenas, completos. */
   equipment: CatalogEquipment[]

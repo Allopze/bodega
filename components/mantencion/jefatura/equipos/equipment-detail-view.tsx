@@ -225,6 +225,7 @@ export function EquipmentDetailView({
                 <EquipmentPriorPreventiveFields
                   unit={data.unit}
                   intervals={scheduleId ? (edit.scheduleIntervals?.[scheduleId] ?? []) : []}
+                  cyclic={scheduleId ? edit.scheduleCyclic?.[scheduleId] === true : false}
                   hasSchedule={Boolean(scheduleId)}
                   initial={edit.priorPreventive ?? EMPTY_PRIOR_PREVENTIVE}
                   error={error}

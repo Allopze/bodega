@@ -157,6 +157,47 @@ export const mantRecordCorrectives = pgTable("mant_record_correctives", {
   check("mant_record_correctives_work_types_valid", sql`jsonb_array_length(${table.workTypes}) >= 1`),
 ])
 
+/**
+ * Hito de una preventiva firmada (UI-PAN-6, 2026-11-30): qué hito cubrió, cuál tocaba al firmar y de
+ * dónde salió el dato. Hija 1:1 de `mant_records` (mismo patrón que `mant_record_correctives`) y no
+ * columnas de la fila firmada, porque un registro firmado nunca se edita: el backfill y la
+ * confirmación de jefatura escriben el hito después de la firma sin tocar el documento ni su PDF.
+ *
+ * El hito es un NÚMERO GUARDADO (lectura nominal, múltiplo de la base de la pauta), no se deduce de
+ * la lectura. La regla vive en `lib/mantencion/milestones.ts`; el CHECK de forma repite lo que esa
+ * regla garantiza para que ningún camino escriba un hito incoherente.
+ * - `covered`: hito que cubrió. Nulo sólo con `basis = 'por_confirmar'`.
+ * - `due`: hito que tocaba al firmar (el pendiente de ese momento).
+ * - `basis`: `pendiente`, `salto` (decisión de jefatura), `ancla` (primera sin anterior), `repetida`,
+ *   `migrada` (la calculó el backfill), `confirmada` (jefatura resolvió un `por_confirmar`) o
+ *   `por_confirmar`.
+ * - `review_code`: por qué quedó por confirmar; obligatorio si y sólo si `por_confirmar`.
+ * - `reason`/`decided_by`/`decided_at`: quién, cuándo y por qué en un `salto` o una `confirmada`.
+ */
+export const mantRecordMilestones = pgTable("mant_record_milestones", {
+  recordId:   text("record_id").primaryKey().references(() => mantRecords.id, { onDelete: "cascade" }),
+  covered:    integer("covered"),
+  due:        integer("due"),
+  basis:      text("basis").notNull(),
+  reviewCode: text("review_code"),
+  reason:     text("reason"),
+  decidedBy:  text("decided_by").references(() => users.id, { onDelete: "restrict" }),
+  decidedAt:  timestamp("decided_at", { withTimezone: true, mode: "string" }),
+  createdAt:  timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  updatedAt:  timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  index("mant_record_milestones_review_idx").on(table.recordId).where(sql`${table.basis} = 'por_confirmar'`),
+  check("mant_record_milestones_basis_valid", sql`${table.basis} IN ('pendiente', 'salto', 'ancla', 'repetida', 'migrada', 'confirmada', 'por_confirmar')`),
+  check("mant_record_milestones_shape_valid", sql`(${table.basis} = 'por_confirmar') = (${table.covered} IS NULL)
+    AND (${table.basis} = 'por_confirmar') = (${table.reviewCode} IS NOT NULL)
+    AND (${table.covered} IS NULL OR ${table.covered} > 0)
+    AND (${table.due} IS NULL OR ${table.due} > 0)
+    AND (${table.basis} NOT IN ('pendiente', 'migrada', 'ancla') OR (${table.due} IS NOT NULL AND ${table.covered} = ${table.due}))
+    AND (${table.basis} <> 'salto' OR (${table.due} IS NOT NULL AND ${table.covered} > ${table.due}))
+    AND (${table.basis} <> 'repetida' OR (${table.due} IS NOT NULL AND ${table.covered} < ${table.due}))
+    AND (${table.basis} NOT IN ('salto', 'confirmada') OR (${table.decidedBy} IS NOT NULL AND ${table.decidedAt} IS NOT NULL AND char_length(btrim(coalesce(${table.reason}, ''))) >= 10))`),
+])
+
 /** Un trabajo de la correctiva: su tipo (snapshot de nombre), sus horas y sus repuestos. */
 export const mantRecordJobs = pgTable("mant_record_jobs", {
   id:           text("id").primaryKey(),
@@ -346,6 +387,7 @@ export const mantRecordsRelations = relations(mantRecords, ({ one, many }) => ({
   schedule:         one(mantSchedules, { fields: [mantRecords.scheduleId], references: [mantSchedules.id] }),
   workOrder:        one(mantWorkOrders, { fields: [mantRecords.workOrderId], references: [mantWorkOrders.id] }),
   corrective:       one(mantRecordCorrectives, { fields: [mantRecords.id], references: [mantRecordCorrectives.recordId] }),
+  milestone:        one(mantRecordMilestones, { fields: [mantRecords.id], references: [mantRecordMilestones.recordId] }),
   items:            many(mantRecordItems),
   jobs:             many(mantRecordJobs),
   parts:            many(mantRecordParts),
@@ -353,6 +395,11 @@ export const mantRecordsRelations = relations(mantRecords, ({ one, many }) => ({
   photos:           many(mantRecordPhotos),
   workshopUpdates:  many(mantWorkshopUpdates),
   observations:     many(mantRecordObservations),
+}))
+
+export const mantRecordMilestonesRelations = relations(mantRecordMilestones, ({ one }) => ({
+  record:    one(mantRecords, { fields: [mantRecordMilestones.recordId], references: [mantRecords.id] }),
+  decidedByUser: one(users, { fields: [mantRecordMilestones.decidedBy], references: [users.id] }),
 }))
 
 export const mantRecordItemsRelations = relations(mantRecordItems, ({ one }) => ({

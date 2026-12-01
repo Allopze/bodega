@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { buildRows } from "../fleet-view"
 import { flowReducer, type FlowAction } from "../flow"
-import { buildFlowEnv } from "../flow-env"
+import { buildFlowEnv, reconcileDraft } from "../flow-env"
 import { buildRecord, draftFromRejected } from "../flow-record"
 import { newDraft, normalizeDraft, STEPS_VERSION, stepsFor, type FlowDraft } from "../flow-types"
 import { analyzeLecture, checklistCounts, faltaText, validateAll, validateStep, type FlowCtx } from "../flow-validate"
@@ -49,8 +49,8 @@ describe("reductor del flujo: «Cambiar» desde Revisar", () => {
   })
 
   it("cambiar la lectura a otra pauta con ítems nuevos invalida la pauta y se detiene ahí", () => {
-    // Sin lecturas previas: ningún aviso de salto ni de orden interfiere.
-    const ctx = ctxFor({ readings: [], initialReading: null })
+    // Sin lecturas previas: ningún aviso de salto ni de orden interfiere. Sin mantención anterior (ancla) la lectura sugiere el intervalo.
+    const ctx = ctxFor({ readings: [], initialReading: null, lastPreventive: null, milestone: { covered: null, unresolved: false } })
     const env = buildFlowEnv(ctx)
     let draft = start(ctx)
     draft = run(draft, ctx, { type: "patch", patch: { readingText: "20200" } }, { type: "next", env })
@@ -228,13 +228,97 @@ describe("lectura", () => {
     expect(draft.errors.reading).toMatch(/Es menor que la lectura de 40\.312 km del 01-10-2026/)
   })
 
-  it("elegir otro intervalo exige motivo; la fecha no puede ser futura", () => {
-    const ctx = ctxFor()
+  it("en el ancla (sin mantención anterior) elegir otro intervalo exige motivo; la fecha no puede ser futura", () => {
+    const ctx = ctxFor({ lastPreventive: null, milestone: { covered: null, unresolved: false } })
     const env = buildFlowEnv(ctx)
     let draft = run(start(ctx), ctx, { type: "patch", patch: { readingText: "40312", intervalIndex: 1 } }, { type: "next", env })
     expect(draft.errors.ivReason).toBe("Explica por qué usas otro intervalo.")
     draft = run(draft, ctx, { type: "patch", patch: { intervalReason: "la anterior quedó incompleta", workDate: "2026-12-01" } }, { type: "next", env })
     expect(draft.errors.workDate).toMatch(/futura/)
+  })
+})
+
+describe("hito de la preventiva (UI-PAN-6)", () => {
+  // Lo último cubierto fue el 30.000: toca el 40.000 (servicio de 40.000 km).
+  const pendiente = (permit = false) => ({ ...ctxFor(), canAdjustMilestone: permit })
+
+  it("con mantención anterior la pendiente se hace siempre: la lectura no cambia el intervalo, sólo el atraso", () => {
+    const ctx = pendiente()
+    for (const [reading, kind, amount] of [["40010", "a_tiempo", 0], ["55000", "atrasada", 15_000], ["29000", "adelantada", 11_000]] as const) {
+      const analysis = analyzeLecture({ ...start(ctx), readingText: reading }, ctx.row)
+      expect(analysis.intervalValue).toBe(40_000)
+      expect(analysis.milestone).toMatchObject({ mode: "pendiente", pending: 40_000, covered: 40_000, due: 40_000, skipTo: 50_000 })
+      expect(analysis.milestone?.lateness).toEqual({ kind, amount })
+      expect(analysis.manual).toBe(false)
+    }
+  })
+
+  it("al salir de «Lectura» el hito y lo que tocaba quedan congelados en el borrador y viajan en el registro", () => {
+    const ctx = pendiente()
+    const draft = preventiveAtReview(ctx)
+    expect(draft.milestone).toBe(40_000)
+    expect(draft.dueMilestone).toBe(40_000)
+    const built = buildRecord(draft, { row: ctx.row!, deviceId: UUID(900), appVersion: "1.0", offlineSince: null, now: new Date("2026-10-28T15:30:00Z") })
+    expect(built.ok).toBe(true)
+    if (!built.ok || built.payload.kind !== "P") return
+    expect(built.payload).toMatchObject({ milestone: 40_000, dueMilestone: 40_000, intervalValue: 40_000, manualScheduleReason: null })
+    expect(built.summary.milestone).toBe(40_000)
+  })
+
+  it("el salto exige permiso y un motivo de 10 caracteres; sin el permiso el servidor igual lo rechaza", () => {
+    const denied = pendiente(false)
+    const env = buildFlowEnv(denied)
+    let draft = run(start(denied), denied, { type: "patch", patch: { readingText: "41000", skipNext: true, intervalReason: "Se adelantó por el contrato" } }, { type: "next", env })
+    expect(draft.errors.ivReason).toBe("Sólo jefatura puede hacer el hito siguiente al que toca.")
+
+    const allowed = pendiente(true)
+    const envAllowed = buildFlowEnv(allowed)
+    draft = run(start(allowed), allowed, { type: "patch", patch: { readingText: "41000", skipNext: true, intervalReason: "corto" } }, { type: "next", env: envAllowed })
+    expect(draft.errors.ivReason).toMatch(/mínimo 10 caracteres/)
+    draft = run(draft, allowed, { type: "patch", patch: { intervalReason: "Se adelantó por el contrato" } }, { type: "next", env: envAllowed })
+    expect(stepsFor("P")[draft.step]).toBe("pauta")
+    // Pendiente 40.000 (servicio de 40.000 km); el salto cubre el 50.000, que en esta pauta es un servicio de 10.000 km.
+    expect(draft).toMatchObject({ milestone: 50_000, dueMilestone: 40_000, intervalValue: 10_000, suggestedIntervalValue: 40_000 })
+    const signed = { ...draft, photos: { filtros: UUID(11), sticker: UUID(12), correctiva: [] }, notes: "sin novedad" }
+    const built = buildRecord(signed, { row: allowed.row!, deviceId: UUID(900), appVersion: "1.0", offlineSince: null, now: new Date("2026-10-28T15:30:00Z") })
+    expect(built.ok).toBe(true)
+    expect(built.ok && built.payload.kind === "P" ? built.payload : null).toMatchObject({ milestone: 50_000, dueMilestone: 40_000, intervalValue: 10_000, manualScheduleReason: "Se adelantó por el contrato" })
+  })
+
+  it("sin mantención anterior (ancla) el hito de arranque es el más cercano a la lectura con el servicio elegido", () => {
+    const ctx = ctxFor({ lastPreventive: null, milestone: { covered: null, unresolved: false } })
+    const analysis = analyzeLecture({ ...start(ctx), readingText: "40312" }, ctx.row)
+    expect(analysis.milestone).toMatchObject({ mode: "ancla", pending: null, covered: 40_000, due: 40_000 })
+    // Con otro intervalo elegido (20.000) el hito es el más cercano a la lectura que tiene ese servicio (60.000: el 20.000 y el 60.000 son de 20.000 km).
+    const other = analyzeLecture({ ...start(ctx), readingText: "40312", intervalIndex: 1 }, ctx.row)
+    expect(other).toMatchObject({ intervalValue: 20_000, manual: true })
+    expect(other.milestone?.covered).toBe(60_000)
+  })
+
+  it("con la cadena sin resolver no se propone nada nuevo: la lectura sólo orienta y el registro viaja con ese hito para que el servidor lo deje por confirmar", () => {
+    const ctx = ctxFor({ milestone: { covered: null, unresolved: true } })
+    const analysis = analyzeLecture({ ...start(ctx), readingText: "40312" }, ctx.row)
+    expect(analysis.milestone).toMatchObject({ mode: "sin_resolver", due: null, covered: 40_000 })
+    const noChips = analyzeLecture({ ...start(ctx), readingText: "40312", intervalIndex: 0 }, ctx.row)
+    expect(noChips.manual).toBe(false)
+  })
+
+  it("un catálogo anterior a los hitos (sin `milestone`) con una preventiva que manda queda sin resolver", () => {
+    const ctx = ctxFor({ milestone: undefined })
+    expect(ctx.row?.chain).toEqual({ covered: null, unresolved: true })
+    expect(ctx.row?.status.milestoneUnresolved).toBe(true)
+  })
+
+  it("un registro encolado con hito avanza la cadena local; uno de la app anterior (sin hito) la deja sin resolver", () => {
+    const ctx = ctxFor()
+    const queued = recordItem(UUID(1), "u-1", [UUID(11), UUID(12)])
+    const summary = { ...queued.summary, workDate: "2026-10-27", reading: 40_100 }
+    const withMilestone = buildRows(storedCatalog("u-1", [equipment()]), [{ ...queued, summary: { ...summary, milestone: 40_000 } }])[0]
+    expect(withMilestone?.chain).toEqual({ covered: 40_000, unresolved: false })
+    expect(withMilestone?.status).toMatchObject({ nextReading: 50_000, milestoneUnresolved: false })
+    const legacy = buildRows(storedCatalog("u-1", [equipment()]), [{ ...queued, summary }])[0]
+    expect(legacy?.chain.unresolved).toBe(true)
+    expect(ctx.row?.chain).toEqual({ covered: 30_000, unresolved: false })
   })
 })
 
@@ -399,5 +483,44 @@ describe("registro firmado", () => {
     // Con la cantidad puesta deja de avisar y se firma como siempre.
     const fixed = run(draft, ctx, { type: "jobPart", workTypeId: "t-1", index: 0, field: "quantity", text: "2" })
     expect(validateStep(fixed, "trabajo", ctx)["job:t-1"]).toBeUndefined()
+  })
+})
+
+describe("borrador guardado antes de los hitos (UI-PAN-6)", () => {
+  // Un borrador viejo: pauta y servicio congelados, sin hito.
+  const legacyDraft = (ctx: FlowCtx, patch: Partial<FlowDraft>): FlowDraft => {
+    const draft = preventiveAtReview(ctx)
+    const raw = { ...draft, milestone: null, dueMilestone: null, skipNext: undefined, ...patch } as unknown as FlowDraft
+    return normalizeDraft(raw)
+  }
+
+  it("normalizeDraft le pone los campos nuevos", () => {
+    const ctx = ctxFor()
+    const draft = legacyDraft(ctx, {})
+    expect(draft).toMatchObject({ skipNext: false, milestone: null, dueMilestone: null })
+  })
+
+  it("si su servicio congelado es el del pendiente, sólo se completa el hito", () => {
+    const ctx = ctxFor()
+    const fix = reconcileDraft(legacyDraft(ctx, {}), ctx.row)
+    expect(fix).toEqual({ patch: { milestone: 40_000, dueMilestone: 40_000, skipNext: false }, notice: null })
+  })
+
+  it("si no, vuelve a «Lectura» con el aviso de lo que tocaba y conserva las marcas", () => {
+    const ctx = ctxFor()
+    const draft = legacyDraft(ctx, { intervalValue: 10_000, suggestedIntervalValue: 10_000, intervalIndex: 0, intervalReason: "antiguo" })
+    const fix = reconcileDraft(draft, ctx.row)
+    expect(fix?.notice).toBe("Revisa la pauta: tocaba la de 40.000 km.")
+    expect(fix?.patch).toMatchObject({ step: 1, milestone: null, intervalValue: null, intervalIndex: null, intervalReason: "", checklist: [] })
+    // No toca lo que ya marcó: las marcas se filtran al volver a salir de «Lectura».
+    expect(fix?.patch).not.toHaveProperty("marks")
+  })
+
+  it("no toca una correctiva, un borrador que ya trae hito ni uno que aún no pasó por «Lectura»", () => {
+    const ctx = ctxFor()
+    expect(reconcileDraft(start(ctx, "C"), ctx.row)).toBeNull()
+    expect(reconcileDraft({ ...legacyDraft(ctx, {}), milestone: 40_000 }, ctx.row)).toBeNull()
+    expect(reconcileDraft(start(ctx), ctx.row)).toBeNull()
+    expect(reconcileDraft(legacyDraft(ctx, {}), null)).toBeNull()
   })
 })

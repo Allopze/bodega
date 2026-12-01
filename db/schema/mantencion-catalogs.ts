@@ -112,6 +112,13 @@ export const mantEquipmentProfiles = pgTable("mant_equipment_profiles", {
   priorPreventiveReading:    numeric("prior_preventive_reading", { precision: 14, scale: 1, mode: "number" }),
   /** Servicio de la pauta que fue (10.000, 40.000…), en la unidad del equipo. */
   priorPreventiveInterval:   integer("prior_preventive_interval"),
+  /**
+   * Hito que cubrió esa preventiva (UI-PAN-6): lectura nominal, múltiplo de la base de la pauta,
+   * cuyo servicio es `prior_preventive_interval`. Nulo = por confirmar (las declaradas anteriores a
+   * este campo que el backfill no pudo fijar sin adivinar). Una declaración nueva lo exige en el
+   * servidor; no entra al CHECK «las cuatro juntas» porque las ya cargadas no lo tenían.
+   */
+  priorPreventiveMilestone:  integer("prior_preventive_milestone"),
   /** Respaldo: número de orden de trabajo o de factura. Obligatorio. */
   priorPreventiveEvidence:   text("prior_preventive_evidence"),
   /** Quién la declaró (el Jefe de Mantención); quién la cargó queda en la bitácora. */
@@ -132,6 +139,7 @@ export const mantEquipmentProfiles = pgTable("mant_equipment_profiles", {
   check("mant_equipment_profiles_prior_preventive_all", sql`(${table.priorPreventiveDate} IS NULL) = (${table.priorPreventiveReading} IS NULL)
     AND (${table.priorPreventiveDate} IS NULL) = (${table.priorPreventiveInterval} IS NULL)
     AND (${table.priorPreventiveDate} IS NULL) = (${table.priorPreventiveEvidence} IS NULL)`),
+  check("mant_equipment_profiles_prior_milestone_valid", sql`${table.priorPreventiveMilestone} IS NULL OR (${table.priorPreventiveMilestone} > 0 AND ${table.priorPreventiveDate} IS NOT NULL)`),
   check("mant_equipment_profiles_prior_preventive_valid", sql`(${table.priorPreventiveReading} IS NULL OR ${table.priorPreventiveReading} >= 0)
     AND (${table.priorPreventiveInterval} IS NULL OR ${table.priorPreventiveInterval} > 0)
     AND (${table.priorPreventiveEvidence} IS NULL OR btrim(${table.priorPreventiveEvidence}) <> '')`),

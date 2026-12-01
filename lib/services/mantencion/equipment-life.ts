@@ -2,9 +2,11 @@ import { and, asc, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import {
-  fleetVehicleDocuments, fuelVehicles, mantRecordCorrectives, mantRecordVoids, mantRecords, mantWorkOrders, mantWorkshopUpdates, users, worksites,
+  fleetVehicleDocuments, fuelVehicles, mantRecordCorrectives, mantRecordMilestones, mantRecordVoids, mantRecords, mantWorkOrders, mantWorkshopUpdates, users, worksites,
 } from "@/db/schema"
 import { expiryState, type ExpiryState } from "@/lib/expiry"
+import type { MilestoneInfo } from "@/lib/mantencion/milestone-text"
+import type { MilestoneBasis } from "@/lib/mantencion/milestones"
 import { workshopState } from "@/lib/mantencion/status"
 import type { MantExecutorKind, MantRecordKind, MantRecordStatus, MantReview, MantUnit } from "@/lib/mantencion/types"
 import { OT_OPEN_STATUSES, OT_PERMISSIONS, type OtStatus } from "@/lib/mantencion/work-order-states"
@@ -53,6 +55,8 @@ export interface LifeRow {
   voidReason: string | null
   voidedAt: string | null
   voidedByName: string | null
+  /** Hito de la preventiva (UI-PAN-6): lo que cubrió, lo que tocaba y quién decidió un salto. `null` = sin fila (anterior a los hitos) o correctiva. */
+  milestone?: MilestoneInfo | null
 }
 
 export interface LifeTotals {
@@ -92,6 +96,7 @@ export async function loadLifeRows(
 ): Promise<{ rows: LifeRow[]; hasMore: boolean }> {
   const registrar = alias(users, "registrar")
   const voider = alias(users, "voider")
+  const decider = alias(users, "decider")
   const query = db
     .select({
       record: mantRecords,
@@ -101,11 +106,15 @@ export async function loadLifeRows(
       voidReason: mantRecordVoids.reason,
       voidedAt: mantRecordVoids.createdAt,
       voidedByName: voider.name,
+      milestone: mantRecordMilestones,
+      milestoneDecidedBy: decider.name,
     })
     .from(mantRecords)
     .innerJoin(worksites, eq(worksites.id, mantRecords.worksiteId))
     .innerJoin(registrar, eq(registrar.id, mantRecords.registeredBy))
     .leftJoin(mantRecordCorrectives, eq(mantRecordCorrectives.recordId, mantRecords.id))
+    .leftJoin(mantRecordMilestones, eq(mantRecordMilestones.recordId, mantRecords.id))
+    .leftJoin(decider, eq(decider.id, mantRecordMilestones.decidedBy))
     .leftJoin(mantRecordVoids, eq(mantRecordVoids.recordId, mantRecords.id))
     .leftJoin(voider, eq(voider.id, mantRecordVoids.userId))
     .where(and(eq(mantRecords.vehicleId, vehicleId), visibility))
@@ -127,7 +136,7 @@ export async function loadLifeRows(
   }
   const today = todayInChile()
 
-  const rows = kept.map<LifeRow>(({ record: r, corrective: c, worksiteName, registeredByName, voidReason, voidedAt, voidedByName }) => {
+  const rows = kept.map<LifeRow>(({ record: r, corrective: c, worksiteName, registeredByName, voidReason, voidedAt, voidedByName, milestone, milestoneDecidedBy }) => {
     // Un anulado no deja el equipo en taller ni acumula «días en taller»: sólo el vigente tiene estado.
     const inWorkshopNow = !!c?.inWorkshop && r.status === "vigente"
     const workshop = inWorkshopNow
@@ -144,6 +153,9 @@ export async function loadLifeRows(
       workshopExitDate: workshop?.exitDate ?? null,
       daysInWorkshop: workshop?.daysStopped ?? null,
       voidReason, voidedAt, voidedByName,
+      milestone: milestone && r.kind === "P"
+        ? { covered: milestone.covered, due: milestone.due, basis: milestone.basis as MilestoneBasis, reviewCode: milestone.reviewCode, reason: milestone.reason, decidedByName: milestoneDecidedBy, decidedAt: milestone.decidedAt }
+        : null,
     }
   })
   return { rows, hasMore }

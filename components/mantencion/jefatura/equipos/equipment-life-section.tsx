@@ -4,6 +4,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { executorText, formatHours, formatNumber, formatReading, plural, recordKindText, workshopDaysText } from "@/lib/mantencion/format"
+import { milestoneText } from "@/lib/mantencion/milestone-text"
 import type { LifeRow, LifeTotals, LifeWorkOrders } from "@/lib/services/mantencion/equipment-life"
 import type { EquipmentTimeline } from "@/lib/services/mantencion/maintenance-work"
 import { formatDate, formatDateTime, formatQty } from "@/lib/utils"
@@ -105,6 +106,7 @@ function SignedRecordsSection({ life, code }: { life: EquipmentLifeData; code: s
                   <ResponsiveDataListField label="Horas"><span className="font-mono tabular-nums">{row.hours != null ? formatHours(row.hours) : "—"}</span></ResponsiveDataListField>
                   <ResponsiveDataListField label="Hecho por">{executorText(row)}</ResponsiveDataListField>
                   <ResponsiveDataListField label="En taller">{workshopText(row)}</ResponsiveDataListField>
+                  {milestoneText(row.milestone, row.unit) ? <ResponsiveDataListField label="Hito">{milestoneText(row.milestone, row.unit)}</ResponsiveDataListField> : null}
                 </ResponsiveDataListCard>
               </li>
             ))}
@@ -135,6 +137,7 @@ function SignedRecordsSection({ life, code }: { life: EquipmentLifeData; code: s
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <span className={row.status === "anulado" ? "line-through" : undefined}>{recordKindText(row.kind, row.intervalValue, row.unit)}</span>
+                      {milestoneText(row.milestone, row.unit) ? <span className="mt-0.5 block max-w-72 whitespace-normal text-2xs text-[var(--color-text-muted)]">{milestoneText(row.milestone, row.unit)}</span> : null}
                     </TableCell>
                     <TableCell className="whitespace-nowrap font-mono text-xs">{formatReading(row.reading, row.unit)}</TableCell>
                     <TableCell className="min-w-48 text-xs">{executorText(row)}</TableCell>

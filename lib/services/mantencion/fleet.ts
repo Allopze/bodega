@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, lte, sql, type SQL } from "drizzle
 import { db } from "@/db"
 import {
   fuelEquipmentTypes, fuelMeterReadings, fuelVehicles, mantBrands, mantEquipmentProfiles, mantRecordCorrectives, mantRecords,
-  mantSchedules, mantWorkOrders, mantWorkshopUpdates, worksites,
+  mantRecordMilestones, mantSchedules, mantWorkOrders, mantWorkshopUpdates, worksites,
 } from "@/db/schema"
 import { daysBetween } from "@/lib/mantencion/readings"
 import { todayInChile } from "@/lib/utils"
@@ -14,6 +14,8 @@ import { mergeLatestGpsByVehicle } from "@/lib/integrations/fleet-gps/merge-late
 import { loadLatestGpsRowsForVehicles } from "@/lib/services/fleet-gps-latest"
 import { MANT_GPS_SOURCE_LABEL, pickGpsEstimateReading, type MantGpsReadingSource } from "@/lib/mantencion/gps-estimate"
 import { logger } from "@/lib/logger"
+import type { MilestoneBasis } from "@/lib/mantencion/milestones"
+import { loadMilestoneAggregates } from "./fleet-milestones"
 
 /**
  * Estado de la flota de mantención, calculado en el servidor con las reglas
@@ -45,7 +47,7 @@ export interface FleetRow {
   scheduleName: string | null
   /** Intervalos activos de su pauta, ordenados. */
   intervals: number[]
-  /** Pauta cíclica (ver `suggestInterval`). */
+  /** Pauta cíclica (ver `serviceOfPoint`). */
   cyclic: boolean
   retired: boolean
   retiredReason: string | null
@@ -61,7 +63,21 @@ export interface FleetRow {
     /** Intervalo que la regla sugería al firmar; distinto de `intervalValue` = elección manual. */
     suggestedIntervalValue: number | null
     manualScheduleReason: string | null
+    /** Hito que cubrió (UI-PAN-6); `null` = sin fila de hito o por confirmar. */
+    milestone: number | null
+    /** Hito que tocaba al firmar. */
+    dueMilestone: number | null
+    milestoneBasis: MilestoneBasis | null
+    /** Motivo de un salto o de una confirmación. */
+    milestoneReason: string | null
   }>
+  /**
+   * Cadena de hitos del equipo (UI-PAN-6, la pendiente se hace siempre): el mayor hito cubierto por
+   * sus preventivas vigentes y la declarada, si la cadena está sin resolver (la preventiva más
+   * reciente no tiene hito: su estado usa la regla vieja, marcado) y cuántas preventivas esperan que
+   * jefatura confirme el hito.
+   */
+  milestone: { covered: number | null; unresolved: boolean; toConfirm: number; declaredToConfirm: boolean }
   status: MantEquipmentStatus
   /**
    * Estimación de la próxima mantención con la última lectura GPS, cuando es
@@ -140,6 +156,7 @@ export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> 
       priorPreventiveDate: mantEquipmentProfiles.priorPreventiveDate,
       priorPreventiveReading: mantEquipmentProfiles.priorPreventiveReading,
       priorPreventiveInterval: mantEquipmentProfiles.priorPreventiveInterval,
+      priorPreventiveMilestone: mantEquipmentProfiles.priorPreventiveMilestone,
       priorPreventiveEvidence: mantEquipmentProfiles.priorPreventiveEvidence,
     })
     .from(mantEquipmentProfiles)
@@ -162,10 +179,11 @@ export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> 
   // Nombre e intervalos salen del snapshot VIGENTE de cada pauta, no de las tablas vivas: lo que
   // la jefatura edita en el borrador no cambia el estado de los equipos hasta que lo publica.
   const hourVehicleIds = base.filter((row) => unitFromMeter(row.meterType) === "h").map((row) => row.vehicleId)
-  const [snapshots, readingRows, preventiveRows, workshopRows, workOrderRows, gpsRows, visionlinkRows] = await Promise.all([
+  const [snapshots, readingRows, preventiveRows, milestoneAggregates, workshopRows, workOrderRows, gpsRows, visionlinkRows] = await Promise.all([
     getCurrentScheduleSnapshots(scheduleIds),
     recentRecords(vehicleIds, perEquipment, false),
     recentRecords(vehicleIds, 5, true),
+    loadMilestoneAggregates(vehicleIds),
     openWorkshopRecords(vehicleIds),
     openWorkshopOrders(vehicleIds),
     options.includeGpsEstimate
@@ -263,16 +281,25 @@ export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> 
         intervalValue: item.intervalValue ?? 0,
         suggestedIntervalValue: item.suggestedIntervalValue,
         manualScheduleReason: item.manualScheduleReason,
+        milestone: item.milestoneCovered,
+        dueMilestone: item.milestoneDue,
+        milestoneBasis: item.milestoneBasis as MilestoneBasis | null,
+        milestoneReason: item.milestoneReason,
       }))
     const signed = preventives[0]
     // La declarada (anterior a la plataforma) manda sólo si es más reciente que la última firmada.
     const declared: MantPreventiveSummary | null = row.priorPreventiveDate != null && row.priorPreventiveReading != null && row.priorPreventiveInterval != null
-      ? { reading: row.priorPreventiveReading, date: row.priorPreventiveDate, intervalValue: row.priorPreventiveInterval, origin: "declarada" as const, evidence: row.priorPreventiveEvidence }
+      ? { reading: row.priorPreventiveReading, date: row.priorPreventiveDate, intervalValue: row.priorPreventiveInterval, milestone: row.priorPreventiveMilestone, origin: "declarada" as const, evidence: row.priorPreventiveEvidence }
       : null
     const last = newerPreventive<MantPreventiveSummary>(
-      signed ? { reading: signed.reading, date: signed.date, intervalValue: signed.intervalValue, origin: "firmada", evidence: signed.folio } satisfies MantPreventiveSummary : null,
+      signed ? { reading: signed.reading, date: signed.date, intervalValue: signed.intervalValue, milestone: signed.milestone, origin: "firmada", evidence: signed.folio } satisfies MantPreventiveSummary : null,
       declared,
     )
+    // La cadena: el mayor hito cubierto (vigentes + declarada) y, si la preventiva que manda no tiene hito, sin resolver.
+    const aggregate = milestoneAggregates.get(row.vehicleId)
+    const covered = [aggregate?.maxCovered ?? null, declared?.milestone ?? null].reduce<number | null>((max, value) => (value === null ? max : Math.max(max ?? 0, value)), null)
+    const unresolved = last !== null && (last.milestone ?? null) === null
+    const milestone = { covered, unresolved, toConfirm: aggregate?.toConfirm ?? 0, declaredToConfirm: declared !== null && declared.milestone === null }
     const status = equipmentStatus({
       retired: !row.isActive,
       intervals: row.scheduleId && intervals.length ? intervals : null,
@@ -280,6 +307,8 @@ export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> 
       readings,
       initial: initial ? { ...initial, source: "Lectura inicial" } : null,
       lastPreventive: last,
+      coveredMilestone: covered,
+      milestoneUnresolved: unresolved,
     })
     const gps = gpsByVehicle.get(row.vehicleId)
     const gpsValue = unit === "km" ? (gps?.odometer ?? null) : (gps?.hourMeter ?? null)
@@ -300,6 +329,8 @@ export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> 
           readings: [{ value: estimate.value, date: todayInChile(estimate.at), source: MANT_GPS_SOURCE_LABEL[estimate.source] }],
           initial: initial ? { ...initial, source: "Lectura inicial" } : null,
           lastPreventive: last,
+          coveredMilestone: covered,
+          milestoneUnresolved: unresolved,
         })
       : null
     rows.push({
@@ -325,6 +356,7 @@ export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> 
       initialReading: initial,
       readings,
       recentPreventives: preventives,
+      milestone,
       status,
       gpsStatus,
       gpsReading: estimate?.value ?? null,
@@ -353,12 +385,17 @@ async function recentRecords(vehicleIds: string[], limit: number, preventiveOnly
       intervalValue: mantRecords.intervalValue,
       suggestedIntervalValue: mantRecords.suggestedIntervalValue,
       manualScheduleReason: mantRecords.manualScheduleReason,
+      milestoneCovered: mantRecordMilestones.covered,
+      milestoneDue: mantRecordMilestones.due,
+      milestoneBasis: mantRecordMilestones.basis,
+      milestoneReason: mantRecordMilestones.reason,
       rn: sql<number>`row_number() over (partition by ${mantRecords.vehicleId} order by ${mantRecords.workDate} desc, ${mantRecords.reading} desc)`.as("rn"),
     })
     .from(mantRecords)
     .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantRecords.vehicleId))
     .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
     .innerJoin(mantEquipmentProfiles, eq(mantEquipmentProfiles.vehicleId, mantRecords.vehicleId))
+    .leftJoin(mantRecordMilestones, eq(mantRecordMilestones.recordId, mantRecords.id))
     .where(and(
       inArray(mantRecords.vehicleId, vehicleIds),
       eq(mantRecords.status, "vigente"),

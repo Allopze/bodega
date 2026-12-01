@@ -163,6 +163,7 @@ export async function updateEquipmentPlanAction(_prev: ActionState, formData: Fo
             date: text(formData, "priorPreventiveDate", 10) || null,
             reading: numberOrNull(text(formData, "priorPreventiveReading", 20)),
             intervalValue: numberOrNull(text(formData, "priorPreventiveInterval", 12)),
+            milestone: numberOrNull(text(formData, "priorPreventiveMilestone", 12)),
             evidence: text(formData, "priorPreventiveEvidence", 200) || null,
             declaredBy: guard.session.user.id,
             source: "Editar mantención",

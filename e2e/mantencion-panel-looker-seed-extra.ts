@@ -2,7 +2,8 @@ import { expect, type Download, type Locator, type Page } from "@playwright/test
 import { randomUUID } from "node:crypto"
 import ExcelJS from "exceljs"
 import postgres from "postgres"
-import { baseInterval, suggestInterval } from "../lib/mantencion/schedule"
+import { nextMilestone } from "../lib/mantencion/milestones"
+import { baseInterval, legacyPointForReading } from "../lib/mantencion/schedule"
 import { trackConsole } from "./mantencion-3-helpers"
 import { PERIOD, QA, RUTA, withSql } from "./mantencion-panel-looker-seed"
 
@@ -35,6 +36,8 @@ export const EX = {
   matrix: { id: "qa-looker-veh-x2", code: "QA-LK-X2", plate: "QALKX2" },
   /** Máquina por horas de la faena A con pauta de horas y preventiva declarada. */
   machine: { id: "qa-looker-veh-x3", code: "QA-LK-X3", plate: "QALKX3" },
+  /** Máquina por horas con su declarada atrasada MÁS DE MEDIO INTERVALO: antes salía «antes» en verde; con hitos, «tarde» en rojo (UI-PAN-6). */
+  late: { id: "qa-looker-veh-x6", code: "QA-LK-X6", plate: "QALKX6" },
   bulkDriver: "QA_ CONDUCTOR BULK",
   bulkRows: 30,
   mechanicX: "QA_ MECANICO CUATRO",
@@ -56,8 +59,16 @@ export const SEPTEMBER_CHECKS = [
 ] as const
 
 /** La preventiva declarada de la máquina: B es su lectura; A, la próxima y los faltantes salen de la regla vigente. */
-export const MACHINE_PRIOR = { date: "2026-11-02", reading: 4520, interval: 900, evidence: "QA_ Respaldo X3" } as const
+export const MACHINE_PRIOR = { date: "2026-11-02", reading: 4520, interval: 900, milestone: 4500, evidence: "QA_ Respaldo X3" } as const
 export const MACHINE_CURRENT = { reading: 4780, date: "2026-11-15" } as const
+
+/**
+ * UI-PAN-6: tocaba el hito 4.500 (servicio de 900 h) y se hizo a las 4.700, 200 h tarde (más de medio intervalo base, 150 h).
+ * La regla vieja redondeaba 4.700 al 4.800 y decía «100 h antes» en verde; con el hito guardado dice «200 h tarde» en rojo y la
+ * próxima sigue siendo el 4.800. Fechas relativas a hoy: sólo importa el contraste de la regla, no el calendario.
+ */
+export const LATE_PRIOR = { daysAgo: 20, reading: 4700, interval: 900, milestone: 4500, evidence: "QA_ Respaldo X6" } as const
+export const LATE_CURRENT = { reading: 4750, daysAgo: 2 } as const
 
 const BIODIVERSA = "Biodiversa"
 export const USERS = {
@@ -82,7 +93,7 @@ export const FLOW = {
   recordFolios: ["MR-QA-LOOKER-F1", "MR-QA-LOOKER-F2", "MR-QA-LOOKER-F3", "MR-QA-LOOKER-F4"],
 } as const
 
-const EXTRA_VEHICLES = [EX.bulk.id, EX.matrix.id, EX.machine.id, FLOW.late.id, FLOW.ok.id]
+const EXTRA_VEHICLES = [EX.bulk.id, EX.matrix.id, EX.machine.id, EX.late.id, FLOW.late.id, FLOW.ok.id]
 
 /** Pauta de horas vigente y sus intervalos, tal como los publica la base E2E (no se inventan: salen de ahí). */
 export async function hoursSchedule(sql: Sql): Promise<{ id: string; intervals: number[] }> {
@@ -116,10 +127,10 @@ async function insertVehicle(sql: Sql, vehicle: { id: string; code: string; plat
   await sql`
     insert into mant_equipment_profiles (
       vehicle_id, brand_id, schedule_id, initial_reading, initial_reading_date,
-      prior_preventive_date, prior_preventive_reading, prior_preventive_interval, prior_preventive_evidence
+      prior_preventive_date, prior_preventive_reading, prior_preventive_interval, prior_preventive_milestone, prior_preventive_evidence
     ) values (
       ${vehicle.id}, ${brand.id}, ${extra.scheduleId}, ${MACHINE_CURRENT.reading}, ${MACHINE_CURRENT.date},
-      ${MACHINE_PRIOR.date}, ${MACHINE_PRIOR.reading}, ${MACHINE_PRIOR.interval}, ${MACHINE_PRIOR.evidence}
+      ${MACHINE_PRIOR.date}, ${MACHINE_PRIOR.reading}, ${MACHINE_PRIOR.interval}, ${MACHINE_PRIOR.milestone}, ${MACHINE_PRIOR.evidence}
     )`
 }
 
@@ -218,8 +229,26 @@ async function insertReadingRecord(sql: Sql, admin: string, vehicle: { id: strin
     )`
 }
 
+/** La máquina de la declarada atrasada más de medio intervalo (`LATE_PRIOR`): el contraste entre la regla vieja y el hito guardado. */
+async function insertLateMachine(sql: Sql, schedule: { id: string }) {
+  const [brand] = await sql`select id from mant_brands order by id limit 1`
+  const [type] = await sql`select id, slug from fuel_equipment_types where default_meter_type = 'hour_meter' and is_active order by name limit 1`
+  if (!brand || !type) throw new Error("La carga E2E no trae una marca ni un tipo por horas")
+  await sql`
+    insert into fuel_vehicles (id, code, plate, type, equipment_type_id, worksite_id, meter_type, brand, model, year, is_active)
+    values (${EX.late.id}, ${EX.late.code}, ${EX.late.plate}, ${type.slug}, ${type.id}, ${QA.wsA.id}, 'hour_meter', 'Scania', 'QA Modelo', 2021, true)`
+  await sql`
+    insert into mant_equipment_profiles (
+      vehicle_id, brand_id, schedule_id, initial_reading, initial_reading_date,
+      prior_preventive_date, prior_preventive_reading, prior_preventive_interval, prior_preventive_milestone, prior_preventive_evidence
+    ) values (
+      ${EX.late.id}, ${brand.id}, ${schedule.id}, ${LATE_CURRENT.reading}, ${chileDay(-LATE_CURRENT.daysAgo)},
+      ${chileDay(-LATE_PRIOR.daysAgo)}, ${LATE_PRIOR.reading}, ${LATE_PRIOR.interval}, ${LATE_PRIOR.milestone}, ${LATE_PRIOR.evidence}
+    )`
+}
+
 /** Las dos máquinas del flujo de Planificación y el correctivo del formulario de la vencida. */
-async function insertPlanningFlow(sql: Sql, admin: string, schedule: { id: string }) {
+async function insertPlanningFlow(sql: Sql, admin: string, schedule: { id: string; intervals: number[] }) {
   const [brand] = await sql`select id from mant_brands order by id limit 1`
   const [type] = await sql`select id, slug from fuel_equipment_types where default_meter_type = 'hour_meter' and is_active order by name limit 1`
   if (!brand || !type) throw new Error("La carga E2E no trae una marca ni un tipo por horas")
@@ -230,9 +259,10 @@ async function insertPlanningFlow(sql: Sql, admin: string, schedule: { id: strin
       values (${machine.id}, ${machine.code}, ${machine.plate}, ${type.slug}, ${type.id}, ${QA.wsA.id}, 'hour_meter', 'Scania', 'QA Modelo', 2021, true)`
     await sql`
       insert into mant_equipment_profiles (
-        vehicle_id, brand_id, schedule_id, prior_preventive_date, prior_preventive_reading, prior_preventive_interval, prior_preventive_evidence
+        vehicle_id, brand_id, schedule_id, prior_preventive_date, prior_preventive_reading, prior_preventive_interval, prior_preventive_milestone, prior_preventive_evidence
       ) values (
-        ${machine.id}, ${brand.id}, ${schedule.id}, ${chileDay(-machine.prior.daysAgo)}, ${machine.prior.reading}, ${machine.prior.interval}, ${`QA_ Respaldo ${machine.code}`}
+        ${machine.id}, ${brand.id}, ${schedule.id}, ${chileDay(-machine.prior.daysAgo)}, ${machine.prior.reading}, ${machine.prior.interval},
+        ${legacyPointForReading(schedule.intervals, machine.prior.reading).point}, ${`QA_ Respaldo ${machine.code}`}
       )`
     for (const [position, reading] of machine.readings.entries()) {
       await insertReadingRecord(sql, admin, machine, folios[index * 2 + position]!, reading.daysAgo, reading.value)
@@ -255,12 +285,13 @@ async function insertPlanningFlow(sql: Sql, admin: string, schedule: { id: strin
  * Siembra lo extra que se pida (limpia antes). Devuelve los intervalos de la pauta de horas cuando se sembró la máquina,
  * que son los que gobiernan A, la próxima y los faltantes.
  */
-export async function seedExtra(sql: Sql, parts: { bulk?: boolean; matrix?: boolean; machine?: boolean; flow?: boolean }): Promise<number[]> {
+export async function seedExtra(sql: Sql, parts: { bulk?: boolean; matrix?: boolean; machine?: boolean; flow?: boolean; late?: boolean }): Promise<number[]> {
   await cleanupExtra(sql)
   const admin = await adminId(sql)
   if (parts.bulk) await insertBulkCorrectives(sql, admin)
   if (parts.matrix) await insertMatrixChecks(sql, admin)
   if (parts.flow) await insertPlanningFlow(sql, admin, await hoursSchedule(sql))
+  if (parts.late) await insertLateMachine(sql, await hoursSchedule(sql))
   if (!parts.machine) return []
   const schedule = await hoursSchedule(sql)
   await insertVehicle(sql, EX.machine, "hour_meter", { scheduleId: schedule.id })
@@ -423,9 +454,10 @@ export function pairs(sheet: Sheet, concept: string): string[] {
 
 /** La fila que expresa la regla vigente para la máquina extra: lo que debe mostrar la pantalla y traer el Excel. */
 export function machinePlanning(intervals: readonly number[]) {
-  const programmed = suggestInterval(intervals, MACHINE_PRIOR.reading).point
+  // UI-PAN-6: «tocaba a los» es el hito guardado de la declarada y la próxima, el hito siguiente (no el redondeo de la lectura).
+  const programmed = MACHINE_PRIOR.milestone
   const base = baseInterval(intervals)
-  const next = programmed + base
+  const next = nextMilestone(base, programmed)
   const remaining = next - MACHINE_CURRENT.reading
   return {
     programmed,

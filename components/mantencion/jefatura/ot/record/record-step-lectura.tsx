@@ -1,6 +1,5 @@
 "use client"
 
-import { isDeclaredPreventive, PRIOR_PREVENTIVE_LABEL, preventiveSupportText } from "@/lib/mantencion/preventive-origin"
 import * as React from "react"
 import Link from "next/link"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
@@ -13,6 +12,7 @@ import type { FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { FlowAction } from "@/lib/mantencion/client/flow"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { analyzeLecture, type LectureAnalysis } from "@/lib/mantencion/client/flow-validate"
+import { milestoneView } from "@/lib/mantencion/client/milestone-view"
 import { brandAndModel, formatReading, parseReadingInput, readingFromTyping, recordKindText } from "@/lib/mantencion/format"
 import { formatDate, todayInChile } from "@/lib/utils"
 
@@ -47,9 +47,20 @@ export function AskCallout({ title, children, confirm, revise }: {
   )
 }
 
-/** «Intervalo que toca»: qué toca según la lectura y, si hace falta, otro intervalo con su motivo. */
-function PautaPanel({ draft, dispatch, row, analysis }: { draft: FlowDraft; dispatch: React.Dispatch<FlowAction>; row: FleetRow; analysis: LectureAnalysis }) {
-  const { schedule, suggestion, intervalValue, manual, value } = analysis
+const TONE_CLASS = {
+  ok: "text-[var(--color-text)]",
+  warn: "text-[var(--color-warning-ink)]",
+  danger: "text-[var(--color-danger)]",
+  muted: "text-[var(--color-text-muted)]",
+} as const
+
+/**
+ * «Intervalo que toca» (UI-PAN-6, la pendiente se hace siempre): dice qué toca según lo que ya se hizo, no según la lectura.
+ * Sólo quien tiene `mant:schedules:manage` puede hacer la que sigue (con motivo); el resto no elige otro intervalo. La excepción
+ * es el primer registro de un equipo, sin anterior: ahí se confirma cuál toca.
+ */
+function PautaPanel({ draft, dispatch, row, analysis, canAdjustMilestone }: { draft: FlowDraft; dispatch: React.Dispatch<FlowAction>; row: FleetRow; analysis: LectureAnalysis; canAdjustMilestone: boolean }) {
+  const { schedule, suggestion, intervalValue, value } = analysis
   const unit = row.eq.unit
   if (!schedule || schedule.intervals.length === 0) {
     return (
@@ -59,7 +70,8 @@ function PautaPanel({ draft, dispatch, row, analysis }: { draft: FlowDraft; disp
       </Callout>
     )
   }
-  if (value === null || !suggestion || intervalValue === null) {
+  const view = milestoneView(analysis, row)
+  if (value === null || !suggestion || intervalValue === null || !view) {
     return (
       <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] p-3 text-sm">
         <p className="font-semibold">Intervalo que toca · {schedule.name}</p>
@@ -67,8 +79,8 @@ function PautaPanel({ draft, dispatch, row, analysis }: { draft: FlowDraft; disp
       </div>
     )
   }
-  const last = row.status.lastPreventive
-  const open = draft.intervalOpen || manual
+  const ancla = view.mode === "ancla"
+  const open = ancla && (draft.intervalOpen || analysis.manual)
   return (
     <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] p-3 text-sm">
       <p className="font-semibold">Intervalo que toca · {schedule.name}</p>
@@ -76,12 +88,30 @@ function PautaPanel({ draft, dispatch, row, analysis }: { draft: FlowDraft; disp
         <span className="font-mono text-lg font-semibold tabular-nums">{formatReading(intervalValue, unit)}</span>
         <span className="text-xs text-[var(--color-text-muted)]">{analysis.items.length} ítems</span>
       </p>
-      <p className="mt-1 text-[var(--color-text-muted)]">
-        {manual
-          ? `Lo elegiste a mano. Por la lectura correspondía la de ${formatReading(suggestion.intervalValue, unit)}.`
-          : `Lectura ${formatReading(value, unit)} → toca la de ${formatReading(intervalValue, unit)}${last ? ` (${lastPreventiveLabel(last)}: ${formatReading(last.intervalValue, unit)}, ${formatDate(last.date)}${preventiveSupportText(last) ? `; ${preventiveSupportText(last, { midSentence: true })}` : ""})` : ""}.`}
-      </p>
-      {open ? (
+      <p className={`mt-1 ${view.mode === "pendiente" ? "font-semibold" : ""} ${TONE_CLASS[view.tone]}`} data-testid="hito-titular">{view.headline}</p>
+      {view.hint && <p className="mt-1 text-[var(--color-text-muted)]">{view.hint}</p>}
+      {view.previous && <p className="mt-1 text-[var(--color-text-muted)]">{view.previous}</p>}
+
+      {view.mode === "pendiente" && canAdjustMilestone && (
+        draft.skipNext ? (
+          <div className="mt-2 flex flex-col gap-3">
+            <p className="font-semibold">{view.skipping}</p>
+            <Field label="¿Por qué se hace la que sigue?" htmlFor="ot-rec-ivreason" error={draft.errors.ivReason} required helper="Queda registrado con tu nombre, la fecha y este motivo.">
+              <Input id="ot-rec-ivreason" value={draft.intervalReason} placeholder="Ej: se adelantó por la parada del contrato" maxLength={500}
+                onChange={(event) => dispatch({ type: "patch", patch: { intervalReason: event.target.value } })} />
+            </Field>
+            <Button type="button" variant="link" size="sm" className="self-start px-0" onClick={() => dispatch({ type: "patch", patch: { skipNext: false, intervalReason: "" } })}>
+              Volver a la que toca
+            </Button>
+          </div>
+        ) : (
+          <Button type="button" variant="link" size="sm" className="mt-1 px-0" onClick={() => dispatch({ type: "patch", patch: { skipNext: true } })}>
+            {view.skipLabel}
+          </Button>
+        )
+      )}
+
+      {ancla && (open ? (
         <div className="mt-2 flex flex-col gap-3">
           <div role="group" aria-label="Intervalo a usar" className="flex flex-wrap gap-2">
             {schedule.intervals.map((interval, index) => (
@@ -97,7 +127,7 @@ function PautaPanel({ draft, dispatch, row, analysis }: { draft: FlowDraft; disp
               </Button>
             ))}
           </div>
-          {manual ? (
+          {analysis.manual ? (
             <Field label="¿Por qué usas otro intervalo?" htmlFor="ot-rec-ivreason" error={draft.errors.ivReason} required>
               <Input id="ot-rec-ivreason" value={draft.intervalReason} placeholder="Ej: la anterior quedó incompleta" maxLength={500}
                 onChange={(event) => dispatch({ type: "patch", patch: { intervalReason: event.target.value } })} />
@@ -112,7 +142,7 @@ function PautaPanel({ draft, dispatch, row, analysis }: { draft: FlowDraft; disp
         <Button type="button" variant="link" size="sm" className="mt-1 px-0" onClick={() => dispatch({ type: "patch", patch: { intervalOpen: true } })}>
           Elegir otro intervalo
         </Button>
-      )}
+      ))}
     </div>
   )
 }
@@ -122,10 +152,12 @@ function PautaPanel({ draft, dispatch, row, analysis }: { draft: FlowDraft; disp
  * avisos que piden confirmar —salto de lectura, preventiva repetida— salen aquí
  * mismo, igual que en la app.
  */
-export function RecordStepLectura({ draft, dispatch, row, onConfirm }: {
+export function RecordStepLectura({ draft, dispatch, row, canAdjustMilestone = false, onConfirm }: {
   draft: FlowDraft
   dispatch: React.Dispatch<FlowAction>
   row: FleetRow
+  /** Puede decidir un salto de hito (`mant:schedules:manage`); el servidor lo vuelve a verificar. */
+  canAdjustMilestone?: boolean
   /** Aplica el cambio y sigue al paso siguiente en un solo gesto. */
   onConfirm: (patch: Partial<FlowDraft>) => void
 }) {
@@ -168,7 +200,7 @@ export function RecordStepLectura({ draft, dispatch, row, onConfirm }: {
         />
       )}
 
-      {draft.kind === "P" && <PautaPanel draft={draft} dispatch={dispatch} row={row} analysis={analysis} />}
+      {draft.kind === "P" && <PautaPanel draft={draft} dispatch={dispatch} row={row} analysis={analysis} canAdjustMilestone={canAdjustMilestone} />}
 
       {errors.duplicate && analysis.duplicate && (
         <AskCallout
@@ -191,9 +223,4 @@ export function RecordStepLectura({ draft, dispatch, row, onConfirm }: {
       </Field>
     </div>
   )
-}
-
-/** «última preventiva» o, si es la declarada, «última preventiva declarada, anterior a la plataforma»: nunca parece una firmada. */
-function lastPreventiveLabel(last: Parameters<typeof isDeclaredPreventive>[0]) {
-  return isDeclaredPreventive(last) ? `última preventiva ${PRIOR_PREVENTIVE_LABEL.toLowerCase()}` : "última preventiva"
 }

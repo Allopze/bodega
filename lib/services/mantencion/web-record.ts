@@ -10,7 +10,7 @@ import { logger } from "@/lib/logger"
 import type { MantScheduleSnapshot } from "@/lib/mantencion/types"
 import { resolveMantencionFile } from "@/lib/storage/config"
 import { removeFile } from "@/lib/storage/helpers"
-import { viewerFromSession, type MantViewer } from "./access"
+import { hasMantPermission, viewerFromSession, type MantViewer } from "./access"
 import { toCatalogEquipment } from "./catalog"
 import { listMantCatalogs } from "./catalogs"
 import { loadFleet } from "./fleet"
@@ -54,6 +54,8 @@ export interface WorkOrderRecordForm {
   schedule: MantScheduleSnapshot | null
   /** Faenas de quien registra: el equipo de otra faena sólo se marca, no se bloquea. */
   worksiteIds: string[]
+  /** Quien registra puede decidir un salto de hito (`mant:schedules:manage`, UI-PAN-6); el servidor lo vuelve a verificar. */
+  canAdjustMilestone: boolean
   workTypes: Named[]
   oils: Named[]
   drivers: Named[]
@@ -80,6 +82,7 @@ export async function loadWorkOrderRecordForm(
     equipment: toCatalogEquipment(row),
     schedule: schedule ?? null,
     worksiteIds: [...viewer.worksiteIds],
+    canAdjustMilestone: hasMantPermission(viewer, "mant:schedules:manage"),
     workTypes: brief(catalogs.workTypes),
     oils: brief(catalogs.oils),
     drivers: brief(catalogs.drivers),

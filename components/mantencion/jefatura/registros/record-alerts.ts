@@ -1,4 +1,5 @@
 import { formatNumber, formatReading, plural } from "@/lib/mantencion/format"
+import { MILESTONE_REVIEW_LABELS, type MilestoneReviewCode } from "@/lib/mantencion/milestones"
 import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
 import { STAMP_GAP_LIMIT_HOURS } from "@/lib/services/mantencion/records-filters"
 import { formatDate, formatDateTime } from "@/lib/utils"
@@ -15,7 +16,7 @@ import { photoCaption } from "./photo-labels"
  * se ve en el teléfono ni con teclado.
  */
 export interface RecordAlertTag {
-  key: "jump" | "outside" | "manual" | "duplicate" | "stamp"
+  key: "jump" | "outside" | "manual" | "milestone" | "duplicate" | "stamp"
   /** Nombre corto de la alerta (PDF y filtro). */
   label: string
   /** Titular en tipo oración. */
@@ -32,7 +33,7 @@ export interface RecordAlertTag {
 
 type AlertSource = Pick<
   RecordDetail,
-  | "readingJumpAlert" | "readingJumpConfirmed" | "outOfWorksite" | "worksiteName" | "schedule" | "duplicateOf" | "duplicateConfirmed"
+  | "readingJumpAlert" | "readingJumpConfirmed" | "outOfWorksite" | "worksiteName" | "schedule" | "milestone" | "duplicateOf" | "duplicateConfirmed"
   | "stampGap" | "photos" | "reading" | "unit" | "previousReading" | "equipment" | "receivedAt" | "offlineSince"
 >
 
@@ -45,6 +46,12 @@ export function gapText(hours: number): string {
 }
 
 export const DATA_ANCHOR = "#datos-del-registro"
+
+/** «El servicio hecho no calza con ningún hito cercano a la lectura», dicho en minúscula dentro de una frase. */
+function milestoneReasonText(code: string): string {
+  const text = MILESTONE_REVIEW_LABELS[code as MilestoneReviewCode] ?? code
+  return text.charAt(0).toLowerCase() + text.slice(1)
+}
 
 export function recordAlertTags(detail: AlertSource): RecordAlertTag[] {
   const tags: RecordAlertTag[] = []
@@ -79,7 +86,19 @@ export function recordAlertTags(detail: AlertSource): RecordAlertTag[] {
     })
   }
 
-  if (detail.schedule && detail.schedule.intervalValue !== detail.schedule.suggestedIntervalValue) {
+  const milestone = detail.milestone
+  if (milestone?.basis === "salto" && milestone.covered !== null && milestone.due !== null) {
+    const reason = milestone.reason?.trim()
+    tags.push({
+      key: "manual",
+      label: "Salto de hito",
+      title: "Salto de hito decidido por jefatura",
+      message: `Tocaba la de ${formatReading(milestone.due, detail.unit)} y se hizo la de ${formatReading(milestone.covered, detail.unit)}, que cubre las dos${milestone.decidedByName ? `: lo decidió ${milestone.decidedByName}${milestone.decidedAt ? ` el ${formatDate(milestone.decidedAt)}` : ""}` : ""}. Motivo: ${reason || "sin motivo registrado"}.`,
+      action: "Verifica que el motivo justifique saltarse la mantención pendiente.",
+      anchor: { href: DATA_ANCHOR, label: "Ver la pauta usada" },
+    })
+  } else if (!milestone && detail.schedule && detail.schedule.intervalValue !== detail.schedule.suggestedIntervalValue) {
+    // Un registro anterior a los hitos (sin fila): la comparación de siempre.
     const reason = detail.schedule.manualReason?.trim()
     tags.push({
       key: "manual",
@@ -88,6 +107,28 @@ export function recordAlertTags(detail: AlertSource): RecordAlertTag[] {
       message: `Se hizo la mantención de ${formatReading(detail.schedule.intervalValue, detail.unit)} en vez de la sugerida, de ${formatReading(detail.schedule.suggestedIntervalValue, detail.unit)}. Motivo: ${reason || "sin motivo registrado"}.`,
       action: reason ? "Verifica que el motivo justifique el cambio." : "Pide el motivo al mecánico con «Observar».",
       anchor: { href: DATA_ANCHOR, label: "Ver la pauta usada" },
+    })
+  } else if (milestone && milestone.basis !== "pendiente" && milestone.basis !== "migrada" && milestone.basis !== "por_confirmar" && detail.schedule && detail.schedule.intervalValue !== detail.schedule.suggestedIntervalValue) {
+    // Ancla, repetida o confirmada con otro intervalo del sugerido: el motivo es el del mecánico o de jefatura.
+    const reason = detail.schedule.manualReason?.trim()
+    tags.push({
+      key: "manual",
+      label: "Intervalo elegido a mano",
+      title: "Intervalo elegido a mano",
+      message: `Se hizo la mantención de ${formatReading(detail.schedule.intervalValue, detail.unit)} en vez de la sugerida, de ${formatReading(detail.schedule.suggestedIntervalValue, detail.unit)}. Motivo: ${reason || "sin motivo registrado"}.`,
+      action: reason ? "Verifica que el motivo justifique el cambio." : "Pide el motivo al mecánico con «Observar».",
+      anchor: { href: DATA_ANCHOR, label: "Ver la pauta usada" },
+    })
+  }
+
+  if (milestone?.basis === "por_confirmar") {
+    tags.push({
+      key: "milestone",
+      label: "Hito por confirmar",
+      title: "Falta confirmar el hito de esta preventiva",
+      message: `No se pudo fijar qué hito cubrió esta mantención sin adivinar${milestone.reviewCode ? ` (${milestoneReasonText(milestone.reviewCode)})` : ""}. Mientras tanto, la próxima mantención de este equipo se calcula con la regla anterior y sale marcada.`,
+      action: "Confirma el hito con «Confirmar hito», en los datos del registro: queda con tu nombre y un motivo.",
+      anchor: { href: DATA_ANCHOR, label: "Ver los datos del registro" },
     })
   }
 

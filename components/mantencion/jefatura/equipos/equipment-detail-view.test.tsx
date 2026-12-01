@@ -200,7 +200,7 @@ describe("ficha del equipo: crear una orden de trabajo y el enlace a Flota", () 
 })
 
 describe("ficha del equipo: preventiva declarada, anterior a la plataforma", () => {
-  const prior = { date: "2026-03-10", reading: 60_000, intervalValue: 20_000, evidence: "OT-1234", declaredByName: "Marta Rojas", source: "Editar mantención" }
+  const prior = { date: "2026-03-10", reading: 60_000, intervalValue: 20_000, milestone: 60_000, evidence: "OT-1234", declaredByName: "Marta Rojas", source: "Editar mantención" }
 
   it("si manda la declarada, dice «Declarada, anterior a la plataforma», el respaldo y quién la declaró; nunca un folio", () => {
     render(view({
@@ -230,7 +230,8 @@ describe("ficha del equipo: preventiva declarada, anterior a la plataforma", () 
       schedules: [{ id: "s1", name: "Camiones y tractos", unit: "km" as const, intervalCount: 2 }],
       initial: { scheduleId: "s1", initialReading: "90.000", initialReadingDate: "2026-09-01", retired: false, retiredReason: "" },
       scheduleIntervals: { s1: [20_000, 40_000] },
-      priorPreventive: { date: "2026-03-10", reading: "60.000", interval: "20000", evidence: "OT-1234" },
+      scheduleCyclic: { s1: false },
+      priorPreventive: { date: "2026-03-10", reading: "60.000", interval: "20000", milestone: "60000", evidence: "OT-1234" },
       expectedUpdatedAt: "2026-11-20T15:00:00.123456+00:00",
     }
     render(<EquipmentDetailView data={data({ priorPreventive: prior })} edit={edit} canSeeSchedules={false} canExport={false} justCreated={false} header={HEADER} />)
@@ -245,6 +246,17 @@ describe("ficha del equipo: preventiva declarada, anterior a la plataforma", () 
     expect((within(form).getByLabelText(/^Lectura de la preventiva/) as HTMLInputElement).value).toBe("60.000")
     expect((form.querySelector('input[name="priorPreventiveInterval"]') as HTMLInputElement).value).toBe("20000")
     expect((form.querySelector('input[name="priorPreventiveDate"]') as HTMLInputElement).value).toBe("2026-03-10")
+    // El hito que cubrió (UI-PAN-6) viaja guardado y se elige entre los hitos con ese servicio.
+    expect((form.querySelector('input[name="priorPreventiveMilestone"]') as HTMLInputElement).value).toBe("60000")
+    expect(within(form).getByText(/El hito es la lectura nominal de la mantención/)).toBeDefined()
+  })
+
+  it("una declarada sin hito (por confirmar) avisa en la tarjeta de estado y ofrece elegirlo en «Editar plan de mantención»", () => {
+    render(view({
+      status: { ...data().status, milestoneUnresolved: true, lastPreventive: { reading: 60_000, date: "2026-03-10", intervalValue: 20_000, milestone: null, origin: "declarada", evidence: "OT-1234" } },
+      priorPreventive: { ...prior, milestone: null },
+    }))
+    expect(screen.getByRole("note").textContent).toMatch(/Falta confirmar el hito de la última preventiva/)
   })
 
   it("sin pauta la sección lo dice y no deja elegir el servicio", () => {

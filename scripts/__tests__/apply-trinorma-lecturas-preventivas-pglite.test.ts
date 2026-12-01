@@ -331,13 +331,27 @@ describe.sequential("carga de lecturas y preventivas declaradas", () => {
     expect(after.priorPreventiveDeclaredBy).toBe("u-jefe")
     expect(after.priorPreventiveSource).toBe(loaded.priorPreventiveSource)
 
-    // Si la declaración cambia (otro respaldo), pasa a ser de quien la guarda, con su fuente.
-    const changed = await updateEquipmentPlan(admin, "v-140", {
+    // Una declaración editada ya exige su hito (UI-PAN-6): la carga de la planilla es anterior a los hitos y quedó por confirmar,
+    // pero cambiar el respaldo desde «Editar mantención» no puede dejarla sin él.
+    const withoutMilestone = await updateEquipmentPlan(admin, "v-140", {
       scheduleId: loaded.scheduleId, initialReading: loaded.initialReading, initialReadingDate: "2026-11-18",
       priorPreventive: { ...declaration, evidence: "Factura 9876" },
     }, { active: true, retiredReason: "" })
+    expect(withoutMilestone.ok).toBe(false)
+    expect(!withoutMilestone.ok && withoutMilestone.fieldErrors.priorPreventiveMilestone).toMatch(/Indica qué hito cubrió/)
+    expect((await profile()).priorPreventiveEvidence).toBe(loaded.priorPreventiveEvidence)
+
+    // Con el hito del servicio declarado (el más cercano a su lectura), si la declaración cambia (otro respaldo) pasa a ser de quien la guarda, con su fuente.
+    const { candidateMilestones } = await import("@/lib/mantencion/milestones")
+    const { getCurrentScheduleSnapshots } = await import("@/lib/services/mantencion/schedule-versions")
+    const [snapshot] = await getCurrentScheduleSnapshots([loaded.scheduleId!])
+    const milestone = candidateMilestones(snapshot!.intervals, snapshot!.cyclic, loaded.priorPreventiveInterval!, loaded.priorPreventiveReading!, 1)[0]!
+    const changed = await updateEquipmentPlan(admin, "v-140", {
+      scheduleId: loaded.scheduleId, initialReading: loaded.initialReading, initialReadingDate: "2026-11-18",
+      priorPreventive: { ...declaration, evidence: "Factura 9876", milestone },
+    }, { active: true, retiredReason: "" })
     expect(changed.ok).toBe(true)
-    expect(await profile()).toMatchObject({ priorPreventiveEvidence: "Factura 9876", priorPreventiveDeclaredBy: "u-carga", priorPreventiveSource: "Editar mantención" })
+    expect(await profile()).toMatchObject({ priorPreventiveEvidence: "Factura 9876", priorPreventiveMilestone: milestone, priorPreventiveDeclaredBy: "u-carga", priorPreventiveSource: "Editar mantención" })
   })
 
   it("el servidor rechaza una declaración sin respaldo, posterior a la lectura inicial o con un servicio fuera de la pauta", async () => {

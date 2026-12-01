@@ -113,6 +113,8 @@ export async function seedLookerBase(testDb: DB, now: string): Promise<void> {
     status: "vigente", review: "pendiente", scheduleVersion: 1, scheduleNameSnapshot: "Camiones", intervalValue: 40_000,
     suggestedIntervalValue: 40_000, notes: "Pauta de diciembre",
   })
+  // El hito de esa preventiva (UI-PAN-6): tocaba y cubrió el 150.000. La próxima es el 160.000, no el redondeo de la lectura.
+  await testDb.insert(schema.mantRecordMilestones).values({ recordId: "rec-preventiva", covered: 150_000, due: 150_000, basis: "migrada" })
   await testDb.insert(schema.mantRecordItems).values([
     { id: "i-r1", recordId: "rec-preventiva", itemKey: "r1", groupName: "Motor", itemName: "Cambio aceite", sortOrder: 0, value: "R" },
     { id: "i-r2", recordId: "rec-preventiva", itemKey: "r2", groupName: "Motor", itemName: "Filtro aire", sortOrder: 1, value: "R" },

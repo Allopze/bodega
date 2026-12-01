@@ -42,7 +42,9 @@ export function equipment(overrides: Partial<CatalogEquipment> = {}): CatalogEqu
     brandId: "b-scania", brandName: "Scania", model: "P 410", worksiteId: "ws-bio", worksiteName: "Biodiversa",
     scheduleId: "sch-km", readings: [{ value: 40_312, date: "2026-10-01", source: "MP-BIO-0001" }],
     initialReading: { value: 30_000, date: "2026-01-01" }, state: "vencida", nextReading: 40_000, remaining: -312,
-    nextIntervalValue: 40_000, lastPreventive: { reading: 20_000, date: "2026-09-12", intervalValue: 20_000 },
+    nextIntervalValue: 40_000, lastPreventive: { reading: 30_200, date: "2026-09-12", intervalValue: 10_000, milestone: 30_000 },
+    // UI-PAN-6: la cadena de hitos del equipo. Lo último cubierto fue el 30.000, así que toca el 40.000.
+    milestone: { covered: 30_000, unresolved: false },
     recentPreventives: [], workshop: null,
     ...overrides,
   }

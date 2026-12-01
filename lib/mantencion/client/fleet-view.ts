@@ -21,6 +21,12 @@ export interface FleetRow {
   readings: MantReading[]
   initial: MantReading | null
   recentPreventives: PreventiveRef[]
+  /**
+   * La cadena de hitos del equipo (UI-PAN-6): el mayor hito cubierto —el del catálogo más lo que el propio teléfono registró y
+   * aún no envió— y si está sin resolver (su preventiva más reciente está por confirmar, o el dato no llegó: el estado usa la
+   * regla vieja, marcado).
+   */
+  chain: { covered: number | null; unresolved: boolean }
   /** Su faena es una de las del usuario. */
   mine: boolean
 }
@@ -89,17 +95,23 @@ export function buildRow(eq: CatalogEquipment, schedule: MantScheduleSnapshot | 
   const readings: MantReading[] = eq.readings.map((reading) => ({ value: reading.value, date: reading.date, source: reading.source }))
   const recentPreventives: PreventiveRef[] = [...eq.recentPreventives]
   let lastPreventive = eq.lastPreventive
+  // Un catálogo anterior al formato 10 no trae la cadena: con una preventiva que manda, el hito se desconoce.
+  const chain = { covered: eq.milestone?.covered ?? null, unresolved: eq.milestone ? eq.milestone.unresolved : eq.lastPreventive !== null }
   for (const item of mine) {
     readings.push({ value: item.summary.reading, date: item.summary.workDate, source: item.folio ?? "registro pendiente de envío" })
     if (item.summary.kind === "P" && item.summary.intervalValue != null) {
-      const ref = { reading: item.summary.reading, date: item.summary.workDate, intervalValue: item.summary.intervalValue }
+      const milestone = item.summary.milestone ?? null
+      const ref = { reading: item.summary.reading, date: item.summary.workDate, intervalValue: item.summary.intervalValue, milestone }
       recentPreventives.push({ id: item.id, folio: item.folio, ...ref })
       lastPreventive = newerPreventive(lastPreventive, ref)
+      // Una cola de la app anterior (sin hito) deja la cadena sin resolver; una con hito la avanza.
+      if (milestone === null) chain.unresolved = true
+      else chain.covered = Math.max(chain.covered ?? 0, milestone)
     }
   }
 
   const status: MantEquipmentStatus = mine.length > 0 && schedule
-    ? equipmentStatus({ retired: false, intervals: schedule.intervals, cyclic: schedule.cyclic, readings, initial, lastPreventive })
+    ? equipmentStatus({ retired: false, intervals: schedule.intervals, cyclic: schedule.cyclic, readings, initial, lastPreventive, coveredMilestone: chain.covered, milestoneUnresolved: chain.unresolved })
     : {
         state: eq.state,
         currentReading: currentReading(readings, initial),
@@ -107,8 +119,10 @@ export function buildRow(eq: CatalogEquipment, schedule: MantScheduleSnapshot | 
         remaining: eq.remaining,
         nextIntervalValue: eq.nextIntervalValue,
         lastPreventive,
+        milestone: chain.covered,
+        milestoneUnresolved: chain.unresolved,
       }
-  return { eq, schedule, status, readings, initial, recentPreventives, mine: worksiteIds.has(eq.worksiteId) }
+  return { eq, schedule, status, readings, initial, recentPreventives, chain, mine: worksiteIds.has(eq.worksiteId) }
 }
 
 export function buildRows(stored: StoredCatalog | null, queue: readonly QueueItem[]): FleetRow[] {

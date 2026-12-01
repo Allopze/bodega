@@ -1,10 +1,12 @@
-import { meterName, parseReadingInput, plural } from "../format"
-import { checkReading, type ReadingCheck, type ReadingJump } from "../readings"
-import { baseInterval, checkItemResults, checklistFor, suggestInterval } from "../schedule"
-import { findDuplicatePreventive, type PreventiveRef } from "../status"
+import { formatReading, meterName, plural } from "../format"
+import { MIN_JUMP_REASON } from "../milestones"
+import { checkItemResults } from "../schedule"
 import { parseLocaleNumber } from "../normalize"
-import type { MantChecklistItem, MantScheduleSnapshot, MantSuggestion } from "../types"
+import type { MantChecklistItem } from "../types"
 import type { FleetRow } from "./fleet-view"
+import { analyzeLecture } from "./flow-lecture"
+
+export { analyzeLecture, type LectureAnalysis, type MilestoneAnalysis } from "./flow-lecture"
 import { totalHours, type FlowDraft, type FlowErrors, type FlowPart, type FlowStep } from "./flow-types"
 
 /**
@@ -30,6 +32,8 @@ export interface FlowCtx {
    * «vuelve a elegirlo»). Sin catálogo (aún no bajó) no se juzga nada.
    */
   catalog?: FlowCatalogLists | null
+  /** Puede decidir un salto de hito (`mant:schedules:manage`, UI-PAN-6). El control real es del servidor. */
+  canAdjustMilestone?: boolean
 }
 
 export type StaleKind = "driver" | "oil" | "mechanic" | "workshop" | "workType"
@@ -79,48 +83,6 @@ export const MIN_REASON = 5
 export const HOURS_WARNING = 12
 export const HOURS_MIN = 0.5
 export const HOURS_MAX = 72
-
-export interface LectureAnalysis {
-  value: number | null
-  schedule: MantScheduleSnapshot | null
-  check: ReadingCheck | null
-  jump: ReadingJump | null
-  suggestion: MantSuggestion | null
-  /** Intervalo que se usará (el sugerido o el elegido a mano). */
-  intervalValue: number | null
-  manual: boolean
-  items: MantChecklistItem[]
-  duplicate: PreventiveRef | null
-}
-
-export function analyzeLecture(draft: FlowDraft, row: FleetRow | null): LectureAnalysis {
-  const value = parseReadingInput(draft.readingText).value
-  const schedule = draft.schedule ?? row?.schedule ?? null
-  const empty: LectureAnalysis = { value, schedule, check: null, jump: null, suggestion: null, intervalValue: null, manual: false, items: [], duplicate: null }
-  if (!row || value === null) return empty
-
-  const check = checkReading({ value, workDate: draft.workDate, unit: row.eq.unit, readings: row.readings, initial: row.initial })
-  const jump = check.ok ? check.jump : null
-  if (draft.kind !== "P" || !schedule || schedule.intervals.length === 0) return { ...empty, check, jump }
-
-  const suggestion = suggestInterval(schedule.intervals, value, schedule.cyclic)
-  const chosen = draft.intervalIndex !== null && draft.intervalIndex < schedule.intervals.length ? draft.intervalIndex : suggestion.index
-  const intervalValue = schedule.intervals[chosen] ?? suggestion.intervalValue
-  const duplicate = findDuplicatePreventive({
-    previous: row.recentPreventives,
-    intervalValue,
-    reading: value,
-    workDate: draft.workDate,
-    base: baseInterval(schedule.intervals),
-    excludeId: draft.id,
-  })
-  return {
-    value, schedule, check, jump, suggestion, intervalValue,
-    manual: chosen !== suggestion.index,
-    items: checklistFor(schedule, intervalValue, row.eq.brandId),
-    duplicate,
-  }
-}
 
 export function groupDone(draft: Pick<FlowDraft, "marks" | "reasons">, items: readonly MantChecklistItem[]): boolean {
   return items.every((item) => {
@@ -174,7 +136,13 @@ function validateLectura(draft: FlowDraft, ctx: FlowCtx, errors: FlowErrors): vo
 
   if (draft.kind === "P") {
     if (!analysis.schedule || analysis.schedule.intervals.length === 0) errors.schedule = "Este equipo no tiene pauta asignada: no se puede registrar una preventiva."
-    else if (analysis.manual && draft.intervalReason.trim().length < MIN_NOTE) errors.ivReason = "Explica por qué usas otro intervalo."
+    else if (analysis.milestone?.skipping) {
+      const { covered, pending } = analysis.milestone
+      if (!ctx.canAdjustMilestone) errors.ivReason = "Sólo jefatura puede hacer el hito siguiente al que toca."
+      else if (draft.intervalReason.trim().length < MIN_JUMP_REASON) {
+        errors.ivReason = `Explica por qué se hace la de ${formatReading(covered, row.eq.unit)} en vez de la de ${formatReading(pending ?? covered, row.eq.unit)} (mínimo ${MIN_JUMP_REASON} caracteres).`
+      }
+    } else if (analysis.manual && draft.intervalReason.trim().length < MIN_NOTE) errors.ivReason = "Explica por qué usas otro intervalo."
   }
   if (Object.keys(errors).length > 0 || analysis.value === null) return
   // Avisos que se confirman una vez: el salto de lectura (regla 3) y la preventiva repetida (regla 7).

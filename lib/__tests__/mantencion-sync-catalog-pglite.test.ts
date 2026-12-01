@@ -303,3 +303,35 @@ describe("POST /sync/observaciones", () => {
     expect((await fetchCatalog(IDS.mecBio)).body.observations).toEqual([])
   })
 })
+
+describe("catálogo · hitos de la preventiva (formato 10, UI-PAN-6)", () => {
+  async function createPreventive(userId: string, overrides: Record<string, unknown> = {}) {
+    const photos = [{ id: crypto.randomUUID(), kind: "filtros" }, { id: crypto.randomUUID(), kind: "sticker" }]
+    for (const photo of photos) await insertOrphanPhoto(testDb, { id: photo.id, userId, kind: photo.kind as "filtros" | "sticker" })
+    const body = preventiveBody(photos, overrides)
+    const result = await post(registros, "/api/mantencion/sync/registros", userId, body)
+    expect(result.status).toBe(200)
+    return String(body.id)
+  }
+
+  it("el equipo trae su hito cubierto y la preventiva reciente su hito; `canAdjustMilestone` sigue al permiso, no a la interfaz", async () => {
+    await createPreventive(IDS.mecBio, { milestone: 10_000, reading: 10_300 })
+    const { body } = await fetchCatalog(IDS.mecBio)
+    const truck = body.equipment.find((equipment) => equipment.code === "KA-135")!
+    expect(truck.milestone).toEqual({ covered: 10_000, unresolved: false })
+    expect(truck.recentPreventives[0]).toMatchObject({ milestone: 10_000, intervalValue: 10_000 })
+    expect(truck).toMatchObject({ nextReading: 20_000, nextIntervalValue: 20_000, state: "al_dia" })
+    // El motivo de un salto es de jefatura: no baja al teléfono.
+    expect(Object.keys(truck.recentPreventives[0]!)).not.toContain("milestoneReason")
+    expect(body.user.canAdjustMilestone).toBe(false)
+    const jefe = (await fetchCatalog(IDS.jefe)).body
+    expect(jefe.user.canAdjustMilestone).toBe(true)
+  })
+
+  it("la huella del catálogo cambia cuando cambia sólo la fila del hito (jefatura confirma o el backfill escribe), sin tocar el registro firmado", async () => {
+    const id = await createPreventive(IDS.mecBio, { milestone: 10_000, reading: 10_300 })
+    const before = (await fetchCatalog(IDS.mecBio)).body.version
+    await testDb.update(schema.mantRecordMilestones).set({ updatedAt: new Date(Date.now() + 60_000).toISOString() }).where(eq(schema.mantRecordMilestones.recordId, id))
+    expect((await fetchCatalog(IDS.mecBio)).body.version).not.toBe(before)
+  })
+})
