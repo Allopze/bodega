@@ -9,7 +9,18 @@ import { render, screen } from "@testing-library/react"
  * La página se arma como servidor: se prueba su árbol de elementos, con la base y la autorización simuladas.
  */
 
-const { loadFleet, perms } = vi.hoisted(() => ({ loadFleet: vi.fn(), perms: { list: [] as string[] } }))
+const { loadFleet, perms, tableProps, orderLoaders } = vi.hoisted(() => ({
+  loadFleet: vi.fn(),
+  perms: { list: [] as string[] },
+  tableProps: { last: null as null | Record<string, unknown> },
+  orderLoaders: {
+    listWorkOrderEquipmentOptions: vi.fn(async () => [{ id: "v-KA-3", code: "KA-3" }]),
+    listAssignableMechanics: vi.fn(async () => []),
+    listWorksiteMechanics: vi.fn(async () => []),
+    listExecutionWorksiteOptions: vi.fn(async () => []),
+    loadOpenWorkOrdersByVehicle: vi.fn(async () => ({ "v-KA-4": { id: "ot-1", folio: "OT-STF-0001", count: 1 } })),
+  },
+}))
 
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }))
 vi.mock("@/lib/auth/can", () => ({
@@ -26,7 +37,12 @@ vi.mock("@/components/mantencion/jefatura/equipos/add-equipment-button", () => (
 vi.mock("@/components/mantencion/jefatura/shared/mechanic-app-install-dialog", () => ({ MechanicAppInstallDialog: () => null }))
 vi.mock("@/components/mantencion/jefatura/equipos/equipment-export-button", () => ({ EquipmentExportButton: () => null }))
 vi.mock("@/components/mantencion/jefatura/equipos/equipment-filters", () => ({ EquipmentFilters: () => null }))
-vi.mock("@/components/mantencion/jefatura/equipos/equipment-table", () => ({ EquipmentTable: () => null }))
+vi.mock("@/components/mantencion/jefatura/equipos/equipment-table", () => ({
+  EquipmentTable: (props: Record<string, unknown>) => { tableProps.last = props; return null },
+}))
+vi.mock("@/lib/services/mantencion/work-orders/query", () => orderLoaders)
+vi.mock("@/lib/services/mantencion/equipment", () => ({ loadOpenWorkOrdersByVehicle: orderLoaders.loadOpenWorkOrdersByVehicle }))
+vi.mock("@/lib/services/system-settings", () => ({ getOperationalSettings: async () => ({ mantencionActionTypeRequired: 0 }) }))
 
 const { default: EquipmentPage } = await import("./page")
 
@@ -46,6 +62,8 @@ async function renderPage() {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
+  tableProps.last = null
   loadFleet.mockReset()
   loadFleet.mockResolvedValue([fleetRow("KA-1", "sin_lecturas"), fleetRow("KA-2", "al_dia")])
 })
@@ -64,5 +82,41 @@ describe("«Falta completar» de Equipos: la lectura inicial", () => {
     expect(screen.getByText(/Falta la lectura inicial\. La carga la jefatura de mantención\./)).toBeDefined()
     expect(screen.queryByText(/cárgala en su ficha/)).toBeNull()
     expect(screen.getByRole("link", { name: "Ver equipos sin lecturas" })).toBeDefined()
+  })
+})
+
+describe("«Crear OT» en la fila: lo que la página le entrega a la tabla", () => {
+  beforeEach(() => {
+    loadFleet.mockResolvedValue([fleetRow("KA-1", "al_dia"), fleetRow("KA-3", "vencida"), fleetRow("KA-4", "proxima")])
+  })
+
+  it("con permiso de crear OT carga el formulario una vez y pide la OT abierta sólo de los vencidos y próximos", async () => {
+    perms.list = ["mant:records:view_worksite", "mant:ot:create"]
+    await renderPage()
+    expect(orderLoaders.listWorkOrderEquipmentOptions).toHaveBeenCalledTimes(1)
+    expect(orderLoaders.loadOpenWorkOrdersByVehicle).toHaveBeenCalledWith(expect.anything(), ["v-KA-3", "v-KA-4"])
+    // Sin `mant:ot:manage`: los mecánicos de la faena, no todos los asignables (la misma regla de la lista de OT).
+    expect(orderLoaders.listAssignableMechanics).not.toHaveBeenCalled()
+    expect(orderLoaders.listWorksiteMechanics).toHaveBeenCalledTimes(1)
+    const actions = tableProps.last?.orderActions as { newOrder: { equipment: unknown[]; defaultRequesterName: string }; openByVehicle: Record<string, unknown> }
+    expect(actions.newOrder.equipment).toHaveLength(1)
+    expect(actions.newOrder.defaultRequesterName).toBe("Persona de prueba")
+    expect(Object.keys(actions.openByVehicle)).toEqual(["v-KA-4"])
+  })
+
+  it("sin permiso de crear OT no consulta nada de OT y la tabla no recibe la acción", async () => {
+    perms.list = ["mant:records:view_worksite", "mant:ot:view_worksite"]
+    await renderPage()
+    expect(orderLoaders.listWorkOrderEquipmentOptions).not.toHaveBeenCalled()
+    expect(orderLoaders.loadOpenWorkOrdersByVehicle).not.toHaveBeenCalled()
+    expect(tableProps.last?.orderActions).toBeNull()
+  })
+
+  it("sin equipos vencidos ni próximos tampoco consulta", async () => {
+    loadFleet.mockResolvedValue([fleetRow("KA-1", "al_dia")])
+    perms.list = ["mant:records:view_worksite", "mant:ot:create"]
+    await renderPage()
+    expect(orderLoaders.listWorkOrderEquipmentOptions).not.toHaveBeenCalled()
+    expect(tableProps.last?.orderActions).toBeNull()
   })
 })

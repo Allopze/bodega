@@ -14,6 +14,12 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 const calce = vi.hoisted(() => ({ fleetCalceAction: vi.fn() }))
 vi.mock("@/app/(app)/mantencion/equipos/actions", () => calce)
 vi.mock("@/lib/toast", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
+// «Crear OT» de la fila monta el formulario de nueva OT: su acción de servidor y el router se simulan.
+vi.mock("@/app/(app)/mantencion/ot/actions", () => ({ createWorkOrderAction: vi.fn() }))
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
+}))
 // Radix Select (tipo y faena del formulario) necesita estas funciones, que jsdom no trae.
 Element.prototype.scrollIntoView = function scrollIntoView() {}
 Element.prototype.hasPointerCapture = () => false
@@ -23,6 +29,7 @@ const { EquipmentTable } = await import("@/components/mantencion/jefatura/equipo
 const { ShellHeaderProvider, useSafeShellHeader } = await import("@/components/layout/header-context")
 
 import type { EquipmentListRow } from "@/lib/services/mantencion/equipment-list"
+import type { EquipmentOrderActions } from "@/components/mantencion/jefatura/equipos/equipment-table"
 
 beforeEach(() => { vi.clearAllMocks() })
 
@@ -108,10 +115,61 @@ describe("EquipmentTable", () => {
   })
 
   it("la columna de la pauta se llama «Estado de mantención» (el mismo rótulo que el filtro y el Excel) y «Estimación GPS» explica de dónde sale", () => {
-    render(<EquipmentTable rows={[equipmentRow(1)]} canManage filtered={false} />)
+    render(<EquipmentTable rows={[equipmentRow(1, { gpsState: "proxima", gpsRemaining: 300 })]} canManage filtered={false} />)
     expect(screen.getByRole("columnheader", { name: "Estado de mantención" })).toBeDefined()
     expect(screen.queryByRole("columnheader", { name: /^Estado$/ })).toBeNull()
     expect(screen.getByRole("columnheader", { name: "Estimación GPS" })).toBeDefined()
+  })
+
+  it("«Estimación GPS» no se dibuja cuando ninguna fila de la lista tiene el dato (una columna de «—» no informa)", () => {
+    const { unmount } = render(<EquipmentTable rows={[equipmentRow(1), equipmentRow(2)]} canManage filtered={false} />)
+    expect(screen.queryByRole("columnheader", { name: "Estimación GPS" })).toBeNull()
+    unmount()
+    render(<EquipmentTable rows={[equipmentRow(1, { gpsState: "proxima" })]} canManage canViewGps={false} filtered={false} />)
+    expect(screen.queryByRole("columnheader", { name: "Estimación GPS" })).toBeNull()
+  })
+})
+
+describe("EquipmentTable: la OT desde la fila (crítica de UI 2026-12-01, P1)", () => {
+  const option = (index: number) => ({
+    id: `v${index}`, code: `KA-${String(index).padStart(3, "0")}`, plate: `PL-${index}`, typeName: "Camión", worksiteId: "w1", worksiteName: "Arauco", unit: "km" as const,
+  })
+  const orderActions: EquipmentOrderActions = {
+    // KA-004 no está entre los equipos que admiten una OT (inactivo o fuera del alcance de quien crea).
+    newOrder: { equipment: [option(1), option(2), option(3)], mechanics: [], worksites: [], today: "2026-12-01", defaultRequesterName: "Jefa de prueba" },
+    openByVehicle: { v2: { id: "ot-9", folio: "OT-CHO-0015", count: 2 } },
+  }
+  const rows = [
+    equipmentRow(1, { state: "vencida", stateOrder: 0 }),
+    equipmentRow(2, { state: "proxima", stateOrder: 1 }),
+    equipmentRow(3, { state: "al_dia", stateOrder: 2 }),
+    equipmentRow(4, { state: "vencida", stateOrder: 0 }),
+  ]
+  const rowOf = (code: string) => screen.getByRole("row", { name: new RegExp(code) })
+
+  it("vencida o próxima: «Crear OT», o «Ver OT-XXX» si ya tiene una abierta; al día o sin OT posible, nada", () => {
+    render(<EquipmentTable rows={rows} canManage filtered={false} orderActions={orderActions} />)
+    expect(screen.getByRole("columnheader", { name: "Acciones" })).toBeDefined()
+    expect(within(rowOf("KA-001")).getByRole("button", { name: /Crear OT/ })).toBeDefined()
+    const open = within(rowOf("KA-002")).getByRole("link", { name: /Ver OT-CHO-0015/ })
+    expect(open.getAttribute("href")).toBe("/mantencion/ot/ot-9")
+    expect(within(rowOf("KA-002")).queryByRole("button", { name: /Crear OT/ })).toBeNull()
+    expect(within(rowOf("KA-003")).queryByRole("button", { name: /Crear OT/ })).toBeNull()
+    expect(within(rowOf("KA-004")).queryByRole("button", { name: /Crear OT/ })).toBeNull()
+  })
+
+  it("sin permiso de crear (sin `orderActions`) no hay acción ni columna", () => {
+    render(<EquipmentTable rows={rows} canManage filtered={false} />)
+    expect(screen.queryByRole("columnheader", { name: "Acciones" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Crear OT/ })).toBeNull()
+    expect(screen.queryByRole("link", { name: /Ver OT/ })).toBeNull()
+  })
+
+  it("«Crear OT» abre el formulario de nueva orden con el equipo de la fila ya elegido", async () => {
+    render(<EquipmentTable rows={rows} canManage filtered={false} orderActions={orderActions} />)
+    await act(async () => { fireEvent.click(within(rowOf("KA-001")).getByRole("button", { name: /Crear OT/ })) })
+    const dialog = await screen.findByRole("dialog", { name: "Nueva orden de trabajo" })
+    expect((within(dialog).getByRole("combobox", { name: /Equipo/ }) as HTMLInputElement).value).toContain("KA-001")
   })
 
   it("sin equipos pero con vehículos en la flota, el llamado principal es incorporarlos", () => {
