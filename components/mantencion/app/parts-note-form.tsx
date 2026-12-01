@@ -99,25 +99,25 @@ function Quantity({ line, number, onChange }: { line: LineState; number: number;
   )
 }
 
-/** «Cargo (opcional)»: a qué centro de costo o equipo de la faena se imputa el repuesto. */
+/** «Patente o centro de costo» (opcional): a qué equipo de la faena o centro de costo se imputa el repuesto. */
 function ChargeSelect({ id, value, choices, onChange }: { id: string; value: string; choices: ChargeChoices; onChange: (value: string) => void }) {
   return (
     <div>
-      <Label htmlFor={id} size="sm" hint="opcional">Cargo a</Label>
+      <Label htmlFor={id} size="sm" hint="opcional">Patente o centro de costo</Label>
       <select id={id} className="inp sm" value={value} onChange={(event) => onChange(event.target.value)} aria-describedby={`${id}-help`}>
-        <option value={NO_CHARGE}>Sin cargo</option>
+        <option value={NO_CHARGE}>Ninguno</option>
         {choices.costCenters.length > 0 ? (
           <optgroup label="Centro de costo">
             {choices.costCenters.map((center) => <option key={center.id} value={chargeOfCostCenter(center.id)}>{center.name}</option>)}
           </optgroup>
         ) : null}
         {choices.equipment.length > 0 ? (
-          <optgroup label="Equipo de la faena">
+          <optgroup label="Equipo (código · patente)">
             {choices.equipment.map((eq) => <option key={eq.id} value={chargeOfVehicle(eq.id)}>{eq.label}</option>)}
           </optgroup>
         ) : null}
       </select>
-      <div id={`${id}-help`} className="fnote" style={{ textAlign: "left", margin: "4px 0 0" }}>El equipo o el centro de costo al que se imputa.</div>
+      <div id={`${id}-help`} className="fnote" style={{ textAlign: "left", margin: "4px 0 0" }}>La patente del equipo o el centro de costo al que se imputa el repuesto.</div>
     </div>
   )
 }
@@ -126,7 +126,7 @@ export function LineCard({ line, number, errors, removable, firstRef, focusNow, 
   line: LineState; number: number; errors: LineErrors | undefined; removable: boolean; firstRef: RefObject<HTMLInputElement | null> | null
   /** Una línea recién agregada recibe el foco: el teclado sube y la hoja la trae a la vista. */
   focusNow: boolean
-  /** Con opciones de cargo (pedido sin OT), la línea ofrece «Cargo»; sin ellas, no. */
+  /** Con opciones de cargo (pedido sin OT), la línea ofrece «Patente o centro de costo»; sin ellas, no. */
   charges: ChargeChoices | null
   /** El catálogo de repuestos para buscar; `null` si el teléfono no lo trae (sólo texto libre). */
   parts: SparePartIndex | null

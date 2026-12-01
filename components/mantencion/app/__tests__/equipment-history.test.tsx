@@ -70,7 +70,7 @@ afterEach(cleanup)
 describe("historial de un equipo", () => {
   it("muestra el equipo, sus trabajos y cuándo se actualizó; tocar uno abre el detalle y se vuelve a la lista", () => {
     wrap(<EquipmentHistorySheet vehicleId="veh-1" onClose={() => {}} />)
-    const dialog = screen.getByRole("dialog", { name: "Historial del equipo" })
+    const dialog = screen.getByRole("dialog", { name: "Historial de mantenciones" })
     expect(within(dialog).getByText("KA-140 · SGCP-84")).toBeTruthy()
     expect(within(dialog).getByText(/Biodiversa/)).toBeTruthy()
     expect(within(dialog).getByText(/Última lectura/).textContent).toContain("40.312 km")
@@ -89,14 +89,14 @@ describe("historial de un equipo", () => {
     const detail = screen.getByRole("dialog", { name: "MP-BIO-0031" })
     expect(within(detail).getByText("14 ítems realizados")).toBeTruthy()
     fireEvent.click(within(detail).getByRole("button", { name: "Volver al historial" }))
-    expect(screen.getByRole("dialog", { name: "Historial del equipo" })).toBeTruthy()
+    expect(screen.getByRole("dialog", { name: "Historial de mantenciones" })).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /MP-BIO-0031/ }))
   })
 
   it("un equipo sin trabajos lo dice en lenguaje de usuario, sin botón que no lleva a ningún lado", () => {
     history.mockReturnValue(state({ byVehicle: {} }))
     wrap(<EquipmentHistorySheet vehicleId="veh-2" onClose={() => {}} />)
-    const dialog = screen.getByRole("dialog", { name: "Historial del equipo" })
+    const dialog = screen.getByRole("dialog", { name: "Historial de mantenciones" })
     expect(within(dialog).getByText(/no tiene mantenciones registradas todavía/)).toBeTruthy()
     expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["Cerrar", "Cerrar"])
   })
@@ -193,21 +193,21 @@ describe("entradas al historial", () => {
   it("el buscador usa el mismo filtro del paso «equipo» y al elegir entrega el equipo", () => {
     const onPick = vi.fn()
     wrap(<HistorySearchSheet onPick={onPick} onClose={() => {}} />)
-    const dialog = screen.getByRole("dialog", { name: "Historial de un equipo" })
+    const dialog = screen.getByRole("dialog", { name: "Historial de mantenciones" })
     fireEvent.change(within(dialog).getByRole("searchbox", { name: "Patente o código" }), { target: { value: "ka141" } })
     expect(within(dialog).queryByRole("button", { name: /KA-140/ })).toBeNull()
     fireEvent.click(within(dialog).getByRole("button", { name: /KA-141/ }))
     expect(onPick).toHaveBeenCalledWith("veh-2")
   })
 
-  it("la OT ofrece «Historial del equipo» con el equipo de la OT", () => {
+  it("la OT ofrece «Historial de mantenciones» con el equipo de la OT", () => {
     const stored = storedCatalog("u-1", [equipment()])
     const ot = workOrder()
     stored.catalog.workOrders = [ot]
     const view = buildOtViews(stored.catalog, [], { id: "u-1", name: "Javier Roa" }).mine[0]!
     const onHistory = vi.fn()
     wrap(<OtSheet view={view} onClose={() => {}} onRegister={() => {}} onHistory={onHistory} />)
-    fireEvent.click(screen.getByRole("button", { name: "Historial del equipo" }))
+    fireEvent.click(screen.getByRole("button", { name: "Historial de mantenciones" }))
     expect(onHistory).toHaveBeenCalledWith(ot.vehicleId)
   })
 })

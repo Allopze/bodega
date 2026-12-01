@@ -195,7 +195,7 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
         )}
 
         <section className="sect">
-          <button type="button" className="btns wide" aria-haspopup="dialog" onClick={() => setSearchingHistory(true)}>Historial de un equipo</button>
+          <button type="button" className="btns wide" aria-haspopup="dialog" onClick={() => setSearchingHistory(true)}>Historial de mantenciones</button>
         </section>
 
         <PartsHomeSection />

@@ -66,7 +66,7 @@ export function EquipmentHistorySheet({ vehicleId, onClose }: { vehicleId: strin
   const due = row ? dueText(row.status, row.eq.unit) : ""
 
   return (
-    <Sheet title={opened ? opened.folio ?? "Registro" : "Historial del equipo"} onClose={onClose}>
+    <Sheet title={opened ? opened.folio ?? "Registro" : "Historial de mantenciones"} onClose={onClose}>
       {opened ? (
         <>
           <button ref={back} type="button" className="lnk" onClick={() => { returning.current = opened.id; setOpenId(null) }}>
