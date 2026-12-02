@@ -369,3 +369,54 @@ Se actualizan los tests del Panel que cambien.
 - **Flota:** 164 equipos activos, sin códigos ni patentes duplicados. Hay 14 sin código y 6 con código H-xx.
 - **Historial:** 142 filas con `kind_text` vacío. 0 registros nativos, 0 OT reales y 1 hallazgo abierto.
 - **El consolidado:** 2.232 de 2.344 mantenciones se vinculan a la flota. FAENA solo toma 7 valores: SANTA FE, CHOLGUAN, BIODIVERSA, PACIFICO, MASISA, ARAUCO y FLOR DEL LAJA.
+
+## 7. Añadidos del 2026-12-02
+
+Lo que se sumó después de las secciones 1 a 6. Cada punto se comprobó en el código de la rama de integración (`b258cf662`). Si el código cambia, cambia esta sección. Las decisiones C1 a C17 siguen vigentes sin cambios.
+
+### 7.1 Registros: versión de reglas, OT y pauta
+
+- **`appRulesVersion`** (entero de 1 a 1000, opcional) en el registro firmado (`lib/mantencion/contracts/records.ts`). Es el marcador de la app nueva. No se deduce de `appVersion`, que es un texto de build.
+- **`MANT_RECORD_RULES_VERSION = 2`**. Con `appRulesVersion >= 2` (`recordRulesAreCurrent`):
+  - una preventiva o correctiva **sin `workOrderId` se rechaza con 422** (`code: "rejected"`, campo `workOrderId`, mensaje `MANT_SIN_OT_MESSAGE`);
+  - la pauta debe estar entre las `allowedScheduleIds` del equipo; si no, 422 en `scheduleId`.
+- **App anterior o cola guardada** (sin el marcador): el registro **se acepta sin OT**, con el aviso `sin_orden_trabajo` (`SyncWarningCode`, en `records-create-validate.ts`). La auditoría guarda `sinOrdenTrabajo: true` (`records-create.ts`). Nunca se rechaza por esto.
+- **Pauta elegida sin motivo.** Una pauta distinta de la del equipo no exige motivo. Si llega, se guarda en `manualScheduleReason`; si no, queda vacío. La OT toma la pauta y el servicio elegidos y guarda el motivo sólo si llegó (`scheduleChoiceOf`, `lib/services/mantencion/work-orders/closure-rules.ts`). El commit `75406ba8f` exigía el motivo; lo quitó `785309399`, que es el que rige.
+
+### 7.2 Registro sin OT en la jefatura
+
+- Una preventiva o correctiva **vigente, sin `work_order_id` y recibida desde `SIN_OT_ALERT_SINCE_ISO`** (2026-12-02 00:00, hora de Chile) se muestra como «Registro sin OT». No tiene columna: la regla se deriva de `work_order_id` y de `received_at`. Es `isWithoutWorkOrderAlert` en `lib/services/mantencion/records-filters.ts`, con su espejo SQL `withoutWorkOrderSql` en `records-query.ts`. Los registros anteriores a la fecha no se marcan.
+- Dónde se ve:
+  - la alerta de la ficha y del PDF (`recordAlertTags`, clave `workOrder`), que va primera;
+  - la columna «Alerta» de la lista y el filtro `alerta=sin_ot` («Registro sin OT»);
+  - el orden «Por revisar», que pone primero lo que tiene alerta.
+- Qué acción ofrece: lo de siempre, «Observar», «Marcar revisado» y «Anular». Un registro firmado no se liga a una OT después (no se edita). Si debió ir en una OT, se anula y el mecánico lo registra de nuevo desde esa OT (`correctsRecordId`).
+- Alcance: el de `recordVisibility` y `recordVisibilitySql`, sin permiso nuevo. Revisión en lote: «Marcar como revisados» deja fuera las filas con alerta (`record-selection.tsx`), así que un registro sin OT se revisa de a uno.
+- Los PDF ya guardados no se regeneran solos: la clave del PDF (`pdfRevision` y su huella) no cambia con esta alerta, porque sus datos son inmutables.
+- «Mis pendientes» no tiene un contador aparte: el registro ya cuenta en «Revisar N registros», porque sigue pendiente de revisión.
+
+### 7.3 Catálogo y sincronización de la app
+
+- **`allowedScheduleIds`** en cada `equipment` del catálogo (`lib/services/mantencion/catalog.ts`; tipo en `lib/mantencion/contracts/catalog.ts`). Son las pautas que el equipo puede usar: la suya y las de su tipo, vigentes y de su unidad. La app las ofrece en `pautasElegibles` (`lib/mantencion/client/pauta-choice.ts`). Sin el campo, sólo ofrece la propia.
+- **`CATALOG_FORMAT = 12`** (`lib/services/mantencion/sync-catalog-version.ts`), por el cambio de forma que trae `allowedScheduleIds`.
+- **`GET /api/mantencion/sync/version`** (`app/api/mantencion/sync/version/route.ts`) responde `{ version }`, que es `BUILD_ID.slice(0, 40)`, el mismo valor que la página entrega como `appVersion`. Autenticación: sólo `Authorization: Bearer` del dispositivo, con los controles de `/sync`. Es ruta pública para el proxy (`lib/security/public-paths.ts`).
+- **Actualización automática.** La app (`lib/mantencion/client/app-update.ts`) consulta esa versión. Si cambia, le pide al service worker (`public/mant-sw.js`, revisión 3) el mensaje `refresh-shell` con la versión esperada. El worker guarda el HTML nuevo sólo si trae esa versión, y recién entonces la app recarga. No recarga a mitad de un trabajo ni en bucle.
+
+### 7.4 Migraciones 0409 a 0412
+
+Verificadas contra `db/migrations/*.sql` y `db/migrations/meta/_journal.json`.
+
+| Migración | Qué cambia |
+|---|---|
+| `0409_public_killraven` | Estados de la flota: `operativo`, `mantencion`, `reparacion` y `baja`, con CHECK en `fuel_vehicles.operational_status` y en `fuel_vehicle_operational_intervals.status`. `fuera_servicio` se retira con un backfill: un intervalo abierto pasa a `baja` y el equipo queda inactivo; uno cerrado pasa a `reparacion`. |
+| `0410_bored_skin` | OT: `diagnosis`, `schedule_id` y `schedule_interval`, `suggested_schedule_id` y `suggested_interval`, `deviation_reason` y `closure_rules_version`, con sus CHECK. Una OT nueva nace con `closure_rules_version = 1` (`CLOSURE_RULES_VERSION`). Una anterior queda en nulo y no se le exige nada nuevo. |
+| `0411_graceful_monster_badoon` | NP: `mant_parts_notes.legacy_without_work_order` (por defecto falso). Las notas anteriores sin OT y sin `external_ref` se marcan como legado. El CHECK `mant_parts_notes_work_order_required` exige que una nota nueva tenga OT o folio de origen, o sea legado. |
+| `0412_loud_storm` | Quita el CHECK `mant_work_orders_deviation_valid`. El motivo de una pauta distinta deja de ser obligatorio en la base (ver 7.1). |
+
+### 7.5 Permisos y roles
+
+- **`flota:decommission`**: dar de baja un equipo, con motivo y fecha, sin OT abierta. Lo traen `administrador` y `jefe_mantencion` (`modules/flota/manifest.ts`).
+- **`flota:reactivate`**: reactivar un equipo dado de baja, con motivo y de forma excepcional. Lo trae `administrador` (`modules/flota/manifest.ts`).
+- **`mant:np:approve`**: aceptar una nota de pedido y enviar sus líneas a compra. Lo trae el rol `aprobador_np` (`modules/mantencion-equipos/manifest.ts`).
+- **Rol `aprobador_np`** («Aprobador de notas de pedido», global, en `lib/auth/system-rbac.ts`). Trae `mant:np:approve` y `mant:np:view_worksite`. Sólo aprueba: no resuelve, no rechaza y no recibe. Ningún usuario se asigna por código.
+- Tras el deploy, correr `npm run db:sync-rbac` para que el rol y los permisos queden en la base.
