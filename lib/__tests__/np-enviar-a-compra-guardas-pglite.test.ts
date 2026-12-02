@@ -6,14 +6,15 @@ import type { Tx } from "@/db"
 import { todayInChile } from "@/lib/utils"
 import {
   IDS,
+  legacyNote,
   SNAPSHOT,
+  APROBADOR_ID,
   contextOf,
   createPartsNoteFromDevice,
   expectInvariant,
   itemRow,
   itemsOf,
   makeProduct,
-  manualNote,
   phoneNote,
   requestFor,
   resetState,
@@ -67,8 +68,9 @@ const { transferVehiclesTx } = await import("@/lib/services/fleet-transfers")
  * el envío y, si la aprobación automática falla, se avisa a quienes aprueban.
  */
 
+// Enviar a compra es aprobar (ADR 0001, D35): la sesión es la del aprobador, que además resuelve líneas en estas pruebas.
 const jefe = async (scope?: { worksiteIds: string[]; isGlobal: boolean }): Promise<Session> => {
-  const context = await contextOf(IDS.jefe)
+  const context = await contextOf(APROBADOR_ID, (current) => [...current, "mant:np:manage", "mant:np:purchase"])
   return {
     user: {
       id: context.viewer.userId, email: context.viewer.email, name: context.userName, roles: [],
@@ -111,7 +113,7 @@ beforeEach(async () => {
 
 describe("doble compra", () => {
   it("una solicitud guardada DESPUÉS de que la nota se envió a compra no puede comprar otra vez la misma línea", async () => {
-    const note = await manualNote([{ description: "Filtro de aceite", quantity: 2 }])
+    const note = await legacyNote([{ description: "Filtro de aceite", quantity: 2 }])
     const sent = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: note.noteId, origin: "lineas" })
 
     // Un formulario manual que se abrió antes y se guarda ahora.
@@ -125,7 +127,7 @@ describe("doble compra", () => {
   })
 
   it("un borrador manual guardado antes frena el envío desde la nota, y si otra solicitud cubrió la línea entretanto, frena su propio envío", async () => {
-    const note = await manualNote([{ description: "Filtro de aceite", quantity: 2 }])
+    const note = await legacyNote([{ description: "Filtro de aceite", quantity: 2 }])
     const requestId = await persistRepuestoDraft(await jefe(), draft([{ partsNoteItemId: note.itemIds[0], estimatedUnitPrice: 10_000 }]))
     await expect(sendPartsNoteLinesToPurchase(await jefe(), { noteId: note.noteId })).rejects.toBeInstanceOf(NoLinesToSendError)
 
@@ -138,7 +140,7 @@ describe("doble compra", () => {
   })
 
   it("comprar en partes sigue permitido mientras lo vivo no cubra la cantidad pedida", async () => {
-    const note = await manualNote([{ description: "Filtro de aceite", quantity: 2 }])
+    const note = await legacyNote([{ description: "Filtro de aceite", quantity: 2 }])
     const part = async () => persistRepuestoDraft(await jefe(), draft([{ partsNoteItemId: note.itemIds[0], quantity: 1 }]))
     await part()
     await part()
@@ -149,7 +151,7 @@ describe("doble compra", () => {
 
 describe("auditoría, aviso y justificación", () => {
   it("el envío que omite la regla de cotización lo deja en la auditoría; el de una solicitud normal, no", async () => {
-    const note = await manualNote([{ description: "Filtro de aceite" }])
+    const note = await legacyNote([{ description: "Filtro de aceite" }])
     const sent = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: note.noteId, origin: "aceptar" })
     expect(await submittedAudit(sent.requestId)).toEqual([{ status: "submitted", quotationCount: 0, quotationRuleSkipped: true }])
 
@@ -159,21 +161,21 @@ describe("auditoría, aviso y justificación", () => {
   })
 
   it("la justificación dice «aceptada» sólo al aceptar; por línea o en lote dice «enviada a compra»", async () => {
-    const accepted = await manualNote([{ description: "Filtro de aceite" }])
-    const byLine = await manualNote([{ description: "Sello de bomba" }])
+    const accepted = await legacyNote([{ description: "Filtro de aceite" }])
+    const byLine = await legacyNote([{ description: "Sello de bomba" }])
     const first = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: accepted.noteId, origin: "aceptar" })
     const second = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: byLine.noteId, origin: "lineas" })
     const notes = new Map((await requestsOf()).map((request) => [request.id, request.notes]))
     expect(notes.get(first.requestId)).toBe(`Nota de pedido ${accepted.code} aceptada por Alexis Morales`)
     expect(notes.get(second.requestId)).toBe(`Nota de pedido ${byLine.code} enviada a compra por Alexis Morales`)
     // Sin origen no se afirma que alguien aceptó la nota.
-    const third = await manualNote([{ description: "Abrazadera" }])
+    const third = await legacyNote([{ description: "Abrazadera" }])
     const sent = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: third.noteId })
     expect((await requestsOf()).find((request) => request.id === sent.requestId)!.notes).toBe(`Nota de pedido ${third.code} enviada a compra por Alexis Morales`)
   })
 
   it("si la aprobación automática falla, se avisa a quienes aprueban repuestos (una vez, con el enlace a la solicitud)", async () => {
-    const note = await manualNote([{ description: "Filtro de aceite" }])
+    const note = await legacyNote([{ description: "Filtro de aceite" }])
     hooks.failApprove = new Error("No tienes acceso a esta faena")
     const result = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: note.noteId, origin: "aceptar" })
     expect(result.approved).toBe(false)
@@ -185,7 +187,7 @@ describe("auditoría, aviso y justificación", () => {
     // Aprobada de verdad, nadie tiene nada que aprobar: no hay aviso.
     hooks.failApprove = null
     notices.sent.length = 0
-    const other = await manualNote([{ description: "Sello de bomba" }])
+    const other = await legacyNote([{ description: "Sello de bomba" }])
     expect((await sendPartsNoteLinesToPurchase(await jefe(), { noteId: other.noteId, origin: "aceptar" })).approved).toBe(true)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(notices.sent).toEqual([])
@@ -218,7 +220,7 @@ describe("la faena de la solicitud tiene que ser del alcance de quien envía", (
 
     const onlyBio = await jefe({ worksiteIds: [IDS.wsBio], isGlobal: false })
     expect(await message(() => sendPartsNoteLinesToPurchase(onlyBio, { noteId })))
-      .toBe("El equipo de esta nota está hoy en Cholguán, que no es de tu alcance: pide a quien la gestiona allí que la envíe a compra.")
+      .toBe("La faena donde se recibe este repuesto (Cholguán) no es de tu alcance: pide a quien la gestiona allí que la envíe a compra.")
     expect(await requestsOf()).toEqual([])
     expect((await itemRow(lineIds[0]!)).resolution).toBe("pendiente")
     expect(await expectInvariant(noteId)).toBe("enviada")
@@ -230,7 +232,7 @@ describe("la faena de la solicitud tiene que ser del alcance de quien envía", (
 
   it("una nota sin OT cuya faena no es del alcance tampoco se envía", async () => {
     const product = await makeProduct("Filtro de aceite")
-    const note = await manualNote([{ description: "Filtro de aceite", productId: product }])
+    const note = await legacyNote([{ description: "Filtro de aceite", productId: product }])
     const onlyCho = await jefe({ worksiteIds: [IDS.wsCho], isGlobal: false })
     expect(await message(() => sendPartsNoteLinesToPurchase(onlyCho, { noteId: note.noteId }))).toBe("Esta nota de pedido es de una faena que no es de tu alcance.")
     expect(await requestsOf()).toEqual([])

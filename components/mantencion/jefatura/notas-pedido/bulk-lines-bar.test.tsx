@@ -25,7 +25,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 function mount(props: Partial<React.ComponentProps<typeof BulkLinesBar>> = {}) {
   const onClear = vi.fn()
-  const view = render(<BulkLinesBar lineIds={["l1", "l2", "l3"]} noteCount={2} onClear={onClear} {...props} />)
+  const view = render(<BulkLinesBar lineIds={["l1", "l2", "l3"]} noteCount={2} onClear={onClear} canApprove {...props} />)
   return { onClear, ...view }
 }
 const region = () => screen.getByRole("region", { name: "Acciones sobre las líneas elegidas" })
@@ -147,12 +147,12 @@ describe("BulkLinesBar", () => {
 
   it("elegir otras líneas después de un resultado descarta el resultado anterior", async () => {
     const onClear = vi.fn()
-    const { rerender } = render(<BulkLinesBar lineIds={["l1"]} noteCount={1} onClear={onClear} />)
+    const { rerender } = render(<BulkLinesBar lineIds={["l1"]} noteCount={1} onClear={onClear} canApprove />)
     fireEvent.click(screen.getByRole("button", { name: "Enviar a compra" }))
     await waitFor(() => expect(onClear).toHaveBeenCalled())
     rerender(<BulkLinesBar lineIds={[]} noteCount={0} onClear={onClear} />)
     expect(within(region()).getByText("2 líneas enviadas a compra.")).toBeTruthy()
-    rerender(<BulkLinesBar lineIds={["l5"]} noteCount={1} onClear={onClear} />)
+    rerender(<BulkLinesBar lineIds={["l5"]} noteCount={1} onClear={onClear} canApprove />)
     expect(screen.queryByText("2 líneas enviadas a compra.")).toBeNull()
     expect(region().textContent).toContain("1 línea de 1 nota")
   })

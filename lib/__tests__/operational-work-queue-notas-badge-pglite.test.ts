@@ -52,6 +52,8 @@ async function insertNote(input: {
   await testDb.insert(schema.mantPartsNotes).values({
     id: input.id, code: `NP-B-${input.id}`, workOrderId: input.workOrderId === undefined ? OT_ID : input.workOrderId, vehicleId: input.vehicleId ?? IDS.truckBio, worksiteId: input.worksiteId ?? IDS.wsBio,
     requestedByUserId: input.requestedBy ?? IDS.mecBio, status: input.status, createdAt: NOTE_AT,
+    // Sin OT sólo como pedido de taller anterior a 2026-12-02 (legado): el CHECK de la base lo exige.
+    legacyWithoutWorkOrder: input.workOrderId === null,
     ...(input.status === "en_espera" ? { holdReason: "Falta confirmar el equipo" } : {}),
   })
   await testDb.insert(schema.mantPartsNoteItems).values(input.lines.map((line, index) => ({

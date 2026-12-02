@@ -51,7 +51,7 @@ describe("PartsNotesTable sin selección", () => {
 
 describe("PartsNotesTable seleccionable", () => {
   it("cada nota con líneas pendientes lleva su casilla; la que está en espera, deshabilitada con el motivo; la cerrada, ninguna", () => {
-    render(<PartsNotesTable rows={rows} selectable />)
+    render(<PartsNotesTable rows={rows} selectable canApprove />)
     expect(noteBox("NP-2026-0001", 2).disabled).toBe(false)
     expect(noteBox("NP-2026-0002", 1).disabled).toBe(false)
     const held = table().getByRole("checkbox", { name: "NP-2026-0003 está en espera: acéptala para decidir sus líneas" }) as HTMLInputElement
@@ -63,7 +63,7 @@ describe("PartsNotesTable seleccionable", () => {
   })
 
   it("marcar la casilla de una nota elige todas sus líneas y la barra cuenta líneas y notas", () => {
-    render(<PartsNotesTable rows={rows} selectable />)
+    render(<PartsNotesTable rows={rows} selectable canApprove />)
     fireEvent.click(noteBox("NP-2026-0001", 2))
     expect(region().textContent).toContain("2 líneas de 1 nota")
     expect(noteBox("NP-2026-0001", 2).checked).toBe(true)
@@ -75,7 +75,7 @@ describe("PartsNotesTable seleccionable", () => {
   })
 
   it("se despliega para marcar líneas sueltas y la casilla de la nota queda en estado mixto", () => {
-    render(<PartsNotesTable rows={rows} selectable />)
+    render(<PartsNotesTable rows={rows} selectable canApprove />)
     const toggle = table().getByRole("button", { name: "Ver las líneas pendientes de NP-2026-0001" })
     expect(toggle.getAttribute("aria-expanded")).toBe("false")
     expect(toggle.textContent).toBe("2 de 3")
@@ -96,13 +96,13 @@ describe("PartsNotesTable seleccionable", () => {
   })
 
   it("la unidad que no es «unidad» se dice en la línea (4 kg)", () => {
-    render(<PartsNotesTable rows={rows} selectable />)
+    render(<PartsNotesTable rows={rows} selectable canApprove />)
     fireEvent.click(table().getByRole("button", { name: "Ver las líneas pendientes de NP-2026-0002" }))
     expect(table().getByRole("checkbox", { name: /Grasa/ }).parentElement?.textContent).toBe("Grasa × 4 kg")
   })
 
   it("una nota en espera no se despliega ni entra en «elegir todo»", () => {
-    render(<PartsNotesTable rows={rows} selectable />)
+    render(<PartsNotesTable rows={rows} selectable canApprove />)
     expect(table().queryByRole("button", { name: "Ver las líneas pendientes de NP-2026-0003" })).toBeNull()
     fireEvent.click(allBox(3))
     expect(region().textContent).toContain("3 líneas de 2 notas")
@@ -110,7 +110,7 @@ describe("PartsNotesTable seleccionable", () => {
   })
 
   it("«elegir todo» de la página elige las líneas de todas las notas y se vuelve a quitar; parcial = mixta", () => {
-    render(<PartsNotesTable rows={rows} selectable />)
+    render(<PartsNotesTable rows={rows} selectable canApprove />)
     expect(allBox(3).checked).toBe(false)
     fireEvent.click(noteBox("NP-2026-0002", 1))
     expect(allBox(3).indeterminate).toBe(true)
@@ -130,7 +130,7 @@ describe("PartsNotesTable seleccionable", () => {
   })
 
   it("«Reservar de bodega» sólo se ofrece si alguna nota elegida tiene OT", () => {
-    render(<PartsNotesTable rows={rows} selectable />)
+    render(<PartsNotesTable rows={rows} selectable canApprove />)
     fireEvent.click(noteBox("NP-2026-0002", 1))
     expect((screen.getByRole("button", { name: "Reservar de bodega" }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(noteBox("NP-2026-0001", 2))
@@ -138,7 +138,7 @@ describe("PartsNotesTable seleccionable", () => {
   })
 
   it("«Enviar a compra» manda los ids de las líneas de varias notas y, con el resultado, la selección queda limpia", async () => {
-    render(<PartsNotesTable rows={rows} selectable />)
+    render(<PartsNotesTable rows={rows} selectable canApprove />)
     fireEvent.click(noteBox("NP-2026-0001", 2))
     fireEvent.click(noteBox("NP-2026-0002", 1))
     fireEvent.click(screen.getByRole("button", { name: "Enviar a compra" }))
@@ -152,7 +152,7 @@ describe("PartsNotesTable seleccionable", () => {
   })
 
   it("en el móvil cada tarjeta lleva la casilla de su nota con el rótulo a la vista, y comparte la selección con la tabla", () => {
-    render(<PartsNotesTable rows={rows} selectable />)
+    render(<PartsNotesTable rows={rows} selectable canApprove />)
     const first = within(cards()[0]!)
     expect(first.getByText("2 de 3")).toBeTruthy()
     const box = first.getByRole("checkbox", { name: "Elegir las 2 líneas pendientes" }) as HTMLInputElement
@@ -171,7 +171,7 @@ describe("PartsNotesTable seleccionable", () => {
   })
 
   it("lo elegido que ya no está en la página (se resolvió, otra pestaña) sale solo de la selección", () => {
-    const { rerender } = render(<PartsNotesTable rows={rows} selectable />)
+    const { rerender } = render(<PartsNotesTable rows={rows} selectable canApprove />)
     fireEvent.click(allBox(3))
     expect(region().textContent).toContain("3 líneas de 2 notas")
     rerender(<PartsNotesTable rows={[rows[1]!, rows[2]!, rows[3]!]} selectable />)

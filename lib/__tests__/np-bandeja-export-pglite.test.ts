@@ -5,7 +5,10 @@ import type { Session } from "next-auth"
 import type { Tx } from "@/db"
 import * as schema from "@/db/schema"
 import {
+  APROBADOR_ID,
   IDS,
+  legacyNote,
+  otFor,
   NOW,
   contextOf,
   createPartsNote,
@@ -55,9 +58,17 @@ beforeEach(resetState)
 
 type Line = { description: string; quantity?: number; productId?: string | null; chargeVehicleId?: string; chargeCostCenterId?: string; suggestedSupplierId?: string; partNumber?: string }
 
-async function manual(input: { lines: Line[]; urgent?: boolean; viewerId?: string; worksiteId?: string; createdAt?: string; notes?: string }) {
+async function manual(input: { lines: Line[]; urgent?: boolean; viewerId?: string; worksiteId?: string; createdAt?: string; notes?: string; legacy?: boolean }) {
+  // «legacy»: un pedido de taller de antes de 2026-12-02, sin OT (el tablero de estas pruebas se armó así).
+  if (input.legacy) {
+    const note = await legacyNote(input.lines, input.viewerId ?? IDS.jefe, {
+      worksiteId: input.worksiteId ?? IDS.wsBio, urgent: input.urgent ?? false, notes: input.notes ?? null,
+      createdAt: input.createdAt ?? NOW,
+    })
+    return { noteId: note.noteId, code: note.code, ok: true as const, message: "" }
+  }
   const result = await createPartsNote(await viewerOf(input.viewerId ?? IDS.jefe), {
-    clientOpId: opId(), worksiteId: input.worksiteId ?? IDS.wsBio, urgent: input.urgent ?? false, ...(input.notes ? { notes: input.notes } : {}),
+    clientOpId: opId(), worksiteId: input.worksiteId ?? IDS.wsBio, workOrderId: await otFor(input.viewerId ?? IDS.jefe, input.worksiteId ?? IDS.wsBio), urgent: input.urgent ?? false, ...(input.notes ? { notes: input.notes } : {}),
     lines: input.lines.map((line) => ({ unitOfMeasure: "unidad", quantity: 2, ...line })),
   })
   if (!result.ok) throw new Error(result.message)
@@ -81,9 +92,9 @@ async function sessionOf(userId: string, mutate?: (permissions: string[]) => str
 async function seedBoard() {
   const jefe = await viewerOf(IDS.jefe)
   // 27-nov 02:30 UTC es el 26-nov 23:30 en Chile (UTC-3): el día civil lo decide la hora de Chile, no la de UTC.
-  const n1 = await manual({ urgent: true, createdAt: "2026-11-27T02:30:00.000Z", lines: [{ description: "Cable de acero", chargeVehicleId: IDS.truckBio }] })
-  await transitions.acceptPartsNote(jefe, { noteId: n1.noteId })
-  const n2 = await manual({ createdAt: "2026-11-10T15:00:00.000Z", lines: [{ description: "Guantes de cuero", chargeCostCenterId: "cc-tr-bio", suggestedSupplierId: "sup-tr" }] })
+  const n1 = await manual({ legacy: true, urgent: true, createdAt: "2026-11-27T02:30:00.000Z", lines: [{ description: "Cable de acero", chargeVehicleId: IDS.truckBio }] })
+  await transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: n1.noteId })
+  const n2 = await manual({ legacy: true, createdAt: "2026-11-10T15:00:00.000Z", lines: [{ description: "Guantes de cuero", chargeCostCenterId: "cc-tr-bio", suggestedSupplierId: "sup-tr" }] })
   await transitions.holdPartsNote(jefe, { noteId: n2.noteId, reason: "Falta cotizar con el proveedor" })
   const n3 = await phoneOtNote({ equipmentStopped: true, lines: [
     { description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", partNumber: "FA-1", productId: null },
@@ -98,14 +109,14 @@ async function seedBoard() {
   await testDb.transaction((raw) => insertNoteEventTx(raw as unknown as Tx, { noteId: "np-tr-import", kind: "creada", fromStatus: null, toStatus: "enviada" }))
 
   const product = await makeProduct("Filtro de combustible")
-  const n5 = await manual({ lines: [{ description: "Filtro de combustible", quantity: 3, productId: product, partNumber: "FC-77", suggestedSupplierId: "sup-tr" }] })
+  const n5 = await manual({ legacy: true, lines: [{ description: "Filtro de combustible", quantity: 3, productId: product, partNumber: "FC-77", suggestedSupplierId: "sup-tr" }] })
   const [n5Item] = await items(n5.noteId)
   const request = await requestFor(n5Item!.id, "purchased")
   await link(n5Item!.id, request.itemId)
   const order = await orderFor(request.itemId, product, 3)
   await registerReceipt({ purchaseOrderId: order.orderId, receivedBy: IDS.mecBio, stage: "faena", worksiteId: IDS.wsBio, items: [{ purchaseOrderItemId: order.ocItemId, quantityReceived: 1 }] })
 
-  const n6 = await manual({ lines: [{ description: "Burlete de puerta" }] })
+  const n6 = await manual({ legacy: true, lines: [{ description: "Burlete de puerta" }] })
   await transitions.rejectPartsNote(jefe, { noteId: n6.noteId, reason: "Ya hay en la faena" })
   const n7 = await manual({ viewerId: IDS.mecCho, worksiteId: IDS.wsCho, lines: [{ description: "Manguera hidráulica" }] })
   return { n1, n2, n3, n4: { noteId: "np-tr-import" }, n5, n6, n7, product, order, request }
@@ -274,9 +285,11 @@ describe("detalle: historial, espera y acciones por permiso", () => {
     const board = await seedBoard()
     const actionsFor = async (viewerId: string, noteId: string, mutate?: (permissions: string[]) => string[]) =>
       (await query.getPartsNote(await viewerOf(viewerId, mutate), noteId))!.actions
-    expect(await actionsFor(IDS.jefe, board.n3.noteId)).toEqual(["aceptar", "en_espera", "rechazar", "anular"])
+    // Aceptar es aprobar (ADR 0001, D38): lo ve quien tiene mant:np:approve, no quien sólo resuelve.
+    expect(await actionsFor(IDS.jefe, board.n3.noteId)).toEqual(["en_espera", "rechazar", "anular"])
+    expect(await actionsFor(APROBADOR_ID, board.n3.noteId)).toEqual(["aceptar"])
     expect(await actionsFor(IDS.jefe, board.n1.noteId)).toEqual(["en_espera", "rechazar", "anular"])
-    expect(await actionsFor(IDS.jefe, board.n2.noteId)).toEqual(["aceptar", "rechazar", "anular"])
+    expect(await actionsFor(IDS.jefe, board.n2.noteId)).toEqual(["rechazar", "anular"])
     expect(await actionsFor(IDS.jefe, board.n5.noteId)).toEqual(["anular"])
     // Reabrir: sólo con su permiso, y la nota rechazada tiene líneas rechazadas.
     expect(await actionsFor(IDS.jefe, board.n6.noteId)).toEqual(["reabrir"])
@@ -284,7 +297,7 @@ describe("detalle: historial, espera y acciones por permiso", () => {
     // Sin `manage`: ninguna acción de gestión.
     expect(await actionsFor(IDS.jefe, board.n3.noteId, (permissions) => permissions.filter((permission) => permission !== "mant:np:manage"))).toEqual([])
     // El supervisor de Biodiversa puede gestionar las de su faena (no reabrir: no tiene el permiso).
-    expect(await actionsFor(IDS.supBio, board.n3.noteId)).toEqual(["aceptar", "en_espera", "rechazar", "anular"])
+    expect(await actionsFor(IDS.supBio, board.n3.noteId)).toEqual(["en_espera", "rechazar", "anular"])
     expect(await actionsFor(IDS.supBio, board.n6.noteId)).toEqual([])
   })
 
@@ -307,7 +320,7 @@ describe("detalle: historial, espera y acciones por permiso", () => {
     const tray = await query.listPartsNotes(own, { tab: "por_revisar", ...page })
     expect(ids(tray.rows)).toEqual([board.n3.noteId])
     // Y el servidor no le deja ejecutar nada sobre ella, aunque llame a la acción a mano.
-    expect(await transitions.acceptPartsNote(own, { noteId: board.n3.noteId })).toEqual({ ok: false, message: "No tienes permiso para resolver notas de pedido." })
+    expect(await transitions.acceptPartsNote(own, { noteId: board.n3.noteId })).toEqual({ ok: false, message: "No tienes permiso para aprobar notas de pedido." })
     expect(await transitions.voidPartsNote(own, { noteId: board.n3.noteId, reason: "Quiero anularla" })).toMatchObject({ ok: false })
     expect(await transitions.reopenPartsNote(own, { noteId: board.n3.noteId, reason: "Quiero reabrirla" })).toMatchObject({ ok: false })
     expect((await testDb.select().from(schema.mantPartsNotes).where(eq(schema.mantPartsNotes.id, board.n3.noteId)))[0]!.status).toBe("enviada")
@@ -321,7 +334,7 @@ describe("detalle: historial, espera y acciones por permiso", () => {
     const note = (await query.getPartsNote(supervisor, board.n7.noteId))!
     expect(note).toMatchObject({ worksiteId: IDS.wsCho, canManage: false, canBuy: false, actions: [], stockOptions: [] })
     // Y el servicio tampoco le deja ejecutarlas.
-    expect(await transitions.acceptPartsNote(supervisor, { noteId: board.n7.noteId })).toEqual({ ok: false, message: "Esta nota de pedido es de una faena que no es de tu alcance." })
+    expect(await transitions.acceptPartsNote({ ...(await viewerOf(APROBADOR_ID)), worksiteIds: [IDS.wsBio], isGlobal: false }, { noteId: board.n7.noteId })).toEqual({ ok: false, message: "Esta nota de pedido es de una faena que no es de tu alcance." })
     expect((await testDb.select().from(schema.mantPartsNotes).where(eq(schema.mantPartsNotes.id, board.n7.noteId)))[0]!.status).toBe("enviada")
   })
 

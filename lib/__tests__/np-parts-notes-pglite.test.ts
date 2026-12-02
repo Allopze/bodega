@@ -1083,7 +1083,6 @@ describe("catálogo del teléfono con NP y reservas por OT", () => {
 // ── Al terminar la OT (NP4-7) ────────────────────────────────────────────────
 
 describe("cerrar o anular la OT rechaza las líneas de nota que nadie resolvió", () => {
-  const CLOSED_REASON = "La orden de trabajo se cerró antes de resolver esta línea."
 
   async function actorOf(userId: string) {
     const rbac = (await getUserRbacById(userId, true))!
@@ -1102,11 +1101,6 @@ describe("cerrar o anular la OT rechaza las líneas de nota que nadie resolvió"
   /** Todo lo que la prueba compara de una nota: ella y sus líneas, tal como están en la base. */
   const snapshotOf = async (note: Created) => ({ note: await noteRow(note.noteId), lines: await Promise.all(note.itemIds.map(itemRow)) })
   const auditsOf = async (noteId: string) => (await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, noteId))).filter((row) => row.action === "update")
-  async function fetchCatalog(userId: string): Promise<MantCatalog> {
-    const response = await catalogo.GET(getRequest("/api/mantencion/sync/catalogo", await tokenOf(userId)))
-    expect(response.status).toBe(200)
-    return (await response.json()) as MantCatalog
-  }
 
   it("anular una OT con una nota «enviada»: la nota queda rechazada (todas sus líneas) con el motivo, con rastro y sin aviso al mecánico", async () => {
     const note = await createNote(IDS.mecBio, OT.endVoid1)
@@ -1169,7 +1163,7 @@ describe("cerrar o anular la OT rechaza las líneas de nota que nadie resolvió"
     expect(await snapshotOf(note)).toEqual(after.snapshot)
   })
 
-  it("dar conformidad a una OT con una nota «en gestión»: sólo la línea pendiente se rechaza; lo ya resuelto no se toca y el teléfono ve el motivo", async () => {
+  it("dar conformidad a una OT con una nota «en gestión» NO la cierra: dice qué línea falta y no rechaza nada por su cuenta (ADR 0001, D36)", async () => {
     const filter = await makeProduct("Filtro de aceite")
     await ingress(filter, 5)
     const note = await createNote(IDS.mecBio, OT.endConform1, {
@@ -1184,34 +1178,21 @@ describe("cerrar o anular la OT rechaza las líneas de nota que nadie resolvió"
     await insertPurchase({ noteItemId: inPurchase, workOrderId: OT.endConform1, itemStatus: "approved" })
     expect((await resolver.rejectNoteItem(jefe, { itemId: manual, reason: "No corresponde al equipo" })).ok).toBe(true)
     expect((await noteRow(note.noteId)).status).toBe("en_gestion")
-    const resolved = await Promise.all([fromStock, inPurchase, manual].map(itemRow))
+    const before = await Promise.all([fromStock, inPurchase, manual, pending].map(itemRow))
     const eventsBefore = (await eventsOf(OT.endConform1, "parts_note_resolved")).length
-    // El único rechazo que avisó fue el de jefatura a mano.
-    await vi.waitFor(async () => expect(await notificationsOf("mant_np_rejected")).toHaveLength(1))
 
     await receive(OT.endConform1)
-    expect(await conform(OT.endConform1)).toMatchObject({ ok: true, value: { status: "cerrada" } })
-
-    expect(await itemRow(pending)).toMatchObject({ resolution: "rechazada", resolutionReason: CLOSED_REASON, resolvedByUserId: IDS.adminBio })
-    expect(await Promise.all([fromStock, inPurchase, manual].map(itemRow))).toEqual(resolved)
-    expect((await noteRow(note.noteId)).status).toBe("cerrada")
-    const events = await eventsOf(OT.endConform1, "parts_note_resolved")
-    expect(events).toHaveLength(eventsBefore + 1)
-    expect(events.find((event) => (event.changeSet as { itemId?: string } | null)?.itemId === pending)).toMatchObject({
-      actorUserId: IDS.adminBio, reason: CLOSED_REASON, changeSet: expect.objectContaining({ automatic: true, cause: "ot_cerrada" }),
-    })
-    // La reserva de lo sacado de bodega se libera como siempre; la línea sigue «desde stock».
-    const [allocation] = await testDb.select().from(schema.mantPartsAllocations).where(eq(schema.mantPartsAllocations.workOrderId, OT.endConform1))
-    expect(allocation).toMatchObject({ status: "liberada" })
-    await vi.waitFor(async () => expect(await notificationsOf("mant_ot_closed")).toHaveLength(1))
-    expect(await notificationsOf("mant_np_rejected")).toHaveLength(1)
-
-    // El catálogo del teléfono (OT cerrada hace menos de 7 días) muestra el motivo de la línea rechazada, sin cambios.
-    const order = (await fetchCatalog(IDS.mecBio)).workOrders?.find((candidate) => candidate.id === OT.endConform1)
-    expect(order).toMatchObject({ status: "cerrada" })
-    const lines = order?.partsNotes?.[0]?.lines ?? []
-    expect(lines.find((line) => line.id === pending)).toMatchObject({ stage: "rechazado", rejectionReason: CLOSED_REASON })
-    expect(lines.find((line) => line.id === manual)).toMatchObject({ stage: "rechazado", rejectionReason: "No corresponde al equipo" })
+    const refused = await conform(OT.endConform1)
+    expect(refused.ok).toBe(false)
+    const message = refused.ok ? "" : refused.message
+    expect(message).toContain(note.code)
+    expect(message).toContain("Repuesto pendiente")
+    expect(message).toContain("Repuesto en compra")
+    // Nada se rechazó por su cuenta: la OT sigue por conformidad y cada línea y la nota están como estaban.
+    expect((await testDb.select({ status: schema.mantWorkOrders.status }).from(schema.mantWorkOrders).where(eq(schema.mantWorkOrders.id, OT.endConform1)))[0]!.status).toBe("recepcionada")
+    expect(await Promise.all([fromStock, inPurchase, manual, pending].map(itemRow))).toEqual(before)
+    expect((await noteRow(note.noteId)).status).toBe("en_gestion")
+    expect(await eventsOf(OT.endConform1, "parts_note_resolved")).toHaveLength(eventsBefore)
   })
 
   it("una nota ya cerrada o anulada no se toca: ni sus líneas, ni su estado, ni su rastro; la abierta de la misma OT sí se cierra", async () => {

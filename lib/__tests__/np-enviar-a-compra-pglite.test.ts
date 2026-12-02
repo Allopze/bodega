@@ -4,6 +4,8 @@ import type { Session } from "next-auth"
 import * as schema from "@/db/schema"
 import {
   IDS,
+  legacyNote,
+  APROBADOR_ID,
   contextOf,
   expectInvariant,
   itemRow,
@@ -57,8 +59,9 @@ const { pendingPurchaseWhere } = await import("@/lib/adquisiciones/pending-purch
  * $200.000 ni la falta de precio la frenan), el alcance y el permiso, y lo que pasa cuando el envío o la aprobación fallan.
  */
 
+// Enviar a compra es aprobar (ADR 0001, D35): la sesión es la del aprobador, que además resuelve líneas en estas pruebas.
 const jefe = async (permissions?: (current: string[]) => string[], scope?: { worksiteIds: string[]; isGlobal: boolean }): Promise<Session> => {
-  const context = await contextOf(IDS.jefe, permissions)
+  const context = await contextOf(APROBADOR_ID, (current) => (permissions ?? ((list: string[]) => list))([...current, "mant:np:manage"]))
   return {
     user: {
       id: context.viewer.userId, email: context.viewer.email, name: context.userName, roles: [],
@@ -126,7 +129,7 @@ describe("aceptar y enviar a compra", () => {
     const note = await otNote([{ description: "Filtro de aceite", productId: filter }, { description: "Aceite hidráulico", productId: oil }])
     const session = await jefe()
 
-    expect((await acceptPartsNote((await contextOf(IDS.jefe)).viewer, { noteId: note.noteId })).ok).toBe(true)
+    expect((await acceptPartsNote((await contextOf(APROBADOR_ID)).viewer, { noteId: note.noteId })).ok).toBe(true)
     expect(await expectInvariant(note.noteId)).toBe("aceptada")
 
     const result = await sendPartsNoteLinesToPurchase(session, { noteId: note.noteId, origin: "aceptar" })
@@ -134,7 +137,7 @@ describe("aceptar y enviar a compra", () => {
     expect(result.message).toBe(`2 líneas a Compras (${result.requestCode}).`)
 
     const [request] = await requestsOf()
-    expect(request).toMatchObject({ id: result.requestId, requestType: "repuestos", status: "approved", requesterId: IDS.jefe, worksiteId: IDS.wsBio })
+    expect(request).toMatchObject({ id: result.requestId, requestType: "repuestos", status: "approved", requesterId: APROBADOR_ID, worksiteId: IDS.wsBio })
     expect(request!.notes).toBe(`Nota de pedido ${note.code} aceptada por Alexis Morales`)
     const items = await itemsOfRequest(result.requestId)
     expect(items.map((item) => item.status)).toEqual(["approved", "approved"])
@@ -142,7 +145,7 @@ describe("aceptar y enviar a compra", () => {
     expect(items.every((item) => item.vehicleId === OT_VEHICLE && item.workOrderId !== null)).toBe(true)
 
     const [decision] = await decisionsOf(result.requestId)
-    expect(decision).toMatchObject({ type: "approve", decidedBy: IDS.jefe, roleContext: "mantencion_np" })
+    expect(decision).toMatchObject({ type: "approve", decidedBy: APROBADOR_ID, roleContext: "mantencion_np" })
     expect(decision!.reason).toBe(`Aprobada al enviar a compra la nota de pedido ${note.code}`)
     expect((await decisionsOf(result.requestId)).length).toBe(2)
 
@@ -153,7 +156,7 @@ describe("aceptar y enviar a compra", () => {
 
   it("una nota sin OT bajo el umbral: la solicitud sale sin OT, con el equipo de cargo de la línea, aprobada", async () => {
     const filter = await pricedProduct("Filtro de aceite", 10_000)
-    const note = await manualNote([{ description: "Filtro de aceite", quantity: 3, productId: filter, chargeVehicleId: OT_VEHICLE }])
+    const note = await legacyNote([{ description: "Filtro de aceite", quantity: 3, productId: filter, chargeVehicleId: OT_VEHICLE }])
 
     const result = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: note.noteId })
     expect(result).toMatchObject({ approved: true, lineCount: 1 })
@@ -165,7 +168,7 @@ describe("aceptar y enviar a compra", () => {
 
   it("una nota sin OT sobre el umbral de cotización: la regla no se evalúa, sale aprobada y cae en la cola de Compras", async () => {
     const motor = await pricedProduct("Motor de arranque", 150_000)
-    const note = await manualNote([{ description: "Motor de arranque", quantity: 2, productId: motor }])
+    const note = await legacyNote([{ description: "Motor de arranque", quantity: 2, productId: motor }])
 
     const result = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: note.noteId })
     expect(result).toMatchObject({ approved: true, lineCount: 1 })
@@ -178,7 +181,7 @@ describe("aceptar y enviar a compra", () => {
   })
 
   it("sin ningún precio (línea de texto libre) y sin OT sale aprobada igual: Compras pregunta al proveedor y compra", async () => {
-    const note = await manualNote([{ description: "Abrazadera de 2 pulgadas" }])
+    const note = await legacyNote([{ description: "Abrazadera de 2 pulgadas" }])
     const result = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: note.noteId })
     expect(result).toMatchObject({ approved: true, lineCount: 1 })
     expect(result.message).toBe(`1 línea a Compras (${result.requestCode}).`)
@@ -235,10 +238,10 @@ describe("aceptar y enviar a compra", () => {
 })
 
 describe("quién puede y qué se rechaza", () => {
-  it("sin mant:np:manage no se envía nada a compra (mant:np:purchase compra a mano, desde «Comprar»)", async () => {
+  it("sin mant:np:approve no se envía nada a compra, aunque tenga mant:np:manage o mant:np:purchase (comprar a mano sigue en «Comprar»)", async () => {
     const note = await manualNote([{ description: "Filtro de aceite" }])
-    const session = await jefe((current) => [...current.filter((p) => p !== "mant:np:manage"), "mant:np:purchase"])
-    expect(await message(() => sendPartsNoteLinesToPurchase(session, { noteId: note.noteId }))).toBe("No tienes permiso para enviar notas de pedido a compra.")
+    const session = await jefe((current) => [...current.filter((p) => p !== "mant:np:approve"), "mant:np:purchase"])
+    expect(await message(() => sendPartsNoteLinesToPurchase(session, { noteId: note.noteId }))).toBe("No tienes permiso para aprobar notas de pedido: enviar una línea a compra es aprobar su compra.")
     expect(await requestsOf()).toEqual([])
     expect((await itemRow(note.itemIds[0]!)).resolution).toBe("pendiente")
   })

@@ -5,12 +5,12 @@ import type { Session } from "next-auth"
 import * as schema from "@/db/schema"
 import type { Tx } from "@/db"
 import {
+  APROBADOR_ID,
   IDS,
+  legacyNote,
   NOW,
   OT_ID,
   contextOf,
-  createPartsNote,
-  createPartsNoteFromDevice,
   eventsOf,
   expectInvariant,
   itemRow,
@@ -19,7 +19,6 @@ import {
   manualNote,
   noteRow,
   orderFor,
-  phoneNote,
   phoneOtNote,
   requestFor,
   resetState,
@@ -102,9 +101,8 @@ describe("nota en espera cuya OT termina (D23)", () => {
 
 describe("«aceptada» se deriva del historial (D26)", () => {
   it("aceptada → en compra → la compra muere → vuelve a «aceptada», no a «enviada»", async () => {
-    const jefe = await viewerOf(IDS.jefe)
     const note = await manualNote([{ description: "Rodamiento 6205", quantity: 1 }])
-    expect((await acceptPartsNote(jefe, { noteId: note.noteId })).ok).toBe(true)
+    expect((await acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: note.noteId })).ok).toBe(true)
     const request = await requestFor(note.itemIds[0]!)
     await link(note.itemIds[0]!, request.itemId)
     expect(await expectInvariant(note.noteId)).toBe("en_compra")
@@ -130,7 +128,7 @@ describe("«aceptada» se deriva del historial (D26)", () => {
   it("una reapertura borra la aceptación: rechazada → reabrir queda «enviada» (y se puede aceptar de nuevo)", async () => {
     const jefe = await viewerOf(IDS.jefe)
     const note = await manualNote([{ description: "Rodamiento 6205", quantity: 1 }])
-    expect((await acceptPartsNote(jefe, { noteId: note.noteId })).ok).toBe(true)
+    expect((await acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: note.noteId })).ok).toBe(true)
     expect((await rejectPartsNote(jefe, { noteId: note.noteId, reason: "Ya no se necesita" })).ok).toBe(true)
     expect(await expectInvariant(note.noteId)).toBe("rechazada")
     expect((await reopenPartsNote(jefe, { noteId: note.noteId, reason: "Sí se necesita" })).ok).toBe(true)
@@ -139,7 +137,7 @@ describe("«aceptada» se deriva del historial (D26)", () => {
     // Un recálculo posterior no la devuelve a «aceptada».
     await testDb.transaction((tx) => recalcNoteStatusTx(tx as unknown as Tx, note.noteId, { onlyIfChanged: true }))
     expect(await expectInvariant(note.noteId)).toBe("enviada")
-    expect((await acceptPartsNote(jefe, { noteId: note.noteId })).ok).toBe(true)
+    expect((await acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: note.noteId })).ok).toBe(true)
   })
 
   it("noteWasAccepted: un evento hacia «aceptada» cuenta hasta que se sale de un estado final", () => {
@@ -213,7 +211,8 @@ describe("recálculo único de las notas anteriores a 0405 (D28)", () => {
   /** Una nota en compra a la que ya llegó parte, con el estado que tenía antes de que existiera «recibida parcial». */
   async function staleNote() {
     const product = await makeProduct(`Filtro ${crypto.randomUUID().slice(0, 6)}`)
-    const note = await manualNote([{ description: "Filtro de aceite", quantity: 2, productId: product }])
+    // Un pedido sin OT (legado): su llegada es la de la OC en faena; con OT llegaría por la reserva de la OT.
+    const note = await legacyNote([{ description: "Filtro de aceite", quantity: 2, productId: product }])
     const request = await requestFor(note.itemIds[0]!, "purchased")
     await link(note.itemIds[0]!, request.itemId)
     const order = await orderFor(request.itemId, product, 2)
@@ -258,32 +257,5 @@ describe("recálculo único de las notas anteriores a 0405 (D28)", () => {
     expect(script.parseArgs(["node", "script"])).toEqual({ apply: false })
     expect(script.parseArgs(["node", "script", "--apply"])).toEqual({ apply: true })
     expect(() => script.parseArgs(["node", "script", "--aplicar"])).toThrow(/Opción desconocida/)
-  })
-})
-
-describe("el alta en una faena cerrada se rechaza en el servidor (D22)", () => {
-  async function withClosedWorksite<T>(run: () => Promise<T>): Promise<T> {
-    await testDb.update(schema.worksites).set({ isActive: false }).where(eq(schema.worksites.id, IDS.wsBio))
-    try {
-      return await run()
-    } finally {
-      await testDb.update(schema.worksites).set({ isActive: true }).where(eq(schema.worksites.id, IDS.wsBio))
-    }
-  }
-
-  it("la web (sin OT) y el teléfono (sin OT) contestan 422 «faena cerrada» y no crean nada; con la faena activa funciona", async () => {
-    const jefe = await viewerOf(IDS.jefe)
-    const before = (await testDb.select({ id: schema.mantPartsNotes.id }).from(schema.mantPartsNotes)).length
-    const lines = [{ description: "Rodamiento 6205", quantity: 2, unitOfMeasure: "unidad" }]
-    await withClosedWorksite(async () => {
-      expect(await createPartsNote(jefe, { clientOpId: `op-cerrada-${crypto.randomUUID()}`, worksiteId: IDS.wsBio, urgent: false, lines }))
-        .toEqual({ ok: false, message: "Esa faena está cerrada: elige una faena activa.", field: "worksiteId" })
-      const phone = await createPartsNoteFromDevice(phoneNote({ workOrderId: null, worksiteId: IDS.wsBio }), await contextOf(IDS.mecBio))
-      expect(phone.status).toBe(422)
-      expect(phone.body).toMatchObject({ ok: false, message: "Esa faena está cerrada: elige una faena activa." })
-    })
-    expect((await testDb.select({ id: schema.mantPartsNotes.id }).from(schema.mantPartsNotes)).length).toBe(before)
-
-    expect((await createPartsNote(jefe, { clientOpId: `op-abierta-${crypto.randomUUID()}`, worksiteId: IDS.wsBio, urgent: false, lines })).ok).toBe(true)
   })
 })

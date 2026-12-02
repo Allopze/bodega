@@ -17,7 +17,7 @@ import {
   itemRow,
   link,
   makeProduct,
-  manualNote,
+  legacyNote,
   noteRow,
   opId,
   orderFor,
@@ -60,51 +60,47 @@ beforeAll(async () => {
 
 beforeEach(resetState)
 
-describe("notas sin OT (ADR 0001, 2026-11-27)", () => {
-  it("el alta desde la web es idempotente por clientOpId: la misma NP, sin evento de OT y con su evento «creada»", async () => {
+describe("el alta de una nota es desde una OT (ADR 0001, D35, 2026-12-02)", () => {
+  it("el alta desde la web con OT es idempotente por clientOpId: la misma NP, con su evento de OT y su «creada»", async () => {
     const jefe = await viewerOf(IDS.jefe)
     const clientOpId = `op-tr-web-${crypto.randomUUID()}`
-    const input = { clientOpId, worksiteId: IDS.wsBio, urgent: true, notes: "Pedido de taller", lines: [{ description: "Rodamiento 6205", quantity: 4, unitOfMeasure: "unidad" }] }
+    const input = { clientOpId, worksiteId: IDS.wsBio, workOrderId: OT_ID, urgent: true, notes: "Pedido de taller", lines: [{ description: "Rodamiento 6205", quantity: 4, unitOfMeasure: "unidad" }] }
     const first = await createPartsNote(jefe, input)
     const second = await createPartsNote(jefe, input)
     expect(first).toMatchObject({ ok: true, duplicate: false })
     expect(second).toMatchObject({ ok: true, duplicate: true, noteId: first.ok ? first.noteId : "" })
     const rows = await testDb.select().from(schema.mantPartsNotes).where(eq(schema.mantPartsNotes.clientOpId, clientOpId))
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ workOrderId: null, vehicleId: null, worksiteId: IDS.wsBio, urgent: true, requestedByUserId: IDS.jefe })
+    expect(rows[0]).toMatchObject({ workOrderId: OT_ID, worksiteId: IDS.wsBio, urgent: true, requestedByUserId: IDS.jefe, legacyWithoutWorkOrder: false })
     expect((await eventsOf(rows[0]!.id)).map((event) => [event.kind, event.fromStatus, event.toStatus])).toEqual([["creada", null, "enviada"]])
-    expect(await testDb.select().from(schema.mantWorkOrderEvents).where(and(eq(schema.mantWorkOrderEvents.type, "parts_note_created"), eq(schema.mantWorkOrderEvents.workOrderId, OT_ID)))).toHaveLength(0)
+    expect(await testDb.select().from(schema.mantWorkOrderEvents).where(and(eq(schema.mantWorkOrderEvents.type, "parts_note_created"), eq(schema.mantWorkOrderEvents.workOrderId, OT_ID)))).toHaveLength(1)
     expect(await expectInvariant(rows[0]!.id)).toBe("enviada")
   })
 
-  it("el alta desde el teléfono sin OT crea la nota en la faena pedida; el payload viejo (con OT) sigue igual y lleva su urgencia", async () => {
+  it("el teléfono no da de alta una NP sin OT (aunque traiga faena) y sí la que trae su OT, con la urgencia que manda", async () => {
     const mechanic = await contextOf(IDS.mecBio)
     const noOt = await createPartsNoteFromDevice(phoneNote({ workOrderId: null, worksiteId: IDS.wsBio, equipmentStopped: false, urgent: true }), mechanic)
-    expect(noOt.status).toBe(200)
-    const noOtRow = await noteRow((noOt.body as { noteId: string }).noteId)
-    expect(noOtRow).toMatchObject({ workOrderId: null, worksiteId: IDS.wsBio, urgent: true })
+    expect(noOt.status).toBe(422)
+    expect(noOt.body).toMatchObject({ ok: false, field: "workOrderId" })
 
-    const legacy = await createPartsNoteFromDevice(phoneNote({ equipmentStopped: true }), mechanic)
-    expect(legacy.status).toBe(200)
-    expect(await noteRow((legacy.body as { noteId: string }).noteId)).toMatchObject({ workOrderId: OT_ID, equipmentStopped: true, urgent: true })
+    const withOt = await createPartsNoteFromDevice(phoneNote({ equipmentStopped: true }), mechanic)
+    expect(withOt.status).toBe(200)
+    expect(await noteRow((withOt.body as { noteId: string }).noteId)).toMatchObject({ workOrderId: OT_ID, equipmentStopped: true, urgent: true })
   })
 
   it("el alcance y el cargo se validan contra la faena de la nota: otra faena, centro ajeno o equipo de otra faena se rechazan", async () => {
     const jefe = await viewerOf(IDS.jefe)
-    const outside = await createPartsNote(await viewerOf(IDS.supBio), { clientOpId: opId(), worksiteId: IDS.wsCho, urgent: false, lines: [{ description: "Cable", quantity: 1, unitOfMeasure: "metro" }] })
-    expect(outside).toEqual({ ok: false, message: "Esa faena no es de tu alcance.", field: "worksiteId" })
-
-    const foreignCost = await createPartsNote(jefe, { clientOpId: opId(), worksiteId: IDS.wsBio, urgent: false, lines: [{ description: "Cable", quantity: 1, unitOfMeasure: "metro", chargeCostCenterId: "cc-tr-cho" }] })
+    const foreignCost = await createPartsNote(jefe, { clientOpId: opId(), worksiteId: IDS.wsBio, workOrderId: OT_ID, urgent: false, lines: [{ description: "Cable", quantity: 1, unitOfMeasure: "metro", chargeCostCenterId: "cc-tr-cho" }] })
     expect(foreignCost).toEqual({ ok: false, message: "El centro de costo de «Cable» no es de la faena de la nota.", field: "lines.0.chargeCostCenterId" })
 
-    const foreignVehicle = await createPartsNote(jefe, { clientOpId: opId(), worksiteId: IDS.wsBio, urgent: false, lines: [{ description: "Cable", quantity: 1, unitOfMeasure: "metro", chargeVehicleId: IDS.truckCho }] })
+    const foreignVehicle = await createPartsNote(jefe, { clientOpId: opId(), worksiteId: IDS.wsBio, workOrderId: OT_ID, urgent: false, lines: [{ description: "Cable", quantity: 1, unitOfMeasure: "metro", chargeVehicleId: IDS.truckCho }] })
     expect(foreignVehicle).toEqual({ ok: false, message: "El equipo de cargo de «Cable» no está hoy en la faena de la nota.", field: "lines.0.chargeVehicleId" })
 
-    const both = await createPartsNote(jefe, { clientOpId: opId(), worksiteId: IDS.wsBio, urgent: false, lines: [{ description: "Cable", quantity: 1, unitOfMeasure: "metro", chargeVehicleId: IDS.truckBio, chargeCostCenterId: "cc-tr-bio" }] })
+    const both = await createPartsNote(jefe, { clientOpId: opId(), worksiteId: IDS.wsBio, workOrderId: OT_ID, urgent: false, lines: [{ description: "Cable", quantity: 1, unitOfMeasure: "metro", chargeVehicleId: IDS.truckBio, chargeCostCenterId: "cc-tr-bio" }] })
     expect(both).toMatchObject({ ok: false, message: "«Cable» se imputa a un equipo o a un centro de costo, no a los dos." })
 
     // Un cargo válido (equipo de la faena, o centro de costo de la faena) se guarda en la línea.
-    const charged = await manualNote([
+    const charged = await legacyNote([
       { description: "Cable de acero", quantity: 1, chargeVehicleId: IDS.truckBio },
       { description: "Guantes de cuero", quantity: 2, chargeCostCenterId: "cc-tr-bio", suggestedSupplierId: "sup-tr" },
     ])
@@ -117,7 +113,7 @@ describe("notas sin OT (ADR 0001, 2026-11-27)", () => {
     const jefe = await viewerOf(IDS.jefe)
     const filter = await makeProduct("Filtro de aire")
     await ingress(filter, 5)
-    const note = await manualNote([{ description: "Filtro de aire", quantity: 1, productId: filter }])
+    const note = await legacyNote([{ description: "Filtro de aire", quantity: 1, productId: filter }])
     const refusal = await refused(() => resolver.resolveNoteItemFromStock(jefe, { itemId: note.itemIds[0]!, productId: filter, quantity: 1 }), note.noteId)
     expect(refusal.message).toBe("Una nota sin OT no aparta stock: el repuesto ya está libre en la bodega de la faena.")
 
@@ -131,7 +127,7 @@ describe("notas sin OT (ADR 0001, 2026-11-27)", () => {
 
   it("una recepción parcial en faena deja la nota recibida parcial; anularla la devuelve a esperar; la completa la cierra", async () => {
     const filter = await makeProduct("Filtro de combustible")
-    const note = await manualNote([{ description: "Filtro de combustible", quantity: 3, productId: filter }])
+    const note = await legacyNote([{ description: "Filtro de combustible", quantity: 3, productId: filter }])
     const request = await requestFor(note.itemIds[0]!, "purchased")
     await link(note.itemIds[0]!, request.itemId)
     expect(await expectInvariant(note.noteId)).toBe("en_compra")
@@ -153,7 +149,7 @@ describe("notas sin OT (ADR 0001, 2026-11-27)", () => {
 
   it("la recepción completa en faena cierra la nota sin OT en la misma transacción", async () => {
     const filter = await makeProduct("Filtro de aire compresor")
-    const note = await manualNote([{ description: "Filtro de aire compresor", quantity: 2, productId: filter }])
+    const note = await legacyNote([{ description: "Filtro de aire compresor", quantity: 2, productId: filter }])
     const request = await requestFor(note.itemIds[0]!, "purchased")
     await link(note.itemIds[0]!, request.itemId)
     const order = await orderFor(request.itemId, filter, 2)
@@ -166,7 +162,7 @@ describe("notas sin OT (ADR 0001, 2026-11-27)", () => {
   })
 
   it("una línea con la compra muerta vuelve a pendiente; la nota recalcula sin tocar ninguna OT", async () => {
-    const note = await manualNote([{ description: "Burlete de puerta", quantity: 1 }])
+    const note = await legacyNote([{ description: "Burlete de puerta", quantity: 1 }])
     const request = await requestFor(note.itemIds[0]!)
     await link(note.itemIds[0]!, request.itemId)
     await testDb.update(schema.purchaseRequestItems).set({ status: "rejected" }).where(eq(schema.purchaseRequestItems.id, request.itemId))

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { NOTE_NEEDS_WORK_ORDER } from "@/lib/mantencion/contracts"
 import {
   buildNoteInput, changeWorkOrder, changeWorksite, defaultCharge, hasContent, newDraft, newLine, parseQuantity, pruneBlankLines, validateDraft,
   type NoteDraft,
@@ -8,6 +9,8 @@ import { NEW_NOTE_OPTIONS as OPTIONS, SINGLE_WORKSITE_OPTIONS } from "./new-note
 const filled = (draft: NoteDraft, patch: Partial<NoteDraft["lines"][number]> = {}): NoteDraft => ({
   ...draft,
   clientOpId: "op-12345678",
+  // Una NP nace de una OT (ADR 0001, D35): el borrador de prueba trae la de la faena única.
+  workOrderId: draft.workOrderId || "ot-1",
   lines: [{ ...draft.lines[0]!, description: "Filtro de aceite", quantity: "2", ...patch }],
 })
 
@@ -70,6 +73,7 @@ describe("validación y envío", () => {
     const draft = { ...newDraft(OPTIONS), lines: [{ ...newLine("l1"), description: "ab", quantity: "0" }, { ...newLine("l2"), description: "Bomba", quantity: "1" }] }
     expect(validateDraft(draft)).toEqual({
       worksiteId: "Elige la faena.",
+      workOrderId: NOTE_NEEDS_WORK_ORDER,
       "lines.0.description": "Describe el repuesto (al menos 3 letras).",
       "lines.0.quantity": "Indica una cantidad mayor que cero.",
     })
@@ -120,14 +124,16 @@ describe("validación y envío", () => {
         { description: "Guantes", quantity: 10, unitOfMeasure: "par", partNumber: null, productId: null, chargeVehicleId: null, chargeCostCenterId: "cc-1", suggestedSupplierId: null },
       ],
     })
-    expect(buildNoteInput({ ...draft, workOrderId: "", notes: " " })).toMatchObject({ workOrderId: null, notes: null })
+    expect(buildNoteInput({ ...draft, notes: " " })).toMatchObject({ notes: null })
   })
 })
 
-describe("urgente o detenido según la OT (UI-NP-25)", () => {
-  it("sin OT, lo urgente va como urgente y nunca como equipo detenido", () => {
-    const input = buildNoteInput({ ...newDraft(OPTIONS), clientOpId: "op-12345678", urgent: true, equipmentStopped: true, lines: [{ ...newLine("l1"), description: "Correa" }] })
-    expect(input).toMatchObject({ urgent: true, equipmentStopped: false, workOrderId: null })
+describe("detenido con OT, y sin OT no hay alta (ADR 0001, D35)", () => {
+  it("con OT, lo detenido es también urgente; sin OT el borrador no se valida", () => {
+    const input = buildNoteInput({ ...newDraft(OPTIONS), clientOpId: "op-12345678", workOrderId: "ot-1", equipmentStopped: true, lines: [{ ...newLine("l1"), description: "Correa" }] })
+    expect(input).toMatchObject({ urgent: true, equipmentStopped: true, workOrderId: "ot-1" })
+    const withoutOt = validateDraft({ ...newDraft(OPTIONS), workOrderId: "", lines: [{ ...newLine("l1"), description: "Correa" }] })
+    expect(withoutOt.workOrderId).toBe(NOTE_NEEDS_WORK_ORDER)
   })
 
   it("con OT, lo detenido va como equipo detenido y no como urgente", () => {

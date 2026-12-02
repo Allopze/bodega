@@ -4,6 +4,7 @@ import * as schema from "@/db/schema"
 import type { Tx } from "@/db"
 import {
   IDS,
+  legacyNote,
   NOW,
   OT_ID,
   insertNoteEventTx,
@@ -179,7 +180,7 @@ describe("la solicitud de repuestos no compra lo de una nota en estado final", (
   })
 
   it("una nota abierta sigue admitiendo comprar sus líneas", async () => {
-    const note = await manualNote([{ description: "Burlete de puerta", quantity: 1 }])
+    const note = await legacyNote([{ description: "Burlete de puerta", quantity: 1 }])
     await expect(assertBuyable(note.itemIds[0]!)).resolves.toEqual({ workOrderId: null, chargeVehicleId: null })
   })
 })

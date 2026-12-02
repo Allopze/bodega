@@ -27,7 +27,7 @@ const actions = await import("./actions")
 const DENIED = { ok: false, message: "No tienes permisos para realizar esta acción" }
 const LINE = { description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", partNumber: null, productId: null, chargeVehicleId: null, chargeCostCenterId: null, suggestedSupplierId: null }
 const input = (overrides: Record<string, unknown> = {}) => ({
-  clientOpId: "op-12345678", worksiteId: "ws-1", workOrderId: null, urgent: false, notes: null, lines: [LINE], ...overrides,
+  clientOpId: "op-12345678", worksiteId: "ws-1", workOrderId: "ot-1", urgent: false, notes: null, lines: [LINE], ...overrides,
 })
 
 beforeEach(() => {

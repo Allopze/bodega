@@ -3,7 +3,9 @@ import { eq } from "drizzle-orm"
 import type { Session } from "next-auth"
 import * as schema from "@/db/schema"
 import {
+  APROBADOR_ID,
   IDS,
+  otFor,
   contextOf,
   createPartsNote,
   link,
@@ -50,7 +52,7 @@ type Line = { description: string; quantity?: number; productId?: string | null 
 
 async function manual(input: { lines?: Line[]; urgent?: boolean; worksiteId?: string; viewerId?: string }) {
   const result = await createPartsNote(await viewerOf(input.viewerId ?? IDS.jefe), {
-    clientOpId: opId(), worksiteId: input.worksiteId ?? IDS.wsBio, urgent: input.urgent ?? false,
+    clientOpId: opId(), worksiteId: input.worksiteId ?? IDS.wsBio, workOrderId: await otFor(input.viewerId ?? IDS.jefe, input.worksiteId ?? IDS.wsBio), urgent: input.urgent ?? false,
     lines: (input.lines ?? [{ description: "Filtro de aceite" }]).map((line) => ({ unitOfMeasure: "unidad", quantity: 2, ...line })),
   })
   if (!result.ok) throw new Error(result.message)
@@ -159,7 +161,7 @@ describe("pestañas: el recorrido de la compra", () => {
     const voided = await manual({})
     await transitions.voidPartsNote(jefe, { noteId: voided.noteId, reason: "Se pidió por error" })
     const accepted = await manual({})
-    await transitions.acceptPartsNote(jefe, { noteId: accepted.noteId })
+    await transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: accepted.noteId })
     const held = await manual({})
     await transitions.holdPartsNote(jefe, { noteId: held.noteId, reason: "Falta cotizar con el proveedor" })
     expect(await tabOf(rejected.noteId)).toEqual(["cerradas"])

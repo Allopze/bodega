@@ -224,7 +224,8 @@ describe("conciliatePartAction", () => {
 
 describe("acciones de cabecera de la nota", () => {
   const HEADER: Array<[string, (input: unknown) => Promise<unknown>, ReturnType<typeof vi.fn>, string[]]> = [
-    ["acceptPartsNoteAction", actions.acceptPartsNoteAction, services.acceptPartsNote, ["mant:np:manage"]],
+    // Aceptar es aprobar (ADR 0001, D38): su permiso es el de aprobar, no el de resolver.
+    ["acceptPartsNoteAction", actions.acceptPartsNoteAction, services.acceptPartsNote, ["mant:np:approve"]],
     ["holdPartsNoteAction", actions.holdPartsNoteAction, services.holdPartsNote, ["mant:np:manage"]],
     ["rejectPartsNoteAction", actions.rejectPartsNoteAction, services.rejectPartsNote, ["mant:np:manage"]],
     ["voidPartsNoteAction", actions.voidPartsNoteAction, services.voidPartsNote, ["mant:np:manage"]],
