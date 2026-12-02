@@ -2,7 +2,7 @@ import { asc, eq, inArray } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import {
-  fuelVehicles, mantRecords, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, preventionInspectionFindings, users,
+  fuelVehicles, mantRecords, mantSchedules, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, preventionInspectionFindings, users,
   worksites,
 } from "@/db/schema"
 import { SPECIALTIES, isActionType, workOrderActionType, type Specialty } from "@/lib/mantencion/action-type"
@@ -16,6 +16,7 @@ import {
   allowedTransitions, canEditExecution, canEditRequest, canReclassifyWorkOrder, canRegisterWorkOrderRecord,
   canSeeWorkOrder, workOrderVisibility,
 } from "../access"
+import { closureBlockersOf, closureRulesApply } from "../closure"
 import { linkedRecordState } from "../core"
 import { loadWorkOrderLinkedWork } from "../linked-work"
 import { isWaitingParts, loadWorkOrderPartsRequests } from "../parts-requests"
@@ -122,6 +123,13 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
   const names = new Map((await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, userIds))).map((row) => [row.id, row.name]))
   const nameOf = (userId: string | null) => (userId ? names.get(userId) ?? null : null)
 
+  // Trinorma (2026-12): nombres de las pautas de la preventiva y lo que falta para cerrar (lo mismo que exige el cierre).
+  const scheduleIds = [...new Set([ot.scheduleId, ot.suggestedScheduleId].filter((value): value is string => !!value))]
+  const scheduleNames = new Map(scheduleIds.length
+    ? (await db.select({ id: mantSchedules.id, name: mantSchedules.name }).from(mantSchedules).where(inArray(mantSchedules.id, scheduleIds))).map((row) => [row.id, row.name])
+    : [])
+  const closureBlockers = status === "cerrada" || status === "anulada" ? [] : await closureBlockersOf(db, ot)
+
   const today = todayInChile()
   const list = toListRow({
     ...ot, worksiteName: head.worksiteName, equipmentWorksiteId: head.equipmentWorksiteId, equipmentWorksiteName: head.equipmentWorksiteName, assignedToName: nameOf(ot.assignedToUserId), waitingParts: isWaitingParts(status, partsRequests),
@@ -149,6 +157,20 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
     executionWorksiteId: ot.executionWorksiteId,
     executionWorksiteName: head.executionWorksiteName ?? null,
     workPerformed: ot.workPerformed,
+    diagnosis: ot.diagnosis,
+    schedule: ot.scheduleId && ot.scheduleInterval !== null
+      ? {
+        scheduleId: ot.scheduleId,
+        scheduleName: scheduleNames.get(ot.scheduleId) ?? null,
+        interval: ot.scheduleInterval,
+        suggestedScheduleId: ot.suggestedScheduleId,
+        suggestedScheduleName: ot.suggestedScheduleId ? scheduleNames.get(ot.suggestedScheduleId) ?? null : null,
+        suggestedInterval: ot.suggestedInterval ?? ot.scheduleInterval,
+        deviationReason: ot.deviationReason,
+      }
+      : null,
+    closureRules: closureRulesApply(ot),
+    closureBlockers,
     daysStopped: daysStoppedOf(eventRows, ot),
     requestedByUserId: ot.requestedByUserId,
     requestedByName: nameOf(ot.requestedByUserId) ?? ot.requesterName,

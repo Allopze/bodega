@@ -117,7 +117,7 @@ async function finishedInBio(): Promise<string> {
   })
   const outcome = await createRecord(input, (await contextOf(IDS.mecBio)).sync)
   if (!outcome.body.ok) throw new Error(`Registro rechazado: ${outcome.body.message}`)
-  ok(await transitions.finishWorkOrder(mechanic, { workOrderId: created.id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null }))
+  ok(await transitions.finishWorkOrder(mechanic, { workOrderId: created.id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null, workPerformed: "Cambio de manguera", diagnosis: "Manguera de aire rota en el colector" }))
   return created.id
 }
 

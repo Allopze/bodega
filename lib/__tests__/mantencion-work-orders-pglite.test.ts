@@ -816,7 +816,7 @@ describe("OT de un hallazgo de inspección: la conformidad acredita la CAPA", ()
   async function toConformed(id: string) {
     await markAll(id, IDS.mecBio)
     await linkedCorrective(IDS.mecBio, id)
-    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null }))
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null, workPerformed: "Cambio de manguera", diagnosis: "Manguera de aire rota en el colector" }))
     ok(await transitions.receiveWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, receivedAt: new Date().toISOString(), receiverName: "Pedro Retira" }))
   }
   const conform = async (id: string) => transitions.conformWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena" })
@@ -856,7 +856,7 @@ describe("OT de un hallazgo de inspección: la conformidad acredita la CAPA", ()
     // Cerrarla de nuevo reactiva la misma evidencia; si Prevención ya verificó la CAPA, Mantención no puede reabrir.
     await markAll(id, IDS.mecBio)
     await linkedCorrective(IDS.mecBio, id)
-    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 1_000).toISOString(), note: null }))
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 1_000).toISOString(), note: null, workPerformed: "Cambio de manguera", diagnosis: "Manguera de aire rota en el colector" }))
     ok(await transitions.receiveWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, receivedAt: new Date().toISOString(), receiverName: "Pedro Retira" }))
     ok(await conform(id))
     expect(await evidence()).toEqual([expect.objectContaining({ status: "active" })])

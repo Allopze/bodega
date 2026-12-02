@@ -109,6 +109,9 @@ export const reclassifyWorkOrderSchema = z.object({
   expectedVersion,
   ...classificationFields,
   laborHours: laborHours.nullable().optional(),
+  /** Trinorma (2026-12): lo que el cierre exige a una correctiva. Un campo que no llega se conserva. */
+  diagnosis: z.string().trim().max(4000).nullable().optional(),
+  workPerformed: z.string().trim().max(4000).nullable().optional(),
   reason,
 })
 export type ReclassifyWorkOrderInput = z.infer<typeof reclassifyWorkOrderSchema>
@@ -165,6 +168,8 @@ export const finishWorkOrderSchema = z.object({
   /** Trinorma R4: opcionales al terminar. */
   workPerformed: z.string().trim().max(4000).nullable().optional(),
   laborHours: laborHours.nullable().optional(),
+  /** Trinorma (2026-12): opcional al terminar; el cierre de una correctiva lo exige. */
+  diagnosis: z.string().trim().max(4000).nullable().optional(),
 })
 
 export const receiveWorkOrderSchema = z.object({ workOrderId: id, expectedVersion, receivedAt: isoDateTime, receiverName: personName })
