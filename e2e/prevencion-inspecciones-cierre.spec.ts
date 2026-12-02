@@ -279,7 +279,9 @@ test.describe("Inspecciones — falla de un equipo de flota", () => {
     // retirado). Un hallazgo que no es de un equipo (el extintor del escenario anterior) no abre OT.
     await page.goto("/mantencion/ot")
     const filaDelEquipo = page.getByRole("row").filter({ hasText: "E2E-INSP-1" })
-    await expect(filaDelEquipo.getByText("Por asignar")).toBeVisible({ timeout: 30_000 })
+    // «Por asignar» es la pestaña con que abre la lista (su fila ya no repite el estado): lo que ofrece es «Asignar».
+    await expect(page.getByRole("navigation", { name: "Estado de las órdenes de trabajo" }).getByRole("link", { name: /^Por asignar/ })).toHaveAttribute("aria-current", "page")
+    await expect(filaDelEquipo.getByRole("button", { name: /^Asignar OT-/ })).toBeVisible({ timeout: 30_000 })
     await filaDelEquipo.getByRole("link", { name: /^Ver la OT OT-/ }).click()
     await expect(page).toHaveURL(/\/mantencion\/ot\/[^/?]+$/, { timeout: 30_000 })
     await expect(page.getByRole("heading", { level: 1 }).first()).toContainText("E2E-INSP-1")
