@@ -17,7 +17,7 @@ import type {
 import { todayInChile } from "@/lib/utils"
 import { canActOnRecord, canSeeRecord, recordVisibility, recordVisibilitySql, type MantViewer } from "./access"
 import { effectiveUnitSql } from "./fleet"
-import { STAMP_GAP_LIMIT_HOURS } from "./records-filters"
+import { STAMP_GAP_LIMIT_HOURS, isWithoutWorkOrderAlert } from "./records-filters"
 import { loadRecordJobs, type RecordJob } from "./records-jobs"
 import { getScheduleSnapshot } from "./schedule-versions"
 
@@ -79,6 +79,11 @@ export interface RecordDetail {
   executorName: string
   readingJumpAlert: boolean
   readingJumpConfirmed: boolean
+  /**
+   * «Registro sin OT» (`isWithoutWorkOrderAlert`): preventiva o correctiva vigente, sin OT y recibida desde la fecha de
+   * corte. Lo que llegó de una cola de la app anterior; jefatura lo revisa (no es un rechazo).
+   */
+  sinOrdenTrabajo: boolean
   /** Características con que se armó el checklist (2026-12); null = correctiva o registro anterior a 0408. */
   checklistFeatures: MantEquipmentFeature[] | null
   /** Aviso de características que ve jefatura; null = ninguno. */
@@ -316,6 +321,7 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
     executorName: record.executorName,
     readingJumpAlert: record.readingJumpAlert,
     readingJumpConfirmed: record.readingJumpConfirmed,
+    sinOrdenTrabajo: isWithoutWorkOrderAlert({ kind: record.kind, status: record.status, workOrderId: record.workOrderId, receivedAt: record.receivedAt }),
     checklistFeatures: (record.checklistFeatures as MantEquipmentFeature[] | null) ?? null,
     featuresAlert: (record.featuresAlert as MantFeaturesAlert | null) ?? null,
     duplicateConfirmed: record.duplicateConfirmed,

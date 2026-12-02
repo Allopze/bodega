@@ -16,7 +16,7 @@ function row(overrides: Partial<RecordListRow> = {}): RecordListRow {
     id: "rec-1", folio: "MP-BIO-0001", kind: "P", vehicleId: "veh-1", equipment, worksiteName: "Biodiversa", reading: 40_312, unit: "km",
     workDate: "2026-10-27", signedAt: "2026-10-27T15:00:00.000Z", receivedAt: "2026-10-27T15:01:00.000Z", status: "vigente", review: "pendiente",
     intervalValue: 40_000, executorKind: "yo", executorName: "Javier Roa", registeredById: "u-1", registeredByName: "Javier Roa", notDoneCount: 0,
-    alerts: { jump: false, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false }, workshop: null,
+    alerts: { jump: false, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false, withoutWorkOrder: false }, workshop: null,
     canAct: true, ownRecord: false, ...overrides,
   }
 }
@@ -26,7 +26,7 @@ function detail(overrides: Partial<RecordDetail> = {}): RecordDetail {
     id: "rec-1", folio: "MP-BIO-0001", kind: "P", status: "vigente", review: "pendiente", equipment, vehicleId: "veh-1", worksiteId: "ws-1", worksiteName: "Biodiversa", canAct: true,
     outOfWorksite: false, reading: 40_312, unit: "km", workDate: "2026-10-27", previousReading: { value: 20_100, date: "2026-09-12", source: "MP-BIO-0000" },
     signedAt: "2026-10-27T15:00:00.000Z", receivedAt: "2026-10-27T15:01:00.000Z", offlineSince: null, registeredById: "u-1", registeredByName: "Javier Roa", executorUserId: "u-1",
-    executorKind: "yo", executorName: "Javier Roa", readingJumpAlert: false, readingJumpConfirmed: false, checklistFeatures: null, featuresAlert: null,
+    executorKind: "yo", executorName: "Javier Roa", readingJumpAlert: false, readingJumpConfirmed: false, sinOrdenTrabajo: false, checklistFeatures: null, featuresAlert: null,
     duplicateConfirmed: false, duplicateOf: null,
     correctsRecord: null, correctedBy: null,
     schedule: { name: "Camiones y tractos", version: 2, intervalValue: 40_000, suggestedIntervalValue: 40_000, manualReason: null },
@@ -160,11 +160,11 @@ describe("lista de registros", () => {
     render(<RecordsTable
       sort="alerta" dir="desc" sortHref={sortHref} listQuery=""
       rows={[
-        row({ id: "a", folio: "MC-A", kind: "C", intervalValue: null, alerts: { jump: true, outOfWorksite: true, manualSchedule: false, milestoneToConfirm: false, duplicate: false } }),
-        row({ id: "b", folio: "MP-B", alerts: { jump: false, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: true, duplicate: false } }),
+        row({ id: "a", folio: "MC-A", kind: "C", intervalValue: null, alerts: { jump: true, outOfWorksite: true, manualSchedule: false, milestoneToConfirm: false, duplicate: false, withoutWorkOrder: false } }),
+        row({ id: "b", folio: "MP-B", alerts: { jump: false, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: true, duplicate: false, withoutWorkOrder: false } }),
         row({ id: "c", folio: "MP-C" }),
         // Un anulado ya no pide revisión: no alerta aunque la tenga.
-        row({ id: "d", folio: "MP-D", status: "anulado", alerts: { jump: true, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false } }),
+        row({ id: "d", folio: "MP-D", status: "anulado", alerts: { jump: true, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false, withoutWorkOrder: false } }),
       ]}
     />)
     const header = screen.getByRole("columnheader", { name: /^Alerta/ })

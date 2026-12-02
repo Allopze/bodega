@@ -5,7 +5,7 @@ import { gapText, recordAlertTags } from "./record-alerts"
 const equipment = { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" as const }
 
 const clean = {
-  readingJumpAlert: false, readingJumpConfirmed: false, outOfWorksite: false, worksiteName: "Biodiversa",
+  readingJumpAlert: false, readingJumpConfirmed: false, sinOrdenTrabajo: false, outOfWorksite: false, worksiteName: "Biodiversa",
   schedule: null, milestone: null, duplicateOf: null, duplicateConfirmed: false, stampGap: null, photos: [],
   reading: 40_312, unit: "km" as const, previousReading: null, equipment, receivedAt: "2026-10-30T15:00:00.000Z", offlineSince: null,
   checklistFeatures: null, featuresAlert: null,
@@ -182,5 +182,20 @@ describe("nombre de cada foto", () => {
     expect(tag).toMatchObject({ key: "features", title: "La app no envió las características del equipo" })
     expect(tag!.message).toContain("El checklist se armó con todos los puntos de la pauta")
     expect(tag!.action).toContain("«No aplica»")
+  })
+})
+
+describe("registro sin OT (recibido desde la fecha de corte)", () => {
+  it("trae la alerta primero, con qué pasó y qué hacer, sin enlace de ancla", () => {
+    const tags = recordAlertTags({ ...clean, sinOrdenTrabajo: true, readingJumpAlert: true, previousReading: null })
+    expect(tags.map((tag) => tag.key)).toEqual(["workOrder", "jump"])
+    expect(tags[0]).toMatchObject({ key: "workOrder", label: "Registro sin OT", title: "Registro sin orden de trabajo" })
+    expect(tags[0]!.message).toContain("no está ligado a ninguna orden de trabajo")
+    expect(tags[0]!.action).toContain("«Observar»")
+    expect(tags[0]!.anchor).toBeUndefined()
+  })
+
+  it("un registro que no es sin OT no trae la alerta", () => {
+    expect(recordAlertTags({ ...clean, sinOrdenTrabajo: false })).toEqual([])
   })
 })
