@@ -187,7 +187,9 @@ test.describe("Orden de trabajo (OT)", () => {
     await page.goto("/mantencion/ot")
     await expect(page.getByRole("heading", { level: 1, name: "Órdenes de trabajo" })).toBeVisible()
 
-    await page.getByRole("button", { name: "Nueva orden", exact: true }).click()
+    // La acción principal está en la barra superior. Sin órdenes abiertas el estado vacío repite «Nueva orden» dentro de la página: se
+    // acota a la barra para que la spec no dependa de lo que dejaron las anteriores.
+    await page.getByRole("banner").getByRole("button", { name: "Nueva orden", exact: true }).click()
     const hoja = page.getByRole("dialog", { name: "Nueva orden de trabajo" })
     await expect(hoja).toBeVisible()
     // El selector abierto (cualquier mecánico, opcional) es de la jefatura.
