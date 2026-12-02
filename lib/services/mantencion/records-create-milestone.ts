@@ -38,7 +38,17 @@ const flagged = (code: MilestoneReviewCode, due: number | null): MilestonePlan =
 /** Motivo automático cuando el servicio difiere de lo que tocaba y no hubo quien lo escribiera (por confirmar o repetida). */
 const AUTO_REASON = "Hito por confirmar por jefatura"
 
-export function planMilestone(input: SyncPreventiveRecord, vehicle: VehicleContext, history: VehicleHistory, snapshot: MantScheduleSnapshot, author: Author): Validated<PlannedMilestone> {
+/**
+ * `scheduleDeviates`: la pauta usada no es la del equipo. El llamador ya exigió el motivo; aquí sólo se conserva.
+ */
+export function planMilestone(
+  input: SyncPreventiveRecord,
+  vehicle: VehicleContext,
+  history: VehicleHistory,
+  snapshot: MantScheduleSnapshot,
+  author: Author,
+  scheduleDeviates = false,
+): Validated<PlannedMilestone> {
   const base = baseInterval(snapshot.intervals)
   const chain = chainBefore({ declared: vehicle.declared, records: history.chain, at: { workDate: input.workDate, reading: input.reading } })
   const pending = chain.covered === null ? base : nextMilestone(base, chain.covered)
@@ -82,7 +92,10 @@ export function planMilestone(input: SyncPreventiveRecord, vehicle: VehicleConte
       return reject(`Tocaba la de ${formatReading(suggested, snapshot.unit)}. Para hacer otra, escribe el motivo.`, "manualScheduleReason")
     }
     const plan: MilestonePlan = { basis: "ancla", covered: milestone, due: milestone, reviewCode: null, reason: null, decidedBy: null }
-    return { ok: true, value: { milestone: plan, suggestedIntervalValue: suggested, manualScheduleReason: suggested === input.intervalValue ? null : typed } }
+    // Con el servicio sugerido, el motivo sólo se guarda si la pauta usada no es la del equipo: si no, la OT que
+    // termina con esta preventiva no tendría cómo justificar la desviación (Trinorma 2026-12).
+    const keepTyped = scheduleDeviates && typed.length >= 3
+    return { ok: true, value: { milestone: plan, suggestedIntervalValue: suggested, manualScheduleReason: suggested === input.intervalValue && !keepTyped ? null : typed } }
   }
 
   const classified = classifyRegistration({

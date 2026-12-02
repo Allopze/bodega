@@ -624,13 +624,19 @@ async function receiveAndConform(id: string) {
 }
 
 /** Una preventiva de Biodiversa asignada a Javier Roa, en taller, con su registro de preventiva ya enlazado. */
-async function preventiveInWorkshop(overrides: {
-  reading?: number; service?: number; milestone?: number; suggested?: number; reason?: string | null; scheduleId?: string; itemKeys?: string[]
-} = {}) {
+/** Una OT preventiva asignada a Javier Roa, ya en taller y todavía sin registro. */
+async function preventiveOrderInWorkshop(): Promise<string> {
   const id = ok(await createWorkOrder(await actorOf(IDS.jefe), createInput({
     actionType: "preventiva", repair: false, maintenance: true, repairDescription: null, assignedToUserId: IDS.mecBio,
   }))).id
   ok(await transitions.startWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, entry: entry(12_000) }))
+  return id
+}
+
+async function preventiveInWorkshop(overrides: {
+  reading?: number; service?: number; milestone?: number; suggested?: number; reason?: string | null; scheduleId?: string; itemKeys?: string[]
+} = {}) {
+  const id = await preventiveOrderInWorkshop()
   const service = overrides.service ?? 10_000
   const outcome = await linkedPreventive(IDS.mecBio, id, {
     reading: overrides.reading ?? 12_500, service, milestone: overrides.milestone ?? service, suggested: overrides.suggested,
@@ -679,14 +685,36 @@ describe("cierre de la OT: preventiva (pauta, checklist y fotos)", () => {
   })
 
   it("pauta de otro tipo de equipo: el término la rechaza aunque el registro la haya aceptado (misma unidad, sin asociación al tipo)", async () => {
-    const id = await preventiveInWorkshop({ scheduleId: "sch-ajena", itemKeys: ["z1"] })
+    // El registro la acepta porque la pauta lleva motivo; la OT la rechaza al terminar por no ser del tipo del equipo.
+    const id = await preventiveInWorkshop({ scheduleId: "sch-ajena", itemKeys: ["z1"], reason: "Prueba de pauta de otro tipo" })
     const refusal = refused(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
     expect(refusal.message).toContain("no es de este tipo de equipo")
     expect(await row(id)).toMatchObject({ status: "en_ejecucion" })
   })
 
-  it("pauta distinta de la del equipo y sin motivo: el término la rechaza (la pauta de otro camión del mismo tipo es válida, pero distinta)", async () => {
-    const id = await preventiveInWorkshop({ scheduleId: "sch-gemela", itemKeys: ["g1"] })
+  it("pauta distinta de la del equipo sin motivo: el registro se rechaza y pide el motivo (la pauta de otro camión del mismo tipo es válida, pero distinta)", async () => {
+    const id = await preventiveOrderInWorkshop()
+    const outcome = await linkedPreventive(IDS.mecBio, id, { reading: 12_500, service: 10_000, milestone: 10_000, scheduleId: "sch-gemela", itemKeys: ["g1"] })
+    expect(outcome.body).toMatchObject({ ok: false, field: "manualScheduleReason" })
+    expect(outcome.body.ok ? "" : outcome.body.message).toContain("Escribe el motivo")
+    expect(await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))).toHaveLength(0)
+  })
+
+  it("pauta distinta de la del equipo CON motivo: el registro guarda el motivo aunque el servicio sea el sugerido, y la OT termina con la desviación", async () => {
+    const reason = "Pedido de jefatura: se usó la pauta del camión gemelo"
+    const id = await preventiveInWorkshop({ scheduleId: "sch-gemela", itemKeys: ["g1"], reason })
+    const [record] = await testDb.select({ reason: schema.mantRecords.manualScheduleReason }).from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))
+    expect(record?.reason).toBe(reason)
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    expect(await row(id)).toMatchObject({
+      scheduleId: "sch-gemela", suggestedScheduleId: IDS.schKm, scheduleInterval: 10_000, suggestedInterval: 10_000, deviationReason: reason,
+    })
+  })
+
+  it("un registro anterior a esta regla, con otra pauta y sin motivo, no termina la OT: el término lo dice", async () => {
+    const id = await preventiveInWorkshop({ scheduleId: "sch-gemela", itemKeys: ["g1"], reason: "Pedido de jefatura: se usó la pauta del camión gemelo" })
+    // El registro no se edita: se quita el motivo en la base para simular uno firmado antes de la regla (el CHECK lo permite: el servicio es el sugerido).
+    await testDb.update(schema.mantRecords).set({ manualScheduleReason: null }).where(eq(schema.mantRecords.workOrderId, id))
     const refusal = refused(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
     expect(refusal.message).toContain("no son los sugeridos")
     expect(await row(id)).toMatchObject({ status: "en_ejecucion" })

@@ -642,8 +642,11 @@ describe("A8: dos emisiones simultáneas dejan exactamente una credencial viva",
 // ── A9 · Errores únicos ────────────────────────────────────────────────────
 
 describe("A9: las violaciones únicas se rechazan con 409 y se atribuyen bien", () => {
+  // El camión de esta prueba no tiene pauta asignada: cualquier pauta es distinta de la del equipo y lleva motivo (Trinorma 2026-12).
+  const WITH_REASON = { manualScheduleReason: "Equipo sin pauta asignada en esta prueba" }
+
   it("un registro sin folio contesta 409 en vez de un 200 con folio vacío", async () => {
-    const input = await preventive(IDS.mecBio)
+    const input = await preventive(IDS.mecBio, WITH_REASON)
     success(await createRecord(input, await contextOf(IDS.mecBio)))
     await testDb.update(schema.mantRecords).set({ folio: null }).where(eq(schema.mantRecords.id, input.id))
     const outcome = await createRecord(input, await contextOf(IDS.mecBio))
@@ -655,7 +658,7 @@ describe("A9: las violaciones únicas se rechazan con 409 y se atribuyen bien", 
     // El contador de Biodiversa está en cero, pero el folio que va a asignar ya existe:
     // choca contra `mant_records_folio_unique`, no contra la llave primaria.
     await seedWorkshopRecord({ id: "rec-folio-tomado", folio: "MP-BIO-0001", vehicleId: IDS.truckAra, worksiteId: IDS.wsAra, author: IDS.mecCho, entryDate: daysAgo(6) })
-    const outcome = await createRecord(await preventive(IDS.mecBio), await contextOf(IDS.mecBio))
+    const outcome = await createRecord(await preventive(IDS.mecBio, WITH_REASON), await contextOf(IDS.mecBio))
     expect(outcome.status).toBe(409)
     expect(failure(outcome)).toMatchObject({ code: "rejected" })
     expect(failure(outcome).message).toContain("conflicto con otro registro")
