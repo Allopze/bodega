@@ -116,7 +116,8 @@ export const mantWorkOrders = pgTable("mant_work_orders", {
   /**
    * Pauta y servicio elegidos en una preventiva, fijados al terminar desde su registro enlazado
    * (`mant_records.schedule_id` e `interval_value`). `suggested_*` es lo que tocaba: la pauta del
-   * equipo y el servicio que sugirió el hito. Si difieren, `deviation_reason` es obligatorio.
+   * equipo y el servicio que sugirió el hito. Si difieren, `deviation_reason` es opcional: el mecánico
+   * elige la pauta sin motivo (Trinorma 2026-12). Un servicio distinto lo exige ya el registro.
    */
   scheduleId:            text("schedule_id").references(() => mantSchedules.id, { onDelete: "set null" }),
   scheduleInterval:      integer("schedule_interval"),
@@ -204,12 +205,6 @@ export const mantWorkOrders = pgTable("mant_work_orders", {
     (${table.scheduleId} IS NULL) = (${table.scheduleInterval} IS NULL)
     AND (${table.scheduleInterval} IS NULL OR ${table.scheduleInterval} > 0)
     AND (${table.suggestedInterval} IS NULL OR ${table.suggestedInterval} > 0)
-  `),
-  // Un servicio o una pauta distintos de los sugeridos llevan motivo: la base no deja una desviación muda.
-  check("mant_work_orders_deviation_valid", sql`
-    ${table.scheduleInterval} IS NULL
-    OR (${table.scheduleId} IS NOT DISTINCT FROM ${table.suggestedScheduleId} AND ${table.scheduleInterval} IS NOT DISTINCT FROM ${table.suggestedInterval})
-    OR char_length(trim(coalesce(${table.deviationReason}, ''))) >= 3
   `),
   check("mant_work_orders_readings_valid", sql`coalesce(${table.entryOdometer}, 0) >= 0 AND coalesce(${table.entryHourmeter}, 0) >= 0`),
   check("mant_work_orders_counters_valid", sql`${table.version} >= 1 AND ${table.rejectionCount} >= 0`),

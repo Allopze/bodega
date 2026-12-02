@@ -4,6 +4,21 @@ import { id, isoDate, isoDateTime, uuid } from "./primitives"
 
 // ── Registros: POST /api/mantencion/sync/registros ───────────────────────────
 
+/**
+ * Versión de las reglas de registro con que firmó la app (2026-12): la preventiva y la correctiva llevan OT asignada, y la
+ * pauta se elige entre las del tipo de equipo (`allowedScheduleIds` del catálogo). Sin el campo (app anterior o cola guardada
+ * antes) el servidor NO exige OT: el registro queda «sin OT», se avisa (`sin_orden_trabajo`) y nunca se rechaza por esto.
+ */
+export const MANT_RECORD_RULES_VERSION = 2
+
+/** Lo que se le dice al mecánico cuando quiere registrar sin OT asignada (servidor y app dicen lo mismo). */
+export const MANT_SIN_OT_MESSAGE = "Para registrar un trabajo necesitas una OT asignada. Pídela a tu jefatura."
+
+/** ¿Firmó con las reglas nuevas (exige OT y pauta del tipo de equipo)? Sin el marcador, no: la app anterior. */
+export function recordRulesAreCurrent(input: { appRulesVersion?: number | null | undefined }): boolean {
+  return (input.appRulesVersion ?? 0) >= MANT_RECORD_RULES_VERSION
+}
+
 const recordBase = {
   id: uuid,
   vehicleId: id,
@@ -23,6 +38,11 @@ const recordBase = {
    * colas en teléfonos que se armaron antes de que existiera.
    */
   workOrderId: id.nullable().optional(),
+  /**
+   * Versión de las reglas con que firmó la app (ver `MANT_RECORD_RULES_VERSION`). Es el marcador explícito que distingue una
+   * app nueva (exige OT) de una anterior (acepta el registro sin OT): no se deduce de `appVersion`, que es un texto de build.
+   */
+  appRulesVersion: z.number().int().positive().max(1000).optional(),
 }
 
 export const preventiveRecordSchema = z.object({
@@ -121,7 +141,7 @@ export type SyncRecord = z.infer<typeof syncRecordSchema>
 export type SyncPreventiveRecord = z.infer<typeof preventiveRecordSchema>
 export type SyncCorrectiveRecord = z.infer<typeof correctiveRecordSchema>
 
-export type SyncWarningCode = "reading_jump" | "duplicate" | "out_of_worksite" | "hours_over_12" | "schedule_outdated" | "features_outdated" | "features_missing"
+export type SyncWarningCode = "reading_jump" | "duplicate" | "out_of_worksite" | "hours_over_12" | "schedule_outdated" | "features_outdated" | "features_missing" | "sin_orden_trabajo"
 
 export interface SyncWarning {
   code: SyncWarningCode

@@ -19,6 +19,12 @@ export interface CatalogEquipment {
   worksiteName: string
   scheduleId: string | null
   /**
+   * Pautas que el equipo puede usar (2026-12): la suya y las de su tipo que tienen otros equipos activos, de su unidad. Es la
+   * misma regla que el servidor aplica al registrar y al terminar la OT. Opcional: un catálogo anterior al formato 12 no la trae
+   * y la app sólo ofrece la pauta propia.
+   */
+  allowedScheduleIds?: string[]
+  /**
    * Características del equipo (2026-12): deciden qué puntos de la pauta le tocan. Opcional: un catálogo anterior al formato 11
    * no lo trae y la app lo toma como `[]`.
    */

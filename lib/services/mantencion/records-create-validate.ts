@@ -1,11 +1,12 @@
 import type { Tx } from "@/db"
-import type { SyncPreventiveRecord, SyncRecord, SyncWarning } from "@/lib/mantencion/contracts"
+import { MANT_SIN_OT_MESSAGE, recordRulesAreCurrent, type SyncPreventiveRecord, type SyncRecord, type SyncWarning } from "@/lib/mantencion/contracts"
 import { MANT_EQUIPMENT_FEATURES, mantFeatureDifferenceText, type MantEquipmentFeature, type MantFeaturesAlert } from "@/lib/mantencion/features"
 import { formatReading, meterName, unitName } from "@/lib/mantencion/format"
 import { checkReading } from "@/lib/mantencion/readings"
 import { baseInterval, checkItemResults, checklistFor } from "@/lib/mantencion/schedule"
 import { findDuplicatePreventive } from "@/lib/mantencion/status"
 import { formatDate, todayInChile } from "@/lib/utils"
+import { schedulePools } from "./schedule-pool"
 import { getScheduleSnapshot } from "./schedule-versions"
 import { loadPhotos, loadVehicleHistory, type VehicleContext, type VehicleHistory } from "./records-create-context"
 import { planMilestone } from "./records-create-milestone"
@@ -33,6 +34,10 @@ export async function validateRecord(
   if (!vehicle) return reject("Ese equipo no existe o no está en el módulo de mantención.", "vehicleId")
   if (!vehicle.isActive) return reject(`El equipo ${vehicle.code} está dado de baja: no admite registros nuevos.`, "vehicleId")
   if (input.workDate > todayInChile()) return reject("La fecha del trabajo no puede ser futura.", "workDate")
+  // Una preventiva o correctiva la firma una app con las reglas nuevas sólo dentro de una OT asignada. Una app anterior (o una
+  // cola guardada antes) no trae el marcador: su registro sin OT se acepta y queda avisado abajo (nunca se pierde un envío).
+  const newRules = recordRulesAreCurrent(input)
+  if (newRules && !input.workOrderId) return reject(MANT_SIN_OT_MESSAGE, "workOrderId")
   const stamps = checkDeclaredStamps(input)
   if (stamps) return stamps
 
@@ -62,6 +67,14 @@ export async function validateRecord(
     warnings.push({
       code: "out_of_worksite",
       message: `El equipo ${vehicle.code} es de otra faena (${vehicle.worksiteName}): el registro queda marcado para jefatura.`,
+    })
+  }
+
+  // Registro de una app anterior sin OT: se guarda igual, avisado para jefatura (no es un rechazo).
+  if (!input.workOrderId) {
+    warnings.push({
+      code: "sin_orden_trabajo",
+      message: "Se guardó sin orden de trabajo (la app anterior no la pedía). Jefatura lo verá marcado.",
     })
   }
 
@@ -171,11 +184,14 @@ async function validatePreventive(
     return reject(`La pauta no tiene un intervalo de ${formatReading(input.intervalValue, snapshot.unit)}.`, "intervalValue")
   }
 
-  // Una pauta distinta de la del equipo es una elección: quien la usó lo explica con un motivo (Trinorma 2026-12). El
-  // registro lo guarda aunque el servicio coincida con el sugerido, para que la OT pueda justificarlo al terminar.
+  // La pauta la elige el mecánico entre las del tipo del equipo (Trinorma 2026-12). Sin motivo: una pauta distinta es una
+  // elección, no una falta. Con la app nueva, el servidor confirma que sea de ese tipo; con la anterior no se rechaza (ver arriba).
   const scheduleDeviates = input.scheduleId !== vehicle.scheduleId
-  if (scheduleDeviates && (input.manualScheduleReason?.trim() ?? "").length < 3) {
-    return reject(`La pauta que usaste no es la de este equipo (${vehicle.code}). Escribe el motivo.`, "manualScheduleReason")
+  if (recordRulesAreCurrent(input)) {
+    const pool = (await schedulePools(tx, [vehicle.vehicleId])).get(vehicle.vehicleId)
+    if (!pool?.allowed.has(input.scheduleId)) {
+      return reject(`La pauta que elegiste no es de este tipo de equipo (${vehicle.code}). Elige una de las que ofrece la app.`, "scheduleId")
+    }
   }
 
   // El hito lo decide el servidor con la cadena del equipo (UI-PAN-6): lo que cubrieron las preventivas anteriores, no la lectura.

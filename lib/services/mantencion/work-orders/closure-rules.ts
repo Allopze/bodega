@@ -17,8 +17,6 @@ import { workOrderActionType } from "@/lib/mantencion/action-type"
 export const CLOSURE_RULES_VERSION = 1
 /** Mínimo de una falla o de un diagnóstico: menos que eso no dice nada. Igual que la falla exigida al pedir reparación. */
 export const CLOSURE_TEXT_MIN = 5
-/** Mínimo del motivo de una desviación. Igual que el del registro (`manualScheduleReason`), para no dejar una OT sin salida. */
-export const DEVIATION_REASON_MIN = 3
 
 export interface ClosureFacts {
   closureRulesVersion: number | null
@@ -58,14 +56,15 @@ export interface ScheduleChoice {
   scheduleInterval: number
   suggestedScheduleId: string | null
   suggestedInterval: number
-  /** Motivo de la desviación; nulo cuando la pauta y el servicio son los sugeridos. */
+  /** Motivo de la desviación, si se escribió; nulo cuando la pauta y el servicio son los sugeridos o no hubo motivo. */
   deviationReason: string | null
 }
 
 /**
- * La pauta y el servicio que hizo la preventiva, contra lo que tocaba. Si la pauta o el servicio no son los
- * sugeridos, el motivo es obligatorio: el registro ya lo exige al firmar, y aquí se vuelve a exigir por si la base
- * trae un registro sin él.
+ * La pauta y el servicio que hizo la preventiva, contra lo que tocaba. El motivo de una pauta distinta es OPCIONAL (Trinorma
+ * 2026-12, decisión del usuario: «el mecánico simplemente puede elegir la sugerida u otra»): la pauta y el servicio elegidos
+ * se guardan para trazabilidad, y el motivo sólo se conserva si llegó. Un SERVICIO distinto del sugerido ya lo exige el
+ * registro al firmar (`mant_records_preventive_complete`); aquí no se vuelve a exigir.
  */
 export function scheduleChoiceOf(
   record: { scheduleId: string; intervalValue: number; suggestedIntervalValue: number; manualScheduleReason: string | null },
@@ -73,12 +72,6 @@ export function scheduleChoiceOf(
 ): { ok: true; value: ScheduleChoice } | { ok: false; message: string } {
   const deviates = record.scheduleId !== suggestedScheduleId || record.intervalValue !== record.suggestedIntervalValue
   const reason = record.manualScheduleReason?.trim() ?? ""
-  if (deviates && reason.length < DEVIATION_REASON_MIN) {
-    return {
-      ok: false,
-      message: "La pauta o el servicio que hizo la preventiva no son los sugeridos y su registro no dice por qué: jefatura lo corrige antes de terminar.",
-    }
-  }
   return {
     ok: true,
     value: {
@@ -86,7 +79,7 @@ export function scheduleChoiceOf(
       scheduleInterval: record.intervalValue,
       suggestedScheduleId,
       suggestedInterval: record.suggestedIntervalValue,
-      deviationReason: deviates ? reason : null,
+      deviationReason: deviates && reason.length > 0 ? reason : null,
     },
   }
 }

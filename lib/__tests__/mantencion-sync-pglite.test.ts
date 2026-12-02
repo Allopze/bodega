@@ -115,8 +115,9 @@ describe("registro preventivo", () => {
     const body = success(await createRecord(input, ctx))
     expect(body.folio).toBe("MP-BIO-0001")
     expect(body.duplicate).toBe(false)
-    // El payload de esta prueba es de una app anterior al formato con características: el checklist se arma con todas y queda el aviso.
-    expect(body.warnings.map((warning) => warning.code)).toEqual(["features_missing"])
+    // El payload de esta prueba es de una app anterior al formato con características y sin OT (Trinorma 2026-12): el checklist se arma
+    // con todas y queda el aviso; la falta de OT también avisa, pero no rechaza (la app anterior no la pedía).
+    expect(body.warnings.map((warning) => warning.code)).toEqual(["sin_orden_trabajo", "features_missing"])
 
     const [row] = await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, input.id))
     expect(row).toMatchObject({
@@ -299,7 +300,7 @@ describe("registro correctivo", () => {
     const ctx = await contextOf(IDS.mecBio)
     const input = await corrective(IDS.mecBio, { jobs: [job(IDS.wtMec, 8), job(IDS.wtSold, 6)], driverIds: [IDS.driver1, IDS.driver2] })
     const body = success(await createRecord(input, ctx))
-    expect(body.warnings.map((warning) => warning.code)).toEqual(["hours_over_12"])
+    expect(body.warnings.map((warning) => warning.code)).toEqual(["sin_orden_trabajo", "hours_over_12"])
     const [detail] = await testDb.select().from(schema.mantRecordCorrectives).where(eq(schema.mantRecordCorrectives.recordId, input.id))
     expect(detail).toMatchObject({ workTypes: ["Mecánico", "Soldadura"], oils: ["Motor"], hours: 14, inWorkshop: false, noParts: false })
     const jobs = await testDb.select().from(schema.mantRecordJobs).where(eq(schema.mantRecordJobs.recordId, input.id)).orderBy(asc(schema.mantRecordJobs.sortOrder))
@@ -389,7 +390,8 @@ describe("registro correctivo", () => {
     expect(row).toMatchObject({ outOfWorksite: true, worksiteId: IDS.wsBio, registeredBy: IDS.mecCho })
 
     const global = await corrective(IDS.jefe, { ...common(IDS.truckBio, 12_500, daysAgo(1)) })
-    expect(success(await createRecord(global, await contextOf(IDS.jefe))).warnings).toEqual([])
+    // Sin OT (app anterior): el único aviso es el de la falta de OT; no hay desfase de faena.
+    expect(success(await createRecord(global, await contextOf(IDS.jefe))).warnings.map((warning) => warning.code)).toEqual(["sin_orden_trabajo"])
     const [own] = await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, global.id))
     expect(own?.outOfWorksite).toBe(false)
   })
