@@ -1,11 +1,8 @@
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
+import { and, desc, eq, sql } from "drizzle-orm"
 import type { Tx } from "@/db"
-import {
-  fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, mantRecordItems, mantRecordPhotos, mantRecords, mantSchedules,
-} from "@/db/schema"
+import { mantRecordItems, mantRecordPhotos, mantRecords } from "@/db/schema"
 import { workOrderActionType } from "@/lib/mantencion/action-type"
-import type { MantUnit } from "@/lib/mantencion/types"
-import { effectiveMeterSql } from "../unit-sql"
+import { schedulePools } from "../schedule-pool"
 import { lastReturnToExecution, type OtRow } from "./core"
 import {
   closureRulesApply, correctiveClosureBlockers, preventiveRecordBlockers, scheduleChoiceOf, type ScheduleChoice,
@@ -68,43 +65,19 @@ export async function latestLinkedPreventive(client: Reader, workOrderId: string
   return { ...record, itemCount: itemRows?.count ?? 0, photoKinds: photoRows.map((photo) => photo.kind) }
 }
 
-const UNIT_OF_METER: Record<string, MantUnit> = { odometer: "km", hour_meter: "h" }
-
 /**
- * Pautas que puede usar un equipo: las vigentes de SU unidad efectiva que están asociadas a SU tipo, es decir, la de su
- * perfil y las que tienen asignadas otros equipos activos del mismo tipo. Una pauta de otro tipo se rechaza aunque
- * tenga la misma unidad: el registro sólo mira la unidad, así que esta es la regla que la OT aplica.
+ * Pautas que puede usar un equipo (la regla de `schedule-pool.ts`): la de su perfil y las del mismo tipo, vigentes y de su
+ * unidad. Una pauta de otro tipo se rechaza aunque tenga la misma unidad: el registro sólo mira la unidad.
  */
 export async function schedulesForVehicle(client: Reader, vehicleId: string): Promise<{ ownScheduleId: string | null; allowed: Set<string> }> {
-  const [vehicle] = await client
-    .select({ typeId: fuelVehicles.equipmentTypeId, ownScheduleId: mantEquipmentProfiles.scheduleId, meter: effectiveMeterSql })
-    .from(fuelVehicles)
-    .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
-    .leftJoin(mantEquipmentProfiles, eq(mantEquipmentProfiles.vehicleId, fuelVehicles.id))
-    .where(eq(fuelVehicles.id, vehicleId))
-    .limit(1)
-  if (!vehicle) return { ownScheduleId: null, allowed: new Set() }
-  const ownScheduleId = vehicle.ownScheduleId ?? null
-  const unit = UNIT_OF_METER[vehicle.meter]
-  if (!unit) return { ownScheduleId, allowed: new Set() }
-
-  const sameType = await client
-    .select({ scheduleId: mantEquipmentProfiles.scheduleId })
-    .from(mantEquipmentProfiles)
-    .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId))
-    .where(and(eq(fuelVehicles.equipmentTypeId, vehicle.typeId), eq(fuelVehicles.isActive, true), isNotNull(mantEquipmentProfiles.scheduleId)))
-  const ids = [...new Set([ownScheduleId, ...sameType.map((row) => row.scheduleId)].filter((id): id is string => !!id))]
-  if (ids.length === 0) return { ownScheduleId, allowed: new Set() }
-  const live = await client
-    .select({ id: mantSchedules.id })
-    .from(mantSchedules)
-    .where(and(inArray(mantSchedules.id, ids), isNull(mantSchedules.deletedAt), eq(mantSchedules.unit, unit)))
-  return { ownScheduleId, allowed: new Set(live.map((row) => row.id)) }
+  const pool = (await schedulePools(client, [vehicleId])).get(vehicleId)
+  return pool ?? { ownScheduleId: null, allowed: new Set() }
 }
 
 /**
  * Pauta y servicio que la OT toma al terminar, desde su preventiva enlazada. Rechaza: no hay preventiva, le faltan el
- * checklist o las fotos, la pauta no es de este tipo de equipo, o la desviación no tiene motivo.
+ * checklist o las fotos, o la pauta no es de este tipo de equipo. Una pauta distinta de la sugerida se acepta; su motivo
+ * es opcional (Trinorma 2026-12, decisión del usuario: el mecánico elige la sugerida u otra).
  */
 export async function finishScheduleChoice(client: Reader, ot: OtRow): Promise<{ ok: true; value: ScheduleChoice } | { ok: false; message: string }> {
   const record = await latestLinkedPreventive(client, ot.id)

@@ -6,6 +6,7 @@ import { StorageFullError } from "@/lib/mantencion/client/db"
 import { flowReducer } from "@/lib/mantencion/client/flow"
 import { buildFlowEnv, reconcileDraft } from "@/lib/mantencion/client/flow-env"
 import { buildRecord, dropMissingPhotos } from "@/lib/mantencion/client/flow-record"
+import { pautasElegibles } from "@/lib/mantencion/client/pauta-choice"
 import { draftHasContent, draftKey, firstStepIndex, stepsFor, type FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { checklistCounts, faltaText, validateAll } from "@/lib/mantencion/client/flow-validate"
 import { STEP_TITLES } from "@/lib/mantencion/client/flow-text"
@@ -54,6 +55,7 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
   const row = useMemo(() => rows.find((entry) => entry.eq.id === draft.vehicleId) ?? null, [rows, draft.vehicleId])
   const catalog = stored?.catalog ?? null
   const canAdjustMilestone = catalog?.user.canAdjustMilestone === true
+  const pautas = useMemo(() => (row ? pautasElegibles(row, catalog) : []), [row, catalog])
   const ctx = useMemo(() => ({ row, today: todayInChile(), catalog, canAdjustMilestone }), [row, catalog, canAdjustMilestone])
   const env = useMemo(() => buildFlowEnv(ctx), [ctx])
 
@@ -264,7 +266,7 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
         {name === "equipo" ? <StepEquipo draft={draft} dispatch={dispatch} /> : !row ? (
           <p className="hint">Este equipo ya no está en la lista del teléfono. Usa el botón de abajo para elegir otro.</p>
         ) : name === "lectura" ? (
-          <StepLectura draft={draft} dispatch={dispatch} row={row} canAdjustMilestone={canAdjustMilestone} onChangeEquipment={draft.workOrderId ? undefined : () => dispatch({ type: "goStep", step: 0, backToReview: false })} onConfirm={confirmAnd} />
+          <StepLectura draft={draft} dispatch={dispatch} row={row} canAdjustMilestone={canAdjustMilestone} pautas={pautas} onChangeEquipment={draft.workOrderId ? undefined : () => dispatch({ type: "goStep", step: 0, backToReview: false })} onConfirm={confirmAnd} />
         ) : name === "pauta" ? <StepPauta draft={draft} dispatch={dispatch} />
           : name === "fotos" ? <StepFotos draft={draft} dispatch={dispatch} row={row} deviceId={deviceId} />
             : name === "trabajo" ? <StepTrabajo draft={draft} dispatch={dispatch} row={row} />

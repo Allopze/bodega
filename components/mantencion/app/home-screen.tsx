@@ -1,10 +1,10 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import type { AppHistoryRecord } from "@/lib/mantencion/contracts"
+import { MANT_SIN_OT_MESSAGE, type AppHistoryRecord } from "@/lib/mantencion/contracts"
 import { plural } from "@/lib/mantencion/format"
 import { discardDraft } from "@/lib/mantencion/client/drafts"
-import { dueRows, equipmentLabel, workshopEntries, type WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
+import { dueRows, equipmentLabel, workshopEntries, type FleetRow, type WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { buildRecent, openObservations, refreshOutcomeMessage, rejectedNotes, rejectedRecords, retryingCount, worksiteSummary } from "@/lib/mantencion/client/home-model"
 import { buildOtViews, isClosedStatus, type OtView } from "@/lib/mantencion/client/ot-model"
@@ -18,7 +18,7 @@ import { ConfirmDialog } from "./dialog"
 import { EquipmentHistorySheet } from "./equipment-history-sheet"
 import { HistorySearchSheet } from "./history-search-sheet"
 import { DraftBanners, DueSection, ObservationLine, RecentSection, RejectedNotesSection, RejectedSection, WorkshopSection } from "./home-lists"
-import { IconChevronDown, IconChevronRight, IconChevronUp, IconWifi, IconWifiOff } from "./icons"
+import { IconChevronDown, IconChevronUp, IconWifi, IconWifiOff } from "./icons"
 import { ObservationSheet } from "./observation-sheet"
 import { OT_HOME_LIMIT, OtSection } from "./ot-lists"
 import { OtSheet } from "./ot-sheet"
@@ -124,6 +124,15 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
     start(kind, view.ot.vehicleId, view.ot.id)
   }
   /**
+   * «Le toca mantención»: el registro parte de una OT del equipo, no de la fila. Si el mecánico no tiene una OT abierta para ese
+   * equipo, se le dice qué hacer en vez de abrir un registro sin OT (Trinorma 2026-12).
+   */
+  const pickDue = (row: FleetRow) => {
+    const view = otViews.mine.find((entry) => entry.ot.vehicleId === row.eq.id && !isClosedStatus(entry.ot.status))
+    if (view) setOpenOt(view.ot.id)
+    else toast(MANT_SIN_OT_MESSAGE)
+  }
+  /**
    * «Abrir la OT» de un equipo en taller. Sólo se abren las asignadas a quien está
    * usando el teléfono: el catálogo ya filtra, pero una cuenta compartida puede dejar
    * una tarjeta de la sesión anterior a la vista.
@@ -185,12 +194,11 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
         {hasOpenOt ? <OtSection views={otViews} onOpen={(view) => setOpenOt(view.ot.id)} limit={OT_HOME_LIMIT} /> : null}
         {hasOpenOt ? <ObservationLine observations={observations} onOpen={() => setObservationsOpen(true)} /> : null}
 
-        {/* Sin OT, lo que más usa el mecánico va antes de las listas, sobre el pliegue. Con OT va en el pie fijo, abajo. */}
+        {/* Sin OT abiertas no hay trabajo que registrar: se dice cómo conseguir una (Trinorma 2026-12). Con OT, el registro parte de la OT. */}
         {hasOpenOt ? null : (
           <section className="sect" aria-labelledby="h-nuevo">
             <div className="cap" id="h-nuevo">Nuevo registro</div>
-            <button type="button" className="bigbtn" onClick={() => start("P")}>Mantención preventiva<IconChevronRight /></button>
-            <button type="button" className="bigbtn alt" onClick={() => start("C")}>Mantención correctiva<IconChevronRight /></button>
+            <p className="hint" style={{ margin: 0 }}>{MANT_SIN_OT_MESSAGE}</p>
           </section>
         )}
 
@@ -200,7 +208,7 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
 
         <PartsHomeSection />
 
-        <DueSection rows={due} onPick={(row) => start("P", row.eq.id)} />
+        <DueSection rows={due} onPick={pickDue} />
 
         {/* Sin OT abiertas, sólo quedan las cerradas recientes: van con las demás listas. */}
         {hasOpenOt ? null : <OtSection views={otViews} onOpen={(view) => setOpenOt(view.ot.id)} />}
@@ -224,17 +232,6 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
         ) : null}
       </main>
 
-      {/* Con OT abiertas, «Nuevo registro» queda fijo al pie: se empieza un registro sin desplazarse (crítica 2026-12-01, R1). Va
-          al final del documento, como el pie del registro, para que el orden de lectura y de Tab siga al de la pantalla. */}
-      {hasOpenOt ? (
-        <section className="foot newfoot" aria-labelledby="h-nuevo">
-          <div className="cap newfoot-cap" id="h-nuevo">Nuevo registro</div>
-          <div className="newfoot-row">
-            <button type="button" className="newb" aria-label="Mantención preventiva" onClick={() => start("P")}>Preventiva</button>
-            <button type="button" className="newb alt" aria-label="Mantención correctiva" onClick={() => start("C")}>Correctiva</button>
-          </div>
-        </section>
-      ) : null}
 
       {accountOpen ? (
         <AccountSheet

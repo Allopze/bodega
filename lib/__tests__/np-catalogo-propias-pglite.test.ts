@@ -215,8 +215,8 @@ describe("centros de costo, permiso de pedir y huella del catálogo", () => {
     expect(none.costCenters).toBeUndefined()
   })
 
-  it("el formato del catálogo es 8", () => {
-    expect(CATALOG_FORMAT).toBe(11)
+  it("el formato del catálogo es 12 (pautas permitidas por equipo, 2026-12-02)", () => {
+    expect(CATALOG_FORMAT).toBe(12)
   })
 
   it("la huella cambia con una nota nueva y con una segunda recepción parcial que no mueve el estado de la nota", async () => {

@@ -31,6 +31,9 @@ export type { DeviceCredentialRequest, DeviceCredentialResponse, PhotoMeta } fro
 export {
   MANT_JOB_HOURS_MAX,
   MANT_MAX_JOBS,
+  MANT_RECORD_RULES_VERSION,
+  MANT_SIN_OT_MESSAGE,
+  recordRulesAreCurrent,
   SYNC_AUTH_CODES,
   correctiveExecutorSchema,
   correctiveJobSchema,

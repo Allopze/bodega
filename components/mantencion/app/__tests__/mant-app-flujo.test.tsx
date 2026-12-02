@@ -3,7 +3,7 @@ import "fake-indexeddb/auto"
 import { Blob as NodeBlob } from "node:buffer"
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import { CATALOG, click, installServer, openAndDefinePin, setupMantAppSuite } from "./mant-app-support"
+import { CATALOG, click, installServer, openAndDefinePin, setupMantAppSuite, startRecordFromOt } from "./mant-app-support"
 
 // El Blob de Node no entra a un FormData de jsdom: la subida de la foto se hace con una petición simple (la forma real del multipart se prueba en catalog-api.test.ts).
 vi.mock("@/lib/mantencion/client/api", async (importOriginal) => ({
@@ -41,9 +41,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
   it("salir a medias guarda el avance y el inicio lo ofrece para seguir; descartar es una acción aparte", async () => {
     installServer({ online: true })
     await openAndDefinePin()
-    click(/^Mantención correctiva/)
-    fireEvent.click(within(await screen.findByRole("group", { name: "Equipos" })).getByRole("button", { name: /KA-140/ }))
-    click("Continuar con KA-140")
+    startRecordFromOt("Correctiva")
     expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
 
     // «Salir» está en la barra de arriba en cada paso (no sólo retrocediendo hasta el primero).
@@ -72,36 +70,25 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     // Descartar sí lo borra, y sólo por elección explícita.
     click("Salir del registro")
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Descartar registro" }))
-    expect(await screen.findByRole("region", { name: "Nuevo registro" })).toBeTruthy()
+    expect(await screen.findByRole("region", { name: "Órdenes de trabajo" })).toBeTruthy()
     await waitFor(() => expect(screen.queryByRole("region", { name: "Registros sin terminar" })).toBeNull())
   })
 
-  it("sin equipo elegido no hay nada que guardar: salir no pregunta", async () => {
-    installServer({ online: true })
+  it("sin OT asignada, «Le toca mantención» no abre un registro: avisa cómo conseguir una OT", async () => {
+    installServer({ online: true, catalog: { ...CATALOG, workOrders: [] } })
     await openAndDefinePin()
-    click(/^Mantención correctiva/)
-    expect(await screen.findByRole("heading", { name: "¿Qué equipo vas a mantener?" })).toBeTruthy()
-    click("Salir del registro")
-    expect(await screen.findByRole("region", { name: "Nuevo registro" })).toBeTruthy()
-    expect(screen.queryByRole("alertdialog")).toBeNull()
+    fireEvent.click(within(screen.getByRole("region", { name: "Le toca mantención" })).getByRole("button", { name: /KA-140/ }))
+    // El aviso sale en el toast (el inicio también lo dice en «Nuevo registro»: por eso se busca dentro del aviso).
+    expect(await within(await screen.findByRole("status")).findByText("Para registrar un trabajo necesitas una OT asignada. Pídela a tu jefatura.")).toBeTruthy()
+    expect(screen.queryByText(/Paso 2 de 5/)).toBeNull()
+    expect(screen.queryByRole("heading", { name: "¿Qué equipo vas a mantener?" })).toBeNull()
   })
 
-  it("«Continuar» sin elegir equipo no se bloquea: avisa y deja el aviso arriba", async () => {
-    installServer({ online: true })
-    await openAndDefinePin()
-    click(/^Mantención preventiva/)
-    expect(await screen.findByRole("heading", { name: "¿Qué equipo vas a mantener?" })).toBeTruthy()
-    click("Continuar")
-    expect(await screen.findByText("Elige un equipo.")).toBeTruthy()
-    expect(screen.getByText(/Paso 1 de 5/)).toBeTruthy()
-  })
 
   it("correctiva: las fotos tienen su propio paso, se exigen ahí y «Cambiar» vuelve a Revisar", async () => {
     installServer({ online: true })
     await openAndDefinePin()
-    click(/^Mantención correctiva/)
-    fireEvent.click(within(await screen.findByRole("group", { name: "Equipos" })).getByRole("button", { name: /KA-140/ }))
-    click("Continuar con KA-140")
+    startRecordFromOt("Correctiva")
     expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40100" } })
     click("Continuar")
@@ -115,7 +102,6 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     fireEvent.click(screen.getByRole("checkbox", { name: "No se usaron repuestos" }))
     fireEvent.change(screen.getByLabelText(/Conductores de las últimas 24 h/), { target: { value: "a" } })
     fireEvent.click(within(await screen.findByRole("group", { name: "Conductores encontrados" })).getAllByRole("button")[0]!)
-    click("No, ya salió")
     click("Continuar a fotos")
 
     // Paso 4 · Fotos: se exige al menos una, con el aviso en el paso.
@@ -138,7 +124,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
   it("en la lectura, la pendiente es la única opción del mecánico: ni otro intervalo ni el salto de jefatura", async () => {
     installServer({ online: true })
     await openAndDefinePin()
-    fireEvent.click(within(screen.getByRole("region", { name: "Le toca mantención" })).getByRole("button", { name: /KA-140/ }))
+    startRecordFromOt("Preventiva")
     expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
     // Lo último cubierto fue el 30.000: toca el 40.000. Hecha a los 55.000, sigue siendo la de 40.000, atrasada 15.000 km.
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "55000" } })
@@ -160,7 +146,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
   it("con permiso de jefatura la lectura ofrece el salto: cubre las dos y pide el motivo", async () => {
     installServer({ online: true, catalog: { ...CATALOG, user: { ...CATALOG.user, canAdjustMilestone: true } } })
     await openAndDefinePin()
-    fireEvent.click(within(screen.getByRole("region", { name: "Le toca mantención" })).getByRole("button", { name: /KA-140/ }))
+    startRecordFromOt("Preventiva")
     expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40010" } })
     click(/Hacer la de .* en su lugar \(cubre las dos\)/)
@@ -173,9 +159,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
   it("el salto de lectura se pregunta al teclear; respondido, un solo toque de «Continuar» avanza (R4)", async () => {
     installServer({ online: true })
     await openAndDefinePin()
-    click(/^Mantención correctiva/)
-    fireEvent.click(within(await screen.findByRole("group", { name: "Equipos" })).getByRole("button", { name: /KA-140/ }))
-    click("Continuar con KA-140")
+    startRecordFromOt("Correctiva")
     expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
     // La última fue 39.900 km: 90.000 es un salto. La pregunta sale bajo el campo sin tocar el botón.
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "90000" } })
@@ -201,12 +185,10 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(await screen.findByText(/Son 55\.100 km más que la última vez/)).toBeTruthy()
   })
 
-  it("correctiva, paso 3: los aceites se ven al decir que sí y el Nº de OT en papel tras su enlace (R5)", async () => {
+  it("correctiva con OT, paso 3: los aceites se ven al decir que sí y el Nº de OT en papel no se pide (R5)", async () => {
     installServer({ online: true })
     await openAndDefinePin()
-    click(/^Mantención correctiva/)
-    fireEvent.click(within(await screen.findByRole("group", { name: "Equipos" })).getByRole("button", { name: /KA-140/ }))
-    click("Continuar con KA-140")
+    startRecordFromOt("Correctiva")
     fireEvent.change(await screen.findByLabelText("Odómetro actual"), { target: { value: "40100" } })
     click("Continuar")
     expect(await screen.findByText(/Paso 3 de 5/)).toBeTruthy()
@@ -239,9 +221,8 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(within(screen.getByRole("group", { name: "Aceites cambiados" })).getByRole("button", { name: "Motor" }).getAttribute("aria-pressed")).toBe("false")
     expect(no.getAttribute("aria-pressed")).toBe("false")
 
-    // El Nº de OT en papel sigue pudiéndose escribir.
-    click("Agregar Nº de OT en papel")
-    fireEvent.change(screen.getByLabelText(/Nº de OT en papel/), { target: { value: "4521" } })
-    expect(screen.getByLabelText(/Nº de OT en papel/)).toHaveProperty("value", "4521")
+    // Con la OT enlazada, el Nº de OT en papel no se pide: la OT es la que manda (Trinorma 2026-12).
+    expect(screen.queryByRole("button", { name: "Agregar Nº de OT en papel" })).toBeNull()
+    expect(screen.queryByLabelText(/Nº de OT en papel/)).toBeNull()
   })
 })

@@ -8,7 +8,7 @@ import { STORE, idbGetAll } from "@/lib/mantencion/client/db"
 import { loadDraft, saveDraft } from "@/lib/mantencion/client/drafts"
 import { newDraft } from "@/lib/mantencion/client/flow-types"
 import { getPhoto, putPhoto } from "@/lib/mantencion/client/photo-store"
-import { click, installServer, openAndDefinePin, recordStorageOrder, setupMantAppSuite, storedPhoto } from "./mant-app-support"
+import { click, installServer, openAndDefinePin, recordStorageOrder, setupMantAppSuite, startRecordFromOt, storedPhoto } from "./mant-app-support"
 
 // El Blob de Node no entra a un FormData de jsdom: la subida de la foto se hace con una petición simple (la forma real del multipart se prueba en catalog-api.test.ts).
 vi.mock("@/lib/mantencion/client/api", async (importOriginal) => ({
@@ -60,9 +60,9 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
   it("«Seguir con esa» también retoma sin la foto que el teléfono ya no tiene", async () => {
     installServer({ online: true })
     await openAndDefinePin()
-    await saveDraft({ ...newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1" }), step: 3, photos: { filtros: UUID(32), sticker: null, correctiva: [] } })
+    await saveDraft({ ...newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1", workOrderId: "ot-1" }), step: 3, photos: { filtros: UUID(32), sticker: null, correctiva: [] } })
 
-    fireEvent.click(screen.getByRole("button", { name: /^Mantención preventiva/ }))
+    startRecordFromOt("Preventiva")
     const dialog = await screen.findByRole("alertdialog", { name: "Ya tienes una preventiva sin terminar" })
     fireEvent.click(within(dialog).getByRole("button", { name: "Seguir con esa" }))
 

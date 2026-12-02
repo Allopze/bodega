@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { MANT_SIN_OT_MESSAGE } from "@/lib/mantencion/contracts"
 import { openApp, type BootstrapResult } from "@/lib/mantencion/client/bootstrap"
 import { refreshCatalog } from "@/lib/mantencion/client/catalog-sync"
 import { discardDraft, listDrafts } from "@/lib/mantencion/client/drafts"
@@ -134,6 +135,8 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
    */
   const startFlow = useCallback(async (kind: "P" | "C", vehicleId: string | null = null, patch: Partial<FlowDraft> = {}, preset: FlowDraft | null = null) => {
     if (!data) return
+    // Todo registro de preventiva o correctiva parte de una OT asignada (Trinorma 2026-12): sin ella no se abre el borrador.
+    if (!(preset ?? patch).workOrderId) { toast(MANT_SIN_OT_MESSAGE); return }
     const existing = (await listDrafts(data.account.userId).catch(() => [] as FlowDraft[]))
       .find((draft) => draft.kind === kind && draftHasContent(draft))
     const target = preset ?? patch
@@ -143,7 +146,7 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
     )
     if (!existing || sameRecord) { openFlow(kind, vehicleId, patch, preset); return }
     setDraftAsk({ kind, vehicleId, patch, preset, existing })
-  }, [data, openFlow])
+  }, [data, openFlow, toast])
 
   // `?corregir=<registro>`: abre el registro nuevo que corrige al anulado.
   useEffect(() => {
@@ -179,7 +182,7 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
     if (!row) { toast("Ese equipo ya no está en la lista del teléfono. Avisa a tu supervisor."); return }
     // Pasa por la misma guardia que todo lo demás: sólo reemplaza el borrador de ESE rechazo.
     // Las fotos que ya no están en el teléfono salen del borrador: el paso las muestra como «Falta», no como «Lista» (APP4-7).
-    void dropMissingPhotos(draftFromRejected(item, row)).then((draft) => startFlow(item.payload.kind, row.eq.id, { replacesQueueId: item.id }, draft))
+    void dropMissingPhotos(draftFromRejected(item, row, undefined, data?.stored?.catalog.schedules)).then((draft) => startFlow(item.payload.kind, row.eq.id, { replacesQueueId: item.id }, draft))
   }
   /**
    * Retomar un borrador guardado («Seguir» y «Seguir con esa»). Las fotos cuyo blob ya no está en el teléfono salen del

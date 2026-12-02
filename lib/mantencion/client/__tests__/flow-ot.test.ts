@@ -34,13 +34,16 @@ describe("registro desde una OT", () => {
     expect(built.summary).toMatchObject({ inWorkshop: false, workshopEntryDate: null })
   })
 
-  it("sin OT todo sigue igual: pide «¿queda en taller?» y el payload no trae workOrderId", () => {
+  it("sin OT no se firma (Trinorma 2026-12): el paso sigue preguntando por el taller y el registro pide la OT", () => {
     const draft = correctiveReady(null)
     expect(validateStep(draft, "trabajo", ctx).workshop).toBeTruthy()
     const ready = run(draft, { type: "patch", patch: { inWorkshop: false, workOrder: "32401" } })
-    const built = buildRecord(ready, input)
-    expect(built.ok && built.payload.kind === "C" && built.payload.workOrder).toBe("32401")
-    expect(built.ok && "workOrderId" in built.payload).toBe(false)
+    expect(buildRecord(ready, input)).toEqual({ ok: false, message: "Para registrar un trabajo necesitas una OT asignada. Pídela a tu jefatura." })
+  })
+
+  it("una OT enlazada firma con la versión de reglas de la app (el servidor exige la OT a esa versión)", () => {
+    const built = buildRecord(correctiveReady("ot-1"), input)
+    expect(built.ok && built.payload.appRulesVersion).toBe(2)
   })
 
   it("una preventiva desde la OT también viaja enlazada", () => {

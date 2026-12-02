@@ -67,15 +67,25 @@ describe("pauta y servicio elegidos contra los sugeridos", () => {
     })
   })
 
-  it("un servicio distinto del sugerido sin motivo se rechaza", () => {
+  it("un servicio distinto del sugerido sin motivo no bloquea el término: la desviación queda sin motivo", () => {
     const result = scheduleChoiceOf({ ...base, suggestedIntervalValue: 20_000 }, "sch-km")
-    expect(result).toMatchObject({ ok: false })
-    expect(result.ok ? "" : result.message).toContain("no son los sugeridos")
+    expect(result).toEqual({
+      ok: true,
+      value: { scheduleId: "sch-km", scheduleInterval: 10_000, suggestedScheduleId: "sch-km", suggestedInterval: 20_000, deviationReason: null },
+    })
   })
 
-  it("una pauta distinta de la del equipo sin motivo se rechaza, aunque el servicio sea el mismo", () => {
+  it("una pauta distinta de la del equipo sin motivo se acepta (Trinorma 2026-12: el motivo es opcional)", () => {
     const result = scheduleChoiceOf(base, "sch-otra")
-    expect(result).toMatchObject({ ok: false })
+    expect(result).toEqual({
+      ok: true,
+      value: { scheduleId: "sch-km", scheduleInterval: 10_000, suggestedScheduleId: "sch-otra", suggestedInterval: 10_000, deviationReason: null },
+    })
+  })
+
+  it("un motivo hecho sólo de espacios no cuenta como motivo", () => {
+    const result = scheduleChoiceOf({ ...base, manualScheduleReason: "   " }, "sch-otra")
+    expect(result.ok ? result.value.deviationReason : "rechazado").toBeNull()
   })
 
   it("con motivo, la desviación queda guardada con el motivo recortado", () => {

@@ -2885,6 +2885,13 @@
       "when": 1796237322272,
       "tag": "0411_graceful_monster_badoon",
       "breakpoints": true
+    },
+    {
+      "idx": 412,
+      "version": "7",
+      "when": 1796239835186,
+      "tag": "0412_loud_storm",
+      "breakpoints": true
     }
   ]
 }

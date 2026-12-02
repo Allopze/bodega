@@ -39,7 +39,7 @@ vi.mock("@/lib/mantencion/client/queue", async (importOriginal) => {
 
 describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () => {
   setupMantAppSuite(commitGate)
-  it("con OT abiertas: las OT primero, las observaciones en una línea bajo ellas y «Nuevo registro» fijo al pie", async () => {
+  it("con OT abiertas: las OT primero, las observaciones en una línea bajo ellas, y el registro se empieza desde la OT (sin botones sueltos)", async () => {
     const full = catalog("u-1", [equipment({ readings: [{ value: 39_900, date: "2026-10-01", source: "MP-BIO-0001" }], state: "proxima", remaining: 100, nextReading: 40_000 })])
     full.workOrders = [workOrder({ status: "en_ejecucion", entry: ENTRY })]
     full.observations = [
@@ -52,7 +52,6 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     // Crítica 2026-12-01: lo primero no es un reproche (R2) y empezar un registro no pide desplazarse (R1).
     const aviso = screen.getByRole("button", { name: /^2 observaciones por responder/ })
     expect(screen.queryByText(/registros? observados?/)).toBeNull()
-    const nuevo = screen.getByRole("region", { name: "Nuevo registro" })
     const toca = screen.getByRole("region", { name: "Le toca mantención" })
     const ordenes = screen.getByRole("region", { name: "Órdenes de trabajo" })
     const ultimos = screen.getByRole("region", { name: "Mis últimos registros" })
@@ -61,21 +60,17 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(before(ordenes, aviso)).toBe(true)
     expect(before(aviso, toca)).toBe(true)
     expect(before(toca, ultimos)).toBe(true)
-    // El pie va fuera de la lista que desplaza y al final del documento (orden de lectura = orden en pantalla).
-    expect(nuevo.classList.contains("foot")).toBe(true)
-    expect(before(ultimos, nuevo)).toBe(true)
-    expect(nuevo.closest(".body")).toBeNull()
-    // Un solo par de botones: los grandes de arriba no se duplican.
-    expect(screen.getAllByRole("button", { name: /^Mantención preventiva/ })).toHaveLength(1)
-    expect(within(nuevo).getByRole("button", { name: /^Mantención preventiva/ })).toBeTruthy()
-    expect(within(nuevo).getByRole("button", { name: /^Mantención correctiva/ })).toBeTruthy()
+    // Trinorma 2026-12: el registro parte de una OT asignada. Con OT abiertas no hay «Nuevo registro» ni botones sueltos de preventiva.
+    expect(screen.queryByRole("region", { name: "Nuevo registro" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Mantención preventiva/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Mantención correctiva/ })).toBeNull()
 
     // La línea abre la misma hoja de antes.
     fireEvent.click(aviso)
     expect(await screen.findByText("Falta el filtro")).toBeTruthy()
   })
 
-  it("sin OT abiertas: «Nuevo registro» arriba con los botones grandes y las observaciones en una línea antes", async () => {
+  it("sin OT abiertas: «Nuevo registro» dice que hace falta una OT asignada, sin botones de registro, y las observaciones van antes", async () => {
     const full = catalog("u-1", [equipment({ readings: [{ value: 39_900, date: "2026-10-01", source: "MP-BIO-0001" }], state: "proxima", remaining: 100, nextReading: 40_000 })])
     full.observations = [
       { id: "ob-1", recordId: "r-1", folio: "MP-BIO-0001", equipmentCode: "KA-140", text: "Falta la foto del sticker", by: "Alexis", createdAt: "2026-10-27T12:00:00.000Z", response: null },
@@ -88,8 +83,9 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     expect(before(aviso, nuevo)).toBe(true)
     expect(before(nuevo, screen.getByRole("region", { name: "Le toca mantención" }))).toBe(true)
+    expect(within(nuevo).getByText("Para registrar un trabajo necesitas una OT asignada. Pídela a tu jefatura.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^Mantención preventiva/ })).toBeNull()
     expect(nuevo.classList.contains("foot")).toBe(false)
-    expect(nuevo.closest(".body")).not.toBeNull()
   })
 
   it("con varias faenas el encabezado dice «3 faenas» y ofrece verlas; con una dice su nombre", async () => {
@@ -104,10 +100,6 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     fireEvent.click(toggle)
     expect(toggle.getAttribute("aria-expanded")).toBe("true")
     expect(within(screen.getByRole("list")).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Biodiversa", "Mininco", "Arauco"])
-
-    // El chip del paso «Equipo» también se resume: «Mis 3 faenas», no los tres nombres en tres líneas.
-    click(/^Mantención correctiva/)
-    expect(await screen.findByRole("button", { name: "Mis 3 faenas" })).toBeTruthy()
   })
 
   it("desde una OT en taller: el equipo queda fijo, no pregunta por el taller, el registro viaja enlazado y «Registrar salida de taller» se guarda después", async () => {

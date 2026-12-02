@@ -7,6 +7,7 @@ import type { FlowAction } from "@/lib/mantencion/client/flow"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import type { LectureAnalysis } from "@/lib/mantencion/client/flow-validate"
 import { milestoneView } from "@/lib/mantencion/client/milestone-view"
+import type { MantScheduleSnapshot } from "@/lib/mantencion/types"
 import { EquipmentHistorySheet } from "./equipment-history-sheet"
 import { IconChevronDown, IconChevronUp } from "./icons"
 import { FieldError } from "./ui"
@@ -14,14 +15,27 @@ import { FieldError } from "./ui"
 /**
  * Lo que toca hacer (UI-PAN-6, la pendiente se hace siempre): qué mantención toca según lo que ya se hizo, no según la lectura.
  * En la app es una sola línea, «Toca la de 10.000 km · 26 ítems» (crítica 2026-12-01, R3); el atraso, lo que está por confirmar
- * y la anterior van tras «Ver detalle». El mecánico no elige otra ni salta a la que sigue: sólo jefatura (con motivo). La
+ * y la anterior van tras «Ver detalle». El mecánico no elige otra mantención ni salta a la que sigue: sólo jefatura (con motivo). La
  * excepción es la primera del equipo (sin anterior): ahí se confirma cuál toca.
+ *
+ * La PAUTA sí la elige el mecánico entre las del tipo del equipo (`pautas`), sin motivo (Trinorma 2026-12): la sugerida va marcada.
+ * Cambiarla recalcula el servicio y el checklist (el de la pauta elegida).
  */
-export function PautaBox({ draft, dispatch, row, analysis, canAdjustMilestone = false }: { draft: FlowDraft; dispatch: Dispatch<FlowAction>; row: FleetRow; analysis: LectureAnalysis; canAdjustMilestone?: boolean }) {
+export function PautaBox({ draft, dispatch, row, analysis, canAdjustMilestone = false, pautas = [] }: {
+  draft: FlowDraft
+  dispatch: Dispatch<FlowAction>
+  row: FleetRow
+  analysis: LectureAnalysis
+  canAdjustMilestone?: boolean
+  /** Pautas que el mecánico puede elegir; la primera es la sugerida (la del equipo). */
+  pautas?: readonly MantScheduleSnapshot[]
+}) {
   const { schedule, suggestion, intervalValue, value } = analysis
   const [historyOpen, setHistoryOpen] = useState(false)
   const [detailOpen, setDetailOpen] = useState(false)
   const detailId = useId()
+  const pautaLabelId = useId()
+  const suggestedPautaId = row.schedule?.id ?? null
   const unit = row.eq.unit
   if (!schedule || schedule.intervals.length === 0) {
     return (
@@ -49,6 +63,19 @@ export function PautaBox({ draft, dispatch, row, analysis, canAdjustMilestone = 
         </button>
       </div>
       {view.confirm ? <p className="hint">{view.confirm}</p> : null}
+      {pautas.length > 1 && schedule ? (
+        <div style={{ marginTop: 12 }}>
+          <p id={pautaLabelId} className="hint" style={{ margin: "0 0 4px", fontWeight: 600 }}>Pauta a usar</p>
+          <div className="ivchips" role="group" aria-labelledby={pautaLabelId}>
+            {pautas.map((pauta) => (
+              <button key={pauta.id} type="button" aria-pressed={pauta.id === schedule.id}
+                onClick={() => dispatch({ type: "pickSchedule", schedule: pauta })}>
+                {pauta.name}{pauta.id === suggestedPautaId ? <small>Sugerida</small> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {detailOpen ? (
         <div id={detailId} className="pbox-detail">
           {view.details.map((line) => <p key={line} className="hint">{line}</p>)}

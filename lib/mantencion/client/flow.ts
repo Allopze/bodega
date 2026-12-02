@@ -24,6 +24,11 @@ export interface FlowEnv {
 export type FlowAction =
   | { type: "patch"; patch: Partial<FlowDraft> }
   | { type: "pickEquipment"; vehicleId: string; schedule: MantScheduleSnapshot | null }
+  /**
+   * Elige otra pauta del tipo del equipo (Trinorma 2026-12). El servicio, el motivo del salto y el duplicado dependían de la pauta
+   * anterior, así que se reinician; el checklist y el hito se recalculan al salir de «Lectura» (`leaveLectura`).
+   */
+  | { type: "pickSchedule"; schedule: MantScheduleSnapshot }
   | { type: "toggleId"; field: "oilIds" | "driverIds"; id: string; name?: string }
   | { type: "noOilChange" }
   | { type: "mark"; key: string; value: MantItemValue }
@@ -154,6 +159,13 @@ export function flowReducer(draft: FlowDraft, action: FlowAction): FlowDraft {
         checklist: [], intervalValue: null, suggestedIntervalValue: null, milestone: null, dueMilestone: null, marks: {}, reasons: {}, openGroup: 0,
         // Las fotos llevan quemado el sello del equipo anterior: no se conservan.
         photos: { filtros: null, sticker: null, correctiva: [] },
+      })
+    }
+
+    case "pickSchedule": {
+      if (draft.schedule?.id === action.schedule.id) return draft
+      return patched(draft, {
+        schedule: action.schedule, intervalIndex: null, intervalOpen: false, intervalReason: "", skipNext: false, ackDuplicate: null,
       })
     }
 

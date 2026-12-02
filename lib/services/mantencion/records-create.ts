@@ -445,6 +445,8 @@ async function insertRecord(
       photos: plan.photos.length,
       deviceId,
       workOrder: workOrder?.folio ?? null,
+      // Registro de una app anterior sin OT (2026-12): la marca queda en la auditoría, no sólo en el aviso.
+      sinOrdenTrabajo: workOrder === null,
       ...(stock.eventItems.length > 0
         ? { stockParts: { descontado: stock.eventItems.length - stock.pending.length, pendienteConciliar: stock.pending.length } }
         : {}),

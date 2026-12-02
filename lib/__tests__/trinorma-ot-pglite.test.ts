@@ -5,7 +5,7 @@ import path from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
-import { syncRecordSchema, type WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
+import { MANT_RECORD_RULES_VERSION, MANT_SIN_OT_MESSAGE, syncRecordSchema, type WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
 import { createWorkOrderSchema, editWorkOrderSchema, finishWorkOrderSchema, reclassifyWorkOrderSchema } from "@/lib/mantencion/work-order-schemas"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
@@ -40,6 +40,7 @@ const transitions = await import("@/lib/services/mantencion/work-orders/transiti
 const { listWorkOrders, loadWorkOrderDetail } = await import("@/lib/services/mantencion/work-orders/query")
 const { exportWorkOrders } = await import("@/lib/services/mantencion/work-orders/export")
 const { createRecord } = await import("@/lib/services/mantencion/records-create")
+const { buildCatalog } = await import("@/lib/services/mantencion/catalog")
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { updateOperationalSettings } = await import("@/lib/services/system-settings")
 const { loadFleet } = await import("@/lib/services/mantencion/fleet")
@@ -596,9 +597,12 @@ async function seedExtraSchedules(db: DB): Promise<void> {
   })
 }
 
-/** Una preventiva firmada contra la OT, con fotos de filtros y sticker (regla 8) y los ítems del servicio. */
-async function linkedPreventive(userId: string, workOrderId: string, input: {
-  reading: number; service: number; milestone: number; suggested?: number; reason?: string | null; scheduleId?: string; itemKeys?: string[]
+/**
+ * Una preventiva del camión de Biodiversa, sin firmar: con su OT, o sin ella (`null`), y con la versión de reglas de la app que
+ * se pida (sin ella = app anterior). Con fotos de filtros y sticker (regla 8) y los ítems del servicio.
+ */
+async function preventiveInput(userId: string, workOrderId: string | null, input: {
+  reading: number; service: number; milestone: number; suggested?: number; reason?: string | null; scheduleId?: string; itemKeys?: string[]; appRulesVersion?: number
 }) {
   const photos = []
   for (const kind of ["filtros", "sticker"] as const) {
@@ -606,15 +610,18 @@ async function linkedPreventive(userId: string, workOrderId: string, input: {
     await insertOrphanPhoto(testDb, { id, userId, kind })
     photos.push({ id, kind })
   }
-  const record = syncRecordSchema.parse({
+  return syncRecordSchema.parse({
     id: crypto.randomUUID(), vehicleId: IDS.truckBio, reading: input.reading, workDate: today, signedAt: new Date().toISOString(), offlineSince: null,
     deviceId: crypto.randomUUID(), appVersion: "test", readingJumpConfirmed: true, duplicateConfirmed: true, correctsRecordId: null,
     kind: "P", scheduleId: input.scheduleId ?? IDS.schKm, scheduleVersion: 1, intervalValue: input.service,
     suggestedIntervalValue: input.suggested ?? input.service, manualScheduleReason: input.reason ?? null, milestone: input.milestone,
     items: (input.itemKeys ?? SERVICE_10K_KM).map((itemKey) => ({ itemKey, value: "R", reason: null })),
-    notes: "Sin novedad", photos, workOrderId,
+    notes: "Sin novedad", photos, workOrderId, appRulesVersion: input.appRulesVersion,
   })
-  return createRecord(record, (await contextOf(userId)).sync)
+}
+
+async function linkedPreventive(userId: string, workOrderId: string | null, input: Parameters<typeof preventiveInput>[2]) {
+  return createRecord(await preventiveInput(userId, workOrderId, input), (await contextOf(userId)).sync)
 }
 
 /** La jefatura recibe el equipo y la administración de la faena lo cierra: devuelve el resultado de la conformidad. */
@@ -634,13 +641,13 @@ async function preventiveOrderInWorkshop(): Promise<string> {
 }
 
 async function preventiveInWorkshop(overrides: {
-  reading?: number; service?: number; milestone?: number; suggested?: number; reason?: string | null; scheduleId?: string; itemKeys?: string[]
+  reading?: number; service?: number; milestone?: number; suggested?: number; reason?: string | null; scheduleId?: string; itemKeys?: string[]; appRulesVersion?: number
 } = {}) {
   const id = await preventiveOrderInWorkshop()
   const service = overrides.service ?? 10_000
   const outcome = await linkedPreventive(IDS.mecBio, id, {
     reading: overrides.reading ?? 12_500, service, milestone: overrides.milestone ?? service, suggested: overrides.suggested,
-    reason: overrides.reason, scheduleId: overrides.scheduleId, itemKeys: overrides.itemKeys,
+    reason: overrides.reason, scheduleId: overrides.scheduleId, itemKeys: overrides.itemKeys, appRulesVersion: overrides.appRulesVersion,
   })
   if (!outcome.body.ok) throw new Error(`Preventiva rechazada: ${outcome.body.message}`)
   return id
@@ -692,12 +699,12 @@ describe("cierre de la OT: preventiva (pauta, checklist y fotos)", () => {
     expect(await row(id)).toMatchObject({ status: "en_ejecucion" })
   })
 
-  it("pauta distinta de la del equipo sin motivo: el registro se rechaza y pide el motivo (la pauta de otro camión del mismo tipo es válida, pero distinta)", async () => {
+  it("pauta distinta de la del equipo sin motivo: el registro se guarda (Trinorma 2026-12: la pauta es una elección, no una falta)", async () => {
     const id = await preventiveOrderInWorkshop()
-    const outcome = await linkedPreventive(IDS.mecBio, id, { reading: 12_500, service: 10_000, milestone: 10_000, scheduleId: "sch-gemela", itemKeys: ["g1"] })
-    expect(outcome.body).toMatchObject({ ok: false, field: "manualScheduleReason" })
-    expect(outcome.body.ok ? "" : outcome.body.message).toContain("Escribe el motivo")
-    expect(await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))).toHaveLength(0)
+    const outcome = await linkedPreventive(IDS.mecBio, id, { reading: 12_500, service: 10_000, milestone: 10_000, scheduleId: "sch-gemela", itemKeys: ["g1"], appRulesVersion: MANT_RECORD_RULES_VERSION })
+    expect(outcome.body.ok).toBe(true)
+    const [record] = await testDb.select({ scheduleId: schema.mantRecords.scheduleId, reason: schema.mantRecords.manualScheduleReason }).from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))
+    expect(record).toEqual({ scheduleId: "sch-gemela", reason: null })
   })
 
   it("pauta distinta de la del equipo CON motivo: el registro guarda el motivo aunque el servicio sea el sugerido, y la OT termina con la desviación", async () => {
@@ -711,13 +718,10 @@ describe("cierre de la OT: preventiva (pauta, checklist y fotos)", () => {
     })
   })
 
-  it("un registro anterior a esta regla, con otra pauta y sin motivo, no termina la OT: el término lo dice", async () => {
-    const id = await preventiveInWorkshop({ scheduleId: "sch-gemela", itemKeys: ["g1"], reason: "Pedido de jefatura: se usó la pauta del camión gemelo" })
-    // El registro no se edita: se quita el motivo en la base para simular uno firmado antes de la regla (el CHECK lo permite: el servicio es el sugerido).
-    await testDb.update(schema.mantRecords).set({ manualScheduleReason: null }).where(eq(schema.mantRecords.workOrderId, id))
-    const refusal = refused(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
-    expect(refusal.message).toContain("no son los sugeridos")
-    expect(await row(id)).toMatchObject({ status: "en_ejecucion" })
+  it("una pauta distinta sin motivo termina la OT: la desviación queda sin motivo y la pauta sugerida se conserva", async () => {
+    const id = await preventiveInWorkshop({ scheduleId: "sch-gemela", itemKeys: ["g1"], appRulesVersion: MANT_RECORD_RULES_VERSION })
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    expect(await row(id)).toMatchObject({ status: "trabajo_terminado", scheduleId: "sch-gemela", suggestedScheduleId: IDS.schKm, deviationReason: null })
   })
 
   it("el servicio distinto del sugerido queda con su motivo en la OT; la próxima preventiva sigue en su múltiplo fijo, no se re-ancla", async () => {
@@ -731,11 +735,49 @@ describe("cierre de la OT: preventiva (pauta, checklist y fotos)", () => {
     expect(fleet?.status).toMatchObject({ nextReading: 40_000, nextIntervalValue: 40_000 })
   })
 
-  it("la base no admite una desviación sin motivo: el CHECK de la OT lo rechaza", async () => {
-    const reason = "Pedido de jefatura: el aceite del motor va cada 10.000"
-    const id = await preventiveInWorkshop({ reading: 20_300, service: 10_000, milestone: 30_000, suggested: 20_000, reason })
-    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
-    await expect(testDb.update(schema.mantWorkOrders).set({ deviationReason: null }).where(eq(schema.mantWorkOrders.id, id))).rejects.toThrow()
+  it("la base admite una pauta distinta de la sugerida sin motivo: el CHECK que lo exigía se quitó (migración 0411)", async () => {
+    const id = await preventiveOrderInWorkshop()
+    await expect(testDb.update(schema.mantWorkOrders).set({
+      scheduleId: "sch-gemela", scheduleInterval: 10_000, suggestedScheduleId: IDS.schKm, suggestedInterval: 10_000, deviationReason: null,
+    }).where(eq(schema.mantWorkOrders.id, id))).resolves.toBeDefined()
+    expect(await row(id)).toMatchObject({ scheduleId: "sch-gemela", suggestedScheduleId: IDS.schKm, deviationReason: null })
+  })
+
+  // ── Reglas de 2026-12: la OT se exige a la app nueva; la pauta se elige entre las del tipo; la app anterior no se rechaza ──
+
+  it("app nueva: una preventiva sin OT se rechaza con el mensaje de la regla y no se guarda", async () => {
+    const input = await preventiveInput(IDS.mecBio, null, { reading: 12_500, service: 10_000, milestone: 10_000, appRulesVersion: MANT_RECORD_RULES_VERSION })
+    const outcome = await createRecord(input, (await contextOf(IDS.mecBio)).sync)
+    expect(outcome.status).toBe(422)
+    expect(outcome.body).toMatchObject({ ok: false, code: "rejected", field: "workOrderId", message: MANT_SIN_OT_MESSAGE })
+    expect(await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, input.id))).toHaveLength(0)
+  })
+
+  it("app anterior (sin marcador): una preventiva sin OT se guarda, avisa «sin orden de trabajo» y la auditoría lo registra", async () => {
+    const input = await preventiveInput(IDS.mecBio, null, { reading: 12_500, service: 10_000, milestone: 10_000 })
+    const outcome = await createRecord(input, (await contextOf(IDS.mecBio)).sync)
+    expect(outcome.body.ok).toBe(true)
+    expect(outcome.body.ok && outcome.body.warnings.map((warning) => warning.code)).toContain("sin_orden_trabajo")
+    const [record] = await testDb.select({ workOrderId: schema.mantRecords.workOrderId }).from(schema.mantRecords).where(eq(schema.mantRecords.id, input.id))
+    expect(record).toEqual({ workOrderId: null })
+    const [audit] = await testDb.select({ newState: schema.auditLog.newState }).from(schema.auditLog)
+      .where(and(eq(schema.auditLog.entityType, "mant_record"), eq(schema.auditLog.entityId, input.id)))
+    expect(stateOf(audit?.newState)).toMatchObject({ sinOrdenTrabajo: true })
+  })
+
+  it("app nueva: una pauta que no es del tipo del equipo se rechaza, aunque tenga la misma unidad", async () => {
+    const id = await preventiveOrderInWorkshop()
+    const outcome = await linkedPreventive(IDS.mecBio, id, { reading: 12_500, service: 10_000, milestone: 10_000, scheduleId: "sch-ajena", itemKeys: ["z1"], appRulesVersion: MANT_RECORD_RULES_VERSION })
+    expect(outcome.body).toMatchObject({ ok: false, field: "scheduleId" })
+    expect(outcome.body.ok ? "" : outcome.body.message).toContain("no es de este tipo de equipo")
+    expect(await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))).toHaveLength(0)
+  })
+
+  it("el catálogo de la app dice qué pautas puede usar cada equipo: la suya y las de su tipo, nunca la de otro tipo", async () => {
+    const catalog = await buildCatalog((await contextOf(IDS.mecBio)).sync)
+    const truck = catalog.equipment.find((equipment) => equipment.id === IDS.truckBio)
+    expect(truck?.allowedScheduleIds).toEqual(expect.arrayContaining([IDS.schKm, "sch-gemela"]))
+    expect(truck?.allowedScheduleIds).not.toContain("sch-ajena")
   })
 })
 

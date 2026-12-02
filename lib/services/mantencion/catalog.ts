@@ -8,6 +8,7 @@ import type { MantRecordKind, MantReview, MantRecordStatus, MantUnit } from "@/l
 import type { MantViewer } from "./access"
 import { listMantCatalogs } from "./catalogs"
 import { loadFleet, type FleetRow, type MantWorksiteScope } from "./fleet"
+import { schedulePools, type SchedulePool } from "./schedule-pool"
 import { getCurrentScheduleSnapshots } from "./schedule-versions"
 import { findAppUsers } from "./sync-app-users"
 import type { SyncContext } from "./sync-auth"
@@ -201,6 +202,11 @@ async function loadSpareParts(): Promise<CatalogSparePart[]> {
     .limit(SPARE_PARTS_LIMIT)
 }
 
+/** Pautas que el equipo puede usar (formato 12): la regla única de `schedule-pool.ts`, la misma que aplica el servidor al registrar. */
+function withAllowedSchedules(equipment: CatalogEquipment, pools: Map<string, SchedulePool>): CatalogEquipment {
+  return { ...equipment, allowedScheduleIds: [...(pools.get(equipment.id)?.allowed ?? [])] }
+}
+
 /** `alcance=mias`. */
 export async function buildCatalog(
   context: Pick<SyncContext, "viewer" | "userName">,
@@ -228,6 +234,8 @@ export async function buildCatalog(
   ])
   // Todas las pautas vivas, no sólo las asignadas: «Elegir otra pauta» y los equipos de otras faenas las necesitan.
   const schedules = await getCurrentScheduleSnapshots(scheduleRows.map((row) => row.id))
+  // Pautas que cada equipo puede usar (formato 12): la misma regla que el registro y el término de la OT.
+  const pools = await schedulePools(db, fleet.map((row) => row.vehicleId))
   const brief = (entries: Array<{ id: string; name: string }>) => entries.map((entry) => ({ id: entry.id, name: entry.name }))
 
   return {
@@ -235,7 +243,7 @@ export async function buildCatalog(
     generatedAt: new Date().toISOString(),
     user: { id: viewer.userId, name: context.userName, worksiteIds: places.mine.map((row) => row.id), canRequestParts, canAdjustMilestone: viewer.permissions.includes("mant:schedules:manage") },
     worksites: places.mine,
-    equipment: fleet.map(toCatalogEquipment),
+    equipment: fleet.map((row) => withAllowedSchedules(toCatalogEquipment(row), pools)),
     schedules,
     brands: brief(catalogs.brands),
     workshops: brief(catalogs.workshops),
@@ -263,8 +271,9 @@ export async function buildOthersCatalog(viewer: MantViewer, knownVersion?: stri
   const otherIds = places.all.map((row) => row.id).filter((id) => !mineIds.has(id))
   // Con `[]` `loadFleet` no devuelve filas: un rol global sin faenas ya recibió todo en `mias`.
   const fleet = otherIds.length ? await loadFleet({ scope: otherIds, includeRetired: false }) : []
+  const pools = await schedulePools(db, fleet.map((row) => row.vehicleId))
   const equipment = fleet.map((row): CatalogOtherEquipment => ({
-    ...toCatalogEquipment(row),
+    ...withAllowedSchedules(toCatalogEquipment(row), pools),
     recentPreventives: [],
     workshop: null,
   }))

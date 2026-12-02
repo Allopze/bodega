@@ -39,7 +39,8 @@ const flagged = (code: MilestoneReviewCode, due: number | null): MilestonePlan =
 const AUTO_REASON = "Hito por confirmar por jefatura"
 
 /**
- * `scheduleDeviates`: la pauta usada no es la del equipo. El llamador ya exigió el motivo; aquí sólo se conserva.
+ * `scheduleDeviates`: la pauta usada no es la del equipo. El motivo es OPCIONAL (Trinorma 2026-12): si llega, se guarda aunque el
+ * servicio coincida con el sugerido, para que la trazabilidad de la OT lo muestre; si no llega, no se exige.
  */
 export function planMilestone(
   input: SyncPreventiveRecord,
@@ -92,8 +93,7 @@ export function planMilestone(
       return reject(`Tocaba la de ${formatReading(suggested, snapshot.unit)}. Para hacer otra, escribe el motivo.`, "manualScheduleReason")
     }
     const plan: MilestonePlan = { basis: "ancla", covered: milestone, due: milestone, reviewCode: null, reason: null, decidedBy: null }
-    // Con el servicio sugerido, el motivo sólo se guarda si la pauta usada no es la del equipo: si no, la OT que
-    // termina con esta preventiva no tendría cómo justificar la desviación (Trinorma 2026-12).
+    // Con el servicio sugerido, el motivo sólo se guarda si la pauta usada no es la del equipo (y el mecánico lo escribió).
     const keepTyped = scheduleDeviates && typed.length >= 3
     return { ok: true, value: { milestone: plan, suggestedIntervalValue: suggested, manualScheduleReason: suggested === input.intervalValue && !keepTyped ? null : typed } }
   }

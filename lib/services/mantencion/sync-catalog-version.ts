@@ -45,7 +45,10 @@ import type { MantViewer } from "./access"
 //    bump la huella no cambiaría y los teléfonos seguirían con el estado viejo.
 // 11 (2026-12): `equipment[].features` (características del equipo, matrices de pautas): decide qué puntos de la pauta le tocan.
 //    Un cambio de características sube `mant_equipment_profiles.updated_at`, que ya es una fuente de la huella.
-export const CATALOG_FORMAT = 11
+// 12 (2026-12): `equipment[].allowedScheduleIds`, las pautas que el equipo puede usar (la suya y las de su tipo). La app elige
+//    la pauta entre ellas; sin el campo ofrece sólo la propia. Las pautas y los tipos ya alimentan la huella (`mant_schedules`,
+//    `mant_equipment_profiles`, `fuel_vehicles`), así que un cambio de pauta de un equipo del tipo sube la versión.
+export const CATALOG_FORMAT = 12
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
 type Source = readonly [AnyPgTable, readonly AnyPgColumn[], SQL?]
