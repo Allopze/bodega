@@ -8,6 +8,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } f
 import { useChartMotion } from "@/components/ui/chart-interactions"
 import { RankedList } from "@/components/ui/ranked-list"
 import { CHART_COLORS } from "@/lib/chart-palette"
+import { COMPACT_ROW_HEIGHT, useCompactBoard } from "@/lib/hooks/use-compact-board"
 import { type IndicatorGranularity } from "@/lib/indicators/period"
 import { AGE_BUCKETS } from "@/lib/services/mantencion/reporte-equipos-metrics"
 import { formatQty } from "@/lib/utils"
@@ -105,6 +106,9 @@ export function OpenFailuresAgeChart({ rows, ariaLabel, limit = 8 }: {
   limit?: number
 }) {
   const motion = useChartMotion()
+  // Tablero compacto desde `xl`: filas de 24 px y fuera del tope de alto (ver `useCompactBoard`).
+  const [boardRef, compact] = useCompactBoard<HTMLDivElement>()
+  const rowHeight = compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT
   const shown = rows.slice(0, limit)
   if (shown.length === 0) return null
 
@@ -144,9 +148,10 @@ export function OpenFailuresAgeChart({ rows, ariaLabel, limit = 8 }: {
         ))}
       </ul>
       <ChartContainer
+        ref={boardRef}
         config={config}
-        className="aspect-auto w-full"
-        style={{ height: Math.max(72, data.length * ROW_HEIGHT + 24) }}
+        className="aspect-auto w-full board-compact:max-h-none!"
+        style={{ height: Math.max(72, data.length * rowHeight + 24) }}
         role="img"
         aria-label={`${ariaLabel}; «Ver datos» trae las cifras exactas`}
       >

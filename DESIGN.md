@@ -651,8 +651,12 @@ Reglas de tablero agregadas tras la crítica del Panel de Mantención (2026-11-3
   queda `sr-only`); trazado de `ChartContainer` de 176 px como máximo; «Ver datos»
   arriba a la derecha del gráfico desde `xl`; `BarRow` de 24 px desde `xl`; y en
   `DashboardSection`, desde `xl`, título · tira de cifras · enlaces en una sola fila.
-  Medido a 1920×1080: «Hoy» del Panel de mantención pasó de 2–3 a 6 gráficos visibles
-  y Correctivo de 1 a 3. Un estilo nuevo de un tablero va con `board-compact:`, no con
+  Los gráficos que calculan su alto por filas (`BarRankingChart`, la antigüedad de
+  fallas del Panel) quedan fuera del tope y usan filas de 24 px desde `xl`
+  (`useCompactBoard`, `lib/hooks/use-compact-board.ts`): con el tope se aplastaban y
+  las zonas clicables de los rótulos se superponían. Medido a 1920×1080: Correctivo
+  pasó de 1 a 3 gráficos visibles, Combustible y GPS muestran 4, y en «Hoy» del Panel
+  de mantención se ve casi entera la segunda fila de gráficos (antes sólo la primera). Un estilo nuevo de un tablero va con `board-compact:`, no con
   una clase local; Inicio (`/dashboard`) no lo usa. Un gráfico con `aside` choca con
   «Ver datos» en la esquina: hoy ninguno de los tres tableros lo usa.
 

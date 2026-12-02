@@ -1,5 +1,6 @@
 "use client"
 
+import { COMPACT_ROW_HEIGHT, useCompactBoard } from "@/lib/hooks/use-compact-board"
 import type { MouseEvent } from "react"
 import { useRouter } from "next/navigation"
 import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from "recharts"
@@ -86,9 +87,12 @@ export function BarRankingChart({
   color = CHART_COLORS.brand,
   selectedKey = null,
   linkMode = "push",
-  rowHeight = DEFAULT_ROW_HEIGHT,
+  rowHeight: requestedRowHeight = DEFAULT_ROW_HEIGHT,
 }: BarRankingChartProps) {
   const motion = useChartMotion()
+  // Tablero compacto desde `xl`: filas de 24 px (ver `useCompactBoard`).
+  const [boardRef, compact] = useCompactBoard<HTMLDivElement>()
+  const rowHeight = compact ? Math.min(requestedRowHeight, COMPACT_ROW_HEIGHT) : requestedRowHeight
   const router = useRouter()
   const rows = (order === "desc" ? [...items].sort((a, b) => b.value - a.value) : items).slice(0, limit)
   if (rows.length === 0) return null
@@ -141,8 +145,10 @@ export function BarRankingChart({
   return (
     <DenseChart fallback={ranking}>
       <ChartContainer
+        ref={boardRef}
         config={config}
-        className="aspect-auto w-full"
+        // `max-h-none`: el alto sale de las filas; el tope del tablero compacto lo aplastaría.
+        className="aspect-auto w-full board-compact:max-h-none!"
         // El mínimo cubre un ranking de una fila; con 120 px, uno de dos filas separaba sus barras más que
         // el de cuatro de al lado (crítica 2026-11-15, «Uso por faena» en km y en horas).
         style={{ height: Math.max(72, data.length * rowHeight + 24) }}
