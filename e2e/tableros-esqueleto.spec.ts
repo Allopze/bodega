@@ -14,6 +14,10 @@ import { login } from "./helpers"
  *
  * Locators: el `PageHeader` deja una copia de sus acciones para móvil (`lg:hidden`); `getByRole`
  * ignora la oculta, así que buscar dentro de `banner` no tropieza con ella.
+ *
+ * El Panel de mantención salió de ese esqueleto a propósito (UI-PAN-12): su faena y su período van en la
+ * barra de filtros del cuerpo, la misma de sus cuatro pestañas, y la cabecera sólo lleva las exportaciones.
+ * Lo fija su propio test, abajo; `page-cabecera.test.tsx` lo cubre en unitario.
  */
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -25,7 +29,6 @@ function mesEnCurso(): string {
 }
 
 const TABLEROS = [
-  { ruta: "/mantencion/panel", exporta: true },
   { ruta: "/combustibles", exporta: true },
   // Con `flota:export` (decisión 2026-11-15) el tablero GPS también exporta sus tablas.
   { ruta: "/flota/indicadores", exporta: true },
@@ -72,4 +75,19 @@ test.describe("Esqueleto común de los tableros", () => {
       }
     })
   }
+
+  // UI-PAN-12: la faena y el período van en la barra de filtros del cuerpo (la misma de las cuatro pestañas); la
+  // cabecera sólo lleva «Exportar Excel» y no repite la faena ni el período.
+  test("/mantencion/panel: faena y período en la barra de filtros, exportación en la cabecera", async ({ page }) => {
+    await page.goto("/mantencion/panel")
+    const barra = page.locator("[data-looker-filter-bar]")
+    await expect(barra.getByRole("group", { name: "Período", exact: true })).toBeVisible()
+    await expect(barra.getByRole("button", { name: /^Faena: / })).toBeVisible()
+
+    const banner = page.getByRole("banner")
+    await expect(banner.getByRole("button", { name: /^Exportar Excel/ })).toBeVisible()
+    await expect(banner.getByRole("group", { name: "Período", exact: true })).toHaveCount(0)
+    await expect(banner.getByRole("combobox", { name: "Faena del tablero" })).toHaveCount(0)
+    await expect(banner.getByText(/^Tu faena:/)).toHaveCount(0)
+  })
 })

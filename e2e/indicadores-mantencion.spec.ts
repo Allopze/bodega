@@ -168,7 +168,12 @@ test.describe("Panel de mantención: gráficos", () => {
     // 2026-11-17 la OT no lleva costo, así que «Mano de obra y taller» ya no es una de ellas.
     const nombre = /^OT abiertas hoy por estado/
     const porEstado = await page.getByRole("img", { name: nombre }).or(page.getByRole("group", { name: nombre })).count()
-    const cifras = { "Órdenes de trabajo": porEstado > 0 ? 2 : 3, "Pautas y disponibilidad": 3 } as const
+    // «Pautas y disponibilidad» muestra tres cifras, pero «Días fuera de servicio, por equipo» no lleva enlace (crítica
+    // 2026-12-01, R5): abría Equipos «en taller hoy», otra magnitud, y ninguna lista muestra los días-equipo del período.
+    const cifras = { "Órdenes de trabajo": porEstado > 0 ? 2 : 3, "Pautas y disponibilidad": 2 } as const
+    const pautas = page.getByRole("region", { name: "Pautas y disponibilidad", exact: true })
+    await expect(pautas.getByText("Días fuera de servicio, por equipo", { exact: true })).toBeVisible()
+    await expect(pautas.locator("a[data-pressable]", { hasText: "Días fuera de servicio" })).toHaveCount(0)
     for (const [region, esperadas] of Object.entries(cifras)) {
       const seccion = page.getByRole("region", { name: region, exact: true })
       const destinos = await seccion.locator("a[data-pressable]").evaluateAll((links) => links.map((link) => link.getAttribute("href")))
