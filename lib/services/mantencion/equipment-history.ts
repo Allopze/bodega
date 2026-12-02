@@ -49,6 +49,11 @@ export interface EquipmentFields {
   /** Hito que cubrió la preventiva declarada (UI-PAN-6); `null` = por confirmar. */
   priorPreventiveMilestone?: number | null
   priorPreventiveEvidence?: string | null
+  /**
+   * Características del equipo como texto legible («Ampliroll, Pluma»), no la lista: así el historial dice lo que la persona
+   * ve. Opcional: los caminos que no las manejan (alta, padrón, importación) no las comparan.
+   */
+  features?: string | null
 }
 
 /** Etiquetas en español de cada campo (las llaves de `changes` y de los resúmenes). */
@@ -70,6 +75,7 @@ export const EQUIPMENT_FIELD_LABELS: Record<keyof EquipmentFields, string> = {
   priorPreventiveInterval: "Servicio de la preventiva declarada",
   priorPreventiveMilestone: "Hito de la preventiva declarada",
   priorPreventiveEvidence: "Respaldo de la preventiva declarada",
+  features: "Características",
 }
 
 /** Orden en que se listan los cambios: el mismo de la ficha. */

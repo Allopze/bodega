@@ -2,6 +2,7 @@
 
 import { and, count, eq, isNull, sql } from "drizzle-orm"
 import { fuelEquipmentTypes, fuelVehicles, mantBrands, mantEquipmentProfiles, mantRecords, mantSchedules, worksites } from "@/db/schema"
+import { mantEquipmentFeatureLabels, type MantEquipmentFeature } from "@/lib/mantencion/features"
 import { unitName } from "@/lib/mantencion/format"
 import { effectiveMaintenanceUnit, maintenanceUnitOfMeter } from "@/lib/mantencion/equipment-unit"
 import { type EquipmentCurrent, type Reader } from "./types"
@@ -37,6 +38,7 @@ export async function loadEquipmentCurrents(client: Reader, vehicleId?: string):
       priorPreventiveEvidence: mantEquipmentProfiles.priorPreventiveEvidence,
       priorPreventiveDeclaredBy: mantEquipmentProfiles.priorPreventiveDeclaredBy,
       priorPreventiveSource: mantEquipmentProfiles.priorPreventiveSource,
+      features: mantEquipmentProfiles.features,
       profileUpdatedAt: mantEquipmentProfiles.updatedAt,
     })
     .from(mantEquipmentProfiles)
@@ -85,6 +87,7 @@ export async function loadEquipmentCurrents(client: Reader, vehicleId?: string):
       firstActiveRecord: records?.firstDate && records.firstReading != null ? { date: records.firstDate, reading: Number(records.firstReading) } : null,
       brandId: row.brandId,
       scheduleId: row.scheduleId,
+      features: row.features as MantEquipmentFeature[],
       fields: {
         code: row.code ?? row.plate,
         plate: row.plate,
@@ -103,6 +106,7 @@ export async function loadEquipmentCurrents(client: Reader, vehicleId?: string):
         priorPreventiveInterval: row.priorPreventiveInterval,
         priorPreventiveMilestone: row.priorPreventiveMilestone,
         priorPreventiveEvidence: row.priorPreventiveEvidence,
+        features: mantEquipmentFeatureLabels(row.features) || null,
       },
       priorPreventiveDeclaredBy: row.priorPreventiveDeclaredBy,
       priorPreventiveSource: row.priorPreventiveSource,

@@ -37,6 +37,8 @@ export interface PlanItem {
   itemKey: string
   groupName: string
   itemName: string
+  /** Detalle del punto con que se firma (2026-12); `null` = sin detalle. */
+  itemDetail: string | null
   sortOrder: number
   value: MantItemValue
   reason: string | null

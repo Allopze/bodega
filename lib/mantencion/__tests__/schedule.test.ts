@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join, relative } from "node:path"
 import { describe, expect, it } from "vitest"
 import { baseInterval, checkItemResults, checklistFor, groupChecklist, inheritedIntervalFor, legacyPointForReading } from "../schedule"
+import type { MantEquipmentFeature } from "../features"
 import type { MantChecklistItem, MantScheduleSnapshot } from "../types"
 
 const KM = [10_000, 20_000, 40_000, 80_000, 160_000]
@@ -73,42 +74,42 @@ function snapshot(): MantScheduleSnapshot {
 
 describe("regla 5 · ítems de una preventiva", () => {
   it("muestra sólo los ítems que aplican en el intervalo elegido", () => {
-    expect(checklistFor(snapshot(), 10_000, null).map((item) => item.key)).toEqual(["a", "c"])
-    expect(checklistFor(snapshot(), 20_000, null).map((item) => item.key)).toEqual(["a", "b", "c"])
+    expect(checklistFor(snapshot(), 10_000, null, []).map((item) => item.key)).toEqual(["a", "c"])
+    expect(checklistFor(snapshot(), 20_000, null, []).map((item) => item.key)).toEqual(["a", "b", "c"])
   })
 
   it("un intervalo que la pauta no tiene no produce ítems", () => {
-    expect(checklistFor(snapshot(), 30_000, null)).toEqual([])
+    expect(checklistFor(snapshot(), 30_000, null, [])).toEqual([])
   })
 
   it("la regla X oculta el ítem para esa marca", () => {
-    expect(checklistFor(snapshot(), 20_000, "scania").map((item) => item.key)).toEqual(["b", "c"])
+    expect(checklistFor(snapshot(), 20_000, "scania", []).map((item) => item.key)).toEqual(["b", "c"])
   })
 
   it("la regla W lo muestra con el aviso «Confirmar con pauta del fabricante»", () => {
-    const items = checklistFor(snapshot(), 20_000, "scania")
+    const items = checklistFor(snapshot(), 20_000, "scania", [])
     expect(items.find((item) => item.key === "b")?.manufacturerWarning).toBe(true)
     expect(items.find((item) => item.key === "c")?.manufacturerWarning).toBe(false)
   })
 
   it("una marca fuera de la tabla, o sin marca, aplica todo sin avisos", () => {
     for (const brand of ["volvo", null]) {
-      const items = checklistFor(snapshot(), 20_000, brand)
+      const items = checklistFor(snapshot(), 20_000, brand, [])
       expect(items.map((item) => item.key)).toEqual(["a", "b", "c"])
       expect(items.every((item) => !item.manufacturerWarning)).toBe(true)
     }
   })
 
   it("una regla sobre un ítem que no aplica en el intervalo no lo hace aparecer", () => {
-    expect(checklistFor(snapshot(), 10_000, "scania").map((item) => item.key)).toEqual(["c"])
+    expect(checklistFor(snapshot(), 10_000, "scania", []).map((item) => item.key)).toEqual(["c"])
   })
 
   it("cada ítem lleva su sistema, en el orden de la pauta", () => {
-    expect(checklistFor(snapshot(), 20_000, null).map((item) => item.group)).toEqual(["Motor", "Motor", "Frenos"])
+    expect(checklistFor(snapshot(), 20_000, null, []).map((item) => item.group)).toEqual(["Motor", "Motor", "Frenos"])
   })
 
   it("groupChecklist agrupa por sistema conservando el orden de aparición", () => {
-    const grouped = groupChecklist(checklistFor(snapshot(), 20_000, null))
+    const grouped = groupChecklist(checklistFor(snapshot(), 20_000, null, []))
     expect(grouped.map((entry) => [entry.group, entry.items.length])).toEqual([["Motor", 2], ["Frenos", 1]])
   })
 })
@@ -143,8 +144,8 @@ describe("regla 15 · intervalo nuevo hereda la columna", () => {
 
 describe("checkItemResults", () => {
   const checklist: MantChecklistItem[] = [
-    { key: "a", name: "Inspección general", group: "Motor", manufacturerWarning: false },
-    { key: "b", name: "Cambio de aceite", group: "Motor", manufacturerWarning: true },
+    { key: "a", name: "Inspección general", group: "Motor", manufacturerWarning: false, detail: null, brandNote: null },
+    { key: "b", name: "Cambio de aceite", group: "Motor", manufacturerWarning: true, detail: null, brandNote: null },
   ]
 
   it("acepta un valor por ítem; Realizado y No aplica no piden motivo", () => {
@@ -242,5 +243,88 @@ describe("legacyPointForReading: sólo para quien no tiene cadena de hitos", () 
       .map((file) => relative(root, file))
       .filter((file) => !ALLOWED.includes(file))
     expect(offenders).toEqual([])
+  })
+})
+
+describe("características, detalle y notas por marca (matrices de pautas, 2026-12)", () => {
+  /** Pauta con un punto de ampliroll (cualquiera de sus equipos montados), uno de pluma o ampliroll, uno de gas y uno de remolque. */
+  function featured(): MantScheduleSnapshot {
+    return {
+      id: "s2",
+      name: "Camión pluma",
+      unit: "h",
+      version: 3,
+      intervals: [300, 600],
+      groups: [
+        { name: "Equipo ampliroll", items: [
+          { key: "amp", name: "Revisar cadena del ampliroll", applies: [true, true], requires: ["ampliroll", "pluma"], detail: "Subchasis y bastidor del equipo" },
+        ] },
+        { name: "Motor", items: [
+          { key: "aceite", name: "Cambio de aceite", applies: [true, true], detail: "Revisar nivel; cambiar según manual o análisis de aceite" },
+          { key: "gas", name: "Filtro de combustible a gas", applies: [true, true], requires: ["gas"] },
+          { key: "diesel", name: "Filtro de combustible diésel", applies: [true, true], requires: ["diesel"] },
+          { key: "general", name: "Inspección general", applies: [true, true] },
+        ] },
+      ],
+      brandRules: [
+        { itemKey: "aceite", brandId: "volvo", value: "A", note: "Aceite 15W-40 norma VDS-4" },
+        { itemKey: "aceite", brandId: "scania", value: "W" },
+        { itemKey: "general", brandId: "volvo", value: "X", note: "No aplica en esta marca" },
+      ],
+    }
+  }
+  const keysFor = (features: readonly MantEquipmentFeature[], brand: string | null = null) =>
+    checklistFor(featured(), 300, brand, features).map((item) => item.key)
+
+  it("un punto con condición entra sólo si el equipo tiene alguna de sus características", () => {
+    expect(keysFor([])).toEqual(["aceite", "general"])
+    expect(keysFor(["gas"])).toEqual(["aceite", "gas", "general"])
+    expect(keysFor(["diesel"])).toEqual(["aceite", "diesel", "general"])
+  })
+
+  it("«cualquiera de» : basta una de las características de la lista del punto", () => {
+    expect(keysFor(["pluma"])).toEqual(["amp", "aceite", "general"])
+    expect(keysFor(["ampliroll"])).toEqual(["amp", "aceite", "general"])
+    expect(keysFor(["pluma", "gas"])).toEqual(["amp", "aceite", "gas", "general"])
+  })
+
+  it("una característica que ningún punto pide no cambia el checklist", () => {
+    expect(keysFor(["aljibe"])).toEqual(keysFor([]))
+  })
+
+  it("el orden de las características no importa", () => {
+    expect(keysFor(["gas", "pluma"])).toEqual(keysFor(["pluma", "gas"]))
+  })
+
+  it("el detalle del punto llega al checklist; un punto sin detalle lo trae en null", () => {
+    const items = checklistFor(featured(), 300, null, [])
+    expect(items.find((item) => item.key === "aceite")?.detail).toBe("Revisar nivel; cambiar según manual o análisis de aceite")
+    expect(items.find((item) => item.key === "general")?.detail).toBeNull()
+  })
+
+  it("la nota de la marca llega como brandNote solo para esa marca; otra marca o sin marca no la recibe", () => {
+    expect(checklistFor(featured(), 300, "volvo", []).find((item) => item.key === "aceite")?.brandNote).toBe("Aceite 15W-40 norma VDS-4")
+    expect(checklistFor(featured(), 300, "scania", []).find((item) => item.key === "aceite")?.brandNote).toBeNull()
+    expect(checklistFor(featured(), 300, null, []).find((item) => item.key === "aceite")?.brandNote).toBeNull()
+  })
+
+  it("una nota no cambia si el punto aplica: la regla W sigue avisando y la X sigue ocultando aunque tenga nota", () => {
+    const scania = checklistFor(featured(), 300, "scania", [])
+    expect(scania.find((item) => item.key === "aceite")).toMatchObject({ manufacturerWarning: true, brandNote: null })
+    expect(checklistFor(featured(), 300, "volvo", []).find((item) => item.key === "general")).toBeUndefined()
+  })
+
+  it("un punto con condición que no aplica en el intervalo no aparece aunque el equipo la tenga", () => {
+    expect(checklistFor(featured(), 600, null, ["pluma"]).map((item) => item.key)).toEqual(["amp", "aceite", "general"])
+    expect(checklistFor(featured(), 900, null, ["pluma", "gas"])).toEqual([])
+  })
+
+  it("un snapshot anterior a 2026-12 (sin detalle, condición ni nota) se lee igual que antes, con las características vacías", () => {
+    const legacy = snapshot()
+    const items = checklistFor(legacy, 20_000, "scania", [])
+    expect(items.map((item) => item.key)).toEqual(["b", "c"])
+    expect(items.every((item) => item.detail === null && item.brandNote === null)).toBe(true)
+    // Las características no cambian nada en un snapshot sin condiciones.
+    expect(checklistFor(legacy, 20_000, "scania", ["ampliroll", "gas"]).map((item) => item.key)).toEqual(["b", "c"])
   })
 })

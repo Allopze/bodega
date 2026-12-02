@@ -4,6 +4,7 @@ import {
   fuelEquipmentTypes, fuelVehicles, mantBrands, mantDrivers, mantEquipmentProfiles, mantOils, mantRecordMilestones, mantRecordPhotos,
   mantRecords, mantSchedules, mantWorkshops, mantWorkTypes, worksites,
 } from "@/db/schema"
+import type { MantEquipmentFeature } from "@/lib/mantencion/features"
 import type { PreventiveRef } from "@/lib/mantencion/status"
 import type { MantReading, MantUnit } from "@/lib/mantencion/types"
 import { effectiveUnitSql, unitFromMeter } from "./fleet"
@@ -33,6 +34,8 @@ export interface VehicleContext {
   scheduleId: string | null
   /** Versión VIGENTE de la pauta asignada hoy (para la advertencia `schedule_outdated`). */
   scheduleVersion: number | null
+  /** Características del equipo hoy (2026-12): el checklist usa ESTAS sólo si el registro no trae las suyas (app anterior). */
+  features: MantEquipmentFeature[]
   initial: MantReading | null
   /** La preventiva declarada anterior a la plataforma, con su hito (UI-PAN-6); parte de la cadena de hitos. */
   declared: { present: boolean; date: string | null; reading: number | null; milestone: number | null }
@@ -76,6 +79,7 @@ export async function lockAndLoadVehicle(tx: Tx, vehicleId: string): Promise<Veh
       priorReading: mantEquipmentProfiles.priorPreventiveReading,
       priorInterval: mantEquipmentProfiles.priorPreventiveInterval,
       priorMilestone: mantEquipmentProfiles.priorPreventiveMilestone,
+      features: mantEquipmentProfiles.features,
     })
     .from(mantEquipmentProfiles)
     .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId))
@@ -106,6 +110,7 @@ export async function lockAndLoadVehicle(tx: Tx, vehicleId: string): Promise<Veh
     isActive: row.isActive,
     scheduleId: liveSchedule ? row.scheduleId : null,
     scheduleVersion: liveSchedule ? row.scheduleVersion : null,
+    features: row.features as MantEquipmentFeature[],
     initial: row.initialReading != null && row.initialReadingDate
       ? { value: row.initialReading, date: row.initialReadingDate, source: "Lectura inicial" }
       : null,

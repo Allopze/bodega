@@ -27,6 +27,8 @@ function leaveLectura(draft: FlowDraft, ctx: FlowCtx): Partial<FlowDraft> | null
   const groups = groupChecklist(analysis.items)
   return {
     checklist: analysis.items,
+    // Las características se congelan con el checklist que arman (2026-12): lo que se firma es lo que se vio aquí.
+    features: ctx.row?.eq.features ?? [],
     intervalValue: analysis.intervalValue,
     suggestedIntervalValue: analysis.suggestion?.intervalValue ?? null,
     // El hito se congela con el resto: lo que se firma es lo que se vio aquí, aunque el catálogo cambie después.
@@ -59,7 +61,7 @@ export function reconcileDraft(draft: FlowDraft, row: FleetRow | null): { patch:
   return {
     patch: {
       step: lectura, ret: null, skipNext: false, intervalIndex: null, intervalOpen: false, intervalReason: "",
-      milestone: null, dueMilestone: null, intervalValue: null, suggestedIntervalValue: null, checklist: [],
+      milestone: null, dueMilestone: null, intervalValue: null, suggestedIntervalValue: null, checklist: [], features: null,
     },
     notice: `Revisa la pauta: tocaba la de ${formatReading(analysis.intervalValue ?? draft.intervalValue, unit)}.`,
   }

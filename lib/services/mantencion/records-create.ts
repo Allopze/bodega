@@ -314,6 +314,7 @@ async function insertRecord(
       itemKey: item.itemKey,
       groupName: item.groupName,
       itemName: item.itemName,
+      itemDetail: item.itemDetail,
       sortOrder: item.sortOrder,
       value: item.value,
       reason: item.reason,

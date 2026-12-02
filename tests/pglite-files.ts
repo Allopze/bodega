@@ -502,6 +502,7 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-catalog-admin-pglite.test.ts",
   // Mantención de equipos: edición de pautas con versión y snapshot, copia, asignación y baja (L4).
   "lib/__tests__/mantencion-schedules-pglite.test.ts",
+  "lib/__tests__/mantencion-caracteristicas-pglite.test.ts",
   // Mantención de equipos: lista de registros por alcance, filtros, indicadores, panel, Excel y PDF archivado (L3).
   "lib/__tests__/mantencion-records-pglite.test.ts",
   // Pautas preventivas de los formularios externos (2026-11-26): seed, idempotencia y ciclo de hitos.

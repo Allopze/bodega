@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { MANT_EQUIPMENT_FEATURES } from "../features"
 import { id, isoDate, isoDateTime, uuid } from "./primitives"
 
 // ── Registros: POST /api/mantencion/sync/registros ───────────────────────────
@@ -40,6 +41,11 @@ export const preventiveRecordSchema = z.object({
   milestone: z.number().int().positive().optional(),
   /** Lo que el teléfono creía pendiente; el servidor lo recalcula y sólo deja rastro si difiere. */
   dueMilestone: z.number().int().positive().optional(),
+  /**
+   * Características con que se armó el checklist en el teléfono (2026-12): congeladas como la versión de la pauta. El servidor
+   * arma el checklist con ESTAS, no con las actuales del equipo; sin el campo (app anterior) usa las del perfil. Lista cerrada.
+   */
+  features: z.array(z.enum(MANT_EQUIPMENT_FEATURES)).max(MANT_EQUIPMENT_FEATURES.length).optional(),
   items: z.array(z.object({
     itemKey: z.string().min(1).max(64),
     value: z.enum(["R", "NR", "NA"]),

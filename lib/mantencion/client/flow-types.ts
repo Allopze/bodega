@@ -1,3 +1,4 @@
+import type { MantEquipmentFeature } from "../features"
 import type { MantChecklistItem, MantExecutorKind, MantItemValue, MantScheduleSnapshot } from "../types"
 import { todayInChile } from "@/lib/utils"
 
@@ -93,6 +94,11 @@ export interface FlowDraft {
 
   // Paso 3 · Pauta (preventiva), congelada al salir de «Lectura»
   checklist: MantChecklistItem[]
+  /**
+   * Características con que se armó el checklist (2026-12), congeladas junto con él. El registro las manda para que el servidor
+   * arme el mismo checklist aunque jefatura las cambie después. `null` = borrador anterior o aún sin pauta congelada.
+   */
+  features: MantEquipmentFeature[] | null
   intervalValue: number | null
   suggestedIntervalValue: number | null
   /** Hito que cubre la preventiva y el que tocaba (UI-PAN-6), congelados al salir de «Lectura». */
@@ -167,6 +173,7 @@ export function newDraft(input: { userId: string; kind: "P" | "C"; vehicleId?: s
     ackJump: null,
     ackDuplicate: null,
     checklist: [],
+    features: null,
     intervalValue: null,
     suggestedIntervalValue: null,
     milestone: null,

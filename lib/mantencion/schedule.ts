@@ -1,3 +1,4 @@
+import type { MantEquipmentFeature } from "./features"
 import type { MantChecklistItem, MantScheduleSnapshot, MantSuggestion } from "./types"
 
 /**
@@ -67,21 +68,44 @@ export function baseInterval(intervals: readonly number[]): number {
  * por marca del equipo aplicada (X oculta, W avisa). Una marca sin reglas en la
  * pauta aplica todo. La marca llega como id del catálogo cerrado: nunca se
  * compara texto libre.
+ *
+ * Condición por característica (matrices de pautas, 2026-12): un ítem con `requires` no vacío aplica sólo si el equipo
+ * tiene ALGUNA de esas características. `features` es la lista con que se arma el checklist (la del equipo, o la congelada
+ * en el borrador o en el registro): por eso es obligatoria, para que ningún llamador la olvide y deje fuera puntos sin aviso.
+ * Un ítem lleva su detalle (`detail`) y la nota de la marca (`brandNote`); un snapshot anterior a 2026-12 no los trae y
+ * da `null`.
  */
-export function checklistFor(schedule: MantScheduleSnapshot, intervalValue: number, brandId: string | null): MantChecklistItem[] {
+export function checklistFor(
+  schedule: MantScheduleSnapshot,
+  intervalValue: number,
+  brandId: string | null,
+  features: readonly MantEquipmentFeature[],
+): MantChecklistItem[] {
   const column = schedule.intervals.indexOf(intervalValue)
   if (column < 0) return []
-  const rules = new Map<string, string>()
+  const rules = new Map<string, { value: string; note: string | null }>()
   if (brandId) {
-    for (const rule of schedule.brandRules) if (rule.brandId === brandId) rules.set(rule.itemKey, rule.value)
+    for (const rule of schedule.brandRules) {
+      if (rule.brandId === brandId) rules.set(rule.itemKey, { value: rule.value, note: rule.note || null })
+    }
   }
+  const owned = new Set<string>(features)
   const items: MantChecklistItem[] = []
   for (const group of schedule.groups) {
     for (const item of group.items) {
       if (!item.applies[column]) continue
-      const rule = rules.get(item.key) ?? "A"
-      if (rule === "X") continue
-      items.push({ key: item.key, name: item.name, group: group.name, manufacturerWarning: rule === "W" })
+      if (item.requires?.length && !item.requires.some((feature) => owned.has(feature))) continue
+      const rule = rules.get(item.key)
+      const value = rule?.value ?? "A"
+      if (value === "X") continue
+      items.push({
+        key: item.key,
+        name: item.name,
+        group: group.name,
+        manufacturerWarning: value === "W",
+        detail: item.detail || null,
+        brandNote: rule?.note ?? null,
+      })
     }
   }
   return items

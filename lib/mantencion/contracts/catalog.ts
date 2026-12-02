@@ -1,3 +1,4 @@
+import type { MantEquipmentFeature } from "../features"
 import type { MantEquipmentState, MantPreventiveSummary, MantRecordStatus, MantReview, MantScheduleSnapshot, MantUnit } from "../types"
 import type { CatalogCostCenter, CatalogPartsNote, CatalogSparePart } from "./catalog-parts"
 import type { CatalogWorkOrder } from "./catalog-work-orders"
@@ -17,6 +18,11 @@ export interface CatalogEquipment {
   worksiteId: string
   worksiteName: string
   scheduleId: string | null
+  /**
+   * Características del equipo (2026-12): deciden qué puntos de la pauta le tocan. Opcional: un catálogo anterior al formato 11
+   * no lo trae y la app lo toma como `[]`.
+   */
+  features?: MantEquipmentFeature[]
   /** Lecturas vigentes recientes (hasta 12) + la inicial, para validar sin señal (regla 2). */
   readings: Array<{ value: number; date: string; source: string }>
   initialReading: { value: number; date: string } | null

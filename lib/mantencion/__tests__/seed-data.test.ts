@@ -150,7 +150,7 @@ function camionesSnapshot(): MantScheduleSnapshot {
 
 describe("reglas por marca del archivo aplicadas con la regla 5", () => {
   const snapshot = camionesSnapshot()
-  const keysFor = (interval: number, brand: string | null) => checklistFor(snapshot, interval, brand).map((i) => i.key)
+  const keysFor = (interval: number, brand: string | null) => checklistFor(snapshot, interval, brand, []).map((i) => i.key)
 
   it("nueve actividades de planilla por siete marcas; «Diagnóstico electrónico motor» queda sin ítem (§19-2)", () => {
     const filas = data.pautas.find((p) => p.id === "p-camiones")!.reglasPorMarca!.filas
@@ -165,21 +165,21 @@ describe("reglas por marca del archivo aplicadas con la regla 5", () => {
   })
 
   it("W avisa: MAN muestra km22 con «Confirmar con pauta del fabricante» y Scania sin aviso", () => {
-    const warn = (brand: string) => checklistFor(snapshot, 40_000, brand).find((i) => i.key === "km22")?.manufacturerWarning
+    const warn = (brand: string) => checklistFor(snapshot, 40_000, brand, []).find((i) => i.key === "km22")?.manufacturerWarning
     expect(warn("MAN")).toBe(true)
     expect(warn("Scania")).toBe(false)
   })
 
   it("el ítem que aplica sólo desde los 80.000 km (km46) no aparece antes, y después sale con aviso para Scania", () => {
     expect(keysFor(40_000, "Scania")).not.toContain("km46")
-    expect(checklistFor(snapshot, 80_000, "Scania").find((i) => i.key === "km46")?.manufacturerWarning).toBe(true)
-    expect(checklistFor(snapshot, 80_000, "Ford Cargo").find((i) => i.key === "km46")?.manufacturerWarning).toBe(false)
+    expect(checklistFor(snapshot, 80_000, "Scania", []).find((i) => i.key === "km46")?.manufacturerWarning).toBe(true)
+    expect(checklistFor(snapshot, 80_000, "Ford Cargo", []).find((i) => i.key === "km46")?.manufacturerWarning).toBe(false)
   })
 
   it("una marca fuera de la tabla (Volvo) recibe todos los ítems de la columna, sin ocultar ni avisar", () => {
     const pauta = data.pautas.find((p) => p.id === "p-camiones")!
     const esperados = pauta.grupos.flatMap((g) => g.items).filter((i) => i.aplicaPorIntervalo[2] === 1).map((i) => i.clave)
-    const items = checklistFor(snapshot, 40_000, "Volvo")
+    const items = checklistFor(snapshot, 40_000, "Volvo", [])
     expect(items.map((i) => i.key)).toEqual(esperados)
     expect(items.every((i) => !i.manufacturerWarning)).toBe(true)
   })

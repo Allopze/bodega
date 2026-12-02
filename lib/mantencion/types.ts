@@ -39,10 +39,30 @@ export interface MantScheduleSnapshot {
   cyclic?: boolean
   groups: Array<{
     name: string
-    items: Array<{ key: string; name: string; applies: boolean[] }>
+    items: Array<{
+      key: string
+      name: string
+      applies: boolean[]
+      /**
+       * Detalle del punto para este tipo de equipo (matrices de pautas, 2026-12). Ausente = sin detalle: los snapshots anteriores
+       * a 2026-12 no lo traen y se leen igual.
+       */
+      detail?: string
+      /**
+       * Características que el equipo debe tener para que el punto aplique (cualquiera de ellas); ausente o vacío = aplica siempre.
+       * Texto libre en el tipo porque el snapshot es JSON de la base: quien lo lee valida contra `MANT_EQUIPMENT_FEATURES`.
+       */
+      requires?: string[]
+    }>
   }>
   /** Sólo las reglas con ítem asociado; las filas de planilla sin ítem no afectan la app. */
-  brandRules: Array<{ itemKey: string; brandId: string; value: MantBrandRuleValue }>
+  brandRules: Array<{
+    itemKey: string
+    brandId: string
+    value: MantBrandRuleValue
+    /** Especificación de esta marca para el punto (norma de aceite, scanner…). Ausente = sin nota. */
+    note?: string
+  }>
 }
 
 /** Una lectura vigente del equipo: de un registro o la lectura inicial de su ficha. */
@@ -61,6 +81,10 @@ export interface MantChecklistItem {
   group: string
   /** W: «Confirmar con pauta del fabricante». */
   manufacturerWarning: boolean
+  /** Detalle del punto para este tipo de equipo (`null` = sin detalle). */
+  detail: string | null
+  /** Especificación de la marca del equipo para este punto (`null` = sin nota). */
+  brandNote: string | null
 }
 
 export interface MantSuggestion {

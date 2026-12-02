@@ -7,6 +7,7 @@ import {
 import { isUniqueViolation } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
+import type { MantEquipmentFeature } from "@/lib/mantencion/features"
 import { cleanName, nameKey } from "@/lib/mantencion/normalize"
 import { inheritedIntervalFor } from "@/lib/mantencion/schedule"
 import type { MantBrandRuleValue, MantUnit } from "@/lib/mantencion/types"
@@ -100,6 +101,10 @@ export interface EditorItem {
   note: string | null
   /** Si aplica en cada intervalo, por id de intervalo. */
   applies: Record<string, boolean>
+  /** Detalle del punto (matrices de pautas, 2026-12); `null` = sin detalle. Opcional: lo llena `loadScheduleEditor`. */
+  detail?: string | null
+  /** Características que el punto exige (cualquiera de ellas); vacío = aplica siempre. Opcional, como `detail`. */
+  requires?: MantEquipmentFeature[]
 }
 export interface EditorGroup { id: string; name: string; items: EditorItem[] }
 export interface EditorBrandRuleRow {
@@ -108,6 +113,8 @@ export interface EditorBrandRuleRow {
   /** La fila corresponde a un ítem vivo de la pauta (las demás no afectan la app). */
   inSchedule: boolean
   values: Record<string, MantBrandRuleValue>
+  /** Nota por marca (id de marca → texto), para la columna de notas del editor (2026-12). Ausente = sin notas. */
+  notes?: Record<string, string>
 }
 
 export interface ScheduleEditorModel {
@@ -153,6 +160,7 @@ export async function loadScheduleEditor(scheduleId: string, scope: MantWorksite
     db.select({
       activity: mantScheduleBrandRules.sheetActivity, itemId: mantScheduleBrandRules.itemId,
       brandId: mantScheduleBrandRules.brandId, brandName: mantBrands.name, value: mantScheduleBrandRules.value,
+      note: mantScheduleBrandRules.note,
     })
       .from(mantScheduleBrandRules)
       .innerJoin(mantBrands, eq(mantBrands.id, mantScheduleBrandRules.brandId))
@@ -181,6 +189,7 @@ export async function loadScheduleEditor(scheduleId: string, scope: MantWorksite
     const row = rows.get(rule.activity) ?? { activity: rule.activity, inSchedule: false, values: {} }
     row.inSchedule = row.inSchedule || (rule.itemId !== null && liveItemIds.has(rule.itemId))
     row.values[rule.brandId] = rule.value as MantBrandRuleValue
+    if (rule.note) row.notes = { ...row.notes, [rule.brandId]: rule.note }
     rows.set(rule.activity, row)
   }
   const equipmentRows = equipment
@@ -206,6 +215,8 @@ export async function loadScheduleEditor(scheduleId: string, scope: MantWorksite
           name: item.name,
           note: item.note,
           applies: Object.fromEntries(intervals.map((interval) => [interval.id, cellMap.get(`${item.id}:${interval.id}`) ?? false])),
+          detail: item.detail,
+          requires: item.requires as MantEquipmentFeature[],
         })),
       }))
       // Un sistema sin ítems vivos no se muestra: reaparece si se deshace el último «Quitar».
@@ -332,7 +343,7 @@ async function copyScheduleBody(tx: Tx, sourceId: string, targetId: string, valu
   const newItems = items.map((item) => {
     const id = nanoid()
     itemIds.set(item.id, id)
-    return { id, scheduleId: targetId, groupId: groupIds.get(item.groupId)!, itemKey: item.itemKey, name: item.name, note: item.note, sortOrder: item.sortOrder }
+    return { id, scheduleId: targetId, groupId: groupIds.get(item.groupId)!, itemKey: item.itemKey, name: item.name, note: item.note, detail: item.detail, requires: item.requires, sortOrder: item.sortOrder }
   })
   if (newItems.length) await tx.insert(mantScheduleItems).values(newItems)
   const newCells = items.flatMap((item) => newIntervals.map((interval) => {
@@ -348,7 +359,7 @@ async function copyScheduleBody(tx: Tx, sourceId: string, targetId: string, valu
   if (rules.length) {
     await tx.insert(mantScheduleBrandRules).values(rules.map((rule) => ({
       id: nanoid(), scheduleId: targetId, itemId: rule.itemId ? (itemIds.get(rule.itemId) ?? null) : null,
-      sheetActivity: rule.sheetActivity, brandId: rule.brandId, value: rule.value,
+      sheetActivity: rule.sheetActivity, brandId: rule.brandId, value: rule.value, note: rule.note,
     })))
   }
 }

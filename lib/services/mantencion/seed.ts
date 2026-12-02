@@ -3,6 +3,7 @@ import type { DB, Tx } from "@/db"
 import { fuelEquipmentTypes, worksites } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
+import { MANT_EQUIPMENT_FEATURES } from "@/lib/mantencion/features"
 import { cleanName, nameKey } from "@/lib/mantencion/normalize"
 import type { MantUnit } from "@/lib/mantencion/types"
 import {
@@ -30,6 +31,9 @@ const seedItem = z.object({
   clave: nonEmpty,
   nombre: nonEmpty,
   aplicaPorIntervalo: z.array(z.number().int().min(0).max(1)),
+  // Matrices de pautas (2026-12), opcionales: un archivo anterior no los trae y el punto aplica siempre, sin detalle.
+  detalle: nonEmpty.max(300).nullish(),
+  requiere: z.array(z.enum(MANT_EQUIPMENT_FEATURES)).nullish(),
 })
 
 const seedSchedule = z.object({
@@ -42,6 +46,8 @@ const seedSchedule = z.object({
   reglasPorMarca: z.object({
     marcas: z.array(nonEmpty),
     filas: z.array(z.object({ actividadPlanilla: nonEmpty, claveItem: z.string().nullable(), valores: z.string() })),
+    /** Nota de una marca para una actividad (matrices de pautas, 2026-12): la regla de esa marca debe existir en `filas`. */
+    notas: z.array(z.object({ actividadPlanilla: nonEmpty, marca: nonEmpty, nota: nonEmpty.max(300) })).nullish(),
   }).nullish(), // la pauta de maquinaria no tiene reglas por marca (`null` en el archivo)
 })
 
@@ -175,6 +181,12 @@ function validateSeedData(data: MantSeedData): string[] {
         problems.push(`Pauta ${schedule.id}: valores inválidos en «${row.actividadPlanilla}».`)
       }
       if (row.claveItem && !keys.has(row.claveItem)) problems.push(`Pauta ${schedule.id}: «${row.actividadPlanilla}» apunta a un ítem que no existe (${row.claveItem}).`)
+    }
+    const ruleKeys = new Set((schedule.reglasPorMarca?.filas ?? []).flatMap((row) => schedule.reglasPorMarca!.marcas.map((marca) => `${row.actividadPlanilla}\u0000${nameKey(marca)}`)))
+    for (const note of schedule.reglasPorMarca?.notas ?? []) {
+      if (!ruleKeys.has(`${note.actividadPlanilla}\u0000${nameKey(note.marca)}`)) {
+        problems.push(`Pauta ${schedule.id}: la nota de «${note.actividadPlanilla}» en «${note.marca}» no tiene regla por marca.`)
+      }
     }
   }
   const codes = new Set<string>()

@@ -43,7 +43,9 @@ import type { MantViewer } from "./access"
 //    `user.canAdjustMilestone`; sobre todo, `nextReading` / `nextIntervalValue` / `state` cambian de valor (la próxima sale
 //    del hito siguiente al cubierto, no de la lectura redondeada) SIN que ninguna fila de `mant_records` se toque: sin este
 //    bump la huella no cambiaría y los teléfonos seguirían con el estado viejo.
-export const CATALOG_FORMAT = 10
+// 11 (2026-12): `equipment[].features` (características del equipo, matrices de pautas): decide qué puntos de la pauta le tocan.
+//    Un cambio de características sube `mant_equipment_profiles.updated_at`, que ya es una fuente de la huella.
+export const CATALOG_FORMAT = 11
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
 type Source = readonly [AnyPgTable, readonly AnyPgColumn[], SQL?]

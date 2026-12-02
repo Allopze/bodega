@@ -102,7 +102,7 @@ export function analyzeLecture(draft: FlowDraft, row: FleetRow | null): LectureA
   })
   return {
     value, schedule, check, jump, suggestion, intervalValue, manual, milestone,
-    items: checklistFor(schedule, intervalValue, row.eq.brandId),
+    items: checklistFor(schedule, intervalValue, row.eq.brandId, row.eq.features ?? []),
     duplicate,
   }
 }

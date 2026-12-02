@@ -174,7 +174,10 @@ async function validatePreventive(
   const planned = planMilestone(input, vehicle, history, snapshot, author)
   if (!planned.ok) return planned
 
-  const checklist = checklistFor(snapshot, input.intervalValue, vehicle.brandId)
+  // Las características con que se armó el checklist en el teléfono (congeladas, como la versión de la pauta); una app
+  // anterior no las manda y el checklist sale de las del perfil. Nunca se valida contra la pauta vigente, sólo contra la versión firmada.
+  const features = input.features ?? vehicle.features
+  const checklist = checklistFor(snapshot, input.intervalValue, vehicle.brandId, features)
   if (checklist.length === 0) {
     return reject(`La pauta no tiene ítems para el intervalo de ${formatReading(input.intervalValue, snapshot.unit)}.`, "intervalValue")
   }
@@ -189,6 +192,7 @@ async function validatePreventive(
       itemKey: item.key,
       groupName: item.group,
       itemName: item.name,
+      itemDetail: item.detail,
       sortOrder: index,
       value: result.value,
       reason: result.value === "NR" ? result.reason?.trim() ?? null : null,
