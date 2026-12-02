@@ -327,6 +327,8 @@ export function OtActions(props: OtActionsProps) {
             executionWorksiteId: props.request.executionWorksiteId,
             laborHours: props.request.laborHours,
             hasExit: props.request.hasExit,
+            diagnosis: props.request.diagnosis,
+            workPerformed: props.request.workPerformed,
           }}
           executionWorksites={(props.executionWorksites ?? []).filter((worksite) => worksite.id !== props.request.worksiteId)}
           actionTypeRequired={props.actionTypeRequired}
@@ -351,6 +353,7 @@ export function OtActions(props: OtActionsProps) {
           entryAt={props.entry?.entryAt ?? null}
           savedWorkPerformed={props.request.workPerformed}
           savedLaborHours={props.request.laborHours}
+          savedDiagnosis={props.request.diagnosis}
           pendingItems={pendingItems}
           needsLinkedRecord={props.needsLinkedRecord}
         />

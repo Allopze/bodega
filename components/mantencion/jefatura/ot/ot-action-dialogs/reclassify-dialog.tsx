@@ -18,7 +18,10 @@ import { parseLaborHours, laborHoursInRange, laborHoursMessage } from "./ot-labo
 
 // ── Corregir la clasificación ────────────────────────────────────────────────
 
-/** Lo guardado que el diálogo precarga: tipo de acción, especialidades, faena de ejecución y horas hombre. */
+/**
+ * Lo guardado que el diálogo precarga: tipo de acción, especialidades, faena de ejecución y horas hombre; y, desde
+ * Trinorma 2026-12, el diagnóstico y el trabajo realizado, que el cierre de una correctiva exige.
+ */
 export interface OtClassificationSnapshot {
   actionType: ActionType | null
   specialties: Specialty[]
@@ -26,6 +29,8 @@ export interface OtClassificationSnapshot {
   laborHours: number | null
   /** La OT ya pasó por la salida de taller: sólo entonces hay horas hombre que corregir. */
   hasExit: boolean
+  diagnosis?: string | null
+  workPerformed?: string | null
 }
 
 /**
@@ -46,6 +51,8 @@ export function ReclassifyDialog({
   const [specialties, setSpecialties] = React.useState<Specialty[]>(classification.specialties)
   const [executionWorksiteId, setExecutionWorksiteId] = React.useState(classification.executionWorksiteId ?? "")
   const [laborHours, setLaborHours] = React.useState(classification.laborHours != null ? String(classification.laborHours) : "")
+  const [diagnosis, setDiagnosis] = React.useState(classification.diagnosis ?? "")
+  const [workPerformed, setWorkPerformed] = React.useState(classification.workPerformed ?? "")
   const [reason, setReason] = React.useState("")
   const [hoursError, setHoursError] = React.useState<string | undefined>()
   const [expectedVersion] = React.useState(base.expectedVersion)
@@ -58,6 +65,8 @@ export function ReclassifyDialog({
     || JSON.stringify(specialties) !== JSON.stringify(classification.specialties)
     || (executionWorksiteId || null) !== classification.executionWorksiteId
     || (classification.hasExit && hours !== classification.laborHours)
+    || (diagnosis.trim() || null) !== (classification.diagnosis ?? null)
+    || (workPerformed.trim() || null) !== (classification.workPerformed ?? null)
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -74,6 +83,8 @@ export function ReclassifyDialog({
       executionWorksiteId: executionWorksiteId || null,
       // «invalid» no llega aquí: lo corta la comprobación de arriba.
       ...(classification.hasExit ? { laborHours: hours === "invalid" ? null : hours } : {}),
+      diagnosis: diagnosis.trim() || null,
+      workPerformed: workPerformed.trim() || null,
       reason: reason.trim(),
     }), "Tipo de acción corregido")
   }
@@ -129,6 +140,12 @@ export function ReclassifyDialog({
                 <Input id="ot-reclass-hours" type="text" inputMode="decimal" value={laborHours} onChange={(event) => setLaborHours(event.target.value)} />
               </Field>
             )}
+            <Field label="Diagnóstico de la falla (opcional)" htmlFor="ot-reclass-diagnosis" helper="Una correctiva no cierra sin él.">
+              <Textarea id="ot-reclass-diagnosis" value={diagnosis} rows={2} maxLength={4000} onChange={(event) => setDiagnosis(event.target.value)} />
+            </Field>
+            <Field label="Trabajo realizado (opcional)" htmlFor="ot-reclass-work" helper="Qué se hizo, en palabras de quien lo hizo.">
+              <Textarea id="ot-reclass-work" value={workPerformed} rows={2} maxLength={4000} onChange={(event) => setWorkPerformed(event.target.value)} />
+            </Field>
             <Field label="Motivo de la corrección" htmlFor="ot-reclass-reason" required helper={`Al menos ${REASON_MIN_LENGTH} caracteres.`}>
               <Textarea id="ot-reclass-reason" value={reason} rows={3} maxLength={1000} onChange={(event) => setReason(event.target.value)} placeholder="Ej. Se registró como correctiva, pero fue una mantención programada." />
             </Field>

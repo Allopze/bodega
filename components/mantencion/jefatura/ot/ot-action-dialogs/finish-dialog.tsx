@@ -29,7 +29,7 @@ export function exitBlockers(pendingItems: number, needsLinkedRecord: boolean): 
 }
 
 export function FinishDialog({
-  open, onOpenChange, base, folio, entryAt, savedWorkPerformed = null, savedLaborHours = null, pendingItems = 0, needsLinkedRecord = false,
+  open, onOpenChange, base, folio, entryAt, savedWorkPerformed = null, savedLaborHours = null, savedDiagnosis = null, pendingItems = 0, needsLinkedRecord = false,
 }: DialogProps & {
   entryAt: string | null
   /**
@@ -38,6 +38,8 @@ export function FinishDialog({
    */
   savedWorkPerformed?: string | null
   savedLaborHours?: number | null
+  /** Diagnóstico ya escrito (Trinorma 2026-12): opcional aquí; una correctiva lo necesita para cerrar. */
+  savedDiagnosis?: string | null
   /** Ítems todavía sin marcar: la salida los exige (UI-OT-24). */
   pendingItems?: number
   /** En taller y sin el registro que la salida exige (UI-OT-24). */
@@ -47,12 +49,14 @@ export function FinishDialog({
   const [exitAt, setExitAt] = React.useState(chileNowLocal)
   const [note, setNote] = React.useState("")
   const [workPerformed, setWorkPerformed] = React.useState(savedWorkPerformed ?? "")
+  const [diagnosis, setDiagnosis] = React.useState(savedDiagnosis ?? "")
   const [laborHours, setLaborHours] = React.useState(savedLaborHours != null ? String(savedLaborHours) : "")
   const [hoursError, setHoursError] = React.useState<string | undefined>()
   const op = useOtAction(() => onOpenChange(false))
   const blockers = exitBlockers(pendingItems, needsLinkedRecord)
   // UI-OT-6: con texto escrito, Esc o un clic fuera preguntan antes de descartarlo.
-  const dirty = note.trim() !== "" || workPerformed !== (savedWorkPerformed ?? "") || laborHours !== (savedLaborHours != null ? String(savedLaborHours) : "")
+  const dirty = note.trim() !== "" || workPerformed !== (savedWorkPerformed ?? "") || diagnosis !== (savedDiagnosis ?? "")
+    || laborHours !== (savedLaborHours != null ? String(savedLaborHours) : "")
   const guard = useDiscardGuard(dirty, () => onOpenChange(false), op.pending)
 
   function submit(event: React.FormEvent) {
@@ -67,6 +71,7 @@ export function FinishDialog({
     setHoursError(undefined)
     op.run(() => finishWorkOrderAction({
       ...frozen, exitAt: chileLocalDateTimeToUtc(exitAt), note: note.trim() || null, workPerformed: workPerformed.trim() || null, laborHours: hours,
+      diagnosis: diagnosis.trim() || null,
     }), "Salida de taller registrada")
   }
   return (
@@ -92,6 +97,9 @@ export function FinishDialog({
               </Field>
               <Field label="Trabajo realizado (opcional)" htmlFor="ot-exit-work" helper={savedWorkPerformed || savedLaborHours != null ? "Ya había datos de una salida anterior: revísalos y corrige lo que cambió." : "Qué se hizo, en palabras de quien lo hizo."}>
                 <Textarea id="ot-exit-work" value={workPerformed} rows={3} maxLength={4000} onChange={(event) => setWorkPerformed(event.target.value)} />
+              </Field>
+              <Field label="Diagnóstico (opcional)" htmlFor="ot-exit-diagnosis" helper="Qué falla tenía el equipo. Una correctiva no cierra sin él.">
+                <Textarea id="ot-exit-diagnosis" value={diagnosis} rows={2} maxLength={4000} onChange={(event) => setDiagnosis(event.target.value)} />
               </Field>
               <Field label="Horas hombre (opcional)" htmlFor="ot-exit-hours" error={hoursError} helper="Total de horas de trabajo de las personas que intervinieron.">
                 {/* Texto y no número: el navegador le quitaría el punto de miles a «1.250» antes de que lo lea el parser (OT-8). */}

@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
+import { otDetail } from "./__tests__/ot-fixtures"
+import { OtHeaderSection, OtWorkPerformedSection } from "./ot-sections"
+
+/**
+ * Trinorma (2026-12): la ficha dice la pauta y el servicio de la preventiva, la desviación con su motivo, lo que falta
+ * para cerrar y el diagnóstico junto al trabajo realizado. Lo que no aplica no aparece.
+ */
+afterEach(() => cleanup())
+
+describe("ficha de la OT: pauta, desviación y cierre", () => {
+  it("muestra la pauta y el servicio hechos; si difieren de los sugeridos, dice cuáles eran y el motivo", () => {
+    render(<OtHeaderSection detail={otDetail({
+      actionType: "preventiva", effectiveActionType: "preventiva", status: "trabajo_terminado", unit: "km",
+      schedule: {
+        scheduleId: "sch-km", scheduleName: "Camiones y tractos", interval: 10_000, suggestedScheduleId: "sch-km",
+        suggestedScheduleName: "Camiones y tractos", suggestedInterval: 20_000, deviationReason: "Pedido de jefatura",
+      },
+    })} />)
+    const item = screen.getByText("Pauta y servicio").nextElementSibling?.textContent ?? ""
+    expect(item).toContain("Camiones y tractos")
+    expect(item).toContain("10.000 km")
+    expect(item).toContain("Distinta de la sugerida")
+    expect(item).toContain("20.000 km")
+    expect(item).toContain("Pedido de jefatura")
+  })
+
+  it("una pauta sin desviación no lleva motivo", () => {
+    render(<OtHeaderSection detail={otDetail({
+      actionType: "preventiva", effectiveActionType: "preventiva", status: "trabajo_terminado", unit: "km",
+      schedule: {
+        scheduleId: "sch-km", scheduleName: "Camiones y tractos", interval: 10_000, suggestedScheduleId: "sch-km",
+        suggestedScheduleName: "Camiones y tractos", suggestedInterval: 10_000, deviationReason: null,
+      },
+    })} />)
+    const item = screen.getByText("Pauta y servicio").nextElementSibling?.textContent ?? ""
+    expect(item).toBe("Camiones y tractos · 10.000 km")
+  })
+
+  it("lo que falta para cerrar se lista en la ficha, en las mismas frases que rechaza el cierre", () => {
+    render(<OtHeaderSection detail={otDetail({
+      actionType: "correctiva", effectiveActionType: "correctiva", status: "recepcionada",
+      closureBlockers: ["Falta el diagnóstico de la falla.", "Falta el trabajo realizado."],
+    })} />)
+    expect(screen.getByText("Para cerrar").nextElementSibling?.textContent).toBe("Falta el diagnóstico de la falla. Falta el trabajo realizado.")
+  })
+
+  it("sin nada que falte, la ficha no muestra la fila «Para cerrar»", () => {
+    render(<OtHeaderSection detail={otDetail({ actionType: "correctiva", effectiveActionType: "correctiva", status: "cerrada", closureBlockers: [] })} />)
+    expect(screen.queryByText("Para cerrar")).toBeNull()
+  })
+
+  it("el diagnóstico va junto al trabajo realizado", () => {
+    render(<OtWorkPerformedSection detail={otDetail({ diagnosis: "Manguera de aire rota", workPerformed: "Cambio de manguera" })} />)
+    expect(screen.getByText("Manguera de aire rota")).toBeTruthy()
+    expect(screen.getByText("Cambio de manguera")).toBeTruthy()
+  })
+
+  it("sin diagnóstico ni trabajo realizado, la sección no aparece", () => {
+    render(<OtWorkPerformedSection detail={otDetail({ diagnosis: null, workPerformed: null })} />)
+    expect(screen.queryByRole("heading", { name: "Trabajo realizado" })).toBeNull()
+  })
+})

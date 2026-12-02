@@ -128,6 +128,10 @@ export async function exportWorkOrders(input: {
     daysStoppedOf(spellEvents.get(ot.id) ?? [], ot),
     executionWorksiteName ?? "",
     ot.workPerformed ?? "",
+    // Trinorma (2026-12): al final, como las anteriores. El servicio va en la unidad de la columna «Unidad».
+    ot.diagnosis ?? "",
+    ot.scheduleInterval ?? "",
+    ot.deviationReason ?? "",
   ])
   const otHeaders = [
     "Folio", "Estado", "Faena", "Equipo", "Patente", "Tipo de equipo", "Reparación", "Mantención", "Fecha de la orden", "Solicitante", "Creada por",
@@ -135,6 +139,7 @@ export async function exportWorkOrders(input: {
     "Ingreso a taller", "Lectura de ingreso", "Unidad", "Entrega estimada", "Salida de taller", "Recepción del equipo", "Recibió", "Conformidad en faena",
     "Recibió en faena", "Cerrada", "Veces devuelta", "Motivo de anulación", "Creada",
     "Tipo de acción", "Especialidades", "Horas hombre", "Días en taller", "Faena de ejecución", "Trabajo realizado",
+    "Diagnóstico", "Servicio de la pauta", "Motivo de la desviación de la pauta",
   ]
 
   const sheets: ReportSheet[] = [

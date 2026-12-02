@@ -165,6 +165,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
               maintenanceItems: requestItems("mantencion"),
               laborHours: detail.laborHours,
               workPerformed: detail.workPerformed,
+              diagnosis: detail.diagnosis,
               hasExit: detail.exit !== null,
             }}
           />

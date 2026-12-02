@@ -11,6 +11,7 @@ import { OT_ITEM_MAX_PER_KIND, OT_PERMISSIONS, type OtItemKind, type OtStatus } 
 import type { CreateWorkOrderInput } from "@/lib/mantencion/work-order-schemas"
 import { todayInChile } from "@/lib/utils"
 import { nextFolio } from "../folio"
+import { CLOSURE_RULES_VERSION, CLOSURE_TEXT_MIN } from "./closure"
 import { inWorksiteScope } from "./access"
 import { equipmentLabel, failureOf, lockVehicle, OtRefusal, refuse, snapshotOf, type OtRow } from "./core"
 import { findAssignableMechanic, findWorksiteMechanics } from "./mechanics"
@@ -151,6 +152,8 @@ async function insertLocked(tx: Tx, order: NewOrder, actor: Pick<WorkOrderActor,
     actionType: order.actionType,
     specialties: order.specialties,
     executionWorksiteId: order.executionWorksiteId,
+    // Trinorma (2026-12): toda OT nueva nace con las reglas de cierre (ver closure.ts).
+    closureRulesVersion: CLOSURE_RULES_VERSION,
   }).returning()
   if (!row) throw new Error("No se pudo crear la orden de trabajo")
 
@@ -317,6 +320,10 @@ export async function createWorkOrder(actor: WorkOrderActor, input: CreateWorkOr
 
       checkRequestFields(input)
       const classification = await checkClassification(tx, input, { imputationWorksiteId: vehicle.worksiteId, required: mantencionActionTypeRequired === 1 })
+      // Trinorma (2026-12): una correctiva se pide con su falla; sin ella no hay qué diagnosticar después.
+      if (classification.actionType === "correctiva" && (input.repairDescription ?? "").trim().length < CLOSURE_TEXT_MIN) {
+        refuse("Describe la falla reportada: una correctiva necesita saber qué falla.", "invalid", "repairDescription")
+      }
       const items = normalizeItems(input.annexItems, input.maintenanceItems)
       if (manage && input.assignedToUserId && !(await findAssignableMechanic(tx, input.assignedToUserId))) {
         refuse("Ese mecánico no existe, está inactivo o no puede ejecutar órdenes de trabajo.", "invalid", "assignedToUserId")

@@ -407,7 +407,7 @@ describe("catálogo de la app con OT", () => {
     await transitions.markWorkOrderItems(await actorOf(IDS.mecBio), { workOrderId: id, marks: items.map((item) => ({ itemId: item.id, done: "si" as const, note: null })), added: [] })
     await record(IDS.mecBio, IDS.truckBio, { workOrderId: id })
     expect((await catalogOf(IDS.mecBio)).body?.workOrders?.[0]?.linkedRecords).toHaveLength(1)
-    await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null })
+    await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null, workPerformed: "Cambio de manguera", diagnosis: "Manguera de aire rota en el colector" })
     await transitions.receiveWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, receivedAt: new Date().toISOString(), receiverName: "Ana Faena" })
     await transitions.rejectWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, reason: "Todavía gotea el aceite" })
     const order = (await catalogOf(IDS.mecBio)).body?.workOrders?.[0]
@@ -422,7 +422,7 @@ describe("catálogo de la app con OT", () => {
     const items = await testDb.select().from(schema.mantWorkOrderItems).where(eq(schema.mantWorkOrderItems.workOrderId, id))
     await transitions.markWorkOrderItems(await actorOf(IDS.mecBio), { workOrderId: id, marks: items.map((item) => ({ itemId: item.id, done: "si" as const, note: null })), added: [] })
     await record(IDS.mecBio, IDS.truckBio, { workOrderId: id })
-    await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null })
+    await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null, workPerformed: "Cambio de manguera", diagnosis: "Manguera de aire rota en el colector" })
     await transitions.receiveWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, receivedAt: new Date().toISOString(), receiverName: "Ana Faena" })
     await transitions.conformWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena" })
     const reopened = await transitions.reopenWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, reason: "Falta revisar el filtro de aire" })

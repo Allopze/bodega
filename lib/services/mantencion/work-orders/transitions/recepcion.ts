@@ -2,6 +2,7 @@ import { type OtTransition } from "@/lib/mantencion/work-order-states"
 import { todayInChile } from "@/lib/utils"
 import { canActOnWorkOrder } from "../access"
 import { activateWorkOrderCapaEvidence } from "../capa-link"
+import { closureBlockersOf } from "../closure"
 import { accessFactsOf, applyChange, assertNotFuture, planFor, refuse, runLocked, type LockedResult } from "../core"
 import { releaseWorkOrderAllocationsTx } from "../../parts"
 import { rejectOpenLinesOfWorkOrderTx } from "../../parts-notes/line-rejection"
@@ -73,6 +74,9 @@ export async function conformWorkOrder(actor: WorkOrderActor, input: Base & { fa
     assertAct(canActOnWorkOrder(actor, accessFactsOf(ctx), "conform"))
     const receiverName = input.faenaReceiverName.trim()
     if (receiverName.length < 2) refuse("Indica el nombre de quien recibe en faena.", "invalid", "faenaReceiverName")
+    // Trinorma (2026-12): una preventiva o correctiva de OT nueva no cierra sin su checklist, fotos, diagnóstico o trabajo.
+    const missing = await closureBlockersOf(ctx.tx, ctx.ot)
+    if (missing.length) refuse(`Antes de cerrar la orden: ${missing.join(" ")}`, "invalid", "closure")
     const receivedAt = new Date(input.faenaReceivedAt)
     if (ctx.ot.receivedAt && receivedAt.getTime() < new Date(ctx.ot.receivedAt).getTime()) {
       refuse("La recepción en faena no puede ser anterior a la recepción del equipo.", "invalid", "faenaReceivedAt")

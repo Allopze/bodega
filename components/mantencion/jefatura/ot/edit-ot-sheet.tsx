@@ -39,6 +39,8 @@ export interface OtRequestSnapshot {
   maintenanceItems: string[]
   laborHours: number | null
   workPerformed: string | null
+  /** Trinorma (2026-12): el diagnóstico de la falla, que se corrige junto a la clasificación. */
+  diagnosis?: string | null
   /** La OT ya pasó por la salida de taller: sólo entonces tiene horas hombre que corregir. */
   hasExit: boolean
 }

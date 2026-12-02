@@ -69,6 +69,14 @@ export async function reclassifyWorkOrder(actor: WorkOrderActor, input: Reclassi
     if (laborHours !== ot.laborHours) {
       before.laborHours = ot.laborHours; after.laborHours = laborHours; patch.laborHours = laborHours
     }
+    // Trinorma (2026-12): el diagnóstico y el trabajo realizado los completa la jefatura cuando el teléfono no los manda.
+    // Sólo cambia lo que llega (`undefined` se conserva; vacío lo borra), igual que las horas.
+    for (const key of ["diagnosis", "workPerformed"] as const) {
+      const sent = input[key]
+      if (sent === undefined) continue
+      const next = sent?.trim() || null
+      if (next !== ot[key]) { before[key] = ot[key]; after[key] = next; patch[key] = next }
+    }
     if (Object.keys(after).length === 0) refuse("No cambiaste nada de la clasificación.", "invalid")
 
     const row = await applyChange(ctx, patch, [{

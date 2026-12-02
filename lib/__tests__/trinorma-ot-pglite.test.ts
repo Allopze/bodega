@@ -10,7 +10,8 @@ import { createWorkOrderSchema, editWorkOrderSchema, finishWorkOrderSchema, recl
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { configureZodLocale } from "@/lib/validation/zod-locale"
-import { IDS, insertOrphanPhoto, seedMantFixtures } from "./mantencion-sync-fixtures"
+import { nameKey } from "@/lib/mantencion/normalize"
+import { daysAgo, IDS, insertOrphanPhoto, seedMantFixtures } from "./mantencion-sync-fixtures"
 
 /**
  * Trinorma R4 / C5 en la OT: tipo de acción (obligatorio sólo con el interruptor
@@ -41,6 +42,8 @@ const { exportWorkOrders } = await import("@/lib/services/mantencion/work-orders
 const { createRecord } = await import("@/lib/services/mantencion/records-create")
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { updateOperationalSettings } = await import("@/lib/services/system-settings")
+const { loadFleet } = await import("@/lib/services/mantencion/fleet")
+const { publishScheduleVersion } = await import("@/lib/services/mantencion/schedule-versions")
 
 const today = todayInChile()
 
@@ -508,10 +511,12 @@ describe("ítems de un tipo de trabajo desmarcado (OT-5)", () => {
 })
 
 describe("filtro por día de cierre (cerradaDesde / cerradaHasta)", () => {
-  /** Lleva una OT hasta «cerrada» por el camino real y fija su `closed_at`. */
+  /** Lleva una OT hasta «cerrada» por el camino real y fija su `closed_at`. Una correctiva nueva exige diagnóstico y trabajo para cerrar (Trinorma 2026-12). */
   async function closedAt(isoInstant: string) {
     const id = await readyToFinish({ actionType: "correctiva" })
-    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null }))
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), {
+      workOrderId: id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null, workPerformed: "Cambio de manguera", diagnosis: "Manguera de aire rota",
+    }))
     ok(await transitions.receiveWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, receivedAt: new Date().toISOString(), receiverName: "Pedro Retira" }))
     ok(await transitions.conformWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena" }))
     await testDb.update(schema.mantWorkOrders).set({ closedAt: isoInstant }).where(eq(schema.mantWorkOrders.id, id))
@@ -559,5 +564,220 @@ describe("filtro por día de cierre (cerradaDesde / cerradaHasta)", () => {
     for (let r = 2; r <= sheet.rowCount; r++) { const value = sheet.getRow(r).getCell(folioCol).value; if (value) folios.push(String(value)) }
     const lateFolio = (await row(late)).folio
     expect(folios).toEqual([lateFolio])
+  })
+})
+
+// ── Reglas de cierre (Trinorma 2026-12, WP3) ──────────────────────────────────
+
+/** Pauta de los fixtures para el servicio de 10.000 km: revisión de aceite y de pastillas. */
+const SERVICE_10K_KM = ["k1", "k4"]
+
+/**
+ * Dos pautas km sembradas sólo para estas pruebas. `ajena` no está asociada a ningún equipo; `gemela` es la pauta de
+ * un segundo camión del mismo tipo (sí es del tipo del camión de Biodiversa, pero no es la suya).
+ */
+async function seedExtraSchedules(db: DB): Promise<void> {
+  const seedOne = async (id: string, name: string, itemKey: string) => {
+    await db.insert(schema.mantSchedules).values({ id, name, nameKey: nameKey(name), unit: "km" })
+    await db.insert(schema.mantScheduleIntervals).values({ id: `int-${id}`, scheduleId: id, value: 10_000 })
+    await db.insert(schema.mantScheduleGroups).values({ id: `g-${id}`, scheduleId: id, name: "General", sortOrder: 0 })
+    await db.insert(schema.mantScheduleItems).values({ id: `i-${id}`, scheduleId: id, groupId: `g-${id}`, itemKey, name: "Revisión general", sortOrder: 0 })
+    await db.insert(schema.mantScheduleItemIntervals).values({ itemId: `i-${id}`, intervalId: `int-${id}`, applies: true })
+    await db.transaction((tx) => publishScheduleVersion(tx, { scheduleId: id, userId: null, summary: "Versión de prueba", initial: true }))
+  }
+  await seedOne("sch-ajena", "Pauta ajena", "z1")
+  await seedOne("sch-gemela", "Pauta gemela", "g1")
+  await db.insert(schema.fuelVehicles).values({
+    id: "v-ka500", code: "KA-500", plate: "KRTX-50", type: "Camión", equipmentTypeId: "fet-test-km", worksiteId: IDS.wsBio,
+    isActive: true, model: "R450", year: 2021, brand: "Scania",
+  })
+  await db.insert(schema.mantEquipmentProfiles).values({
+    vehicleId: "v-ka500", brandId: IDS.brandScania, scheduleId: "sch-gemela", initialReading: 10_000, initialReadingDate: daysAgo(200),
+  })
+}
+
+/** Una preventiva firmada contra la OT, con fotos de filtros y sticker (regla 8) y los ítems del servicio. */
+async function linkedPreventive(userId: string, workOrderId: string, input: {
+  reading: number; service: number; milestone: number; suggested?: number; reason?: string | null; scheduleId?: string; itemKeys?: string[]
+}) {
+  const photos = []
+  for (const kind of ["filtros", "sticker"] as const) {
+    const id = crypto.randomUUID()
+    await insertOrphanPhoto(testDb, { id, userId, kind })
+    photos.push({ id, kind })
+  }
+  const record = syncRecordSchema.parse({
+    id: crypto.randomUUID(), vehicleId: IDS.truckBio, reading: input.reading, workDate: today, signedAt: new Date().toISOString(), offlineSince: null,
+    deviceId: crypto.randomUUID(), appVersion: "test", readingJumpConfirmed: true, duplicateConfirmed: true, correctsRecordId: null,
+    kind: "P", scheduleId: input.scheduleId ?? IDS.schKm, scheduleVersion: 1, intervalValue: input.service,
+    suggestedIntervalValue: input.suggested ?? input.service, manualScheduleReason: input.reason ?? null, milestone: input.milestone,
+    items: (input.itemKeys ?? SERVICE_10K_KM).map((itemKey) => ({ itemKey, value: "R", reason: null })),
+    notes: "Sin novedad", photos, workOrderId,
+  })
+  return createRecord(record, (await contextOf(userId)).sync)
+}
+
+/** La jefatura recibe el equipo y la administración de la faena lo cierra: devuelve el resultado de la conformidad. */
+async function receiveAndConform(id: string) {
+  ok(await transitions.receiveWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, receivedAt: new Date().toISOString(), receiverName: "Pedro Retira" }))
+  return transitions.conformWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena" })
+}
+
+/** Una preventiva de Biodiversa asignada a Javier Roa, en taller, con su registro de preventiva ya enlazado. */
+/** Una OT preventiva asignada a Javier Roa, ya en taller y todavía sin registro. */
+async function preventiveOrderInWorkshop(): Promise<string> {
+  const id = ok(await createWorkOrder(await actorOf(IDS.jefe), createInput({
+    actionType: "preventiva", repair: false, maintenance: true, repairDescription: null, assignedToUserId: IDS.mecBio,
+  }))).id
+  ok(await transitions.startWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, entry: entry(12_000) }))
+  return id
+}
+
+async function preventiveInWorkshop(overrides: {
+  reading?: number; service?: number; milestone?: number; suggested?: number; reason?: string | null; scheduleId?: string; itemKeys?: string[]
+} = {}) {
+  const id = await preventiveOrderInWorkshop()
+  const service = overrides.service ?? 10_000
+  const outcome = await linkedPreventive(IDS.mecBio, id, {
+    reading: overrides.reading ?? 12_500, service, milestone: overrides.milestone ?? service, suggested: overrides.suggested,
+    reason: overrides.reason, scheduleId: overrides.scheduleId, itemKeys: overrides.itemKeys,
+  })
+  if (!outcome.body.ok) throw new Error(`Preventiva rechazada: ${outcome.body.message}`)
+  return id
+}
+
+const exitedAgo = () => new Date(Date.now() - 60_000).toISOString()
+
+describe("cierre de la OT: preventiva (pauta, checklist y fotos)", () => {
+  beforeAll(async () => {
+    await seedExtraSchedules(testDb)
+  })
+
+  it("una preventiva completa termina con su pauta y su servicio, y cierra", async () => {
+    const id = await preventiveInWorkshop()
+    const finished = ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    expect(finished.status).toBe("trabajo_terminado")
+    expect(await row(id)).toMatchObject({ scheduleId: IDS.schKm, scheduleInterval: 10_000, suggestedScheduleId: IDS.schKm, suggestedInterval: 10_000, deviationReason: null })
+    ok(await receiveAndConform(id))
+    expect(await row(id)).toMatchObject({ status: "cerrada" })
+  })
+
+  it("sin fotos o sin checklist en el registro enlazado, la OT no cierra y el cierre lo dice", async () => {
+    const id = await preventiveInWorkshop()
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    const [record] = await testDb.select({ id: schema.mantRecords.id }).from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))
+    // El registro firmado no se edita: para simular uno sin fotos se quitan de la base (dato viejo o alterado a mano).
+    await testDb.delete(schema.mantRecordPhotos).where(eq(schema.mantRecordPhotos.recordId, record!.id))
+    const refusal = refused(await receiveAndConform(id))
+    expect(refusal.message).toContain("Antes de cerrar la orden")
+    expect(refusal.message).toContain("fotos del filtro usado y del sticker")
+    expect(await row(id)).toMatchObject({ status: "recepcionada" })
+  })
+
+  it("sin registro de preventiva no termina: la OT sigue «En taller»", async () => {
+    const id = ok(await createWorkOrder(await actorOf(IDS.jefe), createInput({
+      actionType: "preventiva", repair: false, maintenance: true, repairDescription: null, assignedToUserId: IDS.mecBio,
+    }))).id
+    ok(await transitions.startWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, entry: entry(12_000) }))
+    const refusal = refused(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    expect(refusal.message).toContain("antes de terminar")
+    expect(await row(id)).toMatchObject({ status: "en_ejecucion", scheduleId: null })
+  })
+
+  it("pauta de otro tipo de equipo: el término la rechaza aunque el registro la haya aceptado (misma unidad, sin asociación al tipo)", async () => {
+    // El registro la acepta porque la pauta lleva motivo; la OT la rechaza al terminar por no ser del tipo del equipo.
+    const id = await preventiveInWorkshop({ scheduleId: "sch-ajena", itemKeys: ["z1"], reason: "Prueba de pauta de otro tipo" })
+    const refusal = refused(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    expect(refusal.message).toContain("no es de este tipo de equipo")
+    expect(await row(id)).toMatchObject({ status: "en_ejecucion" })
+  })
+
+  it("pauta distinta de la del equipo sin motivo: el registro se rechaza y pide el motivo (la pauta de otro camión del mismo tipo es válida, pero distinta)", async () => {
+    const id = await preventiveOrderInWorkshop()
+    const outcome = await linkedPreventive(IDS.mecBio, id, { reading: 12_500, service: 10_000, milestone: 10_000, scheduleId: "sch-gemela", itemKeys: ["g1"] })
+    expect(outcome.body).toMatchObject({ ok: false, field: "manualScheduleReason" })
+    expect(outcome.body.ok ? "" : outcome.body.message).toContain("Escribe el motivo")
+    expect(await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))).toHaveLength(0)
+  })
+
+  it("pauta distinta de la del equipo CON motivo: el registro guarda el motivo aunque el servicio sea el sugerido, y la OT termina con la desviación", async () => {
+    const reason = "Pedido de jefatura: se usó la pauta del camión gemelo"
+    const id = await preventiveInWorkshop({ scheduleId: "sch-gemela", itemKeys: ["g1"], reason })
+    const [record] = await testDb.select({ reason: schema.mantRecords.manualScheduleReason }).from(schema.mantRecords).where(eq(schema.mantRecords.workOrderId, id))
+    expect(record?.reason).toBe(reason)
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    expect(await row(id)).toMatchObject({
+      scheduleId: "sch-gemela", suggestedScheduleId: IDS.schKm, scheduleInterval: 10_000, suggestedInterval: 10_000, deviationReason: reason,
+    })
+  })
+
+  it("un registro anterior a esta regla, con otra pauta y sin motivo, no termina la OT: el término lo dice", async () => {
+    const id = await preventiveInWorkshop({ scheduleId: "sch-gemela", itemKeys: ["g1"], reason: "Pedido de jefatura: se usó la pauta del camión gemelo" })
+    // El registro no se edita: se quita el motivo en la base para simular uno firmado antes de la regla (el CHECK lo permite: el servicio es el sugerido).
+    await testDb.update(schema.mantRecords).set({ manualScheduleReason: null }).where(eq(schema.mantRecords.workOrderId, id))
+    const refusal = refused(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    expect(refusal.message).toContain("no son los sugeridos")
+    expect(await row(id)).toMatchObject({ status: "en_ejecucion" })
+  })
+
+  it("el servicio distinto del sugerido queda con su motivo en la OT; la próxima preventiva sigue en su múltiplo fijo, no se re-ancla", async () => {
+    // Ancla con lectura 20.300: tocaba el de 20.000 km. Se hace el de 10.000 km en el hito 30.000, con motivo.
+    const reason = "Pedido de jefatura: el aceite del motor va cada 10.000"
+    const id = await preventiveInWorkshop({ reading: 20_300, service: 10_000, milestone: 30_000, suggested: 20_000, reason })
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    expect(await row(id)).toMatchObject({ scheduleInterval: 10_000, suggestedInterval: 20_000, deviationReason: reason })
+    // El hito 30.000 cubierto deja pendiente el 40.000, el múltiplo fijo. Re-anclar a la lectura daría 30.300.
+    const [fleet] = await loadFleet({ scope: "all", vehicleIds: [IDS.truckBio] })
+    expect(fleet?.status).toMatchObject({ nextReading: 40_000, nextIntervalValue: 40_000 })
+  })
+
+  it("la base no admite una desviación sin motivo: el CHECK de la OT lo rechaza", async () => {
+    const reason = "Pedido de jefatura: el aceite del motor va cada 10.000"
+    const id = await preventiveInWorkshop({ reading: 20_300, service: 10_000, milestone: 30_000, suggested: 20_000, reason })
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    await expect(testDb.update(schema.mantWorkOrders).set({ deviationReason: null }).where(eq(schema.mantWorkOrders.id, id))).rejects.toThrow()
+  })
+})
+
+describe("cierre de la OT: correctiva (falla, diagnóstico y trabajo realizado)", () => {
+  it("sin diagnóstico no cierra; la jefatura lo completa con motivo y entonces cierra", async () => {
+    const id = await readyToFinish({ actionType: "correctiva" })
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null, workPerformed: "Cambio de manguera" }))
+    const refusal = refused(await receiveAndConform(id))
+    expect(refusal.message).toContain("Falta el diagnóstico de la falla.")
+    expect(await row(id)).toMatchObject({ status: "recepcionada", diagnosis: null })
+
+    const fixed = ok(await transitions.reclassifyWorkOrder(await actorOf(IDS.jefe), reclassifyWorkOrderSchema.parse({
+      workOrderId: id, expectedVersion: (await row(id)).version, diagnosis: "Manguera de aire rota en el colector", reason: "El diagnóstico quedó en el informe del taller",
+    })))
+    expect(fixed.status).toBe("recepcionada")
+    ok(await transitions.conformWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena" }))
+    expect(await row(id)).toMatchObject({ status: "cerrada", diagnosis: "Manguera de aire rota en el colector" })
+  })
+
+  it("sin trabajo realizado tampoco cierra; el diagnóstico que llegó al terminar queda guardado y en el evento", async () => {
+    const id = await readyToFinish({ actionType: "correctiva" })
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null, diagnosis: "Manguera de aire rota" }))
+    const refusal = refused(await receiveAndConform(id))
+    expect(refusal.message).toContain("Falta el trabajo realizado.")
+    expect(refusal.message).not.toContain("diagnóstico")
+    expect(await row(id)).toMatchObject({ status: "recepcionada", diagnosis: "Manguera de aire rota" })
+    const events = await eventsOf(id)
+    expect(events.some((event) => event.type === "finished" && stateOf(event.changeSet).diagnosis === "Manguera de aire rota")).toBe(true)
+  })
+
+  it("una correctiva sin falla reportada no se crea: el alta lo dice", async () => {
+    const refusal = refused(await createWorkOrder(await actorOf(IDS.jefe), createInput({
+      actionType: "correctiva", repair: false, maintenance: true, repairDescription: null,
+    })))
+    expect(refusal).toMatchObject({ code: "invalid", field: "repairDescription" })
+  })
+
+  it("una OT anterior a las reglas de cierre (sin versión) se cierra como antes, sin diagnóstico", async () => {
+    const id = await readyToFinish({ actionType: "correctiva" })
+    await testDb.update(schema.mantWorkOrders).set({ closureRulesVersion: null }).where(eq(schema.mantWorkOrders.id, id))
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
+    ok(await receiveAndConform(id))
+    expect(await row(id)).toMatchObject({ status: "cerrada", closureRulesVersion: null, diagnosis: null })
   })
 })

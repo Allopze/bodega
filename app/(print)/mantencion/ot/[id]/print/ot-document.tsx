@@ -1,7 +1,7 @@
 import {
   OT_STAGE_LABELS, OT_STATE_META, actionTypeText, daysInWorkshopDetailText, equipmentText, laborHoursText, nextStepText, specialtiesText,
 } from "@/components/mantencion/jefatura/ot/ot-labels"
-import { formatTimeOnly } from "@/components/mantencion/jefatura/ot/ot-format"
+import { formatTimeOnly, scheduleText } from "@/components/mantencion/jefatura/ot/ot-format"
 import { formatNumber, plural } from "@/lib/mantencion/format"
 import { daysBetween } from "@/lib/mantencion/readings"
 import type { OtItemKind } from "@/lib/mantencion/work-order-states"
@@ -63,6 +63,7 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
           {detail.requestedByName !== detail.requesterName && <Item label="Creada por" value={detail.requestedByName} />}
           <Item label="Tipo de acción" value={actionTypeText(detail.effectiveActionType)} />
           <Item label="Especialidades" value={specialtiesText(detail.specialties)} />
+          {detail.schedule && <Item label="Pauta y servicio" value={scheduleText(detail) ?? "—"} />}
           <Item label="Faena que paga la orden" value={detail.worksiteName} />
           {detail.executionWorksiteName && <Item label="Faena de ejecución" value={detail.executionWorksiteName} />}
           <Item label="Horas hombre" value={laborHoursText(detail.laborHours)} mono />
@@ -81,6 +82,13 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
         <ItemTable detail={detail} kind="anexo" title="Trabajos anexos (reparación)" />
       )}
       <ItemTable detail={detail} kind="mantencion" title="Registro de mantenciones solicitadas o asignadas en taller" />
+
+      {detail.diagnosis && (
+        <section>
+          <h2>Diagnóstico</h2>
+          <p className="note">{detail.diagnosis}</p>
+        </section>
+      )}
 
       {detail.workPerformed && (
         <section>

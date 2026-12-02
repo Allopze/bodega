@@ -160,6 +160,17 @@ export interface WorkOrderPartUsed {
   description: string
 }
 
+/** La pauta que hizo la preventiva y la que tocaba (sugerida). La desviación lleva motivo. */
+export interface WorkOrderSchedule {
+  scheduleId: string
+  scheduleName: string | null
+  interval: number
+  suggestedScheduleId: string | null
+  suggestedScheduleName: string | null
+  suggestedInterval: number
+  deviationReason: string | null
+}
+
 export interface WorkOrderDetail extends WorkOrderListRow {
   version: number
   unit: MantUnit
@@ -175,6 +186,14 @@ export interface WorkOrderDetail extends WorkOrderListRow {
   executionWorksiteId: string | null
   executionWorksiteName: string | null
   workPerformed: string | null
+  /** Trinorma (2026-12): diagnóstico de la falla. Lo exige el cierre de una correctiva (ver `closureBlockers`). */
+  diagnosis: string | null
+  /** Pauta y servicio de la preventiva, fijados al terminar; null si todavía no hay. */
+  schedule: WorkOrderSchedule | null
+  /** Las reglas de cierre le aplican (la OT nació con ellas y es preventiva o correctiva). */
+  closureRules: boolean
+  /** Lo que falta para cerrar, en frases para el usuario. Vacío = completa o no le aplican las reglas. */
+  closureBlockers: string[]
   /** Días calendario entre el ingreso y la salida del taller; null mientras falte alguno de los dos. */
   daysStopped: number | null
   requestedByUserId: string

@@ -182,7 +182,7 @@ describe("3.2 · anular el registro que respalda una OT que ya salió de taller"
     await markAll(workOrderId)
     const record = await corrective(IDS.mecBio, workOrderId)
     const exitAt = new Date(Date.now() - 60_000).toISOString()
-    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId, exitAt, note: null }))
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId, exitAt, note: null, workPerformed: "Cambio de manguera", diagnosis: "Manguera de aire rota en el colector" }))
     const otFolio = (await row(workOrderId)).folio
     const expected = `La OT ${otFolio} ya salió de taller: reábrela antes de anular ${record.folio}.`
     const viewer = await viewerOf(IDS.jefe)

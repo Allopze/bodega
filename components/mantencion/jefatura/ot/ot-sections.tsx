@@ -19,7 +19,7 @@ import {
   OT_STAGE_LABELS, OT_STATE_META, actionTypeText, daysInWorkshopDetailText, laborHoursText, nextStepText, otEventLabel, specialtiesText, workOrderTypeText,
 } from "./ot-labels"
 import { PhoneFoldCard } from "./ot-phone-fold-card"
-import { sortEventsNewestFirst } from "./ot-format"
+import { scheduleText, sortEventsNewestFirst } from "./ot-format"
 import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
 import { EstimateCell } from "./ot-table"
 
@@ -177,6 +177,8 @@ export function OtHeaderSection({ detail, equipmentHref = null }: { detail: Work
         <DetailItem layout="stacked" label="Faena que paga la orden" value={detail.worksiteName} />
         {detail.executionWorksiteName && <DetailItem layout="stacked" label="Faena de ejecución" value={detail.executionWorksiteName} />}
         {detail.laborHours != null && <DetailItem layout="stacked" label="Horas hombre" value={laborHoursText(detail.laborHours)} mono />}
+        {detail.schedule && <DetailItem layout="stacked" label="Pauta y servicio" value={scheduleText(detail) ?? "—"} />}
+        {detail.closureBlockers.length > 0 && <DetailItem layout="stacked" label="Para cerrar" value={detail.closureBlockers.join(" ")} />}
         {days !== "—" && (
           <DetailItem
             layout="stacked"
@@ -192,12 +194,17 @@ export function OtHeaderSection({ detail, equipmentHref = null }: { detail: Work
   )
 }
 
-/** «Trabajo realizado»: lo que se declaró al terminar. Sin texto, la sección no aparece. */
+/** «Trabajo realizado» y el diagnóstico de la falla (Trinorma 2026-12). Sin texto, la sección no aparece. */
 export function OtWorkPerformedSection({ detail }: { detail: WorkOrderDetail }) {
-  if (!detail.workPerformed) return null
+  if (!detail.workPerformed && !detail.diagnosis) return null
   return (
     <SectionCard title="Trabajo realizado">
-      <p className="whitespace-pre-wrap text-sm text-[var(--color-text)]">{detail.workPerformed}</p>
+      {detail.diagnosis && (
+        <p className="mb-3 whitespace-pre-wrap text-sm text-[var(--color-text)]">
+          <span className="font-semibold">Diagnóstico: </span>{detail.diagnosis}
+        </p>
+      )}
+      {detail.workPerformed && <p className="whitespace-pre-wrap text-sm text-[var(--color-text)]">{detail.workPerformed}</p>}
     </SectionCard>
   )
 }

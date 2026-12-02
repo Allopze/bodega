@@ -171,8 +171,15 @@ async function validatePreventive(
     return reject(`La pauta no tiene un intervalo de ${formatReading(input.intervalValue, snapshot.unit)}.`, "intervalValue")
   }
 
+  // Una pauta distinta de la del equipo es una elección: quien la usó lo explica con un motivo (Trinorma 2026-12). El
+  // registro lo guarda aunque el servicio coincida con el sugerido, para que la OT pueda justificarlo al terminar.
+  const scheduleDeviates = input.scheduleId !== vehicle.scheduleId
+  if (scheduleDeviates && (input.manualScheduleReason?.trim() ?? "").length < 3) {
+    return reject(`La pauta que usaste no es la de este equipo (${vehicle.code}). Escribe el motivo.`, "manualScheduleReason")
+  }
+
   // El hito lo decide el servidor con la cadena del equipo (UI-PAN-6): lo que cubrieron las preventivas anteriores, no la lectura.
-  const planned = planMilestone(input, vehicle, history, snapshot, author)
+  const planned = planMilestone(input, vehicle, history, snapshot, author, scheduleDeviates)
   if (!planned.ok) return planned
 
   // Las características con que se armó el checklist en el teléfono (congeladas, como la versión de la pauta). Nunca se valida
