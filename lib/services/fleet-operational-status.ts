@@ -16,7 +16,8 @@ import { nanoid } from "@/lib/id"
  * llama lo valida antes (`lib/services/fleet-decommission.ts`).
  *
  * Cada cambio deja `recordAudit` en la misma transacción (2026-12-02). `auditState` añade
- * datos al estado nuevo auditado (la baja agrega `isActive` y la fecha).
+ * datos al estado nuevo auditado (la baja agrega `isActive` y la fecha); si trae `isActive`, el
+ * estado previo auditado lleva el `isActive` anterior.
  */
 export async function setVehicleOperationalStatus(
   client: DB | Tx,
@@ -31,7 +32,7 @@ export async function setVehicleOperationalStatus(
   },
 ) {
   const changedAt = args.at ?? new Date().toISOString()
-  const [previous] = await client.select({ status: fuelVehicles.operationalStatus, code: fuelVehicles.code })
+  const [previous] = await client.select({ status: fuelVehicles.operationalStatus, code: fuelVehicles.code, isActive: fuelVehicles.isActive })
     .from(fuelVehicles).where(eq(fuelVehicles.id, args.vehicleId)).limit(1)
   await client.update(fuelVehicles)
     .set({ operationalStatus: args.status, updatedAt: changedAt })
@@ -57,8 +58,13 @@ export async function setVehicleOperationalStatus(
     entityType: "fuel_vehicle",
     entityId: args.vehicleId,
     entityCode: previous?.code ?? undefined,
-    oldState: { operationalStatus: previous?.status ?? null },
-    newState: { operationalStatus: args.status, ...args.auditState },
+    // Si el cambio también toca `isActive` (baja, reactivación), el estado previo lo dice: la auditoría
+    // muestra el antes y el después del mismo dato.
+    oldState: {
+      operationalStatus: previous?.status ?? null,
+      ...(args.auditState && "isActive" in args.auditState ? { isActive: previous?.isActive ?? null } : {}),
+    },
+    newState: { operationalStatus: args.status, ...args.auditState, reason: args.reason },
     reason: args.reason,
   }, client)
 }

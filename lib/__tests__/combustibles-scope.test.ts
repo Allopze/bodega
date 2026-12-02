@@ -45,7 +45,7 @@ function scopedSession(worksiteIds: string[]): Session {
       name: "Admin Contrato Faena A",
       email: "actor@example.com",
       roles: ["admin_contrato"],
-      permissions: ["admin:fleet_vehicles", "combustibles:manage_vehicles", "combustibles:revert", "combustibles:import"],
+      permissions: ["admin:fleet_vehicles", "combustibles:manage_vehicles", "combustibles:revert", "combustibles:import", "flota:decommission"],
       worksiteIds,
       primaryWorksiteId: worksiteIds[0] ?? null,
       avatarColor: null,

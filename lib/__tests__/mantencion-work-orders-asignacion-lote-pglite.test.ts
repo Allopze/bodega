@@ -177,7 +177,7 @@ describe("lo que la lista necesita para asignar", () => {
   it("una nota de pedido abierta y urgente del equipo marca la OT por asignar; una cerrada no (crítica 2026-12-01, P9)", async () => {
     const urgent = await pending(IDS.truckBio)
     const quiet = await pending(IDS.machineBio, { repair: false, maintenance: true, repairDescription: null, maintenanceItems: ["Cambio de aceite"] })
-    const noteBase = { worksiteId: IDS.wsBio, vehicleId: IDS.truckBio, requestedByUserId: IDS.jefe, urgent: true, equipmentStopped: false }
+    const noteBase = { worksiteId: IDS.wsBio, vehicleId: IDS.truckBio, requestedByUserId: IDS.jefe, urgent: true, equipmentStopped: false, legacyWithoutWorkOrder: true }
     await testDb.insert(schema.mantPartsNotes).values({ id: "np-p9-abierta", code: "NP-P9-0001", status: "enviada", ...noteBase })
     await testDb.insert(schema.mantPartsNotes).values({ id: "np-p9-cerrada", code: "NP-P9-0002", status: "cerrada", ...noteBase, vehicleId: IDS.machineBio })
     try {

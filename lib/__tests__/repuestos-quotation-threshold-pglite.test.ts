@@ -214,7 +214,7 @@ describe("submitRequest · umbral de cotizaciones de repuestos", () => {
   describe("vía rápida", () => {
     it("urgencia crítica con el equipo detenido exige justificación para enviar sin cotización", async () => {
       await setThreshold(null)
-      await testDb.update(schema.fuelVehicles).set({ operationalStatus: "detenido" })
+      await testDb.update(schema.fuelVehicles).set({ operationalStatus: "reparacion" })
         .where(eq(schema.fuelVehicles.id, IDS.machineBio))
       const id = await draftRequest({ urgency: "critical", items: [{ price: 900_000, vehicleId: IDS.machineBio }] })
 
