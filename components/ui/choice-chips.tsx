@@ -32,14 +32,6 @@ export interface ChoiceChipsProps {
   "aria-describedby"?: string
   disabled?: boolean
   invalid?: boolean
-  /**
-   * `code` (por defecto): fichas de una grilla con la etiqueta en monoespaciada,
-   * para códigos cortos («A4», «Lu»). `compact`: fichas que miden su texto, en
-   * letra normal y con la casilla visible, para palabras («Ampliroll», «Tracto
-   * (quinta rueda)»): con la grilla se partían en tres líneas y no se veía
-   * que se pueden marcar.
-   */
-  variant?: "code" | "compact"
   className?: string
 }
 
@@ -63,11 +55,9 @@ export function ChoiceChips({
   suggested = NO_SUGGESTIONS,
   disabled,
   invalid,
-  variant = "code",
   className,
   ...aria
 }: ChoiceChipsProps) {
-  const compact = variant === "compact"
   const baseId = React.useId()
   const selected = React.useMemo(() => new Set(value), [value])
   const suggestedSet = React.useMemo(() => new Set(suggested), [suggested])
@@ -82,44 +72,6 @@ export function ChoiceChips({
   const renderOption = (option: ChoiceChipOption) => {
     const isOn = selected.has(option.value)
     const isSuggested = !isOn && suggestedSet.has(option.value)
-    const stateClasses = cn(
-      "transition-[background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none",
-      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-2",
-      "disabled:cursor-not-allowed disabled:opacity-60",
-      isOn
-        ? "border-[var(--color-primary)] bg-[var(--color-primary-tint)] text-[var(--color-primary-ink)]"
-        : "border-[var(--color-border-control)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-border-control-hover)] hover:bg-[var(--color-surface-2)]",
-      isSuggested && "border-dashed border-[var(--color-primary)]",
-    )
-    if (compact) {
-      return (
-        <button
-          key={option.value}
-          type="button"
-          aria-pressed={isOn}
-          disabled={disabled}
-          onClick={() => toggle(option.value)}
-          title={option.description}
-          className={cn(
-            "inline-flex min-h-11 items-center gap-2 rounded-full sm:min-h-9 border py-1.5 pl-2.5 pr-3.5 text-left text-sm font-medium",
-            stateClasses,
-          )}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              "flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 motion-reduce:transition-none",
-              isOn
-                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                : "border-[var(--color-border-control-hover)] bg-[var(--color-surface)]",
-            )}
-          >
-            {isOn && <Check size={10} weight="bold" />}
-          </span>
-          {option.label}
-        </button>
-      )
-    }
     return (
       <button
         key={option.value}
@@ -130,7 +82,13 @@ export function ChoiceChips({
         title={option.description}
         className={cn(
           "group relative flex min-h-11 min-w-0 flex-col items-start justify-center rounded-[var(--radius-md)] border px-3 py-2 text-left",
-          stateClasses,
+          "transition-[background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-2",
+          "disabled:cursor-not-allowed disabled:opacity-60",
+          isOn
+            ? "border-[var(--color-primary)] bg-[var(--color-primary-tint)] text-[var(--color-primary-ink)]"
+            : "border-[var(--color-border-control)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-border-control-hover)] hover:bg-[var(--color-surface-2)]",
+          isSuggested && "border-dashed border-[var(--color-primary)]",
         )}
       >
         <span className="flex w-full items-center justify-between gap-2">
@@ -154,7 +112,7 @@ export function ChoiceChips({
     )
   }
 
-  const grid = compact ? "flex flex-wrap gap-2" : "grid grid-cols-2 gap-2 sm:grid-cols-3"
+  const grid = "grid grid-cols-2 gap-2 sm:grid-cols-3"
 
   return (
     <div
