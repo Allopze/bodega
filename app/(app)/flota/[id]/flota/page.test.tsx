@@ -42,7 +42,8 @@ vi.mock("@/lib/services/vehicle-ficha", () => ({ loadVehicleContractCard: async 
 // La tarjeta «Uso personal» lee sus períodos de la base; su prueba es la de la tarjeta.
 vi.mock("@/lib/services/fleet-personal-use", () => ({ listPersonalUsePeriods: (...args: unknown[]) => mocks.personalUse(...args) }))
 vi.mock("@/lib/services/fleet-stays", () => ({ listVehicleStays: (...args: unknown[]) => mocks.stays(...args) }))
-vi.mock("@/lib/services/module-toggles", () => ({ isRouteOperational: (...args: unknown[]) => mocks.operational(...args) }))
+vi.mock("@/lib/services/fleet-transfers", () => ({ listVehicleTransferHistory: async () => [], vehicleTransferBlock: async () => null }))
+vi.mock("@/lib/services/module-toggles",() => ({ isRouteOperational: (...args: unknown[]) => mocks.operational(...args) }))
 // El botón trae consigo las acciones de servidor; su prueba es la del modal.
 vi.mock("@/components/fleet/transfer/transfer-button", () => ({
   TransferButton: ({ initialVehicleId }: { initialVehicleId?: string }) => <button type="button" data-vehicle={initialVehicleId}>Trasladar</button>,
