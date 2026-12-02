@@ -46,7 +46,7 @@ const { getOperationalWorkQueue, getOperationalWorkCounts, getOperationalWorkCou
 const { canActOnWorkOrder } = await import("@/lib/services/mantencion/work-orders/access")
 const { canManageNote } = await import("@/lib/services/mantencion/parts-notes/access")
 const { canActOnRecord, recordVisibility, viewerFromSession } = await import("@/lib/services/mantencion/access")
-const { transferVehiclesTx } = await import("@/lib/services/fleet-transfers")
+const { transferVehiclesTx, OPEN_WORK_ORDER_BLOCK } = await import("@/lib/services/fleet-transfers")
 type QueueItem = Awaited<ReturnType<typeof getOperationalWorkQueue>>["items"][number]
 
 const ADMIN = "u-q-admin"
@@ -425,14 +425,22 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
   })
 })
 
-describe("equipo trasladado: la OT sigue al equipo", () => {
-  it("la recepción y la conformidad van al administrador de contrato del destino", async () => {
-    // MQ-01 (Biodiversa) con dos OT: una por recibir y otra por conformidad, imputadas a Biodiversa.
+describe("equipo con OT abierta: no cambia de faena y la cola no se mueve", () => {
+  it("con las OT abiertas el traslado se rechaza y la cola sigue igual; anuladas las OT, el equipo pasa y la cola no las reparte al destino", async () => {
+    // MQ-01 (Biodiversa) con dos OT abiertas: una por recibir y otra por conformidad, imputadas a Biodiversa.
     await insertOt({ key: "mov-term", status: "trabajo_terminado", vehicleId: IDS.machineBio, worksiteId: IDS.wsBio }, 20)
     await insertOt({ key: "mov-recep", status: "recepcionada", vehicleId: IDS.machineBio, worksiteId: IDS.wsBio }, 21)
     const moving = otIds("mov-term")
     const movingConform = otIds("mov-recep")
+    const move = () => testDb.transaction((tx) => transferVehiclesTx(
+      tx,
+      { userId: IDS.jefe, email: "jefe@chome.test", scope: "all" },
+      { toWorksiteId: IDS.wsCho, effectiveDate: today, reason: "Refuerzo de la faena Cholguán", authorizedBy: "Gerencia", vehicleIds: [IDS.machineBio] },
+      today,
+    ))
 
+    // ── Con las dos abiertas: el traslado se rechaza y la cola no cambia. ──
+    expect(await move()).toEqual({ ok: false, message: "Revisa los equipos marcados.", rowErrors: { [IDS.machineBio]: OPEN_WORK_ORDER_BLOCK } })
     const before = {
       adminBio: bySource((await queueOf(IDS.adminBio)).items), adminCho: bySource((await queueOf(IDS.adminCho)).items),
     }
@@ -440,24 +448,20 @@ describe("equipo trasladado: la OT sigue al equipo", () => {
     expect(before.adminBio["mant_work_order/conform"]).toEqual(expect.arrayContaining(movingConform))
     expect(before.adminCho["mant_work_order/receive"]).not.toEqual(expect.arrayContaining(moving))
 
-    const moved = await testDb.transaction((tx) => transferVehiclesTx(
-      tx,
-      { userId: IDS.jefe, email: "jefe@chome.test", scope: "all" },
-      { toWorksiteId: IDS.wsCho, effectiveDate: today, reason: "Refuerzo de la faena Cholguán", authorizedBy: "Gerencia", vehicleIds: [IDS.machineBio] },
-      today,
-    ))
-    expect(moved.ok).toBe(true)
-
+    // ── Anuladas las dos (ya no están abiertas), el traslado pasa y la cola no las reparte a Cholguán. ──
+    // La OT asignada que la fixture base tiene en esta máquina (asig-bio) también está abierta: se anula con las otras.
+    await testDb.update(schema.mantWorkOrders).set({ status: "anulada", voidedAt: "2026-11-05T09:00:00Z", voidedByUserId: IDS.jefe, voidReason: "Cerrada en la prueba" })
+      .where(inArray(schema.mantWorkOrders.id, [OT("mov-term"), OT("mov-recep"), OT("asig-bio")]))
+    expect((await move()).ok).toBe(true)
+    // Se devuelve la OT base a su estado para que las pruebas que siguen vean la fixture como estaba.
+    await testDb.update(schema.mantWorkOrders).set({ status: "asignada", voidedAt: null, voidedByUserId: null, voidReason: null })
+      .where(eq(schema.mantWorkOrders.id, OT("asig-bio")))
     const adminBio = bySource((await queueOf(IDS.adminBio)).items)
     const adminCho = bySource((await queueOf(IDS.adminCho)).items)
-    // El origen pierde la recepción y la conformidad; el destino las gana, con la faena ACTUAL del equipo.
-    expect(adminBio["mant_work_order/receive"]).toEqual(otIds("term-bio"))
-    expect(adminBio["mant_work_order/conform"]).toEqual(otIds("recep-bio"))
-    expect(adminCho["mant_work_order/receive"]).toEqual(expect.arrayContaining(moving))
-    expect(adminCho["mant_work_order/conform"]).toEqual(expect.arrayContaining(movingConform))
-    const moved1 = mantencion((await queueOf(IDS.adminCho)).items).find((item) => item.sourceId === OT("mov-term"))!
-    expect(moved1).toMatchObject({ worksiteId: IDS.wsCho, worksiteName: "Cholguán", title: "Recibir MQ-01 del taller" })
-    // Cada fila sigue siendo accionable por quien la recibe (la regla de los servicios usa la faena actual).
+    expect(adminBio["mant_work_order/receive"]).not.toEqual(expect.arrayContaining(moving))
+    expect(adminBio["mant_work_order/conform"]).not.toEqual(expect.arrayContaining(movingConform))
+    expect(adminCho["mant_work_order/receive"]).not.toEqual(expect.arrayContaining(moving))
+    expect(adminCho["mant_work_order/conform"]).not.toEqual(expect.arrayContaining(movingConform))
     await expectActionable(IDS.adminCho)
     await expectActionable(IDS.adminBio)
 

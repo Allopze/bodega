@@ -33,7 +33,7 @@ vi.mock("@/lib/email/smtp", () => ({
 const { persistRepuestoDraft } = await import("@/lib/services/repuestos")
 const { sendPartsNoteLinesToPurchase } = await import("@/lib/services/mantencion/parts-notes/send-to-purchase")
 const { loadPartsNotePrefill } = await import("@/lib/services/mantencion/parts-notes/prefill")
-const { transferVehiclesTx } = await import("@/lib/services/fleet-transfers")
+const { transferVehiclesTx, OPEN_WORK_ORDER_BLOCK } = await import("@/lib/services/fleet-transfers")
 const { viewerFromSession } = await import("@/lib/services/mantencion/access")
 
 /**
@@ -91,13 +91,22 @@ beforeAll(async () => {
   })
   // El equipo de la OT se traslada de Biodiversa a Cholguán: la nota queda en Biodiversa, el equipo está hoy en Cholguán.
   const today = todayInChile()
-  const transfer = await testDb.transaction((tx) => transferVehiclesTx(
+  const move = () => testDb.transaction((tx) => transferVehiclesTx(
     tx as unknown as Tx,
     { userId: IDS.jefe, email: "jefe@chome.test", scope: "all" },
     { toWorksiteId: IDS.wsCho, effectiveDate: today, reason: "Refuerzo de la faena Cholguán", authorizedBy: "Gerencia", vehicleIds: [IDS.machineBio] },
     today,
   ))
-  expect(transfer.ok).toBe(true)
+  // Con la OT abierta el equipo no cambia de faena.
+  expect(await move()).toEqual({ ok: false, message: "Revisa los equipos marcados.", rowErrors: { [IDS.machineBio]: OPEN_WORK_ORDER_BLOCK } })
+  // Estado heredado de antes de la regla (2026-12-02): OT abierta imputada a Biodiversa con el equipo ya en Cholguán.
+  // El servicio ya no lo produce; para armarlo, la OT se anula un instante, el equipo se traslada y la OT vuelve a
+  // quedar abierta tal como estaba.
+  await testDb.update(schema.mantWorkOrders).set({ status: "anulada", voidedAt: "2026-11-02T09:00:00Z", voidedByUserId: IDS.jefe, voidReason: "Anulada para trasladar el equipo" })
+    .where(eq(schema.mantWorkOrders.id, OT))
+  expect((await move()).ok).toBe(true)
+  await testDb.update(schema.mantWorkOrders).set({ status: "en_ejecucion", voidedAt: null, voidedByUserId: null, voidReason: null })
+    .where(eq(schema.mantWorkOrders.id, OT))
 })
 
 beforeEach(async () => {
