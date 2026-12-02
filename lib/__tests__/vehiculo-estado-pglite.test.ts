@@ -338,7 +338,7 @@ describe("migración 0409: backfill de fuera_servicio", () => {
 
     const hist = await testDb.select({ status: schema.fuelVehicleOperationalIntervals.status })
       .from(schema.fuelVehicleOperationalIntervals).where(eq(schema.fuelVehicleOperationalIntervals.id, "bf-hist-ara"))
-    expect(hist[0]!.status).toBe("reparacion")
+    expect(hist[0]!.status).toBe("baja")
 
     // Otros estados no se tocan.
     expect((await statusOf(IDS.retired))?.status).toBe("mantencion")

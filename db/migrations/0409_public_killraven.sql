@@ -10,8 +10,9 @@ ALTER TABLE "fuel_vehicles" ADD CONSTRAINT "fuel_vehicles_operational_status_val
 --     inicio es la fecha de baja y el motivo queda explícito (si tenía uno, se conserva al final). Si un intervalo
 --     abierto de «fuera_servicio» pertenece a un vehículo que ya tiene otro estado, no se decide aquí: la validación
 --     final falla y la revisión previa (scripts/fleet-revision-fuera-de-servicio.sql) lo muestra;
---   · un intervalo cerrado de «fuera_servicio» (historia) pasa a «reparacion»: fue indisponibilidad, no baja,
---     y así el indicador de días fuera de servicio sigue contando lo mismo;
+--   · un intervalo cerrado de «fuera_servicio» (historia) también pasa a «baja» (decisión del usuario 2026-12-02:
+--     «Fuera de servicio» siempre fue baja; un tramo cerrado es una baja que después se revirtió) y no cuenta como
+--     días detenidos;
 --   · un vehículo en «fuera_servicio» sin intervalo abierto recibe uno de «baja» que empieza con la migración;
 --   · el vehículo pasa a «baja» y deja de estar activo (is_active = false), igual que una baja hecha desde la app;
 --   · no se toca ningún vehículo ni intervalo que ya tenga otro estado.
@@ -36,7 +37,7 @@ WHERE i."status" = 'fuera_servicio' AND i."ended_at" IS NULL
     WHERE v."id" = i."vehicle_id" AND v."operational_status" = 'fuera_servicio'
   );--> statement-breakpoint
 UPDATE "fuel_vehicle_operational_intervals"
-SET "status" = 'reparacion'
+SET "status" = 'baja'
 WHERE "status" = 'fuera_servicio' AND "ended_at" IS NOT NULL;--> statement-breakpoint
 UPDATE "fuel_vehicles"
 SET "operational_status" = 'baja',

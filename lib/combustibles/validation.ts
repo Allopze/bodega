@@ -131,7 +131,7 @@ export function formatFuelVehicleType(value: string) {
 /**
  * Estado operativo del equipo. `mantencion` y `reparacion` los deriva la OT abierta (preventiva y
  * correctiva); `baja` es terminal salvo reactivación de un administrador (2026-12-02). `fuera_servicio`
- * se retiró: la migración 0409 lo convierte en `baja` o en `reparacion`.
+ * se retiró: la migración 0409 lo convierte en `baja` (también los tramos cerrados del historial).
  */
 export const FUEL_VEHICLE_STATUSES = ["operativo", "mantencion", "reparacion", "baja"] as const
 
