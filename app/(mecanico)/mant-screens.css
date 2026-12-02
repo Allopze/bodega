@@ -29,17 +29,8 @@
 .rrow .c { font: 600 14px/1.2 var(--fm); }
 .rrow .d { font-size: 15px; color: var(--gr); margin-top: 3px; }
 .stamp { font-size: 14px; color: var(--mu); text-align: center; padding-top: 4px; }
-/* Pie fijo «Nuevo registro» del inicio con OT abiertas (crítica 2026-12-01, R1): dos botones de 56 px, al alcance del pulgar.
-   Es un `.foot` (fuera del `.body` que desplaza), así que el contenido nunca queda debajo y respeta el área segura. */
-.newfoot { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
-.newfoot-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.newb { min-height: 56px; padding: 0 12px; border-radius: 8px; border: 2px solid var(--gi); background: var(--gi); color: #fff; font: 600 18px/1.1 var(--ft); }
-.newb.alt { background: #fff; color: var(--ink); border-color: var(--ink); }
-/* Horizontal (poca altura): el rótulo queda para el lector de pantalla y el botón baja a 52 px, para no comerse la lista. */
+/* Horizontal (poca altura): sin el pie de «Nuevo registro», el inicio sólo necesita el desplazamiento de la página. */
 @media (max-height: 480px) {
-  .newfoot { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
-  .newfoot-cap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: -1px; }
-  .newb { min-height: 52px; }
   /* Con el teléfono acostado la cabecera fija del inicio dejaba ~120 px de lista: ahí desplaza toda la pantalla (la cabecera
      se va) y el pie queda pegado abajo. */
   .scr.home { overflow-y: auto; overscroll-behavior-y: contain; }
