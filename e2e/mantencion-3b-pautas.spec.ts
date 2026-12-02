@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { expect, test, type Browser } from "@playwright/test"
-import { expectPageTitle, login, selectRadixById } from "./helpers"
+import { expectPageTitle, login, selectRadixById, waitForToastsToClear } from "./helpers"
 import { MECANICO, SCHEDULE, ITEM, asJefe, trackConsole, withSql, fichaValue, idFromPath, scheduleState } from "./mantencion-3-helpers"
 import type { MantCatalog } from "../lib/mantencion/contracts"
 
@@ -301,10 +301,9 @@ test.describe("E2E 7 · Pautas", () => {
     expect((await scheduleState(SCHEDULE))!.version).toBe(first.version)
     const bar = page.getByRole("region", { name: "Cambios sin publicar" })
     await expect(bar).toBeVisible()
-    // Los toasts salen arriba a la derecha y tapan un momento la barra fija; con el
-    // mouse encima (quedó ahí tras «Deshacer») Sonner no los cierra.
-    await page.mouse.move(10, 600)
-    await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 })
+    // Los toasts salen arriba a la derecha y tapan los botones de la barra fija. Tras «Deshacer» (un botón del propio aviso) el puntero
+    // queda sobre la pila y Sonner no los cierra solo, ni siquiera moviendo el mouse: se cierran por su botón.
+    await waitForToastsToClear(page)
     await bar.getByRole("button", { name: "Ver cambios", exact: true }).click()
     await expect(bar.getByText(`Ítem agregado en Motor: «${ITEM}»`)).toBeVisible()
     const draftCatalog = (await mechanicCatalog(browser, "E2E borrador de pautas")).schedules.find((item) => item.id === ids.schedule)
@@ -437,8 +436,9 @@ test.describe("E2E 7 · Pautas", () => {
     await page.getByRole("button", { name: `Editar detalle y condición de ${item}`, exact: true }).click()
     await expect(page.getByRole("dialog").getByRole("heading", { name: `Editar «${item}»`, exact: true })).toBeVisible()
     await page.getByRole("dialog").getByRole("textbox", { name: "Detalle", exact: true }).fill("Revisar fugas y nivel de aceite")
-    await page.getByRole("dialog").getByRole("button", { name: "Ampliroll", exact: true }).click()
-    await page.getByRole("dialog").getByRole("button", { name: "Pluma", exact: true }).click()
+    // La condición se elige con casillas (db607fb79: las mismas de «Editar plan de mantención»), no con fichas-botón.
+    await page.getByRole("dialog").getByRole("checkbox", { name: "Ampliroll", exact: true }).check()
+    await page.getByRole("dialog").getByRole("checkbox", { name: "Pluma", exact: true }).check()
     await page.getByRole("dialog").getByRole("button", { name: "Guardar cambios", exact: true }).click()
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(row).toContainText("Revisar fugas y nivel de aceite")
@@ -460,8 +460,8 @@ test.describe("E2E 7 · Pautas", () => {
     // Se deshace lo probado: detalle y condición vuelven a vacíos, y la nota se quita (la pauta queda como estaba).
     await page.getByRole("button", { name: `Editar detalle y condición de ${item}`, exact: true }).click()
     await page.getByRole("dialog").getByRole("textbox", { name: "Detalle", exact: true }).fill("")
-    await page.getByRole("dialog").getByRole("button", { name: "Ampliroll", exact: true }).click()
-    await page.getByRole("dialog").getByRole("button", { name: "Pluma", exact: true }).click()
+    await page.getByRole("dialog").getByRole("checkbox", { name: "Ampliroll", exact: true }).uncheck()
+    await page.getByRole("dialog").getByRole("checkbox", { name: "Pluma", exact: true }).uncheck()
     await page.getByRole("dialog").getByRole("button", { name: "Guardar cambios", exact: true }).click()
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(row).not.toContainText("Revisar fugas")
@@ -479,11 +479,13 @@ test.describe("E2E 7 · Pautas", () => {
     // La pauta de QA-EQ1 (asignada en «asigna equipos») pide Ampliroll en «Inspección visual general»; se publica para que la ficha la vea.
     await page.goto(`/mantencion/pautas/${ids.schedule}`)
     await page.getByRole("button", { name: "Editar detalle y condición de Inspección visual general", exact: true }).click()
-    await page.getByRole("dialog").getByRole("button", { name: "Ampliroll", exact: true }).click()
+    await page.getByRole("dialog").getByRole("checkbox", { name: "Ampliroll", exact: true }).check()
     await page.getByRole("dialog").getByRole("button", { name: "Guardar cambios", exact: true }).click()
     await expect(page.getByRole("dialog")).toHaveCount(0)
-    await page.getByRole("button", { name: /^Publicar versión / }).click()
-    await expect(page.getByText("Versión publicada.")).toBeVisible()
+    // El aviso lleva el número de la versión que salió («Versión 3 publicada.»), no un texto genérico.
+    const version = (await scheduleState(SCHEDULE))!.version
+    await page.getByRole("button", { name: `Publicar versión ${version + 1}`, exact: true }).click()
+    await expect(page.getByText(`Versión ${version + 1} publicada.`)).toBeVisible()
 
     await page.goto(`/mantencion/equipos/${ids.eq1}`)
     await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
