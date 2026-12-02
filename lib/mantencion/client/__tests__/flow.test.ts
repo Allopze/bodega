@@ -18,7 +18,10 @@ function run(draft: FlowDraft, ctx: FlowCtx, ...actions: FlowAction[]): FlowDraf
   return actions.reduce((state, action) => flowReducer(state, action), draft)
 }
 
-const start = (ctx: FlowCtx, kind: "P" | "C" = "P") => newDraft({ userId: "u-1", kind, vehicleId: ctx.row?.eq.id ?? null, schedule: ctx.row?.schedule ?? null, now: new Date("2026-10-28T15:00:00Z") })
+// Desde 2026-12 todo registro parte de una OT asignada (Trinorma): el borrador de prueba ya la trae.
+const start = (ctx: FlowCtx, kind: "P" | "C" = "P") => newDraft({ userId: "u-1", kind, vehicleId: ctx.row?.eq.id ?? null, schedule: ctx.row?.schedule ?? null, workOrderId: "ot-1", now: new Date("2026-10-28T15:00:00Z") })
+/** Un borrador SIN OT (de antes de la regla de 2026-12): sólo para lo que decide la pregunta «¿queda en taller?» cuando no hay OT. */
+const startNoOt = (ctx: FlowCtx, kind: "P" | "C" = "P") => ({ ...start(ctx, kind), workOrderId: null })
 
 /** Lleva un borrador preventivo hasta Revisar, con todo marcado «Realizado». */
 function preventiveAtReview(ctx: FlowCtx): FlowDraft {
@@ -82,7 +85,8 @@ describe("reductor del flujo: «Cambiar» desde Revisar", () => {
   it("cambiar el equipo invalida lectura y pauta: se detiene en la lectura", () => {
     const ctx = ctxFor()
     const env = buildFlowEnv(ctx)
-    let draft = preventiveAtReview(ctx)
+    // Sin OT el equipo se puede cambiar; con OT queda fijo (ver `pickEquipment`).
+    let draft: FlowDraft = { ...preventiveAtReview(ctx), workOrderId: null }
     draft = run(draft, ctx, { type: "goStep", step: 0, backToReview: true })
     draft = run(draft, ctx, { type: "pickEquipment", vehicleId: "veh-2", schedule: ctx.row!.schedule })
     expect(draft.readingText).toBe("")
@@ -348,7 +352,7 @@ describe("registro firmado", () => {
   it("una correctiva incompleta muestra el primer problema; completa, se valida (las fotos van en su propio paso)", () => {
     const ctx = ctxFor()
     const env = buildFlowEnv(ctx)
-    let draft = run(start(ctx, "C"), ctx, { type: "patch", patch: { readingText: "40400" } }, { type: "next", env })
+    let draft = run(startNoOt(ctx, "C"), ctx, { type: "patch", patch: { readingText: "40400" } }, { type: "next", env })
     expect(stepsFor("C")[draft.step]).toBe("trabajo")
     draft = run(draft, ctx, { type: "next", env })
     // «Trabajo» ya no exige fotos: eso se pide en «Fotos».
@@ -367,9 +371,12 @@ describe("registro firmado", () => {
     draft = run(draft, ctx, { type: "next", env })
     expect(stepsFor("C")[draft.step]).toBe("revisar")
     expect(validateAll(draft, stepsFor("C"), ctx)).toBeNull()
-    const built = buildRecord(draft, input(ctx))
+    // Sin OT no se firma (2026-12): la misma correctiva, enlazada a su OT, es la que llega al servidor.
+    expect(buildRecord(draft, input(ctx))).toEqual({ ok: false, message: "Para registrar un trabajo necesitas una OT asignada. Pídela a tu jefatura." })
+    const built = buildRecord({ ...draft, workOrderId: "ot-1" }, input(ctx))
     expect(built.ok && built.payload.kind === "C" && built.payload.jobs[0]?.hours).toBe(3)
-    expect(built.ok && built.payload.kind === "C" && built.payload.workshopReason).toBe("Espera un repuesto")
+    // Con OT la OT manda sobre el taller: el motivo de «sigue en taller» no viaja con el registro.
+    expect(built.ok && built.payload.kind === "C" && built.payload.workshopReason).toBeNull()
   })
 
   it("la correctiva no da por completo el borrador mientras falten las fotos, aunque el trabajo esté listo", () => {
@@ -383,7 +390,7 @@ describe("registro firmado", () => {
   it("trabajos: un tipo no se repite, repuestos o «sin repuestos» por trabajo, y el motivo de taller es obligatorio con «Sí»", () => {
     const ctx = ctxFor()
     const env = buildFlowEnv(ctx)
-    let draft = run(start(ctx, "C"), ctx, { type: "patch", patch: { readingText: "40400" } }, { type: "next", env },
+    let draft = run(startNoOt(ctx, "C"), ctx, { type: "patch", patch: { readingText: "40400" } }, { type: "next", env },
       { type: "jobAdd", workTypeId: "t-1" }, { type: "jobAdd", workTypeId: "t-1" }, { type: "jobAdd", workTypeId: "t-2" })
     expect(draft.jobs.map((job) => job.workTypeId)).toEqual(["t-1", "t-2"])
     draft = run(draft, ctx, { type: "noOilChange" }, { type: "patch", patch: { description: "Cambio de manguera", inWorkshop: true } },

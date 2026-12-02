@@ -3,7 +3,7 @@ import "fake-indexeddb/auto"
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { applyUpdate, fetchPublishedVersion } from "@/lib/mantencion/client/app-update"
-import { click, definePin, installServer, openAndDefinePin, setupMantAppSuite } from "./mant-app-support"
+import { click, definePin, installServer, openAndDefinePin, setupMantAppSuite, startRecordFromOt } from "./mant-app-support"
 
 vi.mock("next-auth/react", () => ({ signOut: vi.fn(), getSession: vi.fn(async () => null) }))
 
@@ -47,24 +47,21 @@ describe("App del mecánico: la actualización automática nunca recarga a mitad
     expect(lastCanReload()).toBe(true)
 
     // Un registro a medias: no recarga (y no vuelve a intentarlo mientras siga abierto).
-    click(/^Mantención correctiva/)
-    fireEvent.click(within(await screen.findByRole("group", { name: "Equipos" })).getByRole("button", { name: /KA-140/ }))
-    click("Continuar con KA-140")
+    startRecordFromOt("Correctiva")
     expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
-    expect(canReloadAsked.list[0]!()).toBe(false)
-    expect(applyUpdate).toHaveBeenCalledTimes(1)
+    // Lo que importa es que la recarga se niega mientras hay un registro abierto. Abrir la OT y cerrar su hoja puede volver a
+    // intentar aplicar la actualización: por eso se mira el permiso de recargar más reciente, no el número de intentos.
+    expect(canReloadAsked.list.at(-1)!()).toBe(false)
 
     // El diálogo «¿Salir del registro?» también bloquea.
     click("Salir del registro")
     const dialog = await screen.findByRole("alertdialog", { name: "¿Salir del registro?" })
-    expect(canReloadAsked.list[0]!()).toBe(false)
-    expect(applyUpdate).toHaveBeenCalledTimes(1)
+    expect(canReloadAsked.list.at(-1)!()).toBe(false)
 
     // «Guardar y salir» deja el avance guardado y vuelve al inicio: ahora sí se aplica.
     fireEvent.click(within(dialog).getByRole("button", { name: "Guardar y salir" }))
     expect(await screen.findByRole("region", { name: "Registros sin terminar" })).toBeTruthy()
-    await waitFor(() => expect(applyUpdate).toHaveBeenCalledTimes(2))
-    expect(lastCanReload()).toBe(true)
+    await waitFor(() => expect(lastCanReload()).toBe(true))
   })
 
   it("una hoja de la pantalla de inicio (no la conoce MantApp) también bloquea, y al cerrarla se aplica", async () => {

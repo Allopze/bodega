@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, type Dispatch } from "react"
 import type { AppHistoryRecord } from "@/lib/mantencion/contracts"
+import type { MantScheduleSnapshot } from "@/lib/mantencion/types"
 import { brandAndModel, formatReading, parseReadingInput, readingFromTyping, recordKindText } from "@/lib/mantencion/format"
 import { equipmentLabel, type FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { FlowAction } from "@/lib/mantencion/client/flow"
@@ -32,12 +33,14 @@ export function EquipmentSummary({ row, onChange }: { row: FleetRow; onChange?: 
  * pantalla, y no en un cuadro que tape lo que se está corrigiendo. El salto se
  * pregunta al teclear; la preventiva repetida, al tocar «Ver pauta».
  */
-export function StepLectura({ draft, dispatch, row, canAdjustMilestone = false, onChangeEquipment, onConfirm }: {
+export function StepLectura({ draft, dispatch, row, canAdjustMilestone = false, pautas = [], onChangeEquipment, onConfirm }: {
   draft: FlowDraft
   dispatch: Dispatch<FlowAction>
   row: FleetRow
   /** Puede decidir un salto de hito (jefatura): sin él, la pendiente es la única opción (UI-PAN-6). */
   canAdjustMilestone?: boolean
+  /** Pautas que el mecánico puede elegir para este equipo; la primera es la sugerida (ver `pautasElegibles`). */
+  pautas?: readonly MantScheduleSnapshot[]
   /** Sin él (registro desde una OT) el equipo queda fijo y no hay «Cambiar». */
   onChangeEquipment?: (() => void) | undefined
   /** Aplica el cambio y sigue al paso siguiente en un solo gesto. */
@@ -93,7 +96,7 @@ export function StepLectura({ draft, dispatch, row, canAdjustMilestone = false, 
         <p className="hint okline" role="status"><IconCheck />Lectura confirmada.</p>
       ) : null}
 
-      {draft.kind === "P" ? <div><PautaBox draft={draft} dispatch={dispatch} row={row} analysis={analysis} canAdjustMilestone={canAdjustMilestone} /></div> : null}
+      {draft.kind === "P" ? <div><PautaBox draft={draft} dispatch={dispatch} row={row} analysis={analysis} canAdjustMilestone={canAdjustMilestone} pautas={pautas} /></div> : null}
 
       {errors.duplicate && analysis.duplicate ? (
         <div className="ask" role="alert">

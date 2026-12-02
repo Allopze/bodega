@@ -1,7 +1,7 @@
-import { syncRecordSchema, type SyncCorrectiveRecord, type SyncPreventiveRecord, type SyncRecord } from "../contracts"
+import { MANT_RECORD_RULES_VERSION, MANT_SIN_OT_MESSAGE, syncRecordSchema, type SyncCorrectiveRecord, type SyncPreventiveRecord, type SyncRecord } from "../contracts"
 import { MANT_EQUIPMENT_FEATURES } from "../features"
 import { checklistFor } from "../schedule"
-import type { MantItemValue, MantPhotoKind } from "../types"
+import type { MantItemValue, MantPhotoKind, MantScheduleSnapshot } from "../types"
 import type { FleetRow } from "./fleet-view"
 import { draftPhotoIds, newDraft, partStockFields, stepsFor, type FlowDraft, type FlowStep } from "./flow-types"
 import { analyzeLecture, invalidPart, partQuantityMessage, parseQuantity, partsFilled } from "./flow-validate"
@@ -50,6 +50,9 @@ export function firstIssueMessage(issues: ReadonlyArray<{ code: string; message:
 
 export function buildRecord(draft: FlowDraft, input: SignInput): BuiltRecord {
   const { row } = input
+  // Toda preventiva y correctiva va dentro de una OT asignada (Trinorma 2026-12): sin ella no se firma, aunque el borrador venga
+  // de antes. El servidor lo exige igual a las apps con `appRulesVersion`.
+  if (!draft.workOrderId) return { ok: false, message: MANT_SIN_OT_MESSAGE }
   const analysis = analyzeLecture(draft, row)
   const reading = analysis.value
   if (reading === null) return { ok: false, message: "Falta la lectura del equipo." }
@@ -63,12 +66,12 @@ export function buildRecord(draft: FlowDraft, input: SignInput): BuiltRecord {
     offlineSince: input.offlineSince,
     deviceId: input.deviceId,
     appVersion: input.appVersion.slice(0, 40),
+    appRulesVersion: MANT_RECORD_RULES_VERSION,
     readingJumpConfirmed: analysis.jump !== null && draft.ackJump?.reading === reading && draft.ackJump.workDate === draft.workDate,
     duplicateConfirmed: analysis.duplicate !== null && draft.ackDuplicate === analysis.duplicate.id,
     correctsRecordId: draft.correctsRecordId,
     photos: photoList(draft),
-    // Sólo cuando hay OT: un registro común conserva exactamente la forma de antes.
-    ...(draft.workOrderId ? { workOrderId: draft.workOrderId } : {}),
+    workOrderId: draft.workOrderId,
   }
 
   let candidate: SyncPreventiveRecord | SyncCorrectiveRecord
@@ -188,9 +191,11 @@ export async function dropMissingPhotos(draft: FlowDraft): Promise<FlowDraft> {
  * `dropMissingPhotos`: si siguen referenciadas, el paso dice «Lista» sin imagen y el envío vuelve a
  * rechazarse con el mismo motivo (APP4-7).
  */
-export function draftFromRejected(item: QueueRecordItem, row: FleetRow, now: Date = new Date()): FlowDraft {
+export function draftFromRejected(item: QueueRecordItem, row: FleetRow, now: Date = new Date(), schedules: readonly MantScheduleSnapshot[] = []): FlowDraft {
   const { payload } = item
-  const schedule = row.schedule
+  // La pauta con que se firmó (puede no ser la del equipo): se retoma esa, no la propia, para que el reenvío diga lo mismo.
+  const signed = payload.kind === "P" ? schedules.find((entry) => entry.id === payload.scheduleId) : undefined
+  const schedule = signed ?? row.schedule
   const base = newDraft({ userId: item.authorUserId, kind: payload.kind, vehicleId: row.eq.id, schedule, now })
   const draft: FlowDraft = {
     ...base,

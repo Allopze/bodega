@@ -47,7 +47,7 @@ const input = (row: NonNullable<ReturnType<typeof rowWith>>) => ({ row, deviceId
 /** Preventiva en «Pauta» lista para firmar, con el checklist que armó el teléfono con `row`. */
 function readyPreventive(row: NonNullable<ReturnType<typeof rowWith>>): FlowDraft {
   const env = buildFlowEnv({ row, today: "2026-10-28" })
-  let draft = run(newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1", schedule: FEATURED, now: new Date("2026-10-28T15:00:00Z") }),
+  let draft = run(newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1", schedule: FEATURED, workOrderId: "ot-1", now: new Date("2026-10-28T15:00:00Z") }),
     { type: "patch", patch: { readingText: "40312" } }, { type: "next", env })
   for (let group = 0; group < groupChecklist(draft.checklist).length; group += 1) draft = run(draft, { type: "markGroup", group })
   return run(draft, { type: "next", env }, { type: "photo", slot: "filtros", id: UUID(11) },
@@ -58,7 +58,7 @@ describe("características congeladas al salir de «Lectura»", () => {
   it("el borrador fija las características del equipo y el checklist sale de ellas", () => {
     const row = rowWith(["ampliroll"])
     const env = buildFlowEnv({ row, today: "2026-10-28" })
-    const draft = run(newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1", schedule: FEATURED, now: new Date("2026-10-28T15:00:00Z") }),
+    const draft = run(newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1", schedule: FEATURED, workOrderId: "ot-1", now: new Date("2026-10-28T15:00:00Z") }),
       { type: "patch", patch: { readingText: "40312" } }, { type: "next", env })
     expect(draft.features).toEqual(["ampliroll"])
     expect(draft.checklist.map((item) => item.key)).toEqual(["amp", "general"])
@@ -95,7 +95,7 @@ describe("características congeladas al salir de «Lectura»", () => {
   it("un equipo sin características en el catálogo usa TODAS: el checklist trae todos los puntos de la pauta que aplican", () => {
     const row = rowWith(undefined)
     const env = buildFlowEnv({ row, today: "2026-10-28" })
-    const draft = run(newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1", schedule: FEATURED, now: new Date("2026-10-28T15:00:00Z") }),
+    const draft = run(newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1", schedule: FEATURED, workOrderId: "ot-1", now: new Date("2026-10-28T15:00:00Z") }),
       { type: "patch", patch: { readingText: "40312" } }, { type: "next", env })
     expect(draft.features).toEqual([...MANT_EQUIPMENT_FEATURES])
     expect(draft.checklist.map((item) => item.key)).toEqual(["amp", "gas", "general"])

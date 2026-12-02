@@ -2,7 +2,8 @@ import { webcrypto } from "node:crypto"
 import { Blob as NodeBlob } from "node:buffer"
 import { cleanup, configure, fireEvent, getConfig, render, screen, within } from "@testing-library/react"
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest"
-import { UUID, catalog, equipment, freshDb } from "@/lib/mantencion/client/__tests__/fixtures"
+import { ENTRY, UUID, catalog, equipment, freshDb, workOrder } from "@/lib/mantencion/client/__tests__/fixtures"
+import type { MantCatalog } from "@/lib/mantencion/contracts"
 import { refreshCatalog } from "@/lib/mantencion/client/catalog-sync"
 import { STORE, idbGetAll } from "@/lib/mantencion/client/db"
 import { loadDraft } from "@/lib/mantencion/client/drafts"
@@ -17,11 +18,18 @@ import { MantApp, resetBootForTests } from "../mant-app"
  */
 
 export const USER = { id: "u-1", name: "Javier Roa", email: "javier@e2e.chome.cl" }
-export const CATALOG = catalog("u-1", [equipment({ readings: [{ value: 39_900, date: "2026-10-01", source: "MP-BIO-0001" }], state: "proxima", remaining: 100, nextReading: 40_000 })])
+/*
+ * Desde 2026-12 el registro parte de una OT asignada (Trinorma): el equipo de la prueba tiene una OT en taller de este mecánico, y
+ * sus registros se hacen desde ella («Registrar el trabajo» → «Registrar preventiva»).
+ */
+export const CATALOG = {
+  ...catalog("u-1", [equipment({ readings: [{ value: 39_900, date: "2026-10-01", source: "MP-BIO-0001" }], state: "proxima", remaining: 100, nextReading: 40_000 })]),
+  workOrders: [workOrder({ status: "en_ejecucion", entry: ENTRY })],
+}
 export const calls: Array<{ method: string; url: string; auth: string | null; body?: unknown }> = []
 
 /** `recordsDown`: el servidor no recibe registros (503): el registro se queda en la cola, sin enviar, y sus fotos siguen en el teléfono. */
-export function installServer(options: { online: boolean; catalog?: typeof CATALOG; recordsDown?: boolean }) {
+export function installServer(options: { online: boolean; catalog?: MantCatalog; recordsDown?: boolean }) {
   Object.defineProperty(navigator, "onLine", { value: options.online, configurable: true })
   vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = String(url)
@@ -63,9 +71,17 @@ export async function definePin() {
 
 export async function openAndDefinePin() {
   await definePin()
-  // El saludo también está en la pantalla del PIN: la de inicio se reconoce por «Nuevo registro» y por traer el catálogo.
-  await screen.findByRole("region", { name: "Nuevo registro" })
+  // El saludo también está en la pantalla del PIN: la de inicio se reconoce por sus OT (o por el aviso sin OT) y por traer el catálogo.
+  await screen.findByRole("region", { name: /^(Órdenes de trabajo|Nuevo registro)$/ })
   await screen.findByRole("region", { name: "Le toca mantención" })
+}
+
+/** Desde la OT del equipo («OT-BIO-0001» por defecto): «Registrar el trabajo» y el tipo de registro. Parte en «Lectura». */
+export function startRecordFromOt(kind: "Preventiva" | "Correctiva", order: RegExp = /OT-BIO-0001/) {
+  const section = screen.getByRole("region", { name: "Órdenes de trabajo" })
+  fireEvent.click(within(section).getByRole("button", { name: order }))
+  click("Registrar el trabajo")
+  click(`Registrar ${kind.toLowerCase()}`)
 }
 
 /** Una foto guardada en el teléfono (Blob de Node, que IndexedDB también guarda en esta prueba). */
@@ -122,12 +138,11 @@ export async function expectSignedWithPhotos() {
 }
 
 /**
- * Preventiva completa desde «Le toca mantención» hasta «Firmar y guardar». `beforeSign` corre justo antes del último
+ * Preventiva completa desde la OT del equipo hasta «Firmar y guardar». `beforeSign` corre justo antes del último
  * toque (sirve para simular que una foto se pierde con la pantalla ya lista para firmar).
  */
 export async function signPreventive(options: { beforeSign?: () => Promise<void> } = {}) {
-  const due = screen.getByRole("region", { name: "Le toca mantención" })
-  fireEvent.click(within(due).getByRole("button", { name: /KA-140/ }))
+  startRecordFromOt("Preventiva")
   expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40010" } })
   // UI-PAN-6: la pendiente se hace siempre. Lo último cubierto fue el 30.000, así que toca el 40.000, y el mecánico no elige otro.
