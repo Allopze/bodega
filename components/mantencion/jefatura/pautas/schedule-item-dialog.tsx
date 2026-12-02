@@ -89,6 +89,7 @@ export function ScheduleItemDialog({ scheduleId, item, onClose }: { scheduleId: 
               <ChoiceChips
                 options={CONDITION_OPTIONS}
                 groups={CONDITION_GROUPS}
+                variant="compact"
                 value={requires}
                 onChange={setRequires}
                 aria-labelledby={requiresLabelId}
