@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test"
 import { listRecord } from "./helpers"
-import { campoLectura, definirPin, entrar, jpeg, nuevoContexto, teclearPin, ultimaLectura } from "./mantencion-app-helpers"
+import { campoLectura, definirPin, entrar, jpeg, nuevoContexto, registrarDesdeLaOt, teclearPin, ultimaLectura } from "./mantencion-app-helpers"
+import { abrirOtEnApp, anularOtsEnContextoPropio, crearOtsEnContextoPropio, equiposKmDeBiodiversa, registrarIngresoEnApp, type OtCreada } from "./mantencion-ot-helpers"
 
 /**
  * §16 E2E 1–4 · App del mecánico (`/m/mantencion`, PWA sin conexión).
@@ -14,6 +15,12 @@ import { campoLectura, definirPin, entrar, jpeg, nuevoContexto, teclearPin, ulti
  * `jefe.mant@e2e.chome.cl`. Tres equipos de Biodiversa en km quedan «Próximos»
  * (39.900 km → toca la de 40.000): las pruebas toman el primero de «Le toca
  * mantención» y nunca un código fijo.
+ *
+ * Desde 2026-12-02 la app SÓLO registra desde una OT asignada («Para registrar un trabajo necesitas una OT asignada. Pídela a tu
+ * jefatura.»): no hay «Mantención preventiva/correctiva» a secas en el inicio. Por eso cada escenario parte de una OT que crea la
+ * jefatura por la interfaz y de su ingreso a taller (`registrarIngresoEnApp`); el registro se abre desde la hoja de la OT. Las OT
+ * de la spec: A (preventiva del primero de «Le toca mantención»), B (correctiva, la reusan los escenarios 2, 4, 5 y 8), D (la
+ * segunda preventiva, escenario 7) y F (del mecánico 2, escenario 3). Al terminar se anulan, para devolver los equipos a «Operativo».
  *
  * Locators según «Locators in this repository» de AGENTS.md: `getByRole` (ignora lo
  * oculto) y `exact: true` donde un rótulo es prefijo de otro.
@@ -31,6 +38,12 @@ const PIN_MEC1 = "1111"
 const PIN_MEC2 = "2222"
 /** Equipo de la correctiva del escenario 2 (mecánico 1): el escenario 6 lo consulta como mecánico 2. */
 let equipoCorrectivaMec1 = ""
+/** Las OT de la spec (ver el encabezado) y los equipos de B, D y F; las crea el escenario 1. */
+let ots = {} as { a: OtCreada; b: OtCreada; d: OtCreada; f: OtCreada }
+let codigoB = ""
+let codigoD = ""
+/** Lo que dice la app cuando no hay una OT asignada desde la que registrar (el texto que ve el mecánico, no una constante del código). */
+const MANT_SIN_OT_MESSAGE = "Para registrar un trabajo necesitas una OT asignada. Pídela a tu jefatura."
 const CAMBIOS_EXPECTED = /ERR_INTERNET_DISCONNECTED|Failed to load resource|net::ERR_/
 
 /** Errores de consola y de página (§16: la consola de las E2E no debe traer errores). Sin señal el navegador avisa de las cargas que no pudo hacer: no son de la app. */
@@ -57,19 +70,22 @@ async function esperarSwListo(page: Page) {
   await expect.poll(() => tamano("mant-static-v2"), { timeout: 30_000 }).toBeGreaterThan(0)
 }
 
-/** Correctiva completa. Con `fotos` 1–3. Devuelve el código del equipo. Deja la pantalla en «Registro guardado». */
-async function registrarCorrectiva(page: Page, opciones: { indice?: number; descripcion: string; fotos?: number; enTaller?: boolean; sumarLectura?: number; antesDeLaLectura?: () => Promise<void> }): Promise<string> {
-  await page.getByRole("button", { name: /^Mantención correctiva/ }).click()
-  await expect(page.getByRole("heading", { name: "¿Qué equipo vas a mantener?" })).toBeVisible()
-  const fila = page.getByRole("group", { name: "Equipos", exact: true }).getByRole("button").nth(opciones.indice ?? 0)
-  const codigo = ((await fila.innerText()).split("\n")[0] ?? "").split(" · ")[0] ?? ""
-  await fila.click()
-  await page.getByRole("button", { name: `Continuar con ${codigo}`, exact: true }).click()
+/**
+ * Correctiva completa desde una OT abierta (en taller): abre su hoja, «Registrar correctiva», lectura, trabajo, fotos y firma. Con
+ * `fotos` 1–3. El equipo es el de la OT (sin paso «Equipo») y la OT lleva el taller (un chip con su folio en vez de «¿sigue en
+ * taller?»). Deja la pantalla en «Registro guardado».
+ */
+async function registrarCorrectivaDesdeOt(page: Page, opciones: { folio: string; descripcion: string; fotos?: number; sumarLectura?: number }): Promise<void> {
+  await abrirOtEnApp(page, opciones.folio)
+  await registrarDesdeLaOt(page, "correctiva")
+  await expect(page.getByText("Paso 2 de 5")).toBeVisible()
+  await expect(page.getByRole("button", { name: /^Cambiar equipo/ })).toHaveCount(0)
 
-  const ultima = await ultimaLectura(page)
+  // Un equipo sin lecturas previas (el ingreso a taller de la OT dejó la suya, 40.005 si no había otra) no dice «Última lectura».
+  await expect(page.getByText(/Última lectura registrada: [\d.]+|No hay lecturas anteriores de este equipo\./)).toBeVisible()
+  const ultima = await page.getByText(/Última lectura registrada: [\d.]+/).count() ? await ultimaLectura(page) : 40_000
   await campoLectura(page).fill(String(ultima + (opciones.sumarLectura ?? 50)))
   await page.getByRole("button", { name: "Continuar", exact: true }).click()
-  await opciones.antesDeLaLectura?.()
 
   // Un trabajo del primer tipo del catálogo: sus horas (por defecto 1 h) y «No se usaron repuestos» van dentro de su tarjeta.
   await page.getByRole("group", { name: "Agregar trabajo" }).getByRole("button").first().click()
@@ -79,23 +95,28 @@ async function registrarCorrectiva(page: Page, opciones: { indice?: number; desc
   await page.getByRole("checkbox", { name: "No se usaron repuestos" }).check()
   await page.getByLabel(/Conductores de las últimas 24 h/).fill("a")
   await page.getByRole("group", { name: "Conductores encontrados" }).getByRole("button").first().click()
-  // «¿Sigue en taller?» cierra el paso «Trabajo»; con «Sí» pide el motivo.
-  await page.getByRole("button", { name: opciones.enTaller === false ? "No, ya salió" : "Sí, sigue", exact: true }).click()
-  if (opciones.enTaller !== false) await page.getByLabel("¿Por qué sigue en taller?").fill("QA_ Espera un repuesto")
+  // Con una OT, ella lleva el taller: un chip con su folio reemplaza a «¿sigue en taller?».
+  await expect(page.getByRole("group", { name: "Orden de trabajo" }).getByText(opciones.folio)).toBeVisible()
+  await expect(page.getByText("¿El equipo sigue en taller?")).toHaveCount(0)
   await page.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
 
   // Las fotos tienen su propio paso (4/5), a todo el ancho como las de la preventiva.
   await expect(page.getByText("Paso 4 de 5")).toBeVisible()
   const cantidad = opciones.fotos ?? 1
   for (let n = 1; n <= cantidad; n++) {
-    await page.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(page, `${codigo} foto ${n}`))
+    await page.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(page, `${opciones.folio} foto ${n}`))
     await expect(page.getByRole("img", { name: `Foto ${n} del trabajo` })).toBeVisible()
   }
   await page.getByRole("button", { name: "Revisar registro", exact: true }).click()
   await page.getByRole("button", { name: "Firmar y guardar", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Registro guardado" })).toBeVisible()
-  return codigo
 }
+
+/**
+ * El inicio de la app: con OT abiertas asignadas ese es el trabajo del día («Órdenes de trabajo») y no se ofrece «Nuevo registro»; sin
+ * ellas, «Nuevo registro» dice cómo conseguir una OT. Se reconoce por cualquiera de las dos secciones.
+ */
+const inicio = (page: Page) => page.getByRole("region", { name: "Nuevo registro" }).or(page.getByRole("region", { name: "Órdenes de trabajo" }))
 
 const resumen = (page: Page) => page.getByRole("region", { name: "Mis últimos registros" })
 
@@ -105,7 +126,6 @@ test.describe("App del mecánico", () => {
   let errores: string[]
   let codigoPreventiva = ""
   let folioPreventiva = ""
-  let codigoCorrectiva = ""
   const respuestasRegistro: Array<{ id: string; estado: number }> = []
 
   test.beforeAll(async ({ browser }) => {
@@ -164,7 +184,7 @@ test.describe("App del mecánico", () => {
     }
   })
 
-  test("1 · con señal: desde «Le toca mantención», «Todo realizado» por sistema, una excepción con motivo, «Cambiar», firmar y folio", async () => {
+  test("1 · sin OT no hay registro; con la OT de la jefatura y su ingreso, desde «Le toca mantención»: «Todo realizado» por sistema, una excepción con motivo, «Cambiar», firmar y folio", async ({ browser }) => {
     await entrar(pagina, MEC1)
     await definirPin(pagina, PIN_MEC1)
     await esperarSwListo(pagina)
@@ -174,13 +194,49 @@ test.describe("App del mecánico", () => {
     await expect(primero).toBeVisible({ timeout: 30_000 })
     codigoPreventiva = ((await primero.innerText()).split("\n")[0] ?? "").split(" · ")[0] ?? ""
     expect(codigoPreventiva).not.toBe("")
-    await primero.click()
 
-    // Entra directo al paso 2 con el equipo ya elegido.
+    // Sin una OT abierta del equipo la app no abre un registro: ya no hay «Mantención preventiva/correctiva» a secas en el inicio y
+    // tocar el equipo que toca dice qué hacer (Trinorma 2026-12).
+    await expect(pagina.getByRole("button", { name: /^Mantención (preventiva|correctiva)/ })).toHaveCount(0)
+    await expect(pagina.getByRole("region", { name: "Nuevo registro" })).toContainText(MANT_SIN_OT_MESSAGE)
+    await primero.click()
+    await expect(pagina.getByRole("button", { name: MANT_SIN_OT_MESSAGE, exact: true })).toBeVisible()
+    await expect(pagina.getByText("Paso 2 de 5")).toHaveCount(0)
+
+    // La jefatura crea las OT de la spec (por la interfaz): A es la preventiva del primero que toca; B (correctiva) y D (otra
+    // preventiva) usan los otros dos «Próximos»; F es del mecánico 2 en otro equipo.
+    const baseURL = test.info().project.use.baseURL ?? "http://localhost:3100"
+    const codigos = await equiposKmDeBiodiversa()
+    const otros = codigos.slice(0, 3).filter((codigo) => codigo !== codigoPreventiva)
+    expect(otros, "los tres «Próximos» incluyen al primero que toca").toHaveLength(2)
+    codigoD = otros[0]!
+    codigoB = otros[1]!
+    const creadas = await crearOtsEnContextoPropio(browser, baseURL, [
+      { equipo: codigoPreventiva, mecanico: NOMBRE_MEC1, falla: "", pide: "Mantención", mantencion: "QA_ Mantención programada A" },
+      { equipo: codigoB, mecanico: NOMBRE_MEC1, falla: "QA_ Fuga de aceite en la manguera B" },
+      { equipo: codigoD, mecanico: NOMBRE_MEC1, falla: "", pide: "Mantención", mantencion: "QA_ Mantención programada D" },
+      { equipo: codigos[6]!, mecanico: NOMBRE_MEC2, falla: "QA_ Ruido en el eje F" },
+    ])
+    ots = { a: creadas[0]!, b: creadas[1]!, d: creadas[2]!, f: creadas[3]! }
+    const { a } = ots
+
+    // El teléfono la trae al actualizar, y «Le toca mantención» abre la OT del equipo (no un registro suelto).
+    await pagina.getByRole("button", { name: "Actualizar", exact: true }).click()
+    await expect(pagina.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(a.folio) })).toBeVisible({ timeout: 30_000 })
+    await toca.getByRole("button", { name: new RegExp(`^${codigoPreventiva}`) }).first().click()
+    const hojaDeLaOt = pagina.getByRole("dialog", { name: a.folio, exact: true })
+    await expect(hojaDeLaOt).toBeVisible()
+    await hojaDeLaOt.getByRole("button", { name: "Cerrar", exact: true }).click()
+    await expect(hojaDeLaOt).toHaveCount(0)
+
+    // Ingreso a taller y, desde la hoja, «Registrar preventiva»: entra directo al paso 2 con el equipo de la OT.
+    await registrarIngresoEnApp(pagina, a.folio)
+    await registrarDesdeLaOt(pagina, "preventiva")
     await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+    await expect(pagina.getByRole("button", { name: /^Cambiar equipo/ })).toHaveCount(0)
     const ultima = await ultimaLectura(pagina)
-    await campoLectura(pagina).fill(String(ultima + 110))
-    // UI-PAN-6: la pendiente se hace siempre. El equipo tiene hecha la de 30.000 (declarada), así que toca la de 40.000, y a 40.010 va a tiempo.
+    await campoLectura(pagina).fill(String(ultima + 105))
+    // UI-PAN-6: la pendiente se hace siempre. El equipo tiene hecha la de 30.000 (declarada), así que toca la de 40.000, y a unos 40.010 va a tiempo.
     // Una línea con lo que toca y los ítems; «a tiempo» va tras «Ver detalle» (crítica 2026-12-01, R3).
     await expect(pagina.getByTestId("hito-titular")).toHaveText(/^Toca la de 40\.000 km · \d+ ítems$/)
     await pagina.getByRole("button", { name: "Ver detalle", exact: true }).click()
@@ -232,6 +288,7 @@ test.describe("App del mecánico", () => {
     await pagina.getByRole("button", { name: "Firmar y guardar", exact: true }).click()
     await expect(pagina.getByRole("heading", { name: "Registro guardado" })).toBeVisible()
     await expect(pagina.getByText("Ya llegó a la plataforma.")).toBeVisible({ timeout: 60_000 })
+    await expect(pagina.getByText(`Quedó enlazado a ${a.folio}.`)).toBeVisible()
     const linea = await pagina.getByText(new RegExp(`^MP-BIO-\\d{4} · ${codigoPreventiva}$`)).innerText()
     folioPreventiva = linea.split(" · ")[0] ?? ""
     expect(folioPreventiva).toMatch(/^MP-BIO-\d{4}$/)
@@ -241,26 +298,25 @@ test.describe("App del mecánico", () => {
     expect(errores).toEqual([])
   })
 
-  test("2 · sin conexión: correctiva con 3 fotos y actualización de taller; recargar; al volver la señal se sincroniza sin duplicados", async () => {
+  test("2 · sin conexión: correctiva de la OT con 3 fotos; recargar; al volver la señal se sincroniza sin duplicados", async () => {
+    expect(ots.b, "depende del escenario 1").toBeTruthy()
+    // El ingreso a taller se registra con señal; después se corta la señal para el registro.
+    await registrarIngresoEnApp(pagina, ots.b.folio)
+    await pagina.getByRole("dialog", { name: ots.b.folio, exact: true }).getByRole("button", { name: "Cerrar", exact: true }).click()
     await pagina.getByRole("button", { name: "Actualizar", exact: true }).click().catch(() => {})
     await esperarSwListo(pagina)
     await telefono.setOffline(true)
 
-    codigoCorrectiva = await registrarCorrectiva(pagina, { descripcion: "QA_ Cambio de manguera sin señal", fotos: 3, enTaller: true })
-    equipoCorrectivaMec1 = codigoCorrectiva
-    await expect(pagina.getByText("Folio pendiente · " + codigoCorrectiva)).toBeVisible()
+    await registrarCorrectivaDesdeOt(pagina, { folio: ots.b.folio, descripcion: "QA_ Cambio de manguera sin señal", fotos: 3 })
+    equipoCorrectivaMec1 = codigoB
+    await expect(pagina.getByText("Folio pendiente · " + codigoB)).toBeVisible()
     await expect(pagina.getByText(/Está guardado en el teléfono\. Se enviará solo/)).toBeVisible()
     await pagina.getByRole("button", { name: "Volver al inicio", exact: true }).click()
 
-    // El equipo en taller aparece sin esperar al servidor y se puede actualizar.
-    const taller = pagina.getByRole("region", { name: /^Equipos? en taller$/ })
-    await expect(taller.getByText(codigoCorrectiva)).toBeVisible()
-    await taller.getByRole("button", { name: `Actualizar estado de ${codigoCorrectiva}` }).click()
-    const hoja = pagina.getByRole("dialog", { name: "Estado del equipo" })
-    await hoja.getByRole("button", { name: "Sigue en taller", exact: true }).click()
-    await hoja.getByLabel("¿Por qué aún no sale?").fill("Esperando repuesto")
-    await hoja.getByRole("button", { name: "Guardar estado", exact: true }).click()
-    await expect(pagina.getByText("Estado guardado en el teléfono.")).toBeVisible()
+    // La OT muestra el trabajo registrado aunque aún no llegó al servidor.
+    const hojaOt = await abrirOtEnApp(pagina, ots.b.folio)
+    await expect(hojaOt.getByText(/Correctiva · Folio pendiente/)).toBeVisible()
+    await hojaOt.getByRole("button", { name: "Cerrar", exact: true }).click()
 
     // Recargar sin señal: la app abre desde el caché y no se perdió nada.
     await pagina.reload()
@@ -268,8 +324,7 @@ test.describe("App del mecánico", () => {
     await expect(resumen(pagina).getByText("Folio pendiente")).toBeVisible()
     // Pendiente de envío se dice «Por enviar» en toda la app (UI-APP-5; antes «En el teléfono»).
     await expect(resumen(pagina).getByText("Por enviar", { exact: true })).toBeVisible()
-    await expect(pagina.getByRole("region", { name: /^Equipos? en taller$/ }).getByText(codigoCorrectiva)).toBeVisible()
-    await expect(pagina.getByText(/Sin señal · 2 registros guardados|Sin señal · 1 registro guardado/)).toBeVisible()
+    await expect(pagina.getByText(/Sin señal · 1 registro guardado|Sin señal · 2 registros guardados/)).toBeVisible()
 
     // Vuelve la señal: se envía solo, una sola vez.
     await telefono.setOffline(false)
@@ -285,11 +340,11 @@ test.describe("App del mecánico", () => {
   })
 
   test("4 · salto de lectura: pide confirmar con la pregunta, y la jefatura lo ve como alerta", async ({ browser }) => {
-    await pagina.getByRole("button", { name: /^Mantención correctiva/ }).click()
-    const fila = pagina.getByRole("group", { name: "Equipos", exact: true }).getByRole("button").first()
-    const codigo = ((await fila.innerText()).split("\n")[0] ?? "").split(" · ")[0] ?? ""
-    await fila.click()
-    await pagina.getByRole("button", { name: `Continuar con ${codigo}`, exact: true }).click()
+    expect(ots.b, "depende del escenario 1").toBeTruthy()
+    // Otro registro de la misma OT (ya en taller): «Registrar correctiva» sigue en «Más acciones» de su hoja.
+    await abrirOtEnApp(pagina, ots.b.folio)
+    await registrarDesdeLaOt(pagina, "correctiva")
+    await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
     const ultima = await ultimaLectura(pagina)
     await campoLectura(pagina).fill(String(ultima + 363_000))
 
@@ -307,16 +362,15 @@ test.describe("App del mecánico", () => {
     await pagina.getByRole("button", { name: "Continuar", exact: true }).click()
     await expect(pagina.getByText("Paso 3 de 5")).toBeVisible()
 
-    // Mismo orden que `registrarCorrectiva`: trabajos con sus repuestos y «¿sigue en taller?»; después, las fotos en su paso.
+    // Mismo orden que `registrarCorrectivaDesdeOt`: trabajos con sus repuestos; la OT lleva el taller; después, las fotos en su paso.
     await pagina.getByRole("group", { name: "Agregar trabajo" }).getByRole("button").first().click()
     await pagina.getByRole("button", { name: "No se cambió aceite", exact: true }).click()
     await pagina.getByLabel("Trabajo realizado").fill("QA_ Lectura con salto confirmado")
     await pagina.getByRole("checkbox", { name: "No se usaron repuestos" }).check()
     await pagina.getByLabel(/Conductores de las últimas 24 h/).fill("a")
     await pagina.getByRole("group", { name: "Conductores encontrados" }).getByRole("button").first().click()
-    await pagina.getByRole("button", { name: "No, ya salió", exact: true }).click()
     await pagina.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
-    await pagina.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(pagina, `${codigo} salto`))
+    await pagina.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(pagina, `${codigoB} salto`))
     await expect(pagina.getByRole("img", { name: "Foto 1 del trabajo" })).toBeVisible()
     await pagina.getByRole("button", { name: "Revisar registro", exact: true }).click()
     await pagina.getByRole("button", { name: "Firmar y guardar", exact: true }).click()
@@ -339,13 +393,14 @@ test.describe("App del mecánico", () => {
     }
     expect(errores).toEqual([])
   })
+
   test("7 · la pendiente se hace siempre: la app dice qué toca sin ofrecer otro intervalo, y una preventiva firmada sin señal llega al volver, una sola vez", async () => {
+    expect(ots.d, "depende del escenario 1").toBeTruthy()
     await pagina.getByRole("button", { name: "Volver al inicio", exact: true }).click().catch(() => {})
-    await pagina.getByRole("button", { name: /^Mantención preventiva/ }).click()
-    const fila = pagina.getByRole("group", { name: "Equipos", exact: true }).getByRole("button").first()
-    const codigo = ((await fila.innerText()).split("\n")[0] ?? "").split(" · ")[0] ?? ""
-    await fila.click()
-    await pagina.getByRole("button", { name: `Continuar con ${codigo}`, exact: true }).click()
+    // La segunda preventiva es de la OT D (otro «Próximo»): ingreso con señal y registro desde su hoja.
+    await registrarIngresoEnApp(pagina, ots.d.folio)
+    await registrarDesdeLaOt(pagina, "preventiva")
+    await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
     const ultima = await ultimaLectura(pagina)
     await campoLectura(pagina).fill(String(ultima + 600))
 
@@ -375,7 +430,7 @@ test.describe("App del mecánico", () => {
     // Se firma SIN señal: queda en el teléfono con el hito que vio el mecánico y se envía solo al volver la señal.
     await telefono.setOffline(true)
     await pagina.getByRole("button", { name: "Firmar y guardar", exact: true }).click()
-    await expect(pagina.getByText("Folio pendiente · " + codigo)).toBeVisible()
+    await expect(pagina.getByText("Folio pendiente · " + codigoD)).toBeVisible()
     await telefono.setOffline(false)
     await expect(pagina.getByText("Ya llegó a la plataforma.")).toBeVisible({ timeout: 90_000 })
     const enviados = respuestasRegistro.filter((respuesta) => respuesta.estado === 200)
@@ -435,6 +490,7 @@ test.describe("Salir de un registro", () => {
   test.describe.configure({ mode: "serial" })
 
   test("5 · salir guarda el avance (sobrevive a recargar) y descartar es una acción aparte", async ({ browser }) => {
+    expect(ots.b, "depende del escenario 1").toBeTruthy()
     const telefono = await nuevoContexto(browser, { width: 390, height: 844 })
     const pagina = await telefono.newPage()
     const errores = vigilarConsola(pagina)
@@ -443,11 +499,10 @@ test.describe("Salir de un registro", () => {
       await entrar(pagina, MEC1)
       await definirPin(pagina, PIN_MEC1)
 
-      await pagina.getByRole("button", { name: /^Mantención correctiva/ }).click()
-      const fila = pagina.getByRole("group", { name: "Equipos", exact: true }).getByRole("button").first()
-      const codigo = ((await fila.innerText()).split("\n")[0] ?? "").split(" · ")[0] ?? ""
-      await fila.click()
-      await pagina.getByRole("button", { name: `Continuar con ${codigo}`, exact: true }).click()
+      // El registro parte de la OT B (ya en taller): «Registrar correctiva» de su hoja.
+      await abrirOtEnApp(pagina, ots.b.folio)
+      await registrarDesdeLaOt(pagina, "correctiva")
+      const codigo = codigoB
       await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
 
       // «Salir» está en la barra de arriba en cada paso; el diálogo conserva por defecto.
@@ -473,7 +528,7 @@ test.describe("Salir de un registro", () => {
       // Descartar es la única forma de perderlo.
       await pagina.getByRole("button", { name: "Salir del registro", exact: true }).click()
       await dialogo.getByRole("button", { name: "Descartar registro", exact: true }).click()
-      await expect(pagina.getByRole("region", { name: "Nuevo registro" })).toBeVisible()
+      await expect(inicio(pagina)).toBeVisible()
       await expect(borradores).toHaveCount(0)
       expect(errores).toEqual([])
     } finally {
@@ -492,6 +547,7 @@ test.describe("Actualización automática tras un deploy", () => {
    * 10 minutos corta el bucle (una sola recarga por versión publicada). Cada versión nueva usa otro nombre para no heredar el freno.
    */
   test("8 · deploy con la app abierta: recarga una vez desde el inicio; con un registro o una hoja abiertos espera; con la sesión vencida no recarga", async ({ browser }) => {
+    expect(ots.b, "depende del escenario 1").toBeTruthy()
     const telefono = await nuevoContexto(browser, { width: 390, height: 844 })
     const pagina = await telefono.newPage()
     const errores = vigilarConsola(pagina)
@@ -545,7 +601,7 @@ test.describe("Actualización automática tras un deploy", () => {
       // 1 · Desde el inicio: recarga UNA vez y no entra en bucle aunque la página nueva siga viendo «otra versión».
       await volverAlPrimerPlano()
       await expect.poll(() => cargas, { timeout: 60_000 }).toBe(1)
-      await expect(pagina.getByRole("region", { name: "Nuevo registro" })).toBeVisible({ timeout: 30_000 })
+      await expect(inicio(pagina)).toBeVisible({ timeout: 30_000 })
       const consultasTrasRecargar = consultasVersion
       const descargasTrasRecargar = descargasHtml
       const intentoTrasRecargar = await intento()
@@ -560,11 +616,9 @@ test.describe("Actualización automática tras un deploy", () => {
       // 2 · Con un registro abierto no recarga ni descarga nada; al salir al inicio (guardando el avance) sí, y el borrador sigue ahí.
       publicada = "e2e-despliegue-2"
       cargas = 0
-      await pagina.getByRole("button", { name: /^Mantención correctiva/ }).click()
-      const fila = pagina.getByRole("group", { name: "Equipos", exact: true }).getByRole("button").first()
-      const codigo = ((await fila.innerText()).split("\n")[0] ?? "").split(" · ")[0] ?? ""
-      await fila.click()
-      await pagina.getByRole("button", { name: `Continuar con ${codigo}`, exact: true }).click()
+      await abrirOtEnApp(pagina, ots.b.folio)
+      await registrarDesdeLaOt(pagina, "correctiva")
+      const codigo = codigoB
       await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
       const consultasConRegistro = consultasVersion
       const descargasConRegistro = descargasHtml
@@ -600,7 +654,7 @@ test.describe("Actualización automática tras un deploy", () => {
       await expect(hoja).toBeVisible()
       await hoja.getByRole("button", { name: "Cerrar", exact: true }).first().click()
       await expect.poll(() => cargas, { timeout: 60_000 }).toBe(1)
-      await expect(pagina.getByRole("region", { name: "Nuevo registro" })).toBeVisible({ timeout: 30_000 })
+      await expect(inicio(pagina)).toBeVisible({ timeout: 30_000 })
 
       // 4 · Sesión vencida: el HTML nuevo es una redirección al login. El worker no lo guarda como «la app» y la app no recarga hacia el login.
       publicada = "e2e-despliegue-4"
@@ -614,7 +668,7 @@ test.describe("Actualización automática tras un deploy", () => {
       await dejarPasarTiempo()
       expect(cargas).toBe(0)
       expect(await textoShell()).toBe(shellAntes)
-      await expect(pagina.getByRole("region", { name: "Nuevo registro" })).toBeVisible()
+      await expect(inicio(pagina)).toBeVisible()
       expect(await intento()).toContain("e2e-despliegue-4")
 
       expect(errores).toEqual([])
@@ -626,6 +680,7 @@ test.describe("Actualización automática tras un deploy", () => {
 
 test.describe("Tablet compartida", () => {
   test("3 · dos mecánicos sin señal con cambio de cuenta por PIN: cada registro llega con su autor", async ({ browser }) => {
+    expect(ots.f, "depende del escenario 1").toBeTruthy()
     const tablet = await nuevoContexto(browser, { width: 820, height: 1180 })
     const pagina = await tablet.newPage()
     const errores = vigilarConsola(pagina)
@@ -639,10 +694,13 @@ test.describe("Tablet compartida", () => {
       await entrar(pagina, MEC2)
       await definirPin(pagina, PIN_MEC2)
       await esperarSwListo(pagina)
+      // El ingreso a taller de su OT (F) se registra con señal; el registro, sin ella.
+      await registrarIngresoEnApp(pagina, ots.f.folio)
+      await pagina.getByRole("dialog", { name: ots.f.folio, exact: true }).getByRole("button", { name: "Cerrar", exact: true }).click()
 
       // Sin señal: mecánico 2 registra, cambia a mecánico 1 con su PIN y registra el suyo.
       await tablet.setOffline(true)
-      await registrarCorrectiva(pagina, { indice: 1, descripcion: "QA_ Tablet mecánico dos", fotos: 1, enTaller: false })
+      await registrarCorrectivaDesdeOt(pagina, { folio: ots.f.folio, descripcion: "QA_ Tablet mecánico dos", fotos: 1 })
       await pagina.getByRole("button", { name: "Volver al inicio", exact: true }).click()
 
       await pagina.getByRole("button", { name: /^Cuenta de .*Cambiar de cuenta/ }).click()
@@ -651,7 +709,8 @@ test.describe("Tablet compartida", () => {
       await expect(pagina.getByText(/PIN incorrecto\. Te quedan 4 intentos\./)).toBeVisible()
       await teclearPin(pagina, PIN_MEC1)
       await expect(pagina.getByText(`Ahora registras como ${NOMBRE_MEC1}.`)).toBeVisible()
-      await registrarCorrectiva(pagina, { indice: 0, descripcion: "QA_ Tablet mecánico uno", fotos: 1, enTaller: false })
+      // La OT B del mecánico 1 ya está en taller: su correctiva sale de «Registrar correctiva» de la hoja.
+      await registrarCorrectivaDesdeOt(pagina, { folio: ots.b.folio, descripcion: "QA_ Tablet mecánico uno", fotos: 1 })
       await pagina.getByRole("button", { name: "Volver al inicio", exact: true }).click()
       await expect(resumen(pagina).getByText("Folio pendiente")).toHaveCount(1)
 
@@ -676,5 +735,12 @@ test.describe("Tablet compartida", () => {
     } finally {
       await tablet.close()
     }
+  })
+})
+
+test.describe("Limpieza", () => {
+  test("9 · la jefatura anula las OT de la spec: los equipos vuelven a «Operativo» para las demás", async ({ browser }) => {
+    test.skip(!ots.a, "Depende del escenario 1")
+    await anularOtsEnContextoPropio(browser, test.info().project.use.baseURL ?? "http://localhost:3100", [ots.a, ots.b, ots.d, ots.f], "QA_ Fin de la prueba de la app del mecánico")
   })
 })
