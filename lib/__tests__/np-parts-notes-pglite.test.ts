@@ -1095,8 +1095,13 @@ describe("cerrar o anular la OT rechaza las líneas de nota que nadie resolvió"
     workshopExitAt: "2026-11-04T08:00:00Z", finishedAt: "2026-11-04T08:00:00Z", finishedByUserId: IDS.mecBio,
     receivedAt: "2026-11-04T09:00:00Z", receiverName: "Pedro Soto", receivedByUserId: IDS.jefe, receivedRecordedAt: "2026-11-04T09:00:00Z",
   }).where(eq(schema.mantWorkOrders.id, workOrderId))
+  // Cerrar una correctiva pide diagnóstico y trabajo realizado con la regla de cierre 1; en una rama sin ella se ignoran.
+  const CORRECTIVE_CLOSURE = {
+    diagnosis: "Fuga en el circuito hidráulico de la pluma",
+    workPerformed: "Reparación de la fuga y prueba del circuito",
+  }
   const conform = async (workOrderId: string) => transitions.conformWorkOrder(await actorOf(IDS.adminBio), {
-    workOrderId, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena",
+    workOrderId, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena", ...CORRECTIVE_CLOSURE,
   })
   /** Todo lo que la prueba compara de una nota: ella y sus líneas, tal como están en la base. */
   const snapshotOf = async (note: Created) => ({ note: await noteRow(note.noteId), lines: await Promise.all(note.itemIds.map(itemRow)) })

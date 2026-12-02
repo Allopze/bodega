@@ -118,11 +118,17 @@ async function signedRecordFor(workOrderId: string) {
   })
 }
 
+/** Lo que pide cerrar una correctiva con la regla de cierre 1 (diagnóstico y trabajo realizado, ≥5 caracteres). En una rama sin esa regla los campos se ignoran; con ella, son obligatorios. Se pasan con spread para que compile en ambas. */
+const CORRECTIVE_CLOSURE = {
+  diagnosis: "Fuga en el circuito hidráulico de la pluma",
+  workPerformed: "Reparación de la fuga y prueba del circuito",
+}
+
 /** Lleva la OT a «por conformidad» con los servicios reales (registro firmado, terminada y recibida en taller). */
 async function toConformity(workOrderId: string) {
   await signedRecordFor(workOrderId)
   const finished = await otTransitions.finishWorkOrder(await actorOf(IDS.mecBio), {
-    workOrderId, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null,
+    workOrderId, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null, ...CORRECTIVE_CLOSURE,
   })
   expect(finished.ok, finished.ok ? "" : finished.message).toBe(true)
   const received = await otTransitions.receiveWorkOrder(await actorOf(IDS.jefe), {
@@ -134,7 +140,7 @@ async function toConformity(workOrderId: string) {
 /** La conformidad («recepción en faena») la firma el administrador de contrato de la faena (`mant:ot:conform`). Sin afirmar. */
 async function conform(workOrderId: string) {
   return otTransitions.conformWorkOrder(await actorOf(IDS.adminBio), {
-    workOrderId, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena",
+    workOrderId, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena", ...CORRECTIVE_CLOSURE,
   })
 }
 

@@ -197,15 +197,21 @@ async function alerts() {
   return (await testDb.select().from(schema.notifications)).filter((row) => row.type === "mant_np_stock_pending")
 }
 
+/** Lo que pide cerrar una correctiva con la regla de cierre 1 (diagnóstico y trabajo realizado, ≥5 caracteres). En una rama sin esa regla los campos se ignoran; con ella, son obligatorios. Se pasan con spread para que compile en ambas. */
+const CORRECTIVE_CLOSURE = {
+  diagnosis: "Fuga en el circuito hidráulico de la pluma",
+  workPerformed: "Reparación de la fuga y prueba del circuito",
+}
+
 /** Lleva la OT hasta «cerrada» por los servicios reales (el registro ya está firmado). */
 async function conform(workOrderId: string) {
   const items = await testDb.select().from(schema.mantWorkOrderItems).where(eq(schema.mantWorkOrderItems.workOrderId, workOrderId))
   ok(await transitions.markWorkOrderItems(await actorOf(IDS.mecBio), {
     workOrderId, marks: items.map((item) => ({ itemId: item.id, done: "si" as const, note: null })), added: [],
   }))
-  ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null }))
+  ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null, ...CORRECTIVE_CLOSURE }))
   ok(await transitions.receiveWorkOrder(await actorOf(IDS.jefe), { workOrderId, receivedAt: new Date().toISOString(), receiverName: "Pedro Retira" }))
-  return ok(await transitions.conformWorkOrder(await actorOf(IDS.adminBio), { workOrderId, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena" }))
+  return ok(await transitions.conformWorkOrder(await actorOf(IDS.adminBio), { workOrderId, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena", ...CORRECTIVE_CLOSURE }))
 }
 
 beforeAll(async () => {
