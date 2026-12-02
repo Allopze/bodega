@@ -331,9 +331,24 @@ export function receiptStageCard(page: Page, stage: "Oficina" | "Faena") {
   return page.getByRole("button", { name: new RegExp(`^Recepción en ${stage}`, "i") })
 }
 
-/** Los toast de Sonner tapan botones; esperar a que se vayan evita clics perdidos. */
+/**
+ * Los toast de Sonner tapan botones; que no quede ninguno evita clics perdidos.
+ *
+ * Los cierra por su botón «Cerrar notificación» en vez de esperar a que se vayan solos. Sonner no cierra un aviso mientras cree que
+ * el puntero está sobre la pila, y esa pausa puede quedar pegada: tras tocar el «Deshacer» de un aviso (un botón del propio toast) el
+ * puntero queda sobre la pila y, aun moviendo el mouse a otra parte, dos avisos seguían ahí 15 s después y tapaban «Ver cambios» de
+ * la barra de borrador de las pautas (`mantencion-3b-pautas`, 2026-12-02; intermitente: otras corridas lo soltaban a los 4 s).
+ * Esperar con `toHaveCount(0)` depende de ese reloj; el botón de cierre no depende ni del reloj ni del puntero.
+ */
 export async function waitForToastsToClear(page: Page) {
-  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 })
+  const toasts = page.locator("[data-sonner-toast]")
+  await expect(async () => {
+    for (const close of await page.getByRole("button", { name: "Cerrar notificación", exact: true }).all()) {
+      // Un aviso puede irse solo mientras tanto: el clic perdido no es un fallo, el conteo de abajo es la condición.
+      await close.click({ timeout: 2_000 }).catch(() => undefined)
+    }
+    await expect(toasts).toHaveCount(0, { timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
 }
 
 /**

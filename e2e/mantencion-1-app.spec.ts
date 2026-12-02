@@ -1,7 +1,10 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test"
-import { listRecord } from "./helpers"
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test"
+import { E2E_TWIN_SCHEDULE } from "./fixtures/mantencion-twin-schedule"
+import { listRecord, login } from "./helpers"
+import { fichaValue, fillEquipmentForm, idFromPath, withSql } from "./mantencion-3-helpers"
 import { campoLectura, definirPin, entrar, jpeg, nuevoContexto, registrarDesdeLaOt, teclearPin, ultimaLectura } from "./mantencion-app-helpers"
 import { abrirOtEnApp, anularOtsEnContextoPropio, crearOtsEnContextoPropio, equiposKmDeBiodiversa, registrarIngresoEnApp, type OtCreada } from "./mantencion-ot-helpers"
+import { ADMIN_CONTRATO, entrarPlataforma, esperarEstado } from "./notas-pedido-helpers"
 
 /**
  * §16 E2E 1–4 · App del mecánico (`/m/mantencion`, PWA sin conexión).
@@ -21,6 +24,10 @@ import { abrirOtEnApp, anularOtsEnContextoPropio, crearOtsEnContextoPropio, equi
  * jefatura por la interfaz y de su ingreso a taller (`registrarIngresoEnApp`); el registro se abre desde la hoja de la OT. Las OT
  * de la spec: A (preventiva del primero de «Le toca mantención»), B (correctiva, la reusan los escenarios 2, 4, 5 y 8), D (la
  * segunda preventiva, escenario 7) y F (del mecánico 2, escenario 3). Sólo A y D gastan «Próximos»: queda uno para `mantencion-3a`. Al terminar se anulan, para devolver los equipos a «Operativo».
+ *
+ * El escenario 10 («Pauta a usar») es autocontenido: da de alta por la interfaz dos camiones de prueba (uno con «Camiones y tractos» y otro
+ * con la pauta gemela del fixture, para que la gemela sea del tipo del primero), su OT y todo el ciclo hasta cerrarla; no toca las OT A, B, D
+ * ni F ni los equipos «Próximos», y deja los dos camiones de baja.
  *
  * Locators según «Locators in this repository» de AGENTS.md: `getByRole` (ignora lo
  * oculto) y `exact: true` donde un rótulo es prefijo de otro.
@@ -44,6 +51,10 @@ let codigoB = ""
 let codigoD = ""
 /** Lo que dice la app cuando no hay una OT asignada desde la que registrar (el texto que ve el mecánico, no una constante del código). */
 const MANT_SIN_OT_MESSAGE = "Para registrar un trabajo necesitas una OT asignada. Pídela a tu jefatura."
+/** Escenario 10: la pauta propia del camión de prueba (la sugerida), la gemela del fixture que elige el mecánico y lo que la OT le pide. */
+const PAUTA_PROPIA = "Camiones y tractos"
+const PAUTA_GEMELA = E2E_TWIN_SCHEDULE.name
+const ITEM_OT_PAUTA = "QA_ Mantención con la pauta elegida"
 const CAMBIOS_EXPECTED = /ERR_INTERNET_DISCONNECTED|Failed to load resource|net::ERR_/
 
 /** Errores de consola y de página (§16: la consola de las E2E no debe traer errores). Sin señal el navegador avisa de las cargas que no pudo hacer: no son de la app. */
@@ -737,6 +748,168 @@ test.describe("Tablet compartida", () => {
       expect(errores).toEqual([])
     } finally {
       await tablet.close()
+    }
+  })
+})
+
+/**
+ * Equipo km de Biodiversa dado de alta por la interfaz, como lo hace la jefatura (el alta real: historial, perfil y pauta). Devuelve su id.
+ * Parte con la lectura de los «Próximos» (39.900 km) y un camión Scania, el tipo cuyas pautas comparten los equipos del escenario 10.
+ */
+async function crearEquipoKm(browser: Browser, baseURL: string, equipo: { codigo: string; pauta: string }): Promise<string> {
+  const contexto = await browser.newContext({ baseURL })
+  try {
+    const page = await contexto.newPage()
+    await login(page, JEFE)
+    await page.goto("/mantencion/equipos/nuevo")
+    await fillEquipmentForm(page, {
+      code: equipo.codigo, noPlate: true, type: /^Camión$/, brand: "Scania", model: "R450", year: "2021", worksite: "Biodiversa",
+      schedule: equipo.pauta, reading: "39.900",
+    })
+    await page.getByRole("button", { name: "Crear equipo", exact: true }).click()
+    await expect(page).toHaveURL(/\/flota\/[^/?]+\/mantencion/, { timeout: 30_000 })
+    return idFromPath(page)
+  } finally {
+    await contexto.close()
+  }
+}
+
+test.describe("Pauta a usar", () => {
+  /**
+   * La pauta la elige el mecánico entre las de su tipo de equipo, sin motivo (Trinorma 2026-12). El fixture trae una segunda pauta
+   * km, «Camiones gemelos E2E» (2 ítems propios), que sólo asigna este escenario: dos camiones de prueba —uno con la pauta de
+   * siempre, que es la sugerida, y otro con la gemela— hacen que la gemela sea «del tipo» del primero (`allowedScheduleIds`). Los
+   * dos se dan de baja al terminar, como los QA- de las specs de equipos.
+   */
+  test("10 · «Pauta a usar»: la propia va como «Sugerida», elige la otra sin motivo, el checklist cambia y la OT termina con la pauta elegida", async ({ browser }) => {
+    const baseURL = test.info().project.use.baseURL ?? "http://localhost:3100"
+    const corrida = Date.now().toString(36).slice(-4).toUpperCase()
+    const codigoA = `QA-PA-${corrida}A`
+    const codigoB = `QA-PA-${corrida}B`
+    const equipos: string[] = []
+    const telefono = await nuevoContexto(browser, { width: 390, height: 844 })
+    const app = await telefono.newPage()
+    const errores = vigilarConsola(app)
+    try {
+      // La jefatura da de alta los dos camiones y pide la mantención del primero a mecánico 1.
+      equipos.push(await crearEquipoKm(browser, baseURL, { codigo: codigoA, pauta: PAUTA_PROPIA }))
+      equipos.push(await crearEquipoKm(browser, baseURL, { codigo: codigoB, pauta: PAUTA_GEMELA }))
+      const [ot] = await crearOtsEnContextoPropio(browser, baseURL, [{ equipo: codigoA, mecanico: NOMBRE_MEC1, falla: "", pide: "Mantención", mantencion: ITEM_OT_PAUTA }])
+      expect(ot, "la jefatura crea la OT del camión de prueba").toBeTruthy()
+
+      await entrar(app, MEC1)
+      await definirPin(app, PIN_MEC1)
+      await expect(app.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(ot!.folio) })).toBeVisible({ timeout: 30_000 })
+      await registrarIngresoEnApp(app, ot!.folio)
+      await registrarDesdeLaOt(app, "preventiva")
+      await expect(app.getByText("Paso 2 de 5")).toBeVisible()
+      await campoLectura(app).fill(String((await ultimaLectura(app)) + 105))
+
+      // «Pauta a usar» ofrece las dos del tipo: la propia del equipo va preseleccionada y marcada «Sugerida»; la otra, no.
+      const grupo = app.getByRole("group", { name: "Pauta a usar", exact: true })
+      const propia = grupo.getByRole("button", { name: new RegExp(`^${PAUTA_PROPIA}`) })
+      const otra = grupo.getByRole("button", { name: new RegExp(`^${PAUTA_GEMELA}`) })
+      await expect(propia).toHaveAttribute("aria-pressed", "true")
+      await expect(propia.getByText("Sugerida", { exact: true })).toBeVisible()
+      await expect(otra).toHaveAttribute("aria-pressed", "false")
+      await expect(otra.getByText("Sugerida", { exact: true })).toHaveCount(0)
+      const titular = app.getByTestId("hito-titular")
+      await expect(titular).toHaveText(/^Toca la de [\d.]+ km · \d+ ítems$/)
+      await expect(titular).not.toHaveText(/ · 2 ítems$/)
+
+      // Elegir la otra no pide motivo ni cambia de pantalla: el servicio se recalcula con SUS ítems.
+      await otra.click()
+      await expect(otra).toHaveAttribute("aria-pressed", "true")
+      await expect(propia).toHaveAttribute("aria-pressed", "false")
+      await expect(titular).toHaveText(/^Toca la de [\d.]+ km · 2 ítems$/)
+      await expect(app.getByLabel(/¿Por qué/)).toHaveCount(0)
+      await expect(app.getByText("Paso 2 de 5")).toBeVisible()
+      await app.getByRole("button", { name: "Ver detalle", exact: true }).click()
+      await expect(app.getByText(`Pauta: ${PAUTA_GEMELA}.`, { exact: true })).toBeVisible()
+      await app.getByRole("button", { name: "Ver pauta", exact: true }).click()
+
+      // El checklist es el de la pauta elegida: su sistema y sus dos ítems, y nada de la propia.
+      await expect(app.getByText("Paso 3 de 5")).toBeVisible()
+      await expect(app.getByRole("button", { name: /^Gemelos E2E/ })).toBeVisible()
+      for (const item of E2E_TWIN_SCHEDULE.items) await expect(app.getByText(item, { exact: true })).toBeVisible()
+      await expect(app.getByRole("button", { name: /^Motor/ })).toHaveCount(0)
+      await expect(app.getByText("Inspección visual general", { exact: true })).toHaveCount(0)
+      for (let vuelta = 0; vuelta < 12; vuelta++) {
+        const todo = app.getByRole("button", { name: /^(Todo realizado en|Marcar los \d+ que faltan)/ })
+        if (!(await todo.count())) break
+        await todo.first().click()
+        await app.getByRole("button", { name: /^Listo · / }).click()
+      }
+      await expect(app.getByText("Pauta completa.")).toBeVisible()
+      await app.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
+      await app.getByLabel("Tomar foto de Filtros usados").setInputFiles(await jpeg(app, "Filtros"))
+      await expect(app.getByRole("img", { name: "Foto: Filtros usados" })).toBeVisible()
+      await app.getByLabel("Tomar foto de Sticker de mantención realizada").setInputFiles(await jpeg(app, "Sticker"))
+      await expect(app.getByRole("img", { name: "Foto: Sticker de mantención realizada" })).toBeVisible()
+      await app.getByRole("button", { name: "Sin novedad", exact: true }).click()
+      await app.getByRole("button", { name: "Revisar registro", exact: true }).click()
+      await expect(app.getByText("Resultado de la pauta · 2 ítems")).toBeVisible()
+      await app.getByRole("button", { name: "Firmar y guardar", exact: true }).click()
+      await expect(app.getByRole("heading", { name: "Registro guardado" })).toBeVisible()
+      await expect(app.getByText("Ya llegó a la plataforma.")).toBeVisible({ timeout: 60_000 })
+      await expect(app.getByText(`Quedó enlazado a ${ot!.folio}.`)).toBeVisible()
+      const folioRegistro = ((await app.getByText(new RegExp(`^MP-BIO-\\d{4} · ${codigoA}$`)).innerText()).split(" · ")[0]) ?? ""
+
+      // El servidor lo aceptó sin motivo: el registro quedó con la pauta elegida, distinta de la que tiene el equipo.
+      const [registro] = await withSql(async (sql) => sql`
+        select r.schedule_name_snapshot as pauta, r.schedule_id, r.manual_schedule_reason as motivo, p.schedule_id as propia
+        from mant_records r join mant_equipment_profiles p on p.vehicle_id = r.vehicle_id where r.folio = ${folioRegistro}`)
+      expect(registro).toMatchObject({ pauta: PAUTA_GEMELA, motivo: null })
+      expect(registro?.schedule_id).not.toBe(registro?.propia)
+
+      // Termina la OT desde el teléfono: ítems Sí/No y la salida de taller. Ahí la OT toma la pauta de su registro.
+      await app.getByRole("button", { name: "Volver al inicio", exact: true }).click()
+      await abrirOtEnApp(app, ot!.folio)
+      const hoja = app.getByRole("dialog")
+      await hoja.getByRole("button", { name: /^Marcar ítems Sí \/ No/ }).click()
+      await hoja.getByRole("group", { name: ITEM_OT_PAUTA }).getByRole("button", { name: "Sí", exact: true }).click()
+      await hoja.getByRole("button", { name: "Guardar marcas", exact: true }).click()
+      await expect(hoja.getByText("todos marcados")).toBeVisible({ timeout: 30_000 })
+      await hoja.getByRole("button", { name: /^Registrar salida de taller/ }).click()
+      await expect(hoja.getByText("Todo listo: ítems marcados y trabajo registrado.")).toBeVisible()
+      await hoja.getByRole("button", { name: "Registrar salida y avisar", exact: true }).click()
+      await esperarEstado(ot!.folio, "trabajo_terminado")
+      const [terminada] = await withSql(async (sql) => sql`
+        select s.name as pauta, o.schedule_id, o.suggested_schedule_id as sugerida, o.deviation_reason as motivo, p.schedule_id as propia
+        from mant_work_orders o join mant_schedules s on s.id = o.schedule_id join mant_equipment_profiles p on p.vehicle_id = o.vehicle_id
+        where o.folio = ${ot!.folio}`)
+      expect(terminada).toMatchObject({ pauta: PAUTA_GEMELA, motivo: null })
+      expect(terminada?.schedule_id).not.toBe(terminada?.sugerida)
+      expect(terminada?.sugerida).toBe(terminada?.propia)
+      expect(errores).toEqual([])
+
+      // La ficha de la OT en la plataforma dice la pauta que se hizo; después el administrador de contrato la recibe y la cierra.
+      const jefatura = await browser.newContext({ baseURL })
+      try {
+        const page = await jefatura.newPage()
+        await entrarPlataforma(page, ADMIN_CONTRATO)
+        await page.goto(`/mantencion/ot/${ot!.otId}`)
+        await expect(page.getByTestId("ot-estado")).toHaveText("Por recibir", { timeout: 30_000 })
+        await expect(fichaValue(page, "Pauta y servicio")).toContainText(PAUTA_GEMELA)
+        await expect(fichaValue(page, "Pauta y servicio")).not.toContainText(PAUTA_PROPIA)
+        await page.getByRole("button", { name: "Recibir equipo", exact: true }).click()
+        await page.getByRole("dialog").getByRole("button", { name: "Recibir equipo", exact: true }).click()
+        await expect(page.getByTestId("ot-estado")).toHaveText("Por conformidad", { timeout: 30_000 })
+        await page.getByRole("button", { name: "Dar conformidad", exact: true }).click()
+        await page.getByRole("dialog").getByRole("button", { name: "Dar conformidad", exact: true }).click()
+        await expect(page.getByTestId("ot-estado")).toHaveText("Cerrada", { timeout: 30_000 })
+      } finally {
+        await jefatura.close()
+      }
+    } finally {
+      await telefono.close()
+      // Los dos camiones de prueba quedan de baja, como los QA- de las specs de equipos: las demás specs eligen equipos activos.
+      if (equipos.length) {
+        await withSql(async (sql) => {
+          await sql`update fuel_vehicles set is_active = false where id in ${sql(equipos)}`
+          await sql`update mant_equipment_profiles set retired_reason = 'Equipo de prueba E2E' where vehicle_id in ${sql(equipos)}`
+        })
+      }
     }
   })
 })

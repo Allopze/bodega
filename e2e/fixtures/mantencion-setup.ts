@@ -5,8 +5,11 @@ import * as schema from "../../db/schema"
 import type { DB } from "../../db"
 import { SYSTEM_ROLES, SYSTEM_ROLE_PERMISSIONS } from "../../lib/auth/system-rbac"
 import { TRUCK_PERFORMANCE_FAMILY } from "../../lib/mantencion/equipment-unit"
+import { nameKey } from "../../lib/mantencion/normalize"
 import { seedMantencion } from "../../lib/services/mantencion/seed"
+import { publishScheduleVersion } from "../../lib/services/mantencion/schedule-versions"
 import { createWorksiteTx } from "../../lib/services/worksite-create"
+import { E2E_TWIN_SCHEDULE } from "./mantencion-twin-schedule"
 
 /**
  * Fixtures del módulo de mantención de equipos para las E2E
@@ -34,6 +37,10 @@ import { createWorksiteTx } from "../../lib/services/worksite-create"
  *   crea aquí con su código de producción (`BIODIVERSA`) y no con el `MANT-<folio>` que le pondría la
  *   carga inicial. Consecuencia para las specs: todos los equipos de Cholguan y de Teno miden en horas;
  *   sólo los 8 de Biodiversa miden en km.
+ * - Una segunda pauta km, «Camiones gemelos E2E» (`mantencion-twin-schedule.ts`, 2 ítems propios en el sistema «Gemelos E2E»), SIN equipos
+ *   asignados: para que haya algo que elegir en «Pauta a usar» de la app del mecánico (escenario 10 de `mantencion-1-app.spec.ts`),
+ *   que da de alta dos camiones de prueba —uno con «Camiones y tractos» y otro con la gemela— para que la gemela sea «de su tipo»
+ *   (`allowedScheduleIds`). Sin equipos asignados no cambia nada de lo que ven las demás specs, salvo la lista de pautas.
  * - Lecturas iniciales que dejan tres equipos de Biodiversa medidos en km
  *   «Próximos» (39.900 km → toca la de 40.000), para que «Le toca mantención»
  *   tenga qué mostrar sin depender de registros previos. Desde 2026-11-22 un
@@ -96,6 +103,8 @@ export async function seedMantencionE2E(db: DB, options: { hashedPassword: strin
     actorUserId: "user-admin-e2e",
     faenas: { equivalencias: {}, crear: [...ACTIVE].filter((name) => name !== "Biodiversa"), crearDesactivadas: [] },
   })
+
+  await seedTwinSchedule(db)
 
   const [biodiversa] = await db.select({ id: schema.worksites.id }).from(schema.worksites)
     .where(eq(schema.worksites.name, "Biodiversa")).limit(1)
@@ -167,4 +176,28 @@ export async function seedMantencionE2E(db: DB, options: { hashedPassword: strin
       })
       .where(inArray(schema.mantEquipmentProfiles.vehicleId, kmVehicles.map((row) => row.vehicleId)))
   }
+}
+
+/**
+ * La pauta gemela (`E2E_TWIN_SCHEDULE`): km, los mismos intervalos que «Camiones y tractos» y dos ítems propios que aplican en todos. Se
+ * publica como la carga inicial (versión 1 con su snapshot: invariante del módulo) y queda sin equipos.
+ */
+async function seedTwinSchedule(db: DB) {
+  const id = "sch-e2e-gemela"
+  const intervals = [10_000, 20_000, 40_000, 80_000, 160_000]
+  await db.transaction(async (tx) => {
+    await tx.insert(schema.mantSchedules).values({
+      id, name: E2E_TWIN_SCHEDULE.name, nameKey: nameKey(E2E_TWIN_SCHEDULE.name), unit: "km", version: 1,
+      origin: "Fixture E2E: segunda pauta km para elegir en «Pauta a usar»",
+    })
+    await tx.insert(schema.mantScheduleIntervals).values(intervals.map((value) => ({ id: `${id}-i${value}`, scheduleId: id, value })))
+    await tx.insert(schema.mantScheduleGroups).values({ id: `${id}-g`, scheduleId: id, name: E2E_TWIN_SCHEDULE.group, sortOrder: 0 })
+    await tx.insert(schema.mantScheduleItems).values(E2E_TWIN_SCHEDULE.items.map((name, index) => ({
+      id: `${id}-it${index}`, scheduleId: id, groupId: `${id}-g`, itemKey: `e2e-gem-${index + 1}`, name, sortOrder: index,
+    })))
+    await tx.insert(schema.mantScheduleItemIntervals).values(E2E_TWIN_SCHEDULE.items.flatMap((_, index) => intervals.map((value) => ({
+      itemId: `${id}-it${index}`, intervalId: `${id}-i${value}`, applies: true,
+    }))))
+    await publishScheduleVersion(tx, { scheduleId: id, userId: null, summary: "Carga inicial E2E", initial: true })
+  })
 }
