@@ -133,6 +133,7 @@ function Line({ note, line, canAct, inHeader, buyHref, canOpenRequests, canOpenO
           buyHref={buyHref}
           stockOptions={note.stockOptions ?? []}
           canManage={note.canManage}
+          canApprove={note.canApprove}
           hasWorkOrder={hasWorkOrder}
           inHeader={inHeader}
         />
@@ -165,7 +166,7 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
   const pendingLines = note.lines.filter((line) => line.resolution === "pendiente").length
   const pending = isNotePending({ status: note.status, pendingLines })
   // En espera las líneas no se resuelven (el servidor lo rechaza): se acepta primero. Quien sólo compra ve únicamente «Comprar».
-  const canAct = open && note.status !== "en_espera" && (note.canManage || note.canBuy)
+  const canAct = open && note.status !== "en_espera" && (note.canManage || note.canBuy || note.canApprove)
   const inHeader = lineActionsCoveredByHeader(pendingLines, note.actions)
   return (
     <div className="flex flex-col gap-4">
@@ -179,7 +180,7 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
       {note.status === "en_espera" && (
         <Callout tone="warning" title="Esta nota está en espera">
           <p>Motivo: {note.holdReason ?? "sin motivo"}</p>
-          {note.canManage && <p className="mt-1">Acéptala para seguir resolviendo sus líneas.</p>}
+          {(note.canManage || note.canApprove) && <p className="mt-1">Acéptala para seguir resolviendo sus líneas.</p>}
         </Callout>
       )}
       {note.voidBlocker && <VoidBlockerNotice blocker={note.voidBlocker} canOpenRequests={canOpenRequests} canOpenWorkOrder={canOpenWorkOrder} />}

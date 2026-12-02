@@ -49,6 +49,12 @@ export const mantPartsNotes = pgTable("mant_parts_notes", {
   clientOpId:        text("client_op_id"),
   /** Folio del sistema de origen (p. ej. `CHOME-123`) cuando la NP se importó. Único. */
   externalRef:       text("external_ref"),
+  /**
+   * Pedido de taller ANTERIOR a 2026-12-02, sin OT y sin folio de origen (ADR 0001, D35). Se conserva: se lee y se sigue
+   * resolviendo. La migración 0408 lo marca y añade el CHECK `mant_parts_notes_work_order_required` (SQL custom, no está en
+   * este esquema): desde entonces, toda NP nueva tiene OT o folio de origen (las importadas del ERP).
+   */
+  legacyWithoutWorkOrder: boolean("legacy_without_work_order").notNull().default(false),
   /** «El equipo está detenido»: lo que manda el teléfono. Se conserva tal cual. */
   equipmentStopped:  boolean("equipment_stopped").notNull().default(false),
   /** Urgencia que fija quien crea la NP (sin OT también); backfill: `urgent = equipment_stopped`. */

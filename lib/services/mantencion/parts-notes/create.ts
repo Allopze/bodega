@@ -1,11 +1,11 @@
 import { eq } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { fuelVehicles, mantPartsNoteItems, mantPartsNotes, mantWorkOrderEvents, mantWorkOrders, worksites } from "@/db/schema"
+import { fuelVehicles, mantPartsNoteItems, mantPartsNotes, mantWorkOrderEvents, mantWorkOrders } from "@/db/schema"
 import { isUniqueViolation } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
-import type { SyncPartsNote, SyncPartsNoteResponse } from "@/lib/mantencion/contracts"
+import { NOTE_NEEDS_WORK_ORDER, type SyncPartsNote, type SyncPartsNoteResponse } from "@/lib/mantencion/contracts"
 import { OT_PERMISSIONS, OT_STATUS_LABELS, isOtStatus } from "@/lib/mantencion/work-order-states"
 import { notifyAfterCommit } from "@/lib/services/notification-create"
 import { roundQty } from "@/lib/services/stock-reservations"
@@ -19,13 +19,13 @@ import { notifyPartsNoteCreated, type PartsNoteCreatedNotice } from "./notificat
 import { insertNoteEventTx } from "./set-status"
 
 /**
- * Alta de una nota de pedido (NP) desde el teléfono (`POST /api/mantencion/sync/notas-pedido`, ADR mantención 0001 y
- * 2026-11-27). El alta desde la web (sin OT o con OT) es `create-manual.ts`, que usa las mismas comprobaciones de aquí.
+ * Alta de una nota de pedido (NP) desde el teléfono (`POST /api/mantencion/sync/notas-pedido`, ADR mantención 0001). El alta
+ * desde la web es `create-manual.ts`, que usa las mismas comprobaciones de aquí.
  *
- * Con OT (lo de siempre): la faena es la de la OT y el equipo el de la OT. SIN OT (`worksiteId`, pedido de taller o
- * reposición): la faena la elige quien pide, sólo entre las de su alcance, y no hay equipo ni evento de OT. Las líneas
- * pueden traer cargo (equipo o centro de costo de esa faena) y proveedor sugerido, opcionales: los teléfonos viejos no los
- * mandan. `urgent`, si viene, manda; si no, vale `equipmentStopped`.
+ * Una NP NACE DE UNA OT (ADR 0001, D35, 2026-12-02): sin `workOrderId` se rechaza antes de tocar nada. La faena es la de la OT
+ * y el equipo el de la OT. Las líneas pueden traer cargo (equipo o centro de costo de esa faena) y proveedor sugerido,
+ * opcionales: los teléfonos viejos no los mandan. `urgent`, si viene, manda; si no, vale `equipmentStopped`. Las notas sin OT
+ * que ya existían (y las importadas del ERP) no se tocan: se leen, no se crean así.
  *
  * Idempotente por `clientOpId` (= `mant_parts_notes.client_op_id`): la misma NP enviada tres veces deja UNA fila y devuelve
  * siempre el mismo folio. Si el id ya lo usó otra persona o se usó en otra orden, es un 409 y la NP NO se da por aplicada
@@ -143,17 +143,6 @@ export async function targetOfWorkOrderTx(tx: Tx, viewer: MantViewer, workOrderI
   }
 }
 
-/** Sin OT: la faena que elige quien pide, existente y dentro de su alcance. */
-export async function targetOfWorksiteTx(tx: Tx, viewer: MantViewer, worksiteId: string): Promise<NoteTarget> {
-  const [worksite] = await tx.select({ id: worksites.id, name: worksites.name, isActive: worksites.isActive }).from(worksites).where(eq(worksites.id, worksiteId)).limit(1)
-  if (!worksite) return { refusal: { status: 422, message: "Esa faena no existe.", field: "worksiteId" } }
-  // Una faena cerrada ya no recibe pedidos (ni desde la web ni desde el teléfono): no hay quien los compre ni reciba. El formulario no la ofrece,
-  // pero la regla es del servidor.
-  if (!worksite.isActive) return { refusal: { status: 422, message: "Esa faena está cerrada: elige una faena activa.", field: "worksiteId" } }
-  if (!inWorksiteScope(viewer, worksite.id)) return { refusal: { status: 403, message: "Esa faena no es de tu alcance.", field: "worksiteId" } }
-  return { workOrderId: null, vehicleId: null, worksiteId: worksite.id, workOrderFolio: null, equipment: `Sin OT · ${worksite.name}` }
-}
-
 /** Escribe la NP, sus líneas, su evento `creada`, el evento de la OT (si la hay) y la auditoría. Dentro de la transacción. */
 export async function insertPartsNoteTx(tx: Tx, input: {
   viewer: MantViewer
@@ -231,11 +220,8 @@ async function createInTransaction(tx: Tx, payload: SyncPartsNote, context: Sync
   const raced = await findAppliedNote(tx, payload.id)
   if (raced) return { outcome: appliedOutcome(payload, raced, viewer.userId) }
 
-  const target = payload.workOrderId
-    ? await targetOfWorkOrderTx(tx, viewer, payload.workOrderId)
-    : payload.worksiteId
-      ? await targetOfWorksiteTx(tx, viewer, payload.worksiteId)
-      : { refusal: { status: 422 as const, message: "Indica la orden de trabajo o la faena de la nota.", field: "worksiteId" } }
+  if (!payload.workOrderId) return { outcome: refuse(422, NOTE_NEEDS_WORK_ORDER, "workOrderId") }
+  const target = await targetOfWorkOrderTx(tx, viewer, payload.workOrderId)
   if ("refusal" in target) return { outcome: refuse(target.refusal.status, target.refusal.message, target.refusal.field) }
 
   const invalid = await findLineIssueTx(tx, payload.lines, target.worksiteId)
@@ -276,9 +262,11 @@ export async function createPartsNoteFromDevice(payload: SyncPartsNote, context:
     return refuse(403, "Tu cuenta no tiene permiso para pedir repuestos. Habla con jefatura.")
   }
 
-  // Reenvío habitual (respuesta perdida): se contesta sin abrir transacción ni bloquear nada.
+  // Reenvío habitual (respuesta perdida): se contesta sin abrir transacción ni bloquear nada. Va ANTES de la regla de la OT: una
+  // NP ya aplicada (incluso de antes de 2026-12-02, sin OT) sigue dando su folio y la cola del teléfono la da por entregada.
   const already = await findAppliedNote(db, payload.id)
   if (already) return appliedOutcome(payload, already, viewer.userId)
+  if (!payload.workOrderId) return refuse(422, NOTE_NEEDS_WORK_ORDER, "workOrderId")
 
   let vehicleId: string | null = null
   if (payload.workOrderId) {

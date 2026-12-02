@@ -4,7 +4,7 @@ import type { Tx } from "@/db"
 import { fuelVehicles, mantPartsNoteItems, mantPartsNotes, mantWorkOrders, worksites } from "@/db/schema"
 import type { MantViewer } from "../access"
 import type { PartsActionResult } from "../parts/types"
-import { canManageNote } from "./access"
+import { canApproveNote, canManageNote, stockWorksiteOf } from "./access"
 import { REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 
 /**
@@ -49,6 +49,7 @@ export async function lockWorkOrdersShare(tx: Tx, workOrderIds: ReadonlyArray<st
 }
 
 const currentWorksite = alias(worksites, "np_current_worksite")
+const executionWorksite = alias(worksites, "np_execution_worksite")
 
 export interface NoteItemContext {
   itemId: string
@@ -71,7 +72,7 @@ export interface NoteItemContext {
   /** Faena ACTUAL del equipo de la OT (`fuel_vehicles.worksite_id`). Null: nota sin equipo. */
   vehicleWorksiteId: string | null
   vehicleWorksiteName: string | null
-  /** Faena cuyo stock abastece la línea: la del equipo de la OT hoy, o la de la propia NP si no hay equipo. */
+  /** Faena cuyo stock abastece la línea: la de ejecución de la OT, si la tiene; si no, la del equipo hoy, o la de la NP (`stockWorksiteOf`). */
   stockWorksiteId: string
   stockWorksiteName: string
 }
@@ -97,6 +98,8 @@ export async function loadItemContext(client: Reader, itemId: string, options: {
       workOrderStatus: mantWorkOrders.status,
       vehicleWorksiteId: fuelVehicles.worksiteId,
       vehicleWorksiteName: currentWorksite.name,
+      executionWorksiteId: mantWorkOrders.executionWorksiteId,
+      executionWorksiteName: executionWorksite.name,
     })
     .from(mantPartsNoteItems)
     .innerJoin(mantPartsNotes, eq(mantPartsNotes.id, mantPartsNoteItems.noteId))
@@ -104,16 +107,17 @@ export async function loadItemContext(client: Reader, itemId: string, options: {
     .leftJoin(mantWorkOrders, eq(mantWorkOrders.id, mantPartsNotes.workOrderId))
     .leftJoin(fuelVehicles, eq(fuelVehicles.id, mantPartsNotes.vehicleId))
     .leftJoin(currentWorksite, eq(currentWorksite.id, fuelVehicles.worksiteId))
+    .leftJoin(executionWorksite, eq(executionWorksite.id, mantWorkOrders.executionWorksiteId))
     .where(eq(mantPartsNoteItems.id, itemId))
     .limit(1)
   const [row] = await (options.lock ? query.for("no key update", { of: mantPartsNoteItems }) : query)
   if (!row) return null
-  return {
-    ...row,
-    quantity: Number(row.quantity),
-    stockWorksiteId: row.vehicleWorksiteId ?? row.noteWorksiteId,
-    stockWorksiteName: row.vehicleWorksiteName ?? row.noteWorksiteName,
-  }
+  const stockWorksiteId = stockWorksiteOf({ executionWorksiteId: row.executionWorksiteId, vehicleWorksiteId: row.vehicleWorksiteId, worksiteId: row.noteWorksiteId })
+  // Nombre de la faena que abastece: la de ejecución, la del equipo o la de la NP (la primera que coincide con `stockWorksiteId`).
+  const stockWorksiteName = (stockWorksiteId === row.executionWorksiteId ? row.executionWorksiteName : null)
+    ?? (stockWorksiteId === row.vehicleWorksiteId ? row.vehicleWorksiteName : null)
+    ?? row.noteWorksiteName
+  return { ...row, quantity: Number(row.quantity), stockWorksiteId, stockWorksiteName }
 }
 
 export interface NoteContext {
@@ -128,6 +132,7 @@ export interface NoteContext {
   requestedByUserId: string | null
   /** Faena actual del equipo de la OT (null: sin equipo). */
   vehicleWorksiteId: string | null
+  /** Faena que abastece el stock de la NP (`stockWorksiteOf`). */
   stockWorksiteId: string
 }
 
@@ -144,6 +149,7 @@ export async function loadNoteContext(client: Reader, noteId: string, options: {
       workOrderStatus: mantWorkOrders.status,
       requestedByUserId: mantPartsNotes.requestedByUserId,
       vehicleWorksiteId: fuelVehicles.worksiteId,
+      executionWorksiteId: mantWorkOrders.executionWorksiteId,
     })
     .from(mantPartsNotes)
     .leftJoin(mantWorkOrders, eq(mantWorkOrders.id, mantPartsNotes.workOrderId))
@@ -152,13 +158,22 @@ export async function loadNoteContext(client: Reader, noteId: string, options: {
     .limit(1)
   const [row] = await (options.lock ? query.for("no key update", { of: mantPartsNotes }) : query)
   if (!row) return null
-  return { ...row, stockWorksiteId: row.vehicleWorksiteId ?? row.worksiteId }
+  return {
+    ...row,
+    stockWorksiteId: stockWorksiteOf({ executionWorksiteId: row.executionWorksiteId, vehicleWorksiteId: row.vehicleWorksiteId, worksiteId: row.worksiteId }),
+  }
 }
 
 /** `mant:np:manage` y la faena de la NP (o la actual de su equipo) en el alcance; si no, rechaza con el motivo. */
 export function assertCanManage(viewer: MantViewer, note: { noteWorksiteId: string; vehicleWorksiteId: string | null } | { worksiteId: string; vehicleWorksiteId: string | null }): void {
   const worksiteId = "noteWorksiteId" in note ? note.noteWorksiteId : note.worksiteId
   const check = canManageNote(viewer, { worksiteId, vehicleWorksiteId: note.vehicleWorksiteId })
+  if (!check.ok) throw new NoteRefusal(check.message)
+}
+
+/** Aceptar o enviar a compra (aprobar): `mant:np:approve` y la faena en el alcance, o rechaza con el motivo. */
+export function assertCanApprove(viewer: MantViewer, note: { worksiteId: string; vehicleWorksiteId: string | null }): void {
+  const check = canApproveNote(viewer, note)
   if (!check.ok) throw new NoteRefusal(check.message)
 }
 

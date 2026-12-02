@@ -25,8 +25,9 @@ export { setNoteStatusTx, type SetNoteStatusOptions, type SetNoteStatusResult } 
  * Orden de bloqueo: OT `FOR SHARE` (si la NP tiene OT) → líneas `FOR NO KEY UPDATE` por id → fila de la NP. Así una
  * transición que toca líneas no se cruza con quien ya tiene la NP y espera una línea.
  *
- * Quién: aceptar, en espera, rechazar y anular exigen `mant:np:manage` y la faena de la NP (o la actual de su equipo)
- * en el alcance de quien actúa. Reabrir exige `mant:np:reopen` y ese mismo alcance: ocultar el botón no es control.
+ * Quién: aceptar exige `mant:np:approve` (aprobar, 2026-12-02, ADR 0001 D35). En espera, rechazar y anular exigen `mant:np:manage`.
+ * Todas exigen la faena de la NP (o la actual de su equipo) en el alcance de quien actúa. Reabrir exige `mant:np:reopen` y ese
+ * mismo alcance: ocultar el botón no es control.
  */
 
 /** Acciones de cabecera. `to: 'derivado'`: el estado sale de las líneas (no lo elige quien actúa). */
@@ -44,12 +45,12 @@ export interface NoteActionSpec {
   to: PartsNoteStatus | "derivado"
   /** Exige motivo de al menos `REASON_MIN_LENGTH` caracteres (el umbral único del repo, UI-NP-30; lo aplica `requireReason`). */
   reason: boolean
-  /** Permiso: `manage` (con alcance de faena) o `reopen`. */
-  permission: "manage" | "reopen"
+  /** Permiso: `approve` (aceptar, con alcance de faena), `manage` (con alcance de faena) o `reopen`. */
+  permission: "approve" | "manage" | "reopen"
 }
 
 export const NOTE_ACTIONS: Readonly<Record<NoteActionKey, NoteActionSpec>> = {
-  aceptar: { key: "aceptar", label: "Aceptar", verb: "aceptar", from: ["enviada", "en_espera"], to: "aceptada", reason: false, permission: "manage" },
+  aceptar: { key: "aceptar", label: "Aceptar", verb: "aceptar", from: ["enviada", "en_espera"], to: "aceptada", reason: false, permission: "approve" },
   en_espera: { key: "en_espera", label: "Poner en espera", verb: "poner en espera", from: ["enviada", "aceptada"], to: "en_espera", reason: true, permission: "manage" },
   rechazar: { key: "rechazar", label: "Rechazar nota", verb: "rechazar", from: ["enviada", "aceptada", "en_espera", "en_gestion"], to: "derivado", reason: true, permission: "manage" },
   anular: {
@@ -61,8 +62,17 @@ export const NOTE_ACTIONS: Readonly<Record<NoteActionKey, NoteActionSpec>> = {
 }
 
 export interface NoteActionPermissions {
+  /** `mant:np:approve`: aceptar (aprobar) la nota. */
+  approve: boolean
   manage: boolean
   reopen: boolean
+}
+
+/** Si el permiso que pide la acción lo tiene quien mira. */
+function grantedBy(spec: NoteActionSpec, perms: NoteActionPermissions): boolean {
+  if (spec.permission === "approve") return perms.approve
+  if (spec.permission === "manage") return perms.manage
+  return perms.reopen
 }
 
 export interface NoteActionFacts {
@@ -80,7 +90,7 @@ export function allowedNoteActions(status: PartsNoteStatus, perms: NoteActionPer
   return NOTE_ACTION_KEYS.filter((key) => {
     const spec = NOTE_ACTIONS[key]
     if (!spec.from.includes(status)) return false
-    if (spec.permission === "manage" ? !perms.manage : !perms.reopen) return false
+    if (!grantedBy(spec, perms)) return false
     if (key === "reabrir") return facts.rejectedLines > 0 && facts.workOrderOpen
     return true
   })
@@ -115,6 +125,9 @@ function refuseAction(key: NoteActionKey, note: NoteContext, rejectedLines: numb
 /** Permiso y alcance de la acción, antes de abrir la transacción (se vuelven a mirar con la NP bloqueada). */
 function assertActionAllowed(viewer: MantViewer, key: NoteActionKey, note: { worksiteId: string; vehicleWorksiteId: string | null }): void {
   const spec = NOTE_ACTIONS[key]
+  if (spec.permission === "approve" && !viewer.permissions.includes(NP_PERMISSIONS.approve)) {
+    throw new NoteRefusal("No tienes permiso para aprobar notas de pedido.")
+  }
   if (spec.permission === "manage" && !viewer.permissions.includes(NP_PERMISSIONS.manage)) {
     throw new NoteRefusal("No tienes permiso para resolver notas de pedido.")
   }
@@ -157,7 +170,11 @@ async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { no
       // que con esas líneas suele ser «cerrada» o «en compra».
       if (key === "anular" && note.status !== "anulada") await assertNoteCanBeVoided(tx, items, note)
       const facts: NoteActionFacts = { rejectedLines: rejectedIds.length, workOrderOpen: workOrderOpenOf(note) }
-      const perms: NoteActionPermissions = { manage: viewer.permissions.includes(NP_PERMISSIONS.manage), reopen: viewer.permissions.includes(NP_PERMISSIONS.reopen) }
+      const perms: NoteActionPermissions = {
+        approve: viewer.permissions.includes(NP_PERMISSIONS.approve),
+        manage: viewer.permissions.includes(NP_PERMISSIONS.manage),
+        reopen: viewer.permissions.includes(NP_PERMISSIONS.reopen),
+      }
       if (!allowedNoteActions(note.status as PartsNoteStatus, perms, facts).includes(key)) refuseAction(key, note, facts.rejectedLines)
 
       const actor = { userId: viewer.userId, email: viewer.email }

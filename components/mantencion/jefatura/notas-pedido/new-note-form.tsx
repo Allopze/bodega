@@ -34,7 +34,7 @@ function blockEnterSubmit(event: React.KeyboardEvent<HTMLFormElement>) {
 }
 
 /**
- * «Nueva nota de pedido» desde el PC (R15): faena, OT opcional, urgencia, observación y las líneas del pedido. Pensada para
+ * «Nueva nota de pedido» desde el PC (R15): faena, la OT del equipo (obligatoria: una nota nace de una OT), detenido, observación y las líneas del pedido. Pensada para
  * una conexión inestable y para el celular:
  *
  * - Lo escrito se guarda en el equipo en cada cambio (`new-note-storage.ts`) y se restaura al volver; se borra sólo al crearse
@@ -195,47 +195,32 @@ export function NewNoteForm({ userId, options, initial }: {
               )}
             </Field>
             <Field
-              label="Orden de trabajo (opcional)"
+              label="Orden de trabajo"
+              required
               htmlFor="np-orden"
               error={error("workOrderId")}
-              helper={draft.worksiteId && orderOptions.length === 0 ? "No hay órdenes abiertas en esta faena: la nota queda sin orden." : "Si el pedido es para una orden en curso, elígela."}
+              helper={draft.worksiteId && orderOptions.length === 0 ? "No hay órdenes abiertas en esta faena: abre una OT para pedir repuestos." : "Una nota de pedido nace de la OT del equipo que la necesita."}
             >
               <Combobox
                 id="np-orden"
                 options={orderOptions}
                 value={draft.workOrderId}
                 onChange={(workOrderId) => setDraft((current) => changeWorkOrder(current, workOrderId, options))}
-                clearLabel="Sin orden de trabajo"
                 placeholder="Busca por folio o equipo"
                 disabled={!draft.worksiteId}
               />
             </Field>
           </div>
-          {/* Con OT se pregunta si el equipo está detenido; sin OT, si el repuesto es urgente (lo mismo que en la app, UI-NP-25). */}
+          {/* Con OT (siempre) se pregunta si el equipo está detenido (lo mismo que en la app, UI-NP-25). */}
           <div>
-            {draft.workOrderId ? (
-              <>
-                <Checkbox
-                  id="np-detenido"
-                  label="El equipo está detenido esperando esto"
-                  aria-describedby="np-detenido-ayuda"
-                  checked={draft.equipmentStopped === true}
-                  onChange={(event) => set({ equipmentStopped: event.target.checked })}
-                />
-                <p id="np-detenido-ayuda" className="ml-6 text-xs text-(--color-text-subtle)">Márcala si el equipo no puede seguir trabajando sin estos repuestos.</p>
-              </>
-            ) : (
-              <>
-                <Checkbox
-                  id="np-urgente"
-                  label="Es urgente"
-                  aria-describedby="np-urgente-ayuda"
-                  checked={draft.urgent}
-                  onChange={(event) => set({ urgent: event.target.checked })}
-                />
-                <p id="np-urgente-ayuda" className="ml-6 text-xs text-(--color-text-subtle)">Márcala si el repuesto no puede esperar.</p>
-              </>
-            )}
+            <Checkbox
+              id="np-detenido"
+              label="El equipo está detenido esperando esto"
+              aria-describedby="np-detenido-ayuda"
+              checked={draft.equipmentStopped === true}
+              onChange={(event) => set({ equipmentStopped: event.target.checked })}
+            />
+            <p id="np-detenido-ayuda" className="ml-6 text-xs text-(--color-text-subtle)">Márcala si el equipo no puede seguir trabajando sin estos repuestos.</p>
           </div>
           <Field label="Observación (opcional)" htmlFor="np-observacion" error={error("notes")}>
             <Textarea

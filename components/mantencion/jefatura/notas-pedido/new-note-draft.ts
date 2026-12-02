@@ -1,4 +1,4 @@
-import { MANT_PARTS_NOTE_MAX_LINES } from "@/lib/mantencion/contracts"
+import { MANT_PARTS_NOTE_MAX_LINES, NOTE_NEEDS_WORK_ORDER } from "@/lib/mantencion/contracts"
 import { parseQuantity, quantityIssue, type QuantityIssue } from "@/lib/mantencion/quantity"
 import type { NewNoteOptions, NewNoteVehicle } from "@/lib/services/mantencion/parts-notes/new-note-options"
 
@@ -59,7 +59,8 @@ export interface NoteDraft {
 export interface NewNoteInput {
   clientOpId: string
   worksiteId: string
-  workOrderId: string | null
+  /** Una NP nace de una OT (ADR 0001, D35, 2026-12-02): siempre viene. */
+  workOrderId: string
   urgent: boolean
   equipmentStopped: boolean
   notes: string | null
@@ -179,6 +180,7 @@ const QUANTITY_MESSAGE: Record<QuantityIssue, string> = {
 export function validateDraft(draft: NoteDraft): Record<string, string> {
   const errors: Record<string, string> = {}
   if (!draft.worksiteId) errors.worksiteId = "Elige la faena."
+  if (!draft.workOrderId) errors.workOrderId = NOTE_NEEDS_WORK_ORDER
   if (draft.lines.length === 0 || draft.lines.every(isBlankLine)) errors.lines = "Agrega al menos un repuesto."
   draft.lines.forEach((line, index) => {
     if (line.description.trim().length < 3) errors[`lines.${index}.description`] = "Describe el repuesto (al menos 3 letras)."
@@ -194,10 +196,10 @@ export function buildNoteInput(draft: NoteDraft): NewNoteInput {
   return {
     clientOpId: draft.clientOpId,
     worksiteId: draft.worksiteId,
-    workOrderId: draft.workOrderId || null,
-    // La pregunta depende de la OT: con OT es «detenido» (la app lo llama igual) y «detenido» también es urgente (B1); sin OT, «urgente».
-    urgent: draft.workOrderId ? draft.equipmentStopped === true : draft.urgent,
-    equipmentStopped: !!draft.workOrderId && draft.equipmentStopped === true,
+    workOrderId: draft.workOrderId,
+    // Con OT (siempre) la pregunta es «detenido» (la app lo llama igual) y «detenido» también es urgente (B1).
+    urgent: draft.equipmentStopped === true,
+    equipmentStopped: draft.equipmentStopped === true,
     notes: draft.notes.trim() || null,
     lines: draft.lines.map((line) => ({
       description: line.description.trim(),

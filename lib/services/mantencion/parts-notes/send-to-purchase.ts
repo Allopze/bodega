@@ -12,7 +12,7 @@ import { listSpareParts } from "@/lib/services/spare-parts-catalog"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { viewerFromSession } from "../access"
 import { inWorksiteScope, NP_PERMISSIONS } from "./access"
-import { assertCanManage, loadNoteContext, NoteRefusal, NOT_FOUND_NOTE } from "./context"
+import { assertCanApprove, loadNoteContext, NoteRefusal, NOT_FOUND_NOTE } from "./context"
 import { loadPartsNotePrefill } from "./prefill"
 import { whyNoteLinesAreLocked } from "./status"
 import { unlinkNoteItemsFromRequestTx } from "./request-link"
@@ -30,7 +30,9 @@ import { unlinkNoteItemsFromRequestTx } from "./request-link"
  * Reutiliza el camino de siempre —`loadPartsNotePrefill` (qué líneas se pueden comprar y con qué equipo/OT),
  * `persistRepuestoDraft`, `submitRepuestoRequest`, `approveRepuestoWithoutQuotation`—: ninguna regla se repite aquí.
  *
- * Quién: `mant:np:manage` y la faena de la nota en el alcance (D32). `mant:np:purchase` sigue con «Comprar» a mano (`?np=`).
+ * Quién: `mant:np:approve` y la faena de la nota en el alcance (D32; 2026-12-02, ADR 0001 D35: enviar a compra ES aprobar la
+ * compra). `mant:np:purchase` sigue con «Comprar» a mano (`?np=`), y resolver las líneas (reservar, rechazar) sigue siendo de
+ * `mant:np:manage`.
  *
  * Un rechazo del envío (la OT ya no está abierta, una línea ya no se puede comprar) borra el borrador —las líneas vuelven a
  * pendiente— y se propaga con su mensaje. Si lo que falla es la aprobación, la solicitud ya está enviada: queda esperando en
@@ -133,10 +135,12 @@ export async function sendPartsNoteLinesToPurchase(
   input: { noteId: string; lineIds?: string[]; origin?: SendToPurchaseOrigin },
 ): Promise<SendToPurchaseResult> {
   const viewer = viewerFromSession(session)
-  if (!viewer.permissions.includes(NP_PERMISSIONS.manage)) throw new NoteRefusal("No tienes permiso para enviar notas de pedido a compra.")
+  if (!viewer.permissions.includes(NP_PERMISSIONS.approve)) {
+    throw new NoteRefusal("No tienes permiso para aprobar notas de pedido: enviar una línea a compra es aprobar su compra.")
+  }
   const note = await loadNoteContext(db, input.noteId)
   if (!note) throw new NoteRefusal(NOT_FOUND_NOTE)
-  assertCanManage(viewer, note)
+  assertCanApprove(viewer, note)
   if (note.status === "en_espera") throw new NoteRefusal("La nota está en espera: acéptala primero.")
   const locked = whyNoteLinesAreLocked(note.status, note.code)
   if (locked) throw new NoteRefusal(locked)
@@ -157,14 +161,14 @@ export async function sendPartsNoteLinesToPurchase(
   const justification = input.origin === "aceptar"
     ? `Nota de pedido ${note.code} aceptada por ${actor}`
     : `Nota de pedido ${note.code} enviada a compra por ${actor}`
-  // Con OT, la solicitud nace en la faena donde está el equipo hoy; sin OT, en la faena de la nota y cada línea lleva su cargo.
+  // Con OT, la solicitud nace en la faena que abastece la NP (la de ejecución de la OT, o la actual del equipo; `stockWorksiteOf`).
   const withOrder = !!prefill.workOrderId
   const requestWorksiteId = withOrder ? prefill.worksiteId : note.worksiteId
-  // `assertCanManage` acepta la faena de la nota O la actual del equipo, pero la solicitud nace en UNA: quien envía tiene que tenerla
+  // `assertCanApprove` acepta la faena de la nota O la actual del equipo, pero la solicitud nace en UNA: quien envía tiene que tenerla
   // en su alcance, o la solicitud quedaría en una faena que no puede ver ni aprobar.
   if (!inWorksiteScope(viewer, requestWorksiteId)) {
     throw new NoteRefusal(withOrder
-      ? `El equipo de esta nota está hoy en ${await worksiteNameOf(requestWorksiteId)}, que no es de tu alcance: pide a quien la gestiona allí que la envíe a compra.`
+      ? `La faena donde se recibe este repuesto (${await worksiteNameOf(requestWorksiteId)}) no es de tu alcance: pide a quien la gestiona allí que la envíe a compra.`
       : "Esta nota de pedido es de una faena que no es de tu alcance.")
   }
   const requestId = await persistRepuestoDraft(session, {

@@ -26,13 +26,15 @@ import { isStaleNoteMessage } from "@/components/mantencion/jefatura/notas-pedid
 
 /**
  * Acciones de la bandeja y del detalle de notas de pedido (ADR mantención 0001). Cada una revalida el permiso
- * grueso (`mant:np:manage`) en el servidor, valida la entrada con Zod y delega en el servicio, que comprueba el
+ * grueso (`mant:np:manage`, o `mant:np:approve` para aceptar) en el servidor, valida la entrada con Zod y delega en el servicio, que comprueba el
  * alcance de faena y el estado bajo bloqueo; después refresca las pantallas que muestran la nota. Ocultar un botón
  * no es autorización: esto es lo que decide.
  */
 
 const PATH = "/mantencion/notas-pedido"
 const MANAGE: Permission[] = ["mant:np:manage"]
+/** Aceptar (aprobar) tiene su propio permiso (2026-12-02): quien resuelve notas no necesariamente las aprueba. */
+const APPROVE: Permission[] = ["mant:np:approve"]
 /** Reabrir tiene su propio permiso: quien resuelve notas no necesariamente puede reabrirlas. */
 const REOPEN: Permission[] = ["mant:np:reopen"]
 
@@ -166,9 +168,9 @@ async function sendAcceptedNoteToPurchase(session: Session, noteId: string, acce
   }
 }
 
-/** «Aceptar y enviar a compra»: la nota queda aceptada (o vuelve al estado de sus líneas si estaba en espera) y sus líneas pendientes van a Compras. Sin motivo ni confirmación. */
+/** «Aceptar y enviar a compra» (aprobar, ADR 0001 D35): la nota queda aceptada (o vuelve al estado de sus líneas si estaba en espera) y sus líneas pendientes van a Compras. Pide `mant:np:approve`. Sin motivo ni confirmación. */
 export async function acceptPartsNoteAction(input: unknown): Promise<NoteActionState> {
-  const guard = await guardAnyPermission(MANAGE, PATH)
+  const guard = await guardAnyPermission(APPROVE, PATH)
   if (guard.error) return guard.error
   const parsed = parseZ(acceptSchema, input)
   if (!parsed.ok) return parsed
