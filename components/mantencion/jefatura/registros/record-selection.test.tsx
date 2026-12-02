@@ -20,7 +20,7 @@ function row(id: string, overrides: Partial<RecordListRow> = {}): RecordListRow 
     id, folio: `MP-${id}`, kind: "P", vehicleId: "veh-1", equipment, worksiteName: "Biodiversa", reading: 40_312, unit: "km",
     workDate: "2026-10-27", signedAt: "2026-10-27T15:00:00.000Z", receivedAt: "2026-10-27T15:01:00.000Z", status: "vigente", review: "pendiente",
     intervalValue: 40_000, executorKind: "yo", executorName: "Javier Roa", registeredById: "u-1", registeredByName: "Javier Roa", notDoneCount: 0,
-    alerts: { jump: false, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false }, workshop: null,
+    alerts: { jump: false, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false, withoutWorkOrder: false }, workshop: null,
     canAct: true, ownRecord: false, ...overrides,
   }
 }
@@ -131,7 +131,7 @@ describe("elegir registros para revisarlos en lote", () => {
   })
 
   it("«Seleccionar todos» deja fuera lo que tiene alerta y la barra lo dice; a mano sí se puede elegir, y la barra lo cuenta", () => {
-    const jump = { jump: true, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false }
+    const jump = { jump: true, outOfWorksite: false, manualSchedule: false, milestoneToConfirm: false, duplicate: false, withoutWorkOrder: false }
     renderList([
       row("1", { alerts: jump }),
       row("8", { alerts: { ...jump, jump: false, milestoneToConfirm: true } }),

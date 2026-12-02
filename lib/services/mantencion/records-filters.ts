@@ -17,7 +17,7 @@ export const RECORD_SORT_KEYS = ["fecha", "folio", "equipo", "faena", "lectura",
 export type RecordSortKey = (typeof RECORD_SORT_KEYS)[number]
 export type SortDirection = "asc" | "desc"
 
-export const RECORD_ALERTS = ["salto", "fuera", "pauta", "hito", "duplicado"] as const
+export const RECORD_ALERTS = ["salto", "fuera", "pauta", "hito", "duplicado", "sin_ot"] as const
 export type RecordAlertFilter = (typeof RECORD_ALERTS)[number]
 
 export const RECORD_SITUATIONS = ["en_taller", "paso_taller", "no_realizados"] as const
@@ -29,6 +29,23 @@ export const RECORD_ALERT_LABEL: Record<RecordAlertFilter, string> = {
   pauta: "Salto de hito o intervalo a mano",
   hito: "Hito por confirmar",
   duplicado: "Preventiva duplicada",
+  sin_ot: "Registro sin OT",
+}
+
+/**
+ * Desde esta hora de RECEPCIÓN (Chile, UTC-3 en diciembre) un registro de preventiva o correctiva sin OT es «Registro
+ * sin OT». Antes no se marca: son registros de antes de la regla. Sin columna propia: se deriva de `work_order_id` nulo
+ * y de `received_at`. Desde esta fecha, sólo una cola guardada de la app anterior (sin `appRulesVersion`) puede dejar un
+ * registro sin OT: la app nueva exige OT y la web de jefatura también (`createRecord` es el único que inserta).
+ */
+export const SIN_OT_ALERT_SINCE_ISO = "2026-12-02T00:00:00-03:00"
+
+/** Un registro (ya leído) es «Registro sin OT». La misma regla que `withoutWorkOrderSql` (records-query.ts). */
+export function isWithoutWorkOrderAlert(record: { kind: string; status: string; workOrderId: string | null; receivedAt: string }): boolean {
+  return record.status === "vigente"
+    && (record.kind === "P" || record.kind === "C")
+    && !record.workOrderId
+    && new Date(record.receivedAt).getTime() >= new Date(SIN_OT_ALERT_SINCE_ISO).getTime()
 }
 
 /**
@@ -41,6 +58,7 @@ export const RECORD_ROW_ALERTS = [
   ["manualSchedule", "pauta"],
   ["milestoneToConfirm", "hito"],
   ["duplicate", "duplicado"],
+  ["withoutWorkOrder", "sin_ot"],
 ] as const satisfies ReadonlyArray<readonly [string, RecordAlertFilter]>
 
 export const RECORD_SITUATION_LABEL: Record<RecordSituationFilter, string> = {

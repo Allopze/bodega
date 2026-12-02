@@ -16,7 +16,7 @@ import { photoCaption } from "./photo-labels"
  * se ve en el teléfono ni con teclado.
  */
 export interface RecordAlertTag {
-  key: "jump" | "outside" | "manual" | "milestone" | "duplicate" | "features" | "stamp"
+  key: "workOrder" | "jump" | "outside" | "manual" | "milestone" | "duplicate" | "features" | "stamp"
   /** Nombre corto de la alerta (PDF y filtro). */
   label: string
   /** Titular en tipo oración. */
@@ -35,6 +35,7 @@ type AlertSource = Pick<
   RecordDetail,
   | "readingJumpAlert" | "readingJumpConfirmed" | "outOfWorksite" | "worksiteName" | "schedule" | "milestone" | "duplicateOf" | "duplicateConfirmed"
   | "checklistFeatures" | "featuresAlert" | "stampGap" | "photos" | "reading" | "unit" | "previousReading" | "equipment" | "receivedAt" | "offlineSince"
+  | "sinOrdenTrabajo"
 >
 
 /** «5 horas», «12 días», «3 meses»: la diferencia dicha como la diría una persona. */
@@ -57,6 +58,17 @@ export interface RecordAlertOptions {
 
 export function recordAlertTags(detail: AlertSource, options: RecordAlertOptions = {}): RecordAlertTag[] {
   const tags: RecordAlertTag[] = []
+
+  // Lo primero: sin OT el registro no aparece en el talonario de ninguna orden (ver `isWithoutWorkOrderAlert`).
+  if (detail.sinOrdenTrabajo) {
+    tags.push({
+      key: "workOrder",
+      label: "Registro sin OT",
+      title: "Registro sin orden de trabajo",
+      message: "Llegó desde una app que todavía no pedía una OT asignada. Se guardó con aviso y no está ligado a ninguna orden de trabajo, así que no aparece en el detalle de ninguna OT.",
+      action: "Pregunta al mecánico a qué OT correspondía con «Observar». Si debió ir en una OT, anúlalo y que lo registren de nuevo desde esa OT; si fue un trabajo sin OT, revísalo.",
+    })
+  }
 
   if (detail.readingJumpAlert) {
     const previous = detail.previousReading

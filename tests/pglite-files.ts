@@ -805,4 +805,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-hitos-vistas-pglite.test.ts",
   // UI-PAN-6: backfill de los hitos (primera calzada, salto sin decisión, declarada, idempotencia, ensayo, reanudación) y confirmación de jefatura.
   "lib/__tests__/mantencion-hitos-backfill-pglite.test.ts",
+  // Pendiente 1 (2026-12-02): «Registro sin OT» desde la fecha de corte (regla, filtro, columna, ficha, «Por revisar» y alcance).
+  "lib/__tests__/mantencion-registro-sin-ot-pglite.test.ts",
 ]

@@ -138,6 +138,22 @@ beforeAll(async () => {
   // R5 · preventiva de Arauco marcada como duplicada de R1.
   await insertRecord({ id: R.duplicate, folio: "MP-ARA-0001", kind: "P", vehicleId: IDS.truckAra, worksiteId: IDS.wsAra, worksiteName: "Arauco", unit: "km", registeredBy: IDS.jefe, executorUserId: IDS.jefe, executorName: "Alexis Morales", reading: 10_100, workDate: daysAgo(3), snapshotCode: "KA-300", snapshotPlate: "GHJK-34", duplicateOf: R.prev })
   await testDb.insert(schema.mantRecordItems).values({ id: "it-5", recordId: R.duplicate, itemKey: "k1", groupName: "Motor", itemName: "Revisión aceite motor", sortOrder: 0, value: "R" })
+  // Desde 2026-12-02, una preventiva o correctiva sin OT recibida hoy es «Registro sin OT» (alerta). R1 (la preventiva al día)
+  // y R3 (la del taller) llegan con su OT, como las de la app nueva: así esta prueba sigue midiendo las alertas de siempre.
+  await testDb.insert(schema.mantWorkOrders).values([
+    {
+      id: "ot-fixture-bio", folio: "OT-BIO-0801", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio,
+      equipmentSnapshot: { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" },
+      repair: true, repairDescription: "Revisión de frenos", requestDate: daysAgo(3), requestedByUserId: IDS.jefe, requesterName: "Alexis Morales",
+    },
+    {
+      id: "ot-fixture-cho", folio: "OT-CHO-0801", vehicleId: IDS.truckCho, worksiteId: IDS.wsCho,
+      equipmentSnapshot: { code: "KA-200", plate: "BCDF-12", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Cholguán", unit: "km" },
+      repair: true, repairDescription: "Cambio de bomba de agua", requestDate: daysAgo(6), requestedByUserId: IDS.jefe, requesterName: "Alexis Morales",
+    },
+  ])
+  await testDb.update(schema.mantRecords).set({ workOrderId: "ot-fixture-bio" }).where(eq(schema.mantRecords.id, R.prev))
+  await testDb.update(schema.mantRecords).set({ workOrderId: "ot-fixture-cho" }).where(eq(schema.mantRecords.id, R.workshop))
 })
 
 afterAll(() => { rmSync(storageDir, { recursive: true, force: true }) })

@@ -12,7 +12,7 @@ import { canActOnRecord, recordVisibility, recordVisibilitySql, type MantViewer,
 import { canSeeWorkOrder, workOrderVisibility } from "./work-orders/access"
 import { loadWorkshopCases } from "./records-workshop"
 import type { RecordFilters, RecordListQuery, RecordSortKey } from "./records-filters"
-import { RECORDS_PAGE_SIZE, compactSearchKey } from "./records-filters"
+import { RECORDS_PAGE_SIZE, SIN_OT_ALERT_SINCE_ISO, compactSearchKey, isWithoutWorkOrderAlert } from "./records-filters"
 
 /**
  * Lista e indicadores de «Registros» (§10). El filtrado es SIEMPRE en el
@@ -64,6 +64,14 @@ function recordActSql(visibility: RecordVisibility): SQL {
   return parts.length ? or(...parts)! : sql`false`
 }
 
+/**
+ * Preventiva o correctiva sin OT recibida desde la fecha de corte («Registro sin OT»). Es el espejo SQL de
+ * `isWithoutWorkOrderAlert` (records-filters.ts): la misma regla en la lista, el filtro y el orden «Por revisar».
+ */
+function withoutWorkOrderSql(): SQL {
+  return sql`(${mantRecords.kind} in ('P', 'C') and ${mantRecords.workOrderId} is null and ${mantRecords.receivedAt} >= ${SIN_OT_ALERT_SINCE_ISO}::timestamptz)`
+}
+
 /** El registro tiene fila de hito con alguna de estas bases (subconsulta correlacionada). */
 function hasBasis(...bases: string[]): SQL {
   return sql`exists (select 1 from ${mantRecordMilestones} m where m.record_id = ${mantRecords.id} and m.basis in (${sql.join(bases.map((basis) => sql`${basis}`), sql`, `)}))`
@@ -78,6 +86,7 @@ function alertedSql(): SQL {
     ${mantRecords.readingJumpAlert}
     or ${mantRecords.outOfWorksite}
     or ${mantRecords.duplicateOfRecordId} is not null
+    or ${withoutWorkOrderSql()}
     or (${mantRecords.kind} = 'P' and (
       ${hasBasis("salto", "por_confirmar")}
       or (${mantRecords.intervalValue} is distinct from ${mantRecords.suggestedIntervalValue} and not ${hasBasis("pendiente", "migrada", "por_confirmar")})
@@ -114,6 +123,7 @@ export function recordsWhere(viewer: MantViewer, filters: RecordFilters): SQL {
   }
   if (filters.alert === "hito") conditions.push(and(eq(mantRecords.kind, "P"), eq(mantRecords.status, "vigente"), hasBasis("por_confirmar")))
   if (filters.alert === "duplicado") conditions.push(isNotNull(mantRecords.duplicateOfRecordId))
+  if (filters.alert === "sin_ot") conditions.push(and(eq(mantRecords.status, "vigente"), withoutWorkOrderSql()))
   if (filters.situation === "en_taller") {
     conditions.push(and(
       eq(mantRecords.kind, "C"),
@@ -158,7 +168,7 @@ export interface RecordListRow {
   registeredByName: string
   /** Preventiva: ítems «No realizado». */
   notDoneCount: number
-  alerts: { jump: boolean; outOfWorksite: boolean; manualSchedule: boolean; milestoneToConfirm: boolean; duplicate: boolean }
+  alerts: { jump: boolean; outOfWorksite: boolean; manualSchedule: boolean; milestoneToConfirm: boolean; duplicate: boolean; withoutWorkOrder: boolean }
   /** Correctiva que dejó el equipo en taller y sigue ahí. */
   workshop: { daysStopped: number | null; stale: boolean } | null
   /**
@@ -231,6 +241,7 @@ export async function listRecords(
       suggestedIntervalValue: mantRecords.suggestedIntervalValue,
       executorKind: mantRecords.executorKind,
       executorName: mantRecords.executorName,
+      workOrderId: mantRecords.workOrderId,
       registeredById: mantRecords.registeredBy,
       registeredByName: registrar.name,
       jump: mantRecords.readingJumpAlert,
@@ -286,6 +297,7 @@ export async function listRecords(
           manualSchedule: row.kind === "P" && (row.milestoneBasis === "salto" || (row.milestoneBasis !== "pendiente" && row.milestoneBasis !== "migrada" && row.milestoneBasis !== "por_confirmar" && row.intervalValue !== row.suggestedIntervalValue)),
           milestoneToConfirm: row.kind === "P" && row.milestoneBasis === "por_confirmar",
           duplicate: row.duplicateOf !== null,
+          withoutWorkOrder: isWithoutWorkOrderAlert({ kind: row.kind, status: row.status, workOrderId: row.workOrderId, receivedAt: row.receivedAt }),
         },
         workshop: open.has(row.id) ? { daysStopped: open.get(row.id)!.daysStopped, stale: open.get(row.id)!.stale } : null,
         lastObservationAnswered: row.lastObservationAnswered,
