@@ -5,7 +5,7 @@ import { abrirDatosDeLaOrden, definirPin, entrar, nuevoContexto } from "./manten
 import {
   ADMIN_CONTRATO, JEFE, MECANICO, NOMBRE_MECANICO, PIN, REPUESTO, REPUESTO_LIBRE,
   consumosDeLaOt, entrarPlataforma, equipoDePrueba, esperarEstado, estadoOt, eventosDeLaOt,
-  esc, movimientosDelRepuesto, notaDeLaOt, registrarCorrectivaDesdeOt, registrosDeLaOt, reservaDeLaOt, sembrarRepuestoConStock, stockDe, vigilarConsola,
+  esc, movimientosDelRepuesto, notaDeLaOt, registrarCorrectivaDesdeOt, registrosDeLaOt, reservaDeLaOt, sembrarRepuestoConStock, stockDe, textosDeCierreDeLaOt, vigilarConsola,
 } from "./notas-pedido-helpers"
 
 /**
@@ -23,8 +23,9 @@ import {
  *      OT con el chip «Disponibles para esta OT».
  *   5  el kárdex de Bodega muestra «Uso en mantención» enlazado al registro y a la OT; el stock bajó 1.
  *   6  jefatura anula el registro (OT en taller): el stock vuelve.
- *   7  el mecánico registra otra correctiva sin repuestos y termina; recepción y conformidad: el
- *      diálogo avisa del repuesto reservado sin usar y, al conformar, la reserva queda liberada.
+ *   7  el mecánico registra otra correctiva sin repuestos y termina (con el diagnóstico y el trabajo
+ *      realizado que la app exige); recepción y conformidad: el diálogo avisa del repuesto reservado
+ *      sin usar y, al conformar, la reserva queda liberada.
  *
  * Con estado y en orden, pero autocontenida: crea su propia OT y su propio repuesto (con un sufijo
  * por corrida), así que se puede repetir sobre la misma base. Usuarios de
@@ -36,6 +37,10 @@ import {
 
 test.describe.configure({ mode: "serial" })
 test.setTimeout(240_000)
+
+/** Lo que el mecánico escribe al registrar la salida de taller de la correctiva (la app los exige, 2026-12-02). */
+const DIAGNOSTICO = "QA_NP Fuga por un sello del circuito hidráulico"
+const TRABAJO_REALIZADO = "QA_NP Se limpió el circuito y se reapretaron las uniones"
 
 /** «Dar conformidad» y confirmar, sin suponer que cierra: devuelve el diálogo, que muestra el motivo si el servidor la rechaza. */
 async function intentarConformidad(page: Page): Promise<Locator> {
@@ -443,9 +448,16 @@ test.describe("Notas de pedido de repuestos", () => {
     await hoja.getByRole("button", { name: /^Registrar salida de taller/ }).click()
     // La hoja cambia de título al entrar al formulario de salida.
     const terminar = app.getByRole("dialog", { name: "Registrar salida de taller", exact: true })
+    // La OT nació con las reglas de 2026-12-02 y es una correctiva (sólo pidió «Reparación»): la app exige el diagnóstico y el trabajo
+    // realizado para registrar la salida, y avisa mientras falten.
+    await expect(terminar.getByText("Una correctiva no termina sin el diagnóstico y el trabajo realizado.")).toBeVisible()
+    await terminar.getByLabel("Diagnóstico").fill(DIAGNOSTICO)
+    await terminar.getByLabel("Trabajo realizado").fill(TRABAJO_REALIZADO)
     await expect(terminar.getByText("Todo listo: ítems marcados y trabajo registrado.")).toBeVisible()
     await terminar.getByRole("button", { name: "Registrar salida y avisar", exact: true }).click()
     await esperarEstado(folio, "trabajo_terminado")
+    // Llegaron a la OT, que es lo que pide su cierre.
+    expect(await textosDeCierreDeLaOt(otId)).toEqual({ diagnosis: DIAGNOSTICO, workPerformed: TRABAJO_REALIZADO })
     await cerrarOtEnApp(hoja)
     expect((await registrosDeLaOt(otId)).map((registro) => registro.status)).toEqual(["anulado", "vigente"])
     expect(await reservaDeLaOt(otId), "mientras la OT sigue abierta la reserva sigue activa").toMatchObject({ status: "activa" })
@@ -463,35 +475,13 @@ test.describe("Notas de pedido de repuestos", () => {
     await expect(recibir).toHaveCount(0)
     await expect(page.getByTestId("ot-estado")).toHaveText("Por conformidad", { timeout: 30_000 })
 
-    // Cierre bloqueado 1 · la OT nació con las reglas de 2026-12-02 y es una correctiva (sólo pidió «Reparación»): no cierra sin
-    // diagnóstico ni trabajo realizado, y la app del mecánico no los captura al salir. La ficha lo dice en «Para cerrar».
-    const FALTAN_DATOS = "Falta el diagnóstico de la falla. Falta el trabajo realizado."
-    await expect(page.getByText(FALTAN_DATOS)).toBeVisible()
-    let intento = await intentarConformidad(page)
-    await expect(intento.getByRole("alert")).toContainText(`Antes de cerrar la orden: ${FALTAN_DATOS}`)
-    await page.keyboard.press("Escape")
-    expect((await estadoOt(folio))?.status).toBe("recepcionada")
-    await cerrarSesion(page)
+    // La app dejó el diagnóstico y el trabajo realizado al salir: la ficha ya no los echa de menos en «Para cerrar».
+    await expect(page.getByText("Falta el diagnóstico de la falla.")).toHaveCount(0)
+    await expect(page.getByText("Falta el trabajo realizado.")).toHaveCount(0)
 
-    // La jefatura completa el diagnóstico y el trabajo realizado desde «Corregir tipo de acción» (con motivo y auditoría).
-    await entrarPlataforma(page, JEFE)
-    await page.goto(`/mantencion/ot/${otId}`)
-    await page.getByRole("button", { name: /^Más acciones/ }).click()
-    await page.getByRole("menuitem", { name: "Corregir tipo de acción", exact: true }).click()
-    const corregir = page.getByRole("dialog", { name: `Corregir el tipo de acción de ${folio}` })
-    await corregir.getByLabel("Diagnóstico de la falla (opcional)").fill("QA_NP Fuga por un sello del circuito hidráulico")
-    await corregir.getByLabel("Trabajo realizado (opcional)").fill("QA_NP Se limpió el circuito y se reapretaron las uniones")
-    await corregir.getByLabel("Motivo de la corrección").fill("QA_NP La app no captura el diagnóstico ni el trabajo al salir de taller")
-    await corregir.getByRole("button", { name: "Guardar corrección", exact: true }).click()
-    await expect(corregir).toHaveCount(0)
-    await expect(page.getByText(FALTAN_DATOS)).toHaveCount(0)
-    await cerrarSesion(page)
-
-    // Cierre bloqueado 2 · la nota sigue con una línea sin recibir (la de texto libre, sin resolver): el cierre dice cuál y no
+    // Cierre bloqueado · la nota sigue con una línea sin recibir (la de texto libre, sin resolver): el cierre dice cuál y no
     // la rechaza solo (ADR 0001, D36). La reservada no cuenta: ya está en la faena.
-    await entrarPlataforma(page, ADMIN_CONTRATO)
-    await page.goto(`/mantencion/ot/${otId}`)
-    intento = await intentarConformidad(page)
+    const intento = await intentarConformidad(page)
     await expect(intento.getByRole("alert")).toContainText(`No se puede cerrar la orden ${folio}: tiene 1 línea de nota de pedido sin recibir (${nota.code} «${REPUESTO_LIBRE}», sin resolver).`)
     await expect(intento.getByRole("alert")).toContainText("Rechaza esas líneas o anula sus notas, con motivo, y luego cierra la orden.")
     await page.keyboard.press("Escape")

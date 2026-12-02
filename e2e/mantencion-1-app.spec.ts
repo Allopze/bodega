@@ -890,8 +890,10 @@ test.describe("Pauta a usar", () => {
         await entrarPlataforma(page, ADMIN_CONTRATO)
         await page.goto(`/mantencion/ot/${ot!.otId}`)
         await expect(page.getByTestId("ot-estado")).toHaveText("Por recibir", { timeout: 30_000 })
-        await expect(fichaValue(page, "Pauta y servicio")).toContainText(PAUTA_GEMELA)
-        await expect(fichaValue(page, "Pauta y servicio")).not.toContainText(PAUTA_PROPIA)
+        // La ficha dice la pauta que se hizo y, aunque no haya motivo, que es distinta de la sugerida (la propia del equipo, 2026-12-02).
+        await expect(fichaValue(page, "Pauta y servicio")).toHaveText(
+          new RegExp(`^${PAUTA_GEMELA} · [\\d.]+ km\\. Distinta de la sugerida \\(${PAUTA_PROPIA} · [\\d.]+ km\\)$`),
+        )
         await page.getByRole("button", { name: "Recibir equipo", exact: true }).click()
         await page.getByRole("dialog").getByRole("button", { name: "Recibir equipo", exact: true }).click()
         await expect(page.getByTestId("ot-estado")).toHaveText("Por conformidad", { timeout: 30_000 })
