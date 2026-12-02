@@ -4,7 +4,7 @@ import { chileDay } from "./mantencion-3-helpers"
 import { abrirDatosDeLaOrden, definirPin, entrar, nuevoContexto } from "./mantencion-app-helpers"
 import {
   ADMIN_CONTRATO, JEFE, MECANICO, NOMBRE_MECANICO, PIN, REPUESTO, REPUESTO_LIBRE,
-  consumosDeLaOt, entrarPlataforma, equipoDePrueba, esperarEstado, eventosDeLaOt,
+  consumosDeLaOt, entrarPlataforma, equipoDePrueba, esperarEstado, estadoOt, eventosDeLaOt,
   esc, movimientosDelRepuesto, notaDeLaOt, registrarCorrectivaDesdeOt, registrosDeLaOt, reservaDeLaOt, sembrarRepuestoConStock, stockDe, vigilarConsola,
 } from "./notas-pedido-helpers"
 
@@ -36,6 +36,14 @@ import {
 
 test.describe.configure({ mode: "serial" })
 test.setTimeout(240_000)
+
+/** «Dar conformidad» y confirmar, sin suponer que cierra: devuelve el diálogo, que muestra el motivo si el servidor la rechaza. */
+async function intentarConformidad(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "Dar conformidad", exact: true }).click()
+  const dialogo = page.getByRole("dialog")
+  await dialogo.getByRole("button", { name: "Dar conformidad", exact: true }).click()
+  return dialogo
+}
 
 test.describe("Notas de pedido de repuestos", () => {
   let equipo = { code: "", plate: "", worksiteId: "" }
@@ -181,8 +189,9 @@ test.describe("Notas de pedido de repuestos", () => {
     await expect(pedido).toHaveCount(0)
     // Con la primera línea la tarjeta «Repuestos» aparece en otro lugar de la hoja: el aviso es el breve de la app (un botón que se cierra al tocarlo).
     await expect(app.getByRole("button", { name: "Pedido guardado en el teléfono. Se envía cuando haya señal.", exact: true })).toBeVisible()
-    await expect(filaRepuesto(sheet, REPUESTO.name)).toContainText("Pedido · por enviar")
-    await expect(filaRepuesto(sheet, REPUESTO_LIBRE)).toContainText("Pedido · por enviar")
+    // Lo que aún está en el teléfono se dice «Por enviar» en toda la app (UI-APP-5).
+    await expect(filaRepuesto(sheet, REPUESTO.name)).toContainText("Por enviar")
+    await expect(filaRepuesto(sheet, REPUESTO_LIBRE)).toContainText("Por enviar")
     expect(await notaDeLaOt(otId), "sin señal el servidor no ve la nota").toBeNull()
     expect(respuestasNota).toEqual([])
 
@@ -194,7 +203,7 @@ test.describe("Notas de pedido de repuestos", () => {
     await expect(seccionRepuestos(sheet).getByText(/^NP-\d{4}-\d{4}$/)).toHaveCount(2, { timeout: 30_000 })
     await expect(filaRepuesto(sheet, REPUESTO.name).getByText("Pedido", { exact: true })).toBeVisible()
     await expect(filaRepuesto(sheet, REPUESTO_LIBRE).getByText("Pedido", { exact: true })).toBeVisible()
-    await expect(sheet.getByText("Pedido · por enviar")).toHaveCount(0)
+    await expect(sheet.getByText("Por enviar", { exact: true })).toHaveCount(0)
 
     const guardada = await notaDeLaOt(otId)
     expect(guardada, "la nota llegó al servidor").not.toBeNull()
@@ -255,7 +264,8 @@ test.describe("Notas de pedido de repuestos", () => {
       await page.getByRole("option", { name: new RegExp(`^${esc(REPUESTO.name)}`) }).click()
     }
     await expect(elegir).toContainText(REPUESTO.name)
-    await expect(dialogo.getByText(`${REPUESTO.stockInicial} libres en Biodiversa`)).toBeVisible()
+    // El stock libre lleva su unidad («3 unidades libres en Biodiversa»).
+    await expect(dialogo.getByText(`${REPUESTO.stockInicial} unidades libres en Biodiversa`)).toBeVisible()
     await expect(dialogo.getByLabel("Cantidad a reservar")).toHaveValue("1")
     await dialogo.getByRole("button", { name: "Reservar de bodega", exact: true }).click()
     await expect(dialogo).toHaveCount(0)
@@ -271,9 +281,10 @@ test.describe("Notas de pedido de repuestos", () => {
     // La otra línea no es de catálogo: su salida es «Armar solicitud…», que abre la solicitud de repuestos con la nota precargada.
     const comprar = lineaLibre.getByRole("link", { name: "Armar solicitud…", exact: true })
     await expect(comprar).toHaveAttribute("href", `/solicitudes/nueva?tipo=repuestos&np=${nota.id}`)
-    // Con UNA sola línea pendiente la línea no repite lo que ya ofrece la cabecera: el rechazo es «Rechazar nota» (en gestión no hay
-    // «Aceptar», así que «Enviar esta línea a compra» sigue en la línea) y, con lo reservado, anular lo explica el aviso bajo el encabezado.
-    await expect(lineaLibre.getByRole("button", { name: "Enviar esta línea a compra", exact: true })).toBeVisible()
+    // Enviar a compra es aprobar la compra (2026-12-02, ADR 0001 D35): lo hace quien tiene `mant:np:approve` (rol «aprobador_np»),
+    // no la jefatura, que resuelve la línea (reservar de bodega o armar la solicitud). Con UNA sola línea pendiente la línea no
+    // repite lo que ya ofrece la cabecera: el rechazo es «Rechazar nota» y, con lo reservado, anular lo explica el aviso bajo el encabezado.
+    await expect(lineaLibre.getByRole("button", { name: "Enviar esta línea a compra", exact: true })).toHaveCount(0)
     await expect(lineaLibre.getByRole("button", { name: "Rechazar esta línea", exact: true })).toHaveCount(0)
     await expect(page.getByRole("button", { name: "Rechazar nota", exact: true })).toBeVisible()
     await expect(page.getByRole("button", { name: "Anular nota", exact: true })).toHaveCount(0)
@@ -298,7 +309,7 @@ test.describe("Notas de pedido de repuestos", () => {
     // La OT lo muestra: lo reservado sin usar (con «Liberar») y la nota con su avance.
     await page.goto(`/mantencion/ot/${otId}`)
     const reservados = page.getByRole("list", { name: "Repuestos reservados sin usar" })
-    await expect(reservados.getByText(`1 × ${REPUESTO.name}`)).toBeVisible({ timeout: 30_000 })
+    await expect(reservados.getByText(`1 unidad × ${REPUESTO.name}`)).toBeVisible({ timeout: 30_000 })
     await expect(reservados.getByRole("button", { name: `Liberar ${REPUESTO.name}` })).toBeVisible()
     await expect(page.getByRole("list", { name: "Notas de pedido de esta orden" }).getByRole("link", { name: nota.code, exact: true })).toBeVisible()
     expect(errores).toEqual([])
@@ -402,8 +413,9 @@ test.describe("Notas de pedido de repuestos", () => {
 
     // La OT ya no cuenta ese registro (anulado) y el repuesto vuelve a estar reservado sin usar.
     await page.goto(`/mantencion/ot/${otId}`)
-    await expect(page.getByRole("list", { name: "Repuestos reservados sin usar" }).getByText(`1 × ${REPUESTO.name}`)).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByText("Ningún registro enlazado declara repuestos.")).toBeVisible()
+    await expect(page.getByRole("list", { name: "Repuestos reservados sin usar" }).getByText(`1 unidad × ${REPUESTO.name}`)).toBeVisible({ timeout: 30_000 })
+    // Sin consumos vigentes la sección «Declarados en los registros» ya no se pinta (`hasConsumptions` de `ot-sections.tsx`).
+    await expect(page.getByRole("heading", { name: "Declarados en los registros" })).toHaveCount(0)
     await expect(page.getByRole("list", { name: "Repuestos declarados en los registros" })).toHaveCount(0)
     await expect(page.getByTestId("ot-estado")).toHaveText("En taller")
 
@@ -438,7 +450,7 @@ test.describe("Notas de pedido de repuestos", () => {
     expect((await registrosDeLaOt(otId)).map((registro) => registro.status)).toEqual(["anulado", "vigente"])
     expect(await reservaDeLaOt(otId), "mientras la OT sigue abierta la reserva sigue activa").toMatchObject({ status: "activa" })
 
-    // Recepción y conformidad (administrador de contrato de Biodiversa).
+    // Recepción (administrador de contrato de Biodiversa).
     const errores = vigilarConsola(page)
     await entrarPlataforma(page, ADMIN_CONTRATO)
     await page.goto(`/mantencion/ot/${otId}`)
@@ -451,6 +463,56 @@ test.describe("Notas de pedido de repuestos", () => {
     await expect(recibir).toHaveCount(0)
     await expect(page.getByTestId("ot-estado")).toHaveText("Por conformidad", { timeout: 30_000 })
 
+    // Cierre bloqueado 1 · la OT nació con las reglas de 2026-12-02 y es una correctiva (sólo pidió «Reparación»): no cierra sin
+    // diagnóstico ni trabajo realizado, y la app del mecánico no los captura al salir. La ficha lo dice en «Para cerrar».
+    const FALTAN_DATOS = "Falta el diagnóstico de la falla. Falta el trabajo realizado."
+    await expect(page.getByText(FALTAN_DATOS)).toBeVisible()
+    let intento = await intentarConformidad(page)
+    await expect(intento.getByRole("alert")).toContainText(`Antes de cerrar la orden: ${FALTAN_DATOS}`)
+    await page.keyboard.press("Escape")
+    expect((await estadoOt(folio))?.status).toBe("recepcionada")
+    await cerrarSesion(page)
+
+    // La jefatura completa el diagnóstico y el trabajo realizado desde «Corregir tipo de acción» (con motivo y auditoría).
+    await entrarPlataforma(page, JEFE)
+    await page.goto(`/mantencion/ot/${otId}`)
+    await page.getByRole("button", { name: /^Más acciones/ }).click()
+    await page.getByRole("menuitem", { name: "Corregir tipo de acción", exact: true }).click()
+    const corregir = page.getByRole("dialog", { name: `Corregir el tipo de acción de ${folio}` })
+    await corregir.getByLabel("Diagnóstico de la falla (opcional)").fill("QA_NP Fuga por un sello del circuito hidráulico")
+    await corregir.getByLabel("Trabajo realizado (opcional)").fill("QA_NP Se limpió el circuito y se reapretaron las uniones")
+    await corregir.getByLabel("Motivo de la corrección").fill("QA_NP La app no captura el diagnóstico ni el trabajo al salir de taller")
+    await corregir.getByRole("button", { name: "Guardar corrección", exact: true }).click()
+    await expect(corregir).toHaveCount(0)
+    await expect(page.getByText(FALTAN_DATOS)).toHaveCount(0)
+    await cerrarSesion(page)
+
+    // Cierre bloqueado 2 · la nota sigue con una línea sin recibir (la de texto libre, sin resolver): el cierre dice cuál y no
+    // la rechaza solo (ADR 0001, D36). La reservada no cuenta: ya está en la faena.
+    await entrarPlataforma(page, ADMIN_CONTRATO)
+    await page.goto(`/mantencion/ot/${otId}`)
+    intento = await intentarConformidad(page)
+    await expect(intento.getByRole("alert")).toContainText(`No se puede cerrar la orden ${folio}: tiene 1 línea de nota de pedido sin recibir (${nota.code} «${REPUESTO_LIBRE}», sin resolver).`)
+    await expect(intento.getByRole("alert")).toContainText("Rechaza esas líneas o anula sus notas, con motivo, y luego cierra la orden.")
+    await page.keyboard.press("Escape")
+    expect((await estadoOt(folio))?.status).toBe("recepcionada")
+    expect((await notaDeLaOt(otId))!.items.map((item) => item.resolution)).toEqual(["desde_stock", "pendiente"])
+    await cerrarSesion(page)
+
+    // La jefatura rechaza la nota con motivo (sólo rechaza lo pendiente: lo reservado sigue reservado).
+    await entrarPlataforma(page, JEFE)
+    await page.goto(`/mantencion/notas-pedido/${nota.id}`)
+    await page.getByRole("button", { name: "Rechazar nota", exact: true }).click()
+    const rechazo = page.getByRole("dialog", { name: `Rechazar ${nota.code}` })
+    await rechazo.getByLabel("Motivo del rechazo").fill("QA_NP La manguera ya no se necesita para esta orden")
+    await rechazo.getByRole("button", { name: "Rechazar nota", exact: true }).click()
+    await expect(rechazo).toHaveCount(0, { timeout: 30_000 })
+    await expect.poll(async () => (await notaDeLaOt(otId))!.items.map((item) => item.resolution), { timeout: 30_000 }).toEqual(["desde_stock", "rechazada"])
+    await cerrarSesion(page)
+
+    // Conformidad: sin faltantes ni líneas por recibir, y el diálogo avisa del repuesto reservado sin usar.
+    await entrarPlataforma(page, ADMIN_CONTRATO)
+    await page.goto(`/mantencion/ot/${otId}`)
     await page.getByRole("button", { name: "Dar conformidad", exact: true }).click()
     const conformar = page.getByRole("dialog")
     await expect(conformar.getByText("Queda 1 repuesto reservado sin usar; pasa a stock libre de Biodiversa.")).toBeVisible()
