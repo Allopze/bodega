@@ -20,6 +20,7 @@ import {
 } from "@/lib/services/fleet-gps-indicators"
 import { listVisibleWorksites } from "@/lib/services/prevention-indicadores"
 import { rangeText } from "./gps-format"
+import { COMPACT_BOARD } from "@/components/dashboard/compact-board"
 import { DrivingSection, UsageSection, type GpsExcel } from "./gps-sections"
 
 export const metadata: Metadata = { title: "Indicadores GPS" }
@@ -123,7 +124,7 @@ export default async function GpsIndicatorsPage({ searchParams }: { searchParams
       )}
       <DegradedDataBanner degraded={degraded} total={tracked} />
 
-      <div className="space-y-8">
+      <div {...COMPACT_BOARD} className="space-y-6">
         {usage && <UsageSection usage={usage} period={period} excel={excel} />}
         {canViewHistory && (driving || (canViewIdle && idle)) && (
           <DrivingSection idle={idle} driving={driving} period={period} canViewIdle={canViewIdle} excel={excel} />

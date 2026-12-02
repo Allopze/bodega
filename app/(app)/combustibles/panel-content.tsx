@@ -13,6 +13,7 @@ import { FuelHeaderActions } from "@/components/combustibles/fuel-header-actions
 import { FieldPanel } from "@/components/combustibles/panel/panel-field"
 import { PanelProgress, PanelStepsStrip } from "@/components/combustibles/panel/panel-steps"
 import { BoardExportButton } from "@/components/dashboard/board-export-button"
+import { COMPACT_BOARD } from "@/components/dashboard/compact-board"
 import { DashboardSectionFallback } from "@/components/dashboard/dashboard-section"
 import { loadPanelData, panelLinker } from "@/lib/combustibles/panel/data"
 import { getPersonalUseDaysInPeriod } from "@/lib/combustibles/panel/queries"
@@ -153,7 +154,7 @@ function PanelCharts({ session, period, worksiteId }: { session: Session; period
   // Un cambio de período o de faena vuelve a mostrar el esqueleto de cada sección.
   const sectionKey = `${period.from}:${period.to}:${worksiteId ?? ""}`
   return (
-    <div className="flex flex-col gap-10">
+    <div {...COMPACT_BOARD} className="flex flex-col gap-6">
       <Suspense key={`consumo:${sectionKey}`} fallback={<DashboardSectionFallback />}>
         <ConsumoSection session={session} period={period} worksiteId={worksiteId} />
       </Suspense>

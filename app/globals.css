@@ -1,6 +1,13 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Tablero compacto (Paneles de Control operacional, 2026-12-02). El contenedor del tablero lleva
+   `data-board-density="compact"` (`COMPACT_BOARD` de `components/dashboard/compact-board.ts`) y las
+   piezas compartidas (`ChartFrame`, `ChartContainer`, `BarRow`, el esqueleto de `lazyChart`) se achican
+   con `board-compact:` para que una buena parte de los gráficos se vea sin desplazarse, como en Looker
+   Studio. Lo que cambia en `xl` se escribe `xl:board-compact:`. */
+@custom-variant board-compact (&:where([data-board-density="compact"] *));
+
 /* ─── Plataforma Chome — Design Tokens ──────────────────────────── */
 /* Direction: White content well, almost-white sidebar, white TopBar.          */
 /* Cards use border, not shadow. Signal orange reserved for pending states.    */

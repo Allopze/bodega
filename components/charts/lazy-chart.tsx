@@ -26,7 +26,7 @@ function chartSkeleton(heightClass: string) {
     return (
       // `data-chart-loading`: las pruebas esperan a que no quede ninguno antes de
       // medir celdas vacías; un skeleton todavía no sabe si su gráfico tiene datos.
-      <div data-chart-loading="" className={`flex flex-col p-5 ${heightClass}`}>
+      <div data-chart-loading="" className={`flex flex-col p-5 ${heightClass} board-compact:h-60! board-compact:px-4 board-compact:py-3`}>
         <Skeleton className="mb-3 h-3 w-40" />
         <Skeleton className="w-full flex-1" />
       </div>

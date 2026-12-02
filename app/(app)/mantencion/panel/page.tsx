@@ -11,6 +11,7 @@ import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/loo
 import { PanelTabs, PANEL_TABS } from "@/components/mantencion/panel/looker/panel-tabs"
 import { PlanningDateFilter } from "@/components/mantencion/panel/looker/planning-date-filter"
 import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
+import { COMPACT_BOARD } from "@/components/dashboard/compact-board"
 import { can, requireAnyPermission } from "@/lib/auth/can"
 import { earlyMonthAwareRange } from "@/lib/indicators/period"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
@@ -128,7 +129,7 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
 
       {/* Sin pozo (UI-PAN-35): la barra y el contenido van sobre el lienzo, como en «Hoy». `.mant-looker` sólo lleva la paleta. */}
       <LookerNavigationProvider>
-        <div className="mant-looker">
+        <div className="mant-looker" {...COMPACT_BOARD}>
           <LookerFilterBar
             filters={context.filters}
             options={context.options}

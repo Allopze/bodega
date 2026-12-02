@@ -61,7 +61,10 @@ describe("OperationalTrendChart", () => {
 
   it("la leyenda trae las tres series con los valores del último mes", () => {
     render(<OperationalTrendChart data={sample} />)
-    const names = screen.getAllByRole("button").map((button) => button.textContent)
+    // El ⓘ de la descripción (`ChartDescriptionTip`) sólo se ve en un tablero compacto; jsdom no aplica su `hidden`.
+    const names = screen.getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-label") !== "Qué muestra este gráfico")
+      .map((button) => button.textContent)
     expect(names).toEqual(["Solicitudes3", "OC emitidas0", "Recepciones2"])
   })
 

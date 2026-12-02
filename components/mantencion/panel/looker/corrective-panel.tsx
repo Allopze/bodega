@@ -119,7 +119,7 @@ export function CorrectivePanel({
   const monthlyRows = (monthly ?? []).map((month) => [month.label, String(month.count)])
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       {stats ? <SummaryBar board numerals="sans" stats={correctiveStatBar(stats, controlled)} /> : <BlockFailed what="las cifras de correctivos" retryHref={retryHref} />}
 
       <DashboardSection

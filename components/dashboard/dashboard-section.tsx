@@ -91,26 +91,34 @@ export function DashboardSection({ id, title, kpis, kpiGroups, summary, charts, 
   const grid = chartSlots ? layoutChartGrid(chartSlots.map((slot) => slot.kind)) : null
   const columns = grid?.columns ?? chartColumns
   const chartsPanel = (
-    <DashboardPanel cols={columns === 2 ? "charts2" : "charts"}>
+    <DashboardPanel cols={columns === 2 ? "charts2" : "charts"} className="xl:board-compact:col-span-3">
       {chartSlots && grid
         ? chartSlots.map((slot, index) => <ChartSlot key={slot.key} span={grid.spans[index]}>{slot.node}</ChartSlot>)
         : charts}
     </DashboardPanel>
   )
+  // Tablero compacto (`COMPACT_BOARD`) desde `xl`: la sección es una grilla de tres columnas y el título, la tira de
+  // cifras y los enlaces comparten la primera fila (título · cifras · enlaces), sin mover nada en el DOM: la cabecera y
+  // la columna de bloques pasan a `contents` y cada pieza elige su celda. Antes eran dos filas (~90 px) y en «Hoy» del
+  // Panel de mantención dejaban la segunda fila de gráficos bajo el borde de una pantalla de 1080 px.
+  // La línea bajo la fila la dibuja un `::before` de la sección que ocupa toda la fila 1: con bordes en cada pieza, una
+  // sección sin tira de cifras o sin enlaces dejaba la línea cortada.
+  const rowOne = "xl:board-compact:row-start-1 xl:board-compact:flex xl:board-compact:items-center xl:board-compact:pb-1"
+  const rowOneRule = titleHidden ? "" : "xl:board-compact:before:col-[1/-1] xl:board-compact:before:row-start-1 xl:board-compact:before:border-b xl:board-compact:before:border-[var(--color-border)] xl:board-compact:before:content-['']"
   // Ya no hay capas sticky sobre el pozo: sólo aire para que el ancla no quede
   // pegada al borde superior.
   return (
-    <section id={id} aria-labelledby={`${id}-titulo`} className="scroll-mt-4">
+    <section id={id} aria-labelledby={`${id}-titulo`} className={`scroll-mt-4 xl:board-compact:grid xl:board-compact:grid-cols-[auto_minmax(0,1fr)_auto] xl:board-compact:gap-y-2 ${rowOneRule}`}>
       {titleHidden ? (
         <h2 id={`${id}-titulo`} className="sr-only">{title}</h2>
       ) : (
         <>
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-[var(--color-border)] pb-2">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-[var(--color-border)] pb-2 board-compact:mb-2 board-compact:pb-1 xl:board-compact:contents">
             {/* Un escalón sobre los títulos de tarjeta (eyebrow): los
                 dominios son el nivel de navegación de la mitad inferior y a la
                 misma escala competían con sus propias tarjetas (§6.2). */}
-            <h2 id={`${id}-titulo`} className="text-h2 text-[var(--color-text)]">{title}</h2>
-            <div className="flex flex-wrap items-center gap-x-1">
+            <h2 id={`${id}-titulo`} className={`text-h2 text-[var(--color-text)] board-compact:text-base board-compact:font-semibold xl:board-compact:col-start-1 xl:board-compact:pr-6 ${rowOne}`}>{title}</h2>
+            <div className={`flex flex-wrap items-center gap-x-1 xl:board-compact:col-start-3 xl:board-compact:justify-end xl:board-compact:pl-4 ${rowOne}`}>
               {links.map((link) => (
                 <Link
                   key={link.href}
@@ -123,26 +131,26 @@ export function DashboardSection({ id, title, kpis, kpiGroups, summary, charts, 
               ))}
             </div>
           </div>
-          {note && <p className="mb-3 text-xs text-[var(--color-text-muted)]">{note}</p>}
+          {note && <p className="mb-3 board-compact:mb-2 text-xs text-[var(--color-text-muted)] xl:board-compact:col-span-3 xl:board-compact:mb-0">{note}</p>}
         </>
       )}
       {/* `empty:hidden`: un aviso sin meses no pinta nada y el contenedor no deja aire de más. */}
-      {coverage && <div data-domain-coverage="" className="mb-3 empty:hidden">{coverage}</div>}
+      {coverage && <div data-domain-coverage="" className="mb-3 empty:hidden board-compact:mb-2 xl:board-compact:col-span-3 xl:board-compact:mb-0">{coverage}</div>}
 
       {/* Espaciado con `gap` y no con márgenes: un panel que se oculta (todos
           sus gráficos sin datos) queda `display: none` y en un flex no deja
           hueco; con `mt-4` sobre el bloque siguiente quedaba aire de más. */}
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 board-compact:gap-3 xl:board-compact:contents">
         {chartsFirst && chartsPanel}
         {groups.map((group) => (
-          <div key={group.key}>
+          <div key={group.key} className="xl:board-compact:col-span-3">
             {group.label && (
               <h3 data-kpi-group-label="" className="text-eyebrow mb-2 text-[var(--color-text-faint)]">{group.label}</h3>
             )}
             <DashboardPanel cols="kpis">{group.content}</DashboardPanel>
           </div>
         ))}
-        {summary && <div>{summary}</div>}
+        {summary && <div className={titleHidden ? "xl:board-compact:col-span-3" : `xl:board-compact:col-start-2 ${rowOne}`}>{summary}</div>}
         {!chartsFirst && chartsPanel}
       </div>
     </section>

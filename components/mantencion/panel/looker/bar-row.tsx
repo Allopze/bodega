@@ -64,6 +64,8 @@ export function BarRow({
       title={title}
       className={cn(
         "min-h-11 w-full gap-2 px-1 py-1 sm:min-h-8",
+        // Tablero compacto (`COMPACT_BOARD`): 24 px desde `xl`, el mínimo de WCAG 2.2 para un objetivo.
+        "xl:board-compact:min-h-6 xl:board-compact:py-0.5",
         // Con segunda línea el rótulo ocupa toda la fila en móvil y la barra baja debajo.
         sublabel && "flex-wrap gap-y-1 sm:flex-nowrap",
         dimmed && "opacity-40",

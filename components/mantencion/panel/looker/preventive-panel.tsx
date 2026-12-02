@@ -115,7 +115,7 @@ export function PreventivePanel({
   const selectedWorksiteMechanic = selected.worksiteId && selected.mechanicKey ? `${selected.worksiteId}|${selected.mechanicKey}` : null
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       {summary ? <SummaryBar board numerals="sans" stats={preventiveStatBar(summary)} /> : <BlockFailed what="las cifras de pautas" retryHref={retryHref} />}
 
       <DashboardSection

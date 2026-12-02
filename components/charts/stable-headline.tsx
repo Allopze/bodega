@@ -78,7 +78,7 @@ export function StableHeadline({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <div ref={outerRef} data-chart-headline className="mt-3">
+    <div ref={outerRef} data-chart-headline className="mt-3 board-compact:mt-1">
       <div ref={innerRef} className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">{children}</div>
     </div>
   )

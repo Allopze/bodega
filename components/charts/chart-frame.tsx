@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { ChartDescriptionTip } from "@/components/charts/chart-description-tip"
 import { StableHeadline } from "@/components/charts/stable-headline"
 
 /**
@@ -8,6 +9,9 @@ import { StableHeadline } from "@/components/charts/stable-headline"
  *
  * El título es `h3`: `e2e/densidad-kpi.spec.ts` cuenta los `h3` de grupo y los
  * gráficos siempre fueron `h3`.
+ *
+ * En un tablero compacto (`COMPACT_BOARD`, `components/dashboard/compact-board.ts`) los márgenes y la cifra se
+ * achican y, desde `xl`, la descripción pasa a un ⓘ junto al título (sigue en el DOM para lectores de pantalla).
  */
 export function ChartFrame({
   title,
@@ -24,17 +28,21 @@ export function ChartFrame({
   children: ReactNode
 }) {
   return (
-    <div data-chart-frame className="flex h-full min-w-0 flex-col p-5">
+    <div data-chart-frame className="relative flex h-full min-w-0 flex-col p-5 board-compact:px-4 board-compact:py-3">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-eyebrow text-[var(--color-text)]">{title}</h3>
-          {description && <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{description}</p>}
+        {/* `pr-24`: en el tablero compacto «Ver datos» va arriba a la derecha (`ChartDataTable`). */}
+        <div className="min-w-0 xl:board-compact:pr-24">
+          <div className="flex min-h-6 items-center gap-1">
+            <h3 className="text-eyebrow text-[var(--color-text)]">{title}</h3>
+            {description && <ChartDescriptionTip description={description} />}
+          </div>
+          {description && <p className="mt-0.5 text-xs text-[var(--color-text-muted)] xl:board-compact:sr-only">{description}</p>}
         </div>
         {aside && <div className="shrink-0">{aside}</div>}
       </div>
       {/* Al apuntar, cada gráfico reescribe el titular; `StableHeadline` impide que eso mueva el gráfico. */}
       {headline && <StableHeadline>{headline}</StableHeadline>}
-      <div className="mt-4 min-w-0 flex-1">{children}</div>
+      <div className="mt-4 min-w-0 flex-1 board-compact:mt-2">{children}</div>
     </div>
   )
 }
@@ -42,7 +50,7 @@ export function ChartFrame({
 /** La cifra grande de la cabecera: sans, tabular. */
 export function ChartHeadlineValue({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "danger" }) {
   return (
-    <span className={`text-[28px] font-semibold leading-none tabular-nums tracking-tight ${tone === "danger" ? "text-[var(--color-danger-ink)]" : "text-[var(--color-text)]"}`}>
+    <span className={`text-[28px] font-semibold board-compact:text-xl leading-none tabular-nums tracking-tight ${tone === "danger" ? "text-[var(--color-danger-ink)]" : "text-[var(--color-text)]"}`}>
       {children}
     </span>
   )

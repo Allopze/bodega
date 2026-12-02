@@ -35,10 +35,12 @@ export function ChartDataTable({
   excel?: ChartDataExcel
 }) {
   return (
-    <details className="group/data mt-3 text-xs">
+    <details className="group/data mt-3 text-xs board-compact:mt-1 xl:board-compact:mt-0 xl:board-compact:open:mt-2">
+      {/* Tablero compacto desde `xl`: el rótulo sube a la esquina superior derecha del `ChartFrame` (como el menú de un
+          gráfico de Looker) y no gasta una fila bajo el trazado; la tabla se sigue abriendo debajo. */}
       {/* El chevrón dice que se abre, como «Ver gráfico» de `ChartSection`: `inline-flex` le quita al
           `summary` el triángulo del navegador (crítica 2026-11-15). */}
-      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 font-semibold text-[var(--color-primary-ink)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 sm:min-h-8 [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 font-semibold text-[var(--color-primary-ink)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 sm:min-h-8 xl:board-compact:absolute xl:board-compact:right-4 xl:board-compact:top-3 xl:board-compact:min-h-6 [&::-webkit-details-marker]:hidden">
         <span className="group-open/data:hidden">Ver datos</span>
         <span className="hidden group-open/data:inline">Ocultar datos</span>
         <CaretDown className="size-3.5 transition-transform group-open/data:rotate-180 motion-reduce:transition-none" aria-hidden />
@@ -46,7 +48,7 @@ export function ChartDataTable({
       {excel && rows.length > 0 && (
         // En la fila del rótulo, a la derecha: en una fila propia dejaba un hueco entre el rótulo y la
         // tabla. La fila no atrapa el clic sobre el rótulo; sólo el botón lo recibe.
-        <div className="pointer-events-none -mt-11 flex justify-end sm:-mt-8 [&>*]:pointer-events-auto">
+        <div className="pointer-events-none -mt-11 flex justify-end sm:-mt-8 xl:board-compact:absolute xl:board-compact:right-28 xl:board-compact:top-3 xl:board-compact:mt-0 [&>*]:pointer-events-auto">
           {/* A Excel va el texto de cada celda (un enlace exporta su texto), las mismas filas que la tabla. */}
           <ChartDataExport title={caption} headers={headers} rows={chartRowsValues(rows)} permission={excel.permission} notes={excel.notes} />
         </div>

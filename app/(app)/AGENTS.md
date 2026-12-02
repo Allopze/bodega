@@ -53,8 +53,11 @@ Lo que **no** se relaja:
   los gráficos se reparten con `layoutChartGrid` (`lib/indicators/chart-layout.ts`)
   o `DashboardSection chartSlots`: ninguna columna vacía ni en `xl` ni en `2xl`.
   Cada sección contesta una sola pregunta; la que abre una pestaña va con
-  `titleHidden` (la pestaña ya hace la pregunta). Ver «Reglas de tablero» en
-  `DESIGN.md`.
+  `titleHidden` (la pestaña ya hace la pregunta). Son **compactos, estilo Looker
+  Studio** (pedido del usuario 2026-12-02: que buena parte de los gráficos se vea sin
+  desplazarse): el contenedor lleva `COMPACT_BOARD` y los ajustes van con la variante
+  `board-compact:` en las piezas compartidas, nunca con clases locales. Ver «Reglas de
+  tablero» en `DESIGN.md`.
   **En Mantención y Combustible los Indicadores son el Panel** (decisión del
   usuario 2026-11-14; `/mantencion/indicadores` y `/combustibles/indicadores`
   redirigen al Panel): lo pendiente va en una sola franja arriba de los

@@ -643,6 +643,18 @@ Reglas de tablero agregadas tras la crítica del Panel de Mantención (2026-11-3
   barra llena igual para todos.
 - **Un solo tono por estado.** La alerta («próxima», «algo tarde») usa el mismo
   relleno naranjo en todos los gráficos; `--color-signal-ink` es texto, no relleno.
+- **Densidad compacta, estilo Looker Studio (2026-12-02).** Los tres tableros de
+  Control operacional esparcen `COMPACT_BOARD` (`components/dashboard/compact-board.ts`)
+  en su contenedor y las piezas compartidas se achican solas con la variante
+  `board-compact:` de `app/globals.css`: `ChartFrame` con margen de 16/12 px, cifra
+  de 20 px y, desde `xl`, la descripción en un ⓘ (`ChartDescriptionTip`, el texto
+  queda `sr-only`); trazado de `ChartContainer` de 176 px como máximo; «Ver datos»
+  arriba a la derecha del gráfico desde `xl`; `BarRow` de 24 px desde `xl`; y en
+  `DashboardSection`, desde `xl`, título · tira de cifras · enlaces en una sola fila.
+  Medido a 1920×1080: «Hoy» del Panel de mantención pasó de 2–3 a 6 gráficos visibles
+  y Correctivo de 1 a 3. Un estilo nuevo de un tablero va con `board-compact:`, no con
+  una clase local; Inicio (`/dashboard`) no lo usa. Un gráfico con `aside` choca con
+  «Ver datos» en la esquina: hoy ninguno de los tres tableros lo usa.
 
 ---
 

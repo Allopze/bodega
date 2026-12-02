@@ -34,6 +34,7 @@ import { formatDate, todayInChile } from "@/lib/utils"
 import { hasNoEquipmentInScope, PanelEmptyState } from "@/components/mantencion/jefatura/panel/panel-empty"
 import { PanelExcelButton, PanelExportRowPhone, PanelPdfLink } from "@/components/mantencion/jefatura/panel/panel-export"
 import { ordersCellKind, PanelToday } from "@/components/mantencion/jefatura/panel/panel-today"
+import { COMPACT_BOARD } from "@/components/dashboard/compact-board"
 import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
 import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
 import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
@@ -354,69 +355,71 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
       <PanelTabs active="hoy" params={params} />
 
       <LookerNavigationProvider>
-        <LookerFilterBar
-          filters={barFilters}
-          options={lookerOptions}
-          cross={NO_CROSS}
-          chips={filterChips(barFilters, lookerOptions, NO_CROSS)}
-          worksiteAllLabel={labels.allLabel}
-        />
+        <div {...COMPACT_BOARD}>
+          <LookerFilterBar
+            filters={barFilters}
+            options={lookerOptions}
+            cross={NO_CROSS}
+            chips={filterChips(barFilters, lookerOptions, NO_CROSS)}
+            worksiteAllLabel={labels.allLabel}
+          />
 
-        {period.invalid && (
-          <Callout tone="warning" className="mb-4">El rango de fechas de la dirección no es válido: el Panel muestra {earlyMonthAwareRange(today).label}.</Callout>
-        )}
-        {worksiteNotice && <Callout tone="info" className="mb-4">{worksiteNotice}</Callout>}
-        {equipmentNotice && <Callout tone="info" className="mb-4">{equipmentNotice}</Callout>}
-        {scope.equipmentElsewhereNotice && <Callout tone="warning" className="mb-4">{scope.equipmentElsewhereNotice}</Callout>}
-        <DegradedDataBanner degraded={degraded} total={total} />
+          {period.invalid && (
+            <Callout tone="warning" className="mb-4">El rango de fechas de la dirección no es válido: el Panel muestra {earlyMonthAwareRange(today).label}.</Callout>
+          )}
+          {worksiteNotice && <Callout tone="info" className="mb-4">{worksiteNotice}</Callout>}
+          {equipmentNotice && <Callout tone="info" className="mb-4">{equipmentNotice}</Callout>}
+          {scope.equipmentElsewhereNotice && <Callout tone="warning" className="mb-4">{scope.equipmentElsewhereNotice}</Callout>}
+          <DegradedDataBanner degraded={degraded} total={total} />
 
-        <LookerRegion>
-          {noEquipment ? (
-            // Sin equipos ni registros en el alcance hay una sola causa y un solo aviso con su salida,
-            // en vez de una franja en cero y secciones vacías. Otra faena del selector puede tener equipos.
-            <PanelEmptyState canManage={canManageEquipment} />
-          ) : (
-            <>
-              {byFleet && (
-                <PanelToday
-                  unassignedOrders={unassignedOrders}
-                  inWorkshop={pautas?.inWorkshop ?? null}
-                  inWorkshopByOrder={pautas?.inWorkshopByOrder ?? null}
-                  canAssign={canAssign}
-                  queue={queue}
-                  userId={session.user.id}
-                  pendingReview={pendingReview}
-                  canReview={canReview}
-                  // Vencidas y vencidas o por vencer en 7 días, en km y horas juntas: Equipos lista los mismos equipos que cuentan.
-                  overdue={pautas?.counts?.vencida ?? null}
-                  dueIn7Days={pautas?.dueIn7Days ?? null}
-                  worksiteId={worksiteId}
-                />
-              )}
-              {equipment && (
-                <Callout tone="info" className="mb-4">
-                  Con {equipment.label} elegido, el Panel muestra sólo lo que se mide por equipo. Para ver los registros firmados, los reportes de turno y «Hoy», quita el equipo.
-                </Callout>
-              )}
-              <div className="space-y-8">
-                {flags.canViewOrders && (
-                  <WorkOrdersSection
-                    {...common}
-                    series={series}
-                    stats={stats}
-                    byStatus={byStatus}
-                    // «Por asignar» ya es la primera cifra de la franja: el gráfico no la repite (R3).
-                    unassignedInStrip={byFleet && ordersCellKind({ unassignedOrders, canAssign, queue }) === "unassigned" ? unassignedOrders : null}
+          <LookerRegion>
+            {noEquipment ? (
+              // Sin equipos ni registros en el alcance hay una sola causa y un solo aviso con su salida,
+              // en vez de una franja en cero y secciones vacías. Otra faena del selector puede tener equipos.
+              <PanelEmptyState canManage={canManageEquipment} />
+            ) : (
+              <>
+                {byFleet && (
+                  <PanelToday
+                    unassignedOrders={unassignedOrders}
+                    inWorkshop={pautas?.inWorkshop ?? null}
+                    inWorkshopByOrder={pautas?.inWorkshopByOrder ?? null}
+                    canAssign={canAssign}
+                    queue={queue}
+                    userId={session.user.id}
+                    pendingReview={pendingReview}
+                    canReview={canReview}
+                    // Vencidas y vencidas o por vencer en 7 días, en km y horas juntas: Equipos lista los mismos equipos que cuentan.
+                    overdue={pautas?.counts?.vencida ?? null}
+                    dueIn7Days={pautas?.dueIn7Days ?? null}
+                    worksiteId={worksiteId}
                   />
                 )}
-                <MaintenanceWorkSection {...trinorma} summary={work?.summary ?? null} includesOrders={work?.includesOrders ?? flags.canViewOrders} />
-                {byFleet && <PautasSection {...common} pautas={pautas} records={records} outOfService={outOfService} ranking={ranking} showRanking={flags.canViewOrders} />}
-                <FormsIndicatorsSection {...trinorma} compliance={compliance} findings={findings} />
-                {byFleet && flags.canViewInspections && <ReporteEquiposSection {...common} data={reporte} canViewInspections={flags.canViewInspections} />}
-              </div>
-            </>
-          )}
-        </LookerRegion>
+                {equipment && (
+                  <Callout tone="info" className="mb-4">
+                    Con {equipment.label} elegido, el Panel muestra sólo lo que se mide por equipo. Para ver los registros firmados, los reportes de turno y «Hoy», quita el equipo.
+                  </Callout>
+                )}
+                <div className="space-y-6">
+                  {flags.canViewOrders && (
+                    <WorkOrdersSection
+                      {...common}
+                      series={series}
+                      stats={stats}
+                      byStatus={byStatus}
+                      // «Por asignar» ya es la primera cifra de la franja: el gráfico no la repite (R3).
+                      unassignedInStrip={byFleet && ordersCellKind({ unassignedOrders, canAssign, queue }) === "unassigned" ? unassignedOrders : null}
+                    />
+                  )}
+                  <MaintenanceWorkSection {...trinorma} summary={work?.summary ?? null} includesOrders={work?.includesOrders ?? flags.canViewOrders} />
+                  {byFleet && <PautasSection {...common} pautas={pautas} records={records} outOfService={outOfService} ranking={ranking} showRanking={flags.canViewOrders} />}
+                  <FormsIndicatorsSection {...trinorma} compliance={compliance} findings={findings} />
+                  {byFleet && flags.canViewInspections && <ReporteEquiposSection {...common} data={reporte} canViewInspections={flags.canViewInspections} />}
+                </div>
+              </>
+            )}
+          </LookerRegion>
+        </div>
         {canExport && (
           <PanelExportRowPhone>
             <PanelExcelButton from={period.from} to={period.to} faena={worksiteId} equipo={equipment?.id ?? null} />
