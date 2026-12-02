@@ -23,7 +23,9 @@ import { createWorksiteTx } from "../../lib/services/worksite-create"
  *   para las órdenes de trabajo (`mantencion-5-ot.spec.ts`): `admin.contrato@e2e.chome.cl`
  *   (administrador de contrato de Biodiversa), `admin.contrato.cho@e2e.chome.cl` (el de
  *   Cholguan, que prueba el alcance) y `mecanico.cho@e2e.chome.cl` (mecánico de Cholguan,
- *   que prueba que una OT de Biodiversa se ejecuta desde otra faena).
+ *   que prueba que una OT de Biodiversa se ejecuta desde otra faena);
+ *   `aprobador.np@e2e.chome.cl` (rol global `aprobador_np`, 2026-12-02: es quien acepta una nota de pedido y la envía a
+ *   compra —`mant:np:approve`—; la jefatura resuelve las líneas pero ya no aprueba).
  * - La unidad de medida es del equipo (`mant_equipment_profiles.unit`) y el fixture la deja como en
  *   producción FIJÁNDOLA a mano (ya no hay una regla por faena, 2026-11-26: la carga inicial da a cada
  *   equipo la de su tipo y el alta de la app la pregunta): los camiones y tractos de Biodiversa miden en
@@ -48,9 +50,13 @@ export const MANT_E2E_USERS = {
   adminContrato: { id: "user-mant-admc-e2e", email: "admin.contrato@e2e.chome.cl", name: "Admin Contrato Biodiversa E2E", role: "admin_contrato" },
   adminContratoCho: { id: "user-mant-admc-cho-e2e", email: "admin.contrato.cho@e2e.chome.cl", name: "Admin Contrato Cholguan E2E", role: "admin_contrato", worksite: "Cholguan" },
   mecanicoCho: { id: "user-mant-mec-cho-e2e", email: "mecanico.cho@e2e.chome.cl", name: "Mecánico Cholguan E2E", role: "mecanico", worksite: "Cholguan" },
+  aprobadorNp: { id: "user-mant-aprnp-e2e", email: "aprobador.np@e2e.chome.cl", name: "Aprobador de Notas E2E", role: "aprobador_np" },
 } as const
 
-const MODULE_ROLES = ["mecanico", "supervisor_mantencion", "jefe_mantencion", "admin_contrato"] as const
+const MODULE_ROLES = ["mecanico", "supervisor_mantencion", "jefe_mantencion", "admin_contrato", "aprobador_np"] as const
+
+/** Roles globales del módulo: no se acotan a una faena (`worksite_users`) como los demás. */
+const GLOBAL_ROLES: readonly string[] = ["jefe_mantencion", "aprobador_np"]
 
 export async function seedMantencionE2E(db: DB, options: { hashedPassword: string; now: string }) {
   // Roles del módulo con los grants derivados de los manifests.
@@ -107,7 +113,7 @@ export async function seedMantencionE2E(db: DB, options: { hashedPassword: strin
       avatarColor: "150", isActive: true, createdAt: options.now, updatedAt: options.now,
     })
     await db.insert(schema.userRoles).values({ userId: user.id, roleId: roleIdByName.get(user.role)! })
-    if (user.role !== "jefe_mantencion") {
+    if (!GLOBAL_ROLES.includes(user.role)) {
       const worksiteName = "worksite" in user ? user.worksite : "Biodiversa"
       await db.insert(schema.worksiteUsers).values({ userId: user.id, worksiteId: worksiteIdByName.get(worksiteName)!, isPrimary: true })
     }

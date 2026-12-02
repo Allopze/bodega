@@ -13,6 +13,8 @@ import { withSql } from "./mantencion-3-helpers"
 
 export const JEFE = "jefe.mant@e2e.chome.cl"
 export const ADMIN_CONTRATO = "admin.contrato@e2e.chome.cl"
+/** Quien acepta una nota y la envía a compra (`mant:np:approve`, rol `aprobador_np`, 2026-12-02): la jefatura resuelve pero no aprueba. */
+export const APROBADOR = "aprobador.np@e2e.chome.cl"
 export const MECANICO = "mecanico1@e2e.chome.cl"
 export const NOMBRE_MECANICO = "Mecánico Uno E2E"
 export const PIN = "1111"
@@ -63,10 +65,10 @@ export async function entrarPlataforma(page: Page, email: string) {
  * El equipo de la prueba: el último (por código) de Biodiversa que tiene ficha de mantención, está operativo y no
  * tiene ninguna OT abierta. Puede medirse en km o en horas (la unidad la fija la ficha): la prueba lee el rótulo.
  */
-export async function equipoDePrueba(): Promise<{ code: string; plate: string; worksiteId: string }> {
+export async function equipoDePrueba(): Promise<{ id: string; code: string; plate: string; worksiteId: string }> {
   return withSql(async (sql) => {
     const [row] = await sql`
-      select v.code as code, v.plate as plate, w.id as worksite_id
+      select v.id as id, v.code as code, v.plate as plate, w.id as worksite_id
       from mant_equipment_profiles p
       join fuel_vehicles v on v.id = p.vehicle_id
       join worksites w on w.id = v.worksite_id
@@ -78,7 +80,7 @@ export async function equipoDePrueba(): Promise<{ code: string; plate: string; w
       order by v.code desc
       limit 1`
     expect(row, "Biodiversa necesita un equipo operativo con ficha de mantención y sin OT abierta").toBeTruthy()
-    return { code: row!.code as string, plate: row!.plate as string, worksiteId: row!.worksite_id as string }
+    return { id: row!.id as string, code: row!.code as string, plate: row!.plate as string, worksiteId: row!.worksite_id as string }
   })
 }
 
