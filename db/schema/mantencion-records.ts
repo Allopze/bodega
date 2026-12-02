@@ -123,6 +123,8 @@ export const mantRecordItems = pgTable("mant_record_items", {
   value:               text("value").notNull(),
   reason:              text("reason"),
   manufacturerWarning: boolean("manufacturer_warning").notNull().default(false),
+  /** Detalle del punto con que se firmó (`mant_schedule_items.detail` de la versión usada). Nulo = el punto no tenía detalle. */
+  itemDetail:          text("item_detail"),
 }, (table) => [
   index("mant_record_items_record_idx").on(table.recordId),
   uniqueIndex("mant_record_items_key_unique").on(table.recordId, table.itemKey),

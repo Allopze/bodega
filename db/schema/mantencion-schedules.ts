@@ -2,6 +2,10 @@ import { relations, sql } from "drizzle-orm"
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { users } from "./users"
 import { mantBrands } from "./mantencion-catalogs"
+import { MANT_EQUIPMENT_FEATURES } from "../../lib/mantencion/features"
+
+/** Lista cerrada de características (`lib/mantencion/features.ts`): el CHECK de `requires` la repite. */
+const FEATURE_LIST_SQL = sql.raw(`ARRAY[${MANT_EQUIPMENT_FEATURES.map((feature) => `'${feature}'`).join(", ")}]::text[]`)
 
 /*
  * Pautas de mantención preventiva: unidad, intervalos, sistemas (grupos) con
@@ -75,6 +79,16 @@ export const mantScheduleItems = pgTable("mant_schedule_items", {
   itemKey:    text("item_key").notNull(),
   name:       text("name").notNull(),
   note:       text("note"),
+  /**
+   * Detalle del punto para ese tipo de equipo (matrices de pautas, 2026-12): «Subchasis y bastidor del equipo». Lo ve el mecánico
+   * bajo el nombre del punto y queda firmado en el registro (`mant_record_items.item_detail`). Nulo = sin detalle.
+   */
+  detail:     text("detail"),
+  /**
+   * Condición del punto: vacío = aplica siempre; con valores, aplica si el equipo tiene ALGUNA de estas características
+   * (`checklistFor`). Lista cerrada: el CHECK rechaza cualquier otro valor.
+   */
+  requires:   text("requires").array().notNull().default([]),
   sortOrder:  integer("sort_order").notNull().default(0),
   isActive:   boolean("is_active").notNull().default(true),
   createdAt:  timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
@@ -82,6 +96,7 @@ export const mantScheduleItems = pgTable("mant_schedule_items", {
 }, (table) => [
   uniqueIndex("mant_schedule_items_key_unique").on(table.scheduleId, table.itemKey),
   index("mant_schedule_items_group_idx").on(table.groupId, table.sortOrder),
+  check("mant_schedule_items_requires_valid", sql`${table.requires} <@ ${FEATURE_LIST_SQL}`),
 ])
 
 /** Matriz: si el ítem aplica en el intervalo. */
@@ -107,6 +122,8 @@ export const mantScheduleBrandRules = pgTable("mant_schedule_brand_rules", {
   sheetActivity: text("sheet_activity").notNull(),
   brandId:       text("brand_id").notNull().references(() => mantBrands.id, { onDelete: "restrict" }),
   value:         text("value").notNull(),
+  /** Especificación de esta marca para el punto (norma de aceite, scanner…). Sólo informa: no cambia si el punto aplica. */
+  note:          text("note"),
   updatedAt:     timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("mant_schedule_brand_rules_unique").on(table.scheduleId, table.sheetActivity, table.brandId),
