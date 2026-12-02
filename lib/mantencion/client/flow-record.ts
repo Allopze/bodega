@@ -1,4 +1,5 @@
 import { syncRecordSchema, type SyncCorrectiveRecord, type SyncPreventiveRecord, type SyncRecord } from "../contracts"
+import { MANT_EQUIPMENT_FEATURES } from "../features"
 import { checklistFor } from "../schedule"
 import type { MantItemValue, MantPhotoKind } from "../types"
 import type { FleetRow } from "./fleet-view"
@@ -85,8 +86,8 @@ export function buildRecord(draft: FlowDraft, input: SignInput): BuiltRecord {
       manualScheduleReason: draft.skipNext || draft.intervalValue !== draft.suggestedIntervalValue ? draft.intervalReason.trim() : null,
       ...(draft.milestone !== null ? { milestone: draft.milestone } : {}),
       ...(draft.dueMilestone !== null ? { dueMilestone: draft.dueMilestone } : {}),
-      // Con las características congeladas (2026-12); un borrador anterior no las trae y el servidor usa las del perfil.
-      // Un borrador anterior a este campo no lo trae (undefined): sin él, el servidor usa las del perfil.
+      // Las características congeladas (2026-12). Sin ellas (un borrador anterior a este campo) no se mandan, y el servidor arma
+      // el checklist con TODAS: el checklist de este borrador es el de todas, así los dos lados coinciden.
       ...(draft.features ? { features: draft.features } : {}),
       items: draft.checklist.map((item) => {
         const value = (draft.marks[item.key] ?? "R") as MantItemValue
@@ -208,9 +209,10 @@ export function draftFromRejected(item: QueueRecordItem, row: FleetRow, now: Dat
     // Un salto de jefatura se reconoce porque su hito es el siguiente al pendiente.
     const skipNext = payload.milestone !== undefined && first.milestone?.mode === "pendiente" && payload.milestone === first.milestone.skipTo
     const analysis = skipNext ? analyzeLecture({ ...draft, skipNext: true, intervalIndex: null }, row) : first
-    // Las características del registro rechazado (congeladas) o, si la app anterior no las mandó, las actuales del equipo.
-    const features = payload.features ?? row.eq.features ?? []
-    const items = schedule && analysis.intervalValue !== null ? checklistFor(schedule, analysis.intervalValue, row.eq.brandId, features) : []
+    // Las características del registro rechazado, tal cual se mandaron. Sin ellas el servidor evaluó TODAS: el checklist se arma igual
+    // y el borrador queda sin características, para que al reenviar tampoco se manden.
+    const features = payload.features ?? null
+    const items = schedule && analysis.intervalValue !== null ? checklistFor(schedule, analysis.intervalValue, row.eq.brandId, features ?? MANT_EQUIPMENT_FEATURES) : []
     const marks: Record<string, MantItemValue> = {}
     const reasons: Record<string, string> = {}
     for (const result of payload.items) {

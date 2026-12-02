@@ -1,3 +1,4 @@
+import { MANT_EQUIPMENT_FEATURES } from "../features"
 import { formatReading } from "../format"
 import { groupChecklist } from "../schedule"
 import type { FleetRow } from "./fleet-view"
@@ -27,8 +28,9 @@ function leaveLectura(draft: FlowDraft, ctx: FlowCtx): Partial<FlowDraft> | null
   const groups = groupChecklist(analysis.items)
   return {
     checklist: analysis.items,
-    // Las características se congelan con el checklist que arman (2026-12): lo que se firma es lo que se vio aquí.
-    features: ctx.row?.eq.features ?? [],
+    // Las características se congelan con el checklist que arman (2026-12): lo que se firma es lo que se vio aquí. Si el catálogo no
+    // las trae (formato anterior), el checklist usa TODAS, igual que el servidor cuando no reciben características.
+    features: [...(ctx.row?.eq.features ?? MANT_EQUIPMENT_FEATURES)],
     intervalValue: analysis.intervalValue,
     suggestedIntervalValue: analysis.suggestion?.intervalValue ?? null,
     // El hito se congela con el resto: lo que se firma es lo que se vio aquí, aunque el catálogo cambie después.

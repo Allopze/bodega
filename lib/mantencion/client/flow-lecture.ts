@@ -1,3 +1,4 @@
+import { MANT_EQUIPMENT_FEATURES } from "../features"
 import { parseReadingInput } from "../format"
 import { candidateMilestones, lateness, nextMilestone, serviceOfMilestone, type Lateness } from "../milestones"
 import { checkReading, type ReadingCheck, type ReadingJump } from "../readings"
@@ -102,7 +103,8 @@ export function analyzeLecture(draft: FlowDraft, row: FleetRow | null): LectureA
   })
   return {
     value, schedule, check, jump, suggestion, intervalValue, manual, milestone,
-    items: checklistFor(schedule, intervalValue, row.eq.brandId, row.eq.features ?? []),
+    // Sin características en el catálogo, el checklist usa todas (no se omite ningún punto en silencio).
+    items: checklistFor(schedule, intervalValue, row.eq.brandId, row.eq.features ?? MANT_EQUIPMENT_FEATURES),
     duplicate,
   }
 }
