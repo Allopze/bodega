@@ -17,12 +17,24 @@ export function sortEventsNewestFirst<T extends { createdAt: string }>(events: T
  */
 export function scheduleText(detail: {
   unit: "km" | "h"
-  schedule: { scheduleName: string | null; interval: number; suggestedScheduleName: string | null; suggestedInterval: number; deviationReason: string | null } | null
+  schedule: {
+    scheduleId?: string | null; scheduleName: string | null; interval: number
+    suggestedScheduleId?: string | null; suggestedScheduleName: string | null; suggestedInterval: number
+    deviationReason: string | null
+  } | null
 }): string | null {
   const schedule = detail.schedule
   if (!schedule) return null
   const done = `${schedule.scheduleName ?? "Pauta"} · ${formatReading(schedule.interval, detail.unit)}`
-  if (!schedule.deviationReason) return done
+  // Desde 2026-12-02 el mecánico elige la pauta sin motivo: la diferencia con la sugerida se dice igual, haya motivo o no.
+  // Se compara por id (dos pautas pueden llamarse igual); el nombre sólo si el detalle no trae ids.
+  const hasSuggestion = Boolean(schedule.suggestedScheduleId) || schedule.suggestedScheduleName !== null
+  const sameSchedule = schedule.scheduleId !== undefined && schedule.suggestedScheduleId !== undefined
+    ? schedule.scheduleId === schedule.suggestedScheduleId
+    : schedule.scheduleName === schedule.suggestedScheduleName
+  const differs = hasSuggestion && (!sameSchedule || schedule.interval !== schedule.suggestedInterval)
+  if (!differs && !schedule.deviationReason) return done
   const suggested = `${schedule.suggestedScheduleName ?? "sin pauta"}${schedule.suggestedInterval ? ` · ${formatReading(schedule.suggestedInterval, detail.unit)}` : ""}`
-  return `${done}. Distinta de la sugerida (${suggested}): ${schedule.deviationReason}`
+  const reason = schedule.deviationReason ? `: ${schedule.deviationReason}` : ""
+  return `${done}. Distinta de la sugerida (${suggested})${reason}`
 }

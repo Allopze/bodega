@@ -27,6 +27,18 @@ describe("ficha de la OT: pauta, desviación y cierre", () => {
     expect(item).toContain("Pedido de jefatura")
   })
 
+  it("una pauta distinta de la sugerida elegida sin motivo lo dice igual, sin motivo (2026-12-02)", () => {
+    render(<OtHeaderSection detail={otDetail({
+      actionType: "preventiva", effectiveActionType: "preventiva", status: "trabajo_terminado", unit: "km",
+      schedule: {
+        scheduleId: "sch-gemela", scheduleName: "Camiones gemelos", interval: 10_000, suggestedScheduleId: "sch-km",
+        suggestedScheduleName: "Camiones y tractos", suggestedInterval: 10_000, deviationReason: null,
+      },
+    })} />)
+    const item = screen.getByText("Pauta y servicio").nextElementSibling?.textContent ?? ""
+    expect(item).toBe("Camiones gemelos · 10.000 km. Distinta de la sugerida (Camiones y tractos · 10.000 km)")
+  })
+
   it("una pauta sin desviación no lleva motivo", () => {
     render(<OtHeaderSection detail={otDetail({
       actionType: "preventiva", effectiveActionType: "preventiva", status: "trabajo_terminado", unit: "km",
