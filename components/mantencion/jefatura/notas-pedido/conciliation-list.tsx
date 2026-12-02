@@ -12,7 +12,7 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import type { PendingConciliationRow } from "@/lib/services/mantencion/parts/types"
 import { toast } from "@/lib/toast"
 import { NoteReasonDialog } from "./note-reason-dialog"
-import { formatQty } from "@/lib/utils"
+import { formatQty, pluralize } from "@/lib/utils"
 import { isStaleNoteMessage, PARTS_NOTES_PAGE_SIZE, quantityWithUnit } from "./parts-notes-format"
 
 const COLUMNS = [
@@ -44,7 +44,7 @@ function OrderLink({ row }: { row: ConciliationRow }) {
 function FreeNow({ row }: { row: ConciliationRow }) {
   return (
     <span className="whitespace-nowrap font-mono text-sm tabular-nums text-[var(--color-text)]">
-      {quantityWithUnit(row.freeNow, row.unit)} libres ahora
+      {quantityWithUnit(row.freeNow, row.unit)} {pluralize(row.freeNow, "libre", "libres")} ahora
     </span>
   )
 }
@@ -62,7 +62,7 @@ function ConciliationActions({ row }: { row: ConciliationRow }) {
   const label = `${row.productName}${row.recordFolio ? ` (${row.recordFolio})` : ""}`
   const discount = quantityWithUnit(row.quantity, row.unit)
   // Lo que el botón descuenta frente a lo libre de la faena: «Descontar 3 bidones de 12 libres» (UI-NP-31).
-  const discountText = `Descontar ${discount} de ${formatQty(row.freeNow)} libres`
+  const discountText = `Descontar ${discount} de ${formatQty(row.freeNow)} ${pluralize(row.freeNow, "libre", "libres")}`
 
   function apply() {
     op.run(
@@ -80,7 +80,7 @@ function ConciliationActions({ row }: { row: ConciliationRow }) {
           size="sm"
           variant="secondary"
           loading={op.pending}
-          title={`Baja el stock de ${row.worksiteName}: hay ${quantityWithUnit(row.freeNow, row.unit)} libres. Se corrige con un ajuste de inventario.`}
+          title={`Baja el stock de ${row.worksiteName}: hay ${quantityWithUnit(row.freeNow, row.unit)} ${pluralize(row.freeNow, "libre", "libres")}. Se corrige con un ajuste de inventario.`}
           aria-label={`${discountText} · ${label}`}
           onClick={apply}
         >

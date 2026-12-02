@@ -31,6 +31,12 @@ describe("pestaña «Por conciliar»", () => {
     expect(within(row).getByRole("button", { name: /Descontar/ })).toBeTruthy()
   })
 
+  it("una sola unidad libre concuerda en singular", () => {
+    render(<ConciliationList rows={[pendingRow({ quantity: 1, freeNow: 1 })]} />)
+    const row = table().getAllByRole("row")[1]!
+    expect(within(row).getByText("1 libre ahora")).toBeTruthy()
+  })
+
   it("lista el registro, la OT, la faena, el repuesto, la cantidad, lo libre ahora y la nota", () => {
     render(<ConciliationList rows={[pendingRow()]} />)
     expect(table().getAllByRole("columnheader").map((header) => header.textContent)).toEqual([

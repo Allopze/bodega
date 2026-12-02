@@ -402,13 +402,15 @@ Lo que se sumó después de las secciones 1 a 6. Cada punto se comprobó en el c
 - **`GET /api/mantencion/sync/version`** (`app/api/mantencion/sync/version/route.ts`) responde `{ version }`, que es `BUILD_ID.slice(0, 40)`, el mismo valor que la página entrega como `appVersion`. Autenticación: sólo `Authorization: Bearer` del dispositivo, con los controles de `/sync`. Es ruta pública para el proxy (`lib/security/public-paths.ts`).
 - **Actualización automática.** La app (`lib/mantencion/client/app-update.ts`) consulta esa versión. Si cambia, le pide al service worker (`public/mant-sw.js`, revisión 3) el mensaje `refresh-shell` con la versión esperada. El worker guarda el HTML nuevo sólo si trae esa versión, y recién entonces la app recarga. No recarga a mitad de un trabajo ni en bucle.
 
+- **Término de OT desde la app.** La operación `finish` de `POST /api/mantencion/sync/ot` (`lib/mantencion/contracts/work-order-sync.ts`) acepta `diagnosis` y `workPerformed`, opcionales para no romper colas viejas; un diagnóstico escrito tiene al menos 5 caracteres y ambos un tope de 4.000. Pasan por `finishWorkOrder`, el mismo servicio de la web (evento y auditoría). La app los exige y los prellena para una correctiva con `closure_rules_version = 1` (`lib/mantencion/client/ot-closure.ts`); el catálogo trae `actionType`, `closureRulesVersion`, `diagnosis` y `workPerformed` de cada OT. El servidor los exige al cerrar (conformidad), no al terminar. Se despliega el servidor antes que la PWA: uno anterior descarta las claves nuevas.
+
 ### 7.4 Migraciones 0409 a 0412
 
 Verificadas contra `db/migrations/*.sql` y `db/migrations/meta/_journal.json`.
 
 | Migración | Qué cambia |
 |---|---|
-| `0409_public_killraven` | Estados de la flota: `operativo`, `mantencion`, `reparacion` y `baja`, con CHECK en `fuel_vehicles.operational_status` y en `fuel_vehicle_operational_intervals.status`. `fuera_servicio` se retira con un backfill: un intervalo abierto pasa a `baja` y el equipo queda inactivo; uno cerrado pasa a `reparacion`. |
+| `0409_public_killraven` | Estados de la flota: `operativo`, `mantencion`, `reparacion` y `baja`, con CHECK en `fuel_vehicles.operational_status` y en `fuel_vehicle_operational_intervals.status`. `fuera_servicio` se retira con un backfill: un intervalo abierto pasa a `baja` y el equipo queda inactivo; uno cerrado (historia) también pasa a `baja`: «Fuera de servicio» siempre fue baja, así que no suma días detenidos. |
 | `0410_bored_skin` | OT: `diagnosis`, `schedule_id` y `schedule_interval`, `suggested_schedule_id` y `suggested_interval`, `deviation_reason` y `closure_rules_version`, con sus CHECK. Una OT nueva nace con `closure_rules_version = 1` (`CLOSURE_RULES_VERSION`). Una anterior queda en nulo y no se le exige nada nuevo. |
 | `0411_graceful_monster_badoon` | NP: `mant_parts_notes.legacy_without_work_order` (por defecto falso). Las notas anteriores sin OT y sin `external_ref` se marcan como legado. El CHECK `mant_parts_notes_work_order_required` exige que una nota nueva tenga OT o folio de origen, o sea legado. |
 | `0412_loud_storm` | Quita el CHECK `mant_work_orders_deviation_valid`. El motivo de una pauta distinta deja de ser obligatorio en la base (ver 7.1). |
