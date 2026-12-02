@@ -211,7 +211,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     fireEvent.click(submit)
     await waitFor(() => expect(actions.reclassifyWorkOrderAction).toHaveBeenCalledWith({
       workOrderId: "ot-1", expectedVersion: 4, actionType: "correctiva", specialties: ["mecanica", "soldadura"], executionWorksiteId: null,
-      reason: "Faltaba la soldadura del soporte",
+      diagnosis: null, workPerformed: null, reason: "Faltaba la soldadura del soporte",
     }))
     expect(toastSuccess).toHaveBeenCalledWith("Tipo de acción corregido")
   })
