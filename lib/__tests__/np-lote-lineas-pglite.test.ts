@@ -218,4 +218,36 @@ describe("la entrada del lote", () => {
     expect(result.ok).toBe(1)
     expect(result.failed).toEqual([{ noteCode: "—", message: "Alguna de las líneas elegidas ya no existe." }])
   })
+
+  it("el rol aprobador_np solo (aprueba pero no resuelve) envía a compra en lote; sacar de bodega y rechazar siguen siendo de quien resuelve", async () => {
+    // Sin el `mant:np:manage` que las demás pruebas le suman: los permisos son exactamente los del rol (`approve` y `view_worksite`).
+    const context = await contextOf(APROBADOR_ID)
+    expect(context.viewer.permissions).toEqual(expect.arrayContaining(["mant:np:approve", "mant:np:view_worksite"]))
+    expect(context.viewer.permissions).not.toContain("mant:np:manage")
+    const soloAprobador = {
+      user: {
+        id: context.viewer.userId, email: context.viewer.email, name: context.userName, roles: [],
+        permissions: [...context.viewer.permissions, "repuestos:create"], worksiteIds: [...context.viewer.worksiteIds], isGlobal: context.viewer.isGlobal,
+      },
+    } as unknown as Session
+
+    const note = await manualNote([{ description: "Filtro de aceite" }])
+    expect(await message(() => decidePartsNoteLinesInBulk(soloAprobador, { decision: "rechazar", reason: "No corresponde", lineIds: note.itemIds })))
+      .toBe("No tienes permiso para resolver notas de pedido.")
+    expect(await message(() => decidePartsNoteLinesInBulk(soloAprobador, { decision: "bodega", lineIds: note.itemIds })))
+      .toBe("No tienes permiso para resolver notas de pedido.")
+    expect(await resolutionOf(note.itemIds[0]!)).toBe("pendiente")
+
+    const result = await decidePartsNoteLinesInBulk(soloAprobador, { decision: "comprar", lineIds: note.itemIds })
+    expect(result).toMatchObject({ ok: 1, failed: [] })
+    expect(result.requests).toHaveLength(1)
+    expect(await resolutionOf(note.itemIds[0]!)).toBe("en_compra")
+
+    // Quien resuelve pero no aprueba no puede enviar a compra: aprobar es de `mant:np:approve`.
+    const note2 = await manualNote([{ description: "Correa" }])
+    const sinAprobar = await sessionOf((current) => current.filter((permission) => permission !== "mant:np:approve"))
+    expect(await message(() => decidePartsNoteLinesInBulk(sinAprobar, { decision: "comprar", lineIds: note2.itemIds })))
+      .toBe("No tienes permiso para aprobar notas de pedido: enviar una línea a compra es aprobar su compra.")
+    expect(await resolutionOf(note2.itemIds[0]!)).toBe("pendiente")
+  })
 })

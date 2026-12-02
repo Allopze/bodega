@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
-import { listRecord, textoVisible } from "./helpers"
-import { JEFE, entrarPlataforma, vigilarConsola } from "./notas-pedido-helpers"
+import { cerrarSesion, listRecord, textoVisible } from "./helpers"
+import { APROBADOR, JEFE, entrarPlataforma, vigilarConsola } from "./notas-pedido-helpers"
 import { comprasDeNota, decisionesDeSolicitud, escapar, esperarEstadoDeNota, eventosDeNota, notaPorId } from "./notas-pedido-ciclo-helpers"
 import {
   CORRIDA_LOTE, PESTANAS, PREFIJO_LOTE, idsBase, leerPestanas, limpiarNotasLote, motivosDeRechazo, pestanas, sembrarNota,
@@ -12,13 +12,15 @@ import {
  * sólo en escritorio (el chip «N urgentes» vive en la barra superior, de xl para arriba):
  *
  *   1  las pestañas «Pendientes», «En compra», «En recepción» y «Cerradas» cuentan y listan cada nota en UNA sola;
- *   2  elegir líneas de DOS notas con las casillas y «Enviar a compra» desde la barra al pie: el aviso trae los enlaces a las
- *      solicitudes, las notas pasan a «En compra» y en la base las solicitudes nacieron APROBADAS (decisión de jefatura);
+ *   2  elegir líneas de DOS notas con las casillas y «Enviar a compra» desde la barra al pie (enviar a compra es aprobar: lo hace
+ *      quien tiene `mant:np:approve`, rol «aprobador_np»; la jefatura no lo ve): el aviso trae los enlaces a las solicitudes, las
+ *      notas pasan a «En compra» y en la base las solicitudes nacieron APROBADAS, a nombre de quien aprobó;
  *   3  «Rechazar» en lote exige un motivo (diálogo) y deja la nota en «Cerradas», rechazada;
  *   4  el gráfico de antigüedad es el selector del filtro: pulsar un tramo recorta la bandeja y pulsarlo otra vez la deja como estaba;
  *   5  el chip «N urgentes» lleva a las urgentes y, activo, es la salida.
  *
- * Con estado y en orden, pero autocontenida: siembra sus notas por SQL (código `QA_LOTE-<corrida>-NP-nnnn`), las acota con la
+ * Con estado y en orden, pero autocontenida: siembra sus notas por SQL como pedidos de taller anteriores a 2026-12-02, sin OT y con el
+ * marcador de legado (código `QA_LOTE-<corrida>-NP-nnnn`), las acota con la
  * búsqueda de la bandeja (`?q=`) para no depender de lo que dejaron las otras specs, y al terminar borra lo suyo, solicitudes incluidas.
  * Usuarios de `e2e/fixtures/mantencion-setup.ts` (contraseña `chome2026`).
  *
@@ -43,8 +45,8 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
   const barra = (page: Page) => page.getByRole("region", { name: "Acciones sobre las líneas elegidas", exact: true })
   const pestana = (page: Page, nombre: Pestana) => pestanas(page).getByRole("link", { name: new RegExp(`^${nombre}\\s+\\d+$`) })
 
-  async function abrirBandeja(page: Page, estado = "por_revisar") {
-    await entrarPlataforma(page, JEFE)
+  async function abrirBandeja(page: Page, estado = "por_revisar", email = JEFE) {
+    await entrarPlataforma(page, email)
     await page.goto(MIAS(estado))
     await expect(pestanas(page)).toBeVisible({ timeout: 30_000 })
   }
@@ -111,6 +113,19 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     await abrirBandeja(page)
     await expect(barra(page)).toHaveCount(0)
 
+    // La jefatura resuelve (sacar de bodega, rechazar) pero NO aprueba (2026-12-02): la barra no le ofrece «Enviar a compra».
+    await page.getByRole("checkbox", { name: `Elegir las 2 líneas pendientes de ${notas.a.code}`, exact: true }).check()
+    await expect(barra(page)).toContainText("2 líneas de 1 nota")
+    await expect(barra(page).getByRole("button", { name: "Rechazar", exact: true })).toBeVisible()
+    // Sin OT no hay stock que sacar: «Reservar de bodega» queda apagado con su motivo.
+    await expect(barra(page).getByRole("button", { name: "Reservar de bodega", exact: true })).toBeDisabled()
+    await expect(barra(page).getByRole("button", { name: "Enviar a compra", exact: true })).toHaveCount(0)
+
+    // Quien aprueba (rol «aprobador_np») elige las líneas y las envía.
+    await cerrarSesion(page)
+    await abrirBandeja(page, "por_revisar", APROBADOR)
+    await expect(barra(page)).toHaveCount(0)
+
     // La casilla de la nota elige todas sus líneas; desplegada la otra, se eligen una por una.
     await page.getByRole("checkbox", { name: `Elegir las 2 líneas pendientes de ${notas.a.code}`, exact: true }).check()
     await expect(barra(page)).toContainText("2 líneas de 1 nota")
@@ -118,8 +133,9 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     const lineasB = page.getByRole("list", { name: `Líneas pendientes de ${notas.b.code}`, exact: true })
     for (const linea of notas.b.lineas) await lineasB.getByRole("checkbox", { name: new RegExp(`^${escapar(linea)}`) }).check()
     await expect(barra(page)).toContainText("4 líneas de 2 notas")
-    // Sin OT no hay stock que sacar: la barra ofrece comprar y rechazar, y «Reservar de bodega» queda apagado con su motivo.
-    await expect(barra(page).getByRole("button", { name: "Reservar de bodega", exact: true })).toBeDisabled()
+    // Quien sólo aprueba no resuelve: la barra no le ofrece rechazar ni sacar de bodega (sin `mant:np:manage` el servidor los rechazaría).
+    await expect(barra(page).getByRole("button", { name: "Rechazar", exact: true })).toHaveCount(0)
+    await expect(barra(page).getByRole("button", { name: "Reservar de bodega", exact: true })).toHaveCount(0)
     expect(await notaPorId(notas.a.id)).toMatchObject({ status: "enviada" })
 
     await barra(page).getByRole("button", { name: "Enviar a compra", exact: true }).click()
@@ -140,14 +156,14 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     }
     await expect(barra(page).getByText("Solicitudes creadas:")).toContainText(/\(aprobada\), .*\(aprobada\)$/)
 
-    // En la base nacieron aprobadas: la decisión de jefatura reemplaza a Aprobaciones, a nombre de quien las envió.
+    // En la base nacieron aprobadas: la decisión de quien aprueba reemplaza a Aprobaciones, a nombre de quien las envió.
     for (const [nota, compras] of [[notas.a, comprasA], [notas.b, comprasB]] as const) {
       expect(new Set(compras.map((compra) => compra.requestId)).size).toBe(1)
       expect(compras.map((compra) => compra.noteItemId)).toEqual(nota.lineIds)
       expect(compras.map((compra) => compra.status)).toEqual(["approved", "approved"])
       expect(compras[0]).toMatchObject({ requestStatus: "approved", requestType: "repuestos", worksiteId: base.faenaId, workOrderId: null })
       expect(await decisionesDeSolicitud(compras[0]!.requestId)).toEqual(expect.arrayContaining([
-        expect.objectContaining({ type: "approve", roleContext: "mantencion_np", decidedBy: JEFE }),
+        expect.objectContaining({ type: "approve", roleContext: "mantencion_np", decidedBy: APROBADOR }),
       ]))
       expect((await notaPorId(nota.id))!.lines.map((linea) => linea.resolution)).toEqual(["en_compra", "en_compra"])
       expect((await eventosDeNota(nota.id)).at(-1)).toMatchObject({ kind: "transicion", to: "en_compra" })

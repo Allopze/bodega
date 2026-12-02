@@ -99,15 +99,17 @@ function CardLines({ row, selection, open, onToggle }: { row: PartsNoteListRow; 
  * por su cuenta: `disableInternalSearch`). En escritorio una tabla; bajo `md`, las mismas filas como tarjetas con una
  * acción de 44 px.
  *
- * Con `selectable` (quien administra las notas, en «Pendientes») cada fila con líneas pendientes lleva una casilla que
+ * Con `selectable` (quien resuelve o aprueba las notas, en «Pendientes») cada fila con líneas pendientes lleva una casilla que
  * elige TODAS las suyas, se puede desplegar para marcar líneas sueltas, y sobre la tabla hay un «elegir todo» de la página;
  * la barra del lote (`BulkLinesBar`) aparece con la selección y decide las líneas elegidas sin salir de la bandeja.
  */
-export function PartsNotesTable({ rows, selectable = false, canApprove = false, pending = true }: {
+export function PartsNotesTable({ rows, selectable = false, canApprove = false, canManage = true, pending = true }: {
   rows: PartsNoteListRow[]
   selectable?: boolean
   /** Quien aprueba (`mant:np:approve`) ve «Enviar a compra» en el lote. */
   canApprove?: boolean
+  /** Quien resuelve (`mant:np:manage`) ve «Rechazar» y «Reservar de bodega» en el lote; quien sólo aprueba, no. */
+  canManage?: boolean
   /** «Pendientes»: la columna cuenta las líneas que faltan; en las demás pestañas, el total de líneas. */
   pending?: boolean
 }) {
@@ -209,7 +211,7 @@ export function PartsNotesTable({ rows, selectable = false, canApprove = false, 
     <div className="flex flex-col">
       <SelectAllLines selection={selection} />
       {table}
-      <BulkLinesBar lineIds={[...selection.selected]} noteCount={selection.noteCount} canTakeFromStock={selection.canTakeFromStock} canApprove={canApprove} onClear={selection.clear} />
+      <BulkLinesBar lineIds={[...selection.selected]} noteCount={selection.noteCount} canTakeFromStock={selection.canTakeFromStock} canApprove={canApprove} canManage={canManage} onClear={selection.clear} />
     </div>
   )
 }

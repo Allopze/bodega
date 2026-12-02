@@ -1,12 +1,12 @@
 import { expect, type APIResponse, type Browser, type BrowserContext, type Page } from "@playwright/test"
 import ExcelJS from "exceljs"
-import { cerrarSesion, selectRadixById } from "./helpers"
+import { cerrarSesion } from "./helpers"
 import { withSql } from "./mantencion-3-helpers"
 import { entrarPlataforma } from "./notas-pedido-helpers"
 
 /**
- * Ayudas de `notas-pedido-ciclo.spec.ts` (E2E del ciclo de la nota de pedido SIN OT: alta → aceptar → comprar → recepción
- * parcial → cierre automático, y sus casos negativos). Viven aparte para que el spec quede bajo el tope de líneas; no es
+ * Ayudas de `notas-pedido-ciclo.spec.ts` (E2E del ciclo de la nota de pedido: alta desde una OT → aceptar (aprobar) → comprar →
+ * recepción parcial → cierre automático, y sus casos negativos). Viven aparte para que el spec quede bajo el tope de líneas; no es
  * un `*.spec.ts`, así que Playwright no lo ejecuta. Usuarios de `e2e/fixtures/mantencion-setup.ts` (contraseña `chome2026`).
  */
 
@@ -261,15 +261,13 @@ export async function textoDelExcel(respuesta: APIResponse): Promise<string> {
 // ── Alta rápida por la interfaz ─────────────────────────────────────────────────────────────────
 
 /**
- * Crea por `/mantencion/notas-pedido/nueva` una nota sin OT con una sola línea en texto libre (la faena se elige sólo si
- * quien la pide tiene más de una) y devuelve lo que quedó en la base. Es el camino real, no un insert: así el historial
- * y el código de la nota nacen como en producción.
+ * Crea por `/mantencion/notas-pedido/nueva` una nota con una sola línea en texto libre y devuelve lo que quedó en la base. Una
+ * nota nace de una OT (2026-12-02): `ot` es la orden, y `?ot=` la deja elegida con su faena. Es el camino real, no un insert:
+ * así el historial y el código de la nota nacen como en producción.
  */
-export async function crearNotaPorUi(page: Page, opciones: { descripcion: string; cantidad?: number; faena?: string }): Promise<NotaEnBase> {
-  await page.goto("/mantencion/notas-pedido/nueva")
-  const faena = page.locator("#np-faena")
-  await expect(faena).toBeVisible({ timeout: 30_000 })
-  if ((await faena.evaluate((elemento) => elemento.tagName)) === "BUTTON") await selectRadixById(page, "np-faena", opciones.faena ?? "Biodiversa")
+export async function crearNotaPorUi(page: Page, opciones: { descripcion: string; ot: { otId: string; folio: string }; cantidad?: number }): Promise<NotaEnBase> {
+  await page.goto(`/mantencion/notas-pedido/nueva?ot=${opciones.ot.otId}`)
+  await expect(page.getByRole("combobox", { name: /^Orden de trabajo/ })).toHaveValue(new RegExp(escapar(opciones.ot.folio)), { timeout: 30_000 })
   const linea = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Repuesto 1", exact: true }) })
   await linea.getByRole("combobox", { name: /^Repuesto/ }).fill(opciones.descripcion)
   await linea.getByLabel(/^Cantidad/).fill(String(opciones.cantidad ?? 1))

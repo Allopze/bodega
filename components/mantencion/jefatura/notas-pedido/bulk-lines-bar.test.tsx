@@ -47,6 +47,19 @@ describe("BulkLinesBar", () => {
     expect(onClear).toHaveBeenCalledTimes(1)
   })
 
+  it("quien sólo aprueba (sin `mant:np:manage`) ve «Enviar a compra» y nada de resolver: ni «Rechazar» ni «Reservar de bodega»", () => {
+    mount({ canManage: false })
+    expect(within(region()).getByRole("button", { name: "Enviar a compra" })).toBeTruthy()
+    expect(within(region()).getByRole("button", { name: "Quitar selección" })).toBeTruthy()
+    for (const name of ["Reservar de bodega", "Rechazar"]) expect(within(region()).queryByRole("button", { name })).toBeNull()
+  })
+
+  it("quien sólo resuelve (sin `mant:np:approve`) no ve «Enviar a compra»", () => {
+    mount({ canApprove: false })
+    expect(within(region()).queryByRole("button", { name: "Enviar a compra" })).toBeNull()
+    for (const name of ["Reservar de bodega", "Rechazar"]) expect(within(region()).getByRole("button", { name })).toBeTruthy()
+  })
+
   it("singular: «1 línea de 1 nota»", () => {
     mount({ lineIds: ["l1"], noteCount: 1 })
     expect(region().textContent).toContain("1 línea de 1 nota")

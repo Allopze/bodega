@@ -105,24 +105,35 @@ test("el catálogo del mecánico trae sólo sus faenas y un registro ajeno queda
   const catalog = mine.body!
   const lastReading = target!.readings[0]?.value ?? 0
   foreignRecordId = randomUUID()
+  const registro = {
+    id: foreignRecordId, kind: "C", vehicleId: target!.id, reading: lastReading + 50,
+    workDate: new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(new Date()),
+    signedAt: new Date().toISOString(), offlineSince: null, deviceId: randomUUID(), appVersion: "e2e",
+    readingJumpConfirmed: false, duplicateConfirmed: false, correctsRecordId: null,
+    photos: [{ id: photoId, kind: "correctiva" }],
+    jobs: [{ workTypeId: catalog.workTypes[0]!.id, hours: 1.5, noParts: true, parts: [] }], oilIds: [], noOilChange: true,
+    executor: { kind: "yo" }, description: "Cambio de manguera hidráulica E2E",
+    inWorkshop: false, workshopEntryDate: null, workshopReason: null, workOrder: null, driverIds: [catalog.drivers[0]!.id],
+  }
   const created = await page.request.post("/api/mantencion/sync/registros", {
     headers: { authorization: `Bearer ${mec2Token}` },
-    data: {
-      id: foreignRecordId, kind: "C", vehicleId: target!.id, reading: lastReading + 50,
-      workDate: new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(new Date()),
-      signedAt: new Date().toISOString(), offlineSince: null, deviceId: randomUUID(), appVersion: "e2e",
-      readingJumpConfirmed: false, duplicateConfirmed: false, correctsRecordId: null,
-      photos: [{ id: photoId, kind: "correctiva" }],
-      jobs: [{ workTypeId: catalog.workTypes[0]!.id, hours: 1.5, noParts: true, parts: [] }], oilIds: [], noOilChange: true,
-      executor: { kind: "yo" }, description: "Cambio de manguera hidráulica E2E",
-      inWorkshop: false, workshopEntryDate: null, workshopReason: null, workOrder: null, driverIds: [catalog.drivers[0]!.id],
-    },
+    data: registro,
   })
   expect(created.status()).toBe(200)
   const body = await created.json() as { ok: boolean; folio: string; warnings: Array<{ code: string }> }
   expect(body.ok).toBe(true)
   expect(body.folio).toMatch(/^MC-CHO-\d{4}$/)
   expect(body.warnings.map((warning) => warning.code)).toContain("out_of_worksite")
+
+  // Desde 2026-12-02 la OT la exige el SERVIDOR, no sólo la pantalla: una app con las reglas nuevas (`appRulesVersion` 2) que firma sin
+  // OT recibe el rechazo con su mensaje y no se crea nada. El envío anterior —sin ese marcador, de una app o una cola antiguas—
+  // sigue aceptándose (arriba, con su aviso): un registro firmado en campo nunca se pierde por esto.
+  const sinOt = await page.request.post("/api/mantencion/sync/registros", {
+    headers: { authorization: `Bearer ${mec2Token}` },
+    data: { ...registro, id: randomUUID(), appRulesVersion: 2 },
+  })
+  expect(sinOt.status()).toBe(422)
+  expect(await sinOt.json()).toMatchObject({ ok: false, code: "rejected", field: "workOrderId", message: "Para registrar un trabajo necesitas una OT asignada. Pídela a tu jefatura." })
   await cerrarSesion(page)
 })
 

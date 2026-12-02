@@ -119,7 +119,7 @@ test.describe("Nota de pedido con OT · consumo sin stock", () => {
     const fila = page.getByRole("list", { name: "Líneas de la nota", exact: true }).getByRole("listitem").filter({ hasText: REPUESTO_CONSUMO.name })
     await fila.getByRole("button", { name: "Reservar de bodega", exact: true }).click()
     const dialogo = page.getByRole("dialog", { name: "Reservar de bodega", exact: true })
-    await expect(dialogo.getByText("1 libres en Biodiversa")).toBeVisible()
+    await expect(dialogo.getByText("1 unidad libres en Biodiversa")).toBeVisible()
     await dialogo.getByRole("button", { name: "Reservar de bodega", exact: true }).click()
     await expect(dialogo).toHaveCount(0)
     await expect(fila).toContainText("Reservado", { timeout: 30_000 })
@@ -165,7 +165,8 @@ test.describe("Nota de pedido con OT · consumo sin stock", () => {
     const fila = listRecord(page, registroFolio)
     await expect(fila).toBeVisible({ timeout: 30_000 })
     await expect(fila).toContainText(REPUESTO_CONSUMO.name)
-    await expect(fila).toContainText("0 libres ahora")
+    // Las cifras llevan su unidad (UI-NP-9): «0 unidades libres ahora».
+    await expect(fila).toContainText("0 unidades libres ahora")
     // NP-13: el texto dice cuánto faltaba y dónde, en vez de «No alcanza para lo declarado».
     await expect(fila).toContainText("Faltaban 1 en la bodega")
 

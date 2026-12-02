@@ -33,8 +33,9 @@ export async function definirPin(page: Page, pin: string) {
   await teclearPin(page, pin)
   await expect(page.getByRole("heading", { name: "Repite tu PIN" })).toBeVisible()
   await teclearPin(page, pin)
-  // El saludo también está en la pantalla del PIN: el inicio se reconoce por «Nuevo registro».
-  await expect(page.getByRole("region", { name: "Nuevo registro" })).toBeVisible({ timeout: 30_000 })
+  // El saludo también está en la pantalla del PIN: el inicio se reconoce por «Nuevo registro» (sin OT abiertas) o por «Órdenes de
+  // trabajo» (con OT asignadas, que desde 2026-12-02 es el trabajo del día y reemplaza a «Nuevo registro»).
+  await expect(page.getByRole("region", { name: "Nuevo registro" }).or(page.getByRole("region", { name: "Órdenes de trabajo" }))).toBeVisible({ timeout: 30_000 })
 }
 
 /** JPEG pequeño y válido, generado en memoria en el propio navegador (sin archivos ni dependencias). */

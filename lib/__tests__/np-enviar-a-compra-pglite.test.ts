@@ -238,6 +238,30 @@ describe("aceptar y enviar a compra", () => {
 })
 
 describe("quién puede y qué se rechaza", () => {
+  it("el rol aprobador_np solo (aprueba pero no resuelve ni compra) acepta y las líneas SÍ salen a compra: «Aceptar y enviar a compra» no acepta en vacío", async () => {
+    const note = await manualNote([{ description: "Filtro de aceite" }, { description: "Correa" }])
+    // Los permisos exactos del rol (`mant:np:approve` y `view_worksite`): sin el `manage` que las demás pruebas le suman.
+    const context = await contextOf(APROBADOR_ID)
+    expect(context.viewer.permissions).not.toContain("mant:np:manage")
+    expect(context.viewer.permissions).not.toContain("mant:np:purchase")
+    const soloAprobador = {
+      user: {
+        id: context.viewer.userId, email: context.viewer.email, name: context.userName, roles: [],
+        permissions: [...context.viewer.permissions, "repuestos:create"], worksiteIds: [...context.viewer.worksiteIds], isGlobal: context.viewer.isGlobal,
+      },
+    } as unknown as Session
+
+    expect((await acceptPartsNote(context.viewer, { noteId: note.noteId })).ok).toBe(true)
+    const result = await sendPartsNoteLinesToPurchase(soloAprobador, { noteId: note.noteId, origin: "aceptar" })
+    expect(result).toMatchObject({ approved: true, lineCount: 2 })
+    expect((await itemsOfRequest(result.requestId)).map((item) => item.status)).toEqual(["approved", "approved"])
+    // Una decisión de aprobación por ítem, a nombre de quien aprobó.
+    const decisions = await decisionsOf(result.requestId)
+    expect(decisions).toHaveLength(2)
+    for (const decision of decisions) expect(decision).toMatchObject({ type: "approve", decidedBy: APROBADOR_ID, roleContext: "mantencion_np" })
+    expect(await expectInvariant(note.noteId)).toBe("en_compra")
+  })
+
   it("sin mant:np:approve no se envía nada a compra, aunque tenga mant:np:manage o mant:np:purchase (comprar a mano sigue en «Comprar»)", async () => {
     const note = await manualNote([{ description: "Filtro de aceite" }])
     const session = await jefe((current) => [...current.filter((p) => p !== "mant:np:approve"), "mant:np:purchase"])

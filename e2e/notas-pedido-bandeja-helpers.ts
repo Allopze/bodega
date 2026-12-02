@@ -34,7 +34,9 @@ export async function idsBase(): Promise<IdsBase> {
 export interface NotaSembrada { id: string; code: string; lineIds: string[]; lineas: string[] }
 
 /**
- * Una nota sin OT con sus líneas y su historial. `diasEnElEstado` es lo que lleva en su estado actual: el último evento se
+ * Una nota sin OT con sus líneas y su historial. Desde 2026-12-02 una nota nace de una OT (CHECK `mant_parts_notes_work_order_required`):
+ * las que se siembran aquí son pedidos de taller ANTERIORES, con el marcador de legado (`legacy_without_work_order`) que la
+ * migración 0408 pone a las que ya existían: se leen y se resuelven como siempre. `diasEnElEstado` es lo que lleva en su estado actual: el último evento se
  * fecha así de atrás (la bandeja mide la antigüedad desde ahí). Las líneas de una nota ya en compra, recibida o cerrada
  * quedan «en compra» (como las de una importada): lo que la bandeja lee de ellas es el estado de la cabecera.
  */
@@ -53,8 +55,8 @@ export async function sembrarNota(base: IdsBase, datos: {
   await withSql(async (sql) => {
     await sql.begin(async (tx) => {
       await tx`
-        insert into mant_parts_notes (id, code, worksite_id, requested_by_user_id, urgent, status, created_at, updated_at)
-        values (${id}, ${code}, ${base.faenaId}, ${base.solicitanteId}, ${datos.urgente ?? false}, ${datos.estado}, ${desde}, ${desde})`
+        insert into mant_parts_notes (id, code, worksite_id, requested_by_user_id, urgent, status, legacy_without_work_order, created_at, updated_at)
+        values (${id}, ${code}, ${base.faenaId}, ${base.solicitanteId}, ${datos.urgente ?? false}, ${datos.estado}, true, ${desde}, ${desde})`
       for (const [orden, descripcion] of datos.lineas.entries()) {
         if (resuelta) {
           await tx`

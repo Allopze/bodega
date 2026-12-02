@@ -1,24 +1,26 @@
 import { expect, test, type Page } from "@playwright/test"
 import { listRecord, textoVisible } from "./helpers"
-import { ADMIN_CONTRATO, JEFE, MECANICO, entrarPlataforma, vigilarConsola } from "./notas-pedido-helpers"
+import { crearOtComoJefatura } from "./mantencion-ot-helpers"
+import { ADMIN_CONTRATO, APROBADOR, JEFE, MECANICO, NOMBRE_MECANICO, entrarPlataforma, equipoDePrueba, vigilarConsola } from "./notas-pedido-helpers"
 import {
   ACEPTAR_Y_ENVIAR, ADMIN, ADMIN_CONTRATO_CHO, CICLO, MECANICO_CHO, SUPERVISOR, cambiarDeSesion, capturarAccion, crearNotaPorUi, esperarEstadoDeNota, estadoDeNota,
   comprasDeNota, eventosDeNota, notaPorId, repetirAccion, sesionComo, textoDelExcel, type AccionCapturada, type NotaEnBase,
 } from "./notas-pedido-ciclo-helpers"
 
 /**
- * Casos negativos de la nota de pedido sin OT (ADR mantención 0001): el SERVIDOR decide, no lo que muestra la pantalla.
+ * Casos negativos de la nota de pedido (ADR mantención 0001): el SERVIDOR decide, no lo que muestra la pantalla.
  * Las acciones de la interfaz se capturan (`next-action`) y se repiten por HTTP con la sesión de otra persona o con otros
  * argumentos; la acción vieja se usa también desde una pantalla desactualizada.
  *
- *   1  transición inválida: «Aceptar y enviar a compra» con la pantalla vieja sobre una nota que otra persona ya anuló (y no sale solicitud);
+ *   1  transición inválida: «Aceptar y enviar a compra» (quien aprueba, `mant:np:approve`) con la pantalla vieja sobre una nota que otra
+ *      persona ya anuló (y no sale solicitud); la jefatura, que resuelve pero no aprueba, ni lo ve;
  *   2  motivo faltante al poner en espera y al rechazar (pantalla y servidor);
  *   3  rechazar la nota entera y reabrirla;
- *   4  sin permiso: el mecánico no ve acciones y el servidor le responde error; el supervisor no puede reabrir;
+ *   4  sin permiso: el mecánico no ve acciones y el servidor le responde error; el supervisor no puede reabrir y la jefatura no puede aceptar;
  *   5  otra faena: el detalle es 404, no aparece en la bandeja y el servidor rechaza la acción;
  *   6  exportación: sin sesión nada (401 o a /login), sin permiso 403 explícito, con permiso un .xlsx (acotado al alcance de faena).
  *
- * Con estado y en orden; crea sus propias notas por la interfaz (texto libre, sufijo por corrida).
+ * Con estado y en orden; crea su propia OT y sus notas por la interfaz (texto libre, sufijo por corrida): una nota nace de una OT.
  */
 
 test.describe.configure({ mode: "serial" })
@@ -39,20 +41,32 @@ test.describe("Nota de pedido · casos negativos", () => {
   }
   const resumen = async (id: string) => (await eventosDeNota(id)).map((evento) => `${evento.from ?? "·"}>${evento.to}`)
 
-  test("0 · jefatura crea por la interfaz las dos notas de prueba", async ({ page }) => {
+  test("0 · jefatura crea por la interfaz la OT y las dos notas de prueba", async ({ page }) => {
+    const equipo = await equipoDePrueba()
+    const ot = await crearOtComoJefatura(page, { equipo: equipo.code, mecanico: NOMBRE_MECANICO, falla: `QA_NEG Falla de la bomba de agua ${CICLO}` })
     await entrarPlataforma(page, JEFE)
-    anulable = await crearNotaPorUi(page, { descripcion: `QA_NEG Bomba de agua A ${CICLO}` })
-    rechazable = await crearNotaPorUi(page, { descripcion: `QA_NEG Bomba de agua B ${CICLO}`, cantidad: 2 })
+    anulable = await crearNotaPorUi(page, { descripcion: `QA_NEG Bomba de agua A ${CICLO}`, ot })
+    rechazable = await crearNotaPorUi(page, { descripcion: `QA_NEG Bomba de agua B ${CICLO}`, cantidad: 2, ot })
     expect([anulable.status, rechazable.status]).toEqual(["enviada", "enviada"])
+    // Una nota nace de una OT: las dos son de la misma orden.
+    expect([anulable.workOrderId, rechazable.workOrderId]).toEqual([ot.otId, ot.otId])
   })
 
   test("1 · transición inválida: con la pantalla vieja, aceptar una nota que otra persona ya anuló es rechazado por el servidor", async ({ page, browser }) => {
     expect(anulable?.id, "depende del paso 0").toBeTruthy()
     const errores = vigilarConsola(page)
+    // La jefatura resuelve las notas pero no las aprueba (2026-12-02): no ve «Aceptar y enviar a compra» ni «Enviar esta línea a compra».
     await entrarPlataforma(page, JEFE)
     await page.goto(detalle(anulable.id))
+    await expect(page.getByRole("heading", { level: 1, name: new RegExp(`^${anulable.code}`) })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole("button", { name: "Poner en espera", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: ACEPTAR_Y_ENVIAR, exact: true })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Enviar esta línea a compra", exact: true })).toHaveCount(0)
+    // Quien aprueba (rol «aprobador_np») sí lo ve, y deja la pantalla abierta.
+    await cambiarDeSesion(page, APROBADOR)
+    await page.goto(detalle(anulable.id))
     const aceptar = page.getByRole("button", { name: ACEPTAR_Y_ENVIAR, exact: true })
-    await expect(aceptar).toBeVisible()
+    await expect(aceptar).toBeVisible({ timeout: 30_000 })
 
     // Otra persona (administración) la anula con su motivo mientras esta pantalla sigue abierta.
     const otra = await sesionComo(browser, ADMIN)
@@ -76,9 +90,10 @@ test.describe("Nota de pedido · casos negativos", () => {
     await page.reload()
     await expect(page.getByText("Esta nota está anulada")).toBeVisible()
     await expect(page.getByRole("button", { name: ACEPTAR_Y_ENVIAR, exact: true })).toHaveCount(0)
-    // Y por HTTP, con la sesión de jefatura: aceptar y anular una nota anulada se rechazan igual.
+    // Y por HTTP, con la sesión de quien aprueba: aceptar y anular una nota anulada se rechazan igual (anular es de quien resuelve: aquí
+    // el aprobador no lo es, y su rechazo es por permiso).
     expect(await repetirAccion(page, acciones.aceptar, { noteId: anulable.id })).toMatchObject({ ok: false, message: `La nota ${anulable.code} ya está anulada.` })
-    expect(await repetirAccion(page, acciones.anular, { noteId: anulable.id, reason: "QA_NEG Otra vez" })).toMatchObject({ ok: false, message: `La nota ${anulable.code} ya está anulada.` })
+    expect(await repetirAccion(page, acciones.anular, { noteId: anulable.id, reason: "QA_NEG Otra vez" })).toMatchObject({ ok: false, message: "No tienes permisos para realizar esta acción" })
     expect(await resumen(anulable.id)).toEqual(["·>enviada", "enviada>anulada"])
     expect(errores).toEqual([])
   })
@@ -180,6 +195,13 @@ test.describe("Nota de pedido · casos negativos", () => {
     expect(await repetirAccion(supervisor.page, acciones.reabrir!, { noteId: rechazable.id, reason: "Intento sin permiso" })).toMatchObject({ ok: false, message: "No tienes permisos para realizar esta acción" })
     await supervisor.context.close()
 
+    // La jefatura resuelve, rechaza y reabre, pero NO aprueba (2026-12-02): aceptar es de `mant:np:approve`, que sólo trae el rol «aprobador_np».
+    const jefatura = await sesionComo(browser, JEFE)
+    await jefatura.page.goto(detalle(rechazable.id))
+    await expect(jefatura.page.getByRole("heading", { level: 1, name: new RegExp(`^${rechazable.code}`) })).toBeVisible({ timeout: 30_000 })
+    expect(await repetirAccion(jefatura.page, acciones.aceptar!, { noteId: rechazable.id }), "«aceptar» como jefatura").toMatchObject({ ok: false, message: "No tienes permisos para realizar esta acción" })
+    await jefatura.context.close()
+
     expect(await estadoDeNota(rechazable.id)).toBe(estadoAntes)
     expect(await resumen(rechazable.id)).toEqual(antes)
     expect(await comprasDeNota(rechazable.id), "sin permiso, «Aceptar y enviar a compra» no manda nada a Compras").toEqual([])
@@ -203,9 +225,12 @@ test.describe("Nota de pedido · casos negativos", () => {
       await expect(listRecord(cholguan.page, rechazable.code), `«${estado}» de Cholguan no lista notas de Biodiversa`).toHaveCount(0)
       await expect(listRecord(cholguan.page, anulable.code)).toHaveCount(0)
     }
-    const respuesta = await repetirAccion(cholguan.page, acciones.aceptar!, { noteId: rechazable.id }, { ruta: detalle(rechazable.id) })
+    // El alcance lo pone el servidor: «rechazar» es de quien resuelve en SU faena. («Aceptar» ya no sirve para esto: es del rol
+    // «aprobador_np», que es global, y el administrador de contrato de Cholguan no lo tiene.)
+    const respuesta = await repetirAccion(cholguan.page, acciones.rechazar!, { noteId: rechazable.id, reason: "QA_NEG Intento de otra faena" }, { ruta: detalle(rechazable.id) })
     expect(respuesta.ok).toBe(false)
     expect(respuesta.message).toMatch(/alcance|no existe|ya no existe/i)
+    expect(await repetirAccion(cholguan.page, acciones.aceptar!, { noteId: rechazable.id }, { ruta: detalle(rechazable.id) })).toMatchObject({ ok: false, message: "No tienes permisos para realizar esta acción" })
     // La exportación tampoco la lleva: el alcance de faena lo pone el servidor.
     const excel = await cholguan.page.request.get("/api/mantencion/notas-pedido/export")
     expect(excel.status()).toBe(200)
@@ -215,7 +240,7 @@ test.describe("Nota de pedido · casos negativos", () => {
     await cholguan.context.close()
 
     expect(await resumen(rechazable.id)).toEqual(antes)
-    expect(await comprasDeNota(rechazable.id), "de otra faena, «Aceptar y enviar a compra» no manda nada a Compras").toEqual([])
+    expect(await comprasDeNota(rechazable.id), "de otra faena, nada se manda a Compras").toEqual([])
   })
 
   test("6 · exportación: sin sesión 401, sin permiso 403 con su mensaje y con permiso un .xlsx con las notas", async ({ page, playwright }) => {
@@ -241,10 +266,9 @@ test.describe("Nota de pedido · casos negativos", () => {
     const errores = vigilarConsola(page)
     await cambiarDeSesion(page, JEFE)
     await page.goto("/mantencion/notas-pedido?estado=por_revisar")
-    await page.getByRole("button", { name: "Exportar Excel" }).click()
-    await expect(page.getByRole("dialog")).toBeVisible()
+    // «Exportar Excel» es un enlace de descarga directa con los filtros de la pestaña (`ExportLink`, sin diálogo).
     const descarga = page.waitForEvent("download", { timeout: 30_000 })
-    await page.getByRole("link", { name: "Descargar" }).click()
+    await page.getByRole("link", { name: /^Exportar Excel de «Pendientes»/ }).click()
     const archivo = await descarga
     expect(archivo.suggestedFilename()).toMatch(/\.xlsx$/)
     expect((await import("node:fs")).statSync((await archivo.path())!).size).toBeGreaterThan(0)

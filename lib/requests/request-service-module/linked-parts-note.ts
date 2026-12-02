@@ -5,10 +5,11 @@ import { fuelVehicles, mantPartsNoteItems, mantPartsNotes } from "@/db/schema"
 import { canAccessWorksite } from "@/lib/auth/scope"
 
 /**
- * Quien compra lo que pidió una nota de pedido: `mant:np:manage` (resuelve) o `mant:np:purchase` (compra) (ADR 0001,
- * 2026-11-27). El alcance de faena se aplica igual en los dos casos.
+ * Quien compra lo que pidió una nota de pedido: `mant:np:manage` (resuelve), `mant:np:purchase` (compra) o `mant:np:approve`
+ * (aprueba, ADR 0001, 2026-12-02: enviar a compra ES aprobar la compra, y el rol «aprobador_np» no resuelve ni compra a mano).
+ * El alcance de faena se aplica igual en los tres casos.
  */
-export const PARTS_NOTE_PURCHASE_PERMISSION = ["mant:np:manage", "mant:np:purchase"] as const
+export const PARTS_NOTE_PURCHASE_PERMISSION = ["mant:np:manage", "mant:np:purchase", "mant:np:approve"] as const
 
 export function canBuyPartsNoteLines(permissions: readonly string[] | undefined): boolean {
   return !!permissions && PARTS_NOTE_PURCHASE_PERMISSION.some((permission) => permissions.includes(permission))
