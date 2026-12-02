@@ -29,15 +29,9 @@ describe("transferRowNotes", () => {
     expect(transferRowNotes(candidate(), "Mininco", "2026-11-15")).toEqual(["Sale de Santa Fe"])
   })
 
-  it("avisa que la OT abierta sigue con el equipo: el destino da la conformidad y las horas quedan en el origen", () => {
-    expect(transferRowNotes(candidate({ openWorkOrderFolio: "OT-123" }), "Mininco", "2026-11-15")).toEqual([
-      "Sale de Santa Fe",
-      "Tiene la OT-123 abierta: sigue con el equipo; la recepción y la conformidad las da Mininco, y las horas quedan imputadas a Santa Fe",
-    ])
-  })
-
-  it("sin destino elegido todavía no inventa una faena en el aviso de la OT", () => {
-    expect(transferRowNotes(candidate({ openWorkOrderFolio: "OT-123" }), "", "2026-11-15")[1]).toContain("las da la faena de destino")
+  it("una OT abierta no es una nota: el equipo no se puede marcar y su motivo lo dice blockedReason", () => {
+    expect(transferRowNotes(candidate({ openWorkOrderFolio: "OT-123", blockedReason: "El equipo tiene una OT abierta; ciérrala antes de cambiarlo de faena" }), "Mininco", "2026-11-15"))
+      .toEqual(["Sale de Santa Fe"])
   })
 
   it("avisa que la asignación Copec pasa al destino desde la fecha del traslado", () => {
@@ -47,7 +41,10 @@ describe("transferRowNotes", () => {
     ])
   })
 
-  it("con OT y Copec lleva las tres notas, en ese orden", () => {
-    expect(transferRowNotes(candidate({ openWorkOrderFolio: "OT-9", providerMappingCount: 1 }), "Mininco", "2026-11-15")).toHaveLength(3)
+  it("con Copec lleva sus dos notas aunque tenga una OT: la OT no cambia la lista", () => {
+    expect(transferRowNotes(candidate({ openWorkOrderFolio: "OT-9", providerMappingCount: 1 }), "Mininco", "2026-11-15")).toEqual([
+      "Sale de Santa Fe",
+      "Tiene asignación Copec: pasa a Mininco desde el 15-11-2026",
+    ])
   })
 })

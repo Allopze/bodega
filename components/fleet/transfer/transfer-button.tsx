@@ -12,11 +12,13 @@ type Loaded = Extract<Awaited<ReturnType<typeof listTransferCandidatesAction>>, 
  * Entrada de «Trasladar equipos». La lista de equipos se pide al abrir (no al pintar la página): así
  * refleja el estado de ese momento y la página no carga toda la flota para un botón que casi nadie
  * toca a la vez. Mientras carga, el botón queda ocupado. `initialVehicleId` (desde la ficha de un
- * equipo) abre el modal con ese equipo ya marcado.
+ * equipo) abre el modal con ese equipo ya marcado. `title` es el título del modal: la ficha lo abre como
+ * «Cambiar faena»; la lista, como «Trasladar equipos».
  */
-export function TransferButton({ initialVehicleId, label = "Trasladar equipos", variant }: {
+export function TransferButton({ initialVehicleId, label = "Trasladar equipos", title, variant }: {
   initialVehicleId?: string
   label?: string
+  title?: string
   variant?: React.ComponentProps<typeof Button>["variant"]
 }) {
   const [loading, setLoading] = React.useState(false)
@@ -45,7 +47,7 @@ export function TransferButton({ initialVehicleId, label = "Trasladar equipos", 
         <TransferDialog
           key={loaded.key} open={open} onOpenChange={setOpen}
           candidates={loaded.data.candidates} worksites={loaded.data.worksites} window={loaded.data.window}
-          initialVehicleId={initialVehicleId}
+          initialVehicleId={initialVehicleId} title={title}
         />
       )}
     </>

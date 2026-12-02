@@ -16,6 +16,19 @@ describe("filterFleetOverviewRows", () => {
     expect(filterFleetOverviewRows(rows, { responsibleName: "Ana" }, dates)).toEqual([rows[0]])
   })
 
+  // El selector «Faena» de /flota filtra por la faena actual del equipo; la exportación usa el mismo predicado.
+  it("filtra por faena actual, combinable con el estado", () => {
+    const byWorksite = [
+      { ...rows[0]!, worksiteId: "ws-a" },
+      { ...rows[1]!, worksiteId: "ws-b" },
+      { ...rows[2]!, worksiteId: "ws-a", operationalStatus: "mantencion" },
+    ]
+    expect(filterFleetOverviewRows(byWorksite, { worksiteId: "ws-a" }, dates)).toEqual([byWorksite[0], byWorksite[2]])
+    expect(filterFleetOverviewRows(byWorksite, { worksiteId: "ws-a", operationalStatus: "mantencion" }, dates)).toEqual([byWorksite[2]])
+    expect(filterFleetOverviewRows(byWorksite, { worksiteId: "ws-z" }, dates)).toEqual([])
+    expect(filterFleetOverviewRows(byWorksite, { worksiteId: undefined }, dates)).toEqual(byWorksite)
+  })
+
   // Quien conoce al equipo por su código interno (KA-63) lo busca así; los carros y bateas no tienen y se hallan por patente.
   it("la búsqueda también encuentra el código interno del equipo", () => {
     const withCode = [{ ...rows[0]!, code: "KA-63" }, { ...rows[1]!, code: null }, rows[2]!]

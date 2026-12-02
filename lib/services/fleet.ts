@@ -455,6 +455,7 @@ export async function getFleetOverview(
       stateMismatch: vehicle.isActive
         && vehicle.operationalIntervals?.[0] != null
         && vehicle.operationalIntervals[0].status !== vehicle.operationalStatus,
+      worksiteId: vehicle.worksiteId,
       worksiteName: vehicle.worksite?.name ?? "Sin faena",
       responsibleName: vehicle.responsibleUser?.name ?? vehicle.responsibleUser?.email ?? null,
       /** Empresa propietaria (catálogo `fleet_owners`); `null` = sin informar. */
@@ -541,6 +542,7 @@ export async function getFleetOverviewPage(
     brand: vehicle.brand,
     model: vehicle.model,
     type: vehicle.equipmentType?.name ?? vehicle.type,
+    worksiteId: vehicle.worksiteId,
     worksiteName: vehicle.worksite?.name ?? "Sin faena",
     operationalStatus: vehicle.operationalStatus,
     stateMismatch: vehicle.isActive

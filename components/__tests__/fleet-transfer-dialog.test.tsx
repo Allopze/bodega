@@ -48,9 +48,12 @@ const candidate = (code: string, worksiteId: string, patch: Partial<TransferCand
   stayStartedOn: null, openWorkOrderFolio: null, providerMappingCount: 0, ...patch,
 })
 
+/** El mismo texto que el servidor pone en `blockedReason` (lib/services/fleet-transfers.ts). */
+const OT_BLOCK = "El equipo tiene una OT abierta; ciérrala antes de cambiarlo de faena"
+
 const CANDIDATES = [
   candidate("KA-70", "ws-sf"),
-  candidate("KA-71", "ws-sf", { openWorkOrderFolio: "OT-55" }),
+  candidate("KA-71", "ws-sf", { openWorkOrderFolio: "OT-55", blockedReason: OT_BLOCK }),
   candidate("KA-72", "ws-sf"),
   candidate("GR-50", "ws-sf", { typeName: "Grúa" }),
   candidate("KA-7A", "ws-mi"),
@@ -87,13 +90,13 @@ describe("TransferDialog", () => {
     expect(screen.queryByRole("checkbox", { name: /GR-50/ })).toBeNull() // oculto por la búsqueda
     fireEvent.click(checkbox("Marcar todos los equipos de Santa Fe"))
     expect(checkbox(/KA-70/).checked).toBe(true)
-    expect(checkbox(/KA-71/).checked).toBe(true)
+    expect(checkbox(/KA-71/).checked).toBe(false) // bloqueado por OT abierta: el grupo no lo marca
     expect(checkbox(/KA-72/).checked).toBe(true)
     expect(checkbox(/KA-7A/).checked).toBe(false) // otra faena: su casilla es otra
-    // Al limpiar el filtro, el equipo que estaba oculto sigue sin marcar y el pie cuenta tres.
+    // Al limpiar el filtro, el equipo que estaba oculto sigue sin marcar y el pie cuenta dos.
     fireEvent.change(screen.getByLabelText("Buscar por código, patente o marca"), { target: { value: "" } })
     expect(checkbox(/GR-50/).checked).toBe(false)
-    expect(screen.getByText(/^3 equipos por trasladar/)).toBeDefined()
+    expect(screen.getByText(/^2 equipos por trasladar/)).toBeDefined()
     // Y desmarcar el grupo con el filtro puesto tampoco toca lo oculto.
     fireEvent.click(checkbox(/GR-50/))
     fireEvent.change(screen.getByLabelText("Buscar por código, patente o marca"), { target: { value: "KA-7" } })
@@ -113,11 +116,24 @@ describe("TransferDialog", () => {
     expect(screen.getByText(/^1 equipo por trasladar/)).toBeDefined()
   })
 
-  it("la nota de cada fila sólo aparece cuando el equipo está marcado", () => {
+  it("un equipo con OT abierta no se puede marcar: su casilla está deshabilitada y dice por qué", () => {
     renderDialog()
-    expect(screen.queryByText(/Tiene la OT-55 abierta/)).toBeNull()
-    fireEvent.click(checkbox(/KA-71/))
-    expect(screen.getByText("Tiene la OT-55 abierta: sigue con el equipo; la recepción y la conformidad las da la faena de destino, y las horas quedan imputadas a Santa Fe")).toBeDefined()
+    const row = checkbox(/KA-71/).closest("li") as HTMLElement
+    expect(checkbox(/KA-71/).disabled).toBe(true)
+    expect(checkbox(/KA-70/).disabled).toBe(false)
+    expect(within(row).getByText(OT_BLOCK)).toBeDefined()
+    expect(checkbox(/KA-71/).getAttribute("aria-describedby")).toBeTruthy()
+    fireEvent.click(checkbox(/KA-71/)) // deshabilitada: el clic no la marca
+    expect(checkbox(/KA-71/).checked).toBe(false)
+    expect((screen.getByRole("button", { name: "Trasladar" }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("un equipo bloqueado que llega desde su ficha no queda marcado ni se envía", () => {
+    renderDialog({ initialVehicleId: "v-KA-71" })
+    expect(checkbox(/KA-71/).checked).toBe(false)
+    expect(screen.getByText("Marca los equipos que se trasladan.")).toBeDefined()
+    expect((screen.getByRole("button", { name: "Trasladar" }) as HTMLButtonElement).disabled).toBe(true)
+    expect(actions.transferVehiclesAction).not.toHaveBeenCalled()
   })
 
   it("un equipo marcado desde su ficha llega marcado", () => {
@@ -233,6 +249,15 @@ describe("TransferButton", () => {
     fireEvent.click(screen.getByRole("button", { name: "Trasladar equipos" }))
     expect(await screen.findByRole("dialog")).toBeDefined()
     expect(checkbox(/KA-70/).checked).toBe(true)
+  })
+
+  it("desde la ficha el modal se titula «Cambiar faena»; en la lista, «Trasladar equipos»", async () => {
+    actions.listTransferCandidatesAction.mockResolvedValue({ ok: true, data: { candidates: CANDIDATES, worksites: WORKSITES, window: WINDOW } })
+    render(<TransferButton initialVehicleId="v-KA-70" label="Cambiar faena" title="Cambiar faena" />)
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar faena" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText("Cambiar faena")).toBeDefined()
+    expect(within(dialog).queryByText("Trasladar equipos")).toBeNull()
   })
 
   it("si no puede cargar los equipos lo avisa y no abre nada", async () => {

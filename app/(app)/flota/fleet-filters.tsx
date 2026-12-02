@@ -15,6 +15,8 @@ const LOCATION_PENDING_FILTER = "confirmar"
 interface FleetFiltersProps {
   operationalStatuses: string[]
   responsibleUsers: Array<{ id: string; name: string }>
+  /** Faenas del selector: las activas y las que tienen equipos (`listFleetWorksiteOptions`). */
+  worksites: Array<{ id: string; name: string }>
   current: {
     estado?: string
     responsable?: string
@@ -22,6 +24,8 @@ interface FleetFiltersProps {
     revision?: string
     /** `confirmar`: sólo los equipos con la marca «Ubicación por confirmar». */
     ubicacion?: string
+    /** Id de la faena (URL `faena`); ya validado contra `worksites` por la página. */
+    faena?: string
     q?: string
   }
   warningDays: number
@@ -57,18 +61,22 @@ function SearchInput({ current }: { current: string }) {
         type="search"
         value={value}
         onChange={(event) => setValue(event.target.value)}
-        placeholder="Patente, marca, modelo, faena..."
+        placeholder="Código, patente, marca, modelo, faena..."
       />
     </Field>
   )
 }
 
-export function FleetFilters({ operationalStatuses, responsibleUsers, current, warningDays }: FleetFiltersProps) {
+export function FleetFilters({ operationalStatuses, responsibleUsers, worksites, current, warningDays }: FleetFiltersProps) {
   const { setFilter, clearFilters } = useUrlFilters()
 
-  // `inBar`: búsqueda, estado, responsable, vencimiento y ubicación se leen en su control de la barra y no se repiten
+  // `inBar`: búsqueda, faena, estado, responsable, vencimiento y ubicación se leen en su control de la barra y no se repiten
   // bajo ella. `revision` llega por enlace y no tiene control: su chip se queda.
   const activeChips: ActiveFilterChip[] = []
+  if (current.faena) {
+    const site = worksites.find((w) => w.id === current.faena)
+    if (site) activeChips.push({ key: "faena", label: "Faena", value: site.id, displayValue: site.name, inBar: true })
+  }
   if (current.estado) {
     activeChips.push({ key: "estado", label: "Estado", value: current.estado, displayValue: formatFleetStatusFilter(current.estado), inBar: true })
   }
@@ -107,6 +115,19 @@ export function FleetFilters({ operationalStatuses, responsibleUsers, current, w
       hasActiveFilters={activeChips.length > 0}
     >
       <SearchInput current={current.q ?? ""} />
+
+      <Select
+        value={current.faena ?? "all"}
+        onValueChange={(v) => setFilter("faena", v === "all" ? "" : v)}
+      >
+        <SelectTrigger className="w-full text-xs sm:w-56" aria-label="Faena"><SelectValue placeholder="Todas las faenas" /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">Todas las faenas</SelectItem>
+          {worksites.map((w) => (
+            <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
 
       <Select
         value={current.estado ?? "all"}

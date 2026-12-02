@@ -19,6 +19,8 @@ export interface FleetOverviewFilters {
   revision?: "estado"
   /** `confirmar`: sólo los equipos con la marca «Ubicación por confirmar». */
   ubicacion?: "confirmar"
+  /** Id de la faena del equipo: sólo los equipos de esa faena (la faena actual, no la de imputación de sus OT). */
+  worksiteId?: string
   q?: string
 }
 
@@ -30,6 +32,8 @@ export function filterFleetOverviewRows<T extends {
   model: string | null
   type: string
   worksiteName: string
+  /** Faena actual del equipo; se filtra por ella. */
+  worksiteId?: string | null
   operationalStatus: string
   responsibleName: string | null
   /** Empresa propietaria; se busca por ella. */
@@ -57,6 +61,7 @@ export function filterFleetOverviewRows<T extends {
       : [filters.operationalStatus]
   return rows.filter((row) => {
     if (acceptedStatuses && !acceptedStatuses.includes(row.operationalStatus)) return false
+    if (filters.worksiteId && row.worksiteId !== filters.worksiteId) return false
     if (filters.responsibleName && row.responsibleName !== filters.responsibleName) return false
     // Los filtros de vencimiento son operativos: un equipo dado de baja no
     // bloquea la operación aunque conserve documentos vencidos (FLO-001).
