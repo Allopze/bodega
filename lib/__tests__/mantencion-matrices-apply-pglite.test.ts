@@ -465,7 +465,7 @@ describe("aplicación", () => {
     // Lo confirmado en los consolidados del repositorio (2026-12-02): ampliroll, remolques y gas.
     expect((await profileOf("KA-140")).features).toEqual(["ampliroll", "remolque_carro", "acoplado", "contenedor"])
     expect((await profileOf("KA-136")).features).toEqual(["ampliroll", "remolque_carro", "acoplado", "contenedor"])
-    expect((await profileOf("KA-128")).features).toEqual(["remolque_carro", "acoplado"])
+    expect((await profileOf("KA-128")).features).toEqual(["ampliroll", "remolque_carro", "acoplado"])
     for (const code of ["KCH-130", "KCH-132", "KCH-133", "KCH-134", "KCH-135", "KCH-136"]) {
       expect((await profileOf(code)).features).toEqual(["remolque_batea", "semirremolque", "volteo"])
     }

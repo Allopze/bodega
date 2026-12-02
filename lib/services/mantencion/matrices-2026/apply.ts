@@ -95,6 +95,8 @@ const AMPLIROLL_CODES = [
   "KA-91", "KA-108", "KA-125", "KA-138", "KA-63", "KA-120", "KA-119", "KA-121",
   "KA-107", "KA-110", "KA-112", "KA-122", "KA-123", "KA-124", "KA-136", "KA-140",
   "KA-141", "KA-142", "KA-143", "KA-145", "KA-86", "KA-80", "KA-75", "KA-13",
+  // Muy probables (decisión del usuario, 2026-12-02): Cholguán, equipo hidráulico con cajas, rodillos y gancho de caja.
+  "KA-111", "KA-115", "KA-79", "KA-82", "KA-81", "KA-128", "KA-139",
 ]
 const ALJIBE_CODES = ["KA-90", "KA-72"]
 const RECOLECTOR_CODES = ["KA-59", "KR-22"]
