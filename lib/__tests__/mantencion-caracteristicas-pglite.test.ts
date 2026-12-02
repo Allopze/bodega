@@ -6,6 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import { syncRecordSchema, type SyncRecord } from "@/lib/mantencion/contracts"
+import { MANT_EQUIPMENT_FEATURES } from "@/lib/mantencion/features"
 import { checklistFor } from "@/lib/mantencion/schedule"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { configureZodLocale } from "@/lib/validation/zod-locale"
@@ -32,6 +33,7 @@ const { createRecord } = await import("@/lib/services/mantencion/records-create"
 const { setEquipmentFeaturesTx, updateEquipmentPlan } = await import("@/lib/services/mantencion/equipment")
 const { loadFleet } = await import("@/lib/services/mantencion/fleet")
 const { toCatalogEquipment } = await import("@/lib/services/mantencion/catalog")
+const { loadRecordDetail } = await import("@/lib/services/mantencion/records-detail")
 const {
   setScheduleItemDetail, setScheduleItemRequires, setScheduleBrandRuleNote, publishSchedule, discardScheduleDraft,
 } = await import("@/lib/services/mantencion/schedule-editor")
@@ -174,7 +176,8 @@ describe("características del equipo", () => {
     const history = await testDb.select().from(schema.mantEquipmentHistory).where(eq(schema.mantEquipmentHistory.vehicleId, IDS.truckBio))
     expect(history).toHaveLength(1)
     expect(history[0]!.changes).toEqual({ "Características": { from: null, to: "Ampliroll, Gas" } })
-    expect(history[0]!.summary).toContain("Motivo: Ficha revisada")
+    // Una sola etiqueta en el resumen: «Características: — → Ampliroll, Gas», no «Características · Características: …».
+    expect(history[0]!.summary).toBe("Características: — → Ampliroll, Gas · Motivo: Ficha revisada")
     const audits = await testDb.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityType, "mant_equipment"), eq(schema.auditLog.entityId, IDS.truckBio)))
     expect(audits.length).toBeGreaterThan(0)
   })
@@ -279,6 +282,53 @@ describe("registro preventivo con características congeladas", () => {
       features: ["ampliroll", "camion_grande"],
     })
     expect(parsed.success).toBe(false)
+  })
+
+  it("guarda el checklist y la ficha al firmar; si coinciden no hay aviso", async () => {
+    const userId = IDS.mecBio
+    const ctx = await contextOf(userId)
+    await testDb.update(schema.mantEquipmentProfiles).set({ features: ["ampliroll"] }).where(eq(schema.mantEquipmentProfiles.vehicleId, IDS.truckBio))
+    const f1 = { itemKey: "f1", value: "R", reason: null }
+    const f3 = { itemKey: "f3", value: "R", reason: null }
+    const body = success(await createRecord(await preventive(userId, { features: ["ampliroll"], items: [f1, f3] }), ctx))
+    const [row] = await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, body.id)).limit(1)
+    expect(row).toMatchObject({ checklistFeatures: ["ampliroll"], featuresAlert: null })
+    expect(row!.equipmentSnapshot).toMatchObject({ features: ["ampliroll"] })
+    expect(body.warnings.map((warning) => warning.code)).not.toContain("features_outdated")
+    expect(body.warnings.map((warning) => warning.code)).not.toContain("features_missing")
+  })
+
+  it("las características del teléfono distintas de la ficha dejan features_outdated: el aviso dice la diferencia y queda guardado", async () => {
+    const userId = IDS.mecBio
+    const ctx = await contextOf(userId)
+    await testDb.update(schema.mantEquipmentProfiles).set({ features: ["gas"] }).where(eq(schema.mantEquipmentProfiles.vehicleId, IDS.truckBio))
+    const f1 = { itemKey: "f1", value: "R", reason: null }
+    const f3 = { itemKey: "f3", value: "R", reason: null }
+    const body = success(await createRecord(await preventive(userId, { features: ["ampliroll"], items: [f1, f3] }), ctx))
+    expect(body.warnings).toContainEqual({
+      code: "features_outdated",
+      message: "Las características que usó el teléfono no son las de la ficha del equipo: usó Ampliroll, que la ficha no tiene; la ficha tiene Gas, que no usó. El registro queda con las del teléfono; jefatura lo verá marcado.",
+    })
+    const [row] = await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, body.id)).limit(1)
+    expect(row).toMatchObject({ checklistFeatures: ["ampliroll"], featuresAlert: "features_outdated" })
+    expect(row!.equipmentSnapshot).toMatchObject({ features: ["gas"] })
+    // Lo que ve jefatura en el detalle del registro: el mismo aviso, con la lista del teléfono.
+    const detail = await loadRecordDetail(ctx.viewer, body.id)
+    expect(detail).toMatchObject({ featuresAlert: "features_outdated", checklistFeatures: ["ampliroll"] })
+  })
+
+  it("una app que no manda características guarda la lista completa, arma el checklist con todas y deja features_missing", async () => {
+    const userId = IDS.mecBio
+    const ctx = await contextOf(userId)
+    const f1 = { itemKey: "f1", value: "R", reason: null }
+    const f2 = { itemKey: "f2", value: "R", reason: null }
+    const f3 = { itemKey: "f3", value: "R", reason: null }
+    const body = success(await createRecord(await preventive(userId, { items: [f1, f2, f3] }), ctx))
+    expect(body.warnings.map((warning) => warning.code)).toContain("features_missing")
+    const [row] = await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, body.id)).limit(1)
+    expect(row).toMatchObject({ checklistFeatures: [...MANT_EQUIPMENT_FEATURES], featuresAlert: "features_missing" })
+    const detail = await loadRecordDetail(ctx.viewer, body.id)
+    expect(detail).toMatchObject({ featuresAlert: "features_missing", checklistFeatures: [...MANT_EQUIPMENT_FEATURES] })
   })
 })
 

@@ -58,7 +58,8 @@ export async function setEquipmentFeaturesTx(
   await writeEquipmentHistory(tx, {
     vehicleId: current.vehicleId,
     action: "update",
-    summary: `Características · ${summarizeChanges(changes)}${reason ? ` · Motivo: ${reason}` : ""}`,
+    // `summarizeChanges` ya nombra el campo («Características: — → Ampliroll»): no se repite el rótulo delante.
+    summary: `${summarizeChanges(changes)}${reason ? ` · Motivo: ${reason}` : ""}`,
     changes,
     userId: actor.userId,
   })

@@ -34,7 +34,10 @@ export interface VehicleContext {
   scheduleId: string | null
   /** Versión VIGENTE de la pauta asignada hoy (para la advertencia `schedule_outdated`). */
   scheduleVersion: number | null
-  /** Características del equipo hoy (2026-12): el checklist usa ESTAS sólo si el registro no trae las suyas (app anterior). */
+  /**
+   * Características de la ficha hoy (2026-12). No arman el checklist: el registro trae las suyas. Se comparan con ellas para el aviso
+   * `features_outdated`, y se guardan en la foto de la ficha del registro (`equipment_snapshot.features`).
+   */
   features: MantEquipmentFeature[]
   initial: MantReading | null
   /** La preventiva declarada anterior a la plataforma, con su hito (UI-PAN-6); parte de la cadena de hitos. */

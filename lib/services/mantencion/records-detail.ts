@@ -6,6 +6,7 @@ import {
   mantRecordPhotos, mantRecordVoids, mantRecords, mantWorkshopUpdates, users, worksites,
   type MantEquipmentSnapshot,
 } from "@/db/schema"
+import type { MantEquipmentFeature, MantFeaturesAlert } from "@/lib/mantencion/features"
 import type { MilestoneInfo } from "@/lib/mantencion/milestone-text"
 import { candidateMilestones, type MilestoneBasis } from "@/lib/mantencion/milestones"
 import { readingBounds } from "@/lib/mantencion/readings"
@@ -78,6 +79,10 @@ export interface RecordDetail {
   executorName: string
   readingJumpAlert: boolean
   readingJumpConfirmed: boolean
+  /** Características con que se armó el checklist (2026-12); null = correctiva o registro anterior a 0408. */
+  checklistFeatures: MantEquipmentFeature[] | null
+  /** Aviso de características que ve jefatura; null = ninguno. */
+  featuresAlert: MantFeaturesAlert | null
   duplicateConfirmed: boolean
   duplicateOf: { id: string; folio: string | null } | null
   correctsRecord: { id: string; folio: string | null } | null
@@ -311,6 +316,8 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
     executorName: record.executorName,
     readingJumpAlert: record.readingJumpAlert,
     readingJumpConfirmed: record.readingJumpConfirmed,
+    checklistFeatures: (record.checklistFeatures as MantEquipmentFeature[] | null) ?? null,
+    featuresAlert: (record.featuresAlert as MantFeaturesAlert | null) ?? null,
     duplicateConfirmed: record.duplicateConfirmed,
     duplicateOf: record.duplicateOfRecordId ? { id: record.duplicateOfRecordId, folio: row.duplicateFolio } : null,
     correctsRecord: record.correctsRecordId ? { id: record.correctsRecordId, folio: row.correctsFolio } : null,

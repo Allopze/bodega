@@ -1,5 +1,5 @@
 {
-  "id": "aaaf1b56-e2a9-4b0b-be42-819d90b4b157",
+  "id": "13ff15c7-2d74-4c32-a9a0-5680ffff942c",
   "prevId": "ae67765f-b71b-4d39-8164-1cb91b4c319e",
   "version": "7",
   "dialect": "postgresql",
@@ -76720,6 +76720,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "checklist_features": {
+          "name": "checklist_features",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "features_alert": {
+          "name": "features_alert",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "pdf_storage_key": {
           "name": "pdf_storage_key",
           "type": "text",
@@ -77076,6 +77088,14 @@
         "mant_records_preventive_complete": {
           "name": "mant_records_preventive_complete",
           "value": "\n    \"mant_records\".\"kind\" <> 'P' OR (\n      \"mant_records\".\"schedule_version\" IS NOT NULL AND \"mant_records\".\"schedule_name_snapshot\" IS NOT NULL\n      AND \"mant_records\".\"interval_value\" IS NOT NULL AND \"mant_records\".\"suggested_interval_value\" IS NOT NULL\n      AND char_length(trim(coalesce(\"mant_records\".\"notes\", ''))) >= 3\n      AND (\"mant_records\".\"interval_value\" = \"mant_records\".\"suggested_interval_value\"\n           OR char_length(trim(coalesce(\"mant_records\".\"manual_schedule_reason\", ''))) >= 3)\n    )\n  "
+        },
+        "mant_records_checklist_features_valid": {
+          "name": "mant_records_checklist_features_valid",
+          "value": "\"mant_records\".\"checklist_features\" <@ ARRAY['ampliroll', 'pluma', 'aljibe', 'recolector', 'tracto', 'gas', 'diesel', 'orugas', 'ruedas', 'remolque_batea', 'remolque_carro', 'semirremolque', 'acoplado', 'volteo', 'contenedor', 'forestal']::text[]"
+        },
+        "mant_records_features_alert_valid": {
+          "name": "mant_records_features_alert_valid",
+          "value": "\"mant_records\".\"features_alert\" IS NULL OR \"mant_records\".\"features_alert\" IN ('features_outdated', 'features_missing')"
         }
       },
       "isRLSEnabled": false

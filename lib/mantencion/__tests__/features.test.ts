@@ -3,7 +3,7 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   MANT_EQUIPMENT_FEATURES, MANT_EQUIPMENT_FEATURE_GROUPS, MANT_EQUIPMENT_FEATURE_LABELS,
-  isMantEquipmentFeature, mantEquipmentFeatureLabels, mantRequiresText, parseMantEquipmentFeatures,
+  isMantEquipmentFeature, mantEquipmentFeatureLabels, mantFeatureDifferenceText, mantRequiresText, parseMantEquipmentFeatures,
 } from "../features"
 
 const MIGRATIONS = path.resolve(process.cwd(), "db/migrations")
@@ -47,12 +47,19 @@ describe("catálogo de características de un equipo", () => {
     expect(mantEquipmentFeatureLabels([])).toBe("")
   })
 
+  it("la diferencia entre lo que usó el teléfono y la ficha se dice en una frase, en el orden del catálogo", () => {
+    expect(mantFeatureDifferenceText(["ampliroll"], ["gas"])).toBe("usó Ampliroll, que la ficha no tiene; la ficha tiene Gas, que no usó")
+    expect(mantFeatureDifferenceText(["gas", "ampliroll"], ["ampliroll", "gas"])).toBe("")
+    expect(mantFeatureDifferenceText(["ampliroll", "pluma", "gas"], [])).toBe("usó Ampliroll, Pluma y Gas, que la ficha no tiene")
+    expect(mantFeatureDifferenceText([], ["diesel"])).toBe("la ficha tiene Diésel, que no usó")
+  })
+
   it("el texto de la condición dice «aplica siempre» o «aplica si tiene … o …»", () => {
     expect(mantRequiresText([])).toBe("aplica siempre")
     expect(mantRequiresText(["ampliroll", "pluma"])).toBe("aplica si tiene Ampliroll o Pluma")
   })
 
-  it("el CHECK de la migración de features y de requires tiene exactamente la lista de este catálogo", () => {
+  it("el CHECK de la migración de features, requires y checklist_features tiene exactamente la lista de este catálogo", () => {
     // Quien cambie la lista del código debe generar una migración nueva: esta prueba lo obliga a no olvidarlo.
     const files = readdirSync(MIGRATIONS).filter((file) => file.endsWith(".sql"))
     const withCheck = files.filter((file) => {
@@ -62,7 +69,8 @@ describe("catálogo de características de un equipo", () => {
     expect(withCheck).toHaveLength(1)
     const sql = readFileSync(path.join(MIGRATIONS, withCheck[0]!), "utf8")
     const lists = [...sql.matchAll(/ARRAY\[([^\]]+)\]::text\[\]/g)].map((match) => match[1]!.split(", ").map((value) => value.replace(/^'|'$/g, "")))
-    expect(lists).toHaveLength(2)
+    // features del perfil, requires de la pauta y checklist_features del registro: las tres listas del catálogo.
+    expect(lists).toHaveLength(3)
     for (const list of lists) expect(list).toEqual([...MANT_EQUIPMENT_FEATURES])
   })
 })

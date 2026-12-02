@@ -77,3 +77,32 @@ export function mantRequiresText(requires: readonly string[]): string {
   if (requires.length === 0) return "aplica siempre"
   return `aplica si tiene ${mantEquipmentFeatureLabels(requires).split(", ").join(" o ")}`
 }
+
+/**
+ * Avisos de características de un registro (2026-12), los que ve jefatura y guarda `mant_records.features_alert`:
+ * `features_outdated` (las que usó el teléfono no son las de la ficha al firmar) y `features_missing` (la app no las mandó).
+ */
+export const MANT_FEATURES_ALERTS = ["features_outdated", "features_missing"] as const
+export type MantFeaturesAlert = (typeof MANT_FEATURES_ALERTS)[number]
+
+/** Lo que una lista tiene y la otra no, en el orden del catálogo. */
+export function mantFeatureDifference(used: readonly string[], ficha: readonly string[]): { onlyUsed: MantEquipmentFeature[]; onlyFicha: MantEquipmentFeature[] } {
+  return {
+    onlyUsed: MANT_EQUIPMENT_FEATURES.filter((feature) => used.includes(feature) && !ficha.includes(feature)),
+    onlyFicha: MANT_EQUIPMENT_FEATURES.filter((feature) => ficha.includes(feature) && !used.includes(feature)),
+  }
+}
+
+/** La diferencia dicha en una frase: «usó Ampliroll, que la ficha no tiene; la ficha tiene Pluma, que no usó». */
+export function mantFeatureDifferenceText(used: readonly string[], ficha: readonly string[]): string {
+  const { onlyUsed, onlyFicha } = mantFeatureDifference(used, ficha)
+  const labels = (features: readonly MantEquipmentFeature[]) => {
+    const names = features.map((feature) => MANT_EQUIPMENT_FEATURE_LABELS[feature])
+    return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`
+  }
+  const parts = [
+    onlyUsed.length > 0 ? `usó ${labels(onlyUsed)}, que la ficha no tiene` : null,
+    onlyFicha.length > 0 ? `la ficha tiene ${labels(onlyFicha)}, que no usó` : null,
+  ].filter((part): part is string => part !== null)
+  return parts.join("; ")
+}
