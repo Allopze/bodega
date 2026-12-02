@@ -6,6 +6,7 @@ import { isFuture, nowLocalMax, nowLocalValue } from "@/lib/mantencion/client/ot
 import { discardRejectedOtOp } from "@/lib/mantencion/client/queue"
 import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import type { OtView } from "@/lib/mantencion/client/ot-model"
+import { closureTextErrors, closureTextRequired, reportedFailureMissing, type ClosureTextErrors } from "@/lib/mantencion/client/ot-closure"
 import { OT_ITEM_KIND_LABELS, OT_STATUS_LABELS, OT_STATUS_TONES, workOrderTypeText, type OtItemKind } from "@/lib/mantencion/work-order-states"
 import { recordOptions } from "@/lib/mantencion/record-options"
 import type { MantRecordKind } from "@/lib/mantencion/types"
@@ -86,15 +87,28 @@ function EstimateForm({ view, saving, error, onSubmit, onBack }: { view: OtView;
   )
 }
 
-/** «Registrar salida de taller»: fecha y hora. Dice qué falta antes de poder registrarla. */
+/**
+ * «Registrar salida de taller»: fecha y hora, y el diagnóstico y el trabajo realizado (Trinorma 2026-12). Una correctiva
+ * de reglas v1 no termina sin ellos; los de una salida anterior o de la jefatura salen prellenados. Dice qué falta antes
+ * de poder registrarla. Todo se guarda en el teléfono y se envía solo.
+ */
 function FinishForm({ view, saving, error, onSubmit, onBack }: { view: OtView; saving: boolean; error: string | null; onSubmit: (body: OtOpBody) => void; onBack: () => void }) {
   const [initialExitAt] = useState(nowLocalValue)
   const [exitAt, setExitAt] = useState(initialExitAt)
+  const [diagnosis, setDiagnosis] = useState(view.ot.diagnosis ?? "")
+  const [workPerformed, setWorkPerformed] = useState(view.ot.workPerformed ?? "")
   const [note, setNote] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
+  const [textErrors, setTextErrors] = useState<ClosureTextErrors>({})
   const { confirmThen } = useSheetGuard()
-  useSheetDirty(note.trim() !== "" || exitAt !== initialExitAt)
+  const savedDiagnosis = view.ot.diagnosis ?? ""
+  const savedWorkPerformed = view.ot.workPerformed ?? ""
+  useSheetDirty(note.trim() !== "" || exitAt !== initialExitAt || diagnosis !== savedDiagnosis || workPerformed !== savedWorkPerformed)
   const entryAt = view.ot.entry ? new Date(view.ot.entry.entryAt) : null
+  const required = closureTextRequired(view.ot)
+  // Lo mismo que el envío: con diagnóstico corto o trabajo vacío, la correctiva todavía no puede terminar.
+  const textMissing = required && Object.keys(closureTextErrors({ diagnosis, workPerformed, required: true })).length > 0
+  const failureMissing = required && reportedFailureMissing(view.ot)
 
   const submit = () => {
     if (view.finishBlockers.length > 0) {
@@ -107,7 +121,13 @@ function FinishForm({ view, saving, error, onSubmit, onBack }: { view: OtView; s
     if (!when || Number.isNaN(when.getTime())) { setProblem("Indica la fecha y la hora de salida."); return }
     if (isFuture(when)) { setProblem("La salida no puede ser en el futuro."); return }
     if (entryAt && when.getTime() < entryAt.getTime()) { setProblem(`La salida no puede ser antes del ingreso (${formatDateTime(entryAt)}).`); return }
-    onSubmit({ action: "finish", exitAt: when.toISOString(), note: note.trim() || null })
+    const errors = closureTextErrors({ diagnosis, workPerformed, required })
+    setTextErrors(errors)
+    if (errors.diagnosis || errors.workPerformed) { setProblem(null); return }
+    onSubmit({
+      action: "finish", exitAt: when.toISOString(), note: note.trim() || null,
+      diagnosis: diagnosis.trim() || null, workPerformed: workPerformed.trim() || null,
+    })
   }
   return (
     <>
@@ -116,10 +136,25 @@ function FinishForm({ view, saving, error, onSubmit, onBack }: { view: OtView; s
           <strong>Antes de registrar la salida</strong>
           <ul style={{ margin: "6px 0 0", paddingLeft: 20 }}>{view.finishBlockers.map((text) => <li key={text} style={{ display: "list-item", listStyle: "disc" }}>{text}</li>)}</ul>
         </Banner>
+      ) : textMissing ? (
+        <p className="hint" style={{ marginTop: 0 }}>Una correctiva no termina sin el diagnóstico y el trabajo realizado.</p>
       ) : <p className="hint" style={{ marginTop: 0 }}>Todo listo: ítems marcados y trabajo registrado.</p>}
+      {failureMissing ? <p className="hint" style={{ marginTop: 0 }}>La OT no tiene la falla reportada: jefatura la completa antes de cerrar.</p> : null}
       <div>
         <Label htmlFor="ot-salida">Fecha y hora de salida de taller</Label>
         <input id="ot-salida" type="datetime-local" className="inp" value={exitAt} min={entryAt ? toLocalInputValue(entryAt) : undefined} max={nowLocalMax()} onChange={(event) => { setExitAt(event.target.value); setProblem(null) }} />
+      </div>
+      <div>
+        <Label htmlFor="ot-diagnostico" hint={required ? "obligatorio" : "opcional"}>Diagnóstico</Label>
+        <textarea id="ot-diagnostico" className={textErrors.diagnosis ? "inp bad" : "inp"} rows={2} maxLength={4000} value={diagnosis} aria-invalid={Boolean(textErrors.diagnosis)} aria-describedby={textErrors.diagnosis ? "ot-diagnostico-error" : undefined}
+          onChange={(event) => { setDiagnosis(event.target.value); setTextErrors((current) => ({ ...current, diagnosis: undefined })) }} />
+        <FieldError message={textErrors.diagnosis} id="ot-diagnostico-error" />
+      </div>
+      <div>
+        <Label htmlFor="ot-trabajo" hint={required ? "obligatorio" : "opcional"}>Trabajo realizado</Label>
+        <textarea id="ot-trabajo" className={textErrors.workPerformed ? "inp bad" : "inp"} rows={3} maxLength={4000} value={workPerformed} aria-invalid={Boolean(textErrors.workPerformed)} aria-describedby={textErrors.workPerformed ? "ot-trabajo-error" : undefined}
+          onChange={(event) => { setWorkPerformed(event.target.value); setTextErrors((current) => ({ ...current, workPerformed: undefined })) }} />
+        <FieldError message={textErrors.workPerformed} id="ot-trabajo-error" />
       </div>
       <div>
         <Label htmlFor="ot-nota-salida" hint="opcional">Nota</Label>

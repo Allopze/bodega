@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useRef, type RefObject } from "react"
 import type { CatalogSparePart } from "@/lib/mantencion/contracts"
-import { NO_CHARGE, type ChargeChoices, chargeOfCostCenter, chargeOfVehicle } from "@/lib/mantencion/client/parts-request-model"
 import { fillFromSparePart, type SparePartIndex } from "@/lib/mantencion/client/spare-part-search"
 import { parseLocaleNumber } from "@/lib/mantencion/normalize"
 import { formatQuantity, QUANTITY_MAX, quantityIssue, quantityPreview } from "@/lib/mantencion/quantity"
@@ -12,22 +11,22 @@ import { SparePartField } from "./spare-part-field"
 import { FieldError, Label } from "./ui"
 
 /**
- * Las líneas del pedido de repuestos: lo comparten «Pedir repuestos» de una OT y el pedido sin OT del inicio. Cada
- * línea es todo texto hasta que el pedido se valida con el esquema del servidor (`partsNoteSchema`). Cada línea se puede
- * escribir libre o elegir del catálogo de repuestos (`productId` + `unit`: R15); lo escrito a mano siempre desvincula.
+ * Las líneas del pedido de repuestos de una OT («Pedir repuestos»). Cada línea es todo texto hasta que el pedido se valida
+ * con el esquema del servidor (`partsNoteSchema`). Cada línea se puede escribir libre o elegir del catálogo de repuestos
+ * (`productId` + `unit`: R15); lo escrito a mano siempre desvincula. Desde 2026-12-02 no hay cargo por línea: el pedido
+ * es de la OT, y el equipo sale de ella.
  */
 
 export interface LineState {
-  key: number; quantity: string; description: string; partNumber: string; partOpen: boolean; charge: string
+  key: number; quantity: string; description: string; partNumber: string; partOpen: boolean
   /** Repuesto del catálogo elegido (`null` = texto libre) y su unidad; sin repuesto la unidad es «unidad». */
   productId: string | null; unit: string
 }
 export interface LineErrors { description?: string; quantity?: string }
-export interface FormErrors { lines: Record<number, LineErrors>; general?: string; worksite?: string }
+export interface FormErrors { lines: Record<number, LineErrors>; general?: string }
 
 export const QUANTITY_MAX_DIGITS = 6
-/** Una línea nueva hereda el cargo de la anterior: casi siempre un pedido es para el mismo equipo. */
-export const blankLine = (key: number, charge: string = NO_CHARGE): LineState => ({ key, quantity: "1", description: "", partNumber: "", partOpen: false, charge, productId: null, unit: "unidad" })
+export const blankLine = (key: number): LineState => ({ key, quantity: "1", description: "", partNumber: "", partOpen: false, productId: null, unit: "unidad" })
 
 /** Elegir un repuesto del catálogo rellena nombre, unidad y N° de parte; el N° que ya se había escrito se respeta si el repuesto no trae uno. */
 export function lineFromPart(line: LineState, part: CatalogSparePart): Partial<LineState> {
@@ -99,35 +98,10 @@ function Quantity({ line, number, onChange }: { line: LineState; number: number;
   )
 }
 
-/** «Patente o centro de costo» (opcional): a qué equipo de la faena o centro de costo se imputa el repuesto. */
-function ChargeSelect({ id, value, choices, onChange }: { id: string; value: string; choices: ChargeChoices; onChange: (value: string) => void }) {
-  return (
-    <div>
-      <Label htmlFor={id} size="sm" hint="opcional">Patente o centro de costo</Label>
-      <select id={id} className="inp sm" value={value} onChange={(event) => onChange(event.target.value)} aria-describedby={`${id}-help`}>
-        <option value={NO_CHARGE}>Ninguno</option>
-        {choices.costCenters.length > 0 ? (
-          <optgroup label="Centro de costo">
-            {choices.costCenters.map((center) => <option key={center.id} value={chargeOfCostCenter(center.id)}>{center.name}</option>)}
-          </optgroup>
-        ) : null}
-        {choices.equipment.length > 0 ? (
-          <optgroup label="Equipo (código · patente)">
-            {choices.equipment.map((eq) => <option key={eq.id} value={chargeOfVehicle(eq.id)}>{eq.label}</option>)}
-          </optgroup>
-        ) : null}
-      </select>
-      <div id={`${id}-help`} className="fnote" style={{ textAlign: "left", margin: "4px 0 0" }}>La patente del equipo o el centro de costo al que se imputa el repuesto.</div>
-    </div>
-  )
-}
-
-export function LineCard({ line, number, errors, removable, firstRef, focusNow, charges, parts, onChange, onRemove }: {
+export function LineCard({ line, number, errors, removable, firstRef, focusNow, parts, onChange, onRemove }: {
   line: LineState; number: number; errors: LineErrors | undefined; removable: boolean; firstRef: RefObject<HTMLInputElement | null> | null
   /** Una línea recién agregada recibe el foco: el teclado sube y la hoja la trae a la vista. */
   focusNow: boolean
-  /** Con opciones de cargo (pedido sin OT), la línea ofrece «Patente o centro de costo»; sin ellas, no. */
-  charges: ChargeChoices | null
   /** El catálogo de repuestos para buscar; `null` si el teléfono no lo trae (sólo texto libre). */
   parts: SparePartIndex | null
   onChange: (change: Partial<LineState>) => void; onRemove: () => void
@@ -136,7 +110,6 @@ export function LineCard({ line, number, errors, removable, firstRef, focusNow, 
   const descId = useId()
   const partId = useId()
   const errId = useId()
-  const chargeId = useId()
   const own = useRef<HTMLInputElement | null>(null)
   useEffect(() => { if (focusNow) own.current?.focus() }, [focusNow])
   const linked = (line.productId && parts?.byId.get(line.productId)) || null
@@ -163,9 +136,6 @@ export function LineCard({ line, number, errors, removable, firstRef, focusNow, 
       ) : (
         <button type="button" className="lnk" onClick={() => { onChange({ partOpen: true }); requestAnimationFrame(() => document.getElementById(partId)?.focus()) }}>+ N° de parte (opcional)</button>
       )}
-      {charges && (charges.costCenters.length > 0 || charges.equipment.length > 0)
-        ? <ChargeSelect id={chargeId} value={line.charge} choices={charges} onChange={(charge) => onChange({ charge })} />
-        : null}
     </div>
   )
 }

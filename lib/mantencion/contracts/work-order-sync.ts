@@ -1,6 +1,7 @@
 import { z } from "zod"
 import type { OtStatus } from "../work-order-states"
 import { OT_LABOR_HOURS_MAX } from "../work-order-states"
+import { CLOSURE_TEXT_MIN } from "../../services/mantencion/work-orders/closure-rules"
 import { id, isoDate, isoDateTime, uuid } from "./primitives"
 import type { SyncWarning } from "./records"
 
@@ -22,6 +23,15 @@ const entryReading = z.number().finite().min(0).max(99_999_999).refine(maxDecima
 
 /** Horas hombre al terminar la OT desde el teléfono (OT-7): mismas reglas que el PC, `numeric(8,2)`. */
 const finishLaborHours = z.number().finite().min(0).max(OT_LABOR_HOURS_MAX).refine(maxDecimals(2), "Usa como máximo dos decimales en las horas hombre.")
+
+/**
+ * Diagnóstico y trabajo realizado al terminar (Trinorma 2026-12). Opcionales en el contrato: las apps anteriores no los
+ * mandan, y el cierre de una correctiva es quien los exige. Un diagnóstico que llega escrito tiene el mínimo del cierre
+ * (`CLOSURE_TEXT_MIN`); vacío equivale a no enviarlo. Los dos tienen el tope de la base (4.000 caracteres).
+ */
+const finishDiagnosis = z.string().trim().max(4000)
+  .refine((text) => text.length === 0 || text.length >= CLOSURE_TEXT_MIN, `El diagnóstico necesita al menos ${CLOSURE_TEXT_MIN} caracteres.`)
+const finishWorkPerformed = z.string().trim().max(4000)
 
 export const workOrderEntrySchema = z.object({
   workshopKind: z.enum(["interno", "externo"]),
@@ -62,6 +72,9 @@ export const workOrderOpSchema = z.discriminatedUnion("action", [
     note: z.string().trim().max(1000).nullable(),
     /** Opcional: las apps anteriores no lo envían y la jefatura puede completarlas en el PC. */
     laborHours: finishLaborHours.nullable().optional(),
+    /** Opcionales (Trinorma 2026-12): la app los pide para una correctiva de reglas v1; las apps anteriores no los mandan. */
+    diagnosis: finishDiagnosis.nullable().optional(),
+    workPerformed: finishWorkPerformed.nullable().optional(),
   }),
 ])
 export type WorkOrderOpPayload = z.infer<typeof workOrderOpSchema>

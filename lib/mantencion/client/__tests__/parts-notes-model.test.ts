@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest"
 import { partsNoteSchema, type CatalogPartsNote, type MantCatalog } from "../../contracts"
 import { rejectedNotes } from "../home-model"
 import { buildMyNotes, noteLineText, splitMyNotes } from "../parts-notes-model"
-import { canRequestParts, chargeChoices, chargeFields, chargeOfCostCenter, chargeOfVehicle, chargeStillValid, NO_CHARGE, partsNoteInput } from "../parts-request-model"
+import { chargeFields, chargeOfCostCenter, chargeOfVehicle, NO_CHARGE, partsNoteInput } from "../parts-request-model"
 import type { QueueItem } from "../types"
-import { UUID, catalog, equipment, freePartsNoteItem, ownNote, partsNoteItem } from "./fixtures"
+import { UUID, catalog, freePartsNoteItem, ownNote, partsNoteItem } from "./fixtures"
 
 const LINE = (overrides: Partial<CatalogPartsNote["lines"][number]> = {}): CatalogPartsNote["lines"][number] => ({
   id: "l-1", description: "Filtro de aceite", quantity: 5, unit: "unidad", partNumber: null, stage: "pedido", arrived: 0, used: 0, rejectionReason: null, ...overrides,
@@ -150,41 +150,6 @@ describe("«Mis notas»: lo que aún está en el teléfono", () => {
 })
 
 describe("«Pedir repuestos» sin OT: cargo, faena y payload", () => {
-  const CATALOG: MantCatalog = {
-    ...catalog("u-1", [equipment({ id: "veh-2", code: "CR-52", plate: "CR-52", typeName: "Retroexcavadora" }), equipment(), equipment({ id: "veh-9", code: "ZZ-1", plate: "ZZ-1", worksiteId: "ws-cho", worksiteName: "Cholguán" })]),
-    user: { id: "u-1", name: "Javier Roa", worksiteIds: ["ws-bio"], canRequestParts: true },
-    costCenters: [{ id: "cc-bio", name: "Taller", worksiteId: "ws-bio" }, { id: "cc-cho", name: "Taller Cholguán", worksiteId: "ws-cho" }],
-  }
-
-  it("se ofrece sólo si la plataforma lo dice y hay a qué faena pedir", () => {
-    expect(canRequestParts(CATALOG)).toBe(true)
-    expect(canRequestParts(catalog("u-1"))).toBe(false)
-    expect(canRequestParts({ ...CATALOG, user: { ...CATALOG.user, canRequestParts: false } })).toBe(false)
-    expect(canRequestParts({ ...CATALOG, worksites: [] })).toBe(false)
-    expect(canRequestParts(null)).toBe(false)
-  })
-
-  it("las opciones de cargo son los centros y equipos de ESA faena, por código", () => {
-    const choices = chargeChoices(CATALOG, "ws-bio")
-    expect(choices.costCenters).toEqual([{ id: "cc-bio", name: "Taller" }])
-    expect(choices.equipment.map((eq) => eq.label)).toEqual(["CR-52 · Retroexcavadora", "KA-140 · SGCP-84 · Camión"])
-    expect(chargeChoices(CATALOG, "ws-cho").equipment.map((eq) => eq.id)).toEqual(["veh-9"])
-    expect(chargeChoices(CATALOG, "")).toEqual({ costCenters: [], equipment: [] })
-    // Sin centros en el catálogo: sólo equipos (o nada).
-    expect(chargeChoices({ ...CATALOG, costCenters: undefined }, "ws-bio").costCenters).toEqual([])
-  })
-
-  it("al cambiar de faena se sueltan los cargos que ya no son opciones", () => {
-    const bio = chargeChoices(CATALOG, "ws-bio")
-    const cho = chargeChoices(CATALOG, "ws-cho")
-    expect(chargeStillValid(NO_CHARGE, cho)).toBe(true)
-    expect(chargeStillValid(chargeOfVehicle("veh-1"), bio)).toBe(true)
-    expect(chargeStillValid(chargeOfVehicle("veh-1"), cho)).toBe(false)
-    expect(chargeStillValid(chargeOfCostCenter("cc-bio"), bio)).toBe(true)
-    expect(chargeStillValid(chargeOfCostCenter("cc-bio"), cho)).toBe(false)
-    expect(chargeStillValid("x:1", bio)).toBe(false)
-  })
-
   it("el cargo viaja como equipo O centro de costo, nunca los dos, y sin cargo no viaja ninguno", () => {
     expect(chargeFields(chargeOfVehicle("veh-2"))).toEqual({ chargeVehicleId: "veh-2" })
     expect(chargeFields(chargeOfCostCenter("cc-bio"))).toEqual({ chargeCostCenterId: "cc-bio" })
