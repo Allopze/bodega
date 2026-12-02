@@ -308,6 +308,7 @@ Se cruzaron los pendientes de jefatura con el consolidado de mantención 28-11, 
   - KA-107, KA-110, KA-112, KA-122, KA-123, KA-124, KA-136;
   - KA-140, KA-141, KA-142, KA-143, KA-145;
   - KA-86, KA-80, KA-75, KA-13.
+  - Más los 7 «muy probables» de Cholguán (decisión del usuario): KA-111, KA-115, KA-79, KA-82, KA-81, KA-128, KA-139. Tienen equipo hidráulico con cajas, rodillos, gancho de caja y caja de válvulas.
 - **Gas:** H-12, H-14, H-15 y H-16. Hay trabajos de bujías, GLP y distribuidor, y el TCM FG30T3C trae cambio de bujías en su cronograma.
 - **Remolques:**
   - Los 11 tractos llevan batea semirremolque con volteo. KCH-133 a KCH-136 se ven en las inspecciones diarias de Biodiversa; los demás, en sus mantenciones.
@@ -315,11 +316,11 @@ Se cruzaron los pendientes de jefatura con el consolidado de mantención 28-11, 
   - KA-80, KA-128 y KA-134 llevan carro acoplado, en sus mantenciones.
 - **KCH-133:** con el ciclo de 160.000 su preventiva declarada calza en el hito 440.000. El proceso de hitos lo fija si corre después de la carga.
 - **Ensayo** sobre la copia del respaldo de prod del 02-12:
-  - 247 cambios, con 6 unidades;
+  - 247 cambios, con 6 unidades (253 al sumar los 7 muy probables);
   - una segunda corrida forzada no cambia nada;
   - el proceso de hitos fijó KCH-133 en 440.000.
 - **Pendientes para jefatura:** van en `PENDIENTES_JEFATURA_PAUTAS_2026-12-02.xlsx`, en la raíz del checkout y sin versionar, con la evidencia de cada caso:
-  - 24 camiones por confirmar ampliroll;
+  - 17 camiones por confirmar ampliroll (3 con equipo hidráulico de tipo no claro y 14 sin evidencia);
   - 51 camiones y tractos sin remolque marcado;
   - el combustible de H-4 y H-17;
   - las lecturas de KA-136, KCH-130 y KCH-132;
