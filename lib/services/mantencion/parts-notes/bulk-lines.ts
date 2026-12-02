@@ -5,7 +5,7 @@ import { fuelVehicles, mantPartsNoteItems, mantPartsNotes } from "@/db/schema"
 import { safeActionMessage } from "@/lib/action-error"
 import { formatQty } from "@/lib/utils"
 import { viewerFromSession, type MantViewer } from "../access"
-import { canManageNote, NP_PERMISSIONS } from "./access"
+import { canApproveNote, canManageNote, NP_PERMISSIONS } from "./access"
 import { NoteRefusal, requireReason } from "./context"
 import { rejectNoteItem, resolveNoteItemFromStock } from "./resolve"
 import { sendPartsNoteLinesToPurchase } from "./send-to-purchase"
@@ -14,7 +14,8 @@ import { sendPartsNoteLinesToPurchase } from "./send-to-purchase"
  * Decisiones por línea en lote desde la bandeja (ADR 0001, D33): «Enviar a compra», «Sacar de bodega» y «Rechazar» sobre
  * las líneas pendientes de varias notas a la vez. Se agrupa por nota y cada nota va por su cuenta (sus propias
  * transacciones): una que falla no tumba a las demás, y el resultado dice cuántas líneas salieron y por qué fallaron las
- * otras notas. Exige `mant:np:manage`; el alcance de faena lo vuelve a mirar cada servicio, nota por nota.
+ * otras notas. «Enviar a compra» es aprobar (`mant:np:approve`, 2026-12-02, D35) y «Sacar de bodega» y «Rechazar» son resolver
+ * (`mant:np:manage`); el alcance de faena lo vuelve a mirar cada servicio, nota por nota.
  *
  * Una nota que falla a medias (sacar de bodega línea a línea) deja lo que ya hizo: `ok` cuenta esas líneas y el fallo
  * dice cuál no pudo y por qué.
@@ -45,7 +46,7 @@ interface LineRow {
  * Las líneas elegidas con su nota. Una línea de una nota que no es del alcance de quien actúa (ni por su faena ni por la actual de su
  * equipo) se trata como una línea que no existe: no se delata ni su nota ni su código.
  */
-async function loadLines(viewer: MantViewer, lineIds: readonly string[]): Promise<LineRow[]> {
+async function loadLines(viewer: MantViewer, lineIds: readonly string[], decision: BulkLineDecision): Promise<LineRow[]> {
   const rows = await db
     .select({
       id: mantPartsNoteItems.id,
@@ -65,7 +66,7 @@ async function loadLines(viewer: MantViewer, lineIds: readonly string[]): Promis
     .where(inArray(mantPartsNoteItems.id, [...lineIds]))
     .orderBy(asc(mantPartsNotes.code), asc(mantPartsNoteItems.sortOrder))
   return rows
-    .filter((row) => canManageNote(viewer, { worksiteId: row.worksiteId, vehicleWorksiteId: row.vehicleWorksiteId ?? null }).ok)
+    .filter((row) => (decision === "comprar" ? canApproveNote : canManageNote)(viewer, { worksiteId: row.worksiteId, vehicleWorksiteId: row.vehicleWorksiteId ?? null }).ok)
     .map((row): LineRow => ({
       id: row.id, description: row.description, quantity: Number(row.quantity), productId: row.productId,
       noteId: row.noteId, noteCode: row.noteCode, workOrderId: row.workOrderId,
@@ -88,13 +89,17 @@ export async function decidePartsNoteLinesInBulk(
   input: { lineIds: string[]; decision: BulkLineDecision; reason?: string },
 ): Promise<BulkLinesResult> {
   const viewer: MantViewer = viewerFromSession(session)
-  if (!viewer.permissions.includes(NP_PERMISSIONS.manage)) throw new NoteRefusal("No tienes permiso para resolver notas de pedido.")
+  if (input.decision === "comprar") {
+    if (!viewer.permissions.includes(NP_PERMISSIONS.approve)) throw new NoteRefusal("No tienes permiso para aprobar notas de pedido: enviar una línea a compra es aprobar su compra.")
+  } else if (!viewer.permissions.includes(NP_PERMISSIONS.manage)) {
+    throw new NoteRefusal("No tienes permiso para resolver notas de pedido.")
+  }
   const lineIds = [...new Set(input.lineIds)]
   if (lineIds.length === 0) throw new NoteRefusal("Elige al menos una línea.")
   // El motivo se exige antes de tocar nada: ninguna nota se rechaza a medias por falta de él.
   const reason = input.decision === "rechazar" ? requireReason(input.reason ?? "", "del rechazo") : null
 
-  const rows = await loadLines(viewer, lineIds)
+  const rows = await loadLines(viewer, lineIds, input.decision)
   const result: BulkLinesResult = { ok: 0, failed: [], requests: [] }
   if (rows.length < lineIds.length) result.failed.push({ noteCode: "—", message: "Alguna de las líneas elegidas ya no existe." })
 

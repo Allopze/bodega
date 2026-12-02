@@ -38,13 +38,15 @@ function headlineOf(decision: BulkLineDecision, res: OperationResult, result: Bu
   return `${linesText(result.ok)} ${BULK_DONE[decision][result.ok === 1 ? 0 : 1]}.`
 }
 
-export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, canApprove = false, onClear }: {
+export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, canApprove = false, canManage = true, onClear }: {
   lineIds: string[]
   noteCount: number
   /** `false` cuando ninguna nota elegida tiene OT: sin OT no hay stock que sacar. */
   canTakeFromStock?: boolean
   /** Enviar a compra es aprobar (`mant:np:approve`, 2026-12-02): sin él el lote no lo ofrece. */
   canApprove?: boolean
+  /** Rechazar y sacar de bodega son resolver (`mant:np:manage`): quien sólo aprueba (rol «aprobador_np») sólo ve «Enviar a compra». */
+  canManage?: boolean
   onClear: () => void
 }) {
   const op = useOperation()
@@ -119,18 +121,20 @@ export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, canA
                     <X size={14} />
                     Quitar selección
                   </Button>
-                  <Button ref={rejectRef} type="button" variant="ghost-danger" size="sm" onClick={() => setRejecting({ lines: count, notes: noteCount })} disabled={op.pending}>Rechazar</Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => run("bodega")}
-                    loading={op.pending && running === "bodega"}
-                    disabled={op.pending || !canTakeFromStock}
-                    title={canTakeFromStock ? undefined : "Una nota sin OT no aparta stock: el repuesto ya está libre en la bodega de la faena."}
-                  >
-                    Reservar de bodega
-                  </Button>
+                  {canManage && <Button ref={rejectRef} type="button" variant="ghost-danger" size="sm" onClick={() => setRejecting({ lines: count, notes: noteCount })} disabled={op.pending}>Rechazar</Button>}
+                  {canManage && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => run("bodega")}
+                      loading={op.pending && running === "bodega"}
+                      disabled={op.pending || !canTakeFromStock}
+                      title={canTakeFromStock ? undefined : "Una nota sin OT no aparta stock: el repuesto ya está libre en la bodega de la faena."}
+                    >
+                      Reservar de bodega
+                    </Button>
+                  )}
                   {canApprove && <Button type="button" variant="primary" size="sm" onClick={() => run("comprar")} loading={op.pending && running === "comprar"} disabled={op.pending}>Enviar a compra</Button>}
                 </div>
               </div>

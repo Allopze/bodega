@@ -176,7 +176,7 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
         <>
           {onConciliation
             ? <ConciliationList rows={conciliation?.rows ?? []} />
-            : <PartsNotesTable rows={list.rows} selectable={canManage && query.tab === "por_revisar"} canApprove={canApprove} pending={query.tab === "por_revisar"} />}
+            : <PartsNotesTable rows={list.rows} selectable={(canManage || canApprove) && query.tab === "por_revisar"} canApprove={canApprove} canManage={canManage} pending={query.tab === "por_revisar"} />}
           <ServerPagination pagination={pagination} hrefForPage={(page) => buildPaginationHref(PATHNAME, raw, page, "pagina")} />
         </>
       )}

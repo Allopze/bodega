@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 /**
- * La acción de las decisiones por línea en lote (ADR 0001, D33) revalida `mant:np:manage`, valida la entrada (máx. 200
- * líneas, motivo del rechazo) y delega en el servicio; aquí se prueba el cableado, el resumen que ve quien actúa y el refresco.
+ * La acción de las decisiones por línea en lote (ADR 0001, D33) revalida el permiso —`mant:np:approve` para «Enviar a compra»,
+ * que es aprobar (D35), y `mant:np:manage` para sacar de bodega y rechazar—, valida la entrada (máx. 200 líneas, motivo del
+ * rechazo) y delega en el servicio; aquí se prueba el cableado, el resumen que ve quien actúa y el refresco.
  */
 
 const guard = vi.hoisted(() => vi.fn())
@@ -26,10 +27,14 @@ beforeEach(() => {
 })
 
 describe("permiso y entrada", () => {
-  it("exige mant:np:manage en el servidor: sin él no llama al servicio ni refresca nada", async () => {
+  it.each([
+    ["comprar", "mant:np:approve"],
+    ["bodega", "mant:np:manage"],
+    ["rechazar", "mant:np:manage"],
+  ] as const)("«%s» exige %s en el servidor: sin él no llama al servicio ni refresca nada", async (decision, permission) => {
     guard.mockResolvedValue({ session: null, error: { ok: false, message: "No tienes permisos para realizar esta acción" } })
-    expect(await decideLinesInBulkAction({ lineIds: ["l1"], decision: "comprar" })).toEqual({ ok: false, message: "No tienes permisos para realizar esta acción" })
-    expect(guard).toHaveBeenCalledWith(["mant:np:manage"], "/mantencion/notas-pedido")
+    expect(await decideLinesInBulkAction({ lineIds: ["l1"], decision, reason: "Pedido duplicado en otra nota" })).toEqual({ ok: false, message: "No tienes permisos para realizar esta acción" })
+    expect(guard).toHaveBeenCalledWith([permission], "/mantencion/notas-pedido")
     expect(decide).not.toHaveBeenCalled()
     expect(revalidatePath).not.toHaveBeenCalled()
   })

@@ -12,13 +12,15 @@ import { REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import type { Permission } from "@/modules/permissions"
 
 /**
- * Decisiones por línea en lote desde la bandeja de notas de pedido (ADR 0001, D33). Revalida `mant:np:manage` en el
- * servidor y valida la entrada con Zod (máx. 200 líneas, y el motivo del rechazo); el servicio agrupa por nota, vuelve a
+ * Decisiones por línea en lote desde la bandeja de notas de pedido (ADR 0001, D33). Revalida el permiso en el servidor
+ * (`mant:np:approve` para «Enviar a compra», que es aprobar; `mant:np:manage` para sacar de bodega y rechazar) y valida la entrada con Zod (máx. 200 líneas, y el motivo del rechazo); el servicio agrupa por nota, vuelve a
  * mirar permiso y faena nota por nota y no deja que una falla tumbe a las demás.
  */
 
 const PATH = "/mantencion/notas-pedido"
 const MANAGE: Permission[] = ["mant:np:manage"]
+/** Enviar a compra es aprobar la compra (2026-12-02, ADR 0001 D35): lo pide `mant:np:approve`, no `manage`. */
+const APPROVE: Permission[] = ["mant:np:approve"]
 const MAX_LINES = 200
 const REASON_MIN = REASON_MIN_LENGTH
 const SHOWN_FAILURES = 3
@@ -79,7 +81,7 @@ export async function decideLinesInBulkAction(input: {
   decision: BulkLineDecision
   reason?: string
 }): Promise<BulkLinesActionState> {
-  const guard = await guardAnyPermission(MANAGE, PATH)
+  const guard = await guardAnyPermission(input.decision === "comprar" ? APPROVE : MANAGE, PATH)
   if (guard.error) return guard.error
   const parsed = parseZ(bulkSchema, input)
   if (!parsed.ok) return { ...parsed, message: parsed.fieldErrors.lineIds?.[0] ?? parsed.fieldErrors.reason?.[0] ?? parsed.message }

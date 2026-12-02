@@ -17,11 +17,15 @@ const vehicleLabel = (code: string | null, plate: string | null) => (!code ? pla
  * urgencia crítica si la NP es urgente, y sólo las líneas que aún nadie resolvió (pendientes, o «en compra»
  * cuyas compras murieron todas). Sin OT, la solicitud se arma sin OT y en la faena de la NP; cada línea lleva
  * su equipo de cargo. `null` si no hay nada que pedir, la NP está cerrada, rechazada, anulada o en espera (sólo «Reabrir»
- * la devuelve), o quien pregunta no puede comprarla: exige `mant:np:manage` o `mant:np:purchase` Y la faena de la NP (o la
- * actual de su equipo) en su alcance. Ser quien la pidió (`mant:np:view_own`) no basta.
+ * la devuelve), o quien pregunta no puede comprarla: exige `mant:np:manage`, `mant:np:purchase` o `mant:np:approve` Y la faena
+ * de la NP (o la actual de su equipo) en su alcance. Ser quien la pidió (`mant:np:view_own`) no basta. `approve` cuenta porque
+ * enviar a compra ES aprobar la compra (ADR 0001, D35): quien sólo aprueba (rol «aprobador_np») tiene que poder ver qué líneas
+ * salen, o «Aceptar y enviar a compra» aceptaría la nota sin enviar nada.
  */
 export async function loadPartsNotePrefill(viewer: MantViewer, noteId: string): Promise<PartsNotePrefill | null> {
-  const canBuy = viewer.permissions.includes(NP_PERMISSIONS.manage) || viewer.permissions.includes(NP_PERMISSIONS.purchase)
+  const canBuy = viewer.permissions.includes(NP_PERMISSIONS.manage)
+    || viewer.permissions.includes(NP_PERMISSIONS.purchase)
+    || viewer.permissions.includes(NP_PERMISSIONS.approve)
   if (!canBuy) return null
   const [note] = await db
     .select({
