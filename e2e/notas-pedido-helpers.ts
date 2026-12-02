@@ -191,6 +191,14 @@ export async function estadoOt(folio: string): Promise<{ id: string; status: str
   })
 }
 
+/** El diagnóstico y el trabajo realizado que la OT guardó (los que pide el cierre de una correctiva). */
+export async function textosDeCierreDeLaOt(workOrderId: string): Promise<{ diagnosis: string | null; workPerformed: string | null }> {
+  return withSql(async (sql) => {
+    const [row] = await sql`select diagnosis, work_performed from mant_work_orders where id = ${workOrderId}`
+    return { diagnosis: (row?.diagnosis as string | null) ?? null, workPerformed: (row?.work_performed as string | null) ?? null }
+  })
+}
+
 /** Espera a que el servidor tenga la OT en ese estado (la cola del teléfono ya la envió). */
 export async function esperarEstado(folio: string, status: string) {
   await expect.poll(async () => (await estadoOt(folio))?.status, { timeout: 90_000, message: `la OT ${folio} debe quedar «${status}» en el servidor` }).toBe(status)
