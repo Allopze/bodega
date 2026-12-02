@@ -76,15 +76,16 @@ const PRIOR = (milestone: number | null, interval: number, reading: number): Pri
 const FLEET: Eq[] = [
   // Decisión de unidades (2026-12-02).
   { code: "KA-127", type: "Camión", unit: "km", sched: "camKm", brand: "Volvo", reading: { value: 246143, date: "2025-06-02" } },
-  { code: "KA-128", type: "Camión", unit: "h", sched: "camH", brand: "Scania" },
+  { code: "KA-128", type: "Camión", unit: "km", sched: "camKm", brand: "Scania" },
   { code: "KA-135", type: "Camión", unit: "km", sched: "camKm", brand: "Scania", reading: { value: 198661, date: "2025-05-20" } },
   { code: "KA-136", type: "Camión", unit: "km", sched: "camKm", brand: "Mercedes", reading: { value: 142211, date: "2025-05-20" } },
-  // KA-137 con preventiva declarada: cambiar su unidad la borraría, así que la decisión queda a mano (y su re-anclaje sí corre).
+  // KA-127, KA-135 y KA-137 siguen en km (decisión del usuario): KA-137 trae preventiva declarada y su re-anclaje corre.
   { code: "KA-137", type: "Camión", unit: "km", sched: "camKm", brand: "MAN", prior: PRIOR(200000, 80000, 200100) },
   { code: "KPL-133", type: "Camión", unit: "km", sched: "camKm", brand: "Volvo" },
-  { code: "KPL-134", type: "Camión", unit: "h", sched: "camH", brand: "Volvo" },
+  { code: "KPL-134", type: "Camión", unit: "km", sched: "camKm", brand: "Volvo" },
   { code: "KCH-130", type: "Camión", unit: "h", sched: "camH", brand: "Freightliner", ws: "cho" },
-  { code: "KCH-132", type: "Camión", unit: "h", sched: "camH", brand: "Freightliner", ws: "cho" },
+  // KCH-132 con preventiva declarada: cambiar su unidad la borraría, así que la decisión queda a mano y se informa.
+  { code: "KCH-132", type: "Camión", unit: "h", sched: "camH", brand: "Freightliner", ws: "cho", prior: PRIOR(600, 600, 610) },
   // KPL en km sin decisión: su pauta es la de camión pluma (horas), así que no se le asigna nada y el informe lo dice.
   { code: "KPL-140", type: "Camión", unit: "km", brand: "Volvo", ws: "bio" },
   // Camiones y tractos sin decisión de unidad: su pauta de la unidad que tienen.
@@ -383,35 +384,41 @@ describe("aplicación", () => {
     const informe = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })
     const changed = new Map(informe.unidades.map((item) => [item.codigo, item]))
 
-    for (const code of ["KA-127", "KA-135", "KA-136", "KPL-133"]) {
-      const profile = await profileOf(code)
-      expect(profile.unit).toBe("h")
-      expect(profile.initialReading).toBeNull()
-      expect(profile.initialReadingDate).toBeNull()
-      expect(changed.get(code)).toBeDefined()
-    }
-    expect(changed.get("KA-135")!.lecturaInicialPerdida).toEqual({ valor: 198661, fecha: "2025-05-20" })
-    expect(changed.get("KA-127")!.pauta).toBe(PAUTA_NAMES.camionesHoras)
-    expect(await scheduleNameOf("KA-127")).toBe(PAUTA_NAMES.camionesHoras)
+    // KA-136 pasa a horas sin lectura en horas: pierde la de km y queda sin lectura inicial.
+    expect(await profileOf("KA-136")).toMatchObject({ unit: "h", initialReading: null, initialReadingDate: null })
+    expect(changed.get("KA-136")!.lecturaInicialPerdida).toEqual({ valor: 142211, fecha: "2025-05-20" })
+    expect(changed.get("KA-136")!.pauta).toBe(PAUTA_NAMES.camionesHoras)
+
+    // KA-128, KPL-133 y KPL-134 pasan a horas con la lectura de las planillas.
+    expect(await profileOf("KA-128")).toMatchObject({ unit: "h", initialReading: 2986, initialReadingDate: "2026-11-23" })
+    expect(await profileOf("KPL-133")).toMatchObject({ unit: "h", initialReading: 6638, initialReadingDate: "2026-11-09" })
+    expect(await profileOf("KPL-134")).toMatchObject({ unit: "h", initialReading: 1552, initialReadingDate: "2026-11-09" })
+    expect(changed.get("KA-128")!.lecturaInicialNueva).toEqual({ valor: 2986, fecha: "2026-11-23", fuente: "formulario de mantención de Cholguán" })
+    expect(await scheduleNameOf("KA-128")).toBe(PAUTA_NAMES.camionesHoras)
     expect(await scheduleNameOf("KPL-133")).toBe(PAUTA_NAMES.pluma)
     expect(await scheduleNameOf("KPL-134")).toBe(PAUTA_NAMES.pluma)
 
-    // KA-128 ya se mide en horas: sin cambio de unidad, pero sale de la pauta vieja.
-    expect((await profileOf("KA-128")).unit).toBe("h")
-    expect(await scheduleNameOf("KA-128")).toBe(PAUTA_NAMES.camionesHoras)
+    // KA-127, KA-135 y KA-137 siguen en km: conservan su lectura y van a la pauta de km.
+    for (const code of ["KA-127", "KA-135", "KA-137"]) {
+      expect((await profileOf(code)).unit).toBe("km")
+      expect(await scheduleNameOf(code)).toBe(PAUTA_NAMES.camionesKm)
+      expect(changed.has(code)).toBe(false)
+      expect(UNIT_DECISIONS.map((item) => item.code)).not.toContain(code)
+    }
+    expect((await profileOf("KA-127")).initialReading).toBe(246143)
 
     expect((await profileOf("KCH-130")).unit).toBe("km")
     expect(await scheduleNameOf("KCH-130")).toBe(PAUTA_NAMES.camionesKm)
-    expect((await profileOf("KCH-132")).unit).toBe("km")
 
-    // KA-137 tiene preventiva declarada: cambiar la unidad la borraría, así que queda en km y se informa.
-    expect((await profileOf("KA-137")).unit).toBe("km")
-    expect(informe.unidadesOmitidas).toEqual([expect.objectContaining({ codigo: "KA-137", motivo: expect.stringContaining("preventiva declarada") })])
-    expect(UNIT_DECISIONS.map((item) => item.code)).toContain("KA-137")
+    // KCH-132 tiene preventiva declarada: cambiar la unidad la borraría, así que queda en horas y se informa.
+    expect((await profileOf("KCH-132")).unit).toBe("h")
+    expect(informe.unidadesOmitidas).toEqual([expect.objectContaining({ codigo: "KCH-132", motivo: expect.stringContaining("preventiva declarada") })])
 
     // La historia del equipo y la bitácora dejan el motivo del cambio de unidad.
-    const history = await testDb.select().from(schema.mantEquipmentHistory).where(eq(schema.mantEquipmentHistory.vehicleId, await vehicleOf("KA-127")))
+    const history = await testDb.select().from(schema.mantEquipmentHistory).where(eq(schema.mantEquipmentHistory.vehicleId, await vehicleOf("KA-136")))
     expect(history.map((row) => row.summary).join("\n")).toContain("Unidad según matrices de mantención aprobadas 2026-12")
+    const history128 = await testDb.select().from(schema.mantEquipmentHistory).where(eq(schema.mantEquipmentHistory.vehicleId, await vehicleOf("KA-128")))
+    expect(history128.map((row) => row.summary).join("\n")).toContain("lectura inicial del formulario de mantención de Cholguán")
   })
 
   it("cada equipo queda en la pauta de su tipo; los que no tienen matriz no cambian y los que no pueden moverse se informan", async () => {
@@ -455,6 +462,13 @@ describe("aplicación", () => {
     expect((await profileOf("EX-02")).features).toEqual(["orugas"])
     expect((await profileOf("BD-01")).features).toEqual(["orugas"])
     expect((await profileOf("CA-35")).features).toEqual([])
+    // Lo confirmado en los consolidados del repositorio (2026-12-02): ampliroll, remolques y gas.
+    expect((await profileOf("KA-140")).features).toEqual(["ampliroll", "remolque_carro", "acoplado", "contenedor"])
+    expect((await profileOf("KA-136")).features).toEqual(["ampliroll", "remolque_carro", "acoplado", "contenedor"])
+    expect((await profileOf("KA-128")).features).toEqual(["ampliroll", "remolque_carro", "acoplado"])
+    for (const code of ["KCH-130", "KCH-132", "KCH-133", "KCH-134", "KCH-135", "KCH-136"]) {
+      expect((await profileOf(code)).features).toEqual(["remolque_batea", "semirremolque", "volteo"])
+    }
 
     const missing = informe.porConfirmar.noExisten.map((item) => item.codigo)
     expect(missing).toEqual(expect.arrayContaining(["KA-108", "KA-72", "KR-22", "H-2", "H-10", "H-13"]))
@@ -462,6 +476,9 @@ describe("aplicación", () => {
     expect(informe.porConfirmar.ampliroll).toEqual(expect.arrayContaining(["KA-127", "KA-200", "KA-300"]))
     expect(informe.porConfirmar.ampliroll).not.toContain("KA-91")
     expect(informe.porConfirmar.remolques).toEqual(expect.arrayContaining(["KA-200", "KA-400"]))
+    expect(informe.porConfirmar.remolques).not.toContain("KCH-134")
+    expect(informe.porConfirmar.ampliroll).not.toContain("KA-140")
+    expect(missing).toEqual(expect.arrayContaining(["H-12", "H-14", "H-15", "H-16"]))
   })
 
   it("re-ancla las preventivas declaradas al ciclo nuevo: el hito se conserva, el servicio cambia, y deja historia y bitácora", async () => {

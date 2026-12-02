@@ -64,18 +64,49 @@ export const MATRICES_FEATURES_REASON = "Características según las planillas d
 const ENTITY_ID = "matrices-2026-12"
 const ENTITY_LABEL = "Matrices de mantención 2026-12"
 
-/** Decisión 1 del usuario (2026-12-02): mandan las unidades de la matriz. */
-export const UNIT_DECISIONS: ReadonlyArray<{ code: string; unit: MantUnit }> = [
-  { code: "KA-127", unit: "h" }, { code: "KA-128", unit: "h" }, { code: "KA-135", unit: "h" }, { code: "KA-136", unit: "h" },
-  { code: "KA-137", unit: "h" }, { code: "KPL-133", unit: "h" }, { code: "KPL-134", unit: "h" },
+/** Lectura inicial en la unidad nueva, tomada de una planilla del repositorio (con su fuente, para el informe y la historia). */
+export interface UnitDecisionReading { value: number; date: string; source: string }
+
+/**
+ * Decisión 1 del usuario (2026-12-02): mandan las unidades de la matriz, salvo KA-127, KA-135 y KA-137, que siguen en km
+ * (decisión del usuario del mismo día: todas sus lecturas —Copec, GPS y formularios— son km y la matriz había «asumido»
+ * horas). Las lecturas iniciales en horas salen de las planillas: el formulario de mantención de Cholguán (KA-128) y el
+ * reporte diario en papel de Santa Fe (KPL-133 y KPL-134, serie 6.602 → 6.638 y 1.532 → 1.552 del 2 al 9-11).
+ */
+export const UNIT_DECISIONS: ReadonlyArray<{ code: string; unit: MantUnit; initialReading?: UnitDecisionReading }> = [
+  { code: "KA-128", unit: "h", initialReading: { value: 2986, date: "2026-11-23", source: "formulario de mantención de Cholguán" } },
+  { code: "KA-136", unit: "h" },
+  { code: "KPL-133", unit: "h", initialReading: { value: 6638, date: "2026-11-09", source: "reporte diario en papel de Santa Fe" } },
+  { code: "KPL-134", unit: "h", initialReading: { value: 1552, date: "2026-11-09", source: "reporte diario en papel de Santa Fe" } },
   { code: "KCH-130", unit: "km" }, { code: "KCH-132", unit: "km" },
 ]
 
-/** Características iniciales, solo con lo que dicen las planillas (PLAN §4, paso 4). Lista por código, sin ambigüedad de tipo. */
-const AMPLIROLL_CODES = ["KA-91", "KA-108", "KA-125", "KA-138", "KA-63", "KA-120", "KA-119", "KA-121"]
+/**
+ * Características iniciales, solo con lo que dicen las planillas (PLAN §4, paso 4). Lista por código, sin ambigüedad de tipo.
+ * Ampliada el 2026-12-02 con lo confirmado en los consolidados de mantención e inspección del repositorio:
+ * - ampliroll: trabajos hechos al equipo («se solda equipo ampliroll», «rodillos de ampliroll», «cilindro ampliroll») o
+ *   hallazgos en la sección «Sistema ampliroll» de la inspección diaria;
+ * - gas: TCM FG30T3C con cambio de bujías en su cronograma, «soporte GLP», «sistema de gas en el carburador», distribuidor;
+ * - remolques: las inspecciones diarias de Biodiversa registran el tracto con su batea y el camión con su carro, y las
+ *   mantenciones de los tractos nombran su batea. Todas las bateas de la planilla son semirremolques con volteo; los carros
+ *   de Biodiversa son acoplados base contenedor; el tipo de los demás carros no se sabe (sólo acoplado).
+ */
+const AMPLIROLL_CODES = [
+  "KA-91", "KA-108", "KA-125", "KA-138", "KA-63", "KA-120", "KA-119", "KA-121",
+  "KA-107", "KA-110", "KA-112", "KA-122", "KA-123", "KA-124", "KA-136", "KA-140",
+  "KA-141", "KA-142", "KA-143", "KA-145", "KA-86", "KA-80", "KA-75", "KA-13",
+  // Muy probables (decisión del usuario, 2026-12-02): Cholguán, equipo hidráulico con cajas, rodillos y gancho de caja.
+  "KA-111", "KA-115", "KA-79", "KA-82", "KA-81", "KA-128", "KA-139",
+]
 const ALJIBE_CODES = ["KA-90", "KA-72"]
 const RECOLECTOR_CODES = ["KA-59", "KR-22"]
-const GAS_CODES = ["H-1", "H-2", "H-10", "H-13"]
+const GAS_CODES = ["H-1", "H-2", "H-10", "H-13", "H-12", "H-14", "H-15", "H-16"]
+/** Tractos que arrastran batea (semirremolque con volteo). */
+const BATEA_CODES = ["KCH-92", "KCH-119", "KCH-126", "KCH-129", "KCH-130", "KCH-131", "KCH-132", "KCH-133", "KCH-134", "KCH-135", "KCH-136"]
+/** Camiones que arrastran un carro acoplado base contenedor (KRR-010 a KRR-013, Biodiversa). */
+const CARRO_CONTENEDOR_CODES = ["KA-136", "KA-140", "KA-141", "KA-142", "KA-143"]
+/** Camiones que arrastran un carro acoplado de tipo no informado. */
+const CARRO_CODES = ["KA-80", "KA-128", "KA-134"]
 /** GR-09 (M322D) rueda, además de los tipos cargador, minicargador, retroexcavadora y tractor. */
 const RUEDAS_CODES = ["GR-09"]
 const LISTED_CODES: ReadonlyArray<{ code: string; label: string }> = [
@@ -84,6 +115,9 @@ const LISTED_CODES: ReadonlyArray<{ code: string; label: string }> = [
   ...ALJIBE_CODES.map((code) => ({ code, label: "aljibe" })),
   ...RECOLECTOR_CODES.map((code) => ({ code, label: "recolector" })),
   ...GAS_CODES.map((code) => ({ code, label: "gas" })),
+  ...BATEA_CODES.map((code) => ({ code, label: "remolque batea" })),
+  ...CARRO_CONTENEDOR_CODES.map((code) => ({ code, label: "remolque carro base contenedor" })),
+  ...CARRO_CODES.map((code) => ({ code, label: "remolque carro" })),
   ...RUEDAS_CODES.map((code) => ({ code, label: "ruedas" })),
 ]
 
@@ -159,6 +193,8 @@ interface PlanUnit {
   targetKey: string
   prior: string | null
   lost: { valor: number; fecha: string | null } | null
+  /** Lectura inicial en la unidad nueva, de la decisión. */
+  initial: UnitDecisionReading | null
 }
 
 interface PlanAssign {
@@ -222,6 +258,9 @@ function featuresFor(u: Universe): MantEquipmentFeature[] {
   if (listed(ALJIBE_CODES)) set.add("aljibe")
   if (listed(RECOLECTOR_CODES)) set.add("recolector")
   if (listed(GAS_CODES)) set.add("gas")
+  if (listed(BATEA_CODES)) for (const feature of ["remolque_batea", "semirremolque", "volteo"] as const) set.add(feature)
+  if (listed(CARRO_CONTENEDOR_CODES)) for (const feature of ["remolque_carro", "acoplado", "contenedor"] as const) set.add(feature)
+  if (listed(CARRO_CODES)) for (const feature of ["remolque_carro", "acoplado"] as const) set.add(feature)
   const gr09 = listed(RUEDAS_CODES)
   if (["cargador", "minicargador", "retroexcavadora", "tractor"].includes(u.typeSlug) || gr09) set.add("ruedas")
   if ((u.typeSlug === "excavadora" && !gr09) || u.typeSlug === "bulldozer") set.add("orugas")
@@ -499,15 +538,18 @@ async function buildPlan(client: Reader, actorEmail: string): Promise<Plan> {
     if (prior !== null && !movable(prior)) { omit(`tiene la pauta «${nameOf(prior)}», que no es de las anteriores: no se cambia la unidad`); continue }
     if (u.priorDate !== null) { omit("tiene una preventiva declarada anterior a la plataforma: cambiar la unidad la borraría; se cambia a mano"); continue }
     const lost = u.initialReading !== null ? { valor: u.initialReading, fecha: u.initialReadingDate } : null
-    unidades.push({ eq: u, unit: decision.unit, targetKey, prior, lost })
+    const initial = decision.initialReading ?? null
+    unidades.push({ eq: u, unit: decision.unit, targetKey, prior, lost, initial })
     unitAfter.set(u.vehicleId, decision.unit)
     state.set(u.vehicleId, targetKey)
     rows.act(u, `Unidad de medida: ${unitText(u.unit)} → ${unitName(decision.unit)}`)
     rows.act(u, `Pauta: ${prior ? `«${nameOf(prior)}»` : "sin pauta"} → «${target.spec.name}»`)
     if (lost) rows.act(u, `Pierde la lectura inicial ${formatNumber(lost.valor)} ${u.unit ?? ""} (${lost.fecha ? formatDate(lost.fecha) : "sin fecha"})`)
+    if (initial) rows.act(u, `Lectura inicial ${formatNumber(initial.value)} ${decision.unit} (${formatDate(initial.date)}, ${initial.source})`)
     unidadesInforme.push({
       codigo: u.code, de: unitText(u.unit), a: unitName(decision.unit), pauta: target.spec.name,
       lecturaInicialPerdida: lost ? { valor: lost.valor, fecha: lost.fecha } : null,
+      lecturaInicialNueva: initial ? { valor: initial.value, fecha: initial.date, fuente: initial.source } : null,
     })
   }
 
@@ -764,7 +806,9 @@ async function executePlan(tx: Tx, plan: Plan, actor: { id: string; email: strin
     const scheduleId = idByKey.get(change.targetKey)
     if (!scheduleId) abortar("unidades", change.eq.code, "la pauta destino no existe")
     const result = await setEquipmentUnit(tx, mantActor, {
-      vehicleId: change.eq.vehicleId, unit: change.unit, scheduleId, reason: MATRICES_UNIT_REASON,
+      vehicleId: change.eq.vehicleId, unit: change.unit, scheduleId,
+      initialReading: change.initial?.value ?? null, initialReadingDate: change.initial?.date ?? null,
+      reason: change.initial ? `${MATRICES_UNIT_REASON}; lectura inicial del ${change.initial.source}` : MATRICES_UNIT_REASON,
     })
     if (!result.ok) abortar("unidades", change.eq.code, result.message)
     if (!result.data.changed) abortar("unidades", change.eq.code, "el plan decía que cambiaba la unidad y la base ya la tenía")

@@ -294,3 +294,34 @@ Ensayo y ejecución:
 - **Lecturas iniciales en horas:** cargar las de KA-127, KA-128, KA-135, KA-136, KA-137, KPL-133 y KPL-134.
 - **Hito de KCH-133:** confirmarlo en Registros.
 - **Faenas:** 40 equipos tienen otra faena en la «Base Nov-2026». Se corrigen solo con «Trasladar equipos».
+
+## Ajuste del 2026-12-02 (tarde): lo que confirman las planillas del repositorio
+
+Se cruzaron los pendientes de jefatura con el consolidado de mantención 28-11, el consolidado de combustible, mantención e inspección del 20-11, el inventario 17-11, trazabilidad, las lecturas propuestas 30-11 y el reporte diario en papel de Santa Fe. Decisión del usuario: dejar en km los que nunca tuvieron horómetro y sumar a la carga lo confirmado.
+
+- **Unidades:** KA-127, KA-135 y KA-137 siguen en km. Todas sus lecturas (Copec, GPS y formularios) son km, y la matriz había «asumido» horas.
+- **Lecturas iniciales en horas:**
+  - KA-128: 2.986 h al 23-11, del formulario de Cholguán.
+  - KPL-133: 6.638 h al 09-11, del reporte diario.
+  - KPL-134: 1.552 h al 09-11, del reporte diario.
+- **Ampliroll:** se suman 16 camiones con trabajos hechos al equipo ampliroll o con hallazgos en «Sistema ampliroll» de la inspección diaria:
+  - KA-107, KA-110, KA-112, KA-122, KA-123, KA-124, KA-136;
+  - KA-140, KA-141, KA-142, KA-143, KA-145;
+  - KA-86, KA-80, KA-75, KA-13.
+  - Más los 7 «muy probables» de Cholguán (decisión del usuario): KA-111, KA-115, KA-79, KA-82, KA-81, KA-128, KA-139. Tienen equipo hidráulico con cajas, rodillos, gancho de caja y caja de válvulas.
+- **Gas:** H-12, H-14, H-15 y H-16. Hay trabajos de bujías, GLP y distribuidor, y el TCM FG30T3C trae cambio de bujías en su cronograma.
+- **Remolques:**
+  - Los 11 tractos llevan batea semirremolque con volteo. KCH-133 a KCH-136 se ven en las inspecciones diarias de Biodiversa; los demás, en sus mantenciones.
+  - KA-136 y KA-140 a KA-143 llevan carro acoplado base contenedor (inspecciones de Biodiversa).
+  - KA-80, KA-128 y KA-134 llevan carro acoplado, en sus mantenciones.
+- **KCH-133:** con el ciclo de 160.000 su preventiva declarada calza en el hito 440.000. El proceso de hitos lo fija si corre después de la carga.
+- **Ensayo** sobre la copia del respaldo de prod del 02-12:
+  - 247 cambios, con 6 unidades (253 al sumar los 7 muy probables);
+  - una segunda corrida forzada no cambia nada;
+  - el proceso de hitos fijó KCH-133 en 440.000.
+- **Pendientes para jefatura:** van en `PENDIENTES_JEFATURA_PAUTAS_2026-12-02.xlsx`, en la raíz del checkout y sin versionar, con la evidencia de cada caso:
+  - 17 camiones por confirmar ampliroll (3 con equipo hidráulico de tipo no claro y 14 sin evidencia);
+  - 51 camiones y tractos sin remolque marcado;
+  - el combustible de H-4 y H-17;
+  - las lecturas de KA-136, KCH-130 y KCH-132;
+  - el alta de H-10.
