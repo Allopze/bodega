@@ -65,7 +65,7 @@ function toFilterRow(vehicle: AttentionVehicle, nextExpiryDate: string | null) {
 }
 
 /**
- * Equipos que hoy no producen: en mantención o fuera de servicio. Es el mismo
+ * Equipos que hoy no producen: en mantención o en reparación (`outOfService` cuenta las reparaciones). Es el mismo
  * conjunto que abre `/flota?estado=detenidos`, que no distingue activos de
  * inactivos.
  */

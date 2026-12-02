@@ -176,7 +176,6 @@ export default async function InspeccionPage({ params }: { params: Promise<{ run
         currentUserId={auth.user.id}
         assignees={assignees}
         reviewers={reviewers}
-        canStopVehicle={auth.user.permissions.includes("combustibles:manage_vehicles")}
         canIngest={auth.user.permissions.includes("prevention:inspections:ingest")}
         documents={detail.documents.map((item) => ({
           id: item.id,

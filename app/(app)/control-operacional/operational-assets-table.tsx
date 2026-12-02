@@ -444,8 +444,8 @@ export function OperationalAssetsTable({
       viewKey="control-operacional-activos"
       // M-06: el `searchKeys` apunta a la etiqueta humana del estado
       // (`operationalStatusLabel`) para que la búsqueda del TopBar encuentre
-      // "En mantención" o "Fuera de servicio" — antes era el enum crudo
-      // (`mantencion`, `fuera_servicio`) y el operador no podía buscar en
+      // "En mantención" o "En reparación" — antes era el enum crudo
+      // (`mantencion`, `reparacion`) y el operador no podía buscar en
       // español. El matcher del DataTable sigue siendo `toLowerCase` literal.
       searchKeys={SEARCH_KEYS as unknown as (keyof OperationalAsset)[]}
       pageSize={25}

@@ -56,7 +56,7 @@ describe("PautasSection", () => {
     // 3 vs 2: +50 %.
     expect(preventivos.textContent).toContain("+50 % vs. período anterior")
     // R5 (crítica 2026-12-01): «Días fuera de servicio» no enlaza: Equipos «en taller» es lo de hoy, otra magnitud.
-    expect(within(region).queryByRole("link", { name: /Días fuera de servicio/ })).toBeNull()
+    expect(within(region).queryByRole("link", { name: /Días detenidos/ })).toBeNull()
     expect(region.textContent).toContain("+50 % vs. período anterior")
     for (const id of ["chart-records", "chart-days"]) expect(screen.getByTestId(id)).toBeTruthy()
     // Las pautas de hoy y el ranking son gráficos de barras, no franjas ni listas.
@@ -71,11 +71,11 @@ describe("PautasSection", () => {
   })
 
   // R3 (tercera tanda): dos medidas de días con nombres parecidos. Cada rótulo dice qué cuenta y de dónde sale.
-  it("«Días fuera de servicio, por equipo» dice que cuenta días-equipo según el estado de cada equipo", () => {
+  it("«Días detenidos, por equipo» dice que cuenta días-equipo según el estado de cada equipo", () => {
     render(<PautasSection {...common} {...base} showRanking />)
     const region = screen.getByRole("region", { name: "Pautas y disponibilidad" })
-    expect(within(region).getByText("Días fuera de servicio, por equipo")).toBeTruthy()
-    expect(region.textContent).toContain("Días-equipo en mantención o fuera de servicio, según el estado de cada equipo")
+    expect(within(region).getByText("Días detenidos, por equipo")).toBeTruthy()
+    expect(region.textContent).toContain("Días-equipo en mantención o reparación, según el estado de cada equipo")
   })
 
   it("PAN-6: con faena, «Equipos con la pauta al día» lleva a los al día de esa faena", () => {

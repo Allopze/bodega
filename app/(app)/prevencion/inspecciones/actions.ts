@@ -30,7 +30,6 @@ import {
   saveInspectionParticipants,
   setInspectionTemplateParity,
   setInspectionTemplatePdtpActivities,
-  stopVehicleForFinding,
   transitionInspectionRun,
   updateInspectionProgram,
   type InspectionAccess,
@@ -352,21 +351,6 @@ export async function createFindingCapaAction(input: unknown): Promise<ActionSta
     revalidatePath("/mantencion/ot")
     revalidatePath("/mantencion/panel")
   }
-  return state
-}
-
-/**
- * Confirma la propuesta de sacar el equipo de servicio.
- *
- * Guardada por `combustibles:manage_vehicles` y no por un permiso de
- * inspecciones: quien digita el reporte detecta la falla, pero detener un
- * equipo para la faena y esa decisión es de quien administra la flota.
- */
-export async function stopVehicleForFindingAction(input: unknown): Promise<ActionState> {
-  const guard = await guardPermission("combustibles:manage_vehicles")
-  if (guard.error) return guard.error
-  const state = await run(accessFromSession(guard.session), (access) => stopVehicleForFinding(input, access))
-  if (state.ok) revalidateOperationalViews(["/flota", "/combustibles"])
   return state
 }
 

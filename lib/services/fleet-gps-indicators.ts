@@ -180,7 +180,7 @@ const chileDay = (column: SQL | AnyColumn) =>
 /**
  * Equipos que cuentan como flota: los que no están dados de baja (igual que
  * `gpsCross.totalVehicles` del Panel). «Inactivo» no es un valor de `operational_status`
- * (operativo, mantencion, fuera_servicio): el Panel lo deriva de `is_active = false`, así que
+ * (operativo, mantencion, reparacion, baja): el Panel lo deriva de `is_active = false`, así que
  * el filtro va sobre `is_active`.
  *
  * El alcance y la faena elegida NO se miden por la faena actual del equipo sino por la del día

@@ -425,7 +425,7 @@ export async function exportFleetXlsxAction(filters: FleetOverviewFilters = {}) 
       worksite: row.worksiteName,
       // Etiqueta humana, como la tabla: el enum crudo (`mantencion`) no se
       // lee igual que «En mantención» y contradice el filtro aplicado.
-      status: row.isActive ? formatFuelVehicleStatus(row.operationalStatus) : "Inactivo",
+      status: row.isActive || row.operationalStatus === "baja" ? formatFuelVehicleStatus(row.operationalStatus) : "Inactivo",
       responsible: row.responsibleName ?? "",
       owner: row.ownerName ?? "",
       locationPending: row.locationPendingConfirmation ? "Sí" : "",

@@ -103,7 +103,7 @@ beforeEach(() => {
   mocks.rowsByQuery.set("fuel_vehicles", [
     vehicleRow("operativo"),
     vehicleRow("en-mantencion", { operationalStatus: "mantencion", soapExpiresAt: "2026-10-21" }),
-    vehicleRow("fuera", { operationalStatus: "fuera_servicio", technicalReviewExpiresAt: "2026-11-21" }),
+    vehicleRow("fuera", { operationalStatus: "reparacion", technicalReviewExpiresAt: "2026-11-21" }),
     // Dado de baja pero con el estado que dejó: la lista de flota lo cuenta, así que el tile también.
     vehicleRow("de-baja", { operationalStatus: "mantencion", isActive: false }),
     vehicleRow("solo-documento"),

@@ -63,7 +63,6 @@ interface Props {
   canManage: boolean
   canRequestRecharge: boolean
   /** `combustibles:manage_vehicles`: confirma sacar el equipo de servicio. */
-  canStopVehicle: boolean
   /** Planillas físicas adjuntas al run. */
   documents: RunDocumentInfo[]
   /** `prevention:inspections:ingest`: sube la foto de la planilla. */
@@ -79,7 +78,7 @@ export function InspectionRunDetail({
   run, templateKind, recordsDeviations, recordsPreventiveActions, deviationCatalog,
   pdtpActivityNumbers, pdtpReviewActivityNumbers,
   worksiteName, assigneeName, executorName, reviewerName, cancellation = null,
-  sections, answers, findings, isUnplannedInspection, participants, currentUserId, assignees, reviewers, canExecute, canReview, canManage, canStopVehicle, canRequestRecharge,
+  sections, answers, findings, isUnplannedInspection, participants, currentUserId, assignees, reviewers, canExecute, canReview, canManage, canRequestRecharge,
   documents, canIngest, closingAct,
   scoringPolicy,
   physicalSourceRequired,
@@ -180,7 +179,7 @@ export function InspectionRunDetail({
     recordsDeviations, recordsPreventiveActions, deviationCatalog, isUnplannedInspection,
     participants, currentUserId, assignees, reviewers,
     pdtpActivityNumbers, pdtpReviewActivityNumbers, physicalSourceRequired,
-    canExecute, canReview, canManage, canRequestRecharge, canStopVehicle, canIngest,
+    canExecute, canReview, canManage, canRequestRecharge, canIngest,
     editable, canCurrentUserReview, reviewBlocked, selfReviewBlocked, showMobileActionBar, showFindings,
     inspectionDraft, drafts, closing, coords, channel, geo,
     completion, summary, answeredCount, requiredItems, requiredKeys, answeredRequired,

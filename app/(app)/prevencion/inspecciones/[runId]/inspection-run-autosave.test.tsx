@@ -42,7 +42,6 @@ vi.mock("../actions", () => ({
   reopenInspectionRunAction: otraAccion(),
   reviewInspectionRunAction: otraAccion(),
   saveInspectionParticipantsAction: otraAccion(),
-  stopVehicleForFindingAction: otraAccion(),
 }))
 
 const routerRefresh = vi.fn()
@@ -110,7 +109,6 @@ function propsDelDetalle(overrides: Partial<DetailProps> = {}): DetailProps {
     canReview: false,
     canManage: false,
     canRequestRecharge: false,
-    canStopVehicle: false,
     documents: [],
     canIngest: false,
     closingAct: null,

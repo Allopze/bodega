@@ -5,7 +5,7 @@ import Link from "next/link"
 import { DataTable } from "@/components/ui/data-table"
 import { ExpiryStatus } from "@/components/ui/expiry-status"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { StateBadge } from "@/components/states/state-badge"
+import { StateBadge, fleetStateKey } from "@/components/states/state-badge"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { meterSourceLabel } from "@/lib/combustibles/meter-source"
 import { expiryState } from "@/lib/expiry"
@@ -42,9 +42,9 @@ function formatUnitCost(value: number | null, label: string | null): string {
   return `$${value.toLocaleString("es-CL", { maximumFractionDigits: 1 })}/${unit}`
 }
 
-/** El estado que `StateBadge entity="fleet"` entiende: un vehículo dado de baja es «inactivo» sea cual sea su último estado operativo. */
+/** El estado que `StateBadge entity="fleet"` entiende: un equipo dado de baja se ve «Dado de baja»; cualquier otro inactivo, «Inactivo» (2026-12-02). */
 function fleetState(vehicle: VehicleRow): string {
-  return vehicle.isActive ? vehicle.operationalStatus : "inactivo"
+  return fleetStateKey(vehicle)
 }
 
 /**

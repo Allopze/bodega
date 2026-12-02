@@ -72,6 +72,9 @@ export const fuelVehicles = pgTable("fuel_vehicles", {
   check("fuel_vehicles_meter_type_valid", sql`${table.meterType} IN ('odometer', 'hour_meter', 'none')`),
   check("fuel_vehicles_performance_unit_valid", sql`${table.performanceUnit} IN ('km_per_liter', 'liters_per_hour', 'not_applicable')`),
   check("fuel_vehicles_tank_capacity_positive", sql`${table.tankCapacityLiters} IS NULL OR ${table.tankCapacityLiters} > 0`),
+  // Estados del vehículo (2026-12-02): «reparacion» y «baja» se suman a los de mantención; «fuera_servicio»
+  // se retira (la migración lo convierte). El estado lo deriva la OT abierta, salvo la baja y su reactivación.
+  check("fuel_vehicles_operational_status_valid", sql`${table.operationalStatus} IN ('operativo', 'mantencion', 'reparacion', 'baja')`),
 ])
 
 export const fleetVehicleDocuments = pgTable("fleet_vehicle_documents", {
@@ -136,7 +139,7 @@ export const fuelVehicleOperationalIntervals = pgTable("fuel_vehicle_operational
   changedBy: text("changed_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
-  check("fuel_vehicle_operational_intervals_status_valid", sql`${table.status} IN ('operativo', 'mantencion', 'fuera_servicio')`),
+  check("fuel_vehicle_operational_intervals_status_valid", sql`${table.status} IN ('operativo', 'mantencion', 'reparacion', 'baja')`),
   check("fuel_vehicle_operational_intervals_dates_valid", sql`${table.endedAt} IS NULL OR ${table.endedAt} > ${table.startedAt}`),
   uniqueIndex("fuel_vehicle_operational_intervals_open_unique").on(table.vehicleId).where(sql`${table.endedAt} IS NULL`),
   index("fuel_vehicle_operational_intervals_vehicle_started_idx").on(table.vehicleId, table.startedAt),

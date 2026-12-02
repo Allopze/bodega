@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockRequirePermission = vi.fn()
+const mockCan = vi.fn((..._args: unknown[]) => false)
+const mockDecommission = vi.fn(async (..._args: unknown[]) => ({ ok: true, message: "Equipo dado de baja desde hoy." }))
+const mockReactivate = vi.fn(async (..._args: unknown[]) => ({ ok: true, message: "Equipo volvió a estar operativo." }))
 const mockCanAccessWorksite = vi.fn()
 const mockInsertValues = vi.fn(async (..._args: unknown[]) => undefined)
 // `.returning(...)` sólo lo usan los tres toggles (control optimista, CO-025);
@@ -20,7 +23,12 @@ vi.mock("next/cache", () => ({
 
 vi.mock("@/lib/auth/can", () => ({
   requirePermission: (...args: unknown[]) => mockRequirePermission(...args),
-  can: () => false,
+  can: (...args: unknown[]) => mockCan(...args),
+}))
+
+vi.mock("@/lib/services/fleet-decommission", () => ({
+  decommissionVehicle: (...args: unknown[]) => mockDecommission(...args),
+  reactivateVehicle: (...args: unknown[]) => mockReactivate(...args),
 }))
 
 // Los vehículos de esta prueba no están en Mantención: el padrón sigue con sus propias reglas.
@@ -159,29 +167,27 @@ describe("fuel vehicle actions worksite scope", () => {
 })
 
 describe("createFuelVehicleAction default status", () => {
-  it("applies the configured default status when none is submitted", async () => {
+  it("un equipo nuevo nace operativo: el estado lo deriva la OT (2026-12-02)", async () => {
     const result = await createFuelVehicleAction({ ok: false }, vehicleForm())
 
     expect(result.ok).toBe(true)
-    expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ operationalStatus: "mantencion" }))
+    expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ operationalStatus: "operativo" }))
     expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "create", entityType: "fuel_vehicle" }), expect.anything())
   })
 
-  it("respects an explicit status submitted by the form", async () => {
-    const result = await createFuelVehicleAction({ ok: false }, vehicleForm({ operationalStatus: "fuera_servicio" }))
+  it("ignora un estado enviado por el formulario: el alta siempre nace operativa", async () => {
+    const result = await createFuelVehicleAction({ ok: false }, vehicleForm({ operationalStatus: "mantencion" }))
 
     expect(result.ok).toBe(true)
-    expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ operationalStatus: "fuera_servicio" }))
+    expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ operationalStatus: "operativo" }))
   })
 })
 
 describe("updateFuelVehicleAction governance fields", () => {
-  it("persists responsable, estado operacional and vigencias", async () => {
+  it("persists responsable y vigencias; el estado no se cambia desde el formulario", async () => {
     const result = await updateFuelVehicleAction({ ok: false }, vehicleForm({
       id: "veh-1",
       responsibleUserId: "user-9",
-      operationalStatus: "mantencion",
-      operationalStatusReason: "Ingreso programado al taller",
       soapExpiresAt: "2026-12-01",
       technicalReviewExpiresAt: "2026-11-01",
       circulationPermitExpiresAt: "2026-10-01",
@@ -192,7 +198,6 @@ describe("updateFuelVehicleAction governance fields", () => {
     expect(result.ok).toBe(true)
     expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({
       responsibleUserId: "user-9",
-      operationalStatus: "mantencion",
       soapExpiresAt: "2026-12-01",
       technicalReviewExpiresAt: "2026-11-01",
       circulationPermitExpiresAt: "2026-10-01",
@@ -200,22 +205,17 @@ describe("updateFuelVehicleAction governance fields", () => {
       insuranceExpiresAt: "2026-09-01",
     }))
     expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "update", entityType: "fuel_vehicle" }), expect.anything())
-    expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({
-      vehicleId: "veh-1",
-      status: "mantencion",
-      reason: "Ingreso programado al taller",
-      changedBy: "user-1",
-    }))
   })
 
-  it("rejects a status change without a reason and keeps the current interval open", async () => {
+  it("rejects a status change from the form: the OT derives it, baja lives in the ficha", async () => {
     const result = await updateFuelVehicleAction({ ok: false }, vehicleForm({
       id: "veh-1",
-      operationalStatus: "fuera_servicio",
+      operationalStatus: "baja",
+      operationalStatusReason: "Venta a un tercero",
     }))
 
     expect(result.ok).toBe(false)
-    expect(result.message).toMatch(/motivo/i)
+    expect(result.message).toMatch(/orden de trabajo/i)
     expect(mockUpdateSet).not.toHaveBeenCalled()
     expect(mockInsertValues).not.toHaveBeenCalled()
   })
@@ -252,6 +252,12 @@ describe("updateFuelVehicleAction worksite transfer", () => {
 })
 
 describe("toggleFuelVehicleActiveAction", () => {
+  afterEach(() => {
+    mockCan.mockImplementation(() => false)
+    mockDecommission.mockClear()
+    mockReactivate.mockClear()
+  })
+
   it("reactivates a vehicle within the user's scope and audits within the transaction", async () => {
     mockFindVehicle.mockResolvedValue({ id: "veh-1", worksiteId: "ws-1", isActive: false })
 
@@ -266,14 +272,48 @@ describe("toggleFuelVehicleActiveAction", () => {
     )
   })
 
-  it("deactivates a vehicle within the user's scope", async () => {
-    mockFindVehicle.mockResolvedValue({ id: "veh-1", worksiteId: "ws-1", isActive: true })
+  // Desactivar es dar de baja (2026-12-02): la baja la hace el servicio, con su permiso y su motivo.
+  it("deactivates a vehicle by giving it a baja, with flota:decommission", async () => {
+    mockFindVehicle.mockResolvedValue({ id: "veh-1", worksiteId: "ws-1", isActive: true, operationalStatus: "operativo" })
+    mockCan.mockImplementation((_session: unknown, permission: unknown) => permission === "flota:decommission")
 
     const result = await toggleFuelVehicleActiveAction("veh-1", false, "Se da de baja por fin de contrato de arriendo")
 
     expect(result.ok).toBe(true)
-    expect(result.message).toMatch(/desactivado/i)
-    expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ isActive: false }))
+    expect(mockDecommission).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "user-1" }),
+      expect.objectContaining({ vehicleId: "veh-1", reason: "Se da de baja por fin de contrato de arriendo" }),
+      expect.anything(),
+    )
+    expect(mockUpdateSet).not.toHaveBeenCalledWith(expect.objectContaining({ isActive: false }))
+  })
+
+  it("rejects deactivating without flota:decommission, and writes nothing", async () => {
+    mockFindVehicle.mockResolvedValue({ id: "veh-1", worksiteId: "ws-1", isActive: true, operationalStatus: "operativo" })
+
+    const result = await toggleFuelVehicleActiveAction("veh-1", false, "Se da de baja por fin de contrato de arriendo")
+
+    expect(result.ok).toBe(false)
+    expect(result.message).toMatch(/permiso/i)
+    expect(mockDecommission).not.toHaveBeenCalled()
+  })
+
+  it("reactivating a vehicle that is dado de baja needs flota:reactivate", async () => {
+    mockFindVehicle.mockResolvedValue({ id: "veh-1", worksiteId: "ws-1", isActive: false, operationalStatus: "baja" })
+
+    const refused = await toggleFuelVehicleActiveAction("veh-1", true, "Vuelve a la flota por compra de la faena")
+    expect(refused.ok).toBe(false)
+    expect(refused.message).toMatch(/administrador/i)
+    expect(mockReactivate).not.toHaveBeenCalled()
+
+    mockCan.mockImplementation((_session: unknown, permission: unknown) => permission === "flota:reactivate")
+    const result = await toggleFuelVehicleActiveAction("veh-1", true, "Vuelve a la flota por compra de la faena")
+    expect(result.ok).toBe(true)
+    expect(mockReactivate).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "user-1" }),
+      expect.objectContaining({ vehicleId: "veh-1", reason: "Vuelve a la flota por compra de la faena" }),
+      expect.anything(),
+    )
   })
 
   // CO-025/CO-028: antes ninguna baja pedía motivo.

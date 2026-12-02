@@ -18,8 +18,7 @@ import {
   FUEL_METER_TYPE_LABELS,
   FUEL_PERFORMANCE_UNITS,
   FUEL_PERFORMANCE_UNIT_LABELS,
-  FUEL_VEHICLE_STATUSES,
-  FUEL_VEHICLE_STATUS_LABELS,
+  formatFuelVehicleStatus,
 } from "@/lib/combustibles/validation"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
 import { TransferButton } from "@/components/fleet/transfer/transfer-button"
@@ -511,13 +510,9 @@ export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, s
               <TabsContent value="estado" forceMount>
                 <FieldGroup className="gap-4">
                   <div className="grid grid-cols-2 gap-4">
-                    <Field label="Estado operacional" htmlFor="v-status">
-                      <Select name="operationalStatus" defaultValue={editVehicle?.operationalStatus}>
-                        <SelectTrigger id="v-status"><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
-                        <SelectContent>
-                          {FUEL_VEHICLE_STATUSES.map((s) => <SelectItem key={s} value={s}>{FUEL_VEHICLE_STATUS_LABELS[s]}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
+                    {/* Sólo lectura, sin `name`: el estado lo marca la OT en taller; la baja y la reactivación van en la ficha (2026-12-02). */}
+                    <Field label="Estado operacional" htmlFor="v-status" helper="Lo marca la orden de trabajo en taller. Para dar de baja o reactivar el equipo, usa su ficha.">
+                      <Input id="v-status" value={formatFuelVehicleStatus(editVehicle?.operationalStatus ?? "operativo")} readOnly />
                     </Field>
                     <Field label="Responsable" htmlFor="v-responsible">
                       <Select name="responsibleUserId" defaultValue={editVehicle?.responsibleUserId ?? undefined}>
@@ -528,18 +523,6 @@ export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, s
                       </Select>
                     </Field>
                   </div>
-
-                  {isEdit && (
-                    <Field label="Motivo del cambio de estado" htmlFor="v-status-reason" error={state.fieldErrors?.operationalStatusReason?.[0]}>
-                      <Textarea
-                        id="v-status-reason"
-                        name="operationalStatusReason"
-                        placeholder="Obligatorio cuando el estado operacional cambia"
-                        rows={2}
-                        error={!!state.fieldErrors?.operationalStatusReason}
-                      />
-                    </Field>
-                  )}
 
                   <VehicleExpiryFields vehicle={editVehicle} errors={state.fieldErrors} />
 

@@ -1,23 +1,23 @@
 "use client"
 
-import { useActionState, useState } from "react"
+import { useActionState } from "react"
 import { Card } from "@/components/ui/card"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { toast } from "@/lib/toast"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
-import { FUEL_VEHICLE_STATUSES, FUEL_VEHICLE_STATUS_LABELS } from "@/lib/combustibles/validation"
 import { saveFleetAdminSettingsAction } from "./actions"
 
 interface FleetAdminSettingsProps {
   warningDays: number
-  defaultVehicleStatus: string
 }
 
-export function FleetAdminSettings({ warningDays, defaultVehicleStatus }: FleetAdminSettingsProps) {
-  const [vehicleStatus, setVehicleStatus] = useState(defaultVehicleStatus)
+/**
+ * El estado predeterminado del alta se retiró (2026-12-02): un equipo nuevo nace operativo y su estado lo marca
+ * la OT en taller. Ya no hay selector.
+ */
+export function FleetAdminSettings({ warningDays }: FleetAdminSettingsProps) {
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
       const result = await saveFleetAdminSettingsAction(prev, formData)
@@ -58,24 +58,6 @@ export function FleetAdminSettings({ warningDays, defaultVehicleStatus }: FleetA
                 defaultValue={String(warningDays)}
                 error={!!state.fieldErrors?.warningDays}
               />
-            </Field>
-            <Field
-              label="Estado predeterminado de vehículo nuevo"
-              htmlFor="defaultVehicleStatus"
-              helper="Aplicado al crear un vehículo desde el módulo administrativo."
-              error={state.fieldErrors?.defaultVehicleStatus?.[0]}
-            >
-              <Select value={vehicleStatus} onValueChange={setVehicleStatus}>
-                <SelectTrigger id="defaultVehicleStatus" className="h-9 w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {FUEL_VEHICLE_STATUSES.map((s) => (
-                    <SelectItem key={s} value={s}>{FUEL_VEHICLE_STATUS_LABELS[s]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <input type="hidden" name="defaultVehicleStatus" value={vehicleStatus} />
             </Field>
           </div>
         </FieldGroup>

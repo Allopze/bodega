@@ -31,7 +31,6 @@ vi.mock("../actions", () => ({
   reopenInspectionRunAction: otraAccion(),
   reviewInspectionRunAction: otraAccion(),
   saveInspectionParticipantsAction: otraAccion(),
-  stopVehicleForFindingAction: otraAccion(),
 }))
 
 vi.mock("next/navigation", () => ({
@@ -121,7 +120,6 @@ function propsDelDetalle(overrides: Partial<DetailProps> = {}): DetailProps {
     canReview: false,
     canManage: true,
     canRequestRecharge: false,
-    canStopVehicle: false,
     documents: [],
     canIngest: false,
     closingAct: null,

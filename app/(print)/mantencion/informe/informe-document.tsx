@@ -198,8 +198,8 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
         </>
       )}
       {outOfService ? (
-        <p className="note">Días-equipo fuera de servicio en el período: <strong>{days(outOfService.total)}</strong> (período anterior: {days(outOfService.totalPrevious)}).</p>
-      ) : <Unavailable what="Días fuera de servicio" />}
+        <p className="note">Días-equipo detenidos (mantención o reparación) en el período: <strong>{days(outOfService.total)}</strong> (período anterior: {days(outOfService.totalPrevious)}).</p>
+      ) : <Unavailable what="Días detenidos" />}
 
       <h2>Pautas y hallazgos de formularios</h2>
       {!compliance ? <Unavailable what="Checklist de pauta (formularios)" /> : (

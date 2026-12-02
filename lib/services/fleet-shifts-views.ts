@@ -45,7 +45,7 @@ export type ShiftScope = string[] | "all"
 
 type ShiftSummary = ReturnType<typeof summarizeShift>
 type EquipmentDaySummary = ReturnType<typeof summarizeEquipmentDay>
-type OperationalState = "mantencion" | "fuera_servicio"
+type OperationalState = "mantencion" | "reparacion"
 
 export interface ShiftRow {
   id: string
@@ -65,7 +65,7 @@ export interface EquipmentDayRow {
   vehicleId: string
   vehicleCode: string
   hasVisionLink: boolean
-  operationalStatus: "operativo" | "mantencion" | "fuera_servicio"
+  operationalStatus: "operativo" | "mantencion" | "reparacion"
   dayMark: { reason: string; notes: string } | null
   /** El día está dentro de un período de uso personal del dueño. */
   personalUse: boolean
@@ -111,7 +111,7 @@ export const MAX_GRID_DAYS = 62
 
 const STATE_LABEL: Record<OperationalState, string> = {
   mantencion: "En mantención",
-  fuera_servicio: "Fuera de servicio",
+  reparacion: "En reparación",
 }
 
 const MARK_LABEL: Record<string, string> = {
@@ -272,7 +272,7 @@ function dayBoundsMs(day: PlainDate): { start: number; end: number } {
   }
 }
 
-/** Intervalos de mantención o fuera de servicio que tocan de `fromDay` a `toDay` (hora de Chile). */
+/** Intervalos de mantención o reparación que tocan de `fromDay` a `toDay` (hora de Chile). */
 async function loadStateIntervals(vehicleIds: string[], fromDay: PlainDate, toDay: PlainDate): Promise<Map<string, StateInterval[]>> {
   const result = new Map<string, StateInterval[]>()
   if (vehicleIds.length === 0) return result
@@ -288,7 +288,7 @@ async function loadStateIntervals(vehicleIds: string[], fromDay: PlainDate, toDa
     .from(fuelVehicleOperationalIntervals)
     .where(and(
       inArray(fuelVehicleOperationalIntervals.vehicleId, vehicleIds),
-      inArray(fuelVehicleOperationalIntervals.status, ["mantencion", "fuera_servicio"]),
+      inArray(fuelVehicleOperationalIntervals.status, ["mantencion", "reparacion"]),
       lt(fuelVehicleOperationalIntervals.startedAt, rangeEnd),
       or(isNull(fuelVehicleOperationalIntervals.endedAt), gt(fuelVehicleOperationalIntervals.endedAt, rangeStart)),
     ))

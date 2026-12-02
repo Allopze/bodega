@@ -2,13 +2,17 @@ import type { FUEL_VEHICLE_STATUSES } from "@/lib/combustibles/validation"
 
 /**
  * Valor de `estado` (URL) y de `operationalStatus` (filtro) que agrupa los
- * vehículos que hoy no están produciendo: en mantención o fuera de servicio.
+ * vehículos que hoy no están produciendo: en mantención o en reparación.
  * El Panel operacional enlaza aquí (`/flota?estado=detenidos`) para que la
  * cifra «detenidos» y la lista que abre digan lo mismo.
  */
 export const FLEET_STOPPED_FILTER = "detenidos"
-export const FLEET_STOPPED_FILTER_LABEL = "Detenidos (en mantención o fuera de servicio)"
-export const FLEET_STOPPED_STATUSES = ["mantencion", "fuera_servicio"] as const satisfies readonly (typeof FUEL_VEHICLE_STATUSES)[number][]
+export const FLEET_STOPPED_FILTER_LABEL = "Detenidos (en mantención o en reparación)"
+/**
+ * Detenido = no disponible por una OT abierta (preventiva o correctiva). Un equipo dado de baja no está
+ * detenido: está fuera de la flota (2026-12-02).
+ */
+export const FLEET_STOPPED_STATUSES = ["mantencion", "reparacion"] as const satisfies readonly (typeof FUEL_VEHICLE_STATUSES)[number][]
 
 export interface FleetOverviewFilters {
   /** Un estado operativo concreto, o `FLEET_STOPPED_FILTER`. Un valor desconocido no coincide con nada. */

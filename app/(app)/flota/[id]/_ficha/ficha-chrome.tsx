@@ -1,7 +1,7 @@
 import type { BreadcrumbItem } from "@/components/ui/page-header"
 import { Badge } from "@/components/ui/badge"
 import { SectionNav } from "@/components/ui/section-nav"
-import { FLEET_STATE_META } from "@/components/states/state-badge"
+import { FLEET_STATE_META, fleetStateKey } from "@/components/states/state-badge"
 import type { PersonalUsePeriod } from "@/lib/fleet/personal-use"
 import { FUEL_PERIOD_PARAMS } from "@/lib/combustibles/period/types"
 import { VEHICLE_FICHA_TAB_LABELS, vehicleFichaHref, type VehicleFichaTab } from "@/lib/routing/vehicle-ficha"
@@ -24,7 +24,7 @@ export function vehicleFichaDescription({ vehicle }: VehicleFichaContext): strin
   const plate = vehicle.noPlate
     ? "Sin patente"
     : vehicle.code && vehicle.plate !== vehicle.code ? vehicle.plate : null
-  const state = FLEET_STATE_META[vehicle.isActive ? vehicle.operationalStatus : "inactivo"]?.label ?? null
+  const state = FLEET_STATE_META[fleetStateKey(vehicle)]?.label ?? null
   return [vehicle.typeName, plate, vehicle.worksiteName, vehicle.contractName, state].filter(Boolean).join(" · ")
 }
 

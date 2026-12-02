@@ -35,7 +35,7 @@ describe("estados operacionales de Bitácora (CO-024)", () => {
   it("los valores del filtro son los del enum de la columna", () => {
     // Los antiguos `inactivo_*` no existen en `fuel_vehicles.operational_status`:
     // filtraban a cero filas y se leían como "no hubo cargas".
-    expect([...FUEL_VEHICLE_STATUSES]).toEqual(["operativo", "mantencion", "fuera_servicio"])
+    expect([...FUEL_VEHICLE_STATUSES]).toEqual(["operativo", "mantencion", "reparacion", "baja"])
     for (const legacy of ["inactivo_mantencion", "inactivo_fuera_servicio", "inactivo_revision"]) {
       expect(FUEL_VEHICLE_STATUSES as readonly string[]).not.toContain(legacy)
     }

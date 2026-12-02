@@ -150,7 +150,7 @@ beforeAll(async () => {
     interval("i-a1-old", V.a1, "mantencion", "2026-07-01T03:00:00Z", "2026-07-04T03:00:00Z"), // 3 días, período anterior
     interval("i-a1-ok", V.a1, "operativo", "2026-07-04T03:00:00Z", "2026-11-10T03:00:00Z"), // operativo: no cuenta
     interval("i-a1-open", V.a1, "mantencion", "2026-11-10T03:00:00Z", null), // abierto: 3,5 días hasta `NOW`
-    interval("i-a2", V.a2, "fuera_servicio", "2026-10-30T03:00:00Z", "2026-11-02T03:00:00Z"), // 2 días en oct, 1 en nov
+    interval("i-a2", V.a2, "reparacion", "2026-10-30T03:00:00Z", "2026-11-02T03:00:00Z"), // 2 días en oct, 1 en nov
     interval("i-b1", V.b1, "mantencion", "2026-10-01T03:00:00Z", "2026-10-03T03:00:00Z"), // 2 días en oct (faena B)
   ])
 })
@@ -371,7 +371,7 @@ describe("días fuera de servicio por la faena del día (traslado entre faenas)"
     })
     // Fuera de servicio del 12 al 18-11 (hora de Chile, UTC-3), trasladado a la faena B desde el 15-11.
     await testDb.insert(schema.fuelVehicleOperationalIntervals).values({
-      id: "i-transfer", vehicleId: TRANSFERRED, status: "fuera_servicio", startedAt: "2026-11-12T03:00:00Z", endedAt: "2026-11-19T03:00:00Z",
+      id: "i-transfer", vehicleId: TRANSFERRED, status: "reparacion", startedAt: "2026-11-12T03:00:00Z", endedAt: "2026-11-19T03:00:00Z",
     })
     await setVehicleWorksiteForTest(testDb, TRANSFERRED, WS.b, "2026-11-15")
     try {

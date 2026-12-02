@@ -106,11 +106,11 @@ describe("workOrdersTile", () => {
 })
 
 describe("stoppedTile", () => {
-  it("detalla mantención y fuera de servicio", () => {
+  it("detalla mantención y reparación", () => {
     expect(stoppedTile({ total: 3, inMaintenance: 2, outOfService: 1 }, 10)).toMatchObject({
       value: 3,
       valueKind: "number",
-      detail: "2 en mantención · 1 fuera de servicio",
+      detail: "2 en mantención · 1 en reparación",
       tone: "signal",
     })
   })
