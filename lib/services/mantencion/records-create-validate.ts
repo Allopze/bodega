@@ -1,5 +1,6 @@
 import type { Tx } from "@/db"
 import type { SyncPreventiveRecord, SyncRecord, SyncWarning } from "@/lib/mantencion/contracts"
+import { MANT_EQUIPMENT_FEATURES, type MantEquipmentFeature } from "@/lib/mantencion/features"
 import { formatReading, meterName, unitName } from "@/lib/mantencion/format"
 import { checkReading } from "@/lib/mantencion/readings"
 import { baseInterval, checkItemResults, checklistFor } from "@/lib/mantencion/schedule"
@@ -174,9 +175,11 @@ async function validatePreventive(
   const planned = planMilestone(input, vehicle, history, snapshot, author)
   if (!planned.ok) return planned
 
-  // Las características con que se armó el checklist en el teléfono (congeladas, como la versión de la pauta); una app
-  // anterior no las manda y el checklist sale de las del perfil. Nunca se valida contra la pauta vigente, sólo contra la versión firmada.
-  const features = input.features ?? vehicle.features
+  // Las características con que se armó el checklist en el teléfono (congeladas, como la versión de la pauta). Una app anterior
+  // al formato 11 no las manda y muestra TODOS los puntos de la pauta: sin el campo el checklist se arma sin filtrar por `requires`
+  // (equivale a tener todas las características), para no rechazar un registro de un teléfono viejo. Las características del perfil
+  // no entran aquí. Nunca se valida contra la pauta vigente, sólo contra la versión firmada.
+  const features: readonly MantEquipmentFeature[] = input.features ?? MANT_EQUIPMENT_FEATURES
   const checklist = checklistFor(snapshot, input.intervalValue, vehicle.brandId, features)
   if (checklist.length === 0) {
     return reject(`La pauta no tiene ítems para el intervalo de ${formatReading(input.intervalValue, snapshot.unit)}.`, "intervalValue")

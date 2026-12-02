@@ -240,12 +240,26 @@ describe("registro preventivo con características congeladas", () => {
     expect(items.find((item) => item.itemKey === "f3")!.itemDetail).toBeNull()
   })
 
-  it("una característica que el registro no trae no obliga el punto: la app vieja (sin campo) usa las del perfil", async () => {
+  it("una app anterior al formato 11 (sin el campo) recibe el checklist completo: el perfil no filtra sus puntos", async () => {
     const userId = IDS.mecBio
     const ctx = await contextOf(userId)
-    // El perfil no tiene características: sin el campo, el checklist es sólo f3; mandar f1 se rechaza.
-    failure(await createRecord(await preventive(userId, { items: [{ itemKey: "f1", value: "R", reason: null }, { itemKey: "f3", value: "R", reason: null }] }), ctx))
-    success(await createRecord(await preventive(userId, { items: [{ itemKey: "f3", value: "R", reason: null }] }), ctx))
+    // El perfil tiene gas. Un teléfono viejo muestra f1, f2 y f3 sin filtrar: sin el campo el servidor también los arma todos.
+    await testDb.update(schema.mantEquipmentProfiles).set({ features: ["gas"] }).where(eq(schema.mantEquipmentProfiles.vehicleId, IDS.truckBio))
+    const f1 = { itemKey: "f1", value: "R", reason: null }
+    const f2 = { itemKey: "f2", value: "R", reason: null }
+    const f3 = { itemKey: "f3", value: "R", reason: null }
+    // Sólo f3 no basta: el checklist de la app vieja trae f1 y f2 y el servidor los pide.
+    expect(failure(await createRecord(await preventive(userId, { items: [f3] }), ctx)).message).toContain("Falta marcar")
+    success(await createRecord(await preventive(userId, { items: [f1, f2, f3] }), ctx))
+  })
+
+  it("con el campo, aunque venga vacío, el checklist filtra por características: sin ninguna sólo van los puntos sin condición", async () => {
+    const userId = IDS.mecBio
+    const ctx = await contextOf(userId)
+    const f1 = { itemKey: "f1", value: "R", reason: null }
+    const f3 = { itemKey: "f3", value: "R", reason: null }
+    // f1 pide ampliroll o pluma: un registro sin características no puede traerlo.
+    expect(failure(await createRecord(await preventive(userId, { features: [], items: [f1, f3] }), ctx)).message).toContain("no corresponde a la versión usada")
   })
 
   it("las características del registro mandan sobre las del perfil: el perfil con gas no cambia un checklist congelado sin gas", async () => {
