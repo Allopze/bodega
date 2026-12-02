@@ -58,8 +58,10 @@ function session(permissions: string[], options: { worksiteIds?: string[]; isGlo
   } as Session
 }
 
-/** Jefe de mantención: padrón y equipos de Mantención. */
-const JEFE = session(["admin:fleet_vehicles", "mant:equipment:manage"])
+/** Jefe de mantención: padrón, equipos de Mantención y la baja (`flota:decommission`, como en el manifiesto). */
+const JEFE = session(["admin:fleet_vehicles", "mant:equipment:manage", "flota:decommission"])
+/** Administrador: además de la baja, la reactivación de un equipo dado de baja (`flota:reactivate`). */
+const DIRECTOR = session(["admin:fleet_vehicles", "flota:decommission", "flota:reactivate"])
 /** Secretaría: el padrón, sin Mantención. */
 const SECRETARIA = session(["admin:fleet_vehicles"], { isGlobal: false })
 
@@ -100,7 +102,7 @@ async function created(input: { code: string; plate: string; scheduleId?: string
 
 /** Deja activo un vehículo de prueba que otra prueba usa después. */
 async function inMemoryReactivate(id: string) {
-  await testDb.update(schema.fuelVehicles).set({ isActive: true }).where(eq(schema.fuelVehicles.id, id))
+  await testDb.update(schema.fuelVehicles).set({ isActive: true, operationalStatus: "operativo" }).where(eq(schema.fuelVehicles.id, id))
 }
 
 async function addRecord(vehicleId: string, id: string) {
@@ -198,9 +200,9 @@ describe("padrón de un vehículo que está en Mantención", () => {
 describe("activar y desactivar en el padrón un equipo de Mantención (paso 6)", () => {
   it("desactivar es su baja: motivo en el perfil y fila en su historial; reactivar lo deshace", async () => {
     const id = await created({ code: "KA-830", plate: "WXYZ-12" })
-    mockAuth.mockResolvedValue(SECRETARIA)
+    mockAuth.mockResolvedValue(DIRECTOR)
     expect(await toggleFuelVehicleActiveAction(id, false, "Vendido a un tercero")).toMatchObject({ ok: true })
-    expect(await vehicle(id)).toMatchObject({ isActive: false })
+    expect(await vehicle(id)).toMatchObject({ isActive: false, operationalStatus: "baja" })
     expect(await profile(id)).toMatchObject({ retiredReason: "Vendido a un tercero" })
     expect((await listEquipmentHistory(id))[0]).toMatchObject({ action: "retire", summary: "Dado de baja en Vehículos: Vendido a un tercero" })
 
@@ -220,8 +222,8 @@ describe("activar y desactivar en el padrón un equipo de Mantención (paso 6)",
     expect(await profile(id)).toMatchObject({ retiredReason: "Fin del contrato de la faena" })
     expect((await listEquipmentHistory(id)).filter((entry) => entry.action === "retire")).toHaveLength(1)
     expect(await listEquipmentHistory("veh-solo-flota")).toHaveLength(0)
-    // Volver a desactivar los ya inactivos no repite la baja.
-    expect(await bulkToggleFuelVehicleActiveAction({ ok: false }, form)).toMatchObject({ ok: true })
+    // Volver a desactivar los ya dados de baja no repite la baja: no cambia ninguno.
+    expect(await bulkToggleFuelVehicleActiveAction({ ok: false }, form)).toMatchObject({ ok: false })
     expect((await listEquipmentHistory(id)).filter((entry) => entry.action === "retire")).toHaveLength(1)
     await inMemoryReactivate("veh-solo-flota")
   })

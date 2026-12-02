@@ -287,10 +287,10 @@ describe("consumo_durante_inactividad (batch — consumption while inactive)", (
     await inMemoryDb.insert(schema.fuelVehicles).values({
       id: vehId2, plate: `OLDIN${nanoid().slice(0, 4).toUpperCase()}`, type: "camion",
       equipmentTypeId: eqTypeId, worksiteId: wsId, isActive: true,
-      operationalStatus: "fuera_servicio",
+      operationalStatus: "reparacion",
     })
     await inMemoryDb.insert(schema.fuelVehicleOperationalIntervals).values({
-      id: nanoid(), vehicleId: vehId2, status: "fuera_servicio",
+      id: nanoid(), vehicleId: vehId2, status: "reparacion",
       startedAt: new Date().toISOString(),
     })
     // Carga de cuando el equipo SÍ operaba, mucho antes del intervalo actual.

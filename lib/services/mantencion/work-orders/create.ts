@@ -6,6 +6,7 @@ import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { ACTION_TYPES, ACTION_TYPE_LABELS, SPECIALTIES, isActionType, type ActionType, type Specialty } from "@/lib/mantencion/action-type"
 import { getOperationalSettings } from "@/lib/services/system-settings"
+import { isVehicleDecommissioned } from "@/lib/services/fleet-decommission"
 import { OT_ITEM_MAX_PER_KIND, OT_PERMISSIONS, type OtItemKind, type OtStatus } from "@/lib/mantencion/work-order-states"
 import type { CreateWorkOrderInput } from "@/lib/mantencion/work-order-schemas"
 import { todayInChile } from "@/lib/utils"
@@ -120,7 +121,7 @@ export function normalizeItems(annexItems: readonly string[] | undefined, mainte
 async function insertOrder(tx: Tx, order: NewOrder, actor: Pick<WorkOrderActor, "userId" | "name">): Promise<OtRow> {
   const vehicle = await lockVehicle(tx, order.vehicleId)
   if (!vehicle) refuse("Ese equipo no existe o no está en el módulo de mantención.", "invalid", "vehicleId")
-  if (!vehicle.isActive) refuse(`El equipo ${vehicle.code} está dado de baja: no admite órdenes de trabajo.`, "invalid", "vehicleId")
+  if (!vehicle.isActive || (await isVehicleDecommissioned(tx, vehicle.vehicleId))) refuse(`El equipo ${vehicle.code} está dado de baja: no admite órdenes de trabajo.`, "invalid", "vehicleId")
   return insertLocked(tx, order, actor, vehicle)
 }
 
@@ -306,7 +307,7 @@ export async function createWorkOrder(actor: WorkOrderActor, input: CreateWorkOr
       // El alcance se mira con el equipo bloqueado y ya leído: su faena no puede cambiar bajo nuestros pies.
       const vehicle = await lockVehicle(tx, input.vehicleId)
       if (!vehicle) refuse("Ese equipo no existe o no está en el módulo de mantención.", "invalid", "vehicleId")
-      if (!vehicle.isActive) refuse(`El equipo ${vehicle.code} está dado de baja: no admite órdenes de trabajo.`, "invalid", "vehicleId")
+      if (!vehicle.isActive || (await isVehicleDecommissioned(tx, vehicle.vehicleId))) refuse(`El equipo ${vehicle.code} está dado de baja: no admite órdenes de trabajo.`, "invalid", "vehicleId")
       if (!inWorksiteScope(actor, vehicle.worksiteId)) {
         refuse(`El equipo ${vehicle.code} es de ${vehicle.worksiteName}, que no está entre tus faenas.`, "forbidden", "vehicleId")
       }

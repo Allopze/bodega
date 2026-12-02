@@ -248,7 +248,7 @@ describe("grilla de equipos", () => {
     await addDaily(V_GRID, "2026-10-01", 10, 30)
     await addDaily(V_GRID, "2026-10-02", 5, 15)
     await testDb.insert(schema.fuelVehicleOperationalIntervals).values({
-      id: "oi-sv-grid", vehicleId: V_GRID, status: "fuera_servicio", startedAt: "2026-10-04T10:00:00Z", endedAt: "2026-10-04T20:00:00Z", reason: "Falla hidráulica",
+      id: "oi-sv-grid", vehicleId: V_GRID, status: "reparacion", startedAt: "2026-10-04T10:00:00Z", endedAt: "2026-10-04T20:00:00Z", reason: "Falla hidráulica",
     })
     await testDb.insert(schema.fleetOperationDayMarks).values({ id: "mark-sv-1", vehicleId: V_GRID, day: "2026-10-05", reason: "sin_operacion_programada", notes: "Feriado", createdBy: IDS.user })
 
@@ -268,7 +268,7 @@ describe("grilla de equipos", () => {
     const stopped = view.stoppedDays.filter((d) => d.vehicleCode === "SV-G")
     expect(stopped.map((d) => [d.day, d.source, d.label, d.notes])).toEqual([
       ["2026-10-05", "marca", "Sin operación programada", "Feriado"],
-      ["2026-10-04", "estado", "Fuera de servicio", "Falla hidráulica"],
+      ["2026-10-04", "estado", "En reparación", "Falla hidráulica"],
     ])
 
     // Litros en vacío: del resumen diario, suma de vacío y trabajo como total.

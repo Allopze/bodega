@@ -71,7 +71,7 @@ describe("saveFleetAdminSettingsAction", () => {
     expect(res.message).toContain("días de aviso")
   })
 
-  it("persists and audits both settings", async () => {
+  it("persists and audits the warning days; the default vehicle status is retired (2026-12-02)", async () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
     mockGetFleetAdminSettings.mockResolvedValueOnce({
       warningDays: 30,
@@ -89,11 +89,11 @@ describe("saveFleetAdminSettingsAction", () => {
     }, tx)
     expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({
       entityType: "fleet_admin_setting",
-      newState: { warningDays: 45, defaultVehicleStatus: "mantencion" },
+      newState: { warningDays: 45 },
     }), tx)
   })
 
-  it("TRV-6: las dos claves, la lectura del «antes» y la auditoría comparten UNA transacción", async () => {
+  it("TRV-6: la clave, la lectura del «antes» y la auditoría comparten UNA transacción", async () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
     mockGetFleetAdminSettings.mockResolvedValueOnce({ warningDays: 30, defaultVehicleStatus: "operativo" })
 
@@ -103,14 +103,14 @@ describe("saveFleetAdminSettingsAction", () => {
     expect(mockTransaction).toHaveBeenCalledTimes(1)
     expect(tx.execute).toHaveBeenCalledTimes(1)
     expect(mockGetFleetAdminSettings).toHaveBeenCalledWith(tx)
-    expect(mockUpdateSystemSettingNumber).toHaveBeenCalledTimes(2)
+    expect(mockUpdateSystemSettingNumber).toHaveBeenCalledTimes(1)
     for (const call of mockUpdateSystemSettingNumber.mock.calls) expect(call[1]).toBe(tx)
   })
 
-  it("TRV-6: si falla la segunda clave no se audita y el guardado informa el error (la transacción revierte)", async () => {
+  it("TRV-6: si falla la escritura no se audita y el guardado informa el error (la transacción revierte)", async () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
     mockGetFleetAdminSettings.mockResolvedValueOnce({ warningDays: 30, defaultVehicleStatus: "operativo" })
-    mockUpdateSystemSettingNumber.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("falló la segunda escritura"))
+    mockUpdateSystemSettingNumber.mockRejectedValueOnce(new Error("falló la escritura"))
 
     const fd = new FormData(); fd.set("warningDays", "45"); fd.set("defaultVehicleStatus", "mantencion")
     const res = await saveFleetAdminSettingsAction(prevState, fd)

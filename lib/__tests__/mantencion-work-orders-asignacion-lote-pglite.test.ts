@@ -162,7 +162,7 @@ describe("lo que la lista necesita para asignar", () => {
   it("cada fila trae su versión, el problema pedido y si Flota tiene el equipo detenido", async () => {
     const repair = await pending(IDS.truckBio)
     const maintenance = await pending(IDS.machineBio, { repair: false, maintenance: true, repairDescription: null, maintenanceItems: ["Cambio de aceite", "Engrase general"] })
-    await testDb.update(schema.fuelVehicles).set({ operationalStatus: "fuera_servicio" }).where(eq(schema.fuelVehicles.id, IDS.machineBio))
+    await testDb.update(schema.fuelVehicles).set({ operationalStatus: "reparacion" }).where(eq(schema.fuelVehicles.id, IDS.machineBio))
     try {
       const { rows } = await listWorkOrders(await viewerOf(IDS.jefe), { tab: "solicitada", page: 1, pageSize: 25 })
       const byId = new Map(rows.map((row) => [row.id, row]))

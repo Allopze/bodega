@@ -1,6 +1,7 @@
 /**
- * Días-equipo fuera de servicio del Panel: los intervalos operacionales en mantención o fuera de servicio, recortados a la
- * estadía (faena) donde estaba el equipo cada día.
+ * Días-equipo no disponibles del Panel: los intervalos operacionales en mantención o en reparación, recortados a la
+ * estadía (faena) donde estaba el equipo cada día. Una baja no cuenta: el equipo sale de la flota, no está indisponible
+ * (2026-12-02; antes contaba «fuera de servicio», que ahora es la baja o la reparación según el caso).
  */
 import { and, eq, gte, inArray, isNull, lt, lte, or } from "drizzle-orm"
 import { db } from "@/db"
@@ -92,9 +93,9 @@ export interface OutOfServiceIndicators {
 }
 
 /**
- * Días-equipo fuera de servicio por balde de la ventana de los gráficos (`query.chart`): traslape de los intervalos operacionales en
- * `mantencion` o `fuera_servicio` (los dos estados que el Panel operacional cuenta como
- * detenido, `countStoppedVehicles`) de los equipos activos del alcance. El total y el del período
+ * Días-equipo no disponibles por balde de la ventana de los gráficos (`query.chart`): traslape de los intervalos operacionales en
+ * `mantencion` o `reparacion` (los dos estados que el Panel operacional cuenta como detenido, `FLEET_STOPPED_STATUSES`)
+ * de los equipos activos del alcance. El total y el del período
  * anterior se miden sobre el período (`query.from/to`, `query.previous`), no sobre la ventana: una sola
  * consulta de intervalos (la unión de ambos rangos) y cada cifra se calcula con su propia ventana.
  */
@@ -121,7 +122,7 @@ export async function loadOutOfService(viewer: MantViewer, query: MantIndicatorQ
     .where(and(
       eq(fuelVehicles.isActive, true),
       query.vehicleId ? eq(fuelVehicles.id, query.vehicleId) : undefined,
-      inArray(fuelVehicleOperationalIntervals.status, ["mantencion", "fuera_servicio"]),
+      inArray(fuelVehicleOperationalIntervals.status, ["mantencion", "reparacion"]),
       worksiteScopeSqlFor(fleetScopeFor(viewer, query.worksiteId), fuelVehicleWorksiteIntervals.worksiteId),
       lt(fuelVehicleOperationalIntervals.startedAt, rangeEnd),
       or(isNull(fuelVehicleOperationalIntervals.endedAt), gte(fuelVehicleOperationalIntervals.endedAt, rangeStart)),

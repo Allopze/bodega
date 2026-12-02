@@ -211,12 +211,24 @@ const FUEL_STATE_META: Record<string, StateMeta> = {
 /* ── Estado operacional del vehículo (`fuel_vehicles.operational_status`) ────
  * Un solo color por estado en Panel operacional, Flota y Mantención: antes
  * Flota sólo coloreaba «Operativo» y el Panel usaba warning/signal (auditoría
- * Control operacional 2026-11-13, T6). `inactivo` es el vehículo dado de baja. */
-const FLEET_STATE_META: Record<string, StateMeta> = {
-  operativo:      { label: "Operativo",         variant: "success", family: "success" },
-  mantencion:     { label: "En mantención",     variant: "warning", family: "warning" },
-  fuera_servicio: { label: "Fuera de servicio", variant: "danger",  family: "danger"  },
-  inactivo:       { label: "Inactivo",          variant: "default", family: "neutral" },
+ * Control operacional 2026-11-13, T6). `inactivo` es un equipo inactivo que no
+ * está dado de baja (padrón). «En reparación» es danger: una correctiva es una
+ * falla; «En mantención», warning: una preventiva programada. (2026-12-02) */
+export const FLEET_STATE_META: Record<string, StateMeta> = {
+  operativo:  { label: "Operativo",     variant: "success", family: "success" },
+  mantencion: { label: "En mantención", variant: "warning", family: "warning" },
+  reparacion: { label: "En reparación", variant: "danger",  family: "danger"  },
+  baja:       { label: "Dado de baja",  variant: "default", family: "neutral" },
+  inactivo:   { label: "Inactivo",      variant: "default", family: "neutral" },
+}
+
+/**
+ * Clave de `FLEET_STATE_META` que muestra un equipo. Un equipo dado de baja se ve «Dado de baja» (su
+ * baja también deja `is_active` en falso); cualquier otro inactivo, «Inactivo» (padrón).
+ */
+export function fleetStateKey(vehicle: { isActive: boolean; operationalStatus: string }): string {
+  if (vehicle.operationalStatus === "baja") return "baja"
+  return vehicle.isActive ? vehicle.operationalStatus : "inactivo"
 }
 
 /* ── Guía de Despacho Interna (GDI) states ───────────────────────────────── */
@@ -281,7 +293,7 @@ export function StateBadge({
 }
 
 /* ── Exports for external use ─────────────────────────────────────────────── */
-export { ITEM_STATE_META, REQUEST_STATE_META, OC_STATE_META, PPA_STATE_META, FUEL_STATE_META, FLEET_STATE_META, DISPATCH_GUIDE_STATE_META }
+export { ITEM_STATE_META, REQUEST_STATE_META, OC_STATE_META, PPA_STATE_META, FUEL_STATE_META, DISPATCH_GUIDE_STATE_META }
 
 /* ── MetaBadge: vocabulario de estado fuera de las entidades canónicas ────── */
 

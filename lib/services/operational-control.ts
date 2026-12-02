@@ -74,7 +74,7 @@ export type OperationalAsset = {
   contractId: string | null
   contractName: string | null
   /** Valor crudo de la columna `operational_status` (`operativo`, `mantencion`,
-   *  `fuera_servicio`); sólo se usa para filtros server-side y búsqueda
+   *  `reparacion`, `baja`); sólo se usa para filtros server-side y búsqueda
    *  cliente. La UI debe pintar `operationalStatusLabel`. */
   operationalStatus: string
   /** Etiqueta humana derivada vía `formatFuelVehicleStatus`. Es lo que muestra

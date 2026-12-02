@@ -26,7 +26,6 @@ export async function saveFleetAdminSettingsAction(_prev: ActionState, formData:
   }
 
   const warningDaysRaw = (formData.get("warningDays") as string | null)?.trim()
-  const status = (formData.get("defaultVehicleStatus") as string | null)?.trim() || "operativo"
 
   const warningDays = Number(warningDaysRaw)
   if (!Number.isInteger(warningDays) || warningDays < 1 || warningDays > 365) {
@@ -46,12 +45,6 @@ export async function saveFleetAdminSettingsAction(_prev: ActionState, formData:
         min:    1,
         max:    365,
       }, tx)
-      await updateSystemSettingNumber({
-        key:    "fleet.default_vehicle_status",
-        value:  status,
-        min:    0,
-        max:    0,
-      }, tx)
 
       await recordAudit({
         userId:     session.user.id,
@@ -60,7 +53,7 @@ export async function saveFleetAdminSettingsAction(_prev: ActionState, formData:
         entityType: "fleet_admin_setting",
         entityId:   "both",
         oldState:   { ...before },
-        newState:   { warningDays, defaultVehicleStatus: status },
+        newState:   { warningDays },
       }, tx)
     })
 

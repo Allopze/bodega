@@ -128,7 +128,12 @@ export function formatFuelVehicleType(value: string) {
   return value === canonical ? label : `${value} · ${label}`
 }
 
-export const FUEL_VEHICLE_STATUSES = ["operativo", "mantencion", "fuera_servicio"] as const
+/**
+ * Estado operativo del equipo. `mantencion` y `reparacion` los deriva la OT abierta (preventiva y
+ * correctiva); `baja` es terminal salvo reactivación de un administrador (2026-12-02). `fuera_servicio`
+ * se retiró: la migración 0408 lo convierte en `baja` o en `reparacion`.
+ */
+export const FUEL_VEHICLE_STATUSES = ["operativo", "mantencion", "reparacion", "baja"] as const
 
 export const FUEL_EQUIPMENT_CATEGORIES = ["truck", "light", "heavy", "storage", "support", "other"] as const
 export const FUEL_EQUIPMENT_CATEGORY_LABELS: Record<(typeof FUEL_EQUIPMENT_CATEGORIES)[number], string> = {
@@ -180,7 +185,8 @@ export const fuelProductSchema = z.object({
 export const FUEL_VEHICLE_STATUS_LABELS: Record<(typeof FUEL_VEHICLE_STATUSES)[number], string> = {
   operativo: "Operativo",
   mantencion: "En mantención",
-  fuera_servicio: "Fuera de servicio",
+  reparacion: "En reparación",
+  baja: "Dado de baja",
 }
 
 /** Etiqueta de negocio para listas, filtros y detalle; nunca expone el enum crudo. */

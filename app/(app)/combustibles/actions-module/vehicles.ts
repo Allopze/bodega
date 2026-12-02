@@ -10,8 +10,8 @@ import { can, requirePermission } from "@/lib/auth/can"
 import { canAccessWorksite, worksiteScopeSql } from "@/lib/auth/scope"
 import { validateFileBuffer, MimeType } from "@/lib/file-validation"
 import { nanoid } from "@/lib/id"
-import { setVehicleOperationalStatus } from "@/lib/services/fleet"
 import { USE_TRANSFER_MESSAGE } from "@/lib/services/fleet-transfers"
+import { decommissionVehicle, reactivateVehicle } from "@/lib/services/fleet-decommission"
 import { lockVehicleSeries, recomputeVehicles } from "@/lib/combustibles/control/projection-series"
 import { projectWithStaleDecisions, SERIES_START_INSTANT } from "@/lib/combustibles/control/stale-decisions"
 import { parseFleetXlsx } from "@/lib/combustibles/fleet-xlsx-import"
@@ -21,12 +21,11 @@ import {
   fuelEquipmentTypeSlug,
   updateFuelVehicleSchema,
 } from "@/lib/combustibles/validation"
-import { getFleetAdminSettings } from "@/lib/services/system-settings"
 import { equipmentScope, isWorksiteInScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import { applyFleetIdentity, recordFleetActivation, resolveFleetIdentity, type FieldErrors as EquipmentFieldErrors } from "@/lib/services/mantencion/equipment"
 import { revalidateVehicleFicha } from "@/lib/routing/revalidate-vehicle-ficha"
 import type { ActionState } from "@/lib/validation/masters"
-import { pluralize } from "@/lib/utils"
+import { pluralize, todayInChile } from "@/lib/utils"
 import { dbErrMsg } from "./loads"
 import { duplicateEquipmentCodeError } from "@/lib/services/fleet-vehicle-code"
 
@@ -36,7 +35,7 @@ import { duplicateEquipmentCodeError } from "@/lib/services/fleet-vehicle-code"
  * Ese permiso hacía dos trabajos incompatibles: mantener el padrón (dato
  * maestro, que hace administración o secretaría) y decidir sacar un equipo de
  * servicio por un hallazgo de inspección (decisión operativa de quien administra
- * la flota, ver `stopVehicleForFinding`). Quien digita una patente nueva no es
+ * la flota: hoy, la baja de un equipo). Quien digita una patente nueva no es
  * necesariamente quien puede detener un camión en faena. Los grants conservan a
  * todos los que ya administraban el padrón: la separación no quitó acceso. */
 const FLEET_CATALOG_PATH = "/admin/flota-catalogos/vehiculos"
@@ -204,7 +203,8 @@ export async function createFuelVehicleAction(
     const id = nanoid()
     const equipmentType = await db.query.fuelEquipmentTypes.findFirst({ where: eq(fuelEquipmentTypes.id, parsed.data.equipmentTypeId) })
     if (!equipmentType?.isActive) return { ok: false, message: "El tipo de equipo no existe o está inactivo" }
-    const operationalStatus = parsed.data.operationalStatus ?? (await getFleetAdminSettings()).defaultVehicleStatus
+    // Un equipo nuevo nace operativo: el estado lo deriva la OT en taller, y la baja y la reactivación van en su ficha (2026-12-02).
+    const operationalStatus = "operativo"
     const { compatibleProductIds, operationalStatusReason: _, ...values } = vehicleValues({ ...parsed.data, operationalStatus }, equipmentType.slug)
     if (!(await compatibleProductsAreValid(compatibleProductIds))) return { ok: false, message: "Hay productos compatibles inexistentes o inactivos" }
     await db.transaction(async (tx) => {
@@ -273,9 +273,11 @@ export async function updateFuelVehicleAction(
     const equipmentType = await db.query.fuelEquipmentTypes.findFirst({ where: eq(fuelEquipmentTypes.id, equipmentTypeId) })
     if (!equipmentType) return { ok: false, message: "El tipo de equipo no existe" }
     const { compatibleProductIds, operationalStatusReason, ...data } = vehicleValues(parsedData, equipmentType.slug)
+    // El estado lo marca la OT en taller; no se cambia desde el formulario (2026-12-02). La baja y la reactivación
+    // van en la ficha, con su propia acción y permiso (lib/services/fleet-decommission.ts).
     const statusChanged = data.operationalStatus !== undefined && data.operationalStatus !== existing.operationalStatus
-    if (statusChanged && !operationalStatusReason) {
-      return { ok: false, message: "Debes indicar el motivo del cambio de estado", fieldErrors: { operationalStatusReason: ["Motivo requerido al cambiar el estado"] } }
+    if (statusChanged) {
+      return { ok: false, message: "El estado lo marca la orden de trabajo en taller. Para dar de baja o reactivar el equipo, usa su ficha.", fieldErrors: { operationalStatus: ["El estado no se cambia desde el formulario"] } }
     }
     // Con el medidor que el equipo tendrá al guardar: si el formulario no lo envía, vale el actual.
     if ((data.meterType ?? existing.meterType) !== "none" && compatibleProductIds.length === 0) {
@@ -319,14 +321,6 @@ export async function updateFuelVehicleAction(
           async () => { await recomputeVehicles(tx, [id]) },
         )
       }
-      if (statusChanged) {
-        await setVehicleOperationalStatus(tx, {
-          vehicleId: id,
-          status: data.operationalStatus!,
-          reason: operationalStatusReason!,
-          actorUserId: session.user.id,
-        })
-      }
       await tx.delete(fuelVehicleProducts).where(eq(fuelVehicleProducts.vehicleId, id))
       if (compatibleProductIds.length > 0) {
         await tx.insert(fuelVehicleProducts).values(compatibleProductIds.map((productId) => ({ vehicleId: id, productId })))
@@ -365,6 +359,53 @@ const REASON_TOO_SHORT: ActionState = {
   fieldErrors: { reason: ["Explica el motivo en al menos 5 caracteres"] },
 }
 
+/** Un equipo del padrón, con lo que su activación necesita saber. */
+type ActivationRow = { id: string; isActive: boolean; worksiteId: string; operationalStatus: string }
+
+/**
+ * Activar o desactivar un equipo (2026-12-02). Desactivar es darlo de baja: lo hace `decommissionVehicle`, con el
+ * permiso `flota:decommission`, el motivo y la fecha de hoy, y sin OT abierta. Activar un equipo dado de baja es su
+ * reactivación (`reactivateVehicle`, permiso `flota:reactivate`, motivo). Activar un inactivo que no está en baja
+ * (un estado anterior a la baja) conserva la vía de siempre.
+ */
+async function applyActivation(session: Session, row: ActivationRow, activate: boolean, reason: string): Promise<ActionState> {
+  const actor = { userId: session.user.id, email: session.user.email ?? null }
+  const scope = { canAccess: (worksiteId: string) => canManageFuelVehicleWorksite(session, worksiteId) }
+  if (!activate) {
+    if (!can(session, "flota:decommission")) return { ok: false, message: "No tienes permiso para dar de baja equipos" }
+    const result = await decommissionVehicle(actor, { vehicleId: row.id, reason, effectiveOn: todayInChile() }, scope)
+    return result.ok ? { ok: true, message: result.message } : { ok: false, message: result.message, fieldErrors: result.fieldErrors }
+  }
+  if (row.operationalStatus === "baja") {
+    if (!can(session, "flota:reactivate")) return { ok: false, message: "Solo un administrador puede reactivar un equipo dado de baja" }
+    const result = await reactivateVehicle(actor, { vehicleId: row.id, reason }, scope)
+    return result.ok ? { ok: true, message: result.message } : { ok: false, message: result.message, fieldErrors: result.fieldErrors }
+  }
+  // Un equipo inactivo que no está en baja: se activa como siempre, con control optimista y auditoría en la transacción.
+  const outcome = await db.transaction(async (tx) => {
+    const [updated] = await tx.update(fuelVehicles)
+      .set({ isActive: true, updatedAt: new Date().toISOString() })
+      .where(and(eq(fuelVehicles.id, row.id), eq(fuelVehicles.isActive, row.isActive)))
+      .returning({ id: fuelVehicles.id })
+    if (!updated) return null
+    await recordAudit({
+      userId: session.user.id,
+      userEmail: session.user.email ?? undefined,
+      action: "update",
+      entityType: "fuel_vehicle",
+      entityId: row.id,
+      oldState: { isActive: row.isActive },
+      newState: { isActive: true, reason },
+    }, tx)
+    // Si está en Mantención, es su reactivación: motivo en el perfil y fila en su historial.
+    const inMaintenance = row.isActive ? false : await recordFleetActivation(tx, { userId: session.user.id }, row.id, true, reason)
+    return { inMaintenance }
+  })
+  if (!outcome) return { ok: false, message: "El vehículo cambió en otra sesión. Recarga antes de continuar." }
+  if (outcome.inMaintenance) revalidatePath("/mantencion/equipos")
+  return { ok: true, message: "Vehículo activado" }
+}
+
 export async function toggleFuelVehicleActiveAction(id: string, activate: boolean, reason: string): Promise<ActionState> {
   let session
   try { session = await requirePermission("admin:fleet_vehicles", FLEET_CATALOG_PATH) }
@@ -380,39 +421,13 @@ export async function toggleFuelVehicleActiveAction(id: string, activate: boolea
   }
 
   try {
-    // Control optimista (mismo patrón que loads.ts): el estado esperado viaja
-    // en el WHERE, no sólo en la lectura previa — CO-025/CO-028 pedía además
-    // que la baja quedara auditada, cosa que antes no pasaba en absoluto.
-    const updated = await db.transaction(async (tx) => {
-      const [row] = await tx.update(fuelVehicles)
-        .set({ isActive: activate, updatedAt: new Date().toISOString() })
-        .where(and(eq(fuelVehicles.id, id), eq(fuelVehicles.isActive, existing.isActive)))
-        .returning({ id: fuelVehicles.id })
-      if (!row) return null
-
-      await recordAudit({
-        userId: session.user.id,
-        userEmail: session.user.email ?? undefined,
-        action: "update",
-        entityType: "fuel_vehicle",
-        entityId: id,
-        oldState: { isActive: existing.isActive },
-        newState: { isActive: activate, reason: trimmedReason },
-      }, tx)
-      // Si está en Mantención, es su baja o su reactivación: motivo en el perfil y fila en su historial.
-      const inMaintenance = existing.isActive !== activate
-        ? await recordFleetActivation(tx, { userId: session.user.id }, id, activate, trimmedReason)
-        : false
-      return { ...row, inMaintenance }
-    })
-    if (!updated) {
-      return { ok: false, message: "El vehículo cambió en otra sesión. Recarga antes de continuar." }
+    const outcome = await applyActivation(session, existing, activate, trimmedReason)
+    if (outcome.ok) {
+      revalidatePath(FLEET_CATALOG_PATH)
+      revalidatePath("/flota")
+      revalidateVehicleFicha(id)
     }
-    revalidatePath(FLEET_CATALOG_PATH)
-    revalidatePath("/flota")
-    revalidateVehicleFicha(id)
-    if (updated.inMaintenance) revalidatePath("/mantencion/equipos")
-    return { ok: true, message: activate ? "Vehículo activado" : "Vehículo desactivado" }
+    return outcome
   } catch (e) {
     return { ok: false, message: await dbErrMsg(e, activate ? "Error al activar" : "Error al desactivar") }
   }
@@ -434,40 +449,33 @@ export async function bulkToggleFuelVehicleActiveAction(_prev: ActionState, form
   if (ids.length > 100) return { ok: false, message: "Máximo 100 vehículos por operación" }
 
   try {
-    const now = new Date().toISOString()
     const scope = worksiteScopeSql(session, fuelVehicles.worksiteId)
     const where = scope ? and(inArray(fuelVehicles.id, ids), scope) : inArray(fuelVehicles.id, ids)
-    const updated = await db.transaction(async (tx) => {
-      const visible = await tx.select({ id: fuelVehicles.id, isActive: fuelVehicles.isActive }).from(fuelVehicles).where(where)
-      if (visible.length !== ids.length) {
-        throw new Error("Uno o más vehículos no existen o están fuera de tu alcance")
-      }
-      const rows = await tx.update(fuelVehicles)
-        .set({ isActive: activate, updatedAt: now })
-        .where(where)
-        .returning({ id: fuelVehicles.id })
-      // Una fila de auditoría por vehículo: un resumen agregado no dice cuál
-      // cambió ni desde qué estado (CO-025/CO-028).
-      let inMaintenance = 0
-      for (const vehicle of visible) {
-        if (vehicle.isActive !== activate && await recordFleetActivation(tx, { userId: session.user.id }, vehicle.id, activate, reason)) inMaintenance++
-        await recordAudit({
-          userId: session.user.id,
-          userEmail: session.user.email ?? undefined,
-          action: "update",
-          entityType: "fuel_vehicle",
-          entityId: vehicle.id,
-          oldState: { isActive: vehicle.isActive },
-          newState: { isActive: activate, reason },
-        }, tx)
-      }
-      return { rows, inMaintenance }
-    })
+    const rows = await db.select({
+      id: fuelVehicles.id,
+      isActive: fuelVehicles.isActive,
+      worksiteId: fuelVehicles.worksiteId,
+      operationalStatus: fuelVehicles.operationalStatus,
+    }).from(fuelVehicles).where(where)
+    if (rows.length !== ids.length) return { ok: false, message: "Uno o más vehículos no existen o están fuera de tu alcance" }
 
+    // Cada equipo es su propia operación (una baja tiene su transacción y sus reglas): se aplican una por una y se
+    // informa cuáles no cambiaron y por qué. Un equipo con OT abierta no se da de baja aunque los demás sí.
+    let done = 0
+    const failures: string[] = []
+    for (const row of rows) {
+      const outcome = await applyActivation(session, row, activate, reason)
+      if (outcome.ok) done++
+      else failures.push(outcome.message ?? "No se pudo cambiar un equipo")
+    }
     revalidatePath(FLEET_CATALOG_PATH)
     revalidatePath("/flota")
-    if (updated.inMaintenance > 0) revalidatePath("/mantencion/equipos")
-    return { ok: true, message: `${updated.rows.length} ${pluralize(updated.rows.length, "vehículo")} ${pluralize(updated.rows.length, activate ? "activado" : "desactivado", activate ? "activados" : "desactivados")}` }
+    revalidatePath("/mantencion/equipos")
+    if (done === 0) return { ok: false, message: failures[0] ?? "Ningún equipo cambió" }
+    const base = `${done} ${pluralize(done, "vehículo")} ${pluralize(done, activate ? "activado" : "desactivado", activate ? "activados" : "desactivados")}`
+    if (failures.length === 0) return { ok: true, message: base }
+    const unique = [...new Set(failures)].slice(0, 3).join(" ")
+    return { ok: true, message: `${base}. ${failures.length} no ${failures.length === 1 ? "cambió" : "cambiaron"}: ${unique}` }
   } catch (e) {
     return { ok: false, message: await dbErrMsg(e, activate ? "Error al activar" : "Error al desactivar") }
   }

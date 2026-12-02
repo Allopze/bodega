@@ -33,7 +33,6 @@ export default async function FleetCatalogsPage() {
       <CatalogLinks permissions={session.user.permissions} />
       <FleetAdminSettings
         warningDays={settings.warningDays}
-        defaultVehicleStatus={settings.defaultVehicleStatus}
       />
     </PageContainer>
   )

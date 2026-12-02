@@ -39,12 +39,12 @@ function doc(vehicleId: string, documentType: string, expiresAt: string | null):
 }
 
 describe("countStoppedVehicles", () => {
-  it("cuenta mantención y fuera de servicio, y deja fuera a los operativos", () => {
+  it("cuenta mantención y reparación, y deja fuera a los operativos", () => {
     const result = countStoppedVehicles([
       vehicle("a", { operationalStatus: "operativo" }),
       vehicle("b", { operationalStatus: "mantencion" }),
       vehicle("c", { operationalStatus: "mantencion" }),
-      vehicle("d", { operationalStatus: "fuera_servicio" }),
+      vehicle("d", { operationalStatus: "reparacion" }),
     ])
     expect(result).toEqual({ total: 3, inMaintenance: 2, outOfService: 1 })
   })
@@ -58,7 +58,7 @@ describe("countStoppedVehicles", () => {
     const fleet = [
       vehicle("a", { operationalStatus: "operativo" }),
       vehicle("b", { operationalStatus: "mantencion" }),
-      vehicle("c", { operationalStatus: "fuera_servicio" }),
+      vehicle("c", { operationalStatus: "reparacion" }),
       vehicle("d", { operationalStatus: "estado_desconocido" }),
     ]
     const listRows = filterFleetOverviewRows(

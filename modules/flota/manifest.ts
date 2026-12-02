@@ -11,6 +11,9 @@ export const flotaModule = {
     "flota:manage_licenses",
     "flota:export",
     "flota:transfer",
+    // Baja y reactivación de un equipo (2026-12-02): la baja la hace quien administra la flota; la reactivación, sólo el administrador.
+    "flota:decommission",
+    "flota:reactivate",
     "flota:view_shifts",
     "flota:manage_shifts",
     "flota:personal_use",
@@ -32,6 +35,8 @@ export const flotaModule = {
     // la plataforma. Al estrenarse se copia de `flota:view` (`PERMISSION_MIRRORS` en lib/auth/bootstrap.ts).
     "flota:export": { id: "p-flot-export", description: "Exportar a Excel los vehículos y los indicadores GPS" },
     "flota:transfer": { id: "p-flot-transfer", description: "Trasladar equipos entre faenas y anular traslados" },
+    "flota:decommission": { id: "p-flot-decommission", description: "Dar de baja un equipo (con motivo y fecha; sin OT abierta)" },
+    "flota:reactivate": { id: "p-flot-reactivate", description: "Reactivar un equipo dado de baja (excepcional, con motivo)" },
     "flota:view_shifts": { id: "p-flot-view-shifts", description: "Ver turnos de operación y ralentí por operador" },
     "flota:manage_shifts": { id: "p-flot-manage-shifts", description: "Registrar, editar y anular turnos de operación" },
     "flota:personal_use": { id: "p-flot-personal-use", description: "Marcar uso personal de equipos" },
@@ -132,6 +137,9 @@ export const flotaModule = {
     { roleSlug: "administrador", permission: "flota:transfer" },
     { roleSlug: "jefe_mantencion", permission: "flota:transfer" },
     { roleSlug: "jefa_chome", permission: "flota:transfer" },
+    { roleSlug: "administrador", permission: "flota:decommission" },
+    { roleSlug: "jefe_mantencion", permission: "flota:decommission" },
+    { roleSlug: "administrador", permission: "flota:reactivate" },
     { roleSlug: "administrador", permission: "flota:view_shifts" },
     { roleSlug: "jefa_chome", permission: "flota:view_shifts" },
     { roleSlug: "jefe_mantencion", permission: "flota:view_shifts" },

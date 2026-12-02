@@ -54,7 +54,7 @@ function unavailable(key: AttentionTileKey, label: string, detail = NOT_COMPUTED
   return { key, label, value: NO_DATA, valueKind: "text", detail, tone: "neutral", href: ATTENTION_HREFS[key] }
 }
 
-/** Equipos en mantención o fuera de servicio. `fleetSize` distingue «todo operativo» de «no hay equipos». */
+/** Equipos en mantención o en reparación. `fleetSize` distingue «todo operativo» de «no hay equipos». */
 export function stoppedTile(stopped: OperationalAttention["stoppedVehicles"], fleetSize: number): AttentionTile {
   const label = "Equipos detenidos"
   if (!stopped) return unavailable("stopped", label)
@@ -68,7 +68,7 @@ export function stoppedTile(stopped: OperationalAttention["stoppedVehicles"], fl
     label,
     value: stopped.total,
     valueKind: "number",
-    detail: `${count(stopped.inMaintenance)} en mantención · ${count(stopped.outOfService)} fuera de servicio`,
+    detail: `${count(stopped.inMaintenance)} en mantención · ${count(stopped.outOfService)} en reparación`,
     tone: "signal",
     href: ATTENTION_HREFS.stopped,
   }

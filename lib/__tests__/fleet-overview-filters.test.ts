@@ -49,18 +49,19 @@ describe("filterFleetOverviewRows", () => {
   // `/flota?estado=detenidos`: el Panel operacional enlaza aquí con su cifra de
   // equipos detenidos, así que lista y cifra tienen que coincidir.
   describe("alias estado=detenidos", () => {
-    const stopped = { ...rows[0]!, plate: "GG-HH-44", operationalStatus: "fuera_servicio" }
+    const stopped = { ...rows[0]!, plate: "GG-HH-44", operationalStatus: "reparacion" }
     const all = [...rows, stopped]
 
-    it("agrupa los vehículos en mantención o fuera de servicio y deja fuera a los operativos", () => {
+    it("agrupa los vehículos en mantención o en reparación y deja fuera a los operativos y a los dados de baja", () => {
       expect(filterFleetOverviewRows(all, { operationalStatus: FLEET_STOPPED_FILTER }, dates))
         .toEqual([rows[1], stopped])
       expect(FLEET_STOPPED_FILTER).toBe("detenidos")
     })
 
-    it("cubre exactamente los estados no operativos del catálogo", () => {
-      expect([...FLEET_STOPPED_STATUSES].sort())
-        .toEqual(FUEL_VEHICLE_STATUSES.filter((status) => status !== "operativo").sort())
+    it("cubre los estados que no producen por una OT (mantención y reparación), no las bajas (2026-12-02)", () => {
+      expect([...FLEET_STOPPED_STATUSES].sort()).toEqual(["mantencion", "reparacion"])
+      expect(FUEL_VEHICLE_STATUSES.filter((status) => status !== "operativo" && status !== "baja").sort())
+        .toEqual([...FLEET_STOPPED_STATUSES].sort())
     })
 
     it("se combina con los demás filtros", () => {
@@ -71,7 +72,7 @@ describe("filterFleetOverviewRows", () => {
     })
 
     it("un estado concreto sigue filtrando por igualdad y un valor desconocido no coincide con nada", () => {
-      expect(filterFleetOverviewRows(all, { operationalStatus: "fuera_servicio" }, dates)).toEqual([stopped])
+      expect(filterFleetOverviewRows(all, { operationalStatus: "reparacion" }, dates)).toEqual([stopped])
       expect(filterFleetOverviewRows(all, { operationalStatus: "operativo" }, dates)).toEqual([rows[0], rows[2]])
       expect(filterFleetOverviewRows(all, { operationalStatus: "inexistente" }, dates)).toEqual([])
       expect(filterFleetOverviewRows(all, { operationalStatus: "" }, dates)).toEqual(all)

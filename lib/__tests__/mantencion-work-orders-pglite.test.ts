@@ -445,10 +445,13 @@ describe("ingreso a taller", () => {
     })
   })
 
-  it("no pisa un `fuera_servicio` impuesto por otro módulo ni lo devuelve a operativo al terminar", async () => {
-    await testDb.update(schema.fuelVehicles).set({ operationalStatus: "fuera_servicio" }).where(eq(schema.fuelVehicles.id, IDS.truckBio))
-    const id = await finished()
-    expect(await vehicleStatus(IDS.truckBio)).toBe("fuera_servicio")
+  it("una baja no la pisa la salida de taller ni la devuelve a operativo (2026-12-02)", async () => {
+    const id = await inWorkshop()
+    await testDb.update(schema.fuelVehicles).set({ operationalStatus: "baja" }).where(eq(schema.fuelVehicles.id, IDS.truckBio))
+    await markAll(id, IDS.mecBio)
+    await linkedCorrective(IDS.mecBio, id, (await row(id)).vehicleId)
+    ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: new Date(Date.now() - 60_000).toISOString(), note: null }))
+    expect(await vehicleStatus(IDS.truckBio)).toBe("baja")
     expect((await row(id)).status).toBe("trabajo_terminado")
   })
 

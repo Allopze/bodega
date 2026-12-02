@@ -352,15 +352,17 @@ const DEFAULT_FLEET_ADMIN_SETTINGS: FleetAdminSettings = {
   defaultVehicleStatus: "operativo",
 }
 
+/**
+ * Un equipo nuevo nace operativo: el estado lo marca la OT en taller, así que la clave
+ * `fleet.default_vehicle_status` ya no se lee (2026-12-02). Los scripts que dan de alta equipos reciben
+ * `operativo` y no pueden crear un equipo en mantención sin OT.
+ */
 export async function getFleetAdminSettings(client: SettingsClient = db): Promise<FleetAdminSettings> {
-  const [warnRaw, statusRaw] = await Promise.all([
-    readSystemSetting("fleet.document.warning_days", client),
-    readSystemSetting("fleet.default_vehicle_status", client),
-  ])
+  const warnRaw = await readSystemSetting("fleet.document.warning_days", client)
   const warningParsed = parseIntStrict(warnRaw, DEFAULT_FLEET_ADMIN_SETTINGS.warningDays)
   return {
     warningDays: warningParsed >= 1 && warningParsed <= 365 ? warningParsed : DEFAULT_FLEET_ADMIN_SETTINGS.warningDays,
-    defaultVehicleStatus: statusRaw ?? DEFAULT_FLEET_ADMIN_SETTINGS.defaultVehicleStatus,
+    defaultVehicleStatus: DEFAULT_FLEET_ADMIN_SETTINGS.defaultVehicleStatus,
   }
 }
 
