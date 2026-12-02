@@ -14,6 +14,7 @@ import { signOutToMantLogin } from "@/lib/mantencion/client/session"
 import type { DeviceAccount, QueueRecordItem } from "@/lib/mantencion/client/types"
 import { plural } from "@/lib/mantencion/format"
 import { AppActionsProvider, AppDataProvider, TOAST_MS, type AppActions } from "./app-context"
+import { AppUpdater } from "./app-updater"
 import { Broken, Loading, NeedSignal, NoPermission, Revoked } from "./boot-screens"
 import { ChoiceDialog, ConfirmDialog, CONTENT_ID, MODALS_ID } from "./dialog"
 import { DoneScreen } from "./done-screen"
@@ -95,6 +96,13 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
   const { data, readError } = useDeviceData(activeUserId, base)
   const runtime = useMantRuntime(activeUserId, ready)
   const [draftAsk, setDraftAsk] = useState<{ kind: "P" | "C"; vehicleId: string | null; patch: Partial<FlowDraft>; preset: FlowDraft | null; existing: FlowDraft } | null>(null)
+
+  // Actualización automática (ver `AppUpdater`): sólo desde el inicio y sin hojas ni diálogos abiertos. Lo que se escribe en un
+  // registro o en una hoja no está guardado en ninguna parte; la cola y los borradores sí (IndexedDB).
+  //  - `screen.name !== "home"`: un registro a medias (`flow`) o la pantalla de «Registro guardado» (`done`).
+  //  - Los diálogos de este componente (`draftAsk`, `signOutAsk`, `chooseKind`). Las hojas y diálogos de las demás pantallas
+  //    los cuenta `AppUpdater` con `hasOpenModal()`, sin que este componente tenga que saber cuáles hay.
+  const updateBlocked = screen.name !== "home" || draftAsk !== null || signOutAsk !== null || chooseKind !== null
 
   const toast = useCallback((text: string) => {
     setMessage(text)
@@ -242,6 +250,7 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
     <>
       <div id={CONTENT_ID} className="mant-shell">{content}</div>
       <div id={MODALS_ID} />
+      <AppUpdater userId={activeUserId} runningVersion={appVersion} enabled={ready && data !== null} blocked={updateBlocked} />
       {/* La región viva queda siempre montada (así el lector anuncia cada aviso); el aviso es un botón que se cierra al
           tocarlo. Fuera del orden de Tab: se va solo y el foco nunca queda en algo que desaparece. */}
       <div role="status" aria-live="polite">

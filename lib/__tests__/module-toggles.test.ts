@@ -322,6 +322,10 @@ describe("module-toggles service", () => {
       expect(resolveModuleRoute("/api/mantencion/sync/ot")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/ot" })
     })
 
+    it("la consulta de versión de la app del mecánico cuelga de Registros: apagar el módulo la corta como al resto de /sync", () => {
+      expect(resolveModuleRoute("/api/mantencion/sync/version")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/registros" })
+    })
+
     it("resuelve aliases, endpoints y jobs con un owner canónico", () => {
       expect(resolveModuleRoute("/admin/auditoria")).toEqual({ moduleId: "admin", submoduleHref: "/admin" })
       expect(resolveModuleRoute("/prevencion/nueva")).toEqual({ moduleId: "sst", submoduleHref: "/prevencion/evaluaciones" })

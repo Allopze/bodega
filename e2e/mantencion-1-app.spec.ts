@@ -482,6 +482,148 @@ test.describe("Salir de un registro", () => {
   })
 })
 
+test.describe("Actualización automática tras un deploy", () => {
+  /**
+   * Un deploy con la app abierta se simula en el contexto del teléfono (`context.route`, que también ve las peticiones del service
+   * worker; `page.route` no): `/api/mantencion/sync/version` «publica» otra versión y el HTML de `/m/mantencion` que baja el worker
+   * lleva esa versión al final. Lo demás es la app, el worker y el servidor reales.
+   *
+   * La página recargada sigue corriendo el build REAL, así que sigue viendo «otra versión»: eso prueba además que el freno de
+   * 10 minutos corta el bucle (una sola recarga por versión publicada). Cada versión nueva usa otro nombre para no heredar el freno.
+   */
+  test("8 · deploy con la app abierta: recarga una vez desde el inicio; con un registro o una hoja abiertos espera; con la sesión vencida no recarga", async ({ browser }) => {
+    const telefono = await nuevoContexto(browser, { width: 390, height: 844 })
+    const pagina = await telefono.newPage()
+    const errores = vigilarConsola(pagina)
+    let cargas = 0
+    pagina.on("load", () => { cargas++ })
+    const intento = () => pagina.evaluate(() => sessionStorage.getItem("mant-update-attempt"))
+    const textoShell = () => pagina.evaluate(async () => (await (await caches.open("mant-shell-v2")).match("/m/mantencion"))?.text() ?? "")
+    // Lo que hace la app al volver a primer plano; evita esperar los 10 minutos del sondeo.
+    const volverAlPrimerPlano = () => pagina.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")) })
+    // Una comprobación negativa («no recarga») necesita una ventana: la descarga del HTML y la recarga tardan segundos, no milisegundos.
+    const dejarPasarTiempo = () => pagina.waitForTimeout(2_500)
+    try {
+      await entrar(pagina, MEC1)
+      await definirPin(pagina, PIN_MEC1)
+      await esperarSwListo(pagina)
+      cargas = 0
+
+      // 0 · Servidor real: misma versión que la página → no hay nada que actualizar. Y la versión que publica el servidor ES la que
+      // lleva el HTML de la app (de ahí la saca el worker): si algún día deja de estar en el HTML, ninguna actualización se aplicaría.
+      const respuestaVersion = pagina.waitForResponse((respuesta) => respuesta.url().endsWith("/api/mantencion/sync/version"))
+      await volverAlPrimerPlano()
+      const real = await respuestaVersion
+      expect(real.status()).toBe(200)
+      expect(real.headers()["cache-control"]).toContain("no-store")
+      const { version: versionReal } = await real.json() as { version: string }
+      expect(versionReal).toMatch(/^[\w.:+-]{1,40}$/)
+      expect(await (await telefono.request.get("/m/mantencion")).text()).toContain(versionReal)
+      await dejarPasarTiempo()
+      expect(cargas).toBe(0)
+
+      // A partir de aquí el «servidor» publica otra versión.
+      let publicada = "e2e-despliegue-1"
+      let htmlConLogin = false
+      let consultasVersion = 0
+      let descargasHtml = 0
+      await telefono.route("**/api/mantencion/sync/version", (ruta) => {
+        consultasVersion++
+        return ruta.fulfill({ status: 200, contentType: "application/json", headers: { "cache-control": "no-store" }, body: JSON.stringify({ version: publicada }) })
+      })
+      await telefono.route("**/m/mantencion", async (ruta) => {
+        if (ruta.request().method() !== "GET") return ruta.fallback()
+        descargasHtml++
+        // Sesión vencida: la app manda al login (el worker ve una redirección).
+        if (htmlConLogin) return ruta.fulfill({ status: 302, headers: { location: "/m/mantencion/entrar" } })
+        const original = await ruta.fetch()
+        // El cuerpo cambia de largo y llega ya descomprimido: esas dos cabeceras dejarían de ser ciertas.
+        const cabeceras = Object.fromEntries(Object.entries(original.headers()).filter(([nombre]) => !["content-length", "content-encoding"].includes(nombre)))
+        return ruta.fulfill({ status: original.status(), headers: cabeceras, body: `${await original.text()}<!-- ${publicada} -->` })
+      })
+
+      // 1 · Desde el inicio: recarga UNA vez y no entra en bucle aunque la página nueva siga viendo «otra versión».
+      await volverAlPrimerPlano()
+      await expect.poll(() => cargas, { timeout: 60_000 }).toBe(1)
+      await expect(pagina.getByRole("region", { name: "Nuevo registro" })).toBeVisible({ timeout: 30_000 })
+      const consultasTrasRecargar = consultasVersion
+      const descargasTrasRecargar = descargasHtml
+      const intentoTrasRecargar = await intento()
+      expect(intentoTrasRecargar).toContain("e2e-despliegue-1")
+      await volverAlPrimerPlano()
+      await expect.poll(() => consultasVersion).toBeGreaterThan(consultasTrasRecargar)
+      await dejarPasarTiempo()
+      expect(cargas).toBe(1)
+      expect(descargasHtml).toBe(descargasTrasRecargar)
+      expect(await intento()).toBe(intentoTrasRecargar)
+
+      // 2 · Con un registro abierto no recarga ni descarga nada; al salir al inicio (guardando el avance) sí, y el borrador sigue ahí.
+      publicada = "e2e-despliegue-2"
+      cargas = 0
+      await pagina.getByRole("button", { name: /^Mantención correctiva/ }).click()
+      const fila = pagina.getByRole("group", { name: "Equipos", exact: true }).getByRole("button").first()
+      const codigo = ((await fila.innerText()).split("\n")[0] ?? "").split(" · ")[0] ?? ""
+      await fila.click()
+      await pagina.getByRole("button", { name: `Continuar con ${codigo}`, exact: true }).click()
+      await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+      const consultasConRegistro = consultasVersion
+      const descargasConRegistro = descargasHtml
+      await volverAlPrimerPlano()
+      await expect.poll(() => consultasVersion).toBeGreaterThan(consultasConRegistro)
+      await dejarPasarTiempo()
+      expect(cargas).toBe(0)
+      expect(descargasHtml).toBe(descargasConRegistro)
+      await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+      // El diálogo de salida tampoco deja recargar.
+      await pagina.getByRole("button", { name: "Salir del registro", exact: true }).click()
+      const dialogo = pagina.getByRole("alertdialog", { name: "¿Salir del registro?" })
+      await expect(dialogo).toBeVisible()
+      await volverAlPrimerPlano()
+      await dejarPasarTiempo()
+      expect(cargas).toBe(0)
+      await dialogo.getByRole("button", { name: "Guardar y salir", exact: true }).click()
+      await expect.poll(() => cargas, { timeout: 60_000 }).toBe(1)
+      const borradores = pagina.getByRole("region", { name: "Registros sin terminar" })
+      await expect(borradores.getByText(new RegExp(`^Correctiva sin terminar · ${codigo}`))).toBeVisible({ timeout: 30_000 })
+
+      // 3 · Con una hoja del inicio abierta tampoco; al cerrarla, sí.
+      publicada = "e2e-despliegue-3"
+      cargas = 0
+      await pagina.getByRole("button", { name: /^Cuenta de .*Cambiar de cuenta/ }).click()
+      const hoja = pagina.getByRole("dialog")
+      await expect(hoja).toBeVisible()
+      const consultasConHoja = consultasVersion
+      await volverAlPrimerPlano()
+      await expect.poll(() => consultasVersion).toBeGreaterThan(consultasConHoja)
+      await dejarPasarTiempo()
+      expect(cargas).toBe(0)
+      await expect(hoja).toBeVisible()
+      await hoja.getByRole("button", { name: "Cerrar", exact: true }).first().click()
+      await expect.poll(() => cargas, { timeout: 60_000 }).toBe(1)
+      await expect(pagina.getByRole("region", { name: "Nuevo registro" })).toBeVisible({ timeout: 30_000 })
+
+      // 4 · Sesión vencida: el HTML nuevo es una redirección al login. El worker no lo guarda como «la app» y la app no recarga hacia el login.
+      publicada = "e2e-despliegue-4"
+      htmlConLogin = true
+      cargas = 0
+      const shellAntes = await textoShell()
+      expect(shellAntes).not.toBe("")
+      const descargasAntes = descargasHtml
+      await volverAlPrimerPlano()
+      await expect.poll(() => descargasHtml).toBeGreaterThan(descargasAntes)
+      await dejarPasarTiempo()
+      expect(cargas).toBe(0)
+      expect(await textoShell()).toBe(shellAntes)
+      await expect(pagina.getByRole("region", { name: "Nuevo registro" })).toBeVisible()
+      expect(await intento()).toContain("e2e-despliegue-4")
+
+      expect(errores).toEqual([])
+    } finally {
+      await telefono.close()
+    }
+  })
+})
+
 test.describe("Tablet compartida", () => {
   test("3 · dos mecánicos sin señal con cambio de cuenta por PIN: cada registro llega con su autor", async ({ browser }) => {
     const tablet = await nuevoContexto(browser, { width: 820, height: 1180 })

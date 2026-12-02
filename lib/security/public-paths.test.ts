@@ -24,6 +24,14 @@ describe("rutas públicas del proxy", () => {
     expect(isPublicPath("/mantencion/registros")).toBe(false)
   })
 
+  // La consulta de versión de la app del mecánico se autentica con Bearer dentro del handler, como el resto de /sync.
+  it("abre la consulta de versión de la app del mecánico y nada más de /api/mantencion", () => {
+    expect(isPublicPath("/api/mantencion/sync/version")).toBe(true)
+    expect(isPublicPath("/api/mantencion/sync/version-x")).toBe(false)
+    expect(isPublicPath("/api/mantencion/dispositivo")).toBe(false)
+    expect(isPublicPath("/api/mantencion")).toBe(false)
+  })
+
   it("abre sólo el shell offline RE-20, no los expedientes", () => {
     expect(isPublicPath("/prevencion/incidentes/re20-offline")).toBe(true)
     expect(isPublicPath("/prevencion/incidentes/re20-offline-x")).toBe(false)
