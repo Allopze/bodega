@@ -47,6 +47,8 @@ export interface MatricesUnidadInforme {
   pauta: string
   /** Lectura inicial que se pierde al cambiar la unidad (la de la unidad vieja). */
   lecturaInicialPerdida: { valor: number; fecha: string | null } | null
+  /** Lectura inicial en la unidad nueva, de una planilla (con su fuente). */
+  lecturaInicialNueva: { valor: number; fecha: string; fuente: string } | null
 }
 
 export interface MatricesAsignacionInforme {
@@ -181,7 +183,10 @@ export function formatMatricesInforme(informe: MatricesInforme): string {
     const lost = unit.lecturaInicialPerdida
       ? ` · pierde la lectura inicial ${formatNumber(unit.lecturaInicialPerdida.valor)} (${unit.lecturaInicialPerdida.fecha ? formatDate(unit.lecturaInicialPerdida.fecha) : "sin fecha"})`
       : ""
-    lines.push(`   · ${unit.codigo}: ${unit.de} → ${unit.a} · pauta «${unit.pauta}»${lost}`)
+    const nueva = unit.lecturaInicialNueva
+      ? ` · lectura inicial ${formatNumber(unit.lecturaInicialNueva.valor)} (${formatDate(unit.lecturaInicialNueva.fecha)}, ${unit.lecturaInicialNueva.fuente})`
+      : ""
+    lines.push(`   · ${unit.codigo}: ${unit.de} → ${unit.a} · pauta «${unit.pauta}»${lost}${nueva}`)
   }
   for (const item of informe.unidadesOmitidas) lines.push(`   · omitida ${item.codigo}: ${item.motivo}`)
   lines.push("")
