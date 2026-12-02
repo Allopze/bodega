@@ -282,6 +282,8 @@ export function RecordStepPauta({ draft, dispatch, row }: { draft: FlowDraft; di
                     {item.name}
                     {item.manufacturerWarning && <span className="ml-2 text-xs text-[var(--color-warning-ink)]">Confirmar con pauta del fabricante</span>}
                   </p>
+                  {item.detail && <p className="text-sm text-[var(--color-text-muted)]">{item.detail}</p>}
+                  {item.brandNote && <p className="text-xs text-[var(--color-text-muted)]">{"Para esta marca: " + item.brandNote}</p>}
                   <div role="group" aria-label={item.name} className="flex flex-wrap gap-2">
                     {VALUE_LABELS.map(([mark, label]) => (
                       <Button key={mark} type="button" size="sm" variant={value === mark ? "primary" : "secondary"} aria-pressed={value === mark}

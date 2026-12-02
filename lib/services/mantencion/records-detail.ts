@@ -34,6 +34,8 @@ export interface RecordDetailItem {
   value: MantItemValue
   reason: string | null
   manufacturerWarning: boolean
+  /** Detalle con que se firmó el punto (matrices de pautas, 2026-12); `null` o ausente = el registro no lo tiene. */
+  detail?: string | null
 }
 
 export interface RecordDetailPhoto {
@@ -258,7 +260,7 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
   const groups = new Map<string, RecordDetailItem[]>()
   for (const item of items) {
     const list = groups.get(item.groupName) ?? []
-    list.push({ key: item.itemKey, name: item.itemName, value: item.value as MantItemValue, reason: item.reason, manufacturerWarning: item.manufacturerWarning })
+    list.push({ key: item.itemKey, name: item.itemName, value: item.value as MantItemValue, reason: item.reason, manufacturerWarning: item.manufacturerWarning, detail: item.itemDetail })
     groups.set(item.groupName, list)
   }
 

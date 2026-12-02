@@ -246,6 +246,13 @@ describe("detalle de un registro", () => {
     expect(screen.getByText(/Confirmar con la pauta del fabricante: Revisión pastillas/)).toBeTruthy()
   })
 
+  it("un punto no realizado muestra el detalle con que se firmó, bajo su motivo (matrices de pautas, 2026-12)", () => {
+    render(<PreventiveSection detail={detail({ groups: [
+      { name: "Frenos", items: [{ key: "k4", name: "Revisión pastillas", value: "NR", reason: "Falta repuesto", manufacturerWarning: false, detail: "Medir espesor en las cuatro ruedas" }] },
+    ] })} />)
+    expect(screen.getByText("Revisión pastillas: Medir espesor en las cuatro ruedas")).toBeTruthy()
+  })
+
   it("las alertas son una lista con nombre: dicen qué pasó, qué hacer y enlazan al duplicado y a la foto", () => {
     render(<RecordAlerts detail={detail({
       readingJumpAlert: true, duplicateOf: { id: "rec-0", folio: "MP-BIO-0000" },

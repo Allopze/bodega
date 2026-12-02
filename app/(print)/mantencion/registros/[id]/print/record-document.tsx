@@ -212,6 +212,7 @@ function GroupRows({ group }: { group: RecordDetail["groups"][number] }) {
         <tr key={item.key}>
           <td>
             {item.name}
+            {item.detail && <div className="det">{item.detail}</div>}
             {item.manufacturerWarning && <div className="warn">Confirmar con pauta del fabricante</div>}
           </td>
           <td className={`res ${item.value === "NR" ? "nr" : ""}`}>{ITEM_VALUE_LABEL[item.value]}</td>

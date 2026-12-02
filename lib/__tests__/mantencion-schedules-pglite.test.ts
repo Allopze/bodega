@@ -35,6 +35,7 @@ const {
 const {
   renameSchedule, setScheduleCell, addScheduleItem, setScheduleItemActive, addScheduleInterval,
   setScheduleIntervalActive, clearIntervalReview, setScheduleBrandRule, publishSchedule, discardScheduleDraft, scheduleDraftDiff,
+  setScheduleItemDetail, setScheduleItemRequires, setScheduleBrandRuleNote,
 } = await import("@/lib/services/mantencion/schedule-editor")
 const { getCurrentScheduleSnapshots } = await import("@/lib/services/mantencion/schedule-versions")
 const { loadFleet } = await import("@/lib/services/mantencion/fleet")
@@ -554,13 +555,38 @@ describe("exportar", () => {
     await workbook.xlsx.load(Buffer.from(result.base64, "base64") as never)
     expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(["Camiones y tractos", "Metadatos"])
     const sheet = workbook.getWorksheet("Camiones y tractos")!
-    expect(sheet.getRow(1).values).toEqual([undefined, "Sistema", "Ítem", "10.000 km", "20.000 km", "40.000 km", "60.000 km", "80.000 km", "Nota"])
+    expect(sheet.getRow(1).values).toEqual([undefined, "Sistema", "Ítem", "Detalle", "Aplica si", "10.000 km", "20.000 km", "40.000 km", "60.000 km", "80.000 km", "Nota"])
     expect(sheet.getRow(2).getCell(2).value).toBe("Inspección visual")
     // Tras la fila del ítem «Inspección visual» y la del ancla (sistema «Soporte») vienen las reglas por marca.
     expect(sheet.getRow(5).getCell(1).value).toBe("Reglas por marca")
     expect(sheet.getRow(6).getCell(3).value).toBe("Scania")
     expect(sheet.getRow(7).getCell(3).value).toBe("No aplica")
     expect((await audits("mant_schedule_export")).length).toBe(1)
+  })
+
+  it("el Excel trae el detalle, la condición («Aplica si») y las notas por marca de la versión publicada", async () => {
+    const item = (await loadScheduleEditor(sourceId, "all"))!.groups[0]!.items[0]!
+    ok(await setScheduleItemDetail(actor, { scheduleId: sourceId, itemId: item.id, detail: "Revisar nivel; cambiar según manual" }))
+    ok(await setScheduleItemRequires(actor, { scheduleId: sourceId, itemId: item.id, requires: ["pluma", "ampliroll"] }))
+    ok(await setScheduleBrandRuleNote(actor, { scheduleId: sourceId, itemId: item.id, brandId: BRAND.scania, note: "Aceite 15W-40, norma API CI-4" }))
+    await publish()
+    try {
+      const workbook = new ExcelJS.Workbook()
+      await workbook.xlsx.load(Buffer.from((await exportSchedules(session, { scheduleIds: [sourceId] })).base64, "base64") as never)
+      const sheet = workbook.getWorksheet("Camiones y tractos")!
+      const row = sheet.getRows(2, sheet.rowCount)!.find((candidate) => candidate.getCell(2).value === item.name)!
+      expect(row.getCell(3).value).toBe("Revisar nivel; cambiar según manual")
+      expect(row.getCell(4).value).toBe("Tiene Ampliroll o Pluma")
+      const title = sheet.getRows(1, sheet.rowCount)!.find((candidate) => candidate.getCell(1).value === "Notas por marca")!
+      expect(sheet.getRow(title.number + 1).getCell(3).value).toBe("Marca")
+      const noteRow = sheet.getRow(title.number + 2)
+      expect([noteRow.getCell(2).value, noteRow.getCell(3).value, noteRow.getCell(4).value]).toEqual([item.name, "Scania", "Aceite 15W-40, norma API CI-4"])
+    } finally {
+      ok(await setScheduleItemDetail(actor, { scheduleId: sourceId, itemId: item.id, detail: "" }))
+      ok(await setScheduleItemRequires(actor, { scheduleId: sourceId, itemId: item.id, requires: [] }))
+      ok(await setScheduleBrandRuleNote(actor, { scheduleId: sourceId, itemId: item.id, brandId: BRAND.scania, note: "" }))
+      await publish()
+    }
   })
 
   it("D4: el Excel trae la versión PUBLICADA, no el borrador, y la hoja de metadatos avisa de los cambios sin publicar", async () => {

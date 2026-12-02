@@ -175,6 +175,8 @@ describe("OtRecordSheet: preventiva", () => {
     expect(sheet.getByText(/correspondería la de 20\.000 km/)).toBeTruthy()
     fireEvent.click(sheet.getByRole("button", { name: "Continuar" }))
     expect(await sheet.findByText(/Paso 2 de 4 · Pauta/)).toBeTruthy()
+    // El detalle del punto va en segunda línea bajo su nombre (matrices de pautas, 2026-12).
+    expect(sheet.getByText("Revisar el nivel con la varilla")).toBeTruthy()
     fireEvent.click(sheet.getByRole("button", { name: "Continuar a fotos" }))
     expect(await sheet.findByText("Falta 1 ítem por marcar.")).toBeTruthy()
     fireEvent.click(within(sheet.getByRole("group", { name: "Revisión aceite motor" })).getByRole("button", { name: "No realizado" }))

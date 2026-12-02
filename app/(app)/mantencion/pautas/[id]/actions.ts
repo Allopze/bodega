@@ -5,10 +5,12 @@ import { z } from "zod"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { guardPermission } from "@/lib/auth/can"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
+import { MANT_EQUIPMENT_FEATURES } from "@/lib/mantencion/features"
 import { assignEquipment, assignEquipmentChanges, type AssignSummary } from "@/lib/services/mantencion/schedule-assign"
 import {
   addScheduleInterval, addScheduleItem, clearIntervalReview, discardScheduleDraft, publishSchedule, renameSchedule,
-  setScheduleBrandRule, setScheduleCell, setScheduleIntervalActive, setScheduleItemActive, type ScheduleEditResult,
+  setScheduleBrandRule, setScheduleBrandRuleNote, setScheduleCell, setScheduleIntervalActive, setScheduleItemActive, setScheduleItemDetail,
+  setScheduleItemRequires, type ScheduleEditResult,
 } from "@/lib/services/mantencion/schedule-editor"
 
 /**
@@ -87,6 +89,32 @@ export async function setBrandRuleAction(input: { scheduleId: string; activity: 
     z.object({ scheduleId: id, activity: z.string().min(1).max(300), brandId: id, value: z.enum(["A", "W", "X"]) }),
     input,
     (d, who) => setScheduleBrandRule(who, d),
+  )
+}
+
+/**
+ * Detalle del punto (matrices de pautas, 2026-12). El largo lo fija el servicio (300 caracteres, con su error de campo);
+ * aquí sólo se acota lo que llega para no aceptar un cuerpo desmedido.
+ */
+export async function setScheduleItemDetailAction(input: { scheduleId: string; itemId: string; detail: string }) {
+  return edit(z.object({ scheduleId: id, itemId: id, detail: z.string().max(1000) }), input, (d, who) => setScheduleItemDetail(who, d))
+}
+
+/** Condición del punto: características del catálogo cerrado; lista vacía = aplica siempre. */
+export async function setScheduleItemRequiresAction(input: { scheduleId: string; itemId: string; requires: string[] }) {
+  return edit(
+    z.object({ scheduleId: id, itemId: id, requires: z.array(z.enum(MANT_EQUIPMENT_FEATURES)).max(MANT_EQUIPMENT_FEATURES.length) }),
+    input,
+    (d, who) => setScheduleItemRequires(who, d),
+  )
+}
+
+/** Nota por marca de un punto (norma de aceite, scanner…). Vacía = se quita la nota. */
+export async function setScheduleBrandRuleNoteAction(input: { scheduleId: string; itemId: string; brandId: string; note: string }) {
+  return edit(
+    z.object({ scheduleId: id, itemId: id, brandId: id, note: z.string().max(1000) }),
+    input,
+    (d, who) => setScheduleBrandRuleNote(who, d),
   )
 }
 

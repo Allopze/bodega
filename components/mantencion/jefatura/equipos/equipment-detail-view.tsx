@@ -221,6 +221,8 @@ export function EquipmentDetailView({
               initial={edit.initial}
               readingLocked={data.recordCount > 0}
               expectedUpdatedAt={edit.expectedUpdatedAt}
+              features={edit.features ?? []}
+              scheduleFeatures={edit.scheduleFeatures}
               extra={({ error, scheduleId }) => (
                 <EquipmentPriorPreventiveFields
                   unit={data.unit}
