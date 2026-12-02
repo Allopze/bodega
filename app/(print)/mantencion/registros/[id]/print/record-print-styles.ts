@@ -50,6 +50,7 @@ export const RECORD_PRINT_STYLES = `
   td.res.nr { color: #8a4300; }
   td.num { text-align: right; white-space: nowrap; }
   .warn { color: #6b4e00; font-size: 9.5px; }
+  .det { color: #4b4f54; font-size: 9.5px; }
   .sub-line { display: block; margin-top: 2px; color: #4b4f54; font-size: 9.5px; font-weight: 400; }
   .note { margin: 4px 0 0; white-space: pre-wrap; }
 

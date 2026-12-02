@@ -6,9 +6,14 @@ import { formatDate } from "@/lib/utils"
 import { type PriorPreventiveInput, isRealDate } from "./prior-preventive"
 import { type EquipmentCatalogs, type EquipmentCurrent, type FieldErrors } from "./types"
 
-/** Lo que es de Mantención en la ficha del equipo: su pauta, su lectura inicial y la preventiva declarada. */
+/** Lo que es de Mantención en la ficha del equipo: su pauta, sus características, su lectura inicial y la preventiva declarada. */
 export interface EquipmentPlanInput {
   scheduleId: string | null
+  /**
+   * Características (2026-12, lista cerrada de `lib/mantencion/features.ts`): `undefined` = no vienen en esta edición (se conservan);
+   * una lista, aunque vacía, reemplaza las guardadas. La valida `updateEquipmentPlanTx`.
+   */
+  features?: readonly string[]
   initialReading: number | null
   initialReadingDate: string | null
   /**

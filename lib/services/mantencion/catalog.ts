@@ -76,6 +76,7 @@ export function toCatalogEquipment(row: FleetRow): CatalogEquipment {
     worksiteId: row.worksiteId,
     worksiteName: row.worksiteName,
     scheduleId: row.scheduleId,
+    features: row.features,
     readings,
     initialReading: row.initialReading,
     state: row.status.state,

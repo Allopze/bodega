@@ -40,7 +40,7 @@ export async function buildScheduleSnapshot(client: Reader, scheduleId: string, 
     itemIds.length
       ? client.select().from(mantScheduleItemIntervals).where(inArray(mantScheduleItemIntervals.itemId, itemIds))
       : Promise.resolve([]),
-    client.select({ itemId: mantScheduleBrandRules.itemId, brandId: mantScheduleBrandRules.brandId, value: mantScheduleBrandRules.value })
+    client.select({ itemId: mantScheduleBrandRules.itemId, brandId: mantScheduleBrandRules.brandId, value: mantScheduleBrandRules.value, note: mantScheduleBrandRules.note })
       .from(mantScheduleBrandRules)
       .where(and(eq(mantScheduleBrandRules.scheduleId, scheduleId), isNotNull(mantScheduleBrandRules.itemId))),
   ])
@@ -62,12 +62,20 @@ export async function buildScheduleSnapshot(client: Reader, scheduleId: string, 
             key: item.itemKey,
             name: item.name,
             applies: intervals.map((interval) => applies.get(`${item.id}:${interval.id}`) ?? false),
+            // Campos de 2026-12: sólo cuando tienen valor, así una pauta sin detalles no cambia su snapshot.
+            ...(item.detail ? { detail: item.detail } : {}),
+            ...(item.requires.length ? { requires: [...item.requires] } : {}),
           })),
       }))
       .filter((group) => group.items.length > 0),
     brandRules: rules
       .filter((rule) => rule.itemId && keyById.has(rule.itemId))
-      .map((rule) => ({ itemKey: keyById.get(rule.itemId!)!, brandId: rule.brandId, value: rule.value as MantBrandRuleValue })),
+      .map((rule) => ({
+        itemKey: keyById.get(rule.itemId!)!,
+        brandId: rule.brandId,
+        value: rule.value as MantBrandRuleValue,
+        ...(rule.note ? { note: rule.note } : {}),
+      })),
   }
 }
 

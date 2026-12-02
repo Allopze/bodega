@@ -9,6 +9,7 @@ import { todayInChile } from "@/lib/utils"
 import { getCurrentScheduleSnapshots } from "./schedule-versions"
 import { effectiveMeterSql } from "./unit-sql"
 import { equipmentStatus, newerPreventive, WORKSHOP_UPDATE_DAYS, workshopState, type WorkshopState } from "@/lib/mantencion/status"
+import type { MantEquipmentFeature } from "@/lib/mantencion/features"
 import type { MantEquipmentStatus, MantPreventiveSummary, MantReading, MantUnit } from "@/lib/mantencion/types"
 import { mergeLatestGpsByVehicle } from "@/lib/integrations/fleet-gps/merge-latest"
 import { loadLatestGpsRowsForVehicles } from "@/lib/services/fleet-gps-latest"
@@ -45,6 +46,8 @@ export interface FleetRow {
   worksiteName: string
   scheduleId: string | null
   scheduleName: string | null
+  /** Características del equipo (2026-12): decide qué puntos de la pauta le tocan (`checklistFor`). */
+  features: MantEquipmentFeature[]
   /** Intervalos activos de su pauta, ordenados. */
   intervals: number[]
   /** Pauta cíclica (ver `serviceOfPoint`). */
@@ -150,6 +153,7 @@ export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> 
       scheduleId: mantSchedules.id,
       scheduleName: mantSchedules.name,
       noPlate: mantEquipmentProfiles.noPlate,
+      features: mantEquipmentProfiles.features,
       retiredReason: mantEquipmentProfiles.retiredReason,
       initialReading: mantEquipmentProfiles.initialReading,
       initialReadingDate: mantEquipmentProfiles.initialReadingDate,
@@ -349,6 +353,7 @@ export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> 
       worksiteName: row.worksiteName,
       scheduleId: row.scheduleId,
       scheduleName: published?.name ?? row.scheduleName,
+      features: row.features as MantEquipmentFeature[],
       intervals,
       cyclic,
       retired: !row.isActive,

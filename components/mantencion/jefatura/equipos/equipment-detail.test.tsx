@@ -83,7 +83,7 @@ describe("«Plan de mantención» de la ficha (crítica 2026-11-15, paso 4b)", (
   it("dice lo que decide Mantención y no repite la identidad que ya está en la cabecera", () => {
     render(<EquipmentPlanCard data={data()} canSeeSchedules showIdentity={false} />)
     expect(screen.getByRole("heading", { name: "Plan de mantención" })).toBeDefined()
-    expect(labels()).toEqual(["Pauta", "Se mide en", "Lectura inicial", "Estado"])
+    expect(labels()).toEqual(["Pauta", "Se mide en", "Lectura inicial", "Estado", "Características"])
     expect(screen.getByText("Kilómetros")).toBeDefined()
     expect(screen.queryByText("KA-107")).toBeNull()
     expect(screen.queryByText("Santa Fe")).toBeNull()
@@ -91,7 +91,7 @@ describe("«Plan de mantención» de la ficha (crítica 2026-11-15, paso 4b)", (
 
   it("a quien no ve la pestaña Flota le suma marca, modelo y año", () => {
     render(<EquipmentPlanCard data={data()} canSeeSchedules={false} showIdentity />)
-    expect(labels()).toEqual(["Pauta", "Se mide en", "Lectura inicial", "Estado", "Marca", "Modelo", "Año"])
+    expect(labels()).toEqual(["Pauta", "Se mide en", "Lectura inicial", "Estado", "Características", "Marca", "Modelo", "Año"])
     expect(screen.getByText("Ford Cargo 5032 E")).toBeDefined()
   })
 })

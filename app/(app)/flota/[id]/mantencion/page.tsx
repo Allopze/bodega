@@ -5,6 +5,7 @@ import { fuelVehicles, users } from "@/db/schema"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { EquipmentDetailView } from "@/components/mantencion/jefatura/equipos/equipment-detail-view"
+import { featuresUsedBy } from "@/components/mantencion/jefatura/equipos/equipment-features"
 import type { EquipmentDetailData, EquipmentEditData, PriorPreventiveView } from "@/components/mantencion/jefatura/equipos/equipment-detail-types"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -186,6 +187,7 @@ export default async function EquipmentDetailPage({
     gpsReadingAt: row.gpsReadingAt,
     gpsReadingSource: row.gpsReadingSource,
     priorPreventive,
+    features: current?.features ?? [],
     recordCount,
     life: {
       rows: life.rows,
@@ -230,6 +232,9 @@ export default async function EquipmentDetailPage({
         },
         scheduleIntervals: Object.fromEntries(publishedSchedules.map((item) => [item.id, item.intervals])),
         scheduleCyclic: Object.fromEntries(publishedSchedules.map((item) => [item.id, item.cyclic === true])),
+        // Características: la ficha guarda las del equipo y ofrece sólo las que usa la pauta publicada que se elija.
+        features: current?.features ?? [],
+        scheduleFeatures: Object.fromEntries(publishedSchedules.map((item) => [item.id, featuresUsedBy(item)])),
         expectedUpdatedAt: profileUpdatedAt ?? undefined,
         priorPreventive: priorPreventive
           ? { date: priorPreventive.date, reading: formatNumber(priorPreventive.reading), interval: String(priorPreventive.intervalValue), milestone: priorPreventive.milestone === null ? "" : String(priorPreventive.milestone), evidence: priorPreventive.evidence }

@@ -161,6 +161,18 @@ describe("«Editar mantención»", () => {
     )
   })
 
+  it("las características viajan completas sólo con su marca de sección; sin la marca no se tocan", async () => {
+    const conMarca = form({ vehicleId: "veh-1", status: "activo", featuresForm: "1" })
+    conMarca.append("features", "pluma")
+    conMarca.append("features", "gas")
+    await updateEquipmentPlanAction({ ok: false }, conMarca)
+    expect(updateEquipmentPlan.mock.calls[0]![2].features).toEqual(["pluma", "gas"])
+
+    // Sin la marca (formulario sin la sección) el valor no viaja: el servicio conserva lo guardado.
+    await updateEquipmentPlanAction({ ok: false }, form({ vehicleId: "veh-1", status: "activo", features: "pluma" }))
+    expect(updateEquipmentPlan.mock.calls[1]![2].features).toBeUndefined()
+  })
+
   it("con la sección de la preventiva declarada, viaja con quién la declara, la fuente y la marca de tiempo", async () => {
     await updateEquipmentPlanAction({ ok: false }, form({
       vehicleId: "veh-1", status: "activo", scheduleId: "s-1", initialReading: "435.410", initialReadingDate: "2026-11-20",

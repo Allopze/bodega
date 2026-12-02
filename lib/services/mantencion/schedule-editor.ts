@@ -10,6 +10,7 @@ import { nanoid } from "@/lib/id"
 import { formatReading, plural } from "@/lib/mantencion/format"
 import { cleanName, nameKey } from "@/lib/mantencion/normalize"
 import { inheritedIntervalFor } from "@/lib/mantencion/schedule"
+import { mantRequiresText, parseMantEquipmentFeatures } from "@/lib/mantencion/features"
 import type { MantBrandRuleValue, MantUnit } from "@/lib/mantencion/types"
 import type { MantActor } from "./equipment-history"
 import { checkScheduleName, MAX_SCHEDULE_INTERVALS } from "./schedules"
@@ -398,6 +399,116 @@ export async function setScheduleBrandRule(
       ok: true,
       summary: `Regla por marca: «${input.activity}» en ${brand.name} → ${label}`,
       data: { activity: input.activity, brandId: brand.id, value: input.value },
+    }
+  })
+}
+
+/** Largo máximo del detalle de un punto y de la nota de una marca (matrices de pautas, 2026-12). */
+export const MAX_ITEM_DETAIL = 300
+export const MAX_BRAND_NOTE = 300
+
+/** Ítem activo de la pauta, o `null` si ya no está (otra persona lo quitó o es de otra pauta). */
+async function activeItem(tx: Tx, scheduleId: string, itemId: string) {
+  const [item] = await tx.select().from(mantScheduleItems)
+    .where(and(eq(mantScheduleItems.id, itemId), eq(mantScheduleItems.scheduleId, scheduleId), eq(mantScheduleItems.isActive, true)))
+    .limit(1)
+  return item ?? null
+}
+
+/**
+ * Detalle del punto para este tipo de equipo (matrices de pautas, 2026-12): «Subchasis y bastidor del equipo». Vacío = sin
+ * detalle. Cambia el borrador; se publica con la pauta y lo firma cada registro que la usa.
+ */
+export async function setScheduleItemDetail(actor: MantActor, input: { scheduleId: string; itemId: string; detail: string }) {
+  return editSchedule(actor, input.scheduleId, async (tx, schedule) => {
+    const detail = cleanName(input.detail ?? "")
+    if (detail.length > MAX_ITEM_DETAIL) return { ok: false, message: `El detalle no puede pasar de ${MAX_ITEM_DETAIL} caracteres.`, field: "detail" }
+    const item = await activeItem(tx, schedule.id, input.itemId)
+    if (!item) return { ok: false, message: "Ese ítem ya no está en la pauta. Recarga la página." }
+    const next = detail || null
+    if ((item.detail ?? null) === next) return { ok: true, summary: null, data: { itemId: item.id, detail: next } }
+    await tx.update(mantScheduleItems).set({ detail: next, updatedAt: new Date().toISOString() }).where(eq(mantScheduleItems.id, item.id))
+    return {
+      ok: true,
+      summary: next ? `Detalle de «${item.name}»: «${next}»` : `Detalle quitado de «${item.name}»`,
+      data: { itemId: item.id, detail: next },
+    }
+  })
+}
+
+/**
+ * Condición del punto: las características que el equipo tiene que tener para que aplique (cualquiera de ellas). Lista vacía =
+ * aplica siempre. Se guarda en el orden del catálogo, así la comparación con el borrador publicado no depende del orden de los clics.
+ */
+export async function setScheduleItemRequires(actor: MantActor, input: { scheduleId: string; itemId: string; requires: readonly string[] }) {
+  return editSchedule(actor, input.scheduleId, async (tx, schedule) => {
+    const parsed = parseMantEquipmentFeatures(input.requires)
+    if (!parsed.ok) return { ok: false, message: parsed.message, field: "requires" }
+    const item = await activeItem(tx, schedule.id, input.itemId)
+    if (!item) return { ok: false, message: "Ese ítem ya no está en la pauta. Recarga la página." }
+    const next = parsed.features
+    if (item.requires.length === next.length && item.requires.every((feature, index) => feature === next[index])) {
+      return { ok: true, summary: null, data: { itemId: item.id, requires: next } }
+    }
+    await tx.update(mantScheduleItems).set({ requires: next, updatedAt: new Date().toISOString() }).where(eq(mantScheduleItems.id, item.id))
+    return {
+      ok: true,
+      summary: next.length ? `Condición de «${item.name}»: ${mantRequiresText(next)}` : `Condición quitada de «${item.name}»: aplica siempre`,
+      data: { itemId: item.id, requires: next },
+    }
+  })
+}
+
+/**
+ * Nota de la marca para un punto (norma de aceite, scanner…). La regla por marca de ese punto se busca por ítem; si la marca no
+ * tenía regla para él, se crea con «Aplica» (el valor por defecto) para llevar la nota. Vacía = se quita la nota.
+ */
+export async function setScheduleBrandRuleNote(
+  actor: MantActor,
+  input: { scheduleId: string; itemId: string; brandId: string; note: string },
+) {
+  return editSchedule(actor, input.scheduleId, async (tx, schedule) => {
+    const note = cleanName(input.note ?? "") || null
+    if (note && note.length > MAX_BRAND_NOTE) return { ok: false, message: `La nota no puede pasar de ${MAX_BRAND_NOTE} caracteres.`, field: "note" }
+    const item = await activeItem(tx, schedule.id, input.itemId)
+    if (!item) return { ok: false, message: "Ese ítem ya no está en la pauta. Recarga la página." }
+    const [brand] = await tx.select().from(mantBrands).where(eq(mantBrands.id, input.brandId)).limit(1)
+    if (!brand) return { ok: false, message: "Esa marca no existe." }
+    const now = new Date().toISOString()
+    const rules = await tx.select().from(mantScheduleBrandRules).where(and(
+      eq(mantScheduleBrandRules.scheduleId, schedule.id),
+      eq(mantScheduleBrandRules.itemId, item.id),
+      eq(mantScheduleBrandRules.brandId, brand.id),
+    ))
+    if (rules.length === 0) {
+      if (!note) return { ok: true, summary: null, data: { itemId: item.id, brandId: brand.id, note } }
+      // Una fila de otro punto con el mismo nombre de actividad no se toma: sería cambiarle su regla.
+      const [clash] = await tx.select().from(mantScheduleBrandRules).where(and(
+        eq(mantScheduleBrandRules.scheduleId, schedule.id),
+        eq(mantScheduleBrandRules.sheetActivity, item.name),
+        eq(mantScheduleBrandRules.brandId, brand.id),
+      )).limit(1)
+      if (clash?.itemId && clash.itemId !== item.id) {
+        return { ok: false, message: `Ya hay otra regla de ${brand.name} con el nombre «${item.name}». Renombra el punto o revisa esa regla.` }
+      }
+      await tx.insert(mantScheduleBrandRules)
+        .values({ id: nanoid(), scheduleId: schedule.id, itemId: item.id, sheetActivity: item.name, brandId: brand.id, value: "A", note })
+        .onConflictDoUpdate({
+          target: [mantScheduleBrandRules.scheduleId, mantScheduleBrandRules.sheetActivity, mantScheduleBrandRules.brandId],
+          set: { itemId: item.id, note, updatedAt: now },
+        })
+    } else {
+      if (rules.every((rule) => (rule.note ?? null) === note)) return { ok: true, summary: null, data: { itemId: item.id, brandId: brand.id, note } }
+      await tx.update(mantScheduleBrandRules).set({ note, updatedAt: now }).where(and(
+        eq(mantScheduleBrandRules.scheduleId, schedule.id),
+        eq(mantScheduleBrandRules.itemId, item.id),
+        eq(mantScheduleBrandRules.brandId, brand.id),
+      ))
+    }
+    return {
+      ok: true,
+      summary: note ? `Nota por marca: «${item.name}» en ${brand.name} → «${note}»` : `Nota por marca quitada: «${item.name}» en ${brand.name}`,
+      data: { itemId: item.id, brandId: brand.id, note },
     }
   })
 }

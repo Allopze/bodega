@@ -86,7 +86,10 @@ async function createSchedule(ctx: SeedContext, pauta: SeedPauta, brands: Map<st
       const itemId = nanoid()
       const { name, note } = cleanItemName(item.nombre)
       itemIdByKey.set(item.clave, itemId)
-      itemRows.push({ id: itemId, scheduleId, groupId, itemKey: item.clave, name, note, sortOrder: itemIndex })
+      itemRows.push({
+        id: itemId, scheduleId, groupId, itemKey: item.clave, name, note, sortOrder: itemIndex,
+        detail: item.detalle || null, requires: item.requiere ?? [],
+      })
       item.aplicaPorIntervalo.forEach((flag, column) => {
         cellRows.push({ itemId, intervalId: intervalIds[column]!, applies: flag === 1 })
       })
@@ -98,6 +101,7 @@ async function createSchedule(ctx: SeedContext, pauta: SeedPauta, brands: Map<st
 
   const ruleRows: Array<typeof mantScheduleBrandRules.$inferInsert> = []
   const rules = pauta.reglasPorMarca
+  const notes = new Map((rules?.notas ?? []).map((note) => [`${note.actividadPlanilla}\u0000${nameKey(note.marca)}`, note.nota]))
   for (const row of rules?.filas ?? []) {
     // §19-2: una fila de la planilla sin ítem equivalente se guarda con `item_id` nulo.
     const itemId = row.claveItem ? itemIdByKey.get(row.claveItem) ?? null : null
@@ -107,6 +111,7 @@ async function createSchedule(ctx: SeedContext, pauta: SeedPauta, brands: Map<st
       ruleRows.push({
         id: nanoid(), scheduleId, itemId, sheetActivity: row.actividadPlanilla, brandId: brand.id,
         value: row.valores[column]! as MantBrandRuleValue,
+        note: notes.get(`${row.actividadPlanilla}\u0000${nameKey(marca)}`) ?? null,
       })
     })
   }

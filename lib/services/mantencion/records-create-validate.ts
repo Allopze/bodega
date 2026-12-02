@@ -1,5 +1,6 @@
 import type { Tx } from "@/db"
 import type { SyncPreventiveRecord, SyncRecord, SyncWarning } from "@/lib/mantencion/contracts"
+import { MANT_EQUIPMENT_FEATURES, mantFeatureDifferenceText, type MantEquipmentFeature, type MantFeaturesAlert } from "@/lib/mantencion/features"
 import { formatReading, meterName, unitName } from "@/lib/mantencion/format"
 import { checkReading } from "@/lib/mantencion/readings"
 import { baseInterval, checkItemResults, checklistFor } from "@/lib/mantencion/schedule"
@@ -174,7 +175,10 @@ async function validatePreventive(
   const planned = planMilestone(input, vehicle, history, snapshot, author)
   if (!planned.ok) return planned
 
-  const checklist = checklistFor(snapshot, input.intervalValue, vehicle.brandId)
+  // Las características con que se armó el checklist en el teléfono (congeladas, como la versión de la pauta). Nunca se valida
+  // contra la pauta vigente, sólo contra la versión firmada. Sin ellas (app anterior) el checklist se arma con TODAS.
+  const recorded = recordFeatures(input.features, vehicle.features)
+  const checklist = checklistFor(snapshot, input.intervalValue, vehicle.brandId, recorded.features)
   if (checklist.length === 0) {
     return reject(`La pauta no tiene ítems para el intervalo de ${formatReading(input.intervalValue, snapshot.unit)}.`, "intervalValue")
   }
@@ -189,6 +193,7 @@ async function validatePreventive(
       itemKey: item.key,
       groupName: item.group,
       itemName: item.name,
+      itemDetail: item.detail,
       sortOrder: index,
       value: result.value,
       reason: result.value === "NR" ? result.reason?.trim() ?? null : null,
@@ -218,6 +223,7 @@ async function validatePreventive(
       message: "La pauta del equipo cambió mientras hacías el registro: quedó guardado con la versión que usaste.",
     })
   }
+  if (recorded.alert) warnings.push({ code: recorded.alert, message: recorded.message })
 
   return {
     ok: true,
@@ -234,7 +240,37 @@ async function validatePreventive(
         items,
         duplicateOf,
         milestone: planned.value.milestone,
+        checklistFeatures: recorded.features,
+        featuresAlert: recorded.alert,
       },
     },
+  }
+}
+
+/**
+ * Las características con que se armó el checklist (2026-12), las que se guardan en el registro y el aviso que ve jefatura.
+ * - El teléfono las mandó: se usan ESAS, en el orden del catálogo. Si no son las de la ficha al firmar → `features_outdated`.
+ * - No las mandó (app anterior o borrador anterior): el checklist se arma con TODAS, para que ningún punto se omita en silencio,
+ *   y queda `features_missing`.
+ * Función pura: el aviso y su texto se calculan aquí una vez y se guardan; no cambian si la ficha cambia después.
+ */
+export function recordFeatures(
+  sent: readonly MantEquipmentFeature[] | undefined,
+  ficha: readonly MantEquipmentFeature[],
+): { features: MantEquipmentFeature[]; alert: MantFeaturesAlert | null; message: string } {
+  if (sent === undefined) {
+    return {
+      features: [...MANT_EQUIPMENT_FEATURES],
+      alert: "features_missing",
+      message: "La app no envió las características del equipo: el checklist se armó con todos los puntos de la pauta. Jefatura lo verá marcado.",
+    }
+  }
+  const features = MANT_EQUIPMENT_FEATURES.filter((feature) => sent.includes(feature))
+  const difference = mantFeatureDifferenceText(features, ficha)
+  if (difference === "") return { features, alert: null, message: "" }
+  return {
+    features,
+    alert: "features_outdated",
+    message: `Las características que usó el teléfono no son las de la ficha del equipo: ${difference}. El registro queda con las del teléfono; jefatura lo verá marcado.`,
   }
 }

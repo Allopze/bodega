@@ -9,6 +9,10 @@ import { mantWorkOrders } from "./mantencion-work-orders"
 import { mantPartsAllocations } from "./mantencion-parts"
 import { products } from "./products"
 import { inventoryMovements } from "./stock"
+import { MANT_EQUIPMENT_FEATURES, type MantEquipmentFeature } from "../../lib/mantencion/features"
+
+/** Lista cerrada de características (`lib/mantencion/features.ts`): el CHECK de `checklist_features` la repite. */
+const FEATURE_LIST_SQL = sql.raw(`ARRAY[${MANT_EQUIPMENT_FEATURES.map((feature) => `'${feature}'`).join(", ")}]::text[]`)
 
 /** El equipo tal como era al firmar. Editar la ficha después no cambia el documento. */
 export interface MantEquipmentSnapshot {
@@ -21,6 +25,10 @@ export interface MantEquipmentSnapshot {
   year:      number | null
   worksite:  string
   unit:      "km" | "h"
+  /**
+   * Características de la ficha al firmar (2026-12). Ausente en los registros anteriores a 0408: sin dato, no «ninguna».
+   */
+  features?: MantEquipmentFeature[]
 }
 
 /**
@@ -72,6 +80,16 @@ export const mantRecords = pgTable("mant_records", {
   suggestedIntervalValue: integer("suggested_interval_value"),
   manualScheduleReason:   text("manual_schedule_reason"),
   notes:                  text("notes"),
+  /**
+   * Características con que se armó el checklist (2026-12), congeladas como la versión de la pauta. Si la app no las mandó, queda
+   * la lista completa del catálogo (y `features_alert` lo dice). Nulo = correctiva o registro anterior a 0408.
+   */
+  checklistFeatures:      text("checklist_features").array(),
+  /**
+   * Advertencia de características que ve jefatura en el registro: `features_outdated` (las del teléfono no son las de la ficha al
+   * firmar) o `features_missing` (la app no mandó características). Nulo = sin advertencia.
+   */
+  featuresAlert:          text("features_alert"),
   // ── PDF archivado (se genera una vez; se regenera sólo al anular) ──
   pdfStorageKey:          text("pdf_storage_key"),
   pdfGeneratedAt:         timestamp("pdf_generated_at", { withTimezone: true, mode: "string" }),
@@ -110,6 +128,8 @@ export const mantRecords = pgTable("mant_records", {
            OR char_length(trim(coalesce(${table.manualScheduleReason}, ''))) >= 3)
     )
   `),
+  check("mant_records_checklist_features_valid", sql`${table.checklistFeatures} <@ ${FEATURE_LIST_SQL}`),
+  check("mant_records_features_alert_valid", sql`${table.featuresAlert} IS NULL OR ${table.featuresAlert} IN ('features_outdated', 'features_missing')`),
 ])
 
 /** Resultado de cada ítem de una preventiva, con su snapshot de nombre y sistema. */
@@ -123,6 +143,8 @@ export const mantRecordItems = pgTable("mant_record_items", {
   value:               text("value").notNull(),
   reason:              text("reason"),
   manufacturerWarning: boolean("manufacturer_warning").notNull().default(false),
+  /** Detalle del punto con que se firmó (`mant_schedule_items.detail` de la versión usada). Nulo = el punto no tenía detalle. */
+  itemDetail:          text("item_detail"),
 }, (table) => [
   index("mant_record_items_record_idx").on(table.recordId),
   uniqueIndex("mant_record_items_key_unique").on(table.recordId, table.itemKey),

@@ -8,6 +8,7 @@ const clean = {
   readingJumpAlert: false, readingJumpConfirmed: false, outOfWorksite: false, worksiteName: "Biodiversa",
   schedule: null, milestone: null, duplicateOf: null, duplicateConfirmed: false, stampGap: null, photos: [],
   reading: 40_312, unit: "km" as const, previousReading: null, equipment, receivedAt: "2026-10-30T15:00:00.000Z", offlineSince: null,
+  checklistFeatures: null, featuresAlert: null,
 }
 
 describe("alertas de un registro", () => {
@@ -157,5 +158,29 @@ describe("nombre de cada foto", () => {
       milestone: { covered: 80_000, due: 80_000, basis: "pendiente", reviewCode: null, reason: null, decidedByName: null, decidedAt: null },
     })
     expect(quiet).toEqual([])
+  })
+
+  it("las características del teléfono distintas de la ficha dicen la diferencia y dónde queda", () => {
+    const [tag] = recordAlertTags({
+      ...clean,
+      equipment: { ...equipment, features: ["gas"] },
+      checklistFeatures: ["ampliroll"], featuresAlert: "features_outdated",
+    })
+    expect(tag).toMatchObject({ key: "features", title: "Características distintas a las de la ficha" })
+    expect(tag!.message).toBe("El teléfono usó características distintas a las de la ficha del equipo al firmar: usó Ampliroll, que la ficha no tiene; la ficha tiene Gas, que no usó. El checklist quedó con las que usó el teléfono.")
+    expect(tag!.action).toContain("Confirma con el mecánico")
+    expect(tag!.anchor).toEqual({ href: "#datos-del-registro", label: "Ver la pauta usada" })
+  })
+
+  it("un registro anterior a 0408 con alerta de características dice el aviso sin inventar la diferencia", () => {
+    const [tag] = recordAlertTags({ ...clean, featuresAlert: "features_outdated", checklistFeatures: ["ampliroll"] })
+    expect(tag!.message).toBe("El teléfono usó características distintas a las de la ficha del equipo al firmar. El checklist quedó con las que usó el teléfono.")
+  })
+
+  it("si la app no mandó características, lo dice: el checklist tiene todos los puntos y el mecánico marca los que no aplican", () => {
+    const [tag] = recordAlertTags({ ...clean, featuresAlert: "features_missing", checklistFeatures: ["ampliroll", "gas"] })
+    expect(tag).toMatchObject({ key: "features", title: "La app no envió las características del equipo" })
+    expect(tag!.message).toContain("El checklist se armó con todos los puntos de la pauta")
+    expect(tag!.action).toContain("«No aplica»")
   })
 })

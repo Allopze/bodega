@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, type Dispatch } from "react"
+import { useEffect, useRef, type CSSProperties, type Dispatch } from "react"
 import { groupChecklist } from "@/lib/mantencion/schedule"
 import { formatReading } from "@/lib/mantencion/format"
 import type { FleetRow } from "@/lib/mantencion/client/fleet-view"
@@ -28,6 +28,9 @@ export function PautaStatus({ draft, row }: { draft: FlowDraft; row: FleetRow })
 }
 
 const focusLater = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: true }))
+
+/** Detalle del punto y nota de la marca: texto secundario bajo el nombre (matrices de pautas, 2026-12). Color de la app del mecánico. */
+const SECONDARY: CSSProperties = { fontSize: 14, lineHeight: 1.35, color: "var(--mu)" }
 
 /**
  * Paso 3 (preventiva): ítems por sistema. Un sistema abierto a la vez, con la
@@ -84,6 +87,8 @@ export function StepPauta({ draft, dispatch }: { draft: FlowDraft; dispatch: Dis
                   return (
                     <div className="it" key={item.key}>
                       <div className="itl">{item.name}{item.manufacturerWarning ? <span className="warn">Confirmar con pauta del fabricante</span> : null}</div>
+                      {item.detail ? <div style={SECONDARY}>{item.detail}</div> : null}
+                      {item.brandNote ? <div style={SECONDARY}>{"Para esta marca: " + item.brandNote}</div> : null}
                       <div className="tri" role="group" aria-label={item.name}>
                         <button type="button" className="r" aria-pressed={value === "R"} onClick={() => dispatch({ type: "mark", key: item.key, value: "R" })}>Realizado</button>
                         <button type="button" className="nr" aria-pressed={value === "NR"} onClick={() => { dispatch({ type: "mark", key: item.key, value: "NR" }); if (value !== "NR") focusLater(reasonId) }}>No realizado</button>

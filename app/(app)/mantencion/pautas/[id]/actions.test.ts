@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mock = vi.hoisted(() => ({
   guard: vi.fn(), requirePermission: vi.fn(), can: vi.fn(), assign: vi.fn(), changes: vi.fn(), candidates: vi.fn(), editor: vi.fn(), revalidate: vi.fn(),
+  detail: vi.fn(), requires: vi.fn(), note: vi.fn(),
 }))
 vi.mock("@/lib/auth/can", () => ({ guardPermission: mock.guard, requirePermission: mock.requirePermission, can: mock.can }))
 vi.mock("next/cache", () => ({ revalidatePath: mock.revalidate }))
@@ -14,8 +15,13 @@ vi.mock("@/lib/services/mantencion/schedules", async (importOriginal) => ({
   loadScheduleEditor: mock.editor,
 }))
 vi.mock("@/components/mantencion/jefatura/pautas/schedule-editor", () => ({ ScheduleEditor: () => null }))
+// Ediciones finas del editor (detalle, condición y nota por marca): sólo se observa lo que llega al servicio.
+vi.mock("@/lib/services/mantencion/schedule-editor", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/mantencion/schedule-editor")>()),
+  setScheduleItemDetail: mock.detail, setScheduleItemRequires: mock.requires, setScheduleBrandRuleNote: mock.note,
+}))
 
-const { assignEquipmentAction, assignEquipmentChangesAction } = await import("./actions")
+const { assignEquipmentAction, assignEquipmentChangesAction, setScheduleBrandRuleNoteAction, setScheduleItemDetailAction, setScheduleItemRequiresAction } = await import("./actions")
 const { default: ScheduleEditorPage } = await import("./page")
 
 /** Sesión de un usuario con los permisos y faenas dados (`worksiteIds`, sólo lo que lee `viewerFromSession`). */
@@ -27,6 +33,9 @@ beforeEach(() => {
   vi.clearAllMocks()
   mock.assign.mockResolvedValue({ ok: true, message: "Sin cambios en la asignación.", data: { added: 0, moved: 0, removed: 0 } })
   mock.changes.mockResolvedValue({ ok: true, message: "Sin cambios en la asignación.", data: { added: 0, moved: 0, removed: 0 } })
+  mock.detail.mockResolvedValue({ ok: true, data: { itemId: "it-1", detail: null } })
+  mock.requires.mockResolvedValue({ ok: true, data: { itemId: "it-1", requires: [] } })
+  mock.note.mockResolvedValue({ ok: true, data: { itemId: "it-1", brandId: "br-1", note: null } })
 })
 
 describe("assignEquipmentAction: el alcance por faena llega al servicio (EQ-4)", () => {
@@ -107,5 +116,42 @@ describe("ScheduleEditorPage: el alcance por faena llega a la lista y al editor 
     await ScheduleEditorPage({ params: Promise.resolve({ id: "sch-1" }) })
     expect(mock.editor).toHaveBeenCalledWith("sch-1", [])
     expect(mock.candidates).toHaveBeenCalledWith("sch-1", [])
+  })
+})
+
+describe("ediciones finas del editor: sólo con mant:schedules:manage (matrices 2026-12)", () => {
+  const editor = ["mant:schedules:manage"]
+
+  it("el detalle del punto llega al servicio con quien guarda", async () => {
+    mock.guard.mockResolvedValue({ session: session(editor, [], true), error: null })
+    const result = await setScheduleItemDetailAction({ scheduleId: "sch-1", itemId: "it-1", detail: "Subchasis y bastidor del equipo" })
+    expect(result).toEqual({ ok: true, data: { itemId: "it-1", detail: null } })
+    expect(mock.detail).toHaveBeenCalledWith(expect.objectContaining({ userId: "u-enc" }), { scheduleId: "sch-1", itemId: "it-1", detail: "Subchasis y bastidor del equipo" })
+  })
+
+  it("la condición acepta sólo características del catálogo; una desconocida no llega al servicio", async () => {
+    mock.guard.mockResolvedValue({ session: session(editor, [], true), error: null })
+    await setScheduleItemRequiresAction({ scheduleId: "sch-1", itemId: "it-1", requires: ["ampliroll", "pluma"] })
+    expect(mock.requires).toHaveBeenCalledWith(expect.objectContaining({ userId: "u-enc" }), { scheduleId: "sch-1", itemId: "it-1", requires: ["ampliroll", "pluma"] })
+    mock.requires.mockClear()
+    const result = await setScheduleItemRequiresAction({ scheduleId: "sch-1", itemId: "it-1", requires: ["ruedas_locas"] })
+    expect(result.ok).toBe(false)
+    expect(mock.requires).not.toHaveBeenCalled()
+  })
+
+  it("la nota por marca llega al servicio con el punto y la marca", async () => {
+    mock.guard.mockResolvedValue({ session: session(editor, [], true), error: null })
+    await setScheduleBrandRuleNoteAction({ scheduleId: "sch-1", itemId: "it-1", brandId: "br-1", note: "Aceite 15W-40 norma API CI-4" })
+    expect(mock.note).toHaveBeenCalledWith(expect.objectContaining({ userId: "u-enc" }), { scheduleId: "sch-1", itemId: "it-1", brandId: "br-1", note: "Aceite 15W-40 norma API CI-4" })
+  })
+
+  it("sin el permiso de gestión de pautas, ninguna de las tres llega al servicio", async () => {
+    mock.guard.mockResolvedValue({ session: null, error: { ok: false, message: "Sin permiso" } })
+    expect(await setScheduleItemDetailAction({ scheduleId: "sch-1", itemId: "it-1", detail: "x" })).toEqual({ ok: false, message: "Sin permiso" })
+    expect(await setScheduleItemRequiresAction({ scheduleId: "sch-1", itemId: "it-1", requires: [] })).toEqual({ ok: false, message: "Sin permiso" })
+    expect(await setScheduleBrandRuleNoteAction({ scheduleId: "sch-1", itemId: "it-1", brandId: "br-1", note: "x" })).toEqual({ ok: false, message: "Sin permiso" })
+    expect(mock.detail).not.toHaveBeenCalled()
+    expect(mock.requires).not.toHaveBeenCalled()
+    expect(mock.note).not.toHaveBeenCalled()
   })
 })

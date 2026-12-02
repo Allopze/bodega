@@ -74,7 +74,7 @@ const fields: EquipmentFields = {
 }
 const current = {
   vehicleId: "v1", worksiteId: "w1", equipmentTypeId: "t1", active: true, retiredReason: null, unit: "km", recordCount: 0, activeRecordCount: 0, firstActiveRecord: null,
-  brandId: "b1", scheduleId: "s1", fields, priorPreventiveDeclaredBy: "u-jefe", priorPreventiveSource: "Planilla", profileUpdatedAt: "2026-11-21",
+  brandId: "b1", scheduleId: "s1", features: [], fields, priorPreventiveDeclaredBy: "u-jefe", priorPreventiveSource: "Planilla", profileUpdatedAt: "2026-11-21",
 } satisfies EquipmentCurrent
 const schedules = [{ id: "s1", name: "Camiones y tractos", unit: "km" as const }]
 

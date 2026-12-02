@@ -1,3 +1,4 @@
+import { mantFeatureDifferenceText } from "@/lib/mantencion/features"
 import { formatNumber, formatReading, plural } from "@/lib/mantencion/format"
 import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
 import { STAMP_GAP_LIMIT_HOURS } from "@/lib/services/mantencion/records-filters"
@@ -15,7 +16,7 @@ import { photoCaption } from "./photo-labels"
  * se ve en el teléfono ni con teclado.
  */
 export interface RecordAlertTag {
-  key: "jump" | "outside" | "manual" | "milestone" | "duplicate" | "stamp"
+  key: "jump" | "outside" | "manual" | "milestone" | "duplicate" | "features" | "stamp"
   /** Nombre corto de la alerta (PDF y filtro). */
   label: string
   /** Titular en tipo oración. */
@@ -33,7 +34,7 @@ export interface RecordAlertTag {
 type AlertSource = Pick<
   RecordDetail,
   | "readingJumpAlert" | "readingJumpConfirmed" | "outOfWorksite" | "worksiteName" | "schedule" | "milestone" | "duplicateOf" | "duplicateConfirmed"
-  | "stampGap" | "photos" | "reading" | "unit" | "previousReading" | "equipment" | "receivedAt" | "offlineSince"
+  | "checklistFeatures" | "featuresAlert" | "stampGap" | "photos" | "reading" | "unit" | "previousReading" | "equipment" | "receivedAt" | "offlineSince"
 >
 
 /** «5 horas», «12 días», «3 meses»: la diferencia dicha como la diría una persona. */
@@ -145,6 +146,29 @@ export function recordAlertTags(detail: AlertSource, options: RecordAlertOptions
       message: `Hay otra preventiva vigente de este equipo y esta pauta, muy cerca en el tiempo o en la lectura.${detail.duplicateConfirmed ? " El mecánico confirmó en el teléfono que era otro trabajo." : ""}`,
       action: "Si es el mismo trabajo, anula uno de los dos.",
       linkTo: detail.duplicateOf,
+    })
+  }
+
+  if (detail.featuresAlert === "features_outdated") {
+    // La ficha que se comparó es la de la foto del registro; un registro anterior a 0408 no la trae y el texto queda sin la diferencia.
+    const ficha = detail.equipment.features
+    const difference = ficha && detail.checklistFeatures ? mantFeatureDifferenceText(detail.checklistFeatures, ficha) : ""
+    tags.push({
+      key: "features",
+      label: "Características distintas a la ficha",
+      title: "Características distintas a las de la ficha",
+      message: `El teléfono usó características distintas a las de la ficha del equipo al firmar${difference ? `: ${difference}` : ""}. El checklist quedó con las que usó el teléfono.`,
+      action: "Confirma con el mecánico qué tiene el equipo; si la ficha está mal, corrígela en el equipo.",
+      anchor: { href: DATA_ANCHOR, label: "Ver la pauta usada" },
+    })
+  } else if (detail.featuresAlert === "features_missing") {
+    tags.push({
+      key: "features",
+      label: "Sin características en el teléfono",
+      title: "La app no envió las características del equipo",
+      message: "El checklist se armó con todos los puntos de la pauta, sin filtrarlos por las características del equipo. Los puntos que el equipo no tiene quedaron con lo que marcó el mecánico.",
+      action: "Confirma con el mecánico que los puntos que no aplican están como «No aplica»; si no cuadra, pide una corrección con «Observar».",
+      anchor: { href: DATA_ANCHOR, label: "Ver la pauta usada" },
     })
   }
 

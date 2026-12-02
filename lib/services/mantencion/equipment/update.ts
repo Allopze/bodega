@@ -11,6 +11,7 @@ import { EQUIPMENT_FIELD_LABELS, diffEquipmentFields, summarizeChanges, writeEqu
 import { equipmentFailure, loadEquipmentCurrent, loadScheduleCatalog, resolveEquipmentPlan, resolvePriorPreventive, type EquipmentCurrent, type EquipmentPlanInput, type EquipmentResult, type ResolvedEquipment } from "../equipment-resolve"
 import { maintenanceUnitOfMeter } from "@/lib/mantencion/padron-identity"
 import { getCurrentScheduleSnapshots } from "../schedule-versions"
+import { mantEquipmentFeatureLabels, parseMantEquipmentFeatures } from "@/lib/mantencion/features"
 import { todayInChile } from "@/lib/utils"
 import { auditState } from "./shared"
 import { type EquipmentStatusInput, applyReactivate, applyRetire } from "./status"
@@ -148,6 +149,13 @@ export async function updateEquipmentPlanTx(
       return equipmentFailure({}, "La ficha cambió mientras la editabas. Recarga la página y vuelve a intentarlo.")
     }
   }
+  // Características (2026-12): `undefined` = no vienen en esta edición; una lista validada reemplaza la guardada.
+  let features = current.features
+  if (input.features !== undefined) {
+    const parsed = parseMantEquipmentFeatures(input.features)
+    if (!parsed.ok) return equipmentFailure({ features: parsed.message })
+    features = parsed.features
+  }
   const today = todayInChile()
   // Con una declaración nueva en la entrada, ésa se valida contra la lectura (abajo); sin ella, la
   // lectura se valida contra la declaración guardada.
@@ -192,6 +200,7 @@ export async function updateEquipmentPlanTx(
   const fields: EquipmentFields = {
     ...current.fields,
     schedule: schedule?.name ?? null,
+    features: mantEquipmentFeatureLabels(features) || null,
     initialReading,
     initialReadingDate,
     priorPreventiveDate: prior.date,
@@ -206,6 +215,7 @@ export async function updateEquipmentPlanTx(
     const priorChanged = Object.keys(changes).some((label) => label.includes("preventiva declarada"))
     await tx.update(mantEquipmentProfiles).set({
       scheduleId: schedule?.id ?? null,
+      features,
       initialReading,
       initialReadingDate,
       priorPreventiveDate: prior.date,

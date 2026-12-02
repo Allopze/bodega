@@ -98,7 +98,7 @@ export function ScheduleEditor({ model, candidates, canExport }: { model: Schedu
         </div>
         <ScheduleMatrix scheduleId={model.id} unit={model.unit} intervals={model.intervals} groups={model.groups} headerTop={dirty ? DRAFT_BAR_TOP : "top-0"} />
         {model.brandRules.rows.length > 0 && (
-          <ScheduleBrandRules scheduleId={model.id} brands={model.brandRules.brands} rows={model.brandRules.rows} />
+          <ScheduleBrandRules scheduleId={model.id} brands={model.brandRules.brands} rows={model.brandRules.rows} items={model.groups.flatMap((group) => group.items)} />
         )}
         <ScheduleEquipmentPanel scheduleId={model.id} equipment={model.equipment} onAssign={() => setAssignOpen(true)} />
         <div>

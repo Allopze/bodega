@@ -23,6 +23,7 @@
     "db:backfill-fuel-equipment-loads": "tsx --env-file-if-exists=.env.local scripts/backfill-fuel-equipment-loads.ts",
     "db:backfill-mant-milestones": "tsx --env-file-if-exists=.env.local scripts/backfill-mant-milestones.ts --apply",
     "db:backfill-mant-milestones:dry-run": "tsx --env-file-if-exists=.env.local scripts/backfill-mant-milestones.ts",
+    "mant:generate-matrices": "tsx scripts/generate-matrices-pautas.ts",
     "db:prepare-rollback-invoice-reconciliation": "tsx --env-file-if-exists=.env.local scripts/rollback-purchase-invoice-reconciliation-statuses.ts",
     "db:preflight-dte-enrichment": "tsx --env-file-if-exists=.env.local scripts/preflight-dte-line-enrichment.ts",
     "db:enrich-purchase-dtes": "tsx --env-file-if-exists=.env.local scripts/enrich-historical-purchase-dtes.ts",

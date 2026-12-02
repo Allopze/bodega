@@ -1,3 +1,4 @@
+import type { MantEquipmentFeature, MantFeaturesAlert } from "@/lib/mantencion/features"
 import type { MilestoneReviewCode } from "@/lib/mantencion/milestones"
 import type { PreventiveRef } from "@/lib/mantencion/status"
 import type { MantExecutorKind, MantItemValue, MantPhotoKind } from "@/lib/mantencion/types"
@@ -37,6 +38,8 @@ export interface PlanItem {
   itemKey: string
   groupName: string
   itemName: string
+  /** Detalle del punto con que se firma (2026-12); `null` = sin detalle. */
+  itemDetail: string | null
   sortOrder: number
   value: MantItemValue
   reason: string | null
@@ -65,6 +68,10 @@ export interface PreventivePlan {
   items: PlanItem[]
   duplicateOf: PreventiveRef | null
   milestone: MilestonePlan
+  /** Características con que se armó el checklist (2026-12): se guardan tal cual en el registro. */
+  checklistFeatures: MantEquipmentFeature[]
+  /** Aviso de características que ve jefatura (`features_outdated` o `features_missing`); null = ninguno. */
+  featuresAlert: MantFeaturesAlert | null
 }
 
 export interface CorrectiveJobPlan {

@@ -4,6 +4,7 @@ import {
   mantBrands, mantScheduleBrandRules, mantScheduleIntervals, mantScheduleItemIntervals, mantScheduleItems, mantSchedules,
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
+import { mantRequiresText } from "@/lib/mantencion/features"
 import { formatReading } from "@/lib/mantencion/format"
 import { nameKey } from "@/lib/mantencion/normalize"
 import type { MantBrandRuleValue, MantScheduleSnapshot, MantUnit } from "@/lib/mantencion/types"
@@ -24,13 +25,25 @@ const MAX_CHANGES = 20
 
 const RULE_LABEL: Record<MantBrandRuleValue, string> = { A: "aplica", W: "revisar con el fabricante", X: "no aplica" }
 
-/** Lo comparable de un snapshot: sin `id` ni `version`, con el orden normalizado. */
+/**
+ * Lo comparable de un snapshot: sin `id` ni `version`, con el orden normalizado. Los campos de 2026-12 (detalle, condición y
+ * nota) se normalizan: ausente, vacío y `null` son lo mismo, así que un snapshot anterior no marca diferencias falsas.
+ */
 interface Comparable {
   name: string
   unit: MantUnit
   intervals: number[]
-  items: Array<{ key: string; group: string; name: string; applies: Record<number, boolean> }>
-  rules: Array<{ itemKey: string; brandId: string; value: MantBrandRuleValue }>
+  items: Array<{ key: string; group: string; name: string; detail: string | null; requires: string[]; applies: Record<number, boolean> }>
+  rules: Array<{ itemKey: string; brandId: string; value: MantBrandRuleValue; note: string | null }>
+}
+
+const sortedList = (values: readonly string[] | undefined): string[] => [...(values ?? [])].sort()
+
+/** Igual que `sortedList` para comparar dos listas sin importar su orden. */
+function sameList(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  const left = sortedList(a)
+  const right = sortedList(b)
+  return left.length === right.length && left.every((value, index) => value === right[index])
 }
 
 function comparable(snapshot: MantScheduleSnapshot): Comparable {
@@ -38,6 +51,8 @@ function comparable(snapshot: MantScheduleSnapshot): Comparable {
     key: item.key,
     group: group.name,
     name: item.name,
+    detail: item.detail || null,
+    requires: sortedList(item.requires),
     applies: Object.fromEntries(snapshot.intervals.map((value, index) => [value, item.applies[index] ?? false])) as Record<number, boolean>,
   })))
   return {
@@ -46,10 +61,12 @@ function comparable(snapshot: MantScheduleSnapshot): Comparable {
     intervals: [...snapshot.intervals].sort((a, b) => a - b),
     items: items.sort((a, b) => a.key.localeCompare(b.key)),
     rules: snapshot.brandRules
-      .map((rule) => ({ itemKey: rule.itemKey, brandId: rule.brandId, value: rule.value }))
+      .map((rule) => ({ itemKey: rule.itemKey, brandId: rule.brandId, value: rule.value, note: rule.note || null }))
       .sort((a, b) => a.itemKey.localeCompare(b.itemKey) || a.brandId.localeCompare(b.brandId) || a.value.localeCompare(b.value)),
   }
 }
+
+
 
 export function sameSnapshotContent(a: MantScheduleSnapshot, b: MantScheduleSnapshot): boolean {
   return JSON.stringify(comparable(a)) === JSON.stringify(comparable(b))
@@ -84,6 +101,8 @@ function describeChanges(published: MantScheduleSnapshot, live: MantScheduleSnap
     const off = common.filter((v) => old.applies[v] && !item.applies[v])
     if (on.length) changes.push(`«${item.name}» ahora aplica en ${on.map((v) => formatReading(v, unit)).join(", ")}`)
     if (off.length) changes.push(`«${item.name}» ya no aplica en ${off.map((v) => formatReading(v, unit)).join(", ")}`)
+    if (old.detail !== item.detail) changes.push(`Detalle de «${item.name}» ${item.detail ? "cambiado" : "quitado"}`)
+    if (!sameList(old.requires, item.requires)) changes.push(`Condición de «${item.name}»: ${mantRequiresText(item.requires)}`)
   }
 
   const ruleKey = (rule: { itemKey: string; brandId: string }) => `${rule.itemKey}\u0000${rule.brandId}`
@@ -94,6 +113,7 @@ function describeChanges(published: MantScheduleSnapshot, live: MantScheduleSnap
   for (const rule of newRules.values()) {
     const old = oldRules.get(ruleKey(rule))
     if (!old || old.value !== rule.value) changes.push(`Regla por marca: «${itemName(rule.itemKey)}» en ${brandName(rule.brandId)} → ${RULE_LABEL[rule.value]}`)
+    if ((old?.note ?? null) !== rule.note) changes.push(`Nota por marca: «${itemName(rule.itemKey)}» en ${brandName(rule.brandId)}${rule.note ? ` → «${rule.note}»` : " quitada"}`)
   }
   for (const rule of oldRules.values()) {
     if (!newRules.has(ruleKey(rule)) && after.has(rule.itemKey)) changes.push(`Regla por marca quitada: «${itemName(rule.itemKey)}» en ${brandName(rule.brandId)}`)
@@ -179,9 +199,16 @@ export async function restoreDraft(tx: Tx, scheduleId: string, snapshot: MantSch
   const snapshotItems = new Map(snapshot.groups.flatMap((group) => group.items).map((item) => [item.key, item]))
   const itemByKey = new Map<string, string>()
   for (const item of items) {
-    if (snapshotItems.has(item.itemKey)) {
+    const wanted = snapshotItems.get(item.itemKey)
+    if (wanted) {
       itemByKey.set(item.itemKey, item.id)
       if (!item.isActive) await tx.update(mantScheduleItems).set({ isActive: true, updatedAt: now }).where(eq(mantScheduleItems.id, item.id))
+      // Detalle y condición (2026-12): vuelven con el resto del punto; un snapshot sin ellos los deja vacíos.
+      const detail = wanted.detail || null
+      const requires = [...(wanted.requires ?? [])]
+      if ((item.detail ?? null) !== detail || !sameList(item.requires, requires)) {
+        await tx.update(mantScheduleItems).set({ detail, requires, updatedAt: now }).where(eq(mantScheduleItems.id, item.id))
+      }
     } else if (item.isActive) {
       await tx.update(mantScheduleItems).set({ isActive: false, updatedAt: now }).where(eq(mantScheduleItems.id, item.id))
     }
@@ -216,22 +243,25 @@ export async function restoreDraft(tx: Tx, scheduleId: string, snapshot: MantSch
     const rules = await tx.select().from(mantScheduleBrandRules)
       .where(and(eq(mantScheduleBrandRules.scheduleId, scheduleId), inArray(mantScheduleBrandRules.itemId, itemIds)))
     const keyById = new Map([...itemByKey].map(([key, id]) => [id, key]))
-    const remaining = new Map<string, MantBrandRuleValue[]>()
+    // Cada regla publicada lleva su valor y su nota (2026-12): al recuperarla, la nota vuelve con ella.
+    const remaining = new Map<string, Array<{ value: MantBrandRuleValue; note: string | null }>>()
     for (const rule of snapshot.brandRules) {
       const key = `${rule.itemKey}\u0000${rule.brandId}`
-      remaining.set(key, [...(remaining.get(key) ?? []), rule.value])
+      remaining.set(key, [...(remaining.get(key) ?? []), { value: rule.value, note: rule.note || null }])
     }
     const loose: typeof rules = []
     for (const rule of rules) {
       const list = remaining.get(`${keyById.get(rule.itemId!)}\u0000${rule.brandId}`)
-      const at = list?.indexOf(rule.value as MantBrandRuleValue) ?? -1
-      if (list && at >= 0) list.splice(at, 1)
-      else loose.push(rule)
+      const at = list?.findIndex((entry) => entry.value === rule.value) ?? -1
+      if (list && at >= 0) {
+        const [entry] = list.splice(at, 1)
+        if ((rule.note || null) !== entry!.note) await tx.update(mantScheduleBrandRules).set({ note: entry!.note, updatedAt: now }).where(eq(mantScheduleBrandRules.id, rule.id))
+      } else loose.push(rule)
     }
     for (const rule of loose) {
       const list = remaining.get(`${keyById.get(rule.itemId!)}\u0000${rule.brandId}`)
-      const value = list?.shift()
-      if (value) await tx.update(mantScheduleBrandRules).set({ value, updatedAt: now }).where(eq(mantScheduleBrandRules.id, rule.id))
+      const entry = list?.shift()
+      if (entry) await tx.update(mantScheduleBrandRules).set({ value: entry.value, note: entry.note, updatedAt: now }).where(eq(mantScheduleBrandRules.id, rule.id))
       else await tx.delete(mantScheduleBrandRules).where(eq(mantScheduleBrandRules.id, rule.id))
     }
   }

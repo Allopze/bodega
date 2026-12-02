@@ -7,12 +7,15 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { formatReading, plural } from "@/lib/mantencion/format"
+import { mantEquipmentFeatureLabels } from "@/lib/mantencion/features"
 import type { MantUnit } from "@/lib/mantencion/types"
 import type { EditorGroup, EditorInterval, EditorItem } from "@/lib/services/mantencion/schedules"
 import type { GridNavigation } from "./use-grid-navigation"
 
 /** Id de la última «columna» de la matriz, la de «Quitar»: forma parte del recorrido con flechas. */
 export const REMOVE_COLUMN = "__quitar__"
+/** Columna «Editar» de cada ítem (detalle y condición), justo antes de «Quitar». */
+export const EDIT_COLUMN = "__editar__"
 
 /** Ids de las filas de un solo botón de cada sistema en la rejilla de teclado. */
 export const toggleRowId = (groupId: string) => `g:${groupId}`
@@ -28,15 +31,17 @@ export const FIRST_COLUMN_CLASS = "left-0 bg-[var(--color-surface)] max-md:shado
 const PINNED_WIDTH = "sticky left-0 w-[min(100%,calc(100vw-2rem))]"
 
 /**
- * «Quitar» aparece al pasar el mouse o al enfocar la fila; con pantalla táctil (sin hover) queda siempre visible.
- * En móvil mide 44 px de alto y de ancho; desde `sm` vuelve a su tamaño compacto.
+ * «Editar» y «Quitar» aparecen al pasar el mouse o al enfocar la fila; con pantalla táctil (sin hover) quedan siempre visibles.
+ * En móvil miden 44 px de alto y de ancho; desde `sm` vuelven a su tamaño compacto.
  */
-const REMOVE_CLASS = cn(
-  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 text-xs font-medium text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-tint)] sm:min-h-7 sm:min-w-0 sm:py-1",
+const ROW_ACTION_CLASS = cn(
+  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 text-xs font-medium sm:min-h-7 sm:min-w-0 sm:py-1",
   "focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]",
   "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100",
   "[@media(hover:hover)]:group-focus-within/row:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100",
 )
+const EDIT_CLASS = cn(ROW_ACTION_CLASS, "text-[var(--color-primary-ink)] hover:bg-[var(--color-primary-tint)]")
+const REMOVE_CLASS = cn(ROW_ACTION_CLASS, "text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-tint)]")
 
 /**
  * Una casilla de la matriz. El nombre dice ítem e intervalo (y si la columna está por
@@ -115,7 +120,7 @@ function AddItemRow({ group, colSpan, busy, onAdd, onClose }: {
   )
 }
 
-export function ScheduleMatrixGroup({ group, intervals, unit, cells, grid, collapsed, searching, adding, busy, onToggleGroup, onToggleCell, onRemove, onStartAdd, onStopAdd, onAddItem }: {
+export function ScheduleMatrixGroup({ group, intervals, unit, cells, grid, collapsed, searching, adding, busy, onToggleGroup, onToggleCell, onEdit, onRemove, onStartAdd, onStopAdd, onAddItem }: {
   group: EditorGroup
   intervals: EditorInterval[]
   unit: MantUnit
@@ -127,6 +132,8 @@ export function ScheduleMatrixGroup({ group, intervals, unit, cells, grid, colla
   busy: boolean
   onToggleGroup: () => void
   onToggleCell: (item: EditorItem, interval: EditorInterval, next: boolean) => void
+  /** Abre la edición del detalle y la condición del ítem (acción «Editar»). */
+  onEdit: (item: EditorItem) => void
   onRemove: (item: EditorItem) => void
   onStartAdd: () => void
   onStopAdd: () => void
@@ -156,6 +163,10 @@ export function ScheduleMatrixGroup({ group, intervals, unit, cells, grid, colla
           <th scope="row" className={cn(FIRST_COLUMN_CLASS, "sticky z-[5] px-3 py-1.5 text-left text-sm font-normal text-[var(--color-text)] group-hover/row:bg-[var(--color-surface-2)]")}>
             {item.name}
             {item.note && <Badge variant="signal" size="sm" className="ml-2 align-middle">{item.note}</Badge>}
+            {item.detail && <span className="block text-xs leading-snug text-[var(--color-text-muted)]">{item.detail}</span>}
+            {item.requires && item.requires.length > 0 && (
+              <Badge variant="outline" size="sm" className="mt-1 max-w-full whitespace-normal">{"Si tiene: " + mantEquipmentFeatureLabels(item.requires)}</Badge>
+            )}
           </th>
           {intervals.map((interval) => (
             <Cell
@@ -171,7 +182,10 @@ export function ScheduleMatrixGroup({ group, intervals, unit, cells, grid, colla
           ))}
           {/* Separada de las casillas por su propio borde y espacio: un clic torpe en una casilla no quita el ítem. */}
           <td className="border-l border-[var(--color-border)] pl-3 pr-2 text-right">
-            <button type="button" {...grid.cell(item.id, REMOVE_COLUMN)} className={REMOVE_CLASS} onClick={() => onRemove(item)} aria-label={`Quitar ${item.name} de la pauta`}>Quitar</button>
+            <div className="flex items-center justify-end gap-1">
+              <button type="button" {...grid.cell(item.id, EDIT_COLUMN)} className={EDIT_CLASS} onClick={() => onEdit(item)} aria-label={"Editar detalle y condición de " + item.name}>Editar</button>
+              <button type="button" {...grid.cell(item.id, REMOVE_COLUMN)} className={REMOVE_CLASS} onClick={() => onRemove(item)} aria-label={"Quitar " + item.name + " de la pauta"}>Quitar</button>
+            </div>
           </td>
         </tr>
       ))}

@@ -197,6 +197,9 @@ export function PreventiveSection({ detail }: { detail: RecordDetail }) {
                           {missing.map((item) => `${item.name} (${item.reason ?? "sin motivo"})`).join("; ")}
                         </p>
                       )}
+                      {missing.filter((item) => item.detail).map((item) => (
+                        <p key={item.key} className="text-xs">{item.name + ": " + item.detail}</p>
+                      ))}
                       {skipped.length > 0 && <p>No aplica: {skipped.map((item) => item.name).join(", ")}</p>}
                       {warned.length > 0 && <p>Confirmar con la pauta del fabricante: {warned.map((item) => item.name).join(", ")}</p>}
                     </TableCell>

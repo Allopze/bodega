@@ -26,6 +26,7 @@ function row(overrides: Partial<FleetRow> = {}): FleetRow {
     worksiteName: "Teno",
     scheduleId: "s-1",
     scheduleName: "Camiones",
+    features: [],
     intervals: [10_000, 40_000],
     cyclic: false,
     retired: false,

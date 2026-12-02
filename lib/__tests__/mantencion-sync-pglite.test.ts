@@ -115,7 +115,8 @@ describe("registro preventivo", () => {
     const body = success(await createRecord(input, ctx))
     expect(body.folio).toBe("MP-BIO-0001")
     expect(body.duplicate).toBe(false)
-    expect(body.warnings).toEqual([])
+    // El payload de esta prueba es de una app anterior al formato con características: el checklist se arma con todas y queda el aviso.
+    expect(body.warnings.map((warning) => warning.code)).toEqual(["features_missing"])
 
     const [row] = await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, input.id))
     expect(row).toMatchObject({

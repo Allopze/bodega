@@ -428,6 +428,84 @@ test.describe("E2E 7 · Pautas", () => {
     await expect(page).toHaveURL(/\/m\/mantencion/)
   })
 
+  test("el detalle, la condición y la nota por marca de un punto se editan en el borrador y la matriz los muestra", async ({ page }) => {
+    const errors = trackConsole(page)
+    await asJefe(page)
+    await page.goto(`/mantencion/pautas/${ids.schedule}`)
+    const item = "Inspección visual general"
+    const row = page.getByRole("rowheader", { name: new RegExp(`^${item}`) })
+    await page.getByRole("button", { name: `Editar detalle y condición de ${item}`, exact: true }).click()
+    await expect(page.getByRole("dialog").getByRole("heading", { name: `Editar «${item}»`, exact: true })).toBeVisible()
+    await page.getByRole("dialog").getByRole("textbox", { name: "Detalle", exact: true }).fill("Revisar fugas y nivel de aceite")
+    await page.getByRole("dialog").getByRole("button", { name: "Ampliroll", exact: true }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Pluma", exact: true }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Guardar cambios", exact: true }).click()
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    await expect(row).toContainText("Revisar fugas y nivel de aceite")
+    await expect(row).toContainText("Si tiene: Ampliroll, Pluma")
+    // Lo editado va al borrador: la barra lo cuenta (la app del mecánico sigue con la versión publicada).
+    await expect(page.getByRole("region", { name: "Cambios sin publicar" })).toContainText("sin publicar")
+
+    // Nota por marca: la primera fila de reglas con un ítem vivo, y la primera columna de marca.
+    const rules = page.getByRole("table", { name: "Reglas por marca de cada ítem" })
+    const brand = (await rules.getByRole("columnheader").nth(1).innerText()).trim()
+    const noteButton = rules.getByRole("button", { name: /^Notas por marca de / }).first()
+    const noteBefore = (await noteButton.textContent()) ?? ""
+    await noteButton.click()
+    await page.getByRole("dialog").getByRole("textbox", { name: brand, exact: true }).fill("Aceite 15W-40, norma API CI-4")
+    await page.getByRole("dialog").getByRole("button", { name: "Guardar notas", exact: true }).click()
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    await expect(noteButton).toContainText("nota")
+
+    // Se deshace lo probado: detalle y condición vuelven a vacíos, y la nota se quita (la pauta queda como estaba).
+    await page.getByRole("button", { name: `Editar detalle y condición de ${item}`, exact: true }).click()
+    await page.getByRole("dialog").getByRole("textbox", { name: "Detalle", exact: true }).fill("")
+    await page.getByRole("dialog").getByRole("button", { name: "Ampliroll", exact: true }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Pluma", exact: true }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Guardar cambios", exact: true }).click()
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    await expect(row).not.toContainText("Revisar fugas")
+    await noteButton.click()
+    await page.getByRole("dialog").getByRole("textbox", { name: brand, exact: true }).fill("")
+    await page.getByRole("dialog").getByRole("button", { name: "Guardar notas", exact: true }).click()
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    await expect(noteButton).toHaveText(noteBefore)
+    expect(errors).toEqual([])
+  })
+
+  test("las características del equipo: «Editar plan» sólo ofrece las que usa su pauta, y la ficha las muestra", async ({ page }) => {
+    const errors = trackConsole(page)
+    await asJefe(page)
+    // La pauta de QA-EQ1 (asignada en «asigna equipos») pide Ampliroll en «Inspección visual general»; se publica para que la ficha la vea.
+    await page.goto(`/mantencion/pautas/${ids.schedule}`)
+    await page.getByRole("button", { name: "Editar detalle y condición de Inspección visual general", exact: true }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Ampliroll", exact: true }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Guardar cambios", exact: true }).click()
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    await page.getByRole("button", { name: /^Publicar versión / }).click()
+    await expect(page.getByText("Versión publicada.")).toBeVisible()
+
+    await page.goto(`/mantencion/equipos/${ids.eq1}`)
+    await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
+    await page.getByRole("menuitem", { name: "Editar plan de mantención", exact: true }).click()
+    const plan = page.getByRole("form", { name: "Editar plan de mantención" })
+    await expect(plan.getByRole("checkbox", { name: "Ampliroll", exact: true })).toBeVisible()
+    // Pluma no la usa esta pauta: no se ofrece.
+    await expect(plan.getByRole("checkbox", { name: "Pluma", exact: true })).toHaveCount(0)
+    await plan.getByRole("checkbox", { name: "Ampliroll", exact: true }).check()
+    await plan.getByRole("button", { name: "Guardar cambios", exact: true }).click()
+    await expect(fichaValue(page, "Características")).toContainText("Ampliroll")
+
+    // Se deshace: el equipo vuelve a no tener características.
+    await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
+    await page.getByRole("menuitem", { name: "Editar plan de mantención", exact: true }).click()
+    const again = page.getByRole("form", { name: "Editar plan de mantención" })
+    await again.getByRole("checkbox", { name: "Ampliroll", exact: true }).uncheck()
+    await again.getByRole("button", { name: "Guardar cambios", exact: true }).click()
+    await expect(fichaValue(page, "Características")).toContainText("Ninguna")
+    expect(errors).toEqual([])
+  })
+
   test("elimina la pauta: el diálogo dice cuántos equipos quedan sin pauta y el borrado es lógico", async ({ page }) => {
     const errors = trackConsole(page)
     await asJefe(page)

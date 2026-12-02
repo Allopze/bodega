@@ -27,6 +27,8 @@ export { INCORPORATION_TRANSFER_REASON, INCORPORATION_TRANSFERS_DISABLED, INCORP
 export { fleetCalceConflicts, FLEET_CALCE_OUTSIDE, lookupFleetCalce } from "./equipment/fleet-calce"
 export type { FleetCalceFacts, FleetCalceMatch, FleetCalceLookup } from "./equipment/fleet-calce"
 export { scheduleChangeSummary, applyUpdate, updateEquipmentPlan, updateEquipmentPlanTx } from "./equipment/update"
+export { setEquipmentFeaturesTx } from "./equipment/features"
+export type { SetEquipmentFeaturesInput } from "./equipment/features"
 export { recordFleetActivation, retireEquipment, reactivateEquipment } from "./equipment/status"
 export type { EquipmentStatusInput } from "./equipment/status"
 export { resolveFleetIdentity, applyFleetIdentity } from "./equipment/fleet-identity"

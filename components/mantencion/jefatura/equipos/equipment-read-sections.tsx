@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import Link from "next/link"
 import { DetailItem } from "@/components/ui/detail-item"
 import { MANT_GPS_SOURCE_LABEL } from "@/lib/mantencion/gps-estimate"
+import { mantEquipmentFeatureLabels } from "@/lib/mantencion/features"
 import { formatReading, recordKindText, remainingText, unitName } from "@/lib/mantencion/format"
 import { isDeclaredPreventive, PRIOR_PREVENTIVE_LABEL, preventiveSupportText } from "@/lib/mantencion/preventive-origin"
 import { formatDate, todayInChile } from "@/lib/utils"
@@ -206,6 +207,13 @@ export function EquipmentPlanCard({ data, canSeeSchedules, showIdentity }: { dat
         <DetailItem layout="stacked" label="Se mide en" value={unit.charAt(0).toUpperCase() + unit.slice(1)} />
         <DetailItem layout="stacked" mono label="Lectura inicial" value={data.initialReading ? <ValueOnDate value={<NoBreak>{formatReading(data.initialReading.value, data.unit)}</NoBreak>} date={data.initialReading.date} /> : null} />
         <DetailItem layout="stacked" label="Estado" value={data.retired ? `Dado de baja${data.retiredReason ? ` · ${data.retiredReason}` : ""}` : "Activo"} />
+        <DetailItem
+          layout="stacked"
+          label="Características"
+          value={data.features && data.features.length > 0
+            ? mantEquipmentFeatureLabels(data.features)
+            : <span className="text-[var(--color-text-muted)]">Ninguna</span>}
+        />
         {showIdentity ? (
           <>
             <DetailItem layout="stacked" label="Marca" value={data.brandName} />

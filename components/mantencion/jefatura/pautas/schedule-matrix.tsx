@@ -12,7 +12,8 @@ import { cn } from "@/lib/utils"
 import { addScheduleItemAction, setScheduleCellAction, setScheduleItemActiveAction } from "@/app/(app)/mantencion/pautas/[id]/actions"
 import { SectionCard } from "../shared/section-card"
 import { ScheduleAddSystem } from "./schedule-add-system"
-import { addRowId, FIRST_COLUMN_CLASS, REMOVE_COLUMN, ScheduleMatrixGroup, toggleRowId } from "./schedule-matrix-group"
+import { addRowId, EDIT_COLUMN, FIRST_COLUMN_CLASS, REMOVE_COLUMN, ScheduleMatrixGroup, toggleRowId } from "./schedule-matrix-group"
+import { ScheduleItemDialog } from "./schedule-item-dialog"
 import { useGridNavigation } from "./use-grid-navigation"
 import { toastWithUndo, useScheduleEdit } from "./use-schedule-edit"
 
@@ -40,6 +41,8 @@ export function ScheduleMatrix({ scheduleId, unit, intervals, groups, headerTop 
   const { searchQuery } = useSafeShellHeader()
   const [collapsed, setCollapsed] = React.useState<Set<string>>(new Set())
   const [addingTo, setAddingTo] = React.useState<string | null>(null)
+  // Ítem cuyo detalle y condición se editan ahora (diálogo «Editar»); `null` = ninguno.
+  const [editing, setEditing] = React.useState<EditorItem | null>(null)
   const { pending, edit } = useScheduleEdit()
 
   const serverCells = React.useMemo(() => {
@@ -74,7 +77,7 @@ export function ScheduleMatrix({ scheduleId, unit, intervals, groups, headerTop 
     }
     return { rowIds: ids, singleRows: single as ReadonlySet<string> }
   }, [visibleGroups, collapsed, needle, addingTo])
-  const colIds = React.useMemo(() => [...intervals.map((interval) => interval.id), REMOVE_COLUMN], [intervals])
+  const colIds = React.useMemo(() => [...intervals.map((interval) => interval.id), EDIT_COLUMN, REMOVE_COLUMN], [intervals])
   const grid = useGridNavigation(rowIds, colIds, singleRows)
   const hintId = React.useId()
 
@@ -158,6 +161,7 @@ export function ScheduleMatrix({ scheduleId, unit, intervals, groups, headerTop 
                 busy={pending}
                 onToggleGroup={() => setCollapsed((current) => { const next = new Set(current); if (next.has(group.id)) next.delete(group.id); else next.add(group.id); return next })}
                 onToggleCell={toggleCell}
+                onEdit={setEditing}
                 onRemove={removeItem}
                 onStartAdd={() => setAddingTo(group.id)}
                 onStopAdd={() => setAddingTo(null)}
@@ -178,6 +182,7 @@ export function ScheduleMatrix({ scheduleId, unit, intervals, groups, headerTop 
         </div>
       )}
       <ScheduleAddSystem scheduleId={scheduleId} systems={groups.map((group) => group.name)} />
+      {editing && <ScheduleItemDialog key={editing.id} scheduleId={scheduleId} item={editing} onClose={() => setEditing(null)} />}
     </SectionCard>
   )
 }

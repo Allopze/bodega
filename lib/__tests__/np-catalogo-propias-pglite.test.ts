@@ -203,7 +203,7 @@ describe("centros de costo, permiso de pedir y huella del catálogo", () => {
   })
 
   it("el formato del catálogo es 8", () => {
-    expect(CATALOG_FORMAT).toBe(10)
+    expect(CATALOG_FORMAT).toBe(11)
   })
 
   it("la huella cambia con una nota nueva y con una segunda recepción parcial que no mueve el estado de la nota", async () => {

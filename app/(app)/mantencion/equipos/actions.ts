@@ -156,6 +156,9 @@ export async function updateEquipmentPlanAction(_prev: ActionState, formData: Fo
         scheduleId: text(formData, "scheduleId", 64) || null,
         initialReading: numberOrNull(text(formData, "initialReading", 20)),
         initialReadingDate: text(formData, "initialReadingDate", 10) || null,
+        // Características (matrices 2026-12): sólo viajan si el formulario trae su marca; la lista completa reemplaza la guardada.
+        // Sin la marca (formulario sin la sección) no se tocan. El servidor valida que sean del catálogo.
+        features: formData.get("featuresForm") === "1" ? formData.getAll("features").map((value) => String(value).slice(0, 40)) : undefined,
         // La preventiva declarada sólo viaja si el formulario trae su sección: uno sin ella no la borra.
         // Quién la declara es quien guarda; el servidor valida todo (`resolvePriorPreventive`).
         priorPreventive: formData.get("priorPreventiveForm") === "1"

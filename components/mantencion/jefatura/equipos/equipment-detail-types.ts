@@ -3,6 +3,7 @@ import type { EquipmentInsurance } from "@/lib/services/mantencion/equipment-lif
 import type { EquipmentParts } from "@/lib/services/mantencion/equipment-parts"
 import type { VehiclePurchaseRecord } from "@/lib/services/vehicle-purchase-history"
 import type { MantGpsReadingSource } from "@/lib/mantencion/gps-estimate"
+import type { MantEquipmentFeature } from "@/lib/mantencion/features"
 import type { MantEquipmentState, MantEquipmentStatus, MantPreventiveSummary, MantUnit } from "@/lib/mantencion/types"
 import type { EquipmentLifeData } from "./equipment-life-section"
 import type { EquipmentFormCatalogs } from "./equipment-form-types"
@@ -56,6 +57,8 @@ export interface EquipmentDetailData {
   history: EquipmentHistoryEntry[]
   /** Repuestos y servicios comprados para el equipo. `null` = sin capacidad de verlos: la tarjeta no se dibuja. */
   purchases: VehiclePurchaseRecord[] | null
+  /** Características guardadas del equipo (matrices de pautas, 2026-12). Ausente = ninguna. */
+  features?: MantEquipmentFeature[]
   /**
    * Qué puede hacer quien mira con ellos: abrir la solicitud, abrir la OC, abrir la ficha del repuesto
    * de catálogo (`repuestos:catalog`) y pedir repuestos (`null` = no puede).
@@ -102,6 +105,10 @@ export interface EquipmentEditData {
   scheduleCyclic?: Record<string, boolean>
   /** `profileUpdatedAt` al abrir la ficha: viaja al servidor para no pisar una edición concurrente. */
   expectedUpdatedAt?: string
+  /** Características guardadas del equipo: la sección «Características» del formulario las marca. */
+  features?: MantEquipmentFeature[]
+  /** Características que usa cada pauta publicada (por id): la sección sólo muestra las de la pauta elegida. */
+  scheduleFeatures?: Record<string, MantEquipmentFeature[]>
   /** La preventiva declarada guardada, ya como texto de formulario; vacía si no hay. */
   priorPreventive?: PriorPreventiveValues
 }

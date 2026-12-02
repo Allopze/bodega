@@ -270,6 +270,8 @@ async function insertRecord(
     year: vehicle.year,
     worksite: vehicle.worksiteName,
     unit: vehicle.unit,
+    // La ficha tal como estaba al firmar (2026-12): el aviso de características del registro se lee contra ella.
+    features: [...vehicle.features],
   }
   const [created] = await tx.insert(mantRecords).values({
     id: input.id,
@@ -304,6 +306,8 @@ async function insertRecord(
     suggestedIntervalValue: preventive?.suggestedIntervalValue ?? null,
     manualScheduleReason: preventive?.manualScheduleReason ?? null,
     notes: preventive?.notes ?? null,
+    checklistFeatures: preventive ? preventive.checklistFeatures : null,
+    featuresAlert: preventive?.featuresAlert ?? null,
   }).returning({ receivedAt: mantRecords.receivedAt })
   if (!created) throw new Error("No se pudo guardar el registro")
 
@@ -314,6 +318,7 @@ async function insertRecord(
       itemKey: item.itemKey,
       groupName: item.groupName,
       itemName: item.itemName,
+      itemDetail: item.itemDetail,
       sortOrder: item.sortOrder,
       value: item.value,
       reason: item.reason,

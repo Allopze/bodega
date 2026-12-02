@@ -4,6 +4,10 @@ import { fuelVehicles } from "./fuel-vehicles"
 import { users } from "./users"
 import { workers, worksites } from "./worksites"
 import { mantSchedules } from "./mantencion-schedules"
+import { MANT_EQUIPMENT_FEATURES } from "../../lib/mantencion/features"
+
+/** Lista cerrada de características (`lib/mantencion/features.ts`): el CHECK de `features` la repite, y el test de features la compara con la migración. */
+const FEATURE_LIST_SQL = sql.raw(`ARRAY[${MANT_EQUIPMENT_FEATURES.map((feature) => `'${feature}'`).join(", ")}]::text[]`)
 
 /*
  * Módulo de mantención de equipos (preventiva y correctiva), 2026-10-28.
@@ -125,6 +129,11 @@ export const mantEquipmentProfiles = pgTable("mant_equipment_profiles", {
   priorPreventiveDeclaredBy: text("prior_preventive_declared_by"),
   /** De dónde salió: «Editar mantención» o el archivo de la planilla. */
   priorPreventiveSource:     text("prior_preventive_source"),
+  /**
+   * Características del equipo (matrices de pautas, 2026-12): `ampliroll`, `pluma`, `gas`… Un punto de la pauta con
+   * `requires` aplica si el equipo tiene alguna. Lista cerrada: el CHECK rechaza cualquier otro valor.
+   */
+  features:                  text("features").array().notNull().default([]),
   createdAt:          timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt:          timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedBy:          text("updated_by").references(() => users.id, { onDelete: "set null" }),
@@ -140,6 +149,7 @@ export const mantEquipmentProfiles = pgTable("mant_equipment_profiles", {
     AND (${table.priorPreventiveDate} IS NULL) = (${table.priorPreventiveInterval} IS NULL)
     AND (${table.priorPreventiveDate} IS NULL) = (${table.priorPreventiveEvidence} IS NULL)`),
   check("mant_equipment_profiles_prior_milestone_valid", sql`${table.priorPreventiveMilestone} IS NULL OR (${table.priorPreventiveMilestone} > 0 AND ${table.priorPreventiveDate} IS NOT NULL)`),
+  check("mant_equipment_profiles_features_valid", sql`${table.features} <@ ${FEATURE_LIST_SQL}`),
   check("mant_equipment_profiles_prior_preventive_valid", sql`(${table.priorPreventiveReading} IS NULL OR ${table.priorPreventiveReading} >= 0)
     AND (${table.priorPreventiveInterval} IS NULL OR ${table.priorPreventiveInterval} > 0)
     AND (${table.priorPreventiveEvidence} IS NULL OR btrim(${table.priorPreventiveEvidence}) <> '')`),

@@ -1,6 +1,7 @@
 /** Tipos de la validación y de la ficha de un equipo. */
 
 import { type Tx } from "@/db"
+import type { MantEquipmentFeature } from "@/lib/mantencion/features"
 import type { MantUnit } from "@/lib/mantencion/types"
 import type { EquipmentFields } from "../equipment-history"
 
@@ -101,6 +102,8 @@ export interface EquipmentCurrent {
   firstActiveRecord: { date: string; reading: number } | null
   /** Marca del perfil (lista cerrada): la conserva el padrón cuando quien edita no administra Mantención. */
   brandId: string
+  /** Características guardadas (2026-12), en la lista del catálogo: lo que decide qué puntos de la pauta le tocan. */
+  features: MantEquipmentFeature[]
   /** Pauta vigente; `null` sin pauta o si la que tenía se eliminó. */
   scheduleId: string | null
   fields: EquipmentFields

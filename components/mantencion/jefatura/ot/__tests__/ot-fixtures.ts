@@ -79,7 +79,7 @@ export function otRecordForm(overrides: Partial<WorkOrderRecordForm> = {}): Work
     },
     schedule: {
       id: "sch-km", name: "Camiones y tractos", unit: "km", version: 1, intervals: [10_000, 20_000],
-      groups: [{ name: "Motor", items: [{ key: "k1", name: "Revisión aceite motor", applies: [true, true] }] }],
+      groups: [{ name: "Motor", items: [{ key: "k1", name: "Revisión aceite motor", applies: [true, true], detail: "Revisar el nivel con la varilla" }] }],
       brandRules: [],
     },
     worksiteIds: ["ws-1"],

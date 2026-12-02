@@ -22,6 +22,9 @@ const actions = vi.hoisted(() => ({
   assignEquipmentChangesAction: vi.fn(async (_input: unknown) => ({ ok: true, message: "Asignación guardada.", data: { added: 0, moved: 0, removed: 0 } }) as { ok: boolean; message: string; data?: unknown }),
   publishScheduleAction: vi.fn(async (_input: unknown) => ({ ok: true, version: 4, message: "Versión publicada.", data: {} })),
   discardScheduleDraftAction: vi.fn(async (_input: unknown) => ({ ok: true, message: "Cambios descartados.", data: {} })),
+  setScheduleItemDetailAction: vi.fn(async (_input: unknown) => ({ ok: true, message: "Detalle guardado en el borrador.", data: {} }) as { ok: boolean; message: string; data?: unknown }),
+  setScheduleItemRequiresAction: vi.fn(async (_input: unknown) => ({ ok: true, message: "Condición guardada.", data: {} }) as { ok: boolean; message: string; data?: unknown }),
+  setScheduleBrandRuleNoteAction: vi.fn(async (_input: unknown) => ({ ok: true, message: "Nota guardada en el borrador.", data: {} }) as { ok: boolean; message: string; data?: unknown }),
 }))
 vi.mock("@/app/(app)/mantencion/pautas/[id]/actions", () => actions)
 const pautasActions = vi.hoisted(() => ({
@@ -46,7 +49,7 @@ const { AssignEquipmentDialog } = await import("@/components/mantencion/jefatura
 const { ScheduleEditor } = await import("@/components/mantencion/jefatura/pautas/schedule-editor")
 const { ShellHeaderProvider } = await import("@/components/layout/header-context")
 
-import type { EditorGroup, EditorInterval, ScheduleEditorModel } from "@/lib/services/mantencion/schedules"
+import type { EditorBrandRuleRow, EditorGroup, EditorInterval, ScheduleEditorModel } from "@/lib/services/mantencion/schedules"
 import type { AssignCandidate } from "@/lib/services/mantencion/schedule-assign"
 
 const INTERVALS: EditorInterval[] = [
@@ -85,8 +88,8 @@ describe("ScheduleMatrix: teclado", () => {
     renderMatrix()
     const table = screen.getByRole("table", { name: /Ítems de la pauta por intervalo/ })
     const buttons = gridButtons(table)
-    // 3 ítems × (3 intervalos + «Quitar») + 2 de plegar sistema + 2 de «+ Agregar ítem».
-    expect(buttons).toHaveLength(16)
+    // 3 ítems × (3 intervalos + «Editar» + «Quitar») + 2 de plegar sistema + 2 de «+ Agregar ítem».
+    expect(buttons).toHaveLength(19)
     expect(tabStops(buttons)).toEqual([toggle("Motor")])
   })
 
@@ -187,15 +190,16 @@ describe("ScheduleBrandRules: teclado", () => {
   it("la tabla es una sola parada de Tab y las flechas mueven el foco", () => {
     renderRules()
     const table = screen.getByRole("table", { name: /Reglas por marca de cada ítem/ })
+    // 2 filas × (2 marcas + la columna «Notas por marca»): las notas van en la misma rejilla de teclado.
     const buttons = within(table).getAllByRole("button")
-    expect(buttons).toHaveLength(4)
+    expect(buttons).toHaveLength(6)
     expect(tabStops(buttons)).toEqual([buttons[0]])
     buttons[0]!.focus()
     fireEvent.keyDown(buttons[0]!, { key: "ArrowRight" })
     expect(document.activeElement).toBe(buttons[1])
     fireEvent.keyDown(buttons[1]!, { key: "ArrowDown" })
-    expect(document.activeElement).toBe(buttons[3])
-    expect(tabStops(buttons)).toEqual([buttons[3]])
+    expect(document.activeElement).toBe(buttons[4])
+    expect(tabStops(buttons)).toEqual([buttons[4]])
   })
 })
 
@@ -387,5 +391,105 @@ describe("ScheduleDraftBar y matriz: el encabezado se pega debajo de la barra me
       </ShellHeaderProvider>,
     )
     expect(screen.getByRole("columnheader", { name: "Ítem" }).className).toContain("top-[var(--draft-bar-h)]")
+  })
+})
+
+describe("ScheduleMatrix: detalle y condición del ítem (matrices de pautas, 2026-12)", () => {
+  const DETAILED: EditorGroup[] = [{
+    id: "g1", name: "Motor", items: [
+      { id: "it1", key: "k1", name: "Inspección visual", note: null, applies: { i1: true, i2: false, i3: true }, detail: "Revisar fugas y nivel", requires: ["ampliroll", "pluma"] },
+      { id: "it2", key: "k2", name: "Escaneo electrónico", note: null, applies: { i1: true, i2: true, i3: true } },
+    ],
+  }]
+  const renderDetailed = () => render(
+    <ShellHeaderProvider>
+      <ScheduleMatrix scheduleId="s1" unit="km" intervals={INTERVALS} groups={DETAILED} />
+    </ShellHeaderProvider>,
+  )
+  const openEdit = (name: string) => fireEvent.click(screen.getByRole("button", { name: `Editar detalle y condición de ${name}` }))
+
+  it("bajo el nombre muestra el detalle y la condición como «Si tiene: …»", () => {
+    renderDetailed()
+    const rowHeader = screen.getByRole("rowheader", { name: /Inspección visual/ })
+    expect(within(rowHeader).getByText("Revisar fugas y nivel")).toBeTruthy()
+    expect(within(rowHeader).getByText("Si tiene: Ampliroll, Pluma")).toBeTruthy()
+  })
+
+  it("un ítem sin detalle ni condición no muestra líneas extra", () => {
+    renderDetailed()
+    expect(screen.getByRole("rowheader", { name: "Escaneo electrónico" }).textContent).toBe("Escaneo electrónico")
+  })
+
+  it("«Editar» abre el diálogo con el detalle y las casillas, y guarda sólo el detalle que cambió", async () => {
+    renderDetailed()
+    openEdit("Inspección visual")
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByRole("heading", { name: "Editar «Inspección visual»" })).toBeTruthy()
+    expect((within(dialog).getByRole("textbox", { name: "Detalle" }) as HTMLTextAreaElement).value).toBe("Revisar fugas y nivel")
+    expect(within(dialog).getByRole("button", { name: "Ampliroll" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(dialog).getByRole("button", { name: "Ruedas" }).getAttribute("aria-pressed")).toBe("false")
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Detalle" }), { target: { value: "Revisar fugas, nivel y tapa" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
+    await waitFor(() => expect(actions.setScheduleItemDetailAction).toHaveBeenCalledWith({ scheduleId: "s1", itemId: "it1", detail: "Revisar fugas, nivel y tapa" }))
+    expect(actions.setScheduleItemRequiresAction).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
+  it("cambiar la condición guarda la lista en el orden del catálogo", async () => {
+    renderDetailed()
+    openEdit("Escaneo electrónico")
+    const dialog = screen.getByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Orugas" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Gas" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
+    await waitFor(() => expect(actions.setScheduleItemRequiresAction).toHaveBeenCalledWith({ scheduleId: "s1", itemId: "it2", requires: ["gas", "orugas"] }))
+    expect(actions.setScheduleItemDetailAction).not.toHaveBeenCalled()
+  })
+
+  it("sin cambios, guardar sólo cierra y no llama al servidor", async () => {
+    renderDetailed()
+    openEdit("Escaneo electrónico")
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Guardar cambios" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(actions.setScheduleItemDetailAction).not.toHaveBeenCalled()
+    expect(actions.setScheduleItemRequiresAction).not.toHaveBeenCalled()
+  })
+
+  it("si el servidor rechaza el cambio, avisa con su mensaje y el diálogo sigue abierto", async () => {
+    actions.setScheduleItemDetailAction.mockResolvedValueOnce({ ok: false, message: "El detalle no puede pasar de 300 caracteres." } as never)
+    renderDetailed()
+    openEdit("Inspección visual")
+    fireEvent.change(within(screen.getByRole("dialog")).getByRole("textbox", { name: "Detalle" }), { target: { value: "x" } })
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Guardar cambios" }))
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("El detalle no puede pasar de 300 caracteres."))
+    expect(screen.getByRole("dialog")).toBeTruthy()
+  })
+})
+
+describe("ScheduleBrandRules: nota por marca (matrices de pautas, 2026-12)", () => {
+  const BRAND_ITEMS = [{ id: "it1", name: "Escaneo electrónico" }]
+  const renderRules = (rows: EditorBrandRuleRow[], items = BRAND_ITEMS) => render(
+    <ScheduleBrandRules scheduleId="s1" brands={[{ id: "b1", name: "Scania" }, { id: "b2", name: "Volvo" }]} rows={rows} items={items} />,
+  )
+
+  it("una fila con notas dice cuántas y abre un campo por marca", async () => {
+    renderRules([{ activity: "Escaneo electrónico", inSchedule: true, values: { b1: "A", b2: "A" }, notes: { b1: "Scanner Scania" } }])
+    expect(screen.getByRole("button", { name: "Notas por marca de Escaneo electrónico" }).textContent).toBe("1 nota")
+    fireEvent.click(screen.getByRole("button", { name: "Notas por marca de Escaneo electrónico" }))
+    const dialog = screen.getByRole("dialog")
+    expect((within(dialog).getByRole("textbox", { name: "Scania" }) as HTMLTextAreaElement).value).toBe("Scanner Scania")
+    expect((within(dialog).getByRole("textbox", { name: "Volvo" }) as HTMLTextAreaElement).value).toBe("")
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Volvo" }), { target: { value: "Aceite 15W-40" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar notas" }))
+    await waitFor(() => expect(actions.setScheduleBrandRuleNoteAction).toHaveBeenCalledWith({ scheduleId: "s1", itemId: "it1", brandId: "b2", note: "Aceite 15W-40" }))
+    expect(actions.setScheduleBrandRuleNoteAction).toHaveBeenCalledTimes(1)
+  })
+
+  it("una actividad sin ítem vivo no ofrece notas: el botón queda deshabilitado", () => {
+    renderRules([{ activity: "Cambio de filtros", inSchedule: true, values: { b1: "A", b2: "A" } }])
+    const button = screen.getByRole("button", { name: "Cambio de filtros: sin ítem en la pauta, no tiene notas" })
+    expect(button.getAttribute("aria-disabled")).toBe("true")
+    fireEvent.click(button)
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 })
