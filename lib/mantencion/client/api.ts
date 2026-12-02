@@ -179,6 +179,28 @@ export const fetchCatalog = (token: string, etag: string | null, fetchImpl: Fetc
 export const fetchCatalogOthers = (token: string, etag: string | null, fetchImpl: FetchFn = fetch) =>
   getCatalog<MantCatalogOthers>(token, etag, "todos", fetchImpl)
 
+/** `GET`: la versión de la app que el servidor tiene publicada (la consulta `app-update.ts`). */
+export const VERSION_URL = "/api/mantencion/sync/version"
+/** Diez segundos: es una consulta de un renglón; si no contesta, ya habrá otra ocasión. */
+const VERSION_TIMEOUT_MS = 10_000
+/** Un sha corto o la hora del build (ISO): letras, dígitos y `. : + - _`. Cualquier otra cosa no es una versión nuestra. */
+const VERSION_SHAPE = /^[\w.:+-]{1,40}$/
+
+/**
+ * `GET /api/mantencion/sync/version` con la credencial del dispositivo. Sin caché (`no-store`): lo que importa es lo que
+ * el servidor publica AHORA. Un cuerpo que no es `{ version: "<sha|hora>" }` es un reintento, no una versión.
+ */
+export async function getPublishedVersion(token: string, fetchImpl: FetchFn = fetch): Promise<ApiResult<string>> {
+  const response = await send(fetchImpl, VERSION_URL, { method: "GET", headers: bearer(token), credentials: "omit", cache: "no-store" }, VERSION_TIMEOUT_MS)
+  if (isFailure(response)) return response
+  if (!response.ok) return failureFrom(response, "No pudimos consultar la versión de la app.")
+  const version = (await readJson(response))?.version
+  if (typeof version !== "string" || !VERSION_SHAPE.test(version)) {
+    return { kind: "retry", message: UNEXPECTED_MESSAGE, retryAfterMs: null, network: false }
+  }
+  return { kind: "ok", value: version }
+}
+
 /** Rutas del historial de la flota: se centralizan aquí para ajustarlas en un solo lugar. */
 export const HISTORY_URL = "/api/mantencion/sync/historial"
 /** La miniatura (480 px): la galería del historial no necesita la original y así gasta menos datos y espacio. */

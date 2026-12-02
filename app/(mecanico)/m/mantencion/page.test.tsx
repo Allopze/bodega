@@ -4,9 +4,16 @@ const { requirePermission } = vi.hoisted(() => ({ requirePermission: vi.fn() }))
 
 vi.mock("@/lib/auth/can", () => ({ requirePermission }))
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }))
-vi.mock("@/lib/build-info", () => ({ BUILD_ID: "build-de-prueba" }))
+// Más de 40 caracteres: la página y la ruta de versión deben recortar igual.
+const { BUILD_ID_LARGO } = vi.hoisted(() => ({ BUILD_ID_LARGO: "2026-12-02T10:00:00Z-0123456789abcdef0123456789abcdef" }))
+vi.mock("@/lib/build-info", () => ({ BUILD_ID: BUILD_ID_LARGO }))
 vi.mock("@/components/mantencion/app/mant-app", () => ({ MantApp: () => null }))
+vi.mock("@/lib/services/mantencion/sync-auth", () => ({
+  authenticateSyncRequest: vi.fn(async () => ({ ok: true, context: {} })),
+  syncFailureResponse: vi.fn(),
+}))
 
+import { GET as getPublishedVersion } from "@/app/api/mantencion/sync/version/route"
 import MantencionAppPage from "./page"
 
 /** La página sólo arma el elemento `<MantApp>`: se mira lo que recibe, sin renderizar. */
@@ -25,5 +32,26 @@ describe("entrada de la app del mecánico (APP-1)", () => {
   it("una sesión sin hora de emisión (anterior a la marca) deja issuedAt indefinido, sin inventarla", async () => {
     const sessionUser = await sessionUserFor({ id: "u-1", name: "Ana Mecánica", email: "ana@example.test" })
     expect(sessionUser.issuedAt).toBeUndefined()
+  })
+})
+
+/**
+ * La actualización automática depende de este acoplamiento: la app compara su `appVersion` (que entrega esta página y viaja
+ * en el payload RSC del HTML) con lo que responde `/api/mantencion/sync/version`, y el service worker sólo guarda el HTML
+ * nuevo si contiene esa misma cadena. Si la página deja de pasar `appVersion`, o si la ruta y la página recortan distinto,
+ * ningún teléfono vuelve a actualizarse (el worker nunca encuentra la versión y no confirma).
+ */
+describe("la versión que entrega la página y la que publica el servidor (actualización automática)", () => {
+  it("la página pasa appVersion = BUILD_ID recortado a 40 caracteres", async () => {
+    requirePermission.mockResolvedValueOnce({ user: { id: "u-1", name: "Ana Mecánica", email: "ana@example.test" } })
+    const element = await MantencionAppPage() as unknown as { props: { appVersion?: string } }
+    expect(element.props.appVersion).toBe(BUILD_ID_LARGO.slice(0, 40))
+  })
+
+  it("es EXACTAMENTE lo que responde la ruta de versión", async () => {
+    requirePermission.mockResolvedValueOnce({ user: { id: "u-1", name: "Ana Mecánica", email: "ana@example.test" } })
+    const element = await MantencionAppPage() as unknown as { props: { appVersion?: string } }
+    const response = await getPublishedVersion(new Request("http://localhost/api/mantencion/sync/version", { headers: { authorization: "Bearer t" } }))
+    expect((await response.json() as { version: string }).version).toBe(element.props.appVersion)
   })
 })

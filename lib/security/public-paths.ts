@@ -34,6 +34,8 @@ export const PUBLIC_PATHS = [
   "/api/mantencion/sync/catalogo", "/api/mantencion/sync/fotos", "/api/mantencion/sync/registros",
   "/api/mantencion/sync/taller", "/api/mantencion/sync/observaciones", "/api/mantencion/sync/ot",
   "/api/mantencion/sync/historial", "/api/mantencion/sync/notas-pedido",
+  // Versión publicada: la app la compara con la suya y se actualiza sola (Bearer, como el resto de /sync).
+  "/api/mantencion/sync/version",
   // Login propio de la app del mecánico: la app instalada en el teléfono entra
   // por aquí y no por el login de escritorio. Sólo el formulario, sin datos.
   "/m/mantencion/entrar",

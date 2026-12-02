@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react"
 import { createPortal } from "react-dom"
 import { FieldError } from "./ui"
 
@@ -17,6 +17,27 @@ export const MODALS_ID = "mant-modals"
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 let openModals = 0
+const openModalListeners = new Set<() => void>()
+const notifyOpenModals = () => openModalListeners.forEach((listener) => listener())
+
+/**
+ * ¿Hay alguna hoja o diálogo abierto? Todos pasan por `useModalBehavior`, así que esto vale para los de cualquier
+ * pantalla, no sólo para los que `MantApp` conoce. La actualización automática no recarga mientras haya uno abierto
+ * (lo que se está escribiendo en una hoja no está guardado en ninguna parte).
+ */
+export function hasOpenModal(): boolean {
+  return openModals > 0
+}
+
+/** Lo mismo, como valor reactivo: quien lo usa se entera cuando se abre el primero y cuando se cierra el último. */
+export function useHasOpenModal(): boolean {
+  return useSyncExternalStore(
+    (listener) => { openModalListeners.add(listener); return () => { openModalListeners.delete(listener) } },
+    hasOpenModal,
+    () => false,
+  )
+}
+
 /** Diálogos abiertos, el último arriba: sólo el de arriba atiende el teclado (Esc y Tab). */
 const modalStack: symbol[] = []
 
@@ -152,6 +173,7 @@ function useModalBehavior(panel: RefObject<HTMLElement | null>, onClose: () => v
     const self = Symbol("modal")
     modalStack.push(self)
     openModals++
+    notifyOpenModals()
     content?.setAttribute("inert", "")
     const node = panel.current
     // El «Cerrar» de la cabecera no es el primer foco: la hoja abre en su contenido (UI-APP-24).
@@ -181,6 +203,7 @@ function useModalBehavior(panel: RefObject<HTMLElement | null>, onClose: () => v
       const at = modalStack.indexOf(self)
       if (at >= 0) modalStack.splice(at, 1)
       openModals = Math.max(0, openModals - 1)
+      notifyOpenModals()
       if (openModals === 0) content?.removeAttribute("inert")
       if (previous?.isConnected) previous.focus({ preventScroll: true })
     }

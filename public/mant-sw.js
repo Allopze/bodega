@@ -10,12 +10,23 @@
  *    arranque sin señal (cache-first, con tope).
  *  - Despierta a la app abierta cuando el sistema avisa que volvió la señal
  *    (Background Sync, donde exista).
+ *  - Cuando la app abierta detecta que el servidor publicó otra versión, le pide
+ *    al worker (`refresh-shell`) que guarde el HTML nuevo ANTES de recargar. Sólo
+ *    lo guarda si de verdad trae la versión esperada: durante un deploy a medias
+ *    el servidor aún puede entregar el HTML de la versión vieja, y recargar hacia
+ *    él dejaría al teléfono atrasado y sin otro intento por 10 minutos.
  *
  * Qué NO hace, a propósito:
  *  - Jamás toca `/api/`, `_rsc` ni `/_next/data`: los datos viajan por la propia
  *    app con la credencial de dispositivo y nunca se guardan aquí.
  *  - No guarda redirecciones al login ni respuestas que no sean HTML 200: una
  *    página de login guardada como «la app» dejaría al mecánico sin poder abrirla.
+ *
+ * Revisión del worker: 3 (2026-12-02, mensaje `refresh-shell`). La revisión NO es
+ * `VERSION`: cambiar `VERSION` vacía `mant-shell-v2` y `mant-static-v2` al activarse
+ * (ver `activate`) y un teléfono sin señal se quedaría sin la app. `VERSION` sólo se
+ * toca si cambia el FORMATO de lo guardado. Un cambio de este archivo basta para que
+ * el navegador instale la revisión nueva (compara el script byte a byte).
  *
  * Alcance: `/m/mantencion` (ver components/mantencion/app/sw-register.tsx).
  */
@@ -40,16 +51,33 @@ function isCacheableShell(response) {
     && (response.headers.get("content-type") || "").includes("text/html")
 }
 
-async function storeShell() {
+/** Cuánto espera el worker a la red al refrescar el HTML por pedido de la app (ella espera 20 s: el worker contesta antes). */
+const REFRESH_TIMEOUT_MS = 15000
+
+/**
+ * Descarga la app y la deja guardada como el shell. Devuelve `true` sólo si quedó guardada.
+ * Con `expected`, además exige que el HTML traiga esa cadena (la versión del build, que `page.tsx` entrega como
+ * `appVersion` y viaja en el HTML): un servidor a medio deploy puede contestar 200 con la versión vieja, y eso no
+ * es lo que se pidió guardar.
+ */
+async function storeShell(expected) {
   try {
     const response = await fetch(APP_PATH, { credentials: "same-origin", cache: "no-store" })
     if (!isCacheableShell(response)) return false
+    if (expected && !(await response.clone().text()).includes(expected)) return false
     const cache = await caches.open(SHELL_CACHE)
     await cache.put(APP_PATH, response)
     return true
   } catch {
     return false
   }
+}
+
+/** `promise` o `false` si pasan `ms` sin que termine. */
+function orFalseAfter(promise, ms) {
+  let timer
+  const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), ms) })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
 
 async function trimStatic(cache) {
@@ -200,6 +228,21 @@ self.addEventListener("message", (event) => {
       }
       await trimStatic(cache)
       await storeShell()
+    })())
+    return
+  }
+  /* La app detectó otra versión publicada: guarda el HTML nuevo y responde `{ ok }` por el puerto que trae el mensaje.
+   * `ok` sólo es `true` si el HTML quedó guardado Y trae la versión esperada. Sin versión esperada no hay nada que
+   * comprobar, así que no se guarda ni se confirma nada (la app no debe recargar hacia un HTML cualquiera). */
+  if (data.type === "refresh-shell") {
+    const port = event.ports && event.ports[0]
+    const expected = typeof data.expected === "string" ? data.expected.trim() : ""
+    event.waitUntil((async () => {
+      let ok = false
+      try {
+        if (expected && expected.length <= 80) ok = await orFalseAfter(storeShell(expected), REFRESH_TIMEOUT_MS)
+      } catch { ok = false }
+      if (port) port.postMessage({ ok })
     })())
   }
 })
