@@ -8,7 +8,11 @@ import { formatDate } from "@/lib/utils"
  */
 
 export type MatricesMode = "plan" | "simulacion" | "aplicacion"
-export type MatricesPautaEstado = "creada" | "sin_cambios" | "distinta"
+/**
+ * `distinta`: lo PUBLICADO no es la matriz (no recibe equipos). `borrador_sin_publicar`: lo publicado es la matriz, pero el borrador vivo
+ * tiene cambios sin publicar (tampoco recibe equipos hasta que jefatura publique o descarte).
+ */
+export type MatricesPautaEstado = "creada" | "sin_cambios" | "distinta" | "borrador_sin_publicar"
 
 export interface MatricesPautaInforme {
   nombre: string
@@ -17,8 +21,18 @@ export interface MatricesPautaInforme {
   hitos: number[]
   puntos: number
   reglasPorMarca: number
-  /** Diferencias con lo que está publicado (solo si la pauta existe y es distinta). */
+  /** Diferencias con lo que está publicado, o del borrador con lo publicado (solo si la pauta existe y no coincide). */
   diferencias: string[]
+}
+
+/**
+ * Una pauta viva que la carga no retira: `con_equipos` (la matriz la reemplaza, pero todavía tiene equipos) o `no_prevista` (no es de
+ * las matrices: se conserva tenga o no equipos).
+ */
+export interface MatricesConservada {
+  pauta: string
+  motivo: "con_equipos" | "no_prevista"
+  equipos: string[]
 }
 
 export interface MatricesOmitido {
@@ -77,7 +91,9 @@ export interface MatricesInforme {
   reanclajes: MatricesReanclajeInforme[]
   reanclajesOmitidos: MatricesOmitido[]
   retiradas: string[]
-  conservadas: Array<{ pauta: string; equipos: string[] }>
+  conservadas: MatricesConservada[]
+  /** Equipos con ficha cuyo tipo no tiene pauta de matriz (p. ej. «Camión 3/4», «Grúa»), agrupados por tipo. Conservan su pauta. */
+  tiposSinMatriz: Array<{ tipo: string; equipos: string[] }>
   porConfirmar: {
     ampliroll: string[]
     combustibleGruas: string[]
@@ -87,6 +103,32 @@ export interface MatricesInforme {
   filas: MatricesFilaInforme[]
   /** Cambios de la corrida (planeados en `plan`, escritos en `aplicacion`). Una segunda corrida da 0. */
   cambios: number
+  /** Fecha de la carga anterior que dejó cambios (bitácora `mant_schedule_matrices`), o null si nunca se aplicó. */
+  aplicadaEl: string | null
+}
+
+/**
+ * Lo que queda por decidir después de la carga (sin escribir nada más): pautas que no reciben equipos, pautas conservadas, equipos
+ * omitidos y datos que jefatura debe confirmar. El script sale con código 2 si la lista no está vacía.
+ */
+export function pendientesDeDecision(informe: MatricesInforme): string[] {
+  const out: string[] = []
+  for (const pauta of informe.pautas) {
+    if (pauta.estado === "distinta") out.push(`pauta «${pauta.nombre}» con contenido distinto: no recibe equipos`)
+    if (pauta.estado === "borrador_sin_publicar") out.push(`pauta «${pauta.nombre}» con borrador sin publicar: no recibe equipos`)
+  }
+  for (const kept of informe.conservadas) {
+    out.push(kept.motivo === "con_equipos"
+      ? `pauta «${kept.pauta}» conservada: tiene ${kept.equipos.length} ${kept.equipos.length === 1 ? "equipo" : "equipos"}`
+      : `pauta «${kept.pauta}»: no prevista, se conserva`)
+  }
+  const omitidos = informe.filas.filter((row) => row.estado === "omitido").length
+  if (omitidos > 0) out.push(`${omitidos} ${omitidos === 1 ? "equipo omitido" : "equipos omitidos"}`)
+  if (informe.porConfirmar.ampliroll.length > 0) out.push(`ampliroll por confirmar: ${informe.porConfirmar.ampliroll.length}`)
+  if (informe.porConfirmar.combustibleGruas.length > 0) out.push(`combustible por confirmar en grúas horquilla: ${informe.porConfirmar.combustibleGruas.length}`)
+  if (informe.porConfirmar.remolques.length > 0) out.push(`remolques por confirmar: ${informe.porConfirmar.remolques.length}`)
+  if (informe.porConfirmar.noExisten.length > 0) out.push(`equipos de las planillas que no existen en la flota: ${informe.porConfirmar.noExisten.length}`)
+  return out
 }
 
 const LIMIT = 40
@@ -109,17 +151,27 @@ function modoTitulo(modo: MatricesMode): string {
   return "PLAN (solo lectura: nada se escribió)"
 }
 
+const ESTADO_PAUTA: Record<MatricesPautaEstado, string> = {
+  creada: "se crea",
+  sin_cambios: "sin cambios",
+  distinta: "distinta de la matriz (no recibe equipos)",
+  borrador_sin_publicar: "borrador sin publicar (no recibe equipos)",
+}
+
 /** Texto para leer en consola o pegar en el informe a jefatura. */
 export function formatMatricesInforme(informe: MatricesInforme): string {
   const lines: string[] = []
   lines.push(`Matrices de mantención 2026-12 · ${modoTitulo(informe.modo)}`)
   lines.push(`Actor: ${informe.actor || "(sin actor)"}`)
+  if (informe.aplicadaEl) {
+    lines.push(`Ya aplicada el ${formatDate(informe.aplicadaEl)}: una aplicación nueva necesita --force.`)
+  }
   lines.push("")
 
   lines.push("1. Pautas")
   for (const pauta of informe.pautas) {
     const hitos = pauta.hitos.map((value) => formatNumber(value)).join(" / ")
-    lines.push(`   · ${pauta.nombre}: ${pauta.estado} (${pauta.puntos} puntos, ${pauta.reglasPorMarca} notas por marca, hitos ${hitos} ${pauta.unidad})`)
+    lines.push(`   · ${pauta.nombre}: ${ESTADO_PAUTA[pauta.estado]} (${pauta.puntos} puntos, ${pauta.reglasPorMarca} notas por marca, hitos ${hitos} ${pauta.unidad})`)
     for (const difference of pauta.diferencias) lines.push(`       diferencia: ${difference}`)
   }
   lines.push("")
@@ -160,7 +212,9 @@ export function formatMatricesInforme(informe: MatricesInforme): string {
   lines.push(`6. Retiro de pautas: ${informe.retiradas.length} se retiran`)
   for (const name of informe.retiradas) lines.push(`   · se retira «${name}» (sin equipos)`)
   for (const kept of informe.conservadas) {
-    lines.push(`   · NO se retira «${kept.pauta}»: conserva ${kept.equipos.length} ${plural(kept.equipos.length, "equipo", "equipos")} (${list(kept.equipos)})`)
+    lines.push(kept.motivo === "con_equipos"
+      ? `   · NO se retira «${kept.pauta}»: conserva ${kept.equipos.length} ${plural(kept.equipos.length, "equipo", "equipos")} (${list(kept.equipos)})`
+      : `   · NO se retira «${kept.pauta}»: no prevista, se conserva${kept.equipos.length > 0 ? ` (${kept.equipos.length} ${plural(kept.equipos.length, "equipo", "equipos")}: ${list(kept.equipos)})` : " (sin equipos)"}`)
   }
   lines.push("")
 
@@ -179,6 +233,16 @@ export function formatMatricesInforme(informe: MatricesInforme): string {
     const estado = row.estado === "omitido" ? "omitido" : row.estado === "cambia" ? "cambia" : "sin cambio"
     lines.push(`   · ${row.codigo} (${row.tipo}) [${estado}]: ${row.motivo}`)
   }
+  lines.push("")
+  lines.push("9. Tipos de equipo sin matriz (conservan su pauta actual)")
+  if (informe.tiposSinMatriz.length === 0) lines.push("   ninguno")
+  for (const tipo of informe.tiposSinMatriz) {
+    lines.push(`   · ${tipo.tipo}: ${tipo.equipos.length} ${plural(tipo.equipos.length, "equipo", "equipos")} (${list(tipo.equipos)})`)
+  }
+  lines.push("")
+  const pendientes = pendientesDeDecision(informe)
+  lines.push(`10. Pendientes de decisión: ${pendientes.length === 0 ? "ninguno" : pendientes.length}`)
+  for (const item of pendientes) lines.push(`   · ${item}`)
   lines.push("")
   lines.push(`Cambios de esta corrida: ${informe.cambios}${informe.cambios === 0 ? " (la base ya estaba como dicen las matrices)" : ""}`)
   return lines.join("\n")

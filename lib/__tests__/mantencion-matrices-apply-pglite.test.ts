@@ -27,24 +27,30 @@ vi.mock("@/db", () => ({
 }))
 
 const { applyMatrices, planMatricesApply, UNIT_DECISIONS } = await import("@/lib/services/mantencion/matrices-2026/apply")
-const { formatMatricesInforme } = await import("@/lib/services/mantencion/matrices-2026/apply-report")
+const { formatMatricesInforme, pendientesDeDecision } = await import("@/lib/services/mantencion/matrices-2026/apply-report")
 type Informe = Awaited<ReturnType<typeof applyMatrices>>
 
 const ACTOR = { id: "u-jefe-matrices", email: "jefe@matrices.test" }
 const BRANDS = ["Ford Cargo", "Freightliner", "Mercedes", "Volkswagen", "Volvo", "Scania", "MAN", "Sinotruk"]
 const brandId = (name: string) => `b-${nameKey(name).replace(/\s+/g, "-")}`
-/** Tipos de la planilla. Las migraciones ya siembran la mayoría (Camión, Tractocamión, Cargador…): el fixture solo crea los que faltan. */
+/**
+ * Tipos de la planilla, con su SLUG (el identificador estable que usa la carga). Las migraciones ya siembran la mayoría con su slug
+ * (`camion`, `tracto`, `cargador`…); «Grúa horquilla» (`grua_horquilla`) lo crea el seed de Mantención, y el fixture lo crea igual.
+ */
 const TYPES = [
-  { name: "Camión", meter: "odometer", category: "truck" },
-  { name: "Tractocamión", meter: "odometer", category: "truck" },
-  { name: "Cargador", meter: "hour_meter", category: "heavy" },
-  { name: "Minicargador", meter: "hour_meter", category: "heavy" },
-  { name: "Excavadora", meter: "hour_meter", category: "heavy" },
-  { name: "Bulldozer", meter: "hour_meter", category: "heavy" },
-  { name: "Retroexcavadora", meter: "hour_meter", category: "heavy" },
-  { name: "Tractor", meter: "hour_meter", category: "heavy" },
-  { name: "Grúa horquilla", meter: "hour_meter", category: "heavy" },
-  { name: "Camioneta", meter: "odometer", category: "light" },
+  { slug: "camion", name: "Camión", meter: "odometer", category: "truck" },
+  { slug: "tracto", name: "Tractocamión", meter: "odometer", category: "truck" },
+  { slug: "cargador", name: "Cargador", meter: "hour_meter", category: "heavy" },
+  { slug: "minicargador", name: "Minicargador", meter: "hour_meter", category: "heavy" },
+  { slug: "excavadora", name: "Excavadora", meter: "hour_meter", category: "heavy" },
+  { slug: "bulldozer", name: "Bulldozer", meter: "hour_meter", category: "heavy" },
+  { slug: "retroexcavadora", name: "Retroexcavadora", meter: "hour_meter", category: "heavy" },
+  { slug: "tractor", name: "Tractor", meter: "hour_meter", category: "heavy" },
+  { slug: "grua_horquilla", name: "Grúa horquilla", meter: "hour_meter", category: "heavy" },
+  { slug: "camioneta", name: "Camioneta", meter: "odometer", category: "light" },
+  // Sin matriz: el tipo «Camión 3/4» y la «Grúa» (slugs de la migración 0043 y 0359). Se informan, no se asignan.
+  { slug: "camion_3_4", name: "Camión 3/4", meter: "odometer", category: "truck" },
+  { slug: "grua", name: "Grúa", meter: "hour_meter", category: "heavy" },
 ] as const
 
 type OldPauta = "camKm" | "camH" | "maq" | "propia"
@@ -116,8 +122,17 @@ interface FixtureOptions {
   distinctCamionesH?: boolean
   /** Una camioneta conserva la pauta vieja de camiones km: esa pauta no se retira. */
   camionetaEnCamionesKm?: boolean
+  /** Equipos adicionales (p. ej. «Camión 3/4» o «Grúa», tipos sin matriz). */
+  extra?: Eq[]
+  /** Hay una pauta de jefatura viva, vacía, que las matrices no mencionan: se conserva y se informa. */
+  pautaJefaturaVacia?: boolean
+  /** El tipo «Camión» se renombra en el catálogo: la carga lo reconoce igual por su slug. */
+  renombrarCamion?: boolean
   actorInactive?: boolean
 }
+
+/** Nombre de la pauta de jefatura vacía del fixture (no es de las matrices ni de las viejas). */
+const PAUTA_JEFATURA = "Pauta de jefatura vacía"
 
 /** Id de la pauta vieja según el seed de 2026-11: maquinaria, camiones km, camiones h. */
 const OLD_NAME: Record<Exclude<OldPauta, "propia">, string> = { maq: PREVENTIVE_PAUTAS[0]!.name, camKm: PREVENTIVE_PAUTAS[1]!.name, camH: PREVENTIVE_PAUTAS[2]!.name }
@@ -133,17 +148,20 @@ async function seedFixture(db: DB, options: FixtureOptions = {}): Promise<void> 
     { id: "ws-bio", name: "Biodiversa", code: "FN-BIO", isActive: true, createdAt: now, updatedAt: now },
     { id: "ws-cho", name: "Cholguán", code: "FN-CHO", isActive: true, createdAt: now, updatedAt: now },
   ])
-  // Tipos: los que siembra la migración se usan tal cual (por nombre); el resto se crea.
-  const typeIdByName = new Map((await db.select({ id: schema.fuelEquipmentTypes.id, name: schema.fuelEquipmentTypes.name }).from(schema.fuelEquipmentTypes))
-    .map((row) => [nameKey(row.name), row.id]))
+  // Tipos: se buscan por SLUG, como la carga. Los que siembra la migración se usan tal cual; el resto se crea con su slug.
+  const typeIdBySlug = new Map((await db.select({ id: schema.fuelEquipmentTypes.id, slug: schema.fuelEquipmentTypes.slug }).from(schema.fuelEquipmentTypes))
+    .map((row) => [row.slug, row.id]))
   for (const type of TYPES) {
-    if (typeIdByName.has(nameKey(type.name))) continue
-    const id = `fet-test-${nameKey(type.name).replace(/\s+/g, "-")}`
-    await db.insert(schema.fuelEquipmentTypes).values({
-      id, slug: `test-${nameKey(type.name).replace(/\s+/g, "-")}`, name: type.name, category: type.category, defaultMeterType: type.meter,
-    })
-    typeIdByName.set(nameKey(type.name), id)
+    if (typeIdBySlug.has(type.slug)) continue
+    const id = `fet-test-${type.slug.replace(/_/g, "-")}`
+    await db.insert(schema.fuelEquipmentTypes).values({ id, slug: type.slug, name: type.name, category: type.category, defaultMeterType: type.meter })
+    typeIdBySlug.set(type.slug, id)
   }
+  // El nombre visible del tipo cambia: la carga no lo usa para decidir.
+  if (options.renombrarCamion) {
+    await db.update(schema.fuelEquipmentTypes).set({ name: "Camión rígido" }).where(eq(schema.fuelEquipmentTypes.slug, "camion"))
+  }
+  const slugOf = (typeName: string) => TYPES.find((type) => type.name === typeName)!.slug
 
   // Pautas viejas: el seed real de 2026-11 (las tres que prod tiene vivas).
   await seedPreventivePautas(db)
@@ -170,15 +188,27 @@ async function seedFixture(db: DB, options: FixtureOptions = {}): Promise<void> 
     await db.transaction((tx) => publishScheduleVersion(tx, { scheduleId: "sch-distinta", userId: null, summary: "Pauta distinta de prueba", initial: true }))
   }
 
-  const fleet = options.camionetaEnCamionesKm
-    ? [...FLEET, { code: "CA-36", type: "Camioneta" as const, unit: "km" as const, sched: "camKm" as const, brand: "Volkswagen" }]
-    : FLEET
+  if (options.pautaJefaturaVacia) {
+    const name = PAUTA_JEFATURA
+    await db.insert(schema.mantSchedules).values({ id: "sch-jefatura-vacia", name, nameKey: nameKey(name), unit: "h", cyclic: true, version: 1 })
+    await db.insert(schema.mantScheduleIntervals).values({ id: "int-jefatura-300", scheduleId: "sch-jefatura-vacia", value: 300 })
+    await db.insert(schema.mantScheduleGroups).values({ id: "grp-jefatura", scheduleId: "sch-jefatura-vacia", name: "Jefatura", sortOrder: 0 })
+    await db.insert(schema.mantScheduleItems).values({ id: "itm-jefatura", scheduleId: "sch-jefatura-vacia", groupId: "grp-jefatura", itemKey: "j1", name: "Punto de jefatura", sortOrder: 0 })
+    await db.insert(schema.mantScheduleItemIntervals).values({ itemId: "itm-jefatura", intervalId: "int-jefatura-300", applies: true })
+    await db.transaction((tx) => publishScheduleVersion(tx, { scheduleId: "sch-jefatura-vacia", userId: null, summary: "Pauta de jefatura de prueba", initial: true }))
+  }
+
+  const fleet: Eq[] = [
+    ...FLEET,
+    ...(options.camionetaEnCamionesKm ? [{ code: "CA-36", type: "Camioneta" as const, unit: "km" as const, sched: "camKm" as const, brand: "Volkswagen" }] : []),
+    ...(options.extra ?? []),
+  ]
   let plate = 0
   for (const eq of fleet) {
     plate += 1
     const vehicleId = `v-${plate}-${eq.code.replace(/[^A-Za-z0-9]/g, "")}`
     await db.insert(schema.fuelVehicles).values({
-      id: vehicleId, plate: `PT${String(plate).padStart(4, "0")}`, code: eq.code, type: eq.type, equipmentTypeId: typeIdByName.get(nameKey(eq.type))!,
+      id: vehicleId, plate: `PT${String(plate).padStart(4, "0")}`, code: eq.code, type: eq.type, equipmentTypeId: typeIdBySlug.get(slugOf(eq.type))!,
       worksiteId: eq.ws === "cho" ? "ws-cho" : "ws-bio", isActive: eq.active ?? true, brand: eq.brand,
     })
     const sched = eq.sched ? oldId(eq.sched) : null
@@ -215,6 +245,22 @@ async function vehicleOf(code: string) {
   const [row] = await testDb.select({ id: schema.fuelVehicles.id }).from(schema.fuelVehicles).where(eq(schema.fuelVehicles.code, code)).limit(1)
   if (!row) throw new Error(`Sin equipo ${code} en el fixture`)
   return row.id
+}
+
+/** Un camión nuevo, activo y con ficha, sin pauta: la carga lo pondría en camiones km (su unidad es km). */
+async function addTruck(code: string) {
+  const [type] = await testDb.select({ id: schema.fuelEquipmentTypes.id }).from(schema.fuelEquipmentTypes).where(eq(schema.fuelEquipmentTypes.slug, "camion")).limit(1)
+  const suffix = code.replace(/[^A-Za-z0-9]/g, "")
+  const vehicleId = `v-new-${suffix}`
+  await testDb.insert(schema.fuelVehicles).values({
+    id: vehicleId, plate: `NW${suffix}`, code, type: "Camión", equipmentTypeId: type!.id, worksiteId: "ws-bio", isActive: true, brand: "Scania",
+  })
+  await testDb.insert(schema.mantEquipmentProfiles).values({ vehicleId, brandId: brandId("Scania"), scheduleId: null, unit: "km" })
+}
+
+async function worksiteOfVehicle(vehicleId: string): Promise<string> {
+  const [row] = await testDb.select({ worksiteId: schema.fuelVehicles.worksiteId }).from(schema.fuelVehicles).where(eq(schema.fuelVehicles.id, vehicleId)).limit(1)
+  return row!.worksiteId
 }
 
 async function profileOf(code: string) {
@@ -438,6 +484,8 @@ describe("aplicación", () => {
     expect(filaOf(informe, "KCH-133")).toMatchObject({ estado: "omitido", motivo: expect.stringContaining("hito por confirmar") })
     const audits = await testDb.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityType, "mant_equipment"), eq(schema.auditLog.reason, "Re-anclaje por cambio de ciclo (matrices 2026-12)")))
     expect(audits).toHaveLength(expected.length)
+    // Como la de unidad y la de características, la auditoría del re-anclaje lleva la faena del equipo.
+    for (const audit of audits) expect(audit.worksiteId).toBe(await worksiteOfVehicle(audit.entityId))
   })
 
   it("retira las pautas viejas que quedan sin equipos y deja la pauta propia donde está", async () => {
@@ -448,14 +496,15 @@ describe("aplicación", () => {
       const [row] = await testDb.select().from(schema.mantSchedules).where(eq(schema.mantSchedules.nameKey, nameKey(name))).limit(1)
       expect(row!.deletedAt).not.toBeNull()
     }
-    expect(informe.conservadas).toEqual([{ pauta: "Pauta propia de Biodiversa", equipos: ["EX-02"] }])
+    // Una pauta propia que las matrices no mencionan no es de las que se retiran: se conserva, con su equipo, y se informa.
+    expect(informe.conservadas).toEqual([{ pauta: "Pauta propia de Biodiversa", motivo: "no_prevista", equipos: ["EX-02"] }])
     expect(await scheduleNamed("Pauta propia de Biodiversa")).toBeDefined()
   })
 
   it("una camioneta que conserva la pauta vieja de camiones km la mantiene viva y se informa", async () => {
     await seedFixture(testDb, { camionetaEnCamionesKm: true })
     const informe = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })
-    expect(informe.conservadas).toEqual(expect.arrayContaining([{ pauta: OLD_NAME.camKm, equipos: ["CA-36"] }]))
+    expect(informe.conservadas).toEqual(expect.arrayContaining([{ pauta: OLD_NAME.camKm, motivo: "con_equipos", equipos: ["CA-36"] }]))
     expect(informe.retiradas).not.toContain(OLD_NAME.camKm)
     expect(await scheduleNameOf("CA-36")).toBe(OLD_NAME.camKm)
     expect(filaOf(informe, "CA-36")).toMatchObject({ estado: "omitido" })
@@ -478,6 +527,98 @@ describe("aplicación", () => {
     // La pauta de camiones km sí se crea y los equipos km siguen su curso.
     expect(await scheduleNameOf("KA-200")).toBe(PAUTA_NAMES.camionesKm)
   })
+
+  it("una pauta de jefatura vacía que las matrices no mencionan se conserva y se informa como «no prevista»", async () => {
+    await seedFixture(testDb, { pautaJefaturaVacia: true })
+    const informe = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })
+    expect(informe.retiradas).not.toContain(PAUTA_JEFATURA)
+    expect(informe.conservadas).toContainEqual({ pauta: PAUTA_JEFATURA, motivo: "no_prevista", equipos: [] })
+    expect(await scheduleNamed(PAUTA_JEFATURA)).toBeDefined()
+    expect(formatMatricesInforme(informe)).toContain(`NO se retira «${PAUTA_JEFATURA}»: no prevista, se conserva (sin equipos)`)
+    expect(pendientesDeDecision(informe)).toContain(`pauta «${PAUTA_JEFATURA}»: no prevista, se conserva`)
+  })
+
+  it("la carga deja pendientes de decisión: el script sale con código 2 mientras queden", async () => {
+    await seedFixture(testDb)
+    const informe = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })
+    expect(pendientesDeDecision(informe)).toEqual(expect.arrayContaining([
+      expect.stringContaining("equipos omitidos"),
+      expect.stringContaining("remolques por confirmar"),
+      "pauta «Pauta propia de Biodiversa»: no prevista, se conserva",
+    ]))
+  })
+
+  it("un borrador con cambios sin publicar no recibe equipos ni re-anclajes: se informa, no se asigna y no se toca", async () => {
+    await seedFixture(testDb)
+    await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })
+    // Jefatura edita un punto de camiones km en el borrador y no lo publica.
+    const camiones = (await scheduleNamed(PAUTA_NAMES.camionesKm))!
+    const firstKey = MATRIX_PAUTAS.find((spec) => spec.name === PAUTA_NAMES.camionesKm)!.groups[0]!.items[0]!.key
+    await testDb.update(schema.mantScheduleItems).set({ name: "Revisión editada sin publicar" })
+      .where(and(eq(schema.mantScheduleItems.scheduleId, camiones.id), eq(schema.mantScheduleItems.itemKey, firstKey)))
+    // Un camión nuevo que la matriz pondría en camiones km.
+    await addTruck("KA-777")
+
+    const simulated = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: true })
+    const pauta = simulated.pautas.find((item) => item.nombre === PAUTA_NAMES.camionesKm)!
+    expect(pauta.estado).toBe("borrador_sin_publicar")
+    expect(pauta.diferencias).toEqual([expect.stringContaining("borrador sin publicar: ")])
+    expect(formatMatricesInforme(simulated)).toContain("borrador sin publicar (no recibe equipos)")
+    expect(filaOf(simulated, "KA-777")).toMatchObject({ estado: "omitido", motivo: expect.stringContaining("tiene un borrador sin publicar") })
+
+    const before = await stateOf(testDb)
+    const applied = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false, force: true })
+    expect(await scheduleNameOf("KA-777")).toBeNull()
+    expect(applied.cambios).toBe(0)
+    expect(await stateOf(testDb)).toEqual(before)
+    expect((await testDb.select({ name: schema.mantScheduleItems.name }).from(schema.mantScheduleItems)
+      .where(and(eq(schema.mantScheduleItems.scheduleId, camiones.id), eq(schema.mantScheduleItems.itemKey, firstKey))))[0]!.name).toBe("Revisión editada sin publicar")
+    expect(pendientesDeDecision(applied)).toContain(`pauta «${PAUTA_NAMES.camionesKm}» con borrador sin publicar: no recibe equipos`)
+  })
+
+  it("una carga aplicada queda en la bitácora: otra aplicación se rechaza sin --force, y la simulación dice la fecha", async () => {
+    await seedFixture(testDb)
+    const first = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })
+    expect(first.aplicadaEl).toBeNull()
+    const before = await stateOf(testDb)
+    const simulated = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: true })
+    expect(simulated.aplicadaEl).toEqual(expect.any(String))
+    expect(formatMatricesInforme(simulated)).toMatch(/Ya aplicada el \d{2}-\d{2}-\d{4}/)
+    await expect(applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })).rejects.toThrow("usa --force")
+    expect(await stateOf(testDb)).toEqual(before)
+  })
+})
+
+describe("tipos de equipo", () => {
+  it("reconoce cada tipo por su slug: renombrar «Camión» en el catálogo no cambia la pauta que recibe", async () => {
+    await seedFixture(testDb, { renombrarCamion: true })
+    await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })
+    expect(await scheduleNameOf("KA-200")).toBe(PAUTA_NAMES.camionesKm)
+    expect(await scheduleNameOf("KA-300")).toBe(PAUTA_NAMES.camionesHoras)
+    expect(await scheduleNameOf("KA-400")).toBe(PAUTA_NAMES.camionesKm)
+    expect(await scheduleNameOf("CR-50")).toBe(PAUTA_NAMES.cargador)
+  })
+
+  it("«Camión 3/4» y «Grúa» no tienen matriz: se informan por tipo, y una pauta vieja que los conserva no se retira", async () => {
+    await seedFixture(testDb, {
+      extra: [
+        { code: "C34-1", type: "Camión 3/4", unit: "km", brand: "Volvo" },
+        { code: "GR-77", type: "Grúa", unit: "h", brand: "Mercedes" },
+        { code: "C34-2", type: "Camión 3/4", unit: "km", sched: "camKm", brand: "Volvo" },
+      ],
+    })
+    const informe = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })
+    expect(informe.tiposSinMatriz).toEqual(expect.arrayContaining([
+      { tipo: "Camión 3/4", equipos: ["C34-1", "C34-2"] },
+      { tipo: "Grúa", equipos: ["GR-77"] },
+    ]))
+    expect(formatMatricesInforme(informe)).toContain("Camión 3/4: 2 equipos (C34-1, C34-2)")
+    expect(await scheduleNameOf("C34-1")).toBeNull()
+    expect(await scheduleNameOf("GR-77")).toBeNull()
+    expect(await scheduleNameOf("C34-2")).toBe(OLD_NAME.camKm)
+    expect(informe.retiradas).not.toContain(OLD_NAME.camKm)
+    expect(informe.conservadas).toContainEqual({ pauta: OLD_NAME.camKm, motivo: "con_equipos", equipos: ["C34-2"] })
+  })
 })
 
 describe("idempotencia", () => {
@@ -485,7 +626,8 @@ describe("idempotencia", () => {
     await seedFixture(testDb)
     await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })
     const afterFirst = await stateOf(testDb)
-    const second = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false })
+    // La segunda aplicación exige --force (carga de una sola vez); con él, no escribe nada.
+    const second = await applyMatrices(testDb, { actorEmail: ACTOR.email, dryRun: false, force: true })
     expect(second.cambios).toBe(0)
     expect(second.pautas.every((pauta) => pauta.estado === "sin_cambios")).toBe(true)
     expect(second.unidades).toEqual([])

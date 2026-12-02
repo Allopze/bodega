@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm"
 import type { DB, Tx } from "@/db"
 import {
-  fuelEquipmentTypes, fuelVehicles, mantBrands, mantEquipmentProfiles, mantScheduleBrandRules, mantScheduleGroups, mantScheduleIntervals,
+  auditLog, fuelEquipmentTypes, fuelVehicles, mantBrands, mantEquipmentProfiles, mantScheduleBrandRules, mantScheduleGroups, mantScheduleIntervals,
   mantScheduleItemIntervals, mantScheduleItems, mantSchedules, users, worksites,
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
@@ -22,30 +22,34 @@ import { setEquipmentUnit } from "../equipment-unit-change"
 import { OLD_PAUTAS } from "../pautas-preventivas/reassign"
 import { PREVENTIVE_PAUTAS } from "../pautas-preventivas/seed"
 import { assignEquipmentTx } from "../schedule-assign"
-import { buildScheduleSnapshot, publishScheduleVersion } from "../schedule-versions"
+import { buildScheduleSnapshot, getScheduleSnapshot, publishScheduleVersion } from "../schedule-versions"
 import { deleteSchedule } from "../schedules"
 import type {
-  MatricesAsignacionInforme, MatricesCaracteristicaInforme, MatricesFilaInforme, MatricesInforme, MatricesOmitido,
+  MatricesAsignacionInforme, MatricesCaracteristicaInforme, MatricesConservada, MatricesFilaInforme, MatricesInforme, MatricesOmitido,
   MatricesPautaEstado, MatricesPautaInforme, MatricesReanclajeInforme, MatricesUnidadInforme,
 } from "./apply-report"
 import { MATRIX_PAUTAS, PAUTA_NAMES, type MatrixPautaItemSpec, type MatrixPautaSpec } from "./specs"
 
 /**
  * Carga de las matrices de mantención aprobadas el 2026-12-02 (`docs/mantencion/matrices-2026-12/PLAN.md`, §4). Es una sola
- * transacción con candado de asesor (`mant-matrices-2026-12`), en el orden del plan:
+ * transacción con candado de asesor (`mant-matrices-2026-12`) y candado de tabla sobre `mant_equipment_profiles` y `mant_schedules`,
+ * en el orden del plan:
  *
- *  1. Pautas: crea y publica (versión 1) las 10 de `MATRIX_PAUTAS`. Una pauta viva con el mismo nombre y contenido es «sin cambios»;
- *     con contenido distinto NO se toca, se informa la diferencia y no se le asigna ningún equipo.
+ *  1. Pautas: crea y publica (versión 1) las 10 de `MATRIX_PAUTAS`. La comparación es contra la VERSIÓN PUBLICADA. Si lo publicado no
+ *     es la matriz, la pauta queda «distinta»; si lo publicado sí lo es pero el borrador vivo tiene cambios sin publicar, queda
+ *     «borrador sin publicar». Ninguna de las dos recibe equipos ni re-anclajes, y no se toca.
  *  2. Unidades: las decisiones del usuario (`UNIT_DECISIONS`), con `setEquipmentUnit`, que lleva la pauta de la unidad nueva.
- *  3. Asignación por tipo, con `assignEquipmentTx` (una llamada por pauta, en orden fijo).
+ *  3. Asignación por tipo (slug de `fuel_equipment_types`), con `assignEquipmentTx` (una llamada por pauta, en orden fijo).
  *  4. Características iniciales, con `setEquipmentFeaturesTx`: se suman a las que ya tiene, nunca se borran.
- *  5. Re-anclaje de las preventivas declaradas: el hito se conserva y el servicio sale de la pauta nueva.
- *  6. Retiro de las pautas vivas que no son de las matrices y quedan sin equipos (`deleteSchedule`).
+ *  5. Re-anclaje de las preventivas declaradas: el hito se conserva y el servicio sale de la versión publicada de la pauta nueva.
+ *  6. Retiro: SOLO las pautas de `REPLACED_KEYS` que quedan sin equipos (`deleteSchedule`). Cualquier otra pauta viva que no es de las
+ *     matrices se conserva y se informa como «no prevista».
  *
  * Reglas (AGENTS y el encargo): nunca se sobrescribe lo que ya tiene un equipo por decisión de alguien (una pauta personalizada no
  * se cambia y se informa); nunca se libera a un equipo de una pauta sin que la lista lo diga; cada equipo examinado queda en el
  * informe con su acción o su motivo; una diferencia inesperada entre el plan y el estado aborta la carga entera (la transacción se
- * deshace) diciendo qué equipo y por qué. La simulación (`dryRun`) corre lo mismo y se revierte con un rollback explícito.
+ * deshace) diciendo qué equipo y por qué. La simulación (`dryRun`) corre lo mismo y se revierte con un rollback explícito. Una
+ * aplicación con cambios deja una fila `mant_schedule_matrices` en la bitácora: una segunda aplicación exige `force`.
  *
  * Idempotente: la segunda corrida no escribe nada (la prueba PGlite fija que la base queda igual).
  */
@@ -87,23 +91,33 @@ const REMOLQUE_FEATURES: readonly MantEquipmentFeature[] = ["remolque_batea", "r
 const AMPLIROLL_FAMILY: readonly MantEquipmentFeature[] = ["ampliroll", "aljibe", "recolector"]
 const COMBUSTIBLE: readonly MantEquipmentFeature[] = ["gas", "diesel"]
 
-/** Tipos de `fuel_equipment_types` por nombre normalizado (`nameKey`). */
-const TYPE_TARGET_NAME: Record<string, string> = {
+/**
+ * Tipos de `fuel_equipment_types` por su SLUG estable (el de las migraciones 0043/0359 y el del seed de Mantención), no por el
+ * nombre que el usuario puede renombrar. «Grúa» (`grua`) y «Camión 3/4» (`camion_3_4`) no están aquí: no tienen matriz.
+ */
+const TYPE_TARGET_SLUG: Record<string, string> = {
   cargador: PAUTA_NAMES.cargador,
   minicargador: PAUTA_NAMES.minicargador,
   excavadora: PAUTA_NAMES.excavadora,
   bulldozer: PAUTA_NAMES.bulldozer,
   retroexcavadora: PAUTA_NAMES.retroexcavadora,
   tractor: PAUTA_NAMES.tractorAgricola,
-  "grua horquilla": PAUTA_NAMES.gruaHorquilla,
+  grua_horquilla: PAUTA_NAMES.gruaHorquilla,
 }
+/** Camiones y tractocamiones: los dos tipos que llevan la pauta de camiones y tractos. */
+const TRUCK_SLUGS: ReadonlySet<string> = new Set(["camion", "tracto"])
 
 const MATRIX_KEYS = new Set(MATRIX_PAUTAS.map((spec) => nameKey(spec.name)))
-/** Pautas que el encargo de 2026-11-26 y 27 reemplaza: sus equipos pasan a la pauta de su tipo. */
+/**
+ * Pautas que las matrices reemplazan: sus equipos pasan a la pauta de su tipo, y SOLO estas pautas se retiran (cuando quedan sin
+ * equipos). Son las tres de los formularios (PREVENTIVE_PAUTAS) más los nombres legados de OLD_PAUTAS. Cualquier otra pauta viva
+ * que no sea de las matrices se conserva y se informa como «no prevista».
+ */
 const REPLACED_KEYS = new Set([...PREVENTIVE_PAUTAS.map((spec) => spec.name), ...OLD_PAUTAS].map((name) => nameKey(name)))
 const BRAND_NAMES = [...new Set(MATRIX_PAUTAS.flatMap((spec) => spec.brandNotes.map((note) => note.brand)))].sort()
 
-const isTruck = (typeKey: string) => typeKey === "camion" || typeKey === "tractocamion"
+const isTruck = (typeSlug: string) => TRUCK_SLUGS.has(typeSlug)
+const hasMatrix = (typeSlug: string) => isTruck(typeSlug) || Boolean(TYPE_TARGET_SLUG[typeSlug])
 const movable = (key: string) => MATRIX_KEYS.has(key) || REPLACED_KEYS.has(key)
 const unitText = (unit: MantUnit | null) => (unit ? unitName(unit) : "sin unidad")
 
@@ -113,7 +127,10 @@ interface Universe {
   code: string
   key: string
   type: string
-  typeKey: string
+  /** Slug estable del tipo (`fuel_equipment_types.slug`): es lo que decide la pauta, no el nombre. */
+  typeSlug: string
+  /** Faena del equipo: la auditoría del re-anclaje la lleva (como la de unidad y características). */
+  worksiteId: string
   active: boolean
   /** Tiene ficha de Mantención (perfil). */
   profile: boolean
@@ -184,13 +201,13 @@ interface Plan {
 type Rule = { pauta: string } | { skip: string } | null
 
 function ruleFor(u: Universe, unit: MantUnit): Rule {
-  if (isTruck(u.typeKey)) {
+  if (isTruck(u.typeSlug)) {
     if (u.key.startsWith("KPL")) {
       return unit === "h" ? { pauta: PAUTA_NAMES.pluma } : { skip: "un KPL se mide en horas: su pauta es la de camión pluma (horas)" }
     }
     return { pauta: unit === "km" ? PAUTA_NAMES.camionesKm : PAUTA_NAMES.camionesHoras }
   }
-  const pauta = TYPE_TARGET_NAME[u.typeKey]
+  const pauta = TYPE_TARGET_SLUG[u.typeSlug]
   if (!pauta) return null
   return unit === "h" ? { pauta } : { skip: `se mide en kilómetros y su pauta («${pauta}») se mide en horas` }
 }
@@ -199,15 +216,15 @@ function ruleFor(u: Universe, unit: MantUnit): Rule {
 function featuresFor(u: Universe): MantEquipmentFeature[] {
   const set = new Set<MantEquipmentFeature>()
   const listed = (codes: readonly string[]) => codes.some((code) => equipmentCodeKey(code) === u.key)
-  if (u.typeKey === "tractocamion") set.add("tracto")
+  if (u.typeSlug === "tracto") set.add("tracto")
   if (u.key.startsWith("KPL")) set.add("pluma")
   if (listed(AMPLIROLL_CODES)) set.add("ampliroll")
   if (listed(ALJIBE_CODES)) set.add("aljibe")
   if (listed(RECOLECTOR_CODES)) set.add("recolector")
   if (listed(GAS_CODES)) set.add("gas")
   const gr09 = listed(RUEDAS_CODES)
-  if (["cargador", "minicargador", "retroexcavadora", "tractor"].includes(u.typeKey) || gr09) set.add("ruedas")
-  if ((u.typeKey === "excavadora" && !gr09) || u.typeKey === "bulldozer") set.add("orugas")
+  if (["cargador", "minicargador", "retroexcavadora", "tractor"].includes(u.typeSlug) || gr09) set.add("ruedas")
+  if ((u.typeSlug === "excavadora" && !gr09) || u.typeSlug === "bulldozer") set.add("orugas")
   return MANT_EQUIPMENT_FEATURES.filter((feature) => set.has(feature))
 }
 
@@ -235,7 +252,9 @@ async function loadUniverse(client: Reader): Promise<Universe[]> {
       code: fuelVehicles.code,
       plate: fuelVehicles.plate,
       isActive: fuelVehicles.isActive,
+      worksiteId: fuelVehicles.worksiteId,
       type: fuelEquipmentTypes.name,
+      typeSlug: fuelEquipmentTypes.slug,
       meterType: fuelEquipmentTypes.defaultMeterType,
       profileVehicleId: mantEquipmentProfiles.vehicleId,
       profileUnit: mantEquipmentProfiles.unit,
@@ -260,7 +279,8 @@ async function loadUniverse(client: Reader): Promise<Universe[]> {
       code,
       key: equipmentCodeKey(code),
       type: row.type,
-      typeKey: nameKey(row.type),
+      typeSlug: row.typeSlug,
+      worksiteId: row.worksiteId,
       active: row.isActive,
       profile: row.profileVehicleId !== null,
       unit: effectiveMaintenanceUnit(row.profileUnit ?? null, row.meterType),
@@ -280,36 +300,78 @@ function findByCode(universe: readonly Universe[], code: string): Universe[] {
   return universe.filter((u) => u.key === key)
 }
 
-/** Diferencias entre la pauta viva y la especificación. Vacío = mismo contenido (una segunda corrida lo ve igual). */
-function differencesOf(spec: MatrixPautaSpec, live: MantScheduleSnapshot, brandNames: ReadonlyMap<string, string>): string[] {
+/**
+ * Forma común de una pauta para comparar: la especificación de la matriz y un snapshot publicado se leen igual. La comparación con lo
+ * publicado y la del borrador contra lo publicado usan el mismo código (`snapshotDifferences`).
+ */
+function specAsSnapshot(spec: MatrixPautaSpec, brandIds: ReadonlyMap<string, string>): MantScheduleSnapshot {
+  return {
+    id: "",
+    name: spec.name,
+    unit: spec.unit,
+    version: 0,
+    intervals: [...spec.intervals],
+    cyclic: true,
+    groups: spec.groups.map((group) => ({
+      name: group.name,
+      items: group.items.map((item) => ({
+        key: item.key,
+        name: item.name,
+        applies: [...item.applies],
+        ...(item.detail ? { detail: item.detail } : {}),
+        ...(item.requires.length ? { requires: [...item.requires] } : {}),
+      })),
+    })),
+    brandRules: spec.brandNotes.map((note) => ({
+      itemKey: note.itemKey,
+      brandId: brandIds.get(note.brand) ?? note.brand,
+      value: "A",
+      ...(note.note ? { note: note.note } : {}),
+    })),
+  }
+}
+
+/**
+ * Diferencias de contenido entre dos versiones de una pauta (`actual` frente a `esperada`). Vacío = mismo contenido: una segunda
+ * corrida lo ve igual. Se usa para la especificación contra lo PUBLICADO y para el borrador vivo contra lo publicado.
+ */
+function snapshotDifferences(expected: MantScheduleSnapshot, actual: MantScheduleSnapshot, brandNames: ReadonlyMap<string, string>): string[] {
   const out: string[] = []
-  if (live.unit !== spec.unit) out.push(`unidad ${live.unit} (se esperaba ${spec.unit})`)
-  if (!live.cyclic) out.push("no es cíclica")
-  if (live.intervals.join(",") !== spec.intervals.join(",")) out.push(`hitos ${live.intervals.join(", ")} (se esperaban ${spec.intervals.join(", ")})`)
-  if (live.groups.map((group) => group.name).join("|") !== spec.groups.map((group) => group.name).join("|")) out.push("sistemas distintos o en otro orden")
-  const liveItems = live.groups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.name })))
-  const specItems = spec.groups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.name })))
-  if (liveItems.map((item) => item.key).join(",") !== specItems.map((item) => item.key).join(",")) {
-    out.push(`${liveItems.length} puntos activos (se esperaban ${specItems.length}, en el mismo orden)`)
+  if (actual.unit !== expected.unit) out.push(`unidad ${actual.unit} (se esperaba ${expected.unit})`)
+  if (!actual.cyclic) out.push("no es cíclica")
+  if (actual.intervals.join(",") !== expected.intervals.join(",")) out.push(`hitos ${actual.intervals.join(", ")} (se esperaban ${expected.intervals.join(", ")})`)
+  if (actual.groups.map((group) => group.name).join("|") !== expected.groups.map((group) => group.name).join("|")) out.push("sistemas distintos o en otro orden")
+  const actualItems = actual.groups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.name })))
+  const expectedItems = expected.groups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.name })))
+  if (actualItems.map((item) => item.key).join(",") !== expectedItems.map((item) => item.key).join(",")) {
+    out.push(`${actualItems.length} puntos activos (se esperaban ${expectedItems.length}, en el mismo orden)`)
   }
-  const liveByKey = new Map(liveItems.map((item) => [item.key, item]))
-  for (const expected of specItems) {
-    const item = liveByKey.get(expected.key)
-    if (!item) { out.push(`falta el punto ${expected.key} «${expected.name}»`); continue }
-    if (item.name !== expected.name) out.push(`${expected.key}: nombre distinto`)
-    if (item.group !== expected.group) out.push(`${expected.key}: sistema distinto`)
-    if ((item.detail ?? null) !== (expected.detail ?? null)) out.push(`${expected.key}: detalle distinto`)
-    if (JSON.stringify([...(item.requires ?? [])]) !== JSON.stringify([...expected.requires])) out.push(`${expected.key}: condición distinta`)
-    if (JSON.stringify(item.applies) !== JSON.stringify(expected.applies)) out.push(`${expected.key}: hitos en que aplica distintos`)
+  const actualByKey = new Map(actualItems.map((item) => [item.key, item]))
+  for (const wanted of expectedItems) {
+    const item = actualByKey.get(wanted.key)
+    if (!item) { out.push(`falta el punto ${wanted.key} «${wanted.name}»`); continue }
+    if (item.name !== wanted.name) out.push(`${wanted.key}: nombre distinto`)
+    if (item.group !== wanted.group) out.push(`${wanted.key}: sistema distinto`)
+    if ((item.detail ?? null) !== (wanted.detail ?? null)) out.push(`${wanted.key}: detalle distinto`)
+    if (JSON.stringify([...(item.requires ?? [])]) !== JSON.stringify([...(wanted.requires ?? [])])) out.push(`${wanted.key}: condición distinta`)
+    if (JSON.stringify(item.applies) !== JSON.stringify(wanted.applies)) out.push(`${wanted.key}: hitos en que aplica distintos`)
   }
-  const expectedKeys = new Set(specItems.map((item) => item.key))
-  for (const item of liveItems) if (!expectedKeys.has(item.key)) out.push(`punto extra ${item.key} «${item.name}»`)
-  const liveRules = live.brandRules.map((rule) => `${rule.itemKey}|${brandNames.get(rule.brandId) ?? rule.brandId}|${rule.value}|${rule.note ?? ""}`).sort()
-  const specRules = spec.brandNotes.map((note) => `${note.itemKey}|${note.brand}|A|${note.note}`).sort()
-  if (liveRules.join("\n") !== specRules.join("\n")) {
-    out.push(`reglas por marca distintas (${live.brandRules.length} vivas, ${spec.brandNotes.length} esperadas)`)
+  const wantedKeys = new Set(expectedItems.map((item) => item.key))
+  for (const item of actualItems) if (!wantedKeys.has(item.key)) out.push(`punto extra ${item.key} «${item.name}»`)
+  const rulesOf = (snapshot: MantScheduleSnapshot) => snapshot.brandRules
+    .map((rule) => `${rule.itemKey}|${brandNames.get(rule.brandId) ?? rule.brandId}|${rule.value}|${rule.note ?? ""}`).sort()
+  if (rulesOf(actual).join("\n") !== rulesOf(expected).join("\n")) {
+    out.push(`reglas por marca distintas (${actual.brandRules.length} y ${expected.brandRules.length})`)
   }
   return out
+}
+
+/** Una pauta que no se puede asignar ni re-anclar: la matriz no le dio su contenido (está distinta o tiene un borrador sin publicar). */
+const bloqueada = (pauta: PlanPauta) => pauta.estado === "distinta" || pauta.estado === "borrador_sin_publicar"
+function motivoBloqueo(pauta: PlanPauta): string {
+  return pauta.estado === "borrador_sin_publicar"
+    ? `la pauta «${pauta.spec.name}» tiene un borrador sin publicar`
+    : `la pauta «${pauta.spec.name}» tiene contenido distinto`
 }
 
 /** Fila del informe por equipo: acciones (cambia), motivos y si quedó omitido (requiere decisión de jefatura). */
@@ -377,9 +439,24 @@ async function buildPlan(client: Reader, actorEmail: string): Promise<Plan> {
       pautas.push({ spec, key, estado: "creada", liveId: null, liveVersion: 1, diferencias: [] })
       continue
     }
-    const snapshot = await buildScheduleSnapshot(client, existing.id, existing.version)
-    const diferencias = differencesOf(spec, snapshot, brandNames)
-    pautas.push({ spec, key, estado: diferencias.length > 0 ? "distinta" : "sin_cambios", liveId: existing.id, liveVersion: existing.version, diferencias })
+    // Se compara contra la versión PUBLICADA (la que usan la app y los equipos), no contra el borrador vivo. Si el borrador difiere de
+    // lo publicado, la pauta no recibe equipos hasta que jefatura lo publique.
+    const published = await getScheduleSnapshot(existing.id, existing.version, client)
+    if (!published) {
+      pautas.push({ spec, key, estado: "distinta", liveId: existing.id, liveVersion: existing.version, diferencias: [`no tiene la versión ${existing.version} publicada: no se puede comparar`] })
+      continue
+    }
+    const draft = await buildScheduleSnapshot(client, existing.id, existing.version)
+    const diferencias = snapshotDifferences(specAsSnapshot(spec, brandIds), published, brandNames)
+    const borrador = snapshotDifferences(published, draft, brandNames)
+    if (diferencias.length > 0) {
+      const extra = borrador.length > 0 ? [`además, el borrador vivo tiene cambios sin publicar (${borrador.length})`] : []
+      pautas.push({ spec, key, estado: "distinta", liveId: existing.id, liveVersion: existing.version, diferencias: [...diferencias, ...extra] })
+    } else if (borrador.length > 0) {
+      pautas.push({ spec, key, estado: "borrador_sin_publicar", liveId: existing.id, liveVersion: existing.version, diferencias: borrador.map((item) => `borrador sin publicar: ${item}`) })
+    } else {
+      pautas.push({ spec, key, estado: "sin_cambios", liveId: existing.id, liveVersion: existing.version, diferencias: [] })
+    }
   }
   const pautaByKey = new Map(pautas.map((pauta) => [pauta.key, pauta]))
 
@@ -408,7 +485,7 @@ async function buildPlan(client: Reader, actorEmail: string): Promise<Plan> {
     const u = found[0]!
     if (!u.active) { omit("dado de baja: su unidad no se cambia"); continue }
     if (!u.profile) { omit("sin ficha de Mantención: primero se incorpora al módulo"); continue }
-    if (!isTruck(u.typeKey)) { omit(`el tipo es «${u.type}», no camión: la decisión de unidades es para camiones`); continue }
+    if (!isTruck(u.typeSlug)) { omit(`el tipo es «${u.type}», no camión: la decisión de unidades es para camiones`); continue }
     if (u.unit === decision.unit) {
       rows.note(u, `la unidad ya es ${unitName(decision.unit)}: no cambia`)
       continue
@@ -418,7 +495,7 @@ async function buildPlan(client: Reader, actorEmail: string): Promise<Plan> {
     const targetKey = nameKey(rule.pauta)
     const target = pautaByKey.get(targetKey)!
     const prior = state.get(u.vehicleId) ?? null
-    if (target.estado === "distinta") { omit(`la pauta «${target.spec.name}» tiene contenido distinto: no se cambia la unidad`); continue }
+    if (bloqueada(target)) { omit(`${motivoBloqueo(target)}: no se cambia la unidad`); continue }
     if (prior !== null && !movable(prior)) { omit(`tiene la pauta «${nameOf(prior)}», que no es de las anteriores: no se cambia la unidad`); continue }
     if (u.priorDate !== null) { omit("tiene una preventiva declarada anterior a la plataforma: cambiar la unidad la borraría; se cambia a mano"); continue }
     const lost = u.initialReading !== null ? { valor: u.initialReading, fecha: u.initialReadingDate } : null
@@ -449,17 +526,17 @@ async function buildPlan(client: Reader, actorEmail: string): Promise<Plan> {
       const ruleKey = rule && "pauta" in rule ? nameKey(rule.pauta) : null
       if (cur === target.key) {
         keep.push(u)
-        if (ruleKey === target.key && target.estado === "distinta") conservados.push({ u, motivo: `la pauta «${target.spec.name}» tiene contenido distinto: se queda como está` })
+        if (ruleKey === target.key && bloqueada(target)) conservados.push({ u, motivo: `${motivoBloqueo(target)}: se queda como está` })
         else if (rule === null) conservados.push({ u, motivo: `tipo «${u.type}» sin pauta de matriz: conserva «${target.spec.name}»` })
         else if ("skip" in rule) conservados.push({ u, motivo: rule.skip })
         continue
       }
       if (ruleKey !== target.key) continue
-      if (target.estado === "distinta") { omitidos.push({ u, motivo: `la pauta «${target.spec.name}» tiene contenido distinto: no se asigna` }); continue }
+      if (bloqueada(target)) { omitidos.push({ u, motivo: `${motivoBloqueo(target)}: no se asigna` }); continue }
       if (cur !== null && !movable(cur)) { omitidos.push({ u, motivo: `tiene la pauta «${nameOf(cur)}», que no es de las anteriores: no se cambia` }); continue }
       add.push({ u, prior: cur })
     }
-    if (target.estado !== "distinta" && add.length > 0) {
+    if (!bloqueada(target) && add.length > 0) {
       asignaciones.push({ targetKey: target.key, keepIds: keep.map((u) => u.vehicleId), addIds: add.map((item) => item.u.vehicleId) })
     }
     for (const item of add) {
@@ -489,14 +566,22 @@ async function buildPlan(client: Reader, actorEmail: string): Promise<Plan> {
     if (rule && "skip" in rule) rows.omit(u, rule.skip)
   }
 
-  // Lo que la carga no asigna, con su motivo: equipos con ficha que ninguna matriz cubre (camionetas, minibús, casa rodante…) no
-  // cambian; los de tipo con matriz que no tienen ficha o están dados de baja quedan omitidos hasta que jefatura decida.
+  // Lo que la carga no asigna, con su motivo: equipos con ficha que ninguna matriz cubre (camionetas, minibús, casa rodante, «Camión
+  // 3/4», «Grúa»…) no cambian y se listan por tipo; los de tipo con matriz que no tienen ficha o están dados de baja quedan omitidos
+  // hasta que jefatura decida.
+  const sinMatrizPorTipo = new Map<string, string[]>()
   for (const u of universe) {
-    const matrixType = isTruck(u.typeKey) || Boolean(TYPE_TARGET_NAME[u.typeKey])
-    if (u.profile && u.active && !matrixType) rows.note(u, `tipo «${u.type}» sin pauta de matriz: sin cambio`)
+    const matrixType = hasMatrix(u.typeSlug)
+    if (u.profile && u.active && !matrixType) {
+      rows.note(u, `tipo «${u.type}» sin pauta de matriz: sin cambio`)
+      sinMatrizPorTipo.set(u.type, [...(sinMatrizPorTipo.get(u.type) ?? []), u.code])
+    }
     if (!u.profile && u.active && matrixType) rows.omit(u, "sin ficha de Mantención: no se le asigna pauta hasta incorporarlo")
     if (u.profile && !u.active && matrixType) rows.omit(u, "dado de baja: no se le asigna pauta")
   }
+  const tiposSinMatriz = [...sinMatrizPorTipo]
+    .map(([tipo, equipos]) => ({ tipo, equipos }))
+    .sort((a, b) => a.tipo.localeCompare(b.tipo, "es"))
 
   // 4. Características iniciales (solo se suman).
   const caracteristicas: PlanFeature[] = []
@@ -528,40 +613,46 @@ async function buildPlan(client: Reader, actorEmail: string): Promise<Plan> {
     if (post === null) { omit("sin pauta: no se re-ancla"); continue }
     const target = pautaByKey.get(post)
     if (!target) { omit(`su pauta «${nameOf(post)}» no es de las matrices: no se re-ancla`); continue }
-    if (target.estado === "distinta") { omit("la pauta tiene contenido distinto: no se re-ancla"); continue }
     if (unitAfter.get(u.vehicleId) !== target.spec.unit) { omit("la unidad del equipo no calza con la pauta: no se re-ancla"); continue }
     const to = serviceOfPoint(target.spec.intervals, u.priorMilestone, true).intervalValue
     if (to === u.priorInterval) continue
+    if (bloqueada(target)) { omit(`${motivoBloqueo(target)}: no se re-ancla`); continue }
     reanclajes.push({ eq: u, targetKey: post, milestone: u.priorMilestone, from: u.priorInterval, to })
     reanclajesInforme.push({ codigo: u.code, pauta: target.spec.name, unidad: target.spec.unit, hito: u.priorMilestone, servicioAnterior: u.priorInterval, servicioNuevo: to })
     rows.act(u, `Servicio de la preventiva declarada: ${formatNumber(u.priorInterval)} → ${formatNumber(to)} ${target.spec.unit} (hito ${formatNumber(u.priorMilestone)})`)
   }
 
-  // 6. Retiro: pautas vivas que no son de las matrices y quedan sin equipos.
+  // 6. Retiro. SOLO se retiran las pautas que las matrices reemplazan (REPLACED_KEYS) y que quedan sin equipos. Cualquier otra pauta viva
+  // que no sea de las matrices se conserva: con equipos, se listan; sin ellos, se informa como «no prevista, se conserva».
   const retiros: PlanRetire[] = []
   const retiradas: string[] = []
-  const conservadas: Array<{ pauta: string; equipos: string[] }> = []
+  const conservadas: MatricesConservada[] = []
   for (const row of live) {
     const key = nameKey(row.name)
     if (MATRIX_KEYS.has(key)) continue
     const holders = universe.filter((u) => state.get(u.vehicleId) === key)
-    if (holders.length === 0) {
+    if (REPLACED_KEYS.has(key) && holders.length === 0) {
       retiros.push({ key, name: row.name, id: row.id })
       retiradas.push(row.name)
-    } else {
-      conservadas.push({ pauta: row.name, equipos: holders.map((u) => u.code) })
+      continue
+    }
+    if (REPLACED_KEYS.has(key)) {
+      conservadas.push({ pauta: row.name, motivo: "con_equipos", equipos: holders.map((u) => u.code) })
       for (const u of holders) rows.omit(u, `conserva «${row.name}»: esa pauta no se retira mientras tenga equipos`)
+    } else {
+      conservadas.push({ pauta: row.name, motivo: "no_prevista", equipos: holders.map((u) => u.code) })
+      for (const u of holders) rows.omit(u, `pauta «${row.name}»: no prevista, se conserva`)
     }
   }
 
   // Lista para jefatura, con el estado que dejaría la carga.
-  const activeTrucks = universe.filter((u) => u.profile && u.active && isTruck(u.typeKey))
+  const activeTrucks = universe.filter((u) => u.profile && u.active && isTruck(u.typeSlug))
   const porConfirmar = {
     ampliroll: universe
-      .filter((u) => u.profile && u.active && isTruck(u.typeKey) && /^KA\d/.test(u.key) && !featuresAfter(u).some((feature) => AMPLIROLL_FAMILY.includes(feature)))
+      .filter((u) => u.profile && u.active && isTruck(u.typeSlug) && /^KA\d/.test(u.key) && !featuresAfter(u).some((feature) => AMPLIROLL_FAMILY.includes(feature)))
       .map((u) => u.code),
     combustibleGruas: universe
-      .filter((u) => u.profile && u.active && u.typeKey === "grua horquilla" && !featuresAfter(u).some((feature) => COMBUSTIBLE.includes(feature)))
+      .filter((u) => u.profile && u.active && u.typeSlug === "grua_horquilla" && !featuresAfter(u).some((feature) => COMBUSTIBLE.includes(feature)))
       .map((u) => u.code),
     remolques: activeTrucks.filter((u) => !featuresAfter(u).some((feature) => REMOLQUE_FEATURES.includes(feature))).map((u) => u.code),
     noExisten: LISTED_CODES
@@ -598,9 +689,11 @@ async function buildPlan(client: Reader, actorEmail: string): Promise<Plan> {
     reanclajesOmitidos,
     retiradas,
     conservadas,
+    tiposSinMatriz,
     porConfirmar,
     filas: rows.list(),
     cambios,
+    aplicadaEl: null,
   }
   return { informe, brandIds, pautas, unidades, asignaciones, caracteristicas, reanclajes, retiros }
 }
@@ -696,13 +789,14 @@ async function executePlan(tx: Tx, plan: Plan, actor: { id: string; email: strin
     if (!result.data.changed) abortar("características", change.eq.code, "el plan decía que cambiaban y la base ya las tenía")
   }
 
-  // 5. Re-anclaje: el servicio se recalcula con los hitos activos de la pauta vigente y debe coincidir con el plan.
+  // 5. Re-anclaje: el servicio se recalcula con los hitos de la VERSIÓN PUBLICADA de la pauta (la que usa la app) y debe coincidir con el plan.
   for (const item of plan.reanclajes) {
     const scheduleId = idByKey.get(item.targetKey)
     if (!scheduleId) abortar("re-anclaje", item.eq.code, "la pauta destino no existe")
     const pauta = plan.pautas.find((candidate) => candidate.key === item.targetKey)!
-    const snapshot = await buildScheduleSnapshot(tx, scheduleId, pauta.liveVersion)
-    const to = serviceOfPoint(snapshot.intervals, item.milestone, true).intervalValue
+    const published = await getScheduleSnapshot(scheduleId, pauta.liveVersion, tx)
+    if (!published) abortar("re-anclaje", item.eq.code, `la pauta «${pauta.spec.name}» no tiene la versión ${pauta.liveVersion} publicada`)
+    const to = serviceOfPoint(published.intervals, item.milestone, true).intervalValue
     if (to !== item.to) abortar("re-anclaje", item.eq.code, `el servicio de la pauta nueva es ${to} y el plan decía ${item.to}`)
     const [profile] = await tx.select({ interval: mantEquipmentProfiles.priorPreventiveInterval, milestone: mantEquipmentProfiles.priorPreventiveMilestone })
       .from(mantEquipmentProfiles).where(eq(mantEquipmentProfiles.vehicleId, item.eq.vehicleId)).for("update")
@@ -722,6 +816,7 @@ async function executePlan(tx: Tx, plan: Plan, actor: { id: string; email: strin
       userId: actor.id, userEmail: actor.email, action: "update", entityType: "mant_equipment", entityId: item.eq.vehicleId,
       entityCode: item.eq.code, oldState: { priorPreventiveInterval: item.from, priorPreventiveMilestone: item.milestone },
       newState: { priorPreventiveInterval: to, priorPreventiveMilestone: item.milestone }, reason: MATRICES_REANCHOR_REASON,
+      worksiteId: item.eq.worksiteId,
     }, tx)
   }
 
@@ -766,20 +861,35 @@ class DryRunRollback extends Error {
   constructor(readonly informe: MatricesInforme) { super("simulación") }
 }
 
+/** Fecha de la última carga que cambió algo (la fila de bitácora que deja `executePlan`), o null si nunca se aplicó. */
+async function appliedAt(client: Reader): Promise<string | null> {
+  const [row] = await client.select({ at: auditLog.createdAt }).from(auditLog)
+    .where(eq(auditLog.entityType, "mant_schedule_matrices")).orderBy(asc(auditLog.createdAt)).limit(1)
+  return row?.at ?? null
+}
+
 /** Plan sin escribir: lo que la carga haría, con el mismo código que la aplicación. */
 export async function planMatricesApply(client: DB, actorEmail = ""): Promise<MatricesInforme> {
-  return (await buildPlan(client, actorEmail)).informe
+  const plan = await buildPlan(client, actorEmail)
+  plan.informe.aplicadaEl = await appliedAt(client)
+  return plan.informe
 }
 
 export interface ApplyMatricesOptions {
   actorEmail: string
   /** `true`: corre todo y revierte con un rollback explícito; devuelve el informe igual. */
   dryRun: boolean
+  /**
+   * Vuelve a aplicar aunque ya haya una carga aplicada (`--force`). Sin él, una aplicación real se rechaza; la simulación corre igual y
+   * dice la fecha de la carga anterior.
+   */
+  force?: boolean
 }
 
 /**
- * Aplica (o simula) las matrices en UNA transacción con candado de asesor. Idempotente. En la simulación el informe dice lo mismo
- * que la aplicación, y la transacción se revierte, así que no queda nada escrito.
+ * Aplica (o simula) las matrices en UNA transacción con candado de asesor y candado de tabla sobre las pautas y los perfiles. Una
+ * segunda aplicación no cambia nada si la base sigue igual, pero se rechaza sin `force` (carga de una sola vez). En la simulación el
+ * informe dice lo mismo que la aplicación, y la transacción se revierte, así que no queda nada escrito.
  */
 export async function applyMatrices(client: DB, options: ApplyMatricesOptions): Promise<MatricesInforme> {
   const actorEmail = options.actorEmail.trim()
@@ -787,8 +897,18 @@ export async function applyMatrices(client: DB, options: ApplyMatricesOptions): 
   try {
     return await client.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${LOCK_KEY}))`)
+      // Quien escribe una pauta o un perfil de equipo espera a esta carga: el plan lee y escribe las dos tablas.
+      await tx.execute(sql`LOCK TABLE mant_equipment_profiles, mant_schedules IN SHARE ROW EXCLUSIVE MODE`)
       const actor = await loadActor(tx, actorEmail)
+      const aplicadaEl = await appliedAt(tx)
+      if (aplicadaEl && !options.dryRun && !options.force) {
+        throw new Error(
+          `Las matrices ya se aplicaron el ${formatDate(aplicadaEl)}. Una segunda carga no cambia nada si la base sigue igual; `
+          + "para correrla de nuevo, usa --force.",
+        )
+      }
       const plan = await buildPlan(tx, actor.email)
+      plan.informe.aplicadaEl = aplicadaEl
       await executePlan(tx, plan, actor)
       plan.informe.modo = options.dryRun ? "simulacion" : "aplicacion"
       if (options.dryRun) throw new DryRunRollback(plan.informe)
