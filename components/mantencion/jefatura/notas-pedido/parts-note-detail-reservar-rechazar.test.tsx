@@ -68,6 +68,15 @@ describe("«Reservar de bodega»", () => {
     expect((dialog.getByRole("button", { name: "Reservar de bodega" }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it("con una sola unidad libre concuerda en singular: «1 unidad libre», no «1 unidad libres»", async () => {
+    view({ note: noteDetail({ lines: [noteLine({ quantity: 4, freeInWorksite: 1 })] }) })
+    fireEvent.click(screen.getByRole("button", { name: "Reservar de bodega" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.getByText("1 unidad libre en Biodiversa")).toBeTruthy()
+    expect(dialog.queryByText(/libres en Biodiversa/)).toBeNull()
+    expect(dialog.getByText("Pidió 4 unidades; el tope es lo libre (1 unidad).")).toBeTruthy()
+  })
+
   it("el error del servidor queda dentro del diálogo, que sigue abierto", async () => {
     actions.resolveNoteItemFromStockAction.mockResolvedValue({ ok: false, message: "Otra orden ya reservó ese repuesto." })
     view()

@@ -13,6 +13,7 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { useOperation } from "@/lib/hooks/use-operation"
 import type { PartsNoteDetailLine, PartsNoteStockOption } from "@/lib/services/mantencion/parts/types"
 import { toast } from "@/lib/toast"
+import { pluralize } from "@/lib/utils"
 import { NoteReasonDialog } from "./note-reason-dialog"
 import { isStaleNoteMessage, parseQty, qtyInputText, quantityWithUnit } from "./parts-notes-format"
 
@@ -50,7 +51,7 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
   const name = (sameProduct ? line.productName : chosen?.name) ?? line.description
   const options = stockOptions.map((option) => ({
     value: option.productId,
-    label: `${option.name}${option.partNumber ? ` · ${option.partNumber}` : ""} · ${quantityWithUnit(option.free, option.unit)} libres`,
+    label: `${option.name}${option.partNumber ? ` · ${option.partNumber}` : ""} · ${quantityWithUnit(option.free, option.unit)} ${pluralize(option.free, "libre", "libres")}`,
   }))
 
   function submit(event: React.FormEvent) {
@@ -89,7 +90,7 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
             {/* Hasta elegir el repuesto no hay saldo que mostrar: «0 libres» se leía como si no hubiera stock. */}
             {productId && (
               <p role="status" className={free > 0 ? "text-sm font-semibold text-[var(--color-text)]" : "text-sm font-semibold text-[var(--color-warning-ink)]"}>
-                {`${quantityWithUnit(free, unit)} libres en ${worksiteName}`}
+                {`${quantityWithUnit(free, unit)} ${pluralize(free, "libre", "libres")} en ${worksiteName}`}
               </p>
             )}
             {productId && free <= 0 && <p className="text-sm text-[var(--color-text-muted)]">No hay stock libre de este repuesto en la faena: cómpralo o espera a que llegue.</p>}
