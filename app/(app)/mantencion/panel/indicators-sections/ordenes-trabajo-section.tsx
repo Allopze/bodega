@@ -1,10 +1,7 @@
-import Link from "next/link"
 import { BarRankingChartLazy } from "@/components/charts/bar-ranking-chart-lazy"
 import { ChartDataTable } from "@/components/charts/chart-data-table"
 import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "@/components/charts/chart-frame"
 import { DashboardSection } from "@/components/dashboard/dashboard-section"
-import { EmptyState } from "@/components/ui/empty-state"
-import { WiderPeriodAction } from "@/components/mantencion/panel/looker/filter-bar"
 import { ChartSlot } from "@/components/ui/dashboard-panel"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
 import { CHART_COLORS } from "@/lib/chart-palette"
@@ -97,27 +94,9 @@ export function WorkOrdersSection({
     { label: openLinkLabel, href: withParams("/mantencion/ot", { estado: "abiertas", faena, equipo }) },
   ]
 
-  if (noData) {
-    return (
-      <DashboardSection
-        id="ordenes-trabajo"
-        title="Órdenes de trabajo"
-        links={links}
-        charts={
-          <ChartSlot span="full">
-            <EmptyState
-              compact
-              title="Todavía no hay órdenes de trabajo en este período"
-              description="Aparecerán cuando se pida una reparación o una mantención para un equipo."
-              // Con un período pasado, el rango reciente puede tener órdenes (R2); si no, la lista de OT.
-              action={common.widerWindow ? <WiderPeriodAction wider={common.widerWindow} /> : undefined}
-              secondaryAction={<Link href="/mantencion/ot" className="inline-flex min-h-11 items-center text-xs font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0">Ver órdenes de trabajo</Link>}
-            />
-          </ChartSlot>
-        }
-      />
-    )
-  }
+  // Sin una sola OT ni abierta ni cerrada en el período, la sección no se pinta: la franja «Hoy» ya dice «Ninguna» y un
+  // recuadro vacío sólo ocupaba el lugar de lo que sí tiene cifras.
+  if (noData) return null
 
   const otHref = (params: Record<string, string | null | undefined>) => withParams("/mantencion/ot", { faena, equipo, ...params })
   const closedTrend = stats ? percentChange(stats.closed, stats.closedPrevious) : null

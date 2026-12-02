@@ -172,15 +172,13 @@ describe("WorkOrdersSection", () => {
     for (const link of within(screen.getByRole("region", { name: "Órdenes de trabajo" })).getAllByRole("link")) expect(link.getAttribute("href")).not.toContain("equipo=")
   })
 
-  it("sin ninguna OT muestra un solo vacío con su enlace, sin cifras ni gráficos", () => {
+  it("sin ninguna OT la sección no se pinta: ni recuadro vacío, ni cifras, ni gráficos", () => {
     const { container } = render(
       <WorkOrdersSection {...common} series={[point("2026-11")]} stats={{ closed: 0, closedPrevious: 0, mttrHours: null, repairClosed: 0 }} byStatus={[]} />,
     )
-    expect(container.querySelectorAll("[data-kpi-card]")).toHaveLength(0)
-    expect(screen.queryByRole("link", { name: /^OT abiertas/ })).toBeNull()
-    expect(screen.getByRole("heading", { name: "Todavía no hay órdenes de trabajo en este período" })).toBeTruthy()
-    expect(screen.getByRole("link", { name: /Ver órdenes de trabajo/ }).getAttribute("href")).toBe("/mantencion/ot")
-    expect(screen.queryByTestId("chart-flow")).toBeNull()
+    expect(container.innerHTML).toBe("")
+    expect(screen.queryByRole("region", { name: "Órdenes de trabajo" })).toBeNull()
+    expect(screen.queryByText("Todavía no hay órdenes de trabajo en este período")).toBeNull()
   })
 
   it("una consulta caída (null) da «Sin dato» en su cifra y no pinta su gráfico, sin tumbar al resto", () => {
