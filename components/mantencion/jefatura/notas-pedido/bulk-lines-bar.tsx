@@ -38,11 +38,13 @@ function headlineOf(decision: BulkLineDecision, res: OperationResult, result: Bu
   return `${linesText(result.ok)} ${BULK_DONE[decision][result.ok === 1 ? 0 : 1]}.`
 }
 
-export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, onClear }: {
+export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, canApprove = false, onClear }: {
   lineIds: string[]
   noteCount: number
   /** `false` cuando ninguna nota elegida tiene OT: sin OT no hay stock que sacar. */
   canTakeFromStock?: boolean
+  /** Enviar a compra es aprobar (`mant:np:approve`, 2026-12-02): sin él el lote no lo ofrece. */
+  canApprove?: boolean
   onClear: () => void
 }) {
   const op = useOperation()
@@ -129,7 +131,7 @@ export function BulkLinesBar({ lineIds, noteCount, canTakeFromStock = true, onCl
                   >
                     Reservar de bodega
                   </Button>
-                  <Button type="button" variant="primary" size="sm" onClick={() => run("comprar")} loading={op.pending && running === "comprar"} disabled={op.pending}>Enviar a compra</Button>
+                  {canApprove && <Button type="button" variant="primary" size="sm" onClick={() => run("comprar")} loading={op.pending && running === "comprar"} disabled={op.pending}>Enviar a compra</Button>}
                 </div>
               </div>
             )}

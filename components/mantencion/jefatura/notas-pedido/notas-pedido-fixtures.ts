@@ -33,6 +33,7 @@ export function noteDetail(overrides: Partial<PartsNoteDetail> = {}): PartsNoteD
     voidReason: null,
     holdReason: null,
     canManage: true,
+    canApprove: false,
     canBuy: true,
     actions: [],
     events: [{ id: "ev-1", kind: "creada", fromStatus: null, toStatus: "enviada", reason: null, actorName: "Javier Roa", itemDescription: null, createdAt: "2026-11-20T15:00:00.000Z" }],

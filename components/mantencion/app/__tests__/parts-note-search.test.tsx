@@ -9,7 +9,6 @@ import { listQueue } from "@/lib/mantencion/client/queue"
 import type { QueuePartsNoteItem, StoredCatalog } from "@/lib/mantencion/client/types"
 import type { CatalogSparePart, MantCatalog } from "@/lib/mantencion/contracts"
 import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
-import { PartsHomeSection } from "../parts-home"
 import { PartsNoteSheet } from "../parts-note-sheet"
 
 /**
@@ -45,11 +44,13 @@ function dataFor(catalogStored: StoredCatalog): AppData {
   }
 }
 
-function renderHome(catalogStored: StoredCatalog = stored()) {
+// Desde 2026-12-02 el pedido nace de una OT (ADR 0001, D35): la hoja se abre desde la OT asignada a quien pide.
+function renderSheet(catalogStored: StoredCatalog = stored({ workOrders: [workOrder()] })) {
+  const view = buildOtViews(catalogStored.catalog, [], { id: "u-1", name: "Javier Roa" }).mine[0]!
   render(
     <AppDataProvider value={dataFor(catalogStored)}>
       <AppActionsProvider value={actions()}>
-        <div id="mant-content"><PartsHomeSection /></div>
+        <PartsNoteSheet view={view} onClose={() => {}} onSaved={() => {}} />
       </AppActionsProvider>
     </AppDataProvider>,
   )
@@ -63,7 +64,7 @@ const type = (text: string, n = 1) => fireEvent.change(search(n), { target: { va
 // Los `<option>` del selector de cargo también son «option»: sólo cuentan los de la lista del catálogo.
 const listed = () => { const list = screen.queryByRole("listbox", { name: "Repuestos del catálogo" }); return list ? within(list).queryAllByRole("option") : [] }
 const options = () => listed().map((option) => option.textContent)
-const open = () => { renderHome(); click("Pedir repuestos") }
+const open = () => { renderSheet() }
 
 beforeEach(async () => {
   await freshDb()
@@ -256,8 +257,7 @@ describe("con el teclado", () => {
 
 describe("sin catálogo de repuestos y con OT", () => {
   it("un catálogo antiguo (sin repuestos) deja el campo de texto de siempre, sin combobox ni avisos", async () => {
-    renderHome(stored({ spareParts: undefined }))
-    click("Pedir repuestos")
+    renderSheet(stored({ spareParts: undefined, workOrders: [workOrder()] }))
     expect(line(1).queryByRole("combobox", { name: "¿Qué repuesto necesitas?" })).toBeNull()
     fireEvent.change(line(1).getByLabelText("¿Qué repuesto necesitas?"), { target: { value: "Filtro de aceite" } })
     expect(screen.queryByRole("listbox")).toBeNull()

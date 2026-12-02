@@ -5,14 +5,15 @@ import * as schema from "@/db/schema"
 import type { Tx } from "@/db"
 import { todayInChile } from "@/lib/utils"
 import {
+  APROBADOR_ID,
   IDS,
+  legacyNote,
   SNAPSHOT,
   contextOf,
   createPartsNoteFromDevice,
   expectInvariant,
   itemRow,
   itemsOf,
-  manualNote,
   phoneNote,
   resetState,
   setupDatabase,
@@ -45,8 +46,10 @@ const { viewerFromSession } = await import("@/lib/services/mantencion/access")
 
 const OT = "ot-alcance-1"
 
+// Enviar a compra exige aprobar (ADR 0001, D35): la sesión es la del aprobador, con el alcance que se prueba.
 const sessionIn = async (worksiteIds: string[]): Promise<Session> => {
-  const context = await contextOf(IDS.jefe)
+  // Aprobar y comprar a mano: el aprobador con los permisos de resolver y de comprar que la prueba también usa.
+  const context = await contextOf(APROBADOR_ID, (current) => [...current, "mant:np:manage", "mant:np:purchase"])
   return {
     user: {
       id: context.viewer.userId, email: context.viewer.email, name: context.userName, roles: [],
@@ -148,7 +151,7 @@ describe("una nota sin relación con la faena de quien la compra sigue informán
   })
 
   it("«Comprar» a mano una nota sin OT de otra faena", async () => {
-    const note = await manualNote([{ description: "Filtro de aceite" }])
+    const note = await legacyNote([{ description: "Filtro de aceite" }])
     expect(await message(async () => persistRepuestoDraft(await sessionIn([IDS.wsCho]), draft(IDS.wsCho, [{ partsNoteItemId: note.itemIds[0] }]))))
       .toBe("La línea de la nota de pedido ya no existe: quita ese ítem de la solicitud")
     expect(await requestsOf()).toEqual([])

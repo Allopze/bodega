@@ -4,6 +4,8 @@ import type { Session } from "next-auth"
 import * as schema from "@/db/schema"
 import {
   IDS,
+  legacyNote,
+  APROBADOR_ID,
   contextOf,
   createPartsNoteFromDevice,
   expectInvariant,
@@ -39,8 +41,9 @@ const { holdPartsNote, voidPartsNote } = await import("@/lib/services/mantencion
  * dice cuántas líneas salieron y por qué fallaron las otras.
  */
 
+// El lote resuelve y, para «Enviar a compra», aprueba: la sesión es la del aprobador con permiso de resolver (ADR 0001, D35).
 const sessionOf = async (permissions?: (current: string[]) => string[], scope?: { worksiteIds: string[]; isGlobal: boolean }): Promise<Session> => {
-  const context = await contextOf(IDS.jefe, permissions)
+  const context = await contextOf(APROBADOR_ID, (current) => (permissions ?? ((list: string[]) => list))([...current, "mant:np:manage"]))
   return {
     user: {
       id: context.viewer.userId, email: context.viewer.email, name: context.userName, roles: [],
@@ -133,7 +136,7 @@ describe("«Sacar de bodega» en lote", () => {
     const filter = await makeProduct("Filtro de aceite")
     await ingress(filter, 5)
     const good = await otNote([{ description: "Filtro de aceite", quantity: 2, productId: filter }])
-    const withoutOrder = await manualNote([{ description: "Filtro de aceite", productId: filter }])
+    const withoutOrder = await legacyNote([{ description: "Filtro de aceite", productId: filter }])
     const withoutProduct = await otNote([{ description: "Abrazadera de 2 pulgadas" }])
 
     const result = await decidePartsNoteLinesInBulk(await jefe(), {

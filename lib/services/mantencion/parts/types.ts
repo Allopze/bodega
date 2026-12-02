@@ -230,8 +230,10 @@ export type PartsNoteDetail = Omit<PartsNoteListRow, "pendingLines" | "totalLine
    * Es lo que la pantalla ofrece; el servidor repite la regla al ejecutar.
    */
   actions: NoteActionKey[]
-  /** Resolver las líneas (reservar de bodega, comprar, rechazar): `mant:np:manage` y la faena de la nota en su alcance. */
+  /** Resolver las líneas (reservar de bodega, rechazar): `mant:np:manage` y la faena de la nota en su alcance. */
   canManage: boolean
+  /** Aprobar la nota (aceptarla y enviar sus líneas a compra): `mant:np:approve` y la faena de la nota en su alcance. */
+  canApprove: boolean
   /** Comprar lo pedido: `mant:np:manage` o `mant:np:purchase`, con la faena en su alcance. Sin ninguno la ficha es de lectura. */
   canBuy: boolean
   /**

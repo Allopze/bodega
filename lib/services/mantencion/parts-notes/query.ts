@@ -8,7 +8,7 @@ import { roundQty } from "@/lib/services/stock-reservations"
 import type { MantViewer } from "../access"
 import { stockReservationSummary } from "../parts/reads"
 import type { NoteItemResolution, PartsNoteDetail, PartsNoteDetailLine, PartsNoteLineCharge, PartsNoteStatus, PartsNoteStockOption } from "../parts/types"
-import { canSeeNote, inWorksiteScope, NP_PERMISSIONS, noteVisibility } from "./access"
+import { canSeeNote, inWorksiteScope, NP_PERMISSIONS, noteVisibility, stockWorksiteOf } from "./access"
 import { loadNoteEvents } from "./history"
 import { isImportedClosedNote, loadLineStates, loadPurchases } from "./lines"
 import { allowedNoteActions, voidBlockerOf, type VoidBlocker } from "./transitions"
@@ -95,6 +95,7 @@ export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<
       workOrderId: mantPartsNotes.workOrderId,
       workOrderFolio: mantWorkOrders.folio,
       workOrderStatus: mantWorkOrders.status,
+      executionWorksiteId: mantWorkOrders.executionWorksiteId,
       equipmentCode: fuelVehicles.code,
       equipmentPlate: fuelVehicles.plate,
       vehicleWorksiteId: fuelVehicles.worksiteId,
@@ -163,8 +164,8 @@ export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<
     quantity: Number(item.quantity),
     importedClosed: isImportedClosedNote(note),
   })))
-  // Lo que se puede sacar de bodega es lo de la faena que abastece la NP: la del equipo de la OT hoy, o la de la NP si no hay equipo.
-  const stockWorksiteId = note.vehicleWorksiteId ?? note.worksiteId
+  // Lo que se puede sacar de bodega es lo de la faena que abastece la NP: la de ejecución de la OT, la del equipo hoy, o la de la NP.
+  const stockWorksiteId = stockWorksiteOf({ executionWorksiteId: note.executionWorksiteId, vehicleWorksiteId: note.vehicleWorksiteId, worksiteId: note.worksiteId })
   // Repuesto efectivo de cada línea: el elegido o, si llegó por una compra sin elegirlo, el de la reserva que la atendió.
   const productIds = [...new Set([...states.values()].map((state) => state.productId).filter((id): id is string => !!id))]
   const [free, names] = await Promise.all([
@@ -179,6 +180,8 @@ export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<
   // faena que no es de su alcance) la ficha es de lectura. El servicio repite estas reglas al ejecutar cada acción.
   const inScope = inWorksiteScope(viewer, note.worksiteId) || (!!note.vehicleWorksiteId && inWorksiteScope(viewer, note.vehicleWorksiteId))
   const canManage = viewer.permissions.includes(NP_PERMISSIONS.manage) && inScope
+  // Aprobar (aceptar, enviar a compra): otro permiso, con el mismo alcance (2026-12-02).
+  const canApprove = viewer.permissions.includes(NP_PERMISSIONS.approve) && inScope
   const canBuy = inScope && (viewer.permissions.includes(NP_PERMISSIONS.manage) || viewer.permissions.includes(NP_PERMISSIONS.purchase))
   const lines = items.map((item): PartsNoteDetailLine => {
     const state = states.get(item.id)!
@@ -218,7 +221,7 @@ export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<
   const workOrderOpen = !note.workOrderId || (!!note.workOrderStatus && (OT_OPEN_STATUSES as readonly string[]).includes(note.workOrderStatus))
   const actions = allowedNoteActions(
     note.status as PartsNoteStatus,
-    { manage: canManage, reopen: viewer.permissions.includes(NP_PERMISSIONS.reopen) && inScope },
+    { approve: canApprove, manage: canManage, reopen: viewer.permissions.includes(NP_PERMISSIONS.reopen) && inScope },
     { rejectedLines: lines.filter((line) => line.resolution === "rechazada").length, workOrderOpen },
   )
   // UI-NP-1: lo que impide anular, en modo lectura (sin bloqueos): la ficha dice qué falta en vez de ofrecer un botón que fallaría.
@@ -256,6 +259,7 @@ export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<
     actions,
     voidBlocker,
     canManage,
+    canApprove,
     canBuy,
     // Una nota sin OT no aparta stock (se compra o se rechaza): no hay repuestos que ofrecer para reservar. Una cerrada, rechazada
     // o anulada tampoco resuelve sus líneas (sólo «Reabrir»): la ficha no ofrece acciones de línea.

@@ -7,12 +7,14 @@ import { equipmentCurrentlyInWorksites, type MantViewer } from "../access"
  * navegación sólo lo refleja: ocultar un botón no es control de acceso.
  *
  * - Crear (`mant:np:create`): el mecánico asignado a la OT, o quien tiene
- *   `mant:ot:manage` con la faena en su alcance (ver `create.ts`); la NP sin OT,
- *   quien tiene `mant:np:create` en una faena de su alcance (`create-manual.ts`).
+ *   `mant:ot:manage` con la faena en su alcance (ver `create.ts`). Una NP nace
+ *   de una OT (ADR 0001, D35, 2026-12-02): no hay alta sin OT.
  * - Ver (`mant:np:view_worksite` o `mant:np:manage`): las NP de sus faenas; un rol
  *   global las ve todas. `mant:np:view_own` suma las que pidió él mismo.
  * - Resolver (`mant:np:manage`): lo mismo que ver, más el permiso. Reabrir
  *   (`mant:np:reopen`) y comprar (`mant:np:purchase`) siguen el mismo alcance.
+ * - Aprobar (`mant:np:approve`, 2026-12-02): aceptar la nota y enviarla a compra. Es aprobar la compra, así que lo
+ *   tiene sólo el rol `aprobador_np`, con el mismo alcance que resolver. Ver ADR 0001, D35.
  *
  * «Sus faenas» = la de la NP (la de la OT, que no se mueve) o la ACTUAL del
  * equipo (`fuel_vehicles.worksite_id`): la OT sigue al equipo trasladado, así que
@@ -27,7 +29,21 @@ export const NP_PERMISSIONS = {
   purchase: "mant:np:purchase",
   reopen: "mant:np:reopen",
   export: "mant:np:export",
+  approve: "mant:np:approve",
 } as const
+
+/**
+ * La faena que abastece una NP con OT (ADR 0001, 2026-12-02): la de EJECUCIÓN de la OT si la tiene (ahí se hace el trabajo y
+ * se consume el repuesto), si no la ACTUAL del equipo (la OT sigue al equipo trasladado) y, sin equipo, la de la propia NP.
+ * Es el único lugar que decide esa faena: la solicitud de compra, la recepción, la reserva y el consumo salen de aquí.
+ */
+export function stockWorksiteOf(input: {
+  executionWorksiteId?: string | null
+  vehicleWorksiteId: string | null
+  worksiteId: string
+}): string {
+  return input.executionWorksiteId || input.vehicleWorksiteId || input.worksiteId
+}
 
 export type NoteVisibility =
   | { kind: "none" }
@@ -80,6 +96,16 @@ export type NoteAccessCheck = { ok: true } | { ok: false; message: string }
 /** Resolver, rechazar o anular: `mant:np:manage` y la faena de la NP en el alcance. */
 export function canManageNote(viewer: MantViewer, note: { worksiteId: string; vehicleWorksiteId: string | null }): NoteAccessCheck {
   if (!has(viewer, NP_PERMISSIONS.manage)) return { ok: false, message: "No tienes permiso para resolver notas de pedido." }
+  return inNoteScope(viewer, note)
+}
+
+/** Aceptar o enviar a compra: `mant:np:approve` y la faena de la NP en el alcance (el mismo que resolver). */
+export function canApproveNote(viewer: MantViewer, note: { worksiteId: string; vehicleWorksiteId: string | null }): NoteAccessCheck {
+  if (!has(viewer, NP_PERMISSIONS.approve)) return { ok: false, message: "No tienes permiso para aprobar notas de pedido." }
+  return inNoteScope(viewer, note)
+}
+
+function inNoteScope(viewer: MantViewer, note: { worksiteId: string; vehicleWorksiteId: string | null }): NoteAccessCheck {
   const scope = { kind: "scoped" as const, worksiteIds: viewer.isGlobal ? [] : [...viewer.worksiteIds], ownUserId: null }
   if (!viewer.isGlobal && !canSeeNote(scope, note)) return { ok: false, message: "Esta nota de pedido es de una faena que no es de tu alcance." }
   return { ok: true }

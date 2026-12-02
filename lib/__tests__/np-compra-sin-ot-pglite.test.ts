@@ -12,7 +12,7 @@ import {
   itemRow,
   link,
   makeProduct,
-  manualNote,
+  legacyNote,
   noteRow,
   orderFor,
   registerReceipt,
@@ -87,7 +87,7 @@ beforeEach(resetState)
 
 describe("comprar una línea de una nota sin OT", () => {
   it("el ítem va sin OT y con el equipo de cargo de la línea, la nota pasa a «en compra» y el envío sigue su curso", async () => {
-    const note = await manualNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
+    const note = await legacyNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
     const requestId = await persistRepuestoDraft(buyer(), draft([{ partsNoteItemId: note.itemIds[0] }]))
 
     const [item] = await savedItems(requestId)
@@ -101,8 +101,8 @@ describe("comprar una línea de una nota sin OT", () => {
   })
 
   it("lo que el formulario mande como equipo se ignora: manda el cargo de la línea (o ninguno)", async () => {
-    const withCharge = await manualNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
-    const withoutCharge = await manualNote([{ description: "Abrazadera", chargeCostCenterId: "cc-tr-bio" }])
+    const withCharge = await legacyNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
+    const withoutCharge = await legacyNote([{ description: "Abrazadera", chargeCostCenterId: "cc-tr-bio" }])
     const requestId = await persistRepuestoDraft(buyer(), draft([
       { partsNoteItemId: withCharge.itemIds[0], vehicleId: IDS.machineBio },
       { partsNoteItemId: withoutCharge.itemIds[0], vehicleId: IDS.machineBio, description: "Abrazadera" },
@@ -114,7 +114,7 @@ describe("comprar una línea de una nota sin OT", () => {
 
 describe("lo que se rechaza al guardar el borrador", () => {
   it("una solicitud de otra faena no compra la línea de la nota, y no deja rastro", async () => {
-    const note = await manualNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
+    const note = await legacyNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
     const before = await requestCount()
     expect(await message(() => persistRepuestoDraft(buyer(), draft([{ partsNoteItemId: note.itemIds[0] }], { worksiteId: IDS.wsCho }))))
       .toMatch(/es de otra faena: abre la solicitud desde la nota de pedido/)
@@ -124,7 +124,7 @@ describe("lo que se rechaza al guardar el borrador", () => {
   })
 
   it("una OT en una línea sin OT se rechaza, con o sin equipo en el ítem", async () => {
-    const note = await manualNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
+    const note = await legacyNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
     const expected = "La línea de la nota de pedido no tiene OT: quita la orden de trabajo de ese ítem"
     expect(await message(() => persistRepuestoDraft(buyer(), draft([{ partsNoteItemId: note.itemIds[0], vehicleId: IDS.truckBio, workOrderId: OT_ID }])))).toBe(expected)
     expect(await message(() => persistRepuestoDraft(buyer(), draft([{ partsNoteItemId: note.itemIds[0], vehicleId: "", workOrderId: OT_ID }])))).toBe(expected)
@@ -132,7 +132,7 @@ describe("lo que se rechaza al guardar el borrador", () => {
   })
 
   it("quien no puede comprar lo pedido por una nota no lo compra", async () => {
-    const note = await manualNote([{ description: "Manguera hidráulica" }])
+    const note = await legacyNote([{ description: "Manguera hidráulica" }])
     const plain = { user: { ...buyer().user, permissions: ["repuestos:create"] } } as unknown as Session
     expect(await message(() => persistRepuestoDraft(plain, draft([{ partsNoteItemId: note.itemIds[0] }])))).toMatch(/No tienes permiso para comprar/)
   })
@@ -140,10 +140,10 @@ describe("lo que se rechaza al guardar el borrador", () => {
 
 describe("el equipo de cargo ya no sirve para la faena de la solicitud", () => {
   it("un equipo de baja o trasladado a otra faena no frena la compra: el ítem va sin equipo y el cargo sigue en la línea", async () => {
-    const retired = await manualNote([{ description: "Sello de bomba", chargeVehicleId: IDS.truckBio }])
+    const retired = await legacyNote([{ description: "Sello de bomba", chargeVehicleId: IDS.truckBio }])
     await testDb.update(schema.mantPartsNoteItems).set({ chargeVehicleId: IDS.retired }).where(eq(schema.mantPartsNoteItems.id, retired.itemIds[0]!))
 
-    const moved = await manualNote([{ description: "Cadena de oruga", chargeVehicleId: IDS.machineBio }])
+    const moved = await legacyNote([{ description: "Cadena de oruga", chargeVehicleId: IDS.machineBio }])
     const today = todayInChile()
     const transfer = await testDb.transaction((tx) => transferVehiclesTx(
       tx as unknown as Tx,
@@ -167,7 +167,7 @@ describe("el equipo de cargo ya no sirve para la faena de la solicitud", () => {
   })
 
   it("al enviar se revalida: el equipo que se dio de baja después de guardar el borrador se suelta del ítem", async () => {
-    const note = await manualNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
+    const note = await legacyNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
     const requestId = await persistRepuestoDraft(buyer(), draft([{ partsNoteItemId: note.itemIds[0] }]))
     expect((await savedItems(requestId))[0]!.vehicleId).toBe(IDS.truckBio)
 
@@ -195,7 +195,7 @@ describe("al enviar la solicitud se revalida la nota", () => {
     ["cerrada", "está cerrada: ya no se compra con ella"],
     ["rechazada", "está rechazada: ya no se compra con ella"],
   ])("con la nota %s el envío se frena y la solicitud sigue en borrador", async (status, expected) => {
-    const note = await manualNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
+    const note = await legacyNote([{ description: "Manguera hidráulica", chargeVehicleId: IDS.truckBio }])
     const requestId = await persistRepuestoDraft(buyer(), draft([{ partsNoteItemId: note.itemIds[0] }]))
     await closedNote(status).where(eq(schema.mantPartsNotes.id, note.noteId))
 
@@ -206,7 +206,7 @@ describe("al enviar la solicitud se revalida la nota", () => {
   })
 
   it("con la línea rechazada o sacada de stock después de guardar el borrador, el envío se frena", async () => {
-    const note = await manualNote([{ description: "Manguera hidráulica" }, { description: "Abrazadera" }])
+    const note = await legacyNote([{ description: "Manguera hidráulica" }, { description: "Abrazadera" }])
     const requestId = await persistRepuestoDraft(buyer(), draft([
       { partsNoteItemId: note.itemIds[0] },
       { partsNoteItemId: note.itemIds[1], description: "Abrazadera" },
@@ -223,7 +223,7 @@ describe("aviso al autor cuando lo comprado llega a la faena (nota sin OT)", () 
   /** Una compra de la línea, con su OC lista para recibirse en faena. */
   async function bought(quantity: number, authorId: string = IDS.jefe) {
     const product = await makeProduct(`Filtro ${crypto.randomUUID().slice(0, 6)}`)
-    const note = await manualNote([{ description: "Filtro de aceite", quantity, productId: product }], authorId)
+    const note = await legacyNote([{ description: "Filtro de aceite", quantity, productId: product }], authorId)
     const request = await requestFor(note.itemIds[0]!, "purchased")
     await link(note.itemIds[0]!, request.itemId)
     const order = await orderFor(request.itemId, product, quantity)
@@ -275,7 +275,7 @@ describe("aviso al autor cuando lo comprado llega a la faena (nota sin OT)", () 
 
   it("también avisa cuando el cotejo de la guía deja completa la compra (vía oficina), una vez por recepción", async () => {
     const product = await makeProduct("Sello de pistón")
-    const note = await manualNote([{ description: "Sello de pistón", quantity: 2, productId: product }])
+    const note = await legacyNote([{ description: "Sello de pistón", quantity: 2, productId: product }])
     const request = await requestFor(note.itemIds[0]!, "purchased")
     await link(note.itemIds[0]!, request.itemId)
     // Una OC vía oficina: llega a la oficina, viaja en guía y llega a la faena con el cotejo.

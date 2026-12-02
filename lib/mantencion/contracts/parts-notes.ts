@@ -11,6 +11,9 @@ import { id, isoDateTime, uuid } from "./primitives"
 
 export const MANT_PARTS_NOTE_MAX_LINES = 20
 
+/** Lo que se contesta a quien crea una NP sin OT (ADR 0001, D35, 2026-12-02): la web, el teléfono y el formulario dicen lo mismo. */
+export const NOTE_NEEDS_WORK_ORDER = "Una nota de pedido nace de una orden de trabajo: elige la OT del equipo."
+
 export const partsNoteLineSchema = z.object({
   description: z.string().trim().min(3, "Describe el repuesto (al menos 3 letras).").max(300),
   quantity: z.number().positive("La cantidad debe ser mayor que cero.").max(100_000),

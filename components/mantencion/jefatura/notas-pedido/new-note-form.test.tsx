@@ -48,22 +48,22 @@ afterEach(cleanup)
 
 describe("envío", () => {
   it("manda la nota con su id de operación, borra el borrador y abre el detalle", async () => {
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await fillFirstLine()
     expect(screen.getByRole("textbox", { name: /^Faena/ })).toHaveValue("Biodiversa")
     fireEvent.click(send())
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/mantencion/notas-pedido/n-1"))
     expect(actions.createPartsNoteAction).toHaveBeenCalledTimes(1)
     expect(sentInput()).toMatchObject({
-      clientOpId: expect.stringMatching(/^.{8,64}$/), worksiteId: "ws-1", workOrderId: null, urgent: false, notes: null,
-      lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", partNumber: null, productId: null, chargeVehicleId: null, chargeCostCenterId: null, suggestedSupplierId: null }],
+      clientOpId: expect.stringMatching(/^.{8,64}$/), worksiteId: "ws-1", workOrderId: "ot-1", urgent: false, notes: null,
+      lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", partNumber: null, productId: null, chargeVehicleId: "v-1", chargeCostCenterId: null, suggestedSupplierId: null }],
     })
     expect(toast.success).toHaveBeenCalledWith("Nota NP-2026-0007 creada.")
     expect(localStorage.getItem(draftStorageKey(USER))).toBeNull()
   })
 
   it("Enter dentro de un campo no envía la nota: sólo el botón (la cantidad por omisión no puede mandarla a medias)", async () => {
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await fillFirstLine()
     expect(fireEvent.keyDown(picker(), { key: "Enter" })).toBe(false)
     expect(fireEvent.keyDown(quantity(), { key: "Enter" })).toBe(false)
@@ -73,7 +73,7 @@ describe("envío", () => {
   })
 
   it("sin lo mínimo no llama al servidor y dice qué falta", async () => {
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await waitFor(() => expect(picker()).toBeInTheDocument())
     fireEvent.click(send())
     expect(await screen.findByText("Agrega al menos un repuesto.")).toBeInTheDocument()
@@ -85,7 +85,7 @@ describe("envío", () => {
   it("un rechazo del servidor deja todo lo escrito, muestra el error bajo su línea y el reintento usa el MISMO id de operación", async () => {
     const message = "El equipo de cargo de «Filtro de aceite» no está hoy en la faena de la nota."
     actions.createPartsNoteAction.mockResolvedValueOnce({ ok: false, message, fieldErrors: { "lines.0.chargeVehicleId": [message] } })
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await fillFirstLine()
     fireEvent.click(send())
     await waitFor(() => expect(screen.getAllByText(message).length).toBeGreaterThan(1))
@@ -103,7 +103,7 @@ describe("envío", () => {
 
   it("sin conexión el envío no rompe la pantalla ni pierde nada: avisa, conserva el borrador y se puede reintentar sin duplicar", async () => {
     actions.createPartsNoteAction.mockRejectedValueOnce(new TypeError("Failed to fetch"))
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await fillFirstLine("Bomba hidráulica", "1")
     fireEvent.click(send())
     expect(await screen.findByText(/Sin conexión: no se pudo enviar/)).toBeInTheDocument()
@@ -120,7 +120,7 @@ describe("envío", () => {
 
   it("si el id del borrador ya creó una nota para otra orden, el reintento no queda trabado: id nuevo y un aviso claro", async () => {
     actions.createPartsNoteAction.mockResolvedValueOnce({ ok: false, message: "Ese identificador ya se usó en otra orden." })
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await fillFirstLine()
     fireEvent.click(send())
     expect(await screen.findByText(/ya se había enviado, para otra orden de trabajo/)).toBeInTheDocument()
@@ -132,7 +132,7 @@ describe("envío", () => {
 
   it("si la nota ya se había creado (la respuesta se perdió), reabre esa misma nota", async () => {
     actions.createPartsNoteAction.mockResolvedValueOnce({ ok: true, message: "La nota NP-2026-0007 ya estaba creada.", data: { noteId: "n-1", code: "NP-2026-0007", duplicate: true } })
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await fillFirstLine()
     fireEvent.click(send())
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/mantencion/notas-pedido/n-1"))
@@ -152,13 +152,13 @@ describe("borrador", () => {
   })
 
   it("se restaura al volver, con su id de operación, y «Empezar de nuevo» lo descarta", async () => {
-    const draft = { ...newDraft(SINGLE_WORKSITE_OPTIONS), clientOpId: "op-guardada-1", urgent: true, notes: "Para el lunes", lines: [{ ...newLine("l1"), description: "Correa del alternador", quantity: "3" }] }
+    const draft = { ...newDraft(SINGLE_WORKSITE_OPTIONS), clientOpId: "op-guardada-1", workOrderId: "ot-1", equipmentStopped: true, notes: "Para el lunes", lines: [{ ...newLine("l1"), description: "Correa del alternador", quantity: "3" }] }
     writeDraft(USER, draft, new Date())
     renderForm()
     expect(await screen.findByText(/Recuperamos lo que dejaste escrito/)).toBeInTheDocument()
     expect(picker()).toHaveValue("Correa del alternador")
     expect(quantity()).toHaveValue("3")
-    expect(screen.getByRole("checkbox", { name: /Es urgente/ })).toBeChecked()
+    expect(screen.getByRole("checkbox", { name: /El equipo está detenido/ })).toBeChecked()
     expect(screen.getByLabelText(/^Observación/)).toHaveValue("Para el lunes")
 
     fireEvent.click(send())
@@ -186,7 +186,7 @@ describe("borrador", () => {
 describe("líneas, catálogo y OT", () => {
   it("elegir un repuesto del catálogo lo ata a la línea y toma su unidad; «Cambiar» vuelve al buscador", async () => {
     actions.searchNoteSparePartsAction.mockResolvedValue({ ok: true, parts: [FILTER] })
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await waitFor(() => expect(picker()).toBeInTheDocument())
     fireEvent.change(picker(), { target: { value: "filtro" } })
     const option = await screen.findByRole("option", { name: /Filtro de aceite/ })
@@ -206,7 +206,7 @@ describe("líneas, catálogo y OT", () => {
 
   it("si el catálogo no responde, lo escrito sigue valiendo como texto libre", async () => {
     actions.searchNoteSparePartsAction.mockRejectedValue(new TypeError("Failed to fetch"))
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await waitFor(() => expect(picker()).toBeInTheDocument())
     fireEvent.change(picker(), { target: { value: "empaquetadura" } })
     expect(await screen.findByText(/No se pudo buscar en el catálogo\. Puedes describirlo con tus palabras\./)).toBeInTheDocument()
@@ -214,7 +214,7 @@ describe("líneas, catálogo y OT", () => {
   })
 
   it("agrega y quita líneas (siempre queda una) y las vacías no se envían", async () => {
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await fillFirstLine()
     expect(screen.queryByRole("button", { name: /Quitar el repuesto/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Agregar repuesto" }))
@@ -227,7 +227,7 @@ describe("líneas, catálogo y OT", () => {
 
     actions.createPartsNoteAction.mockClear()
     localStorage.clear()
-    renderForm()
+    renderForm({ initial: { workOrderId: "ot-1" } })
     await fillFirstLine("Bomba", "1")
     fireEvent.click(screen.getByRole("button", { name: "Agregar repuesto" }))
     expect(await screen.findByRole("button", { name: "Quitar el repuesto 2" })).toBeInTheDocument()

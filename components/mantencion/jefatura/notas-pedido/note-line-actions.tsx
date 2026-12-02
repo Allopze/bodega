@@ -130,7 +130,7 @@ function TakeFromStockDialog({ noteId, line, worksiteName, stockOptions, onOpenC
  * compra», «Rechazar nota»; `lineActionsCoveredByHeader`): aquí no se repite, para no mostrar el mismo gesto en dos niveles.
  * Si no queda nada que ofrecer, la línea no dibuja la barra de acciones.
  */
-export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOptions = [], canManage = true, hasWorkOrder = true, inHeader }: {
+export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOptions = [], canManage = true, canApprove = false, hasWorkOrder = true, inHeader }: {
   noteId: string
   line: PartsNoteDetailLine
   worksiteName: string
@@ -140,6 +140,8 @@ export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOpti
   stockOptions?: PartsNoteStockOption[]
   /** Resolver la línea (reservar, rechazar). Sin él sólo se ofrece armar la solicitud. */
   canManage?: boolean
+  /** Enviar la línea a compra es aprobarla (`mant:np:approve`, 2026-12-02): sin él no se ofrece. */
+  canApprove?: boolean
   /** La nota tiene OT: sin ella no hay reserva. */
   hasWorkOrder?: boolean
   /** Lo que la cabecera ya ofrece para esta línea, la única pendiente: no se repite aquí. */
@@ -154,7 +156,7 @@ export function NoteLineActions({ noteId, line, worksiteName, buyHref, stockOpti
   const send = useOperation({ feedback: "toast" })
   const canTake = line.productId !== null || stockOptions.length > 0
   const showTake = canManage && hasWorkOrder
-  const showSend = canManage && !inHeader?.send
+  const showSend = canApprove && !inHeader?.send
   const showReject = canManage && !inHeader?.reject
   if (!showTake && !showSend && !showReject && !buyHref) return null
 

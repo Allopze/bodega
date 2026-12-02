@@ -125,7 +125,7 @@ describe("PartsNoteDetailView: líneas", () => {
     const pendingLine = (id: string, description: string) => noteLine({ id, description, productId: null, freeInWorksite: null })
 
     it("nota «enviada» de una línea: la cabecera acepta y rechaza; la línea conserva sólo lo que la cabecera no hace", () => {
-      view({ note: noteDetail({ status: "enviada", actions: ["aceptar", "en_espera", "rechazar", "anular"] }) })
+      view({ note: noteDetail({ canApprove: true,  status: "enviada", actions: ["aceptar", "en_espera", "rechazar", "anular"] }) })
       const [line] = lineItems().map((item) => within(item))
       expect(line!.getByRole("button", { name: "Reservar de bodega" })).toBeTruthy()
       expect(line!.getByRole("link", { name: "Armar solicitud…" })).toBeTruthy()
@@ -134,7 +134,7 @@ describe("PartsNoteDetailView: líneas", () => {
     })
 
     it("nota «aceptada»: la cabecera ya no acepta, así que la línea conserva «Enviar esta línea a compra»; «Rechazar nota» sí cubre el rechazo", () => {
-      view({ note: noteDetail({ status: "aceptada", actions: ["en_espera", "rechazar", "anular"] }) })
+      view({ note: noteDetail({ canApprove: true,  status: "aceptada", actions: ["en_espera", "rechazar", "anular"] }) })
       const [line] = lineItems().map((item) => within(item))
       expect(line!.getByRole("button", { name: send })).toBeTruthy()
       expect(line!.queryByRole("button", { name: reject })).toBeNull()
@@ -142,7 +142,7 @@ describe("PartsNoteDetailView: líneas", () => {
 
     it("nota «en gestión» con una línea que sigue pendiente entre otras ya resueltas: igual, sin «Rechazar esta línea»", () => {
       view({
-        note: noteDetail({
+        note: noteDetail({ canApprove: true, 
           status: "en_gestion",
           actions: ["rechazar", "anular"],
           lines: [noteLine({ id: "i0", description: "Filtro ya reservado", resolution: "desde_stock", stage: "en_bodega" }), pendingLine("i1", "Correa")],
@@ -154,7 +154,7 @@ describe("PartsNoteDetailView: líneas", () => {
     })
 
     it("con varias líneas pendientes cada una conserva sus acciones y la cabecera las suyas: sin cambios", () => {
-      view({ note: noteDetail({ status: "enviada", actions: ["aceptar", "en_espera", "rechazar", "anular"], lines: [pendingLine("i1", "Correa"), pendingLine("i2", "Filtro")] }) })
+      view({ note: noteDetail({ canApprove: true,  status: "enviada", actions: ["aceptar", "en_espera", "rechazar", "anular"], lines: [pendingLine("i1", "Correa"), pendingLine("i2", "Filtro")] }) })
       for (const line of lineItems().map((item) => within(item))) {
         expect(line.getByRole("button", { name: send })).toBeTruthy()
         expect(line.getByRole("button", { name: reject })).toBeTruthy()
@@ -162,13 +162,13 @@ describe("PartsNoteDetailView: líneas", () => {
     })
 
     it("en espera la línea no actúa y la cabecera conserva «Rechazar nota»: no se quita nada de lo que se puede hacer", () => {
-      view({ note: noteDetail({ status: "en_espera", holdReason: "Falta confirmar el modelo", actions: ["aceptar", "rechazar", "anular"] }) })
+      view({ note: noteDetail({ canApprove: true,  status: "en_espera", holdReason: "Falta confirmar el modelo", actions: ["aceptar", "rechazar", "anular"] }) })
       const [line] = lineItems().map((item) => within(item))
       expect(line!.queryByRole("button")).toBeNull()
     })
 
     it("sin nada propio que ofrecer (sin OT ni enlace para armar la solicitud) la línea no dibuja la barra de acciones", () => {
-      view({ buyHref: null, note: noteDetail({ status: "enviada", workOrderId: null, workOrderFolio: null, actions: ["aceptar", "en_espera", "rechazar", "anular"] }) })
+      view({ buyHref: null, note: noteDetail({ canApprove: true,  status: "enviada", workOrderId: null, workOrderFolio: null, actions: ["aceptar", "en_espera", "rechazar", "anular"] }) })
       const [line] = lineItems()
       expect(within(line!).queryByRole("button")).toBeNull()
       expect(within(line!).queryByRole("link", { name: "Armar solicitud…" })).toBeNull()
@@ -176,7 +176,7 @@ describe("PartsNoteDetailView: líneas", () => {
     })
 
     it("quien sólo compra (sin permiso de administrar, sin acciones de cabecera) conserva «Armar solicitud…»", () => {
-      view({ note: noteDetail({ canManage: false, canBuy: true, actions: [] }) })
+      view({ note: noteDetail({ canApprove: false,  canManage: false, canBuy: true, actions: [] }) })
       const [line] = lineItems().map((item) => within(item))
       expect(line!.getByRole("link", { name: "Armar solicitud…" })).toBeTruthy()
       expect(line!.queryByRole("button")).toBeNull()
@@ -186,7 +186,7 @@ describe("PartsNoteDetailView: líneas", () => {
   it("una nota cerrada, rechazada o anulada no ofrece ninguna acción de línea, aunque una línea siga pendiente o «en compra» sin compra (importadas)", () => {
     for (const status of ["cerrada", "rechazada", "anulada"] as const) {
       view({
-        note: noteDetail({
+        note: noteDetail({ canApprove: true, 
           status,
           voidReason: status === "anulada" ? "Duplicada" : null,
           canManage: true,
@@ -202,7 +202,7 @@ describe("PartsNoteDetailView: líneas", () => {
   })
 
   it("sin canManage sólo se ve el estado; sin permiso para pedir no hay «Armar solicitud…»", () => {
-    view({ note: noteDetail({ canManage: false, canBuy: false }) })
+    view({ note: noteDetail({ canApprove: false,  canManage: false, canBuy: false }) })
     expect(screen.queryByRole("button", { name: "Reservar de bodega" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Rechazar esta línea" })).toBeNull()
     expect(screen.queryByRole("link", { name: "Armar solicitud…" })).toBeNull()
@@ -213,7 +213,7 @@ describe("PartsNoteDetailView: líneas", () => {
   })
 
   it("una línea en texto libre sin repuestos con stock en la faena no se reserva de la bodega: lo dice y deja «Armar solicitud…»", () => {
-    view({ note: noteDetail({ lines: [noteLine({ productId: null, freeInWorksite: null })], stockOptions: [] }) })
+    view({ note: noteDetail({ canApprove: true,  lines: [noteLine({ productId: null, freeInWorksite: null })], stockOptions: [] }) })
     expect((screen.getByRole("button", { name: "Reservar de bodega" }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText(/No hay repuestos con stock libre en Biodiversa/)).toBeTruthy()
     expect(screen.getByRole("link", { name: "Armar solicitud…" })).toBeTruthy()
@@ -221,7 +221,7 @@ describe("PartsNoteDetailView: líneas", () => {
 
   it("una línea en texto libre se reserva de la bodega eligiendo el repuesto entre los que tienen stock (lo encontró la E2E)", async () => {
     actions.resolveNoteItemFromStockAction.mockResolvedValue({ ok: true, message: "Reservado." })
-    view({ note: noteDetail({
+    view({ note: noteDetail({ canApprove: true, 
       lines: [noteLine({ productId: null, productName: null, freeInWorksite: null, description: "Filtro de aceite motor", quantity: 1 })],
       stockOptions: [{ productId: "p9", name: "Filtro de aceite FA-1", partNumber: "FA-1", unit: "unidad", free: 3 }],
     }) })

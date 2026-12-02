@@ -42,7 +42,8 @@ const lineSchema = z.object({
 const createSchema = z.object({
   clientOpId: z.string({ message: "Identificador de operación inválido." }).trim().min(8, "Identificador de operación inválido.").max(64),
   worksiteId: z.string({ message: "Elige la faena." }).trim().min(1, "Elige la faena.").max(64),
-  workOrderId: optionalId,
+  /** Una NP nace de una OT (ADR 0001, D35, 2026-12-02): sin ella no hay alta. */
+  workOrderId: z.string({ message: "Elige la orden de trabajo." }).trim().min(1, "Elige la orden de trabajo.").max(64),
   urgent: z.boolean(),
   /** «El equipo está detenido esperando esto» (con OT). Sin declararlo aquí, Zod lo quitaba y la nota quedaba sin urgencia (B1). */
   equipmentStopped: z.boolean().optional(),

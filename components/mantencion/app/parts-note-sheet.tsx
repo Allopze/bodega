@@ -143,9 +143,9 @@ function WorksiteSelect({ id, sites, value, error, onChange }: { id: string; sit
 
 /**
  * «Pedir repuestos»: una hoja de alto fijo, con guarda de cambios sin guardar. `onSaved` lo llama al dejar el pedido en la
- * cola. Con `view` es el pedido de esa OT; sin él, el pedido sin OT del inicio.
+ * cola. Es el pedido de UNA OT (ADR 0001, D35, 2026-12-02): no hay pedido sin OT desde el teléfono.
  */
-export function PartsNoteSheet({ view = null, onClose, onSaved }: { view?: OtView | null; onClose: () => void; onSaved: () => void }) {
+export function PartsNoteSheet({ view, onClose, onSaved }: { view: OtView; onClose: () => void; onSaved: () => void }) {
   const first = useRef<HTMLInputElement>(null)
   return (
     <Sheet title="Pedir repuestos" onClose={onClose} initialFocus={first} stable>

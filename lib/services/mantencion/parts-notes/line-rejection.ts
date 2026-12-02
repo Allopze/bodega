@@ -11,7 +11,8 @@ import { writeTrail } from "./trail"
  * - `rejectLineTx` es el paso común: línea `rechazada` con su motivo, estado de la NP recalculado y rastro (evento
  *   `parts_note_resolved` en la OT si la hay, y auditoría de la NP). Lo usa el rechazo de jefatura y el automático.
  *   `skipRecalc` deja el recálculo a quien llama: el rechazo de la nota entera recalcula UNA vez, al final y forzado.
- * - `rejectOpenLinesOfWorkOrderTx` lo llama la transición que cierra (conformidad) o anula la OT, en la MISMA
+ * - `rejectOpenLinesOfWorkOrderTx` lo llama la transición que ANULA la OT (D13). Al cerrar no hace falta: la regla de cierre
+ *   (`close-guard.ts`, D36) exige que no queden líneas pendientes, así que no hay nada que rechazar. Lo hace en la MISMA
  *   transacción, con la OT ya bloqueada `FOR UPDATE`: las líneas `pendiente` de las NP abiertas se rechazan solas,
  *   con el motivo, para que la NP no siga en «Pendientes» ni en la cifra del Panel por una orden que ya terminó.
  *   No toca lo ya resuelto (`desde_stock`, `en_compra`, `rechazada`) ni las NP `cerrada`, `rechazada` o `anulada`, y

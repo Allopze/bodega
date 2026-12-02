@@ -6,6 +6,7 @@ import { closureBlockersOf } from "../closure"
 import { accessFactsOf, applyChange, assertNotFuture, planFor, refuse, runLocked, type LockedResult } from "../core"
 import { releaseWorkOrderAllocationsTx } from "../../parts"
 import { rejectOpenLinesOfWorkOrderTx } from "../../parts-notes/line-rejection"
+import { assertNoPendingPartsNotesTx } from "../../parts-notes/close-guard"
 import { markVehicleInWorkshop } from "../vehicle-status"
 import type { WorkOrderActor } from "../types"
 import { type Base, assertAct, nowIso, assertReason, CLEARED, previousValues } from "./common"
@@ -82,6 +83,7 @@ export async function conformWorkOrder(actor: WorkOrderActor, input: Base & { fa
       refuse("La recepción en faena no puede ser anterior a la recepción del equipo.", "invalid", "faenaReceivedAt")
     }
     assertNotFuture(input.faenaReceivedAt, "La fecha y hora de la recepción en faena no pueden ser futuras.", "faenaReceivedAt")
+    await assertNoPendingPartsNotesTx(ctx.tx, ctx.ot.id)
     const closedAt = nowIso()
     const row = await applyChange(ctx, {
       status: "cerrada",

@@ -41,6 +41,8 @@ export const SYSTEM_ROLES = [
   { id: "rol-subgerente-ops", name: "subgerente_operaciones", label: "Subgerente de operaciones", description: "Responsable de las actividades del PDTP asignadas a la subgerencia de operaciones y mantenimiento", isGlobal: true },
   { id: "rol-mecanico", name: "mecanico", label: "Mecánico", description: "Registra mantención preventiva y correctiva desde la app del mecánico en sus faenas asignadas", isGlobal: false },
   { id: "rol-sup-mantencion", name: "supervisor_mantencion", label: "Supervisor de faena (mantención)", description: "Revisa, observa y exporta los registros de mantención de sus faenas asignadas", isGlobal: false },
+  // Aprobación de notas de pedido (2026-12-02, ADR 0001 D35). Sin usuarios asignados: quien lo tenga se asigna a mano.
+  { id: "rol-aprobador-np", name: "aprobador_np", label: "Aprobador de notas de pedido", description: "Aprueba las notas de pedido de repuestos: las acepta y envía sus líneas a compra. No las resuelve, no las rechaza ni recibe", isGlobal: true },
   { id: "rol-tecnico-ti", name: "tecnico_ti", label: "Técnico TI", description: "Administra activos, asignaciones, tickets, mantenciones y licencias del módulo TI", isGlobal: true },
 ] satisfies Array<typeof roles.$inferInsert>
 

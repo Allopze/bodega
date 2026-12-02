@@ -55,6 +55,8 @@ async function insertNote(seed: NoteSeed) {
     id: seed.id, code: seed.code, workOrderId: seed.workOrderId ?? null, vehicleId: seed.vehicleId ?? null,
     worksiteId: seed.worksiteId ?? IDS.wsBio, requestedByUserId: seed.requestedBy ?? IDS.jefe,
     status: seed.status ?? "enviada", urgent: seed.urgent ?? false, createdAt: seed.createdAt, updatedAt: seed.createdAt,
+    // Sin OT sólo como pedido de taller anterior a 2026-12-02 (legado): el CHECK de la base lo exige.
+    legacyWithoutWorkOrder: !seed.workOrderId,
   })
   await testDb.insert(schema.mantPartsNoteItems).values(seed.lines.map((line, index) => ({
     id: line.id, noteId: seed.id, description: line.description, quantity: line.quantity, sortOrder: index,

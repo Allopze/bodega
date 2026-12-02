@@ -40,6 +40,9 @@ export const mantencionEquiposModule = {
     "mant:np:purchase",
     "mant:np:reopen",
     "mant:np:export",
+    // Aprobación de la nota (2026-12-02): aceptarla y enviarla a compra es aprobar su compra. Permiso propio, validado en el
+    // servidor y no amarrado a una persona: lo tiene el rol `aprobador_np`.
+    "mant:np:approve",
   ] as const,
 
   permissionMeta: {
@@ -69,6 +72,7 @@ export const mantencionEquiposModule = {
     "mant:np:purchase":           { id: "p-mant-np-purchase", description: "Comprar lo que pidió una nota de pedido (solicitud de repuestos) y ver la bandeja de notas de sus faenas" },
     "mant:np:reopen":             { id: "p-mant-np-reopen", description: "Reabrir una nota de pedido rechazada, o cerrada con líneas rechazadas, de sus faenas" },
     "mant:np:export":             { id: "p-mant-np-export", description: "Exportar a Excel la bandeja de notas de pedido de sus faenas" },
+    "mant:np:approve":            { id: "p-mant-np-approve", description: "Aprobar notas de pedido de repuestos: aceptarlas y enviar sus líneas a compra (la solicitud queda aprobada). Lo tiene el rol Aprobador de notas de pedido, no quien las resuelve" },
   },
 
   nav: [
@@ -265,5 +269,11 @@ export const mantencionEquiposModule = {
     { roleSlug: "secretaria", permission: "mant:np:export" },
     { roleSlug: "jefe_mantencion", permission: "mant:np:export" },
     { roleSlug: "admin_contrato", permission: "mant:np:export" },
+    // Aprobación (2026-12-02, ADR 0001 D35). Aceptar una nota y enviarla a compra exigen `mant:np:approve`. Sólo el rol
+    // `aprobador_np` lo trae por defecto; ningún usuario se asigna aquí (eso lo hace quien administra, en /admin/roles o a mano).
+    // `administrador` lo recibe por su rol. Jefatura, supervisión y administración de contrato conservan resolver, rechazar,
+    // poner en espera y anular (`mant:np:manage`), pero ya no aprueban.
+    { roleSlug: "aprobador_np", permission: "mant:np:approve" },
+    { roleSlug: "aprobador_np", permission: "mant:np:view_worksite" },
   ],
 } as const satisfies ModuleManifest

@@ -69,6 +69,7 @@ export type {
 // Notas de pedido: POST /api/mantencion/sync/notas-pedido.
 export {
   MANT_PARTS_NOTE_MAX_LINES,
+  NOTE_NEEDS_WORK_ORDER,
   PARTS_NOTE_CLOSED_STATUSES,
   PARTS_NOTE_STATUSES,
   isPartsNoteOpen,

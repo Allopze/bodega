@@ -5,7 +5,7 @@ import { fuelVehicles, mantPartsNoteItems, mantPartsNotes, mantWorkOrders } from
 import { isPartsNoteOpen } from "@/lib/mantencion/contracts"
 import type { MantViewer } from "../access"
 import type { PartsNotePrefill } from "../parts/types"
-import { inWorksiteScope, NP_PERMISSIONS } from "./access"
+import { inWorksiteScope, NP_PERMISSIONS, stockWorksiteOf } from "./access"
 import { loadPurchases } from "./lines"
 import { isResolvableLine } from "./status"
 
@@ -32,6 +32,7 @@ export async function loadPartsNotePrefill(viewer: MantViewer, noteId: string): 
       vehicleId: mantPartsNotes.vehicleId,
       workOrderId: mantPartsNotes.workOrderId,
       workOrderFolio: mantWorkOrders.folio,
+      executionWorksiteId: mantWorkOrders.executionWorksiteId,
       equipmentStopped: mantPartsNotes.equipmentStopped,
       urgent: mantPartsNotes.urgent,
       vehicleCode: fuelVehicles.code,
@@ -78,9 +79,9 @@ export async function loadPartsNotePrefill(viewer: MantViewer, noteId: string): 
   return {
     noteId: note.id,
     noteCode: note.code,
-    // La solicitud nace en la faena donde está el equipo hoy: es donde se necesita el repuesto.
-    // Sin equipo (NP sin OT) o si el equipo no tiene faena, cae a la faena de la NP.
-    worksiteId: note.vehicleWorksiteId ?? note.worksiteId,
+    // La solicitud nace en la faena que abastece la NP: la de ejecución de la OT, si la tiene; si no, la del equipo hoy, y si no
+    // hay equipo o faena, la de la NP (`stockWorksiteOf`). Es donde se necesita el repuesto.
+    worksiteId: stockWorksiteOf({ executionWorksiteId: note.executionWorksiteId, vehicleWorksiteId: note.vehicleWorksiteId, worksiteId: note.worksiteId }),
     vehicleId: note.vehicleId,
     vehicleLabel: note.vehicleId ? vehicleLabel(note.vehicleCode, note.vehiclePlate) : null,
     workOrderId: note.workOrderId,

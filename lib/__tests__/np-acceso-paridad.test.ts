@@ -23,7 +23,7 @@ describe("acceso a las notas de pedido", () => {
     const allNp = Object.values(NP_PERMISSIONS)
     const opening = allNp.filter((permission) => noteVisibility(viewer([permission])).kind !== "none")
     expect(new Set(opening)).toEqual(new Set(PARTS_NOTES_VIEW_PERMISSIONS))
-    for (const permission of ["mant:np:create", "mant:np:reopen", "mant:np:export"]) expect(noteVisibility(viewer([permission])).kind, permission).toBe("none")
+    for (const permission of ["mant:np:create", "mant:np:reopen", "mant:np:export", "mant:np:approve"]) expect(noteVisibility(viewer([permission])).kind, permission).toBe("none")
   })
 
   it("el ítem «Notas de pedido» del menú lleva exactamente esos permisos", () => {

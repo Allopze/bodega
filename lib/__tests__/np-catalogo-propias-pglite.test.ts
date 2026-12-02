@@ -5,6 +5,9 @@ import { partsNoteSchema } from "@/lib/mantencion/contracts"
 import { chargeOfCostCenter, chargeOfVehicle, NO_CHARGE, partsNoteInput } from "@/lib/mantencion/client/parts-request-model"
 import {
   IDS,
+  legacyNote,
+  opId,
+  OT_ID,
   contextOf,
   createPartsNoteFromDevice,
   itemRow,
@@ -52,18 +55,27 @@ beforeEach(resetState)
 
 const catalogOf = async (userId: string, mutate?: (permissions: string[]) => string[]) => buildCatalog(await contextOf(userId, mutate))
 
-/** Una nota sin OT de quien pide, por el mismo camino del teléfono. */
+/** Un pedido sin OT de antes de 2026-12-02 (legado) de quien pide: no se crea así desde hoy. */
 async function freeNote(userId: string, overrides: Parameters<typeof phoneNote>[0] = {}) {
-  const result = await createPartsNoteFromDevice(phoneNote({ workOrderId: null, worksiteId: IDS.wsBio, equipmentStopped: false, ...overrides }), await contextOf(userId))
-  if (result.status !== 200 || !result.body.ok) throw new Error(result.body.ok ? "no se creó" : result.body.message)
-  return result.body.noteId
+  const lines = overrides.lines?.map((line) => ({
+    description: line.description, quantity: line.quantity, productId: line.productId ?? null,
+    chargeVehicleId: line.chargeVehicleId ?? undefined, chargeCostCenterId: line.chargeCostCenterId ?? undefined,
+    suggestedSupplierId: line.suggestedSupplierId ?? undefined,
+  }))
+  const note = await legacyNote(lines, userId, {
+    worksiteId: overrides.worksiteId ?? IDS.wsBio, urgent: overrides.urgent ?? false, notes: overrides.notes ?? null,
+    clientOpId: overrides.id ?? null,
+  })
+  return note.noteId
 }
 
 describe("«Mis notas» del catálogo: sólo las propias, con y sin OT", () => {
   it("trae las notas de quien descarga y ninguna de otros; cada una con su faena, OT, urgencia, observación y clientOpId", async () => {
-    const free = phoneNote({ workOrderId: null, worksiteId: IDS.wsBio, equipmentStopped: false, urgent: true, notes: "Pedido de taller" })
-    const created = await createPartsNoteFromDevice(free, await contextOf(IDS.mecBio))
-    expect(created.status).toBe(200)
+    const free = { id: opId() }
+    await freeNote(IDS.mecBio, {
+      id: free.id, urgent: true, notes: "Pedido de taller",
+      lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", partNumber: null, productId: null }, { description: "Aceite hidráulico", quantity: 20, unitOfMeasure: "litro", partNumber: null, productId: null }],
+    })
     const withOt = await phoneOtNote({ equipmentStopped: true })
     await freeNote(IDS.mecBio2)            // de otro mecánico de la misma faena
     await manualNote()                       // de jefatura
@@ -153,7 +165,8 @@ describe("«Mis notas» del catálogo: sólo las propias, con y sin OT", () => {
         { description: "Silicona", quantity: 1, partNumber: "", charge: NO_CHARGE },
       ],
     })
-    const payload = partsNoteSchema.parse(input)
+    // Una NP nace de una OT (ADR 0001, D35): la app la manda con la OT del equipo.
+    const payload = partsNoteSchema.parse({ ...input, workOrderId: OT_ID })
     const result = await createPartsNoteFromDevice(payload, await contextOf(IDS.mecBio))
     expect(result).toMatchObject({ status: 200, body: { ok: true, duplicate: false } })
     // El reintento con el MISMO id (la respuesta se perdió) es un duplicado, no una nota nueva.
@@ -161,7 +174,7 @@ describe("«Mis notas» del catálogo: sólo las propias, con y sin OT", () => {
     expect(again).toMatchObject({ status: 200, body: { ok: true, duplicate: true } })
 
     const noteId = result.body.ok ? result.body.noteId : ""
-    expect(await noteRow(noteId)).toMatchObject({ workOrderId: null, worksiteId: IDS.wsBio, urgent: true, notes: "Para el taller", requestedByUserId: IDS.mecBio })
+    expect(await noteRow(noteId)).toMatchObject({ workOrderId: OT_ID, worksiteId: IDS.wsBio, urgent: true, notes: "Para el taller", requestedByUserId: IDS.mecBio })
     const items = await testDb.select().from(schema.mantPartsNoteItems).where(eq(schema.mantPartsNoteItems.noteId, noteId)).orderBy(schema.mantPartsNoteItems.sortOrder)
     expect(items.map((item) => [item.chargeVehicleId, item.chargeCostCenterId])).toEqual([[IDS.truckBio, null], [null, "cc-tr-bio"], [null, null]])
     expect(await itemRow(items[0]!.id)).toMatchObject({ partNumber: "CA-1" })

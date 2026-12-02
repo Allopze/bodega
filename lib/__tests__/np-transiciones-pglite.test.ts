@@ -2,8 +2,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import { eq, sql } from "drizzle-orm"
 import { readFileSync } from "node:fs"
+import { NOTE_NEEDS_WORK_ORDER } from "@/lib/mantencion/contracts"
 import {
+  APROBADOR_ID,
   IDS,
+  legacyNote,
   MIGRATION_0405,
   NOW,
   OT_ID,
@@ -59,14 +62,18 @@ beforeAll(async () => {
 beforeEach(resetState)
 
 describe("matriz de acciones de cabecera (función pura)", () => {
-  const manage = { manage: true, reopen: false }
-  const both = { manage: true, reopen: true }
+  // Aceptar es aprobar (2026-12-02, ADR 0001 D38): `approve`. Resolver (espera, rechazar, anular) es `manage`.
+  const manage = { approve: false, manage: true, reopen: false }
+  const approver = { approve: true, manage: false, reopen: false }
+  const both = { approve: true, manage: true, reopen: true }
   const open = { rejectedLines: 0, workOrderOpen: true }
 
   it("cada estado ofrece sólo sus acciones válidas, con el permiso y los hechos que piden", () => {
-    expect(allowedNoteActions("enviada", manage, open)).toEqual(["aceptar", "en_espera", "rechazar", "anular"])
+    expect(allowedNoteActions("enviada", manage, open)).toEqual(["en_espera", "rechazar", "anular"])
+    expect(allowedNoteActions("enviada", approver, open)).toEqual(["aceptar"])
     expect(allowedNoteActions("aceptada", manage, open)).toEqual(["en_espera", "rechazar", "anular"])
-    expect(allowedNoteActions("en_espera", manage, open)).toEqual(["aceptar", "rechazar", "anular"])
+    expect(allowedNoteActions("en_espera", manage, open)).toEqual(["rechazar", "anular"])
+    expect(allowedNoteActions("en_espera", approver, open)).toEqual(["aceptar"])
     expect(allowedNoteActions("en_gestion", manage, open)).toEqual(["rechazar", "anular"])
     expect(allowedNoteActions("en_compra", manage, open)).toEqual(["anular"])
     expect(allowedNoteActions("recibida_parcial", manage, open)).toEqual(["anular"])
@@ -84,7 +91,7 @@ describe("matriz de acciones de cabecera (función pura)", () => {
   })
 
   it("sin permiso de gestión no hay acciones de cabecera; anulada no admite ninguna", () => {
-    expect(allowedNoteActions("enviada", { manage: false, reopen: false }, open)).toEqual([])
+    expect(allowedNoteActions("enviada", { approve: false, manage: false, reopen: false }, open)).toEqual([])
     expect(allowedNoteActions("anulada", both, { rejectedLines: 3, workOrderOpen: true })).toEqual([])
   })
 })
@@ -119,8 +126,8 @@ describe("el rastro de la OT dice qué repuesto y cuánto se rechazó (UI-NP-15)
   })
 })
 
-describe("equipo detenido sólo con OT, como en la app (UI-NP-25)", () => {
-  it("con OT la nota guarda «equipo detenido»; sin OT se ignora y la nota no queda detenida", async () => {
+describe("equipo detenido con OT, como en la app (UI-NP-25; sin OT no hay alta, ADR 0001 D35)", () => {
+  it("con OT la nota guarda «equipo detenido» y es urgente; sin OT la web no la da de alta", async () => {
     const jefe = await viewerOf(IDS.jefe)
     const withOt = await manual.createPartsNote(jefe, {
       clientOpId: "op-np25-con-ot", worksiteId: IDS.wsBio, workOrderId: OT_ID, urgent: false, equipmentStopped: true,
@@ -131,12 +138,10 @@ describe("equipo detenido sólo con OT, como en la app (UI-NP-25)", () => {
     // Con OT, el detenido es también urgente: así la nota no queda sin urgencia (B1).
     expect(await noteRow(withOt.noteId)).toMatchObject({ equipmentStopped: true, urgent: true })
     const withoutOt = await manual.createPartsNote(jefe, {
-      clientOpId: "op-np25-sin-ot", worksiteId: IDS.wsBio, urgent: true, equipmentStopped: true,
+      clientOpId: "op-np25-sin-ot", worksiteId: IDS.wsBio, workOrderId: "", urgent: true, equipmentStopped: true,
       lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad" }],
     })
-    expect(withoutOt.ok).toBe(true)
-    if (!withoutOt.ok) return
-    expect(await noteRow(withoutOt.noteId)).toMatchObject({ equipmentStopped: false, urgent: true })
+    expect(withoutOt).toMatchObject({ ok: false, message: NOTE_NEEDS_WORK_ORDER })
   })
 })
 
@@ -187,7 +192,7 @@ describe("transiciones de cabecera sobre una nota con OT", () => {
     const note = await phoneOtNote()
     expect(await expectInvariant(note.noteId)).toBe("enviada")
 
-    expect(await transitions.acceptPartsNote(jefe, { noteId: note.noteId })).toMatchObject({ ok: true })
+    expect(await transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: note.noteId })).toMatchObject({ ok: true })
     expect(await expectInvariant(note.noteId)).toBe("aceptada")
 
     expect(await transitions.holdPartsNote(jefe, { noteId: note.noteId, reason: "Falta cotizar el aceite" })).toMatchObject({ ok: true })
@@ -195,7 +200,7 @@ describe("transiciones de cabecera sobre una nota con OT", () => {
     expect((await noteRow(note.noteId)).holdReason).toBe("Falta cotizar el aceite")
 
     // Quien vuelve a aceptar la saca de la espera: sin líneas resueltas, vuelve a «aceptada» y el motivo se borra.
-    expect(await transitions.acceptPartsNote(jefe, { noteId: note.noteId })).toMatchObject({ ok: true })
+    expect(await transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: note.noteId })).toMatchObject({ ok: true })
     expect(await expectInvariant(note.noteId)).toBe("aceptada")
     expect((await noteRow(note.noteId)).holdReason).toBeNull()
 
@@ -223,8 +228,8 @@ describe("transiciones de cabecera sobre una nota con OT", () => {
   it("una acción que no vale para el estado se rechaza con su motivo y no escribe nada", async () => {
     const jefe = await viewerOf(IDS.jefe)
     const note = await phoneOtNote()
-    await transitions.acceptPartsNote(jefe, { noteId: note.noteId })
-    expect((await refused(() => transitions.acceptPartsNote(jefe, { noteId: note.noteId }), note.noteId)).message)
+    await transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: note.noteId })
+    expect((await refused(async () => transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: note.noteId }), note.noteId)).message)
       .toBe(`La nota ${note.code} está aceptada: no se puede aceptar.`)
     expect((await refused(() => transitions.reopenPartsNote(jefe, { noteId: note.noteId, reason: "Motivo de prueba" }), note.noteId)).message)
       .toBe(`La nota ${note.code} está aceptada: no se puede reabrir.`)
@@ -244,14 +249,14 @@ describe("transiciones de cabecera sobre una nota con OT", () => {
     expect(await refused(() => transitions.voidPartsNote(jefe, { noteId: note.noteId, reason: "    " }), note.noteId))
       .toEqual({ message: "Escribe el motivo de la anulación (al menos 10 caracteres).", field: "reason" })
     // Aceptar no pide motivo.
-    expect(await transitions.acceptPartsNote(jefe, { noteId: note.noteId })).toMatchObject({ ok: true })
+    expect(await transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: note.noteId })).toMatchObject({ ok: true })
   })
 
   it("sin permiso de gestión no se actúa; reabrir exige su propio permiso; otra faena queda fuera", async () => {
     const note = await phoneOtNote()
     const mechanic = await viewerOf(IDS.mecBio)
     expect((await refused(() => transitions.acceptPartsNote(mechanic, { noteId: note.noteId }), note.noteId)).message)
-      .toBe("No tienes permiso para resolver notas de pedido.")
+      .toBe("No tienes permiso para aprobar notas de pedido.")
 
     const supervisor = await viewerOf(IDS.supBio)
     await transitions.rejectPartsNote(await viewerOf(IDS.jefe), { noteId: note.noteId, reason: "No corresponde al equipo" })
@@ -259,9 +264,11 @@ describe("transiciones de cabecera sobre una nota con OT", () => {
       .toBe("No tienes permiso para reabrir notas de pedido.")
 
     // Una faena que no es del alcance de quien actúa: Cholguán para el supervisor de Biodiversa.
-    const cho = await manualNote([{ description: "Bomba hidráulica especial", quantity: 1 }], IDS.jefe)
+    const cho = await legacyNote([{ description: "Bomba hidráulica especial", quantity: 1 }], IDS.jefe)
     await testDb.update(schema.mantPartsNotes).set({ worksiteId: IDS.wsCho }).where(eq(schema.mantPartsNotes.id, cho.noteId))
-    const choReason = await refused(() => transitions.acceptPartsNote(supervisor, { noteId: cho.noteId }), cho.noteId)
+    // Aprobar exige el permiso de aprobar: el alcance se prueba con un aprobador de Biodiversa, no con el supervisor.
+    const bioApprover = { ...(await viewerOf(APROBADOR_ID)), worksiteIds: [IDS.wsBio], isGlobal: false }
+    const choReason = await refused(() => transitions.acceptPartsNote(bioApprover, { noteId: cho.noteId }), cho.noteId)
     expect(choReason.message).toBe("Esta nota de pedido es de una faena que no es de tu alcance.")
   })
 

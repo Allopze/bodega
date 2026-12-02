@@ -54,6 +54,7 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
   }
   const viewer = viewerFromSession(session)
   const canManage = can(session, "mant:np:manage")
+  const canApprove = can(session, "mant:np:approve")
   const canCreate = can(session, "mant:np:create")
   const canExport = can(session, "mant:np:export")
   const raw = await searchParams
@@ -175,7 +176,7 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
         <>
           {onConciliation
             ? <ConciliationList rows={conciliation?.rows ?? []} />
-            : <PartsNotesTable rows={list.rows} selectable={canManage && query.tab === "por_revisar"} pending={query.tab === "por_revisar"} />}
+            : <PartsNotesTable rows={list.rows} selectable={canManage && query.tab === "por_revisar"} canApprove={canApprove} pending={query.tab === "por_revisar"} />}
           <ServerPagination pagination={pagination} hrefForPage={(page) => buildPaginationHref(PATHNAME, raw, page, "pagina")} />
         </>
       )}
