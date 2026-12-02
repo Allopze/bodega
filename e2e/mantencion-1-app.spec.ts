@@ -20,7 +20,7 @@ import { abrirOtEnApp, anularOtsEnContextoPropio, crearOtsEnContextoPropio, equi
  * jefatura.»): no hay «Mantención preventiva/correctiva» a secas en el inicio. Por eso cada escenario parte de una OT que crea la
  * jefatura por la interfaz y de su ingreso a taller (`registrarIngresoEnApp`); el registro se abre desde la hoja de la OT. Las OT
  * de la spec: A (preventiva del primero de «Le toca mantención»), B (correctiva, la reusan los escenarios 2, 4, 5 y 8), D (la
- * segunda preventiva, escenario 7) y F (del mecánico 2, escenario 3). Al terminar se anulan, para devolver los equipos a «Operativo».
+ * segunda preventiva, escenario 7) y F (del mecánico 2, escenario 3). Sólo A y D gastan «Próximos»: queda uno para `mantencion-3a`. Al terminar se anulan, para devolver los equipos a «Operativo».
  *
  * Locators según «Locators in this repository» de AGENTS.md: `getByRole` (ignora lo
  * oculto) y `exact: true` donde un rótulo es prefijo de otro.
@@ -203,19 +203,22 @@ test.describe("App del mecánico", () => {
     await expect(pagina.getByRole("button", { name: MANT_SIN_OT_MESSAGE, exact: true })).toBeVisible()
     await expect(pagina.getByText("Paso 2 de 5")).toHaveCount(0)
 
-    // La jefatura crea las OT de la spec (por la interfaz): A es la preventiva del primero que toca; B (correctiva) y D (otra
-    // preventiva) usan los otros dos «Próximos»; F es del mecánico 2 en otro equipo.
+    // La jefatura crea las OT de la spec (por la interfaz): A es la preventiva del primero que toca y D la de otro «Próximo». El tercer
+    // «Próximo» NO se toca: `mantencion-3a-equipos` filtra por «Próxima» y necesita al menos un equipo así. B (correctiva, con un salto
+    // de lectura de 363.000 km que lo deja «Vencida») y F (del mecánico 2) usan los dos últimos equipos km de la faena, que ninguna spec
+    // de la app ni de Mantención siembra aparte.
     const baseURL = test.info().project.use.baseURL ?? "http://localhost:3100"
     const codigos = await equiposKmDeBiodiversa()
     const otros = codigos.slice(0, 3).filter((codigo) => codigo !== codigoPreventiva)
     expect(otros, "los tres «Próximos» incluyen al primero que toca").toHaveLength(2)
+    expect(codigos.length, "Biodiversa tiene ocho equipos km").toBeGreaterThanOrEqual(8)
     codigoD = otros[0]!
-    codigoB = otros[1]!
+    codigoB = codigos[6]!
     const creadas = await crearOtsEnContextoPropio(browser, baseURL, [
       { equipo: codigoPreventiva, mecanico: NOMBRE_MEC1, falla: "", pide: "Mantención", mantencion: "QA_ Mantención programada A" },
       { equipo: codigoB, mecanico: NOMBRE_MEC1, falla: "QA_ Fuga de aceite en la manguera B" },
       { equipo: codigoD, mecanico: NOMBRE_MEC1, falla: "", pide: "Mantención", mantencion: "QA_ Mantención programada D" },
-      { equipo: codigos[6]!, mecanico: NOMBRE_MEC2, falla: "QA_ Ruido en el eje F" },
+      { equipo: codigos[7]!, mecanico: NOMBRE_MEC2, falla: "QA_ Ruido en el eje F" },
     ])
     ots = { a: creadas[0]!, b: creadas[1]!, d: creadas[2]!, f: creadas[3]! }
     const { a } = ots
