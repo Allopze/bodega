@@ -47,7 +47,7 @@ describe("gráficos de los Indicadores de mantención", () => {
         />
       </>,
     )
-    expect(screen.getByText(/días-equipo fuera de servicio en nov 2026, que sigue en curso y ya supera a todos los meses anteriores del gráfico/)).toBeTruthy()
+    expect(screen.getByText(/días-equipo detenidos en nov 2026, que sigue en curso y ya supera a todos los meses anteriores del gráfico/)).toBeTruthy()
     expect(screen.queryByText(/el período con más/)).toBeNull()
     // La cifra del titular es la del mes en curso (también está en «Ver datos»).
     expect(screen.getAllByText("58").length).toBeGreaterThan(0)
@@ -74,7 +74,7 @@ describe("gráficos de los Indicadores de mantención", () => {
     expect(screen.getByText(/de las OT creadas son reparaciones \(4 de 6\)/)).toBeTruthy()
   })
 
-  it("registros: el titular es la parte correctiva; días fuera de servicio: el período con más, no el total del tile", () => {
+  it("registros: el titular es la parte correctiva; días detenidos: el período con más, no el total del tile", () => {
     render(
       <>
         <RecordsKindChart {...common} data={[{ key: "2026-10", partial: false, preventive: 6, corrective: 2 }]} />
@@ -87,7 +87,7 @@ describe("gráficos de los Indicadores de mantención", () => {
     expect(screen.getByText("25%")).toBeTruthy()
     expect(screen.getByText(/de los registros firmados fueron correctivos \(2 de 8\)/)).toBeTruthy()
     expect(screen.getAllByText("12,5").length).toBeGreaterThan(0)
-    expect(screen.getByText(/días-equipo fuera de servicio en oct 2026, el período con más/)).toBeTruthy()
+    expect(screen.getByText(/días-equipo detenidos en oct 2026, el período con más/)).toBeTruthy()
     // La suma (16,9) es la del tile; el gráfico no la repite.
     expect(screen.queryByText("16,9")).toBeNull()
   })
@@ -118,7 +118,7 @@ describe("gráficos de los Indicadores de mantención", () => {
 })
 
 describe("la fuente va una vez: a las notas de «Ver datos», no a la descripción (UI-HIS-9)", () => {
-  it("Registros, Fuera de servicio y Mezcla no dicen la fuente en el gráfico y la llevan en la hoja de datos", () => {
+  it("Registros, Días detenidos y Mezcla no dicen la fuente en el gráfico y la llevan en la hoja de datos", () => {
     const excel = { permission: "mant:export" as const, notes: ["Todas las faenas"] }
     vi.mocked(ChartDataExport).mockClear()
     const { unmount } = render(<RecordsKindChart {...common} excel={excel} data={[{ key: "2026-10", partial: false, preventive: 2, corrective: 1 }]} />)
@@ -128,7 +128,7 @@ describe("la fuente va una vez: a las notas de «Ver datos», no a la descripci�
     vi.mocked(ChartDataExport).mockClear()
     const outOfService = render(<OutOfServiceChart {...common} excel={excel} data={[{ key: "2026-10", partial: false, days: 2 }]} />)
     expect(screen.queryByText(/Fuente:/)).toBeNull()
-    expect(vi.mocked(ChartDataExport).mock.calls.at(-1)![0]).toMatchObject({ notes: ["Todas las faenas", "Fuente: estado operacional de los equipos (mantención o fuera de servicio)"] })
+    expect(vi.mocked(ChartDataExport).mock.calls.at(-1)![0]).toMatchObject({ notes: ["Todas las faenas", "Fuente: estado de los equipos (mantención o reparación)"] })
     outOfService.unmount()
     vi.mocked(ChartDataExport).mockClear()
     render(<WorkOrderMixChart {...common} excel={excel} data={[{ key: "2026-10", partial: false, repairOnly: 1, maintenanceOnly: 0, both: 1 }]} />)

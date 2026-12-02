@@ -327,8 +327,8 @@ export function buildHoyBoardTables(data: HoyPanelData, labels: HoyBoardLabels):
   }
   if (data.outOfService && hasSomething(data.outOfService.points.map((point) => point.days))) {
     tables.push({
-      title: "Días fuera de servicio",
-      headers: ["Período", "Días fuera de servicio"],
+      title: "Días detenidos",
+      headers: ["Período", "Días detenidos"],
       rows: data.outOfService.points.map((point) => [bucketText(point.key, point.partial, chartGranularity), oneDecimal(point.days)]),
     })
   }
@@ -433,7 +433,7 @@ function resumenTable(data: HoyPanelData, labels: HoyBoardLabels): HoyBoardTable
     rows.push(["Pautas próximas hoy", data.pautas.counts.proxima])
     rows.push(["Vencen en 7 días", data.pautas.dueIn7Days])
   }
-  if (data.outOfService) rows.push(["Días fuera de servicio", oneDecimal(data.outOfService.total)])
+  if (data.outOfService) rows.push(["Días detenidos", oneDecimal(data.outOfService.total)])
   if (data.findings) rows.push(["Hallazgos «mal estado» sin trabajo", data.findings.withoutWork])
   return { title: "Resumen", headers: ["Cifra", "Valor"], rows }
 }

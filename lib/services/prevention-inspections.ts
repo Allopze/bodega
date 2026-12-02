@@ -43,7 +43,6 @@ export {
   saveInspectionAnswers,
   completeInspectionRun,
   createFindingCapa,
-  stopVehicleForFinding,
   reviewInspectionRun,
   closeInspectionFinding,
 } from "./prevention-inspections/runs"

@@ -20,7 +20,6 @@ import {
   NOT_FOUND,
   nowIso,
   requireAccess,
-  scopeAllows,
   type Client,
   type InspectionAccess,
 } from "@/lib/services/prevention-inspections-access"
@@ -46,7 +45,6 @@ import {
   type InspectionAnswerInput,
   type InspectionItemSpec,
 } from "@/lib/prevention/inspections"
-import { setVehicleOperationalStatus } from "@/lib/services/fleet"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
 import { createWorkOrderWithClient, notifyWorkOrderCreated } from "@/lib/services/mantencion/work-orders/create"
 import type { ChecklistDefinition } from "@/lib/sst/types"
@@ -1009,7 +1007,7 @@ export async function createFindingCapa(input: unknown, access: InspectionAccess
   // Propuesta de fuera de servicio: se avisa, no se escribe. Bloquear el equipo
   // solo pararía la faena por un error de digitación, y quien decide sacarlo de
   // circulación es quien administra la flota. La confirmación es un clic con
-  // `combustibles:manage_vehicles` — ver `stopVehicleForFinding`.
+  // `combustibles:manage_vehicles` — ver la historia de «sacar de servicio» (retirada 2026-12-02).
   // Post-commit y sin propagar el error, igual que el resto de los avisos.
   if (result.run.subjectVehicleId && ["high", "critical"].includes(result.criticality)) {
     const vehicleId = result.run.subjectVehicleId
@@ -1030,41 +1028,6 @@ export async function createFindingCapa(input: unknown, access: InspectionAccess
   }
 
   return result
-}
-
-/**
- * Confirma sacar de servicio el equipo de un hallazgo. Puerta aparte y con
- * permiso de flota a propósito: quien ejecuta la inspección detecta la falla,
- * pero detener un equipo es una decisión de quien administra la flota.
- */
-export async function stopVehicleForFinding(input: unknown, access: InspectionAccess) {
-  const data = z.object({
-    findingId: z.string().min(1),
-    reason: z.string().trim().min(TRANSITION_REASON_MIN_LENGTH).max(3000),
-  }).parse(input)
-
-  return db.transaction(async (tx) => {
-    const [row] = await tx.select({ finding: preventionInspectionFindings, run: preventionInspectionRuns })
-      .from(preventionInspectionFindings)
-      .innerJoin(preventionInspectionRuns, eq(preventionInspectionFindings.runId, preventionInspectionRuns.id))
-      .where(eq(preventionInspectionFindings.id, data.findingId)).limit(1)
-    if (!row) throw new Error(NOT_FOUND)
-    // Alcance de faena del actor; el permiso de flota lo exige la server action.
-    if (!scopeAllows(access.scope, row.run.worksiteId)) throw new Error(NOT_FOUND)
-    if (!row.run.subjectVehicleId) throw new Error("La inspección no tiene un equipo como sujeto.")
-
-    await setVehicleOperationalStatus(tx, {
-      vehicleId: row.run.subjectVehicleId,
-      status: "fuera_servicio",
-      reason: `${row.run.code} · ${row.finding.description} — ${data.reason}`,
-      actorUserId: access.userId,
-    })
-    await history(tx, {
-      entityType: "finding", entityId: row.finding.id, worksiteId: row.run.worksiteId,
-      changeType: "vehicle_stopped", reason: data.reason, actorUserId: access.userId,
-    })
-    return { vehicleId: row.run.subjectVehicleId }
-  })
 }
 
 /** Revisión y cierre independientes de quien ejecutó. */

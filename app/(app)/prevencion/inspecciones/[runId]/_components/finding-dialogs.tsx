@@ -22,7 +22,7 @@ import {
   FINDING_CRITICALITY_LABELS,
 } from "@/lib/prevention/inspections"
 import { formatDate, todayInChile } from "@/lib/utils"
-import { createFindingCapaAction, stopVehicleForFindingAction } from "../../actions"
+import { createFindingCapaAction } from "../../actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
@@ -124,69 +124,6 @@ export function CapaDialog({ finding, assignees, subjectIsVehicle = false, open,
           </Field>
           {operation.messageTone === "error" && operation.message && <Callout tone="danger" role="alert">{operation.message}</Callout>}
           <DialogFooter><Button type="submit" loading={operation.pending} disabled={!responsibleUserId}>Derivar con responsable</Button></DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/**
- * Confirma la propuesta de sacar el equipo de servicio.
- *
- * Es un diálogo aparte y no una casilla del anterior porque detener un equipo
- * para la faena: lo decide quien administra la flota, no quien digita el
- * reporte, y exige dejar dicho por qué.
- */
-export function StopVehicleDialog({ finding, subjectLabel, open, onOpenChange, trigger }: {
-  finding: FindingInfo
-  subjectLabel: string | null
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
-  /** Botón que lo abre. `null` no pinta ninguno (modo controlado). */
-  trigger?: React.ReactElement | null
-}) {
-  const [innerOpen, setInnerOpen] = React.useState(false)
-  const operation = useOperation()
-  const isOpen = open ?? innerOpen
-
-  function changeOpen(next: boolean) {
-    operation.setMessage("")
-    if (open === undefined) setInnerOpen(next)
-    onOpenChange?.(next)
-  }
-
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    // Misma razón que en `CapaDialog`: el portal no corta la propagación de React.
-    event.stopPropagation()
-    const form = new FormData(event.currentTarget)
-    operation.run(() => stopVehicleForFindingAction({
-      findingId: finding.id,
-      reason: form.get("reason"),
-    }), () => {
-      toast.success("Equipo sacado de servicio.")
-      changeOpen(false)
-    })
-  }
-
-  return (
-    <Dialog open={isOpen} onOpenChange={changeOpen}>
-      {trigger !== null && (
-        <DialogTrigger asChild>{trigger ?? <Button size="sm" variant="secondary">Sacar de servicio</Button>}</DialogTrigger>
-      )}
-      <DialogContent>
-        <form onSubmit={submit} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>Sacar el equipo de servicio</DialogTitle>
-            <DialogDescription>
-              {subjectLabel ? `${subjectLabel} — ` : ""}{finding.description}
-            </DialogDescription>
-          </DialogHeader>
-          <Field label="Motivo" hint="Mínimo 10 caracteres. Queda en el historial del equipo." error={operation.fieldError("reason")}>
-            <Textarea name="reason" required minLength={10} maxLength={3000} />
-          </Field>
-          {operation.messageTone === "error" && operation.message && <Callout tone="danger" role="alert">{operation.message}</Callout>}
-          <DialogFooter><Button type="submit" loading={operation.pending}>Confirmar</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

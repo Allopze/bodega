@@ -138,7 +138,7 @@ describe("buildHoyBoardTables: las hojas salen de los mismos datos que la pantal
       "Estado de las pautas hoy",
       "Preventivas declaradas",
       "Equipos con más OT de reparación",
-      "Días fuera de servicio",
+      "Días detenidos",
       "Trabajos de mantención por tipo",
       "Días en taller por faena",
       "Horas hombre por faena",
@@ -160,7 +160,7 @@ describe("buildHoyBoardTables: las hojas salen de los mismos datos que la pantal
     ])
     expect(byTitle("Equipos con más OT de reparación").rows).toEqual([["KA-1", "AAAA-01", 3]])
     // Los días y las horas son números (no texto con coma): el Excel los suma y los ordena (UI-PAN-43).
-    expect(byTitle("Días fuera de servicio").rows).toEqual([["oct 2026", 2.5]])
+    expect(byTitle("Días detenidos").rows).toEqual([["oct 2026", 2.5]])
     expect(byTitle("Días en taller por faena").rows).toEqual([["Biodiversa", 4, 1]])
     expect(byTitle("Horas hombre por faena").rows).toEqual([["Biodiversa", 6, 1]])
     expect(byTitle("Órdenes de trabajo: creadas, cerradas y en cola").headers).toEqual(["Período", "Creadas", "Cerradas", "En cola al cierre"])
@@ -201,7 +201,7 @@ describe("buildHoyBoardTables: las hojas salen de los mismos datos que la pantal
     const titles = buildHoyBoardTables(empty, labels).map((table) => table.title)
     expect(titles).not.toContain("Órdenes de trabajo: creadas, cerradas y en cola")
     expect(titles).not.toContain("OT abiertas hoy, por estado")
-    expect(titles).not.toContain("Días fuera de servicio")
+    expect(titles).not.toContain("Días detenidos")
     expect(titles.some((title) => title.startsWith("Reportes") || title.startsWith("Fallas"))).toBe(false)
   })
 })
@@ -272,7 +272,7 @@ describe("exportPanelBoardAction", () => {
     if (!result.ok || !result.data) return
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(Buffer.from(result.data.base64, "base64") as never)
-    expect(workbook.getWorksheet("Días fuera de servicio")!.getRow(2).getCell(2).value).toBe(2.5)
+    expect(workbook.getWorksheet("Días detenidos")!.getRow(2).getCell(2).value).toBe(2.5)
     expect(JSON.stringify(workbook.getWorksheet("Metadatos")!.getSheetValues())).toContain("ya no está en Biodiversa")
   })
 

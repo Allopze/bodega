@@ -89,7 +89,6 @@ export interface RunViewModel {
   canReview: boolean
   canManage: boolean
   canRequestRecharge: boolean
-  canStopVehicle: boolean
   canIngest: boolean
 
   /* ── Qué modo y qué acciones aplican ───────────────────────────────────── */

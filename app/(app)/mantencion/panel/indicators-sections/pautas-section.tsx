@@ -137,15 +137,15 @@ export function PautasSection({
               key: "dias-fuera-servicio",
               // «Por equipo»: cada equipo cuenta una vez por día según su estado. «Días en taller, por trabajo» (Trabajos de
               // mantención) suma lo que duró cada trabajo con sus fechas: otra medida, de otra fuente (R3, tercera tanda).
-              label: "Días fuera de servicio, por equipo",
+              label: "Días detenidos, por equipo",
               value: formatDays(outOfService.total),
               hint: trendHint(daysTrend),
-              secondary: outOfService.total === 0 ? "Ningún equipo estuvo detenido en el período" : "Días-equipo en mantención o fuera de servicio, según el estado de cada equipo",
+              secondary: outOfService.total === 0 ? "Ningún equipo estuvo detenido en el período" : "Días-equipo en mantención o reparación, según el estado de cada equipo",
               // Sin enlace (crítica 2026-12-01, R5): antes abría Equipos «en taller hoy», otra magnitud. Ninguna lista
               // muestra los días-equipo del período (salen del estado operacional, no de los trabajos); el gráfico de al
               // lado los reparte por mes.
             }
-          : { key: "dias-fuera-servicio", label: "Días fuera de servicio, por equipo", value: "Sin dato", valueKind: "text", secondary: "No se pudo calcular" },
+          : { key: "dias-fuera-servicio", label: "Días detenidos, por equipo", value: "Sin dato", valueKind: "text", secondary: "No se pudo calcular" },
       ] satisfies SummaryStat[]}
     />
   )

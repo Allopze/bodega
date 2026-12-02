@@ -12,7 +12,7 @@ import {
   FINDING_STATUS_LABELS,
 } from "@/lib/prevention/inspections"
 import { closeInspectionFindingAction } from "../../actions"
-import { CapaDialog, StopVehicleDialog } from "./finding-dialogs"
+import { CapaDialog } from "./finding-dialogs"
 import { FindingEvidence } from "./inspection-evidence"
 import { ReasonDialog } from "./run-detail-controls"
 import type { RunViewModel } from "./run-view-types"
@@ -20,19 +20,20 @@ import type { FindingInfo } from "./types"
 
 export type FindingsSectionModel = Pick<
   RunViewModel,
-  "run" | "findings" | "assignees" | "canExecute" | "canReview" | "canRequestRecharge" | "canStopVehicle"
+  "run" | "findings" | "assignees" | "canExecute" | "canReview" | "canRequestRecharge"
 >
 
 /** Qué acciones corresponden a un hallazgo, según el estado de la ejecución y los permisos de quien mira. */
 export function findingActionFlags(
   finding: Pick<FindingInfo, "status" | "criticality" | "capaActionId">,
-  model: Pick<FindingsSectionModel, "run" | "canExecute" | "canReview" | "canStopVehicle">,
+  model: Pick<FindingsSectionModel, "run" | "canExecute" | "canReview">,
 ) {
-  const { run, canExecute, canReview, canStopVehicle } = model
+  const { run, canExecute, canReview } = model
   return {
     // #20: el servidor no deriva desde un run ya revisado; reabrirlo es el camino.
+    // Derivar también abre la OT correctiva cuando el sujeto es un equipo (runs.ts). No hay un camino aparte
+    // para «sacar de servicio»: el estado del equipo lo marca la OT en taller (2026-12-02).
     derive: canExecute && run.status === "completed" && finding.status === "open",
-    stop: canStopVehicle && !!run.subjectVehicleId && ["high", "critical"].includes(finding.criticality),
     // B-06: cierre manual sólo para hallazgos sin CAPA. Los que la tienen se cierran
     // al verificar o cerrar su acción, en la misma transacción.
     close: canReview && finding.status === "open" && !finding.capaActionId,
@@ -40,7 +41,7 @@ export function findingActionFlags(
   }
 }
 
-type FindingAction = "derive" | "stop" | "close"
+type FindingAction = "derive" | "close"
 
 const STATUS_VARIANT: Record<string, "warning" | "info" | "success"> = {
   open: "warning",
@@ -64,12 +65,12 @@ function FindingSeverity({ finding }: { finding: FindingInfo }) {
  */
 function FindingActions({ finding, model, onAction, className }: {
   finding: FindingInfo
-  model: Pick<FindingsSectionModel, "run" | "canExecute" | "canReview" | "canStopVehicle">
+  model: Pick<FindingsSectionModel, "run" | "canExecute" | "canReview">
   onAction: (action: FindingAction, finding: FindingInfo) => void
   className?: string
 }) {
   const flags = findingActionFlags(finding, model)
-  if (!flags.derive && !flags.stop && !flags.close && !flags.viewCapa) return null
+  if (!flags.derive && !flags.close && !flags.viewCapa) return null
   return (
     <div className={className ?? "flex flex-wrap items-center gap-2"}>
       {flags.viewCapa && (
@@ -78,7 +79,6 @@ function FindingActions({ finding, model, onAction, className }: {
         </Button>
       )}
       {flags.derive && <Button type="button" size="sm" variant="secondary" onClick={() => onAction("derive", finding)}>Derivar a CAPA</Button>}
-      {flags.stop && <Button type="button" size="sm" variant="secondary" onClick={() => onAction("stop", finding)}>Sacar de servicio</Button>}
       {flags.close && <Button type="button" size="sm" variant="ghost" onClick={() => onAction("close", finding)}>Cerrar hallazgo</Button>}
     </div>
   )
@@ -88,29 +88,26 @@ function FindingActions({ finding, model, onAction, className }: {
  * Los hallazgos de una inspección ya declarada ejecutada o revisada. Bajo `md`,
  * una tarjeta por hallazgo con sus acciones a la vista (la tabla se desbordaba a
  * 390 px y dejaba «Derivar a CAPA» fuera de la pantalla); desde `md`, la tabla.
- * Los diálogos de derivar a CAPA, sacar de servicio y cerrar se montan UNA vez y
+ * Los diálogos de derivar a CAPA y cerrar se montan UNA vez y
  * se abren desde cualquier fila de cualquiera de los dos árboles. La vista decide
  * si se monta (`showFindings`).
  */
 export function FindingsSection({ model }: { model: FindingsSectionModel }) {
   const { run, findings, assignees, canRequestRecharge } = model
   const [capaId, setCapaId] = React.useState<string | null>(null)
-  const [stopId, setStopId] = React.useState<string | null>(null)
   const [closeId, setCloseId] = React.useState<string | null>(null)
   const byId = (id: string | null) => (id ? findings.find((item) => item.id === id) : undefined)
   const capaFinding = byId(capaId)
-  const stopFinding = byId(stopId)
   const closeFinding = byId(closeId)
 
   const onAction = React.useCallback((action: FindingAction, finding: FindingInfo) => {
     if (action === "derive") setCapaId(finding.id)
-    else if (action === "stop") setStopId(finding.id)
     else setCloseId(finding.id)
   }, [])
 
   const showActionColumn = findings.some((finding) => {
     const flags = findingActionFlags(finding, model)
-    return flags.derive || flags.stop || flags.close || flags.viewCapa
+    return flags.derive || flags.close || flags.viewCapa
   })
 
   return (
@@ -189,16 +186,6 @@ export function FindingsSection({ model }: { model: FindingsSectionModel }) {
           subjectIsVehicle={!!run.subjectVehicleId}
           open
           onOpenChange={(next) => { if (!next) setCapaId(null) }}
-          trigger={null}
-        />
-      )}
-      {stopFinding && (
-        <StopVehicleDialog
-          key={stopFinding.id}
-          finding={stopFinding}
-          subjectLabel={run.subjectLabel}
-          open
-          onOpenChange={(next) => { if (!next) setStopId(null) }}
           trigger={null}
         />
       )}

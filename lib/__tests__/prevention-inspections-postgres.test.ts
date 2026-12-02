@@ -1268,37 +1268,6 @@ describeIf("Motor de inspecciones on real PostgreSQL", () => {
       }, AUTHOR)).rejects.toThrow(/ya tiene una acción CAPA/i)
     })
 
-    it("saca el equipo de servicio sólo cuando alguien lo confirma", async () => {
-      const service = await import("@/lib/services/prevention-inspections")
-      const [before] = await getDb().select().from(schema.fuelVehicles)
-        .where(eq(schema.fuelVehicles.id, "veh-a"))
-      // Derivar la falla crítica NO detiene el equipo por su cuenta.
-      expect(before!.operationalStatus).toBe("operativo")
-
-      const [finding] = await getDb().select().from(schema.preventionInspectionFindings)
-        .where(eq(schema.preventionInspectionFindings.runId, reporteRunId))
-      await service.stopVehicleForFinding({
-        findingId: finding!.id, reason: "Frenos sin respuesta, se traslada a taller.",
-      }, AUTHOR)
-
-      const [after] = await getDb().select().from(schema.fuelVehicles)
-        .where(eq(schema.fuelVehicles.id, "veh-a"))
-      expect(after!.operationalStatus).toBe("fuera_servicio")
-      // Un solo intervalo abierto: el índice único parcial lo exige.
-      const intervals = await getDb().select().from(schema.fuelVehicleOperationalIntervals)
-        .where(eq(schema.fuelVehicleOperationalIntervals.vehicleId, "veh-a"))
-      expect(intervals.filter((item) => item.endedAt === null)).toHaveLength(1)
-    })
-
-    it("no deja detener un equipo fuera del alcance de faena", async () => {
-      const service = await import("@/lib/services/prevention-inspections")
-      const [finding] = await getDb().select().from(schema.preventionInspectionFindings)
-        .where(eq(schema.preventionInspectionFindings.runId, reporteRunId))
-      await expect(service.stopVehicleForFinding({
-        findingId: finding!.id, reason: "Intento desde otra faena.",
-      }, OUTSIDER)).rejects.toThrow()
-    })
-
     it("reabrir la inspección conserva el hallazgo y la CAPA derivada", async () => {
       const service = await import("@/lib/services/prevention-inspections")
       await service.transitionInspectionRun({

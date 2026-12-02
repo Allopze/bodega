@@ -22,13 +22,11 @@ import type { FindingInfo, RunInfo } from "./types"
 
 const reviewInspectionRunAction = vi.fn()
 const createFindingCapaAction = vi.fn()
-const stopVehicleForFindingAction = vi.fn()
 const toastSuccess = vi.fn()
 
 vi.mock("../../actions", () => ({
   reviewInspectionRunAction,
   createFindingCapaAction,
-  stopVehicleForFindingAction,
 }))
 
 vi.mock("@/lib/toast", () => ({
@@ -36,12 +34,11 @@ vi.mock("@/lib/toast", () => ({
 }))
 
 const { ReviewDialog, assessReviewForRun, reviewActionLabel } = await import("./review-dialog")
-const { CapaDialog, StopVehicleDialog } = await import("./finding-dialogs")
+const { CapaDialog } = await import("./finding-dialogs")
 
 beforeEach(() => {
   reviewInspectionRunAction.mockReset()
   createFindingCapaAction.mockReset()
-  stopVehicleForFindingAction.mockReset()
   toastSuccess.mockReset()
 })
 
@@ -279,7 +276,7 @@ describe("ReviewDialog — envío de la revisión", () => {
  * corta la propagación: cualquier otro formulario que algún día lo contenga
  * tendría el mismo problema.
  */
-describe("CapaDialog y StopVehicleDialog — el submit no sube al formulario que los contiene", () => {
+describe("CapaDialog — el submit no sube al formulario que lo contiene", () => {
   it("CapaDialog", async () => {
     createFindingCapaAction.mockResolvedValue({ ok: true })
     const outerSubmit = vi.fn((event: FormEvent) => event.preventDefault())
@@ -295,24 +292,6 @@ describe("CapaDialog y StopVehicleDialog — el submit no sube al formulario que
     fireEvent.submit(capa.querySelector("form")!)
 
     await waitFor(() => expect(createFindingCapaAction).toHaveBeenCalledOnce())
-    expect(outerSubmit).not.toHaveBeenCalled()
-  })
-
-  it("StopVehicleDialog", async () => {
-    stopVehicleForFindingAction.mockResolvedValue({ ok: true })
-    const outerSubmit = vi.fn((event: FormEvent) => event.preventDefault())
-    render(
-      <form onSubmit={outerSubmit}>
-        <StopVehicleDialog finding={finding()} subjectLabel="Camión KA122" />
-      </form>,
-    )
-
-    fireEvent.click(screen.getByRole("button", { name: "Sacar de servicio" }))
-    const dialog = await screen.findByRole("dialog", { name: "Sacar el equipo de servicio" })
-    fireEvent.change(within(dialog).getByLabelText("Motivo"), { target: { value: "Frenos sin respuesta, no puede circular." } })
-    fireEvent.submit(dialog.querySelector("form")!)
-
-    await waitFor(() => expect(stopVehicleForFindingAction).toHaveBeenCalledOnce())
     expect(outerSubmit).not.toHaveBeenCalled()
   })
 })

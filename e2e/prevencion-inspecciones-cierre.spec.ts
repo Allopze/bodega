@@ -234,10 +234,9 @@ test.describe("Inspecciones — revisión independiente y cierre", () => {
 /**
  * El puente con flota y con Mantención: el sujeto de la inspección es un equipo
  * del padrón, así que derivar la falla a CAPA abre además su OT de reparación en
- * Mantención (la conformidad de esa OT acredita la CAPA y cierra el hallazgo) y,
- * si quien administra la flota lo confirma, permite sacarlo de servicio. Detener el equipo es un permiso
- * distinto (`combustibles:manage_vehicles`) porque quien digita el reporte
- * detecta la falla, pero parar una máquina para la faena lo decide flota.
+ * Mantención (la conformidad de esa OT acredita la CAPA y cierra el hallazgo). El
+ * estado del equipo lo marca esa OT al entrar a taller; no hay «sacar de servicio»
+ * desde un hallazgo (2026-12-02).
  */
 test.describe("Inspecciones — falla de un equipo de flota", () => {
   // La OT vive en el módulo de mantención y exige que el equipo tenga ficha ahí
@@ -256,7 +255,7 @@ test.describe("Inspecciones — falla de un equipo de flota", () => {
     await withSql(async (sql) => { await sql`delete from mant_equipment_profiles where vehicle_id = 'fuel-veh-insp-e2e'` })
   })
 
-  test("derivar la falla crea CAPA y la OT del equipo, y permite sacarlo de servicio", async ({ page }) => {
+  test("derivar la falla crea CAPA y la OT del equipo, sin sacarlo de servicio desde el hallazgo", async ({ page }) => {
     await login(page)
     await abrir(page, "insp-e2e-equipo", "INSP-E2E-0008")
     await expect(page.getByText("E2E-INSP-1").first()).toBeVisible()
@@ -287,14 +286,12 @@ test.describe("Inspecciones — falla de un equipo de flota", () => {
     await expect(textoVisible(page, "Manómetro: aguja en zona verde.").first()).toBeVisible()
     await expect(page.getByRole("link", { name: "Ver la inspección de origen" })).toBeVisible()
 
+    // Ya no se ofrece «Sacar de servicio»: el equipo sigue operativo hasta que su OT entra a taller.
     await abrir(page, "insp-e2e-equipo", "INSP-E2E-0008")
-    await hallazgo.getByRole("button", { name: "Sacar de servicio" }).click()
-    const detener = page.getByRole("dialog", { name: "Sacar el equipo de servicio" })
-    await detener.locator('textarea[name="reason"]').fill("Falla grave detectada en la inspección del turno.")
-    await detener.getByRole("button", { name: "Confirmar" }).click()
-    await expect(page.locator('[role="dialog"]')).not.toBeVisible({ timeout: 30_000 })
+    await expect(hallazgo.getByRole("button", { name: "Sacar de servicio" })).toHaveCount(0)
 
     await page.goto("/flota/fuel-veh-insp-e2e")
-    await expect(page.getByText("Fuera de servicio").first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText("Operativo").first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText("Fuera de servicio")).toHaveCount(0)
   })
 })

@@ -135,43 +135,43 @@ export function RecordsKindChart(props: ChartCommon & { data: RecordsPoint[] }) 
   )
 }
 
-// ── (f) Días fuera de servicio ─────────────────────────────────────────────
+// ── (f) Días detenidos ─────────────────────────────────────────────
 
 export interface OutOfServicePoint extends BucketPoint {
   days: number
 }
 
-const DAYS_SERIES = [{ key: "days", label: "Días fuera de servicio", color: CHART_COLORS.amber }] as const
+const DAYS_SERIES = [{ key: "days", label: "Días detenidos", color: CHART_COLORS.amber }] as const
 
 export function OutOfServiceChart(props: ChartCommon & { data: OutOfServicePoint[] }) {
   return (
     <StackedBucketsChart
       {...props}
-      title="Días fuera de servicio"
-      source="estado operacional de los equipos (mantención o fuera de servicio)"
+      title="Días detenidos"
+      source="estado de los equipos (mantención o reparación)"
       describeSource={false}
-      ariaLabel="Días-equipo fuera de servicio por período"
+      ariaLabel="Días-equipo detenidos por período"
       series={DAYS_SERIES}
       stacked={false}
       allowDecimals
       headline={(at, all) => {
         // El total del período es el del tile (se calcula y redondea una sola vez, en el servicio): aquí se
         // dice cuándo se concentró, que es lo que el tile no dice.
-        if (at) return { value: formatDays(at.days), caption: `días-equipo fuera de servicio en ${bucketFullLabel(at.key, props.granularity)}` }
+        if (at) return { value: formatDays(at.days), caption: `días-equipo detenidos en ${bucketFullLabel(at.key, props.granularity)}` }
         // El mes en curso que ya supera a todos los cerrados se dice: callarlo contradecía la barra más alta.
         const ongoing = ongoingAbovePeak(all, (point) => point.days)
         if (ongoing) {
           return {
             value: formatDays(ongoing.value),
-            caption: `días-equipo fuera de servicio en ${bucketFullLabel(ongoing.point.key, props.granularity)}${ongoingPeakClause(props.granularity)}`,
+            caption: `días-equipo detenidos en ${bucketFullLabel(ongoing.point.key, props.granularity)}${ongoingPeakClause(props.granularity)}`,
           }
         }
         const peak = peakOf(all, (point) => point.days)
         return {
           value: formatDays(peak.value),
           caption: peak.point
-            ? `días-equipo fuera de servicio en ${bucketFullLabel(peak.point.key, props.granularity)}, el período con más`
-            : `días-equipo fuera de servicio en cada uno de ${peak.tied} períodos, el máximo del rango`,
+            ? `días-equipo detenidos en ${bucketFullLabel(peak.point.key, props.granularity)}, el período con más`
+            : `días-equipo detenidos en cada uno de ${peak.tied} períodos, el máximo del rango`,
         }
       }}
     />

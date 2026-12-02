@@ -30,7 +30,6 @@ vi.mock("../actions", () => ({
   reopenInspectionRunAction: otraAccion(),
   reviewInspectionRunAction: otraAccion(),
   saveInspectionParticipantsAction: otraAccion(),
-  stopVehicleForFindingAction: otraAccion(),
 }))
 
 vi.mock("next/navigation", () => ({
@@ -129,7 +128,6 @@ function propsDelDetalle(overrides: Partial<DetailProps> = {}): DetailProps {
     canReview: true,
     canManage: false,
     canRequestRecharge: false,
-    canStopVehicle: false,
     documents: [],
     canIngest: false,
     closingAct: null,
@@ -209,7 +207,7 @@ describe("el orden de lectura: resumen, hallazgos, no conformidades, lo conforme
 
 describe("los hallazgos: tarjetas bajo md y tabla desde md", () => {
   it("hay una tarjeta por hallazgo con sus acciones, y la tabla con las mismas filas", async () => {
-    await montar({ canExecute: true, canReview: true, canStopVehicle: false })
+    await montar({ canExecute: true, canReview: true })
     const tarjetas = screen.getAllByRole("article")
     expect(tarjetas).toHaveLength(2)
 
