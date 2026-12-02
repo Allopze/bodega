@@ -126,7 +126,7 @@ export function FleetTable({ vehicles, hasAnyVehicle, canViewCosts, canViewFuel,
       caption="Vehículos de la flota"
       columns={columns}
       rows={vehicles}
-      searchKeys={["plate", "brand", "model", "worksiteName", "responsibleName", "ownerName"]}
+      searchKeys={["code", "plate", "brand", "model", "worksiteName", "responsibleName", "ownerName"]}
       disableInternalSearch
       tableClassName="min-w-[760px]"
       pageSize={25}

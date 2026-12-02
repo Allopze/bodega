@@ -28,13 +28,15 @@ type FieldErrors = NonNullable<Failure["fieldErrors"]>
  * contenido de un diálogo). El servidor valida todo de nuevo y es todo o nada: sus errores por campo
  * y por fila se muestran donde se corrigen.
  */
-export function TransferDialog({ open, onOpenChange, candidates, worksites, window, initialVehicleId }: {
+export function TransferDialog({ open, onOpenChange, candidates, worksites, window, initialVehicleId, title = "Trasladar equipos" }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   candidates: TransferCandidate[]
   worksites: Array<{ id: string; name: string }>
   window: { min: string; max: string }
   initialVehicleId?: string
+  /** Título del modal: «Trasladar equipos» en la lista; «Cambiar faena» cuando se abre desde la ficha de un equipo. */
+  title?: string
 }) {
   const router = useRouter()
   const [toWorksiteId, setToWorksiteId] = React.useState("")
@@ -61,19 +63,28 @@ export function TransferDialog({ open, onOpenChange, candidates, worksites, wind
       (!typeName || item.typeName === typeName)
       && (!needle || nameKey(`${item.code} ${item.plate} ${item.typeName} ${item.brand ?? ""}`).includes(needle)))
   }, [selectable, query, typeName])
-  const chosen = React.useMemo(() => selectable.filter((item) => selected.has(item.vehicleId)).map((item) => item.vehicleId), [selectable, selected])
+  // OT abierta o dado de baja: no se puede marcar. El servidor lo exige igual; aquí sólo se muestra por qué.
+  const blockedReasons = React.useMemo(() => {
+    const reasons: Record<string, string> = {}
+    for (const item of candidates) if (item.blockedReason) reasons[item.vehicleId] = item.blockedReason
+    return reasons
+  }, [candidates])
+  const chosen = React.useMemo(
+    () => selectable.filter((item) => selected.has(item.vehicleId) && !blockedReasons[item.vehicleId]).map((item) => item.vehicleId),
+    [selectable, selected, blockedReasons],
+  )
 
   // El motivo que el servidor daría para la fecha de cada equipo marcado («Llegó a su faena actual el …»),
   // calculado antes de enviar: quien traslada lo ve bajo la fila y el botón espera a que se corrija.
   const dateErrors = React.useMemo(() => {
     const errors: Record<string, string> = {}
     for (const item of selectable) {
-      if (!selected.has(item.vehicleId)) continue
+      if (!selected.has(item.vehicleId) || blockedReasons[item.vehicleId]) continue
       const error = transferDateError(effectiveDate, window.max, item.stayStartedOn)
       if (error) errors[item.vehicleId] = error
     }
     return errors
-  }, [selectable, selected, effectiveDate, window.max])
+  }, [selectable, selected, blockedReasons, effectiveDate, window.max])
   const hasDateErrors = Object.keys(dateErrors).length > 0
 
   function setMany(ids: string[], on: boolean) {
@@ -115,7 +126,7 @@ export function TransferDialog({ open, onOpenChange, candidates, worksites, wind
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[min(90dvh,48rem)] max-w-2xl flex-col overflow-hidden p-0">
         <DialogHeader className="mb-0 px-6 pt-6">
-          <DialogTitle>Trasladar equipos</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             Elige la faena de destino y marca los equipos. Queda registrado quién lo autorizó.
           </DialogDescription>
@@ -154,7 +165,7 @@ export function TransferDialog({ open, onOpenChange, candidates, worksites, wind
           <div data-testid="transfer-list" className="mt-2 shrink-0 border-y border-[var(--color-border)] px-6 py-2 sm:min-h-0 sm:flex-1 sm:shrink sm:overflow-y-auto">
             <TransferEquipmentList
               candidates={visible} selected={selected} toWorksiteName={destination?.name ?? ""} effectiveDate={effectiveDate}
-              rowErrors={rowErrors} dateErrors={dateErrors} initialVehicleId={initialVehicleId} onToggle={setMany}
+              rowErrors={rowErrors} dateErrors={dateErrors} blockedReasons={blockedReasons} initialVehicleId={initialVehicleId} onToggle={setMany}
             />
           </div>
         </div>

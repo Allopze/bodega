@@ -58,7 +58,7 @@ vi.mock("@/lib/services/notifications", async (importOriginal) => {
 
 const { persistRepuestoDraft, submitRepuestoRequest } = await import("@/lib/services/repuestos")
 const { sendPartsNoteLinesToPurchase, NoLinesToSendError } = await import("@/lib/services/mantencion/parts-notes/send-to-purchase")
-const { transferVehiclesTx } = await import("@/lib/services/fleet-transfers")
+const { transferVehiclesTx, OPEN_WORK_ORDER_BLOCK } = await import("@/lib/services/fleet-transfers")
 
 /**
  * Las guardas de «enviar a compra» (ADR 0001, D30 a D32) contra Postgres de verdad: la solicitud nace en una faena del alcance de
@@ -208,13 +208,21 @@ describe("la faena de la solicitud tiene que ser del alcance de quien envía", (
     const lineIds = await itemsOf(noteId)
 
     const today = todayInChile()
-    const transfer = await testDb.transaction((tx) => transferVehiclesTx(
+    const move = () => testDb.transaction((tx) => transferVehiclesTx(
       tx as unknown as Tx,
       { userId: IDS.jefe, email: "jefe@chome.test", scope: "all" },
       { toWorksiteId: IDS.wsCho, effectiveDate: today, reason: "Refuerzo de la faena Cholguán", authorizedBy: "Gerencia", vehicleIds: [IDS.machineBio] },
       today,
     ))
-    expect(transfer.ok).toBe(true)
+    // Con la OT abierta el equipo no cambia de faena.
+    expect(await move()).toEqual({ ok: false, message: "Revisa los equipos marcados.", rowErrors: { [IDS.machineBio]: OPEN_WORK_ORDER_BLOCK } })
+    // Estado heredado de antes de la regla (2026-12-02): OT abierta en Biodiversa con el equipo ya en Cholguán. El servicio
+    // ya no lo produce; la OT se anula un instante para trasladar el equipo y vuelve a quedar abierta tal como estaba.
+    await testDb.update(schema.mantWorkOrders).set({ status: "anulada", voidedAt: "2026-11-02T09:00:00Z", voidedByUserId: IDS.jefe, voidReason: "Anulada para trasladar el equipo" })
+      .where(eq(schema.mantWorkOrders.id, OT))
+    expect((await move()).ok).toBe(true)
+    await testDb.update(schema.mantWorkOrders).set({ status: "en_ejecucion", voidedAt: null, voidedByUserId: null, voidReason: null })
+      .where(eq(schema.mantWorkOrders.id, OT))
 
     const onlyBio = await jefe({ worksiteIds: [IDS.wsBio], isGlobal: false })
     expect(await message(() => sendPartsNoteLinesToPurchase(onlyBio, { noteId })))

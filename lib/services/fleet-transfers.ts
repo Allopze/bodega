@@ -22,6 +22,7 @@ import {
 import { recordAudit } from "@/lib/audit"
 import { isoTextDaySql } from "@/lib/combustibles/control/queries/field-filters"
 import { AUTOMATED_SOURCES } from "@/lib/combustibles/fuel-sources"
+import { OT_OPEN_STATUSES } from "@/lib/mantencion/work-order-states"
 import { relocateVehicleWorksiteTx, revertVehicleRelocationTx } from "@/lib/services/fleet-relocation"
 import {
   formatTransferFolio,
@@ -70,6 +71,11 @@ export interface TransferCandidate {
   stayStartedOn: string | null
   openWorkOrderFolio: string | null
   providerMappingCount: number
+  /**
+   * Por qué este equipo no puede cambiar de faena ahora (`transferBlockReason`); nulo = puede. Opcional para que
+   * las listas que no lo leen sigan compilando. El servidor lo vuelve a exigir al trasladar.
+   */
+  blockedReason?: string | null
 }
 
 type TransferFieldKey = "toWorksiteId" | "effectiveDate" | "reason" | "authorizedBy" | "vehicleIds"
@@ -116,6 +122,38 @@ export interface TransferListRow {
 
 /** Único texto con que se rechaza cualquier camino que intente cambiar la faena de un equipo sin trasladarlo. */
 export const USE_TRANSFER_MESSAGE = "Para cambiar de faena usa «Trasladar equipos»."
+
+/**
+ * Lo que impide cambiar de faena a un equipo. Una sola fuente para la lista de candidatos, la ficha y la
+ * transacción (`transferVehiclesTx`, que es la que decide). Con OT abierta el equipo se queda en su faena
+ * hasta que la OT se cierre o se anule; un equipo dado de baja no se mueve.
+ */
+export const OPEN_WORK_ORDER_BLOCK = "El equipo tiene una OT abierta; ciérrala antes de cambiarlo de faena"
+export const DECOMMISSIONED_BLOCK = "Está dado de baja."
+/** Estado operacional de un equipo dado de baja (`fuel_vehicles.operational_status`). */
+const DECOMMISSIONED_STATUS = "baja"
+
+function isDecommissioned(vehicle: { isActive: boolean; operationalStatus: string }): boolean {
+  return !vehicle.isActive || vehicle.operationalStatus === DECOMMISSIONED_STATUS
+}
+
+/** Motivo por el que el equipo no puede cambiar de faena, o `null` si puede. La baja se dice antes que la OT. */
+export function transferBlockReason(
+  vehicle: { isActive: boolean; operationalStatus: string },
+  hasOpenWorkOrder: boolean,
+): string | null {
+  if (isDecommissioned(vehicle)) return DECOMMISSIONED_BLOCK
+  if (hasOpenWorkOrder) return OPEN_WORK_ORDER_BLOCK
+  return null
+}
+
+/** Equipos (de `vehicleIds`) con alguna OT abierta, leído dentro de la transacción de quien llama. */
+async function openWorkOrderVehicleIds(tx: Tx, vehicleIds: string[]): Promise<Set<string>> {
+  if (vehicleIds.length === 0) return new Set()
+  const rows = await tx.select({ vehicleId: mantWorkOrders.vehicleId }).from(mantWorkOrders)
+    .where(and(inArray(mantWorkOrders.vehicleId, vehicleIds), inArray(mantWorkOrders.status, [...OT_OPEN_STATUSES])))
+  return new Set(rows.map((row) => row.vehicleId))
+}
 
 const STALE_MESSAGE = "El equipo cambió de faena en otra sesión. Recarga e inténtalo de nuevo."
 const MIN_VOID_REASON_LENGTH = 10
@@ -210,6 +248,8 @@ export async function listTransferCandidates(scope: string[] | "all"): Promise<T
     brand: fuelVehicles.brand,
     worksiteId: fuelVehicles.worksiteId,
     worksiteName: worksites.name,
+    isActive: fuelVehicles.isActive,
+    operationalStatus: fuelVehicles.operationalStatus,
     stayStartedOn: sql<string | null>`(
       select s.started_on from ${stays} s where s.vehicle_id = ${fuelVehicles.id} and s.ended_on is null limit 1
     )`,
@@ -230,7 +270,19 @@ export async function listTransferCandidates(scope: string[] | "all"): Promise<T
       scope === "all" ? undefined : inArray(fuelVehicles.worksiteId, scope),
     ))
     .orderBy(asc(worksites.name), asc(fuelVehicles.code), asc(fuelVehicles.plate))
-  return rows.map((row) => ({ ...row, code: row.code ?? "" }))
+  return rows.map((row) => ({
+    vehicleId: row.vehicleId,
+    code: row.code ?? "",
+    plate: row.plate,
+    typeName: row.typeName,
+    brand: row.brand,
+    worksiteId: row.worksiteId,
+    worksiteName: row.worksiteName,
+    stayStartedOn: row.stayStartedOn,
+    openWorkOrderFolio: row.openWorkOrderFolio,
+    providerMappingCount: row.providerMappingCount,
+    blockedReason: transferBlockReason(row, row.openWorkOrderFolio !== null),
+  }))
 }
 
 function validateHeader(
@@ -279,6 +331,7 @@ export async function transferVehiclesTx(
     code: fuelVehicles.code,
     plate: fuelVehicles.plate,
     isActive: fuelVehicles.isActive,
+    operationalStatus: fuelVehicles.operationalStatus,
     worksiteId: fuelVehicles.worksiteId,
     worksiteName: worksites.name,
   })
@@ -294,17 +347,21 @@ export async function transferVehiclesTx(
   }).from(stays).where(and(inArray(stays.vehicleId, vehicleIds), sql`${stays.endedOn} IS NULL`))
   const openStayByVehicle = new Map(openStays.map((stay) => [stay.vehicleId, stay]))
   const vehicleById = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle]))
+  // Se lee dentro de la transacción, después del bloqueo del equipo. Una OT que se abra en paralelo no toma ese
+  // bloqueo: la ventana es corta y queda anotada como límite conocido.
+  const withOpenWorkOrder = await openWorkOrderVehicleIds(tx, vehicleIds)
 
   const rowErrors: Record<string, string> = {}
   for (const vehicleId of vehicleIds) {
     const vehicle = vehicleById.get(vehicleId)
     if (!vehicle) { rowErrors[vehicleId] = "El equipo no existe."; continue }
-    if (!vehicle.isActive) { rowErrors[vehicleId] = "Está dado de baja."; continue }
+    if (isDecommissioned(vehicle)) { rowErrors[vehicleId] = DECOMMISSIONED_BLOCK; continue }
     if (!inScope(actor.scope, vehicle.worksiteId)) {
       rowErrors[vehicleId] = `Es de ${vehicle.worksiteName}, una faena que no administras.`
       continue
     }
     if (vehicle.worksiteId === destination.id) { rowErrors[vehicleId] = `Ya está en ${destination.name}.`; continue }
+    if (withOpenWorkOrder.has(vehicleId)) { rowErrors[vehicleId] = OPEN_WORK_ORDER_BLOCK; continue }
     const stay = openStayByVehicle.get(vehicleId)
     if (!stay) { rowErrors[vehicleId] = "No tiene una estadía abierta."; continue }
     const dateError = transferDateError(date, today, stay.startedOn)
@@ -521,9 +578,17 @@ async function voidTransferTx(
   if (windowError) return { ok: false, message: windowError }
 
   const vehicleIds = items.map((item) => item.vehicleId)
-  const vehicles = await tx.select({ id: fuelVehicles.id, code: fuelVehicles.code, plate: fuelVehicles.plate })
+  const vehicles = await tx.select({
+    id: fuelVehicles.id,
+    code: fuelVehicles.code,
+    plate: fuelVehicles.plate,
+    isActive: fuelVehicles.isActive,
+    operationalStatus: fuelVehicles.operationalStatus,
+  })
     .from(fuelVehicles).where(inArray(fuelVehicles.id, vehicleIds)).orderBy(asc(fuelVehicles.id)).for("update")
   const vehicleById = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle]))
+  // Deshacer el traslado también cambia la faena: con OT abierta o dado de baja, no se mueve.
+  const withOpenWorkOrder = await openWorkOrderVehicleIds(tx, vehicleIds)
   const allStays = await tx.select({
     id: stays.id,
     vehicleId: stays.vehicleId,
@@ -554,6 +619,10 @@ async function voidTransferTx(
           ? `No se puede anular: ${vehicleLabel(vehicle)} se trasladó de nuevo después (${next.folio}).`
           : `No se puede anular: ${vehicleLabel(vehicle)} cambió de faena después.`,
       }
+    }
+    if (isDecommissioned(vehicle)) return { ok: false, message: `No se puede anular: ${vehicleLabel(vehicle)} está dado de baja.` }
+    if (withOpenWorkOrder.has(item.vehicleId)) {
+      return { ok: false, message: `No se puede anular: ${vehicleLabel(vehicle)} tiene una OT abierta; ciérrala antes de cambiarlo de faena.` }
     }
     ownStayByVehicle.set(item.vehicleId, own)
   }
@@ -689,6 +758,8 @@ export async function listTransfers(
     vehicleId: fleetTransferItems.vehicleId,
     code: fuelVehicles.code,
     plate: fuelVehicles.plate,
+    isActive: fuelVehicles.isActive,
+    operationalStatus: fuelVehicles.operationalStatus,
     fromWorksiteId: fleetTransferItems.fromWorksiteId,
     fromWorksiteName: worksites.name,
   })
@@ -697,10 +768,15 @@ export async function listTransfers(
     .innerJoin(worksites, eq(worksites.id, fleetTransferItems.fromWorksiteId))
     .where(inArray(fleetTransferItems.transferId, transferIds))
     .orderBy(asc(fuelVehicles.code), asc(fuelVehicles.plate))
+  const itemVehicleIds = [...new Set(itemRows.map((row) => row.vehicleId))]
   const openStays = await db.select({ vehicleId: stays.vehicleId, transferId: stays.transferId })
     .from(stays)
-    .where(and(inArray(stays.vehicleId, [...new Set(itemRows.map((row) => row.vehicleId))]), sql`${stays.endedOn} IS NULL`))
+    .where(and(inArray(stays.vehicleId, itemVehicleIds), sql`${stays.endedOn} IS NULL`))
   const openTransferByVehicle = new Map(openStays.map((stay) => [stay.vehicleId, stay.transferId]))
+  // Lo mismo que la anulación exige: sin OT abierta y sin baja. Si no, el botón se ofrecería y el servidor lo rechazaría.
+  const openWorkOrders: Array<{ vehicleId: string }> = itemVehicleIds.length === 0 ? [] : await db.select({ vehicleId: mantWorkOrders.vehicleId }).from(mantWorkOrders)
+    .where(and(inArray(mantWorkOrders.vehicleId, itemVehicleIds), inArray(mantWorkOrders.status, [...OT_OPEN_STATUSES])))
+  const withOpenWorkOrder = new Set(openWorkOrders.map((row) => row.vehicleId))
 
   const itemsByTransfer = new Map<string, typeof itemRows>()
   for (const row of itemRows) itemsByTransfer.set(row.transferId, [...(itemsByTransfer.get(row.transferId) ?? []), row])
@@ -711,6 +787,7 @@ export async function listTransfers(
     // Con TODOS los equipos, no sólo los visibles: el servidor exige el traslado completo.
     const voidable = transfer.voidedAt === null
       && rows.every((row) => openTransferByVehicle.get(row.vehicleId) === transfer.id)
+      && rows.every((row) => transferBlockReason(row, withOpenWorkOrder.has(row.vehicleId)) === null)
       && voidWindowError(transfer.effectiveDate, today) === null
       && inScope(scope, transfer.toWorksiteId)
       && rows.every((row) => inScope(scope, row.fromWorksiteId))
@@ -725,5 +802,88 @@ export async function listTransfers(
       })),
       voidable,
     }
+  })
+}
+
+/**
+ * Lo que impide cambiar de faena a este equipo ahora, o `null` si puede. La ficha lo muestra antes de ofrecer el
+ * botón; `transferVehiclesTx` lo vuelve a exigir dentro de su transacción.
+ */
+export async function vehicleTransferBlock(vehicleId: string): Promise<string | null> {
+  const [vehicle] = await db.select({ isActive: fuelVehicles.isActive, operationalStatus: fuelVehicles.operationalStatus })
+    .from(fuelVehicles).where(eq(fuelVehicles.id, vehicleId)).limit(1)
+  if (!vehicle) return null
+  const [openOrder] = await db.select({ id: mantWorkOrders.id }).from(mantWorkOrders)
+    .where(and(eq(mantWorkOrders.vehicleId, vehicleId), inArray(mantWorkOrders.status, [...OT_OPEN_STATUSES])))
+    .limit(1)
+  return transferBlockReason(vehicle, openOrder !== undefined)
+}
+
+export interface VehicleTransferHistoryRow {
+  transferId: string
+  folio: string
+  effectiveDate: string
+  /** Faena de origen; `null` si no la administras (su nombre no se muestra). */
+  fromWorksiteName: string | null
+  /** Faena de destino; `null` si no la administras (su nombre no se muestra). */
+  toWorksiteName: string | null
+  reason: string
+  authorizedBy: string
+  /** Quién registró el traslado; `null` si la cuenta ya no existe. */
+  createdByName: string | null
+  createdAt: string
+  voidedAt: string | null
+  voidReason: string | null
+}
+
+/**
+ * Traslados de un equipo, del más reciente al más antiguo, anulados incluidos: anular borra la estadía que abrió,
+ * pero el traslado queda marcado. Un traslado se ve si su destino o su origen están en el alcance; el nombre de
+ * la faena que no administras no se muestra.
+ */
+export async function listVehicleTransferHistory(scope: string[] | "all", vehicleId: string): Promise<VehicleTransferHistoryRow[]> {
+  if (scope !== "all" && scope.length === 0) return []
+  const rows = await db.select({
+    transferId: fleetTransfers.id,
+    folio: fleetTransfers.folio,
+    effectiveDate: fleetTransfers.effectiveDate,
+    toWorksiteId: fleetTransfers.toWorksiteId,
+    toWorksiteName: worksites.name,
+    fromWorksiteId: fleetTransferItems.fromWorksiteId,
+    reason: fleetTransfers.reason,
+    authorizedBy: fleetTransfers.authorizedBy,
+    createdByName: users.name,
+    createdAt: fleetTransfers.createdAt,
+    voidedAt: fleetTransfers.voidedAt,
+    voidReason: fleetTransfers.voidReason,
+  })
+    .from(fleetTransferItems)
+    .innerJoin(fleetTransfers, eq(fleetTransfers.id, fleetTransferItems.transferId))
+    .innerJoin(worksites, eq(worksites.id, fleetTransfers.toWorksiteId))
+    .leftJoin(users, eq(users.id, fleetTransfers.createdBy))
+    .where(eq(fleetTransferItems.vehicleId, vehicleId))
+    .orderBy(desc(fleetTransfers.effectiveDate), desc(fleetTransfers.createdAt), desc(fleetTransfers.folio))
+  const fromIds = [...new Set(rows.map((row) => row.fromWorksiteId))]
+  const fromNames: Array<{ id: string; name: string }> = fromIds.length === 0 ? [] : await db.select({ id: worksites.id, name: worksites.name })
+    .from(worksites).where(inArray(worksites.id, fromIds))
+  const fromNameById = new Map(fromNames.map((row) => [row.id, row.name]))
+
+  return rows.flatMap((row) => {
+    const toVisible = inScope(scope, row.toWorksiteId)
+    const fromVisible = inScope(scope, row.fromWorksiteId)
+    if (!toVisible && !fromVisible) return []
+    return [{
+      transferId: row.transferId,
+      folio: row.folio,
+      effectiveDate: row.effectiveDate,
+      fromWorksiteName: fromVisible ? (fromNameById.get(row.fromWorksiteId) ?? null) : null,
+      toWorksiteName: toVisible ? row.toWorksiteName : null,
+      reason: row.reason,
+      authorizedBy: row.authorizedBy,
+      createdByName: row.createdByName ?? null,
+      createdAt: row.createdAt,
+      voidedAt: row.voidedAt,
+      voidReason: row.voidReason,
+    }]
   })
 }

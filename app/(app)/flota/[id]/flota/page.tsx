@@ -7,10 +7,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { VehiclePurchasesCard } from "@/components/fleet/vehicle-purchases-card"
 import { can } from "@/lib/auth/can"
-import { canAccessWorksite } from "@/lib/auth/scope"
+import { canAccessWorksite, serviceWorksiteScope } from "@/lib/auth/scope"
 import { getFleetVehicleDetail } from "@/lib/services/fleet"
 import { listPersonalUsePeriods } from "@/lib/services/fleet-personal-use"
 import { listVehicleStays } from "@/lib/services/fleet-stays"
+import { listVehicleTransferHistory, vehicleTransferBlock } from "@/lib/services/fleet-transfers"
 import { isRouteOperational } from "@/lib/services/module-toggles"
 import { TransferButton } from "@/components/fleet/transfer/transfer-button"
 import { getFleetAdminSettings } from "@/lib/services/system-settings"
@@ -22,6 +23,7 @@ import { OT_STATUS_LABELS, OT_STATUS_TONES } from "@/lib/mantencion/work-order-s
 import { FleetDocumentUpload, FleetDocumentsPanel } from "../fleet-documents-panel"
 import { VehicleExpiries } from "../vehicle-expiries"
 import { VehicleStaysCard } from "./vehicle-stays-card"
+import { VehicleTransfersCard } from "../_faena/vehicle-transfers-card"
 import { openVehicleFichaArea } from "../_ficha/access"
 import { vehicleFichaBreadcrumb, vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaPersonalUseBadge, VehicleFichaOwnership, VehicleFichaTabs } from "../_ficha/ficha-chrome"
 import { VehicleContractCard } from "./vehicle-contract-card"
@@ -76,17 +78,24 @@ export default async function FlotaVehiclePage({
   // Cambiar el contrato del equipo es de quien administra equipos, con la faena del equipo en su alcance.
   const canChangeContract = can(session, "mant:equipment:manage") && canAccessWorksite(session, vehicle.worksiteId)
   const contractCard = await loadVehicleContractCard(vehicle.id, vehicle.worksiteId, { withOptions: canChangeContract })
-  // «Trasladar» exige el permiso, el interruptor del submódulo (apagado de fábrica) y alcance sobre la faena actual.
-  const canTransfer = vehicle.isActive && can(session, "flota:transfer") && canAccessWorksite(session, vehicle.worksiteId)
+  // «Cambiar faena» exige el permiso, el interruptor del submódulo (apagado de fábrica) y alcance sobre la faena actual.
+  const canChangeFaena = can(session, "flota:transfer") && canAccessWorksite(session, vehicle.worksiteId)
     && await isRouteOperational("/flota/traslados")
+  // Con OT abierta o dado de baja no se cambia de faena: la ficha lo dice, pero sólo a quien podría cambiarla.
+  const transferBlock = canChangeFaena ? await vehicleTransferBlock(vehicle.id) : null
+  const canTransfer = canChangeFaena && transferBlock === null
   // Marcar el uso personal del dueño es de quien tiene `flota:personal_use`, con la faena del equipo en su alcance.
   // Verlo no pide permiso: las cifras de gestión lo excluyen y quien las mira tiene que poder saber por qué.
   const canMarkPersonalUse = can(session, "flota:personal_use") && canAccessWorksite(session, vehicle.worksiteId)
-  const [stays, personalUsePeriods] = await Promise.all([listVehicleStays(vehicle.id), listPersonalUsePeriods(vehicle.id)])
+  const [stays, personalUsePeriods, transferHistory] = await Promise.all([
+    listVehicleStays(vehicle.id),
+    listPersonalUsePeriods(vehicle.id),
+    listVehicleTransferHistory(serviceWorksiteScope(session), vehicle.id),
+  ])
 
   return (
     <PageContainer width="workbench">
-      <PageHeader title={ctx.label} description={vehicleFichaDescription(ctx)} breadcrumb={vehicleFichaBreadcrumb(ctx, "flota")} actions={<><VehicleFichaPersonalUseBadge periods={personalUsePeriods} /><VehicleFichaEditAction ctx={ctx} />{canTransfer && <TransferButton initialVehicleId={vehicle.id} label="Trasladar" variant="secondary" />}</>} />
+      <PageHeader title={ctx.label} description={vehicleFichaDescription(ctx)} breadcrumb={vehicleFichaBreadcrumb(ctx, "flota")} actions={<><VehicleFichaPersonalUseBadge periods={personalUsePeriods} /><VehicleFichaEditAction ctx={ctx} />{canTransfer && <TransferButton initialVehicleId={vehicle.id} label="Cambiar faena" title="Cambiar faena" variant="secondary" />}</>} />
       <VehicleFichaOwnership vehicleId={ctx.vehicle.id} />
       <VehicleFichaTabs ctx={ctx} active="flota" />
 
@@ -213,6 +222,7 @@ export default async function FlotaVehiclePage({
       )}
 
       <VehicleStaysCard stays={stays} />
+      <VehicleTransfersCard rows={transferHistory} blockedReason={transferBlock} />
 
       <VehicleContractCard
         vehicleId={vehicle.id}

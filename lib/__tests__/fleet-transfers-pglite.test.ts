@@ -24,7 +24,9 @@ vi.mock("@/lib/combustibles/copec-sync", () => ({ requestCopecRecheckFrom: (mont
 
 const {
   transferVehicles, transferVehiclesTx, voidTransfer, listTransfers, listTransferCandidates,
+  listVehicleTransferHistory, vehicleTransferBlock, OPEN_WORK_ORDER_BLOCK,
 } = await import("@/lib/services/fleet-transfers")
+const { listFleetWorksiteOptions } = await import("@/lib/services/fleet-worksite-options")
 
 const TODAY = "2026-11-18"
 const ALL = { userId: "u-t", email: "ana@example.com", scope: "all" as const }
@@ -584,5 +586,164 @@ describe("contrato del equipo", () => {
     if (!madeEnded.ok) return
     expect((await voidTransfer(ALL, { transferId: madeEnded.data.transferId, reason: "Se registró por error" }, TODAY)).ok).toBe(true)
     expect(await assignmentsOf(endedBefore)).toEqual([{ contractId: endedContract, validFrom: "2026-08-01", validTo: "2026-11-14" }])
+  })
+})
+
+/** Una OT del equipo en el estado dado. `solicitada` y `asignada` están abiertas; `anulada` no. */
+async function workOrderFor(vehicleId: string, status: "solicitada" | "asignada" | "anulada", folio: string): Promise<void> {
+  const now = new Date().toISOString()
+  await testDb.insert(schema.mantWorkOrders).values({
+    id: `wo-${folio}`, folio, status, vehicleId, worksiteId: "ws-a", equipmentSnapshot: {} as never,
+    repair: true, repairDescription: "Falla del motor", requestDate: "2026-11-01",
+    requestedByUserId: "u-t", requesterName: "Ana",
+    ...(status === "solicitada" ? {} : { assignedToUserId: "u-t" }),
+    ...(status === "anulada" ? { voidedAt: now, voidedByUserId: "u-t", voidReason: "Duplicada" } : {}),
+    createdAt: now, updatedAt: now,
+  })
+}
+
+describe("cambio de faena con OT abierta o equipo dado de baja", () => {
+  it("una OT abierta bloquea el lote completo: ningún equipo cambia y el error va en su fila", async () => {
+    const blocked = await newVehicle({ code: "OTB-1" })
+    await workOrderFor(blocked, "solicitada", `OT-B1-${blocked}`)
+    const free = await newVehicle({ code: "OTB-2" })
+    const before = (await testDb.select().from(schema.fleetTransfers)).length
+
+    const result = await transferVehicles(ALL, input([free, blocked]), TODAY)
+    expect(result).toEqual({ ok: false, message: "Revisa los equipos marcados.", rowErrors: { [blocked]: OPEN_WORK_ORDER_BLOCK } })
+    expect(OPEN_WORK_ORDER_BLOCK).toBe("El equipo tiene una OT abierta; ciérrala antes de cambiarlo de faena")
+    expect(await worksiteOf(blocked)).toBe("ws-a")
+    expect(await worksiteOf(free)).toBe("ws-a")
+    expect((await testDb.select().from(schema.fleetTransfers)).length).toBe(before)
+  })
+
+  it("una OT asignada también bloquea; una OT anulada no, y el equipo se traslada", async () => {
+    const assigned = await newVehicle()
+    await workOrderFor(assigned, "asignada", `OT-AS-${assigned}`)
+    const voided = await newVehicle()
+    await workOrderFor(voided, "anulada", `OT-AN-${voided}`)
+
+    const result = await transferVehicles(ALL, input([assigned, voided]), TODAY)
+    expect(result.ok === false && result.rowErrors).toEqual({ [assigned]: OPEN_WORK_ORDER_BLOCK })
+    expect((await transferVehicles(ALL, input([voided]), TODAY)).ok).toBe(true)
+    expect(await worksiteOf(voided)).toBe("ws-b")
+  })
+
+  it("una OT cerrada no bloquea: el equipo se traslada", async () => {
+    const v = await newVehicle()
+    const now = new Date().toISOString()
+    await testDb.insert(schema.mantWorkOrders).values({
+      id: `wo-closed-${v}`, folio: `OT-CL-${v}`, status: "cerrada", vehicleId: v, worksiteId: "ws-a", equipmentSnapshot: {} as never,
+      repair: true, repairDescription: "Falla del motor", requestDate: "2026-11-01", requestedByUserId: "u-t", requesterName: "Ana",
+      assignedToUserId: "u-t", workshopKind: "interno", workshopEntryAt: "2026-11-02T08:00:00Z", estimatedDeliveryDate: "2026-11-05",
+      startedAt: "2026-11-02T08:00:00Z", workshopExitAt: "2026-11-04T18:00:00Z", finishedAt: "2026-11-04T17:00:00Z",
+      receivedAt: "2026-11-05T09:00:00Z", receivedByUserId: "u-t", receivedRecordedAt: "2026-11-05T09:00:00Z", receiverName: "Carlos Pérez",
+      faenaReceivedAt: "2026-11-05T10:00:00Z", faenaReceivedByUserId: "u-t", faenaReceiverName: "Ana Pérez", closedAt: "2026-11-05T10:00:00Z",
+      createdAt: now, updatedAt: now,
+    })
+    expect(await vehicleTransferBlock(v)).toBeNull()
+    expect((await transferVehicles(ALL, input([v]), TODAY)).ok).toBe(true)
+    expect(await worksiteOf(v)).toBe("ws-b")
+  })
+
+  it("un equipo dado de baja operacionalmente no se traslada, aunque siga activo", async () => {
+    const v = await newVehicle({ code: "BAJA-OP" })
+    await testDb.update(schema.fuelVehicles).set({ operationalStatus: "baja" }).where(eq(schema.fuelVehicles.id, v))
+    const result = await transferVehicles(ALL, input([v]), TODAY)
+    expect(result.ok === false && result.rowErrors).toEqual({ [v]: "Está dado de baja." })
+    expect(await worksiteOf(v)).toBe("ws-a")
+  })
+
+  it("la lista de candidatos dice por qué no se puede marcar cada equipo", async () => {
+    const withOt = await newVehicle({ code: "CAND-OT" })
+    await workOrderFor(withOt, "solicitada", `OT-C1-${withOt}`)
+    const clean = await newVehicle({ code: "CAND-OK" })
+    const baja = await newVehicle({ code: "CAND-BAJA" })
+    await testDb.update(schema.fuelVehicles).set({ operationalStatus: "baja" }).where(eq(schema.fuelVehicles.id, baja))
+
+    const candidates = await listTransferCandidates("all")
+    expect(candidates.find((c) => c.vehicleId === withOt)?.blockedReason).toBe(OPEN_WORK_ORDER_BLOCK)
+    expect(candidates.find((c) => c.vehicleId === clean)?.blockedReason).toBeNull()
+    expect(candidates.find((c) => c.vehicleId === baja)?.blockedReason).toBe("Está dado de baja.")
+  })
+
+  it("la ficha ve el mismo bloqueo que el traslado", async () => {
+    const withOt = await newVehicle()
+    await workOrderFor(withOt, "solicitada", `OT-F1-${withOt}`)
+    const clean = await newVehicle()
+    const inactive = await newVehicle({ isActive: false })
+    expect(await vehicleTransferBlock(withOt)).toBe(OPEN_WORK_ORDER_BLOCK)
+    expect(await vehicleTransferBlock(clean)).toBeNull()
+    expect(await vehicleTransferBlock(inactive)).toBe("Está dado de baja.")
+  })
+
+  it("anular un traslado no deshace un cambio de faena con OT abierta, y el botón no se ofrece", async () => {
+    const v = await newVehicle({ code: "VOID-OT" })
+    const made = await transferVehicles(ALL, input([v]), TODAY)
+    if (!made.ok) throw new Error("setup")
+    await workOrderFor(v, "solicitada", `OT-V1-${v}`)
+
+    expect(await voidTransfer(ALL, { transferId: made.data.transferId, reason: "Se registró por error" }, TODAY))
+      .toEqual({ ok: false, message: "No se puede anular: VOID-OT tiene una OT abierta; ciérrala antes de cambiarlo de faena." })
+    expect(await worksiteOf(v)).toBe("ws-b")
+    expect((await listTransfers("all", { from: "2026-11-01", to: "2026-11-30" }, TODAY)).find((r) => r.id === made.data.transferId)?.voidable).toBe(false)
+
+    // Cerrada la OT (anulada aquí), el traslado vuelve a poder anularse.
+    await testDb.update(schema.mantWorkOrders).set({ status: "anulada", voidedAt: new Date().toISOString(), voidedByUserId: "u-t", voidReason: "Cerrada" })
+      .where(eq(schema.mantWorkOrders.vehicleId, v))
+    expect((await voidTransfer(ALL, { transferId: made.data.transferId, reason: "Se registró por error" }, TODAY)).ok).toBe(true)
+    expect(await worksiteOf(v)).toBe("ws-a")
+  })
+})
+
+describe("historial de traslados del equipo", () => {
+  it("lista sus traslados con origen, destino, motivo y quién los registró; el anulado queda marcado", async () => {
+    const v = await newVehicle({ code: "HIST-1" })
+    const first = await transferVehicles(ALL, input([v], { effectiveDate: "2026-11-02" }), TODAY)
+    if (!first.ok) throw new Error("setup")
+    const second = await transferVehicles(ALL, input([v], { toWorksiteId: "ws-a", effectiveDate: "2026-11-10", reason: "Vuelve a Santa Fe" }), TODAY)
+    if (!second.ok) throw new Error("setup")
+    expect((await voidTransfer(ALL, { transferId: second.data.transferId, reason: "Se registró por error" }, TODAY)).ok).toBe(true)
+
+    const history = await listVehicleTransferHistory("all", v)
+    expect(history.map((row) => [row.folio, row.fromWorksiteName, row.toWorksiteName, row.voidedAt !== null])).toEqual([
+      [second.data.folio, "Mininco", "Santa Fe", true],
+      [first.data.folio, "Santa Fe", "Mininco", false],
+    ])
+    expect(history[0]).toMatchObject({ effectiveDate: "2026-11-10", reason: "Vuelve a Santa Fe", authorizedBy: "Gerencia", createdByName: "Ana Pérez", voidReason: "Se registró por error" })
+    expect(history[1]).toMatchObject({ effectiveDate: "2026-11-02", reason: "Refuerzo de la faena Mininco", voidReason: null })
+  })
+
+  it("quien no administra una faena del traslado no ve su nombre; sin faena en alcance no ve nada", async () => {
+    const v = await newVehicle({ code: "HIST-2" })
+    const made = await transferVehicles(ALL, input([v], { effectiveDate: "2026-11-03" }), TODAY)
+    if (!made.ok) throw new Error("setup")
+
+    const onlyDestination = await listVehicleTransferHistory(["ws-b"], v)
+    expect(onlyDestination).toHaveLength(1)
+    expect(onlyDestination[0]).toMatchObject({ fromWorksiteName: null, toWorksiteName: "Mininco" })
+    const onlyOrigin = await listVehicleTransferHistory(["ws-a"], v)
+    expect(onlyOrigin[0]).toMatchObject({ fromWorksiteName: "Santa Fe", toWorksiteName: null })
+    expect(await listVehicleTransferHistory(["ws-c"], v)).toEqual([])
+    expect(await listVehicleTransferHistory([], v)).toEqual([])
+  })
+})
+
+describe("selector de faena de /flota", () => {
+  it("ofrece las faenas activas y las inactivas que aún tienen equipos, dentro del alcance", async () => {
+    const now = new Date().toISOString()
+    await testDb.insert(schema.worksites).values([
+      { id: "ws-e", name: "Inactiva vacía", code: "FN-E", isActive: false, createdAt: now, updatedAt: now },
+      { id: "ws-f", name: "Activa vacía", code: "FN-F", isActive: true, createdAt: now, updatedAt: now },
+    ])
+    // ws-c está cerrada, pero le queda un equipo: tiene que poder filtrarse.
+    await newVehicle({ worksiteId: "ws-c", code: "OPT-C" })
+
+    expect(await listFleetWorksiteOptions({ mode: "some", ids: ["ws-c", "ws-e", "ws-f"] })).toEqual([
+      { id: "ws-f", name: "Activa vacía" },
+      { id: "ws-c", name: "Cerrada" },
+    ])
+    expect(await listFleetWorksiteOptions({ mode: "none", ids: [] })).toEqual([])
+    expect(await listFleetWorksiteOptions({ mode: "some", ids: [] })).toEqual([])
   })
 })

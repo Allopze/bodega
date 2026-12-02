@@ -10,7 +10,12 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
 }))
 
-const props = { operationalStatuses: ["operativo", "mantencion"], responsibleUsers: [{ id: "Ana", name: "Ana" }], warningDays: 30 }
+const props = {
+  operationalStatuses: ["operativo", "mantencion"],
+  responsibleUsers: [{ id: "Ana", name: "Ana" }],
+  worksites: [{ id: "ws-1", name: "Santa Fe" }, { id: "ws-2", name: "Mininco" }],
+  warningDays: 30,
+}
 
 beforeEach(() => { vi.useFakeTimers(); nav.search = ""; nav.replace.mockClear() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -56,6 +61,29 @@ describe("FleetFilters", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
     expect(nav.replace).toHaveBeenCalledWith("/flota", { scroll: false })
+  })
+})
+
+describe("FleetFilters · faena", () => {
+  it("ofrece todas las faenas del selector, por defecto en «Todas las faenas»", () => {
+    render(<FleetFilters {...props} current={{}} />)
+    const faena = screen.getByRole("combobox", { name: "Faena" })
+    expect(faena.textContent).toContain("Todas las faenas")
+    fireEvent.click(faena)
+    expect(screen.getByRole("option", { name: "Santa Fe" })).toBeTruthy()
+    expect(screen.getByRole("option", { name: "Mininco" })).toBeTruthy()
+  })
+
+  it("con la faena de la URL, el selector la muestra (el chip se lee en el control, no se repite)", () => {
+    nav.search = "faena=ws-2"
+    render(<FleetFilters {...props} current={{ faena: "ws-2" }} />)
+    expect(screen.getByRole("combobox", { name: "Faena" }).textContent).toContain("Mininco")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Faena" })).toBeNull()
+  })
+
+  it("la búsqueda nombra el código, que el servidor ya busca", () => {
+    render(<FleetFilters {...props} current={{}} />)
+    expect(screen.getByPlaceholderText(/Código, patente/)).toBeTruthy()
   })
 })
 

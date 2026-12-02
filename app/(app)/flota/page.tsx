@@ -9,8 +9,10 @@ import { CoverageNotice } from "@/components/charts/coverage-notice"
 import { Button } from "@/components/ui/button"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { can, requirePermission } from "@/lib/auth/can"
+import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { fuelSourcesHref } from "@/lib/combustibles/coverage-notice"
 import { FLEET_OVERVIEW_LOOKBACK_MONTHS, getFleetOverviewPage } from "@/lib/services/fleet"
+import { listFleetWorksiteOptions } from "@/lib/services/fleet-worksite-options"
 import { getFleetAdminSettings } from "@/lib/services/system-settings"
 import { addDaysToPlainDate, countOf, formatCLP, todayInChile, formatQty } from "@/lib/utils"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
@@ -46,6 +48,9 @@ export default async function FlotaPage({
   const filterVencimiento = typeof sp.vencimiento === "string" ? sp.vencimiento : undefined
   const filterRevision = sp.revision === "estado" ? "estado" as const : undefined
   const filterUbicacion = sp.ubicacion === "confirmar" ? "confirmar" as const : undefined
+  // Una faena que no está en el selector (fuera del alcance o inventada en la URL) se ignora.
+  const worksiteOptions = await listFleetWorksiteOptions(resolveWorksiteScope(session))
+  const filterFaena = typeof sp.faena === "string" && worksiteOptions.some((site) => site.id === sp.faena) ? sp.faena : undefined
   const q = typeof sp.q === "string" ? sp.q.slice(0, 160) : undefined
   const requestedPage = typeof sp.page === "string" && /^\d+$/.test(sp.page) ? Math.max(1, Number(sp.page)) : 1
 
@@ -62,6 +67,7 @@ export default async function FlotaPage({
     expiry: filterVencimiento as "vencidos" | "proximos" | "al-dia" | undefined,
     revision: filterRevision,
     ubicacion: filterUbicacion,
+    worksiteId: filterFaena,
     q,
   }
   const initialPageData = await getFleetOverviewPage(session, filters, { today, warningWindowEnd }, {
@@ -116,7 +122,7 @@ export default async function FlotaPage({
         actions={<div className="flex items-center gap-2">
           {/* Exportar es opt-in con `flota:export` (decisión 2026-11-15), como en el resto de la plataforma. */}
           {can(session, "flota:export") && (
-            <FleetExportButton filters={{ operationalStatus: filterEstado, responsibleName: filterResponsable, expiry: filterVencimiento as "vencidos" | "proximos" | "al-dia" | undefined, revision: filterRevision, ubicacion: filterUbicacion, q }} />
+            <FleetExportButton filters={{ operationalStatus: filterEstado, responsibleName: filterResponsable, expiry: filterVencimiento as "vencidos" | "proximos" | "al-dia" | undefined, revision: filterRevision, ubicacion: filterUbicacion, worksiteId: filterFaena, q }} />
           )}
           {/* El botón lleva al padrón, así que se guarda con el permiso del
               padrón y no con el de la decisión operativa. */}
@@ -161,7 +167,8 @@ export default async function FlotaPage({
       <FleetFilters
         operationalStatuses={operationalStatuses}
         responsibleUsers={responsibleUsers}
-        current={{ estado: filterEstado, responsable: filterResponsable, vencimiento: filterVencimiento, revision: filterRevision, ubicacion: filterUbicacion, q }}
+        worksites={worksiteOptions}
+        current={{ estado: filterEstado, responsable: filterResponsable, vencimiento: filterVencimiento, revision: filterRevision, ubicacion: filterUbicacion, faena: filterFaena, q }}
         warningDays={warningDays}
       />
 

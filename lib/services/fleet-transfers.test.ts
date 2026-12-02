@@ -16,7 +16,7 @@ vi.mock("@/db", () => ({ db: { transaction: mocks.transaction } }))
 vi.mock("server-only", () => ({}))
 vi.mock("@/lib/combustibles/copec-sync", () => ({ requestCopecRecheckFrom: mocks.recheck }))
 
-const { transferVehicles, voidTransfer } = await import("./fleet-transfers")
+const { transferVehicles, voidTransfer, transferBlockReason, OPEN_WORK_ORDER_BLOCK, DECOMMISSIONED_BLOCK } = await import("./fleet-transfers")
 
 const STALE = "El equipo cambió de faena en otra sesión. Recarga e inténtalo de nuevo."
 const actor = { userId: "u-1", email: "ana@example.com", scope: "all" as const }
@@ -52,5 +52,19 @@ describe("FLEET_STAY_INVARIANT al confirmar", () => {
     mocks.transaction.mockRejectedValue(other)
     await expect(transferVehicles(actor, transferInput, "2026-11-18")).rejects.toBe(other)
     await expect(voidTransfer(actor, { transferId: "t-1", reason: "Se registró por error" }, "2026-11-18")).rejects.toBe(other)
+  })
+})
+
+describe("bloqueo de cambio de faena", () => {
+  it("un equipo dado de baja se bloquea aunque tenga OT; sin baja ni OT puede cambiar", () => {
+    expect(transferBlockReason({ isActive: true, operationalStatus: "operativo" }, false)).toBeNull()
+    expect(transferBlockReason({ isActive: true, operationalStatus: "operativo" }, true)).toBe(OPEN_WORK_ORDER_BLOCK)
+    expect(transferBlockReason({ isActive: false, operationalStatus: "operativo" }, true)).toBe(DECOMMISSIONED_BLOCK)
+    expect(transferBlockReason({ isActive: true, operationalStatus: "baja" }, false)).toBe(DECOMMISSIONED_BLOCK)
+  })
+
+  it("los textos son los que pide la regla", () => {
+    expect(OPEN_WORK_ORDER_BLOCK).toBe("El equipo tiene una OT abierta; ciérrala antes de cambiarlo de faena")
+    expect(DECOMMISSIONED_BLOCK).toBe("Está dado de baja.")
   })
 })
