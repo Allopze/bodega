@@ -5,7 +5,7 @@ import path from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
-import { MANT_RECORD_RULES_VERSION, MANT_SIN_OT_MESSAGE, syncRecordSchema, type WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
+import { MANT_RECORD_RULES_VERSION, MANT_SIN_OT_MESSAGE, syncRecordSchema, workOrderOpRequestSchema, type WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
 import { createWorkOrderSchema, editWorkOrderSchema, finishWorkOrderSchema, reclassifyWorkOrderSchema } from "@/lib/mantencion/work-order-schemas"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
@@ -45,6 +45,7 @@ const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { updateOperationalSettings } = await import("@/lib/services/system-settings")
 const { loadFleet } = await import("@/lib/services/mantencion/fleet")
 const { publishScheduleVersion } = await import("@/lib/services/mantencion/schedule-versions")
+const { applyWorkOrderOp } = await import("@/lib/services/mantencion/work-orders/sync-ops")
 
 const today = todayInChile()
 
@@ -821,5 +822,65 @@ describe("cierre de la OT: correctiva (falla, diagnóstico y trabajo realizado)"
     ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null }))
     ok(await receiveAndConform(id))
     expect(await row(id)).toMatchObject({ status: "cerrada", closureRulesVersion: null, diagnosis: null })
+  })
+})
+
+describe("terminar desde la app (POST /sync/ot, operación finish): diagnóstico y trabajo realizado", () => {
+  /** La operación tal como la manda el teléfono: el mismo esquema que valida la ruta antes de llegar al servicio. */
+  const appFinish = (workOrderId: string, body: Record<string, unknown> = {}) => workOrderOpRequestSchema.parse({
+    id: crypto.randomUUID(), workOrderId, createdAt: new Date().toISOString(), deviceId: crypto.randomUUID(),
+    action: "finish", exitAt: exitedAgo(), note: null, ...body,
+  })
+  const mecSync = async () => (await contextOf(IDS.mecBio)).sync
+
+  it("una correctiva que la app termina con diagnóstico y trabajo: la OT los guarda, el evento y la bitácora también, y jefatura puede cerrarla", async () => {
+    const id = await readyToFinish({ actionType: "correctiva" })
+    const outcome = await applyWorkOrderOp(appFinish(id, { diagnosis: "  Manguera de aire rota  ", workPerformed: "Cambio de manguera" }), await mecSync())
+    expect(outcome).toMatchObject({ status: 200, body: { ok: true, duplicate: false, status: "trabajo_terminado" } })
+    expect(await row(id)).toMatchObject({ status: "trabajo_terminado", diagnosis: "Manguera de aire rota", workPerformed: "Cambio de manguera" })
+    const events = await eventsOf(id)
+    expect(events.some((event) => event.type === "finished" && stateOf(event.changeSet).diagnosis === "Manguera de aire rota")).toBe(true)
+    const audits = await testDb.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityType, "mant_work_order"), eq(schema.auditLog.entityId, id)))
+    expect(audits.length).toBeGreaterThan(0)
+    ok(await receiveAndConform(id))
+    expect(await row(id)).toMatchObject({ status: "cerrada", diagnosis: "Manguera de aire rota", workPerformed: "Cambio de manguera" })
+  })
+
+  it("una cola de antes (sin diagnóstico ni trabajo) termina como siempre; el cierre dice lo que falta y jefatura lo completa", async () => {
+    const id = await readyToFinish({ actionType: "correctiva" })
+    const outcome = await applyWorkOrderOp(appFinish(id), await mecSync())
+    expect(outcome).toMatchObject({ status: 200, body: { ok: true, status: "trabajo_terminado" } })
+    expect(await row(id)).toMatchObject({ status: "trabajo_terminado", diagnosis: null, workPerformed: null })
+    const refusal = refused(await receiveAndConform(id))
+    expect(refusal.message).toContain("Falta el diagnóstico de la falla.")
+    expect(refusal.message).toContain("Falta el trabajo realizado.")
+  })
+
+  it("una operación reenviada no duplica el evento ni cambia lo guardado", async () => {
+    const id = await readyToFinish({ actionType: "correctiva" })
+    const op = appFinish(id, { diagnosis: "Manguera de aire rota", workPerformed: "Cambio de manguera" })
+    await applyWorkOrderOp(op, await mecSync())
+    const again = await applyWorkOrderOp(op, await mecSync())
+    expect(again).toMatchObject({ status: 200, body: { ok: true, duplicate: true } })
+    const finished = (await eventsOf(id)).filter((event) => event.type === "finished")
+    expect(finished).toHaveLength(1)
+    expect(await row(id)).toMatchObject({ diagnosis: "Manguera de aire rota", workPerformed: "Cambio de manguera" })
+  })
+
+  it("el contrato valida longitudes: diagnóstico de menos de 5 caracteres o de más de 4.000, y trabajo de más de 4.000; vacío equivale a no enviarlo", () => {
+    const id = IDS.truckBio
+    const parse = (body: Record<string, unknown>) => workOrderOpRequestSchema.safeParse({ ...appFinish(id), ...body })
+    expect(parse({ diagnosis: "abc" })).toMatchObject({ success: false })
+    expect(parse({ diagnosis: "x".repeat(4001) })).toMatchObject({ success: false })
+    expect(parse({ workPerformed: "x".repeat(4001) })).toMatchObject({ success: false })
+    expect(parse({ diagnosis: "", workPerformed: "" }).success).toBe(true)
+    expect(parse({ diagnosis: "Manguera rota", workPerformed: "x".repeat(4000) }).success).toBe(true)
+  })
+
+  it("el mismo servicio que usa la web guarda el diagnóstico y el trabajo: la vía de la app no tiene un camino propio", async () => {
+    const id = await readyToFinish({ actionType: "correctiva" })
+    const sent = ok(await transitions.finishWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, exitAt: exitedAgo(), note: null, diagnosis: "Manguera rota", workPerformed: "Cambio" }))
+    expect(sent.status).toBe("trabajo_terminado")
+    expect(await row(id)).toMatchObject({ diagnosis: "Manguera rota", workPerformed: "Cambio" })
   })
 })

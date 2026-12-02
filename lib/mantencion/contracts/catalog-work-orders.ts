@@ -36,6 +36,13 @@ export interface CatalogWorkOrder {
   requestDate: string
   requesterName: string
   repairDescription: string | null
+  /** Tipo de acción (`preventiva`, `correctiva`, `predictiva`); nulo = no informado. Opcional: catálogos anteriores no lo traen. */
+  actionType?: string | null
+  /** Versión de las reglas de cierre con que nació la OT (1: una correctiva exige falla, diagnóstico y trabajo). Opcional. */
+  closureRulesVersion?: number | null
+  /** Diagnóstico y trabajo realizado ya guardados (de una salida anterior o de la jefatura). Opcionales, como `actionType`. */
+  diagnosis?: string | null
+  workPerformed?: string | null
   observations: string | null
   assignedToUserId: string | null
   assignedToName: string | null

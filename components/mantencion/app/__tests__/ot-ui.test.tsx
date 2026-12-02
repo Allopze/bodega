@@ -376,3 +376,90 @@ describe("hoja de la OT", () => {
     expect(screen.getByText("Salida de taller")).toBeTruthy()
   })
 })
+
+describe("salida de taller: diagnóstico y trabajo realizado (Trinorma 2026-12)", () => {
+  const linked = [{ id: UUID(9), folio: "MC-BIO-0003", kind: "C" as const, signedAt: "2026-10-28T16:00:00.000Z" }]
+  /** Una correctiva de reglas v1 con los ítems ya marcados y un registro enlazado: lista para terminar. */
+  const correctiva = (overrides: Partial<CatalogWorkOrder> = {}) => workOrder({
+    status: "en_ejecucion", entry: ENTRY, actionType: "correctiva", closureRulesVersion: 1, maintenance: false,
+    items: workOrder().items.map((item) => ({ ...item, done: "si" as const })), linkedRecords: linked, ...overrides,
+  })
+  const field = (label: string) => screen.getByLabelText(label) as HTMLTextAreaElement
+
+  it("una correctiva de reglas v1 no registra la salida sin diagnóstico ni trabajo realizado, y lo dice en el formulario", async () => {
+    const base = stored([correctiva()])
+    renderSheet(views(base).mine[0]!, base)
+    click("Registrar salida de taller")
+    expect(screen.getByText("Una correctiva no termina sin el diagnóstico y el trabajo realizado.")).toBeTruthy()
+    expect(screen.getByLabelText("Diagnóstico · obligatorio")).toBeTruthy()
+    expect(screen.getByLabelText("Trabajo realizado · obligatorio")).toBeTruthy()
+    click("Registrar salida y avisar")
+    expect(await screen.findByText("Falta el diagnóstico de la falla: escribe al menos 5 caracteres.")).toBeTruthy()
+    expect(screen.getByText("Falta el trabajo realizado.")).toBeTruthy()
+    expect(await queued()).toHaveLength(0)
+  })
+
+  it("con los dos escritos, la salida viaja en la cola con diagnóstico y trabajo recortados de espacios", async () => {
+    const base = stored([correctiva()])
+    renderSheet(views(base).mine[0]!, base)
+    click("Registrar salida de taller")
+    fireEvent.change(field("Diagnóstico · obligatorio"), { target: { value: "  Manguera de aire rota  " } })
+    fireEvent.change(field("Trabajo realizado · obligatorio"), { target: { value: "Cambio de manguera" } })
+    click("Registrar salida y avisar")
+    await waitFor(async () => expect(await queued()).toHaveLength(1))
+    expect((await queued())[0]?.payload).toMatchObject({ action: "finish", diagnosis: "Manguera de aire rota", workPerformed: "Cambio de manguera" })
+  })
+
+  it("el diagnóstico con menos de 5 caracteres no pasa en una correctiva, y el trabajo vacío tampoco", async () => {
+    const base = stored([correctiva()])
+    renderSheet(views(base).mine[0]!, base)
+    click("Registrar salida de taller")
+    fireEvent.change(field("Diagnóstico · obligatorio"), { target: { value: "abc" } })
+    // Con el diagnóstico corto, la pista de arriba ya no dice «Todo listo».
+    expect(screen.getByText("Una correctiva no termina sin el diagnóstico y el trabajo realizado.")).toBeTruthy()
+    click("Registrar salida y avisar")
+    expect(await screen.findByText("Falta el diagnóstico de la falla: escribe al menos 5 caracteres.")).toBeTruthy()
+    expect(screen.getByText("Falta el trabajo realizado.")).toBeTruthy()
+    expect(await queued()).toHaveLength(0)
+  })
+
+  it("prellena lo que la OT ya tiene (de una salida anterior o de la jefatura) y sólo pide lo que falta", async () => {
+    const base = stored([correctiva({ diagnosis: "Fuga en el retén", lastRejection: { count: 1, reason: "Falta el trabajo", at: "2026-10-28T17:00:00.000Z" } })])
+    renderSheet(views(base).mine[0]!, base)
+    click("Registrar salida de taller")
+    expect(field("Diagnóstico · obligatorio").value).toBe("Fuga en el retén")
+    expect(field("Trabajo realizado · obligatorio").value).toBe("")
+    click("Registrar salida y avisar")
+    expect(await screen.findByText("Falta el trabajo realizado.")).toBeTruthy()
+    expect(screen.queryByText(/Falta el diagnóstico/)).toBeNull()
+    expect(await queued()).toHaveLength(0)
+  })
+
+  it("una OT anterior a las reglas (sin versión) no exige nada: la salida va como antes, con diagnóstico y trabajo vacíos", async () => {
+    const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY, items: correctiva().items, linkedRecords: linked })])
+    renderSheet(views(base).mine[0]!, base)
+    click("Registrar salida de taller")
+    expect(screen.queryByText("Una correctiva no termina sin el diagnóstico y el trabajo realizado.")).toBeNull()
+    expect(screen.getByLabelText("Diagnóstico · opcional")).toBeTruthy()
+    click("Registrar salida y avisar")
+    await waitFor(async () => expect(await queued()).toHaveLength(1))
+    expect((await queued())[0]?.payload).toMatchObject({ action: "finish", diagnosis: null, workPerformed: null })
+  })
+
+  it("en una OT de cualquier tipo, un diagnóstico escrito con menos de 5 caracteres no se guarda", async () => {
+    const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY, items: correctiva().items, linkedRecords: linked })])
+    renderSheet(views(base).mine[0]!, base)
+    click("Registrar salida de taller")
+    fireEvent.change(field("Diagnóstico · opcional"), { target: { value: "ok" } })
+    click("Registrar salida y avisar")
+    expect(await screen.findByText("El diagnóstico necesita al menos 5 caracteres.")).toBeTruthy()
+    expect(await queued()).toHaveLength(0)
+  })
+
+  it("si la OT no trae la falla reportada, la salida lo advierte sin bloquearse por eso", () => {
+    const base = stored([correctiva({ repairDescription: null })])
+    renderSheet(views(base).mine[0]!, base)
+    click("Registrar salida de taller")
+    expect(screen.getByText("La OT no tiene la falla reportada: jefatura la completa antes de cerrar.")).toBeTruthy()
+  })
+})

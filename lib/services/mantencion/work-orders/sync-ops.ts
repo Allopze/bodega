@@ -96,7 +96,12 @@ async function dispatch(op: WorkOrderOpPayload, actor: WorkOrderActor): Promise<
       return markWorkOrderItems(actor, { ...base, marks: op.marks, added: op.added, opCreatedAt: op.createdAt })
     case "finish":
       // OT-7: las horas hombre son opcionales en el teléfono; las apps anteriores no las mandan.
-      return finishWorkOrder(actor, { ...base, exitAt: op.exitAt, note: op.note, laborHours: op.laborHours ?? null })
+      // Trinorma (2026-12): diagnóstico y trabajo realizado llegan desde la app nueva y se guardan igual que en la web
+      // (mismo servicio, mismo evento y misma bitácora). Una cola anterior no los trae y el término sigue como antes.
+      return finishWorkOrder(actor, {
+        ...base, exitAt: op.exitAt, note: op.note, laborHours: op.laborHours ?? null,
+        diagnosis: op.diagnosis ?? null, workPerformed: op.workPerformed ?? null,
+      })
   }
 }
 

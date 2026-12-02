@@ -177,8 +177,17 @@ export function applyOp(ot: CatalogWorkOrder, op: WorkOrderOpRequest, context: {
       }
       return { ...ot, items }
     }
-    case "finish":
-      return ot.status === "en_ejecucion" ? { ...ot, status: "trabajo_terminado", exitAt: op.exitAt } : ot
+    case "finish": {
+      if (ot.status !== "en_ejecucion") return ot
+      // El diagnóstico y el trabajo que la salida trae quedan a la vista antes de enviarse (como el resto de la salida).
+      return {
+        ...ot,
+        status: "trabajo_terminado",
+        exitAt: op.exitAt,
+        ...(op.diagnosis ? { diagnosis: op.diagnosis } : {}),
+        ...(op.workPerformed ? { workPerformed: op.workPerformed } : {}),
+      }
+    }
   }
 }
 
