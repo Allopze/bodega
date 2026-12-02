@@ -2,14 +2,14 @@
 
 import * as React from "react"
 import { Button } from "@/components/ui/button"
-import { ChoiceChips, type ChoiceChipOption } from "@/components/ui/choice-chips"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, Label } from "@/components/ui/field"
+import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
-import { MANT_EQUIPMENT_FEATURE_GROUPS, MANT_EQUIPMENT_FEATURE_LABELS, MANT_EQUIPMENT_FEATURES } from "@/lib/mantencion/features"
+import { MANT_EQUIPMENT_FEATURES, type MantEquipmentFeature } from "@/lib/mantencion/features"
 import type { EditorItem } from "@/lib/services/mantencion/schedules"
 import { toast } from "@/lib/toast"
 import { setScheduleItemDetailAction, setScheduleItemRequiresAction } from "@/app/(app)/mantencion/pautas/[id]/actions"
+import { EquipmentFeatureFields } from "../equipos/equipment-features-fields"
 import { type EditOutcome, useScheduleEdit } from "./use-schedule-edit"
 
 /** Largo máximo del detalle: el mismo que valida el servicio (`MAX_ITEM_DETAIL` de `schedule-editor.ts`, que no se importa aquí porque arrastra la base). */
@@ -18,11 +18,9 @@ const MAX_DETAIL = 300
 /** Las características en el orden del catálogo: dos listas iguales dan la misma comparación. */
 const inCatalogOrder = (features: readonly string[]) => MANT_EQUIPMENT_FEATURES.filter((feature) => features.includes(feature))
 
-/** Opciones y grupos de las casillas de condición, tomados del catálogo cerrado (`MANT_EQUIPMENT_FEATURE_GROUPS`). */
-const CONDITION_GROUPS = MANT_EQUIPMENT_FEATURE_GROUPS.map((group, index) => ({ id: `g${index}`, label: group.name }))
-const CONDITION_OPTIONS: ChoiceChipOption[] = MANT_EQUIPMENT_FEATURE_GROUPS.flatMap((group, index) =>
-  group.features.map((feature) => ({ value: feature, label: MANT_EQUIPMENT_FEATURE_LABELS[feature], group: `g${index}` })),
-)
+/** Marca o desmarca una característica de la condición, en el orden del catálogo. */
+const toggled = (current: readonly string[], feature: MantEquipmentFeature, on: boolean) =>
+  inCatalogOrder(on ? [...current, feature] : current.filter((value) => value !== feature))
 
 /**
  * «Editar detalle y condición» de un punto de la pauta (matrices de pautas, 2026-12). El detalle es texto que el mecánico ve bajo el
@@ -32,12 +30,10 @@ const CONDITION_OPTIONS: ChoiceChipOption[] = MANT_EQUIPMENT_FEATURE_GROUPS.flat
 export function ScheduleItemDialog({ scheduleId, item, onClose }: { scheduleId: string; item: EditorItem; onClose: () => void }) {
   const { pending, edit } = useScheduleEdit()
   const [detail, setDetail] = React.useState(item.detail ?? "")
-  const [requires, setRequires] = React.useState<string[]>(() => inCatalogOrder(item.requires ?? []))
+  const [requires, setRequires] = React.useState<MantEquipmentFeature[]>(() => inCatalogOrder(item.requires ?? []))
   const detailText = detail.trim()
   const detailChanged = detailText !== (item.detail ?? "")
   const requiresChanged = inCatalogOrder(requires).join() !== inCatalogOrder(item.requires ?? []).join()
-  const requiresLabelId = React.useId()
-  const requiresHelpId = React.useId()
 
   function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -81,21 +77,14 @@ export function ScheduleItemDialog({ scheduleId, item, onClose }: { scheduleId: 
                 onChange={(event) => setDetail(event.target.value)}
               />
             </Field>
-            <div className="flex flex-col gap-2">
-              <Label id={requiresLabelId}>Aplica si el equipo tiene</Label>
-              <p id={requiresHelpId} className="text-sm text-[var(--color-text-muted)]">
-                Sin marcar, el punto aplica a todos los equipos de la pauta. Si marcas varias, basta con que el equipo tenga una.
-              </p>
-              <ChoiceChips
-                options={CONDITION_OPTIONS}
-                groups={CONDITION_GROUPS}
-                variant="compact"
-                value={requires}
-                onChange={setRequires}
-                aria-labelledby={requiresLabelId}
-                aria-describedby={requiresHelpId}
-              />
-            </div>
+            {/* Misma presentación que las características de la ficha: casillas en dos columnas, agrupadas como el catálogo. */}
+            <EquipmentFeatureFields
+              legend="Aplica si el equipo tiene"
+              help="Sin marcar, el punto aplica a todos los equipos de la pauta. Si marcas varias, basta con que el equipo tenga una."
+              shown={MANT_EQUIPMENT_FEATURES}
+              checked={requires}
+              onToggle={(feature, on) => setRequires((current) => toggled(current, feature, on))}
+            />
           </div>
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>

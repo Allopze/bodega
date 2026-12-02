@@ -3,15 +3,20 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { MANT_EQUIPMENT_FEATURE_GROUPS, MANT_EQUIPMENT_FEATURE_LABELS, type MantEquipmentFeature } from "@/lib/mantencion/features"
 
 /**
- * Casillas de las características del equipo en «Editar plan de mantención» (matrices de pautas, 2026-12), agrupadas como el
- * catálogo. Sólo muestra las que usa alguna condición de la pauta elegida (`shown`); las demás se conservan tal como están en
- * `checked` y no se ofrecen aquí. El formulario que la contiene envía las casillas marcadas con el nombre `features`.
+ * Casillas de las características en formularios de mantención (matrices de pautas, 2026-12), agrupadas como el catálogo. Lo usan la
+ * ficha del equipo («Editar plan de mantención») y la condición de un punto en el editor de pautas: cada una pone su `legend` y su
+ * `help`. Sólo muestra las que usa alguna condición (`shown`); las demás se conservan tal como están en `checked`. Las casillas
+ * llevan el nombre `features`.
  */
-export function EquipmentFeatureFields({ shown, checked, onToggle, error }: {
+export function EquipmentFeatureFields({ shown, checked, onToggle, error, legend = "Características del equipo", help }: {
   shown: readonly MantEquipmentFeature[]
   checked: readonly MantEquipmentFeature[]
   onToggle: (feature: MantEquipmentFeature, on: boolean) => void
   error?: string
+  /** Título del grupo de casillas. */
+  legend?: string
+  /** Texto de ayuda bajo el título. */
+  help?: string
 }) {
   const legendId = React.useId()
   const helpId = React.useId()
@@ -20,9 +25,9 @@ export function EquipmentFeatureFields({ shown, checked, onToggle, error }: {
     .filter((group) => group.features.length > 0)
   return (
     <fieldset aria-describedby={helpId} className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] p-4">
-      <legend id={legendId} className="px-1 text-sm font-medium text-[var(--color-text)]">Características del equipo</legend>
+      <legend id={legendId} className="px-1 text-sm font-medium text-[var(--color-text)]">{legend}</legend>
       <p id={helpId} className="text-sm text-[var(--color-text-muted)]">
-        Solo aparecen las que usa la pauta de este equipo. Marca las que tiene: un punto que pide alguna de ellas aplica al equipo.
+        {help ?? "Solo aparecen las que usa la pauta de este equipo. Marca las que tiene: un punto que pide alguna de ellas aplica al equipo."}
       </p>
       {groups.map((group) => {
         const headingId = `${legendId}-${group.name.replace(/\s+/g, "-").toLowerCase()}`
