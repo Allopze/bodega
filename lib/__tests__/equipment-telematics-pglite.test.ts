@@ -22,7 +22,7 @@ vi.mock("@/db", () => ({
   get Tx() { return undefined },
 }))
 
-const { loadEquipmentTelematics, countTelematicsAlerts } = await import("@/lib/services/mantencion/equipment-telematics")
+const { loadEquipmentTelematics, countTelematicsAlerts, loadTelematicsAlertVehicleIds } = await import("@/lib/services/mantencion/equipment-telematics")
 
 const NOW = new Date("2026-12-03T15:00:00.000Z")
 const DAY_MS = 86_400_000
@@ -32,13 +32,14 @@ const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).
 const WS_A = "ws-tel-a"
 const WS_B = "ws-tel-b"
 const WS_C = "ws-tel-c"
+const WS_D = "ws-tel-d"
 const TYPE = "t-tel"
 const BRAND = "b-tel"
 
 const V = {
   repeat: "v-tel-repeat", noSerial: "v-tel-noserial", other: "v-tel-other", notReporting: "v-tel-notrep", stale: "v-tel-stale",
   retired: "v-tel-retired", noProfile: "v-tel-noprofile", many: "v-tel-many", old: "v-tel-old", unlinked: "v-tel-unlinked",
-  snapshotOld: "v-tel-snapold", snapshotEdge: "v-tel-snapedge", nullVsZero: "v-tel-nullzero",
+  snapshotOld: "v-tel-snapold", snapshotEdge: "v-tel-snapedge", nullVsZero: "v-tel-nullzero", both: "v-tel-both",
 } as const
 
 let seq = 0
@@ -90,6 +91,7 @@ beforeAll(async () => {
     { id: WS_A, name: "Cholguán", code: "FN-TLA", isActive: true },
     { id: WS_B, name: "Teno", code: "FN-TLB", isActive: true },
     { id: WS_C, name: "Mulchén", code: "FN-TLC", isActive: true },
+    { id: WS_D, name: "Yumbel", code: "FN-TLD", isActive: true },
   ])
   await testDb.insert(schema.fuelEquipmentTypes).values({
     id: TYPE, slug: "tel", name: "Cargador", category: "heavy", defaultMeterType: "hour_meter", defaultPerformanceUnit: "liters_per_hour",
@@ -139,6 +141,11 @@ beforeAll(async () => {
 
   // Serie con vehículo pero sin nada en VisionLink: no hay telemetría.
   await addVehicle(V.unlinked, { serial: "NOVL0001" })
+
+  // Un equipo en las dos listas a la vez (sin reportar y con una falla Alta ayer): va sola en su faena y se cuenta una vez en cada cifra.
+  await addVehicle(V.both, { serial: "BOTH0001", worksiteId: WS_D })
+  await addStatus("BOTH0001", { deviceStatus: "Not Reporting", hourMeterAt: daysAgo(10), locationAt: daysAgo(10) })
+  await addFault({ serial: "BOTH0001", at: daysAgo(1), severity: "High" })
 
   // Dos eventos que se leen igual («MID 263 · EID 1045») pero uno trae FMI ausente (NULL) y el otro FMI 0: son grupos distintos.
   await addVehicle(V.nullVsZero, { serial: "NULLZERO" })
@@ -286,7 +293,7 @@ describe("countTelematicsAlerts", () => {
 
   it("con alcance total suma todas las faenas y deja fuera retirados y equipos sin perfil de Mantención", async () => {
     // withAlerts: repeat + other + many (22 filas del mismo código). Retirado y sin perfil tienen falla Alta y no cuentan.
-    expect(await countTelematicsAlerts("all", NOW)).toEqual({ notReporting: 3, withAlerts: 3 })
+    expect(await countTelematicsAlerts("all", NOW)).toEqual({ notReporting: 4, withAlerts: 4 })
   })
 
   it("equipo Not Reporting cuenta en notReporting y uno con señal de hace 4 días también", async () => {
@@ -303,9 +310,55 @@ describe("countTelematicsAlerts", () => {
     expect(await countTelematicsAlerts([WS_C], new Date(NOW.getTime() + 2 * 3_600_000))).toEqual({ notReporting: 0, withAlerts: 0 })
   })
 
+  it("un equipo sin reportar y con una falla Alta cuenta en las dos cifras", async () => {
+    expect(await countTelematicsAlerts([WS_D], NOW)).toEqual({ notReporting: 1, withAlerts: 1 })
+  })
+
   it("una falla Alta de hace más de 7 días ya no cuenta como alerta", async () => {
     const later = new Date(NOW.getTime() + 8 * DAY_MS)
     // 8 días después, ni la Alta de `other` (ayer) ni las filas que se repetían caen en la ventana de 7 días.
     expect((await countTelematicsAlerts("all", later)).withAlerts).toBe(0)
+  })
+})
+
+describe("loadTelematicsAlertVehicleIds (el filtro «telemetria=alerta» de Equipos)", () => {
+  const ids = async (scope: Parameters<typeof loadTelematicsAlertVehicleIds>[0], now: Date = NOW) => [...await loadTelematicsAlertVehicleIds(scope, now)].sort()
+
+  it("devuelve los vehículos con alerta o sin reportar del alcance, con la misma regla de countTelematicsAlerts", async () => {
+    // Faena A: `repeat` y `many` (código que se repite) con alerta; `notReporting` y `stale` sin reportar.
+    expect(await ids([WS_A])).toEqual([V.many, V.notReporting, V.repeat, V.stale].sort())
+    // Faena B: sólo `other`, con una falla Alta ayer.
+    expect(await ids([WS_B])).toEqual([V.other])
+    expect(await ids([])).toEqual([])
+  })
+
+  it("un equipo que está en las dos listas sale una sola vez", async () => {
+    expect(await ids([WS_D])).toEqual([V.both])
+  })
+
+  it("la foto de más de 6 horas no mete equipos «sin reportar»; la vigente sí", async () => {
+    // WS_C: `snapshotOld` (foto vieja: no se sabe) y `snapshotEdge` (foto de justo 6 horas: vigente y sin reportar).
+    expect(await ids([WS_C])).toEqual([V.snapshotEdge])
+  })
+
+  it("con alcance total deja fuera retirados, equipos sin perfil de Mantención y los que no tienen nada", async () => {
+    const all = await ids("all")
+    expect(all).toEqual([V.both, V.many, V.notReporting, V.other, V.repeat, V.snapshotEdge, V.stale].sort())
+    for (const out of [V.retired, V.noProfile, V.old, V.unlinked, V.noSerial, V.snapshotOld, V.nullVsZero]) expect(all).not.toContain(out)
+  })
+
+  it("coincide con las cifras del Panel: su tamaño está entre el mayor de las dos y su suma", async () => {
+    for (const scope of [[WS_A], [WS_B], [WS_C], [WS_D], "all"] as const) {
+      const counts = await countTelematicsAlerts(scope, NOW)
+      const size = (await ids(scope)).length
+      expect(size).toBeGreaterThanOrEqual(Math.max(counts.notReporting, counts.withAlerts))
+      expect(size).toBeLessThanOrEqual(counts.notReporting + counts.withAlerts)
+    }
+  })
+
+  it("con el tiempo, lo que dejó de ser alerta sale del conjunto", async () => {
+    const later = new Date(NOW.getTime() + 8 * DAY_MS)
+    // 8 días después ninguna falla cae en la ventana de 7 días y todas las fotos están viejas (nada «sin reportar»).
+    expect(await ids("all", later)).toEqual([])
   })
 })

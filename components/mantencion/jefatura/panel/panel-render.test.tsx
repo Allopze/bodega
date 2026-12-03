@@ -326,7 +326,8 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
       render(<PanelToday {...base} inWorkshop={3} catAlerts={{ withAlerts: 1, notReporting: 1 }} />)
       const link = screen.getByRole("link", { name: /Equipos Cat/ })
       expect(link.textContent).toContain("1 con fallas · 1 sin reportar")
-      expect(link.getAttribute("href")).toBe("/mantencion/equipos")
+      // Lleva a su subconjunto (A1): los equipos en alerta, no la flota entera.
+      expect(link.getAttribute("href")).toBe("/mantencion/equipos?telemetria=alerta")
     })
 
     it("omite la parte que está en cero", () => {
@@ -357,9 +358,9 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
       expect(container).toBeEmptyDOMElement()
     })
 
-    it("con la faena elegida el enlace abre Equipos de esa faena, como las demás cifras", () => {
+    it("con la faena elegida el enlace abre los equipos en alerta de esa faena, como las demás cifras", () => {
       render(<PanelToday {...base} catAlerts={{ withAlerts: 1, notReporting: 0 }} worksiteId="ws 1" />)
-      expect(hrefOf(/Equipos Cat/)).toBe("/mantencion/equipos?faena=ws%201")
+      expect(hrefOf(/Equipos Cat/)).toBe("/mantencion/equipos?telemetria=alerta&faena=ws%201")
     })
 
     it("va al final de la franja, después de las pendientes de siempre", () => {

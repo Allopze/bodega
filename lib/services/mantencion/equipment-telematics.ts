@@ -223,8 +223,18 @@ export async function loadEquipmentTelematics(vehicleId: string, now: Date = new
   }
 }
 
+/** Los vehículos (no las series) del alcance que piden atención de Cat, en las dos listas que usa el Panel. */
+export interface TelematicsAlertVehicles {
+  /** Con fila de estado y «sin reportar» (`isNotReportingNow`). */
+  notReporting: string[]
+  /** Con una falla Alta en los últimos 7 días, o con un código que suma `VISIONLINK_REPEAT_THRESHOLD` filas o más en esos 7 días. */
+  withAlerts: string[]
+}
+
 /**
- * Equipos Cat del alcance que piden atención, para la celda del Panel:
+ * Los equipos Cat del alcance que piden atención, por vehículo. Es la única definición de «en alerta»: la usan la celda
+ * del Panel (`countTelematicsAlerts`, que cuenta cada lista) y el filtro `?telemetria=alerta` de Equipos
+ * (`loadTelematicsAlertVehicleIds`, que las une), así la cifra y la lista a la que enlaza no pueden divergir.
  * - `notReporting`: con fila de estado y «sin reportar» (`isNotReportingNow`: una foto de más de
  *   `VISIONLINK_SNAPSHOT_STALE_HOURS` horas no afirma nada);
  * - `withAlerts`: con una falla de gravedad Alta en los últimos 7 días, o con un código que suma
@@ -235,22 +245,22 @@ export async function loadEquipmentTelematics(vehicleId: string, now: Date = new
  * Mantención no administra, no cuenta aunque Cat le registre fallas. Un equipo sin fila de estado nunca
  * cuenta como «sin reportar»: no se sabe.
  */
-export async function countTelematicsAlerts(
+export async function loadTelematicsAlertVehicles(
   scope: MantWorksiteScope,
   now: Date = new Date(),
-): Promise<{ notReporting: number; withAlerts: number }> {
-  const none = { notReporting: 0, withAlerts: 0 }
+): Promise<TelematicsAlertVehicles> {
+  const none: TelematicsAlertVehicles = { notReporting: [], withAlerts: [] }
   if (scope !== "all" && scope.length === 0) return none
 
-  const vehicles = await db
-    .select({ serial: vehicleSerialSql })
+  const vehicles = (await db
+    .select({ id: fuelVehicles.id, serial: vehicleSerialSql })
     .from(fuelVehicles)
     .innerJoin(mantEquipmentProfiles, eq(mantEquipmentProfiles.vehicleId, fuelVehicles.id))
-    .where(and(eq(fuelVehicles.isActive, true), isNotNull(fuelVehicles.serialNumber), scopeFilter(scope)))
-  const serials = vehicles.map((vehicle) => vehicle.serial).filter((serial): serial is string => !!serial)
-  if (serials.length === 0) return none
+    .where(and(eq(fuelVehicles.isActive, true), isNotNull(fuelVehicles.serialNumber), scopeFilter(scope))))
+    .flatMap((vehicle) => (vehicle.serial ? [{ id: vehicle.id, serial: vehicle.serial }] : []))
+  if (vehicles.length === 0) return none
 
-  const unique = [...new Set(serials)]
+  const unique = [...new Set(vehicles.map((vehicle) => vehicle.serial))]
   const cutoff7 = new Date(now.getTime() - VISIONLINK_ALERT_WINDOW_DAYS * DAY_MS).toISOString()
   const inWindow = and(inArray(visionlinkFaults.serialNumber, unique), gte(visionlinkFaults.occurredAt, cutoff7))
 
@@ -277,9 +287,28 @@ export async function countTelematicsAlerts(
     .map((row) => row.serial))
   const alertSerials = new Set([...highRows, ...repeatingRows].map((row) => row.serial))
 
-  // Se cuenta por vehículo (no por serie): si dos vehículos compartieran serie normalizada, cada uno es un equipo.
+  // Por vehículo (no por serie): si dos vehículos compartieran serie normalizada, cada uno es un equipo.
   return {
-    notReporting: serials.filter((serial) => notReportingSerials.has(serial)).length,
-    withAlerts: serials.filter((serial) => alertSerials.has(serial)).length,
+    notReporting: vehicles.filter((vehicle) => notReportingSerials.has(vehicle.serial)).map((vehicle) => vehicle.id),
+    withAlerts: vehicles.filter((vehicle) => alertSerials.has(vehicle.serial)).map((vehicle) => vehicle.id),
   }
+}
+
+/** Las dos cifras de la celda «Equipos Cat» del Panel: cuántos equipos del alcance están en cada lista (`loadTelematicsAlertVehicles`). */
+export async function countTelematicsAlerts(
+  scope: MantWorksiteScope,
+  now: Date = new Date(),
+): Promise<{ notReporting: number; withAlerts: number }> {
+  const vehicles = await loadTelematicsAlertVehicles(scope, now)
+  return { notReporting: vehicles.notReporting.length, withAlerts: vehicles.withAlerts.length }
+}
+
+/**
+ * Los vehículos que filtra `?telemetria=alerta` en Equipos: los que están en alguna de las dos listas de la celda del
+ * Panel (con falla Alta o repetida, o sin reportar), sin repetir. Es el destino de esa celda: la lista cuenta lo mismo
+ * que la cifra.
+ */
+export async function loadTelematicsAlertVehicleIds(scope: MantWorksiteScope, now: Date = new Date()): Promise<Set<string>> {
+  const vehicles = await loadTelematicsAlertVehicles(scope, now)
+  return new Set([...vehicles.notReporting, ...vehicles.withAlerts])
 }

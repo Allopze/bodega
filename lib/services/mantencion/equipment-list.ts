@@ -40,6 +40,12 @@ export interface EquipmentListFilters {
    * misma `dueWithin` de la cifra) y llega a `filterFleet` como `dueVehicleIds`.
    */
   dueWithinDays?: number
+  /**
+   * Sólo los equipos Cat que piden atención (`?telemetria=alerta`): con una falla Alta o repetida en 7 días, o sin reportar.
+   * Es el destino de la celda «Equipos Cat» del Panel: el conjunto lo calcula `loadTelematicsAlertVehicleIds` (la misma
+   * regla que las dos cifras de la celda) y llega a `filterFleet` como `telematicsAlertVehicleIds`.
+   */
+  telematicsAlert?: boolean
   /** «Mostrar dados de baja»: los incluye junto a los activos. */
   includeRetired: boolean
   /** Búsqueda de texto de la lista (`?q=`): código, patente, tipo, marca, modelo, faena y pauta. Se aplica en el servidor. */
@@ -67,6 +73,7 @@ export function parseEquipmentListFilters(raw: RawSearchParams): EquipmentListFi
     inWorkshop: first(raw, "taller") === "1" ? true : undefined,
     gpsEstimate: gpsEstimate === "vencida" || gpsEstimate === "proxima" ? gpsEstimate : undefined,
     dueWithinDays: parseDueWithinDays(first(raw, "vence")),
+    telematicsAlert: first(raw, "telemetria") === "alerta" ? true : undefined,
     // Pedir «Dado de baja» sin marcar la casilla igual tiene que mostrar las bajas.
     includeRetired: first(raw, "bajas") === "1" || knownState === "baja",
     q: first(raw, "q"),
@@ -93,16 +100,22 @@ export function dueWithinLabel(days: number): string {
 }
 
 export function hasEquipmentListFilters(filters: EquipmentListFilters): boolean {
-  return !!(filters.worksiteId || filters.typeId || filters.scheduleId || filters.state || filters.inWorkshop || filters.gpsEstimate || filters.includeRetired || filters.dueWithinDays !== undefined || filters.q)
+  return !!(filters.worksiteId || filters.typeId || filters.scheduleId || filters.state || filters.inWorkshop || filters.gpsEstimate || filters.includeRetired || filters.dueWithinDays !== undefined || filters.telematicsAlert || filters.q)
 }
 
 /**
- * `dueVehicleIds`: el conjunto de `?vence=` ya calculado en el servidor (`loadDueVehicleIds`). Si el filtro está puesto
- * y el conjunto no llega, la lista queda vacía: nunca se muestra la flota entera bajo un chip que dice otra cosa.
+ * `dueVehicleIds` y `telematicsAlertVehicleIds`: los conjuntos de `?vence=` y `?telemetria=alerta` ya calculados en el
+ * servidor (`loadDueVehicleIds`, `loadTelematicsAlertVehicleIds`). Si el filtro está puesto y su conjunto no llega, la
+ * lista queda vacía: nunca se muestra la flota entera bajo un chip que dice otra cosa.
  */
-export function filterFleet(rows: readonly FleetRow[], filters: EquipmentListFilters, context: { dueVehicleIds?: ReadonlySet<string> } = {}): FleetRow[] {
+export function filterFleet(
+  rows: readonly FleetRow[],
+  filters: EquipmentListFilters,
+  context: { dueVehicleIds?: ReadonlySet<string>; telematicsAlertVehicleIds?: ReadonlySet<string> } = {},
+): FleetRow[] {
   return rows.filter((row) => {
     if (filters.dueWithinDays !== undefined && !context.dueVehicleIds?.has(row.vehicleId)) return false
+    if (filters.telematicsAlert && !context.telematicsAlertVehicleIds?.has(row.vehicleId)) return false
     if (row.retired && !filters.includeRetired) return false
     if (filters.worksiteId && row.worksiteId !== filters.worksiteId) return false
     if (filters.typeId && row.typeId !== filters.typeId) return false

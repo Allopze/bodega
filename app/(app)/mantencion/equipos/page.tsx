@@ -25,6 +25,7 @@ import type { MantViewer } from "@/lib/services/mantencion/access"
 import { loadFleet } from "@/lib/services/mantencion/fleet"
 import { todayInChile } from "@/lib/utils"
 import { loadDueVehicleIds } from "@/lib/services/mantencion/indicators/pautas"
+import { loadTelematicsAlertVehicleIds } from "@/lib/services/mantencion/equipment-telematics"
 import { listIncorporationCandidates } from "@/lib/services/mantencion/fleet-incorporation"
 
 export const metadata: Metadata = { title: "Equipos" }
@@ -47,7 +48,8 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
   // Toda la flota del alcance (con bajas): de ahí salen las opciones de los filtros y los conteos.
   // `?vence=7` (la cifra «Vencen en 7 días» del Panel): el conjunto sale de la misma cuenta de la cifra, que estima la
   // fecha con todas las lecturas y sin GPS. Esta lista lee una lectura por equipo, así que no se recalcula aquí.
-  const [fleet, dueVehicleIds] = await Promise.all([
+  // `?telemetria=alerta` (la celda «Equipos Cat» del Panel): el conjunto sale de la misma regla de las cifras de la celda.
+  const [fleet, dueVehicleIds, telematicsAlertVehicleIds] = await Promise.all([
     loadFleet({
       scope: equipmentScope(viewer),
       includeRetired: true,
@@ -55,9 +57,10 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
       includeGpsEstimate: canViewFleet,
     }),
     filters.dueWithinDays !== undefined ? loadDueVehicleIds(viewer, todayInChile(), filters.dueWithinDays) : Promise.resolve(undefined),
+    filters.telematicsAlert ? loadTelematicsAlertVehicleIds(equipmentScope(viewer)) : Promise.resolve(undefined),
   ])
   // La búsqueda (`?q=`) es del servidor: el campo va junto a los filtros y el término viaja en la URL.
-  const rows = sortFleetByState(filterFleet(fleet, filters, { dueVehicleIds })).map(toEquipmentListRow)
+  const rows = sortFleetByState(filterFleet(fleet, filters, { dueVehicleIds, telematicsAlertVehicleIds })).map(toEquipmentListRow)
     .filter((row) => !filters.q || matchesEquipmentSearch(row, filters.q))
   const withoutSchedule = fleet.filter((row) => !row.retired && row.scheduleId === null).length
 
@@ -78,6 +81,7 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
   if (filters.gpsEstimate) filterLabels.estimacionGps = filters.gpsEstimate === "vencida" ? "Vencida (estimación GPS)" : "Próxima (estimación GPS)"
   if (filters.inWorkshop) filterLabels.situacion = "En taller"
   if (filters.dueWithinDays !== undefined) filterLabels.preventiva = dueWithinLabel(filters.dueWithinDays)
+  if (filters.telematicsAlert) filterLabels["telemetría"] = "Cat con alerta"
   if (filters.q) filterLabels["búsqueda"] = filters.q
 
   const canManage = can(session, "mant:equipment:manage")

@@ -173,9 +173,12 @@ export interface CatAlerts {
   notReporting: number
 }
 
-/** Equipos, con la faena elegida: la lista no filtra por Cat (sin filtro nuevo), pero la hoja de vida de cada uno muestra su telemetría. */
+/**
+ * Los equipos en alerta, con la faena elegida: `?telemetria=alerta` filtra la lista de Equipos por la misma regla de las
+ * dos cifras de la celda (A1: la cifra lleva a su subconjunto). La hoja de vida de cada uno muestra su telemetría.
+ */
 export function catAlertsHref(worksiteId: string | null): string {
-  return `/mantencion/equipos${worksiteId ? `?faena=${encodeURIComponent(worksiteId)}` : ""}`
+  return `/mantencion/equipos?telemetria=alerta${worksiteId ? `&faena=${encodeURIComponent(worksiteId)}` : ""}`
 }
 
 /**

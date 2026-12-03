@@ -110,3 +110,33 @@ describe("«Vence en N días» como filtro de Equipos", () => {
     expect(screen.queryByRole("button", { name: /Eliminar filtro Preventiva/ })).toBeNull()
   })
 })
+
+// La celda «Equipos Cat» del Panel llega a Equipos con `?telemetria=alerta`: sin control propio, sólo su chip, que lo quita.
+describe("«Telemetría Cat: con alerta» como filtro de Equipos", () => {
+  it("con `?telemetria=alerta` muestra su chip «Telemetría Cat: con alerta»; quitarlo deja los demás filtros", () => {
+    renderFilters("telemetria=alerta&faena=ws-1")
+    const chip = screen.getByRole("button", { name: /Eliminar filtro Telemetría Cat/ })
+    expect(chip.closest("[data-chip], li, span, div")!.textContent).toContain("con alerta")
+    fireEvent.click(chip)
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/equipos?faena=ws-1", { scroll: false })
+  })
+
+  it("no tiene select ni casilla en la barra: es un filtro que sólo llega por el enlace", () => {
+    renderFilters("telemetria=alerta")
+    expect(screen.queryByRole("combobox", { name: /telemetr/i })).toBeNull()
+    expect(screen.queryByRole("checkbox", { name: /telemetr/i })).toBeNull()
+  })
+
+  it("un valor que no es «alerta» no pone chip", () => {
+    renderFilters("telemetria=todos")
+    expect(screen.queryByRole("button", { name: /Eliminar filtro Telemetría Cat/ })).toBeNull()
+  })
+
+  it("«Limpiar filtros» también lo quita", () => {
+    renderFilters("telemetria=alerta&q=ka")
+    fireEvent.click(screen.getByRole("button", { name: /Limpiar filtros/ }))
+    const params = new URLSearchParams(String(nav.replace.mock.calls.at(-1)?.[0]).split("?")[1] ?? "")
+    expect(params.has("telemetria")).toBe(false)
+    expect(params.has("q")).toBe(false)
+  })
+})
