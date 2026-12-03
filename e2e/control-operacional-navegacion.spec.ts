@@ -175,6 +175,8 @@ const MENU_DEL_AREA: ReadonlyArray<{ grupo: string; destinos: readonly DestinoDe
           { href: "/mantencion/dispositivos", nombre: "App del mecánico" },
         ],
       },
+      // Guías de tarea (2026-12-01, `b650a87b0`): último ítem del grupo, con el mismo permiso que el Panel; el administrador del seed lo ve.
+      { href: "/mantencion/ayuda", nombre: "Ayuda" },
     ],
   },
   {

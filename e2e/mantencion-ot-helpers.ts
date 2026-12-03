@@ -47,9 +47,24 @@ export async function crearOtComoJefatura(
   return { folio, otId }
 }
 
+/**
+ * El botón de una OT en el inicio de la app. Con más de cuatro abiertas el inicio pinta sólo las tres más urgentes y un «Ver todas (N)»
+ * (`OT_HOME_LIMIT`), y la OT de la prueba puede quedar plegada si otras specs dejaron OT abiertas al mismo mecánico (la 3c deja tres abiertas)
+ * o si una corrida abortada dejó la suya. Entonces se despliega la lista; lo que se espera es el estado de la pantalla, no un orden.
+ */
+export async function botonDeOtEnApp(app: Page, folio: string) {
+  const region = app.getByRole("region", { name: "Órdenes de trabajo" })
+  const boton = region.getByRole("button", { name: new RegExp(folio) })
+  const verTodas = region.getByRole("button", { name: /^Ver todas \(\d+\)$/ })
+  await expect(boton.or(verTodas).first()).toBeVisible({ timeout: 30_000 })
+  if (!(await boton.isVisible())) await verTodas.click()
+  await expect(boton).toBeVisible()
+  return boton
+}
+
 /** La OT en el inicio de la app (sección «Órdenes de trabajo»): la hoja que abre su botón. */
 export async function abrirOtEnApp(app: Page, folio: string) {
-  await app.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(folio) }).click()
+  await (await botonDeOtEnApp(app, folio)).click()
   const hoja = app.getByRole("dialog", { name: folio, exact: true })
   await expect(hoja).toBeVisible()
   return hoja

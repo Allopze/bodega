@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 import ExcelJS from "exceljs"
@@ -100,6 +100,31 @@ async function vigentesCount(page: Page): Promise<number> {
   return Number(match?.[1])
 }
 
+/**
+ * Borra lo que una corrida anterior de ESTA spec dejó sembrado, para poder repetirla sobre una base ya usada. Los folios
+ * (`…-91xx`) son fijos y únicos (`mant_records_folio_unique`) pero los ids son aleatorios por corrida, así que se busca por folio.
+ * `afterAll` sólo retira la OT: los registros se quedan para las specs siguientes, y por eso la limpieza va ANTES de sembrar.
+ * Las pruebas de más abajo observan y anulan, y esas filas (`observations`, `voids`) más las fotos y las actualizaciones de taller
+ * son `restrict`: hay que retirarlas primero. Los archivos de las fotos también (sus nombres cambian en cada corrida).
+ */
+async function limpiarSembrados(sql: postgres.Sql) {
+  const folios = Object.values(rec).map((seeded) => seeded.folio)
+  const previos = await sql<Array<{ id: string }>>`select id from mant_records where folio in ${sql(folios)}`
+  if (previos.length === 0) return
+  const ids = previos.map((row) => row.id)
+  const fotos = await sql<Array<{ storage_key: string }>>`select storage_key from mant_record_photos where record_id in ${sql(ids)}`
+  for (const foto of fotos) rmSync(path.join(process.cwd(), foto.storage_key), { force: true })
+  // El PDF que generó la prueba del documento queda en disco con el id del registro.
+  const pdfs = await sql<Array<{ pdf_storage_key: string }>>`select pdf_storage_key from mant_records where id in ${sql(ids)} and pdf_storage_key is not null`
+  for (const pdf of pdfs) rmSync(path.join(process.cwd(), pdf.pdf_storage_key), { force: true })
+  await sql`delete from mant_record_photos where record_id in ${sql(ids)}`
+  await sql`delete from mant_record_observations where record_id in ${sql(ids)}`
+  await sql`delete from mant_record_voids where record_id in ${sql(ids)}`
+  await sql`delete from mant_workshop_updates where record_id in ${sql(ids)}`
+  // Items, correctiva, trabajos, repuestos, conductores e hitos caen por cascada.
+  await sql`delete from mant_records where id in ${sql(ids)}`
+}
+
 test("siembra de registros propios con fotos reales", async () => {
   const url = resolveE2eDatabaseUrl()
   expect(url, "E2E_DATABASE_URL").toBeTruthy()
@@ -135,6 +160,7 @@ test("siembra de registros propios con fotos reales", async () => {
       code: v.code, plate: v.plate, noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: v.worksite, unit: "km",
     })
     const now = new Date().toISOString()
+    await limpiarSembrados(sql)
     await sql`delete from mant_work_orders where folio = ${OT_POR_ASIGNAR}`
     await sql`
       insert into mant_work_orders (id, folio, vehicle_id, worksite_id, equipment_snapshot, repair, maintenance, request_date, requested_by_user_id, requester_name, repair_description, status)

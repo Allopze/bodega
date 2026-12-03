@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test"
 import { cerrarSesion, listRecord, selectRadixById } from "./helpers"
 import { chileDay } from "./mantencion-3-helpers"
 import { definirPin, entrar, nuevoContexto } from "./mantencion-app-helpers"
+import { abrirOtEnApp as abrirOtEnAppCompartido, botonDeOtEnApp } from "./mantencion-ot-helpers"
 import {
   JEFE, MECANICO, NOMBRE_MECANICO, PIN, consumosDeLaOt, entrarPlataforma, equipoDePrueba, esc, esperarEstado, registrarCorrectivaDesdeOt,
   vigilarConsola,
@@ -40,12 +41,7 @@ test.describe("Nota de pedido con OT · consumo sin stock", () => {
   let app: Page
   let erroresApp: string[]
 
-  const abrirOtEnApp = async () => {
-    await app.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(folio) }).click()
-    const hoja = app.getByRole("dialog", { name: folio, exact: true })
-    await expect(hoja).toBeVisible()
-    return hoja
-  }
+  const abrirOtEnApp = () => abrirOtEnAppCompartido(app, folio)
 
   test.beforeAll(async ({ browser }) => {
     equipo = await equipoDePrueba()
@@ -80,7 +76,7 @@ test.describe("Nota de pedido con OT · consumo sin stock", () => {
 
     await entrar(app, MECANICO)
     await definirPin(app, PIN)
-    await expect(app.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(folio) })).toBeVisible({ timeout: 30_000 })
+    await botonDeOtEnApp(app, folio)
     const sheet = await abrirOtEnApp()
     await sheet.getByRole("button", { name: "Registrar ingreso a taller", exact: true }).click()
     const ingreso = app.getByRole("dialog", { name: "Ingreso a taller", exact: true })
@@ -119,7 +115,7 @@ test.describe("Nota de pedido con OT · consumo sin stock", () => {
     const fila = page.getByRole("list", { name: "Líneas de la nota", exact: true }).getByRole("listitem").filter({ hasText: REPUESTO_CONSUMO.name })
     await fila.getByRole("button", { name: "Reservar de bodega", exact: true }).click()
     const dialogo = page.getByRole("dialog", { name: "Reservar de bodega", exact: true })
-    await expect(dialogo.getByText("1 unidad libres en Biodiversa")).toBeVisible()
+    await expect(dialogo.getByText("1 unidad libre en Biodiversa")).toBeVisible()
     await dialogo.getByRole("button", { name: "Reservar de bodega", exact: true }).click()
     await expect(dialogo).toHaveCount(0)
     await expect(fila).toContainText("Reservado", { timeout: 30_000 })
