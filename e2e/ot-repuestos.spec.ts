@@ -83,8 +83,12 @@ test.describe("OT · repuestos pedidos", () => {
     folio = /OT-[A-Z]+-\d{4}/.exec(titulo)?.[0] ?? ""
     expect(folio, "el título de la OT lleva su folio").not.toBe("")
 
-    // Sin solicitudes todavía: la sección lo dice y ofrece solicitar la compra.
-    await expect(page.getByRole("heading", { name: "Solicitudes de compra" })).toBeVisible()
+    // Sin solicitudes todavía: la sección «Repuestos» lo dice en una línea y ofrece las dos vías de pedir. El título
+    // «Solicitudes de compra» nombra la tabla, así que sólo existe cuando hay solicitudes que listar (UI-OT-18).
+    await expect(page.getByRole("heading", { name: "Repuestos", exact: true })).toBeVisible()
+    await expect(textoVisible(page, /^Sin compras ni consumos\./)).toBeVisible()
+    await expect(page.getByRole("link", { name: "Solicitud de compra", exact: true })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Solicitudes de compra" })).toHaveCount(0)
 
     await page.getByRole("button", { name: "Más acciones" }).click()
     await page.getByRole("menuitem", { name: "Solicitud de compra" }).click()
