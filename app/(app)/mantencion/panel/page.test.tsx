@@ -65,6 +65,8 @@ vi.mock("@/lib/services/mantencion/panel", () => ({
   loadPanelQueueCounts: async () => ({ reviewable: 3, ownPending: 1, orders: { assign: 2, receive: 1, conform: 0, start: 0, work: 0 } }),
 }))
 vi.mock("@/lib/services/mantencion/work-orders/query", () => ({ countUnassignedWorkOrders: unassigned }))
+// La franja «Hoy» lee los equipos Cat (VisionLink) de la base: aquí no hay base ni nada que avisar.
+vi.mock("@/lib/services/mantencion/equipment-telematics", () => ({ countTelematicsAlerts: async () => ({ notReporting: 0, withAlerts: 0 }) }))
 vi.mock("@/lib/services/mantencion/parts-notes/query", () => ({ listPartsNotes: partsNotes }))
 vi.mock("@/lib/services/mantencion/indicators", () => ({
   loadWorkOrderSeries: loaders.series,

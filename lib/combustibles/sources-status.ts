@@ -16,6 +16,7 @@ import {
   fuelTaeSubmissions,
   fuelTelemetryDaily,
   fuelVehicles,
+  visionlinkAssetStatus,
 } from "@/db/schema"
 import { isGlobalRole, worksiteScopeSql } from "@/lib/auth/scope"
 import { isCopecMonthClosed } from "@/lib/combustibles/copec-coverage"
@@ -23,6 +24,7 @@ import { listCopecPeriodCoverage } from "@/lib/combustibles/copec-coverage-store
 import { toChileInstantRange } from "@/lib/combustibles/period/adapters"
 import type { ResolvedFuelPeriod } from "@/lib/combustibles/period/types"
 import { listTaeImportBatches } from "@/lib/combustibles/tae-import-ledger"
+import { isNotReporting } from "@/lib/integrations/visionlink/visionlink-health"
 import { loadVisionLinkConfig } from "@/lib/integrations/visionlink/visionlink-settings"
 import { describeProviderPendingItems, listProviderPendingItems } from "@/lib/combustibles/provider-pending-items"
 import { logger } from "@/lib/logger"
@@ -405,6 +407,35 @@ async function lastControlBatch(ctx: Ctx, kind: "telemetry" | "supply_inputs") {
   return row ?? null
 }
 
+/** Un instante de la base (texto de Postgres) en ISO UTC; `null` si falta o no se lee. */
+function isoInstant(value: string | null): string | null {
+  if (!value) return null
+  const ms = new Date(value).getTime()
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null
+}
+
+/**
+ * Cuántos equipos Cat no reportan según la foto de VisionLink (`visionlink_asset_status`), con la misma definición del
+ * Panel de Mantención y de la hoja de vida (`isNotReporting`). Quien ve todo cuenta toda la foto, también las series que
+ * todavía no están en la flota; un rol de faena, sólo los equipos de sus faenas (cruce por serie normalizada, como la
+ * lectura de Mantención).
+ */
+async function countNotReportingEquipment(ctx: Ctx, now: Date): Promise<number> {
+  const scope = worksiteScopeSql(ctx.session, fuelVehicles.worksiteId)
+  const photo = db.select({
+    serial: visionlinkAssetStatus.serialNumber,
+    deviceStatus: visionlinkAssetStatus.deviceStatus,
+    hourMeterAt: visionlinkAssetStatus.hourMeterAt,
+    locationAt: visionlinkAssetStatus.locationAt,
+  }).from(visionlinkAssetStatus)
+  const rows = scope
+    ? await photo.innerJoin(fuelVehicles, sql`upper(trim(${fuelVehicles.serialNumber})) = ${visionlinkAssetStatus.serialNumber}`).where(scope)
+    : await photo
+  const silent = rows.filter((row) => isNotReporting({ deviceStatus: row.deviceStatus, hourMeterAt: isoInstant(row.hourMeterAt), locationAt: isoInstant(row.locationAt) }, now))
+  // Una serie repetida en la flota no es otro equipo de Cat: se cuenta por serie.
+  return new Set(silent.map((row) => row.serial)).size
+}
+
 async function telemetriaSource(ctx: Ctx): Promise<FuelSourceStatus | null> {
   if (!ctx.has("combustibles:import")) return null
   const base = emptyStatus("telemetria", "Telemetría de equipos", "Horas de motor, horas en vacío y litros por día (VisionLink)", ["Consumo › Motor en vacío"])
@@ -423,6 +454,14 @@ async function telemetriaSource(ctx: Ctx): Promise<FuelSourceStatus | null> {
   // Con la sincronización diaria de VisionLink activa, quedarse atrás sí es un problema.
   const continuous = vision.hasCredentials && vision.syncEnabled && ctx.global
   const expected = minDay(ctx.period.to, addDaysToPlainDate(ctx.today, -1))
+  // La foto de los equipos la escribe el cron horario de VisionLink: con la sincronización apagada queda vieja y todos
+  // parecerían sin reportar. Si no se puede leer, la fuente sigue sin esa fila en vez de quedar «No se pudo consultar».
+  const notReporting = vision.hasCredentials && vision.syncEnabled
+    ? await countNotReportingEquipment(ctx, new Date()).catch((error: unknown) => {
+      logger.error("[fuentes] no se pudo contar los equipos sin reportar", error)
+      return 0
+    })
+    : 0
 
   let status: FuelSourceStatus["status"] = "ok"
   let statusLabel = batch ? `Importada ${onDayLabel(batch.createdAt, ctx.today)}` : "Con datos"
@@ -451,6 +490,7 @@ async function telemetriaSource(ctx: Ctx): Promise<FuelSourceStatus | null> {
       ...(batch ? [{ label: "Último archivo", value: `${batch.fileName} · ${plural(Number(batch.rows), "fila", "filas")}` }] : []),
       ...(lastDay ? [{ label: "Último día con datos", value: formatDate(lastDay) }] : []),
       ...(continuous ? [{ label: "Sincronización diaria", value: "Activada (VisionLink)" }] : []),
+      ...(notReporting > 0 ? [{ label: "Equipos sin reportar", value: String(notReporting) }] : []),
     ],
     problem,
     technical: ["Cada fila es un equipo en un día; reimportar días ya cargados de la misma fuente los actualiza, no los duplica."],

@@ -167,6 +167,34 @@ function waitingStat(queue: PanelQueueCounts | null, hrefs: ReturnType<typeof pa
   }
 }
 
+/** Lo que VisionLink dice de los equipos Cat del alcance: con una falla grave o repetida, y los que dejaron de reportar. */
+export interface CatAlerts {
+  withAlerts: number
+  notReporting: number
+}
+
+/** Equipos, con la faena elegida: la lista no filtra por Cat (sin filtro nuevo), pero la hoja de vida de cada uno muestra su telemetría. */
+export function catAlertsHref(worksiteId: string | null): string {
+  return `/mantencion/equipos${worksiteId ? `?faena=${encodeURIComponent(worksiteId)}` : ""}`
+}
+
+/**
+ * «Equipos Cat · 2 con fallas · 1 sin reportar»: un aviso, no un pendiente de todos los días. Sólo existe si hay algo que
+ * avisar: sin lectura (`null`: la consulta falló) o con 0 y 0 no se dibuja, ni siquiera como «Ninguno», para no sumar una
+ * cuarta o quinta cifra de relleno a la franja. La frase omite la parte en cero. Va como texto (`valueKind: "text"`): son
+ * dos cuentas que se solapan (un equipo puede estar en ambas), así que no hay una cifra única que no mienta.
+ */
+function catAlertsStat(alerts: CatAlerts | null, worksiteId: string | null): SummaryStat | null {
+  if (!alerts) return null
+  const { withAlerts, notReporting } = alerts
+  const parts = [
+    withAlerts > 0 ? `${formatQty(withAlerts)} con fallas` : null,
+    notReporting > 0 ? `${formatQty(notReporting)} sin reportar` : null,
+  ].filter((part): part is string => part !== null)
+  if (parts.length === 0) return null
+  return { key: "equipos-cat", label: "Equipos Cat", value: parts.join(" · "), valueKind: "text", href: catAlertsHref(worksiteId) }
+}
+
 /**
  * Franja de pendientes de la pestaña «Hoy» del Panel de mantención: lo pendiente ahora, antes de los gráficos del período
  * (decisión del usuario 2026-11-14: el Panel abre con lo pendiente y debajo van los gráficos).
@@ -176,7 +204,8 @@ function waitingStat(queue: PanelQueueCounts | null, hrefs: ReturnType<typeof pa
  * Cada cifra lleva a una lista que muestra exactamente lo que cuenta (DESIGN.md, «Drill-down»), con la faena elegida.
  * En cero no hay enlace: «Ninguna» no abre una lista vacía. `null` = la persona no puede ver ese dato (órdenes sin
  * `mant:ot:view_*`) o la consulta falló: la cifra no se ofrece en vez de mostrar un cero falso.
- * Máximo cuatro cifras (regla A1). Las notas de pedido por resolver ya tienen su número en el menú: no se repiten aquí.
+ * Cuatro cifras (regla A1), más «Equipos Cat» sólo cuando VisionLink avisa de fallas o de equipos sin reportar (`catAlertsStat`).
+ * Las notas de pedido por resolver ya tienen su número en el menú: no se repiten aquí.
  *
  * Empieza por lo que le toca a quien mira (crítica 2026-12-01, tercera tanda, R2): «Órdenes por asignar» para quien asigna
  * mecánico; «OT que te esperan» para quien no asigna pero tiene OT que esperan su acción (`ordersCellKind`). Y separa lo
@@ -193,6 +222,7 @@ export function PanelToday({
   canReview,
   overdue = null,
   dueIn7Days,
+  catAlerts = null,
   worksiteId,
 }: {
   unassignedOrders: number | null
@@ -213,6 +243,8 @@ export function PanelToday({
   overdue?: number | null
   /** Equipos vencidos o cuya próxima preventiva vence en 7 días (km y horas juntas): lo que lista `?vence=7`; `null` = no se pudo calcular. */
   dueIn7Days: number | null
+  /** Equipos Cat con fallas graves o repetidas y sin reportar (VisionLink); `null` = no se pudo leer. Con 0 y 0 no se dibuja. */
+  catAlerts?: CatAlerts | null
   worksiteId: string | null
 }) {
   const hrefs = panelTodayHrefs(worksiteId, userId)
@@ -245,6 +277,8 @@ export function PanelToday({
   }
   if (pendingReview !== null) stats.push(reviewStat({ pendingReview, canReview, queue, worksiteId }))
   if (overdue !== null && dueIn7Days !== null) stats.push(overdueStat(overdue, dueIn7Days, hrefs))
+  const cat = catAlertsStat(catAlerts, worksiteId)
+  if (cat) stats.push(cat)
   if (stats.length === 0) return null
 
   return (

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { PanelToday } from "@/components/mantencion/jefatura/panel/panel-today"
 import { WorkOrdersSection } from "./indicators-sections"
 import { Callout } from "@/components/ui/callout"
+import { DegradedDataBanner } from "@/components/ui/degraded-data-banner"
 import { MaintenanceWorkSection } from "./trinorma-sections"
 import { resolveHoyScope } from "./hoy-tab"
 import { collectElements, findElement, page } from "./panel-test-support"
@@ -23,6 +24,8 @@ const work = vi.hoisted(() => ({
   findings: vi.fn(async (..._args: unknown[]) => ({ days: 7, total: 0, withWork: 0, withoutWork: 0, inWindow: 0, unlinked: 0, byEquipment: [] })),
 }))
 const reporteEquipos = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ hasRuns: true })))
+// Equipos Cat con una falla grave o repetida y equipos que dejaron de reportar (VisionLink): lo que lee la franja «Hoy».
+const catAlerts = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ notReporting: 1, withAlerts: 1 })))
 const loaders = vi.hoisted(() => ({
   series: vi.fn(async (..._args: unknown[]) => [{ key: "2026-10", created: 1, closed: 0, backlog: 1 }]),
   records: vi.fn(async (..._args: unknown[]) => ({ points: [{ key: "2026-10", preventive: scope.records, corrective: 0, partial: false }], preventive: scope.records, preventivePrevious: 0 })),
@@ -53,6 +56,7 @@ vi.mock("@/lib/services/mantencion/panel", () => ({
   loadPanelQueueCounts: async () => ({ reviewable: 3, ownPending: 1, orders: { assign: 2, receive: 1, conform: 0, start: 0, work: 0 } }),
 }))
 vi.mock("@/lib/services/mantencion/work-orders/query", () => ({ countUnassignedWorkOrders: unassigned }))
+vi.mock("@/lib/services/mantencion/equipment-telematics", () => ({ countTelematicsAlerts: catAlerts }))
 vi.mock("@/lib/services/mantencion/parts-notes/query", () => ({ listPartsNotes: partsNotes }))
 vi.mock("@/lib/services/mantencion/indicators", () => ({
   loadWorkOrderSeries: loaders.series,
@@ -115,6 +119,7 @@ afterEach(() => {
   partsNotes.mockClear()
   // Un «una vez» que una prueba no consume (p. ej. sin permiso no se llama al cargador) no puede colarse en la siguiente.
   reporteEquipos.mockReset().mockResolvedValue({ hasRuns: true })
+  catAlerts.mockReset().mockResolvedValue({ notReporting: 1, withAlerts: 1 })
   work.load.mockReset().mockResolvedValue({ rows: [], includesOrders: true })
   work.findings.mockReset().mockResolvedValue({ days: 7, total: 0, withWork: 0, withoutWork: 0, inWindow: 0, unlinked: 0, byEquipment: [] })
 })
@@ -177,6 +182,39 @@ describe("/mantencion/panel · franja «Hoy» y gráficos", () => {
     })
     session.permissions = ["mant:records:view_all", "mant:ot:view_worksite"]
     expect(findElement(await page(), PanelToday)!.props).toMatchObject({ canAssign: false })
+  })
+
+  // VisionLink: la franja avisa de los equipos Cat con fallas o sin reportar, con el alcance de faenas de quien mira.
+  it("la franja recibe los equipos Cat con fallas y sin reportar del alcance de quien mira", async () => {
+    const tree = await page()
+    expect(findElement(tree, PanelToday)!.props.catAlerts).toEqual({ notReporting: 1, withAlerts: 1 })
+    // `view_all` abre todas las faenas; quien no lo tiene cuenta sólo las suyas.
+    expect(catAlerts).toHaveBeenLastCalledWith("all")
+    session.permissions = ["mant:records:view_worksite"]
+    await page()
+    expect(catAlerts).toHaveBeenLastCalledWith(["ws-1"])
+  })
+
+  it("la faena elegida acota también los equipos Cat, y no se sale del alcance de quien mira", async () => {
+    await page({ faena: "ws-2" })
+    expect(catAlerts).toHaveBeenLastCalledWith(["ws-2"])
+    // Una faena fuera de su alcance no se cuenta aunque la URL la nombre.
+    session.permissions = ["mant:records:view_worksite"]
+    await page({ faena: "ws-2" })
+    expect(catAlerts).toHaveBeenLastCalledWith([])
+  })
+
+  it("si falla la lectura de los equipos Cat la franja sigue y el banner lo dice", async () => {
+    catAlerts.mockRejectedValueOnce(new Error("sin tabla"))
+    const tree = await page()
+    expect(findElement(tree, PanelToday)!.props.catAlerts).toBeNull()
+    expect(findElement(tree, PanelToday)!.props).toMatchObject({ inWorkshop: 1, pendingReview: 4 })
+    expect(findElement(tree, DegradedDataBanner)!.props.degraded).toEqual(["equipos Cat con fallas o sin reportar"])
+  })
+
+  it("con un equipo elegido no se consultan los equipos Cat: la franja no se pinta", async () => {
+    await page({ equipo: "v-1" })
+    expect(catAlerts).not.toHaveBeenCalled()
   })
 
   it("con un equipo elegido la franja no se pinta y no se piden las pautas ni los días fuera de servicio (UI-PAN-33)", async () => {

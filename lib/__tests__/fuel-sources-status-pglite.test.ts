@@ -97,6 +97,7 @@ describe("estado de las fuentes de datos (PostgreSQL)", () => {
     await inMemoryDb.delete(schema.fuelOperationRecords)
     await inMemoryDb.delete(schema.fuelOperationBatches)
     await inMemoryDb.delete(schema.fuelTelemetryDaily)
+    await inMemoryDb.delete(schema.visionlinkAssetStatus)
     await inMemoryDb.delete(schema.fuelSupplyInputs)
     await inMemoryDb.delete(schema.fuelControlImportBatches)
     await inMemoryDb.delete(schema.fuelLoads)
@@ -373,6 +374,106 @@ describe("estado de las fuentes de datos (PostgreSQL)", () => {
       delete process.env.VISIONLINK_CLIENT_SECRET
       delete process.env.VISIONLINK_SYNC_ENABLED
     }
+  })
+
+  describe("telemetría: equipos sin reportar (estado de los equipos Cat)", () => {
+    const sin = "Equipos sin reportar"
+    const facts = (statuses: Awaited<ReturnType<typeof getFuelSourceStatuses>>) => byKey(statuses, "telemetria")!.facts
+    /** Un equipo de la foto de VisionLink: por defecto reportando, con señal de hace una hora. */
+    const asset = (serialNumber: string, extra: Partial<typeof schema.visionlinkAssetStatus.$inferInsert> = {}): typeof schema.visionlinkAssetStatus.$inferInsert => ({
+      serialNumber, deviceStatus: "Reporting", hourMeterAt: hoursAgo(1), locationAt: hoursAgo(1), fetchedAt: hoursAgo(1), ...extra,
+    })
+    const withTelemetry = async () => {
+      const day = todayInChile(new Date(Date.now() - 86_400_000))
+      await inMemoryDb.insert(schema.fuelTelemetryDaily).values({ id: nanoid(), vehicleId: vehicleA, source: "visionlink-api", day, month: day.slice(0, 7), operatingHours: 8, idleHours: 1 })
+    }
+    /** Enciende la sincronización de VisionLink (la que alimenta el estado de los equipos) mientras dura `body`. */
+    const syncOn = async (body: () => Promise<void>) => {
+      process.env.VISIONLINK_CLIENT_ID = "id"
+      process.env.VISIONLINK_CLIENT_SECRET = "secreto"
+      process.env.VISIONLINK_SYNC_ENABLED = "true"
+      try {
+        await body()
+      } finally {
+        delete process.env.VISIONLINK_CLIENT_ID
+        delete process.env.VISIONLINK_CLIENT_SECRET
+        delete process.env.VISIONLINK_SYNC_ENABLED
+        await inMemoryDb.update(schema.fuelVehicles).set({ serialNumber: null }).where(inArray(schema.fuelVehicles.id, [vehicleA, vehicleB]))
+      }
+    }
+
+    it("lista «Equipos sin reportar: 1» cuando hay uno, junto a la sincronización diaria", async () => {
+      await withTelemetry()
+      await inMemoryDb.insert(schema.visionlinkAssetStatus).values([
+        asset("CAT-SANO"),
+        asset("CAT-MUDO", { deviceStatus: "Not Reporting" }),
+      ])
+      await syncOn(async () => {
+        const list = facts(await getFuelSourceStatuses(global(), monthPeriod))
+        expect(list).toContainEqual({ label: sin, value: "1" })
+        const labels = list.map((fact) => fact.label)
+        expect(labels.indexOf(sin)).toBe(labels.indexOf("Sincronización diaria") + 1)
+      })
+    })
+
+    it("cuenta también al equipo que dice «Reporting» pero lleva más de 3 días sin señal", async () => {
+      await withTelemetry()
+      await inMemoryDb.insert(schema.visionlinkAssetStatus).values([
+        asset("CAT-SANO"),
+        asset("CAT-VIEJO", { hourMeterAt: daysAgo(5), locationAt: daysAgo(4) }),
+        asset("CAT-MUDO", { deviceStatus: "Not Reporting" }),
+      ])
+      await syncOn(async () => {
+        expect(facts(await getFuelSourceStatuses(global(), monthPeriod))).toContainEqual({ label: sin, value: "2" })
+      })
+    })
+
+    it("si todos reportan no agrega la fila", async () => {
+      await withTelemetry()
+      await inMemoryDb.insert(schema.visionlinkAssetStatus).values([asset("CAT-SANO"), asset("CAT-OTRO")])
+      await syncOn(async () => {
+        expect(facts(await getFuelSourceStatuses(global(), monthPeriod)).map((fact) => fact.label)).not.toContain(sin)
+      })
+    })
+
+    it("con la sincronización apagada no la agrega: la foto quedó vieja y todos parecerían sin reportar", async () => {
+      await withTelemetry()
+      await inMemoryDb.insert(schema.visionlinkAssetStatus).values([asset("CAT-MUDO", { deviceStatus: "Not Reporting" })])
+      expect(facts(await getFuelSourceStatuses(global(), monthPeriod)).map((fact) => fact.label)).not.toContain(sin)
+    })
+
+    it("un rol de faena sólo cuenta los equipos de la suya (cruce por serie, sin importar mayúsculas ni espacios)", async () => {
+      await withTelemetry()
+      await inMemoryDb.update(schema.fuelVehicles).set({ serialNumber: " cat-a1 " }).where(eq(schema.fuelVehicles.id, vehicleA))
+      await inMemoryDb.update(schema.fuelVehicles).set({ serialNumber: "CAT-B1" }).where(eq(schema.fuelVehicles.id, vehicleB))
+      await inMemoryDb.insert(schema.visionlinkAssetStatus).values([
+        asset("CAT-A1", { deviceStatus: "Not Reporting" }),
+        asset("CAT-B1", { deviceStatus: "Not Reporting" }),
+        asset("CAT-SUELTO", { deviceStatus: "Not Reporting" }),
+      ])
+      await syncOn(async () => {
+        // Quien ve todo cuenta toda la foto (también la serie que todavía no está en la flota)...
+        expect(facts(await getFuelSourceStatuses(global(), monthPeriod))).toContainEqual({ label: sin, value: "3" })
+        // ...y quien está acotado a la faena A, sólo el equipo de esa faena.
+        const scoped = session({ global: false, permissions: ["combustibles:view", "combustibles:import"], worksiteIds: [worksiteA] })
+        expect(facts(await getFuelSourceStatuses(scoped, monthPeriod))).toContainEqual({ label: sin, value: "1" })
+      })
+    })
+
+    it("si no se puede leer la foto de los equipos, la fuente sigue sin la fila", async () => {
+      await withTelemetry()
+      await inMemoryDb.insert(schema.visionlinkAssetStatus).values([asset("CAT-MUDO", { deviceStatus: "Not Reporting" })])
+      await syncOn(async () => {
+        await pg.exec("alter table visionlink_asset_status rename to visionlink_asset_status_tmp")
+        try {
+          const telemetry = byKey(await getFuelSourceStatuses(global(), monthPeriod), "telemetria")!
+          expect(telemetry.status).toBe("ok")
+          expect(telemetry.facts.map((fact) => fact.label)).not.toContain(sin)
+        } finally {
+          await pg.exec("alter table visionlink_asset_status_tmp rename to visionlink_asset_status")
+        }
+      })
+    })
   })
 
   it("formulario en terreno: cuenta las cargas del período y las que faltan por validar, acotado por faena", async () => {

@@ -317,6 +317,57 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
     const { container } = render(<PanelToday {...base} />)
     expect(container).toBeEmptyDOMElement()
   })
+
+  // VisionLink: los equipos con una falla grave o repetida y los que dejaron de reportar. Es un aviso: sólo existe si hay algo.
+  describe("«Equipos Cat» (fallas y equipos sin reportar de VisionLink)", () => {
+    const region = () => screen.getByRole("region", { name: "Pendientes de hoy" })
+
+    it("con 1 equipo con fallas y 1 sin reportar, la celda trae ambos números y abre Equipos", () => {
+      render(<PanelToday {...base} inWorkshop={3} catAlerts={{ withAlerts: 1, notReporting: 1 }} />)
+      const link = screen.getByRole("link", { name: /Equipos Cat/ })
+      expect(link.textContent).toContain("1 con fallas · 1 sin reportar")
+      expect(link.getAttribute("href")).toBe("/mantencion/equipos")
+    })
+
+    it("omite la parte que está en cero", () => {
+      const { rerender } = render(<PanelToday {...base} catAlerts={{ withAlerts: 2, notReporting: 0 }} />)
+      expect(region().textContent).toContain("Equipos Cat")
+      expect(region().textContent).toContain("2 con fallas")
+      expect(region().textContent).not.toContain("sin reportar")
+      rerender(<PanelToday {...base} catAlerts={{ withAlerts: 0, notReporting: 3 }} />)
+      expect(region().textContent).toContain("3 sin reportar")
+      expect(region().textContent).not.toContain("con fallas")
+    })
+
+    it("con 0 y 0 no dibuja la celda", () => {
+      render(<PanelToday {...base} inWorkshop={3} catAlerts={{ withAlerts: 0, notReporting: 0 }} />)
+      expect(region().textContent).not.toContain("Equipos Cat")
+      expect(screen.queryByRole("link", { name: /Equipos Cat/ })).toBeNull()
+    })
+
+    it("con catAlerts null (la carga falló) no dibuja la celda ni un cero falso", () => {
+      render(<PanelToday {...base} inWorkshop={3} catAlerts={null} />)
+      expect(region().textContent).not.toContain("Equipos Cat")
+    })
+
+    it("sin otra cifra, un 0 y 0 o un null no dejan una franja vacía", () => {
+      const { container, rerender } = render(<PanelToday {...base} catAlerts={{ withAlerts: 0, notReporting: 0 }} />)
+      expect(container).toBeEmptyDOMElement()
+      rerender(<PanelToday {...base} catAlerts={null} />)
+      expect(container).toBeEmptyDOMElement()
+    })
+
+    it("con la faena elegida el enlace abre Equipos de esa faena, como las demás cifras", () => {
+      render(<PanelToday {...base} catAlerts={{ withAlerts: 1, notReporting: 0 }} worksiteId="ws 1" />)
+      expect(hrefOf(/Equipos Cat/)).toBe("/mantencion/equipos?faena=ws%201")
+    })
+
+    it("va al final de la franja, después de las pendientes de siempre", () => {
+      render(<PanelToday {...base} unassignedOrders={2} inWorkshop={3} pendingReview={5} overdue={4} dueIn7Days={4} catAlerts={{ withAlerts: 1, notReporting: 1 }} />)
+      const labels = within(region()).getAllByRole("link").map((link) => link.textContent ?? "")
+      expect(labels[labels.length - 1]).toContain("Equipos Cat")
+    })
+  })
 })
 
 describe("panel sin equipos (UX-13)", () => {
