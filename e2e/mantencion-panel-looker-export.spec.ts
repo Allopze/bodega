@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { cerrarSesion, expectPageTitle, login } from "./helpers"
 import { leftovers, PERIOD, QA, cleanupLooker, seedLooker } from "./mantencion-panel-looker-seed"
 import {
-  EX, FLOW, MACHINE_PRIOR, USERS, accessIsOriginal, bookText, bulkRef, chileDay, cleanupExtra, extraLeftovers, field, grantMechanicPanelWithoutExport,
+  EX, FLOW, MACHINE_PRIOR, USERS, accessIsOriginal, bookText, bulkRef, chileDay, cleanupExtra, extraLeftovers, field, forgetPanelFaena, grantMechanicPanelWithoutExport,
   machinePlanning, equipmentTable, pairs, readBook, ready, row, scopeSupervisorToFaenaA, seedExtra, tabUrl, watchProblems, withSql, workTable,
   type Book,
 } from "./mantencion-panel-looker-seed-extra"
@@ -63,6 +63,8 @@ test.afterEach(() => { expect(problems).toEqual([]) })
 
 /** Abre la pestaña, comprueba que el botón está en el encabezado y descarga el libro. */
 async function exportFrom(page: Page, tab: Tab, url: string, { cross = true, unit = "km" }: { cross?: boolean; unit?: Unit } = {}): Promise<Book> {
+  // Una URL sin `faena` pide «todas»: el Panel la completaría con la última faena elegida en esta misma prueba (cookie).
+  if (!new URL(url, "http://localhost").searchParams.has("faena")) await forgetPanelFaena(page)
   await page.goto(url)
   await expectPageTitle(page, "Panel de mantención")
   // En escritorio las acciones de página viven en el TopBar (`banner`): la copia local es `lg:hidden`, así que hay UN botón.
@@ -356,7 +358,8 @@ test("Hoy conserva su botón de siempre (una hoja por gráfico y «Trabajos»), 
   await login(page, ADMIN)
   await page.goto(`/mantencion/panel?pestana=hoy&${PERIOD}`)
   await expectPageTitle(page, "Panel de mantención")
-  const own = page.getByRole("banner").getByRole("button", { name: "Exportar Excel: Panel de mantención, una hoja por gráfico y la hoja Trabajos", exact: true })
+  // Su botón dice «resumen y una hoja por tabla, con la hoja Trabajos» (UI-PAN, 2026-11-29) y trae al lado el de PDF.
+  const own = page.getByRole("banner").getByRole("button", { name: "Exportar Excel: Panel de mantención, resumen y una hoja por tabla, con la hoja Trabajos", exact: true })
   await expect(own).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole("button", { name: /pestaña/ })).toHaveCount(0)
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), own.click()])

@@ -4,6 +4,7 @@ import ExcelJS from "exceljs"
 import postgres from "postgres"
 import { nextMilestone } from "../lib/mantencion/milestones"
 import { baseInterval, legacyPointForReading } from "../lib/mantencion/schedule"
+import { PANEL_FAENA_COOKIE } from "../lib/services/mantencion/looker/panel-faena-memory"
 import { trackConsole } from "./mantencion-3-helpers"
 import { PERIOD, QA, RUTA, withSql } from "./mantencion-panel-looker-seed"
 
@@ -360,6 +361,12 @@ export const planningTable = (page: Page, unit: "km" | "h" = "km") =>
   page.getByRole("table", { name: `Detalle por equipo · ${unit === "km" ? "kilómetros" : "horas"}`, exact: true })
 export const row = (table: Locator, text: string) => table.getByRole("row", { name: rx(text) })
 export const barsOf = (page: Page, name: string) => page.getByRole("group", { name })
+/**
+ * El marco de un gráfico (`ChartFrame`) por su título. Un gráfico con UN solo dato no dibuja un eje con una barra aislada: dice la cifra
+ * en una línea (R3, crítica 2026-12-01), así que no hay botones ni imagen que buscar; el marco, con su título, sí está siempre.
+ */
+export const frameOf = (page: Page, title: string) =>
+  page.locator("[data-chart-frame]").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
 /** El botón de una barra o fila de un ranking: el nombre empieza por la etiqueta y sigue la cifra («QA_ CONDUCTOR: 2,5 h»). */
 export const barOf = (group: Locator, label: string) => group.getByRole("button", { name: new RegExp(`^${rx(label).source}`) })
 /**
@@ -376,6 +383,12 @@ export const chileDay = (offset = 0) => new Intl.DateTimeFormat("en-CA", { timeZ
 /** Chip de la barra («Faena: QA_ …»), con su botón de quitar. */
 export const chipsOf = (page: Page, label: string) =>
   filterBar(page).locator("span").filter({ has: page.getByRole("button", { name: `Eliminar filtro ${label}`, exact: true }) })
+
+/**
+ * El Panel recuerda la última faena elegida (cookie `PANEL_FAENA_COOKIE`, 2026-12-01) y la pone en una URL sin `faena`. Una prueba que abre
+ * varias URLs seguidas y pide «todas las faenas» (sin `faena`) la suelta antes de navegar: si no, abriría la que eligió la URL anterior.
+ */
+export const forgetPanelFaena = (page: Page) => page.context().clearCookies({ name: PANEL_FAENA_COOKIE })
 
 /** Los controles existen en el HTML del servidor; el clic recién funciona al hidratar (la marca la pone un efecto). */
 export async function ready(page: Page, { cross = true }: { cross?: boolean } = {}) {

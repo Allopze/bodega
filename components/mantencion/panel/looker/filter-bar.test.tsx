@@ -338,4 +338,38 @@ describe("LookerFilterBar · faena del Panel (cuarta tanda, puntos 7 y 8)", () =
     render(<LookerFilterBar filters={filters("correctivo")} options={OPTIONS} cross={{}} chips={[]}>{null}</LookerFilterBar>)
     expect(document.cookie).not.toContain("chome_mant_panel_faena=ws-2")
   })
+
+  // Regresión (2026-12-02, e2e `mantencion-panel-looker-cobertura` «el teclado opera las barras de faena + mecánico»): el clic en
+  // la barra «Faena · Mecánico» (`x_faena`) mueve el control de faena, y ese valor derivado se recordaba. La petición que quita
+  // el clic sale con la cookie vieja y sin `faena`: el servidor redirigía a `faena=<la del clic>` y el segundo clic dejaba
+  // el Panel filtrado por una faena que nadie eligió.
+  it("la faena que sólo se deriva de un clic en un gráfico se ve en el control pero no se recuerda", () => {
+    render(
+      <LookerFilterBar
+        filters={filters("preventivo", "km", { worksiteIds: [] })}
+        options={OPTIONS}
+        cross={{ worksite: { id: "ws-2", name: "Teno" } }}
+        chips={[]}
+      >
+        {null}
+      </LookerFilterBar>,
+    )
+    expect(screen.getByRole("button", { name: "Faena: Teno" })).toBeTruthy()
+    expect(document.cookie).not.toContain("chome_mant_panel_faena")
+  })
+
+  it("con una faena elegida y otra derivada de un clic, recuerda sólo la elegida", () => {
+    render(
+      <LookerFilterBar
+        filters={filters("preventivo", "km", { worksiteIds: ["ws-1"] })}
+        options={OPTIONS}
+        cross={{ worksite: { id: "ws-2", name: "Teno" } }}
+        chips={[]}
+      >
+        {null}
+      </LookerFilterBar>,
+    )
+    expect(document.cookie).toContain("chome_mant_panel_faena=ws-1")
+    expect(document.cookie).not.toContain("ws-2")
+  })
 })

@@ -3,7 +3,7 @@ import { expectPageTitle, login } from "./helpers"
 import { PERIOD, QA, cleanupLooker, leftovers, seedLooker } from "./mantencion-panel-looker-seed"
 import {
   EX, FLOW, LATE_PRIOR, MATRIX_DAYS, MACHINE_PRIOR, SEPTEMBER, accessIsOriginal, barOf, barsOf, chileDay, chipsOf, cleanupExtra, equipmentTable, extraLeftovers, filterBar,
-  funnelOf, machinePlanning, matrixOf, param, paramsOf, planningTable, rankLinkOf, ready, row, rx, seedExtra, tabTo, tabUrl, watchProblems, withSql, workTable,
+  frameOf, funnelOf, machinePlanning, matrixOf, param, paramsOf, planningTable, rankLinkOf, ready, row, rx, seedExtra, tabTo, tabUrl, watchProblems, withSql, workTable,
 } from "./mantencion-panel-looker-seed-extra"
 
 /**
@@ -103,7 +103,8 @@ test("las listas de Equipo y Frecuencia se acotan a la unidad de la barra, en ca
   const cases: Array<{ tab: string; extra: Record<string, string>; codes: number; freq: Array<{ unit: string; value: number }>; present: Array<{ code: string }>; absent: Array<{ code: string }>; absentFreq: Array<{ unit: string; value: number }> }> = [
     { tab: "correctivo", extra: {}, codes: equipment.odometer!, freq: km, present: trucks, absent: machines, absentFreq: hours },
     { tab: "correctivo", extra: { unidad: "h" }, codes: equipment.hour_meter!, freq: hours, present: machines, absent: trucks, absentFreq: km },
-    { tab: "planificacion", extra: {}, codes: equipment.odometer!, freq: km, present: trucks, absent: machines, absentFreq: hours },
+    // Sin `unidad`, Planificación abre en la que tiene vencidas (horas, con las máquinas del flujo): los kilómetros se piden (R1, crítica 2026-12-01).
+    { tab: "planificacion", extra: { unidad: "km" }, codes: equipment.odometer!, freq: km, present: trucks, absent: machines, absentFreq: hours },
     { tab: "planificacion", extra: { unidad: "h" }, codes: equipment.hour_meter!, freq: hours, present: machines, absent: trucks, absentFreq: km },
     { tab: "preventivo", extra: { unidad: "h" }, codes: equipment.hour_meter!, freq: hours, present: machines, absent: trucks, absentFreq: km },
   ]
@@ -161,12 +162,13 @@ test("Planificación: la fecha estimada, el rango por fechas y los atajos «Pró
 
   await page.goto(urlA("planificacion", { unidad: "h" }))
   await ready(page)
-  // Sin fecha filtrada: la máquina vencida, la próxima, la que está al día y la sin pauta. Sus fechas salen de las lecturas de los últimos 30 días.
-  for (const machine of [FLOW.late, FLOW.ok, EX.machine, QA.m1]) await expect(rowOf(machine.plate)).toBeVisible()
-  await expect(stat("Equipos controlados")).toContainText("4")
+  // Sin fecha filtrada: la máquina vencida, la próxima, las dos que están al día (la del flujo y la declarada atrasada, a 50 h de su hito) y la sin
+  // pauta. Sus fechas salen de las lecturas de los últimos 30 días.
+  for (const machine of [FLOW.late, FLOW.ok, EX.machine, EX.late, QA.m1]) await expect(rowOf(machine.plate)).toBeVisible()
+  await expect(stat("Equipos controlados")).toContainText("5")
   await expect(stat("Vencidas")).toContainText("1")
   await expect(stat("Próximas")).toContainText("1")
-  await expect(stat("Al día")).toContainText("1")
+  await expect(stat("Al día")).toContainText("2")
   await expect(stat("Sin próxima calculada")).toContainText("1")
   // Ya venció (faltan −100 h): la fecha estimada parte de la última lectura (hace 2 días) y retrocede 100 h ÷ 5,6 h/día = 18 días.
   await expect(rowOf(FLOW.late.plate)).toContainText(`desde ≈ ${dmy(chileDay(-20))}`)
@@ -187,6 +189,7 @@ test("Planificación: la fecha estimada, el rango por fechas y los atajos «Pró
   await expect(rowOf(FLOW.late.plate)).toBeVisible()
   await expect(rowOf(FLOW.ok.plate)).toHaveCount(0)
   await expect(rowOf(EX.machine.plate)).toHaveCount(0)
+  await expect(rowOf(EX.late.plate)).toHaveCount(0)
   await expect(rowOf(QA.m1.plate)).toHaveCount(0)
   await expect(stat("Equipos controlados")).toContainText("1")
   await expect(stat("Vencidas")).toContainText("1")
@@ -248,10 +251,11 @@ test("Planificación: «Faltantes» y «¿Se hizo a tiempo?» son filtros por eq
   const timing = page.getByRole("group", { name: /^Diferencia entre cuando tocaba y cuando se hizo/ })
   const rowOf = (plate: string) => row(planningTable(page, "h"), plate)
 
-  // «Faltantes»: lo vencido arriba, con la cifra escrita; el sin pauta (M1) no se dibuja.
+  // «Faltantes»: lo vencido arriba, con la cifra escrita; el sin pauta (M1) no se dibuja. Son cuatro: la vencida, la de la regla vigente, la que
+  // está al día del flujo y la declarada atrasada (X6, a 50 h de su hito).
   const buttons = remaining.getByRole("button")
   await expect(buttons.first()).toHaveAccessibleName(new RegExp(`^${FLOW.late.code}: pasada por 100 h`))
-  await expect(buttons).toHaveCount(3)
+  await expect(buttons).toHaveCount(4)
   await expect(remaining.getByRole("button", { name: new RegExp(`^${QA.m1.code}`) })).toHaveCount(0)
   await expect(remaining.getByRole("button", { name: new RegExp(`^${EX.machine.code}: faltan 20 h`) })).toBeVisible()
   // «¿A tiempo?»: la vencida se hizo a tiempo (tocaba y se hizo a las 3.000 h); la máquina de la regla vigente, 20 h tarde.
@@ -268,7 +272,7 @@ test("Planificación: «Faltantes» y «¿Se hizo a tiempo?» son filtros por eq
   await expect(chip(page, "Patente")).toContainText(FLOW.late.plate)
   await expect(barOf(timing, FLOW.late.code)).toHaveAttribute("aria-pressed", "true")
   // Ninguno se filtra a sí mismo ni la tabla: siguen completos y sólo se resalta el elegido.
-  await expect(buttons).toHaveCount(3)
+  await expect(buttons).toHaveCount(4)
   await expect(rowOf(FLOW.ok.plate)).toBeVisible()
   await expect(rowOf(FLOW.late.plate)).toHaveAttribute("data-selected", "true")
   await lateBar.click()
@@ -325,10 +329,14 @@ test("el % de un mes es el promedio de los % de cada pauta, no el cociente de lo
   // Septiembre del equipo extra: una pauta 2 de 2 (100 %, con 5 «No aplica») y otra 1 de 5 (20 %). Promedio 60 %; cociente 3/7 = 43 %.
   await page.goto(tabUrl("preventivo", {}, SEPTEMBER))
   await ready(page)
-  const months = page.getByRole("button", { name: /^sept 2026/ })
-  await expect(months).toHaveCount(1)
-  await expect(months).toContainText("60%")
-  await expect(barOf(barsOf(page, "Cumplimiento por faena y mecánico"), `${QA.wsA.name} · ${EX.mechanicX}`)).toHaveAccessibleName(/: Pocas pautas · 2 pautas$/)
+  // El período es de un solo mes: el gráfico no dibuja una columna aislada, dice la cifra en una línea (R3, crítica 2026-12-01).
+  const month = frameOf(page, "Cumplimiento por mes")
+  await expect(month).toContainText("60%")
+  await expect(month).toContainText("de cumplimiento en sept 2026 · 2 pautas")
+  // Dos pautas son pocas (bajo la muestra mínima): la faena y el mecánico del equipo salen como «Pocas pautas», sin porcentaje.
+  const worksite = frameOf(page, "Cumplimiento por faena y mecánico")
+  await expect(worksite).toContainText("Pocas pautas")
+  await expect(worksite).toContainText(`${QA.wsA.name} · ${EX.mechanicX} · 2 pautas`)
   const cells = row(equipmentTable(page), EX.matrix.plate).getByRole("cell")
   await expect(cells.nth(2)).toHaveText("60%")
   await expect(cells.nth(3)).toHaveText("2")

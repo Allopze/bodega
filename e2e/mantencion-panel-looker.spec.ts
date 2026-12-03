@@ -4,7 +4,7 @@ import {
   CHECKS, CUTOVER, NOT_DONE_ITEM, PERIOD, QA, RUTA, cleanupLooker, leftovers, seedLooker, seedNativePreventive, withSql,
 } from "./mantencion-panel-looker-seed"
 import {
-  barOf, barsOf, chileDay, chipsOf, equipmentTable, filterBar, funnelOf, matrixOf, param, paramsOf, planningTable, rankLinkOf, ready, row, rx, tabTo, tabUrl,
+  barOf, barsOf, chileDay, chipsOf, equipmentTable, filterBar, frameOf, funnelOf, matrixOf, param, paramsOf, planningTable, rankLinkOf, ready, row, rx, tabTo, tabUrl,
   watchProblems, workTable,
 } from "./mantencion-panel-looker-seed-extra"
 
@@ -158,19 +158,26 @@ test("Planificación: la tira de cifras filtra por estado, el segundo clic lo qu
 })
 
 test("Correctivo: un trabajo filtra a sus conductores y un conductor deja la tabla con sus trabajos, y cada uno se quita con un segundo clic", async ({ page }) => {
-  await page.goto(urlA("correctivo"))
+  // Las dos faenas del seed (A: camión A1 y su conductor; B: camión B1 y el suyo). Con UN solo conductor el ranking no se dibuja:
+  // el panel dice la cifra en una línea («2,5 h trabajadas por …»; R3 de la crítica 2026-12-01), así que hacen falta dos.
+  await page.goto(tabUrl("correctivo", { faena: `${A},${QA.wsB.id}` }))
   await ready(page)
   const drivers = barsOf(page, "Horas trabajadas por conductor")
   // El ranking de conductores filtra y enlaza: cada fila es un enlace y la elegida lleva `aria-current` (UI-PAN-42).
   await expect(rankLinkOf(drivers, QA.driverA.name)).toBeVisible()
+  await expect(rankLinkOf(drivers, QA.driverB.name)).toBeVisible()
 
   const otButton = workButton(page, QA.otA1)
   await otButton.click()
   await expect.poll(() => param(page, "x_ot")).not.toBeNull()
   await expect(chip(page, "OT", QA.otA1)).toBeVisible()
   await expect(otButton).toHaveAttribute("aria-pressed", "true")
-  await expect(rankLinkOf(drivers, QA.driverA.name)).toBeVisible()
-  await expect(rankLinkOf(drivers, QA.driverM.name)).toHaveCount(0)
+  // El trabajo deja un solo conductor: el ranking cede su lugar a la cifra en una línea, la de ese conductor.
+  await expect(drivers).toHaveCount(0)
+  await expect(page.getByText(`trabajadas por ${QA.driverA.name} · 1 registro`)).toBeVisible()
+  await otButton.click()
+  await expect.poll(() => param(page, "x_ot")).toBeNull()
+  await expect(rankLinkOf(drivers, QA.driverB.name)).toBeVisible()
 
   const driverBar = rankLinkOf(drivers, QA.driverA.name)
   await driverBar.click()
@@ -178,15 +185,18 @@ test("Correctivo: un trabajo filtra a sus conductores y un conductor deja la tab
   await expect(chip(page, "Conductor", QA.driverA.name)).toBeVisible()
   await expect(driverBar).toHaveAttribute("aria-current", "true")
   await expect(row(workTable(page), QA.otA1)).toBeVisible()
+  await expect(row(workTable(page), QA.otB1)).toHaveCount(0)
+  // El ranking no se filtra a sí mismo: el otro conductor sigue a la vista.
+  await expect(rankLinkOf(drivers, QA.driverB.name)).toBeVisible()
 
   await driverBar.click()
   await expect.poll(() => param(page, "x_conductor")).toBeNull()
   await expect(driverBar).not.toHaveAttribute("aria-current", /./)
-  await otButton.click()
-  await expect.poll(() => param(page, "x_ot")).toBeNull()
-  // Sólo queda la faena de la URL y el control «Faena: …» ya la nombra: no hay chip ni «Filtros activos:», pero sigue contando como filtro.
-  await expect(filterBar(page).getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(0)
-  await expect(filterBar(page)).not.toContainText("Filtros activos:")
+  await expect(row(workTable(page), QA.otB1)).toBeVisible()
+  // Quedan las dos faenas de la URL: el control dice «2 seleccionados» y sus dos chips se ven; ninguno es del trabajo ni del conductor.
+  await expect(chip(page, "OT")).toHaveCount(0)
+  await expect(chip(page, "Conductor")).toHaveCount(0)
+  await expect(filterBar(page).getByRole("button", { name: /^Eliminar filtro/ })).toHaveCount(2)
   await expect(filterBar(page).getByRole("button", { name: "Borrar filtros" })).toBeVisible()
 })
 
@@ -491,8 +501,9 @@ test("Correctivo: el gráfico combinado y las columnas por mes filtran la tabla 
   await expect(chip(page, "Patente", QA.b1.plate)).toBeVisible()
   await expect(row(workTable(page), QA.otB1)).toBeVisible()
   await expect(row(workTable(page), QA.otA1)).toHaveCount(0)
-  await expect(rankLinkOf(drivers, QA.driverB.name)).toBeVisible()
-  await expect(rankLinkOf(drivers, QA.driverA.name)).toHaveCount(0)
+  // El equipo deja un solo conductor: el ranking cede su lugar a la cifra en una línea, la de ese conductor (R3).
+  await expect(drivers).toHaveCount(0)
+  await expect(page.getByText(`trabajadas por ${QA.driverB.name} · 1 registro`)).toBeVisible()
   // El gráfico no se filtra a sí mismo: las dos barras siguen ahí.
   await expect(legendA).toBeVisible()
 
@@ -546,7 +557,8 @@ test("recargar con x_check, x_mes y x_conductor reconstruye el estado de cada pe
     const expectRebuilt = async () => {
       await expect(chip(page, "Conductor", QA.driverB.name)).toBeVisible()
       await expect(chip(page, "Mes", "octubre 2026")).toBeVisible()
-      await expect(rankLinkOf(barsOf(page, "Horas trabajadas por conductor"), QA.driverB.name)).toHaveAttribute("aria-current", "true")
+      // En octubre sólo trabajó el conductor B: el ranking cede su lugar a la cifra en una línea (R3) y el chip dice el filtro.
+      await expect(page.getByText(`trabajadas por ${QA.driverB.name} · 1 registro`)).toBeVisible()
       await expect(row(workTable(page), QA.otB1)).toBeVisible()
       await expect(row(workTable(page), QA.otA1)).toHaveCount(0)
     }
@@ -607,11 +619,12 @@ test("«Por horas» muestra de punta a punta lo de la máquina y nada de los cam
   await expect(row(workTable(page), QA.otM1)).toContainText(/4\.?510 h/)
   await expect(row(workTable(page), QA.otA1)).toHaveCount(0)
   await expect(row(workTable(page), QA.otB1)).toHaveCount(0)
-  await expect(rankLinkOf(barsOf(page, "Horas trabajadas por conductor"), QA.driverM.name)).toBeVisible()
-  await expect(barsOf(page, "Horas trabajadas por conductor").getByText("6 h", { exact: true })).toBeVisible()
-  await expect(rankLinkOf(barsOf(page, "Horas trabajadas por conductor"), QA.driverA.name)).toHaveCount(0)
-  await expect(page.getByRole("button", { name: QA.m1.code, exact: true })).toBeVisible()
-  await expect(page.getByRole("img", { name: /Barras: horas trabajadas; línea: número de registros/ })).toBeVisible()
+  // La máquina es la única con trabajos por horas: un solo conductor, así que no hay ranking sino la cifra en una línea (R3).
+  await expect(barsOf(page, "Horas trabajadas por conductor")).toHaveCount(0)
+  await expect(page.getByText(`trabajadas por ${QA.driverM.name} · 1 registro`)).toBeVisible()
+  await expect(page.getByText(QA.driverA.name)).toHaveCount(0)
+  // Y un solo equipo con trabajos: tampoco hay gráfico combinado (ni leyenda), sino su cifra en una línea (R3).
+  await expect(page.getByText(`trabajadas en ${QA.m1.code} · 1 registro`)).toBeVisible()
 
   // Preventivo: las dos pautas de horas del histórico, su matriz y sus barras.
   await page.goto(tabUrl("preventivo", { unidad: "h" }))
@@ -626,7 +639,8 @@ test("«Por horas» muestra de punta a punta lo de la máquina y nada de los cam
   await expect(matrix.getByRole("img", { name: `${NOT_DONE_ITEM}: No realizado` }).first()).toBeVisible()
   await expect(matrix.getByRole("img", { name: /QA_ Revisión frenos/ })).toHaveCount(0)
   await expect(page.getByRole("button", { name: /^nov 2026/ })).toContainText("90%")
-  await expect(barOf(barsOf(page, "Cumplimiento por faena y mecánico"), `${QA.wsA.name} · ${QA.mechanicM}`)).toBeVisible()
+  // Una sola faena y mecánico con pautas por horas: sin barra, la cifra va en una línea con su faena y su mecánico (R3).
+  await expect(frameOf(page, "Cumplimiento por faena y mecánico")).toContainText(`${QA.wsA.name} · ${QA.mechanicM}`)
 
   // Y el filtro cruzado funciona igual por horas: el embudo de la máquina la fija.
   await funnelOf(equipmentTable(page), `Filtrar el panel por ${QA.m1.code}`).click()
