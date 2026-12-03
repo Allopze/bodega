@@ -348,7 +348,7 @@ describe("loadTelematicsAlertVehicleIds (el filtro «telemetria=alerta» de Equi
   })
 
   it("coincide con las cifras del Panel: su tamaño está entre el mayor de las dos y su suma", async () => {
-    for (const scope of [[WS_A], [WS_B], [WS_C], [WS_D], "all"] as const) {
+    for (const scope of [[WS_A], [WS_B], [WS_C], [WS_D], "all"] as Array<string[] | "all">) {
       const counts = await countTelematicsAlerts(scope, NOW)
       const size = (await ids(scope)).length
       expect(size).toBeGreaterThanOrEqual(Math.max(counts.notReporting, counts.withAlerts))
