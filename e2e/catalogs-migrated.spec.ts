@@ -161,8 +161,14 @@ test.describe("Catálogos administrativos migrados", () => {
     await expect(dialog).toBeHidden()
     await expect(page.getByRole("cell", { name: supplierName, exact: true })).toBeVisible()
 
+    // Desactivar un proveedor exige motivo desde la auditoría de combustibles (2026-11-28, TRV-4): el
+    // botón de confirmar queda deshabilitado hasta tener los 10 caracteres mínimos.
     await page.getByRole("button", { name: `Desactivar proveedor de combustible ${supplierName}` }).click()
-    await page.getByRole("dialog").getByRole("button", { name: "Desactivar" }).click()
+    const confirmacion = page.getByRole("dialog")
+    await expect(confirmacion).toContainText("¿Desactivar proveedor?")
+    await expect(confirmacion.getByRole("button", { name: "Desactivar" })).toBeDisabled()
+    await confirmacion.getByLabel("Motivo de la desactivación").fill("Baja temporal para validar el ciclo E2E")
+    await confirmacion.getByRole("button", { name: "Desactivar" }).click()
     await expect(page.getByRole("button", { name: `Activar proveedor de combustible ${supplierName}` })).toBeVisible()
     await page.getByRole("button", { name: `Activar proveedor de combustible ${supplierName}` }).click()
     await expect(page.getByRole("button", { name: `Desactivar proveedor de combustible ${supplierName}` })).toBeVisible()
