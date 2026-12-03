@@ -97,13 +97,40 @@ export async function login(page: Page, email = "admin@e2e.chome.cl", password =
  * `matriz-estados.spec.ts`: primero se deja la pestaña en `about:blank` —sin
  * página autenticada no hay precarga que responder— y después se espera a que
  * la cookie realmente no esté.
+ *
+ * Eso no basta con el `fetch(..., { keepalive: true })` de `AppVisitTracker`
+ * (`POST /api/apps/visita`, se dispara al montar la pantalla): sobrevive a
+ * `about:blank` y su 204 también reescribe la cookie de sesión. Con el servidor
+ * cargado la respuesta llega entre `clearCookies()` y la primera lectura, y la
+ * espera de sólo-lectura veía 3 fragmentos de `authjs.session-token` para
+ * siempre (`Expected: 0 Received: 3` en `flota.spec.ts`, "quien no tiene
+ * flota:decommission…"; reproducido retrasando 90 ms esa respuesta). Si la
+ * llegada fuera más tarde aún, el login siguiente quedaría con la identidad de
+ * la sesión anterior. Por eso cada vuelta de la espera VUELVE a borrar y la
+ * sesión se da por cerrada sólo cuando el almacén queda vacío durante una
+ * ventana de calma: es el estado de las cookies lo que se espera, no un
+ * número de milisegundos tras una acción.
  */
 export async function cerrarSesion(page: Page) {
   await page.goto("about:blank")
-  await page.context().clearCookies()
+  const context = page.context()
+  const VENTANA_DE_CALMA_MS = 500
+  let vaciaDesde = 0
   await expect
-    .poll(async () => (await page.context().cookies()).filter((cookie) => cookie.name.includes("authjs.session-token")).length)
-    .toBe(0)
+    .poll(
+      async () => {
+        await context.clearCookies()
+        const conSesion = (await context.cookies()).filter((cookie) => cookie.name.includes("authjs.session-token")).length
+        if (conSesion > 0) {
+          vaciaDesde = 0
+          return `sesión viva (${conSesion} cookies)`
+        }
+        vaciaDesde ||= Date.now()
+        return Date.now() - vaciaDesde >= VENTANA_DE_CALMA_MS ? "cerrada" : "esperando la calma"
+      },
+      { timeout: 15_000, intervals: [100] },
+    )
+    .toBe("cerrada")
 }
 
 /**
