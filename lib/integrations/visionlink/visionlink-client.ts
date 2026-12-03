@@ -329,6 +329,17 @@ export async function fetchVisionLinkAssetSummaries(
 }
 
 /**
+ * Instante ISO UTC a segundos (`2026-12-03T12:00:00Z`). Faults History responde 400
+ * («Invalid endTime value») si la hora trae milisegundos, que es lo que da
+ * `Date.toISOString()`. Un valor que no es fecha es un error de quien llama.
+ */
+function toCatTime(value: string): string {
+  const ms = Date.parse(value)
+  if (!Number.isFinite(ms)) throw new RangeError(`Fecha inválida para VisionLink: ${value}`)
+  return `${new Date(ms).toISOString().slice(0, 19)}Z`
+}
+
+/**
  * Fallas de toda la flota suscrita entre `startTime` y `endTime` (ISO UTC con
  * `Z`). La API acepta hasta 3 meses por consulta y 24 meses hacia atrás; quien
  * llama parte el rango.
@@ -347,8 +358,8 @@ export async function fetchVisionLinkFaults(
   const fetchImpl = options.fetchImpl ?? fetch
   const token = await accessToken(credentials, fetchImpl, options.now ?? Date.now)
   const url = new URL(FAULTS_URL)
-  url.searchParams.set("startTime", range.startTime)
-  url.searchParams.set("endTime", range.endTime)
+  url.searchParams.set("startTime", toCatTime(range.startTime))
+  url.searchParams.set("endTime", toCatTime(range.endTime))
   return fetchCursorPages<VisionLinkFault>(fetchImpl, token, url, "faults")
 }
 

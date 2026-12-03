@@ -304,8 +304,9 @@ describe("fetchVisionLinkFaults", () => {
 
     const url = new URL(String(fetchImpl.mock.calls[1]![0]))
     expect(url.pathname).toBe("/catDigital/faultsHistory/v1/faults")
-    expect(url.searchParams.get("startTime")).toBe("2026-09-04T00:00:00.000Z")
-    expect(url.searchParams.get("endTime")).toBe("2026-12-03T12:00:00.000Z")
+    // Cat rechaza con 400 («Invalid endTime value») una hora con milisegundos: se envía a segundos.
+    expect(url.searchParams.get("startTime")).toBe("2026-09-04T00:00:00Z")
+    expect(url.searchParams.get("endTime")).toBe("2026-12-03T12:00:00Z")
     // «language=es» responde 400: las descripciones llegan en inglés.
     expect(url.searchParams.get("language")).toBeNull()
     expect(result).toHaveLength(1)
