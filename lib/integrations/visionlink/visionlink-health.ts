@@ -17,6 +17,12 @@ export const VISIONLINK_STALE_DAYS = 3
 /** Filas de un mismo código de falla en la ventana de alerta a partir de las cuales «se repite». */
 export const VISIONLINK_REPEAT_THRESHOLD = 20
 export const VISIONLINK_ALERT_WINDOW_DAYS = 7
+/**
+ * La foto de Asset Summary se reescribe cada hora. Con más de estas horas sin reescribirse ya no se sabe si
+ * el equipo dejó de reportar o si lo que se paró es el sync: no se afirma «sin reportar», se avisa que los
+ * datos están viejos.
+ */
+export const VISIONLINK_SNAPSHOT_STALE_HOURS = 6
 /** Cuánto se vuelve a pedir en cada corrida horaria: la falla que llegó tarde se actualiza, no se duplica. */
 export const FAULTS_LOOKBACK_DAYS = 2
 /** Primera corrida con la tabla vacía: la API guarda 24 meses hacia atrás; 729 días queda dentro con cualquier combinación de meses. */
@@ -187,4 +193,25 @@ export function isNotReporting(status: VisionLinkSignalStatus, now: Date): boole
   const signal = lastSignalAt(status)
   if (!signal) return false
   return now.getTime() - Date.parse(signal) > VISIONLINK_STALE_DAYS * DAY_MS
+}
+
+/**
+ * Desde cuándo está sin actualizar la foto de un equipo: su `fetched_at` (ISO) si tiene más de
+ * `VISIONLINK_SNAPSHOT_STALE_HOURS` horas, `null` si está vigente o si no hay hora legible (no se inventa
+ * antigüedad).
+ */
+export function snapshotStaleSince(fetchedAt: string | Date | null | undefined, now: Date): string | null {
+  const ms = fetchedAt ? new Date(fetchedAt).getTime() : NaN
+  if (!Number.isFinite(ms)) return null
+  return now.getTime() - ms > VISIONLINK_SNAPSHOT_STALE_HOURS * 3_600_000 ? new Date(ms).toISOString() : null
+}
+
+/**
+ * «Sin reportar» sobre una foto vigente: `isNotReporting`, salvo que la foto misma esté vieja
+ * (`snapshotStaleSince`), caso en que no se afirma nada. Es la regla de la hoja de vida, del Panel y de
+ * Combustibles › Fuentes; las tres la usan desde aquí para no divergir.
+ */
+export function isNotReportingNow(status: VisionLinkSignalStatus & { fetchedAt: string | Date | null }, now: Date): boolean {
+  if (snapshotStaleSince(status.fetchedAt, now)) return false
+  return isNotReporting(status, now)
 }

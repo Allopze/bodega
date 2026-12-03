@@ -3,9 +3,10 @@ import { db } from "@/db"
 import { fuelVehicles, mantEquipmentProfiles, visionlinkAssetStatus, visionlinkFaults } from "@/db/schema"
 import {
   faultTypeLabel,
-  isNotReporting,
+  isNotReportingNow,
   lastSignalAt,
   severityLabel,
+  snapshotStaleSince,
   VISIONLINK_ALERT_WINDOW_DAYS,
   VISIONLINK_REPEAT_THRESHOLD,
 } from "@/lib/integrations/visionlink/visionlink-health"
@@ -50,8 +51,16 @@ export interface EquipmentTelematics {
   /** Serie normalizada (mayúsculas, sin espacios de los bordes): la llave de las tablas de VisionLink. */
   serialNumber: string
   subscription: string | null
-  /** Cat no lo marca `Reporting`, o su última señal tiene más de `VISIONLINK_STALE_DAYS` días. Sin fila de estado: `false`. */
+  /**
+   * Cat no lo marca `Reporting`, o su última señal tiene más de `VISIONLINK_STALE_DAYS` días. Sin fila de estado, o con la
+   * foto sin actualizar (`snapshotStaleSince`): `false` (no se afirma lo que no se sabe).
+   */
   notReporting: boolean
+  /**
+   * `fetched_at` de la foto (ISO) cuando tiene más de `VISIONLINK_SNAPSHOT_STALE_HOURS` horas: el sync de salud lleva
+   * rato sin correr y lo que se muestra es viejo. `null` con la foto vigente o sin fila de estado.
+   */
+  snapshotStaleSince: string | null
   /** La más reciente entre la hora del horómetro y la de la ubicación (ISO). */
   lastSignalAt: string | null
   hourMeter: number | null
@@ -186,7 +195,8 @@ export async function loadEquipmentTelematics(vehicleId: string, now: Date = new
   return {
     serialNumber: serial,
     subscription: status?.subscription ?? null,
-    notReporting: status ? isNotReporting(signal, now) : false,
+    notReporting: status ? isNotReportingNow({ ...signal, fetchedAt: status.fetchedAt }, now) : false,
+    snapshotStaleSince: status ? snapshotStaleSince(status.fetchedAt, now) : null,
     lastSignalAt: status ? lastSignalAt(signal) : null,
     hourMeter: status?.hourMeter ?? null,
     hourMeterAt,
@@ -203,7 +213,8 @@ export async function loadEquipmentTelematics(vehicleId: string, now: Date = new
 
 /**
  * Equipos Cat del alcance que piden atención, para la celda del Panel:
- * - `notReporting`: con fila de estado y «sin reportar» (`isNotReporting`);
+ * - `notReporting`: con fila de estado y «sin reportar» (`isNotReportingNow`: una foto de más de
+ *   `VISIONLINK_SNAPSHOT_STALE_HOURS` horas no afirma nada);
  * - `withAlerts`: con una falla de gravedad Alta en los últimos 7 días, o con un código que suma
  *   `VISIONLINK_REPEAT_THRESHOLD` filas o más en esos 7 días (un equipo cuenta una vez aunque tenga ambas).
  *
@@ -237,6 +248,7 @@ export async function countTelematicsAlerts(
       deviceStatus: visionlinkAssetStatus.deviceStatus,
       hourMeterAt: visionlinkAssetStatus.hourMeterAt,
       locationAt: visionlinkAssetStatus.locationAt,
+      fetchedAt: visionlinkAssetStatus.fetchedAt,
     }).from(visionlinkAssetStatus).where(inArray(visionlinkAssetStatus.serialNumber, unique)),
     db.selectDistinct({ serial: visionlinkFaults.serialNumber }).from(visionlinkFaults)
       .where(and(inWindow, sql`lower(${visionlinkFaults.severity}) = 'high'`)),
@@ -247,8 +259,8 @@ export async function countTelematicsAlerts(
   ])
 
   const notReportingSerials = new Set(statusRows
-    .filter((row) => isNotReporting({
-      deviceStatus: row.deviceStatus, hourMeterAt: isoOrNull(row.hourMeterAt), locationAt: isoOrNull(row.locationAt),
+    .filter((row) => isNotReportingNow({
+      deviceStatus: row.deviceStatus, hourMeterAt: isoOrNull(row.hourMeterAt), locationAt: isoOrNull(row.locationAt), fetchedAt: row.fetchedAt,
     }, now))
     .map((row) => row.serial))
   const alertSerials = new Set([...highRows, ...repeatingRows].map((row) => row.serial))

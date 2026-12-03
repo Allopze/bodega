@@ -21,6 +21,7 @@ const telematics = (overrides: Partial<EquipmentTelematics> = {}): EquipmentTele
   serialNumber: "W8K01206",
   subscription: "Performance",
   notReporting: false,
+  snapshotStaleSince: null,
   lastSignalAt: "2026-12-02T12:00:00.000Z",
   hourMeter: 1_234.5,
   hourMeterAt: "2026-12-02T12:00:00.000Z",
@@ -60,6 +61,23 @@ describe("tarjeta «Telemetría Cat» de la ficha del equipo", () => {
     const notice = screen.getByRole("status").textContent ?? ""
     expect(notice).toContain("Sin reportar")
     expect(notice).not.toContain("desde")
+  })
+
+  it("con la foto sin actualizar dice desde cuándo, en un aviso neutro, y no afirma «sin reportar»", () => {
+    render(<EquipmentTelematicsCard data={telematics({ snapshotStaleSince: "2026-12-03T10:15:00.000Z" })} />)
+    const notice = screen.getByRole("status")
+    expect(notice.textContent).toBe("Datos de VisionLink sin actualizar desde 03-12-2026 07:15")
+    expect(notice.textContent).not.toContain("Sin reportar")
+    // Neutro: el tono informativo, no el de advertencia que usa «sin reportar».
+    expect(notice.className).toContain("info")
+    expect(notice.className).not.toContain("warning")
+  })
+
+  it("el aviso de foto vieja reemplaza al de sin reportar si ambos llegaran", () => {
+    render(<EquipmentTelematicsCard data={telematics({ notReporting: true, snapshotStaleSince: "2026-12-03T10:15:00.000Z" })} />)
+    const notices = screen.getAllByRole("status")
+    expect(notices).toHaveLength(1)
+    expect(notices[0]!.textContent).toContain("Datos de VisionLink sin actualizar desde")
   })
 
   it("un equipo que reporta no lleva el aviso", () => {

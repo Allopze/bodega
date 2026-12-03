@@ -340,7 +340,7 @@ describe("ficha del equipo: «Notas de pedido y repuestos usados»", () => {
 
 describe("ficha del equipo: «Telemetría Cat»", () => {
   const telematics: EquipmentDetailData["telematics"] = {
-    serialNumber: "W8K01206", subscription: "Performance", notReporting: true, lastSignalAt: "2026-08-27T15:00:00.000Z",
+    serialNumber: "W8K01206", subscription: "Performance", notReporting: true, snapshotStaleSince: null, lastSignalAt: "2026-08-27T15:00:00.000Z",
     hourMeter: 5_400, hourMeterAt: "2026-08-27T15:00:00.000Z", fuelLevelPct: null, fuelLevelAt: null, address: null, locationAt: null,
     lifetimeFuelLiters: null, faults: [], highCount7d: 0, repeating: [],
   }

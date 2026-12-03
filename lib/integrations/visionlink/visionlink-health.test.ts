@@ -5,9 +5,12 @@ import {
   faultToRow,
   faultTypeLabel,
   isNotReporting,
+  isNotReportingNow,
   lastSignalAt,
   severityLabel,
+  snapshotStaleSince,
   summaryToRow,
+  VISIONLINK_SNAPSHOT_STALE_HOURS,
   VISIONLINK_STALE_DAYS,
 } from "./visionlink-health"
 
@@ -161,5 +164,41 @@ describe("lastSignalAt", () => {
   it("toma la más reciente de las dos y devuelve null sin ninguna", () => {
     expect(lastSignalAt({ hourMeterAt: "2026-12-01T00:00:00.000Z", locationAt: "2026-12-02T00:00:00.000Z" })).toBe("2026-12-02T00:00:00.000Z")
     expect(lastSignalAt({ hourMeterAt: null, locationAt: null })).toBeNull()
+  })
+})
+
+describe("snapshotStaleSince", () => {
+  const NOW = new Date("2026-12-03T15:00:00Z")
+  const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString()
+
+  it("la foto de más de 6 horas es vieja y devuelve su fetched_at", () => {
+    expect(VISIONLINK_SNAPSHOT_STALE_HOURS).toBe(6)
+    expect(snapshotStaleSince(hoursAgo(7), NOW)).toBe(hoursAgo(7))
+    expect(snapshotStaleSince(new Date(hoursAgo(30)), NOW)).toBe(hoursAgo(30))
+  })
+
+  it("una foto reciente, o justo de 6 horas, no es vieja", () => {
+    expect(snapshotStaleSince(hoursAgo(1), NOW)).toBeNull()
+    expect(snapshotStaleSince(hoursAgo(6), NOW)).toBeNull()
+  })
+
+  it("sin fetched_at legible no se inventa antigüedad", () => {
+    expect(snapshotStaleSince(null, NOW)).toBeNull()
+    expect(snapshotStaleSince("no es una fecha", NOW)).toBeNull()
+  })
+})
+
+describe("isNotReportingNow", () => {
+  const NOW = new Date("2026-12-03T15:00:00Z")
+  const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString()
+  const mute = { deviceStatus: "Not Reporting", hourMeterAt: hoursAgo(100), locationAt: hoursAgo(100) }
+
+  it("con la foto vigente decide igual que isNotReporting", () => {
+    expect(isNotReportingNow({ ...mute, fetchedAt: hoursAgo(1) }, NOW)).toBe(true)
+    expect(isNotReportingNow({ deviceStatus: "Reporting", hourMeterAt: hoursAgo(1), locationAt: null, fetchedAt: hoursAgo(1) }, NOW)).toBe(false)
+  })
+
+  it("con la foto de más de 6 horas no afirma «sin reportar»", () => {
+    expect(isNotReportingNow({ ...mute, fetchedAt: hoursAgo(7) }, NOW)).toBe(false)
   })
 })

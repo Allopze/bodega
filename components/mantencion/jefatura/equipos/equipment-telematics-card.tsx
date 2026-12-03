@@ -63,7 +63,12 @@ export function EquipmentTelematicsCard({ data }: { data: EquipmentTelematics })
       title="Telemetría Cat"
       action={data.subscription ? <span className="text-xs text-[var(--color-text-muted)]">Suscripción {data.subscription}</span> : undefined}
     >
-      {data.notReporting && (
+      {data.snapshotStaleSince ? (
+        // Foto vieja: no se sabe si el equipo reporta o si lo parado es el sync; se dice qué tan vieja es y nada más.
+        <Callout tone="info" className="mb-3">
+          Datos de VisionLink sin actualizar desde {formatDateTime(data.snapshotStaleSince)}
+        </Callout>
+      ) : data.notReporting && (
         <Callout tone="warning" className="mb-3">
           {data.lastSignalAt ? `Sin reportar desde ${formatDate(data.lastSignalAt)}` : "Sin reportar: Cat no registra ninguna señal del equipo."}
         </Callout>

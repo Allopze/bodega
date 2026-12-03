@@ -27,15 +27,18 @@ const { loadEquipmentTelematics, countTelematicsAlerts } = await import("@/lib/s
 const NOW = new Date("2026-12-03T15:00:00.000Z")
 const DAY_MS = 86_400_000
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY_MS).toISOString()
+const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString()
 
 const WS_A = "ws-tel-a"
 const WS_B = "ws-tel-b"
+const WS_C = "ws-tel-c"
 const TYPE = "t-tel"
 const BRAND = "b-tel"
 
 const V = {
   repeat: "v-tel-repeat", noSerial: "v-tel-noserial", other: "v-tel-other", notReporting: "v-tel-notrep", stale: "v-tel-stale",
   retired: "v-tel-retired", noProfile: "v-tel-noprofile", many: "v-tel-many", old: "v-tel-old", unlinked: "v-tel-unlinked",
+  snapshotOld: "v-tel-snapold", snapshotEdge: "v-tel-snapedge",
 } as const
 
 let seq = 0
@@ -86,6 +89,7 @@ beforeAll(async () => {
   await testDb.insert(schema.worksites).values([
     { id: WS_A, name: "Cholguán", code: "FN-TLA", isActive: true },
     { id: WS_B, name: "Teno", code: "FN-TLB", isActive: true },
+    { id: WS_C, name: "Mulchén", code: "FN-TLC", isActive: true },
   ])
   await testDb.insert(schema.fuelEquipmentTypes).values({
     id: TYPE, slug: "tel", name: "Cargador", category: "heavy", defaultMeterType: "hour_meter", defaultPerformanceUnit: "liters_per_hour",
@@ -135,6 +139,14 @@ beforeAll(async () => {
 
   // Serie con vehículo pero sin nada en VisionLink: no hay telemetría.
   await addVehicle(V.unlinked, { serial: "NOVL0001" })
+
+  // La foto es de hace 8 horas: el sync de salud lleva rato sin correr. Aunque la foto diga «Not Reporting» no se sabe
+  // si el equipo dejó de reportar o si lo que está viejo es la foto: no se afirma «sin reportar». Va sola en su faena.
+  await addVehicle(V.snapshotOld, { serial: "SNAPOLD1", worksiteId: WS_C })
+  await addStatus("SNAPOLD1", { deviceStatus: "Not Reporting", hourMeterAt: daysAgo(6), locationAt: daysAgo(6), fetchedAt: hoursAgo(8) })
+  // Justo de 6 horas todavía es una foto vigente.
+  await addVehicle(V.snapshotEdge, { serial: "SNAPEDGE", worksiteId: WS_C })
+  await addStatus("SNAPEDGE", { deviceStatus: "Not Reporting", hourMeterAt: daysAgo(6), locationAt: daysAgo(6), fetchedAt: hoursAgo(6) })
 })
 
 describe("loadEquipmentTelematics", () => {
@@ -213,6 +225,23 @@ describe("loadEquipmentTelematics", () => {
     expect(data.faults).toEqual([])
   })
 
+  it("una foto de más de 6 horas no afirma «sin reportar»: sale snapshotStaleSince con su fetched_at", async () => {
+    const data = (await loadEquipmentTelematics(V.snapshotOld, NOW))!
+    expect(data.notReporting).toBe(false)
+    expect(data.snapshotStaleSince).toBe(hoursAgo(8))
+    // Lo que sí se sabe de la foto sigue saliendo.
+    expect(data.hourMeter).toBe(1234.5)
+  })
+
+  it("una foto vigente (y la de justo 6 horas) no lleva snapshotStaleSince y conserva su sin reportar", async () => {
+    const fresh = (await loadEquipmentTelematics(V.notReporting, NOW))!
+    expect(fresh.snapshotStaleSince).toBeNull()
+    expect(fresh.notReporting).toBe(true)
+    const edge = (await loadEquipmentTelematics(V.snapshotEdge, NOW))!
+    expect(edge.snapshotStaleSince).toBeNull()
+    expect(edge.notReporting).toBe(true)
+  })
+
   it("un dato que Cat no entregó queda null, no 0", async () => {
     const data = (await loadEquipmentTelematics(V.repeat, NOW))!
     expect(data.fuelLevelPct).toBeNull()
@@ -232,7 +261,7 @@ describe("countTelematicsAlerts", () => {
 
   it("con alcance total suma todas las faenas y deja fuera retirados y equipos sin perfil de Mantención", async () => {
     // withAlerts: repeat + other + many (22 filas del mismo código). Retirado y sin perfil tienen falla Alta y no cuentan.
-    expect(await countTelematicsAlerts("all", NOW)).toEqual({ notReporting: 2, withAlerts: 3 })
+    expect(await countTelematicsAlerts("all", NOW)).toEqual({ notReporting: 3, withAlerts: 3 })
   })
 
   it("equipo Not Reporting cuenta en notReporting y uno con señal de hace 4 días también", async () => {
@@ -240,6 +269,13 @@ describe("countTelematicsAlerts", () => {
     expect(notReporting!.notReporting).toBe(true)
     expect(stale!.notReporting).toBe(true)
     expect((await countTelematicsAlerts([WS_A], NOW)).notReporting).toBe(2)
+  })
+
+  it("la foto de más de 6 horas no cuenta equipos «sin reportar»; la vigente sí", async () => {
+    // WS_C: uno con foto de hace 8 horas (no se sabe) y otro con foto de justo 6 horas (vigente y sin reportar).
+    expect(await countTelematicsAlerts([WS_C], NOW)).toEqual({ notReporting: 1, withAlerts: 0 })
+    // Con la foto aún más vieja, ninguno cuenta.
+    expect(await countTelematicsAlerts([WS_C], new Date(NOW.getTime() + 2 * 3_600_000))).toEqual({ notReporting: 0, withAlerts: 0 })
   })
 
   it("una falla Alta de hace más de 7 días ya no cuenta como alerta", async () => {

@@ -24,7 +24,7 @@ import { listCopecPeriodCoverage } from "@/lib/combustibles/copec-coverage-store
 import { toChileInstantRange } from "@/lib/combustibles/period/adapters"
 import type { ResolvedFuelPeriod } from "@/lib/combustibles/period/types"
 import { listTaeImportBatches } from "@/lib/combustibles/tae-import-ledger"
-import { isNotReporting } from "@/lib/integrations/visionlink/visionlink-health"
+import { isNotReportingNow } from "@/lib/integrations/visionlink/visionlink-health"
 import { loadVisionLinkConfig } from "@/lib/integrations/visionlink/visionlink-settings"
 import { describeProviderPendingItems, listProviderPendingItems } from "@/lib/combustibles/provider-pending-items"
 import { logger } from "@/lib/logger"
@@ -416,9 +416,9 @@ function isoInstant(value: string | null): string | null {
 
 /**
  * Cuántos equipos Cat no reportan según la foto de VisionLink (`visionlink_asset_status`), con la misma definición del
- * Panel de Mantención y de la hoja de vida (`isNotReporting`). Quien ve todo cuenta toda la foto, también las series que
- * todavía no están en la flota; un rol de faena, sólo los equipos de sus faenas (cruce por serie normalizada, como la
- * lectura de Mantención).
+ * Panel de Mantención y de la hoja de vida (`isNotReportingNow`: una foto de más de 6 horas no afirma nada). Quien ve
+ * todo cuenta toda la foto, también las series que todavía no están en la flota; un rol de faena, sólo los equipos de
+ * sus faenas (cruce por serie normalizada, como la lectura de Mantención).
  */
 async function countNotReportingEquipment(ctx: Ctx, now: Date): Promise<number> {
   const scope = worksiteScopeSql(ctx.session, fuelVehicles.worksiteId)
@@ -427,11 +427,12 @@ async function countNotReportingEquipment(ctx: Ctx, now: Date): Promise<number> 
     deviceStatus: visionlinkAssetStatus.deviceStatus,
     hourMeterAt: visionlinkAssetStatus.hourMeterAt,
     locationAt: visionlinkAssetStatus.locationAt,
+    fetchedAt: visionlinkAssetStatus.fetchedAt,
   }).from(visionlinkAssetStatus)
   const rows = scope
     ? await photo.innerJoin(fuelVehicles, sql`upper(trim(${fuelVehicles.serialNumber})) = ${visionlinkAssetStatus.serialNumber}`).where(scope)
     : await photo
-  const silent = rows.filter((row) => isNotReporting({ deviceStatus: row.deviceStatus, hourMeterAt: isoInstant(row.hourMeterAt), locationAt: isoInstant(row.locationAt) }, now))
+  const silent = rows.filter((row) => isNotReportingNow({ deviceStatus: row.deviceStatus, hourMeterAt: isoInstant(row.hourMeterAt), locationAt: isoInstant(row.locationAt), fetchedAt: row.fetchedAt }, now))
   // Una serie repetida en la flota no es otro equipo de Cat: se cuenta por serie.
   return new Set(silent.map((row) => row.serial)).size
 }

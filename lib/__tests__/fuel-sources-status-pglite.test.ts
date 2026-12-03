@@ -428,6 +428,22 @@ describe("estado de las fuentes de datos (PostgreSQL)", () => {
       })
     })
 
+    it("una foto de más de 6 horas no cuenta equipos sin reportar: lo viejo es la foto, no necesariamente el equipo", async () => {
+      await withTelemetry()
+      await inMemoryDb.insert(schema.visionlinkAssetStatus).values([
+        asset("CAT-MUDO-VIEJO", { deviceStatus: "Not Reporting", fetchedAt: hoursAgo(8) }),
+        asset("CAT-MUDO", { deviceStatus: "Not Reporting" }),
+      ])
+      await syncOn(async () => {
+        // Sólo el de la foto vigente.
+        expect(facts(await getFuelSourceStatuses(global(), monthPeriod))).toContainEqual({ label: sin, value: "1" })
+      })
+      await inMemoryDb.delete(schema.visionlinkAssetStatus).where(eq(schema.visionlinkAssetStatus.serialNumber, "CAT-MUDO"))
+      await syncOn(async () => {
+        expect(facts(await getFuelSourceStatuses(global(), monthPeriod)).map((fact) => fact.label)).not.toContain(sin)
+      })
+    })
+
     it("si todos reportan no agrega la fila", async () => {
       await withTelemetry()
       await inMemoryDb.insert(schema.visionlinkAssetStatus).values([asset("CAT-SANO"), asset("CAT-OTRO")])
