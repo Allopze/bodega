@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test"
 import ExcelJS from "exceljs"
 import postgres from "postgres"
 import sharp from "sharp"
+import { SIN_OT_ALERT_SINCE_ISO } from "../lib/services/mantencion/records-filters"
 import { resolveE2eDatabaseUrl } from "./environment"
 import { expectPageTitle, login, textoVisible } from "./helpers"
 
@@ -49,6 +50,15 @@ const rec: Record<"A" | "B" | "C" | "D", Seeded> = {
 const photoIds = { a1: randomUUID(), a2: randomUUID(), b1: randomUUID(), b2: randomUUID(), b3: randomUUID(), c1: randomUUID(), c2: randomUUID() }
 
 const chileDay = (offset = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(new Date(Date.now() + offset * 86_400_000))
+/**
+ * Cuándo «recibió» la plataforma los cuatro sembrados: una hora ANTES del corte de «Registro sin OT» (`SIN_OT_ALERT_SINCE_ISO`,
+ * 2026-12-02 00:00 en Chile). Ninguno tiene OT, y desde el corte un registro de preventiva o correctiva recibido sin OT lleva esa
+ * alerta, igual que el salto de lectura o el duplicado. Estas pruebas hablan de las otras alertas —«Por revisar» pone primero lo que
+ * tiene alguna, y A es el que no— así que se siembran como los de antes de la regla, que son los únicos que hoy pueden estar sin OT.
+ * La regla misma la cubre `mantencion-hitos.spec.ts` (un registro recibido ahora) y la suite PGlite. Un instante fijo, no «ahora»:
+ * «ahora» cae después del corte para siempre, a cualquier hora del día, y A quedaría alertado como D.
+ */
+const RECIBIDO = new Date(Date.parse(SIN_OT_ALERT_SINCE_ISO) - 3_600_000).toISOString()
 /** Errores de consola y de página de UNA prueba (§16: la consola de las E2E no debe traer errores). */
 function trackConsole(page: Page): string[] {
   const errors: string[] = []
@@ -132,7 +142,7 @@ test("siembra de registros propios con fotos reales", async () => {
     const base = (id: string, folio: string, kind: "P" | "C", v: Vehicle, registeredBy: string, executorUserId: string, executorKind: string, executorName: string, workDate: string, reading: number) => ({
       id, folio, kind, vehicle_id: v.id, equipment_snapshot: snapshot(v), worksite_id: v.worksite_id, out_of_worksite: false, reading, unit: "km",
       work_date: workDate, registered_by: registeredBy, executor_kind: executorKind, executor_user_id: executorUserId, executor_name: executorName,
-      signed_at: now, received_at: now,
+      signed_at: RECIBIDO, received_at: RECIBIDO,
     })
     const preventive = { schedule_version: 1, schedule_name_snapshot: "Camiones y tractos", interval_value: 40_000, suggested_interval_value: 40_000, notes: "Sin novedad en la revisión" }
 
@@ -173,14 +183,14 @@ test("siembra de registros propios con fotos reales", async () => {
     await sql`insert into mant_record_drivers ${sql({ record_id: rec.B.id, driver_id: driver.id, driver_name: driver.name })}`
 
     // Fotos de verdad en el disco que sirve `/api/mantencion/fotos/{id}`. La segunda de A trae un
-    // sello de hace 100 días y ningún período sin señal: el detalle debe advertirlo (regla 8).
+    // sello de hace 100 días (respecto de la recepción) y ningún período sin señal: el detalle debe advertirlo (regla 8).
     const directory = path.join(process.cwd(), "storage", "mantencion")
     mkdirSync(directory, { recursive: true })
     const png = await sharp({ create: { width: 640, height: 480, channels: 3, background: "#4b4f54" } }).png().toBuffer()
     const photos: Array<[string, string, string, string]> = [
-      [photoIds.a1, rec.A.id, "filtros", now], [photoIds.a2, rec.A.id, "sticker", new Date(Date.now() - 100 * 86_400_000).toISOString()],
-      [photoIds.b1, rec.B.id, "correctiva", now], [photoIds.b2, rec.B.id, "correctiva", now], [photoIds.b3, rec.B.id, "correctiva", now],
-      [photoIds.c1, rec.C.id, "filtros", now], [photoIds.c2, rec.C.id, "sticker", now],
+      [photoIds.a1, rec.A.id, "filtros", RECIBIDO], [photoIds.a2, rec.A.id, "sticker", new Date(Date.parse(RECIBIDO) - 100 * 86_400_000).toISOString()],
+      [photoIds.b1, rec.B.id, "correctiva", RECIBIDO], [photoIds.b2, rec.B.id, "correctiva", RECIBIDO], [photoIds.b3, rec.B.id, "correctiva", RECIBIDO],
+      [photoIds.c1, rec.C.id, "filtros", RECIBIDO], [photoIds.c2, rec.C.id, "sticker", RECIBIDO],
     ]
     // `sort_order` es único por registro: el servicio lo asigna por índice y la base
     // (migración 0371) ahora lo exige. El fixture debe hacer lo mismo.

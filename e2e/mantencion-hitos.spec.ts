@@ -12,6 +12,11 @@ import { expectPageTitle, login } from "./helpers"
  * app y los dos de la spec de jefatura), y la borra al terminar. El registro es el que dejaría un teléfono con la versión
  * anterior de la app: el servicio hecho (40.000 km) no es el pendiente ni el siguiente, y nadie decidió saltarse nada.
  *
+ * Sin OT y recibido ahora: desde el corte del 2026-12-02 00:00 (Chile) —`SIN_OT_ALERT_SINCE_ISO`— eso es también «Registro sin OT»
+ * (la cola guardada de un teléfono con la app anterior es justo el caso que la regla marca). Por eso, al confirmar el hito el aviso
+ * del hito se va pero la lista de alertas NO queda vacía: queda la de «Registro sin OT» (en el detalle, «Registro sin orden de
+ * trabajo»). Es así a cualquier hora del día desde el corte: la regla compara instantes, no días.
+ *
  * Qué prueba: que jefatura (con `mant:schedules:manage`) ve el aviso y la bandeja, confirma el hito eligiendo entre los que
  * corresponden al servicio hecho, con su motivo, y que queda con su nombre; y que el supervisor (que no tiene ese permiso) ve el
  * aviso pero no el botón. Los locators siguen «Locators in this repository» de AGENTS.md.
@@ -96,6 +101,7 @@ test("jefatura ve el hito por confirmar en la bandeja y en el detalle, y lo conf
   await page.goto(`/mantencion/registros/${record.id}`)
   const alerts = page.getByRole("list", { name: "Alertas del registro" })
   await expect(alerts).toContainText("Hito por confirmar")
+  await expect(alerts).toContainText("Registro sin orden de trabajo")
   await expect(page.getByText(/Hito por confirmar: El servicio hecho no es el que tocaba ni el siguiente|Hito por confirmar: Se hizo el servicio siguiente al que tocaba, sin decisión de jefatura/).first()).toBeVisible()
 
   // «Confirmar hito»: los candidatos son los hitos del servicio hecho (40.000 km), los más cercanos a la lectura primero, escritos
@@ -120,9 +126,12 @@ test("jefatura ve el hito por confirmar en la bandeja y en el detalle, y lo conf
   await submit.click()
   await expect(dialog).toHaveCount(0)
 
-  // Queda con su nombre y su motivo, y el aviso desaparece.
+  // Queda con su nombre y su motivo, y el aviso del hito desaparece: sólo sobrevive el de «Registro sin orden de trabajo» (ver arriba).
   await expect(page.getByText(new RegExp(`Hito de 40\\.000 km confirmado por Jefatura Mantención E2E.*Motivo: ${MOTIVO}`))).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole("list", { name: "Alertas del registro" })).toHaveCount(0)
+  const remaining = page.getByRole("list", { name: "Alertas del registro" })
+  await expect(remaining).not.toContainText("Hito por confirmar")
+  await expect(remaining).toContainText("Registro sin orden de trabajo")
+  await expect(remaining.getByRole("listitem")).toHaveCount(1)
   await expect(page.getByRole("button", { name: "Confirmar hito", exact: true })).toHaveCount(0)
 
   await withSql(async (sql) => {
