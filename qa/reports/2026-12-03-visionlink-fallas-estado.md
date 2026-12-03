@@ -37,9 +37,24 @@ Capturas en `qa/reports/2026-12-03-visionlink-fallas-estado/`.
 - Migración 0413 (dos tablas nuevas). Sin `db:sync-rbac`, sin backfill aparte: la primera corrida horaria de `fuel-visionlink-hourly` baja 24 meses de fallas (~9 llamadas, segundos).
 - Timeout del runner para `fuel-visionlink-hourly` subió a 5 min.
 
+## Revisión final (Opus) y correcciones
+
+Sin hallazgos altos. Corregidos (commits 286736ee6…238089970):
+
+- **M1** Huecos de fallas: el rango se mide desde la última falla nueva vista (`max(first_seen_at)`), así un corte de N días se recupera solo; una ventana rechazada deja el paso de salud en `partial` (salvo la más antigua con 400, tope de 24 meses). Script manual `npm run db:backfill-visionlink-faults -- --from=YYYY-MM-DD`.
+- **M2** Una foto de VisionLink de más de 6 h no afirma «sin reportar» (ficha, Panel, Fuentes); la tarjeta dice «Datos de VisionLink sin actualizar desde …».
+- **B1** Llave por instante normalizado; `occurrences` y `received_at` nunca retroceden (`greatest`). La composición de la llave se mantuvo: contra la API real, 801 fallas crudas = 801 llaves nuestras; la llave sugerida por Cat (serie + recepción + ocurrencia) habría fundido 28.
+- **B2** Checksum de 0413 registrado.
+- **B3/A1** La celda «Equipos Cat» lleva a `/mantencion/equipos?telemetria=alerta` (filtro nuevo, chip removible «Telemetría Cat: con alerta»; el Excel lo respeta).
+- **B4** El paso de salud corre aunque los tramos estén tomados o fallen.
+- **B5** La tarjeta deduplica grupos por su llave cruda.
+- Catálogo de integraciones vigila `fuel-visionlink-health` (3 h).
+
+Reverificación: `visionlink_faults` vaciada y recargada en `bodega_dev` y en la base E2E (2.961 / 2.960 fallas, 0 ventanas fallidas; segunda corrida 0 insertadas, sin duplicados). Navegador: la celda del Panel lleva a la lista filtrada con exactamente los 2 equipos que cuenta (CR-35 y KA-81) y el chip a la vista (`equipos-filtrados.png`); sin errores de consola. Typecheck OK; suites tocadas en verde (3652 rápidos, 120 PGlite).
+
 ## Riesgos y límites conocidos
 
-- Si en la primera corrida falla una ventana intermedia por timeout o 5xx, ese tramo no se rellena solo (desde la 2.ª corrida se piden 2 días). Queda en `failedWindows` y en el log; se rellena con `syncVisionLinkHealth(creds, { from })`.
-- Con la sincronización encendida pero el paso de salud fallando de forma sostenida, la foto envejece y Fuentes/Panel mostrarían todos los equipos «sin reportar».
-- La celda «Equipos Cat» puede llevar la franja del Panel a 5 celdas (A1 habla de 4 tiles); sólo aparece cuando hay algo que atender y es texto, no un tile numérico.
+- Con la sincronización encendida pero sin fallas nuevas en toda la flota durante N días, cada corrida horaria pide N+2 días (tope 729, ≤ 9 ventanas): idempotente y barato, pero crece con la quietud.
+- La celda «Equipos Cat» puede llevar la franja del Panel a 5 celdas (A1 habla de 4 tiles); sólo aparece cuando hay algo que atender, es texto y lleva a su subconjunto.
+- Una serie que sale de la suscripción conserva su última foto; tras 6 h sin actualizarse deja de contarse como «sin reportar».
 - Descripciones de fallas en inglés (la API no acepta `language=es`).
