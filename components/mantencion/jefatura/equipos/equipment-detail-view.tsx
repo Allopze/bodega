@@ -22,6 +22,7 @@ import { EquipmentInsuranceCard, insuranceNeedsAttention } from "./equipment-ins
 import { EquipmentLifeSection } from "./equipment-life-section"
 import { EquipmentPartsCard } from "./equipment-parts-card"
 import { EquipmentPlanCard, EquipmentStatusCard } from "./equipment-read-sections"
+import { EquipmentTelematicsCard } from "./equipment-telematics-card"
 import type { EquipmentDetailData, EquipmentEditData } from "./equipment-detail-types"
 
 /**
@@ -249,6 +250,12 @@ export function EquipmentDetailView({
           )}
         </div>
         <div className="flex flex-col gap-5">
+          {/*
+            La telemetría de Cat va arriba de la columna lateral, a la par del estado de mantención: es el mismo equipo
+            medido por la máquina. No se mete entre el estado y el historial de mantenciones, que debe quedar justo
+            después del estado (crítica 2026-12-01). Sin telemetría (`null`/ausente) no se dibuja nada.
+          */}
+          {data.telematics && <EquipmentTelematicsCard data={data.telematics} />}
           {insuranceFirst && insurance}
           <EquipmentHistoryList entries={data.history} />
           {data.purchases && <VehiclePurchasesCard records={data.purchases} {...data.purchaseLinks} />}

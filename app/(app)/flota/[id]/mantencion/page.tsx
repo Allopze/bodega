@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { can, canAny } from "@/lib/auth/can"
+import { logger } from "@/lib/logger"
 import { getWorkOrderConsumptionImpact } from "@/lib/services/fleet"
 import { formatNumber } from "@/lib/mantencion/format"
 import { equipmentScope, recordVisibility, recordVisibilitySql, viewerFromSession } from "@/lib/services/mantencion/access"
@@ -20,6 +21,7 @@ import { loadEquipmentInsurance, loadEquipmentWorkOrders, loadLifeRows, loadLife
 import { loadEquipmentTimeline } from "@/lib/services/mantencion/maintenance-work"
 import { listEquipmentHistory } from "@/lib/services/mantencion/equipment-history"
 import { loadEquipmentParts } from "@/lib/services/mantencion/equipment-parts"
+import { loadEquipmentTelematics } from "@/lib/services/mantencion/equipment-telematics"
 import { noteVisibility } from "@/lib/services/mantencion/parts-notes/access"
 import { loadEquipmentCurrents } from "@/lib/services/mantencion/equipment-resolve"
 type EquipmentCurrentRow = Awaited<ReturnType<typeof loadEquipmentCurrents>>[number]
@@ -107,7 +109,7 @@ export default async function EquipmentDetailPage({
   // historial: el mismo permiso que decidía la visibilidad de «Historial anterior». Su alcance lo aplica el servicio.
   // Quien la ve no recibe además la lista de lo firmado (la línea de tiempo ya lo trae): no se consulta en balde.
   const canSeeHistory = canAny(session, "mant:records:view_all", "mant:records:view_worksite")
-  const [history, life, totals, insurance, recordCount, schedules, workOrders, timeline, purchases, parts] = await Promise.all([
+  const [history, life, totals, insurance, recordCount, schedules, workOrders, timeline, purchases, parts, telematics] = await Promise.all([
     listEquipmentHistory(id),
     canSeeHistory ? Promise.resolve({ rows: [], hasMore: false }) : loadLifeRows(id, visibility, { limit: lifeLimit }),
     canSeeHistory ? Promise.resolve(NO_LIFE_TOTALS) : loadLifeTotals(id, visibility),
@@ -120,6 +122,11 @@ export default async function EquipmentDetailPage({
     canSeePurchases ? getVehiclePurchaseHistory(id) : Promise.resolve(null),
     // Notas de pedido y repuestos usados: cada lista llega recortada a su alcance y `null` si no hay permiso para verla.
     loadEquipmentParts(id, viewer),
+    // Fallas y estado que informa Cat: informativo, la ficha no cae si la lectura falla (la tarjeta simplemente no se dibuja).
+    loadEquipmentTelematics(id).catch((error: unknown) => {
+      logger.warn("[ficha-mantencion] no se pudo leer la telemetría Cat del equipo", error)
+      return null
+    }),
   ])
 
   // El efecto de cada OT cerrada en el rendimiento: dato del log de combustible, con su permiso.
@@ -217,6 +224,7 @@ export default async function EquipmentDetailPage({
       canOpenNotes: noteVisibility(viewer).kind !== "none",
       canOpenWorkOrders: canAny(session, "mant:ot:view_worksite", "mant:ot:view_all", "mant:ot:execute"),
     },
+    telematics,
   }
 
   // «Editar plan de mantención»: pauta, lectura inicial y baja. La identidad se edita en «Editar vehículo».

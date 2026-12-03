@@ -1,0 +1,116 @@
+import type { ReactNode } from "react"
+import { Badge } from "@/components/ui/badge"
+import { Callout } from "@/components/ui/callout"
+import { DetailItem } from "@/components/ui/detail-item"
+import { PriorityBadge, type Priority } from "@/components/ui/priority-badge"
+import { formatNumber, plural } from "@/lib/mantencion/format"
+import type { EquipmentFaultGroup, EquipmentTelematics } from "@/lib/services/mantencion/equipment-telematics"
+import { formatDate, formatDateTime } from "@/lib/utils"
+import { SectionCard } from "../shared/section-card"
+import { NoBreak, ValueOnDate } from "./equipment-read-sections"
+
+/** La gravedad ya llega en español (`severityLabel`); aquí sólo se elige el tono: Alta > Media > el resto, que va neutro. */
+const SEVERITY_PRIORITY: Record<string, Priority> = { Alta: "critical", Media: "high", Baja: "low" }
+
+/** Dato que Cat no entregó: se dice, no se pone un 0 que parecería una lectura real. */
+const NO_DATA = <span className="font-normal text-[var(--color-text-subtle)]">Sin dato</span>
+
+/** Un grupo es «el mismo» por código y descripción: la misma llave con la que la lectura los agrupa. */
+const groupKey = (group: EquipmentFaultGroup) => `${group.code}\u0000${group.description}`
+
+/** Un valor con la fecha en que Cat lo midió; sin valor, «Sin dato» (la fecha de nada no se muestra). */
+function measured(value: ReactNode | null, at: string | null): ReactNode {
+  if (value === null) return NO_DATA
+  return at ? <ValueOnDate value={value} date={at} /> : value
+}
+
+function FaultRow({ group, repeating }: { group: EquipmentFaultGroup; repeating: boolean }) {
+  return (
+    <li className="py-2.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <PriorityBadge priority={SEVERITY_PRIORITY[group.severity] ?? "low"} label={group.severity} />
+        {repeating && <Badge variant="signal" size="sm">Se repite</Badge>}
+        {/* Cat describe en inglés y a veces no describe: el código ocupa su lugar. */}
+        <span className="min-w-0 text-sm font-medium text-[var(--color-text)]">{group.description || group.code}</span>
+      </div>
+      <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+        {group.type} ·{" "}
+        {group.description && <><span className="font-mono">{group.code}</span> · </>}
+        {plural(group.rows, "registro", "registros")} ·{" "}
+        {repeating && <>{formatNumber(group.rows7d)} en 7 días · </>}
+        última {formatDateTime(group.lastAt)}
+      </p>
+    </li>
+  )
+}
+
+/**
+ * Telemetría Cat (VisionLink) en la hoja de vida del equipo: si reporta, lo último que midió y las fallas de los
+ * últimos 90 días agrupadas por código. Arriba van los grupos que se repiten (`repeating`, calculados sobre todos
+ * los grupos), y debajo el resto de `faults` sin duplicar los que ya salieron.
+ */
+export function EquipmentTelematicsCard({ data }: { data: EquipmentTelematics }) {
+  const repeatingKeys = new Set(data.repeating.map(groupKey))
+  const rest = data.faults.filter((group) => !repeatingKeys.has(groupKey(group)))
+  const rows = [
+    ...data.repeating.map((group) => ({ group, repeating: true })),
+    ...rest.map((group) => ({ group, repeating: false })),
+  ]
+
+  return (
+    <SectionCard
+      title="Telemetría Cat"
+      action={data.subscription ? <span className="text-xs text-[var(--color-text-muted)]">Suscripción {data.subscription}</span> : undefined}
+    >
+      {data.notReporting && (
+        <Callout tone="warning" className="mb-3">
+          {data.lastSignalAt ? `Sin reportar desde ${formatDate(data.lastSignalAt)}` : "Sin reportar: Cat no registra ninguna señal del equipo."}
+        </Callout>
+      )}
+      {/* Columnas por ancho de la tarjeta, no del viewport: va en la columna lateral de la ficha. */}
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-x-4 gap-y-3">
+        <DetailItem
+          layout="stacked"
+          mono
+          label="Horómetro Cat"
+          value={measured(data.hourMeter === null ? null : <NoBreak>{formatNumber(data.hourMeter)} h</NoBreak>, data.hourMeterAt)}
+        />
+        <DetailItem
+          layout="stacked"
+          mono
+          label="Estanque"
+          value={measured(data.fuelLevelPct === null ? null : <NoBreak>{formatNumber(data.fuelLevelPct)} %</NoBreak>, data.fuelLevelAt)}
+        />
+        <DetailItem
+          layout="stacked"
+          mono
+          label="Combustible total"
+          value={data.lifetimeFuelLiters === null ? NO_DATA : <NoBreak>{formatNumber(data.lifetimeFuelLiters)} L</NoBreak>}
+        />
+        <DetailItem
+          layout="stacked"
+          className="col-span-full"
+          label="Última ubicación"
+          value={measured(data.address || null, data.locationAt)}
+        />
+      </dl>
+      <div className="mt-4 border-t border-[var(--color-border)] pt-3">
+        {rows.length === 0 ? (
+          <p className="text-sm text-[var(--color-text-muted)]">Sin fallas en los últimos 90 días</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <h3 className="text-eyebrow">Fallas de los últimos 90 días</h3>
+              {data.highCount7d > 0 && (
+                <span className="text-xs font-semibold text-[var(--color-danger-ink)]">{plural(data.highCount7d, "alta", "altas")} en 7 días</span>
+              )}
+            </div>
+            <ul aria-label="Fallas de los últimos 90 días" className="divide-y divide-[var(--color-border)]">
+              {rows.map(({ group, repeating }, index) => <FaultRow key={`${index}:${groupKey(group)}`} group={group} repeating={repeating} />)}
+            </ul>
+          </>
+        )}
+      </div>
+    </SectionCard>
+  )
+}

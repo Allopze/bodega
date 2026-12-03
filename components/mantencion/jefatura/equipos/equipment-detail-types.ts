@@ -1,6 +1,7 @@
 import type { EquipmentHistoryEntry } from "@/lib/services/mantencion/equipment-history"
 import type { EquipmentInsurance } from "@/lib/services/mantencion/equipment-life"
 import type { EquipmentParts } from "@/lib/services/mantencion/equipment-parts"
+import type { EquipmentTelematics } from "@/lib/services/mantencion/equipment-telematics"
 import type { VehiclePurchaseRecord } from "@/lib/services/vehicle-purchase-history"
 import type { MantGpsReadingSource } from "@/lib/mantencion/gps-estimate"
 import type { MantEquipmentFeature } from "@/lib/mantencion/features"
@@ -66,6 +67,11 @@ export interface EquipmentDetailData {
   purchaseLinks: { canOpenRequests: boolean; canOpenOrders: boolean; canOpenSpareParts: boolean; newRequestHref: string | null }
   /** Notas de pedido y repuestos usados en sus mantenciones. Ausente o `null`: la tarjeta no se dibuja. */
   parts?: EquipmentPartsData | null
+  /**
+   * Fallas y estado del equipo que informa Cat (VisionLink). Ausente o `null` (el equipo no es Cat, no tiene serie o la
+   * lectura falló): la tarjeta no se dibuja.
+   */
+  telematics?: EquipmentTelematics | null
 }
 
 /**
