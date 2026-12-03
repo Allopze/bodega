@@ -202,7 +202,7 @@ describe("syncVisionLinkHealth (PostgreSQL)", () => {
 
     expect(calls.faults).toHaveLength(1)
     expect(calls.faults[0]!.searchParams.get("startTime")).toBe(`${addDaysToPlainDate(TODAY, -2)}T00:00:00Z`)
-    expect(calls.faults[0]!.searchParams.get("endTime")).toBe(NOW.toISOString())
+    expect(calls.faults[0]!.searchParams.get("endTime")).toBe("2026-12-03T15:00:00Z") // a segundos: Cat rechaza milisegundos
     expect(result).toMatchObject({ faultsInserted: 1, faultsFrom: `${addDaysToPlainDate(TODAY, -2)}T00:00:00Z`, faultsTo: NOW.toISOString() })
     expect(await faultRows()).toHaveLength(2)
   })
@@ -212,7 +212,7 @@ describe("syncVisionLinkHealth (PostgreSQL)", () => {
     await syncVisionLinkHealth(credentials, { from: "2026-11-01", to: "2026-11-10", now: () => NOW, fetchImpl })
     expect(calls.faults).toHaveLength(1)
     expect(calls.faults[0]!.searchParams.get("startTime")).toBe("2026-11-01T00:00:00Z")
-    expect(calls.faults[0]!.searchParams.get("endTime")).toBe("2026-11-11T00:00:00.000Z")
+    expect(calls.faults[0]!.searchParams.get("endTime")).toBe("2026-11-11T00:00:00Z")
   })
 
   it("guarda las fallas de una serie sin importar si hay vehículo, con la serie normalizada", async () => {
