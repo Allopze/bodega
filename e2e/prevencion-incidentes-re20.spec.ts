@@ -164,11 +164,24 @@ const aviso = (page: Page, texto: string | RegExp) => page.locator("[data-sonner
 
 /* ── Controles del sistema de diseño ────────────────────────────────────── */
 
-/** Elige el día de HOY en un `DatePicker` (la fecha va por valor, no por texto). */
+/**
+ * Elige el día de HOY en un `DatePicker` (la fecha va por valor, no por texto).
+ *
+ * Termina cuando el calendario ya se desmontó Y el foco volvió al disparador. Radix devuelve
+ * el foco con un `setTimeout(0)` DESPUÉS de desmontar el contenido, y la salida del popover
+ * dura 180 ms (`--duration-default`). Un clic en el campo siguiente que caiga entre el
+ * desmontaje y ese temporizador pierde el foco: el `Combobox` abre su lista, el foco salta al
+ * botón de la fecha y la lista se cierra 13 ms después. Sólo ocurría cuando el clic llegaba
+ * justo al terminar la animación (una vez en la corrida completa del 2026-12-02, y al repetir
+ * el escenario pasaba), de ahí que pareciera una intermitencia sin causa. Esperar ese estado
+ * en vez de un tiempo deja la secuencia determinista.
+ */
 async function elegirHoy(page: Page, disparador: Locator) {
   await disparador.scrollIntoViewIfNeeded()
   await disparador.click()
   await page.locator(`[data-day="${hoyChile()}"]:not([data-outside]) button`).click()
+  await expect(page.locator("[data-day]")).toHaveCount(0)
+  await expect(disparador).toBeFocused()
 }
 
 /** Elige una opción de un `OptionSelect` o `Combobox` del catálogo; sin nombre toma la primera real. */
