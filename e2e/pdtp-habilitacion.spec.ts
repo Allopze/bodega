@@ -67,8 +67,12 @@ test.describe("PDTP — habilitar actividades", () => {
   test("el chip de vista filtra y lo anuncia por lector de pantalla", async ({ page }) => {
     await page.goto("/prevencion/pdtp/pdtp-prog-e2e/habilitacion")
 
+    // `isVisible()` no espera: justo después de `goto` la bandeja aún no pintó y el test se
+    // saltaba solo («El fixture no tiene actividades pendientes») sin verificar nada. El
+    // fixture sí las trae (el escenario de «la explicación del grupo» exige más de una fila),
+    // así que el chip tiene que aparecer: se espera y, si no está, el test falla.
     const chip = page.getByRole("button", { name: /No acreditan/ })
-    if (!(await chip.isVisible().catch(() => false))) test.skip(true, "El fixture no tiene actividades pendientes.")
+    await expect(chip).toBeVisible()
 
     await chip.click()
     await expect(page).toHaveURL(/vista=pending/)
@@ -96,17 +100,25 @@ test.describe("PDTP — habilitar actividades", () => {
   })
 
   test("el CTA de una fila es alcanzable por teclado y revela su verbo", async ({ page }) => {
-    await page.goto("/prevencion/pdtp/pdtp-prog-e2e/habilitacion")
+    // El enlace directo sólo se ofrece sobre un BORRADOR (`resolveAction` en `page.tsx`: «cambiar
+    // el catálogo de una versión firmada invalidaría su huella»). `pdtp-prog-e2e` está activo,
+    // así que sus filas dicen «Pídeselo a quien administra el programa» y no hay ningún enlace:
+    // el test se saltaba siempre por «Ninguna fila ofrece un enlace directo». El borrador del
+    // fixture (`pdtp-draft-e2e`) sí trae filas con «Abrir en el editor».
+    await page.goto("/prevencion/pdtp/pdtp-draft-e2e/habilitacion")
     const table = page.getByRole("table")
-    if (!(await table.isVisible().catch(() => false))) test.skip(true, "El fixture no tiene actividades pendientes.")
+    await expect(table).toBeVisible()
 
     const cta = table.getByRole("link").first()
-    if (!(await cta.isVisible().catch(() => false))) test.skip(true, "Ninguna fila ofrece un enlace directo.")
+    await expect(cta).toBeVisible()
 
     // El verbo vive en `opacity-0` hasta `group-focus-within`: el botón sigue
     // en el orden de tabulación y el nombre accesible nunca desaparece.
+    const verbo = cta.locator("span[aria-hidden]")
+    await expect(verbo).toHaveCSS("opacity", "0")
     await cta.focus()
     await expect(cta).toBeFocused()
+    await expect(verbo).toHaveCSS("opacity", "1")
     expect(await cta.getAttribute("aria-label")).toMatch(/N°\d+/)
   })
 })
