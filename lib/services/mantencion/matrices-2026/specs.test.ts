@@ -24,7 +24,7 @@ const APPROVED = {
   remolques: { total: 53 },
 } as const
 
-const BRAND_NAMES = ["Ford Cargo", "Freightliner", "Mercedes", "Volkswagen", "Volvo", "Scania", "MAN", "Sinotruk"]
+const BRAND_NAMES = ["Ford", "Freightliner", "Mercedes-Benz", "Volkswagen", "Volvo", "Scania", "MAN", "Sinotruk"]
 const KEY_PATTERN = /^(cam|amp|rem|alub|rlub|grp|grh|crg|exc|bul|rtx|mic|tra|lub)-\d+(?:\.\d+)*[bc]?$/
 
 function levelCounts(rows: ReadonlyArray<{ level: string }>) {
@@ -274,7 +274,7 @@ describe("traducción de condiciones de columna", () => {
   it("camiones: las marcas no «Estándar» son notas por marca (104 celdas en 13 puntos)", () => {
     const camiones = pauta(PAUTA_NAMES.camionesHoras)
     expect(camiones.brandNotes).toHaveLength(104)
-    const ford = camiones.brandNotes.find((note) => note.itemKey === "cam-1.1" && note.brand === "Ford Cargo")
+    const ford = camiones.brandNotes.find((note) => note.itemKey === "cam-1.1" && note.brand === "Ford")
     expect(ford?.note).toBe("API CI-4/CK-4 · CES 20078/20081")
     expect(camiones.brandNotes.some((note) => note.itemKey === "cam-1.2")).toBe(false)
   })

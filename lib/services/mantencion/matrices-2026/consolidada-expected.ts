@@ -66,7 +66,7 @@ export interface ExpectedBuild {
 
 /** Marca de la columna de la hoja de especificación → nombre en `mant_brands` (el mismo que usa `specs.ts`). */
 export const MARCA_DE_COLUMNA: Record<string, string> = {
-  FORD: "Ford Cargo", FREIGHTLINER: "Freightliner", "MERCEDES-BENZ": "Mercedes", VOLKSWAGEN: "Volkswagen",
+  FORD: "Ford", FREIGHTLINER: "Freightliner", "MERCEDES-BENZ": "Mercedes-Benz", VOLKSWAGEN: "Volkswagen",
   VOLVO: "Volvo", SCANIA: "Scania", MAN: "MAN", SINOTRUK: "Sinotruk",
 }
 
