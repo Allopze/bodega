@@ -43,6 +43,7 @@ export const INTEGRATION_JOBS: IntegrationJob[] = [
   { jobName: "fuel-copec-sync", moduleId: "combustibles", label: "Sincronización Copec", maxAgeHours: 26 },
   { jobName: "fuel-visionlink-sync", moduleId: "combustibles", label: "Sincronización VisionLink", maxAgeHours: 26 },
   { jobName: "fuel-visionlink-hourly", moduleId: "combustibles", label: "Tramos por hora VisionLink", maxAgeHours: 3 },
+  { jobName: "fuel-visionlink-health", moduleId: "combustibles", label: "Fallas y estado VisionLink", maxAgeHours: 3 },
   { jobName: "fuel-anomaly-detection", moduleId: "combustibles", label: "Detección de anomalías", maxAgeHours: 26 },
   { jobName: "fuel-statement-notifications", moduleId: "combustibles", label: "Avisos de estados de cuenta", maxAgeHours: 26 },
   { jobName: "fleet-onway-sync", moduleId: "flota", label: "GPS OnWay", maxAgeHours: 1 },

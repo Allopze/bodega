@@ -62,7 +62,8 @@ const JOBS = Object.freeze({
   },
   "fuel-visionlink-hourly": {
     url: "http://app:3000/api/cron/fuel-visionlink-hourly",
-    timeoutMs: 2 * 60 * 1_000,
+    // Tramos por hora de ayer y hoy, más el paso de salud (la primera corrida baja 24 meses de fallas).
+    timeoutMs: 5 * 60 * 1_000,
     kind: "sync",
     codePrefix: "FUEL_CRON_",
     internalSecretEnv: "FUEL_CRON_INTERNAL_SECRET",

@@ -338,6 +338,29 @@ describe("ficha del equipo: «Notas de pedido y repuestos usados»", () => {
   })
 })
 
+describe("ficha del equipo: «Telemetría Cat»", () => {
+  const telematics: EquipmentDetailData["telematics"] = {
+    serialNumber: "W8K01206", subscription: "Performance", notReporting: true, snapshotStaleSince: null, lastSignalAt: "2026-08-27T15:00:00.000Z",
+    hourMeter: 5_400, hourMeterAt: "2026-08-27T15:00:00.000Z", fuelLevelPct: null, fuelLevelAt: null, address: null, locationAt: null,
+    lifetimeFuelLiters: null, faults: [], highCount7d: 0, repeating: [],
+  }
+
+  it("sin telemetría (`telematics` ausente o nulo) la tarjeta no se dibuja", () => {
+    render(view())
+    expect(screen.queryByRole("heading", { name: "Telemetría Cat" })).toBeNull()
+    cleanup()
+    render(view({ telematics: null }))
+    expect(screen.queryByRole("heading", { name: "Telemetría Cat" })).toBeNull()
+  })
+
+  it("con telemetría la ficha la dibuja junto al estado, con el aviso de sin reportar", () => {
+    render(view({ telematics }))
+    expect(screen.getByRole("heading", { name: "Telemetría Cat" })).toBeDefined()
+    expect(screen.getByText("Sin reportar desde 27-08-2026")).toBeDefined()
+    expect(screen.getByText("Sin fallas en los últimos 90 días")).toBeDefined()
+  })
+})
+
 describe("«Más acciones» mientras el menú todavía termina su salida", () => {
   const realGetComputedStyle = window.getComputedStyle.bind(window)
   afterEach(() => { vi.restoreAllMocks() })

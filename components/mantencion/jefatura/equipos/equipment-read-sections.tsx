@@ -14,12 +14,12 @@ import type { EquipmentDetailData, PriorPreventiveView } from "./equipment-detai
  * Un tramo que no se parte a la mitad: una fecha («29-10-↵2026») o una lectura
  * («120.100 ↵km») cortadas por el ancho de la columna se leen como dos datos.
  */
-function NoBreak({ children }: { children: ReactNode }) {
+export function NoBreak({ children }: { children: ReactNode }) {
   return <span className="whitespace-nowrap">{children}</span>
 }
 
 /** Un valor con su fecha debajo, en mono y entera: «120.100 km» / «29-10-2026». */
-function ValueOnDate({ value, date }: { value: ReactNode; date: string }) {
+export function ValueOnDate({ value, date }: { value: ReactNode; date: string }) {
   return (
     <>
       {value}

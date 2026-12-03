@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fetchVisionLinkSegments, fetchVisionLinkUtilization, resetVisionLinkTokenCache, verifyVisionLinkCredentials, VisionLinkClientError } from "./visionlink-client"
+import {
+  fetchVisionLinkAssetSummaries,
+  fetchVisionLinkFaults,
+  fetchVisionLinkSegments,
+  fetchVisionLinkUtilization,
+  resetVisionLinkTokenCache,
+  verifyVisionLinkCredentials,
+  VisionLinkClientError,
+} from "./visionlink-client"
 
 const credentials = { clientId: "client-id", clientSecret: "client-secret" }
 const range = { startDate: "2026-10-16", endDate: "2026-10-29" }
@@ -242,5 +250,92 @@ describe("fetchVisionLinkSegments", () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ foo: 1 }))
     const error = await fetchVisionLinkSegments(credentials, query, { fetchImpl }).catch((caught: unknown) => caught)
     expect((error as VisionLinkClientError).code).toBe("VISIONLINK_BAD_RESPONSE")
+  })
+})
+
+describe("fetchVisionLinkAssetSummaries", () => {
+  beforeEach(() => resetVisionLinkTokenCache())
+
+  it("sigue nextCursor y junta las dos páginas", async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(json({
+        assetSummaries: [{ equipmentHeader: { make: "CAT", serialNumber: "M5K05234" }, deviceStatus: "Reporting" }],
+        responseMetadata: { nextCursor: "abc" },
+      }))
+      .mockResolvedValueOnce(json({
+        assetSummaries: [{ equipmentHeader: { make: "CAT", serialNumber: "W8K01206" }, deviceStatus: "Not Reporting" }],
+        responseMetadata: { nextCursor: null },
+      }))
+
+    const result = await fetchVisionLinkAssetSummaries(credentials, { fetchImpl })
+
+    const first = new URL(String(fetchImpl.mock.calls[1]![0]))
+    expect(first.pathname).toBe("/catDigital/assetSummary/v1/assets")
+    expect(first.searchParams.get("cursor")).toBeNull()
+    expect((fetchImpl.mock.calls[1]![1]!.headers as Record<string, string>).Authorization).toBe("Bearer token-1")
+    expect(new URL(String(fetchImpl.mock.calls[2]![0])).searchParams.get("cursor")).toBe("abc")
+    expect(result).toHaveLength(2)
+    expect(result.map((s) => s.equipmentHeader?.serialNumber)).toEqual(["M5K05234", "W8K01206"])
+    expect(result[1]!.deviceStatus).toBe("Not Reporting")
+  })
+
+  it("rechaza un cuerpo sin assetSummaries", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ items: [] }))
+    const error = await fetchVisionLinkAssetSummaries(credentials, { fetchImpl }).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(VisionLinkClientError)
+    expect((error as VisionLinkClientError).code).toBe("VISIONLINK_BAD_RESPONSE")
+  })
+})
+
+describe("fetchVisionLinkFaults", () => {
+  beforeEach(() => resetVisionLinkTokenCache())
+  const faultRange = { startTime: "2026-09-04T00:00:00.000Z", endTime: "2026-12-03T12:00:00.000Z" }
+
+  it("manda startTime y endTime y no manda language", async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(json({
+        faults: [{ equipmentHeader: { serialNumber: "M5K05234" }, faultBlock: { severity: "High", fmi: 2 } }],
+        responseMetadata: {},
+      }))
+
+    const result = await fetchVisionLinkFaults(credentials, faultRange, { fetchImpl })
+
+    const url = new URL(String(fetchImpl.mock.calls[1]![0]))
+    expect(url.pathname).toBe("/catDigital/faultsHistory/v1/faults")
+    // Cat rechaza con 400 («Invalid endTime value») una hora con milisegundos: se envía a segundos.
+    expect(url.searchParams.get("startTime")).toBe("2026-09-04T00:00:00Z")
+    expect(url.searchParams.get("endTime")).toBe("2026-12-03T12:00:00Z")
+    // «language=es» responde 400: las descripciones llegan en inglés.
+    expect(url.searchParams.get("language")).toBeNull()
+    expect(result).toHaveLength(1)
+    expect(result[0]!.faultBlock?.fmi).toBe(2)
+  })
+
+  it("un 401 limpia el token y lanza VISIONLINK_AUTH_FAILED", async () => {
+    const rejected = vi.fn<typeof fetch>().mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ code: "401" }, 401))
+    const error = await fetchVisionLinkFaults(credentials, faultRange, { fetchImpl: rejected }).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(VisionLinkClientError)
+    expect((error as VisionLinkClientError).code).toBe("VISIONLINK_AUTH_FAILED")
+    expect((error as Error).message).toBe("VISIONLINK_AUTH_FAILED (HTTP 401)")
+
+    // El token en caché se descartó: la siguiente llamada vuelve a pedirlo.
+    const next = vi.fn<typeof fetch>().mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ faults: [], responseMetadata: {} }))
+    await fetchVisionLinkFaults(credentials, faultRange, { fetchImpl: next })
+    expect(next).toHaveBeenCalledTimes(2)
+    expect(String(next.mock.calls[0]![0])).toContain("login.microsoftonline.com")
+  })
+
+  it("un cursor que no termina lanza VISIONLINK_TRUNCATED", async () => {
+    let page = 0
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(token()).mockImplementation(async () => {
+      page += 1
+      return json({ faults: [], responseMetadata: { nextCursor: `c${page}` } })
+    })
+    const error = await fetchVisionLinkFaults(credentials, faultRange, { fetchImpl }).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(VisionLinkClientError)
+    expect((error as VisionLinkClientError).code).toBe("VISIONLINK_TRUNCATED")
+    expect(fetchImpl.mock.calls.length).toBeLessThanOrEqual(50 + 1)
   })
 })

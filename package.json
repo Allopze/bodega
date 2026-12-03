@@ -96,6 +96,7 @@
     "db:normalize-fuel-suppliers": "tsx --env-file=.env.local scripts/normalize-fuel-suppliers.ts",
     "db:sync-rbac": "tsx --env-file=.env.local scripts/sync-rbac.ts",
     "db:backfill-visionlink-hourly": "tsx --env-file-if-exists=.env.local scripts/backfill-visionlink-hourly.ts",
+    "db:backfill-visionlink-faults": "tsx --env-file-if-exists=.env.local scripts/backfill-visionlink-faults.ts",
     "db:import-ralenti-shifts": "tsx --env-file-if-exists=.env.local scripts/import-ralenti-shifts.ts",
     "forms:overlay-grid": "tsx scripts/overlay-form-grid.ts",
     "db:studio": "drizzle-kit studio",

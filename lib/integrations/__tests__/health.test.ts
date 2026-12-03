@@ -36,6 +36,14 @@ describe("catálogo de integraciones", () => {
     expect(new Set(names).size).toBe(names.length)
   })
 
+  it("vigila el paso de fallas y estado de VisionLink con el mismo plazo que los tramos por hora", () => {
+    // Su bitácora la abre `withCronLock("fuel-visionlink-health")` dentro del cron horario: sin esta entrada, un paso de salud
+    // que se queda sin correr (la foto de los equipos envejece) no lo ve nadie.
+    const health = INTEGRATION_JOBS.find((entry) => entry.jobName === "fuel-visionlink-health")
+    expect(health).toEqual({ jobName: "fuel-visionlink-health", moduleId: "combustibles", label: "Fallas y estado VisionLink", maxAgeHours: 3 })
+    expect(health?.maxAgeHours).toBe(INTEGRATION_JOBS.find((entry) => entry.jobName === "fuel-visionlink-hourly")?.maxAgeHours)
+  })
+
   it("cada job pertenece a un módulo con entrada en el catálogo de apps", () => {
     // El orden de los grupos de la pantalla sale del área de la app del módulo.
     const appIds = new Set(APPS.map((app) => app.id))

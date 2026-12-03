@@ -29,11 +29,12 @@ import {
   type ScheduleComplianceStats,
 } from "@/lib/services/mantencion/maintenance-work"
 import { countPendingReview, loadPanelQueueCounts, loadPanelWorksites, type HoyPanelData, type PanelQueueCounts } from "@/lib/services/mantencion/panel"
+import { countTelematicsAlerts } from "@/lib/services/mantencion/equipment-telematics"
 import { loadReporteEquipos } from "@/lib/services/mantencion/reporte-equipos"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { hasNoEquipmentInScope, PanelEmptyState } from "@/components/mantencion/jefatura/panel/panel-empty"
 import { PanelExcelButton, PanelExportRowPhone, PanelPdfLink } from "@/components/mantencion/jefatura/panel/panel-export"
-import { ordersCellKind, PanelToday } from "@/components/mantencion/jefatura/panel/panel-today"
+import { ordersCellKind, PanelToday, type CatAlerts } from "@/components/mantencion/jefatura/panel/panel-today"
 import { COMPACT_BOARD } from "@/components/dashboard/compact-board"
 import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
 import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
@@ -163,6 +164,16 @@ export function createHoyTracker(): HoyTracker {
 
 const none = <T,>(): Promise<T | null> => Promise.resolve(null)
 
+/**
+ * Las faenas de las que cuenta «Equipos Cat»: el alcance de quien mira, acotado a la faena elegida como las demás cifras
+ * de la franja. Una faena fuera de su alcance no cuenta nada (`[]`), nunca amplía lo que ve.
+ */
+function catAlertsScope(scope: ReturnType<typeof equipmentScope>, worksiteId: string | null): ReturnType<typeof equipmentScope> {
+  if (!worksiteId) return scope
+  if (scope === "all") return [worksiteId]
+  return scope.includes(worksiteId) ? [worksiteId] : []
+}
+
 /** Lo que carga «Hoy»: el libro (`HoyPanelData`) y las dos cifras que sólo lee la pantalla (cifras de órdenes y cumplimiento). */
 export interface HoyLoaded extends HoyPanelData {
   stats: WorkOrderPeriodStats | null
@@ -271,7 +282,7 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
 
   const canReview = can(session, "mant:records:review")
   const canAssign = can(session, "mant:ot:manage")
-  const [loaded, unassignedOrders, pendingReview, queue] = await Promise.all([
+  const [loaded, unassignedOrders, pendingReview, queue, catAlerts] = await Promise.all([
     loadHoyPanelData(viewer, scope, flags, tracker),
     flags.canViewOrders && byFleet ? tracker.track(countUnassignedWorkOrders(viewer, worksiteId ?? undefined), "órdenes por asignar") : none<number>(),
     // Cuenta para todo el que entra al Panel; sólo quien revisa ve el pendiente en tono de alerta y con enlace (UI-PAN-37).
@@ -280,6 +291,8 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
     byFleet && (canReview || flags.canViewOrders)
       ? tracker.track(loadPanelQueueCounts(session, viewer, worksiteId ?? undefined), "tus pendientes de la cola")
       : none<PanelQueueCounts>(),
+    // Aviso de VisionLink: equipos Cat con una falla grave o repetida y los que dejaron de reportar. Si la lectura falla, la franja sigue sin esa celda.
+    byFleet ? tracker.track(countTelematicsAlerts(catAlertsScope(equipmentScope(viewer), worksiteId)), "equipos Cat con fallas o sin reportar") : none<CatAlerts>(),
   ])
   const { stats, compliance, series, byStatus, ranking, pautas, records, outOfService, work, findings, reporte } = loaded
   const canExport = can(session, "mant:export")
@@ -392,6 +405,7 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
                     // Vencidas y vencidas o por vencer en 7 días, en km y horas juntas: Equipos lista los mismos equipos que cuentan.
                     overdue={pautas?.counts?.vencida ?? null}
                     dueIn7Days={pautas?.dueIn7Days ?? null}
+                    catAlerts={catAlerts}
                     worksiteId={worksiteId}
                   />
                 )}

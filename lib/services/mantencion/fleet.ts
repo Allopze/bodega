@@ -125,7 +125,8 @@ export function unitFromMeter(meterType: string): MantUnit | null {
  */
 export const effectiveUnitSql = sql<string | null>`case ${effectiveMeterSql} when 'odometer' then 'km' when 'hour_meter' then 'h' end`
 
-function scopeFilter(scope: MantWorksiteScope): SQL | undefined {
+/** Filtro de faena de `loadFleet` sobre `fuel_vehicles.worksite_id`; otras lecturas por equipo lo reutilizan para no inventar otro alcance. */
+export function scopeFilter(scope: MantWorksiteScope): SQL | undefined {
   if (scope === "all") return undefined
   if (scope.length === 0) return sql`false`
   return inArray(fuelVehicles.worksiteId, scope)

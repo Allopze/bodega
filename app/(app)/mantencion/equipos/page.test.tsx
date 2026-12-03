@@ -9,10 +9,12 @@ import { render, screen } from "@testing-library/react"
  * La página se arma como servidor: se prueba su árbol de elementos, con la base y la autorización simuladas.
  */
 
-const { loadFleet, perms, tableProps, orderLoaders } = vi.hoisted(() => ({
+const { loadFleet, perms, tableProps, exportProps, loadTelematicsAlertVehicleIds, orderLoaders } = vi.hoisted(() => ({
   loadFleet: vi.fn(),
   perms: { list: [] as string[] },
   tableProps: { last: null as null | Record<string, unknown> },
+  exportProps: { last: null as null | Record<string, unknown> },
+  loadTelematicsAlertVehicleIds: vi.fn(),
   orderLoaders: {
     listWorkOrderEquipmentOptions: vi.fn(async () => [{ id: "v-KA-3", code: "KA-3" }]),
     listAssignableMechanics: vi.fn(async () => []),
@@ -32,10 +34,14 @@ vi.mock("@/lib/services/mantencion/access", () => ({ equipmentScope: () => "all"
 vi.mock("@/lib/services/mantencion/fleet", () => ({ loadFleet }))
 vi.mock("@/lib/services/mantencion/fleet-incorporation", () => ({ listIncorporationCandidates: async () => [] }))
 // La cabecera escribe en la barra superior y los controles son de cliente: aquí sólo interesa el aviso.
-vi.mock("@/components/ui/page-header", () => ({ PageHeader: () => null }))
+// Sólo se dibujan las acciones de la cabecera: ahí vive el botón de Excel, cuyos props se miran.
+vi.mock("@/components/ui/page-header", () => ({ PageHeader: ({ actions }: { actions?: React.ReactNode }) => <>{actions}</> }))
 vi.mock("@/components/mantencion/jefatura/equipos/add-equipment-button", () => ({ AddEquipmentButton: () => null }))
 vi.mock("@/components/mantencion/jefatura/shared/mechanic-app-install-dialog", () => ({ MechanicAppInstallDialog: () => null }))
-vi.mock("@/components/mantencion/jefatura/equipos/equipment-export-button", () => ({ EquipmentExportButton: () => null }))
+vi.mock("@/components/mantencion/jefatura/equipos/equipment-export-button", () => ({
+  EquipmentExportButton: (props: Record<string, unknown>) => { exportProps.last = props; return null },
+}))
+vi.mock("@/lib/services/mantencion/equipment-telematics", () => ({ loadTelematicsAlertVehicleIds }))
 vi.mock("@/components/mantencion/jefatura/equipos/equipment-filters", () => ({ EquipmentFilters: () => null }))
 vi.mock("@/components/mantencion/jefatura/equipos/equipment-table", () => ({
   EquipmentTable: (props: Record<string, unknown>) => { tableProps.last = props; return null },
@@ -56,14 +62,15 @@ function fleetRow(code: string, state: string) {
   }
 }
 
-async function renderPage() {
-  const element = await EquipmentPage({ searchParams: Promise.resolve({}) })
+async function renderPage(search: Record<string, string> = {}) {
+  const element = await EquipmentPage({ searchParams: Promise.resolve(search) })
   return render(element as React.ReactElement)
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   tableProps.last = null
+  exportProps.last = null
   loadFleet.mockReset()
   loadFleet.mockResolvedValue([fleetRow("KA-1", "sin_lecturas"), fleetRow("KA-2", "al_dia")])
 })
@@ -118,5 +125,47 @@ describe("«Crear OT» en la fila: lo que la página le entrega a la tabla", () 
     await renderPage()
     expect(orderLoaders.listWorkOrderEquipmentOptions).not.toHaveBeenCalled()
     expect(tableProps.last?.orderActions).toBeNull()
+  })
+})
+
+// La celda «Equipos Cat» del Panel enlaza con `?telemetria=alerta`: la lista (y su Excel) son los equipos en alerta.
+describe("«telemetria=alerta»: Equipos Cat con alerta", () => {
+  beforeEach(() => {
+    loadFleet.mockResolvedValue([fleetRow("KA-1", "al_dia"), fleetRow("KA-2", "vencida"), fleetRow("KA-3", "proxima")])
+    loadTelematicsAlertVehicleIds.mockResolvedValue(new Set(["v-KA-2", "v-KA-3"]))
+    perms.list = ["mant:records:view_worksite", "mant:export"]
+  })
+
+  const ids = (props: Record<string, unknown> | null) => (props?.rows as Array<{ id: string }>).map((row) => row.id)
+
+  it("deja en la tabla sólo los equipos del conjunto, que se calcula con el alcance de quien mira", async () => {
+    await renderPage({ telemetria: "alerta" })
+    expect(loadTelematicsAlertVehicleIds).toHaveBeenCalledWith("all")
+    expect(ids(tableProps.last)).toEqual(["v-KA-2", "v-KA-3"])
+    expect(tableProps.last?.filtered).toBe(true)
+  })
+
+  it("el Excel exporta los mismos equipos que se ven y lleva el filtro en su hoja de metadatos", async () => {
+    await renderPage({ telemetria: "alerta" })
+    expect(ids(exportProps.last)).toEqual(["v-KA-2", "v-KA-3"])
+    expect(exportProps.last?.filterLabels).toEqual({ "telemetría": "Cat con alerta" })
+  })
+
+  it("sin el parámetro no consulta la telemetría y la lista queda entera", async () => {
+    await renderPage()
+    expect(loadTelematicsAlertVehicleIds).not.toHaveBeenCalled()
+    expect(ids(tableProps.last)).toHaveLength(3)
+    expect(exportProps.last?.filterLabels).toEqual({})
+  })
+
+  it("un valor que no es «alerta» se ignora, como los demás filtros", async () => {
+    await renderPage({ telemetria: "todos" })
+    expect(loadTelematicsAlertVehicleIds).not.toHaveBeenCalled()
+    expect(ids(tableProps.last)).toHaveLength(3)
+  })
+
+  it("se combina con los otros filtros: sólo achican", async () => {
+    await renderPage({ telemetria: "alerta", estado: "vencida" })
+    expect(ids(tableProps.last)).toEqual(["v-KA-2"])
   })
 })

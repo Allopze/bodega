@@ -98,6 +98,26 @@ describe("filterFleet y sortFleetByState", () => {
     expect(dueWithinLabel(1)).toBe("Vencidos o en 1 día")
   })
 
+  // Telemetría Cat: la celda «Equipos Cat» del Panel enlaza aquí con `?telemetria=alerta`; la lista es su conjunto.
+  it("«telemetria=alerta» deja sólo los equipos del conjunto en alerta y se combina con los demás filtros", () => {
+    const fleet = [row("K-1", "vencida"), row("K-2", "al_dia"), row("K-3", "proxima", { worksiteId: "ws-2" }), row("K-4", "al_dia", { worksiteId: "ws-2" })]
+    expect(parseEquipmentListFilters({ telemetria: "alerta" }).telematicsAlert).toBe(true)
+    for (const bad of ["1", "si", "Alerta", "", "true"]) expect(parseEquipmentListFilters({ telemetria: bad }).telematicsAlert).toBeUndefined()
+    expect(parseEquipmentListFilters({}).telematicsAlert).toBeUndefined()
+    expect(hasEquipmentListFilters(parseEquipmentListFilters({ telemetria: "alerta" }))).toBe(true)
+
+    const alerting = new Set(["v-K-1", "v-K-3"])
+    expect(filterFleet(fleet, { includeRetired: false, telematicsAlert: true }, { telematicsAlertVehicleIds: alerting }).map((item) => item.code)).toEqual(["K-1", "K-3"])
+    expect(filterFleet(fleet, { includeRetired: false, telematicsAlert: true, worksiteId: "ws-2" }, { telematicsAlertVehicleIds: alerting }).map((item) => item.code)).toEqual(["K-3"])
+    expect(filterFleet(fleet, { includeRetired: false, telematicsAlert: true, state: "vencida" }, { telematicsAlertVehicleIds: alerting }).map((item) => item.code)).toEqual(["K-1"])
+    // Sin el filtro, el conjunto no recorta nada.
+    expect(filterFleet(fleet, { includeRetired: false }, { telematicsAlertVehicleIds: alerting })).toHaveLength(4)
+    // Sin el conjunto no se muestra la flota entera bajo un chip que dice otra cosa.
+    expect(filterFleet(fleet, { includeRetired: false, telematicsAlert: true })).toEqual([])
+    // Un conjunto vacío (nadie en alerta) deja la lista vacía, no la flota entera.
+    expect(filterFleet(fleet, { includeRetired: false, telematicsAlert: true }, { telematicsAlertVehicleIds: new Set() })).toEqual([])
+  })
+
   it("la fracción de urgencia usa el intervalo base para no mezclar kilómetros con horas", () => {
     const km = toEquipmentListRow(row("K", "proxima", { remaining: 1000, intervals: [10000] }))
     const hours = toEquipmentListRow(row("H", "proxima", { remaining: 30, unit: "h", intervals: [300] }))
