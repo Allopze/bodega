@@ -1,7 +1,8 @@
 /**
- * Cliente de la API VisionLink (Cat Digital). Sólo lectura: hoy se usa el
- * endpoint Utilization History, que trae por equipo y día las horas de
- * funcionamiento, ralentí y trabajo, con sus litros.
+ * Cliente de la API VisionLink (Cat Digital). Sólo lectura: Utilization History
+ * (por equipo y día, las horas de funcionamiento, ralentí y trabajo, con sus
+ * litros), Asset Operations (tramos de operación), Faults History (códigos de
+ * falla) y Asset Summary (la foto actual de cada equipo).
  *
  * Autenticación: client credentials contra Entra ID (tenant de Caterpillar).
  * El token dura 60 min y se reutiliza en memoria mientras le queden más de
@@ -12,6 +13,8 @@
 const TOKEN_URL = "https://login.microsoftonline.com/ceb177bf-013b-49ab-8a9c-4abce32afc1e/oauth2/v2.0/token"
 const UTILIZATION_URL = "https://services.cat.com/catDigital/utilizationHistory/v1/utilization"
 const ASSET_OPERATIONS_URL = "https://services.cat.com/catDigital/assetOperationHistory/v2/assetOperations"
+const FAULTS_URL = "https://services.cat.com/catDigital/faultsHistory/v1/faults"
+const ASSET_SUMMARY_URL = "https://services.cat.com/catDigital/assetSummary/v1/assets"
 const API_HOST = "services.cat.com"
 const REQUEST_TIMEOUT_MS = 30_000
 const TOKEN_MARGIN_MS = 5 * 60_000
@@ -76,6 +79,62 @@ export interface VisionLinkSegment {
   durationSeconds: number
   /** `idle`, `working` o `running`; quien consume decide qué hacer con otro valor. */
   segmentType: string
+}
+
+/**
+ * Una lectura con su instante. Los instantes llegan como `lastReportedTime` o,
+ * en algunos campos, como `lastReportedTimeUtc`; cada campo puede faltar o venir
+ * nulo y quien consume decide qué hacer (nunca asumir 0).
+ */
+export interface VisionLinkTimedValue<T = number> {
+  value?: T | null
+  lastReportedTime?: string | null
+  lastReportedTimeUtc?: string | null
+}
+
+/** Foto actual de un equipo (Asset Summary): estado del dispositivo y últimas lecturas. */
+export interface VisionLinkAssetSummary {
+  equipmentHeader?: VisionLinkEquipmentHeader | null
+  /** `Performance`, `ConnectPro`… */
+  subscription?: string | null
+  /** `Asset Off`, `No Status Reported`… */
+  assetStatus?: string | null
+  /** `Reporting` o `Not Reporting`. */
+  deviceStatus?: string | null
+  deviceInfo?: { deviceType?: string | null } | null
+  hourMeter?: VisionLinkTimedValue | null
+  odometerInKilometer?: VisionLinkTimedValue | null
+  lastKnownLocation?: {
+    latitude?: number | null
+    longitude?: number | null
+    address?: string | null
+    lastReportedTimeUtc?: string | null
+  } | null
+  lastKnownFuelLevelPercent?: VisionLinkTimedValue | null
+  lifetimeFuelLiters?: VisionLinkTimedValue | null
+  batteryVoltageVolts?: VisionLinkTimedValue | null
+}
+
+/** Una falla de un equipo (Faults History). Las descripciones llegan en inglés. */
+export interface VisionLinkFault {
+  equipmentHeader?: VisionLinkEquipmentHeader | null
+  faultBlock?: {
+    severity?: string | null
+    faultType?: string | null
+    faultDescription?: string | null
+    sourceDescription?: string | null
+    mid?: number | null
+    cid?: number | null
+    eid?: number | null
+    fmi?: number | null
+    spn?: number | null
+    faultOccurredTime?: string | null
+    faultReceivedTime?: string | null
+    occurrences?: number | null
+  } | null
+  hourMeter?: number | null
+  odometerInKilometer?: number | null
+  location?: { latitude?: number | null; longitude?: number | null; address?: string | null } | null
 }
 
 type FetchLike = typeof fetch
@@ -211,6 +270,86 @@ export async function fetchVisionLinkUtilization(
     equipmentHeader: header,
     dailyUtilizations: [...days.values()].sort((a, b) => (a.assetLocalDate ?? "").localeCompare(b.assetLocalDate ?? "")),
   }))
+}
+
+/**
+ * Recorre una consulta paginada por `responseMetadata.nextCursor` y junta la
+ * lista que viene bajo `key`. Traduce los estados HTTP a `VisionLinkClientError`
+ * (401/403 además descartan el token en caché) y nunca propaga el cuerpo de la
+ * respuesta.
+ *
+ * Si al llegar a `MAX_PAGES` todavía queda cursor pendiente lanza
+ * `VISIONLINK_TRUNCATED` en vez de devolver lo juntado: guardar una lista
+ * incompleta como si fuera la completa es peor que fallar.
+ */
+async function fetchCursorPages<T>(fetchImpl: FetchLike, token: string, url: URL, key: string): Promise<T[]> {
+  const items: T[] = []
+  let cursor: string | null = null
+  let pages = 0
+  while (true) {
+    const pageUrl = new URL(url)
+    if (cursor) pageUrl.searchParams.set("cursor", cursor)
+    const response = await request(fetchImpl, pageUrl.toString(), {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    })
+    if (response.status === 401 || response.status === 403) {
+      cachedToken = null
+      throw new VisionLinkClientError("VISIONLINK_AUTH_FAILED", response.status)
+    }
+    if (response.status === 429) throw new VisionLinkClientError("VISIONLINK_RATE_LIMITED", 429)
+    if (!response.ok) throw new VisionLinkClientError("VISIONLINK_HTTP_ERROR", response.status)
+
+    const body = await response.json().catch(() => null) as ({ responseMetadata?: { nextCursor?: unknown } | null } & Record<string, unknown>) | null
+    const list = body?.[key]
+    if (!body || !Array.isArray(list)) throw new VisionLinkClientError("VISIONLINK_BAD_RESPONSE")
+    for (const item of list as T[]) items.push(item)
+
+    pages++
+    const next = body.responseMetadata?.nextCursor
+    cursor = typeof next === "string" && next.length > 0 ? next : null
+    if (!cursor) return items
+    if (pages >= MAX_PAGES) throw new VisionLinkClientError("VISIONLINK_TRUNCATED")
+  }
+}
+
+/**
+ * Foto actual de todos los equipos suscritos (Asset Summary), sin filtros: un
+ * registro por equipo con el estado del dispositivo y las últimas lecturas. Cada
+ * campo puede faltar; el resultado es la lista tal cual la entrega el proveedor.
+ *
+ * Lanza `VISIONLINK_TRUNCATED` si la paginación no termina dentro del tope.
+ */
+export async function fetchVisionLinkAssetSummaries(
+  credentials: VisionLinkCredentials,
+  options: { fetchImpl?: FetchLike; now?: () => number } = {},
+): Promise<VisionLinkAssetSummary[]> {
+  const fetchImpl = options.fetchImpl ?? fetch
+  const token = await accessToken(credentials, fetchImpl, options.now ?? Date.now)
+  return fetchCursorPages<VisionLinkAssetSummary>(fetchImpl, token, new URL(ASSET_SUMMARY_URL), "assetSummaries")
+}
+
+/**
+ * Fallas de toda la flota suscrita entre `startTime` y `endTime` (ISO UTC con
+ * `Z`). La API acepta hasta 3 meses por consulta y 24 meses hacia atrás; quien
+ * llama parte el rango.
+ *
+ * No se envía `language`: `es` responde 400 («Language not supported») y las
+ * descripciones quedan en inglés. Las páginas no se deduplican: la identidad de
+ * una falla la decide quien guarda.
+ *
+ * Lanza `VISIONLINK_TRUNCATED` si la paginación no termina dentro del tope.
+ */
+export async function fetchVisionLinkFaults(
+  credentials: VisionLinkCredentials,
+  range: { startTime: string; endTime: string },
+  options: { fetchImpl?: FetchLike; now?: () => number } = {},
+): Promise<VisionLinkFault[]> {
+  const fetchImpl = options.fetchImpl ?? fetch
+  const token = await accessToken(credentials, fetchImpl, options.now ?? Date.now)
+  const url = new URL(FAULTS_URL)
+  url.searchParams.set("startTime", range.startTime)
+  url.searchParams.set("endTime", range.endTime)
+  return fetchCursorPages<VisionLinkFault>(fetchImpl, token, url, "faults")
 }
 
 interface SegmentsPage {
