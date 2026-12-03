@@ -38,7 +38,7 @@ const BRAND = "b-tel"
 const V = {
   repeat: "v-tel-repeat", noSerial: "v-tel-noserial", other: "v-tel-other", notReporting: "v-tel-notrep", stale: "v-tel-stale",
   retired: "v-tel-retired", noProfile: "v-tel-noprofile", many: "v-tel-many", old: "v-tel-old", unlinked: "v-tel-unlinked",
-  snapshotOld: "v-tel-snapold", snapshotEdge: "v-tel-snapedge",
+  snapshotOld: "v-tel-snapold", snapshotEdge: "v-tel-snapedge", nullVsZero: "v-tel-nullzero",
 } as const
 
 let seq = 0
@@ -140,6 +140,11 @@ beforeAll(async () => {
   // Serie con vehículo pero sin nada en VisionLink: no hay telemetría.
   await addVehicle(V.unlinked, { serial: "NOVL0001" })
 
+  // Dos eventos que se leen igual («MID 263 · EID 1045») pero uno trae FMI ausente (NULL) y el otro FMI 0: son grupos distintos.
+  await addVehicle(V.nullVsZero, { serial: "NULLZERO" })
+  await addFault({ serial: "NULLZERO", at: daysAgo(3), fmi: null })
+  await addFault({ serial: "NULLZERO", at: daysAgo(3), fmi: 0 })
+
   // La foto es de hace 8 horas: el sync de salud lleva rato sin correr. Aunque la foto diga «Not Reporting» no se sabe
   // si el equipo dejó de reportar o si lo que está viejo es la foto: no se afirma «sin reportar». Va sola en su faena.
   await addVehicle(V.snapshotOld, { serial: "SNAPOLD1", worksiteId: WS_C })
@@ -167,6 +172,24 @@ describe("loadEquipmentTelematics", () => {
     expect(data!.faults[0]!.lastAt).toMatch(/Z$/)
   })
 
+  it("cada grupo lleva su llave cruda mid|cid|eid|fmi|spn|descripción, con NULL distinto de 0", async () => {
+    const data = (await loadEquipmentTelematics(V.nullVsZero, NOW))!
+    expect(data.faults).toHaveLength(2)
+    // Se leen igual…
+    expect(new Set(data.faults.map((group) => group.code))).toEqual(new Set(["MID 263 · EID 1045"]))
+    // …pero la llave los distingue.
+    expect(data.faults.map((group) => group.key).sort()).toEqual([
+      "263||1045|0||Low Intake Manifold Pressure",
+      "263||1045|||Low Intake Manifold Pressure",
+    ])
+  })
+
+  it("las llaves de los grupos son únicas y `repeating` comparte la llave de su grupo en `faults`", async () => {
+    const data = (await loadEquipmentTelematics(V.repeat, NOW))!
+    expect(new Set(data.faults.map((group) => group.key)).size).toBe(data.faults.length)
+    expect(data.repeating[0]!.key).toBe(data.faults[0]!.key)
+  })
+
   it("vehículo sin serie devuelve null", async () => {
     expect(await loadEquipmentTelematics(V.noSerial, NOW)).toBeNull()
   })
@@ -182,11 +205,13 @@ describe("loadEquipmentTelematics", () => {
     expect(data.repeating[0]).toMatchObject({ description: "Low Intake Manifold Pressure", rows: 25, rows7d: 25 })
     const [event, diagnostic] = data.faults
     expect(event).toEqual({
+      key: "263||1045|||Low Intake Manifold Pressure",
       code: "MID 263 · EID 1045", description: "Low Intake Manifold Pressure", severity: "Media", type: "Evento",
       rows: 25, rows7d: 25, lastAt: expect.any(String),
     })
     // Un diagnóstico de hace 40 días entra en los 90 días, pero no cuenta para los 7.
     expect(diagnostic).toMatchObject({
+      key: "263|3547||3||Water In Fuel System Switch: Voltage Above Normal",
       code: "MID 263 · CID 3547 · FMI 3", severity: "Baja", type: "Diagnóstico", rows: 1, rows7d: 0,
     })
     expect(data.highCount7d).toBe(0)

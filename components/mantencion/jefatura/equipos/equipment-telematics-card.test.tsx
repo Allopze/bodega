@@ -7,6 +7,8 @@ import { EquipmentTelematicsCard } from "./equipment-telematics-card"
 afterEach(cleanup)
 
 const group = (overrides: Partial<EquipmentFaultGroup> = {}): EquipmentFaultGroup => ({
+  // La llave cruda del servicio (mid|cid|eid|fmi|spn|descripción): por defecto una por código y descripción, como en la lectura.
+  key: `${overrides.code ?? "MID 263 · EID 1045"}|${overrides.description ?? "Low Intake Manifold Pressure"}`,
   code: "MID 263 · EID 1045",
   description: "Low Intake Manifold Pressure",
   severity: "Media",
@@ -134,6 +136,22 @@ describe("tarjeta «Telemetría Cat» de la ficha del equipo", () => {
     expect(items()).toHaveLength(2)
     expect(rowAt(0).textContent).toContain("Old Repeating Fault")
     expect(within(rowAt(0)).getByText("Se repite")).toBeDefined()
+  })
+
+  it("deduplica por la llave del servicio, no por código y descripción: dos grupos con el mismo texto y otra llave son dos filas", () => {
+    // Un evento con FMI ausente y otro con FMI 0 se escriben igual («MID 263 · EID 1045») pero son grupos distintos.
+    const withoutFmi = group({ key: "263||1045|||Low Intake Manifold Pressure", rows7d: 30 })
+    const withFmiZero = group({ key: "263||1045|0||Low Intake Manifold Pressure", rows7d: 2 })
+    render(<EquipmentTelematicsCard data={telematics({ faults: [withoutFmi, withFmiZero], repeating: [{ ...withoutFmi }] })} />)
+    expect(items()).toHaveLength(2)
+    expect(within(rowAt(0)).getByText("Se repite")).toBeDefined()
+    expect(within(rowAt(1)).queryByText("Se repite")).toBeNull()
+  })
+
+  it("la misma llave con distinto texto es el mismo grupo", () => {
+    const repeated = group({ key: "263||1045|||Low Intake Manifold Pressure", rows7d: 30 })
+    render(<EquipmentTelematicsCard data={telematics({ faults: [{ ...repeated }], repeating: [{ ...repeated, severity: "Alta" }] })} />)
+    expect(items()).toHaveLength(1)
   })
 
   it("dos fallas con el mismo código pero distinta descripción son grupos distintos", () => {

@@ -31,6 +31,12 @@ const MAX_FAULT_GROUPS = 15
 const DAY_MS = 86_400_000
 
 export interface EquipmentFaultGroup {
+  /**
+   * Identidad del grupo: la tupla cruda `mid|cid|eid|fmi|spn|descripción` con la que se agrupa en la base. Un código ausente
+   * (NULL) queda vacío y es distinto de un 0 (`263||1045|||…` ≠ `263||1045|0||…`), cosa que `code` no distingue porque Cat
+   * rellena con 0 lo que no aplica y `code` lo oculta. Es lo que usa la ficha para cruzar `repeating` con `faults`.
+   */
+  key: string
   /** Código de la falla en el lenguaje de Cat: «MID 263 · EID 1045» (evento) o «MID 36 · CID 164 · FMI 11» (diagnóstico). */
   code: string
   /** Descripción tal como llega de Cat (en inglés: la API no traduce). */
@@ -131,6 +137,11 @@ function faultCode({ mid, cid, eid, fmi, spn }: FaultCodes): string {
   return parts.length ? parts.join(" · ") : "Sin código"
 }
 
+/** La identidad de un grupo de falla: la tupla cruda de su agrupación (ver `EquipmentFaultGroup.key`). */
+function faultGroupKey({ mid, cid, eid, fmi, spn, description }: FaultCodes & { description: string }): string {
+  return [mid, cid, eid, fmi, spn].map((code) => (code === null ? "" : String(code))).concat(description).join("|")
+}
+
 /**
  * Telemetría Cat de un equipo para su hoja de vida. `null` si el vehículo no existe o no tiene serie, o si
  * VisionLink no tiene de él ni una fila de estado ni una falla de los últimos 90 días (no hay tarjeta que dibujar).
@@ -172,6 +183,7 @@ export async function loadEquipmentTelematics(vehicleId: string, now: Date = new
   const groups = groupRows.map((row) => ({
     high7d: row.high7d,
     group: {
+      key: faultGroupKey(row),
       code: faultCode(row),
       description: row.description,
       severity: severityLabel(row.severity),

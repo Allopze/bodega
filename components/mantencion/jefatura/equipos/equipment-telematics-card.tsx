@@ -15,8 +15,8 @@ const SEVERITY_PRIORITY: Record<string, Priority> = { Alta: "critical", Media: "
 /** Dato que Cat no entregó: se dice, no se pone un 0 que parecería una lectura real. */
 const NO_DATA = <span className="font-normal text-[var(--color-text-subtle)]">Sin dato</span>
 
-/** Un grupo es «el mismo» por código y descripción: la misma llave con la que la lectura los agrupa. */
-const groupKey = (group: EquipmentFaultGroup) => `${group.code}\u0000${group.description}`
+/** Un grupo es «el mismo» por la llave que le da la lectura (la tupla cruda con la que los agrupa), no por lo que se ve: dos grupos distintos pueden escribirse igual. */
+const groupKey = (group: EquipmentFaultGroup) => group.key
 
 /** Un valor con la fecha en que Cat lo midió; sin valor, «Sin dato» (la fecha de nada no se muestra). */
 function measured(value: ReactNode | null, at: string | null): ReactNode {
