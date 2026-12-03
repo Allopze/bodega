@@ -817,4 +817,6 @@ export const pgliteTestFiles = [
   // VisionLink fallas y estado en Mantención: cruce por serie (mayúsculas y espacios), grupos de falla de 90 días,
   // falla que se repite, equipo sin reportar y alcance de faenas del contador del Panel.
   "lib/__tests__/equipment-telematics-pglite.test.ts",
+  // Normalización de marcas de la flota (2026-12): reglas, fusión de marcas duplicadas del catálogo, simulación e idempotencia.
+  "lib/__tests__/fleet-brands-2026-12-pglite.test.ts",
 ]

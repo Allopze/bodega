@@ -31,7 +31,7 @@ const { formatMatricesInforme, pendientesDeDecision } = await import("@/lib/serv
 type Informe = Awaited<ReturnType<typeof applyMatrices>>
 
 const ACTOR = { id: "u-jefe-matrices", email: "jefe@matrices.test" }
-const BRANDS = ["Ford Cargo", "Freightliner", "Mercedes", "Volkswagen", "Volvo", "Scania", "MAN", "Sinotruk"]
+const BRANDS = ["Ford", "Freightliner", "Mercedes-Benz", "Volkswagen", "Volvo", "Scania", "MAN", "Sinotruk"]
 const brandId = (name: string) => `b-${nameKey(name).replace(/\s+/g, "-")}`
 /**
  * Tipos de la planilla, con su SLUG (el identificador estable que usa la carga). Las migraciones ya siembran la mayoría con su slug
@@ -78,7 +78,7 @@ const FLEET: Eq[] = [
   { code: "KA-127", type: "Camión", unit: "km", sched: "camKm", brand: "Volvo", reading: { value: 246143, date: "2025-06-02" } },
   { code: "KA-128", type: "Camión", unit: "km", sched: "camKm", brand: "Scania" },
   { code: "KA-135", type: "Camión", unit: "km", sched: "camKm", brand: "Scania", reading: { value: 198661, date: "2025-05-20" } },
-  { code: "KA-136", type: "Camión", unit: "km", sched: "camKm", brand: "Mercedes", reading: { value: 142211, date: "2025-05-20" } },
+  { code: "KA-136", type: "Camión", unit: "km", sched: "camKm", brand: "Mercedes-Benz", reading: { value: 142211, date: "2025-05-20" } },
   // KA-127, KA-135 y KA-137 siguen en km (decisión del usuario): KA-137 trae preventiva declarada y su re-anclaje corre.
   { code: "KA-137", type: "Camión", unit: "km", sched: "camKm", brand: "MAN", prior: PRIOR(200000, 80000, 200100) },
   { code: "KPL-133", type: "Camión", unit: "km", sched: "camKm", brand: "Volvo" },
@@ -109,8 +109,8 @@ const FLEET: Eq[] = [
   { code: "RX-01", type: "Retroexcavadora", unit: "h", brand: "Volvo" },
   { code: "MC-01", type: "Minicargador", unit: "h", sched: "maq", brand: "Volvo" },
   { code: "TR-01", type: "Tractor", unit: "h", brand: "Volvo" },
-  { code: "H-1", type: "Grúa horquilla", unit: "h", brand: "Mercedes" },
-  { code: "H-4", type: "Grúa horquilla", unit: "h", brand: "Mercedes" },
+  { code: "H-1", type: "Grúa horquilla", unit: "h", brand: "Mercedes-Benz" },
+  { code: "H-4", type: "Grúa horquilla", unit: "h", brand: "Mercedes-Benz" },
   // Fuera de matriz (decisión 4) y dado de baja.
   { code: "CA-35", type: "Camioneta", unit: "km", brand: "Volkswagen" },
   { code: "KA-999", type: "Camión", unit: "km", brand: "Scania", active: false },
@@ -620,7 +620,7 @@ describe("tipos de equipo", () => {
     await seedFixture(testDb, {
       extra: [
         { code: "C34-1", type: "Camión 3/4", unit: "km", brand: "Volvo" },
-        { code: "GR-77", type: "Grúa", unit: "h", brand: "Mercedes" },
+        { code: "GR-77", type: "Grúa", unit: "h", brand: "Mercedes-Benz" },
         { code: "C34-2", type: "Camión 3/4", unit: "km", sched: "camKm", brand: "Volvo" },
       ],
     })

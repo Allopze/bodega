@@ -126,9 +126,9 @@ const SOLO = /^Solo ([A-ZÁÉÍÓÚÑ]+)(?: · (.+))?$/
 
 /** Marcas de la matriz de camiones → nombre en `mant_brands`. */
 const BRANDS: ReadonlyArray<{ column: string; brand: string }> = [
-  { column: "FORD", brand: "Ford Cargo" },
+  { column: "FORD", brand: "Ford" },
   { column: "FREIGHTLINER", brand: "Freightliner" },
-  { column: "MERCEDES-BENZ", brand: "Mercedes" },
+  { column: "MERCEDES-BENZ", brand: "Mercedes-Benz" },
   { column: "VOLKSWAGEN", brand: "Volkswagen" },
   { column: "VOLVO", brand: "Volvo" },
   { column: "SCANIA", brand: "Scania" },

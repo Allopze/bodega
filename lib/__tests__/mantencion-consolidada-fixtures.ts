@@ -13,7 +13,7 @@ import { applyMatrices } from "@/lib/services/mantencion/matrices-2026/apply"
 import { seedMantFixtures } from "./mantencion-sync-fixtures"
 
 /** Marcas que carga `applyMatrices`: el mismo catálogo que producción. Scania y Volvo ya las siembra `seedMantFixtures`. */
-export const MARCAS_MATRIZ = ["Ford Cargo", "Freightliner", "Mercedes", "Volkswagen", "Volvo", "Scania", "MAN", "Sinotruk"]
+export const MARCAS_MATRIZ = ["Ford", "Freightliner", "Mercedes-Benz", "Volkswagen", "Volvo", "Scania", "MAN", "Sinotruk"]
 
 /** Tipos con su slug estable (el que decide la pauta). Los que siembra la migración se usan tal cual. */
 const TIPOS = [
