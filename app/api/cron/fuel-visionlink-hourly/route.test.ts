@@ -118,11 +118,30 @@ describe("GET /api/cron/fuel-visionlink-hourly", () => {
     expect(text).not.toContain("abc.def.ghi")
   })
 
-  it("una ventana de fallas rechazada (p. ej. 400 fuera de los 24 meses) no vuelve la corrida parcial", async () => {
-    mocks.syncVisionLinkHealth.mockResolvedValue({ ...HEALTH, failedWindows: [{ from: "2024-12-04", to: "2025-03-01", code: "VISIONLINK_HTTP_ERROR" }] })
+  it("la ventana más antigua de la carga histórica rechazada con 400 (fuera de los 24 meses) no vuelve la corrida parcial", async () => {
+    const failedWindows = [{ from: "2024-12-04", to: "2025-03-01", code: "VISIONLINK_HTTP_ERROR", status: 400, beyondRetention: true }]
+    mocks.syncVisionLinkHealth.mockResolvedValue({ ...HEALTH, failedWindows })
     const response = await GET(request())
     expect(response.status).toBe(200)
-    expect(await response.json()).toMatchObject({ outcome: "success", healthSync: { failedWindows: [{ code: "VISIONLINK_HTTP_ERROR" }] } })
+    expect(await response.json()).toMatchObject({ outcome: "success", healthSync: { failedWindows: [{ code: "VISIONLINK_HTTP_ERROR", beyondRetention: true }] } })
+  })
+
+  it("cualquier otra ventana de fallas rechazada cuenta como falla del paso de salud: la corrida queda partial", async () => {
+    const failedWindows = [{ from: "2026-11-20", to: "2026-12-01", code: "VISIONLINK_TIMEOUT", status: null, beyondRetention: false }]
+    mocks.syncVisionLinkHealth.mockResolvedValue({ ...HEALTH, failedWindows })
+    const response = await GET(request())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({
+      ok: false, outcome: "partial", health: "degraded", segments: 300, healthSync: { failedWindows: [{ code: "VISIONLINK_TIMEOUT" }] },
+    })
+  })
+
+  it("un 400 que no es de la ventana más antigua de una carga histórica también vuelve la corrida parcial", async () => {
+    const failedWindows = [{ from: "2026-09-01", to: "2026-11-28", code: "VISIONLINK_HTTP_ERROR", status: 400, beyondRetention: false }]
+    mocks.syncVisionLinkHealth.mockResolvedValue({ ...HEALTH, failedWindows })
+    const response = await GET(request())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ outcome: "partial" })
   })
 
   it("la salud omitida porque otra corrida tiene su candado no es una falla", async () => {

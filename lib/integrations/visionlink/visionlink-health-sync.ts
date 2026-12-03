@@ -11,8 +11,11 @@
  * `FAULTS_LOOKBACK_DAYS` días y la falla que ya estaba no se duplica: la llave es
  * `fault_key` y sólo se reescribe la fila si cambió `occurrences` o `received_at`. La primera corrida
  * —con la tabla vacía— se autocarga el histórico (`FAULTS_HISTORY_DAYS`), partido en ventanas porque la
- * API acepta 3 meses por consulta. Una ventana que la API rechaza (p. ej. un 400 por pasar el tope de
- * 24 meses) se anota en `failedWindows` y no detiene a las demás; sólo si fallan todas la corrida falla.
+ * API acepta 3 meses por consulta. Los huecos se cierran solos: si el cron estuvo caído, la corrida
+ * siguiente pide desde el día (UTC) del último hallazgo menos `FAULTS_LOOKBACK_DAYS`, sin pasar del tope
+ * histórico. Una ventana que la API rechaza se anota en `failedWindows` y no detiene a las demás; sólo si
+ * fallan todas la corrida falla. El cron horario cuenta esas ventanas como falla del paso, salvo la más
+ * antigua de una carga histórica cuando la API contesta 400 (pasó el tope de 24 meses: `beyondRetention`).
  *
  * Summary y Faults son consultas independientes: si una cae, la otra igual se guarda antes de lanzar.
  * Nunca se registran tokens ni cuerpos de respuesta: sólo el código del cliente.
@@ -68,8 +71,20 @@ export interface SyncVisionLinkHealthResult {
   faultsInserted: number
   /** Filas que ya existían y cambiaron (`occurrences` o `received_at`); las que vinieron iguales no cuentan. */
   faultsUpdated: number
-  /** Ventanas de fallas que la API rechazó, con su código; `from`/`to` son fechas `YYYY-MM-DD`. */
-  failedWindows: Array<{ from: string; to: string; code: string }>
+  /**
+   * Ventanas de fallas que la API rechazó, con su código y el estado HTTP si lo hubo; `from`/`to` son fechas
+   * `YYYY-MM-DD`. `beyondRetention` es la única que no cuenta como falla: la ventana más antigua de una carga
+   * histórica que la API rechazó con 400 por pasar su tope de 24 meses.
+   */
+  failedWindows: FailedFaultsWindow[]
+}
+
+export interface FailedFaultsWindow {
+  from: string
+  to: string
+  code: string
+  status: number | null
+  beyondRetention: boolean
 }
 
 interface FaultsOutcome {
@@ -77,7 +92,7 @@ interface FaultsOutcome {
   faultsTo: string
   faultsInserted: number
   faultsUpdated: number
-  failedWindows: SyncVisionLinkHealthResult["failedWindows"]
+  failedWindows: FailedFaultsWindow[]
 }
 
 type Options = { from?: string; to?: string; fetchImpl?: typeof fetch; now?: () => Date }
@@ -146,8 +161,10 @@ async function syncFaults(credentials: VisionLinkCredentials, options: Options, 
   const nowDate = now()
   const today = todayInChile(nowDate)
   const to = options.to ?? today
-  // Tabla vacía = primera corrida: baja el histórico completo. Con datos, sólo los últimos días.
-  const from = options.from ?? addDaysToPlainDate(today, -((await hasFaults()) ? FAULTS_LOOKBACK_DAYS : FAULTS_HISTORY_DAYS))
+  const historyStart = addDaysToPlainDate(today, -FAULTS_HISTORY_DAYS)
+  const from = options.from ?? await defaultFaultsFrom(today)
+  // Una carga que llega hasta el tope de 24 meses: la API puede rechazar con 400 su ventana más antigua.
+  const historicalLoad = from <= historyStart
 
   // De la ventana más nueva a la más antigua: si algo se corta, lo reciente ya quedó guardado.
   const windows = splitRange(from, to, FAULTS_WINDOW_DAYS).reverse()
@@ -173,12 +190,14 @@ async function syncFaults(credentials: VisionLinkCredentials, options: Options, 
     } catch (error) {
       if (!(error instanceof VisionLinkClientError) || !WINDOW_ERROR_CODES.has(error.code)) throw error
       lastError = error
-      result.failedWindows.push({ from: window.startDate, to: window.endDate, code: error.code })
-      logger.warn("[visionlink-health] Ventana de fallas rechazada por VisionLink", { from: window.startDate, to: window.endDate, code: error.code })
+      const status = error.status ?? null
+      const beyondRetention = historicalLoad && position === windows.length - 1 && error.code === "VISIONLINK_HTTP_ERROR" && status === 400
+      result.failedWindows.push({ from: window.startDate, to: window.endDate, code: error.code, status, beyondRetention })
+      logger.warn("[visionlink-health] Ventana de fallas rechazada por VisionLink", { from: window.startDate, to: window.endDate, code: error.code, status, beyondRetention })
       continue
     }
 
-    const written = await saveFaults(fetched)
+    const written = await saveFaults(fetched, nowDate.toISOString())
     result.faultsInserted += written.inserted
     result.faultsUpdated += written.updated
   }
@@ -188,9 +207,23 @@ async function syncFaults(credentials: VisionLinkCredentials, options: Options, 
   return result
 }
 
-async function hasFaults(): Promise<boolean> {
-  const [row] = await db.select({ id: visionlinkFaults.id }).from(visionlinkFaults).limit(1)
-  return !!row
+/**
+ * Desde cuándo pedir fallas cuando nadie dio un rango. Tabla vacía: todo el histórico. Con datos: los
+ * últimos `FAULTS_LOOKBACK_DAYS` días, o —si el último hallazgo es más viejo que eso— desde el día UTC de
+ * ese hallazgo menos `FAULTS_LOOKBACK_DAYS`, para que un corte del cron se recupere solo. Nunca antes del
+ * tope histórico. Se mide `first_seen_at` (cuándo lo vio esta plataforma) y no `occurred_at`: lo que importa
+ * es hasta cuándo se estuvo mirando, no cuándo ocurrió la última falla.
+ */
+async function defaultFaultsFrom(today: string): Promise<string> {
+  const historyStart = addDaysToPlainDate(today, -FAULTS_HISTORY_DAYS)
+  const [row] = await db
+    .select({ lastSeenDay: sql<string | null>`to_char(max(${visionlinkFaults.firstSeenAt}) at time zone 'UTC', 'YYYY-MM-DD')` })
+    .from(visionlinkFaults)
+  if (!row?.lastSeenDay) return historyStart
+  const routine = addDaysToPlainDate(today, -FAULTS_LOOKBACK_DAYS)
+  const afterGap = addDaysToPlainDate(row.lastSeenDay, -FAULTS_LOOKBACK_DAYS)
+  const from = afterGap < routine ? afterGap : routine
+  return from < historyStart ? historyStart : from
 }
 
 /**
@@ -199,12 +232,13 @@ async function hasFaults(): Promise<boolean> {
  * `occurrences` o `received_at` se reescriben ambos y `updated_at`; un valor ausente en la fila nueva
  * no borra el que ya había.
  */
-async function saveFaults(fetched: VisionLinkFault[]): Promise<{ inserted: number; updated: number }> {
+async function saveFaults(fetched: VisionLinkFault[], seenAt: string): Promise<{ inserted: number; updated: number }> {
   // Un INSERT … ON CONFLICT no puede tocar la misma fila dos veces y las páginas pueden repetir fallas.
   const byKey = new Map<string, VisionLinkFaultRow>()
   for (const fault of fetched) {
     const row = faultToRow(fault)
-    if (row) byKey.set(row.faultKey, row)
+    // `first_seen_at` lo fija el reloj de la corrida (y no el de la base) para que el hueco se mida con el mismo reloj.
+    if (row) byKey.set(row.faultKey, { ...row, firstSeenAt: seenAt })
   }
 
   let inserted = 0

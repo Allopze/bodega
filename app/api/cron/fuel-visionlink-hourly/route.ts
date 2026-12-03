@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
     // si falla, suma una falla y la corrida queda `partial`/`degraded` con los tramos sanos.
     const healthSync = await runHealthStep(config)
     return respond(fuelCronContractFor({
-      failed: outcome.failedVehicles.length + ("errorCode" in healthSync ? 1 : 0),
+      failed: outcome.failedVehicles.length + (healthStepFailed(healthSync) ? 1 : 0),
       total: outcome.vehicles + 1,
     }), { ...outcome, healthSync })
   } catch (error) {
@@ -84,6 +84,17 @@ export async function GET(request: NextRequest) {
 }
 
 type HealthStepResult = SyncVisionLinkHealthResult | { skipped: true } | { errorCode: string }
+
+/**
+ * El paso de salud falló si lanzó, o si alguna ventana de fallas fue rechazada: un tramo sin traer es un hueco
+ * en las fallas y el scheduler tiene que verlo (se recupera solo en la corrida siguiente, pero no en silencio).
+ * La única ventana que no cuenta es la más antigua de una carga histórica rechazada con 400 por pasar el tope
+ * de 24 meses de Cat (`beyondRetention`): ahí no hay nada más que pedir.
+ */
+function healthStepFailed(result: HealthStepResult): boolean {
+  if ("errorCode" in result) return true
+  return "failedWindows" in result && result.failedWindows.some((window) => !window.beyondRetention)
+}
 
 async function runHealthStep(config: Awaited<ReturnType<typeof loadVisionLinkConfig>>): Promise<HealthStepResult> {
   try {

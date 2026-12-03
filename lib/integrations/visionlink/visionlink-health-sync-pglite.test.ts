@@ -176,7 +176,8 @@ describe("syncVisionLinkHealth (PostgreSQL)", () => {
     const result = await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl })
 
     expect(result.failedWindows).toHaveLength(1)
-    expect(result.failedWindows[0]).toMatchObject({ code: "VISIONLINK_HTTP_ERROR" })
+    // Es la más antigua de una carga histórica y la API dijo 400: pasó el tope de 24 meses, no es una falla.
+    expect(result.failedWindows[0]).toMatchObject({ code: "VISIONLINK_HTTP_ERROR", status: 400, beyondRetention: true })
     expect(result.failedWindows[0]!.from).toBe(addDaysToPlainDate(TODAY, -729))
     expect(result.faultsInserted).toBe(2)
     expect((await faultRows()).map((row) => row.fmi)).toEqual([2, 1])
@@ -205,6 +206,77 @@ describe("syncVisionLinkHealth (PostgreSQL)", () => {
     expect(calls.faults[0]!.searchParams.get("endTime")).toBe("2026-12-03T15:00:00Z") // a segundos: Cat rechaza milisegundos
     expect(result).toMatchObject({ faultsInserted: 1, faultsFrom: `${addDaysToPlainDate(TODAY, -2)}T00:00:00Z`, faultsTo: NOW.toISOString() })
     expect(await faultRows()).toHaveLength(2)
+  })
+
+  describe("huecos de fallas (M1)", () => {
+    const seed = (key: string, firstSeenAt: string) => inMemoryDb.insert(schema.visionlinkFaults).values({
+      id: `seed-${key}`, faultKey: `seed-${key}`, serialNumber: "M5K05234", make: "CAT",
+      occurredAt: firstSeenAt, firstSeenAt, description: "Low Intake Manifold Pressure",
+    })
+
+    it("tras un corte de 10 días pide desde el día del último hallazgo menos 2 y se recupera solo", async () => {
+      // Lo último que se vio fue el 23-11 a las 08:00 UTC: el cron estuvo caído 10 días.
+      await seed("a", "2026-11-23T08:00:00Z")
+      const missed = fault({ occurredAt: "2026-11-27T10:00:00Z", fmi: 9 })
+      const { fetchImpl, calls } = api({ faults: [missed] })
+      const result = await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl })
+
+      expect(calls.faults).toHaveLength(1)
+      expect(calls.faults[0]!.searchParams.get("startTime")).toBe("2026-11-21T00:00:00Z")
+      expect(result).toMatchObject({ faultsInserted: 1, faultsFrom: "2026-11-21T00:00:00Z", failedWindows: [] })
+      // La falla del hueco quedó guardada: con los 2 días de siempre jamás se habría pedido.
+      expect((await faultRows()).map((row) => row.fmi)).toContain(9)
+    })
+
+    it("el día del último hallazgo se mide en UTC, no en la hora de Chile", async () => {
+      // 23:30 UTC del 23-11 (20:30 en Chile): el día UTC es el 23.
+      await seed("a", "2026-11-23T23:30:00Z")
+      const { fetchImpl, calls } = api()
+      await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl })
+      expect(calls.faults[0]!.searchParams.get("startTime")).toBe("2026-11-21T00:00:00Z")
+    })
+
+    it("con un hallazgo de hoy no pide más que los últimos 2 días", async () => {
+      await seed("a", "2026-12-03T14:00:00Z")
+      const { fetchImpl, calls } = api()
+      await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl })
+      expect(calls.faults).toHaveLength(1)
+      expect(calls.faults[0]!.searchParams.get("startTime")).toBe(`${addDaysToPlainDate(TODAY, -2)}T00:00:00Z`)
+    })
+
+    it("un corte más largo que el tope histórico no pide antes de hoy menos 729 días", async () => {
+      await seed("a", "2023-01-01T00:00:00Z")
+      const { fetchImpl, calls } = api()
+      const result = await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl })
+      const starts = calls.faults.map((url) => Date.parse(url.searchParams.get("startTime")!))
+      expect(Math.min(...starts)).toBe(Date.parse(`${addDaysToPlainDate(TODAY, -729)}T00:00:00Z`))
+      expect(result.faultsFrom).toBe(`${addDaysToPlainDate(TODAY, -729)}T00:00:00Z`)
+    })
+
+    it("un 400 en una corrida con hueco sí queda como ventana fallida, sin excusa de retención", async () => {
+      // Último hallazgo hace ≈ 124 días: la corrida se parte en dos ventanas y la más nueva (la primera que se pide) se rechaza.
+      await seed("a", "2026-08-01T00:00:00Z")
+      const { fetchImpl } = api({ faultsStatus: (_url, calls) => (calls.length === 1 ? 400 : undefined) })
+      const result = await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl })
+      expect(result.failedWindows).toHaveLength(1)
+      expect(result.failedWindows[0]).toMatchObject({ code: "VISIONLINK_HTTP_ERROR", status: 400, beyondRetention: false })
+    })
+
+    it("un 5xx en la ventana más antigua de la carga histórica tampoco es de retención", async () => {
+      const oldest = `${addDaysToPlainDate(TODAY, -729)}T00:00:00Z`
+      const { fetchImpl } = api({ faultsStatus: (url) => (url.searchParams.get("startTime") === oldest ? 502 : undefined) })
+      const result = await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl })
+      expect(result.failedWindows).toHaveLength(1)
+      expect(result.failedWindows[0]).toMatchObject({ code: "VISIONLINK_HTTP_ERROR", status: 502, beyondRetention: false })
+    })
+
+    it("un 400 en una ventana de la carga histórica que no es la más antigua no es de retención", async () => {
+      // La segunda que se pide es la segunda más nueva: ni la más antigua ni la última.
+      const { fetchImpl } = api({ faultsStatus: (_url, calls) => (calls.length === 2 ? 400 : undefined) })
+      const result = await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl })
+      expect(result.failedWindows).toHaveLength(1)
+      expect(result.failedWindows[0]).toMatchObject({ status: 400, beyondRetention: false })
+    })
   })
 
   it("respeta un rango explícito", async () => {
