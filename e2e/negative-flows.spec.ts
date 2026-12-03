@@ -10,6 +10,7 @@
  */
 
 import { test, expect } from "@playwright/test"
+import postgres from "postgres"
 import { clearRateLimits, login, receiptSubmitName } from "./helpers"
 
 // ── Rate-limit on login ────────────────────────────────────────────────────────
@@ -99,43 +100,85 @@ test("CSRF: direct POST to a server action without origin header is rejected", a
 
 // ── Double receipt guard ───────────────────────────────────────────────────────
 
+/**
+ * OC propia del escenario de doble recepción.
+ *
+ * El test recibía «la primera fila» de /recepcion, que en una base recién sembrada es `oc-e2e`: la recepción
+ * real que se registraba ahí movía su estado de `sent` a `partially_received` y dejaba sin su premisa a
+ * `restricted-roles` («Recepción parcial registrada. Queda saldo por recibir.» sólo se dice de una OC
+ * enviada con recepciones parciales). Según qué specs corrieran antes, la primera fila era otra, y el
+ * mismo test contaminaba o no. Ahora crea su orden —una línea de servicio, sin producto: la recepción no
+ * mueve stock ni guía de despacho— y la retira al terminar, pase o falle.
+ */
+const OC_DOBLE_RECEPCION = "oc-doble-recepcion-e2e"
+
+async function conSql<T>(run: (sql: postgres.Sql) => Promise<T>): Promise<T> {
+  const url = process.env.E2E_DATABASE_URL
+  if (!url) throw new Error("E2E_DATABASE_URL es obligatoria para esta prueba.")
+  const sql = postgres(url, { max: 1 })
+  try {
+    return await run(sql)
+  } finally {
+    await sql.end()
+  }
+}
+
+async function retirarOcDobleRecepcion() {
+  await conSql(async (sql) => {
+    await sql`delete from receipt_items where receipt_id in (select id from receipts where purchase_order_id = ${OC_DOBLE_RECEPCION})`
+    await sql`delete from receipts where purchase_order_id = ${OC_DOBLE_RECEPCION}`
+    await sql`delete from purchase_orders where id = ${OC_DOBLE_RECEPCION}`
+  })
+}
+
+async function sembrarOcDobleRecepcion() {
+  await retirarOcDobleRecepcion()
+  await conSql(async (sql) => {
+    const ahora = new Date().toISOString()
+    await sql`
+      insert into purchase_orders (id, code, worksite_id, supplier_id, created_by, status, issued_at, sent_at,
+        estimated_delivery, delivery_address, payment_terms, net_amount, tax_amount, total_amount, notes, delivery_mode)
+      select ${OC_DOBLE_RECEPCION}, 'OC-2026-0087', worksite_id, supplier_id, created_by, 'sent', ${ahora}, ${ahora},
+        estimated_delivery, delivery_address, payment_terms, 1400, 266, 1666,
+        'Fixture propio de negative-flows: doble recepción', 'via_oficina'
+      from purchase_orders where id = 'oc-e2e'`
+    await sql`
+      insert into purchase_order_items (id, purchase_order_id, product_name_free, quantity, unit_of_measure, unit_price,
+        discount, subtotal, status, sort_order)
+      values ('oc-item-doble-recepcion-e2e', ${OC_DOBLE_RECEPCION}, 'Servicio doble recepción E2E', 1, 'servicio', 1400, 0, 1400, 'issued', 1)`
+  })
+}
+
 test("double-receipt: Receive button disabled after first submission", async ({ page }) => {
-  await login(page)
+  await sembrarOcDobleRecepcion()
+  try {
+    await login(page)
 
-  // Navigate to reception queue. If there are no items, skip gracefully.
-  await page.goto("/recepcion")
-  const firstRow = page.getByRole("row").nth(1)
-  const hasRows = await firstRow.isVisible().catch(() => false)
+    // Se abre el formulario al que lleva el enlace «Recibir» de la cola (`/recepcion/nueva?oc=<id>`) con la
+    // orden propia del test, no con «la primera fila»: la cola pagina y sus filas dependen de lo que dejen otras specs.
+    await page.goto("/recepcion/nueva?oc=" + OC_DOBLE_RECEPCION)
 
-  if (!hasRows) {
-    test.skip()
-    return
+    // El envío se rotula según la etapa (`receiptSubmitName`), y al entrar por
+    // "Recibir" la etapa inicial es oficina. El regex suelto de antes
+    // —/Confirmar|Recibir|Guardar/— no calzaba con ningún rótulo real: el test
+    // sólo pasaba porque se saltaba antes de llegar hasta aquí.
+    const submitButton = page.getByRole("button", { name: receiptSubmitName("Oficina") })
+    await expect(submitButton).toBeVisible({ timeout: 10_000 })
+    await submitButton.click()
+
+    // No se asserta contra el mismo localizador: al enviarse, `SubmitButton` pasa
+    // a `pending` y **cambia el rótulo** a "Guardando…", así que el botón por
+    // nombre deja de existir justo cuando queremos comprobarlo. Se mira lo que sí
+    // sobrevive: o el submit está deshabilitado mientras la acción viaja, o ya
+    // navegamos al comprobante. Cualquiera de las dos cierra la ventana a un
+    // segundo envío.
+    const enCurso = page.locator('form button[type="submit"][disabled]')
+    const comprobante = page.getByRole("heading", { name: /^REC-/ })
+    await expect(enCurso.or(comprobante).first()).toBeVisible({ timeout: 30_000 })
+  } finally {
+    // Hay que esperar a que el envío termine antes de borrar: si la recepción aún está en vuelo, el borrado
+    // pelea con ella. Con el comprobante a la vista la transacción ya cerró.
+    await page.getByRole("heading", { name: /^REC-/ }).waitFor({ timeout: 30_000 }).catch(() => undefined)
+    await retirarOcDobleRecepcion()
   }
-
-  const receiveLink = firstRow.getByRole("link", { name: "Recibir" })
-  const linkVisible = await receiveLink.isVisible().catch(() => false)
-  if (!linkVisible) {
-    test.skip()
-    return
-  }
-
-  await receiveLink.click()
-
-  // El envío se rotula según la etapa (`receiptSubmitName`), y al entrar por
-  // "Recibir" la etapa inicial es oficina. El regex suelto de antes
-  // —/Confirmar|Recibir|Guardar/— no calzaba con ningún rótulo real: el test
-  // sólo pasaba porque se saltaba antes de llegar hasta aquí.
-  const submitButton = page.getByRole("button", { name: receiptSubmitName("Oficina") })
-  await expect(submitButton).toBeVisible({ timeout: 10_000 })
-  await submitButton.click()
-
-  // No se asserta contra el mismo localizador: al enviarse, `SubmitButton` pasa
-  // a `pending` y **cambia el rótulo** a "Guardando…", así que el botón por
-  // nombre deja de existir justo cuando queremos comprobarlo. Se mira lo que sí
-  // sobrevive: o el submit está deshabilitado mientras la acción viaja, o ya
-  // navegamos al comprobante. Cualquiera de las dos cierra la ventana a un
-  // segundo envío.
-  const enCurso = page.locator('form button[type="submit"][disabled]')
-  const comprobante = page.getByRole("heading", { name: /^REC-/ })
-  await expect(enCurso.or(comprobante).first()).toBeVisible({ timeout: 30_000 })
 })
