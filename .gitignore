@@ -194,3 +194,6 @@ Mockup_Panel_Mantencion_Looker.html
 
 # Instalación bajo demanda de scripts/typecheck-native.sh (TypeScript 7)
 /tools/typescript-native/node_modules
+
+# Formulario local para jefatura (datos de flota): no se versiona.
+/PENDIENTES_JEFATURA_PAUTAS.html
