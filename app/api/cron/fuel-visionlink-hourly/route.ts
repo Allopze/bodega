@@ -4,7 +4,7 @@ import { fuelCronContractFor } from "@/lib/combustibles/fuel-cron-contract"
 import { HOURLY_LOOKBACK_DAYS } from "@/lib/fleet/shifts/constants"
 import { VisionLinkClientError } from "@/lib/integrations/visionlink/visionlink-client"
 import { syncVisionLinkHealth, type SyncVisionLinkHealthResult } from "@/lib/integrations/visionlink/visionlink-health-sync"
-import { syncVisionLinkHourly } from "@/lib/integrations/visionlink/visionlink-hourly-sync"
+import { syncVisionLinkHourly, type SyncVisionLinkHourlyResult } from "@/lib/integrations/visionlink/visionlink-hourly-sync"
 import { loadVisionLinkConfig } from "@/lib/integrations/visionlink/visionlink-settings"
 import { logger } from "@/lib/logger"
 import { withCronLock } from "@/lib/services/cron-lock"
@@ -21,8 +21,9 @@ export const maxDuration = 300
  * Corrida liviana cada hora: los tramos por hora de ayer y hoy (unas 24
  * llamadas), para que los turnos de la tarde y la noche de ayer no queden
  * «Pendiente de datos» hasta la mañana siguiente, y después las fallas y la foto
- * actual de cada equipo (`syncVisionLinkHealth`). La reescritura de 14 días la
- * hace el cron de las 06:00 (`fuel-visionlink-sync`).
+ * actual de cada equipo (`syncVisionLinkHealth`). Son dos pasos independientes,
+ * cada uno con su candado: la salud corre aunque los tramos estén tomados o fallen.
+ * La reescritura de 14 días la hace el cron de las 06:00 (`fuel-visionlink-sync`).
  */
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET
@@ -59,27 +60,44 @@ export async function GET(request: NextRequest) {
     })
   }
 
+  // Los tramos y la salud son dos pasos independientes, cada uno con su candado: la salud corre SIEMPRE, aunque el
+  // candado de los tramos esté tomado o los tramos lancen. Antes un fallo de los tramos se llevaba también la salud
+  // (y la foto de los equipos envejecía hasta que los tramos volvieran a funcionar).
+  const hourly = await runHourlyStep(config)
+  const healthSync = await runHealthStep(config)
+  const healthFailures = healthStepFailed(healthSync) ? 1 : 0
+
+  // Unidades del contrato: un tramo por equipo más la salud. Los tramos que lanzan son una unidad fallida; si no
+  // corrieron por un conflicto de candado no hay unidades de tramos (sólo cuenta la salud) y manda el conflicto.
+  if ("errorCode" in hourly) {
+    return respond(fuelCronContractFor({ failed: 1 + healthFailures, total: 2 }), { errorCode: hourly.errorCode, healthSync })
+  }
+  if ("skipped" in hourly) {
+    return respond(fuelCronContractFor({ conflict: true, failed: healthFailures, total: 1 }), { healthSync })
+  }
+  return respond(fuelCronContractFor({
+    failed: hourly.failedVehicles.length + healthFailures,
+    total: hourly.vehicles + 1,
+  }), { ...hourly, healthSync })
+}
+
+type HourlyStepResult = SyncVisionLinkHourlyResult | { skipped: true } | { errorCode: string }
+
+async function runHourlyStep(config: Awaited<ReturnType<typeof loadVisionLinkConfig>>): Promise<HourlyStepResult> {
   try {
     const outcome = await withCronLock("fuel-visionlink-hourly", () => syncVisionLinkHourly(config, { lookbackDays: HOURLY_LOOKBACK_DAYS }))
     if ("skipped" in outcome) {
       logger.warn("[cron/fuel-visionlink-hourly] Skipped: otra corrida en curso")
-      return respond(fuelCronContractFor({ conflict: true }))
+      return { skipped: true }
     }
     if (outcome.failedVehicles.length > 0) {
       logger.warn("[cron/fuel-visionlink-hourly] Equipos con falla", { failedVehicles: outcome.failedVehicles })
     }
-    // El paso de salud va DESPUÉS de los tramos y aislado de ellos: si cae, los tramos ya quedaron
-    // guardados y no se deshacen, pero el scheduler tiene que verlo. Es una unidad de trabajo más;
-    // si falla, suma una falla y la corrida queda `partial`/`degraded` con los tramos sanos.
-    const healthSync = await runHealthStep(config)
-    return respond(fuelCronContractFor({
-      failed: outcome.failedVehicles.length + (healthStepFailed(healthSync) ? 1 : 0),
-      total: outcome.vehicles + 1,
-    }), { ...outcome, healthSync })
+    return outcome
   } catch (error) {
-    const code = error instanceof VisionLinkClientError ? error.code : "VISIONLINK_HOURLY_SYNC_FAILED"
-    logger.error("[cron/fuel-visionlink-hourly] Fatal error", { code })
-    return respond(fuelCronContractFor({ failed: 1, total: 1 }), { errorCode: code })
+    const errorCode = error instanceof VisionLinkClientError ? error.code : "VISIONLINK_HOURLY_SYNC_FAILED"
+    logger.error("[cron/fuel-visionlink-hourly] Fatal error", { code: errorCode })
+    return { errorCode }
   }
 }
 
