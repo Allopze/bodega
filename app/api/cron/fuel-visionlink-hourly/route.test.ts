@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   verifyCronInternalRequest: vi.fn(() => false),
   isRouteOperational: vi.fn(),
   syncVisionLinkHourly: vi.fn(),
+  syncVisionLinkHealth: vi.fn(),
   loadVisionLinkConfig: vi.fn(),
   withCronLock: vi.fn(async (_job: string, run: () => Promise<unknown>) => run()),
   consumeFixedWindowLimit: vi.fn(async () => ({ allowed: true, remaining: 9 })),
@@ -21,6 +22,7 @@ vi.mock("@/lib/security/cron-auth", () => ({
 }))
 vi.mock("@/lib/services/module-toggles", () => ({ isRouteOperational: (...args: unknown[]) => Reflect.apply(mocks.isRouteOperational, null, args) }))
 vi.mock("@/lib/integrations/visionlink/visionlink-hourly-sync", () => ({ syncVisionLinkHourly: (...args: unknown[]) => Reflect.apply(mocks.syncVisionLinkHourly, null, args) }))
+vi.mock("@/lib/integrations/visionlink/visionlink-health-sync", () => ({ syncVisionLinkHealth: (...args: unknown[]) => Reflect.apply(mocks.syncVisionLinkHealth, null, args) }))
 vi.mock("@/lib/integrations/visionlink/visionlink-settings", () => ({ loadVisionLinkConfig: (...args: unknown[]) => Reflect.apply(mocks.loadVisionLinkConfig, null, args) }))
 vi.mock("@/lib/services/cron-lock", () => ({ withCronLock: (...args: [string, () => Promise<unknown>]) => Reflect.apply(mocks.withCronLock, null, args) }))
 vi.mock("@/lib/services/rate-limit", () => ({ consumeFixedWindowLimit: (...args: unknown[]) => Reflect.apply(mocks.consumeFixedWindowLimit, null, args) }))
@@ -34,6 +36,9 @@ function request() {
 
 const CONFIG = { clientId: "id", clientSecret: "secret", scope: "", syncEnabled: true, hasCredentials: true }
 const RESULT = { from: "2026-11-19", to: "2026-11-20", vehicles: 6, segments: 300, hoursWritten: 90, failedVehicles: [] }
+const HEALTH = {
+  summaries: 6, faultsFrom: "2026-11-18T00:00:00Z", faultsTo: "2026-11-20T15:00:00.000Z", faultsInserted: 12, faultsUpdated: 3, failedWindows: [],
+}
 
 describe("GET /api/cron/fuel-visionlink-hourly", () => {
   beforeEach(() => {
@@ -44,6 +49,7 @@ describe("GET /api/cron/fuel-visionlink-hourly", () => {
     mocks.loadVisionLinkConfig.mockResolvedValue(CONFIG)
     mocks.withCronLock.mockImplementation(async (_job: string, run: () => Promise<unknown>) => run())
     mocks.syncVisionLinkHourly.mockResolvedValue(RESULT)
+    mocks.syncVisionLinkHealth.mockResolvedValue(HEALTH)
   })
 
   it("rechaza una petición sin autorización", async () => {
@@ -51,6 +57,7 @@ describe("GET /api/cron/fuel-visionlink-hourly", () => {
     const response = await GET(request())
     expect(response.status).toBe(401)
     expect(mocks.syncVisionLinkHourly).not.toHaveBeenCalled()
+    expect(mocks.syncVisionLinkHealth).not.toHaveBeenCalled()
   })
 
   it("respeta el interruptor del submódulo de control (el mismo de la corrida diaria)", async () => {
@@ -58,6 +65,7 @@ describe("GET /api/cron/fuel-visionlink-hourly", () => {
     expect(await (await GET(request())).json()).toMatchObject({ outcome: "disabled" })
     expect(mocks.isRouteOperational).toHaveBeenCalledWith("/combustibles/fuentes")
     expect(mocks.syncVisionLinkHourly).not.toHaveBeenCalled()
+    expect(mocks.syncVisionLinkHealth).not.toHaveBeenCalled()
   })
 
   it("informa deshabilitado —no falla— sin credenciales o con el sync apagado", async () => {
@@ -66,6 +74,7 @@ describe("GET /api/cron/fuel-visionlink-hourly", () => {
     mocks.loadVisionLinkConfig.mockResolvedValue({ ...CONFIG, syncEnabled: false })
     expect(await (await GET(request())).json()).toMatchObject({ outcome: "disabled", reason: "sync deshabilitado" })
     expect(mocks.syncVisionLinkHourly).not.toHaveBeenCalled()
+    expect(mocks.syncVisionLinkHealth).not.toHaveBeenCalled()
   })
 
   it("sincroniza ayer y hoy con su propio candado y devuelve el resumen", async () => {
@@ -74,6 +83,64 @@ describe("GET /api/cron/fuel-visionlink-hourly", () => {
     expect(await response.json()).toMatchObject({ outcome: "success", code: "FUEL_CRON_SUCCESS", segments: 300, hoursWritten: 90 })
     expect(mocks.withCronLock).toHaveBeenCalledWith("fuel-visionlink-hourly", expect.any(Function))
     expect(mocks.syncVisionLinkHourly).toHaveBeenCalledWith(CONFIG, { lookbackDays: 2 })
+  })
+
+  it("después de los tramos corre la salud con su propio candado y la informa aparte del health del contrato", async () => {
+    const order: string[] = []
+    mocks.syncVisionLinkHourly.mockImplementation(async () => { order.push("tramos"); return RESULT })
+    mocks.syncVisionLinkHealth.mockImplementation(async () => { order.push("salud"); return HEALTH })
+    const body = await (await GET(request())).json()
+    expect(order).toEqual(["tramos", "salud"])
+    expect(mocks.withCronLock).toHaveBeenCalledWith("fuel-visionlink-health", expect.any(Function))
+    expect(mocks.syncVisionLinkHealth).toHaveBeenCalledWith(CONFIG)
+    // `health` es el estado del contrato del cron («healthy»…): el resultado de la salud no lo pisa.
+    expect(body).toMatchObject({ ok: true, outcome: "success", health: "healthy", segments: 300, healthSync: { summaries: 6, faultsInserted: 12 } })
+  })
+
+  it("paso de salud que falla deja la respuesta en partial y conserva los tramos", async () => {
+    mocks.syncVisionLinkHealth.mockRejectedValue(new VisionLinkClientError("VISIONLINK_RATE_LIMITED", 429))
+    const response = await GET(request())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({
+      ok: false, outcome: "partial", health: "degraded",
+      segments: 300, hoursWritten: 90, failedVehicles: [],
+      healthSync: { errorCode: "VISIONLINK_RATE_LIMITED" },
+    })
+    expect(mocks.syncVisionLinkHourly).toHaveBeenCalledTimes(1)
+  })
+
+  it("un error inesperado en la salud sale sólo con un código genérico, nunca con su mensaje", async () => {
+    mocks.syncVisionLinkHealth.mockRejectedValue(new Error("fetch failed: Bearer abc.def.ghi"))
+    const response = await GET(request())
+    const text = await response.text()
+    expect(response.status).toBe(503)
+    expect(JSON.parse(text)).toMatchObject({ outcome: "partial", healthSync: { errorCode: "VISIONLINK_HEALTH_SYNC_FAILED" } })
+    expect(text).not.toContain("abc.def.ghi")
+  })
+
+  it("una ventana de fallas rechazada (p. ej. 400 fuera de los 24 meses) no vuelve la corrida parcial", async () => {
+    mocks.syncVisionLinkHealth.mockResolvedValue({ ...HEALTH, failedWindows: [{ from: "2024-12-04", to: "2025-03-01", code: "VISIONLINK_HTTP_ERROR" }] })
+    const response = await GET(request())
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ outcome: "success", healthSync: { failedWindows: [{ code: "VISIONLINK_HTTP_ERROR" }] } })
+  })
+
+  it("la salud omitida porque otra corrida tiene su candado no es una falla", async () => {
+    mocks.withCronLock.mockImplementation(async (job: string, run: () => Promise<unknown>) => (job === "fuel-visionlink-health" ? { skipped: true } : run()))
+    const response = await GET(request())
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ outcome: "success", health: "healthy", healthSync: { skipped: true } })
+    expect(mocks.syncVisionLinkHealth).not.toHaveBeenCalled()
+  })
+
+  it("si los tramos fallan en algunos equipos y la salud también, es parcial con ambos fallos a la vista", async () => {
+    mocks.syncVisionLinkHourly.mockResolvedValue({ ...RESULT, failedVehicles: [{ vehicleCode: "CR-51", errorCode: "VISIONLINK_TIMEOUT" }] })
+    mocks.syncVisionLinkHealth.mockRejectedValue(new VisionLinkClientError("VISIONLINK_TIMEOUT"))
+    const response = await GET(request())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({
+      outcome: "partial", failedVehicles: [{ vehicleCode: "CR-51" }], healthSync: { errorCode: "VISIONLINK_TIMEOUT" },
+    })
   })
 
   it("informa conflicto cuando otra corrida tiene el candado", async () => {
@@ -99,5 +166,7 @@ describe("GET /api/cron/fuel-visionlink-hourly", () => {
     const response = await GET(request())
     expect(response.status).toBe(503)
     expect(await response.json()).toEqual(expect.objectContaining({ outcome: "failed", errorCode: "VISIONLINK_AUTH_FAILED" }))
+    // Si los tramos caen enteros no se sigue con la salud: el scheduler ve la falla fatal de siempre.
+    expect(mocks.syncVisionLinkHealth).not.toHaveBeenCalled()
   })
 })
