@@ -34,8 +34,8 @@ interface FaultSpec {
   serial?: string
   occurredAt: string
   fmi?: number
-  occurrences?: number
-  receivedAt?: string
+  occurrences?: number | null
+  receivedAt?: string | null
 }
 
 const fault = ({ serial = "M5K05234", occurredAt, fmi = 0, occurrences = 5, receivedAt = occurredAt }: FaultSpec) => ({
@@ -128,6 +128,80 @@ describe("syncVisionLinkHealth (PostgreSQL)", () => {
     })
     expect(third).toMatchObject({ faultsInserted: 0, faultsUpdated: 0 })
     expect((await faultRows())[0]!.updatedAt).toBe(rows[0]!.updatedAt)
+  })
+
+  it("el mismo instante escrito de otra forma entre corridas no duplica la falla (la llave usa el instante normalizado)", async () => {
+    await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl: api({ faults: [fault({ occurredAt: "2026-12-03T10:00:00Z" })] }).fetchImpl })
+    const second = await syncVisionLinkHealth(credentials, {
+      now: () => NOW, fetchImpl: api({ faults: [fault({ occurredAt: "2026-12-03T10:00:00.000Z" })] }).fetchImpl,
+    })
+    expect(second).toMatchObject({ faultsInserted: 0, faultsUpdated: 0 })
+    const rows = await faultRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.faultKey).toBe("CAT|M5K05234|2026-12-03T10:00:00.000Z|Event|263|0|1045|0|0")
+  })
+
+  describe("occurrences y received_at nunca retroceden (B1)", () => {
+    const occurredAt = "2026-12-03T10:00:00Z"
+    const run = (spec: Partial<FaultSpec>) => syncVisionLinkHealth(credentials, {
+      now: () => NOW, fetchImpl: api({ faults: [fault({ occurredAt, ...spec })] }).fetchImpl,
+    })
+
+    it("una página atrasada con menos occurrences y una recepción anterior no pisa lo ya guardado", async () => {
+      await run({ occurrences: 9, receivedAt: "2026-12-03T11:30:00.000Z" })
+      const result = await run({ occurrences: 5, receivedAt: "2026-12-03T10:30:00.000Z" })
+      expect(result).toMatchObject({ faultsInserted: 0, faultsUpdated: 0 })
+      const [row] = await faultRows()
+      expect(row).toMatchObject({ occurrences: 9 })
+      expect(new Date(row!.receivedAt!).toISOString()).toBe("2026-12-03T11:30:00.000Z")
+    })
+
+    it("sube cada campo por su cuenta: más occurrences con recepción anterior sólo cambia occurrences", async () => {
+      await run({ occurrences: 5, receivedAt: "2026-12-03T11:30:00.000Z" })
+      const result = await run({ occurrences: 12, receivedAt: "2026-12-03T10:30:00.000Z" })
+      expect(result).toMatchObject({ faultsUpdated: 1 })
+      const [row] = await faultRows()
+      expect(row).toMatchObject({ occurrences: 12 })
+      expect(new Date(row!.receivedAt!).toISOString()).toBe("2026-12-03T11:30:00.000Z")
+    })
+
+    it("un valor ausente en la corrida nueva no pisa el que había", async () => {
+      await run({ occurrences: 9, receivedAt: "2026-12-03T11:30:00.000Z" })
+      const result = await run({ occurrences: null, receivedAt: null })
+      expect(result).toMatchObject({ faultsUpdated: 0 })
+      const [row] = await faultRows()
+      expect(row).toMatchObject({ occurrences: 9 })
+      expect(new Date(row!.receivedAt!).toISOString()).toBe("2026-12-03T11:30:00.000Z")
+    })
+
+    it("la fila nueva con valores ausentes los completa en la siguiente corrida que sí los trae", async () => {
+      await run({ occurrences: null, receivedAt: null })
+      expect((await faultRows())[0]).toMatchObject({ occurrences: null, receivedAt: null })
+      await run({ occurrences: 4, receivedAt: "2026-12-03T11:30:00.000Z" })
+      expect((await faultRows())[0]).toMatchObject({ occurrences: 4 })
+    })
+
+    it("la misma falla repetida dentro de una respuesta se queda con el mayor, en cualquier orden", async () => {
+      const first = fault({ occurredAt, occurrences: 3, receivedAt: "2026-12-03T10:10:00.000Z" })
+      const second = fault({ occurredAt, occurrences: 9, receivedAt: "2026-12-03T10:05:00.000Z" })
+      for (const faults of [[first, second], [second, first]]) {
+        await inMemoryDb.delete(schema.visionlinkFaults)
+        const result = await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl: api({ faults }).fetchImpl })
+        expect(result.faultsInserted).toBe(1)
+        const [row] = await faultRows()
+        expect(row).toMatchObject({ occurrences: 9 })
+        expect(new Date(row!.receivedAt!).toISOString()).toBe("2026-12-03T10:10:00.000Z")
+      }
+    })
+
+    it("dentro de una respuesta, un duplicado sin valores no borra los del otro", async () => {
+      const full = fault({ occurredAt, occurrences: 7, receivedAt: "2026-12-03T10:10:00.000Z" })
+      const bare = fault({ occurredAt, occurrences: null, receivedAt: null })
+      await syncVisionLinkHealth(credentials, { now: () => NOW, fetchImpl: api({ faults: [full, bare] }).fetchImpl })
+      const [row] = await faultRows()
+      expect(row).toMatchObject({ occurrences: 7 })
+      expect(new Date(row!.receivedAt!).toISOString()).toBe("2026-12-03T10:10:00.000Z")
+    })
   })
 
   it("distingue las fallas que sólo difieren en el código (fmi) y descarta las repetidas dentro de la respuesta", async () => {

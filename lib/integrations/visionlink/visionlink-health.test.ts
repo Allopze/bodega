@@ -31,7 +31,27 @@ describe("faultKey", () => {
   it("es estable y distingue fmi", () => {
     expect(faultKey(fault())).toBe(faultKey(fault()))
     expect(faultKey(fault({ fmi: 0 }))).not.toBe(faultKey(fault({ fmi: 3 })))
-    expect(faultKey(fault())).toBe("CAT|M5K05234|2026-09-04T02:18:00Z|Event|263|0|1045|0|0")
+    // La hora va normalizada (instante ISO con milisegundos), no como la escribió Cat.
+    expect(faultKey(fault())).toBe("CAT|M5K05234|2026-09-04T02:18:00.000Z|Event|263|0|1045|0|0")
+  })
+
+  it("el mismo instante escrito de otra forma da la misma llave", () => {
+    const key = faultKey(fault({ faultOccurredTime: "2026-09-04T02:18:00Z" }))
+    expect(faultKey(fault({ faultOccurredTime: "2026-09-04T02:18:00.000Z" }))).toBe(key)
+    expect(faultKey(fault({ faultOccurredTime: "2026-09-04T02:18:00+00:00" }))).toBe(key)
+    expect(faultKey(fault({ faultOccurredTime: "2026-09-03T23:18:00-03:00" }))).toBe(key)
+    // Y un instante distinto, otra llave.
+    expect(faultKey(fault({ faultOccurredTime: "2026-09-04T02:18:01Z" }))).not.toBe(key)
+  })
+
+  it("una hora ilegible no tiene llave", () => {
+    expect(faultKey(fault({ faultOccurredTime: "ayer por la tarde" }))).toBeNull()
+    expect(faultKey(fault({ faultOccurredTime: "   " }))).toBeNull()
+    expect(faultToRow(fault({ faultOccurredTime: "ayer por la tarde" }))).toBeNull()
+  })
+
+  it("no distingue un código ausente de un 0 en la composición actual: NULL sigue distinto de 0", () => {
+    expect(faultKey(fault({ cid: null }))).not.toBe(faultKey(fault({ cid: 0 })))
   })
 
   it("no depende de occurrences ni de la hora de recepción (cambian entre corridas)", () => {
@@ -52,7 +72,7 @@ describe("faultToRow", () => {
     const padded = fault()
     padded.equipmentHeader = { ...padded.equipmentHeader, serialNumber: " m5k05234 " }
     expect(faultToRow(padded)).toMatchObject({
-      faultKey: "CAT|M5K05234|2026-09-04T02:18:00Z|Event|263|0|1045|0|0",
+      faultKey: "CAT|M5K05234|2026-09-04T02:18:00.000Z|Event|263|0|1045|0|0",
       serialNumber: "M5K05234",
       make: "CAT",
       equipmentName: "CR52 CH",

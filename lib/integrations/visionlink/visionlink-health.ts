@@ -65,13 +65,15 @@ function makeOf(header: { make?: string | null } | null | undefined): string {
 }
 
 /**
- * Llave estable de una falla entre corridas: marca, serie, hora de ocurrencia, tipo y código
- * (`mid|cid|eid|fmi|spn`). `null` si falta la serie o la hora de ocurrencia: sin ellas no hay identidad.
+ * Llave estable de una falla entre corridas: marca, serie, instante de ocurrencia, tipo y código
+ * (`mid|cid|eid|fmi|spn`; un código ausente es distinto de un 0). El instante va NORMALIZADO
+ * (`Date.parse` → ISO UTC): el mismo momento escrito `…:00Z`, `…:00.000Z` o `…:00+00:00` es la misma falla.
+ * `null` si falta la serie o la hora de ocurrencia, o si ésta no se puede leer: sin ellas no hay identidad.
  */
 export function faultKey(f: VisionLinkFault): string | null {
   const block = f.faultBlock
   const serial = serialOf(f.equipmentHeader)
-  const occurred = textOrNull(block?.faultOccurredTime)
+  const occurred = instantOrNull(block?.faultOccurredTime)
   if (!serial || !occurred) return null
   const part = (value: unknown) => (value === null || value === undefined ? "" : String(value))
   return [
@@ -111,6 +113,21 @@ export function faultToRow(f: VisionLinkFault): VisionLinkFaultRow | null {
     longitude: numberOrNull(f.location?.longitude),
     address: textOrNull(f.location?.address),
   }
+}
+
+/**
+ * Une dos filas de la MISMA falla (misma `fault_key`) que llegaron en una respuesta: gana la última en lo
+ * demás, pero `occurrences` y `received_at` se quedan con el mayor de cada una, y un valor ausente no pisa
+ * a uno presente. Es la misma regla del upsert contra lo ya guardado.
+ */
+export function mergeFaultRows(current: VisionLinkFaultRow, incoming: VisionLinkFaultRow): VisionLinkFaultRow {
+  const occurrences = current.occurrences == null ? incoming.occurrences ?? null
+    : incoming.occurrences == null ? current.occurrences
+      : Math.max(current.occurrences, incoming.occurrences)
+  const receivedAt = !current.receivedAt ? incoming.receivedAt ?? null
+    : !incoming.receivedAt ? current.receivedAt
+      : Date.parse(current.receivedAt) >= Date.parse(incoming.receivedAt) ? current.receivedAt : incoming.receivedAt
+  return { ...incoming, occurrences, receivedAt }
 }
 
 function timedAt(measure: VisionLinkTimedValue | null | undefined): string | null {

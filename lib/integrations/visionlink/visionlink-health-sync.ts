@@ -9,7 +9,7 @@
  *
  * Faults History es un registro que crece. Cada corrida vuelve a pedir los últimos
  * `FAULTS_LOOKBACK_DAYS` días y la falla que ya estaba no se duplica: la llave es
- * `fault_key` y sólo se reescribe la fila si cambió `occurrences` o `received_at`. La primera corrida
+ * `fault_key` y sólo se reescribe la fila si subió `occurrences` o `received_at`. La primera corrida
  * —con la tabla vacía— se autocarga el histórico (`FAULTS_HISTORY_DAYS`), partido en ventanas porque la
  * API acepta 3 meses por consulta. Los huecos se cierran solos: si el cron estuvo caído, la corrida
  * siguiente pide desde el día (UTC) del último hallazgo menos `FAULTS_LOOKBACK_DAYS`, sin pasar del tope
@@ -37,6 +37,7 @@ import {
   FAULTS_HISTORY_DAYS,
   FAULTS_LOOKBACK_DAYS,
   faultToRow,
+  mergeFaultRows,
   summaryToRow,
   type VisionLinkAssetStatusRow,
   type VisionLinkFaultRow,
@@ -228,17 +229,21 @@ async function defaultFaultsFrom(today: string): Promise<string> {
 
 /**
  * Upsert por `fault_key`. Una falla que llega igual de nuevo no se toca (`setWhere`): el sync horario
- * vuelve a pedir dos días y reescribir cientos de filas iguales cada hora sería ruido. Si cambió
- * `occurrences` o `received_at` se reescriben ambos y `updated_at`; un valor ausente en la fila nueva
- * no borra el que ya había.
+ * vuelve a pedir dos días y reescribir cientos de filas iguales cada hora sería ruido. `occurrences` y
+ * `received_at` sólo suben (`greatest`): una página atrasada o repetida con menos no los pisa, y un valor
+ * ausente en la fila nueva no borra el que ya había. Si alguno cambió se reescribe también `updated_at`.
  */
 async function saveFaults(fetched: VisionLinkFault[], seenAt: string): Promise<{ inserted: number; updated: number }> {
-  // Un INSERT … ON CONFLICT no puede tocar la misma fila dos veces y las páginas pueden repetir fallas.
+  // Un INSERT … ON CONFLICT no puede tocar la misma fila dos veces y las páginas pueden repetir fallas:
+  // las repetidas se funden con la misma regla del upsert (el mayor `occurrences` y `received_at`).
   const byKey = new Map<string, VisionLinkFaultRow>()
   for (const fault of fetched) {
     const row = faultToRow(fault)
+    if (!row) continue
     // `first_seen_at` lo fija el reloj de la corrida (y no el de la base) para que el hueco se mida con el mismo reloj.
-    if (row) byKey.set(row.faultKey, { ...row, firstSeenAt: seenAt })
+    const seen = { ...row, firstSeenAt: seenAt }
+    const previous = byKey.get(row.faultKey)
+    byKey.set(row.faultKey, previous ? mergeFaultRows(previous, seen) : seen)
   }
 
   let inserted = 0
@@ -249,12 +254,13 @@ async function saveFaults(fetched: VisionLinkFault[], seenAt: string): Promise<{
       .values(rows.slice(index, index + BATCH))
       .onConflictDoUpdate({
         target: visionlinkFaults.faultKey,
+        // `greatest` de Postgres ignora los NULL: ni el valor ausente de la fila nueva ni el de la guardada ganan.
         set: {
-          receivedAt: sql`coalesce(excluded.received_at, ${visionlinkFaults.receivedAt})`,
-          occurrences: sql`coalesce(excluded.occurrences, ${visionlinkFaults.occurrences})`,
+          receivedAt: sql`greatest(excluded.received_at, ${visionlinkFaults.receivedAt})`,
+          occurrences: sql`greatest(excluded.occurrences, ${visionlinkFaults.occurrences})`,
           updatedAt: sql`now()`,
         },
-        setWhere: sql`coalesce(excluded.occurrences, ${visionlinkFaults.occurrences}) is distinct from ${visionlinkFaults.occurrences} or coalesce(excluded.received_at, ${visionlinkFaults.receivedAt}) is distinct from ${visionlinkFaults.receivedAt}`,
+        setWhere: sql`greatest(excluded.occurrences, ${visionlinkFaults.occurrences}) is distinct from ${visionlinkFaults.occurrences} or greatest(excluded.received_at, ${visionlinkFaults.receivedAt}) is distinct from ${visionlinkFaults.receivedAt}`,
       })
       .returning({ inserted: sql<boolean>`(xmax = 0)` })
     for (const row of written) {
