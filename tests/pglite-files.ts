@@ -505,6 +505,10 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-caracteristicas-pglite.test.ts",
   // Matrices de mantención 2026-12: carga de las 10 pautas, unidades, asignación por tipo, características, re-anclaje, retiro, simulación e idempotencia.
   "lib/__tests__/mantencion-matrices-apply-pglite.test.ts",
+  // Actualización a las pautas consolidadas 2026-12: simulación, aplicación (E1, E2, N5), idempotencia, validación, bloqueo y reversión.
+  "lib/__tests__/mantencion-consolidada-pglite.test.ts",
+  // Pautas consolidadas 2026-12 con registros firmados y OT abiertas: lo firmado no cambia; próxima mantención y ciclo intactos.
+  "lib/__tests__/mantencion-consolidada-registros-pglite.test.ts",
   // Mantención de equipos: lista de registros por alcance, filtros, indicadores, panel, Excel y PDF archivado (L3).
   "lib/__tests__/mantencion-records-pglite.test.ts",
   // Pautas preventivas de los formularios externos (2026-11-26): seed, idempotencia y ciclo de hitos.
