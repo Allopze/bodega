@@ -55,7 +55,9 @@ export function Responsive({ cards, cardsLabel, table }: { cards: ReactNode; car
   )
 }
 
-const LINK_CLASS = "font-mono text-xs text-[var(--color-primary-ink)] underline-offset-4 hover:underline"
+// `min-h-6`: los códigos de solicitud y de OC quedan uno sobre otro cuando la columna es angosta, y a 16 px de alto con 4 px de
+// separación incumplen el tamaño mínimo de 24 px de WCAG 2.5.8 (axe `target-size`, accessibility.spec.ts).
+const LINK_CLASS = "inline-flex min-h-6 items-center font-mono text-xs text-[var(--color-primary-ink)] underline-offset-4 hover:underline"
 export const MUTED = "text-[var(--color-text-subtle)]"
 
 /** Origen de un precio del historial, en lenguaje de usuario (nunca el valor crudo del enum). */

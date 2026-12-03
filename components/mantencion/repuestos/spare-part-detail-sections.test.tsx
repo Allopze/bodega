@@ -109,6 +109,11 @@ describe("fichas de repuesto — secciones", () => {
     expect(within(table()).getByRole("link", { name: "REP-2026-0007" }).getAttribute("href")).toBe("/solicitudes/req-1")
     expect(within(table()).getByRole("link", { name: "OC-2026-0042" }).getAttribute("href")).toBe("/compras/oc-1")
     expect(within(table()).getByRole("link", { name: "Ver ficha de KA-135" }).getAttribute("href")).toBe("/flota/veh-1")
+    // WCAG 2.5.8: con la columna angosta el código de solicitud y el de la OC quedan uno sobre otro, y un enlace de 16 px a 4 px
+    // del vecino no cumple los 24 px (axe `target-size`, accessibility.spec.ts sobre /mantencion/repuestos/[id]).
+    for (const code of ["REP-2026-0007", "OC-2026-0042"]) {
+      expect(within(table()).getByRole("link", { name: code }).className).toContain("min-h-6")
+    }
     expect(screen.queryByText("sent")).toBeNull()
     expect(within(table()).getByText("$18.990")).toBeTruthy()
 
