@@ -286,6 +286,10 @@ export async function seedLooker(sql: Sql) {
  * así que la prueba que la usa se salta hasta entonces.
  */
 export async function seedNativePreventive(sql: Sql, workDate: string) {
+  // Idempotente: dos pruebas de la misma corrida la siembran y el folio es único (`mant_records_folio_unique`); `cleanupLooker`
+  // sólo corre al final. Desde el corte de los formularios (2026-12-01) las dos dejan de saltarse y la segunda chocaba con la primera.
+  await sql`delete from mant_record_photos where id = ${QA.photoPreventive}`
+  await sql`delete from mant_records where folio = ${QA.recordP}`
   const [admin] = await sql`select id from users where email = 'admin@e2e.chome.cl'`
   const recordId = randomUUID()
   const snapshot = sql.json({ code: QA.a1.code, plate: QA.a1.plate, noPlate: false, type: "Camión", brand: "Scania", model: "QA Modelo", year: 2021, worksite: QA.wsA.name, unit: "km" })
