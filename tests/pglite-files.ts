@@ -810,4 +810,7 @@ export const pgliteTestFiles = [
   // VisionLink fallas y estado del equipo (0413): upsert idempotente por fault_key, autocarga de 24 meses en ventanas,
   // ventana rechazada sin tumbar las demás y reescritura de la foto del equipo por serie.
   "lib/integrations/visionlink/visionlink-health-sync-pglite.test.ts",
+  // VisionLink fallas y estado en Mantención: cruce por serie (mayúsculas y espacios), grupos de falla de 90 días,
+  // falla que se repite, equipo sin reportar y alcance de faenas del contador del Panel.
+  "lib/__tests__/equipment-telematics-pglite.test.ts",
 ]
