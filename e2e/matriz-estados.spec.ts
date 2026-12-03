@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test"
-import { login } from "./helpers"
+import { cerrarSesion, login } from "./helpers"
 
 /**
  * Matriz transversal de estados (TASK-UI-016).
@@ -76,21 +76,16 @@ test.describe("Estados — sin permiso", () => {
 })
 
 test.describe("Estados — sesión expirada", () => {
-  test("perder la sesión lleva a inicio de sesión conservando el destino", async ({ page, context }) => {
+  test("perder la sesión lleva a inicio de sesión conservando el destino", async ({ page }) => {
     await login(page)
     await page.goto("/prevencion/capa")
     await expect(page.getByRole("heading", { name: /CAPA/i }).first()).toBeVisible()
 
     // Expirar la sesión sin cerrarla desde la interfaz es el caso real: la
-    // cookie caduca mientras la pestaña sigue abierta. Se detiene primero la
-    // página autenticada para que una respuesta en vuelo no pueda reescribir la
-    // cookie justo después de `clearCookies()` cuando la suite corre con carga.
-    await page.goto("about:blank")
-    await context.clearCookies()
-    await expect.poll(async () => {
-      const cookies = await context.cookies()
-      return cookies.filter((cookie) => cookie.name.includes("authjs.session-token")).length
-    }).toBe(0)
+    // cookie caduca mientras la pestaña sigue abierta. `cerrarSesion` deja la
+    // página en blanco y barre la cookie hasta que no la reescribe ninguna
+    // respuesta que haya quedado en vuelo.
+    await cerrarSesion(page)
 
     const target = `/prevencion/capa?sessionExpired=${Date.now()}`
     await page.goto(target)

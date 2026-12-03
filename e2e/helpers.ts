@@ -100,10 +100,21 @@ export async function login(page: Page, email = "admin@e2e.chome.cl", password =
  */
 export async function cerrarSesion(page: Page) {
   await page.goto("about:blank")
-  await page.context().clearCookies()
+  const context = page.context()
+  const conSesion = async () => (await context.cookies()).some((cookie) => cookie.name.includes("authjs.session-token"))
+  // Borrar una vez y esperar a que «no haya cookie» no alcanza: las peticiones que la página anterior dejó en vuelo
+  // (`/api/notifications`, `/api/apps/visita`, los prefetch RSC) las sigue atendiendo el servidor, y su respuesta trae un
+  // `Set-Cookie` de la sesión que llega DESPUÉS del `clearCookies()`. La cookie vuelve y se queda: esperar pasivamente nunca
+  // la ve desaparecer (en el trace de `matriz-estados` las ocho lecturas de 8 s dieron 3 cookies, y falló 6 de 30 corridas).
+  // Se borra en cada lectura y se exige un tramo seguido sin sesión, así una respuesta tardía se barre en el mismo ciclo.
+  let sinSesionSeguidas = 0
   await expect
-    .poll(async () => (await page.context().cookies()).filter((cookie) => cookie.name.includes("authjs.session-token")).length)
-    .toBe(0)
+    .poll(async () => {
+      await context.clearCookies()
+      sinSesionSeguidas = (await conSesion()) ? 0 : sinSesionSeguidas + 1
+      return sinSesionSeguidas
+    }, { intervals: [100], timeout: 15_000 })
+    .toBeGreaterThanOrEqual(5)
 }
 
 /**
