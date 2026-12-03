@@ -105,11 +105,15 @@ export function LookerFilterBar({
   const showPeriod = hasPeriod(filters.tab)
 
   const { worksites: worksiteValues, equipment: equipmentValues, frequencies: frequencyValues } = barControlValues(filters, cross)
-  // La faena que se ve queda recordada para la próxima vez que se abra el Panel sin `faena` (punto 8).
-  const worksiteKey = worksiteValues.join(",")
+  // La faena que la persona ELIGIÓ en el control queda recordada para la próxima vez que se abra el Panel sin `faena`
+  // (punto 8). La que sólo se deriva de un clic en un gráfico (`x_faena`, o la faena de un equipo, un trabajo o una pauta
+  // elegidos) se ve en el control pero no se recuerda: si se recordara, el servidor leería la cookie en la petición que
+  // quita ese clic (la cookie se reescribe después de renderizar) y la redirección sin `faena` dejaría fija una faena que
+  // nadie eligió, de modo que un segundo clic nunca devolvería la vista completa.
+  const chosenWorksiteKey = filters.worksiteIds.join(",")
   React.useEffect(() => {
-    rememberPanelFaena(worksiteKey ? worksiteKey.split(",") : [])
-  }, [worksiteKey])
+    rememberPanelFaena(chosenWorksiteKey ? chosenWorksiteKey.split(",") : [])
+  }, [chosenWorksiteKey])
 
   const worksiteOptions: MultiOption[] = options.worksites.map((site) => ({ value: site.id, label: worksiteLabel(site) }))
   const equipmentOptions: MultiOption[] = options.equipment.map((equipment) => ({
@@ -163,7 +167,7 @@ export function LookerFilterBar({
           const chip = chips.find((item) => item.key === key)
           if (!chip) return
           // Quitar una faena deja recordadas sólo las que quedan (la cookie se lee antes de que corra el efecto).
-          if (chip.param === "faena") rememberPanelFaena(worksiteValues.filter((id) => id !== chip.value))
+          if (chip.param === "faena") rememberPanelFaena(filters.worksiteIds.filter((id) => id !== chip.value))
           navigate(removeChipHref(pathname, new URLSearchParams(Array.from(searchParams.entries())), chip))
         }}
         onClearAll={clear}
