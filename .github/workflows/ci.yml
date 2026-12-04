@@ -574,6 +574,15 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
+      # El servidor genera los PDF con lib/pdf/browser-pool.ts, que prefiere el Chromium del
+      # sistema (/usr/bin/chromium-browser) al de Playwright. En el runner, su primer arranque
+      # en frío se colgó 30 s (`browserType.launch: Timeout 30000ms exceeded`, run 47244688511,
+      # shard 4) y tumbó las specs de PDF de Prevención; los dos intentos de una spec esperaron
+      # esa misma carga. Se fija el Chromium que este shard ya instaló y cargó en memoria
+      # (misma versión de playwright que usa el servidor: 1.62.1 en todo el árbol).
+      - name: Chromium de Playwright para los PDF del servidor
+        run: echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(node -p "require('@playwright/test').chromium.executablePath()")" >> "$GITHUB_ENV"
+
       - name: E2E shard ${{ matrix.shard }}/4
         env:
           # La suite reconstruye el esquema; la URL E2E debe declararse de
