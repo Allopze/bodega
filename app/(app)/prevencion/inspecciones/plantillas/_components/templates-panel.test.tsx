@@ -407,12 +407,17 @@ describe("plantillas: retirar", () => {
     renderTemplates([approved()])
     const dialog = await retire()
     await within(dialog).findByRole("alert")
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }))
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    // El diálogo no se cierra mientras la operación sigue pendiente (`loading` deshabilita «Cancelar»), y el estado pendiente se
+    // apaga un render después de que sale la alerta: con la CPU saturada (el CI) el clic caía antes y se perdía, y el diálogo
+    // viejo seguía abierto para siempre («expected <div role="dialog"> to be null»).
+    const cancelar = within(dialog).getByRole("button", { name: "Cancelar" })
+    await waitFor(() => expect(cancelar).toBeEnabled(), { timeout: 5_000 })
+    fireEvent.click(cancelar)
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 5_000 })
 
     openMenu()
     chooseItem("Retirar…")
-    expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull()
+    expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull()
   })
 })
 
