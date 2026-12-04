@@ -1,6 +1,6 @@
 import Link from "next/link"
 import type { InventoryMovementWithRelations } from "./types"
-import { formatDate } from "@/lib/utils"
+import { formatDateTime } from "@/lib/utils"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ArrowSquareOut, ClockCounterClockwise } from "@phosphor-icons/react/dist/ssr"
 import { KardexExportButton } from "./kardex-export-button"
@@ -28,13 +28,16 @@ export interface KardexTableProps {
 }
 
 /** Fecha con hora: dos movimientos del mismo día eran indistinguibles y su
- *  orden en la tabla no se podía justificar mirándola. */
+ *  orden en la tabla no se podía justificar mirándola.
+ *
+ *  Este componente corre en el servidor y otra vez en el navegador (lo monta
+ *  `bodega-sections.tsx`, que es cliente), así que el texto tiene que salir idéntico
+ *  en los dos. `toLocaleTimeString("es-CL")` no lo garantiza: rinde «12:00 p. m.» y el
+ *  espacio cambia con la versión de ICU (React #418). `formatDateTime` fija la zona
+ *  de Chile y el ciclo de 24 horas. Un instante inválido da «—» y sin hora. */
 function formatMoment(iso: string): { date: string; time: string } {
-  const parsed = new Date(iso)
-  const time = Number.isNaN(parsed.getTime())
-    ? ""
-    : parsed.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })
-  return { date: formatDate(iso), time }
+  const [date = "", time = ""] = formatDateTime(iso).split(" ")
+  return { date, time }
 }
 
 /** El uso de un repuesto en una OT y su reverso apuntan al registro de mantención (ADR mantención 0001). */
