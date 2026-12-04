@@ -11,7 +11,7 @@ import { createWorkOrderSchema } from "@/lib/mantencion/work-order-schemas"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { configureZodLocale } from "@/lib/validation/zod-locale"
-import { IDS, insertOrphanPhoto, seedMantFixtures } from "./mantencion-sync-fixtures"
+import { hoursAgoSameChileDay, IDS, insertOrphanPhoto, seedMantFixtures } from "./mantencion-sync-fixtures"
 
 /**
  * Órdenes de trabajo (OT): alta con alcance e idempotencia, folio por faena,
@@ -91,7 +91,9 @@ function refused(result: { ok: boolean; message?: string; code?: string; field?:
 
 const entry = (overrides: Partial<WorkOrderEntryPayload> = {}): WorkOrderEntryPayload => ({
   workshopKind: "interno", workshopId: null, workshopManagerName: "Don Pedro", operatorDriverId: IDS.driver1, operatorName: null,
-  entryAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), odometer: 12_000, hourmeter: null,
+  // «Hace 2 horas» sin cruzar a la víspera de Chile (EQ-2 compara por día; ver hoursAgoSameChileDay).
+  entryAt: hoursAgoSameChileDay(2),
+  odometer: 12_000, hourmeter: null,
   estimatedDeliveryDate: addDaysToPlainDate(today, 3), ...overrides,
 })
 

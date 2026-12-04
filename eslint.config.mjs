@@ -56,7 +56,13 @@ const noSqlAliasOrderBy = {
  *  lanza el error #418 de hidratación. Pasó de verdad en 4 rutas
  *  (admin/notificaciones, admin/seguridad, admin/folios) y `AGENTS.md` ya lo
  *  prohibía en prosa sin nada que lo hiciera cumplir.
- *  Usa formatDate/formatDateTime de @/lib/utils, que fijan la zona de Chile. */
+ *  Usa formatDate/formatDateTime de @/lib/utils, que fijan la zona de Chile.
+ *
+ *  `toLocaleTimeString` se prohíbe SIEMPRE, también con locale explícito: en es-CL
+ *  rinde «12:00 p. m.» y el espacio de «p. m.» depende de la versión de ICU (no
+ *  separable en Node 22 / ICU 76, normal en Chromium), así que servidor y navegador
+ *  siguen difiriendo y vuelve el #418. Pasó en /bodega?vista=kardex (2026-12-03):
+ *  `toLocaleTimeString("es-CL", …)` pasaba esta regla y rompió el E2E de notas de pedido. */
 const noBareToLocale = {
   meta: {
     type: "problem",
@@ -74,6 +80,14 @@ const noBareToLocale = {
         if (callee.type !== "MemberExpression") return;
         if (callee.property.type !== "Identifier") return;
         if (!BANNED.has(callee.property.name)) return;
+        if (callee.property.name === "toLocaleTimeString") {
+          context.report({
+            node,
+            message:
+              "toLocaleTimeString() depende de la versión de ICU del runtime (servidor y navegador no coinciden en «p. m.») y rompe la hidratación (React #418), aun con locale. Usa formatDateTime de @/lib/utils.",
+          });
+          return;
+        }
         // Con locale explícito es determinista y está permitido.
         if (node.arguments.length > 0) return;
         context.report({

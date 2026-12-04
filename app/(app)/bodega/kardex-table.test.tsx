@@ -47,6 +47,28 @@ function renderTable(movements: InventoryMovementWithRelations[], props: { canOp
   return within(screen.getByRole("table"))
 }
 
+describe("KardexTable — hora del movimiento", () => {
+  it("muestra la hora de Chile en 24 horas, sin «p. m.» ni espacios que cambien entre servidor y navegador", () => {
+    // 15:00 UTC de noviembre = 12:00 en Chile (UTC-3). Con `toLocaleTimeString("es-CL", …)` salía «12:00 p. m.» con un espacio
+    // de no separación en Node 22 (ICU 76) y con un espacio normal en Chromium: el texto del servidor y el de la hidratación
+    // difieren y React lanza el error #418 (visto en el E2E de notas de pedido, en /bodega?vista=kardex).
+    renderTable([movement({ id: "m-hora" })])
+
+    // La tabla de escritorio y las tarjetas móviles se montan a la vez (jsdom no aplica media queries): la tabla pone la hora
+    // en su propia línea y la tarjeta la une a la fecha.
+    const table = screen.getByText("12:00")
+    expect(table.textContent).toMatch(/^\d{2}:\d{2}$/)
+    const card = screen.getByText("20-11-2026 · 12:00")
+    expect(card.textContent).toMatch(/^\d{2}-\d{2}-\d{4} · \d{2}:\d{2}$/)
+  })
+
+  it("un instante inválido deja la fecha como faltante y no inventa hora", () => {
+    renderTable([movement({ id: "m-invalido", performedAt: "no es una fecha" })])
+
+    expect(screen.queryByText(/\d{2}:\d{2}/)).toBeNull()
+  })
+})
+
 describe("KardexTable — uso de repuestos en mantención", () => {
   it("rotula el consumo «Uso en mantención» y enlaza al registro con su folio", () => {
     const table = renderTable([USE], { canOpenMaintenanceRecord: true, canOpenWorkOrder: true })

@@ -122,11 +122,16 @@ test("el admin envía la MIPER lista a revisión y queda la ronda abierta", asyn
   await expectPageTitle(page, "Matriz de riesgos · Faena Restringida E2E 2041")
   // Un reintento de CI no vuelve a sembrar: si ya se envió, el botón no está.
   const enviar = cabecera(page).getByRole("button", { name: "Enviar a revisión", exact: true })
-  if (await enviar.count()) {
+  const enviada = estado(page, /Enviado a revisión|En revisión por Prevención/)
+  // Los botones de la cabecera llegan un poco después del título. Contarlos de inmediato (`count()` no espera) daba 0 con la MIPER
+  // aún en borrador: se saltaba el envío y la espera del estado se agotaba (traza de este test en el run 47244688511: no hubo
+  // ningún clic). Se espera a ver una de las dos cosas, el botón o el estado ya enviado, y recién entonces se decide.
+  await expect(enviar.or(enviada)).toBeVisible({ timeout: 30_000 })
+  if (await enviar.isVisible()) {
     await enviar.click()
     await expect(page.getByRole("dialog", { name: /^Faltan? \d+ datos? para enviar$/ })).toHaveCount(0)
   }
-  await expect(estado(page, /Enviado a revisión|En revisión por Prevención/)).toBeVisible()
+  await expect(enviada).toBeVisible({ timeout: 30_000 })
 })
 
 test("la Jefa recorre los Importantes con «Siguiente del filtro», observa un riesgo y sigue el enlace de la observación", async ({ browser }) => {

@@ -214,9 +214,12 @@ describe("AnswerEvidence", () => {
       expect(onEvidenceChange).not.toHaveBeenCalled()
       expect(toastSuccess).not.toHaveBeenCalled()
 
-      // Se desiste: la foto no se tocó.
-      fireEvent.click(within(dialog).getByRole("button", { name: "Volver" }))
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      // Se desiste: la foto no se tocó. El diálogo no se cierra mientras la operación sigue pendiente (`loading` deshabilita «Volver»)
+      // y el estado pendiente se apaga un render después de la alerta: con la CPU saturada (el CI) el clic caía antes y se perdía.
+      const volver = within(dialog).getByRole("button", { name: "Volver" })
+      await waitFor(() => expect(volver).toBeEnabled(), { timeout: 5_000 })
+      fireEvent.click(volver)
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 5_000 })
       expect(screen.getByRole("link", { name: "Ver foto 1 de Casco" })).toBeInTheDocument()
     })
 

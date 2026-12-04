@@ -339,6 +339,15 @@ jobs:
           CODE_SEQUENCES_ALLOW_DESTRUCTIVE_RESET: "true"
         run: npx vitest run --no-file-parallelism --reporter=verbose lib/__tests__/code-sequences-postgres.test.ts 2>&1
 
+      # No la captura el glob `*concurrency-postgres` de arriba (el archivo dice «concurrencia»):
+      # sin este paso nunca corría en CI y su `describeIf` la habría saltado en verde
+      # (lo detecta lib/__tests__/postgres-suites-gating.test.ts).
+      - name: Control operacional L6, candados de importación y serie (real Postgres)
+        env:
+          CO_L6_DATABASE_URL: postgres://postgres:postgres@localhost:5432/bodega_e2e
+          CO_L6_ALLOW_DESTRUCTIVE_RESET: "true"
+        run: npx vitest run --no-file-parallelism --reporter=verbose lib/__tests__/co-l6-concurrencia-postgres.test.ts 2>&1
+
       # Necesita dos conexiones reales: en PGlite (una sola sesión) el lock de
       # aviso se vuelve a tomar sin conflicto y la prueba pasaría por error.
       - name: Background cron runs (real Postgres)
@@ -564,6 +573,15 @@ jobs:
       - name: Install Playwright system deps
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
+
+      # El servidor genera los PDF con lib/pdf/browser-pool.ts, que prefiere el Chromium del
+      # sistema (/usr/bin/chromium-browser) al de Playwright. En el runner, su primer arranque
+      # en frío se colgó 30 s (`browserType.launch: Timeout 30000ms exceeded`, run 47244688511,
+      # shard 4) y tumbó las specs de PDF de Prevención; los dos intentos de una spec esperaron
+      # esa misma carga. Se fija el Chromium que este shard ya instaló y cargó en memoria
+      # (misma versión de playwright que usa el servidor: 1.62.1 en todo el árbol).
+      - name: Chromium de Playwright para los PDF del servidor
+        run: echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(node -p "require('@playwright/test').chromium.executablePath()")" >> "$GITHUB_ENV"
 
       - name: E2E shard ${{ matrix.shard }}/4
         env:

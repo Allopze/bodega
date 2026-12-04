@@ -2,6 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { clearRateLimits, cerrarSesion, selectRadixById, textoVisible } from "./helpers"
 import { abrirDatosDeLaOrden, campoLectura, definirPin, entrar, jpeg, nuevoContexto, registrarDesdeLaOt } from "./mantencion-app-helpers"
 import { chileDay, withSql } from "./mantencion-3-helpers"
+import { botonDeOtEnApp } from "./mantencion-ot-helpers"
 
 /**
  * §9 E2E · Orden de trabajo (OT) de punta a punta, con la interfaz real.
@@ -119,8 +120,9 @@ test.describe("Orden de trabajo (OT)", () => {
   /** Última lectura que el test le dio al equipo (el ingreso y cada correctiva suben el odómetro). */
   let lectura = 0
 
+  // Con más de cuatro OT abiertas el inicio pliega las últimas tras «Ver todas (N)»; el helper las despliega.
   const abrirOtEnApp = async () => {
-    await app.getByRole("button", { name: new RegExp(folio) }).click()
+    await (await botonDeOtEnApp(app, folio)).click()
     await expect(app.getByRole("dialog")).toBeVisible()
   }
 
@@ -291,9 +293,8 @@ test.describe("Orden de trabajo (OT)", () => {
     await entrar(app, MECANICO)
     await definirPin(app, PIN)
 
-    const seccion = app.getByRole("region", { name: "Órdenes de trabajo" })
-    await expect(seccion.getByRole("button", { name: new RegExp(folio) })).toBeVisible({ timeout: 30_000 })
-    await expect(seccion.getByText("Asignada")).toBeVisible()
+    const tarjetaDeLaOt = await botonDeOtEnApp(app, folio)
+    await expect(tarjetaDeLaOt.getByText("Asignada")).toBeVisible()
     await abrirOtEnApp()
     const hoja = app.getByRole("dialog")
     await expect(hoja.getByText(/Equipo de otra faena \(Biodiversa\)\. Puedes trabajarla igual\./)).toBeVisible()
@@ -334,7 +335,7 @@ test.describe("Orden de trabajo (OT)", () => {
     await terminarEnApp()
 
     await app.getByRole("dialog").getByRole("button", { name: "Cerrar", exact: true }).click()
-    const tarjeta = app.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(folio) })
+    const tarjeta = await botonDeOtEnApp(app, folio)
     await expect(tarjeta.getByText("Por recibir")).toBeVisible({ timeout: 30_000 })
     await expect(tarjeta.getByText("Por enviar", { exact: true })).toHaveCount(0)
     expect((await estadoOt(folio))?.linked).toBe(1)
