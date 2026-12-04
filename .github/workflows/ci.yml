@@ -339,6 +339,15 @@ jobs:
           CODE_SEQUENCES_ALLOW_DESTRUCTIVE_RESET: "true"
         run: npx vitest run --no-file-parallelism --reporter=verbose lib/__tests__/code-sequences-postgres.test.ts 2>&1
 
+      # No la captura el glob `*concurrency-postgres` de arriba (el archivo dice «concurrencia»):
+      # sin este paso nunca corría en CI y su `describeIf` la habría saltado en verde
+      # (lo detecta lib/__tests__/postgres-suites-gating.test.ts).
+      - name: Control operacional L6, candados de importación y serie (real Postgres)
+        env:
+          CO_L6_DATABASE_URL: postgres://postgres:postgres@localhost:5432/bodega_e2e
+          CO_L6_ALLOW_DESTRUCTIVE_RESET: "true"
+        run: npx vitest run --no-file-parallelism --reporter=verbose lib/__tests__/co-l6-concurrencia-postgres.test.ts 2>&1
+
       # Necesita dos conexiones reales: en PGlite (una sola sesión) el lock de
       # aviso se vuelve a tomar sin conflicto y la prueba pasaría por error.
       - name: Background cron runs (real Postgres)
