@@ -100,9 +100,16 @@ describe("identificar equipo y faena de una respuesta de formulario (UI-HIS-6)",
     expect(linkHistoricalAction).toHaveBeenCalledTimes(1)
 
     // Cerrar y volver a abrir: el motivo del intento anterior no se arrastra.
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancelar" }))
+    // «Cancelar» sigue deshabilitado mientras la operación está pendiente (`loading` del ConfirmDialog): la alerta ya se ve, pero
+    // el estado pendiente se apaga un render después. Con la CPU saturada (el CI) el clic caía sobre el botón todavía
+    // deshabilitado, no cerraba nada y el diálogo viejo, con su alerta, seguía abierto («expected <p role="alert"> to be null»).
+    const cancelar = within(screen.getByRole("dialog")).getByRole("button", { name: "Cancelar" })
+    await waitFor(() => expect(cancelar).toBeEnabled(), { timeout: 5_000 })
+    fireEvent.click(cancelar)
+    // Y se desmonta de forma asíncrona: reabrir antes devolvería el diálogo viejo.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 5_000 })
     fireEvent.click(screen.getByRole("button", { name: "Identificar" }))
-    expect(screen.getByRole("dialog")).toBeDefined()
-    expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull()
+    const reabierto = await screen.findByRole("dialog")
+    expect(within(reabierto).queryByRole("alert")).toBeNull()
   })
 })

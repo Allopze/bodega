@@ -53,6 +53,12 @@ async function openDialog(name: string) {
   return screen.findByRole("dialog")
 }
 
+/**
+ * Espera para lo que depende del cierre del diálogo. El `waitFor` por defecto (1 s) se agotaba en el CI, donde los workers de
+ * vitest saturan la CPU («expected <div role="dialog"> to be null»); con la CPU saturada en local se reproduce.
+ */
+const CLOSED = { timeout: 5_000 }
+
 describe("ReasonDialog", () => {
   it("confirmar repite la acción del disparador y descartar se llama «Volver»", async () => {
     renderCancel()
@@ -91,7 +97,7 @@ describe("ReasonDialog", () => {
     await waitFor(() => expect(action).toHaveBeenCalledWith(MOTIVO))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ data: { version: 5 } })))
     expect(toastSuccess).toHaveBeenCalledWith("Cambio registrado.")
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), CLOSED)
   })
 
   it("un rechazo se dice como alerta dentro del diálogo, que sigue abierto", async () => {
@@ -124,8 +130,12 @@ describe("ReasonDialog", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar inspección" }))
     await within(dialog).findByRole("alert")
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Volver" }))
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    // El diálogo no se cierra mientras la operación sigue pendiente (`onOpenChange` y el `disabled` de «Volver»), y el estado
+    // pendiente se apaga un render después de que sale la alerta: con la CPU saturada el clic caía antes y se perdía.
+    const volver = within(dialog).getByRole("button", { name: "Volver" })
+    await waitFor(() => expect(volver).toBeEnabled(), CLOSED)
+    fireEvent.click(volver)
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), CLOSED)
 
     dialog = await openDialog("Cancelar inspección")
     expect(within(dialog).queryByRole("alert")).toBeNull()
