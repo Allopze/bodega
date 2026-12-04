@@ -9,7 +9,7 @@ import { syncRecordSchema, type WorkOrderEntryPayload } from "@/lib/mantencion/c
 import { OT_STATUSES, type OtStatus, type OtTransition } from "@/lib/mantencion/work-order-states"
 import { createWorkOrderSchema } from "@/lib/mantencion/work-order-schemas"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
-import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, chileLocalDateTimeToUtc, todayInChile } from "@/lib/utils"
 import { configureZodLocale } from "@/lib/validation/zod-locale"
 import { IDS, insertOrphanPhoto, seedMantFixtures } from "./mantencion-sync-fixtures"
 
@@ -91,7 +91,11 @@ function refused(result: { ok: boolean; message?: string; code?: string; field?:
 
 const entry = (overrides: Partial<WorkOrderEntryPayload> = {}): WorkOrderEntryPayload => ({
   workshopKind: "interno", workshopId: null, workshopManagerName: "Don Pedro", operatorDriverId: IDS.driver1, operatorName: null,
-  entryAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), odometer: 12_000, hourmeter: null,
+  // «Hace 2 horas», sin cruzar a la víspera. La regla de retroceso compara por día de Chile (`todayInChile(entryAt)`, ingreso.ts) y los
+  // registros firmados de estos helpers llevan `workDate: today`: entre las 00:00 y las 02:00 chilenas «hace 2 h» cae en el día anterior,
+  // el registro queda «en el futuro» de ese ingreso y EQ-2 no rechaza nada («Se esperaba un rechazo»; falló en el CI a la 01:00).
+  entryAt: new Date(Math.max(Date.now() - 2 * 3_600_000, Date.parse(chileLocalDateTimeToUtc(`${today}T00:00`)))).toISOString(),
+  odometer: 12_000, hourmeter: null,
   estimatedDeliveryDate: addDaysToPlainDate(today, 3), ...overrides,
 })
 
