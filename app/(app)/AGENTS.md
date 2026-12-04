@@ -159,6 +159,66 @@ calculaba y se descartaba en los dos gráficos de flota. Derivada de la auditor�
   enlaces de descarga a mano.
 <!-- END:screen-density-rules -->
 
+<!-- BEGIN:table-content-rules -->
+# Contenido de tablas (TB1–TB7)
+
+`DESIGN.md` § Table / DataTable define cómo se ve una tabla; estas reglas definen **qué lleva**.
+Cada fila pasa el test de los 5 segundos: de quién o de qué es, si está normal o no, y qué se
+espera que alguien haga con ella.
+
+## TB1 — Columnas que se leen juntas van en una celda
+
+Identidad principal arriba y secundaria abajo en `text-xs text-subtle`: solicitante + cargo,
+producto + código, trabajador + RUT. No se separan en dos columnas que el ojo tiene que unir. El
+dato secundario sigue en `searchKeys`, aunque no tenga columna propia. Para vehículos se usa
+`VehicleIdentity` (`components/fleet/vehicle-identity.tsx`), nunca una celda armada a mano.
+
+## TB2 — Lo que se repite en casi todas las filas no es columna
+
+Si un valor ocupa ≥ 80 % de las filas en el uso normal («Activo», «Vigente», «Sin
+observaciones»), se quita la columna y sólo se marca la fila que se sale de ahí, con `Badge` o
+`StateBadge` junto a la identidad o en la columna de alertas («Pausado hasta 23 nov»).
+**Excepción:** cuando el estado se reparte de forma pareja (bandeja de solicitudes, flujo de
+aprobación), la columna se queda o la tabla se agrupa por estado. Las unidades fijas van en la
+cabecera («Stock (un.)»), no repetidas en cada celda.
+
+## TB3 — Una alerta dice qué hacer, no sólo qué pasa
+
+La señal de una fila anómala es la acción que la resuelve, con verbo en infinitivo: «Crear OT»,
+«Generar nota de pedido», «Aprobar», «Registrar lectura», en vez de «Vencida» o «Bajo mínimo». El
+estado queda en el `title`/`aria-label` o en el texto secundario. Si la acción no corresponde al
+usuario, se muestra el estado sin botón. **Qué acciones existen para esa fila y ese usuario lo
+decide el servidor** (`lib/services`, `lib/auth`), con el alcance de faenas; la UI no filtra por
+rol. Toda acción que escribe lleva `recordAudit`.
+
+## TB4 — Acciones: frecuentes a la vista y raras en el menú
+
+A la vista va como máximo una acción contextual (TB3) por fila. El detalle se abre con clic en la
+fila o en la identidad, no con un botón «Ver». Editar, eliminar, duplicar, exportar e historial
+van en `RowActions` (`components/ui/row-actions.tsx`: `DropdownMenu` con `DotsThree`,
+`aria-label="Acciones de <identidad>"`). «Eliminar» va último, en `text-danger`, y pide
+confirmación (`ConfirmDialog`). Nunca tres botones iguales repetidos en cada fila.
+
+## TB5 — Filtro «Requiere tu atención»
+
+Toda lista con filas accionables ofrece un `SegmentedControl` `Todos · Requiere tu atención (N)`
+como primer filtro (cuenta dentro de los 4–6 de A2). Es un filtro estructurado de la página, no búsqueda de texto: la búsqueda sigue en el TopBar (`app/AGENTS.md`). La condición se calcula en el servidor con
+el alcance del usuario, y es la misma que dispara TB3, así que el contador y las acciones visibles
+cuadran.
+
+## TB6 — En móvil, la fila es una tarjeta con menos datos
+
+`renderMobileCard` muestra la identidad (TB1), la señal o acción de TB3 y como mucho dos datos
+más. El resto queda en el detalle. La acción de TB3 tiene un blanco ≥ 44 px. En vistas de faena la
+tarjeta es la unidad principal, no un fallback. Tarjetas y tabla conviven en el DOM: los E2E las ubican con `getByRole()` (`qa/AGENTS.md` § Locators).
+
+## TB7 — Fechas relativas para la cercanía, absolutas para el registro
+
+«Hoy», «Ayer», «Hace 3 días» sirven en «Última actividad». Un vencimiento, una emisión o
+cualquier fecha con valor legal va en `formatDate`/`formatDateTime`. Si se usa relativa, la
+absoluta va en el `title`. El «hoy» de referencia sale de `todayInChile()`.
+<!-- END:table-content-rules -->
+
 <!-- BEGIN:ui-audit-checklist -->
 # UI Audit Checklist for Agents
 
@@ -179,6 +239,13 @@ When reviewing or building a page, explicitly consider:
 - date-control consistency;
 - responsive overflow and clipping;
 - keyboard accessibility and visible focus;
+- table columns read together merged into one cell; vehicles via `VehicleIdentity` (TB1);
+- columns with a repeated value removed, only unusual rows flagged (TB2);
+- row alerts phrased as the action that resolves them, permission decided server-side (TB3);
+- at most one visible action per row, the rest in `RowActions` (TB4);
+- «Requiere tu atención» filter on lists with actionable rows (TB5);
+- mobile card limited to identity + signal + two fields (TB6);
+- relative dates never used for legal or expiry dates (TB7);
 - console errors;
 - failed network requests.
 

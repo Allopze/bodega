@@ -29,7 +29,11 @@ Examples:
   this prop replaces (UI/UX audit of Control operacional, 2026-11-13, §8);
 - a vehicle shown with a different identifier or order than in the next screen → use
   `VehicleIdentity` (`components/fleet/vehicle-identity.tsx`: internal code in mono, «Type · plate»
-  below) and `StateBadge entity="fleet"` for its operational status.
+  below) and `StateBadge entity="fleet"` for its operational status;
+- per-row actions repeated as several buttons in every row → `RowActions`
+  (`components/ui/row-actions.tsx`); never a page-local menu;
+- an entity split into two columns (code and plate, name and email) → one cell; for vehicles,
+  `VehicleIdentity` (see `app/(app)/AGENTS.md` TB1).
 
 Do not spread local class overrides across pages to compensate for a shared-component problem.
 <!-- END:shared-ui-fix-rule -->

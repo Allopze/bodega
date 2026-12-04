@@ -205,7 +205,7 @@ Este archivo se carga en toda sesión, así que las reglas por área viven junto
 | Regla | Archivo |
 | --- | --- |
 | Páginas, layout, búsqueda TopBar, scroll y tokens `-ink` | `app/AGENTS.md` |
-| Densidad de pantalla (A1–A6), checklist UI y tableros | `app/(app)/AGENTS.md` |
+| Densidad de pantalla (A1–A6), contenido de tablas (TB1–TB7), checklist UI y tableros | `app/(app)/AGENTS.md` |
 | Capas compartidas de UI | `components/AGENTS.md` |
 | Migraciones y journal | `db/AGENTS.md` |
 | QA, MonkeyTest, e2e y locators | `qa/AGENTS.md` |
