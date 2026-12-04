@@ -199,8 +199,9 @@ describe("NextAuth configuration", () => {
       expect(result).toBeDefined()
       expect(result!.id).toBe("user-123")
       expect(result!._hashedPassword).toBeUndefined()
-      expect(mockRecordSuccess).toHaveBeenCalledWith("203.0.113.1")
-      expect(mockRecordSuccess).toHaveBeenCalledWith("test@example.com")
+      // Sólo se limpia el contador de la cuenta. El de la IP NO se borra (APP-8): detrás de un NAT, el login
+      // correcto de una persona reiniciaría el límite de todas las demás de la faena.
+      expect(mockRecordSuccess.mock.calls.map(([key]) => key)).toEqual(["test@example.com"])
     })
 
     it("returns null if user is inactive or rbac is inactive", async () => {
