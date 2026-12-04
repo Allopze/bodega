@@ -11,7 +11,10 @@ const PDF_NAME = "orden-de-trabajo-OT-0007.pdf"
 
 /** Respuesta del servidor con el PDF, como la arma `encodeContentDisposition`. */
 function pdfResponse(): Response {
-  return new Response(new Blob(["%PDF-1.4"], { type: "application/pdf" }), {
+  // El cuerpo va como texto, no como `new Blob(...)`: en este entorno `Blob` es el de jsdom, que no tiene `.stream()`, y el
+  // undici de Node 22 (el de producción y el del CI) lo exige al armar la respuesta («object.stream is not a function»).
+  // `response.blob()` devuelve igual un Blob con el `Content-Type` de abajo.
+  return new Response("%PDF-1.4", {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
