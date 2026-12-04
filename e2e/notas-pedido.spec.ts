@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Locator, type Page } from "@pla
 import { cerrarSesion, listRecord, login, selectRadixById, textoVisible } from "./helpers"
 import { chileDay } from "./mantencion-3-helpers"
 import { abrirDatosDeLaOrden, definirPin, entrar, nuevoContexto } from "./mantencion-app-helpers"
+import { abrirOtEnApp as abrirOtDelInicio, botonDeOtEnApp } from "./mantencion-ot-helpers"
 import {
   ADMIN_CONTRATO, JEFE, MECANICO, NOMBRE_MECANICO, PIN, REPUESTO, REPUESTO_LIBRE,
   consumosDeLaOt, entrarPlataforma, equipoDePrueba, esperarEstado, estadoOt, eventosDeLaOt,
@@ -66,12 +67,12 @@ test.describe("Notas de pedido de repuestos", () => {
 
   // ── App del mecánico ──────────────────────────────────────────────────────────────────────────────
 
-  const abrirOtEnApp = async (): Promise<Locator> => {
-    await app.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(folio) }).click()
-    const hoja = app.getByRole("dialog", { name: folio, exact: true })
-    await expect(hoja).toBeVisible()
-    return hoja
-  }
+  /**
+   * La OT de esta prueba, abierta desde el inicio de la app. Con más de cuatro OT abiertas el inicio pinta sólo las tres más
+   * urgentes y un «Ver todas (N)»: en el CI las deja abiertas otras specs del mismo shard, y buscar el botón a pelo no la
+   * encontraba nunca. El helper compartido despliega la lista cuando hace falta.
+   */
+  const abrirOtEnApp = (): Promise<Locator> => abrirOtDelInicio(app, folio)
   const cerrarOtEnApp = async (hoja: Locator) => {
     await hoja.getByRole("button", { name: "Cerrar", exact: true }).click()
     await expect(hoja).toHaveCount(0)
@@ -143,8 +144,7 @@ test.describe("Notas de pedido de repuestos", () => {
     // El mecánico, con su teléfono: entra, abre la OT y registra el ingreso a taller.
     await entrar(app, MECANICO)
     await definirPin(app, PIN)
-    const otEnApp = app.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(folio) })
-    await expect(otEnApp).toBeVisible({ timeout: 30_000 })
+    await botonDeOtEnApp(app, folio)
     const sheet = await abrirOtEnApp()
     // Sin pedidos todavía no hay tarjeta «Repuestos»: «Pedir repuestos» queda entre las otras acciones de la OT.
     await expect(seccionRepuestos(sheet)).toHaveCount(0)

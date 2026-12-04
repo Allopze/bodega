@@ -3,7 +3,7 @@ import { E2E_TWIN_SCHEDULE } from "./fixtures/mantencion-twin-schedule"
 import { listRecord, login } from "./helpers"
 import { fichaValue, fillEquipmentForm, idFromPath, withSql } from "./mantencion-3-helpers"
 import { campoLectura, definirPin, entrar, jpeg, nuevoContexto, registrarDesdeLaOt, teclearPin, ultimaLectura } from "./mantencion-app-helpers"
-import { abrirOtEnApp, anularOtsEnContextoPropio, crearOtsEnContextoPropio, equiposKmDeBiodiversa, registrarIngresoEnApp, type OtCreada } from "./mantencion-ot-helpers"
+import { abrirOtEnApp, anularOtsEnContextoPropio, botonDeOtEnApp, crearOtsEnContextoPropio, equiposKmDeBiodiversa, registrarIngresoEnApp, type OtCreada } from "./mantencion-ot-helpers"
 import { ADMIN_CONTRATO, entrarPlataforma, esperarEstado } from "./notas-pedido-helpers"
 
 /**
@@ -236,7 +236,7 @@ test.describe("App del mecánico", () => {
 
     // El teléfono la trae al actualizar, y «Le toca mantención» abre la OT del equipo (no un registro suelto).
     await pagina.getByRole("button", { name: "Actualizar", exact: true }).click()
-    await expect(pagina.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(a.folio) })).toBeVisible({ timeout: 30_000 })
+    await botonDeOtEnApp(pagina, a.folio)
     await toca.getByRole("button", { name: new RegExp(`^${codigoPreventiva}`) }).first().click()
     const hojaDeLaOt = pagina.getByRole("dialog", { name: a.folio, exact: true })
     await expect(hojaDeLaOt).toBeVisible()
@@ -799,7 +799,7 @@ test.describe("Pauta a usar", () => {
 
       await entrar(app, MEC1)
       await definirPin(app, PIN_MEC1)
-      await expect(app.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("button", { name: new RegExp(ot!.folio) })).toBeVisible({ timeout: 30_000 })
+      await botonDeOtEnApp(app, ot!.folio)
       await registrarIngresoEnApp(app, ot!.folio)
       await registrarDesdeLaOt(app, "preventiva")
       await expect(app.getByText("Paso 2 de 5")).toBeVisible()
