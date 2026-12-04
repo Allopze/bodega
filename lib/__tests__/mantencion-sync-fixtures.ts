@@ -4,7 +4,7 @@ import type { DB } from "@/db"
 import { SYSTEM_PERMISSIONS, SYSTEM_ROLE_PERMISSIONS, SYSTEM_ROLES } from "@/lib/auth/system-rbac"
 import { nameKey } from "@/lib/mantencion/normalize"
 import { publishScheduleVersion } from "@/lib/services/mantencion/schedule-versions"
-import { todayInChile } from "@/lib/utils"
+import { chileLocalDateTimeToUtc, todayInChile } from "@/lib/utils"
 
 /**
  * Fixtures mínimos para las pruebas PGlite de la sincronización de mantención:
@@ -25,6 +25,18 @@ export const IDS = {
 
 export function daysAgo(days: number): string {
   return todayInChile(new Date(Date.now() - days * 86_400_000))
+}
+
+/**
+ * «Hace unas horas», sin cruzar a la víspera de Chile: el instante de ingreso por defecto de las OT de prueba. La regla de retroceso
+ * de la lectura compara por día de Chile (`todayInChile(entryAt)`, transitions/ingreso.ts) y los registros firmados de estos fixtures
+ * llevan `workDate: today`. Entre las 00:00 y las 02:00 chilenas «hace 2 h» cae en el día anterior, el registro queda «en el futuro»
+ * de ese ingreso y EQ-2 no rechaza (o rechaza un ingreso válido: «Es mayor que la lectura … registrada después»). Fuera de esa franja
+ * devuelve lo mismo que `Date.now() - horas`.
+ */
+export function hoursAgoSameChileDay(hours: number): string {
+  const startOfTodayInChile = Date.parse(chileLocalDateTimeToUtc(`${todayInChile()}T00:00`))
+  return new Date(Math.max(Date.now() - hours * 3_600_000, startOfTodayInChile)).toISOString()
 }
 
 const MANT_PERMISSIONS = SYSTEM_PERMISSIONS.filter((permission) => permission.module === "mantencion_equipos")
