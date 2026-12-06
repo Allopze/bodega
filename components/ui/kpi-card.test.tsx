@@ -130,4 +130,17 @@ describe("KpiCard", () => {
     expect(link).toHaveAttribute("href", "/solicitudes")
     expect(link).toHaveAttribute("data-next-link")
   })
+
+  // UIUX-51: el ⓘ era un `<span>` sin foco ni nombre y la definición sólo
+  // existía en el DOM al abrir el tooltip, así que teclado, tacto y lector de
+  // pantalla nunca la alcanzaban.
+  it("el glosario se enfoca, tiene nombre y expone la definición", () => {
+    render(<KpiCard {...base} glossary="Cantidad de órdenes de compra emitidas en el período." />)
+
+    const glossary = screen.getByLabelText("Qué mide «Solicitudes»")
+    expect(glossary).toHaveAttribute("tabindex", "0")
+    expect(glossary).toHaveAccessibleDescription("Cantidad de órdenes de compra emitidas en el período.")
+    glossary.focus()
+    expect(document.activeElement).toBe(glossary)
+  })
 })

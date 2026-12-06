@@ -76,6 +76,21 @@ describe("RankedList · share", () => {
     expect(li.className).toContain("group-hover/rank:opacity-60")
     expect(li.className).toContain("hover:opacity-100")
   })
+
+  it("la barra no cruza el valor ni el detalle: el relleno vive en la columna del nombre", () => {
+    const { container } = render(<RankedList ariaLabel="Consumo" format="count" unit=" L" items={[
+      { key: "a", label: "SRCJ-42", value: 1284, detail: "12 cargas" },
+      { key: "b", label: "SRCJ-43", value: 900, detail: "9 cargas" },
+      { key: "c", label: "SRCJ-44", value: 500, detail: "5 cargas" },
+    ]} />)
+    const fill = container.querySelector<HTMLElement>("[data-rank-fill]")!
+    // Detrás del nombre (la columna que se estira) y no de toda la fila.
+    expect(fill.parentElement!.className).toContain("flex-1")
+    expect(fill.parentElement!.textContent).toContain("SRCJ-42")
+    // El valor y el detalle quedan fuera de esa columna: ninguna raya los atraviesa.
+    expect(fill.parentElement!.textContent).not.toContain("1.284")
+    expect(fill.parentElement!.textContent).not.toContain("12 cargas")
+  })
 })
 
 describe("RankedList · threshold", () => {
@@ -107,9 +122,13 @@ describe("RankedList · threshold", () => {
     expect(within(good).getByText("92%")).toHaveClass("text-[var(--color-success-ink)]")
   })
 
-  it("el color también se dice con palabras a lectores de pantalla", () => {
+  it("el estado se dice con una palabra visible, no sólo con color (WCAG 1.4.1)", () => {
     render(<RankedList ariaLabel="Cumplimiento" format="percent" mode="threshold" thresholds={thresholds} items={compliance} />)
-    expect(screen.getByText("(crítico)")).toHaveClass("sr-only")
+    const critico = screen.getByText("(crítico)")
+    // Visible para todo el mundo: una persona daltónica no distingue el rojo del ámbar.
+    expect(critico).not.toHaveClass("sr-only")
+    expect(screen.getByText("(atención)")).toBeDefined()
+    expect(screen.getByText("(al día)")).toBeDefined()
   })
 
   it("el largo es el valor sobre 100, no sobre el mayor", () => {

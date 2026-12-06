@@ -6,9 +6,7 @@ import { CaretUp, CaretDown, CaretUpDown, GearSix } from "@phosphor-icons/react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   TableRoot, Table, TableCaption, TableHeader, TableBody, TableRow, TableHead,
 } from "@/components/ui/table"
@@ -17,9 +15,48 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { SkeletonRow } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { useSafeShellHeader } from "@/components/layout/header-context"
-import type { DataTableProps, SortDir } from "./data-table.types"
+import { isSortableColumn } from "./data-table.types"
+import type { ColumnDef, DataTableProps, SortDir, SortValue } from "./data-table.types"
 
-export type { ColumnDef, DataTableProps } from "./data-table.types"
+export type { ColumnDef, DataTableProps, SortValue } from "./data-table.types"
+
+/* ── Orden por columna ────────────────────────────────────────────────────────
+ * El valor de una columna puede ser texto, número, booleano, `Date` o una fecha
+ * ISO. Compararlos como texto deja «10» antes de «9» y las fechas al revés; y un
+ * comparador que devuelve `undefined` para dos filas deja el orden en manos del
+ * motor, que entonces no es reproducible.
+ */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ].*)?$/
+
+function compareSortValues(a: SortValue, b: SortValue): number {
+  if (a == null && b == null) return 0
+  if (a == null) return -1
+  if (b == null) return 1
+  const at = toComparable(a)
+  const bt = toComparable(b)
+  if (typeof at === "number" && typeof bt === "number") return at - bt
+  return String(at).localeCompare(String(bt), "es", { sensitivity: "base", numeric: false })
+}
+
+/** Número, marca de tiempo para fechas y booleanos; el resto se compara como texto. */
+function toComparable(value: Exclude<SortValue, null | undefined>): number | string {
+  if (value instanceof Date) return value.getTime()
+  if (typeof value === "boolean") return value ? 1 : 0
+  if (typeof value === "number") return Number.isNaN(value) ? 0 : value
+  if (ISO_DATE.test(value)) {
+    const time = Date.parse(value)
+    if (!Number.isNaN(time)) return time
+  }
+  return value
+}
+
+/** Cómo leer el valor de orden de una columna: `accessor`, `sortValue` o el campo `key` de la fila. */
+function sortValueOf<T>(column: ColumnDef<T>): (row: T) => SortValue {
+  if (column.accessor) return column.accessor
+  if (column.sortValue) return column.sortValue
+  return (row) => (row as Record<string, unknown>)[column.key] as SortValue
+}
+
 
 /* ── E-1 · Densidad ───────────────────────────────────────────────────────────
  * Preferencia del usuario, compartida por todas las tablas: quien opera en
@@ -62,7 +99,7 @@ const DENSITY_MIN_ROWS = 8
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-const DataTableInner = <T extends Record<string, unknown>>({
+const DataTableInner = <T extends object>({
   caption,
   columns,
   rows,
@@ -94,7 +131,6 @@ const DataTableInner = <T extends Record<string, unknown>>({
   const density = React.useSyncExternalStore(subscribeDensity, getDensitySnapshot, () => "comfortable" as Density)
   const searchParams = useSearchParams()
   const router = useRouter()
-
   // ── E-2 · Vistas guardadas ────────────────────────────────────────────────
   // Cuando viewKey está definido, la visibilidad de columnas y el sort se
   // persisten en URL search params, sobreviviendo la navegación y siendo
@@ -108,7 +144,6 @@ const DataTableInner = <T extends Record<string, unknown>>({
     const queryString = params.toString()
     router.replace(queryString ? `?${queryString}` : window.location.pathname, { scroll: false })
   }, [searchParams, router])
-
   // Column visibility state — from URL or defaults
   const [visibleKeys, setVisibleKeys] = React.useState<Set<string>>(() => {
     if (viewKey) {
@@ -124,14 +159,12 @@ const DataTableInner = <T extends Record<string, unknown>>({
         .map((col) => col.key),
     )
   })
-
   const visibleColumns = React.useMemo(() => {
     if (!enableColumnToggle) return columns
     // Las columnas estructurales (`toggleable: false`) no dependen de la
     // preferencia guardada: siempre se pintan.
     return columns.filter((col) => col.toggleable === false || visibleKeys.has(col.key))
   }, [columns, enableColumnToggle, visibleKeys])
-
   // Las celdas del cuerpo las emite `renderRow`, que es del llamador: la tabla
   // sólo puede ocultarlas por posición, apoyándose en que siguen el orden de
   // `columns`. `nth-child` es 1-based.
@@ -144,7 +177,6 @@ const DataTableInner = <T extends Record<string, unknown>>({
       .filter(Boolean)
     return rules.length > 0 ? `${rules.join(",")}{display:none}` : null
   }, [columns, enableColumnToggle, visibleKeys, tableId])
-
   // Invariante del contrato, sólo en desarrollo: si una fila no emite una celda
   // por columna declarada, ocultar por posición esconde la celda equivocada — y
   // el encabezado ya estaba desalineado aunque nadie tocara el selector.
@@ -159,21 +191,35 @@ const DataTableInner = <T extends Record<string, unknown>>({
       )
     }
   }, [caption, columns.length, enableColumnToggle, rows])
-
-  // Misma idea para el orden: una columna ordenable sin `sortValue` cuya clave
-  // no existe en la fila ordena por `undefined` y anuncia un orden falso.
+  // Misma idea para el orden: una columna ordenable sin `accessor`/`sortValue`
+  // cuya clave no existe en la fila ordena por `undefined` y anuncia un orden
+  // falso. El aviso queda para desarrollo (una columna condicional puede no
+  // tener la clave en la primera fila); el comportamiento correcto es siempre el
+  // mismo: esa columna no se ofrece como ordenable.
   React.useEffect(() => {
     const sample = rows[0]
     if (process.env.NODE_ENV === "production" || !sample) return
     for (const col of columns) {
-      if (col.sortable && !col.sortValue && !(col.key in sample)) {
+      if (col.sortable && !isSortableColumn(col, sample)) {
         console.warn(
           `[DataTable] "${caption}": la columna ordenable "${col.key}" no existe en la fila. ` +
-          "Declara `sortValue` o usa como `key` el campo real: si no, el orden es arbitrario y `aria-sort` miente.",
+          "Declara `accessor` (o `sortValue`) o usa como `key` el campo real: mientras no lo hagas, la columna no se ordena.",
         )
       }
     }
   }, [caption, columns, rows])
+  /**
+   * Columnas que ordenan de verdad. Si la `key` de una columna `sortable` no
+   * existe en las filas y no declara `accessor`/`sortValue`, no se pinta el
+   * botón de orden ni `aria-sort`: antes se pintaban los dos y el lector
+   * anunciaba «orden ascendente» sobre un orden arbitrario (UIUX-18).
+   */
+  const sortableKeys = React.useMemo(() => {
+    const sample = rows[0]
+    return new Set(columns.filter((col) => isSortableColumn(col, sample)).map((col) => col.key))
+  }, [columns, rows])
+
+
 
   function toggleColumn(key: string) {
     setVisibleKeys((prev) => {
@@ -183,7 +229,6 @@ const DataTableInner = <T extends Record<string, unknown>>({
       return next
     })
   }
-
   // Persist column visibility to URL when viewKey is set
   React.useEffect(() => {
     if (!viewKey) return
@@ -192,7 +237,6 @@ const DataTableInner = <T extends Record<string, unknown>>({
     const isDefault = current.length === allDefault.length && allDefault.every((k) => visibleKeys.has(k))
     setViewParam(`${viewKey}_cols`, isDefault ? null : current.join(","))
   }, [visibleKeys, viewKey, columns, setViewParam])
-
   // If explicit search prop is given, use it. Otherwise, fall back to header context search.
   // When server-side filtering is in effect, the in-memory filter is a no-op.
   const currentSearch = disableInternalSearch
@@ -205,15 +249,17 @@ const DataTableInner = <T extends Record<string, unknown>>({
     const d = searchParams.get(`${viewKey}_dir`)
     return d === "asc" || d === "desc" ? d : null
   })
-  const [page,    setPage]    = React.useState(1)
+  const [page,
+  setPage]    = React.useState(1)
 
+  /** La columna por la que se está ordenando de verdad, o `null`. `aria-sort` va sólo en ella. */
+  const activeSortKey = sortKey && sortableKeys.has(sortKey) && sortDir ? sortKey : null
   // Persist sort state to URL when viewKey is set
   React.useEffect(() => {
     if (!viewKey) return
     setViewParam(`${viewKey}_sort`, sortKey)
     setViewParam(`${viewKey}_dir`, sortDir)
   }, [sortKey, sortDir, viewKey, setViewParam])
-
   // ── Filter ──────────────────────────────────────────────────────────────────
   const filtered = React.useMemo(() => {
     if (!currentSearch.trim()) return rows
@@ -225,25 +271,21 @@ const DataTableInner = <T extends Record<string, unknown>>({
       })
     )
   }, [rows, currentSearch, searchKeys])
-
   // ── Sort ────────────────────────────────────────────────────────────────────
+  // Estable por construcción: los empates conservan el orden de entrada
+  // (`filtered` es estable y `Array.prototype.sort` lo es desde ES2019), y dos
+  // valores nulos ya no se comparan entre sí como `-1`/`1`, que era lo que
+  // barajaba las filas al ordenar por una columna vacía.
   const sorted = React.useMemo(() => {
-    if (disableSort || !sortKey || !sortDir) return filtered
-    const sortValue = columns.find((col) => col.key === sortKey)?.sortValue
-    const valueOf = (row: T) => (sortValue ? sortValue(row) : row[sortKey])
+    if (disableSort || !activeSortKey || !sortDir) return filtered
+    const column = columns.find((col) => col.key === activeSortKey)
+    if (!column) return filtered
+    const valueOf = sortValueOf(column)
     return [...filtered].sort((a, b) => {
-      const av = valueOf(a)
-      const bv = valueOf(b)
-      const cmp =
-        av == null ? -1 :
-        bv == null ?  1 :
-        typeof av === "number" && typeof bv === "number"
-          ? av - bv
-          : String(av).localeCompare(String(bv), "es-CL", { sensitivity: "base" })
+      const cmp = compareSortValues(valueOf(a), valueOf(b))
       return sortDir === "asc" ? cmp : -cmp
     })
-  }, [filtered, sortKey, sortDir, columns, disableSort])
-
+  }, [filtered, activeSortKey, sortDir, columns, disableSort])
   // ── Paginate ─────────────────────────────────────────────────────────────────
   const totalFiltered = sorted.length
   // Sólo se ofrece donde cambia algo: en una tabla de 3 filas es adorno.
@@ -260,11 +302,9 @@ const DataTableInner = <T extends Record<string, unknown>>({
     () => sorted.slice((safePage - 1) * pageSize, safePage * pageSize),
     [sorted, safePage, pageSize],
   )
-
   React.useEffect(() => {
     onVisibleRowsChange?.(paginated)
   }, [paginated, onVisibleRowsChange])
-
   // ── Sort toggle ──────────────────────────────────────────────────────────────
   const toggleSort = React.useCallback((key: string) => {
     if (sortKey !== key) {
@@ -278,7 +318,6 @@ const DataTableInner = <T extends Record<string, unknown>>({
     }
     setPage(1)
   }, [sortKey, sortDir])
-
   return (
     <div className={cn("flex flex-col", className)}>
       {/* Toolbar — shown when there's an explicit search input, actions, or column toggle */}
@@ -338,24 +377,34 @@ const DataTableInner = <T extends Record<string, unknown>>({
               </div>
             )}
             {enableColumnToggle && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+              // Un `DropdownMenu` no sirve aquí: Radix navega las flechas sólo
+              // entre `role="menuitem"` y encierra Tab dentro del contenido, así
+              // que las casillas nativas quedaban fuera de los dos mecanismos y
+              // el teclado no podía marcar ninguna (UIUX-44). En un `Popover` Tab
+              // recorre los controles y Space/Enter marcan cada casilla.
+              <Popover>
+                <PopoverTrigger asChild>
                   <Button type="button" variant="ghost" size="sm" className="h-11 text-xs sm:h-8">
-                    <GearSix size={14} className="mr-1" />
+                    <GearSix size={14} className="mr-1" aria-hidden />
                     Columnas
                   </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto p-2">
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-64 p-3">
+                  <p className="mb-2 text-xs font-medium text-[var(--color-text-subtle)]">Columnas visibles</p>
                   <div className="space-y-1.5">
-                    {columns.filter((column) => column.toggleable !== false).map((column) => (
-                      <Checkbox
-                        key={column.key}
-                        id={`col-${column.key}`}
-                        label={column.label || column.key}
-                        checked={visibleKeys.has(column.key)}
-                        onChange={() => toggleColumn(column.key)}
-                      />
-                    ))}
+                    {/* Sólo columnas con rótulo: la de acciones (`label: ""`) no
+                        es un dato y el menú la mostraba como «_actions». */}
+                    {columns
+                      .filter((column) => column.toggleable !== false && column.label)
+                      .map((column) => (
+                        <Checkbox
+                          key={column.key}
+                          id={`col-${column.key}`}
+                          label={column.label}
+                          checked={visibleKeys.has(column.key)}
+                          onChange={() => toggleColumn(column.key)}
+                        />
+                      ))}
                   </div>
                   {viewKey && (
                     <button
@@ -370,8 +419,8 @@ const DataTableInner = <T extends Record<string, unknown>>({
                       Restablecer vista
                     </button>
                   )}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                </PopoverContent>
+              </Popover>
             )}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -391,35 +440,42 @@ const DataTableInner = <T extends Record<string, unknown>>({
           {caption && <TableCaption className="sr-only">{caption}</TableCaption>}
           <TableHeader>
             <TableRow>
-              {visibleColumns.map((col) => (
-                <TableHead
-                  key={col.key}
-                  className={cn(col.width, col.numeric && "text-right")}
-                  aria-sort={sortKey === col.key ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
-                  aria-label={!col.label ? "Acciones" : undefined}
-                >
-                  {col.sortable ? (
-                    <button
-                      type="button"
-                      onClick={() => toggleSort(col.key)}
-                      className={cn(
-                        "inline-flex min-h-6 min-w-6 items-center gap-1",
-                        // Hereda la tipografía de `TableHead` (`th-type`): una columna
-                        // ordenable y una plana se ven idénticas.
-                        "hover:text-[var(--color-text)]",
-                        "transition-[color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
-                        "select-none",
-                      )}
-                      aria-label={`Ordenar por ${col.label}${sortKey === col.key ? ` (${sortDir === "asc" ? "ascendente" : "descendente"})` : ""}`}
-                    >
-                      {col.label}
-                      <SortIcon colKey={col.key} sortKey={sortKey} sortDir={sortDir} />
-                    </button>
-                  ) : (
-                    col.label
-                  )}
-                </TableHead>
-              ))}
+              {visibleColumns.map((col) => {
+                // `aria-sort` sólo en la columna efectivamente ordenada (UIUX-18):
+                // una columna cuya clave no está en las filas no ordena y, sin
+                // esto, anunciaba «ascendente» sobre un orden arbitrario.
+                const sortable = sortableKeys.has(col.key)
+                const isActive = activeSortKey === col.key
+                return (
+                  <TableHead
+                    key={col.key}
+                    className={cn(col.width, col.numeric && "text-right")}
+                    aria-sort={isActive ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
+                    aria-label={!col.label ? "Acciones" : undefined}
+                  >
+                    {sortable ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(col.key)}
+                        className={cn(
+                          "inline-flex min-h-6 min-w-6 items-center gap-1",
+                          // Hereda la tipografía de `TableHead` (`th-type`): una columna
+                          // ordenable y una plana se ven idénticas.
+                          "hover:text-[var(--color-text)]",
+                          "transition-[color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
+                          "select-none",
+                        )}
+                        aria-label={`Ordenar por ${col.label}${isActive ? ` (${sortDir === "asc" ? "ascendente" : "descendente"})` : ""}`}
+                      >
+                        {col.label}
+                        <SortIcon colKey={col.key} sortKey={activeSortKey} sortDir={sortDir} />
+                      </button>
+                    ) : (
+                      col.label
+                    )}
+                  </TableHead>
+                )
+              })}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -444,7 +500,7 @@ const DataTableInner = <T extends Record<string, unknown>>({
               </tr>
             ) : (
               paginated.map((row, i) => (
-                <React.Fragment key={(row.id as string | number | undefined) ?? i}>
+                <React.Fragment key={((row as { id?: string | number }).id) ?? i}>
                   {renderRow(row, i)}
                 </React.Fragment>
               ))
@@ -473,7 +529,7 @@ const DataTableInner = <T extends Record<string, unknown>>({
             />
           ) : (
             paginated.map((row, i) => (
-              <React.Fragment key={(row.id as string | number | undefined) ?? i}>
+              <React.Fragment key={((row as { id?: string | number }).id) ?? i}>
                 {renderMobileCard(row, i)}
               </React.Fragment>
             ))

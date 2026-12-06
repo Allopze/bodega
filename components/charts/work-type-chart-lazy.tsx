@@ -11,4 +11,5 @@ export const WorkTypeChart = lazyChart(
   () => import("./work-type-chart").then((module) => module.WorkTypeChart),
   "los trabajos por tipo",
   "h-96",
+  true,
 )

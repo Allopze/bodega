@@ -14,7 +14,7 @@
  * La regla: exportar una función que renderice el `memo`
  * (`export function X(props) { return <XInner {...props} /> }`).
  */
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { execFileSync } from "node:child_process"
 import { describe, expect, it } from "vitest"
 
@@ -22,9 +22,11 @@ const MEMO_EXPORT = /^export const ([A-Z]\w*)\s*=\s*(?:React\.)?memo\(/gm
 const ALIAS_EXPORT = /^export const ([A-Z]\w*)\s*=\s*([A-Z]\w*)\s*$/gm
 
 function trackedTsx(): string[] {
+  // `git ls-files` lista también lo borrado sin confirmar (las puentes de
+  // Combustible, UIUX-223): se filtran los que ya no existen en disco.
   return execFileSync("git", ["ls-files", "app", "components", "lib"], { encoding: "utf8" })
     .split("\n")
-    .filter((file) => file.endsWith(".tsx") && !file.includes(".test."))
+    .filter((file) => file.endsWith(".tsx") && !file.includes(".test.") && existsSync(file))
 }
 
 function isClientModule(source: string): boolean {

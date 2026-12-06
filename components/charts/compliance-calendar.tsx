@@ -128,7 +128,7 @@ export function ComplianceCalendar({
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <th scope="row" className="sticky left-0 z-10 max-w-56 truncate bg-[var(--color-surface)] py-0.5 pr-3 text-left font-normal text-[var(--color-text)]">
+                <th scope="row" title={row.labelText} className="sticky left-0 z-10 max-w-56 truncate bg-[var(--color-surface)] py-0.5 pr-3 text-left font-normal text-[var(--color-text)]">
                   {row.label}
                 </th>
                 {row.cells.map((cell, index) => {

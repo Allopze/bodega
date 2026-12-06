@@ -1,13 +1,13 @@
 "use client"
 
 import * as React from "react"
-import { Funnel } from "@phosphor-icons/react/dist/ssr"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger, DialogClose,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { EXPORT_ICON } from "@/components/ui/export-button"
 import { DateRangePicker } from "@/components/ui/date-range-picker"
+import { Field } from "@/components/ui/field"
 import { WorksiteSelect, type WorksiteOption } from "@/components/ui/worksite-select"
 import {
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
@@ -145,26 +145,20 @@ const ExportDialogInner = React.memo(function ExportDialogInner({
           )}
 
           {worksites.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`faena-${tipo || "export"}`} className="text-xs font-medium text-[var(--color-text-subtle)]">
-                Faena
-              </label>
+            <Field label="Faena" htmlFor={`faena-${tipo || "export"}`}>
               <WorksiteSelect
                 id={`faena-${tipo || "export"}`}
                 worksites={worksites}
                 value={faena}
                 onChange={setFaena}
               />
-            </div>
+            </Field>
           )}
 
           {statuses.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`status-${tipo || "export"}`} className="text-xs font-medium text-[var(--color-text-subtle)]">
-                Estado
-              </label>
+            <Field label="Estado" htmlFor={`status-${tipo || "export"}`}>
               <Select value={status || "_all"} onValueChange={(v) => setStatus(v === "_all" ? "" : v)}>
-                <SelectTrigger id={`status-${tipo || "export"}`} aria-label="Filtrar por estado">
+                <SelectTrigger id={`status-${tipo || "export"}`}>
                   <SelectValue placeholder="Todos los estados" />
                 </SelectTrigger>
                 <SelectContent>
@@ -174,7 +168,7 @@ const ExportDialogInner = React.memo(function ExportDialogInner({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
           )}
         </div>
 
@@ -188,7 +182,7 @@ const ExportDialogInner = React.memo(function ExportDialogInner({
               exportar otra vez con los mismos filtros. */}
           <Button asChild size="sm">
             <a href={buildUrl()} download>
-              <Funnel size={13} className="mr-1.5" />
+              <EXPORT_ICON className="mr-1.5 h-4 w-4 shrink-0" />
               Descargar
             </a>
           </Button>

@@ -57,6 +57,38 @@ describe("ConfirmDialog", () => {
     expect(consequence.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  // UIUX-47: con la mutación en curso, Esc, el overlay y la X cerraban el
+  // diálogo y dejaban a la persona sin saber si el acto se había aplicado.
+  it("con `loading` no se cierra con Escape", async () => {
+    const onOpenChange = vi.fn()
+    render(
+      <ConfirmDialog
+        open
+        onOpenChange={onOpenChange}
+        title="Anular la guía"
+        description="La guía queda anulada."
+        reasonLabel="Motivo"
+        loading
+        onConfirm={vi.fn()}
+      />,
+    )
+
+    const motivo = screen.getByLabelText("Motivo")
+    fireEvent.keyDown(motivo, { key: "Escape" })
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("el motivo usa el borde de control y describe el mínimo", () => {
+    render(<ConfirmDialog open onOpenChange={vi.fn()} title="Anular" description="Se anula." reasonLabel="Motivo" onConfirm={vi.fn()} />)
+
+    const reason = screen.getByLabelText("Motivo")
+    expect(reason).toHaveAccessibleName("Motivo")
+    expect(reason).toHaveAccessibleDescription("Mínimo 10 caracteres.")
+  })
+
   it("con motivo, no deja confirmar por debajo de 10 caracteres", () => {
     const onConfirm = vi.fn()
     render(<ConfirmDialog open onOpenChange={vi.fn()} title="Anular" description="Se anula." reasonLabel="Motivo" onConfirm={onConfirm} />)

@@ -2,9 +2,8 @@
 
 import * as React from "react"
 import type { Session } from "next-auth"
-import { cn } from "@/lib/utils"
 import { DesktopNav } from "./desktop-nav"
-import { MobileNav } from "./mobile-nav"
+import { MobileDrawer } from "./mobile-drawer"
 import { TopBar } from "./top-bar"
 import { ShellHeaderProvider } from "./header-context"
 import { AppVisitTracker } from "./app-visit-tracker"
@@ -51,24 +50,19 @@ const AppShellInner = React.memo(function AppShellInner({ session, worksiteName,
     [disabledSubmoduleHrefs],
   )
   const [mobileOpen, setMobileOpen] = React.useState(false)
-  const [isClosing,  setIsClosing]  = React.useState(false)
   const panelCollapsed = React.useSyncExternalStore(
     subscribePanelCollapsed,
     getPanelCollapsedSnapshot,
     () => false,
   )
 
-  const openDrawer = React.useCallback(() => { setMobileOpen(true); setIsClosing(false) }, [])
-  const closeDrawer = React.useCallback(() => {
-    setIsClosing(true)
-    setTimeout(() => { setMobileOpen(false); setIsClosing(false) }, 290)
-  }, [])
+  const openDrawer = React.useCallback(() => { setMobileOpen(true) }, [])
+  const closeDrawer = React.useCallback(() => { setMobileOpen(false) }, [])
+  const handleDrawerOpenChange = React.useCallback((open: boolean) => { setMobileOpen(open) }, [])
   const handlePanelCollapsedChange = React.useCallback((collapsed: boolean) => {
     localStorage.setItem(PANEL_COLLAPSED_KEY, String(collapsed))
     window.dispatchEvent(new Event(PANEL_COLLAPSED_EVENT))
   }, [])
-
-  const showDrawer = mobileOpen || isClosing
 
   return (
     <div className="h-[100dvh] bg-(--color-chrome) text-text overflow-hidden">
@@ -94,35 +88,16 @@ const AppShellInner = React.memo(function AppShellInner({ session, worksiteName,
           <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
 
             {/* Mobile drawer — acordeón de columna única */}
-            {showDrawer && (
-              <>
-                <div
-                  className={cn(
-                    "fixed inset-0 z-40 lg:hidden bg-overlay",
-                    isClosing
-                      ? "animate-out fade-out-0 duration-(--duration-slow)"
-                      : "animate-in fade-in-0 duration-(--duration-slow)",
-                  )}
-                  onClick={closeDrawer}
-                  aria-hidden
-                />
-                <div className={cn(
-                  "fixed inset-y-0 left-0 z-50 w-64 lg:hidden bg-(--color-chrome) border-r border-(--color-border)",
-                  isClosing
-                    ? "animate-out slide-out-to-left duration-(--duration-slow) ease-drawer"
-                    : "animate-in slide-in-from-left duration-(--duration-slow) ease-drawer",
-                )}>
-                  <MobileNav
-                    session={session}
-                    worksiteName={worksiteName}
-                    badgeCounts={badgeCounts}
-                    onNavigate={closeDrawer}
-                    enabledModuleIds={enabledSet}
-                    disabledSubmoduleHrefs={disabledSubmoduleSet}
-                  />
-                </div>
-              </>
-            )}
+            <MobileDrawer
+              open={mobileOpen}
+              onOpenChange={handleDrawerOpenChange}
+              session={session}
+              worksiteName={worksiteName}
+              badgeCounts={badgeCounts}
+              onNavigate={closeDrawer}
+              enabledModuleIds={enabledSet}
+              disabledSubmoduleHrefs={disabledSubmoduleSet}
+            />
 
             {/* Pozo blanco: contenido al ras, esquina sup-izq redondeada en desktop.
                 overflow-y-auto crea el scroll container y el clip del radio. */}

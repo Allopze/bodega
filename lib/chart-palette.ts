@@ -18,6 +18,32 @@
  *   `reference`, o se parte en small multiples; nunca se recicla el color.
  * - El **plan, la meta o el período anterior** —lo que se compara— va en
  *   `reference`.
+ *
+ * ── Daltonismo (UIUX-155) ──────────────────────────────────────────────────
+ *
+ * El matiz de OKLCH no sobrevive a una simulación de deficiencia de visión del
+ * color, así que el orden de `CHART_SERIES` se decidió midiendo la distancia en
+ * OKLab **después** de simular deuteranopía y protanopía (Machado 2009,
+ * severidad 1,0). Con `CVD_MIN_SEPARATION = 0,06` como umbral (ΔE ≈ 0,02 es el
+ * «apenas perceptible»; una serie que se apoya en otra necesita más):
+ *
+ *   vecinas en el orden de asignación — normal / deuteranopía / protanopía
+ *   chart-1~chart-2   0,128 / 0,128 / 0,134
+ *   chart-2~chart-3   0,219 / 0,219 / 0,181
+ *   chart-3~chart-4   0,260 / 0,187 / 0,189
+ *   chart-4~chart-5   0,117 / 0,063 / 0,126
+ *   chart-5~chart-6   0,150 / 0,150 / 0,186
+ *
+ * Las cinco vecinas pasan el umbral, y por eso el orden no se toca: es el que
+ * mantiene separadas las series que quedan **pegadas** en una pila. Los pares
+ * que no son vecinos (chart-1~chart-6 0,044 en deuteranopía) sí se acercan bajo
+ * daltonismo; ahí el color no va solo — cada serie lleva su rótulo en la leyenda
+ * y su cifra en el tooltip y en «Ver datos».
+ *
+ * La otra trampa es un **par de estados**: verde contra rojo (`success` y
+ * `danger` son el mismo tono en protanopía, ΔE 0,015). Un dibujo que enfrente
+ * «cumple» con «no cumple» usa `CHART_STATE_PAIR`, cuyo rojo es la variante
+ * `-ink` (ΔE 0,074 en deuteranopía y 0,164 en protanopía contra el verde).
  */
 export const CHART_COLORS = {
   /** Verde esmeralda de marca — completado, positivo, la serie protagonista. */
@@ -42,8 +68,8 @@ export const CHART_COLORS = {
 
 /**
  * Orden de asignación para series y barras categóricas sin semántica de alerta.
- * Seis tonos: el orden alterna matiz y luminancia para que dos vecinas nunca se
- * confundan (lo verifica la prueba de tokens).
+ * Seis tonos: las vecinas se separan bajo daltonismo (ver la tabla de arriba y
+ * `lib/__tests__/chart-palette-daltonismo.test.ts`).
  */
 export const CHART_SERIES = [
   "var(--color-chart-1)",
@@ -53,6 +79,21 @@ export const CHART_SERIES = [
   "var(--color-chart-5)",
   "var(--color-chart-6)",
 ] as const
+
+/** Distancia mínima en OKLab entre dos series que se apoyan una en otra, ya simulada la deficiencia. */
+export const CVD_MIN_SEPARATION = 0.06
+
+/**
+ * El par «cumple / no cumple» de un dibujo que enfrenta dos estados.
+ *
+ * `success` contra `danger` es indistinguible en protanopía (ΔE 0,015): el rojo
+ * del par es `danger-ink`, que conserva el régimen de 4,5:1 sobre blanco y se
+ * separa del verde 0,074 en deuteranopía y 0,164 en protanopía.
+ */
+export const CHART_STATE_PAIR = {
+  good: "var(--color-primary)",
+  bad: "var(--color-danger-ink)",
+} as const
 
 /**
  * Estilo del tooltip de los gráficos que usan recharts directo (sin

@@ -4,6 +4,8 @@ import {
   ITEM_STATE_META,
   OC_STATE_META,
   REQUEST_STATE_META,
+  humanizeUnknownState,
+  metaFor,
 } from "./state-badge"
 
 /**
@@ -90,5 +92,27 @@ describe("vocabulario canónico de «esperando al proveedor» (ADQ-10)", () => {
 
   it("un ítem de OC en borrador se lee como pendiente de emisión, no de recepción", () => {
     expect(ITEM_STATE_META.in_purchase_order.label).toBe("OC por emitir")
+  })
+})
+
+// UIUX-146: un estado nuevo del esquema se pintaba tal cual —`pending_review`—
+// porque el fallback del mapa era el enum crudo (app/(app)/AGENTS.md A6).
+describe("estado desconocido humanizado (UIUX-146)", () => {
+  it("parte el enum por guion bajo y lo deja en caja de oración", () => {
+    expect(humanizeUnknownState("pending_review")).toBe("Pending review")
+    expect(humanizeUnknownState("PARTIALLY-RECEIVED")).toBe("Partially received")
+    expect(humanizeUnknownState("")).toBe("Sin estado")
+  })
+
+  it("`metaFor` humaniza el estado que no está en el mapa y no lo deja crudo", () => {
+    const meta = metaFor({}, "pending_review")
+    expect(meta.label).toBe("Pending review")
+    expect(meta.label).not.toContain("_")
+    expect(meta.variant).toBe("default")
+  })
+
+  it("`metaFor` sigue diciendo «—» sin estado y respetando el mapa", () => {
+    expect(metaFor({}, undefined).label).toBe("—")
+    expect(metaFor({ approved: { label: "Aprobada", variant: "success" } }, "approved").label).toBe("Aprobada")
   })
 })

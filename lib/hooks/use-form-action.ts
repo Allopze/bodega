@@ -1,0 +1,125 @@
+"use client"
+
+import * as React from "react"
+import { unstable_rethrow } from "next/navigation"
+import { reportBoundaryError } from "@/lib/observability/sentry-client"
+import type { ActionState } from "@/lib/validation/masters"
+import { withKeptValues } from "@/lib/validation/action-values"
+import { isOfflineFailure } from "./use-operation"
+
+/**
+ * El resultado de un `<form action>`. Es el `ActionState` del servidor más
+ * `offline`, que sólo puede fijar este módulo: una acción que responde
+ * `ok: false` sí llegó al servidor y eso cambia lo que hay que pedirle a la
+ * persona (guardar en el dispositivo vs. corregir un dato).
+ */
+export type FormActionState = ActionState & {
+  offline?: boolean
+}
+
+/** La forma que React 19 espera de una acción de formulario. */
+export type FormServerAction<State extends FormActionState = FormActionState> =
+  (prev: State, formData: FormData) => Promise<State>
+
+export type FormActionOptions<State extends FormActionState> = {
+  /** El estado inicial que hoy cada formulario pasa a `useActionState`. */
+  initialState?: State
+  /**
+   * `name=` de los campos de texto que se conservan cuando la acción rechaza,
+   * para volver a pintarlos con `keptValues(state)("motivo")`. React 19
+   * reinicia los no controlados al terminar la acción, aunque responda
+   * `ok: false`. Una acción que ya devuelve `data.values` manda: lo suyo no se
+   * pisa.
+   */
+  keep?: readonly string[]
+}
+
+const OFFLINE_MESSAGE = "Sin conexión: tus datos siguen aquí. Revisa la señal y vuelve a intentarlo."
+const GENERIC_FAILURE_MESSAGE = "No se pudo completar la acción. Inténtalo de nuevo."
+
+/**
+ * Envuelve una Server Action de formulario para que una excepción no llegue al
+ * error boundary de la página, que desmontaba el `<form>` entero con todo lo
+ * tecleado. Sin conexión el `fetch` de la acción rechaza; el resultado vuelve
+ * como estado y el formulario sigue montado.
+ *
+ * `redirect()` y `notFound()` no son fallos: Next rechaza la promesa de la acción
+ * con su error de control y navega. Se relanzan para que los maneje su boundary,
+ * como con `useActionState` a secas; atraparlos pintaba «No se pudo completar la
+ * acción» sobre un guardado que sí ocurrió (y mandaba un evento falso a Sentry).
+ *
+ * Sirve para quien no quiere el hook. Ojo: la acción envuelta es una función de
+ * cliente, así que el `<form>` ya no se envía sin JS ni antes de hidratar.
+ *   const [state, formAction, pending] =
+ *     useActionState(runFormActionFor(adjustStockAction), INITIAL_STATE)
+ */
+export async function runFormAction<State extends FormActionState>(
+  action: FormServerAction<State>,
+  prev: State,
+  formData: FormData,
+  options?: Pick<FormActionOptions<State>, "keep">,
+): Promise<State> {
+  let result: State
+  try {
+    result = await action(prev, formData)
+  } catch (error) {
+    unstable_rethrow(error)
+    const offline = isOfflineFailure(error)
+    // Un fallo de red tiene su propio aviso; cualquier otra excepción es un
+    // defecto o un error del servidor y no puede perderse en silencio: antes
+    // llegaba al error boundary, que la registraba en consola y en Sentry.
+    if (!offline) {
+      console.error(error)
+      reportBoundaryError(error instanceof Error ? error : new Error(String(error)))
+    }
+    result = { ok: false, offline, message: offline ? OFFLINE_MESSAGE : GENERIC_FAILURE_MESSAGE } as State
+  }
+  // Sólo texto: los valores que ya devolvió el servidor tienen prioridad.
+  if (!result.ok && options?.keep?.length && !result.data?.values) {
+    return withKeptValues(result, formData, options.keep)
+  }
+  return result
+}
+
+/** `runFormAction` con la firma exacta de `useActionState`, para no repetir el `prev`. */
+export function runFormActionFor<State extends FormActionState>(
+  action: FormServerAction<State>,
+  options?: Pick<FormActionOptions<State>, "keep">,
+): FormServerAction<State> {
+  return (prev, formData) => runFormAction(action, prev, formData, options)
+}
+
+/**
+ * `useActionState` de un `<form action>` con el rechazo de la acción atrapado.
+ *
+ *   const [state, action, pending, fieldError] = useFormAction(adjustStockAction, {
+ *     initialState: INITIAL_STATE,
+ *     keep: ["reason", "notes"],
+ *   })
+ *   <form action={action}>…</form>
+ *
+ * `fieldError` es el primer error del campo, listo para `<Field error={fieldError("motivo")}>`.
+ *
+ * El estado es `State`, no `State | null`: un formulario que arranca en `null`
+ * (los de PDTP) declara su propio estado inicial con `useActionState` y no gana
+ * nada migrando, así que el hook no ensucia a los demás con esa posibilidad.
+ */
+export function useFormAction<State extends FormActionState = FormActionState>(
+  action: FormServerAction<State>,
+  options?: FormActionOptions<State>,
+) {
+  const initialState = options?.initialState ?? ({ ok: false } as State)
+  const keep = options?.keep
+  const wrapped = React.useCallback(
+    (prev: State, formData: FormData) => runFormAction(action, prev, formData, { keep }),
+    [action, keep],
+  )
+  // `useActionState` tipa el estado inicial como `Awaited<State>`, que TypeScript
+  // difiere sobre un genérico: el estado de un formulario nunca es una promesa.
+  const [state, dispatch, pending] = React.useActionState<State, FormData>(wrapped, initialState as Awaited<State>)
+  const fieldError = React.useCallback(
+    (name: string) => state.fieldErrors?.[name]?.[0],
+    [state.fieldErrors],
+  )
+  return [state, dispatch, pending, fieldError] as const
+}

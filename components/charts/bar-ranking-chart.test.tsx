@@ -142,4 +142,39 @@ describe("BarRankingChart · navegación (linkMode)", () => {
     }
     expect(nav.replace).not.toHaveBeenCalled()
   })
+
+  // «Abrir en otra pestaña» es del navegador: interceptarlo reemplazaba el tablero (UIUX-159).
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+    ["Mayús", { shiftKey: true }],
+    ["botón central", { button: 1 }],
+  ])("un clic con %s en el rótulo no lo intercepta el router", (_label, init) => {
+    viewport(false)
+    const { container } = render(<BarRankingChart items={ITEMS} ariaLabel="Equipos con más km" unit=" km" />)
+    const link = axisLinks(container).find((node) => node.getAttribute("href") === "/mantencion/panel?equipo=b")!
+    const notCancelled = fireEvent.click(link, init)
+    expect(nav.push).not.toHaveBeenCalled()
+    expect(nav.replace).not.toHaveBeenCalled()
+    // `fireEvent` devuelve `false` si alguien llamó `preventDefault`: el navegador queda a cargo.
+    expect(notCancelled).toBe(true)
+  })
+})
+
+describe("BarRankingChart · rótulos que colisionan al truncar", () => {
+  it("dos equipos con el mismo prefijo no comparten franja ni enlace", () => {
+    viewport(false)
+    const largo = Array.from({ length: 3 }, (_, index) => ({
+      key: `k${index}`,
+      label: `Camión Pluma Cholguán ${index + 1}`,
+      value: 100 - index * 10,
+      href: `/flota/equipos/${index}`,
+    }))
+    const { container } = render(<BarRankingChart items={largo} ariaLabel="Equipos" unit=" km" />)
+    const ticks = Array.from(container.querySelectorAll("a[href] text")).map((node) => node.textContent)
+    expect(new Set(ticks).size).toBe(3)
+    // Cada rótulo conserva su propio destino: el 2.º y el 3.º no apuntan al último.
+    const hrefs = Array.from(container.querySelectorAll("a[href]")).map((node) => node.getAttribute("href"))
+    expect(hrefs).toEqual(["/flota/equipos/0", "/flota/equipos/1", "/flota/equipos/2"])
+  })
 })

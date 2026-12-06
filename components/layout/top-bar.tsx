@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils"
 import { PAGE_GUTTER_X, PAGE_WIDE_MAX } from "@/components/ui/page-container"
 import { BrandMark } from "./brand-mark"
 import { requestOpenCommandPalette } from "./command-palette-events"
+import { MOBILE_DRAWER_ID } from "./mobile-drawer-id"
 import { useHasWorksiteFilter, useSafeShellHeader, useShellHeader } from "./header-context"
 
 const NotificationBell = React.lazy(() =>
@@ -207,6 +208,7 @@ const TopBarInner = React.memo(function TopBarInner({
           )}
           aria-label={isMenuOpen ? "Cerrar menú" : "Abrir menú"}
           aria-expanded={isMenuOpen}
+          aria-controls={MOBILE_DRAWER_ID}
         >
           <List size={18} weight="bold" />
         </button>

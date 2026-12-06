@@ -6,6 +6,8 @@ import {
   DialogTitle, DialogDescription,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
+import { Textarea } from "@/components/ui/textarea"
 import { isValidReason, REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 
 interface ConfirmDialogProps {
@@ -99,10 +101,13 @@ const ConfirmDialogInner = React.memo(function ConfirmDialogInner({
   React.useEffect(() => { if (!open) setReason("") }, [open])
 
   const reasonOk = !reasonLabel || isValidReason(reason)
+  const reasonId = React.useId()
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent onCloseAutoFocus={returnFocusRef ? (event) => { event.preventDefault(); returnFocusRef.current?.focus() } : undefined}>
+    <Dialog open={open} onOpenChange={(next) => { if (!loading) onOpenChange(next) }}>
+      <DialogContent
+        onCloseAutoFocus={returnFocusRef ? (event) => { event.preventDefault(); returnFocusRef.current?.focus() } : undefined}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && (
@@ -112,23 +117,20 @@ const ConfirmDialogInner = React.memo(function ConfirmDialogInner({
         {children}
         {reasonLabel && (
           <div className="px-1 pb-2">
-            <label htmlFor="confirm-reason" className="mb-1 block text-xs font-medium text-[var(--color-text-muted)]">
-              {reasonLabel}
-            </label>
-            <textarea
-              id="confirm-reason"
-              rows={3}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder={reasonPlaceholder}
-              maxLength={REASON_MAX_LENGTH}
-              className="w-full rounded-(--radius-md) border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-sm"
-            />
-            {!reasonOk && (
-              <p className="mt-1 text-xs text-[var(--color-text-subtle)]">
-                Mínimo {REASON_MIN_LENGTH} caracteres.
-              </p>
-            )}
+            <Field
+              label={reasonLabel}
+              htmlFor={reasonId}
+              helper={`Mínimo ${REASON_MIN_LENGTH} caracteres.`}
+            >
+              <Textarea
+                id={reasonId}
+                rows={3}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                placeholder={reasonPlaceholder}
+                maxLength={REASON_MAX_LENGTH}
+              />
+            </Field>
           </div>
         )}
         {error && <p role="alert" className="px-1 pb-2 text-sm text-[var(--color-danger-ink)]">{error}</p>}

@@ -1,6 +1,21 @@
 import type { SummaryStat } from "./summary-bar"
 
 /**
+ * La cifra de una `SummaryBar` como número, o `null` si el texto no es una cifra.
+ *
+ * El texto llega formateado en es-CL («$116.076.702», «0,4 %»), así que el punto es separador de
+ * miles y la coma, decimal: `Number.parseFloat` leía «0» en los dos y la cifra se atenuaba como si
+ * fuera un cero (UIUX-154).
+ */
+export function summaryStatNumber(value: string | number): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null
+  const digits = value.replace(/[^\d,.-]/g, "")
+  if (!digits) return null
+  const parsed = Number.parseFloat(digits.replace(/\./g, "").replace(",", "."))
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/**
  * Qué tono pinta de verdad una cifra de `SummaryBar`, o `null` si ninguno.
  *
  * Por defecto un tono es una alerta de conteo: sólo se enciende con un valor
@@ -10,7 +25,7 @@ import type { SummaryStat } from "./summary-bar"
  */
 export function activeSummaryTone(stat: SummaryStat, { isText = false }: { isText?: boolean } = {}): "signal" | "danger" | null {
   if (!stat.tone || isText) return null
-  const numeric = typeof stat.value === "number" ? stat.value : Number.parseFloat(String(stat.value)) || 0
+  const numeric = summaryStatNumber(stat.value) ?? 0
   return stat.toneWhenZero || numeric > 0 ? stat.tone : null
 }
 

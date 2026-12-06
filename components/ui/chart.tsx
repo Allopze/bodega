@@ -38,6 +38,13 @@ export const ChartContainer = React.forwardRef<
 >(({ id, className, children, config, ...props }, ref) => {
   const uniqueId = React.useId()
   const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`
+  // Una imagen no admite hijos interactivos: la capa de accesibilidad de Recharts pone un foco
+  // (`tabindex="0"`, `role="application"`) en el `<svg>`, que dentro de `role="img"` es un control
+  // anidado (axe: `nested-interactive`). Se apaga sola en vez de exigirlo en cada gráfico.
+  const content =
+    props.role === "img" && React.isValidElement(children)
+      ? React.cloneElement(children as React.ReactElement<{ accessibilityLayer?: boolean }>, { accessibilityLayer: false })
+      : children
 
   // `recharts-legend-item-text`: la leyenda por defecto de recharts pinta cada rótulo con el color
   // de su serie, y el ocre (`--color-chart-3`) queda a 4,4:1 como texto. El color de la serie va
@@ -55,7 +62,7 @@ export const ChartContainer = React.forwardRef<
       >
         <ChartStyle id={chartId} config={config} />
         <RechartsPrimitive.ResponsiveContainer width="100%" height="100%">
-          {children}
+          {content}
         </RechartsPrimitive.ResponsiveContainer>
       </div>
     </ChartContext.Provider>

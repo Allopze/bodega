@@ -34,7 +34,7 @@ export function ChartFrame({
         <div className="min-w-0 xl:board-compact:pr-24">
           <div className="flex min-h-6 items-center gap-1">
             <h3 className="text-eyebrow text-[var(--color-text)]">{title}</h3>
-            {description && <ChartDescriptionTip description={description} />}
+            {description && <ChartDescriptionTip description={description} title={title} />}
           </div>
           {description && <p className="mt-0.5 text-xs text-[var(--color-text-muted)] xl:board-compact:sr-only">{description}</p>}
         </div>

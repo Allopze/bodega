@@ -21,12 +21,18 @@ import { Skeleton } from "@/components/ui/skeleton"
  * fondo y radio). Conserva el `p-5` que `ChartFrame` aplica al gráfico real,
  * para que al llegar el chunk el contenido no salte de lugar.
  */
-function chartSkeleton(heightClass: string) {
+function chartSkeleton(heightClass: string, chartName: string) {
   return function ChartSkeleton() {
     return (
       // `data-chart-loading`: las pruebas esperan a que no quede ninguno antes de
       // medir celdas vacías; un skeleton todavía no sabe si su gráfico tiene datos.
-      <div data-chart-loading="" className={`flex flex-col p-5 ${heightClass} board-compact:h-60! board-compact:px-4 board-compact:py-3`}>
+      <div
+        data-chart-loading=""
+        role="status"
+        aria-busy="true"
+        className={`flex flex-col p-5 ${heightClass} board-compact:h-60! board-compact:px-4 board-compact:py-3`}
+      >
+        <span className="sr-only">Cargando {chartName}…</span>
         <Skeleton className="mb-3 h-3 w-40" />
         <Skeleton className="w-full flex-1" />
       </div>
@@ -36,16 +42,22 @@ function chartSkeleton(heightClass: string) {
 
 const options = { ssr: false } as const
 
-/** Difiere el gráfico y lo aísla tras un error boundary con su nombre. */
+/**
+ * Difiere el gráfico y lo aísla tras un error boundary con su nombre.
+ *
+ * `hasDataTable` sólo cuando el gráfico dibuja su tabla «Ver datos» dentro del
+ * mismo chunk: si el chunk no carga, prometer la tabla sería mentir.
+ */
 export function lazyChart<P extends object>(
   load: () => Promise<ComponentType<P>>,
   chartName: string,
   height = "h-64",
+  hasDataTable = false,
 ): ComponentType<P> {
-  const Chart = dynamic(load, { ...options, loading: chartSkeleton(height) })
+  const Chart = dynamic(load, { ...options, loading: chartSkeleton(height, chartName) })
   return function BoundedChart(props: P) {
     return (
-      <ChartErrorBoundary chartName={chartName}>
+      <ChartErrorBoundary chartName={chartName} hasDataTable={hasDataTable}>
         <Chart {...props} />
       </ChartErrorBoundary>
     )

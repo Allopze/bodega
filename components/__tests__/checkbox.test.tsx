@@ -32,4 +32,13 @@ describe("Checkbox", () => {
     const input = document.getElementById("cb5") as HTMLInputElement
     expect(input?.disabled).toBe(true)
   })
+
+  // UIUX-49: la fila medía 24 px también en el teléfono, donde el criterio del
+  // proyecto (`DESIGN.md` § Accesibilidad) pide 44 px de blanco táctil.
+  it("la etiqueta es el blanco táctil y sube a 44 px en móvil", () => {
+    render(<Checkbox id="cb6" label="Asistió" />)
+    const label = screen.getByText("Asistió").closest("label")
+    expect(label?.className).toContain("min-h-11")
+    expect(label?.className).toContain("sm:min-h-6")
+  })
 })

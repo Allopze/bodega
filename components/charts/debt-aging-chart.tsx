@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { formatMoney } from "@/lib/services/billing/money"
 import { cn, formatCompactCLP, countOf } from "@/lib/utils"
 import { CHART_ENTRY_MS } from "@/lib/chart-motion"
+import { agingColor } from "./aging-bar"
 import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "./chart-frame"
 
 /**
@@ -67,17 +68,6 @@ export interface DebtAgingChartProps {
    * tramos, para ir dentro de un `ChartSection` que ya trae título y resumen.
    */
   variant?: "framed" | "plain"
-}
-
-/**
- * Escala de un solo tono hacia el peligro: del 15 % (No vencida) al 100 % (el
- * tramo más viejo). Se mezcla contra la superficie y no contra blanco, así que
- * en modo oscuro la escala se invierte sola. El tono es el orden, no una
- * categoría: por eso no se usa la paleta categórica.
- */
-function bucketColor(index: number, count: number) {
-  const pct = count <= 1 ? 100 : Math.round(15 + (85 * index) / (count - 1))
-  return `color-mix(in oklch, var(--color-danger) ${pct}%, var(--color-surface))`
 }
 
 export function DebtAgingChart({
@@ -145,7 +135,9 @@ export function DebtAgingChart({
       <div
         role="img"
         aria-label={`Saldo pendiente por antigüedad: ${summary}`}
-        className="flex h-3.5 gap-0.5 overflow-hidden rounded-full"
+        // La pista y el contorno son de `AgingBar`: sin ellos el tramo «No vencida»
+        // (el gris de referencia, 3,36:1) se perdía en el fondo blanco (UIUX-157).
+        className="flex h-3.5 gap-0.5 overflow-hidden rounded-full bg-[var(--color-surface-2)] ring-1 ring-inset ring-[var(--color-border)]"
       >
         {withDebt.map((bucket) => {
           const index = buckets.indexOf(bucket)
@@ -168,7 +160,7 @@ export function DebtAgingChart({
               )}
               style={{
                 flexGrow: (bucket.amount / sumAmounts) * 1000,
-                background: bucketColor(index, buckets.length),
+                background: agingColor(index, buckets.length),
                 animationDuration: `${CHART_ENTRY_MS}ms`,
               }}
             />
@@ -193,7 +185,7 @@ export function DebtAgingChart({
               <span
                 aria-hidden
                 className={cn("size-2.5 rounded-[3px] transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out)]", state === "active" && "scale-125")}
-                style={{ background: bucketColor(index, buckets.length) }}
+                style={{ background: agingColor(index, buckets.length) }}
               />
               <span className="truncate">{bucket.label}</span>
               <span className="min-w-[76px] text-right text-[13px] tabular-nums text-[var(--color-text-muted)]">

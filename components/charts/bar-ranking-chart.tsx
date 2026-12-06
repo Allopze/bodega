@@ -77,6 +77,21 @@ function truncate(label: string) {
   return label.length > MAX_LABEL ? `${label.slice(0, MAX_LABEL - 1)}…` : label
 }
 
+/**
+ * Rótulos únicos de eje. El eje se indexa por este texto, así que dos categorías que
+ * coinciden al truncar (dos equipos «…Cholguán 01» y «…02») caían en la misma franja y
+ * una barra desaparecía bajo la otra (UIUX-159). Con colisión se distingue por índice.
+ */
+function uniqueShorts(rows: Array<{ label: string }>): string[] {
+  const used = new Map<string, number>()
+  return rows.map((row) => {
+    const base = truncate(row.label)
+    const seen = used.get(base) ?? 0
+    used.set(base, seen + 1)
+    return seen === 0 ? base : `${base.slice(0, MAX_LABEL - 3)} (${seen + 1})`
+  })
+}
+
 export function BarRankingChart({
   items,
   ariaLabel,
@@ -98,7 +113,8 @@ export function BarRankingChart({
   if (rows.length === 0) return null
 
   const format = (value: number) => `${formatQty(value, undefined, { maximumFractionDigits: digits })}${unit}`
-  const data = rows.map((row) => ({ ...row, short: truncate(row.label) }))
+  const shorts = uniqueShorts(rows)
+  const data = rows.map((row, index) => ({ ...row, short: shorts[index]! }))
   const byShort = new Map(data.map((row) => [row.short, row]))
   const longest = Math.max(...data.map((row) => row.short.length))
   // Ancho del eje de rótulos según el más largo: ni corta «Cholguan - Arauco» ni deja 130 px vacíos para «CA-17».
@@ -110,6 +126,9 @@ export function BarRankingChart({
 
   const go = (href: string | undefined) => (event?: MouseEvent) => {
     if (!href) return
+    // Abrir en otra pestaña (Ctrl/Cmd, Mayús, Alt) o con el botón central es del navegador:
+    // interceptarlo reemplazaba el tablero cuando el usuario quería comparar dos equipos (UIUX-159).
+    if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)) return
     event?.preventDefault()
     if (linkMode === "replace") router.replace(href, { scroll: false })
     else router.push(href)
@@ -216,7 +235,9 @@ export function BarRankingChart({
             radius={[0, 3, 3, 0]}
             barSize={18}
             cursor={clickable ? "pointer" : undefined}
-            onClick={(entry: { payload?: BarRankingItem }) => go(entry.payload?.href)()}
+            // El tercer argumento de recharts es el evento del navegador: sin él, un Ctrl/Cmd-clic
+            // sobre la barra tampoco podía abrirse en otra pestaña.
+            onClick={(entry: { payload?: BarRankingItem }, _index: number, event: MouseEvent) => go(entry.payload?.href)(event)}
             {...motion}
           >
             {data.map((row) => (

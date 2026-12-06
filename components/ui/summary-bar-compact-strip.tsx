@@ -2,12 +2,12 @@ import * as React from "react"
 import Link from "next/link"
 import { cn, formatQty } from "@/lib/utils"
 import type { SummaryLinkProps, SummaryStat } from "./summary-bar"
-import { SUMMARY_TONE_TEXT, activeSummaryTone } from "./summary-bar-tone"
+import { SUMMARY_TONE_TEXT, activeSummaryTone, summaryStatNumber } from "./summary-bar-tone"
 
 /**
  * Hasta cuántos caracteres de `secondary` caben al lado de la cifra en la tira de tablero. Uno más largo
- * alargaría la línea más allá del ancho útil: pasa al `title` de la celda (y se ve bajo la cifra en móvil,
- * donde no hay cursor).
+ * alargaría la línea más allá del ancho útil: baja a un segundo renglón de la misma celda, siempre visible
+ * (un `title` no lo alcanza ni el teclado ni el toque, UIUX-161).
  */
 export const BOARD_SECONDARY_INLINE_MAX = 28
 
@@ -29,7 +29,7 @@ interface StripProps {
 
 /** Lo que la tira pinta de una cifra: el valor formateado y sus clases (tono, ceros atenuados, frase). */
 function valueParts(stat: SummaryStat, numerals: Numerals, board: boolean) {
-  const numeric = typeof stat.value === "number" ? stat.value : Number.parseFloat(String(stat.value)) || 0
+  const numeric = summaryStatNumber(stat.value)
   // `valueKind="text"` («Sin datos»): sans y peso medio, como `SummaryBarStatCell`;
   // en mono semibold una palabra se leía como cifra.
   const isText = stat.valueKind === "text"
@@ -104,8 +104,9 @@ function BoardStrip({ stats, className, renderLink, numerals }: Omit<StripProps,
               <span className="text-[var(--color-text-muted)]">{stat.label}</span>
               <span className={cn(valueClass, !isText && "text-base")}>{display}</span>
               {stat.hint && <span className={cn("text-xs font-medium tabular-nums", family, tone ? SUMMARY_TONE_TEXT[tone] : "text-[var(--color-text-subtle)]")}>{stat.hint}</span>}
-              {/* Largo: en escritorio queda para el cursor y los lectores de pantalla; en móvil, a la vista. */}
-              {stat.secondary && !split && <span className={cn("text-xs text-[var(--color-text-subtle)]", longSecondary && "sm:sr-only")}>{stat.secondary}</span>}
+              {/* Largo: no cabe al lado de la cifra, así que va debajo y siempre visible —un `title` no
+                  existe para el teclado ni para el toque (UIUX-161)—. */}
+              {stat.secondary && !split && <span className="w-full text-xs text-[var(--color-text-subtle)]">{stat.secondary}</span>}
             </span>
           )
           // Enlace propio del secundario: 44 px en móvil (32 desde `sm`), como el de la cifra.

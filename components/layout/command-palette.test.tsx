@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "next-auth"
 
@@ -30,13 +30,15 @@ const NOTAS = ["mant:np:view_worksite"]
 async function abrir(session: Session, props: { enabledModuleIds?: string[]; disabledSubmoduleHrefs?: string[] } = {}) {
   render(<CommandPalette session={session} {...props} />)
   act(() => { requestOpenCommandPalette() })
-  return screen.findByRole("textbox", { name: "Buscar páginas" })
+  return screen.findByRole("combobox", { name: "Buscar páginas" })
 }
 
 const escribir = (input: HTMLElement, texto: string) => fireEvent.change(input, { target: { value: texto } })
 /** La fila resultado de la paleta: su nombre accesible trae también el contexto («Control operacional · Mantención»). */
 const opcion = (nombre: string | RegExp) =>
-  screen.queryByRole("button", { name: typeof nombre === "string" ? new RegExp(nombre.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) : nombre })
+  screen.queryByRole("option", { name: typeof nombre === "string" ? new RegExp(nombre.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) : nombre })
+/** El clic va al botón de la fila: la opción es el contenedor que anuncia el lector de pantalla. */
+const pulsar = (fila: HTMLElement) => fireEvent.click(within(fila).getByRole("button"))
 
 beforeEach(() => {
   // jsdom no trae `scrollIntoView`; la paleta lo usa para seguir la fila resaltada.
@@ -61,7 +63,7 @@ describe("atajos de folio de Mantención", () => {
     expect(salto).toBeTruthy()
     // Dice dónde está: el área y el grupo del menú.
     expect(salto!.textContent).toContain("Control operacional · Mantención")
-    fireEvent.click(salto!)
+    pulsar(salto!)
     expect(push).toHaveBeenCalledWith(destino)
   })
 
@@ -121,7 +123,7 @@ describe("atajos de folio de Mantención", () => {
     escribir(input, "órdenes")
     const salto = opcion(/Órdenes de trabajo/)
     expect(salto).toBeTruthy()
-    fireEvent.click(salto!)
+    pulsar(salto!)
     expect(push).toHaveBeenCalledWith("/mantencion/ot")
   })
 
@@ -129,6 +131,38 @@ describe("atajos de folio de Mantención", () => {
     const input = await abrir(sessionWith(OT))
     const pista = input.getAttribute("placeholder") ?? ""
     for (const prefijo of ["SOL-", "OC-", "OT-", "MP-", "MC-", "NP-"]) expect(pista).toContain(prefijo)
+  })
+})
+
+// UIUX-52: el resaltado era un `data-active` que ningún lector de pantalla veía.
+describe("la paleta anuncia el resultado activo", () => {
+  it("el buscador es un combobox que apunta al listbox y a la opción activa", async () => {
+    const input = await abrir(sessionWith(OT))
+
+    expect(input).toHaveAttribute("role", "combobox")
+    expect(input).toHaveAttribute("aria-expanded", "true")
+    const listbox = screen.getByRole("listbox", { name: "Resultados" })
+    expect(input).toHaveAttribute("aria-controls", listbox.id)
+
+    const activa = document.getElementById(input.getAttribute("aria-activedescendant")!)!
+    expect(activa).toHaveAttribute("role", "option")
+    expect(activa).toHaveAttribute("aria-selected", "true")
+
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    const siguiente = document.getElementById(input.getAttribute("aria-activedescendant")!)!
+    expect(siguiente).not.toBe(activa)
+    expect(siguiente).toHaveAttribute("aria-selected", "true")
+    expect(activa).toHaveAttribute("aria-selected", "false")
+  })
+
+  it("anuncia cuántos resultados hay y avisa cuando no hay ninguno", async () => {
+    const input = await abrir(sessionWith(OT))
+    expect(screen.getByRole("status")).toHaveTextContent(/^\d+ resultados?\.$/)
+
+    escribir(input, "zzzzqq")
+    expect(screen.getByRole("status")).toHaveTextContent("Sin resultados para “zzzzqq”.")
+    expect(input).toHaveAttribute("aria-expanded", "false")
+    expect(input).not.toHaveAttribute("aria-activedescendant")
   })
 })
 
@@ -156,15 +190,15 @@ describe("codeShortcutsFor", () => {
 describe("abrir la paleta desde fuera", () => {
   it("el evento del botón «Ir a…» abre la paleta", async () => {
     render(<CommandPalette session={sessionWith([])} />)
-    expect(screen.queryByRole("textbox", { name: "Buscar páginas" })).toBeNull()
+    expect(screen.queryByRole("combobox", { name: "Buscar páginas" })).toBeNull()
     act(() => { requestOpenCommandPalette() })
-    expect(await screen.findByRole("textbox", { name: "Buscar páginas" })).toBeTruthy()
+    expect(await screen.findByRole("combobox", { name: "Buscar páginas" })).toBeTruthy()
   })
 
   it("una petición hecha antes de que cargara la paleta (React.lazy) se atiende al montarse", async () => {
     requestOpenCommandPalette()
     render(<CommandPalette session={sessionWith([])} />)
-    expect(await screen.findByRole("textbox", { name: "Buscar páginas" })).toBeTruthy()
+    expect(await screen.findByRole("combobox", { name: "Buscar páginas" })).toBeTruthy()
     // Ya atendida: no queda pendiente para abrirla otra vez.
     expect(consumePendingOpen()).toBe(false)
   })
@@ -172,6 +206,6 @@ describe("abrir la paleta desde fuera", () => {
   it("Ctrl+K sigue abriéndola", async () => {
     render(<CommandPalette session={sessionWith([])} />)
     fireEvent.keyDown(window, { key: "k", ctrlKey: true })
-    expect(await screen.findByRole("textbox", { name: "Buscar páginas" })).toBeTruthy()
+    expect(await screen.findByRole("combobox", { name: "Buscar páginas" })).toBeTruthy()
   })
 })

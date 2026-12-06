@@ -45,6 +45,48 @@ describe("Select", () => {
   // frase larga (el nombre completo de una metodología MIPER) se corta a media
   // palabra. Pasarle hijos a SelectValue muestra ahí una forma corta sin perder
   // el label largo en la lista; el diálogo de nueva versión MIPER depende de eso.
+  // UIUX-46: un Select de 4 opciones abría su buscador interno y le robaba el
+  // foco al ítem seleccionado (en móvil levantaba el teclado; en lector de
+  // pantalla anunciaba un cuadro de texto en vez de la lista).
+  it("no muestra buscador interno cuando la lista es corta", () => {
+    render(
+      <Select value="">
+        <SelectTrigger aria-label="Urgencia">
+          <SelectValue placeholder="Todas" />
+        </SelectTrigger>
+        <SelectContent>
+          {["Alta", "Media", "Baja", "Sin urgencia"].map((label) => (
+            <SelectItem key={label} value={label}>{label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>,
+    )
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Urgencia" }))
+
+    expect(screen.getByRole("listbox")).toBeVisible()
+    expect(screen.queryByRole("textbox", { name: "Buscar en opciones" })).not.toBeInTheDocument()
+  })
+
+  it("mantiene el buscador interno cuando la lista es larga", () => {
+    render(
+      <Select value="">
+        <SelectTrigger aria-label="Trabajador">
+          <SelectValue placeholder="Todos" />
+        </SelectTrigger>
+        <SelectContent>
+          {Array.from({ length: 9 }, (_, index) => (
+            <SelectItem key={index} value={`t${index}`}>{`Trabajador ${index + 1}`}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>,
+    )
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Trabajador" }))
+
+    expect(screen.getByRole("textbox", { name: "Buscar en opciones" })).toBeVisible()
+  })
+
   it("prefers the children of SelectValue over the selected option's label", () => {
     render(
       <Select value="miper-5x5">

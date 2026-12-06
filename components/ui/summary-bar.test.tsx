@@ -117,16 +117,19 @@ describe("SummaryBar", () => {
       expect(text).not.toHaveClass("font-mono", "tabular-nums", "text-[var(--color-danger-ink)]")
     })
 
-    it("un `secondary` corto va al lado de la cifra; uno largo, en el `title` y sólo para lectores de pantalla en escritorio", () => {
+    it("un `secondary` corto va al lado de la cifra y uno largo en su propia línea, siempre a la vista", () => {
       const largo = "sin pauta, lectura o preventiva"
       expect(largo.length).toBeGreaterThan(BOARD_SECONDARY_INLINE_MAX)
       render(<SummaryBar board stats={[{ key: "a", label: "Vencidas", value: 3, secondary: "superaron la próxima" }, { key: "b", label: "Sin cálculo", value: 1, secondary: largo }]} />)
       const corto = screen.getByText("superaron la próxima")
       expect(corto).not.toHaveClass("sm:sr-only")
       expect(corto.parentElement).not.toHaveAttribute("title")
+      // UIUX-161: la información no puede vivir sólo en un `title` (no se abre
+      // con teclado ni con toque). El texto largo se dibuja visible; el `title`
+      // queda sólo como ayuda del mismo texto.
       const lejos = screen.getByText(largo)
-      expect(lejos).toHaveClass("sm:sr-only")
-      expect(lejos.parentElement).toHaveAttribute("title", largo)
+      expect(lejos).not.toHaveClass("sm:sr-only")
+      expect(lejos).toBeVisible()
     })
 
     it("una sola fila alineada a la izquierda con separadores «·» que los lectores de pantalla no leen", () => {

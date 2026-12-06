@@ -104,6 +104,8 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
   const [query, setQuery] = React.useState("")
   const [active, setActive] = React.useState(0)
   const listRef = React.useRef<HTMLUListElement>(null)
+  const listId = React.useId()
+  const optionId = (index: number) => `${listId}-opt-${index}`
 
   const enabledSet = React.useMemo(
     () => (enabledModuleIds ? new Set(enabledModuleIds) : undefined),
@@ -192,22 +194,36 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
               onKeyDown={onInputKey}
               placeholder="Ir a... o escribe un folio (SOL-, OC-, OT-, MP-, MC-, NP-)"
               aria-label="Buscar páginas"
+              role="combobox"
+              aria-expanded={results.length > 0}
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={results.length > 0 ? optionId(active) : undefined}
+              autoComplete="off"
+              spellCheck={false}
               className="focus-ring-inset h-12 flex-1 rounded-lg bg-transparent text-[15px] text-(--color-text) placeholder:text-(--color-text-subtle)"
             />
             <kbd className="hidden shrink-0 rounded border border-[var(--color-border)] px-1.5 py-0.5 font-mono text-2xs text-(--color-text-subtle) sm:block">esc</kbd>
           </div>
 
+          {results.length > 0 && (
+            <p role="status" className="sr-only">
+              {results.length} {results.length === 1 ? "resultado" : "resultados"}.
+            </p>
+          )}
+
           {results.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-(--color-text-muted)">Sin resultados para “{query}”.</p>
+            <p role="status" className="px-4 py-8 text-center text-sm text-(--color-text-muted)">Sin resultados para “{query}”.</p>
           ) : (
-            <ul ref={listRef} className="max-h-[min(24rem,60vh)] overflow-y-auto p-2">
+            <ul ref={listRef} id={listId} role="listbox" aria-label="Resultados" className="max-h-[min(24rem,60vh)] overflow-y-auto p-2">
               {results.map((t, i) => {
                 const Icon = NAV_ICONS[t.iconName]
                 const isActive = i === active
                 return (
-                  <li key={`${t.href}-${t.label}`}>
+                  <li key={`${t.href}-${t.label}`} role="option" id={optionId(i)} aria-selected={isActive}>
                     <button
                       type="button"
+                      tabIndex={-1}
                       data-active={isActive}
                       onMouseMove={() => setActive(i)}
                       onClick={() => go(t)}

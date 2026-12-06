@@ -108,7 +108,7 @@ export function KpiCard({
         <p className="min-w-0 break-words text-xs font-medium text-[var(--color-text-subtle)] line-clamp-2">{label}</p>
         <div className="flex items-center gap-1.5 shrink-0">
           {hasSparkline && <MiniSparkline data={sparkline!} color={CHART_COLORS.signal} />}
-          {glossary && <KpiCardGlossary content={glossary} />}
+          {glossary && <KpiCardGlossary content={glossary} label={label} />}
         </div>
       </div>
 

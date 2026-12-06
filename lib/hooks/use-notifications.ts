@@ -1,6 +1,7 @@
 "use client"
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { toast } from "@/lib/toast"
 
 export interface NotificationItem {
   id:         string
@@ -71,6 +72,7 @@ export function useMarkRead() {
       if (context?.prev) {
         queryClient.setQueryData([NOTIFICATIONS_KEY], context.prev)
       }
+      toast.error("No se pudo marcar la notificación como leída")
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: [NOTIFICATIONS_KEY] })
@@ -105,6 +107,7 @@ export function useMarkAllRead() {
       if (context?.prev) {
         queryClient.setQueryData([NOTIFICATIONS_KEY], context.prev)
       }
+      toast.error("No se pudieron marcar las notificaciones como leídas")
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: [NOTIFICATIONS_KEY] })

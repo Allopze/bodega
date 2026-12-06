@@ -146,7 +146,7 @@ function AreaAccordion({
           aria-expanded={open}
           /* Mismo rótulo de grupo que el desktop (`AreaSection`): 13 px medio, en
              tinta plena y hasta dos líneas, sin recortar. */
-          className="flex min-h-10 w-full items-center gap-3 rounded-xl px-3 py-1.5 text-left text-sm font-medium text-(--color-text) transition-colors duration-(--duration-fast) ease-out hover:bg-nav-hover-bg"
+          className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-1.5 text-left text-sm font-medium text-(--color-text) transition-colors duration-(--duration-fast) ease-out hover:bg-nav-hover-bg lg:min-h-10"
         >
           <span title={area.label} className="line-clamp-2 flex-1 text-left leading-snug">{area.label}</span>
           <CaretDown size={15} className={cn("shrink-0 text-(--color-text-faint) transition-transform duration-(--duration-fast)", open && "rotate-180")} />

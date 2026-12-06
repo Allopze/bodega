@@ -257,16 +257,37 @@ interface StateBadgeProps {
   officeName?: string
 }
 
+/**
+ * Estado sin entrada en su mapa: se humaniza en vez de mostrar el enum.
+ *
+ * UIUX-146: el fallback era `{ label: state }`, así que un estado nuevo del
+ * esquema (`pending_review`, `pending_approval`) aparecía en pantalla tal cual,
+ * con guion bajo y en minúscula, sin que nadie lo notara hasta verlo en
+ * producción. Un enum crudo es jerga interna (app/(app)/AGENTS.md A6).
+ */
+export function humanizeUnknownState(state: string): string {
+  const words = state.replace(/[_-]+/g, " ").trim().toLowerCase()
+  if (!words) return "Sin estado"
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+function unknownStateMeta(state: string): StateMeta {
+  if (process.env.NODE_ENV !== "production") {
+    console.warn(`[StateBadge] el estado «${state}» no tiene entrada en su mapa; se muestra humanizado en neutro.`)
+  }
+  return { label: humanizeUnknownState(state), variant: "default", family: "neutral" }
+}
+
 function getStateMeta(state: string, entity: EntityType): StateMeta {
   switch (entity) {
-    case "request":  return REQUEST_STATE_META[state as RequestStatus]   ?? { label: state, variant: "default", family: "neutral" }
-    case "oc":       return OC_STATE_META[state as OcStatus]             ?? { label: state, variant: "default", family: "neutral" }
-    case "feedback": return FEEDBACK_ESTADO_META[state as FeedbackEstado] ?? { label: state, variant: "default", family: "neutral" }
-    case "ppa":      return PPA_STATE_META[state]                        ?? { label: state, variant: "default", family: "neutral" }
-    case "fuel_log": return FUEL_STATE_META[state]                       ?? { label: state, variant: "default", family: "neutral" }
-    case "fleet":    return FLEET_STATE_META[state]                      ?? { label: state, variant: "default", family: "neutral" }
-    case "dispatch_guide": return DISPATCH_GUIDE_STATE_META[state as DispatchGuideStatus] ?? { label: state, variant: "default", family: "neutral" }
-    default:         return ITEM_STATE_META[state as ItemStatus]          ?? { label: state, variant: "default", family: "neutral" }
+    case "request":  return REQUEST_STATE_META[state as RequestStatus]   ?? unknownStateMeta(state)
+    case "oc":       return OC_STATE_META[state as OcStatus]             ?? unknownStateMeta(state)
+    case "feedback": return FEEDBACK_ESTADO_META[state as FeedbackEstado] ?? unknownStateMeta(state)
+    case "ppa":      return PPA_STATE_META[state]                        ?? unknownStateMeta(state)
+    case "fuel_log": return FUEL_STATE_META[state]                       ?? unknownStateMeta(state)
+    case "fleet":    return FLEET_STATE_META[state]                      ?? unknownStateMeta(state)
+    case "dispatch_guide": return DISPATCH_GUIDE_STATE_META[state as DispatchGuideStatus] ?? unknownStateMeta(state)
+    default:         return ITEM_STATE_META[state as ItemStatus]          ?? unknownStateMeta(state)
   }
 }
 
@@ -311,13 +332,13 @@ export interface StateMetaInput {
   variant: BadgeVariant
 }
 
-/** Mapea un estado cualquiera a su meta; si no está en el mapa, lo muestra tal cual en neutro. */
+/** Mapea un estado cualquiera a su meta; si no está en el mapa, lo humaniza en neutro. */
 export function metaFor(
   map: Record<string, StateMetaInput>,
   state: string | null | undefined,
 ): StateMetaInput {
   if (state == null) return { label: "—", variant: "default" }
-  return map[state] ?? { label: state, variant: "default" }
+  return map[state] ?? { label: humanizeUnknownState(state), variant: "default" }
 }
 
 interface MetaBadgeProps extends Omit<React.ComponentProps<typeof Badge>, "variant"> {

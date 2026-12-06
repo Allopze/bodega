@@ -10,7 +10,7 @@ import { useNotifications, useMarkRead, useMarkAllRead } from "@/lib/hooks/use-n
 import type { NotificationItem } from "@/lib/hooks/use-notifications"
 
 export function NotificationBell() {
-  const { data, isLoading } = useNotifications()
+  const { data, isLoading, isError, refetch } = useNotifications()
   const markRead   = useMarkRead()
   const markAllRead = useMarkAllRead()
   const [sheetOpen, setSheetOpen] = React.useState(false)
@@ -54,6 +54,8 @@ export function NotificationBell() {
         <NotificationPanel
           data={data}
           isLoading={isLoading}
+          isError={isError}
+          onRetry={() => { void refetch() }}
           hasUnread={hasUnread}
           markRead={markRead}
           markAllRead={markAllRead}
@@ -86,6 +88,8 @@ export function NotificationBell() {
           <NotificationPanel
             data={data}
             isLoading={isLoading}
+            isError={isError}
+            onRetry={() => { void refetch() }}
             hasUnread={hasUnread}
             markRead={markRead}
             markAllRead={markAllRead}
@@ -103,6 +107,8 @@ export function NotificationBell() {
 function NotificationPanel({
   data,
   isLoading,
+  isError,
+  onRetry,
   hasUnread,
   markRead,
   markAllRead,
@@ -112,6 +118,8 @@ function NotificationPanel({
 }: {
   data: ReturnType<typeof useNotifications>["data"]
   isLoading: boolean
+  isError?: boolean
+  onRetry?: () => void
   hasUnread: boolean
   markRead: ReturnType<typeof useMarkRead>
   markAllRead: ReturnType<typeof useMarkAllRead>
@@ -136,7 +144,21 @@ function NotificationPanel({
         )}
       </div>
       <div className={cn("divide-y divide-[var(--color-border)] overflow-y-auto", mobile ? "max-h-none" : "max-h-80")}>
-        {!data || data.items.length === 0 ? (
+        {isError && (!data || data.items.length === 0) ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-8 text-center" role="alert">
+            <Bell size={24} className="text-[var(--color-text-subtle)]" />
+            <p className="text-sm text-[var(--color-text-muted)]">No se pudieron cargar las notificaciones.</p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="min-h-11 rounded-[var(--radius-lg)] px-3 text-xs font-semibold text-[var(--color-primary)] underline-offset-2 hover:underline sm:min-h-0"
+              >
+                Reintentar
+              </button>
+            )}
+          </div>
+        ) : !data || data.items.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-8 text-center">
             <Bell size={24} className="text-[var(--color-text-subtle)]" />
             <p className="text-sm text-[var(--color-text-muted)]">{isLoading ? "Cargando..." : "Sin notificaciones"}</p>

@@ -65,8 +65,11 @@ const TONE_CLASSES: Record<Tone, { hue: string; text: string }> = {
   bad: { hue: "[--rank-hue:var(--color-danger)]", text: "text-[var(--color-danger-ink)]" },
 }
 
-/** El color solo no basta (WCAG 1.4.1): el estado también se dice a lectores de pantalla. */
-const TONE_SR: Record<Exclude<Tone, "share">, string> = { good: "bien", warn: "atención", bad: "crítico" }
+/**
+ * El estado, en palabras visibles y no sólo en color (WCAG 1.4.1): una persona
+ * daltónica lee «Crítico» donde antes sólo cambiaba el tono del texto.
+ */
+const TONE_LABEL: Record<Exclude<Tone, "share">, string> = { good: "Al día", warn: "Atención", bad: "Crítico" }
 
 function toneFor(value: number, thresholds: { good: number; warn: number; invert?: boolean }): Exclude<Tone, "share"> {
   if (thresholds.invert) {
@@ -150,14 +153,15 @@ export function RankedList({
           const zero = item.value <= 0
           const share = shareOf(item)
           const value = formatRankedValue(item.value, format, unit)
-          const srTone = tone === "share" ? null : TONE_SR[tone]
+          const toneLabel = tone === "share" ? null : TONE_LABEL[tone]
           const shareNode = share && (
             <span className="min-w-10 text-right text-xs font-normal text-[var(--color-text-muted)]">
               {share}
               <span className="sr-only"> del total</span>
             </span>
           )
-          const toneNode = srTone && <span className="sr-only"> ({srTone})</span>
+          // El estado va en palabras junto al valor; el color sólo acompaña.
+          const toneNode = toneLabel && <span className="text-2xs font-medium">({toneLabel.toLowerCase()})</span>
           // Atenúa las otras filas al apuntar una. `hover:`/`focus-visible:`
           // la devuelven a opacidad plena: la propia fila es descendiente del grupo.
           const liClass = cn(
@@ -170,8 +174,8 @@ export function RankedList({
               <>
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="truncate text-sm font-medium text-[var(--color-text)]" title={item.label}>{item.label}</span>
-                  <span className={cn("flex shrink-0 items-baseline gap-2 text-lg font-semibold tabular-nums", toneClasses.text)}>
-                    {value}
+                  <span className="flex shrink-0 items-baseline gap-2 text-lg font-semibold tabular-nums">
+                    <span className={toneClasses.text}>{value}</span>
                     {toneNode}
                     {shareNode}
                     {item.href && <CaretRight size={14} aria-hidden className="self-center text-[var(--color-text-muted)] opacity-0 transition-[opacity,translate] duration-200 -translate-x-1 group-hover/row:translate-x-0 group-hover/row:opacity-100 group-focus-within/row:translate-x-0 group-focus-within/row:opacity-100" />}
@@ -198,26 +202,32 @@ export function RankedList({
             )
           }
 
-          const rowClass = "relative flex h-10 items-center justify-between gap-3 overflow-hidden rounded-md px-3"
+          // La barra vive en la columna del nombre y no cruza la fila: con el relleno a todo
+          // el ancho, su borde derecho atravesaba el valor y el detalle («1.284,56 L · 12
+          // cargas» quedaba tachado, UIUX-158).
+          const rowClass = "flex h-10 items-center justify-between gap-3 overflow-hidden rounded-md"
           const row = (
             <>
-              <span
-                aria-hidden
-                data-rank-fill=""
-                className={cn(
-                  "absolute inset-y-0 left-0 transition-[filter] duration-200 group-hover/row:[filter:saturate(1.6)_brightness(.96)]",
-                  // Sin valor no hay borde de color: a 0% quedaría una raya de 2 px que parece un dato.
-                  !zero && "bg-[linear-gradient(to_right,color-mix(in_oklch,var(--rank-hue)_4%,transparent),color-mix(in_oklch,var(--rank-hue)_22%,transparent))]",
-                  // Con barras cortas el borde caía encima del nombre y lo tachaba
-                  // (visto en "Distribución por módulo"); bajo un cuarto basta el relleno.
-                  !zero && fraction >= 0.25 && "border-r-2 border-[color-mix(in_oklch,var(--rank-hue)_70%,transparent)]",
-                  FILL_MOTION,
-                )}
-                style={{ width: `${fraction * 100}%`, ...FILL_ENTRY }}
-              />
-              <span className="relative truncate text-sm" title={item.label}>{item.label}</span>
-              <span className="relative flex shrink-0 items-baseline gap-2.5 text-sm tabular-nums">
-                <span className={cn("font-semibold", toneClasses.text)}>{value}{toneNode}</span>
+              <span className="relative flex h-full min-w-0 flex-1 items-center overflow-hidden pl-3">
+                <span
+                  aria-hidden
+                  data-rank-fill=""
+                  className={cn(
+                    "absolute inset-y-0 left-0 transition-[filter] duration-200 group-hover/row:[filter:saturate(1.6)_brightness(.96)]",
+                    // Sin valor no hay borde de color: a 0% quedaría una raya de 2 px que parece un dato.
+                    !zero && "bg-[linear-gradient(to_right,color-mix(in_oklch,var(--rank-hue)_4%,transparent),color-mix(in_oklch,var(--rank-hue)_22%,transparent))]",
+                    // Con barras cortas el borde caía encima del nombre y lo tachaba
+                    // (visto en "Distribución por módulo"); bajo un cuarto basta el relleno.
+                    !zero && fraction >= 0.25 && "border-r-2 border-[color-mix(in_oklch,var(--rank-hue)_70%,transparent)]",
+                    FILL_MOTION,
+                  )}
+                  style={{ width: `${fraction * 100}%`, ...FILL_ENTRY }}
+                />
+                <span className="relative truncate text-sm" title={item.label}>{item.label}</span>
+              </span>
+              <span className="relative flex shrink-0 items-baseline gap-2.5 pr-3 text-sm tabular-nums">
+                <span className={cn("font-semibold", toneClasses.text)}>{value}</span>
+                {toneNode}
                 {item.detail && <span className="text-xs font-normal text-[var(--color-text-muted)]">{item.detail}</span>}
                 {shareNode}
                 {item.href && (

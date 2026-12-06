@@ -140,4 +140,20 @@ describe("DebtAgingChart", () => {
     renderChart([500_000_000, 0, 0, 0, 0], { overdueAmount: 0 })
     expect(screen.getByText("sin saldo vencido")).toBeDefined()
   })
+
+  // Una rampa propia (rojo sobre blanco al 15 %) dejaba «No vencida» a 1,25:1 y el
+  // tramo casi desaparecía; la secuencia de `agingColor` parte del gris de
+  // referencia (3,36:1) y la pista con contorno le da el borde que la delimita.
+  it("los tramos usan la escala secuencial compartida (agingColor), no una rampa propia", () => {
+    renderChart([100_000_000, 200_000_000, 2_000_000_000, 300_000_000, 50_000_000])
+
+    const segmentos = Array.from(document.querySelectorAll<HTMLElement>("[data-segment]"))
+    expect(segmentos[0]!.style.background).toContain("var(--color-chart-reference)")
+    expect(segmentos.at(-1)!.style.background).toContain("var(--color-danger) 100%")
+    // El fondo blanco ya no es parte del color: la mezcla va hacia la referencia.
+    expect(segmentos[0]!.style.background).not.toContain("var(--color-surface)")
+    const barra = screen.getByRole("img")
+    expect(barra.className).toContain("bg-[var(--color-surface-2)]")
+    expect(barra.className).toContain("ring-1")
+  })
 })

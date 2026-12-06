@@ -34,11 +34,35 @@ export interface ExportButtonProps<TFilters = undefined> {
   action: (filters: TFilters) => Promise<ExportActionResult>
   filters?: TFilters
   label?: string
-  /** Nombre accesible completo cuando el rótulo visible es corto (debe contener el rótulo: WCAG 2.5.3). */
+  /** Detalle para el nombre accesible; el rótulo visible se antepone siempre (WCAG 2.5.3). */
   ariaLabel?: string
   variant?: ButtonProps["variant"]
   size?: ButtonProps["size"]
   className?: string
+}
+
+/**
+ * El verbo que el rótulo visible ya dice («Exportar», «Exportar a Excel»). Se
+ * recorta del detalle para no repetirlo al componer el nombre.
+ */
+const EXPORT_VERB_PREFIX = /^Exportar\s+(?:a\s+Excel\s+|al\s+Excel\s+|Excel\s+)?/i
+
+/**
+ * WCAG 2.2 2.5.3 (Label in Name): el nombre accesible tiene que **contener** el
+ * rótulo visible. Los llamadores de Combustible pasaban un detalle que decía
+ * «Exportar a Excel los litros…» o «Exportar las facturas con montos a Excel» y
+ * ninguno incluía el rótulo «Exportar Excel»: quien usa control por voz decía
+ * «clic Exportar Excel» y el botón no aparecía. En vez de confiar en cada
+ * llamador, el primitivo compone el nombre para los botones de exportación:
+ * rótulo visible primero y el detalle detrás, sin repetir el verbo
+ * («Exportar Excel: los litros del período y la serie mensual»).
+ */
+export function exportAccessibleName(label: string, detail?: string): string | undefined {
+  if (!detail) return undefined
+  if (detail.includes(label)) return detail
+  if (!/^Exportar/i.test(label)) return detail
+  const rest = detail.replace(EXPORT_VERB_PREFIX, "").trim()
+  return `${label}: ${rest || detail}`
 }
 
 export function downloadBase64Xlsx(base64: string, filename: string) {
@@ -86,7 +110,7 @@ export function useXlsxExport<TFilters = undefined>(
 export interface ExportLinkProps {
   href: string
   label?: string
-  /** Nombre accesible completo cuando el rótulo visible es corto (debe contener el rótulo: WCAG 2.5.3). */
+  /** Detalle para el nombre accesible; el rótulo visible se antepone siempre (WCAG 2.5.3). */
   ariaLabel?: string
   variant?: ButtonProps["variant"]
   size?: ButtonProps["size"]
@@ -115,7 +139,7 @@ export function ExportLink({
 }: ExportLinkProps) {
   return (
     <Button variant={variant} size={size} className={className} asChild>
-      <a href={href} download={download || undefined} aria-label={ariaLabel}>
+      <a href={href} download={download || undefined} aria-label={exportAccessibleName(label, ariaLabel)}>
         <Icon className="h-4 w-4 mr-1 shrink-0" />
         {label}
       </a>
@@ -141,7 +165,7 @@ export function ExportButton<TFilters = undefined>({
       onClick={run}
       loading={loading}
       className={className}
-      aria-label={ariaLabel}
+      aria-label={exportAccessibleName(label, ariaLabel)}
     >
       <EXPORT_ICON className="h-4 w-4 mr-1 shrink-0" />
       {label}

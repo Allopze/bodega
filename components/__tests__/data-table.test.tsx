@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as React from "react"
 import { describe, it, expect, afterEach, vi } from "vitest"
-import { render, screen, cleanup, fireEvent } from "@testing-library/react"
+import { render, screen, cleanup, fireEvent, act } from "@testing-library/react"
 
 const mockReplace = vi.fn()
 let mockSearchParams = new URLSearchParams()
@@ -329,10 +329,18 @@ describe("DataTable", () => {
     expect(root.hasAttribute("data-scroll-hint-root")).toBe(true)
     // Sin marco, la pista no se recorta al radio del borde.
     expect(root.hasAttribute("data-framed")).toBe(false)
-    // La región sigue siendo la que desplaza, con su nombre y la primera columna fija.
-    expect(region).toHaveAttribute("aria-label", "Tabla con desplazamiento horizontal")
+    // La región sigue siendo la que desplaza, con la primera columna fija.
     expect(region).toHaveAttribute("data-sticky-col", "true")
     expect(region.className).toContain("overflow-x-auto")
+    // UIUX-144: sin desborde no es parada de Tab ni repite el nombre de la región.
+    expect(region).not.toHaveAttribute("tabindex")
+    expect(region).not.toHaveAttribute("aria-label")
+    Object.defineProperty(region, "scrollWidth", { configurable: true, value: 1600 })
+    Object.defineProperty(region, "clientWidth", { configurable: true, value: 900 })
+    act(() => { window.dispatchEvent(new Event("resize")) })
+    expect(region).toHaveAttribute("tabindex", "0")
+    expect(region).toHaveAttribute("aria-label", "Tabla con desplazamiento horizontal")
+    expect(region).toHaveAttribute("data-scrollable")
     const edges = Array.from(container.querySelectorAll("[data-scroll-hint-edge]"))
     expect(edges.map((edge) => edge.getAttribute("data-scroll-hint-edge"))).toEqual(["start", "end"])
     for (const edge of edges) expect(edge).toHaveAttribute("aria-hidden", "true")

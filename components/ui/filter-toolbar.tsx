@@ -27,7 +27,18 @@ export interface ActiveFilterChip {
 
 export interface FilterToolbarProps {
   children?: React.ReactNode
-  overflowFilters?: React.ReactNode
+  /**
+   * Lo que va en la hoja «Más filtros». Como función recibe `close`: la usa un
+   * contenido que arma un borrador y lo aplica con su propio botón, que debe
+   * cerrar la hoja al aplicar. Ese contenido pasa también `overflowFooter={false}`.
+   */
+  overflowFilters?: React.ReactNode | ((helpers: { close: () => void }) => React.ReactNode)
+  /**
+   * Pie de la hoja con «Limpiar» y «Listo». «Listo» sólo cierra porque cada
+   * filtro se aplica al cambiarlo; un contenido con borrador lo apaga (`false`),
+   * si no «Listo» cerraría descartando lo elegido.
+   */
+  overflowFooter?: boolean
   activeChips?: ActiveFilterChip[]
   onRemoveChip?: (key: string) => void
   onClearAll?: () => void
@@ -45,6 +56,7 @@ export interface FilterToolbarProps {
 export function FilterToolbar({
   children,
   overflowFilters,
+  overflowFooter = true,
   activeChips = [],
   onRemoveChip,
   onClearAll,
@@ -109,9 +121,11 @@ export function FilterToolbar({
                     <SheetCloseButton />
                   </SheetHeader>
                   <SheetBody className="space-y-4 py-4">
-                    {overflowFilters}
+                    {typeof overflowFilters === "function"
+                      ? overflowFilters({ close: () => setSheetOpen(false) })
+                      : overflowFilters}
                   </SheetBody>
-                  <SheetFooter>
+                  {overflowFooter && <SheetFooter>
                     {onClearAll && (
                       <Button
                         type="button"
@@ -128,7 +142,7 @@ export function FilterToolbar({
                     <Button type="button" onClick={() => setSheetOpen(false)}>
                       Listo
                     </Button>
-                  </SheetFooter>
+                  </SheetFooter>}
                 </SheetContent>
               </Sheet>
             </>

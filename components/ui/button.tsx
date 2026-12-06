@@ -57,8 +57,11 @@ const buttonVariants = cva(
         lg:        "h-11 px-4 text-xs sm:h-[38px]",
         icon:      "h-11 w-11 p-0 sm:h-[34px] sm:w-[34px]",
         "icon-sm": "h-11 w-11 p-0 sm:h-[30px] sm:w-[30px]",
-        "icon-mobile":    "h-11 w-11 sm:h-[34px] sm:w-[34px] p-0",
-        "icon-mobile-sm": "h-11 w-11 sm:h-[30px] sm:w-[30px] p-0",
+        // 44 px también en escritorio: es lo único que estas dos tallas agregan
+        // sobre `icon`/`icon-sm` (antes eran idénticas a ellas y la documentación
+        // prometía un blanco táctil que en desktop no existía).
+        "icon-mobile":    "h-11 w-11 p-0",
+        "icon-mobile-sm": "h-11 w-11 p-0",
       },
     },
     defaultVariants: {

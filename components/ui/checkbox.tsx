@@ -27,9 +27,14 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(functi
       htmlFor={id}
       // `min-h-6` lleva el objetivo pulsable —la fila entera, no solo la
       // casilla— al mínimo de 24px que exige WCAG 2.5.8, sin agrandar la
-      // casilla (16px) ni romper la densidad de las filas existentes.
+      // casilla (16px) ni romper la densidad de las filas existentes. En el
+      // teléfono sube a 44px (WCAG 2.5.5, criterio del proyecto).
       className={cn(
-        "flex min-h-6 items-center cursor-pointer select-none",
+        "flex min-h-11 sm:min-h-6 items-center cursor-pointer select-none",
+        // Sin rótulo visible la caja pulsable mide el ancho de la casilla (16 px):
+        // el alto subía a 44 pero el ancho no, así que WCAG 2.5.8 seguía sin
+        // cumplirse en el eje horizontal (UIUX-22).
+        labelHidden && "min-w-11 justify-center sm:min-w-6",
         !labelHidden && "gap-2",
       )}
     >

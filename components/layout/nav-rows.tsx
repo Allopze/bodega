@@ -27,7 +27,7 @@ function CountBadge({ count, label }: { count: number; label?: string | null }) 
 }
 
 const rowBase =
-  "group relative flex min-h-10 items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-colors duration-(--duration-fast) ease-out"
+  "group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-colors duration-(--duration-fast) ease-out lg:min-h-10"
 
 /**
  * Único tratamiento de selección de la navegación: verde suave (`nav-active-*`,
@@ -170,7 +170,7 @@ function BranchRow({
                   aria-current={ca ? "page" : undefined}
                   data-pressable
                   className={cn(
-                    "flex min-h-9 items-center rounded-xl px-2.5 text-sm font-medium transition-colors duration-(--duration-fast) ease-out",
+                    "flex min-h-11 items-center rounded-xl px-2.5 text-sm font-medium transition-colors duration-(--duration-fast) ease-out lg:min-h-9",
                     ca
                       ? "bg-nav-active-bg font-semibold text-nav-active-ink"
                       : "text-(--color-text-muted) hover:bg-nav-hover-bg hover:text-(--color-text)",

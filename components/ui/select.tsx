@@ -168,6 +168,23 @@ function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
   event.stopPropagation()
 }
 
+// Un `Select` de 4 opciones abría su buscador interno y le robaba el foco a la
+// lista (UIUX-46): el lector de pantalla anunciaba un cuadro de texto y en iOS
+// el teclado tapaba las opciones. Ahora sólo aparece con listas largas; el
+// `<Select searchable>` explícito lo mantiene en cualquier caso.
+const INTERNAL_SEARCH_MIN_OPTIONS = 8
+
+function countStaticOptions(node: React.ReactNode): number {
+  let count = 0
+  React.Children.forEach(node, (child) => {
+    if (!React.isValidElement(child)) return
+    count += child.type === SelectItem
+      ? 1
+      : countStaticOptions((child.props as { children?: React.ReactNode }).children)
+  })
+  return count
+}
+
 const SelectContent = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>
@@ -179,18 +196,34 @@ const SelectContent = React.forwardRef<
 
   const searchInputRef     = React.useRef<HTMLInputElement>(null)
   const stoleInitialFocusRef = React.useRef(false)
+  const contentRef         = React.useRef<HTMLDivElement | null>(null)
+  const [optionCount, setOptionCount] = React.useState(() => countStaticOptions(children))
+
+  React.useEffect(() => {
+    const node = contentRef.current
+    if (!node) return
+    setOptionCount(Math.max(countStaticOptions(children), node.querySelectorAll('[role="option"]').length))
+  }, [children])
+
+  const showInternalSearch = !searchCtx && optionCount >= INTERNAL_SEARCH_MIN_OPTIONS
+
+  const setContentRef = React.useCallback((node: HTMLDivElement | null) => {
+    contentRef.current = node
+    if (typeof ref === "function") ref(node)
+    else if (ref) (ref as React.MutableRefObject<HTMLDivElement | null>).current = node
+  }, [ref])
 
   function handleContentFocus(event: React.FocusEvent<HTMLDivElement>) {
-    if (searchCtx) return
-    if (stoleInitialFocusRef.current || event.target === searchInputRef.current) return
+    if (stoleInitialFocusRef.current) return
     stoleInitialFocusRef.current = true
+    if (!showInternalSearch || event.target === searchInputRef.current) return
     searchInputRef.current?.focus()
   }
 
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
-        ref={ref}
+        ref={setContentRef}
         className={cn(
           "relative z-50 min-w-[8rem] max-h-(--radix-select-content-available-height) overflow-x-hidden overflow-y-auto",
           "rounded-[var(--radius-xl)] border border-[var(--color-border)]",
@@ -209,7 +242,7 @@ const SelectContent = React.forwardRef<
         {...props}
         onFocus={handleContentFocus}
       >
-        {!searchCtx && (
+        {showInternalSearch && (
           <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5">
             <MagnifyingGlass size={13} weight="bold" className="shrink-0 text-[var(--color-text-subtle)]" />
             <input
@@ -222,7 +255,7 @@ const SelectContent = React.forwardRef<
               onKeyDown={handleSearchKeyDown}
               placeholder="Buscar..."
               aria-label="Buscar en opciones"
-              className="h-5 w-full bg-transparent text-sm text-(--color-text) outline-none placeholder:text-text-subtle"
+              className="h-9 w-full bg-transparent text-[1rem] sm:text-sm text-(--color-text) outline-none placeholder:text-text-subtle"
             />
           </div>
         )}
@@ -261,7 +294,7 @@ const SelectItem = React.forwardRef<
       className={cn(
         "relative w-full cursor-default select-none items-center",
         matches ? "flex" : "hidden",
-        "rounded-[var(--radius-sm)] py-1.5 pl-2 pr-8 text-sm",
+        "rounded-[var(--radius-sm)] min-h-11 sm:min-h-0 py-2.5 sm:py-1.5 pl-2 pr-8 text-sm",
         "text-[var(--color-text)] outline-none",
         "focus:bg-[var(--color-primary-tint)] focus:text-[var(--color-primary-ink)]",
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-45",

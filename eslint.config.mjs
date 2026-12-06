@@ -198,6 +198,52 @@ function hasLocalVariantMapPattern(expr) {
 // Los tokens que sólo CONTIENEN la palabra (`text-uppercase-foo`) no calzan.
 const TYPE_SCALE_TOKEN = /(^|\s)(?:[^\s:]+:)*(uppercase|text-\[(?:9|10)px\])(?=\s|$)/;
 
+// ── Rule: medidas arbitrarias de la escala (UIUX-259 / SCN-06) ───────────────
+// `text-[13px]`, `text-[1.375rem]`, `text-[28px]`: la escala con nombre ya cubre
+// esos tamaños, así que una medida a mano es una clase que no sigue al token
+// cuando la escala cambie. Única excepción `text-[1rem]`: en un campo de texto
+// es lo que evita el zoom de iOS al enfocarlo (`components/ui/input.tsx`), y un
+// tamaño de control, no de la escala.
+//
+// Va en "warn" y no en "error" mientras se barre el árbol: la detección es
+// nueva (UIUX-259) y los usos vivos están repartidos por una veintena de
+// archivos ajenos a esta tanda. Cuando el barrido termine, sube a "error" igual
+// que hicieron `no-raw-badge-variant-map` y `ui-type-scale`.
+const ARBITRARY_MEASURE_TOKEN = /(^|\s)(?:[^\s:]+:)*(text-\[(?!(?:1|1\.0|1\.00)rem\])[\d.]+(?:px|rem)\])(?=\s|$)/;
+
+const uiTypeScaleMeasure = {
+  meta: {
+    type: "suggestion",
+    docs: {
+      description:
+        "Prohíbe medidas arbitrarias en `text-[…]` (`text-[13px]`, `text-[1.375rem]`) salvo `text-[1rem]`: usa la escala con nombre de app/globals.css.",
+    },
+    schema: [],
+  },
+  create(context) {
+    function check(node, text) {
+      if (typeof text !== "string" || text.length === 0) return;
+      const match = ARBITRARY_MEASURE_TOKEN.exec(text);
+      if (!match) return;
+      context.report({
+        node,
+        message:
+          "`{{ token }}` es una medida fuera de la escala tipográfica. Usa `text-2xs` (11px), `text-xs` (12px), `text-sm` (13px), `text-base` (15px), `text-lg` (17px) o `text-xl` (22px); la única medida arbitraria permitida es `text-[1rem]` en un campo de texto (evita el zoom de iOS).",
+        data: { token: match[2] },
+      });
+    }
+    return {
+      Literal(node) {
+        if (node.parent?.type === "TSLiteralType") return;
+        check(node, node.value);
+      },
+      TemplateElement(node) {
+        check(node, node.value.cooked ?? node.value.raw);
+      },
+    };
+  },
+};
+
 const uiTypeScale = {
   meta: {
     type: "suggestion",
@@ -236,18 +282,18 @@ const uiTypeScale = {
 };
 
 // ── Rule: `value={String(n)}` en tiles de cifra (auditoría UX-06) ───────────
-// `KpiCard`, `SummaryBar` y `HeroKpiCard` reciben el número y lo formatean
+// `KpiCard` y `SummaryBar` reciben el número y lo formatean
 // (es-CL, separador de miles). Pasar `String(n)` lo esquiva y deja «2246» junto a
 // «$1.171.436». Sólo mira `value={String(...)}` en el JSX de estos componentes;
 // las filas de `stats` de `SummaryBar` son objetos y no se inspeccionan.
-const KPI_VALUE_COMPONENTS = new Set(["KpiCard", "SummaryBar", "HeroKpiCard"]);
+const KPI_VALUE_COMPONENTS = new Set(["KpiCard", "SummaryBar"]);
 
 const noStringKpiValue = {
   meta: {
     type: "suggestion",
     docs: {
       description:
-        "Prohíbe value={String(...)} en KpiCard/SummaryBar/HeroKpiCard: pasa el número y el componente lo formatea (es-CL).",
+        "Prohíbe value={String(...)} en KpiCard/SummaryBar: pasa el número y el componente lo formatea (es-CL).",
     },
     schema: [],
   },
@@ -303,6 +349,96 @@ const UTC_TODAY_RESTRICTIONS = [
       "new Date().getUTCFullYear() es el año en UTC: la noche del 31 de diciembre chileno ya es el año siguiente. Usa codeYear() de @/lib/utils.",
   },
 ];
+
+/** Hueco de `UTC_TODAY_RESTRICTIONS`: la fecha guardada en una variable se escapa.
+ *
+ *  `const hoy = new Date(); hoy.toISOString().slice(0, 10)` es el mismo bug que
+ *  la forma en línea —entre las 20:00 y la medianoche chilena contesta mañana—
+ *  pero ningún selector de `no-restricted-syntax` lo ve, porque ya no hay un
+ *  `new Date()` dentro de la expresión. Esta regla sigue el binding: marca el
+ *  declarado con `new Date()` **sin argumentos** (eso es «ahora», no una fecha
+ *  normalizada) usado con `toISOString().slice/split` o con los accesores
+ *  `getUTC…` y `setUTC…`.
+ *
+ *  Sin falsos positivos por diseño: `new Date(Date.UTC(...))`, `new Date(ms)` y
+ *  `new Date(str)` llevan argumento —son aritmética de fecha plana, la forma
+ *  correcta— y no entran. Tests y scripts quedan fuera por la regla de
+ *  configuración, igual que en `UTC_TODAY_RESTRICTIONS`. */
+const noUtcTodayVariable = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Prohíbe guardar `new Date()` en una variable y leerla en UTC (`toISOString().slice/split`, `getUTC*`, `setUTC*`): eso es preguntarle a UTC qué día es hoy.",
+    },
+    schema: [],
+    messages: {
+      isoSlice:
+        "`{{ name }}` es `new Date()` y leerlo con `toISOString().slice(0,10)` da el día en UTC: entre las 20:00 y la medianoche chilena adelanta la fecha. Usa todayInChile() de @/lib/utils.",
+      isoSplit:
+        '`{{ name }}` es `new Date()` y leerlo con `toISOString().split("T")[0]` da el día en UTC: entre las 20:00 y la medianoche chilena adelanta la fecha. Usa todayInChile() de @/lib/utils.',
+      utcAccessor:
+        "`{{ name }}` es `new Date()` y `{{ property }}` lo lee o lo mueve en UTC: la noche chilena ya es otro día. Usa todayInChile()/addDaysToPlainDate() de @/lib/utils sobre una fecha plana.",
+    },
+  },
+  create(context) {
+    const sourceCode = context.sourceCode;
+    const suspects = [];
+
+    /** Qué operación en UTC hace la referencia, o `null` si no es ninguna. */
+    function utcTodayUse(identifier) {
+      const member = identifier.parent;
+      if (member?.type !== "MemberExpression" || member.object !== identifier) return null;
+      const property = member.property.type === "Identifier" ? member.property.name : null;
+      if (!property) return null;
+
+      if (/^(?:get|set)UTC[A-Z]/.test(property)) {
+        const call = member.parent;
+        if (call?.type !== "CallExpression" || call.callee !== member) return null;
+        return { messageId: "utcAccessor", property };
+      }
+      if (property !== "toISOString") return null;
+
+      const isoCall = member.parent;
+      if (isoCall?.type !== "CallExpression" || isoCall.callee !== member) return null;
+      const outer = isoCall.parent;
+      if (outer?.type !== "MemberExpression" || outer.object !== isoCall) return null;
+      const outerProperty = outer.property.type === "Identifier" ? outer.property.name : null;
+      if (outerProperty === "slice") return { messageId: "isoSlice", property: outerProperty };
+      if (outerProperty === "split") return { messageId: "isoSplit", property: outerProperty };
+      return null;
+    }
+
+    return {
+      VariableDeclarator(node) {
+        if (node.id.type !== "Identifier") return;
+        const init = node.init;
+        if (init?.type !== "NewExpression") return;
+        if (init.callee.type !== "Identifier" || init.callee.name !== "Date") return;
+        // Con argumento es una fecha ya normalizada (`Date.UTC`, ms, ISO): no es «hoy».
+        if (init.arguments.length !== 0) return;
+        suspects.push(node);
+      },
+      "Program:exit"() {
+        for (const declarator of suspects) {
+          const name = declarator.id.name;
+          const variable = sourceCode.getScope(declarator).set.get(name);
+          if (!variable) continue;
+          for (const reference of variable.references) {
+            const use = utcTodayUse(reference.identifier);
+            if (!use) continue;
+            context.report({
+              node: reference.identifier,
+              messageId: use.messageId,
+              data: { name, property: use.property },
+            });
+          }
+        }
+      },
+    };
+  },
+};
+
 
 /** Hitos de la preventiva (UI-PAN-6): el hito se guarda, no se deduce de la lectura. Ver
  *  lib/mantencion/milestones.ts. `legacyPointForReading` (la antigua `suggestInterval`) sólo la usan
@@ -361,7 +497,9 @@ const eslintConfig = defineConfig([
           "no-bare-to-locale": noBareToLocale,
           "no-raw-badge-variant-map": noRawBadgeVariantMap,
           "ui-type-scale": uiTypeScale,
+          "ui-type-scale-measure": uiTypeScaleMeasure,
           "no-string-kpi-value": noStringKpiValue,
+          "no-utc-today-variable": noUtcTodayVariable,
         },
       },
     },
@@ -391,20 +529,41 @@ const eslintConfig = defineConfig([
   // - App del mecánico (`app/(mecanico)`, `components/mantencion/app`): su propia
   //   hoja de estilos, pensada para uso en terreno con guantes y sol.
   // - Tests, E2E y scripts: citan clases como datos.
+  //
+  // Las dos reglas cubren `**/*.ts` además de `**/*.tsx` (UIUX-259): un
+  // `className` armado en un módulo `.ts` —un mapa de tonos, una tabla de clases
+  // por variante— escapaba por la extensión, no por el contenido.
   {
-    files: ["**/*.tsx"],
+    files: ["**/*.{ts,tsx}"],
     ignores: [
       "components/pdf/**",
       "app/(print)/**",
       "app/(mecanico)/**",
       "components/mantencion/app/**",
-      "**/*.test.tsx",
+      "**/*.test.{ts,tsx}",
       "**/__tests__/**",
       "e2e/**",
       "scripts/**",
     ],
     // "error" desde que el barrido del 2026-11-07 dejó el árbol en cero.
     rules: { "local/ui-type-scale": "error" },
+  },
+  // `ui-type-scale-measure`: "warn" hasta que el barrido de medidas arbitrarias
+  // termine (UIUX-259). Las superficies con sistema tipográfico propio quedan
+  // fuera igual que en la regla anterior.
+  {
+    files: ["**/*.{ts,tsx}"],
+    ignores: [
+      "components/pdf/**",
+      "app/(print)/**",
+      "app/(mecanico)/**",
+      "components/mantencion/app/**",
+      "**/*.test.{ts,tsx}",
+      "**/__tests__/**",
+      "e2e/**",
+      "scripts/**",
+    ],
+    rules: { "local/ui-type-scale-measure": "warn" },
   },
   {
     files: ["**/*.tsx"],
@@ -426,7 +585,21 @@ const eslintConfig = defineConfig([
       "scripts/**/*.{ts,tsx,mjs}",
       "e2e/**/*.{ts,tsx}",
     ],
-    rules: { "no-restricted-syntax": "off" },
+    rules: { "no-restricted-syntax": "off", "local/no-utc-today-variable": "off" },
+  },
+  // ── Día civil en variable (`no-utc-today-variable`) ──────────────────────
+  // Mismo alcance y mismas exenciones que la forma en línea: la regla cubre el
+  // hueco de `const X = new Date()` seguido de una lectura en UTC, que ningún
+  // selector de `no-restricted-syntax` alcanza.
+  {
+    files: ["**/*.{ts,tsx}"],
+    ignores: [
+      "**/*.test.{ts,tsx}",
+      "**/__tests__/**",
+      "scripts/**",
+      "e2e/**",
+    ],
+    rules: { "local/no-utc-today-variable": "error" },
   },
   // ── Hitos: los pocos archivos que sí pueden usar legacyPointForReading ─────
   {

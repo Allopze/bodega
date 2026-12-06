@@ -11,7 +11,7 @@ export type OperationResult = {
   /** Errores por campo (forma de `parseZ` / `actionErrorResult`). */
   fieldErrors?: Record<string, string[]>
   /**
-   * El envío ni siquiera llegó al servidor (sin conexión o la red falló). Solo
+  * El envío ni siquiera llegó al servidor (sin conexión o la red falló). Solo
    * lo fija el propio hook cuando la acción lanza; una acción que responde
    * `ok: false` no lo trae. Sirve para ofrecer guardar en el dispositivo en
    * vez de pedir que se reintente.
@@ -29,8 +29,11 @@ const GENERIC_FAILURE_MESSAGE = "No se pudo completar la acción. Inténtalo de 
  * ¿La Server Action falló por red? No se usa `isNetworkError` de `lib/network-error`: está
  * pensado para error boundaries y acepta cualquier mensaje con «typeerror» o «fetch», así que
  * un error de programación diría «Sin conexión».
+ *
+ * La comparte `useFormAction` (`lib/hooks/use-form-action.ts`): un formulario y un handler
+ * imperativo tienen que contestar lo mismo ante la misma caída.
  */
-function isOfflineFailure(error: unknown): boolean {
+export function isOfflineFailure(error: unknown): boolean {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return true
   return error instanceof TypeError && /failed to fetch|fetch failed|network|load failed/i.test(error.message)
 }
@@ -39,7 +42,7 @@ export type OperationOptions = {
   /** "message" (default): el resultado se expone en `message`. "toast": se notifica con toast.success/error. */
   feedback?: "message" | "toast"
   /**
-   * Callback global de éxito, además del `onSuccess` por operación. Pensado
+  * Callback global de éxito, además del `onSuccess` por operación. Pensado
    * para efectos que acompañan al toast sin tocar cada call site —p. ej.
    * `router.refresh()` para que los server components reciban los datos nuevos.
    */
@@ -58,13 +61,11 @@ export function useOperation(options?: OperationOptions) {
   // Antes el hook descartaba `fieldErrors`: aunque la acción dijera qué campo
   // fallaba, el diálogo sólo podía mostrar «Revisa los campos marcados.».
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({})
-
   /** Texto que quien llama quiere mostrar; el tono por defecto es neutro. */
   const setMessage = React.useCallback((next: string, tone: MessageTone = "neutral") => {
     setMessageState(next)
     setMessageTone(next ? tone : "neutral")
   }, [])
-
   /**
    * `onSuccess` recibe el resultado completo: algunas acciones devuelven datos
    * que el cliente necesita conservar —p. ej. la nueva `version` de un registro
@@ -123,9 +124,7 @@ export function useOperation(options?: OperationOptions) {
       }
     })
   }
-
   /** Primer error del campo, listo para `<Field error={fieldError("nombre")}>`. */
   const fieldError = React.useCallback((name: string) => fieldErrors[name]?.[0], [fieldErrors])
-
   return { pending, message, messageTone, setMessage, fieldErrors, fieldError, run }
 }

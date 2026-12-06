@@ -175,6 +175,27 @@
 
   /* ── Overlay ── */
   --color-overlay: oklch(0.180 0.002 0 / 0.24);
+
+  /* ── Alias de compatibilidad (UIUX-03, auditoría 2026-12-03) ──
+     Un `var(--color-x)` cuyo token no existe es inválido: el navegador
+     descarta la declaración y la superficie queda transparente sin avisar.
+     Estos nombres los usan pantallas de Prevención, Admin, Soporte y el PPA
+     público que todavía no migran; el alias los deja legibles mientras cada
+     área pasa al token canónico (la lista está en el reporte de UIUX-03).
+     No se agregan usos nuevos. Todavía no hay una prueba que falle si se usa
+     un token sin declarar: hoy lo detecta sólo la revisión. */
+  --color-surface-1:        var(--color-surface);        /* canónico: --color-surface    */
+  --color-surface-hover:    var(--color-surface-2);      /* canónico: --color-surface-2  */
+  --color-surface-muted:    var(--color-surface-3);      /* canónico: --color-surface-3  */
+  --color-bg-subtle:        var(--color-surface-2);      /* canónico: --color-surface-2  */
+  --color-neutral-100:      var(--color-surface-2);      /* canónico: --color-surface-2  */
+  --color-primary-shade:    var(--color-primary-strong); /* canónico: --color-primary-strong */
+  --color-primary-foreground: oklch(1 0 0);              /* blanco sobre --color-primary (8.09:1) */
+  --color-warning-border:   var(--color-warning-line);   /* canónico: --color-warning-line */
+  --color-warning-soft:     var(--color-warning-tint);   /* canónico: --color-warning-tint */
+  --color-text-secondary:   var(--color-text-muted);     /* canónico: --color-text-muted */
+  --color-focus-ring:       var(--color-primary);        /* canónico: --color-primary     */
+  --shadow-modal:           var(--shadow-lg);            /* canónico: --shadow-lg         */
 }
 
 /* ─── Base ────────────────────────────────────────────────────────────────── */

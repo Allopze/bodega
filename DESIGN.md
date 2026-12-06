@@ -391,11 +391,11 @@ cambios de ruta vía `template.tsx`, que además aplica un fade sutil de página
 
 ---
 
-## Componentes (`components/ui/`, 50)
+## Componentes (`components/ui/`, 84 sin contar pruebas)
 
 ### Button
 
-6 variantes + 7 tamaños. Lleva `motion-safe:active:scale-[0.98]` en el press —
+7 variantes + 7 tamaños. Lleva `motion-safe:active:scale-[0.98]` en el press —
 la única excepción al principio "sin scale" del resto del sistema (ver Motion).
 
 | Variante | Fondo | Texto | Borde |
@@ -403,15 +403,17 @@ la única excepción al principio "sin scale" del resto del sistema (ver Motion)
 | `primary` | `--color-primary` | white | — |
 | `secondary` | `--color-surface` | `--color-text` | `--color-border-control` |
 | `ghost` | transparente | `--color-text-muted` | — |
+| `ghost-danger` | transparente | `--color-danger-ink` (hover `--color-danger-tint`) | — |
 | `destructive` | `--color-danger` | white | — |
 | `signal` | `--color-signal-tint` | `--color-signal-ink` | `--color-signal-line` |
 | `link` | — | `--color-primary-ink` | — |
 
 Tamaños, móvil-first (`h-11` / 44px táctil en mobile → más compacto en
 desktop vía `sm:`): `sm` (`sm:30px`), `default` (`sm:34px`), `lg` (`sm:38px`),
-`icon`/`icon-sm` (30–34px cuadrados), `icon-mobile`/`icon-mobile-sm` (fuerzan
-el tamaño táctil también en desktop). Estados: loading con spinner +
-`aria-busy`, disabled con opacidad.
+`icon`/`icon-sm` (30–34px cuadrados), `icon-mobile`/`icon-mobile-sm` (44 px
+también en desktop: son las tallas para el objetivo táctil de una fila densa,
+no para cabeceras). Estados: loading con spinner + `aria-busy`, disabled con
+opacidad.
 
 ### Input / Select / Textarea
 
@@ -476,11 +478,16 @@ de layout ni movimiento propio; sin soporte no se dibuja. Primero intenta que la
   propio. No hay `ScrollArea`: no es una dependencia del proyecto — el scroll
   nativo se estiliza con `scrollbar-width`/`scrollbar-color` en `globals.css`.
 - **EmptyState / ErrorState**: usados consistentemente; empty en lenguaje de
-  usuario + CTA real. **Sin ícono en caja tintada** (decisión 2026-11-23): el
+  usuario + CTA real. `ErrorState` (`components/ui/error-state.tsx`) es para el
+  hueco de un bloque que no cargó dentro de una página que sí: título, causa y
+  `onRetry`; el `error.tsx` de ruta sigue siendo el límite de la excepción.
+  **Sin ícono en caja tintada** (decisión 2026-11-23): el
   estado vacío y el `KpiCard` se dicen con palabras; la prop `icon` de ambos
   sigue aceptándose pero no se pinta. `EmptyState tone` (`warning`, `danger`)
   colorea el título con la variante `-ink`. **Skeleton**: shimmer en cargas. **Avatar**: iniciales con
-  color por hash del nombre (OKLCH). **Pagination**: componente compartido único.
+  color por hash del nombre (OKLCH). **Pagination**: dos primitivos según el
+  dueño del estado — `Pagination` (cliente, navega con callbacks) y
+  `ServerPagination` (enlaces, paginación por URL); no hay un tercero.
 
 ### Período: tres patrones
 
@@ -932,7 +939,7 @@ Cada pantalla contempla:
 | Carga inicial | `loading.tsx` por ruta |
 | Carga parcial | `<Skeleton>` / `loading` en DataTable |
 | Vacío | `<EmptyState>` (significado + CTA) |
-| Error | `<ErrorState>` (causa + reintentar) |
+| Error | `<ErrorState>` (`components/ui/error-state.tsx`: título, causa, `onRetry`) para el bloque; `error.tsx` por ruta para la excepción |
 | Sin permisos | `<EmptyState>` descriptivo / `/forbidden` |
 | Éxito | Toast (Sonner) |
 | Loading button | `loading` en `<Button>` |
