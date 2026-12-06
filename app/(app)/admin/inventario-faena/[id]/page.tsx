@@ -5,7 +5,7 @@ import { ArrowRight, ClipboardText, ListChecks, TruckTrailer } from "@phosphor-i
 import { can, canAny, requireAuth } from "@/lib/auth/can"
 import { serviceWorksiteScope } from "@/lib/auth/scope"
 import { getEmergencyResourceDetail } from "@/lib/services/worksite-inventory"
-import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
+import { formatCLP, formatDate, formatDateTime, todayInChile } from "@/lib/utils"
 import { EMERGENCY_RESOURCE_STATUS_LABELS, emergencyResourceStatusVariant } from "@/lib/prevention/emergency"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
@@ -92,13 +92,11 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
       scope: serviceWorksiteScope(session),
     }, id)
   } catch { notFound() }
-
   const resource = detail.resource
   const title = resource.assetCode ?? resource.name
   const today = todayInChile()
   const expiresHint = dueHint(resource.expiresAt, today)
   const inspectionHint = dueHint(resource.nextInspectionAt, today)
-
   const timeline: TimelineItem[] = [
     ...detail.events.map((event) => ({
       key: `event-${event.id}`,
@@ -121,16 +119,14 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
       ...(assignment.unassignedAt ? [{ key: `unassignment-${assignment.id}`, at: assignment.unassignedAt, title: `Terminó cobertura de ${assignment.pointLabel}`, detail: assignment.reason, href: null, tone: { dot: "bg-[var(--color-text-subtle)]", ring: "ring-[var(--color-text-subtle)]/30", label: "Liberado" } as TimelineItem["tone"] }] : []),
     ]),
   ].filter((item) => item.at).sort((left, right) => right.at.localeCompare(left.at))
-
   const canRequestService = can(session, "admin:worksite_inventory_service")
     && resource.status !== "out_of_service"
     && Boolean(resource.typeId)
-
-  return <PageContainer width="workbench">
+    return <PageContainer width="workbench">
     <PageHeader
       title={title}
       description={`${detail.technicalType?.canonicalName ?? resource.kind} · ${detail.worksiteName} · ${resource.location}`}
-      breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Inventario de faena", href: "/admin/inventario-faena" }, { label: title }]} />}
+      breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Administración", href: "/admin" }, { label: "Inventario de faena", href: "/admin/inventario-faena" }, { label: title }]} />}
       actions={canRequestService ? <Button asChild><Link href={`/solicitudes/nueva?tipo=otro&faena=${encodeURIComponent(resource.worksiteId)}&recursoEmergencia=${encodeURIComponent(resource.id)}`}>Solicitar recarga</Link></Button> : undefined}
     />
 
@@ -230,7 +226,7 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
                     <span className="text-[var(--color-text-subtle)]"> · {service.receiptStatus}</span>
                   </p>
                 ) : null}
-                <p className="mt-1 text-xs text-[var(--color-text-subtle)]">Costo: {service.subtotal === null ? "pendiente" : `$${service.subtotal.toLocaleString("es-CL")}`}</p>
+                <p className="mt-1 text-xs text-[var(--color-text-subtle)]">Costo: {service.subtotal === null ? "pendiente" : formatCLP(service.subtotal)}</p>
               </li>
             ))}
           </ul>

@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { formatDateTime } from "@/lib/utils"
-import { useActionState, useEffect } from "react"
+import { useEffect} from "react"
 import { LockOpen, Trash } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
@@ -10,8 +10,10 @@ import { Button } from "@/components/ui/button"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { toast } from "@/lib/toast"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
-import { clearRateLimitKeyAction, pruneRateLimitLocksAction } from "./actions"
+import { INITIAL_STATE } from "@/lib/form-state"
+import { clearRateLimitKeyAction, pruneRateLimitLocksAction
+} from "./actions"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 export interface RateLimitRow {
   key: string
@@ -49,9 +51,8 @@ function formatLockUntil(lockUntil: number): string {
 }
 
 export function RateLimitList({ rows, total }: RateLimitListProps) {
-  const [clearState, clearAction] = useActionState<ActionState, FormData>(clearRateLimitKeyAction, INITIAL_STATE)
-  const [pruneState, pruneAction] = useActionState<ActionState, FormData>(pruneRateLimitLocksAction, INITIAL_STATE)
-
+  const [clearState, clearAction] = useFormAction(clearRateLimitKeyAction, { initialState: INITIAL_STATE })
+  const [pruneState, pruneAction] = useFormAction(pruneRateLimitLocksAction, { initialState: INITIAL_STATE })
   useEffect(() => {
     if (clearState.message) {
       (clearState.ok ? toast.success : toast.error).call(null, clearState.message)
@@ -62,7 +63,6 @@ export function RateLimitList({ rows, total }: RateLimitListProps) {
       (pruneState.ok ? toast.success : toast.error).call(null, pruneState.message)
     }
   }, [pruneState])
-
   const dataRows = rows as (RateLimitRow & Record<string, unknown>)[]
 
   return (
@@ -80,7 +80,7 @@ export function RateLimitList({ rows, total }: RateLimitListProps) {
         </form>
       </div>
       <DataTable
-        caption="Claves con bloqueo por rate limit"
+      caption="Claves con bloqueo por rate limit"
         columns={COLUMNS}
         rows={dataRows}
         searchKeys={["key"]}
@@ -92,7 +92,7 @@ export function RateLimitList({ rows, total }: RateLimitListProps) {
           const status = lockStatus(r.lockUntil)
           return (
             <ResponsiveDataListCard
-              title={<span className="font-mono">{r.key}</span>}
+            title={<span className="font-mono">{r.key}</span>}
               status={<MetaBadge meta={status} />}
               actions={
                 <form action={clearAction}>

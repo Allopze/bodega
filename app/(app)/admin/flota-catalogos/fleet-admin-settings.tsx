@@ -8,6 +8,7 @@ import { SubmitButton } from "@/components/ui/submit-button"
 import { toast } from "@/lib/toast"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { saveFleetAdminSettingsAction } from "./actions"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 
 interface FleetAdminSettingsProps {
   warningDays: number
@@ -20,14 +21,13 @@ interface FleetAdminSettingsProps {
 export function FleetAdminSettings({ warningDays }: FleetAdminSettingsProps) {
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
-      const result = await saveFleetAdminSettingsAction(prev, formData)
+      const result = await runFormAction(saveFleetAdminSettingsAction, prev, formData)
       if (result.ok) toast.success(result.message ?? "Parámetros guardados")
       else if (result.message) toast.error(result.message)
       return result
     },
     INITIAL_STATE,
   )
-
   return (
     <Card className="mt-6 p-5">
       <h2 className="mb-1 text-sm font-semibold">Parámetros administrativos</h2>
@@ -43,13 +43,13 @@ export function FleetAdminSettings({ warningDays }: FleetAdminSettingsProps) {
         <FieldGroup className="gap-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
-              label="Días de aviso antes de vencimiento"
+            label="Días de aviso antes de vencimiento"
               htmlFor="warningDays"
               helper="Predeterminado: 30. Rango: 1 a 365 días."
               error={state.fieldErrors?.warningDays?.[0]}
             >
               <Input
-                id="warningDays"
+              id="warningDays"
                 name="warningDays"
                 type="number"
                 min={1}

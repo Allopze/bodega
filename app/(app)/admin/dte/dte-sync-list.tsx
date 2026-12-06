@@ -2,6 +2,7 @@ import { Archive } from "@phosphor-icons/react/dist/ssr"
 import { formatDateTime } from "@/lib/utils"
 import { syncStatusLabel } from "@/lib/services/billing/labels"
 import { MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
+import { parseDteFailure } from "@/components/admin/dte-labels"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 
 export interface DteSyncRunRow {
@@ -34,7 +35,6 @@ export function DteSyncList({ runs }: { runs: DteSyncRunRow[] }) {
       </section>
     )
   }
-
   return (
     <section className="overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
       <div className="overflow-x-auto">
@@ -58,11 +58,11 @@ export function DteSyncList({ runs }: { runs: DteSyncRunRow[] }) {
                   <TableCell className="whitespace-nowrap text-[var(--color-text-muted)]">{formatDateTime(run.startedAt)}</TableCell>
                   <TableCell>
                     <MetaBadge meta={statusInfo} />
-                    {run.error && <p className="mt-1 max-w-[40ch] text-xs text-[var(--color-text-muted)]">{run.error}</p>}
+                    <DteFailureText raw={run.error} />
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     <MetaBadge meta={reconciliationMeta(run.reconciliationStatus)} />
-                    {run.reconciliationError && <p className="mt-1 max-w-[32ch] truncate text-xs text-[var(--color-text-muted)]">{run.reconciliationError}</p>}
+                    <DteFailureText raw={run.reconciliationError} />
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-[var(--color-text-muted)]">{TRIGGER_LABELS[run.trigger]}</TableCell>
                   <TableCell className="whitespace-nowrap font-mono tabular-nums text-[var(--color-text-muted)]">{run.rowsSeen}</TableCell>
@@ -76,6 +76,25 @@ export function DteSyncList({ runs }: { runs: DteSyncRunRow[] }) {
         </TableRoot>
       </div>
     </section>
+  )
+}
+
+/**
+ * UIUX-33: la causa en español con la acción, y el código en el `title` (y no
+ * en la celda). Un texto ya redactado se muestra tal cual.
+ */
+function DteFailureText({ raw }: { raw: string | null }) {
+  const failure = parseDteFailure(raw)
+  if (!failure) return null
+  const { summary, action } = failure.label
+  return (
+    <p
+      className="mt-1 max-w-[40ch] text-xs text-[var(--color-text-muted)]"
+      title={failure.code ?? undefined}
+    >
+      {summary}
+      {action && <span className="block text-[var(--color-text-subtle)]">{action}</span>}
+    </p>
   )
 }
 

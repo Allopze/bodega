@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useEffect } from "react"
+import {useEffect} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { toast } from "@/lib/toast"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Field, FieldGroup } from "@/components/ui/field"
@@ -15,7 +16,7 @@ interface ConfigFormProps {
 }
 
 export function ConfigForm({ initialPdfMaxSizeMb, initialCompanyProfile }: ConfigFormProps) {
-  const [state, formAction] = useActionState(updateSystemSettings, INITIAL_STATE)
+  const [state, formAction] = useFormAction(updateSystemSettings, { initialState: INITIAL_STATE })
 
   useEffect(() => {
     if (state.ok) {

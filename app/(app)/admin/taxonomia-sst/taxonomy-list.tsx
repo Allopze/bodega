@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState, useEffect } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import {useEffect} from "react"
 import Link from "next/link"
 import {
   PencilSimple,
@@ -132,8 +133,8 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
   const [typeSheetOpen, setTypeSheetOpen] = React.useState(false)
   const [editType, setEditType] = React.useState<TypeRow | null>(null)
 
-  const [catToggleState, catToggleAction] = useActionState(setDocumentCategoryStatusAction, INITIAL_STATE)
-  const [typeToggleState, typeToggleAction] = useActionState(setDocumentTypeStatusAction, INITIAL_STATE)
+  const [catToggleState, catToggleAction] = useFormAction(setDocumentCategoryStatusAction, { initialState: INITIAL_STATE })
+  const [typeToggleState, typeToggleAction] = useFormAction(setDocumentTypeStatusAction, { initialState: INITIAL_STATE })
   const catalogCodeById = React.useMemo(
     () => new Map(catalogActivities.map((activity) => [activity.id, activity.code])),
     [catalogActivities],

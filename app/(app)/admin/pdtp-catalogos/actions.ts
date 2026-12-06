@@ -175,10 +175,6 @@ export async function togglePdtpSheetActiveAction(_prev: ActionState, formData: 
   }
 }
 
-export async function loadAdminRoleSlugsAction(): Promise<string[]> {
-  return listRoleSlugs()
-}
-
 export async function savePdtpCatalogActivityAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   let session
   try {

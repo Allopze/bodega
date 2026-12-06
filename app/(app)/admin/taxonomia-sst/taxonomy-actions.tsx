@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState, useEffect, useRef } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import {useEffect, useRef} from "react"
 import { Plus, DotsThree, ArrowsClockwise } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -26,7 +27,7 @@ export function TaxonomyActions() {
   // re-activa las que el admin hubiera desactivado: se confirma antes de
   // ejecutarla. El submit va por formulario oculto para reutilizar la action
   // sin duplicar el parseo del resultado.
-  const [seedState, seedAction] = useActionState(seedDefaultDocumentCategoriesAction, INITIAL_STATE)
+  const [seedState, seedAction] = useFormAction(seedDefaultDocumentCategoriesAction, { initialState: INITIAL_STATE })
   const seedFormRef = useRef<HTMLFormElement>(null)
   useEffect(() => {
     if (seedState.message) {

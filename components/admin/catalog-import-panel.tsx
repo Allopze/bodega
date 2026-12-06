@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useEffect } from "react"
+import {useEffect} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { UploadSimple } from "@phosphor-icons/react"
 import {
   Sheet, SheetBody, SheetCloseButton, SheetContent,
@@ -31,7 +32,7 @@ interface CatalogImportPanelProps {
 }
 
 export function CatalogImportPanel({ open, onClose, title, description, action, helperText }: CatalogImportPanelProps) {
-  const [state, formAction] = useActionState(action, INITIAL_STATE)
+  const [state, formAction] = useFormAction(action, { initialState: INITIAL_STATE })
   const data = state.data as ImportResultData | undefined
 
   useEffect(() => {

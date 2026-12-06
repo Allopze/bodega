@@ -1,6 +1,7 @@
 "use client"
 
 import { useActionState, useEffect, useRef, useState, type FormEvent } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { toast } from "@/lib/toast"
 import {
   SecretSettingField,
@@ -96,7 +97,7 @@ function EmailDeliveryStatus({
 }
 
 function EmailsEnabledForm({ initialEmailsEnabled }: { initialEmailsEnabled: boolean }) {
-  const [state, formAction, pending] = useActionState(setEmailsEnabledAction, INITIAL_STATE)
+  const [state, formAction, pending] = useFormAction(setEmailsEnabledAction, { initialState: INITIAL_STATE })
   const [emailsEnabled, setEmailsEnabled] = useState(initialEmailsEnabled)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)

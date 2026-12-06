@@ -1,7 +1,8 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
+import { count } from "drizzle-orm"
 import { db } from "@/db"
-import { rolePermissions } from "@/db/schema"
+import { rolePermissions, userRoles } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
 import { listRolesWithPermissions, PROTECTED_ROLE_SLUGS } from "@/lib/services/admin-roles"
 import { PageHeader } from "@/components/ui/page-header"
@@ -27,13 +28,12 @@ export default async function RolesPage() {
   } catch {
     redirect("/forbidden")
   }
-
-  const [rolesData, perms, grants] = await Promise.all([
+  const [rolesData, perms, grants, holders] = await Promise.all([
     listRolesWithPermissions(),
     db.query.permissions.findMany({ orderBy: (p, { asc }) => [asc(p.module), asc(p.name)] }),
     db.select().from(rolePermissions),
+    db.select({ roleId: userRoles.roleId, total: count() }).from(userRoles).groupBy(userRoles.roleId),
   ])
-
   const grouped = groupBy(perms, (p) => p.module).map((g) => ({
     module: g.module,
     permissions: g.permissions.map((p) => ({
@@ -43,7 +43,6 @@ export default async function RolesPage() {
       description: p.description ?? p.name,
     })),
   }))
-
   const rolesForView = rolesData.map((r) => {
     const count = grants.filter((g) => g.roleId === r.id).length
     return {
@@ -55,16 +54,15 @@ export default async function RolesPage() {
       isProtected: PROTECTED_ROLE_SLUGS.has(r.name),
       permissionCount: count,
       permissionIds: r.permissionIds,
+      userCount: Number(holders.find((h) => h.roleId === r.id)?.total ?? 0),
     }
   })
-
   const permissionsForForm = perms.map((p) => ({
     id: p.id,
     name: p.name,
     module: p.module,
     description: p.description ?? p.name,
   }))
-
   return (
     <PageContainer>
       <PageHeader

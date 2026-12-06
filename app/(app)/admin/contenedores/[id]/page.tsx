@@ -39,6 +39,7 @@ export default async function ContenedorDetallePage({ params }: { params: Promis
       description={`${worksiteName} · ${container.location}`}
       breadcrumb={<Breadcrumbs items={[
         { label: "Inicio", href: "/dashboard" },
+        { label: "Administración", href: "/admin" },
         { label: "Contenedores", href: "/admin/contenedores" },
         { label: container.code },
       ]} />}

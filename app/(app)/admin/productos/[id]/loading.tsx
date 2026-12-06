@@ -8,7 +8,8 @@ export default function Loading() {
         title="Editar producto"
         breadcrumb={
           <Breadcrumbs items={[
-            { label: "Admin", href: "/admin/productos" },
+            { label: "Inicio", href: "/dashboard" },
+            { label: "Administración", href: "/admin" },
             { label: "Productos", href: "/admin/productos" },
             { label: "Editar" },
           ]} />

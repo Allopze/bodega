@@ -8,6 +8,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { CatalogFormSheet } from "@/components/admin/catalog-form-sheet"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { MetaBadge } from "@/components/states/state-badge"
+import { useOperation } from "@/lib/hooks/use-operation"
 import { formatQty } from "@/lib/utils"
 import { setFuelStorageLocationStatusAction, createFuelStorageLocationAction, updateFuelStorageLocationAction } from "./actions"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
@@ -20,6 +23,21 @@ export function StorageCatalog({ rows, worksites, products }: { rows: Row[]; wor
   const [open, setOpen] = useState(false)
   const [worksiteId, setWorksiteId] = useState("")
   const [productId, setProductId] = useState("")
+  const statusOp = useOperation({ feedback: "toast" })
+  const [pendingId, setPendingId] = useState<string | null>(null)
+  const [toDeactivate, setToDeactivate] = useState<Row | null>(null)
+
+  // Desactivar un estanque lo saca de recepciones y entregas: la acción pide
+  // confirmación y luego informa su resultado. Antes el botón se pulsaba y el
+  // `ok:false` de la acción —falta de permiso, fallo de escritura— se perdía.
+  function applyStatus(row: Row, isActive: boolean) {
+    setPendingId(row.id)
+    statusOp.run(
+      async () => setFuelStorageLocationStatusAction(row.id, isActive),
+      () => { setPendingId(null); setToDeactivate(null) },
+      () => setPendingId(null),
+    )
+  }
 
   // Los selects se siembran al abrir la ficha, no vía efecto: sincronizarlos
   // después del render dejaba un frame con la faena/producto de la fila
@@ -35,7 +53,7 @@ export function StorageCatalog({ rows, worksites, products }: { rows: Row[]; wor
   // leía al montar, y desde la misma página la navegación no remonta el
   // componente, así que la URL cambiaba y la ficha no se abría.
   return <>
-    <PageHeader title="Estanques de combustible" description="Mantén los puntos físicos disponibles para la operación y conciliación." breadcrumb={[{ label: "Administración", href: "/admin" }, { label: "Flota y catálogos", href: "/admin/flota-catalogos" }, { label: "Estanques" }]} actions={<Button size="sm" onClick={() => edit(null)}><Plus size={16} />Nuevo estanque</Button>} />
+    <PageHeader title="Estanques de combustible" description="Mantén los puntos físicos disponibles para la operación y conciliación." breadcrumb={[{ label: "Inicio", href: "/dashboard" }, { label: "Administración", href: "/admin" }, { label: "Catálogos de flota", href: "/admin/flota-catalogos" }, { label: "Estanques" }]} actions={<Button size="sm" onClick={() => edit(null)}><Plus size={16} />Nuevo estanque</Button>} />
     <div className="overflow-x-auto border border-[var(--color-border)]">
       <TableRoot>
       <Table className="min-w-[760px]">
@@ -52,11 +70,11 @@ export function StorageCatalog({ rows, worksites, products }: { rows: Row[]; wor
             <TableCell>{row.worksite.name}</TableCell>
             <TableCell>{row.product.name}</TableCell>
             <TableCell className="font-mono">{row.capacityLiters ? formatQty(row.capacityLiters, "L") : "—"}</TableCell>
-            <TableCell>{row.isActive ? "Activo" : "Inactivo"}</TableCell>
+            <TableCell><MetaBadge meta={row.isActive ? { label: "Activo", variant: "success" } : { label: "Inactivo", variant: "default" }} /></TableCell>
             <TableCell>
               <div className="flex gap-1">
                 <button type="button" aria-label={`Editar ${row.name}`} onClick={() => edit(row)} className="rounded p-1.5 hover:bg-[var(--color-surface-2)]"><PencilSimple size={17} /></button>
-                <button type="button" aria-label={`${row.isActive ? "Desactivar" : "Activar"} ${row.name}`} onClick={async () => { await setFuelStorageLocationStatusAction(row.id, !row.isActive) }} className="rounded p-1.5 hover:bg-[var(--color-surface-2)]">{row.isActive ? <ToggleRight size={19} /> : <ToggleLeft size={19} />}</button>
+                <Button type="button" variant="ghost" size="icon-sm" aria-label={`${row.isActive ? "Desactivar" : "Activar"} ${row.name}`} loading={pendingId === row.id} disabled={statusOp.pending && pendingId !== row.id} onClick={() => { if (row.isActive) setToDeactivate(row); else applyStatus(row, true) }}>{row.isActive ? <ToggleRight size={19} /> : <ToggleLeft size={19} />}</Button>
               </div>
             </TableCell>
           </TableRow>)}
@@ -65,6 +83,16 @@ export function StorageCatalog({ rows, worksites, products }: { rows: Row[]; wor
       </TableRoot>
     </div>
     {rows.length === 0 && <p className="border border-dashed border-[var(--color-border-strong)] p-8 text-sm text-[var(--color-text-muted)]">Aún no hay estanques. Crea el primero para habilitar recepciones y entregas desde estanque.</p>}
+    <ConfirmDialog
+      open={toDeactivate !== null}
+      onOpenChange={open => { if (!open) setToDeactivate(null) }}
+      title="Desactivar estanque"
+      description={`${toDeactivate?.name ?? "Este estanque"} dejará de ofrecerse al registrar recepciones y entregas de combustible. Su historial se conserva y puedes reactivarlo cuando quieras.`}
+      confirmLabel="Desactivar"
+      variant="warning"
+      loading={statusOp.pending}
+      onConfirm={() => { if (toDeactivate) applyStatus(toDeactivate, false) }}
+    />
     <CatalogFormSheet
       open={open}
       onClose={() => setOpen(false)}

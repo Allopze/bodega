@@ -1,13 +1,14 @@
 "use client"
 
-import { useActionState, useRef, useState, type FormEvent } from "react"
+import {useRef, useState, type FormEvent} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { Play } from "@phosphor-icons/react/dist/ssr"
 import { triggerManualBackupAction } from "./actions"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 
 export function BackupsActions() {
-  const [state, formAction, pending] = useActionState(triggerManualBackupAction, { ok: true, message: "" })
+  const [state, formAction, pending] = useFormAction(triggerManualBackupAction, { initialState: { ok: true, message: "" } })
   const [confirmOpen, setConfirmOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const confirmedRef = useRef(false)

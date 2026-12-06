@@ -4,11 +4,9 @@ import { revalidatePath } from "next/cache"
 import { db } from "@/db"
 import { requirePermission } from "@/lib/auth/can"
 import {
-  getOperationalSettings,
   updateOperationalSettings,
   updatePdfEngineSettings,
   validatePdfEngineSettings,
-  type OperationalSettings,
 } from "@/lib/services/system-settings"
 import { PDF_DOCUMENT_LIST } from "@/lib/pdf/engines"
 import { setOfficeWorksite } from "@/lib/services/dispatch-guides"
@@ -40,10 +38,6 @@ function readNumber(form: FormData, key: string): string | undefined {
   if (typeof raw !== "string") return undefined
   const trimmed = raw.trim()
   return trimmed.length ? trimmed : undefined
-}
-
-export async function getOperationalSettingsAction(): Promise<OperationalSettings> {
-  return getOperationalSettings()
 }
 
 export async function saveOperationalSettingsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

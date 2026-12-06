@@ -3,6 +3,7 @@
 import { safeActionMessage } from "@/lib/action-error"
 
 import { requirePermission } from "@/lib/auth/can"
+import { recordAudit } from "@/lib/audit"
 import { createBackupLog, completeBackupLog, getBackupConfig, updateBackupConfig } from "@/lib/services/backups"
 import type { BackupConfig } from "@/lib/services/backups"
 import { probeCloudreveBackupPath } from "@/lib/services/cloudreve/client"
@@ -32,7 +33,6 @@ export interface BackupActionResult {
 
 export async function triggerManualBackupAction(): Promise<BackupActionResult> {
   let logId: string | null = null
-
   try {
     const session = await requirePermission("admin:backups")
     const today = todayInChile()
@@ -218,13 +218,88 @@ export async function getBackupConfigAction(): Promise<BackupConfig> {
   return getBackupConfig()
 }
 
+export type BackupConfigUpdateResult =
+  | { ok: true; config: BackupConfig; message: string }
+  | { ok: false; message: string }
+
+const BACKUP_CONFIG_FIELD_LABELS: Record<keyof BackupConfig, string> = {
+  backupHour:
+  "hora del respaldo",
+  retentionDays:
+  "días de retención",
+  maxAgeHours:
+  "alerta de antigüedad",
+  manualTimeoutMinutes:
+  "timeout manual",
+  cloudreveBackupsEnabled: "respaldo en Cloudreve",
+  cloudreveBackupsPath:
+  "carpeta de respaldo en Cloudreve",
+}
+
+/**
+ * UIUX-71: el cambio de política se audita y el error se dice en español.
+ *
+ * Antes la excepción del servicio (`retentionDays must be 1-365`) llegaba tal
+ * cual al navegador —en inglés— y bajar la retención, que borra respaldos, no
+ * dejaba rastro en la bitácora.
+ */
 export async function updateBackupConfigAction(
   input: Partial<BackupConfig>,
-): Promise<BackupConfig> {
-  await requirePermission("admin:backups")
-  const result = await updateBackupConfig(input)
-  revalidatePath("/admin/backups")
-  return result
+): Promise<BackupConfigUpdateResult> {
+  let session
+  try {
+    session = await requirePermission("admin:backups")
+  } catch {
+    return { ok: false, message: "No tiene permisos para cambiar la configuración de respaldos." }
+  }
+  const keys = Object.keys(input) as (keyof BackupConfig)[]
+  const fieldLabel = keys.length === 1 ? BACKUP_CONFIG_FIELD_LABELS[keys[0]!] : "configuración de respaldos"
+  try {
+    const before = await getBackupConfig()
+    const after = await updateBackupConfig(input)
+
+    await recordAudit({
+      userId:
+      session.user.id,
+      userEmail:  session.user.email ?? undefined,
+      action:
+      "update",
+      entityType: "backup_settings",
+      entityId:   "default",
+      oldState:   Object.fromEntries(keys.map((key) => [key, before[key]])) as Record<string, unknown>,
+      newState:   Object.fromEntries(keys.map((key) => [key, after[key]])) as Record<string, unknown>,
+      reason:
+      `Cambio de ${fieldLabel}`,
+    })
+
+    revalidatePath("/admin/backups")
+    return { ok: true, config: after, message: `Guardado: ${fieldLabel} actualizado.` }
+  } catch (err) {
+    return { ok: false, message: backupConfigErrorMessage(err, fieldLabel) }
+  }
+}
+
+/**
+ * El servicio valida en inglés (`retentionDays must be 1-365`) porque lo
+ * comparten el cron y los scripts. El texto que lee el administrador se arma
+ * acá: rango fuera de límites → frase en español; cualquier otra causa, el
+ * mensaje seguro de la acción.
+ */
+const BACKUP_CONFIG_RANGE_HINTS: Record<string, string> = {
+  backupHour:
+  "La hora del respaldo debe estar entre 0 y 23.",
+  retentionDays:
+  "Los días de retención deben estar entre 1 y 365.",
+  maxAgeHours:
+  "La alerta de antigüedad debe estar entre 1 y 168 horas.",
+  manualTimeoutMinutes: "El timeout manual debe estar entre 5 y 120 minutos.",
+}
+
+function backupConfigErrorMessage(err: unknown, fieldLabel: string): string {
+  const raw = safeActionMessage(err, "")
+  const field = Object.keys(BACKUP_CONFIG_RANGE_HINTS).find((key) => raw.includes(`${key} must be`))
+  if (field) return BACKUP_CONFIG_RANGE_HINTS[field]!
+  return safeActionMessage(err, `No se pudo guardar ${fieldLabel}. Revisa el valor e inténtalo de nuevo.`)
 }
 
 /** Prueba la conexión a la carpeta de respaldos de Cloudreve con la config vigente. */
@@ -234,7 +309,6 @@ export async function probeCloudreveBackupAction(): Promise<{ ok: boolean; messa
   } catch {
     return { ok: false, message: "No tiene permisos para probar la conexión." }
   }
-
   try {
     const config = await getBackupConfig()
     return await probeCloudreveBackupPath(normalizeBackupCloudrevePath(config.cloudreveBackupsPath))

@@ -1,0 +1,13 @@
+import { describe, expect, it } from "vitest"
+import { notificationTypeLabel } from "./notification-labels"
+
+describe("etiquetas de tipo de notificación (UIUX-33)", () => {
+  it("nombra los tipos que la tabla imprimía en crudo", () => {
+    expect(notificationTypeLabel("system_alert")).toBe("Alerta del sistema")
+    expect(notificationTypeLabel("request_submitted")).toBe("Solicitud enviada")
+    expect(notificationTypeLabel("feedback_sla_overdue")).toBe("Soporte: SLA vencido")
+  })
+  it("humaniza un tipo nuevo en vez de imprimirlo en crudo", () => {
+    expect(notificationTypeLabel("nuevo_aviso_de_prueba")).toBe("Nuevo aviso de prueba")
+  })
+})

@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useEffect, useRef, useState, useTransition, type FormEvent } from "react"
+import {useEffect, useRef, useState, useTransition, type FormEvent} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { Play } from "@phosphor-icons/react/dist/ssr"
 import { triggerDteSyncAction, forceDteSyncPeriodAction } from "./actions"
 import { Button } from "@/components/ui/button"
@@ -73,7 +74,7 @@ function DteSyncProgressLabel({ active }: { active: boolean }) {
 }
 
 export function DteSyncActions() {
-  const [state, formAction, pending] = useActionState(triggerDteSyncAction, { ok: true, message: "" })
+  const [state, formAction, pending] = useFormAction(triggerDteSyncAction, { initialState: { ok: true, message: "" } })
   const [confirmOpen, setConfirmOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const confirmedRef = useRef(false)

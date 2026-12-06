@@ -2,10 +2,10 @@
 
 import { useState } from "react"
 import { useActionState } from "react"
-import Link from "next/link"
 import { EnvelopeSimple } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
 import { SubmitButton } from "@/components/ui/submit-button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -14,12 +14,12 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { INITIAL_STATE } from "@/lib/form-state"
 import type { ActionState } from "@/lib/validation/masters"
 import { buildTemplatePreviewDocument, replaceVariables } from "@/lib/services/email-template-render"
-import { updateTemplateAction, resetTemplateAction } from "./actions"
+import { seedTemplatesAction, updateTemplateAction, resetTemplateAction } from "./actions"
 
 interface TemplateItem {
-  id:        string
-  key:       string
-  name:      string
+  id: string
+  key: string
+  name: string
   subject:   string
   bodyHtml:  string
   isDefault: boolean
@@ -28,30 +28,70 @@ interface TemplateItem {
 
 interface TemplateListProps {
   templates: TemplateItem[]
+  /** Claves base que aún no existen: el alta de una plantilla las deja sin enviar. */
+  missingKeys: string[]
 }
 
-export function TemplateList({ templates }: TemplateListProps) {
-  const [editingKey, setEditingKey] = useState<string | null>(null)
+/** CTA único de restauración: llama a `seedTemplatesAction`, que no tenía pantalla. */
+function RestoreTemplatesButton({ withTemplates }: { withTemplates: boolean }) {
+  const [state, formAction, pending] = useActionState(
+    async (_prev: ActionState, _formData: FormData) => {
+      const result = await seedTemplatesAction()
+      if (result.ok) toast.success(result.message ?? "Plantillas base restauradas")
+      else if (result.message) toast.error(result.message)
+      return result
+    },
+    INITIAL_STATE,
+  )
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const form = <form action={formAction}><SubmitButton label="Restaurar plantillas base" loadingLabel="Restaurando..." variant={withTemplates ? "secondary" : "primary"} pending={pending} /></form>
 
+  if (!withTemplates) return form
+
+  return (
+    <>
+      <Button type="button" variant="secondary" onClick={() => setConfirmOpen(true)}>
+        Restaurar plantillas base
+      </Button>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Restaurar las plantillas base"
+        description="Las plantillas que ya existen conservan su contenido personalizado; las que faltan se crean con el texto por defecto del sistema. Podrás volver a enviar invitaciones, recuperaciones y avisos operativos."
+        confirmLabel="Restaurar"
+        onConfirm={() => { setConfirmOpen(false); formAction(new FormData()) }}
+        loading={pending}
+      />
+      {state.message && !state.ok && <p role="alert" className="text-sm text-[var(--color-danger)]">{state.message}</p>}
+    </>
+  )
+}
+
+export function TemplateList({ templates, missingKeys }: TemplateListProps) {
+  const [editingKey, setEditingKey] = useState<string | null>(null)
   if (templates.length === 0) {
     return (
       <EmptyState
         icon={<EnvelopeSimple size={24} />}
         title="No hay plantillas de correo activas"
-        description="Restaurar las plantillas base permite volver a enviar invitaciones, recuperaciones y avisos operativos con contenido revisable."
+        description="Sin plantillas el sistema no envía invitaciones, recuperaciones de contraseña ni avisos operativos. Restaurar las plantillas base las crea con el texto revisable del sistema."
         tone="warning"
         className="rounded-[var(--radius-2xl)] border border-dashed border-[var(--color-border)] bg-[var(--color-surface)]"
-        action={
-          <Button asChild variant="secondary">
-            <Link href="/admin/configuracion">Revisar configuración</Link>
-          </Button>
-        }
+        action={<RestoreTemplatesButton withTemplates={false} />}
       />
     )
   }
-
   return (
     <div className="space-y-4">
+      {missingKeys.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-xl)] border border-[var(--color-warning)] bg-[var(--color-surface-2)] p-4 text-sm">
+          <p className="text-[var(--color-text)]">
+            Faltan {missingKeys.length} {missingKeys.length === 1 ? "plantilla base" : "plantillas base"}:
+            {" "}{missingKeys.join(", ")}. Esos correos no se envían hasta crearlas.
+          </p>
+          <RestoreTemplatesButton withTemplates />
+        </div>
+      )}
       {templates.map((tmpl) => (
         <TemplateCard
           key={tmpl.key}
@@ -102,7 +142,6 @@ function TemplateCard({
     },
     INITIAL_STATE,
   )
-
   if (isEditing) {
     return (
       <form action={formAction} className="rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] overflow-hidden">
@@ -169,7 +208,6 @@ function TemplateCard({
       </form>
     )
   }
-
   return (
     <div className="rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
       <div className="flex items-center justify-between px-4 py-3">
@@ -208,12 +246,16 @@ function TemplateCard({
 }
 
 const PREVIEW_VARS: Record<string, string> = {
-  app_name:    "Plataforma Chome",
+  app_name:
+  "Plataforma Chome",
   sender_name: "Administrador",
   user_name:   "Juan Pérez",
-  title:       "Solicitud de compra #001",
-  body:        "Se ha creado una nueva solicitud de compra que requiere tu aprobación.",
-  href:        "https://app.chome.cl/solicitudes/abc123",
+  title:
+  "Solicitud de compra #001",
+  body:
+  "Se ha creado una nueva solicitud de compra que requiere tu aprobación.",
+  href:
+  "https://app.chome.cl/solicitudes/abc123",
   invite_url:  "https://app.chome.cl/invitar/abc123",
 }
 
@@ -225,7 +267,6 @@ function PreviewBlock({ template }: { template: TemplateItem }) {
   // administración, sin sanear. Ahora ambos casos pasan por el mismo documento
   // aislado: el marcado de la plantilla nunca vuelve a tocar el DOM de la app.
   const bodyPreview = buildTemplatePreviewDocument(replaceVariables(template.bodyHtml, PREVIEW_VARS))
-
   return (
     <div className="space-y-3">
       <div className="rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">

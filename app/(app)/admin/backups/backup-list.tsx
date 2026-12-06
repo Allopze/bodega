@@ -51,7 +51,6 @@ export function BackupsList({ backups }: Props) {
       </section>
     )
   }
-
   return (
     <section className="overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
       <div className="overflow-x-auto">
@@ -75,10 +74,7 @@ export function BackupsList({ backups }: Props) {
                   className="transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-tint)]"
                 >
                   <TableCell className="whitespace-nowrap font-medium text-[var(--color-text)]">
-                    {b.date}
-                    <span className="ml-1.5 text-xs text-[var(--color-text-muted)]">
-                      {formatDateTime(b.startedAt).slice(11, 16)}
-                    </span>
+                    {formatDateTime(b.startedAt)}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     <span className="inline-flex items-center gap-1 text-sm">

@@ -230,10 +230,10 @@ export function ProductList({ products, categories, allSuppliers, sizeFamilies, 
             {p.isEpp           && <MetaBadge meta={{ label: "EPP", variant: "info" }} />}
             {p.requiresPrevencion && <MetaBadge meta={{ label: "Prevención", variant: "warning" }} />}
             {warningsFor(p).length > 0 && (
-              <Warning size={14} weight="fill" className="text-warning" alt={warningsFor(p).join(" · ")} />
+              <Warning size={14} weight="fill" role="img" aria-label={`Advertencias: ${warningsFor(p).join(". ")}`} className="text-warning-ink" />
             )}
             {familyWarningsFor(family).length > 0 && (
-              <Warning size={14} weight="fill" className="text-warning" alt={`Familia: ${familyWarningsFor(family).join(" · ")}`} />
+              <Warning size={14} weight="fill" role="img" aria-label={`Advertencias de la familia: ${familyWarningsFor(family).join(". ")}`} className="text-warning-ink" />
             )}
           </div>
         </TableCell>
@@ -312,10 +312,10 @@ export function ProductList({ products, categories, allSuppliers, sizeFamilies, 
               {p.isEpp && <MetaBadge meta={{ label: "EPP", variant: "info" }} />}
               {p.requiresPrevencion && <MetaBadge meta={{ label: "Prevención", variant: "warning" }} />}
               {warningsFor(p).length > 0 && (
-                <Warning size={14} weight="fill" className="text-warning" alt={warningsFor(p).join(" · ")} />
+                <Warning size={14} weight="fill" role="img" aria-label={`Advertencias: ${warningsFor(p).join(". ")}`} className="text-warning-ink" />
               )}
               {familyWarningsFor(family).length > 0 && (
-                <Warning size={14} weight="fill" className="text-warning" alt={`Familia: ${familyWarningsFor(family).join(" · ")}`} />
+                <Warning size={14} weight="fill" role="img" aria-label={`Advertencias de la familia: ${familyWarningsFor(family).join(". ")}`} className="text-warning-ink" />
               )}
             </div>
           </div>

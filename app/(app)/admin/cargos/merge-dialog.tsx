@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useState } from "react"
+import {useState} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/admin/sheet"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
@@ -26,7 +27,7 @@ export function MergeDialog({
   open: boolean
   onClose: () => void
 }) {
-  const [state, action] = useActionState(mergeWorkerPositionsAction, INITIAL_STATE)
+  const [state, action] = useFormAction(mergeWorkerPositionsAction, { initialState: INITIAL_STATE })
   const [targetId, setTargetId] = useState("")
   useActionStateToast([state])
 

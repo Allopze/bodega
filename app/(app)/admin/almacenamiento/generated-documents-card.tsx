@@ -32,6 +32,7 @@ import {
   saveGeneratedArchiveSettingsAction,
   testGeneratedArchiveFolderAction,
 } from "./actions"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 
 export interface GeneratedDocumentsCardProps {
   settings: {
@@ -96,20 +97,18 @@ export function GeneratedDocumentsCard({ settings, credentialsConfigured, overvi
   // El aviso sale dentro de la acción, donde se conoce el resultado (el mismo
   // patrón de `admin/desviaciones/deviation-form.tsx`).
   const [, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
-    const result = await saveGeneratedArchiveSettingsAction(prev, formData)
+    const result = await runFormAction(saveGeneratedArchiveSettingsAction, prev, formData)
     if (result.ok) toast.success(result.message ?? "Configuración guardada")
     else if (result.message) toast.error(result.message)
     return result
   }, INITIAL_STATE)
   const [layout, setLayout] = useState<GeneratedArchiveLayout>(settings.layout)
   const probe = useOperation({ feedback: "toast" })
-
   const canEnable = settings.envEnabled && credentialsConfigured
   const { counts } = overview
-
   return (
     <section
-      aria-labelledby="generated-docs-title"
+    aria-labelledby="generated-docs-title"
       className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-[var(--shadow-card)]"
     >
       <div className="mb-5">
@@ -147,7 +146,7 @@ export function GeneratedDocumentsCard({ settings, credentialsConfigured, overvi
       <form action={formAction}>
         <FieldGroup>
           <Checkbox
-            id="gd-enabled"
+          id="gd-enabled"
             name="enabled"
             value="on"
             defaultChecked={settings.switchOn}
@@ -159,7 +158,8 @@ export function GeneratedDocumentsCard({ settings, credentialsConfigured, overvi
           )}
 
           <Field
-            label="Carpeta en Cloudreve"
+
+          label="Carpeta en Cloudreve"
             htmlFor="gd-base-path"
             helper="Carpeta propia, fuera de la biblioteca de Documentación y de los respaldos. Se crea con el primer documento."
           >

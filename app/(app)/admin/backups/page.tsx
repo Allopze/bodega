@@ -29,22 +29,18 @@ const BACKUPS_ACTIONS = <BackupsActions />
 export default async function BackupsPage() {
   try { await requirePermission("admin:backups") }
   catch { redirect("/forbidden") }
-
   const [stats, recent, backupConfig] = await Promise.all([
     getBackupStats(),
     getRecentBackups(30),
     getBackupConfig(),
   ])
-
   const cloudreveProbe = backupConfig.cloudreveBackupsEnabled
     ? await probeCloudreveBackupPath(normalizeBackupCloudrevePath(backupConfig.cloudreveBackupsPath)).catch(() => null)
     : null
-
-  const statusCards = buildBackupStatusCards(stats, {
+    const statusCards = buildBackupStatusCards(stats, {
     enabled: backupConfig.cloudreveBackupsEnabled,
     reachable: cloudreveProbe?.ok ?? null,
   })
-
   const localPath = process.env.BACKUP_DIR ?? "/srv/backups/plataforma"
 
   return (
@@ -65,7 +61,7 @@ export default async function BackupsPage() {
       <BackupsStatusCards cards={statusCards} />
 
       {/* ── Backup Settings ──────────────────────────────────────────── */}
-      <BackupSettingsForm />
+      <BackupSettingsForm initialConfig={backupConfig} />
 
       {/* ── Destinos ─────────────────────────────────────────────────── */}
       <BackupDestinationsForm initialConfig={backupConfig} localPath={localPath} />

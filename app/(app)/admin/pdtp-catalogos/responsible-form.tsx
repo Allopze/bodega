@@ -21,6 +21,7 @@ import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { PDTP_RESPONSIBLE_KIND_LABELS, type PdtpResponsibleKind } from "@/lib/prevention/pdtp"
 import { savePdtpResponsibleAction } from "./actions"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 
 export interface ResponsibleRow {
   slug: string
@@ -36,7 +37,7 @@ interface ResponsibleFormProps {
   onClose: () => void
   editResponsible?: ResponsibleRow | null
   /** Slugs de rol reales, derivados del registry de módulos (ver `SheetForm`,
-   *  que usa la misma prop para su checklist de roles con acceso). */
+  *  que usa la misma prop para su checklist de roles con acceso). */
   roleOptions: string[]
 }
 
@@ -49,10 +50,8 @@ const NONE = "_none"
 
 export function ResponsibleForm({ open, onClose, editResponsible, roleOptions }: ResponsibleFormProps) {
   const isEdit = !!editResponsible
-
   const [kind, setKind] = React.useState(editResponsible?.kind ?? "rol_rbac")
   const [roleName, setRoleName] = React.useState(editResponsible?.roleName ?? "")
-
   // Un responsable ya creado puede apuntar a un rol que dejó de ser un
   // default-grant vigente del registry (roleOptions cambia con los módulos
   // habilitados). Si el Select sólo mostrara roleOptions, guardar de nuevo
@@ -62,18 +61,16 @@ export function ResponsibleForm({ open, onClose, editResponsible, roleOptions }:
   const roleSelectOptions = roleName && !roleOptions.includes(roleName)
     ? [roleName, ...roleOptions]
     : roleOptions
-
-  // La columna `kind` no tiene una constraint en la base de datos: la lista de
+    // La columna `kind` no tiene una constraint en la base de datos: la lista de
   // 4 valores es sólo una convención de esta pantalla. Si algún responsable
   // existente quedó con un valor fuera de esa convención, mostrarlo igual
   // (marcado) en vez de que el Select se vea vacío sin explicación.
   const kindSelectOptions: string[] = KIND_OPTIONS.includes(kind as PdtpResponsibleKind)
     ? KIND_OPTIONS
     : [kind, ...KIND_OPTIONS]
-
-  const [state, formAction] = useActionState<ActionState, FormData>(
+    const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
-      const result = await savePdtpResponsibleAction(prev, formData)
+      const result = await runFormAction(savePdtpResponsibleAction, prev, formData)
       if (result.ok) {
         toast.success(result.message ?? "Responsable guardado")
         // La instancia de alta sigue montada (su key es fija): se vacía para el próximo «Nuevo».
@@ -86,7 +83,6 @@ export function ResponsibleForm({ open, onClose, editResponsible, roleOptions }:
     },
     INITIAL_STATE,
   )
-
   return (
     <Sheet open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <SheetContent>
@@ -106,7 +102,7 @@ export function ResponsibleForm({ open, onClose, editResponsible, roleOptions }:
             <FieldGroup className="gap-4">
               <Field label="Identificador interno" htmlFor="resp-slug" required error={state.fieldErrors?.slug?.[0]} helper="Sin espacios ni tildes (ej: jefe_terreno). No se puede modificar después.">
                 <Input
-                  id="resp-slug"
+                id="resp-slug"
                   name="slug"
                   defaultValue={editResponsible?.slug ?? ""}
                   disabled={isEdit}
@@ -115,7 +111,7 @@ export function ResponsibleForm({ open, onClose, editResponsible, roleOptions }:
               </Field>
               <Field label="Nombre visible" htmlFor="resp-name" required error={state.fieldErrors?.displayName?.[0]}>
                 <Input
-                  id="resp-name"
+                id="resp-name"
                   name="displayName"
                   defaultValue={editResponsible?.displayName ?? ""}
                   error={!!state.fieldErrors?.displayName}
@@ -150,7 +146,7 @@ export function ResponsibleForm({ open, onClose, editResponsible, roleOptions }:
               <input type="hidden" name="roleName" value={roleName} />
               <Field label="Notas" htmlFor="resp-notes" error={state.fieldErrors?.notes?.[0]}>
                 <Input
-                  id="resp-notes"
+                id="resp-notes"
                   name="notes"
                   defaultValue={editResponsible?.notes ?? ""}
                   error={!!state.fieldErrors?.notes}

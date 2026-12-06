@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState} from "react"
 import { useRouter } from "next/navigation"
 import { Gear } from "@phosphor-icons/react/dist/ssr"
 import { SecretSettingField, SettingsKeyringCallout, SETTING_SOURCE_LABELS } from "@/components/admin/secret-setting-field"
@@ -21,13 +21,13 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import type { TalanaAdminStatus, TalanaSyncMode } from "@/lib/integrations/talana/talana-settings"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
-import type { ActionState } from "@/lib/validation/masters"
 import {
   clearTalanaSettingsAction,
   saveTalanaSettingsAction,
   testTalanaConnectionAction,
 } from "./settings-actions"
 import { SYNC_MODE_LABELS, SYNC_MODE_OPTIONS } from "./talana-labels"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 const MODE_OPTIONS = SYNC_MODE_OPTIONS.map((option) => ({ ...option }))
 
@@ -59,15 +59,10 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
   const clear = useOperation()
   const test = useOperation()
-  const [state, formAction, pending] = useActionState<ActionState, FormData>(
-    saveTalanaSettingsAction,
-    { ok: false },
-  )
-
+  const [state, formAction, pending] = useFormAction(saveTalanaSettingsAction, { initialState: { ok: false }, })
   const modeChanged = mode !== status.mode
   // Pasar a «Aplicar» desde otro modo es lo único que modifica trabajadores.
   const needsApplyConfirmation = mode === "apply" && status.mode !== "apply"
-
   // Abrir el diálogo relee el estado del servidor: cerrar con Escape tras mover
   // el selector no puede dejarlo movido al reabrir (mostraría un cambio que
   // nunca se guardó).
@@ -79,7 +74,6 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
     }
     setOpen(next)
   }
-
   useEffect(() => {
     if (!state.message) return
     if (state.ok) {
@@ -90,7 +84,6 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
       toast.error(state.message)
     }
   }, [state, router])
-
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     if (needsApplyConfirmation && !confirmedApplyRef.current) {
       event.preventDefault()
@@ -99,13 +92,11 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
     }
     confirmedApplyRef.current = false
   }
-
   function handleConfirmApply() {
     confirmedApplyRef.current = true
     setConfirmApplyOpen(false)
     formRef.current?.requestSubmit()
   }
-
   function handleClear() {
     clear.run(clearTalanaSettingsAction, (result) => {
       setConfirmClearOpen(false)
@@ -114,13 +105,11 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
       router.refresh()
     })
   }
-
   function handleTest() {
     test.run(testTalanaConnectionAction, (result) => {
       test.setMessage(result.message ?? "Conexión correcta.", "success")
     })
   }
-
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -146,7 +135,8 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
             )}
 
             <SecretSettingField
-              id="talana-api-token"
+
+            id="talana-api-token"
               name="apiToken"
               label="Token de la API"
               type="password"
@@ -172,7 +162,7 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
               </p>
               {test.message && (
                 <p
-                  role={test.messageTone === "error" ? "alert" : "status"}
+                role={test.messageTone === "error" ? "alert" : "status"}
                   className={cn(
                     "text-sm",
                     test.messageTone === "success"
@@ -189,7 +179,7 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
               <div>
                 {modeChanged && <input type="hidden" name="mode" value={mode} />}
                 <ChoiceCardGroup
-                  label="Modo de sincronización"
+                label="Modo de sincronización"
                   options={MODE_OPTIONS}
                   value={mode}
                   onChange={setMode}
@@ -219,7 +209,8 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
       </Dialog>
 
       <ConfirmDialog
-        open={confirmApplyOpen}
+
+      open={confirmApplyOpen}
         onOpenChange={setConfirmApplyOpen}
         title="¿Pasar la sincronización a «Aplicar»?"
         description="Con este modo la sincronización diaria modificará las fichas de los trabajadores en Chome: altas, bajas, cargos y jefes, según lo que diga Talana. Revisa antes la pestaña «Cambios de la corrida» de la última simulación."
@@ -230,7 +221,8 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
       />
 
       <ConfirmDialog
-        open={confirmClearOpen}
+
+      open={confirmClearOpen}
         onOpenChange={setConfirmClearOpen}
         title="¿Restaurar la configuración del servidor?"
         description="Se borran el token y el modo guardados en la plataforma, y la sincronización vuelve a regirse por el .env del servidor. No cambia nada en Talana."

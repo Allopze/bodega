@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { savePdtpCatalogActivityAction } from "./actions"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 
 export interface CatalogActivityRow {
   id: string
@@ -51,7 +52,7 @@ export function ActivityForm({
 }) {
   const isRevision = Boolean(activity)
   const [, formAction] = useActionState<ActionState, FormData>(async (previous, formData) => {
-    const result = await savePdtpCatalogActivityAction(previous, formData)
+    const result = await runFormAction(savePdtpCatalogActivityAction, previous, formData)
     if (result.ok) {
       toast.success(result.message ?? "Actividad guardada")
       onClose()
@@ -60,7 +61,6 @@ export function ActivityForm({
     }
     return result
   }, INITIAL_STATE)
-
   return (
     <Sheet open={open} onOpenChange={(value) => { if (!value) onClose() }}>
       <SheetContent>

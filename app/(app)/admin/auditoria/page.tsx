@@ -1,44 +1,74 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
+import { and, count, desc, eq, gte, ilike, lte, or, type SQL } from "drizzle-orm"
 import { db } from "@/db"
-import { desc, eq } from "drizzle-orm"
 import { auditLog } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
 import { PageHeader } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
+import { ServerPagination } from "@/components/ui/server-pagination"
+import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { AuditLog } from "./audit-log"
+import { stateChanges } from "./state-diff"
 
 export const dynamic = "force-dynamic"
 export const metadata: Metadata = { title: "Log de auditoría" }
 
-export default async function AuditoriaPage({ searchParams }: { searchParams: Promise<{ entidad?: string | string[] }> }) {
+const PAGE_SIZE = 50
+
+type SearchParams = Record<string, string | string[] | undefined>
+
+function single(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value)?.trim() ?? ""
+}
+
+export default async function AuditoriaPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   try { await requirePermission("admin:audit_log") }
   catch { redirect("/forbidden") }
-
   // M-18 (auditoría 2026-09-28): `?entidad=<id>` trae la historia completa de
-  // un registro, no sólo la parte que cae en los últimos 500 eventos.
-  const query = await searchParams
-  const entityId = (Array.isArray(query.entidad) ? query.entidad[0] : query.entidad)?.trim() || null
+  // un registro, no sólo la parte que cae en los últimos eventos.
+  //
+  // UIUX-68: el tope de 500 no se declaraba y «500 eventos» se leía como el
+  // total. Ahora el recorte va en el servidor con período, usuario y entidad,
+  // y el título publica el total real con paginación declarada.
+  const sp = await searchParams
+  const entityId = single(sp.entidad)
+  const entityType = single(sp.tipo)
+  const user = single(sp.usuario)
+  const from = single(sp.desde)
+  const to = single(sp.hasta)
+  const conditions: SQL[] = []
+  if (entityId) conditions.push(eq(auditLog.entityId, entityId))
+  if (entityType) conditions.push(eq(auditLog.entityType, entityType))
+  if (user) {
+    const term = `%${user}%`
+    conditions.push(or(ilike(auditLog.userEmail, term), ilike(auditLog.userId, term))!)
+  }
+  if (from) conditions.push(gte(auditLog.createdAt, `${from}T00:00:00`))
+  if (to) conditions.push(lte(auditLog.createdAt, `${to}T23:59:59.999`))
+  const where = conditions.length > 0 ? and(...conditions) : undefined
+  const [totalRow] = await db.select({ total: count() }).from(auditLog).where(where)
+  const total = Number(totalRow?.total ?? 0)
+  const pagination = resolvePagination({ pageParam: sp.page, totalItems: total, pageSize: PAGE_SIZE })
   const entries = await db
     .select()
     .from(auditLog)
-    .where(entityId ? eq(auditLog.entityId, entityId) : undefined)
+    .where(where)
     .orderBy(desc(auditLog.createdAt))
-    .limit(500)
-
-  // Es un log de solo lectura: ninguna cifra es "accionable" en sentido de
+    .limit(pagination.limit)
+    .offset(pagination.offset)
+    // Es un log de solo lectura: ninguna cifra es "accionable" en sentido de
   // HeaderSignals. Ponemos el desglose en la descripción del título (patrón
   // aprobaciones), sin chips en el TopBar.
   const actions = new Set(entries.map((e) => e.action)).size
   const users = new Set(entries.flatMap((e) => e.userEmail ? [e.userEmail] : [])).size
   const entities = new Set(entries.map((e) => e.entityType)).size
   const description = entityId
-    ? `${entries.length} eventos del registro ${entityId}`
-    : entries.length > 0
-      ? `${entries.length} eventos · ${actions} acciones · ${users} usuarios · ${entities} entidades`
-      : "Historial de acciones y cambios de estado del sistema."
-
-  return (
+    ? `${total} ${total === 1 ? "evento" : "eventos"} del registro ${entityId}`
+    : total === 0
+      ? "Historial de acciones y cambios de estado del sistema."
+      : `${total} ${total === 1 ? "evento" : "eventos"} en total · esta página: ${actions} acciones · ${users} usuarios · ${entities} entidades`
+      return (
     <PageContainer>
       <PageHeader
         title="Log de auditoría"
@@ -49,18 +79,28 @@ export default async function AuditoriaPage({ searchParams }: { searchParams: Pr
           { label: "Auditoría" },
         ]}
       />
-      <AuditLog entries={entries.map((e) => ({
-        id:         e.id,
-        userEmail:  e.userEmail,
-        action:     e.action,
-        entityType: e.entityType,
-        entityId:   e.entityId,
-        entityCode: e.entityCode,
-        oldState:   e.oldState,
-        newState:   e.newState,
-        reason:     e.reason,
-        createdAt:  e.createdAt,
-      }))} />
+      <AuditLog
+        filters={{ entity: entityId, tipo: entityType, usuario: user, desde: from, hasta: to }}
+        entries={entries.map((e) => ({
+          id:
+          e.id,
+          userEmail:  e.userEmail,
+          action:
+          e.action,
+          entityType: e.entityType,
+          entityId:   e.entityId,
+          entityCode: e.entityCode,
+          changes:
+          stateChanges(e.oldState, e.newState),
+          reason:
+          e.reason,
+          createdAt:  e.createdAt,
+        }))}
+      />
+      <ServerPagination
+        pagination={pagination}
+        hrefForPage={(page) => buildPaginationHref("/admin/auditoria", sp, page)}
+      />
     </PageContainer>
   )
 }

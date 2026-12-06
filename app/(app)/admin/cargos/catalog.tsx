@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useState, type ReactNode } from "react"
+import {useState, type ReactNode} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { useFormStatus } from "react-dom"
 import { ArrowsMerge, CheckCircle, PencilSimple, Plus, Tag, ToggleLeft, ToggleRight } from "@phosphor-icons/react"
 import { AliasManager } from "./alias-manager"
@@ -97,9 +98,9 @@ export function WorkerPositionCatalog({ positions, capabilities }: { positions: 
   // El alta también vive en la cabecera; desde el catálogo vacío hace falta una
   // salida propia, porque ahí es donde el usuario descubre que no hay nada.
   const [creating, setCreating] = useState<"position" | "capability" | null>(null)
-  const [positionToggleState, positionToggleAction] = useActionState(toggleWorkerPositionActiveAction, INITIAL_STATE)
-  const [capabilityToggleState, capabilityToggleAction] = useActionState(toggleWorkerCapabilityActiveAction, INITIAL_STATE)
-  const [reviewState, reviewAction] = useActionState(reviewWorkerPositionAction, INITIAL_STATE)
+  const [positionToggleState, positionToggleAction] = useFormAction(toggleWorkerPositionActiveAction, { initialState: INITIAL_STATE })
+  const [capabilityToggleState, capabilityToggleAction] = useFormAction(toggleWorkerCapabilityActiveAction, { initialState: INITIAL_STATE })
+  const [reviewState, reviewAction] = useFormAction(reviewWorkerPositionAction, { initialState: INITIAL_STATE })
 
   useActionStateToast([positionToggleState, capabilityToggleState, reviewState])
 

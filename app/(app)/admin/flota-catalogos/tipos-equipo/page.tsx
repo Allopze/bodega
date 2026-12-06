@@ -7,6 +7,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { EquipmentTypeCatalog } from "./equipment-type-catalog"
+import { EquipmentTypeActions } from "./equipment-type-actions"
 
 export const metadata: Metadata = { title: "Tipos de equipo" }
 
@@ -31,7 +32,7 @@ export default async function EquipmentTypesPage() {
     .orderBy(fuelEquipmentTypes.sortOrder, fuelEquipmentTypes.name)
 
   return <PageContainer>
-    <PageHeader title="Tipos de equipo" description="Taxonomía configurable para vehículos, maquinaria, unidades de medición y grupos analíticos." breadcrumb={[{ label: "Inicio", href: "/dashboard" }, { label: "Administración", href: "/admin" }, { label: "Catálogos de flota", href: "/admin/flota-catalogos" }, { label: "Tipos de equipo" }]} />
+    <PageHeader title="Tipos de equipo" description="Taxonomía configurable para vehículos, maquinaria, unidades de medición y grupos analíticos." breadcrumb={[{ label: "Inicio", href: "/dashboard" }, { label: "Administración", href: "/admin" }, { label: "Catálogos de flota", href: "/admin/flota-catalogos" }, { label: "Tipos de equipo" }]} actions={<EquipmentTypeActions />} />
     <EquipmentTypeCatalog rows={rows.map((row) => ({ ...row, vehicleCount: Number(row.vehicleCount) }))} />
   </PageContainer>
 }

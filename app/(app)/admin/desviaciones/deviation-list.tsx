@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState, useEffect } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import {useEffect} from "react"
 import { PencilSimple, ToggleLeft, ToggleRight } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -48,7 +49,7 @@ export function DeviationListView({ deviations }: { deviations: DeviationRow[] }
   const [confirmRetire, setConfirmRetire] = React.useState<DeviationRow | null>(null)
   const toggleFormRef = React.useRef<HTMLFormElement>(null)
 
-  const [toggleState, toggleAction] = useActionState(setDeviationStatusAction, INITIAL_STATE)
+  const [toggleState, toggleAction] = useFormAction(setDeviationStatusAction, { initialState: INITIAL_STATE })
   useEffect(() => {
     if (toggleState.message) {
       (toggleState.ok ? toast.success : toast.error).call(null, toggleState.message)

@@ -1,6 +1,8 @@
 "use client"
 
-import { useActionState, useEffect } from "react"
+import {useEffect} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import Link from "next/link"
 import { Trash, Calendar } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -10,6 +12,7 @@ import { TableRow, TableCell } from "@/components/ui/table"
 import { toast } from "@/lib/toast"
 import { formatDateTime } from "@/lib/utils"
 import { INITIAL_STATE } from "@/lib/form-state"
+import { notificationTypeLabel } from "@/components/admin/notification-labels"
 import { cleanupReadNotificationsAction } from "./actions"
 import * as React from "react"
 
@@ -40,14 +43,12 @@ interface NotificationAdminListProps {
 }
 
 export function NotificationAdminList({ rows, oldestReadDate, retentionDays }: NotificationAdminListProps) {
-  const [state, formAction] = useActionState(cleanupReadNotificationsAction, INITIAL_STATE)
-
+  const [state, formAction] = useFormAction(cleanupReadNotificationsAction, { initialState: INITIAL_STATE })
   useEffect(() => {
     if (state.message) {
       (state.ok ? toast.success : toast.error).call(null, state.message)
     }
   }, [state])
-
   const dataRows = rows as (AdminNotificationView & Record<string, unknown>)[]
 
   return (
@@ -79,11 +80,11 @@ export function NotificationAdminList({ rows, oldestReadDate, retentionDays }: N
           const r = row as AdminNotificationView
           return (
             <ResponsiveDataListCard
-              title={r.title}
+              title={r.entityHref ? <Link href={r.entityHref} className="underline-offset-2 hover:underline">{r.title}</Link> : r.title}
               description={r.body}
               status={r.isRead ? <MetaBadge meta={{ label: "Leída", variant: "success" }} /> : <MetaBadge meta={{ label: "Sin leer", variant: "warning" }} />}
             >
-              <ResponsiveDataListField label="Tipo">{r.type}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Tipo">{notificationTypeLabel(r.type)}</ResponsiveDataListField>
               <ResponsiveDataListField label="Usuario">
                 {r.userName || r.userEmail}
               </ResponsiveDataListField>
@@ -103,13 +104,19 @@ export function NotificationAdminList({ rows, oldestReadDate, retentionDays }: N
               <TableRow>
                 <TableCell>
                   <div className="flex flex-col">
-                    <span className="font-medium">{r.title}</span>
+                    {r.entityHref ? (
+                      <Link href={r.entityHref} className="font-medium underline-offset-2 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]">
+                        {r.title}
+                      </Link>
+                    ) : (
+                      <span className="font-medium">{r.title}</span>
+                    )}
                     {r.body && (
                       <span className="text-xs text-[var(--color-text-muted)]">{r.body}</span>
                     )}
                   </div>
                 </TableCell>
-                <TableCell className="text-xs">{r.type}</TableCell>
+                <TableCell className="text-xs">{notificationTypeLabel(r.type)}</TableCell>
                 <TableCell className="text-xs text-[var(--color-text-muted)]">
                   {r.userName && <span className="block">{r.userName}</span>}
                   <span>{r.userEmail}</span>

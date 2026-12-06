@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useEffect } from "react"
+import {useEffect} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { useRouter } from "next/navigation"
 import { UploadSimple } from "@phosphor-icons/react"
 import {
@@ -41,7 +42,7 @@ interface ImportResultData {
 }
 
 export function ProductImportPanel({ open, onClose }: ProductImportPanelProps) {
-  const [state, formAction] = useActionState(importProductsXlsx, INITIAL_STATE)
+  const [state, formAction] = useFormAction(importProductsXlsx, { initialState: INITIAL_STATE })
   const data = state.data as ImportResultData | undefined
   const router = useRouter()
 

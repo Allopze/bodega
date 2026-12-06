@@ -18,6 +18,7 @@ import {
   saveCloudreveStorageAction,
   testCloudreveConnectionAction,
 } from "./actions"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 
 interface CloudreveStorageFormProps {
   /** Deliberately safe DTO: no username, password ni URL efectiva. */
@@ -39,7 +40,7 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
   // React los vacía al terminar; su espejo controlado se vacía acá, o las
   // casillas «Borrar…» quedarían deshabilitadas junto a campos vacíos.
   const [, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
-    const result = await saveCloudreveStorageAction(prev, formData)
+    const result = await runFormAction(saveCloudreveStorageAction, prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Configuración guardada")
       setUsernameInput("")
@@ -57,15 +58,12 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
   // modo "message" (el default) el hook reemplaza el texto por un literal de
   // guardado, y una prueba exitosa terminaba mostrándose como error.
   const connection = useOperation({ feedback: "toast" })
-
   useEffect(() => {
     setBackend(status.backend.value)
   }, [status.backend.value])
-
   function handleTest() {
     connection.run(testCloudreveConnectionAction)
   }
-
   async function handleClear() {
     if (clearing) return
     setClearing(true)
@@ -81,12 +79,10 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
       setClearing(false)
     }
   }
-
   const credentialsConfigured = status.baseUrl.configured
     && status.fields.username.configured
     && status.fields.password.configured
-
-  const visualStatus = backend === "cloudreve" && !credentialsConfigured
+    const visualStatus = backend === "cloudreve" && !credentialsConfigured
     ? {
         icon: WarningCircle,
         title: "Backend Cloudreve activo sin credenciales completas",
@@ -107,7 +103,6 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
           className: "border-[var(--color-border)] bg-[var(--color-surface-2)] text-[var(--color-text)]",
         }
   const StatusIcon = visualStatus.icon
-
   return (
     <div className="space-y-6">
       <section role="status" className={`rounded-[var(--radius-xl)] border p-4 ${visualStatus.className}`}>
@@ -167,7 +162,7 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
               <Input id="cr-username" name="username" type="text" placeholder="usuario@chome.cl" autoComplete="off" onChange={(event) => setUsernameInput(event.currentTarget.value)} />
             </Field>
             {/* Sólo hay algo que borrar si vino de esta pantalla: con el valor
-                heredado del `.env` el borrado no tendría efecto alguno. */}
+            heredado del `.env` el borrado no tendría efecto alguno. */}
             {status.fields.username.source === "system_settings" && (
               <Checkbox id="cr-clear-username" name="clearUsername" value="on" disabled={usernameInput.length > 0} label="Borrar el usuario persistido" />
             )}
@@ -223,7 +218,8 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
       </form>
 
       <ConfirmDialog
-        open={confirmClearOpen}
+
+      open={confirmClearOpen}
         onOpenChange={setConfirmClearOpen}
         title="¿Restaurar la configuración del servidor?"
         description={status.fallbackBackend === "cloudreve"

@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { savePdtpSheetAction } from "./actions"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 
 export interface SheetRow {
   id: string
@@ -54,15 +55,13 @@ const NONE = "_none"
 
 export function SheetForm({ open, onClose, editSheet, programs, roleOptions }: SheetFormProps) {
   const isEdit = !!editSheet
-
   const [selected, setSelected] = React.useState<Set<string>>(
     () => new Set(editSheet?.defaultScopeRoles ?? []),
   )
   const [programId, setProgramId] = React.useState(editSheet?.programId ?? "")
-
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
-      const result = await savePdtpSheetAction(prev, formData)
+      const result = await runFormAction(savePdtpSheetAction, prev, formData)
       if (result.ok) {
         toast.success(result.message ?? "Hoja guardada")
         // La instancia de alta sigue montada (su key es fija): se vacía para el próximo «Nuevo».
@@ -75,7 +74,6 @@ export function SheetForm({ open, onClose, editSheet, programs, roleOptions }: S
     },
     INITIAL_STATE,
   )
-
   return (
     <Sheet open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <SheetContent>
@@ -102,7 +100,7 @@ export function SheetForm({ open, onClose, editSheet, programs, roleOptions }: S
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Código" htmlFor="sht-code" required error={state.fieldErrors?.code?.[0]}>
                   <Input
-                    id="sht-code"
+                  id="sht-code"
                     name="code"
                     defaultValue={editSheet?.code ?? ""}
                     error={!!state.fieldErrors?.code}
@@ -110,7 +108,7 @@ export function SheetForm({ open, onClose, editSheet, programs, roleOptions }: S
                 </Field>
                 <Field label="Área" htmlFor="sht-area" required error={state.fieldErrors?.area?.[0]}>
                   <Input
-                    id="sht-area"
+                  id="sht-area"
                     name="area"
                     defaultValue={editSheet?.area ?? ""}
                     error={!!state.fieldErrors?.area}
@@ -119,7 +117,7 @@ export function SheetForm({ open, onClose, editSheet, programs, roleOptions }: S
               </div>
               <Field label="Etiqueta" htmlFor="sht-label" required error={state.fieldErrors?.label?.[0]}>
                 <Input
-                  id="sht-label"
+                id="sht-label"
                   name="label"
                   defaultValue={editSheet?.label ?? ""}
                   error={!!state.fieldErrors?.label}
@@ -145,7 +143,7 @@ export function SheetForm({ open, onClose, editSheet, programs, roleOptions }: S
                   {roleOptions.map((r) => (
                     <div key={r} className="rounded px-1 py-0.5 hover:bg-[var(--color-surface)]">
                       <Checkbox
-                        checked={selected.has(r)}
+                      checked={selected.has(r)}
                         onChange={() => {
                           setSelected((prev) => {
                             const next = new Set(prev)

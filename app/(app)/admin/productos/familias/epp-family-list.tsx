@@ -204,7 +204,7 @@ export function EppFamilyList({ families, eppTypes, categories }: Props) {
         <ResponsiveDataListField label="" className="col-span-2">
           <ul className="space-y-0.5">
             {row.warnings.map((warning) => (
-              <li key={warning} className="flex items-start gap-1.5 text-xs text-(--color-warning)">
+              <li key={warning} className="flex items-start gap-1.5 text-xs text-(--color-warning-ink)">
                 <Warning size={13} className="mt-0.5 shrink-0" />{warning}
               </li>
             ))}
@@ -242,7 +242,7 @@ export function EppFamilyList({ families, eppTypes, categories }: Props) {
             // (axe `aria-prohibited-attr`): sin rol no hay nada que nombrar.
             // El icono comunica un estado, asi que es una imagen.
             role="img"
-            className="ml-1.5 inline-flex align-middle text-(--color-warning)"
+            className="ml-1.5 inline-flex align-middle text-(--color-warning-ink)"
             title={row.warnings.join(" · ")}
             aria-label={`${row.warnings.length} advertencia(s): ${row.warnings.join(". ")}`}
           >

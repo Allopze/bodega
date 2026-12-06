@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { Trash } from "@phosphor-icons/react"
 import { Sheet, SheetBody, SheetCloseButton, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetDescription } from "@/components/admin/sheet"
 import { Button } from "@/components/ui/button"
@@ -13,8 +13,8 @@ import { addWorkerPositionAliasAction, removeWorkerPositionAliasAction } from ".
 import type { WorkerPositionCatalogRow } from "./types"
 
 export function AliasManager({ position, open, onClose }: { position: WorkerPositionCatalogRow | null; open: boolean; onClose: () => void }) {
-  const [addState, addAction] = useActionState(addWorkerPositionAliasAction, INITIAL_STATE)
-  const [removeState, removeAction] = useActionState(removeWorkerPositionAliasAction, INITIAL_STATE)
+  const [addState, addAction] = useFormAction(addWorkerPositionAliasAction, { initialState: INITIAL_STATE })
+  const [removeState, removeAction] = useFormAction(removeWorkerPositionAliasAction, { initialState: INITIAL_STATE })
 
   useActionStateToast([addState, removeState])
 

@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useCallback, useEffect, useMemo, useState } from "react"
+import {useCallback, useEffect, useMemo, useState} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { useRouter } from "next/navigation"
 import { CheckCircle, WarningCircle, XCircle, CaretDown, CaretUp, Info } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -138,8 +139,8 @@ export function EppImportReview({ batch }: { batch: { id: string; status: string
   const router = useRouter()
   const [filter, setFilter] = useState<"all" | "blocking" | "review" | "ready">("all")
   const [localDecisions, setLocalDecisions] = useState<Record<string, string>>({})
-  const [confirmState, confirmAction] = useActionState(confirmEppImportBatchAction, INITIAL_STATE)
-  const [cancelState, cancelAction] = useActionState(cancelEppImportBatchAction, INITIAL_STATE)
+  const [confirmState, confirmAction] = useFormAction(confirmEppImportBatchAction, { initialState: INITIAL_STATE })
+  const [cancelState, cancelAction] = useFormAction(cancelEppImportBatchAction, { initialState: INITIAL_STATE })
 
   const [edits, setEdits] = useState<Record<string, EditableNormalized>>(() => {
     const initial: Record<string, EditableNormalized> = {}
@@ -323,7 +324,7 @@ function DecisionRow({
   onToggleExpand: () => void
   onUpdate: (field: keyof EditableNormalized, value: string | null) => void
 }) {
-  const [state, action] = useActionState(reviewEppImportRowAction, INITIAL_STATE)
+  const [state, action] = useFormAction(reviewEppImportRowAction, { initialState: INITIAL_STATE })
   const [localDecision, setLocalDecision] = useState<string>(row.decision === "blocked" || row.decision === "pending" ? (recommendedAction ?? "skip") : row.decision)
 
   useEffect(() => {

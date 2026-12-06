@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
 import { getAllTemplates } from "@/lib/services/email-templates"
+import { TEMPLATE_KEYS } from "@/lib/services/email-template-render"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { TemplateList } from "./template-list"
@@ -12,7 +13,6 @@ export const metadata: Metadata = { title: "Plantillas de correo" }
 export default async function PlantillasPage() {
   try { await requirePermission("admin:email_templates") }
   catch { redirect("/forbidden") }
-
   const templates = await getAllTemplates()
 
   return (
@@ -29,14 +29,19 @@ export default async function PlantillasPage() {
         }
       />
       <TemplateList templates={templates.map((t) => ({
-        id:        t.id,
-        key:       t.key,
-        name:      t.name,
+        id:
+        t.id,
+        key:
+        t.key,
+        name:
+        t.name,
         subject:   t.subject,
         bodyHtml:  t.bodyHtml,
         isDefault: t.isDefault,
         updatedAt: t.updatedAt,
-      }))} />
+      }))}
+      missingKeys={TEMPLATE_KEYS.filter((key) => !templates.some((t) => t.key === key))}
+      />
     </PageContainer>
   )
 }

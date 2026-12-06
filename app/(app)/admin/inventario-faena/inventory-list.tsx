@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { formatDate } from "@/lib/utils"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { EMERGENCY_RESOURCE_STATUS_LABELS, emergencyResourceStatusVariant } from "@/lib/prevention/emergency"
@@ -86,14 +87,16 @@ type PreviewResult = {
 
 /** Label + variante en un solo mapa (MetaBadge): el color lo decide el estado. */
 const COVERAGE_META: Record<CoveragePointRow["state"], StateMetaInput> = {
-  covered:    { label: "Cubierto",   variant: "success" },
-  uncovered:  { label: "Brecha",     variant: "danger"  },
+  covered:
+  { label: "Cubierto",   variant: "success" },
+  uncovered:  { label: "Brecha",
+  variant: "danger"  },
   attention:  { label: "Atención",   variant: "warning" },
   incomplete: { label: "Incompleto", variant: "neutral" },
 }
 
-function MetricButton({ label, value, onClick, tone }: { label: string; value: string | number; onClick: () => void; tone?: string }) {
-  return <button type="button" onClick={onClick} className="rounded-2xl border border-slate-200/70 bg-white p-4 text-left shadow-xs transition-colors hover:border-slate-300">
+function MetricButton({ label, value, onClick, tone, active }: { label: string; value: string | number; onClick: () => void; tone?: string; active?: boolean }) {
+  return <button type="button" onClick={onClick} aria-pressed={active} className={`rounded-2xl border bg-white p-4 text-left shadow-xs transition-colors hover:border-slate-300 ${active ? "border-(--color-primary)" : "border-slate-200/70"}`}>
     <span className="block text-eyebrow">{label}</span>
     <span className={`mt-1 block text-2xl font-semibold tabular-nums ${tone ?? "text-(--color-text)"}`}>{value}</span>
   </button>
@@ -117,10 +120,23 @@ export function InventoryList({ rows, points, worksites, canManage, canService, 
   const kind = getFilter("tipo") || "all"
   const view = getFilter("vista") === "puntos" ? "puntos" : "activos"
   const coverageFilter = getFilter("cobertura") || "all"
+  // UIUX-70: los dos tiles que cuentan un subconjunto (en mantención, vencen en
+  // 30 días) tienen su propio filtro; antes sólo limpiaban el tipo y la tabla
+  // seguía mostrando la lista completa.
+  const estadoFilter = getFilter("estado") || "all"
+  const venceFilter = getFilter("vence") || "all"
   const kinds = React.useMemo(() => [...new Set(rows.map((row) => row.kind))].sort((a, b) => a.localeCompare(b, "es")), [rows])
-  const visibleAssets = rows.filter((row) => (worksite === "all" || row.worksiteId === worksite) && (kind === "all" || row.kind === kind))
+  const soonLimit = new Date(`${today}T12:00:00`)
+  soonLimit.setDate(soonLimit.getDate() + 30)
+  const soonLimitText = `${soonLimit.getFullYear()}-${String(soonLimit.getMonth() + 1).padStart(2, "0")}-${String(soonLimit.getDate()).padStart(2, "0")}`
+  const isExpiringSoon = (row: InventoryRow) => Boolean(row.expiresAt && row.expiresAt >= today && row.expiresAt <= soonLimitText)
+  const visibleAssets = rows.filter((row) =>
+    (worksite === "all" || row.worksiteId === worksite)
+    && (kind === "all" || row.kind === kind)
+    && (estadoFilter !== "needs_maintenance" || row.status === "needs_maintenance")
+    && (venceFilter !== "30" || isExpiringSoon(row)),
+  )
   const visiblePoints = points.filter((point) => (worksite === "all" || point.worksiteId === worksite) && (coverageFilter === "all" || point.state === coverageFilter || (coverageFilter === "gap" && ["uncovered", "incomplete"].includes(point.state))))
-
   // Faena y el filtro propio de cada vista (tipo en Activos, cobertura en Puntos) tienen su select a la vista: sus
   // chips no se repiten bajo la barra (`inBar`), pero siguen contando para «Limpiar filtros». Un tipo ajeno a la lista
   // (enlace viejo) deja el select en blanco y conserva el chip.
@@ -131,20 +147,18 @@ export function InventoryList({ rows, points, worksites, canManage, canService, 
   }
   if (kind !== "all" && view === "activos") chips.push({ key: "tipo", label: "Tipo", value: kind, displayValue: kind, inBar: kinds.includes(kind) })
   if (coverageFilter !== "all" && view === "puntos") chips.push({ key: "cobertura", label: "Cobertura", value: coverageFilter, displayValue: coverageFilter === "gap" ? "Brechas" : COVERAGE_META[coverageFilter as CoveragePointRow["state"]]?.label ?? coverageFilter, inBar: true })
-
+  if (estadoFilter === "needs_maintenance" && view === "activos") chips.push({ key: "estado", label: "Estado", value: estadoFilter, displayValue: "En mantención" })
+  if (venceFilter === "30" && view === "activos") chips.push({ key: "vence", label: "Vencimiento", value: venceFilter, displayValue: "Vence en 30 días" })
   const covered = points.filter((point) => point.state === "covered" || point.state === "attention").length
   const gaps = points.filter((point) => point.state === "uncovered" || point.state === "incomplete").length
   const maintenance = rows.filter((row) => row.status === "needs_maintenance").length
-  const soonLimit = new Date(`${today}T12:00:00`)
-  soonLimit.setDate(soonLimit.getDate() + 30)
-  const soonLimitText = `${soonLimit.getFullYear()}-${String(soonLimit.getMonth() + 1).padStart(2, "0")}-${String(soonLimit.getDate()).padStart(2, "0")}`
-  const expiring = rows.filter((row) => row.expiresAt && row.expiresAt >= today && row.expiresAt <= soonLimitText).length
+  const expiring = rows.filter(isExpiringSoon).length
   return <div className="space-y-4">
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <MetricButton label="Cobertura" value={points.length ? `${covered}/${points.length}` : "Sin puntos"} onClick={() => setFilters({ vista: "puntos", cobertura: null })} />
       <MetricButton label="Brechas críticas" value={gaps} onClick={() => setFilters({ vista: "puntos", cobertura: "gap" })} tone={gaps ? "text-(--color-danger)" : undefined} />
-      <MetricButton label="En mantención" value={maintenance} onClick={() => setFilters({ vista: null, tipo: null })} />
-      <MetricButton label="Vencen en 30 días" value={expiring} onClick={() => setFilters({ vista: null, tipo: null })} tone={expiring ? "text-(--color-warning-ink)" : undefined} />
+      <MetricButton label="En mantención" value={maintenance} onClick={() => setFilters({ vista: null, tipo: null, estado: "needs_maintenance", vence: null })} active={estadoFilter === "needs_maintenance"} />
+      <MetricButton label="Vencen en 30 días" value={expiring} onClick={() => setFilters({ vista: null, tipo: null, estado: null, vence: "30" })} tone={expiring ? "text-(--color-warning-ink)" : undefined} active={venceFilter === "30"} />
     </div>
     <Tabs value={view} onValueChange={(value) => setFilters({ vista: value === "activos" ? null : value, cobertura: null })}>
       <TabsList><TabsTrigger value="activos">Activos ({rows.length})</TabsTrigger><TabsTrigger value="puntos">Puntos de cobertura ({points.length})</TabsTrigger></TabsList>
@@ -180,7 +194,7 @@ function AssetsTable({ rows, canManage, canService }: { rows: InventoryRow[]; ca
       <TableCell><Link href={`/admin/inventario-faena/${row.id}`} className="font-semibold text-(--color-primary) hover:underline">{row.assetCode ?? row.name}</Link><span className="block text-xs text-text-subtle">{row.assetCode ? row.name : "Por clasificar"}</span></TableCell>
       <TableCell className="text-sm"><span className="block">{row.worksiteName}</span><span className="text-xs text-text-subtle">{row.location}</span></TableCell>
       <TableCell className="text-sm">{row.canonicalType ?? row.kind}<span className="block text-xs text-text-subtle">{row.agent && row.capacity ? `${row.agent} · ${row.capacity} ${row.capacityUnit ?? ""}` : "Especificación pendiente"}</span></TableCell>
-      <TableCell className="text-sm tabular-nums">{row.lastMaintenanceAt ?? "—"}</TableCell><TableCell className="text-sm tabular-nums">{row.expiresAt ?? "—"}</TableCell>
+      <TableCell className="whitespace-nowrap text-sm tabular-nums">{row.lastMaintenanceAt ? formatDate(row.lastMaintenanceAt) : "—"}</TableCell><TableCell className="whitespace-nowrap text-sm tabular-nums">{row.expiresAt ? formatDate(row.expiresAt) : "—"}</TableCell>
       <TableCell><MetaBadge meta={{ label: EMERGENCY_RESOURCE_STATUS_LABELS[row.status] ?? row.status, variant: emergencyResourceStatusVariant(row.status) }} /></TableCell>
       <TableCell><div className="flex justify-end gap-1">
         {canService && row.status !== "out_of_service" && row.typeId && <Button asChild size="sm" variant="secondary"><Link href={`/solicitudes/nueva?tipo=otro&faena=${encodeURIComponent(row.worksiteId)}&recursoEmergencia=${encodeURIComponent(row.id)}`}>Solicitar recarga</Link></Button>}

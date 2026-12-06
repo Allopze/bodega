@@ -22,7 +22,9 @@ import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { SST_DOCUMENT_CONFIDENTIALITIES } from "@/lib/validation/prevention-module/sst-documents"
 import { saveDocumentTypeAction } from "./actions"
-import { CONFIDENTIALITY_LABEL, withCurrentCategory, type CategoryOption } from "./labels"
+import { runFormAction } from "@/lib/hooks/use-form-action"
+import {
+CONFIDENTIALITY_LABEL, withCurrentCategory, type CategoryOption } from "./labels"
 import type { TypeRow } from "./taxonomy-list"
 import { PdtpActivityPicker, type PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
 
@@ -47,10 +49,9 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
   const [defaultConf, setDefaultConf] = React.useState(editType?.defaultConfidentiality ?? "publico_interno")
   const [publishActivities, setPublishActivities] = React.useState(editType?.pdtpCatalogActivityIds ?? [])
   const [ackActivities, setAckActivities] = React.useState(editType?.pdtpAcknowledgmentCatalogActivityIds ?? [])
-
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
-      const result = await saveDocumentTypeAction(prev, formData)
+      const result = await runFormAction(saveDocumentTypeAction, prev, formData)
       if (result.ok) {
         toast.success(result.message ?? "Tipo guardado")
         // La instancia de alta sigue montada (su key es fija): se vacía para el próximo «Nuevo».
@@ -69,7 +70,6 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
     },
     INITIAL_STATE,
   )
-
   return (
     <Sheet open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <SheetContent>
@@ -105,7 +105,7 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
               </Field>
               <Field label="Código" htmlFor="type-code" required error={state.fieldErrors?.code?.[0]}>
                 <Input
-                  id="type-code"
+                id="type-code"
                   name="code"
                   defaultValue={editType?.code ?? ""}
                   error={!!state.fieldErrors?.code}
@@ -114,7 +114,7 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
               </Field>
               <Field label="Nombre" htmlFor="type-name" required error={state.fieldErrors?.name?.[0]}>
                 <Input
-                  id="type-name"
+                id="type-name"
                   name="name"
                   defaultValue={editType?.name ?? ""}
                   error={!!state.fieldErrors?.name}
@@ -122,7 +122,7 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
               </Field>
               <Field label="Descripción" htmlFor="type-desc" error={state.fieldErrors?.description?.[0]}>
                 <Input
-                  id="type-desc"
+                id="type-desc"
                   name="description"
                   defaultValue={editType?.description ?? ""}
                   error={!!state.fieldErrors?.description}
@@ -143,7 +143,7 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
               </Field>
               <Field label="Vigencia por defecto (meses)" htmlFor="type-validity" error={state.fieldErrors?.defaultValidityMonths?.[0]} helper="Opcional: meses hasta vencimiento si aplica.">
                 <Input
-                  id="type-validity"
+                id="type-validity"
                   name="defaultValidityMonths"
                   type="number"
                   defaultValue={editType?.defaultValidityMonths?.toString() ?? ""}
@@ -152,7 +152,7 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
                 />
               </Field>
               <Checkbox
-                id="type-approval"
+              id="type-approval"
                 name="requiresApproval"
                 value="on"
                 defaultChecked={editType?.requiresApproval ?? true}
@@ -162,13 +162,13 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
                 Sin aprobación, cada versión queda vigente al cargarla: úsalo sólo para registros externos (una carta timbrada, un certificado).
               </p>
               <Field
-                label="Plazo de entrega a la dotación (días)"
+              label="Plazo de entrega a la dotación (días)"
                 htmlFor="type-distribution-days"
                 error={state.fieldErrors?.distributionDueDays?.[0]}
                 helper="Opcional. Con plazo, cada versión vigente se asigna a toda la dotación de cada faena para su acuse (el RIOHS abre la entrega N°18 del programa preventivo)."
               >
                 <Input
-                  id="type-distribution-days"
+                id="type-distribution-days"
                   name="distributionDueDays"
                   type="number"
                   min={1}
@@ -179,14 +179,14 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
                 />
               </Field>
               <Checkbox
-                id="type-ack"
+              id="type-ack"
                 name="requiresAcknowledgment"
                 value="on"
                 defaultChecked={editType?.requiresAcknowledgment ?? false}
                 label="Requiere acuse de recibo del trabajador"
               />
               {/* Dos campos y no uno: publicar una versión y acusar recibo son
-                  hechos distintos del programa. Un tipo de difusión que
+              hechos distintos del programa. Un tipo de difusión que
                   declarara su número en el campo de publicación acreditaría al
                   publicar, sin que nadie hubiera acusado nada. */}
               <input type="hidden" name="pdtpCatalogActivityIds" value={JSON.stringify(publishActivities)} />
@@ -194,7 +194,7 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
               <PdtpActivityPicker multiple label="Actividades PDTP al publicar" options={catalogActivities} value={publishActivities} onChange={setPublishActivities} />
               <PdtpActivityPicker multiple label="Actividades PDTP por acuse de recibo" options={catalogActivities} value={ackActivities} onChange={setAckActivities} />
               <Checkbox
-                id="type-active"
+              id="type-active"
                 name="isActive"
                 value="on"
                 defaultChecked={editType?.isActive ?? true}

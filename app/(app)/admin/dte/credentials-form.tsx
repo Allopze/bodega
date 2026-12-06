@@ -19,6 +19,7 @@ import {
   rotateDteSettingsKeyringAction,
   saveDteSettingsAction,
 } from "./settings-actions"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 
 interface DteCredentialsFormProps {
   /** Deliberately safe DTO: no RUTs, password, email or effective defaults. */
@@ -34,7 +35,7 @@ export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
   // es un campo no controlado que React vacía al terminar; su espejo se vacía
   // acá, o «Borrar la contraseña persistida» quedaría deshabilitada.
   const [, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
-    const result = await saveDteSettingsAction(prev, formData)
+    const result = await runFormAction(saveDteSettingsAction, prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Configuración DTE guardada")
     } else if (result.message) {
@@ -49,11 +50,9 @@ export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
   const [clearing, setClearing] = useState(false)
   const conversion = useOperation()
   const rotation = useOperation()
-
   useEffect(() => {
     setSyncEnabled(status.syncEnabled)
   }, [status.syncEnabled])
-
   const visualStatus = !status.configured
     ? {
         icon: XCircle,
@@ -89,7 +88,6 @@ export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
     encrypted_only: "modo cifrado obligatorio",
     configuration_error: "keyring requiere revisión en el host",
   }[status.encryptionStatus]
-
   async function handleClear() {
     if (clearing) return
     setClearing(true)
@@ -105,21 +103,18 @@ export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
       setClearing(false)
     }
   }
-
   function handleConversion() {
     conversion.run(convertLegacyDteSettingsAction, () => {
       setConfirmConversionOpen(false)
       toast.success("Conversión cifrada completada")
     })
   }
-
   function handleRotation() {
     rotation.run(rotateDteSettingsKeyringAction, () => {
       setConfirmRotationOpen(false)
       toast.success("Re-cifrado del keyring completado")
     })
   }
-
   useEffect(() => {
     if (conversion.message && !conversion.pending) {
       if (conversion.message.startsWith("Guardado")) return
@@ -127,7 +122,6 @@ export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
       conversion.setMessage("")
     }
   }, [conversion])
-
   useEffect(() => {
     if (rotation.message && !rotation.pending) {
       if (rotation.message.startsWith("Guardado")) return
@@ -135,7 +129,6 @@ export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
       rotation.setMessage("")
     }
   }, [rotation])
-
   return (
     <div className="space-y-6">
       <section role="status" className={`rounded-[var(--radius-xl)] border p-4 ${visualStatus.className}`}>
@@ -231,7 +224,8 @@ export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
       </form>
 
       <ConfirmDialog
-        open={confirmClearOpen}
+
+      open={confirmClearOpen}
         onOpenChange={setConfirmClearOpen}
         title={status.encryptionMode === "encrypted_only" ? "¿Borrar y deshabilitar DTE?" : "¿Restaurar la configuración del servidor?"}
         description={status.encryptionMode === "encrypted_only"
@@ -243,7 +237,7 @@ export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
         loading={clearing}
       />
       <ConfirmDialog
-        open={confirmConversionOpen}
+      open={confirmConversionOpen}
         onOpenChange={setConfirmConversionOpen}
         title="¿Convertir la configuración DTE a cifrado obligatorio?"
         description="La sincronización se pausará, se esperarán las solicitudes activas al portal y los mismos secretos pasarán a sobres cifrados. No modifica las credenciales en FacturaEnLínea. Después del corte no se permite volver a una imagen legacy."
@@ -253,7 +247,7 @@ export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
         loading={conversion.pending}
       />
       <ConfirmDialog
-        open={confirmRotationOpen}
+      open={confirmRotationOpen}
         onOpenChange={setConfirmRotationOpen}
         title="¿Re-cifrar con la clave activa?"
         description="Confirme sólo después de provisionar la nueva clave junto con la anterior en el keyring de app. La sincronización quedará pausada hasta validar el re-cifrado. Esta acción no cambia las credenciales en FacturaEnLínea."

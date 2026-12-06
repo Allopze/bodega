@@ -14,6 +14,7 @@ const ROLE_COLUMNS = [
   { key: "name", label: "Slug", sortable: true, width: "w-44" },
   { key: "scope", label: "Alcance", sortable: true, width: "w-32" },
   { key: "permissionCount", label: "Permisos", sortable: true, numeric: true, width: "w-28" },
+  { key: "userCount", label: "Usuarios", sortable: true, numeric: true, width: "w-24" },
   { key: "", label: "", sortable: false, width: "w-20" },
 ]
 
@@ -31,12 +32,10 @@ interface RoleListProps {
 export function RoleList({ roles, groupedPermissions, permissions }: RoleListProps) {
   const [open, setOpen] = React.useState(false)
   const [editRole, setEditRole] = React.useState<RoleRow | null>(null)
-
   function openEdit(role: RoleRow) {
     setEditRole(role)
     setOpen(true)
   }
-
   const rows = roles as (RoleRow & Record<string, unknown>)[]
 
   return (
@@ -67,6 +66,9 @@ export function RoleList({ roles, groupedPermissions, permissions }: RoleListPro
               </ResponsiveDataListField>
               <ResponsiveDataListField label="Permisos">
                 <span className="font-mono tabular-nums text-[var(--color-text)]">{r.permissionCount}</span>
+              </ResponsiveDataListField>
+              <ResponsiveDataListField label="Usuarios con el rol">
+                <span className="font-mono tabular-nums text-[var(--color-text)]">{r.userCount}</span>
               </ResponsiveDataListField>
             </ResponsiveDataListCard>
           )
@@ -101,6 +103,7 @@ export function RoleList({ roles, groupedPermissions, permissions }: RoleListPro
                     : <MetaBadge meta={{ label: "Faena", variant: "default" }} />}
                 </TableCell>
                 <TableCell className="text-right font-mono text-xs">{r.permissionCount}</TableCell>
+                <TableCell className="text-right font-mono text-xs">{r.userCount}</TableCell>
                 <TableCell>
                   <button
                     type="button"

@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState, useEffect, useState } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import {useEffect, useState} from "react"
 import Link from "next/link"
 import { Archive, PencilSimple, ToggleLeft, ToggleRight, UploadSimple } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
@@ -88,10 +89,10 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
   const [sheetSheetOpen, setSheetSheetOpen] = useState(false)
   const [editSheet, setEditSheet] = useState<SheetRow | null>(null)
 
-  const [respToggleState, respToggleAction] = useActionState(togglePdtpResponsibleActiveAction, INITIAL_STATE)
-  const [sheetToggleState, sheetToggleAction] = useActionState(togglePdtpSheetActiveAction, INITIAL_STATE)
-  const [publishState, publishAction] = useActionState(publishPdtpCatalogActivityAction, INITIAL_STATE)
-  const [retireState, retireAction] = useActionState(retirePdtpCatalogActivityAction, INITIAL_STATE)
+  const [respToggleState, respToggleAction] = useFormAction(togglePdtpResponsibleActiveAction, { initialState: INITIAL_STATE })
+  const [sheetToggleState, sheetToggleAction] = useFormAction(togglePdtpSheetActiveAction, { initialState: INITIAL_STATE })
+  const [publishState, publishAction] = useFormAction(publishPdtpCatalogActivityAction, { initialState: INITIAL_STATE })
+  const [retireState, retireAction] = useFormAction(retirePdtpCatalogActivityAction, { initialState: INITIAL_STATE })
 
   useEffect(() => {
     if (respToggleState.message) {

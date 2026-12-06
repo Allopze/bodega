@@ -17,22 +17,22 @@ export function BackupDestinationsForm({ initialConfig, localPath }: Props) {
   const [saving, setSaving] = useState<"cloudreve" | "path" | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [probe, setProbe] = useState<{ ok: boolean; message: string } | null>(null)
-
   const applyConfig = useCallback(async (input: Partial<BackupConfig>) => {
     setMessage(null)
     setSaving(input.cloudreveBackupsEnabled !== undefined ? "cloudreve" : "path")
     try {
-      const updated = await updateBackupConfigAction(input)
-      setConfig(updated)
-      setPathDraft(updated.cloudreveBackupsPath)
-      setMessage({ ok: true, text: "Guardado" })
-    } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : "Error al guardar" })
+      const result = await updateBackupConfigAction(input)
+      if (!result.ok) {
+        setMessage({ ok: false, text: result.message })
+        return
+      }
+      setConfig(result.config)
+      setPathDraft(result.config.cloudreveBackupsPath)
+      setMessage({ ok: true, text: result.message })
     } finally {
       setSaving(null)
     }
   }, [])
-
   const testConnection = useCallback(async () => {
     setProbe(null)
     try {
@@ -41,7 +41,6 @@ export function BackupDestinationsForm({ initialConfig, localPath }: Props) {
       setProbe({ ok: false, message: err instanceof Error ? err.message : "Error al probar" })
     }
   }, [])
-
   return (
     <section id="backup-destinations" className="mb-5 scroll-mt-24 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
       <div className="flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3">

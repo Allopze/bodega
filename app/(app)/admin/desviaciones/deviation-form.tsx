@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { saveDeviationAction } from "./actions"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 import { DANO_LABELS, type DeviationRow } from "./deviation-list"
 
 interface DeviationFormProps {
@@ -29,10 +30,9 @@ interface DeviationFormProps {
 
 export function DeviationForm({ open, onClose, editRow }: DeviationFormProps) {
   const isEdit = !!editRow
-
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
-      const result = await saveDeviationAction(prev, formData)
+      const result = await runFormAction(saveDeviationAction, prev, formData)
       if (result.ok) {
         toast.success(result.message ?? "Desviación guardada")
         onClose()
@@ -43,7 +43,6 @@ export function DeviationForm({ open, onClose, editRow }: DeviationFormProps) {
     },
     INITIAL_STATE,
   )
-
   return (
     <Sheet open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <SheetContent>
@@ -66,14 +65,14 @@ export function DeviationForm({ open, onClose, editRow }: DeviationFormProps) {
             )}
             <FieldGroup className="gap-4">
               <Field
-                label="Desviación"
+              label="Desviación"
                 htmlFor="dev-label"
                 required
                 error={state.fieldErrors?.label?.[0]}
                 helper="Ej: «Extintor obstruido o sin acceso libre». Es el texto que verá quien registra."
               >
                 <Input
-                  id="dev-label"
+                id="dev-label"
                   name="label"
                   defaultValue={editRow?.label ?? ""}
                   error={!!state.fieldErrors?.label}
@@ -83,7 +82,7 @@ export function DeviationForm({ open, onClose, editRow }: DeviationFormProps) {
                 />
               </Field>
               <Field
-                label="Gravedad"
+              label="Gravedad"
                 htmlFor="dev-dano"
                 required
                 error={state.fieldErrors?.danoPotencial?.[0]}

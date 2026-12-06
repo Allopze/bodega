@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { updateEppFamilyAction } from "./actions"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 
 export interface EppFamilyEditRow {
   id: string
@@ -38,7 +39,7 @@ interface Props {
 export function EppFamilyForm({ open, onClose, family, categories }: Props) {
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
-      const result = await updateEppFamilyAction(prev, formData)
+      const result = await runFormAction(updateEppFamilyAction, prev, formData)
       if (result.ok) {
         toast.success(result.message ?? "Familia actualizada")
         onClose()
@@ -49,7 +50,6 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
     },
     INITIAL_STATE,
   )
-
   const [notApplicable, setNotApplicable] = React.useState(family?.lifespanNotApplicable ?? false)
 
   if (!family) return null
@@ -75,13 +75,13 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
                   `identityKey`. Las familias que creó el backfill se llaman como
                   uno de sus productos, y sin esto no había cómo corregirlas. */}
               <Field
-                label="Nombre de la familia"
+              label="Nombre de la familia"
                 htmlFor="fam-name"
                 error={state.fieldErrors?.canonicalName?.[0]}
                 helper="Agrupa las variantes. Cambiarlo recalcula la identidad con que el importador deduplica."
               >
                 <Input
-                  id="fam-name"
+                id="fam-name"
                   name="canonicalName"
                   defaultValue={family.canonicalName}
                   error={!!state.fieldErrors?.canonicalName}
@@ -100,13 +100,13 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field
-                  label="Marca"
+                label="Marca"
                   htmlFor="fam-brand"
                   error={state.fieldErrors?.brand?.[0]}
                   helper="Junto con el modelo identifica la familia para el importador."
                 >
                   <Input
-                    id="fam-brand"
+                  id="fam-brand"
                     name="brand"
                     defaultValue={family.brand ?? ""}
                     error={!!state.fieldErrors?.brand}
@@ -115,7 +115,7 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
                 </Field>
                 <Field label="Modelo" htmlFor="fam-model" error={state.fieldErrors?.model?.[0]}>
                   <Input
-                    id="fam-model"
+                  id="fam-model"
                     name="model"
                     defaultValue={family.model ?? ""}
                     error={!!state.fieldErrors?.model}
@@ -126,7 +126,7 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
 
               <Field label="Certificación" htmlFor="fam-cert" error={state.fieldErrors?.certification?.[0]}>
                 <Input
-                  id="fam-cert"
+                id="fam-cert"
                   name="certification"
                   defaultValue={family.certification ?? ""}
                   error={!!state.fieldErrors?.certification}
@@ -135,13 +135,14 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
               </Field>
 
               <Field
-                label="Pictograma (URL)"
+
+              label="Pictograma (URL)"
                 htmlFor="fam-pictogram"
                 error={state.fieldErrors?.pictogramUrl?.[0]}
                 helper="Imagen del EPP. Aparece en el comprobante de entrega que firma el trabajador."
               >
                 <Input
-                  id="fam-pictogram"
+                id="fam-pictogram"
                   name="pictogramUrl"
                   type="url"
                   defaultValue={family.pictogramUrl ?? ""}
@@ -151,14 +152,15 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
               </Field>
 
               <Field
-                label="Vida útil (meses)"
+
+              label="Vida útil (meses)"
                 htmlFor="fam-lifespan"
                 error={state.fieldErrors?.lifespanMonths?.[0] ?? state.fieldErrors?.lifespanNotApplicable?.[0]}
                 helper="Con un valor, Prevención marca como vencido el EPP entregado hace más de ese tiempo. En blanco queda «Sin definir» y se advierte en el listado."
               >
                 <div className="space-y-2">
                   <Input
-                    id="fam-lifespan"
+                  id="fam-lifespan"
                     name="lifespanMonths"
                     type="number"
                     min={1}
@@ -172,7 +174,7 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
                   {/* Distingue la decisión ("este EPP no caduca") del descuido
                       ("nadie lo llenó"), que antes se veían igual. */}
                   <Checkbox
-                    name="lifespanNotApplicable"
+                  name="lifespanNotApplicable"
                     value="true"
                     label="Este EPP no vence por diseño"
                     checked={notApplicable}

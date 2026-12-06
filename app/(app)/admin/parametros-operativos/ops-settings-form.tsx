@@ -15,6 +15,7 @@ import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { saveOperationalSettingsAction } from "./actions"
 import { PDF_DOCUMENT_LIST, PDF_ENGINE_LABELS } from "@/lib/pdf/engines"
 import type { PdfEngineSettings } from "@/lib/services/system-settings"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 
 interface OpsSettingsFormProps {
   current: {
@@ -42,7 +43,7 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
   const resuelta = office.worksites.find((w) => w.id === office.resolvedId)
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
-      const result = await saveOperationalSettingsAction(prev, formData)
+      const result = await runFormAction(saveOperationalSettingsAction, prev, formData)
       if (result.ok) {
         toast.success(result.message ?? "Parámetros guardados")
       } else if (result.message) {
@@ -52,7 +53,6 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
     },
     INITIAL_STATE,
   )
-
   return (
     <form action={formAction} className="space-y-6">
       {state.message && !state.ok && (
@@ -62,11 +62,12 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
       )}
 
       <Section
-        title="Bodega de origen"
+
+      title="Bodega de origen"
         description="Qué faena representa la oficina central: de ahí sale el stock de toda guía de despacho interna y ahí se registra la llegada del proveedor."
       >
         <Field
-          label="Faena que hace de oficina"
+        label="Faena que hace de oficina"
           htmlFor="officeWorksiteId"
           helper={
             office.configuredId
@@ -76,7 +77,7 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
           error={state.fieldErrors?.officeWorksiteId?.[0]}
         >
           <OptionSelect
-            id="officeWorksiteId"
+          id="officeWorksiteId"
             name="officeWorksiteId"
             defaultValue={office.configuredId}
             emptyLabel="Deducir por el nombre de la faena"
@@ -91,13 +92,13 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
 
       <Section title="Exportaciones" description="Tope de filas por archivo al exportar listados.">
         <Field
-          label="Máximo de filas por exportación"
+        label="Máximo de filas por exportación"
           htmlFor="exportMaxRows"
           helper={`Predeterminado: ${defaults.exportMaxRows}. Rango permitido: 100 a 100.000.`}
           error={state.fieldErrors?.exportMaxRows?.[0]}
         >
           <Input
-            id="exportMaxRows"
+          id="exportMaxRows"
             name="exportMaxRows"
             type="number"
             min={100}
@@ -110,17 +111,18 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
       </Section>
 
       <Section
-        title="Conciliación de compras"
+
+      title="Conciliación de compras"
         description="Diferencia en pesos que se acepta entre el total de la OC y el de la factura antes de marcar discrepancia."
       >
         <Field
-          label="Tolerancia de conciliación (CLP)"
+        label="Tolerancia de conciliación (CLP)"
           htmlFor="purchasingClpTolerance"
           helper={`Predeterminado: ${defaults.purchasingClpTolerance} (el peso de redondeo). Rango permitido: 0 a 100.000. No afecta el vínculo automático entre DTE y factura, que siempre exige calce exacto.`}
           error={state.fieldErrors?.purchasingClpTolerance?.[0]}
         >
           <Input
-            id="purchasingClpTolerance"
+          id="purchasingClpTolerance"
             name="purchasingClpTolerance"
             type="number"
             min={0}
@@ -133,17 +135,18 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
       </Section>
 
       <Section
-        title="Repuestos"
+
+      title="Repuestos"
         description="Cuándo una solicitud de repuestos puede enviarse sin las tres cotizaciones. Los servicios conservan la regla de siempre."
       >
         <Field
-          label="Monto bajo el cual no se exigen cotizaciones (CLP)"
+        label="Monto bajo el cual no se exigen cotizaciones (CLP)"
           htmlFor="repuestosQuotationThresholdClp"
           helper={`Predeterminado: ${formatCLP(defaults.repuestosQuotationThresholdClp)}. Bajo este monto una solicitud de repuestos puede enviarse con una cotización o sólo con precios estimados. 0 = siempre se exigen.`}
           error={state.fieldErrors?.repuestosQuotationThresholdClp?.[0]}
         >
           <Input
-            id="repuestosQuotationThresholdClp"
+          id="repuestosQuotationThresholdClp"
             name="repuestosQuotationThresholdClp"
             type="number"
             min={0}
@@ -158,26 +161,26 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
       <Section title="Mantención" description="Reglas de la orden de trabajo, del historial importado y del tablero de mantención.">
         <input type="hidden" name="mantencionActionTypeRequired__present" value="1" />
         <Checkbox
-          id="mantencionActionTypeRequired"
+        id="mantencionActionTypeRequired"
           name="mantencionActionTypeRequired"
           defaultChecked={current.mantencionActionTypeRequired === 1}
           label="Exigir el tipo de acción (preventiva, correctiva o predictiva) al crear una OT"
         />
         <input type="hidden" name="mantencionExcludeTestRows__present" value="1" />
         <Checkbox
-          id="mantencionExcludeTestRows"
+        id="mantencionExcludeTestRows"
           name="mantencionExcludeTestRows"
           defaultChecked={current.mantencionExcludeTestRows === 1}
           label="Al importar el historial, dejar fuera las filas marcadas como posible prueba (si no, se importan marcadas y el tablero no las cuenta)"
         />
         <Field
-          label="Días para que un hallazgo «mal estado» sin OT cuente como pendiente"
+        label="Días para que un hallazgo «mal estado» sin OT cuente como pendiente"
           htmlFor="mantencionFindingWithoutOtDays"
           helper={`Predeterminado: ${defaults.mantencionFindingWithoutOtDays}. Rango permitido: 1 a 60 días.`}
           error={state.fieldErrors?.mantencionFindingWithoutOtDays?.[0]}
         >
           <Input
-            id="mantencionFindingWithoutOtDays"
+          id="mantencionFindingWithoutOtDays"
             name="mantencionFindingWithoutOtDays"
             type="number"
             min={1}
@@ -191,13 +194,13 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
 
       <Section title="Notificaciones" description="Cuánto tiempo se conservan las notificaciones leídas antes de purga.">
         <Field
-          label="Retención (días)"
+        label="Retención (días)"
           htmlFor="notificationRetentionDays"
           helper={`Predeterminado: ${defaults.notificationRetentionDays}. Rango permitido: 7 a 3.650 días.`}
           error={state.fieldErrors?.notificationRetentionDays?.[0]}
         >
           <Input
-            id="notificationRetentionDays"
+          id="notificationRetentionDays"
             name="notificationRetentionDays"
             type="number"
             min={7}
@@ -211,13 +214,13 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
 
       <Section title="Adjuntos de soporte" description="Tamaño máximo que puede adjuntar un usuario al crear un ticket de soporte.">
         <Field
-          label="Adjunto máximo (MB)"
+        label="Adjunto máximo (MB)"
           htmlFor="feedbackAttachmentMaxMb"
           helper={`Predeterminado: ${defaults.feedbackAttachmentMaxMb}. Rango permitido: 1 a 20 MB.`}
           error={state.fieldErrors?.feedbackAttachmentMaxMb?.[0]}
         >
           <Input
-            id="feedbackAttachmentMaxMb"
+          id="feedbackAttachmentMaxMb"
             name="feedbackAttachmentMaxMb"
             type="number"
             min={1}
@@ -232,13 +235,13 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
       <Section title="Evidencias PDTP" description="Tamaño máximo y retención de las fotos asociadas a las ejecuciones PDTP.">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field
-            label="Foto máxima (MB)"
+          label="Foto máxima (MB)"
             htmlFor="pdtpEvidenceMaxMb"
             helper={`Predeterminado: ${defaults.pdtpEvidenceMaxMb}. Rango: 1 a 100 MB.`}
             error={state.fieldErrors?.pdtpEvidenceMaxMb?.[0]}
           >
             <Input
-              id="pdtpEvidenceMaxMb"
+            id="pdtpEvidenceMaxMb"
               name="pdtpEvidenceMaxMb"
               type="number"
               min={1}
@@ -249,13 +252,13 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
             />
           </Field>
           <Field
-            label="Retención (días)"
+          label="Retención (días)"
             htmlFor="pdtpEvidenceRetentionDays"
             helper={`Predeterminado: ${defaults.pdtpEvidenceRetentionDays}. Rango: 30 a 3.650 días.`}
             error={state.fieldErrors?.pdtpEvidenceRetentionDays?.[0]}
           >
             <Input
-              id="pdtpEvidenceRetentionDays"
+            id="pdtpEvidenceRetentionDays"
               name="pdtpEvidenceRetentionDays"
               type="number"
               min={30}
@@ -269,7 +272,8 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
       </Section>
 
       <Section
-        title="Motor de generación de PDF"
+
+      title="Motor de generación de PDF"
         description="Qué motor arma cada documento. Chromium abre la vista de impresión en un navegador sin interfaz; pdfcn compone el PDF directamente en el servidor."
       >
         <TableRoot framed={false}>
@@ -290,7 +294,7 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
                     </TableCell>
                     <TableCell>
                       <OptionSelect
-                        id={`pdfEngine-${spec.id}`}
+                      id={`pdfEngine-${spec.id}`}
                         name={`pdfEngine.${spec.id}`}
                         defaultValue={pdfEngines[spec.id]}
                         disabled={unico}
