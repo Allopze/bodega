@@ -18,7 +18,7 @@ import {
   useTooltipProps,
 } from "@/components/ui/chart-interactions"
 import { formatCLP, formatQty } from "@/lib/utils"
-import { CHART_SERIES } from "@/lib/chart-palette"
+import { CHART_COLORS, CHART_SERIES } from "@/lib/chart-palette"
 import { ChartFrame, ChartHeadlineValue } from "./chart-frame"
 import { InteractiveLegend, useSeriesFocus, type LegendEntry } from "./chart-parts"
 
@@ -29,7 +29,17 @@ export interface CompositionSlice {
   key: string
   label: string
   value: number
+  /**
+   * Color estable de la categoría. Un estado (`vigente`, `vencido`) lo declara
+   * con los semánticos; sin él la categoría toma un tono de `CHART_SERIES`
+   * fijado por su **clave**, no por su tamaño: el mismo estado no puede cambiar
+   * de color según cuántos documentos haya hoy.
+   */
+  color?: string
 }
+
+/** Tope de arcos de una dona: de la sexta categoría en adelante va «Otros» en `reference`. */
+const MAX_COMPOSITION_SLICES = 6
 
 /**
  * Dona para **composición de un total** (gasto por módulo, estados
@@ -71,11 +81,22 @@ export function CompositionDonutChart({ data, title, description, totalLabel, fo
       if (current) current.value += slice.value
       else merged.set(slice.label, { ...slice })
     }
-    return [...merged.values()].sort((left, right) => right.value - left.value)
+    const ordered = [...merged.values()].sort((left, right) => right.value - left.value)
+    // El color de una categoría no puede depender de su posición en el ranking: se
+    // asigna por clave ordenada, así el mismo estado sale del mismo tono todos los días.
+    const byKey = [...ordered].sort((left, right) => left.key.localeCompare(right.key))
+    const palette = new Map(byKey.map((slice, index) => [slice.key, CHART_SERIES[index % CHART_SERIES.length]]))
+    const colored = ordered.map((slice) => ({ ...slice, color: slice.color ?? palette.get(slice.key) ?? CHART_COLORS.neutral }))
+    if (colored.length <= MAX_COMPOSITION_SLICES) return colored
+    // Más categorías que colores: las últimas se agrupan en «Otros», en `reference`,
+    // en vez de reciclar el color de la primera.
+    const head = colored.slice(0, MAX_COMPOSITION_SLICES - 1)
+    const rest = colored.slice(MAX_COMPOSITION_SLICES - 1)
+    return [...head, { key: "__otros", label: "Otros", value: rest.reduce((sum, slice) => sum + slice.value, 0), color: CHART_COLORS.neutral }]
   }, [data])
   const total = React.useMemo(() => slices.reduce((sum, slice) => sum + slice.value, 0), [slices])
   const config = React.useMemo<ChartConfig>(
-    () => Object.fromEntries(slices.map((slice, index) => [slice.key, { label: slice.label, color: CHART_SERIES[index % CHART_SERIES.length] }])),
+    () => Object.fromEntries(slices.map((slice) => [slice.key, { label: slice.label, color: slice.color }])),
     [slices],
   )
   if (slices.length === 0) return null
@@ -83,10 +104,10 @@ export function CompositionDonutChart({ data, title, description, totalLabel, fo
   const formatted = (value: number) => (format === "clp" ? formatCLP(value) : formatQty(value))
   // Una porción se resalta al apuntar su arco o su rótulo en la leyenda.
   const highlightedKey = focus.focusedKey ?? (activeIndex === null ? null : slices[activeIndex]?.key ?? null)
-  const legend: LegendEntry[] = slices.map((slice, index) => ({
+  const legend: LegendEntry[] = slices.map((slice) => ({
     key: slice.key,
     label: slice.label,
-    color: CHART_SERIES[index % CHART_SERIES.length] ?? CHART_SERIES[0],
+    color: slice.color ?? CHART_COLORS.neutral,
     swatch: "box",
     value: formatted(slice.value),
   }))
@@ -103,14 +124,14 @@ export function CompositionDonutChart({ data, title, description, totalLabel, fo
             <span className="text-xs text-[var(--color-text-muted)]">{totalLabel}</span>
           </p>
           <div className="mt-2 flex h-3 w-full overflow-hidden rounded-full bg-[var(--color-surface-2)]" aria-hidden>
-            {slices.map((slice, index) => (
-              <div key={slice.key} style={{ width: `${(slice.value / total) * 100}%`, background: CHART_SERIES[index % CHART_SERIES.length] }} />
+            {slices.map((slice) => (
+              <div key={slice.key} style={{ width: `${(slice.value / total) * 100}%`, background: slice.color }} />
             ))}
           </div>
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-            {slices.map((slice, index) => (
+            {slices.map((slice) => (
               <li key={slice.key} className="flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
-                <span className="size-2 rounded-full" style={{ background: CHART_SERIES[index % CHART_SERIES.length] }} aria-hidden />
+                <span className="size-2 rounded-full" style={{ background: slice.color }} aria-hidden />
                 {slice.label}: <span className="font-semibold tabular-nums text-[var(--color-text)]">{formatted(slice.value)}</span>
               </li>
             ))}
@@ -129,7 +150,7 @@ export function CompositionDonutChart({ data, title, description, totalLabel, fo
                 {slices.map((slice, index) => (
                   <Cell
                     key={slice.key}
-                    fill={CHART_SERIES[index % CHART_SERIES.length]}
+                    fill={slice.color}
                     opacity={highlightedKey === null || highlightedKey === slice.key ? 1 : 0.4}
                     onMouseEnter={() => setActiveIndex(index)}
                     onMouseLeave={() => setActiveIndex(null)}

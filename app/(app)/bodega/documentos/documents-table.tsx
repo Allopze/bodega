@@ -6,14 +6,18 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { FileText } from "@phosphor-icons/react"
 import { formatDate, formatQty } from "@/lib/utils"
 import type { StockDocumentRow, StockCountDetailItem } from "@/lib/services/stock-documents"
+import { formatSignedQty } from "../format-quantity"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 
 /** Label + variante en un solo mapa (MetaBadge): el color lo decide el tipo. */
 const KIND_META: Record<string, StateMetaInput> = {
-  ajuste:     { label: "Ajuste",     variant: "neutral" },
-  desecho:    { label: "Baja",       variant: "warning" },
+  ajuste:
+  { label: "Ajuste",     variant: "neutral" },
+  desecho:
+  { label: "Baja",       variant: "warning" },
   devolucion: { label: "Devolución", variant: "success" },
-  conteo:     { label: "Conteo",     variant: "info"    },
+  conteo:
+  { label: "Conteo",     variant: "info"    },
 }
 
 export interface DocumentsTableProps {
@@ -25,7 +29,6 @@ export interface DocumentsTableProps {
 
 export function DocumentsTable({ documents, detail, highlightId }: DocumentsTableProps) {
   const [expanded, setExpanded] = React.useState<string | null>(highlightId ?? null)
-
   if (documents.length === 0) {
     return (
       <section className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)]">
@@ -37,7 +40,6 @@ export function DocumentsTable({ documents, detail, highlightId }: DocumentsTabl
       </section>
     )
   }
-
   return (
     <section className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)]">
       {/* Sin encabezado propio: el título y la descripción ya están en la página,
@@ -105,7 +107,7 @@ export function DocumentsTable({ documents, detail, highlightId }: DocumentsTabl
                       )}
                     </TableCell>
                     <TableCell className="text-right font-mono text-sm tabular-nums text-[var(--color-text)]">
-                      {doc.quantity === null ? "—" : `${doc.quantity > 0 ? "+" : ""}${doc.quantity}`}
+                      {doc.quantity === null ? "—" : formatSignedQty(doc.quantity)}
                     </TableCell>
                     <TableCell className="text-xs text-[var(--color-text-muted)]">{doc.authorName ?? "—"}</TableCell>
                   </TableRow>
@@ -125,7 +127,7 @@ export function DocumentsTable({ documents, detail, highlightId }: DocumentsTabl
                               </TableHeader>
                               <TableBody>
                                 {detail.items.map((item) => (
-                                  <TableRow key={item.productName} className="border-t border-[var(--color-border)]">
+                                  <TableRow key={item.productId ?? item.productName} className="border-t border-[var(--color-border)]">
                                     <TableCell className="text-[var(--color-text)]">
                                       {item.productName}
                                       {item.productSku && (
@@ -142,7 +144,7 @@ export function DocumentsTable({ documents, detail, highlightId }: DocumentsTabl
                                           ? "text-[var(--color-success)]"
                                           : "text-[var(--color-danger)]",
                                     ].join(" ")}>
-                                      {item.difference > 0 ? "+" : ""}{item.difference}
+                                      {formatSignedQty(item.difference)}
                                     </TableCell>
                                   </TableRow>
                                 ))}
@@ -184,7 +186,7 @@ export function DocumentsTable({ documents, detail, highlightId }: DocumentsTabl
                 <span>{formatDate(doc.at)}{doc.authorName ? ` · ${doc.authorName}` : ""}</span>
                 {doc.quantity !== null && (
                   <span className="font-mono font-semibold tabular-nums text-[var(--color-text)]">
-                    {doc.quantity > 0 ? "+" : ""}{doc.quantity}
+                    {formatSignedQty(doc.quantity)}
                   </span>
                 )}
               </div>

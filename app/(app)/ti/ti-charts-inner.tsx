@@ -6,6 +6,7 @@ import {
 import { CHART_COLORS, chartTooltipStyle } from "@/lib/chart-palette"
 import { compactCLP, type MaintenanceMonthPoint } from "@/lib/services/ti/dashboard"
 import { formatCLP } from "@/lib/utils"
+import { ChartDataTable } from "@/components/charts/chart-data-table"
 import { useChartMotion } from "@/components/ui/chart-interactions"
 
 export interface WorksiteGroupRow {
@@ -45,36 +46,6 @@ function Legend({ items }: { items: readonly { label: string; color: string; das
   )
 }
 
-/** Alternativa textual: los mismos datos del gráfico, en una tabla que se abre a demanda. */
-function DataTable({ caption, headers, rows }: { caption: string; headers: string[]; rows: (string | number)[][] }) {
-  return (
-    <details className="mt-3 text-xs">
-      <summary className="inline-flex min-h-11 sm:min-h-8 cursor-pointer items-center font-semibold text-[var(--color-primary-ink)] hover:underline">
-        Ver datos
-      </summary>
-      <div className="mt-2 max-h-64 overflow-auto">
-        <table className="w-full text-left text-[var(--color-text-muted)]">
-          <caption className="sr-only">{caption}</caption>
-          <thead>
-            <tr>{headers.map((h) => <th key={h} scope="col" className="py-1 pr-3 font-semibold text-[var(--color-text)]">{h}</th>)}</tr>
-          </thead>
-          <tbody>
-            {rows.map((row, i) => (
-              <tr key={i} className="border-t border-[var(--color-border)]">
-                {row.map((cell, j) => (
-                  j === 0
-                    ? <th key={j} scope="row" className="py-1 pr-3 font-normal">{cell}</th>
-                    : <td key={j} className="py-1 pr-3 tabular-nums">{cell}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
-  )
-}
-
 function WorksiteChart({ data }: { data: WorksiteGroupRow[] }) {
   const motion = useChartMotion()
   if (data.length === 0) return null
@@ -103,7 +74,7 @@ function WorksiteChart({ data }: { data: WorksiteGroupRow[] }) {
           </BarChart>
         </ResponsiveContainer>
       </div>
-      <DataTable
+      <ChartDataTable
         caption="Equipos por faena y estado"
         headers={["Faena", ...GROUPS.map((g) => g.label)]}
         rows={data.map((r) => [r.worksiteName, r.inUse, r.available, r.inRepair, r.other])}
@@ -147,7 +118,7 @@ function MaintenanceChart({ data }: { data: MaintenanceMonthPoint[] }) {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <DataTable
+      <ChartDataTable
         caption="Mantenciones por mes"
         headers={["Mes", "Cantidad", "Gasto"]}
         rows={data.map((p) => [p.label, p.count, formatCLP(p.cost)])}

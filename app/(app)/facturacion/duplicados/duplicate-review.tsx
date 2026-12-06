@@ -10,7 +10,7 @@ import { MetaBadge, metaFor, type StateMetaInput } from "@/components/states/sta
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { formatMoney } from "@/lib/services/billing/money"
 import { docTypeShortLabel, documentStatusLabel, formatDateShort, providerLabel } from "@/lib/services/billing/labels"
-import { detectDuplicatesAction, resolveDuplicateAction } from "./actions"
+import { resolveDuplicateAction } from "./actions"
 
 interface InvoiceSide {
   id: string
@@ -81,24 +81,6 @@ export function DuplicateReview({ candidates }: { candidates: DuplicateCandidate
 
   return (
     <div className="space-y-3">
-      <div className="flex justify-end">
-        <button
-          type="button"
-          disabled={isPending}
-          onClick={() => {
-            startTransition(async () => {
-              const result = await detectDuplicatesAction()
-              if (result.ok) toast.success(result.message)
-              else toast.error(result.message)
-              router.refresh()
-            })
-          }}
-          className="rounded-[var(--radius-md)] border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-2)] disabled:opacity-60"
-        >
-          {isPending ? "Revisando…" : "Buscar posibles duplicados"}
-        </button>
-      </div>
-
       {candidates.map((candidate) => (
         <article
           key={candidate.id}

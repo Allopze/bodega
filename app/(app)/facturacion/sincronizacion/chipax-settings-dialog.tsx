@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState, useEffect, useState } from "react"
+import { useEffect, useState} from "react"
 import { useRouter } from "next/navigation"
 import { LockKey } from "@phosphor-icons/react/dist/ssr"
 import { toast } from "@/lib/toast"
@@ -19,9 +19,10 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { useOperation } from "@/lib/hooks/use-operation"
-import type { ActionState } from "@/lib/validation/masters"
 import type { ChipaxAdminStatus } from "@/lib/services/billing/chipax-settings"
-import { clearChipaxSettingsAction, saveChipaxSettingsAction } from "../actions"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { clearChipaxSettingsAction, saveChipaxSettingsAction
+ } from "../actions"
 
 const SOURCE_LABEL = {
   system_settings: "guardada en la plataforma",
@@ -55,11 +56,7 @@ export function ChipaxSettingsDialog({ status }: { status: ChipaxAdminStatus }) 
   const [syncEnabled, setSyncEnabled] = useState(status.syncEnabled)
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
   const clear = useOperation()
-  const [state, formAction, pending] = useActionState<ActionState, FormData>(
-    saveChipaxSettingsAction,
-    { ok: false },
-  )
-
+  const [state, formAction, pending] = useFormAction(saveChipaxSettingsAction, { initialState: { ok: false }, })
   // Abrir el diálogo relee el estado del servidor. Sin esto, cerrar con Escape
   // después de mover un interruptor lo dejaba movido al reabrir: el diálogo
   // mostraba un cambio que nunca se guardó.
@@ -70,7 +67,6 @@ export function ChipaxSettingsDialog({ status }: { status: ChipaxAdminStatus }) 
     }
     setOpen(next)
   }
-
   useEffect(() => {
     if (!state.message) return
     if (state.ok) {
@@ -81,7 +77,6 @@ export function ChipaxSettingsDialog({ status }: { status: ChipaxAdminStatus }) 
       toast.error(state.message)
     }
   }, [state, router])
-
   function handleClear() {
     clear.run(clearChipaxSettingsAction, (result) => {
       setConfirmClearOpen(false)
@@ -90,14 +85,12 @@ export function ChipaxSettingsDialog({ status }: { status: ChipaxAdminStatus }) 
       router.refresh()
     })
   }
-
   useEffect(() => {
     if (clear.message && !clear.pending && !clear.message.startsWith("Guardado")) {
       toast.error(clear.message)
       clear.setMessage("")
     }
   }, [clear])
-
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -121,12 +114,13 @@ export function ChipaxSettingsDialog({ status }: { status: ChipaxAdminStatus }) 
             )}
 
             <Field
-              label="App ID"
+
+            label="App ID"
               htmlFor="chipax-app-id"
               helper={helperFor(status.fields.appId.source, status.canStoreSecrets)}
             >
               <Input
-                id="chipax-app-id"
+              id="chipax-app-id"
                 name="appId"
                 autoComplete="off"
                 disabled={!status.canStoreSecrets}
@@ -135,12 +129,13 @@ export function ChipaxSettingsDialog({ status }: { status: ChipaxAdminStatus }) 
             </Field>
 
             <Field
-              label="Secret Key"
+
+            label="Secret Key"
               htmlFor="chipax-secret-key"
               helper={helperFor(status.fields.secretKey.source, status.canStoreSecrets)}
             >
               <Input
-                id="chipax-secret-key"
+              id="chipax-secret-key"
                 name="secretKey"
                 type="password"
                 autoComplete="new-password"
@@ -167,7 +162,7 @@ export function ChipaxSettingsDialog({ status }: { status: ChipaxAdminStatus }) 
                   </p>
                 </div>
                 <Switch
-                  checked={syncEnabled}
+                checked={syncEnabled}
                   onCheckedChange={setSyncEnabled}
                   label="Habilitar la automatización diaria de Chipax"
                   id="chipax-sync-enabled"
@@ -203,7 +198,8 @@ export function ChipaxSettingsDialog({ status }: { status: ChipaxAdminStatus }) 
       </Dialog>
 
       <ConfirmDialog
-        open={confirmClearOpen}
+
+      open={confirmClearOpen}
         onOpenChange={setConfirmClearOpen}
         title="¿Restaurar la configuración del servidor?"
         description="Se borran las credenciales y los interruptores guardados en la plataforma, y Chipax vuelve a regirse por el .env del servidor. No cambia nada en Chipax."

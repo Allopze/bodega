@@ -74,8 +74,11 @@ function capped(docs: ChainDocument[]): { shown: ChainDocument[]; hidden: number
 }
 
 function ChainCode({ doc, current }: { doc: ChainDocument; current: boolean }) {
+  // UIUX-75: el chip medía 21 px de alto. La tira es la forma de saltar entre
+  // solicitud → OC → recepción y en faena se toca con guantes: 44 px en móvil,
+  // compacto desde `sm` (donde el puntero es fino).
   const className = cn(
-    "rounded-(--radius-sm) px-1.5 py-0.5 font-mono text-2xs transition-colors duration-(--duration-fast)",
+    "inline-flex min-h-11 items-center rounded-(--radius-sm) px-2 font-mono text-2xs transition-colors duration-(--duration-fast) sm:min-h-6 sm:px-1.5",
     current
       ? "bg-(--color-primary-tint) font-semibold text-(--color-primary-ink)"
       : "bg-(--color-surface-2) text-(--color-text-muted) hover:bg-(--color-primary-tint) hover:text-(--color-primary-ink)",
@@ -174,7 +177,7 @@ export async function DocumentChainStrip({ chain, current, currentCode, classNam
       {dossierHref && (
         <Link
           href={dossierHref}
-          className="ml-auto text-2xs font-medium text-(--color-primary) hover:underline underline-offset-2"
+          className="ml-auto inline-flex min-h-11 items-center text-2xs font-medium text-(--color-primary) hover:underline underline-offset-2 sm:min-h-6"
         >
           Ver expediente
         </Link>

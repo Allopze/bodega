@@ -32,6 +32,7 @@ import { buildSupplierPareto, paretoSummary } from "./analytics-pareto"
 import { rankingItems, rankingLeaderSummary } from "./analytics-rankings"
 import { LeadTimeSection } from "./lead-time-section"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
+import { issuedViewHref } from "../compras/issued-view"
 
 export const metadata: Metadata = { title: "Analítica" }
 
@@ -96,9 +97,15 @@ export default async function AnaliticaPage({
   const supplierHref = (row: { key: string; module: string | null }) => {
     if (row.module === "Combustible") return canViewFuel ? `${FUEL_PATHS.consumoLitros}?seccion=tarjetas&proveedor=${row.key}` : undefined
     if (!canViewPurchasing) return undefined
-    const params = new URLSearchParams({ desde: data.filters.fromDate, hasta: data.filters.toDate, proveedor: row.key })
-    if (data.filters.worksiteId) params.set("faena", data.filters.worksiteId)
-    return `/compras?${params.toString()}`
+    // UIUX-08: el Pareto suma las OC emitidas del proveedor, así que el destino
+    // es la vista «emitidas» de la misma ventana; sin `estado` la lista lo
+    // mandaba a la bandeja de Compras, que no contiene esa población.
+    return issuedViewHref({
+      desde: data.filters.fromDate,
+      hasta: data.filters.toDate,
+      proveedor: row.key,
+      ...(data.filters.worksiteId ? { faena: data.filters.worksiteId } : {}),
+    })
   }
   const paretoRows = pareto.rows.map((row) => ({ ...row, href: row.isOther ? undefined : supplierHref(row) }))
   const paretoEmpty = data.filters.supplierId
@@ -110,7 +117,7 @@ export default async function AnaliticaPage({
       ? {
           label: "Sin proveedores con gasto en el período",
           hint: "El Pareto aparece cuando hay órdenes de compra emitidas o compras de combustible en el período.",
-          ...(canViewPurchasing ? { ctaLabel: "Ver compras", ctaHref: "/compras" } : {}),
+          ...(canViewPurchasing ? { ctaLabel: "Ver compras", ctaHref: issuedViewHref({ desde: data.filters.fromDate, hasta: data.filters.toDate }) } : {}),
         }
       : null
 
@@ -161,7 +168,15 @@ export default async function AnaliticaPage({
             // Dinero gastado: subir es mala noticia. Sin esto `KpiCard` usa
             // `up-good` y pintaba de verde un alza del 133 % (Fase 0 · 0.2).
             trendPolarity="up-bad"
-            href={canViewPurchasing ? "/compras" : undefined}
+            // UIUX-08: la cifra suma OC emitidas + combustible del filtro. El
+            // destino lleva a las OC emitidas de ESA ventana y ESA faena —la
+            // parte que /compras puede listar— en vez de a la bandeja, que no
+            // contiene ninguna de esas OC.
+            href={canViewPurchasing ? issuedViewHref({
+              desde: data.filters.fromDate,
+              hasta: data.filters.toDate,
+              ...(data.filters.worksiteId ? { faena: data.filters.worksiteId } : {}),
+            }) : undefined}
             glossary={canViewFuelCosts
               ? "Suma de las órdenes de compra emitidas en el período (fechadas por su día de emisión) y del gasto en combustible (transacciones Copec aceptadas), ambos con impuestos incluidos. La variación compara el período anterior de igual duración."
               : "Suma de las órdenes de compra emitidas en el período (fechadas por su día de emisión), con impuestos incluidos. El costo de combustible requiere permisos adicionales."}
@@ -171,7 +186,11 @@ export default async function AnaliticaPage({
             label="Órdenes de compra"
             value={data.kpis.purchaseOrderCount}
             detail={`Promedio con IVA ${formatCLP(data.kpis.averageOrderAmount)}`}
-            href={canViewPurchasing ? "/compras" : undefined}
+            href={canViewPurchasing ? issuedViewHref({
+              desde: data.filters.fromDate,
+              hasta: data.filters.toDate,
+              ...(data.filters.worksiteId ? { faena: data.filters.worksiteId } : {}),
+            }) : undefined}
             glossary="Cantidad de órdenes de compra emitidas en el período, sin borradores, anuladas ni eliminadas. El promedio divide el gasto en OC (con impuestos) entre ese número."
           />
           {canViewFuelCosts && <KpiCard
@@ -225,7 +244,7 @@ export default async function AnaliticaPage({
             empty={data.spendByMonth.every((row) => row.totalAmount === 0) ? {
               label: "Aún no hay gasto en los últimos 12 meses",
               hint: "No se registraron órdenes de compra emitidas ni combustible en las faenas seleccionadas durante esta ventana. Revisa los filtros o que existan movimientos.",
-              ...(canViewPurchasing ? { ctaLabel: "Ver compras", ctaHref: "/compras" } : {}),
+              ...(canViewPurchasing ? { ctaLabel: "Ver compras", ctaHref: issuedViewHref({ desde: data.filters.fromDate, hasta: data.filters.toDate }) } : {}),
             } : null}
           >
             <ChartErrorBoundary chartName="la tendencia mensual">

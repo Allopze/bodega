@@ -36,7 +36,7 @@ export function WarrantyTable({ rows, hasFilters = false }: { rows: Row[]; hasFi
     <DataTable
       caption="Garantías de activos TI"
       columns={COLUMNS}
-      rows={rows as unknown as Record<string, unknown>[]}
+      rows={rows}
       searchKeys={["code", "brand", "model", "supplierName", "workerName"]}
       renderRow={(raw) => {
         const row = raw as unknown as Row

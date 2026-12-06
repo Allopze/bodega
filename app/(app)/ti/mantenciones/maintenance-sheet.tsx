@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -51,7 +52,7 @@ export function MaintenanceSheet({ trigger, assetId, suppliers, assets = [], edi
   const isEditing = Boolean(editMaintenance)
   const effectiveAssetId = editMaintenance?.assetId ?? assetId ?? ""
 
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await (isEditing ? updateMaintenanceAction : createMaintenanceAction)(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? (isEditing ? "Mantención actualizada" : "Mantención registrada"))
@@ -65,7 +66,11 @@ export function MaintenanceSheet({ trigger, assetId, suppliers, assets = [], edi
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, {
+    initialState: INITIAL_STATE,
+    keep: ["reportedIssue", "diagnosis", "workDone", "partsUsed", "technicianName", "cost", "observations"],
+  })
+  const kept = keptValues(state)
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -127,16 +132,16 @@ export function MaintenanceSheet({ trigger, assetId, suppliers, assets = [], edi
               </div>
 
               <Field label="Problema reportado">
-                <Textarea name="reportedIssue" defaultValue={editMaintenance?.reportedIssue ?? ""} maxLength={500} placeholder="Ej. pantalla no enciende" rows={3} />
+                <Textarea name="reportedIssue" defaultValue={kept("reportedIssue") ?? editMaintenance?.reportedIssue ?? ""} maxLength={500} placeholder="Ej. pantalla no enciende" rows={3} />
               </Field>
               <Field label="Diagnóstico">
-                <Textarea name="diagnosis" defaultValue={editMaintenance?.diagnosis ?? ""} maxLength={500} placeholder="Ej. flex dañado" rows={3} />
+                <Textarea name="diagnosis" defaultValue={kept("diagnosis") ?? editMaintenance?.diagnosis ?? ""} maxLength={500} placeholder="Ej. flex dañado" rows={3} />
               </Field>
               <Field label="Trabajo realizado" required error={state.fieldErrors?.workDone?.[0]}>
-                <Textarea name="workDone" defaultValue={editMaintenance?.workDone ?? ""} maxLength={1000} placeholder="Ej. reemplazo de pantalla 15.6 FHD" rows={4} />
+                <Textarea name="workDone" defaultValue={kept("workDone") ?? editMaintenance?.workDone ?? ""} maxLength={1000} placeholder="Ej. reemplazo de pantalla 15.6 FHD" rows={4} />
               </Field>
               <Field label="Repuestos utilizados">
-                <Textarea name="partsUsed" defaultValue={editMaintenance?.partsUsed ?? ""} maxLength={500} placeholder="Ej. panel LP156WFH-SPF2" rows={3} />
+                <Textarea name="partsUsed" defaultValue={kept("partsUsed") ?? editMaintenance?.partsUsed ?? ""} maxLength={500} placeholder="Ej. panel LP156WFH-SPF2" rows={3} />
               </Field>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -144,15 +149,15 @@ export function MaintenanceSheet({ trigger, assetId, suppliers, assets = [], edi
                   <OptionSelect name="supplierId" defaultValue={editMaintenance?.supplierId ?? ""} emptyLabel="Sin proveedor" placeholder="Sin proveedor" aria-label="Proveedor" options={suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name }))} />
                 </Field>
                 <Field label="Técnico responsable">
-                  <Input name="technicianName" defaultValue={editMaintenance?.technicianName ?? ""} maxLength={80} placeholder="Nombre del técnico (interno o externo)" />
+                  <Input name="technicianName" defaultValue={kept("technicianName") ?? editMaintenance?.technicianName ?? ""} maxLength={80} placeholder="Nombre del técnico (interno o externo)" />
                 </Field>
               </div>
 
               <Field label="Costo (CLP)">
-                <Input name="cost" type="number" defaultValue={editMaintenance?.cost ?? 0} min={0} step={1} placeholder="0" />
+                <Input name="cost" type="number" defaultValue={kept("cost") ?? editMaintenance?.cost ?? 0} min={0} step={1} placeholder="0" />
               </Field>
               <Field label="Observaciones">
-                <Textarea name="observations" defaultValue={editMaintenance?.observations ?? ""} maxLength={500} rows={3} />
+                <Textarea name="observations" defaultValue={kept("observations") ?? editMaintenance?.observations ?? ""} maxLength={500} rows={3} />
               </Field>
             </FieldGroup>
           </SheetBody>

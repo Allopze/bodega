@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { Warning, Trash } from "@phosphor-icons/react"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Field } from "@/components/ui/field"
@@ -46,7 +47,7 @@ export function DiscardPanel({
   // El aviso y el cierre salen dentro de la acción: la hoja queda montada
   // después de revalidar, así que sin cerrarla seguiría abierta sobre datos
   // viejos (antes la cerraba el remontaje de toda la plataforma).
-  const [state, action, pending] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, action, pending] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await discardStockAction(prev, formData)
     if (result.ok) {
       if (result.message) toast.success(result.message)
@@ -57,7 +58,8 @@ export function DiscardPanel({
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["quantity", "reason", "notes"] })
+  const kept = keptValues(state)
 
   const selected = products.find((product) => product.productId === productId)
   const withStock = products.filter((product) => product.quantity > 0)
@@ -114,6 +116,7 @@ export function DiscardPanel({
             min="0.01"
             max={selected ? String(selected.quantity) : undefined}
             placeholder="0"
+            defaultValue={kept("quantity")}
             disabled={!productId}
             required
             error={!!state.fieldErrors?.quantity}
@@ -126,6 +129,7 @@ export function DiscardPanel({
             id="discardReason"
             name="reason"
             placeholder="Ej: dañado en faena, vencido, contaminado..."
+            defaultValue={kept("reason")}
             disabled={!productId}
             required
             error={!!state.fieldErrors?.reason}
@@ -138,6 +142,7 @@ export function DiscardPanel({
             name="notes"
             rows={2}
             placeholder="Información adicional sobre la baja..."
+            defaultValue={kept("notes")}
             disabled={!productId}
             error={!!state.fieldErrors?.notes}
           />

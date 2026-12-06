@@ -4,7 +4,7 @@ import { fuelVehicleOperationalIntervals, fuelVehicles } from "@/db/schema"
 import { auth } from "@/lib/auth/auth"
 import { can } from "@/lib/auth/can"
 import { formatDate, todayInChile } from "@/lib/utils"
-import { VehicleDecommissionButton, VehicleReactivateButton } from "./vehicle-estado-dialogs"
+import { VehicleEstadoActions } from "./vehicle-estado-actions"
 
 /**
  * Línea de estado de la ficha (2026-12-02): si el equipo está dado de baja, desde cuándo y por qué, y las
@@ -40,8 +40,15 @@ export async function VehicleFichaEstado({ vehicleId }: { vehicleId: string }) {
           {open?.reason ? <>. Motivo: <span className="text-[var(--color-text)]">{open.reason}</span></> : null}
         </span>
       ) : null}
-      {canDecommission ? <VehicleDecommissionButton vehicleId={vehicleId} code={code} today={todayInChile()} /> : null}
-      {canReactivate ? <VehicleReactivateButton vehicleId={vehicleId} code={code} /> : null}
+      {canDecommission || canReactivate ? (
+        <VehicleEstadoActions
+          vehicleId={vehicleId}
+          code={code}
+          today={todayInChile()}
+          canDecommission={canDecommission}
+          canReactivate={canReactivate}
+        />
+      ) : null}
     </div>
   )
 }

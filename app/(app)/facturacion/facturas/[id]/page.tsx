@@ -140,12 +140,12 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
               <Detail label="Estado tributario" value={document.label} hint={document.hint} />
             </dl>
 
-            <div className="mt-4 grid gap-x-6 gap-y-2 border-t border-[var(--color-border)] pt-3 sm:grid-cols-4">
+            <dl className="mt-4 grid gap-x-6 gap-y-2 border-t border-[var(--color-border)] pt-3 sm:grid-cols-4">
               <Amount label="Neto" amount={invoice.netAmount} currency={invoice.currency} />
               <Amount label="Exento" amount={invoice.exemptAmount} currency={invoice.currency} />
               <Amount label="IVA" amount={invoice.taxAmount} currency={invoice.currency} />
               <Amount label="Total" amount={invoice.totalAmount} currency={invoice.currency} emphasis />
-            </div>
+            </dl>
 
             {(invoice.netAmount === null || invoice.taxAmount === null) && (
               <p className="mt-2 text-xs text-[var(--color-text-subtle)]">

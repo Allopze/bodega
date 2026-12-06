@@ -110,7 +110,7 @@ export function DevicesTable({ app, rows, filtered }: { app: FieldAppId; rows: D
     <DataTable
       caption="Teléfonos con la app instalada o abierta"
       columns={columns}
-      rows={rows as unknown as Record<string, unknown>[]}
+      rows={rows}
       searchKeys={["platform", "userName", "worksiteName", "linkLabel", "version"]}
       framed={false}
       pageSize={25}

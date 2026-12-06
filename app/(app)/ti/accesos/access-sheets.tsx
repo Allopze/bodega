@@ -1,9 +1,10 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { Plus } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Field, FieldGroup } from "@/components/ui/field"
@@ -93,14 +94,15 @@ export function AccessSheet({ systems, onClose, fixed, workers, initialWorkerId 
     ? (fixed.status ? { status: fixed.status, notes: fixed.notes ?? null } : null)
     : loaded ? lookup?.existing ?? null : null
 
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await upsertSystemAccessAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Acceso actualizado")
       onClose()
     } else if (result.message && !result.fieldErrors) toast.error(result.message)
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["notes"] })
+  const kept = keptValues(state)
 
   const systemName = systems.find((s) => s.id === systemId)?.name ?? ""
   const workerName = fixed?.workerName
@@ -169,7 +171,7 @@ export function AccessSheet({ systems, onClose, fixed, workers, initialWorkerId 
                   error={state.fieldErrors?.status?.[0]}
                 />
                 <Field label="Notas" helper="Fecha de alta, ticket asociado, motivo…" error={state.fieldErrors?.notes?.[0]}>
-                  <Textarea name="notes" maxLength={300} defaultValue={existing?.notes ?? ""} rows={3} />
+                  <Textarea name="notes" maxLength={300} defaultValue={kept("notes") ?? existing?.notes ?? ""} rows={3} />
                 </Field>
               </div>
             </FieldGroup>

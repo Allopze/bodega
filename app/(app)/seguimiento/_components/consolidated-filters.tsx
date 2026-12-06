@@ -3,10 +3,7 @@
 import { ExportLink } from "@/components/ui/export-button"
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
-import {
-  MagnifyingGlass,
-  SlidersHorizontal,
-} from "@phosphor-icons/react"
+import { MagnifyingGlass } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -91,7 +88,6 @@ export function ConsolidatedFilters({
 }: Props) {
   useWorksiteFilterPresence()
   const { setFilter, setFilters, clearFilters } = useUrlFilters()
-  const [sheetOpen, setSheetOpen] = React.useState(false)
   const [searchValue, setSearchValue] = React.useState(current.q)
 
   React.useEffect(() => {
@@ -148,6 +144,12 @@ export function ConsolidatedFilters({
     chips.push({ key: "hasta", label: "Hasta", value: current.hasta, displayValue: current.hasta })
   }
 
+  // UIUX-82: cuántos filtros viven dentro de «Más filtros». Sin el contador, quien
+  // volvía a la pantalla con tres filtros ocultos no sabía que veía un subconjunto
+  // salvo leyendo los chips. Mismo criterio que `invoice-filters.tsx`: lo que ya se
+  // lee en un control de la barra no cuenta.
+  const overflowCount = chips.filter((chip) => !chip.inBar).length
+
   return (
     <div className="mb-4">
       <FilterToolbar
@@ -162,6 +164,20 @@ export function ConsolidatedFilters({
           clearFilters(["faena"])
         }}
         hasActiveFilters={chips.length > 0}
+        activeCount={overflowCount}
+        overflowTitle="Más filtros de seguimiento"
+        overflowDescription="Categoría de producto, solicitante, proveedor, rango de fechas y pendientes para la faena activa."
+        overflowFooter={false}
+        overflowFilters={({ close }) => (
+          <ConsolidatedFiltersAdvanced
+            categories={categories}
+            requesters={requesters}
+            suppliers={suppliers}
+            current={current}
+            setFilters={setFilters}
+            onApplied={close}
+          />
+        )}
         actions={
           // El nombre accesible empieza con el texto visible (WCAG 2.5.3).
           <ExportLink
@@ -199,7 +215,7 @@ export function ConsolidatedFilters({
 
         {/* Búsqueda textual */}
         <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5">
-          <div className="relative w-64 sm:w-72">
+          <div className="relative w-full sm:w-72">
             <MagnifyingGlass
               size={14}
               className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-subtle)] pointer-events-none"
@@ -209,12 +225,12 @@ export function ConsolidatedFilters({
               placeholder="Buscar por código, ítem, OC..."
               value={searchValue}
               onChange={(e) => setSearchValue(e.target.value)}
-              className="pl-8 text-xs h-9"
+              className="pl-8 text-xs"
               aria-label="Buscar en el seguimiento de solicitudes"
             />
           </div>
           {searchValue !== current.q && (
-            <Button type="submit" size="sm" variant="secondary" className="h-9 text-xs">
+            <Button type="submit" variant="secondary" className="shrink-0 text-xs">
               Buscar
             </Button>
           )}
@@ -225,7 +241,7 @@ export function ConsolidatedFilters({
           value={current.estado || "en_curso"}
           onValueChange={(val) => setFilter("estado", val)}
         >
-          <SelectTrigger className="w-48 text-xs h-9" aria-label="Filtrar por estado">
+          <SelectTrigger className="w-48 text-xs" aria-label="Filtrar por estado">
             <SelectValue placeholder="En curso" />
           </SelectTrigger>
           <SelectContent>
@@ -239,30 +255,7 @@ export function ConsolidatedFilters({
             ))}
           </SelectContent>
         </Select>
-
-        {/* Botón Filtros avanzados (Sheet) */}
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => setSheetOpen(true)}
-          className="gap-1.5 h-9 text-xs"
-        >
-          <SlidersHorizontal size={14} />
-          Más filtros
-        </Button>
       </FilterToolbar>
-
-      {/* Drawer lateral de filtros avanzados */}
-      <ConsolidatedFiltersAdvanced
-        open={sheetOpen}
-        onOpenChange={setSheetOpen}
-        categories={categories}
-        requesters={requesters}
-        suppliers={suppliers}
-        current={current}
-        setFilters={setFilters}
-      />
     </div>
   )
 }

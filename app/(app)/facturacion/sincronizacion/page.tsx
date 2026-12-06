@@ -276,7 +276,7 @@ export default async function BillingSyncPage() {
                               <p className="line-clamp-2">{run.errorSummary.split(" | ")[0]}</p>
                               {run.errorSummary.includes(" | ") && (
                                 <details>
-                                  <summary className="cursor-pointer text-[var(--color-text-subtle)] hover:text-[var(--color-text)]">
+                                  <summary className="inline-flex min-h-11 cursor-pointer items-center text-[var(--color-text-subtle)] hover:text-[var(--color-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-6">
                                     Ver los {run.errorSummary.split(" | ").length} mensajes
                                   </summary>
                                   <p className="mt-1 whitespace-pre-line">{run.errorSummary.split(" | ").join("\n")}</p>

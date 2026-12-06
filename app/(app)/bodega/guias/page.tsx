@@ -53,7 +53,6 @@ export default async function DispatchGuidesPage({
   let session
   try { session = await requirePermission("warehouse:view_guides") }
   catch { redirect(`/forbidden?desde=${encodeURIComponent("/bodega/guias")}`) }
-
   const sp = await searchParams
   const estadoParam = readParam(sp.estado)
   // Un tramo de antigüedad sólo existe para las despachadas: elegirlo fija el estado.
@@ -68,7 +67,6 @@ export default async function DispatchGuidesPage({
   const q = readParam(sp.q).trim()
   const now = new Date()
   const scopeSql = worksiteScopeSql(session, dispatchGuides.destinationWorksiteId)
-
   // Mismas faenas visibles y misma faena por defecto que Stock, Movimientos y
   // Documentos (BOD-06). Las guías sólo tienen como destino una faena, nunca la
   // oficina: si la bodega propia no ha recibido ninguna, partir en ella dejaría
@@ -83,7 +81,6 @@ export default async function DispatchGuidesPage({
     ? ownCandidate
     : ""
   const faena = resolveFaena(readParam(sp.faena), ownWorksiteId)
-
   // Lo primero que hace la bodega con esta lista es confirmar lo que llegó, así
   // que parte en "Por confirmar" (guías despachadas) cuando hay alguna. `todos`
   // es la elección explícita de ver todas; una búsqueda por folio tampoco se
@@ -93,7 +90,6 @@ export default async function DispatchGuidesPage({
     : await countDispatchGuides({ scopeSql, destinationWorksiteId: faena || undefined, status: "dispatched" })
   const defaultedToDispatched = !explicitStatus && dispatchedInScope > 0
   const estado: DispatchGuideStatus | undefined = explicitStatus ?? (defaultedToDispatched ? "dispatched" : undefined)
-
   const filters = {
     scopeSql,
     q,
@@ -103,7 +99,6 @@ export default async function DispatchGuidesPage({
     to: hasta || undefined,
     dispatchedAgeSql: guideAgeFilterSql(ageFilter, now),
   }
-
   // Gráficos (CHART-037): el tiempo hasta confirmar mide las guías emitidas en el período
   // elegido —por defecto los últimos 6 meses— y la antigüedad es la foto de ahora, sin período.
   const transitFrom = desde || addDays(todayInChile(), -Math.round(TRANSIT_DEFAULT_MONTHS * 30.4))
@@ -113,10 +108,8 @@ export default async function DispatchGuidesPage({
   ])
   const transit = shapeGuideTransit(transitRows)
   const transitWindow = transitWindowText({ from: transitFrom, to: hasta || undefined, chosen: Boolean(desde || hasta), months: TRANSIT_DEFAULT_MONTHS })
-
   const total = await countDispatchGuides(filters)
   const pagination = resolvePagination({ pageParam: sp.page, totalItems: total, pageSize: DEFAULT_PAGE_SIZE })
-
   const guides = await listDispatchGuides({ ...filters, limit: pagination.limit, offset: pagination.offset })
 
   // Cuándo salió cada guía por confirmar: es lo que dice cuánto lleva esperando
@@ -130,7 +123,6 @@ export default async function DispatchGuidesPage({
     : []
   const dispatchedAtById: Record<string, string> = {}
   for (const row of dispatchedRows) if (row.dispatchedAt) dispatchedAtById[row.id] = row.dispatchedAt
-
   return (
     <PageContainer>
       <PageHeader
@@ -151,41 +143,54 @@ export default async function DispatchGuidesPage({
         current={{ estado: estado ?? "", estadoByDefault: defaultedToDispatched, faena, desde, hasta, q, antiguedad: ageFilter }}
       />
 
-      <GuideCharts
-        transit={transit}
-        windowText={transitWindow}
-        from={transitFrom}
-        to={hasta || undefined}
-        ageCounts={ageCounts}
-        ageActive={ageFilter}
-        faena={faena}
-        excelPermission={can(session, "warehouse:export") ? "warehouse:export" : undefined}
-      />
-
-      {total === 0 ? (
-        <div className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
-          <EmptyState
-            icon={<Truck size={24} />}
-            title={q || estado || desde || hasta || faena || ageFilter ? "Sin guías con estos filtros" : "Todavía no hay guías de despacho"}
-            description={q || estado || desde || hasta || faena || ageFilter
-              ? "Ninguna guía coincide con lo que filtraste. Quita algún filtro para ver más."
-              : "Las guías se crean automáticamente desde una recepción en oficina cuando hay bienes que deben continuar hacia una faena."}
-            action={q || estado || desde || hasta || faena || ageFilter ? (
-              <Button asChild variant="secondary" size="sm">
-                <Link href="/bodega/guias?estado=todos&faena=todas">Ver todas las guías</Link>
-              </Button>
-            ) : undefined}
+      {/* UIUX-87: en el teléfono manda lo accionable —la lista de guías por
+          confirmar— y el análisis va después; desde `lg` se conserva el orden de
+          escritorio (gráficos y luego lista). Es orden visual, un solo render. */}
+      <div className="flex flex-col">
+        <div className="order-2 max-lg:mt-4 lg:order-1">
+          <GuideCharts
+            transit={transit}
+            windowText={transitWindow}
+            from={transitFrom}
+            to={hasta || undefined}
+            ageCounts={ageCounts}
+            ageActive={ageFilter}
+            faena={faena}
+            excelPermission={can(session, "warehouse:export") ? "warehouse:export" : undefined}
           />
         </div>
-      ) : (
-        <>
-          <DispatchGuidesTable guides={guides} dispatchedAtById={dispatchedAtById} />
-          <ServerPagination
-            pagination={pagination}
-            hrefForPage={(page) => buildPaginationHref("/bodega/guias", sp, page)}
-          />
-        </>
-      )}
+
+        <div className="order-1 lg:order-2">
+          {total === 0 ? (
+            <div className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
+              <EmptyState
+                icon={<Truck size={24} />}
+                title={q || estado || desde || hasta || faena || ageFilter ? "Sin guías con estos filtros" : "Todavía no hay guías de despacho"}
+                description={q || estado || desde || hasta || faena || ageFilter
+                  ? "Ninguna guía coincide con lo que filtraste. Quita algún filtro para ver más."
+                  : "Las guías se crean automáticamente desde una recepción en oficina cuando hay bienes que deben continuar hacia una faena."}
+                action={q || estado || desde || hasta || faena || ageFilter ? (
+                  <Button asChild variant="secondary" size="sm">
+                    <Link href="/bodega/guias?estado=todos&faena=todas">Ver todas las guías</Link>
+                  </Button>
+                ) : undefined}
+              />
+            </div>
+          ) : (
+            <>
+              <DispatchGuidesTable
+                guides={guides}
+                dispatchedAtById={dispatchedAtById}
+                canReceive={can(session, "warehouse:receive_guide")}
+              />
+              <ServerPagination
+                pagination={pagination}
+                hrefForPage={(page) => buildPaginationHref("/bodega/guias", sp, page)}
+              />
+            </>
+          )}
+        </div>
+      </div>
     </PageContainer>
   )
 }

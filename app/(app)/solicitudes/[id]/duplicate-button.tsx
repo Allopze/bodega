@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useEffect } from "react"
+import {useEffect} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { duplicateRequest } from "../actions"
@@ -8,7 +9,7 @@ import { toast } from "@/lib/toast"
 import { QUOTATION_TYPES } from "@/lib/request-types"
 
 export function DuplicateButton({ requestId, requestType }: { requestId: string; requestType: string }) {
-  const [state, action] = useActionState(duplicateRequest, INITIAL_STATE)
+  const [state, action] = useFormAction(duplicateRequest, { initialState: INITIAL_STATE })
 
   useEffect(() => {
     if (state.ok === false && state.message) {

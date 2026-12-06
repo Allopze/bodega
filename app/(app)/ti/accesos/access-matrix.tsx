@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { Check, Plus } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Switch } from "@/components/ui/switch"
 import { IT_ACCESS_STATUS_META } from "@/lib/services/ti/constants"
@@ -102,7 +103,7 @@ export function AccessMatrix({ workers, systems, canManage, showAll, systemFilte
       : `${workers.length} ${workers.length === 1 ? "trabajador con accesos registrados" : "trabajadores con accesos registrados"}.`
 
   return (
-    <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+    <Card role="region" aria-label="Matriz de accesos por trabajador" className="p-5 shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-h2">Matriz de accesos por trabajador</h2>
@@ -310,6 +311,6 @@ export function AccessMatrix({ workers, systems, canManage, showAll, systemFilte
           onClose={() => setEditing(null)}
         />
       )}
-    </section>
+    </Card>
   )
 }

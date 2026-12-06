@@ -168,7 +168,7 @@ export function GpsDeviceLinks({ devices, excluded, vehicles }: {
 
       {excluded.length > 0 ? (
         <details className="mt-4 rounded-[var(--radius)] border border-[var(--color-border)] px-3 py-2">
-          <summary className="cursor-pointer list-none text-sm font-medium text-[var(--color-text)] [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-medium text-[var(--color-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-9 [&::-webkit-details-marker]:hidden">
             Excluidas ({excluded.length})
           </summary>
           <div className="mt-3 space-y-3">

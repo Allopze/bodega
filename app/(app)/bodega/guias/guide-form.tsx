@@ -1,9 +1,10 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import Link from "next/link"
 import { Buildings, Plus, Trash, Truck } from "@phosphor-icons/react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -69,7 +70,11 @@ export function GuideForm({
   action,
   initial,
 }: GuideFormProps) {
-  const [state, formAction] = useActionState(action, INITIAL_STATE as ActionState)
+  const [state, formAction] = useFormAction(action, {
+    initialState: INITIAL_STATE as ActionState,
+    keep: ["notes"],
+  })
+  const kept = keptValues(state)
 
   const [destinationWorksiteId, setDestinationWorksiteId] = React.useState(initial?.destinationWorksiteId ?? "")
   const [dispatcherWorkerId, setDispatcherWorkerId] = React.useState(initial?.dispatcherWorkerId ?? "")
@@ -405,7 +410,7 @@ export function GuideForm({
               name="notes"
               rows={3}
               maxLength={1000}
-              defaultValue={initial?.notes ?? ""}
+              defaultValue={kept("notes") ?? initial?.notes ?? ""}
               placeholder="Indicaciones del despacho, condiciones de entrega, etc. (opcional)"
             />
           </Field>

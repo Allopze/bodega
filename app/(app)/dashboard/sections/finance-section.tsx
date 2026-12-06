@@ -20,6 +20,7 @@ import { ChartFrame } from "../charts/chart-frame"
 import { DebtAgingChart } from "@/components/charts/debt-aging-chart"
 import { ORDERS_ISSUED_METRIC, ORDERS_SPEND_METRIC, ORDERS_SPEND_TREND_POLARITY, spendVariationPct } from "../dashboard-metric-definitions"
 import { analyticsFilters, type DomainSectionsProps } from "./shared"
+import { issuedViewHref } from "@/app/(app)/compras/issued-view"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { fuelSourcesHref } from "@/lib/combustibles/coverage-notice"
 import { CoverageNotice } from "@/components/charts/coverage-notice"
@@ -225,7 +226,9 @@ export async function FinanceSection({ session, scope }: DomainSectionsProps) {
               trend={noOrders ? null : spendVariationPct(periodMetrics.spend.current, periodMetrics.spend.previous)}
               trendPolarity={ORDERS_SPEND_TREND_POLARITY}
               trendLabel={periodComparisonShortLabel(scope.period)}
-              href={noOrders && canCreateOrder ? `/compras/nueva${worksiteId ? `?faena=${worksiteId}` : ""}` : "/compras"}
+              // UIUX-08: el gasto son OC emitidas en el período; el destino es la
+              // vista «emitidas» de esa ventana y faena (la bandeja no las tiene).
+              href={noOrders && canCreateOrder ? `/compras/nueva${worksiteId ? `?faena=${worksiteId}` : ""}` : issuedViewHref({ period: scope.period, ...(worksiteId ? { faena: worksiteId } : {}) })}
               empty={noOrders ? { message: `Sin OC emitidas ${enPeriodo}`, ...(canCreateOrder ? { actionLabel: "Emitir una OC" } : {}) } : undefined} />
           )}
           {analytics && (
@@ -288,14 +291,16 @@ export async function FinanceSection({ session, scope }: DomainSectionsProps) {
       label: row.name,
       value: Math.round(row.totalAmount),
       detail: `${row.count} OC`,
-      // `analyticsScope.toDate` es inclusivo, que es lo que lee `/compras`: la
-      // lista reproduce exactamente el período que suma el ranking.
-      href: `/compras?${new URLSearchParams({
+      // UIUX-08: el ranking suma OC **emitidas** en la ventana del tablero, así
+      // que la fila abre la vista «emitidas» de Compras con esa misma ventana y
+      // faena. Antes apuntaba a la bandeja (borradores y anuladas) y la lista
+      // contradecía la cifra que la persona acababa de pulsar.
+      href: issuedViewHref({
         desde: analyticsScope.fromDate,
         hasta: analyticsScope.toDate,
-        ...(worksiteId ? { faena: worksiteId } : {}),
         proveedor: row.id,
-      })}`,
+        ...(worksiteId ? { faena: worksiteId } : {}),
+      }),
     })),
     ...(otherSpend >= 1 ? [{ key: "otros", label: "Otros proveedores", value: Math.round(otherSpend) }] : []),
   ]
@@ -311,7 +316,11 @@ export async function FinanceSection({ session, scope }: DomainSectionsProps) {
   const WORKSITE_LIMIT = 10
   const worksiteItems: RankedItems = (dashboardData?.worksitesBreakdown ?? [])
     .filter((row) => row.totalCost > 0)
-    .map((row) => ({ key: row.id, label: row.name, value: Math.round(row.totalCost), href: `/compras?faena=${row.id}` }))
+    // UIUX-08: `worksitesBreakdown.totalCost` es el acumulado histórico de OC
+    // emitidas (sin borradores ni anuladas): la fila abre la vista «emitidas»
+    // de esa faena, sin ventana. Antes `/compras?faena=` mostraba la bandeja
+    // —borradores y anuladas— y no el gasto que la barra acababa de sumar.
+    .map((row) => ({ key: row.id, label: row.name, value: Math.round(row.totalCost), href: issuedViewHref({ faena: row.id }) }))
 
   const sumOf = (items: RankedItems) => items.reduce((sum, item) => sum + item.value, 0)
 

@@ -7,13 +7,33 @@ import { getDashboardStats } from "@/lib/services/sst-module/dashboard"
 import { countTrainingOccurrencesByStatus, resolveTrainingOccurrenceYear } from "@/lib/services/prevention-training-occurrences"
 import { DASHBOARD_DOMAINS } from "../dashboard-domains"
 import { DASHBOARD_KPI, DomainSection } from "../dashboard-domain-shell"
-import { CHART_COLORS } from "@/lib/chart-palette"
+import { CHART_COLORS, CHART_STATE_PAIR } from "@/lib/chart-palette"
 import { SST_DOCUMENT_STATUS_LABELS } from "@/lib/prevention/privacy-inventory"
 import { DASHBOARD_GLOSSARY } from "../dashboard-glossary"
 import { detentionFigure } from "@/lib/ppa/detention-rate"
 import { CompositionDonutChart, StatusShareBar } from "../dashboard-domain-charts"
 
 import type { DomainSectionsProps } from "./shared"
+
+/**
+ * Color de cada estado documental en la dona de «Documentos por estado».
+ *
+ * Un estado no es una categoría (DESIGN.md § Gráficos › Paleta): «vigente» y
+ * «vencido» tienen que pintarse igual todos los días y no pueden compartir tono
+ * porque dos estados más hayan aparecido en el recuento. Los dos estados que
+ * importan —vigente, vencido— usan el par de estados, que se separa bajo
+ * daltonismo; el resto, un tono estable de la serie o la referencia.
+ */
+const SST_DOCUMENT_STATUS_COLORS: Record<string, string | undefined> = {
+  vigente: CHART_STATE_PAIR.good,
+  vencido: CHART_STATE_PAIR.bad,
+  aprobado: CHART_COLORS.blue,
+  en_revision: CHART_COLORS.amber,
+  observado: CHART_COLORS.signal,
+  borrador: CHART_COLORS.neutral,
+  reemplazado: CHART_COLORS.violet,
+  archivado: CHART_COLORS.slate,
+}
 
 // ── Cumplimiento y gobernanza ────────────────────────────────────────────────
 
@@ -107,6 +127,9 @@ export async function GovernanceSection({ session, worksiteScope, worksiteIds }:
                 data={Object.entries(docs.byStatus).map(([status, value]) => ({
                   // Antes salía el valor crudo del enum ("borrador: 99", "en revision").
                   key: status, label: SST_DOCUMENT_STATUS_LABELS[status] ?? status, value,
+                  // Un estado se pinta con su color, no con la serie categórica: «Vencido» no
+                  // puede salir del mismo verde que «Vigente» (UIUX-156).
+                  color: SST_DOCUMENT_STATUS_COLORS[status],
                 }))}
               />
             </ChartSlot>
@@ -116,8 +139,8 @@ export async function GovernanceSection({ session, worksiteScope, worksiteIds }:
               <StatusShareBar
                 title="Evaluaciones SST de trabajador" description="Reparto entre habilitados y no habilitados"
                 data={[
-                  { key: "habilitados", label: "Habilitados", value: sstStats.habilitados, color: CHART_COLORS.brand },
-                  { key: "noHabilitados", label: "No habilitados", value: sstStats.noHabilitados, color: CHART_COLORS.danger },
+                  { key: "habilitados", label: "Habilitados", value: sstStats.habilitados, color: CHART_STATE_PAIR.good },
+                  { key: "noHabilitados", label: "No habilitados", value: sstStats.noHabilitados, color: CHART_STATE_PAIR.bad },
                   { key: "borrador", label: "En borrador", value: sstStats.borrador, color: CHART_COLORS.neutral },
                 ]}
               />

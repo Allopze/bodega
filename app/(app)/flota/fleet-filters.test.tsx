@@ -88,16 +88,34 @@ describe("FleetFilters · faena", () => {
 })
 
 describe("FleetFilters · ubicación por confirmar", () => {
-  it("ofrece el filtro «Ubicación», por defecto en «Todas las ubicaciones»", () => {
+  it("vive en «Más filtros»: la barra no carga con un selector de una sola opción útil", () => {
     render(<FleetFilters {...props} current={{}} />)
+    expect(screen.queryByRole("combobox", { name: "Ubicación" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Más filtros" }))
     expect(screen.getByRole("combobox", { name: "Ubicación" }).textContent).toContain("Todas las ubicaciones")
   })
 
   it("con el filtro activo muestra su chip y el selector lo refleja", () => {
     nav.search = "ubicacion=confirmar"
     render(<FleetFilters {...props} current={{ ubicacion: "confirmar" }} />)
-    expect(screen.getByRole("combobox", { name: "Ubicación" }).textContent).toContain("Ubicación por confirmar")
+    expect(screen.getByText("Por confirmar")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
     expect(nav.replace).toHaveBeenCalledWith("/flota", { scroll: false })
+    fireEvent.click(screen.getByRole("button", { name: "Más filtros (1 activo)" }))
+    expect(screen.getByRole("combobox", { name: "Ubicación" }).textContent).toContain("Ubicación por confirmar")
+  })
+})
+
+describe("FleetFilters · filtros vacíos", () => {
+  it("sin responsables en los datos no ofrece el selector «Responsable»", () => {
+    render(<FleetFilters {...props} responsibleUsers={[]} current={{}} />)
+    expect(screen.queryByRole("combobox", { name: "Responsable" })).toBeNull()
+  })
+
+  it("el buscador no lleva rótulo visible encima: se nombra con aria-label como el resto de la barra", () => {
+    const { container } = render(<FleetFilters {...props} current={{}} />)
+    const input = screen.getByRole("searchbox", { name: "Buscar" })
+    expect(container.querySelector("label[for='fleet-search']")).toBeNull()
+    expect(input).toBeTruthy()
   })
 })

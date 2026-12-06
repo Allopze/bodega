@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { MetaBadge } from "@/components/states/state-badge"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { formatCLP, formatDate } from "@/lib/utils"
@@ -95,14 +96,15 @@ export function LicensePanel({ license, canManage, canEdit, workers, worksites, 
     ? available
     : 0
 
-  const [assignState, assignAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [assignState, assignAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await assignLicenseAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Licencia asignada")
       setOpen(false)
     } else if (result.message && !result.fieldErrors) toast.error(result.message)
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["area", "notes"] })
+  const assignKept = keptValues(assignState)
 
   // Revocar libera un cupo, pero un clic suelto en un enlace de 41×16 px no es
   // una decisión: se confirma diciendo qué pierde la persona y cuántos cupos
@@ -298,7 +300,7 @@ export function LicensePanel({ license, canManage, canEdit, workers, worksites, 
                 )}
                 {targetKind === "area" && (
                   <Field label="Área" required helper="Texto libre: gerencia, prevención, TI…" error={targetError}>
-                    <Input name="area" maxLength={80} />
+                    <Input name="area" maxLength={80} defaultValue={assignKept("area")} />
                   </Field>
                 )}
                 {targetKind === "worksite" && (
@@ -307,7 +309,7 @@ export function LicensePanel({ license, canManage, canEdit, workers, worksites, 
                   </Field>
                 )}
                 <Field label="Notas">
-                  <Textarea name="notes" maxLength={300} rows={3} />
+                  <Textarea name="notes" maxLength={300} defaultValue={assignKept("notes")} rows={3} />
                 </Field>
               </FieldGroup>
             </SheetBody>

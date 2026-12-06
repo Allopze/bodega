@@ -27,6 +27,8 @@ interface GuideActionsProps {
   itemCount: number
   receiverOptions: ComboboxOption[]
   defaultReceiverWorkerId: string
+  /** La ficha se abrió desde «Confirmar recepción» de la lista: el diálogo parte abierto. */
+  confirmOnOpen?: boolean
   reconciliationItems?: Array<{
     id: string
     name: string
@@ -60,19 +62,19 @@ export function GuideActions({
   itemCount,
   receiverOptions,
   defaultReceiverWorkerId,
+  confirmOnOpen = false,
   reconciliationItems = [],
   permissions,
 }: GuideActionsProps) {
   const router = useRouter()
   const { pending, run } = useOperation()
   const [dispatchOpen, setDispatchOpen] = React.useState(false)
-  const [receiveOpen, setReceiveOpen] = React.useState(false)
+  const [receiveOpen, setReceiveOpen] = React.useState(() => confirmOnOpen && permissions.receive)
   const [cancelOpen, setCancelOpen] = React.useState(false)
   const [receiverWorkerId, setReceiverWorkerId] = React.useState(defaultReceiverWorkerId)
   const [reason, setReason] = React.useState("")
   const [receivedQuantities, setReceivedQuantities] = React.useState<Record<string, string>>(() => pendingQuantities(reconciliationItems))
   const [differenceReasons, setDifferenceReasons] = React.useState<Record<string, string>>({})
-
   function handle(operation: () => Promise<{ ok: boolean; message?: string }>, onDone: () => void) {
     run(async () => {
       const result = await operation()
@@ -86,7 +88,6 @@ export function GuideActions({
       return result
     })
   }
-
   const isDraft = status === "draft"
   const isDispatched = status === "dispatched" || status === "partially_received"
   const canCancel = permissions.cancel
@@ -100,7 +101,6 @@ export function GuideActions({
   // unidad contable también se bloquea ahí (y en el servidor).
   const reconciliationBlockers = blockingSummary(reconciliationItems, receivedQuantities, differenceReasons)
   const hasInvalidReconciliation = reconciliationBlockers !== null
-
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button variant="secondary" asChild className="gap-1.5">

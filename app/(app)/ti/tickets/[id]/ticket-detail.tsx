@@ -2,9 +2,9 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useActionState } from "react"
 import { Clock } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { formatDateTime } from "@/lib/utils"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Callout } from "@/components/ui/callout"
@@ -89,11 +89,11 @@ export function TicketDetail({
   ticket, timeline, due, currentUserId, technicians, canManage, canInternal, canComment,
 }: TicketDetailProps) {
   const formRef = React.useRef<HTMLFormElement>(null)
-  const [commentState, commentAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [commentState, commentAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await commentTicketAction(prev, formData)
     if (result.ok) toast.success(result.message ?? "Comentario agregado")
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE })
   useFocusFirstInvalid(formRef, commentState)
   const kept = (commentState.ok ? {} : (commentState.data?.values ?? {})) as Record<string, string>
 

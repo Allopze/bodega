@@ -44,7 +44,7 @@ export function FleetGpsSourcesPanel({ rows, onOpenSettings, onVerifyOnway }: {
               ))}
               {row.technicalDetail ? (
                 <details className="text-xs text-[var(--color-text-subtle)]">
-                  <summary className="cursor-pointer">Detalle técnico</summary>
+                  <summary className="inline-flex min-h-11 cursor-pointer items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-6">Detalle técnico</summary>
                   <p className="mt-1 font-mono">{row.technicalDetail}</p>
                 </details>
               ) : null}

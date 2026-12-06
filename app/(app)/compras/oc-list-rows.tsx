@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useActionState, useTransition } from "react"
+import { useTransition} from "react"
 import { toast } from "@/lib/toast"
 import { Trash } from "@phosphor-icons/react"
 import { StateBadge } from "@/components/states/state-badge"
@@ -16,8 +16,8 @@ import { deleteOrderAction } from "./actions/order-cancel"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Button } from "@/components/ui/button"
 import { DELETABLE_ORDER_STATUSES } from "@/lib/services/purchasing.constants"
-import type { ActionState } from "@/lib/validation/operations"
 import type { OcRow } from "./oc-list.types"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { ocDeleteConfirmDescription, ocDisplayDate } from "./oc-list.types"
 
 /** La factura ya corresponde: llegó mercadería y la OC sigue abierta. */
@@ -38,36 +38,28 @@ function InvoiceCoverageLabel({ status }: { status: OcRow["invoiceReconciliation
   return null
 }
 
-
 export function OcTableRow({ row, canDelete = false, canSend = false }: { row: OcRow; canDelete?: boolean; canSend?: boolean }) {
   const router = useRouter()
-  const [issueState, issueAction] = useActionState<ActionState, FormData>(
-    issueAndSendOrderAction, INITIAL_STATE,
-  )
-  const [deleteState, deleteAction] = useActionState<ActionState, FormData>(
-    deleteOrderAction, INITIAL_STATE,
-  )
+  const [issueState, issueAction] = useFormAction(issueAndSendOrderAction, { initialState: INITIAL_STATE, })
+  const [deleteState, deleteAction] = useFormAction(deleteOrderAction, { initialState: INITIAL_STATE, })
   const [deletePending, startDeleteTransition] = useTransition()
   const [deleteOpen, setDeleteOpen] = React.useState(false)
-
   React.useEffect(() => {
     if (!deleteState.message) return
     if (deleteState.ok) toast.success(deleteState.message)
     else toast.error(deleteState.message)
   }, [deleteState])
-
   React.useEffect(() => {
     if (issueState.ok && issueState.message) toast.success(issueState.message)
     else if (issueState.ok === false && issueState.message && issueState !== INITIAL_STATE) {
       toast.error(issueState.message)
     }
   }, [issueState])
-
   const href = `/compras/${row.id}`
 
   return (
     <TableRow
-      className="cursor-pointer hover:bg-[var(--color-primary-tint)]"
+    className="cursor-pointer hover:bg-[var(--color-primary-tint)]"
       /* La fila conserva su rol implícito `row`: con role="link" encima, sus
          celdas quedaban sin padre `row` (axe aria-required-parents) y la tabla
          dejaba de anunciarse como tabla. El clic sigue como comodidad de
@@ -76,7 +68,7 @@ export function OcTableRow({ row, canDelete = false, canSend = false }: { row: O
     >
       <TableCell>
         <Link
-          href={href}
+        href={href}
           aria-label={`Ver OC ${row.code}`}
                 onClick={(e) => e.stopPropagation()}
                 className="font-mono text-xs text-(--color-text) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)"
@@ -98,7 +90,7 @@ export function OcTableRow({ row, canDelete = false, canSend = false }: { row: O
         {formatCLP(row.totalAmount)}
         {row.pendingCostLines > 0 && (
           <span
-            className="ml-1 text-2xs font-normal text-[var(--color-warning-ink)]"
+          className="ml-1 text-2xs font-normal text-[var(--color-warning-ink)]"
             title={`${row.pendingCostLines} servicio(s) con costo pendiente, no incluidos en el total`}
           >
             +{row.pendingCostLines} pend.
@@ -112,7 +104,7 @@ export function OcTableRow({ row, canDelete = false, canSend = false }: { row: O
             <form action={issueAction}>
               <input type="hidden" name="orderId" value={row.id} />
               <SubmitButton
-                label="Emitir OC"
+              label="Emitir OC"
                 loadingLabel="Emitiendo…"
                 variant="secondary"
                 size="sm"
@@ -136,7 +128,7 @@ export function OcTableRow({ row, canDelete = false, canSend = false }: { row: O
                 <Trash size={15} />
               </button>
               <ConfirmDialog
-                open={deleteOpen}
+              open={deleteOpen}
                 onOpenChange={setDeleteOpen}
                 title="¿Eliminar orden de compra?"
                 description={ocDeleteConfirmDescription(row.code)}
@@ -155,7 +147,7 @@ export function OcTableRow({ row, canDelete = false, canSend = false }: { row: O
         </div>
       </TableCell>
       {/* El orden de las celdas debe seguir a `COLUMNS` de oc-list.tsx: estaban
-          invertidas respecto a los encabezados, así que el badge de estado caía
+      invertidas respecto a los encabezados, así que el badge de estado caía
           bajo "Facturas" y el conteo bajo "Estado". */}
       <TableCellNum>
         {row.invoiceReconciliationStatus === "needs_review"
@@ -198,33 +190,26 @@ export function OcMobileCard({
   canDelete?: boolean
   canSend?: boolean
 }) {
-  const [issueState, issueAction] = useActionState<ActionState, FormData>(
-    issueAndSendOrderAction, INITIAL_STATE,
-  )
-  const [deleteState, deleteAction] = useActionState<ActionState, FormData>(
-    deleteOrderAction, INITIAL_STATE,
-  )
+  const [issueState, issueAction] = useFormAction(issueAndSendOrderAction, { initialState: INITIAL_STATE, })
+  const [deleteState, deleteAction] = useFormAction(deleteOrderAction, { initialState: INITIAL_STATE, })
   const [deletePending, startDeleteTransition] = useTransition()
   const [deleteOpen, setDeleteOpen] = React.useState(false)
-
   React.useEffect(() => {
     if (!issueState.message) return
     if (issueState.ok) toast.success(issueState.message)
     else toast.error(issueState.message)
   }, [issueState])
-
   React.useEffect(() => {
     if (!deleteState.message) return
     if (deleteState.ok) toast.success(deleteState.message)
     else toast.error(deleteState.message)
   }, [deleteState])
-
   return (
     <article className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <Link
-            href={`/compras/${row.id}`}
+          href={`/compras/${row.id}`}
             className="font-mono text-sm font-semibold text-[var(--color-text)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)"
           >
             {row.code}
@@ -269,7 +254,7 @@ export function OcMobileCard({
             <form action={issueAction}>
               <input type="hidden" name="orderId" value={row.id} />
               <SubmitButton
-                label="Emitir OC"
+              label="Emitir OC"
                 loadingLabel="Emitiendo…"
                 variant="secondary"
                 size="sm"
@@ -290,7 +275,7 @@ export function OcMobileCard({
                 Eliminar OC
               </Button>
               <ConfirmDialog
-                open={deleteOpen}
+              open={deleteOpen}
                 onOpenChange={setDeleteOpen}
                 title="¿Eliminar orden de compra?"
                 description={ocDeleteConfirmDescription(row.code)}

@@ -1,7 +1,9 @@
-import { and, inArray, isNull } from "drizzle-orm"
+import { and, inArray, isNull, type SQL } from "drizzle-orm"
 import { purchaseOrders } from "@/db/schema"
 import { COMPLETED_RECEIPT_ORDER_STATUSES } from "@/lib/work-queue-labels"
 import { orderNeedsInvoiceWork } from "@/lib/services/operational-work-queue"
+import { issuedOrderPredicate } from "@/lib/services/operational-period-metrics"
+import { eqFilter, periodSql, worksiteEqSql, type ListParams } from "@/lib/adquisiciones/list-query"
 
 /**
  * Qué OC pertenecen a la bandeja de Compras.
@@ -36,5 +38,44 @@ export function comprasInboxSql({ invoicePendingOnly }: { invoicePendingOnly: bo
           orderNeedsInvoiceWork,
         )
       : inArray(purchaseOrders.status, ["draft", "cancelled"]),
+  )
+}
+
+/* ── Vista «OC emitidas» ─────────────────────────────────────────────────────── */
+
+/**
+ * El predicado de la vista **«OC emitidas»** (`?estado=emitidas`, UIUX-08,
+ * ADQ-01). El rango está en la bandeja de Compras, que sólo admite
+ * `draft`/`cancelled`; las cifras del tablero, Analítica y Reportes cuentan en
+ * cambio OC `sent…closed` por su día de emisión, así que sus enlaces caían en
+ * una lista vacía o en otra población.
+ *
+ * La ventana y el alcance de la vista viven en `issued-view.ts`; acá queda el
+ * SQL porque este módulo ya depende de la base.
+ *
+ * OC emitidas en la ventana `[desde, hasta]` (fechas civiles, `hasta` INCLUSIVO
+ * como en el resto de las listas).
+ *
+ * Usa `issuedOrderPredicate`, la definición única de «OC emitida» del
+ * repositorio —fuera de borrador, sin anuladas, sin eliminadas, con fecha de
+ * emisión— y la fecha `issuedAt`, no la de creación. Es el mismo predicado con
+ * el que `getOperationalPeriodMetrics` cuenta `ordersIssued`, así que la cifra
+ * y la lista sólo pueden diferir por ventana.
+ */
+export function comprasIssuedSql({ desde, hasta }: { desde: string; hasta: string }) {
+  return and(issuedOrderPredicate(), periodSql(purchaseOrders.issuedAt, desde, hasta))
+}
+
+/**
+ * WHERE de la vista de emitidas: alcance de faena del rol ∩ faena elegida ∩
+ * proveedor ∩ ventana de emisión. Lo exporta para que la prueba de paridad
+ * cuente exactamente lo que el destino lista, en vez de rearmar el predicado.
+ */
+export function comprasIssuedListWhere(params: ListParams, base?: SQL) {
+  return and(
+    base,
+    comprasIssuedSql({ desde: params.desde, hasta: params.hasta }),
+    worksiteEqSql(purchaseOrders.worksiteId, params.faena),
+    eqFilter(purchaseOrders.supplierId, params.proveedor),
   )
 }

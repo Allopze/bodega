@@ -1,9 +1,10 @@
 import Link from "next/link"
 import type { InventoryMovementWithRelations } from "./types"
-import { formatDateTime } from "@/lib/utils"
+import { formatDateTime, formatQty } from "@/lib/utils"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ArrowSquareOut, ClockCounterClockwise } from "@phosphor-icons/react/dist/ssr"
 import { KardexExportButton } from "./kardex-export-button"
+import { formatSignedQty } from "./format-quantity"
 import { movementToneClass } from "./movement-labels"
 import { kardexTypeLabel } from "@/lib/bodega/kardex-labels"
 import { movementDocumentHref, movementFolio, referenceTypeLabel } from "./movement-href"
@@ -19,11 +20,11 @@ export interface KardexTableProps {
   worksites?: WorksiteOption[]
   canExport?: boolean
   /** Los folios del registro de mantención y de la OT son enlace sólo con permiso para abrir esas pantallas;
-   *  sin él se leen igual, como texto. */
+  *  sin él se leen igual, como texto. */
   canOpenMaintenanceRecord?: boolean
   canOpenWorkOrder?: boolean
   /** Sólo para redactar el vacío: distingue "no hay movimientos" de "tu
-   *  búsqueda no encontró ninguno". */
+  *  búsqueda no encontró ninguno". */
   searchQuery?: string
 }
 
@@ -68,14 +69,13 @@ function DocumentLink({
   ) : (
     <Link
       href={href}
-      className="group/doc inline-flex items-start gap-1 text-[var(--color-text-muted)] underline-offset-2 hover:text-[var(--color-text)] hover:underline"
+      className="group/doc inline-flex min-h-11 items-start gap-1 text-[var(--color-text-muted)] underline-offset-2 hover:text-[var(--color-text)] hover:underline md:min-h-0"
     >
       <span>{content}</span>
       <ArrowSquareOut size={11} aria-hidden className="mt-0.5 shrink-0" />
     </Link>
   )
   if (!isMaintenance || !movement.workOrderFolio) return doc
-
   // La OT va en su propia línea y con su propio enlace: un enlace dentro de otro no es HTML válido.
   const workOrder = (
     <>
@@ -107,7 +107,6 @@ export function KardexTable({
   // `return null` de antes hacía desaparecer el kardex entero al buscar algo
   // que sólo existía en el stock, sin decir por qué.
   const term = searchQuery.trim()
-
   return (
     <section className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-4">
@@ -168,15 +167,15 @@ export function KardexTable({
                         {m.worksite?.name ?? m.worksiteId}
                       </TableCell>
                       <TableCell className={`text-right font-mono tabular-nums text-sm font-semibold ${movementToneClass(m.type)}`}>
-                        {m.quantity > 0 ? "+" : ""}{m.quantity}
+                        {formatSignedQty(m.quantity)}
                       </TableCell>
                       {/* Antes y después: con sólo el saldo posterior no se puede
                           reconstruir un descuadre leyendo la fila. */}
                       <TableCell className="text-right font-mono tabular-nums text-xs text-[var(--color-text-muted)]">
                         {m.stockBefore !== undefined && (
-                          <span className="text-[var(--color-text-faint)]">{m.stockBefore} → </span>
+                          <span className="text-[var(--color-text-faint)]">{formatQty(m.stockBefore)} → </span>
                         )}
-                        <span className="text-sm text-[var(--color-text)]">{m.stockAfter}</span>
+                        <span className="text-sm text-[var(--color-text)]">{formatQty(m.stockAfter)}</span>
                       </TableCell>
                       <TableCell className="text-xs text-[var(--color-text-muted)]">
                         {m.performedByName ?? "—"}
@@ -217,7 +216,7 @@ export function KardexTable({
                     {/* Mismo mapa de tonos que la tabla: antes el color móvil lo
                         decidía el signo y el de escritorio el tipo. */}
                     <span className={`shrink-0 font-mono text-sm font-semibold tabular-nums ${movementToneClass(m.type)}`}>
-                      {m.quantity > 0 ? "+" : ""}{m.quantity}
+                      {formatSignedQty(m.quantity)}
                     </span>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
@@ -227,7 +226,7 @@ export function KardexTable({
                     <span className="text-[var(--color-text-subtle)]">
                       {moment.date}{moment.time ? ` · ${moment.time}` : ""}
                     </span>
-                    <span className="text-[var(--color-text-subtle)]">Saldo {m.stockAfter}</span>
+                    <span className="text-[var(--color-text-subtle)]">Saldo {formatQty(m.stockAfter)}</span>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[var(--color-text-muted)]">
                     {m.performedByName && <span>{m.performedByName}</span>}

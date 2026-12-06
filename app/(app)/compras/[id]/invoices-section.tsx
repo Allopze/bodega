@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { Trash, FilePdf, Warning, Plus, X, Eye, ArrowsClockwise } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
 import { toast } from "@/lib/toast"
@@ -18,7 +17,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button"
 import { MetaBadge } from "@/components/states/state-badge"
 import { formatCLP, formatDate, formatDateTime } from "@/lib/utils"
-import type { ActionState } from "@/lib/validation/operations"
 import { areEquivalentUnits, matchInvoiceItemsToPurchaseOrderItems } from "@/lib/services/purchasing-module/invoice-item-matching"
 import { useOperation } from "@/lib/hooks/use-operation"
 import type { InvoiceEvidenceStatus, InvoiceReconciliationEvidence, InvoiceReconciliationAllocation } from "@/lib/services/purchasing-module/invoice-reconciliation"
@@ -35,6 +33,7 @@ import {
   type InvoiceReceiptOption,
   type InvoiceReceiptSuggestionView,
 } from "./invoice-receipt-association-dialog"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 /**
  * DTE del proveedor de esta OC que aún no cuelga de ninguna factura.
@@ -48,13 +47,13 @@ export interface DteCandidate {
   montoTotal: number
   fechaEmision: string
   /**
-   * El monto del documento calza con lo que la OC espera facturar. La operación
+  * El monto del documento calza con lo que la OC espera facturar. La operación
    * factura una OC por DTE, así que esto identifica al candidato correcto casi
    * siempre — pero es una señal, no un filtro: la lista igual muestra los demás.
    */
   amountMatches: boolean
   /**
-   * El XML del proveedor cita el código de esta OC en `<Referencia>`. Es la
+  * El XML del proveedor cita el código de esta OC en `<Referencia>`. Es la
    * evidencia más fuerte que puede traer un candidato: la escribió el proveedor
    * mirando nuestra orden, no la infirió la plataforma.
    */
@@ -166,14 +165,14 @@ export function InvoicesSection({
   canManage: boolean
   canUpdateCatalog: boolean
   /**
-   * Puede adjuntar facturas nuevas. Son dos permisos distintos porque una OC
+  * Puede adjuntar facturas nuevas. Son dos permisos distintos porque una OC
    * anulada conserva la sección sólo para soltar el DTE que quedó colgado: el
    * servicio rechaza el alta en `cancelled` y ofrecer el formulario sería una
    * carga que falla siempre. Por defecto sigue a `canManage`.
    */
   canAttach?: boolean
   /**
-   * FAC-004 (auditoría 2026-09-14): aceptar la diferencia de conciliación es un
+  * FAC-004 (auditoría 2026-09-14): aceptar la diferencia de conciliación es un
    * acto distinto de adjuntar la factura y exige su propio permiso. Por defecto
    * sigue a `canManage` para no romper a los llamadores que aún no lo pasan.
    */
@@ -186,7 +185,6 @@ export function InvoicesSection({
   dteCandidates?: DteCandidate[]
 }) {
   const invoiceReconciliation = new Map(reconciliation.invoices.map((invoice) => [invoice.invoiceId, invoice]))
-
   return (
     <section className="rounded-(--radius-2xl) bg-(--color-surface) shadow-(--shadow-card) p-4">
       {/* Header */}
@@ -202,7 +200,8 @@ export function InvoicesSection({
       </div>
 
       <InvoiceReconciliationCard
-        purchaseOrderId={purchaseOrderId}
+
+      purchaseOrderId={purchaseOrderId}
         reconciliation={reconciliation}
         invoices={invoices}
         canAccept={canAcceptDifference}
@@ -219,7 +218,7 @@ export function InvoicesSection({
         <ul className="divide-y divide-(--color-border) mb-3">
           {invoices.map((inv) => (
             <InvoiceItem
-              key={inv.id}
+            key={inv.id}
               invoice={inv}
               purchaseOrderId={purchaseOrderId}
               canManage={canManage}
@@ -236,7 +235,7 @@ export function InvoicesSection({
         invoices.length === 0
           ? (
             <AddInvoiceForm
-              purchaseOrderId={purchaseOrderId}
+            purchaseOrderId={purchaseOrderId}
               ocItems={ocItems}
               receipts={receipts}
               defaultReceiptId={defaultReceiptId}
@@ -251,7 +250,7 @@ export function InvoicesSection({
             // el contenido y queda abierto.
             <CollapsedInvoiceForm defaultOpen={Boolean(defaultReceiptId)}>
               <AddInvoiceForm
-                purchaseOrderId={purchaseOrderId}
+              purchaseOrderId={purchaseOrderId}
                 ocItems={ocItems}
                 receipts={receipts}
                 defaultReceiptId={defaultReceiptId}
@@ -278,15 +277,13 @@ const FORM_OPEN_KEY = "oc_invoice_form_open"
  */
 function CollapsedInvoiceForm({ children, defaultOpen }: { children: React.ReactNode; defaultOpen: boolean }) {
   const [open, setOpen] = React.useState(defaultOpen)
-
   React.useEffect(() => {
     if (defaultOpen) return
     try { setOpen(localStorage.getItem(FORM_OPEN_KEY) === "1") } catch { /* almacenamiento bloqueado */ }
   }, [defaultOpen])
-
   return (
     <details
-      open={open}
+    open={open}
       onToggle={(event) => {
         const next = event.currentTarget.open
         setOpen(next)
@@ -320,10 +317,9 @@ function InvoiceItem({
   receipts: InvoiceReceiptOption[]
   ocItems: OcItem[]
 }) {
-  const [state, action] = useActionState<ActionState, FormData>(deleteInvoiceAction, INITIAL_STATE)
+  const [state, action] = useFormAction(deleteInvoiceAction, { initialState: INITIAL_STATE })
   const [pending, startTransition] = React.useTransition()
   const [confirmOpen, setConfirmOpen] = React.useState(false)
-
   React.useEffect(() => {
     if (state.ok && state.message) {
       toast.success(state.message)
@@ -331,7 +327,6 @@ function InvoiceItem({
       toast.error(state.message)
     }
   }, [state])
-
   function handleConfirmDelete(reason: string) {
     const formData = new FormData()
     formData.set("invoiceId", invoice.id)
@@ -342,7 +337,6 @@ function InvoiceItem({
     })
     setConfirmOpen(false)
   }
-
   const lineEvidenceLabel = lineEvidence && {
     without_lines: "Líneas no evaluables",
     unlinked_lines: "Líneas sin vínculo a la OC",
@@ -352,14 +346,13 @@ function InvoiceItem({
   const invoiceReceiptIds = invoice.receiptIds ?? []
   const invoiceReceiptIdSet = new Set(invoiceReceiptIds)
   const linkedReceipts = receipts.filter((receipt) => invoiceReceiptIdSet.has(receipt.id))
-
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 py-2.5">
       <div className="flex flex-1 items-start gap-2 min-w-0">
         <FilePdf size={16} className="mt-0.5 shrink-0 text-text-subtle" />
         <div className="min-w-0 flex-1">
           <a
-            href={`/api/purchase-orders/invoices/${invoice.id}`}
+          href={`/api/purchase-orders/invoices/${invoice.id}`}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs font-medium text-(--color-text) hover:underline truncate block"
@@ -402,7 +395,7 @@ function InvoiceItem({
       {canManage && (
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           <InvoiceReceiptAssociationDialog
-            invoiceId={invoice.id}
+          invoiceId={invoice.id}
             invoiceNumber={invoice.invoiceNumber}
             purchaseOrderId={purchaseOrderId}
             receipts={receipts}
@@ -424,7 +417,7 @@ function InvoiceItem({
             <Trash size={14} aria-hidden />
           </Button>
           <ConfirmDialog
-            open={confirmOpen}
+          open={confirmOpen}
             onOpenChange={setConfirmOpen}
             title="Anular factura"
             // FAC-002: el documento tributario no se borra. Se anula, deja de
@@ -479,7 +472,7 @@ function AddInvoiceForm({
   heading?: boolean
   dteCandidates?: DteCandidate[]
 }) {
-  const [state, action] = useActionState<ActionState, FormData>(addInvoiceAction, INITIAL_STATE)
+  const [state, action] = useFormAction(addInvoiceAction, { initialState: INITIAL_STATE })
   const formRef = React.useRef<HTMLFormElement>(null)
   const [lineItems, setLineItems] = React.useState<InvoiceLineItem[]>([])
   const [dteParsed, setDteParsed] = React.useState(false)
@@ -508,7 +501,6 @@ function AddInvoiceForm({
     defaultReceiptId && receipts.some((receipt) => receipt.id === defaultReceiptId) ? [defaultReceiptId] : []
   )
   const [selectedReceiptIds, setSelectedReceiptIds] = React.useState<string[]>(defaultReceiptIds)
-
   const refreshCandidates = React.useCallback((source: "button" | "focus") => {
     lastRefreshAt.current = Date.now()
     setRefreshMessage(source === "button" ? "Analizando DTE pendientes…" : "Revisando nuevos DTE…")
@@ -529,7 +521,6 @@ function AddInvoiceForm({
       router.refresh()
     })
   }, [router, purchaseOrderId])
-
   React.useEffect(() => {
     lastRefreshAt.current = Date.now()
     function handleFocus() {
@@ -538,7 +529,6 @@ function AddInvoiceForm({
     window.addEventListener("focus", handleFocus)
     return () => window.removeEventListener("focus", handleFocus)
   }, [refreshCandidates])
-
   React.useEffect(() => {
     if (state.ok && state.message) {
       toast.success(state.message)
@@ -560,7 +550,6 @@ function AddInvoiceForm({
   // identidad al revalidar y repetiría el aviso.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state])
-
   function addLineItem() {
     // Add next unadded OC item
     const usedIds = new Set(lineItems.map((li) => li.ocItemId))
@@ -581,15 +570,12 @@ function AddInvoiceForm({
       ])
     }
   }
-
   function removeLineItem(index: number) {
     setLineItems((prev) => prev.filter((_, i) => i !== index))
   }
-
   function updateLineItem(index: number, field: keyof InvoiceLineItem, value: string) {
     setLineItems((prev) => prev.map((item, i) => (i === index ? { ...item, [field]: value } as InvoiceLineItem : item)))
   }
-
   function updateLineItemAssociation(index: number, value: string) {
     const selected = ocItems.find((item) => item.id === value)
     setLineItems((prev) => prev.map((item, i) => {
@@ -599,10 +585,8 @@ function AddInvoiceForm({
       return { ...item, ocItemId: selected.id, resolution: "matched" }
     }))
   }
-
   // ── File auto-detection (XML, PDF, images) ─────────────────────────────────
   const [extracting, setExtracting] = React.useState(false)
-
   async function handleFileChange(file: File | null) {
     if (!file) {
       setDteParsed(false)
@@ -655,7 +639,6 @@ function AddInvoiceForm({
       setExtracting(false)
     }
   }
-
   /**
    * Vuelca en el formulario los datos leídos de un documento, vengan del
    * archivo que subió el operador o del DTE que la plataforma ya tenía.
@@ -740,7 +723,6 @@ function AddInvoiceForm({
       toast.error("Neto + IVA no cuadra con el total leído: corrige los montos antes de adjuntar.")
     }
   }
-
   function openDteResolution(doc: DteCandidate) {
     setSelectedDte(doc)
     setDteResolutions(Object.fromEntries(doc.lines.map((line) => {
@@ -751,7 +733,6 @@ function AddInvoiceForm({
       }]
     })))
   }
-
   function handleUseDte(doc: DteCandidate) {
     const lineResolutions = doc.lines.length > 0
       ? doc.lines.map((line) => ({
@@ -760,7 +741,7 @@ function AddInvoiceForm({
           rememberAlias: dteResolutions[line.id]?.rememberAlias ?? false,
         }))
       : undefined
-    dteOperation.run(async () => {
+      dteOperation.run(async () => {
       const result = await attachDteAsInvoice({
         purchaseOrderId,
         dteDocumentId: doc.id,
@@ -775,7 +756,6 @@ function AddInvoiceForm({
       toast.success(`Factura ${doc.folio} adjuntada correctamente`)
     })
   }
-
   const totalItems = lineItems.reduce((sum, li) => {
     const qty = parseFloat(li.quantity) || 0
     const price = parseFloat(li.unitPrice) || 0
@@ -785,10 +765,9 @@ function AddInvoiceForm({
   const lastCandidateAnalysis = dteCandidates
     .flatMap((candidate) => candidate.lineEnrichedAt ? [candidate.lineEnrichedAt] : [])
     .sort((left, right) => right.localeCompare(left))[0]
-
-  return (
+    return (
     <form
-      ref={formRef}
+    ref={formRef}
       action={action}
       className={separated ? "mt-1 border-t border-(--color-border) pt-3 space-y-2" : "space-y-2"}
     >
@@ -796,7 +775,8 @@ function AddInvoiceForm({
       <input type="hidden" name="purchaseOrderId" value={purchaseOrderId} />
 
       <ReceiptSelection
-        receipts={receipts}
+
+      receipts={receipts}
         selectedIds={selectedReceiptIds}
         onChange={setSelectedReceiptIds}
       />
@@ -809,7 +789,8 @@ function AddInvoiceForm({
       )}
 
       {/* Va antes del campo de archivo porque es el atajo: si el documento ya
-          está en la plataforma, bajarlo del portal para volver a subirlo es
+
+      está en la plataforma, bajarlo del portal para volver a subirlo es
           trabajo que la máquina ya hizo. Subir el archivo sigue disponible
           abajo para lo que no llega por el portal. */}
       <div className="rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface-2) p-3">
@@ -839,7 +820,7 @@ function AddInvoiceForm({
             <ul className="mt-2 space-y-1">
               {dteCandidates.map((doc) => (
               <DteCandidateRow
-                key={doc.id}
+              key={doc.id}
                 doc={doc}
                 // `pending` es del formulario entero: sin acotarlo, adjuntar uno
                 // ponía "Adjuntando…" en las quince filas a la vez.
@@ -855,7 +836,8 @@ function AddInvoiceForm({
         </div>
 
       <DteResolutionDialog
-        doc={selectedDte}
+
+      doc={selectedDte}
         ocItems={ocItems}
         resolutions={dteResolutions}
         onResolutionChange={(lineId, purchaseOrderItemId) => setDteResolutions((current) => ({
@@ -875,12 +857,12 @@ function AddInvoiceForm({
           pidiéndolo al final, el operador tipeaba a mano datos que el documento
           traía, y tenía que encontrarlo tras cuatro campos ya llenos. */}
       <Field
-        label="Archivo"
+      label="Archivo"
         htmlFor="invoice-file"
         helper="PDF, JPG, PNG o XML (DTE): se auto-extraen los datos"
       >
         <FileInput
-          id="invoice-file"
+        id="invoice-file"
           name="file"
           accept="application/pdf,image/jpeg,image/png,application/xml,text/xml"
           required
@@ -915,7 +897,7 @@ function AddInvoiceForm({
         <div role="alert" className="rounded border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] px-2 py-2 text-2xs text-[var(--color-warning-ink)]">
           <p className="font-medium">No se pudo verificar el RUT del proveedor desde el archivo.</p>
           <Checkbox
-            id="confirm-unverified-supplier"
+          id="confirm-unverified-supplier"
             name="confirmUnverifiedSupplier"
             label="Adjuntar de todas formas y mantener la conciliación en revisión"
           />
@@ -923,12 +905,13 @@ function AddInvoiceForm({
       )}
 
       <Field
-        label="N° de factura"
+
+      label="N° de factura"
         htmlFor="invoice-number"
         error={state.fieldErrors?.invoiceNumber?.[0]}
       >
         <Input
-          ref={invoiceNumberRef}
+        ref={invoiceNumberRef}
           id="invoice-number"
           name="invoiceNumber"
           placeholder="Ej: 000123"
@@ -938,12 +921,12 @@ function AddInvoiceForm({
 
       <div className="grid grid-cols-2 gap-2">
         <Field
-          label="Monto total"
+        label="Monto total"
           htmlFor="invoice-amount"
           error={state.fieldErrors?.amount?.[0]}
         >
           <Input
-            id="invoice-amount"
+          id="invoice-amount"
             name="amount"
             type="number"
             min="0"
@@ -957,12 +940,13 @@ function AddInvoiceForm({
         </Field>
 
         <Field
-          label="Fecha de emisión"
+
+        label="Fecha de emisión"
           htmlFor="invoice-issue-date"
           error={state.fieldErrors?.issueDate?.[0]}
         >
           <DatePicker
-            id="invoice-issue-date"
+          id="invoice-issue-date"
             name="issueDate"
             value={issueDate}
             onChange={setIssueDate}
@@ -1001,7 +985,7 @@ function AddInvoiceForm({
                 <div className="flex-1 min-w-0">
                   <p title={li.productName || "Ítem"} className="text-2xs text-text-subtle truncate mb-1">Documento: {li.productName || "Ítem sin descripción"}</p>
                   <OptionSelect
-                    aria-label={`Asociar línea ${index + 1} a un ítem de la orden de compra`}
+                  aria-label={`Asociar línea ${index + 1} a un ítem de la orden de compra`}
                     value={li.ocItemId || (li.resolution === "unlinked" ? "__unlinked" : "")}
                     onValueChange={(value) => updateLineItemAssociation(index, value)}
                     placeholder="Selecciona ítem de OC"
@@ -1016,7 +1000,7 @@ function AddInvoiceForm({
                   )}
                   <div className="grid grid-cols-2 gap-1.5">
                     <Input
-                      name={`item_qty_${index}`}
+                    name={`item_qty_${index}`}
                       type="number"
                       min="0"
                       step="0.01"
@@ -1026,7 +1010,7 @@ function AddInvoiceForm({
                       className="h-11 text-xs sm:h-7"
                     />
                     <Input
-                      name={`item_price_${index}`}
+                    name={`item_price_${index}`}
                       type="number"
                       min="0"
                       step="1"
@@ -1076,7 +1060,8 @@ function AddInvoiceForm({
       )}
 
       <SubmitButton
-        label="Adjuntar factura"
+
+      label="Adjuntar factura"
         loadingLabel="Adjuntando..."
         size="sm"
         className="w-full"
@@ -1103,7 +1088,6 @@ function ReceiptSelection({
     )
   }
   const selectedIdSet = new Set(selectedIds)
-
   return (
     <fieldset className="rounded-(--radius-lg) border border-(--color-border) p-3">
       <legend className="px-1 text-xs font-medium text-(--color-text)">Recepciones relacionadas (opcional)</legend>
@@ -1113,7 +1097,7 @@ function ReceiptSelection({
       <div className="max-h-40 space-y-1.5 overflow-y-auto">
         {receipts.map((receipt) => (
           <Checkbox
-            key={receipt.id}
+          key={receipt.id}
             id={`new-invoice-receipt-${receipt.id}`}
             name="receiptId"
             value={receipt.id}
@@ -1167,7 +1151,7 @@ function DteResolutionDialog({
             {doc.enrichmentStatus !== "ready" && (
               <div role="alert" className="rounded-(--radius-lg) border border-(--color-warning-line) bg-(--color-warning-tint) p-3 text-xs text-(--color-warning-ink)">
                 {/* Con el análisis fallido las filas persistidas siguen ahí pero
-                    sin sugerencias: el diálogo se veía idéntico a "se analizó y
+                sin sugerencias: el diálogo se veía idéntico a "se analizó y
                     no coincidió nada" y confirmarlo dejaba la factura sin un solo
                     vínculo de línea, descuadrando la conciliación en silencio. */}
                 El análisis de líneas de este DTE {doc.enrichmentStatus === "failed" ? "falló" : "no ha terminado"}.
@@ -1200,7 +1184,7 @@ function DteResolutionDialog({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <MetaBadge meta={{ label: `${dteMatchLabel(proposed?.matchType ?? "none")}`, variant: proposed?.matchType === "supplier_alias" ? "success" : proposed?.matchType === "unit_mismatch" || proposed?.matchType === "ambiguous" ? "warning" : "default" }} />
                       {/* La cifra existía en `proposedLinks` y sólo se resumía
-                          en la fila ("N cantidad(es) excedida(s)"), lejos del
+                      en la fila ("N cantidad(es) excedida(s)"), lejos del
                           select donde se decide. Facturar más de lo que queda
                           por facturar es el error caro de esta pantalla. */}
                       {proposed?.quantityStatus === "over" && (
@@ -1213,7 +1197,7 @@ function DteResolutionDialog({
                   </div>
                   <div className="mt-2">
                     <OptionSelect
-                      aria-label={`Asociar línea DTE ${line.lineNumber}`}
+                    aria-label={`Asociar línea DTE ${line.lineNumber}`}
                       value={resolution?.purchaseOrderItemId ?? "__unlinked"}
                       onValueChange={(value) => onResolutionChange(line.id, value === "__unlinked" ? null : value)}
                       options={[
@@ -1230,7 +1214,7 @@ function DteResolutionDialog({
                   </div>
                   <div className="mt-2">
                     <Checkbox
-                      id={`remember-alias-${line.id}`}
+                    id={`remember-alias-${line.id}`}
                       checked={resolution?.rememberAlias ?? false}
                       disabled={!selectedOc?.catalogProductId}
                       onChange={(event) => onRememberChange(line.id, event.target.checked)}
@@ -1247,7 +1231,7 @@ function DteResolutionDialog({
         ) : (
           <div role="alert" className="rounded-(--radius-lg) border border-(--color-warning-line) bg-(--color-warning-tint) p-3 text-xs text-(--color-warning-ink)">
             {/* Decía sólo "el servidor volverá a verificar el XML" y callaba la
-                mitad que importa: sin líneas que revisar, éste es el único
+            mitad que importa: sin líneas que revisar, éste es el único
                 camino del flujo donde nadie confirma las asociaciones. */}
             Este DTE aún no tiene análisis de líneas. Al confirmar, el servidor descargará el XML
             y <strong>vinculará las líneas automáticamente</strong> por código y nombre, sin esta revisión.
@@ -1303,7 +1287,7 @@ function DteCandidateRow({
             {" · "}{formatDate(doc.fechaEmision)}{" · "}{formatCLP(doc.montoTotal)}
           </span>
           {/* Va antes que el monto: nombrar lo que el documento DICE pesa más
-              que lo que dedujimos comparando cifras. */}
+          que lo que dedujimos comparando cifras. */}
           {doc.referencesOrder && (
             <MetaBadge meta={{ label: "Cita esta OC", variant: "success" }} className="ml-2" />
           )}
@@ -1319,7 +1303,7 @@ function DteCandidateRow({
               : null
           })()}
           {/* La marca va sobre el monto, que es lo que la distingue.
-              Se nombra lo que se comparó en vez de decir "sugerido":
+          Se nombra lo que se comparó en vez de decir "sugerido":
               el operador tiene que poder discutirla. */}
           {doc.amountMatches && (
             <MetaBadge meta={{ label: "Calza con el saldo", variant: "success" }} className="ml-2" />
@@ -1329,7 +1313,7 @@ function DteCandidateRow({
         <div className="flex items-center gap-1.5">
           <Button asChild variant="ghost" size="sm">
             <a
-              href={`/api/purchase-orders/dtes/${doc.id}/pdf`}
+            href={`/api/purchase-orders/dtes/${doc.id}/pdf`}
               target="_blank"
               rel="noopener noreferrer"
             >

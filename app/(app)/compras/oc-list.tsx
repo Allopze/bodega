@@ -39,6 +39,7 @@ export function OcList({
   canDelete = false,
   canSend = false,
   issuedMatches = [],
+  issuedView = false,
 }: {
   orders:       OcRow[]
   stageTabs?:   StageTab[]
@@ -46,20 +47,47 @@ export function OcList({
   canSend?:     boolean
   /** OC emitidas que coinciden con la búsqueda pero ya no viven en esta bandeja. */
   issuedMatches?: { id: string; code: string; supplierName: string }[]
+  /** Vista «Emitidas en el período»: el vacío habla de la ventana, no de la bandeja. */
+  issuedView?: boolean
 }) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const hasActiveFilters = hasServerListFilters(searchParams)
   const rowsWithDate = orders.map((o) => ({ ...o, displayDate: ocDisplayDate(o) }))
+  // Sin el período, la vista sigue abierta: es la salida de un vacío por ventana
+  // y no la bandeja (que es otra población).
+  const widenHref = (() => {
+    const params = new URLSearchParams(Array.from(searchParams.entries()))
+    params.delete("desde")
+    params.delete("hasta")
+    params.delete("page")
+    const query = params.toString()
+    return query ? `${pathname}?${query}` : pathname
+  })()
+
+  const emptyTitle = issuedMatches.length > 0
+    ? "Esta OC ya fue emitida y está en Recepción"
+    : issuedView ? "Sin OC emitidas en este período" : "Sin órdenes de compra"
+  const emptyDescription = issuedMatches.length > 0
+    ? "Compras sólo lista borradores y anuladas; una vez emitida, la OC continúa en Recepción."
+    : issuedView
+      ? "La cifra del tablero cuenta las OC emitidas en el período elegido. Si acabas de ampliar o mover el período en la URL, revisa las fechas del filtro."
+      : hasActiveFilters
+        ? "No hay órdenes que coincidan con los filtros aplicados."
+        : "No hay órdenes de compra registradas aún."
 
   return (
     <div className="flex flex-col gap-4">
-      <OnboardingHint
-        storageKey="hint_compras_v2"
-        title="Cómo avanza una OC"
-        body="Arriba está la cola: las solicitudes aprobadas que todavía necesitan una OC. Acá quedan las ya generadas — el sistema las agrupa por proveedor. Revisa el borrador y pulsa «Emitir OC» para que pase a Recepción."
-      />
+      {/* La vista de emitidas no abre la bandeja: su recorrido (borrador → emitir
+          → Recepción) no es el de esta población y el aviso quedaba fuera de lugar. */}
+      {!issuedView && (
+        <OnboardingHint
+          storageKey="hint_compras_v2"
+          title="Cómo avanza una OC"
+          body="Arriba está la cola: las solicitudes aprobadas que todavía necesitan una OC. Acá quedan las ya generadas — el sistema las agrupa por proveedor. Revisa el borrador y pulsa «Emitir OC» para que pase a Recepción."
+        />
+      )}
 
       {/* A5: el estado vive en las tabs, así que la barra no repite su select. */}
       {stageTabs.length > 0 && <StageTabs tabs={stageTabs} ariaLabel="Etapa de la orden de compra" />}
@@ -75,12 +103,8 @@ export function OcList({
         searchKeys={["code", "worksiteName", "supplierName", "status"]}
         disableInternalSearch
         pageSize={ORDERS_PAGE_SIZE}
-        emptyTitle={issuedMatches.length > 0 ? "Esta OC ya fue emitida y está en Recepción" : "Sin órdenes de compra"}
-        emptyDescription={issuedMatches.length > 0
-          ? "Compras sólo lista borradores y anuladas; una vez emitida, la OC continúa en Recepción."
-          : hasActiveFilters
-            ? "No hay órdenes que coincidan con los filtros aplicados."
-            : "No hay órdenes de compra registradas aún."}
+        emptyTitle={emptyTitle}
+        emptyDescription={emptyDescription}
         // A4: sin salida, el estado vacío dejaba al usuario adivinando que la
         // lista estaba recortada por un filtro.
         emptyAction={issuedMatches.length > 0 ? (
@@ -91,6 +115,10 @@ export function OcList({
               </Button>
             ))}
           </div>
+        ) : issuedView ? (
+          <Button asChild size="sm" variant="secondary">
+            <Link href={widenHref} scroll={false}>Ver todas las emitidas</Link>
+          </Button>
         ) : hasActiveFilters ? (
           <Button type="button" size="sm" variant="secondary" onClick={() => router.replace(pathname, { scroll: false })}>
             Limpiar filtros

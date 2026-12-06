@@ -18,16 +18,64 @@ const MAP_UNAVAILABLE = "No se pudo cargar el mapa. La tabla de abajo sigue disp
 const MAP_NOT_CONFIGURED = "El mapa no está disponible por ahora. La tabla de abajo sigue disponible."
 
 /**
- * Colores de los puntos. MapLibre no lee variables CSS, así que son literales
- * que repiten los tokens: `--color-primary` (encendido) y los neutros del
- * sistema. «Apagado» y «sin dato» ya no se distinguen sólo por dos grises casi
- * iguales: «sin dato» es un anillo hueco (no sabemos el estado, no es un punto
- * lleno) y «apagado» un punto lleno oscuro (auditoría 2026-11-13, F10).
+ * Colores de los puntos. MapLibre no lee variables CSS, así que se los pasa el
+ * valor resuelto de los tokens del tema —`--color-primary` (encendido) y los
+ * neutros del sistema— leídos una vez al montar (UIUX-142: antes eran hex
+ * literales que repetían la paleta a mano). «Apagado» y «sin dato» ya no se
+ * distinguen sólo por dos grises casi iguales: «sin dato» es un anillo hueco (no
+ * sabemos el estado, no es un punto lleno) y «apagado» un punto lleno oscuro
+ * (auditoría 2026-11-13, F10).
  */
-const POINT_ON = "#005c3f"
-const POINT_OFF = "#475569"
-const POINT_UNKNOWN_STROKE = "#64748b"
-const POINT_FILL_UNKNOWN = "#ffffff"
+const POINT_ON = "var(--color-primary)"
+const POINT_OFF = "var(--color-chart-6)"
+const POINT_UNKNOWN_STROKE = "var(--color-border-control)"
+const POINT_FILL_UNKNOWN = "var(--color-surface)"
+const POINT_KNOWN_STROKE = "var(--color-surface)"
+const CLUSTER_TEXT = "var(--color-primary-foreground)"
+
+/**
+ * `oklch()` → `rgb()`. MapLibre 6 no entiende el espacio de color de los tokens
+ * (`oklch(0.415 0.098 166)`) y el navegador devuelve el valor computado en ese
+ * mismo espacio, así que hay que convertirlo antes de dárselo.
+ */
+function oklchToRgb(value: string): string | null {
+  const match = /^oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)(?:deg)?\s*(?:\/\s*[\d.]+%?\s*)?\)$/i.exec(value.trim())
+  if (!match) return null
+  const lightness = match[1]!.endsWith("%") ? Number.parseFloat(match[1]!) / 100 : Number.parseFloat(match[1]!)
+  const chroma = Number.parseFloat(match[2]!)
+  const hue = (Number.parseFloat(match[3]!) * Math.PI) / 180
+  const a = chroma * Math.cos(hue)
+  const b = chroma * Math.sin(hue)
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3
+  const linear = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ]
+  const channel = (input: number) => {
+    const clamped = Math.min(1, Math.max(0, input))
+    const encoded = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055
+    return Math.round(encoded * 255)
+  }
+  return `rgb(${linear.map(channel).join(", ")})`
+}
+
+/** Valor real de un token del tema, listo para MapLibre. `null` si no está definido. */
+function resolveToken(token: string): string | null {
+  if (typeof document === "undefined") return null
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(token.replace(/^var\(|\)$/g, "")).trim()
+  if (!raw) return null
+  return oklchToRgb(raw) ?? raw
+}
+
+/**
+ * Único literal del mapa, y sólo para el caso en que el tema no esté aplicado
+ * todavía: sin un color válido MapLibre no agrega la capa y no queda nada en
+ * pantalla.
+ */
+const THEME_FALLBACK = "rgb(100, 116, 139)"
 
 /** Textos propios de MapLibre (títulos y nombres accesibles de los controles). */
 const MAP_LOCALE_ES = {
@@ -163,14 +211,23 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
           if (disposed) return
           setError(null)
           const initial = positionsRef.current
+          // Los tokens se resuelven una sola vez por instancia de mapa: MapLibre
+          // pinta con valores, no con variables CSS.
+          const on = resolveToken(POINT_ON)
+          const off = resolveToken(POINT_OFF)
+          const unknownStroke = resolveToken(POINT_UNKNOWN_STROKE)
+          const unknownFill = resolveToken(POINT_FILL_UNKNOWN)
+          const knownStroke = resolveToken(POINT_KNOWN_STROKE)
+          const clusterFill = on
+          const clusterText = resolveToken(CLUSTER_TEXT)
           nextMap.addSource(SOURCE_ID, { type: "geojson", data: featureCollection(initial), cluster: true, clusterMaxZoom: 12, clusterRadius: 45 })
-          nextMap.addLayer({ id: CLUSTER_LAYER, type: "circle", source: SOURCE_ID, filter: ["has", "point_count"], paint: { "circle-color": "#005c3f", "circle-radius": 18 } })
-          nextMap.addLayer({ id: "fleet-gps-cluster-count", type: "symbol", source: SOURCE_ID, filter: ["has", "point_count"], layout: { "text-field": "{point_count_abbreviated}", "text-font": CLUSTER_COUNT_FONT, "text-size": 12 }, paint: { "text-color": "#ffffff" } })
+          nextMap.addLayer({ id: CLUSTER_LAYER, type: "circle", source: SOURCE_ID, filter: ["has", "point_count"], paint: { "circle-color": clusterFill ?? THEME_FALLBACK, "circle-radius": 18 } })
+          nextMap.addLayer({ id: "fleet-gps-cluster-count", type: "symbol", source: SOURCE_ID, filter: ["has", "point_count"], layout: { "text-field": "{point_count_abbreviated}", "text-font": CLUSTER_COUNT_FONT, "text-size": 12 }, paint: { "text-color": clusterText ?? THEME_FALLBACK } })
           nextMap.addLayer({ id: POINT_LAYER, type: "circle", source: SOURCE_ID, filter: ["!", ["has", "point_count"]], paint: {
-            "circle-color": ["case", ["!", ["get", "ignitionKnown"]], POINT_FILL_UNKNOWN, ["get", "ignition"], POINT_ON, POINT_OFF],
+            "circle-color": ["case", ["!", ["get", "ignitionKnown"]], unknownFill ?? THEME_FALLBACK, ["get", "ignition"], on ?? THEME_FALLBACK, off ?? THEME_FALLBACK],
             "circle-radius": ["case", ["!", ["get", "ignitionKnown"]], 6, 7],
             "circle-stroke-width": ["case", ["!", ["get", "ignitionKnown"]], 3, 2],
-            "circle-stroke-color": ["case", ["!", ["get", "ignitionKnown"]], POINT_UNKNOWN_STROKE, "#ffffff"],
+            "circle-stroke-color": ["case", ["!", ["get", "ignitionKnown"]], unknownStroke ?? THEME_FALLBACK, knownStroke ?? THEME_FALLBACK],
           } })
 
           nextMap.on("click", (event) => {

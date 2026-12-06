@@ -63,7 +63,7 @@ describe("OperationalTrendChart", () => {
     render(<OperationalTrendChart data={sample} />)
     // El ⓘ de la descripción (`ChartDescriptionTip`) sólo se ve en un tablero compacto; jsdom no aplica su `hidden`.
     const names = screen.getAllByRole("button")
-      .filter((button) => button.getAttribute("aria-label") !== "Qué muestra este gráfico")
+      .filter((button) => !button.getAttribute("aria-label")?.startsWith("Qué muestra"))
       .map((button) => button.textContent)
     expect(names).toEqual(["Solicitudes3", "OC emitidas0", "Recepciones2"])
   })

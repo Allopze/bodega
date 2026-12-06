@@ -20,6 +20,7 @@ import {
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/ui/empty-state"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { MetaBadge } from "@/components/states/state-badge"
 import { CollectionActionDialog } from "./collection-action-dialog"
 import { SuggestionsPanel } from "./suggestions-panel"
@@ -85,26 +86,32 @@ export default async function CollectionsPage({
       ) : (
         <>
           {/* ── Grupos ────────────────────────────────────────────────────── */}
-          <nav aria-label="Situaciones de cobranza" className="flex flex-wrap gap-2">
-            <GroupChip href="/facturacion/cobranza" active={!activeBucket} label="Todas" count={view.rows.length} />
-            {view.buckets
-              .filter((bucket) => bucket.count > 0)
-              .map((bucket) => (
-                <GroupChip
-                  key={bucket.id}
-                  href={`/facturacion/cobranza?grupo=${bucket.id}`}
-                  active={activeBucket?.id === bucket.id}
-                  label={bucket.label}
-                  count={bucket.count}
-                  amount={bucket.byCurrency[0]}
-                  title={bucket.description}
-                />
-              ))}
-          </nav>
-
-          {activeBucket && (
-            <p className="text-sm text-[var(--color-text-muted)]">{activeBucket.description}</p>
-          )}
+          <div>
+            <SegmentedControl
+              ariaLabel="Situaciones de cobranza"
+              items={[
+                { key: "todas", label: `Todas ${view.rows.length}`, active: !activeBucket, href: "/facturacion/cobranza" },
+                ...view.buckets
+                  .filter((bucket) => bucket.count > 0)
+                  .map((bucket) => ({
+                    key: bucket.id,
+                    label: `${bucket.label} ${bucket.count}`,
+                    active: activeBucket?.id === bucket.id,
+                    href: `/facturacion/cobranza?grupo=${bucket.id}`,
+                  })),
+              ]}
+            />
+            <p className="mt-2 text-sm text-[var(--color-text-muted)]">
+              {activeBucket
+                ? activeBucket.description
+                : "Elige una situación para ver qué corresponde hacer con cada factura."}
+              {activeBucket?.byCurrency[0] && (
+                <span className="ml-1 tabular-nums">
+                  Saldo del grupo: {formatMoney(activeBucket.byCurrency[0].amount, activeBucket.byCurrency[0].currency)}.
+                </span>
+              )}
+            </p>
+          </div>
 
           <section
             aria-label="Saldo pendiente total"
@@ -247,43 +254,5 @@ export default async function CollectionsPage({
         </>
       )}
     </PageContainer>
-  )
-}
-
-function GroupChip({
-  href,
-  active,
-  label,
-  count,
-  amount,
-  title,
-}: {
-  href: string
-  active: boolean
-  label: string
-  count: number
-  amount?: { currency: string; amount: number }
-  title?: string
-}) {
-  return (
-    <Link
-      href={href}
-      title={title}
-      aria-current={active ? "page" : undefined}
-      className={[
-        "rounded-[var(--radius-lg)] border px-3 py-1.5 text-sm transition-colors duration-[var(--duration-fast)]",
-        active
-          ? "border-[var(--color-primary)] bg-[var(--color-primary-tint)] text-[var(--color-primary-ink)]"
-          : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)]",
-      ].join(" ")}
-    >
-      {label}
-      <span className="ml-1.5 tabular-nums text-[var(--color-text-muted)]">{count}</span>
-      {amount && (
-        <span className="ml-1.5 text-xs tabular-nums text-[var(--color-text-subtle)]">
-          {formatMoney(amount.amount, amount.currency)}
-        </span>
-      )}
-    </Link>
   )
 }

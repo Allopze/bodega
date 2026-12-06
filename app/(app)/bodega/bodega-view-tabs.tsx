@@ -11,7 +11,7 @@ export interface BodegaViewTab {
   label: string
   count?: number
   /** Ruta propia. Documentos vive en `/bodega/documentos` porque tiene su
-   *  paginación y competiría con la del kardex dentro de la misma URL. */
+  *  paginación y competiría con la del kardex dentro de la misma URL. */
   href?: string
 }
 
@@ -34,7 +34,6 @@ const SHARED_PARAMS = ["q", "faena"]
  */
 export function BodegaViewTabs({ tabs, current }: { tabs: BodegaViewTab[]; current: BodegaView }) {
   const searchParams = useSearchParams()
-
   function hrefFor(tab: BodegaViewTab) {
     if (tab.href) {
       const shared = new URLSearchParams()
@@ -57,7 +56,6 @@ export function BodegaViewTabs({ tabs, current }: { tabs: BodegaViewTab[]; curre
     // el `pathname` apuntaría a la propia pantalla de Documentos.
     return qs ? `/bodega?${qs}` : "/bodega"
   }
-
   return (
     <nav
       aria-label="Vistas de bodega"
@@ -72,7 +70,7 @@ export function BodegaViewTabs({ tabs, current }: { tabs: BodegaViewTab[]; curre
             scroll={false}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "-mb-px shrink-0 whitespace-nowrap px-3.5 pb-2.5 pt-1 text-sm font-medium",
+              "-mb-px inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-3.5 pb-2.5 pt-1 text-sm font-medium sm:min-h-0",
               "border-b-2 transition-[color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
               active
                 ? "border-[var(--color-text)] text-[var(--color-text)]"

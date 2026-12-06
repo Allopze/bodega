@@ -122,7 +122,7 @@ function JobRow({ job, runs }: { job: IntegrationHealth; runs: Awaited<ReturnTyp
       </div>
       {runs.length > 0 && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-sm text-[var(--color-primary-ink)]">Últimas corridas</summary>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm text-[var(--color-primary-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-6">Últimas corridas</summary>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-sm">
               <caption className="sr-only">Últimas corridas de {job.label}</caption>

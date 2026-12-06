@@ -15,54 +15,63 @@ import {
 import { toast } from "@/lib/toast"
 import { createReportAction } from "@/app/(app)/soporte/actions"
 import type { FeedbackPrioridad, FeedbackTipo } from "@/lib/validation/feedback"
+import { FEEDBACK_PRIORIDADES } from "@/lib/validation/feedback"
+import { FEEDBACK_PRIORIDAD_LABELS } from "../feedback-labels"
 
 // Íconos Phosphor en gris, no emoji (UX-17, 2026-11-07): el emoji se pinta distinto en cada sistema.
 const TIPO_OPTIONS: { value: FeedbackTipo; label: string; description: string; icon: Icon }[] = [
-  { value: "bug",        label: "Error",      description: "Algo no funciona como debería",     icon: Bug },
+  { value: "bug",
+  label: "Error",      description: "Algo no funciona como debería",     icon: Bug },
   { value: "consulta",   label: "Consulta",   description: "Tengo una duda sobre la plataforma", icon: Question },
   { value: "sugerencia", label: "Sugerencia", description: "Tengo una idea para mejorar algo",   icon: Lightbulb },
 ]
 
-const PRIORITY_OPTIONS: { value: FeedbackPrioridad; label: string }[] = [
-  { value: "baja", label: "Baja" },
-  { value: "normal", label: "Normal" },
-  { value: "alta", label: "Alta" },
-  { value: "critica", label: "Crítico" },
-]
+const PRIORITY_OPTIONS: { value: FeedbackPrioridad; label: string }[] = FEEDBACK_PRIORIDADES.map((value) => ({
+  value,
+  label: FEEDBACK_PRIORIDAD_LABELS[value],
+}))
 
-export function ReportForm() {
+export function ReportForm({ attachmentMaxMb }: { attachmentMaxMb: number }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
-
   const [tipo, setTipo]             = useState<FeedbackTipo | "">("")
-  const [titulo, setTitulo]         = useState("")
-  const [descripcion, setDesc]      = useState("")
-  const [pagina, setPagina]         = useState("")
-  const [priority, setPriority]     = useState<FeedbackPrioridad>("normal")
+  const [titulo, setTitulo]
+  = useState("")
+  const [descripcion, setDesc]
+  = useState("")
+  const [pagina, setPagina]
+  = useState("")
+  const [priority, setPriority]
+  = useState<FeedbackPrioridad>("normal")
   const [attachment, setAttachment] = useState<File | null>(null)
-  const [errors, setErrors]         = useState<Record<string, string>>({})
+  const [errors, setErrors]
+  = useState<Record<string, string>>({})
 
   function validate(): boolean {
     const next: Record<string, string> = {}
-    if (!tipo)             next.tipo        = "Selecciona el tipo de reporte"
-    if (!titulo.trim())    next.titulo      = "El título es obligatorio"
+    if (!tipo)
+    next.tipo        = "Selecciona el tipo de reporte"
+    if (!titulo.trim())
+    next.titulo      = "El título es obligatorio"
     if (titulo.length > 160) next.titulo   = "El título no puede superar 160 caracteres"
     if (!descripcion.trim()) next.descripcion = "La descripción es obligatoria"
     if (descripcion.length > 4000) next.descripcion = "La descripción no puede superar 4000 caracteres"
     setErrors(next)
     return Object.keys(next).length === 0
   }
-
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!validate()) return
 
     startTransition(async () => {
       const result = await createReportAction({
-        tipo:        tipo as FeedbackTipo,
-        titulo:      titulo.trim(),
+        tipo:
+        tipo as FeedbackTipo,
+        titulo:
+        titulo.trim(),
         descripcion: descripcion.trim(),
-        pagina:      pagina.trim() || undefined,
+        pagina:
+        pagina.trim() || undefined,
         priority,
         attachment,
       })
@@ -83,7 +92,6 @@ export function ReportForm() {
       router.push("/soporte")
     })
   }
-
   return (
     <form onSubmit={handleSubmit} className="max-w-2xl space-y-6">
       <FieldGroup>
@@ -177,7 +185,7 @@ export function ReportForm() {
         <Field
           label="Adjunto (opcional)"
           htmlFor="attachment"
-          helper="PDF, JPG o PNG. Máx. 20 MB."
+          helper={`PDF, JPG o PNG. Máx. ${attachmentMaxMb} MB.`}
         >
           <FileInput
             id="attachment"

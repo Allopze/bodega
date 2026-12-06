@@ -2,9 +2,10 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useActionState } from "react"
 import { useFormStatus } from "react-dom"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -51,14 +52,15 @@ interface ChecklistRow {
  */
 export function NewChecklistCta({ workers }: { workers: { id: string; name: string; lastName: string }[] }) {
   const [open, setOpen] = React.useState(false)
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await createChecklistAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Registro creado")
       setOpen(false)
     } else if (result.message && !result.fieldErrors) toast.error(result.message)
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["notes"] })
+  const kept = keptValues(state)
 
   return (
     <>
@@ -100,7 +102,7 @@ export function NewChecklistCta({ workers }: { workers: { id: string; name: stri
                   />
                 </Field>
                 <Field label="Notas">
-                  <Textarea name="notes" maxLength={500} rows={3} />
+                  <Textarea name="notes" maxLength={500} defaultValue={kept("notes")} rows={3} />
                 </Field>
               </FieldGroup>
             </SheetBody>
@@ -125,7 +127,7 @@ export function ChecklistsPanel({ checklists, workers, canManage, canRevokeLicen
   canManage: boolean
   canRevokeLicenses: boolean
 }) {
-  const [taskToggleState, taskToggleAction] = useActionState(toggleChecklistTaskAction, INITIAL_STATE)
+  const [taskToggleState, taskToggleAction] = useFormAction<ActionState>(toggleChecklistTaskAction, { initialState: INITIAL_STATE })
   const [pendingRevoke, setPendingRevoke] = React.useState<PendingRevoke | null>(null)
   const revoke = useOperation({ feedback: "toast" })
 
@@ -240,7 +242,7 @@ function ChecklistCard({ checklist, defaultOpen, canManage, canRevokeLicenses, t
 
   return (
     <details open={defaultOpen} className="group rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-2)]">
-      <summary className="cursor-pointer list-none rounded-xl p-4 [&::-webkit-details-marker]:hidden">
+      <summary className="block min-h-11 cursor-pointer list-none rounded-xl p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-primary)] [&::-webkit-details-marker]:hidden">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-sm font-semibold text-[var(--color-text)]">{kindLabel} — {checklist.workerName}</p>

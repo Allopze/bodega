@@ -719,7 +719,7 @@ export function RequestForm({
                   <form action={form.cancelAction} className="space-y-4">
                     <input type="hidden" name="requestId" value={editRequest!.id} />
                     <Field label="Motivo" required htmlFor="cancelReason">
-                      <Textarea id="cancelReason" name="reason" rows={3} placeholder="Ej: la necesidad fue anulada por la faena" required />
+                      <Textarea id="cancelReason" name="reason" rows={3} defaultValue={form.cancelKept("reason")} placeholder="Ej: la necesidad fue anulada por la faena" required />
                     </Field>
                     <DialogFooter>
                       <DialogClose asChild><Button type="button" variant="ghost" size="sm">Volver</Button></DialogClose>

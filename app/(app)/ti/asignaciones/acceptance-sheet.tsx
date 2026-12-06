@@ -11,8 +11,9 @@
  */
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -45,14 +46,15 @@ export function AcceptanceSheet({ trigger, open: openProp, onOpenChange, assignm
   // confirmó; el técnico elige, y elegir «No hubo acuse» exige motivo.
   const [outcome, setOutcome] = React.useState<"aceptada" | "sin_acuse" | null>(null)
 
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await recordAssignmentAcceptanceAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Acuse registrado")
       setOpen(false)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["note"] })
+  const kept = keptValues(state)
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -101,7 +103,7 @@ export function AcceptanceSheet({ trigger, open: openProp, onOpenChange, assignm
                   ? "Por qué el acta queda sin acuse: quedará impreso en el acta."
                   : "Cómo acusó recibo: firma del acta, correo, verbal…"}
               >
-                <Textarea name="note" maxLength={500} rows={3} />
+                <Textarea name="note" maxLength={500} defaultValue={kept("note")} rows={3} />
               </Field>
             </FieldGroup>
           </SheetBody>

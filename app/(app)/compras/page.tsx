@@ -20,7 +20,8 @@ import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { parseListParams, periodSql, statusSql, eqFilter, worksiteEqSql } from "@/lib/adquisiciones/list-query"
 import { orderNeedsInvoiceWork } from "@/lib/services/operational-work-queue"
 import type { StageTab } from "@/components/ui/stage-tabs"
-import { comprasInboxSql } from "./list-scope"
+import { comprasInboxSql, comprasIssuedListWhere } from "./list-scope"
+import { ISSUED_VIEW_ESTADO, isIssuedView, withoutIssuedView } from "./issued-view"
 import { ComprasActions } from "./compras-actions"
 import { OcList } from "./oc-list"
 import type { OcRow } from "./oc-list"
@@ -78,13 +79,20 @@ export default async function ComprasPage({
 
   // URL-synced search & filters (server-side, so search finds records on any page)
   const listParams = parseListParams(sp)
+  // UIUX-08 (ADQ-01): las cifras «OC emitidas» del tablero, Analítica y Reportes
+  // llegan acá con `estado=emitidas`. Es una vista de esta misma lista y no un
+  // estado de la OC: abre el subconjunto que esas cifras cuentan —emitidas por
+  // su día de emisión— en vez de la bandeja (borradores y anuladas), que era
+  // una población distinta y por eso el destino mostraba cero o las anuladas.
+  const issuedView = isIssuedView(listParams.estados)
+  const statusFilter = withoutIssuedView(listParams.estados)
 
   // Export URL respects the active filters (estado→status, q/faena/proveedor passthrough).
   const exportParams = new URLSearchParams({ tipo: "compras" })
   if (listParams.q) exportParams.set("q", listParams.q)
   // `estados` es un arreglo: siempre truthy, así que el href llevaba `status=`
   // vacío incluso sin filtro de estado.
-  if (listParams.estados.length > 0) exportParams.set("status", listParams.estados.join(","))
+  if (statusFilter.length > 0) exportParams.set("status", statusFilter.join(","))
   if (listParams.faena) exportParams.set("faena", listParams.faena)
   if (listParams.proveedor) exportParams.set("proveedor", listParams.proveedor)
   if (listParams.factura === "pendiente") exportParams.set("factura", "pendiente")
@@ -110,18 +118,23 @@ export default async function ComprasPage({
 
   // Los contadores de las tabs se cuentan sin el filtro de estado: cada tab
   // anuncia lo que entregaría al pulsarla, no lo que ya está en pantalla.
-  const scopeWhere = and(
+  const baseWhere = and(
     worksiteScope,
-    comprasInboxSql({ invoicePendingOnly }),
     textCondition,
-    worksiteEqSql(purchaseOrders.worksiteId, listParams.faena),
-    eqFilter(purchaseOrders.supplierId, listParams.proveedor),
     invoicePendingOnly ? invoicePendingCondition : undefined,
-    // El KPI "Inversión" del dashboard cuenta OC emitidas en su ventana; este
-    // filtro es el destino equivalente: reproduce esa ventana en la lista.
-    periodSql(purchaseOrders.issuedAt, listParams.desde, listParams.hasta),
   )
-  const ordersWhere = and(scopeWhere, statusSql(purchaseOrders.status, listParams.estados))
+  const scopeWhere = issuedView
+    ? comprasIssuedListWhere(listParams, baseWhere)
+    : and(
+        baseWhere,
+        comprasInboxSql({ invoicePendingOnly }),
+        worksiteEqSql(purchaseOrders.worksiteId, listParams.faena),
+        eqFilter(purchaseOrders.supplierId, listParams.proveedor),
+        // El KPI "Inversión" del dashboard cuenta OC emitidas en su ventana; este
+        // filtro es el destino equivalente: reproduce esa ventana en la lista.
+        periodSql(purchaseOrders.issuedAt, listParams.desde, listParams.hasta),
+      )
+  const ordersWhere = and(scopeWhere, statusSql(purchaseOrders.status, statusFilter))
 
   // La cola de Compras: solicitudes aprobadas que todavía necesitan OC. El
   // contador y la tabla salen del MISMO predicado compartido
@@ -141,8 +154,8 @@ export default async function ComprasPage({
   // todas cuelgan sólo de los filtros/scope ya resueltos arriba — así que van
   // en un solo Promise.all en vez de round-trips secuenciales.
   const [pendingCount, pendingRequestCount, [totalOrdersRow], [invoicePendingRow], stageCountRows, worksiteOptionRows, supplierOptionRows] = await Promise.all([
-    countPendingPurchaseItems(requestWorksiteScope, pendingFilters),
-    countPendingPurchaseRequests(requestWorksiteScope, pendingFilters),
+    issuedView ? Promise.resolve(0) : countPendingPurchaseItems(requestWorksiteScope, pendingFilters),
+    issuedView ? Promise.resolve(0) : countPendingPurchaseRequests(requestWorksiteScope, pendingFilters),
     db.select({ total: count() }).from(purchaseOrders).where(ordersWhere),
     // La señal anuncia el atraso completo de la faena visible, no el de la vista
     // filtrada: si dependiera de los filtros, se apagaría justo al filtrar. Va
@@ -173,20 +186,30 @@ export default async function ComprasPage({
   ])
   const invoicePendingCount = invoicePendingRow?.total ?? 0
   const countByStatus = Object.fromEntries(stageCountRows.map((row) => [row.status, row.total]))
+  const scopeTotal = stageCountRows.reduce((sum, row) => sum + row.total, 0)
   // Con `factura=pendiente` la bandeja sólo contiene OC ya recibidas (ver
   // `comprasInboxSql`), así que «Borrador 0 / Anuladas 0» eran pestañas que no
   // podían sumar nunca: «Todas 8» con dos pestañas hermanas en cero. En ese modo
   // hay una sola pestaña y dice qué cuenta.
+  //
+  // La vista de emitidas no es un modo de la bandeja sino otra población: sus
+  // pestañas de borrador/anuladas serían igual de vacías. Lleva su pestaña —la
+  // que ya está abierta— y una salida a la bandeja que conserva período y faena.
   const stageTabs: StageTab[] = invoicePendingOnly
-    ? [{ value: "", label: "Con factura pendiente", count: stageCountRows.reduce((sum, row) => sum + row.total, 0) }]
-    : [
-        { value: "", label: "Todas", count: stageCountRows.reduce((sum, row) => sum + row.total, 0) },
-        ...STAGE_GROUPS.map((group) => ({
-          value: group.value,
-          label: group.label,
-          count: group.value.split(",").reduce((sum, status) => sum + (countByStatus[status] ?? 0), 0),
-        })),
-      ]
+    ? [{ value: "", label: "Con factura pendiente", count: scopeTotal }]
+    : issuedView
+      ? [
+          { value: ISSUED_VIEW_ESTADO, label: "Emitidas en el período", count: scopeTotal },
+          { value: "", label: "Bandeja de Compras" },
+        ]
+      : [
+          { value: "", label: "Todas", count: scopeTotal },
+          ...STAGE_GROUPS.map((group) => ({
+            value: group.value,
+            label: group.label,
+            count: group.value.split(",").reduce((sum, status) => sum + (countByStatus[status] ?? 0), 0),
+          })),
+        ]
   const pagination = resolvePagination({
     pageParam: sp.page,
     totalItems: totalOrdersRow?.total ?? 0,
@@ -244,7 +267,7 @@ export default async function ComprasPage({
   // como si no existiera. Si la búsqueda no halla nada, se revisa —barato: sólo
   // con texto y lista vacía— si coincide con una emitida fuera del alcance, para
   // mandar a la persona a su ficha en vez de dejarla creyendo que se perdió.
-  const issuedMatches = q && visibleOrders.length === 0 && !invoicePendingOnly
+  const issuedMatches = q && visibleOrders.length === 0 && !invoicePendingOnly && !issuedView
     ? await db
         .select({ id: purchaseOrders.id, code: purchaseOrders.code, supplierName: suppliers.name })
         .from(purchaseOrders)
@@ -378,24 +401,42 @@ export default async function ComprasPage({
         />
       </div>
 
-      <PendingPurchaseList
-        hasActiveFilters={Boolean(listParams.q || listParams.faena || listParams.proveedor)}
-        requests={pendingRequests}
-        pendingItemCount={pendingCount}
-        requestCount={pendingRequestCount}
-        canCreate={canCreateOrder}
-        createdCount={createdCount}
-        noPendingItems={noPendingItems}
-      />
-      <ServerPagination pagination={pendingPagination} hrefForPage={pendingPageHref} />
+      {/* La vista de emitidas responde otra pregunta («cuáles son esas N OC del
+          período»): la cola de solicitudes sin OC no le pertenece y arriba se
+          leía como si el enlace hubiera fallado. */}
+      {!issuedView && (
+        <>
+          <PendingPurchaseList
+            hasActiveFilters={Boolean(listParams.q || listParams.faena || listParams.proveedor)}
+            requests={pendingRequests}
+            pendingItemCount={pendingCount}
+            requestCount={pendingRequestCount}
+            canCreate={canCreateOrder}
+            createdCount={createdCount}
+            noPendingItems={noPendingItems}
+          />
+          <ServerPagination pagination={pendingPagination} hrefForPage={pendingPageHref} />
+        </>
+      )}
 
-      <div className="mt-8 flex flex-col gap-3">
+      <div className={issuedView ? "flex flex-col gap-3" : "mt-8 flex flex-col gap-3"}>
         <div>
-          <h2 className="text-h2">Órdenes de compra generadas</h2>
+          <h2 className="text-h2">{issuedView ? "OC emitidas en el período" : "Órdenes de compra generadas"}</h2>
           <p className="mt-1 text-sm text-(--color-text-muted)">
-            Registro y seguimiento. Una OC emitida sale de esta lista y continúa en{" "}
-            <Link href="/recepcion" className="underline underline-offset-2">Recepción</Link>;
-            acá queda para emitir su borrador, adjuntar la factura o anularla.
+            {issuedView ? (
+              <>
+                Las OC que salieron de borrador en la ventana del período, contadas por su día de emisión:
+                el mismo conjunto que suman «OC emitidas» y «Gasto en OC» en el tablero, Analítica y Reportes.
+                Su seguimiento de recepción vive en{" "}
+                <Link href="/recepcion" className="underline underline-offset-2">Recepción</Link>.
+              </>
+            ) : (
+              <>
+                Registro y seguimiento. Una OC emitida sale de esta lista y continúa en{" "}
+                <Link href="/recepcion" className="underline underline-offset-2">Recepción</Link>;
+                acá queda para emitir su borrador, adjuntar la factura o anularla.
+              </>
+            )}
           </p>
         </div>
         <OcList
@@ -404,6 +445,7 @@ export default async function ComprasPage({
           canDelete={canDeleteOrder}
           canSend={canSendOrder}
           issuedMatches={issuedMatches}
+          issuedView={issuedView}
         />
         <ServerPagination pagination={pagination} hrefForPage={pageHref} />
       </div>

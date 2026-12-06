@@ -30,27 +30,36 @@ function workerLabel(worker: { firstName: string; lastName: string; rut: string 
   return worker.rut ? `${name} · ${worker.rut}` : name
 }
 
-export default async function DispatchGuideDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DispatchGuideDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   let session
   try { session = await requirePermission("warehouse:view_guides") }
   catch { redirect(`/forbidden?desde=${encodeURIComponent("/bodega/guias")}`) }
-
   const { id } = await params
+  // «Confirmar recepción» desde la lista abre la ficha con su diálogo abierto:
+  // sin esto, la acción de la fila exigía dos pasos más (UIUX-201).
+  const sp = await searchParams
+  const confirmOnOpen = sp.confirmar === "1"
   const detail = await getDispatchGuideDetail(id)
   if (!detail) notFound()
-
   const { guide, movements } = detail
   if (!canAccessWorksite(session, guide.destinationWorksiteId)) notFound()
-
   const [timelineEvents, destinationWorkers] = await Promise.all([
     db
       .select({
-        id:         statusHistory.id,
+        id:
+        statusHistory.id,
         fromStatus: statusHistory.fromStatus,
         toStatus:   statusHistory.toStatus,
         changedBy:  statusHistory.changedBy,
         changedAt:  statusHistory.changedAt,
-        reason:     statusHistory.reason,
+        reason:
+        statusHistory.reason,
         userName:   users.name,
         userEmail:  users.email,
       })
@@ -61,16 +70,17 @@ export default async function DispatchGuideDetailPage({ params }: { params: Prom
     // Quién puede firmar la recepción: los colaboradores de la faena de destino.
     db
       .select({
-        id:        workers.id,
+        id:
+        workers.id,
         firstName: workers.firstName,
         lastName:  workers.lastName,
-        rut:       workers.rut,
+        rut:
+        workers.rut,
       })
       .from(workers)
       .where(and(eq(workers.isActive, true), eq(workers.worksiteId, guide.destinationWorksiteId)))
       .orderBy(asc(workers.lastName), asc(workers.firstName)),
   ])
-
   const receiverOptions = destinationWorkers.map((worker) => ({
     value: worker.id,
     label: `${worker.firstName} ${worker.lastName}`.trim(),
@@ -86,7 +96,6 @@ export default async function DispatchGuideDetailPage({ params }: { params: Prom
       hint: undefined,
     })
   }
-
   const dispatcherName = workerLabel(guide.dispatcherWorker)
     ?? guide.issuedByUser?.name
     ?? guide.issuedByUser?.email
@@ -98,7 +107,6 @@ export default async function DispatchGuideDetailPage({ params }: { params: Prom
       .filter((request): request is NonNullable<typeof request> => Boolean(request))
       .map((request) => [request.id, request]),
   ).values()]
-
   return (
     <PageContainer width="workbench">
       <PageHeader
@@ -130,8 +138,10 @@ export default async function DispatchGuideDetailPage({ params }: { params: Prom
                 }))
               : []}
             receiverOptions={receiverOptions}
+            confirmOnOpen={confirmOnOpen}
             permissions={{
-              edit:     can(session, "warehouse:create_guide"),
+              edit:
+              can(session, "warehouse:create_guide"),
               dispatch: can(session, "warehouse:dispatch_guide"),
               receive:  can(session, "warehouse:receive_guide"),
               cancel:   can(session, "warehouse:cancel_guide"),

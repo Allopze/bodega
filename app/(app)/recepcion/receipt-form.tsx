@@ -1,8 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { CheckCircle, Warning } from "@phosphor-icons/react"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Field } from "@/components/ui/field"
@@ -12,7 +12,6 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { registerReceiptAction } from "./actions"
 import { formatQty, quantityStep } from "@/lib/utils"
-import type { ActionState } from "@/lib/validation/operations"
 import Link from "next/link"
 import { REJECTION_HINT, describeStageProgress, faenaStockEffect, sparePartStockNote } from "./receipt-form-progress"
 import type { ReceiptOcItem, ReceiptStage } from "./receipt-form.types"
@@ -100,7 +99,7 @@ export function ReceiptForm({
   const [maintenanceDates, setMaintenanceDates] = React.useState<Record<string, string>>({})
   const [expiryDates, setExpiryDates] = React.useState<Record<string, string>>({})
 
-  const [state, action] = useActionState<ActionState, FormData>(registerReceiptAction, INITIAL_STATE)
+  const [state, action] = useFormAction<FormActionState>(registerReceiptAction, { initialState: INITIAL_STATE })
 
   const [prevItems, setPrevItems] = React.useState(items)
   const [prevStage, setPrevStage] = React.useState(stage)
@@ -464,8 +463,9 @@ export function ReceiptForm({
 
         {/* Error */}
         {state.ok === false && state.message && state !== INITIAL_STATE && (
-          <p className="text-sm text-[var(--color-danger)] flex items-center gap-1.5">
+          <p role="alert" className="text-sm text-[var(--color-danger)] flex items-center gap-1.5">
             <Warning size={14} /> {state.message}
+            {state.offline && " La recepción pudo haberse registrado: revísala en el listado de recepciones antes de reenviarla, o sumarás el stock dos veces."}
           </p>
         )}
 

@@ -28,6 +28,7 @@ import {
 import { Delta } from "@/components/ui/delta"
 import { formatQty } from "@/lib/utils"
 import { CHART_COLORS } from "@/lib/chart-palette"
+import { isRunningMonth } from "../views/period-progress"
 import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "./chart-frame"
 import {
   COUNT_DOMAIN,
@@ -38,6 +39,7 @@ import {
   lastPointDot,
   monthFullName,
   monthTitle,
+  partialTailLineShape,
   useChartUid,
   useSeriesFocus,
   type LegendEntry,
@@ -132,6 +134,13 @@ export function OperationalTrendChart({ data }: { data: TrendPoint[] }) {
   if (!current) return null
   const previous = at > 0 ? data[at - 1] : undefined
 
+  // UIUX-09: el último mes puede estar en curso. Un mes a medias no se dibuja
+  // como una caída ni se compara contra el anterior completo: el trazo final va
+  // punteado y el titular lo dice. Misma convención que los demás gráficos
+  // mensuales (`partialTailLineShape`, «el último mes es parcial»).
+  const partialFrom = isRunningMonth(data[lastIndex]?.month) && lastIndex > 0 ? lastIndex : -1
+  const partialNote = partialFrom >= 0 ? " · el último mes es parcial" : ""
+
   const gradientId = `trend-fill-${uid}`
   const glowId = `trend-glow-${uid}`
   const hovering = active.activeIndex !== null
@@ -148,12 +157,14 @@ export function OperationalTrendChart({ data }: { data: TrendPoint[] }) {
   return (
     <ChartFrame
       title="Tendencia operativa"
-      description="Solicitudes, órdenes y recepciones (últimos 6 meses)"
+      description={`Solicitudes, órdenes y recepciones (últimos 6 meses)${partialNote}`}
       headline={
         <>
           <ChartHeadlineValue>{formatQty(current[emphasized.key])}</ChartHeadlineValue>
           <ChartHeadlineCaption>{emphasized.noun} en {monthFullName(current.month)}</ChartHeadlineCaption>
-          {previous && (
+          {/* Un mes en curso no se compara contra uno cerrado: la variación
+              sería calendario, no de la operación (UIUX-09). */}
+          {previous && partialFrom < 0 && (
             <Delta
               value={current[emphasized.key] - previous[emphasized.key]}
               polarity="neutral"
@@ -212,7 +223,8 @@ export function OperationalTrendChart({ data }: { data: TrendPoint[] }) {
                 strokeLinecap="round"
                 strokeOpacity={seriesOpacity(series.key, focus.focusedKey)}
                 filter={isEmphasized ? `url(#${glowId})` : undefined}
-                dot={lastPointDot(series.color, lastIndex, hovering, isEmphasized ? 4 : 3)}
+                shape={partialFrom >= 0 ? partialTailLineShape(partialFrom) : undefined}
+                dot={partialFrom >= 0 ? false : lastPointDot(series.color, lastIndex, hovering, isEmphasized ? 4 : 3)}
                 activeDot={activeDotFor(series.color, isEmphasized ? 5.5 : 4)}
                 {...motion}
               />

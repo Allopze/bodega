@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState } from "react"
+
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { Button } from "@/components/ui/button"
 import { submitPublicAcknowledgement, type PublicAckState } from "../../../actions"
 
@@ -26,8 +27,7 @@ export function PublicAcknowledgementForm({
   eligible: boolean
   ineligibleReason: string | null
 }) {
-  const [state, action, pending] = useActionState(submitPublicAcknowledgement, INITIAL)
-
+  const [state, action, pending] = useFormAction(submitPublicAcknowledgement, { initialState: INITIAL })
   if (alreadyAcknowledgedAt || state.ok) {
     return (
       <p className="mt-3 text-sm font-medium text-[var(--color-success)]">
@@ -38,7 +38,6 @@ export function PublicAcknowledgementForm({
   if (!eligible) {
     return <p className="mt-3 text-sm text-(--color-text-muted)">{ineligibleReason}</p>
   }
-
   return (
     <form action={action} className="mt-3 grid gap-2">
       <input type="hidden" name="kind" value={kind} />
@@ -51,7 +50,7 @@ export function PublicAcknowledgementForm({
         {pending ? "Registrando…" : "Acuso recibo"}
       </Button>
       {state.message && !state.ok && (
-        <p className="text-sm text-[var(--color-danger)]">{state.message}</p>
+        <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{state.message}</p>
       )}
     </form>
   )

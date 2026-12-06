@@ -70,7 +70,7 @@ export function RetirementTable({ rows, canManage = false, hasFilters = false }:
     <DataTable
       caption="Bajas de activos TI"
       columns={COLUMNS}
-      rows={rows as unknown as Record<string, unknown>[]}
+      rows={rows}
       searchKeys={["assetCode", "brand", "model", "worksiteName", "reason", "destination", "responsibleName", "authorizedByName", "observations", "reverseReason"]}
       renderRow={(raw) => {
         const row = raw as unknown as Row

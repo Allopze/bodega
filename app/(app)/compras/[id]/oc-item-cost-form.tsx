@@ -1,16 +1,16 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { recordItemCostAction } from "../actions"
-import type { ActionState } from "@/lib/validation/operations"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 /**
- * Registro del costo real de una línea que entró a la OC con costo pendiente.
+ * Registro del costo real de una línea que entró a la
+OC con costo pendiente.
  *
  * Va inline en la tabla de ítems y no en un modal aparte: el dato es uno solo
  * (el monto) y se escribe justo donde se está leyendo la línea.
@@ -25,21 +25,19 @@ export function OcItemCostForm({
   quantity: number
   unitOfMeasure: string
   /**
-   * La ficha dibuja la línea dos veces (tarjeta móvil y tabla de escritorio), y
+  * La ficha dibuja la línea dos veces (tarjeta móvil y tabla de escritorio), y
    * sin esto las dos instancias compartían el `id` del input: DOM inválido y
    * `duplicate-id` en axe, además de un `<label for>` ambiguo.
    */
   variant: "mobile" | "desktop"
 }) {
-  const [state, action] = useActionState<ActionState, FormData>(recordItemCostAction, INITIAL_STATE)
+  const [state, action] = useFormAction(recordItemCostAction, { initialState: INITIAL_STATE })
   const inputId = `cost-${variant}-${purchaseOrderItemId}`
-
   React.useEffect(() => {
     if (state === INITIAL_STATE || !state.message) return
     if (state.ok) toast.success(state.message)
     else toast.error(state.message)
   }, [state])
-
   return (
     <form action={action} className="mt-2 flex flex-wrap items-end gap-2">
       <input type="hidden" name="purchaseOrderItemId" value={purchaseOrderItemId} />
@@ -48,7 +46,7 @@ export function OcItemCostForm({
           Costo unitario real
         </label>
         <Input
-          id={inputId}
+        id={inputId}
           name="unitPrice"
           type="number"
           min="0"

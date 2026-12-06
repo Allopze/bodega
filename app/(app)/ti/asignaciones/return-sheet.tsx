@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -61,7 +62,7 @@ export function ReturnSheet({ trigger, open: openProp, onOpenChange, reference, 
     setOpen(false)
   }
 
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await returnAssignmentAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Devolución registrada")
@@ -71,7 +72,8 @@ export function ReturnSheet({ trigger, open: openProp, onOpenChange, reference, 
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["returnObservations"] })
+  const kept = keptValues(state)
 
   function openSheet() {
     // La hora por defecto es la de apertura, no la de montaje de la página:
@@ -176,7 +178,7 @@ export function ReturnSheet({ trigger, open: openProp, onOpenChange, reference, 
               </Field>
 
               <Field label="Observaciones de la devolución">
-                <Textarea name="returnObservations" maxLength={500} placeholder="Ej. pantalla con rayas en la esquina inferior izquierda" rows={3} />
+                <Textarea name="returnObservations" maxLength={500} defaultValue={kept("returnObservations")} placeholder="Ej. pantalla con rayas en la esquina inferior izquierda" rows={3} />
               </Field>
             </FieldGroup>
           </SheetBody>

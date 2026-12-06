@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -66,7 +67,7 @@ export function TransferSheet({ trigger, open: openProp, onOpenChange, assignmen
     setOpen(false)
   }
 
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await transferAssignmentAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Transferencia registrada")
@@ -76,7 +77,8 @@ export function TransferSheet({ trigger, open: openProp, onOpenChange, assignmen
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["returnObservations", "newObservations"] })
+  const kept = keptValues(state)
 
   return (
     <Sheet open={open} onOpenChange={(value) => {
@@ -125,7 +127,7 @@ export function TransferSheet({ trigger, open: openProp, onOpenChange, assignmen
                 error={state.fieldErrors?.returnPhysicalState?.[0]}
               />
               <Field label="Observaciones de la devolución">
-                <Textarea name="returnObservations" maxLength={500} placeholder="Estado o accesorios recibidos" rows={3} />
+                <Textarea name="returnObservations" maxLength={500} defaultValue={kept("returnObservations")} placeholder="Estado o accesorios recibidos" rows={3} />
               </Field>
 
               <p className="text-eyebrow border-t border-[var(--color-border)] pt-4 text-[var(--color-text-faint)]">Empieza la nueva custodia</p>
@@ -168,7 +170,7 @@ export function TransferSheet({ trigger, open: openProp, onOpenChange, assignmen
                 <EvidencePhotos controller={evidence} alt="Evidencia de la nueva entrega" />
               </Field>
               <Field label="Observaciones de la nueva entrega">
-                <Textarea name="newObservations" maxLength={500} placeholder="Condiciones de la transferencia" rows={3} />
+                <Textarea name="newObservations" maxLength={500} defaultValue={kept("newObservations")} placeholder="Condiciones de la transferencia" rows={3} />
               </Field>
             </FieldGroup>
           </SheetBody>

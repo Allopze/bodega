@@ -40,7 +40,7 @@ import {
 } from "@/lib/bodega/stock-coverage"
 import { shapeBalanceSeries } from "@/lib/bodega/balance-series"
 import { addDays } from "@/lib/sst/date"
-import { formatDate, todayInChile } from "@/lib/utils"
+import { formatDate, todayInChile, addDaysToPlainDate } from "@/lib/utils"
 import { StockCoverageStrip } from "./stock-coverage-strip"
 import { StockBalanceSection } from "./stock-balance-section"
 
@@ -72,9 +72,7 @@ function readView(raw: string | string[] | undefined): BodegaView {
 }
 
 function daysAgoIso(days: number): string {
-  const date = new Date()
-  date.setUTCDate(date.getUTCDate() - days)
-  return date.toISOString().slice(0, 10)
+  return addDaysToPlainDate(todayInChile(), -days)
 }
 
 export default async function BodegaPage({

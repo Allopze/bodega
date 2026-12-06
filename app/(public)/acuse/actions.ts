@@ -30,26 +30,35 @@ export async function submitPublicAcknowledgement(
   if (kind !== "permiso") {
     return { ok: false, message: "El enlace de acuse no es válido." }
   }
+  // UIUX-253: una excepción que escape de la acción se vuelve a lanzar en el
+  // render de `useActionState` y llega al límite de error más cercano, que
+  // reemplaza la página entera. Todo lo que puede fallar (toggle, cabeceras,
+  // limitador, servicio) queda dentro del mismo `try`.
+  try {
+    return await runAck({ kind, targetId, token })
+  } catch (error) {
+    return { ok: false, message: safeActionMessage(error, "No fue posible registrar el acuse. Revisa la señal y vuelve a intentarlo.") }
+  }
+}
 
+async function runAck({ kind, targetId, token }: { kind: string; targetId: string; token: string }): Promise<PublicAckState> {
   const routeHref = "/prevencion/permisos"
   if (!await isRouteOperational(routeHref)) {
     return { ok: false, message: "El acuse está temporalmente inactivo." }
   }
-
   const requestHeaders = await headers()
   const ip = resolveTrustedClientIp(requestHeaders)
   const userAgent = requestHeaders.get("user-agent")
   const limitKey = `prevencion:acuse:${ip}`
   const rateLimit = await checkRateLimit(limitKey)
   if (!rateLimit.allowed) return { ok: false, message: "Demasiados intentos. Espera unos minutos." }
-
   try {
     await acknowledgePermitCrewByPublicToken({ crewId: targetId, token }, { ip, userAgent })
-    await recordSuccessForTelemetry(limitKey)
-    revalidatePath(`/acuse/${kind}/${targetId}/${token}`)
-    return { ok: true, message: "Acuse registrado. Gracias." }
   } catch (error) {
     await recordFailure(limitKey, { maxAttempts: 20 })
     return { ok: false, message: safeActionMessage(error, "No fue posible registrar el acuse.") }
   }
+  await recordSuccessForTelemetry(limitKey)
+  revalidatePath(`/acuse/${kind}/${targetId}/${token}`)
+  return { ok: true, message: "Acuse registrado. Gracias." }
 }

@@ -65,7 +65,6 @@ function buildGroups(worksites: StockTableProps["worksites"], groupBy: GroupBy):
       })),
     }))
   }
-
   const byProduct = new Map<string, { heading: string; sku: string | null; unit: string; total: number; rows: StockGroup["rows"] }>()
   for (const ws of worksites) {
     for (const item of ws.items) {
@@ -83,7 +82,6 @@ function buildGroups(worksites: StockTableProps["worksites"], groupBy: GroupBy):
       byProduct.set(item.productId, group)
     }
   }
-
   return [...byProduct.entries()]
     .sort(([, a], [, b]) => a.heading.localeCompare(b.heading, "es"))
     .map(([productId, group]) => ({
@@ -152,7 +150,6 @@ const FREE_DEFINITION =
 function useGroupBy(): [GroupBy, (value: GroupBy) => void] {
   const [groupBy, setGroupBy] = React.useState<GroupBy>("faena")
   const [restored, setRestored] = React.useState(false)
-
   React.useEffect(() => {
     try {
       const saved = sessionStorage.getItem(GROUP_BY_STORAGE_KEY)
@@ -160,13 +157,11 @@ function useGroupBy(): [GroupBy, (value: GroupBy) => void] {
     } catch { /* modo privado o valor corrupto: queda el default */ }
     setRestored(true)
   }, [])
-
   React.useEffect(() => {
     // Sin el guard, el primer commit escribiría el default encima de lo leído.
     if (!restored) return
     try { sessionStorage.setItem(GROUP_BY_STORAGE_KEY, groupBy) } catch { /* modo privado */ }
   }, [restored, groupBy])
-
   return [groupBy, setGroupBy]
 }
 
@@ -174,7 +169,6 @@ function useGroupBy(): [GroupBy, (value: GroupBy) => void] {
 function useCollapsedGroups(): [Set<string>, (id: string) => void] {
   const [collapsed, setCollapsed] = React.useState<Set<string>>(new Set())
   const [restored, setRestored] = React.useState(false)
-
   React.useEffect(() => {
     try {
       const saved = sessionStorage.getItem(COLLAPSED_STORAGE_KEY)
@@ -182,12 +176,10 @@ function useCollapsedGroups(): [Set<string>, (id: string) => void] {
     } catch { /* modo privado o valor corrupto */ }
     setRestored(true)
   }, [])
-
   React.useEffect(() => {
     if (!restored) return
     try { sessionStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify([...collapsed])) } catch { /* modo privado */ }
   }, [restored, collapsed])
-
   const toggle = React.useCallback((id: string) => {
     setCollapsed((prev) => {
       const next = new Set(prev)
@@ -196,7 +188,6 @@ function useCollapsedGroups(): [Set<string>, (id: string) => void] {
       return next
     })
   }, [])
-
   return [collapsed, toggle]
 }
 
@@ -281,7 +272,7 @@ function ProductName({
     <Link
       href={productMovementsHref(item.productId, worksiteId)}
       title={`Ver movimientos de ${title}`}
-      className={cn("group/product inline-flex items-center gap-1.5 font-medium underline-offset-2 hover:underline", tone, className)}
+      className={cn("group/product inline-flex min-h-11 items-center gap-1.5 font-medium underline-offset-2 hover:underline md:min-h-0", tone, className)}
     >
       {title}
       <ClockCounterClockwise
@@ -363,18 +354,15 @@ export function StockTable({ worksites, canExport, canDeliver = false, canAdjust
   const [groupBy, setGroupBy] = useGroupBy()
   const [collapsed, toggleCollapsed] = useCollapsedGroups()
   const [sort, setSort] = React.useState<{ key: SortKey; dir: SortDir }>({ key: "name", dir: "asc" })
-
   const handleSort = React.useCallback((key: SortKey) => {
     setSort((prev) => prev.key === key
       ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
       : { key, dir: key === "name" ? "asc" : "desc" })
   }, [])
-
   const groups = React.useMemo(
     () => buildGroups(worksites, groupBy).map((group) => ({ ...group, rows: sortRows(group.rows, sort.key, sort.dir) })),
     [worksites, groupBy, sort],
   )
-
   return (
     <section className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] px-5 py-4">

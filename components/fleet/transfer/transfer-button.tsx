@@ -9,18 +9,12 @@ import { TransferDialog } from "./transfer-dialog"
 type Loaded = Extract<Awaited<ReturnType<typeof listTransferCandidatesAction>>, { ok: true }>["data"]
 
 /**
- * Entrada de «Trasladar equipos». La lista de equipos se pide al abrir (no al pintar la página): así
- * refleja el estado de ese momento y la página no carga toda la flota para un botón que casi nadie
- * toca a la vez. Mientras carga, el botón queda ocupado. `initialVehicleId` (desde la ficha de un
- * equipo) abre el modal con ese equipo ya marcado. `title` es el título del modal: la ficha lo abre como
- * «Cambiar faena»; la lista, como «Trasladar equipos».
+ * La apertura del modal de traslado, sin botón: la usan tanto el botón suelto como el menú de
+ * acciones de la ficha del equipo (UIUX-198). La lista de equipos se pide al abrir (no al pintar
+ * la página): así refleja el estado de ese momento y la página no carga toda la flota para una
+ * acción que casi nadie toca a la vez.
  */
-export function TransferButton({ initialVehicleId, label = "Trasladar equipos", title, variant }: {
-  initialVehicleId?: string
-  label?: string
-  title?: string
-  variant?: React.ComponentProps<typeof Button>["variant"]
-}) {
+export function useVehicleTransfer({ initialVehicleId, title }: { initialVehicleId?: string; title?: string } = {}) {
   const [loading, setLoading] = React.useState(false)
   const [open, setOpen] = React.useState(false)
   const [loaded, setLoaded] = React.useState<{ data: Loaded; key: number } | null>(null)
@@ -40,16 +34,33 @@ export function TransferButton({ initialVehicleId, label = "Trasladar equipos", 
     }
   }
 
+  const dialog = loaded ? (
+    <TransferDialog
+      key={loaded.key} open={open} onOpenChange={setOpen}
+      candidates={loaded.data.candidates} worksites={loaded.data.worksites} window={loaded.data.window}
+      initialVehicleId={initialVehicleId} title={title}
+    />
+  ) : null
+
+  return { openDialog, loading, dialog }
+}
+
+/**
+ * Entrada de «Trasladar equipos». `initialVehicleId` (desde la ficha de un equipo) abre el modal
+ * con ese equipo ya marcado. `title` es el título del modal: la ficha lo abre como «Cambiar faena»;
+ * la lista, como «Trasladar equipos».
+ */
+export function TransferButton({ initialVehicleId, label = "Trasladar equipos", title, variant }: {
+  initialVehicleId?: string
+  label?: string
+  title?: string
+  variant?: React.ComponentProps<typeof Button>["variant"]
+}) {
+  const transfer = useVehicleTransfer({ initialVehicleId, title })
   return (
     <>
-      <Button type="button" variant={variant} onClick={openDialog} loading={loading}>{label}</Button>
-      {loaded && (
-        <TransferDialog
-          key={loaded.key} open={open} onOpenChange={setOpen}
-          candidates={loaded.data.candidates} worksites={loaded.data.worksites} window={loaded.data.window}
-          initialVehicleId={initialVehicleId} title={title}
-        />
-      )}
+      <Button type="button" variant={variant} onClick={transfer.openDialog} loading={transfer.loading}>{label}</Button>
+      {transfer.dialog}
     </>
   )
 }

@@ -264,7 +264,9 @@ describe("AnaliticaPage · Pareto de proveedores, rankings y base de las cifras 
     const page = await renderWith({ topSuppliers: suppliers, kpis: { totalSpend: 1000, previousTotalSpend: 0, spendVariationPct: null, purchaseOrderCount: 4, pendingApprovals: 0, fuelAmount: 200, fuelLiters: 0, fuelLoadCount: 30, averageOrderAmount: 175 } })
     const hrefs = collectElements((section(page, "Concentración del gasto por proveedor (con IVA)")?.props.data as { rows: unknown[] }).rows).flatMap((element) => typeof element.props.href === "string" ? [element.props.href] : [])
 
-    expect(hrefs).toContain("/compras?desde=2026-08-01&hasta=2026-08-31&proveedor=s-1")
+    // UIUX-08: el destino es la vista «emitidas» de Compras —la población que
+    // suma el Pareto—, no su bandeja (que no contiene esas OC).
+    expect(hrefs).toContain("/compras?estado=emitidas&desde=2026-08-01&hasta=2026-08-31&proveedor=s-1")
     expect(hrefs.some((href) => href.startsWith("/combustibles/consumo/litros") && href.endsWith("proveedor=s-2"))).toBe(true)
   })
 

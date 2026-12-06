@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -43,7 +44,7 @@ interface SupplierLinksPanelProps {
 
 export function SupplierLinksPanel({ links, canManage, suppliers }: SupplierLinksPanelProps) {
   const [open, setOpen] = React.useState(false)
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await createSupplierLinkAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Proveedor TI registrado")
@@ -52,7 +53,8 @@ export function SupplierLinksPanel({ links, canManage, suppliers }: SupplierLink
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["notes"] })
+  const kept = keptValues(state)
 
   return (
     <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
@@ -153,7 +155,7 @@ export function SupplierLinksPanel({ links, canManage, suppliers }: SupplierLink
                   </Select>
                 </Field>
                 <Field label="Notas">
-                  <Textarea name="notes" maxLength={300} rows={3} />
+                  <Textarea name="notes" maxLength={300} defaultValue={kept("notes")} rows={3} />
                 </Field>
               </FieldGroup>
             </SheetBody>

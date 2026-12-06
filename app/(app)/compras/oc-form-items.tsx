@@ -139,12 +139,12 @@ export function OcFormItems({
       {filteredByWorksite.length > 10 && (
         <div className="relative">
           <MagnifyingGlass size={16} weight="bold" className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-subtle)]" />
-          <input
+          <Input
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Buscar por producto, SKU o código de solicitud..."
-            className="w-full h-9 pl-10 pr-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-sm text-[var(--color-text)] outline-none focus:border-[var(--color-primary)]"
+            className="pl-10"
             aria-label="Buscar ítems para incluir en la OC"
           />
         </div>
@@ -260,7 +260,7 @@ export function OcFormItems({
                         type="number" step={quantityStep(item.unitOfMeasure)} min={quantityStep(item.unitOfMeasure)} max={item.quantity}
                         value={qty}
                         onChange={(e) => setItemQuantity(item, e.target.value)}
-                        className="h-7 w-20 text-sm tabular-nums"
+                        className="h-11 w-20 text-base tabular-nums sm:h-7 sm:text-sm"
                       />
                     </div>
                     <div className="flex flex-col gap-1">
@@ -268,7 +268,7 @@ export function OcFormItems({
                         Proveedor
                       </label>
                       <Select value={supplierForItem} onValueChange={(v) => setItemSupplier(item.id, v)}>
-                        <SelectTrigger id={`supplier-${item.id}`} className="h-7 w-36 text-xs">
+                        <SelectTrigger id={`supplier-${item.id}`} className="h-11 w-36 text-base sm:h-7 sm:text-xs">
                           <SelectValue placeholder="Seleccionar" />
                         </SelectTrigger>
                         <SelectContent>
@@ -291,7 +291,7 @@ export function OcFormItems({
                         // dato: significa que el costo aún no se conoce.
                         value={price === null ? "" : String(price)}
                         onChange={(e) => setItemPrice(item.id, e.target.value)}
-                        className="h-7 w-28 text-sm tabular-nums"
+                        className="h-11 w-28 text-base tabular-nums sm:h-7 sm:text-sm"
                         placeholder={item.isService ? "Por definir" : "0"}
                         title={hint ?? (item.isService ? "Déjalo vacío si el costo aún no se conoce" : undefined)}
                       />
@@ -310,7 +310,7 @@ export function OcFormItems({
                         type="number" step="0.1" min="0" max="100"
                         value={disc || ""}
                         onChange={(e) => setItemDiscount(item.id, e.target.value)}
-                        className="h-7 w-20 text-sm tabular-nums"
+                        className="h-11 w-20 text-base tabular-nums sm:h-7 sm:text-sm"
                         placeholder="0"
                       />
                     </div>

@@ -41,13 +41,11 @@ describe("feedback service", () => {
       { id: "user-2", email: "user2@test.cl", name: "User Two", hashedPassword: "dummy_hash", isActive: true },
     ])
   })
-
   afterAll(async () => {
     const testGlobal = globalThis as typeof globalThis & { __db?: typeof inMemoryDb }
     delete testGlobal.__db
     await pg.close()
   })
-
   it("creates a report successfully", async () => {
     const input = {
       tipo: "bug" as const,
@@ -64,7 +62,6 @@ describe("feedback service", () => {
     expect(report.createdBy).toBe("user-1")
     expect(report.pagina).toBe("/reportes")
   })
-
   it("stores priority and SLA due date for urgent support reports", async () => {
     const report = await createReport({
       tipo: "bug",
@@ -76,7 +73,6 @@ describe("feedback service", () => {
     expect(report.priority).toBe("alta")
     expect(report.dueAt).not.toBeNull()
   })
-
   it("rolls back the report when attachment persistence fails", async () => {
     await pg.exec(`
       CREATE OR REPLACE FUNCTION test_fail_feedback_attachment() RETURNS trigger
@@ -118,8 +114,7 @@ describe("feedback service", () => {
     const attachments = await inMemoryDb.select().from(schema.attachments)
     expect(reports).toHaveLength(0)
     expect(attachments).toHaveLength(0)
-
-  })
+    })
 
   it("throws validation error for invalid report input", async () => {
     const input = {
@@ -129,7 +124,6 @@ describe("feedback service", () => {
     }
     await expect(createReport(input, "user-1")).rejects.toThrow()
   })
-
   it("retrieves a report with author details", async () => {
     const input = {
       tipo: "consulta" as const,
@@ -147,7 +141,6 @@ describe("feedback service", () => {
     const nonexistent = await getReport("non-existent-id")
     expect(nonexistent).toBeNull()
   })
-
   it("no devuelve la nota interna salvo que el llamador declare el permiso (SOP-002)", async () => {
     /*
      * Antes, `getReport` incluía `notaInterna` en su proyección sin mirar
@@ -175,7 +168,6 @@ describe("feedback service", () => {
     const paraGestor = await getReport(created.id, true)
     expect(paraGestor!.notaInterna).toMatch(/credencial vencida/)
   })
-
   it("lists the attachments associated with a report", async () => {
     const created = await createReport({
       tipo: "bug",
@@ -196,7 +188,6 @@ describe("feedback service", () => {
     })])
     expect(attachmentList[0]).not.toHaveProperty("filePath")
   })
-
   it("lists reports with filters, limit, and offset", async () => {
     const report1 = await createReport({ tipo: "bug", titulo: "T1", descripcion: "D1" }, "user-1")
     await createReport({ tipo: "consulta", titulo: "T2", descripcion: "D2" }, "user-2")
@@ -215,7 +206,6 @@ describe("feedback service", () => {
     expect(page).toHaveLength(1)
     expect(page[0]!.id).toBe(report1.id) // Ordered by desc createdAt
   })
-
   it("filters and counts reports before pagination", async () => {
     const matching = await createReport({
       tipo: "bug",
@@ -240,7 +230,6 @@ describe("feedback service", () => {
     expect(filtered).toHaveLength(1)
     expect(filtered[0]!.id).toBe(matching.id)
   })
-
   it("filters the manager inbox by overdue SLA", async () => {
     const overdue = await createReport({ tipo: "bug", titulo: "SLA vencido", descripcion: "Debe escalar" }, "user-1")
     const current = await createReport({ tipo: "bug", titulo: "SLA vigente", descripcion: "Aún hay tiempo" }, "user-2")
@@ -255,7 +244,32 @@ describe("feedback service", () => {
 
     expect(rows.map((row) => row.id)).toEqual([overdue.id])
   })
+  it("leaves resolved and discarded tickets out of the SLA filters (UIUX-07)", async () => {
+    const open = await createReport({ tipo: "bug", titulo: "Sigue abierto", descripcion: "Debe escalar" }, "user-1")
+    const resolved = await createReport({ tipo: "bug", titulo: "Ya resuelto", descripcion: "Cerrado" }, "user-1")
+    const discarded = await createReport({ tipo: "bug", titulo: "Descartado", descripcion: "Cerrado" }, "user-1")
+    const past = new Date(Date.now() - 60_000).toISOString()
+    await inMemoryDb.update(schema.feedbackReports).set({ dueAt: past }).where(eq(schema.feedbackReports.id, open.id))
+    await inMemoryDb.update(schema.feedbackReports).set({ dueAt: past }).where(eq(schema.feedbackReports.id, resolved.id))
+    await inMemoryDb.update(schema.feedbackReports).set({ dueAt: past }).where(eq(schema.feedbackReports.id, discarded.id))
+    await updateReportStatus(resolved.id, { estado: "resuelto" }, "user-2")
+    await updateReportStatus(discarded.id, { estado: "descartado" }, "user-2")
 
+    const overdue = await listReports({ mode: "all", userId: "user-1", sla: "overdue" })
+    const overdueTotal = await countReports({ mode: "all", userId: "user-1", sla: "overdue" })
+
+    expect(overdue.map((row) => row.id)).toEqual([open.id])
+    expect(overdueTotal).toBe(1)
+  })
+  it("keeps resolved tickets out of the due-soon filter too (UIUX-07)", async () => {
+    const resolved = await createReport({ tipo: "bug", titulo: "Resuelto con plazo vivo", descripcion: "Cerrado" }, "user-1")
+    await inMemoryDb.update(schema.feedbackReports)
+      .set({ dueAt: new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString() })
+      .where(eq(schema.feedbackReports.id, resolved.id))
+    await updateReportStatus(resolved.id, { estado: "resuelto" }, "user-2")
+
+    expect(await listReports({ mode: "all", userId: "user-1", sla: "due_soon" })).toEqual([])
+  })
   it("updates report status and sets terminal resolution details", async () => {
     const created = await createReport({ tipo: "sugerencia", titulo: "T", descripcion: "D" }, "user-1")
 
@@ -273,7 +287,6 @@ describe("feedback service", () => {
 
     await expect(updateReportStatus("non-existent", { estado: "resuelto" }, "user-2")).rejects.toThrow("Reporte no encontrado")
   })
-
   it("keeps an append-only history for creation, state changes and internal notes", async () => {
     const created = await createReport({
       tipo: "bug",
@@ -295,7 +308,6 @@ describe("feedback service", () => {
     expect(events[1]).toMatchObject({ fromEstado: "abierto", toEstado: "en_progreso", note: "Se reprodujo el problema en producción local." })
     expect(events[2]).toMatchObject({ fromEstado: null, toEstado: "abierto", actorName: "User One" })
   })
-
   it("rejects updates and deletions of feedback history events", async () => {
     const created = await createReport({
       tipo: "consulta",

@@ -1,10 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { useRouter } from "next/navigation"
 import { ArrowUUpLeft, Warning } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
@@ -43,7 +44,11 @@ export function ReverseRetirementDialog({
 }) {
   const router = useRouter()
   const [open, setOpen] = React.useState(false)
-  const [state, action] = useActionState<ActionState, FormData>(reverseRetirementAction, INITIAL_STATE)
+  const [state, action] = useFormAction<ActionState>(reverseRetirementAction, {
+    initialState: INITIAL_STATE,
+    keep: ["reason"],
+  })
+  const kept = keptValues(state)
 
   React.useEffect(() => {
     if (state.ok && state.message) {
@@ -97,6 +102,7 @@ export function ReverseRetirementDialog({
                 id="reverseRetirementReason"
                 name="reason"
                 rows={3}
+                defaultValue={kept("reason")}
                 placeholder="Ej: se dio de baja el TI-NB-0042 por error; el equipo perdido era el TI-NB-0043"
                 error={!!state.fieldErrors?.reason}
               />

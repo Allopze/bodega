@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { ClipboardText, Warning, MagnifyingGlass } from "@phosphor-icons/react"
 import {
   Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription,
@@ -40,7 +41,6 @@ export function PhysicalInventoryPanel({
   const [query, setQuery] = React.useState("")
   const [showAll, setShowAll] = React.useState(false)
   const [confirmOpen, setConfirmOpen] = React.useState(false)
-
   // TRV-02 (auditoría 2026-10-05): las cantidades pasan a estado controlado
   // porque la diferencia por fila y el resumen de cierre las necesitan. Sigue
   // siendo un `<input name="countedQuantity">` por producto, así que el envío
@@ -50,11 +50,10 @@ export function PhysicalInventoryPanel({
     for (const item of draft?.items ?? []) initial[item.productId] = String(item.countedQuantity)
     return initial
   })
-
   // El aviso y el cierre salen dentro de la acción: la hoja queda montada
   // después de revalidar, así que sin cerrarla seguiría abierta sobre datos
   // viejos (antes la cerraba el remontaje de toda la plataforma).
-  const [state, action, pending] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, action, pending] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await closePhysicalInventoryCountAction(prev, formData)
     setConfirmOpen(false)
     if (result.ok) {
@@ -66,15 +65,14 @@ export function PhysicalInventoryPanel({
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["notes"] })
+  const kept = keptValues(state)
   // El borrador no cierra la hoja: se guarda para retomar el conteo.
-  const [draftState, draftAction, draftPending] = useActionState<ActionState, FormData>(savePhysicalInventoryDraftAction, INITIAL_STATE)
-
+  const [draftState, draftAction, draftPending] = useFormAction<ActionState>(savePhysicalInventoryDraftAction, { initialState: INITIAL_STATE })
   React.useEffect(() => {
     if (draftState.ok && draftState.message) toast.success(draftState.message)
     else if (draftState.ok === false && draftState.message && draftState !== INITIAL_STATE) toast.error(draftState.message)
   }, [draftState])
-
   const rawOf = (productId: string) => counts[productId] ?? ""
   const isCounted = (productId: string) => rawOf(productId).trim() !== ""
   const countedOf = (productId: string) => {
@@ -86,7 +84,6 @@ export function PhysicalInventoryPanel({
     if (counted === null || !Number.isFinite(counted) || counted < 0) return null
     return Math.round((counted - product.quantity) * 1000) / 1000
   }
-
   // Por defecto sólo lo que la faena tiene o ha movido (o ya fue contado):
   // contar 266 filas cuando 8 tienen existencias esconde lo que importa. Un
   // producto en 0 que sí tuvo movimientos entra: es justo el que conviene
@@ -99,18 +96,15 @@ export function PhysicalInventoryPanel({
     if (showAll || query.trim() !== "") return true
     return isRelevant(product)
   }
-
   const visibleCount = products.filter(isVisible).length
   const withStockCount = products.filter(isRelevant).length
   const hiddenByDefault = products.length - withStockCount
-
   const countedRows = products.filter((product) => isCounted(product.productId))
   const invalidRows = countedRows.filter((product) => diffOf(product) === null)
   const adjustments = countedRows
     .map((product) => ({ product, diff: diffOf(product) }))
     .filter((row): row is { product: WorksiteProductOption; diff: number } => row.diff !== null && row.diff !== 0)
   const uncountedCount = products.length - countedRows.length
-
   return (
     <section className="rounded-[var(--radius-xl)] border border-(--color-border) bg-(--color-surface)">
       <div className="border-b border-(--color-border) px-5 py-4">
@@ -137,7 +131,7 @@ export function PhysicalInventoryPanel({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar producto o SKU..."
             aria-label="Buscar producto en el conteo"
-            className="h-8 pl-8 text-xs"
+            className="h-11 pl-8 text-xs sm:h-8"
           />
         </div>
 
@@ -193,12 +187,13 @@ export function PhysicalInventoryPanel({
                         aria-label={`Cantidad contada ${product.productName}`}
                         name="countedQuantity"
                         type="number"
+                        inputMode={quantityStep(product.unitOfMeasure) === 1 ? "numeric" : "decimal"}
                         min="0"
                         step={quantityStep(product.unitOfMeasure)}
                         placeholder="—"
                         value={rawOf(product.productId)}
                         onChange={(e) => setCounts((prev) => ({ ...prev, [product.productId]: e.target.value }))}
-                        className="h-8 text-right tabular-nums"
+                        className="h-11 text-right tabular-nums sm:h-8"
                       />
                       <span
                         aria-label={diff === null ? "Sin contar" : diff === 0 ? "Sin diferencia" : `Diferencia ${diff > 0 ? "+" : "-"}${Math.abs(diff)}`}
@@ -223,6 +218,7 @@ export function PhysicalInventoryPanel({
             id="physicalNotes"
             name="notes"
             rows={2}
+            defaultValue={kept("notes")}
             placeholder="Ej: cierre mensual, conteo por cambio de turno..."
           />
         </Field>

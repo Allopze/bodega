@@ -641,8 +641,14 @@ export default async function OcDetailPage({
         </div>
       )}
 
+      {/* UIUX-76: en el teléfono manda el siguiente paso. `aside` reúne el
+          estado, «Registrar llegada a oficina» / «Adjuntar factura» y las
+          acciones, y quedaba después de las pestañas —varias pantallas de
+          desplazamiento en una OC en borrador o recién emitida—. Bajo `lg` va
+          primero; desde `lg` se conserva el rail derecho. Es orden visual, un
+          solo render. */}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-        <div className="min-w-0">
+        <div className="order-2 min-w-0 lg:order-1">
           <OcDetailTabs
             defaultTab={initialTab}
             itemsCount={order.items.length}
@@ -774,7 +780,7 @@ export default async function OcDetailPage({
           />
         </div>
 
-        <aside className="space-y-6 lg:sticky lg:top-6">
+        <aside className="order-1 space-y-6 lg:order-2 lg:sticky lg:top-6">
           <section className="rounded-(--radius-2xl) bg-(--color-surface) shadow-(--shadow-card) p-4">
             <div className="flex items-center justify-between gap-3">
               <StateBadge state={order.status} entity="oc" />

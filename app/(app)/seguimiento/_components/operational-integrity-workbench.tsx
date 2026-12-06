@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useEffect, useState } from "react"
+import {useEffect, useState} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import Link from "next/link"
 import { ArrowSquareOut, CheckCircle, Scan, ShieldCheck } from "@phosphor-icons/react"
 import { Badge } from "@/components/ui/badge"
@@ -81,7 +82,7 @@ function metricHref(filters: OperationalIntegrityFilterState, patch: Partial<Rec
 
 export function OperationalIntegrityWorkbench({ cases, canReconcile, filters, worksites = [] }: Props) {
   const { setFilter } = useUrlFilters()
-  const [scanState, scanAction, scanPending] = useActionState(scanOperationalIntegrityAction, INITIAL_STATE)
+  const [scanState, scanAction, scanPending] = useFormAction(scanOperationalIntegrityAction, { initialState: INITIAL_STATE })
 
   useEffect(() => {
     if (!scanState.message) return
@@ -237,7 +238,7 @@ export function OperationalIntegrityWorkbench({ cases, canReconcile, filters, wo
  * nunca ofrece "marcar como resuelto".
  */
 function VerifyCaseButton({ caseId }: { caseId: string }) {
-  const [state, action, pending] = useActionState(verifyOperationalIntegrityCaseAction, INITIAL_STATE)
+  const [state, action, pending] = useFormAction(verifyOperationalIntegrityCaseAction, { initialState: INITIAL_STATE })
 
   useEffect(() => {
     if (!state.message) return
@@ -257,7 +258,7 @@ function VerifyCaseButton({ caseId }: { caseId: string }) {
 }
 
 function AcknowledgeCaseForm({ caseId }: { caseId: string }) {
-  const [state, action, pending] = useActionState(acknowledgeOperationalIntegrityCaseAction, INITIAL_STATE)
+  const [state, action, pending] = useFormAction(acknowledgeOperationalIntegrityCaseAction, { initialState: INITIAL_STATE })
   const [open, setOpen] = useState(false)
 
   useEffect(() => {

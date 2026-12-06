@@ -127,9 +127,13 @@ describe("buildOperationalMetrics — ranuras", () => {
   // §3.3: cada cifra debe tener un destino que pueda acotar lo que cuenta. La
   // inversión baja a la lista con la ventana del período; incidentes pre-filtra
   // "abiertos".
-  it("la inversión lleva a compras con la ventana del período", () => {
+  //
+  // UIUX-08: la cifra son OC **emitidas** y su lista es la vista
+  // `?estado=emitidas` de Compras, no la bandeja de borradores y anuladas.
+  it("la inversión lleva a compras con la ventana del período, en la vista de emitidas", () => {
     const spend = buildOperationalMetrics(jefatura).find((m) => m.key === "spend")
-    expect(spend?.href).toMatch(/^\/compras\?desde=\d{4}-\d{2}-\d{2}&hasta=\d{4}-\d{2}-\d{2}$/)
+
+    expect(spend?.href).toMatch(/^\/compras\?estado=emitidas&desde=\d{4}-\d{2}-\d{2}&hasta=\d{4}-\d{2}-\d{2}$/)
   })
 
   // `?quick=open` ya no es un filtro: «Abiertos» es una pestaña de estado (`?status=open`) y
@@ -344,7 +348,8 @@ describe("buildOperationalMetrics — variación y estado vacío del gasto en OC
     const spend = spendOf({ periodSpend: 0, periodOrders: 0, canCreateOrder: false })
 
     expect(spend.empty).toEqual({ message: "Sin OC emitidas este mes", actionLabel: undefined })
-    expect(spend.href).toMatch(/^\/compras\?desde=/)
+    // UIUX-08: el destino sigue siendo la lista de OC emitidas del período.
+    expect(spend.href).toMatch(/^\/compras\?estado=emitidas&desde=/)
   })
 
   it("el mensaje del vacío sigue al período", () => {

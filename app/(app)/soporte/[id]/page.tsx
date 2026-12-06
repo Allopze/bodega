@@ -8,10 +8,12 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { StateBadge } from "@/components/states/state-badge"
 import { FEEDBACK_TIPO_LABELS } from "@/components/states/state-badge"
-import type { FeedbackEstado, FeedbackTipo } from "@/lib/validation/feedback"
+import type { FeedbackEstado, FeedbackPrioridad, FeedbackTipo } from "@/lib/validation/feedback"
 import { FEEDBACK_ESTADO_LABELS } from "@/lib/validation/feedback"
+import { FEEDBACK_PRIORIDAD_LABELS } from "../feedback-labels"
 import { StatusPanel } from "./status-panel"
 import { formatDateTime } from "@/lib/utils"
+import { FEEDBACK_SLA_TONE_CLASS, feedbackSlaLabel } from "../sla-label"
 
 export const metadata: Metadata = { title: "Detalle de reporte (Soporte)" }
 
@@ -34,7 +36,6 @@ export default async function ReporteDetailPage({ params }: Props) {
   if (!canAccessFeedbackIndex(session)) {
     redirect(`/forbidden?desde=${encodeURIComponent("/soporte")}`)
   }
-
   const { id } = await params
   // SOP-002: el permiso se resuelve ANTES de leer, porque ahora es lo que
   // decide si el servicio entrega la nota interna. Antes la nota venía siempre
@@ -42,7 +43,6 @@ export default async function ReporteDetailPage({ params }: Props) {
   const canManage   = can(session, "feedback:manage")
   const report = await getReport(id, canManage)
   if (!report) notFound()
-
   if (!canAccessFeedbackReport(session, report)) {
     redirect(`/forbidden?desde=${encodeURIComponent("/soporte")}`)
   }
@@ -51,9 +51,11 @@ export default async function ReporteDetailPage({ params }: Props) {
     getReportEvents(report.id),
   ])
   const visibleEvents = canManage ? eventList : eventList.filter((event) => event.eventType !== "note_added")
-
   const tipoLabel = FEEDBACK_TIPO_LABELS[report.tipo as FeedbackTipo] ?? report.tipo
-
+  const sla = feedbackSlaLabel(
+    { estado: report.estado, dueAt: report.dueAt, resolvedAt: report.resolvedAt },
+    formatDateTime,
+  )
   return (
     <PageContainer>
       <PageHeader
@@ -183,11 +185,12 @@ export default async function ReporteDetailPage({ params }: Props) {
               )}
               <div>
                 <p className="text-[var(--color-text-subtle)]">Prioridad</p>
-                <p className="capitalize">{report.priority}</p>
+                <p>{FEEDBACK_PRIORIDAD_LABELS[report.priority as FeedbackPrioridad] ?? report.priority}</p>
               </div>
               <div>
                 <p className="text-[var(--color-text-subtle)]">SLA</p>
                 <p>{report.dueAt ? formatDateTime(report.dueAt) : "—"}</p>
+                <p className={`text-xs ${FEEDBACK_SLA_TONE_CLASS[sla.tone]}`}>{sla.label}</p>
               </div>
             </CardContent>
           </Card>

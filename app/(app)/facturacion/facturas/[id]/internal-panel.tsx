@@ -125,7 +125,7 @@ export function InvoiceInternalPanel({
       )}
 
       <details open={links.length === 0} className="border-b border-[var(--color-border)] pb-3">
-        <summary className="cursor-pointer text-xs font-medium text-[var(--color-primary-ink)] hover:underline">
+        <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs font-medium text-[var(--color-primary-ink)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-6">
           Agregar vínculo
         </summary>
       <form

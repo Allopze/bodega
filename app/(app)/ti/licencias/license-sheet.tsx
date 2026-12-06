@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -61,14 +62,15 @@ export function LicenseSheet({ trigger, suppliers, users, editLicense }: License
   const isEditing = Boolean(editLicense)
   const action = isEditing ? updateLicenseAction : createLicenseAction
 
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await action(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? (isEditing ? "Licencia actualizada" : "Licencia registrada"))
       setOpen(false)
     } else if (result.message && !result.fieldErrors) toast.error(result.message)
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["name", "type", "notes"] })
+  const kept = keptValues(state)
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -92,7 +94,7 @@ export function LicenseSheet({ trigger, suppliers, users, editLicense }: License
             <FieldGroup>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Nombre" required error={state.fieldErrors?.name?.[0]}>
-                  <Input name="name" maxLength={120} placeholder="Microsoft 365 Business" defaultValue={editLicense?.name ?? ""} />
+                  <Input name="name" maxLength={120} placeholder="Microsoft 365 Business" defaultValue={kept("name") ?? editLicense?.name ?? ""} />
                 </Field>
                 <Field label="Proveedor">
                   <OptionSelect name="supplierId" defaultValue={editLicense?.supplierId ?? ""} emptyLabel="Sin proveedor" placeholder="Sin proveedor" aria-label="Proveedor" options={suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name }))} />
@@ -101,7 +103,7 @@ export function LicenseSheet({ trigger, suppliers, users, editLicense }: License
 
               <div className="grid gap-4 sm:grid-cols-3">
                 <Field label="Tipo" helper="SaaS, antivirus, hosting…">
-                  <Input name="type" maxLength={80} defaultValue={editLicense?.type ?? ""} />
+                  <Input name="type" maxLength={80} defaultValue={kept("type") ?? editLicense?.type ?? ""} />
                 </Field>
                 <Field label="Cantidad comprada" required error={state.fieldErrors?.purchasedQuantity?.[0]}>
                   <Input name="purchasedQuantity" type="number" min={0} step={1} defaultValue={String(editLicense?.purchasedQuantity ?? 0)} />
@@ -137,7 +139,7 @@ export function LicenseSheet({ trigger, suppliers, users, editLicense }: License
               </Field>
 
               <Field label="Notas">
-                <Textarea name="notes" maxLength={500} defaultValue={editLicense?.notes ?? ""} rows={3} />
+                <Textarea name="notes" maxLength={500} defaultValue={kept("notes") ?? editLicense?.notes ?? ""} rows={3} />
               </Field>
             </FieldGroup>
           </SheetBody>

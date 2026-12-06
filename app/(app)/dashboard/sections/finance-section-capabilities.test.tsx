@@ -344,7 +344,9 @@ describe("FinanceSection: rediseño (gráficos primero, seis tiles, sin duplicar
     expect(items("Principales clientes").every((item) => item.href === undefined)).toBe(true)
 
     // Faenas: sin las que no tienen inversión; cada fila lleva a las OC de la faena.
-    expect(items("Inversión por faena")).toEqual([{ key: "w1", label: "Teno", value: 700_000, href: "/compras?faena=w1" }])
+    // UIUX-08: `totalCost` es el acumulado de OC **emitidas**, así que el destino
+    // es la vista «emitidas» de esa faena y no la bandeja (borradores/anuladas).
+    expect(items("Inversión por faena")).toEqual([{ key: "w1", label: "Teno", value: 700_000, href: "/compras?estado=emitidas&faena=w1" }])
   })
 
   it("un ranking sin datos no se dibuja (no deja un slot vacío con título)", async () => {
@@ -416,7 +418,9 @@ describe("FinanceSection: rediseño (gráficos primero, seis tiles, sin duplicar
       const gasto = tilesOf(await sectionProps(["purchasing:view"])).find((tile) => tile.props.label === "Gasto en OC")!
 
       expect(gasto.props.empty).toEqual({ message: "Sin OC emitidas en el mes en curso" })
-      expect(gasto.props.href).toBe("/compras")
+      // UIUX-08: sin permiso de creación el destino es la lista de OC emitidas del
+      // período (la vista de Compras), no la bandeja vacía.
+      expect(gasto.props.href).toMatch(/^\/compras\?estado=emitidas&desde=/)
     })
 
     it("renderizados, los tiles vacíos muestran el mensaje y una acción que es un enlace real", async () => {

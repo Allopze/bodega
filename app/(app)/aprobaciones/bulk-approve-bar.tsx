@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+
 import { CheckCircle, X } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { SubmitButton } from "@/components/ui/submit-button"
@@ -31,7 +32,7 @@ export function BulkApproveBar({
   selectedIds: string[]
   onClear: () => void
 }) {
-  const [state, action] = useActionState(bulkApproveRequestAction, INITIAL_STATE)
+  const [state, action] = useFormAction(bulkApproveRequestAction, { initialState: INITIAL_STATE })
   const handledState = React.useRef(state)
 
   React.useEffect(() => {

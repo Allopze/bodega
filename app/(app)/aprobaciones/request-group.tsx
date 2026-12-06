@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+
 import Link from "next/link"
 import { ArrowUpRight, CaretDown } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -34,7 +35,7 @@ export function RequestGroup({
 }) {
   const [collapsed, setCollapsed] = React.useState(false)
   const { bulkState, bulkAction, bulkPending } = useBulkApproveAction()
-  const [modeState, modeAction] = useActionState(updateDeliveryModeAction, INITIAL_STATE)
+  const [modeState, modeAction] = useFormAction(updateDeliveryModeAction, { initialState: INITIAL_STATE })
   // Controlled value: React 19 auto-resets *uncontrolled* form fields after a successful
   // action, which would snap an uncontrolled select back to its (stale) defaultValue.
   // Seeding local state keeps the picked value visible; revert to server truth on failure.

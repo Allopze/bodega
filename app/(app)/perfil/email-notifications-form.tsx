@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useEffect } from "react"
+import {useEffect} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { updateEmailNotifications } from "./actions"
@@ -8,7 +9,7 @@ import { updateEmailNotifications } from "./actions"
 const INITIAL = { ok: false as boolean, message: undefined as string | undefined }
 
 export function EmailNotificationsForm({ enabled }: { enabled: boolean }) {
-  const [state, formAction, isPending] = useActionState(updateEmailNotifications, INITIAL)
+  const [state, formAction, isPending] = useFormAction(updateEmailNotifications, { initialState: INITIAL })
 
   useEffect(() => {
     if (state.message) {

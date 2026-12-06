@@ -1,8 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
@@ -57,11 +57,11 @@ export function TicketAssignment({ ticket, technicians, currentUserId }: Managem
     setAssignee(ticket.assigneeUserId ?? "")
   }
 
-  const [state, action] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, action] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await assignTicketAction(prev, formData)
     if (result.ok) toast.success(result.message ?? "Responsable actualizado")
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE })
   useFocusFirstInvalid(formRef, state)
   const kept = keptValues(state)
 
@@ -143,11 +143,11 @@ export function TicketStatusChange({ ticket }: Pick<ManagementProps, "ticket">) 
     setStatus("")
   }
 
-  const [state, action] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, action] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await transitionTicketAction(prev, formData)
     if (result.ok) toast.success(result.message ?? "Ticket actualizado")
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE })
   useFocusFirstInvalid(formRef, state)
   const kept = keptValues(state)
 

@@ -1,10 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { useRouter } from "next/navigation"
 import { Warning } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
@@ -42,7 +43,11 @@ export function VoidDeliveryDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const router = useRouter()
-  const [state, action] = useActionState<ActionState, FormData>(voidDeliveryAction, INITIAL_STATE)
+  const [state, action] = useFormAction<ActionState>(voidDeliveryAction, {
+    initialState: INITIAL_STATE,
+    keep: ["reason"],
+  })
+  const kept = keptValues(state)
 
   React.useEffect(() => {
     if (state.ok && state.message) {
@@ -85,6 +90,7 @@ export function VoidDeliveryDialog({
                 id="voidReason"
                 name="reason"
                 rows={3}
+                defaultValue={kept("reason")}
                 placeholder="Ej: se registró la talla equivocada; la entrega real fue la 42"
                 error={!!state.fieldErrors?.reason}
               />

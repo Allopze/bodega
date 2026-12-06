@@ -1,7 +1,8 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { buttonVariants } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { RowActions, type RowAction } from "@/components/ui/row-actions"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
@@ -22,6 +23,17 @@ import type { ProposalStatus, ProposalTransition } from "@/lib/services/billing/
  * Observar y rechazar exigen motivo — sin él, quien preparó la propuesta no sabe
  * qué corregir.
  */
+
+/** La acción que el estado de la fila pide: es la única que va a la vista. */
+const PRIMARY_TRANSITION: Partial<Record<ProposalStatus, ProposalTransition>> = {
+  draft: "submit",
+  observed: "submit",
+  in_review: "approve",
+  approved: "mark_ready",
+  ready: "mark_ready",
+  rejected: "reopen",
+}
+
 export function ProposalActions({
   proposalId,
   code,
@@ -83,6 +95,18 @@ export function ProposalActions({
     },
   ]
 
+  function select(action: { transition: ProposalTransition; confirm?: string }) {
+    if (action.transition === "observe" || action.transition === "reject") {
+      setReasonFor(action.transition)
+      return
+    }
+    if (action.confirm) {
+      setConfirming({ transition: action.transition, message: action.confirm })
+      return
+    }
+    run(action.transition)
+  }
+
   const visible = actions.filter((action) => action.show)
   const canRelate = canLink && (status === "approved" || status === "ready")
 
@@ -90,49 +114,49 @@ export function ProposalActions({
     return <span className="text-xs text-[var(--color-text-subtle)]">Sin acciones disponibles</span>
   }
 
+  // TB4: una sola acción contextual a la vista —la que el estado de la fila
+  // pide— y el resto, incluidas las destructivas, en el menú.
+  const primary =
+    visible.find((action) => action.transition === PRIMARY_TRANSITION[status] && !action.danger) ??
+    visible.find((action) => !action.danger)
+  const rest: RowAction[] = visible
+    .filter((action) => action !== primary)
+    .map((action) => ({
+      label: action.label,
+      tone: action.danger ? "danger" : "default",
+      disabled: isPending || (action.transition === "mark_ready" && hasMissingDocuments),
+      onSelect: () => select(action),
+    }))
+  if (canRelate) {
+    rest.push({
+      label: "Relacionar con factura",
+      disabled: isPending || invoiceOptions.length === 0,
+      onSelect: () => setLinking(true),
+    })
+  }
+
   return (
     <>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-        {visible.map((action) => (
-          <button
-            key={action.transition}
+      <div className="flex items-center gap-1">
+        {primary && (
+          <Button
             type="button"
-            disabled={isPending || (action.transition === "mark_ready" && hasMissingDocuments)}
+            variant="secondary"
+            size="sm"
+            className="text-base"
+            disabled={isPending || (primary.transition === "mark_ready" && hasMissingDocuments)}
             title={
-              action.transition === "mark_ready" && hasMissingDocuments
+              primary.transition === "mark_ready" && hasMissingDocuments
                 ? "Hay documentos faltantes declarados: complétalos antes de marcarla lista"
                 : undefined
             }
-            onClick={() => {
-              if (action.transition === "observe" || action.transition === "reject") {
-                setReasonFor(action.transition)
-                return
-              }
-              if (action.confirm) {
-                setConfirming({ transition: action.transition, message: action.confirm })
-                return
-              }
-              run(action.transition)
-            }}
-            className={
-              action.danger
-                ? "font-medium text-[var(--color-danger-ink)] hover:underline disabled:cursor-not-allowed disabled:text-[var(--color-text-subtle)] disabled:no-underline"
-                : "font-medium text-[var(--color-primary-ink)] hover:underline disabled:cursor-not-allowed disabled:text-[var(--color-text-subtle)] disabled:no-underline"
-            }
+            aria-label={`${primary.label} ${code}`}
+            onClick={() => select(primary)}
           >
-            {action.label}
-          </button>
-        ))}
-        {canRelate && (
-          <button
-            type="button"
-            disabled={isPending || invoiceOptions.length === 0}
-            onClick={() => setLinking(true)}
-            className="font-medium text-[var(--color-primary-ink)] hover:underline disabled:text-[var(--color-text-subtle)]"
-          >
-            Relacionar con factura
-          </button>
+            {primary.label}
+          </Button>
         )}
+        <RowActions label={code} actions={rest} inlineLimit={primary ? 0 : 1} />
       </div>
 
       {/* ── Motivo de observación o rechazo ──────────────────────────────── */}

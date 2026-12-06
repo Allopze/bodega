@@ -94,7 +94,6 @@ export function AssignmentsTable({ rows, canManage, workers, worksites, referenc
   // viven en un menú, y un `SheetTrigger` dentro de un menú se desmonta al cerrarlo.
   const [active, setActive] = React.useState<ActiveSheet>(null)
   const close = (open: boolean) => { if (!open) setActive(null) }
-
   /** Acción principal de la fila: el siguiente paso pendiente, no todas las posibles. */
   function primaryAction(row: Row): { kind: "acuse" | "devolver"; label: string } | null {
     if (!canManage) return null
@@ -102,7 +101,6 @@ export function AssignmentsTable({ rows, canManage, workers, worksites, referenc
     if (!row.returnedAt) return { kind: "devolver", label: "Devolver" }
     return null
   }
-
   function rowActions(row: Row, mobile: boolean) {
     const primary = primaryAction(row)
     const open = !row.returnedAt
@@ -141,13 +139,12 @@ export function AssignmentsTable({ rows, canManage, workers, worksites, referenc
       </div>
     )
   }
-
   return (
     <>
       <DataTable
         caption="Entregas y custodia de activos TI"
         columns={COLUMNS}
-        rows={rows as unknown as Record<string, unknown>[]}
+        rows={rows}
         searchKeys={["code", "assetCode", "assetBrand", "assetModel", "workerName", "worksiteName"]}
         renderRow={(raw) => {
           const row = raw as unknown as Row

@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { LinkSimple } from "@phosphor-icons/react"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { SubmitButton } from "@/components/ui/submit-button"
@@ -18,8 +17,8 @@ import {
 } from "@/components/ui/dialog"
 import { toast } from "@/lib/toast"
 import { formatDateTime } from "@/lib/utils"
-import type { ActionState } from "@/lib/validation/operations"
 import { setInvoiceReceiptsAction } from "../invoice-actions"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 export interface InvoiceReceiptOption {
   id: string
@@ -54,13 +53,11 @@ export function InvoiceReceiptAssociationDialog({
 }) {
   const [open, setOpen] = React.useState(false)
   const [selectedIds, setSelectedIds] = React.useState<string[]>(currentReceiptIds)
-  const [state, action] = useActionState<ActionState, FormData>(setInvoiceReceiptsAction, INITIAL_STATE)
-
+  const [state, action] = useFormAction(setInvoiceReceiptsAction, { initialState: INITIAL_STATE })
   React.useEffect(() => {
     if (!open) return
     setSelectedIds(currentReceiptIds)
   }, [currentReceiptIds, open])
-
   React.useEffect(() => {
     if (!state.message) return
     if (state.ok) {
@@ -70,13 +67,11 @@ export function InvoiceReceiptAssociationDialog({
       toast.error(state.message)
     }
   }, [state])
-
   function toggleReceipt(receiptId: string, checked: boolean) {
     setSelectedIds((current) => checked
       ? [...new Set([...current, receiptId])]
       : current.filter((id) => id !== receiptId))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -126,7 +121,7 @@ export function InvoiceReceiptAssociationDialog({
               <div className="space-y-2">
                 {receipts.map((receipt) => (
                   <Checkbox
-                    key={receipt.id}
+                  key={receipt.id}
                     id={`invoice-${invoiceId}-receipt-${receipt.id}`}
                     name="receiptId"
                     value={receipt.id}

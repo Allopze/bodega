@@ -44,25 +44,35 @@ export function ProposalDialog({
   worksites,
   costCenters,
   defaultPeriod,
+  defaultClientId,
+  defaultContractId,
+  triggerLabel = "Nueva propuesta",
+  triggerSize = "default",
 }: {
   clients: { id: string; name: string; rut: string }[]
   contracts: ContractOption[]
   worksites: Option[]
   costCenters: Option[]
   defaultPeriod?: string
+  defaultClientId?: string
+  defaultContractId?: string
+  triggerLabel?: string
+  triggerSize?: "sm" | "default"
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
 
-  const [clientId, setClientId] = useState("")
-  const [contractId, setContractId] = useState("")
-  const [currency, setCurrency] = useState("CLP")
+  const [clientId, setClientId] = useState(defaultClientId ?? "")
+  const [contractId, setContractId] = useState(defaultContractId ?? "")
+  const [currency, setCurrency] = useState(
+    contracts.find((contract) => contract.id === defaultContractId)?.currency ?? "CLP",
+  )
   // Controlados: como no controlados, su `defaultValue` se congela en el primer
   // render (cuando todavía no hay contrato elegido) y la faena y el centro de
   // costo del contrato nunca se precargaban — se guardaban en null.
-  const [worksiteId, setWorksiteId] = useState("")
-  const [costCenterId, setCostCenterId] = useState("")
+  const [worksiteId, setWorksiteId] = useState(() => seededFromContract(contracts, worksites, costCenters, defaultContractId).worksiteId)
+  const [costCenterId, setCostCenterId] = useState(() => seededFromContract(contracts, worksites, costCenters, defaultContractId).costCenterId)
   const [items, setItems] = useState<ItemDraft[]>([emptyItem()])
 
   const availableContracts = clientId
@@ -85,11 +95,14 @@ export function ProposalDialog({
   const totals = useMemo(() => computeProposalTotals(parsedItems), [parsedItems])
 
   function reset() {
-    setClientId("")
-    setContractId("")
-    setCurrency("CLP")
-    setWorksiteId("")
-    setCostCenterId("")
+    const seeded = seededFromContract(contracts, worksites, costCenters, defaultContractId)
+    setClientId(defaultClientId ?? "")
+    setContractId(defaultContractId ?? "")
+    setCurrency(
+      contracts.find((contract) => contract.id === defaultContractId)?.currency ?? "CLP",
+    )
+    setWorksiteId(seeded.worksiteId)
+    setCostCenterId(seeded.costCenterId)
     setItems([emptyItem()])
   }
 
@@ -102,8 +115,8 @@ export function ProposalDialog({
       }}
     >
       <DialogTrigger asChild>
-        <button type="button" className={buttonVariants()} disabled={clients.length === 0}>
-          Nueva propuesta
+        <button type="button" className={cn(buttonVariants({ size: triggerSize }), triggerSize === "sm" && "text-base")} disabled={clients.length === 0}>
+          {triggerLabel}
         </button>
       </DialogTrigger>
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
@@ -172,12 +185,9 @@ export function ProposalDialog({
                   const contract = contracts.find((entry) => entry.id === value)
                   if (contract) {
                     setCurrency(contract.currency)
-                    // Sólo se siembra lo que la persona puede ver: `worksites` llega
-                    // recortado por alcance y `listActiveContracts` no filtra por
-                    // alcance, así que un contrato puede apuntar a una faena ajena.
-                    // Sembrarla sería un id invisible que el servidor rechaza.
-                    setWorksiteId(worksites.some((entry) => entry.id === contract.worksiteId) ? contract.worksiteId! : "")
-                    setCostCenterId(costCenters.some((entry) => entry.id === contract.costCenterId) ? contract.costCenterId! : "")
+                    const seeded = seededFromContract(contracts, worksites, costCenters, value)
+                    setWorksiteId(seeded.worksiteId)
+                    setCostCenterId(seeded.costCenterId)
                   }
                 }}
                 emptyLabel="Sin contrato"
@@ -345,6 +355,26 @@ export function ProposalDialog({
       </DialogContent>
     </Dialog>
   )
+}
+
+/**
+ * Faena y centro de costo que un contrato siembra. Sólo se siembra lo que la
+ * persona puede ver: `worksites` llega recortado por alcance y
+ * `listActiveContracts` no filtra por alcance, así que un contrato puede apuntar
+ * a una faena ajena. Sembrarla sería un id invisible que el servidor rechaza.
+ */
+function seededFromContract(
+  contracts: ContractOption[],
+  worksites: Option[],
+  costCenters: Option[],
+  contractId: string | undefined,
+): { worksiteId: string; costCenterId: string } {
+  const contract = contracts.find((entry) => entry.id === contractId)
+  if (!contract) return { worksiteId: "", costCenterId: "" }
+  return {
+    worksiteId: worksites.some((entry) => entry.id === contract.worksiteId) ? contract.worksiteId! : "",
+    costCenterId: costCenters.some((entry) => entry.id === contract.costCenterId) ? contract.costCenterId! : "",
+  }
 }
 
 function emptyItem(): ItemDraft {

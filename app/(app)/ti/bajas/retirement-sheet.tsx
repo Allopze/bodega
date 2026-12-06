@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -72,7 +73,7 @@ export function RetirementSheet({ trigger, assets, users, assetId }: RetirementS
   const [reason, setReason] = React.useState("")
   const [date, setDate] = React.useState(todayInChile())
 
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await retireAssetAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Baja registrada")
@@ -83,7 +84,8 @@ export function RetirementSheet({ trigger, assets, users, assetId }: RetirementS
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["destination", "observations"] })
+  const kept = keptValues(state)
 
   const selectedAsset = assets.find((a) => a.id === selectedAssetId)
   const locked = Boolean(assetId)
@@ -192,10 +194,10 @@ export function RetirementSheet({ trigger, assets, users, assetId }: RetirementS
               </div>
 
               <Field label="Destino final" helper="Ej. venta a terceros, reciclaje certificado, destrucción física.">
-                <Input name="destination" maxLength={200} />
+                <Input name="destination" maxLength={200} defaultValue={kept("destination")} />
               </Field>
               <Field label="Observaciones">
-                <Textarea name="observations" maxLength={500} rows={3} />
+                <Textarea name="observations" maxLength={500} defaultValue={kept("observations")} rows={3} />
               </Field>
             </FieldGroup>
           </SheetBody>

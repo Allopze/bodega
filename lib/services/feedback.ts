@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod"
-import { eq, and, desc, ilike, or, count, gte, lt, lte, sql } from "drizzle-orm"
+import { eq, and, desc, ilike, or, count, gte, lt, lte, notInArray, sql } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
 import {
   feedbackReportEvents,
@@ -33,7 +33,7 @@ export type FeedbackRow = FeedbackReport & {
 
 /** Deliberately narrow shape sent to the client-side support inbox. */
 export type FeedbackListRow = Pick<FeedbackReport,
-  "id" | "tipo" | "titulo" | "priority" | "dueAt" | "estado" | "createdBy" | "createdAt"
+  "id" | "tipo" | "titulo" | "priority" | "dueAt" | "estado" | "createdBy" | "createdAt" | "resolvedAt"
 > & {
   authorName: string
 }
@@ -46,6 +46,13 @@ export interface FeedbackListFilters {
   tipo?: FeedbackTipo
   priority?: FeedbackPrioridad
   sla?: "due_soon" | "overdue"
+}
+
+/** Estados terminales: ya no corren contra el SLA (UIUX-07). */
+export const CLOSED_ESTADOS = ["resuelto", "descartado"] as const satisfies readonly FeedbackEstado[]
+
+export function isClosedEstado(estado: string | null | undefined): boolean {
+  return (CLOSED_ESTADOS as readonly string[]).includes(estado ?? "")
 }
 
 export type FeedbackEventRow = FeedbackReportEvent & { actorName: string | null }
@@ -78,20 +85,24 @@ export async function createReport(
   client: DB | Tx = db,
 ): Promise<FeedbackReport> {
   const data = feedbackCreateSchema.parse(input)
-
   const id  = nanoid()
   const now = new Date().toISOString()
-
   const work = async (tx: Tx): Promise<FeedbackReport> => {
     const [report] = await tx.insert(feedbackReports).values({
       id,
-      tipo:        data.tipo,
-      titulo:      data.titulo,
+      tipo:
+      data.tipo,
+      titulo:
+      data.titulo,
       descripcion: data.descripcion,
-      pagina:      data.pagina || null,
-      priority:    data.priority,
-      dueAt:       computeDueAt(data.priority, now),
-      estado:      "abierto",
+      pagina:
+      data.pagina || null,
+      priority:
+      data.priority,
+      dueAt:
+      computeDueAt(data.priority, now),
+      estado:
+      "abierto",
     notaInterna: null,
     createdBy:   userId,
     resolvedBy:  null,
@@ -128,7 +139,6 @@ export async function createReport(
 
     return report
   }
-
   return client === db ? db.transaction(work) : work(client as Tx)
 }
 
@@ -155,14 +165,21 @@ export async function getReport(
 ): Promise<FeedbackRow | null> {
   const rows = await db
     .select({
-      id:          feedbackReports.id,
-      tipo:        feedbackReports.tipo,
-      titulo:      feedbackReports.titulo,
+      id:
+      feedbackReports.id,
+      tipo:
+      feedbackReports.tipo,
+      titulo:
+      feedbackReports.titulo,
       descripcion: feedbackReports.descripcion,
-      pagina:      feedbackReports.pagina,
-      priority:    feedbackReports.priority,
-      dueAt:       feedbackReports.dueAt,
-      estado:      feedbackReports.estado,
+      pagina:
+      feedbackReports.pagina,
+      priority:
+      feedbackReports.priority,
+      dueAt:
+      feedbackReports.dueAt,
+      estado:
+      feedbackReports.estado,
       notaInterna: feedbackReports.notaInterna,
       createdBy:   feedbackReports.createdBy,
       resolvedBy:  feedbackReports.resolvedBy,
@@ -176,8 +193,7 @@ export async function getReport(
     .leftJoin(users, eq(feedbackReports.createdBy, users.id))
     .where(eq(feedbackReports.id, id))
     .limit(1)
-
-  if (!rows[0]) return null
+    if (!rows[0]) return null
   const row = rows[0] as FeedbackRow
   return includeInternalNote ? row : { ...row, notaInterna: null }
 }
@@ -216,8 +232,7 @@ export async function getReportEvents(reportId: string): Promise<FeedbackEventRo
     .leftJoin(users, eq(feedbackReportEvents.actorId, users.id))
     .where(eq(feedbackReportEvents.reportId, reportId))
     .orderBy(desc(feedbackReportEvents.createdAt))
-
-  return rows as FeedbackEventRow[]
+    return rows as FeedbackEventRow[]
 }
 
 // ── listReports ───────────────────────────────────────────────────────────────
@@ -226,8 +241,7 @@ function reportListConditions(filters: FeedbackListFilters) {
   const conditions = filters.mode === "own"
     ? [eq(feedbackReports.createdBy, filters.userId)]
     : []
-
-  if (filters.q) {
+    if (filters.q) {
     const search = `%${filters.q}%`
     conditions.push(or(
       ilike(feedbackReports.titulo, search),
@@ -241,6 +255,7 @@ function reportListConditions(filters: FeedbackListFilters) {
     const now = new Date()
     const nowIso = now.toISOString()
     const warningAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString()
+    conditions.push(notInArray(feedbackReports.estado, [...CLOSED_ESTADOS]))
     conditions.push(filters.sla === "overdue"
       ? and(sql`${feedbackReports.dueAt} IS NOT NULL`, lt(feedbackReports.dueAt, nowIso))!
       : and(
@@ -258,8 +273,7 @@ export async function countReports(filters: FeedbackListFilters): Promise<number
     .select({ count: count() })
     .from(feedbackReports)
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-
-  return result?.count ?? 0
+    return result?.count ?? 0
 }
 
 export async function listReports(
@@ -268,17 +282,23 @@ export async function listReports(
   offset = 0
 ): Promise<FeedbackListRow[]> {
   const conditions = reportListConditions(filters)
-
   const rows = await db
     .select({
-      id:          feedbackReports.id,
-      tipo:        feedbackReports.tipo,
-      titulo:      feedbackReports.titulo,
-      priority:    feedbackReports.priority,
-      dueAt:       feedbackReports.dueAt,
-      estado:      feedbackReports.estado,
+      id:
+      feedbackReports.id,
+      tipo:
+      feedbackReports.tipo,
+      titulo:
+      feedbackReports.titulo,
+      priority:
+      feedbackReports.priority,
+      dueAt:
+      feedbackReports.dueAt,
+      estado:
+      feedbackReports.estado,
       createdBy:   feedbackReports.createdBy,
       createdAt:   feedbackReports.createdAt,
+      resolvedAt:  feedbackReports.resolvedAt,
       authorName:  users.name,
     })
     .from(feedbackReports)
@@ -287,8 +307,7 @@ export async function listReports(
     .orderBy(desc(feedbackReports.createdAt))
     .limit(limit)
     .offset(offset)
-
-  return rows as FeedbackListRow[]
+    return rows as FeedbackListRow[]
 }
 
 // ── updateReportStatus ────────────────────────────────────────────────────────
@@ -300,7 +319,6 @@ export async function updateReportStatus(
 ): Promise<FeedbackStatusUpdate> {
   const data = feedbackUpdateStatusSchema.parse({ ...input, id })
   const now = new Date().toISOString()
-
   return db.transaction(async (tx) => {
     const [existing] = await tx
       .select()

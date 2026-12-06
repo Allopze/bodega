@@ -1,10 +1,10 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -75,7 +75,7 @@ export function TicketSheet({ trigger, workers, worksites, assets = [] }: Ticket
   const [workerId, setWorkerId] = React.useState("")
   const [assetId, setAssetId] = React.useState("")
 
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await createTicketAction(prev, formData)
     if (result.ok) {
       const ticketId = String(result.data?.ticketId ?? "")
@@ -95,7 +95,7 @@ export function TicketSheet({ trigger, workers, worksites, assets = [] }: Ticket
     // Los errores se muestran en el formulario (bajo su campo o en la alerta),
     // no además en un toast: el mismo aviso dos veces solo confunde.
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE })
 
   // Lo escrito antes de un envío fallido vuelve como valor inicial: los campos
   // no controlados se reinician al terminar la acción y vaciaban el formulario.

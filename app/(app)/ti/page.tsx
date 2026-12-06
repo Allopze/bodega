@@ -121,7 +121,7 @@ export default async function TiDashboardPage() {
               label="Tickets abiertos"
               value={counts.openTickets}
               detail="Casos de la mesa de ayuda sin cerrar"
-              href="/ti/tickets"
+              href="/ti/tickets?estado=abiertos"
               empty={counts.openTickets === 0
                 ? { message: "Ningún ticket abierto", actionLabel: "Ir a la mesa de ayuda" }
                 : undefined}

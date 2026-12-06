@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -35,14 +36,15 @@ interface SystemRow {
  */
 export function NewSystemCta() {
   const [open, setOpen] = React.useState(false)
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await createAccessSystemAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Sistema creado")
       setOpen(false)
     } else if (result.message && !result.fieldErrors) toast.error(result.message)
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["name", "description"] })
+  const kept = keptValues(state)
 
   return (
     <>
@@ -65,10 +67,10 @@ export function NewSystemCta() {
               )}
               <FieldGroup>
                 <Field label="Nombre" required error={state.fieldErrors?.name?.[0]}>
-                  <Input name="name" maxLength={80} placeholder="Microsoft 365, VPN, Chipax…" />
+                  <Input name="name" maxLength={80} defaultValue={kept("name")} placeholder="Microsoft 365, VPN, Chipax…" />
                 </Field>
                 <Field label="Descripción">
-                  <Textarea name="description" maxLength={300} rows={3} />
+                  <Textarea name="description" maxLength={300} defaultValue={kept("description")} rows={3} />
                 </Field>
               </FieldGroup>
             </SheetBody>
@@ -84,7 +86,7 @@ export function NewSystemCta() {
 }
 
 export function AccessSystemsPanel({ systems, canManage }: { systems: SystemRow[]; canManage: boolean }) {
-  const [toggleState, toggleAction] = useActionState(toggleAccessSystemAction, INITIAL_STATE)
+  const [toggleState, toggleAction] = useFormAction<ActionState>(toggleAccessSystemAction, { initialState: INITIAL_STATE })
 
   // Desactivar un sistema lo saca de la matriz sin revocar los accesos
   // vigentes: se confirma explícitamente diciendo cuántos quedan activos.

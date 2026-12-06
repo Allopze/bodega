@@ -169,7 +169,7 @@ export function ProductPicker({
           aria-labelledby={ariaLabelledBy ?? labelId}
           aria-describedby={ariaDescribedBy}
           className={cn(
-            "h-8 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] pl-7 pr-3 text-sm",
+            "h-11 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] pl-7 pr-3 text-base sm:h-8 sm:text-sm",
             "text-[var(--color-text)] placeholder:text-[var(--color-text-subtle)]",
             "focus:outline-none focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary-line)]",
             "transition-[border-color,box-shadow] duration-[var(--duration-fast)]",

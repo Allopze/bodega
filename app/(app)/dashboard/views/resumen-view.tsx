@@ -53,6 +53,8 @@ import {
   type DashboardScope,
 } from "../dashboard-scope"
 import { pendientesHref, type TodayItem } from "../dashboard-today"
+import { issuedViewHref } from "@/app/(app)/compras/issued-view"
+import { isCurrentMonthInProgress, withPeriodProgress } from "./period-progress"
 
 export interface ResumenViewProps {
   session: Session
@@ -213,11 +215,20 @@ export async function ResumenView({
   // La tendencia sólo entra a la fila cuando va a dibujar algo: el gráfico se
   // oculta solo con las tres series en cero, y el ancho del medidor depende de si
   // hay tendencia (8+4 o 12). Misma condición que `OperationalTrendChart`.
-  const trendData = trend.map((point) => ({
+  //
+  // UIUX-09 (ADQ-21): el último punto es el mes **en curso**, que todavía no
+  // termina. Se marca como parcial para que el gráfico lo dibuje como un tramo
+  // tenue/punteado en vez de como una caída a 0 —el 3 de diciembre la curva caía
+  // a cero con un punto lleno y el titular decía «0 solicitudes en diciembre
+  // ↓20 vs. nov»—. `partial` viaja en el punto y no como prop nueva para que la
+  // vista no dependa de una firma que todavía no existe en `charts/`.
+  const monthInProgress = isCurrentMonthInProgress()
+  const trendData = trend.map((point, index) => ({
     month: point.month,
     requests: canSeeRequestVolume ? point.requests : 0,
     orders: canViewPurchasing ? point.orders : 0,
     receipts: canReceive ? point.receipts : 0,
+    partial: monthInProgress && index === trend.length - 1,
   }))
   const hasTrend = trendData.some((point) => point.requests + point.orders + point.receipts > 0)
 
@@ -233,7 +244,10 @@ export async function ResumenView({
       pendingTotal={queueTotal}
       pendientesHref={pendientesHref(scope)}
       queueVisible={canViewWork}
-      periodSummary={buildOperationalPeriodSummary({ periodMetrics, scope, canViewRequests, canViewPurchasing, canReceive, canDeliver })}
+      periodSummary={withPeriodProgress(
+        buildOperationalPeriodSummary({ periodMetrics, scope, canViewRequests, canViewPurchasing, canReceive, canDeliver }),
+        scope.period,
+      )}
       backlogSummary={buildOperationalBacklogSummary({ backlogComparisons, snapshotHistory, scope, canViewRequests, canViewPurchasing, canViewCapa, canViewPdtp })}
       /* Dos lecturas transversales, no un dominio: el pulso de la operación y el
          cumplimiento anual contra su meta. El detalle del PDTP —por faena, por
@@ -339,9 +353,18 @@ export function buildOperationalPeriodSummary(input: {
   const compare = (metric: OperationalPeriodMetric) => periodComparison(metric, input.scope.period)
   const comparedTo = periodComparisonShortLabel(input.scope.period, input.now)
   const delta = (metric: OperationalPeriodMetric) => periodDelta(metric, comparedTo)
+  // UIUX-08: las OC emitidas del período no viven en la bandeja de Compras
+  // (`draft`/`cancelled`). Su lista es la vista `?estado=emitidas` con la misma
+  // ventana y faena que cuenta la fila; `periodWindowHref` apuntaba a la
+  // bandeja y dejaba la cifra y su lista diciendo cosas distintas.
+  const ordersHref = issuedViewHref({
+    period: input.scope.period,
+    ...(scopedWorksiteId(input.scope) ? { faena: scopedWorksiteId(input.scope)! } : {}),
+    ...(input.now ? { now: input.now } : {}),
+  })
   const entries: Array<OperationalPeriodSummaryEntry | null> = [
     input.canViewRequests ? { key: "requests", label: "Solicitudes creadas", value: input.periodMetrics.requests.current, comparison: compare(input.periodMetrics.requests), delta: delta(input.periodMetrics.requests), href: periodWindowHref(input.scope, "/solicitudes") } : null,
-    input.canViewPurchasing ? { key: "orders", label: ORDERS_ISSUED_METRIC.label, hint: ORDERS_ISSUED_METRIC.glossary, value: input.periodMetrics.ordersIssued.current, comparison: compare(input.periodMetrics.ordersIssued), delta: delta(input.periodMetrics.ordersIssued), href: periodWindowHref(input.scope, "/compras") } : null,
+    input.canViewPurchasing ? { key: "orders", label: ORDERS_ISSUED_METRIC.label, hint: ORDERS_ISSUED_METRIC.glossary, value: input.periodMetrics.ordersIssued.current, comparison: compare(input.periodMetrics.ordersIssued), delta: delta(input.periodMetrics.ordersIssued), href: ordersHref } : null,
     input.canReceive ? { key: "receipts", label: "Recepciones", value: input.periodMetrics.receipts.current, comparison: compare(input.periodMetrics.receipts), delta: delta(input.periodMetrics.receipts), href: "/recepcion" } : null,
     input.canDeliver ? { key: "deliveries", label: "Entregas", value: input.periodMetrics.deliveries.current, comparison: compare(input.periodMetrics.deliveries), delta: delta(input.periodMetrics.deliveries), href: "/entregas" } : null,
     // El gasto en OC **no** va acá: ya es un tile del panorama (A5). Estaba en
@@ -474,7 +497,7 @@ export function buildOperationalMetrics(input: {
   const money: Array<DashboardMetric | null> = [
     input.canViewPurchasing ? { key: "spend", label: ORDERS_SPEND_METRIC.label, glossary: ORDERS_SPEND_METRIC.glossary, value: formatCLP(input.periodSpend),
       description: `${ORDERS_ISSUED_METRIC.label} · ${periodLabel}`, icon: "investment",
-      href: canStartOrder ? "/compras/nueva" : periodWindowHref(input.scope, "/compras"),
+      href: canStartOrder ? "/compras/nueva" : issuedViewHref({ period: input.scope.period, ...(scopedWorksiteId(input.scope) ? { faena: scopedWorksiteId(input.scope)! } : {}), ...(input.now ? { now: input.now } : {}) }),
       // Una variación de dinero que sube es MALA noticia (`up-bad`); contra el
       // período anterior, en porcentaje. Sin período anterior comparable, nada.
       // Sin OC el tile dice qué pasa: una baja "buena" del 100 % junto a «Sin OC

@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -79,7 +80,7 @@ export function AssignmentSheet({ trigger, open: openProp, onOpenChange, assetId
     setOpen(false)
   }
 
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await createAssignmentAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Entrega registrada")
@@ -97,7 +98,8 @@ export function AssignmentSheet({ trigger, open: openProp, onOpenChange, assetId
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["observations"] })
+  const kept = keptValues(state)
 
   function openSheet() {
     // La hora por defecto es la de apertura, no la de montaje de la página.
@@ -280,7 +282,7 @@ export function AssignmentSheet({ trigger, open: openProp, onOpenChange, assetId
               </Field>
 
               <Field label="Observaciones">
-                <Textarea name="observations" maxLength={500} placeholder="Rayas, detalles estéticos, funcionamiento…" rows={3} />
+                <Textarea name="observations" maxLength={500} defaultValue={kept("observations")} placeholder="Rayas, detalles estéticos, funcionamiento…" rows={3} />
               </Field>
             </FieldGroup>
           </SheetBody>

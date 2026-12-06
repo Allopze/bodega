@@ -11,23 +11,16 @@ import { StateBadge } from "@/components/states/state-badge"
 import { FEEDBACK_TIPO_LABELS } from "@/components/states/state-badge"
 import { ChatCircleText } from "@phosphor-icons/react"
 import type { FeedbackListRow } from "@/lib/services/feedback"
-import type { FeedbackTipo, FeedbackEstado } from "@/lib/validation/feedback"
+import type { FeedbackTipo, FeedbackEstado, FeedbackPrioridad } from "@/lib/validation/feedback"
+import { FEEDBACK_PRIORIDAD_LABELS } from "./feedback-labels"
 
 import { formatDate } from "@/lib/utils"
+import { FEEDBACK_SLA_TONE_CLASS, feedbackSlaLabel } from "./sla-label"
 
 interface Props {
   reports:   FeedbackListRow[]
   canCreate: boolean
   canViewAll: boolean
-}
-
-function slaLabel(dueAt: string | null): { label: string; className: string } {
-  if (!dueAt) return { label: "—", className: "text-[var(--color-text-subtle)]" }
-  const due = new Date(dueAt).getTime()
-  const now = Date.now()
-  if (due < now) return { label: `Vencido · ${formatDate(dueAt)}`, className: "font-medium text-[var(--color-danger)]" }
-  if (due <= now + 24 * 60 * 60 * 1000) return { label: `Vence pronto · ${formatDate(dueAt)}`, className: "font-medium text-[var(--color-warning-ink)]" }
-  return { label: formatDate(dueAt), className: "text-[var(--color-text-subtle)]" }
 }
 
 export function ReportList({ reports, canCreate, canViewAll }: Props) {
@@ -51,7 +44,6 @@ export function ReportList({ reports, canCreate, canViewAll }: Props) {
       />
     )
   }
-
   return (
     <TableRoot stickyHeader>
       <Table>
@@ -68,7 +60,10 @@ export function ReportList({ reports, canCreate, canViewAll }: Props) {
         </TableHeader>
         <TableBody>
           {reports.map((r) => {
-            const sla = slaLabel(r.dueAt)
+            const sla = feedbackSlaLabel(
+              { estado: r.estado, dueAt: r.dueAt, resolvedAt: r.resolvedAt },
+              formatDate,
+            )
             return (
             <TableRow key={r.id}>
               <TableCell>
@@ -84,11 +79,11 @@ export function ReportList({ reports, canCreate, canViewAll }: Props) {
               {canViewAll && (
                 <TableCell className="text-sub">{r.authorName}</TableCell>
               )}
-              <TableCell className="capitalize">{r.priority}</TableCell>
+              <TableCell className="capitalize">{FEEDBACK_PRIORIDAD_LABELS[r.priority as FeedbackPrioridad] ?? r.priority}</TableCell>
               <TableCell>
                 <StateBadge state={r.estado as FeedbackEstado} entity="feedback" />
               </TableCell>
-              <TableCell className={`whitespace-nowrap ${sla.className}`}>
+              <TableCell className={`whitespace-nowrap ${FEEDBACK_SLA_TONE_CLASS[sla.tone]}`}>
                 {sla.label}
               </TableCell>
               <TableCell className="text-sub whitespace-nowrap">

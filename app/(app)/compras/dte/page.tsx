@@ -11,7 +11,8 @@ import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { EmptyState } from "@/components/ui/empty-state"
 import { MetaBadge } from "@/components/states/state-badge"
-import { formatCLP, todayInChile } from "@/lib/utils"
+import { formatCLP, formatDate, todayInChile } from "@/lib/utils"
+import { fuelLoadHref } from "@/lib/combustibles/routes"
 import { logger } from "@/lib/logger"
 import {
   reconciliationMonths,
@@ -158,14 +159,16 @@ export default async function DteListPage({
   const fuelIds = docs.flatMap((d) => (d.fuelLoadId ? [d.fuelLoadId] : []))
   const [invoices, loads] = await Promise.all([
     ocIds.length > 0
-      ? db.query.purchaseOrderInvoices.findMany({ where: inArray(purchaseOrderInvoices.id, ocIds), columns: { id: true, amount: true } })
+      ? db.query.purchaseOrderInvoices.findMany({ where: inArray(purchaseOrderInvoices.id, ocIds), columns: { id: true, amount: true, purchaseOrderId: true } })
       : Promise.resolve([]),
     fuelIds.length > 0
       ? db.query.fuelLoads.findMany({ where: inArray(fuelLoads.id, fuelIds), columns: { id: true, totalAmount: true } })
       : Promise.resolve([]),
   ])
   const invoiceAmountById = new Map(invoices.map((i) => [i.id, i.amount ?? 0]))
+  const invoiceOrderById = new Map(invoices.map((i) => [i.id, i.purchaseOrderId]))
   const loadAmountById = new Map(loads.map((l) => [l.id, l.totalAmount ?? 0]))
+  const canOpenFuel = can(session, "combustibles:view")
 
   const rows = docs.map((d) => {
     const entityTotal = d.purchaseOrderInvoiceId
@@ -175,7 +178,18 @@ export default async function DteListPage({
         : undefined
     const discrepancy = entityTotal !== undefined ? Math.abs(d.montoTotal - entityTotal) : null
     const vinculoTipo: "oc" | "combustible" | "ninguno" = d.purchaseOrderInvoiceId ? "oc" : d.fuelLoadId ? "combustible" : "ninguno"
-    return { ...d, vinculoTipo, discrepancy }
+    // UIUX-78: una fila «Sin vínculo» o con «Discrepancia» no decía qué hacer.
+    // El camino a la OC donde se vincula (o a la factura que se revisa) se
+    // ofrece en la propia fila, en el idioma del documento.
+    const revisionHref = (() => {
+      if (d.purchaseOrderInvoiceId) {
+        const orderId = invoiceOrderById.get(d.purchaseOrderInvoiceId)
+        return orderId ? `/compras/${orderId}?tab=facturacion` : undefined
+      }
+      if (d.fuelLoadId) return canOpenFuel ? fuelLoadHref({ origen: "factura", id: d.fuelLoadId }) : undefined
+      return `/compras?q=${encodeURIComponent(d.razonSocialEmisor)}`
+    })()
+    return { ...d, vinculoTipo, discrepancy, revisionHref }
   })
 
   const filtered = vinculo === "discrepancia"
@@ -183,6 +197,12 @@ export default async function DteListPage({
     : rows
 
   const vinculoLabel = vinculo ? VINCULO_LABELS[vinculo] : undefined
+  // UIUX-78: con `?tipo=61` la lista llegaba filtrada y sin ningún rótulo —el
+  // aviso existía sólo para `vinculo`—, así que el contador del tablero («3 sin
+  // aplicar») y la lista abierta («17 notas de crédito») no cuadraban y no había
+  // control para salir del filtro.
+  const tipoLabel = tipo ? dteTipoLabel(tipo) : undefined
+  const vinculoFilterHref = `/compras/dte?periodo=${periodo}${tipo ? `&tipo=${encodeURIComponent(tipo)}` : ""}`
 
   return (
     <PageContainer>
@@ -214,18 +234,40 @@ export default async function DteListPage({
         </p>
       )}
 
-      {vinculoLabel && (
-        <p className="flex flex-wrap items-center gap-x-2 text-sm text-[var(--color-text-muted)]">
-          <span>Mostrando sólo <strong className="font-semibold text-[var(--color-text)]">{vinculoLabel}</strong> de {periodo}.</span>
-          <Link
-            href={`/compras/dte?periodo=${periodo}${tipo ? `&tipo=${encodeURIComponent(tipo)}` : ""}`}
-            replace
-            scroll={false}
-            className="inline-flex min-h-11 items-center font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-8"
-          >
-            Quitar filtro
-          </Link>
-        </p>
+      {(vinculoLabel || tipoLabel) && (
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-text-muted)]">
+          <span>Mostrando sólo </span>
+          {vinculoLabel && (
+            <span className="inline-flex items-center gap-1.5">
+              <strong className="font-semibold text-[var(--color-text)]">{vinculoLabel}</strong>
+              <Link
+                href={vinculoFilterHref}
+                replace
+                scroll={false}
+                aria-label={`Quitar filtro de vínculo: ${vinculoLabel}`}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] sm:min-h-8 sm:min-w-8"
+              >
+                ✕
+              </Link>
+            </span>
+          )}
+          {vinculoLabel && tipoLabel && <span aria-hidden>·</span>}
+          {tipoLabel && (
+            <span className="inline-flex items-center gap-1.5">
+              <strong className="font-semibold text-[var(--color-text)]">{tipoLabel}</strong>
+              <Link
+                href={`/compras/dte?periodo=${periodo}${vinculo ? `&vinculo=${encodeURIComponent(vinculo)}` : ""}`}
+                replace
+                scroll={false}
+                aria-label={`Quitar filtro de tipo: ${tipoLabel}`}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] sm:min-h-8 sm:min-w-8"
+              >
+                ✕
+              </Link>
+            </span>
+          )}
+          <span>de {periodo}.</span>
+        </div>
       )}
 
       {truncated && (
@@ -240,6 +282,16 @@ export default async function DteListPage({
           icon={<Receipt size={28} />}
           title="Sin documentos para este filtro"
           description={vinculo || tipo ? `Prueba quitando el filtro, o revisa si ya se sincronizó ${periodo} desde Administración › Sincronización DTE.` : `Aún no hay documentos DTE sincronizados para ${periodo}.`}
+          action={(vinculo || tipo) ? (
+            <Link
+              href={`/compras/dte?periodo=${periodo}`}
+              replace
+              scroll={false}
+              className="inline-flex min-h-11 items-center rounded-[var(--radius)] border border-[var(--color-border-control)] bg-[var(--color-surface)] px-3 text-xs font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-2)]"
+            >
+              Quitar filtros
+            </Link>
+          ) : undefined}
         />
       ) : (
         <section className="overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
@@ -253,36 +305,76 @@ export default async function DteListPage({
                   <TableHead className="hidden md:table-cell">Emisión</TableHead><TableHead>Total</TableHead>
                   <TableHead>Estado plataforma</TableHead><TableHead className="hidden lg:table-cell">Vínculo</TableHead>
                   <TableHead className="hidden lg:table-cell">Discrepancia</TableHead>
+                  <TableHead className="hidden lg:table-cell"><span className="sr-only">Acciones</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((r) => (
-                  <TableRow key={r.id} className="transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-tint)]">
-                    <TableCell className="whitespace-nowrap font-medium text-[var(--color-text)]">
-                      {dteTipoLabel(r.tipoDte)} · {r.folio}
-                    </TableCell>
-                    <TableCell className="text-[var(--color-text-muted)]">
-                      {r.razonSocialEmisor} <span className="text-xs text-[var(--color-text-subtle)]">({r.rutEmisor})</span>
-                    </TableCell>
-                    <TableCell className="hidden whitespace-nowrap text-[var(--color-text-muted)] md:table-cell">{r.fechaEmision}</TableCell>
-                    <TableCell className="whitespace-nowrap font-mono tabular-nums text-[var(--color-text)]">{formatCLP(r.montoTotal)}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {r.estadoPlataforma
-                        ? <MetaBadge meta={{ label: `${estadoPlataformaLabel(r.estadoPlataforma)}`, variant: estadoPlataformaTone(r.estadoPlataforma) }} />
-                        : <span className="text-xs text-[var(--color-text-faint)]">—</span>}
-                    </TableCell>
-                    <TableCell className="hidden whitespace-nowrap lg:table-cell">
-                      {r.vinculoTipo === "oc" && <MetaBadge meta={{ label: "Vinculado a OC", variant: "success" }} />}
-                      {r.vinculoTipo === "combustible" && <MetaBadge meta={{ label: "Vinculado a combustible", variant: "info" }} />}
-                      {r.vinculoTipo === "ninguno" && <MetaBadge meta={{ label: "Sin vínculo", variant: "outline" }} />}
-                    </TableCell>
-                    <TableCell className="hidden whitespace-nowrap lg:table-cell">
-                      {r.discrepancy !== null && r.discrepancy > DISCREPANCY_TOLERANCE_CLP
-                        ? <span className="font-mono tabular-nums text-[var(--color-danger-ink)]">{formatCLP(r.discrepancy)}</span>
-                        : <span className="text-xs text-[var(--color-text-faint)]">—</span>}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {filtered.map((r) => {
+                  const hasDiscrepancy = r.discrepancy !== null && r.discrepancy > DISCREPANCY_TOLERANCE_CLP
+                  // UIUX-78: «Sin vínculo» y «Discrepancia» eran pastillas sin
+                  // salida. Cada caso nombra el paso que lo resuelve.
+                  const revisionLabel = r.vinculoTipo === "ninguno"
+                    ? "Buscar OC"
+                    : hasDiscrepancy
+                      ? "Revisar factura"
+                      : undefined
+                  return (
+                    <TableRow key={r.id} className="transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-tint)]">
+                      <TableCell className="whitespace-nowrap font-medium text-[var(--color-text)]">
+                        {dteTipoLabel(r.tipoDte)} · {r.folio}
+                      </TableCell>
+                      <TableCell className="text-[var(--color-text-muted)]">
+                        {r.razonSocialEmisor} <span className="text-xs text-[var(--color-text-subtle)]">({r.rutEmisor})</span>
+                        {/* Bajo `lg` las columnas de Vínculo, Discrepancia y
+                            acciones no caben: el estado que exige trabajo y su
+                            salida se dicen acá, en el teléfono. */}
+                        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 lg:hidden">
+                          {r.vinculoTipo === "ninguno" && <MetaBadge meta={{ label: "Sin vínculo", variant: "outline" }} />}
+                          {hasDiscrepancy && (
+                            <span className="font-mono tabular-nums text-danger-ink">{formatCLP(r.discrepancy!)}</span>
+                          )}
+                          {revisionLabel && r.revisionHref && (
+                            <Link
+                              href={r.revisionHref}
+                              className="inline-flex min-h-11 items-center font-semibold text-[var(--color-primary-ink)] hover:underline"
+                            >
+                              {revisionLabel}
+                            </Link>
+                          )}
+                        </span>
+                      </TableCell>
+                      <TableCell className="hidden whitespace-nowrap text-[var(--color-text-muted)] md:table-cell">{formatDate(r.fechaEmision)}</TableCell>
+                      <TableCell className="whitespace-nowrap font-mono tabular-nums text-[var(--color-text)]">{formatCLP(r.montoTotal)}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {r.estadoPlataforma
+                          ? <MetaBadge meta={{ label: `${estadoPlataformaLabel(r.estadoPlataforma)}`, variant: estadoPlataformaTone(r.estadoPlataforma) }} />
+                          : <span className="text-xs text-[var(--color-text-faint)]">—</span>}
+                      </TableCell>
+                      <TableCell className="hidden whitespace-nowrap lg:table-cell">
+                        {r.vinculoTipo === "oc" && <MetaBadge meta={{ label: "Vinculado a OC", variant: "success" }} />}
+                        {r.vinculoTipo === "combustible" && <MetaBadge meta={{ label: "Vinculado a combustible", variant: "info" }} />}
+                        {r.vinculoTipo === "ninguno" && <MetaBadge meta={{ label: "Sin vínculo", variant: "outline" }} />}
+                      </TableCell>
+                      <TableCell className="hidden whitespace-nowrap lg:table-cell">
+                        {hasDiscrepancy && r.discrepancy !== null
+                          ? <span className="font-mono tabular-nums text-[var(--color-danger-ink)]">{formatCLP(r.discrepancy)}</span>
+                          : <span className="text-xs text-[var(--color-text-faint)]">—</span>}
+                      </TableCell>
+                      <TableCell className="hidden whitespace-nowrap lg:table-cell">
+                        {revisionLabel && r.revisionHref ? (
+                          <Link
+                            href={r.revisionHref}
+                            className="inline-flex min-h-11 items-center text-xs font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-8"
+                          >
+                            {revisionLabel}
+                          </Link>
+                        ) : (
+                          <span className="text-xs text-[var(--color-text-faint)]">—</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
             </TableRoot>

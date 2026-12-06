@@ -6,6 +6,7 @@ import { can } from "@/lib/auth/can"
 import { listOpenDuplicates } from "@/lib/services/billing/duplicates"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
+import { DetectDuplicatesButton } from "./detect-duplicates-button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { DuplicateReview } from "./duplicate-review"
 
@@ -41,6 +42,7 @@ export default async function DuplicatesPage() {
             { label: "Posibles duplicados" },
           ]} />
         }
+        actions={<DetectDuplicatesButton />}
       />
 
       <DuplicateReview

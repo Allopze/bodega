@@ -37,14 +37,13 @@ export function StockRowMenu({
   // Sin registro de stock y sin permiso de entrega no queda ninguna acción: el
   // botón abría un menú vacío (E2E, 2026-10-05). Mejor no ofrecerlo.
   if (!canDeliver && !hasStockRecord) return null
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
           aria-label={`Acciones para ${productName}`}
-          className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius)] text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] md:h-8 md:w-8"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] md:h-8 md:w-8"
         >
           <DotsThree size={20} weight="bold" aria-hidden />
         </button>

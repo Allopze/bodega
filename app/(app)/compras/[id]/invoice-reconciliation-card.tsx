@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { CheckCircle, ClockCounterClockwise, Warning } from "@phosphor-icons/react"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { SubmitButton } from "@/components/ui/submit-button"
@@ -14,9 +13,9 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/lib/toast"
 import { formatCLP, formatDateTime } from "@/lib/utils"
-import type { ActionState } from "@/lib/validation/operations"
 import type { InvoiceReconciliationEvidence, InvoiceReconciliationIssueCode } from "@/lib/services/purchasing-module/invoice-reconciliation"
 import { acceptInvoiceReconciliationAction } from "../actions/invoice-reconciliation"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import type { InvoiceRow } from "./invoices-section"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 
@@ -59,7 +58,6 @@ function catalogUpdatesFromEvidence(evidence: unknown): CatalogUpdateSnapshot[] 
   ))
 }
 
-
 export function InvoiceReconciliationCard({
   purchaseOrderId,
   reconciliation,
@@ -74,14 +72,13 @@ export function InvoiceReconciliationCard({
   canUpdateCatalog: boolean
 }) {
   const [open, setOpen] = React.useState(false)
-  const [state, action] = useActionState<ActionState, FormData>(acceptInvoiceReconciliationAction, INITIAL_STATE)
+  const [state, action] = useFormAction(acceptInvoiceReconciliationAction, { initialState: INITIAL_STATE })
   const pendingItems = reconciliation.items.filter((item) =>
     reconciliation.issues.some((issue) => issue.code === "pending_oc_cost" && issue.orderItemId === item.ocItemId),
   )
   const [pendingSelections, setPendingSelections] = React.useState<Record<string, string>>(() => Object.fromEntries(
     pendingItems.flatMap((item) => item.linkedInvoiceItemIds.length === 1 ? [[item.ocItemId, item.linkedInvoiceItemIds[0]!]] : []),
   ))
-
   React.useEffect(() => {
     if (!state.message) return
     if (state.ok) {
@@ -91,7 +88,6 @@ export function InvoiceReconciliationCard({
       toast.error(state.message)
     }
   }, [state])
-
   const invoiceLineById = new Map(invoices.flatMap((invoice) =>
     (invoice.items ?? []).map((item) => [item.id, { ...item, invoiceNumber: invoice.invoiceNumber }] as const),
   ))
@@ -109,7 +105,6 @@ export function InvoiceReconciliationCard({
     .filter((update) => update.changed)
   const receiptBlocksAcceptance = reconciliation.issues.some((issue) => issue.code === "quantity_over_received")
   const coverageBlocksAcceptance = ["partial", "not_evaluable", "no_invoices"].includes(reconciliation.coverage.status)
-
   return (
     <div className="mb-4 rounded-(--radius-xl) border border-(--color-border) bg-(--color-surface-2) p-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -117,7 +112,7 @@ export function InvoiceReconciliationCard({
           <h3 className="text-sm font-semibold text-(--color-text)">Conciliación de facturación</h3>
           <p className="mt-0.5 text-xs text-(--color-text-subtle)">
             {/* La tolerancia sale de la evidencia y no de un literal: desde que
-                se configura en Administración, un número fijo acá le mentiría
+            se configura en Administración, un número fijo acá le mentiría
                 al operador sobre la regla con la que se evaluó su orden. */}
             Compara OC, entrega aceptada del proveedor y factura, además de unidades y precios efectivos netos.
             {" "}Tolerancia monetaria: ${reconciliation.money.tolerance.toLocaleString("es-CL")}.
@@ -131,7 +126,7 @@ export function InvoiceReconciliationCard({
         <CoverageMetric label="Total facturado" value={formatCLP(reconciliation.totalInvoiced)} />
         <CoverageMetric label="Saldo por facturar" value={formatCLP(reconciliation.coverage.remainingAmount)} />
         <CoverageMetric
-          label="Líneas cubiertas"
+        label="Líneas cubiertas"
           value={`${reconciliation.coverage.coveredItemCount}/${reconciliation.coverage.totalItemCount}`}
         />
       </dl>
@@ -247,7 +242,7 @@ export function InvoiceReconciliationCard({
                 return (
                   <Field key={item.ocItemId} label={`Registrar costo de OC: ${item.productName}`} htmlFor={`pending-${item.ocItemId}`} helper="Se usará el precio efectivo neto de una línea documental concreta.">
                     <OptionSelect
-                      id={`pending-${item.ocItemId}`}
+                    id={`pending-${item.ocItemId}`}
                       value={selected ? `${item.ocItemId}:${selected}` : ""}
                       onValueChange={(value) => setPendingSelections((current) => ({ ...current, [item.ocItemId]: value.split(":")[1] ?? "" }))}
                       options={options}
@@ -265,7 +260,7 @@ export function InvoiceReconciliationCard({
                   <div className="space-y-1.5">
                     {catalogLines.map((line) => (
                       <Checkbox
-                        key={line.selection}
+                      key={line.selection}
                         id={`catalog-${line.selection}`}
                         name="catalogInvoiceItemId"
                         value={line.selection}

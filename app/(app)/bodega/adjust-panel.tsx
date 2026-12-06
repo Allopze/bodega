@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { Warning, ArrowsCounterClockwise } from "@phosphor-icons/react"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Field } from "@/components/ui/field"
@@ -39,7 +40,7 @@ export function AdjustPanel({
   // El aviso y el cierre salen dentro de la acción: la hoja queda montada
   // después de revalidar, así que sin cerrarla seguiría abierta sobre datos
   // viejos (antes la cerraba el remontaje de toda la plataforma).
-  const [state, action, pending] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, action, pending] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await adjustStockAction(prev, formData)
     if (result.ok) {
       if (result.message) toast.success(result.message)
@@ -51,7 +52,8 @@ export function AdjustPanel({
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["reason", "notes"] })
+  const kept = keptValues(state)
 
   const selected = products.find((product) => product.productId === productId)
 
@@ -156,6 +158,7 @@ export function AdjustPanel({
             id="adjustReason"
             name="reason"
             placeholder="Ej: conteo semanal, error de registro, ingreso sin documentar..."
+            defaultValue={kept("reason")}
             disabled={!productId}
             required
             error={!!state.fieldErrors?.reason}
@@ -168,6 +171,7 @@ export function AdjustPanel({
             name="notes"
             rows={2}
             placeholder="Información adicional sobre el ajuste..."
+            defaultValue={kept("notes")}
             disabled={!productId}
             error={!!state.fieldErrors?.notes}
           />

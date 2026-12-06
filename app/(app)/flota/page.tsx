@@ -4,7 +4,6 @@ import { redirect } from "next/navigation"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
-import { Callout } from "@/components/ui/callout"
 import { CoverageNotice } from "@/components/charts/coverage-notice"
 import { Button } from "@/components/ui/button"
 import { ServerPagination } from "@/components/ui/server-pagination"
@@ -14,7 +13,7 @@ import { fuelSourcesHref } from "@/lib/combustibles/coverage-notice"
 import { FLEET_OVERVIEW_LOOKBACK_MONTHS, getFleetOverviewPage } from "@/lib/services/fleet"
 import { listFleetWorksiteOptions } from "@/lib/services/fleet-worksite-options"
 import { getFleetAdminSettings } from "@/lib/services/system-settings"
-import { addDaysToPlainDate, countOf, formatCLP, todayInChile, formatQty } from "@/lib/utils"
+import { addDaysToPlainDate, formatCLP, todayInChile, formatQty } from "@/lib/utils"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { TransferButton } from "@/components/fleet/transfer/transfer-button"
 import { isRouteOperational } from "@/lib/services/module-toggles"
@@ -101,11 +100,32 @@ export default async function FlotaPage({
     vehicle.nextExpiryDate >= today &&
     vehicle.nextExpiryDate <= warningWindowEnd,
   )
-  // El servicio agrega combustible de los últimos 12 meses.
+  // El servicio agrega combustible de los últimos 12 meses. Los vencimientos son
+  // cifras de la misma tira y no dos avisos apilados sobre los filtros: cada una
+  // abre la lista que ya queda filtrada por ese criterio.
   const summaryStats: SummaryStat[] = [
     { key: "active", label: "Vehículos activos", value: active },
     ...(totalFuelAmount != null ? [{ key: "fuelCost", label: "Costo combustible (12 meses)", value: formatCLP(totalFuelAmount) }] : []),
     ...(totalLiters != null ? [{ key: "liters", label: "Litros registrados (12 meses)", value: formatNumber(totalLiters) }] : []),
+    ...(expiredVehicles.length > 0
+      ? [{
+          key: "expired",
+          label: "Vehículos con documentos vencidos",
+          value: expiredVehicles.length,
+          tone: "danger" as const,
+          href: "/flota?vencimiento=vencidos",
+        }]
+      : []),
+    ...(expiringSoon.length > 0
+      ? [{
+          key: "expiringSoon",
+          label: "Vehículos por vencer",
+          value: expiringSoon.length,
+          tone: "signal" as const,
+          href: "/flota?vencimiento=proximos",
+          secondary: `En los próximos ${warningDays} días`,
+        }]
+      : []),
   ]
 
   return (
@@ -139,29 +159,6 @@ export default async function FlotaPage({
 
       {/* Meses de la ventana en que Copec no trajo datos (C-4): los totales de arriba no los incluyen. */}
       <CoverageNotice gapMonths={pageData.summary.providerGapMonths} subject={fleetProviderGapSubject(FLEET_OVERVIEW_LOOKBACK_MONTHS)} sourcesHref={fuelSourcesHref(session)} className="my-2" />
-
-      {/* El aviso cuenta y lleva a la lista que cuenta lo mismo; antes enumeraba los
-          códigos, que la tabla de abajo ni siquiera mostraba (auditoría 2026-11-13, F4). */}
-      {(expiredVehicles.length > 0 || expiringSoon.length > 0) && (
-        <div className="flex flex-col gap-2">
-          {expiredVehicles.length > 0 && (
-            <Callout tone="danger">
-              <strong>{countOf(expiredVehicles.length, "vehículo", "vehículos")} con documentos vencidos.</strong>{" "}
-              {filterVencimiento !== "vencidos" && (
-                <Link href="/flota?vencimiento=vencidos" scroll={false} className="underline underline-offset-4">Ver los vencidos</Link>
-              )}
-            </Callout>
-          )}
-          {expiringSoon.length > 0 && (
-            <Callout tone="warning">
-              <strong>{countOf(expiringSoon.length, "vehículo", "vehículos")} con documentos por vencer en {warningDays} días.</strong>{" "}
-              {filterVencimiento !== "proximos" && (
-                <Link href="/flota?vencimiento=proximos" scroll={false} className="underline underline-offset-4">Ver los próximos</Link>
-              )}
-            </Callout>
-          )}
-        </div>
-      )}
 
       {/* Sin tarjetas alrededor: los filtros son una barra y la tabla es la única superficie. */}
       <FleetFilters

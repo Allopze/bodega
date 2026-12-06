@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState, useEffect, useState } from "react"
+import { useEffect, useState} from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "@/lib/toast"
@@ -18,8 +18,8 @@ import {
 } from "@/components/ui/dialog"
 import { Switch } from "@/components/ui/switch"
 import { useOperation } from "@/lib/hooks/use-operation"
-import type { ActionState } from "@/lib/validation/masters"
 import type { SalesSyncAdminStatus } from "@/lib/services/billing/config"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { clearSalesSyncSettingsAction, saveSalesSyncSettingsAction } from "../actions"
 
 /**
@@ -46,11 +46,7 @@ export function SalesSyncSettingsDialog({
   const [enabled, setEnabled] = useState(status.enabled)
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
   const clear = useOperation({ feedback: "toast" })
-  const [state, formAction, pending] = useActionState<ActionState, FormData>(
-    saveSalesSyncSettingsAction,
-    { ok: false },
-  )
-
+  const [state, formAction, pending] = useFormAction(saveSalesSyncSettingsAction, { initialState: { ok: false }, })
   // Abrir el diálogo relee el estado del servidor: cerrar con Escape después de
   // mover el interruptor no debe dejarlo movido al reabrir, mostrando un cambio
   // que nunca se guardó.
@@ -58,7 +54,6 @@ export function SalesSyncSettingsDialog({
     if (next) setEnabled(status.enabled)
     setOpen(next)
   }
-
   useEffect(() => {
     if (!state.message) return
     if (state.ok) {
@@ -69,7 +64,6 @@ export function SalesSyncSettingsDialog({
       toast.error(state.message)
     }
   }, [state, router])
-
   function handleClear() {
     clear.run(clearSalesSyncSettingsAction, () => {
       setConfirmClearOpen(false)
@@ -77,7 +71,6 @@ export function SalesSyncSettingsDialog({
       router.refresh()
     }, () => setConfirmClearOpen(false))
   }
-
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -105,7 +98,7 @@ export function SalesSyncSettingsDialog({
                 </p>
               </div>
               <Switch
-                checked={enabled}
+              checked={enabled}
                 onCheckedChange={setEnabled}
                 label="Sincronización automática de facturas de venta"
                 id="sales-sync-enabled"
@@ -121,7 +114,7 @@ export function SalesSyncSettingsDialog({
 
             {enabled && !credentialsConfigured && (
               <p
-                role="status"
+              role="status"
                 className="rounded-[var(--radius)] border border-[var(--color-warning)] bg-[var(--color-warning-tint)] p-3 text-xs text-[var(--color-warning-ink)]"
               >
                 Faltan las credenciales del portal: con la automatización activa, la corrida diaria
@@ -163,7 +156,8 @@ export function SalesSyncSettingsDialog({
       </Dialog>
 
       <ConfirmDialog
-        open={confirmClearOpen}
+
+      open={confirmClearOpen}
         onOpenChange={setConfirmClearOpen}
         title="¿Restaurar la configuración del servidor?"
         description="Se borra el interruptor guardado en la plataforma y la automatización de facturas de venta vuelve a regirse por el .env del servidor. No cambia nada en FacturaEnLínea."

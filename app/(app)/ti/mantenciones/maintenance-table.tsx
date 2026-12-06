@@ -117,7 +117,7 @@ export function MaintenanceTable({ rows, canManage = false, suppliers = [], hasF
     <DataTable
       caption="Mantenciones y reparaciones TI"
       columns={COLUMNS}
-      rows={rows as unknown as Record<string, unknown>[]}
+      rows={rows}
       searchKeys={["assetCode", "assetBrand", "assetModel", "worksiteName", "reportedIssue", "workDone", "technicianName", "technicianUserName", "supplierName", "voidReason"]}
       renderRow={(raw) => {
         const row = raw as unknown as Row

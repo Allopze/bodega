@@ -19,6 +19,8 @@ import {
 import { BodegaViewTabs } from "../bodega-view-tabs"
 import { buildBodegaTabs } from "../bodega-tabs"
 import { ownVisibleWorksiteId, resolveFaena } from "../faena-scope"
+import { getProductAttributesByIds } from "@/lib/services/product-sizes"
+import { formatVariantProductName } from "@/lib/products/variant-grouping"
 import { DocumentsFilters } from "./documents-filters"
 import { DocumentsTable } from "./documents-table"
 
@@ -38,7 +40,6 @@ export default async function StockDocumentsPage({
   let session
   try { session = await requirePermission("warehouse:view_stock") }
   catch { redirect(`/forbidden?desde=${encodeURIComponent("/bodega/documentos")}`) }
-
   const sp = await searchParams
   const kindParam = readParam(sp.tipo)
   const kind: StockDocumentKindKey | "" = KINDS.includes(kindParam as StockDocumentKindKey) ? (kindParam as StockDocumentKindKey) : ""
@@ -46,7 +47,6 @@ export default async function StockDocumentsPage({
   const desde = /^\d{4}-\d{2}-\d{2}$/.test(readParam(sp.desde)) ? readParam(sp.desde) : ""
   const hasta = /^\d{4}-\d{2}-\d{2}$/.test(readParam(sp.hasta)) ? readParam(sp.hasta) : ""
   const doc = readParam(sp.doc)
-
   const scope = serviceWorksiteScope(session)
 
   // Las faenas visibles antes que el filtro: la faena por defecto es la misma
@@ -59,17 +59,32 @@ export default async function StockDocumentsPage({
   const ownWorksiteId = ownVisibleWorksiteId(session.user.primaryWorksiteId, worksiteOptions)
   const faena = resolveFaena(readParam(sp.faena), ownWorksiteId)
   const filters = { worksiteIds: scope, faena, kind, q, desde, hasta }
-
   const total = await countStockDocuments(filters)
   const pagination = resolvePagination({ pageParam: sp.page, totalItems: total, pageSize: DEFAULT_PAGE_SIZE })
-
   const [documents, detailItems] = await Promise.all([
     listStockDocuments({ ...filters, limit: pagination.limit, offset: pagination.offset }),
     // El detalle sólo se consulta cuando el enlace pide un documento concreto:
     // es la única fuente con más de una línea.
     doc ? getStockCountDetail(doc, scope) : Promise.resolve([]),
   ])
-
+  // El catálogo guarda el mismo `products.name` en todas las tallas de una
+  // familia: sin la talla, un ajuste de «Botín VFlex V81 Evalight» no dice qué
+  // variante salió del stock y el detalle de un conteo repite el mismo nombre
+  // en 22 filas (UIUX-84). Misma resolución que `/bodega`.
+  const attributesById = await getProductAttributesByIds([
+    ...documents.map((document) => document.productId).filter((id): id is string => Boolean(id)),
+    ...detailItems.map((item) => item.productId),
+  ])
+  const sizedDocuments = documents.map((document) => ({
+    ...document,
+    productName: document.productId && document.productName
+      ? formatVariantProductName(document.productName, attributesById.get(document.productId))
+      : document.productName,
+  }))
+  const sizedDetailItems = detailItems.map((item) => ({
+    ...item,
+    productName: formatVariantProductName(item.productName, attributesById.get(item.productId)),
+  }))
   return (
     <PageContainer>
       <PageHeader
@@ -95,8 +110,8 @@ export default async function StockDocumentsPage({
       />
 
       <DocumentsTable
-        documents={documents}
-        detail={doc ? { id: doc, items: detailItems } : null}
+        documents={sizedDocuments}
+        detail={doc ? { id: doc, items: sizedDetailItems } : null}
         highlightId={doc || undefined}
       />
 

@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -39,7 +40,7 @@ export function AssetFormSheet({ trigger, assetTypes, suppliers, worksites, edit
   const [open, setOpen] = React.useState(false)
   const [typeId, setTypeId] = React.useState(editAsset?.assetTypeId ?? "")
   const action = editAsset ? updateAssetAction : createAssetAction
-  const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await action(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? (editAsset ? "Activo actualizado" : "Activo creado"))
@@ -48,7 +49,14 @@ export function AssetFormSheet({ trigger, assetTypes, suppliers, worksites, edit
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, {
+    initialState: INITIAL_STATE,
+    keep: [
+      "code", "brand", "model", "serialNumber", "location",
+      "cost", "purchaseDocRef", "processor", "ram", "storage", "os", "observations",
+    ],
+  })
+  const kept = keptValues(state)
 
   const activeTypes = assetTypes.filter((t) => t.isActive !== false || t.id === editAsset?.assetTypeId)
   const selectedType = assetTypes.find((t) => t.id === typeId)
@@ -78,7 +86,7 @@ export function AssetFormSheet({ trigger, assetTypes, suppliers, worksites, edit
             <FieldGroup>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Código interno" required error={state.fieldErrors?.code?.[0]}>
-                  <Input name="code" defaultValue={editAsset?.code ?? EMPTY_FORM["code"]} placeholder="TI-NB-0042" maxLength={40} />
+                  <Input name="code" defaultValue={kept("code") ?? editAsset?.code ?? EMPTY_FORM["code"]} placeholder="TI-NB-0042" maxLength={40} />
                 </Field>
                 <Field label="Tipo de activo" required error={state.fieldErrors?.assetTypeId?.[0]}>
                   {activeTypes.length === 0 && !editAsset ? (
@@ -110,16 +118,16 @@ export function AssetFormSheet({ trigger, assetTypes, suppliers, worksites, edit
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Marca">
-                  <Input name="brand" defaultValue={editAsset?.brand ?? ""} maxLength={80} />
+                  <Input name="brand" defaultValue={kept("brand") ?? editAsset?.brand ?? ""} maxLength={80} />
                 </Field>
                 <Field label="Modelo">
-                  <Input name="model" defaultValue={editAsset?.model ?? ""} maxLength={80} />
+                  <Input name="model" defaultValue={kept("model") ?? editAsset?.model ?? ""} maxLength={80} />
                 </Field>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Número de serie" helper="Único por equipo. Déjalo vacío si no aplica.">
-                  <Input name="serialNumber" defaultValue={editAsset?.serialNumber ?? ""} maxLength={80} />
+                  <Input name="serialNumber" defaultValue={kept("serialNumber") ?? editAsset?.serialNumber ?? ""} maxLength={80} />
                 </Field>
                 <Field label={editAsset ? "Estado actual" : "Estado inicial"} error={state.fieldErrors?.status?.[0]}>
                   <p className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text)]">
@@ -137,7 +145,7 @@ export function AssetFormSheet({ trigger, assetTypes, suppliers, worksites, edit
                   <OptionSelect name="worksiteId" defaultValue={editAsset?.worksiteId ?? ""} emptyLabel="Sin faena" placeholder="Sin faena asignada" aria-label="Faena" options={worksites.map((worksite) => ({ value: worksite.id, label: worksite.name }))} />
                 </Field>
                 <Field label="Ubicación" helper="Oficina, bodega o detalle libre.">
-                  <Input name="location" defaultValue={editAsset?.location ?? ""} maxLength={120} />
+                  <Input name="location" defaultValue={kept("location") ?? editAsset?.location ?? ""} maxLength={120} />
                 </Field>
               </div>
 
@@ -149,7 +157,7 @@ export function AssetFormSheet({ trigger, assetTypes, suppliers, worksites, edit
                   <OptionSelect name="supplierId" defaultValue={editAsset?.supplierId ?? ""} emptyLabel="Sin proveedor" placeholder="Sin proveedor" aria-label="Proveedor" options={suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name }))} />
                 </Field>
                 <Field label="Costo (CLP)">
-                  <Input name="cost" type="number" min={0} step={1} defaultValue={editAsset?.cost != null ? String(editAsset.cost) : ""} placeholder="0" />
+                  <Input name="cost" type="number" min={0} step={1} defaultValue={kept("cost") ?? (editAsset?.cost != null ? String(editAsset.cost) : "")} placeholder="0" />
                 </Field>
               </div>
 
@@ -165,7 +173,7 @@ export function AssetFormSheet({ trigger, assetTypes, suppliers, worksites, edit
                   />
                 </Field>
                 <Field label="Nº documento">
-                  <Input name="purchaseDocRef" defaultValue={editAsset?.purchaseDocRef ?? ""} maxLength={80} />
+                  <Input name="purchaseDocRef" defaultValue={kept("purchaseDocRef") ?? editAsset?.purchaseDocRef ?? ""} maxLength={80} />
                 </Field>
                 <Field label="Fin de garantía">
                   <DatePicker name="warrantyEndDate" defaultValue={editAsset?.warrantyEndDate ?? ""} placeholder="Sin garantía" />
@@ -177,23 +185,23 @@ export function AssetFormSheet({ trigger, assetTypes, suppliers, worksites, edit
                   <p className="mb-3 text-eyebrow">Especificaciones técnicas</p>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Procesador">
-                      <Input name="processor" defaultValue={editAsset?.processor ?? ""} maxLength={80} placeholder="Intel Core i5-1235U" />
+                      <Input name="processor" defaultValue={kept("processor") ?? editAsset?.processor ?? ""} maxLength={80} placeholder="Intel Core i5-1235U" />
                     </Field>
                     <Field label="RAM">
-                      <Input name="ram" defaultValue={editAsset?.ram ?? ""} maxLength={40} placeholder="16 GB" />
+                      <Input name="ram" defaultValue={kept("ram") ?? editAsset?.ram ?? ""} maxLength={40} placeholder="16 GB" />
                     </Field>
                     <Field label="Almacenamiento">
-                      <Input name="storage" defaultValue={editAsset?.storage ?? ""} maxLength={80} placeholder="512 GB SSD" />
+                      <Input name="storage" defaultValue={kept("storage") ?? editAsset?.storage ?? ""} maxLength={80} placeholder="512 GB SSD" />
                     </Field>
                     <Field label="Sistema operativo">
-                      <Input name="os" defaultValue={editAsset?.os ?? ""} maxLength={80} placeholder="Windows 11 Pro" />
+                      <Input name="os" defaultValue={kept("os") ?? editAsset?.os ?? ""} maxLength={80} placeholder="Windows 11 Pro" />
                     </Field>
                   </div>
                 </div>
               )}
 
               <Field label="Observaciones">
-                <Textarea name="observations" defaultValue={editAsset?.observations ?? ""} maxLength={500} rows={3} />
+                <Textarea name="observations" defaultValue={kept("observations") ?? editAsset?.observations ?? ""} maxLength={500} rows={3} />
               </Field>
             </FieldGroup>
           </SheetBody>

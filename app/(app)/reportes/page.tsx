@@ -29,6 +29,7 @@ import {
 import { listWindowParams, parseReportPeriod, reportWindows, type ReportWindow } from "./reportes-period"
 import { ReportsScopeControls } from "./reports-scope-controls"
 import { ReportsExportMenu } from "./reports-export-menu"
+import { ISSUED_VIEW_ESTADO } from "../compras/issued-view"
 
 export const metadata: Metadata = { title: "Reportes" }
 
@@ -188,7 +189,10 @@ export default async function Page({
       value: formatQty(ordersIssued),
       detail: `${formatCLP(Number(orderSummary?.totalAmount ?? 0))} con IVA`,
       trend: variation(ordersIssued, Number(orderSummary?.previous ?? 0)),
-      href: withQuery("/compras", listParams()),
+      // UIUX-08: la cifra son las emitidas por su día de emisión; el destino es
+      // la vista «emitidas» de Compras —misma ventana y faena—, no su bandeja,
+      // que sólo tiene borradores y anuladas y por eso salía vacía.
+      href: withQuery("/compras", listParams({ estado: ISSUED_VIEW_ESTADO })),
     },
     {
       label: "Recepciones registradas",

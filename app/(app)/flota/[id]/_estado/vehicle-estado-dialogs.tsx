@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import { Archive, ArrowCounterClockwise } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -14,7 +13,11 @@ import { decommissionVehicleAction, reactivateVehicleAction } from "./estado-act
 /**
  * Baja y reactivación de un equipo, desde su ficha (2026-12-02). Son acciones secundarias: la baja pide
  * motivo y fecha; la reactivación, sólo para el administrador, pide motivo. El servidor valida todo y
- * el botón sólo aparece a quien tiene el permiso (la autorización está en la acción).
+ * la acción sólo aparece a quien tiene el permiso (la autorización está en la acción).
+ *
+ * Se exponen como hooks (`open` + `dialog`), no como botones: desde UIUX-198 viven en el menú
+ * «Más acciones» de la cabecera junto a «Editar vehículo» y «Propietario y ubicación», y el diálogo
+ * no puede dibujarse dentro de un menú que se desmonta al cerrarse.
  */
 
 interface DecommissionProps {
@@ -24,7 +27,7 @@ interface DecommissionProps {
   today: string
 }
 
-export function VehicleDecommissionButton({ vehicleId, code, today }: DecommissionProps) {
+export function useVehicleDecommission({ vehicleId, code, today }: DecommissionProps) {
   const [open, setOpen] = React.useState(false)
   const [reason, setReason] = React.useState("")
   const [effectiveOn, setEffectiveOn] = React.useState(today)
@@ -42,44 +45,40 @@ export function VehicleDecommissionButton({ vehicleId, code, today }: Decommissi
     )
   }
 
-  return (
-    <>
-      <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(true)}>
-        <Archive size={14} aria-hidden />
-        Dar de baja
-      </Button>
-      <Dialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Dar de baja {code}</DialogTitle>
-            <DialogDescription>
-              El equipo deja de recibir órdenes de trabajo y programación preventiva, y conserva su historial. Sólo un administrador lo puede reactivar.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={submit} className="space-y-4">
-            <Field label="Fecha de la baja" htmlFor="estado-baja-fecha" required error={fieldError("effectiveOn")}>
-              <DatePicker id="estado-baja-fecha" value={effectiveOn} onChange={setEffectiveOn} max={today} error={!!fieldError("effectiveOn")} />
-            </Field>
-            <Field label="Motivo" htmlFor="estado-baja-motivo" required helper="Explica por qué sale de la flota (al menos 10 caracteres)." error={fieldError("reason")}>
-              <Textarea
-                id="estado-baja-motivo"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                rows={3}
-                maxLength={1000}
-                error={!!fieldError("reason")}
-              />
-            </Field>
-            {message ? <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{message}</p> : null}
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={pending}>Cancelar</Button>
-              <Button type="submit" variant="destructive" disabled={pending}>{pending ? "Dando de baja…" : "Dar de baja"}</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
+  const dialog = (
+    <Dialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next) }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Dar de baja {code}</DialogTitle>
+          <DialogDescription>
+            El equipo deja de recibir órdenes de trabajo y programación preventiva, y conserva su historial. Sólo un administrador lo puede reactivar.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          <Field label="Fecha de la baja" htmlFor="estado-baja-fecha" required error={fieldError("effectiveOn")}>
+            <DatePicker id="estado-baja-fecha" value={effectiveOn} onChange={setEffectiveOn} max={today} error={!!fieldError("effectiveOn")} />
+          </Field>
+          <Field label="Motivo" htmlFor="estado-baja-motivo" required helper="Explica por qué sale de la flota (al menos 10 caracteres)." error={fieldError("reason")}>
+            <Textarea
+              id="estado-baja-motivo"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              rows={3}
+              maxLength={1000}
+              error={!!fieldError("reason")}
+            />
+          </Field>
+          {message ? <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{message}</p> : null}
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={pending}>Cancelar</Button>
+            <Button type="submit" variant="destructive" disabled={pending}>{pending ? "Dando de baja…" : "Dar de baja"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
+
+  return { open: () => setOpen(true), dialog }
 }
 
 interface ReactivateProps {
@@ -87,7 +86,7 @@ interface ReactivateProps {
   code: string
 }
 
-export function VehicleReactivateButton({ vehicleId, code }: ReactivateProps) {
+export function useVehicleReactivate({ vehicleId, code }: ReactivateProps) {
   const [open, setOpen] = React.useState(false)
   const [reason, setReason] = React.useState("")
   const { pending, message, fieldError, run } = useOperation()
@@ -104,39 +103,35 @@ export function VehicleReactivateButton({ vehicleId, code }: ReactivateProps) {
     )
   }
 
-  return (
-    <>
-      <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(true)}>
-        <ArrowCounterClockwise size={14} aria-hidden />
-        Reactivar equipo
-      </Button>
-      <Dialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Reactivar {code}</DialogTitle>
-            <DialogDescription>
-              Excepcional: el equipo vuelve como operativo. Queda auditado con el motivo.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={submit} className="space-y-4">
-            <Field label="Motivo de la reactivación" htmlFor="estado-reactiva-motivo" required helper="Explica por qué vuelve a la flota (al menos 10 caracteres)." error={fieldError("reason")}>
-              <Textarea
-                id="estado-reactiva-motivo"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                rows={3}
-                maxLength={1000}
-                error={!!fieldError("reason")}
-              />
-            </Field>
-            {message ? <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{message}</p> : null}
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={pending}>Cancelar</Button>
-              <Button type="submit" disabled={pending}>{pending ? "Reactivando…" : "Reactivar equipo"}</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
+  const dialog = (
+    <Dialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next) }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Reactivar {code}</DialogTitle>
+          <DialogDescription>
+            Excepcional: el equipo vuelve como operativo. Queda auditado con el motivo.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          <Field label="Motivo de la reactivación" htmlFor="estado-reactiva-motivo" required helper="Explica por qué vuelve a la flota (al menos 10 caracteres)." error={fieldError("reason")}>
+            <Textarea
+              id="estado-reactiva-motivo"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              rows={3}
+              maxLength={1000}
+              error={!!fieldError("reason")}
+            />
+          </Field>
+          {message ? <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{message}</p> : null}
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={pending}>Cancelar</Button>
+            <Button type="submit" disabled={pending}>{pending ? "Reactivando…" : "Reactivar equipo"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
+
+  return { open: () => setOpen(true), dialog }
 }

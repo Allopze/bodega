@@ -53,7 +53,7 @@ describe("SalesSyncSettingsDialog", () => {
   it("el interruptor parte como está hoy y explica qué hace y de dónde viene el valor", () => {
     const dialog = renderDialog({ status: { enabled: true, source: "system_settings", hasStoredSettings: true } })
 
-    expect(screen.getByRole("checkbox", { name: SWITCH })).toBeChecked()
+    expect(screen.getByRole("switch", { name: SWITCH })).toBeChecked()
     expect(dialog).toHaveTextContent("Corre todos los días y trae el mes actual y el anterior")
     expect(dialog).toHaveTextContent("Origen del valor actual: Guardado en la plataforma")
   })
@@ -90,7 +90,7 @@ describe("SalesSyncSettingsDialog", () => {
     renderDialog({ status: { enabled: false }, credentialsConfigured: false })
     expect(screen.queryByRole("status")).toBeNull()
 
-    fireEvent.click(screen.getByRole("checkbox", { name: SWITCH }))
+    fireEvent.click(screen.getByRole("switch", { name: SWITCH }))
     expect(screen.getByRole("status")).toHaveTextContent("Faltan las credenciales del portal")
   })
 
@@ -102,7 +102,7 @@ describe("SalesSyncSettingsDialog", () => {
   it("guarda lo que muestra el interruptor", async () => {
     renderDialog({ status: { enabled: false } })
 
-    fireEvent.click(screen.getByRole("checkbox", { name: SWITCH }))
+    fireEvent.click(screen.getByRole("switch", { name: SWITCH }))
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }))
 
     await waitFor(() => expect(mocks.saveAction).toHaveBeenCalledTimes(1))
@@ -117,7 +117,7 @@ describe("SalesSyncSettingsDialog", () => {
   it("apagarlo manda un valor vacío, que el servidor guarda como «false»", async () => {
     renderDialog({ status: { enabled: true, source: "system_settings", hasStoredSettings: true } })
 
-    fireEvent.click(screen.getByRole("checkbox", { name: SWITCH }))
+    fireEvent.click(screen.getByRole("switch", { name: SWITCH }))
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }))
 
     await waitFor(() => expect(mocks.saveAction).toHaveBeenCalledTimes(1))

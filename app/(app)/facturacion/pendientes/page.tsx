@@ -199,14 +199,31 @@ export default async function PendingBillingPage() {
                           {proposalStatus && item.blocker && (
                             <p className="mt-0.5 max-w-[36ch] text-xs text-[var(--color-warning-ink)]">{item.blocker}</p>
                           )}
-                          {item.proposalId && (
+                          {/* TB3: la fila dice qué hacer. Con propuesta, se abre;
+                              sin propuesta, «Crear propuesta» llega con cliente,
+                              contrato y período de esta fila ya cargados. */}
+                          {item.proposalId ? (
                             <Link
                               href={`/facturacion/propuestas?propuesta=${item.proposalId}`}
-                              className="mt-1 inline-block text-xs font-medium text-[var(--color-primary-ink)] hover:underline"
+                              className="mt-1 inline-flex min-h-11 items-center text-base font-medium text-[var(--color-primary-ink)] underline underline-offset-2"
                             >
                               Ver propuesta
                             </Link>
-                          )}
+                          ) : canCreate ? (
+                            <div className="mt-1">
+                              <ProposalDialog
+                                clients={clients}
+                                contracts={contracts}
+                                worksites={visibleWorksites}
+                                costCenters={costCenterRows}
+                                defaultPeriod={item.period}
+                                defaultClientId={item.clientId}
+                                defaultContractId={item.contractId ?? undefined}
+                                triggerLabel="Crear propuesta"
+                                triggerSize="sm"
+                              />
+                            </div>
+                          ) : null}
                         </TableCell>
                       </TableRow>
                     )

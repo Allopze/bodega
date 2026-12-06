@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState, useEffect, useState } from "react"
+import {useEffect, useState} from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import Link from "next/link"
 import { CheckCircle, Scan, Warning } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
@@ -53,7 +54,7 @@ export function TraceabilityIntegrityCases({
   canReconcile: boolean
   adjustmentOptions: TraceabilityIntegrityAdjustmentOption[]
 }) {
-  const [scanState, scanAction, scanPending] = useActionState(scanTraceabilityIntegrityAction, INITIAL_STATE)
+  const [scanState, scanAction, scanPending] = useFormAction(scanTraceabilityIntegrityAction, { initialState: INITIAL_STATE })
 
   useEffect(() => {
     if (!scanState.message) return
@@ -166,7 +167,7 @@ function IntegrityResolutionForm({
   worksiteId: string
   adjustmentOptions: TraceabilityIntegrityAdjustmentOption[]
 }) {
-  const [state, action, pending] = useActionState(resolveTraceabilityIntegrityCaseAction, INITIAL_STATE)
+  const [state, action, pending] = useFormAction(resolveTraceabilityIntegrityCaseAction, { initialState: INITIAL_STATE })
   const [resolutionAction, setResolutionAction] = useState<"acknowledge" | "compensating_movement">("acknowledge")
   const [compensatingMovementId, setCompensatingMovementId] = useState("")
   const scopedAdjustments = adjustmentOptions.filter((movement) => movement.worksiteId === worksiteId)

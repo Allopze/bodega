@@ -5,10 +5,12 @@ import { can, canAny, requireAnyPermission } from "@/lib/auth/can"
 import { worksiteScopeSql } from "@/lib/auth/scope"
 import { db } from "@/db"
 import { itTickets, itAssets, workers, worksites } from "@/db/schema"
-import { and, eq, asc } from "drizzle-orm"
+import { and, eq, asc, inArray, sql } from "drizzle-orm"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { Button } from "@/components/ui/button"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { IT_TICKET_OPEN_STATUSES } from "@/lib/validation/ti"
 import { listTickets, countTickets, countTicketsByStatus } from "@/lib/services/ti/tickets"
 import { parseTicketOrder } from "@/lib/services/ti/ticket-sla"
 import { listAssetOptions } from "@/lib/services/ti/assets"
@@ -66,17 +68,22 @@ export default async function TicketsPage({
     requesterUserId: ownTicketsOnly ? session.user.id : undefined,
     scope,
   } as const
-  const status = single(sp.estado) || undefined
+  const statusParam = single(sp.estado)
+  const onlyAttention = statusParam === "abiertos"
+  const status = onlyAttention ? undefined : statusParam || undefined
+  const listScope = onlyAttention
+    ? and(scope ?? sql`true`, inArray(itTickets.status, [...IT_TICKET_OPEN_STATUSES]))
+    : scope
   const order = parseTicketOrder(sp.orden)
   const hasFilters = Boolean(
-    status || search || faena || assigned || dueParam || sp.prioridad || sp.categoria,
+    status || onlyAttention || search || faena || assigned || dueParam || sp.prioridad || sp.categoria,
   )
 
-  const total = await countTickets({ ...baseFilters, status })
+  const total = await countTickets({ ...baseFilters, status, scope: listScope })
   const pagination = resolvePagination({ pageParam: sp.pagina, totalItems: total, pageSize: DEFAULT_PAGE_SIZE })
 
   const [rows, statusCounts, workersList, worksitesList, assetOptions] = await Promise.all([
-    listTickets({ ...baseFilters, status }, { limit: pagination.limit, offset: pagination.offset }, order),
+    listTickets({ ...baseFilters, status, scope: listScope }, { limit: pagination.limit, offset: pagination.offset }, order),
     countTicketsByStatus(baseFilters),
     db.select({ id: workers.id, name: workers.firstName, lastName: workers.lastName, worksiteId: workers.worksiteId })
       .from(workers).where(and(eq(workers.isActive, true), workerScope)).orderBy(asc(workers.firstName), asc(workers.lastName)),
@@ -84,6 +91,8 @@ export default async function TicketsPage({
       .from(worksites).where(and(eq(worksites.isActive, true), worksiteScope)).orderBy(asc(worksites.name)),
     listAssetOptions(assetScope),
   ])
+
+  const attentionCount = IT_TICKET_OPEN_STATUSES.reduce((sum, openStatus) => sum + (statusCounts[openStatus] ?? 0), 0)
 
   return (
     <PageContainer>
@@ -102,8 +111,17 @@ export default async function TicketsPage({
         </p>
       )}
 
+      <SegmentedControl
+        ariaLabel="Filtrar por atención requerida"
+        variant="segmented"
+        className="mb-4"
+        items={[
+          { key: "todos", label: "Todos", active: !onlyAttention, href: buildPaginationHref("/ti/tickets", { ...sp, estado: undefined }, 1, "pagina") },
+          { key: "abiertos", label: `Requiere tu atención (${attentionCount})`, active: onlyAttention, href: buildPaginationHref("/ti/tickets", { ...sp, estado: "abiertos" }, 1, "pagina") },
+        ]}
+      />
       <TicketFilters worksites={worksitesList} canManage={canManage} />
-      <TicketStatusPills current={status ?? ""} counts={statusCounts} query={sp} />
+      <TicketStatusPills current={status ?? (onlyAttention ? "abiertos" : "")} counts={statusCounts} query={sp} />
 
       {/* Uno u otro, no los dos: `DataTable` ya pinta su propio "Sin
           resultados", así que renderizar ambos apilaba dos estados vacíos. Se

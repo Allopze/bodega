@@ -5,13 +5,15 @@ import { Truck } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { StateBadge } from "@/components/states/state-badge"
-import { Button } from "@/components/ui/button"
 import { DEFAULT_PAGE_SIZE } from "@/lib/constants"
-import { formatDate, formatDateRelative, formatQty } from "@/lib/utils"
+import { formatDate, formatDateRelative, formatDateTime, formatQty } from "@/lib/utils"
 import type { DispatchGuideListRow } from "@/lib/services/dispatch-guides"
 
 /** La fila de la tabla es exactamente lo que devuelve el servicio. */
 export type DispatchGuideTableRow = DispatchGuideListRow
+
+/** Estados en que la guía está esperando que alguien confirme lo que llegó. */
+const WAITING_STATUSES = new Set(["dispatched", "partially_received"])
 
 const COLUMNS = [
   { key: "code", label: "Número", sortable: true, width: "w-36" },
@@ -24,19 +26,15 @@ const COLUMNS = [
 ]
 
 /**
- * `DataTable` se conecta solo al buscador del `TopBar`, así que el filtro por
- * número no necesita input propio. El resto de los filtros (estado, faena,
- * fechas) viven en la URL y los aplica el servidor.
- */
-/**
  * Lo que lleva esperando una guía despachada: sin la fecha de salida el estado
- * "Despachada" no distingue la de ayer de la de hace cinco semanas.
+ * "Despachada" no distingue la de ayer de la de hace cinco semanas. La relativa
+ * lleva la absoluta en el `title` (TB7).
  */
 function WaitingSince({ guide, dispatchedAtById }: { guide: DispatchGuideTableRow; dispatchedAtById: Record<string, string> }) {
   if (guide.status !== "dispatched") return null
   const since = dispatchedAtById[guide.id] ?? guide.issuedAt
   return (
-    <span className="mt-0.5 block text-xs text-[var(--color-signal-ink)]">
+    <span className="mt-0.5 block text-xs text-[var(--color-signal-ink)]" title={`Despachada el ${formatDateTime(since)}`}>
       Despachada {formatDateRelative(since)}
     </span>
   )
@@ -45,11 +43,17 @@ function WaitingSince({ guide, dispatchedAtById }: { guide: DispatchGuideTableRo
 export function DispatchGuidesTable({
   guides,
   dispatchedAtById = {},
+  canReceive = false,
 }: {
   guides: DispatchGuideTableRow[]
   /** Cuándo salió cada guía por confirmar (id → ISO). Sin dato se usa la emisión. */
   dispatchedAtById?: Record<string, string>
+  /** Sin `warehouse:receive_guide` el estado se lee, pero no hay acción que ofrecer. */
+  canReceive?: boolean
 }) {
+  const confirmLabel = (guide: DispatchGuideTableRow) => (canReceive && WAITING_STATUSES.has(guide.status) ? "Confirmar recepción" : null)
+  // La acción abre la ficha con el diálogo de confirmación ya abierto.
+  const confirmHref = (guide: DispatchGuideTableRow) => `/bodega/guias/${guide.id}?confirmar=1`
   return (
     <DataTable
       caption="Guías de despacho"
@@ -71,7 +75,6 @@ export function DispatchGuidesTable({
               >
                 {guide.destinationWorksiteName}
               </Link>
-              <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{guide.dispatcherName}</p>
             </div>
             <div className="shrink-0 text-right">
               <StateBadge state={guide.status} entity="dispatch_guide" size="sm" />
@@ -90,6 +93,15 @@ export function DispatchGuidesTable({
               </dd>
             </div>
           </dl>
+          {confirmLabel(guide) && (
+            <Link
+              href={confirmHref(guide)}
+              className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[var(--radius)] border border-[var(--color-primary-line)] bg-[var(--color-primary-tint)] px-3 text-sm font-semibold text-[var(--color-primary-ink)] hover:border-[var(--color-primary)]"
+            >
+              <Truck size={14} aria-hidden />
+              {confirmLabel(guide)}
+            </Link>
+          )}
         </article>
       )}
       renderRow={(guide) => (
@@ -112,12 +124,17 @@ export function DispatchGuidesTable({
             </span>
           </TableCell>
           <TableCell>
-            <Button variant="secondary" size="sm" asChild className="gap-1">
-              <Link href={`/bodega/guias/${guide.id}`} aria-label={`Abrir guía ${guide.code}`}>
+            {confirmLabel(guide) ? (
+              <Link
+                href={confirmHref(guide)}
+                className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap text-xs font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0"
+              >
                 <Truck size={12} aria-hidden />
-                Ver
+                {confirmLabel(guide)}
               </Link>
-            </Button>
+            ) : (
+              <span className="text-xs text-[var(--color-text-faint)]">—</span>
+            )}
           </TableCell>
         </TableRow>
       )}

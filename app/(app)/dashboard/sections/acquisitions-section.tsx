@@ -17,6 +17,8 @@ import type { DomainSectionsProps } from "./shared"
 import { layoutPresentSlots } from "@/lib/indicators/chart-layout"
 import { moduleWorkloadHref } from "./shared"
 import { ORDERS_ISSUED_METRIC } from "../dashboard-metric-definitions"
+import { issuedViewHref } from "@/app/(app)/compras/issued-view"
+import { isCurrentMonthInProgress } from "../views/period-progress"
 
 // ── Adquisiciones ────────────────────────────────────────────────────────────
 
@@ -55,6 +57,9 @@ export async function AcquisitionsSection({ session, scope, moduleWorkload, queu
     getDashboardData(session, scopedWorksiteId(scope)),
   ])
   const pendingApprovals = dashboardData.metrics.pending_approvals
+  // UIUX-09 (ADQ-21): el mes en curso no terminó; la serie de tendencia lo marca
+  // parcial para que sus pocos días no se lean como una caída.
+  const monthInProgress = isCurrentMonthInProgress()
 
   const periodo = periodScopeLabel(scope.period).toLocaleLowerCase("es-CL")
   // La variación sólo existe con período anterior: sin él no hay contra qué
@@ -78,7 +83,11 @@ export async function AcquisitionsSection({ session, scope, moduleWorkload, queu
           <KpiCard {...DASHBOARD_KPI} icon={<ClipboardText size={16} />} label={ORDERS_ISSUED_METRIC.label} value={periodMetrics.ordersIssued.current}
             // Emitir más o menos OC no es bueno ni malo por sí solo: el delta va en gris.
             trend={ordersTrend} trendFormat="number" trendPolarity="neutral" trendLabel={periodComparisonShortLabel(scope.period)}
-            detail={`Salieron de borrador · ${periodo}`} glossary={ORDERS_ISSUED_METRIC.glossary} href="/compras" />
+            // UIUX-08: la cifra son las OC emitidas en el período; su lista es la
+            // vista «emitidas» de Compras —misma ventana y faena—, no la bandeja
+            // de borradores y anuladas que el enlace abría antes.
+            detail={`Salieron de borrador · ${periodo}`} glossary={ORDERS_ISSUED_METRIC.glossary}
+            href={issuedViewHref({ period: scope.period, ...(scopedWorksiteId(scope) ? { faena: scopedWorksiteId(scope)! } : {}) })} />
           <KpiCard {...DASHBOARD_KPI} icon={<Truck size={16} />} label="Pendiente de recepción" value={dashboardData.metrics.orders_pending_receipt}
             detail="Órdenes enviadas que aún no llegan · ahora"
             tone={dashboardData.metrics.orders_pending_receipt > 0 ? "signal" : "neutral"} href="/recepcion" />
@@ -92,7 +101,14 @@ export async function AcquisitionsSection({ session, scope, moduleWorkload, queu
       charts={
         <>
           <ChartSlot span={trendSpan ?? "wide"}>
-            <OperationalTrendChart data={trend.map((p) => ({ month: p.month, requests: p.requests, orders: p.orders, receipts: p.receipts }))} />
+            {/* UIUX-09 (ADQ-21): el último mes de la serie es el mes en curso y
+                se marca parcial —la cifra de tres días no es una caída—. Va en
+                el punto y no como prop nueva para no depender de una firma que
+                todavía no existe en `charts/`. */}
+            <OperationalTrendChart data={trend.map((p, index) => ({
+              month: p.month, requests: p.requests, orders: p.orders, receipts: p.receipts,
+              partial: index === trend.length - 1 && monthInProgress,
+            }))} />
           </ChartSlot>
           {moduleWorkload.length > 0 && (
             // 2 + 1 en 2xl; en xl (2 columnas) la lista toma la fila para no dejar un hueco al lado.

@@ -1,10 +1,12 @@
-import { useActionState, useEffect, useRef, useState, useCallback, useMemo, startTransition, useTransition } from "react"
+import { useEffect, useRef, useState, useCallback, useMemo, startTransition, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "@/lib/toast"
 import { DELETABLE_REQUEST_STATUSES } from "@/lib/services/requests-delete.constants"
 import { isRequestCancellable } from "@/lib/services/requests-cancel.constants"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { useActionWatchers } from "@/lib/hooks/use-action-watchers"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { URGENCY_OPTS } from "./request-form.constants"
 import type { ActionState } from "@/lib/validation/operations"
 import type { ItemRow, ProductOption, SparePartOption, WorksiteOption, SupplierOption, WorkerOption, EditRequest, PrefillItem, VehicleOption } from "./request-form.types"
@@ -254,10 +256,14 @@ export function useRequestForm({
     && isRequestCancellable(editRequest.status)
     && (userPermissions.includes("requests:create") || userPermissions.includes("requests:view_all"))
 
-  const [draftState, draftAction, draftPending] = useActionState<ActionState & { requestId?: string }, FormData>(saveDraft, INITIAL_STATE)
-  const [submitState, submitAction] = useActionState<ActionState, FormData>(submitRequest, INITIAL_STATE)
-  const [cancelState, cancelAction] = useActionState<ActionState, FormData>(cancelRequest, INITIAL_STATE)
-  const [deleteState, deleteAction] = useActionState<ActionState, FormData>(deleteRequestAction, INITIAL_STATE)
+  const [draftState, draftAction, draftPending] = useFormAction<ActionState & { requestId?: string }>(saveDraft, { initialState: INITIAL_STATE })
+  const [submitState, submitAction] = useFormAction<ActionState>(submitRequest, { initialState: INITIAL_STATE })
+  const [cancelState, cancelAction] = useFormAction<ActionState>(cancelRequest, {
+    initialState: INITIAL_STATE,
+    keep: ["reason"],
+  })
+  const [deleteState, deleteAction] = useFormAction<ActionState>(deleteRequestAction, { initialState: INITIAL_STATE })
+  const cancelKept = keptValues(cancelState)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [isDeleting, startDeleteTransition] = useTransition()
   const [isSaving, startSaveTransition] = useTransition()
@@ -814,7 +820,7 @@ export function useRequestForm({
     addItem, removeItem, updateItem, selectProduct, selectSparePart, selectFreeProduct, clearProduct,
     spareParts: knownSpareParts,
     updateItemWorker, updateAttr, selectVehicle, selectWorkOrder, quotationRule, quotationNotice,
-    buildDraftFormData, draftAction, submitAction, cancelAction, deleteAction,
+    buildDraftFormData, draftAction, submitAction, cancelAction, deleteAction, cancelKept,
     startSaveTransition, startSubmitTransition, startDeleteTransition, silentNavBack,
     pendingHref, setPendingHref, confirmLeave,
   }

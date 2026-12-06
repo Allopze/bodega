@@ -1,8 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { toast } from "@/lib/toast"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { changeAssetStatusAction } from "../actions"
 import {
@@ -37,7 +37,7 @@ export function CorrectStatusDialog({ assetId, currentStatus, open, onOpenChange
   const [reason, setReason] = React.useState("")
   const [clientErrors, setClientErrors] = React.useState<{ status?: string; reason?: string }>({})
 
-  const [state, formAction, pending] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, formAction, pending] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await changeAssetStatusAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Estado actualizado")
@@ -46,7 +46,7 @@ export function CorrectStatusDialog({ assetId, currentStatus, open, onOpenChange
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE })
 
   const options = MANUAL_ASSET_STATUSES.filter((s) => s !== currentStatus)
 

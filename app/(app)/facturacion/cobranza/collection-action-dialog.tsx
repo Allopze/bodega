@@ -2,12 +2,11 @@
 
 import { useState, useTransition } from "react"
 import { DatePicker } from "@/components/ui/date-picker"
-import { DotsThreeVertical } from "@phosphor-icons/react"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { RowActions } from "@/components/ui/row-actions"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { useRouter } from "next/navigation"
 import { toast } from "@/lib/toast"
@@ -85,22 +84,24 @@ export function CollectionActionDialog({
 
   return (
     <>
-      {/* Menú por fila en vez de dos links apilados en cada una de las ~20
-          filas: mismo par de acciones repetido era puro ruido visual
-          (UI/UX 2026-08-05, M5). */}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" size="icon-mobile" variant="ghost" aria-label={`Acciones del folio ${folio}`}>
-            <DotsThreeVertical size={16} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setMode("action")}>Registrar gestión</DropdownMenuItem>
-          {canConfirmPayments && (
-            <DropdownMenuItem onSelect={openPayment}>Registrar pago</DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {/* TB4: la acción que la situación pide (registrar la gestión) queda a la
+          vista en cada fila; el pago —menos frecuente y de otro permiso— va en
+          el menú de la misma fila. */}
+      <div className="flex items-center justify-end gap-1">
+        <Button type="button" size="sm" variant="secondary" className="text-base" onClick={() => setMode("action")} aria-label={`Registrar gestión del folio ${folio}`}>
+          Registrar gestión
+        </Button>
+        <RowActions
+          label={`folio ${folio}`}
+          actions={[
+            {
+              label: "Registrar pago",
+              hidden: !canConfirmPayments,
+              onSelect: openPayment,
+            },
+          ]}
+        />
+      </div>
 
       {/* ── Gestión de cobranza ──────────────────────────────────────────── */}
       <Dialog open={mode === "action"} onOpenChange={(open) => !open && close()}>

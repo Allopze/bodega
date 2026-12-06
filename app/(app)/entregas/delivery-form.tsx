@@ -1,11 +1,12 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
 import { useRouter } from "next/navigation"
 import { Plus, Trash, Warning } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
 import { useEnterAdvancesFields } from "@/lib/hooks/use-enter-advances-fields"
+import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
+import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Button } from "@/components/ui/button"
@@ -26,7 +27,7 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { formatQty, quantityStep } from "@/lib/utils"
 import { buildWorkerSearchText } from "./worker-search"
 import { buildDeliveryStockGroups, requiresSizeChoice } from "./delivery-size-options"
-import { earliestDeliveryDate, MAX_DELIVERY_BACKDATING_DAYS, type ActionState } from "@/lib/validation/operations"
+import { earliestDeliveryDate, MAX_DELIVERY_BACKDATING_DAYS } from "@/lib/validation/operations"
 import { registerWorkerDeliveryAction } from "./actions"
 import type {
   DeliveryStockProductOption,
@@ -133,7 +134,7 @@ export function DeliveryForm({
   // El éxito se atiende aquí y no en un efecto: el padre pasa `onSuccess` en
   // línea, y un efecto que dependiera de él se re-disparaba (toast y refresh
   // duplicados) mientras el sheet anima su cierre.
-  const [state, action] = useActionState<ActionState, FormData>(async (prev, formData) => {
+  const [state, action] = useFormAction<FormActionState>(async (prev, formData) => {
     const result = await registerWorkerDeliveryAction(prev, formData)
     if (result.ok && result.message) {
       toast.success(result.message)
@@ -151,7 +152,8 @@ export function DeliveryForm({
       toast.error(result.message)
     }
     return result
-  }, INITIAL_STATE)
+  }, { initialState: INITIAL_STATE, keep: ["receiverName", "notes"] })
+  const kept = keptValues(state)
 
   const availableStock = React.useMemo(
     () => stockProducts.filter((product) => product.sourceWorksiteId === sourceWorksiteId && product.stockQuantity > 0),
@@ -625,16 +627,19 @@ export function DeliveryForm({
           <FileInput id="deliveryProofFile" name="proofFile" accept="application/pdf,image/jpeg,image/png" disabled={lines.length === 0} />
         </Field>
         <Field label="Recibido por" htmlFor="deliveryReceiverName" helper="Si se omite, se registra el nombre del trabajador.">
-          <Input id="deliveryReceiverName" name="receiverName" placeholder="Ej: supervisor de terreno" disabled={lines.length === 0} />
+          <Input id="deliveryReceiverName" name="receiverName" defaultValue={kept("receiverName")} placeholder="Ej: supervisor de terreno" disabled={lines.length === 0} />
         </Field>
       </div>
 
       <Field label="Notas" htmlFor="deliveryNotes" error={state.fieldErrors?.notes?.[0]}>
-        <Textarea id="deliveryNotes" name="notes" rows={2} placeholder="Observaciones de la entrega…" disabled={lines.length === 0} error={!!state.fieldErrors?.notes} />
+        <Textarea id="deliveryNotes" name="notes" rows={2} defaultValue={kept("notes")} placeholder="Observaciones de la entrega…" disabled={lines.length === 0} error={!!state.fieldErrors?.notes} />
       </Field>
 
       {state.ok === false && state.message && state !== INITIAL_STATE && (
-        <p className="flex items-center gap-1.5 text-sm text-[var(--color-danger)]"><Warning size={15} /> {state.message}</p>
+        <p role="alert" className="flex items-center gap-1.5 text-sm text-[var(--color-danger)]">
+          <Warning size={15} /> {state.message}
+          {state.offline && " La entrega pudo haberse registrado: revísala en el listado antes de reenviarla, o descontarás el stock dos veces."}
+        </p>
       )}
 
       {/* Barra pegada al pie del panel: en móvil el formulario mide más de una

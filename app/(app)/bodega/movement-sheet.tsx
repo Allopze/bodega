@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { Plus, CaretRight, CaretLeft, Spinner, Warning } from "@phosphor-icons/react"
+import { Plus, CaretRight, CaretLeft, Spinner, Warning, ArrowClockwise } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetTitle, SheetDescription, SheetCloseButton,
@@ -15,6 +15,7 @@ import {
 import { AdjustPanel } from "./adjust-panel"
 import { DiscardPanel } from "./discard-panel"
 import { PhysicalInventoryPanel } from "./physical-inventory-panel"
+import { offlineFailureMessage } from "./offline-message"
 import type { BodegaOptions } from "./movement-options"
 import {
   BODEGA_MOVEMENT_EVENT, requestBodegaMovement,
@@ -86,7 +87,6 @@ export function BodegaMovementSheet({
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
-
   const [open, setOpen] = React.useState(false)
   const [type, setType] = React.useState<BodegaMovementMode | null>(null)
   const [worksiteId, setWorksiteId] = React.useState<string>(currentWorksiteId)
@@ -94,14 +94,13 @@ export function BodegaMovementSheet({
   const [options, setOptions] = React.useState<BodegaOptions | null>(null)
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
-
+  const [retryToken, setRetryToken] = React.useState(0)
   // La faena a la vista se lee al abrir, no al renderizar: el ref se actualiza
   // en un efecto (escribirlo durante el render lo prohíbe react-hooks/refs).
   const currentRef = React.useRef(currentWorksiteId)
   React.useEffect(() => {
     currentRef.current = currentWorksiteId
   }, [currentWorksiteId])
-
   const openWith = React.useCallback((request: BodegaMovementRequest) => {
     setType(request.mode ?? null)
     setWorksiteId(request.worksiteId ?? currentRef.current)
@@ -110,13 +109,11 @@ export function BodegaMovementSheet({
     setError(null)
     setOpen(true)
   }, [])
-
   React.useEffect(() => {
     const onRequest = (event: Event) => openWith((event as CustomEvent<BodegaMovementRequest>).detail ?? {})
     window.addEventListener(BODEGA_MOVEMENT_EVENT, onRequest)
     return () => window.removeEventListener(BODEGA_MOVEMENT_EVENT, onRequest)
   }, [openWith])
-
   // Apertura desde un enlace (el aviso "Conteos en borrador"). Se consume una
   // vez y se quita de la URL para que recargar no la vuelva a abrir.
   const consumedInitial = React.useRef(false)
@@ -129,7 +126,6 @@ export function BodegaMovementSheet({
     const qs = params.toString()
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
   }, [initialRequest, openWith, pathname, router, searchParams])
-
   type Choice = { key: BodegaMovementMode; label: string; desc: string }
   const adjustChoices: Choice[] = canAdjust
     ? [
@@ -138,9 +134,9 @@ export function BodegaMovementSheet({
         { key: "count", label: "Conteo físico", desc: "Cuenta la estantería y, antes de cerrar, revisa un resumen de los ajustes." },
       ]
     : []
+    const needsOptions = type !== null
 
-  const needsOptions = type !== null
-
+  const loadingError = "No se pudieron cargar los productos"
   React.useEffect(() => {
     if (!needsOptions || !worksiteId) {
       setOptions(null)
@@ -152,26 +148,24 @@ export function BodegaMovementSheet({
     fetch(`/api/bodega/opciones?faena=${encodeURIComponent(worksiteId)}`)
       .then(async (res) => {
         const body = await res.json().catch(() => null)
-        if (!res.ok) throw new Error(body?.error ?? "No se pudieron cargar las opciones")
+        if (!res.ok) throw new Error(body?.error ?? loadingError)
         return body as BodegaOptions
       })
       .then((data) => { if (!cancelled) setOptions(data) })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "No se pudieron cargar las opciones")
+        if (cancelled) return
+        setError(offlineFailureMessage(err, loadingError))
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [needsOptions, worksiteId])
-
+  }, [needsOptions, worksiteId, retryToken])
   function handleOpenChange(next: boolean) {
     setOpen(next)
     if (!next) window.setTimeout(() => { setType(null); setProductId(undefined); setOptions(null); setError(null) }, 200)
   }
-
   // Al registrar, la hoja se cierra y la próxima apertura vuelve a pedir las
   // opciones: las cantidades de stock cambiaron.
   const closeSheet = () => handleOpenChange(false)
-
   const scopeName = worksites.find((worksite) => worksite.id === currentWorksiteId)?.name
   const deliverHref = currentWorksiteId
     ? `/entregas?faena=${encodeURIComponent(currentWorksiteId)}&nueva=1`
@@ -179,10 +173,8 @@ export function BodegaMovementSheet({
   const guidesHref = currentWorksiteId
     ? `/bodega/guias?estado=dispatched&faena=${encodeURIComponent(currentWorksiteId)}`
     : "/bodega/guias?estado=dispatched&faena=todas"
-
-  const hasReceive = (canViewGuides || canReceive)
+    const hasReceive = (canViewGuides || canReceive)
   if (!canDeliver && !hasReceive && adjustChoices.length === 0 && !canCreateGuide) return null
-
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
       {/* El menú de tareas y los tres paneles de trabajo no miden igual: el
@@ -318,9 +310,19 @@ export function BodegaMovementSheet({
               )}
 
               {error && (
-                <p className="flex items-center gap-1.5 text-sm text-[var(--color-danger)]">
+                <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-danger)]">
                   <Warning size={14} aria-hidden /> {error}
-                </p>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setRetryToken((token) => token + 1)}
+                    className="ml-auto gap-1.5"
+                  >
+                    <ArrowClockwise size={14} aria-hidden />
+                    Reintentar
+                  </Button>
+                </div>
               )}
 
               {options && !loading && (
