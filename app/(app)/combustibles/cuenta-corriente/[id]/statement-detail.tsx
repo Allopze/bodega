@@ -328,15 +328,20 @@ export function AddPaymentDialog({ statementId, pendingAmount }: { statementId: 
 
           {state.message && !state.ok && <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{state.message}</p>}
           <DialogFooter>
+            {/* `key` distinto en cada botón primario: sin él React reutiliza el mismo
+                <button> y le cambia `type` de "button" a "submit" durante el clic de
+                «Ver el efecto del pago»; la acción por defecto del clic, que el
+                navegador evalúa después, encontraba un submit y registraba el pago
+                sin pasar por la confirmación. */}
             {step === "confirm" ? (
               <>
-                <Button type="button" variant="secondary" onClick={() => setStep("form")} disabled={isPending}>Volver</Button>
-                <Button type="submit" variant="primary" loading={isPending}>{isPending ? "Registrando…" : "Confirmar pago"}</Button>
+                <Button key="back" type="button" variant="secondary" onClick={() => setStep("form")} disabled={isPending}>Volver</Button>
+                <Button key="confirm" type="submit" variant="primary" loading={isPending}>{isPending ? "Registrando…" : "Confirmar pago"}</Button>
               </>
             ) : (
               <>
-                <Button type="button" variant="secondary" onClick={() => changeOpen(false)}>Cancelar</Button>
-                <Button type="button" variant="primary" onClick={review} disabled={Boolean(amountError) || amount === ""}>Ver el efecto del pago</Button>
+                <Button key="cancel" type="button" variant="secondary" onClick={() => changeOpen(false)}>Cancelar</Button>
+                <Button key="review" type="button" variant="primary" onClick={review} disabled={Boolean(amountError) || amount === ""}>Ver el efecto del pago</Button>
               </>
             )}
           </DialogFooter>

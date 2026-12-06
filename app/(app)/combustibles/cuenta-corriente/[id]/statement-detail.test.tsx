@@ -137,6 +137,26 @@ describe("AddPaymentDialog", () => {
 
     expect(await within(dialog).findByRole("status")).toHaveTextContent("quedará Pagado")
   })
+  /*
+   * Si React reutiliza el <button> de «Ver el efecto del pago» como «Confirmar
+   * pago», le cambia `type` a "submit" durante el mismo clic y el navegador envía
+   * el formulario: el pago se registraba sin la confirmación. jsdom no ejecuta esa
+   * acción por defecto, así que se comprueba la causa: tienen que ser dos nodos.
+   */
+  it("«Confirmar pago» es un botón nuevo, no el de «Ver el efecto del pago» reutilizado", async () => {
+    render(<AddPaymentDialog statementId="st-1" pendingAmount={8_400_000} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Registrar pago" }))
+    const dialog = await screen.findByRole("dialog", { name: "Registrar pago" })
+    completeForm(dialog, "1000000")
+    const review = within(dialog).getByRole("button", { name: "Ver el efecto del pago" })
+    fireEvent.click(review)
+
+    const confirm = await within(dialog).findByRole("button", { name: "Confirmar pago" })
+    expect(confirm).not.toBe(review)
+    expect(review.isConnected).toBe(false)
+    expect(mockAddPayment).not.toHaveBeenCalled()
+  })
   /* Un total calculado puede traer centavos: el saldo exacto tiene que poder pagarse. */
   it("un saldo con centavos se puede pagar completo y queda Pagado", async () => {
     render(<AddPaymentDialog statementId="st-1" pendingAmount={1_234_567.45} />)

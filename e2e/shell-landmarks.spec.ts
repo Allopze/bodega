@@ -91,10 +91,18 @@ test.describe("Shell — landmarks", () => {
     await expect(page.getByRole("banner")).toBeVisible({ timeout: 30_000 })
 
     await page.getByRole("button", { name: "Abrir menú", exact: true }).click()
-    // El cajón es hermano del pozo y `fixed`: no debe introducir una segunda
+    // El cajón es un diálogo modal (UIUX-05): no debe introducir una segunda
     // cabecera ni meter el banner dentro de otro landmark.
+    const cajon = page.getByRole("dialog")
+    await expect(cajon).toBeVisible()
     const resultados = await new AxeBuilder({ page }).withRules(REGLAS_DE_LANDMARK).analyze()
     expect(resultados.violations).toEqual([])
+    await expect(cajon.getByRole("banner")).toHaveCount(0)
+    // Mientras está abierto, el resto de la página sale del árbol de
+    // accesibilidad, así que la cabecera del shell no se cuenta; al cerrarlo
+    // vuelve a haber exactamente una.
+    await page.keyboard.press("Escape")
+    await expect(cajon).toBeHidden()
     await expect(page.getByRole("banner")).toHaveCount(1)
   })
 })

@@ -29,7 +29,7 @@ import { MatrixView } from "./matrix-view"
 import { NewTaskDialog } from "./new-task-dialog"
 import { NextStepCard } from "./next-step-card"
 import { ProgramPageActions, ProgramPanel } from "./program-panel"
-import { ReviewPanel } from "./review-panel"
+import { ReviewPanel, UnreadableRoundNotice } from "./review-panel"
 import { ResumenPanel } from "./resumen-panel"
 import { RiskEditor } from "./risk-editor/risk-editor"
 import { SummaryStrip } from "./summary-strip"
@@ -192,7 +192,10 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program }
         {(showStep || showReviewing || showIntolerable) && (
           <div className="mt-4 space-y-3 first:mt-0">
             {showStep && <NextStepCard step={step} hrefFor={hrefFor} />}
-            {showReviewing && <Callout tone="info" title="Estás revisando la versión enviada">Los cambios que la prevencionista haga después del envío quedan para la ronda siguiente.</Callout>}
+            {showReviewing && (workspace.openRound && !workspace.openRound.snapshotReadable
+              // Con la foto ilegible lo que se ve es el trabajo editable: «Estás revisando la versión enviada» mentiría.
+              ? <UnreadableRoundNotice stage={workspace.openRound.stage} />
+              : <Callout tone="info" title="Estás revisando la versión enviada">Los cambios que la prevencionista haga después del envío quedan para la ronda siguiente.</Callout>)}
             {showIntolerable && (
               <Callout tone="danger" role="alert" title={activeIntolerable ? "Riesgo Intolerable" : countOf(intolerable, "riesgo Intolerable", "riesgos Intolerables")}>
                 {CLASSIFICATION_CRITERIA.intolerable}
