@@ -43,6 +43,15 @@ describe("createCspHeader (audit S-09)", () => {
     expect(csp).toContain("form-action 'self'")
   })
 
+  it("sólo la ruta de archivos documentales abre el encuadre a 'self' (UIUX-64)", () => {
+    // El detalle del documento SST previsualiza su PDF con un <iframe> del
+    // propio origen; el resto de la plataforma sigue sin poder incrustarse.
+    expect(createCspHeader("nonce", { isDev: false })).toContain("frame-ancestors 'none'")
+    const frameable = createCspHeader("nonce", { isDev: false, frameAncestors: "'self'" })
+    expect(frameable).toContain("frame-ancestors 'self'")
+    expect(frameable).not.toContain("frame-ancestors 'none'")
+  })
+
   it("uses default-src 'self' as a baseline", () => {
     const csp = createCspHeader("nonce", { isDev: false })
     expect(csp).toMatch(/^default-src 'self'/)

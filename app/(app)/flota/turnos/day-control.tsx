@@ -33,7 +33,7 @@ export function DayControl({ day, max, defaultDay }: { day: string; max: string;
       <Button type="button" variant="secondary" size="icon" aria-label="Día anterior" onClick={() => go(addDaysToPlainDate(day, -1))}>
         <CaretLeft size={14} weight="bold" aria-hidden="true" />
       </Button>
-      <DatePicker value={day} onChange={go} max={max} ariaLabel="Elegir el día" className="min-w-40" />
+      <DatePicker value={day} onChange={go} max={max} ariaLabel="Elegir el día" className="w-40 flex-none" />
       <Button type="button" variant="secondary" size="icon" aria-label="Día siguiente" disabled={day >= max} onClick={() => go(addDaysToPlainDate(day, 1))}>
         <CaretRight size={14} weight="bold" aria-hidden="true" />
       </Button>

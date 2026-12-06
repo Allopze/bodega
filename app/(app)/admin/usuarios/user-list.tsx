@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
-import { useEffect } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+
+import {useEffect} from "react"
 import { toast } from "@/lib/toast"
 import { PencilSimple, ToggleLeft, ToggleRight, Trash } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
@@ -74,8 +75,8 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
   const [sheetOpen, setSheetOpen]   = React.useState(false)
   const [editUser,  setEditUser]    = React.useState<UserRow | null>(null)
   const [deleteUserConfirm, setDeleteUserConfirm] = React.useState<UserRow | null>(null)
-  const [toggleState, toggleAction] = useActionState(toggleUserActive, INITIAL_STATE)
-  const [deleteState, deleteAction] = useActionState(deleteUser, INITIAL_STATE)
+  const [toggleState, toggleAction] = useFormAction(toggleUserActive, { initialState: INITIAL_STATE })
+  const [deleteState, deleteAction] = useFormAction(deleteUser, { initialState: INITIAL_STATE })
 
   useEffect(() => {
     if (toggleState.message) {

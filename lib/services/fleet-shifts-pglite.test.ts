@@ -243,6 +243,17 @@ describe("meta de ralentí", () => {
     expect(await getIdleTarget()).toBe(0.4)
   })
 
+  it("un rol con alcance de faena no cambia una meta que rige para todas (UIUX-38)", async () => {
+    expect(await setIdleTarget(ADMIN, 30)).toEqual({ ok: true })
+    const before = (await auditRows("system_setting", "fleet.shifts.idle_target")).length
+    const result = await setIdleTarget(SCOPED_B, 55)
+    expect(result.ok).toBe(false)
+    expect(result.ok ? "" : result.message).toContain("alcance global")
+    // La meta no se movió y no se escribió auditoría de un cambio que no ocurrió.
+    expect(await getIdleTarget()).toBe(0.3)
+    expect(await auditRows("system_setting", "fleet.shifts.idle_target")).toHaveLength(before)
+  })
+
   it("rechaza 0, 100 y no enteros; un valor guardado inválido vuelve al de fábrica", async () => {
     expect((await setIdleTarget(ADMIN, 0)).ok).toBe(false)
     expect((await setIdleTarget(ADMIN, 100)).ok).toBe(false)

@@ -5,7 +5,7 @@ import { and, asc, eq, gte, sql } from "drizzle-orm"
 import { db } from "@/db"
 import { inventoryMovements, products, worksites, worksiteStock } from "@/db/schema"
 import { buildWorksiteFilter } from "./utils"
-import { formatDate } from "@/lib/utils"
+import { formatDate, todayInChile, addDaysToPlainDate } from "@/lib/utils"
 import type { ReportData, ExportFilters } from "./types"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
 
@@ -18,9 +18,8 @@ function windowStart(filters: ExportFilters): { from: string; days: number } {
     const days = Math.max(1, Math.round((Date.now() - new Date(`${from}T00:00:00Z`).getTime()) / 86_400_000))
     return { from, days }
   }
-  const date = new Date()
-  date.setUTCDate(date.getUTCDate() - DEFAULT_WINDOW_DAYS)
-  return { from: date.toISOString().slice(0, 10), days: DEFAULT_WINDOW_DAYS }
+  const today = todayInChile()
+  return { from: addDaysToPlainDate(today, -DEFAULT_WINDOW_DAYS), days: DEFAULT_WINDOW_DAYS }
 }
 
 /**
@@ -82,9 +81,7 @@ export async function bodegaRotacion(
     consumptionRows.map((row) => [`${row.worksiteId}:${row.productId}`, Number(row.consumed)]),
   )
 
-  const deadCutoff = new Date()
-  deadCutoff.setUTCDate(deadCutoff.getUTCDate() - DEAD_STOCK_DAYS)
-  const deadCutoffIso = deadCutoff.toISOString().slice(0, 10)
+  const deadCutoffIso = addDaysToPlainDate(todayInChile(), -DEAD_STOCK_DAYS)
 
   // La rotación se lee por variante: una talla puede ser stock muerto mientras
   // otra de la misma familia se agota. Sin la columna, las filas se confunden.

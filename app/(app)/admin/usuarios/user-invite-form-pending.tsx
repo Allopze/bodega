@@ -45,7 +45,7 @@ export function PendingInvitePanel({ pending, onCreateAnother, onClose }: Pendin
           className="rounded-(--radius) border border-(--color-warning-line) bg-(--color-warning-tint) p-4"
         >
           <div className="flex items-start gap-2">
-            <Envelope size={16} weight="bold" className="mt-0.5 text-(--color-warning)" />
+            <Envelope size={16} weight="bold" className="mt-0.5 text-(--color-warning-ink)" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-(--color-text)">
                 Enlace de registro

@@ -4,6 +4,7 @@ import { db } from "@/db"
 import { permissions, rolePermissions, roles, userPermissions, userRoles, users, workers, worksites, worksiteUsers } from "@/db/schema"
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
 import { requirePermission, can } from "@/lib/auth/can"
+import { canGrantPermission, canGrantRole, grantCeilingFor } from "@/lib/auth/grant-ceiling"
 import { requiresWorksiteAssignment } from "@/lib/auth/role-scope"
 import { visibleUserIdsForAdminScope } from "@/lib/auth/admin-user-scope"
 import { worksiteScopeSql } from "@/lib/auth/scope"
@@ -83,10 +84,23 @@ export default async function UsuariosPage() {
     roleIds.push(assignment.roleId)
     roleIdsByPermission.set(assignment.permissionId, roleIds)
   }
-  const availableRoles = allRolesData.flatMap((role) => canManageAdmins || role.name !== "administrador"
+  const permissionsByRoleId = new Map<string, { name: string; module: string }[]>()
+  const permissionById = new Map(allPermissionsData.map((permission) => [permission.id, permission]))
+  for (const assignment of allRolePermissionRows) {
+    const permission = permissionById.get(assignment.permissionId)
+    if (!permission) continue
+    const granted = permissionsByRoleId.get(assignment.roleId) ?? []
+    granted.push({ name: permission.name, module: permission.module })
+    permissionsByRoleId.set(assignment.roleId, granted)
+  }
+  const ceiling = grantCeilingFor(session)
+  const availableRoles = allRolesData.flatMap((role) => canGrantRole({
+    name: role.name,
+    permissions: permissionsByRoleId.get(role.id) ?? [],
+  }, ceiling)
     ? [{ id: role.id, name: role.name, label: role.label, requiresWorksiteAssignment: requiresWorksiteAssignment(role.name) }]
     : [])
-  const availablePermissions = allPermissionsData.flatMap((permission) => canManageAdmins || permission.module !== "admin" ? [{
+  const availablePermissions = allPermissionsData.flatMap((permission) => canGrantPermission(permission, ceiling) ? [{
     id: permission.id,
     name: permission.name,
     module: permission.module,

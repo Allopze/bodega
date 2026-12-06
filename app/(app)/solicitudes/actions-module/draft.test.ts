@@ -21,7 +21,11 @@ vi.mock("@/lib/services/system-settings", () => ({ getPdfMaxSizeMb: vi.fn(async 
 vi.mock("@/lib/services/operational-cache", () => ({ revalidateOperationalViews: vi.fn() }))
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }))
 
-const { persistDraft } = await import("./draft")
+// UIUX-42: `persistDraft` dejó de ser una Server Action exportada. Se ejercita a
+// través de `saveDraft`, que deriva la sesión en el servidor; el test entrega una
+// sesión fija por el mock de `requireAuth`.
+const { saveDraft } = await import("./draft")
+const { requireAuth } = await import("@/lib/auth/can")
 
 const session = { user: { id: "u-1", email: "u@chome.test", permissions: [], roles: [], worksiteIds: ["ws-1"] } } as unknown as Session
 
@@ -42,34 +46,35 @@ const ITEM = { quantity: 2, unitOfMeasure: "unidad", urgency: "normal", attribut
 type DraftCall = { items: { productId?: string | null; description: string; partsNoteItemId?: string | null }[] }
 const lastInput = (mock: typeof persistRepuestoDraft) => (mock.mock.calls.at(-1) as unknown as [Session, DraftCall])[1]
 
-describe("persistDraft (acción de borrador)", () => {
+describe("saveDraft (borrador de solicitud)", () => {
   beforeEach(() => {
+    vi.mocked(requireAuth).mockResolvedValue(session)
     persistRepuestoDraft.mockClear()
     persistServiceDraft.mockClear()
   })
 
   it("repuestos: un repuesto de catálogo viaja como producto y sin descripción", async () => {
-    const result = await persistDraft(session, form("repuestos", [{ ...ITEM, productId: "rpt-1", productNameFree: null }]))
+    const result = await saveDraft({ ok: false }, form("repuestos", [{ ...ITEM, productId: "rpt-1", productNameFree: null }]))
 
     expect(result).toMatchObject({ ok: true, requestId: "req-rep" })
     expect(lastInput(persistRepuestoDraft).items[0]).toMatchObject({ productId: "rpt-1", description: "" })
   })
 
   it("repuestos: el texto libre sigue siendo la descripción, sin producto", async () => {
-    await persistDraft(session, form("repuestos", [{ ...ITEM, productId: null, productNameFree: "  Manguera hidráulica " }]))
+    await saveDraft({ ok: false }, form("repuestos", [{ ...ITEM, productId: null, productNameFree: "  Manguera hidráulica " }]))
 
     expect(lastInput(persistRepuestoDraft).items[0]).toMatchObject({ productId: null, description: "Manguera hidráulica" })
   })
 
   it("repuestos: un ítem sin producto ni descripción lo rechaza el esquema, no el servicio", async () => {
-    const result = await persistDraft(session, form("repuestos", [{ ...ITEM, productId: null, productNameFree: "" }]))
+    const result = await saveDraft({ ok: false }, form("repuestos", [{ ...ITEM, productId: null, productNameFree: "" }]))
 
     expect(result.ok).toBe(false)
     expect(persistRepuestoDraft).not.toHaveBeenCalled()
   })
 
   it("repuestos: la línea de la nota de pedido viaja con la OT del ítem", async () => {
-    await persistDraft(session, form("repuestos", [{
+    await saveDraft({ ok: false }, form("repuestos", [{
       ...ITEM, productId: null, productNameFree: "Manguera", vehicleId: "v-1", workOrderId: "ot-1", partsNoteItemId: "npi-1",
     }]))
 
@@ -77,13 +82,13 @@ describe("persistDraft (acción de borrador)", () => {
   })
 
   it("repuestos: sin línea de nota (o vacía) manda null", async () => {
-    await persistDraft(session, form("repuestos", [{ ...ITEM, productId: null, productNameFree: "Manguera", partsNoteItemId: "" }]))
+    await saveDraft({ ok: false }, form("repuestos", [{ ...ITEM, productId: null, productNameFree: "Manguera", partsNoteItemId: "" }]))
 
     expect(lastInput(persistRepuestoDraft).items[0]).toMatchObject({ partsNoteItemId: null })
   })
 
   it("servicios no compra líneas de nota de pedido: nunca la manda", async () => {
-    await persistDraft(session, form("servicios", [{
+    await saveDraft({ ok: false }, form("servicios", [{
       ...ITEM, productNameFree: "Cambio de filtros", location: "Taller", vehicleId: "v-1", workOrderId: "ot-1", partsNoteItemId: "npi-1",
     }]))
 
@@ -91,7 +96,7 @@ describe("persistDraft (acción de borrador)", () => {
   })
 
   it("servicios no ofrece catálogo: nunca manda producto", async () => {
-    await persistDraft(session, form("servicios", [{ ...ITEM, productId: "rpt-1", productNameFree: "Cambio de filtros", location: "Taller" }]))
+    await saveDraft({ ok: false }, form("servicios", [{ ...ITEM, productId: "rpt-1", productNameFree: "Cambio de filtros", location: "Taller" }]))
 
     expect(lastInput(persistServiceDraft).items[0]).toMatchObject({ productId: null, description: "Cambio de filtros" })
   })

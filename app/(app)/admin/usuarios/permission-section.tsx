@@ -4,7 +4,8 @@ import { Lock } from "@phosphor-icons/react"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { cn } from "@/lib/utils"
-import { getModuleLabel, type Permission } from "./user-form.helpers"
+import { permissionModuleLabel, permissionModuleTitle } from "@/components/admin/permission-module-labels"
+import type { Permission } from "./user-form.helpers"
 
 interface PermissionSectionProps {
   groupedPermissions: Array<{ module: string; permissions: Permission[] }>
@@ -42,9 +43,10 @@ export function PermissionSection({
           {activeModules.map((mod) => (
             <span
               key={mod}
+              title={permissionModuleTitle(mod)}
               className="inline-flex items-center rounded-[var(--radius-full)] bg-[var(--color-primary-tint)] px-2 py-0.5 text-2xs font-medium text-[var(--color-primary-ink)]"
             >
-              {getModuleLabel(mod)}
+              {permissionModuleLabel(mod)}
             </span>
           ))}
         </div>
@@ -67,7 +69,7 @@ export function PermissionSection({
           return (
             <section key={group.module}>
               <div className="mb-1 flex items-center justify-between">
-                <p className="text-eyebrow">{getModuleLabel(group.module)}</p>
+                <p className="text-eyebrow" title={permissionModuleTitle(group.module)}>{permissionModuleLabel(group.module)}</p>
                 {toggleableIds.length > 0 && (
                   <button
                     type="button"

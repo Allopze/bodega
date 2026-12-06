@@ -35,7 +35,17 @@ export function sentryConnectSrcOrigin(dsn: string | undefined = process.env.NEX
 
 export function createCspHeader(
   nonce: string,
-  options: { isDev?: boolean; sentryDsn?: string; mapStyleUrl?: string | null } = {},
+  options: {
+    isDev?: boolean
+    sentryDsn?: string
+    mapStyleUrl?: string | null
+    /**
+     * Sólo el endpoint de archivos documentales se incrusta, y sólo en el propio
+     * origen: la ficha del documento previsualiza su PDF con un `<iframe>`
+     * (UIUX-64). El resto de la plataforma sigue con `'none'`.
+     */
+    frameAncestors?: "'none'" | "'self'"
+  } = {},
 ): string {
   const isDev = options.isDev ?? process.env.NODE_ENV === "development"
   const sentryOrigin = "sentryDsn" in options ? sentryConnectSrcOrigin(options.sentryDsn) : sentryConnectSrcOrigin()
@@ -66,6 +76,6 @@ export function createCspHeader(
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    `frame-ancestors ${options.frameAncestors ?? "'none'"}`,
   ].join("; ")
 }

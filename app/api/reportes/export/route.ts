@@ -33,17 +33,27 @@ const TYPE_PERMISSIONS: Record<string, Permission[]> = {
   dte_conciliacion:    ["purchasing:view"],
   dte_facturas_sin_oc: ["purchasing:view"],
   facturacion_cobranza: ["billing:view", "billing:export"],
-  bodega_valorizacion: ["reports:view", "warehouse:view_stock"],
-  bodega_rotacion:     ["reports:view", "warehouse:view_stock"],
+  bodega_valorizacion: ["warehouse:view_stock", "warehouse:export"],
+  bodega_rotacion:     ["warehouse:view_stock", "warehouse:export"],
 }
 
 /**
- * Tipos que exigen TODOS los permisos listados, no uno cualquiera. La cartera
- * de cobranza se descarga por dos puertas (`/api/facturacion/facturas/export`
- * y ésta) y la otra ya exige `billing:view` + `billing:export`: la puerta más
- * laxa era la que decidía.
+ * Tipos que exigen TODOS los permisos listados, no uno cualquiera.
+ *
+ * - `facturacion_cobranza`: la cartera se descarga por dos puertas
+ *   (`/api/facturacion/facturas/export` y ésta) y la otra ya exige
+ *   `billing:view` + `billing:export`: la puerta más laxa era la que decidía.
+ * - `bodega_valorizacion` y `bodega_rotacion` (UIUX-41): son el inventario
+ *   valorizado (cantidad × precio). El opt-in `warehouse:export` existía para
+ *   eso en `/api/bodega/**` —que exige `view_stock` **y** `export`— y esta
+ *   puerta genérica lo esquivaba: bastaba `reports:view` o `view_stock` para
+ *   descargar lo que la revocación del opt-in debía impedir.
  */
-const TYPE_REQUIRES_ALL_PERMISSIONS = new Set(["facturacion_cobranza"])
+const TYPE_REQUIRES_ALL_PERMISSIONS = new Set([
+  "facturacion_cobranza",
+  "bodega_valorizacion",
+  "bodega_rotacion",
+])
 
 /** Tipos cuyo export el manifiesto promete auditado ("queda auditado"). */
 const TYPE_AUDIT_ENTITY: Record<string, string> = {

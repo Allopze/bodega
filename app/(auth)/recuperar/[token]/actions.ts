@@ -2,6 +2,7 @@
 
 import { applyPasswordReset } from "@/lib/services/password-reset"
 import type { ActionState } from "@/lib/validation/masters"
+import { normalizePassword } from "@/app/(auth)/password-policy"
 import { z } from "zod"
 
 const resetSchema = z
@@ -21,8 +22,8 @@ export async function resetPasswordAction(
 ): Promise<ActionState> {
   const raw = {
     token:           formData.get("token"),
-    password:        formData.get("password"),
-    confirmPassword: formData.get("confirmPassword"),
+    password:        normalizePassword(String(formData.get("password") ?? "")),
+    confirmPassword: normalizePassword(String(formData.get("confirmPassword") ?? "")),
   }
 
   const parsed = resetSchema.safeParse(raw)

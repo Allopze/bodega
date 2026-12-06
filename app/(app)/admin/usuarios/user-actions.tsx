@@ -21,11 +21,11 @@ export function UserActions({ allRoles, allPermissions, allWorksites, allWorkers
 
   return (
     <>
-      <Button size="sm" variant="secondary" onClick={() => setUserFormOpen(true)}>
+      <Button size="sm" onClick={() => setUserFormOpen(true)}>
         <Plus size={14} />Nuevo usuario
       </Button>
-      <Button size="sm" onClick={() => setInviteFormOpen(true)}>
-        <EnvelopeSimple size={14} />Invitar
+      <Button size="sm" variant="link" className="h-auto min-h-11 px-1 sm:min-h-0" onClick={() => setInviteFormOpen(true)}>
+        <EnvelopeSimple size={14} />Invitar sin crear la cuenta
       </Button>
       <UserForm
         key="nuevo"

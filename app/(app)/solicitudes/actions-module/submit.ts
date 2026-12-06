@@ -15,7 +15,7 @@ import { createSubmittedRequest } from "@/lib/services/requests-draft"
 import { EppStockAvailabilityError } from "@/lib/services/epp-stock-availability"
 import { EppStockConfirmationError, EPP_STOCK_CONFIRMATION_MAX_LENGTH } from "@/lib/services/epp-stock-confirmation"
 import { RequestSubmissionKeyConflictError } from "@/lib/services/requests-draft-create"
-import { persistDraft } from "./draft"
+import { persistDraftCore } from "./draft-core"
 import { parseRequestForm } from "./parse-request-form"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
 import { safeActionMessage } from "@/lib/action-error"
@@ -95,7 +95,7 @@ export async function submitRequest(_prev: ActionState, formData: FormData): Pro
     }
 
     if (requestId) formData.set("id", requestId)
-    const saved = await persistDraft(session, formData)
+    const saved = await persistDraftCore(session, formData)
     if (!saved.ok) return saved
     requestId = saved.requestId ?? requestId
   }

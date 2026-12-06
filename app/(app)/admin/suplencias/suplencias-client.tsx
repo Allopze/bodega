@@ -137,6 +137,11 @@ export function SuplenciasClient({ activeUsers, substitutions }: SuplenciasClien
       <PageHeader
         title="Cuentas temporales de suplencia (R7)"
         description="Gestión de suplencias temporales con herencia automática de roles y faenas del titular"
+        breadcrumb={[
+          { label: "Inicio", href: "/dashboard" },
+          { label: "Administración", href: "/admin" },
+          { label: "Suplencias" },
+        ]}
         actions={
           <Button onClick={() => setIsCreateOpen(true)} className="bg-[var(--color-primary)] text-white">
             + Nueva suplencia

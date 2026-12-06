@@ -9,14 +9,17 @@ import { clearUserRbacCache } from "@/lib/auth/rbac"
 import { canManageUserInAdminScope } from "@/lib/auth/admin-user-scope"
 import { userUpdateSchema, type ActionState } from "@/lib/validation/masters"
 import {
+  SELF_ACCOUNT_GUARD_MESSAGE,
   buildWorksiteAssignments,
+  canManageAdministratorRole,
   validateWorksiteAssignmentScope,
   validateRoleWorksiteRules,
   validatePermissionRules,
-  canManageAdministratorRole,
   uniqueIds,
+  userGrantIds,
   userHasAdministratorRole,
 } from "../actions.helpers"
+import { grantCeilingFor } from "@/lib/auth/grant-ceiling"
 import { requireAdminPermission } from "./helpers"
 import { REVALIDATE } from "./revalidate"
 import { validateWorkerAssociation } from "./worker-association"
@@ -47,26 +50,42 @@ export async function updateUser(
 
   const d = parsed.data
   const permissionIds = uniqueIds(d.permissionIds)
+
+  /*
+   * UIUX-04 (auditoría UI/UX 2026-12-03): `deleteUser` y `toggleUserActive` ya
+   * impedían operar sobre la propia cuenta, pero `updateUser` no. Por ahí
+   * cualquiera con `admin:users` se cambiaba los roles y los permisos a sí
+   * mismo, que es justo el acto que el techo de `validateRoleWorksiteRules`
+   * quiere impedir: quien puede editar su propia ficha no necesita escalar por
+   * la de otro. Se usa el mismo texto del hermano `toggleUserActive`.
+   */
+  if (d.id === session.user.id) {
+    return { ok: false, message: SELF_ACCOUNT_GUARD_MESSAGE }
+  }
+
   const current = await db.query.users.findFirst({ where: eq(users.id, d.id) })
   if (!current) return { ok: false, message: "Usuario no encontrado" }
+
   if (!await canManageUserInAdminScope(db, session, d.id)) {
     return { ok: false, message: "No tienes acceso para modificar este usuario" }
   }
 
-  const actorCanManageAdmins = canManageAdministratorRole(session)
-  if (!actorCanManageAdmins && await userHasAdministratorRole(d.id)) {
+  const ceiling = grantCeilingFor(session)
+  if (!canManageAdministratorRole(session) && await userHasAdministratorRole(d.id)) {
     return { ok: false, message: "Solo un administrador puede modificar usuarios administradores" }
   }
 
+  const currentGrants = await userGrantIds(d.id)
   const roleError = await validateRoleWorksiteRules(
     d.roleIds,
     d.worksiteAssignments,
-    actorCanManageAdmins,
+    ceiling,
+    currentGrants.roleIds,
   )
   if (roleError) return roleError
   const worksiteScopeError = validateWorksiteAssignmentScope(session, d.worksiteAssignments)
   if (worksiteScopeError) return worksiteScopeError
-  const permissionError = await validatePermissionRules(permissionIds, actorCanManageAdmins)
+  const permissionError = await validatePermissionRules(permissionIds, ceiling, currentGrants.permissionIds)
   if (permissionError) return permissionError
   const workerAssociation = await validateWorkerAssociation(session, d.workerId || undefined, d.worksiteAssignments, d.id)
   if (workerAssociation.error) return workerAssociation.error

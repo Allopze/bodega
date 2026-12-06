@@ -67,12 +67,14 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }
 vi.mock("@/lib/id", () => ({ nanoid: vi.fn(() => `uid-${Math.random().toString(36).slice(2, 8)}`) }))
 
 vi.mock("@/app/(app)/admin/usuarios/actions.helpers", () => ({
+  SELF_ACCOUNT_GUARD_MESSAGE: "No puedes desactivar tu propia cuenta. Pídeselo a otro administrador.",
   buildWorksiteAssignments: vi.fn(() => [{ worksiteId: "ws-1", isPrimary: true }]),
   validateWorksiteAssignmentScope: vi.fn(() => null),
   validateRoleWorksiteRules: vi.fn(() => null),
   validatePermissionRules: vi.fn(() => null),
   canManageAdministratorRole: mockCanManageAdministratorRole,
   uniqueIds: vi.fn((ids: string[]) => [...new Set(ids)]),
+  userGrantIds: vi.fn(() => ({ roleIds: [], permissionIds: [] })),
   userHasAdministratorRole: mockUserHasAdministratorRole,
   hashStr: vi.fn(() => 42),
 }))

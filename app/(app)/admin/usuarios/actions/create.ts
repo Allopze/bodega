@@ -18,10 +18,10 @@ import {
   validateWorksiteAssignmentScope,
   validateRoleWorksiteRules,
   validatePermissionRules,
-  canManageAdministratorRole,
   uniqueIds,
   hashStr,
 } from "../actions.helpers"
+import { grantCeilingFor } from "@/lib/auth/grant-ceiling"
 import { requireAdminPermission } from "./helpers"
 import { REVALIDATE } from "./revalidate"
 import { validateWorkerAssociation } from "./worker-association"
@@ -51,15 +51,16 @@ export async function createUser(
 
   const d = parsed.data
   const permissionIds = uniqueIds(d.permissionIds)
+  const ceiling = grantCeilingFor(session)
   const worksiteScopeError = validateWorksiteAssignmentScope(session, d.worksiteAssignments)
   if (worksiteScopeError) return worksiteScopeError
   const roleError = await validateRoleWorksiteRules(
     d.roleIds,
     d.worksiteAssignments,
-    canManageAdministratorRole(session),
+    ceiling,
   )
   if (roleError) return roleError
-  const permissionError = await validatePermissionRules(permissionIds, canManageAdministratorRole(session))
+  const permissionError = await validatePermissionRules(permissionIds, ceiling)
   if (permissionError) return permissionError
   const workerAssociation = await validateWorkerAssociation(session, d.workerId || undefined, d.worksiteAssignments)
   if (workerAssociation.error) return workerAssociation.error

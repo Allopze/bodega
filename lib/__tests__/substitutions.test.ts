@@ -26,6 +26,19 @@ vi.mock("@/lib/logger", () => ({
   },
 }))
 
+const auditSpy = vi.hoisted(() => ({ fail: false }))
+
+vi.mock("@/lib/audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/audit")>()
+  return {
+    ...actual,
+    recordAudit: (...args: Parameters<typeof actual.recordAudit>) => {
+      if (auditSpy.fail) return Promise.reject(new Error("auditoría caída"))
+      return actual.recordAudit(...args)
+    },
+  }
+})
+
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
 afterAll(async () => {
@@ -37,6 +50,8 @@ const ADMIN_ID = "u-sub-admin"
 const ORIGINAL_USER = "u-orig-1"
 
 beforeEach(async () => {
+  auditSpy.fail = false
+  await inMemoryDb.delete(schema.auditLog)
   await inMemoryDb.delete(schema.worksiteUsers)
   await inMemoryDb.delete(schema.userRoles)
   await inMemoryDb.delete(schema.userInvitations)
@@ -210,5 +225,119 @@ describe("Substitutions Service (R7)", () => {
     await inMemoryDb.insert(schema.userRoles).values({ userId: "u-expired-auth", roleId: "r-prevencionista" })
 
     await expect(getUserRbacById("u-expired-auth", true)).resolves.toBeNull()
+  })
+
+  it("deja la fila de auditoría al crear la suplencia", async () => {
+    const { createTemporarySubstituteUser } = await import("@/lib/services/substitutions")
+
+    const tempUser = await createTemporarySubstituteUser({
+      name: "Reemplazo Auditado",
+      email: "auditado@example.test",
+      substituteForUserId: ORIGINAL_USER,
+      validUntilDays: 15,
+    }, ADMIN_ID, true)
+
+    const [audit] = await inMemoryDb.select().from(schema.auditLog)
+      .where(eq(schema.auditLog.entityId, tempUser!.id))
+    expect(audit).toMatchObject({
+      userId: ADMIN_ID,
+      userEmail: "jefe@example.test",
+      action: "create",
+      entityType: "user",
+    })
+    expect(JSON.parse(audit!.newState!)).toMatchObject({
+      email: "auditado@example.test",
+      validUntil: tempUser!.validUntil,
+      isActive: true,
+      substituteForUserId: ORIGINAL_USER,
+      roles: ["r-prevencionista"],
+    })
+    expect(audit!.reason).toMatch(/Prevencionista Titular/)
+
+    auditSpy.fail = true
+    await expect(createTemporarySubstituteUser({
+      name: "Suplente Sin Auditoría",
+      email: "sin-auditoria@example.test",
+      substituteForUserId: ORIGINAL_USER,
+      validUntilDays: 15,
+    }, ADMIN_ID, true)).rejects.toThrow(/auditoría caída/)
+    auditSpy.fail = false
+
+    const leftovers = await inMemoryDb.select().from(schema.users)
+      .where(eq(schema.users.email, "sin-auditoria@example.test"))
+    expect(leftovers).toHaveLength(0)
+  })
+
+  it("deja la fila de auditoría al extender la vigencia", async () => {
+    const { createTemporarySubstituteUser, extendTemporarySubstituteValidity } = await import("@/lib/services/substitutions")
+
+    const tempUser = await createTemporarySubstituteUser({
+      name: "Reemplazo Extendido",
+      email: "extendido@example.test",
+      substituteForUserId: ORIGINAL_USER,
+      validUntilDays: 7,
+    }, ADMIN_ID, true)
+
+    await extendTemporarySubstituteValidity(tempUser!.id, 10, ADMIN_ID, true)
+
+    const audits = await inMemoryDb.select().from(schema.auditLog)
+      .where(eq(schema.auditLog.entityId, tempUser!.id))
+    const extended = audits.find((row) => row.reason?.includes("Vigencia extendida"))
+    expect(extended).toMatchObject({ userId: ADMIN_ID, action: "update", entityType: "user" })
+    expect(JSON.parse(extended!.oldState!)).toMatchObject({ validUntil: tempUser!.validUntil })
+    expect(JSON.parse(extended!.newState!)).toMatchObject({
+      isActive: true,
+      substituteForUserId: ORIGINAL_USER,
+      roles: ["r-prevencionista"],
+    })
+    expect(Date.parse(JSON.parse(extended!.newState!).validUntil)).toBeGreaterThan(Date.parse(tempUser!.validUntil!))
+  })
+
+  it("deja la fila de auditoría al revocar la suplencia", async () => {
+    const { createTemporarySubstituteUser, revokeTemporarySubstitute } = await import("@/lib/services/substitutions")
+
+    const tempUser = await createTemporarySubstituteUser({
+      name: "Reemplazo Revocado",
+      email: "revocado@example.test",
+      substituteForUserId: ORIGINAL_USER,
+      validUntilDays: 15,
+    }, ADMIN_ID, true)
+
+    await revokeTemporarySubstitute(tempUser!.id, ADMIN_ID)
+
+    const audits = await inMemoryDb.select().from(schema.auditLog)
+      .where(eq(schema.auditLog.entityId, tempUser!.id))
+    const revoked = audits.find((row) => row.reason?.includes("revocada"))
+    expect(revoked).toMatchObject({ userId: ADMIN_ID, action: "update", entityType: "user" })
+    expect(JSON.parse(revoked!.oldState!)).toMatchObject({ isActive: true, substituteForUserId: ORIGINAL_USER })
+    expect(JSON.parse(revoked!.newState!)).toMatchObject({
+      isActive: false,
+      substituteForUserId: ORIGINAL_USER,
+      roles: ["r-prevencionista"],
+    })
+  })
+
+  it("deja la fila de auditoría al vencer una cuenta temporal", async () => {
+    const { expireLapsedTemporaryUsers } = await import("@/lib/services/substitutions")
+
+    await inMemoryDb.insert(schema.users).values({
+      id: "u-expired-audit",
+      name: "Suplente Vencido",
+      email: "vencido-audit@example.test",
+      hashedPassword: "x",
+      isActive: true,
+      isTemporary: true,
+      validUntil: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+      substituteForUserId: ORIGINAL_USER,
+    })
+    await inMemoryDb.insert(schema.userRoles).values({ userId: "u-expired-audit", roleId: "r-prevencionista" })
+
+    await expireLapsedTemporaryUsers()
+
+    const [audit] = await inMemoryDb.select().from(schema.auditLog)
+      .where(eq(schema.auditLog.entityId, "u-expired-audit"))
+    expect(audit).toMatchObject({ userId: null, userEmail: "sistema@chome.cl", action: "update", entityType: "user" })
+    expect(JSON.parse(audit!.oldState!)).toMatchObject({ isActive: true, substituteForUserId: ORIGINAL_USER })
+    expect(JSON.parse(audit!.newState!)).toMatchObject({ isActive: false, roles: ["r-prevencionista"] })
   })
 })

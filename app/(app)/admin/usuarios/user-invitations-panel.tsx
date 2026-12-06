@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState, useEffect, useMemo, useState } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import {useEffect, useMemo, useState} from "react"
 import { ArrowClockwise, Check, Copy, Prohibit, X } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
 import { MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
@@ -44,8 +45,8 @@ export function UserInvitationsPanel({ invitations }: { invitations: InvitationR
   const [cancelId, setCancelId] = useState<string | null>(null)
   const [copyUrl, setCopyUrl] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
-  const [cancelState, cancelAction] = useActionState(cancelInvitation, INITIAL_STATE)
-  const [resendState, resendAction] = useActionState(resendInvitation, INITIAL_STATE)
+  const [cancelState, cancelAction] = useFormAction(cancelInvitation, { initialState: INITIAL_STATE })
+  const [resendState, resendAction] = useFormAction(resendInvitation, { initialState: INITIAL_STATE })
 
   const rows = useMemo(() => (
     status === "pending" ? invitations.filter((invitation) => invitation.status === "pending") : invitations
@@ -137,7 +138,7 @@ export function UserInvitationsPanel({ invitations }: { invitations: InvitationR
             description={
               status === "pending"
                 ? "Todas las invitaciones enviadas ya fueron aceptadas o canceladas."
-                : "Usa «Invitar» para enviar un enlace de acceso; aparecerá aquí hasta que la persona lo use."
+                : "Usa «Invitar sin crear la cuenta» para enviar un enlace de acceso; aparecerá aquí hasta que la persona lo use."
             }
             action={
               status === "pending" && invitations.length > 0

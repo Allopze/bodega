@@ -79,6 +79,15 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: securityHeaders,
       },
+      {
+        // Única ruta incrustable de la plataforma (UIUX-64): la ficha del
+        // documento SST previsualiza su propio PDF. Next aplica las reglas en
+        // orden y la última coincidencia gana, así que esta entrada sobrescribe
+        // el `DENY` de arriba sólo aquí. La CSP acompaña al cambio
+        // (`proxy.ts` → `createCspHeader({ frameAncestors: "'self'" })`).
+        source: "/api/prevencion/documentacion/:id",
+        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
+      },
     ];
   },
   // Repuestos/servicios were folded into the unified Solicitudes flow. Detail

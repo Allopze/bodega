@@ -7,11 +7,20 @@
 import { and, eq, inArray } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { db } from "@/db"
-import { userRoles, roles, permissions } from "@/db/schema"
+import { userRoles, roles, rolePermissions, permissions, userPermissions } from "@/db/schema"
 import { canAccessWorksite, can } from "@/lib/auth/can"
+import {
+  canGrantPermission,
+  canGrantRole,
+  rolePermissionsBeyondCeiling,
+  type GrantCeiling,
+} from "@/lib/auth/grant-ceiling"
 import { isSensitiveGrant } from "@/lib/auth/sensitive-permissions"
 import { requiresWorksiteAssignment } from "@/lib/auth/role-scope"
 import type { ActionState } from "@/lib/validation/masters"
+
+export const SELF_ACCOUNT_GUARD_MESSAGE =
+  "No puedes desactivar tu propia cuenta. Pídeselo a otro administrador."
 
 // ── Worksite assignments ──────────────────────────────────────────────────────
 
@@ -44,15 +53,40 @@ export function validateWorksiteAssignmentScope(
 
 // ── Role rules ────────────────────────────────────────────────────────────────
 
+export async function loadRolePermissions(roleIds: string[]) {
+  const ids = [...new Set(roleIds)]
+  const rows = ids.length === 0
+    ? []
+    : await db
+      .select({ roleId: rolePermissions.roleId, name: permissions.name, module: permissions.module })
+      .from(rolePermissions)
+      .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
+      .where(inArray(rolePermissions.roleId, ids))
+  const byRoleId = new Map<string, { name: string; module: string }[]>()
+  for (const row of rows) {
+    const granted = byRoleId.get(row.roleId) ?? []
+    granted.push({ name: row.name, module: row.module })
+    byRoleId.set(row.roleId, granted)
+  }
+  return byRoleId
+}
+
+/**
+ * UIUX-04: `alreadyGrantedRoleIds` son los roles que la ficha del usuario ya
+ * tiene. Sólo se mide lo que se **concede**: conservar un rol que otro ya
+ * asignó no es una escalada, y exigir el techo sobre él dejaría a Secretaría
+ * sin poder corregir un correo de una ficha de Jefatura.
+ */
 export async function validateRoleWorksiteRules(
   roleIds: string[],
   worksiteAssignments: { worksiteId: string; isPrimary: boolean }[],
-  canManageAdmins = false,
+  ceiling: GrantCeiling,
+  alreadyGrantedRoleIds: readonly string[] = [],
 ): Promise<ActionState | null> {
   const allRoles = await db.query.roles.findMany()
   const selected = allRoles.filter((role) => roleIds.includes(role.id))
   const includesAdmin = selected.some((role) => role.name === "administrador")
-  if (includesAdmin && !canManageAdmins) {
+  if (includesAdmin && !ceiling.canManageAdmins) {
     return {
       ok: false,
       fieldErrors: {
@@ -60,6 +94,30 @@ export async function validateRoleWorksiteRules(
       },
     }
   }
+
+  if (!ceiling.canManageAdmins) {
+    const alreadyGranted = new Set(alreadyGrantedRoleIds)
+    const permissionsByRole = await loadRolePermissions(selected.map((role) => role.id))
+    const beyondCeiling = selected.filter((role) => !alreadyGranted.has(role.id) && !canGrantRole({
+      name: role.name,
+      permissions: permissionsByRole.get(role.id) ?? [],
+    }, ceiling))
+    if (beyondCeiling.length > 0) {
+      const faltantes = [...new Set(beyondCeiling.flatMap((role) => rolePermissionsBeyondCeiling({
+        name: role.name,
+        permissions: permissionsByRole.get(role.id) ?? [],
+      }, ceiling)))].slice(0, 3).join(", ")
+      return {
+        ok: false,
+        fieldErrors: {
+          roleIds: [faltantes
+            ? `Solo puedes asignar roles cuyos permisos también tengas: ${beyondCeiling.map((role) => role.label).join(", ")} (incluye ${faltantes})`
+            : `Solo puedes asignar roles cuyos permisos también tengas: ${beyondCeiling.map((role) => role.label).join(", ")}`],
+        },
+      }
+    }
+  }
+
   const isFaenaScoped = selected.some((role) => requiresWorksiteAssignment(role.name))
   if (isFaenaScoped && worksiteAssignments.length === 0) {
     return {
@@ -76,7 +134,8 @@ export async function validateRoleWorksiteRules(
 
 export async function validatePermissionRules(
   permissionIds: string[],
-  canManageAdminPermissions = false,
+  ceiling: GrantCeiling,
+  alreadyGrantedPermissionIds: readonly string[] = [],
 ): Promise<ActionState | null> {
   const uniqueIds = [...new Set(permissionIds)]
   if (uniqueIds.length === 0) return null
@@ -93,11 +152,14 @@ export async function validatePermissionRules(
     }
   }
 
+  const alreadyGranted = new Set(alreadyGrantedPermissionIds)
+  const granted = selected.filter((permission) => !alreadyGranted.has(permission.id))
+
   // USR-001: el filtro miraba sólo el módulo `admin`, y `admin:users` no es
   // exclusivo del administrador. Las llaves que desactivan la segregación de
   // Prevención viven en el módulo `prevention` y pasaban sin control.
-  const sensitive = selected.filter(isSensitiveGrant)
-  if (sensitive.length > 0 && !canManageAdminPermissions) {
+  const sensitive = granted.filter(isSensitiveGrant)
+  if (sensitive.length > 0 && !ceiling.canManageAdmins) {
     const isOnlyAdminModule = sensitive.every((p) => p.module === "admin")
     return {
       ok: false,
@@ -109,6 +171,16 @@ export async function validatePermissionRules(
     }
   }
 
+  const beyondCeiling = granted.filter((permission) => !canGrantPermission(permission, ceiling))
+  if (beyondCeiling.length > 0) {
+    return {
+      ok: false,
+      fieldErrors: {
+        permissionIds: [`Solo puedes asignar permisos que tú también tengas: ${beyondCeiling.map((p) => p.name).join(", ")}`],
+      },
+    }
+  }
+
   return null
 }
 
@@ -116,6 +188,17 @@ export async function validatePermissionRules(
 
 export function canManageAdministratorRole(session: Session) {
   return can(session, "admin:manage_admins")
+}
+
+export async function userGrantIds(userId: string) {
+  const [roleRows, permissionRows] = await Promise.all([
+    db.select({ roleId: userRoles.roleId }).from(userRoles).where(eq(userRoles.userId, userId)),
+    db.select({ permissionId: userPermissions.permissionId }).from(userPermissions).where(eq(userPermissions.userId, userId)),
+  ])
+  return {
+    roleIds: roleRows.map((row) => row.roleId),
+    permissionIds: permissionRows.map((row) => row.permissionId),
+  }
 }
 
 export function uniqueIds(ids: string[]) {

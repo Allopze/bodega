@@ -12,6 +12,7 @@ import { logger } from "@/lib/logger"
 import { resolveTrustedClientIp } from "@/lib/security/login-rate-limit-ip"
 import { checkRateLimit, recordFailure, recordSuccess } from "@/lib/services/rate-limit"
 import { registerUserSchema, type ActionState } from "@/lib/validation/masters"
+import { normalizePassword } from "@/app/(auth)/password-policy"
 import { headers } from "next/headers"
 
 type WorksiteAssignment = { worksiteId: string; isPrimary: boolean }
@@ -32,8 +33,8 @@ export async function registerUser(
   const raw = {
     name:            formData.get("name"),
     email:           formData.get("email"),
-    password:        formData.get("password"),
-    confirmPassword: formData.get("confirmPassword"),
+    password:        normalizePassword(String(formData.get("password") ?? "")),
+    confirmPassword: normalizePassword(String(formData.get("confirmPassword") ?? "")),
     token:           formData.get("token") ?? "",
   }
 

@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import Link from "next/link"
-import { useActionState } from "react"
+
 import { WarningCircle, CheckCircle } from "@phosphor-icons/react"
 import { Callout } from "@/components/ui/callout"
 import { Field, FieldGroup } from "@/components/ui/field"
@@ -13,7 +14,7 @@ import { forgotPasswordAction } from "./actions"
 const initialState = { ok: false as boolean, message: undefined as string | undefined }
 
 export function ForgotPasswordForm() {
-  const [state, formAction, isPending] = useActionState(forgotPasswordAction, initialState)
+  const [state, formAction, isPending] = useFormAction(forgotPasswordAction, { initialState: initialState })
 
   if (state.ok) {
     return (

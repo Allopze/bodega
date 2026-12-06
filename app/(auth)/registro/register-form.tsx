@@ -11,6 +11,7 @@ import { Callout } from "@/components/ui/callout"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
+import { normalizePassword } from "@/app/(auth)/password-policy"
 import { registerUser } from "./actions"
 
 interface RegisterFormProps {
@@ -60,7 +61,7 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
     const formData = new FormData(e.currentTarget)
     credentialsRef.current = {
       email: String(formData.get("email") ?? "").trim().toLowerCase(),
-      password: String(formData.get("password") ?? ""),
+      password: normalizePassword(String(formData.get("password") ?? "")),
     }
   }
 

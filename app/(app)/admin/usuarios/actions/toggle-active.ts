@@ -9,6 +9,7 @@ import { clearUserRbacCache } from "@/lib/auth/rbac"
 import { canManageUserInAdminScope } from "@/lib/auth/admin-user-scope"
 import type { ActionState } from "@/lib/validation/masters"
 import {
+  SELF_ACCOUNT_GUARD_MESSAGE,
   canManageAdministratorRole,
   userHasAdministratorRole,
 } from "../actions.helpers"
@@ -47,7 +48,7 @@ export async function toggleUserActive(
    * (una cuenta inactiva no inicia sesión) e inofensivo si llegara a ocurrir.
    */
   if (!activate && id === session.user.id) {
-    return { ok: false, message: "No puedes desactivar tu propia cuenta. Pídeselo a otro administrador." }
+    return { ok: false, message: SELF_ACCOUNT_GUARD_MESSAGE }
   }
 
   if (!await canManageUserInAdminScope(db, session, id)) {

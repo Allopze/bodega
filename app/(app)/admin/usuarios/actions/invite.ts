@@ -15,8 +15,8 @@ import {
   buildWorksiteAssignments,
   validateWorksiteAssignmentScope,
   validateRoleWorksiteRules,
-  canManageAdministratorRole,
 } from "../actions.helpers"
+import { grantCeilingFor } from "@/lib/auth/grant-ceiling"
 import { requireAdminPermission } from "./helpers"
 import { REVALIDATE } from "./revalidate"
 import { validateWorkerAssociation } from "./worker-association"
@@ -48,7 +48,7 @@ export async function inviteUser(
   const roleError = await validateRoleWorksiteRules(
     d.roleIds,
     d.worksiteAssignments,
-    canManageAdministratorRole(session),
+    grantCeilingFor(session),
   )
   if (roleError) return roleError
   const workerAssociation = await validateWorkerAssociation(session, d.workerId || undefined, d.worksiteAssignments)

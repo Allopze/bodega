@@ -341,8 +341,17 @@ export async function getIdleTarget(): Promise<number> {
   return Number.isFinite(parsed) && parsed > 0 && parsed < 1 ? parsed : IDLE_TARGET_DEFAULT
 }
 
-/** Fija la meta con un entero de 1 a 99 (porcentaje); se guarda como fracción en texto. */
+/**
+ * Fija la meta con un entero de 1 a 99 (porcentaje); se guarda como fracción en texto.
+ *
+ * La meta es UNA sola clave para todas las faenas, así que escribirla exige
+ * alcance global (UIUX-38). `flota:manage_shifts` lo tienen también
+ * `admin_contrato`, que es un rol de faena: sin esta guarda, el administrador
+ * de un contrato cambiaba el umbral con el que se evalúa «En meta» / «Sobre
+ * meta» en los turnos de todas las demás faenas.
+ */
 export async function setIdleTarget(actor: ShiftActor, pct: number): Promise<SimpleResult> {
+  if (actor.scope !== "all") return fail("Sólo un administrador con alcance global puede cambiar la meta de ralentí, porque rige para todas las faenas.")
   if (!Number.isInteger(pct) || pct < 1 || pct > 99) return fail("La meta debe ser un porcentaje entero entre 1 y 99.")
   const value = String(pct / 100)
   await db.transaction(async (tx) => {

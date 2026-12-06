@@ -16,7 +16,12 @@ export default auth(async (req) => {
   const { pathname } = req.nextUrl
   const isLoggedIn = !!req.auth
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64")
-  const csp = createCspHeader(nonce)
+  // Sólo el endpoint de archivos documentales se incrusta, y sólo en el propio
+  // origen: el detalle del documento previsualiza su PDF con un `<iframe>`
+  // (UIUX-64). Las subrutas (`/version/...`, `/expediente`, descargas en lote)
+  // siguen con `frame-ancestors 'none'`.
+  const isFrameableDocument = /^\/api\/prevencion\/documentacion\/[^/]+$/.test(pathname)
+  const csp = createCspHeader(nonce, isFrameableDocument ? { frameAncestors: "'self'" } : {})
   const requestHeaders = new Headers(req.headers)
   requestHeaders.set("x-nonce", nonce)
   // Cabecera interna upstream: permite que layouts y Server Actions apliquen

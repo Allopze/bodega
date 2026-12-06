@@ -1,7 +1,8 @@
-import { and, desc, eq, isNull, lte, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import { roles, userInvitations, userRoles, users, worksiteUsers } from "@/db/schema"
+import { recordAudit } from "@/lib/audit"
 import { generateInvitationToken, hashInvitationToken } from "@/lib/auth/bootstrap"
 import { createPendingPasswordMarker } from "@/lib/auth/password-setup"
 import { nanoid } from "@/lib/id"
@@ -13,6 +14,19 @@ const createSubstituteSchema = z.object({
   substituteForUserId: z.string().min(1),
   validUntilDays: z.number().int().min(1).max(90).default(30),
 })
+
+const ENTITY_TYPE = "user"
+const SYSTEM_ACTOR_EMAIL = "sistema@chome.cl"
+
+async function actorEmailFor(client: Pick<typeof db, "select">, userId: string) {
+  const [actor] = await client.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1)
+  return actor?.email
+}
+
+async function inheritedRoleIds(client: Pick<typeof db, "select">, userId: string) {
+  const rows = await client.select({ roleId: userRoles.roleId }).from(userRoles).where(eq(userRoles.userId, userId))
+  return rows.map((row) => row.roleId)
+}
 
 /**
  * Impide que quien no puede gestionar administradores cree o reactive una
@@ -105,6 +119,26 @@ export async function createTemporarySubstituteUser(input: unknown, createdByUse
       sendCount: 1,
     })
 
+    await recordAudit({
+      userId: createdByUserId,
+      userEmail: await actorEmailFor(tx, createdByUserId),
+      action: "create",
+      entityType: ENTITY_TYPE,
+      entityId: newUser.id,
+      newState: {
+        name: newUser.name,
+        email: newUser.email,
+        validUntil: newUser.validUntil,
+        isActive: newUser.isActive,
+        substituteForUserId: originalUser.id,
+        substituteForName: originalUser.name,
+        roles: roleRows.map((role) => role.roleId),
+        worksites: worksiteRows.map((worksite) => worksite.worksiteId),
+        invitationId,
+      },
+      reason: `Cuenta temporal en reemplazo de ${originalUser.name} por ${data.validUntilDays} días`,
+    }, tx)
+
     return newUser
   })
 
@@ -117,36 +151,82 @@ export async function createTemporarySubstituteUser(input: unknown, createdByUse
 }
 
 export async function extendTemporarySubstituteValidity(userId: string, additionalDays: number, updatedByUserId: string, canManageAdmins: boolean) {
-  const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1)
-  if (!user || !user.isTemporary) throw new Error("Cuenta temporal no encontrada.")
-  // Extender reactiva la cuenta (isActive: true): sin esta guarda se podría
-  // revivir una suplencia de administrador ya revocada con sólo admin:users.
-  await assertNoAdminEscalation(db, userId, canManageAdmins)
+  return db.transaction(async (tx) => {
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update")
+    if (!user || !user.isTemporary) throw new Error("Cuenta temporal no encontrada.")
+    // Extender reactiva la cuenta (isActive: true): sin esta guarda se podría
+    // revivir una suplencia de administrador ya revocada con sólo admin:users.
+    await assertNoAdminEscalation(tx, userId, canManageAdmins)
+    const currentValidUntil = user.validUntil ? new Date(user.validUntil) : new Date()
+    const newValidUntil = new Date(currentValidUntil.getTime() + additionalDays * 24 * 60 * 60 * 1000)
+    const [updated] = await tx.update(users).set({
+      validUntil: newValidUntil.toISOString(),
+      isActive: true,
+      updatedAt: new Date().toISOString(),
+    }).where(eq(users.id, userId)).returning()
 
-  const currentValidUntil = user.validUntil ? new Date(user.validUntil) : new Date()
-  const newValidUntil = new Date(currentValidUntil.getTime() + additionalDays * 24 * 60 * 60 * 1000)
+    const roles = await inheritedRoleIds(tx, userId)
+    await recordAudit({
+      userId: updatedByUserId,
+      userEmail: await actorEmailFor(tx, updatedByUserId),
+      action: "update",
+      entityType: ENTITY_TYPE,
+      entityId: userId,
+      oldState: {
+        validUntil: user.validUntil,
+        isActive: user.isActive,
+        substituteForUserId: user.substituteForUserId,
+        roles,
+      },
+      newState: {
+        validUntil: updated?.validUntil,
+        isActive: updated?.isActive,
+        substituteForUserId: user.substituteForUserId,
+        roles,
+      },
+      reason: `Vigencia extendida por ${additionalDays} días`,
+    }, tx)
 
-  const [updated] = await db.update(users).set({
-    validUntil: newValidUntil.toISOString(),
-    isActive: true,
-    updatedAt: new Date().toISOString(),
-  }).where(eq(users.id, userId)).returning()
-
-  logger.info({ userId, extendedTo: newValidUntil.toISOString(), updatedByUserId }, "[Substitutions] Vigencia de cuenta temporal extendida.")
-  return updated
+    logger.info({ userId, extendedTo: newValidUntil.toISOString(), updatedByUserId }, "[Substitutions] Vigencia de cuenta temporal extendida.")
+    return updated
+  })
 }
 
 export async function revokeTemporarySubstitute(userId: string, revokedByUserId: string) {
-  const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1)
-  if (!user || !user.isTemporary) throw new Error("Cuenta temporal no encontrada.")
+  return db.transaction(async (tx) => {
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update")
+    if (!user || !user.isTemporary) throw new Error("Cuenta temporal no encontrada.")
 
-  const [updated] = await db.update(users).set({
-    isActive: false,
-    updatedAt: new Date().toISOString(),
-  }).where(eq(users.id, userId)).returning()
+    const [updated] = await tx.update(users).set({
+      isActive: false,
+      updatedAt: new Date().toISOString(),
+    }).where(eq(users.id, userId)).returning()
 
-  logger.info({ userId, revokedByUserId }, "[Substitutions] Cuenta temporal revocada.")
-  return updated
+    const roles = await inheritedRoleIds(tx, userId)
+    await recordAudit({
+      userId: revokedByUserId,
+      userEmail: await actorEmailFor(tx, revokedByUserId),
+      action: "update",
+      entityType: ENTITY_TYPE,
+      entityId: userId,
+      oldState: {
+        validUntil: user.validUntil,
+        isActive: user.isActive,
+        substituteForUserId: user.substituteForUserId,
+        roles,
+      },
+      newState: {
+        validUntil: updated?.validUntil,
+        isActive: updated?.isActive,
+        substituteForUserId: user.substituteForUserId,
+        roles,
+      },
+      reason: "Cuenta temporal de reemplazo revocada",
+    }, tx)
+
+    logger.info({ userId, revokedByUserId }, "[Substitutions] Cuenta temporal revocada.")
+    return updated
+  })
 }
 
 export async function listActiveSubstitutions() {
@@ -162,14 +242,59 @@ export async function listActiveSubstitutions() {
 /** Desactiva automáticamente cuentas temporales vencidas */
 export async function expireLapsedTemporaryUsers() {
   const now = new Date().toISOString()
-  const updated = await db.update(users)
-    .set({ isActive: false, updatedAt: now })
-    .where(and(
-      eq(users.isTemporary, true),
-      eq(users.isActive, true),
-      lte(users.validUntil, now),
-    ))
-    .returning({ id: users.id })
+
+  const updated = await db.transaction(async (tx) => {
+    const lapsed = await tx.update(users)
+      .set({ isActive: false, updatedAt: now })
+      .where(and(
+        eq(users.isTemporary, true),
+        eq(users.isActive, true),
+        lte(users.validUntil, now),
+      ))
+      .returning({
+        id: users.id,
+        name: users.name,
+        validUntil: users.validUntil,
+        substituteForUserId: users.substituteForUserId,
+      })
+
+    if (lapsed.length === 0) return []
+
+    const roleRows = await tx.select({ userId: userRoles.userId, roleId: userRoles.roleId })
+      .from(userRoles)
+      .where(inArray(userRoles.userId, lapsed.map((row) => row.id)))
+    const rolesByUser = new Map<string, string[]>()
+    for (const role of roleRows) {
+      const list = rolesByUser.get(role.userId) ?? []
+      list.push(role.roleId)
+      rolesByUser.set(role.userId, list)
+    }
+
+    for (const row of lapsed) {
+      await recordAudit({
+        userId: null,
+        userEmail: SYSTEM_ACTOR_EMAIL,
+        action: "update",
+        entityType: ENTITY_TYPE,
+        entityId: row.id,
+        oldState: {
+          validUntil: row.validUntil,
+          isActive: true,
+          substituteForUserId: row.substituteForUserId,
+          roles: rolesByUser.get(row.id) ?? [],
+        },
+        newState: {
+          validUntil: row.validUntil,
+          isActive: false,
+          substituteForUserId: row.substituteForUserId,
+          roles: rolesByUser.get(row.id) ?? [],
+        },
+        reason: `Vencimiento automático de la cuenta temporal de ${row.name}`,
+      }, tx)
+    }
+
+    return lapsed
+  })
 
   if (updated.length > 0) {
     logger.info({ count: updated.length }, "[Substitutions] Cuentas temporales vencidas desactivadas.")
