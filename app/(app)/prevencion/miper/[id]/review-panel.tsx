@@ -189,6 +189,12 @@ function ReviewStateSection({ workspace, mode, currentStage }: { workspace: Mipe
         <p>{reviewing ? "Estás revisando la versión enviada en esta ronda. Los cambios posteriores se revisan en otra ronda." : mode.canEdit ? "La ronda conserva la versión enviada. Los cambios que hagas ahora quedan en el trabajo editable para otra ronda." : "La decisión se toma sobre la versión enviada. El trabajo editable puede incluir cambios posteriores."}</p>
         {!openRound.openedAt && <p>Aún no abierta por la persona revisora.</p>}
       </div>}
+      {openRound && !openRound.snapshotReadable && (
+        <Callout tone="warning" role="alert" title="La versión enviada en esta ronda no se puede leer">
+          Lo que se muestra es el trabajo editable, no lo que se envió, y la ronda no se puede aprobar.
+          {openRound.stage === "technical" ? " Devuélvela con una observación para que se reenvíe." : " Solicita correcciones para que se reenvíe."}
+        </Callout>
+      )}
       {mode.canEdit && matrix.reviewState === "none" && currentStage === 0 && <p className="text-sm">Completa la ficha, los riesgos y sus medidas. Cuando no queden pendientes, envíala con «Enviar a revisión».</p>}
       {mode.canReviewTechnical && <p className="text-sm">Revisa los riesgos y las respuestas. Después aprueba la revisión técnica o devuélvela con observaciones.</p>}
       {mode.canApproveLegal && <p className="text-sm">Decide sobre la versión revisada técnicamente: apruébala y séllala, o solicita correcciones.</p>}

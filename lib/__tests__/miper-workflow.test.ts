@@ -177,6 +177,39 @@ describe("flujo MIPER de extremo a extremo (servicio)", () => {
     expect((await matrixRow(id)).reviewState).toBe("in_review")
   })
 
+  /*
+   * El espacio de trabajo abre una ronda con foto ilegible mostrando la matriz
+   * viva en su lugar. Aprobarla sellaría una versión con esa foto: el servidor
+   * lo impide en las dos etapas.
+   */
+  it("una ronda cuya foto no se puede leer no se aprueba en ninguna etapa", async () => {
+    const roundOf = (matrixId: string, stage: "technical" | "legal_rrhh") => and(
+      eq(schema.preventionRiskReviewRounds.matrixId, matrixId), eq(schema.preventionRiskReviewRounds.stage, stage),
+    )
+    const unreadable = { matriz: [], origen: "seed" }
+
+    const technical = await completeMatrix(2033)
+    let m = await matrixRow(technical.id)
+    await wf.submitMiperForReview({ matrixId: technical.id, expectedVersion: m.version }, author)
+    await testDb.update(schema.preventionRiskReviewRounds).set({ snapshot: unreadable }).where(roundOf(technical.id, "technical"))
+    m = await matrixRow(technical.id)
+    await expect(wf.approveMiperTechnicalReview({ matrixId: technical.id, expectedVersion: m.version }, jefa))
+      .rejects.toThrow(/no se puede leer/)
+    expect((await matrixRow(technical.id)).reviewState).toBe("in_review")
+
+    const legalStage = await completeMatrix(2034)
+    m = await matrixRow(legalStage.id)
+    await wf.submitMiperForReview({ matrixId: legalStage.id, expectedVersion: m.version }, author)
+    m = await matrixRow(legalStage.id)
+    await wf.approveMiperTechnicalReview({ matrixId: legalStage.id, expectedVersion: m.version }, jefa)
+    await testDb.update(schema.preventionRiskReviewRounds).set({ snapshot: unreadable }).where(roundOf(legalStage.id, "legal_rrhh"))
+    m = await matrixRow(legalStage.id)
+    await expect(wf.approveMiperFinal({ matrixId: legalStage.id, expectedVersion: m.version, changeSummary: "Emisión del período 2034." }, legal))
+      .rejects.toThrow(/no se puede leer/)
+    const versions = await testDb.select().from(schema.preventionRiskMatrixVersions).where(eq(schema.preventionRiskMatrixVersions.matrixId, legalStage.id))
+    expect(versions).toHaveLength(0)
+  })
+
   it("el envío exige completitud RE-04", async () => {
     const { id } = await createMiper({ worksiteId: WS, period: 2032, revisionReason: "Borrador incompleto para probar el envío." }, author)
     await entries.saveMiperEntry({ matrixId: id, values: { hazard: "Incompleto" } }, author)

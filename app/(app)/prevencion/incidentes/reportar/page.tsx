@@ -37,7 +37,7 @@ export default async function ReportIncidentPage() {
         description="Captura rápida móvil, con cola offline e idempotencia al sincronizar. En fatal/grave, suspende y documenta medidas inmediatas."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
-          { label: "Prevención" },
+          { label: "Prevención", href: "/prevencion" },
           { label: "Incidentes", href: "/prevencion/incidentes" },
           { label: "Reportar" },
         ]} />}

@@ -24,6 +24,7 @@ import {
   engagementKindBadgeVariant,
 } from "@/lib/prevention/external-engagements"
 import { addPrescribedMeasureAction, closeExternalEngagementAction, createExternalEngagementAction } from "./actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface EngagementRow {
   id: string
@@ -57,11 +58,9 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
   const [createOpen, setCreateOpen] = React.useState(false)
   const [measuring, setMeasuring] = React.useState<EngagementRow | null>(null)
   const [closing, setClosing] = React.useState<EngagementRow | null>(null)
-
   const rows = engagements.filter((row) =>
     (kind === "all" || row.kind === kind) && (worksiteId === "all" || row.worksiteId === worksiteId))
-
-  // La simetría del art. 20 se evalúa por faena: recibir información del
+    // La simetría del art. 20 se evalúa por faena: recibir información del
   // mandante sin haber entregado la propia es incumplimiento, y es el caso
   // habitual porque nadie registra lo que entregó.
   const reciprocityGaps = React.useMemo(() => {
@@ -78,7 +77,6 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
     }
     return [...byWorksite.values()]
   }, [engagements])
-
   return (
     <div className="space-y-4">
       {reciprocityGaps.length > 0 && (
@@ -210,7 +208,6 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
   const [worksiteId, setWorksiteId] = React.useState(worksites[0]?.id ?? "")
   const [occurredOn, setOccurredOn] = React.useState("")
   const [infoTypes, setInfoTypes] = React.useState<string[]>([])
-
   const isCoordination = kind === "coordinacion"
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -242,7 +239,6 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
       router.refresh()
     })
   }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -316,7 +312,7 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
           </Field>
           <Field label="Resumen (opcional)"><Textarea name="summary" /></Field>
 
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || !occurredOn || !worksiteId}>Registrar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -334,7 +330,6 @@ function AddMeasureDialog({ row, onClose, responsibles }: {
   const [responsibleUserId, setResponsibleUserId] = React.useState("")
   const [targetDate, setTargetDate] = React.useState("")
   const [priority, setPriority] = React.useState("high")
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!row) return
@@ -357,7 +352,6 @@ function AddMeasureDialog({ row, onClose, responsibles }: {
       router.refresh()
     })
   }
-
   return (
     <Dialog open={row !== null} onOpenChange={(value) => { if (!value) onClose() }}>
       <DialogContent>
@@ -390,7 +384,7 @@ function AddMeasureDialog({ row, onClose, responsibles }: {
             </Select>
           </Field>
           <Field label="Norma citada (opcional)"><Input name="normativaLegal" placeholder="Ej: DS 44 art. 13" /></Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || !targetDate || !responsibleUserId}>Registrar medida</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -401,7 +395,6 @@ function AddMeasureDialog({ row, onClose, responsibles }: {
 function CloseEngagementDialog({ row, onClose }: { row: EngagementRow | null; onClose: () => void }) {
   const router = useRouter()
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!row) return
@@ -412,7 +405,6 @@ function CloseEngagementDialog({ row, onClose }: { row: EngagementRow | null; on
       outcome: form.get("outcome"),
     }), () => { onClose(); router.refresh() })
   }
-
   return (
     <Dialog open={row !== null} onOpenChange={(value) => { if (!value) onClose() }}>
       <DialogContent>
@@ -426,7 +418,7 @@ function CloseEngagementDialog({ row, onClose }: { row: EngagementRow | null; on
             </DialogDescription>
           </DialogHeader>
           <Field label="Resultado"><Textarea name="outcome" required minLength={10} /></Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             <Button type="submit" disabled={operation.pending || (row?.openMeasures ?? 0) > 0}>Cerrar</Button>
           </DialogFooter>

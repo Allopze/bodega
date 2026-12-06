@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { addDaysToPlainDate, formatDate, todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, countOf, formatDate, todayInChile } from "@/lib/utils"
 import Link from "next/link"
 import { HardHat } from "@phosphor-icons/react"
 import { useSafeShellHeader } from "@/components/layout/header-context"
@@ -12,7 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { EPP_GAP_TYPE_LABELS, type EppCoverageGap } from "@/lib/prevention/epp"
 import { escalateBlockingEppGapsAction } from "./actions"
 
@@ -80,7 +80,7 @@ export function EppGapList({ gaps, canEscalate }: Props) {
     <div className="space-y-4">
       {blockingCount > 0 && (
         <div className="rounded-lg border border-[var(--color-danger-line)] bg-[var(--color-surface-2)] p-4">
-          <h2 className="text-sm font-semibold">{blockingCount} brecha(s) bloqueante(s)</h2>
+          <h2 className="text-sm font-semibold">{countOf(blockingCount, "brecha bloqueante", "brechas bloqueantes")}</h2>
           <p className="mt-1 text-xs text-[var(--color-text-subtle)]">
             Estas personas no deben ser asignadas a la tarea que exige el EPP hasta regularizar la entrega.
             Escalar crea una acción CAPA por persona y tipo de EPP; no cierra la brecha por sí mismo.
@@ -99,7 +99,7 @@ export function EppGapList({ gaps, canEscalate }: Props) {
             open={confirmOpen}
             onOpenChange={setConfirmOpen}
             title="Escalar brechas bloqueantes a CAPA"
-            description={`Se abrirá una acción CAPA por persona y tipo de EPP para las ${blockingCount} brecha(s) bloqueante(s), con plazo al ${formatDate(defaultTargetDate())}. Las que ya tienen una acción abierta no se duplican.`}
+            description={`Se abrirá una acción CAPA por persona y tipo de EPP para ${countOf(blockingCount, "brecha bloqueante", "brechas bloqueantes")}, con plazo al ${formatDate(defaultTargetDate())}. Las que ya tienen una acción abierta no se duplican.`}
             variant="warning"
             confirmLabel="Escalar a CAPA"
             loading={pending}
@@ -143,39 +143,77 @@ export function EppGapList({ gaps, canEscalate }: Props) {
             : <Button type="button" variant="secondary" onClick={clearFilters}>Ver todas</Button>}
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Trabajador</TableHead>
-                <TableHead>EPP exigido</TableHead>
-                <TableHead>Tipo de brecha</TableHead>
-                <TableHead>Exigibilidad</TableHead>
-                <TableHead>Última entrega</TableHead>
-                <TableHead>Fundamento</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((gap) => (
-                <TableRow key={`${gap.workerId}-${gap.requirementId}`}>
-                  <TableCell>
-                    <Link href={`/prevencion/trabajador/${gap.workerId}`} className="text-sm font-medium underline-offset-2 hover:underline">
+        <>
+          <TableRoot className="hidden md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Trabajador</TableHead>
+                  <TableHead>EPP exigido</TableHead>
+                  <TableHead>Tipo de brecha</TableHead>
+                  <TableHead>Exigibilidad</TableHead>
+                  <TableHead>Última entrega</TableHead>
+                  <TableHead>Fundamento</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((gap) => (
+                  <TableRow key={`${gap.workerId}-${gap.requirementId}`}>
+                    <TableCell>
+                      <Link href={`/prevencion/trabajador/${gap.workerId}`} className="text-sm font-medium underline-offset-2 hover:underline">
+                        {gap.workerName}
+                      </Link>
+                      <span className="block text-xs text-[var(--color-text-subtle)]">{gap.position ?? "Sin cargo"}</span>
+                    </TableCell>
+                    <TableCell className="text-sm">{gap.eppTypeLabel}</TableCell>
+                    <TableCell className="text-sm">{EPP_GAP_TYPE_LABELS[gap.gapType]}</TableCell>
+                    <TableCell>
+                      <MetaBadge meta={{ label: `${gap.enforcement === "blocking" ? "Bloqueante" : "Advertencia"}`, variant: gap.enforcement === "blocking" ? "danger" : "warning" }} />
+                    </TableCell>
+                    <TableCell className="text-sm tabular-nums">{gap.lastDeliveredAt ? formatDate(gap.lastDeliveredAt) : "Nunca entregado"}</TableCell>
+                    <TableCell className="max-w-md text-xs text-[var(--color-text-subtle)]">{gap.reason}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableRoot>
+
+          {/* En terreno la brecha se revisa desde el teléfono: una tarjeta por
+              persona y EPP, con los mismos datos que la fila de escritorio. */}
+          <ul className="space-y-2 md:hidden">
+            {filtered.map((gap) => (
+              <li key={`${gap.workerId}-${gap.requirementId}`} className="rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <Link href={`/prevencion/trabajador/${gap.workerId}`} className="-my-1 flex min-h-11 items-center break-words text-sm font-medium text-[var(--color-primary)] hover:underline">
                       {gap.workerName}
                     </Link>
                     <span className="block text-xs text-[var(--color-text-subtle)]">{gap.position ?? "Sin cargo"}</span>
-                  </TableCell>
-                  <TableCell className="text-sm">{gap.eppTypeLabel}</TableCell>
-                  <TableCell className="text-sm">{EPP_GAP_TYPE_LABELS[gap.gapType]}</TableCell>
-                  <TableCell>
-                    <MetaBadge meta={{ label: `${gap.enforcement === "blocking" ? "Bloqueante" : "Advertencia"}`, variant: gap.enforcement === "blocking" ? "danger" : "warning" }} />
-                  </TableCell>
-                  <TableCell className="text-sm tabular-nums">{gap.lastDeliveredAt ?? "—"}</TableCell>
-                  <TableCell className="max-w-md text-xs text-[var(--color-text-subtle)]">{gap.reason}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+                  </div>
+                  <MetaBadge meta={{ label: gap.enforcement === "blocking" ? "Bloqueante" : "Advertencia", variant: gap.enforcement === "blocking" ? "danger" : "warning" }} />
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <div>
+                    <dt className="text-[var(--color-text-subtle)]">EPP exigido</dt>
+                    <dd className="text-[var(--color-text-muted)]">{gap.eppTypeLabel}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--color-text-subtle)]">Tipo de brecha</dt>
+                    <dd className="text-[var(--color-text-muted)]">{EPP_GAP_TYPE_LABELS[gap.gapType]}</dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="text-[var(--color-text-subtle)]">Última entrega</dt>
+                    <dd className="tabular-nums text-[var(--color-text-muted)]">{gap.lastDeliveredAt ? formatDate(gap.lastDeliveredAt) : "Nunca entregado"}</dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="text-[var(--color-text-subtle)]">Fundamento</dt>
+                    <dd className="text-[var(--color-text-muted)]">{gap.reason}</dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   )

@@ -13,6 +13,7 @@ import { createExposureAgentAction, createExposureGroupAction, createSurveillanc
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useControllableDialog, type ControllableDialogProps } from "@/lib/hooks/use-controllable-dialog"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface AgentOption {
   id: string
@@ -28,7 +29,6 @@ export function NewAgentDialog(control: ControllableDialogProps = {}) {
   // El diálogo sigue montado tras crear: parte de cero al abrir.
   const { open, setOpen, controlled } = useControllableDialog(control, () => setAgentType(Object.keys(AGENT_TYPE_LABELS)[0] ?? "physical"))
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -44,7 +44,6 @@ export function NewAgentDialog(control: ControllableDialogProps = {}) {
       surveillanceProtocol: String(form.get("surveillanceProtocol") ?? "") || null,
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {!controlled && <DialogTrigger asChild><Button size="sm" variant="secondary">Nuevo agente</Button></DialogTrigger>}
@@ -76,7 +75,7 @@ export function NewAgentDialog(control: ControllableDialogProps = {}) {
             <Textarea name="limitBasis" required minLength={5} maxLength={2000} placeholder="DS 594/1999, art. 66" />
           </Field>
           <Field label="Protocolo de vigilancia" hint="Opcional." error={operation.fieldError("surveillanceProtocol")}><Input name="surveillanceProtocol" maxLength={200} /></Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear agente</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -95,7 +94,6 @@ export function NewGroupDialog({ agents, worksites, ...control }: { agents: Agen
     setAgentId(agents[0]?.id ?? "")
   })
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -109,7 +107,6 @@ export function NewGroupDialog({ agents, worksites, ...control }: { agents: Agen
       riskEntryId: riskEntryId || null,
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {!controlled && <DialogTrigger asChild><Button size="sm">Nuevo grupo de exposición</Button></DialogTrigger>}
@@ -135,7 +132,7 @@ export function NewGroupDialog({ agents, worksites, ...control }: { agents: Agen
           <Field label="Peligro MIPER de origen" hint="Opcional.">
             <Input name="riskEntryId" placeholder="ID del peligro en la MIPER" />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear grupo</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -154,7 +151,6 @@ export function NewProgramDialog({ agents, worksites, ...control }: { agents: Ag
     setAgentId("_none")
   })
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -169,7 +165,6 @@ export function NewProgramDialog({ agents, worksites, ...control }: { agents: Ag
       legalBasis: form.get("legalBasis"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {!controlled && <DialogTrigger asChild><Button size="sm">Nuevo programa de vigilancia</Button></DialogTrigger>}
@@ -196,7 +191,7 @@ export function NewProgramDialog({ agents, worksites, ...control }: { agents: Ag
           <Field label="Fundamento normativo" hint="Mínimo 5 caracteres.">
             <Textarea name="legalBasis" required minLength={5} maxLength={2000} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear programa</Button></DialogFooter>
         </form>
       </DialogContent>

@@ -43,7 +43,6 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
   let session
   try { session = await requireAuth() } catch { redirect("/forbidden") }
   if (!can(session, "prevention:pdtp:view")) redirect("/forbidden")
-
   const query = await searchParams
   // PREV-C03.7: sin ?anio, el año operativo.
   const year = resolvePdtpYear(one(query.anio), (await getPdtpOperationalYears()).primary)
@@ -54,7 +53,6 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
     ?? activeProgram
     ?? (programs.length === 1 ? programs[0] : null)
   const canManageProgram = can(session, "prevention:pdtp:program:manage")
-
   const scope = resolveWorksiteScope(session)
   const scopedWorksites = await listScopedWorksites(scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : [])
   const isGlobalViewer = session.user.roles.includes("prevencionista") || session.user.roles.includes("administrador")
@@ -66,8 +64,7 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
   const statusFilter: PdtpActivityStatusFilter | "all" = ["executed", "pending", "overdue", "not_scheduled", "not_performed", "en_cero"].includes(requestedStatus ?? "")
     ? requestedStatus as PdtpActivityStatusFilter
     : "all"
-
-  if (!program) {
+    if (!program) {
     return (
       <PageContainer>
         <PageHeader title="Actividades del programa preventivo" description="Consulta y ejecuta las actividades asignadas por faena." breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención", href: "/prevencion" }, { label: "Programa de trabajo", href: "/prevencion/pdtp" }, { label: "Actividades" }]} />} />
@@ -75,14 +72,12 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
       </PageContainer>
     )
   }
-
   // Sólo aplica si el id pertenece a este programa: cambiar de programa o de
   // año con un `?objetivo=` residual en la URL no debe filtrar por un objetivo
   // ajeno (ni reventar, si el programa no tiene objetivos todavía).
   const objectives = await listPdtpObjectives(program.id)
   const requestedObjective = one(query.objetivo)
   const objectiveFilter = objectives.some((objective) => objective.id === requestedObjective) ? requestedObjective : undefined
-
   const programMembers = await listPdtpProgramWorksites(program.id)
   const effectiveWorksiteIds = new Set(resolveProgramWorksiteIds(
     programMembers.map((member) => member.worksiteId),
@@ -98,8 +93,7 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
   const selectedWorksiteId = requestedWorksite
     ? resolveSelectedWorksiteId(requestedWorksite, worksites)
     : (!isGlobalViewer && worksites.length === 1 ? worksites[0]!.id : undefined)
-
-  // Asignación nominal (Fase 5). Una sola consulta por faena seleccionada: sin
+    // Asignación nominal (Fase 5). Una sola consulta por faena seleccionada: sin
   // faena no hay a quién nombrar —la vista agregada mezcla faenas y el mismo
   // cargo puede estar en manos distintas en cada una—.
   const today = todayInChile()
@@ -114,7 +108,6 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
   }, {})
   // `?asignado=yo` sólo tiene sentido con faena: es "lo mío en esta faena".
   const assigneeFilterUserId = selectedWorksiteId && one(query.asignado) === "yo" ? session.user.id : undefined
-
   const sheetsRaw = await listPdtpProgramSheets(program.id)
   const sheets = [...new Map([...sheetsRaw].sort((a, b) => (a.programId ? 1 : -1) - (b.programId ? 1 : -1)).map((sheet) => [sheet.code, sheet] as const)).values()]
   const sheetCode = sheets.some((sheet) => sheet.code === one(query.hoja))
@@ -158,12 +151,10 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
   })
   const editProgramHref = `/prevencion/pdtp/${program.id}/editar?volver=${encodeURIComponent(activityViewerHref)}`
   const canRepairProgram = canManageProgram && program.status === "draft"
-
   const faenaChips = aggregateView?.worksiteSummaries.map((summary) => {
     const worksite = worksites.find((item) => item.id === summary.worksiteId)
     return <span key={summary.worksiteId} title={`${summary.planned} instancias exigibles y ${summary.executed} ejecutadas; histórico completo: ${summary.historicalPlanned} / ${summary.historicalExecuted} en ${worksite?.name ?? "la faena"}`} className="rounded-full border border-[var(--color-border)] px-2 py-1">{worksite?.name ?? "Faena"}: Plan {summary.planned} · ejecutado {summary.executed} <span className="text-[var(--color-text-faint)]">(exigible)</span></span>
   })
-
   return (
     <PageContainer>
       <PageHeader
@@ -215,16 +206,14 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
           />
         ) : requiresWorksiteSelection ? <EmptyState compact title="Selecciona una faena para comenzar" description="Puedes consultar la vista anual, pero debes elegir una faena para revisar su evidencia o registrar ejecución." /> : !view ? <EmptyState compact tone="warning" title={sheets.length === 0 ? "Este programa aún no tiene una hoja de actividades" : `No se puede mostrar «${selectedSheet?.label ?? sheetCode}»`} description={sheets.length === 0 ? `Agrega una hoja y sus actividades a «${program.title}» para que la faena pueda registrar ejecución.` : `La hoja seleccionada no está disponible para «${program.title}». Revisa la configuración del programa y vuelve a esta misma vista.`} action={<Button asChild size="sm"><Link href={canRepairProgram ? editProgramHref : `/prevencion/pdtp/programas?anio=${year}`}>{canRepairProgram ? "Gestionar programa" : "Volver a programas"}</Link></Button>} /> : (
           <>
-            {/* Móvil: los 9 chips eran ~4 filas antes del contenido; van tras un
-                expander (UI/UX 2026-08-05, MV-2). En escritorio caben en una línea. */}
+            {/* Los chips por faena parecían filtros pero no eran clicables, y
+                en escritorio sumaban una fila entera antes de la primera
+                actividad (UIUX-111). Van bajo un expander en todo ancho. */}
             {aggregateView && (
-              <>
-                <div className="hidden flex-wrap gap-2 text-xs text-[var(--color-text-muted)] lg:flex">{faenaChips}</div>
-                <details className="text-xs text-[var(--color-text-muted)] lg:hidden">
-                  <summary className="cursor-pointer font-medium">Ejecución por faena ({aggregateView.worksiteSummaries.length})</summary>
-                  <div className="flex flex-wrap gap-2 pt-2">{faenaChips}</div>
-                </details>
-              </>
+              <details className="text-xs text-[var(--color-text-muted)]">
+                <summary className="cursor-pointer font-medium">Ejecución por faena ({aggregateView.worksiteSummaries.length})</summary>
+                <div className="flex flex-wrap gap-2 pt-2">{faenaChips}</div>
+              </details>
             )}
             <PdtpSheetTable view={view} worksiteId={selectedWorksiteId} canExecute={canExecute} registrableActivityIds={registrableActivityIds} viewMode={viewMode} currentPeriod={currentPeriod} sheetCode={sheetCode} initialStatusFilter={statusFilter} aggregateWorksiteNames={Object.fromEntries(worksites.map((worksite) => [worksite.id, worksite.name]))} objectives={objectives} objectiveFilter={objectiveFilter} assigneesByActivity={assigneesByActivity} canManageAssignees={Boolean(selectedWorksiteId) && can(session, "prevention:pdtp:assignee:manage")} assigneeFilterUserId={assigneeFilterUserId} today={today} />
           </>

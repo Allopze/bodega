@@ -34,6 +34,7 @@ import {
   submitCertificationDossierAction,
   updateDossierAdministrativeDataAction,
 } from "../../actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface Dossier {
   id: string
@@ -90,7 +91,6 @@ export function CertificationHeaderActions({ committeeId, selected }: {
 export function CertificationPanel({ committeeId, dossiers, selected, canCertify }: Props) {
   const router = useRouter()
   const [requirementFilter, setRequirementFilter] = React.useState<RequirementFilter>("all")
-
   if (dossiers.length === 0 || !selected) {
     return (
       <EmptyState
@@ -101,7 +101,6 @@ export function CertificationPanel({ committeeId, dossiers, selected, canCertify
       />
     )
   }
-
   const metrics = [
     { id: "met", filter: "met" as const, label: "Requisitos cumplidos", value: `${selected.summary.met}/${selected.summary.applicable}`, detail: `Nivel ${CERTIFICATION_LEVEL_LABELS[selected.level as "bronce"] ?? selected.level}` },
     { id: "gaps", filter: "not_met" as const, label: "Brechas abiertas", value: selected.summary.gaps === 0 ? "Sin brechas" : selected.summary.gaps, detail: selected.summary.gaps === 0 ? "Expediente listo" : selected.gaps.some((gap) => gap.capaActionId) ? "Con acción CAPA abierta" : "Requiere plan de cierre" },
@@ -111,7 +110,6 @@ export function CertificationPanel({ committeeId, dossiers, selected, canCertify
   const filteredRequirements = selected.requirements.filter((requirement) => (
     requirementFilter === "all" || requirement.status === requirementFilter
   ))
-
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 overflow-hidden border-y border-[var(--color-border)] lg:grid-cols-4">
@@ -251,7 +249,6 @@ function NewDossierDialog({ committeeId }: { committeeId: string }) {
   const [open, setOpen] = React.useState(false)
   const [level, setLevel] = React.useState("bronce")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -261,7 +258,6 @@ function NewDossierDialog({ committeeId }: { committeeId: string }) {
       periodYear: Number(form.get("periodYear")),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Nuevo expediente</Button></DialogTrigger>
@@ -286,7 +282,7 @@ function NewDossierDialog({ committeeId }: { committeeId: string }) {
               <Input name="periodYear" type="number" min={2020} max={2100} required defaultValue={new Date().getFullYear()} />
             </Field>
           </div>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -297,7 +293,6 @@ function NewDossierDialog({ committeeId }: { committeeId: string }) {
 function AdministrativeDialog({ dossier }: { dossier: Dossier }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -316,7 +311,6 @@ function AdministrativeDialog({ dossier }: { dossier: Dossier }) {
       auditedTo: to || null,
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Datos administrativos</Button></DialogTrigger>
@@ -340,7 +334,7 @@ function AdministrativeDialog({ dossier }: { dossier: Dossier }) {
             <Field label="Período auditado desde"><DatePicker name="auditedFrom" defaultValue={dossier.auditedFrom ?? undefined} /></Field>
             <Field label="Hasta"><DatePicker name="auditedTo" defaultValue={dossier.auditedTo ?? undefined} /></Field>
           </div>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -359,7 +353,6 @@ function ManualEvaluationDialog({
 }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -373,7 +366,6 @@ function ManualEvaluationDialog({
       evidenceReference: evidence,
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Declarar</Button></DialogTrigger>
@@ -397,7 +389,7 @@ function ManualEvaluationDialog({
           <Field label="Evidencia" hint="Referencia al documento que lo respalda.">
             <Input name="evidenceReference" required minLength={3} maxLength={500} defaultValue={requirement.evidenceReference ?? ""} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -408,7 +400,6 @@ function ManualEvaluationDialog({
 function SubmitDossierDialog({ dossier }: { dossier: Dossier }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm">Presentar expediente</Button></DialogTrigger>
@@ -425,7 +416,7 @@ function SubmitDossierDialog({ dossier }: { dossier: Dossier }) {
           <p className="rounded-md border border-[var(--color-border)] p-3 text-sm">
             {selectedSummary(dossier)}
           </p>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             <Button
               disabled={operation.pending}
@@ -452,7 +443,6 @@ function selectedSummary(dossier: Dossier) {
 function ReopenDossierDialog({ dossier }: { dossier: Dossier }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -462,7 +452,6 @@ function ReopenDossierDialog({ dossier }: { dossier: Dossier }) {
       reason: form.get("reason"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm">Reabrir expediente</Button></DialogTrigger>
@@ -479,7 +468,7 @@ function ReopenDossierDialog({ dossier }: { dossier: Dossier }) {
           <Field label="Motivo" hint="Mínimo 10 caracteres. Queda en el historial del expediente.">
             <Textarea name="reason" required minLength={10} maxLength={1000} rows={3} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Reabrir</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -491,7 +480,6 @@ function AuditResultDialog({ dossier }: { dossier: Dossier }) {
   const [open, setOpen] = React.useState(false)
   const [outcome, setOutcome] = React.useState("certified")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -503,7 +491,6 @@ function AuditResultDialog({ dossier }: { dossier: Dossier }) {
       auditResult: form.get("auditResult"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm">Registrar resultado</Button></DialogTrigger>
@@ -529,7 +516,7 @@ function AuditResultDialog({ dossier }: { dossier: Dossier }) {
           <Field label="Detalle del resultado" hint="Mínimo 10 caracteres.">
             <Textarea name="auditResult" required minLength={10} maxLength={2000} rows={3} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
         </form>
       </DialogContent>

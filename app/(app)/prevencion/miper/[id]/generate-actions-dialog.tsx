@@ -18,6 +18,7 @@ import type { ProgramActionView } from "@/lib/services/miper/program-queries"
 import { todayInChile } from "@/lib/utils"
 import { applyProgramGenerationAction, proposeProgramActionsAction } from "../actions"
 import { PROGRAM_SCHEDULE_OPTIONS } from "./program-action-dialog"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 type ProposedMeasure = {
   controlId: string
@@ -93,7 +94,7 @@ export function GenerateActionsDialog({
   open?: boolean
   onOpenChange?: (open: boolean) => void
   /**
-   * A dónde vuelve el foco al cerrar. Abierto desde un menú, el foco quedaba en
+  * A dónde vuelve el foco al cerrar. Abierto desde un menú, el foco quedaba en
    * el ítem que ya no existe y caía al `body`; el disparador es el lugar natural.
    */
   returnFocusRef?: React.RefObject<HTMLElement | null>
@@ -109,9 +110,8 @@ export function GenerateActionsDialog({
   const [drafts, setDrafts] = React.useState<Record<string, Draft>>({})
   const [error, setError] = React.useState<string | null>(null)
   /* El resultado se anuncia por toast: el diálogo se cierra al aplicar, así que
-   * el mensaje del hook por defecto no lo veía nadie (hallazgo F2-02). */
+  * el mensaje del hook por defecto no lo veía nadie (hallazgo F2-02). */
   const operation = useOperation({ feedback: "toast" })
-
   React.useEffect(() => {
     if (!open) return
     let cancelled = false
@@ -138,13 +138,11 @@ export function GenerateActionsDialog({
     })()
     return () => { cancelled = true }
   }, [open, matrixId])
-
   const cards = proposals ? buildCards(proposals) : []
 
   function patch(key: string, changes: Partial<Draft>) {
     setDrafts((current) => ({ ...current, [key]: { ...current[key]!, ...changes } }))
   }
-
   function apply() {
     const decisions: GenerationDecision[] = []
     for (const card of cards) {
@@ -172,7 +170,6 @@ export function GenerateActionsDialog({
     }
     operation.run(() => applyProgramGenerationAction({ matrixId, decisions }), () => { setOpen(false); onApplied?.() })
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
@@ -299,7 +296,7 @@ export function GenerateActionsDialog({
           </div>
         )}
 
-        {operation.message && <p role="status" className="text-sm text-[var(--color-text-muted)]">{operation.message}</p>}
+        <OperationMessage operation={operation} />
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
           <Button type="button" disabled={operation.pending || cards.length === 0} onClick={apply}>

@@ -11,10 +11,12 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { closeManagementReviewAction, constituteCommitteeAction, createManagementReviewAction } from "./actions"
 import { Field } from "@/components/ui/field"
+import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useControllableDialog, type ControllableDialogProps } from "@/lib/hooks/use-controllable-dialog"
 import { toLocalInputValue } from "@/lib/utils"
 import { nanoid } from "@/lib/id"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 /* ── Alta de comité ───────────────────────────────────────────────────────── */
 
@@ -36,7 +38,6 @@ export function NewCommitteeDialog({
     : undefined
   const [worksiteId, setWorksiteId] = React.useState(requestedWorksiteId ?? worksites[0]?.id ?? "")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -49,7 +50,6 @@ export function NewCommitteeDialog({
       meetingDayOfMonth: meetingDay ? Number(meetingDay) : null,
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {!controlled && <DialogTrigger asChild>{trigger ?? <Button size="sm">Nuevo comité</Button>}</DialogTrigger>}
@@ -73,7 +73,7 @@ export function NewCommitteeDialog({
           <Field label="Día de sesión mensual" hint="Opcional. Día del mes (1-28) en que suele convocarse." error={operation.fieldError("meetingDayOfMonth")}>
             <Input name="meetingDayOfMonth" type="number" min={1} max={28} className="w-24" />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Constituir</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -88,7 +88,6 @@ export function NewReviewDialog({ worksites, ...control }: { worksites: { id: st
   const [worksiteId, setWorksiteId] = React.useState("_all")
   const { open, setOpen, controlled } = useControllableDialog(control, () => setDefaultValue(toLocalInputValue(new Date())))
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -100,7 +99,6 @@ export function NewReviewDialog({ worksites, ...control }: { worksites: { id: st
       inputs: {},
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {!controlled && <DialogTrigger asChild><Button size="sm" variant="secondary">Nueva revisión por la dirección</Button></DialogTrigger>}
@@ -115,9 +113,11 @@ export function NewReviewDialog({ worksites, ...control }: { worksites: { id: st
             <Field label="Faena" hint="Vacío = revisión de toda la organización.">
               <Select value={worksiteId} onValueChange={setWorksiteId}><SelectTrigger><SelectValue placeholder="Toda la organización" /></SelectTrigger><SelectContent><SelectItem value="_all">Toda la organización</SelectItem>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select><input type="hidden" name="worksiteId" value={worksiteId === "_all" ? "" : worksiteId} />
             </Field>
-            <Field label="Realizada el"><Input name="heldAt" type="datetime-local" required defaultValue={defaultValue} /></Field>
+            <Field label="Realizada el" htmlFor="cphs-held-at">
+              <DateTimePicker id="cphs-held-at" name="heldAt" defaultValue={defaultValue} />
+            </Field>
           </div>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -180,18 +180,15 @@ export function CloseReviewDialog({ review, worksites, assignees }: {
   const [open, setOpen] = React.useState(false)
   const [commitments, setCommitments] = React.useState<Commitment[]>([])
   const operation = useOperation()
-
   function addCommitment() {
     setCommitments((current) => [...current, {
       id: nanoid(), description: "", actionDescription: "", responsibleUserId: "",
       worksiteId: worksites[0]?.id ?? "", priority: "medium", targetDate: "",
     }])
   }
-
   function update(index: number, patch: Partial<Commitment>) {
     setCommitments((current) => current.map((item, i) => i === index ? { ...item, ...patch } : item))
   }
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -211,7 +208,6 @@ export function CloseReviewDialog({ review, worksites, assignees }: {
       })),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Cerrar revisión</Button></DialogTrigger>
@@ -267,7 +263,7 @@ export function CloseReviewDialog({ review, worksites, assignees }: {
             ))}
           </div>
 
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Cerrar revisión</Button></DialogFooter>
         </form>
       </DialogContent>

@@ -4,6 +4,7 @@ import { CheckCircle, WarningOctagon, Warning, Info } from "@phosphor-icons/reac
 import { getPpaByToken } from "@/lib/services/ppa"
 import { estadoPpaLabel, workerResultView, type WorkerResultView } from "@/lib/ppa/badges"
 import { PPA_STOP_REASON_LABELS, tipoTrabajoLabel, type PpaStopReason } from "@/lib/ppa/types"
+import { Button } from "@/components/ui/button"
 
 const TONE: Record<
   WorkerResultView["tone"],
@@ -43,12 +44,10 @@ export default async function PpaResultPage({
   const { token } = await params
   const ppa = await getPpaByToken(token)
   if (!ppa) notFound()
-
   const view = workerResultView(ppa.estado)
   const tone = TONE[view.tone]
   const reasons = (ppa.triggeredReasons as PpaStopReason[] | null) ?? []
   const { Icon } = tone
-
   return (
     <main className="mx-auto w-full max-w-lg px-4 py-8">
       <div className={`rounded-xl border-2 p-6 text-center ${tone.border} ${tone.bg}`} role="status" aria-live="polite">
@@ -111,10 +110,10 @@ export default async function PpaResultPage({
         </div>
       </dl>
 
-      <div className="mt-8 text-center">
-        <Link href="/ppa" className="text-sm font-medium text-[var(--color-primary)] underline">
-          Realizar otro PPA
-        </Link>
+      <div className="mt-8 flex justify-center">
+        <Button asChild variant="secondary" size="lg">
+          <Link href="/ppa">Realizar otro PPA</Link>
+        </Button>
       </div>
     </main>
   )

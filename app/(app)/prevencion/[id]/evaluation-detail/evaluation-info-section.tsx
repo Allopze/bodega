@@ -14,6 +14,7 @@ import { formatDateDisplay } from "@/lib/sst/date"
 import { RESULTADO_LABELS, resultadoBadgeVariant, estadoBadgeVariant, tipoBadgeVariant } from "@/lib/sst/badges"
 import { Check, LockSimple, Printer, Warning } from "@phosphor-icons/react"
 import { evaluatorRoleLabel } from "@/lib/prevention/admin-contrato-label"
+import { countOf, formatPercent, formatQty } from "@/lib/utils"
 import type { EvaluationProgress } from "./evaluation-progress"
 
 interface Props {
@@ -113,10 +114,10 @@ export function EvaluationInfoSection({
             <div className="space-y-1 text-right">
               <div>
                 <p className="text-sm font-semibold tabular-nums text-(--color-text)">
-                  Avance {progress.percentage.toFixed(0)}%
+                  Avance {formatPercent(progress.percentage, 0)}
                 </p>
                 <p className="text-xs text-text-subtle">
-                  {progress.answered}/{progress.total} ítems respondidos
+                  {countOf(progress.answered, "ítem respondido", "ítems respondidos")} de {formatQty(progress.total)}
                 </p>
               </div>
               <div>
@@ -124,11 +125,13 @@ export function EvaluationInfoSection({
                   <p className="text-xs text-text-subtle">Sin resultado de cumplimiento</p>
                 ) : (
                   <>
+                    {/* El porcentaje se mide sobre lo respondido: con media lista
+                        contestada, «100 %» se leía como «aprobado». */}
                     <p className="text-sm font-semibold tabular-nums text-(--color-text)">
-                      Cumplimiento {compliance.percentage.toFixed(1)}%
+                      Cumplimiento sobre lo respondido: {formatPercent(compliance.percentage)}
                     </p>
                     <p className="text-xs text-text-subtle">
-                      {compliance.cumplidos} cumple, {compliance.noCumplidos} no cumple
+                      {formatQty(compliance.cumplidos)} cumple · {formatQty(compliance.noCumplidos)} no cumple · {countOf(compliance.total, "ítem evaluado", "ítems evaluados")}
                     </p>
                   </>
                 )}
@@ -145,7 +148,7 @@ export function EvaluationInfoSection({
       {canClose && !isCerrado && progress.pending.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--color-border) pt-3" role="status" aria-live="polite" aria-atomic="true">
           <p className="text-sm text-(--color-text-muted)">
-            Cierre bloqueado: faltan {progress.pending.length} ítem(s) obligatorio(s). Primero: {progress.pending[0]!.sectionTitle}, {progress.pending[0]!.itemLabel}.
+            Cierre bloqueado: faltan {countOf(progress.pending.length, "ítem obligatorio", "ítems obligatorios")}. Primero: {progress.pending[0]!.sectionTitle}, {progress.pending[0]!.itemLabel}.
           </p>
           <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={goToNextPending}>
             Ir al siguiente pendiente

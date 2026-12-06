@@ -83,6 +83,41 @@ describe("PdtpObligationsWorkbench — filtros en la URL", () => {
   })
 })
 
+/**
+ * UIUX-116: los tiles no pueden contradecir a la lista. Sin actividades
+ * operables la lista no se pinta, así que los tiles tampoco; y un tile en cero
+ * dice qué pasa en palabras en vez de un «0» pelado.
+ */
+describe("PdtpObligationsWorkbench — UIUX-116", () => {
+  it("sin actividades operables no muestra tiles que contradigan el estado vacío", () => {
+    render(<PdtpObligationsWorkbench {...BASE} activities={[]} obligations={[]} total={0} />)
+    expect(screen.queryByRole("button", { name: /Vencidas/ })).toBeNull()
+    expect(screen.getByText("No hay actividades operables por evento")).toBeDefined()
+  })
+
+  it("el estado vacío sin actividades lleva al programa, no deja al usuario sin salida", () => {
+    render(<PdtpObligationsWorkbench {...BASE} activities={[]} obligations={[]} total={0} />)
+    expect(screen.getByRole("link", { name: "Abrir programas" }).getAttribute("href")).toBe("/prevencion/pdtp")
+  })
+
+  it("un tile en cero dice el estado en palabras y no pinta la cifra", () => {
+    render(<PdtpObligationsWorkbench {...BASE} counts={{ pending: 0, overdue: 6, reported: 0 }} />)
+    const pending = screen.getByRole("button", { name: /Pendientes/ })
+    expect(within(pending).getByText("Sin pendientes")).toBeDefined()
+    expect(within(pending).queryByText("0")).toBeNull()
+    const overdue = screen.getByRole("button", { name: /Vencidas/ })
+    expect(within(overdue).getByText("6")).toBeDefined()
+  })
+
+  it("el botón deshabilitado explica por qué y la ayuda se anuncia", () => {
+    render(<PdtpObligationsWorkbench {...BASE} activities={[]} obligations={[]} total={0} />)
+    const button = screen.getByRole("button", { name: "Registrar necesidad o evento" })
+    expect(button.hasAttribute("disabled")).toBe(true)
+    const help = document.getElementById(button.getAttribute("aria-describedby")!)
+    expect(help?.textContent).toContain("Activa un programa")
+  })
+})
+
 describe("PdtpObligationsWorkbench — PREV-I03", () => {
   it("'Reportar trabajo' sólo aparece en los casos que la persona puede reportar", () => {
     render(<PdtpObligationsWorkbench {...BASE} reportableObligationIds={["o-2"]} />)

@@ -15,6 +15,7 @@ import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { formatQty, todayInChile } from "@/lib/utils"
 import { REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface ProgramInfo {
   id: string
@@ -65,7 +66,6 @@ export function ProgramDetail({ program, enrollments, eligibleGroups, canAssess 
   // una persona controlada aparece dos veces en la tabla (el ciclo cerrado y el
   // que viene).
   const enrolledPeople = new Set(enrollments.map((item) => item.workerId)).size
-
   const facts = [
     { label: "Protocolo", value: program.protocol },
     { label: "Periodicidad", value: `${program.periodicityMonths} meses` },
@@ -73,7 +73,6 @@ export function ProgramDetail({ program, enrollments, eligibleGroups, canAssess 
     { label: "Matriculados", value: formatQty(enrolledPeople) },
     { label: "Vencidos", value: formatQty(overdue) },
   ]
-
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-5">
@@ -147,7 +146,6 @@ function EnrollGroupDialog({ programId, eligibleGroups }: { programId: string; e
   const [defaultValue, setDefaultValue] = React.useState("")
   const [groupId, setGroupId] = React.useState(eligibleGroups[0]?.id ?? "")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -158,7 +156,6 @@ function EnrollGroupDialog({ programId, eligibleGroups }: { programId: string; e
       startingOn: startingOn || undefined,
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) { setDefaultValue(todayInChile()); setGroupId(eligibleGroups[0]?.id ?? "") } setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm">Matricular grupo</Button></DialogTrigger>
@@ -172,7 +169,7 @@ function EnrollGroupDialog({ programId, eligibleGroups }: { programId: string; e
             <Select value={groupId} onValueChange={setGroupId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{eligibleGroups.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} ({item.memberCount} personas)</SelectItem>)}</SelectContent></Select><input type="hidden" name="groupId" value={groupId} />
           </Field>
           <Field label="Desde" hint="Opcional. Por defecto, hoy."><DatePicker name="startingOn" defaultValue={defaultValue} /></Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Matricular</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -196,7 +193,6 @@ function OutcomeDialog({ enrollment, periodicityMonths }: { enrollment: Enrollme
   const [status, setStatus] = React.useState<SurveillanceOutcomeStatus>("summoned")
   const operation = useOperation()
   const defaultAttendedOn = React.useMemo(() => todayInChile(), [])
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -212,7 +208,6 @@ function OutcomeDialog({ enrollment, periodicityMonths }: { enrollment: Enrollme
       expectedUpdatedAt: enrollment.updatedAt,
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Registrar resultado</Button></DialogTrigger>
@@ -257,7 +252,7 @@ function OutcomeDialog({ enrollment, periodicityMonths }: { enrollment: Enrollme
               </p>
             </>
           )}
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
         </form>
       </DialogContent>

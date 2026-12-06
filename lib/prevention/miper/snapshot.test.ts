@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { changesByEntry, diffSnapshots, type MiperEntrySnapshot, type MiperSnapshot } from "./snapshot"
+import { changesByEntry, diffSnapshots, readMiperSnapshot, type MiperEntrySnapshot, type MiperSnapshot } from "./snapshot"
 
 const header: MiperSnapshot["header"] = {
   period: 2026, iperCode: "RE-04", elaboratedOn: "2026-04-30", updatedOn: null,
@@ -73,5 +73,32 @@ describe("diffSnapshots", () => {
   it("pasar una medida a existente es un cambio aunque no haya plazo ni frecuencia que cambien con ella", () => {
     const withControls = (isExisting: boolean): MiperSnapshot => ({ header, entries: [entry("e1", { controls: entry("e1").controls.map((control) => ({ ...control, dueDate: null, isExisting, verificationFrequency: null })) })] })
     expect(diffSnapshots(withControls(false), withControls(true)).entries).toEqual([{ kind: "modified", entryId: "e1", rowNumber: 1, fields: ["controls"] }])
+  })
+})
+
+/* UIUX-244: una ronda sembrada a mano trae `{"matriz": …, "origen": "dev-seed"}` en
+ * `prevention_risk_review_rounds.snapshot`. `as MiperSnapshot` lo tapaba en
+ * TypeScript, y en ejecución el `for (… of after.entries)` lanzaba
+ * `TypeError: after.entries is not iterable`: el espacio de trabajo entero caía
+ * a «Algo salió mal». */
+describe("una foto malformada se degrada, no estalla", () => {
+  const seed = { matriz: { id: "m-1" }, origen: "dev-seed" } as unknown as MiperSnapshot
+
+  it("readMiperSnapshot rechaza lo que no tiene `header` ni `entries`", () => {
+    expect(readMiperSnapshot(seed)).toBeNull()
+    expect(readMiperSnapshot(null)).toBeNull()
+    expect(readMiperSnapshot({ header, entries: "no es una lista" })).toBeNull()
+    expect(readMiperSnapshot({ entries: [] })).toBeNull()
+    // Una fila sin `id` rompería el mapa de comparación igual que una foto sin `entries`.
+    expect(readMiperSnapshot({ header, entries: [{ rowNumber: 1 }] })).toBeNull()
+    expect(readMiperSnapshot({ header, entries: [] })).toEqual({ header, entries: [] })
+  })
+
+  it("diffSnapshots contra una foto ilegible devuelve «sin cambios» en vez de lanzar", () => {
+    expect(diffSnapshots(null, seed)).toEqual({ headerFields: [], entries: [], hasChanges: false })
+    expect(diffSnapshots({ header, entries: [entry("e1")] }, seed)).toEqual({ headerFields: [], entries: [], hasChanges: false })
+    // Y una línea base ilegible se trata como «no hay con qué comparar»: todo lo de la foto nueva es nuevo.
+    const diff = diffSnapshots(seed, { header, entries: [entry("e1")] })
+    expect(diff.entries).toEqual([{ kind: "added", entryId: "e1", rowNumber: 1, fields: [] }])
   })
 })

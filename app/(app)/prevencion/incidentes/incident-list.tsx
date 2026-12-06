@@ -148,18 +148,19 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
             <ResponsiveDataListCard
               title={<Link href={`/prevencion/incidentes/${incident.id}`} className="hover:underline">{incident.code}</Link>}
               description={INCIDENT_EVENT_LABELS[incident.eventType] ?? incident.eventType}
-              status={<MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} />}
-              actions={<Button asChild type="button" variant="ghost" size="sm"><Link href={`/prevencion/incidentes/${incident.id}`}>Ver incidente</Link></Button>}
+              status={(
+                <div className="flex flex-col items-end gap-1">
+                  <MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} />
+                  {incident.hasOverdueNotifications && <MetaBadge meta={{ label: "Plazo legal vencido", variant: "danger" }} />}
+                </div>
+              )}
             >
-              <ResponsiveDataListField label="Faena">{incident.worksiteName}</ResponsiveDataListField>
-              <ResponsiveDataListField label="Empresa">{incident.companyName}</ResponsiveDataListField>
               <ResponsiveDataListField label="Ocurrió">
                 {formatDateTime(incident.occurredAt)}
               </ResponsiveDataListField>
               <ResponsiveDataListField label="Gravedad">
                 <MetaBadge meta={{ label: `${INCIDENT_SEVERITY_LABELS[incident.actualSeverity] ?? incident.actualSeverity}`, variant: incident.isFatalOrSerious ? "danger" : "default" }} />
               </ResponsiveDataListField>
-              <ResponsiveDataListField label="Ubicación" className="col-span-2">{incident.location}</ResponsiveDataListField>
             </ResponsiveDataListCard>
           )
         }}
@@ -170,7 +171,7 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
               <TableCell><p className="font-medium">{incident.worksiteName}</p><p className="text-xs text-[var(--color-text-subtle)]">{incident.companyName}</p></TableCell>
               <TableCell><p className="tabular-nums">{formatDateTime(incident.occurredAt)}</p><p className="max-w-56 truncate text-xs text-[var(--color-text-subtle)]">{incident.location}</p></TableCell>
               <TableCell><MetaBadge meta={{ label: `${INCIDENT_SEVERITY_LABELS[incident.actualSeverity] ?? incident.actualSeverity}`, variant: incident.isFatalOrSerious ? "danger" : "default" }} /><p className="mt-1 text-xs text-[var(--color-text-subtle)]">Potencial {INCIDENT_SEVERITY_LABELS[incident.potentialSeverity] ?? incident.potentialSeverity}</p></TableCell>
-              <TableCell><MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} /></TableCell>
+              <TableCell><MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} />{incident.hasOverdueNotifications && <p className="mt-1 text-xs font-medium text-[var(--color-danger)]">Plazo legal vencido</p>}</TableCell>
             </TableRow>
           )
         }}

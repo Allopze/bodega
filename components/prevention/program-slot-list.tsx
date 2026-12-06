@@ -14,6 +14,7 @@ import {
   isPdtpPeriodOnOrAfterActivationPeriod,
   type PdtpPeriod,
 } from "@/lib/services/pdtp/period"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 /**
  * El checklist del programa: qué se esperaba, qué pasó y por qué.
@@ -38,7 +39,7 @@ export interface ProgramSlotRow {
   /** Qué llenó la casilla, para mostrarlo sin que el componente sepa de qué es. */
   fulfilledLabel: string | null
   /**
-   * Evidencia activa ya adjunta a la casilla. No todos los módulos la cuentan
+  * Evidencia activa ya adjunta a la casilla. No todos los módulos la cuentan
    * por casilla (simulacros la cuenta por simulacro, no por casilla), así que
    * es opcional: sin el campo no se muestra nada.
    */
@@ -121,7 +122,6 @@ export function ProgramSlotList({
   if (rows.length === 0) {
     return <p className="text-sm text-[var(--color-text-subtle)]">{emptyHint}</p>
   }
-
   return (
     <div className="space-y-2">
       <p className="text-xs text-[var(--color-text-subtle)]">
@@ -200,14 +200,12 @@ function SlotDialog({
   const [text, setText] = React.useState("")
   const operation = useOperation()
   const isNotApplicable = target === "not_applicable"
-
   /* La sugerencia se pre-llena y queda editable: el módulo sabe por qué
    * probablemente no aplica —la dotación no alcanza el umbral del DS 44— pero
    * quien firma el motivo es quien lo declara, no el sistema. */
   React.useEffect(() => {
     if (open && isNotApplicable && suggestion && !text) setText(suggestion)
   }, [open, isNotApplicable, suggestion, text])
-
   function submit() {
     if (isNotApplicable && text.trim().length < NOT_APPLICABLE_REASON_MIN) {
       operation.setMessage(`Explica por qué no aplica (al menos ${NOT_APPLICABLE_REASON_MIN} caracteres).`)
@@ -224,7 +222,6 @@ function SlotDialog({
       () => { setOpen(false); setText("") },
     )
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { setOpen(value); if (!value) setText("") }}>
       <DialogTrigger asChild>
@@ -265,7 +262,7 @@ function SlotDialog({
           />
         </Field>
 
-        {operation.message && <p role="status" className="mt-2 text-sm text-[var(--color-danger-ink)]">{operation.message}</p>}
+        <OperationMessage operation={operation} className="mt-2" />
 
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={operation.pending}>Cancelar</Button>

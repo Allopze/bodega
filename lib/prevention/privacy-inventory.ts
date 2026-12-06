@@ -119,6 +119,56 @@ export const PRIVACY_EXECUTION_OUTCOME_LABELS: Record<string, string> = {
   rejected: "Rechazada",
 }
 
+/* ── Auditoría de accesos sensibles ───────────────────────────────────────── */
+
+/**
+ * `prevention_sensitive_access_audit.domain`. El listado de auditoría imprimía
+ * el valor de la columna tal cual (`health`, `reserved_case`): quien revisa
+ * «quién abrió datos clínicos» no debería traducir códigos para saber qué se
+ * abrió.
+ */
+export const SENSITIVE_ACCESS_DOMAIN_LABELS: Record<string, string> = {
+  health: "Salud",
+  reserved_case: "Caso reservado",
+  privacy_request: "Solicitud de derechos",
+  incident: "Incidente con datos sensibles",
+}
+
+/** `prevention_sensitive_access_audit.action`. */
+export const SENSITIVE_ACCESS_ACTION_LABELS: Record<string, string> = {
+  create: "Creó el registro",
+  read_restrictions: "Leyó restricciones",
+  read_clinical: "Leyó datos clínicos",
+  read_reserved: "Leyó casos reservados",
+  read_incident_sensitive: "Leyó datos sensibles del incidente",
+  update: "Actualizó",
+  export: "Exportó",
+  archive: "Archivó",
+  grant_access: "Concedió acceso",
+  revoke_access: "Revocó acceso",
+}
+
+/** `sst_document_audit.action`, sólo las que mira la auditoría sensible (ver + descargar). */
+export const DOCUMENT_ACCESS_ACTION_LABELS: Record<string, string> = {
+  view: "Abrió el documento",
+  download: "Descargó el documento",
+}
+
+/** `sst_documents.data_class`. */
+export const SST_DATA_CLASS_LABELS: Record<string, string> = {
+  operational: "Operacional",
+  personal: "Personal",
+  sensitive_preventive: "Sensible preventivo",
+  client_secret: "Secreto de cliente",
+}
+
+/** `sst_documents.confidentiality`. */
+export const SST_CONFIDENTIALITY_LABELS: Record<string, string> = {
+  publico_interno: "Público interno",
+  restringido: "Restringido",
+  sensible: "Sensible",
+}
+
 /**
  * Un valor fuera del catálogo se muestra tal cual: preferimos un dato raro
  * visible a uno silenciado, porque aquí significa que el esquema cambió.

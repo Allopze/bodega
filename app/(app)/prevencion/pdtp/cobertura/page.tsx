@@ -1,4 +1,3 @@
-import Link from "next/link"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { can, requireAuth } from "@/lib/auth/can"
@@ -7,10 +6,10 @@ import { getActivePdtpProgram } from "@/lib/services/prevention-pdtp"
 import { getPdtpCoverage } from "@/lib/services/prevention-risk-legal"
 import { getPdtpOperationalYears } from "@/lib/services/pdtp/operational-years"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
-import { Button } from "@/components/ui/button"
 import { PageContainer } from "@/components/ui/page-container"
-import { EmptyState } from "@/components/ui/empty-state"
+import { PdtpNoActiveProgramState } from "@/components/prevention/pdtp-no-active-program-state"
 import { PdtpCoverageWorkbench } from "./pdtp-coverage-workbench"
+import { readPdtpYearProgramState } from "../pdtp-year-program"
 
 export const metadata: Metadata = { title: "Cobertura MIPER y legal" }
 
@@ -20,9 +19,11 @@ export default async function PdtpCoveragePage() {
   catch { redirect("/forbidden") }
   if (!can(session, "prevention:pdtp:view")) redirect("/forbidden")
   // PREV-C03.7: el programa del año operativo, no del año civil.
-  const program = await getActivePdtpProgram((await getPdtpOperationalYears()).primary)
+  const year = (await getPdtpOperationalYears()).primary
+  const program = await getActivePdtpProgram(year)
   const access = { userId: session.user.id, scope: resolveWorksiteScope(session), permissions: session.user.permissions }
   const coverage = program ? await getPdtpCoverage(program.id, access) : null
+  const yearState = coverage ? null : await readPdtpYearProgramState(year)
   return (
     <PageContainer width="wide">
       <PageHeader
@@ -31,15 +32,14 @@ export default async function PdtpCoveragePage() {
         breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Programa de trabajo", href: "/prevencion/pdtp" }, { label: "Cobertura" }]} />}
       />
       {!coverage ? (
-        // A-4: la descripción ya decía qué hacer; faltaba que fuera clicable.
-        <EmptyState
-          title="Sin programa de trabajo (PDTP) activo"
-          description="Crea y activa el programa del período para conciliarlo con MIPER y requisitos legales."
-          action={
-            <Button asChild size="sm">
-              <Link href="/prevencion/pdtp/nuevo">Crear programa</Link>
-            </Button>
-          }
+        <PdtpNoActiveProgramState
+          year={year}
+          state={yearState?.state ?? "ninguno"}
+          programId={yearState?.programId}
+          programVersion={yearState?.programVersion}
+          programStatus={yearState?.programStatus}
+          canManage={can(session, "prevention:pdtp:program:manage")}
+          description="La conciliación con la MIPER y los requisitos legales se calcula sobre el programa vigente."
         />
       ) : (
         <PdtpCoverageWorkbench

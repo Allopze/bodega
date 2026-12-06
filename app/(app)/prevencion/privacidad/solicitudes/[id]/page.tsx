@@ -34,9 +34,11 @@ export default async function PrivacyRequestDetailPage({ params }: Props) {
         description="Inventario del titular y ejecución auditable por dominio, sin copiar contenido sensible a la bitácora."
         breadcrumb={<Breadcrumbs items={[
           { label: "Prevención", href: "/prevencion" },
-          { label: "Datos personales", href: "/prevencion/privacidad/auditoria" },
+          { label: "Datos personales", href: "/prevencion/privacidad" },
           { label: "Solicitudes", href: "/prevencion/privacidad/solicitudes" },
-          { label: id },
+          // La solicitud no tiene folio propio: el listado la identifica por el
+          // titular y su derecho, y la miga hace lo mismo.
+          { label: labelOf(PRIVACY_RIGHT_LABELS, bundle.request.rightType) },
         ]} />}
       />
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 border-y border-(--color-border) py-2 text-sm">

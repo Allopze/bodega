@@ -19,6 +19,7 @@ import { Field } from "@/components/ui/field"
 import { FileInput } from "@/components/ui/file-input"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { formatQty, todayInChile } from "@/lib/utils"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface GroupInfo {
   id: string
@@ -78,7 +79,6 @@ export function GroupDetail({ group, worksiteName, agent, members, measurements,
   canMeasure: boolean
 }) {
   const activeMembers = members.filter((item) => !item.leftOn)
-
   const facts = [
     { label: "Faena", value: worksiteName },
     { label: "Agente", value: `${agent.name} (${AGENT_TYPE_LABELS[agent.agentType] ?? agent.agentType})` },
@@ -87,7 +87,6 @@ export function GroupDetail({ group, worksiteName, agent, members, measurements,
     { label: "Fundamento", value: agent.limitBasis },
     { label: "Expuestos activos", value: formatQty(activeMembers.length) },
   ]
-
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-3">
@@ -199,7 +198,6 @@ function AddMemberDialog({ groupId, eligibleWorkers, existingNames }: {
   const operation = useOperation()
   const existing = new Set(existingNames)
   const available = eligibleWorkers.filter((worker) => !existing.has(worker.name))
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -209,7 +207,6 @@ function AddMemberDialog({ groupId, eligibleWorkers, existingNames }: {
       joinedOn: form.get("joinedOn"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setDefaultValue(todayInChile()); setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm">Agregar integrante</Button></DialogTrigger>
@@ -229,7 +226,7 @@ function AddMemberDialog({ groupId, eligibleWorkers, existingNames }: {
               <Field label="Incorporado el" required><DatePicker name="joinedOn" defaultValue={defaultValue} /></Field>
             </>
           )}
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || available.length === 0}>Agregar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -247,7 +244,6 @@ function AddMeasurementDialog({ groupId, agent }: { groupId: string; agent: Agen
   const [evidenceName, setEvidenceName] = React.useState("")
   const [uploadingEvidence, setUploadingEvidence] = React.useState(false)
   const [evidenceError, setEvidenceError] = React.useState<string | null>(null)
-
   /* Se sube apenas se elige y no al enviar, para que un error de subida se vea
    * en su propio campo en vez de arrastrar consigo el registro de la medición.
    * A diferencia de Campañas y CGRD acá no se acepta pegar una URL: la
@@ -275,15 +271,13 @@ function AddMeasurementDialog({ groupId, agent }: { groupId: string; agent: Agen
     }
   }
   const operation = useOperation()
-
   const preview = value.trim() && !Number.isNaN(Number(value))
     ? assessMeasurement(Number(value), {
       permissibleLimit: agent.permissibleLimit === null ? null : Number(agent.permissibleLimit),
       actionLevelFactor: Number(agent.actionLevelFactor),
     })
     : null
-
-  function submit(event: React.FormEvent<HTMLFormElement>) {
+    function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const calibrationDate = String(form.get("calibrationDate") ?? "").trim()
@@ -303,7 +297,6 @@ function AddMeasurementDialog({ groupId, agent }: { groupId: string; agent: Agen
       evidencePath,
     }), () => { setOpen(false); setValue(""); setEvidencePath(""); setEvidenceName("") })
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setDefaultValue(todayInChile()); setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Registrar medición</Button></DialogTrigger>
@@ -351,7 +344,7 @@ function AddMeasurementDialog({ groupId, agent }: { groupId: string; agent: Agen
             <p className="text-xs text-[var(--color-text-muted)]">Informe adjunto: {evidenceName}</p>
           )}
           {evidenceError && <p role="alert" className="text-xs text-[var(--color-danger-ink)]">{evidenceError}</p>}
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             {/* Sin informe no hay medición: es el mismo gate que ya tienen
               * capacitación, simulacros y alcotest para declarar algo hecho. */}

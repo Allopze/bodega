@@ -24,6 +24,7 @@ import { countPendingPdtpExecutions } from "@/lib/services/pdtp/executions"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { KpiCard } from "@/components/ui/kpi-card"
 import { ChartBar, ListChecks, Plus, ShieldCheck, WarningCircle } from "@phosphor-icons/react/dist/ssr"
 import { countOf } from "@/lib/utils"
@@ -273,7 +274,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
       )}
 
       {/* Barra de Filtros Primarios */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 shadow-xs">
+      <Card className="mb-6 flex flex-wrap items-center justify-between gap-3 px-4 py-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-4">
           <PdtpYearPicker current={year} years={allPrograms.map((program) => program.year)} hrefBase="/prevencion/pdtp" worksiteId={selectedWorksiteId} />
           <PdtpWorksitePicker
@@ -306,10 +307,10 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
             </span>
           )}
         </div>
-      </div>
+      </Card>
 
       {mustChooseProgram ? (
-        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-8 shadow-xs">
+        <Card className="px-4 py-8 shadow-xs">
           <p className="text-center font-semibold text-[var(--color-text)]">Hay {programsForYear.length} programas para {year} y ninguno activo</p>
           <p className="mx-auto mt-1 max-w-prose text-center text-sm text-[var(--color-text-muted)]">
             Elige cuál quieres revisar. No se muestra un tablero agregado porque las
@@ -328,9 +329,9 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
               </li>
             ))}
           </ul>
-        </div>
+        </Card>
       ) : !focusProgram ? (
-        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-12 text-center shadow-xs">
+        <Card className="px-4 py-12 text-center shadow-xs">
           <p className="font-semibold text-[var(--color-text)]">Sin programa para {year}</p>
           <p className="mt-1 text-sm text-[var(--color-text-muted)]">
             No hay programas de trabajo preventivo registrados para este año.
@@ -340,7 +341,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
               <Link href="/prevencion/pdtp/nuevo">Crear programa para {year}</Link>
             </Button>
           )}
-        </div>
+        </Card>
       ) : effectiveWorksites.length === 0 ? (
         hasUndeclaredActiveScope ? (
           <div className="rounded-xl border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] px-4 py-8 text-center shadow-xs" role="alert">
@@ -355,13 +356,13 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
             </div>
           </div>
         ) : (
-          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-12 text-center shadow-xs">
+          <Card className="px-4 py-12 text-center shadow-xs">
             <p className="font-semibold text-[var(--color-text)]">Sin faenas asignadas a tu usuario</p>
             <p className="mx-auto mt-1 max-w-prose text-sm text-[var(--color-text-muted)]">
               El cumplimiento se calcula sobre las faenas que tienes autorizadas y hoy no
               tienes ninguna. Pide a un administrador que te asigne al menos una faena.
             </p>
-          </div>
+          </Card>
         )
       ) : (
         <div className="space-y-6">

@@ -1,29 +1,24 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { notFound, redirect } from "next/navigation"
-import { DownloadSimple } from "@phosphor-icons/react/dist/ssr"
-import { can, requireAuth } from "@/lib/auth/can"
-import { resolveWorksiteScope } from "@/lib/auth/scope"
-import { getPdtpProgram } from "@/lib/services/prevention-pdtp"
-import { listPdtpPeriodClosures } from "@/lib/services/pdtp/period-closures"
-import { getPdtpClosureCalendarData } from "@/lib/services/pdtp/closure-calendar"
-import { currentPdtpPeriod } from "@/lib/services/pdtp/period"
-import {
-  CLOSURE_CALENDAR_WORDING,
-  CLOSURE_LEGEND,
-  CLOSURE_STATUS_LABELS,
-  buildClosureCalendar,
-} from "@/lib/prevention/pdtp-closure-calendar"
-import { ProgramComplianceSection } from "@/components/prevention/program-compliance-section"
-import { buildPdtpProgramHref } from "../../pdtp-context"
-import { MetaBadge } from "@/components/states/state-badge"
-import { Button } from "@/components/ui/button"
-import { EmptyState } from "@/components/ui/empty-state"
-import { PageContainer } from "@/components/ui/page-container"
-import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
-import { MONTH_LABELS, formatDateTime } from "@/lib/utils"
-import { PdtpClosureReopenButton, PdtpClosureResendButton } from "./closure-row-actions"
+import {notFound, redirect} from "next/navigation"
+import {can, requireAuth} from "@/lib/auth/can"
+import {resolveWorksiteScope} from "@/lib/auth/scope"
+import {getPdtpProgram} from "@/lib/services/prevention-pdtp"
+import {listPdtpPeriodClosures} from "@/lib/services/pdtp/period-closures"
+import {getPdtpClosureCalendarData} from "@/lib/services/pdtp/closure-calendar"
+import {currentPdtpPeriod} from "@/lib/services/pdtp/period"
+import {CLOSURE_CALENDAR_WORDING, CLOSURE_LEGEND, CLOSURE_STATUS_LABELS, buildClosureCalendar} from "@/lib/prevention/pdtp-closure-calendar"
+import {ProgramComplianceSection} from "@/components/prevention/program-compliance-section"
+import {buildPdtpProgramHref} from "../../pdtp-context"
+import {MetaBadge} from "@/components/states/state-badge"
+import {Button} from "@/components/ui/button"
+import {ExportLink} from "@/components/ui/export-button"
+import {EmptyState} from "@/components/ui/empty-state"
+import {PageContainer} from "@/components/ui/page-container"
+import {Breadcrumbs, PageHeader} from "@/components/ui/page-header"
+import {Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow} from "@/components/ui/table"
+import {MONTH_LABELS, formatDateTime} from "@/lib/utils"
+import {PdtpClosureReopenButton, PdtpClosureResendButton} from "./closure-row-actions"
 
 export const metadata: Metadata = { title: "Cierres mensuales del PDTP" }
 
@@ -72,7 +67,7 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
     <PageContainer>
       <PageHeader
         title="Cierres mensuales"
-        description="Cada cierre guarda una copia del programa tal como estaba al terminar el mes: el documento RE-36, los indicadores, los desvíos y el avance por objetivo. Esa copia no cambia aunque después cambien los datos."
+        description="Copias mensuales del programa, congeladas al cerrar cada mes."
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
@@ -83,6 +78,12 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
           ]} />
         }
       />
+
+      {/* Lo que la descripción del TopBar ya no alcanza a decir: qué congela un
+          cierre y por qué esa copia no cambia aunque cambien los datos. */}
+      <p className="mb-4 max-w-[68ch] text-sm text-[var(--color-text-muted)]">
+        Cada cierre guarda una copia del programa tal como estaba al terminar el mes: el documento RE-36, los indicadores, los desvíos y el avance por objetivo. Esa copia no cambia aunque después cambien los datos.
+      </p>
 
       {/* Sin faenas con meses exigibles (programa sin activar, o sin faenas en el alcance) el
         * calendario no se dibuja: la lista de abajo ya explica que no hay cierres. */}
@@ -158,12 +159,11 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-1">
                         {canExport && (
-                          <Button asChild size="sm" variant="ghost">
-                            <a href={`/api/prevencion/pdtp/cierres/${closure.id}/export`} download className="flex items-center gap-1">
-                              <DownloadSimple size={14} />
-                              Descargar
-                            </a>
-                          </Button>
+                          <ExportLink
+                            href={`/api/prevencion/pdtp/cierres/${closure.id}/export`}
+                            label="Exportar cierre"
+                            variant="ghost"
+                          />
                         )}
                         {canClose && <PdtpClosureResendButton closureId={closure.id} />}
                         {canClose && closure.status === "closed" && (

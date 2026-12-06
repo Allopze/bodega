@@ -27,7 +27,7 @@ export default async function PrevencionFaenasPage() {
         description="Qué órgano exige la dotación de cada faena y cuál está efectivamente constituido: comité sobre 25 trabajadores, delegado entre 10 y 25."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
-          { label: "Prevención" },
+          { label: "Prevención", href: "/prevencion" },
           { label: "Estructura preventiva" },
         ]} />}
       />

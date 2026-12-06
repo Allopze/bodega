@@ -77,7 +77,7 @@ export function ReviewPanel({ ppaId, detenido, worksiteAdminContratoLabel }: { p
 
   function submit() {
     setErrors({})
-    if (!decision) { toast.error("Selecciona una decisión."); return }
+    if (!decision) { setErrors({ decision: ["Selecciona una decisión."] }); return }
     if (decision === "rechazado") {
       if (!isValidReason(reviewNota)) {
         setErrors({ reviewNota: [reasonRequiredMessage("por qué se rechaza el trabajo")] })
@@ -87,7 +87,12 @@ export function ReviewPanel({ ppaId, detenido, worksiteAdminContratoLabel }: { p
       return
     }
     if (actionIncomplete) {
-      setErrors({ accionCorrectiva: ["Completa la acción, responsable, plazo y prioridad antes de continuar."] })
+      const inline: Record<string, string[]> = { accionCorrectiva: ["Completa la acción, el responsable, el plazo y la prioridad antes de continuar."] }
+      if (!responsibleRole) inline.responsibleRole = ["Selecciona el rol responsable."]
+      if (responsible.trim().length < 2) inline.responsible = ["Indica la persona responsable de la acción."]
+      if (!dueDate) inline.dueDate = ["Indica un plazo válido para la acción."]
+      if (!priority) inline.priority = ["Selecciona la prioridad de la acción."]
+      setErrors(inline)
       return
     }
     doReview()
@@ -104,40 +109,81 @@ export function ReviewPanel({ ppaId, detenido, worksiteAdminContratoLabel }: { p
           onChange={(e) => setFuiAlLugar(e.currentTarget.checked)}
         />
 
-        <Field label="Acción correctiva" htmlFor="accion" error={errors.accionCorrectiva?.[0]}
-          helper={detenido ? "La corrección se crea como CAPA pendiente con responsable y plazo; no autoriza el trabajo." : undefined}>
-          <Textarea id="accion" rows={3} value={accionCorrectiva} onChange={(e) => setAccionCorrectiva(e.target.value)} />
-        </Field>
+        {/* La decisión va primero: es lo que define qué campos aplican. Antes
+            «Rechazar inicio» estaba al final, detrás de cinco campos de la CAPA
+            que no se usan al rechazar (UIUX-241). */}
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">
+            Decisión <span className="text-[var(--color-danger)]">*</span>
+          </legend>
+          <div className="flex flex-col gap-2">
+            {DECISIONS.map((d) => {
+              const active = decision === d.value
+              return (
+                <button
+                  key={d.value}
+                  type="button"
+                  data-pressable
+                  aria-pressed={active}
+                  onClick={() => { setDecision(d.value); setErrors({}) }}
+                  className={cn(
+                    "rounded-md border px-3 py-2.5 text-left",
+                    active
+                      ? TONE_ACTIVE[d.tone]
+                      : "border-[var(--color-border)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-3)]",
+                  )}
+                >
+                  <span className="block text-sm font-medium">{d.label}</span>
+                  <span className="block text-xs text-[var(--color-text-subtle)]">{d.desc}</span>
+                </button>
+              )
+            })}
+          </div>
+          {errors.decision?.[0] && <p role="alert" className="mt-1 text-xs text-[var(--color-danger)]">{errors.decision[0]}</p>}
+        </fieldset>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Responsable" htmlFor="responsible" error={errors.responsible?.[0]}>
-            <Input id="responsible" value={responsible} onChange={(e) => setResponsible(e.target.value)} maxLength={200} />
-          </Field>
-          <Field label="Rol responsable" htmlFor="responsible-role" error={errors.responsibleRole?.[0]}>
-            <Select value={responsibleRole} onValueChange={setResponsibleRole}>
-              <SelectTrigger id="responsible-role"><SelectValue placeholder="Selecciona un rol" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="prevencionista_faena">Prevencionista de faena</SelectItem>
-                <SelectItem value="admin_contrato">{adminContratoLabel(worksiteAdminContratoLabel)}</SelectItem>
-                <SelectItem value="jefe_faena">Jefe de faena</SelectItem>
-                <SelectItem value="prevencionista">Jefa Dpto. Prevención</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Plazo" htmlFor="due-date" error={errors.dueDate?.[0]}>
-            <DatePicker id="due-date" value={dueDate} onChange={setDueDate} />
-          </Field>
-          <Field label="Prioridad" htmlFor="priority" error={errors.priority?.[0]}>
-            <Select value={priority} onValueChange={setPriority}>
-              <SelectTrigger id="priority"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="alta">Alta</SelectItem>
-                <SelectItem value="media">Media</SelectItem>
-                <SelectItem value="baja">Baja</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
+        {!rejecting && (
+          <>
+            <Field label="Acción correctiva" htmlFor="accion" error={errors.accionCorrectiva?.[0]}
+              helper={detenido ? "La corrección se crea como CAPA pendiente con responsable y plazo; no autoriza el trabajo." : undefined}>
+              <Textarea id="accion" rows={3} value={accionCorrectiva} onChange={(e) => setAccionCorrectiva(e.target.value)} />
+            </Field>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Responsable" htmlFor="responsible" error={errors.responsible?.[0]}>
+                <Input id="responsible" value={responsible} onChange={(e) => setResponsible(e.target.value)} maxLength={200} />
+              </Field>
+              <Field label="Rol responsable" htmlFor="responsible-role" error={errors.responsibleRole?.[0]}>
+                <Select value={responsibleRole} onValueChange={setResponsibleRole}>
+                  <SelectTrigger id="responsible-role"><SelectValue placeholder="Selecciona un rol" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="prevencionista_faena">Prevencionista de faena</SelectItem>
+                    <SelectItem value="admin_contrato">{adminContratoLabel(worksiteAdminContratoLabel)}</SelectItem>
+                    <SelectItem value="jefe_faena">Jefe de faena</SelectItem>
+                    <SelectItem value="prevencionista">Jefa Dpto. Prevención</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Plazo" htmlFor="due-date" error={errors.dueDate?.[0]}>
+                <DatePicker id="due-date" value={dueDate} onChange={setDueDate} />
+              </Field>
+              <Field label="Prioridad" htmlFor="priority" error={errors.priority?.[0]}>
+                <Select value={priority} onValueChange={setPriority}>
+                  <SelectTrigger id="priority"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="alta">Alta</SelectItem>
+                    <SelectItem value="media">Media</SelectItem>
+                    <SelectItem value="baja">Baja</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+
+            <Field label="Nota / observación (opcional)" htmlFor="nota" error={errors.reviewNota?.[0]}>
+              <Textarea id="nota" rows={2} value={reviewNota} onChange={(e) => setReviewNota(e.target.value)} />
+            </Field>
+          </>
+        )}
 
         {/* Rechazar es la única decisión que EXIGE este campo
             (`ppaReviewSchema`, PPAI-002): no hay corrección que planificar, así
@@ -146,49 +192,17 @@ export function ReviewPanel({ ppaId, detenido, worksiteAdminContratoLabel }: { p
             modo que rechazar el inicio devolvía un "Revisa los campos del
             formulario." sin nada marcado en pantalla — el rechazo no se podía
             registrar desde la interfaz. */}
-        <Field
-          label={rejecting ? "Motivo del rechazo" : "Nota / observación (opcional)"}
-          htmlFor="nota"
-          error={errors.reviewNota?.[0]}
-          helper={rejecting ? "Queda en la trazabilidad del caso: es lo que explica por qué el trabajo no se hará." : undefined}
-        >
-          <Textarea id="nota" rows={2} value={reviewNota} onChange={(e) => setReviewNota(e.target.value)} />
-        </Field>
-
-        <fieldset>
-          <legend className="mb-1.5 text-sm font-medium">
-            Decisión <span className="text-[var(--color-danger)]">*</span>
-          </legend>
-          <div className="flex flex-col gap-2">
-            {DECISIONS.map((d) => {
-              const active = decision === d.value
-              const disabled = d.value !== "rechazado" && actionIncomplete
-              return (
-                <button
-                  key={d.value}
-                  type="button"
-                  data-pressable
-                  disabled={disabled}
-                  aria-pressed={active}
-                  onClick={() => setDecision(d.value)}
-                  className={cn(
-                    "rounded-md border px-3 py-2.5 text-left",
-                    active
-                      ? TONE_ACTIVE[d.tone]
-                      : "border-[var(--color-border)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-3)]",
-                    disabled && "cursor-not-allowed opacity-50 hover:bg-[var(--color-surface-1)]",
-                  )}
-                >
-                  <span className="block text-sm font-medium">{d.label}</span>
-                  <span className="block text-xs text-[var(--color-text-subtle)]">
-                    {disabled ? "Completa los datos de la acción para habilitar." : d.desc}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-          {errors.decision?.[0] && <p className="mt-1 text-xs text-[var(--color-danger)]">{errors.decision[0]}</p>}
-        </fieldset>
+        {rejecting && (
+          <Field
+            label="Motivo del rechazo"
+            htmlFor="nota"
+            required
+            error={errors.reviewNota?.[0]}
+            helper="Queda en la trazabilidad del caso: es lo que explica por qué el trabajo no se hará."
+          >
+            <Textarea id="nota" rows={2} value={reviewNota} onChange={(e) => setReviewNota(e.target.value)} />
+          </Field>
+        )}
 
         <Button onClick={submit} loading={pending} className="w-full">
           Registrar revisión

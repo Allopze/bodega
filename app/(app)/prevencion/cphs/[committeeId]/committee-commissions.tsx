@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { EmptyState } from "@/components/ui/empty-state"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { assignCommissionMemberAction, createCommissionAction } from "../actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface Commission {
   id: string
@@ -72,7 +73,6 @@ export function CommitteeCommissions({ committeeId, commissions, members, canMan
 function NewCommissionDialog({ committeeId }: { committeeId: string }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -82,7 +82,6 @@ function NewCommissionDialog({ committeeId }: { committeeId: string }) {
       purpose: form.get("purpose"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm">Nueva comisión</Button></DialogTrigger>
@@ -98,7 +97,7 @@ function NewCommissionDialog({ committeeId }: { committeeId: string }) {
           <Field label="Propósito" htmlFor="commission-purpose" hint="Mínimo 10 caracteres.">
             <Textarea id="commission-purpose" name="purpose" required minLength={10} maxLength={2000} rows={3} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -114,12 +113,10 @@ function AssignMemberDialog({ commissionId, commissionName, members }: {
   const [open, setOpen] = React.useState(false)
   const [memberId, setMemberId] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     operation.run(() => assignCommissionMemberAction({ commissionId, memberId }), () => { setOpen(false); setMemberId("") })
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -142,7 +139,7 @@ function AssignMemberDialog({ commissionId, commissionName, members }: {
               options={members.map((member) => ({ value: member.id, label: member.name }))}
             />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || !memberId}>Asignar</Button></DialogFooter>
         </form>
       </DialogContent>

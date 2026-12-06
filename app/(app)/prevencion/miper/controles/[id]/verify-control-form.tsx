@@ -10,6 +10,7 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { verifyRiskControlAction } from "../../actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 /**
  * Verificación segregada de un control (MIPER-08).
@@ -30,11 +31,10 @@ export function VerifyControlForm({ controlId, expectedVersion, conflicted, canO
   const [effectivenessStatus, setEffectivenessStatus] = useState("effective")
   const router = useRouter()
   /* Con `feedback: "message"` y un `onSuccess` que cierra el diálogo, el éxito no
-   * lo veía nadie y la ficha seguía mostrando el estado viejo hasta recargar a
+  * lo veía nadie y la ficha seguía mostrando el estado viejo hasta recargar a
    * mano — justo en el acto que más importa auditar. El toast con el mensaje de
    * la acción y el refresh de la ficha cierran las dos cosas. */
   const operation = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
@@ -47,7 +47,6 @@ export function VerifyControlForm({ controlId, expectedVersion, conflicted, canO
       segregationExceptionReason: String(values.get("segregationExceptionReason") ?? "") || undefined,
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm">Verificar control</Button></DialogTrigger>
@@ -86,7 +85,7 @@ export function VerifyControlForm({ controlId, expectedVersion, conflicted, canO
               <Textarea id="control-exception" name="segregationExceptionReason" minLength={10} maxLength={2000} disabled={!canOverride} />
             </Field>
           )}
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || (conflicted && !canOverride)}>Registrar verificación</Button></DialogFooter>
         </form>
       </DialogContent>

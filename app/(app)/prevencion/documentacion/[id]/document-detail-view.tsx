@@ -86,10 +86,16 @@ export function DocumentDetailView(props: DetailViewProps) {
                 <CardContent className="space-y-3">
                   {canPreviewCurrentVersion ? (
                     <div className="overflow-hidden rounded-md border border-(--color-border) bg-(--color-chrome)">
+                      {/* La ruta del archivo es la única incrustable de la
+                          plataforma (`X-Frame-Options: SAMEORIGIN` y
+                          `frame-ancestors 'self'` sólo para ella, UIUX-64). El
+                          `sandbox=""` anterior no traía `allow-same-origin` ni
+                          `allow-plugins`, así que el visor de PDF de Chrome
+                          tampoco arrancaba; se acota lo que sí se necesita. */}
                       <iframe
                         title={`Previsualización de ${currentVersion.fileName}`}
                         src={`/api/prevencion/documentacion/${doc.id}`}
-                        sandbox=""
+                        sandbox="allow-same-origin"
                         className="h-[28rem] w-full"
                       />
                     </div>

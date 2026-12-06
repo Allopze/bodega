@@ -1,14 +1,15 @@
 import { SkeletonPage } from "@/components/ui/skeleton"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
+import { PageContainer } from "@/components/ui/page-container"
 
 export default function Loading() {
   return (
-    <>
+    <PageContainer width="workbench">
       <PageHeader
-        title="Documentación"
+        title="Registro documental"
         breadcrumb={<Breadcrumbs items={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]} />}
       />
       <SkeletonPage rows={8} />
-    </>
+    </PageContainer>
   )
 }

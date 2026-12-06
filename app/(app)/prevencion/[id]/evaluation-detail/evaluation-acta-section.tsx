@@ -5,6 +5,7 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { RESULTADO_LABELS, MOTIVO_LABELS, resultadoBadgeVariant } from "@/lib/sst/badges"
 import { SIGNATURE_ROLE_LABELS } from "@/lib/sst/cargos"
+import { formatPercent } from "@/lib/utils"
 import { CaretLeft, CaretRight } from "@phosphor-icons/react"
 import type { ChecklistDefinition } from "@/lib/sst/types"
 
@@ -50,7 +51,7 @@ export function EvaluationActaSection({
             <MetaBadge meta={{ label: `${RESULTADO_LABELS[evaluation.resultadoFinal] ?? evaluation.resultadoFinal}`, variant: resultadoBadgeVariant(evaluation.resultadoFinal) }} />
             {evaluation.porcentajeCumplimiento !== null && (
               <p className="mt-1 text-sm text-text-subtle">
-                Cumplimiento: {evaluation.porcentajeCumplimiento!.toFixed(1)}%
+                Cumplimiento: {formatPercent(evaluation.porcentajeCumplimiento!)}
               </p>
             )}
           </div>

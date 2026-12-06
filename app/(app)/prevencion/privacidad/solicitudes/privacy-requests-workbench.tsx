@@ -1,6 +1,5 @@
 "use client"
 
-import { EXPORT_ICON } from "@/components/ui/export-button"
 import * as React from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -9,6 +8,7 @@ import { useSafeShellHeader } from "@/components/layout/header-context"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Pagination } from "@/components/ui/pagination"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import type { PaginationState } from "@/lib/pagination"
 import {
   Dialog,
@@ -21,10 +21,11 @@ import {
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { MetaBadge, metaFor } from "@/components/states/state-badge"
+import { RowActions } from "@/components/ui/row-actions"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { PRIVACY_REQUEST_STATUS_META, PRIVACY_RIGHT_LABELS } from "@/lib/prevention/privacy-inventory"
-import { formatDate } from "@/lib/utils"
+import { formatDate, formatDateRelative, todayInChile } from "@/lib/utils"
 
 interface PrivacyRequestRow {
   id: string
@@ -54,6 +55,9 @@ interface Props {
 const STATUS = PRIVACY_REQUEST_STATUS_META
 const RIGHTS = PRIVACY_RIGHT_LABELS
 
+/** Estados en los que la solicitud sigue viva: alguien tiene que actuar y el plazo legal corre. */
+const OPEN_STATUSES = ["recibida", "validando_identidad", "en_proceso", "suspendida_retencion"]
+
 type PendingAction = {
   row: PrivacyRequestRow
   toStatus: string
@@ -61,6 +65,18 @@ type PendingAction = {
   description: string
   releaseLegalHold?: boolean
   reasonRequired?: boolean
+}
+
+/**
+ * Plazo legal en palabras: el listado lo decía sólo con la fecha exacta, igual
+ * para una solicitud vencida que para una recién recibida. `dueAt` es un
+ * `timestamptz`, así que el día se resuelve en hora de Chile antes de comparar
+ * con el hoy chileno (TB7: la fecha absoluta sigue a la vista).
+ */
+function dueLabel(dueAt: string, today: string): string {
+  const dueDay = todayInChile(dueAt)
+  const relative = formatDateRelative(dueDay, today)
+  return dueDay < today ? `Vencida ${relative}` : `Vence ${relative}`
 }
 
 function quickAction(row: PrivacyRequestRow): PendingAction | null {
@@ -90,6 +106,8 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
     router.replace(qs ? `?${qs}` : "", { scroll: false })
   }, [router, searchParams])
   const { searchQuery } = useSafeShellHeader()
+  const [today] = React.useState(() => todayInChile())
+  const [onlyAttention, setOnlyAttention] = React.useState(false)
   const [pendingAction, setPendingAction] = React.useState<PendingAction | null>(null)
   const [reason, setReason] = React.useState("")
   const [exportRow, setExportRow] = React.useState<PrivacyRequestRow | null>(null)
@@ -98,12 +116,22 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
 
+  // TB5: «Requiere tu atención» es la condición que dispara la acción de la
+  // fila. En este listado toda solicitud abierta tiene una acción de etapa a la
+  // vista (iniciar la validación, confirmarla, liberar la retención, completar) y
+  // un plazo legal corriendo, así que el conjunto es el de las abiertas. Se
+  // cuenta sobre el alcance que el servidor ya resolvió: la cifra y las filas
+  // cuadran. Es un filtro de la página, no búsqueda de texto.
+  const needsAttention = React.useCallback((row: PrivacyRequestRow) => OPEN_STATUSES.includes(row.status), [])
+  const attentionCount = React.useMemo(() => rows.filter(needsAttention).length, [rows, needsAttention])
+
   const filtered = React.useMemo(() => {
+    const scoped = onlyAttention ? rows.filter(needsAttention) : rows
     const query = searchQuery.trim().toLocaleLowerCase("es")
-    if (!query) return rows
-    return rows.filter((row) => [row.id, row.subjectName, row.subjectRut, row.worksiteName, RIGHTS[row.rightType], STATUS[row.status]?.label ?? row.status]
+    if (!query) return scoped
+    return scoped.filter((row) => [row.id, row.subjectName, row.subjectRut, row.worksiteName, RIGHTS[row.rightType], STATUS[row.status]?.label ?? row.status]
       .filter(Boolean).some((value) => String(value).toLocaleLowerCase("es").includes(query)))
-  }, [rows, searchQuery])
+  }, [rows, onlyAttention, needsAttention, searchQuery])
 
   async function transition() {
     if (!pendingAction) return
@@ -161,6 +189,15 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
 
   return (
     <>
+      <SegmentedControl
+        ariaLabel="Vista de las solicitudes"
+        variant="segmented"
+        className="mb-3 w-fit"
+        items={[
+          { key: "todos", label: "Todos", active: !onlyAttention, onClick: () => setOnlyAttention(false) },
+          { key: "atencion", label: `Requiere tu atención (${attentionCount})`, active: onlyAttention, onClick: () => setOnlyAttention(true) },
+        ]}
+      />
       <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
         <Table>
           <TableHeader><TableRow>
@@ -169,23 +206,47 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
           </TableRow></TableHeader>
           <TableBody>{filtered.map((row) => {
             const next = quickAction(row)
+            // TB3: a la vista va la acción de la etapa —la que hace avanzar la
+            // solicitud—. «Completar» y «Rechazar» quedaban contiguos y del mismo
+            // tamaño: un clic mal dirigido cierra el derecho del titular.
+            const primary = next ?? (row.status === "en_proceso" ? {
+              row, toStatus: "completada", title: "Completar",
+              description: "Registra cómo se ejecutó el derecho y entregó la respuesta.", reasonRequired: true,
+            } satisfies PendingAction : null)
+            const open = OPEN_STATUSES.includes(row.status)
             const exportable = canExport && row.identityVerifiedAt && ["en_proceso", "completada"].includes(row.status)
               && ["access", "portability"].includes(row.rightType)
             return (
               <TableRow key={row.id}>
-                <TableCell><div className="font-medium">{row.subjectName}</div><div className="text-xs text-[var(--color-text-subtle)]">{row.subjectRut ?? "Sin RUT"} · {row.worksiteName}</div></TableCell>
+                <TableCell><Link href={`/prevencion/privacidad/solicitudes/${row.id}`} className="font-medium hover:underline">{row.subjectName}</Link><div className="text-xs text-[var(--color-text-subtle)]">{row.subjectRut ?? "Sin RUT"} · {row.worksiteName}</div></TableCell>
                 <TableCell>{RIGHTS[row.rightType] ?? row.rightType}</TableCell>
                 <TableCell><MetaBadge meta={metaFor(STATUS, row.status)} /></TableCell>
-                <TableCell className="text-xs">{formatDate(row.receivedAt)}{row.dueAt ? <div>Vence {formatDate(row.dueAt)}</div> : null}</TableCell>
+                <TableCell className="text-xs">
+                  {formatDate(row.receivedAt)}
+                  {row.dueAt && <div>Vence {formatDate(row.dueAt)}</div>}
+                  {row.dueAt && open && (
+                    <MetaBadge
+                      meta={{ label: dueLabel(row.dueAt, today), variant: todayInChile(row.dueAt) < today ? "danger" : "warning" }}
+                      className="mt-1"
+                      title={`Plazo legal: ${formatDate(row.dueAt)}`}
+                    />
+                  )}
+                </TableCell>
                 <TableCell className="max-w-sm text-xs">{row.requestScope}</TableCell>
-                <TableCell><div className="flex justify-end gap-1.5">
-                  <Button asChild type="button" size="sm" variant="ghost"><Link href={`/prevencion/privacidad/solicitudes/${row.id}`}>Gestionar</Link></Button>
-                  {next && <Button type="button" size="sm" variant="secondary" onClick={() => { setReason(""); setError(null); setPendingAction(next) }}>{next.title}</Button>}
-                  {row.status === "en_proceso" && !row.legalHold && <Button type="button" size="sm" variant="secondary" onClick={() => openTerminal(row, "suspendida_retencion")}>Retener</Button>}
-                  {row.status === "en_proceso" && <Button type="button" size="sm" onClick={() => openTerminal(row, "completada")}>Completar</Button>}
-                  {["recibida", "validando_identidad", "en_proceso", "suspendida_retencion"].includes(row.status) && <Button type="button" size="sm" variant="ghost" onClick={() => openTerminal(row, "rechazada")}>Rechazar</Button>}
-                  {exportable && <Button type="button" size="sm" variant="secondary" onClick={() => { setExportRow(row); setExportPurpose(""); setIncludeClinical(false) }}><EXPORT_ICON size={15} className="mr-1" />Exportar</Button>}
-                </div></TableCell>
+                <TableCell>
+                  <div className="flex items-center justify-end gap-2">
+                    {primary && <Button type="button" size="sm" onClick={() => { setReason(""); setError(null); setPendingAction(primary) }}>{primary.title}</Button>}
+                    <RowActions
+                      label={`la solicitud de ${row.subjectName}`}
+                      actions={[
+                        { label: "Ver la solicitud", onSelect: () => router.push(`/prevencion/privacidad/solicitudes/${row.id}`) },
+                        { label: "Aplicar retención legal", onSelect: () => openTerminal(row, "suspendida_retencion"), hidden: !(row.status === "en_proceso" && !row.legalHold) },
+                        { label: "Exportar los datos", onSelect: () => { setExportRow(row); setExportPurpose(""); setIncludeClinical(false) }, hidden: !exportable },
+                        { label: "Rechazar la solicitud", tone: "danger", onSelect: () => openTerminal(row, "rechazada"), hidden: !open },
+                      ]}
+                    />
+                  </div>
+                </TableCell>
               </TableRow>
             )
           })}</TableBody>

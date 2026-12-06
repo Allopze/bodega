@@ -14,6 +14,7 @@ import {
   resultadoBadgeVariant,
 } from "@/lib/sst/badges"
 import { formatDateDisplay, todayLocalISO } from "@/lib/sst/date"
+import { formatPercent } from "@/lib/utils"
 import { evaluatorRoleLabel } from "@/lib/prevention/admin-contrato-label"
 
 interface EvaluationCardProps {
@@ -74,7 +75,7 @@ export function EvaluationCard({
                 <div className="space-y-1">
                   <div className="flex justify-between text-sm">
                     <span className="text-(--color-text-muted)">Cumplimiento:</span>
-                    <span className="font-semibold">{evaluation.porcentajeCumplimiento.toFixed(1)}%</span>
+                    <span className="font-semibold">{formatPercent(evaluation.porcentajeCumplimiento)}</span>
                   </div>
                   <div className="w-full bg-[var(--color-border)] h-2 rounded-full overflow-hidden">
                     <div

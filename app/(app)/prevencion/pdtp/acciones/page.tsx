@@ -17,8 +17,10 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
+import { PdtpNoActiveProgramState } from "@/components/prevention/pdtp-no-active-program-state"
 import { AccionesTable } from "./acciones-table"
 import { CreatePdtpRevisionButton } from "../[programId]/create-pdtp-revision-button"
+import { readPdtpYearProgramState } from "../pdtp-year-program"
 
 export const metadata: Metadata = { title: "Medidas del programa" }
 
@@ -40,22 +42,20 @@ export default async function PdtpAccionesPage({ searchParams }: Props) {
   try { session = await requireAuth() }
   catch { redirect("/forbidden") }
   if (!can(session, "prevention:pdtp:view")) redirect("/forbidden")
-
   const query = await searchParams
   const estado = one(query.estado)
   const prioridad = one(query.prioridad)
   const worksiteId = one(query.faena)
   const soloVencidas = one(query.vencidas) === "1"
   const requestedProgramId = one(query.programa)
-
   const scope = resolveWorksiteScope(session)
   const worksiteIds: string[] | "all" = scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : []
   const worksites = await listScopedWorksites(worksiteIds)
-
   const requestedYear = Number(one(query.anio))
   const year = Number.isInteger(requestedYear) && requestedYear >= 2024 && requestedYear <= 2100 ? requestedYear : currentPdtpPeriod().year
   const requestedProgram = requestedProgramId ? await getPdtpProgram(requestedProgramId) : null
   const program = requestedProgram?.year === year ? requestedProgram : await getActivePdtpProgram(year)
+  const yearState = program ? null : await readPdtpYearProgramState(year)
   const programMembers = program ? await listPdtpProgramWorksites(program.id) : []
   const effectiveWorksiteIds = program
     ? resolveProgramWorksiteIds(
@@ -71,20 +71,16 @@ export default async function PdtpAccionesPage({ searchParams }: Props) {
     && !program.appliesToAllWorksites
     && programMembers.length === 0
   const hasNoAccessibleWorksites = Boolean(program) && effectiveWorksites.length === 0 && !hasUndeclaredActiveScope
-
   const [items, activities] = program
     ? await Promise.all([
         listActionsByProgram(program.id, effectiveWorksiteIds, { estado, prioridad, worksiteId: effectiveWorksiteId, soloVencidas }),
         listPdtpProgramActivities(program.id),
       ])
     : [[], []]
-
-  const activityLabelById = new Map(activities.map((a) => [a.id, `N°${a.n} ${a.activity}`]))
+    const activityLabelById = new Map(activities.map((a) => [a.id, `N°${a.n} ${a.activity}`]))
   const worksiteNameById = new Map(worksites.map((w) => [w.id, w.name]))
-
   const canManage = can(session, "prevention:pdtp:action:manage")
   const canVerify = can(session, "prevention:pdtp:action:verify")
-
   return (
     <PageContainer>
       <PageHeader
@@ -100,7 +96,15 @@ export default async function PdtpAccionesPage({ searchParams }: Props) {
       />
 
       {!program ? (
-        <p className="text-sm text-(--color-text-muted)">No hay un programa PDTP activo para {year}.</p>
+        <PdtpNoActiveProgramState
+          year={year}
+          state={yearState?.state ?? "ninguno"}
+          programId={yearState?.programId}
+          programVersion={yearState?.programVersion}
+          programStatus={yearState?.programStatus}
+          canManage={canManage}
+          description={`Las acciones correctivas de las actividades del programa se registran aquí.`}
+        />
       ) : hasUndeclaredActiveScope ? (
         <EmptyState
           tone="warning"

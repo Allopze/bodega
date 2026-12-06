@@ -8,6 +8,7 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import { assessRiohsCompleteness, RIOHS_SECTIONS } from "@/lib/prevention/riohs"
 import { setRiohsSectionsAction } from "../actions/riohs"
 import { assignSstDocumentToWorkforceAction } from "../actions/distribution"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 /**
  * Contenido mínimo del Reglamento Interno (DS 44 art. 58, más arts. 59 a 61).
@@ -28,18 +29,14 @@ export function RiohsChecklist({ documentId, currentVersionId, sections, canMana
   const operation = useOperation()
   const distribution = useOperation()
   const [checked, setChecked] = React.useState<string[]>(sections)
-
   const completeness = assessRiohsCompleteness(checked)
   const dirty = checked.length !== sections.length || checked.some((id) => !sections.includes(id))
-
   function toggle(id: string, on: boolean) {
     setChecked((current) => on ? [...current, id] : current.filter((item) => item !== id))
   }
-
   function save() {
     operation.run(() => setRiohsSectionsAction({ documentId, sections: checked }), () => router.refresh())
   }
-
   return (
     <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -84,7 +81,7 @@ export function RiohsChecklist({ documentId, currentVersionId, sections, canMana
       {canManage && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button type="button" onClick={save} disabled={operation.pending || !dirty}>Guardar contenido</Button>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
         </div>
       )}
 
@@ -111,7 +108,7 @@ export function RiohsChecklist({ documentId, currentVersionId, sections, canMana
             >
               Asignar a toda la dotación
             </Button>
-            {distribution.message && <p role="status" className="text-sm">{distribution.message}</p>}
+            <OperationMessage operation={distribution} />
           </div>
         </div>
       )}

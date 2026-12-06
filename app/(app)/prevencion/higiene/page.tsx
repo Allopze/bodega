@@ -78,7 +78,7 @@ export default async function HigienePage({ searchParams }: { searchParams: Prom
         description="Agentes con límite permisible, grupos de exposición similar, mediciones y cobertura de vigilancia ocupacional."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
-          { label: "Prevención" },
+          { label: "Prevención", href: "/prevencion" },
           { label: "Higiene" },
         ]} />}
         actions={

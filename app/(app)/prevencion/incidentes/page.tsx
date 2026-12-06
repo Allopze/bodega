@@ -78,7 +78,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
       <PageHeader
         title="Incidentes y accidentes"
         description="Eventos, plazos DIAT/DIEP, investigación, acciones CAPA y autorización de reinicio."
-        breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención" }, { label: "Incidentes" }]} />}
+        breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención", href: "/prevencion" }, { label: "Incidentes" }]} />}
         actions={<div className="flex flex-wrap justify-end gap-2">
           {canReport && <Button asChild><Link href="/prevencion/incidentes/reportar"><Plus className="size-4" />Reportar</Link></Button>}
           {canExport && <ExportLink href="/api/prevencion/incidentes/export" />}

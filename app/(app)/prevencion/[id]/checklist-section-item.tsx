@@ -3,6 +3,8 @@
 import { useState } from "react"
 import { NotePencil } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { ChoiceCardGroup } from "@/components/ui/choice-card-group"
+import { ChoiceChips } from "@/components/ui/choice-chips"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -18,44 +20,8 @@ import { BRM_KINDS, statusOptionsForKind } from "@/lib/sst/status-options"
 import { cn } from "@/lib/utils"
 import type { ItemResponse } from "./checklist-section"
 
-function StatusButton({
-  active,
-  onClick,
-  disabled,
-  variant,
-  children,
-}: {
-  active: boolean
-  onClick: () => void
-  disabled: boolean
-  variant: "positive" | "negative" | "neutral"
-  children: React.ReactNode
-}) {
-  const base = "h-8 px-3 text-xs font-semibold rounded-(--radius) border transition-[background-color,border-color,color,transform,box-shadow] duration-150 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-primary) focus-visible:ring-offset-1 "
-  const colors = {
-    positive: active
-      ? "bg-(--color-success) text-white border-(--color-success) shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
-      : "bg-(--color-surface) border-(--color-border) text-text-subtle hover:border-(--color-success-line) hover:text-(--color-success)",
-    negative: active
-      ? "bg-(--color-danger) text-white border-(--color-danger) shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
-      : "bg-(--color-surface) border-(--color-border) text-text-subtle hover:border-(--color-danger-line) hover:text-(--color-danger)",
-    neutral: active
-      ? "bg-(--color-surface-3) text-(--color-text) border-(--color-border-strong) shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]"
-      : "bg-(--color-surface) border-(--color-border) text-text-subtle hover:border-(--color-border-strong)",
-  }
-
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(base, colors[variant], disabled && "opacity-50 cursor-not-allowed")}
-    >
-      {children}
-    </button>
-  )
-}
+/** El tono de la opción elegida es el mismo que ya declara la escala en `lib/sst/status-options.ts`. */
+const STATUS_TONE = { positive: "positive", negative: "negative", neutral: "neutral" } as const
 
 export function ItemField({
   item,
@@ -110,42 +76,35 @@ export function ItemField({
     return (
       <div className="space-y-2">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-          <div
-            role="group"
-            aria-label={item.label}
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            {pairs.map((p) => (
-              <StatusButton
-                key={p.value}
-                active={resp.estado === p.value}
-                onClick={() => setEstado(p.value)}
-                disabled={readOnly}
-                variant={p.variant}
-              >
-                {p.label}
-              </StatusButton>
-            ))}
-          </div>
+          <ChoiceCardGroup<Exclude<StatusValue, null>>
+            variant="compact"
+            label={item.label}
+            options={pairs.flatMap((p) => p.value === null ? [] : [{ value: p.value, title: p.label, tone: STATUS_TONE[p.variant] }])}
+            value={resp.estado}
+            onChange={(next) => setEstado(next)}
+            disabled={readOnly}
+            aria-describedby={observacionPendiente ? `${item.id}-obs-required` : undefined}
+          />
+          {!readOnly && resp.estado !== null && (
+            <Button type="button" size="sm" variant="ghost" className="w-fit" onClick={() => setEstado(resp.estado!)}>Quitar respuesta</Button>
+          )}
           {!readOnly && (
             <Dialog open={notesOpen} onOpenChange={handleNoteOpenChange}>
               <DialogTrigger asChild>
-                <button
+                <Button
                   type="button"
+                  size="sm"
+                  variant={hasObservation ? "secondary" : "ghost"}
                   className={cn(
-                    "inline-flex h-8 w-fit items-center gap-1.5 rounded-(--radius) border px-2.5 text-xs font-semibold",
-                    "transition-[background-color,border-color,color,transform] duration-150 ease-[var(--ease-out)] ",
-                    hasObservation
-                      ? "border-(--color-primary-line) bg-(--color-primary-tint) text-(--color-primary)"
-                      : observacionPendiente
-                        ? "border-(--color-danger-line) bg-(--color-danger-tint) text-(--color-danger)"
-                        : "border-(--color-border) bg-(--color-surface) text-text-subtle hover:border-(--color-border-strong) hover:text-(--color-text)"
+                    "w-fit",
+                    hasObservation && "border-(--color-primary-line) bg-(--color-primary-tint) text-(--color-primary-ink)",
+                    !hasObservation && observacionPendiente && "text-(--color-danger-ink)",
                   )}
                   aria-describedby={observacionPendiente ? `${item.id}-obs-required` : undefined}
                 >
                   <NotePencil size={14} weight="bold" aria-hidden="true" />
                   {hasObservation ? "Editar nota" : observacionPendiente ? "Nota requerida" : "Agregar nota"}
-                </button>
+                </Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-xl">
                 <DialogHeader>
@@ -293,37 +252,14 @@ export function ItemField({
 
   if (kind === "multiselect" && item.options) {
     const selected = resp.observacion ? resp.observacion.split(",") : []
-    function toggleOption(val: string) {
-      const next = selected.includes(val)
-        ? selected.filter((v) => v !== val)
-        : [...selected, val]
-      onChange({ observacion: next.join(",") })
-    }
     return (
-      <div
-        role="group"
+      <ChoiceChips
         aria-label={item.label}
-        className="flex flex-wrap gap-2"
-      >
-        {item.options.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            disabled={readOnly}
-            onClick={() => toggleOption(opt.value)}
-            aria-pressed={selected.includes(opt.value)}
-            className={cn(
-              "h-8 px-3 rounded-(--radius) border text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-primary) focus-visible:ring-offset-1 ",
-              selected.includes(opt.value)
-                ? "bg-(--color-primary) text-(--color-primary-ink) border-(--color-primary)"
-                : "border-(--color-border) text-text-subtle hover:border-border-strong",
-              readOnly && "opacity-50 cursor-not-allowed"
-            )}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
+        options={item.options.map((opt) => ({ value: opt.value, label: opt.label }))}
+        value={selected}
+        onChange={(next) => onChange({ observacion: next.join(",") })}
+        disabled={readOnly}
+      />
     )
   }
 

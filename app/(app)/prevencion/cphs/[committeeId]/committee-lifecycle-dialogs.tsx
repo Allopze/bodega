@@ -14,6 +14,7 @@ import {
   replaceCommitteeMemberAction,
   resignCommitteeMemberAction,
 } from "../actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface WorkerOption {
   id: string
@@ -26,7 +27,6 @@ interface WorkerOption {
 export function DissolveCommitteeDialog({ committeeId, version }: { committeeId: string; version: number }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -36,7 +36,6 @@ export function DissolveCommitteeDialog({ committeeId, version }: { committeeId:
       reason: form.get("reason"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="destructive">Disolver comité</Button></DialogTrigger>
@@ -51,7 +50,7 @@ export function DissolveCommitteeDialog({ committeeId, version }: { committeeId:
           <Field label="Motivo" htmlFor="dissolve-reason" hint="Mínimo 10 caracteres.">
             <Textarea id="dissolve-reason" name="reason" required minLength={10} maxLength={1000} rows={3} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" variant="destructive" disabled={operation.pending}>Disolver</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -64,7 +63,6 @@ export function DissolveCommitteeDialog({ committeeId, version }: { committeeId:
 export function ResignMemberDialog({ memberId, workerName }: { memberId: string; workerName: string }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -73,7 +71,6 @@ export function ResignMemberDialog({ memberId, workerName }: { memberId: string;
       reason: form.get("reason"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost">Renuncia</Button></DialogTrigger>
@@ -86,7 +83,7 @@ export function ResignMemberDialog({ memberId, workerName }: { memberId: string;
           <Field label="Motivo" htmlFor="resign-reason" hint="Mínimo 10 caracteres.">
             <Textarea id="resign-reason" name="reason" required minLength={10} maxLength={1000} rows={3} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Registrar renuncia</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -107,7 +104,6 @@ export function ReplaceMemberDialog({ memberId, workerName, eligibleWorkers, exi
   const available = eligibleWorkers.filter((worker) => !existing.has(worker.name))
   const [workerId, setWorkerId] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -119,7 +115,6 @@ export function ReplaceMemberDialog({ memberId, workerName, eligibleWorkers, exi
       electedOn: electedOn || null,
     }), () => { setOpen(false); setWorkerId("") })
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost">Reemplazar</Button></DialogTrigger>
@@ -154,7 +149,7 @@ export function ReplaceMemberDialog({ memberId, workerName, eligibleWorkers, exi
           <Field label="Motivo" htmlFor="replace-reason" hint="Mínimo 10 caracteres.">
             <Textarea id="replace-reason" name="reason" required minLength={10} maxLength={1000} rows={3} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || !workerId}>Reemplazar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -167,7 +162,6 @@ export function ReplaceMemberDialog({ memberId, workerName, eligibleWorkers, exi
 export function CancelMeetingDialog({ meetingId, code, version }: { meetingId: string; code: string; version: number }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -177,7 +171,6 @@ export function CancelMeetingDialog({ meetingId, code, version }: { meetingId: s
       reason: form.get("reason"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost">Cancelar</Button></DialogTrigger>
@@ -190,7 +183,7 @@ export function CancelMeetingDialog({ meetingId, code, version }: { meetingId: s
           <Field label="Motivo" htmlFor="cancel-meeting-reason" hint="Mínimo 10 caracteres.">
             <Textarea id="cancel-meeting-reason" name="reason" required minLength={10} maxLength={1000} rows={3} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Cancelar sesión</Button></DialogFooter>
         </form>
       </DialogContent>

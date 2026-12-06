@@ -7,7 +7,6 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { toast } from "@/lib/toast"
 import { useOperation } from "@/lib/hooks/use-operation"
 import {
   addPpaEvidenceAction,
@@ -18,6 +17,7 @@ import {
   verifyPpaCorrectionAction,
 } from "../actions"
 import { isValidReason, reasonRequiredMessage } from "@/lib/validation/reason-thresholds"
+import { checkEvidence, describeEvidenceProblems } from "@/lib/validation/evidence-contract"
 
 type WorkflowStatus =
   | "detenido"
@@ -60,7 +60,7 @@ export function PpaWorkflowPanel({
   canClose,
 }: Props) {
   const router = useRouter()
-  const { pending, run } = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
+  const { pending, fieldError, run } = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
   /*
    * El tipo por defecto es el enlace, y no la fotografía, porque es el único
    * que este formulario puede satisfacer hoy: desde CAPA-001 una evidencia de
@@ -82,6 +82,21 @@ export function PpaWorkflowPanel({
   const [restartComment, setRestartComment] = React.useState("")
   const [closeComment, setCloseComment] = React.useState("")
   const [cancelReason, setCancelReason] = React.useState("")
+  const [errors, setErrors] = React.useState<Record<string, string>>({})
+
+  function clearError(field: string) {
+    setErrors((current) => {
+      if (!current[field]) return current
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
+  }
+
+  function fail(field: string, message: string) {
+    setErrors((current) => ({ ...current, [field]: message }))
+    return true
+  }
 
   const isTerminal = status === "cancelado" || status === "cerrado" || status === "aprobado_auto"
   const canAddEvidence = canCorrect && capa && !["verified", "closed", "cancelled"].includes(capa.status)
@@ -94,8 +109,10 @@ export function PpaWorkflowPanel({
   if (!canAddEvidence && !hasStateAction && (!canCancel || isTerminal)) return null
 
   function addEvidence() {
-    if (!capa || evidenceReference.trim().length < 3) {
-      toast.error("Indica una referencia verificable para la evidencia.")
+    if (!capa) return
+    const problem = describeEvidenceProblems(checkEvidence({ kind: evidenceKind, reference: evidenceReference }))
+    if (problem) {
+      fail("reference", problem)
       return
     }
     run(() => addPpaEvidenceAction({
@@ -113,7 +130,7 @@ export function PpaWorkflowPanel({
     // PPAI-003: quien verifica recibía una declaración vacía y tenía que salir
     // a buscar si había evidencia. Ahora la declaración dice qué se hizo.
     if (!isValidReason(declaration)) {
-      toast.error(reasonRequiredMessage("qué controles se implementaron"))
+      fail("declaration", reasonRequiredMessage("qué controles se implementaron"))
       return
     }
     run(() => declarePpaCorrectionAction({
@@ -125,12 +142,13 @@ export function PpaWorkflowPanel({
   }
 
   function verify(accepted: boolean) {
-    if (!capa || verificationComment.trim().length < 5) {
-      toast.error("Documenta la verificación con al menos 5 caracteres.")
+    if (!capa) return
+    if (!isValidReason(verificationComment)) {
+      fail("verificationComment", reasonRequiredMessage("cómo se hizo la verificación"))
       return
     }
-    if (accepted && effectivenessAssessment.trim().length < 5) {
-      toast.error("Documenta cómo se comprobó la eficacia del control.")
+    if (accepted && !isValidReason(effectivenessAssessment)) {
+      fail("effectivenessAssessment", reasonRequiredMessage("cómo se comprobó la eficacia del control"))
       return
     }
     run(() => verifyPpaCorrectionAction({
@@ -153,16 +171,16 @@ export function PpaWorkflowPanel({
   }
 
   function closeCase() {
-    if (closeComment.trim().length < 5) {
-      toast.error("Registra una observación de cierre de al menos 5 caracteres.")
+    if (!isValidReason(closeComment)) {
+      fail("closeComment", reasonRequiredMessage("la observación de cierre"))
       return
     }
     run(() => closePpaAction({ ppaId, expectedPpaVersion: ppaVersion, comment: closeComment }))
   }
 
   function cancelCase() {
-    if (cancelReason.trim().length < 5) {
-      toast.error("La cancelación requiere un motivo de al menos 5 caracteres.")
+    if (!isValidReason(cancelReason)) {
+      fail("cancelReason", reasonRequiredMessage("por qué se cancela la tarea"))
       return
     }
     run(() => cancelPpaAction({
@@ -185,7 +203,7 @@ export function PpaWorkflowPanel({
           <p className="text-sm font-medium">Evidencia de implementación</p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[150px_1fr]">
             <Field label="Tipo" htmlFor="ppa-evidence-kind">
-              <Select value={evidenceKind} onValueChange={(value) => setEvidenceKind(value as typeof evidenceKind)}>
+              <Select value={evidenceKind} onValueChange={(value) => { setEvidenceKind(value as typeof evidenceKind); clearError("reference") }}>
                 <SelectTrigger id="ppa-evidence-kind"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="photo">Fotografía</SelectItem>
@@ -197,6 +215,7 @@ export function PpaWorkflowPanel({
             <Field
               label="Referencia"
               htmlFor="ppa-evidence-reference"
+              error={errors.reference ?? fieldError("reference")}
               helper={evidenceKind === "url"
                 ? "Enlace http o https a la evidencia."
                 : "Ruta del archivo ya almacenado. Este formulario todavía no sube archivos ni calcula su checksum, así que documento y fotografía serán rechazados."}
@@ -204,7 +223,7 @@ export function PpaWorkflowPanel({
               <Input
                 id="ppa-evidence-reference"
                 value={evidenceReference}
-                onChange={(event) => setEvidenceReference(event.target.value)}
+                onChange={(event) => { setEvidenceReference(event.target.value); clearError("reference") }}
                 placeholder={evidenceKind === "url" ? "Ej.: https://…" : "Ej.: prevencion/capa/…"}
                 maxLength={4000}
               />
@@ -230,12 +249,16 @@ export function PpaWorkflowPanel({
           <p className="text-sm">
             Evidencias verificables: <strong>{capa.evidenceCount}</strong>
           </p>
-          <Field label="Qué controles se implementaron" htmlFor="ppa-declaration">
+          <Field
+            label="Qué controles se implementaron"
+            htmlFor="ppa-declaration"
+            error={errors.declaration ?? fieldError("declaration")}
+          >
             <Textarea
               id="ppa-declaration"
               rows={3}
               value={declaration}
-              onChange={(event) => setDeclaration(event.target.value)}
+              onChange={(event) => { setDeclaration(event.target.value); clearError("declaration") }}
               maxLength={1000}
               placeholder="Describe el control instalado y dónde queda su evidencia."
             />
@@ -256,21 +279,29 @@ export function PpaWorkflowPanel({
 
       {status === "pendiente_verificacion" && !verified && canVerify && capa && (
         <div className="mt-4 space-y-3 border-t border-[var(--color-border)] pt-4">
-          <Field label="Resultado de la inspección" htmlFor="ppa-verification-comment">
+          <Field
+            label="Resultado de la inspección"
+            htmlFor="ppa-verification-comment"
+            error={errors.verificationComment ?? fieldError("comment")}
+          >
             <Textarea
               id="ppa-verification-comment"
               rows={3}
               value={verificationComment}
-              onChange={(event) => setVerificationComment(event.target.value)}
+              onChange={(event) => { setVerificationComment(event.target.value); clearError("verificationComment") }}
               maxLength={2000}
             />
           </Field>
-          <Field label="Comprobación de eficacia" htmlFor="ppa-effectiveness">
+          <Field
+            label="Comprobación de eficacia"
+            htmlFor="ppa-effectiveness"
+            error={errors.effectivenessAssessment ?? fieldError("effectivenessAssessment")}
+          >
             <Textarea
               id="ppa-effectiveness"
               rows={3}
               value={effectivenessAssessment}
-              onChange={(event) => setEffectivenessAssessment(event.target.value)}
+              onChange={(event) => { setEffectivenessAssessment(event.target.value); clearError("effectivenessAssessment") }}
               maxLength={3000}
             />
           </Field>
@@ -300,12 +331,16 @@ export function PpaWorkflowPanel({
 
       {status === "autorizado" && canClose && (
         <div className="mt-4 space-y-3 border-t border-[var(--color-border)] pt-4">
-          <Field label="Observación de cierre" htmlFor="ppa-close-comment">
+          <Field
+            label="Observación de cierre"
+            htmlFor="ppa-close-comment"
+            error={errors.closeComment ?? fieldError("comment")}
+          >
             <Textarea
               id="ppa-close-comment"
               rows={2}
               value={closeComment}
-              onChange={(event) => setCloseComment(event.target.value)}
+              onChange={(event) => { setCloseComment(event.target.value); clearError("closeComment") }}
               maxLength={2000}
             />
           </Field>
@@ -319,12 +354,16 @@ export function PpaWorkflowPanel({
         <details className="mt-4 border-t border-[var(--color-border)] pt-4">
           <summary className="cursor-pointer text-sm font-medium text-[var(--color-danger)]">Cancelar esta tarea</summary>
           <div className="mt-3 space-y-3">
-            <Field label="Motivo obligatorio" htmlFor="ppa-cancel-reason">
+            <Field
+              label="Motivo obligatorio"
+              htmlFor="ppa-cancel-reason"
+              error={errors.cancelReason ?? fieldError("reason")}
+            >
               <Textarea
                 id="ppa-cancel-reason"
                 rows={2}
                 value={cancelReason}
-                onChange={(event) => setCancelReason(event.target.value)}
+                onChange={(event) => { setCancelReason(event.target.value); clearError("cancelReason") }}
                 maxLength={2000}
               />
             </Field>

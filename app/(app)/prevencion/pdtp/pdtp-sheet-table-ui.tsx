@@ -40,12 +40,10 @@ export function PdtpStatusBadge({
   notPerformedReasons?: string[]
 }) {
   const { label, variant } = STATUS_BADGE[status]
-
   let displayLabel = label
   if (status === "overdue" && overdueMonths > 0) {
     displayLabel = `Atrasado · ${countOf(overdueMonths, "mes")}`
   }
-
   const showDot = status === "overdue" || status === "pending"
 
   const badge = (
@@ -53,7 +51,6 @@ export function PdtpStatusBadge({
       {displayLabel}
     </MetaBadge>
   )
-
   // El badge dice que hay un motivo; el tooltip dice cuál. Sin esto, "con
   // motivo" obliga a abrir otra vista para saber de qué motivo se habla.
   if (status === "not_performed" && notPerformedReasons && notPerformedReasons.length > 0) {
@@ -63,7 +60,6 @@ export function PdtpStatusBadge({
       </Tooltip>
     )
   }
-
   return badge
 }
 
@@ -72,7 +68,8 @@ export function PdtpStatusBadge({
 // ---------------------------------------------------------------------------
 
 const EXECUTION_STATUS_VARIANT: Record<string, "default" | "success" | "danger" | "warning"> = {
-  draft:     "default",
+  draft:
+  "default",
   submitted: "warning",
   approved:  "success",
   rejected:  "danger",
@@ -89,7 +86,6 @@ export function PdtpExecutionStatusBadge({ status }: { status: string }) {
 export function PdtpResponsibleChips({ display }: { display: string }) {
   const parts = display.split(",").map((s) => s.trim()).filter(Boolean)
   if (parts.length === 0) return <span className="text-[var(--color-text-faint)]">—</span>
-
   const [first, ...rest] = parts
 
   if (rest.length === 0) {
@@ -99,7 +95,6 @@ export function PdtpResponsibleChips({ display }: { display: string }) {
       </span>
     )
   }
-
   return (
     <div className="flex flex-wrap items-center gap-1">
       <span className="max-w-[11rem] truncate text-sm text-[var(--color-text-muted)]" title={first}>
@@ -124,11 +119,11 @@ export type PdtpStatusCounts = {
   overdue: number
   not_scheduled: number
   /** Actividades con un desvío "no realizada" declarado este mes. Es una
-   * quinta categoría exclusiva (sale de `deriveActivityStatus`), a diferencia
+  * quinta categoría exclusiva (sale de `deriveActivityStatus`), a diferencia
    * de `zero`. */
   not_performed: number
   /** `pending ∪ overdue`, excluidas `coverage`/`closed_on_time` — el mismo
-   * criterio que `zeroActivityIds` en `compliance.ts`. Se superpone a
+  * criterio que `zeroActivityIds` en `compliance.ts`. Se superpone a
    * `pending`/`overdue` a propósito (no es una quinta categoría exclusiva):
    * es el filtro que corresponde a "actividades en cero" del indicador. No
    * se suma a `all` para no contar dos veces las mismas filas. */
@@ -148,7 +143,7 @@ export function PdtpActivitySummary({
   // antes convivían 4 estilos de chip en la misma fila de filtros
   // (UI/UX 2026-08-05, M1). "Pendientes" usa `signal`, el tono reservado
   // para "pendiente" en el sistema de tokens.
-  const items: Array<{
+  const primary: Array<{
     key: PdtpActivityStatusFilter | "all"
     label: string
     count: number
@@ -156,9 +151,11 @@ export function PdtpActivitySummary({
     title?: string
   }> = [
     { key: "all", label: "Todas", count: counts.executed + counts.pending + counts.overdue + counts.not_scheduled + counts.not_performed, variant: "neutral" },
-    { key: "executed", label: "Ejecutadas", count: counts.executed, variant: "success" },
     { key: "pending", label: "Pendientes", count: counts.pending, variant: "signal" },
     { key: "overdue", label: "Atrasadas", count: counts.overdue, variant: "danger" },
+    { key: "executed", label: "Ejecutadas", count: counts.executed, variant: "success" },
+  ]
+  const secondary: typeof primary = [
     {
       key: "not_performed",
       label: "No realizadas",
@@ -171,39 +168,52 @@ export function PdtpActivitySummary({
       label: "En cero",
       count: counts.zero,
       variant: "danger",
-      title: "Planificadas este mes sin ninguna ejecución aprobada (pendientes + atrasadas). Es lo mismo que cuenta el indicador de cumplimiento mensual.",
+      title: "Planificadas este mes sin ninguna ejecución aprobada (pendientes + atrasadas). Es lo mismo que cuenta el indicador de cumplimiento mensual; no se suma a «Todas» porque son las mismas filas.",
     },
     { key: "not_scheduled", label: "Sin programar", count: counts.not_scheduled, variant: "neutral" },
   ]
+  const renderChip = (item: (typeof primary)[number]) => {
+    const isActive = activeFilter === item.key
+    if (item.count === 0 && !isActive && item.key !== "all") return null
+    return (
+      <button
+        key={item.key}
+        type="button"
+        onClick={() => onFilter(item.key)}
+        title={item.title}
+        className={[
+          "inline-flex items-center gap-1.5 rounded-[var(--radius-full)] px-2.5 py-1 text-2xs font-medium transition-colors",
+          // Sin `opacity-70` en los inactivos: la opacidad se aplica al
+          // MetaBadge entero y hunde `signal-ink` sobre `signal-tint` de
+          // 4.5:1 a 3.0:1 (axe `color-contrast`, `serious`). El anillo del
+          // activo ya los distingue, y `aria-pressed` lo dice sin color.
+          isActive
+            ? "ring-2 ring-[var(--color-primary)] ring-offset-1"
+            : "hover:ring-1 hover:ring-[var(--color-border-strong)]",
+        ].join(" ")}
+        aria-pressed={isActive}
+      >
+        <MetaBadge meta={item} size="sm">
+          {item.label} {item.count}
+        </MetaBadge>
+      </button>
+    )
+  }
+  const secondaryVisible = secondary.filter((item) => item.count > 0 || activeFilter === item.key)
 
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar por estado">
-      {items.map((item) => {
-        const isActive = activeFilter === item.key
-        return (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => onFilter(item.key)}
-            title={item.title}
-            className={[
-              "inline-flex items-center gap-1.5 rounded-[var(--radius-full)] px-2.5 py-1 text-2xs font-medium transition-colors",
-              // Sin `opacity-70` en los inactivos: la opacidad se aplica al
-              // MetaBadge entero y hunde `signal-ink` sobre `signal-tint` de
-              // 4.5:1 a 3.0:1 (axe `color-contrast`, `serious`). El anillo del
-              // activo ya los distingue, y `aria-pressed` lo dice sin color.
-              isActive
-                ? "ring-2 ring-[var(--color-primary)] ring-offset-1"
-                : "hover:ring-1 hover:ring-[var(--color-border-strong)]",
-            ].join(" ")}
-            aria-pressed={isActive}
-          >
-            <MetaBadge meta={item} size="sm">
-              {item.label} {item.count}
-            </MetaBadge>
-          </button>
-        )
-      })}
+      {primary.map(renderChip)}
+      {secondaryVisible.length > 0 && (
+        <details className="relative">
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-[var(--radius-full)] px-2.5 py-1 text-2xs font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] sm:min-h-0">
+            Más estados ({secondaryVisible.length})
+          </summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2">
+            {secondaryVisible.map(renderChip)}
+          </div>
+        </details>
+      )}
     </div>
   )
 }
@@ -224,11 +234,9 @@ const densityParse = (stored: string) => (stored === "compact" || stored === "co
 
 export function usePdtpDensity(): ["compact" | "comfortable", () => void] {
   const [density, setDensity] = useLocalStorageState<"compact" | "comfortable">(DENSITY_KEY, "comfortable", densityParse)
-
   const toggle = React.useCallback(() => {
     setDensity(density === "compact" ? "comfortable" : "compact")
   }, [density, setDensity])
-
   return [density, toggle]
 }
 
@@ -291,7 +299,6 @@ export function PdtpPlanViewToggle({
     { key: "historico", label: "Histórico completo" },
     { key: "exigible", label: "Exigible desde activación" },
   ]
-
   return (
     <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Semántica de las cifras de la planilla">
       <span className="mr-1 text-2xs font-medium text-[var(--color-text-subtle)]">Cifras:</span>
@@ -335,18 +342,15 @@ export function usePdtpMonthWindow(
   currentMonth: number,
 ): [number[], boolean, () => void] {
   const [expanded, setExpanded] = useLocalStorageState(MONTH_WINDOW_KEY, false, monthWindowParse, monthWindowSerialize)
-
   const toggle = React.useCallback(() => {
     setExpanded(!expanded)
   }, [expanded, setExpanded])
-
   const visibleMonths = React.useMemo(() => {
     if (expanded) return MONTH_INDICES
     const start = Math.max(0, currentMonth - 2) // mes actual ±1
     const end = Math.min(11, currentMonth)
     return MONTH_INDICES.slice(start, end + 1)
   }, [expanded, currentMonth])
-
   return [visibleMonths, expanded, toggle]
 }
 

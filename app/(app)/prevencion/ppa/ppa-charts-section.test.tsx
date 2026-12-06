@@ -48,6 +48,14 @@ describe("PpaMetricBar — la tasa de detención nunca va pelada", () => {
     expect(screen.getByText("Sin PPA")).toBeDefined()
     expect(container.textContent).not.toContain("0%")
   })
+
+  it("cada cifra dice su ventana: la tira es el histórico, no los «últimos 12 meses» de los gráficos", () => {
+    const { container } = render(<PpaMetricBar stats={stats({ total: 211, detenidos: 20 })} />)
+    // UIUX-243: sin la ventana, «9,5 %» y el «7,7 %» del gráfico parecían contradecirse.
+    expect(container.textContent).toContain("Total PPA (histórico)")
+    expect(container.textContent).toContain("Tasa de detención (histórico)")
+    expect(container.textContent).toContain("Resp. promedio (histórico)")
+  })
 })
 
 describe("PpaWorksiteRateSection", () => {

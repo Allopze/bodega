@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const reportPreventionIncidentAction = vi.hoisted(() => vi.fn())
@@ -8,6 +8,7 @@ const queueIncidentReport = vi.hoisted(() => vi.fn(async () => {}))
 const listQueuedIncidentReports = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []))
 const flushIncidentReportQueue = vi.hoisted(() => vi.fn(async () => ({ synchronized: 0, pending: 0, rejected: 0 })))
 const migrateLegacyIncidentReportQueue = vi.hoisted(() => vi.fn(async () => 0))
+const discardQueuedIncidentReport = vi.hoisted(() => vi.fn(async () => undefined))
 const putRe20OfflineDraft = vi.hoisted(() => vi.fn(async () => ({})))
 const toast = vi.hoisted(() => ({
   success: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock("./offline-incident-queue", () => ({
   flushIncidentReportQueue,
   listQueuedIncidentReports,
   migrateLegacyIncidentReportQueue,
-  discardQueuedIncidentReport: vi.fn(async () => {}),
+  discardQueuedIncidentReport,
   queueIncidentReport,
 }))
 vi.mock("@/lib/prevention/re20-offline-drafts", () => ({ putRe20OfflineDraft }))
@@ -42,14 +43,14 @@ function renderForm() {
       userId="user-test"
     />,
   )
-  fireEvent.change(screen.getByLabelText("Empresa o empleador"), { target: { value: "Constructora X" } })
-  fireEvent.change(screen.getByLabelText("Lugar exacto"), { target: { value: "Frente 3, cancha de acopio" } })
-  fireEvent.change(screen.getByLabelText("¿Qué ocurrió?"), { target: { value: NARRATIVE } })
+  fireEvent.change(screen.getByLabelText(/Empresa o empleador/), { target: { value: "Constructora X" } })
+  fireEvent.change(screen.getByLabelText(/Lugar exacto/), { target: { value: "Frente 3, cancha de acopio" } })
+  fireEvent.change(screen.getByLabelText(/¿Qué ocurrió\?/), { target: { value: NARRATIVE } })
   return view
 }
 
 function narrative() {
-  return screen.getByLabelText("¿Qué ocurrió?") as HTMLTextAreaElement
+  return screen.getByLabelText(/¿Qué ocurrió\?/) as HTMLTextAreaElement
 }
 
 const QUEUED_ENTRY = {
@@ -68,6 +69,7 @@ describe("IncidentReportForm", () => {
     migrateLegacyIncidentReportQueue.mockClear()
     putRe20OfflineDraft.mockClear()
     queueIncidentReport.mockClear()
+    discardQueuedIncidentReport.mockClear()
   })
 
   it("conserva el relato cuando el servidor rechaza el reporte", async () => {
@@ -83,7 +85,7 @@ describe("IncidentReportForm", () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("La hora de conocimiento no puede ser anterior a la ocurrencia."))
     expect(narrative().value).toBe(NARRATIVE)
-    expect((screen.getByLabelText("Empresa o empleador") as HTMLInputElement).value).toBe("Constructora X")
+    expect((screen.getByLabelText(/Empresa o empleador/) as HTMLInputElement).value).toBe("Constructora X")
   })
 
   it("limpia el formulario cuando el reporte se acepta", async () => {
@@ -122,9 +124,9 @@ describe("IncidentReportForm", () => {
         offlineOnly
       />,
     )
-    fireEvent.change(screen.getByLabelText("Empresa o empleador"), { target: { value: "Constructora X" } })
-    fireEvent.change(screen.getByLabelText("Lugar exacto"), { target: { value: "Frente 3, cancha de acopio" } })
-    fireEvent.change(screen.getByLabelText("¿Qué ocurrió?"), { target: { value: NARRATIVE } })
+    fireEvent.change(screen.getByLabelText(/Empresa o empleador/), { target: { value: "Constructora X" } })
+    fireEvent.change(screen.getByLabelText(/Lugar exacto/), { target: { value: "Frente 3, cancha de acopio" } })
+    fireEvent.change(screen.getByLabelText(/¿Qué ocurrió\?/), { target: { value: NARRATIVE } })
     fireEvent.submit(view.container.querySelector("form")!)
     await waitFor(() => expect(queueIncidentReport).toHaveBeenCalled())
     expect(reportPreventionIncidentAction).not.toHaveBeenCalled()
@@ -195,5 +197,41 @@ describe("IncidentReportForm", () => {
     expect(putRe20OfflineDraft).not.toHaveBeenCalled()
     expect(flushIncidentReportQueue).not.toHaveBeenCalled()
     expect(screen.getByRole("status").textContent).toContain("se envía cuando abras la aplicación con conexión")
+  })
+
+  it("fija el conocimiento en la ocurrencia hasta que se abre «Lo supiste después»", async () => {
+    const { container } = renderForm()
+    // Por defecto se pide una sola vez la fecha y la hora del evento: el bloque
+    // con la segunda pareja nace cerrado.
+    expect((container.querySelector("details") as HTMLDetailsElement).open).toBe(false)
+
+    fireEvent.change(screen.getByLabelText("Hora de ocurrencia"), { target: { value: "07:30" } })
+    expect((screen.getByLabelText("Hora de conocimiento") as HTMLInputElement).value).toBe("07:30")
+  })
+
+  it("con gravedad grave avisa, exige medidas inmediatas y marca la suspensión", async () => {
+    // Radix centra la opción elegida con `scrollIntoView`, que jsdom no implementa.
+    Element.prototype.scrollIntoView = vi.fn()
+    renderForm()
+    fireEvent.click(screen.getByRole("combobox", { name: "Gravedad real conocida" }))
+    fireEvent.click(await screen.findByRole("option", { name: "Grave" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("suspende la operación y documenta las medidas inmediatas")
+    expect(screen.getByLabelText(/Medidas inmediatas/)).toBeRequired()
+    expect((screen.getByRole("checkbox", { name: "Operación suspendida" }) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it("descartar un reporte guardado pide confirmar y dice qué se pierde antes de borrarlo", async () => {
+    listQueuedIncidentReports.mockResolvedValue([QUEUED_ENTRY])
+    renderForm()
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar" }))
+
+    const dialogo = await screen.findByRole("dialog")
+    expect(dialogo.textContent).toContain("Se perderá el reporte guardado en este teléfono. No se puede deshacer.")
+    // Un toque en el botón de la fila no borra nada por sí solo.
+    expect(discardQueuedIncidentReport).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Descartar el reporte" }))
+    await waitFor(() => expect(discardQueuedIncidentReport).toHaveBeenCalledWith("user-test", QUEUED_ENTRY.id))
   })
 })

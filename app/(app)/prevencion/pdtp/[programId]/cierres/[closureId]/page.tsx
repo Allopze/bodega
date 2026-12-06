@@ -1,19 +1,19 @@
 import type { Metadata } from "next"
-import { notFound, redirect } from "next/navigation"
-import { DownloadSimple } from "@phosphor-icons/react/dist/ssr"
-import { can, requireAuth } from "@/lib/auth/can"
-import { resolveWorksiteScope } from "@/lib/auth/scope"
-import { getPdtpProgram } from "@/lib/services/prevention-pdtp"
-import { getPdtpPeriodClosure } from "@/lib/services/pdtp/period-closures"
+import {notFound, redirect} from "next/navigation"
+
+import {can, requireAuth} from "@/lib/auth/can"
+import {resolveWorksiteScope} from "@/lib/auth/scope"
+import {getPdtpProgram} from "@/lib/services/prevention-pdtp"
+import {getPdtpPeriodClosure} from "@/lib/services/pdtp/period-closures"
 import type { PdtpPeriodClosureSnapshot } from "@/lib/services/pdtp/period-closures"
-import { Callout } from "@/components/ui/callout"
-import { MetaBadge } from "@/components/states/state-badge"
-import { Button } from "@/components/ui/button"
-import { DetailItem } from "@/components/ui/detail-item"
-import { PageContainer } from "@/components/ui/page-container"
-import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
-import { MONTH_LABELS, formatDateTime } from "@/lib/utils"
+import {Callout} from "@/components/ui/callout"
+import {ExportLink} from "@/components/ui/export-button"
+import {MetaBadge} from "@/components/states/state-badge"
+import {DetailItem} from "@/components/ui/detail-item"
+import {PageContainer} from "@/components/ui/page-container"
+import {Breadcrumbs, PageHeader} from "@/components/ui/page-header"
+import {Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow} from "@/components/ui/table"
+import {MONTH_LABELS, formatDateTime} from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Detalle del cierre mensual" }
 
@@ -72,12 +72,11 @@ export default async function PdtpPeriodClosureDetailPage({ params }: PageProps)
           ]} />
         }
         actions={can(session, "prevention:pdtp:export") ? (
-          <Button asChild size="sm">
-            <a href={`/api/prevencion/pdtp/cierres/${closure.id}/export`} download className="flex items-center gap-2">
-              <DownloadSimple size={14} />
-              Descargar el Excel del cierre
-            </a>
-          </Button>
+          <ExportLink
+            href={`/api/prevencion/pdtp/cierres/${closure.id}/export`}
+            label="Exportar el cierre"
+            variant="primary"
+          />
         ) : undefined}
       />
 

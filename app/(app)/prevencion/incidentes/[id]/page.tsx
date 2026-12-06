@@ -6,7 +6,7 @@ import { ArrowLeft, LockKeyOpen } from "@phosphor-icons/react/dist/ssr"
 import { can, requirePermission } from "@/lib/auth/can"
 import { auditIncidentSensitiveAccess } from "@/lib/services/prevention-incident-access"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
-import { formatDateTime } from "@/lib/utils"
+import { addDaysToPlainDate, formatDateTime, todayInChile } from "@/lib/utils"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -163,7 +163,9 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
   const onePageDiffusions = [...onePageRows]
     .sort((a, b) => b.diffusedAt.localeCompare(a.diffusedAt))
     .map((row) => ({ id: row.id, diffusedAt: row.diffusedAt, createdByName: personName(row.createdByUserId) }))
-  const defaultTargetDate = new Date(new Date(incident.updatedAt).getTime() + 7 * 86_400_000).toISOString().slice(0, 10)
+  // UIUX-30: el plazo de la acción CAPA se calcula en días civiles de Chile.
+  // `toISOString()` medía en UTC y después de las 20:00 sumaba un día.
+  const defaultTargetDate = addDaysToPlainDate(todayInChile(incident.updatedAt), 7)
 
   return (
     <PageContainer width="workbench">
@@ -171,7 +173,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
       <PageHeader
         title={incident.code}
         description={`${INCIDENT_EVENT_LABELS[incident.eventType] ?? incident.eventType} · ${bundle.worksiteName}`}
-        breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención" }, { label: "Incidentes", href: "/prevencion/incidentes" }, { label: incident.code }]} />}
+        breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención", href: "/prevencion" }, { label: "Incidentes", href: "/prevencion/incidentes" }, { label: incident.code }]} />}
         actions={<div className="flex gap-2">
           <Button asChild variant="secondary"><Link href="/prevencion/incidentes"><ArrowLeft className="size-4" />Bandeja</Link></Button>
           {canExport && <ExportLink href={`/api/prevencion/incidentes/${incident.id}/expediente`} label="Expediente Excel" size="default" />}

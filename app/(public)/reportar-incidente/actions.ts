@@ -40,7 +40,7 @@ export async function submitPublicIncidentReportAction(
   }
   try {
     const { code } = await submitPublicIncidentReport(input)
-    return { ok: true, message: `Reporte recibido. Su folio es ${code}.`, code }
+    return { ok: true, message: `Reporte recibido. Tu folio es ${code}.`, code }
   } catch (error) {
     return { ok: false, message: safeActionMessage(error, "No se pudo registrar el reporte.") }
   }

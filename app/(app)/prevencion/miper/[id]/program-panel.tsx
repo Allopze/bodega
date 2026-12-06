@@ -28,6 +28,7 @@ import { PROGRAM_SCHEDULE_OPTIONS, ProgramActionDialog, RetireActionDialog } fro
 import { ProgramActivityView } from "./program-activity-view"
 import { useWorkspaceFilterNavigation } from "./use-workspace-filter-navigation"
 import { WorkspaceLink } from "./workspace-nav"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 export { ActionProgress } from "./program-action-card"
 
@@ -65,7 +66,7 @@ export function ProgramPageActions({ matrixId, mode, users, program }: {
   if (!mode.canEdit) return null
   const activeActions = program.actions.filter((action) => action.status === "active")
   /* Regla A3: varios flujos de alta → un solo botón que pregunta cuál. Y una sola
-   * acción primaria por vista (la del encabezado es «Enviar a revisión»): antes
+  * acción primaria por vista (la del encabezado es «Enviar a revisión»): antes
    * había dos botones rellenos de 30 px compitiendo con los de 34 px de al lado. */
   return (
     <>
@@ -116,7 +117,6 @@ export function ProgramPanel({
   const [headerOpen, setHeaderOpen] = React.useState(false)
   const [generateOpen, setGenerateOpen] = React.useState(false)
   const today = todayInChile()
-
   const urlSearch = searchParams.get("q") ?? ""
   const [search, setSearch] = React.useState(urlSearch)
   React.useEffect(() => { setSearch(urlSearch) }, [urlSearch])
@@ -125,13 +125,11 @@ export function ProgramPanel({
     const timer = setTimeout(() => setFilter("q", search.trim() || null), 300)
     return () => clearTimeout(timer)
   }, [search, urlSearch, setFilter])
-
   const actions = program.actions
   const programHeader = program.program
   const query = urlSearch.trim().toLowerCase()
   const estado = searchParams.get("estado") ?? "todas"
   const frecuencia = searchParams.get("frecuencia") ?? "todas"
-
   if (activityId) {
     const action = actions.find((candidate) => candidate.id === activityId) ?? null
     if (action && programHeader) {
@@ -156,7 +154,6 @@ export function ProgramPanel({
       />
     )
   }
-
   const filtered = actions.filter((action) => {
     if (estado === "activas" && action.status !== "active") return false
     if (estado === "retiradas" && action.status !== "retired") return false
@@ -180,7 +177,6 @@ export function ProgramPanel({
   const anyFilter = Boolean(query) || estado !== "todas" || frecuencia !== "todas"
   const retireTarget = actions.find((action) => action.id === retireTargetId) ?? null
   const resetFilters = () => { setSearch(""); clearFilters() }
-
   return (
     <div className="space-y-4">
       {mode.readOnlyReason && <Callout tone="info" title="Programa de sólo lectura">{mode.readOnlyReason}</Callout>}
@@ -376,7 +372,6 @@ function ProgramHeaderDialog({ open, onOpenChange, matrixId, program, users }: {
   const [managerId, setManagerId] = React.useState(program?.programManagerUserId ?? "")
   const [elaboratedOn, setElaboratedOn] = React.useState(program?.elaboratedOn ?? todayInChile())
   const operation = useOperation()
-
   // El diálogo queda montado: al abrir vuelve a lo guardado, no a lo que se dejó a medias.
   const { setMessage } = operation
   React.useEffect(() => {
@@ -385,7 +380,6 @@ function ProgramHeaderDialog({ open, onOpenChange, matrixId, program, users }: {
     setElaboratedOn(program?.elaboratedOn ?? todayInChile())
     setMessage("")
   }, [open, program, setMessage])
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     operation.run(() => saveProgramHeaderAction({
@@ -395,7 +389,6 @@ function ProgramHeaderDialog({ open, onOpenChange, matrixId, program, users }: {
       programManagerUserId: managerId || null,
     }), () => onOpenChange(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -419,7 +412,7 @@ function ProgramHeaderDialog({ open, onOpenChange, matrixId, program, users }: {
               options={users.map((user) => ({ value: user.id, label: user.name }))}
             />
           </Field>
-          {operation.message && <p role="status" className="text-sm text-[var(--color-text-muted)]">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             <Button type="submit" disabled={operation.pending}>Guardar antecedentes</Button>
           </DialogFooter>

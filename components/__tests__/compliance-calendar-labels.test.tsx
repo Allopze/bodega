@@ -35,3 +35,38 @@ describe("ComplianceCalendar › statusLabels", () => {
     expect(screen.getByText("Cumplido, 128 filas, 19.040 L")).toBeDefined()
   })
 })
+
+describe("ComplianceCalendar › labelText", () => {
+  it("el encabezado de fila truncado conserva el nombre completo en `title`", () => {
+    // La columna mide `max-w-56` y trunca: sin `title` no hay forma de leer el
+    // nombre completo de una faena o un equipo largo.
+    const labelText = "Faena Norte — Sector Cosecha Mecanizada Noche"
+    render(
+      <ComplianceCalendar
+        caption="Cobertura por faena"
+        columns={[{ key: "2026-11", label: "Nov" }]}
+        rows={[{
+          id: "w1",
+          label: <span className="truncate">{labelText}</span>,
+          labelText,
+          cells: [{ status: "ok" as const }],
+        }]}
+      />,
+    )
+
+    const header = screen.getByRole("rowheader", { name: labelText })
+    expect(header).toHaveAttribute("title", labelText)
+  })
+
+  it("sin `labelText` no se inventa un `title`", () => {
+    render(
+      <ComplianceCalendar
+        caption="Cobertura por faena"
+        columns={[{ key: "2026-11", label: "Nov" }]}
+        rows={[{ id: "w1", label: "Faena Norte", cells: [{ status: "ok" as const }] }]}
+      />,
+    )
+
+    expect(screen.getByRole("rowheader", { name: "Faena Norte" })).not.toHaveAttribute("title")
+  })
+})

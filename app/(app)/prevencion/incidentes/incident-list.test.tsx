@@ -197,6 +197,35 @@ function TopBarSearch({ value }: { value: string }) {
   return null
 }
 
+describe("lista de incidentes — el plazo legal vencido llega a la fila", () => {
+  it("la fila marcada como atrasada dice «Plazo legal vencido»; la que no lo está no lo dice", () => {
+    renderList({
+      incidents: [
+        incident({ id: "inc-1", code: "INC-0001", hasOverdueNotifications: true }),
+        incident({ id: "inc-2", code: "INC-0002", hasOverdueNotifications: false }),
+      ],
+    })
+
+    // La tabla y la tarjeta móvil se pintan juntas en el DOM: al menos una lo dice.
+    expect(screen.getAllByText("Plazo legal vencido").length).toBeGreaterThan(0)
+    const row = screen.getAllByText("INC-0002")[0]!.closest("tr")!
+    expect(within(row).queryByText("Plazo legal vencido")).toBeNull()
+  })
+})
+
+describe("lista de incidentes — la tarjeta móvil no repite la tabla", () => {
+  it("lleva código, tipo, ocurrencia, gravedad y estado, sin botón «Ver» (el código ya enlaza)", () => {
+    const { container } = renderList({ incidents: [incident({ id: "inc-1", code: "INC-0001", location: "Rampa norte" })] })
+
+    const card = container.querySelector("article")!
+    expect(card).toBeTruthy()
+    expect(within(card as HTMLElement).queryByText("Ver incidente")).toBeNull()
+    expect(within(card as HTMLElement).queryByText("Rampa norte")).toBeNull()
+    expect(within(card as HTMLElement).queryByText("Empresa Uno")).toBeNull()
+    expect(within(card as HTMLElement).getByRole("link", { name: "INC-0001" })).toBeTruthy()
+  })
+})
+
 describe("lista de incidentes — el código anterior también se encuentra", () => {
   // La renumeración a folios correlativos dejó el código aleatorio viejo en `legacyCode`
   // y la ficha lo muestra («Código anterior»): quien lo guardó en un correo o un papel

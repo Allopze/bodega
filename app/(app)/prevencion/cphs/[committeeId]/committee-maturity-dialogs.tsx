@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { addMeetingGuestAction, markAgendaSentAction, markMinutesSentToManagementAction } from "../actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface WorkerOption {
   id: string
@@ -50,7 +51,6 @@ export function AddGuestDialog({ meetingId, eligibleWorkers }: { meetingId: stri
   const [mode, setMode] = React.useState<"worker" | "external">("worker")
   const [workerId, setWorkerId] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -61,7 +61,6 @@ export function AddGuestDialog({ meetingId, eligibleWorkers }: { meetingId: stri
       guestName: mode === "external" ? guestName : null,
     }), () => { setOpen(false); setWorkerId("") })
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost">Agregar invitado</Button></DialogTrigger>
@@ -100,7 +99,7 @@ export function AddGuestDialog({ meetingId, eligibleWorkers }: { meetingId: stri
               <Input id="guest-name" name="guestName" required minLength={3} maxLength={200} />
             </Field>
           )}
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             <Button type="submit" disabled={operation.pending || (mode === "worker" && !workerId)}>Agregar</Button>
           </DialogFooter>

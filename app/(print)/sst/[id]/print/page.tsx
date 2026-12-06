@@ -1,5 +1,6 @@
-import { notFound, redirect } from "next/navigation"
+import { notFound } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
+import { redirectPrintRejection } from "@/app/(print)/print-access"
 import { ActaDocument, ACTA_STYLES, loadActaData } from "./document"
 import { PrintTrigger } from "./print-trigger"
 import { MobileDocumentSummary } from "@/components/print/mobile-document-summary"
@@ -12,8 +13,10 @@ export default async function SstPrintPage({ params }: { params: Promise<{ id: s
   let session
   try {
     session = await requirePermission("sst:view")
-  } catch {
-    redirect("/login")
+  } catch (error) {
+    // UIUX-138: con sesión pero sin el permiso, /login rebotaba al inicio sin
+    // decir por qué. El rechazo por permiso va a /forbidden.
+    redirectPrintRejection(error, "/prevencion")
   }
 
   const { id } = await params

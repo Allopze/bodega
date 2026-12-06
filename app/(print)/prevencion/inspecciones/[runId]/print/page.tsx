@@ -24,15 +24,21 @@ interface PageProps { params: Promise<{ runId: string }> }
  * la clave nunca coincidiría.
  *
  * La sesión se resuelve dentro para que el título no se calcule para quien no
- * puede ver la inspección: sin permiso devuelve `"sin-acceso"`, y la página lo
- * convierte en la redirección de siempre.
+ * puede ver la inspección: sin sesión devuelve `"sin-sesion"` y sin permiso
+ * `"sin-acceso"`, y la página manda cada caso a donde corresponde.
  */
 const loadActa = cache(async (runId: string) => {
   let session
   try {
     session = await requirePermission("prevention:inspections:view")
-  } catch {
-    return "sin-acceso" as const
+  } catch (error) {
+    // UIUX-138: el `catch` cubría «sin sesión» y «sin permiso» por igual, y ambos
+    // terminaban en /login; con sesión activa el login rebotaba al inicio sin
+    // explicar que faltaba el permiso (o que la faena queda fuera del alcance).
+    const denied: "sin-sesion" | "sin-acceso" = error instanceof Error && error.message.startsWith("Unauthorized")
+      ? "sin-sesion"
+      : "sin-acceso"
+    return denied
   }
   return loadInspectionActaData(runId, session)
 })
@@ -40,14 +46,15 @@ const loadActa = cache(async (runId: string) => {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { runId } = await params
   const data = await loadActa(runId)
-  if (!data || data === "sin-acceso") return { title: "Acta de inspección" }
+  if (!data || data === "sin-acceso" || data === "sin-sesion") return { title: "Acta de inspección" }
   return { title: `Acta ${data.detail.run.code} · ${data.detail.templateName}` }
 }
 
 export default async function InspectionPrintPage({ params }: PageProps) {
   const { runId } = await params
   const data = await loadActa(runId)
-  if (data === "sin-acceso") redirect("/login")
+  if (data === "sin-sesion") redirect("/login")
+  if (data === "sin-acceso") redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/inspecciones")}`)
   if (!data) notFound()
 
   const run = data.detail.run

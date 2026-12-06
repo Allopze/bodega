@@ -13,6 +13,7 @@ import { TableCell, TableRow } from "@/components/ui/table"
 import { countOf } from "@/lib/utils"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { saveRiskFactorAction, setRiskFactorActiveAction } from "../actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 /** Misma forma que `listRiskFactors()`; el `usageCount` es lo que permite
  *  advertir antes de desactivar un factor que todavía clasifica filas del RE-04. */
@@ -25,7 +26,6 @@ export function RiskFactorsAdmin({ factors }: { factors: Factor[] }) {
   // matriz, y `router.refresh()` los vuelve a leer sin recargar la página.
   const operation = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
   const current = editing && editing !== "new" ? editing : null
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -36,7 +36,6 @@ export function RiskFactorsAdmin({ factors }: { factors: Factor[] }) {
       sortOrder: String(form.get("sortOrder") ?? ""),
     }), () => setEditing(null))
   }
-
   return (
     <PageContainer width="form">
       <PageHeader
@@ -95,7 +94,7 @@ export function RiskFactorsAdmin({ factors }: { factors: Factor[] }) {
             <Field label="Nombre" required><Input name="name" defaultValue={current?.name ?? ""} required minLength={2} /></Field>
             <Field label="Código" required helper="Minúsculas, números y guion bajo."><Input name="code" defaultValue={current?.code ?? ""} required minLength={2} pattern="[a-z0-9_]+" /></Field>
             <Field label="Orden" required helper="Menor número, más arriba en la lista."><Input name="sortOrder" type="number" min={0} max={10000} defaultValue={current?.sortOrder ?? 200} required /></Field>
-            {operation.message && <p role="status" className="text-sm text-[var(--color-danger-ink)]">{operation.message}</p>}
+            <OperationMessage operation={operation} />
             <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
           </form>
         </DialogContent>

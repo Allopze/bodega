@@ -9,6 +9,7 @@ import { EPP_REQUIREMENT_SCOPE_LABELS, EPP_REQUIREMENT_INPUT_SCOPES } from "@/li
 import { createEppRequirementAction, updateEppRequirementAction, deactivateEppRequirementAction } from "./actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 // Misma lista que valida el servidor: el filtro local podía divergir del enum.
 const SCOPE_TYPES = EPP_REQUIREMENT_INPUT_SCOPES
@@ -21,7 +22,7 @@ export function NewRequirementDialog({ eppTypes, families, worksites, allowOrgWi
   families: FamilyOption[]
   worksites: { id: string; name: string }[]
   /**
-   * `resolveWorksiteScope(session).mode === "all"`. Un requisito global o por
+  * `resolveWorksiteScope(session).mode === "all"`. Un requisito global o por
    * cargo no lleva faena y rige en todas: el servidor sólo lo acepta de quien
    * tiene alcance total (`requireRequirementScope`). Ofrecérselo a un usuario
    * de faena terminaba siempre en un error al enviar.
@@ -37,7 +38,6 @@ export function NewRequirementDialog({ eppTypes, families, worksites, allowOrgWi
   const [worksiteId, setWorksiteId] = React.useState("")
   const [preferredFamilyId, setPreferredFamilyId] = React.useState("_none")
   const operation = useOperation()
-
   const eligibleFamilies = families.filter((family) => family.eppTypeId === eppTypeId)
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -54,7 +54,6 @@ export function NewRequirementDialog({ eppTypes, families, worksites, allowOrgWi
       preferredFamilyId: preferredFamilyId === "_none" ? null : preferredFamilyId,
     }), () => setOpen(false))
   }
-
   // El diálogo sigue montado tras crear: parte de cero al abrir.
   return (
     <Dialog open={open} onOpenChange={(value) => {
@@ -135,7 +134,7 @@ export function NewRequirementDialog({ eppTypes, families, worksites, allowOrgWi
           <Field label="Fundamento" hint="Mínimo 10 caracteres. Norma o riesgo que exige este EPP.">
             <Textarea name="reason" required minLength={10} maxLength={2000} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -151,7 +150,6 @@ export function EditRequirementDialog({ id, currentEnforcement, currentReason }:
   const [open, setOpen] = React.useState(false)
   const [enforcement, setEnforcement] = React.useState(currentEnforcement)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -161,7 +159,6 @@ export function EditRequirementDialog({ id, currentEnforcement, currentReason }:
       reason: String(form.get("reason") ?? "").trim() || undefined,
     }), () => setOpen(false))
   }
-
   // Al abrir se parte de la exigibilidad guardada, no de una edición abandonada.
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setEnforcement(currentEnforcement); setOpen(value) }}>
@@ -191,7 +188,7 @@ export function EditRequirementDialog({ id, currentEnforcement, currentReason }:
           <Field label="Fundamento" hint="Deja en blanco para mantener el actual.">
             <Textarea name="reason" defaultValue={currentReason} minLength={10} maxLength={2000} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar cambios</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -202,7 +199,6 @@ export function EditRequirementDialog({ id, currentEnforcement, currentReason }:
 export function DeactivateRequirementDialog({ id }: { id: string }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -211,7 +207,6 @@ export function DeactivateRequirementDialog({ id }: { id: string }) {
       reason: String(form.get("reason") ?? "").trim(),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -233,7 +228,7 @@ export function DeactivateRequirementDialog({ id }: { id: string }) {
           <Field label="Motivo de desactivación" hint="Mínimo 10 caracteres. Ej: norma derogada, cargo eliminado.">
             <Textarea name="reason" required minLength={10} maxLength={2000} />
           </Field>
-          {operation.message && <p role="status" className="text-sm text-[var(--color-danger)]">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancelar</Button>
             <Button type="submit" variant="destructive" disabled={operation.pending}>Desactivar</Button>

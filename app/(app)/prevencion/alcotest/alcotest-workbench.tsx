@@ -4,6 +4,7 @@ import * as React from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
@@ -14,7 +15,8 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { MONTH_LABELS } from "@/lib/services/pdtp/constants"
-import { MONTH_NAMES, formatDateTime } from "@/lib/utils"
+import { MONTH_NAMES, formatDateTime, toLocalInputValue } from "@/lib/utils"
+import { isOfflineFailure } from "@/lib/hooks/use-operation"
 import type {
   listAlcoholTestDispatches, listAlcoholTests, listAlcotestEquipment, listAlcotestWorkers,
 } from "@/lib/services/prevention-alcotest"
@@ -51,10 +53,11 @@ const NO_EQUIPMENT = "__none__"
 
 const SHIFT_LABEL: Record<string, string> = { dia: "Día", noche: "Noche" }
 
-/** Valor para <input type="datetime-local">, en hora local del navegador. */
-function localDatetimeInputValue(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, "0")
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+const OFFLINE_SAVE_MESSAGE = "Sin conexión: no se pudo enviar. Revisa la señal e inténtalo de nuevo."
+const GENERIC_SAVE_MESSAGE = "No se pudo completar la acción. Inténtalo de nuevo."
+
+function saveFailureMessage(error: unknown): string {
+  return isOfflineFailure(error) ? OFFLINE_SAVE_MESSAGE : GENERIC_SAVE_MESSAGE
 }
 
 function previousPeriod(): { year: number; month: number } {
@@ -322,9 +325,7 @@ function RegisterTestDialog({
       setWorksiteId(selectedWorksiteId ?? worksites[0]?.id ?? "")
       setSlotId(NO_SLOT)
       setFiles([])
-      // Hora local del navegador, no UTC: `datetime-local` la interpreta como
-      // hora de pared de quien la ve, y toISOString() la habría adelantado.
-      setPerformedAt(localDatetimeInputValue(new Date()))
+      setPerformedAt(toLocalInputValue(new Date()))
     }
   }
 
@@ -358,6 +359,8 @@ function RegisterTestDialog({
       })
       if (!res.ok) { setError(res.message ?? "No se pudo registrar el control."); return }
       onOpenChange(false); onSaved()
+    } catch (error) {
+      setError(saveFailureMessage(error))
     } finally {
       setPending(false)
     }
@@ -394,7 +397,7 @@ function RegisterTestDialog({
         <Field label="Turno" required><Select value={shift} onValueChange={setShift}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="dia">Día</SelectItem><SelectItem value="noche">Noche</SelectItem></SelectContent></Select></Field>
         <Field label="Resultado" required><Select value={result} onValueChange={(value) => setResult(value as "negativo" | "positivo")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="negativo">Negativo</SelectItem><SelectItem value="positivo">Positivo</SelectItem></SelectContent></Select></Field>
       </div>
-      <Field label="Fecha y hora" required><Input type="datetime-local" value={performedAt} onChange={(event) => setPerformedAt(event.target.value)} /></Field>
+      <Field label="Fecha y hora" htmlFor="alcotest-performed-at-date" required><DateTimePicker id="alcotest-performed-at" value={performedAt} onChange={setPerformedAt} /></Field>
 
       {/* Sin casilla el control se registra igual: uno extraordinario —una
           fiscalización sorpresa, un ingreso fuera de turno— no llena ninguna y
@@ -498,6 +501,8 @@ function DispatchDialog({
       const res = await recordAlcoholTestDispatchAction({ worksiteId, year, month, recipient, slotId: hasSlot ? slotId : null })
       if (!res.ok) { setError(res.message ?? "No se pudo registrar el envío."); return }
       onOpenChange(false); onSaved()
+    } catch (error) {
+      setError(saveFailureMessage(error))
     } finally {
       setPending(false)
     }

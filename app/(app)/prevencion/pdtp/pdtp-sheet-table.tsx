@@ -207,13 +207,13 @@ type PdtpSheetTableProps = {
   initialStatusFilter?: PdtpActivityStatusFilter | "all"
   aggregateWorksiteNames?: Record<string, string>
   /** Objetivos del programa, ordenados. Sin objetivos (la mayoría de los
-   *  programas hoy), la tabla se comporta exactamente igual que antes: sin
+  *  programas hoy), la tabla se comporta exactamente igual que antes: sin
    *  filtro ni agrupación. */
   objectives?: ObjectiveSummary[]
   /** Id de objetivo seleccionado por `?objetivo=` en el visor transversal. */
   objectiveFilter?: string
   /**
-   * Fase 5 — asignación nominal vigente hoy en la faena seleccionada, por
+  * Fase 5 — asignación nominal vigente hoy en la faena seleccionada, por
    * actividad. Esta vista muestra TODAS las actividades (a diferencia de
    * Pendientes, que sólo muestra lo propio): el chip dice de quién es cada una.
    */
@@ -225,7 +225,7 @@ type PdtpSheetTableProps = {
   /** Día chileno de hoy (`AAAA-MM-DD`), resuelto en el servidor. */
   today?: string
   /**
-   * PREV-I03: actividades que esta persona puede registrar en la faena (las de
+  * PREV-I03: actividades que esta persona puede registrar en la faena (las de
    * su cargo, las asignadas a ella). Sin la lista se ofrece todo —Prevención—.
    * Esconde el botón; la frontera real es el servidor.
    */
@@ -263,7 +263,6 @@ export function PdtpSheetTable({
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const [statusFilter, setStatusFilter] = React.useState<PdtpActivityStatusFilter | "all">(initialStatusFilter)
-
   React.useEffect(() => setStatusFilter(initialStatusFilter), [initialStatusFilter])
   const [density, toggleDensity] = usePdtpDensity()
   const [planViewMode, setPlanViewMode] = usePdtpPlanViewMode()
@@ -273,8 +272,7 @@ export function PdtpSheetTable({
   const planViewDescription = planViewMode === "historico"
     ? "Plan / ejecutado incluye todas las semanas registradas aplicables a la faena; el estado sigue lo exigible desde la activación."
     : "Plan / ejecutado y estado consideran sólo las semanas exigibles desde la activación; las exclusiones por faena se respetan en ambos modos."
-
-  // PREV-C06: la ÚNICA derivación de estado de la tabla. Conteos, filtro,
+    // PREV-C06: la ÚNICA derivación de estado de la tabla. Conteos, filtro,
   // badge, filas de la vista semanal y la celda de "Registrar" pasan por acá;
   // el KPI "Atrasadas" del tablero usa la misma `pdtpSheetActivityStatus`.
   // "Hoy" viene del servidor (`today`) para no depender del reloj del navegador.
@@ -292,38 +290,32 @@ export function PdtpSheetTable({
     statusCache.set(activity.id, resolved)
     return resolved
   }
-
   const plannedQuantityForCurrentWeek = (activity: PdtpSheetView["activities"][number]) =>
     activity.effectiveSchedule
       .filter((cell) => cell.month === currentPeriod.month && cell.week === currentPeriod.week)
       .reduce((total, cell) => total + cell.plannedQuantity, 0)
-
-  // El filtro por objetivo se aplica antes de derivar semana/anual: así el
+      // El filtro por objetivo se aplica antes de derivar semana/anual: así el
   // conteo por estado, la paginación y el estado vacío de "sin actividades
   // esta semana" ya reflejan sólo el objetivo elegido.
   const objectiveFilteredActivities = objectiveFilter
     ? view.activities.filter((activity) => activity.objectiveId === objectiveFilter)
     : view.activities
-
-  // `?asignado=yo`: la vista sigue pudiendo mostrarlo todo, pero deja verlo
+    // `?asignado=yo`: la vista sigue pudiendo mostrarlo todo, pero deja verlo
   // acotado a lo propio sin tener que ir a Pendientes.
   const objectiveScopedActivities = assigneeFilterUserId
     ? objectiveFilteredActivities.filter((activity) =>
         (assigneesByActivity[activity.id] ?? EMPTY_ASSIGNEE_LIST).some((person) => person.userId === assigneeFilterUserId),
       )
     : objectiveFilteredActivities
-
-  // D9: la vista semanal también muestra lo atrasado, aunque esta semana no
+    // D9: la vista semanal también muestra lo atrasado, aunque esta semana no
   // tenga plan. Es la vista de trabajo de la faena y el destino del KPI
   // "Atrasadas": sin esto el tile contaba filas que la lista no mostraba.
   const weeklyActivities = objectiveScopedActivities.filter(
     (activity) => plannedQuantityForCurrentWeek(activity) > 0 || statusOf(activity).status === "overdue",
   )
-
   // Derive status for all activities in the current view
   const viewActivities = viewMode === "semana" ? weeklyActivities : objectiveScopedActivities
   const sourceActivities = viewActivities
-
   // Las dos vistas paginan de a 30 con el mismo `Pagination` y la página en
   // `?page=`. W8: la semanal cortaba en 30 sin botón ni páginas, y la
   // actividad 31 en adelante no se podía ver ni registrar. La anual ofrecía en
@@ -357,7 +349,6 @@ export function PdtpSheetTable({
     }
     return counts
   })()
-
   // Apply filter, then pagination for large tables. "en_cero" no es un
   // `PdtpActivityStatus` exacto: es `pending ∪ overdue` sin `coverage`/
   // `closed_on_time`, el mismo criterio que `zeroActivityIds` en
@@ -372,8 +363,7 @@ export function PdtpSheetTable({
           isPdtpActivityZeroThisMonth(activity, activity.effectiveMonthlyPlanned, activity.approvedMonthlyExecuted, currentPeriod),
         )
       : sourceActivities.filter((activity) => statusOf(activity).status === statusFilter)
-
-  // La paginación se mide sobre lo que realmente se ve: si el filtro de estado
+      // La paginación se mide sobre lo que realmente se ve: si el filtro de estado
   // deja pocas filas no hay nada que paginar, y el contador del botón tiene que
   // hablar de esas filas y no del total sin filtrar.
   const totalActivityCount = filteredActivities.length
@@ -382,7 +372,6 @@ export function PdtpSheetTable({
   // la lista se acorte) cae en la última en vez de mostrar una tabla vacía.
   const currentPage = Math.min(page, totalPages)
   const displayActivities = filteredActivities.slice((currentPage - 1) * ROWS_PER_PAGE, currentPage * ROWS_PER_PAGE)
-
   const goToPage = (next: number) => {
     setPage(next)
     const params = new URLSearchParams(searchParams.toString())
@@ -393,15 +382,13 @@ export function PdtpSheetTable({
     // página nueva se abría a la altura donde estaba el botón.
     tableRef.current?.scrollTo?.({ top: 0 })
   }
-
   // La agrupación por objetivo sólo aplica a la vista anual y sólo si el
   // programa declaró objetivos: fuera de eso, un único grupo "Actividades",
   // exactamente como se veía antes de que existieran los objetivos.
   const groupedActivities = viewMode === "anual" && objectives.length > 0
     ? groupActivitiesByObjective(displayActivities, objectives)
     : [{ label: "Actividades", activities: displayActivities }]
-
-  const rowPy = density === "compact" ? "py-1.5" : "py-3"
+    const rowPy = density === "compact" ? "py-1.5" : "py-3"
 
   return (
     <div className="space-y-4">
@@ -421,26 +408,36 @@ export function PdtpSheetTable({
               router.replace(`${pathname}${params.size ? `?${params}` : ""}`, { scroll: false })
             }}
           />
-          <PdtpDensityToggle density={density} onToggle={toggleDensity} />
-          {viewMode === "anual" && (
-            <>
-              <PdtpPlanViewToggle mode={planViewMode} onChange={setPlanViewMode} />
-              <button
-                type="button"
-                onClick={toggleMonthsExpanded}
-                className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-              >
-                {monthsExpanded ? "Colapsar meses" : `Ver todos los meses (${visibleMonths.length}/12)`}
-              </button>
-            </>
-          )}
+          {/* Densidad, semántica de las cifras y meses no recortan el
+              conjunto: son cómo se lee la tabla. Estaban en la misma fila que
+              los chips y las empujaban a dos líneas antes de la primera
+              actividad (A2, UIUX-111). */}
+          <details className="relative">
+            <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-[var(--radius-md)] border border-[var(--color-border-control)] bg-[var(--color-surface)] px-2.5 text-xs font-medium text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] sm:min-h-0 sm:h-[34px]">
+              Opciones de tabla
+            </summary>
+            <div className="mt-2 flex flex-col items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-sm">
+              <PdtpDensityToggle density={density} onToggle={toggleDensity} />
+              {viewMode === "anual" && (
+                <>
+                  <PdtpPlanViewToggle mode={planViewMode} onChange={setPlanViewMode} />
+                  <button
+                    type="button"
+                    onClick={toggleMonthsExpanded}
+                    className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
+                  >
+                    {monthsExpanded ? "Colapsar meses" : `Ver todos los meses (${visibleMonths.length}/12)`}
+                  </button>
+                  {planViewDescription && (
+                    <p id="pdtp-plan-view-description" className="max-w-sm text-xs text-[var(--color-text-muted)]">
+                      {planViewDescription}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          </details>
         </div>
-      )}
-
-      {viewMode === "anual" && sourceActivities.length > 0 && (
-        <p id="pdtp-plan-view-description" className="text-xs text-[var(--color-text-muted)]">
-          {planViewDescription}
-        </p>
       )}
 
       {viewMode === "semana" ? (

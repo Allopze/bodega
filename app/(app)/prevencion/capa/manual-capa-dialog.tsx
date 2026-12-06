@@ -27,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { todayInChile } from "@/lib/utils"
 import { createManualCapaActionAction } from "./actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 export function ManualCapaDialog({ worksites }: { worksites: { id: string; name: string }[] }) {
   const [open, setOpen] = useState(false)
@@ -37,7 +38,6 @@ export function ManualCapaDialog({ worksites }: { worksites: { id: string; name:
   const [evidenceRequired, setEvidenceRequired] = useState(true)
   const operation = useOperation()
   const router = useRouter()
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const v = new FormData(event.currentTarget)
@@ -63,7 +63,6 @@ export function ManualCapaDialog({ worksites }: { worksites: { id: string; name:
       },
     )
   }
-
   if (worksites.length === 0) return null
 
   return (
@@ -116,7 +115,7 @@ export function ManualCapaDialog({ worksites }: { worksites: { id: string; name:
               <Textarea name="evidenceExemptionReason" required minLength={10} />
             </Field>
           )}
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear acción</Button></DialogFooter>
         </form>
       </DialogContent>

@@ -13,8 +13,10 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
+import { PdtpNoActiveProgramState } from "@/components/prevention/pdtp-no-active-program-state"
 import { PdtpAplicabilidadClient, type AssigneesMap, type ExclusionsMap, type ParamsMap } from "./pdtp-aplicabilidad-client"
 import { CreatePdtpRevisionButton } from "../[programId]/create-pdtp-revision-button"
+import { readPdtpYearProgramState } from "../pdtp-year-program"
 
 export const metadata: Metadata = { title: "Aplicabilidad por faena (PDTP SG-SST)" }
 
@@ -25,10 +27,8 @@ export default async function PdtpAplicabilidadPage() {
   } catch {
     redirect("/forbidden")
   }
-
   if (!can(session, "prevention:pdtp:view")) redirect("/forbidden")
   const canManage = can(session, "prevention:pdtp:program:manage")
-
   // La matriz es operativa para el período actual. Un programa histórico
   // activo de otro año no debe desplazar la versión vigente de este período.
   // PREV-C03.7: el período operativo (en enero puede seguir siendo el año anterior).
@@ -37,25 +37,28 @@ export default async function PdtpAplicabilidadPage() {
     .where(and(eq(pdtpPrograms.status, "active"), eq(pdtpPrograms.year, period.year)))
     .orderBy(desc(pdtpPrograms.version))
     .limit(1)
-
-  const program = programs[0]
+    const program = programs[0]
   if (!program) {
+    const yearState = await readPdtpYearProgramState(period.year)
     return (
       <PageContainer>
         <PageHeader
           title="Aplicabilidad por faena"
-          description="Sin programa PDTP activo en el sistema."
+          description="Exclusiones, sujetos esperados y metas de cobertura por faena."
           breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención", href: "/prevencion" }, { label: "Programa de trabajo", href: "/prevencion/pdtp" }, { label: "Aplicabilidad por faena" }]} />}
         />
-        <EmptyState
-          title={`Sin programa preventivo activo para ${period.year}`}
-          description="Crea o activa un programa anual antes de configurar exclusiones, sujetos y metas por faena."
-          action={canManage ? <Button asChild><Link href="/prevencion/pdtp/nuevo">Crear programa</Link></Button> : undefined}
+        <PdtpNoActiveProgramState
+          year={period.year}
+          state={yearState.state}
+          programId={yearState.programId}
+          programVersion={yearState.programVersion}
+          programStatus={yearState.programStatus}
+          canManage={canManage}
+          description="Con el programa vigente se configuran las exclusiones, los sujetos y las metas por faena."
         />
       </PageContainer>
     )
   }
-
   // Lista de actividades del programa
   const activities = await db.select({
     id: pdtpActivities.id,
@@ -67,8 +70,7 @@ export default async function PdtpAplicabilidadPage() {
     .from(pdtpActivities)
     .where(eq(pdtpActivities.programId, program.id))
     .orderBy(pdtpActivities.n)
-
-  // Scope de faenas del usuario con conteo de trabajadores activos
+    // Scope de faenas del usuario con conteo de trabajadores activos
   const scope = resolveWorksiteScope(session)
   const scopedWorksites = await db.select({
     id: worksites.id,
@@ -79,8 +81,7 @@ export default async function PdtpAplicabilidadPage() {
     .from(worksites)
     .where(scope.mode === "some" ? inArray(worksites.id, scope.ids) : scope.mode === "all" ? sql`true` : sql`false`)
     .orderBy(worksites.name)
-
-  const activityIds = activities.map((a) => a.id)
+    const activityIds = activities.map((a) => a.id)
   const programMembers = await listPdtpProgramWorksites(program.id)
   const effectiveWorksiteIds = resolveProgramWorksiteIds(
     programMembers.map((member) => member.worksiteId),
@@ -94,32 +95,27 @@ export default async function PdtpAplicabilidadPage() {
   const hasUndeclaredActiveScope = program.status === "active"
     && !program.appliesToAllWorksites
     && programMembers.length === 0
-
-  // Exclusiones registradas
+    // Exclusiones registradas
   const exclusionsRows = activityIds.length > 0 && worksiteIds.length > 0
     ? await db.select().from(pdtpActivityWorksiteExclusions)
         .where(and(inArray(pdtpActivityWorksiteExclusions.activityId, activityIds), inArray(pdtpActivityWorksiteExclusions.worksiteId, worksiteIds)))
     : []
-
-  const exclusionsMap: ExclusionsMap = {}
+    const exclusionsMap: ExclusionsMap = {}
   for (const row of exclusionsRows) {
     exclusionsMap[`${row.activityId}:${row.worksiteId}`] = { reason: row.reason }
   }
-
   // Parámetros por faena (R1 sujetos, R2 cobertura)
   const paramsRows = activityIds.length > 0 && worksiteIds.length > 0
     ? await db.select().from(pdtpActivityWorksiteParams)
         .where(and(inArray(pdtpActivityWorksiteParams.activityId, activityIds), inArray(pdtpActivityWorksiteParams.worksiteId, worksiteIds)))
     : []
-
-  const paramsMap: ParamsMap = {}
+    const paramsMap: ParamsMap = {}
   for (const row of paramsRows) {
     paramsMap[`${row.activityId}:${row.worksiteId}`] = {
       expectedSubjectCount: row.expectedSubjectCount,
       targetCoveragePercent: row.targetCoveragePercent != null ? Number(row.targetCoveragePercent) : null,
     }
   }
-
   // Asignación nominal vigente hoy (Fase 5): quién responde por cada actividad
   // en cada faena. Sin asignado, la actividad la ven todos los del cargo.
   const today = todayInChile()
@@ -142,13 +138,11 @@ export default async function PdtpAplicabilidadPage() {
         ))
         .orderBy(users.name)
     : []
-
-  const assigneesMap: AssigneesMap = {}
+    const assigneesMap: AssigneesMap = {}
   for (const row of assigneeRows) {
     const key = `${row.activityId}:${row.worksiteId}`
     assigneesMap[key] = [...(assigneesMap[key] ?? []), row.name]
   }
-
   return (
     <PageContainer>
       <PageHeader

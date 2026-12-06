@@ -9,12 +9,12 @@ import { Textarea } from "@/components/ui/textarea"
 import { createEmergencyPlanAction } from "./actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 export function NewPlanDialog({ worksites }: { worksites: { id: string; name: string }[] }) {
   const [open, setOpen] = React.useState(false)
   const [worksiteId, setWorksiteId] = React.useState(worksites[0]?.id ?? "")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -25,7 +25,6 @@ export function NewPlanDialog({ worksites }: { worksites: { id: string; name: st
       description: description || null,
     }), () => setOpen(false))
   }
-
   // El diálogo sigue montado tras crear: parte de cero al abrir.
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setWorksiteId(worksites[0]?.id ?? ""); setOpen(value) }}>
@@ -43,7 +42,7 @@ export function NewPlanDialog({ worksites }: { worksites: { id: string; name: st
           </Field>
           <Field label="Título" error={operation.fieldError("title")}><Input name="title" required minLength={3} maxLength={200} placeholder="Plan de emergencia Faena Central" /></Field>
           <Field label="Descripción" hint="Opcional." error={operation.fieldError("description")}><Textarea name="description" maxLength={5000} /></Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear</Button></DialogFooter>
         </form>
       </DialogContent>

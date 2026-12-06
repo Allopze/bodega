@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { createMiperAction } from "./actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 export type CreationWorksite = { id: string; name: string; vigenteId: string | null; vigentePeriod: number | null; vigenteIsLegacy: boolean; vigenteHasUnsentChanges: boolean }
 
@@ -52,7 +53,6 @@ function NewMiperForm({ worksites, currentYear, initialWorksiteId, onCreated }: 
   const operation = useOperation()
   const worksite = worksites.find((item) => item.id === worksiteId)
   const canCopy = Boolean(worksite?.vigenteId && !worksite.vigenteIsLegacy)
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -67,7 +67,6 @@ function NewMiperForm({ worksites, currentYear, initialWorksiteId, onCreated }: 
       if (typeof id === "string") router.push(`/prevencion/miper/${id}?tab=resumen&ficha=1`)
     })
   }
-
   return (
     <form onSubmit={submit} className="space-y-4">
       <DialogHeader>
@@ -102,7 +101,7 @@ function NewMiperForm({ worksites, currentYear, initialWorksiteId, onCreated }: 
           vigente antes de crear el período nuevo.
         </p>
       )}
-      {operation.message && <p role="status" className="text-sm text-[var(--color-danger-ink)]">{operation.message}</p>}
+      <OperationMessage operation={operation} />
       <DialogFooter><Button type="submit" disabled={operation.pending || !worksiteId}>Crear borrador</Button></DialogFooter>
     </form>
   )

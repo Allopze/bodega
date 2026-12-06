@@ -4,6 +4,7 @@ import * as React from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DatePicker } from "@/components/ui/date-picker"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
@@ -20,6 +21,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { MONTH_NAMES, formatDateTime, toLocalInputValue } from "@/lib/utils"
+import { isOfflineFailure } from "@/lib/hooks/use-operation"
 import {
   GRD_COMMITTEE_MIN_HEADCOUNT, GRD_MATRIX_STATUS_LABELS, GRD_STRUCTURE_LABELS,
 } from "@/lib/prevention/cgrd"
@@ -52,9 +54,21 @@ const MATRIX_STATUS_VARIANT: Record<string, "outline" | "warning" | "info" | "su
   draft: "outline", published: "success", superseded: "outline",
 }
 
+const OFFLINE_SAVE_MESSAGE = "Sin conexión: no se pudo enviar. Revisa la señal e inténtalo de nuevo."
+const GENERIC_SAVE_MESSAGE = "No se pudo completar la acción. Inténtalo de nuevo."
+
+/** Sin red la Server Action rechaza: el diálogo tiene que decirlo, no quedarse mudo. */
+function saveFailureMessage(error: unknown): string {
+  return isOfflineFailure(error) ? OFFLINE_SAVE_MESSAGE : GENERIC_SAVE_MESSAGE
+}
+
 async function handle(promise: Promise<{ ok: boolean; message?: string }>, onDone: (message?: string) => void) {
-  const result = await promise
-  onDone(result.ok ? undefined : (result.message ?? "No se pudo completar la acción."))
+  try {
+    const result = await promise
+    onDone(result.ok ? undefined : (result.message ?? "No se pudo completar la acción."))
+  } catch (error) {
+    onDone(saveFailureMessage(error))
+  }
 }
 
 /**
@@ -183,7 +197,7 @@ export function CgrdWorkbench({
           declarar que sus sesiones no aplican — con el comité como condición,
           esas casillas existían en la base y no se veían en ninguna pantalla. */}
       {selectedWorksiteId && (
-        <section className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <Card className="mt-4 p-4">
           <h2 className="mb-2 text-sm font-semibold text-[var(--color-text)]">Sesiones que el programa espera</h2>
           {selectedMonth !== null && (
             <FilterToolbar
@@ -208,13 +222,13 @@ export function CgrdWorkbench({
             activationPeriod={activationPeriod}
             onRecord={(input) => recordGrdMeetingSlotStatusAction(input)}
           />
-        </section>
+        </Card>
       )}
 
       {/* La matriz GRD es de la faena, no del comité: la N°80 aplica también
           a una faena con coordinador. Vive fuera del bloque del comité por eso. */}
       {selectedWorksiteId && (
-        <section className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <Card className="mt-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[var(--color-text)]">Matriz GRD</h2>
             {canEditMatrix && !hasDraft && <Button type="button" size="sm" variant="secondary" onClick={() => setNewMatrixOpen(true)}>Nueva versión</Button>}
@@ -259,13 +273,13 @@ export function CgrdWorkbench({
               )}
             </div>
           )}
-        </section>
+        </Card>
       )}
 
       {!selectedWorksiteId ? (
         <EmptyState title="Sin faenas visibles" description="No tienes faenas asignadas para gestionar el CGRD." />
       ) : structure?.coordinator && !committee ? (
-        <section className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <Card className="mt-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-[var(--color-text)]">Coordinador de gestión del riesgo de desastres</h2>
@@ -294,7 +308,7 @@ export function CgrdWorkbench({
           <p className="mt-2 text-xs text-[var(--color-text-subtle)]">
             Constituir el comité reemplaza esta designación: la norma pide un órgano, no dos.
           </p>
-        </section>
+        </Card>
       ) : !committee ? (
         <EmptyState
           title={structure?.required === "coordinator" ? "Sin coordinador designado" : "Sin comité vigente"}
@@ -312,7 +326,7 @@ export function CgrdWorkbench({
         />
       ) : (
         <>
-          <section className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+          <Card className="mt-4 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-[var(--color-text)]">{committee.name}</h2>
@@ -358,10 +372,10 @@ export function CgrdWorkbench({
                 </ul>
               )}
             </div>
-          </section>
+          </Card>
 
 
-          <section className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+          <Card className="mt-4 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-[var(--color-text)]">Actas de reunión</h2>
               {canManageMeetings && <Button type="button" size="sm" variant="secondary" onClick={() => setRecordMeetingOpen(true)}>Registrar acta</Button>}
@@ -399,9 +413,9 @@ export function CgrdWorkbench({
                 ))}
               </ul>
             )}
-          </section>
+          </Card>
 
-          <section className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+          <Card className="mt-4 p-4">
             <h2 className="text-sm font-semibold text-[var(--color-text)]">Acuerdos</h2>
             <p className="mt-1 text-xs text-[var(--color-text-subtle)]">
               Cada acuerdo del acta se persigue como acción correctiva en CAPA: el estado que se muestra es el de
@@ -426,7 +440,7 @@ export function CgrdWorkbench({
                 ))}
               </ul>
             )}
-          </section>
+          </Card>
         </>
       )}
 
@@ -476,6 +490,8 @@ function ConstituteDialog({ open, onOpenChange, worksiteId, onDone }: { open: bo
       setFieldErrors(result.ok ? {} : (result.fieldErrors ?? {}))
       if (result.ok) { onOpenChange(false); setName(""); setConstitutedOn(""); setMandateEndsOn(""); setEvidenceUrl("") }
       onDone(result.ok ? undefined : result.message)
+    } catch (error) {
+      onDone(saveFailureMessage(error))
     } finally { setPending(false) }
   }
 
@@ -504,6 +520,8 @@ function AddMemberDialog({ open, onOpenChange, committeeId, workers, onDone }: {
       const result = await addGrdMemberAction({ committeeId, workerId, role })
       if (result.ok) onOpenChange(false)
       onDone(result.ok ? undefined : result.message)
+    } catch (error) {
+      onDone(saveFailureMessage(error))
     } finally { setPending(false) }
   }
 
@@ -528,6 +546,8 @@ function NewMatrixDialog({ open, onOpenChange, worksiteId, onDone }: { open: boo
       const result = await createGrdMatrixDraftAction({ worksiteId, title, revisionReason })
       if (result.ok) { onOpenChange(false); setTitle(""); setRevisionReason("") }
       onDone(result.ok ? undefined : result.message)
+    } catch (error) {
+      onDone(saveFailureMessage(error))
     } finally { setPending(false) }
   }
 
@@ -555,6 +575,8 @@ function AddThreatDialog({ open, onOpenChange, matrixId, onDone }: { open: boole
       const result = await addGrdThreatAction({ matrixId, name, origin, historicalAnalysis, legalRequirement, workPlan })
       if (result.ok) { onOpenChange(false); setName(""); setHistoricalAnalysis(""); setLegalRequirement(""); setWorkPlan("") }
       onDone(result.ok ? undefined : result.message)
+    } catch (error) {
+      onDone(saveFailureMessage(error))
     } finally { setPending(false) }
   }
 
@@ -586,6 +608,8 @@ function PublishMatrixDialog({ matrix, onClose, onDone }: { matrix: Matrix | nul
       const result = await publishGrdMatrixAction({ matrixId: matrix.id, expectedVersion: matrix.version, evidenceUrl })
       if (result.ok) onClose()
       onDone(result.ok ? undefined : result.message)
+    } catch (error) {
+      onDone(saveFailureMessage(error))
     } finally { setPending(false) }
   }
 
@@ -645,6 +669,8 @@ function RecordMeetingDialog({ open, onOpenChange, committeeId, openSlots, onDon
       setFieldErrors(result.ok ? {} : (result.fieldErrors ?? {}))
       if (result.ok) { onOpenChange(false); reset() }
       onDone(result.ok ? undefined : result.message)
+    } catch (error) {
+      onDone(saveFailureMessage(error))
     } finally { setPending(false) }
   }
 
@@ -740,6 +766,8 @@ function DesignateCoordinatorDialog({ open, onOpenChange, worksiteId, workers, o
       setFieldErrors(result.ok ? {} : (result.fieldErrors ?? {}))
       if (result.ok) onOpenChange(false)
       onDone(result.ok ? undefined : result.message)
+    } catch (error) {
+      onDone(saveFailureMessage(error))
     } finally { setPending(false) }
   }
 

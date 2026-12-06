@@ -197,6 +197,26 @@ describe("EvaluationDetail", () => {
       render(<EvaluationDetail {...defaultProps} responses={[]} />)
       expect(screen.getByText("Sin resultado de cumplimiento")).toBeDefined()
     })
+
+    // UIUX-118: «Cumplimiento 100.0 %» sobre media lista se leía como aprobado,
+    // y el punto decimal no es es-CL.
+    it("dice sobre qué se mide el cumplimiento y usa porcentajes es-CL", () => {
+      const responses = [
+        { id: "r-1", evaluationId: "eval-1", seccionId: "documentacion_requisitos", itemId: "contrato_trabajo", estado: "cumple", observacion: null, accionCorrectiva: null },
+        { id: "r-2", evaluationId: "eval-1", seccionId: "documentacion_requisitos", itemId: "induccion_irl", estado: "no_cumple", observacion: null, accionCorrectiva: null },
+      ]
+      const { container } = render(<EvaluationDetail {...defaultProps} responses={responses} />)
+      expect(screen.getByText(/Cumplimiento sobre lo respondido:/)).toBeDefined()
+      // Ni «100.0 %» ni ningún decimal con punto: el porcentaje va con es-CL.
+      expect(container.textContent).not.toMatch(/\d\.\d\s?%/)
+      expect(container.textContent).not.toMatch(/Cumplimiento (?!sobre)/)
+    })
+
+    it("pluraliza los ítems pendientes sin «ítem(s)»", () => {
+      render(<EvaluationDetail {...defaultProps} />)
+      expect(screen.getByRole("status")).not.toHaveTextContent(/\(s\)/)
+      expect(screen.getByRole("status")).toHaveTextContent(/ítems obligatorios|ítem obligatorio/)
+    })
   })
 
   describe("readonly mode", () => {

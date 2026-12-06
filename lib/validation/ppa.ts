@@ -150,7 +150,7 @@ export const ppaVerificationSchema = z.object({
   expectedPpaVersion: z.number().int().positive(),
   expectedCapaVersion: z.number().int().positive(),
   accepted: z.boolean(),
-  comment: z.string().trim().min(5).max(2000),
+  comment: reasonSchema("la decisión de verificación"),
   effectivenessStatus: z.enum(["effective", "not_required"]).optional(),
   effectivenessAssessment: z.string().trim().max(3000).optional(),
   segregationExceptionReason: z.string().trim().max(2000).optional(),
@@ -159,7 +159,7 @@ export const ppaVerificationSchema = z.object({
   if (!value.effectivenessStatus) {
     ctx.addIssue({ code: "custom", path: ["effectivenessStatus"], message: "Evalúa la eficacia del control." })
   }
-  if ((value.effectivenessAssessment?.length ?? 0) < 5) {
+  if (!isValidReason(value.effectivenessAssessment ?? "")) {
     ctx.addIssue({ code: "custom", path: ["effectivenessAssessment"], message: "Documenta la evaluación de eficacia." })
   }
 })
@@ -176,14 +176,14 @@ export const ppaCancelSchema = z.object({
   ppaId: z.string().min(1),
   expectedPpaVersion: z.number().int().positive(),
   expectedCapaVersion: z.number().int().positive().optional(),
-  reason: z.string().trim().min(5).max(2000),
+  reason: reasonSchema("por qué se cancela"),
 })
 export type PpaCancelInput = z.infer<typeof ppaCancelSchema>
 
 export const ppaCloseSchema = z.object({
   ppaId: z.string().min(1),
   expectedPpaVersion: z.number().int().positive(),
-  comment: z.string().trim().min(5).max(2000),
+  comment: reasonSchema("el cierre del PPA"),
 })
 export type PpaCloseInput = z.infer<typeof ppaCloseSchema>
 

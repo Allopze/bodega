@@ -20,19 +20,23 @@ export function ProgramDiffusionCard({ status, canManageUsers }: { status: PdtpP
   const complete = status.groups.filter((group) => group.complete).length
 
   return (
-    <section
+    <details
       aria-labelledby="pdtp-diffusion-title"
       className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
     >
-      <h2 id="pdtp-diffusion-title" className="text-sm font-semibold text-[var(--color-text)]">
-        Toma de conocimiento del programa
-      </h2>
+      <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-3 gap-y-1 [&::-webkit-details-marker]:hidden">
+        <CaretDown size={14} className="shrink-0 self-center text-[var(--color-text-subtle)]" aria-hidden />
+        <h2 id="pdtp-diffusion-title" className="text-sm font-semibold text-[var(--color-text)]">
+          Toma de conocimiento del programa
+        </h2>
+        <span className="text-xs tabular-nums text-[var(--color-text-subtle)]">
+          {complete} de {status.groups.length} padrones completos
+        </span>
+      </summary>
       <p className="mt-1 text-sm text-[var(--color-text-muted)]">
         {status.programActive
           ? "Queda registrada la primera vez que cada responsable abre esta versión del programa. Con el padrón completo se acredita la difusión (N°2 y N°3)."
           : "Se registra sólo sobre la versión activa: cuando esta versión se active, cada responsable tendrá que abrirla."}
-        {" "}
-        <span className="tabular-nums">{complete} de {status.groups.length}</span> padrones completos.
       </p>
 
       <ul className="mt-3 divide-y divide-[var(--color-border)] border-y border-[var(--color-border)]">
@@ -108,6 +112,6 @@ export function ProgramDiffusionCard({ status, canManageUsers }: { status: PdtpP
           )
         })}
       </ul>
-    </section>
+    </details>
   )
 }

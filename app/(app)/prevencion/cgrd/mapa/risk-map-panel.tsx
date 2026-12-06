@@ -13,6 +13,7 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { normalizeRiskLevel, riskLevelColor, riskLevelLabel } from "@/lib/prevention/risk-levels"
 import { addRiskMapMarkerAction, removeRiskMapMarkerAction } from "./actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface RiskMapMarker {
   id: string
@@ -89,11 +90,9 @@ export function RiskMapPanel({ worksites, layouts, entriesByWorksite, canEdit }:
     const qs = params.toString()
     router.replace(qs ? `?${qs}` : "", { scroll: false })
   }, [router, searchParams])
-
   if (worksites.length === 0) {
     return <EmptyState icon={<MapTrifold size={24} />} title="Sin faenas en tu alcance" description="Cuando tengas faenas asignadas podrás cargar su plano de riesgos." />
   }
-
   return (
     <div className="space-y-4">
       <OptionSelect
@@ -126,7 +125,6 @@ function RiskMapImage({ layout, entries, canEdit }: { layout: RiskMapLayout; ent
   const imgRef = React.useRef<HTMLImageElement>(null)
   const [pendingPoint, setPendingPoint] = React.useState<{ xPct: number; yPct: number } | null>(null)
   const [selectedMarker, setSelectedMarker] = React.useState<RiskMapMarker | null>(null)
-
   function handleClick(event: React.MouseEvent<HTMLDivElement>) {
     if (!canEdit || !imgRef.current) return
     const rect = imgRef.current.getBoundingClientRect()
@@ -134,14 +132,12 @@ function RiskMapImage({ layout, entries, canEdit }: { layout: RiskMapLayout; ent
     const yPct = Math.round(((event.clientY - rect.top) / rect.height) * 10_000) / 100
     setPendingPoint({ xPct, yPct })
   }
-
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (!canEdit || event.target !== event.currentTarget) return
     if (event.key !== "Enter" && event.key !== " ") return
     event.preventDefault()
     setPendingPoint({ xPct: 50, yPct: 50 })
   }
-
   return (
     <div className="space-y-2">
       <div
@@ -202,7 +198,6 @@ function UploadLayoutDialog({ worksiteId, replacing }: { worksiteId: string; rep
   const [open, setOpen] = React.useState(false)
   const [uploading, setUploading] = React.useState(false)
   const [error, setError] = React.useState("")
-
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError("")
@@ -228,7 +223,6 @@ function UploadLayoutDialog({ worksiteId, replacing }: { worksiteId: string; rep
       setUploading(false)
     }
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm">{replacing ? "Reemplazar plano" : "Cargar plano"}</Button></DialogTrigger>
@@ -262,7 +256,6 @@ function PlaceMarkerDialog({ layoutId, point, entries, onClose }: {
 }) {
   const [riskEntryId, setRiskEntryId] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -271,7 +264,6 @@ function PlaceMarkerDialog({ layoutId, point, entries, onClose }: {
       layoutId, riskEntryId, xPct: point.xPct, yPct: point.yPct, label: label || null,
     }), onClose)
   }
-
   return (
     <Dialog open onOpenChange={(value) => { if (!value) onClose() }}>
       <DialogContent>
@@ -299,7 +291,7 @@ function PlaceMarkerDialog({ layoutId, point, entries, onClose }: {
           <Field label="Etiqueta" hint="Opcional. Ej. Bodega 3.">
             <Input name="label" maxLength={200} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || !riskEntryId}>Ubicar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -309,7 +301,6 @@ function PlaceMarkerDialog({ layoutId, point, entries, onClose }: {
 
 function MarkerDetailDialog({ marker, canEdit, onClose }: { marker: RiskMapMarker; canEdit: boolean; onClose: () => void }) {
   const operation = useOperation()
-
   return (
     <Dialog open onOpenChange={(value) => { if (!value) onClose() }}>
       <DialogContent>
@@ -318,7 +309,7 @@ function MarkerDetailDialog({ marker, canEdit, onClose }: { marker: RiskMapMarke
           <DialogDescription>{marker.label ?? "Sin etiqueta."}</DialogDescription>
         </DialogHeader>
         <MetaBadge meta={{ label: `${riskLevelLabel(marker.riskLevel)}`, variant: ["high", "critical"].includes(normalizeRiskLevel(marker.riskLevel) ?? "") ? "danger" : "warning" }} />
-        {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+        <OperationMessage operation={operation} />
         <DialogFooter>
           {canEdit && (
             <Button

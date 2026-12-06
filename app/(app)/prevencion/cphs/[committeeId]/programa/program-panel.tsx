@@ -34,6 +34,7 @@ import {
   createProgramAction,
   linkActivityToMeetingAction,
 } from "../../actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface ActivityItem {
   id: string
@@ -105,7 +106,6 @@ export function ProgramHeaderActions({ committeeId, committeeActive, selected, m
 export function ProgramPanel({ committeeId, committeeActive, programs, selected, members, meetings, canManage }: Props) {
   const router = useRouter()
   const [activityFilter, setActivityFilter] = React.useState<ActivityFilter>("all")
-
   if (programs.length === 0 || !selected) {
     return (
       <EmptyState
@@ -116,7 +116,6 @@ export function ProgramPanel({ committeeId, committeeActive, programs, selected,
       />
     )
   }
-
   const summary = selected.summary
   const metrics = [
     { id: "total", filter: "all" as const, label: "Actividades", value: summary.total, detail: `Año ${selected.year}` },
@@ -139,7 +138,6 @@ export function ProgramPanel({ committeeId, committeeActive, programs, selected,
     if (activityFilter === "due") return derived === "done" || derived === "overdue"
     return derived === activityFilter
   })
-
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 overflow-hidden border-y border-[var(--color-border)] lg:grid-cols-4">
@@ -257,7 +255,6 @@ export function ProgramPanel({ committeeId, committeeActive, programs, selected,
 function NewProgramDialog({ committeeId }: { committeeId: string }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -266,7 +263,6 @@ function NewProgramDialog({ committeeId }: { committeeId: string }) {
       year: Number(form.get("year")),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Nuevo programa</Button></DialogTrigger>
@@ -279,7 +275,7 @@ function NewProgramDialog({ committeeId }: { committeeId: string }) {
           <Field label="Año">
             <Input name="year" type="number" min={2020} max={2100} required defaultValue={new Date().getFullYear()} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -312,7 +308,6 @@ function CloseProgramDialog({ programId, year, version, summary }: {
 }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Cerrar programa</Button></DialogTrigger>
@@ -329,7 +324,7 @@ function CloseProgramDialog({ programId, year, version, summary }: {
             Cierra con <strong>{summary.done} de {summary.total}</strong> actividad(es) realizada(s)
             {summary.overdue > 0 && <> y <strong>{summary.overdue} atrasada(s)</strong> que quedarán así en el registro</>}.
           </p>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             <Button
               disabled={operation.pending}
@@ -350,7 +345,6 @@ function NewActivityDialog({ programId, members }: { programId: string; members:
   const [responsibleId, setResponsibleId] = React.useState("")
   const [riskTopic, setRiskTopic] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -368,7 +362,6 @@ function NewActivityDialog({ programId, members }: { programId: string; members:
       riskTopic: riskTopic || null,
     }), () => { setOpen(false); setResponsibleId(""); setRiskTopic("") })
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm">Agregar actividad</Button></DialogTrigger>
@@ -421,7 +414,7 @@ function NewActivityDialog({ programId, members }: { programId: string; members:
               options={Object.entries(PROGRAM_RISK_TOPIC_LABELS).map(([value, label]) => ({ value, label }))}
             />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Agregar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -437,7 +430,6 @@ function CompleteActivityDialog({ activity, meetings }: {
   const [meetingId, setMeetingId] = React.useState(activity.reviewedInMeetingId ?? "")
   const [mode, setMode] = React.useState<"complete" | "cancel">("complete")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -457,7 +449,6 @@ function CompleteActivityDialog({ activity, meetings }: {
           reason: note,
         }), () => setOpen(false))
   }
-
   // La sesión se vuelve a leer al abrir: "Vincular a sesión" puede haberla
   // cambiado mientras este diálogo seguía montado con la del primer render.
   return (
@@ -506,7 +497,7 @@ function CompleteActivityDialog({ activity, meetings }: {
               </Field>
             </>
           )}
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -521,12 +512,10 @@ function LinkMeetingDialog({ activityId, meetings }: {
   const [open, setOpen] = React.useState(false)
   const [meetingId, setMeetingId] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     operation.run(() => linkActivityToMeetingAction({ activityId, meetingId }), () => { setOpen(false); setMeetingId("") })
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost">Vincular a sesión</Button></DialogTrigger>
@@ -548,7 +537,7 @@ function LinkMeetingDialog({ activityId, meetings }: {
               }))}
             />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || !meetingId}>Vincular</Button></DialogFooter>
         </form>
       </DialogContent>

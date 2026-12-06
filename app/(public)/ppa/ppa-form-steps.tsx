@@ -10,6 +10,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { useOnlineStatus } from "@/lib/pwa/use-online-status"
 import { SiNo } from "./ppa-form-sino"
 import type { PpaFormProps } from "./ppa-form.types"
 import type { MatchedWorker } from "./use-ppa-identity"
@@ -62,8 +63,8 @@ export function PpaIdentityStep({
   err,
   handleVerifyRut, toggleManual, resetIdentity,
 }: PpaIdentityStepProps) {
+  const online = useOnlineStatus()
   const isVerifyButtonDisabled = !rutSearch || searchingWorker
-
   return <>
     <section className="flex flex-col gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
       <h2 className="text-base font-semibold">Identificación</h2>
@@ -92,7 +93,7 @@ export function PpaIdentityStep({
               <Button
                 type="button"
                 onClick={handleVerifyRut}
-                disabled={isVerifyButtonDisabled}
+                disabled={isVerifyButtonDisabled || !online}
                 variant="secondary"
                 className="shrink-0 px-4"
               >
@@ -100,6 +101,13 @@ export function PpaIdentityStep({
               </Button>
             </div>
           </Field>
+
+          {!online && (
+            <p className="rounded-[var(--radius-lg)] border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-3 text-sm text-[var(--color-warning-ink)]">
+              Sin conexión: no podemos verificar tu RUT. Usa «No estoy en la lista (identificación manual)»;
+              tu PPA quedará pendiente de validación y se enviará cuando vuelva la señal.
+            </p>
+          )}
 
           {matchedWorker && (
             <div className="flex flex-col gap-1 rounded-md border border-[var(--color-success)] bg-[var(--color-success-tint)] p-3 text-sm text-[var(--color-success-ink)]">
@@ -145,13 +153,9 @@ export function PpaIdentityStep({
         </div>
       )}
 
-      <button
-        type="button"
-        className="self-start text-sm font-medium text-[var(--color-primary)] underline"
-        onClick={toggleManual}
-      >
+      <Button type="button" variant="ghost" className="w-full justify-start" onClick={toggleManual}>
         {manual ? "Volver a verificación por RUT" : "No estoy en la lista (identificación manual)"}
-      </button>
+      </Button>
     </section>
 
     {eligiblePermits.length > 0 && (
@@ -242,7 +246,7 @@ export function PpaRiskControlsStep({
 
     <section className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
       <p className="text-base font-medium">¿Tengo todos los controles implementados?</p>
-      <div id="controles-minimos" className="flex flex-col gap-2" tabIndex={-1}>
+      <div id="controles-minimos" className="flex flex-col gap-1 [&_label]:min-h-11" tabIndex={-1}>
         {controlOptions.map((control) => (
           <Checkbox
             key={control.value}

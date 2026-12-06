@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { Button } from "@/components/ui/button"
+import { ExportLink } from "@/components/ui/export-button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
@@ -40,7 +41,7 @@ export default async function DocumentRegularizationPage() {
               <Link href="/prevencion/privacidad/auditoria">Revisar accesos sensibles</Link>
             </Button>
             <Button asChild size="sm">
-              <a href="/api/prevencion/documentacion/integrity/export" download>Exportar hallazgos Excel</a>
+              <ExportLink href="/api/prevencion/documentacion/integrity/export" label="Exportar hallazgos" />
             </Button>
           </div>
         )}

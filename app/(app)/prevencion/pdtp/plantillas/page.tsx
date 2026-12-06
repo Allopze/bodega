@@ -1,15 +1,17 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { ClipboardText } from "@phosphor-icons/react/dist/ssr"
 import { can, requireAuth } from "@/lib/auth/can"
 import { listPdtpTemplatesWithVersions } from "@/lib/services/prevention-pdtp"
+import { getPdtpOperationalYears } from "@/lib/services/pdtp/operational-years"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
+import { PdtpNoActiveProgramState } from "@/components/prevention/pdtp-no-active-program-state"
 import { countOf, formatDate } from "@/lib/utils"
+import { readPdtpYearProgramState } from "../pdtp-year-program"
 
 export const metadata: Metadata = { title: "Plantillas de programas preventivos" }
 
@@ -18,9 +20,14 @@ export default async function PdtpTemplatesPage() {
   try { session = await requireAuth() }
   catch { redirect("/forbidden") }
   if (!can(session, "prevention:pdtp:program:manage")) redirect("/forbidden")
-
-  const templates = await listPdtpTemplatesWithVersions()
-
+  const [templates, year] = await Promise.all([
+    listPdtpTemplatesWithVersions(),
+    getPdtpOperationalYears().then((years) => years.primary),
+  ])
+  const yearState = await readPdtpYearProgramState(year)
+  // Con un programa del año ya existente «Crear programa» no lleva a ninguna
+  // parte útil: el formulario responde que ya existe (UIUX-12).
+  const canCreateProgram = yearState.state === "ninguno"
   return (
     <PageContainer width="workbench">
       <PageHeader
@@ -31,18 +38,32 @@ export default async function PdtpTemplatesPage() {
           { label: "Programa de trabajo", href: "/prevencion/pdtp" },
           { label: "Plantillas" },
         ]} />}
-        actions={<Button asChild size="sm"><Link href="/prevencion/pdtp/nuevo">Crear programa</Link></Button>}
+        actions={canCreateProgram
+          ? <Button asChild size="sm"><Link href="/prevencion/pdtp/nuevo">Crear programa</Link></Button>
+          : undefined}
       />
 
       {templates.length === 0 ? (
         <EmptyState
-          icon={<ClipboardText size={24} />}
           title="Aún no hay plantillas publicadas"
           description="Completa un programa borrador y publícalo desde el paso Revisión para reutilizar su estructura sin copiar ejecuciones ni firmas."
           action={<Button asChild><Link href="/prevencion/pdtp">Abrir programas</Link></Button>}
         />
       ) : (
         <div className="space-y-4">
+          {yearState.state === "borrador" || yearState.state === "en revisión" ? (
+            <PdtpNoActiveProgramState
+              year={year}
+              state={yearState.state}
+              programId={yearState.programId}
+              programVersion={yearState.programVersion}
+              programStatus={yearState.programStatus}
+              canManage
+              compact
+              align="start"
+              description={`Una plantilla se fija a un programa nuevo, no al de ${year}.`}
+            />
+          ) : null}
           {templates.map((template) => (
             <section key={template.id} className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
               {/* Reflow 390 px: el bloque de texto es un ítem flex; sin `min-w-0`
@@ -63,9 +84,12 @@ export default async function PdtpTemplatesPage() {
                         <span className="text-sm font-semibold text-[var(--color-text)]">Versión {version.version}</span>
                         {index === 0 && <MetaBadge meta={{ label: "Actual", variant: "info" }} />}
                       </div>
-                      <p className="mt-1 font-mono text-2xs text-[var(--color-text-subtle)]" title={version.contentDigest}>
-                        Huella {version.contentDigest.slice(0, 12)}…
-                      </p>
+                      {/* La huella SHA-256 identifica la foto para auditoría: va
+                          en el detalle, no como texto de la tarjeta (UIUX-245). */}
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-xs text-[var(--color-text-muted)]">Ver huella de contenido</summary>
+                        <p className="mt-1 break-all font-mono text-2xs text-[var(--color-text-subtle)]">{version.contentDigest}</p>
+                      </details>
                       <p className="mt-1 text-xs text-[var(--color-text-muted)]">
                         Publicada {formatDate(version.publishedAt)}
                       </p>

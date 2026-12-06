@@ -16,6 +16,7 @@ import type { ProgramScheduleKind } from "@/lib/prevention/miper/schedule"
 import type { ProgramActionView } from "@/lib/services/miper/program-queries"
 import { todayInChile } from "@/lib/utils"
 import { retireProgramActionAction, saveProgramActionAction } from "../actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 /** Frecuencia de la actividad (§7.4). El enum nunca se muestra crudo. */
 export const SCHEDULE_KIND_LABEL: Record<ProgramScheduleKind, string> = {
@@ -67,7 +68,7 @@ export function ProgramActionDialog({
   open?: boolean
   onOpenChange?: (open: boolean) => void
   /**
-   * A dónde vuelve el foco al cerrar. Abierto desde un menú, el foco quedaba en
+  * A dónde vuelve el foco al cerrar. Abierto desde un menú, el foco quedaba en
    * el ítem que ya no existe y caía al `body`; el disparador es el lugar natural.
    */
   returnFocusRef?: React.RefObject<HTMLElement | null>
@@ -81,7 +82,6 @@ export function ProgramActionDialog({
   const [scheduleKind, setScheduleKind] = React.useState<string>("monthly")
   const [startsOn, setStartsOn] = React.useState(todayInChile())
   const operation = useOperation()
-
   // Al abrir, el formulario vuelve a la actividad de la fila: el diálogo queda
   // montado entre ediciones y heredaría el estado de la anterior. Se ajusta
   // durante el render al cambiar `open` (no en un efecto, que pintaba un cuadro
@@ -98,12 +98,10 @@ export function ProgramActionDialog({
       operation.setMessage("")
     }
   }
-
   function setOpen(value: boolean) {
     setOpenState(value)
     onOpenChange?.(value)
   }
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -120,7 +118,6 @@ export function ProgramActionDialog({
       startsOn,
     }), () => { setOpen(false); onSaved?.() })
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
@@ -178,7 +175,7 @@ export function ProgramActionDialog({
               <Input name="responsibleName" maxLength={300} disabled={responsibleUserId !== ""} placeholder="Comité paritario, jefatura de turno" />
             </Field>
           </div>
-          {operation.message && <p role="status" className="text-sm text-[var(--color-text-muted)]">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             <Button type="submit" disabled={operation.pending}>{action ? "Guardar actividad" : "Agregar actividad"}</Button>
           </DialogFooter>

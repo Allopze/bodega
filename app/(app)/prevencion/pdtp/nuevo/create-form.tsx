@@ -66,7 +66,6 @@ function PdtpCreateProgramFields({
   const [year, setYear] = React.useState(() => suggestedYear)
   // `null` = sin elección explícita: vale la recomendada (D20, copiar el año anterior).
   const [chosenOrigin, setChosenOrigin] = React.useState<Origin | null>(null)
-
   const existing = existingPrograms
     .filter((program) => program.year === year)
     .sort((left, right) => right.version - left.version)[0]
@@ -80,7 +79,6 @@ function PdtpCreateProgramFields({
       ? "previous_program"
       : candidate ? "previous_program" : "base"
   const canCreate = !existing && (origin === "previous_program" ? Boolean(candidate) : Boolean(baseRevision))
-
   return (
     <form action={formAction} className="space-y-6 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs sm:p-6">
       <Field
@@ -102,13 +100,13 @@ function PdtpCreateProgramFields({
       </Field>
 
       {existing ? (
-        <Callout tone="info" title={`El programa ${year} ya existe`}>
+        <Callout tone="info" title={existing.status === "active" ? `El programa ${year} ya está vigente` : `El programa ${year} ya existe y aún no se activa`}>
           <p>
             Versión v{existing.version}, {pdtpProgramStatusLabel(existing.status).toLowerCase()},{" "}
-            {CREATION_MODE_LABEL[existing.creationMode] ?? "creado anteriormente"}. No se crea otro para el mismo año.
+            {CREATION_MODE_LABEL[existing.creationMode] ?? "creado anteriormente"}. No se crea otro para el mismo año: lo que falta se resuelve dentro de ese programa.
           </p>
           <Link className="mt-2 inline-flex font-medium text-[var(--color-primary-ink)] hover:underline" href={`/prevencion/pdtp/${existing.id}`}>
-            Abrir el programa {year}
+            {existing.status === "active" ? `Abrir el programa ${year}` : `Abrir el programa ${year} (v${existing.version})`}
           </Link>
         </Callout>
       ) : (

@@ -66,7 +66,7 @@ export function BacklogStatusList({ backlog }: { backlog: FulfillmentBacklog }) 
       {backlog.pending > 0 && (
         <div className="flex items-center gap-2">
           <MetaBadge meta={{ label: String(backlog.pending), variant: "warning" }} dot />
-          <span className="text-sm text-[var(--color-text-muted)]">{pluralize(backlog.pending, "evento")} {pluralize(backlog.pending, "pendiente")} de reintento</span>
+          <span className="text-sm text-[var(--color-text-muted)]">{pluralize(backlog.pending, "evento")} {pluralize(backlog.pending, "pendiente")} de acreditarse</span>
         </div>
       )}
       {backlog.rejected > 0 && (
@@ -124,7 +124,7 @@ export function BacklogDetails({ backlog }: { backlog: FulfillmentBacklog }) {
           servicio para el preflight de cableado. */}
       {backlog.lastErrorDescription && (
         <p className="mt-2 text-xs text-[var(--color-text-subtle)]">
-          Último error: {backlog.lastErrorDescription}
+          Lo último que no se pudo acreditar: {backlog.lastErrorDescription}
         </p>
       )}
     </>
@@ -154,7 +154,7 @@ export async function FulfillmentBacklogPanel({ programId, worksiteIds, backlog:
   return (
     <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-[var(--color-text)]">Libro de cumplimiento</h2>
+        <h2 className="text-sm font-semibold text-[var(--color-text)]">Registros sin acreditar</h2>
       </div>
 
       <BacklogStatusList backlog={backlog} />

@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { captureStatusLabel, type CaptureSaveState } from "@/lib/prevention/inspection-capture"
 import { cn } from "@/lib/utils"
 import type { OfflineCloseEntry } from "../_hooks/use-offline-close-queue"
@@ -74,6 +75,9 @@ export function RunCaptureMessages({
   state, rejection, mirrorFailed, restoreNotice, pendingRestore, resyncing,
   onRecover, onDiscard, onViewCurrent, onRetry, onRecoverPending, onDiscardPending,
 }: RunCaptureMessagesProps) {
+  // Descartar borra lo único que existe de esos cambios (el servidor nunca los
+  // recibió): un toque junto a «Recuperar» no basta.
+  const [discardRequested, setDiscardRequested] = React.useState<"conflict" | "pending" | null>(null)
   return (
     <>
       {state.kind === "conflict" && (
@@ -81,7 +85,7 @@ export function RunCaptureMessages({
           <p>Tus cambios sin guardar siguen en este dispositivo.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="secondary" loading={resyncing} onClick={onRecover}>Recuperar mis cambios</Button>
-            <Button type="button" size="sm" variant="ghost" disabled={resyncing} onClick={onDiscard}>Descartar mis cambios</Button>
+            <Button type="button" size="sm" variant="ghost-danger" disabled={resyncing} onClick={() => setDiscardRequested("conflict")}>Descartar mis cambios</Button>
           </div>
         </Callout>
       )}
@@ -125,7 +129,7 @@ export function RunCaptureMessages({
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="secondary" onClick={onRecoverPending}>Recuperar mis cambios</Button>
-            <Button type="button" size="sm" variant="ghost" onClick={onDiscardPending}>Descartar</Button>
+            <Button type="button" size="sm" variant="ghost-danger" onClick={() => setDiscardRequested("pending")}>Descartar</Button>
           </div>
         </Callout>
       )}
@@ -142,6 +146,21 @@ export function RunCaptureMessages({
           Había cambios de este dispositivo sin enviar que ya no se pueden guardar porque la inspección está {restoreNotice.statusLabel}.
         </Callout>
       )}
+
+      <ConfirmDialog
+        open={discardRequested !== null}
+        onOpenChange={(next) => { if (!next) setDiscardRequested(null) }}
+        title="Descartar los cambios sin enviar"
+        description="Se perderán los cambios guardados en este teléfono. No se puede deshacer."
+        confirmLabel="Descartar los cambios"
+        variant="destructive"
+        onConfirm={() => {
+          const target = discardRequested
+          setDiscardRequested(null)
+          if (target === "conflict") onDiscard()
+          else if (target === "pending") onDiscardPending()
+        }}
+      />
     </>
   )
 }
@@ -163,15 +182,27 @@ export function OfflineClosePanel({
   onRecover: () => void
   onDiscard: () => void
 }) {
+  const [discardRequested, setDiscardRequested] = React.useState(false)
   if (entry.rejected) {
     return (
-      <Callout tone="danger" role="alert" title="No se pudo enviar el cierre guardado en este dispositivo">
-        <p>{entry.lastError ?? "El servidor no aceptó el cierre."}</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="secondary" onClick={onRecover}>Recuperar el cierre</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={onDiscard}>Descartar</Button>
-        </div>
-      </Callout>
+      <>
+        <Callout tone="danger" role="alert" title="No se pudo enviar el cierre guardado en este dispositivo">
+          <p>{entry.lastError ?? "El servidor no aceptó el cierre."}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="secondary" onClick={onRecover}>Recuperar el cierre</Button>
+            <Button type="button" size="sm" variant="ghost-danger" onClick={() => setDiscardRequested(true)}>Descartar</Button>
+          </div>
+        </Callout>
+        <ConfirmDialog
+          open={discardRequested}
+          onOpenChange={setDiscardRequested}
+          title="Descartar el cierre guardado"
+          description="Se perderá el cierre guardado en este teléfono. No se puede deshacer."
+          confirmLabel="Descartar el cierre"
+          variant="destructive"
+          onConfirm={onDiscard}
+        />
+      </>
     )
   }
   return (

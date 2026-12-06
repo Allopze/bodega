@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react"
+/**
+ * UIUX-122 — las validaciones del panel de seguimiento del PPA vivían sólo en un
+ * toast: aparecía unos segundos y no decía cuál campo fallaba. Ahora el error se
+ * ancla al campo con `Field error` (role="alert") y el umbral del motivo es el
+ * único del repo (`isValidReason`, 10 caracteres), no el 3/5 de antes.
+ */
+import { render, screen, fireEvent } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
@@ -7,6 +13,7 @@ vi.mock("../actions", () => ({
   addPpaEvidenceAction: vi.fn(), authorizePpaRestartAction: vi.fn(), cancelPpaAction: vi.fn(),
   closePpaAction: vi.fn(), declarePpaCorrectionAction: vi.fn(), verifyPpaCorrectionAction: vi.fn(),
 }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { PpaWorkflowPanel } from "./ppa-workflow-panel"
 
@@ -28,5 +35,53 @@ describe("PpaWorkflowPanel permission visibility", () => {
     />)
     expect(screen.queryByText("Autorizar reinicio de la tarea")).not.toBeInTheDocument()
     expect(screen.getByText("Verificar controles")).toBeInTheDocument()
+  })
+})
+
+describe("PpaWorkflowPanel validaciones por campo", () => {
+  function renderClose() {
+    return render(<PpaWorkflowPanel
+      ppaId="p1" ppaVersion={2} status="autorizado" verified
+      capa={{ id: "c1", version: 4, status: "verified", evidenceCount: 1 }}
+      canCorrect={false} canVerify={false} canAuthorize={false} canCancel={false} canClose
+    />)
+  }
+
+  it("el motivo de cierre corto marca el campo con un error, no sólo un toast", () => {
+    renderClose()
+    fireEvent.change(screen.getByLabelText("Observación de cierre"), { target: { value: "ok" } })
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar administrativamente" }))
+    const error = screen.getByRole("alert")
+    expect(error).toHaveTextContent("Explica la observación de cierre en al menos 10 caracteres")
+    expect(screen.getByLabelText("Observación de cierre")).toHaveAttribute("aria-invalid", "true")
+  })
+
+  it("diez caracteres ya pasan el umbral único del repositorio", () => {
+    renderClose()
+    fireEvent.change(screen.getByLabelText("Observación de cierre"), { target: { value: "Cierre ok." } })
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar administrativamente" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("la cancelación exige el mismo motivo de 10 caracteres y lo marca en su campo", () => {
+    render(<PpaWorkflowPanel
+      ppaId="p1" ppaVersion={2} status="detenido" verified={false}
+      capa={{ id: "c1", version: 1, status: "in_progress", evidenceCount: 0 }}
+      canCorrect={false} canVerify={false} canAuthorize={false} canCancel canClose={false}
+    />)
+    fireEvent.change(screen.getByLabelText("Motivo obligatorio"), { target: { value: "no va" } })
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar cancelación" }))
+    expect(screen.getByRole("alert")).toHaveTextContent("Explica por qué se cancela la tarea en al menos 10 caracteres")
+  })
+
+  it("la referencia de la evidencia se valida en su campo, no con un aviso efímero", () => {
+    render(<PpaWorkflowPanel
+      ppaId="p1" ppaVersion={2} status="en_correccion" verified={false}
+      capa={{ id: "c1", version: 1, status: "in_progress", evidenceCount: 0 }}
+      canCorrect canVerify={false} canAuthorize={false} canCancel={false} canClose={false}
+    />)
+    fireEvent.change(screen.getByLabelText("Referencia"), { target: { value: "no es una url" } })
+    fireEvent.click(screen.getByRole("button", { name: "Vincular evidencia" }))
+    expect(screen.getByRole("alert")).toHaveTextContent("La evidencia de tipo enlace debe ser una URL http o https")
   })
 })

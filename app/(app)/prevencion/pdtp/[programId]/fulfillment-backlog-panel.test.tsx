@@ -61,6 +61,14 @@ describe("shouldOfferPdtpRevision", () => {
  * `erroredWaitingOnActivation` existía en el servicio desde antes y ningún
  * componente lo consumía. */
 describe("BacklogStatusList — espera por activación separada del error real", () => {
+  // UIUX-120: «reintento» era vocabulario del motor; el panel dice qué pasa
+  // con esos hechos en el lenguaje del usuario.
+  it("no habla de reintentos: dice que los hechos esperan acreditarse", () => {
+    render(<BacklogStatusList backlog={backlog({ pending: 40 })} />)
+    expect(screen.getByText(/de acreditarse/)).toBeInTheDocument()
+    expect(screen.queryByText(/reintento/)).not.toBeInTheDocument()
+  })
+
   it("no pinta nada en rojo cuando todos los eventos esperan la activación", () => {
     render(<BacklogStatusList backlog={backlog({ errored: 47, erroredWaitingOnActivation: 47 })} />)
 

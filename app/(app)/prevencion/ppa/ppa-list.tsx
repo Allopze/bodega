@@ -4,7 +4,7 @@ import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { MagnifyingGlass, ShieldCheck } from "@phosphor-icons/react"
+import { MagnifyingGlass } from "@phosphor-icons/react"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { Input } from "@/components/ui/input"
 import {
@@ -14,22 +14,12 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { DateRangePicker } from "@/components/ui/date-range-picker"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
 import { Pagination } from "@/components/ui/pagination"
-import { cn, formatDateTime } from "@/lib/utils"
+import { cn, formatDateTime, countOf } from "@/lib/utils"
 import type { PpaRow, PpaStats } from "@/lib/services/ppa"
 import { tipoTrabajoLabel } from "@/lib/ppa/types"
 import { listPpaAction, type PpaListClientFilters } from "./actions"
 import { buildPpaDetailHref, buildPpaListFilters, buildPpaListHref, type PpaListFilterState } from "./list-filters"
-
-const QUICK_FILTERS: { value: string; label: string; tone?: "signal"; countKey?: keyof PpaStats }[] = [
-  { value: "",              label: "Todos",         countKey: "total" },
-  { value: "pendientes",    label: "Por revisar",   tone: "signal", countKey: "pendientes" },
-  { value: "detenido",      label: "Detenidos",     tone: "signal", countKey: "detenidos" },
-  { value: "autorizado",    label: "Autorizados",   countKey: "autorizados" },
-  { value: "rechazado",     label: "Rechazados",    countKey: "rechazados" },
-  { value: "aprobado_auto", label: "Aprob. auto",   countKey: "aprobadosAuto" },
-  { value: "en_correccion", label: "En corrección" },
-  { value: "cerrado",       label: "Cerrados" },
-]
+import { PPA_FLOW_STATE_PARAM, PPA_FLOW_TABS, ppaFlowCounts, ppaFlowState } from "./ppa-flow"
 
 interface Props {
   initialRows: PpaRow[]
@@ -99,21 +89,20 @@ export function PpaList({
   const [pending, startTransition] = React.useTransition()
   const { rows, total, page, filters: filterState, loadError } = state
   const { search, estado, worksiteId, dateFrom, dateTo } = filterState
-
+  const soloDetenidos = estado === "detenido"
+  const flow = ppaFlowState(estado)
+  const counts = ppaFlowCounts(stats)
   const filtersActive = !!(estado || worksiteId || search.trim() || dateFrom || dateTo)
   const firstRender = React.useRef(true)
   const latestRequestIdRef = React.useRef(0)
-
   const filters = React.useMemo<PpaListClientFilters>(
     () => buildPpaListFilters(filterState),
     [filterState],
   )
-
   React.useEffect(() => {
     firstRender.current = true
     dispatch({ type: "sync", rows: initialRows, total: initialTotal, page: initialPage, filters: initialFilterState })
   }, [initialRows, initialTotal, initialPage, initialFilterState])
-
   React.useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return }
     const requestId = ++latestRequestIdRef.current
@@ -132,41 +121,36 @@ export function PpaList({
     }, 250)
     return () => clearTimeout(handle)
   }, [filters, page, pageSize, router, filterState])
-
   function onFilterChange(patch: Partial<PpaListFilterState>) {
     dispatch({ type: "filters", patch })
   }
-
   function clearFilters() {
     dispatch({ type: "clearFilters" })
   }
-
   return (
     <div className="flex flex-col gap-3">
-      {/* Quick-filters — underline tabs. `overflow-x-auto` como `TabsList`:
-          seis pestañas con contador miden ~680 px y a 320 px se salían 377 px
-          del pozo del shell, que las recortaba sin forma de alcanzarlas. */}
+      {/* Tira de estados del flujo. `overflow-x-auto` como `TabsList`: a 320 px
+          cinco pestañas con contador se salían del pozo del shell. */}
       <div className="flex max-w-full items-end gap-0 overflow-x-auto border-b border-[var(--color-border)]">
-        {QUICK_FILTERS.map((f) => {
-          const active = estado === f.value
-          const count = stats && f.countKey ? (stats[f.countKey] as number) : null
+        {PPA_FLOW_TABS.map((tab) => {
+          const active = flow === tab.value
+          const count = counts[tab.value]
           return (
             <button
-              key={f.value || "all"}
+              key={tab.value}
               type="button"
-              onClick={() => onFilterChange({ estado: f.value })}
+              title={tab.title}
+              onClick={() => onFilterChange({ estado: PPA_FLOW_STATE_PARAM[tab.value] ?? "" })}
               className={cn(
                 "-mb-px shrink-0 whitespace-nowrap px-3.5 pb-2.5 pt-1 text-sm font-medium",
                 "border-b-2 transition-[color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
                 active
-                  ? f.tone === "signal"
-                    ? "border-[var(--color-signal)] text-[var(--color-signal-ink)]"
-                    : "border-[var(--color-text)] text-[var(--color-text)]"
+                  ? "border-[var(--color-text)] text-[var(--color-text)]"
                   : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-[var(--color-border-strong)]",
               )}
               aria-pressed={active}
             >
-              {f.label}
+              {tab.label}
               {count !== null && (
                 <span className={cn(
                   "ml-1.5 font-mono text-xs tabular-nums",
@@ -178,14 +162,10 @@ export function PpaList({
             </button>
           )
         })}
-        {canReview && (
-          <span className="ml-auto hidden pb-2.5 text-xs text-[var(--color-text-subtle)] sm:inline">
-            Revisa los trabajos detenidos desde su detalle.
-          </span>
-        )}
       </div>
 
-      {/* Filtros detallados */}
+      {/* Filtros detallados. «Sólo trabajos detenidos» es un resultado, no un
+          estado del flujo: vive acá para no mezclar las dos dimensiones. */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex items-center">
           <MagnifyingGlass
@@ -209,6 +189,23 @@ export function PpaList({
             onChange={(val) => onFilterChange({ worksiteId: val })}
             triggerClassName="w-44 h-8 text-xs"
           />
+        )}
+
+        {stats && stats.detenidos > 0 && (
+          <button
+            type="button"
+            onClick={() => onFilterChange({ estado: soloDetenidos ? "" : "detenido" })}
+            aria-pressed={soloDetenidos}
+            className={cn(
+              "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-full)] border px-2.5 text-xs font-medium sm:min-h-[34px]",
+              soloDetenidos
+                ? "border-[var(--color-danger-line)] bg-[var(--color-danger-tint)] text-[var(--color-danger-ink)]"
+                : "border-[var(--color-border-control)] bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]",
+            )}
+          >
+            Sólo trabajos detenidos
+            <span className="font-mono tabular-nums">{stats.detenidos}</span>
+          </button>
         )}
 
         <DateRangePicker
@@ -241,7 +238,6 @@ export function PpaList({
       {rows.length === 0 ? (
         filtersActive ? (
           <EmptyState
-            icon={<ShieldCheck />}
             title="Sin coincidencias"
             description="Ningún PPA coincide con los filtros aplicados."
             action={
@@ -256,7 +252,6 @@ export function PpaList({
           />
         ) : (
           <EmptyState
-            icon={<ShieldCheck />}
             title="Aún no hay PPA registrados"
             description="Comparte el enlace o QR del formulario con tu equipo en terreno para empezar a recibir evaluaciones."
             tone="neutral"
@@ -264,7 +259,10 @@ export function PpaList({
         )
       ) : (
         <>
-          {/* Tabla (md+) */}
+          {/* Tabla (md+). Una sola columna «Estado»: el resultado sólo se marca
+              cuando es «Detenido» (lo anómalo), y la fila entera lleva al
+              detalle en vez de repetir seis enlaces al mismo destino (TB2/TB4,
+              UIUX-113). */}
           <TableRoot className={cn("hidden md:block", pending && "opacity-60 transition-opacity duration-[var(--duration-default)] ease-[var(--ease-out)]")}>
             <Table>
               <TableHeader>
@@ -273,7 +271,6 @@ export function PpaList({
                   <TableHead>Trabajador</TableHead>
                   <TableHead>Faena</TableHead>
                   <TableHead>Tarea</TableHead>
-                  <TableHead>Resultado</TableHead>
                   <TableHead>Estado</TableHead>
                 </TableRow>
               </TableHeader>
@@ -282,28 +279,22 @@ export function PpaList({
                   const href = buildPpaDetailHref(r.id, { estado, worksiteId, search, dateFrom, dateTo }, page)
                   return (
                     <TableRow key={r.id} className="cursor-pointer hover:bg-[var(--color-primary-tint)]">
-                      <TableCell><Link href={href} className="block">{formatDateTime(r.createdAt)}</Link></TableCell>
+                      <TableCell className="text-sm tabular-nums">{formatDateTime(r.createdAt)}</TableCell>
                       <TableCell>
-                        <Link href={href} className="block">
-                          {r.workerName}
-                          {r.manualIdentificacion && (
-                            <MetaBadge meta={{ label: "Manual", variant: "warning" }} className="ml-2" />
-                          )}
+                        <Link href={href} className="block font-medium text-[var(--color-text)] hover:underline">
+                          {r.workerName || "Sin nombre"}
                         </Link>
+                        {r.manualIdentificacion && <MetaBadge meta={{ label: "Manual", variant: "warning" }} className="mt-1" />}
                       </TableCell>
-                      <TableCell><Link href={href} className="block">{r.worksiteName ?? "—"}</Link></TableCell>
-                      <TableCell><Link href={href} className="block">{tipoTrabajoLabel(r.tipoTrabajo)}</Link></TableCell>
+                      <TableCell className="text-sm">{r.worksiteName ?? "—"}</TableCell>
+                      <TableCell className="text-sm">{tipoTrabajoLabel(r.tipoTrabajo)}</TableCell>
                       <TableCell>
-                        <Link href={href} className="block">
-                          {r.resultado === "detenido"
-                            ? <span className="text-[var(--color-danger-ink)]">Detenido</span>
-                            : <span className="text-[var(--color-text-muted)]">Sin detención</span>}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <Link href={href} className="block">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <StateBadge state={r.estado} entity="ppa" size="sm" />
-                        </Link>
+                          {r.resultado === "detenido" && (
+                            <MetaBadge meta={{ label: "Trabajo detenido", variant: "danger" }} size="sm" />
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   )
@@ -335,11 +326,20 @@ export function PpaList({
                   {tipoTrabajoLabel(r.tipoTrabajo)} · {r.worksiteName ?? "—"}
                 </p>
                 <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">{formatDateTime(r.createdAt)}</p>
+                {r.resultado === "detenido" && (
+                  <MetaBadge meta={{ label: "Trabajo detenido", variant: "danger" }} size="sm" className="mt-1.5" />
+                )}
               </Link>
             ))}
             <Pagination page={page} total={total} perPage={pageSize} onPage={(nextPage) => dispatch({ type: "page", page: nextPage })} />
           </div>
         </>
+      )}
+      {rows.length > 0 && (
+        <p className="text-xs text-[var(--color-text-subtle)]">
+          {countOf(total, "PPA", "PPA")} en la vista actual
+          {soloDetenidos ? " · sólo trabajos detenidos" : ""}
+        </p>
       )}
     </div>
   )

@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { Warning } from "@phosphor-icons/react/dist/ssr"
+import { countOf } from "@/lib/utils"
 
 interface Props {
   unclassifiedFamilies: number
@@ -27,11 +28,11 @@ export function CoverageDataHealth({ unclassifiedFamilies, ignoredDeliveries, ca
       <Warning size={18} className="mt-0.5 shrink-0 text-[var(--color-warning)]" />
       <div className="min-w-0 flex-1">
         <p className="font-medium text-[var(--color-text)]">
-          Este cálculo está incompleto: {unclassifiedFamilies} familia(s) de EPP sin clasificar.
+          Este cálculo está incompleto: {countOf(unclassifiedFamilies, "familia de EPP sin clasificar", "familias de EPP sin clasificar")}.
         </p>
         <p className="mt-0.5 text-[var(--color-text-muted)]">
           Una familia sin tipo de EPP no acredita cobertura a nadie
-          {ignoredDeliveries > 0 && <> y {ignoredDeliveries} entrega(s) a trabajador quedaron fuera</>}
+          {ignoredDeliveries > 0 && <> y {countOf(ignoredDeliveries, "entrega a trabajador quedó fuera", "entregas a trabajador quedaron fuera")}</>}
           . Los trabajadores pueden aparecer con brecha aunque hayan recibido el EPP.
           {canFix && (
             <>

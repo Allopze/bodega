@@ -78,6 +78,14 @@ export function PdtpObligationsWorkbench({
   const canReport = (row: ObligationRow) => canExecute && (reportable === null || reportable.has(row.obligation.id))
   const isFiltered = filters.status !== "open" || filters.worksiteId !== "all" || filters.search !== ""
   const hasAnyCase = counts.pending + counts.overdue + counts.reported > 0
+  // Sin actividades operables la lista no se pinta, así que unos tiles con
+  // cifras hablarían de casos que esta pantalla no puede mostrar.
+  const showsList = activities.length > 0
+  const createBlockedReason = activities.length === 0
+    ? "Activa un programa y confirma sus actividades a demanda o por evento para registrar casos."
+    : worksites.length === 0
+      ? "No hay faenas visibles para registrar una necesidad o evento."
+      : null
 
   function openCreate() {
     setCreateOpen(true)
@@ -87,46 +95,47 @@ export function PdtpObligationsWorkbench({
     <PageContainer width="wide">
       <PageHeader
         title="Actividades a demanda y por evento"
-        description="Gestiona casos reales, plazos y evidencias sin inventar cuotas para actividades que no son calendarizadas."
+        description="Casos reales, plazos y evidencias de las actividades no calendarizadas."
         breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Programa de trabajo", href: "/prevencion/pdtp" }, { label: "A demanda y por evento" }]} />}
-        actions={canExecute ? <Button type="button" onClick={openCreate} disabled={activities.length === 0 || worksites.length === 0}>Registrar necesidad o evento</Button> : undefined}
+        actions={canExecute ? (
+          <div className="flex flex-col items-end gap-1">
+            <Button type="button" onClick={openCreate} disabled={createBlockedReason !== null} aria-describedby={createBlockedReason ? "registrar-bloqueado" : undefined}>Registrar necesidad o evento</Button>
+            {createBlockedReason && <span id="registrar-bloqueado" className="max-w-[22rem] text-right text-xs text-[var(--color-text-subtle)]">{createBlockedReason}</span>}
+          </div>
+        ) : undefined}
       />
 
-      {/* El caso "sin actividades" ya lo explica el EmptyState de más abajo;
-          este es el único de los dos motivos de bloqueo del botón que no
-          tenía ninguna explicación en pantalla. */}
+      {/* El caso "sin faenas" también lo dice la ayuda del botón; aquí sólo se
+          explica el alcance, que es lo que el botón no puede decir. */}
       {canExecute && activities.length > 0 && worksites.length === 0 && (
         <Callout tone="info" className="mb-4">
           No hay faenas visibles para registrar una necesidad o evento. Verifica tu faena asignada o el alcance del programa.
         </Callout>
       )}
 
-      <div className="grid grid-cols-2 overflow-hidden border-y border-[var(--color-border)] sm:grid-cols-4">
-        {([
-          { key: "pending", label: "Pendientes", value: counts.pending, detail: "Dentro de plazo" },
-          { key: "overdue", label: "Vencidas", value: counts.overdue, detail: "Requieren atención" },
-          { key: "reported", label: "Por aprobar", value: counts.reported, detail: "Trabajo ya informado" },
-        ] as const).map((metric) => (
-          <button key={metric.key} type="button" onClick={() => setFilter("estado", filters.status === metric.key ? null : metric.key)} aria-pressed={filters.status === metric.key} className="border-r border-[var(--color-border)] px-4 py-3 text-left hover:bg-[var(--color-surface-2)] aria-pressed:bg-[var(--color-primary-tint)]">
-            <span className="text-eyebrow">{metric.label}</span>
-            <strong className="mt-1 block font-mono text-xl tabular-nums">{metric.value}</strong>
-            <span className="text-xs text-[var(--color-text-subtle)]">{metric.detail}</span>
-          </button>
-        ))}
-      </div>
+      {/* Los tiles se pintan con los mismos filtros que la lista: si la lista no
+          se puede pintar (sin actividades operables), los tiles tampoco. */}
+      {showsList && (
+        <div className="grid grid-cols-2 overflow-hidden border-y border-[var(--color-border)] sm:grid-cols-3">
+          {([
+            { key: "pending", label: "Pendientes", value: counts.pending, empty: "Sin pendientes", detail: "Dentro de plazo" },
+            { key: "overdue", label: "Vencidas", value: counts.overdue, empty: "Sin vencidas", detail: "Requieren atención" },
+            { key: "reported", label: "Por aprobar", value: counts.reported, empty: "Sin aprobaciones", detail: "Trabajo ya informado" },
+          ] as const).map((metric) => (
+            <button key={metric.key} type="button" onClick={() => setFilter("estado", filters.status === metric.key ? null : metric.key)} aria-pressed={filters.status === metric.key} className="border-r border-[var(--color-border)] px-4 py-3 text-left hover:bg-[var(--color-surface-2)] aria-pressed:bg-[var(--color-primary-tint)]">
+              <span className="text-eyebrow">{metric.label}</span>
+              {metric.value === 0
+                ? <span className="mt-1 block text-base font-medium leading-snug text-[var(--color-text-muted)]">{metric.empty}</span>
+                : <strong className="mt-1 block font-mono text-xl tabular-nums">{metric.value}</strong>}
+              <span className="text-xs text-[var(--color-text-subtle)]">{metric.detail}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="mt-4 flex flex-wrap gap-2">
         {/* PREV-M09: la búsqueda es en la base (la ruta está en ROUTES_WITH_OWN_SEARCH). */}
         <FilterSearchInput param="q" placeholder="Buscar por actividad, faena o fuente..." ariaLabel="Buscar casos" />
-        <Select value={filters.status} onValueChange={(value) => setFilter("estado", value === "open" ? null : value)}>
-          <SelectTrigger className="w-44" aria-label="Estado"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="open">Trabajo abierto</SelectItem>
-            <SelectItem value="pending">Pendientes</SelectItem>
-            <SelectItem value="overdue">Vencidas</SelectItem>
-            <SelectItem value="reported">Por aprobar</SelectItem>
-          </SelectContent>
-        </Select>
         <Select value={filters.worksiteId} onValueChange={(value) => setFilter("faena", value === "all" ? null : value)}>
           <SelectTrigger className="w-56" aria-label="Faena"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">Todas las faenas visibles</SelectItem>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
@@ -134,7 +143,11 @@ export function PdtpObligationsWorkbench({
       </div>
 
       {activities.length === 0 ? (
-        <EmptyState title="No hay actividades operables por evento" description="Activa un programa y confirma en el constructor cuáles actividades ocurren a demanda o por un evento, con plazo y evidencia definidos." />
+        <EmptyState
+          title="No hay actividades operables por evento"
+          description="Activa un programa y confirma en el constructor cuáles actividades ocurren a demanda o por un evento, con plazo y evidencia definidos."
+          action={<Button asChild variant="secondary"><Link href="/prevencion/pdtp">Abrir programas</Link></Button>}
+        />
       ) : total === 0 && !isFiltered && !hasAnyCase ? (
         <EmptyState
           title="Sin casos"

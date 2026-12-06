@@ -10,7 +10,8 @@ import { Callout } from "@/components/ui/callout"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Label } from "@/components/ui/field"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { reportPreventionIncidentAction } from "../actions"
@@ -84,6 +85,13 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
   const [queued, setQueued] = useState(0)
   const [rejected, setRejected] = useState(0)
   const [queuedEntries, setQueuedEntries] = useState<QueueEntry[]>([])
+  // Descartar borra el único ejemplar del reporte (el servidor nunca lo vio):
+  // un toque junto a la lista no basta, tiene que decirse antes qué se pierde.
+  const [entryToDiscard, setEntryToDiscard] = useState<QueueEntry | null>(null)
+  const [discarding, setDiscarding] = useState(false)
+  // Por defecto la empresa conoce el evento en el momento en que ocurre: el
+  // formulario pedía la misma fecha y hora dos veces para una captura rápida.
+  const [knownLater, setKnownLater] = useState(false)
 
   /** Lo guardado en este equipo: `queued` son los que esperan señal; los rechazados por el servidor se cuentan aparte. */
   const refreshLocalQueue = useCallback(async () => {
@@ -115,6 +123,14 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
     window.addEventListener("online", onOnline)
     return () => window.removeEventListener("online", onOnline)
   }, [synchronize])
+
+  // Mientras el bloque «Lo supiste después» está cerrado, el conocimiento es la
+  // ocurrencia: se pide una sola vez y queda coherente con lo que se envía.
+  useEffect(() => {
+    if (knownLater) return
+    setKnownDate(occurredDate)
+    setKnownTime(occurredTime)
+  }, [knownLater, occurredDate, occurredTime])
 
   // Las faenas quedan guardadas para poder reportar desde la pantalla sin conexión.
   useEffect(() => {
@@ -230,6 +246,8 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
 
   const offlineMode = offlineOnly || !isOnline
   const pendingLabel = `${queued} ${queued === 1 ? "reporte guardado" : "reportes guardados"} en este equipo`
+  const gravesOSerio = ["serious", "fatal"].includes(actualSeverity)
+  const gravesSinSuspender = gravesOSerio && !operationsSuspended
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
@@ -272,18 +290,10 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
               </div>
               <Button
                 type="button"
-                variant="ghost"
+                variant="ghost-danger"
                 size="sm"
                 disabled={pending}
-                onClick={async () => {
-                  try {
-                    await discardQueuedIncidentReport(userId, entry.id)
-                    await refreshLocalQueue()
-                    toast.success("Reporte guardado descartado")
-                  } catch (error) {
-                    toast.error(error instanceof Error ? error.message : "No se pudo descartar el reporte guardado")
-                  }
-                }}
+                onClick={() => setEntryToDiscard(entry)}
               >
                 Descartar
               </Button>
@@ -291,54 +301,89 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        open={entryToDiscard !== null}
+        onOpenChange={(next) => { if (!next) setEntryToDiscard(null) }}
+        title="Descartar el reporte guardado"
+        description="Se perderá el reporte guardado en este teléfono. No se puede deshacer."
+        confirmLabel="Descartar el reporte"
+        variant="destructive"
+        loading={discarding}
+        onConfirm={() => {
+          const entry = entryToDiscard
+          if (!entry) return
+          setDiscarding(true)
+          void (async () => {
+            try {
+              await discardQueuedIncidentReport(userId, entry.id)
+              await refreshLocalQueue()
+              toast.success("Reporte guardado descartado")
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "No se pudo descartar el reporte guardado")
+            } finally {
+              setDiscarding(false)
+              setEntryToDiscard(null)
+            }
+          })()
+        }}
+      />
 
       <section className="grid gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 md:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="incident-worksite">Faena</Label>
+        <Field label="Faena" htmlFor="incident-worksite" required>
           <Select value={worksiteId} onValueChange={setWorksiteId} required>
-            <SelectTrigger id="incident-worksite"><SelectValue placeholder="Seleccionar faena" /></SelectTrigger>
+            <SelectTrigger id="incident-worksite" aria-label="Faena"><SelectValue placeholder="Seleccionar faena" /></SelectTrigger>
             <SelectContent>{worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name} · {worksite.code}</SelectItem>)}</SelectContent>
           </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="incident-company">Empresa o empleador</Label>
+        </Field>
+        <Field label="Empresa o empleador" htmlFor="incident-company" required>
           <Input id="incident-company" name="companyName" required minLength={2} placeholder="Razón social" />
-        </div>
-        <div className="space-y-2 md:col-span-2">
-          <Label htmlFor="incident-type">Tipo de evento</Label>
+        </Field>
+        <Field label="Tipo de evento" htmlFor="incident-type" required className="md:col-span-2">
           <Select value={eventType} onValueChange={(value) => setEventType(value as typeof eventType)} required>
-            <SelectTrigger id="incident-type"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="incident-type" aria-label="Tipo de evento"><SelectValue /></SelectTrigger>
             <SelectContent>{EVENT_TYPES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
           </Select>
-        </div>
-        <div className="space-y-2">
-          <Label>Ocurrencia</Label>
+        </Field>
+        <Field label="Ocurrencia" required className="md:col-span-2">
           <div className="grid grid-cols-[1fr_7rem] gap-2">
-            <DatePicker value={occurredDate} onChange={setOccurredDate} max={defaultDate} />
+            <DatePicker ariaLabel="Fecha de ocurrencia" value={occurredDate} onChange={setOccurredDate} max={defaultDate} />
             <Input aria-label="Hora de ocurrencia" type="time" value={occurredTime} onChange={(event) => setOccurredTime(event.target.value)} required />
           </div>
-        </div>
-        <div className="space-y-2">
-          <Label>Conocimiento</Label>
-          <div className="grid grid-cols-[1fr_7rem] gap-2">
-            <DatePicker value={knownDate} onChange={setKnownDate} max={defaultDate} />
-            <Input aria-label="Hora de conocimiento" type="time" value={knownTime} onChange={(event) => setKnownTime(event.target.value)} required />
-          </div>
-        </div>
-        <div className="space-y-2 md:col-span-2">
-          <Label htmlFor="incident-location">Lugar exacto</Label>
+        </Field>
+        <details
+          className="space-y-2 rounded-lg border border-[var(--color-border)] px-3 py-2 md:col-span-2"
+          onToggle={(event) => setKnownLater(event.currentTarget.open)}
+        >
+          <summary className="min-h-11 cursor-pointer text-sm font-medium text-[var(--color-text)] sm:min-h-0">
+            Lo supiste después
+            <span className="mt-0.5 block text-xs font-normal text-[var(--color-text-subtle)]">
+              Por defecto, la empresa lo conoce en el momento de la ocurrencia. Ábrelo sólo si se enteró más tarde.
+            </span>
+          </summary>
+          <Field label="Conocimiento" required>
+            <div className="grid grid-cols-[1fr_7rem] gap-2">
+              <DatePicker ariaLabel="Fecha de conocimiento" value={knownDate} onChange={setKnownDate} max={defaultDate} />
+              <Input aria-label="Hora de conocimiento" type="time" value={knownTime} onChange={(event) => setKnownTime(event.target.value)} required />
+            </div>
+          </Field>
+        </details>
+        <Field label="Lugar exacto" htmlFor="incident-location" required className="md:col-span-2">
           <Input id="incident-location" name="location" required minLength={2} placeholder="Área, frente o referencia operacional" />
-        </div>
-        <div className="space-y-2 md:col-span-2">
-          <Label htmlFor="incident-narrative">¿Qué ocurrió?</Label>
+        </Field>
+        <Field label="¿Qué ocurrió?" htmlFor="incident-narrative" required className="md:col-span-2">
           <Textarea id="incident-narrative" name="initialNarrative" required minLength={10} rows={5} placeholder="Relato factual inicial, sin conclusiones ni diagnósticos" />
-        </div>
+        </Field>
       </section>
 
       <section className="grid gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 md:grid-cols-2">
-        <div className="space-y-2">
-          <Label>Gravedad real conocida</Label>
-          <Select value={actualSeverity} onValueChange={setActualSeverity}>
+        {gravesOSerio && (
+          <Callout tone="warning" role="alert" className="md:col-span-2">
+            Gravedad grave o fatal: suspende la operación y documenta las medidas inmediatas.
+            {!gravesSinSuspender && " Dejamos marcada «Operación suspendida»."}
+          </Callout>
+        )}
+        <Field label="Gravedad real conocida">
+          <Select value={actualSeverity} onValueChange={(value) => { setActualSeverity(value as OfflineIncidentReport["actualSeverity"]); if (["serious", "fatal"].includes(value)) setOperationsSuspended(true) }}>
             <SelectTrigger aria-label="Gravedad real conocida"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Sin lesión conocida</SelectItem>
@@ -349,10 +394,9 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
               <SelectItem value="fatal">Fatal</SelectItem>
             </SelectContent>
           </Select>
-        </div>
-        <div className="space-y-2">
-          <Label>Gravedad potencial</Label>
-          <Select value={potentialSeverity} onValueChange={setPotentialSeverity}>
+        </Field>
+        <Field label="Gravedad potencial">
+          <Select value={potentialSeverity} onValueChange={(value) => setPotentialSeverity(value as OfflineIncidentReport["potentialSeverity"])}>
             <SelectTrigger aria-label="Gravedad potencial"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="low">Baja</SelectItem>
@@ -362,11 +406,16 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
               <SelectItem value="fatal">Fatal</SelectItem>
             </SelectContent>
           </Select>
-        </div>
-        <div className="space-y-2 md:col-span-2">
-          <Label htmlFor="incident-measures">Medidas inmediatas</Label>
-          <Textarea id="incident-measures" name="immediateMeasures" rows={3} required={["serious", "fatal"].includes(actualSeverity)} placeholder="Primeros auxilios, aislamiento, contención, detención u otras medidas" />
-        </div>
+        </Field>
+        <Field
+          label="Medidas inmediatas"
+          htmlFor="incident-measures"
+          required={gravesOSerio}
+          helper={gravesOSerio ? "Obligatorio para grave o fatal." : undefined}
+          className="md:col-span-2"
+        >
+          <Textarea id="incident-measures" name="immediateMeasures" rows={3} required={gravesOSerio} placeholder="Primeros auxilios, aislamiento, contención, detención u otras medidas" />
+        </Field>
         <Checkbox label="Operación suspendida" checked={operationsSuspended} onChange={(event) => setOperationsSuspended(event.target.checked)} />
         <Checkbox label="Hubo evacuación" checked={evacuated} onChange={(event) => setEvacuated(event.target.checked)} />
       </section>
@@ -375,8 +424,8 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
         <Checkbox label={<span className="font-medium">Hay una persona involucrada</span>} checked={hasPerson} onChange={(event) => setHasPerson(event.target.checked)} />
         {hasPerson && (
           <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <div className="space-y-2"><Label htmlFor="person-label">Referencia mínima</Label><Input id="person-label" name="personLabel" required placeholder="Ej. Trabajador involucrado 1" /></div>
-            <div className="space-y-2"><Label htmlFor="person-employer">Empleador</Label><Input id="person-employer" name="personEmployer" required defaultValue="" /></div>
+            <Field label="Referencia mínima" htmlFor="person-label" required><Input id="person-label" name="personLabel" required placeholder="Ej. Trabajador involucrado 1" /></Field>
+            <Field label="Empleador" htmlFor="person-employer" required><Input id="person-employer" name="personEmployer" required defaultValue="" /></Field>
             <p className="text-xs text-[var(--color-text-subtle)] md:col-span-2">La identificación, lesión y antecedentes de salud se completan sólo en la vista reservada, con propósito y permiso nominativo.</p>
           </div>
         )}

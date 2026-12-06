@@ -290,6 +290,52 @@ describe("TrainingOccurrenceList (página del servidor)", () => {
     })
   })
 
+  describe("lo que se repite en todas las tarjetas no se repite (UIUX-239)", () => {
+    it("una tarjeta sin evidencias no dice «0 evidencias activas»: el pie sólo aparece cuando tiene algo que decir", () => {
+      renderList({ canRecord: true, rows: [makeRow("pending")] })
+      const tarjeta = card("pending")
+      expect(within(tarjeta).queryByText(/evidencias? activa/)).toBeNull()
+      expect(within(tarjeta).queryByText(/Requiere registro del prevencionista/)).toBeNull()
+      // Sin pie no queda la raya que separaba un bloque vacío.
+      expect(tarjeta.querySelector(".border-t")).toBeNull()
+    })
+
+    it("a quien puede registrar no se le recuerda que hace falta el prevencionista; a quien no, sí", () => {
+      renderList({ canRecord: true, rows: [makeRow("pending")] })
+      expect(screen.queryByText(/Requiere registro del prevencionista/)).toBeNull()
+      cleanup()
+      renderList({ canRecord: false, rows: [makeRow("pending")] })
+      expect(screen.getByText(/Requiere registro del prevencionista/)).toBeTruthy()
+    })
+
+    it("el destino por omisión del catálogo no ocupa una línea en cada tarjeta; uno distinto sí", () => {
+      renderList({ rows: [makeRow("pending", { audience: "Dirigido a todo el personal." })] })
+      expect(screen.queryByText("Dirigido a todo el personal.")).toBeNull()
+      // El registro antiguo dice lo mismo sin el prefijo: tampoco es un dato propio.
+      cleanup()
+      renderList({ rows: [makeRow("pending", { audience: "Todo el personal" })] })
+      expect(screen.queryByText("Todo el personal")).toBeNull()
+      cleanup()
+      renderList({ rows: [makeRow("pending", { audience: "Sólo operadores de izaje" })] })
+      expect(screen.getByText("Sólo operadores de izaje")).toBeTruthy()
+    })
+
+    it("cuando hay evidencia, el conteo se muestra y el pie vuelve", () => {
+      const conEvidencia = makeRow("completed", {
+        evidence: [{
+          id: "ev-1", fileName: "acta.pdf", storagePath: "evidencias/acta.pdf", state: "active",
+          mimeType: "application/pdf", fileSizeBytes: 1024, sha256: "0".repeat(64),
+          uploadedByUserId: "u-ana", uploadedAt: "2026-03-10T12:00:00.000Z",
+          annulledAt: null, annulledReason: null,
+        }],
+      })
+      renderList({ rows: [conEvidencia] })
+      const tarjeta = card("completed")
+      expect(within(tarjeta).getByText("1 evidencia activa")).toBeTruthy()
+      expect(within(tarjeta).getByText(/Marcada el/)).toBeTruthy()
+    })
+  })
+
   describe("vacíos", () => {
     it("sin casillas en TODO el alcance, el programa no está cargado y el CTA lleva a las faenas", () => {
       renderList({ rows: [], hasProgram: false, counts: { all: 0, pending: 0, completed: 0, not_completed: 0, not_applicable: 0 } })

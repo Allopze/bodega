@@ -1,11 +1,11 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
-import { inArray } from "drizzle-orm"
+import { and, desc, eq, inArray } from "drizzle-orm"
 import { requireAuth, can } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { listArchivedDocumentFolders, searchDocuments } from "@/lib/services/prevention-documents-library"
 import { db } from "@/db"
-import { sstDocumentVersions, worksites } from "@/db/schema"
+import { sstDocumentAudit, sstDocumentVersions, users, worksites } from "@/db/schema"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { PapeleraView } from "./papelera-view"
@@ -47,6 +47,30 @@ export default async function PapeleraPage() {
   const worksiteMap = Object.fromEntries(worksiteRows.map((w) => [w.id, w.name]))
   const versionMap = Object.fromEntries(versionRows.map((v) => [v.id, v]))
 
+  // Quién y cuándo archivó cada documento. La papelera no lo decía y quien
+  // restauraba no sabía de dónde venía lo que devolvía a la biblioteca.
+  const archivedAudit = archivedDocs.rows.length > 0
+    ? await db.select({
+        documentId: sstDocumentAudit.documentId,
+        createdAt: sstDocumentAudit.createdAt,
+        userId: sstDocumentAudit.userId,
+        userName: users.name,
+      }).from(sstDocumentAudit)
+        .leftJoin(users, eq(users.id, sstDocumentAudit.userId))
+        .where(and(
+          eq(sstDocumentAudit.action, "archive"),
+          inArray(sstDocumentAudit.documentId, archivedDocs.rows.map((d) => d.id)),
+        ))
+        .orderBy(desc(sstDocumentAudit.createdAt))
+    : []
+  // El último archivado es el vigente: restaurar y volver a archivar deja dos
+  // entradas y la de arriba es la que corresponde a la papelera actual.
+  const archiveByDocument = new Map<string, { archivedAt: string; archivedBy: string | null }>()
+  for (const entry of archivedAudit) {
+    if (archiveByDocument.has(entry.documentId)) continue
+    archiveByDocument.set(entry.documentId, { archivedAt: entry.createdAt, archivedBy: entry.userName ?? null })
+  }
+
   const folders = archivedFolders.map((f) => ({
     id: f.id,
     name: f.name,
@@ -57,6 +81,7 @@ export default async function PapeleraPage() {
   }))
   const documents = archivedDocs.rows.map((d) => {
     const version = d.currentVersionId ? versionMap[d.currentVersionId] : null
+    const archived = archiveByDocument.get(d.id)
     return {
       id: d.id,
       title: d.title,
@@ -65,6 +90,8 @@ export default async function PapeleraPage() {
       fileName: version?.fileName ?? null,
       mimeType: version?.mimeType ?? null,
       updatedAt: d.updatedAt,
+      archivedAt: archived?.archivedAt ?? null,
+      archivedBy: archived?.archivedBy ?? null,
     }
   })
 

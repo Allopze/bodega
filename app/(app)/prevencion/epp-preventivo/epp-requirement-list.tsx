@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { HardHat } from "@phosphor-icons/react"
 import { EPP_REQUIREMENT_SCOPE_LABELS, canCreateEppRequirement } from "@/lib/prevention/epp"
+import { countOf } from "@/lib/utils"
 import { NewRequirementDialog, EditRequirementDialog, DeactivateRequirementDialog } from "./epp-dialogs"
 
 export interface RequirementItem {
@@ -40,7 +41,7 @@ export function EppRequirementList({ requirements, eppTypes, families, worksites
     <div className="space-y-4">
       {/* Layout 5 / A3: "Nuevo requisito" es acción de página y vive en el
           header, junto a Exportar. Aquí queda sólo el conteo. */}
-      <span className="block text-sm text-[var(--color-text-subtle)]">{requirements.length} requisito(s)</span>
+      <span className="block text-sm text-[var(--color-text-subtle)]">{countOf(requirements.length, "requisito")}</span>
 
       {requirements.length === 0 ? (
         <EmptyState

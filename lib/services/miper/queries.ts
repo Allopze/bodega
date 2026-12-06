@@ -6,7 +6,7 @@ import {
 } from "@/db/schema"
 import { checkMiperCompleteness, type CompletenessIssue } from "@/lib/prevention/miper/completeness"
 import { RISK_CLASSIFICATIONS, type RiskClassification } from "@/lib/prevention/miper/methodology"
-import { diffSnapshots, type MiperSnapshot, type SnapshotDiff } from "@/lib/prevention/miper/snapshot"
+import { diffSnapshots, readMiperSnapshot, type MiperSnapshot, type SnapshotDiff } from "@/lib/prevention/miper/snapshot"
 import { miperStatusLabel } from "@/lib/prevention/miper/states"
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
 import { listDictionaryNames, listFreeTextSuggestions } from "./dictionaries"
@@ -44,8 +44,16 @@ export type MiperWorkspace = {
   controlVersions: Record<string, number>
   versions: Array<{ id: string; versionNumber: number; approvedAt: string; changeSummary: string; approverName: string; technicalReviewerName: string; elaboratedByName: string }>
   lastVersionSnapshot: MiperSnapshot | null
-  /** `submittedByName`: «Elaboró» del espacio de trabajo (Fase B). */
-  openRound: { id: string; stage: "technical" | "legal_rrhh"; roundNumber: number; openedAt: string | null; submittedByUserId: string; submittedByName: string | null; submittedAt: string; snapshot: MiperSnapshot } | null
+  /**
+   * `submittedByName`: «Elaboró» del espacio de trabajo (Fase B).
+   *
+   * `snapshotReadable: false` significa que lo guardado en la ronda no es una
+   * foto (`{ matriz, origen }` de un seed, un registro a medio escribir). Se
+   * degrada esa foto —y sólo ella—: el espacio de trabajo sigue abriendo con su
+   * matriz, su plan y su historial, y `snapshot` cae a la viva para que el panel
+   * de revisión tenga algo que mostrar en vez de estallar.
+   */
+  openRound: { id: string; stage: "technical" | "legal_rrhh"; roundNumber: number; openedAt: string | null; submittedByUserId: string; submittedByName: string | null; submittedAt: string; snapshot: MiperSnapshot; snapshotReadable: boolean } | null
   reviewDiff: SnapshotDiff | null
   /** Contra qué foto se calculó `reviewDiff`: da los valores "antes" del diff campo por campo. */
   reviewBaselineSnapshot: MiperSnapshot | null
@@ -119,15 +127,21 @@ export async function getMiperWorkspace(matrixId: string, access: MiperAccess): 
     id: row.id, period: row.period, status: row.status, reviewState: row.reviewState, isLegacy: row.isLegacy, versionNumber: row.versionNumber, label: row.label,
   }))
 
-  const lastVersionSnapshot = (versionRows[0]?.snapshot as MiperSnapshot | undefined) ?? null
+  const lastVersionSnapshot = readMiperSnapshot(versionRows[0]?.snapshot)
   let reviewDiff: SnapshotDiff | null = null
   let reviewBaselineSnapshot: MiperSnapshot | null = null
-  if (round) {
+  /* La foto que se decide: si la ronda trae un `snapshot` que no es una foto
+   * (`{ matriz, origen }` de un seed, un registro a medio escribir), el panel de
+   * revisión se degrada a «sin foto» —lo dice la pantalla— en vez de tirar el
+   * espacio de trabajo entero al error boundary. La matriz, el plan y el
+   * historial se leen de la base, no de esta foto. */
+  const roundSnapshot = readMiperSnapshot(round?.snapshot)
+  if (round && roundSnapshot) {
     // "Modificados desde la revisión anterior": contra la última ronda técnica
     // previa; si es la primera, contra la versión vigente (o todo es nuevo).
     const previousTechnical = allRounds.find((candidate) => candidate.id !== round.id && candidate.stage === "technical" && candidate.roundNumber < round.roundNumber)
-    const baseline = (previousTechnical?.snapshot as MiperSnapshot | undefined) ?? lastVersionSnapshot
-    reviewDiff = diffSnapshots(baseline, round.snapshot as MiperSnapshot)
+    const baseline = readMiperSnapshot(previousTechnical?.snapshot) ?? lastVersionSnapshot
+    reviewDiff = diffSnapshots(baseline, roundSnapshot)
     reviewBaselineSnapshot = baseline
   }
   const names = await userNames(db, [...observationRows.flatMap((observation) => [observation.authorUserId, observation.respondedByUserId]), round?.submittedByUserId])
@@ -141,7 +155,7 @@ export async function getMiperWorkspace(matrixId: string, access: MiperAccess): 
     controlVersions: Object.fromEntries(controlVersionRows.map((control) => [control.id, control.version])),
     versions: versionRows.map((version) => ({ id: version.id, versionNumber: version.versionNumber, approvedAt: version.approvedAt, changeSummary: version.changeSummary, approverName: version.approverName, technicalReviewerName: version.technicalReviewerName, elaboratedByName: version.elaboratedByName })),
     lastVersionSnapshot,
-    openRound: round ? { id: round.id, stage: round.stage as "technical" | "legal_rrhh", roundNumber: round.roundNumber, openedAt: round.openedAt, submittedByUserId: round.submittedByUserId, submittedByName: names.get(round.submittedByUserId) ?? null, submittedAt: round.submittedAt, snapshot: round.snapshot as MiperSnapshot } : null,
+    openRound: round ? { id: round.id, stage: round.stage as "technical" | "legal_rrhh", roundNumber: round.roundNumber, openedAt: round.openedAt, submittedByUserId: round.submittedByUserId, submittedByName: names.get(round.submittedByUserId) ?? null, submittedAt: round.submittedAt, snapshot: roundSnapshot ?? snapshot, snapshotReadable: roundSnapshot !== null } : null,
     reviewDiff,
     reviewBaselineSnapshot,
     pendingDiff: diffSnapshots(lastVersionSnapshot, snapshot),

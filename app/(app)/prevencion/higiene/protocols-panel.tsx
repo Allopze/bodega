@@ -22,6 +22,7 @@ import {
 } from "@/lib/prevention/minsal-protocols"
 import type { PdtpPeriod } from "@/lib/services/pdtp/period"
 import { recordHygieneMeasurementSlotStatusAction, setProtocolApplicabilityAction } from "./actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 export interface ApplicabilityRow {
   worksiteId: string
@@ -67,7 +68,7 @@ export function ProtocolsPanel({
   canAssess: boolean
 }) {
   /* La faena viaja en la URL (`?faena=`) y no en un `useState`: el panel sólo
-   * se pinta en la pestaña "protocols", así que cambiar de pestaña lo desmonta
+  * se pinta en la pestaña "protocols", así que cambiar de pestaña lo desmonta
    * y un estado local volvería a la primera faena. Hasta 2026-09-24 pasaba
    * además después de cada acción —declarar un protocolo, resolver la casilla
    * N°45—, porque revalidar volvía a montar la plataforma entera: quien acababa
@@ -79,16 +80,13 @@ export function ProtocolsPanel({
     ? requestedWorksiteId
     : worksites[0]?.id ?? ""
   const [editing, setEditing] = React.useState<{ code: string; shortName: string; row?: ApplicabilityRow } | null>(null)
-
   const scoped = applicabilities.filter((row) => row.worksiteId === worksiteId)
   const coverage = summarizeProtocolCoverage(scoped, today)
   const pending = coverage.filter((item) => item.status === "pending_assessment").length
   const overdue = coverage.filter((item) => item.overdue).length
-
   if (worksites.length === 0) {
     return <EmptyState title="Sin faenas visibles" description="No hay faenas en tu alcance para declarar protocolos." />
   }
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -187,11 +185,9 @@ function DeclareDialog({ target, worksiteId, onClose }: {
   const router = useRouter()
   const operation = useOperation()
   const [status, setStatus] = React.useState<ProtocolApplicabilityStatus>("applicable")
-
   React.useEffect(() => {
     if (target) setStatus((target.row?.status as ProtocolApplicabilityStatus) ?? "applicable")
   }, [target])
-
   const protocol = target ? MINSAL_PROTOCOLS.find((item) => item.code === target.code) : undefined
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -208,7 +204,6 @@ function DeclareDialog({ target, worksiteId, onClose }: {
       expectedVersion: target.row?.version,
     }), () => { onClose(); router.refresh() })
   }
-
   return (
     <Dialog open={target !== null} onOpenChange={(value) => { if (!value) onClose() }}>
       <DialogContent>
@@ -251,7 +246,7 @@ function DeclareDialog({ target, worksiteId, onClose }: {
             </Field>
           )}
 
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
         </form>
       </DialogContent>

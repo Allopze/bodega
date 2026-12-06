@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useSearchParams } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -88,13 +88,20 @@ const DRILL_COLUMNS = [
 ]
 
 export function EmergencyList({ plans, drills, worksites, canManage, plansPagination, tab, quickFilter, counts }: Props) {
+  const router = useRouter()
+  const pathname = usePathname()
   const searchParams = useSearchParams()
   const { setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
+  // Paginar es cambiar de página, no recargar el documento: con
+  // `window.location.search` se perdían el desplazamiento, la pestaña elegida y
+  // el estado del buscador de la barra (misma regla que la lista de CAPA).
   const navigatePlansPage = React.useCallback((page: number) => {
     const params = new URLSearchParams(searchParams.toString())
-    params.set("page", String(page))
-    window.location.search = params.toString()
-  }, [searchParams])
+    if (page > 1) params.set("page", String(page))
+    else params.delete("page")
+    const qs = params.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+  }, [router, pathname, searchParams])
 
   const planRows = plans.map((item) => ({
     ...item,
@@ -120,15 +127,16 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
     { id: "needs_improvement", key: "needs_improvement" as const, tab: "drills" as const, label: "Requieren mejora", value: counts.needsImprovementDrills, detail: "Derivados a CAPA" },
   ]
   // Inventario de equipos de emergencia: es de faena, no de plan ni de
-  // simulacro, así que no filtra ninguna de las dos pestañas. Se muestra como
-  // resumen y no como botón para no fingir un filtro que no existe; el detalle
-  // de cada equipo vive en el plan que lo declara y los vencimientos llegan a
-  // la bandeja de Prevención.
+  // simulacro, así que no filtra ninguna de las dos pestañas. Las dos cifras que
+  // exigen acción llevan a «Atención requerida» de Prevención, que es donde cada
+  // equipo aparece con su faena y su fecha: una cifra de vencidos que no deja
+  // abrir cuáles son no cambia ninguna decisión. «Fuera de servicio» queda como
+  // dato: esos equipos no se inspeccionan ni se recargan y no están en la bandeja.
   const resourceFacts = [
-    { label: "Equipos", value: counts.totalResources },
-    { label: "Vencidos", value: counts.resourcesExpired },
-    { label: "Inspección atrasada", value: counts.resourcesOverdueInspection },
-    { label: "Fuera de servicio", value: counts.resourcesOutOfService },
+    { label: "Equipos", value: counts.totalResources, href: undefined },
+    { label: "Vencidos", value: counts.resourcesExpired, href: "/prevencion#prevencion-attention" },
+    { label: "Inspección atrasada", value: counts.resourcesOverdueInspection, href: "/prevencion#prevencion-attention" },
+    { label: "Fuera de servicio", value: counts.resourcesOutOfService, href: undefined },
   ]
 
   const activeChips: ActiveFilterChip[] = quickFilter === "all" ? [] : [{
@@ -165,7 +173,11 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
             {resourceFacts.map((fact) => (
               <div key={fact.label} className="flex items-baseline gap-2">
                 <dt className="text-xs text-[var(--color-text-subtle)]">{fact.label}</dt>
-                <dd className="font-mono tabular-nums">{fact.value}</dd>
+                <dd className="font-mono tabular-nums">
+                  {fact.href && fact.value > 0
+                    ? <Link href={fact.href} className="text-[var(--color-primary-ink)] underline-offset-4 hover:underline">{fact.value}</Link>
+                    : fact.value}
+                </dd>
               </div>
             ))}
           </dl>

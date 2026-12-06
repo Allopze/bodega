@@ -29,6 +29,7 @@ import {
   scheduleCommitteeMeetingAction,
 } from "../actions"
 import { Field } from "@/components/ui/field"
+import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { useOperation } from "@/lib/hooks/use-operation"
 import {
   CancelMeetingDialog,
@@ -43,6 +44,7 @@ import {
 } from "./committee-maturity-dialogs"
 import { CommitteeCommissions } from "./committee-commissions"
 import { nanoid } from "@/lib/id"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface CommitteeInfo {
   id: string
@@ -126,7 +128,6 @@ export function CommitteeDetail({
 }: Props) {
   const active = committee.status === "active" && !mandateExpired
   const activeMembers = members.filter((item) => item.status === "active")
-
   const facts = [
     { label: "Estado", value: COMMITTEE_STATUS_LABELS[mandateExpired ? "expired" : committee.status] ?? committee.status },
     { label: "Faena", value: worksiteName },
@@ -135,7 +136,6 @@ export function CommitteeDetail({
     { label: "Día de sesión", value: committee.meetingDayOfMonth ? `Día ${committee.meetingDayOfMonth} de cada mes` : "Sin declarar" },
     { label: "Cadencia", value: cadence.overdue ? "Sin sesionar (2+ meses)" : "Al día" },
   ]
-
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-3">
@@ -336,7 +336,6 @@ function AddMemberDialog({ committeeId, eligibleWorkers, existingMemberNames }: 
   // La persona recién incorporada sale de `available` pero seguía elegida, y el
   // siguiente envío la volvía a agregar: se cae a la primera disponible.
   const selectedWorkerId = available.some((worker) => worker.id === workerId) ? workerId : (available[0]?.id ?? "")
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -357,7 +356,6 @@ function AddMemberDialog({ committeeId, eligibleWorkers, existingMemberNames }: 
       setRole("")
     })
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm">Agregar integrante</Button></DialogTrigger>
@@ -393,7 +391,7 @@ function AddMemberDialog({ committeeId, eligibleWorkers, existingMemberNames }: 
               <Field label="Electo el" hint="Opcional."><DatePicker name="electedOn" /></Field>
             </>
           )}
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || available.length === 0}>Agregar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -408,7 +406,6 @@ function ScheduleMeetingDialog({ committeeId }: { committeeId: string }) {
   const [defaultValue, setDefaultValue] = React.useState("")
   const [meetingType, setMeetingType] = React.useState("ordinary")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -419,7 +416,6 @@ function ScheduleMeetingDialog({ committeeId }: { committeeId: string }) {
       agenda: form.get("agenda"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setDefaultValue(toLocalInputValue(new Date())); setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm">Convocar sesión</Button></DialogTrigger>
@@ -433,10 +429,10 @@ function ScheduleMeetingDialog({ committeeId }: { committeeId: string }) {
             <Field label="Tipo">
               <Select value={meetingType} onValueChange={setMeetingType}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ordinary">Ordinaria</SelectItem><SelectItem value="extraordinary">Extraordinaria</SelectItem></SelectContent></Select><input type="hidden" name="meetingType" value={meetingType} />
             </Field>
-            <Field label="Fecha y hora"><Input name="scheduledFor" type="datetime-local" required defaultValue={defaultValue} /></Field>
+            <Field label="Fecha y hora" htmlFor="cphs-scheduled-for"><DateTimePicker id="cphs-scheduled-for" name="scheduledFor" defaultValue={defaultValue} /></Field>
           </div>
           <Field label="Tabla / agenda" hint="Mínimo 10 caracteres."><Textarea name="agenda" required minLength={10} maxLength={5000} /></Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Convocar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -466,7 +462,6 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
   const [excuses, setExcuses] = React.useState<Record<string, string>>({})
   const [agreements, setAgreements] = React.useState<AgreementDraft[]>([])
   const operation = useOperation()
-
   // Aquí no hay `id` de integrante disponible por fuera de `members`, así que la
   // vista previa de quórum usa exactamente los mismos datos que verá el
   // servicio: mismo criterio, sin duplicar la regla en el cliente.
@@ -474,7 +469,6 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
     members: members.map((item) => ({ id: item.id, representation: item.representation, seat: item.seat, role: item.role, status: item.status })),
     attendedMemberIds: [...attended],
   }), [members, attended])
-
   function toggleAttended(memberId: string, checked: boolean) {
     setAttended((current) => {
       const next = new Set(current)
@@ -482,7 +476,6 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
       return next
     })
   }
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -502,7 +495,6 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
       })),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setHeldAt(toLocalInputValue(new Date())); setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Cerrar acta</Button></DialogTrigger>
@@ -526,7 +518,7 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
             )}
           </p>
 
-          <Field label="Realizada el"><Input type="datetime-local" required value={heldAt} onChange={(event) => setHeldAt(event.target.value)} /></Field>
+          <Field label="Realizada el" htmlFor="cphs-held-at-2"><DateTimePicker id="cphs-held-at-2" value={heldAt} onChange={setHeldAt} /></Field>
 
           <div className="space-y-2">
             <span className="text-sm font-medium">Asistencia</span>
@@ -600,7 +592,7 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
             ))}
           </div>
 
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || !quorum.reached}>Cerrar acta</Button></DialogFooter>
         </form>
       </DialogContent>

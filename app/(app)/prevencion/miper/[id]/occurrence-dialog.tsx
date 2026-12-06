@@ -11,6 +11,7 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { recordOccurrenceAction } from "../actions"
 import { EvidenceUploadField } from "./evidence-sheet"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 /** «Se hizo» / «No se hizo»: el enum del servicio nunca llega a pantalla. */
 const OUTCOME_OPTIONS = [
@@ -51,11 +52,10 @@ export function OccurrenceDialog({
   const [evidencePath, setEvidencePath] = React.useState("")
   const [evidenceName, setEvidenceName] = React.useState("")
   /* El toast lleva el mensaje de la acción: con el `feedback` por defecto, el
-   * éxito se quedaba en el estado del padre y nadie veía «Ocurrencia
+  * éxito se quedaba en el estado del padre y nadie veía «Ocurrencia
    * registrada: se hizo» — el diálogo ya se cerró. */
   const operation = useOperation({ feedback: "toast" })
   const today = todayInChile()
-
   /* El diálogo también se abre de forma controlada (el panel le pasa `open`), y
    * en ese camino `onOpenChange` no se dispara: sin esto la fecha efectiva nacía
    * vacía y el botón quedaba deshabilitado sin decir por qué. */
@@ -66,7 +66,6 @@ export function OccurrenceDialog({
     setEvidencePath("")
     setEvidenceName("")
   }, [open, today])
-
   function handleOpenChange(value: boolean) {
     if (value) {
       setOutcome("done")
@@ -77,7 +76,6 @@ export function OccurrenceDialog({
     }
     onOpenChange(value)
   }
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -95,7 +93,6 @@ export function OccurrenceDialog({
         : [],
     }), () => { onOpenChange(false); onRecorded() })
   }
-
   const done = outcome === "done"
 
   return (
@@ -149,7 +146,7 @@ export function OccurrenceDialog({
             <Textarea name="notes" maxLength={3000} rows={2} />
           </Field>
 
-          {operation.message && <p role="status" className="text-sm text-[var(--color-text-muted)]">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             <Button type="submit" disabled={operation.pending || (done && (!effectiveOn || !evidencePath))}>
               Registrar ejecución

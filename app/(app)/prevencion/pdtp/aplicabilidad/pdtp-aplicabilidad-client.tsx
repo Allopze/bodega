@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Field } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
+import { RowActions } from "@/components/ui/row-actions"
 import { Check, SlidersHorizontal, X } from "@phosphor-icons/react"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { pdtpIndicatorModeLabel, pdtpScheduleModeLabel } from "@/lib/prevention/pdtp"
@@ -143,7 +144,7 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
               </SelectContent>
             </Select>
             {currentWorksite && (
-              <MetaBadge meta={{ label: `${currentWorksite.workerCount} trabajadores (CPHS: ${currentWorksite.workerCount >= 25 ? "Aplica" : "No aplica <25"})`, variant: currentWorksite.workerCount >= 25 ? "primary" : "outline" }} />
+              <MetaBadge meta={{ label: `${currentWorksite.workerCount} trabajadores (CPHS: ${currentWorksite.workerCount >= 25 ? "aplica" : "no aplica con menos de 25"})`, variant: currentWorksite.workerCount >= 25 ? "primary" : "outline" }} />
             )}
           </div>
         </div>
@@ -177,8 +178,8 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
               <TableHead className="w-[60px]">N°</TableHead>
               <TableHead>Actividad</TableHead>
               <TableHead className="w-[140px]">Modo / indicador</TableHead>
-              <TableHead className="w-[140px]">Estado faena</TableHead>
-              <TableHead className="w-[180px]">Parámetros (R1/R2)</TableHead>
+              <TableHead className="w-[140px]">Aviso</TableHead>
+              <TableHead className="w-[180px]">Parámetros por faena</TableHead>
               <TableHead className="w-[160px]">Asignada a</TableHead>
               {canManage && <TableHead className="w-[120px] text-right">Acciones</TableHead>}
             </TableRow>
@@ -210,19 +211,15 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
                     {isExcluded ? (
                       <MetaBadge meta={{ label: "Excluida", variant: "danger" }} title={exclusion?.reason} />
                     ) : isAutoExcludedCphs ? (
-                      <MetaBadge meta={{ label: "No aplica (&lt;25 trab.)", variant: "warning" }} title="Auto-excluida por CPHS < 25 trabajadores (R4)" />
-                    ) : (
-                      <MetaBadge meta={{ label: "Aplica", variant: "success" }}>
-                        <Check size={12} className="mr-1 inline" /> Aplica
-                      </MetaBadge>
-                    )}
+                      <MetaBadge meta={{ label: "No aplica (menos de 25 trabajadores)", variant: "warning" }} title="Auto-excluida por CPHS: la faena tiene menos de 25 trabajadores (R4)" />
+                    ) : null}
                   </TableCell>
                   <TableCell className="text-xs font-mono">
                     {param?.expectedSubjectCount != null && (
-                      <div>Sujetos R1: {param.expectedSubjectCount}</div>
+                      <div>Sujetos esperados: {param.expectedSubjectCount}</div>
                     )}
                     {param?.targetCoveragePercent != null && (
-                      <div>Meta R2: {param.targetCoveragePercent}%</div>
+                      <div>Meta de cobertura: {param.targetCoveragePercent}%</div>
                     )}
                     {/* Una actividad de cobertura sin padrón no se puede medir "X de Y":
                         el cálculo cae a la cantidad planificada del mes, que responde
@@ -247,26 +244,24 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
                   </TableCell>
                   {canManage && (
                     <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          onClick={() => handleOpenDialog(act)}
-                          title="Configurar parámetros R1/R2"
-                          disabled={pending}
-                        >
-                          <SlidersHorizontal size={14} />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant={isExcluded ? "secondary" : "ghost"}
-                          onClick={() => handleToggleExclusion(act, isExcluded)}
-                          disabled={pending || isAutoExcludedCphs}
-                          title={isExcluded ? "Incluir actividad" : "Excluir de faena"}
-                        >
-                          {isExcluded ? <Check size={14} /> : <X size={14} />}
-                        </Button>
-                      </div>
+                      <RowActions
+                        label={`la actividad N° ${act.n}`}
+                        actions={[
+                          {
+                            label: "Configurar los parámetros por faena",
+                            icon: <SlidersHorizontal size={15} />,
+                            onSelect: () => handleOpenDialog(act),
+                            disabled: pending,
+                          },
+                          {
+                            label: isExcluded ? "Incluir en esta faena" : "Excluir de esta faena",
+                            tone: isExcluded ? "default" : "danger",
+                            icon: isExcluded ? <Check size={15} /> : <X size={15} />,
+                            onSelect: () => handleToggleExclusion(act, isExcluded),
+                            disabled: pending || isAutoExcludedCphs,
+                          },
+                        ]}
+                      />
                     </TableCell>
                   )}
                 </TableRow>
@@ -282,13 +277,13 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
           <DialogHeader>
             <DialogTitle>Parámetros por Faena: Actividad N° {editingActivity?.n}</DialogTitle>
             <DialogDescription>
-              Configura los sujetos esperados (Regla R1 todo-o-nada) o meta de cobertura (Regla R2) para {currentWorksite?.name}.
+              Configura los sujetos esperados (todo o nada) o la meta de cobertura para {currentWorksite?.name}.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
             <Field
-              label="Sujetos esperados en la faena (R1 - todo o nada)"
+              label="Sujetos esperados en la faena (todo o nada)"
               htmlFor="subjectCount"
               helper="Si la inspección no alcanza este total de sujetos en la faena, la actividad cuenta 0."
             >
@@ -303,7 +298,7 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
             </Field>
 
             <Field
-              label="Meta de cobertura de personas % (R2)"
+              label="Meta de cobertura de personas %"
               htmlFor="coveragePercent"
               helper="Porcentaje objetivo de personas alcanzadas sobre el padrón de la faena."
             >

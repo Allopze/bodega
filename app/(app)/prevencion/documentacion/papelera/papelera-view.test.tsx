@@ -96,4 +96,20 @@ describe("PapeleraView", () => {
     // The view-mode preference was persisted to localStorage under the user key.
     expect(window.localStorage.getItem("sst.documents.viewMode.papelera-user")).toBe("grid")
   })
+
+  it("dice cuándo y quién archivó lo que se va a restaurar", () => {
+    render(
+      <PapeleraView
+        canRestore
+        userId="test-user"
+        folders={[FOLDER]}
+        documents={[{ ...DOCUMENT, archivedAt: "2026-07-03T10:00:00.000Z", archivedBy: "Ana Pérez" }]}
+      />,
+    )
+
+    // Antes la papelera mostraba nombre y faena: quien restauraba no sabía de
+    // dónde venía lo archivado ni cuándo se sacó de la biblioteca.
+    expect(screen.getByText(/Archivado el 02-07-2026/)).toBeTruthy()
+    expect(screen.getByText("Archivado el 03-07-2026 por Ana Pérez")).toBeTruthy()
+  })
 })

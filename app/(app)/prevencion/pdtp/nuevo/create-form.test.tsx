@@ -39,14 +39,12 @@ describe("PdtpCreateProgramForm", () => {
     expect(hiddenValue(container, "sourceProgramId")).toBe("pdtp-2026-v2")
     expect(screen.getByRole("button", { name: "Crear programa anual" })).toBeEnabled()
   })
-
   it("permite elegir la Base preventiva 2026 en vez de la copia", () => {
     const { container } = render(<PdtpCreateProgramForm suggestedYear={2027} existingPrograms={[]} copyCandidates={[CANDIDATE_2026]} baseRevision={BASE} />)
     fireEvent.click(screen.getByRole("radio", { name: /Base preventiva 2026/ }))
     expect(hiddenValue(container, "origin")).toBe("base")
     expect(hiddenValue(container, "sourceProgramId")).toBe("")
   })
-
   it("sin programa anterior, ofrece solo la Base", () => {
     const { container } = render(<PdtpCreateProgramForm suggestedYear={2027} existingPrograms={[]} copyCandidates={[]} baseRevision={BASE} />)
     expect(screen.queryByRole("radio", { name: /Copiar el programa/ })).toBeNull()
@@ -54,7 +52,6 @@ describe("PdtpCreateProgramForm", () => {
     expect(screen.getByText(/Revisión 1 · 87 actividades/)).toBeDefined()
     expect(hiddenValue(container, "origin")).toBe("base")
   })
-
   it("el candidato se recalcula al cambiar el año: solo sirven años anteriores", () => {
     render(<PdtpCreateProgramForm
       suggestedYear={2027}
@@ -65,7 +62,6 @@ describe("PdtpCreateProgramForm", () => {
     fireEvent.change(screen.getByLabelText("Año del programa"), { target: { value: "2026" } })
     expect(screen.getByRole("radio", { name: /Copiar el programa 2025 \(v1\)/ })).toHaveAttribute("aria-checked", "true")
   })
-
   it("si el año ya existe, lo dice, enlaza al existente y no ofrece crear otro", () => {
     render(<PdtpCreateProgramForm
       suggestedYear={2026}
@@ -73,12 +69,11 @@ describe("PdtpCreateProgramForm", () => {
       copyCandidates={[]}
       baseRevision={BASE}
     />)
-    expect(screen.getByText(/El programa 2026 ya existe/)).toBeDefined()
+    expect(screen.getByText(/El programa 2026 ya está vigente/)).toBeDefined()
     expect(screen.getByText(/creado desde la Base preventiva 2026/)).toBeDefined()
     expect(screen.getByRole("link", { name: "Abrir el programa 2026" })).toHaveAttribute("href", "/prevencion/pdtp/pdtp-2026-v2")
     expect(screen.queryByRole("button", { name: "Crear programa anual" })).toBeNull()
   })
-
   it("bloquea la creación si no hay programa anterior ni Base instalada", () => {
     render(<PdtpCreateProgramForm suggestedYear={2027} existingPrograms={[]} copyCandidates={[]} baseRevision={null} />)
     expect(screen.getByRole("alert")).toHaveTextContent("No hay desde dónde crear el programa 2027")

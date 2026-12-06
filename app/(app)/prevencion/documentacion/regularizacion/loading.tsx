@@ -8,7 +8,7 @@ import { PageContainer } from "@/components/ui/page-container"
 export default function Loading() {
   return (
     <PageContainer>
-      <PageHeader title="Regularización documental SST" />
+      <PageHeader title="Regularización documental" />
       <SkeletonPage rows={6} />
     </PageContainer>
   )

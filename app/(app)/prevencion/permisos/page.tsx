@@ -62,7 +62,7 @@ export default async function PermisosPage() {
     <PageContainer>
       <PageHeader
         title="Permisos de trabajo"
-        description="Autorización de tareas críticas con AST, controles verificados, aislamiento de energías y cuadrilla habilitada."
+        description="Tareas críticas con AST, controles y aislamiento de energías."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Prevención" },

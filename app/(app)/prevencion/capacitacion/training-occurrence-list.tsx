@@ -128,6 +128,18 @@ function evidenceCountLabel(row: TrainingOccurrenceListItem): string {
   return `${activeLabel} · ${historicalCount} ${historicalCount === 1 ? "histórica" : "históricas"}`
 }
 
+/**
+ * El destino del catálogo anual, igual en las 34 actividades. Repetirlo como
+ * dato de cada tarjeta lo convertía en ruido (TB2: lo que se repite en casi
+ * todas las filas no es columna); sólo se pinta cuando la actividad se aparta.
+ * Las dos formas conviven en los datos («Dirigido a todo el personal.» del
+ * catálogo, «Todo el personal» en los registros antiguos).
+ */
+function isDefaultAudience(audience: string | null | undefined): boolean {
+  const normalized = (audience ?? "").trim().replace(/^dirigido a\s+/i, "").replace(/\.$/, "").toLocaleLowerCase("es-CL")
+  return normalized === "" || normalized === "todo el personal"
+}
+
 function activeEvidenceCountLabel(row: TrainingOccurrenceListItem): string {
   const count = activeEvidence(row).length
   return `${count} ${count === 1 ? "evidencia activa" : "evidencias activas"}`
@@ -229,29 +241,29 @@ export function TrainingOccurrenceList({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 shadow-xs">
-        <Field label="Faena" htmlFor="training-worksite-filter" className="min-w-[15rem] flex-1 sm:flex-none">
-          <Select
-            value={selectedWorksiteId || "all"}
-            onValueChange={(value) => navigate((params) => {
-              if (value === "all") params.delete("faena")
-              else params.set("faena", value)
-            })}
-          >
-            <SelectTrigger id="training-worksite-filter" aria-label="Filtrar por faena" className="h-9 text-sm">
-              {/* Hijos explícitos: en el servidor Radix no sabe el texto del valor
-                * «all» y dejaba el selector en blanco hasta hidratar. */}
-              <SelectValue placeholder="Todas las faenas">{selectedWorksiteLabel}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todas las faenas</SelectItem>
-              {worksites.filter((worksite) => worksite.isActive).map((worksite) => (
-                <SelectItem key={worksite.id} value={worksite.id} textValue={worksite.name}>
-                  {worksite.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
+        {/* Sin rótulo encima: el `SelectTrigger` ya se anuncia «Filtrar por faena»
+          * y la `Field` apilaba una línea de eyebrow sobre cada control de la barra. */}
+        <Select
+          value={selectedWorksiteId || "all"}
+          onValueChange={(value) => navigate((params) => {
+            if (value === "all") params.delete("faena")
+            else params.set("faena", value)
+          })}
+        >
+          <SelectTrigger id="training-worksite-filter" aria-label="Filtrar por faena" className="h-9 min-w-[15rem] text-sm">
+            {/* Hijos explícitos: en el servidor Radix no sabe el texto del valor
+              * «all» y dejaba el selector en blanco hasta hidratar. */}
+            <SelectValue placeholder="Todas las faenas">{selectedWorksiteLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todas las faenas</SelectItem>
+            {worksites.filter((worksite) => worksite.isActive).map((worksite) => (
+              <SelectItem key={worksite.id} value={worksite.id} textValue={worksite.name}>
+                {worksite.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <React.Suspense fallback={null}>
           <FilterSearchInput
             param="q"
@@ -296,7 +308,7 @@ export function TrainingOccurrenceList({
           showAllHref={showAllHref}
         />
       ) : (
-        <div className="grid gap-3">
+        <div className="grid gap-2.5 xl:grid-cols-2">
           {rows.map((row) => (
             <TrainingOccurrenceCard
               key={row.id}
@@ -421,9 +433,29 @@ function TrainingOccurrenceCard({
 }) {
   const evidence = row.evidence
   const actions = ACTIONS_BY_STATUS[row.status]
+  /* El pie de la tarjeta sólo existe cuando tiene algo que decir. Antes cada una
+   * repetía «0 evidencias activas» y «Requiere registro del prevencionista de
+   * faena» —el mismo par en las 12 tarjetas de la captura—, y la página medía
+   * ~3.600 px de bloques idénticos. */
+  const footNote = row.status === "completed" && row.completedAt
+    ? (
+      <>
+        <span>Marcada el {formatDateTime(row.completedAt)}</span>
+        {row.completedByName && <span className="block">por {row.completedByName}</span>}
+      </>
+    )
+    : row.status === "not_applicable"
+      ? <span className="inline-flex max-w-xl items-start gap-1.5 text-left sm:text-right"><Prohibit size={14} className="mt-0.5 shrink-0 text-[var(--color-text-subtle)]" aria-hidden />{row.notApplicableReason}</span>
+      : row.status === "not_completed" && row.observation
+        ? <span className="inline-flex max-w-xl items-start gap-1.5 text-left sm:text-right"><WarningCircle size={14} className="mt-0.5 shrink-0 text-[var(--color-danger-ink)]" aria-hidden />{row.observation}</span>
+        : isBeforeActivation(row, activationPeriod)
+          ? <span>Anterior a la activación del programa: no se exige, pero se puede registrar si se realiza.</span>
+          // Sólo le habla a quien no puede registrar: a quien sí puede, la acción está a la vista.
+          : !canRecord ? <span>Requiere registro del prevencionista de faena</span> : null
+  const hasFoot = evidence.length > 0 || footNote !== null
   return (
-    <article className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs sm:p-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+    <article className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs font-semibold tracking-wide text-[var(--color-text-subtle)]">{row.code}</span>
@@ -434,7 +466,7 @@ function TrainingOccurrenceCard({
           <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-[var(--color-text-muted)]">
             <span className="inline-flex items-center gap-1.5"><Buildings size={15} aria-hidden />{row.worksiteName}</span>
             <span className="inline-flex items-center gap-1.5"><CalendarBlank size={15} aria-hidden />{scheduleLabel(row)}</span>
-            <span>{row.audience}</span>
+            {!isDefaultAudience(row.audience) && <span>{row.audience}</span>}
           </div>
         </div>
         {canRecord && row.worksiteActive && (
@@ -469,51 +501,40 @@ function TrainingOccurrenceCard({
         )}
       </div>
 
-      <div className="mt-4 flex flex-col gap-3 border-t border-[var(--color-border)] pt-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-muted)]">
-            <Paperclip size={14} aria-hidden />
-            {evidenceCountLabel(row)}
-          </p>
-          {evidence.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-              {evidence.map((item) => (
-                <a
-                  key={item.id}
-                  href={evidenceHref(item.storagePath)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={cn(
-                    "max-w-full truncate text-xs underline-offset-2 hover:underline",
-                    item.state === "active"
-                      ? "text-[var(--color-primary-ink)]"
-                      : "text-[var(--color-text-subtle)]",
-                  )}
-                >
-                  <span>{item.fileName}</span>
-                  <span className="ml-1.5">({evidenceStateLabel(item.state)})</span>
-                </a>
-              ))}
-            </div>
-          )}
+      {hasFoot && (
+        <div className="mt-4 flex flex-col gap-3 border-t border-[var(--color-border)] pt-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            {evidence.length > 0 && (
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-muted)]">
+                <Paperclip size={14} aria-hidden />
+                {evidenceCountLabel(row)}
+              </p>
+            )}
+            {evidence.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+                {evidence.map((item) => (
+                  <a
+                    key={item.id}
+                    href={evidenceHref(item.storagePath)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={cn(
+                      "max-w-full truncate text-xs underline-offset-2 hover:underline",
+                      item.state === "active"
+                        ? "text-[var(--color-primary-ink)]"
+                        : "text-[var(--color-text-subtle)]",
+                    )}
+                  >
+                    <span>{item.fileName}</span>
+                    <span className="ml-1.5">({evidenceStateLabel(item.state)})</span>
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+          {footNote && <div className="text-xs text-[var(--color-text-subtle)] sm:text-right">{footNote}</div>}
         </div>
-        <div className="text-xs text-[var(--color-text-subtle)] sm:text-right">
-          {row.status === "completed" && row.completedAt ? (
-            <>
-              <span>Marcada el {formatDateTime(row.completedAt)}</span>
-              {row.completedByName && <span className="block">por {row.completedByName}</span>}
-            </>
-          ) : row.status === "not_applicable" ? (
-            <span className="inline-flex max-w-xl items-start gap-1.5 text-left sm:text-right"><Prohibit size={14} className="mt-0.5 shrink-0 text-[var(--color-text-subtle)]" aria-hidden />{row.notApplicableReason}</span>
-          ) : row.status === "not_completed" && row.observation ? (
-            <span className="inline-flex max-w-xl items-start gap-1.5 text-left sm:text-right"><WarningCircle size={14} className="mt-0.5 shrink-0 text-[var(--color-danger-ink)]" aria-hidden />{row.observation}</span>
-          ) : isBeforeActivation(row, activationPeriod) ? (
-            <span>Anterior a la activación del programa: no se exige, pero se puede registrar si se realiza.</span>
-          ) : (
-            <span>Requiere registro del prevencionista de faena</span>
-          )}
-        </div>
-      </div>
+      )}
     </article>
   )
 }

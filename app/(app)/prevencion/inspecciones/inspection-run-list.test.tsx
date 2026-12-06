@@ -380,10 +380,14 @@ describe("bandeja de inspecciones — la tabla (L5)", () => {
     return screen.getByRole("region", { name: "Inspecciones" })
   }
 
-  it("vive en un TableRoot con nombre: una región enfocable, no un div propio", () => {
+  it("vive en un TableRoot con nombre: una región, no un div propio", () => {
     renderList()
     const region = tabla()
-    expect(region).toHaveAttribute("tabindex", "0")
+    // UIUX-144: la región sólo es parada de Tab cuando la tabla desborda de
+    // verdad (se mide con `scrollWidth`); jsdom no calcula layout, así que aquí
+    // no hay `tabindex` ni anillo. El nombre accesible sigue puesto.
+    expect(region).toBeInTheDocument()
+    expect(region).not.toHaveAttribute("role", "presentation")
     // Escritorio y no tarjetas: bajo `md` la región entera se oculta.
     expect(region.className).toContain("hidden md:block")
     // Un solo contenedor con scroll: el `div overflow-x-auto` propio se fue.

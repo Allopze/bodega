@@ -13,6 +13,7 @@ import { PERMIT_CREW_ROLE_LABELS } from "@/lib/prevention/permits"
 import { toLocalInputValue } from "@/lib/utils"
 import { createPermitTypeAction, createWorkPermitAction } from "./actions"
 import { Field } from "@/components/ui/field"
+import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useControllableDialog, type ControllableDialogProps } from "@/lib/hooks/use-controllable-dialog"
 import { nanoid } from "@/lib/id"
@@ -248,11 +249,11 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ...con
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Inicio planificado">
-              <Input name="plannedStartAt" type="datetime-local" required defaultValue={defaultStart} />
+            <Field label="Inicio planificado" htmlFor="permit-start">
+              <DateTimePicker id="permit-start" name="plannedStartAt" defaultValue={defaultStart} />
             </Field>
-            <Field label="Término planificado">
-              <Input name="plannedEndAt" type="datetime-local" required defaultValue={defaultEnd} />
+            <Field label="Término planificado" htmlFor="permit-end">
+              <DateTimePicker id="permit-end" name="plannedEndAt" defaultValue={defaultEnd} />
             </Field>
           </div>
 

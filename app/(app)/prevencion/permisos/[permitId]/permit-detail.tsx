@@ -172,7 +172,6 @@ export function PermitDetail({
   const terminal = ["closed", "rejected", "cancelled"].includes(permit.status)
   const note = terminalNote(permit)
   const openIsolations = isolations.filter((item) => item.appliedAt && !item.removedAt)
-
   const PERMISSION_BY_STATUS: Record<string, boolean> = {
     pending_approval: canRequest,
     approved: canApprove,
@@ -182,7 +181,6 @@ export function PermitDetail({
     closed: canClose,
     cancelled: canRequest,
   }
-
   const transitions = (PERMIT_TRANSITIONS[permit.status] ?? []).filter((toStatus) => {
     if (!PERMISSION_BY_STATUS[toStatus]) return false
     // Quien solicitó el permiso no puede aprobarlo: el servicio lo rechaza: no
@@ -190,9 +188,9 @@ export function PermitDetail({
     if (toStatus === "approved" && permit.requestedByUserId === currentUserId) return false
     return true
   })
-
+  // «Estado» no va en la rejilla: la insignia de abajo ya lo dice, y repetirlo
+  // era la misma dimensión dos veces (A5, UIUX-115).
   const facts = [
-    { label: "Estado", value: permitStatusMeta(permit).label },
     { label: "Tipo", value: `${typeName} (${typeCode})` },
     { label: "Faena", value: worksiteName },
     { label: "Lugar", value: permit.location },
@@ -203,34 +201,33 @@ export function PermitDetail({
     { label: "Duración máxima del tipo", value: `${maxDurationHours} h` },
     ...(permit.riskEntryId ? [{ label: "Peligro MIPER de origen", value: permit.riskEntryId }] : []),
   ]
-
+  // La acción positiva pesa más que las destructivas: «Aprobar» es primario y
+  // rechazar/cancelar bajan a `secondary` con confirmación en su diálogo.
+  const positiveTransition = transitions.find((toStatus) => toStatus === "approved" || toStatus === "active")
+  const orderedTransitions = [
+    ...(positiveTransition ? [positiveTransition] : []),
+    ...transitions.filter((toStatus) => toStatus !== positiveTransition),
+  ]
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-4">
-        {facts.map((fact) => (
-          <div key={fact.label} className="bg-[var(--color-surface-1)] px-4 py-3">
-            <span className="text-eyebrow">{fact.label}</span>
-            <span className="mt-1 block text-sm font-medium">{fact.value}</span>
-          </div>
-        ))}
-      </div>
-
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <MetaBadge meta={permitStatusMeta(permit)} />
+        <div className="flex flex-wrap items-center gap-2">
+          <MetaBadge meta={permitStatusMeta(permit)} size="lg" />
+          {openIsolations.length > 0 && <MetaBadge meta={{ label: "LOTO abierto", variant: "warning" }} />}
           {note?.text && <span className="text-sm text-[var(--color-text-subtle)]">{note.label}: {note.text}</span>}
         </div>
         <div className="flex flex-wrap gap-2">
           {(permit.status === "approved" || permit.status === "active") && canApprove && (
             <ExtendDialog permit={permit} />
           )}
-          {transitions.map((toStatus) => (
+          {orderedTransitions.map((toStatus) => (
             <TransitionDialog
               key={toStatus}
               permit={permit}
               toStatus={toStatus}
               label={TRANSITION_LABELS[toStatus] ?? toStatus}
               description={TRANSITION_DESCRIPTIONS[toStatus] ?? ""}
+              primary={toStatus === positiveTransition}
               blockers={
                 toStatus === "active" && !readiness.allowed ? readiness.blockers.map((item) => item.detail)
                   : toStatus === "closed" && openIsolations.length > 0 ? openIsolations.map((item) => `Aislamiento sin retirar en ${item.equipmentTag} (${item.lockTagId}).`)
@@ -239,6 +236,15 @@ export function PermitDetail({
             />
           ))}
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-4">
+        {facts.map((fact) => (
+          <div key={fact.label} className="bg-[var(--color-surface-1)] px-4 py-3">
+            <span className="text-eyebrow">{fact.label}</span>
+            <span className="mt-1 block text-sm font-medium">{fact.value}</span>
+          </div>
+        ))}
       </div>
 
       {!terminal && !readiness.allowed && permit.status !== "active" && (
@@ -453,7 +459,7 @@ export function PermitDetail({
                                 rel="noreferrer"
                                 className="text-(--color-primary) underline underline-offset-2"
                               >
-                                Enlace de acuse (sin cuenta)
+                                Enlace de acuse de {member.workerName}
                               </a>
                               {/* PREV-M06: el enlace vence al cierre de ese día
                                   chileno; se muestra el último día en que vale. */}
@@ -479,18 +485,18 @@ export function PermitDetail({
 
 /* ── Transición de estado ─────────────────────────────────────────────────── */
 
-function TransitionDialog({ permit, toStatus, label, description, blockers }: {
+function TransitionDialog({ permit, toStatus, label, description, blockers, primary = false }: {
   permit: PermitInfo
   toStatus: string
   label: string
   description: string
   blockers?: string[]
+  primary?: boolean
 }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
   const hasBlockers = (blockers?.length ?? 0) > 0
   const destructive = toStatus === "rejected" || toStatus === "cancelled"
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -501,10 +507,13 @@ function TransitionDialog({ permit, toStatus, label, description, blockers }: {
       expectedVersion: permit.version,
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button size="sm" variant={destructive ? "destructive" : "secondary"}>{label}</Button></DialogTrigger>
+      {/* La acción que crea trabajo va en `primary`; rechazar y cancelar son
+          destructivas pero secundarias frente a ella (DESIGN.md Button). */}
+      <DialogTrigger asChild>
+        <Button size="sm" variant={primary ? "primary" : "secondary"}>{label}</Button>
+      </DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
@@ -534,7 +543,6 @@ function ExtendDialog({ permit }: { permit: PermitInfo }) {
   const [open, setOpen] = React.useState(false)
   const [defaultValue, setDefaultValue] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -545,7 +553,6 @@ function ExtendDialog({ permit }: { permit: PermitInfo }) {
       reason: form.get("reason"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog
       open={open}
@@ -584,13 +591,11 @@ function JsaDialog({ permitId, steps }: { permitId: string; steps: JsaStepItem[]
   const [open, setOpen] = React.useState(false)
   const [draft, setDraft] = React.useState<{ id: string; stepDescription: string; hazards: string; controls: string; residualRisk: string }[]>([])
   const operation = useOperation()
-
   function openWith(existing: JsaStepItem[]) {
     setDraft(existing.length > 0
       ? existing.map((item) => ({ id: nanoid(), stepDescription: item.stepDescription, hazards: item.hazards.join("\n"), controls: item.controls.join("\n"), residualRisk: item.residualRisk }))
       : [{ id: nanoid(), stepDescription: "", hazards: "", controls: "", residualRisk: "medium" }])
   }
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     operation.run(() => saveJsaStepsAction({
@@ -604,7 +609,6 @@ function JsaDialog({ permitId, steps }: { permitId: string; steps: JsaStepItem[]
       })),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) openWith(steps); setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">{steps.length > 0 ? "Editar AST/JSA" : "Escribir AST/JSA"}</Button></DialogTrigger>
@@ -668,7 +672,6 @@ function ControlVerifyDialog({ control }: { control: ControlItem }) {
   const [open, setOpen] = React.useState(false)
   const [verified, setVerified] = React.useState(true)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -678,10 +681,11 @@ function ControlVerifyDialog({ control }: { control: ControlItem }) {
       notApplicableReason: verified ? null : form.get("notApplicableReason"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { setVerified(true); setOpen(value) }}>
-      <DialogTrigger asChild><Button size="sm" variant="secondary">Verificar</Button></DialogTrigger>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="secondary" aria-label={`Verificar ${control.description}`}>Verificar</Button>
+      </DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
@@ -710,7 +714,6 @@ function AddIsolationDialog({ permitId }: { permitId: string }) {
   const [open, setOpen] = React.useState(false)
   const [energySource, setEnergySource] = React.useState("electrical")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -722,7 +725,6 @@ function AddIsolationDialog({ permitId }: { permitId: string }) {
       lockTagId: form.get("lockTagId"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Agregar aislamiento</Button></DialogTrigger>
@@ -754,15 +756,15 @@ function ApplyIsolationDialog({ isolation }: { isolation: IsolationItem }) {
   const [open, setOpen] = React.useState(false)
   const [verifiedZeroEnergy, setVerifiedZeroEnergy] = React.useState(true)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     operation.run(() => applyPermitIsolationAction({ isolationId: isolation.id, verifiedZeroEnergy }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button size="sm" variant="secondary">Aplicar</Button></DialogTrigger>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="secondary" aria-label={`Aplicar aislamiento ${isolation.lockTagId} (${isolation.equipmentTag})`}>Aplicar</Button>
+      </DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
@@ -781,10 +783,11 @@ function ApplyIsolationDialog({ isolation }: { isolation: IsolationItem }) {
 function RemoveIsolationDialog({ isolation }: { isolation: IsolationItem }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button size="sm" variant="ghost">Retirar</Button></DialogTrigger>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="ghost" aria-label={`Retirar aislamiento ${isolation.lockTagId} (${isolation.equipmentTag})`}>Retirar</Button>
+      </DialogTrigger>
       <DialogContent>
         <form
           onSubmit={(event) => {
@@ -815,7 +818,6 @@ function AddMeasurementDialog({ permitId }: { permitId: string }) {
   const [open, setOpen] = React.useState(false)
   const [defaultValue, setDefaultValue] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -834,7 +836,6 @@ function AddMeasurementDialog({ permitId }: { permitId: string }) {
       takenAt: new Date(String(form.get("takenAt"))).toISOString(),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setDefaultValue(toLocalInputValue(new Date())); setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Registrar medición</Button></DialogTrigger>

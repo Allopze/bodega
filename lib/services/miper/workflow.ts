@@ -6,7 +6,7 @@ import {
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { checkMiperCompleteness } from "@/lib/prevention/miper/completeness"
-import { diffSnapshots, type MiperSnapshot } from "@/lib/prevention/miper/snapshot"
+import { diffSnapshots, readMiperSnapshot, type MiperSnapshot } from "@/lib/prevention/miper/snapshot"
 import { MIPER_ACTION_RULES, REVIEW_STATE_LABEL, type MiperReviewState, type MiperWorkflowAction } from "@/lib/prevention/miper/states"
 import { enqueueGeneratedDocumentTx } from "@/lib/services/generated-documents/enqueue"
 import { onRiskMatrixPublished } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
@@ -59,6 +59,19 @@ async function countObservations(client: Client, where: SQL | undefined) {
 
 function assertNotSubmitter(access: MiperAccess, submittedByUserId: string, message: string) {
   if (access.userId === submittedByUserId) throw new RiskLegalDomainError(message)
+}
+
+/**
+ * Lo que se aprueba es la foto de la ronda: la técnica la copia a la ronda de
+ * Legal y RRHH y la final la sella como versión. Si no es una foto (`{ matriz,
+ * origen }` de un seed, un registro a medio escribir), el espacio de trabajo
+ * muestra la matriz viva en su lugar, y aprobar sellaría una versión ilegible
+ * con lo que la persona creyó revisar.
+ */
+function assertReadableRoundSnapshot(snapshot: unknown, nextStep: string) {
+  if (!readMiperSnapshot(snapshot)) {
+    throw new RiskLegalDomainError(`La versión enviada en esta ronda no se puede leer, así que no se puede aprobar: ${nextStep}.`)
+  }
 }
 
 /** Al aprobar, lo respondido y no reabierto queda resuelto por quien aprueba. */
@@ -155,6 +168,7 @@ export async function approveMiperTechnicalReview(input: unknown, access: MiperA
     const round = await openRound(tx, matrix.id)
     if (!round || round.stage !== "technical") throw new RiskLegalDomainError("No hay una ronda de revisión técnica abierta; recarga la MIPER.")
     assertNotSubmitter(access, round.submittedByUserId, "Quien envió la MIPER no puede revisarla.")
+    assertReadableRoundSnapshot(round.snapshot, "devuélvela con una observación para que se reenvíe")
     const open = await countObservations(tx, and(eq(preventionRiskObservations.matrixId, matrix.id), eq(preventionRiskObservations.status, "open")))
     if (open > 0) throw new RiskLegalDomainError(`Hay ${open} observación(es) abierta(s): devuelve la MIPER o resuélvelas antes de aprobar.`)
     const now = nowIso()
@@ -218,6 +232,7 @@ export async function approveMiperFinal(input: unknown, access: MiperAccess) {
     assertNotSubmitter(access, legalRound.submittedByUserId, "Quien elaboró la MIPER no puede aprobarla.")
     const signing = resolveOwnWorkSigning({ signedByUserId: technicalRound.decidedByUserId, actorUserId: access.userId, permissions: access.permissions, what: "Aprobar la MIPER como Legal y RRHH" })
     if (!signing.ok) throw new RiskLegalDomainError("Quien hizo la revisión técnica no puede firmar la aprobación Legal y RRHH: debe firmarla otra persona.")
+    assertReadableRoundSnapshot(legalRound.snapshot, "solicita correcciones para que se reenvíe")
     const open = await countObservations(tx, and(eq(preventionRiskObservations.matrixId, matrix.id), eq(preventionRiskObservations.status, "open")))
     if (open > 0) throw new RiskLegalDomainError(`Hay ${open} observación(es) abierta(s): solicita correcciones o resuélvelas antes de aprobar.`)
 

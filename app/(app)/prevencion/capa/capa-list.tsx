@@ -17,7 +17,7 @@ import { ClipboardText } from "@phosphor-icons/react"
 import { CAPA_SOURCE_LABELS, CAPA_STATUS_LABELS, capaStatusBadgeVariant } from "@/lib/prevention/capa"
 import type { CapaStatus } from "@/lib/services/prevention-capa"
 import type { PaginationState } from "@/lib/pagination"
-import { chileDateParts } from "@/lib/utils"
+import { chileDateParts, formatDate, formatDateRelative } from "@/lib/utils"
 import {
   CAPA_QUICK_FILTER_LABELS,
   buildCapaStatusTabs,
@@ -99,6 +99,11 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
     return [item.code, item.legacyCode, item.finding, item.actionDescription, item.responsibleName, item.responsibleSnapshot, worksiteName.get(item.worksiteId)]
       .filter(Boolean).some((value) => String(value).toLocaleLowerCase("es-CL").includes(query))
   })
+  // El buscador de la barra superior recorre sólo las filas que el servidor ya
+  // mandó (una página). Cuando hay más páginas, "no hay coincidencias" no
+  // significa "no existe": la pantalla lo dice en vez de afirmar que no hay
+  // acciones, y nombra el total que queda fuera del alcance del buscador.
+  const buscaFueraDePagina = Boolean(query) && pagination.totalPages > 1
 
   const metrics: Array<{ key: CapaCondition; label: string; value: number; detail: string }> = [
     { key: "immediate_stop", label: "Exigen detener la tarea", value: counts.immediateStop, detail: "Respuesta inmediata en terreno" },
@@ -195,7 +200,9 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
           icon={<ClipboardText size={20} />}
           title={hayFiltroActivo ? "No hay acciones con estos filtros" : "Aún no hay acciones CAPA"}
           description={hayFiltroActivo
-            ? "Ajusta los filtros o el texto del buscador superior para volver a ver acciones."
+            ? buscaFueraDePagina
+              ? `El buscador superior recorre sólo esta página (${pagination.from}–${pagination.to} de ${pagination.totalItems}). Ajusta los filtros o recorre las páginas para encontrar la acción fuera de esta.`
+              : "Ajusta los filtros o el texto del buscador superior para volver a ver acciones."
             : "Las acciones aparecerán al registrar hallazgos desde PPA, PDTP, evaluaciones, incidentes o riesgos."}
           action={hayFiltroActivo ? <Button type="button" variant="secondary" onClick={() => clearUrlFilters()}>Ver todas</Button> : undefined}
         />
@@ -234,7 +241,13 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
                       <TableCell>{worksiteName.get(item.worksiteId) ?? item.worksiteId}</TableCell>
                       <TableCell>{item.responsibleName || item.responsibleSnapshot || "Sin asignar"}</TableCell>
                       <TableCell>
-                        <span className={overdue ? "font-semibold text-[var(--color-danger)]" : "tabular-nums"}>{item.targetDate}</span>
+                        <span className={overdue ? "font-semibold text-[var(--color-danger)]" : "tabular-nums"}>{formatDate(item.targetDate)}</span>
+                        {overdue && (
+                          <MetaBadge
+                            meta={{ label: `Vencida · ${formatDateRelative(item.targetDate, today)}`, variant: "danger" }}
+                            className="mt-1"
+                          />
+                        )}
                         <p className="text-xs text-[var(--color-text-subtle)]">{PRIORITY_LABEL[item.priority] ?? item.priority}</p>
                       </TableCell>
                       <TableCell>

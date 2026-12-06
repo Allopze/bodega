@@ -1,26 +1,21 @@
 import type { Metadata } from "next"
-import { redirect } from "next/navigation"
-import { inArray } from "drizzle-orm"
-import { requireAuth, can } from "@/lib/auth/can"
-import { resolveWorksiteScope } from "@/lib/auth/scope"
-import {
-  getDocumentBundle,
-  listDocumentCategories,
-  listDocumentRecipientOptions,
-  listDocumentTypes,
-} from "@/lib/services/prevention-documents-library"
-import { listRiohsRolloutStatus, listRiohsRolloutWorksiteIds } from "@/lib/services/pdtp-adapters/riohs-rollout-connector"
-import { db } from "@/db"
-import { sstDocumentTypes, users, worksites } from "@/db/schema"
-import { PageContainer } from "@/components/ui/page-container"
-import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
-import { Button } from "@/components/ui/button"
-import { DocumentDetailView } from "./document-detail-view"
-import { RiohsChecklist } from "./riohs-checklist"
-import { ClassifyDocumentDialog } from "./classify-document-dialog"
-import { RiohsRolloutCard, type RiohsRolloutRow } from "./riohs-rollout-card"
-import { RIOHS_DOCUMENT_TYPE_CODE, type RiohsMetadata } from "@/lib/prevention/riohs"
-import { and, asc, eq as eqOp } from "drizzle-orm"
+import {redirect} from "next/navigation"
+import {inArray} from "drizzle-orm"
+import {requireAuth, can} from "@/lib/auth/can"
+import {resolveWorksiteScope} from "@/lib/auth/scope"
+import {getDocumentBundle, listDocumentCategories, listDocumentRecipientOptions, listDocumentTypes} from "@/lib/services/prevention-documents-library"
+import {listRiohsRolloutStatus, listRiohsRolloutWorksiteIds} from "@/lib/services/pdtp-adapters/riohs-rollout-connector"
+import {db} from "@/db"
+import {sstDocumentTypes, users, worksites} from "@/db/schema"
+import {PageContainer} from "@/components/ui/page-container"
+import {ExportLink} from "@/components/ui/export-button"
+import {PageHeader, Breadcrumbs} from "@/components/ui/page-header"
+import {DocumentDetailView} from "./document-detail-view"
+import {RiohsChecklist} from "./riohs-checklist"
+import {ClassifyDocumentDialog} from "./classify-document-dialog"
+import {RiohsRolloutCard, type RiohsRolloutRow} from "./riohs-rollout-card"
+import {RIOHS_DOCUMENT_TYPE_CODE, type RiohsMetadata} from "@/lib/prevention/riohs"
+import {and, asc, eq as eqOp} from "drizzle-orm"
 
 export const metadata: Metadata = { title: "Detalle documental SST" }
 
@@ -139,7 +134,7 @@ export default async function DocumentDetailPage({ params }: Props) {
                 canUseCorporate={scope.mode === "all"}
               />
             ) : null}
-            <Button asChild size="sm" variant="secondary"><a href={`/api/prevencion/documentacion/${id}/expediente`} download>Exportar expediente Excel</a></Button>
+            <ExportLink href={`/api/prevencion/documentacion/${id}/expediente`} label="Exportar expediente" />
           </div>
         )}
       />

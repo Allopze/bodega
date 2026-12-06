@@ -47,6 +47,26 @@ export type MiperSnapshot = { header: MiperHeaderSnapshot; entries: MiperEntrySn
 export type EntryChange = { kind: "added" | "removed" | "modified"; entryId: string; rowNumber: number; fields: string[] }
 export type SnapshotDiff = { headerFields: string[]; entries: EntryChange[]; hasChanges: boolean }
 
+const EMPTY_DIFF: SnapshotDiff = { headerFields: [], entries: [], hasChanges: false }
+
+/**
+ * ¿Esto es una foto que `diffSnapshots` puede recorrer? El tipo sólo existe en
+ * TypeScript: un `snapshot` leído de la base es `unknown` de verdad, y una ronda
+ * sembrada a mano puede traer `{ matriz, origen }`. Sin esta guarda,
+ * `for (const current of after.entries)` lanzaba `TypeError: after.entries is
+ * not iterable` y —como corre en el servidor de la página— dejaba el espacio de
+ * trabajo entero en «Algo salió mal»: matriz, plan e historial incluidos.
+ */
+export function readMiperSnapshot(value: unknown): MiperSnapshot | null {
+  if (typeof value !== "object" || value === null) return null
+  const candidate = value as { header?: unknown; entries?: unknown }
+  if (typeof candidate.header !== "object" || candidate.header === null) return null
+  if (!Array.isArray(candidate.entries)) return null
+  // Una fila sin `id` rompería el mapa de comparación igual que una foto sin `entries`.
+  if (!candidate.entries.every((entry) => typeof entry === "object" && entry !== null && typeof (entry as { id?: unknown }).id === "string")) return null
+  return value as MiperSnapshot
+}
+
 export const CONTROL_HIERARCHY_LABEL: Record<ControlHierarchy, string> = {
   elimination: "I. Eliminación",
   substitution: "II. Sustitución",
@@ -91,12 +111,18 @@ function controlsKey(controls: MiperControlSnapshot[]): string {
 }
 
 export function diffSnapshots(before: MiperSnapshot | null, after: MiperSnapshot): SnapshotDiff {
-  const headerFields = before
-    ? (Object.keys(after.header) as Array<keyof MiperHeaderSnapshot>).filter((key) => before.header[key] !== after.header[key])
+  // La firma promete una foto, pero el valor llega de la base: un registro
+  // sembrado o a medio escribir no la cumple. Sin esta guarda el `for` de abajo
+  // lanzaba `TypeError` y se llevaba por delante la pantalla que lo llamaba.
+  const readableAfter = readMiperSnapshot(after)
+  if (!readableAfter) return EMPTY_DIFF
+  const readableBefore = readMiperSnapshot(before)
+  const headerFields = readableBefore
+    ? (Object.keys(readableAfter.header) as Array<keyof MiperHeaderSnapshot>).filter((key) => readableBefore.header[key] !== readableAfter.header[key])
     : []
-  const previous = new Map((before?.entries ?? []).map((item) => [item.id, item]))
+  const previous = new Map((readableBefore?.entries ?? []).map((item) => [item.id, item]))
   const entries: EntryChange[] = []
-  for (const current of after.entries) {
+  for (const current of readableAfter.entries) {
     const old = previous.get(current.id)
     if (!old) { entries.push({ kind: "added", entryId: current.id, rowNumber: current.rowNumber, fields: [] }); continue }
     previous.delete(current.id)

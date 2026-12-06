@@ -222,7 +222,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             { label: "Inicio", href: "/dashboard" },
             { label: "Prevención", href: "/prevencion" },
             { label: "Programa de trabajo", href: "/prevencion/pdtp" },
-            { label: program.title },
+            { label: `Programa ${program.year} · v${program.version}` },
           ]} />
         }
         actions={
@@ -361,16 +361,10 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             {!canManageProgram && <p className="mt-3 text-xs text-[var(--color-text-subtle)]">Solicita a quien administra el programa que cree la revisión v+1.</p>}
           </section>
         )}
-        {/* Program lifecycle status block, con la metadata del documento importado plegada dentro */}
+        {/* Program lifecycle status block, con la metadata del documento importado plegada dentro.
+            Abre la ficha: es lo que dice qué falta para activar el programa y cuál es la
+            siguiente acción, que antes quedaba detrás de cuatro bloques. */}
         <ProgramAcknowledgmentBeacon programId={programId} />
-        <CoverageSummaryCard report={coverageReport} programId={programId} programStatus={program.status} />
-        {diffusionStatus && <ProgramDiffusionCard status={diffusionStatus} canManageUsers={can(session, "admin:users")} />}
-        <FulfillmentBacklogPanel
-          programId={programId}
-          worksiteIds={backlogWorksiteIds}
-          backlog={backlog}
-        />
-
         <ProgramLifecycleControls
           program={program}
           permissions={{ canSubmitReview, canApprove, canSignLegal, canActivate, canManageLifecycle }}
@@ -398,6 +392,14 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
         >
           <PdtpDocumentMetadataSection programId={programId} canReconcile={canManageProgram && program.status === "draft"} />
         </ProgramLifecycleControls>
+
+        <CoverageSummaryCard report={coverageReport} programId={programId} programStatus={program.status} />
+        {diffusionStatus && <ProgramDiffusionCard status={diffusionStatus} canManageUsers={can(session, "admin:users")} />}
+        <FulfillmentBacklogPanel
+          programId={programId}
+          worksiteIds={backlogWorksiteIds}
+          backlog={backlog}
+        />
 
         {/* Compliance indicators */}
         {indicators && <PdtpIndicatorsPanel data={indicators} integral={integral} asOf={renderedAt} worksiteId={selectedWorksiteId} declaredNotApplicable={declaredNotApplicable} />}

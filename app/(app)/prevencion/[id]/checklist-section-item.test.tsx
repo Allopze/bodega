@@ -7,8 +7,8 @@
  * acá es la asociación label/control, no el texto de la etiqueta.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
 import { ItemField } from "./checklist-section-item"
 import type { ChecklistItem } from "@/lib/sst/types"
 
@@ -41,5 +41,36 @@ describe("ItemField · nombres accesibles de los campos de texto", () => {
     const textarea = await screen.findByLabelText("Observación")
     expect(textarea.tagName).toBe("TEXTAREA")
     expect(textarea).toHaveAttribute("id", "item-7-observacion")
+  })
+})
+
+/**
+ * UIUX-117: la evaluación se llena en terreno, de pie. Las respuestas eran
+ * botones propios de 32 px con borde hairline; ahora son el mismo
+ * `ChoiceCardGroup` de la captura de Inspecciones: radios de 44 px en móvil y
+ * borde de control.
+ */
+describe("ItemField · respuestas de la escala (UIUX-117)", () => {
+  it("las opciones son un grupo de radios con blanco táctil de 44 px", () => {
+    renderField("cumple")
+
+    const group = screen.getByRole("radiogroup", { name: "Uso de arnés" })
+    const radios = within(group).getAllByRole("radio")
+    expect(radios.map((radio) => radio.textContent)).toEqual(["Cumple", "No cumple"])
+    expect(radios[0]!.className).toContain("min-h-11")
+    expect(radios[0]!.getAttribute("aria-checked")).toBe("true")
+    // La opción sin elegir lleva el borde de control, no la hairline decorativa.
+    expect(radios[1]!.className).toContain("border-[var(--color-border-control)]")
+  })
+
+  it("elegir otra opción avisa el cambio y «Quitar respuesta» la deja sin responder", () => {
+    const onChange = vi.fn()
+    render(
+      <ItemField item={item} resp={{ estado: "cumple", observacion: "", accionCorrectiva: "" }} readOnly={false} onChange={onChange} />,
+    )
+    fireEvent.click(screen.getByRole("radio", { name: "No cumple" }))
+    expect(onChange).toHaveBeenCalledWith({ estado: "no_cumple" })
+    fireEvent.click(screen.getByRole("button", { name: "Quitar respuesta" }))
+    expect(onChange).toHaveBeenCalledWith({ estado: null })
   })
 })

@@ -60,7 +60,7 @@ export default async function CapaPage({ searchParams }: { searchParams: Promise
         description="Fuente común de acciones correctivas y preventivas, evidencia, eficacia y cierre."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
-          { label: "Prevención" },
+          { label: "Prevención", href: "/prevencion" },
           { label: "Acciones CAPA" },
         ]} />}
         actions={

@@ -199,6 +199,69 @@ describe("lista CAPA — la lista llega filtrada del servidor", () => {
   })
 })
 
+describe("lista CAPA — «vencida» no se dice sólo con color", () => {
+  it("la fila con el plazo vencido dice «Vencida» y cuántos días lleva; la vigente no lo dice", () => {
+    renderList({
+      actions: [
+        action({ id: "capa-1", code: "CAPA-0001", targetDate: "2020-01-01" }),
+        action({ id: "capa-2", code: "CAPA-0002", targetDate: "2099-12-31" }),
+      ],
+    })
+
+    expect(screen.getByText(/^Vencida · hace \d+ días$/)).toBeTruthy()
+    const row = screen.getByText("CAPA-0002").closest("tr")!
+    expect(within(row).queryByText(/Vencida/)).toBeNull()
+  })
+
+  it("el plazo se lee como fecha chilena y no como ISO", () => {
+    renderList({ actions: [action({ targetDate: "2026-11-01" })] })
+
+    expect(screen.getByText("01-11-2026")).toBeTruthy()
+    expect(screen.queryByText("2026-11-01")).toBeNull()
+  })
+})
+
+describe("lista CAPA — el buscador de la barra no promete más de lo que ve", () => {
+  function TypeInTopBar({ text }: { text: string }) {
+    const { setSearchQuery } = useSafeShellHeader()
+    useEffect(() => { setSearchQuery(text) }, [setSearchQuery, text])
+    return null
+  }
+
+  it("con varias páginas, una búsqueda sin coincidencias avisa que sólo revisó esta página", () => {
+    render(
+      <ShellHeaderProvider>
+        <TypeInTopBar text="no-existe" />
+        <CapaList
+          actions={[action()]}
+          worksites={[{ id: "ws-1", name: "Faena Norte" }]}
+          counts={COUNTS}
+          statusCounts={STATUS_COUNTS}
+          pagination={resolvePagination({ pageParam: "1", totalItems: 155, pageSize: 50 })}
+        />
+      </ShellHeaderProvider>,
+    )
+
+    expect(screen.getByText(/El buscador superior recorre sólo esta página \(1–50 de 155\)/)).toBeTruthy()
+  })
+
+  it("con una sola página no agrega ese aviso", () => {
+    render(
+      <ShellHeaderProvider>
+        <TypeInTopBar text="no-existe" />
+        <CapaList
+          actions={[action()]}
+          worksites={[{ id: "ws-1", name: "Faena Norte" }]}
+          counts={COUNTS}
+          statusCounts={STATUS_COUNTS}
+          pagination={resolvePagination({ pageParam: "1", totalItems: 1, pageSize: 50 })}
+        />
+      </ShellHeaderProvider>,
+    )
+
+    expect(screen.queryByText(/El buscador superior recorre sólo esta página/)).toBeNull()
+  })
+})
 describe("lista CAPA — el buscador del encabezado encuentra también el código anterior", () => {
   /** Escribe en el buscador del TopBar, que alimenta `useSafeShellHeader`. */
   function TypeInTopBar({ text }: { text: string }) {

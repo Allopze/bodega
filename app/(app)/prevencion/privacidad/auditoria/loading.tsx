@@ -8,7 +8,7 @@ import { PageContainer } from "@/components/ui/page-container"
 export default function Loading() {
   return (
     <PageContainer>
-      <PageHeader title="Auditoría sensible de prevención" />
+      <PageHeader title="Auditoría de accesos sensibles" />
       <SkeletonPage rows={6} />
     </PageContainer>
   )

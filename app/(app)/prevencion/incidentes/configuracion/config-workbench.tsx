@@ -54,7 +54,7 @@ export function ConfigWorkbench({ options, policy, policyVersion }: {
       <PageHeader
         title="Configuración RE-20"
         description="Listas desplegables del expediente de investigación y plazos operacionales internos."
-        breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención" }, { label: "Incidentes", href: "/prevencion/incidentes" }, { label: "Configuración RE-20" }]} />}
+        breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención", href: "/prevencion" }, { label: "Incidentes", href: "/prevencion/incidentes" }, { label: "Configuración RE-20" }]} />}
         actions={<Button type="button" variant="primary" onClick={openCreate}><Plus className="size-4" />Nuevo valor</Button>}
       />
       <div className="space-y-4">

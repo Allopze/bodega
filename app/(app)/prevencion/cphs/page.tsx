@@ -95,7 +95,7 @@ export default async function CphsPage({
         description="Comités paritarios por centro de trabajo, sesiones con quórum, acuerdos derivados a CAPA y revisión por la dirección."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
-          { label: "Prevención" },
+          { label: "Prevención", href: "/prevencion" },
           { label: "CPHS" },
         ]} />}
         actions={<CphsCreateButton worksites={worksites} initialWorksiteId={initialWorksiteId} canManage={canManage} canReview={canReview} />}

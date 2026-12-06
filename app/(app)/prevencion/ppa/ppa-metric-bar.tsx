@@ -29,16 +29,16 @@ export function PpaMetricBar({ stats }: { stats: PpaStats }) {
   // demasiado chica (n = 11). La misma regla del tablero (`detentionFigure`).
   const figure = detentionFigure(stats.detenidos, stats.total)
   const detention: SummaryStat = figure.kind === "rate"
-    ? { key: "desv", label: "Tasa de detención", value: figure.value, icon: <ChartLineUp size={13} />, progress: figure.percent, secondary: figure.basis }
+    ? { key: "desv", label: "Tasa de detención (histórico)", value: figure.value, icon: <ChartLineUp size={13} />, progress: figure.percent, secondary: figure.basis }
     : figure.kind === "empty"
-      ? { key: "desv", label: "Tasa de detención", value: "Sin PPA", valueKind: "text", icon: <ChartLineUp size={13} /> }
-      : { key: "desv", label: "Tasa de detención", value: figure.basis, valueKind: "text", icon: <ChartLineUp size={13} />, secondary: figure.note }
+      ? { key: "desv", label: "Tasa de detención (histórico)", value: "Sin PPA", valueKind: "text", icon: <ChartLineUp size={13} /> }
+      : { key: "desv", label: "Tasa de detención (histórico)", value: figure.basis, valueKind: "text", icon: <ChartLineUp size={13} />, secondary: figure.note }
   // Sin ningún PPA revisado no hay promedio: palabra en sans, no un «—» con estilo de cifra.
   const response: SummaryStat = stats.avgResponseMinutes === null
-    ? { key: "resp", label: "Resp. promedio", value: "Sin respuestas aún", valueKind: "text", icon: <Timer size={13} /> }
-    : { key: "resp", label: "Resp. promedio", value: formatResponseTime(stats.avgResponseMinutes), icon: <Timer size={13} /> }
+    ? { key: "resp", label: "Resp. promedio (histórico)", value: "Sin respuestas aún", valueKind: "text", icon: <Timer size={13} /> }
+    : { key: "resp", label: "Resp. promedio (histórico)", value: formatResponseTime(stats.avgResponseMinutes), icon: <Timer size={13} /> }
   const cells: SummaryStat[] = [
-    { key: "total", label: "Total PPA",      value: stats.total,                        icon: <ClipboardText size={13} /> },
+    { key: "total", label: "Total PPA (histórico)", value: stats.total, icon: <ClipboardText size={13} /> },
     detention,
     response,
   ]

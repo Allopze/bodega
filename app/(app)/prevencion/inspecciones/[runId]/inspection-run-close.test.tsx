@@ -206,6 +206,10 @@ describe("cierre guardado en el dispositivo (P1-5)", () => {
     const alerta = await screen.findByText("No se pudo enviar el cierre guardado en este dispositivo")
     fireEvent.click(within(alerta.closest("[role='alert']") as HTMLElement).getByRole("button", { name: "Descartar" }))
 
+    // El cierre guardado es la única copia: se pide confirmación antes de borrarlo.
+    expect(await getQueuedInspectionSubmission(RUN_ID, USER)).not.toBeNull()
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Descartar el cierre" }))
+
     await waitFor(() => expect(screen.queryByText("No se pudo enviar el cierre guardado en este dispositivo")).toBeNull())
     expect(await getQueuedInspectionSubmission(RUN_ID, USER)).toBeNull()
   })

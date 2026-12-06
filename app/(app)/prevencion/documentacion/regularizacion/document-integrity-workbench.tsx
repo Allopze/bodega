@@ -64,6 +64,22 @@ const DIALOG_TITLES: Record<ResolveKind, string> = {
   relocate: "Reubicar expediente cifrado",
 }
 
+const FINDING_LABELS: Record<DocumentIntegrityFinding["code"], string> = {
+  DRAFT_WITH_PUBLISHED_VERSION: "Borrador con versión vigente",
+  PUBLISHED_WITHOUT_APPROVER: "Versión vigente sin aprobación",
+  CURRENT_VERSION_MISSING: "Versión vigente inexistente",
+  CURRENT_VERSION_NOT_PUBLISHED: "Versión vigente no publicada",
+  MULTIPLE_PUBLISHED_VERSIONS: "Varias versiones vigentes",
+  REPLACED_WITHOUT_SUCCESSOR: "Reemplazo sin versión sucesora",
+  ACK_WITHOUT_DISTRIBUTION: "Acuse sin destinatarios nominados",
+  SENSITIVE_AUDIENCE_INCOMPATIBLE: "Audiencia incompatible con documento sensible",
+  PROHIBITED_SENSITIVE_CONTENT: "Contenido sensible en biblioteca general",
+  SENSITIVE_GENERAL_LIBRARY_REVIEW: "Documento sensible que requiere revisión",
+  LINKED_ENTITY_MISSING: "Vínculo a entidad inexistente",
+  LINK_TARGET_UNVERIFIED: "Vínculo sin validador",
+  LINK_TARGET_SCOPE_MISMATCH: "Vínculo de otra faena",
+}
+
 export function DocumentIntegrityWorkbench({ findings }: { findings: DocumentIntegrityFinding[] }) {
   const router = useRouter()
   const [pendingKey, setPendingKey] = React.useState<string | null>(null)
@@ -198,7 +214,7 @@ export function DocumentIntegrityWorkbench({ findings }: { findings: DocumentInt
                   <Link className="font-medium text-[var(--color-primary)] hover:underline" href={`/prevencion/documentacion/${finding.documentId}`}>
                     {finding.documentTitle}
                   </Link>
-                  <p className="mt-1 font-mono text-2xs text-[var(--color-text-muted)]">{finding.code}</p>
+                  <p className="mt-1 text-2xs text-[var(--color-text-muted)]">{FINDING_LABELS[finding.code]}</p>
                 </TableCell>
                 <TableCell className="min-w-80 text-sm">{finding.detail}</TableCell>
                 <TableCell className="min-w-96 text-sm text-[var(--color-text-muted)]">{finding.recommendedAction}</TableCell>

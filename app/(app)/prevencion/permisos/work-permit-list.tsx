@@ -11,13 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { PERMIT_STATUS_LABELS, permitStatusMeta } from "@/lib/prevention/permits"
-import {
-  isPermitQuickFilter,
-  matchesPermitQuickFilter,
-  PERMIT_QUICK_FILTER_LABELS,
-  type PermitQuickFilter,
-} from "@/lib/prevention/permit-list-filters"
-import { formatDateTime } from "@/lib/utils"
+import { permitNeedsAttention } from "@/lib/prevention/permit-list-filters"
+import { cn, formatDateTime } from "@/lib/utils"
 import { NewPermitDialog, PermitTypeDialog } from "./permit-dialogs"
 
 interface PermitTypeItem {
@@ -68,6 +63,11 @@ interface Props {
   supervisors: { id: string; name: string; worksiteIds: string[] }[]
 }
 
+/**
+ * Columnas. LOTO no es una columna: en 95 % de las filas valía «—» (TB2,
+ * UIUX-114). Cuando hay energías bloqueadas sin retirar, la insignia aparece en
+ * la celda de estado, que es donde se mira si el permiso está en regla.
+ */
 const COLUMNS = [
   { key: "code", label: "Código / tarea", sortable: true },
   { key: "typeName", label: "Tipo", sortable: true },
@@ -75,45 +75,49 @@ const COLUMNS = [
   { key: "status", label: "Estado", sortable: true },
   { key: "plannedStartAt", label: "Ventana", sortable: true },
   { key: "acknowledgedCount", label: "Acuses", sortable: true, numeric: true },
-  { key: "openIsolationCount", label: "LOTO", sortable: true, numeric: true },
 ]
+
+const ATTENTION_VIEW = "atencion"
 
 export function WorkPermitList({ permits, canManage, canRequest, types, worksites, workers, supervisors }: Props) {
   const { getFilter, setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
   const status = getFilter("status") || "all"
   const worksite = getFilter("worksite") || "all"
-  const quickFilterValue = getFilter("vista")
-  const quickFilter: PermitQuickFilter = isPermitQuickFilter(quickFilterValue) ? quickFilterValue : "all"
-
+  const vista = getFilter("vista") || ""
+  const soloAtencion = vista === ATTENTION_VIEW
   const permitWorksites = React.useMemo(() => {
     const map = new Map(permits.map((item) => [item.worksiteId, item.worksiteName]))
     return [...map].map(([id, name]) => ({ id, name }))
   }, [permits])
-
-  const filtered = permits.filter((item) => {
+  const scopedByWorksite = worksite === "all" ? permits : permits.filter((item) => item.worksiteId === worksite)
+  const attentionCount = scopedByWorksite.filter(permitNeedsAttention).length
+  const filtered = scopedByWorksite.filter((item) => {
     if (status !== "all" && item.status !== status) return false
-    if (worksite !== "all" && item.worksiteId !== worksite) return false
-    return matchesPermitQuickFilter(item, quickFilter)
+    if (soloAtencion && !permitNeedsAttention(item)) return false
+    return true
   })
-
   const rows = filtered
 
-  const metrics = [
-    { id: "active", key: "active" as const, label: "Vigentes en terreno", value: permits.filter((item) => item.status === "active").length, detail: "Trabajo habilitado ahora" },
-    { id: "pending", key: "pending" as const, label: "Esperando aprobación", value: permits.filter((item) => item.status === "pending_approval").length, detail: "Requieren revisión" },
-    { id: "isolations", key: "isolations" as const, label: "Con energías bloqueadas", value: permits.filter((item) => item.openIsolationCount > 0).length, detail: "LOTO aplicado sin retirar" },
-    { id: "suspended", key: "suspended" as const, label: "Suspendidos", value: permits.filter((item) => item.status === "suspended").length, detail: "Detenidos por desviación o vencimiento" },
-  ]
-
+  // Una dimensión, una representación (A5): el estado se elige aquí y en ningún
+  // otro control de la pantalla. Antes había cuatro tiles por estado y además un
+  // `Select` con los mismos estados (UIUX-114).
+  const statusTabs = React.useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const item of scopedByWorksite) counts.set(item.status, (counts.get(item.status) ?? 0) + 1)
+    const present = Object.keys(PERMIT_STATUS_LABELS).filter((value) => (counts.get(value) ?? 0) > 0 || value === status)
+    return [
+      { value: "all", label: "Todos", count: scopedByWorksite.length },
+      ...present.map((value) => ({ value, label: PERMIT_STATUS_LABELS[value as keyof typeof PERMIT_STATUS_LABELS], count: counts.get(value) ?? 0 })),
+    ]
+  }, [scopedByWorksite, status])
   const STATUS_LABELS = PERMIT_STATUS_LABELS as Record<string, string>
-  // `inBar`: estado y faena se leen en su select de la barra. La «Vista» viene de las tarjetas de arriba, no de un
-  // control de la barra: su chip se queda.
+  // `inBar`: el estado y la faena se leen en sus controles de la barra.
   const activeChips: ActiveFilterChip[] = []
-  if (quickFilter !== "all") activeChips.push({
+  if (soloAtencion) activeChips.push({
     key: "vista",
     label: "Vista",
-    value: quickFilter,
-    displayValue: PERMIT_QUICK_FILTER_LABELS[quickFilter],
+    value: ATTENTION_VIEW,
+    displayValue: "Requiere tu atención",
   })
   if (status !== "all") activeChips.push({ key: "status", label: "Estado", value: status, displayValue: STATUS_LABELS[status] ?? status, inBar: true })
   if (worksite !== "all") {
@@ -123,38 +127,53 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
   function handleRemoveChip(key: string) {
     setFilters({ [key]: null })
   }
-
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 overflow-hidden border-y border-[var(--color-border)] lg:grid-cols-4">
-        {metrics.map((metric) => (
-          <button
-            key={metric.id}
-            type="button"
-            onClick={() => setFilters({ vista: quickFilter === metric.key ? null : metric.key })}
-            aria-pressed={quickFilter === metric.key}
-            className="border-r border-[var(--color-border)] px-4 py-3 text-left hover:bg-[var(--color-surface-2)] aria-pressed:bg-[var(--color-primary-tint)]"
-          >
-            <span className="text-eyebrow">{metric.label}</span>
-            <span className="mt-1 block font-mono text-xl font-semibold tabular-nums">{metric.value}</span>
-            <span className="text-xs text-[var(--color-text-subtle)]">{metric.detail}</span>
-          </button>
-        ))}
+      <div className="flex max-w-full items-end gap-0 overflow-x-auto border-b border-[var(--color-border)]" role="group" aria-label="Filtrar por estado del permiso">
+        <button
+          type="button"
+          onClick={() => setFilters({ vista: soloAtencion ? null : ATTENTION_VIEW })}
+          aria-pressed={soloAtencion}
+          className={cn(
+            "-mb-px shrink-0 whitespace-nowrap px-3.5 pb-2.5 pt-1 text-sm font-medium",
+            "border-b-2 transition-[color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
+            soloAtencion
+              ? "border-[var(--color-signal)] text-[var(--color-signal-ink)]"
+              : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-[var(--color-border-strong)]",
+          )}
+        >
+          Requiere tu atención
+          <span className={cn("ml-1.5 font-mono text-xs tabular-nums", soloAtencion ? "opacity-80" : "text-[var(--color-text-faint)]")}>{attentionCount}</span>
+        </button>
+        {statusTabs.map((tab) => {
+          const active = status === tab.value
+          return (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => setFilters({ status: tab.value === "all" ? null : tab.value })}
+              aria-pressed={active}
+              className={cn(
+                "-mb-px shrink-0 whitespace-nowrap px-3.5 pb-2.5 pt-1 text-sm font-medium",
+                "border-b-2 transition-[color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
+                active
+                  ? "border-[var(--color-text)] text-[var(--color-text)]"
+                  : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-[var(--color-border-strong)]",
+              )}
+            >
+              {tab.label}
+              <span className={cn("ml-1.5 font-mono text-xs tabular-nums", active ? "opacity-80" : "text-[var(--color-text-faint)]")}>{tab.count}</span>
+            </button>
+          )
+        })}
       </div>
 
       <FilterToolbar
         activeChips={activeChips}
         onRemoveChip={handleRemoveChip}
         onClearAll={clearUrlFilters}
-        hasActiveFilters={status !== "all" || worksite !== "all" || quickFilter !== "all"}
+        hasActiveFilters={status !== "all" || worksite !== "all" || soloAtencion}
       >
-        <Select value={status} onValueChange={(value) => setFilters({ status: value === "all" ? null : value })}>
-          <SelectTrigger className="w-56" aria-label="Estado del permiso"><SelectValue placeholder="Estado" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos los estados</SelectItem>
-            {Object.entries(PERMIT_STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-          </SelectContent>
-        </Select>
         <Select value={worksite} onValueChange={(value) => setFilters({ worksite: value === "all" ? null : value })}>
           <SelectTrigger className="w-52" aria-label="Faena"><SelectValue placeholder="Faena" /></SelectTrigger>
           <SelectContent>
@@ -177,8 +196,12 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
             <ResponsiveDataListCard
               title={<Link href={`/prevencion/permisos/${item.id}`} className="font-mono hover:underline">{item.code}</Link>}
               description={item.taskDescription}
-              status={<MetaBadge meta={permitStatusMeta(item)} />}
-              actions={<Button asChild type="button" variant="ghost" size="sm"><Link href={`/prevencion/permisos/${item.id}`}>Ver permiso</Link></Button>}
+              status={
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <MetaBadge meta={permitStatusMeta(item)} />
+                  {item.openIsolationCount > 0 && <MetaBadge meta={{ label: "LOTO abierto", variant: "warning" }} />}
+                </span>
+              }
             >
               <ResponsiveDataListField label="Tipo">{item.typeName}</ResponsiveDataListField>
               <ResponsiveDataListField label="Faena / lugar">{item.worksiteName} · {item.location}</ResponsiveDataListField>
@@ -187,9 +210,6 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
               </ResponsiveDataListField>
               <ResponsiveDataListField label="Acuses / cuadrilla">
                 <span className="font-mono tabular-nums text-[var(--color-text)]">{item.acknowledgedCount} / {item.crewCount}</span>
-              </ResponsiveDataListField>
-              <ResponsiveDataListField label="LOTO abierto">
-                <span className="font-mono tabular-nums text-[var(--color-text)]">{item.openIsolationCount || "—"}</span>
               </ResponsiveDataListField>
             </ResponsiveDataListCard>
           )
@@ -209,7 +229,10 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
                 <span className="block text-xs text-[var(--color-text-subtle)]">{item.location}</span>
               </TableCell>
               <TableCell>
-                <MetaBadge meta={permitStatusMeta(item)} />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <MetaBadge meta={permitStatusMeta(item)} />
+                  {item.openIsolationCount > 0 && <MetaBadge meta={{ label: "LOTO abierto", variant: "warning" }} />}
+                </div>
                 {item.suspensionReason && (
                   <span className="mt-1 block max-w-xs text-xs text-[var(--color-text-subtle)]">{item.suspensionReason}</span>
                 )}
@@ -223,9 +246,6 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
               </TableCell>
               <TableCell className="text-right font-mono text-sm tabular-nums">
                 {item.acknowledgedCount} / {item.crewCount}
-              </TableCell>
-              <TableCell className="text-right font-mono text-sm tabular-nums">
-                {item.openIsolationCount > 0 ? item.openIsolationCount : "—"}
               </TableCell>
             </TableRow>
           )

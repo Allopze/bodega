@@ -6,10 +6,11 @@ import { useRouter } from "next/navigation"
 import { ArrowCounterClockwise } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
-import { DocumentGrid, type GridDocument, type GridFolder } from "@/components/prevention/document-grid"
+import { DocumentTile } from "@/components/prevention/document-tile"
 import { ViewModeToggle, usePersistedViewMode } from "@/components/prevention/view-mode-toggle"
 import { getFileIcon } from "@/lib/prevention/file-icon"
 import { toast } from "@/lib/toast"
+import { formatDate } from "@/lib/utils"
 import { restoreSstDocumentAction, restoreSstDocumentFolderAction } from "../actions"
 
 interface ArchivedFolder {
@@ -29,6 +30,15 @@ interface ArchivedDocument {
   fileName?: string | null
   mimeType?: string | null
   updatedAt: string
+  /** Del registro de auditoría del archivado. `null` en documentos archivados antes de esa traza. */
+  archivedAt?: string | null
+  archivedBy?: string | null
+}
+
+/** «Archivado el 12-11-2026 por Ana Pérez», o sólo la fecha si no hay autor. */
+function archivedLine(archivedAt: string | null | undefined, archivedBy: string | null | undefined): string | null {
+  if (!archivedAt) return null
+  return `Archivado el ${formatDate(archivedAt)}${archivedBy ? ` por ${archivedBy}` : ""}`
 }
 
 interface Props {
@@ -88,22 +98,6 @@ export function PapeleraView({ folders, documents, canRestore, userId }: Props) 
     )
   }
 
-  const gridFolders: GridFolder[] = folders.map((f) => ({
-    id: f.id,
-    name: f.name,
-    parentId: f.parentId,
-    worksiteId: null,
-    updatedAt: f.updatedAt,
-    archivedAt: f.archivedAt,
-  }))
-  const gridDocuments: GridDocument[] = documents.map((d) => ({
-    id: d.id,
-    title: d.title,
-    fileName: d.fileName ?? null,
-    mimeType: d.mimeType ?? null,
-    updatedAt: d.updatedAt,
-  }))
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -131,7 +125,10 @@ export function PapeleraView({ folders, documents, canRestore, userId }: Props) 
                         <span aria-hidden className="text-(--color-text-subtle)"><meta.Icon size={18} /></span>
                         <div className="min-w-0">
                           <p title={folder.name} className="truncate text-sm font-medium text-(--color-text)">{folder.name}</p>
-                          <p className="truncate text-xs text-(--color-text-subtle)">{folder.worksiteName ?? "Global"}</p>
+                          <p className="truncate text-xs text-(--color-text-subtle)">
+                            {folder.worksiteName ?? "Global"}
+                            {folder.archivedAt && ` · ${archivedLine(folder.archivedAt, null)}`}
+                          </p>
                         </div>
                       </div>
                       {canRestore && (
@@ -167,6 +164,9 @@ export function PapeleraView({ folders, documents, canRestore, userId }: Props) 
                         <div className="min-w-0">
                           <p title={d.title} className="truncate text-sm font-medium text-(--color-text)">{d.title}</p>
                           {d.internalCode && <p className="truncate text-xs text-(--color-text-subtle)">{d.internalCode}</p>}
+                          {archivedLine(d.archivedAt, d.archivedBy) && (
+                            <p className="truncate text-xs text-(--color-text-subtle)">{archivedLine(d.archivedAt, d.archivedBy)}</p>
+                          )}
                         </div>
                       </div>
                       {canRestore && (
@@ -193,55 +193,50 @@ export function PapeleraView({ folders, documents, canRestore, userId }: Props) 
         <div className="space-y-6">
           {folders.length > 0 && (
             <RestoreSection title={`Carpetas archivadas (${folders.length})`}>
-              <DocumentGrid
-                folders={gridFolders}
-                documents={[]}
-                selectedFolderIds={new Set()}
-                selectedDocumentIds={new Set()}
-                toggleFolder={() => undefined}
-                toggleDocument={() => undefined}
-                openFolder={() => undefined}
-                openDocument={() => undefined}
-                onFolderContextMenu={(_, id) => {
-                  const f = folders.find((x) => x.id === id)
-                  if (f && canRestore) restoreFolder(id, f.name)
-                }}
-                onDocumentContextMenu={() => undefined}
-                onFolderAction={(_, id) => {
-                  const f = folders.find((x) => x.id === id)
-                  if (f && canRestore) restoreFolder(id, f.name)
-                }}
-                onDocumentAction={() => undefined}
-                canManage={false}
-                canSelect={false}
-              />
+              <ul role="list" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                {folders.map((folder) => (
+                  <li key={folder.id}>
+                    <DocumentTile
+                      kind="folder"
+                      name={folder.name}
+                      subtitle={archivedLine(folder.archivedAt, null)}
+                      selected={false}
+                      selectionActive={false}
+                      canSelect={false}
+                      onSelect={() => undefined}
+                      onOpen={() => { if (canRestore) restoreFolder(folder.id, folder.name) }}
+                      onContextMenu={() => undefined}
+                      onAction={() => { if (canRestore) restoreFolder(folder.id, folder.name) }}
+                      draggable={false}
+                    />
+                  </li>
+                ))}
+              </ul>
             </RestoreSection>
           )}
 
           {documents.length > 0 && (
             <RestoreSection title={`Documentos archivados (${documents.length})`}>
-              <DocumentGrid
-                folders={[]}
-                documents={gridDocuments}
-                selectedFolderIds={new Set()}
-                selectedDocumentIds={new Set()}
-                toggleFolder={() => undefined}
-                toggleDocument={() => undefined}
-                openFolder={() => undefined}
-                openDocument={() => undefined}
-                onFolderContextMenu={() => undefined}
-                onDocumentContextMenu={(_, id) => {
-                  const d = documents.find((x) => x.id === id)
-                  if (d && canRestore) restoreDocument(id, d.title)
-                }}
-                onFolderAction={() => undefined}
-                onDocumentAction={(_, id) => {
-                  const d = documents.find((x) => x.id === id)
-                  if (d && canRestore) restoreDocument(id, d.title)
-                }}
-                canManage={false}
-                canSelect={false}
-              />
+              <ul role="list" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                {documents.map((d) => (
+                  <li key={d.id}>
+                    <DocumentTile
+                      kind="document"
+                      name={d.title}
+                      subtitle={archivedLine(d.archivedAt, d.archivedBy)}
+                      fileMeta={getFileIcon({ mimeType: d.mimeType ?? null, fileName: d.fileName ?? null })}
+                      selected={false}
+                      selectionActive={false}
+                      canSelect={false}
+                      onSelect={() => undefined}
+                      onOpen={() => { if (canRestore) restoreDocument(d.id, d.title) }}
+                      onContextMenu={() => undefined}
+                      onAction={() => { if (canRestore) restoreDocument(d.id, d.title) }}
+                      draggable={false}
+                    />
+                  </li>
+                ))}
+              </ul>
             </RestoreSection>
           )}
         </div>

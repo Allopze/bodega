@@ -6,11 +6,11 @@ export default function Loading() {
   return (
     <PageContainer>
       <PageHeader
-        title="Indicadores material y ambiental"
+        title="Daño material y ambiental"
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Prevención", href: "/prevencion" },
-            { label: "Indicadores material y ambiental" },
+            { label: "Daño material y ambiental" },
           ]} />
         }
       />

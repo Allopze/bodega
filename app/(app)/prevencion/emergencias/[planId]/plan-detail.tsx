@@ -41,6 +41,7 @@ import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toLocalInputValue } from "@/lib/utils"
 import { PdtpActivityPicker, type PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface PlanInfo {
   id: string
@@ -96,7 +97,6 @@ export function PlanDetail({
   const isApproved = plan.status === "approved"
   const canApproveThis = canApprove && isDraft && plan.createdByUserId !== currentUserId
   const approveOperation = useOperation()
-
   const facts = [
     { label: "Estado", value: EMERGENCY_PLAN_STATUS_LABELS[plan.status] ?? plan.status },
     { label: "Faena", value: worksiteName },
@@ -108,11 +108,9 @@ export function PlanDetail({
       value: catalogActivityIds.length > 0 ? `${catalogActivityIds.length} actividad(es) de catálogo` : plan.pdtpActivityNumbers.length > 0 ? `N° ${plan.pdtpActivityNumbers.join(", ")} (histórico)` : "No acredita",
     },
   ]
-
   function approve() {
     approveOperation.run(() => approveEmergencyPlanAction({ planId: plan.id, expectedVersion: plan.version }))
   }
-
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-3">
@@ -153,7 +151,7 @@ export function PlanDetail({
               anual no es contenido del documento congelado. */}
           {canManage && <PdtpActivitiesDialog planId={plan.id} code={plan.code} version={plan.version} current={catalogActivityIds} options={catalogActivities} />}
           {canApprove && <ArchivePlanDialog planId={plan.id} code={plan.code} version={plan.version} />}
-          {approveOperation.message && <p role="status" className="text-sm">{approveOperation.message}</p>}
+          <OperationMessage operation={approveOperation} />
         </div>
       )}
 
@@ -375,7 +373,6 @@ function AddScenarioDialog({ planId, scenarioTypes }: { planId: string; scenario
   const [open, setOpen] = React.useState(false)
   const [type, setType] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -388,7 +385,6 @@ function AddScenarioDialog({ planId, scenarioTypes }: { planId: string; scenario
       responseProcedure: form.get("responseProcedure"),
     }), () => setOpen(false))
   }
-
   // El diálogo sigue montado tras guardar: parte de cero al abrir.
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setType(""); setOpen(value) }}>
@@ -407,7 +403,7 @@ function AddScenarioDialog({ planId, scenarioTypes }: { planId: string; scenario
           <Field label="Procedimiento de respuesta" hint="Mínimo 10 caracteres.">
             <Textarea name="responseProcedure" required minLength={10} maxLength={10_000} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Agregar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -422,7 +418,6 @@ function AddRoleDialog({ planId, eligibleWorkers }: { planId: string; eligibleWo
   const [assigneeWorkerId, setAssigneeWorkerId] = React.useState(eligibleWorkers[0]?.id ?? "")
   const [backupWorkerId, setBackupWorkerId] = React.useState("_none")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -434,7 +429,6 @@ function AddRoleDialog({ planId, eligibleWorkers }: { planId: string; eligibleWo
       backupWorkerId: backupWorkerId || null,
     }), () => setOpen(false))
   }
-
   // El diálogo sigue montado tras guardar: parte de cero al abrir.
   return (
     <Dialog open={open} onOpenChange={(value) => {
@@ -460,7 +454,7 @@ function AddRoleDialog({ planId, eligibleWorkers }: { planId: string; eligibleWo
           <Field label="Reemplazo" hint="Opcional.">
             <Select value={backupWorkerId} onValueChange={setBackupWorkerId}><SelectTrigger><SelectValue placeholder="Sin declarar" /></SelectTrigger><SelectContent><SelectItem value="_none">Sin declarar</SelectItem>{eligibleWorkers.map((worker) => <SelectItem key={worker.id} value={worker.id}>{worker.name}{worker.position ? ` · ${worker.position}` : ""}</SelectItem>)}</SelectContent></Select><input type="hidden" name="backupWorkerId" value={backupWorkerId === "_none" ? "" : backupWorkerId} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Agregar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -485,11 +479,9 @@ function LinkResourcesDialog({ planId, options }: {
   const [open, setOpen] = React.useState(false)
   const [selected, setSelected] = React.useState<string[]>([])
   const operation = useOperation()
-
   function toggle(id: string) {
     setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
   }
-
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setSelected([]) }}>
       <DialogTrigger asChild><Button size="sm">Declarar recursos</Button></DialogTrigger>
@@ -534,7 +526,7 @@ function LinkResourcesDialog({ planId, options }: {
               ))}
             </div>
           )}
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             <Button type="submit" disabled={operation.pending || selected.length === 0}>
               Declarar {selected.length > 0 ? `(${selected.length})` : ""}
@@ -558,7 +550,6 @@ function EditResourceDialog({ resource }: { resource: ResourceInfo }) {
   const [open, setOpen] = React.useState(false)
   const [status, setStatus] = React.useState(resource.status)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -575,7 +566,6 @@ function EditResourceDialog({ resource }: { resource: ResourceInfo }) {
       status,
     }), () => setOpen(false))
   }
-
   // Al abrir se parte del estado guardado, no de una edición abandonada.
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setStatus(resource.status); setOpen(value) }}>
@@ -602,7 +592,7 @@ function EditResourceDialog({ resource }: { resource: ResourceInfo }) {
           <Field label="Estado" hint="Fuera de servicio da de baja el equipo.">
             <Select value={status} onValueChange={setStatus}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{RESOURCE_STATUSES.map((value) => <SelectItem key={value} value={value}>{EMERGENCY_RESOURCE_STATUS_LABELS[value]}</SelectItem>)}</SelectContent></Select>
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -627,7 +617,6 @@ function PdtpActivitiesDialog({ planId, code, version, current, options }: {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
   const [selected, setSelected] = React.useState(current)
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     operation.run(
@@ -635,7 +624,6 @@ function PdtpActivitiesDialog({ planId, code, version, current, options }: {
       () => setOpen(false),
     )
   }
-
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setSelected(current) }}>
       <DialogTrigger asChild><Button size="sm" variant="ghost">Acreditación PDTP</Button></DialogTrigger>
@@ -648,7 +636,7 @@ function PdtpActivitiesDialog({ planId, code, version, current, options }: {
             </DialogDescription>
           </DialogHeader>
           <PdtpActivityPicker multiple label="Actividades que acredita" options={options} value={selected} onChange={setSelected} />
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -664,7 +652,6 @@ function PdtpActivitiesDialog({ planId, code, version, current, options }: {
 function ArchivePlanDialog({ planId, code, version }: { planId: string; code: string; version: number }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -674,7 +661,6 @@ function ArchivePlanDialog({ planId, code, version }: { planId: string; code: st
       reason: form.get("reason"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost">Archivar plan</Button></DialogTrigger>
@@ -689,7 +675,7 @@ function ArchivePlanDialog({ planId, code, version }: { planId: string; code: st
           <Field label="Motivo" htmlFor="archive-plan-reason" hint="Mínimo 10 caracteres.">
             <Textarea id="archive-plan-reason" name="reason" required minLength={10} maxLength={1000} rows={3} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Archivar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -702,7 +688,6 @@ function ArchivePlanDialog({ planId, code, version }: { planId: string; code: st
 function AddContactDialog({ planId }: { planId: string }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -715,7 +700,6 @@ function AddContactDialog({ planId }: { planId: string }) {
       phone: form.get("phone"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm">Agregar contacto</Button></DialogTrigger>
@@ -731,7 +715,7 @@ function AddContactDialog({ planId }: { planId: string }) {
             <Field label="Rol" hint="Opcional."><Input name="role" maxLength={120} /></Field>
           </div>
           <Field label="Teléfono"><Input name="phone" required minLength={3} maxLength={60} /></Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Agregar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -746,7 +730,6 @@ function ScheduleDrillDialog({ planId, scenarioTypes }: { planId: string; scenar
   const [scheduledFor, setScheduledFor] = React.useState("")
   const [scenarioType, setScenarioType] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     // El `DateTimePicker` no es un input nativo `required`: sin esta guarda un
@@ -758,7 +741,6 @@ function ScheduleDrillDialog({ planId, scenarioTypes }: { planId: string; scenar
       scheduledFor: new Date(scheduledFor).toISOString(),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) { setScheduledFor(toLocalInputValue(new Date())); setScenarioType(""); operation.setMessage("") } setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm">Programar simulacro</Button></DialogTrigger>
@@ -774,7 +756,7 @@ function ScheduleDrillDialog({ planId, scenarioTypes }: { planId: string; scenar
           <Field label="Fecha y hora" required error={operation.fieldError("scheduledFor")}>
             <DateTimePicker value={scheduledFor} onChange={setScheduledFor} error={Boolean(operation.fieldError("scheduledFor"))} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Programar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -802,7 +784,6 @@ function CompleteDrillDialog({ drill, assignees, openSlots }: {
   const [outcome, setOutcome] = React.useState<"" | "satisfactory" | "needs_improvement">("")
   const [responsibleUserId, setResponsibleUserId] = React.useState("_none")
   const operation = useOperation()
-
   /* El gate era el checklist de dotación; pasó a ser el acta. La cuenta local
    * incluye los archivos elegidos, que se suben antes de cerrar. */
   const readiness = React.useMemo(() => assessDrillCompletion({
@@ -810,7 +791,6 @@ function CompleteDrillDialog({ drill, assignees, openSlots }: {
     evacuationSeconds: null,
     outcome: outcome || null,
   }), [drill.activeEvidenceCount, files, outcome])
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!executedAt) { operation.setMessage("Indica cuándo se realizó el simulacro."); return }
@@ -847,7 +827,6 @@ function CompleteDrillDialog({ drill, assignees, openSlots }: {
       })
     }, () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) { setExecutedAt(toLocalInputValue(new Date())); operation.setMessage("") } setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Completar</Button></DialogTrigger>
@@ -932,7 +911,7 @@ function CompleteDrillDialog({ drill, assignees, openSlots }: {
             </div>
           )}
 
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || !readiness.ready}>Completar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -948,7 +927,6 @@ function CompleteDrillDialog({ drill, assignees, openSlots }: {
 function CancelDrillDialog({ drill, annul = false }: { drill: DrillInfo; annul?: boolean }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -958,7 +936,6 @@ function CancelDrillDialog({ drill, annul = false }: { drill: DrillInfo; annul?:
       reason: form.get("reason"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost">{annul ? "Anular" : "Cancelar"}</Button></DialogTrigger>
@@ -975,7 +952,7 @@ function CancelDrillDialog({ drill, annul = false }: { drill: DrillInfo; annul?:
           <Field label="Motivo" htmlFor="cancel-drill-reason" hint="Mínimo 10 caracteres.">
             <Textarea id="cancel-drill-reason" name="reason" required minLength={10} maxLength={1000} rows={3} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>{annul ? "Anular simulacro" : "Cancelar simulacro"}</Button></DialogFooter>
         </form>
       </DialogContent>

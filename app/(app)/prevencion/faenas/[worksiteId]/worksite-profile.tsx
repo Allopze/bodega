@@ -22,6 +22,7 @@ import {
 import { COMMITTEE_PROGRAM_STATUS_LABELS } from "@/lib/prevention/cphs-program"
 import { formatDate, formatQty } from "@/lib/utils"
 import { designateDelegateAction, endDelegateAction, recordDtRegistrationAction } from "../actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface Profile {
   worksiteId: string
@@ -61,13 +62,11 @@ export function WorksiteProfile({ profile, eligibleWorkers, canManage }: {
     { label: "Órgano exigible", value: PREVENTIVE_ORGANIZATION_LABELS[profile.compliance.required], hint: "Según dotación" },
     { label: "Prevencionista", value: profile.prevencionista ?? "Sin asignar", hint: "El más frecuente en la dotación" },
   ]
-
   /* Los dos conteos vienen de fuentes distintas y discrepar es señal, no error:
    * uno es el padrón vivo y el otro lo carga RRHH por mes. */
   const headcountMismatch = profile.declaredHeadcount !== null
     && profile.declaredHeadcount.workerCount !== profile.headcount
-
-  return (
+    return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-4">
         {facts.map((fact) => (
@@ -192,7 +191,6 @@ function DesignateDelegateDialog({ worksiteId, eligibleWorkers }: { worksiteId: 
   const [open, setOpen] = React.useState(false)
   const [workerId, setWorkerId] = React.useState("")
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -204,7 +202,6 @@ function DesignateDelegateDialog({ worksiteId, eligibleWorkers }: { worksiteId: 
       termEndsOn: termEndsOn || null,
     }), () => { setOpen(false); setWorkerId("") })
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm">Designar delegado</Button></DialogTrigger>
@@ -230,7 +227,7 @@ function DesignateDelegateDialog({ worksiteId, eligibleWorkers }: { worksiteId: 
             <Field label="Designado el"><DatePicker name="designatedOn" /></Field>
             <Field label="Término del período" hint="Opcional."><DatePicker name="termEndsOn" /></Field>
           </div>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter>
             <Button type="submit" disabled={operation.pending || !workerId}>Designar</Button>
           </DialogFooter>
@@ -243,7 +240,6 @@ function DesignateDelegateDialog({ worksiteId, eligibleWorkers }: { worksiteId: 
 function EndDelegateDialog({ delegate }: { delegate: { id: string; workerName: string; version: number } }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -253,7 +249,6 @@ function EndDelegateDialog({ delegate }: { delegate: { id: string; workerName: s
       reason: form.get("reason"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Terminar período</Button></DialogTrigger>
@@ -266,7 +261,7 @@ function EndDelegateDialog({ delegate }: { delegate: { id: string; workerName: s
           <Field label="Motivo" hint="Mínimo 10 caracteres.">
             <Textarea name="reason" required minLength={10} maxLength={1000} />
           </Field>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Terminar</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -279,7 +274,6 @@ function EndDelegateDialog({ delegate }: { delegate: { id: string; workerName: s
 function DtRegistrationDialog({ committeeId, registered }: { committeeId: string; registered: boolean }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
-
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -289,7 +283,6 @@ function DtRegistrationDialog({ committeeId, registered }: { committeeId: string
       dtRegistrationReference: form.get("dtRegistrationReference"),
     }), () => setOpen(false))
   }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -309,7 +302,7 @@ function DtRegistrationDialog({ committeeId, registered }: { committeeId: string
               <Input name="dtRegistrationReference" required minLength={3} maxLength={200} />
             </Field>
           </div>
-          {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
+          <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
         </form>
       </DialogContent>

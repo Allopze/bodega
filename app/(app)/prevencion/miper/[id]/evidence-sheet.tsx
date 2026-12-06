@@ -14,6 +14,7 @@ import { miperEvidenceHref } from "@/lib/prevention/miper/evidence-url"
 import type { ProgramEvidenceView } from "@/lib/services/miper/program-queries"
 import { formatDateTime } from "@/lib/utils"
 import { addOccurrenceEvidenceAction, uploadProgramEvidenceAction, withdrawOccurrenceEvidenceAction } from "../actions"
+import { OperationMessage } from "@/components/prevention/operation-message"
 
 /** Tipos que admite la evidencia del programa (§7.6): PDF, JPEG, PNG, Word y Excel. */
 export const PROGRAM_EVIDENCE_ACCEPT = ".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"
@@ -62,7 +63,6 @@ export function EvidenceUploadField({
   const [error, setError] = React.useState<string | null>(null)
   const [uploadedName, setUploadedName] = React.useState("")
   const uploaded = value.startsWith("storage/")
-
   async function handleFile(file: File | null) {
     if (!file) return
     setError(null)
@@ -84,7 +84,6 @@ export function EvidenceUploadField({
       setUploading(false)
     }
   }
-
   return (
     <div className="space-y-1.5">
       <Field label={label} hint={helper} error={error ?? undefined}>
@@ -136,12 +135,11 @@ export function EvidenceSheet({
   const [path, setPath] = React.useState("")
   const [description, setDescription] = React.useState("")
   /* El nombre con el que la persona subió el archivo: es el rótulo que después
-   * muestra la ficha, así que se conserva aunque describa el archivo por escrito
+  * muestra la ficha, así que se conserva aunque describa el archivo por escrito
    * —el único campo donde puede viajar es `description`—. */
   const [originalName, setOriginalName] = React.useState("")
   const operation = useOperation()
   const withdrawOperation = useOperation({ feedback: "toast" })
-
   function handleOpenChange(value: boolean) {
     if (value) {
       setPath("")
@@ -151,11 +149,9 @@ export function EvidenceSheet({
     }
     onOpenChange(value)
   }
-
   const evidence = record?.evidence ?? []
   const canAdd = canExecute && Boolean(record) && !record?.voidedAt
   const matrixInput = matrixId ? { matrixId } : {}
-
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-h-[min(90dvh,60rem)] max-w-xl overflow-y-auto">
@@ -251,7 +247,7 @@ export function EvidenceSheet({
               <Field label="Descripción" hint="Opcional. Qué muestra el archivo.">
                 <Input value={description} onChange={(event) => setDescription(event.target.value)} maxLength={300} />
               </Field>
-              {operation.message && <p role="status" className="text-sm text-[var(--color-text-muted)]">{operation.message}</p>}
+              <OperationMessage operation={operation} />
               <Button
                 type="button"
                 size="sm"

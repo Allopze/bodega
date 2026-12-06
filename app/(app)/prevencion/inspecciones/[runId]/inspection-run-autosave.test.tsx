@@ -356,6 +356,9 @@ describe("restauración del borrador del dispositivo (P0-1)", () => {
     await montar(conVersion(2))
 
     fireEvent.click(screen.getByRole("button", { name: "Descartar" }))
+    // Nada se borra con un toque: primero se dice qué se pierde.
+    expect(readInspectionDrafts(RUN_ID)).toHaveLength(1)
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Descartar los cambios" }))
     await dejarCorrerElDebounce()
 
     expect(saveInspectionAnswersAction).not.toHaveBeenCalled()
@@ -583,6 +586,7 @@ describe("conflicto de versión (P1-4)", () => {
 
     await vista.volverAMontar(conVersion(3, { sections: SECCION_DOS_TEXTOS, answers: [respuestaDelServidor("item-2", "Del otro inspector")] }))
     fireEvent.click(screen.getByRole("button", { name: "Descartar mis cambios" }))
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Descartar los cambios" }))
     await dejarCorrerElDebounce()
 
     expect(screen.getAllByLabelText("Respuesta de Observaciones")[0]).toHaveValue("")
