@@ -33,6 +33,7 @@ import {
 import { buildPanelFigures, incompleteSourceNote, variationLabel, type PanelFigure } from "@/lib/combustibles/panel/figures"
 import { getFuelSourceStatuses, type FuelSourceStatus } from "@/lib/combustibles/sources-status"
 import type { ResolvedFuelPeriod } from "@/lib/combustibles/period/types"
+import { inPeriod } from "@/lib/combustibles/period"
 import { FUEL_PATHS, fuelPerformanceHref } from "@/lib/combustibles/routes"
 import { formatCLP, formatQty } from "@/lib/utils"
 import { hrefInContext } from "../consumo/_components/page-links"
@@ -49,9 +50,11 @@ function variationHint(pct: number, versus: string): string {
 }
 
 /**
- * Una cifra de litros o de rendimiento desde las cifras del Panel: sin dato dice qué falta, nunca
- * un cero ni «—». `notComparable` reemplaza la variación cuando una fuente no trae datos hasta el
- * día que se compara: la caída sería de la fuente, no de las cargas.
+ * Una cifra de litros o de rendimiento desde las cifras del Panel: sin dato la celda no se pinta
+ * (ni un cero, ni «—», ni una frase de ayuda: cuatro frases apiladas se leían como un párrafo y
+ * escondían las cifras que sí existen). De qué falta hablar, lo dice la nota de la sección.
+ * `notComparable` reemplaza la variación cuando una fuente no trae datos hasta el día que se
+ * compara: la caída sería de la fuente, no de las cargas.
  */
 function figureStat({ figure, key, label, detail, href, notComparable = null }: {
   figure: PanelFigure
@@ -60,8 +63,8 @@ function figureStat({ figure, key, label, detail, href, notComparable = null }: 
   detail: string
   href: string
   notComparable?: string | null
-}): SummaryStat {
-  if (figure.value === null) return { key, label, href, value: figure.emptyHint, valueKind: "text" }
+}): SummaryStat | null {
+  if (figure.value === null) return null
   return {
     key,
     label,
@@ -183,9 +186,10 @@ export async function ConsumoSection({ session, period, worksiteId }: { session:
   ])
 
   // La tira del período (máx. 4): litros, costo del libro, camiones y maquinaria. Cada una enlaza a su detalle.
+  // Sin dato no hay celda: lo que falta se dice una sola vez en la nota de la sección, no cuatro veces en la tira.
   const stats: SummaryStat[] = []
   if (figures) {
-    stats.push(figureStat({
+    const liters = figureStat({
       figure: figures.liters,
       notComparable: figures.liters.variation ? incompleteSourceNote(copec.data[0] ?? null, period) : null,
       key: "litros",
@@ -193,36 +197,41 @@ export async function ConsumoSection({ session, period, worksiteId }: { session:
       detail: `${equipmentCount(figures.equipmentCount)} · ${figures.liters.hint ?? period.label}`,
       // Sin cargas la cifra lleva a donde se cargan; con cargas, al detalle de litros.
       href: withPeriod(figures.liters.value === null ? FUEL_PATHS.cargas : FUEL_PATHS.consumoLitros),
-    }))
+    })
+    if (liters) stats.push(liters)
   }
-  if (canViewCosts && ledger.data && cost) {
-    stats.push(cost.amount === null
-      ? { key: "costo", label: "Costo del libro de Copec", href: withPeriod(CONSUMO_LITROS_TARJETAS), value: "Sin datos del proveedor en este período", valueKind: "text" }
-      : {
-        key: "costo",
-        label: "Costo del libro de Copec",
-        href: withPeriod(CONSUMO_LITROS_TARJETAS),
-        value: formatCLP(cost.amount),
-        hint: cost.pct !== null && windows.previous ? variationHint(cost.pct, `vs. ${windows.previous.inLabel}`) : undefined,
-        secondary: period.label,
-      })
+  if (canViewCosts && ledger.data && cost && cost.amount !== null) {
+    stats.push({
+      key: "costo",
+      label: "Costo del libro de Copec",
+      href: withPeriod(CONSUMO_LITROS_TARJETAS),
+      value: formatCLP(cost.amount),
+      hint: cost.pct !== null && windows.previous ? variationHint(cost.pct, `vs. ${windows.previous.inLabel}`) : undefined,
+      secondary: period.label,
+    })
   }
   if (figures) {
-    stats.push(figureStat({
+    const trucks = figureStat({
       figure: figures.trucks,
       key: "camiones",
       label: "Camiones · km/L",
       detail: figures.trucks.hint ?? period.label,
       href: withPeriod(fuelPerformanceHref(PERFORMANCE_FAMILY_SLUGS.camiones)),
-    }))
-    stats.push(figureStat({
+    })
+    const machinery = figureStat({
       figure: figures.machinery,
       key: "maquinaria",
       label: "Maquinaria · L/h",
       detail: figures.machinery.hint ?? period.label,
       href: withPeriod(fuelPerformanceHref(PERFORMANCE_FAMILY_SLUGS.maquinaria)),
-    }))
+    })
+    if (trucks) stats.push(trucks)
+    if (machinery) stats.push(machinery)
   }
+
+  const noLoadsNote = figures && figures.liters.value === null ? `Todavía no hay cargas ${inPeriod(period)}: la tira y los gráficos se llenan con las cargas que lleguen.` : null
+  const monthlyCostNote = canViewCosts && !period.isWholeMonths ? "El costo viene del libro de Copec, que es mensual, así que se toman los meses completos del período." : null
+  const note = [noLoadsNote, monthlyCostNote].filter(Boolean).join(" ") || undefined
 
   return (
     <>
@@ -232,7 +241,7 @@ export async function ConsumoSection({ session, period, worksiteId }: { session:
         title="Consumo"
         links={links}
         chartColumns={chartColumns}
-        note={canViewCosts && !period.isWholeMonths ? "El costo viene del libro de Copec, que es mensual, así que se toman los meses completos del período." : undefined}
+        note={note}
         coverage={<CoverageNotice {...coverageInput} sourcesHref={sourcesHref ? withPeriod(sourcesHref) : undefined} />}
         summary={stats.length > 0 ? <SummaryBar board numerals="sans" stats={stats} /> : undefined}
         charts={

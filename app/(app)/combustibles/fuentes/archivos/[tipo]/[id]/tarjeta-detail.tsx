@@ -46,7 +46,7 @@ export async function TarjetaDetail({ session, id }: { session: Session; id: str
   const canLinkVehicles = can(session, "combustibles:manage_vehicles")
   const canRevert = can(session, "combustibles:revert") && batch.estado !== "revertido"
   const vehicles = canLinkVehicles && unlinkedPlates.length > 0
-    ? await db.query.fuelVehicles.findMany({ where: buildFuelVehiclesWhere(session), orderBy: [fuelVehicles.plate] })
+    ? await db.query.fuelVehicles.findMany({ where: buildFuelVehiclesWhere(session), orderBy: [fuelVehicles.plate], columns: { id: true, plate: true, code: true, type: true } })
     : []
   const status = batch.estado === "revertido" ? "revertido" : "importado"
 

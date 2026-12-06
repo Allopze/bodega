@@ -29,7 +29,7 @@ export function CoverageMap({ matrix }: { matrix: FuelCoverageMatrix }) {
   if (matrix.rows.length === 0) return null
   const rows: ComplianceRow[] = matrix.rows.map((row) => ({
     id: row.id,
-    label: <span title={row.label}>{row.label}</span>,
+    label: row.label,
     labelText: row.label,
     cells: row.cells,
   }))

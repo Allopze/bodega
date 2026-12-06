@@ -168,6 +168,7 @@ export default async function CargasPage({ searchParams }: { searchParams: Promi
         currentUserId={session.user.id}
         canWithdrawOthers={canWithdrawOthersReviewRequest(session)}
         filtered={filtered}
+        pendingTotal={pendingTotal}
         before={
           <>
             <SectionNav items={cargasNavItems()} activeKey="cargas" ariaLabel="Vistas de cargas" carryParams={FUEL_CARRY_PARAMS} />

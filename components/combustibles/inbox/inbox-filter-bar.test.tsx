@@ -54,6 +54,55 @@ describe("rótulo de «todas» en el selector de faena", () => {
   })
 })
 
+describe("selector de regla", () => {
+  const RULES = [
+    { ruleCode: "sello_repetido", label: "Sello repetido" },
+    { ruleCode: "kilometraje_regresivo", label: "Kilometraje regresivo" },
+  ]
+
+  it("está a la vista junto a gravedad y estado, no en un bloque plegado (102)", () => {
+    renderBar({ rules: RULES })
+
+    expect(screen.getByRole("combobox", { name: "Filtrar por regla" })).toHaveTextContent("Cualquier regla")
+    expect(screen.getByRole("combobox", { name: "Filtrar por gravedad" })).toBeInTheDocument()
+  })
+
+  it("elegir una regla escribe `regla`, vuelve a la primera página y no mueve el scroll (102)", () => {
+    nav.params = new URLSearchParams("tipo=caso&periodo=2026-10&pagina=2")
+    renderBar({ rules: RULES })
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Filtrar por regla" }))
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Cualquier regla", "Sello repetido", "Kilometraje regresivo"])
+    fireEvent.click(screen.getByRole("option", { name: "Sello repetido" }))
+
+    const { params, options } = lastUrl()
+    expect(options).toEqual({ scroll: false })
+    expect(params.get("regla")).toBe("sello_repetido")
+    expect(params.has("pagina")).toBe(false)
+  })
+
+  it("la regla se lee en su selector y no se repite como chip (102)", () => {
+    nav.params = new URLSearchParams("tipo=caso&regla=sello_repetido")
+    renderBar({ rules: RULES, chips: [{ key: "regla", label: "Regla", value: "sello_repetido", displayValue: "Sello repetido" }] })
+
+    expect(screen.getByRole("combobox", { name: "Filtrar por regla" })).toHaveTextContent("Sello repetido")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Regla" })).toBeNull()
+  })
+
+  it("sin reglas con casos pendientes no se ofrece el selector", () => {
+    renderBar({ rules: [] })
+    expect(screen.queryByRole("combobox", { name: "Filtrar por regla" })).toBeNull()
+  })
+
+  it("una regla elegida que ya no tiene pendientes sigue en el selector para poder quitarla", () => {
+    nav.params = new URLSearchParams("tipo=caso&regla=regla_vieja")
+    renderBar({ rules: RULES })
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Filtrar por regla" }))
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Cualquier regla", "regla_vieja", "Sello repetido", "Kilometraje regresivo"])
+  })
+})
+
 describe("selector del estado del caso", () => {
   it("se ofrece junto al de gravedad, con «Cualquier estado» de partida", () => {
     renderBar()

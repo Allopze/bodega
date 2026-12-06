@@ -149,6 +149,17 @@ export interface CopecSyncStateView {
   coverage: CopecCoverageStatusView[]
   /** C2: correcciones y filas inválidas que esperan una decisión humana. */
   openRejections: CopecOpenRejection[]
+  /** Cuántas filas abiertas hay en total; `openRejections` trae las más recientes. */
+  openRejectionsTotal: number
+}
+
+const OPEN_REJECTIONS_LIMIT = 500
+
+async function countOpenCopecRejections(): Promise<number> {
+  const [row] = await db.select({ total: sql<number>`count(*)::int` })
+    .from(fuelProviderRejections)
+    .where(and(eq(fuelProviderRejections.provider, "copec"), eq(fuelProviderRejections.status, "open")))
+  return row?.total ?? 0
 }
 
 export async function getCopecSyncState(): Promise<CopecSyncStateView> {
@@ -161,7 +172,8 @@ export async function getCopecSyncState(): Promise<CopecSyncStateView> {
   // granularidades dejó filas sin asignar. `rowsPending` de la corrida ya suma
   // eventos y proyección; el umbral se mantiene sobre ese total.
   const pendingItems = latestRun && latestRun.rowsPending > 0 ? await listProviderPendingItems(latestRun.id) : []
-  const openRejections = await listOpenCopecRejections({ limit: 25 })
+  const openRejections = await listOpenCopecRejections({ limit: OPEN_REJECTIONS_LIMIT })
+  const openRejectionsTotal = await countOpenCopecRejections()
   const coverageMonth = monthKey(nextUncovered)
   const persistedCoverage = await listCopecPeriodCoverage(coverageMonth, lastDayOfMonth(coverageMonth))
   const coverage = (["TCT", "TAE"] as const).flatMap((channel) => (["diesel", "bluemax"] as const).map((product) => {
@@ -199,7 +211,8 @@ export async function getCopecSyncState(): Promise<CopecSyncStateView> {
     pendingItems,
     coverageMonth,
     coverage,
-    openRejections
+    openRejections,
+    openRejectionsTotal,
   }
 }
 

@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { QrCode } from "@phosphor-icons/react"
+import { PencilSimple, Power, QrCode } from "@phosphor-icons/react"
 import { PublicFormQrDialog, type PublicFormQrOption } from "@/components/public-access/public-form-qr-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -12,12 +12,14 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions } from "@/components/ui/row-actions"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { taeAccessUrl } from "@/lib/combustibles/tae-access-url"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
 import { formatDateTime } from "@/lib/utils"
-import { createTaePublicLinkAction, revokeTaePublicLinkAction, setTaeLoadingPointStorageAction } from "../../tae/actions"
+import { createTaePublicLinkAction, renameTaeLoadingPointAction, revokeTaePublicLinkAction, setTaeLoadingPointActiveAction, setTaeLoadingPointStorageAction } from "../../tae/actions"
 import { loadingPointTypeLabel, type LoadingPointRow, type PublicLinkRow, type StorageOption } from "./point-types"
 
 const NO_STORAGE = "_none"
@@ -35,8 +37,11 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
   const [generating, setGenerating] = React.useState<LoadingPointRow | null>(null)
   const [generated, setGenerated] = React.useState<{ option: PublicFormQrOption; pointName: string } | null>(null)
   const [revoking, setRevoking] = React.useState<PublicLinkRow | null>(null)
+  const [renaming, setRenaming] = React.useState<LoadingPointRow | null>(null)
+  const [deactivating, setDeactivating] = React.useState<LoadingPointRow | null>(null)
   const revoke = useOperation()
-
+  const rename = useOperation()
+  const activation = useOperation()
   function changeStorage(point: LoadingPointRow, value: string) {
     const next = value === NO_STORAGE ? null : value
     setStorageOverrides((current) => ({ ...current, [point.id]: next }))
@@ -46,7 +51,6 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
       () => setStorageOverrides((current) => { const { [point.id]: _failed, ...rest } = current; return rest }),
     )
   }
-
   function confirmRevoke(reason: string) {
     if (!revoking) return
     const target = revoking
@@ -58,10 +62,8 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
       },
     )
   }
-
   const activeLinks = links.filter((link) => !link.revokedAt)
   const revokedLinks = links.filter((link) => link.revokedAt)
-
   return (
     <div className="space-y-8">
       {generated ? (
@@ -93,52 +95,96 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
           action={emptyAction}
         />
       ) : (
-        <TableRoot aria-label="Puntos de carga">
-          <Table className="min-w-[860px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Punto de carga</TableHead>
-                <TableHead>Faena</TableHead>
-                <TableHead>Tipo</TableHead>
-                <TableHead>Estanque</TableHead>
-                <TableHead className="text-right">Enlaces activos</TableHead>
-                <TableHead className="text-right"><span className="sr-only">Acciones</span></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {points.map((point) => {
-                const options = storageLocations.filter((location) => location.worksiteId === point.worksiteId)
-                const storageId = point.id in storageOverrides ? storageOverrides[point.id] : point.storageLocationId
-                return (
-                  <TableRow key={point.id}>
-                    <TableCell>
-                      <span className="font-medium">{point.name}</span>
-                      {point.isActive ? null : <Badge variant="neutral" className="ml-2">Inactivo</Badge>}
-                    </TableCell>
-                    <TableCell className="text-[var(--color-text-muted)]">{point.worksiteName}</TableCell>
-                    <TableCell>{loadingPointTypeLabel(point.type)}</TableCell>
-                    <TableCell>
-                      <Select value={storageId ?? NO_STORAGE} onValueChange={(value) => changeStorage(point, value)} disabled={storage.pending}>
-                        <SelectTrigger className="w-52" aria-label={`Estanque de ${point.name}`}><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={NO_STORAGE}>Sin vincular</SelectItem>
-                          {options.map((location) => <SelectItem key={location.id} value={location.id}>{location.name}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                      {storageId ? null : <span className="mt-1 block max-w-52 text-xs text-[var(--color-text-subtle)]">Sin este enlace, lo que se entrega aquí no se descuenta del saldo de ningún estanque.</span>}
-                    </TableCell>
-                    <TableCell className="text-right font-mono tabular-nums">{point.activeLinks}</TableCell>
-                    <TableCell className="text-right">
-                      <Button size="sm" variant="secondary" onClick={() => setGenerating(point)} disabled={!point.isActive} aria-label={`Generar QR de ${point.name}`}>
-                        <QrCode size={15} aria-hidden />Generar QR
-                      </Button>
-                    </TableCell>
+        <>
+          <div className="hidden md:block">
+            <TableRoot aria-label="Puntos de carga">
+              <Table className="min-w-[720px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Punto de carga</TableHead>
+                    <TableHead>Faena</TableHead>
+                    <TableHead>Tipo</TableHead>
+                    <TableHead>Estanque</TableHead>
+                    <TableHead className="text-right">Enlaces activos</TableHead>
+                    <TableHead className="text-right"><span className="sr-only">Acciones</span></TableHead>
                   </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </TableRoot>
+                </TableHeader>
+                <TableBody>
+                  {points.map((point) => {
+                    const options = storageLocations.filter((location) => location.worksiteId === point.worksiteId)
+                    const storageId = point.id in storageOverrides ? storageOverrides[point.id] : point.storageLocationId
+                    return (
+                      <TableRow key={point.id}>
+                        <TableCell>
+                          <span className="font-medium">{point.name}</span>
+                          {point.isActive ? null : <Badge variant="neutral" className="ml-2">Inactivo</Badge>}
+                        </TableCell>
+                        <TableCell className="text-[var(--color-text-muted)]">{point.worksiteName}</TableCell>
+                        <TableCell>{loadingPointTypeLabel(point.type)}</TableCell>
+                        <TableCell>
+                          <Select value={storageId ?? NO_STORAGE} onValueChange={(value) => changeStorage(point, value)} disabled={storage.pending}>
+                            <SelectTrigger className="w-44" aria-label={`Estanque de ${point.name}`}><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={NO_STORAGE}>Sin vincular</SelectItem>
+                              {options.map((location) => <SelectItem key={location.id} value={location.id}>{location.name}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                          {storageId ? null : <span className="mt-1 block max-w-44 text-xs text-[var(--color-text-subtle)]">Sin este enlace, lo que se entrega aquí no se descuenta del saldo de ningún estanque.</span>}
+                        </TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">{point.activeLinks}</TableCell>
+                        <TableCell className="text-right">
+                          <PointRowActions
+                            point={point}
+                            onGenerate={() => setGenerating(point)}
+                            onRename={() => { rename.setMessage(""); setRenaming(point) }}
+                            onToggleActive={() => { activation.setMessage(""); setDeactivating(point) }}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </TableRoot>
+          </div>
+
+          {/* TB6: en el teléfono la fila es una tarjeta con identidad, la acción que resuelve y dos datos. */}
+          <div className="grid grid-cols-1 gap-2 md:hidden">
+            {points.map((point) => {
+              const options = storageLocations.filter((location) => location.worksiteId === point.worksiteId)
+              const storageId = point.id in storageOverrides ? storageOverrides[point.id] : point.storageLocationId
+              return (
+                <ResponsiveDataListCard
+                  key={point.id}
+                  title={point.name}
+                  description={point.worksiteName}
+                  status={point.isActive ? null : <Badge variant="neutral">Inactivo</Badge>}
+                  actions={
+                    <PointRowActions
+                      point={point}
+                      onGenerate={() => setGenerating(point)}
+                      onRename={() => { rename.setMessage(""); setRenaming(point) }}
+                      onToggleActive={() => { activation.setMessage(""); setDeactivating(point) }}
+                    />
+                  }
+                >
+                  <ResponsiveDataListField label="Tipo">{loadingPointTypeLabel(point.type)}</ResponsiveDataListField>
+                  <ResponsiveDataListField label="Enlaces activos">{point.activeLinks}</ResponsiveDataListField>
+                  <ResponsiveDataListField label="Estanque" className="col-span-2">
+                    <Select value={storageId ?? NO_STORAGE} onValueChange={(value) => changeStorage(point, value)} disabled={storage.pending}>
+                      <SelectTrigger className="w-full" aria-label={`Estanque de ${point.name}`}><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_STORAGE}>Sin vincular</SelectItem>
+                        {options.map((location) => <SelectItem key={location.id} value={location.id}>{location.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    {storageId ? null : <span className="mt-1 block text-xs text-[var(--color-text-subtle)]">Sin este enlace no se descuenta del saldo de ningún estanque.</span>}
+                  </ResponsiveDataListField>
+                </ResponsiveDataListCard>
+              )
+            })}
+          </div>
+        </>
       )}
 
       <section aria-labelledby="enlaces-emitidos-title" className="space-y-3">
@@ -170,6 +216,39 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
       ) : null}
 
       <ConfirmDialog
+        open={deactivating !== null}
+        onOpenChange={(next) => { if (!next && !activation.pending) { setDeactivating(null); activation.setMessage("") } }}
+        title={deactivating?.isActive ? "¿Desactivar el punto de carga?" : "¿Reactivar el punto de carga?"}
+        description={deactivating
+          ? deactivating.isActive
+            ? `«${deactivating.name}» deja de ofrecerse en el formulario de terreno de ${deactivating.worksiteName} y sus ${deactivating.activeLinks} enlace${deactivating.activeLinks === 1 ? "" : "s"} QR se revoca${deactivating.activeLinks === 1 ? "" : "n"} al instante. Las cargas ya registradas no cambian.`
+            : `«${deactivating.name}» vuelve a ofrecerse en el formulario de terreno. Sus QR revocados no se reactivan: si hace falta, genera uno nuevo.`
+          : ""}
+        confirmLabel={deactivating?.isActive ? "Desactivar punto" : "Reactivar punto"}
+        reasonLabel={deactivating?.isActive ? "Motivo de la desactivación" : undefined}
+        reasonPlaceholder="Por qué se retira este punto (p. ej. se desmontó el surtidor)"
+        variant="destructive"
+        loading={activation.pending}
+        error={activation.message || undefined}
+        onConfirm={(reason) => {
+          if (!deactivating) return
+          const target = deactivating
+          activation.run(
+            () => setTaeLoadingPointActiveAction({ id: target.id, isActive: !target.isActive, reason }),
+            (result) => { toast.success(result.message ?? "Punto actualizado"); setDeactivating(null) },
+          )
+        }}
+      />
+
+      {renaming ? (
+        <RenamePointDialog
+          point={renaming}
+          operation={rename}
+          onClose={() => setRenaming(null)}
+        />
+      ) : null}
+
+      <ConfirmDialog
         open={revoking !== null}
         onOpenChange={(next) => { if (!next && !revoke.pending) { setRevoking(null); revoke.setMessage("") } }}
         title="Revocar enlace"
@@ -185,6 +264,81 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
         onConfirm={confirmRevoke}
       />
     </div>
+  )
+}
+
+/**
+ * Acciones de un punto de carga (UIUX-211). Antes la única era «Generar QR»: un
+ * punto creado con un error de tipeo no se podía corregir ni retirar del
+ * formulario de terreno, aunque la tabla ya supiera pintar «Inactivo».
+ * TB4: la acción frecuente a la vista y las raras en el menú «⋯».
+ */
+function PointRowActions({ point, onGenerate, onRename, onToggleActive }: {
+  point: LoadingPointRow
+  onGenerate: () => void
+  onRename: () => void
+  onToggleActive: () => void
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-1">
+      <Button
+        size="sm"
+        variant="secondary"
+        className="min-h-11 md:min-h-0"
+        onClick={onGenerate}
+        disabled={!point.isActive}
+        aria-label={`Generar QR de ${point.name}`}
+        aria-describedby={point.isActive ? undefined : `point-inactive-${point.id}`}
+      >
+        <QrCode size={15} aria-hidden />Generar QR
+      </Button>
+      <RowActions
+        label={`el punto de carga ${point.name}`}
+        actions={[
+          { label: "Renombrar", icon: <PencilSimple size={15} aria-hidden />, onSelect: onRename },
+          { label: point.isActive ? "Desactivar" : "Reactivar", tone: "danger", icon: <Power size={15} aria-hidden />, onSelect: onToggleActive },
+        ]}
+      />
+      {point.isActive ? null : <span id={`point-inactive-${point.id}`} className="sr-only">Un punto inactivo no entrega QR: reactívalo primero.</span>}
+    </div>
+  )
+}
+
+function RenamePointDialog({ point, operation, onClose }: {
+  point: LoadingPointRow
+  operation: ReturnType<typeof useOperation>
+  onClose: () => void
+}) {
+  const [name, setName] = React.useState(point.name)
+  const nameError = operation.fieldError("name")
+  function submit(event: React.FormEvent) {
+    event.preventDefault()
+    operation.run(
+      () => renameTaeLoadingPointAction({ id: point.id, name }),
+      (result) => { toast.success(result.message ?? "Nombre actualizado"); onClose() },
+    )
+  }
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Renombrar punto de carga</DialogTitle>
+          <DialogDescription>{point.worksiteName}. El nombre es el que ve el operador en el formulario de terreno.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} noValidate>
+          <FieldGroup>
+            <Field label="Nombre" htmlFor="point-rename" required error={nameError} helper="Único por faena, por ejemplo «Surtidor principal».">
+              <Input id="point-rename" value={name} onChange={(event) => setName(event.target.value)} error={Boolean(nameError)} autoComplete="off" />
+            </Field>
+            {operation.message && operation.messageTone === "error" ? <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{operation.message}</p> : null}
+          </FieldGroup>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
+            <Button type="submit" loading={operation.pending} disabled={name.trim().length < 2}>Guardar nombre</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -226,7 +380,6 @@ function LinksTable({ rows, ariaLabel, onRevoke, framed = true }: { rows: Public
 function GenerateQrDialog({ point, onClose, onGenerated }: { point: LoadingPointRow; onClose: () => void; onGenerated: (option: PublicFormQrOption) => void }) {
   const op = useOperation()
   const [label, setLabel] = React.useState("")
-
   function submit(event: React.FormEvent) {
     event.preventDefault()
     op.run(
@@ -246,7 +399,6 @@ function GenerateQrDialog({ point, onClose, onGenerated }: { point: LoadingPoint
       },
     )
   }
-
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent className="max-w-md">

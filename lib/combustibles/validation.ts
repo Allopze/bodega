@@ -1,27 +1,42 @@
 import { z } from "zod"
 import { isCivilDate } from "@/lib/validation/dates"
+import { FUEL_PAYMENT_METHODS } from "./labels"
 import { normalizePlate } from "./xlsx-utils"
 
 /* ── Fuel Load ───────────────────────────────────────────────────────────── */
 export const createFuelLoadSchema = z.object({
-  loadDate:       z.string().min(1, "Fecha requerida"),
-  month:          z.string().min(1, "Mes requerido"),       // "2026-01"
-  serviceType:    z.enum(["TCT", "TAE"]),
-  vehicleId:      z.string().min(1, "Vehículo requerido"),
+  loadDate:
+  z.string().min(1, "Fecha requerida"),
+  month:
+  z.string().min(1, "Mes requerido"),       // "2026-01"
+  serviceType:
+  z.enum(["TCT", "TAE"]),
+  vehicleId:
+  z.string().min(1, "Vehículo requerido"),
   fuelSupplierId: z.string().min(1, "Proveedor requerido"),
-  worksiteId:     z.string().min(1, "Faena requerida"),
-  product:        z.string().min(1, "Producto requerido"),
+  worksiteId:
+  z.string().min(1, "Faena requerida"),
+  product:
+  z.string().min(1, "Producto requerido"),
   receiptNumber:  z.string().optional(),
   odometerReading: z.coerce.number().min(0, "Kilometraje debe ser ≥ 0").optional().nullable(),
   hourMeterReading: z.coerce.number().min(0, "Horómetro debe ser ≥ 0").optional().nullable(),
-  liters:         z.coerce.number().min(0, "Litros debe ser ≥ 0"),
-  iecFixed:       z.coerce.number().default(0),
-  iecVariable:    z.coerce.number().default(0),
-  baseAmount:     z.coerce.number().positive("Base afecta debe ser > 0"),
-  iecTotal:       z.coerce.number().default(0),
-  ivaAmount:      z.coerce.number().default(0),
-  totalAmount:    z.coerce.number().min(0, "Total requerido"),
-  notes:          z.string().optional(),
+  liters:
+  z.coerce.number().min(0, "Litros debe ser ≥ 0"),
+  iecFixed:
+  z.coerce.number().default(0),
+  iecVariable:
+  z.coerce.number().default(0),
+  baseAmount:
+  z.coerce.number().positive("Base afecta debe ser > 0"),
+  iecTotal:
+  z.coerce.number().default(0),
+  ivaAmount:
+  z.coerce.number().default(0),
+  totalAmount:
+  z.coerce.number().min(0, "Total requerido"),
+  notes:
+  z.string().optional(),
 })
 
 export const updateFuelLoadSchema = createFuelLoadSchema.partial().extend({
@@ -338,9 +353,11 @@ const fuelVehicleBaseSchema = z.object({
   // de xlsx-utils.ts): antes el alta manual guardaba la patente cruda y el
   // UNIQUE de `fuel_vehicles.plate` no evitaba " BPDH-41 " y "BPDH-41"
   // conviviendo como dos vehículos distintos.
-  plate:     z.string().min(1, "Patente requerida").max(20).transform(normalizePlate),
+  plate:
+  z.string().min(1, "Patente requerida").max(20).transform(normalizePlate),
   equipmentTypeId: z.string().min(1, "Tipo requerido"),
-  type:      z.string().max(100).optional(), // snapshot derivado en servidor; compatibilidad para importadores legacy
+  type:
+  z.string().max(100).optional(), // snapshot derivado en servidor; compatibilidad para importadores legacy
   meterType: z.enum(FUEL_METER_TYPES),
   performanceUnit: z.enum(FUEL_PERFORMANCE_UNITS),
   tankCapacityLiters: z.coerce.number().positive("La capacidad debe ser mayor que cero").max(1_000_000).optional(),
@@ -352,10 +369,14 @@ const fuelVehicleBaseSchema = z.object({
   operatingStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Hora inicial inválida").optional(),
   operatingEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Hora final inválida").optional(),
   operatingTimezone: z.string().trim().max(80).default("America/Santiago"),
-  code:      clearableText(50),
-  brand:     clearableText(100),
-  model:     clearableText(100),
-  year:      z.coerce.number().int().min(1990).max(2030).optional(),
+  code:
+  clearableText(50),
+  brand:
+  clearableText(100),
+  model:
+  clearableText(100),
+  year:
+  z.coerce.number().int().min(1990).max(2030).optional(),
   // Vacío = null: a diferencia de los otros opcionales, un vínculo erróneo con
   // VisionLink tiene que poder quitarse desde el formulario.
   serialNumber: z.string().trim().max(40)
@@ -371,7 +392,8 @@ const fuelVehicleBaseSchema = z.object({
   circulationPermitExpiresAt: clearableCivilDate("La fecha del permiso de circulación no es válida"),
   insurancePolicyNumber: clearableText(60),
   insuranceExpiresAt: clearableCivilDate("La fecha del seguro no es válida"),
-  notes:     clearableText(),
+  notes:
+  clearableText(),
 })
 
 export const createFuelVehicleSchema = fuelVehicleBaseSchema.superRefine((value, ctx) => {
@@ -417,12 +439,15 @@ function validateMeterPerformancePair(
 /* ── Fuel Supplier ───────────────────────────────────────────────────────── */
 export const createFuelSupplierSchema = z.object({
   supplierId:   z.string().optional(),
-  name:         z.string().min(1, "Nombre requerido").max(200),
-  rut:          z.string().max(20).optional(),
+  name:
+  z.string().min(1, "Nombre requerido").max(200),
+  rut:
+  z.string().max(20).optional(),
   contactName:  z.string().max(200).optional(),
   contactPhone: z.string().max(30).optional(),
   contactEmail: z.string().email().max(200).optional().or(z.literal("")),
-  notes:        z.string().optional(),
+  notes:
+  z.string().optional(),
 })
 
 export const updateFuelSupplierSchema = createFuelSupplierSchema.partial().extend({
@@ -434,19 +459,38 @@ export type UpdateFuelSupplierInput = z.infer<typeof updateFuelSupplierSchema>
 
 /* ── Monthly Statement ───────────────────────────────────────────────────── */
 export const createMonthlyStatementSchema = z.object({
-  month:          z.string().min(1, "Mes requerido"),       // "2026-01"
+  month:
+  z.string().min(1, "Mes requerido"),       // "2026-01"
   fuelSupplierId: z.string().min(1, "Proveedor requerido"),
-  dueDate:        z.string().optional(),
-  notes:          z.string().optional(),
+  dueDate:
+  z.string().optional(),
+  notes:
+  z.string().optional(),
 })
 
+/**
+ * Métodos de pago del catálogo (`FUEL_PAYMENT_METHODS` de `labels.ts`). El texto libre
+ * dejaba «Transf.» y «transferencia» como dos medios distintos; el catálogo es lo que
+ * permite agrupar. Un pago anterior conserva su texto: sólo se valida lo que se elige.
+ */
 export const addPaymentSchema = z.object({
   statementId:   z.string().min(1),
   paymentDate:   z.string().min(1, "Fecha de pago requerida"),
-  amount:        z.coerce.number().positive("Monto debe ser > 0"),
-  paymentMethod: z.string().optional(),
-  reference:     z.string().optional(),
-  notes:         z.string().optional(),
+  // Al centavo, no al peso: la columna es numeric(14,2) y un estado de cuenta
+  // puede traer centavos (totales calculados). Redondear a pesos dejaba esos
+  // saldos impagables: los $0,45 finales se redondeaban a 0 y el estado no
+  // llegaba nunca a Pagado. El formulario pide pesos enteros salvo que el saldo
+  // traiga centavos.
+  amount: z.coerce
+    .number()
+    .positive("Monto debe ser > 0")
+    .transform((value) => Math.round(value * 100) / 100)
+    .pipe(z.number().positive("Monto debe ser > 0")),
+  paymentMethod: z.enum(FUEL_PAYMENT_METHODS, { message: "Elige el medio de pago" }).optional(),
+  reference:
+  z.string().optional(),
+  notes:
+  z.string().optional(),
 })
 
 export type CreateMonthlyStatementInput = z.infer<typeof createMonthlyStatementSchema>
@@ -454,7 +498,8 @@ export type AddPaymentInput = z.infer<typeof addPaymentSchema>
 
 /* ── Import ──────────────────────────────────────────────────────────────── */
 export const importFiltersSchema = z.object({
-  month:    z.string().optional(),
+  month:
+  z.string().optional(),
   supplier: z.string().optional(),
 })
 

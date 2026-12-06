@@ -54,6 +54,13 @@ export function BulkDecideBar({ loadIds, onDone, onClear }: { loadIds: string[];
         <Button type="button" size="sm" variant="secondary" onClick={() => submit("reject")} disabled={pending || noteError !== null}>No cuentan</Button>
         <Button type="button" size="sm" variant="ghost" onClick={onClear} disabled={pending}>Quitar selección</Button>
       </div>
+      {/* El efecto de cada botón, dicho en palabras: en la decisión individual va en la tarjeta de cada
+          opción, y decidir veinte cargas de una vez con una nota común no puede ser la excepción (UIUX-220). */}
+      <p className="basis-full text-xs text-[var(--color-success-ink)]">
+        <strong className="font-semibold">Cuentan:</strong> entran a los promedios y costos de su equipo.
+        {" "}<strong className="font-semibold">No cuentan:</strong> dejan de sumar sus litros, pero no se borran.
+        {" "}Se puede deshacer en «Decididas».
+      </p>
       <p className="basis-full text-xs text-[var(--color-success-ink)]">En una carga duplicada, «Cuentan» significa que son dos cargas distintas y «No cuentan», que es la misma.</p>
       {message ? <p role="alert" className="basis-full text-sm text-[var(--color-danger-ink)]">{message}</p> : null}
     </div>

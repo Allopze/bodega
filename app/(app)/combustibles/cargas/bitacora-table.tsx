@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { Camera, ClockCounterClockwise, GearSix, Truck } from "@phosphor-icons/react"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -53,37 +53,32 @@ function meterUnit(label: string | null): string {
 }
 
 /**
- * El motivo de una carga por decidir, corto para la insignia de la columna: el
- * texto entero («Lectura de medidor menor a la anterior») hacía una insignia de
- * tres líneas. Cada etiqueta cabe en una sola línea (la insignia no se parte) y la
- * frase completa queda en el `title`, que es la que se lee en la ficha de la carga
- * y en «Por revisar».
+ * TB3: la insignia de «Pendiente» dice la acción que resuelve la fila (verbo en
+ * infinitivo) y el motivo —el que se lee en la ficha de la carga y en «Por
+ * revisar»— queda en el `title`, así la pastilla cabe en una línea.
  */
-const FLAG_REASON_SHORT_LABELS: Record<FlagReason, string> = {
-  outlier: "Rendimiento atípico",
-  implausible: "Fuera de rango",
-  meter_regression: "Lectura menor",
-  over_capacity: "Sobre capacidad",
-  filler_value: "Valor de relleno",
-  duplicate: "Posible duplicada",
-  unknown_vehicle: "Equipo sin ficha",
-  late_entry: "Registrada tarde",
+function pendingActionLabel(kind: PendingKind, row: EnrichedRow): string {
+  switch (kind) {
+    case "decide": return "Decidir"
+    case "observed": return "Corregir"
+    case "requested": return "Revisar"
+    case "case": return (row.anomalyCount ?? 0) > 1 ? `Revisar los ${row.anomalyCount} casos` : "Revisar el caso"
+  }
 }
 
 function PendingCell({ row }: { row: EnrichedRow }) {
   const pending = fuelLogPending(row)
-  const flagReason = row.reviewFlagReason && Object.hasOwn(FLAG_REASON_SHORT_LABELS, row.reviewFlagReason) ? (row.reviewFlagReason as FlagReason) : null
+  const flagReason = row.reviewFlagReason && Object.hasOwn(FLAG_REASON_LABELS, row.reviewFlagReason) ? (row.reviewFlagReason as FlagReason) : null
   if (pending.length === 0) return <span className="text-[var(--color-text-subtle)]">—</span>
   const hrefFor = (kind: PendingKind) => (kind === "decide" ? row.hrefs.decide : kind === "requested" ? row.hrefs.requested : kind === "case" ? row.hrefs.cases : row.hrefs.detail)
   return (
     <span className="flex flex-wrap gap-1">
       {pending.map((item) => {
         const href = hrefFor(item.kind)
-        // El motivo de una carga por decidir va corto, en una sola línea, y con la frase completa en el `title`.
         // Las pastillas se acomodan una bajo otra si no caben juntas (`flex-wrap`), pero ninguna se parte.
-        const short = item.kind === "decide" && flagReason ? FLAG_REASON_SHORT_LABELS[flagReason] : item.label
-        const full = item.kind === "decide" && flagReason ? FLAG_REASON_LABELS[flagReason] : undefined
-        const badge = <MetaBadge meta={{ label: short, variant: "signal" }} size="sm" title={full ?? short} className="max-w-full whitespace-nowrap" />
+        const action = pendingActionLabel(item.kind, row)
+        const reason = item.kind === "decide" && flagReason ? FLAG_REASON_LABELS[flagReason] : item.label
+        const badge = <MetaBadge meta={{ label: action, variant: "signal" }} size="sm" title={`${action}: ${reason}`} className="max-w-full whitespace-nowrap" />
         return href ? <Link key={item.kind} href={href} className="inline-flex min-h-11 max-w-full items-center rounded-full focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] sm:min-h-0">{badge}</Link> : <span key={item.kind} className="max-w-full">{badge}</span>
       })}
     </span>
@@ -234,9 +229,10 @@ export function BitacoraTable({
         </DropdownMenu>
       </div>
 
-      {/* Escritorio: la tabla. */}
-      <div className="hidden overflow-x-auto rounded-[var(--radius-2xl)] border border-[var(--color-border)] md:block">
-        <Table className="min-w-[1000px] text-sm">
+      {/* Escritorio: la tabla. Sigue siendo ancha con las 21 columnas opcionales (la persona elige cuáles ve),
+          así que va con pista de desplazamiento: sin ella no hay señal de que falten columnas a la derecha. */}
+      <TableRoot className="hidden md:block" scrollHint aria-label="Cargas a equipos">
+        <Table className="min-w-[960px] text-sm">
           <TableHeader>
             <TableRow>
               {selectable && <TableHead className="w-10"><Checkbox id="select-all" label="Seleccionar todas las filas" labelHidden checked={allSelected} onChange={toggleAll} /></TableHead>}
@@ -271,9 +267,10 @@ export function BitacoraTable({
             })}
           </TableBody>
         </Table>
-      </div>
+      </TableRoot>
 
-      {/* Celular: una tarjeta por carga. */}
+      {/* Celular: una tarjeta por carga. Toda la tarjeta abre el detalle (TB4) y sólo lleva identidad,
+          estado y dos datos (TB6); la lectura del medidor y el origen quedan en la ficha. */}
       <div className="space-y-3 md:hidden">
         {rows.length === 0 && <p className="py-8 text-center text-sm text-[var(--color-text-muted)]">Sin cargas para este filtro.</p>}
         {rows.map((row) => (
@@ -281,20 +278,27 @@ export function BitacoraTable({
             // La lista es el contenido de la página: sus tarjetas cuelgan del h1 (paso 6).
             headingLevel={2}
             key={`card:${rowKey(row)}`}
-            title={<Link href={row.hrefs.detail}>{row.equipmentCode ?? row.plate ?? "Equipo sin identificar"}</Link>}
+            className="relative"
+            title={row.equipmentCode ?? row.plate ?? "Equipo sin identificar"}
             description={`${formatDateTime(row.occurredAt)} · ${row.worksiteName ?? "Sin faena"}`}
             status={<StateCell row={row} />}
             actions={
               <>
-                <ReviewRequestControl source={row.source} entityId={row.id} openRequest={requestSummary(row)} canWithdraw={canWithdraw(row)} variant="icon" equipmentLabel={label(row)} />
-                <Button asChild size="sm" variant="secondary"><Link href={row.hrefs.detail}>Abrir</Link></Button>
+                {/* La tarjeta entera es el enlace; el control de revisión va por encima (z-10) para seguir pulsable. */}
+                <Link
+                  href={row.hrefs.detail}
+                  aria-label={`Abrir la carga de ${label(row)} del ${formatDateTime(row.occurredAt)}`}
+                  className="absolute inset-0 rounded-[var(--radius-2xl)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+                />
+                <span className="relative z-10">
+                  <ReviewRequestControl source={row.source} entityId={row.id} openRequest={requestSummary(row)} canWithdraw={canWithdraw(row)} variant="icon" equipmentLabel={label(row)} />
+                </span>
               </>
             }
           >
             <ResponsiveDataListField label="Litros"><span className="whitespace-nowrap font-mono tabular-nums">{Number(row.liters).toLocaleString("es-CL")} L</span></ResponsiveDataListField>
-            <ResponsiveDataListField label="Lectura">{row.meterReading == null ? "—" : <span className="whitespace-nowrap font-mono tabular-nums">{Number(row.meterReading).toLocaleString("es-CL")} {meterUnit(row.meterLabel)}</span>}</ResponsiveDataListField>
-            <ResponsiveDataListField label="Cómo llegó">{FUEL_LOAD_ORIGIN_LABEL[row.origin]}</ResponsiveDataListField>
-            <ResponsiveDataListField label="Pendiente"><PendingCell row={row} /></ResponsiveDataListField>
+            {/* Los pendientes son enlaces a su bandeja: van sobre la capa del enlace de la tarjeta para poder pulsarlos. */}
+            <ResponsiveDataListField label="Pendiente" className={fuelLogPending(row).length > 0 ? "relative z-10" : undefined}><PendingCell row={row} /></ResponsiveDataListField>
           </ResponsiveDataListCard>
         ))}
       </div>

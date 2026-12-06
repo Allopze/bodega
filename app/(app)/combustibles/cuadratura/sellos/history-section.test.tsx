@@ -20,4 +20,16 @@ describe("historial de sellos vacío", () => {
     expect(out).toContain("Sin movimientos de sello para estos filtros")
     expect(out).toContain("Quitar filtros")
   })
+
+  it("sin filtros y sin filas ofrece volver al período anterior (100)", () => {
+    const out = renderToStaticMarkup(<SealHistorySection {...empty} previousPeriodHref="/combustibles/cuadratura/sellos?periodo=2026-11" />)
+    expect(out).toContain("Ver el período anterior")
+    expect(out).toContain('href="/combustibles/cuadratura/sellos?periodo=2026-11"')
+  })
+
+  it("con filtros, el atajo al período anterior no desplaza a «Quitar filtros» (100)", () => {
+    const out = renderToStaticMarkup(<SealHistorySection {...empty} clearHref="/x" previousPeriodHref="/y" />)
+    expect(out).toContain("Quitar filtros")
+    expect(out).not.toContain("Ver el período anterior")
+  })
 })

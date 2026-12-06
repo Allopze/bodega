@@ -218,18 +218,20 @@ function reviewStep(input: PanelStepsInput, link: (href: string) => string, past
     })
   }
   // Una sola frase con lo más antiguo por decidir; el desglose por regla vive en la pestaña «En seguimiento».
+  // La cifra y su nota («88 por decidir») ya dicen el total, así que la frase no lo repite: nombra los tipos
+  // cuando hay más de uno —ahí el desglose informa algo que la cifra no dice— y, si no hay nada más que contar,
+  // dice dónde se decide.
   const oldest = oldestWaiting(inbox, FUEL_INBOX_ACTION_KINDS, today)
-  const sentences = [
-    `${past ? "Quedaron sin decidir: " : ""}${listOf(toDecideParts(inbox))}.`,
-    oldest ? `Lo más antiguo ${oldest}.` : null,
-    followUp ? `${followUp}.` : null,
-  ]
+  const parts = toDecideParts(inbox)
+  const breakdown = parts.length > 1 ? `${past ? "Quedaron sin decidir: " : ""}${listOf(parts)}.` : null
+  const sentences = [breakdown, oldest ? `Lo más antiguo ${oldest}.` : null, followUp ? `${followUp}.` : null].filter(Boolean)
+  const fallback = past ? "Quedó algo sin decidir en el período." : "Se decide en la bandeja."
   return finish({
     ...base,
     status: "pendiente",
     figure: count(toDecide),
     figureNote: "por decidir",
-    phrase: sentences.filter(Boolean).join(" "),
+    phrase: sentences.length > 0 ? sentences.join(" ") : fallback,
     cta: "Revisar",
     href: link(FUEL_PATHS.revisar),
   })

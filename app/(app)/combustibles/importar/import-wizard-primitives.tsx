@@ -1,8 +1,9 @@
 "use client"
 
-import { Upload, WarningCircle, X } from "@phosphor-icons/react"
+import { WarningCircle, X } from "@phosphor-icons/react"
 import { Checkbox } from "@/components/ui/checkbox"
-import { cn } from "@/lib/utils"
+import { FileDropzone } from "@/components/ui/file-dropzone"
+import { toast } from "@/lib/toast"
 import { downloadErrorsXlsx, importErrorKey } from "@/lib/combustibles/wizard-helpers"
 
 export interface ImportRowError {
@@ -27,8 +28,8 @@ export function ImportErrorList({
     <div className="rounded-md bg-[var(--color-warning-tint)] p-3 text-sm">
       <div className="mb-1 flex items-center justify-between">
         <p className="font-medium">{title}</p>
-        <button type="button" onClick={() => downloadErrorsXlsx(errors, filename)} className="text-xs text-[var(--color-primary)] hover:underline">
-          Descargar errores (.xlsx)
+        <button type="button" onClick={async () => { if (!(await downloadErrorsXlsx(errors, filename))) toast.error("No se pudo generar el Excel de errores. Reintenta en un momento.") }} className="text-xs text-[var(--color-primary)] hover:underline">
+          Exportar Excel
         </button>
       </div>
       <div className="max-h-40 space-y-0.5 overflow-y-auto">
@@ -36,7 +37,7 @@ export function ImportErrorList({
           <p key={importErrorKey(error)} className="text-[var(--color-danger)]">Fila {error.rowIndex}, {error.field}: {error.message}</p>
         ))}
         {errors.length > maxVisible && (
-          <p className="text-xs text-[var(--color-text-muted)]">…y {errors.length - maxVisible} más. Descárgalos con el botón de arriba.</p>
+          <p className="text-xs text-[var(--color-text-muted)]">…y {errors.length - maxVisible} más. Descárgalos con «Exportar Excel».</p>
         )}
       </div>
     </div>
@@ -73,49 +74,45 @@ export function ImportDuplicateConfirmation({
 export function ImportFileDropzone({
   file,
   fileError,
-  dragActive,
-  onDragActiveChange,
   onFile,
   onClear,
   helperText,
-  inputLabel = "Seleccionar archivo Excel",
+  accept = ".xlsx",
 }: {
   file: File | null
   fileError: string | null
-  dragActive: boolean
-  onDragActiveChange: (active: boolean) => void
   onFile: (file: File | undefined) => void
   onClear: () => void
   helperText: string
-  inputLabel?: string
+  accept?: string
 }) {
   return (
-    <label
-      onDragOver={(event) => { event.preventDefault(); onDragActiveChange(true) }}
-      onDragLeave={() => onDragActiveChange(false)}
-      onDrop={(event) => { event.preventDefault(); onDragActiveChange(false); onFile(event.dataTransfer.files?.[0]) }}
-      className={cn(
-        "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-[var(--radius-xl)] border-2 border-dashed px-6 py-10 text-center",
-        fileError
-          ? "border-[var(--color-danger)] bg-[var(--color-danger-tint)]"
-          : dragActive
-            ? "border-[var(--color-primary)] bg-[var(--color-primary-tint)]"
-            : "border-[var(--color-border)] hover:border-[var(--color-primary-line)] hover:bg-[var(--color-surface-2)]",
-      )}
-    >
-      <div className={cn("flex h-12 w-12 items-center justify-center rounded-full", fileError ? "bg-[var(--color-danger-tint)]" : "bg-[var(--color-primary-tint)]")}>
-        {fileError ? <WarningCircle className="h-6 w-6 text-[var(--color-danger)]" weight="bold" /> : <Upload className="h-6 w-6 text-[var(--color-primary)]" weight="bold" />}
-      </div>
-      <div>
-        {fileError ? <p className="text-sm font-medium text-[var(--color-danger)]">{fileError}</p> : file ? (
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-[var(--color-text)]">{file.name}</span>
-            <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); onClear() }} className="text-[var(--color-text-muted)] hover:text-[var(--color-danger)]" aria-label="Quitar archivo"><X className="h-4 w-4" /></button>
-          </div>
-        ) : <p className="text-sm font-medium text-[var(--color-text)]">Arrastra tu archivo aquí o <span className="text-[var(--color-primary)]">haz clic para buscar</span></p>}
-        {!fileError && <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{helperText}</p>}
-      </div>
-      <input type="file" accept=".xlsx" onChange={(event) => onFile(event.target.files?.[0])} className="sr-only" aria-label={inputLabel} />
-    </label>
+    <div className="space-y-2">
+      {fileError ? (
+        <p role="alert" className="flex items-center gap-1.5 text-sm font-medium text-[var(--color-danger)]">
+          <WarningCircle className="h-4 w-4 shrink-0" weight="bold" aria-hidden="true" />
+          {fileError}
+        </p>
+      ) : null}
+      <FileDropzone
+        accept={accept}
+        description={helperText}
+        onFileSelect={(next) => onFile(next)}
+        className={fileError ? "border-[var(--color-danger)] bg-[var(--color-danger-tint)]" : undefined}
+      />
+      {file ? (
+        <div className="flex items-center gap-2 text-sm">
+          <span className="font-medium text-[var(--color-text)]">{file.name}</span>
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-[var(--color-text-muted)] hover:text-[var(--color-danger)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+            aria-label="Quitar archivo"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      ) : null}
+    </div>
   )
 }

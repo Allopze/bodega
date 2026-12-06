@@ -20,18 +20,46 @@ export interface FuelLabelMeta {
 }
 
 export const FUEL_LOAD_STATUS_LABELS: Record<string, FuelLabelMeta> = {
-  draft:      { label: "Borrador",   variant: "default" },
+  draft:
+  { label: "Borrador",   variant: "default" },
   registered: { label: "Registrado", variant: "primary" },
   reconciled: { label: "Conciliado", variant: "outline" },
-  cancelled:  { label: "Anulado",    variant: "danger" },
+  cancelled:  { label: "Anulado",
+  variant: "danger" },
+}
+
+/**
+ * Cómo se pagó un estado de cuenta. Antes era texto libre («Transf.», «transferencia»,
+ * «Transferencia»), así que dos pagos del mismo medio no se podían agrupar ni contar por
+ * método. El valor guardado es el de esta lista y la etiqueta se pinta con
+ * `fuelPaymentMethodLabel`; un registro viejo conserva su texto tal cual.
+ */
+export const FUEL_PAYMENT_METHODS = ["transferencia", "cheque", "efectivo", "otro"] as const
+
+export type FuelPaymentMethod = (typeof FUEL_PAYMENT_METHODS)[number]
+
+export const FUEL_PAYMENT_METHOD_LABELS: Record<FuelPaymentMethod, string> = {
+  transferencia: "Transferencia",
+  cheque: "Cheque",
+  efectivo: "Efectivo",
+  otro: "Otro",
+}
+
+export function fuelPaymentMethodLabel(value: string | null | undefined): string {
+  if (!value) return "—"
+  return FUEL_PAYMENT_METHOD_LABELS[value as FuelPaymentMethod] ?? value
 }
 
 export const FUEL_STATEMENT_STATUS_LABELS: Record<string, FuelLabelMeta> = {
-  open:     { label: "Abierto",      variant: "default" },
+  open:
+  { label: "Abierto",      variant: "default" },
   partial:  { label: "Pago parcial", variant: "outline" },
-  paid:     { label: "Pagado",       variant: "success" },
-  overdue:  { label: "Vencido",      variant: "danger" },
-  cancelled: { label: "Anulado",     variant: "danger" },
+  paid:
+  { label: "Pagado",       variant: "success" },
+  overdue:  { label: "Vencido",
+  variant: "danger" },
+  cancelled: { label: "Anulado",
+  variant: "danger" },
 }
 
 /**
@@ -42,7 +70,8 @@ export const TAE_STATUS_LABELS: Record<string, FuelLabelMeta> = {
   submitted: { label: "Por validar", variant: "primary" },
   observed:  { label: "Con observación", variant: "warning" },
   validated: { label: "Validada",  variant: "success" },
-  voided:    { label: "Anulada",   variant: "danger" },
+  voided:
+  { label: "Anulada",   variant: "danger" },
 }
 
 /** No existía ningún diccionario para esto — la fuente de la lectura de

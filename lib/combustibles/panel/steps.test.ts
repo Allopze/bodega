@@ -251,7 +251,8 @@ describe("tira de cinco pasos del Panel", () => {
         inbox: inbox(418, { carga: 88, caso: 330 }, "2026-08-18T14:00:00.000Z", { carga: "2026-10-25T14:00:00.000Z", caso: "2026-08-18T14:00:00.000Z" }),
       }), "revisar")
       expect(step).toMatchObject({ status: "pendiente", figure: "88", figureNote: "por decidir" })
-      expect(step.phrase).toBe("88 cargas por decidir. Lo más antiguo espera hace 6 días. 330 casos en seguimiento.")
+      // La cifra ya dice 88: la frase no la repite (99).
+      expect(step.phrase).toBe("Lo más antiguo espera hace 6 días. 330 casos en seguimiento.")
     })
 
     it("sin nada por decidir pero con casos abiertos: «Nada por decidir», sigue pendiente y lleva a los casos", () => {
@@ -274,12 +275,14 @@ describe("tira de cinco pasos del Panel", () => {
 
     it("en singular, y sin «lo más antiguo» si llegó hoy", () => {
       const step = stepOf(allGood({ inbox: inbox(1, { carga: 1 }, "2026-10-31T13:00:00.000Z") }), "revisar")
-      expect(step.phrase).toBe("1 carga por decidir.")
+      // Un solo tipo: la cifra («1 por decidir») ya lo dice y la frase nombra dónde se decide (99).
+      expect(step.phrase).toBe("Se decide en la bandeja.")
+      expect(step.phrase).not.toMatch(/1 carga/)
     })
 
     it("en un período cerrado dice lo que quedó sin decidir", () => {
       const step = stepOf(allGood({ period: closed, inbox: inbox(2, { carga: 2 }) }), "revisar")
-      expect(step.phrase).toBe("Quedaron sin decidir: 2 cargas por decidir.")
+      expect(step.phrase).toBe("Quedó algo sin decidir en el período.")
     })
   })
 

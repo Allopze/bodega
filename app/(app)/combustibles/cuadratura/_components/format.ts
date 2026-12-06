@@ -5,6 +5,17 @@ const MISSING = "—"
 export const litersText = (value: number | null | undefined): string =>
   value === null || value === undefined ? MISSING : `${formatQty(value, undefined, { maximumFractionDigits: 1 })} L`
 
+/**
+ * La misma cifra de litros para un tile: con el espacio duro entre la cifra y la unidad, que no se
+ * parte en dos líneas («−32.020,4» arriba y «L» abajo). Con signo explícito cuando `signed`, para
+ * que una diferencia se lea como una resta y no como otra cantidad más.
+ */
+export function litersFigure(value: number | null | undefined, { signed = false }: { signed?: boolean } = {}): string {
+  if (value === null || value === undefined) return MISSING
+  const digits = `${formatQty(value, undefined, { maximumFractionDigits: 1 })}\u00A0L`
+  return signed && value > 0 ? `+${digits}` : digits
+}
+
 export const numberText = (value: number | null | undefined, digits = 1): string =>
   value === null || value === undefined ? MISSING : formatQty(value, undefined, { maximumFractionDigits: digits })
 

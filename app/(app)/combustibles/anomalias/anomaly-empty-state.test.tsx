@@ -13,9 +13,17 @@ describe("AnomalyEmptyState", () => {
 
   it("sin ningún caso explica qué hace que aparezca uno y lleva a las reglas a quien puede administrarlas", () => {
     render(<AnomalyEmptyState filtered={false} canManageRules />)
-    expect(screen.getByRole("heading", { name: "Aún no hay anomalías de combustible" })).toBeInTheDocument()
+    // El vacío habla de «casos», el mismo sustantivo que la lista, las pestañas y el filtro (UIUX-219).
+    expect(screen.getByRole("heading", { name: "Aún no hay casos de combustible" })).toBeInTheDocument()
+    expect(screen.queryByText(/anomalías/i)).toBeNull()
     expect(screen.getByText(/rompe una regla de control/)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Ver reglas" })).toHaveAttribute("href", "/combustibles/ajustes/reglas")
+  })
+
+  it("con filtros habla de «gravedad», como la barra de filtros, no de «severidad»", () => {
+    render(<AnomalyEmptyState filtered canManageRules />)
+    expect(screen.getByText(/otra faena, estado o gravedad/)).toBeInTheDocument()
+    expect(screen.queryByText(/severidad/i)).toBeNull()
   })
 
   it("sin permiso para administrar reglas no manda a una pantalla que lo rechazaría: lleva a las cargas", () => {

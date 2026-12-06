@@ -11,7 +11,17 @@ import {
   type QueuedTaeEvidence,
 } from "@/lib/pwa/tae-offline-queue"
 import { getOrCreateDeviceId, sendHeartbeat, type QueueSnapshot } from "@/lib/pwa/heartbeat"
-import type { FieldLoadSubmitter } from "@/components/combustibles/field-load/types"
+import { TAE_REQUEST_TIMEOUT_MS } from "@/components/combustibles/field-load/request-timeout"
+import type { FieldLoadEnqueuer, FieldLoadSubmitter, SubmitOutcome } from "@/components/combustibles/field-load/types"
+
+/**
+ * Tiempo máximo de una llamada de red desde terreno (auditoría 2026-12-03,
+ * UIUX-10). Con las barras de señal «colgadas» —hay cobertura pero no pasa
+ * tráfico— un `fetch` puede quedarse minutos sin responder y el formulario queda
+ * bloqueado sin salida. Pasado este plazo la carga se encola y se reintenta sola.
+ */
+
+export const TAE_TIMEOUT_MESSAGE = "La conexión no respondió a tiempo; la carga se reintentará sola."
 
 export class TaeSubmissionError extends Error {
   constructor(message: string, readonly retryable: boolean, readonly field?: string) {
@@ -22,6 +32,13 @@ export class TaeSubmissionError extends Error {
 
 function isQuotaExceeded(error: unknown) {
   return error instanceof DOMException && error.name === "QuotaExceededError"
+}
+
+/** El corte lo puso el navegador por tiempo o por red, no el servidor: no es un rechazo. */
+export function isTaeAbortError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("name" in error)) return false
+  const name = (error as { name: unknown }).name
+  return name === "TimeoutError" || name === "AbortError"
 }
 
 /**
@@ -84,7 +101,7 @@ async function sendQueuedAttempt(item: { id: string; accessToken: string; payloa
   form.set("payload", JSON.stringify(normalizeQueuedPayload(item.payload)))
   for (const evidence of item.evidence) form.set(evidence.kind, new File([evidence.blob], evidence.fileName, { type: evidence.blob.type }))
   try {
-    const response = await fetch("/api/tae/submit", { method: "POST", body: form })
+    const response = await fetch("/api/tae/submit", { method: "POST", body: form, signal: AbortSignal.timeout(TAE_REQUEST_TIMEOUT_MS) })
     if (!response.ok) {
       const body = await response.json().catch(() => ({})) as { message?: string; field?: string }
       const retryable = response.status === 408 || response.status === 429 || response.status >= 500
@@ -101,10 +118,39 @@ async function sendQueuedAttempt(item: { id: string; accessToken: string; payloa
     await updateTaeSubmission(item.id, { status: "synced", publicResultToken: body.data.publicResultToken, syncedAt: new Date().toISOString() })
     return body.data.publicResultToken
   } catch (error) {
+    // Un corte por tiempo es un error de red: la carga no se pierde, vuelve a la
+    // cola con su hora de captura y se reintenta sola (UIUX-10).
     if (error instanceof TaeSubmissionError) throw error
-    await updateTaeSubmission(item.id, { status: "pending", lastError: error instanceof Error ? error.message : "Sin conexión" })
+    await updateTaeSubmission(item.id, {
+      status: "pending",
+      lastError: isTaeAbortError(error) ? TAE_TIMEOUT_MESSAGE : error instanceof Error ? error.message : "Sin conexión",
+    })
     throw error
   }
+}
+
+/**
+ * Guarda la carga en el teléfono sin intentar el envío. Es la salida que ofrece
+ * «Guardar y enviar después»: nunca hay un estado sin botón que hacer.
+ */
+async function enqueuePublic(
+  accessToken: string,
+  refreshQueue: () => Promise<void>,
+  payload: Record<string, unknown>,
+  evidence: QueuedTaeEvidence[],
+): Promise<SubmitOutcome> {
+  // No se puede afirmar «guardado» si el navegador no logró escribir las
+  // fotos: QuotaExceededError bloquea con un mensaje explícito (decisión de Fase 0).
+  try {
+    await enqueueTaeSubmission(accessToken, { ...payload, offline: true, capturedAt: new Date().toISOString() }, evidence)
+    void registerTaeBackgroundSync()
+  } catch (error) {
+    return { kind: "failed", message: isQuotaExceeded(error)
+      ? "No hay espacio en este teléfono para guardar las fotos. Libera espacio e inténtalo de nuevo."
+      : "No se pudo guardar la carga en este teléfono. Inténtalo nuevamente." }
+  }
+  await refreshQueue()
+  return { kind: "queued" }
 }
 
 /**
@@ -114,29 +160,23 @@ async function sendQueuedAttempt(item: { id: string; accessToken: string; payloa
  * encola: vuelve al formulario con el motivo para corregirlo.
  */
 export function createPublicSubmitter(accessToken: string, refreshQueue: () => Promise<void>): FieldLoadSubmitter {
-  async function enqueue(payload: Record<string, unknown>, evidence: QueuedTaeEvidence[]) {
-    // No se puede afirmar «guardado» si el navegador no logró escribir las
-    // fotos: QuotaExceededError bloquea con un mensaje explícito (decisión de Fase 0).
-    try {
-      await enqueueTaeSubmission(accessToken, { ...payload, offline: true, capturedAt: new Date().toISOString() }, evidence)
-      void registerTaeBackgroundSync()
-    } catch (error) {
-      return { kind: "failed" as const, message: isQuotaExceeded(error)
-        ? "No hay espacio en este teléfono para guardar las fotos. Libera espacio e inténtalo de nuevo."
-        : "No se pudo guardar la carga en este teléfono. Inténtalo nuevamente." }
-    }
-    await refreshQueue()
-    return { kind: "queued" as const }
-  }
-
   return async (payload, evidence) => {
-    if (!navigator.onLine) return enqueue(payload, evidence)
+    if (!navigator.onLine) return enqueuePublic(accessToken, refreshQueue, payload, evidence)
     try {
       const token = await sendQueued({ id: String(payload.clientSubmissionId), accessToken, payload, evidence, attempts: 0 })
       return { kind: "sent", href: `/tae/resultado/${token}` }
     } catch (error) {
       if (error instanceof TaeSubmissionError && !error.retryable) return { kind: "rejected", message: error.message, field: error.field }
-      return enqueue(payload, evidence)
+      return enqueuePublic(accessToken, refreshQueue, payload, evidence)
     }
   }
+}
+
+/**
+ * Encola sin enviar. Lo usa «Guardar y enviar después» del paso final: con la
+ * señal colgada el operador deja la carga a salvo en vez de esperar a un envío
+ * que puede no terminar nunca (UIUX-10).
+ */
+export function createPublicEnqueuer(accessToken: string, refreshQueue: () => Promise<void>): FieldLoadEnqueuer {
+  return async (payload, evidence) => enqueuePublic(accessToken, refreshQueue, payload, evidence)
 }

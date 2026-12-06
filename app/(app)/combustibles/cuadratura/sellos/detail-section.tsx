@@ -27,16 +27,19 @@ interface Props {
   canViewPhotos: boolean
   /** Para quitar el equipo elegido cuando no hay filas. */
   clearHref?: string
+  previousPeriodHref?: string | null
 }
 
-export function DetailSection({ rows, pagination, hrefForPage, canViewPhotos, clearHref }: Props) {
+export function DetailSection({ rows, pagination, hrefForPage, canViewPhotos, clearHref, previousPeriodHref }: Props) {
   if (rows.length === 0) {
     return (
       <EmptyState
         compact
         title="No hay cargas en terreno con estos filtros"
         description="Prueba con otro período, quita el equipo elegido o revisa la faena."
-        action={clearHref ? <Button asChild variant="secondary" size="sm"><Link href={clearHref}>Quitar el equipo</Link></Button> : undefined}
+        action={clearHref
+          ? <Button asChild variant="secondary" size="sm"><Link href={clearHref}>Quitar el equipo</Link></Button>
+          : previousPeriodHref ? <Button asChild variant="secondary" size="sm"><Link href={previousPeriodHref}>Ver el período anterior</Link></Button> : undefined}
       />
     )
   }

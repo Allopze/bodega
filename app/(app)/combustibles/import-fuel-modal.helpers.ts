@@ -45,6 +45,69 @@ export interface ImportResult {
   created: Array<{ type: string; name: string }>
 }
 
+/** Qué fichas de catálogo crearía la importación: lo que confirma la casilla «crear faltantes». */
+export interface MissingCatalogCounts {
+  vehicles: number
+  suppliers: number
+  worksites: number
+}
+
+/**
+ * Cuenta lo que la importación va a crear, sin crear nada.
+ *
+ * La vista previa sólo decía «N cargas»: confirmar la casilla dejaba vehículos y
+ * proveedores nuevos en el catálogo sin que nadie supiera cuántos, y eso no se
+ * revierte desde «Archivos importados». Se replica la decisión del endpoint
+ * (`app/api/combustibles/import/route.ts`): el vehículo se crea si su patente no
+ * existe en la faena ni fuera de ella —la patente es única global—, el proveedor
+ * si su nombre no está en el catálogo, y la faena sólo si se eligió crearla.
+ *
+ * Con `createMissing` apagado no se crea ningún vehículo ni proveedor: la cuenta
+ * es 0 y la pantalla lo dice.
+ */
+export function countMissingCatalogs({
+  loads,
+  faenaMap,
+  createMissing,
+  catalogs,
+}: {
+  loads: ParsedFuelLoad[]
+  faenaMap: Record<string, string>
+  createMissing: boolean
+  catalogs: { anyVehiclePlates: string[]; supplierNames: string[] } | null
+}): MissingCatalogCounts {
+  const knownPlates = new Set((catalogs?.anyVehiclePlates ?? []).map((plate) => plate.toUpperCase()))
+  const knownSuppliers = new Set((catalogs?.supplierNames ?? []).map((name) => name.toUpperCase()))
+  const pendingPlates = new Set<string>()
+  const pendingSuppliers = new Set<string>()
+  let worksites = 0
+  const countedFaenas = new Set<string>()
+  for (const load of loads) {
+    if (createMissing) {
+      const plate = load.vehicle.trim().toUpperCase()
+      if (plate && !knownPlates.has(plate)) pendingPlates.add(plate)
+      const supplier = load.supplier.trim().toUpperCase()
+      if (supplier && !knownSuppliers.has(supplier)) pendingSuppliers.add(supplier)
+    }
+    if (faenaMap[load.worksite] === CREATE_FAENA && !countedFaenas.has(load.worksite)) {
+      countedFaenas.add(load.worksite)
+      worksites += 1
+    }
+  }
+  return { vehicles: pendingPlates.size, suppliers: pendingSuppliers.size, worksites }
+}
+
+/** «Se crearán 3 vehículos y 1 proveedor»; `null` si no se creará nada. */
+export function describeMissingCatalogs(counts: MissingCatalogCounts): string | null {
+  const items: string[] = []
+  if (counts.vehicles > 0) items.push(counts.vehicles === 1 ? "1 vehículo" : `${counts.vehicles} vehículos`)
+  if (counts.suppliers > 0) items.push(counts.suppliers === 1 ? "1 proveedor" : `${counts.suppliers} proveedores`)
+  if (counts.worksites > 0) items.push(counts.worksites === 1 ? "1 faena" : `${counts.worksites} faenas`)
+  if (items.length === 0) return null
+  const list = items.length === 1 ? items[0]! : `${items.slice(0, -1).join(", ")} y ${items.at(-1)}`
+  return `Se crearán ${list} en el catálogo al confirmar.`
+}
+
 export function resetImportState() {
   return {
     step: "upload" as Step,

@@ -14,14 +14,32 @@ function countLabel(count: number): string {
   return `${text} ${count === 1 ? "carga" : "cargas"} sin sello`
 }
 
-/** Cifra que solo se destaca (rojo + texto) cuando es mayor que cero. */
-function Alert({ value, label }: { value: number; label: string }) {
+/** Cifra que solo se destaca (rojo + texto) cuando es mayor que cero. Con `href`, lleva a esas cargas. */
+function Alert({ value, label, href }: { value: number; label: string; href?: string | null }) {
   if (value === 0) return <span className="text-[var(--color-text-muted)]">0</span>
-  return <span className="font-semibold text-[var(--color-danger-ink)]" aria-label={`${value} ${label}`}>{value}</span>
+  const figure = <span className="font-semibold text-[var(--color-danger-ink)]" aria-label={`${value} ${label}`}>{value}</span>
+  if (!href) return figure
+  return <Link href={href} scroll={false} className="rounded underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">{figure}</Link>
 }
 
 /** «1 carga» / «5 cargas». */
 const cargas = (count: number) => `${count} ${count === 1 ? "carga" : "cargas"}`
+
+/**
+ * La cifra de alerta lleva a las cargas que la producen: el enlace ya armado por la página (período y
+ * faena) más `sello=faltante` y, cuando la persona se puede nombrar, el supervisor de la fila. Sin
+ * `view_personal` su nombre es «Reservado» y filtrar por él no encontraría nada, así que la cifra queda
+ * sin enlace en vez de llevar a una lista vacía. «Cadena rota» no tiene filtro en la lista de Cargas y
+ * por eso tampoco enlaza.
+ */
+function cargasForSupervisor(cargasHref: string | undefined, supervisor: string, filterable: boolean): string | null {
+  if (!cargasHref || !filterable) return null
+  const [path = cargasHref, query = ""] = cargasHref.split("?")
+  const params = new URLSearchParams(query)
+  params.set("sello", "faltante")
+  params.set("supervisor", supervisor)
+  return `${path}?${params.toString()}`
+}
 
 /**
  * La frase que abre la vista: cuántas cargas se registraron y a cuántas les
@@ -44,7 +62,7 @@ export function sealsAnswer(rows: Array<Pick<SupervisorSealRow, "loads" | "witho
 }
 
 /** C-04, C-05 y C-06 en una tabla; debajo, las justificaciones por supervisor. */
-export function SupervisorsSection({ rows, justifications, cargasHref }: { rows: SupervisorSealRow[]; justifications: SealJustificationRow[]; cargasHref?: string }) {
+export function SupervisorsSection({ rows, justifications, cargasHref, canViewPersonal = false }: { rows: SupervisorSealRow[]; justifications: SealJustificationRow[]; cargasHref?: string; canViewPersonal?: boolean }) {
   if (rows.length === 0) {
     return (
       <EmptyState
@@ -78,16 +96,19 @@ export function SupervisorsSection({ rows, justifications, cargasHref }: { rows:
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.key}>
-                <TableCell className="font-medium">{row.name}</TableCell>
-                <TableCellNum>{row.loads}</TableCellNum>
-                <TableCellNum>{litersText(row.liters)}</TableCellNum>
-                <TableCellNum><Alert value={row.withoutRemovedSeal} label="cargas sin sello retirado" /></TableCellNum>
-                <TableCellNum><Alert value={row.withoutInstalledSeal} label="cargas sin sello nuevo" /></TableCellNum>
-                <TableCellNum><Alert value={row.chainBreaks} label="cadenas de sellos rotas" /></TableCellNum>
-              </TableRow>
-            ))}
+            {rows.map((row) => {
+              const href = cargasForSupervisor(cargasHref, row.name, canViewPersonal)
+              return (
+                <TableRow key={row.key}>
+                  <TableCell className="font-medium">{row.name}</TableCell>
+                  <TableCellNum>{row.loads}</TableCellNum>
+                  <TableCellNum>{litersText(row.liters)}</TableCellNum>
+                  <TableCellNum><Alert value={row.withoutRemovedSeal} label="cargas sin sello retirado" href={href} /></TableCellNum>
+                  <TableCellNum><Alert value={row.withoutInstalledSeal} label="cargas sin sello nuevo" href={href} /></TableCellNum>
+                  <TableCellNum><Alert value={row.chainBreaks} label="cadenas de sellos rotas" /></TableCellNum>
+                </TableRow>
+              )
+            })}
           </TableBody>
           <TableFooter>
             <TableRow className="font-semibold">

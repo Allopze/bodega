@@ -47,10 +47,11 @@ interface Props {
   hrefForPage: (page: number) => string
   /** Sólo con un número de sello o una patente buscados: sin filtro no hay nada que quitar. */
   clearHref?: string
+  previousPeriodHref?: string | null
 }
 
 /** Historial de movimientos de sellos: cada carga validada que retiró o instaló un sello. */
-export function SealHistorySection({ rows, total, pagination, hrefForPage, clearHref }: Props) {
+export function SealHistorySection({ rows, total, pagination, hrefForPage, clearHref, previousPeriodHref }: Props) {
   if (total === 0) {
     return (
       <EmptyState
@@ -59,7 +60,9 @@ export function SealHistorySection({ rows, total, pagination, hrefForPage, clear
         description={clearHref
           ? "Cargas validadas que retiraron o instalaron un sello. Prueba con otro período, faena, patente o número de sello."
           : "Cargas validadas que retiraron o instalaron un sello. Prueba con otro período o con otra faena."}
-        action={clearHref ? <Button asChild variant="secondary" size="sm"><Link href={clearHref}>Quitar filtros</Link></Button> : undefined}
+        action={clearHref
+          ? <Button asChild variant="secondary" size="sm"><Link href={clearHref}>Quitar filtros</Link></Button>
+          : previousPeriodHref ? <Button asChild variant="secondary" size="sm"><Link href={previousPeriodHref}>Ver el período anterior</Link></Button> : undefined}
       />
     )
   }

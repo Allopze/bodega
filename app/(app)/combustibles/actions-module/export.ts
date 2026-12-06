@@ -18,12 +18,6 @@ import { assertFuelCostAccess } from "@/lib/operational-control/capabilities"
 
 const MAX_FUEL_EXPORT_ROWS = 10_000
 
-export async function optionalNumber(value: FormDataEntryValue | null): Promise<number | null> {
-  if (value === null || value === "") return null
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : null
-}
-
 export async function exportFuelLoadsXlsxAction(filters?: {
   /** Texto de la búsqueda de «Pagos › Facturas»: la exportación lleva lo mismo que la lista. */
   q?: string

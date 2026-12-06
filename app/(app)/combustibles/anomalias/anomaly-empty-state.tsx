@@ -17,7 +17,7 @@ export function AnomalyEmptyState({ filtered, canManageRules }: { filtered: bool
     return (
       <EmptyState
         title="Ningún caso coincide con los filtros"
-        description="Prueba con otra faena, estado o severidad, o quita los filtros para ver todos los casos."
+        description="Prueba con otra faena, estado o gravedad, o quita los filtros para ver todos los casos."
         action={<Button asChild variant="secondary" size="sm"><Link href={fuelInboxHref({ tipo: "caso" })}>Limpiar filtros</Link></Button>}
       />
     )
@@ -25,7 +25,7 @@ export function AnomalyEmptyState({ filtered, canManageRules }: { filtered: bool
   return (
     <EmptyState
       tone="success"
-      title="Aún no hay anomalías de combustible"
+      title="Aún no hay casos de combustible"
       description="Un caso aparece cuando una carga rompe una regla de control, por ejemplo un medidor que retrocede, litros sobre la capacidad del estanque o un sello repetido. Todavía no se ha detectado ninguno."
       action={canManageRules
         ? <Button asChild variant="secondary" size="sm"><Link href={FUEL_PATHS.ajustesReglas}>Ver reglas</Link></Button>

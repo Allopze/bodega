@@ -10,7 +10,7 @@ import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { logger } from "@/lib/logger"
 import { buildConsumptionWhere } from "@/lib/combustibles/consumption-queries"
 import { inboxDueDate } from "@/lib/combustibles/inbox/types"
-import { FUEL_CARRY_PARAMS, monthlyGranularityNote, toStatementMonths } from "@/lib/combustibles/period"
+import { FUEL_CARRY_PARAMS, inPeriod, monthlyGranularityNote, toStatementMonths } from "@/lib/combustibles/period"
 import { resolveFuelPeriodForPage } from "@/lib/combustibles/period/server"
 import { FUEL_PATHS, fuelBatchHref, fuelEquipmentHref, fuelInboxHref, withFuelContext } from "@/lib/combustibles/routes"
 import { fuelRecordSourceLabel } from "@/lib/combustibles/source-labels"
@@ -204,7 +204,7 @@ export default async function CargasTarjetasPage({ searchParams }: { searchParam
           ) : (
             <EmptyState
               compact
-              title={`Aún no hay totales de tarjeta ${period.inLabel}`}
+              title={`Aún no hay totales de tarjeta ${inPeriod(period)}`}
               description="Copec los envía solos cada mañana. Si falta un mes, agrega el reporte de tarjeta a mano."
               action={canOpenBatch ? <Button asChild size="sm"><Link href={`${FUEL_PATHS.fuentes}/agregar/tarjeta`}>Agregar reporte de tarjeta</Link></Button> : undefined}
               secondaryAction={<Button asChild size="sm" variant="secondary"><Link href={context(FUEL_PATHS.fuentes)}>Ver fuentes de datos</Link></Button>}

@@ -41,16 +41,22 @@ export function FuelHeaderActions({
   children?: React.ReactNode
 }) {
   const periodControl = period ? <FuelPeriodControl resolved={period} granularity={granularity} /> : null
+  const periodBlock = worksites && periodControl
+    ? <BoardScope worksites={worksites} worksiteId={worksiteId} period={periodControl} allLabel={allWorksitesLabel} />
+    : periodControl
+      ? <div className="min-w-0 max-sm:flex-1">{periodControl}</div>
+      : null
   return (
     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-      {worksites && periodControl ? (
-        <BoardScope worksites={worksites} worksiteId={worksiteId} period={periodControl} allLabel={allWorksitesLabel} />
-      ) : periodControl ? (
-        <div className="max-sm:w-full">{periodControl}</div>
-      ) : null}
-      {children}
-      {exportButton}
+      {/* En el teléfono las acciones bajan a su propia fila y el glosario comparte la del período: antes el «?»
+          caía solo a una tercera fila y la cabecera empujaba la primera tarjeta bajo el pliegue (103). Desde `sm`
+          el bloque desaparece como caja (`contents`) y el orden de siempre se conserva. */}
+      {periodBlock}
       <FuelGlossaryButton />
+      <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:order-last sm:contents">
+        {children}
+        {exportButton}
+      </div>
     </div>
   )
 }

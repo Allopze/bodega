@@ -24,7 +24,6 @@ const renderPanel = (overrides: Partial<Parameters<typeof LoadingPointsPanel>[0]
 
 describe("puntos de carga y QR", () => {
   beforeEach(() => vi.clearAllMocks())
-
   it("lista los puntos con su faena, tipo y enlaces activos, y separa los enlaces revocados", () => {
     renderPanel()
     const table = screen.getByRole("region", { name: "Puntos de carga" })
@@ -34,7 +33,6 @@ describe("puntos de carga y QR", () => {
     expect(within(screen.getByRole("region", { name: "Enlaces vigentes" })).getByText("Turno noche")).toBeInTheDocument()
     expect(screen.getByText("Enlaces revocados (1)")).toBeInTheDocument()
   })
-
   it("revocar pide confirmación y no revoca hasta confirmar", async () => {
     revokeLink.mockResolvedValue({ ok: true, message: "Enlace revocado" })
     renderPanel()
@@ -50,7 +48,6 @@ describe("puntos de carga y QR", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Revocar enlace" }))
     await waitFor(() => expect(revokeLink).toHaveBeenCalledWith("l1", "El QR impreso se extravió"))
   })
-
   it("cancelar la confirmación deja el enlace como estaba", async () => {
     renderPanel()
     fireEvent.click(screen.getByRole("button", { name: "Revocar el enlace Turno noche" }))
@@ -59,7 +56,6 @@ describe("puntos de carga y QR", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Revocar enlace" })).toBeNull())
     expect(revokeLink).not.toHaveBeenCalled()
   })
-
   it("si revocar falla, el motivo queda dentro del diálogo, que sigue abierto", async () => {
     revokeLink.mockResolvedValue({ ok: false, message: "Enlace no encontrado" })
     renderPanel()
@@ -69,11 +65,11 @@ describe("puntos de carga y QR", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Revocar enlace" }))
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Enlace no encontrado")
   })
-
   it("generar un QR usa el nombre del punto como etiqueta por omisión y avisa que se muestra una sola vez", async () => {
     createLink.mockResolvedValue({ ok: true, data: { id: "l9", accessToken: "tok-123" } })
     renderPanel({ links: [] })
-    fireEvent.click(screen.getByRole("button", { name: "Generar QR de Surtidor principal" }))
+    // Tabla (escritorio) y tarjetas (móvil) viven a la vez en el DOM.
+    fireEvent.click(screen.getAllByRole("button", { name: "Generar QR de Surtidor principal" })[0]!)
     const dialog = await screen.findByRole("dialog", { name: "Generar QR" })
     fireEvent.click(within(dialog).getByRole("button", { name: "Generar QR" }))
 
@@ -82,13 +78,11 @@ describe("puntos de carga y QR", () => {
     expect(screen.getByText(/Se muestra una sola vez/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Ver QR y enlace/ })).toBeInTheDocument()
   })
-
   it("un punto inactivo no genera QR", () => {
     renderPanel({ points: [{ ...point, isActive: false }] })
-    expect(screen.getByRole("button", { name: "Generar QR de Surtidor principal" })).toBeDisabled()
-    expect(screen.getByText("Inactivo")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Generar QR de Surtidor principal" })[0]).toBeDisabled()
+    expect(screen.getAllByText("Inactivo")).not.toHaveLength(0)
   })
-
   it("sin puntos explica qué es un punto de carga y ofrece crear el primero", () => {
     renderPanel({ points: [], links: [], emptyAction: <button type="button">Crear el primer punto de carga</button> })
     expect(screen.getByRole("heading", { name: "Aún no hay puntos de carga" })).toBeInTheDocument()

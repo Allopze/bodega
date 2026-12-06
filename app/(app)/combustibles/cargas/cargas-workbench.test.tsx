@@ -46,7 +46,7 @@ function row(overrides: Partial<EnrichedRow> = {}): EnrichedRow {
   } as EnrichedRow
 }
 
-function renderWorkbench({ rows, totalItems, filtered = false }: { rows: EnrichedRow[]; totalItems: number; filtered?: boolean }) {
+function renderWorkbench({ rows, totalItems, filtered = false, pendingTotal = 0 }: { rows: EnrichedRow[]; totalItems: number; filtered?: boolean; pendingTotal?: number }) {
   return render(
     <CargasWorkbench
       period={period}
@@ -61,6 +61,7 @@ function renderWorkbench({ rows, totalItems, filtered = false }: { rows: Enriche
       currentUserId="u-1"
       canWithdrawOthers={false}
       filtered={filtered}
+      pendingTotal={pendingTotal}
     />,
   )
 }
@@ -99,5 +100,15 @@ describe("CargasWorkbench: el conteo caído no esconde las filas (6.1)", () => {
     expect(screen.getByTestId("bitacora")).toBeInTheDocument()
     expect(document.querySelector("p[aria-live]")).toHaveTextContent("3 cargas")
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+
+  it("la frase de período lleva preposición (97)", () => {
+    renderWorkbench({ rows: [], totalItems: 0 })
+    expect(screen.getByText("Aún no hay cargas en octubre")).toBeInTheDocument()
+  })
+
+  it("el contador de la lista también lleva preposición (97)", () => {
+    renderWorkbench({ rows: [row()], totalItems: 3 })
+    expect(document.querySelector("p[aria-live]")).toHaveTextContent("3 cargas en octubre · mostrando")
   })
 })

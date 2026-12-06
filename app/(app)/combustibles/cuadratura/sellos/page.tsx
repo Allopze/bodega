@@ -18,6 +18,7 @@ import { controlFiltersToParams } from "@/lib/combustibles/control/filters"
 import { controlFiltersForRange } from "@/lib/combustibles/control/queries/field-filters"
 import { getSealJustifications, getSupervisorSealSummary, listSealDetail, listSealVehicles } from "@/lib/combustibles/control/queries/seals"
 import { toDateRange } from "@/lib/combustibles/period/adapters"
+import { fuelPeriodSearchParams } from "@/lib/combustibles/period/parse"
 import { resolveFuelPeriodForPage } from "@/lib/combustibles/period/server"
 import { FUEL_PATHS, withFuelContext } from "@/lib/combustibles/routes"
 import { FUEL_CARRY_PARAMS, cuadraturaNavItems } from "@/lib/combustibles/section-nav"
@@ -82,6 +83,12 @@ export default async function CuadraturaSellosPage({ searchParams }: { searchPar
 
   let body: ReactNode
   let filterExtras: ReactNode = null
+  // «Exportar Excel» sólo con filas: un archivo vacío no le sirve a nadie (como en Litros y Rendimiento).
+  let hasRows = false
+  // Sin filas en el período, el estado vacío ofrece volver al período anterior (como el nivel de estanques).
+  const previousPeriodHref = period.prev
+    ? hrefWith(PATH, sp, { periodo: null, desde: null, hasta: null, pagina: null, ...fuelPeriodSearchParams(period.prev) })
+    : null
 
   if (view === "supervisores") {
     const [supervisors, justifications, points, drivers, supervisorLiters] = await Promise.all([
@@ -92,11 +99,12 @@ export default async function CuadraturaSellosPage({ searchParams }: { searchPar
       track(getTaeGroupedTotals(session, { worksiteId, ...range }, "supervisor"), NO_GROUPS, "litros por supervisor"),
     ])
     const drilldownBaseHref = withFuelContext(`${FUEL_PATHS.cargas}?${new URLSearchParams({ como: "qr,app,historico" }).toString()}`, ctxParams)
+    hasRows = supervisors.data.length > 0
     body = (
       <div className="space-y-8">
         {supervisors.failed ? null : <p className="max-w-3xl text-base text-[var(--color-text)]" data-testid="sellos-answer">{sealsAnswer(supervisors.data, phrase)}</p>}
         <ControlSection id="supervisores" title="Cargas y sellos por supervisor" question="¿Quién cargó, y dónde faltaron sellos o se cortó la cadena?">
-          {supervisors.failed || justifications.failed ? <SectionError what="el resumen por supervisor" /> : <SupervisorsSection rows={supervisors.data} justifications={justifications.data} cargasHref={cargasHref} />}
+          {supervisors.failed || justifications.failed ? <SectionError what="el resumen por supervisor" /> : <SupervisorsSection rows={supervisors.data} justifications={justifications.data} cargasHref={cargasHref} canViewPersonal={canViewPersonal} />}
         </ControlSection>
         <ControlSection id="puntos" title="Litros por punto de carga" question="¿Qué punto reparte más? Útil para decidir dónde reforzar el control.">
           {points.failed ? <SectionError what="los litros por punto de carga" /> : points.data.length === 0 ? (
@@ -138,6 +146,7 @@ export default async function CuadraturaSellosPage({ searchParams }: { searchPar
     )
     const history = await track(getSealHistory(session, { worksiteId, from: range.from, to: range.to, sealNumber, plate }), [], "historial de sellos")
     const pagination = resolvePagination({ pageParam: firstParam(sp, "pagina"), totalItems: history.data.length, pageSize: PAGE_SIZE })
+    hasRows = history.data.length > 0
     body = history.failed
       ? <SectionError what="el historial de sellos" />
       : (
@@ -147,6 +156,7 @@ export default async function CuadraturaSellosPage({ searchParams }: { searchPar
           pagination={pagination}
           hrefForPage={(page) => hrefWith(PATH, sp, { pagina: page > 1 ? String(page) : null })}
           clearHref={sealNumber || plate ? hrefWith(PATH, sp, { sello: null, patente: null, pagina: null }) : undefined}
+          previousPeriodHref={previousPeriodHref}
         />
       )
   } else {
@@ -156,12 +166,13 @@ export default async function CuadraturaSellosPage({ searchParams }: { searchPar
       track(listSealVehicles(session, filters), [], "equipos"),
     ])
     const pagination = resolvePagination({ pageParam: String(filters.page), totalItems: detail.data.total, pageSize: PAGE_SIZE })
+    hasRows = detail.data.total > 0
     filterExtras = vehicles.failed ? null : <UrlSelect param="equipo" options={vehicles.data} value={equipment ?? ""} ariaLabel="Equipo del detalle" allLabel="Todos los equipos" />
     body = (
       <ControlSection id="detalle" title="Detalle por equipo" question="¿Qué se cargó en cada equipo, con qué sellos y desde dónde?">
         {detail.failed
           ? <SectionError what="el detalle de cargas" />
-          : <DetailSection rows={detail.data.rows} pagination={pagination} hrefForPage={(page) => hrefWith(PATH, sp, { pagina: page > 1 ? String(page) : null })} canViewPhotos={canViewPersonal} clearHref={equipment ? hrefWith(PATH, sp, { equipo: null, pagina: null }) : undefined} />}
+          : <DetailSection rows={detail.data.rows} pagination={pagination} hrefForPage={(page) => hrefWith(PATH, sp, { pagina: page > 1 ? String(page) : null })} canViewPhotos={canViewPersonal} clearHref={equipment ? hrefWith(PATH, sp, { equipo: null, pagina: null }) : undefined} previousPeriodHref={previousPeriodHref} />}
       </ControlSection>
     )
   }
@@ -172,7 +183,7 @@ export default async function CuadraturaSellosPage({ searchParams }: { searchPar
         title="Sellos"
         description="La cadena de sellos de cada equipo, carga a carga"
         breadcrumb={<FuelBreadcrumbs items={[{ label: "Cuadratura", href: FUEL_PATHS.cuadratura }, { label: "Sellos" }]} />}
-        actions={<FuelHeaderActions period={period}>{canExport ? <SealsExportButton query={exportQuery} /> : null}</FuelHeaderActions>}
+        actions={<FuelHeaderActions period={period}>{canExport && hasRows ? <SealsExportButton query={exportQuery} /> : null}</FuelHeaderActions>}
       />
       <SectionNav items={cuadraturaNavItems(session)} activeKey="sellos" ariaLabel="Vistas de cuadratura" carryParams={FUEL_CARRY_PARAMS} />
       <DegradedDataBanner degraded={degraded} total={total()} />

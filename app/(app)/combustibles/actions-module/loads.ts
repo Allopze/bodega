@@ -22,11 +22,8 @@ import {
   fuelLoadStatusBlockMessage,
 } from "@/lib/combustibles/load-status"
 import { logger } from "@/lib/logger"
-import { isNetworkError } from "@/lib/network-error"
-import { safeActionMessage } from "@/lib/action-error"
-import { USE_TRANSFER_MESSAGE, isFleetStayInvariantError } from "@/lib/services/fleet-transfers"
 import type { ActionState } from "@/lib/validation/masters"
-import { optionalNumber } from "./export"
+import { dbErrMsg, optionalNumber } from "./fuel-action-helpers"
 import { fuelProductIdForLegacy } from "@/lib/combustibles/fuel-products"
 import { lockVehicleSeries, lockVehiclesSeries } from "@/lib/combustibles/control/projection-series"
 import { reevaluateFuelLoadAnomalies, resolveCorrectedMeterCases } from "@/lib/combustibles/fuel-load-anomaly-reevaluation"
@@ -45,7 +42,6 @@ import { revalidateFuel } from "@/lib/combustibles/revalidate"
  */
 const AFTER_SAVE = FUEL_PATHS.pagos
 
-const CONN_MSG = "Sin conexión al servidor. Verifica tu conexión a internet e inténtalo nuevamente."
 
 /** Campos editables de una carga que deben quedar en el diff de auditoría. */
 const AUDITED_LOAD_FIELDS = [
@@ -139,17 +135,6 @@ async function vehicleBlockForLoad(
   return null
 }
 
-export async function dbErrMsg(e: unknown, fallback: string): Promise<string> {
-  if (!(e instanceof Error)) return fallback
-  if (isNetworkError(e)) return CONN_MSG
-  // Un camino que cambió la faena sin pasar por el traslado: el trigger lo frena al confirmar.
-  if (isFleetStayInvariantError(e)) return USE_TRANSFER_MESSAGE
-  // Devolvía `cause.message`, o sea el texto del motor: una violación de FK
-  // publicaba el nombre de la constraint en el toast. `safeActionMessage`
-  // conserva los errores de negocio y esconde los del driver.
-  return safeActionMessage(e, fallback)
-}
-
 export async function createFuelLoadAction(
   _prev: ActionState,
   formData: FormData,
@@ -197,8 +182,8 @@ export async function createFuelLoadAction(
     worksiteId: formData.get("worksiteId"),
     product: formData.get("product"),
     receiptNumber: formData.get("receiptNumber") || undefined,
-    odometerReading: await optionalNumber(formData.get("odometerReading")),
-    hourMeterReading: await optionalNumber(formData.get("hourMeterReading")),
+    odometerReading: optionalNumber(formData.get("odometerReading")),
+    hourMeterReading: optionalNumber(formData.get("hourMeterReading")),
     liters,
     iecFixed,
     iecVariable,
@@ -284,7 +269,7 @@ export async function createFuelLoadAction(
     if (blocked) return blocked
   } catch (e) {
     logger.error("createFuelLoad error", { error: e })
-    return { ok: false, message: await dbErrMsg(e, "Error al registrar carga") }
+    return { ok: false, message: dbErrMsg(e, "Error al registrar carga") }
   }
 
   // redirect() fuera del try/catch: lanza una excepción de control de flujo
@@ -381,8 +366,8 @@ export async function updateFuelLoadAction(
     worksiteId: formData.get("worksiteId") ?? existing.worksiteId,
     product: formData.get("product") ?? existing.product,
     receiptNumber: formData.get("receiptNumber") ?? existing.receiptNumber,
-    odometerReading: await optionalNumber(formData.get("odometerReading")),
-    hourMeterReading: await optionalNumber(formData.get("hourMeterReading")),
+    odometerReading: optionalNumber(formData.get("odometerReading")),
+    hourMeterReading: optionalNumber(formData.get("hourMeterReading")),
     liters,
     baseAmount,
     iecFixed,
@@ -501,7 +486,7 @@ export async function updateFuelLoadAction(
     notifyAfterCommit(() => resolveCorrectedMeterCases(id, session.user.id))
     return { ok: true, message: "Carga actualizada" }
   } catch (e) {
-    return { ok: false, message: await dbErrMsg(e, "Error al actualizar") }
+    return { ok: false, message: dbErrMsg(e, "Error al actualizar") }
   }
 }
 
@@ -563,7 +548,7 @@ export async function deleteFuelLoadAction(id: string): Promise<ActionState> {
     revalidateFuel()
     return { ok: true, message: "Carga eliminada" }
   } catch (e) {
-    return { ok: false, message: await dbErrMsg(e, "Error al eliminar") }
+    return { ok: false, message: dbErrMsg(e, "Error al eliminar") }
   }
 }
 
@@ -606,7 +591,7 @@ export async function registerFuelLoadAction(id: string): Promise<ActionState> {
     revalidateFuel()
     return { ok: true, message: "Carga registrada" }
   } catch (e) {
-    return { ok: false, message: await dbErrMsg(e, "Error al registrar") }
+    return { ok: false, message: dbErrMsg(e, "Error al registrar") }
   }
 }
 
@@ -639,8 +624,8 @@ export async function correctFuelLoadMeterAction(
     return { ok: false, message: "Sin acceso a la faena de esta carga" }
   }
 
-  const odometerReading = await optionalNumber(formData.get("odometerReading"))
-  const hourMeterReading = await optionalNumber(formData.get("hourMeterReading"))
+  const odometerReading = optionalNumber(formData.get("odometerReading"))
+  const hourMeterReading = optionalNumber(formData.get("hourMeterReading"))
   if (odometerReading == null && hourMeterReading == null) {
     return { ok: false, message: "Indica al menos una lectura" }
   }
@@ -699,7 +684,7 @@ export async function correctFuelLoadMeterAction(
     })
     if (blocked) return blocked
   } catch (e) {
-    return { ok: false, message: await dbErrMsg(e, "No se pudo corregir la lectura") }
+    return { ok: false, message: dbErrMsg(e, "No se pudo corregir la lectura") }
   }
 
   revalidateFuel()

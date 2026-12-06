@@ -7,6 +7,7 @@ import {
   formatFuelPeriodToken,
   fuelPeriodBounds,
   fuelPeriodPresets,
+  inPeriod,
   isoWeekOf,
   legacyFuelPeriodFromParams,
   monthlyGranularityNote,
@@ -100,6 +101,14 @@ describe("describeFuelPeriod", () => {
 
   it("lista los meses que toca una semana que cruza el mes", () => {
     expect(describeFuelPeriod({ kind: "week", year: 2026, week: 44 }, "url", TODAY).monthKeys).toEqual(["2026-10", "2026-11"])
+  })
+})
+
+describe("inPeriod", () => {
+  it("antepone «en» a la frase del período", () => {
+    expect(inPeriod(describeFuelPeriod(OCT, "url", TODAY))).toBe("en octubre")
+    expect(inPeriod(describeFuelPeriod({ kind: "week", year: 2026, week: 44 }, "url", TODAY))).toBe("en la semana del 26 de octubre")
+    expect(inPeriod(describeFuelPeriod({ kind: "year", year: 2026 }, "url", TODAY))).toBe("en 2026")
   })
 })
 

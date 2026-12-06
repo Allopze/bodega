@@ -264,6 +264,15 @@ export function fuelPeriodLabels(period: FuelPeriod, today = todayInChile()): { 
   }
 }
 
+/**
+ * La frase de período con su preposición, para encajarla en una oración: «en diciembre»,
+ * «en la semana del 26 de octubre», «en 2026». `inLabel` viaja SIN preposición, así que
+ * concatenarlo crudo producía «Aún no hay cargas diciembre».
+ */
+export function inPeriod(period: Pick<ResolvedFuelPeriod, "inLabel">): string {
+  return `en ${period.inLabel}`
+}
+
 /* ---------- Resolución ---------- */
 
 export function describeFuelPeriod(period: FuelPeriod, source: FuelPeriodSource, today = todayInChile()): ResolvedFuelPeriod {

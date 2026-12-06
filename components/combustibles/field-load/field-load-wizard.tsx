@@ -23,6 +23,7 @@ import {
   FIELD_LOAD_STEPS,
   type FieldLoadConfig,
   type FieldLoadDraft,
+  type FieldLoadEnqueuer,
   type FieldLoadPastLoad,
   type FieldLoadPhotos,
   type FieldLoadStep,
@@ -68,6 +69,7 @@ export function FieldLoadWizard({
   config,
   scopeKey,
   submit,
+  enqueue,
   identityTransport,
   resume,
   onOutcome,
@@ -85,13 +87,19 @@ export function FieldLoadWizard({
   /** Clave del borrador en el dispositivo (faena + lugar). `null`: sin borrador. */
   scopeKey: string | null
   submit: FieldLoadSubmitter
+  /**
+  * Guardar sin enviar. Sólo lo pasa quien puede encolar (la PWA de terreno):
+   * agrega «Guardar y enviar después» al paso final para que un envío colgado
+   * nunca deje el formulario sin salida (auditoría 2026-12-03, UIUX-10).
+   */
+  enqueue?: FieldLoadEnqueuer
   identityTransport: IdentityTransport | null
   resume?: ResumeRequest | null
   onOutcome?: (outcome: SubmitOutcome, resumed: boolean) => void
   /** Dentro de la app, el filtro de equipos es el de la barra superior en vez de un campo propio. */
   shellSearch?: boolean
   /**
-   * Pasos que el anfitrión pinta antes del primero del formulario (el «Dónde» del
+  * Pasos que el anfitrión pinta antes del primero del formulario (el «Dónde» del
    * registro autenticado): sólo cambian la cuenta de «Paso N de M».
    */
   stepsBefore?: number
@@ -118,6 +126,7 @@ export function FieldLoadWizard({
   const [errors, setErrors] = React.useState<StepErrors>({})
   const [serverError, setServerError] = React.useState<string | null>(null)
   const [submitting, setSubmitting] = React.useState(false)
+  const [savingForLater, setSavingForLater] = React.useState(false)
   const [sent, setSent] = React.useState(false)
   const [sentDetail, setSentDetail] = React.useState<unknown>(undefined)
   const [confirmation, setConfirmation] = React.useState<Extract<SubmitOutcome, { kind: "confirm" }> | null>(null)
@@ -125,9 +134,12 @@ export function FieldLoadWizard({
   const clientIdRef = React.useRef<string | null>(null)
   const headingRef = React.useRef<HTMLHeadingElement>(null)
   const identityScope = scopeKey
-  const driver = useFieldIdentity("driver", identityTransport, identityScope)
-  const supervisor = useFieldIdentity("supervisor", identityTransport, identityScope)
-
+  // Alias de la carga en curso: liga la verificación del conductor y del
+  // supervisor a ESTA carga. Al empezar otra cambia, así que la identidad
+  // verificada antes deja de reaparecer como «Verificado» (UIUX-95).
+  const [loadAlias, setLoadAlias] = React.useState(() => newClientId())
+  const driver = useFieldIdentity("driver", identityTransport, identityScope, loadAlias)
+  const supervisor = useFieldIdentity("supervisor", identityTransport, identityScope, loadAlias)
   const { restored, discard, ready } = useFieldDraft({
     scopeKey,
     draft,
@@ -142,7 +154,6 @@ export function FieldLoadWizard({
       return true
     },
   })
-
   const resumeNonce = resume?.nonce
   React.useEffect(() => {
     if (!resume) return
@@ -157,20 +168,17 @@ export function FieldLoadWizard({
     // Solo cuando llega una carga nueva a corregir.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeNonce])
-
   React.useEffect(() => { if (active) headingRef.current?.focus() }, [step, active])
 
   const stepIndex = FIELD_LOAD_STEPS.findIndex((item) => item.id === step)
   const totalSteps = FIELD_LOAD_STEPS.length + stepsBefore
   const context = { config, draft, photos, driver, supervisor, photosOptional: pastLoad != null }
-
   function patch(changes: Partial<FieldLoadDraft>) {
     setDraft((current) => ({ ...current, ...changes }))
     setErrors({})
     setServerError(null)
     setConfirmation(null)
   }
-
   async function selectPhoto(kind: TaeEvidenceKind, file: File | undefined) {
     if (!file) { setPhotos((current) => ({ ...current, [kind]: undefined })); return }
     setCompressing((current) => ({ ...current, [kind]: true }))
@@ -185,7 +193,6 @@ export function FieldLoadWizard({
       setCompressing((current) => ({ ...current, [kind]: false }))
     }
   }
-
   function goNext() {
     const found = validateStep(step, context)
     setErrors(found)
@@ -194,14 +201,12 @@ export function FieldLoadWizard({
     setConfirmation(null)
     setStep(FIELD_LOAD_STEPS[stepIndex + 1]!.id)
   }
-
   function goBack() {
     setErrors({})
     setConfirmation(null)
     if (stepIndex > 0) setStep(FIELD_LOAD_STEPS[stepIndex - 1]!.id)
     else onBackFromFirst?.()
   }
-
   function startOver() {
     onStartOver?.()
     discard()
@@ -213,15 +218,15 @@ export function FieldLoadWizard({
     setStep("vehicle")
     setResumed(false)
     clientIdRef.current = null
+    // Otra carga, otra identidad: la verificación de la anterior no se hereda.
+    setLoadAlias(newClientId())
     driver.clear()
     supervisor.clear()
   }
-
   function restartAfterSent() {
     setSent(false)
     startOver()
   }
-
   async function send(options: { acknowledgeDuplicate?: boolean } = {}) {
     const invalid = firstInvalidStep(context)
     if (invalid) {
@@ -237,26 +242,49 @@ export function FieldLoadWizard({
     setConfirmation(null)
     try {
       const outcome = await submit(payload, buildEvidence(draft, photos))
-      onOutcome?.(outcome, resumed)
-      if (outcome.kind === "rejected") {
-        setServerError(outcome.message)
-        setStep(stepForServerField(outcome.field))
-        return
-      }
-      if (outcome.kind === "confirm") { setStep("review"); setConfirmation(outcome); return }
-      if (outcome.kind === "failed") { setServerError(outcome.message); return }
-      if (outcome.kind === "queued") {
-        toast.success("Carga guardada en este teléfono. Se enviará sola cuando haya conexión.")
-        startOver()
-        return
-      }
-      discard()
-      if (outcome.href) { router.push(outcome.href); return }
-      setSentDetail(outcome.detail)
-      setSent(true)
+      applyOutcome(outcome)
     } finally { setSubmitting(false) }
   }
-
+  /**
+   * Salida del paso final mientras el envío está en curso. Con la señal colgada
+   * el operador no puede volver atrás ni cancelar; guardar la carga en el
+   * teléfono le devuelve el control sin perder lo escrito (UIUX-10).
+   */
+  async function saveForLater() {
+    if (!enqueue) return
+    const invalid = firstInvalidStep(context)
+    if (invalid) {
+      setStep(invalid)
+      setErrors(validateStep(invalid, context))
+      return
+    }
+    clientIdRef.current ??= newClientId()
+    const payload = buildPayload({ config, draft, driver, supervisor, clientSubmissionId: clientIdRef.current, pastLoad })
+    setSavingForLater(true)
+    setServerError(null)
+    try {
+      applyOutcome(await enqueue(payload, buildEvidence(draft, photos)))
+    } finally { setSavingForLater(false) }
+  }
+  function applyOutcome(outcome: SubmitOutcome) {
+    onOutcome?.(outcome, resumed)
+    if (outcome.kind === "rejected") {
+      setServerError(outcome.message)
+      setStep(stepForServerField(outcome.field))
+      return
+    }
+    if (outcome.kind === "confirm") { setStep("review"); setConfirmation(outcome); return }
+    if (outcome.kind === "failed") { setServerError(outcome.message); return }
+    if (outcome.kind === "queued") {
+      toast.success("Carga guardada en este teléfono. Se enviará sola cuando haya conexión.")
+      startOver()
+      return
+    }
+    discard()
+    if (outcome.href) { router.push(outcome.href); return }
+    setSentDetail(outcome.detail)
+    setSent(true)
+  }
   if (sent && renderSent) return <SentScreen render={renderSent} detail={sentDetail} onRestart={restartAfterSent} />
   if (sent) {
     return (
@@ -268,7 +296,6 @@ export function FieldLoadWizard({
       </div>
     )
   }
-
   const viewProps = {
     ...context,
     errors,
@@ -277,7 +304,6 @@ export function FieldLoadWizard({
     compressing,
   }
   const isReview = step === "review"
-
   return (
     <div className="flex flex-col gap-5" aria-busy={submitting}>
       <StepHeader position={stepIndex + 1 + stepsBefore} total={totalSteps} title={FIELD_LOAD_STEPS[stepIndex]!.title} headingRef={headingRef} />
@@ -325,21 +351,33 @@ export function FieldLoadWizard({
       </div>
 
       {/* En móvil la barra llega al borde y los botones son grandes (guantes); en escritorio se alinea con la columna de campos. */}
-      <div className="sticky bottom-0 -mx-4 flex gap-3 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 md:mx-0 md:justify-end md:px-0">
-        {(stepIndex > 0 || onBackFromFirst) && (
-          <BigButton type="button" variant="secondary" className="md:h-11" onClick={goBack} disabled={submitting}>
-            <ArrowLeft size={22} aria-hidden="true" /> Atrás
-          </BigButton>
-        )}
-        {isReview ? (
-          <BigButton type="button" className="flex-1 md:h-11 md:flex-none md:px-8" onClick={() => void send(confirmation ? { acknowledgeDuplicate: true } : {})} disabled={submitting || Object.values(compressing).some(Boolean)}>
-            {submitting ? <><CircleNotch size={22} className="animate-spin" aria-hidden="true" /> Enviando…</> : confirmation ? "Registrar de todos modos" : "Enviar carga"}
-          </BigButton>
-        ) : (
-          <BigButton type="button" className="flex-1 md:h-11 md:flex-none md:px-8" onClick={goNext}>
-            Siguiente <ArrowRight size={22} aria-hidden="true" />
-          </BigButton>
-        )}
+      <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 md:mx-0 md:px-0">
+        <div className="flex gap-3 md:justify-end">
+          {(stepIndex > 0 || onBackFromFirst) && (
+            <BigButton type="button" variant="secondary" className="md:h-11" onClick={goBack} disabled={submitting || savingForLater}>
+              <ArrowLeft size={22} aria-hidden="true" /> Atrás
+            </BigButton>
+          )}
+          {isReview ? (
+            <BigButton type="button" className="flex-1 md:h-11 md:flex-none md:px-8" onClick={() => void send(confirmation ? { acknowledgeDuplicate: true } : {})} disabled={submitting || savingForLater || Object.values(compressing).some(Boolean)}>
+              {submitting ? <><CircleNotch size={22} className="animate-spin" aria-hidden="true" /> Enviando…</> : confirmation ? "Registrar de todos modos" : "Enviar carga"}
+            </BigButton>
+          ) : (
+            <BigButton type="button" className="flex-1 md:h-11 md:flex-none md:px-8" onClick={goNext}>
+              Siguiente <ArrowRight size={22} aria-hidden="true" />
+            </BigButton>
+          )}
+        </div>
+        {isReview && enqueue ? (
+          <>
+            <BigButton type="button" variant="ghost" className="w-full text-base md:h-11 md:w-auto md:self-end" onClick={() => void saveForLater()} disabled={savingForLater || Object.values(compressing).some(Boolean)}>
+              {savingForLater ? <><CircleNotch size={22} className="animate-spin" aria-hidden="true" /> Guardando…</> : "Guardar y enviar después"}
+            </BigButton>
+            {submitting ? (
+              <p role="status" className="text-center text-sm text-[var(--color-text-muted)] md:text-right">Si la conexión se cuelga, puedes guardar la carga en este teléfono: se enviará sola más tarde.</p>
+            ) : null}
+          </>
+        ) : null}
       </div>
     </div>
   )

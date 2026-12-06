@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState, useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Plus, WarningCircle } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
@@ -9,11 +9,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
+
+import { keptValues } from "@/lib/validation/action-values"
+import { INITIAL_STATE } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { toLocalInputValue } from "@/lib/utils"
 import { nanoid } from "@/lib/id"
 import { createFuelCycleMovementAction } from "./actions"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 type Item = { id: string; name?: string | null; worksiteId?: string; productId?: string; plate?: string | null; code?: string | null }
 type Props = { worksites: Item[]; products: Item[]; suppliers: Item[]; locations: Item[]; vehicles: Item[]; canCreate: boolean }
@@ -31,17 +34,19 @@ export function CycleWorkbench({ worksites, products, suppliers, locations, vehi
   const [sourceLocationId, setSourceLocationId] = useState("")
   const [targetLocationId, setTargetLocationId] = useState("")
   const [vehicleId, setVehicleId] = useState("")
-  // Cierre y aviso dentro de la acción, sobre el resultado que acaba de volver.
-  // El mensaje de éxito no se pinta en el formulario: el diálogo sigue montado
-  // y lo mostraría sobre un formulario vacío al volver a abrirlo.
-  const [state, action, pending] = useActionState<ActionState, FormData>(async (prev, formData) => {
-    const result = await createFuelCycleMovementAction(prev, formData)
-    if (result.ok) {
-      setOpen(false)
-      toast.success(result.message ?? "Movimiento registrado")
-    }
-    return result
-  }, INITIAL_STATE)
+  // Cierre y aviso al volver el resultado. El mensaje de éxito no se pinta en el
+  // formulario: el diálogo sigue montado y lo mostraría sobre un formulario
+  // vacío al volver a abrirlo.
+  const [state, action, pending] = useFormAction(createFuelCycleMovementAction, {
+    initialState: INITIAL_STATE,
+    keep: ["quantity", "documentNumber", "notes"],
+  })
+  useEffect(() => {
+    if (!state.ok) return
+    setOpen(false)
+    toast.success(state.message ?? "Movimiento registrado")
+  }, [state])
+  const kept = keptValues(state)
   const usableLocations = useMemo(() => locations.filter((item) => item.worksiteId === worksiteId && item.productId === productId), [locations, productId, worksiteId])
   const usableVehicles = useMemo(() => vehicles.filter((item) => item.worksiteId === worksiteId), [vehicles, worksiteId])
   if (!canCreate) return null
@@ -93,10 +98,10 @@ export function CycleWorkbench({ worksites, products, suppliers, locations, vehi
                 <input type="hidden" name="productId" value={productId} />
               </Field>
               <Field label="Litros" htmlFor="quantity" required>
-                <Input id="quantity" name="quantity" type="number" min="0.01" step="0.01" required />
+                <Input id="quantity" name="quantity" type="number" min="0.01" step="0.01" required defaultValue={kept("quantity")} />
               </Field>
               <Field label="Documento o guía" htmlFor="documentNumber">
-                <Input id="documentNumber" name="documentNumber" maxLength={120} />
+                <Input id="documentNumber" name="documentNumber" maxLength={120} defaultValue={kept("documentNumber")} />
               </Field>
               {(type === "received" || type === "direct_delivery") && <Field label="Proveedor" htmlFor="supplierId">
                 <Select value={supplierId} onValueChange={setSupplierId}>
@@ -137,7 +142,7 @@ export function CycleWorkbench({ worksites, products, suppliers, locations, vehi
             </div>
             {usableLocations.length === 0 && (type === "received" || type === "transfer" || type === "tank_delivery") && <p className="rounded-[var(--radius)] border border-[var(--color-signal-line)] bg-[var(--color-signal-tint)] p-3 text-sm text-[var(--color-signal-ink)]">No hay estanques activos para esta faena y producto. Solicita su alta en el catálogo antes de registrar este evento.</p>}
             <Field label="Observaciones" htmlFor="notes">
-              <Textarea id="notes" name="notes" maxLength={1000} rows={3} className="min-h-0" />
+              <Textarea id="notes" name="notes" maxLength={1000} rows={3} className="min-h-0" defaultValue={kept("notes")} />
             </Field>
             <div className="flex justify-end gap-2 border-t border-[var(--color-border)] pt-4"><Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button><Button type="submit" loading={pending}>Registrar movimiento</Button></div>
           </form>

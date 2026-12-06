@@ -72,8 +72,6 @@ export interface PanelFigure {
   history: PanelHistoryPoint[]
   variation: PanelFigureVariation | null
   hint: string | null
-  /** Qué dice la cifra cuando no hay dato. */
-  emptyHint: string
 }
 
 export interface PanelFigures {
@@ -201,7 +199,6 @@ export function buildPanelFigures(raw: PanelFiguresRaw, period: ResolvedFuelPeri
     history: points((bucket) => (bucket.loads > 0 ? bucket.liters : null), litersDisplay),
     variation: litersVariation,
     hint: inProgress ? `Lleva ${elapsed} de ${length} días del período.` : null,
-    emptyHint: "Todavía no hay cargas en este período.",
   }
   const trucks: PanelFigure = {
     key: "trucks",
@@ -212,7 +209,6 @@ export function buildPanelFigures(raw: PanelFiguresRaw, period: ResolvedFuelPeri
     history: points(truckRatio, ratioDisplay),
     variation: current && previous ? variationOf(deltaPct(trucksNow, truckRatio(previous)), "up-good", versus) : null,
     hint: current ? excludedNote(current.truckExcluded) : null,
-    emptyHint: "Aparece cuando hay cargas de camiones con lectura de medidor.",
   }
   const machinery: PanelFigure = {
     key: "machinery",
@@ -223,7 +219,6 @@ export function buildPanelFigures(raw: PanelFiguresRaw, period: ResolvedFuelPeri
     history: points(machineRatio, ratioDisplay),
     variation: current && previous ? variationOf(deltaPct(machineNow, machineRatio(previous)), "up-bad", versus) : null,
     hint: current ? excludedNote(current.machineExcluded) : null,
-    emptyHint: "Aparece cuando hay cargas de maquinaria con lectura de horómetro.",
   }
 
   return {

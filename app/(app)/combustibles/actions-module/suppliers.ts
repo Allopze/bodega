@@ -14,7 +14,7 @@ import {
   updateFuelSupplierSchema,
 } from "@/lib/combustibles/validation"
 import type { ActionState } from "@/lib/validation/masters"
-import { dbErrMsg } from "./loads"
+import { dbErrMsg } from "./fuel-action-helpers"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 
 const REVALIDATE = "/admin/flota-catalogos/proveedores-combustible"

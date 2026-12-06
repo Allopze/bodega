@@ -30,9 +30,8 @@ import { firstParam, hrefWith, periodContext } from "../_components/params"
 import { ControlSection, SectionError } from "../_components/section"
 import { createSourceTracker } from "../_components/track"
 import { CycleWorkbench } from "./cycle-workbench"
-import { MovementsTable, StorageLevelBars, StorageLevelTrend, StorageLevels, cycleAnswer, severityBadge, stageAmount, type CycleMovementRow } from "./estanques-sections"
+import { MovementsTable, StorageLevelBars, StorageLevelTrend, StorageLevels, cycleAnswer, differenceAmount, severityBadge, stageAmount, type CycleMovementRow } from "./estanques-sections"
 import { UrlSelect } from "../_components/url-select"
-import { litersText } from "../_components/format"
 import { formatQty } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Cuadratura de estanques" }
@@ -142,7 +141,7 @@ export default async function CuadraturaEstanquesPage({ searchParams }: { search
               empty={data.delivered ? undefined : { message: "Sin entregas", actionLabel: "Ver movimientos" }}
             />
             <KpiCard label="Diferencia recibido − entregado" href={allHref}
-              value={difference.status === "available" ? litersText(difference.absolute) : "—"}
+              value={differenceAmount(difference)}
               detail={difference.status === "available" ? `${difference.percent === null ? "Base cero" : `${formatQty(Math.abs(difference.percent), undefined, { maximumFractionDigits: 1 })} %`} · ${severity.label}` : "Falta una de las dos etapas para comparar"}
               tone={severity.variant === "danger" ? "danger" : severity.variant === "warning" ? "signal" : "neutral"}
               empty={difference.status === "available" ? undefined : { message: "Sin comparar", actionLabel: "Ver movimientos" }}

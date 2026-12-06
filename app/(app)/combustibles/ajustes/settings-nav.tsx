@@ -1,5 +1,6 @@
 "use client"
 
+import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { ArrowSquareOut } from "@phosphor-icons/react"
@@ -17,10 +18,28 @@ import { cn } from "@/lib/utils"
  */
 export function AjustesNav({ items }: { items: AjustesNavItem[] }) {
   const pathname = usePathname()
+  const navRef = React.useRef<HTMLElement | null>(null)
+
+  // UIUX-177: en el teléfono la tira de secciones no cabe y la activa quedaba
+  // fuera de la pantalla con el scroll en 0 —la persona abría «Ajustes» y no
+  // veía dónde estaba—. Se revela al montar y al cambiar de sección, con el
+  // mismo patrón de `components/ui/tabs.tsx` (guardia para jsdom, que no
+  // implementa `scrollIntoView`).
+  React.useEffect(() => {
+    const nav = navRef.current
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!active || typeof active.scrollIntoView !== "function") return
+    active.scrollIntoView({ block: "nearest", inline: "center" })
+  }, [pathname])
+
   if (items.length === 0) return null
 
   return (
-    <nav aria-label="Secciones de ajustes" className="-mx-4 overflow-x-auto px-4 pb-2 md:mx-0 md:overflow-visible md:px-0 md:pb-0">
+    <nav
+      ref={navRef}
+      aria-label="Secciones de ajustes"
+      className="-mx-4 overflow-x-auto px-4 pb-2 md:mx-0 md:overflow-visible md:px-0 md:pb-0"
+    >
       <ul className="flex min-w-max gap-1 md:min-w-0 md:flex-col">
         {items.map((item) => {
           const active = !item.external && (pathname === item.href || pathname.startsWith(`${item.href}/`))

@@ -16,7 +16,6 @@ import { DegradedDataBanner } from "@/components/ui/degraded-data-banner"
 import type { ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
-import { RankedList } from "@/components/ui/ranked-list"
 import { SectionNav } from "@/components/ui/section-nav"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { ServerPagination } from "@/components/ui/server-pagination"
@@ -30,7 +29,7 @@ import {
   isOpenAnomalyCaseStatus,
 } from "@/lib/combustibles/anomaly-labels"
 import { anomalyWeekTable, summarizeAnomalyWeeks, type AnomalyRuleChange, type AnomalyWeek } from "@/lib/combustibles/inbox/case-weeks"
-import { caseRuleLabel, parseCaseRuleParam, summarizeCaseRules } from "@/lib/combustibles/inbox/case-rules"
+import { caseRuleLabel, parseCaseRuleParam } from "@/lib/combustibles/inbox/case-rules"
 import {
   FUEL_INBOX_DECISION_LABELS,
   FUEL_INBOX_DECISIONS,
@@ -51,6 +50,7 @@ import {
 } from "@/lib/combustibles/inbox/queries"
 import { FUEL_INBOX_ACTION_KINDS, FUEL_INBOX_KIND_LABELS, FUEL_INBOX_KINDS, fuelInboxToDecide, type FuelInboxCaseGroupPage, type FuelInboxCaseRule, type FuelInboxKind, type FuelInboxPage, type FuelInboxSummary } from "@/lib/combustibles/inbox/types"
 import { resolveFuelPeriodForPage } from "@/lib/combustibles/period/server"
+import { inPeriod } from "@/lib/combustibles/period"
 import { FUEL_CARRY_PARAMS } from "@/lib/combustibles/period/types"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { revisarNavItems, revisarTabOf } from "@/lib/combustibles/section-nav"
@@ -236,7 +236,7 @@ export default async function PorRevisarPage({ searchParams }: { searchParams: P
   // El conteo vive en la pestaña («Por decidir N», «En seguimiento N»): la frase no lo repite. Habla cuando el
   // conteo falló o para decir lo más antiguo; en cero calla, porque el estado vacío ya lo dice.
   const answer = tab === "decididas"
-    ? `Lo que se decidió ${period.inLabel}.`
+    ? `Lo que se decidió ${inPeriod(period)}.`
     : tab === "seguimiento"
       ? followUpCount === null
         ? "No se pudo contar los casos abiertos. Reintenta en unos minutos."
@@ -251,8 +251,8 @@ export default async function PorRevisarPage({ searchParams }: { searchParams: P
   const rulesFailed = degraded.includes("los casos por regla")
   const weeksFailed = degraded.includes("los casos por semana")
   const caseWeeksSummary = weeksFailed ? null : summarizeAnomalyWeeks(caseWeeks, ruleChanges)
-  const caseRulesSummary = rulesFailed ? null : summarizeCaseRules(caseRules)
-  const showCaseSection = showCaseCharts && (caseRulesSummary !== null || caseWeeksSummary !== null)
+  // La regla se elige en la barra de filtros (sobre la lista); la serie semanal es lo único que queda plegado.
+  const showCaseSection = showCaseCharts && caseWeeksSummary !== null
 
   return (
     <PageContainer>
@@ -292,7 +292,14 @@ export default async function PorRevisarPage({ searchParams }: { searchParams: P
         ) : null}
       </div>
 
-      <InboxFilterBar allWorksitesLabel={allWorksitesLabel(resolveWorksiteScope(session))} worksites={worksites} showSeverity={caseOnly && view === "pendientes"} showState={caseOnly && view === "pendientes"} chips={chips} />
+      <InboxFilterBar
+        allWorksitesLabel={allWorksitesLabel(resolveWorksiteScope(session))}
+        worksites={worksites}
+        showSeverity={caseOnly && view === "pendientes"}
+        showState={caseOnly && view === "pendientes"}
+        rules={rulesFailed || !caseOnly || view !== "pendientes" ? undefined : caseRules.map((rule) => ({ ruleCode: rule.ruleCode, label: caseRuleLabel(rule) }))}
+        chips={chips}
+      />
 
       {listEmpty ? (
         degradedList ? null : caseOnly && !filtered && view === "pendientes" ? (
@@ -320,8 +327,8 @@ export default async function PorRevisarPage({ searchParams }: { searchParams: P
 
       {showCaseSection ? (
         <details className="mt-6 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
-          <summary className="cursor-pointer text-sm font-medium text-[var(--color-text)]">Casos por semana y por regla</summary>
-          <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <summary className="cursor-pointer text-sm font-medium text-[var(--color-text)]">Casos detectados por semana</summary>
+          <div className="mt-4">
             {weeksFailed ? null : (
               <ChartSection
                 bare
@@ -335,27 +342,6 @@ export default async function PorRevisarPage({ searchParams }: { searchParams: P
                 }}
               >
                 <CaseWeeksChart weeks={caseWeeks} ruleChanges={ruleChanges} />
-              </ChartSection>
-            )}
-            {rulesFailed ? null : (
-              <ChartSection
-                bare
-                title="Pendientes por regla"
-                summary={caseRulesSummary}
-                empty={caseRulesSummary ? null : { label: "No hay casos pendientes", hint: "Cuando una regla deje un caso esperando a una persona, aparecerá aquí con su cifra." }}
-              >
-                <RankedList
-                  ariaLabel="Casos pendientes por regla"
-                  format="count"
-                  order="desc"
-                  mode="share"
-                  items={caseRules.map((rule) => ({
-                    key: rule.ruleCode,
-                    label: caseRuleLabel(rule),
-                    value: rule.count,
-                    href: hrefWith({ tipo: "caso", regla: rule.ruleCode, decision: undefined, severidad: undefined, estado: undefined, ref: undefined }),
-                  }))}
-                />
               </ChartSection>
             )}
           </div>

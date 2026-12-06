@@ -4,10 +4,12 @@
  * el total), con los estados en palabras y un enlace a la ficha de cada carga.
  * La misma información sale como tarjetas bajo `md`.
  */
-import { render, screen, within } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { cleanup, render, screen, within } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
 import { resolvePagination } from "@/lib/pagination"
 import { InvoicesTable, type InvoiceRow } from "./invoices-table"
+
+afterEach(() => cleanup())
 
 const row: InvoiceRow = {
   id: "load-1", loadDate: "2026-10-28", serviceType: "TCT", product: "PETROLEO DIESEL", receiptNumber: "F-881204",
@@ -43,28 +45,52 @@ describe("InvoicesTable", () => {
     renderTable()
     const table = screen.getByRole("table")
 
-    expect(within(table).getByText("Registrado")).toBeInTheDocument()
     expect(within(table).getByText("28-10-2026")).toBeInTheDocument()
     expect(within(table).getByText("Tarjeta Copec de equipos")).toBeInTheDocument()
     expect(within(table).queryByText("registered")).toBeNull()
     expect(within(table).queryByText("TCT")).toBeNull()
   })
 
-  it("cada factura lleva a su ficha de carga", () => {
+  it("sólo marca el estado cuando la factura se sale de «Registrada» (TB2)", () => {
+    renderTable()
+    expect(within(screen.getByRole("table")).queryByText("Registrado")).toBeNull()
+
+    cleanup()
+    renderTable([{ ...row, status: "cancelled" }])
+    expect(within(screen.getByRole("table")).getByText("Anulado")).toBeInTheDocument()
+  })
+
+  it("cada factura lleva a su ficha de carga desde la identidad del equipo (TB4)", () => {
     renderTable()
 
-    const link = within(screen.getByRole("table")).getByRole("link", { name: /ver la factura f-881204/i })
+    const link = within(screen.getByRole("table")).getByRole("link", { name: /abrir la factura f-881204/i })
+    expect(link).toHaveAttribute("href", "/combustibles/cargas/factura/load-1")
+    // No hay botón «Ver» por fila.
+    expect(within(screen.getByRole("table")).queryByRole("link", { name: /^ver$/i })).toBeNull()
+  })
+
+  it("sin equipo, el número de factura es el enlace a la ficha", () => {
+    renderTable([{ ...row, vehicle: null }])
+
+    const link = within(screen.getByRole("table")).getByRole("link", { name: "F-881204" })
     expect(link).toHaveAttribute("href", "/combustibles/cargas/factura/load-1")
   })
 
-  it("repite la lista como tarjetas para pantalla angosta, con las mismas cifras", () => {
+  it("en el teléfono toda la tarjeta es el enlace y sólo lleva identidad, estado y dos datos (TB6)", () => {
     const { container } = renderTable()
     const cards = container.querySelector<HTMLElement>("div.md\\:hidden")!
 
-    expect(within(cards).getByRole("link", { name: "CM-11 · AA-BB-11" })).toHaveAttribute("href", "/combustibles/cargas/factura/load-1")
-    expect(within(cards).getByText("IEC")).toBeInTheDocument()
-    expect(within(cards).getByText("$14.880")).toBeInTheDocument()
-    expect(within(cards).getByRole("link", { name: /ver factura f-881204/i })).toBeInTheDocument()
+    const link = within(cards).getByRole("link", { name: /CM-11 · AA-BB-11/ })
+    expect(link).toHaveAttribute("href", "/combustibles/cargas/factura/load-1")
+    // Toda la tarjeta es el enlace: una sola entrada al detalle, sin botón «Ver factura» repetido.
+    expect(within(cards).getAllByRole("link")).toHaveLength(1)
+    // Total y número de factura se quedan; el desglose Neto / IEC / IVA vive en la ficha.
+    expect(within(cards).getByText("Total")).toBeInTheDocument()
+    expect(within(cards).getByText("$110.780")).toBeInTheDocument()
+    expect(within(cards).getByText("N.º factura")).toBeInTheDocument()
+    expect(within(cards).queryByText("IEC")).toBeNull()
+    expect(within(cards).queryByText("IVA")).toBeNull()
+    expect(within(cards).queryByText("Litros")).toBeNull()
   })
 
   it("cuenta facturas (no cargas) y nombra el equipo como en las demás tablas: código arriba, tipo y patente debajo, y el medidor rotulado aparte", () => {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useReducer, useTransition, useCallback, useState, type FormEvent, type ReactNode } from "react"
+import { Fragment, useReducer, useTransition, useCallback, useState, type FormEvent, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ArrowsClockwise, PencilSimple } from "@phosphor-icons/react"
@@ -405,7 +405,7 @@ export function CopecSyncStatus({ source, initialStatus, initialStartOptions, qu
             Ajustar mes
           </Button>
         )}
-        {qualityExport}
+        {qualityExport ? <Fragment key="calidad-export">{qualityExport}</Fragment> : null}
       </div>
 
       {isEditingStart && (

@@ -26,7 +26,6 @@ export default async function EstadoCuentaPage({ params }: { params: Promise<{ i
   let session
   try { session = await requirePermission("combustibles:view", FUEL_PATHS.pagos); assertFuelCostAccess(session, { global: true }) } catch { redirect("/forbidden") }
   const { id } = await params
-
   const statement = await db.query.fuelMonthlyStatements.findFirst({
     where: eq(fuelMonthlyStatements.id, id),
     with: {
@@ -36,7 +35,6 @@ export default async function EstadoCuentaPage({ params }: { params: Promise<{ i
     },
   })
   if (!statement) notFound()
-
   const today = todayInChile()
   const supplierName = statement.supplier?.name ?? "Proveedor"
   const displayStatus = getStatementDisplayStatus(statement, today)
@@ -44,7 +42,6 @@ export default async function EstadoCuentaPage({ params }: { params: Promise<{ i
   const canPay = can(session, "combustibles:manage_statements") && displayStatus !== "paid" && displayStatus !== "cancelled" && pending > 0
   const payments = [...statement.payments].sort((a, b) => b.paymentDate.localeCompare(a.paymentDate))
   const loads = [...statement.loads].sort((a, b) => a.loadDate.localeCompare(b.loadDate))
-
   return (
     <PageContainer>
       <PageHeader
@@ -63,7 +60,7 @@ export default async function EstadoCuentaPage({ params }: { params: Promise<{ i
           </FuelHeaderActions>
         }
       />
-      <StatementDetail statement={{ ...statement, payments, loads }} today={today} />
+      <StatementDetail statement={{ ...statement, payments, loads }} today={today} canManage={can(session, "combustibles:manage_statements")} />
     </PageContainer>
   )
 }

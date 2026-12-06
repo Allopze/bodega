@@ -98,7 +98,7 @@ describe("CopecSettingsDialog", () => {
   it("el interruptor parte encendido cuando nada lo apaga (el default de Copec)", () => {
     render(<CopecSettingsDialog status={copecStatus} />)
     const dialog = open()
-    expect(within(dialog).getByRole("checkbox", { name: "Activar la actualización diaria de Copec" })).toBeChecked()
+    expect(within(dialog).getByRole("switch", { name: "Activar la actualización diaria de Copec" })).toBeChecked()
   })
 
   it("el interruptor parte apagado cuando lo apagó lo guardado", () => {
@@ -107,7 +107,7 @@ describe("CopecSettingsDialog", () => {
       fields: { ...copecStatus.fields, syncEnabled: { configured: true, source: "system_settings", value: "false" } },
     }} />)
     const dialog = open()
-    expect(within(dialog).getByRole("checkbox", { name: "Activar la actualización diaria de Copec" })).not.toBeChecked()
+    expect(within(dialog).getByRole("switch", { name: "Activar la actualización diaria de Copec" })).not.toBeChecked()
   })
 
   it("sin llavero avisa, deshabilita los secretos y deja guardar lo demás", () => {
@@ -209,7 +209,7 @@ describe("VisionLinkSettingsDialog", () => {
   it("el interruptor refleja lo guardado y viaja en el envío", async () => {
     render(<VisionLinkSettingsDialog status={visionStatus} />)
     const dialog = open()
-    const toggle = within(dialog).getByRole("checkbox", { name: "Activar la actualización diaria de VisionLink" })
+    const toggle = within(dialog).getByRole("switch", { name: "Activar la actualización diaria de VisionLink" })
     expect(toggle).toBeChecked()
 
     fireEvent.click(toggle)
@@ -223,7 +223,7 @@ describe("VisionLinkSettingsDialog", () => {
       ...visionStatus,
       fields: { ...visionStatus.fields, syncEnabled: { configured: false, source: "missing" } },
     }} />)
-    expect(within(open()).getByRole("checkbox", { name: "Activar la actualización diaria de VisionLink" })).not.toBeChecked()
+    expect(within(open()).getByRole("switch", { name: "Activar la actualización diaria de VisionLink" })).not.toBeChecked()
   })
 
   it("sin llavero deshabilita el secreto y avisa qué sí se puede guardar", () => {

@@ -14,6 +14,29 @@ const LOOKUPS: CargasFilterLookups = {
   worksites: [], suppliers: [], products: [], equipmentTypes: [], loadingPoints: [], anomalyRules: [], anomalyAssignees: [], equipmentLabel: null,
 }
 
+describe("CargasFilters: «Requiere tu atención» como primer filtro (TB5)", () => {
+  it("ofrece Todos · Requiere tu atención (N) con la cifra del servidor, antes del buscador", () => {
+    render(<CargasFilters lookups={LOOKUPS} canViewPersonal={false} attentionCount={1234} />)
+    const atencion = screen.getByRole("button", { name: "Requiere tu atención (1.234)" })
+    expect(atencion).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Todos" })).toHaveAttribute("aria-pressed", "true")
+    // Es el primer control de la barra: quien revisa no tiene que abrir el select de estado.
+    const grupo = screen.getByRole("group", { name: "Filtrar por atención requerida" })
+    expect(grupo.compareDocumentPosition(screen.getByRole("searchbox")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("con `pendiente=si` el segmentado queda activo, que es la misma condición de la insignia «Pendiente»", () => {
+    current.query = "pendiente=si"
+    render(<CargasFilters lookups={LOOKUPS} canViewPersonal={false} attentionCount={12} />)
+    expect(screen.getByRole("button", { name: "Requiere tu atención (12)" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("sin la cifra del servidor dice cero, no inventa un número", () => {
+    render(<CargasFilters lookups={LOOKUPS} canViewPersonal={false} />)
+    expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
+  })
+})
+
 describe("CargasFilters: lo que dice el cuadro de búsqueda", () => {
   it("sin datos personales ofrece buscar equipo, patente o proveedor, y no menciona personas", () => {
     render(<CargasFilters lookups={LOOKUPS} canViewPersonal={false} />)

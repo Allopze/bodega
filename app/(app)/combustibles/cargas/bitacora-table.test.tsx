@@ -52,21 +52,37 @@ describe("BitacoraTable y datos personales (D-10)", () => {
   })
 })
 
-describe("BitacoraTable: columna «Pendiente» y «Cómo llegó»", () => {
-  it("muestra el motivo en palabras y enlaza la carga por decidir a la bandeja", () => {
+describe("BitacoraTable: columna «Pendiente» dice la acción (TB3)", () => {
+  it("la insignia lleva el verbo y el motivo queda en el title", () => {
     const flagged = row({ reviewFlagged: true, reviewFlagReason: "meter_regression", hrefs: { ...row().hrefs, decide: "/combustibles/revisar?tipo=carga&item=carga%3Ael-1" } })
     render(<BitacoraTable rows={[flagged]} canViewPersonal />)
-    // La insignia va corta y la frase completa queda en su `title`.
-    const links = screen.getAllByRole("link", { name: "Lectura menor" })
+    const links = screen.getAllByRole("link", { name: "Decidir" })
     expect(links.length).toBeGreaterThan(0)
+    expect(within(links[0]!).getByText("Decidir")).toHaveAttribute("title", "Decidir: Lectura de medidor menor a la anterior")
+  })
+
+  it("una observación pide corregir y un caso pide revisarlo", () => {
+    const observed = row({ statusLabel: "observed" })
+    const withCase = row({ id: "tae-2", detailId: "tae-2", equipmentCode: "CC-2", anomalyCount: 2, hrefs: { ...row().hrefs, cases: "/combustibles/revisar?tipo=caso" } })
+    render(<BitacoraTable rows={[observed, withCase]} canViewPersonal />)
+
+    expect(screen.getAllByText("Corregir").length).toBeGreaterThan(0)
+    expect(screen.getAllByRole("link", { name: "Revisar los 2 casos" }).length).toBeGreaterThan(0)
+  })
+})
+
+describe("BitacoraTable: columna «Pendiente» y «Cómo llegó»", () => {
+  it("enlaza la carga por decidir a la bandeja", () => {
+    const flagged = row({ reviewFlagged: true, reviewFlagReason: "meter_regression", hrefs: { ...row().hrefs, decide: "/combustibles/revisar?tipo=carga&item=carga%3Ael-1" } })
+    render(<BitacoraTable rows={[flagged]} canViewPersonal />)
+    const links = screen.getAllByRole("link", { name: "Decidir" })
     expect(links[0]).toHaveAttribute("href", "/combustibles/revisar?tipo=carga&item=carga%3Ael-1")
-    expect(within(links[0]!).getByText("Lectura menor")).toHaveAttribute("title", "Lectura de medidor menor a la anterior")
   })
 
   it("la insignia de un caso abierto enlaza al enlace que armó la página para ESA carga", () => {
     const withCase = row({ anomalyCount: 1, hrefs: { ...row().hrefs, cases: "/combustibles/revisar?tipo=caso&ref=tae_pwa%3Atae-1" } })
     render(<BitacoraTable rows={[withCase]} canViewPersonal />)
-    const links = screen.getAllByRole("link", { name: "Caso abierto" })
+    const links = screen.getAllByRole("link", { name: "Revisar el caso" })
     expect(links.length).toBeGreaterThan(0)
     for (const link of links) expect(link).toHaveAttribute("href", "/combustibles/revisar?tipo=caso&ref=tae_pwa%3Atae-1")
   })
@@ -74,15 +90,16 @@ describe("BitacoraTable: columna «Pendiente» y «Cómo llegó»", () => {
   it("una carga con observación y un pedido abierto muestra los dos pendientes", () => {
     const pending = row({ statusLabel: "observed", reviewMark: true, reviewMarkId: "m-1", reviewMarkNotes: "Revisar los litros" })
     render(<BitacoraTable rows={[pending]} canViewPersonal />)
-    expect(screen.getAllByText("Revisión pedida").length).toBeGreaterThan(0)
-    // «Con observación» sale también como estado: la columna Pendiente aporta la suya.
-    expect(screen.getAllByText("Con observación").length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText("Revisar").length).toBeGreaterThan(0)
+    // «Con observación» es la acción de la columna Pendiente y además el estado de la fila.
+    expect(screen.getAllByText("Corregir").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Con observación").length).toBeGreaterThanOrEqual(1)
   })
 
   it("una carga sin nada pendiente no inventa un pendiente", () => {
     render(<BitacoraTable rows={[row()]} canViewPersonal />)
-    expect(screen.queryByText("Por decidir")).not.toBeInTheDocument()
-    expect(screen.queryByText("Revisión pedida")).not.toBeInTheDocument()
+    expect(screen.queryByText("Decidir")).not.toBeInTheDocument()
+    expect(screen.queryByText("Revisar")).not.toBeInTheDocument()
   })
 
   it("rotula cómo llegó cada carga y no muestra el estado crudo de la planilla", () => {
@@ -113,6 +130,22 @@ describe("BitacoraTable: marca «Uso personal»", () => {
     render(<BitacoraTable rows={[row()]} canViewPersonal />)
 
     expect(screen.queryByText("Uso personal")).not.toBeInTheDocument()
+  })
+})
+
+describe("BitacoraTable: tarjeta del teléfono (TB4/TB6)", () => {
+  it("toda la tarjeta abre la carga, sin botón «Abrir» repetido, y sólo lleva dos datos", () => {
+    const { container } = render(<BitacoraTable rows={[row()]} canViewPersonal />)
+    const cards = container.querySelector<HTMLElement>("div.md\\:hidden")!
+
+    const link = within(cards).getByRole("link", { name: /abrir la carga de CC-1/i })
+    expect(link).toHaveAttribute("href", "/combustibles/cargas/terreno/tae-1")
+    expect(within(cards).queryByRole("link", { name: /^abrir$/i })).toBeNull()
+    expect(within(cards).getByText("Litros")).toBeInTheDocument()
+    expect(within(cards).getByText("Pendiente")).toBeInTheDocument()
+    // La lectura del medidor y el origen viven en la ficha: la tarjeta no los repite.
+    expect(within(cards).queryByText("Lectura")).toBeNull()
+    expect(within(cards).queryByText("Cómo llegó")).toBeNull()
   })
 })
 

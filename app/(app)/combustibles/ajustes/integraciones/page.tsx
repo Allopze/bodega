@@ -13,6 +13,7 @@ import { FuelHeaderActions } from "@/components/combustibles/fuel-header-actions
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { CopecSettingsDialog } from "./copec-settings-dialog"
 import { cronOutcomeBadge, lastRunText, type IntegrationRun } from "./integration-status"
+import { integrationSummary } from "./integration-summary"
 import { loadIntegrationsData, type IntegrationConfigView } from "./integrations-data"
 import { VisionLinkSettingsDialog } from "./visionlink-settings-dialog"
 
@@ -84,7 +85,10 @@ export default async function AjustesIntegracionesPage() {
           <IntegrationCard
             id="int-copec"
             title="Copec"
-            summary="Se actualiza cada mañana hacia las 05:30, leyendo el servicio web de Copec."
+            summary={integrationSummary(data.copec, {
+              active: "Se actualiza cada mañana hacia las 05:30, leyendo el servicio web de Copec.",
+              disabled: "Actualización diaria desactivada: cuando la actives se actualizará cada mañana hacia las 05:30, leyendo el servicio web de Copec.",
+            })}
             run={data.runs.copec}
             runsFailed={data.runsFailed}
           >
@@ -95,7 +99,10 @@ export default async function AjustesIntegracionesPage() {
           <IntegrationCard
             id="int-visionlink"
             title="VisionLink"
-            summary="Se actualiza cada mañana hacia las 06:00 con la telemetría de los equipos: horas de motor y motor en vacío de los últimos 14 días."
+            summary={integrationSummary(data.visionlink, {
+              active: "Se actualiza cada mañana hacia las 06:00 con la telemetría de los equipos: horas de motor y motor en vacío de los últimos 14 días.",
+              disabled: "Actualización diaria desactivada: cuando la actives se actualizará cada mañana hacia las 06:00 con la telemetría de los equipos (horas de motor y motor en vacío de los últimos 14 días).",
+            })}
             run={data.runs.visionlink}
             runsFailed={data.runsFailed}
           >

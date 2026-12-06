@@ -1,9 +1,8 @@
 "use client"
 
-import { useActionState, useState, useEffect } from "react"
+import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { updateFuelLoadAction, correctFuelLoadMeterAction } from "../actions"
-import type { ActionState } from "@/lib/validation/masters"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -14,12 +13,15 @@ import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { MetaBadge } from "@/components/states/state-badge"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+
+import { keptValues } from "@/lib/validation/action-values"
 import { toast } from "@/lib/toast"
 import { deleteFuelLoadAction, registerFuelLoadAction } from "../actions"
 import { formatCLP } from "@/lib/utils"
 import { FUEL_LOAD_STATUS_LABELS } from "@/lib/combustibles/labels"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { SERVICE_TYPE_LABELS } from "../pagos/invoice-params"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 interface LoadData {
   id: string
@@ -50,7 +52,7 @@ interface LoadData {
 interface EditFuelLoadFormProps {
   load: LoadData
   /**
-   * `combustibles:view_costs`. Sin él la página ya entrega los montos en 0 (no
+  * `combustibles:view_costs`. Sin él la página ya entrega los montos en 0 (no
    * viajan al cliente) y aquí no se pintan: ni la tarjeta «Montos» ni los campos
    * ocultos que el formulario enviaría al guardar.
    */
@@ -66,13 +68,19 @@ interface EditFuelLoadFormProps {
 
 export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicles, suppliers, worksites }: EditFuelLoadFormProps) {
   const router = useRouter()
-  const [state, formAction, isPending] = useActionState<ActionState, FormData>(updateFuelLoadAction, { ok: false, message: "" })
-  const [meterState, meterFormAction, meterPending] = useActionState<ActionState, FormData>(correctFuelLoadMeterAction, { ok: false, message: "" })
-
+  const [state, formAction, isPending] = useFormAction(updateFuelLoadAction, {
+    initialState: { ok: false, message: "" },
+    keep: ["receiptNumber", "odometerReading", "hourMeterReading", "meterReplacementReason", "notes"],
+  })
+  const [meterState, meterFormAction, meterPending] = useFormAction(correctFuelLoadMeterAction, {
+    initialState: { ok: false, message: "" },
+    keep: ["odometerReading", "hourMeterReading", "meterReplacementReason"],
+  })
+  const kept = keptValues(state)
+  const keptMeter = keptValues(meterState)
   const [liters, setLiters] = useState(load.liters)
   const [baseAmount, setBaseAmount] = useState(load.baseAmount)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
-
   // Las tasas de IEC (CLP/litro) viven en system_settings y no están disponibles
   // en el cliente: acá se muestra el IEC vigente de la carga. Si cambian los
   // litros, el servidor lo recalcula al guardar — de ahí el aviso de abajo.
@@ -80,7 +88,6 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
   const ivaAmount = Math.round(baseAmount * 0.19 * 100) / 100
   const totalAmount = Math.round((baseAmount + iecTotal + ivaAmount) * 100) / 100
   const litersChanged = Number(liters) !== Number(load.liters)
-
   useEffect(() => {
     if (state.ok) {
       toast.success(state.message)
@@ -89,12 +96,10 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
       toast.error(state.message)
     }
   }, [state, router])
-
   useEffect(() => {
     if (meterState.ok) { toast.success(meterState.message); router.refresh() }
     else if (meterState.message) toast.error(meterState.message)
   }, [meterState, router])
-
   // Editar la ficha regenera montos: exige poder verlos y poder escribirlos. Las
   // acciones del servidor repiten esa condición (`requireFuelLoadSession`).
   const isEditable = load.status === "draft" && showCosts && canWrite
@@ -102,7 +107,6 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
   // La corrección de medidor no toca dinero, así que no depende de `showCosts`;
   // una carga en borrador sin costos tampoco tiene otro modo de corregirla.
   const canCorrectMeter = canWrite && !isEditable && load.status !== "cancelled"
-
   async function handleDelete() {
     setConfirmDeleteOpen(false)
     const result = await deleteFuelLoadAction(load.id)
@@ -113,7 +117,6 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
       toast.error(result.message)
     }
   }
-
   async function handleRegister() {
     const result = await registerFuelLoadAction(load.id)
     if (result.ok) {
@@ -123,7 +126,6 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
       toast.error(result.message)
     }
   }
-
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
@@ -140,39 +142,40 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
       )}
 
       {/* El formulario principal sólo se habilita en borrador, así que sin esta
-          tarjeta una carga registrada o conciliada con el odómetro mal tecleado
+
+      tarjeta una carga registrada o conciliada con el odómetro mal tecleado
           no tenía forma de arreglarse desde la pantalla. */}
       {canCorrectMeter && (
         <Card>
           <CardHeader><CardTitle>Corregir lectura del medidor</CardTitle></CardHeader>
           <CardContent>
             {/* La carga conciliada está cerrada para todo lo demás: sus litros y
-                montos ya cuadraron contra el documento tributario. El odómetro no
+            montos ya cuadraron contra el documento tributario. El odómetro no
                 aparece en ese documento, así que un dígito perdido sí se puede
                 arreglar sin reabrir nada. */}
             <form action={meterFormAction} className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <input type="hidden" name="id" value={load.id} />
               <div className="space-y-2">
                 <Label htmlFor="correctOdometer">Kilometraje</Label>
-                <Input id="correctOdometer" name="odometerReading" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={load.odometerReading ?? ""} />
+                <Input id="correctOdometer" name="odometerReading" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={keptMeter("odometerReading") ?? load.odometerReading ?? ""} />
                 {meterState.fieldErrors?.odometerReading && <p className="text-sm text-[var(--color-danger-ink)]">{meterState.fieldErrors.odometerReading[0]}</p>}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="correctHourMeter">Horómetro</Label>
-                <Input id="correctHourMeter" name="hourMeterReading" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={load.hourMeterReading ?? ""} />
+                <Input id="correctHourMeter" name="hourMeterReading" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={keptMeter("hourMeterReading") ?? load.hourMeterReading ?? ""} />
                 {meterState.fieldErrors?.hourMeterReading && <p className="text-sm text-[var(--color-danger-ink)]">{meterState.fieldErrors.hourMeterReading[0]}</p>}
               </div>
               {/* COM-002: la casilla apagaba el control y no dejaba rastro. */}
               <div className="md:col-span-2 space-y-2">
                 {/* Prellenado: corregir un número no debe borrar en silencio una
-                    declaración ya hecha; desmarcar es la forma de retractarse. */}
+                declaración ya hecha; desmarcar es la forma de retractarse. */}
                 <Checkbox name="meterReplaced" value="1" label="El medidor fue reemplazado o reiniciado" defaultChecked={load.meterReplaced} />
                 <Label htmlFor="correctMeterReplacementReason">Motivo del reemplazo</Label>
                 <Textarea
-                  id="correctMeterReplacementReason"
+                id="correctMeterReplacementReason"
                   name="meterReplacementReason"
                   rows={2}
-                  defaultValue={load.meterReplacementReason ?? ""}
+                  defaultValue={keptMeter("meterReplacementReason") ?? load.meterReplacementReason ?? ""}
                   placeholder="Qué pasó con el medidor y quién lo constató (mínimo 10 caracteres)"
                 />
                 {meterState.fieldErrors?.meterReplacementReason && <p className="text-sm text-[var(--color-danger-ink)]">{meterState.fieldErrors.meterReplacementReason[0]}</p>}
@@ -255,16 +258,16 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-load-receipt">N.º de factura o boleta</Label>
-              <Input id="edit-load-receipt" name="receiptNumber" defaultValue={load.receiptNumber ?? ""} disabled={!isEditable} />
+              <Input id="edit-load-receipt" name="receiptNumber" defaultValue={kept("receiptNumber") ?? load.receiptNumber ?? ""} disabled={!isEditable} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-load-odometer">Kilometraje</Label>
-              <Input id="edit-load-odometer" name="odometerReading" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={load.odometerReading ?? ""} disabled={!isEditable} />
+              <Input id="edit-load-odometer" name="odometerReading" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={kept("odometerReading") ?? load.odometerReading ?? ""} disabled={!isEditable} />
               {state.fieldErrors?.odometerReading && <p className="text-sm text-[var(--color-danger-ink)]">{state.fieldErrors.odometerReading[0]}</p>}
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-load-hourmeter">Horómetro</Label>
-              <Input id="edit-load-hourmeter" name="hourMeterReading" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={load.hourMeterReading ?? ""} disabled={!isEditable} />
+              <Input id="edit-load-hourmeter" name="hourMeterReading" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={kept("hourMeterReading") ?? load.hourMeterReading ?? ""} disabled={!isEditable} />
               {state.fieldErrors?.hourMeterReading && <p className="text-sm text-[var(--color-danger-ink)]">{state.fieldErrors.hourMeterReading[0]}</p>}
             </div>
             {isEditable && (
@@ -275,10 +278,10 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
                 </p>
                 <Label htmlFor="meterReplacementReason">Motivo del reemplazo</Label>
                 <Textarea
-                  id="meterReplacementReason"
+                id="meterReplacementReason"
                   name="meterReplacementReason"
                   rows={2}
-                  defaultValue={load.meterReplacementReason ?? ""}
+                  defaultValue={kept("meterReplacementReason") ?? load.meterReplacementReason ?? ""}
                   placeholder="Qué pasó con el medidor y quién lo constató (mínimo 10 caracteres)"
                 />
                 {state.fieldErrors?.meterReplacementReason && <p className="text-sm text-[var(--color-danger-ink)]">{state.fieldErrors.meterReplacementReason[0]}</p>}
@@ -293,14 +296,14 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
             <div className="space-y-2">
               <Label htmlFor="edit-load-liters">Litros *</Label>
               <Input id="edit-load-liters" name="liters" type="number" step="0.01" min="0" required
-                value={liters} onChange={(e) => setLiters(Number(e.target.value))} disabled={!isEditable} />
+              value={liters} onChange={(e) => setLiters(Number(e.target.value))} disabled={!isEditable} />
             </div>
             {showCosts && (
               <>
                 <div className="space-y-2">
                   <Label htmlFor="edit-load-base">Base afecta (CLP) *</Label>
                   <Input id="edit-load-base" name="baseAmount" type="number" step="0.01" min="0" required
-                    value={baseAmount} onChange={(e) => setBaseAmount(Number(e.target.value))} disabled={!isEditable} />
+                  value={baseAmount} onChange={(e) => setBaseAmount(Number(e.target.value))} disabled={!isEditable} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="edit-load-iec-fixed">IEC fijo</Label>
@@ -331,7 +334,7 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
         <Card>
           <CardHeader><CardTitle>Notas</CardTitle></CardHeader>
           <CardContent>
-            <Textarea name="notes" aria-label="Notas" defaultValue={load.notes ?? ""} disabled={!isEditable} rows={3} />
+            <Textarea name="notes" aria-label="Notas" defaultValue={kept("notes") ?? load.notes ?? ""} disabled={!isEditable} rows={3} />
           </CardContent>
         </Card>
 
@@ -339,7 +342,7 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
           <div className="flex justify-between">
             {canDeleteLoad ? <Button type="button" variant="destructive" onClick={() => setConfirmDeleteOpen(true)}>Eliminar</Button> : <span />}
       <ConfirmDialog
-        open={confirmDeleteOpen}
+      open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}
         title="¿Eliminar carga de combustible?"
         description="Se elimina la carga y sus montos. No se puede deshacer."

@@ -131,10 +131,10 @@ export function InvoiceFilters({ equipment, suppliers, worksites, products, curr
           placeholder={allWorksitesLabel}
           value={current.faena}
           onChange={(v) => setFilter("faena", v)}
-          triggerClassName="h-11 w-full text-xs sm:h-8 sm:w-44"
+          triggerClassName="h-11 w-full text-xs max-sm:w-[calc(50%-0.25rem)] sm:h-8 sm:w-44"
         />
       )}
-      <div className="w-full sm:w-56">
+      <div className="w-full max-sm:w-[calc(50%-0.25rem)] sm:w-56">
         <Combobox
           options={equipment}
           value={current.equipo}
@@ -151,7 +151,7 @@ export function InvoiceFilters({ equipment, suppliers, worksites, products, curr
         placeholder="Cualquier estado"
         options={Object.entries(FUEL_LOAD_STATUS_LABELS).map(([value, meta]) => ({ value, label: meta.label }))}
         aria-label="Filtrar por estado"
-        className="h-11 w-full text-xs sm:h-8 sm:w-40"
+        className="h-11 w-full text-xs max-sm:w-[calc(50%-0.25rem)] sm:h-8 sm:w-40"
       />
     </FilterToolbar>
   )

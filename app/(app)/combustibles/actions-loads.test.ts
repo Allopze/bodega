@@ -92,7 +92,7 @@ import {
   registerFuelLoadAction,
   updateFuelLoadAction,
 } from "./actions"
-import { dbErrMsg } from "./actions-module/loads"
+import { dbErrMsg } from "./actions-module/fuel-action-helpers"
 
 // Vehículo por defecto de cada caso: sin esto, un test que lo redefine filtraría
 // su vehículo al resto del archivo (clearAllMocks no revierte implementaciones).

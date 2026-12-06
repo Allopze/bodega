@@ -4,7 +4,7 @@ import { safeActionMessage } from "@/lib/action-error"
 
 import { z } from "zod"
 import { xlsxToBase64 } from "@/lib/reports/export-module/excel-builder"
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm"
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm"
 import { isNetworkError } from "@/lib/network-error"
 import { db } from "@/db"
 import { fuelStorageLocations, fuelTaeEvidence, fuelTaeLoadingPoints, fuelTaePublicLinks, fuelTaeSubmissions, fuelVehicles } from "@/db/schema"
@@ -131,6 +131,73 @@ export async function setTaeLoadingPointStorageAction(id: string, storageLocatio
   return { ok: true, message: storageLocationId ? "Vasija asignada" : "Vasija desvinculada" }
 }
 
+/**
+ * Renombra un punto de carga (UIUX-211). Antes sólo se podía crear: un nombre
+ * mal escrito («Surtidor principa») quedaba para siempre y el operador lo veía
+ * así en su QR. El nombre es único por faena, igual que en el alta.
+ */
+export async function renameTaeLoadingPointAction(input: { id: string; name: string }) {
+  const guard = await guardPermission("combustibles:tae_manage_config", FUEL_PATHS.ajustesPuntos)
+  if (guard.error) return guard.error
+  const point = await db.query.fuelTaeLoadingPoints.findFirst({ where: eq(fuelTaeLoadingPoints.id, input.id) })
+  if (!point || !canAccessWorksite(guard.session, point.worksiteId)) return { ok: false, message: "Punto de carga no encontrado" }
+  const name = input.name.trim()
+  if (name.length < 2) return { ok: false, message: "Indica el nombre del punto de carga", fieldErrors: { name: ["Indica el nombre del punto de carga"] } }
+  if (name === point.name) return { ok: true, message: "Sin cambios" }
+  const duplicate = await db.query.fuelTaeLoadingPoints.findFirst({ where: and(eq(fuelTaeLoadingPoints.worksiteId, point.worksiteId), eq(fuelTaeLoadingPoints.name, name)) })
+  if (duplicate) return { ok: false, message: "Ya hay un punto de carga con ese nombre en la faena", fieldErrors: { name: ["Ya hay un punto de carga con ese nombre en la faena"] } }
+  try {
+    await db.update(fuelTaeLoadingPoints).set({ name, updatedAt: new Date().toISOString() }).where(eq(fuelTaeLoadingPoints.id, input.id))
+    await recordAudit({
+      userId: guard.session.user.id, userEmail: guard.session.user.email ?? undefined,
+      action: "update", entityType: "fuel_tae_loading_point", entityId: input.id,
+      oldState: { name: point.name }, newState: { name }, worksiteId: point.worksiteId,
+    })
+    revalidateFuel()
+    return { ok: true, message: "Nombre actualizado" }
+  } catch (error) {
+    logger.error("[renameTaeLoadingPointAction]", error)
+    return { ok: false, message: "No se pudo renombrar el punto. Revisa que no exista otro con ese nombre." }
+  }
+}
+
+/**
+ * Desactiva (o reactiva) un punto de carga y revoca sus QR vigentes al
+ * desactivarlo (UIUX-211). La tabla ya pintaba «Inactivo» sin ninguna forma de
+ * llegar a ese estado, y un QR vigente de un punto retirado seguiría abriendo el
+ * formulario de un surtidor que ya no existe.
+ */
+export async function setTaeLoadingPointActiveAction(input: { id: string; isActive: boolean; reason: string }) {
+  const guard = await guardPermission("combustibles:tae_manage_config", FUEL_PATHS.ajustesPuntos)
+  if (guard.error) return guard.error
+  if (!isValidReason(input.reason)) return { ok: false, message: `Indica el motivo (al menos ${REASON_MIN_LENGTH} caracteres)` }
+  const point = await db.query.fuelTaeLoadingPoints.findFirst({ where: eq(fuelTaeLoadingPoints.id, input.id) })
+  if (!point || !canAccessWorksite(guard.session, point.worksiteId)) return { ok: false, message: "Punto de carga no encontrado" }
+  try {
+    const revoked = await db.transaction(async (tx) => {
+      await tx.update(fuelTaeLoadingPoints).set({ isActive: input.isActive, updatedAt: new Date().toISOString() }).where(eq(fuelTaeLoadingPoints.id, input.id))
+      await recordAudit({
+        userId: guard.session.user.id, userEmail: guard.session.user.email ?? undefined,
+        action: "update", entityType: "fuel_tae_loading_point", entityId: input.id,
+        oldState: { isActive: point.isActive }, newState: { isActive: input.isActive },
+        reason: input.reason.trim(), worksiteId: point.worksiteId,
+      }, tx)
+      if (input.isActive) return 0
+      const links = await tx.update(fuelTaePublicLinks)
+        .set({ revokedAt: new Date().toISOString() })
+        .where(and(eq(fuelTaePublicLinks.loadingPointId, input.id), isNull(fuelTaePublicLinks.revokedAt)))
+        .returning({ id: fuelTaePublicLinks.id })
+      return links.length
+    })
+    revalidateFuel()
+    if (input.isActive) return { ok: true, message: "Punto de carga reactivado" }
+    return { ok: true, message: revoked > 0 ? `Punto de carga desactivado. Se revocaron ${revoked} enlace${revoked === 1 ? "" : "s"} QR.` : "Punto de carga desactivado" }
+  } catch (error) {
+    logger.error("[setTaeLoadingPointActiveAction]", error)
+    return { ok: false, message: "No se pudo cambiar el estado del punto de carga" }
+  }
+}
+
 export async function reviewTaeSubmissionAction(input: { id: string; expectedStatus: "submitted" | "observed" | "validated" | "voided"; status: "observed" | "validated" | "voided"; reviewNote?: string }) {
   const guard = await guardPermission("combustibles:tae_review", FUEL_PATHS.cargas)
   if (guard.error) return guard.error
@@ -176,7 +243,6 @@ export async function updateTaeMeterReadingAction(input: {
   if (parsed.data.meterType !== expectedMeterType) {
     return { ok: false, message: `El tipo de lectura debe ser ${expectedMeterType === "hour_meter" ? "horómetro" : "odómetro"}, el que tiene el equipo.` }
   }
-
   const now = new Date().toISOString()
   const nextStatus = submission.status === "validated" ? "observed" : submission.status
   try {
@@ -282,7 +348,6 @@ export async function updateTaeMeterReadingAction(input: {
     const msg = error instanceof Error && isNetworkError(error) ? "Sin conexión al servidor. Verifica tu conexión a internet e inténtalo nuevamente." : safeActionMessage(error, "No se pudo corregir la lectura")
     return { ok: false, message: msg }
   }
-
   revalidateFuel()
   return { ok: true, message: nextStatus === "observed" && submission.status === "validated" ? "Lectura actualizada; la carga volvió a observada" : "Lectura actualizada" }
 }
@@ -293,7 +358,6 @@ export async function exportTaeSubmissionsXlsxAction(filters: TaeExportFilters =
   let session
   try { session = await requirePermission("combustibles:tae_export", FUEL_PATHS.cargas) }
   catch { return { ok: false as const, message: "Sin permisos" } }
-
   // P-01: nombres de conductor y supervisor solo con `view_personal`. Sin él ni
   // se exportan ni se pueden sondear buscando por nombre en `q`.
   const canSeePersonal = can(session, "combustibles:view_personal")
@@ -327,11 +391,9 @@ export async function exportTaeSubmissionsXlsxAction(filters: TaeExportFilters =
   })
   const truncated = rows.length > MAX_TAE_EXPORT_ROWS
   const exportRows = truncated ? rows.slice(0, MAX_TAE_EXPORT_ROWS) : rows
-
   const ExcelJS = await import("exceljs")
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet("Cargas en terreno")
-
   ws.columns = [
     { header: "Fecha carga", key: "loadedAt", width: 20 },
     { header: "Faena", key: "worksite", width: 20 },
@@ -352,10 +414,8 @@ export async function exportTaeSubmissionsXlsxAction(filters: TaeExportFilters =
     { header: "Estado", key: "status", width: 12 },
     { header: "Observaciones", key: "notes", width: 30 },
   ]
-
   ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } }
   ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2563EB" } }
-
   for (const row of exportRows) {
     ws.addRow({
       loadedAt: formatDateTime(row.loadedAt),
@@ -392,7 +452,6 @@ export async function exportTaeSubmissionsXlsxAction(filters: TaeExportFilters =
     from: filters.from,
     to: filters.to,
   })
-
   const base64 = await xlsxToBase64(wb)
   await recordAudit({
     userId: session.user.id, userEmail: session.user.email ?? undefined, action: "export",

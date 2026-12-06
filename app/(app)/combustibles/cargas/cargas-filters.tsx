@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import {
   FUEL_LOAD_ORIGIN_LABEL,
@@ -78,6 +79,10 @@ const PERFORMANCE_UNIT_OPTIONS: CargasFilterOption[] = [
   { value: "liters_per_hour", label: "L/h (con horómetro)" },
 ]
 
+/**
+ * Un selector de la barra. En el teléfono mide medio ancho: cuatro selectores a ancho completo apilaban
+ * cuatro filas entre la cabecera y la primera carga (crítica 2026-12-03, paso 103).
+ */
 function SelectFilter({ value, onValue, allLabel, ariaLabel, options, className }: {
   value: string
   onValue: (next: string) => void
@@ -88,7 +93,7 @@ function SelectFilter({ value, onValue, allLabel, ariaLabel, options, className 
 }) {
   return (
     <Select value={value || ALL} onValueChange={onValue}>
-      <SelectTrigger className={className ?? "h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]"} aria-label={ariaLabel}>
+      <SelectTrigger className={className ?? "h-11 w-full text-xs max-sm:w-[calc(50%-0.25rem)] sm:h-8 sm:w-auto sm:min-w-[9rem]"} aria-label={ariaLabel}>
         <SelectValue placeholder={allLabel} />
       </SelectTrigger>
       <SelectContent>
@@ -160,8 +165,13 @@ function OriginFilter({ selected, onChange }: { selected: FuelLoadOriginSlug[]; 
  * uso diario (buscar, faena, cómo llegó, estado —incluidos los «con algo pendiente»,
  * «con un caso abierto» y «con un pedido de revisión abierto»—) y, en «Más filtros (N)», el resto. Cada filtro activo tiene su chip. Se aplican al
  * instante: la URL cambia con `router.replace` sin saltar el scroll.
+ *
+ * TB5: el primer filtro es el segmentado `Todos · Requiere tu atención (N)`, con
+ * la misma condición que pinta las insignias de «Pendiente» (`pendiente=si`, ya
+ * existente en la URL) y la cifra calculada en el servidor con el alcance de la
+ * sesión, para que el contador y las filas cuadren.
  */
-export function CargasFilters({ lookups, canViewPersonal }: { lookups: CargasFilterLookups; canViewPersonal: boolean }) {
+export function CargasFilters({ lookups, canViewPersonal, attentionCount = 0 }: { lookups: CargasFilterLookups; canViewPersonal: boolean; /** Cargas de la lista con algo abierto, con el alcance de la sesión. */ attentionCount?: number }) {
   useWorksiteFilterPresence(lookups.worksites.length > 0)
   const { searchParams, setFilter, setFilters, isPending } = useUrlFilters({ resetPageKeys: PAGE_KEYS })
   const get = (key: string) => searchParams.get(key) ?? ""
@@ -296,6 +306,15 @@ export function CargasFilters({ lookups, canViewPersonal }: { lookups: CargasFil
         overflowTitle="Más filtros"
         overflowDescription="Equipo, personas, sellos y fotos, y casos."
       >
+        {/* TB5: lo accionable va primero, con el mismo criterio que la insignia de «Pendiente» (`pendiente=si`). */}
+        <SegmentedControl
+          ariaLabel="Filtrar por atención requerida"
+          variant="segmented"
+          items={[
+            { key: "todos", label: "Todos", active: !pendingOnly, onClick: () => setFilter("pendiente", null) },
+            { key: "atencion", label: `Requiere tu atención (${attentionCount.toLocaleString("es-CL")})`, active: pendingOnly, onClick: () => setFilter("pendiente", "si") },
+          ]}
+        />
         {/* `sm:w-80` y no `sm:w-64`: con «… o persona…» el placeholder mide ~240 px a 12 px y en 256 px de campo sólo caben ~212. */}
         <FilterSearchInput
           param="q"

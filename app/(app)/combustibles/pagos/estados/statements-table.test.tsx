@@ -59,7 +59,7 @@ describe("estados de cuenta de combustible — vista móvil (UX-003)", () => {
     expect(within(cards!).getByText("Copec Faena Norte")).toBeInTheDocument()
   })
 
-  it("conserva en la tarjeta lo que falta por pagar y la acción de abrir el estado de cuenta", () => {
+  it("conserva en la tarjeta lo que falta por pagar y abre el estado de cuenta desde toda la tarjeta", () => {
     const { container } = render(<StatementsTable statements={[statement]} today="2026-09-01" />)
     const cards = mobileCards(container)!
 
@@ -67,8 +67,10 @@ describe("estados de cuenta de combustible — vista móvil (UX-003)", () => {
     expect(within(cards).getByText("Por pagar")).toBeInTheDocument()
     expect(within(cards).getByText(/1\.000\.000/)).toBeInTheDocument()
 
-    const link = within(cards).getByRole("link", { name: /ver estado de cuenta/i })
+    // TB4: sin botón «Ver estado de cuenta» por tarjeta; el enlace es la tarjeta entera y lleva el nombre accesible.
+    const link = within(cards).getByRole("link", { name: /abrir el estado de cuenta de copec faena norte de agosto 2026/i })
     expect(link).toHaveAttribute("href", "/combustibles/pagos/estados/st-1")
+    expect(within(cards).queryByText(/ver estado de cuenta/i)).toBeNull()
   })
 
   it("deriva «Vencido» también en la tarjeta, no sólo en la fila", () => {

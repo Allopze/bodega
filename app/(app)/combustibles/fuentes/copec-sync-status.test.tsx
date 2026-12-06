@@ -53,6 +53,7 @@ const status = {
   coverageMonth: "2025-01-01",
   coverage: [],
   openRejections: [],
+  openRejectionsTotal: 0,
 }
 const source = {
   key: "copec" as const, name: "Copec", description: "Tarjetas de equipos y abastecimiento de estanques", status: "ok" as const, statusLabel: "Al día",
@@ -142,6 +143,19 @@ describe("fila de Copec en «Fuentes de datos»", () => {
     render(<CopecSyncStatus source={source} initialStatus={status} initialStartOptions={startOptions} qualityExport={<button type="button">Exportar pendientes y rechazos</button>} />)
     expect(screen.queryByRole("link", { name: "Ver patentes sin vincular" })).toBeNull()
     expect(screen.getByRole("button", { name: "Exportar pendientes y rechazos" })).toBeInTheDocument()
+  })
+
+  // UIUX-140: el botón llegaba por prop y se repartía suelto entre los hijos de
+  // la fila; React avisaba «Each child in a list should have a unique "key" prop»
+  // en las tres pantallas que montan la fila de Copec. Con el envoltorio con
+  // `key`, el nodo se conserva entre renderizados en vez de remontarse.
+  it("el botón de exportar conserva su nodo al re-renderizar la fila", () => {
+    const qualityExport = <button type="button">Exportar pendientes y rechazos</button>
+    const { rerender } = render(<CopecSyncStatus source={source} initialStatus={status} initialStartOptions={startOptions} qualityExport={qualityExport} />)
+    const first = screen.getByRole("button", { name: "Exportar pendientes y rechazos" })
+
+    rerender(<CopecSyncStatus source={source} initialStatus={{ ...status, coverage: [] }} initialStartOptions={startOptions} qualityExport={qualityExport} />)
+    expect(screen.getByRole("button", { name: "Exportar pendientes y rechazos" })).toBe(first)
   })
 })
 

@@ -26,7 +26,7 @@ import { applyFleetIdentity, recordFleetActivation, resolveFleetIdentity, type F
 import { revalidateVehicleFicha } from "@/lib/routing/revalidate-vehicle-ficha"
 import type { ActionState } from "@/lib/validation/masters"
 import { pluralize, todayInChile } from "@/lib/utils"
-import { dbErrMsg } from "./loads"
+import { dbErrMsg } from "./fuel-action-helpers"
 import { duplicateEquipmentCodeError } from "@/lib/services/fleet-vehicle-code"
 
 /* El padrón se administra desde acá, y por eso las cinco acciones de esta

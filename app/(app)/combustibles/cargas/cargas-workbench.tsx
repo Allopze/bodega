@@ -11,6 +11,7 @@ import { FuelBreadcrumbs } from "@/components/combustibles/fuel-breadcrumbs"
 import { FuelHeaderActions } from "@/components/combustibles/fuel-header-actions"
 import type { FuelAddDataOption } from "@/lib/combustibles/section-nav"
 import type { ResolvedFuelPeriod } from "@/lib/combustibles/period/types"
+import { inPeriod } from "@/lib/combustibles/period"
 import type { FuelLogFilters, FuelLogSource } from "@/lib/combustibles/fuel-log-shared"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -50,6 +51,7 @@ export function CargasWorkbench({
   currentUserId,
   canWithdrawOthers,
   filtered,
+  pendingTotal,
   before,
   after,
 }: {
@@ -67,6 +69,8 @@ export function CargasWorkbench({
   canWithdrawOthers: boolean
   /** Hay filtros activos (aparte del período). */
   filtered: boolean
+  /** Cargas con algo abierto, con el alcance de la sesión: la cifra de «Requiere tu atención (N)» (TB5). */
+  pendingTotal: number
   /** Pestañas de la sección y avisos de datos degradados. */
   before?: React.ReactNode
   /** La paginación. */
@@ -106,14 +110,14 @@ export function CargasWorkbench({
         actions={header}
       />
       {before}
-      <CargasFilters lookups={lookups} canViewPersonal={canViewPersonal} />
+      <CargasFilters lookups={lookups} canViewPersonal={canViewPersonal} attentionCount={pendingTotal} />
 
       <p className="mb-2 text-xs text-[var(--color-text-muted)]" aria-live="polite">
         {countUnavailable
-          ? <>No pudimos contar las cargas {filtered ? "con estos filtros" : period.inLabel} · mostrando <span className="font-mono tabular-nums">{rows.length}</span> {rows.length === 1 ? "carga" : "cargas"}</>
+          ? <>No pudimos contar las cargas {filtered ? "con estos filtros" : inPeriod(period)} · mostrando <span className="font-mono tabular-nums">{rows.length}</span> {rows.length === 1 ? "carga" : "cargas"}</>
           : pagination.totalItems === 0
             ? "Ninguna carga"
-            : <><span className="font-mono tabular-nums">{pagination.totalItems.toLocaleString("es-CL")}</span> {pagination.totalItems === 1 ? "carga" : "cargas"} {filtered ? "con estos filtros" : period.inLabel} · mostrando <span className="font-mono tabular-nums">{pagination.from}</span> a <span className="font-mono tabular-nums">{pagination.to}</span></>}
+            : <><span className="font-mono tabular-nums">{pagination.totalItems.toLocaleString("es-CL")}</span> {pagination.totalItems === 1 ? "carga" : "cargas"} {filtered ? "con estos filtros" : inPeriod(period)} · mostrando <span className="font-mono tabular-nums">{pagination.from}</span> a <span className="font-mono tabular-nums">{pagination.to}</span></>}
         {selected.size > 0 && <> · {selected.size} {selected.size === 1 ? "seleccionada" : "seleccionadas"} <button type="button" className="text-[var(--color-primary-ink)] underline underline-offset-2" onClick={() => setSelected(new Set())}>Quitar selección</button></>}
       </p>
 
@@ -135,7 +139,7 @@ export function CargasWorkbench({
         ) : (
           <EmptyState
             compact
-            title={`Aún no hay cargas ${period.inLabel}`}
+            title={`Aún no hay cargas ${inPeriod(period)}`}
             description="Registra una carga o agrega datos para llenar esta lista."
             action={canRegister ? <Button asChild size="sm"><Link href={FUEL_PATHS.registrar}>Registrar carga</Link></Button> : undefined}
             secondaryAction={<Button asChild size="sm" variant="secondary"><Link href={FUEL_PATHS.fuentes}>Ver fuentes de datos</Link></Button>}

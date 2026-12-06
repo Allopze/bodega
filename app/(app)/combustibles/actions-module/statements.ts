@@ -7,15 +7,13 @@ import { z } from "zod"
 import { guardPermission } from "@/lib/auth/can"
 import { assertFuelCostAccess } from "@/lib/operational-control/capabilities"
 import { nanoid } from "@/lib/id"
-import {
-  createMonthlyStatementSchema,
-  addPaymentSchema,
-} from "@/lib/combustibles/validation"
+import { addPaymentSchema, createMonthlyStatementSchema } from "@/lib/combustibles/validation"
+import { reasonSchema } from "@/lib/validation/reason-thresholds"
 import { calculateStatementTotals } from "@/lib/combustibles/calculations"
 import { STATEMENT_MONTH_RE, previewMonthlyStatement, statementCandidateLoadsWhere, type StatementPreview } from "@/lib/combustibles/statements-preview"
 import { recordAudit } from "@/lib/audit"
 import type { ActionState } from "@/lib/validation/masters"
-import { dbErrMsg } from "./loads"
+import { dbErrMsg } from "./fuel-action-helpers"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { revalidateFuel } from "@/lib/combustibles/revalidate"
 import { formatCLP } from "@/lib/utils"
@@ -51,25 +49,21 @@ export async function createMonthlyStatementAction(
 ): Promise<ActionState> {
   const { session, error } = await guardGlobalStatementSession()
   if (error) return error
-
   const parsed = createMonthlyStatementSchema.safeParse({
     month: formData.get("month"),
     fuelSupplierId: formData.get("fuelSupplierId"),
     dueDate: formData.get("dueDate") || undefined,
     notes: formData.get("notes") || undefined,
   })
-
   if (!parsed.success) {
     return { ok: false, message: "Revisa los datos", fieldErrors: parsed.error.flatten().fieldErrors }
   }
-
   // Lo que la persona vio en la vista previa. Si entre la vista previa y el
   // clic cambió el conjunto de cargas (alguien registró o anuló una), se pide
   // revisar de nuevo en vez de guardar un total distinto del que confirmó.
   // Opcionales: un envío sin vista previa (otro cliente) se crea como siempre.
   const expectedLoads = optionalFormNumber(formData.get("expectedLoadCount"))
   const expectedTotal = optionalFormNumber(formData.get("expectedTotalAmount"))
-
   try {
     const result = await db.transaction(async (tx) => {
       const existing = await tx.query.fuelMonthlyStatements.findFirst({
@@ -135,7 +129,6 @@ export async function addPaymentAction(
 ): Promise<ActionState> {
   const { session, error } = await guardGlobalStatementSession()
   if (error) return error
-
   const parsed = addPaymentSchema.safeParse({
     statementId: formData.get("statementId"),
     paymentDate: formData.get("paymentDate"),
@@ -144,11 +137,9 @@ export async function addPaymentAction(
     reference: formData.get("reference") || undefined,
     notes: formData.get("notes") || undefined,
   })
-
   if (!parsed.success) {
     return { ok: false, message: "Revisa los datos", fieldErrors: parsed.error.flatten().fieldErrors }
   }
-
   try {
     const result = await db.transaction(async (tx) => {
       const [statement] = await tx
@@ -162,7 +153,9 @@ export async function addPaymentAction(
         return { ok: false as const, message: "No se pueden agregar pagos a este estado de cuenta" }
       }
 
-      const pending = (statement.totalAmount ?? 0) - (statement.paidAmount ?? 0)
+      // Al centavo: la resta en coma flotante deja 0,19999… donde hay 0,20 y
+      // rechazaba como «excede» el pago exacto del saldo.
+      const pending = Math.round(((statement.totalAmount ?? 0) - (statement.paidAmount ?? 0)) * 100) / 100
       if (parsed.data.amount > pending) {
         return { ok: false as const, message: `El pago excede lo que falta por pagar (${formatCLP(pending)})` }
       }
@@ -206,6 +199,100 @@ export async function addPaymentAction(
   }
 }
 
+/**
+ * Anular un pago: el acto es irreversible y cambia el saldo del estado de cuenta, así
+ * que exige el mismo motivo mínimo que el resto de los actos irreversibles
+ * (`reasonSchema`, 10 caracteres).
+ */
+const voidPaymentSchema = z.object({
+  paymentId: z.string().min(1),
+  reason: reasonSchema("por qué se anula el pago"),
+})
+
+export async function voidPaymentAction(paymentId: string, reason: string): Promise<ActionState> {
+  const { session, error } = await guardGlobalStatementSession()
+  if (error) return error
+  const parsed = voidPaymentSchema.safeParse({ paymentId, reason })
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: "Revisa los datos",
+      fieldErrors: {
+        ...parsed.error.flatten().fieldErrors,
+        reason: parsed.error.flatten().fieldErrors.reason ?? ["Explica por qué se anula el pago"],
+      },
+    }
+  }
+  try {
+    const result = await db.transaction(async (tx) => {
+      // El bloqueo va sobre el estado de cuenta, que es el documento cuyo saldo
+      // se recalcula: dos anulaciones simultáneas del mismo estado no pueden
+      // leer el mismo `SUM` y escribir un `paidAmount` que ya no corresponde.
+      const [payment] = await tx
+        .select()
+        .from(fuelPayments)
+        .where(eq(fuelPayments.id, parsed.data.paymentId))
+
+      if (!payment) return { ok: false as const, message: "El pago ya no existe: puede que otra persona lo haya anulado" }
+
+      const [statement] = await tx
+        .select()
+        .from(fuelMonthlyStatements)
+        .where(eq(fuelMonthlyStatements.id, payment.statementId))
+        .for("update")
+
+      if (!statement) return { ok: false as const, message: "Estado de cuenta no encontrado" }
+      if (statement.status === "cancelled") {
+        return { ok: false as const, message: "El estado de cuenta está anulado: no tiene pagos que anular" }
+      }
+
+      const deleted = await tx
+        .delete(fuelPayments)
+        .where(eq(fuelPayments.id, payment.id))
+        .returning({ id: fuelPayments.id })
+      if (!deleted[0]) return { ok: false as const, message: "El pago ya no existe: puede que otra persona lo haya anulado" }
+
+      const [paidRow] = await tx
+        .select({ paid: sql<number>`COALESCE(SUM(${fuelPayments.amount}), 0)` })
+        .from(fuelPayments)
+        .where(eq(fuelPayments.statementId, payment.statementId))
+
+      const newPaidAmount = Number(paidRow?.paid ?? 0)
+      const total = statement.totalAmount ?? 0
+      const newStatus = newPaidAmount >= total ? "paid" : newPaidAmount > 0 ? "partial" : "open"
+
+      await tx.update(fuelMonthlyStatements).set({
+        paidAmount: newPaidAmount,
+        status: newStatus,
+        updatedAt: new Date().toISOString(),
+      }).where(eq(fuelMonthlyStatements.id, payment.statementId))
+
+      await recordAudit({
+        userId: session.user.id,
+        action: "cancel",
+        entityType: "fuel_payment",
+        entityId: payment.id,
+        oldState: {
+          statementId: payment.statementId,
+          paymentDate: payment.paymentDate,
+          amount: payment.amount,
+          paymentMethod: payment.paymentMethod,
+          reference: payment.reference,
+        },
+        newState: { statementId: payment.statementId, paidAmount: newPaidAmount, status: newStatus },
+        reason: parsed.data.reason,
+      }, tx)
+
+      return { ok: true as const, message: `Pago de ${formatCLP(payment.amount)} anulado` }
+    })
+
+    if (result.ok) revalidateFuel()
+    return result
+  } catch (e) {
+    return { ok: false, message: await dbErrMsg(e, "Error al anular el pago") }
+  }
+}
+
 const previewInputSchema = z.object({
   month: z.string().regex(STATEMENT_MONTH_RE, "Elige un mes"),
   fuelSupplierId: z.string().min(1, "Elige un proveedor"),
@@ -221,10 +308,8 @@ export async function previewMonthlyStatementAction(
 ): Promise<{ ok: true; data: { preview: StatementPreview } } | { ok: false; message: string }> {
   const { session, error } = await guardGlobalStatementSession()
   if (error) return error
-
   const parsed = previewInputSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa los datos" }
-
   try {
     return { ok: true, data: { preview: await previewMonthlyStatement(session, parsed.data) } }
   } catch (e) {

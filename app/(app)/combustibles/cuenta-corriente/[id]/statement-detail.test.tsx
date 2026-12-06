@@ -43,7 +43,6 @@ describe("StatementDetail", () => {
     expect(screen.getByText(/vence el 05-11-2026 \(en 6 días\)/i)).toBeInTheDocument()
     expect(screen.queryByText("partial")).toBeNull()
   })
-
   it("un estado de cuenta vencido se dice vencido aunque la fila siga «abierta»", () => {
     render(<StatementDetail statement={{ ...statement, status: "open", paidAmount: 0, payments: [], dueDate: "2026-10-10" }} today="2026-10-30" />)
 
@@ -51,7 +50,6 @@ describe("StatementDetail", () => {
     expect(screen.getByText(/venció el 10-10-2026 \(hace 20 días\)/i)).toBeInTheDocument()
     expect(screen.getByText(/todavía no se registra ningún pago/i)).toBeInTheDocument()
   })
-
   it("muestra el desglose con IEC e IVA explicados, y las fechas legibles", () => {
     render(<StatementDetail statement={statement} today="2026-10-30" />)
 
@@ -62,15 +60,12 @@ describe("StatementDetail", () => {
     expect(screen.getByText("05-11-2026")).toBeInTheDocument()
     expect(screen.queryByText("2026-10-15")).toBeNull()
   })
-
-  it("cada carga del estado de cuenta lleva a su ficha", () => {
+  it("cada carga del estado de cuenta lleva a su ficha desde su fecha", () => {
     render(<StatementDetail statement={statement} today="2026-10-30" />)
 
     const row = screen.getByRole("link", { name: "12-09-2026" })
     expect(row).toHaveAttribute("href", "/combustibles/cargas/factura/load-1")
-    expect(screen.getByText("CA-09 · AA-BB-11")).toBeInTheDocument()
   })
-
   it("la tabla de cargas va sin marco propio dentro de su tarjeta (no una tarjeta dentro de otra)", () => {
     render(<StatementDetail statement={statement} today="2026-10-30" />)
 
@@ -78,7 +73,6 @@ describe("StatementDetail", () => {
     expect(region.className).not.toMatch(/\bborder\b/)
     expect(region.className).not.toMatch(/rounded-/)
   })
-
   it("sin cargas dice qué significa y lleva a las facturas, en vez de una cabecera sola", () => {
     render(<StatementDetail statement={{ ...statement, loads: [] }} today="2026-10-30" />)
 
@@ -86,12 +80,25 @@ describe("StatementDetail", () => {
     expect(screen.getByRole("link", { name: "Ver facturas" })).toHaveAttribute("href", "/combustibles/pagos")
     expect(screen.queryByRole("columnheader", { name: "N.º factura" })).toBeNull()
   })
+  it("anular un pago sólo se ofrece a quien puede gestionar el estado de cuenta", () => {
+    const { unmount } = render(<StatementDetail statement={statement} today="2026-10-30" />)
+    expect(screen.queryByRole("button", { name: /anular/i })).toBeNull()
+    unmount()
+
+    render(<StatementDetail statement={statement} today="2026-10-30" canManage />)
+    expect(screen.getByRole("button", { name: /anular el pago de \$5\.830\.000/i })).toBeInTheDocument()
+  })
 })
 
 describe("AddPaymentDialog", () => {
   beforeEach(() => vi.clearAllMocks())
-
-  it("registra el pago del estado de cuenta, avisa y cierra", async () => {
+  /** Llena el formulario y pasa al paso de confirmación. */
+  function completeForm(dialog: HTMLElement, amount: string, method = "Transferencia") {
+    fireEvent.change(within(dialog).getByLabelText(/monto/i), { target: { value: amount } })
+    fireEvent.click(within(dialog).getByRole("combobox", { name: /medio de pago/i }))
+    fireEvent.click(screen.getByRole("option", { name: method }))
+  }
+  it("dice la consecuencia antes de enviar y registra el pago en el segundo paso", async () => {
     mockAddPayment.mockResolvedValue({ ok: true, message: "Pago registrado" })
     render(<AddPaymentDialog statementId="st-1" pendingAmount={8_400_000} />)
 
@@ -100,17 +107,64 @@ describe("AddPaymentDialog", () => {
     expect(dialog).toHaveTextContent("Por pagar: $8.400.000")
     const amount = within(dialog).getByLabelText(/monto/i)
     expect(amount).toHaveAttribute("max", "8400000")
-    fireEvent.change(amount, { target: { value: "1000000" } })
-    fireEvent.click(within(dialog).getByRole("button", { name: "Registrar pago" }))
+    // Pesos chilenos: el campo no acepta centavos.
+    expect(amount).toHaveAttribute("step", "1")
+
+    completeForm(dialog, "1000000")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ver el efecto del pago" }))
+
+    // La consecuencia, antes de enviar: cuánto queda por pagar.
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("quedarán $7.400.000 por pagar")
+    expect(mockAddPayment).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar pago" }))
 
     await waitFor(() => expect(mockAddPayment).toHaveBeenCalledTimes(1))
     const form = mockAddPayment.mock.calls[0]![1] as FormData
     expect(form.get("statementId")).toBe("st-1")
     expect(form.get("amount")).toBe("1000000")
+    expect(form.get("paymentMethod")).toBe("transferencia")
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Pago registrado"))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
+  it("un pago que salda el estado dice que quedará Pagado", async () => {
+    render(<AddPaymentDialog statementId="st-1" pendingAmount={8_400_000} />)
 
+    fireEvent.click(screen.getByRole("button", { name: "Registrar pago" }))
+    const dialog = await screen.findByRole("dialog", { name: "Registrar pago" })
+    completeForm(dialog, "8400000", "Cheque")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ver el efecto del pago" }))
+
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("quedará Pagado")
+  })
+  /* Un total calculado puede traer centavos: el saldo exacto tiene que poder pagarse. */
+  it("un saldo con centavos se puede pagar completo y queda Pagado", async () => {
+    render(<AddPaymentDialog statementId="st-1" pendingAmount={1_234_567.45} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Registrar pago" }))
+    const dialog = await screen.findByRole("dialog", { name: "Registrar pago" })
+    const amount = within(dialog).getByLabelText(/monto/i)
+    expect(amount).toHaveAttribute("step", "0.01")
+    expect(amount).toHaveAttribute("max", "1234567.45")
+
+    completeForm(dialog, "1234567.45")
+    expect(within(dialog).queryByText(/no puede superar/i)).toBeNull()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ver el efecto del pago" }))
+
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("quedará Pagado")
+  })
+  it("no deja confirmar sin medio de pago: el catálogo es obligatorio", async () => {
+    render(<AddPaymentDialog statementId="st-1" pendingAmount={8_400_000} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Registrar pago" }))
+    const dialog = await screen.findByRole("dialog", { name: "Registrar pago" })
+    fireEvent.change(within(dialog).getByLabelText(/monto/i), { target: { value: "1000000" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ver el efecto del pago" }))
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/elige el medio de pago/i)
+    expect(within(dialog).queryByRole("button", { name: "Confirmar pago" })).toBeNull()
+    expect(mockAddPayment).not.toHaveBeenCalled()
+  })
   it("si el servidor lo rechaza, deja el diálogo abierto con el motivo", async () => {
     // Otra persona pagó lo que faltaba mientras esta pantalla estaba abierta: el servidor es quien decide.
     mockAddPayment.mockResolvedValue({ ok: false, message: "El pago excede lo que falta por pagar ($0)" })
@@ -118,8 +172,9 @@ describe("AddPaymentDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Registrar pago" }))
     const dialog = await screen.findByRole("dialog", { name: "Registrar pago" })
-    fireEvent.change(within(dialog).getByLabelText(/monto/i), { target: { value: "1000000" } })
-    fireEvent.click(within(dialog).getByRole("button", { name: "Registrar pago" }))
+    completeForm(dialog, "1000000")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ver el efecto del pago" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar pago" }))
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(/excede lo que falta por pagar/i)
     expect(screen.getByRole("dialog")).toBeInTheDocument()

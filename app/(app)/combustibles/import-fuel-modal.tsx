@@ -13,9 +13,11 @@ import {
 import { Upload } from "@phosphor-icons/react"
 import { parseFuelExcel } from "@/lib/combustibles/import"
 import { toast } from "@/lib/toast"
+import { isOfflineFailure } from "@/lib/hooks/use-operation"
 import { UploadStep } from "./import-fuel-modal-upload"
 import { PreviewStep } from "./import-fuel-modal-preview"
 import { DoneStep } from "./import-fuel-modal-done"
+import type { InvoiceImportCatalogs } from "./importar/invoice-import-catalogs"
 import type { Worksite, Step } from "./import-fuel-modal.helpers"
 import { autoMatchWorksite, resetImportState, STEP_LABELS } from "./import-fuel-modal.helpers"
 import type { ImportResult } from "./import-fuel-modal.helpers"
@@ -34,6 +36,8 @@ export function ImportFuelLoadsModal({
   onOpenChange,
 }: {
   worksites: Worksite[]
+  /** Patentes y proveedores ya existentes: la vista previa cuenta qué fichas creará. */
+  catalogs?: InvoiceImportCatalogs | null
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
@@ -53,7 +57,6 @@ export function ImportFuelLoadsModal({
   const [importing, setImporting] = useState(false)
   const [result, setResult] = useState<ImportResult | null>(null)
   const [createMissing, setCreateMissing] = useState(false)
-  const [dragActive, setDragActive] = useState(false)
   const [faenaMap, setFaenaMap] = useState<Record<string, string>>({})
 
   const distinctFaenas = Array.from(
@@ -107,18 +110,6 @@ export function ImportFuelLoadsModal({
     reader.readAsArrayBuffer(file)
   }
 
-  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (file) processFile(file)
-  }
-
-  function handleDrop(e: React.DragEvent) {
-    e.preventDefault()
-    setDragActive(false)
-    const file = e.dataTransfer.files?.[0]
-    if (file) processFile(file)
-  }
-
   async function handleConfirm() {
     if (loads.length === 0) {
       toast.error("No hay cargas válidas para importar")
@@ -150,8 +141,14 @@ export function ImportFuelLoadsModal({
         toast.error(data.message ?? "Error al importar")
       }
     } catch (err) {
+      // El fallo de red llega como «Failed to fetch»: en inglés y sin decir qué
+      // hacer. El detalle queda en la consola; a la persona se le explica.
       console.error("import request failed:", err)
-      toast.error(`Error al importar: ${err instanceof Error ? err.message : String(err)}`)
+      toast.error(
+        isOfflineFailure(err)
+          ? "No se pudo enviar el archivo. Revisa la conexión e inténtalo de nuevo."
+          : "No se pudo importar el archivo. Inténtalo de nuevo y, si persiste, avisa a quien administra la plataforma.",
+      )
     } finally {
       setImporting(false)
     }
@@ -204,13 +201,7 @@ export function ImportFuelLoadsModal({
           </div>
 
           {step === "upload" && (
-            <UploadStep
-              dragActive={dragActive}
-              onDragOver={(e) => { e.preventDefault(); setDragActive(true) }}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={handleDrop}
-              onFileChange={handleFile}
-            />
+            <UploadStep onFile={processFile} />
           )}
 
           {step === "preview" && (

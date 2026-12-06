@@ -4,7 +4,6 @@ import Link from "next/link"
 import { DataTable } from "@/components/ui/data-table"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { MetaBadge, metaFor } from "@/components/states/state-badge"
-import { Button } from "@/components/ui/button"
 import { formatCLP, formatDate, formatDateRelative, formatQty } from "@/lib/utils"
 import { FUEL_STATEMENT_STATUS_LABELS as statusLabels } from "@/lib/combustibles/labels"
 import { fuelMonthLabel, getStatementDisplayStatus, statementPendingAmount } from "@/lib/combustibles/calculations"
@@ -145,7 +144,11 @@ export function StatementsTable({
         const st = missingRow ? MISSING_BADGE : metaFor(statusLabels, row.displayStatus)
         return (
           <TableRow key={row.key}>
-            <TableCell className="whitespace-nowrap">{row.monthLabel}</TableCell>
+            <TableCell className="whitespace-nowrap">
+              {row.id ? (
+                <Link href={fuelStatementHref(row.id)} aria-label={`Abrir el estado de cuenta de ${row.supplierName} de ${row.monthLabel}`} className="underline-offset-2 hover:underline focus-visible:underline">{row.monthLabel}</Link>
+              ) : row.monthLabel}
+            </TableCell>
             <TableCell className="font-semibold">{row.supplierName}</TableCell>
             <TableCell className="text-right font-mono">{row.totalLiters === null ? "—" : formatQty(row.totalLiters)}</TableCell>
             <TableCell
@@ -166,11 +169,7 @@ export function StatementsTable({
             </TableCell>
             <TableCell><MetaBadge meta={st} /></TableCell>
             <TableCell>
-              {missingRow ? createButton(row) : row.id ? (
-                <Button asChild variant="ghost" size="sm">
-                  <Link href={fuelStatementHref(row.id)} aria-label={`Ver el estado de cuenta de ${row.supplierName} de ${row.monthLabel}`}>Ver</Link>
-                </Button>
-              ) : null}
+              {missingRow && createButton(row)}
             </TableCell>
           </TableRow>
         )
@@ -178,8 +177,8 @@ export function StatementsTable({
       renderMobileCard={(row) => {
         const missingRow = row.kind === "missing"
         const st = missingRow ? MISSING_BADGE : metaFor(statusLabels, row.displayStatus)
-        return (
-          <article key={row.key} className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        const card = (
+          <article className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[var(--color-text)]">{row.monthLabel}</p>
@@ -193,27 +192,24 @@ export function StatementsTable({
                 <span className="font-mono tabular-nums text-[var(--color-text)]">{formatCLP(row.totalAmount)}</span> todavía sin estado de cuenta.
               </p>
             ) : (
+              // TB6: identidad, señal y dos datos. El desglose de litros, pagado y vencimiento vive en la ficha.
               <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-                <dt className="text-[var(--color-text-subtle)]">Litros</dt>
-                <dd className="text-right font-mono tabular-nums text-[var(--color-text)]">{formatQty(row.totalLiters ?? 0)}</dd>
                 <dt className="text-[var(--color-text-subtle)]">Total</dt>
                 <dd className="text-right font-mono tabular-nums text-[var(--color-text)]">{formatCLP(row.totalAmount)}</dd>
-                <dt className="text-[var(--color-text-subtle)]">Pagado</dt>
-                <dd className="text-right font-mono tabular-nums text-[var(--color-success-ink)]">{formatCLP(row.paidAmount)}</dd>
                 <dt className="text-[var(--color-text-subtle)]">Por pagar</dt>
                 <dd className="text-right font-mono tabular-nums text-[var(--color-warning-ink)]">{formatCLP(row.pending)}</dd>
-                <dt className="text-[var(--color-text-subtle)]">Vence</dt>
-                <dd className="text-right font-mono tabular-nums text-[var(--color-text)]">{row.dueDate ? formatDate(row.dueDate) : "—"}</dd>
               </dl>
             )}
-            <div className="mt-3">
-              {missingRow ? createButton(row) : row.id ? (
-                <Button asChild variant="primary" size="sm" className="w-full">
-                  <Link href={fuelStatementHref(row.id)}>Ver estado de cuenta</Link>
-                </Button>
-              ) : null}
-            </div>
+            {missingRow && <div className="mt-3">{createButton(row)}</div>}
           </article>
+        )
+        if (missingRow || !row.id) return <div key={row.key}>{card}</div>
+        // Toda la tarjeta abre el estado de cuenta (TB4): el botón «Ver estado de cuenta» repetido en cada
+        // tarjeta competía con la señal del estado.
+        return (
+          <Link key={row.key} href={fuelStatementHref(row.id)} aria-label={`Abrir el estado de cuenta de ${row.supplierName} de ${row.monthLabel}`} className="block rounded-[var(--radius-lg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+            {card}
+          </Link>
         )
       }}
     />

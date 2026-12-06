@@ -42,7 +42,10 @@ export const FUEL_INBOX_KIND_LABELS: Record<FuelInboxKind, string> = {
   carga: "Cargas por decidir",
   caso: "Casos",
   patente: "Patentes sin vincular",
-  pedido: "Pedidas por una persona",
+  // «Pedidas por una persona» era femenino plural sin sustantivo: no decía qué se
+  // pedía ni quién responde. Es el mismo nombre que usa el vacío del tipo y la hoja
+  // de detalle (UIUX-219).
+  pedido: "Pedidos de revisión",
 }
 
 export interface FuelInboxDecided {

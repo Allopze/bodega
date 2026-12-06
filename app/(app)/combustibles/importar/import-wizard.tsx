@@ -37,7 +37,6 @@ interface Worksite { id: string; name: string }
 export function ImportWizard({ worksites, canImportAllWorksites }: { worksites: Worksite[]; canImportAllWorksites: boolean }) {
   const [step, setStep] = useState<Step>("form")
   const [file, setFile] = useState<File | null>(null)
-  const [dragActive, setDragActive] = useState(false)
   const [worksiteId, setWorksiteId] = useState(canImportAllWorksites ? "all" : worksites[0]?.id ?? "")
   const [periodoDesde, setPeriodoDesde] = useState("")
   const [periodoHasta, setPeriodoHasta] = useState("")
@@ -250,8 +249,6 @@ export function ImportWizard({ worksites, canImportAllWorksites }: { worksites: 
         <ImportFileDropzone
           file={file}
           fileError={fileError}
-          dragActive={dragActive}
-          onDragActiveChange={setDragActive}
           onFile={handleFile}
           onClear={() => { setFile(null); setFileError(null); setDateFromFile(false) }}
           helperText="Reporte de tarjetas de combustible (.xlsx)"

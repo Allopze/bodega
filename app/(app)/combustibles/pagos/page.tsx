@@ -6,7 +6,7 @@ import { can, requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { assertFuelCostAccess } from "@/lib/operational-control/capabilities"
-import { toInvoiceFilters } from "@/lib/combustibles/period"
+import { inPeriod, toInvoiceFilters } from "@/lib/combustibles/period"
 import { resolveFuelPeriodForPage } from "@/lib/combustibles/period/server"
 import { FUEL_PATHS, withFuelContext } from "@/lib/combustibles/routes"
 import { FUEL_CARRY_PARAMS, fuelAddDataOptions, pagosNavItems } from "@/lib/combustibles/section-nav"
@@ -103,7 +103,7 @@ export default async function PagosPage({ searchParams }: { searchParams: Promis
             <strong className="font-semibold"><span className="font-mono tabular-nums">{formatQty(summary.loads)}</span> {summary.loads === 1 ? "factura" : "facturas"}</strong>
             {" por "}
             <strong className="font-mono font-semibold tabular-nums">{formatCLP(summary.total)}</strong>
-            {` ${period.inLabel}`}
+            {` ${inPeriod(period)}`}
             {summary.liters > 0 && <>, a <span className="font-mono tabular-nums">{formatCLP(summary.total / summary.liters)}</span> por litro en promedio</>}.
           </p>
           <p className="text-xs text-[var(--color-text-muted)]">
@@ -127,7 +127,7 @@ export default async function PagosPage({ searchParams }: { searchParams: Promis
 
       {degraded.includes("facturas-lista") ? null : rows.length === 0 ? (
         <EmptyState
-          title={hasFilters ? "Ninguna factura coincide con estos filtros" : `No hay facturas ${period.inLabel}`}
+          title={hasFilters ? "Ninguna factura coincide con estos filtros" : `No hay facturas ${inPeriod(period)}`}
           description={hasFilters
             ? "Prueba con otro período o quita algún filtro para ver más."
             : "Registra una factura o cárgalas desde un Excel con «Agregar datos»."}

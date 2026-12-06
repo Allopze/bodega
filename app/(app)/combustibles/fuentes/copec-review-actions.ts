@@ -32,7 +32,7 @@ const closePeriodSchema = z.object({
 })
 
 const resolveRejectionSchema = z.object({
-  rejectionId: z.string().trim().min(1),
+  rejectionIds: z.array(z.string().trim().min(1)).min(1),
   decision: z.enum(["resolved", "dismissed"]),
   reason: reasonSchema("por qué se aprueba o se descarta la observación del proveedor"),
 })
@@ -72,12 +72,16 @@ export async function resolveCopecPeriodWithIssuesAction(input: {
 }
 
 /**
- * Resuelve (`resolved`) o descarta (`dismissed`) una observación del proveedor.
+ * Resuelve (`resolved`) o descarta (`dismissed`) una o varias observaciones del
+ * proveedor con un solo motivo. La lista de revisión agrupa por causa y tarjeta:
+ * 92 filas abiertas eran 9 cargas de la misma tarjeta sin estanque, y decidirlas
+ * de a una obligaba a escribir el mismo motivo nueve veces.
+ *
  * La próxima sincronización del mes aplica la decisión: la corrección aprobada
  * reemplaza la carga anterior y la descartada se ignora.
  */
 export async function resolveCopecRejectionAction(input: {
-  rejectionId: string
+  rejectionIds: string[]
   decision: "resolved" | "dismissed"
   reason: string
 }): Promise<CopecReviewActionResult> {
@@ -86,13 +90,15 @@ export async function resolveCopecRejectionAction(input: {
   try {
     const parsed = resolveRejectionSchema.safeParse(input)
     if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "La decisión no es válida" }
-    await resolveFuelProviderRejection({
-      rejectionId: parsed.data.rejectionId,
-      status: parsed.data.decision,
-      reason: parsed.data.reason,
-      actorUserId: guard.session.user.id,
-      actorEmail: guard.session.user.email ?? null,
-    })
+    for (const rejectionId of parsed.data.rejectionIds) {
+      await resolveFuelProviderRejection({
+        rejectionId,
+        status: parsed.data.decision,
+        reason: parsed.data.reason,
+        actorUserId: guard.session.user.id,
+        actorEmail: guard.session.user.email ?? null,
+      })
+    }
     revalidateFuel()
     return { ok: true }
   } catch (error) {

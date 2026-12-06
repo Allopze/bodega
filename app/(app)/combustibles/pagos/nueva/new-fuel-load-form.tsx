@@ -1,9 +1,8 @@
 "use client"
 
-import { useActionState, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { createFuelLoadAction } from "../../actions"
-import type { ActionState } from "@/lib/validation/masters"
 import { calculateFuelAmounts } from "@/lib/combustibles/calculations"
 import { FuelTerm } from "@/components/combustibles/fuel-glossary"
 import { Button } from "@/components/ui/button"
@@ -15,9 +14,12 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
+
+import { keptValues } from "@/lib/validation/action-values"
 import { toast } from "@/lib/toast"
 import { formatCLP } from "@/lib/utils"
 import { SERVICE_TYPE_LABELS } from "../invoice-params"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 interface NewFuelLoadData {
   /** `label` es «CM-11 · AA-BB-11» (o sólo la patente); `hint`, el tipo de equipo. */
@@ -38,9 +40,12 @@ const PRODUCTS = [
  */
 export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates: { iecFixedRate: number | null; iecVariableRate: number | null } }) {
   const router = useRouter()
-  const [state, formAction, isPending] = useActionState<ActionState, FormData>(createFuelLoadAction, { ok: false, message: "" })
+  const [state, formAction, isPending] = useFormAction(createFuelLoadAction, {
+    initialState: { ok: false, message: "" },
+    keep: ["receiptNumber", "odometerReading", "hourMeterReading", "meterReplacementReason", "notes"],
+  })
+  const kept = keptValues(state)
   const [vehicleId, setVehicleId] = useState("")
-
   const [litersText, setLitersText] = useState("")
   const [baseText, setBaseText] = useState("")
   // Derivado en render: los montos son función pura de litros y neto, así que los
@@ -53,13 +58,11 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
     iecFixedRate: rates.iecFixedRate,
     iecVariableRate: rates.iecVariableRate,
   })
-
   // En éxito, createFuelLoadAction redirige desde el servidor: este efecto sólo
   // muestra los errores (nunca llega a observar `ok: true`).
   useEffect(() => {
     if (state.message && !state.ok) toast.error(state.message)
   }, [state])
-
   const err = (field: string) => state.fieldErrors?.[field]?.[0]
 
   return (
@@ -80,14 +83,15 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
           </Field>
 
           <Field
-            label="Tipo de tarjeta"
+
+          label="Tipo de tarjeta"
             htmlFor="serviceType"
             required
             error={err("serviceType")}
             helper="De equipos: el equipo carga con su tarjeta. De abastecimiento: carga un estanque que reparte en faena."
           >
             <OptionSelect
-              id="serviceType"
+            id="serviceType"
               name="serviceType"
               placeholder="Seleccionar"
               options={Object.entries(SERVICE_TYPE_LABELS).map(([value, label]) => ({ value, label }))}
@@ -97,7 +101,7 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
 
           <Field label="Equipo" htmlFor="vehicleCombobox" required error={err("vehicleId")}>
             <Combobox
-              id="vehicleCombobox"
+            id="vehicleCombobox"
               options={data.vehicles}
               value={vehicleId}
               onChange={setVehicleId}
@@ -107,7 +111,7 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
 
           <Field label="Proveedor" htmlFor="fuelSupplierId" required error={err("fuelSupplierId")}>
             <OptionSelect
-              id="fuelSupplierId"
+            id="fuelSupplierId"
               name="fuelSupplierId"
               placeholder="Seleccionar"
               options={data.suppliers.map((s) => ({ value: s.id, label: s.name }))}
@@ -117,7 +121,7 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
 
           <Field label="Faena" htmlFor="worksiteId" required error={err("worksiteId")}>
             <OptionSelect
-              id="worksiteId"
+            id="worksiteId"
               name="worksiteId"
               placeholder="Seleccionar"
               options={data.worksites.map((w) => ({ value: w.id, label: w.name }))}
@@ -130,19 +134,20 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
           </Field>
 
           <Field label="N.º de factura o boleta" htmlFor="receiptNumber">
-            <Input id="receiptNumber" name="receiptNumber" />
+            <Input id="receiptNumber" name="receiptNumber" defaultValue={kept("receiptNumber")} />
           </Field>
 
           <Field label="Kilometraje" htmlFor="odometerReading" error={err("odometerReading")}>
-            <Input id="odometerReading" name="odometerReading" type="number" step="0.01" min="0" inputMode="decimal" />
+            <Input id="odometerReading" name="odometerReading" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={kept("odometerReading")} />
           </Field>
 
           <Field label="Horómetro" htmlFor="hourMeterReading" error={err("hourMeterReading")}>
-            <Input id="hourMeterReading" name="hourMeterReading" type="number" step="0.01" min="0" inputMode="decimal" />
+            <Input id="hourMeterReading" name="hourMeterReading" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={kept("hourMeterReading")} />
           </Field>
 
           {/*
-            COM-002 (auditoría 2026-09-14): la casilla apagaba la validación de
+
+          COM-002 (auditoría 2026-09-14): la casilla apagaba la validación de
             regresión y no quedaba registrada en ninguna parte, así que la
             carga aparecía después como una lectura normal y nadie podía saber
             que la serie del equipo estaba partida. Ahora la declaración exige
@@ -155,9 +160,10 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
             </p>
             <Field label="Motivo del reemplazo" htmlFor="meterReplacementReason" error={err("meterReplacementReason")}>
               <Textarea
-                id="meterReplacementReason"
+              id="meterReplacementReason"
                 name="meterReplacementReason"
                 rows={2}
+                defaultValue={kept("meterReplacementReason")}
                 placeholder="Qué pasó con el medidor y quién lo constató (mínimo 10 caracteres)"
               />
             </Field>
@@ -194,7 +200,7 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
         <CardHeader><CardTitle as="h2">Notas</CardTitle></CardHeader>
         <CardContent>
           <Field label="Observaciones" htmlFor="notes" hint="Opcional">
-            <Textarea id="notes" name="notes" rows={3} />
+            <Textarea id="notes" name="notes" rows={3} defaultValue={kept("notes")} />
           </Field>
         </CardContent>
       </Card>

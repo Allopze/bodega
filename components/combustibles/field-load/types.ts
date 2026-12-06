@@ -69,6 +69,9 @@ export interface FieldLoadPastLoad {
 /** Envía (o encola) una carga ya armada. La PWA pública usa la cola sin conexión; el registro autenticado envía directo. */
 export type FieldLoadSubmitter = (payload: Record<string, unknown>, evidence: QueuedTaeEvidence[]) => Promise<SubmitOutcome>
 
+/** Guarda la carga en el dispositivo sin intentar el envío (la PWA pública la reintenta sola). */
+export type FieldLoadEnqueuer = (payload: Record<string, unknown>, evidence: QueuedTaeEvidence[]) => Promise<SubmitOutcome>
+
 export interface IdentityTransport {
   url: string
   body: (rut: string) => Record<string, unknown>

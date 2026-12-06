@@ -42,7 +42,6 @@ export function ImportWizard({ kind, media, open, onOpenChange }: {
   const [step, setStep] = React.useState<Step>("form")
   const [file, setFile] = React.useState<File | null>(null)
   const [fileError, setFileError] = React.useState<string | null>(null)
-  const [dragActive, setDragActive] = React.useState(false)
   const [source, setSource] = React.useState("VisionLink")
   const [mediumId, setMediumId] = React.useState("")
   const [preview, setPreview] = React.useState<ControlImportPreview | null>(null)
@@ -145,8 +144,6 @@ export function ImportWizard({ kind, media, open, onOpenChange }: {
             <ImportFileDropzone
               file={file}
               fileError={fileError}
-              dragActive={dragActive}
-              onDragActiveChange={setDragActive}
               onFile={handleFile}
               onClear={() => setFile(null)}
               helperText={copy.helper}

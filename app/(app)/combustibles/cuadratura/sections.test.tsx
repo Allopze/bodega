@@ -8,7 +8,7 @@ import type { CardFieldCoverage, TaeCopecReconciliationRow } from "@/lib/combust
 import { resolvePagination } from "@/lib/pagination"
 import { plainChileDateTime } from "./_components/format"
 import { wholeMonthsNote, wholeMonthsPhrase } from "./_components/period-text"
-import { cycleAnswer, MovementsTable, movementSourceHref, StorageLevelBars, StorageLevels } from "./estanques/estanques-sections"
+import { cycleAnswer, differenceAmount, MovementsTable, movementSourceHref, stageAmount, StorageLevelBars, StorageLevels } from "./estanques/estanques-sections"
 import { MandanteMonths, MandantesTable, WhatToCheck, mandanteAnswer } from "./mandante/mandante-sections"
 import { MediumSection, mediumAnswer } from "./proveedor/medium-section"
 import { DetailSection } from "./sellos/detail-section"
@@ -182,11 +182,28 @@ describe("Cuadratura › Estanques", () => {
   it("la frase de apertura compara lo recibido con lo entregado y no inventa lo que falta", () => {
     const base = { received: { liters: 18_200, records: 3 }, delivered: { liters: 17_640, records: 40 } }
     expect(cycleAnswer({ ...base, differences: { receivedVsDelivered: available(560, 3.08) } }, "en octubre"))
-      .toBe("En los estanques entraron 18.200 L y se entregaron 17.640 L a equipos en octubre: la diferencia es 560 L (3,1 %).")
+      .toBe("En los estanques entraron 18.200 L y se entregaron 17.640 L a equipos en octubre: sobran 560 L (3,1 %).")
     const unavailable = { status: "unavailable" as const, absolute: null, percent: null }
     expect(cycleAnswer({ received: null, delivered: base.delivered, differences: { receivedVsDelivered: unavailable } }, "en octubre")).toContain("no hay recepciones registradas")
     expect(cycleAnswer({ received: base.received, delivered: null, differences: { receivedVsDelivered: unavailable } }, "en octubre")).toContain("no hay entregas registradas")
     expect(cycleAnswer({ received: null, delivered: null, differences: { receivedVsDelivered: unavailable } }, "en octubre")).toContain("No hay recepciones ni entregas")
+  })
+
+  it("la diferencia se dice con su dirección, igual que el signo del tile (104)", () => {
+    const base = { received: { liters: 32_134.4, records: 3 }, delivered: { liters: 64_154.4, records: 40 } }
+    // La misma cuenta que se ve: 32.134,4 − 64.154,4 = −32.020,0 → faltan.
+    expect(cycleAnswer({ ...base, differences: { receivedVsDelivered: available(-32_020, -49.9) } }, "en octubre"))
+      .toBe("En los estanques entraron 32.134,4 L y se entregaron 64.154,4 L a equipos en octubre: faltan 32.020 L (49,9 %).")
+    // Y el tile dice lo mismo: signo a la izquierda y un solo decimal, como la frase.
+    expect(differenceAmount(available(-32_020, -49.9))).toBe("-32.020\u00A0L")
+    expect(differenceAmount(available(560.25, 3.08))).toBe("+560,3\u00A0L")
+    expect(differenceAmount({ status: "unavailable", absolute: null, percent: null })).toBe("—")
+  })
+
+  it("las tres etapas y la diferencia se escriben con el mismo formato de litros (104)", () => {
+    // Un decimal en la etapa, igual que en la frase y la tabla: antes el tile redondeaba y la resta no cerraba.
+    expect(stageAmount({ liters: 32_134.4, records: 3 })).toBe("32.134,4\u00A0L")
+    expect(stageAmount(null)).toBe("Sin registros")
   })
 
   it("no hay etapa «Consumido» en ninguna parte de la pantalla", () => {
@@ -289,6 +306,18 @@ describe("Cuadratura › Sellos", () => {
     const html = renderToStaticMarkup(<SupervisorsSection rows={[]} justifications={[]} cargasHref="/combustibles/cargas" />)
     expect(html).toContain("No hay cargas en terreno en este período")
     expect(html).toContain('href="/combustibles/cargas"')
+  })
+
+  it("con el permiso de personas, la cifra de alerta lleva a sus cargas sin sello (100)", () => {
+    const named = [{ key: "s0", name: "Pérez, Juan", loads: 10, liters: 900, withoutRemovedSeal: 2, withoutInstalledSeal: 0, chainBreaks: 1 }]
+    const html = renderToStaticMarkup(<SupervisorsSection rows={named} justifications={[]} cargasHref="/combustibles/cargas?como=qr" canViewPersonal />)
+    expect(html).toContain('href="/combustibles/cargas?como=qr&amp;sello=faltante&amp;supervisor=P%C3%A9rez%2C+Juan"')
+  })
+
+  it("sin el permiso de personas la cifra no enlaza: el nombre es «Reservado» y filtrar por él no encuentra nada (100)", () => {
+    const html = renderToStaticMarkup(<SupervisorsSection rows={rows} justifications={justifications} cargasHref="/combustibles/cargas" />)
+    expect(html).not.toContain("supervisor=Reservado")
+    expect(html).toContain("2 cargas sin sello retirado")
   })
 
   it("la frase de apertura cuenta cargas y faltas de sello", () => {

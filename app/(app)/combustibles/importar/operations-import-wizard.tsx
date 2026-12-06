@@ -27,7 +27,6 @@ type Step = "form" | "preview" | "done"
 export function OperationsImportWizard() {
   const [step, setStep] = useState<Step>("form")
   const [file, setFile] = useState<File | null>(null)
-  const [dragActive, setDragActive] = useState(false)
   const [notas, setNotas] = useState("")
   const [autoCreateVehicles, setAutoCreateVehicles] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -235,8 +234,6 @@ export function OperationsImportWizard() {
         <ImportFileDropzone
           file={file}
           fileError={fileError}
-          dragActive={dragActive}
-          onDragActiveChange={setDragActive}
           onFile={handleFile}
           onClear={() => { setFile(null); setFileError(null) }}
           helperText="Consolidado de cargas de combustible (.xlsx)"

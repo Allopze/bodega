@@ -12,7 +12,7 @@ import { fuelEquipmentHref, fuelLoadHref } from "@/lib/combustibles/routes"
 import { describeStorageLevel, summarizeStorageLevels } from "@/lib/combustibles/storage-level"
 import { idleTanksNote, summarizeTankLevels, tankLevelTable, type TankLevelView } from "@/lib/combustibles/tank-level"
 import { formatDateTime, formatQty } from "@/lib/utils"
-import { litersText } from "../_components/format"
+import { litersFigure, litersText } from "../_components/format"
 import { TankLevelChart } from "./tank-level-chart-lazy"
 
 const BADGE: Record<DifferenceSeverity, { label: string; variant: "success" | "warning" | "danger" | "neutral" }> = {
@@ -24,13 +24,25 @@ const BADGE: Record<DifferenceSeverity, { label: string; variant: "success" | "w
 
 export const severityBadge = (difference: CycleDifference) => BADGE[differenceSeverity(difference)]
 
-/** El valor de una etapa, o «Sin registros»: nunca un 0 inventado. */
-export const stageAmount = (amount: CycleAmount | null) => (amount ? `${formatQty(amount.liters, undefined, { maximumFractionDigits: 0 })} L` : "Sin registros")
+/**
+ * El valor de una etapa, o «Sin registros»: nunca un 0 inventado. Lleva el mismo formato que la frase
+ * y la tabla (un decimal, espacio duro antes de la unidad): antes el tile redondeaba a litros enteros y
+ * la frase no, así que 32.134 − 64.154 no daba la diferencia que se mostraba al lado (104).
+ */
+export const stageAmount = (amount: CycleAmount | null) => (amount ? litersFigure(amount.liters) : "Sin registros")
+
+/** La diferencia tal como se lee en un tile: con su signo, para que se entienda como una resta. */
+export const differenceAmount = (difference: CycleDifference) =>
+  difference.status === "available" ? litersFigure(difference.absolute, { signed: true }) : "—"
 
 /**
  * La frase que abre la vista: lo que entró a los estanques contra lo que se
  * entregó a equipos, y su diferencia. Si falta una de las dos etapas, dice cuál
  * en vez de inventar la comparación.
+ *
+ * La diferencia se dice en palabras y con su dirección —«faltan» o «sobran»—, la misma que
+ * lleva el signo del tile: antes la frase la daba sin signo y el tile con él, y no se leían
+ * como una resta.
  */
 export function cycleAnswer(
   comparison: { received: CycleAmount | null; delivered: CycleAmount | null; differences: { receivedVsDelivered: CycleDifference } },
@@ -41,9 +53,11 @@ export function cycleAnswer(
   if (!received && !delivered) return `No hay recepciones ni entregas en los estanques ${periodPhrase}.`
   if (!received) return `Se entregaron ${litersText(delivered?.liters)} a equipos ${periodPhrase}, pero no hay recepciones registradas para compararlas.`
   if (!delivered) return `Entraron ${litersText(received.liters)} a los estanques ${periodPhrase}, pero no hay entregas registradas para compararlas.`
-  const absolute = difference.status === "available" ? Math.abs(difference.absolute) : 0
+  const absolute = difference.status === "available" ? difference.absolute : 0
+  // El porcentaje va en magnitud: la dirección la dicen «faltan» o «sobran», no un segundo signo.
   const pct = difference.status === "available" && difference.percent !== null ? ` (${formatQty(Math.abs(difference.percent), undefined, { maximumFractionDigits: 1 })} %)` : ""
-  return `En los estanques entraron ${litersText(received.liters)} y se entregaron ${litersText(delivered.liters)} a equipos ${periodPhrase}: la diferencia es ${litersText(absolute)}${pct}.`
+  const gap = absolute >= 0 ? `sobran ${litersText(absolute)}` : `faltan ${litersText(Math.abs(absolute))}`
+  return `En los estanques entraron ${litersText(received.liters)} y se entregaron ${litersText(delivered.liters)} a equipos ${periodPhrase}: ${gap}${pct}.`
 }
 
 /**
