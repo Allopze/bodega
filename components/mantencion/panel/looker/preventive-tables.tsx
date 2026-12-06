@@ -135,9 +135,20 @@ export function ComplianceByEquipmentTable({
         return (
           <div
             onClick={href ? () => open(href) : undefined}
+            // UIUX-174: la tarjeta era un `div` con `onClick` — inalcanzable con
+            // teclado. Ahora es un control real cuando tiene destino; sin él es
+            // texto y no se anuncia como pulsable.
+            role={href ? "link" : undefined}
+            tabIndex={href ? 0 : undefined}
+            onKeyDown={href ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault()
+                open(href)
+              }
+            } : undefined}
             className={cn(
               "rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3",
-              href && "cursor-pointer",
+              href && "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]",
               (selectedId === row.vehicleId || openId === row.vehicleId) && row.vehicleId && "border-[var(--color-primary)]",
             )}
           >

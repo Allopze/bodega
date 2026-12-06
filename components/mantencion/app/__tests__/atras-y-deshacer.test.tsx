@@ -5,7 +5,7 @@ import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { countdownText } from "../account-sheet"
 import { Sheet } from "../dialog"
-import { PhotoSlot } from "../photo-slot"
+import { PhotoGrid, PhotoSlot } from "../photo-slot"
 
 /**
  * UI-APP-2: el «atrás» del teléfono cierra la capa de arriba (una hoja), y cerrar con el botón no deja una entrada que
@@ -108,6 +108,37 @@ describe("«Quitar» una foto se deshace (UI-APP-31)", () => {
     expect(screen.queryByText("Foto quitada.")).toBeNull()
     expect(screen.getByRole("button", { name: "Quitar foto de Filtros usados" })).toBeTruthy()
     expect(onChange).not.toHaveBeenCalled()
+  })
+})
+
+describe("«Quitar» una foto del trabajo en la correctiva se deshace (UIUX-107)", () => {
+  const context = { authorUserId: "u-1", deviceId: "d-1", kind: "correctiva" as const, equipment: { code: "KA-140", plate: "SGCP-84" } }
+  const gridProps = { photoIds: ["00000000-0000-4000-8000-000000000043"], context, onAdd: vi.fn() }
+
+  it("la miniatura no borra al instante: queda «Foto quitada» y «Deshacer» no la toca", () => {
+    const onRemove = vi.fn()
+    render(<PhotoGrid {...gridProps} onRemove={onRemove} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Quitar foto 1" }))
+    expect(screen.getByText("Foto quitada.")).toBeTruthy()
+    expect(onRemove).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Deshacer" }))
+    expect(screen.queryByText("Foto quitada.")).toBeNull()
+    expect(screen.getByRole("button", { name: "Quitar foto 1" })).toBeTruthy()
+    expect(onRemove).not.toHaveBeenCalled()
+  })
+
+  it("desmontar durante la ventana confirma la quita: la foto sale del borrador", () => {
+    const onRemove = vi.fn()
+    const { unmount } = render(<PhotoGrid {...gridProps} onRemove={onRemove} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Quitar foto 1" }))
+    expect(onRemove).not.toHaveBeenCalled()
+
+    unmount()
+    expect(onRemove).toHaveBeenCalledTimes(1)
+    expect(onRemove).toHaveBeenCalledWith(gridProps.photoIds[0])
   })
 })
 

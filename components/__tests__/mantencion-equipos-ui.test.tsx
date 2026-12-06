@@ -122,6 +122,18 @@ describe("EquipmentTable", () => {
     expect(screen.getByRole("columnheader", { name: "Estimación GPS" })).toBeDefined()
   })
 
+  it("con el dato GPS en menos de una de cada cinco filas la columna no se dibuja y la estimación va junto al estado (UIUX-108)", () => {
+    const many = Array.from({ length: 50 }, (_, index) => equipmentRow(index + 1, index < 2 ? { gpsState: "proxima" } : {}))
+    const { unmount } = render(<EquipmentTable rows={many} canManage filtered={false} />)
+    expect(screen.queryByRole("columnheader", { name: "Estimación GPS" })).toBeNull()
+    const table = screen.getByRole("table")
+    expect(within(table).getAllByText(/^GPS: /).length).toBe(2)
+    unmount()
+    const half = [equipmentRow(1, { gpsState: "proxima" }), equipmentRow(2), equipmentRow(3), equipmentRow(4)]
+    render(<EquipmentTable rows={half} canManage filtered={false} />)
+    expect(screen.getByRole("columnheader", { name: "Estimación GPS" })).toBeDefined()
+  })
+
   it("«Estimación GPS» no se dibuja cuando ninguna fila de la lista tiene el dato (una columna de «—» no informa)", () => {
     const { unmount } = render(<EquipmentTable rows={[equipmentRow(1), equipmentRow(2)]} canManage filtered={false} />)
     expect(screen.queryByRole("columnheader", { name: "Estimación GPS" })).toBeNull()

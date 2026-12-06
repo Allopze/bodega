@@ -64,13 +64,25 @@ describe("frescura del HTML con el reloj del servidor (APP-1)", () => {
     expect(await checkFreshness(iso(SERVER_NOW), { fetchImpl: asFetch(flaky) })).toEqual({ fresh: true, reachability: "ok" })
   })
 
-  it("wifi sin salida (la consulta se cuelga): agota el tiempo, no fresco y sin segundo intento", async () => {
+  it("wifi sin salida (la consulta se cuelga): agota el tiempo, no fresco, sin segundo intento y marcado como lento, no como sin señal", async () => {
     const hang = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
       init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
     }))
     const result = await checkFreshness(iso(SERVER_NOW), { fetchImpl: asFetch(hang), timeoutMs: 20 })
-    expect(result).toEqual({ fresh: false, reachability: "offline" })
+    expect(result).toEqual({ fresh: false, reachability: "slow" })
     expect(hang).toHaveBeenCalledTimes(1)
+  })
+
+  it("sin red en el teléfono (navigator.onLine = false): el tiempo agotado es «offline», no «lento»", async () => {
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true })
+    try {
+      const hang = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+      }))
+      expect(await checkFreshness(iso(SERVER_NOW), { fetchImpl: asFetch(hang), timeoutMs: 20 })).toEqual({ fresh: false, reachability: "offline" })
+    } finally {
+      Object.defineProperty(navigator, "onLine", { value: true, configurable: true })
+    }
   })
 
   it("con un 5xx: no fresco y marcado como error del servidor, sin insistir", async () => {
@@ -108,5 +120,22 @@ describe("openApp: el arranque que usa la página", () => {
     const down = vi.fn(async () => { throw new TypeError("net") })
     const result = await openApp({ sessionUser: user, renderedAt: iso(SERVER_NOW), freshness: { fetchImpl: asFetch(down) } })
     expect(result.blocker).toBe("needs-signal")
+  })
+
+  it("UIUX-106: la plataforma lenta (la sonda agota el tiempo con red) intenta registrar el teléfono y, si eso tampoco responde, dice «lento», no «sin señal»", async () => {
+    // La sonda se cuelga y el registro del teléfono no llega a salir a la red: antes la app decía «sin señal» sin haberlo intentado.
+    const probe = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+    }))
+    const appFetch = vi.fn(async () => { throw new TypeError("net") })
+    vi.stubGlobal("fetch", appFetch)
+    try {
+      const result = await openApp({ sessionUser: user, renderedAt: iso(SERVER_NOW), freshness: { fetchImpl: asFetch(probe), timeoutMs: 20 } })
+      expect(appFetch).toHaveBeenCalledTimes(1)
+      expect(String((appFetch.mock.calls[0] as unknown as [string])[0])).toBe(CLOCK_PROBE_URL)
+      expect(result.blocker).toBe("slow")
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -43,7 +43,7 @@ export default async function NewPartsNotePage({ searchParams }: { searchParams:
     <PageContainer width="form">
       <PageHeader
         title="Nueva nota de pedido"
-        description="Pide repuestos para una orden de trabajo o para la faena. Quien resuelve las notas decide de dónde sale cada uno."
+        description="Pide repuestos para una orden de trabajo abierta. Quien resuelve las notas decide de dónde sale cada uno."
         breadcrumb={BREADCRUMB}
       />
       {options.worksites.length === 0 ? (

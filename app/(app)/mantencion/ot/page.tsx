@@ -42,14 +42,21 @@ const QUEUE_TAB: Record<QueueOrderAction, WorkOrderTab> = {
 
 /**
  * Qué dice una pestaña vacía: qué significa y qué hacer, sin jerga (regla A4). Con filtros, nombra la búsqueda y sólo
- * habla de «otro período» si hay un período puesto (UI-OT-34).
+ * habla de «otro período» si hay un período puesto (UI-OT-34). Quien sólo ejecuta lee su propio caso, en segunda
+ * persona: no revisa ni asigna, y la jefatura es quien le manda el trabajo (UIUX-234).
  */
-function emptyCopy(tab: WorkOrderTab, filtered: boolean, filtering: { q: string; hasPeriod: boolean }): { title: string; description: string } {
+function emptyCopy(tab: WorkOrderTab, filtered: boolean, filtering: { q: string; hasPeriod: boolean }, onlyExecutes: boolean): { title: string; description: string } {
   if (filtered) {
     return {
       title: filtering.q ? `Ninguna orden coincide con «${filtering.q}»` : "Ninguna orden coincide con estos filtros",
       description: filtering.hasPeriod ? "Prueba con otro período o quita algún filtro." : "Quita algún filtro para ver más órdenes.",
     }
+  }
+  if (onlyExecutes && tab === "asignada") {
+    return { title: "No tienes órdenes asignadas", description: "Tu jefatura te las asigna y aparecen aquí y en la app." }
+  }
+  if (onlyExecutes && tab === "en_ejecucion") {
+    return { title: "No tienes equipos en taller", description: "Cuando registres el ingreso de un equipo, su orden aparece aquí hasta la salida." }
   }
   switch (tab) {
     case "solicitada": return { title: "No hay órdenes por asignar", description: "Las órdenes nuevas esperan hasta que la jefatura les asigna un mecánico." }
@@ -131,7 +138,7 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
 
   const pagination = resolvePagination({ pageParam: String(filters.page), totalItems: list.total, pageSize: filters.pageSize })
   const filtered = hasWorkOrderFilters(filters)
-  const empty = emptyCopy(filters.tab, filtered, { q: filters.q ?? "", hasPeriod: !!(filters.from || filters.to || filters.closedFrom || filters.closedTo) })
+  const empty = emptyCopy(filters.tab, filtered, { q: filters.q ?? "", hasPeriod: !!(filters.from || filters.to || filters.closedFrom || filters.closedTo) }, onlyExecutes)
   const exportFilters = { tab: filters.tab, worksiteId: filters.worksiteId, vehicleId: filters.vehicleId, assignedToUserId: filters.assignedToUserId, from: filters.from, to: filters.to, closedFrom: filters.closedFrom, closedTo: filters.closedTo, q: filters.q, partsPending: filters.partsPending }
 
   const params = new URLSearchParams()
@@ -182,6 +189,7 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
       {/* UI-OT-17: «Abiertas» se dice con un chip removible en la barra de filtros, no con un párrafo. Los tiles del tablero enlazan a «todas las abiertas». */}
       <OtListFilters
         openTab={filters.tab === "abiertas"}
+        showMechanic={!onlyExecutes}
         allWorksitesLabel={allWorksitesLabel(workOrderVisibility(viewer).kind === "all")}
         options={options}
         equipment={equipment.map((item) => ({

@@ -43,7 +43,7 @@ export default async function SchedulesPage() {
         {withoutSchedule > 0 && (
           <Callout tone="warning" title={`${plural(withoutSchedule, "equipo activo está", "equipos activos están")} sin pauta`}>
             El mecánico no podrá registrarles una mantención preventiva.{" "}
-            <Link href="/mantencion/equipos?pauta=sin" className="font-semibold underline underline-offset-2">Ver equipos sin pauta</Link>
+            <Link href="/mantencion/equipos?pauta=sin" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2 sm:min-h-0">Ver equipos sin pauta</Link>
           </Callout>
         )}
         <SchedulesTable rows={rows} />

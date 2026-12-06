@@ -39,6 +39,9 @@ function useUndoRemove(commit: (id: string) => void) {
   }, [])
   const start = (id: string) => {
     if (timer.current) clearTimeout(timer.current)
+    // Quitar otra foto confirma la anterior: la ventana es para la última, y la primera no puede quedarse en el borrador sin verse.
+    const previous = pendingId.current
+    if (previous !== null && previous !== id) commitRef.current(previous)
     pendingId.current = id
     setPending(id)
     timer.current = setTimeout(() => {
@@ -127,6 +130,16 @@ function Thumb({ photoId, index, onRemove }: { photoId: string; index: number; o
   )
 }
 
+/** Una foto del trabajo quitada a la espera de «Deshacer»: ocupa el lugar de la miniatura (UIUX-107). */
+function RemovedThumb({ onUndo }: { onUndo: () => void }) {
+  return (
+    <div className="phrow" role="status">
+      <span>Foto quitada.</span>
+      <button type="button" className="lnk" style={{ alignSelf: "center" }} onClick={onUndo}>Deshacer</button>
+    </div>
+  )
+}
+
 /** De 1 a 3 fotos del repuesto o la reparación (correctiva). */
 export function PhotoGrid({ photoIds, max = 3, context, error, onAdd, onRemove }: {
   photoIds: string[]
@@ -138,6 +151,9 @@ export function PhotoGrid({ photoIds, max = 3, context, error, onAdd, onRemove }
 }) {
   const { capture, busy, error: captureError } = usePhotoCapture(context)
   const shown = error ?? captureError ?? undefined
+  // Como en `PhotoSlot`: la miniatura no borra al instante. Durante la ventana la foto sigue en el borrador
+  // (y su blob en el teléfono) y su lugar muestra «Foto quitada · Deshacer» (UIUX-107).
+  const undoRemove = useUndoRemove((id) => { onRemove(id); void releasePhoto(id) })
   const add = async (file: File) => {
     const id = await capture(file)
     if (id) onAdd(id)
@@ -145,7 +161,9 @@ export function PhotoGrid({ photoIds, max = 3, context, error, onAdd, onRemove }
   return (
     <div>
       <div className="phgrid">
-        {photoIds.map((id, index) => <Thumb key={id} photoId={id} index={index} onRemove={(removed) => { onRemove(removed); void releasePhoto(removed) }} />)}
+        {photoIds.map((id, index) => undoRemove.pending === id
+          ? <RemovedThumb key={id} onUndo={undoRemove.undo} />
+          : <Thumb key={id} photoId={id} index={index} onRemove={undoRemove.start} />)}
         {photoIds.length < max ? (
           <label className={`camera${shown ? " bad" : ""}${busy ? " busy" : ""}`}>
             <IconCamera />

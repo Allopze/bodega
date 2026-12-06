@@ -36,7 +36,7 @@ const PATHNAME = "/mantencion/notas-pedido"
 function emptyCopy(tab: InboxTab, filtered: boolean): { title: string; description: string } {
   if (filtered) return { title: "Ninguna nota coincide con los filtros", description: "Prueba con otros filtros o quítalos para ver todas las notas." }
   switch (tab) {
-    case "por_revisar": return { title: "No hay notas pendientes", description: "Cuando alguien pida repuestos, para una orden de trabajo o para la faena, la nota aparece aquí mientras le quede una línea por resolver." }
+    case "por_revisar": return { title: "No hay notas pendientes", description: "Cuando alguien pida repuestos para una orden de trabajo, la nota aparece aquí mientras le quede una línea por resolver." }
     case "en_compra": return { title: "No hay notas esperando su orden de compra", description: "Aquí quedan las notas cuyos repuestos ya se enviaron a compra y todavía no tienen una orden de compra emitida." }
     case "en_recepcion": return { title: "No hay notas esperando su recepción", description: "Aquí quedan las notas con orden de compra emitida, o recibidas en parte, mientras falte que el repuesto llegue a la faena." }
     case "cerradas": return { title: "Aún no hay notas cerradas", description: "Una nota se cierra cuando todo lo pedido llegó a la faena o se sacó de la bodega; también quedan aquí las rechazadas y las anuladas, con su motivo." }
@@ -122,7 +122,7 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
     <PageContainer>
       <PageHeader
         title="Notas de pedido"
-        description="Repuestos que se piden para las órdenes de trabajo y para las faenas."
+        description="Repuestos que se piden para una orden de trabajo."
         headerActions={onConciliation ? undefined : <HeaderSignals signals={headerSignals} allClearLabel="Sin urgentes" />}
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Notas de pedido" }]}
         actions={(canExport && !onConciliation) || canCreate ? (

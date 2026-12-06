@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Plus } from "@phosphor-icons/react"
 import { createPartsNoteAction } from "@/app/(app)/mantencion/notas-pedido/nueva/actions"
@@ -209,6 +210,12 @@ export function NewNoteForm({ userId, options, initial }: {
                 placeholder="Busca por folio o equipo"
                 disabled={!draft.worksiteId}
               />
+              {/* Sin OT abiertas el formulario no puede avanzar: el aviso lleva a crear la orden que falta (UIUX-226). */}
+              {draft.worksiteId && orderOptions.length === 0 && (
+                <Link href="/mantencion/ot" className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-primary-ink)] underline underline-offset-2 sm:min-h-0">
+                  Abrir una orden de trabajo
+                </Link>
+              )}
             </Field>
           </div>
           {/* Con OT (siempre) se pregunta si el equipo está detenido (lo mismo que en la app, UI-NP-25). */}

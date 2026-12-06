@@ -5,9 +5,10 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
-import { EQUIPMENT_STATE_LABEL } from "@/lib/mantencion/format"
+import { EQUIPMENT_STATE_LABEL, formatNumber } from "@/lib/mantencion/format"
 import { MANT_EQUIPMENT_STATES } from "@/lib/mantencion/types"
 import { NO_SCHEDULE, dueWithinLabel, parseEquipmentListFilters } from "@/lib/services/mantencion/equipment-list"
 
@@ -28,7 +29,7 @@ export interface EquipmentFilterOptions {
 }
 
 /** Todo lo que la barra escribe en la URL: «Limpiar filtros» los quita todos. */
-const FILTER_KEYS = ["q", "faena", "tipo", "pauta", "estado", "estimacionGps", "bajas", "taller", "vence", "telemetria"] as const
+const FILTER_KEYS = ["q", "faena", "tipo", "pauta", "estado", "estimacionGps", "bajas", "taller", "vence", "telemetria", "atencion"] as const
 
 /**
  * Casilla ligada a un parámetro de la URL. Responde al toque antes de que termine la navegación y, si la URL
@@ -50,7 +51,7 @@ function useUrlToggle(urlValue: boolean) {
  * URL (`router.replace`, sin mover el scroll), así que el panel puede enlazar con
  * `?estado=vencida` o `?taller=1` y el filtro sobrevive a recargar la página.
  */
-export function EquipmentFilters({ options, canViewGps = true, allWorksitesLabel = ALL_WORKSITES_LABEL }: { options: EquipmentFilterOptions; canViewGps?: boolean; /** Rótulo de «todas» del selector de faena según el alcance (`allWorksitesLabel`); sin él, el global. */ allWorksitesLabel?: string }) {
+export function EquipmentFilters({ options, canViewGps = true, attentionCount = 0, allWorksitesLabel = ALL_WORKSITES_LABEL }: { options: EquipmentFilterOptions; canViewGps?: boolean; /** Equipos vencidos o próximos del alcance: el contador del control «Requiere tu atención». */ attentionCount?: number; /** Rótulo de «todas» del selector de faena según el alcance (`allWorksitesLabel`); sin él, el global. */ allWorksitesLabel?: string }) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters()
   const filters = parseEquipmentListFilters(Object.fromEntries(searchParams.entries()))
   const [includeRetired, setIncludeRetired] = useUrlToggle(filters.includeRetired)
@@ -78,6 +79,8 @@ export function EquipmentFilters({ options, canViewGps = true, allWorksitesLabel
   if (filters.dueWithinDays !== undefined) chips.push({ key: "vence", label: "Preventiva", value: String(filters.dueWithinDays), displayValue: dueWithinLabel(filters.dueWithinDays) })
   // «Equipos Cat» del Panel llega con `?telemetria=alerta`: tampoco tiene control, sólo su chip.
   if (filters.telematicsAlert) chips.push({ key: "telemetria", label: "Telemetría Cat", value: "alerta", displayValue: "con alerta" })
+  // «Requiere tu atención» se lee en su control segmentado de la barra: el chip no se repite.
+  if (filters.attention) chips.push({ key: "atencion", label: "Atención", value: "1", displayValue: "requiere tu atención", inBar: true })
   if (filters.includeRetired && filters.state !== "baja") chips.push({ key: "bajas", label: "Incluye", value: "1", displayValue: "dados de baja" })
 
   // Cuatro filtros de uso diario a la vista (A2); el resto va en «Más filtros de equipos», con el número de los que están puestos.
@@ -121,6 +124,15 @@ export function EquipmentFilters({ options, canViewGps = true, allWorksitesLabel
         </div>
       )}
     >
+      {/* TB5: el filtro de lo accionable va primero, con el mismo criterio que la OT de la fila (`offersWorkOrderAction`). */}
+      <SegmentedControl
+        ariaLabel="Filtrar por atención requerida"
+        variant="segmented"
+        items={[
+          { key: "todos", label: "Todos", active: !filters.attention, onClick: () => setFilter("atencion", null) },
+          { key: "atencion", label: `Requiere tu atención (${formatNumber(attentionCount)})`, active: filters.attention === true, onClick: () => setFilter("atencion", "1") },
+        ]}
+      />
       <FilterSearchInput
         param="q"
         pageKeys={[]}

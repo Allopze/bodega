@@ -2,7 +2,7 @@ import {
   RENEW_BEFORE_MS, clearPin, credentialExpired, getAccount, getActiveAccountId, listAccounts, registerDeviceAccount, setActiveAccount,
   type RegisterResult,
 } from "./accounts"
-import { checkFreshness, type FreshnessOptions } from "./freshness"
+import { checkFreshness, PROBE_FIRST_ENTRY_TIMEOUT_MS, type FreshnessOptions } from "./freshness"
 import { getDeviceId, getMeta, setMeta } from "./meta"
 import { requeueAuthor } from "./queue"
 
@@ -33,13 +33,15 @@ export interface BootstrapInput {
   }
   /** El HTML se renderizó hace poco: viene del servidor, no del caché sin señal. */
   fresh: boolean
+  /** Hay red, pero la consulta de frescura agotó su tiempo: la plataforma tarda, no falta señal (UIUX-106). */
+  slow?: boolean
   /** La plataforma contestó con un 5xx al arrancar: sin cuenta guardada se dice eso y no «sin señal». */
   serverDown?: boolean
   register?: () => Promise<RegisterResult>
   now?: number
 }
 
-export type Blocker = null | "needs-signal" | "server-down" | "no-permission" | "revoked"
+export type Blocker = null | "needs-signal" | "slow" | "server-down" | "no-permission" | "revoked"
 
 export interface BootstrapResult {
   deviceId: string
@@ -75,8 +77,9 @@ export async function bootstrapDevice(input: BootstrapInput): Promise<BootstrapR
   const newLogin = input.fresh && (lastSessionUserId !== input.sessionUser.id || newSessionSameUser)
   let blocker: Blocker = null
   let serverDown = input.serverDown ?? false
+  let slowFailure = false
 
-  const needsCredential = input.fresh && (
+  const needsCredential = (input.fresh || (input.slow && !sessionAccount)) && (
     !sessionAccount
     || sessionAccount.status === "needs_login"
     || credentialExpired(sessionAccount, now)
@@ -92,6 +95,10 @@ export async function bootstrapDevice(input: BootstrapInput): Promise<BootstrapR
     } else if (result.failure.kind === "retry" && !result.failure.network) {
       // La plataforma contestó, pero mal (5xx, o algo que no es suyo): no es falta de señal.
       serverDown = true
+    } else if (result.failure.kind === "retry" && result.failure.network && input.slow) {
+      // La sonda ya había agotado su tiempo con red: el registro sin respuesta dice que la plataforma
+      // tarda (o no contesta), no que el teléfono esté sin señal (UIUX-106).
+      slowFailure = true
     }
   }
   if (input.fresh) {
@@ -113,7 +120,7 @@ export async function bootstrapDevice(input: BootstrapInput): Promise<BootstrapR
   if (!target) target = sessionAccount?.userId ?? accounts[0]?.userId ?? null
 
   if (target !== stored) await setActiveAccount(target)
-  if (!target && !blocker) blocker = serverDown ? "server-down" : "needs-signal"
+  if (!target && !blocker) blocker = serverDown ? "server-down" : (input.slow || slowFailure) ? "slow" : "needs-signal"
 
   const active = target ? await getAccount(target) : null
   return { deviceId, activeUserId: target, blocker, pinSetupFor: active && !active.pin ? active.userId : null }
@@ -136,8 +143,12 @@ export interface OpenAppInput {
  * cosas distintas al mecánico: moverse de lugar o esperar).
  */
 export async function openApp(input: OpenAppInput): Promise<BootstrapResult> {
-  const { fresh, reachability } = await checkFreshness(input.renderedAt, input.freshness)
-  const result = await bootstrapDevice({ sessionUser: input.sessionUser, fresh, serverDown: reachability === "server-error" })
+  // En el primer ingreso (el teléfono no tiene ninguna cuenta guardada) la sonda es la puerta de entrada y una
+  // conexión de faena puede tardar: se le da más tiempo que cuando ya hay con qué entrar sin ella (UIUX-106).
+  const firstEntry = input.freshness?.timeoutMs === undefined && (await listAccounts()).length === 0
+  const freshness = firstEntry ? { ...input.freshness, timeoutMs: PROBE_FIRST_ENTRY_TIMEOUT_MS } : input.freshness
+  const { fresh, reachability } = await checkFreshness(input.renderedAt, freshness)
+  const result = await bootstrapDevice({ sessionUser: input.sessionUser, fresh, slow: reachability === "slow", serverDown: reachability === "server-error" })
   if (result.blocker === "server-down") throw new Error(SERVER_DOWN_MESSAGE)
   return result
 }

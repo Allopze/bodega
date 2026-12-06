@@ -8,10 +8,11 @@ import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { useXlsxExport } from "@/components/ui/export-button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Field } from "@/components/ui/field"
 import { usePdfDownload } from "@/components/ui/pdf-download-button"
 import { Textarea } from "@/components/ui/textarea"
+import { useLocalStorageState } from "@/lib/hooks/use-local-storage-state"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
 import type { MantRecordStatus, MantReview } from "@/lib/mantencion/types"
@@ -26,18 +27,18 @@ export interface RecordActionsProps {
   canObserve: boolean
   canReview: boolean
   /**
-   * El registro es de quien mira y por eso no tiene «Marcar revisado» (UI-REG-4): el texto que va en su lugar
+  * El registro es de quien mira y por eso no tiene «Marcar revisado» (UI-REG-4): el texto que va en su lugar
    * («Lo registraste tú: lo revisa otra persona.»). `null` si no corresponde.
    */
   ownReviewNote?: string | null
   canVoid: boolean
   /**
-   * Adónde lleva «Crear registro corregido» (la app del mecánico, con la OT si la hay). `null` cuando quien mira
+  * Adónde lleva «Crear registro corregido» (la app del mecánico, con la OT si la hay). `null` cuando quien mira
    * no puede abrir la app del mecánico: entonces no se ofrece.
    */
   correctHref: string | null
   /**
-   * Se llegó desde una lista: «Marcar revisado» sigue con el siguiente de ESA lista. `nextHref`
+  * Se llegó desde una lista: «Marcar revisado» sigue con el siguiente de ESA lista. `nextHref`
    * es `null` cuando no queda ninguno, y entonces se vuelve a `listHref`. Sin lista (`null`), es
    * un simple «Marcar revisado».
    */
@@ -47,24 +48,41 @@ export interface RecordActionsProps {
 /** Lo que hay abierto encima de la página: mientras esté, la tecla R no marca nada detrás. */
 const OPEN_LAYER_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]'
 
+/** Clave de la preferencia que apaga el atajo (UIUX-105): quien lo sufre puede desactivarlo y queda en su navegador. */
+export const REVIEW_SHORTCUT_PREF_KEY = "mant:atajo-revisar"
+
+/** Qué rodea a la tecla: sin diálogo encima, con el foco dentro de estas acciones y con el atajo encendido. */
+export interface ReviewShortcutContext {
+  /** Hay un diálogo o un menú abierto encima de la página. */
+  layerOpen: boolean
+  /** El foco está dentro de la barra de acciones del registro (WCAG 2.2 2.1.4c, «activo sólo con el foco»). */
+  focusInside: boolean
+  /** Quien revisa apagó el atajo en «Más acciones». */
+  enabled: boolean
+}
+
 /**
- * ¿Esta tecla dispara «Marcar revisado y siguiente»? Sólo una «r» sin Ctrl, Alt ni Meta, con el foco fuera de un campo
- * de texto (escribir una observación no debe marcar el registro) y sin diálogo ni menú abierto.
+ * ¿Esta tecla dispara «Marcar revisado y siguiente»? Sólo una «r» sin Ctrl, Alt ni Meta (ni Shift: es una letra sola),
+ * con el foco DENTRO de estas acciones —no en cualquier parte de la página— y fuera de un campo de texto: escribir una
+ * observación no marca el registro. Es el patrón «activo sólo con el foco» de WCAG 2.2 2.1.4, y el atajo se puede apagar.
  */
 export function isReviewShortcut(
-  event: { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; repeat?: boolean; target: EventTarget | null },
-  layerOpen: boolean,
+  event: { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey?: boolean; repeat?: boolean; target: EventTarget | null },
+  context: ReviewShortcutContext,
 ): boolean {
+  if (!context.enabled || !context.focusInside || context.layerOpen) return false
   if (event.key !== "r" && event.key !== "R") return false
-  if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return false
-  if (layerOpen) return false
+  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.repeat) return false
   return !isEditableTarget(event.target)
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable) return true
-  return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"
+  if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT") return true
+  // Widgets que se escriben sin ser un input (el buscador de la jefatura, un editor de terceros): `role` de campo.
+  const role = target.getAttribute("role")
+  return role === "textbox" || role === "combobox" || role === "searchbox" || role === "spinbutton"
 }
 
 /**
@@ -78,13 +96,17 @@ function isEditableTarget(target: EventTarget | null): boolean {
  *
  * Marcar revisado es rutina: no pide confirmación. Los diálogos que quedan son
  * los de escribir algo (observar) o destruir algo (anular), con el verbo en el
- * botón; nunca `window.confirm`.
+ * botón; nunca `window.confirm`. La excepción es el atajo de teclado, que sí confirma
+ * (UIUX-105): una «r» pulsada sin querer cerraba observaciones abiertas y pasaba al
+ * siguiente registro sin vuelta atrás.
  */
 export function RecordActions({ recordId, folio, status, review, canExport, canObserve, canReview, ownReviewNote = null, canVoid, correctHref, queue }: RecordActionsProps) {
   const router = useRouter()
+  const barRef = React.useRef<HTMLDivElement | null>(null)
   const [observeOpen, setObserveOpen] = React.useState(false)
   const [voidOpen, setVoidOpen] = React.useState(false)
   const [afterVoidOpen, setAfterVoidOpen] = React.useState(false)
+  const [shortcutAskOpen, setShortcutAskOpen] = React.useState(false)
   const [text, setText] = React.useState("")
   const observe = useOperation()
   const reviewOp = useOperation()
@@ -96,14 +118,20 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
   const label = folio ?? "el registro"
   // La tecla R sólo existe en la lista («Marcar revisado y siguiente»), y sólo mientras el botón se puede pulsar.
   const shortcutOn = queue !== null && active && canReview && review !== "revisado" && !reviewOp.pending
-
+  // Y se puede apagar (UIUX-105): la preferencia queda en el navegador de quien revisa, no en el registro.
+  const [shortcutEnabled, setShortcutEnabled] = useLocalStorageState(
+    REVIEW_SHORTCUT_PREF_KEY,
+    true,
+    (stored) => stored !== "0",
+    (next) => (next ? "1" : "0"),
+  )
+  const shortcutLive = shortcutOn && shortcutEnabled
   /** Cerrar «Observar» descarta lo escrito: lo que quedó a medias no pasa a otro registro ni a otra apertura (UI-REG-2). */
   function closeObserve() {
     setObserveOpen(false)
     setText("")
     observe.setMessage("")
   }
-
   /** Marca el registro y, si se llegó desde una lista, sigue con el siguiente de esa lista. */
   function markReviewed() {
     reviewOp.run(
@@ -124,21 +152,23 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
       (result) => toast.error(result.message ?? "No se pudo marcar el registro como revisado."),
     )
   }
-
-  // El atajo llama a la última versión de `markReviewed` (la de este render), sin volver a suscribir el listener en cada tecla.
-  const markRef = React.useRef(markReviewed)
-  React.useEffect(() => { markRef.current = markReviewed })
+  // El atajo pide confirmación (UIUX-105): la tecla no ejecuta nada por sí sola, abre el diálogo que dice qué va a pasar
+  // —incluidas las observaciones abiertas que quedarían cerradas— y sólo el botón del diálogo marca el registro.
   React.useEffect(() => {
-    if (!shortcutOn) return
+    if (!shortcutLive) return
     function onKeyDown(event: KeyboardEvent) {
-      if (!isReviewShortcut(event, document.querySelector(OPEN_LAYER_SELECTOR) !== null)) return
+      const focusInside = barRef.current?.contains(document.activeElement) ?? false
+      if (!isReviewShortcut(event, {
+        layerOpen: document.querySelector(OPEN_LAYER_SELECTOR) !== null,
+        focusInside,
+        enabled: shortcutEnabled,
+      })) return
       event.preventDefault()
-      markRef.current()
+      setShortcutAskOpen(true)
     }
     document.addEventListener("keydown", onKeyDown)
     return () => document.removeEventListener("keydown", onKeyDown)
-  }, [shortcutOn])
-
+  }, [shortcutLive, shortcutEnabled])
   function sendObservation(event: React.FormEvent) {
     event.preventDefault()
     observe.run(
@@ -150,18 +180,17 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
       },
     )
   }
-
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div ref={barRef} className="flex flex-wrap items-center gap-2">
       {active && canReview && review !== "revisado" && (
         <Button
           variant="primary"
           size="sm"
           loading={reviewOp.pending}
           onClick={markReviewed}
-          // El atajo sólo existe en la lista: aquí el nombre accesible y el `title` dicen la tecla.
-          aria-keyshortcuts={queue ? "R" : undefined}
-          title={queue ? "Marcar revisado y siguiente (tecla R)" : undefined}
+          // El atajo sólo existe en la lista y con el foco aquí: el nombre accesible y el `title` lo dicen (UIUX-105).
+          aria-keyshortcuts={shortcutLive ? "R" : undefined}
+          title={shortcutLive ? "Marcar revisado y siguiente (tecla R, con el foco aquí)" : undefined}
         >
           <CheckCircle className="h-4 w-4 shrink-0" weight="bold" aria-hidden />
           {queue ? "Marcar revisado y siguiente" : "Marcar revisado"}
@@ -176,7 +205,7 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
           Observar
         </Button>
       )}
-      {canExport && (
+      {(canExport || shortcutOn) && (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm">
@@ -185,10 +214,19 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => exporter.run()}>Exportar Excel</DropdownMenuItem>
-            <DropdownMenuItem disabled={pdf.pending} onSelect={() => pdf.download()}>
-              {pdf.pending ? "Generando PDF…" : "Descargar PDF"}
-            </DropdownMenuItem>
+            {canExport && <DropdownMenuItem onSelect={() => exporter.run()}>Exportar Excel</DropdownMenuItem>}
+            {canExport && (
+              <DropdownMenuItem disabled={pdf.pending} onSelect={() => pdf.download()}>
+                {pdf.pending ? "Generando PDF…" : "Descargar PDF"}
+              </DropdownMenuItem>
+            )}
+            {canExport && shortcutOn && <DropdownMenuSeparator />}
+            {/* UIUX-105: quien no puede con la tecla la apaga; la preferencia queda en su navegador. */}
+            {shortcutOn && (
+              <DropdownMenuItem onSelect={() => setShortcutEnabled(!shortcutEnabled)}>
+                {shortcutEnabled ? "Desactivar la tecla R" : "Activar la tecla R"}
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -242,6 +280,21 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
           () => voidRecordAction({ recordId, reason }),
           () => { setVoidOpen(false); setAfterVoidOpen(true) },
         )}
+      />
+
+      {/* UIUX-105: la tecla R ya no marca nada sola. Abre este diálogo, que dice qué pasa y qué se cierra. */}
+      <ConfirmDialog
+        open={shortcutAskOpen}
+        onOpenChange={setShortcutAskOpen}
+        title={`Marcar ${label} como revisado`}
+        description={queue?.nextHref
+          ? "Pulsaste la tecla R. Se marca este registro como revisado y se sigue con el siguiente de la lista. Las observaciones abiertas quedan cerradas sin respuesta, y no hay forma de volver atrás."
+          : "Pulsaste la tecla R. Se marca este registro como revisado. Las observaciones abiertas quedan cerradas sin respuesta, y no hay forma de volver atrás."}
+        confirmLabel={queue?.nextHref ? "Marcar y seguir" : "Marcar revisado"}
+        cancelLabel="Cancelar"
+        loading={reviewOp.pending}
+        error={reviewOp.message}
+        onConfirm={() => { setShortcutAskOpen(false); markReviewed() }}
       />
 
       <Dialog open={afterVoidOpen} onOpenChange={setAfterVoidOpen}>

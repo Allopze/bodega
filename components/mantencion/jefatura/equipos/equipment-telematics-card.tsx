@@ -30,12 +30,11 @@ function FaultRow({ group, repeating }: { group: EquipmentFaultGroup; repeating:
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <PriorityBadge priority={SEVERITY_PRIORITY[group.severity] ?? "low"} label={group.severity} />
         {repeating && <Badge variant="signal" size="sm">Se repite</Badge>}
-        {/* Cat describe en inglés y a veces no describe: el código ocupa su lugar. */}
-        <span className="min-w-0 text-sm font-medium text-[var(--color-text)]">{group.description || group.code}</span>
+        {/* Cat describe en inglés y no hay diccionario: el código ocupa su lugar y la descripción va en el `title`. */}
+        <span className="min-w-0 font-mono text-sm font-medium text-[var(--color-text)]" title={group.description || undefined}>{group.code}</span>
       </div>
       <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
         {group.type} ·{" "}
-        {group.description && <><span className="whitespace-nowrap font-mono">{group.code}</span> · </>}
         {plural(group.rows, "registro", "registros")} ·{" "}
         {repeating && <>{formatNumber(group.rows7d)} en 7 días · </>}
         {/* Entera: la fecha y la hora no se parten entre renglones en la columna angosta. */}

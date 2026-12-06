@@ -19,8 +19,11 @@ export function DueSection({ rows, onPick }: { rows: FleetRow[]; onPick: (row: F
         <button key={row.eq.id} type="button" className="duerow" onClick={() => onPick(row)}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="c">{equipmentLabel(row.eq)}</div>
-            {/* Cifra y unidad no se parten en dos líneas: «faltan 986 km» va entera (UI-FIC-8). */}
-            <div className="d nw">{dueText(row.status, row.eq.unit)}</div>
+            {/* Cada tramo («Toca la de 160.000 km», «pasada por 2.831 km») va entero, pero la frase sí puede partir en
+                dos líneas: con `nw` en el contenedor entero se metía debajo de la etiqueta (UIUX-110, UI-FIC-8). */}
+            <div className="d">{dueText(row.status, row.eq.unit).split(" · ").map((part, index) => (
+              <span key={index}>{index > 0 ? " · " : ""}<span className="nw">{part}</span></span>
+            ))}</div>
           </div>
           {row.status.state === "vencida" ? <span className="dtag v">Vencida</span> : <span className="dtag p">Próxima</span>}
           <IconChevronRight />

@@ -31,6 +31,9 @@ import { listIncorporationCandidates } from "@/lib/services/mantencion/fleet-inc
 export const metadata: Metadata = { title: "Equipos" }
 export const dynamic = "force-dynamic"
 
+/** Los enlaces de acción del aviso: con alto táctil de 44 px en el teléfono (UIUX-236). */
+const CALLOUT_LINK = "inline-flex min-h-11 items-center font-semibold underline underline-offset-2 sm:min-h-0"
+
 export default async function EquipmentPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   let session
   try {
@@ -62,6 +65,12 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
   // La búsqueda (`?q=`) es del servidor: el campo va junto a los filtros y el término viaja en la URL.
   const rows = sortFleetByState(filterFleet(fleet, filters, { dueVehicleIds, telematicsAlertVehicleIds })).map(toEquipmentListRow)
     .filter((row) => !filters.q || matchesEquipmentSearch(row, filters.q))
+  // «Requiere tu atención (N)»: el mismo criterio de la OT de la fila, contado sin el propio filtro para que la cifra no
+  // cambie al pulsarlo, y con los demás filtros puestos para que diga cuántos de los equipos de la vista lo necesitan.
+  const attentionCount = filterFleet(fleet, { ...filters, attention: undefined }, { dueVehicleIds, telematicsAlertVehicleIds })
+    .map(toEquipmentListRow)
+    .filter((row) => offersWorkOrderAction(row) && (!filters.q || matchesEquipmentSearch(row, filters.q)))
+    .length
   const withoutSchedule = fleet.filter((row) => !row.retired && row.scheduleId === null).length
 
   type Choice = { value: string; label: string }
@@ -129,31 +138,31 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
               {showNoSchedule && (
                 <li>
                   {plural(withoutSchedule, "equipo activo no tiene", "equipos activos no tienen")} pauta. El mecánico no podrá registrarles una mantención preventiva.{" "}
-                  <Link href={`/mantencion/equipos?pauta=${NO_SCHEDULE}`} className="font-semibold underline underline-offset-2">Ver equipos sin pauta</Link>
+                  <Link href={`/mantencion/equipos?pauta=${NO_SCHEDULE}`} className={CALLOUT_LINK}>Ver equipos sin pauta</Link>
                 </li>
               )}
               {showWithoutReadings && (
                 <li>
                   {plural(withoutReadings, "equipo sin lecturas", "equipos sin lecturas")}. {canManage ? "Falta su lectura inicial: cárgala en su ficha o espera la primera firma." : "Falta la lectura inicial. La carga la jefatura de mantención."}{" "}
-                  <Link href="/mantencion/equipos?estado=sin_lecturas" className="font-semibold underline underline-offset-2">Ver equipos sin lecturas</Link>
+                  <Link href="/mantencion/equipos?estado=sin_lecturas" className={CALLOUT_LINK}>Ver equipos sin lecturas</Link>
                 </li>
               )}
               {showPendingFleet && (
                 <li>
                   {plural(pendingFleet, "vehículo de la flota aún no está", "vehículos de la flota aún no están")} en Mantención. Sólo falta su marca y su pauta.{" "}
-                  <Link href="/mantencion/equipos/incorporar" className="font-semibold underline underline-offset-2">Incorporar desde la flota</Link>
+                  <Link href="/mantencion/equipos/incorporar" className={CALLOUT_LINK}>Incorporar desde la flota</Link>
                 </li>
               )}
               {showBlockedFleet && (
                 <li>
                   {plural(blockedFleet, "vehículo necesita", "vehículos necesitan")} arreglo en Flota (código o patente) antes de incorporarse.{" "}
-                  <Link href="/mantencion/equipos/incorporar" className="font-semibold underline underline-offset-2">Ver cuáles</Link>
+                  <Link href="/mantencion/equipos/incorporar" className={CALLOUT_LINK}>Ver cuáles</Link>
                 </li>
               )}
             </ul>
           </Callout>
         )}
-        <EquipmentFilters options={options} canViewGps={canViewFleet} allWorksitesLabel={allWorksitesLabel(equipmentScope(viewer) === "all")} />
+        <EquipmentFilters options={options} canViewGps={canViewFleet} attentionCount={attentionCount} allWorksitesLabel={allWorksitesLabel(equipmentScope(viewer) === "all")} />
         <EquipmentTable rows={rows} canManage={canManage} canViewGps={canViewFleet} filtered={hasEquipmentListFilters(filters)} pendingFleet={pendingFleet} orderActions={orderActions} />
       </div>
     </PageContainer>

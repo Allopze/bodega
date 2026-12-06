@@ -4,6 +4,7 @@ import * as React from "react"
 import { PhotoLightbox, type LightboxPhoto } from "@/components/mantencion/jefatura/registros/photo-lightbox"
 import { driveLink } from "@/lib/mantencion/drive-link"
 import type { MatrixCheck } from "@/lib/services/mantencion/looker/types"
+import { PhotoThumb } from "./photo-thumb"
 
 /**
  * Fotos de una columna de la matriz. Las nativas se abren en el visor de siempre; las del
@@ -39,16 +40,15 @@ export function MatrixPhotos({
     <>
       <span className="mt-1 flex flex-wrap items-center gap-1">
         {photos.map((photo, index) => (
-          <button
+          <PhotoThumb
             key={photo.id}
-            type="button"
-            onClick={(event) => { event.stopPropagation(); setOpen(index) }}
-            className="overflow-hidden rounded border border-[var(--color-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
-            aria-label={`Ampliar ${photo.caption} del equipo ${equipment}`}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`/api/mantencion/fotos/${photo.id}`} alt="" loading="lazy" className="h-7 w-9 object-cover" />
-          </button>
+            photoId={photo.id}
+            alt=""
+            imgClassName="h-7 w-9 object-cover"
+            onOpen={() => setOpen(index)}
+            buttonLabel={`Ampliar ${photo.caption} del equipo ${equipment}`}
+            buttonClassName="overflow-hidden rounded border border-[var(--color-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+          />
         ))}
         {links.map((link) => (
           <a

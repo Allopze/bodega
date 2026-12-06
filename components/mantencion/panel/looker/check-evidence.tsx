@@ -4,6 +4,7 @@ import * as React from "react"
 import { Warning } from "@phosphor-icons/react"
 import { PhotoLightbox, type LightboxPhoto } from "@/components/mantencion/jefatura/registros/photo-lightbox"
 import type { CheckDetail, CheckPhoto } from "@/lib/services/mantencion/looker/equipment-check-summary"
+import { PhotoThumb } from "./photo-thumb"
 
 const MISSING = "Falta la foto: la pauta no debió cerrarse"
 
@@ -46,15 +47,14 @@ export function CheckEvidence({ detail, equipment }: { detail: CheckDetail; equi
             <p className="text-xs font-semibold text-[var(--color-text)]">{slot.label}</p>
             <div className="mt-2">
               {slot.photo.status === "native" ? (
-                <button
-                  type="button"
-                  onClick={() => setOpen(lightboxIndex.get(slot.key) ?? null)}
-                  aria-label={`Ampliar: ${slot.label.toLowerCase()} de la pauta de ${equipment}`}
-                  className="overflow-hidden rounded border border-[var(--color-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/api/mantencion/fotos/${slot.photo.id}`} alt="" loading="lazy" className="h-20 w-28 object-cover" />
-                </button>
+                <PhotoThumb
+                  photoId={slot.photo.id}
+                  alt=""
+                  imgClassName="h-20 w-28 object-cover"
+                  onOpen={() => setOpen(lightboxIndex.get(slot.key) ?? null)}
+                  buttonLabel={`Ampliar: ${slot.label.toLowerCase()} de la pauta de ${equipment}`}
+                  buttonClassName="overflow-hidden rounded border border-[var(--color-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+                />
               ) : slot.photo.status === "link" ? (
                 <a
                   href={slot.photo.url}

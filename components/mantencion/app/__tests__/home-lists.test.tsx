@@ -2,10 +2,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import type { CatalogObservation } from "@/lib/mantencion/contracts"
-import type { WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
+import type { FleetRow, WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
 import type { RecentRow } from "@/lib/mantencion/client/home-model"
-import { UUID, recordItem } from "@/lib/mantencion/client/__tests__/fixtures"
-import { ObservationLine, RecentSection, RejectedSection, WorkshopSection } from "../home-lists"
+import { UUID, equipment, recordItem } from "@/lib/mantencion/client/__tests__/fixtures"
+import { DueSection, ObservationLine, RecentSection, RejectedSection, WorkshopSection } from "../home-lists"
 
 const observation = (id: string, recordId: string): CatalogObservation => ({
   id, recordId, folio: "MP-BIO-0001", equipmentCode: "KA-140", text: "Falta la foto del sticker", by: "Alexis", createdAt: "2026-10-27T12:00:00.000Z", response: null,
@@ -83,5 +83,23 @@ describe("avisos del inicio", () => {
     expect(buttons).toEqual(["Corregir y reenviar", "Descartar"])
     fireEvent.click(screen.getByRole("button", { name: "Descartar KA-140" }))
     expect(onDiscard).toHaveBeenCalledWith(item)
+  })
+
+  it("UIUX-110: la frase de cuánto está vencida puede partir en dos líneas, pero cada cifra con su unidad no", () => {
+    const row: FleetRow = {
+      eq: equipment({ code: "KA-140", plate: "SGCP-84", worksiteName: "Cholguán" }),
+      schedule: null,
+      status: { state: "vencida", currentReading: null, nextReading: 160_000, remaining: -2_831, nextIntervalValue: 160_000, lastPreventive: null },
+      readings: [], initial: null, recentPreventives: [], chain: { covered: null, unresolved: false }, mine: true,
+    }
+    render(<DueSection rows={[row]} onPick={() => {}} />)
+
+    // El contenedor ya no queda en `nowrap`: es lo que metía la frase bajo la etiqueta «Vencida».
+    const line = screen.getByText(/Toca la de/).closest(".d")
+    expect(line?.classList.contains("nw")).toBe(false)
+    // Cada tramo, en cambio, sí: «pasada por 2.831 km» no se parte.
+    expect(screen.getByText("pasada por 2.831 km").className).toContain("nw")
+    expect(screen.getByText("Toca la de 160.000 km").className).toContain("nw")
+    expect(screen.getByText("Vencida")).toBeTruthy()
   })
 })

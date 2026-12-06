@@ -111,6 +111,28 @@ describe("«Vence en N días» como filtro de Equipos", () => {
   })
 })
 
+describe("«Requiere tu atención» como primer filtro de Equipos (UIUX-229)", () => {
+  it("es el primer control de la barra, con el contador en formato es-CL y la cifra cruda en el nombre accesible", () => {
+    const view = render(<EquipmentFilters options={OPTIONS} canViewGps attentionCount={1234} />)
+    expect(view.container.querySelector("button[aria-pressed]")?.textContent).toBe("Todos")
+    const attention = screen.getByRole("button", { name: "Requiere tu atención (1.234)" })
+    expect(attention.getAttribute("aria-pressed")).toBe("false")
+  })
+
+  it("pulsarlo escribe `atencion=1` y «Todos» lo quita", () => {
+    renderFilters()
+    fireEvent.click(screen.getByRole("button", { name: /Requiere tu atención/ }))
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/equipos?atencion=1", { scroll: false })
+  })
+
+  it("con `?atencion=1` queda activo y «Limpiar filtros» lo quita", () => {
+    renderFilters("atencion=1&faena=ws-1")
+    expect(screen.getByRole("button", { name: /Requiere tu atención/ }).getAttribute("aria-pressed")).toBe("true")
+    fireEvent.click(screen.getByRole("button", { name: /Limpiar filtros/ }))
+    expect(new URLSearchParams(String(nav.replace.mock.calls.at(-1)?.[0]).split("?")[1] ?? "").has("atencion")).toBe(false)
+  })
+})
+
 // La celda «Equipos Cat» del Panel llega a Equipos con `?telemetria=alerta`: sin control propio, sólo su chip, que lo quita.
 describe("«Telemetría Cat: con alerta» como filtro de Equipos", () => {
   it("con `?telemetria=alerta` muestra su chip «Telemetría Cat: con alerta»; quitarlo deja los demás filtros", () => {

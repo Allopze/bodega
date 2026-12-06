@@ -48,6 +48,11 @@ export interface EquipmentListFilters {
   telematicsAlert?: boolean
   /** «Mostrar dados de baja»: los incluye junto a los activos. */
   includeRetired: boolean
+  /**
+   * Sólo los equipos que requieren atención (`?atencion=1`): vencidos o próximos, la misma condición que ofrece la OT
+   * en la fila (`offersWorkOrderAction`). Es el primer control de la barra de Equipos (TB5).
+   */
+  attention?: boolean
   /** Búsqueda de texto de la lista (`?q=`): código, patente, tipo, marca, modelo, faena y pauta. Se aplica en el servidor. */
   q?: string
 }
@@ -76,6 +81,7 @@ export function parseEquipmentListFilters(raw: RawSearchParams): EquipmentListFi
     telematicsAlert: first(raw, "telemetria") === "alerta" ? true : undefined,
     // Pedir «Dado de baja» sin marcar la casilla igual tiene que mostrar las bajas.
     includeRetired: first(raw, "bajas") === "1" || knownState === "baja",
+    attention: first(raw, "atencion") === "1" ? true : undefined,
     q: first(raw, "q"),
   }
 }
@@ -100,7 +106,7 @@ export function dueWithinLabel(days: number): string {
 }
 
 export function hasEquipmentListFilters(filters: EquipmentListFilters): boolean {
-  return !!(filters.worksiteId || filters.typeId || filters.scheduleId || filters.state || filters.inWorkshop || filters.gpsEstimate || filters.includeRetired || filters.dueWithinDays !== undefined || filters.telematicsAlert || filters.q)
+  return !!(filters.worksiteId || filters.typeId || filters.scheduleId || filters.state || filters.inWorkshop || filters.gpsEstimate || filters.includeRetired || filters.dueWithinDays !== undefined || filters.telematicsAlert || filters.attention || filters.q)
 }
 
 /**
@@ -123,6 +129,7 @@ export function filterFleet(
     if (filters.state && row.status.state !== filters.state) return false
     if (filters.gpsEstimate && row.gpsStatus?.state !== filters.gpsEstimate) return false
     if (filters.inWorkshop && row.workshop === null) return false
+    if (filters.attention && !WORK_ORDER_ACTION_STATES.has(row.status.state)) return false
     return true
   })
 }

@@ -322,31 +322,37 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
   describe("«Equipos Cat» (fallas y equipos sin reportar de VisionLink)", () => {
     const region = () => screen.getByRole("region", { name: "Pendientes de hoy" })
 
-    it("con 1 equipo con fallas y 1 sin reportar, la celda trae ambos números y abre Equipos", () => {
+    it("con 1 equipo con fallas y 1 sin reportar, el aviso trae ambos números y abre Equipos", () => {
       render(<PanelToday {...base} inWorkshop={3} catAlerts={{ withAlerts: 1, notReporting: 1 }} />)
-      const link = screen.getByRole("link", { name: /Equipos Cat/ })
-      expect(link.textContent).toContain("1 con fallas · 1 sin reportar")
+      const link = screen.getByRole("link", { name: /Ver los equipos/ })
+      expect(region().textContent).toContain("1 equipo Cat con fallas · 1 sin reportar")
       // Lleva a su subconjunto (A1): los equipos en alerta, no la flota entera.
       expect(link.getAttribute("href")).toBe("/mantencion/equipos?telemetria=alerta")
     })
 
+    it("no es una quinta celda de la franja (regla A1, UIUX-233)", () => {
+      render(<PanelToday {...base} unassignedOrders={2} inWorkshop={3} pendingReview={5} overdue={4} dueIn7Days={4} catAlerts={{ withAlerts: 1, notReporting: 1 }} />)
+      // Cuatro celdas contadas: la quinta cifra ya no empuja el ancho de la franja. El aviso Cat vive fuera de la lista de cifras.
+      expect(within(region()).getAllByRole("link").filter((link) => !link.textContent?.includes("Ver los equipos"))).toHaveLength(4)
+      expect(region().querySelector("[aria-label='Equipos Cat']")).toBeNull()
+    })
+
     it("omite la parte que está en cero", () => {
       const { rerender } = render(<PanelToday {...base} catAlerts={{ withAlerts: 2, notReporting: 0 }} />)
-      expect(region().textContent).toContain("Equipos Cat")
-      expect(region().textContent).toContain("2 con fallas")
+      expect(region().textContent).toContain("2 equipos Cat con fallas")
       expect(region().textContent).not.toContain("sin reportar")
       rerender(<PanelToday {...base} catAlerts={{ withAlerts: 0, notReporting: 3 }} />)
       expect(region().textContent).toContain("3 sin reportar")
       expect(region().textContent).not.toContain("con fallas")
     })
 
-    it("con 0 y 0 no dibuja la celda", () => {
+    it("con 0 y 0 no dibuja el aviso", () => {
       render(<PanelToday {...base} inWorkshop={3} catAlerts={{ withAlerts: 0, notReporting: 0 }} />)
       expect(region().textContent).not.toContain("Equipos Cat")
-      expect(screen.queryByRole("link", { name: /Equipos Cat/ })).toBeNull()
+      expect(screen.queryByRole("link", { name: /Ver los equipos/ })).toBeNull()
     })
 
-    it("con catAlerts null (la carga falló) no dibuja la celda ni un cero falso", () => {
+    it("con catAlerts null (la carga falló) no dibuja el aviso ni un cero falso", () => {
       render(<PanelToday {...base} inWorkshop={3} catAlerts={null} />)
       expect(region().textContent).not.toContain("Equipos Cat")
     })
@@ -360,13 +366,13 @@ describe("franja de pendientes de «Hoy» del Panel de mantención", () => {
 
     it("con la faena elegida el enlace abre los equipos en alerta de esa faena, como las demás cifras", () => {
       render(<PanelToday {...base} catAlerts={{ withAlerts: 1, notReporting: 0 }} worksiteId="ws 1" />)
-      expect(hrefOf(/Equipos Cat/)).toBe("/mantencion/equipos?telemetria=alerta&faena=ws%201")
+      expect(hrefOf(/Ver los equipos/)).toBe("/mantencion/equipos?telemetria=alerta&faena=ws%201")
     })
 
-    it("va al final de la franja, después de las pendientes de siempre", () => {
+    it("va debajo de la franja, después de las pendientes de siempre", () => {
       render(<PanelToday {...base} unassignedOrders={2} inWorkshop={3} pendingReview={5} overdue={4} dueIn7Days={4} catAlerts={{ withAlerts: 1, notReporting: 1 }} />)
-      const labels = within(region()).getAllByRole("link").map((link) => link.textContent ?? "")
-      expect(labels[labels.length - 1]).toContain("Equipos Cat")
+      const links = within(region()).getAllByRole("link").map((link) => link.textContent ?? "")
+      expect(links[links.length - 1]).toContain("Ver los equipos")
     })
   })
 })

@@ -19,14 +19,14 @@ const WARNING_TEXT = "text-xs text-[var(--color-warning-ink)]"
 /** La nota que aclara la columna «Días en taller» (la estadía completa), visible bajo la lista en escritorio y en móvil. */
 const DAYS_NOTE_ID = "historial-dias-en-taller"
 
-/** Lo que dice la fila de «sin equipo» o «sin faena»: pendiente de conciliar en «Respuestas de formularios». */
+/** Lo que dice la fila de «sin equipo» o «sin faena»: la acción que lo resuelve (`Identificar`), y el estado en el `title`. */
 function ReviewNotes({ row }: { row: MaintenanceHistoryRow }) {
   const { detail } = row
   if (!detail.unlinkedEquipment && !detail.unlinkedWorksite && !detail.qualityNotes) return null
   return (
     <>
-      {detail.unlinkedEquipment && <span className={`block ${WARNING_TEXT}`}>Equipo sin identificar</span>}
-      {detail.unlinkedWorksite && <span className={`block ${WARNING_TEXT}`}>Faena sin identificar</span>}
+      {detail.unlinkedEquipment && <span className={`block ${WARNING_TEXT}`} title="Equipo sin identificar">Identificar equipo</span>}
+      {detail.unlinkedWorksite && <span className={`block ${WARNING_TEXT}`} title="Faena sin identificar">Identificar faena</span>}
       {detail.qualityNotes && <span className={`line-clamp-1 ${WARNING_TEXT}`} title={detail.qualityNotes}>Observación de calidad: {detail.qualityNotes}</span>}
     </>
   )

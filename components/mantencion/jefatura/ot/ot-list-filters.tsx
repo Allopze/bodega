@@ -30,7 +30,7 @@ export interface OtFilterEquipment {
  * campos con lupa no dejaban claro cuál usar. `?equipo=<id>` sigue siendo válido
  * (la ficha del equipo enlaza así a sus órdenes) y se ve como pastilla removible.
  */
-export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORKSITES_LABEL, openTab = false }: {
+export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORKSITES_LABEL, openTab = false, showMechanic = true }: {
   options: WorkOrderFilterOptions
   equipment: OtFilterEquipment[]
   /** Rótulo de «todas» del selector de faena según el alcance (`allWorksitesLabel`); sin él, el global. */
@@ -40,6 +40,8 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
    * y quitarlo vuelve a la lista por estado (UI-OT-17).
    */
   openTab?: boolean
+  /** Quien sólo ejecuta ve únicamente sus OT: «Todos los mecánicos» no puede mostrarle a nadie más (A5, UIUX-234). */
+  showMechanic?: boolean
 }) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters({ pageKey: "pagina" })
   const showWorksite = options.worksites.length > 1
@@ -108,7 +110,9 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
       {showWorksite && (
         <OptionSelect aria-label="Filtrar por faena" className={BAR_SELECT_CLASS} emptyLabel={allWorksitesLabel} options={worksiteOptions} value={worksiteId} onValueChange={(v) => setFilter("faena", v)} />
       )}
-      <OptionSelect aria-label="Filtrar por mecánico" className={BAR_SELECT_CLASS} emptyLabel="Todos los mecánicos" options={mechanicOptions} value={mechanicId} onValueChange={(v) => setFilter("mecanico", v)} />
+      {showMechanic && (
+        <OptionSelect aria-label="Filtrar por mecánico" className={BAR_SELECT_CLASS} emptyLabel="Todos los mecánicos" options={mechanicOptions} value={mechanicId} onValueChange={(v) => setFilter("mecanico", v)} />
+      )}
       {/* UI-OT-33: la fecha de la orden se elige con el control de período (regla A6), no con dos calendarios sueltos. */}
       <PeriodControl mode="range" from={from} to={to} groupLabel="Fecha de pedido" />
     </FilterToolbar>

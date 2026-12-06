@@ -16,7 +16,7 @@ import type { DeviceAccount, QueueRecordItem } from "@/lib/mantencion/client/typ
 import { plural } from "@/lib/mantencion/format"
 import { AppActionsProvider, AppDataProvider, TOAST_MS, type AppActions } from "./app-context"
 import { AppUpdater } from "./app-updater"
-import { Broken, Loading, NeedSignal, NoPermission, Revoked } from "./boot-screens"
+import { Broken, Loading, NeedSignal, NoPermission, Revoked, SlowPlatform } from "./boot-screens"
 import { ChoiceDialog, ConfirmDialog, CONTENT_ID, MODALS_ID } from "./dialog"
 import { DoneScreen } from "./done-screen"
 import { FlowScreen } from "./flow-screen"
@@ -217,6 +217,7 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
   else if (boot.status === "loading") content = <Loading />
   else if (boot.result.blocker === "no-permission") content = <NoPermission />
   else if (boot.result.blocker === "revoked") content = <Revoked onSignIn={() => void signOutToMantLogin()} />
+  else if (boot.result.blocker === "slow") content = <SlowPlatform onRetry={() => window.location.reload()} />
   else if (boot.result.blocker === "needs-signal" || !activeUserId) content = <NeedSignal onRetry={() => window.location.reload()} />
   else if (boot.result.pinSetupFor && !pinSetupDone) {
     content = <PinSetup userId={boot.result.pinSetupFor} name={sessionUser.name} onDone={() => setPinSetupDone(true)} />

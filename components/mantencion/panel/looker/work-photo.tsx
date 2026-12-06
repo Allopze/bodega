@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Warning } from "@phosphor-icons/react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { PhotoThumb } from "./photo-thumb"
 
 /**
  * Miniatura de la foto de respaldo de una correctiva. Se abre en un visor modal; la imagen
@@ -32,7 +33,6 @@ export function WorkPhoto({
   missingTone?: "warn" | "muted"
 }) {
   const [open, setOpen] = React.useState(false)
-  const [failed, setFailed] = React.useState(false)
   if (photoUrl) {
     return (
       <a
@@ -47,7 +47,7 @@ export function WorkPhoto({
       </a>
     )
   }
-  if (!photoId || failed) {
+  if (!photoId) {
     return missingTone === "warn" ? (
       <span className="inline-flex items-center gap-1 text-2xs font-medium text-[var(--color-warning-ink)]">
         <Warning size={12} weight="bold" aria-hidden />
@@ -57,34 +57,21 @@ export function WorkPhoto({
   }
   return (
     <>
-      <button
-        type="button"
-        onClick={(event) => { event.stopPropagation(); setOpen(true) }}
-        className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 overflow-hidden rounded border border-[var(--color-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
-        aria-label={`Ampliar la foto de respaldo de ${alt}`}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={`/api/mantencion/fotos/${photoId}`}
-          alt=""
-          loading="lazy"
-          onError={() => setFailed(true)}
-          className={compact ? "h-7 w-9 object-cover" : "h-9 w-12 object-cover"}
-        />
-      </button>
+      <PhotoThumb
+        photoId={photoId}
+        alt=""
+        imgClassName={compact ? "h-7 w-9 object-cover" : "h-9 w-12 object-cover"}
+        onOpen={() => setOpen(true)}
+        buttonLabel={`Ampliar la foto de respaldo de ${alt}`}
+        buttonClassName="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 overflow-hidden rounded border border-[var(--color-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+      />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-3xl p-4" aria-describedby={undefined}>
           <DialogHeader className="mb-3 flex min-h-11 items-center pr-12 sm:min-h-7">
             <DialogTitle className="text-sm font-medium">Foto de respaldo de {alt}</DialogTitle>
           </DialogHeader>
           <DialogDescription className="sr-only">Vista ampliada de la foto del trabajo realizado.</DialogDescription>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={`/api/mantencion/fotos/${photoId}`}
-            alt={`Foto de respaldo de ${alt}`}
-            onError={() => { setFailed(true); setOpen(false) }}
-            className="max-h-[calc(min(90dvh,54rem)-6rem)] w-full object-contain"
-          />
+          <PhotoThumb photoId={photoId} alt={`Foto de respaldo de ${alt}`} imgClassName="max-h-[calc(min(90dvh,54rem)-6rem)] w-full object-contain" />
         </DialogContent>
       </Dialog>
     </>

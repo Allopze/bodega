@@ -26,7 +26,7 @@ const BASE = {
   canExport: true, canObserve: false, canReview: false, canVoid: false, correctHref: null, queue: null,
 }
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); localStorage.clear() })
 
 describe("RecordActions: exportar", () => {
   it("el Excel y el PDF van en «Más acciones»: la cabecera no corta la miga (2026-12-01)", async () => {
@@ -46,13 +46,11 @@ describe("RecordActions: exportar", () => {
     await waitFor(() => expect(downloaded).toHaveBeenCalledWith("registro-MP-BIO-0001.xlsx"))
     expect(exportRecordAction).toHaveBeenCalledWith({ recordId: "rec-1" })
   })
-
   it("sin permiso de exportar no se dibuja ninguna de las dos descargas", () => {
     render(<RecordActions {...BASE} canExport={false} />)
     expect(screen.queryByRole("button", { name: "Más acciones" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Descargar PDF" })).toBeNull()
   })
-
   it("si el servidor no genera el PDF, avisa con su mensaje `{ error }` y no baja nada", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "El registro no tiene PDF disponible." }), {
       status: 404, headers: { "Content-Type": "application/json" },
@@ -69,7 +67,6 @@ describe("RecordActions: exportar", () => {
 
 describe("RecordActions: observar", () => {
   const observable = { ...BASE, canObserve: true }
-
   it("cancelar descarta lo escrito: al volver a abrir, el campo sale vacío (UI-REG-2)", () => {
     render(<RecordActions {...observable} />)
     fireEvent.click(screen.getByRole("button", { name: "Observar" }))
@@ -78,7 +75,6 @@ describe("RecordActions: observar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Observar" }))
     expect((screen.getByLabelText(/¿Qué hay que revisar\?/) as HTMLTextAreaElement).value).toBe("")
   })
-
   it("al enviar, avisa con el mensaje del servidor además de cerrar (UI-REG-3)", async () => {
     observeRecordAction.mockResolvedValue({ ok: true, message: "Observación enviada al mecánico (MP-BIO-0001)." })
     render(<RecordActions {...observable} />)
@@ -88,7 +84,6 @@ describe("RecordActions: observar", () => {
     await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Observación enviada al mecánico (MP-BIO-0001)."))
     expect(observeRecordAction).toHaveBeenCalledWith({ recordId: "rec-1", text: "Falta la lectura" })
   })
-
   it("al cerrar con Esc, el foco vuelve al botón «Observar» (UI-TRV-17)", async () => {
     render(<RecordActions {...observable} />)
     const trigger = screen.getByRole("button", { name: "Observar" })
@@ -107,7 +102,6 @@ describe("RecordActions: lo propio", () => {
     expect(screen.queryByRole("button", { name: /Marcar revisado/ })).toBeNull()
     expect(screen.getByText("Lo registraste tú: lo revisa otra persona.")).toBeTruthy()
   })
-
   it("no lo dice si ya está revisado o anulado: ahí no falta nada", () => {
     const { unmount } = render(<RecordActions {...BASE} review="revisado" ownReviewNote="Lo registraste tú: lo revisa otra persona." />)
     expect(screen.queryByText(/lo revisa otra persona/)).toBeNull()
@@ -119,14 +113,16 @@ describe("RecordActions: lo propio", () => {
 
 describe("RecordActions: atajo R en «Marcar revisado y siguiente»", () => {
   const inQueue = { ...BASE, canReview: true, queue: { nextHref: "/mantencion/registros/rec-2", listHref: "/mantencion/registros" } }
-
+  /** El foco entra en la barra de acciones (WCAG 2.2 2.1.4c: el atajo vive sólo ahí). */
+  function focusBar() {
+    screen.getByRole("button", { name: "Marcar revisado y siguiente" }).focus()
+  }
   it("el botón declara la tecla en aria-keyshortcuts y en el title", () => {
     render(<RecordActions {...inQueue} />)
     const button = screen.getByRole("button", { name: "Marcar revisado y siguiente" })
     expect(button.getAttribute("aria-keyshortcuts")).toBe("R")
-    expect(button.getAttribute("title")).toBe("Marcar revisado y siguiente (tecla R)")
+    expect(button.getAttribute("title")).toBe("Marcar revisado y siguiente (tecla R, con el foco aquí)")
   })
-
   it("fuera de una lista no hay atajo: ni tecla ni declaración", () => {
     render(<RecordActions {...BASE} canReview />)
     const button = screen.getByRole("button", { name: "Marcar revisado" })
@@ -134,14 +130,23 @@ describe("RecordActions: atajo R en «Marcar revisado y siguiente»", () => {
     fireEvent.keyDown(document, { key: "r" })
     expect(markReviewedAction).not.toHaveBeenCalled()
   })
-
-  it("con el foco fuera de un campo, la R marca el registro", async () => {
+  it("con el foco en la barra, la R no marca nada sin confirmar: pide confirmación (UIUX-105)", async () => {
     markReviewedAction.mockResolvedValue({ ok: true, message: "Registro marcado como revisado." })
     render(<RecordActions {...inQueue} />)
+    focusBar()
     fireEvent.keyDown(document.body, { key: "r" })
+    // La tecla abre el diálogo y NO ejecuta la acción.
+    expect(await screen.findByRole("dialog")).toBeTruthy()
+    expect(markReviewedAction).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Marcar y seguir" }))
     await waitFor(() => expect(markReviewedAction).toHaveBeenCalledWith({ recordId: "rec-1" }))
   })
-
+  it("con el foco FUERA de la barra no dispara: teclear una «r» en la página no marca el registro", () => {
+    render(<RecordActions {...inQueue} />)
+    fireEvent.keyDown(document.body, { key: "r" })
+    expect(markReviewedAction).not.toHaveBeenCalled()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
   it("dentro de un campo de texto no dispara: escribir una observación no marca el registro", () => {
     render(<RecordActions {...inQueue} />)
     const field = document.createElement("input")
@@ -154,23 +159,46 @@ describe("RecordActions: atajo R en «Marcar revisado y siguiente»", () => {
       field.remove()
     }
   })
-
   it("con un diálogo abierto no dispara", () => {
     render(<RecordActions {...inQueue} canObserve />)
     fireEvent.click(screen.getByRole("button", { name: "Observar" }))
-    fireEvent.keyDown(document.body, { key: "r" })
+    // Con el diálogo abierto el foco queda atrapado dentro y la barra no es
+    // alcanzable; la tecla se pulsa sobre el propio diálogo.
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "r" })
     expect(markReviewedAction).not.toHaveBeenCalled()
   })
-
-  it("las combinaciones con Ctrl, Alt o Meta no cuentan, ni la tecla repetida", () => {
+  it("se puede apagar: con la preferencia en «0» la R no hace nada (UIUX-105)", () => {
+    localStorage.setItem("mant:atajo-revisar", "0")
+    render(<RecordActions {...inQueue} />)
+    focusBar()
+    fireEvent.keyDown(document.body, { key: "r" })
+    expect(markReviewedAction).not.toHaveBeenCalled()
+    expect(screen.queryByRole("dialog")).toBeNull()
+    localStorage.clear()
+  })
+  it("las combinaciones con Ctrl, Alt, Meta o Shift no cuentan, ni la tecla repetida", () => {
     const base = { key: "r", ctrlKey: false, altKey: false, metaKey: false, target: document.body }
-    expect(isReviewShortcut(base, false)).toBe(true)
-    expect(isReviewShortcut({ ...base, key: "R" }, false)).toBe(true)
-    expect(isReviewShortcut({ ...base, ctrlKey: true }, false)).toBe(false)
-    expect(isReviewShortcut({ ...base, altKey: true }, false)).toBe(false)
-    expect(isReviewShortcut({ ...base, metaKey: true }, false)).toBe(false)
-    expect(isReviewShortcut({ ...base, repeat: true }, false)).toBe(false)
-    expect(isReviewShortcut({ ...base, key: "s" }, false)).toBe(false)
-    expect(isReviewShortcut(base, true)).toBe(false)
+    const on = { layerOpen: false, focusInside: true, enabled: true }
+    expect(isReviewShortcut(base, on)).toBe(true)
+    expect(isReviewShortcut({ ...base, key: "R" }, on)).toBe(true)
+    expect(isReviewShortcut({ ...base, ctrlKey: true }, on)).toBe(false)
+    expect(isReviewShortcut({ ...base, altKey: true }, on)).toBe(false)
+    expect(isReviewShortcut({ ...base, metaKey: true }, on)).toBe(false)
+    expect(isReviewShortcut({ ...base, shiftKey: true }, on)).toBe(false)
+    expect(isReviewShortcut({ ...base, repeat: true }, on)).toBe(false)
+    expect(isReviewShortcut({ ...base, key: "s" }, on)).toBe(false)
+    expect(isReviewShortcut(base, { ...on, layerOpen: true })).toBe(false)
+    // Fuera de la barra de acciones o apagado por quien revisa: no dispara (UIUX-105).
+    expect(isReviewShortcut(base, { ...on, focusInside: false })).toBe(false)
+    expect(isReviewShortcut(base, { ...on, enabled: false })).toBe(false)
+    // Un widget que se escribe sin ser <input> (role de campo) tampoco.
+    const combobox = document.createElement("div")
+    combobox.setAttribute("role", "combobox")
+    document.body.append(combobox)
+    try {
+      expect(isReviewShortcut({ ...base, target: combobox }, on)).toBe(false)
+    } finally {
+      combobox.remove()
+    }
   })
 })

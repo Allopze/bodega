@@ -195,7 +195,7 @@ describe("HistoryTable: una fila de escritorio y una tarjeta móvil por trabajo"
 })
 
 describe("HistoryTable: avisos de revisión", () => {
-  it("un trabajo sin equipo ni faena vinculados lo avisa en la fila y en la tarjeta", () => {
+  it("un trabajo sin equipo ni faena vinculados dice la acción que lo resuelve, con el estado en el title (UIUX-231)", () => {
     const { table } = renderTable([row({
       vehicleId: null,
       equipmentLabel: "Texto del formulario",
@@ -204,11 +204,11 @@ describe("HistoryTable: avisos de revisión", () => {
       detail: { unlinkedEquipment: true, unlinkedWorksite: true },
     })])
     const tr = rowOf(table, "Cambio de bomba hidráulica")
-    expect(within(tr).getByText("Equipo sin identificar")).toBeDefined()
-    expect(within(tr).getByText("Faena sin identificar")).toBeDefined()
+    expect(within(tr).getByText("Identificar equipo")).toHaveAttribute("title", "Equipo sin identificar")
+    expect(within(tr).getByText("Identificar faena")).toHaveAttribute("title", "Faena sin identificar")
     const revisar = fieldOf(cardOf("Texto del formulario"), "Revisar")
-    expect(within(revisar).getByText("Equipo sin identificar")).toBeDefined()
-    expect(within(revisar).getByText("Faena sin identificar")).toBeDefined()
+    expect(within(revisar).getByText("Identificar equipo")).toBeDefined()
+    expect(within(revisar).getByText("Identificar faena")).toBeDefined()
   })
 
   it("la observación de calidad sale con su texto, y el texto completo queda en el atributo title", () => {
@@ -219,8 +219,8 @@ describe("HistoryTable: avisos de revisión", () => {
 
   it("un trabajo con equipo, faena y datos completos no lleva ningún aviso de revisión", () => {
     const { table } = renderTable([row()])
-    expect(within(table).queryByText("Equipo sin identificar")).toBeNull()
-    expect(within(table).queryByText("Faena sin identificar")).toBeNull()
+    expect(within(table).queryByText("Identificar equipo")).toBeNull()
+    expect(within(table).queryByText("Identificar faena")).toBeNull()
     expect(within(table).queryByText(/Observación de calidad/)).toBeNull()
     expect(within(cardOf("EQ-01 · ABCD12")).queryByText("Revisar", { selector: "dt" })).toBeNull()
   })

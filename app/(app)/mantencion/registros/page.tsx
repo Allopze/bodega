@@ -119,7 +119,9 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
     plainQueue ? loadPanelQueueCounts(session, viewer, query.filters.worksiteId) : Promise.resolve(null),
   ])
 
-  const reviewTabs = buildReviewTabs(reviewCounts)
+  // Las pestañas de revisión sólo existen para quien revisa: al mecánico le mostrarían tres colas vacías que no son suyas
+  // (A5/A2, UIUX-234). Él ve «Todos», que es lo que firmó.
+  const reviewTabs = canReview ? buildReviewTabs(reviewCounts) : [{ value: "todos", label: "Todos" }]
   const pagination = resolvePagination({ pageParam: String(list.page), totalItems: list.total, pageSize: RECORDS_PAGE_SIZE })
   // La pestaña de revisión no es un «filtro» para el aviso de lista vacía: vaciarla es una buena noticia, no un error de filtros.
   const filtered = hasRecordFilters({ ...query.filters, review: undefined })
@@ -185,7 +187,8 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
     <PageContainer>
       <PageHeader
         title="Registros firmados"
-        description="Revisa, observa o anula lo que firmaron los mecánicos."
+        // Quien sólo ve lo propio no revisa ni anula: su descripción es la de su trabajo, no la de la jefatura (UIUX-234).
+        description={canReview ? "Revisa, observa o anula lo que firmaron los mecánicos." : "Lo que firmaste en la app, con su revisión."}
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Registros firmados" }]}
         actions={
           <>

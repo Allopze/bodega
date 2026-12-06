@@ -8,6 +8,8 @@ import { RECORD_KIND_LABELS, actionTypeText, laborHoursText, otEventLabel, OT_ST
 import { sortEventsNewestFirst } from "./ot-format"
 
 const LINK = "text-sm font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
+/** El folio es la acción de su propio renglón: 44 px de alto en el teléfono (UIUX-236). */
+const FOLIO_LINK = `${LINK} inline-flex min-h-11 items-center sm:min-h-0`
 
 /** Qué cambió, en una línea, para los eventos que traen un `changeSet` que importa. */
 function changeText(event: WorkOrderEventDetail): string | null {
@@ -150,7 +152,7 @@ export function OtLinks({ detail }: { detail: WorkOrderDetail }) {
                   <li key={record.id} className="flex items-baseline justify-between gap-3 py-2">
                     <span className="min-w-0 text-sm">
                       {record.canOpen
-                        ? <Link href={`/mantencion/registros/${record.id}`} className={`${LINK} font-mono`}>{label}</Link>
+                        ? <Link href={`/mantencion/registros/${record.id}`} className={`${FOLIO_LINK} font-mono`}>{label}</Link>
                         : <span className="font-mono font-semibold">{label}</span>}
                       <span className="block text-xs text-[var(--color-text-muted)]">
                         {RECORD_KIND_LABELS[record.kind]} · {formatDate(record.workDate)}

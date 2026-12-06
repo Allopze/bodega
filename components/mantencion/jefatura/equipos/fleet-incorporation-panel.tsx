@@ -346,7 +346,7 @@ export function FleetIncorporationPanel({ candidates, brands, schedules, today, 
         )}
         <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
           {worksites.length > 1 && (
-            <OptionSelect aria-label="Filtrar por faena" className="h-9 w-full sm:w-52" emptyLabel={allWorksitesLabel} options={worksites} value={worksiteId} onValueChange={setWorksiteId} />
+            <OptionSelect aria-label="Filtrar por faena" className="h-11 w-full sm:h-9 sm:w-52" emptyLabel={allWorksitesLabel} options={worksites} value={worksiteId} onValueChange={setWorksiteId} />
           )}
           {selected.size > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Aplicar a los marcados">
@@ -356,12 +356,12 @@ export function FleetIncorporationPanel({ candidates, brands, schedules, today, 
                 options={brandOptions} value="" allowCustomValue={canCreateBrands} onChange={(value) => { if (value.trim()) applyToSelected({ brand: value }) }}
               />
               <OptionSelect
-                aria-label="Unidad para todos los marcados" className="h-9 w-full sm:w-40" placeholder="Unidad para todos"
+                aria-label="Unidad para todos los marcados" className="h-11 w-full sm:h-9 sm:w-40" placeholder="Unidad para todos"
                 options={UNIT_OPTIONS} value="" onValueChange={applyUnitToSelected}
               />
               {[...selectedUnits].map((unit) => (
                 <OptionSelect
-                  key={unit} aria-label={`Pauta para los marcados que se miden en ${unitName(unit)}`} className="h-9 w-full sm:w-52"
+                  key={unit} aria-label={`Pauta para los marcados que se miden en ${unitName(unit)}`} className="h-11 w-full sm:h-9 sm:w-52"
                   placeholder={selectedUnits.size > 1 ? `Pauta (${unitName(unit)})` : "Pauta para todos"}
                   options={scheduleOptions(unit)} value="" onValueChange={(value) => applyToSelected({ scheduleId: value, unit })}
                 />

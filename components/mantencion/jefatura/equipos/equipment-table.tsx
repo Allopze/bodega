@@ -152,8 +152,9 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
   }, [rows, sort])
 
   const creatable = React.useMemo(() => new Set(orderActions?.newOrder.equipment.map((item) => item.id) ?? []), [orderActions])
-  // «Estimación GPS» sólo cuando alguna fila de la lista tiene el dato: una columna entera de «—» no informa nada.
-  const showGps = canViewGps && visible.some((row) => row.gpsState !== null)
+  // «Estimación GPS» sólo cuando al menos una de cada cinco filas trae el dato (TB2): con 2 de 50 la columna es «—» y empuja fuera de pantalla las acciones.
+  const gpsRows = canViewGps ? visible.filter((row) => row.gpsState !== null).length : 0
+  const showGps = gpsRows > 0 && gpsRows * 5 >= visible.length
   const columns = showGps ? COLUMNS : COLUMNS.filter((column) => column.label !== "Estimación GPS")
   const actionOf = (row: EquipmentListRow) => rowOrderAction(row, orderActions, creatable)
   const showActions = visible.some((row) => actionOf(row) !== null)
@@ -234,7 +235,7 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
           )
         })}
       </ul>
-      <TableRoot aria-label="Equipos de mantención" className="hidden md:block">
+      <TableRoot aria-label="Equipos de mantención" className="hidden md:block" scrollHint>
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -291,6 +292,11 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
                     <EquipmentStateBadge size="default" state={row.state} workshop={row.inWorkshop ? { days: row.workshopDays ?? null } : null} />
                     {row.inWorkshop && row.workshopStale && (
                       <div className="mt-1 text-xs font-semibold text-[var(--color-signal-ink)]">Sin actualizar</div>
+                    )}
+                    {!showGps && row.gpsState && (
+                      <div className="mt-1 whitespace-nowrap text-xs text-[var(--color-text-muted)]" title={GPS_HELP}>
+                        {MANT_GPS_SOURCE_LABEL[row.gpsSource ?? "gps"]}: {EQUIPMENT_STATE_LABEL[row.gpsState]}
+                      </div>
                     )}
                   </TableCell>
                   {showActions && (

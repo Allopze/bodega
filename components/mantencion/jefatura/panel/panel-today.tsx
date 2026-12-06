@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
 import { DUE_SOON_DAYS } from "@/lib/services/mantencion/equipment-list"
 import type { PanelQueueCounts, QueueOrderAction } from "@/lib/services/mantencion/panel"
@@ -183,19 +184,17 @@ export function catAlertsHref(worksiteId: string | null): string {
 
 /**
  * «Equipos Cat · 2 con fallas · 1 sin reportar»: un aviso, no un pendiente de todos los días. Sólo existe si hay algo que
- * avisar: sin lectura (`null`: la consulta falló) o con 0 y 0 no se dibuja, ni siquiera como «Ninguno», para no sumar una
- * cuarta o quinta cifra de relleno a la franja. La frase omite la parte en cero. Va como texto (`valueKind: "text"`): son
- * dos cuentas que se solapan (un equipo puede estar en ambas), así que no hay una cifra única que no mienta.
+ * avisar: sin lectura (`null`: la consulta falló) o con 0 y 0 no se dibuja. Va como aviso bajo la franja y no como celda:
+ * A1 admite cuatro cifras y ésta aparece y desaparece según el día (UIUX-233). La frase omite la parte en cero.
  */
-function catAlertsStat(alerts: CatAlerts | null, worksiteId: string | null): SummaryStat | null {
+function catAlertsText(alerts: CatAlerts | null): string | null {
   if (!alerts) return null
   const { withAlerts, notReporting } = alerts
   const parts = [
-    withAlerts > 0 ? `${formatQty(withAlerts)} con fallas` : null,
+    withAlerts > 0 ? `${formatQty(withAlerts)} ${withAlerts === 1 ? "equipo Cat con fallas" : "equipos Cat con fallas"}` : null,
     notReporting > 0 ? `${formatQty(notReporting)} sin reportar` : null,
   ].filter((part): part is string => part !== null)
-  if (parts.length === 0) return null
-  return { key: "equipos-cat", label: "Equipos Cat", value: parts.join(" · "), valueKind: "text", href: catAlertsHref(worksiteId) }
+  return parts.length > 0 ? parts.join(" · ") : null
 }
 
 /**
@@ -207,7 +206,8 @@ function catAlertsStat(alerts: CatAlerts | null, worksiteId: string | null): Sum
  * Cada cifra lleva a una lista que muestra exactamente lo que cuenta (DESIGN.md, «Drill-down»), con la faena elegida.
  * En cero no hay enlace: «Ninguna» no abre una lista vacía. `null` = la persona no puede ver ese dato (órdenes sin
  * `mant:ot:view_*`) o la consulta falló: la cifra no se ofrece en vez de mostrar un cero falso.
- * Cuatro cifras (regla A1), más «Equipos Cat» sólo cuando VisionLink avisa de fallas o de equipos sin reportar (`catAlertsStat`).
+ * Cuatro cifras (regla A1). «Equipos Cat» va aparte, como aviso bajo la franja, y sólo cuando VisionLink avisa de fallas o
+ * de equipos sin reportar (`catAlertsText`): con celda propia la franja pasaba a cinco y cambiaba de ancho según el día.
  * Las notas de pedido por resolver ya tienen su número en el menú: no se repiten aquí.
  *
  * Empieza por lo que le toca a quien mira (crítica 2026-12-01, tercera tanda, R2): «Órdenes por asignar» para quien asigna
@@ -280,14 +280,19 @@ export function PanelToday({
   }
   if (pendingReview !== null) stats.push(reviewStat({ pendingReview, canReview, queue, worksiteId }))
   if (overdue !== null && dueIn7Days !== null) stats.push(overdueStat(overdue, dueIn7Days, hrefs))
-  const cat = catAlertsStat(catAlerts, worksiteId)
-  if (cat) stats.push(cat)
-  if (stats.length === 0) return null
+  const catText = catAlertsText(catAlerts)
+  if (stats.length === 0 && !catText) return null
 
   return (
     // Sin título visible: la pestaña «Hoy» ya lo dice. El nombre accesible mantiene la franja como región.
     <section aria-label="Pendientes de hoy" className="mb-6">
-      <SummaryBar numerals="sans" stats={stats} />
+      {stats.length > 0 && <SummaryBar numerals="sans" stats={stats} />}
+      {catText && (
+        // Fuera de la franja (regla A1: cuatro cifras): es un aviso de VisionLink, no un pendiente de todos los días.
+        <p className="mt-2 text-sm text-[var(--color-text-muted)]">
+          Equipos Cat: {catText} · <Link href={catAlertsHref(worksiteId)} className="font-semibold text-[var(--color-primary-ink)] underline underline-offset-2">Ver los equipos</Link>
+        </p>
+      )}
     </section>
   )
 }

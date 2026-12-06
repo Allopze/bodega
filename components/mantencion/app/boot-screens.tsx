@@ -23,6 +23,13 @@ export const NeedSignal = ({ onRetry }: { onRetry: () => void }) => (
   </Splash>
 )
 
+/** Hay red, pero la plataforma no contestó a tiempo: la causa es la lentitud, no la falta de señal (UIUX-106). */
+export const SlowPlatform = ({ onRetry }: { onRetry: () => void }) => (
+  <Splash title="La plataforma está tardando" action={<button type="button" className="btns wide" style={{ maxWidth: 320 }} onClick={onRetry}>Reintentar</button>}>
+    Tu teléfono tiene señal, pero la plataforma no contestó a tiempo. Espera un momento y vuelve a intentar.
+  </Splash>
+)
+
 export const NoPermission = () => (
   <Splash title="Sin acceso a la app">Tu cuenta no tiene permiso para usar la app de mantención. Avisa a tu jefatura.</Splash>
 )

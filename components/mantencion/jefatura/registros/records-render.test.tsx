@@ -173,9 +173,11 @@ describe("lista de registros", () => {
     const cells = (folio: string) => within(table().getByRole("link", { name: `Ver el registro ${folio}` }).closest("tr") as HTMLElement).getAllByRole("cell")
     // Casilla ausente (sin proveedor): Folio, Alerta, Fecha…
     const alertOf = (folio: string) => cells(folio)[1]!
-    expect(alertOf("MC-A").textContent).toBe("Salto de lecturaFuera de faena")
+    // La celda dice la acción que resuelve la alerta y deja el estado en el `title` (UIUX-231).
+    expect(alertOf("MC-A").textContent).toBe("Revisar lectura: Salto de lecturaConfirmar faena: Fuera de faena")
+    expect(within(alertOf("MC-A") as HTMLElement).getByTitle("Salto de lectura")).toBeTruthy()
     expect(alertOf("MC-A").querySelector("span")!.className).toContain("--color-signal-ink")
-    expect(alertOf("MP-B").textContent).toBe("Hito por confirmar")
+    expect(alertOf("MP-B").textContent).toBe("Confirmar hito: Hito por confirmar")
     expect(alertOf("MP-C").textContent).toBe("Sin alertas")
     expect(alertOf("MP-D").textContent).toBe("Sin alertas")
     // «Resultado» ya no repite la alerta.
@@ -183,7 +185,7 @@ describe("lista de registros", () => {
     expect(table().queryByText(/^Alertas?:/)).toBeNull()
     // En las tarjetas, la alerta es un campo propio, sólo cuando la hay.
     expect(cards().getAllByText("Alerta")).toHaveLength(2)
-    expect(cards().getByText("Hito por confirmar")).toBeTruthy()
+    expect(cards().getByText(/Confirmar hito/)).toBeTruthy()
   })
 
   it("un equipo sin patente muestra sólo el código", () => {

@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import Link from "next/link"
-import { useActionState } from "react"
+
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -131,7 +132,7 @@ export function EquipmentForm({
   cancelHref?: string
   submitLabel: string
 }) {
-  const [state, formAction] = useActionState(action, { ok: false } as ActionState)
+  const [state, formAction] = useFormAction(action, { initialState: { ok: false } as ActionState })
   const [values, setValues] = React.useState(initial)
   const set = <K extends keyof EquipmentFormValues>(key: K, value: EquipmentFormValues[K]) => setValues((current) => ({ ...current, [key]: value }))
   const error = (field: string) => state.fieldErrors?.[field]?.[0]

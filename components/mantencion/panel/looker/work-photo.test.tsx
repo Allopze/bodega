@@ -15,6 +15,9 @@ function open() {
   return thumb
 }
 
+/** La miniatura pedida por `/api/mantencion/fotos/{id}`. */
+const image = (container: HTMLElement) => container.querySelector("img") as HTMLImageElement
+
 describe("WorkPhoto · visor de la foto de una correctiva", () => {
   it("el título del visor se ve en una fila propia: el botón de cierre no queda sobre la foto", () => {
     open()
@@ -61,5 +64,17 @@ describe("WorkPhoto · respaldo de un trabajo", () => {
     rerender(<WorkPhoto photoId={null} alt="KA-143" />)
     expect(screen.getByText("Sin foto").className).not.toContain("text-[var(--color-warning-ink)]")
     expect(container.querySelector("svg")).toBeNull()
+  })
+
+  it("UIUX-109: una foto que existe y no carga NO se dice «Sin foto»: avisa «No se pudo cargar la foto» y deja reintentar", () => {
+    const { container } = render(<WorkPhoto photoId="5a0e2c1d-7b3f-4e8a-9c61-aa1d00000002" alt="KA-143 del 12-11-2026" missingTone="warn" />)
+    fireEvent.error(image(container))
+
+    expect(screen.queryByText("Sin foto")).toBeNull()
+    expect(screen.getByText(/No se pudo cargar la foto/)).toBeTruthy()
+    const retry = screen.getByRole("button", { name: "Reintentar" })
+    fireEvent.click(retry)
+    // Reintentar vuelve a pedir la misma foto con un parámetro que salta la caché del navegador.
+    expect(image(container).getAttribute("src")).toBe("/api/mantencion/fotos/5a0e2c1d-7b3f-4e8a-9c61-aa1d00000002?v=1")
   })
 })

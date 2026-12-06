@@ -8,7 +8,7 @@ import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { executorText, formatReading, plural, recordKindText } from "@/lib/mantencion/format"
 import type { RecordListRow } from "@/lib/services/mantencion/records-query"
-import { RECORD_ALERT_LABEL, RECORD_ROW_ALERTS, recordDetailHref, type RecordSortKey, type SortDirection } from "@/lib/services/mantencion/records-filters"
+import { RECORD_ALERT_ACTION, RECORD_ALERT_LABEL, RECORD_ROW_ALERTS, recordDetailHref, type RecordSortKey, type SortDirection } from "@/lib/services/mantencion/records-filters"
 import { formatDate } from "@/lib/utils"
 import { RecordOwnNote, RecordSelectCheckbox } from "./record-selection"
 
@@ -42,15 +42,22 @@ export function recordAlertLabels(row: Pick<RecordListRow, "status" | "alerts">)
 /**
  * La columna «Alerta»: lo que hay que mirar antes de dar el registro por revisado, en el naranja de lo pendiente, con
  * ícono y texto (nunca sólo color). Sin alertas la celda queda en blanco: así lo que sí alerta salta a la vista.
+ * Dice la acción que la resuelve (TB3); el estado de la alerta queda en el `title` y en el nombre accesible.
  */
 export function RecordAlertCell({ row }: { row: Pick<RecordListRow, "status" | "alerts"> }) {
-  const labels = recordAlertLabels(row)
-  if (labels.length === 0) return <span className="sr-only">Sin alertas</span>
+  if (row.status === "anulado") return <span className="sr-only">Sin alertas</span>
+  const tags = RECORD_ROW_ALERTS.filter(([key]) => row.alerts[key]).map(([, filter]) => ({ state: RECORD_ALERT_LABEL[filter], action: RECORD_ALERT_ACTION[filter] }))
+  if (tags.length === 0) return <span className="sr-only">Sin alertas</span>
   return (
     <span className="flex items-start gap-1.5 text-sm font-medium text-[var(--color-signal-ink)]">
       <Warning size={14} weight="fill" className="mt-0.5 shrink-0" aria-hidden />
       <span className="flex flex-col gap-0.5">
-        {labels.map((label) => <span key={label}>{label}</span>)}
+        {tags.map((tag) => (
+          <span key={tag.state} title={tag.state}>
+            {tag.action}
+            <span className="sr-only">: {tag.state}</span>
+          </span>
+        ))}
       </span>
     </span>
   )

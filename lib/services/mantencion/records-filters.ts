@@ -33,6 +33,19 @@ export const RECORD_ALERT_LABEL: Record<RecordAlertFilter, string> = {
 }
 
 /**
+ * La acción que resuelve cada alerta (TB3): la lista nombra lo que hay que hacer y deja el estado en el `title`.
+ * El texto coincide con la acción que el detalle del registro ya ofrece para esa misma alerta.
+ */
+export const RECORD_ALERT_ACTION: Record<RecordAlertFilter, string> = {
+  salto: "Revisar lectura",
+  fuera: "Confirmar faena",
+  pauta: "Revisar pauta",
+  hito: "Confirmar hito",
+  duplicado: "Revisar duplicado",
+  sin_ot: "Asignar OT",
+}
+
+/**
  * Desde esta hora de RECEPCIÓN (Chile, UTC-3 en diciembre) un registro de preventiva o correctiva sin OT es «Registro
  * sin OT». Antes no se marca: son registros de antes de la regla. Sin columna propia: se deriva de `work_order_id` nulo
  * y de `received_at`. Desde esta fecha, sólo una cola guardada de la app anterior (sin `appRulesVersion`) puede dejar un

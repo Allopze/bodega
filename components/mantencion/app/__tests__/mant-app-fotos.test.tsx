@@ -105,14 +105,17 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     const recording = recordStorageOrder()
     try {
       click("Quitar foto 1")
-      await waitFor(async () => expect(await getPhoto(UUID(51))).toBeNull())
+      // La miniatura también tiene «Deshacer» (UIUX-107): la foto sigue en el teléfono hasta que vence la ventana.
+      expect(await screen.findByText("Foto quitada.")).toBeTruthy()
+      expect(await getPhoto(UUID(51))).not.toBeNull()
+      await waitFor(async () => expect(await getPhoto(UUID(51))).toBeNull(), { timeout: 8_000 })
     } finally {
       recording.stop()
     }
     const dropped = recording.log.indexOf("borrador:sin-fotos")
     expect(dropped).toBeGreaterThanOrEqual(0)
     expect(recording.log.indexOf(`blob-borrado:${UUID(51)}`)).toBeGreaterThan(dropped)
-  })
+  }, 15_000)
 
   it("si leer las fotos del borrador falla, «Seguir» lo retoma tal cual en vez de dejar la pantalla sin abrir", async () => {
     installServer({ online: true })

@@ -26,7 +26,9 @@ export function SectionCard({
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-h3 text-[var(--color-text)]">{title}</h2>
-          {description && <p className="mt-0.5 text-sub">{description}</p>}
+          {description && (
+            <p className="mt-0.5 text-sub break-words [overflow-wrap:anywhere]">{description}</p>
+          )}
         </div>
         {action}
       </div>

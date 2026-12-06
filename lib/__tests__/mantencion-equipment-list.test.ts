@@ -82,6 +82,15 @@ describe("filterFleet y sortFleetByState", () => {
     expect(filterFleet(withShop, { includeRetired: false, inWorkshop: true, state: "vencida" }).map((item) => item.code)).toEqual(["T-1"])
   })
 
+  it("«atencion=1» deja sólo los vencidos y próximos (la misma condición de la OT de la fila) — UIUX-229", () => {
+    expect(parseEquipmentListFilters({ atencion: "1" }).attention).toBe(true)
+    expect(parseEquipmentListFilters({ atencion: "0" }).attention).toBeUndefined()
+    expect(hasEquipmentListFilters(parseEquipmentListFilters({ atencion: "1" }))).toBe(true)
+    const attention = filterFleet(fleet, { includeRetired: false, attention: true }).map((item) => item.code)
+    expect(attention).toEqual(fleet.filter((item) => !item.retired && offersWorkOrderAction({ state: item.status.state })).map((item) => item.code))
+    expect(attention).toEqual(["A-2", "A-3", "A-4"])
+  })
+
   // P1 (crítica 2026-12-01): la cifra «Vencen en 7 días» del Panel enlaza aquí con `?vence=7`; la lista es su conjunto.
   it("«vence=7» deja sólo los equipos del conjunto calculado, en km y horas, y se combina con los demás filtros", () => {
     const fleet = [row("K-1", "vencida"), row("H-1", "al_dia", { unit: "h" }), row("K-2", "al_dia"), row("H-2", "proxima", { unit: "h", worksiteId: "ws-2" })]

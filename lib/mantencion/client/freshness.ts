@@ -36,14 +36,28 @@ export const FUTURE_TOLERANCE_MS = 60_000
  */
 export const CLOCK_PROBE_URL = "/api/mantencion/dispositivo"
 
-const PROBE_TIMEOUT_MS = 5_000
+/**
+ * Cuánto se espera la consulta de frescura. Con una cuenta ya guardada la app entra igual, así que no se hace
+ * esperar: cinco segundos. En el primer ingreso (sin cuenta) la sonda ES la puerta de entrada, y una conexión de
+ * faena puede tardar más que eso: quince segundos antes de darla por perdida (UIUX-106). Sin red no se espera.
+ */
+export const PROBE_TIMEOUT_MS = 5_000
+export const PROBE_FIRST_ENTRY_TIMEOUT_MS = 15_000
 const PROBE_ATTEMPTS = 2
 
-export type Reachability = "ok" | "offline" | "server-error"
+/** El navegador dice si hay red; `undefined` (sin `navigator`) cuenta como que sí. */
+function browserOnline(): boolean {
+  return typeof navigator === "undefined" || navigator.onLine !== false
+}
+
+export type Reachability = "ok" | "offline" | "slow" | "server-error"
 
 export interface Freshness {
   fresh: boolean
-  /** `server-error`: la plataforma contestó con un 5xx; `offline`: no contestó o no se pudo medir. */
+  /**
+   * `server-error`: la plataforma contestó con un 5xx; `slow`: hay red pero la consulta agotó el
+   * tiempo (la plataforma tarda, no falta señal); `offline`: el teléfono está sin red o no se pudo medir.
+   */
   reachability: Reachability
 }
 
@@ -89,6 +103,7 @@ export async function checkFreshness(renderedAt: string, options: FreshnessOptio
     if (last.kind !== "offline" || last.timedOut) break
   }
   if (last.kind === "ok") return { fresh: isFreshAt(last.serverNowMs, Date.parse(renderedAt)), reachability: "ok" }
+  if (last.kind === "offline" && last.timedOut && browserOnline()) return { fresh: false, reachability: "slow" }
   return { fresh: false, reachability: last.kind }
 }
 

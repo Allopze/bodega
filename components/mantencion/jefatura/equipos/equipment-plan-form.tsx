@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -76,7 +77,7 @@ export function EquipmentPlanForm({
   onCancel: () => void
   onSaved: () => void
 }) {
-  const [state, formAction] = useActionState(action, { ok: false } as ActionState)
+  const [state, formAction] = useFormAction(action, { initialState: { ok: false } as ActionState })
   const [values, setValues] = React.useState(initial)
   const patch = (next: Partial<EquipmentPlanFormValues>) => setValues((current) => ({ ...current, ...next }))
   // Características marcadas. Se envían completas (las visibles marcadas y las que no se muestran tal como están), así el servidor las reemplaza sin perder ninguna.

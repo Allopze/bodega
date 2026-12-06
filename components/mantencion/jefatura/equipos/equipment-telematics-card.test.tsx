@@ -125,16 +125,16 @@ describe("tarjeta «Telemetría Cat» de la ficha del equipo", () => {
     // `faults` va por actividad reciente: el repetido queda segundo. `repeating` llega aparte (copia, no la misma referencia).
     render(<EquipmentTelematicsCard data={telematics({ faults: [quiet, repeated], repeating: [{ ...repeated }] })} />)
     expect(items()).toHaveLength(2)
-    expect(rowAt(0).textContent).toContain("Low Intake Manifold Pressure")
-    expect(rowAt(1).textContent).toContain("Coolant Temperature")
-    expect(screen.getAllByText("Low Intake Manifold Pressure")).toHaveLength(1)
+    expect(rowAt(0).textContent).toContain("MID 263 · EID 1045")
+    expect(rowAt(1).textContent).toContain("MID 1 · EID 1")
+    expect(screen.getAllByText("MID 263 · EID 1045")).toHaveLength(1)
   })
 
   it("un grupo que se repite pero quedó fuera de los 15 de la lista igual aparece", () => {
     const repeated = group({ code: "MID 9 · EID 9", description: "Old Repeating Fault", rows: 80, rows7d: 25 })
     render(<EquipmentTelematicsCard data={telematics({ faults: [group()], repeating: [repeated] })} />)
     expect(items()).toHaveLength(2)
-    expect(rowAt(0).textContent).toContain("Old Repeating Fault")
+    expect(rowAt(0).textContent).toContain("MID 9 · EID 9")
     expect(within(rowAt(0)).getByText("Se repite")).toBeDefined()
   })
 
@@ -161,14 +161,21 @@ describe("tarjeta «Telemetría Cat» de la ficha del equipo", () => {
     expect(items()).toHaveLength(2)
   })
 
-  it("cada grupo dice gravedad, descripción, código, registros y la última ocurrencia con hora", () => {
+  it("cada grupo dice gravedad, código, registros y la última ocurrencia con hora", () => {
     render(<EquipmentTelematicsCard data={telematics({ faults: [group({ severity: "Alta", rows: 3, lastAt: "2026-12-01T15:30:00.000Z" })] })} />)
     const row = rowAt(0)
     expect(within(row).getByText("Alta")).toBeDefined()
-    expect(within(row).getByText("Low Intake Manifold Pressure")).toBeDefined()
-    expect(row.textContent).toContain("MID 263 · EID 1045")
+    expect(within(row).getByText("MID 263 · EID 1045")).toBeDefined()
     expect(row.textContent).toContain("3 registros")
     expect(row.textContent).toContain("última 01-12-2026 12:30")
+  })
+
+  it("el código es el texto principal y la descripción de Cat queda en el title (UIUX-230)", () => {
+    render(<EquipmentTelematicsCard data={telematics({ faults: [group()] })} />)
+    const row = rowAt(0)
+    // El texto visible es el código; la descripción inglesa no se pinta como texto.
+    expect(within(row).getByText("MID 263 · EID 1045").getAttribute("title")).toBe("Low Intake Manifold Pressure")
+    expect(within(row).queryByText("Low Intake Manifold Pressure")).toBeNull()
   })
 
   it("un solo registro va en singular", () => {

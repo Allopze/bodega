@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+
 import { Plus } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
@@ -27,7 +28,7 @@ export interface CopyableSchedule { id: string; name: string; unit: MantUnit }
  */
 export function NewScheduleDialog({ schedules }: { schedules: CopyableSchedule[] }) {
   const [open, setOpen] = React.useState(false)
-  const [state, action] = useActionState(createScheduleAction, { ok: false } as ActionState)
+  const [state, action] = useFormAction(createScheduleAction, { initialState: { ok: false } as ActionState })
   const [name, setName] = React.useState("")
   const [intervals, setIntervals] = React.useState("")
   const [unit, setUnit] = React.useState<MantUnit>("km")

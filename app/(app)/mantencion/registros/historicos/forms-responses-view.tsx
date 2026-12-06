@@ -53,6 +53,10 @@ export async function FormsResponsesView({ viewer, raw, canImport }: { viewer: M
   const pagination = resolvePagination({ pageParam: String(list.page), totalItems: list.total, pageSize: list.pageSize })
   const filtered = Boolean(search || vehicleId || pending || list.applied.from || list.applied.to || list.applied.worksite)
   const base = `${HISTORY_PATH}?vista=formularios`
+  // TB2: «Contrato» trae «—» en todas las filas y «Faena» repite la misma en casi todas: una columna que no distingue
+  // filas no es columna (UIUX-237). La faena sigue a la vista en el titular cuando es una sola.
+  const showContract = list.rows.some((row) => (row.contractText ?? "").trim().length > 0)
+  const showWorksite = new Set(list.rows.map(worksiteLabel)).size > 1 || list.rows.some((row) => !row.worksiteId)
 
   return (
     <>
@@ -90,7 +94,9 @@ export async function FormsResponsesView({ viewer, raw, canImport }: { viewer: M
                   <ResponsiveDataListField label="Acción">{actionLabel(row)}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Orden">{row.orderText || "No informada"}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Horas hombre"><span className="font-mono tabular-nums">{hoursLabel(row)}</span></ResponsiveDataListField>
-                  <ResponsiveDataListField label="Contrato">{row.contractText || "—"}</ResponsiveDataListField>
+                  {row.contractText && (
+                    <ResponsiveDataListField label="Contrato">{row.contractText}</ResponsiveDataListField>
+                  )}
                   {(row.isTest || row.qualityNotes) && (
                     <ResponsiveDataListField label="Revisar" className="col-span-2">
                       <span className="flex flex-wrap items-center gap-2">
@@ -121,11 +127,11 @@ export async function FormsResponsesView({ viewer, raw, canImport }: { viewer: M
                   <TableRow>
                     <TableHead>Fecha de ingreso</TableHead>
                     <TableHead>Equipo</TableHead>
-                    <TableHead>Faena</TableHead>
+                    {showWorksite && <TableHead>Faena</TableHead>}
                     <TableHead>Acción</TableHead>
                     <TableHead>Trabajo</TableHead>
                     <TableHead className="text-right">Horas hombre</TableHead>
-                    <TableHead>Contrato</TableHead>
+                    {showContract && <TableHead>Contrato</TableHead>}
                     <TableHead>Orden</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -138,17 +144,19 @@ export async function FormsResponsesView({ viewer, raw, canImport }: { viewer: M
                         {!row.vehicleId && <span className={`block ${WARNING_TEXT}`}>Equipo sin identificar</span>}
                         {row.isTest && <Badge variant="warning" className="mt-1">Posible prueba</Badge>}
                       </TableCell>
-                      <TableCell>
-                        {worksiteLabel(row) || "No informada"}
-                        {!row.worksiteId && <span className={`block ${WARNING_TEXT}`}>Faena sin identificar</span>}
-                      </TableCell>
+                      {showWorksite && (
+                        <TableCell>
+                          {worksiteLabel(row) || "No informada"}
+                          {!row.worksiteId && <span className={`block ${WARNING_TEXT}`}>Faena sin identificar</span>}
+                        </TableCell>
+                      )}
                       <TableCell>{actionLabel(row)}</TableCell>
                       <TableCell className="max-w-sm">
                         <span className="line-clamp-2">{row.description || "No informado"}</span>
                         {row.qualityNotes && <span className={`line-clamp-1 ${WARNING_TEXT}`} title={row.qualityNotes}>Observación de calidad: {row.qualityNotes}</span>}
                       </TableCell>
                       <TableCellNum>{hoursLabel(row)}</TableCellNum>
-                      <TableCell>{row.contractText || "—"}</TableCell>
+                      {showContract && <TableCell>{row.contractText}</TableCell>}
                       <TableCell>{row.orderText || "—"}</TableCell>
                     </TableRow>
                   ))}
