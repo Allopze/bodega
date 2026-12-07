@@ -211,6 +211,108 @@ describe("deploy workflow", () => {
     expect(deployScript).not.toContain('if "$@"; then')
   })
 
+  // 2026-12: el desarrollo pasa a una Ampere A1 (arm64) y prod sigue en x86_64.
+  describe("compila para la arquitectura del servidor", () => {
+    const BUILDER_X86 = [
+      "Name:          chome-prod",
+      "Driver:        docker-container",
+      "Nodes:",
+      "Name:                  chome-prod0",
+      "Status:                running",
+      "Platforms:             linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/386",
+    ].join("\n")
+    const BUILDER_ARM_SIN_QEMU = "Platforms:             linux/arm64, linux/arm/v7, linux/arm/v6"
+    const BUILDER_ARM_CON_QEMU = "Platforms:             linux/arm64, linux/arm/v7, linux/amd64, linux/amd64/v2, linux/riscv64"
+    const BUILDER_FIJADO = "Platforms:             linux/amd64*, linux/arm64"
+
+    function platformHarness(body: string) {
+      const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+      const source = [
+        "set -u -o pipefail",
+        "DEPLOY_LABEL=producción",
+        deployFunction(deployScript, "docker_platform_for_arch"),
+        deployFunction(deployScript, "builder_supports_platform"),
+        deployFunction(deployScript, "image_platform_matches"),
+        body,
+      ].join("\n\n")
+      return spawnSync("bash", ["-c", source], { encoding: "utf8" })
+    }
+
+    it("traduce la arquitectura de `uname -m` a la plataforma de Docker", () => {
+      const result = platformHarness(`
+for arch in x86_64 amd64 aarch64 arm64; do printf '%s=%s\\n' "$arch" "$(docker_platform_for_arch "$arch")"; done
+docker_platform_for_arch riscv64; echo "desconocida=$?"`)
+      expect(result.stdout).toContain("x86_64=linux/amd64")
+      expect(result.stdout).toContain("amd64=linux/amd64")
+      expect(result.stdout).toContain("aarch64=linux/arm64")
+      expect(result.stdout).toContain("arm64=linux/arm64")
+      expect(result.stdout).toContain("desconocida=1")
+    })
+
+    it("acepta el builder sólo si lista la plataforma del servidor", () => {
+      const result = platformHarness(`
+check() { if builder_supports_platform "$1" "$2"; then echo "$3=si"; else echo "$3=no"; fi; }
+check '${BUILDER_X86}' linux/amd64 x86-amd64
+check '${BUILDER_ARM_SIN_QEMU}' linux/amd64 arm-sin-qemu
+check '${BUILDER_ARM_CON_QEMU}' linux/amd64 arm-con-qemu
+check '${BUILDER_FIJADO}' linux/amd64 fijado
+check '${BUILDER_X86}' linux/arm64 x86-arm64
+check '' linux/amd64 vacio`)
+      expect(result.stdout).toContain("x86-amd64=si")
+      expect(result.stdout).toContain("arm-sin-qemu=no")
+      expect(result.stdout).toContain("arm-con-qemu=si")
+      expect(result.stdout).toContain("fijado=si")
+      expect(result.stdout).toContain("x86-arm64=no")
+      expect(result.stdout).toContain("vacio=no")
+    })
+
+    it("no deja pasar una imagen de otra arquitectura", () => {
+      const result = platformHarness(`
+docker() { printf '%s\\n' "$IMAGEN"; }
+check() { IMAGEN="$1"; if image_platform_matches img "$2"; then echo "$3=pasa"; else echo "$3=corta"; fi; }
+check linux/amd64 linux/amd64 igual
+check linux/arm64 linux/amd64 distinta
+check linux/arm64 linux/arm64/v8 variante
+docker() { return 1; }
+if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else echo "sin-imagen=corta"; fi`)
+      expect(result.stdout).toContain("igual=pasa")
+      expect(result.stdout).toContain("distinta=corta")
+      expect(result.stdout).toContain("la imagen img es linux/arm64 y producción necesita linux/amd64")
+      expect(result.stdout).toContain("variante=pasa")
+      expect(result.stdout).toContain("sin-imagen=corta")
+    })
+
+    it("fija la plataforma en ambos builds y verifica antes de tocar prod y antes de enviar", () => {
+      const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+      const at = (needle: string) => {
+        const index = deployScript.indexOf(needle)
+        expect(index, needle).toBeGreaterThanOrEqual(0)
+        return index
+      }
+
+      expect(deployScript).toContain('prod_arch="$(prod_run uname -m')
+      expect(deployScript).toMatch(/--target prod --tag "\$IMAGE" --load --progress=plain \\\n {2}--platform "\$TARGET_PLATFORM" \\/)
+      expect(deployScript).toContain('--target dev --tag "$SEED_DEV_IMAGE" --load --progress=plain --platform "$TARGET_PLATFORM" .')
+      // El builder se revisa antes de sincronizar el compose y volcar la base.
+      expect(at('builder_supports_platform "$builder_info" "$TARGET_PLATFORM"')).toBeLessThan(
+        at('echo "==> Syncing versioned Docker Compose definition"'),
+      )
+      expect(at('builder_supports_platform "$builder_info" "$TARGET_PLATFORM"')).toBeLessThan(
+        at('run_timed "Dumping production database" dump_production_database'),
+      )
+      // La imagen se revisa después de construirla y antes de enviarla.
+      expect(at('image_platform_matches "$IMAGE" "$TARGET_PLATFORM"')).toBeGreaterThan(
+        at('run_timed "Building image from $(pwd) (main)"'),
+      )
+      expect(at('image_platform_matches "$IMAGE" "$TARGET_PLATFORM"')).toBeLessThan(
+        at('run_timed "Enviando la imagen a $PROD_SSH" ship_image_to_prod'),
+      )
+      expect(at('image_platform_matches "$SEED_DEV_IMAGE" "$TARGET_PLATFORM"')).toBeLessThan(
+        at('run_timed "Enviando la imagen seed-dev a $PROD_SSH"'),
+      )
+    })
+  })
+
   it("cuenta la conciliación OC-factura pendiente con la versión vigente de la huella", () => {
     const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
     const pending = deployScript.split("\n").find(line => line.startsWith("pending_reconciliation="))
