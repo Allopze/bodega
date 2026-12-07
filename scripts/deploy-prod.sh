@@ -21,7 +21,8 @@ set -euo pipefail
 # servidor. Por eso el compose sincronizado se contrasta contra él (variables
 # exigidas y variables nuevas) y el nombre de imagen se resuelve ALLÁ.
 # Steps: sync compose -> contrastar .env -> resolver nombre de imagen -> tag
-# current image as rollback -> pg_dump -> build -> ship image -> preflight
+# current image as rollback -> pg_dump -> build (para la arquitectura del
+# servidor) -> verificar plataforma -> ship image -> preflight
 # conciliación -> preflight combustible -> migrate -> catálogo de tallas
 # -> conciliar variantes duplicadas por talla -> completar el rango de tallas
 # de ropa EPP -> marcar con logo las prendas EPP ->
@@ -163,6 +164,58 @@ if [ -n "$dry_run_vars" ]; then
   exit 1
 fi
 
+# La imagen se compila para la arquitectura del SERVIDOR, no la de esta
+# máquina. Desde 2026-12 el desarrollo y la compilación viven en una Ampere A1
+# de Oracle (arm64) y prod sigue en SERVIDOR-CHOME (x86_64): sin `--platform`
+# la imagen saldría arm64 y el primer contenedor de prod moriría con «exec
+# format error». Compilar para otra arquitectura emula con QEMU (ver
+# docs/deploy/COMPILAR_DESDE_ORACLE_A1.md). `BUILD_PLATFORM` la fija a mano.
+docker_platform_for_arch() {
+  case "$1" in
+    x86_64|amd64) echo linux/amd64 ;;
+    aarch64|arm64) echo linux/arm64 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Recibe la salida de `docker buildx inspect` y la plataforma buscada. Un
+# asterisco tras la plataforma (`linux/amd64*`) marca las fijadas a mano en el
+# builder: también valen.
+builder_supports_platform() {
+  local platforms
+  platforms="$(printf '%s\n' "$1" | sed -n 's/^[[:space:]]*Platforms:[[:space:]]*//p' | paste -sd, - | tr -d ' ')"
+  case ",${platforms}," in
+    *",$2,"*|*",$2*,"*) return 0 ;;
+  esac
+  return 1
+}
+
+# Compara SO y arquitectura de la imagen cargada con la plataforma pedida; la
+# variante (`linux/arm64/v8`) no cuenta.
+image_platform_matches() {
+  local actual want
+  actual="$(docker image inspect "$1" --format '{{.Os}}/{{.Architecture}}')" || return 1
+  want="$(printf '%s' "$2" | cut -d/ -f1,2)"
+  if [ "$actual" != "$want" ]; then
+    echo "ERROR: la imagen $1 es $actual y $DEPLOY_LABEL necesita $want; no se envía."
+    return 1
+  fi
+}
+
+prod_arch="$(prod_run uname -m | tr -d '\r')"
+if [ -n "${BUILD_PLATFORM:-}" ]; then
+  TARGET_PLATFORM="$BUILD_PLATFORM"
+elif ! TARGET_PLATFORM="$(docker_platform_for_arch "$prod_arch")"; then
+  echo "ERROR: $PROD_SSH informa una arquitectura desconocida ('$prod_arch')."
+  echo "       Fija la plataforma a mano: BUILD_PLATFORM=linux/amd64 npm run deploy:prod"
+  exit 1
+fi
+local_platform="$(docker_platform_for_arch "$(uname -m)" || echo "linux/$(uname -m)")"
+if [ "$TARGET_PLATFORM" != "$local_platform" ]; then
+  echo "    AVISO: esta máquina es $local_platform y $DEPLOY_LABEL corre en $TARGET_PLATFORM:"
+  echo "    la imagen se compila emulada (QEMU) y tarda varias veces más que en nativo."
+fi
+
 branch="$(git rev-parse --abbrev-ref HEAD)"
 if [ "$branch" != "main" ]; then
   if [ -z "$ALLOW_NON_MAIN_BRANCH" ]; then
@@ -181,7 +234,7 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "    $(git status --porcelain | wc -l | tr -d ' ') archivo(s) con cambios."
 fi
 
-echo "About to deploy $(git rev-parse --short HEAD) ($(git log -1 --format=%s)) to $DEPLOY_LABEL: $PROD_SSH:$PROD_DIR"
+echo "About to deploy $(git rev-parse --short HEAD) ($(git log -1 --format=%s)) to $DEPLOY_LABEL: $PROD_SSH:$PROD_DIR ($TARGET_PLATFORM)"
 if [ "${DEPLOY_ASSUME_YES:-}" = "1" ]; then
   echo "Continue? [y/N] y (DEPLOY_ASSUME_YES)"
   confirm=y
@@ -200,8 +253,19 @@ fi
 run_timed "Chequeo de tipos (previo a construir la imagen)" npm run typecheck
 
 echo "==> Verifying persistent BuildKit builder ($BUILDER)"
-if ! docker buildx inspect "$BUILDER" --bootstrap; then
+if ! builder_info="$(docker buildx inspect "$BUILDER" --bootstrap)"; then
   echo "ERROR: BuildKit builder '$BUILDER' is unavailable. Install docker-buildx-plugin and bootstrap the builder before deploying."
+  exit 1
+fi
+printf '%s\n' "$builder_info"
+# Antes de tocar prod: un builder que no compila para el servidor fallaría
+# recién después del pg_dump y con el compose ya sincronizado.
+if ! builder_supports_platform "$builder_info" "$TARGET_PLATFORM"; then
+  echo "ERROR: el builder '$BUILDER' no compila para $TARGET_PLATFORM."
+  echo "       Falta registrar la emulación QEMU en esta máquina y recrear el builder:"
+  echo "         sudo apt-get install -y qemu-user-static"
+  echo "         docker buildx rm $BUILDER && docker buildx create --name $BUILDER --driver docker-container --bootstrap"
+  echo "       Detalle en docs/deploy/COMPILAR_DESDE_ORACLE_A1.md"
   exit 1
 fi
 
@@ -409,10 +473,16 @@ fi
 # corre dentro de BuildKit con 8 GB de heap, y sin el lock otra sesión podía
 # lanzar vitest o un typecheck encima justo en ese momento.
 run_timed "Building image from $(pwd) (main)" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target prod --tag "$IMAGE" --load --progress=plain \
+  --platform "$TARGET_PLATFORM" \
   --build-arg BODEGA_BUILD_SKIP_TYPECHECK=1 \
   --build-arg NEXT_PUBLIC_SENTRY_DSN="$PROD_SENTRY_PUBLIC_DSN" \
   --build-arg NEXT_PUBLIC_MAP_STYLE_URL="$PROD_MAP_STYLE_URL" \
   --build-arg BODEGA_BUILD_SHA="$(git rev-parse --short=12 HEAD)" .
+
+# Una imagen de otra arquitectura llegaría entera al servidor y recién el
+# contenedor de migración la rechazaría. Se corta acá, sin enviar nada.
+echo "==> Verificando que la imagen sea $TARGET_PLATFORM"
+image_platform_matches "$IMAGE" "$TARGET_PLATFORM"
 
 # Prod dejó de compartir el daemon Docker con este checkout, así que la imagen
 # recién construida tiene que viajar. `docker save` mandaba TODAS las capas en
@@ -547,7 +617,8 @@ run_timed "Enviando la imagen a $PROD_SSH" ship_image_to_prod
 # Se construye y envía sólo en deploy:dev; deploy:prod no entra a esta rama.
 SEED_DEV_IMAGE="${IMAGE}-seed-dev"
 if [ "${DEPLOY_LABEL:-}" = "dev" ] && [ "${PROD_DIR%/}" != "/srv/plataforma" ]; then
-  run_timed "Building seed-dev image" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target dev --tag "$SEED_DEV_IMAGE" --load --progress=plain .
+  run_timed "Building seed-dev image" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target dev --tag "$SEED_DEV_IMAGE" --load --progress=plain --platform "$TARGET_PLATFORM" .
+  image_platform_matches "$SEED_DEV_IMAGE" "$TARGET_PLATFORM"
   run_timed "Enviando la imagen seed-dev a $PROD_SSH" ship_image_to_prod "$SEED_DEV_IMAGE"
 fi
 
