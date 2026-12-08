@@ -56,7 +56,7 @@ function DeliveryRowActions({ delivery }: { delivery: DeliveryRow }) {
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-mobile-sm"
+            size="icon-sm"
             aria-label={`Más acciones de la entrega ${delivery.code}`}
           >
             <DotsThree size={18} weight="bold" aria-hidden />

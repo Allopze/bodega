@@ -196,19 +196,27 @@ const SelectContent = React.forwardRef<
 
   const searchInputRef     = React.useRef<HTMLInputElement>(null)
   const stoleInitialFocusRef = React.useRef(false)
-  const contentRef         = React.useRef<HTMLDivElement | null>(null)
+  // El nodo abierto va en estado, no en un ref: cerrado, Radix pinta las
+  // opciones en un fragmento suelto sin pasar por este ref, y al abrir este
+  // componente no vuelve a renderizar (no cambian sus props). Con un ref el
+  // conteo del DOM sólo corría si el padre re-renderizaba por otro motivo: las
+  // opciones envueltas en un componente propio (`<Opciones />`), que
+  // `countStaticOptions` no ve, dejaban la lista larga sin buscador o lo hacían
+  // aparecer con un salto después de pintar.
+  const [contentNode, setContentNode] = React.useState<HTMLDivElement | null>(null)
   const [optionCount, setOptionCount] = React.useState(() => countStaticOptions(children))
 
-  React.useEffect(() => {
-    const node = contentRef.current
-    if (!node) return
-    setOptionCount(Math.max(countStaticOptions(children), node.querySelectorAll('[role="option"]').length))
-  }, [children])
+  // De layout y no pasivo: la corrección se aplica antes de que el navegador
+  // pinte la lista, así el buscador ya está en el primer cuadro.
+  React.useLayoutEffect(() => {
+    const domCount = contentNode ? contentNode.querySelectorAll('[role="option"]').length : 0
+    setOptionCount(Math.max(countStaticOptions(children), domCount))
+  }, [children, contentNode])
 
   const showInternalSearch = !searchCtx && optionCount >= INTERNAL_SEARCH_MIN_OPTIONS
 
   const setContentRef = React.useCallback((node: HTMLDivElement | null) => {
-    contentRef.current = node
+    setContentNode(node)
     if (typeof ref === "function") ref(node)
     else if (ref) (ref as React.MutableRefObject<HTMLDivElement | null>).current = node
   }, [ref])

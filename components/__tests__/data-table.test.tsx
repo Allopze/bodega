@@ -235,6 +235,82 @@ describe("DataTable", () => {
     expect(screen.getByRole("columnheader", { name: /Tipo/ })).toHaveAttribute("aria-sort", "ascending")
   })
 
+  /*
+   * Revisión UI/UX 2026-12-08 (Baja): el texto se comparaba con `numeric: false`
+   * («TR-10» antes de «TR-9»), las celdas vacías encabezaban el ascendente y la
+   * columna dejaba de ordenarse si la primera fila no traía el campo.
+   */
+  describe("orden por columna", () => {
+    type Equipo = { id: string; code: string; plate?: string | null }
+
+    function renderEquipos(rows: Equipo[]) {
+      return render(
+        withProvider(
+          <DataTable
+            caption="Equipos de prueba"
+            columns={[
+              { key: "code", label: "Código", sortable: true },
+              { key: "plate", label: "Patente", sortable: true },
+            ]}
+            rows={rows}
+            searchKeys={["code"]}
+            renderRow={(row) => (
+              <TableRow key={row.id}>
+                <TableCell>{row.code}</TableCell>
+                <TableCell>{row.plate ?? "—"}</TableCell>
+              </TableRow>
+            )}
+          />,
+        ),
+      )
+    }
+
+    const columna = (index: number) =>
+      screen.getAllByRole("row").slice(1).map((row) => row.querySelectorAll("td")[index]!.textContent)
+
+    it("compara el texto en orden natural: «TR-9» antes que «TR-10»", () => {
+      renderEquipos([
+        { id: "1", code: "TR-10" },
+        { id: "2", code: "TR-9" },
+        { id: "3", code: "tr-1" },
+        { id: "4", code: "TR-100" },
+      ])
+
+      fireEvent.click(screen.getByRole("button", { name: /Ordenar por Código/ }))
+      expect(columna(0)).toEqual(["tr-1", "TR-9", "TR-10", "TR-100"])
+
+      fireEvent.click(screen.getByRole("button", { name: /Ordenar por Código/ }))
+      expect(columna(0)).toEqual(["TR-100", "TR-10", "TR-9", "tr-1"])
+    })
+
+    it("las celdas vacías van al final en ascendente y en descendente", () => {
+      renderEquipos([
+        { id: "1", code: "A", plate: null },
+        { id: "2", code: "B", plate: "KCHW-21" },
+        { id: "3", code: "C", plate: undefined },
+        { id: "4", code: "D", plate: "BBXZ-10" },
+      ])
+
+      fireEvent.click(screen.getByRole("button", { name: /Ordenar por Patente/ }))
+      expect(columna(1)).toEqual(["BBXZ-10", "KCHW-21", "—", "—"])
+
+      fireEvent.click(screen.getByRole("button", { name: /Ordenar por Patente/ }))
+      expect(columna(1)).toEqual(["KCHW-21", "BBXZ-10", "—", "—"])
+    })
+
+    it("sigue ordenando aunque la primera fila no traiga el campo", () => {
+      renderEquipos([
+        { id: "1", code: "A" },
+        { id: "2", code: "B", plate: "KCHW-21" },
+        { id: "3", code: "C", plate: "BBXZ-10" },
+      ])
+
+      fireEvent.click(screen.getByRole("button", { name: /Ordenar por Patente/ }))
+      expect(screen.getByRole("columnheader", { name: /Patente/ })).toHaveAttribute("aria-sort", "ascending")
+      expect(columna(1)).toEqual(["BBXZ-10", "KCHW-21", "—"])
+    })
+  })
+
   it("lets dense catalog tables opt into a fixed layout that uses the available width", () => {
     const { container } = render(
       withProvider(

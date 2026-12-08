@@ -130,9 +130,14 @@ export interface DataTableProps<T> {
 
 export type SortDir = "asc" | "desc" | null
 
-/** `true` si la columna puede ordenar de verdad: tiene `accessor`/`sortValue` o su `key` existe en la fila. */
-export function isSortableColumn<T>(column: ColumnDef<T>, sample: T | undefined): boolean {
+/**
+ * `true` si la columna puede ordenar de verdad: tiene `accessor`/`sortValue` o
+ * su `key` existe en alguna fila. Antes se miraba sólo la primera: si esa fila
+ * no traía el campo (opcional, omitido por venir vacío) la columna entera
+ * perdía el orden aunque el resto lo tuviera.
+ */
+export function isSortableColumn<T>(column: ColumnDef<T>, rows: readonly T[]): boolean {
   if (!column.sortable) return false
   if (column.accessor || column.sortValue) return true
-  return sample != null && typeof sample === "object" && column.key in (sample as Record<string, unknown>)
+  return rows.some((row) => row != null && typeof row === "object" && column.key in (row as Record<string, unknown>))
 }

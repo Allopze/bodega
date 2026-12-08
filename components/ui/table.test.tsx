@@ -20,7 +20,13 @@ function simularDesborde(elemento: HTMLElement, scrollWidth: number, clientWidth
   act(() => { window.dispatchEvent(new Event("resize")) })
 }
 
-const contenedor = () => document.querySelector<HTMLElement>("[data-table-scroll]")!
+function simularDesbordeVertical(elemento: HTMLElement, scrollHeight: number, clientHeight: number) {
+  Object.defineProperty(elemento, "scrollHeight", { configurable: true, value: scrollHeight })
+  Object.defineProperty(elemento, "clientHeight", { configurable: true, value: clientHeight })
+  act(() => { window.dispatchEvent(new Event("resize")) })
+}
+
+const contenedor = () =>document.querySelector<HTMLElement>("[data-table-scroll]")!
 
 describe("TableRoot — región desplazable", () => {
   it("sin desborde no es parada de Tab ni anuncia el nombre por defecto", () => {
@@ -52,6 +58,38 @@ describe("TableRoot — región desplazable", () => {
 
     simularDesborde(region, 900, 900)
     expect(region).not.toHaveAttribute("tabindex")
+  })
+
+  /*
+   * M2 (revisión 2026-12-08): con `stickyHeader` la región topa en 70vh y
+   * desplaza hacia abajo; sólo se medía el ancho, así que una tabla larga y
+   * angosta, sin enlaces ni botones, quedaba fuera del recorrido de Tab.
+   */
+  it("con `stickyHeader` y desborde sólo vertical también es parada de Tab", () => {
+    render(<TableRoot stickyHeader><Table><TableBody /></Table></TableRoot>)
+    const region = contenedor()
+    expect(region).not.toHaveAttribute("tabindex")
+
+    simularDesbordeVertical(region, 2400, 700)
+
+    expect(region).toHaveAttribute("tabindex", "0")
+    expect(region).toHaveAttribute("data-scrollable")
+    expect(region).toHaveAttribute("aria-label", "Tabla con desplazamiento vertical")
+
+    simularDesbordeVertical(region, 700, 700)
+    expect(region).not.toHaveAttribute("tabindex")
+    expect(region).not.toHaveAttribute("aria-label")
+  })
+
+  it("con desborde en los dos ejes conserva el nombre horizontal de siempre", () => {
+    render(<TableRoot stickyHeader><Table><TableBody /></Table></TableRoot>)
+    const region = contenedor()
+
+    Object.defineProperty(region, "scrollHeight", { configurable: true, value: 2400 })
+    Object.defineProperty(region, "clientHeight", { configurable: true, value: 700 })
+    simularDesborde(region, 1400, 900)
+
+    expect(region).toHaveAttribute("aria-label", "Tabla con desplazamiento horizontal")
   })
 
   it("el `aria-label` explícito del consumidor manda con o sin desborde", () => {

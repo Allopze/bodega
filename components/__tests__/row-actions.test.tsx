@@ -35,6 +35,28 @@ describe("RowActions", () => {
     expect(trigger).toHaveAttribute("aria-haspopup", "menu")
     expect(screen.queryByRole("button", { name: "Acciones" })).toBeNull()
   })
+  /*
+   * M1 (revisión 2026-12-08): el «⋯» usaba `icon-mobile`, que mide 44 px también
+   * en escritorio; toda fila con acciones crecía y el modo compacto de
+   * `DataTable` dejaba de serlo. Táctil en móvil, compacto desde `sm:`.
+   */
+  it("el «⋯» mide 44 px en móvil y se achica en escritorio para no engordar la fila", () => {
+    render(
+      <RowActions
+        label="faena Norte"
+        actions={[
+          { label: "Editar", onSelect: vi.fn() },
+          { label: "Eliminar", tone: "danger", onSelect: vi.fn() },
+        ]}
+      />,
+    )
+
+    const trigger = screen.getByRole("button", { name: "Acciones de faena Norte" })
+    expect(trigger.className).toContain("h-11")
+    expect(trigger.className).toContain("w-11")
+    expect(trigger.className).toContain("sm:h-[30px]")
+    expect(trigger.className).toContain("sm:w-[30px]")
+  })
   it("con 3 acciones hay un solo botón por fila: no repite botones sueltos", () => {
     render(
       <RowActions

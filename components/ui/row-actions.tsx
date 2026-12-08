@@ -52,20 +52,13 @@ export interface RowActionsProps {
  * «Acciones de {label}» y un menú con las acciones raras; las destructivas van
  * al final, en `text-danger`.
  *
- *
- <RowActions
- *
- label={`usuario ${user.fullName}`}
- *
- actions={[
- *
- { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => openEdit(user) },
- *
- { label: "Eliminar", tone: "danger", icon: <Trash size={15} />, onSelect: () => setPending(user) },
- *
- ]}
- *
- />
+ *   <RowActions
+ *     label={`usuario ${user.fullName}`}
+ *     actions={[
+ *       { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => openEdit(user) },
+ *       { label: "Eliminar", tone: "danger", icon: <Trash size={15} />, onSelect: () => setPending(user) },
+ *     ]}
+ *   />
  */
 export function RowActions({ label, actions, inlineLimit = 0, align = "end", className }: RowActionsProps) {
   const visibleActions = React.useMemo(() => {
@@ -100,10 +93,14 @@ export function RowActions({ label, actions, inlineLimit = 0, align = "end", cla
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
+        {/* `icon-sm`: 44 px en móvil y 30 px desde `sm:`. No `icon-mobile`, que
+            mide 44 px también en escritorio: cada fila con «⋯» crecía y la
+            densidad compacta de `DataTable` dejaba de serlo (revisión UI/UX
+            2026-12-08, M1). Es la talla de los demás «⋯» de fila. */}
         <Button
           type="button"
           variant="ghost"
-          size="icon-mobile"
+          size="icon-sm"
           className={cn("shrink-0", className)}
           aria-label={`Acciones de ${label}`}
         >

@@ -1,8 +1,6 @@
 "use client"
 
-import dynamic from "next/dynamic"
-import type { ComponentType } from "react"
-import { ChartErrorBoundary } from "@/components/chart-error-boundary"
+import { lazyChart } from "@/components/charts/lazy-chart"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { BillingFlowChartProps } from "@/components/charts/billing-flow-chart"
 
@@ -15,8 +13,9 @@ import type { BillingFlowChartProps } from "@/components/charts/billing-flow-cha
  * el esqueleto conserva la altura del gráfico (`h-56` + la leyenda) para que al
  * llegar el chunk el contenido no salte.
  *
- * Va dentro de `ChartErrorBoundary`: si recharts revienta, la tarjeta dice que
- * no se pudo dibujar y «Ver datos» sigue entregando las mismas cifras.
+ * `lazyChart` lo envuelve en `ChartErrorBoundary`: si recharts revienta, la
+ * tarjeta dice que no se pudo dibujar y «Ver datos» sigue entregando las mismas
+ * cifras; si el chunk no llegó, «Reintentar» lo vuelve a pedir (M3).
  */
 function BillingFlowSkeleton() {
   return (
@@ -28,15 +27,10 @@ function BillingFlowSkeleton() {
   )
 }
 
-const Chart = dynamic(
+export const BillingFlowChartLazy = lazyChart<BillingFlowChartProps>(
   () => import("@/components/charts/billing-flow-chart").then((module) => module.BillingFlowChart),
-  { ssr: false, loading: BillingFlowSkeleton },
-) as ComponentType<BillingFlowChartProps>
-
-export function BillingFlowChartLazy(props: BillingFlowChartProps) {
-  return (
-    <ChartErrorBoundary chartName="el flujo de facturación">
-      <Chart {...props} />
-    </ChartErrorBoundary>
-  )
-}
+  "el flujo de facturación",
+  undefined,
+  false,
+  BillingFlowSkeleton,
+)

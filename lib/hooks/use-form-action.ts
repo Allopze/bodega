@@ -109,10 +109,14 @@ export function useFormAction<State extends FormActionState = FormActionState>(
   options?: FormActionOptions<State>,
 ) {
   const initialState = options?.initialState ?? ({ ok: false } as State)
-  const keep = options?.keep
+  // `keep` suele ir literal (`keep: ["reason", "notes"]`): un arreglo nuevo en
+  // cada render, y por identidad `wrapped` se recreaba en cada render. Se
+  // depende del contenido, que es lo único que importa.
+  const keepKey = JSON.stringify(options?.keep ?? [])
   const wrapped = React.useCallback(
-    (prev: State, formData: FormData) => runFormAction(action, prev, formData, { keep }),
-    [action, keep],
+    (prev: State, formData: FormData) =>
+      runFormAction(action, prev, formData, { keep: JSON.parse(keepKey) as string[] }),
+    [action, keepKey],
   )
   // `useActionState` tipa el estado inicial como `Awaited<State>`, que TypeScript
   // difiere sobre un genérico: el estado de un formulario nunca es una promesa.

@@ -92,7 +92,7 @@ export function DocumentTableRow({
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button type="button" size="icon-mobile" variant="ghost" aria-label={`Acciones de ${d.title}`}>
+              <Button type="button" size="icon-sm" variant="ghost" aria-label={`Acciones de ${d.title}`}>
                 <DotsThreeVertical size={16} />
               </Button>
             </DropdownMenuTrigger>
