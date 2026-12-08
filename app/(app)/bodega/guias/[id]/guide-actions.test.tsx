@@ -64,3 +64,35 @@ describe("GuideActions — cotejo en faena", () => {
     expect(confirmButton()).toBeEnabled()
   })
 })
+
+/*
+ * `?confirmar=1` queda en la URL: con F5 o un favorito, una guía ya recibida o
+ * anulada abría «Confirmar recepción» sin nada que recibir.
+ */
+describe("GuideActions — ?confirmar=1", () => {
+  function renderWithConfirm(status: string) {
+    render(
+      <GuideActions
+        guideId="g-1"
+        code="GDI-000001"
+        status={status}
+        destinationWorksiteName="Faena Santa Fe"
+        itemCount={1}
+        receiverOptions={[]}
+        defaultReceiverWorkerId=""
+        confirmOnOpen
+        permissions={{ edit: false, dispatch: false, receive: true, cancel: false }}
+      />,
+    )
+  }
+
+  it("abre la recepción de una guía despachada", () => {
+    renderWithConfirm("dispatched")
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it.each(["received", "cancelled", "draft"])("no la abre si la guía está %s", (status) => {
+    renderWithConfirm(status)
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+})
