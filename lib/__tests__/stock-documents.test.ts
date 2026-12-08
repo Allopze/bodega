@@ -183,6 +183,7 @@ describe("stock documents", () => {
     const items = await getStockCountDetail("con-1", ["ws-doc"])
 
     expect(items).toEqual([{
+      productId: "prod-doc",
       productName: "Guante Doc",
       productSku: "DOC-1",
       expectedQuantity: 10,
