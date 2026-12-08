@@ -17,11 +17,13 @@ import { HeaderSignals, type HeaderSignal } from "@/components/ui/header-signals
 import { ServerListFilters } from "@/components/ui/server-list-filters"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
-import { parseListParams, periodSql, statusSql, eqFilter, worksiteEqSql } from "@/lib/adquisiciones/list-query"
+import { parseListParams } from "@/lib/adquisiciones/list-query"
 import { orderNeedsInvoiceWork } from "@/lib/services/operational-work-queue"
 import type { StageTab } from "@/components/ui/stage-tabs"
-import { comprasInboxSql, comprasIssuedListWhere } from "./list-scope"
-import { ISSUED_VIEW_ESTADO, isIssuedView, withoutIssuedView } from "./issued-view"
+import {
+  comprasExportHref, comprasInboxSql, comprasListScopeWhere, comprasListWhere,
+} from "@/lib/adquisiciones/compras-list-scope"
+import { ISSUED_VIEW_ESTADO, isIssuedView } from "./issued-view"
 import { ComprasActions } from "./compras-actions"
 import { OcList } from "./oc-list"
 import type { OcRow } from "./oc-list"
@@ -85,56 +87,24 @@ export default async function ComprasPage({
   // su día de emisión— en vez de la bandeja (borradores y anuladas), que era
   // una población distinta y por eso el destino mostraba cero o las anuladas.
   const issuedView = isIssuedView(listParams.estados)
-  const statusFilter = withoutIssuedView(listParams.estados)
 
-  // Export URL respects the active filters (estado→status, q/faena/proveedor passthrough).
-  const exportParams = new URLSearchParams({ tipo: "compras" })
-  if (listParams.q) exportParams.set("q", listParams.q)
-  // `estados` es un arreglo: siempre truthy, así que el href llevaba `status=`
-  // vacío incluso sin filtro de estado.
-  if (statusFilter.length > 0) exportParams.set("status", statusFilter.join(","))
-  if (listParams.faena) exportParams.set("faena", listParams.faena)
-  if (listParams.proveedor) exportParams.set("proveedor", listParams.proveedor)
-  if (listParams.factura === "pendiente") exportParams.set("factura", "pendiente")
-  if (listParams.desde) exportParams.set("desde", listParams.desde)
-  if (listParams.hasta) exportParams.set("hasta", listParams.hasta)
-  const exportHref = `/api/reportes/export?${exportParams.toString()}`
+  // M10: el Excel baja exactamente la lista. El enlace lleva `estado` tal cual
+  // —también `emitidas`— y la ventana con los nombres que lee la ruta
+  // (`from`/`to`); el exportador arma el WHERE con las mismas funciones que acá.
+  const exportHref = comprasExportHref(listParams)
 
-  // Extended text search: match OC code OR supplier name via EXISTS subquery.
+  // La búsqueda mira el código de la OC o el nombre del proveedor
+  // (`comprasSearchSql`); este patrón es para el aviso de emitidas de abajo.
   const q = listParams.q.trim()
   const likePattern = q ? `%${escapeLikeLocal(q)}%` : null
-  const textCondition = likePattern
-    ? or(
-        ilike(purchaseOrders.code, likePattern),
-        sql`EXISTS (SELECT 1 FROM suppliers s WHERE s.id = ${purchaseOrders.supplierId} AND s.name ILIKE ${likePattern})`,
-      )
-    : undefined
 
-  // Se aplica en SQL antes de contar y paginar, como el resto de los filtros:
-  // filtrar la página ya traída dejaría el clásico "sin resultados" con la OC
-  // buscada viviendo en otra página.
   const invoicePendingOnly = listParams.factura === "pendiente"
   const invoicePendingCondition = orderNeedsInvoiceWork
 
   // Los contadores de las tabs se cuentan sin el filtro de estado: cada tab
   // anuncia lo que entregaría al pulsarla, no lo que ya está en pantalla.
-  const baseWhere = and(
-    worksiteScope,
-    textCondition,
-    invoicePendingOnly ? invoicePendingCondition : undefined,
-  )
-  const scopeWhere = issuedView
-    ? comprasIssuedListWhere(listParams, baseWhere)
-    : and(
-        baseWhere,
-        comprasInboxSql({ invoicePendingOnly }),
-        worksiteEqSql(purchaseOrders.worksiteId, listParams.faena),
-        eqFilter(purchaseOrders.supplierId, listParams.proveedor),
-        // El KPI "Inversión" del dashboard cuenta OC emitidas en su ventana; este
-        // filtro es el destino equivalente: reproduce esa ventana en la lista.
-        periodSql(purchaseOrders.issuedAt, listParams.desde, listParams.hasta),
-      )
-  const ordersWhere = and(scopeWhere, statusSql(purchaseOrders.status, statusFilter))
+  const scopeWhere = comprasListScopeWhere(listParams, worksiteScope)
+  const ordersWhere = comprasListWhere(listParams, worksiteScope)
 
   // La cola de Compras: solicitudes aprobadas que todavía necesitan OC. El
   // contador y la tabla salen del MISMO predicado compartido

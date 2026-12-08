@@ -5,11 +5,14 @@
  */
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { act, cleanup, renderHook } from "@testing-library/react"
+import { startTransition } from "react"
 import { INITIAL_STATE } from "@/lib/form-state"
 import type { SparePartOption, VehicleOption, WorksiteOption } from "./request-form.types"
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ back: vi.fn(), refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  // `runFormAction` relanza los errores de control de Next; uno de red no lo es.
+  unstable_rethrow: () => {},
 }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("./actions", () => ({
@@ -20,6 +23,7 @@ vi.mock("./actions", () => ({
 }))
 
 import { useRequestForm } from "./use-request-form"
+import { toast } from "@/lib/toast"
 
 afterEach(() => cleanup())
 
@@ -422,5 +426,45 @@ describe("useRequestForm — repuesto del catálogo", () => {
     const key = result.current.items[0]!._key
     act(() => result.current.selectProduct(key, "prod-casco"))
     expect(result.current.items[0]).toMatchObject({ productId: "prod-casco", productName: "Casco", isEpp: true })
+  })
+})
+
+// M12: guardar el borrador no es idempotente al crearlo (sin `id`, cada envío
+// abre una solicitud nueva). Si la red cae con el envío en vuelo, el aviso no
+// puede invitar a reintentar a secas: el borrador pudo quedar guardado.
+describe("useRequestForm — borrador enviado sin respuesta", () => {
+  const MAY_HAVE_SAVED = /El borrador pudo haberse guardado: revisa tus solicitudes antes de volver a guardarlo/
+
+  async function saveDraftFailing(form: ReturnType<typeof setup>["result"], error: unknown) {
+    const { saveDraft } = await import("./actions")
+    vi.mocked(saveDraft).mockImplementationOnce(async () => { throw error })
+    await act(async () => {
+      startTransition(() => form.current.draftAction(form.current.buildDraftFormData()))
+    })
+  }
+
+  afterEach(() => { vi.mocked(toast.error).mockClear() })
+
+  it("un borrador nuevo que cae por red avisa que revise antes de volver a guardar", async () => {
+    const { result } = setup()
+    await saveDraftFailing(result, new TypeError("Failed to fetch"))
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(MAY_HAVE_SAVED))
+  })
+
+  it("un borrador ya guardado y sin cotizaciones se sobrescribe: no avisa duplicado", async () => {
+    const { result } = setup({
+      editRequest: {
+        id: "req-1", code: "REP-1", worksiteId: "ws-1", requestType: "repuestos", urgency: "normal",
+        deliveryMode: "directo_faena", requiredDate: "2099-12-01", status: "draft", notes: null,
+        items: [{
+          id: "it-1", productId: null, productNameFree: "Filtro", quantity: 2, unitOfMeasure: "unidad", urgency: "normal",
+          suggestedSupplierId: null, supplierHint: null, notes: null, status: "draft", workerId: null, workerName: null,
+          equipmentCode: null, equipmentLabel: null, attributes: [],
+        }],
+      },
+    })
+    await saveDraftFailing(result, new TypeError("Failed to fetch"))
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(toast.error).not.toHaveBeenCalledWith(expect.stringMatching(MAY_HAVE_SAVED))
   })
 })

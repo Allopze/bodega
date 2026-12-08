@@ -3,22 +3,14 @@ import type { InventoryMovementWithRelations } from "./types"
 import { formatDateTime, formatQty } from "@/lib/utils"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ArrowSquareOut, ClockCounterClockwise } from "@phosphor-icons/react/dist/ssr"
-import { KardexExportButton } from "./kardex-export-button"
 import { formatSignedQty } from "./format-quantity"
 import { movementToneClass } from "./movement-labels"
 import { kardexTypeLabel } from "@/lib/bodega/kardex-labels"
 import { movementDocumentHref, movementFolio, referenceTypeLabel } from "./movement-href"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 
-interface WorksiteOption {
-  id: string
-  name: string
-}
-
 export interface KardexTableProps {
   movements: InventoryMovementWithRelations[]
-  worksites?: WorksiteOption[]
-  canExport?: boolean
   /** Los folios del registro de mantención y de la OT son enlace sólo con permiso para abrir esas pantallas;
   *  sin él se leen igual, como texto. */
   canOpenMaintenanceRecord?: boolean
@@ -101,7 +93,7 @@ function DocumentLink({
 }
 
 export function KardexTable({
-  movements, worksites = [], canExport = false, canOpenMaintenanceRecord = false, canOpenWorkOrder = false, searchQuery = "",
+  movements, canOpenMaintenanceRecord = false, canOpenWorkOrder = false, searchQuery = "",
 }: KardexTableProps) {
   // Con cero filas la sección se queda igual, con su encabezado y su vacío. El
   // `return null` de antes hacía desaparecer el kardex entero al buscar algo
@@ -118,7 +110,6 @@ export function KardexTable({
               : `${movements.length} movimientos de inventario en esta página`}
           </p>
         </div>
-        <KardexExportButton worksites={worksites} canExport={canExport} />
       </div>
 
       {movements.length === 0 ? (

@@ -79,6 +79,8 @@ vi.mock("@/lib/auth/can", () => ({
   isGlobalRole: () => state.scope.global,
   visibleWorksiteIds: () => state.scope.ids,
   can: (_session: unknown, permission: string) => permission === "reports:export" ? state.granted.has(permission) : true,
+  // El menú «Exportar Excel» recibe los tipos permitidos (`exportableReportTypes`).
+  canAny: () => true,
 }))
 // El botón de «Exportar Excel» es de cliente y llama una acción de servidor: acá sólo importa si se ofrece.
 vi.mock("@/app/(app)/chart-data-export-action", () => ({ exportChartDataAction: vi.fn() }))

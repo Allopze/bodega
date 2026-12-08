@@ -29,6 +29,7 @@ import {
 import { listWindowParams, parseReportPeriod, reportWindows, type ReportWindow } from "./reportes-period"
 import { ReportsScopeControls } from "./reports-scope-controls"
 import { ReportsExportMenu } from "./reports-export-menu"
+import { exportableReportTypes } from "@/lib/reports/export-permissions"
 import { ISSUED_VIEW_ESTADO } from "../compras/issued-view"
 
 export const metadata: Metadata = { title: "Reportes" }
@@ -225,7 +226,7 @@ export default async function Page({
             { label: "Reportes" },
           ]} />
         }
-        actions={<ReportsExportMenu worksites={activeWorksites} />}
+        actions={<ReportsExportMenu worksites={activeWorksites} allowedTipos={exportableReportTypes(session)} />}
       />
 
       <div className="grid grid-cols-1 gap-5">

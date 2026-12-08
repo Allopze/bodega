@@ -25,8 +25,7 @@ import { useRouter } from "next/navigation"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 
 /**
- * Advertencias de conciliación OC↔factura↔recepción, d
-entro del formulario de
+ * Advertencias de conciliación OC↔factura↔recepción, dentro del formulario de
  * cierre.
  *
  * Antes de pulsar "Cerrar orden" el aviso lo da `OcInvoiceCta`, arriba en el
@@ -120,13 +119,13 @@ export function OcActions({
     CANCELLABLE_STATUSES.has(status) ||
     CLOSEABLE_STATUSES.has(status) ||
     (DELETABLE_ORDER_STATUSES as readonly string[]).includes(status)
-    if (!isActionable) return null
+  if (!isActionable) return null
 
   // ── Close form ────────────────────────────────────────────────────────────
   if (showCloseForm) {
     return (
       <form
-      action={closeAction}
+        action={closeAction}
         className="flex flex-col gap-2 mt-2 max-w-md border border-(--color-border) p-3.5 rounded-(--radius) bg-surface-2"
       >
         <input type="hidden" name="orderId" value={orderId} />
@@ -139,7 +138,7 @@ export function OcActions({
             : "Indica el motivo por el que se finaliza la orden (ítems rechazados, dañados, etc.)."}
         </p>
         <Textarea
-        id="close-reason"
+          id="close-reason"
           name="reason"
           placeholder="Ej: ítems dañados no serán repuestos, acuerdo con proveedor..."
           required
@@ -154,12 +153,12 @@ export function OcActions({
         )}
         <CloseWarnings warnings={closeWarnings} invoiceHref={`/compras/${orderId}?tab=facturacion`} />
         {/* Cerrar sin factura conciliada es legítimo (servicios, notas de
-        crédito, acuerdos), pero deja de ser el camino por defecto: se
+            crédito, acuerdos), pero deja de ser el camino por defecto: se
             confirma a mano y la confirmación queda en el motivo y el historial.
             El servidor lo revalida; esta casilla no es la única defensa. */}
         {closeWarnings.length > 0 && (
           <Checkbox
-          name="acknowledgeInvoiceWarnings"
+            name="acknowledgeInvoiceWarnings"
             value="true"
             required
             className="accent-[var(--color-danger)]"
@@ -178,7 +177,7 @@ export function OcActions({
             Volver
           </Button>
           <SubmitButton
-          label="Finalizar OC"
+            label="Finalizar OC"
             loadingLabel="Finalizando..."
             variant="secondary"
             size="sm"
@@ -191,13 +190,13 @@ export function OcActions({
   if (showCancelForm) {
     return (
       <form
-      action={cancelAction}
+        action={cancelAction}
         className="flex flex-col gap-2 mt-2 max-w-md border border-danger p-3.5 rounded-(--radius) bg-surface-2"
       >
         <input type="hidden" name="orderId" value={orderId} />
         <label htmlFor="cancel-reason" className="text-xs font-semibold text-danger">Motivo de anulación (obligatorio)</label>
         <Textarea
-        id="cancel-reason"
+          id="cancel-reason"
           name="reason"
           placeholder="Explique el motivo por el cual se anula esta orden de compra..."
           required
@@ -220,7 +219,7 @@ export function OcActions({
             Volver
           </Button>
           <SubmitButton
-          label="Confirmar anulación"
+            label="Confirmar anulación"
             loadingLabel="Anulando..."
             variant="destructive"
             size="sm"
@@ -237,7 +236,7 @@ export function OcActions({
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-end gap-2 flex-wrap">
         {/* ── Acción primaria ──────────────────────────────────────────────────
-        Emitir es un clic: el borrador ya es el paso de revisión (2026-10-06,
+            Emitir es un clic: el borrador ya es el paso de revisión (2026-10-06,
             decisión de producto: sin diálogo de confirmación). La OC pasa a
             Recepción. La constancia de envío es opcional y sólo se registra al
             emitir (OC-002). */}
@@ -245,12 +244,12 @@ export function OcActions({
           <form action={issueAction} className="w-full space-y-2">
             <input type="hidden" name="orderId" value={orderId} />
             <Field
-            label="Constancia de envío al proveedor (opcional)"
+              label="Constancia de envío al proveedor (opcional)"
               htmlFor="constancia-envio"
               helper="Sólo se registra al emitir."
             >
               <Input
-              id="constancia-envio"
+                id="constancia-envio"
                 name="constanciaEnvio"
                 type="text"
                 maxLength={200}
@@ -277,7 +276,7 @@ export function OcActions({
         {hasDestructive && (
           <DropdownMenu>
             <DropdownMenuTrigger
-            aria-label="Más acciones"
+              aria-label="Más acciones"
               className="inline-flex h-11 w-11 items-center justify-center rounded-(--radius) border border-(--color-border) text-(--color-text-muted) transition-colors hover:bg-surface-2 sm:h-8 sm:w-8"
             >
               <DotsThree size={16} weight="bold" aria-hidden />
@@ -285,7 +284,7 @@ export function OcActions({
             <DropdownMenuContent align="end">
               {canCancel && (
                 <DropdownMenuItem
-                onSelect={() => setShowCancelForm(true)}
+                  onSelect={() => setShowCancelForm(true)}
                   className="gap-2 text-danger"
                 >
                   <Warning size={14} /> Anular orden
@@ -293,7 +292,7 @@ export function OcActions({
               )}
               {canEliminar && (
                 <DropdownMenuItem
-                disabled={deletePending}
+                  disabled={deletePending}
                   onSelect={() => setDeleteOpen(true)}
                   className="gap-2 text-danger"
                 >
@@ -306,7 +305,7 @@ export function OcActions({
 
         {canEliminar && (
           <ConfirmDialog
-          open={deleteOpen}
+            open={deleteOpen}
             onOpenChange={setDeleteOpen}
             title="¿Eliminar orden de compra?"
             description={ocDeleteConfirmDescription(orderCode)}

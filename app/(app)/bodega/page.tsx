@@ -21,6 +21,7 @@ import { StockSection, KardexSection } from "./bodega-sections"
 import { BodegaMovementSheet, BodegaMovementTrigger } from "./movement-sheet"
 import { parseMovementParam } from "./movement-events"
 import { BodegaViewTabs, type BodegaView } from "./bodega-view-tabs"
+import { BodegaExportButton } from "./bodega-export-button"
 import { buildBodegaTabs } from "./bodega-tabs"
 import { BodegaFilters } from "./bodega-filters"
 import { resolveFaena, ownVisibleWorksiteId, faenaScopeParam } from "./faena-scope"
@@ -508,7 +509,21 @@ export default async function BodegaPage({
             movementSince={daysAgoIso(MOVEMENT_WINDOW_DAYS)}
           />
         )}
-        actions={canUseMovementSheet ? <BodegaMovementTrigger /> : undefined}
+        actions={canExportStock || canUseMovementSheet ? (
+          <>
+            {/* UIUX-199: una sola entrada que exporta la vista activa, en el
+                encabezado (regla 5 de layout) y no en la cabecera de la tabla. */}
+            <BodegaExportButton
+              view={view}
+              worksites={worksiteOptions}
+              canExport={canExportStock}
+              baseParams={view === "kardex"
+                ? { faena, producto, from: filters.desde, to: filters.hasta }
+                : { faena }}
+            />
+            {canUseMovementSheet && <BodegaMovementTrigger />}
+          </>
+        ) : undefined}
       />
 
       <BodegaAttentionStrip items={attentionItems} />
@@ -550,7 +565,6 @@ export default async function BodegaPage({
             worksites={visibleWorksites}
             stockByWorksite={stockByWorksite}
             receivingHref={canViewReceiving ? "/recepcion" : undefined}
-            canExportStock={canExportStock}
             canDeliver={canCreateDeliveries}
             canAdjust={canAdjustStock}
             hasFilters={hasFilters}
@@ -563,8 +577,6 @@ export default async function BodegaPage({
           {balanceHint && <p className="text-sm text-[var(--color-text-muted)]">{balanceHint}</p>}
           <KardexSection
             movements={kardexMovements}
-            worksites={worksiteOptions}
-            canExport={canExportStock}
             canOpenWorkOrder={canOpenWorkOrder}
             canOpenMaintenanceRecord={canOpenRecord}
             pagination={kardexPagination}

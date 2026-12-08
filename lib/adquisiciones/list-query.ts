@@ -77,6 +77,27 @@ export function textSearchSql(q: string, columns: AnyColumn[]): SQL | undefined 
   return conditions.length === 1 ? conditions[0] : or(...conditions)
 }
 
+/**
+ * Valor de `estado` que abre la vista «OC emitidas» de Compras (UIUX-08). Es una
+ * vista, no un estado de OC. Vive acá, y no en `app/(app)/compras/issued-view.ts`
+ * —que lo reexporta—, porque el exportador (`lib/reports`) también la reconoce.
+ */
+export const ISSUED_VIEW_ESTADO = "emitidas"
+
+/** `estado=emitidas` está activo. */
+export function isIssuedView(estados: readonly string[]): boolean {
+  return estados.includes(ISSUED_VIEW_ESTADO)
+}
+
+/**
+ * Los estados que la lista debe aplicar. Con la vista abierta no se filtra por
+ * `status`: `issuedOrderPredicate` ya acota, y un `estado` extra
+ * (`emitidas,closed`) dejaría la selección vacía en vez de acotar.
+ */
+export function withoutIssuedView(estados: readonly string[]): string[] {
+  return isIssuedView(estados) ? [] : [...estados]
+}
+
 /** Restrict `column` to the selected status values. Undefined when none. */
 export function statusSql(column: AnyColumn, estados: string[]): SQL | undefined {
   if (estados.length === 0) return undefined

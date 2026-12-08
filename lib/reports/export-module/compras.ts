@@ -1,28 +1,22 @@
 import type { Session } from "next-auth"
-import { and, count, desc, eq, inArray } from "drizzle-orm"
+import { and, count, desc, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { purchaseOrders, purchaseOrderItems, purchaseOrderInvoices, worksites, suppliers } from "@/db/schema"
-import { textSearchSql } from "@/lib/adquisiciones/list-query"
-import { orderNeedsInvoiceWork } from "@/lib/services/operational-work-queue"
+import { comprasListParamsFromExport, comprasListWhere } from "@/lib/adquisiciones/compras-list-scope"
 import { formatDate } from "@/lib/utils"
 import { ocStatusLabel } from "./labels"
-import { buildWorksiteFilter, buildDateFilter } from "./utils"
+import { buildWorksiteFilter } from "./utils"
 import type { ReportData, ExportFilters } from "./types"
 import { invoiceNotVoided } from "@/lib/services/purchasing-module/invoice-scope"
 
 export async function comprasList(session: Session | null, filters: ExportFilters, limit: number): Promise<ReportData> {
-  const where = and(
+  // M10: el WHERE es el de la lista de `/compras` —bandeja o vista «OC
+  // emitidas», pestaña de estado, búsqueda por código o proveedor, ventana por
+  // fecha de emisión y `factura=pendiente`—, armado con las mismas funciones.
+  // El alcance de faenas del rol es el mismo que aplica la página.
+  const where = comprasListWhere(
+    comprasListParamsFromExport(filters),
     buildWorksiteFilter(session, purchaseOrders.worksiteId),
-    buildDateFilter(filters, purchaseOrders.createdAt),
-    filters.status ? eq(purchaseOrders.status, filters.status) : undefined,
-    filters.worksiteId ? eq(purchaseOrders.worksiteId, filters.worksiteId) : undefined,
-    filters.supplierId ? eq(purchaseOrders.supplierId, filters.supplierId) : undefined,
-    textSearchSql(filters.q ?? "", [purchaseOrders.code]),
-    // Mismo criterio que el listado y la cola operacional: exportar mientras el
-    // filtro de facturación está activo baja solo el trabajo no resuelto.
-    filters.invoicePending
-      ? orderNeedsInvoiceWork
-      : undefined,
   )
 
   const rows = await db
@@ -38,7 +32,8 @@ export async function comprasList(session: Session | null, filters: ExportFilter
     })
     .from(purchaseOrders)
     .where(where)
-    .orderBy(desc(purchaseOrders.createdAt))
+    // Mismo orden que la lista (el código desempata las OC de un mismo lote).
+    .orderBy(desc(purchaseOrders.createdAt), desc(purchaseOrders.code))
     .limit(limit + 1)
 
   const rowLimitApplied = rows.length > limit

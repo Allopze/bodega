@@ -5,7 +5,7 @@ import { DELETABLE_REQUEST_STATUSES } from "@/lib/services/requests-delete.const
 import { isRequestCancellable } from "@/lib/services/requests-cancel.constants"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { useActionWatchers } from "@/lib/hooks/use-action-watchers"
-import { useFormAction } from "@/lib/hooks/use-form-action"
+import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { keptValues } from "@/lib/validation/action-values"
 import { URGENCY_OPTS } from "./request-form.constants"
 import type { ActionState } from "@/lib/validation/operations"
@@ -25,6 +25,14 @@ import { closestVariant } from "./variant-selector.helpers"
 import { prefillPriceForPart } from "./spare-part-options"
 
 const AUTOSAVE_INTERVAL_MS = 60_000
+
+/**
+ * M12: guardar el borrador no es idempotente cuando crea la solicitud (sin
+ * `id`, cada envío abre una nueva) ni cuando lleva cotizaciones (cada envío las
+ * vuelve a adjuntar). Si la red cayó con el envío en vuelo, el borrador pudo
+ * quedar guardado: lo mismo que avisan Recepción y Entrega antes de reenviar.
+ */
+const DRAFT_MAY_HAVE_SAVED = "El borrador pudo haberse guardado: revisa tus solicitudes antes de volver a guardarlo, o quedará repetido."
 
 type EppStockWarningItem = {
   productId: string
@@ -99,9 +107,12 @@ function useDraftPersistence({
   setLastSavedAt: React.Dispatch<React.SetStateAction<Date | null>>
   itemsJson: string; worksiteId: string; requestType: string; urgency: string; deliveryMode: string; requiredDate: string; notes: string
   items: ItemRow[]; setItems: React.Dispatch<React.SetStateAction<ItemRow[]>>
-  draftState: ActionState & { requestId?: string }; draftAction: (fd: FormData) => void; draftPending: boolean
+  draftState: FormActionState & { requestId?: string }; draftAction: (fd: FormData) => void; draftPending: boolean
 }): { buildDraftFormData: (overrides?: { id?: string }) => FormData } {
   const autoSaveRef = useRef(false)
+  // Tras un envío que pudo haber llegado (M12), el autoguardado espera a que la
+  // persona revise y guarde a mano: reintentarlo solo duplicaba en silencio.
+  const autosaveHeldRef = useRef(false)
   const handledDraftRef = useRef<typeof draftState | null>(null)
 
   // ── DraftState watcher (success/error toasts + state reset) ──
@@ -113,6 +124,7 @@ function useDraftPersistence({
     if (handledDraftRef.current === draftState) return
     handledDraftRef.current = draftState
     if (draftState.ok) {
+      autosaveHeldRef.current = false
       setDirty(false)
       setLastSavedAt(new Date())
       if (draftState.requestId) setSavedId(draftState.requestId)
@@ -134,8 +146,18 @@ function useDraftPersistence({
         }))
       }
     } else if (draftState.message && !draftState.ok && draftState.message !== "Sin permisos para crear solicitudes") {
-      if (autoSaveRef.current) autoSaveRef.current = false
-      else toast.error(draftState.message)
+      const wasAutoSave = autoSaveRef.current
+      autoSaveRef.current = false
+      const mayHaveSaved = draftState.offline === true
+        && (!savedId || items.some((item) => (item.cotizaciones?.length ?? 0) > 0))
+      if (mayHaveSaved) {
+        // También si fue el autoguardado: la persona tiene que saber que se
+        // detuvo y por qué, o lo volvería a disparar sin revisar.
+        autosaveHeldRef.current = true
+        toast.error(`${draftState.message} ${DRAFT_MAY_HAVE_SAVED}`)
+      } else if (!wasAutoSave) {
+        toast.error(draftState.message)
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- setState functions are referentially stable
   }, [draftState, requestType])
@@ -193,7 +215,7 @@ function useDraftPersistence({
     if (!enabled || !isDraft || !dirty || draftPending) return
     const timer = window.setTimeout(() => {
       const snap = snapshotRef.current
-      if (!snap.canSave) return
+      if (!snap.canSave || autosaveHeldRef.current) return
       autoSaveRef.current = true
       startTransition(() => draftAction(buildDraftRef.current()))
     }, AUTOSAVE_INTERVAL_MS)
@@ -256,7 +278,7 @@ export function useRequestForm({
     && isRequestCancellable(editRequest.status)
     && (userPermissions.includes("requests:create") || userPermissions.includes("requests:view_all"))
 
-  const [draftState, draftAction, draftPending] = useFormAction<ActionState & { requestId?: string }>(saveDraft, { initialState: INITIAL_STATE })
+  const [draftState, draftAction, draftPending] = useFormAction<FormActionState & { requestId?: string }>(saveDraft, { initialState: INITIAL_STATE })
   const [submitState, submitAction] = useFormAction<ActionState>(submitRequest, { initialState: INITIAL_STATE })
   const [cancelState, cancelAction] = useFormAction<ActionState>(cancelRequest, {
     initialState: INITIAL_STATE,

@@ -10,7 +10,7 @@ import { canAccessWorksite } from "@/lib/auth/scope"
 import { formatDate, formatDateTime, formatQty } from "@/lib/utils"
 import { MobileDocumentSummary } from "@/components/print/mobile-document-summary"
 import { DELIVERY_PRINT_STYLES } from "./delivery-print-styles"
-import { PrintTrigger } from "./print-trigger"
+import { PrintTrigger } from "@/components/documents/print-trigger"
 
 interface PageProps { params: Promise<{ id: string }> }
 
@@ -109,7 +109,12 @@ export default async function DeliveryPrintPage({ params }: PageProps) {
     <>
       <style>{DELIVERY_PRINT_STYLES}</style>
 
-      <PrintTrigger pdfHref={`/entregas/${delivery.id}/print/pdf`} suggestedFilename={suggestedFilename} />
+      <PrintTrigger
+        pdfHref={`/entregas/${delivery.id}/print/pdf`}
+        suggestedFilename={suggestedFilename}
+        backHref="/entregas"
+        backLabel="Volver a entregas"
+      />
 
       <MobileDocumentSummary
         code={`Comprobante de entrega ${delivery.code}`}

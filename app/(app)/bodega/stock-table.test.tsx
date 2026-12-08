@@ -3,8 +3,6 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { formatDate } from "@/lib/utils"
 
-vi.mock("./stock-export-button", () => ({ StockExportButton: () => null }))
-
 /** Espía las props que recibe el menú de cada fila, sin cambiar lo que dibuja. */
 let rowMenuSpy: ((props: { productId: string; canDeliver: boolean }) => void) | null = null
 const spyOnRowMenu = (spy: NonNullable<typeof rowMenuSpy>) => { rowMenuSpy = spy }

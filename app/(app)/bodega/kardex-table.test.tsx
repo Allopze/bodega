@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
-
-vi.mock("./kardex-export-button", () => ({ KardexExportButton: () => null }))
+import { afterEach, describe, expect, it } from "vitest"
 
 import { KardexTable } from "./kardex-table"
 import type { InventoryMovementWithRelations } from "./types"

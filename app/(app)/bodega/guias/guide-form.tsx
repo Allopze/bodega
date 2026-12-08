@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { Buildings, Plus, Trash, Truck } from "@phosphor-icons/react"
-import { useFormAction } from "@/lib/hooks/use-form-action"
+import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { keptValues } from "@/lib/validation/action-values"
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
 import { Field } from "@/components/ui/field"
@@ -70,8 +70,8 @@ export function GuideForm({
   action,
   initial,
 }: GuideFormProps) {
-  const [state, formAction] = useFormAction(action, {
-    initialState: INITIAL_STATE as ActionState,
+  const [state, formAction] = useFormAction<FormActionState>(action, {
+    initialState: INITIAL_STATE,
     keep: ["notes"],
   })
   const kept = keptValues(state)
@@ -418,7 +418,14 @@ export function GuideForm({
       </section>
 
       {state.message && !state.ok && (
-        <p role="alert" className="text-sm text-[var(--color-danger)]">{state.message}</p>
+        <p role="alert" className="text-sm text-[var(--color-danger)]">
+          {state.message}
+          {/* M12: crear no es idempotente (cada envío abre una guía con folio
+              nuevo). Si la red cayó con el envío en vuelo, la guía pudo quedar
+              creada: lo mismo que avisan Recepción y Entrega. Editar sobrescribe
+              la misma guía, así que ahí reintentar no duplica. */}
+          {state.offline && !initial?.guideId && " La guía pudo haberse creado: revísala en el listado de guías antes de reenviarla, o quedará duplicada."}
+        </p>
       )}
 
       <div className="flex flex-wrap items-center gap-2">

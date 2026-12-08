@@ -50,7 +50,7 @@ vi.mock("@/lib/auth/can", () => ({ can: () => true }))
 
 const { getOperationalPeriodMetrics } = await import("@/lib/services/operational-period-metrics")
 const { parseListParams } = await import("@/lib/adquisiciones/list-query")
-const { comprasInboxSql, comprasIssuedListWhere } = await import("@/app/(app)/compras/list-scope")
+const { comprasInboxSql, comprasIssuedListWhere } = await import("@/lib/adquisiciones/compras-list-scope")
 const { ISSUED_VIEW_ESTADO, issuedViewHref } = await import("@/app/(app)/compras/issued-view")
 
 const dialect = new PgDialect()

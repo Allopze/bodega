@@ -6,7 +6,9 @@
  * traslado (faena → oficina) ni elegir otra oficina.
  */
 import { fireEvent, render, screen, within } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+const actionState = vi.hoisted(() => ({ current: undefined as unknown }))
 
 vi.mock("react", async () => {
   const actual = await vi.importActual<typeof import("react")>("react")
@@ -14,11 +16,13 @@ vi.mock("react", async () => {
     ...actual,
     // `useActionState` requiere el runtime de Server Actions; en un test de
     // componente basta con un estado inerte y una acción que no se invoca.
-    useActionState: (_action: unknown, initial: unknown) => [initial, vi.fn()],
+    // `actionState.current` deja fijar el resultado de un envío ya terminado.
+    useActionState: (_action: unknown, initial: unknown) => [actionState.current ?? initial, vi.fn()],
   }
 })
 
 import { GuideForm } from "./guide-form"
+import { runFormAction } from "@/lib/hooks/use-form-action"
 
 const WORKSITES = [
   { id: "ws-faena", name: "Faena Santa Fe" },
@@ -134,5 +138,53 @@ describe("GuideForm — paso de las cantidades", () => {
     renderWithItems("1.5")
     expect(screen.getByText("Va en cantidades enteras")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /guardar cambios/i })).toBeDisabled()
+  })
+})
+
+// M12: crear una guía no es idempotente (cada envío abre una con folio nuevo).
+// Si la red cae con el envío en vuelo, el formulario no puede invitar a
+// reintentar a secas: la guía pudo quedar creada. Lo mismo que avisan
+// Recepción y Entrega.
+describe("GuideForm — envío que pudo haber llegado", () => {
+  afterEach(() => { actionState.current = undefined })
+
+  const MAY_HAVE_CREATED = /la guía pudo haberse creado: revísala en el listado de guías antes de reenviarla/i
+
+  /** El estado que deja el envoltorio de la acción cuando el `fetch` falla. */
+  async function failWith(error: unknown) {
+    actionState.current = await runFormAction(async () => { throw error }, { ok: false }, new FormData())
+  }
+
+  it("al crear, una caída de red avisa que revise el listado antes de reenviar", async () => {
+    await failWith(new TypeError("Failed to fetch"))
+    renderForm()
+    expect(screen.getByRole("alert")).toHaveTextContent(MAY_HAVE_CREATED)
+  })
+
+  it("al editar no avisa duplicado: guardar sobrescribe la misma guía", async () => {
+    await failWith(new TypeError("Failed to fetch"))
+    render(
+      <GuideForm
+        originWorksiteName="Administración"
+        currentUserName="Bodeguero"
+        worksites={WORKSITES}
+        workers={WORKERS}
+        vehicles={VEHICLES}
+        products={PRODUCTS}
+        action={vi.fn()}
+        initial={{
+          guideId: "g-1", destinationWorksiteId: "ws-faena", dispatcherWorkerId: "", receiverWorkerId: "",
+          vehicleId: "", driverWorkerId: "", notes: "", items: [],
+        }}
+      />,
+    )
+    expect(screen.getByRole("alert")).not.toHaveTextContent(MAY_HAVE_CREATED)
+  })
+
+  it("un rechazo del servidor no es una caída de red: no avisa duplicado", () => {
+    actionState.current = { ok: false, message: "Revisa los datos de la guía" }
+    renderForm()
+    expect(screen.getByRole("alert")).toHaveTextContent("Revisa los datos de la guía")
+    expect(screen.getByRole("alert")).not.toHaveTextContent(MAY_HAVE_CREATED)
   })
 })

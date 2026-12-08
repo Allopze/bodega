@@ -13,6 +13,9 @@ interface WorksiteOption {
  * tabla (UIUX-199 / regla 5 de layout): la acción se desplazaba con la tabla y
  * cambiaba de sitio según la pestaña. Una sola entrada que exporta la vista
  * activa —Stock o Movimientos—, con el alcance de faena a la vista.
+ *
+ * Reemplaza a `StockExportButton` y `KardexExportButton`, que vivían dentro de
+ * cada tabla con el rótulo «Excel» a secas.
  */
 export function BodegaExportButton({
   view,
@@ -23,7 +26,10 @@ export function BodegaExportButton({
   view: BodegaView
   worksites: WorksiteOption[]
   canExport: boolean
-  /** Filtros de la URL que el archivo debe respetar (faena, búsqueda, tipo, producto, fechas). */
+  /**
+   * Filtros de la URL que el archivo debe respetar, con los nombres que leen
+   * los endpoints: `faena` (los dos), `producto`, `from` y `to` (movimientos).
+   */
   baseParams?: Record<string, string | undefined>
 }) {
   if (!canExport) return null
@@ -33,7 +39,7 @@ export function BodegaExportButton({
         endpoint="/api/bodega/kardex/export"
         title="Exportar movimientos"
         description="Descarga el historial de movimientos de inventario como archivo Excel. Puedes filtrar por faena y por rango de fechas."
-        label="Exportar Excel"
+        label="Excel"
         worksites={worksites}
         canExport={canExport}
         baseParams={baseParams}
@@ -45,7 +51,7 @@ export function BodegaExportButton({
       endpoint="/api/bodega/stock/export"
       title="Exportar stock"
       description="Descarga el inventario actual como archivo Excel. Puedes filtrar por faena."
-      label="Exportar Excel"
+      label="Excel"
       worksites={worksites}
       canExport={canExport}
       baseParams={baseParams}

@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   calls: [] as Array<{ table: string; keys: string[]; where?: unknown; groupBy?: unknown }>,
   orders: [] as Array<Record<string, unknown>>,
   params: new URLSearchParams(),
+  exportHref: null as string | null,
 }))
 
 /**
@@ -86,7 +87,10 @@ vi.mock("@/lib/services/purchasing", () => ({
   countPendingPurchaseRequests: () => Promise.resolve(0),
   listPendingPurchaseRequests: () => Promise.resolve([]),
 }))
-vi.mock("@/components/ui/page-header", () => ({ PageHeader: () => null, Breadcrumbs: () => null }))
+vi.mock("@/components/ui/page-header", () => ({
+  PageHeader: ({ actions }: { actions?: React.ReactNode }) => <>{actions}</>,
+  Breadcrumbs: () => null,
+}))
 vi.mock("@/components/ui/page-container", () => ({
   PageContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }))
@@ -95,7 +99,12 @@ vi.mock("@/components/ui/server-list-filters", () => ({
   hasServerListFilters: () => false,
 }))
 vi.mock("@/components/ui/server-pagination", () => ({ ServerPagination: () => null }))
-vi.mock("./compras-actions", () => ({ ComprasActions: () => null }))
+vi.mock("./compras-actions", () => ({
+  ComprasActions: ({ exportHref }: { exportHref?: string | null }) => {
+    state.exportHref = exportHref ?? null
+    return null
+  },
+}))
 vi.mock("@/components/ui/onboarding-hint", () => ({ OnboardingHint: () => null }))
 
 import ComprasPage from "./page"
@@ -120,6 +129,7 @@ beforeEach(() => {
   state.calls.length = 0
   state.orders = []
   state.params = new URLSearchParams()
+  state.exportHref = null
 })
 
 afterEach(() => { vi.clearAllMocks() })
@@ -155,6 +165,19 @@ describe("Compras · vista «Emitidas en el período» (UIUX-08)", () => {
     expect(params).toEqual(expect.arrayContaining(["2026-11-04", "2026-12-04"]))
     expect(params).toContain("sup-1")
     expect(params).toContain("ws-1")
+  })
+
+  // M10: «Exportar Excel» bajaba otra población: el enlace no llevaba la vista
+  // (se le quitaba `status`) y mandaba `desde/hasta`, que la ruta no lee.
+  it("«Exportar Excel» lleva la vista, la ventana (`from`/`to`), la faena y el proveedor", async () => {
+    await renderPage({ estado: "emitidas", desde: "2026-11-04", hasta: "2026-12-03", proveedor: "sup-1", faena: "ws-1" })
+
+    expect(state.exportHref).not.toBeNull()
+    const url = new URL(state.exportHref!, "http://x")
+    expect(url.pathname).toBe("/api/reportes/export")
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      tipo: "compras", status: "emitidas", from: "2026-11-04", to: "2026-12-03", faena: "ws-1", proveedor: "sup-1",
+    })
   })
 
   it("la vista se anuncia en pantalla con su propio título y su pestaña, no con las de la bandeja", async () => {

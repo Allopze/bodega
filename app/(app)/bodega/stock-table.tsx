@@ -6,7 +6,6 @@ import { CaretDown, CaretRight, ClockCounterClockwise, Info } from "@phosphor-ic
 import type { WorksiteStockWithProduct } from "./types"
 import { EmptyState } from "@/components/ui/empty-state"
 import { cn, formatQty, formatDate, formatDateRelative } from "@/lib/utils"
-import { StockExportButton } from "./stock-export-button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { Tooltip } from "@/components/ui/tooltip"
 import { StockRowMenu, productMovementsHref } from "./stock-row-menu"
@@ -24,7 +23,6 @@ export interface StockTableProps {
     name: string
     items: WorksiteStockWithProduct[]
   }>
-  canExport?: boolean
   /** Permisos que habilitan el menú de cada fila. Sin ninguno no hay columna. */
   canDeliver?: boolean
   canAdjust?: boolean
@@ -342,7 +340,7 @@ function SpareLevelCell({ item, level }: { item: WorksiteStockWithProduct; level
   )
 }
 
-export function StockTable({ worksites, canExport, canDeliver = false, canAdjust = false }: StockTableProps) {
+export function StockTable({ worksites, canDeliver = false, canAdjust = false }: StockTableProps) {
   const hasRowActions = canDeliver || canAdjust
   const allItems = worksites.flatMap((ws) => ws.items)
   // La columna existe sólo si la página calculó la cobertura (CHART-035a).
@@ -396,10 +394,6 @@ export function StockTable({ worksites, canExport, canDeliver = false, canAdjust
               </button>
             ))}
           </div>
-          <StockExportButton
-            worksites={worksites.map((ws) => ({ id: ws.id, name: ws.name }))}
-            canExport={canExport ?? false}
-          />
         </div>
       </div>
 
