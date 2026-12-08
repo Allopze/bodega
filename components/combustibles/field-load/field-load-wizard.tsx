@@ -21,6 +21,7 @@ import { firstInvalidStep, stepForServerField, validateStep, type StepErrors } f
 import {
   EMPTY_DRAFT,
   FIELD_LOAD_STEPS,
+  type FieldDraftIdentity,
   type FieldLoadConfig,
   type FieldLoadDraft,
   type FieldLoadEnqueuer,
@@ -54,6 +55,9 @@ function SentScreen({
 }) {
   return <>{render({ detail, restart: onRestart })}</>
 }
+
+/** Ninguna persona verificada que recuperar del borrador. */
+const NO_RESTORED_IDENTITY: Record<"driver" | "supervisor", string | null> = { driver: null, supervisor: null }
 
 function initialDraft(config: FieldLoadConfig): FieldLoadDraft {
   return { ...EMPTY_DRAFT, supplyMediumId: suggestSupplyMedium(config.loadingPoint?.name, config.supplyMedia) ?? "" }
@@ -138,19 +142,40 @@ export function FieldLoadWizard({
   // supervisor a ESTA carga. Al empezar otra cambia, así que la identidad
   // verificada antes deja de reaparecer como «Verificado» (UIUX-95).
   const [loadAlias, setLoadAlias] = React.useState(() => newClientId())
-  const driver = useFieldIdentity("driver", identityTransport, identityScope, loadAlias)
-  const supervisor = useFieldIdentity("supervisor", identityTransport, identityScope, loadAlias)
+  // Quién quedó verificado según el borrador recuperado (M4). El alias y esto
+  // viajan en el borrador; la persona sale del caché de identidades sólo si
+  // coincide con lo que el servidor confirmó para este mismo alias.
+  const [restoredIdentity, setRestoredIdentity] = React.useState<Record<"driver" | "supervisor", string | null>>(NO_RESTORED_IDENTITY)
+  const driver = useFieldIdentity("driver", identityTransport, identityScope, loadAlias, restoredIdentity.driver)
+  const supervisor = useFieldIdentity("supervisor", identityTransport, identityScope, loadAlias, restoredIdentity.supervisor)
+  /*
+   * Turno del formulario en pantalla (revisión 2026-12-08, M6). Cambia cuando la
+   * carga deja de ser la de la pantalla: se guarda para después, se empieza otra
+   * o se retoma una rechazada. Un envío que vuelve con otro turno ya no es de
+   * este formulario: antes navegaba, pintaba su error o borraba la carga nueva.
+   */
+  const turnRef = React.useRef(0)
+  const draftIdentity: FieldDraftIdentity = {
+    loadAlias,
+    driverWorkerId: driver.matched?.id ?? null,
+    supervisorWorkerId: supervisor.matched?.id ?? null,
+  }
   const { restored, discard, ready } = useFieldDraft({
     scopeKey,
     draft,
     step,
     photos,
+    identity: draftIdentity,
     enabled: !sent,
     onRestore: (value) => {
       if (!config.vehicles.some((vehicle) => vehicle.id === value.draft.vehicleId)) return false
       setDraft(value.draft)
       setPhotos(value.photos)
       setStep(value.step)
+      if (value.identity) {
+        setLoadAlias(value.identity.loadAlias)
+        setRestoredIdentity({ driver: value.identity.driverWorkerId, supervisor: value.identity.supervisorWorkerId })
+      }
       return true
     },
   })
@@ -165,6 +190,14 @@ export function FieldLoadWizard({
     setResumed(true)
     setSent(false)
     clientIdRef.current = null
+    // Es otra carga: no hereda la verificación por RUT de la que estaba en
+    // pantalla (UIUX-95) ni escucha el envío que esa tuviera en vuelo (M6).
+    turnRef.current += 1
+    setSubmitting(false)
+    setLoadAlias(newClientId())
+    setRestoredIdentity(NO_RESTORED_IDENTITY)
+    driver.clear()
+    supervisor.clear()
     // Solo cuando llega una carga nueva a corregir.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeNonce])
@@ -208,6 +241,9 @@ export function FieldLoadWizard({
     else onBackFromFirst?.()
   }
   function startOver() {
+    // Un envío de la carga anterior que siga en vuelo ya no manda en esta pantalla (M6).
+    turnRef.current += 1
+    setSubmitting(false)
     onStartOver?.()
     discard()
     setDraft(initialDraft(config))
@@ -220,6 +256,7 @@ export function FieldLoadWizard({
     clientIdRef.current = null
     // Otra carga, otra identidad: la verificación de la anterior no se hereda.
     setLoadAlias(newClientId())
+    setRestoredIdentity(NO_RESTORED_IDENTITY)
     driver.clear()
     supervisor.clear()
   }
@@ -237,13 +274,21 @@ export function FieldLoadWizard({
     if (Object.values(compressing).some(Boolean)) return
     clientIdRef.current ??= newClientId()
     const payload = buildPayload({ config, draft, driver, supervisor, clientSubmissionId: clientIdRef.current, pastLoad, acknowledgeDuplicate: options.acknowledgeDuplicate })
+    const turn = turnRef.current
     setSubmitting(true)
     setServerError(null)
     setConfirmation(null)
+    let outcome: SubmitOutcome
     try {
-      const outcome = await submit(payload, buildEvidence(draft, photos))
-      applyOutcome(outcome)
-    } finally { setSubmitting(false) }
+      outcome = await submit(payload, buildEvidence(draft, photos))
+    } finally {
+      if (turn === turnRef.current) setSubmitting(false)
+    }
+    // La carga se guardó para después o se cambió mientras viajaba: el resultado
+    // es de otra pantalla. No se pierde nada: la cola usa la misma clave de envío
+    // y el servidor no la registra dos veces.
+    if (turn !== turnRef.current) return
+    applyOutcome(outcome)
   }
   /**
    * Salida del paso final mientras el envío está en curso. Con la señal colgada
@@ -260,6 +305,10 @@ export function FieldLoadWizard({
     }
     clientIdRef.current ??= newClientId()
     const payload = buildPayload({ config, draft, driver, supervisor, clientSubmissionId: clientIdRef.current, pastLoad })
+    // Desde aquí la carga es de la cola: el envío directo que siga en vuelo ya
+    // no toca el formulario (M6), y el botón «Enviar» deja de esperar por él.
+    turnRef.current += 1
+    setSubmitting(false)
     setSavingForLater(true)
     setServerError(null)
     try {

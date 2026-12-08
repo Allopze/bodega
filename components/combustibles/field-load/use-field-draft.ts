@@ -10,11 +10,25 @@ import {
   type TaeDraftPhoto,
 } from "@/lib/pwa/tae-offline-queue"
 import type { TaeEvidenceKind } from "@/lib/validation/fuel-tae"
-import type { FieldLoadDraft, FieldLoadPhotos, FieldLoadStep } from "./types"
+import type { FieldDraftIdentity, FieldLoadDraft, FieldLoadPhotos, FieldLoadStep } from "./types"
 
 interface StoredDraft extends Record<string, unknown> {
   draft: FieldLoadDraft
   step: FieldLoadStep
+  /** Ausente en los borradores guardados antes de la revisión 2026-12-08 (M4). */
+  identity?: FieldDraftIdentity
+}
+
+function nullableId(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null
+}
+
+/** El borrador viene de IndexedDB: lo que no tenga la forma esperada se trata como «sin verificación». */
+function storedIdentity(value: unknown): FieldDraftIdentity | undefined {
+  if (typeof value !== "object" || value === null) return undefined
+  const raw = value as Record<string, unknown>
+  if (typeof raw.loadAlias !== "string" || !raw.loadAlias) return undefined
+  return { loadAlias: raw.loadAlias, driverWorkerId: nullableId(raw.driverWorkerId), supervisorWorkerId: nullableId(raw.supervisorWorkerId) }
 }
 
 /**
@@ -26,6 +40,7 @@ export function useFieldDraft({
   draft,
   step,
   photos,
+  identity,
   enabled,
   onRestore,
 }: {
@@ -33,10 +48,16 @@ export function useFieldDraft({
   draft: FieldLoadDraft
   step: FieldLoadStep
   photos: FieldLoadPhotos
+  /**
+   * Alias de la carga y personas verificadas por RUT. Va en el borrador para que
+   * recargar la página no obligue a verificar de nuevo, cosa que sin señal no se
+   * puede (revisión 2026-12-08, M4).
+   */
+  identity?: FieldDraftIdentity
   /** Se activa cuando el formulario ya se restauró o se descartó: evita pisar el borrador guardado con el vacío inicial. */
   enabled: boolean
   /** Devuelve `false` si el borrador ya no corresponde (p. ej. el equipo dejó de existir). */
-  onRestore: (restored: { draft: FieldLoadDraft; step: FieldLoadStep; photos: FieldLoadPhotos }) => boolean
+  onRestore: (restored: { draft: FieldLoadDraft; step: FieldLoadStep; photos: FieldLoadPhotos; identity?: FieldDraftIdentity }) => boolean
 }) {
   const restoreRef = React.useRef(onRestore)
   React.useEffect(() => { restoreRef.current = onRestore })
@@ -56,7 +77,7 @@ export function useFieldDraft({
           if (photo?.blob) files[kind] = new File([photo.blob], photo.fileName, { type: photo.blob.type })
         }
         if (!active) return
-        if (restoreRef.current({ draft: stored.draft, step: stored.step ?? "vehicle", photos: files })) setRestored(true)
+        if (restoreRef.current({ draft: stored.draft, step: stored.step ?? "vehicle", photos: files, identity: storedIdentity(stored.identity) })) setRestored(true)
       }
       setReady(true)
     })()
@@ -66,18 +87,23 @@ export function useFieldDraft({
   // El guardado diferido que está esperando su turno, para que `discard` pueda cancelarlo.
   const pendingSaveRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // Por valor y no por objeto: quien llama arma `identity` en cada pintado.
+  const loadAlias = identity?.loadAlias
+  const driverWorkerId = identity?.driverWorkerId ?? null
+  const supervisorWorkerId = identity?.supervisorWorkerId ?? null
+
   React.useEffect(() => {
     if (!scopeKey || !ready || !enabled) return
     const timer = setTimeout(() => {
       pendingSaveRef.current = null
-      void saveTaeDraft(scopeKey, { draft, step })
+      void saveTaeDraft(scopeKey, loadAlias ? { draft, step, identity: { loadAlias, driverWorkerId, supervisorWorkerId } } : { draft, step })
     }, 400)
     pendingSaveRef.current = timer
     return () => {
       clearTimeout(timer)
       if (pendingSaveRef.current === timer) pendingSaveRef.current = null
     }
-  }, [scopeKey, ready, enabled, draft, step])
+  }, [scopeKey, ready, enabled, draft, step, loadAlias, driverWorkerId, supervisorWorkerId])
 
   React.useEffect(() => {
     if (!scopeKey || !ready || !enabled) return

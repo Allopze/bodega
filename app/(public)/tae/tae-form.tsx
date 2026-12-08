@@ -141,8 +141,17 @@ export function TaeForm() {
     })()
     return () => { active = false; controller.abort() }
   }, [refreshQueue])
+  /*
+   * Una sola pasada de la cola a la vez (revisión 2026-12-08). El intervalo de
+   * 45 s, el evento `online` y «Enviar ahora» se pisaban, y con fotos y señal
+   * débil una pasada dura más que el intervalo: la pasada vieja seguía con su
+   * lista y volvía a subir la carga que la nueva ya estaba subiendo. No duplicaba
+   * (el servidor es idempotente), pero gastaba los datos del teléfono.
+   */
+  const syncInFlightRef = React.useRef(false)
   const syncPending = React.useCallback(async () => {
-    if (!accessToken || !navigator.onLine) return
+    if (!accessToken || !navigator.onLine || syncInFlightRef.current) return
+    syncInFlightRef.current = true
     setSyncing(true)
     try {
       const items = await getPendingTaeSubmissions()
@@ -155,13 +164,15 @@ export function TaeForm() {
       }
       await refreshQueue()
       await purgeSyncedTaeSubmissions()
-    } finally { setSyncing(false) }
+    } finally {
+      syncInFlightRef.current = false
+      setSyncing(false)
+    }
   }, [accessToken, refreshQueue])
   React.useEffect(() => { if (online) void syncPending() }, [online, syncPending])
 
   /*
-
-  * Reintento propio cada 45 s mientras el teléfono dice estar en línea
+   * Reintento propio cada 45 s mientras el teléfono dice estar en línea
    * (UIUX-88): el evento `online` no vuelve a dispararse si el servidor responde
    * 503 estando conectado, y la sincronización en segundo plano del service
    * worker no existe en Safari/iOS. Sin esto la cola quedaba quieta hasta
@@ -191,11 +202,20 @@ export function TaeForm() {
   /** Reintenta una carga concreta: si el servidor está caído, la franja general se detiene en la primera. */
   async function retryOne(item: QueuedTaeSubmission) {
     if (!accessToken || !online) return
+    // Comparte la guarda de `syncPending`: con una pasada en vuelo, esta misma
+    // carga subiría dos veces a la vez (no duplica, pero gasta los datos).
+    if (syncInFlightRef.current) {
+      toast.info("Ya se están enviando las cargas pendientes.")
+      return
+    }
+    syncInFlightRef.current = true
     try {
       await sendQueued({ ...item, accessToken: item.accessToken || accessToken })
       toast.success("Carga enviada")
     } catch (error) {
       toast.error(error instanceof TaeSubmissionError ? error.message : "No se pudo enviar la carga. Se reintentará sola.")
+    } finally {
+      syncInFlightRef.current = false
     }
     await refreshQueue()
   }

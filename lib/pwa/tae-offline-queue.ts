@@ -246,8 +246,14 @@ export async function updateTaeSubmission(id: string, patch: Partial<QueuedTaeSu
   await requestValue(store.put({ ...current, ...patch, updatedAt: new Date().toISOString() }))
 }
 
-/** Recupera envíos que quedaron en `syncing` cuando el navegador se cerró. */
-export async function recoverStaleTaeSubmissions(now = Date.now(), staleMs = 5 * 60 * 1000): Promise<number> {
+/**
+ * Recupera envíos que quedaron en `syncing` cuando el navegador se cerró.
+ *
+ * El plazo supera el tope de un envío con fotos (`taeSubmitTimeoutMs`, 10 min
+ * con señal débil): con 5 min, abrir otra pestaña durante una subida larga
+ * devolvía a `pending` una carga que seguía viajando y se subía en paralelo.
+ */
+export async function recoverStaleTaeSubmissions(now = Date.now(), staleMs = 11 * 60 * 1000): Promise<number> {
   const db = await openDb()
   const tx = db.transaction(SUBMISSIONS, "readwrite")
   const store = tx.objectStore(SUBMISSIONS)
