@@ -56,4 +56,18 @@ describe("EvaluationList", () => {
     expect(screen.getAllByText("Faena Norte").length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText("Habilitado autónomo").length).toBeGreaterThanOrEqual(1)
   })
+
+  it("una evaluación legada sin rol cuenta como del prevencionista, no como pendiente", () => {
+    const { unmount } = render(<EvaluationList {...props} workerGroups={[grupo(1)] as never} />)
+    const pendientesConRol = screen.getAllByText("Pendiente").length
+    unmount()
+
+    const legada = grupo(1)
+    legada.evaluations[0]!.evaluatorRole = null as never
+    render(<EvaluationList {...props} workerGroups={[legada] as never} />)
+
+    // Sólo «Admin. de contrato» y «Conductor líder» siguen pendientes, igual que con rol.
+    expect(screen.getAllByText("Pendiente")).toHaveLength(pendientesConRol)
+    expect(screen.getAllByText("Habilitado autónomo").length).toBeGreaterThanOrEqual(1)
+  })
 })

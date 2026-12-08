@@ -45,8 +45,15 @@ const COLUMNS = [
   { key: "ver", label: "", toggleable: false },
 ]
 
+/**
+ * Las evaluaciones anteriores a los tres evaluadores no tienen rol (`null`,
+ * `db/schema/sst.ts`): las hacía el prevencionista y cuentan como suyas. Sin
+ * esto, la columna «Prevencionista» decía «Pendiente» sobre una evaluación hecha.
+ */
 function evaluationsOf(group: WorkerEvaluationGroup, role: string) {
-  return group.evaluations.find((evaluation) => evaluation.evaluatorRole === role)
+  return group.evaluations.find((evaluation) =>
+    evaluation.evaluatorRole === role
+    || (role === "prevencionista_faena" && evaluation.evaluatorRole == null))
 }
 
 function RoleCell({ role, group }: { role: string; group: WorkerEvaluationGroup }) {
