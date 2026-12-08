@@ -168,7 +168,8 @@ fi
 # máquina. Desde 2026-12 el desarrollo y la compilación viven en una Ampere A1
 # de Oracle (arm64) y prod sigue en SERVIDOR-CHOME (x86_64): sin `--platform`
 # la imagen saldría arm64 y el primer contenedor de prod moriría con «exec
-# format error». Compilar para otra arquitectura emula con QEMU (ver
+# format error». Node compila nativo y sólo la etapa final de la imagen se
+# arma emulada con QEMU (ver la cabecera del Dockerfile y
 # docs/deploy/COMPILAR_DESDE_ORACLE_A1.md). `BUILD_PLATFORM` la fija a mano.
 docker_platform_for_arch() {
   case "$1" in
@@ -213,7 +214,7 @@ fi
 local_platform="$(docker_platform_for_arch "$(uname -m)" || echo "linux/$(uname -m)")"
 if [ "$TARGET_PLATFORM" != "$local_platform" ]; then
   echo "    AVISO: esta máquina es $local_platform y $DEPLOY_LABEL corre en $TARGET_PLATFORM:"
-  echo "    la imagen se compila emulada (QEMU) y tarda varias veces más que en nativo."
+  echo "    Node compila nativo y sólo la etapa final de la imagen se arma emulada (QEMU)."
 fi
 
 branch="$(git rev-parse --abbrev-ref HEAD)"
@@ -262,8 +263,10 @@ printf '%s\n' "$builder_info"
 # recién después del pg_dump y con el compose ya sincronizado.
 if ! builder_supports_platform "$builder_info" "$TARGET_PLATFORM"; then
   echo "ERROR: el builder '$BUILDER' no compila para $TARGET_PLATFORM."
+  # El de tonistiigi, no el QEMU 8.2 de Ubuntu 24.04 (`qemu-user-static`): con
+  # éste hasta un `node -e` x86 se cuelga sin gastar CPU.
   echo "       Falta registrar la emulación QEMU en esta máquina y recrear el builder:"
-  echo "         sudo apt-get install -y qemu-user-static"
+  echo "         docker run --privileged --rm tonistiigi/binfmt --install ${TARGET_PLATFORM#linux/}"
   echo "         docker buildx rm $BUILDER && docker buildx create --name $BUILDER --driver docker-container --bootstrap"
   echo "       Detalle en docs/deploy/COMPILAR_DESDE_ORACLE_A1.md"
   exit 1

@@ -793,6 +793,42 @@ exit $?
     expect(deployScript).toMatch(/[Aa]utomatic rollback/)
   })
 
+  // 2026-12-07: compilar en una A1 (arm64) para prod (x86_64) emulando Node con
+  // QEMU no sirve: con 8.2 `node` se colgó dos horas y con 10.2 `next build`
+  // murió por segfault. Node corre sólo en la plataforma que compila.
+  it("ejecuta Node sólo en la plataforma que compila y deja los nativos en la de destino", () => {
+    const dockerfile = readFileSync(path.join(repoRoot, "Dockerfile"), "utf8")
+    const stage = (name: string) => {
+      const start = dockerfile.search(new RegExp(`^FROM .* AS ${name}$`, "m"))
+      expect(start, `falta la etapa ${name}`).toBeGreaterThanOrEqual(0)
+      const next = dockerfile.slice(start + 1).search(/^FROM /m)
+      return next < 0 ? dockerfile.slice(start) : dockerfile.slice(start, start + 1 + next)
+    }
+
+    // Las etapas que corren npm, next build y esbuild son nativas.
+    expect(stage("deps-target")).toMatch(/^FROM --platform=\$BUILDPLATFORM node:\S+ AS deps-target$/m)
+    expect(stage("build")).toMatch(/^FROM --platform=\$BUILDPLATFORM node:\S+ AS build$/m)
+    expect(dockerfile).not.toContain("FROM dev AS build")
+    // `deps-target` resuelve los binarios del destino sin ejecutarlos.
+    expect(stage("deps-target")).toContain('npm ci --include=dev --ignore-scripts --os=linux --libc=musl --cpu="$cpu"')
+    // `dev` y `prod` son de la plataforma de destino y no ejecutan Node.
+    for (const name of ["dev", "prod"]) {
+      const body = stage(name)
+      expect(body).toMatch(new RegExp(`^FROM node:\\S+ AS ${name}$`, "m"))
+      for (const run of body.replace(/\\\n/g, "").split("\n").filter((line) => line.startsWith("RUN "))) {
+        expect(run, `la etapa ${name} ejecuta Node: ${run}`).not.toMatch(/(^|[\s;&|(])(npm|npx|node|tsx)(\s|$)/)
+      }
+    }
+    expect(stage("dev")).toContain("COPY --from=deps-target /app/node_modules ./node_modules")
+    // El standalone se cambia a la arquitectura de destino después del último bundle.
+    const build = stage("build")
+    const retarget = build.indexOf('node scripts/retarget-native-modules.mjs --root .next/standalone --target-arch "$TARGETARCH"')
+    expect(retarget).toBeGreaterThan(build.lastIndexOf("--outfile="))
+    expect(build.lastIndexOf("ARG TARGETARCH", retarget)).toBeGreaterThan(build.indexOf("npm run build"))
+    // Y la imagen final revisa que ningún binario nativo sea de otra máquina.
+    expect(stage("prod")).toContain("binarios de otra arquitectura en la imagen")
+  })
+
   // 2026-11-30: el contexto de build pesaba 1,96 GB (32 s) y la imagen llevaba
   // 509 MB de snapshots de drizzle que el migrador no lee.
   it("deja fuera del contexto los snapshots de drizzle y el material local pesado", () => {

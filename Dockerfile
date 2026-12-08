@@ -1,6 +1,31 @@
 # syntax=docker/dockerfile:1
 
+# La imagen se compila en una máquina y corre en otra: desde 2026-12 el
+# desarrollo vive en una Ampere A1 de Oracle (arm64) y producción sigue en
+# x86_64. Las etapas que ejecutan Node (npm ci, next build, esbuild) corren
+# SIEMPRE en la plataforma que compila (`$BUILDPLATFORM`): Node emulado con
+# QEMU se cuelga o se cae (medido el 2026-12-07 con QEMU 8.2 y 10.2). En la
+# plataforma de destino sólo corren apk y comandos de shell, que la emulación
+# sí aguanta. Ver docs/deploy/COMPILAR_DESDE_ORACLE_A1.md.
+
+# ── Dependencias de la plataforma de DESTINO, resueltas sin emular ──
+# npm elige los binarios opcionales (sharp, canvas, esbuild, swc) según --cpu y
+# --libc, no según la máquina. Va sin scripts de instalación: ninguno compila
+# nada (todos los paquetes nativos traen binarios hechos), y los que verifican
+# su binario ejecutarían uno de otra arquitectura. esbuild encuentra el suyo en
+# tiempo de ejecución.
+FROM --platform=$BUILDPLATFORM node:22.13-alpine AS deps-target
+ARG TARGETARCH
+WORKDIR /app
+COPY package*.json ./
+RUN --mount=type=cache,id=chome-npm,target=/root/.npm,sharing=locked \
+    case "$TARGETARCH" in amd64) cpu=x64 ;; arm64) cpu=arm64 ;; *) echo "TARGETARCH no soportada: $TARGETARCH" >&2; exit 1 ;; esac && \
+    npm ci --include=dev --ignore-scripts --os=linux --libc=musl --cpu="$cpu"
+
+
 # ── Development stage: provides a full dev environment with hot reload ──
+# Corre en la plataforma de destino: es la imagen `seed-dev` de deploy:dev. Sus
+# dependencias llegan ya resueltas para ella desde `deps-target`.
 FROM node:22.13-alpine AS dev
 
 WORKDIR /app
@@ -9,11 +34,7 @@ WORKDIR /app
 RUN apk add --no-cache python3 make g++ bash
 
 COPY package*.json ./
-# Keep the build stage complete even when the Docker daemon inherits
-# NODE_ENV=production. Next.js compilation and one-shot script bundling depend
-# on development tools such as TypeScript and esbuild.
-RUN --mount=type=cache,id=chome-npm,target=/root/.npm,sharing=locked \
-    npm ci --include=dev
+COPY --from=deps-target /app/node_modules ./node_modules
 
 COPY . .
 
@@ -31,7 +52,29 @@ CMD ["npm", "run", "dev"]
 
 
 # ── Production build helper ──
-FROM dev AS build
+# Nativo: corre en la máquina que compila, sea cual sea el destino. Al final,
+# scripts/retarget-native-modules.mjs deja los paquetes nativos del standalone
+# en la arquitectura de destino.
+FROM --platform=$BUILDPLATFORM node:22.13-alpine AS build
+
+WORKDIR /app
+
+RUN apk add --no-cache python3 make g++ bash
+
+COPY package*.json ./
+# Keep the build stage complete even when the Docker daemon inherits
+# NODE_ENV=production. Next.js compilation and one-shot script bundling depend
+# on development tools such as TypeScript and esbuild.
+RUN --mount=type=cache,id=chome-npm,target=/root/.npm,sharing=locked \
+    npm ci --include=dev
+
+COPY . .
+
+# Lo mismo que en `dev`: el OCR no descarga idiomas en una petición.
+RUN mkdir -p /app/tessdata && \
+    cp node_modules/@tesseract.js-data/spa/4.0.0_best_int/spa.traineddata.gz /app/tessdata/spa.traineddata.gz && \
+    cp node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz /app/tessdata/eng.traineddata.gz
+
 # DATABASE_URL must be set for db/index.ts module evaluation during
 # `next build` page-data collection.  The build never opens a real
 # connection (all routes using @/db are force-dynamic), so a placeholder
@@ -598,6 +641,14 @@ RUN ./node_modules/.bin/esbuild scripts/backfill-epp-logo.ts \
     --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/backfill-epp-logo.mjs
 
+# Los paquetes nativos que el tracer de Next copió al standalone (sharp, canvas)
+# son los de la máquina que compila. Si el destino es otra arquitectura, se
+# cambian por los suyos, con la versión y el hash del lockfile. La etapa falla
+# si queda cualquier binario de otra arquitectura.
+ARG TARGETARCH
+RUN --mount=type=cache,id=chome-npm,target=/root/.npm,sharing=locked \
+    node scripts/retarget-native-modules.mjs --root .next/standalone --target-arch "$TARGETARCH"
+
 
 # ── Production stage: standalone build, minimal runtime ──
 FROM node:22.13-alpine AS prod
@@ -757,6 +808,17 @@ RUN mkdir -p /app/storage /app/.next/cache /data/storage /data/backups /data/onw
     chown nextjs:nodejs /app/storage /data/storage /data/backups /data/onway-profile /data/onway-models /app/backups /app/.gnupg && \
     chmod 700 /app/.gnupg /data/onway-profile && \
     chown -R nextjs:nodejs /app/.next/cache
+
+# Red final: la etapa `build` corre en la máquina que compila, así que un
+# binario nativo podría llegar de otra arquitectura por cualquier COPY. Ningún
+# `.node` ni `.so` ELF de /app puede ser de una máquina distinta a la de esta
+# imagen. Sólo shell: aquí no se ejecuta Node (ver la cabecera del archivo).
+RUN case "$(uname -m)" in x86_64) want=3e00 ;; aarch64) want=b700 ;; *) echo "arquitectura sin verificar: $(uname -m)" >&2; exit 1 ;; esac && \
+    bad="$(find /app -type f \( -name '*.node' -o -name '*.so' -o -name '*.so.*' \) | while read -r f; do \
+      [ "$(od -An -N4 -tx1 "$f" | tr -d ' \n')" = 7f454c46 ] || continue; \
+      [ "$(od -An -j18 -N2 -tx1 "$f" | tr -d ' \n')" = "$want" ] || echo "$f"; \
+    done)" && \
+    if [ -n "$bad" ]; then echo "binarios de otra arquitectura en la imagen:" >&2; echo "$bad" >&2; exit 1; fi
 
 USER nextjs
 
