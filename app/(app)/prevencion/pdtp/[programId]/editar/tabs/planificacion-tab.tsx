@@ -1,5 +1,6 @@
 "use client"
 
+import { Card } from "@/components/ui/card"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -71,7 +72,7 @@ export function ScheduleOverview({ activities, schedule, horizon = DEFAULT_SCHED
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+    <Card className="overflow-hidden">
       <div className="border-b border-[var(--color-border)] px-4 py-3">
         <h3 className="text-h3 text-[var(--color-text)]">Programación comprensible</h3>
         <p className="mt-1 text-xs text-[var(--color-text-muted)]">La frecuencia o el evento son la fuente de verdad; la matriz semanal queda como proyección avanzada.</p>
@@ -115,7 +116,7 @@ export function ScheduleOverview({ activities, schedule, horizon = DEFAULT_SCHED
           )
         })}
       </ul>
-    </div>
+    </Card>
   )
 }
 

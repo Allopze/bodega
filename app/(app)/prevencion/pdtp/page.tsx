@@ -274,7 +274,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
       )}
 
       {/* Barra de Filtros Primarios */}
-      <Card className="mb-6 flex flex-wrap items-center justify-between gap-3 px-4 py-3 shadow-xs">
+      <Card variant="floating" className="mb-6 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex flex-wrap items-center gap-4">
           <PdtpYearPicker current={year} years={allPrograms.map((program) => program.year)} hrefBase="/prevencion/pdtp" worksiteId={selectedWorksiteId} />
           <PdtpWorksitePicker
@@ -310,7 +310,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
       </Card>
 
       {mustChooseProgram ? (
-        <Card className="px-4 py-8 shadow-xs">
+        <Card variant="floating" className="px-4 py-8">
           <p className="text-center font-semibold text-[var(--color-text)]">Hay {programsForYear.length} programas para {year} y ninguno activo</p>
           <p className="mx-auto mt-1 max-w-prose text-center text-sm text-[var(--color-text-muted)]">
             Elige cuál quieres revisar. No se muestra un tablero agregado porque las
@@ -331,7 +331,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
           </ul>
         </Card>
       ) : !focusProgram ? (
-        <Card className="px-4 py-12 text-center shadow-xs">
+        <Card variant="floating" className="px-4 py-12 text-center">
           <p className="font-semibold text-[var(--color-text)]">Sin programa para {year}</p>
           <p className="mt-1 text-sm text-[var(--color-text-muted)]">
             No hay programas de trabajo preventivo registrados para este año.
@@ -356,7 +356,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
             </div>
           </div>
         ) : (
-          <Card className="px-4 py-12 text-center shadow-xs">
+          <Card variant="floating" className="px-4 py-12 text-center">
             <p className="font-semibold text-[var(--color-text)]">Sin faenas asignadas a tu usuario</p>
             <p className="mx-auto mt-1 max-w-prose text-sm text-[var(--color-text-muted)]">
               El cumplimiento se calcula sobre las faenas que tienes autorizadas y hoy no

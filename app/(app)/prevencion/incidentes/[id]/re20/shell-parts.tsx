@@ -8,6 +8,7 @@ import { cn, formatDateTime } from "@/lib/utils"
 import { re20RelativeTime } from "./deadlines"
 import type { Re20StageView } from "./stages"
 import type { Re20SaveStatus, Re20WorkspaceApi } from "./use-re20-workspace"
+import { cardSurface } from "@/components/ui/card"
 
 /* Piezas del encabezado del expediente. Todas leen el mismo `ws`, así que el
  * escritorio y la barra del teléfono no pueden contradecirse. */
@@ -248,7 +249,7 @@ export function Re20MissingList({ ws, view }: { ws: Re20WorkspaceApi; view: Re20
 export function Re20MobileBar({ ws, nextStage }: { ws: Re20WorkspaceApi; nextStage: Re20StageView | null }) {
   if (ws.readOnly) return null
   return (
-    <div role="group" aria-label="Acciones del expediente en el teléfono" className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-2 gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[var(--shadow-lg)] md:hidden">
+    <div role="group" aria-label="Acciones del expediente en el teléfono" className={cn(cardSurface(), "fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-2 gap-2 p-3 shadow-[var(--shadow-lg)] md:hidden")}>
       <Re20SaveIndicator ws={ws} className="col-span-2 text-center" />
       <Button type="button" variant={nextStage ? "secondary" : "primary"} className={nextStage ? undefined : "col-span-2"} loading={ws.saving} disabled={!ws.dirty && ws.status !== "error"} onClick={() => void ws.save()}>
         Guardar

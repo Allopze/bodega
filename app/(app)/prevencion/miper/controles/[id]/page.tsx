@@ -13,6 +13,7 @@ import { DetailItem } from "@/components/ui/detail-item"
 import { PageContainer } from "@/components/ui/page-container"
 import { formatDateTime } from "@/lib/utils"
 import { VerifyControlForm } from "./verify-control-form"
+import { Card } from "@/components/ui/card"
 
 const CONTROL_STATUS: Record<string, string> = {
   // 'proposed' y 'retired' faltaban y son estados reales de la tabla: un control
@@ -61,7 +62,7 @@ export default async function RiskControlDetailPage({ params }: { params: Promis
         breadcrumb={<Breadcrumbs items={breadcrumb} />}
         actions={canVerify ? <VerifyControlForm controlId={detail.control.id} expectedVersion={detail.control.version} conflicted={conflicted} canOverride={can(session, "prevention:risk:override_segregation")} /> : undefined} />
       <div className="space-y-5">
-        <section className="space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
+        <Card as="section" className="space-y-3 p-5">
           <div className="flex gap-2">
             <MetaBadge meta={{ label: detail.control.isCritical ? "Control crítico" : "Medida preventiva", variant: detail.control.isCritical ? "danger" : "default" }} />
             <MetaBadge meta={{ label: CONTROL_STATUS[detail.control.status] ?? detail.control.status, variant: detail.control.status === "verified" ? "success" : "warning" }} />
@@ -79,7 +80,7 @@ export default async function RiskControlDetailPage({ params }: { params: Promis
             <DetailItem label="Cada cuánto se verifica" value={detail.control.verificationFrequency ?? "Frecuencia no definida"} layout="stacked" />
           </dl>
           <Button asChild size="sm" variant="secondary"><Link href={`${matrixHref}?fila=${encodeURIComponent(detail.entry.id)}&paso=medidas`}>Volver al riesgo y sus medidas</Link></Button>
-        </section>
+        </Card>
         <section className="space-y-3" aria-labelledby="control-evidence-title">
           <h2 id="control-evidence-title" className="text-h3">Evidencia de la verificación</h2>
           <p className="text-sm text-[var(--color-text-muted)]">Este registro respalda que la medida se comprobó. La evidencia de una ejecución del programa demuestra que una actividad se realizó; son comprobaciones distintas.</p>

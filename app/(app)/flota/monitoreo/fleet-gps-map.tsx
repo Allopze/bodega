@@ -7,6 +7,7 @@ import type { GeoJSONSource, Map as MapLibreMap, Popup } from "maplibre-gl"
 import { maplibreWorkerUrl, resolveMapStyleUrl } from "@/lib/maps/map-style"
 import type { FleetGpsPosition } from "@/lib/services/fleet-gps"
 import { FleetGpsVehiclePopup } from "./fleet-gps-vehicle-popup"
+import { Card } from "@/components/ui/card"
 
 /**
  * Sin `load` en este plazo el mapa se da por caído. El estilo y los primeros
@@ -318,7 +319,7 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
   if (!style) return <p role="status" className="rounded-xl border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-3 text-sm text-[var(--color-warning-ink)]">{MAP_NOT_CONFIGURED}</p>
   if (!hasPositions) return null
   return (
-    <section aria-label="Mapa de posiciones GPS" className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+    <Card as="section" aria-label="Mapa de posiciones GPS" className="overflow-hidden">
       <div className="relative">
         {/* Alto ligado a la ventana: con 360 px fijos el mapa quedaba en 4:1 a lo
             ancho de la página y la flota se veía como una franja; con 65svh llenaba
@@ -335,6 +336,6 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
       </div>
       <MapLegend />
       {popupNode && selected ? createPortal(<FleetGpsVehiclePopup position={selected} />, popupNode) : null}
-    </section>
+    </Card>
   )
 }

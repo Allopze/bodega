@@ -1,4 +1,5 @@
 import { FuelBreadcrumbs } from "@/components/combustibles/fuel-breadcrumbs"
+import { Card } from "@/components/ui/card"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionNavSkeleton } from "@/components/ui/section-nav-skeleton"
@@ -17,7 +18,7 @@ export default function Loading() {
           <div className="flex flex-wrap gap-2">
             {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-8 w-32 rounded-full" />)}
           </div>
-          <div className="divide-y divide-[var(--color-border)] overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+          <Card className="divide-y divide-[var(--color-border)] overflow-hidden">
             {Array.from({ length: 6 }, (_, index) => (
               <div key={index} className="grid gap-3 px-4 py-3 md:grid-cols-[1.5rem_minmax(0,1.1fr)_minmax(0,1.6fr)_9.5rem_7rem] md:items-center">
                 <Skeleton className="hidden h-4 w-4 md:block" />
@@ -33,7 +34,7 @@ export default function Loading() {
                 <Skeleton className="h-8 w-20 md:ml-auto" />
               </div>
             ))}
-          </div>
+          </Card>
         </div>
       </div>
     </PageContainer>

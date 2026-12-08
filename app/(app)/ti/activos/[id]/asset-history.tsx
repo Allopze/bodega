@@ -5,6 +5,7 @@ import { Callout } from "@/components/ui/callout"
 import { IT_RETIREMENT_REASON_META } from "@/lib/services/ti/constants"
 import { formatHistoryEvent } from "@/lib/services/ti/history-format"
 import { ASSET_HISTORY_LIMIT } from "@/lib/services/ti/history"
+import { Card } from "@/components/ui/card"
 
 interface HistoryRow {
   id: string
@@ -48,7 +49,7 @@ export function AssetHistory({ assetId, rows, retirements }: AssetHistoryProps) 
   const truncated = rows.length >= ASSET_HISTORY_LIMIT
 
   return (
-    <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+    <Card as="section" variant="floating" className="p-5">
       <h2 className="text-eyebrow">Línea de tiempo del activo</h2>
       <p className="mt-1 text-xs text-[var(--color-text-muted)]">Todo lo que le ha ocurrido al equipo desde que ingresó. Nada se sobrescribe.</p>
       {truncated && (
@@ -133,6 +134,6 @@ export function AssetHistory({ assetId, rows, retirements }: AssetHistoryProps) 
           </Callout>
         )
       })()}
-    </section>
+    </Card>
   )
 }

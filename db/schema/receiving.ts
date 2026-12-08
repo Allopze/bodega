@@ -42,6 +42,14 @@ export const receipts = pgTable("receipts", {
   voidedBy:           text("voided_by").references(() => users.id),
   voidReason:         text("void_reason"),
   notes:              text("notes"),
+  /*
+   * Idempotencia del formulario (2026-12-08): el navegador genera un id por
+   * envío y lo repite al reintentar. Si la red se cae después del COMMIT y la
+   * persona vuelve a apretar «Registrar», el servidor devuelve la recepción ya
+   * creada en vez de ingresar el stock dos veces. Null en las recepciones
+   * anteriores y en las que no nacen del formulario (tests, scripts).
+   */
+  clientSubmissionId: text("client_submission_id"),
   createdAt:          timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
   check("receipts_location_status_valid", sql`
@@ -58,6 +66,7 @@ export const receipts = pgTable("receipts", {
       AND ${table.status} = 'voided')
   `),
   index("idx_receipts_po").on(table.purchaseOrderId),
+  uniqueIndex("uq_receipts_client_submission").on(table.clientSubmissionId),
 ])
 
 /* ── Receipt Items ───────────────────────────────────────────────────────── */
@@ -133,6 +142,12 @@ export const deliveries = pgTable("deliveries", {
   voidedAt:        timestamp("voided_at", { withTimezone: true, mode: "string" }),
   voidedBy:        text("voided_by").references(() => users.id),
   voidReason:      text("void_reason"),
+  /*
+   * Idempotencia del formulario de entrega (2026-12-08), igual que en
+   * `receipts.client_submission_id`: el reintento tras un corte de red devuelve
+   * la entrega ya registrada en vez de descontar el stock dos veces.
+   */
+  clientSubmissionId: text("client_submission_id"),
   createdAt:       timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
   check("deliveries_destination_type_valid", sql`${table.destinationType} IN ('faena', 'worker')`),
@@ -146,6 +161,7 @@ export const deliveries = pgTable("deliveries", {
   index("idx_deliveries_voided_at").on(table.voidedAt),
   index("idx_deliveries_worksite_date").on(table.worksiteId, table.deliveredAt),
   index("idx_deliveries_source_worksite_date").on(table.sourceWorksiteId, table.deliveredAt),
+  uniqueIndex("uq_deliveries_client_submission").on(table.clientSubmissionId),
 ])
 
 /* ── Delivery Items ───────────────────────────────────────────────────────── */

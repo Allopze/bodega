@@ -1,5 +1,6 @@
 "use client"
 
+import { cardSurface } from "@/components/ui/card"
 import * as React from "react"
 import Link from "next/link"
 import { useActionState } from "react"
@@ -10,6 +11,7 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SelectableCard, SelectableCardDescription, SelectableCardTitle } from "@/components/ui/selectable-card"
 import { pdtpProgramStatusLabel } from "@/lib/prevention/pdtp"
+import { cn } from "@/lib/utils"
 import { createPdtpProgramAction } from "../actions"
 
 export type PdtpCopyCandidate = {
@@ -80,7 +82,7 @@ function PdtpCreateProgramFields({
       : candidate ? "previous_program" : "base"
   const canCreate = !existing && (origin === "previous_program" ? Boolean(candidate) : Boolean(baseRevision))
   return (
-    <form action={formAction} className="space-y-6 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs sm:p-6">
+    <form action={formAction} className={cn(cardSurface("floating"), "space-y-6 p-5 sm:p-6")}>
       <Field
         className="w-40"
         label="Año del programa"

@@ -8,6 +8,7 @@ import { inspectionTaskStatusLabel } from "@/lib/prevention/inspection-list-quer
 import { buildRunFacts, FactLabel, type RunFactId, type RunFactsModel } from "./run-facts"
 import { RunProgress, type RunProgressModel } from "./run-progress"
 import type { RunViewModel } from "./run-view-types"
+import { Card } from "@/components/ui/card"
 
 export type RunWorkHeaderModel = RunFactsModel & RunProgressModel & Pick<RunViewModel, "geo">
 
@@ -30,7 +31,7 @@ export function RunWorkHeader({ model, onDeclare }: { model: RunWorkHeaderModel;
   const facts = buildRunFacts(model).filter((fact) => !SHOWN_ELSEWHERE.has(fact.id) && !(fact.id === "executed" && !model.executorName))
 
   return (
-    <section aria-label="Resumen de la inspección" className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 md:p-4">
+    <Card as="section" aria-label="Resumen de la inspección" className="p-3 md:p-4">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold leading-snug md:text-base">{worksiteName}{run.subjectLabel ? ` · ${run.subjectLabel}` : ""}</p>
@@ -75,6 +76,6 @@ export function RunWorkHeader({ model, onDeclare }: { model: RunWorkHeaderModel;
           </div>
         </dl>
       </details>
-    </section>
+    </Card>
   )
 }

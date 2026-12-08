@@ -205,9 +205,8 @@ const TYPE_SCALE_TOKEN = /(^|\s)(?:[^\s:]+:)*(uppercase|text-\[(?:9|10)px\])(?=\
 // es lo que evita el zoom de iOS al enfocarlo (`components/ui/input.tsx`), y un
 // tamaño de control, no de la escala.
 //
-// Va en "warn" y no en "error" mientras se barre el árbol: la detección es
-// nueva (UIUX-259) y los usos vivos están repartidos por una veintena de
-// archivos ajenos a esta tanda. Cuando el barrido termine, sube a "error" igual
+// "error" desde el 2026-12-08: el barrido de UIUX-259 dejó el árbol en cero
+// (22 usos en 15 archivos, con el interlineado medido antes y después). Igual
 // que hicieron `no-raw-badge-variant-map` y `ui-type-scale`.
 const ARBITRARY_MEASURE_TOKEN = /(^|\s)(?:[^\s:]+:)*(text-\[(?!(?:1|1\.0|1\.00)rem\])[\d.]+(?:px|rem)\])(?=\s|$)/;
 
@@ -520,8 +519,8 @@ const eslintConfig = defineConfig([
     },
   },
   // ── Escala tipográfica y cifras de tile (UX-04…UX-06, UX-15) ────────────────
-  // En "warn" mientras se barren los usos existentes; cuando el barrido termine
-  // pasan a "error" (como `no-raw-badge-variant-map`).
+  // Las dos están en "error" (como `no-raw-badge-variant-map`): los barridos
+  // dejaron el árbol en cero.
   //
   // `ui-type-scale` exime las superficies con su propio sistema tipográfico:
   // - PDF y vistas de impresión (`components/pdf`, `app/(print)`): documentos en
@@ -548,9 +547,9 @@ const eslintConfig = defineConfig([
     // "error" desde que el barrido del 2026-11-07 dejó el árbol en cero.
     rules: { "local/ui-type-scale": "error" },
   },
-  // `ui-type-scale-measure`: "warn" hasta que el barrido de medidas arbitrarias
-  // termine (UIUX-259). Las superficies con sistema tipográfico propio quedan
-  // fuera igual que en la regla anterior.
+  // `ui-type-scale-measure`: "error" desde que el barrido de medidas arbitrarias
+  // (UIUX-259, 2026-12-08) dejó el árbol en cero. Las superficies con sistema
+  // tipográfico propio quedan fuera igual que en la regla anterior.
   {
     files: ["**/*.{ts,tsx}"],
     ignores: [
@@ -563,7 +562,7 @@ const eslintConfig = defineConfig([
       "e2e/**",
       "scripts/**",
     ],
-    rules: { "local/ui-type-scale-measure": "warn" },
+    rules: { "local/ui-type-scale-measure": "error" },
   },
   {
     files: ["**/*.tsx"],

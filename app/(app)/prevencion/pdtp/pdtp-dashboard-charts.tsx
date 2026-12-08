@@ -1,5 +1,6 @@
 "use client"
 
+import { Card } from "@/components/ui/card"
 import type { ReactNode } from "react"
 import Link from "next/link"
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts"
@@ -39,7 +40,7 @@ const worksiteConfig = { percent: { label: "% Cumplimiento", color: "var(--color
  * chico — un conteo de ejecuciones nunca es fraccionario.
  */
 function PdtpChartCard({ title, description, children }: { title: string; description: string; children: ReactNode }) {
-  return <section className="min-w-0 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs"><div className="mb-4"><h2 className="text-h3 text-[var(--color-text)]">{title}</h2><p className="mt-1 text-xs text-[var(--color-text-muted)]">{description}</p></div>{children}</section>
+  return <Card variant="floating" as="section" className="min-w-0 p-5"><div className="mb-4"><h2 className="text-h3 text-[var(--color-text)]">{title}</h2><p className="mt-1 text-xs text-[var(--color-text-muted)]">{description}</p></div>{children}</Card>
 }
 
 function NoAccreditedExecutions({ href }: { href: string }) {

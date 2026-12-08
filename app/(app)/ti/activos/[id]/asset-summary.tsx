@@ -4,6 +4,7 @@ import { todayInChile, formatDate, formatDateTime, formatCLP } from "@/lib/utils
 import { DetailItem } from "@/components/ui/detail-item"
 import { itStatusLabel, IT_ASSIGNMENT_KIND_META, IT_ACCEPTANCE_META, IT_LOAN_OVERDUE_META, isLoanOverdue } from "@/lib/services/ti/constants"
 import { WarrantyBadge } from "../warranty-badge"
+import { Card } from "@/components/ui/card"
 
 interface AssetSummaryProps {
   asset: {
@@ -44,7 +45,7 @@ export function AssetSummary({ asset, activeAssignment }: AssetSummaryProps) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-      <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+      <Card as="section" variant="floating" className="p-5">
         <h2 className="mb-2 text-eyebrow">Datos del equipo</h2>
         <div className="grid gap-x-8 sm:grid-cols-2">
           <dl className="divide-y divide-[var(--color-border)]">
@@ -79,10 +80,10 @@ export function AssetSummary({ asset, activeAssignment }: AssetSummaryProps) {
         {asset.observations && (
           <p className="mt-4 text-sm text-[var(--color-text-muted)]">{asset.observations}</p>
         )}
-      </section>
+      </Card>
 
       <aside>
-        <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+        <Card as="section" variant="floating" className="p-5">
           <h2 className="text-eyebrow">Custodia vigente</h2>
           {activeAssignment ? (
             <div className="mt-3">
@@ -107,7 +108,7 @@ export function AssetSummary({ asset, activeAssignment }: AssetSummaryProps) {
               {asset.status === "disponible" ? "El activo está disponible para entrega." : `Sin asignación abierta (estado: ${itStatusLabel(asset.status)}).`}
             </p>
           )}
-        </section>
+        </Card>
       </aside>
     </div>
   )

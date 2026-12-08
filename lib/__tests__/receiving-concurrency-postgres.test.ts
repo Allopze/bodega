@@ -162,6 +162,71 @@ describeIf("receiving concurrency on real Postgres", () => {
       expect(receipts).toHaveLength(1)
     }
   })
+
+  // Idempotencia de los formularios (2026-12-08): la señal se cae, la persona
+  // vuelve a apretar y los dos envíos llegan juntos con el mismo id. Tiene que
+  // quedar UNA recepción y UNA entrega, y los dos llamados devuelven la misma.
+  it("dos envíos simultáneos de la misma recepción registran una sola y devuelven la misma", async () => {
+    const db = getTestDb()
+    await seedSubmissionFixture(db)
+    const { registerReceiptOnce } = await import("@/lib/services/receiving")
+
+    const receiptInput = {
+      purchaseOrderId: "po-rc-submission",
+      receivedBy: "user-rc-test",
+      userEmail: "receiving-concurrency@test.local",
+      stage: "office" as const,
+      worksiteId: "ws-rc-test",
+      items: [{ purchaseOrderItemId: "poi-rc-submission", quantityReceived: 4 }],
+      clientSubmissionId: "envio-recepcion-simultaneo-0001",
+    }
+
+    const results = await Promise.all([
+      registerReceiptOnce({ ...receiptInput }),
+      registerReceiptOnce({ ...receiptInput }),
+    ])
+
+    expect(results[0]!.receiptId).toBe(results[1]!.receiptId)
+    expect(results.filter((result) => result.replayed)).toHaveLength(1)
+    const [item] = await db
+      .select({ quantityOfficeReceived: schema.purchaseOrderItems.quantityOfficeReceived })
+      .from(schema.purchaseOrderItems)
+      .where(eq(schema.purchaseOrderItems.id, "poi-rc-submission"))
+    expect(item?.quantityOfficeReceived).toBe(4)
+    const receipts = await db.select().from(schema.receipts)
+      .where(eq(schema.receipts.purchaseOrderId, "po-rc-submission"))
+    expect(receipts).toHaveLength(1)
+  })
+
+  it("dos envíos simultáneos de la misma entrega descuentan el stock una sola vez", async () => {
+    const db = getTestDb()
+    const { registerWorkerStockDeliveryOnce } = await import("@/lib/services/deliveries")
+
+    const deliveryInput = {
+      sourceWorksiteId: "ws-rc-test",
+      workerId: "worker-rc-submission",
+      deliveredBy: "user-rc-test",
+      userEmail: "receiving-concurrency@test.local",
+      items: [{ productId: "prod-rc-submission", quantity: 3 }],
+      clientSubmissionId: "envio-entrega-simultaneo-00001",
+    }
+
+    const results = await Promise.all([
+      registerWorkerStockDeliveryOnce({ ...deliveryInput }),
+      registerWorkerStockDeliveryOnce({ ...deliveryInput }),
+    ])
+
+    expect(results[0]!.deliveryId).toBe(results[1]!.deliveryId)
+    expect(results.filter((result) => result.replayed)).toHaveLength(1)
+    const [stock] = await db
+      .select({ quantity: schema.worksiteStock.quantity })
+      .from(schema.worksiteStock)
+      .where(eq(schema.worksiteStock.id, "stock-rc-submission"))
+    expect(stock?.quantity).toBe(7)
+    const deliveries = await db.select().from(schema.deliveries)
+      .where(eq(schema.deliveries.workerId, "worker-rc-submission"))
+    expect(deliveries).toHaveLength(1)
+  })
 })
 
 function getTestDb() {
@@ -310,6 +375,77 @@ async function seedReceivingCancellationFixture(db: ReturnType<typeof drizzle<ty
     quantityReceived: 0,
     status: "issued",
     unitOfMeasure: "unidad",
+  })
+}
+
+/** Depende de `seedReceivingFixture` (usuario, faena, oficina, proveedor y categoría). */
+async function seedSubmissionFixture(db: ReturnType<typeof drizzle<typeof schema>>) {
+  const now = new Date().toISOString()
+  await db.insert(schema.purchaseRequests).values({
+    id: "pr-rc-submission",
+    code: "SOL-RC-SUBMISSION",
+    worksiteId: "ws-rc-test",
+    requesterId: "user-rc-test",
+    status: "approved",
+    createdAt: now,
+    updatedAt: now,
+  })
+  await db.insert(schema.purchaseRequestItems).values({
+    id: "pri-rc-submission",
+    requestId: "pr-rc-submission",
+    productId: "prod-rc-test",
+    quantity: 10,
+    status: "purchased",
+    unitOfMeasure: "unidad",
+  })
+  await db.insert(schema.purchaseOrders).values({
+    id: "po-rc-submission",
+    code: "OC-RC-SUBMISSION",
+    worksiteId: "ws-rc-test",
+    supplierId: "sup-rc-test",
+    createdBy: "user-rc-test",
+    status: "sent",
+    sentAt: now,
+    createdAt: now,
+    updatedAt: now,
+  })
+  await db.insert(schema.purchaseOrderItems).values({
+    id: "poi-rc-submission",
+    purchaseOrderId: "po-rc-submission",
+    requestItemId: "pri-rc-submission",
+    productId: "prod-rc-test",
+    quantity: 10,
+    quantityOfficeReceived: 0,
+    quantityReceived: 0,
+    status: "issued",
+    unitOfMeasure: "unidad",
+  })
+  // La entrega: un trabajador de la faena y un producto con stock propio (no el de la OC, para no mezclar saldos).
+  await db.insert(schema.workers).values({
+    id: "worker-rc-submission",
+    firstName: "Trabajador",
+    lastName: "Concurrencia",
+    worksiteId: "ws-rc-test",
+    isActive: true,
+    createdAt: now,
+  })
+  await db.insert(schema.products).values({
+    id: "prod-rc-submission",
+    sku: "RC-SUBMISSION",
+    name: "Producto entrega concurrencia",
+    categoryId: "cat-rc-test",
+    unitOfMeasure: "unidad",
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  })
+  await db.insert(schema.worksiteStock).values({
+    id: "stock-rc-submission",
+    worksiteId: "ws-rc-test",
+    productId: "prod-rc-submission",
+    quantity: 10,
+    minStock: 0,
+    updatedAt: now,
   })
 }
 

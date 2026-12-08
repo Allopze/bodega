@@ -11,6 +11,7 @@ import { INITIAL_STATE } from "@/lib/form-state"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { IT_ACCESS_STATUS_META } from "@/lib/services/ti/constants"
 import { revokeSystemAccessAction } from "./actions"
+import { Card } from "@/components/ui/card"
 
 interface InactiveWorker {
   id: string
@@ -43,7 +44,7 @@ export function InactiveAccessReview({ workers, canManage }: { workers: Inactive
   }
 
   return (
-    <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+    <Card as="section" variant="floating" className="p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-h2">Inactivos con accesos vigentes</h2>
@@ -109,6 +110,6 @@ export function InactiveAccessReview({ workers, canManage }: { workers: Inactive
         loading={revoke.pending}
         onConfirm={confirm}
       />
-    </section>
+    </Card>
   )
 }

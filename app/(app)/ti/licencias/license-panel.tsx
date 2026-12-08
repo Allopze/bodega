@@ -24,6 +24,7 @@ import { Field, FieldGroup } from "@/components/ui/field"
 import { OptionSelect } from "@/components/ui/option-select"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { LicenseSheet } from "./license-sheet"
+import { Card } from "@/components/ui/card"
 
 interface Assignment {
   id: string
@@ -142,7 +143,7 @@ export function LicensePanel({ license, canManage, canEdit, workers, worksites, 
   }
 
   return (
-    <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+    <Card as="section" variant="floating" className="p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -245,7 +246,7 @@ export function LicensePanel({ license, canManage, canEdit, workers, worksites, 
           <AssignLicenseForm license={license} available={available} workers={workers} worksites={worksites} assets={assets} onDone={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
-    </section>
+    </Card>
   )
 }
 

@@ -25,6 +25,7 @@ import { progressPercent } from "@/lib/prevention/miper/progress"
 import { countOf, formatDate, formatQty } from "@/lib/utils"
 import { ImportMiperDialog } from "./import-dialog"
 import { NewMiperDialog, type CreationWorksite } from "./new-miper-dialog"
+import { Card } from "@/components/ui/card"
 
 /** Estado de la faena → badge (A6: nunca el valor crudo; `MetaBadge`, no un mapa local de variantes). */
 const STATUS_META: Record<MiperPortfolioStatus, StateMetaInput> = {
@@ -310,7 +311,7 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
           renderMobileCard={(row) => {
             const program = programLabel(row)
             return (
-              <article aria-label={row.worksiteName} className="space-y-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+              <Card as="article" aria-label={row.worksiteName} className="space-y-2 p-4">
                 <Worksite row={row} />
                 <State row={row} />
                 {actionsFor(row)}
@@ -321,7 +322,7 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
                   {program && ` · ${row.programProgress?.planned === 0 ? program : `Programa ${program}`}`}
                 </p>
                 <CriticalWithoutControl row={row} />
-              </article>
+              </Card>
             )
           }}
         />

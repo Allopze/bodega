@@ -7,6 +7,7 @@ import { Combobox } from "@/components/ui/combobox"
 import type { WorksiteOption } from "@/components/ui/worksite-select"
 import { exportTiReport, type TiReportType } from "./actions"
 import { TiExportDialog } from "./ti-export-dialog"
+import { Card } from "@/components/ui/card"
 
 interface ReportCardProps {
   type: TiReportType
@@ -29,7 +30,7 @@ export function ReportCard({
   const options = React.useMemo(() => assets.map((a) => ({ value: a.id, label: a.code })), [assets])
 
   return (
-    <article className="flex flex-col rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+    <Card as="article" variant="floating" className="flex flex-col p-5">
       <h3 className="text-sm font-semibold text-[var(--color-text)]">{title}</h3>
       <p className="mt-2 flex-1 text-xs text-[var(--color-text-muted)]">{description}</p>
 
@@ -73,6 +74,6 @@ export function ReportCard({
           />
         )}
       </div>
-    </article>
+    </Card>
   )
 }

@@ -169,7 +169,7 @@ export function PdtpScheduledActivityPanel({
   if (blockRows.length === 0) {
     return (
       <section aria-labelledby={`pdtp-programmed-${connectorLabel}`}>
-        <Card className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-4 py-3 shadow-xs">
+        <Card variant="floating" className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-4 py-3">
           <h2 id={`pdtp-programmed-${connectorLabel}`} className="text-sm font-semibold text-[var(--color-text)]">Actividades programadas</h2>
           <p className="text-sm text-[var(--color-text-subtle)]">
             Sin trabajo del Programa Preventivo pendiente en {connectorLabel.toLocaleLowerCase("es-CL")}.
@@ -181,7 +181,7 @@ export function PdtpScheduledActivityPanel({
 
   const panel = (
     <section id={presentation === "summary" ? bodyId : undefined} aria-labelledby={`pdtp-programmed-${connectorLabel}`}>
-      <Card className="space-y-3 p-4 shadow-xs md:p-5">
+      <Card variant="floating" className="space-y-3 p-4 md:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id={`pdtp-programmed-${connectorLabel}`} className="text-h3 text-[var(--color-text)]">Actividades programadas</h2>

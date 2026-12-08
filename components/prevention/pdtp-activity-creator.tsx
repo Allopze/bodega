@@ -1,5 +1,6 @@
 "use client"
 
+import { cardSurface } from "@/components/ui/card"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -583,7 +584,7 @@ export function PdtpActivityCreator({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 md:p-5">
+    <form onSubmit={submit} className={cn(cardSurface(), "space-y-5 p-4 md:p-5")}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold text-[var(--color-text)]">

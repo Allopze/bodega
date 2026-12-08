@@ -306,6 +306,33 @@ describe("getStockExport", () => {
     expect(ws?.actualRowCount).toBe(2) // header + 1 data row
   })
 
+  it("aplica la búsqueda de la pantalla de Stock: nombre o SKU del producto", async () => {
+    await inMemoryDb.insert(schema.worksiteStock).values([
+      {
+        id: "stk-q1", worksiteId: WS_1, productId: PROD_1,
+        quantity: 20, minStock: 5, lastMovementAt: now, updatedAt: now,
+      },
+      {
+        id: "stk-q2", worksiteId: WS_1, productId: PROD_2,
+        quantity: 30, minStock: 5, lastMovementAt: now, updatedAt: now,
+      },
+    ])
+
+    const byName = await getStockExport(globalSession(), { q: "guantes" })
+    const byNameBook = new ExcelJS.Workbook()
+    await byNameBook.xlsx.load(Buffer.from(byName.buffer) as never)
+    const byNameSheet = byNameBook.getWorksheet("Stock")
+    expect(byNameSheet?.actualRowCount).toBe(2)
+    expect(byNameSheet?.getCell("B2").value).toBe("Guantes Nitrilo")
+
+    const bySku = await getStockExport(globalSession(), { q: "EPP-002" })
+    const bySkuBook = new ExcelJS.Workbook()
+    await bySkuBook.xlsx.load(Buffer.from(bySku.buffer) as never)
+    const bySkuSheet = bySkuBook.getWorksheet("Stock")
+    expect(bySkuSheet?.actualRowCount).toBe(2)
+    expect(bySkuSheet?.getCell("B2").value).toBe("Bota Seguridad")
+  })
+
   it("returns empty Excel when no stock exists", async () => {
     const res = await getStockExport(globalSession())
 
@@ -472,6 +499,69 @@ describe("getKardexExport", () => {
     await workbook.xlsx.load(Buffer.from(res.buffer) as never)
     const ws = workbook.getWorksheet("Kardex")
     expect(ws?.actualRowCount).toBe(2) // header + 1 row
+  })
+
+  it("aplica el tipo de movimiento de la pantalla", async () => {
+    await inMemoryDb.insert(schema.inventoryMovements).values([
+      {
+        id: "mov-t1", worksiteId: WS_1, productId: PROD_1,
+        type: "ingreso_oc", quantity: 5, stockBefore: 0, stockAfter: 5,
+        performedBy: userId, performedAt: now,
+      },
+      {
+        id: "mov-t2", worksiteId: WS_1, productId: PROD_1,
+        type: "egreso_entrega", quantity: -2, stockBefore: 5, stockAfter: 3,
+        performedBy: userId, performedAt: now,
+      },
+    ])
+
+    const res = await getKardexExport(globalSession(), { type: "egreso_entrega" })
+
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(Buffer.from(res.buffer) as never)
+    const ws = workbook.getWorksheet("Kardex")
+    expect(ws?.actualRowCount).toBe(2)
+    expect(ws?.getCell("F2").value).toBe("Entrega")
+  })
+
+  it("aplica la búsqueda de la pantalla: producto, faena, motivo o notas", async () => {
+    await inMemoryDb.insert(schema.inventoryMovements).values([
+      {
+        id: "mov-q-prod", worksiteId: WS_1, productId: PROD_1,
+        type: "ingreso_oc", quantity: 5, stockBefore: 0, stockAfter: 5,
+        performedBy: userId, performedAt: now,
+      },
+      {
+        id: "mov-q-ws", worksiteId: WS_2, productId: PROD_2,
+        type: "ingreso_oc", quantity: 5, stockBefore: 0, stockAfter: 5,
+        performedBy: userId, performedAt: now,
+      },
+      {
+        id: "mov-q-reason", worksiteId: WS_1, productId: PROD_2,
+        type: "egreso_entrega", quantity: -1, stockBefore: 5, stockAfter: 4,
+        performedBy: userId, performedAt: now,
+        reason: "Entrega a Juan Pérez",
+      },
+      {
+        id: "mov-q-notes", worksiteId: WS_1, productId: PROD_2,
+        type: "ajuste", quantity: 1, stockBefore: 4, stockAfter: 5,
+        performedBy: userId, performedAt: now,
+        notes: "Conteo del turno noche",
+      },
+    ])
+
+    async function rowsFor(q: string) {
+      const res = await getKardexExport(globalSession(), { q })
+      const workbook = new ExcelJS.Workbook()
+      await workbook.xlsx.load(Buffer.from(res.buffer) as never)
+      return (workbook.getWorksheet("Kardex")?.actualRowCount ?? 0) - 1
+    }
+
+    expect(await rowsFor("guantes")).toBe(1)   // nombre del producto
+    expect(await rowsFor("beta")).toBe(1)      // nombre de la faena
+    expect(await rowsFor("juan pérez")).toBe(1) // motivo
+    expect(await rowsFor("noche")).toBe(1)     // notas
+    expect(await rowsFor("   ")).toBe(4)       // en blanco no filtra
   })
 
   // `desde`/`hasta` se comparan como fechas desnudas, asi que Postgres las

@@ -20,6 +20,7 @@ import {
   SheetTitle, SheetDescription, SheetCloseButton,
 } from "@/components/admin/sheet"
 import { SubmitButton } from "@/components/ui/submit-button"
+import { Card } from "@/components/ui/card"
 
 interface SystemRow {
   id: string
@@ -110,7 +111,7 @@ export function AccessSystemsPanel({ systems, canManage }: { systems: SystemRow[
   }, [toggleState])
 
   return (
-    <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+    <Card as="section" variant="floating" className="p-5">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-h2">Sistemas</h2>
@@ -190,6 +191,6 @@ export function AccessSystemsPanel({ systems, canManage }: { systems: SystemRow[
           })
         }}
       />
-    </section>
+    </Card>
   )
 }

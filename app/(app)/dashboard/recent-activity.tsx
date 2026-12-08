@@ -44,7 +44,7 @@ export function RecentActivity({ groups }: { groups: ActivityGroup[] }) {
             const content = (
               <>
                 <span className="min-w-0">
-                  <span className="block text-[13px] font-semibold text-[var(--color-text)]">
+                  <span className="block text-sm font-semibold text-[var(--color-text)]">
                     {group.actionLabel}
                     {/* Con varios movimientos juntos el código sería el del más
                         reciente y parecería que todos eran de esa entidad. */}

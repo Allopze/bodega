@@ -45,7 +45,7 @@ export function ReportsScopeControls({
           allLabel="Todas las faenas"
           disabled={pending}
           aria-label="Faena del reporte"
-          triggerClassName="h-11 sm:h-9 w-[13rem] text-[13px]"
+          triggerClassName="h-11 sm:h-9 w-[13rem] text-sm"
           onChange={(value) => {
             startTransition(() => {
               router.replace(reportsScopeHref(period, value || undefined), { scroll: false })

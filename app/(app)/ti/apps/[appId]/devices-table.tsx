@@ -10,6 +10,7 @@ import type { FieldAppId } from "@/lib/apps/field-apps"
 import { buildLabel } from "@/lib/build-info"
 import { formatDateTime } from "@/lib/utils"
 import type { FieldDeviceRow } from "@/lib/services/field-apps/types"
+import { Card } from "@/components/ui/card"
 
 /** La fila de la lectura más los rótulos relativos, calculados en el servidor (sin desajuste al hidratar). */
 export interface DeviceTableRow extends FieldDeviceRow {
@@ -135,7 +136,7 @@ export function DevicesTable({ app, rows, filtered }: { app: FieldAppId; rows: D
       renderMobileCard={(raw) => {
         const row = raw as unknown as DeviceTableRow
         return (
-          <div key={`${row.app}:${row.deviceId}`} className="space-y-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+          <Card key={`${row.app}:${row.deviceId}`} className="space-y-2 p-3">
             <div className="flex items-start justify-between gap-2">
               <Identity row={row} />
               <StateBadge row={row} />
@@ -148,7 +149,7 @@ export function DevicesTable({ app, rows, filtered }: { app: FieldAppId; rows: D
               <div><dt className="text-[var(--color-text-subtle)]">Pendientes</dt><dd><Pending row={row} /></dd></div>
               <div><dt className="text-[var(--color-text-subtle)]">Último error</dt><dd><LastError row={row} /></dd></div>
             </dl>
-          </div>
+          </Card>
         )
       }}
     />

@@ -34,6 +34,7 @@ import {
   slotsAvailableForWorksite,
   uploadSlotEvidenceSequentially,
 } from "./slot-selection"
+import { Card } from "@/components/ui/card"
 
 /** La casilla, con el tipo que decide en qué sección se muestra. */
 export type AlcotestSlotRow = ProgramSlotRow & {
@@ -148,7 +149,7 @@ export function AlcotestWorkbench({
         {initialTests.length === 0 ? (
           <EmptyState compact title="Sin controles registrados" description="Los controles de alcotest que se registren aparecerán aquí." />
         ) : (
-          <div className="mt-2 divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+          <Card className="mt-2 divide-y divide-[var(--color-border)] overflow-hidden">
             {initialTests.slice(0, 30).map((test) => {
               const worker = workers.find((candidate) => candidate.id === test.testedWorkerId)
               const subject = worker
@@ -172,7 +173,7 @@ export function AlcotestWorkbench({
                 </article>
               )
             })}
-          </div>
+          </Card>
         )}
       </section>
 
@@ -181,7 +182,7 @@ export function AlcotestWorkbench({
         {initialDispatches.length === 0 ? (
           <EmptyState compact title="Sin envíos registrados" description="El envío mensual de registros que se registre aparecerá aquí." />
         ) : (
-          <div className="mt-2 divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+          <Card className="mt-2 divide-y divide-[var(--color-border)] overflow-hidden">
             {initialDispatches.map((dispatch) => (
               <article key={dispatch.id} className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem_8rem] sm:items-center">
                 <div className="min-w-0">
@@ -192,7 +193,7 @@ export function AlcotestWorkbench({
                 <span className="font-mono text-xs tabular-nums text-[var(--color-text-subtle)]">{dispatch.testCount} control(es)</span>
               </article>
             ))}
-          </div>
+          </Card>
         )}
       </section>
 

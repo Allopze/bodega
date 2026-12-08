@@ -7,7 +7,8 @@ import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
 import { getPdfMaxSizeMb } from "@/lib/services/system-settings"
-import { registerWorkerStockDelivery, type DeliveryAttachmentInput } from "@/lib/services/deliveries"
+import { registerWorkerStockDeliveryOnce, type DeliveryAttachmentInput } from "@/lib/services/deliveries"
+import { readClientSubmissionId } from "@/lib/services/client-submission"
 import { voidWorkerStockDelivery } from "@/lib/services/deliveries-void"
 import { scheduleGeneratedDocumentDrain } from "@/lib/services/generated-documents/schedule"
 import { workerStockDeliverySchema, type ActionState } from "@/lib/validation/operations"
@@ -66,7 +67,7 @@ export async function registerWorkerDeliveryAction(
   let inTransitWarning: string | null = null
 
   try {
-    await registerWorkerStockDelivery({
+    const { replayed } = await registerWorkerStockDeliveryOnce({
       sourceWorksiteId,
       workerId,
       deliveredAt,
@@ -89,9 +90,18 @@ export async function registerWorkerDeliveryAction(
         returnReason: item.returnReason || null,
         returnNotes: item.returnNotes || null,
       })),
+      // Un reintento del mismo formulario (la red se cayó tras guardar) devuelve la entrega ya registrada.
+      clientSubmissionId: readClientSubmissionId(formData.get("clientSubmissionId")),
     }, serviceWorksiteScope(session), {
       onInTransitWarning: (warning) => { inTransitWarning = warning },
     })
+
+    if (replayed) {
+      // Nada se movió: el comprobante que el reintento volvió a subir sobra.
+      if (proofResult.absolutePath) await fs.unlink(proofResult.absolutePath).catch(() => undefined)
+      revalidateOperationalViews(["/entregas", "/bodega", "/seguimiento", "/solicitudes"], { worksiteId: sourceWorksiteId })
+      return { ok: true, message: "Esta entrega ya estaba registrada: no se descontó el stock de nuevo." }
+    }
 
     // PER-T01: la entrega sólo mueve stock y solicitudes de esta faena. Declarar
     // el alcance evita vaciar los badges de las demás faenas (los usuarios con

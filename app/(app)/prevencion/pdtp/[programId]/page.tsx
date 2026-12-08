@@ -1,3 +1,4 @@
+import { Card } from "@/components/ui/card"
 import type { Metadata } from "next"
 import { EXPORT_ICON } from "@/components/ui/export-button"
 import Link from "next/link"
@@ -344,13 +345,13 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
           </Callout>
         )}
         {sourceProgram && (
-          <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
+          <Card as="section" className="px-4 py-3">
             <p className="text-eyebrow">Linaje de revisión</p>
             <p className="mt-1 text-sm text-[var(--color-text)]">
               <Link className="font-medium text-[var(--color-primary-ink)] hover:underline" href={`/prevencion/pdtp/${sourceProgram.id}`}>v{sourceProgram.version}</Link>
               {" → "}v{program.version}. La evidencia y las firmas de v{sourceProgram.version} permanecen en su versión de origen.
             </p>
-          </section>
+          </Card>
         )}
         {hasUndeclaredActiveScope && (
           <section className="rounded-xl border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] px-4 py-3" role="alert">

@@ -12,6 +12,7 @@ import { MONTH_LABELS } from "@/lib/services/pdtp/constants"
 import type { listPdtpConstanciaActivities } from "@/lib/services/prevention-pdtp"
 import { PdtpDeviationForm } from "../pdtp/pdtp-deviation-form"
 import { PdtpExecutionForm } from "../pdtp/pdtp-execution-form"
+import { Card } from "@/components/ui/card"
 
 type ConstanciaView = Awaited<ReturnType<typeof listPdtpConstanciaActivities>>
 type Worksite = { id: string; name: string; code: string }
@@ -96,7 +97,7 @@ export function ConstanciasWorkbench({
           ) : rows.length === 0 ? (
             <EmptyState compact title="No hay resultados con estos filtros" description="Cambia el estado, la faena o el texto del filtro superior." action={<Button type="button" variant="secondary" onClick={() => { setStatus("open"); setWorksiteId("all") }}>Limpiar filtros</Button>} />
           ) : (
-            <div className="mt-4 divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+            <Card className="mt-4 divide-y divide-[var(--color-border)] overflow-hidden">
               {rows.map((row) => (
                 <article key={`${row.programYear}:${row.activityId}:${row.worksiteId}`} className="grid gap-3 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_14rem_auto] lg:items-center">
                   <div className="min-w-0">
@@ -156,7 +157,7 @@ export function ConstanciasWorkbench({
                   )}
                 </article>
               ))}
-            </div>
+            </Card>
           )}
         </>
       )}

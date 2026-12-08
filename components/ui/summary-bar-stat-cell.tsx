@@ -37,7 +37,7 @@ export function SummaryBarStatCell({ stat, renderLink, numerals = "mono" }: { st
             : cn(
                 numerals === "sans" ? "font-sans" : "font-mono",
                 // Sin cortar «1.684 L» en dos líneas: si la variación no cabe al lado, baja ella.
-                "whitespace-nowrap text-[1.375rem] font-semibold leading-none tabular-nums tracking-tight",
+                "whitespace-nowrap text-xl font-semibold leading-none tabular-nums tracking-tight",
                 toneClass ?? (isZero ? "text-[var(--color-text-faint)]" : "text-[var(--color-text)]"),
               ),
         )}>{displayValue}</span>

@@ -102,7 +102,7 @@ export function GpsUsageChart({ data, description, granularity, excel }: { data:
           )}
           {hasHours && (
             <>
-              <span className={`${hasKm ? "ml-3 " : ""}text-[28px] font-semibold leading-none tabular-nums tracking-tight text-[var(--color-text)]`}>{num(at.hours)}</span>
+              <span className={`${hasKm ? "ml-3 " : ""}text-2xl font-semibold leading-none tabular-nums tracking-tight text-[var(--color-text)]`}>{num(at.hours)}</span>
               <ChartHeadlineCaption>horas de motor</ChartHeadlineCaption>
             </>
           )}

@@ -39,7 +39,8 @@ vi.mock("@/lib/services/notifications", async (importOriginal) => ({
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
-import { registerReceipt } from "@/lib/services/receiving"
+import { registerReceipt, registerReceiptOnce } from "@/lib/services/receiving"
+import { CLIENT_SUBMISSION_MISMATCH_MESSAGE } from "@/lib/services/client-submission"
 import { voidReceipt } from "@/lib/services/receiving-void"
 import { closeOrder, createPurchaseOrderInvoice } from "@/lib/services/purchasing"
 import { getOcReconciliation } from "@/lib/services/oc-reconciliation"
@@ -308,6 +309,102 @@ describe("two-stage receiving rollup", () => {
       items: [{ purchaseOrderItemId: itemIds[0]!, quantityReceived: 10 }],
     })
     expect(await status(orderId)).toBe("partially_received")
+  })
+})
+
+describe("reintento del mismo envío (idempotencia)", () => {
+  async function officeReceived(itemId: string): Promise<number> {
+    const item = await inMemoryDb.query.purchaseOrderItems.findFirst({ where: eq(schema.purchaseOrderItems.id, itemId) })
+    return item!.quantityOfficeReceived
+  }
+
+  it("el mismo id de envío devuelve la recepción ya registrada y no suma la cantidad otra vez", async () => {
+    const { orderId, itemIds } = await makeOrder([10])
+    const input = {
+      purchaseOrderId: orderId, receivedBy: USER_ID, stage: "office" as const,
+      items: [{ purchaseOrderItemId: itemIds[0]!, quantityReceived: 4 }],
+      clientSubmissionId: `envio-recepcion-${orderId}-00001`,
+    }
+
+    const first = await registerReceiptOnce(input)
+    const retry = await registerReceiptOnce(input)
+
+    expect(first.replayed).toBe(false)
+    expect(retry).toEqual({ receiptId: first.receiptId, replayed: true })
+    expect(await officeReceived(itemIds[0]!)).toBe(4)
+    const receipts = await inMemoryDb.select({ id: schema.receipts.id }).from(schema.receipts)
+      .where(eq(schema.receipts.purchaseOrderId, orderId))
+    expect(receipts).toHaveLength(1)
+  })
+
+  it("el reintento se reconoce aunque la primera recepción ya haya completado la OC", async () => {
+    const { orderId, itemIds } = await makeOrder([10])
+    const input = {
+      purchaseOrderId: orderId, receivedBy: USER_ID, stage: "office" as const,
+      items: [{ purchaseOrderItemId: itemIds[0]!, quantityReceived: 10 }],
+      clientSubmissionId: `envio-completa-${orderId}-0001`,
+    }
+
+    const first = await registerReceiptOnce(input)
+    expect(await status(orderId)).toBe("office_received")
+
+    // Sin el id, otra llegada de 10 excede lo pedido y se rechaza; con el mismo id es la misma recepción.
+    await expect(registerReceipt({ ...input, clientSubmissionId: null })).rejects.toThrow()
+    expect(await registerReceiptOnce(input)).toEqual({ receiptId: first.receiptId, replayed: true })
+    expect(await officeReceived(itemIds[0]!)).toBe(10)
+  })
+
+  it("sin id de envío cada llamada es una recepción nueva", async () => {
+    const { orderId, itemIds } = await makeOrder([10])
+    const input = {
+      purchaseOrderId: orderId, receivedBy: USER_ID, stage: "office" as const,
+      items: [{ purchaseOrderItemId: itemIds[0]!, quantityReceived: 3 }],
+    }
+    const first = await registerReceipt(input)
+    const second = await registerReceipt(input)
+    expect(second).not.toBe(first)
+    expect(await officeReceived(itemIds[0]!)).toBe(6)
+  })
+
+  it("un id ya usado en otra OC o por otra persona se rechaza: deduplica, no autoriza", async () => {
+    const a = await makeOrder([10])
+    const b = await makeOrder([10])
+    const clientSubmissionId = `envio-ajeno-${a.orderId}-000001`
+    await registerReceiptOnce({
+      purchaseOrderId: a.orderId, receivedBy: USER_ID, stage: "office",
+      items: [{ purchaseOrderItemId: a.itemIds[0]!, quantityReceived: 2 }],
+      clientSubmissionId,
+    })
+
+    await expect(registerReceiptOnce({
+      purchaseOrderId: b.orderId, receivedBy: USER_ID, stage: "office",
+      items: [{ purchaseOrderItemId: b.itemIds[0]!, quantityReceived: 2 }],
+      clientSubmissionId,
+    })).rejects.toThrow(CLIENT_SUBMISSION_MISMATCH_MESSAGE)
+    expect(await officeReceived(b.itemIds[0]!)).toBe(0)
+
+    const now = new Date().toISOString()
+    await inMemoryDb.insert(schema.users).values({
+      id: "u-otra-persona", name: "Otra", email: "otra@chome.cl",
+      hashedPassword: "x", isActive: true, createdAt: now, updatedAt: now,
+    })
+    await expect(registerReceiptOnce({
+      purchaseOrderId: a.orderId, receivedBy: "u-otra-persona", stage: "office",
+      items: [{ purchaseOrderItemId: a.itemIds[0]!, quantityReceived: 2 }],
+      clientSubmissionId,
+    })).rejects.toThrow(CLIENT_SUBMISSION_MISMATCH_MESSAGE)
+    expect(await officeReceived(a.itemIds[0]!)).toBe(2)
+  })
+
+  it("una OC fuera del alcance se rechaza antes de mirar el id (no revela la recepción ajena)", async () => {
+    const { orderId, itemIds } = await makeOrder([10])
+    const input = {
+      purchaseOrderId: orderId, receivedBy: USER_ID, stage: "office" as const,
+      items: [{ purchaseOrderItemId: itemIds[0]!, quantityReceived: 1 }],
+      clientSubmissionId: `envio-alcance-${orderId}-00001`,
+    }
+    await registerReceiptOnce(input)
+    await expect(registerReceiptOnce(input, ["ws-other"])).rejects.toThrow("No tienes acceso a esta faena")
   })
 })
 

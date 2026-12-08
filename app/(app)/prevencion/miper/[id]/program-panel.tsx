@@ -29,6 +29,7 @@ import { ProgramActivityView } from "./program-activity-view"
 import { useWorkspaceFilterNavigation } from "./use-workspace-filter-navigation"
 import { WorkspaceLink } from "./workspace-nav"
 import { OperationMessage } from "@/components/prevention/operation-message"
+import { Card } from "@/components/ui/card"
 
 export { ActionProgress } from "./program-action-card"
 
@@ -245,7 +246,7 @@ export function ProgramPanel({
           action={<Button size="sm" variant="secondary" onClick={resetFilters}>Ver todas las actividades</Button>}
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+        <Card className="overflow-hidden">
           <div className="divide-y divide-[var(--color-border)]">
             {filtered.map((action) => (
               <ProgramActionCard
@@ -264,7 +265,7 @@ export function ProgramPanel({
               />
             ))}
           </div>
-        </div>
+        </Card>
       )}
 
       {registerTarget && (

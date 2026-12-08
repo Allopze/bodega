@@ -5,7 +5,7 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { EmptyState } from "@/components/ui/empty-state"
-import { formatDateTime } from "@/lib/utils"
+import { cn, formatDateTime } from "@/lib/utils"
 import {
   lastRe20OfflineDraftOwner,
   listRe20OfflineDrafts,
@@ -14,6 +14,7 @@ import {
 import { Re20WorkspaceShell } from "@/app/(app)/prevencion/incidentes/[id]/re20/re20-workspace-shell"
 import type { Re20LocalDraft } from "@/app/(app)/prevencion/incidentes/[id]/re20/types"
 import { IncidentReportForm } from "@/app/(app)/prevencion/incidentes/reportar/incident-report-form"
+import { cardSurface } from "@/components/ui/card"
 
 type OfflineReportConfig = { worksites: Array<{ id: string; name: string; code: string }>; defaultDate: string; defaultTime: string }
 
@@ -149,7 +150,7 @@ export function Re20OfflineShell() {
           )}
         </>}
 
-        <section aria-labelledby="offline-report-title" className="space-y-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <section aria-labelledby="offline-report-title" className={cn(cardSurface(), "space-y-3 p-4")}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 id="offline-report-title" className="font-semibold">Nuevo reporte de incidente</h2>

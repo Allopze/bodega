@@ -1,3 +1,4 @@
+import { Card } from "@/components/ui/card"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -21,7 +22,7 @@ export function WeeklyScheduledSection({ targets }: { targets: PdtpPendingTarget
       {targets.length === 0 ? (
         <EmptyState compact title="Sin pendientes calendarizados" description="No hay actividades programadas sin ejecutar para las faenas visibles." />
       ) : (
-        <div className="mt-3 divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+        <Card className="mt-3 divide-y divide-[var(--color-border)] overflow-hidden">
           {targets.map((target) => (
             <div key={target.worksiteId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
               <div>
@@ -33,7 +34,7 @@ export function WeeklyScheduledSection({ targets }: { targets: PdtpPendingTarget
               </Button>
             </div>
           ))}
-        </div>
+        </Card>
       )}
     </section>
   )

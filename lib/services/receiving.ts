@@ -35,6 +35,8 @@ import {
 import { RECEIVABLE_ORDER_STATUSES } from "@/lib/work-queue-labels"
 import { persistPurchaseOrderInvoiceReconciliationTx } from "./purchasing-module/invoice-reconciliation-service"
 import { completeEmergencyResourceServiceCaseTx, type EmergencyServiceCertificate } from "./emergency-resource-service"
+import { CLIENT_SUBMISSION_MISMATCH_MESSAGE } from "./client-submission"
+import { isUniqueViolation } from "@/lib/action-error"
 
 /* ── Types ──────────────────────────────────────────────────────────────────── */
 
@@ -58,6 +60,41 @@ export interface RegisterReceiptInput {
   dispatchGuideNo?: string | null
   notes?:           string | null
   items:            ReceiptItemInput[]
+  /**
+   * Id del envío del formulario (`lib/services/client-submission.ts`). Con él,
+   * un reintento de la misma recepción devuelve la ya registrada en vez de
+   * ingresar el stock otra vez.
+   */
+  clientSubmissionId?: string | null
+}
+
+export interface RegisterReceiptResult {
+  receiptId: string
+  /** `true` si el envío ya estaba registrado: no se movió nada y no se avisó a nadie. */
+  replayed:  boolean
+}
+
+const RECEIPT_SUBMISSION_INDEX = "uq_receipts_client_submission"
+
+/**
+ * La recepción que ya registró este envío, o `null`. Si el id existe pero lo usó
+ * otra persona u otra OC, rechaza: el id deduplica, no autoriza.
+ */
+async function findReceiptSubmission(
+  client: Pick<Tx, "select">,
+  input: Pick<RegisterReceiptInput, "clientSubmissionId" | "receivedBy" | "purchaseOrderId">,
+): Promise<string | null> {
+  if (!input.clientSubmissionId) return null
+  const [existing] = await client
+    .select({ id: receipts.id, receivedBy: receipts.receivedBy, purchaseOrderId: receipts.purchaseOrderId })
+    .from(receipts)
+    .where(eq(receipts.clientSubmissionId, input.clientSubmissionId))
+    .limit(1)
+  if (!existing) return null
+  if (existing.receivedBy !== input.receivedBy || existing.purchaseOrderId !== input.purchaseOrderId) {
+    throw new Error(CLIENT_SUBMISSION_MISMATCH_MESSAGE)
+  }
+  return existing.id
 }
 
 /**
@@ -158,6 +195,17 @@ export async function registerReceipt(
   input: RegisterReceiptInput,
   worksiteIds: string[] | 'all' = 'all',
 ): Promise<string> {
+  return (await registerReceiptOnce(input, worksiteIds)).receiptId
+}
+
+/**
+ * `registerReceipt` que además dice si el envío era un reintento ya registrado
+ * (`replayed`), para que la acción descarte lo que subió de nuevo (certificados).
+ */
+export async function registerReceiptOnce(
+  input: RegisterReceiptInput,
+  worksiteIds: string[] | 'all' = 'all',
+): Promise<RegisterReceiptResult> {
   if (input.items.length === 0) {
     throw new Error("At least one received item is required")
   }
@@ -201,7 +249,7 @@ export async function registerReceipt(
   // deduplicarlos contra los que devuelve el cierre automático de la OC).
   let shortfallNotices: PendingRequesterNotification[] = []
 
-  const code = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx): Promise<{ replayOf: string } | { code: string }> => {
     arrivals.clear()
     partsArrivals.clear()
     partsNoteLines.clear()
@@ -216,6 +264,13 @@ export async function registerReceipt(
     if (worksiteIds !== 'all' && !worksiteIds.includes(order.worksiteId)) {
       throw new Error("No tienes acceso a esta faena")
     }
+    // El reintento de un envío ya registrado se reconoce ANTES de validar el
+    // estado: la primera recepción pudo dejar la OC recibida, y entonces el
+    // reintento chocaría con «no se puede recibir» en vez de mostrar lo hecho.
+    // El bloqueo de la OC (arriba) serializa dos envíos simultáneos: el segundo
+    // llega acá con el primero ya confirmado y lo encuentra.
+    const replayOf = await findReceiptSubmission(tx, input)
+    if (replayOf) return { replayOf }
     if (!RECEIVABLE_ORDER_STATUSES.includes(order.status)) {
       throw new Error(`Cannot receive against order in state '${order.status}'`)
     }
@@ -282,6 +337,7 @@ export async function registerReceipt(
       dispatchGuideNo: input.dispatchGuideNo ?? null,
       status:          "closed",
       notes:           input.notes ?? null,
+      clientSubmissionId: input.clientSubmissionId ?? null,
       createdAt:       now,
     })
 
@@ -605,10 +661,19 @@ export async function registerReceipt(
         itemCount:       input.items.length,
       },
     }, tx)
-    return txCode
+    return { code: txCode }
+  }).catch(async (error: unknown) => {
+    // Respaldo del índice único: si dos envíos iguales llegaran a escribir a la
+    // vez sin pasar por el bloqueo de la OC, el segundo cae acá y devuelve el
+    // primero.
+    if (input.clientSubmissionId && isUniqueViolation(error, RECEIPT_SUBMISSION_INDEX)) {
+      const replayOf = await findReceiptSubmission(db, input)
+      if (replayOf) return { replayOf }
+    }
+    throw error
   })
 
-  void code // used only for audit above; receiptId is returned
+  if ("replayOf" in outcome) return { receiptId: outcome.replayOf, replayed: true }
 
   for (const arrival of arrivals.values()) {
     notifyAfterCommit(() => notifyManyUser([arrival.requesterId], arrivalNotice(input.stage, arrivalPlace, arrival)))
@@ -627,7 +692,7 @@ export async function registerReceipt(
   }
   flushRequesterShortfallNotifications(shortfallNotices)
 
-  return receiptId
+  return { receiptId, replayed: false }
 }
 
 /* ── Roll up OC status based on received quantities ────────────────────────────  */

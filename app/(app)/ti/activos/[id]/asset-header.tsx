@@ -9,6 +9,7 @@ import {
 import { AssetCategoryIcon } from "./asset-category-icon"
 import { WarrantyBadge } from "../warranty-badge"
 import { Archive } from "@phosphor-icons/react/dist/ssr"
+import { Card } from "@/components/ui/card"
 
 interface RetirementInfo {
   date: string
@@ -52,7 +53,7 @@ export function AssetHeader({ asset, retirement, children }: AssetHeaderProps) {
     <div className="mb-6 space-y-4">
       {terminal && <RetiredBanner status={asset.status} retirement={retirement} />}
 
-      <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+      <Card as="section" variant="floating" className="p-5">
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-0">
           <div className="order-2 lg:order-1 lg:pr-6">
             <div className="flex items-start gap-3">
@@ -88,7 +89,7 @@ export function AssetHeader({ asset, retirement, children }: AssetHeaderProps) {
             {children}
           </div>
         </div>
-      </section>
+      </Card>
     </div>
   )
 }

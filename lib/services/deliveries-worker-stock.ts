@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
-import { db } from "@/db"
+import { db, type Tx } from "@/db"
 import {
   attachments,
   deliveries,
@@ -25,10 +25,45 @@ import { SPARE_PART_FORBIDDEN_MESSAGE } from "@/lib/services/stock-reservations"
 import { inTransitDeliveryWarning, readInTransitToWorksite, type InTransitDeliveryLine } from "@/lib/services/dispatch-in-transit"
 import { codeYear, todayInChile } from "@/lib/utils"
 import { backdatedDeliveryMessage, earliestDeliveryDate } from "@/lib/validation/operations"
+import { isUniqueViolation } from "@/lib/action-error"
+import { CLIENT_SUBMISSION_MISMATCH_MESSAGE } from "@/lib/services/client-submission"
 import type {
   RegisterWorkerStockDeliveryInput,
   WorkerStockDeliveryItemInput,
 } from "./deliveries.types"
+
+const DELIVERY_SUBMISSION_INDEX = "uq_deliveries_client_submission"
+
+/**
+ * La entrega que ya registró este envío del formulario, o `null`. Si el id
+ * existe pero lo usó otra persona o fue para otro trabajador, rechaza: el id
+ * deduplica, no autoriza.
+ */
+async function findDeliverySubmission(
+  client: Pick<Tx, "select">,
+  input: Pick<RegisterWorkerStockDeliveryInput, "clientSubmissionId" | "deliveredBy" | "workerId" | "sourceWorksiteId">,
+): Promise<string | null> {
+  if (!input.clientSubmissionId) return null
+  const [existing] = await client
+    .select({
+      id: deliveries.id,
+      deliveredBy: deliveries.deliveredBy,
+      workerId: deliveries.workerId,
+      sourceWorksiteId: deliveries.sourceWorksiteId,
+    })
+    .from(deliveries)
+    .where(eq(deliveries.clientSubmissionId, input.clientSubmissionId))
+    .limit(1)
+  if (!existing) return null
+  if (
+    existing.deliveredBy !== input.deliveredBy
+    || existing.workerId !== input.workerId
+    || existing.sourceWorksiteId !== input.sourceWorksiteId
+  ) {
+    throw new Error(CLIENT_SUBMISSION_MISMATCH_MESSAGE)
+  }
+  return existing.id
+}
 
 /** N°62: "Registrar la entrega de los EPP y dejar documentada su entrega". */
 const PDTP_EPP_DELIVERY_ACTIVITY_NUMBER = 62
@@ -186,6 +221,19 @@ export async function registerWorkerStockDelivery(
   worksiteIds: string[] | "all" = "all",
   options: RegisterWorkerStockDeliveryOptions = {},
 ): Promise<string> {
+  return (await registerWorkerStockDeliveryOnce(input, worksiteIds, options)).deliveryId
+}
+
+/**
+ * `registerWorkerStockDelivery` que además dice si el envío era un reintento ya
+ * registrado (`replayed`): entonces no se movió nada, no se acreditó nada y la
+ * acción descarta el comprobante que se volvió a subir.
+ */
+export async function registerWorkerStockDeliveryOnce(
+  input: RegisterWorkerStockDeliveryInput,
+  worksiteIds: string[] | "all" = "all",
+  options: RegisterWorkerStockDeliveryOptions = {},
+): Promise<{ deliveryId: string; replayed: boolean }> {
   if (!input.sourceWorksiteId) throw new Error("Selecciona la bodega de origen")
   if (!input.workerId) throw new Error("Selecciona un trabajador")
 
@@ -227,7 +275,7 @@ export async function registerWorkerStockDelivery(
   let proofStoragePath: string | undefined
   let inTransitWarning: string | null = null
 
-  await db.transaction(async (tx) => {
+  const replayOf = await db.transaction(async (tx): Promise<string | null> => {
     const [sourceWorksite, worker] = await Promise.all([
       tx.query.worksites.findFirst({ where: eq(worksites.id, input.sourceWorksiteId) }),
       tx.query.workers.findFirst({ where: eq(workers.id, input.workerId) }),
@@ -243,6 +291,11 @@ export async function registerWorkerStockDelivery(
     if (worker.worksiteId !== sourceWorksite.id) {
       throw new Error("El trabajador no pertenece a la faena seleccionada")
     }
+    // El reintento de un envío ya registrado (la red se cayó después del COMMIT)
+    // devuelve esa entrega. Dos envíos simultáneos no se ven acá; el índice único
+    // hace fallar al segundo y el `.catch` de abajo lo resuelve igual.
+    const replayed = await findDeliverySubmission(tx, input)
+    if (replayed) return replayed
 
     const targetWorksite = sourceWorksite
 
@@ -265,6 +318,7 @@ export async function registerWorkerStockDelivery(
       // deliveries do not collect or persist one.
       signaturePath: null,
       notes,
+      clientSubmissionId: input.clientSubmissionId ?? null,
       createdAt: now,
     })
 
@@ -477,7 +531,16 @@ export async function registerWorkerStockDelivery(
         actorUserId: input.deliveredBy,
       })
     }
+    return null
+  }).catch(async (error: unknown) => {
+    if (input.clientSubmissionId && isUniqueViolation(error, DELIVERY_SUBMISSION_INDEX)) {
+      const existing = await findDeliverySubmission(db, input)
+      if (existing) return existing
+    }
+    throw error
   })
+
+  if (replayOf) return { deliveryId: replayOf, replayed: true }
 
   // N°62 del PDTP. Va fuera de la transacción y no propaga: la entrega ya está
   // registrada y `recordPdtpFulfillmentEvent` deja el intento en el libro
@@ -504,5 +567,5 @@ export async function registerWorkerStockDelivery(
 
   if (inTransitWarning) options.onInTransitWarning?.(inTransitWarning)
 
-  return deliveryId
+  return { deliveryId, replayed: false }
 }

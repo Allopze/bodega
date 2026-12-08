@@ -1,5 +1,5 @@
 /**
- * GET /api/bodega/stock/export?faena=<id>
+ * GET /api/bodega/stock/export?faena=<id>&q=<texto>
  *
  * Returns current stock as an Excel download, scoped by RBAC.
  */
@@ -23,11 +23,13 @@ export async function GET(req: NextRequest) {
   }
 
   const worksiteId = req.nextUrl.searchParams.get("faena") ?? undefined
+  // La búsqueda de la pantalla de Stock (nombre o SKU): el Excel baja lo que se ve.
+  const q = req.nextUrl.searchParams.get("q")?.trim().slice(0, 200) || undefined
 
   try {
     const { buffer, filename, truncated } = await getStockExport(
       session,
-      { worksiteId },
+      { worksiteId, q },
       MAX_EXPORT_ROWS,
     )
 

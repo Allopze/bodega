@@ -4,10 +4,11 @@ import Link from "next/link"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
-import { formatDateTime } from "@/lib/utils"
+import { formatDateTime, cn } from "@/lib/utils"
 import { DEFAULT_PAGE_SIZE } from "@/lib/constants"
 import { IT_TICKET_STATUS_META, IT_TICKET_PRIORITY_META, IT_TICKET_CATEGORY_META } from "@/lib/services/ti/constants"
 import { ticketDueInfo } from "@/lib/services/ti/ticket-sla"
+import { cardSurface } from "@/components/ui/card"
 
 interface Row {
   id: string
@@ -123,7 +124,7 @@ export function TicketsTable({ rows }: { rows: Row[]; canManage: boolean }) {
       renderMobileCard={(raw) => {
         const row = raw as unknown as Row
         return (
-          <Link key={row.id} href={`/ti/tickets/${row.id}`} className="block rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+          <Link key={row.id} href={`/ti/tickets/${row.id}`} className={cn(cardSurface(), "block p-3")}>
             <div className="flex items-start justify-between gap-2">
               <span className="whitespace-nowrap font-mono text-xs font-semibold text-[var(--color-primary-ink)]">{row.code}</span>
               <MetaBadge meta={priorityMeta(row.priority)} />

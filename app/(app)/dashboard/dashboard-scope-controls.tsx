@@ -86,7 +86,7 @@ export function DashboardScopeControls({
           // columna, pero como hijo directo de un flex se estiraba a toda la
           // fila — se comía la línea y empujaba el período abajo. `twMerge`
           // resuelve el conflicto a favor de esta clase.
-          triggerClassName="h-11 sm:h-9 w-[13rem] text-[13px]"
+          triggerClassName="h-11 sm:h-9 w-[13rem] text-sm"
           onChange={(value) => {
             // `WorksiteSelect` emite `""` al elegir "todas", no `allValue`.
             // Sin normalizarlo, `dashboardScopeHref` lo trata como una faena y
@@ -110,7 +110,7 @@ export function DashboardScopeControls({
           }))}
         />
       ) : (
-        <span className="inline-flex h-11 items-center text-[13px] text-[var(--color-text-muted)] sm:h-9">
+        <span className="inline-flex h-11 items-center text-sm text-[var(--color-text-muted)] sm:h-9">
           {PERIOD_FIXED_LABEL}
         </span>
       )}

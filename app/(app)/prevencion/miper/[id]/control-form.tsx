@@ -7,6 +7,7 @@ import type { MiperControlSnapshot } from "@/lib/prevention/miper/snapshot"
 import { toast } from "@/lib/toast"
 import { saveMiperControlAction } from "../actions"
 import { ControlFields, draftOf, isDraftReady, valuesOf, type ControlDraft } from "./control-fields"
+import { Card } from "@/components/ui/card"
 
 /**
  * Alta y edición de una medida (spec §6.2). Sale de la ficha antigua
@@ -48,13 +49,13 @@ export function ControlForm({ matrixId, entryId, control, controlVersion, respon
     ? { id: control.responsibleUserId, name: control.responsibleName ?? "Responsable actual" }
     : null
   return (
-    <div role="group" aria-label={control ? "Editar medida de control" : "Nueva medida de control"} className="grid gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 md:grid-cols-2">
+    <Card role="group" aria-label={control ? "Editar medida de control" : "Nueva medida de control"} className="grid gap-3 p-4 md:grid-cols-2">
       <ControlFields draft={draft} onChange={update} disabled={locked} responsibleOptions={responsibleOptions} currentResponsible={currentResponsible} measureSuggestions={measureSuggestions} />
       {operation.message && <p role="alert" className="text-sm text-[var(--color-danger-ink)] md:col-span-2">{operation.message}</p>}
       <div className="flex gap-2 md:col-span-2">
         <Button size="sm" loading={operation.pending} disabled={!isDraftReady(draft)} onClick={save}>{control ? "Guardar medida" : "Agregar medida"}</Button>
         <Button size="sm" variant="secondary" disabled={operation.pending} onClick={onCancel}>Cancelar</Button>
       </div>
-    </div>
+    </Card>
   )
 }

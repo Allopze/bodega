@@ -111,7 +111,7 @@ export function PdtpComplianceCard(props: PdtpComplianceCardProps) {
         {/* Cifra sans, como los tiles del tablero (`DASHBOARD_KPI`). */}
         <span
           className={cn(
-            "font-sans text-[28px] font-semibold leading-none tabular-nums tracking-tight",
+            "font-sans text-2xl font-semibold leading-none tabular-nums tracking-tight",
             percent === null
               ? "text-[var(--color-text-faint)]"
               : belowTarget

@@ -10,29 +10,45 @@ import { cn } from "@/lib/utils"
  * - `feature` (C2 PLAN_MIGRACION_VISUAL): borde + radius-xl + p-6 + sombra suave.
  *   Para tarjetas editoriales del dashboard (KPIs agrupados, gráficos, bloques
  *   de lectura) que necesitan "flotar" sobre el lienzo como en la referencia.
+ * - `floating` (UIUX-170): borde + radius-2xl + `shadow-xs`, sin relleno. Es la
+ *   «tarjeta flotante» de app/AGENTS.md (regla 7 de layout) que cada pantalla
+ *   escribía a mano (`rounded-2xl border bg-surface shadow-xs`); el relleno lo
+ *   pone quien la usa (`p-4 md:p-5`, o `CardHeader`/`CardContent`).
  *
  * La variante se elige con la prop `variant`. Para retrocompatibilidad, omitir
  * la prop equivale a `default` y permite seguir pasando `className` ad-hoc.
+ *
+ * `as` cambia la etiqueta (`section`, `article`, `aside`) cuando la tarjeta ES
+ * una región de la página: envolverla en un `div` perdía el landmark. Para lo
+ * que no es un contenedor simple —`<details>`, `<form>`, un `<Link>` que es
+ * toda la tarjeta— está `cardSurface(variant)`, las mismas clases sin el
+ * componente.
  */
-interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
-  variant?: "default" | "feature"
+export type CardVariant = "default" | "feature" | "floating"
+
+interface CardProps extends React.HTMLAttributes<HTMLElement> {
+  variant?: CardVariant
+  as?: "div" | "section" | "article" | "aside"
 }
 
 const CARD_VARIANT = {
   default: "rounded-[var(--radius-2xl)]",
   feature:
     "rounded-[var(--radius-xl)] p-6 shadow-[var(--shadow-card)]",
-} as const
+  floating: "rounded-[var(--radius-2xl)] shadow-xs",
+} as const satisfies Record<CardVariant, string>
 
-const Card = React.forwardRef<HTMLDivElement, CardProps>(
-  ({ className, variant = "default", ...props }, ref) => (
-    <div
-      ref={ref}
-      className={cn(
-        "bg-[var(--color-surface)] border border-[var(--color-border)]",
-        CARD_VARIANT[variant],
-        className,
-      )}
+/** Las clases de superficie de `Card` para un elemento que no puede ser `Card` (`<details>`, `<form>`, `<Link>`). */
+export function cardSurface(variant: CardVariant = "default"): string {
+  return cn("bg-[var(--color-surface)] border border-[var(--color-border)]", CARD_VARIANT[variant])
+}
+
+const Card = React.forwardRef<HTMLElement, CardProps>(
+  ({ className, variant = "default", as: Tag = "div", ...props }, ref) => (
+    <Tag
+      // Las cuatro etiquetas son HTMLElement; el tipo de `ref` de cada una es más estrecho.
+      ref={ref as React.Ref<HTMLDivElement>}
+      className={cn(cardSurface(variant), className)}
       {...props}
     />
   ),

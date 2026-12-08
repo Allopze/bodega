@@ -10,6 +10,7 @@ import { hrefToEntry, hrefToTask } from "@/lib/prevention/miper/workspace-url"
 import { SelectableRiskRow } from "./risk-row"
 import type { RiskSelection } from "./use-risk-selection"
 import { WorkspaceLink } from "./workspace-nav"
+import { Card } from "@/components/ui/card"
 
 export function ActivitySection({ activity, expanded, onToggle, filtered, incomplete, observed, changes, issuesByEntry, selection = null }: {
   activity: ActivityNode; expanded: boolean; onToggle: () => void; filtered: boolean
@@ -25,7 +26,7 @@ export function ActivitySection({ activity, expanded, onToggle, filtered, incomp
   const labelId = `${headingId}-label`
   const pending = activity.tasks.reduce((sum, task) => sum + task.entries.length - task.complete, 0)
   return (
-    <section aria-labelledby={labelId} className="overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+    <Card as="section" aria-labelledby={labelId} className="overflow-hidden">
       {/* h3 bajo el h2 «Por actividades y tareas»; su nombre es sólo la actividad (el resumen no se lee como parte del título). El id se mantiene: Inicio hace scroll a él. */}
       <h3 id={headingId} aria-labelledby={labelId} className="m-0">
         <Header type={filtered ? undefined : "button"} aria-expanded={filtered ? undefined : expanded} onClick={filtered ? undefined : onToggle} className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--color-surface-2)]">
@@ -73,6 +74,6 @@ export function ActivitySection({ activity, expanded, onToggle, filtered, incomp
           ))}
         </ul>
       )}
-    </section>
+    </Card>
   )
 }

@@ -124,11 +124,11 @@ export const DocumentTile = React.memo(React.forwardRef<HTMLElement, DocumentTil
         >
           <Icon size={56} weight="duotone" />
         </span>
-        <span className="line-clamp-2 w-full break-words text-[13px] font-medium leading-tight text-(--color-text)" title={name}>
+        <span className="line-clamp-2 w-full break-words text-sm font-medium leading-tight text-(--color-text)" title={name}>
           {name}
         </span>
         {subtitle && (
-          <span className="line-clamp-2 w-full break-words text-[11px] leading-tight text-(--color-text-subtle)">{subtitle}</span>
+          <span className="line-clamp-2 w-full break-words text-2xs leading-tight text-(--color-text-subtle)">{subtitle}</span>
         )}
       </article>
     )

@@ -1,5 +1,6 @@
 "use client"
 
+import { cardSurface } from "@/components/ui/card"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -17,7 +18,7 @@ import {
 } from "@/components/ui/dialog"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { PDTP_REASON_MIN_LENGTH } from "@/lib/prevention/pdtp"
-import { formatDate, formatDateTime, MONTH_LABELS } from "@/lib/utils"
+import { cn, formatDate, formatDateTime, MONTH_LABELS } from "@/lib/utils"
 import {
   reviewPdtpNotApplicableAction,
   reviewPdtpScheduledInstanceOutcomeAction,
@@ -86,7 +87,7 @@ export function NotApplicableReviewSection({ items, currentUserId }: { items: No
           description="Cuando alguien declare que una semana u ocurrencia no aplica, reprograme una semana o pida cancelar una ocurrencia en una faena de tu alcance, aparecerá acá para que la apruebes o la rechaces."
         />
       ) : (
-        <ul className="mt-3 divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+        <ul className={cn(cardSurface(), "mt-3 divide-y divide-[var(--color-border)] overflow-hidden")}>
           {items.map((item) => (
             <NotApplicableReviewRow key={item.id} item={item} isOwn={item.createdByUserId === currentUserId} />
           ))}

@@ -13,6 +13,7 @@ import { sectionProgressById } from "./run-view-helpers"
 import type { RunSaveChannel, RunViewModel } from "./run-view-types"
 import { SectionNav } from "./section-nav"
 import { SourceFormUpload, SourceFormViewer } from "./source-form"
+import { Card } from "@/components/ui/card"
 
 /**
  * El canal se reconstruye en cada render, y con él `ensureAnswerId`; un
@@ -62,7 +63,7 @@ export function RunCaptureView({ model }: { model: RunViewModel }) {
       <RunCaptureNotices model={model} />
 
       {physicalSourceRequired && (
-        <section className="space-y-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <Card as="section" className="space-y-3 p-4">
           <div>
             <p className="text-eyebrow">Paso 1 · documento fuente</p>
             <h2 className="mt-1 text-base font-semibold">Transcribir el Reporte de Equipos</h2>
@@ -70,7 +71,7 @@ export function RunCaptureView({ model }: { model: RunViewModel }) {
           </div>
           {canIngest && <SourceFormUpload runId={run.id} hasDocuments={documents.length > 0} />}
           {documents.length > 0 && <div className="lg:hidden"><SourceFormViewer documents={documents} /></div>}
-        </section>
+        </Card>
       )}
 
       <RunBlockers model={model} />

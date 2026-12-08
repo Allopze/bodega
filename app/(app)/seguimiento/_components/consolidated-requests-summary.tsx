@@ -5,6 +5,7 @@ import { ArrowSquareOut } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
 import { formatDate, formatQty } from "@/lib/utils"
 import type { ConsolidatedRequest } from "@/lib/services/trazabilidad-consolidated.types"
+import { Card } from "@/components/ui/card"
 
 interface Props {
   requests: ConsolidatedRequest[]
@@ -41,9 +42,11 @@ export function ConsolidatedRequestsSummary({ requests }: Props) {
       className="mb-4 space-y-3"
     >
       {requests.map((request) => (
-        <article
+        <Card
+          as="article"
+          variant="floating"
           key={request.requestId}
-          className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs"
+          className="p-4"
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -152,7 +155,7 @@ export function ConsolidatedRequestsSummary({ requests }: Props) {
               ))}
             </div>
           )}
-        </article>
+        </Card>
       ))}
     </section>
   )

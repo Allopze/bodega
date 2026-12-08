@@ -177,11 +177,13 @@ When permission/navigation behavior changes across the application, prefer a ful
 
 | Caso | Hook | Por qué |
 |------|------|---------|
-| `<form action={serverAction}>` | `useActionState` | Es el idioma de React 19 y conserva la mejora progresiva (el form funciona sin JS). |
+| `<form action={serverAction}>` | `useFormAction` (`@/lib/hooks/use-form-action`) | `useActionState` más el rechazo atrapado: sin señal, el `fetch` de la acción rechaza y sin el hook el error boundary desmonta el `<form>` con todo lo tecleado. Conserva lo escrito (`keep`) y da `fieldError` para `Field`. |
+| `<form action>` que debe funcionar sin JS o antes de hidratar | `useActionState` con la acción del servidor directa | Sólo la acción del servidor sin envolver conserva la mejora progresiva. Es la excepción: que un comentario diga por qué ese formulario la necesita. |
 | Handler imperativo (`onClick`, confirmación en un `ConfirmDialog`, envío desde un `onChange`) | `useOperation` | No hay `<form>` que envíe; el hook aporta `pending` + `message` sin cablear `useTransition` a mano. |
 
 - `useOperation` viene de `@/lib/hooks/use-operation` y expone `{ pending, message, setMessage, run }`.
-- No conviertas un `<form action={...}>` a `useOperation`: pierde mejora progresiva y no gana nada.
+- No conviertas un `<form action={...}>` a `useOperation`: deja de ser un `<form>` que envía y no gana nada.
+- **Mejora progresiva (decisión 2026-12-08):** `useFormAction` y `runFormAction` envuelven la acción en una función de cliente, así que el `<form>` ya no se envía sin JS ni antes de hidratar. Se acepta a cambio de no perder lo tecleado cuando la red falla, que es el caso real en faena. No lo «arregles» volviendo a `useActionState` a secas en formularios que hoy usan el hook.
 - Al revés sí importa: si usas `useActionState` fuera de un `<form>` y descartas el resultado (`const [, action] = …`), los errores quedan invisibles para el usuario.
 - ALWAYS use `Field` from `@/components/ui/field` for input wrappers (with accessible `Label`, `error`, `helper`/`hint` support). Never create local `form-kit.tsx` files or unaccessible `<label>` wrappers.
 - Use `toLocalInputValue` from `@/lib/utils` for formatting local Date objects in `<input type="datetime-local">`.

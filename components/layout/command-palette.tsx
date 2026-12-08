@@ -201,7 +201,7 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
               aria-activedescendant={results.length > 0 ? optionId(active) : undefined}
               autoComplete="off"
               spellCheck={false}
-              className="focus-ring-inset h-12 flex-1 rounded-lg bg-transparent text-[15px] text-(--color-text) placeholder:text-(--color-text-subtle)"
+              className="focus-ring-inset h-12 flex-1 rounded-lg bg-transparent text-base text-(--color-text) placeholder:text-(--color-text-subtle)"
             />
             <kbd className="hidden shrink-0 rounded border border-[var(--color-border)] px-1.5 py-0.5 font-mono text-2xs text-(--color-text-subtle) sm:block">esc</kbd>
           </div>

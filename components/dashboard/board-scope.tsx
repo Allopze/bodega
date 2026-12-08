@@ -41,7 +41,7 @@ export function BoardWorksiteSelect({
       disabled={pending}
       aria-label="Faena del tablero"
       // Mismo alto que el control de período a su lado (36 px con su borde; 44 en pantalla táctil).
-      triggerClassName="h-11 sm:h-9 w-full sm:w-48 text-[13px]"
+      triggerClassName="h-11 sm:h-9 w-full sm:w-48 text-sm"
       onChange={(value) => {
         const params = new URLSearchParams(searchParams.toString())
         if (value) params.set("faena", value)

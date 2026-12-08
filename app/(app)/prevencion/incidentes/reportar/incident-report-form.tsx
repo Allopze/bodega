@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore, useTransition, 
 import { useRouter } from "next/navigation"
 import { CloudArrowUp, CloudSlash, Siren } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
-import { formatDateTime } from "@/lib/utils"
+import { cn, formatDateTime } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -26,6 +26,7 @@ import {
   type OfflineIncidentReport,
 } from "./offline-incident-queue"
 import { putRe20OfflineDraft } from "@/lib/prevention/re20-offline-drafts"
+import { cardSurface } from "@/components/ui/card"
 
 interface WorksiteOption {
   id: string
@@ -328,7 +329,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
         }}
       />
 
-      <section className="grid gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 md:grid-cols-2">
+      <section className={cn(cardSurface(), "grid gap-4 p-4 md:grid-cols-2")}>
         <Field label="Faena" htmlFor="incident-worksite" required>
           <Select value={worksiteId} onValueChange={setWorksiteId} required>
             <SelectTrigger id="incident-worksite" aria-label="Faena"><SelectValue placeholder="Seleccionar faena" /></SelectTrigger>
@@ -375,7 +376,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
         </Field>
       </section>
 
-      <section className="grid gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 md:grid-cols-2">
+      <section className={cn(cardSurface(), "grid gap-4 p-4 md:grid-cols-2")}>
         {gravesOSerio && (
           <Callout tone="warning" role="alert" className="md:col-span-2">
             Gravedad grave o fatal: suspende la operación y documenta las medidas inmediatas.
@@ -420,7 +421,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
         <Checkbox label="Hubo evacuación" checked={evacuated} onChange={(event) => setEvacuated(event.target.checked)} />
       </section>
 
-      <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+      <section className={cn(cardSurface(), "p-4")}>
         <Checkbox label={<span className="font-medium">Hay una persona involucrada</span>} checked={hasPerson} onChange={(event) => setHasPerson(event.target.checked)} />
         {hasPerson && (
           <div className="mt-4 grid gap-4 md:grid-cols-2">

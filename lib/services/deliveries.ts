@@ -7,4 +7,4 @@ export type {
   WorkerStockDeliveryItemInput,
 } from "./deliveries.types"
 
-export { registerWorkerStockDelivery } from "./deliveries-worker-stock"
+export { registerWorkerStockDelivery, registerWorkerStockDeliveryOnce } from "./deliveries-worker-stock"

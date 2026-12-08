@@ -1,5 +1,6 @@
 "use client"
 
+import { Card } from "@/components/ui/card"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -82,16 +83,16 @@ export function WorksiteAdjustmentsPanel({
 
   if (eligibleWorksites.length === 0) {
     return (
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
+      <Card className="p-5">
         <p className="text-sm font-medium text-[var(--color-text)]">No hay faenas disponibles</p>
         <p className="mt-1 text-sm text-[var(--color-text-muted)]">Define primero el alcance del programa (faenas específicas o alcance corporativo) para poder configurar ajustes.</p>
-      </div>
+      </Card>
     )
   }
 
   return (
     <section className="space-y-4">
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+      <Card className="p-4">
         <Field label="Faena a ajustar" htmlFor="pdtp-adjustment-worksite">
           <Select value={selectedWorksiteId} onValueChange={setWorksiteId}>
             <SelectTrigger id="pdtp-adjustment-worksite" className="max-w-sm"><SelectValue /></SelectTrigger>
@@ -119,9 +120,9 @@ export function WorksiteAdjustmentsPanel({
             Excluye las actividades del Comité Paritario en las faenas que no superan los 25 trabajadores propios, y las reincorpora donde sí. Recorre todas las faenas del programa.
           </p>
         </div>
-      </div>
+      </Card>
 
-      <div className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+      <Card className="overflow-hidden">
         <div className="text-eyebrow grid grid-cols-[4rem_minmax(0,1fr)_8rem_7rem] gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-2">
           <span>N°</span><span>Actividad</span><span>Estado</span><span className="text-right">Acción</span>
         </div>
@@ -163,7 +164,7 @@ export function WorksiteAdjustmentsPanel({
             )
           })}
         </div>
-      </div>
+      </Card>
 
       {editing && (
         <AdjustmentDialog

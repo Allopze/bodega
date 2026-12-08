@@ -22,6 +22,7 @@ import {
 } from "@/lib/prevention/legal-folder"
 import { formatDate } from "@/lib/utils"
 import { TypedUploadForm, type TypedUploadTypeOption, type TypedUploadWorksiteOption } from "./typed-upload-form"
+import { Card } from "@/components/ui/card"
 
 const STATE_VARIANT: Record<LegalFolderItemState, "success" | "warning" | "info" | "danger"> = {
   vigente: "success",
@@ -90,9 +91,9 @@ export function LegalFolderPanel({
   })()
 
   return (
-    <section
+    <Card variant="floating" as="section"
       aria-labelledby="legal-folder-title"
-      className="mb-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs sm:p-5"
+      className="mb-4 p-4 sm:p-5"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
@@ -218,6 +219,6 @@ export function LegalFolderPanel({
           )}
         </DialogContent>
       </Dialog>
-    </section>
+    </Card>
   )
 }

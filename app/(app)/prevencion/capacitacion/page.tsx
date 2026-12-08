@@ -22,6 +22,7 @@ import { TrainingOccurrenceList } from "./training-occurrence-list"
 import { trainingCatalogVersionForYear } from "@/lib/prevention/training-occurrences-catalog"
 import { TRAINING_ALL_STATUS_PARAM, parseTrainingStatusParam, programVersionLabel } from "./training-view"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
+import { cardSurface } from "@/components/ui/card"
 
 export const metadata: Metadata = { title: "Campañas y capacitación" }
 
@@ -185,7 +186,7 @@ export default async function CapacitacionPage({
           <ServerPagination
             pagination={pagination}
             hrefForPage={(page) => buildPaginationHref(BASE_PATH, params ?? {}, page)}
-            className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs"
+            className={cardSurface("floating")}
           />
         }
       />

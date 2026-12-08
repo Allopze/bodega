@@ -8,6 +8,7 @@ import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/fo
 import { historyHref, type HistoryParams } from "@/lib/mantencion/history-view"
 import type { MaintenanceWorkSummary } from "@/lib/services/mantencion/maintenance-work"
 import { cn, formatDate, formatPercent, formatQty } from "@/lib/utils"
+import { Card } from "@/components/ui/card"
 
 /**
  * El resumen encima de la lista del Historial de mantenciones: dos cifras en una línea, dos gráficos (trabajos por
@@ -143,7 +144,7 @@ export function HistorySummary({ summary, params, scopeNote, includesOrders, cha
 
   return (
     // `h2` (oculto) para que el esquema no salte del `h1` de la página a los `h3` de los gráficos (`ChartFrame`).
-    <section aria-labelledby={HEADING_ID} className="mb-3 overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+    <Card as="section" variant="floating" aria-labelledby={HEADING_ID} className="mb-3 overflow-hidden">
       <h2 id={HEADING_ID} className="sr-only">Resumen del historial</h2>
       {/* Las dos cifras en una línea (`board`), no en celdas de ~90 px: la lista es lo principal (crítica P2, 2026-12-01). */}
       {/* El margen va por fuera: la tira recorta su propio borde izquierdo para esconder el «·» de cada línea. */}
@@ -169,6 +170,6 @@ export function HistorySummary({ summary, params, scopeNote, includesOrders, cha
           {!includesOrders && <p>Tu perfil no ve todas las órdenes de trabajo: las cifras son de formularios y registros.</p>}
         </div>
       )}
-    </section>
+    </Card>
   )
 }
