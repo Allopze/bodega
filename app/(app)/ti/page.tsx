@@ -15,6 +15,7 @@ import {
 } from "@/lib/services/ti/queries"
 import { fillMaintenanceMonths } from "@/lib/services/ti/dashboard"
 import { TiCharts } from "./ti-charts"
+import { Card } from "@/components/ui/card"
 
 export const metadata: Metadata = { title: "Resumen de TI" }
 
@@ -50,7 +51,7 @@ export default async function TiDashboardPage() {
         />
       ) : (
         <div className="flex flex-col gap-4">
-          <section aria-labelledby="ti-atencion" className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+          <Card as="section" variant="floating" aria-labelledby="ti-atencion">
             <h2 id="ti-atencion" className="px-5 pt-5 text-sm font-semibold text-[var(--color-text)]">Atención hoy</h2>
             {attention.length === 0 ? (
               <EmptyState
@@ -86,7 +87,7 @@ export default async function TiDashboardPage() {
                 ))}
               </ul>
             )}
-          </section>
+          </Card>
 
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <KpiCard

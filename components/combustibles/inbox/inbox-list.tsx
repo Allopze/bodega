@@ -12,6 +12,7 @@ import { BulkDecideBar } from "./bulk-decide-bar"
 import { dataMonthLabel, waitLabel } from "./inbox-row-format"
 import { InboxRowBadges } from "./inbox-row-badges"
 import { useInboxSeen } from "./use-inbox-seen"
+import { Card } from "@/components/ui/card"
 
 /** Lo que dice el botón de una fila: lo que se hace al abrirla. */
 export function actionLabel(row: FuelInboxRow, view: "pendientes" | "decididas"): string {
@@ -72,7 +73,7 @@ export function InboxList({ rows, view, userId, today }: { rows: FuelInboxRow[];
       {visibleSelected.length > 0 ? (
         <BulkDecideBar loadIds={visibleSelected} onDone={() => setSelected(new Set())} onClear={() => setSelected(new Set())} />
       ) : null}
-      <div className="overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+      <Card className="overflow-hidden">
         {selectable.length > 1 ? (
           <div className="border-b border-[var(--color-border)] px-4 py-2">
             <Checkbox
@@ -158,7 +159,7 @@ export function InboxList({ rows, view, userId, today }: { rows: FuelInboxRow[];
             )
           })}
         </ul>
-      </div>
+      </Card>
     </>
   )
 }

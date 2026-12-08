@@ -1,5 +1,6 @@
 "use client"
 
+import { Card } from "@/components/ui/card"
 import * as React from "react"
 import Link from "next/link"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -52,7 +53,7 @@ export function ReviewTab({
   const ready = checks.every((check) => check.ok)
 
   return (
-    <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+    <Card as="section" className="overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-4 py-4">
         <div>
           <h3 className="text-base font-semibold text-[var(--color-text)]">Revisión antes de enviar</h3>
@@ -108,7 +109,7 @@ export function ReviewTab({
         exclusions={activityWorksiteExclusions}
       />
       {baseComparison && <BaseComparisonPanel comparison={baseComparison} programId={program.id} decisions={revisionDiffDecisions} />}
-    </section>
+    </Card>
   )
 }
 

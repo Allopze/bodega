@@ -1,5 +1,6 @@
 "use client"
 
+import { Card } from "@/components/ui/card"
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -157,7 +158,7 @@ export function PdtpObligationsWorkbench({
       ) : obligations.length === 0 ? (
         <EmptyState compact title="No hay resultados con estos filtros" description="Cambia el estado, la faena o el texto de búsqueda." action={<Button type="button" variant="secondary" onClick={() => clearFilters()}>Limpiar filtros</Button>} />
       ) : (
-        <div className="mt-4 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+        <Card className="mt-4 overflow-hidden">
           <div className="divide-y divide-[var(--color-border)]">
             {obligations.map((row) => (
               <article key={row.obligation.id} className="grid gap-3 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_15rem_auto] lg:items-center">
@@ -190,7 +191,7 @@ export function PdtpObligationsWorkbench({
             ))}
           </div>
           {pagination}
-        </div>
+        </Card>
       )}
 
 

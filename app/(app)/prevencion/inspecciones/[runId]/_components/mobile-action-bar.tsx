@@ -4,6 +4,7 @@ import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { RunSaveStatus } from "./run-status"
 import type { RunViewModel } from "./run-view-types"
+import { Card } from "@/components/ui/card"
 
 export type MobileActionBarModel = Pick<
   RunViewModel,
@@ -32,7 +33,7 @@ export function MobileActionBar({ model, onDeclare, onReview, reviewLabel }: {
   const { editable, canCurrentUserReview, showMobileActionBar, channel } = model
   if (!showMobileActionBar) return null
   return (
-    <div role="group" aria-label="Acciones de la inspección en el teléfono" className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-2 gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[var(--shadow-lg)] md:hidden">
+    <Card role="group" aria-label="Acciones de la inspección en el teléfono" className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-2 gap-2 p-3 shadow-[var(--shadow-lg)] md:hidden">
       {editable ? (
         <>
           {/* P1-7: el mismo estado que el escritorio, a la vista de quien trabaja de pie. */}
@@ -43,6 +44,6 @@ export function MobileActionBar({ model, onDeclare, onReview, reviewLabel }: {
       ) : canCurrentUserReview ? (
         <div className="col-span-2"><Button type="button" className="w-full" disabled={!onReview} onClick={onReview}>{reviewLabel ?? "Revisar y cerrar"}</Button></div>
       ) : null}
-    </div>
+    </Card>
   )
 }

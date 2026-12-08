@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
+import { Card } from "@/components/ui/card"
 
 export const metadata: Metadata = { title: "Ficha de activo de emergencia" }
 
@@ -131,9 +132,11 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
     />
 
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <section
+      <Card
+        as="section"
+        variant="floating"
         aria-labelledby="resource-status-heading"
-        className={`rounded-2xl border border-slate-200/70 border-t-4 bg-white p-5 shadow-xs ${STATUS_SECTION_CLASS[resource.status] ?? "border-t-[var(--color-border)]"}`}
+        className={`border-t-4 p-5 ${STATUS_SECTION_CLASS[resource.status] ?? "border-t-[var(--color-border)]"}`}
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -184,9 +187,9 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
             Esta ficha no tiene especificación técnica. Clasifícala en el catálogo de tipos para habilitar la solicitud de recarga y la cobertura automática del punto.
           </p>
         ) : null}
-      </section>
+      </Card>
 
-      <aside className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-xs" aria-labelledby="resource-service-heading">
+      <Card as="aside" variant="floating" className="p-5" aria-labelledby="resource-service-heading">
         <h2 id="resource-service-heading" className="text-sm font-semibold text-[var(--color-text)]">Solicitudes, OC y recepciones</h2>
         {detail.serviceCases.length === 0 ? (
           <EmptyState
@@ -231,10 +234,10 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
             ))}
           </ul>
         )}
-      </aside>
+      </Card>
     </div>
 
-    <section className="mt-4 rounded-2xl border border-slate-200/70 bg-white p-5 shadow-xs" aria-labelledby="resource-timeline-heading">
+    <Card as="section" variant="floating" className="mt-4 p-5" aria-labelledby="resource-timeline-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="resource-timeline-heading" className="text-sm font-semibold text-[var(--color-text)]">Línea de tiempo</h2>
         {timeline.length > 0 ? <p className="text-xs text-[var(--color-text-subtle)]">{timeline.length} evento{timeline.length === 1 ? "" : "s"} registrado{timeline.length === 1 ? "" : "s"}</p> : null}
@@ -263,7 +266,7 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
           ))}
         </ol>
       )}
-    </section>
+    </Card>
 
     {resource.status === "out_of_service" ? (
       <p role="status" className="mt-4 flex items-start gap-2 rounded-lg border border-[var(--color-danger)] bg-[var(--color-danger-tint)] p-3 text-sm text-[var(--color-danger-ink)]">

@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { CONTAINER_STATUS_LABELS, containerStatusVariant, type ContainerStatus } from "@/lib/prevention/containers"
 import { getContainerDetail } from "@/lib/services/prevention-containers"
 import { formatDate } from "@/lib/utils"
+import { Card } from "@/components/ui/card"
 
 export const metadata: Metadata = { title: "Contenedor" }
 
@@ -46,7 +47,7 @@ export default async function ContenedorDetallePage({ params }: { params: Promis
     />
 
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <section aria-labelledby="container-status-heading" className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-xs">
+      <Card as="section" variant="floating" aria-labelledby="container-status-heading" className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p id="container-status-heading" className="text-eyebrow">Estado actual</p>
@@ -76,9 +77,9 @@ export default async function ContenedorDetallePage({ params }: { params: Promis
             <dd className="text-[var(--color-text)]">{container.notes ?? "Sin observaciones"}</dd>
           </div>
         </dl>
-      </section>
+      </Card>
 
-      <aside className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-xs" aria-labelledby="container-history-heading">
+      <Card as="aside" variant="floating" className="p-5" aria-labelledby="container-history-heading">
         <h2 id="container-history-heading" className="text-sm font-semibold text-[var(--color-text)]">Inspecciones de este contenedor</h2>
         {inspections.length === 0
           ? <EmptyState
@@ -114,7 +115,7 @@ export default async function ContenedorDetallePage({ params }: { params: Promis
                 </TableRow>)}
               </TableBody>
             </Table>}
-      </aside>
+      </Card>
     </div>
   </PageContainer>
 }

@@ -1,8 +1,9 @@
 import Link from "next/link"
-import { formatDateTime } from "@/lib/utils"
+import { formatDateTime, cn } from "@/lib/utils"
 import { MetaBadge } from "@/components/states/state-badge"
 import { EmptyState } from "@/components/ui/empty-state"
 import { IT_TICKET_STATUS_META, IT_TICKET_PRIORITY_META } from "@/lib/services/ti/constants"
+import { cardSurface } from "@/components/ui/card"
 
 interface TicketRow {
   id: string
@@ -32,7 +33,7 @@ export function AssetTickets({ rows }: { rows: TicketRow[] }) {
         <Link
           key={row.id}
           href={`/ti/tickets/${row.id}`}
-          className="block rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs transition-colors hover:bg-[var(--color-surface-2)]"
+          className={cn(cardSurface("floating"), "block p-4 transition-colors hover:bg-[var(--color-surface-2)]")}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">

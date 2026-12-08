@@ -7,6 +7,7 @@ import type { FleetGpsPosition } from "@/lib/services/fleet-gps"
 import { cn, formatDateTime } from "@/lib/utils"
 import { filterGpsPositions } from "./fleet-gps-format"
 import { ignitionMeta } from "./fleet-gps-labels"
+import { Card } from "@/components/ui/card"
 
 /**
  * La flota al lado del mapa, en pantallas anchas (crítica 2026-11-15). Con el mapa arriba y la tabla
@@ -23,7 +24,7 @@ export function FleetGpsSideList({ positions, selectedId, onSelect }: {
   const { searchQuery } = useSafeShellHeader()
   const rows = filterGpsPositions(positions, searchQuery)
   return (
-    <section aria-labelledby="gps-side-list-title" className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+    <Card as="section" aria-labelledby="gps-side-list-title" className="flex h-full min-h-0 flex-col overflow-hidden">
       <h2 id="gps-side-list-title" className="border-b border-[var(--color-border)] px-3 py-2 text-sm font-semibold text-[var(--color-text)]">
         Vehículos <span className="font-normal text-[var(--color-text-muted)] tabular-nums">· {rows.length}</span>
       </h2>
@@ -59,6 +60,6 @@ export function FleetGpsSideList({ positions, selectedId, onSelect }: {
           })}
         </ul>
       )}
-    </section>
+    </Card>
   )
 }

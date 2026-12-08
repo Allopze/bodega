@@ -15,6 +15,7 @@
  * para cualquier archivo real (mismo patrón que pdtp-execution-form.tsx).
  */
 
+import { Card } from "@/components/ui/card"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -210,7 +211,7 @@ export function ImportExcelSection({ programId, visibleWorksites, catalogActivit
           </Button>
         </form>
       ) : (
-        <div className="space-y-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <Card className="space-y-4 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-[var(--color-text)]">Preview listo: {preview.source.fileName}</p>
@@ -322,7 +323,7 @@ export function ImportExcelSection({ programId, visibleWorksites, catalogActivit
               {pending ? "Aplicando..." : "Aplicar lote"}
             </Button>
           </div>
-        </div>
+        </Card>
       )}
       {state?.message && (
         <Callout tone={state.ok ? "success" : "danger"} className="mt-3">

@@ -103,7 +103,7 @@ export function AccessMatrix({ workers, systems, canManage, showAll, systemFilte
       : `${workers.length} ${workers.length === 1 ? "trabajador con accesos registrados" : "trabajadores con accesos registrados"}.`
 
   return (
-    <Card role="region" aria-label="Matriz de accesos por trabajador" className="p-5 shadow-xs">
+    <Card variant="floating" role="region" aria-label="Matriz de accesos por trabajador" className="p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-h2">Matriz de accesos por trabajador</h2>

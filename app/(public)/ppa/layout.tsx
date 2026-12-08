@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { PwaRegister } from "@/components/pwa/pwa-register"
+import { Card } from "@/components/ui/card"
 import { isRouteOperational } from "@/lib/services/module-toggles"
 
 export const metadata: Metadata = {
@@ -27,10 +28,10 @@ export default async function PpaLayout({ children }: { children: React.ReactNod
   if (!await isRouteOperational("/prevencion/ppa")) {
     return (
       <main className="mx-auto flex min-h-screen max-w-lg items-center px-5 py-12">
-        <section className="w-full rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-sm">
+        <Card as="section" variant="floating" className="w-full p-6">
           <h1 className="text-xl font-semibold text-[var(--color-text)]">PPA Digital no disponible</h1>
           <p className="mt-2 text-sm text-[var(--color-text-muted)]">La evaluación preventiva fue desactivada temporalmente. Contacta al administrador antes de iniciar el trabajo.</p>
-        </section>
+        </Card>
       </main>
     )
   }

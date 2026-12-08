@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { IT_ASSIGNMENT_KIND_META, IT_PHYSICAL_STATE_META } from "@/lib/services/ti/constants"
 import { AssignmentSheet } from "../../asignaciones/assignment-sheet"
+import { Card } from "@/components/ui/card"
 
 interface PhotoRecord {
   id: string
@@ -142,7 +143,7 @@ export function AssetAssignments({ assetId, rows, canDeliver, workers, worksites
         />
       ) : (
         rows.map((row) => (
-          <article key={row.id} className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+          <Card as="article" variant="floating" key={row.id} className="p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-xs font-semibold text-[var(--color-primary-ink)]">{row.code}</span>
@@ -189,7 +190,7 @@ export function AssetAssignments({ assetId, rows, canDeliver, workers, worksites
             )}
 
             <PhotoCompare row={row} />
-          </article>
+          </Card>
         ))
       )}
     </div>

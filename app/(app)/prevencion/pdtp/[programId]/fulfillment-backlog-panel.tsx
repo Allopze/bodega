@@ -1,3 +1,4 @@
+import { Card } from "@/components/ui/card"
 import { MetaBadge } from "@/components/states/state-badge"
 import { countPdtpFulfillmentBacklog } from "@/lib/services/pdtp/backlog"
 import { pluralize } from "@/lib/utils"
@@ -152,13 +153,13 @@ export async function FulfillmentBacklogPanel({ programId, worksiteIds, backlog:
   if (!hasVisibleBacklog(backlog)) return null
 
   return (
-    <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <Card as="section" className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-[var(--color-text)]">Registros sin acreditar</h2>
       </div>
 
       <BacklogStatusList backlog={backlog} />
       <BacklogDetails backlog={backlog} />
-    </section>
+    </Card>
   )
 }

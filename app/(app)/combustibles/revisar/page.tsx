@@ -55,7 +55,8 @@ import { FUEL_CARRY_PARAMS } from "@/lib/combustibles/period/types"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { revisarNavItems, revisarTabOf } from "@/lib/combustibles/section-nav"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
-import { formatDateTime, parsePageParam, todayInChile } from "@/lib/utils"
+import { cn, formatDateTime, parsePageParam, todayInChile } from "@/lib/utils"
+import { cardSurface } from "@/components/ui/card"
 import { AnomalyEmptyState } from "../anomalias/anomaly-empty-state"
 
 export const metadata: Metadata = { title: "Por revisar" }
@@ -326,7 +327,7 @@ export default async function PorRevisarPage({ searchParams }: { searchParams: P
       )}
 
       {showCaseSection ? (
-        <details className="mt-6 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
+        <details className={cn(cardSurface(), "mt-6 px-4 py-3")}>
           <summary className="cursor-pointer text-sm font-medium text-[var(--color-text)]">Casos detectados por semana</summary>
           <div className="mt-4">
             {weeksFailed ? null : (

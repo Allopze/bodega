@@ -41,6 +41,7 @@ import { toast } from "@/lib/toast"
 import { MONTH_NAMES, cn, formatDateTime } from "@/lib/utils"
 import { recordTrainingOccurrenceStatusAction } from "./actions"
 import { TRAINING_STATUS_TABS } from "./training-view"
+import { Card } from "@/components/ui/card"
 
 interface Props {
   /** SÓLO la página visible: el servidor pagina y filtra (UX-01). Aquí no se filtra ni se cuenta nada. */
@@ -240,7 +241,7 @@ export function TrainingOccurrenceList({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 shadow-xs">
+      <Card variant="floating" className="flex flex-wrap items-end gap-3 px-4 py-3">
         {/* Sin rótulo encima: el `SelectTrigger` ya se anuncia «Filtrar por faena»
           * y la `Field` apilaba una línea de eyebrow sobre cada control de la barra. */}
         <Select
@@ -276,7 +277,7 @@ export function TrainingOccurrenceList({
           <Certificate size={16} aria-hidden />
           <span>{programLabel}</span>
         </p>
-      </div>
+      </Card>
 
       {selectedMonth !== null && (
         <FilterToolbar
@@ -454,7 +455,7 @@ function TrainingOccurrenceCard({
           : !canRecord ? <span>Requiere registro del prevencionista de faena</span> : null
   const hasFoot = evidence.length > 0 || footNote !== null
   return (
-    <article className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
+    <Card variant="floating" as="article" className="p-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -535,7 +536,7 @@ function TrainingOccurrenceCard({
           {footNote && <div className="text-xs text-[var(--color-text-subtle)] sm:text-right">{footNote}</div>}
         </div>
       )}
-    </article>
+    </Card>
   )
 }
 

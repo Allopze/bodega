@@ -13,6 +13,7 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import { cn } from "@/lib/utils"
 import { savePreventionIncidentRe20CatalogOptionAction } from "../actions"
 import type { CatalogRow } from "./catalog-types"
+import { cardSurface } from "@/components/ui/card"
 
 const COLUMNS = [
   { key: "listLabel", label: "Lista" },
@@ -59,7 +60,7 @@ export function CatalogPanel({ rows, legacyRows, onEdit, onCreate }: {
 
   return (
     <div className="space-y-4">
-      <section aria-labelledby="re20-catalogo" className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+      <section aria-labelledby="re20-catalogo" className={cn(cardSurface("floating"), "p-5")}>
         <div className="max-w-2xl">
           <h2 id="re20-catalogo" className="text-base font-semibold text-[var(--color-text)]">Listas desplegables de los formularios</h2>
           <p className="mt-1 text-sm text-[var(--color-text-muted)]">
@@ -113,7 +114,7 @@ export function CatalogPanel({ rows, legacyRows, onEdit, onCreate }: {
       </section>
 
       {legacyRows.length > 0 && (
-        <details className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+        <details className={cn(cardSurface("floating"), "p-5")}>
           <summary className="cursor-pointer text-base font-semibold text-[var(--color-text)]">
             Listas anteriores (solo referencia) · {legacyRows.length} valores
           </summary>

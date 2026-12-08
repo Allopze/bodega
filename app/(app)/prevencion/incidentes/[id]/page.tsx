@@ -6,7 +6,7 @@ import { ArrowLeft, LockKeyOpen } from "@phosphor-icons/react/dist/ssr"
 import { can, requirePermission } from "@/lib/auth/can"
 import { auditIncidentSensitiveAccess } from "@/lib/services/prevention-incident-access"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
-import { addDaysToPlainDate, formatDateTime, todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, cn, formatDateTime, todayInChile } from "@/lib/utils"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -35,6 +35,7 @@ import { IncidentWorkflowPanel } from "./incident-workflow-panel"
 import { Re20WorkspaceShell } from "./re20/re20-workspace-shell"
 import { SensitivePersonForm } from "./sensitive-person-form"
 import { Re20PwaRegister } from "@/components/pwa/re20-pwa-register"
+import { cardSurface } from "@/components/ui/card"
 
 export const metadata: Metadata = { title: "Detalle de incidente" }
 
@@ -186,7 +187,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
         {incident.legacyCode && (
           <p className="text-xs text-[var(--color-text-subtle)]">Código anterior: {incident.legacyCode}</p>
         )}
-        <section className="grid gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 md:grid-cols-2 lg:grid-cols-4">
+        <section className={cn(cardSurface(), "grid gap-4 p-4 md:grid-cols-2 lg:grid-cols-4")}>
           <div><p className="text-eyebrow">Estado</p><MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} className="mt-2" /></div>
           <div><p className="text-eyebrow">Ocurrencia</p><p className="mt-2 text-sm font-medium">{dateTime(incident.occurredAt)}</p></div>
           <div><p className="text-eyebrow">Gravedad real</p><p className="mt-2 text-sm font-medium">{INCIDENT_SEVERITY_LABELS[incident.actualSeverity] ?? incident.actualSeverity}</p></div>
@@ -251,7 +252,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(18rem,0.55fr)]">
           <div className="space-y-5">
-            <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+            <section className={cn(cardSurface(), "p-4")}>
               <h2 className="font-semibold">Reporte inicial</h2>
               <dl className="mt-3 grid gap-3 text-sm md:grid-cols-2">
                 <div><dt className="text-[var(--color-text-subtle)]">Empresa</dt><dd>{incident.companyName}</dd></div>
@@ -277,12 +278,12 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
           </div>
 
           <aside className="space-y-5">
-            <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+            <section className={cn(cardSurface(), "p-4")}>
               <h2 className="font-semibold">Carriles legales</h2>
               {bundle.notifications.length === 0 ? <p className="mt-2 text-sm text-[var(--color-text-subtle)]">Este tipo no genera DIAT/DIEP o notificación fatal-grave.</p> : <ul className="mt-3 space-y-3">{bundle.notifications.map((lane) => <li key={lane.id} className="border-b border-[var(--color-border)] pb-3 last:border-0"><div className="flex justify-between gap-2"><strong className="text-sm">{NOTIFICATION_LANE_LABELS[lane.notificationType] ?? lane.notificationType.replaceAll("_", " ")}</strong><MetaBadge meta={{ label: `${notificationStatusLabel(lane.status)}`, variant: lane.status === "overdue" ? "danger" : lane.status === "pending" ? "warning" : "success" }} /></div><p className="mt-1 text-xs text-[var(--color-text-subtle)]">Plazo: {dateTime(lane.deadlineAt)}</p>{lane.evidenceReference && <p className="mt-1 break-all text-xs">Evidencia: {lane.evidenceReference}</p>}</li>)}</ul>}
             </section>
 
-            <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+            <section className={cn(cardSurface(), "p-4")}>
               <h2 className="font-semibold">Personas involucradas</h2>
               {bundle.people.length === 0 ? <p className="mt-2 text-sm text-[var(--color-text-subtle)]">No se registraron personas en el reporte inicial.</p> : <ul className="mt-3 space-y-2">{bundle.people.map((person) => <li key={person.id} className="rounded-lg bg-[var(--color-surface-2)] p-3 text-sm"><p className="font-medium">{person.displayLabel}</p><p className="text-xs text-[var(--color-text-subtle)]">{person.employerName} · {person.relationshipType}</p></li>)}</ul>}
               {canSensitive && !requestSensitive && <form method="get" className="mt-4 space-y-2"><input type="hidden" name="sensitive" value="1" /><Label htmlFor="sensitive-purpose">Propósito de acceso</Label><Input id="sensitive-purpose" name="purpose" required minLength={3} maxLength={300} placeholder="Investigación del incidente…" /><Button type="submit" variant="secondary" size="sm"><LockKeyOpen className="size-4" />Abrir vista reservada</Button></form>}
@@ -293,7 +294,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
               </div>}
             </section>
 
-            <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+            <section className={cn(cardSurface(), "p-4")}>
               <h2 className="font-semibold">Línea de tiempo</h2>
               <ol className="mt-3 space-y-3">{bundle.history.map((item) => <li key={item.id} className="border-l-2 border-[var(--color-border)] pl-3 text-sm"><p className="font-medium">{item.changeType.replaceAll("_", " ")}</p><p className="text-xs text-[var(--color-text-subtle)]">{dateTime(item.createdAt)}{item.fromStatus || item.toStatus ? ` · ${item.fromStatus ?? "inicio"} → ${item.toStatus ?? "—"}` : ""}</p>{item.reason && <p className="mt-1 text-xs">{item.reason}</p>}</li>)}</ol>
             </section>

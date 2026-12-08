@@ -5,8 +5,9 @@ import { DataTable } from "@/components/ui/data-table"
 import { Button } from "@/components/ui/button"
 import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
-import { formatDate } from "@/lib/utils"
+import { formatDate, cn } from "@/lib/utils"
 import { warrantyStatus } from "@/lib/services/ti/warranty"
+import { cardSurface } from "@/components/ui/card"
 
 interface Row {
   id: string
@@ -66,7 +67,7 @@ export function WarrantyTable({ rows, hasFilters = false }: { rows: Row[]; hasFi
         const row = raw as unknown as Row
         const status = row.warrantyEndDate ? warrantyStatus(row.warrantyEndDate) : null
         return (
-          <Link key={row.id} href={`/ti/activos/${row.id}`} className="flex items-center justify-between rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+          <Link key={row.id} href={`/ti/activos/${row.id}`} className={cn(cardSurface(), "flex items-center justify-between p-3")}>
             <div>
               <div className="font-mono text-xs font-semibold text-[var(--color-primary-ink)]">{row.code}</div>
               <div className="text-sm text-[var(--color-text)]">{[row.brand, row.model].filter(Boolean).join(" ") || "—"}</div>

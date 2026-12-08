@@ -1,9 +1,10 @@
 import Link from "next/link"
 import { CaretDown, CheckCircle } from "@phosphor-icons/react/dist/ssr"
+import { cardSurface } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
-import { formatDateTime } from "@/lib/utils"
+import { cn, formatDateTime } from "@/lib/utils"
 import type { PdtpProgramDiffusionStatus } from "@/lib/services/pdtp/program-acknowledgments"
 
 /**
@@ -22,7 +23,7 @@ export function ProgramDiffusionCard({ status, canManageUsers }: { status: PdtpP
   return (
     <details
       aria-labelledby="pdtp-diffusion-title"
-      className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
+      className={cn(cardSurface(), "p-4")}
     >
       <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-3 gap-y-1 [&::-webkit-details-marker]:hidden">
         <CaretDown size={14} className="shrink-0 self-center text-[var(--color-text-subtle)]" aria-hidden />

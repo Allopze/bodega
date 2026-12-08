@@ -1,10 +1,11 @@
-import { formatDate, formatCLP } from "@/lib/utils"
+import { formatDate, formatCLP, cn } from "@/lib/utils"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { IT_MAINTENANCE_TYPE_META, IT_MAINTENANCE_TYPE_VARIANT } from "@/lib/services/ti/constants"
 import { MaintenanceSheet } from "../../mantenciones/maintenance-sheet"
 import { VoidMaintenanceDialog } from "../../mantenciones/void-maintenance-dialog"
+import { Card } from "@/components/ui/card"
 
 interface MaintenanceRow {
   id: string
@@ -47,7 +48,7 @@ export function AssetMaintenance({ assetId, rows, canManage, suppliers }: AssetM
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
+      <Card variant="floating" className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex gap-8">
           <div>
             <p className="text-xs text-[var(--color-text-muted)]">Mantenciones</p>
@@ -69,7 +70,7 @@ export function AssetMaintenance({ assetId, rows, canManage, suppliers }: AssetM
             suppliers={suppliers}
           />
         )}
-      </div>
+      </Card>
 
       {rows.length === 0 ? (
         <EmptyState
@@ -85,7 +86,7 @@ export function AssetMaintenance({ assetId, rows, canManage, suppliers }: AssetM
         />
       ) : (
         rows.map((row) => (
-          <article key={row.id} className={`rounded-2xl border border-[var(--color-border)] p-5 shadow-xs ${row.voidedAt ? "bg-[var(--color-surface-2)]" : "bg-[var(--color-surface)]"}`}>
+          <Card as="article" variant="floating" key={row.id} className={cn("p-5", row.voidedAt && "bg-[var(--color-surface-2)]")}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <MetaBadge meta={{ label: IT_MAINTENANCE_TYPE_META[row.type] ?? row.type, variant: IT_MAINTENANCE_TYPE_VARIANT[row.type] ?? "default" }} />
@@ -145,7 +146,7 @@ export function AssetMaintenance({ assetId, rows, canManage, suppliers }: AssetM
                   .filter(Boolean).join(" · ")}
               </p>
             )}
-          </article>
+          </Card>
         ))
       )}
     </div>

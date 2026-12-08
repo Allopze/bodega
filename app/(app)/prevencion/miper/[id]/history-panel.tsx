@@ -7,8 +7,9 @@ import { groupHistoryEvents } from "@/lib/prevention/miper/history-groups"
 import { ROLE_CONTEXT_TEXT, historyLabel } from "@/lib/prevention/miper/history-labels"
 import { useOperation } from "@/lib/hooks/use-operation"
 import type { MiperHistoryEvent, MiperHistoryPage, MiperWorkspace } from "@/lib/services/miper/queries"
-import { countOf, formatDate, formatDateTime, toDateTimeAttr } from "@/lib/utils"
+import { cn, countOf, formatDate, formatDateTime, toDateTimeAttr } from "@/lib/utils"
 import { loadMiperHistoryPageAction } from "./history-actions"
+import { cardSurface } from "@/components/ui/card"
 
 export type HistoryPanelProps = {
   workspace: MiperWorkspace
@@ -53,7 +54,7 @@ export function HistoryPanel({ workspace, history }: HistoryPanelProps) {
         {workspace.versions.length === 0 ? <EmptyState compact as="p" title="Aún sin versiones" description="La primera versión se sella cuando Legal y RRHH aprueba la MIPER." /> : (
           <ol className="space-y-2">
             {workspace.versions.map((version) => (
-              <li key={version.id} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-sm">
+              <li key={version.id} className={cn(cardSurface(), "p-3 text-sm")}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold">Versión {version.versionNumber} · {formatDate(version.approvedAt)}</span>
                   <a className="underline" href={`/api/prevencion/miper/${version.id}/export`}>Descargar Excel</a>
@@ -72,7 +73,7 @@ export function HistoryPanel({ workspace, history }: HistoryPanelProps) {
         {workspace.siblingMatrices.length === 0 ? <EmptyState compact as="p" title="Sin otros períodos" description="Esta es la única MIPER registrada para la faena." /> : (
           <ol className="space-y-2">
             {workspace.siblingMatrices.map((sibling) => (
-              <li key={sibling.id} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-sm">
+              <li key={sibling.id} className={cn(cardSurface(), "flex items-center justify-between gap-2 p-3 text-sm")}>
                 <a className="font-medium hover:underline" href={`/prevencion/miper/${sibling.id}`}>
                   {sibling.period ?? "Sin período"}
                 </a>

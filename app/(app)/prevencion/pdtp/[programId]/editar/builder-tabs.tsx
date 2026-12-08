@@ -1,5 +1,6 @@
 "use client"
 
+import { Card, cardSurface } from "@/components/ui/card"
 import * as React from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -181,7 +182,7 @@ export function PdtpBuilderTabs({
 
   return (
     <Tabs value={activeStep} onValueChange={changeStep}>
-      <section className="mb-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
+      <Card as="section" className="mb-4 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-h3 text-[var(--color-text)]">Editor del programa anual</p>
@@ -191,7 +192,7 @@ export function PdtpBuilderTabs({
           </div>
           <Button asChild size="sm"><Link href={`/prevencion/pdtp/${program.id}`}>Ver programa</Link></Button>
         </div>
-      </section>
+      </Card>
 
       <TabsList className="w-full justify-start overflow-x-auto" aria-label="Secciones del editor">
         {STEPS.map((step, index) => (
@@ -235,7 +236,7 @@ export function PdtpBuilderTabs({
           />
         </section>
 
-        <details className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+        <details className={cardSurface()}>
           <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[var(--color-text)]">
             Objetivos del programa{objectives.length > 0 ? ` (${objectives.length})` : ""}
           </summary>
@@ -244,7 +245,7 @@ export function PdtpBuilderTabs({
           </div>
         </details>
 
-        <details className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+        <details className={cardSurface()}>
           <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[var(--color-text)]">
             Programación global avanzada
           </summary>
@@ -272,7 +273,7 @@ export function PdtpBuilderTabs({
         ) : (
           <>
             {canManageWorksiteMembership && (
-              <details className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+              <details className={cardSurface()}>
                 <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[var(--color-text)]">
                   Alcance de faenas del programa
                 </summary>
@@ -325,14 +326,14 @@ export function PdtpBuilderTabs({
           revisionDiffDecisions={revisionDiffDecisions}
         />
 
-        <details className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+        <details className={cardSurface()}>
           <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[var(--color-text)]">Datos del programa</summary>
           <div className="border-t border-[var(--color-border)] p-4">
             <MetadataTab program={program} canDelete={canDelete} activities={activities} />
           </div>
         </details>
 
-        <details className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+        <details className={cardSurface()}>
           <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[var(--color-text)]">Vistas operativas e importación administrativa</summary>
           <div className="space-y-6 border-t border-[var(--color-border)] p-4">
             <SheetsTab programId={program.id} sheets={sheets} userId={userId} />

@@ -17,6 +17,8 @@ import {
   ENGAGEMENT_KIND_LABELS,
 } from "@/lib/prevention/external-engagements"
 import { getExternalEngagement } from "@/lib/services/prevention-external-engagements"
+import { cardSurface } from "@/components/ui/card"
+import { cn } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Detalle de interacción externa" }
 
@@ -61,7 +63,7 @@ export default async function EngagementDetailPage({ params }: { params: Promise
       {engagement.legacyCode && (
         <p className="mb-3 text-xs text-[var(--color-text-subtle)]">Código anterior: {engagement.legacyCode}</p>
       )}
-      <dl className="grid gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:grid-cols-2 lg:grid-cols-3">
+      <dl className={cn(cardSurface(), "grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3")}>
         <div><dt className="text-eyebrow">Faena</dt><dd className="mt-1">{worksiteName}</dd></div>
         <div><dt className="text-eyebrow">Contraparte</dt><dd className="mt-1">{engagement.counterpartyName} · {COUNTERPARTY_TYPE_LABELS[engagement.counterpartyType] ?? engagement.counterpartyType}</dd></div>
         {engagement.counterpartyRut && <div><dt className="text-eyebrow">RUT</dt><dd className="mt-1 font-mono text-sm">{engagement.counterpartyRut}</dd></div>}

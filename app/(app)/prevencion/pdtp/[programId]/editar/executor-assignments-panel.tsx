@@ -1,5 +1,6 @@
 "use client"
 
+import { Card } from "@/components/ui/card"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -76,7 +77,7 @@ export function ExecutorAssignmentsPanel({
   }
 
   return (
-    <section className="rounded-xl border border-[var(--color-warning-line)] bg-[var(--color-surface)] p-4">
+    <Card as="section" className="border-[var(--color-warning-line)] p-4">
       <div>
         <h3 className="text-base font-semibold text-[var(--color-text)]">Ejecutores acreditadores</h3>
         <p className="mt-1 text-sm text-[var(--color-text-muted)]">
@@ -117,6 +118,6 @@ export function ExecutorAssignmentsPanel({
           )
         })}
       </div>
-    </section>
+    </Card>
   )
 }

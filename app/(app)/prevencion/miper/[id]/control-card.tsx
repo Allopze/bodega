@@ -8,6 +8,7 @@ import { useOperation, type OperationResult } from "@/lib/hooks/use-operation"
 import { CONTROL_HIERARCHY_LABEL, type MiperControlSnapshot } from "@/lib/prevention/miper/snapshot"
 import { toast } from "@/lib/toast"
 import { formatDate } from "@/lib/utils"
+import { Card } from "@/components/ui/card"
 
 /**
  * Tarjeta de una medida. El borrado se confirma y el diálogo **espera la
@@ -36,7 +37,7 @@ export function ControlCard({ control, linkedActionNumbers, editable, verifyHref
     if (!open) deletion.setMessage("")
   }
   return (
-    <article aria-label={`Medida: ${short}`} className="flex flex-col gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 sm:flex-row sm:items-start sm:justify-between">
+    <Card as="article" aria-label={`Medida: ${short}`} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 space-y-1 text-sm">
         <p className="font-medium">{CONTROL_HIERARCHY_LABEL[control.hierarchy]}</p>
         <p className="whitespace-pre-line">{control.description}</p>
@@ -63,6 +64,6 @@ export function ControlCard({ control, linkedActionNumbers, editable, verifyHref
         confirmLabel="Eliminar medida" variant="destructive" loading={deletion.pending} error={deletion.message || undefined}
         onConfirm={() => deletion.run(onDelete, (result) => { setConfirming(false); toast.success(result.message ?? "Medida eliminada") })}
       />
-    </article>
+    </Card>
   )
 }

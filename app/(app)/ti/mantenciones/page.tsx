@@ -17,6 +17,7 @@ import { MaintenanceTable } from "./maintenance-table"
 import { MaintenanceCta } from "./maintenance-sheet"
 import { MaintenanceFilters } from "./maintenance-filters"
 import { IT_MAINTENANCE_TYPES } from "@/lib/validation/ti"
+import { Card } from "@/components/ui/card"
 
 export const metadata: Metadata = { title: "Mantenciones" }
 
@@ -88,7 +89,7 @@ export default async function MantencionesPage({
         hasFilters={Boolean(tipo || faena || desde || hasta)}
       />
 
-      <section className="mt-6 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+      <Card as="section" variant="floating" className="mt-6 p-5">
         <h2 className="text-h2">Candidatos a reemplazo</h2>
         <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
           Se ordena por lo que se ha gastado en reparar cada equipo como porcentaje de su costo de compra; con {Math.round(REPLACEMENT_RATIO * 100)} % o más conviene evaluar reemplazarlo. Los equipos sin costo de compra registrado van al final, por gasto total. No cuenta mantenciones anuladas.
@@ -128,7 +129,7 @@ export default async function MantencionesPage({
             ))}
           </ul>
         )}
-      </section>
+      </Card>
     </PageContainer>
   )
 }

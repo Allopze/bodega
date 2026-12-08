@@ -5,6 +5,7 @@
  * cada faena para que el mes se acredite. Es contenido firmado del programa,
  * así que sólo se edita con el programa en borrador; firmado, se muestra.
  */
+import { Card } from "@/components/ui/card"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { ArrowDown, ArrowUp, Trash } from "@phosphor-icons/react"
@@ -78,7 +79,7 @@ export function DocumentRequirementsPanel({
   }
 
   return (
-    <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4" aria-labelledby="document-requirements-title">
+    <Card as="section" className="p-4" aria-labelledby="document-requirements-title">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 id="document-requirements-title" className="text-base font-semibold text-[var(--color-text)]">
@@ -157,6 +158,6 @@ export function DocumentRequirementsPanel({
       {!editable && (
         <p className="mt-3 text-xs text-[var(--color-text-muted)]">El programa está firmado: la carpeta se cambia en una revisión nueva.</p>
       )}
-    </section>
+    </Card>
   )
 }

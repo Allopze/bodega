@@ -18,6 +18,7 @@ import { AcceptanceSheet } from "./acceptance-sheet"
 import { ReturnSheet } from "./return-sheet"
 import { TransferSheet } from "./transfer-sheet"
 import type { DeliveryReference } from "./assignment-reference"
+import { Card } from "@/components/ui/card"
 
 interface Row {
   id: string
@@ -177,7 +178,7 @@ export function AssignmentsTable({ rows, canManage, workers, worksites, referenc
         renderMobileCard={(raw) => {
           const row = raw as unknown as Row
           return (
-            <div key={row.id} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+            <Card key={row.id} className="p-3">
               <Link href={`/ti/actas/${row.id}/print`} className="inline-flex min-h-11 items-center font-mono text-xs font-semibold text-[var(--color-primary-ink)] hover:underline">
                 {row.code}
               </Link>
@@ -191,7 +192,7 @@ export function AssignmentsTable({ rows, canManage, workers, worksites, referenc
                 <p className="mt-1.5 text-xs text-[var(--color-text-muted)]">Devolver antes del {formatDate(row.expectedReturnDate)}</p>
               )}
               <div className="mt-3 border-t border-[var(--color-border)] pt-3">{rowActions(row, true)}</div>
-            </div>
+            </Card>
           )
         }}
         emptyTitle={hasFilters ? "Ninguna entrega coincide con los filtros" : "Aún no hay entregas"}

@@ -9,6 +9,7 @@ import { assessRiohsCompleteness, RIOHS_SECTIONS } from "@/lib/prevention/riohs"
 import { setRiohsSectionsAction } from "../actions/riohs"
 import { assignSstDocumentToWorkforceAction } from "../actions/distribution"
 import { OperationMessage } from "@/components/prevention/operation-message"
+import { Card } from "@/components/ui/card"
 
 /**
  * Contenido mínimo del Reglamento Interno (DS 44 art. 58, más arts. 59 a 61).
@@ -38,7 +39,7 @@ export function RiohsChecklist({ documentId, currentVersionId, sections, canMana
     operation.run(() => setRiohsSectionsAction({ documentId, sections: checked }), () => router.refresh())
   }
   return (
-    <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <Card as="section" className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold">Contenido mínimo del Reglamento Interno</h2>
@@ -112,6 +113,6 @@ export function RiohsChecklist({ documentId, currentVersionId, sections, canMana
           </div>
         </div>
       )}
-    </section>
+    </Card>
   )
 }

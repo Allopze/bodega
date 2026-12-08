@@ -1,3 +1,4 @@
+import { Card } from "@/components/ui/card"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
@@ -65,7 +66,7 @@ export default async function PdtpTemplatesPage() {
             />
           ) : null}
           {templates.map((template) => (
-            <section key={template.id} className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+            <Card as="section" key={template.id} className="overflow-hidden">
               {/* Reflow 390 px: el bloque de texto es un ítem flex; sin `min-w-0`
                   crece hasta el min-content de la descripción (una palabra
                   larga, como un nombre de archivo) y se salía 76 px del pozo. */}
@@ -117,7 +118,7 @@ export default async function PdtpTemplatesPage() {
                   </div>
                 ))}
               </div>
-            </section>
+            </Card>
           ))}
         </div>
       )}

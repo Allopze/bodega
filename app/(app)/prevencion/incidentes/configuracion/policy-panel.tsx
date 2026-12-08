@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { savePreventionIncidentRe20PolicyAction } from "../actions"
 import { RE20_POLICY_FIELDS, type Re20PolicyKey } from "./catalog-labels"
+import { cardSurface } from "@/components/ui/card"
+import { cn } from "@/lib/utils"
 
 type PolicyValues = Record<Re20PolicyKey, number>
 
@@ -31,7 +33,7 @@ export function PolicyPanel({ policy, version }: { policy: PolicyValues; version
   }
 
   return (
-    <section aria-labelledby="re20-plazos" className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+    <section aria-labelledby="re20-plazos" className={cn(cardSurface("floating"), "p-5")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl">
           <h2 id="re20-plazos" className="text-base font-semibold text-[var(--color-text)]">Plazos operacionales internos</h2>

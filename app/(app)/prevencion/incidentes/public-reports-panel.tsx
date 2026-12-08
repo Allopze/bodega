@@ -14,13 +14,15 @@ import {
   listPublicIncidentReports,
 } from "@/lib/services/prevention-incident-reports"
 import { PublicReportActions } from "./public-report-actions"
+import { cardSurface } from "@/components/ui/card"
+import { cn } from "@/lib/utils"
 
 export async function PublicIncidentReportsPanel({ scope, canTriage, canConvert }: { scope: WorksiteScope; canTriage: boolean; canConvert: boolean }) {
   const reports = await listPublicIncidentReports({ scope, status: "pending", limit: 20 })
   if (reports.length === 0) return null
 
   return (
-    <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <section className={cn(cardSurface(), "p-4")}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold text-[var(--color-text)]">Reportes del canal del trabajador</h2>
         <MetaBadge meta={{ label: String(reports.length), variant: "warning" }} dot />

@@ -14,6 +14,7 @@ import { countOf, formatPercent, formatQty } from "@/lib/utils"
 import { RiskConcentration } from "./risk-concentration"
 import { revealActivity } from "./workspace-memory"
 import { scrollToWhenReady, WorkspaceLink } from "./workspace-nav"
+import { Card } from "@/components/ui/card"
 
 /** Las cifras cambian la vista con `replaceState`: sin ida al servidor y sin entrada nueva en el historial (spec §3). */
 function ReplaceWorkspaceLink({ href, className, children, ...rest }: SummaryLinkProps) {
@@ -100,7 +101,7 @@ export function ResumenPanel({ matrixId, rows, tree, incomplete, linkedControlId
       </div>
       <SummaryBar stats={stats} renderLink={ReplaceWorkspaceLink} />
       <RiskConcentration rows={rows} residualLevels={residualLevels} uncontrolled={uncontrolled} />
-      <section aria-labelledby="miper-resumen-actividades" className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+      <Card as="section" aria-labelledby="miper-resumen-actividades" className="p-4">
         <h2 id="miper-resumen-actividades" className="text-sm font-semibold">Datos completos por actividad</h2>
         {allComplete ? (
           <p className="mt-3 flex items-center gap-2 text-sm">
@@ -127,7 +128,7 @@ export function ResumenPanel({ matrixId, rows, tree, incomplete, linkedControlId
             })}
           </ul>
         )}
-      </section>
+      </Card>
     </div>
   )
 }

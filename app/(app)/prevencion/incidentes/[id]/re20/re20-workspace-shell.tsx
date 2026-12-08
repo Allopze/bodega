@@ -18,6 +18,7 @@ import { RE20_STAGE_MODULES, re20StageViews } from "./stages"
 import type { Re20WorkspaceProps } from "./types"
 import { isRe20StageId, Re20WorkspaceContext, useRe20Workspace } from "./use-re20-workspace"
 import { cn } from "@/lib/utils"
+import { cardSurface } from "@/components/ui/card"
 
 /**
  * Expediente RE-20: el protocolo PASO A PASO como recorrido. Arriba, qué caso
@@ -51,7 +52,7 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
 
   return (
     <Re20WorkspaceContext.Provider value={ws}>
-      <section aria-labelledby="re20-title" className="space-y-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 pb-32 shadow-xs md:p-6 md:pb-6">
+      <section aria-labelledby="re20-title" className={cn(cardSurface("floating"), "space-y-4 p-4 pb-32 md:p-6 md:pb-6")}>
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">

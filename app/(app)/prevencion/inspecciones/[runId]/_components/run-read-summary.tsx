@@ -14,6 +14,7 @@ import { buildRunFacts, FactLabel, type RunFactId, type RunFactsModel } from "./
 import { progressText } from "./run-progress"
 import type { RunViewModel } from "./run-view-types"
 import type { CancellationInfo } from "./types"
+import { Card } from "@/components/ui/card"
 
 export type RunReadSummaryModel = RunFactsModel & Pick<RunViewModel, "findings" | "closingAct" | "reviewerName" | "cancellation">
 
@@ -82,7 +83,7 @@ export function RunReadSummary({ model, onReview, reviewLabel }: {
   const normalized = formatComplianceBasisPoints(run.normalizedComplianceBasisPoints ?? summary.normalizedComplianceBasisPoints, "Aún no calculable")
 
   return (
-    <section aria-label="Resumen de la inspección" className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 md:p-4">
+    <Card as="section" aria-label="Resumen de la inspección" className="p-3 md:p-4">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold leading-snug md:text-base">{where}</p>
@@ -173,6 +174,6 @@ export function RunReadSummary({ model, onReview, reviewLabel }: {
           )}
         </dl>
       </details>
-    </section>
+    </Card>
   )
 }

@@ -1,5 +1,6 @@
 "use client"
 
+import { Card } from "@/components/ui/card"
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -136,7 +137,7 @@ export function ProgramLifecycleControls({
   const showYearClose = program.status === "active" && !!yearClose && permissions.canManageLifecycle
 
   return (
-    <section aria-labelledby="program-lifecycle-title" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+    <Card as="section" aria-labelledby="program-lifecycle-title">
       <div className="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -288,7 +289,7 @@ export function ProgramLifecycleControls({
       </ol>
 
       {children}
-    </section>
+    </Card>
   )
 }
 

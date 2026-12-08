@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { toast } from "@/lib/toast"
-import { formatDate } from "@/lib/utils"
+import { formatDate, cn } from "@/lib/utils"
 import { UploadSimple } from "@phosphor-icons/react"
+import { cardSurface } from "@/components/ui/card"
 
 const MAX_FILE_MB = 25
 
@@ -126,7 +127,7 @@ export function AssetDocuments({ assetId, documents, canManage, maxAttachments }
                 href={`/api/ti/attachments/${doc.id}`}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs transition-colors hover:bg-[var(--color-surface-2)]"
+                className={cn(cardSurface("floating"), "flex items-center gap-3 p-4 transition-colors hover:bg-[var(--color-surface-2)]")}
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-[var(--color-text)]">{doc.fileName}</p>

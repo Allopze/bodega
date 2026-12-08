@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell, TableCellNum } from "@/components/ui/table"
-import { formatCLP } from "@/lib/utils"
+import { formatCLP, cn } from "@/lib/utils"
 import { IT_ASSET_STATUS_META } from "@/lib/services/ti/constants"
 import { WarrantyBadge } from "./warranty-badge"
 import { ArrowRight, Wrench } from "@phosphor-icons/react"
 import type { AssetRow } from "./page"
+import { cardSurface } from "@/components/ui/card"
 
 const assetName = (row: AssetRow) => [row.brand, row.model].filter(Boolean).join(" ")
 
@@ -94,7 +95,7 @@ export function AssetTable({ rows }: { rows: AssetRow[] }) {
       renderMobileCard={(raw) => {
         const row = raw as unknown as AssetRow
         return (
-          <Link key={row.id} href={`/ti/activos/${row.id}`} className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+          <Link key={row.id} href={`/ti/activos/${row.id}`} className={cn(cardSurface(), "flex min-h-11 items-center justify-between gap-3 p-3")}>
             <div className="min-w-0">
               <div className="font-mono text-xs font-semibold text-[var(--color-primary-ink)]">{row.code}</div>
               <div className="text-sm text-[var(--color-text)]">{assetName(row) || row.typeName}</div>

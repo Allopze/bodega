@@ -12,6 +12,7 @@ import type { MiperObservationView } from "@/lib/services/miper/queries"
 import { formatDateTime } from "@/lib/utils"
 import { reopenMiperObservationAction, resolveMiperObservationAction, respondMiperObservationAction } from "../actions"
 import { WorkspaceLink } from "./workspace-nav"
+import { Card } from "@/components/ui/card"
 
 const STATUS_TEXT: Record<string, { label: string; className: string }> = {
   open: { label: "Abierta", className: "bg-[var(--color-warning-tint)] text-[var(--color-warning-ink)]" },
@@ -28,7 +29,7 @@ export function ObservationItem({ observation, mode, onChanged }: { observation:
   const entryId = observation.entryId
   const canDecide = (observation.stage === "technical" && mode.canReviewTechnical) || (observation.stage === "legal_rrhh" && mode.canApproveLegal)
   return (
-    <article className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-sm" aria-label={`Observación ${observation.entryLabel ?? "general"}`}>
+    <Card as="article" className="p-3 text-sm" aria-label={`Observación ${observation.entryLabel ?? "general"}`}>
       <header className="flex flex-wrap items-center gap-2">
         <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${status.className}`}>{status.label}</span>
         {entryId
@@ -54,6 +55,6 @@ export function ObservationItem({ observation, mode, onChanged }: { observation:
           <Button size="sm" variant="secondary" disabled={operation.pending} onClick={() => operation.run(() => reopenMiperObservationAction({ observationId: observation.id }))}>Reabrir</Button>
         </div>
       )}
-    </article>
+    </Card>
   )
 }

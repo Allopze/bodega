@@ -14,8 +14,9 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { INCIDENT_REPORT_CATEGORY_LABELS } from "@/lib/prevention/incident-report-categories"
-import { todayInChile } from "@/lib/utils"
+import { cn, todayInChile } from "@/lib/utils"
 import { submitPublicIncidentReportAction } from "./actions"
+import { cardSurface } from "@/components/ui/card"
 
 const CATEGORIES = Object.entries(INCIDENT_REPORT_CATEGORY_LABELS)
 
@@ -176,7 +177,7 @@ export function IncidentReportForm({ worksites, initialWorksiteId }: {
   }
   if (result?.ok) {
     return (
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+      <div className={cn(cardSurface(), "p-4")}>
         <p className="text-sm font-medium">Reporte recibido.</p>
         <p className="mt-2 text-xs text-[var(--color-text-muted)]">
           Guarda este folio: es la única forma de referirte a tu reporte sin identificarte.

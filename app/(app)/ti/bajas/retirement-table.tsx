@@ -5,9 +5,10 @@ import { DataTable } from "@/components/ui/data-table"
 import { Button } from "@/components/ui/button"
 import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
-import { formatDate } from "@/lib/utils"
+import { formatDate, cn } from "@/lib/utils"
 import { IT_RETIREMENT_REASON_META, itStatusLabel } from "@/lib/services/ti/constants"
 import { ReverseRetirementDialog } from "./reverse-retirement-dialog"
+import { Card } from "@/components/ui/card"
 
 interface Row {
   id: string
@@ -114,7 +115,7 @@ export function RetirementTable({ rows, canManage = false, hasFilters = false }:
         const row = raw as unknown as Row
         const reversed = Boolean(row.reversedAt)
         return (
-          <div key={row.id} className={`rounded-xl border border-[var(--color-border)] p-3 ${reversed ? "bg-[var(--color-surface-2)]" : "bg-[var(--color-surface)]"}`}>
+          <Card key={row.id} className={cn("p-3", reversed && "bg-[var(--color-surface-2)]")}>
             <Link href={`/ti/activos/${row.assetId}`} className="block">
               <div className="flex items-center gap-1.5">
                 {/* En móvil esta tarjeta es la única lectura de la baja: sin la
@@ -140,7 +141,7 @@ export function RetirementTable({ rows, canManage = false, hasFilters = false }:
                 )}
               </div>
             ) : null}
-          </div>
+          </Card>
         )
       }}
       emptyTitle={hasFilters ? "Ninguna baja coincide con los filtros" : "Sin bajas registradas"}

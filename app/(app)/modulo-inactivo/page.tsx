@@ -2,6 +2,7 @@ import Link from "next/link"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 
 export default async function ModuleDisabledPage({
   searchParams,
@@ -15,7 +16,7 @@ export default async function ModuleDisabledPage({
         title="Módulo inactivo"
         description="Esta función fue desactivada para toda la plataforma."
       />
-      <section className="rounded-2xl border border-slate-200/70 bg-white p-6 shadow-xs">
+      <Card as="section" variant="floating" className="p-6">
         <p className="text-sm text-[var(--color-text-muted)]">
           Tus permisos no cambiaron. Un administrador puede volver a activar el módulo o submódulo desde Configuración de módulos.
         </p>
@@ -23,7 +24,7 @@ export default async function ModuleDisabledPage({
         <div className="mt-5">
           <Button asChild variant="primary"><Link href="/dashboard">Volver al inicio</Link></Button>
         </div>
-      </section>
+      </Card>
     </PageContainer>
   )
 }

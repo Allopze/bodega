@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { formatDate } from "@/lib/utils"
+import { cn, formatDate } from "@/lib/utils"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { EMERGENCY_RESOURCE_STATUS_LABELS, emergencyResourceStatusVariant } from "@/lib/prevention/emergency"
@@ -27,6 +27,7 @@ import {
   exportEmergencyInventoryAction,
   previewEmergencyInventoryImportAction,
 } from "./actions"
+import { Card, cardSurface } from "@/components/ui/card"
 
 export interface InventoryRow {
   id: string
@@ -96,7 +97,7 @@ const COVERAGE_META: Record<CoveragePointRow["state"], StateMetaInput> = {
 }
 
 function MetricButton({ label, value, onClick, tone, active }: { label: string; value: string | number; onClick: () => void; tone?: string; active?: boolean }) {
-  return <button type="button" onClick={onClick} aria-pressed={active} className={`rounded-2xl border bg-white p-4 text-left shadow-xs transition-colors hover:border-slate-300 ${active ? "border-(--color-primary)" : "border-slate-200/70"}`}>
+  return <button type="button" onClick={onClick} aria-pressed={active} className={cn(cardSurface("floating"), "p-4 text-left transition-colors hover:border-slate-300", active && "border-[color:var(--color-primary)]")}>
     <span className="block text-eyebrow">{label}</span>
     <span className={`mt-1 block text-2xl font-semibold tabular-nums ${tone ?? "text-(--color-text)"}`}>{value}</span>
   </button>
@@ -188,7 +189,7 @@ export function InventoryList({ rows, points, worksites, canManage, canService, 
 
 function AssetsTable({ rows, canManage, canService }: { rows: InventoryRow[]; canManage: boolean; canService: boolean }) {
   if (rows.length === 0) return <EmptyState icon={<Package size={20} />} title="No hay activos con estos filtros" description="Ajusta los filtros o carga el padrón supervisado desde Excel." />
-  return <div className="overflow-x-auto rounded-2xl border border-slate-200/70 bg-white shadow-xs"><Table>
+  return <Card variant="floating" className="overflow-x-auto"><Table>
     <TableHeader><TableRow><TableHead>Activo</TableHead><TableHead>Faena / ubicación</TableHead><TableHead>Especificación</TableHead><TableHead>Mantención</TableHead><TableHead>Vence</TableHead><TableHead>Estado</TableHead><TableHead className="text-right">Acciones</TableHead></TableRow></TableHeader>
     <TableBody>{rows.map((row) => <TableRow key={row.id}>
       <TableCell><Link href={`/admin/inventario-faena/${row.id}`} className="font-semibold text-(--color-primary) hover:underline">{row.assetCode ?? row.name}</Link><span className="block text-xs text-text-subtle">{row.assetCode ? row.name : "Por clasificar"}</span></TableCell>
@@ -202,12 +203,12 @@ function AssetsTable({ rows, canManage, canService }: { rows: InventoryRow[]; ca
         {canManage && <DeleteResourceButton row={row} />}
       </div></TableCell>
     </TableRow>)}</TableBody>
-  </Table></div>
+  </Table></Card>
 }
 
 function CoverageTable({ points, resources, canService, today }: { points: CoveragePointRow[]; resources: InventoryRow[]; canService: boolean; today: string }) {
   if (points.length === 0) return <EmptyState icon={<FireExtinguisher size={20} />} title="No hay puntos con estos filtros" description="Carga el Excel real para crear los puntos obligatorios y sus asignaciones." />
-  return <div className="overflow-x-auto rounded-2xl border border-slate-200/70 bg-white shadow-xs"><Table>
+  return <Card variant="floating" className="overflow-x-auto"><Table>
     <TableHeader><TableRow><TableHead>Punto requerido</TableHead><TableHead>Destino</TableHead><TableHead>Activo asignado</TableHead><TableHead>Cobertura</TableHead><TableHead className="text-right">Acción</TableHead></TableRow></TableHeader>
     <TableBody>{points.map((point) => <TableRow key={point.id}>
       <TableCell><span className="font-medium">{point.label}</span><span className="block text-xs text-text-subtle">{point.code}</span></TableCell>
@@ -216,7 +217,7 @@ function CoverageTable({ points, resources, canService, today }: { points: Cover
       <TableCell><MetaBadge meta={COVERAGE_META[point.state]} />{point.reasons.length > 0 && <span className="mt-1 block max-w-64 text-xs text-text-subtle">{point.reasons.join(" · ")}</span>}</TableCell>
       <TableCell className="text-right">{canService && <AssignResourceDialog point={point} resources={resources} today={today} />}</TableCell>
     </TableRow>)}</TableBody>
-  </Table></div>
+  </Table></Card>
 }
 
 function AssignResourceDialog({ point, resources, today }: { point: CoveragePointRow; resources: InventoryRow[]; today: string }) {

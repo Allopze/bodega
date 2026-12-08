@@ -1,3 +1,4 @@
+import { Card } from "@/components/ui/card"
 import Link from "next/link"
 import { ArrowRight, CheckCircle } from "@phosphor-icons/react/dist/ssr"
 import { Button } from "@/components/ui/button"
@@ -58,7 +59,7 @@ export function CoverageSummaryCard({
   }
 
   return (
-    <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <Card as="section" className="p-4">
       <h2 className="text-sm font-semibold text-[var(--color-text)]">Actividades listas para ejecutar</h2>
 
       <p className="mt-2 flex items-baseline gap-2">
@@ -110,6 +111,6 @@ export function CoverageSummaryCard({
           Revisa qué le falta a cada una y ábrela donde se arregla.
         </p>
       </div>
-    </section>
+    </Card>
   )
 }

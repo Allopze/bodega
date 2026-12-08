@@ -20,6 +20,7 @@ import { IT_SUPPLIER_CATEGORIES } from "@/lib/validation/ti"
 import { IT_SUPPLIER_CATEGORY_META } from "@/lib/services/ti/constants"
 import { formatCLP } from "@/lib/utils"
 import { Plus } from "@phosphor-icons/react"
+import { Card } from "@/components/ui/card"
 
 interface LinkRow {
   id: string
@@ -46,7 +47,7 @@ export function SupplierLinksPanel({ links, canManage, suppliers }: SupplierLink
   const [open, setOpen] = React.useState(false)
 
   return (
-    <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+    <Card as="section" variant="floating" className="p-5">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-h2">Proveedores TI</h2>
@@ -113,7 +114,7 @@ export function SupplierLinksPanel({ links, canManage, suppliers }: SupplierLink
           <SupplierLinkForm suppliers={suppliers} onDone={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
-    </section>
+    </Card>
   )
 }
 

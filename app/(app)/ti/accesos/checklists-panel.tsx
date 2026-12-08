@@ -27,6 +27,7 @@ import {
   SheetTitle, SheetDescription, SheetCloseButton,
 } from "@/components/admin/sheet"
 import { SubmitButton } from "@/components/ui/submit-button"
+import { Card } from "@/components/ui/card"
 
 interface ChecklistRow {
   id: string
@@ -180,7 +181,7 @@ export function ChecklistsPanel({ checklists, workers, canManage, canRevokeLicen
   )
 
   return (
-    <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
+    <Card as="section" variant="floating" className="p-5">
       <div>
         <h2 className="text-h2">Ingresos y egresos</h2>
         <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
@@ -233,7 +234,7 @@ export function ChecklistsPanel({ checklists, workers, canManage, canRevokeLicen
         loading={revoke.pending}
         onConfirm={confirmRevoke}
       />
-    </section>
+    </Card>
   )
 }
 

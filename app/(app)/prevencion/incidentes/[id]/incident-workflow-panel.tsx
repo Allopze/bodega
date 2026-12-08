@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { INCIDENT_STATUS_LABELS, notificationStatusLabel } from "@/lib/prevention/incidents"
 import type { IncidentStatus } from "@/lib/services/prevention-incidents"
-import { formatDateTime } from "@/lib/utils"
+import { cn, formatDateTime } from "@/lib/utils"
 import {
   addPreventionIncidentEvidenceAction,
   authorizePreventionIncidentRestartAction,
@@ -23,6 +23,7 @@ import {
   transitionPreventionIncidentAction,
   triagePreventionIncidentAction,
 } from "../actions"
+import { cardSurface } from "@/components/ui/card"
 
 /**
  * Fecha opcional de un formulario que envía por `name`. El `DatePicker` solo no
@@ -143,7 +144,7 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
   return (
     <div className="space-y-4">
       {incident.status === "reported" && can("prevention:incidents:triage") && (
-        <details open className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <details open className={cn(cardSurface(), "p-4")}>
           <summary className="cursor-pointer font-semibold">Realizar triage</summary>
           <form className="mt-4 grid gap-4 md:grid-cols-2" onSubmit={onSubmitWith((formData) => run(() => triagePreventionIncidentAction({
             incidentId: incident.id,
@@ -173,21 +174,21 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
       )}
 
       {next && incident.status !== "pending_verification" && can(next === "immediate_measures" ? "prevention:incidents:triage" : "prevention:incidents:investigate") && (
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <div className={cn(cardSurface(), "flex items-center justify-between gap-4 p-4")}>
           <div><p className="font-medium">Siguiente etapa: {INCIDENT_STATUS_LABELS[next]}</p><p className="text-sm text-[var(--color-text-subtle)]">El servidor volverá a validar investigación, CAPA y evidencia.</p></div>
           <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => transitionPreventionIncidentAction({ incidentId: incident.id, expectedVersion: incident.version, toStatus: next, reason: `Avance controlado a ${INCIDENT_STATUS_LABELS[next]}` }))}>Avanzar</Button>
         </div>
       )}
 
       {incident.status === "immediate_measures" && can("prevention:incidents:investigate") && (
-        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <div className={cn(cardSurface(), "p-4")}>
           <p className="font-medium">Siguiente etapa: {INCIDENT_STATUS_LABELS.under_investigation}</p>
           <p className="text-sm text-[var(--color-text-subtle)]">La investigación empieza al guardar el expediente RE-20 de este caso: completa el informe preliminar y guarda.</p>
         </div>
       )}
 
       {can("prevention:incidents:investigate") && (
-        <details className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <details className={cn(cardSurface(), "p-4")}>
           <summary className="cursor-pointer font-semibold">Agregar evidencia o CAPA</summary>
           {/* La clave por versión vuelve a montar cada formulario después de
               un guardado exitoso, con sus valores por defecto (ver
@@ -205,7 +206,7 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
       )}
 
       {people.length > 0 && can("prevention:incidents:investigate") && (
-        <details className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <details className={cn(cardSurface(), "p-4")}>
           <summary className="cursor-pointer font-semibold">Clasificación para indicadores DS 44</summary>
           <p className="mt-2 text-xs text-[var(--color-text-subtle)]">La inclusión es una decisión explícita y trazable. Se incluye por ausencia con tiempo perdido o por días de cargo (una fatalidad tiene 6.000 días de cargo y cero de ausencia). Registrar las fechas de reposo permite atribuir los días al período en que realmente hubo incapacidad, que es lo que exige el DS 44 para la gravedad semestral. Un período cerrado exige permiso de Jefatura y se reabre con historial.</p>
           {/* Misma clave por versión que evidencia y CAPA: tras guardar, la
@@ -248,7 +249,7 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
       )}
 
       {notifications.length > 0 && can("prevention:incidents:notify") && (
-        <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <section className={cn(cardSurface(), "p-4")}>
           <h2 className="font-semibold">Denuncias y notificaciones</h2>
           <div className="mt-3 grid gap-3 lg:grid-cols-2">{notifications.filter((lane) => lane.notificationType !== "restart_authorization").map((lane) => (
             <form key={lane.id} className="space-y-2 rounded-lg border border-[var(--color-border)] p-3" onSubmit={onSubmitWith((formData) => run(() => recordPreventionIncidentNotificationAction({ incidentId: incident.id, expectedVersion: incident.version, notificationType: lane.notificationType, sentAt: new Date().toISOString(), evidenceReference: formData.get("evidenceReference"), observations: formData.get("observations") || null })))}>
@@ -303,7 +304,7 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
       )}
 
       {incident.status === "pending_verification" && can("prevention:incidents:close") && (
-        <form className="flex flex-col gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 md:flex-row md:items-end" onSubmit={onSubmitWith((formData) => run(() => transitionPreventionIncidentAction({ incidentId: incident.id, expectedVersion: incident.version, toStatus: "closed", reason: String(formData.get("reason") ?? "") })))}>
+        <form className={cn(cardSurface(), "flex flex-col gap-3 p-4 md:flex-row md:items-end")} onSubmit={onSubmitWith((formData) => run(() => transitionPreventionIncidentAction({ incidentId: incident.id, expectedVersion: incident.version, toStatus: "closed", reason: String(formData.get("reason") ?? "") })))}>
           <div className="flex-1 space-y-2"><Label htmlFor="closure-reason">Conclusión de cierre</Label><Input id="closure-reason" name="reason" required minLength={5} /></div><Button type="submit" disabled={pending}>Cerrar incidente</Button>
         </form>
       )}

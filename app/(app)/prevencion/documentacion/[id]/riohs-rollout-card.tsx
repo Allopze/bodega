@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/lib/toast"
 import { formatDate } from "@/lib/utils"
 import { assignSstDocumentToWorkforceAction, exemptSstDocumentRecipientsAction } from "../actions"
+import { Card } from "@/components/ui/card"
 
 export type RiohsRolloutRow = {
   worksiteId: string
@@ -94,9 +95,9 @@ export function RiohsRolloutCard({
   }
 
   return (
-    <section
+    <Card variant="floating" as="section"
       aria-labelledby="riohs-rollout-title"
-      className="mb-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs sm:p-5"
+      className="mb-4 p-4 sm:p-5"
     >
       <h2 id="riohs-rollout-title" className="text-h3 text-[var(--color-text)]">Entrega de la versión v{versionNumber} a la dotación</h2>
       <p className="mt-1 text-xs text-[var(--color-text-muted)]">
@@ -192,6 +193,6 @@ export function RiohsRolloutCard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </section>
+    </Card>
   )
 }

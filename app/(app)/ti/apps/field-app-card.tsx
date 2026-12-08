@@ -5,6 +5,8 @@ import { MetaBadge } from "@/components/states/state-badge"
 import type { FieldAppDef } from "@/lib/apps/field-apps"
 import type { FieldAppSummary } from "@/lib/services/field-apps/types"
 import { appStatusBadge, formatSince } from "./status"
+import { cardSurface } from "@/components/ui/card"
+import { cn } from "@/lib/utils"
 
 const num = "font-mono tabular-nums"
 
@@ -21,7 +23,7 @@ export function FieldAppCard({ app, summary, now }: { app: FieldAppDef; summary:
     <Link
       href={`/ti/apps/${app.id}`}
       data-pressable
-      className="group block rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-xs transition-colors hover:bg-[var(--color-surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+      className={cn(cardSurface("floating"), "group block p-6 transition-colors hover:bg-[var(--color-surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]")}
     >
       <div className="flex items-start gap-4">
         <Image src={app.iconSrc} alt="" width={48} height={48} className="size-12 shrink-0 rounded-xl" />
