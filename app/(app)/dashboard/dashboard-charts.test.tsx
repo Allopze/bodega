@@ -51,8 +51,8 @@ describe("OperationalTrendChart", () => {
     const { container } = render(<OperationalTrendChart data={sample} />)
     expect(screen.getByText("Tendencia operativa")).toBeDefined()
     // La misma cifra aparece también en la leyenda (valores del mes activo):
-    // la cabecera es la `ChartHeadlineValue`, la de 28 px.
-    expect(container.querySelector(".text-\\[28px\\]")?.textContent).toBe("3")
+    // la cabecera es la `ChartHeadlineValue`, la de `text-2xl` (28 px).
+    expect(container.querySelector(".text-2xl")?.textContent).toBe("3")
     expect(screen.getByText("solicitudes en octubre")).toBeDefined()
     // 3 solicitudes en octubre contra 8 en septiembre.
     expect(screen.getByText("Baja 5 vs. sep")).toBeDefined()

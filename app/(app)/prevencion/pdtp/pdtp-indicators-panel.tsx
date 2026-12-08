@@ -96,7 +96,7 @@ export function PdtpIndicatorsPanel({ data, integral, asOf, worksiteId, declared
               </div>
               <div className="mt-2 flex items-end gap-2">
                 <span className={cn(
-                  "font-mono text-[1.375rem] font-semibold leading-none tabular-nums tracking-tight",
+                  "font-mono text-xl font-semibold leading-none tabular-nums tracking-tight",
                   toDate.percent !== null && toDate.percent >= target
                     ? "text-[var(--color-success-ink)]"
                     : "text-[var(--color-text)]"
@@ -128,7 +128,7 @@ export function PdtpIndicatorsPanel({ data, integral, asOf, worksiteId, declared
                 <span className="text-eyebrow">Meta anual</span>
               </div>
               <div className="mt-2">
-                <span className="font-mono text-[1.375rem] font-semibold leading-none tabular-nums tracking-tight text-[var(--color-text)]">
+                <span className="font-mono text-xl font-semibold leading-none tabular-nums tracking-tight text-[var(--color-text)]">
                   {Math.round(target * 100)}%
                 </span>
               </div>
@@ -265,7 +265,7 @@ function IntegralTile({ integral }: { integral: PdtpIntegralCompliance }) {
           </span>
         </div>
         <div className="mt-2 flex items-end gap-2">
-          <span className="font-mono text-[1.375rem] font-semibold leading-none tabular-nums tracking-tight text-[var(--color-text)]">
+          <span className="font-mono text-xl font-semibold leading-none tabular-nums tracking-tight text-[var(--color-text)]">
             {integral.integral !== null ? `${integral.integral}%` : "—"}
           </span>
         </div>

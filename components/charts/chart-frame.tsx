@@ -50,7 +50,7 @@ export function ChartFrame({
 /** La cifra grande de la cabecera: sans, tabular. */
 export function ChartHeadlineValue({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "danger" }) {
   return (
-    <span className={`text-[28px] font-semibold board-compact:text-xl leading-none tabular-nums tracking-tight ${tone === "danger" ? "text-[var(--color-danger-ink)]" : "text-[var(--color-text)]"}`}>
+    <span className={`text-2xl font-semibold board-compact:text-xl leading-none tabular-nums tracking-tight ${tone === "danger" ? "text-[var(--color-danger-ink)]" : "text-[var(--color-text)]"}`}>
       {children}
     </span>
   )

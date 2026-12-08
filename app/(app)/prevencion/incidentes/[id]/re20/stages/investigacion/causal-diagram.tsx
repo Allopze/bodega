@@ -124,11 +124,11 @@ export function CausalDiagram({ tree, selectedId }: { tree: Re20Tree; selectedId
                   strokeWidth={emphasised ? 2.5 : 1.25}
                   strokeDasharray={node.role === "context" || node.role === "loose" ? "5 4" : undefined}
                 />
-                <text x={12} y={20} className="fill-[var(--color-text)] font-mono text-[12px] font-semibold">{node.id}</text>
+                <text x={12} y={20} className="fill-[var(--color-text)] font-mono text-xs font-semibold">{node.id}</text>
                 <text x={NODE_W - 12} y={20} textAnchor="end" className={cn("text-2xs font-semibold", style.role)}>
                   {node.role === "link" ? "" : FACT_ROLE_LABELS[node.role]}
                 </text>
-                <text className={cn("text-[12px]", node.description ? "fill-[var(--color-text)]" : "fill-[var(--color-text-subtle)]")}>
+                <text className={cn("text-xs", node.description ? "fill-[var(--color-text)]" : "fill-[var(--color-text-subtle)]")}>
                   {lines.map((line, i) => <tspan key={i} x={12} y={40 + i * 15}>{line}</tspan>)}
                 </text>
               </g>

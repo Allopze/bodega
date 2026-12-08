@@ -236,7 +236,7 @@ function CompactMetricList({ title, description, entries }: {
                         <MiniSparkline data={entry.sparkline} color={CHART_COLORS.brand} className="h-6 w-14" />
                       </span>
                     )}
-                    <span className="text-[17px] font-semibold leading-none tabular-nums text-[var(--color-text)]">{typeof entry.value === "number" ? formatQty(entry.value) : entry.value}</span>
+                    <span className="text-lg font-semibold leading-none tabular-nums text-[var(--color-text)]">{typeof entry.value === "number" ? formatQty(entry.value) : entry.value}</span>
                     {hasDelta && entry.delta && (
                       <Delta
                         value={entry.delta.value}

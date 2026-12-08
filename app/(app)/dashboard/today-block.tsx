@@ -219,11 +219,11 @@ function OperationalAlert({ alert }: { alert: DashboardAlert }) {
           {alert.title}
           <span className="sr-only"> · {meta.label}</span>
         </span>
-        <span title={alert.description} className="hidden min-w-0 truncate text-[13px] text-[var(--color-text-muted)] sm:block">
+        <span title={alert.description} className="hidden min-w-0 truncate text-sm leading-5 text-[var(--color-text-muted)] sm:block">
           {alert.description}
         </span>
       </span>
-      <span aria-hidden className={cn("shrink-0 rounded-full px-2 py-0.5 text-[13px] font-semibold tabular-nums", meta.pill)}>
+      <span aria-hidden className={cn("shrink-0 rounded-full px-2 py-0.5 text-sm leading-5 font-semibold tabular-nums", meta.pill)}>
         {alert.count}
       </span>
       <CaretRight

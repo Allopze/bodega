@@ -125,7 +125,7 @@ export function KpiCard({
                 // Texto con `-ink` (AGENTS.md regla 8): el naranja base no pasa AA.
                 // Peso 600 y no 700: el 700 queda sólo para la marca (UX-15).
                 "tabular-nums tracking-tight",
-                numerals === "sans" ? "font-sans text-[28px] font-semibold leading-none" : "font-mono text-2xl font-semibold",
+                numerals === "sans" ? "font-sans text-2xl font-semibold leading-none" : "font-mono text-2xl font-semibold",
                 tone === "danger" ? "text-[var(--color-danger-ink)]" : tone === "signal" ? "text-[var(--color-signal-ink)]" : "text-[var(--color-text)]",
               ),
         )}>{displayValue}</p>

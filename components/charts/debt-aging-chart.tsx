@@ -188,7 +188,7 @@ export function DebtAgingChart({
                 style={{ background: agingColor(index, buckets.length) }}
               />
               <span className="truncate">{bucket.label}</span>
-              <span className="min-w-[76px] text-right text-[13px] tabular-nums text-[var(--color-text-muted)]">
+              <span className="min-w-[76px] text-right text-sm tabular-nums text-[var(--color-text-muted)]">
                 {bucket.count === null ? "" : bucket.count > 0 ? countOf(bucket.count, "factura") : "—"}
               </span>
               <span className={cn("text-right tabular-nums", !zero && "font-semibold")} title={exact(bucket.amount)}>
