@@ -221,7 +221,7 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
         title={deactivating?.isActive ? "¿Desactivar el punto de carga?" : "¿Reactivar el punto de carga?"}
         description={deactivating
           ? deactivating.isActive
-            ? `«${deactivating.name}» deja de ofrecerse en el formulario de terreno de ${deactivating.worksiteName} y sus ${deactivating.activeLinks} enlace${deactivating.activeLinks === 1 ? "" : "s"} QR se revoca${deactivating.activeLinks === 1 ? "" : "n"} al instante. Las cargas ya registradas no cambian.`
+            ? deactivationEffect(deactivating)
             : `«${deactivating.name}» vuelve a ofrecerse en el formulario de terreno. Sus QR revocados no se reactivan: si hace falta, genera uno nuevo.`
           : ""}
         confirmLabel={deactivating?.isActive ? "Desactivar punto" : "Reactivar punto"}
@@ -265,6 +265,24 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
       />
     </div>
   )
+}
+
+/**
+ * Lo que pasa al desactivar, dicho entero (M8, revisión 2026-12-08). Antes decía
+ * «Las cargas ya registradas no cambian», y era cierto sólo para las que ya
+ * llegaron: una carga guardada sin señal en un teléfono viaja con el QR del
+ * punto, y con el QR revocado el servidor la rechaza al enviarla (no se
+ * reintenta). Revocar es deliberado —un QR de un surtidor retirado no debe
+ * seguir registrando—, así que lo que corresponde es avisar antes y decir cómo
+ * recuperar una rechazada.
+ */
+function deactivationEffect(point: LoadingPointRow): string {
+  const links = point.activeLinks
+  const revoked = `«${point.name}» deja de ofrecerse en el formulario de terreno de ${point.worksiteName}`
+  if (links === 0) return `${revoked}. Las cargas ya registradas no cambian.`
+  return `${revoked} y sus ${links} enlace${links === 1 ? "" : "s"} QR se revoca${links === 1 ? "" : "n"} al instante. `
+    + "Las cargas que ya llegaron a la plataforma no cambian, pero las que sigan guardadas sin enviar en un teléfono (por falta de señal) serán rechazadas. "
+    + "Antes de desactivar, pide que esos teléfonos se conecten y las envíen; si alguna queda rechazada, reactiva el punto, genera un QR nuevo y reenvíala desde el teléfono con «Corregir y reenviar»."
 }
 
 /**

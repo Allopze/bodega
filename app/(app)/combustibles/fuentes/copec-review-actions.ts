@@ -22,7 +22,7 @@ import { reasonSchema } from "@/lib/validation/reason-thresholds"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { revalidateFuel } from "@/lib/combustibles/revalidate"
 import { closeCopecPeriodWithIssuesFor } from "@/lib/combustibles/copec-sync"
-import { resolveFuelProviderRejection } from "@/lib/combustibles/fuel-provider-ledger"
+import { resolveFuelProviderRejections } from "@/lib/combustibles/fuel-provider-ledger"
 
 const closePeriodSchema = z.object({
   month: civilDate(),
@@ -32,9 +32,14 @@ const closePeriodSchema = z.object({
 })
 
 const resolveRejectionSchema = z.object({
-  rejectionIds: z.array(z.string().trim().min(1)).min(1),
+  rejectionIds: z.array(z.string().trim().min(1)).min(1).max(500),
   decision: z.enum(["resolved", "dismissed"]),
   reason: reasonSchema("por qué se aprueba o se descarta la observación del proveedor"),
+}).refine((value) => value.decision !== "resolved" || new Set(value.rejectionIds).size === 1, {
+  // M7: cada corrección cambia una carga distinta; aprobarlas en lote era
+  // aceptar cifras que nadie había mirado.
+  message: "Aprueba las correcciones de a una: cada una cambia una carga distinta",
+  path: ["rejectionIds"],
 })
 
 export type CopecReviewActionResult =
@@ -73,9 +78,14 @@ export async function resolveCopecPeriodWithIssuesAction(input: {
 
 /**
  * Resuelve (`resolved`) o descarta (`dismissed`) una o varias observaciones del
- * proveedor con un solo motivo. La lista de revisión agrupa por causa y tarjeta:
- * 92 filas abiertas eran 9 cargas de la misma tarjeta sin estanque, y decidirlas
- * de a una obligaba a escribir el mismo motivo nueve veces.
+ * proveedor con un solo motivo. La lista de revisión agrupa las filas inválidas
+ * por causa y tarjeta: 92 filas abiertas eran 9 cargas de la misma tarjeta sin
+ * estanque, y decidirlas de a una obligaba a escribir el mismo motivo nueve
+ * veces. Una corrección del proveedor, en cambio, se aprueba de a una (M7).
+ *
+ * El grupo se decide entero o no se decide (`resolveFuelProviderRejections`,
+ * una transacción con su auditoría): antes un fallo a la mitad dejaba unas filas
+ * cerradas y otras abiertas.
  *
  * La próxima sincronización del mes aplica la decisión: la corrección aprobada
  * reemplaza la carga anterior y la descartada se ignora.
@@ -90,15 +100,13 @@ export async function resolveCopecRejectionAction(input: {
   try {
     const parsed = resolveRejectionSchema.safeParse(input)
     if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "La decisión no es válida" }
-    for (const rejectionId of parsed.data.rejectionIds) {
-      await resolveFuelProviderRejection({
-        rejectionId,
-        status: parsed.data.decision,
-        reason: parsed.data.reason,
-        actorUserId: guard.session.user.id,
-        actorEmail: guard.session.user.email ?? null,
-      })
-    }
+    await resolveFuelProviderRejections({
+      rejectionIds: parsed.data.rejectionIds,
+      status: parsed.data.decision,
+      reason: parsed.data.reason,
+      actorUserId: guard.session.user.id,
+      actorEmail: guard.session.user.email ?? null,
+    })
     revalidateFuel()
     return { ok: true }
   } catch (error) {

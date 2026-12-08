@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import {
@@ -17,9 +17,10 @@ import { isOfflineFailure } from "@/lib/hooks/use-operation"
 import { UploadStep } from "./import-fuel-modal-upload"
 import { PreviewStep } from "./import-fuel-modal-preview"
 import { DoneStep } from "./import-fuel-modal-done"
-import type { InvoiceImportCatalogs } from "./importar/invoice-import-catalogs"
+import type { MissingInvoiceCatalogs } from "./importar/invoice-import-catalogs"
+import { missingInvoiceImportCatalogsAction } from "./importar/invoice-import-catalogs-action"
 import type { Worksite, Step } from "./import-fuel-modal.helpers"
-import { autoMatchWorksite, resetImportState, STEP_LABELS } from "./import-fuel-modal.helpers"
+import { autoMatchWorksite, countMissingCatalogs, describeMissingCatalogs, resetImportState, STEP_LABELS } from "./import-fuel-modal.helpers"
 import type { ImportResult } from "./import-fuel-modal.helpers"
 import type { ParsedFuelLoad, ImportError } from "@/lib/combustibles/import"
 
@@ -36,8 +37,6 @@ export function ImportFuelLoadsModal({
   onOpenChange,
 }: {
   worksites: Worksite[]
-  /** Patentes y proveedores ya existentes: la vista previa cuenta qué fichas creará. */
-  catalogs?: InvoiceImportCatalogs | null
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
@@ -58,6 +57,30 @@ export function ImportFuelLoadsModal({
   const [result, setResult] = useState<ImportResult | null>(null)
   const [createMissing, setCreateMissing] = useState(false)
   const [faenaMap, setFaenaMap] = useState<Record<string, string>>({})
+  // Qué patentes y proveedores del archivo faltan en el catálogo: lo responde el
+  // servidor sobre las del archivo, sin mandar al navegador el padrón de otras
+  // faenas (revisión 2026-12-06). `pending` mientras pregunta, `failed` si no pudo.
+  const [missing, setMissing] = useState<MissingInvoiceCatalogs | "pending" | "failed" | null>(null)
+  const missingRequest = useRef(0)
+
+  const catalogCounts = countMissingCatalogs({ loads, faenaMap, createMissing, missing: typeof missing === "object" ? missing : null })
+  const catalogSummary = catalogCounts
+    ? describeMissingCatalogs(catalogCounts)
+    : missing === "pending"
+      ? "Calculando cuántos vehículos y proveedores se crearán…"
+      : "No se pudo calcular cuántos vehículos y proveedores se crearán: los que falten se crearán igual al confirmar."
+
+  async function askMissingCatalogs(parsedLoads: ParsedFuelLoad[]) {
+    const request = ++missingRequest.current
+    setMissing("pending")
+    const answer = await missingInvoiceImportCatalogsAction({
+      plates: [...new Set(parsedLoads.map((load) => load.vehicle.trim().toUpperCase()).filter(Boolean))],
+      suppliers: [...new Set(parsedLoads.map((load) => load.supplier.trim().toUpperCase()).filter(Boolean))],
+    }).catch(() => null)
+    // Otro archivo pudo reemplazar a éste mientras tanto: su respuesta ya no aplica.
+    if (request !== missingRequest.current) return
+    setMissing(answer?.ok ? answer.data : "failed")
+  }
 
   const distinctFaenas = Array.from(
     loads.reduce((m, l) => m.set(l.worksite, (m.get(l.worksite) ?? 0) + 1), new Map<string, number>()),
@@ -76,6 +99,8 @@ export function ImportFuelLoadsModal({
       setResult(s.result)
       setCreateMissing(s.createMissing)
       setFaenaMap({})
+      missingRequest.current += 1
+      setMissing(null)
     }
     setOpen(value)
   }
@@ -98,6 +123,7 @@ export function ImportFuelLoadsModal({
         const distinct = Array.from(new Set(parsed.loads.map(l => l.worksite)))
         setFaenaMap(Object.fromEntries(distinct.map(f => [f, autoMatchWorksite(f, worksites)])))
         setStep("preview")
+        void askMissingCatalogs(parsed.loads)
       } catch (err) {
         console.error("parseFuelExcel failed:", err)
         toast.error(`Error al leer el Excel: ${err instanceof Error ? err.message : String(err)}`)
@@ -212,6 +238,7 @@ export function ImportFuelLoadsModal({
               duplicates={duplicates}
               importing={importing}
               createMissing={createMissing}
+              catalogSummary={catalogSummary}
               distinctFaenas={distinctFaenas}
               faenaMap={faenaMap}
               allFaenasMapped={allFaenasMapped}

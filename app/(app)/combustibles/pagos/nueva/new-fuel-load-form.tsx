@@ -42,7 +42,8 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
   const router = useRouter()
   const [state, formAction, isPending] = useFormAction(createFuelLoadAction, {
     initialState: { ok: false, message: "" },
-    keep: ["receiptNumber", "odometerReading", "hourMeterReading", "meterReplacementReason", "notes"],
+    // `meterReplaced` es una casilla: marcada viaja como "1" y desmarcada no viaja.
+    keep: ["receiptNumber", "odometerReading", "hourMeterReading", "meterReplaced", "meterReplacementReason", "notes"],
   })
   const kept = keptValues(state)
   const [vehicleId, setVehicleId] = useState("")
@@ -154,7 +155,10 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
             motivo y se guarda con la carga.
           */}
           <div className="space-y-2 md:col-span-2 lg:col-span-3">
-            <Checkbox name="meterReplaced" value="1" label="El medidor fue reemplazado o reiniciado" />
+            {/* Sobrevive a un rechazo como los campos de texto: React reinicia el
+                formulario al terminar la acción y la casilla volvía a desmarcarse,
+                así que el reenvío fallaba por la misma lectura menor. */}
+            <Checkbox name="meterReplaced" value="1" label="El medidor fue reemplazado o reiniciado" defaultChecked={kept("meterReplaced") === "1"} />
             <p className="text-xs text-[var(--color-text-muted)]">
               Márcalo sólo si el equipo estrenó medidor. Sin esto, una lectura menor que la anterior se rechaza como error de tipeo.
             </p>

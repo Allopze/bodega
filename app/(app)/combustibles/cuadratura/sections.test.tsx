@@ -200,6 +200,15 @@ describe("Cuadratura › Estanques", () => {
     expect(differenceAmount({ status: "unavailable", absolute: null, percent: null })).toBe("—")
   })
 
+  it("con diferencia cero dice que cuadra, no «sobran 0 L» (revisión 2026-12-08)", () => {
+    const base = { received: { liters: 18_200, records: 3 }, delivered: { liters: 18_200, records: 40 } }
+    expect(cycleAnswer({ ...base, differences: { receivedVsDelivered: available(0, 0) } }, "en octubre"))
+      .toBe("En los estanques entraron 18.200 L y se entregaron 18.200 L a equipos en octubre: cuadra, sin diferencia.")
+    // Lo que se redondea a 0,0 L tampoco es «faltan 0 L».
+    expect(cycleAnswer({ ...base, differences: { receivedVsDelivered: available(-0.04, -0.0002) } }, "en octubre")).toContain("cuadra, sin diferencia")
+    expect(cycleAnswer({ ...base, differences: { receivedVsDelivered: available(0.06, 0.0003) } }, "en octubre")).toContain("sobran 0,1 L")
+  })
+
   it("las tres etapas y la diferencia se escriben con el mismo formato de litros (104)", () => {
     // Un decimal en la etapa, igual que en la frase y la tabla: antes el tile redondeaba y la resta no cerraba.
     expect(stageAmount({ liters: 32_134.4, records: 3 })).toBe("32.134,4\u00A0L")

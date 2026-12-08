@@ -21,7 +21,7 @@ import { LOADING_POINT_TYPE_LABELS } from "@/lib/combustibles/control/contracts"
 import { taeMeterCorrectionSchema, taeReviewSchema } from "@/lib/validation/fuel-tae"
 import { recordAudit, recordStatusChange } from "@/lib/audit"
 import { logger } from "@/lib/logger"
-import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
+import { isValidReason, REASON_MAX_LENGTH, REASON_MIN_LENGTH, reasonSchema } from "@/lib/validation/reason-thresholds"
 import { nanoid } from "@/lib/id"
 import { addExportMetadataSheet } from "@/lib/reports/export-metadata"
 import { resolveExportFilterNames } from "@/lib/combustibles/export-filter-names"
@@ -147,11 +147,15 @@ export async function renameTaeLoadingPointAction(input: { id: string; name: str
   const duplicate = await db.query.fuelTaeLoadingPoints.findFirst({ where: and(eq(fuelTaeLoadingPoints.worksiteId, point.worksiteId), eq(fuelTaeLoadingPoints.name, name)) })
   if (duplicate) return { ok: false, message: "Ya hay un punto de carga con ese nombre en la faena", fieldErrors: { name: ["Ya hay un punto de carga con ese nombre en la faena"] } }
   try {
-    await db.update(fuelTaeLoadingPoints).set({ name, updatedAt: new Date().toISOString() }).where(eq(fuelTaeLoadingPoints.id, input.id))
-    await recordAudit({
-      userId: guard.session.user.id, userEmail: guard.session.user.email ?? undefined,
-      action: "update", entityType: "fuel_tae_loading_point", entityId: input.id,
-      oldState: { name: point.name }, newState: { name }, worksiteId: point.worksiteId,
+    // El cambio y su auditoría van juntos: antes la bitácora se escribía fuera de
+    // la transacción y un fallo ahí dejaba el nombre cambiado sin rastro.
+    await db.transaction(async (tx) => {
+      await tx.update(fuelTaeLoadingPoints).set({ name, updatedAt: new Date().toISOString() }).where(eq(fuelTaeLoadingPoints.id, input.id))
+      await recordAudit({
+        userId: guard.session.user.id, userEmail: guard.session.user.email ?? undefined,
+        action: "update", entityType: "fuel_tae_loading_point", entityId: input.id,
+        oldState: { name: point.name }, newState: { name }, worksiteId: point.worksiteId,
+      }, tx)
     })
     revalidateFuel()
     return { ok: true, message: "Nombre actualizado" }
@@ -162,35 +166,56 @@ export async function renameTaeLoadingPointAction(input: { id: string; name: str
 }
 
 /**
+ * Desactivar exige motivo: revoca los QR al instante y no se deshace (un QR
+ * revocado no vuelve). Reactivar no revoca ni reactiva nada, así que el motivo
+ * es opcional, y el diálogo no lo pide: con la regla anterior —motivo siempre—
+ * reactivar un punto fallaba siempre con «Indica el motivo».
+ */
+const loadingPointActiveSchema = z.object({
+  id: z.string().trim().min(1, "Punto de carga no encontrado"),
+  isActive: z.boolean({ error: "Estado del punto inválido" }),
+  reason: z.string().trim().max(REASON_MAX_LENGTH, `El motivo no puede superar ${REASON_MAX_LENGTH} caracteres`).default(""),
+}).superRefine((value, ctx) => {
+  if (value.isActive) return
+  const reason = reasonSchema("por qué se desactiva el punto de carga").safeParse(value.reason)
+  if (!reason.success) ctx.addIssue({ code: "custom", path: ["reason"], message: reason.error.issues[0]?.message ?? `Indica el motivo (al menos ${REASON_MIN_LENGTH} caracteres)` })
+})
+
+/**
  * Desactiva (o reactiva) un punto de carga y revoca sus QR vigentes al
  * desactivarlo (UIUX-211). La tabla ya pintaba «Inactivo» sin ninguna forma de
  * llegar a ese estado, y un QR vigente de un punto retirado seguiría abriendo el
  * formulario de un surtidor que ya no existe.
+ *
+ * Revocar los QR es deliberado y no se relaja: una carga guardada sin señal en
+ * un teléfono con ese QR se rechaza al enviarse (M8). El diálogo lo advierte.
  */
-export async function setTaeLoadingPointActiveAction(input: { id: string; isActive: boolean; reason: string }) {
+export async function setTaeLoadingPointActiveAction(input: { id: string; isActive: boolean; reason?: string }) {
   const guard = await guardPermission("combustibles:tae_manage_config", FUEL_PATHS.ajustesPuntos)
   if (guard.error) return guard.error
-  if (!isValidReason(input.reason)) return { ok: false, message: `Indica el motivo (al menos ${REASON_MIN_LENGTH} caracteres)` }
-  const point = await db.query.fuelTaeLoadingPoints.findFirst({ where: eq(fuelTaeLoadingPoints.id, input.id) })
+  const parsed = loadingPointActiveSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Datos inválidos" }
+  const { id, isActive, reason } = parsed.data
+  const point = await db.query.fuelTaeLoadingPoints.findFirst({ where: eq(fuelTaeLoadingPoints.id, id) })
   if (!point || !canAccessWorksite(guard.session, point.worksiteId)) return { ok: false, message: "Punto de carga no encontrado" }
   try {
     const revoked = await db.transaction(async (tx) => {
-      await tx.update(fuelTaeLoadingPoints).set({ isActive: input.isActive, updatedAt: new Date().toISOString() }).where(eq(fuelTaeLoadingPoints.id, input.id))
+      await tx.update(fuelTaeLoadingPoints).set({ isActive, updatedAt: new Date().toISOString() }).where(eq(fuelTaeLoadingPoints.id, id))
       await recordAudit({
         userId: guard.session.user.id, userEmail: guard.session.user.email ?? undefined,
-        action: "update", entityType: "fuel_tae_loading_point", entityId: input.id,
-        oldState: { isActive: point.isActive }, newState: { isActive: input.isActive },
-        reason: input.reason.trim(), worksiteId: point.worksiteId,
+        action: "update", entityType: "fuel_tae_loading_point", entityId: id,
+        oldState: { isActive: point.isActive }, newState: { isActive },
+        reason: reason || undefined, worksiteId: point.worksiteId,
       }, tx)
-      if (input.isActive) return 0
+      if (isActive) return 0
       const links = await tx.update(fuelTaePublicLinks)
         .set({ revokedAt: new Date().toISOString() })
-        .where(and(eq(fuelTaePublicLinks.loadingPointId, input.id), isNull(fuelTaePublicLinks.revokedAt)))
+        .where(and(eq(fuelTaePublicLinks.loadingPointId, id), isNull(fuelTaePublicLinks.revokedAt)))
         .returning({ id: fuelTaePublicLinks.id })
       return links.length
     })
     revalidateFuel()
-    if (input.isActive) return { ok: true, message: "Punto de carga reactivado" }
+    if (isActive) return { ok: true, message: "Punto de carga reactivado" }
     return { ok: true, message: revoked > 0 ? `Punto de carga desactivado. Se revocaron ${revoked} enlace${revoked === 1 ? "" : "s"} QR.` : "Punto de carga desactivado" }
   } catch (error) {
     logger.error("[setTaeLoadingPointActiveAction]", error)

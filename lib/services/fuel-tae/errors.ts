@@ -44,3 +44,29 @@ export class TaeSubmissionConflict extends Error {
 export function isTaeSubmissionConflict(error: unknown): error is TaeSubmissionConflict {
   return error instanceof Error && error.name === "TaeSubmissionConflict" && (error as { status?: unknown }).status === 409
 }
+
+/**
+ * El enlace TAE existió pero ya no vale: se revocó (p. ej. al desactivar su
+ * punto) o venció. La carga que lo trae es legítima —se guardó en el teléfono
+ * cuando el QR estaba vigente—, así que se responde 410 con qué hacer y no
+ * cuenta como falla del origen: un teléfono que vacía su cola no debe agotar el
+ * límite de su IP (revisión UI/UX 2026-12-08, M8). Un token que nunca existió
+ * sigue siendo un error común y sí cuenta.
+ */
+export class TaeLinkUnavailable extends Error {
+  readonly status = 410
+  readonly code = "link_unavailable" as const
+  constructor(readonly reason: "revoked" | "expired") {
+    super("Este enlace TAE no está disponible")
+    this.name = "TaeLinkUnavailable"
+  }
+}
+
+export function isTaeLinkUnavailable(error: unknown): error is TaeLinkUnavailable {
+  return error instanceof Error && error.name === "TaeLinkUnavailable" && (error as { status?: unknown }).status === 410
+}
+
+/** Lo que ve en su teléfono quien tenía la carga guardada con ese QR. */
+export const TAE_LINK_UNAVAILABLE_MESSAGE =
+  "El QR con que se guardó esta carga ya no está vigente (el punto se desactivó o el QR se revocó). La carga y sus fotos siguen en este teléfono: escanea el QR vigente del punto y usa «Corregir y reenviar»."
+

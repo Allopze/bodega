@@ -19,6 +19,8 @@ interface PreviewStepProps {
   duplicates: number[]
   importing: boolean
   createMissing: boolean
+  /** «Se crearán 3 vehículos y 1 proveedor…», o `null` si no se creará nada. */
+  catalogSummary?: string | null
   distinctFaenas: Array<[string, number]>
   faenaMap: Record<string, string>
   allFaenasMapped: boolean
@@ -36,6 +38,7 @@ export function PreviewStep({
   duplicates,
   importing,
   createMissing,
+  catalogSummary = null,
   distinctFaenas,
   faenaMap,
   allFaenasMapped,
@@ -67,13 +70,16 @@ export function PreviewStep({
       </div>
 
       {loads.length > 0 && (
-        <div className="flex items-center gap-2 p-3 bg-[var(--color-warning-tint)] rounded-md">
+        <div className="space-y-1 p-3 bg-[var(--color-warning-tint)] rounded-md">
           <Checkbox
             id="createMissing"
             label="Crear automáticamente vehículos y proveedores faltantes"
             checked={createMissing}
             onChange={(e) => onToggleCreateMissing(e.target.checked)}
           />
+          {catalogSummary ? (
+            <p role="status" className="text-xs text-[var(--color-warning-ink)]">{catalogSummary}</p>
+          ) : null}
         </div>
       )}
 

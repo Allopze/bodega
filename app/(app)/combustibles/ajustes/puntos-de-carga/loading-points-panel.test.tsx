@@ -78,6 +78,20 @@ describe("puntos de carga y QR", () => {
     expect(screen.getByText(/Se muestra una sola vez/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Ver QR y enlace/ })).toBeInTheDocument()
   })
+  it("M8: desactivar un punto con QR advierte que las cargas sin enviar de los teléfonos serán rechazadas y cómo recuperarlas", async () => {
+    renderPanel()
+    // Tabla (escritorio) y tarjeta (móvil) viven a la vez en el DOM: basta la primera.
+    const trigger = screen.getAllByRole("button", { name: "Acciones de el punto de carga Surtidor principal" })[0]!
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "Enter" })
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Desactivar" }))
+
+    const dialog = await screen.findByRole("dialog", { name: "¿Desactivar el punto de carga?" })
+    // Antes: «Las cargas ya registradas no cambian.», y una carga guardada sin señal se perdía con un 400.
+    expect(dialog).toHaveTextContent("sus 1 enlace QR se revoca al instante")
+    expect(dialog).toHaveTextContent("las que sigan guardadas sin enviar en un teléfono (por falta de señal) serán rechazadas")
+    expect(dialog).toHaveTextContent("«Corregir y reenviar»")
+  })
   it("un punto inactivo no genera QR", () => {
     renderPanel({ points: [{ ...point, isActive: false }] })
     expect(screen.getAllByRole("button", { name: "Generar QR de Surtidor principal" })[0]).toBeDisabled()

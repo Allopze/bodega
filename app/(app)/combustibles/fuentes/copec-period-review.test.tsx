@@ -33,7 +33,7 @@ function rejection(overrides: Partial<CopecOpenRejection> = {}): CopecOpenReject
     id: "rej-1", sourceAccount: "tct:diesel", sourceRowKey: "row-1", code: "possible_provider_correction",
     message: "La guía cambió de volumen", sourceProduct: "diesel", sourcePlate: "KA-1",
     occurredAt: "2026-10-05", quantity: 120, amount: null, status: "open",
-    createdAt: "2026-11-01T00:00:00.000Z", isCorrection: true,
+    createdAt: "2026-11-01T00:00:00.000Z", isCorrection: true, previous: [],
     ...overrides,
   }
 }
@@ -107,6 +107,36 @@ describe("CopecPeriodReview", () => {
       rejectionIds: ["c-1", "c-2", "c-3"],
       decision: "dismissed",
       reason: "Se enlazará la tarjeta al estanque desde Catálogos",
+    }))
+  })
+
+  it("M7: dos correcciones de la misma patente no se agrupan; cada una muestra qué reemplaza y se aprueba sola", async () => {
+    mocks.resolveRejection.mockResolvedValue({ ok: true })
+    render(<CopecPeriodReview state={state({
+      openRejections: [
+        rejection({ id: "cor-1", sourceRowKey: "g1:sig:a:1:correction-review", quantity: 120, occurredAt: "2026-10-05T15:00:00.000Z", previous: [{ quantity: 100, amount: null, occurredAt: "2026-10-05T15:00:00.000Z" }] }),
+        rejection({ id: "cor-2", sourceRowKey: "g2:sig:b:1:correction-review", quantity: 80, occurredAt: "2026-10-09T15:00:00.000Z", previous: [{ quantity: 60, amount: null, occurredAt: "2026-10-09T15:00:00.000Z" }] }),
+      ],
+      openRejectionsTotal: 2,
+    })} />)
+
+    // Antes: un solo grupo «2 cargas» de KA-1 con 200 L sumados y un botón que aprobaba las dos.
+    expect(screen.getAllByText("1 carga · el proveedor propone corregir la carga")).toHaveLength(2)
+    expect(screen.queryByText(/^2 cargas/)).not.toBeInTheDocument()
+    const approve = screen.getAllByRole("button", { name: "Aprobar corrección" })
+    expect(approve).toHaveLength(2)
+    expect(screen.getByText(/^100 L/)).toBeInTheDocument()
+    expect(screen.getByText(/^120 L/)).toBeInTheDocument()
+
+    fireEvent.click(approve[1]!)
+    const dialog = screen.getByRole("dialog", { name: "¿Aprobar la corrección del proveedor?" })
+    expect(dialog).toHaveTextContent(/Reemplaza 60 L .* por 80 L/)
+    fireEvent.change(within(dialog).getByLabelText("Motivo de la decisión"), { target: { value: "El vale de despacho dice 80 litros" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Aprobar corrección" }))
+    await waitFor(() => expect(mocks.resolveRejection).toHaveBeenCalledWith({
+      rejectionIds: ["cor-2"],
+      decision: "resolved",
+      reason: "El vale de despacho dice 80 litros",
     }))
   })
 
