@@ -63,6 +63,36 @@ describe("PpaWorkflowPanel validaciones por campo", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
+  /*
+   * El servidor topa los motivos en 1000 (`reasonSchema`) y la eficacia en 3000:
+   * un campo que dejaba escribir más rebotaba con «al menos 10 caracteres».
+   */
+  it("cada campo deja escribir lo mismo que acepta el servidor", () => {
+    render(<PpaWorkflowPanel
+      ppaId="p1" ppaVersion={2} status="pendiente_verificacion" verified={false}
+      capa={{ id: "c1", version: 3, status: "pending_verification", evidenceCount: 1 }}
+      canCorrect={false} canVerify canAuthorize={false} canCancel canClose={false}
+    />)
+    expect(screen.getByLabelText("Resultado de la inspección")).toHaveAttribute("maxLength", "1000")
+    expect(screen.getByLabelText("Comprobación de eficacia")).toHaveAttribute("maxLength", "3000")
+    expect(screen.getByLabelText("Motivo obligatorio")).toHaveAttribute("maxLength", "1000")
+  })
+
+  it("una comprobación de eficacia de 1500 caracteres se acepta", async () => {
+    const { verifyPpaCorrectionAction } = await import("../actions")
+    vi.mocked(verifyPpaCorrectionAction).mockResolvedValue({ ok: true } as never)
+    render(<PpaWorkflowPanel
+      ppaId="p1" ppaVersion={2} status="pendiente_verificacion" verified={false}
+      capa={{ id: "c1", version: 3, status: "pending_verification", evidenceCount: 1 }}
+      canCorrect={false} canVerify canAuthorize={false} canCancel={false} canClose={false}
+    />)
+    fireEvent.change(screen.getByLabelText("Resultado de la inspección"), { target: { value: "Inspección en terreno sin hallazgos." } })
+    fireEvent.change(screen.getByLabelText("Comprobación de eficacia"), { target: { value: "x".repeat(1500) } })
+    fireEvent.click(screen.getByRole("button", { name: "Verificar controles" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(verifyPpaCorrectionAction).toHaveBeenCalledTimes(1)
+  })
+
   it("la cancelación exige el mismo motivo de 10 caracteres y lo marca en su campo", () => {
     render(<PpaWorkflowPanel
       ppaId="p1" ppaVersion={2} status="detenido" verified={false}

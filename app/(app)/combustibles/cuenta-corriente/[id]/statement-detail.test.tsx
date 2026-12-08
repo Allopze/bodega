@@ -127,6 +127,30 @@ describe("AddPaymentDialog", () => {
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Pago registrado"))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
+  /*
+   * El diálogo sigue montado tras revalidar. Si al registrar se cerraba sin
+   * vaciarse, reabría en «Confirmar pago» con el monto anterior en los campos
+   * ocultos, y un clic registraba el mismo pago dos veces.
+   */
+  it("después de registrar un pago, reabrir empieza vacío y en el primer paso", async () => {
+    mockAddPayment.mockResolvedValue({ ok: true, message: "Pago registrado" })
+    render(<AddPaymentDialog statementId="st-1" pendingAmount={8_400_000} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Registrar pago" }))
+    let dialog = await screen.findByRole("dialog", { name: "Registrar pago" })
+    completeForm(dialog, "400000")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ver el efecto del pago" }))
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Confirmar pago" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+
+    fireEvent.click(screen.getByRole("button", { name: "Registrar pago" }))
+    dialog = await screen.findByRole("dialog", { name: "Registrar pago" })
+    expect(within(dialog).queryByRole("button", { name: "Confirmar pago" })).toBeNull()
+    expect(within(dialog).getByLabelText(/monto/i)).toHaveValue(null)
+    expect(dialog.querySelector<HTMLInputElement>('input[type="hidden"][name="amount"]')?.value).toBe("")
+    expect(dialog.querySelector<HTMLInputElement>('input[type="hidden"][name="paymentMethod"]')?.value).toBe("")
+    expect(mockAddPayment).toHaveBeenCalledTimes(1)
+  })
   it("un pago que salda el estado dice que quedará Pagado", async () => {
     render(<AddPaymentDialog statementId="st-1" pendingAmount={8_400_000} />)
 

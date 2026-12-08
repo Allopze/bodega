@@ -68,6 +68,7 @@ vi.mock("@/lib/id", () => ({ nanoid: vi.fn(() => `uid-${Math.random().toString(3
 
 vi.mock("@/app/(app)/admin/usuarios/actions.helpers", () => ({
   SELF_ACCOUNT_GUARD_MESSAGE: "No puedes desactivar tu propia cuenta. Pídeselo a otro administrador.",
+  SELF_EDIT_GUARD_MESSAGE: "Tu propia ficha la edita otro administrador. Tu contraseña y tus avisos se cambian en Mi perfil.",
   buildWorksiteAssignments: vi.fn(() => [{ worksiteId: "ws-1", isPrimary: true }]),
   validateWorksiteAssignmentScope: vi.fn(() => null),
   validateRoleWorksiteRules: vi.fn(() => null),

@@ -16,7 +16,8 @@ import {
   declarePpaCorrectionAction,
   verifyPpaCorrectionAction,
 } from "../actions"
-import { isValidReason, reasonRequiredMessage } from "@/lib/validation/reason-thresholds"
+import { REASON_MAX_LENGTH, REASON_MIN_LENGTH, isValidReason, reasonRequiredMessage } from "@/lib/validation/reason-thresholds"
+import { PPA_EFFECTIVENESS_MAX_LENGTH } from "@/lib/validation/ppa"
 import { checkEvidence, describeEvidenceProblems } from "@/lib/validation/evidence-contract"
 
 type WorkflowStatus =
@@ -147,7 +148,9 @@ export function PpaWorkflowPanel({
       fail("verificationComment", reasonRequiredMessage("cómo se hizo la verificación"))
       return
     }
-    if (accepted && !isValidReason(effectivenessAssessment)) {
+    // La eficacia admite hasta PPA_EFFECTIVENESS_MAX_LENGTH: `isValidReason` la
+    // topaba en 1000 y una comprobación larga se rechazaba como «vacía».
+    if (accepted && effectivenessAssessment.trim().length < REASON_MIN_LENGTH) {
       fail("effectivenessAssessment", reasonRequiredMessage("cómo se comprobó la eficacia del control"))
       return
     }
@@ -289,7 +292,7 @@ export function PpaWorkflowPanel({
               rows={3}
               value={verificationComment}
               onChange={(event) => { setVerificationComment(event.target.value); clearError("verificationComment") }}
-              maxLength={2000}
+              maxLength={REASON_MAX_LENGTH}
             />
           </Field>
           <Field
@@ -302,7 +305,7 @@ export function PpaWorkflowPanel({
               rows={3}
               value={effectivenessAssessment}
               onChange={(event) => { setEffectivenessAssessment(event.target.value); clearError("effectivenessAssessment") }}
-              maxLength={3000}
+              maxLength={PPA_EFFECTIVENESS_MAX_LENGTH}
             />
           </Field>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -341,7 +344,7 @@ export function PpaWorkflowPanel({
               rows={2}
               value={closeComment}
               onChange={(event) => { setCloseComment(event.target.value); clearError("closeComment") }}
-              maxLength={2000}
+              maxLength={REASON_MAX_LENGTH}
             />
           </Field>
           <Button variant="secondary" className="w-full" onClick={closeCase} loading={pending}>
@@ -364,7 +367,7 @@ export function PpaWorkflowPanel({
                 rows={2}
                 value={cancelReason}
                 onChange={(event) => { setCancelReason(event.target.value); clearError("cancelReason") }}
-                maxLength={2000}
+                maxLength={REASON_MAX_LENGTH}
               />
             </Field>
             <Button variant="destructive" size="sm" onClick={cancelCase} loading={pending}>Confirmar cancelación</Button>

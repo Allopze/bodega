@@ -80,6 +80,10 @@ export default async function PdtpAccionesPage({ searchParams }: Props) {
     const activityLabelById = new Map(activities.map((a) => [a.id, `N°${a.n} ${a.activity}`]))
   const worksiteNameById = new Map(worksites.map((w) => [w.id, w.name]))
   const canManage = can(session, "prevention:pdtp:action:manage")
+  // Crear el programa o su revisión v+1 exige el permiso del programa, no el de
+  // las acciones: con el de acciones, «Crear programa» llevaba a /forbidden
+  // (`pdtp/nuevo` pide `program:manage`, igual que Actividades y Aplicabilidad).
+  const canManageProgram = can(session, "prevention:pdtp:program:manage")
   const canVerify = can(session, "prevention:pdtp:action:verify")
   return (
     <PageContainer>
@@ -102,17 +106,17 @@ export default async function PdtpAccionesPage({ searchParams }: Props) {
           programId={yearState?.programId}
           programVersion={yearState?.programVersion}
           programStatus={yearState?.programStatus}
-          canManage={canManage}
+          canManage={canManageProgram}
           description={`Las acciones correctivas de las actividades del programa se registran aquí.`}
         />
       ) : hasUndeclaredActiveScope ? (
         <EmptyState
           tone="warning"
           title="Alcance de faenas no declarado"
-          description={canManage
+          description={canManageProgram
             ? "La versión activa no tiene faenas asignadas ni declara alcance corporativo. Crea una revisión v+1 para definir dónde se puede ejecutar."
             : "La versión activa no tiene faenas asignadas ni declara alcance corporativo. Solicita a quien administra el programa que cree una revisión v+1."}
-          action={canManage ? <CreatePdtpRevisionButton sourceProgramId={program.id} /> : undefined}
+          action={canManageProgram ? <CreatePdtpRevisionButton sourceProgramId={program.id} /> : undefined}
         />
       ) : hasNoAccessibleWorksites ? (
         <EmptyState

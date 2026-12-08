@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { PPA_TIPO_TRABAJO_KEYS } from "@/lib/ppa/types"
 import { validateRut } from "@/lib/rut"
-import { isValidReason, reasonRequiredMessage, reasonSchema } from "./reason-thresholds"
+import { REASON_MIN_LENGTH, isValidReason, reasonRequiredMessage, reasonSchema } from "./reason-thresholds"
 
 // ── Re-export shared ActionState ──────────────────────────────────────────────
 export type { ActionState } from "./masters"
@@ -145,6 +145,12 @@ export const ppaCorrectionDeclareSchema = z.object({
 })
 export type PpaCorrectionDeclareInput = z.infer<typeof ppaCorrectionDeclareSchema>
 
+/**
+ * La comprobación de eficacia es más larga que un motivo: documenta cómo se
+ * verificó el control. Tiene su propio tope; `isValidReason` la cortaba en 1000.
+ */
+export const PPA_EFFECTIVENESS_MAX_LENGTH = 3000
+
 export const ppaVerificationSchema = z.object({
   ppaId: z.string().min(1),
   expectedPpaVersion: z.number().int().positive(),
@@ -152,14 +158,14 @@ export const ppaVerificationSchema = z.object({
   accepted: z.boolean(),
   comment: reasonSchema("la decisión de verificación"),
   effectivenessStatus: z.enum(["effective", "not_required"]).optional(),
-  effectivenessAssessment: z.string().trim().max(3000).optional(),
+  effectivenessAssessment: z.string().trim().max(PPA_EFFECTIVENESS_MAX_LENGTH).optional(),
   segregationExceptionReason: z.string().trim().max(2000).optional(),
 }).superRefine((value, ctx) => {
   if (!value.accepted) return
   if (!value.effectivenessStatus) {
     ctx.addIssue({ code: "custom", path: ["effectivenessStatus"], message: "Evalúa la eficacia del control." })
   }
-  if (!isValidReason(value.effectivenessAssessment ?? "")) {
+  if ((value.effectivenessAssessment ?? "").trim().length < REASON_MIN_LENGTH) {
     ctx.addIssue({ code: "custom", path: ["effectivenessAssessment"], message: "Documenta la evaluación de eficacia." })
   }
 })

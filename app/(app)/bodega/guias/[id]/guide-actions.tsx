@@ -68,8 +68,11 @@ export function GuideActions({
 }: GuideActionsProps) {
   const router = useRouter()
   const { pending, run } = useOperation()
+  const isDispatched = status === "dispatched" || status === "partially_received"
   const [dispatchOpen, setDispatchOpen] = React.useState(false)
-  const [receiveOpen, setReceiveOpen] = React.useState(() => confirmOnOpen && permissions.receive)
+  // `?confirmar=1` sobrevive en la URL: con F5 o un favorito, una guía ya recibida
+  // o anulada abría «Confirmar recepción» vacío. Sólo se abre si hay qué recibir.
+  const [receiveOpen, setReceiveOpen] = React.useState(() => confirmOnOpen && permissions.receive && isDispatched)
   const [cancelOpen, setCancelOpen] = React.useState(false)
   const [receiverWorkerId, setReceiverWorkerId] = React.useState(defaultReceiverWorkerId)
   const [reason, setReason] = React.useState("")
@@ -89,7 +92,6 @@ export function GuideActions({
     })
   }
   const isDraft = status === "draft"
-  const isDispatched = status === "dispatched" || status === "partially_received"
   const canCancel = permissions.cancel
     && status !== "cancelled"
     // Una GDI enlazada ya cotejada tiene acumuladores en la OC; el backend

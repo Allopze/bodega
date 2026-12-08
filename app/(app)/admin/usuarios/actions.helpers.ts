@@ -22,6 +22,10 @@ import type { ActionState } from "@/lib/validation/masters"
 export const SELF_ACCOUNT_GUARD_MESSAGE =
   "No puedes desactivar tu propia cuenta. Pídeselo a otro administrador."
 
+/** Editar la propia ficha no es desactivarla: el aviso dice lo que pasó y adónde ir. */
+export const SELF_EDIT_GUARD_MESSAGE =
+  "Tu propia ficha la edita otro administrador. Tu contraseña y tus avisos se cambian en Mi perfil."
+
 // ── Worksite assignments ──────────────────────────────────────────────────────
 
 export function buildWorksiteAssignments(formData: FormData) {

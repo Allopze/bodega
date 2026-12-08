@@ -8,11 +8,23 @@ import { createPendingPasswordMarker } from "@/lib/auth/password-setup"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 
+/** Tope de días de una suplencia, al crearla y en cada extensión. */
+export const MAX_SUBSTITUTE_VALIDITY_DAYS = 90
+
 const createSubstituteSchema = z.object({
   name: z.string().trim().min(3).max(100),
   email: z.string().trim().email(),
   substituteForUserId: z.string().min(1),
-  validUntilDays: z.number().int().min(1).max(90).default(30),
+  validUntilDays: z.number().int().min(1).max(MAX_SUBSTITUTE_VALIDITY_DAYS).default(30),
+})
+
+/**
+ * Extender reactiva la cuenta: sin tope, `36500` dejaba una suplencia viva un
+ * siglo y un negativo la revivía ya vencida. Mismo tope que la creación.
+ */
+export const extendSubstituteSchema = z.object({
+  userId: z.string().min(1),
+  additionalDays: z.number().int().min(1).max(MAX_SUBSTITUTE_VALIDITY_DAYS),
 })
 
 const ENTITY_TYPE = "user"
@@ -151,6 +163,9 @@ export async function createTemporarySubstituteUser(input: unknown, createdByUse
 }
 
 export async function extendTemporarySubstituteValidity(userId: string, additionalDays: number, updatedByUserId: string, canManageAdmins: boolean) {
+  if (!extendSubstituteSchema.safeParse({ userId, additionalDays }).success) {
+    throw new Error(`La extensión debe ser de 1 a ${MAX_SUBSTITUTE_VALIDITY_DAYS} días.`)
+  }
   return db.transaction(async (tx) => {
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update")
     if (!user || !user.isTemporary) throw new Error("Cuenta temporal no encontrada.")

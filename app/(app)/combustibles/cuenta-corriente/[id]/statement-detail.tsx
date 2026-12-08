@@ -215,11 +215,24 @@ export function AddPaymentDialog({ statementId, pendingAmount }: { statementId: 
   const [method, setMethod] = useState("")
   const [reference, setReference] = useState("")
   const [methodError, setMethodError] = useState("")
+  // El diálogo sigue montado después de revalidar (la página no le pone `key`):
+  // cerrar sin vaciarlo dejaba `step` en «confirm» con el monto anterior en los
+  // campos ocultos, y al reabrir «Registrar pago» un clic en «Confirmar pago»
+  // registraba el mismo pago otra vez.
+  function resetForm() {
+    setStep("form")
+    setPaymentDate(todayInChile())
+    setAmount("")
+    setMethod("")
+    setReference("")
+    setMethodError("")
+  }
   const [state, formAction, isPending] = useActionState<ActionState, FormData>(async (previous, formData) => {
     const result = await addPaymentAction(previous, formData)
     if (result.ok) {
       toast.success(result.message ?? "Pago registrado")
       setOpen(false)
+      resetForm()
     } else {
       setStep("form")
     }
@@ -237,7 +250,9 @@ export function AddPaymentDialog({ statementId, pendingAmount }: { statementId: 
     : Number.isFinite(typed) && typed > maxAmount
       ? `El monto no puede superar lo que falta por pagar (${formatCLP(maxAmount)})`
       : ""
-      function changeOpen(next: boolean) {
+  // Cancelar conserva lo tecleado (se puede reabrir y seguir), pero siempre
+  // vuelve al primer paso: la confirmación nunca es lo primero que se ve.
+  function changeOpen(next: boolean) {
     setOpen(next)
     if (!next) {
       setStep("form")

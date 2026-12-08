@@ -9,7 +9,7 @@ import { clearUserRbacCache } from "@/lib/auth/rbac"
 import { canManageUserInAdminScope } from "@/lib/auth/admin-user-scope"
 import { userUpdateSchema, type ActionState } from "@/lib/validation/masters"
 import {
-  SELF_ACCOUNT_GUARD_MESSAGE,
+  SELF_EDIT_GUARD_MESSAGE,
   buildWorksiteAssignments,
   canManageAdministratorRole,
   validateWorksiteAssignmentScope,
@@ -57,10 +57,11 @@ export async function updateUser(
    * cualquiera con `admin:users` se cambiaba los roles y los permisos a sí
    * mismo, que es justo el acto que el techo de `validateRoleWorksiteRules`
    * quiere impedir: quien puede editar su propia ficha no necesita escalar por
-   * la de otro. Se usa el mismo texto del hermano `toggleUserActive`.
+   * la de otro. El aviso es propio: el de `toggleUserActive` hablaba de
+   * desactivar, que no es lo que la persona intentó.
    */
   if (d.id === session.user.id) {
-    return { ok: false, message: SELF_ACCOUNT_GUARD_MESSAGE }
+    return { ok: false, message: SELF_EDIT_GUARD_MESSAGE }
   }
 
   const current = await db.query.users.findFirst({ where: eq(users.id, d.id) })

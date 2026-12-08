@@ -60,6 +60,7 @@ vi.mock("@/lib/auth/password-setup", () => ({
 }))
 vi.mock("../actions.helpers", () => ({
   SELF_ACCOUNT_GUARD_MESSAGE: "No puedes desactivar tu propia cuenta. Pídeselo a otro administrador.",
+  SELF_EDIT_GUARD_MESSAGE: "Tu propia ficha la edita otro administrador. Tu contraseña y tus avisos se cambian en Mi perfil.",
   buildWorksiteAssignments: vi.fn(() => []),
   validateWorksiteAssignmentScope: vi.fn(() => null),
   validateRoleWorksiteRules: mockValidateRoleWorksiteRules,
@@ -171,7 +172,8 @@ describe("el techo llega a las acciones", () => {
     const res = await updateUser(prevState, formData({ id: "user-secretaria", email: "secretaria@chome.cl" }))
 
     expect(res.ok).toBe(false)
-    expect(res.message).toBe("No puedes desactivar tu propia cuenta. Pídeselo a otro administrador.")
+    // El aviso dice lo que pasó (editar) y adónde ir, no «desactivar».
+    expect(res.message).toBe("Tu propia ficha la edita otro administrador. Tu contraseña y tus avisos se cambian en Mi perfil.")
     expect(mockValidateRoleWorksiteRules).not.toHaveBeenCalled()
     expect(mockInsertValues).not.toHaveBeenCalled()
     expect(mockRecordAudit).not.toHaveBeenCalled()
