@@ -99,9 +99,19 @@ test.describe("Flota module", () => {
 
       // La baja exige un motivo de al menos 10 caracteres: con uno corto el servidor lo dice y nada cambia.
       // Baja y reactivación viven en «Más acciones» de la ficha (UIUX-198).
-      await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
+      const moreActions = page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true })
+      // El diálogo se abre desde un ítem de menú que desaparece al cerrarse el menú: al cancelar, el foco vuelve a
+      // «Más acciones» y no al `<body>` (revisión UI/UX 2026-12-08; lo resuelve `useReturnFocus` de `DialogContent`).
+      await moreActions.click()
       await page.getByRole("menuitem", { name: "Dar de baja", exact: true }).click()
       const baja = page.getByRole("dialog", { name: `Dar de baja ${CODE}` })
+      await expect(baja).toBeVisible()
+      await baja.getByRole("button", { name: "Cancelar", exact: true }).click()
+      await expect(baja).toBeHidden()
+      await expect(moreActions).toBeFocused()
+
+      await moreActions.click()
+      await page.getByRole("menuitem", { name: "Dar de baja", exact: true }).click()
       await expect(baja).toBeVisible()
       await baja.getByLabel("Motivo", { exact: false }).fill("corto")
       await baja.getByRole("button", { name: "Dar de baja", exact: true }).click()
