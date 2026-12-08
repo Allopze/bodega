@@ -54,8 +54,15 @@ export function PhysicalInventoryPanel({
   // después de revalidar, así que sin cerrarla seguiría abierta sobre datos
   // viejos (antes la cerraba el remontaje de toda la plataforma).
   const [state, action, pending] = useFormAction<ActionState>(async (prev, formData) => {
-    const result = await closePhysicalInventoryCountAction(prev, formData)
-    setConfirmOpen(false)
+    let result: ActionState
+    try {
+      result = await closePhysicalInventoryCountAction(prev, formData)
+    } finally {
+      // También cuando la acción lanza (sin red, un 500): `useFormAction` la
+      // atrapa y su mensaje sale en el aviso del panel, que con el diálogo
+      // abierto quedaba tapado y la persona no sabía si el conteo se cerró.
+      setConfirmOpen(false)
+    }
     if (result.ok) {
       if (result.message) toast.success(result.message)
       formRef.current?.reset()
@@ -224,8 +231,8 @@ export function PhysicalInventoryPanel({
         </Field>
 
         {state.ok === false && state.message && state !== INITIAL_STATE && (
-          <p className="text-sm text-[var(--color-danger)] flex items-center gap-1.5">
-            <Warning size={14} /> {state.message}
+          <p role="alert" className="text-sm text-[var(--color-danger-ink)] flex items-center gap-1.5">
+            <Warning size={14} aria-hidden /> {state.message}
           </p>
         )}
 
