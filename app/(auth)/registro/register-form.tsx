@@ -11,7 +11,7 @@ import { Callout } from "@/components/ui/callout"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
-import { normalizePassword } from "@/app/(auth)/password-policy"
+import { normalizePassword } from "@/lib/auth/password-policy"
 import { registerUser } from "./actions"
 
 interface RegisterFormProps {

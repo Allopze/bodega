@@ -22,7 +22,6 @@ export function StockSection({
   worksites,
   stockByWorksite,
   receivingHref,
-  canExportStock,
   canDeliver = false,
   canAdjust = false,
   hasFilters = false,
@@ -31,7 +30,6 @@ export function StockSection({
   worksites: WorksiteOption[]
   stockByWorksite: Record<string, WorksiteStockWithProduct[]>
   receivingHref?: string
-  canExportStock?: boolean
   /** Habilitan el menú de acciones de cada fila de la tabla. */
   canDeliver?: boolean
   canAdjust?: boolean
@@ -80,7 +78,7 @@ export function StockSection({
             title="Sin coincidencias"
             description="Ningún producto coincide con los filtros aplicados. Quita alguno para ver más."
             action={
-              <Link href="/bodega" className="inline-flex min-h-11 items-center sm:min-h-8 justify-center gap-2 rounded-[var(--radius)] bg-[var(--color-primary)] px-4 text-[13px] font-semibold text-white transition-[background-color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] hover:bg-[var(--color-primary-strong)]">
+              <Link href="/bodega" className="inline-flex min-h-11 items-center sm:min-h-8 justify-center gap-2 rounded-[var(--radius)] bg-[var(--color-primary)] px-4 text-sm font-semibold text-white transition-[background-color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] hover:bg-[var(--color-primary-strong)]">
                 Limpiar filtros
               </Link>
             }
@@ -93,7 +91,7 @@ export function StockSection({
             action={receivingHref ? (
               <Link
                 href={receivingHref}
-                className="inline-flex h-8 items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--color-primary)] px-4 text-[13px] font-semibold text-white transition-[background-color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] hover:bg-[var(--color-primary-strong)]"
+                className="inline-flex h-8 items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--color-primary)] px-4 text-sm font-semibold text-white transition-[background-color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] hover:bg-[var(--color-primary-strong)]"
               >
                 Ver recepciones
                 <ArrowRight size={14} aria-hidden />
@@ -109,7 +107,6 @@ export function StockSection({
     <div className="space-y-4">
       <StockTable
         worksites={worksitesWithStock}
-        canExport={canExportStock}
         canDeliver={canDeliver}
         canAdjust={canAdjust}
       />
@@ -139,16 +136,12 @@ export function StockSection({
 
 export function KardexSection({
   movements,
-  worksites,
-  canExport,
   canOpenWorkOrder = false,
   canOpenMaintenanceRecord = false,
   pagination,
   searchParams,
 }: {
   movements: InventoryMovementWithRelations[]
-  worksites: WorksiteOption[]
-  canExport: boolean
   /** Los folios de la OT y del registro de mantención enlazan sólo con permiso para abrirlos. */
   canOpenWorkOrder?: boolean
   canOpenMaintenanceRecord?: boolean
@@ -173,8 +166,6 @@ export function KardexSection({
     <>
       <KardexTable
         movements={movements}
-        worksites={worksites}
-        canExport={canExport}
         canOpenWorkOrder={canOpenWorkOrder}
         canOpenMaintenanceRecord={canOpenMaintenanceRecord}
         searchQuery={searchQuery}

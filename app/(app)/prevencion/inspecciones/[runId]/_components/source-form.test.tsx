@@ -49,7 +49,12 @@ describe("SourceFormViewer", () => {
   it("un PDF sigue yendo en un visor incrustado, sin controles de zoom", () => {
     const { container } = render(<SourceFormViewer documents={[runDocument("planilla.pdf")]} />)
 
-    expect(container.querySelector("object")).toHaveAttribute("data", "/api/prevencion/inspecciones/documento/planilla.pdf")
+    // M21: un `<object>` choca con `object-src 'none'` de la CSP; va en un
+    // `<iframe>` sin `sandbox`, que es lo único en que Chrome pinta su visor.
+    const frame = container.querySelector("iframe")
+    expect(frame).toHaveAttribute("src", "/api/prevencion/inspecciones/documento/planilla.pdf")
+    expect(frame).not.toHaveAttribute("sandbox")
+    expect(container.querySelector("object")).toBeNull()
     expect(screen.queryByRole("button", { name: "Ampliar la planilla" })).toBeNull()
   })
 

@@ -10,6 +10,7 @@ import {
 import { nanoid } from "@/lib/id"
 import { recordAudit } from "@/lib/audit"
 import { fuelSupplierIdForProvider } from "./fuel-sources"
+import { plateMatchKey } from "./xlsx-utils"
 import { fingerprintProviderRow, type ProviderValidationResult, type ProviderRowInput } from "./provider-validation"
 
 /** Una consulta por proveedor y por corrida: el catálogo puede cambiar entre
@@ -223,6 +224,37 @@ export interface CopecOpenRejection {
    * se marca como revisada (`dismissed`).
    */
   isCorrection: boolean
+  /**
+   * Lo que la corrección reemplazaría: las cargas ya registradas con la misma
+   * guía (o el mismo vehículo y día) y la misma patente. Vacío si no es
+   * corrección o si la carga previa ya no está. Sin esto se aprobaba la cifra
+   * nueva sin ver contra qué se comparaba (M7, revisión 2026-12-08).
+   */
+  previous: CopecPreviousEvidence[]
+}
+
+/** Una carga ya registrada que una corrección del proveedor reemplazaría. */
+export interface CopecPreviousEvidence {
+  quantity: number | null
+  amount: number | null
+  occurredAt: string | null
+}
+
+/** Sufijo con que se registra una corrección propuesta; igual al de `copec-sync.ts`. */
+const CORRECTION_REVIEW_SUFFIX = ":correction-review"
+
+/**
+ * El prefijo que comparten una corrección y la carga que reemplaza: la guía, o
+ * el vehículo y el día, hasta `sig:` (ver `hasPossibleCopecCorrection`).
+ */
+function correctionPrefix(sourceRowKey: string): string | null {
+  const index = sourceRowKey.lastIndexOf(":sig:")
+  return index < 0 ? null : sourceRowKey.slice(0, index + 1)
+}
+
+/** Copec reutiliza guías entre vehículos: una carga de otra patente no es la reemplazada. */
+function samePlate(left: string | null, right: string | null): boolean {
+  return !left || !right || plateMatchKey(left) === plateMatchKey(right)
 }
 
 /** Códigos que son propuestas de corrección: su resolución cambia la evidencia. */
@@ -252,7 +284,55 @@ export async function listOpenCopecRejections(options: { limit?: number } = {}):
       createdAt: true,
     },
   })
-  return rows.map((row) => ({ ...row, status: "open" as const, isCorrection: isCorrectionReviewCode(row.code) }))
+  const previous = await previousEvidenceFor(rows.filter((row) => isCorrectionReviewCode(row.code)))
+  return rows.map((row) => ({
+    ...row,
+    status: "open" as const,
+    isCorrection: isCorrectionReviewCode(row.code),
+    previous: isCorrectionReviewCode(row.code) ? previous.get(row.id) ?? [] : [],
+  }))
+}
+
+/**
+ * Las cargas ya registradas que cada corrección reemplazaría, con la misma
+ * relación que la detecta (`hasPossibleCopecCorrection`): mismo prefijo de guía
+ * o de vehículo y día, misma patente, y sin contar otra propuesta en revisión ni
+ * una carga ya reemplazada. Una sola consulta para toda la página.
+ */
+async function previousEvidenceFor(corrections: Array<{ id: string; sourceAccount: string; sourceRowKey: string; sourcePlate: string | null }>) {
+  const byCorrection = new Map<string, CopecPreviousEvidence[]>()
+  const keyed = corrections.flatMap((row) => {
+    const prefix = correctionPrefix(row.sourceRowKey)
+    return prefix ? [{ ...row, prefix }] : []
+  })
+  if (keyed.length === 0) return byCorrection
+  // `:sig:` aparece una sola vez en la clave (la guía va como digest): el prefijo
+  // en SQL es lo que hay hasta ese marcador, inclusive el primer «:».
+  const prefixSql = sql<string>`left(${fuelProviderTransactions.sourceRowKey}, strpos(${fuelProviderTransactions.sourceRowKey}, ':sig:'))`
+  const priors = await db.select({
+    sourceAccount: fuelProviderTransactions.sourceAccount,
+    sourceRowKey: fuelProviderTransactions.sourceRowKey,
+    sourcePlate: fuelProviderTransactions.sourcePlate,
+    quantity: fuelProviderTransactions.quantity,
+    amount: fuelProviderTransactions.amount,
+    occurredAt: fuelProviderTransactions.occurredAt,
+    prefix: prefixSql,
+  }).from(fuelProviderTransactions).where(and(
+    eq(fuelProviderTransactions.provider, "copec"),
+    inArray(fuelProviderTransactions.sourceAccount, [...new Set(keyed.map((row) => row.sourceAccount))]),
+    ne(fuelProviderTransactions.status, "superseded"),
+    ne(fuelProviderTransactions.status, "replaced"),
+    inArray(prefixSql, [...new Set(keyed.map((row) => row.prefix))]),
+  )).orderBy(fuelProviderTransactions.occurredAt)
+  for (const row of keyed) {
+    byCorrection.set(row.id, priors
+      .filter((prior) => prior.sourceAccount === row.sourceAccount
+        && prior.prefix === row.prefix
+        && !prior.sourceRowKey.endsWith(CORRECTION_REVIEW_SUFFIX)
+        && samePlate(prior.sourcePlate, row.sourcePlate))
+      .map(({ quantity, amount, occurredAt }) => ({ quantity, amount, occurredAt })))
+  }
+  return byCorrection
 }
 
 export interface RejectionResolution {
@@ -263,6 +343,9 @@ export interface RejectionResolution {
   actorUserId: string
   actorEmail?: string | null
 }
+
+/** Varias observaciones decididas juntas, con un solo motivo. */
+export type RejectionBatchResolution = Omit<RejectionResolution, "rejectionId"> & { rejectionIds: string[] }
 
 /**
  * Cierra una fila de revisión del proveedor con actor, motivo y auditoría.
@@ -279,52 +362,80 @@ export interface RejectionResolution {
  * bajaría y la pantalla seguiría pidiendo lo mismo.
  */
 export async function resolveFuelProviderRejection(input: RejectionResolution): Promise<{ ok: true }> {
+  const { rejectionId, ...rest } = input
+  await resolveFuelProviderRejections({ ...rest, rejectionIds: [rejectionId] })
+  return { ok: true }
+}
+
+/**
+ * Lo mismo para un grupo, todo o nada (revisión 2026-12-06): antes la acción
+ * resolvía de a una fuera de una transacción común, así que una fila que otra
+ * persona ya había cerrado dejaba el grupo a medias —unas resueltas con
+ * auditoría, otras abiertas— y el mensaje decía que había fallado. Las filas se
+ * leen bloqueadas dentro de la transacción: dos personas que deciden el mismo
+ * grupo a la vez no pueden cerrarlo dos veces.
+ */
+export async function resolveFuelProviderRejections(input: RejectionBatchResolution): Promise<{ ok: true; resolved: number }> {
   const reason = input.reason.trim()
   if (reason.length < 10) throw new Error("Escribe el motivo de la decisión (al menos 10 caracteres)")
-  const [rejection] = await db.select().from(fuelProviderRejections).where(eq(fuelProviderRejections.id, input.rejectionId)).limit(1)
-  if (!rejection) throw new Error("La observación no existe")
-  if (rejection.status !== "open") throw new Error("La observación ya fue resuelta")
-  // Aprobar = la fila del proveedor reemplaza a la carga anterior. Eso sólo tiene
-  // sentido para una corrección: aprobar una fila inválida la marcaría
-  // `superseded` con `correction_approved` sin que haya nada que la reemplace.
-  if (input.status === "resolved" && !isCorrectionReviewCode(rejection.code)) {
-    throw new Error("Sólo una corrección del proveedor se puede aprobar; esta fila se marca como revisada")
-  }
+  const ids = [...new Set(input.rejectionIds)].sort()
+  if (ids.length === 0) throw new Error("Elige al menos una observación")
 
   const now = new Date().toISOString()
-  const account = rejection.sourceAccount
-  const reviewIdentity = `row:${rejection.provider}:${account}:${rejection.sourceRowKey}`
   await db.transaction(async (tx) => {
-    await tx.update(fuelProviderRejections).set({
-      status: input.status,
-      resolvedBy: input.actorUserId,
-      resolvedAt: now,
-    }).where(eq(fuelProviderRejections.id, rejection.id))
-    // La observación deja de contar como trabajo pendiente del mes.
-    await tx.update(fuelProviderTransactions).set({
-      status: input.status === "resolved" ? "superseded" : "excluded",
-      resolutionCode: input.status === "resolved" ? "correction_approved" : "correction_dismissed",
-      resolutionMessage: reason,
-      updatedAt: now,
-    }).where(and(
-      eq(fuelProviderTransactions.provider, rejection.provider),
-      eq(fuelProviderTransactions.sourceAccount, account),
-      eq(fuelProviderTransactions.identityKey, reviewIdentity),
-      eq(fuelProviderTransactions.status, "pending"),
-    ))
-    await recordAudit({
-      userId: input.actorUserId,
-      userEmail: input.actorEmail ?? undefined,
-      action: "status_change",
-      entityType: "fuel_provider_rejection",
-      entityId: rejection.id,
-      entityCode: `${rejection.code} ${rejection.sourcePlate ?? rejection.sourceRowKey}`.slice(0, 120),
-      oldState: { status: rejection.status },
-      newState: { status: input.status, code: rejection.code, sourceAccount: account },
-      reason,
-    }, tx)
+    const rejections = await tx.select().from(fuelProviderRejections)
+      .where(inArray(fuelProviderRejections.id, ids))
+      .orderBy(fuelProviderRejections.id)
+      .for("update")
+    if (rejections.length !== ids.length) {
+      throw new Error(ids.length === 1 ? "La observación no existe" : "Alguna de las observaciones ya no existe: recarga la lista")
+    }
+    for (const rejection of rejections) {
+      if (rejection.status !== "open") {
+        throw new Error(ids.length === 1 ? "La observación ya fue resuelta" : "Alguna de las observaciones ya fue resuelta por otra persona: recarga la lista")
+      }
+      // Aprobar = la fila del proveedor reemplaza a la carga anterior. Eso sólo tiene
+      // sentido para una corrección: aprobar una fila inválida la marcaría
+      // `superseded` con `correction_approved` sin que haya nada que la reemplace.
+      if (input.status === "resolved" && !isCorrectionReviewCode(rejection.code)) {
+        throw new Error("Sólo una corrección del proveedor se puede aprobar; esta fila se marca como revisada")
+      }
+    }
+
+    for (const rejection of rejections) {
+      const account = rejection.sourceAccount
+      const reviewIdentity = `row:${rejection.provider}:${account}:${rejection.sourceRowKey}`
+      await tx.update(fuelProviderRejections).set({
+        status: input.status,
+        resolvedBy: input.actorUserId,
+        resolvedAt: now,
+      }).where(eq(fuelProviderRejections.id, rejection.id))
+      // La observación deja de contar como trabajo pendiente del mes.
+      await tx.update(fuelProviderTransactions).set({
+        status: input.status === "resolved" ? "superseded" : "excluded",
+        resolutionCode: input.status === "resolved" ? "correction_approved" : "correction_dismissed",
+        resolutionMessage: reason,
+        updatedAt: now,
+      }).where(and(
+        eq(fuelProviderTransactions.provider, rejection.provider),
+        eq(fuelProviderTransactions.sourceAccount, account),
+        eq(fuelProviderTransactions.identityKey, reviewIdentity),
+        eq(fuelProviderTransactions.status, "pending"),
+      ))
+      await recordAudit({
+        userId: input.actorUserId,
+        userEmail: input.actorEmail ?? undefined,
+        action: "status_change",
+        entityType: "fuel_provider_rejection",
+        entityId: rejection.id,
+        entityCode: `${rejection.code} ${rejection.sourcePlate ?? rejection.sourceRowKey}`.slice(0, 120),
+        oldState: { status: rejection.status },
+        newState: { status: input.status, code: rejection.code, sourceAccount: account },
+        reason,
+      }, tx)
+    }
   })
-  return { ok: true }
+  return { ok: true, resolved: ids.length }
 }
 
 /**

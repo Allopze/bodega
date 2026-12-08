@@ -169,25 +169,52 @@ export async function resetTemplate(
 }
 
 /**
- * Seed default templates into the database.
- * Only inserts templates that don't already exist.
+ * Crea las plantillas base que falten; las que existen (editadas o no) no se
+ * tocan. Devuelve las claves creadas para que la pantalla diga cuántas fueron.
+ *
+ * M25 (revisión UI/UX 2026-12-08): no auditaba y la acción decía «creadas»
+ * aunque no faltara ninguna. Cada alta deja su fila `create` de
+ * `email_template` en la misma transacción, como editar y restaurar dejan la
+ * suya; `onConflictDoNothing` cubre dos restauraciones simultáneas sin que la
+ * segunda falle por la clave única ni cuente como propia la que creó la otra.
  */
-export async function seedDefaultTemplates(): Promise<void> {
-  const existing = await getAllTemplates()
-  const existingKeys = new Set(existing.map((t) => t.key))
+export async function seedDefaultTemplates(
+  actor: { userId: string; userEmail?: string },
+): Promise<{ created: string[] }> {
+  return db.transaction(async (tx) => {
+    const existing = await tx.select({ key: emailTemplates.key }).from(emailTemplates)
+    const existingKeys = new Set(existing.map((t) => t.key))
+    const created: string[] = []
 
-  for (const tmpl of DEFAULT_TEMPLATES) {
-    if (existingKeys.has(tmpl.key)) continue
+    for (const tmpl of DEFAULT_TEMPLATES) {
+      if (existingKeys.has(tmpl.key)) continue
 
-    await db.insert(emailTemplates).values({
-      id:        nanoid(),
-      key:       tmpl.key,
-      name:      tmpl.name,
-      subject:   tmpl.subject,
-      bodyHtml:  tmpl.bodyHtml,
-      isDefault: true,
-    })
-  }
+      const inserted = await tx.insert(emailTemplates).values({
+        id:        nanoid(),
+        key:       tmpl.key,
+        name:      tmpl.name,
+        subject:   tmpl.subject,
+        bodyHtml:  tmpl.bodyHtml,
+        isDefault: true,
+      })
+        .onConflictDoNothing({ target: emailTemplates.key })
+        .returning({ key: emailTemplates.key })
+      if (inserted.length === 0) continue
+
+      created.push(tmpl.key)
+      await recordAudit({
+        userId:     actor.userId,
+        userEmail:  actor.userEmail,
+        action:     "create",
+        entityType: "email_template",
+        entityId:   tmpl.key,
+        newState:   { name: tmpl.name, subject: tmpl.subject, isDefault: true },
+        reason:     "Plantilla base restaurada desde /admin/plantillas",
+      }, tx)
+    }
+
+    return { created }
+  })
 }
 
 

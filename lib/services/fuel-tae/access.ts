@@ -18,6 +18,7 @@ import { cleanRut } from "@/lib/rut"
 import { recordAudit } from "@/lib/audit"
 import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import type { TaeAccessConfig } from "./types"
+import { TaeLinkUnavailable } from "./errors"
 
 export function hashToken(value: string) {
   return createHash("sha256").update(value).digest("hex")
@@ -28,9 +29,9 @@ export async function getActiveLink(accessToken: string) {
   const link = await db.query.fuelTaePublicLinks.findFirst({
     where: eq(fuelTaePublicLinks.tokenHash, hashToken(accessToken)),
   })
-  if (!link || link.revokedAt || (link.expiresAt && new Date(link.expiresAt) <= new Date())) {
-    throw new Error("Este enlace TAE no está disponible")
-  }
+  if (!link) throw new Error("Este enlace TAE no está disponible")
+  if (link.revokedAt) throw new TaeLinkUnavailable("revoked")
+  if (link.expiresAt && new Date(link.expiresAt) <= new Date()) throw new TaeLinkUnavailable("expired")
   return link
 }
 

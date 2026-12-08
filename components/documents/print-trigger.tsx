@@ -28,8 +28,11 @@ export interface PrintTriggerProps {
  * acta de TI y guía de despacho— con diferencias accidentales: sólo una
  * variante manejaba el error con `role="alert"`, las demás usaban `status`
  * (educado, y el lector lo anuncia cuando le toca en la cola). Un arreglo del
- * botón había que repetirlo cinco veces (UIUX-138). Cada ruta conserva su
- * envoltorio de una línea para fijar su rótulo de vuelta.
+ * botón había que repetirlo cinco veces (UIUX-138). Las hojas lo usan
+ * directo y fijan su rótulo con `backLabel`; sólo quedan dos envoltorios con
+ * motivo: el acta de TI (su vuelta usa el historial, y una función no viaja
+ * desde un componente de servidor) y el acta SST, que Prevención importa por
+ * su ruta.
  */
 export function PrintTrigger({
   pdfHref,

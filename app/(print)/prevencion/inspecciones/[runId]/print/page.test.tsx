@@ -69,7 +69,10 @@ describe("página de impresión del acta de inspección", () => {
 
   it("conserva las salidas de siempre: sin permiso va a /login y sin la inspección es 404", async () => {
     mocks.requirePermission.mockRejectedValueOnce(new Error("Unauthorized"))
-    await expect(InspectionPrintPage(params("run-page-2"))).rejects.toThrow("redirect:/login")
+    // Con `callbackUrl`, como el resto de las vistas de impresión: tras el login vuelve al acta.
+    await expect(InspectionPrintPage(params("run-page-2"))).rejects.toThrow(
+      `redirect:/login?callbackUrl=${encodeURIComponent("/prevencion/inspecciones/run-page-2/print")}`,
+    )
 
     mocks.requirePermission.mockResolvedValue({ user: { id: "u1" } })
     mocks.loadData.mockResolvedValue(null)

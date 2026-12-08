@@ -51,6 +51,19 @@ export const EMPTY_DRAFT: FieldLoadDraft = {
 
 export type FieldLoadPhotos = Partial<Record<TaeEvidenceKind, File>>
 
+/**
+ * Lo que el borrador recuerda de la verificación por RUT (revisión 2026-12-08,
+ * M4). No es la verificación: ésa la escribe sólo una respuesta del servidor en
+ * el caché de identidades, sellada con el alias de la carga. Esto dice a cuál
+ * de esas verificaciones sigue apuntando la carga en curso, para que recargar la
+ * página no la pierda. `null`: la persona se escribió a mano o se pulsó «Cambiar».
+ */
+export interface FieldDraftIdentity {
+  loadAlias: string
+  driverWorkerId: string | null
+  supervisorWorkerId: string | null
+}
+
 export type SubmitOutcome =
   /** `detail` es lo que el anfitrión quiera mostrar en su pantalla final (`renderSent`); el formulario no lo mira. */
   | { kind: "sent"; href?: string; detail?: unknown }

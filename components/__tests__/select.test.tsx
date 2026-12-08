@@ -87,6 +87,60 @@ describe("Select", () => {
     expect(screen.getByRole("textbox", { name: "Buscar en opciones" })).toBeVisible()
   })
 
+  /*
+   * Revisión UI/UX 2026-12-08 (Baja): con las opciones envueltas en un
+   * componente propio el conteo estático no las ve y el del DOM sólo corría si
+   * el padre re-renderizaba: la lista larga abría sin buscador (o le aparecía
+   * con un salto). Aquí el padre no re-renderiza al abrir.
+   */
+  it("con las opciones envueltas en un componente propio, la lista larga abre con buscador", () => {
+    function Trabajadores() {
+      return (
+        <>
+          {Array.from({ length: 9 }, (_, index) => (
+            <SelectItem key={index} value={`t${index}`}>{`Trabajador ${index + 1}`}</SelectItem>
+          ))}
+        </>
+      )
+    }
+    render(
+      <Select value="">
+        <SelectTrigger aria-label="Trabajador">
+          <SelectValue placeholder="Todos" />
+        </SelectTrigger>
+        <SelectContent>
+          <Trabajadores />
+        </SelectContent>
+      </Select>,
+    )
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Trabajador" }))
+
+    expect(screen.getAllByRole("option")).toHaveLength(9)
+    expect(screen.getByRole("textbox", { name: "Buscar en opciones" })).toBeVisible()
+  })
+
+  it("con las opciones envueltas y una lista corta, sigue sin buscador", () => {
+    function Urgencias() {
+      return <>{["Alta", "Media", "Baja"].map((label) => <SelectItem key={label} value={label}>{label}</SelectItem>)}</>
+    }
+    render(
+      <Select value="">
+        <SelectTrigger aria-label="Urgencia">
+          <SelectValue placeholder="Todas" />
+        </SelectTrigger>
+        <SelectContent>
+          <Urgencias />
+        </SelectContent>
+      </Select>,
+    )
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Urgencia" }))
+
+    expect(screen.getAllByRole("option")).toHaveLength(3)
+    expect(screen.queryByRole("textbox", { name: "Buscar en opciones" })).not.toBeInTheDocument()
+  })
+
   it("prefers the children of SelectValue over the selected option's label", () => {
     render(
       <Select value="miper-5x5">

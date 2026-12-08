@@ -28,14 +28,33 @@ export type { ColumnDef, DataTableProps, SortValue } from "./data-table.types"
  */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ].*)?$/
 
-function compareSortValues(a: SortValue, b: SortValue): number {
-  if (a == null && b == null) return 0
-  if (a == null) return -1
-  if (b == null) return 1
+/**
+ * Comparación natural: los dígitos dentro del texto valen como número, así que
+ * «TR-9» va antes que «TR-10» (con `numeric: false` iba después). Sin
+ * distinguir mayúsculas ni tildes, como el resto del orden en español.
+ */
+const NATURAL_ORDER = new Intl.Collator("es", { numeric: true, sensitivity: "base" })
+
+/** Dos valores con dato: números, fechas y booleanos por valor; el resto como texto natural. */
+function compareSortValues(a: Exclude<SortValue, null | undefined>, b: Exclude<SortValue, null | undefined>): number {
   const at = toComparable(a)
   const bt = toComparable(b)
   if (typeof at === "number" && typeof bt === "number") return at - bt
-  return String(at).localeCompare(String(bt), "es", { sensitivity: "base", numeric: false })
+  return NATURAL_ORDER.compare(String(at), String(bt))
+}
+
+/**
+ * Orden de dos filas en la dirección pedida. Las celdas sin dato van siempre al
+ * final, en ascendente y en descendente: antes encabezaban el ascendente y quien
+ * ordenaba por fecha veía primero una pantalla de «—».
+ */
+function compareForSort(a: SortValue, b: SortValue, dir: "asc" | "desc"): number {
+  if (a == null || b == null) {
+    if (a == null && b == null) return 0
+    return a == null ? 1 : -1
+  }
+  const cmp = compareSortValues(a, b)
+  return dir === "asc" ? cmp : -cmp
 }
 
 /** Número, marca de tiempo para fechas y booleanos; el resto se compara como texto. */
@@ -192,15 +211,13 @@ const DataTableInner = <T extends object>({
     }
   }, [caption, columns.length, enableColumnToggle, rows])
   // Misma idea para el orden: una columna ordenable sin `accessor`/`sortValue`
-  // cuya clave no existe en la fila ordena por `undefined` y anuncia un orden
-  // falso. El aviso queda para desarrollo (una columna condicional puede no
-  // tener la clave en la primera fila); el comportamiento correcto es siempre el
-  // mismo: esa columna no se ofrece como ordenable.
+  // cuya clave no existe en ninguna fila ordena por `undefined` y anuncia un
+  // orden falso. El aviso queda para desarrollo; el comportamiento correcto es
+  // siempre el mismo: esa columna no se ofrece como ordenable.
   React.useEffect(() => {
-    const sample = rows[0]
-    if (process.env.NODE_ENV === "production" || !sample) return
+    if (process.env.NODE_ENV === "production" || rows.length === 0) return
     for (const col of columns) {
-      if (col.sortable && !isSortableColumn(col, sample)) {
+      if (col.sortable && !isSortableColumn(col, rows)) {
         console.warn(
           `[DataTable] "${caption}": la columna ordenable "${col.key}" no existe en la fila. ` +
           "Declara `accessor` (o `sortValue`) o usa como `key` el campo real: mientras no lo hagas, la columna no se ordena.",
@@ -214,10 +231,10 @@ const DataTableInner = <T extends object>({
    * botón de orden ni `aria-sort`: antes se pintaban los dos y el lector
    * anunciaba «orden ascendente» sobre un orden arbitrario (UIUX-18).
    */
-  const sortableKeys = React.useMemo(() => {
-    const sample = rows[0]
-    return new Set(columns.filter((col) => isSortableColumn(col, sample)).map((col) => col.key))
-  }, [columns, rows])
+  const sortableKeys = React.useMemo(
+    () => new Set(columns.filter((col) => isSortableColumn(col, rows)).map((col) => col.key)),
+    [columns, rows],
+  )
 
 
 
@@ -281,10 +298,7 @@ const DataTableInner = <T extends object>({
     const column = columns.find((col) => col.key === activeSortKey)
     if (!column) return filtered
     const valueOf = sortValueOf(column)
-    return [...filtered].sort((a, b) => {
-      const cmp = compareSortValues(valueOf(a), valueOf(b))
-      return sortDir === "asc" ? cmp : -cmp
-    })
+    return [...filtered].sort((a, b) => compareForSort(valueOf(a), valueOf(b), sortDir))
   }, [filtered, activeSortKey, sortDir, columns, disableSort])
   // ── Paginate ─────────────────────────────────────────────────────────────────
   const totalFiltered = sorted.length

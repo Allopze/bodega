@@ -96,10 +96,22 @@ const baseProps: DetailViewProps = {
 describe("DocumentDetailView", () => {
   const currentVersion = baseProps.bundle.versions[0]!
 
+  it("un SVG no se previsualiza: la ruta lo sirve como descarga y el iframe la dispararía", () => {
+    render(<DocumentDetailView {...baseProps} bundle={{
+      ...baseProps.bundle,
+      versions: [{ ...currentVersion, fileName: "plano.svg", mimeType: "image/svg+xml" }],
+    }} />)
+
+    expect(screen.queryByTitle("Previsualización de plano.svg")).toBeNull()
+    expect(screen.getByText(/Vista previa no disponible para este formato/)).toBeInTheDocument()
+  })
+
   it("renders an inline preview and explicit download for the current version", () => {
     render(<DocumentDetailView {...baseProps} />)
 
     expect(screen.getByTitle("Previsualización de procedimiento.pdf")).toHaveAttribute("src", "/api/prevencion/documentacion/sdoc-1")
+    // M21: Chrome no pinta su visor de PDF dentro de un iframe con `sandbox`.
+    expect(screen.getByTitle("Previsualización de procedimiento.pdf")).not.toHaveAttribute("sandbox")
     expect(screen.getByRole("link", { name: /Descargar archivo/i })).toHaveAttribute("href", "/api/prevencion/documentacion/sdoc-1?download=1")
     expect(screen.queryByRole("tab", { name: /Asociaciones/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("tab", { name: /Acuses/i })).not.toBeInTheDocument()

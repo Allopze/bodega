@@ -33,4 +33,12 @@ describe("Resumen de TI: el tile de tickets abiertos lleva a su subconjunto (UIU
     expect(TICKETS).toContain("Requiere tu atención (${attentionCount})")
     expect(TICKETS).toContain("Filtrar por atención requerida")
   })
+
+  it("«Requiere tu atención» es lo de quien mira, no todos los abiertos: su propio parámetro y su conteo en el servidor", () => {
+    // El grupo `estado=abiertos` sigue siendo el destino del tile; la atención va en `atencion=1`.
+    expect(TICKETS).toContain('single(sp.atencion) === "1"')
+    expect(TICKETS).toContain("countTickets({ ...baseFilters, attention: attentionViewer })")
+    // La suma de los estados abiertos del alcance era el contador de antes.
+    expect(TICKETS).not.toContain("IT_TICKET_OPEN_STATUSES.reduce")
+  })
 })

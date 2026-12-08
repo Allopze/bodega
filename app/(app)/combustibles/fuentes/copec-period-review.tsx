@@ -15,6 +15,10 @@
  * de producción eran, en su mayoría, nueve cargas de la misma tarjeta sin
  * estanque, y decidirlas de a una obligaba a escribir nueve veces el mismo
  * motivo. La lista siempre dice cuántas filas hay en total.
+ *
+ * Una corrección del proveedor no se agrupa (M7, revisión 2026-12-08): cada una
+ * cambia una carga distinta, así que va sola, con la carga registrada al lado de
+ * la propuesta, y se aprueba sabiendo qué cifra reemplaza a cuál.
  */
 
 import * as React from "react"
@@ -26,8 +30,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Pagination } from "@/components/ui/pagination"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
-import { formatDateTime, formatQty } from "@/lib/utils"
+import { formatCLP, formatDateTime, formatQty } from "@/lib/utils"
 import type { CopecCoverageStatusView, CopecSyncStateView } from "@/lib/combustibles/copec-sync"
+import type { CopecPreviousEvidence } from "@/lib/combustibles/fuel-provider-ledger"
 import { COPEC_CHANNEL_SHORT_LABELS } from "@/lib/combustibles/source-labels"
 import { resolveCopecPeriodWithIssuesAction, resolveCopecRejectionAction } from "./copec-review-actions"
 
@@ -61,7 +66,10 @@ const REJECTION_REASON: Record<string, string> = {
 
 type Rejection = CopecSyncStateView["openRejections"][number]
 
-/** Un grupo de filas abiertas: misma causa, misma tarjeta o patente y misma cuenta. */
+/**
+ * Un grupo de filas abiertas: misma causa, misma tarjeta o patente y misma
+ * cuenta. Una corrección del proveedor es siempre un grupo de una fila.
+ */
 interface RejectionGroup {
   key: string
   ids: string[]
@@ -72,12 +80,19 @@ interface RejectionGroup {
   latest: string | null
   message: string
   isCorrection: boolean
+  /** Sólo en una corrección: lo que propone el proveedor y lo que ya estaba registrado. */
+  proposed: CopecPreviousEvidence | null
+  previous: CopecPreviousEvidence[]
 }
 
 function groupRejections(rejections: readonly Rejection[]): RejectionGroup[] {
   const groups = new Map<string, RejectionGroup>()
   for (const item of rejections) {
-    const key = `${item.code}:${item.sourceAccount}:${item.sourcePlate ?? item.sourceRowKey}`
+    // M7: la clave de una corrección es la fila. Con la patente, dos
+    // correcciones distintas del mismo equipo se aprobaban juntas sin verse.
+    const key = item.isCorrection
+      ? `correction:${item.id}`
+      : `${item.code}:${item.sourceAccount}:${item.sourcePlate ?? item.sourceRowKey}`
     const current = groups.get(key)
     if (current) {
       current.ids.push(item.id)
@@ -95,9 +110,28 @@ function groupRejections(rejections: readonly Rejection[]): RejectionGroup[] {
       latest: item.occurredAt,
       message: item.message,
       isCorrection: item.isCorrection,
+      proposed: item.isCorrection ? { quantity: item.quantity, amount: item.amount, occurredAt: item.occurredAt } : null,
+      previous: item.isCorrection ? item.previous : [],
     })
   }
   return [...groups.values()]
+}
+
+/** «120 L · $150.000 · 05-10-2026 12:30»: lo que identifica una carga a simple vista. */
+function evidenceText(evidence: CopecPreviousEvidence): string {
+  const parts = [
+    evidence.quantity !== null ? `${formatQty(evidence.quantity)} L` : null,
+    evidence.amount !== null ? formatCLP(evidence.amount) : null,
+    evidence.occurredAt ? formatDateTime(evidence.occurredAt) : null,
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(" · ") : "sin cifras"
+}
+
+/** La diferencia de una corrección en una frase: qué carga registrada reemplaza la propuesta. */
+function correctionChange(group: RejectionGroup): string {
+  const proposed = group.proposed ? evidenceText(group.proposed) : "sin cifras"
+  if (group.previous.length === 0) return `Propone ${proposed}; la carga registrada ya no está a la vista.`
+  return `Reemplaza ${group.previous.map(evidenceText).join(" y ")} por ${proposed}.`
 }
 
 function monthLabel(monthKey: string): string {
@@ -190,7 +224,14 @@ export function CopecPeriodReview({ state, canAdministerTanks = false }: { state
                   <p className="text-sm text-[var(--color-text-muted)]">
                     {group.ids.length === 1 ? "1 carga" : `${formatQty(group.ids.length)} cargas`} · {REJECTION_REASON[group.code] ?? group.message}
                   </p>
-                  {group.quantity > 0 ? (
+                  {group.isCorrection ? (
+                    <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-xs text-[var(--color-text-muted)]">
+                      <dt>Registrada</dt>
+                      <dd className="tabular-nums">{group.previous.length > 0 ? group.previous.map(evidenceText).join(" / ") : "ya no está a la vista"}</dd>
+                      <dt className="font-medium text-[var(--color-text)]">Propuesta</dt>
+                      <dd className="font-medium tabular-nums text-[var(--color-text)]">{group.proposed ? evidenceText(group.proposed) : "sin cifras"}</dd>
+                    </dl>
+                  ) : group.quantity > 0 ? (
                     <p className="text-xs text-[var(--color-text-muted)]">
                       {formatQty(group.quantity)} L · {group.latest ? formatDateTime(group.latest) : "sin fecha"}
                     </p>
@@ -253,7 +294,7 @@ export function CopecPeriodReview({ state, canAdministerTanks = false }: { state
         onOpenChange={(open) => { if (!open && !resolveOp.pending) { setResolving(null); resolveOp.setMessage("") } }}
         title={decision === "resolved" ? "¿Aprobar la corrección del proveedor?" : resolving && !resolving.isCorrection ? "¿Marcar las filas como revisadas?" : "¿Descartar la observación?"}
         description={decision === "resolved"
-          ? "La próxima sincronización de ese mes reemplaza la carga anterior por la corregida: la original queda como reemplazada y deja de compararse."
+          ? `${resolving ? `${correctionChange(resolving)} ` : ""}La próxima sincronización de ese mes reemplaza la carga anterior por la corregida: la original queda como reemplazada y deja de compararse.`
           : resolving && !resolving.isCorrection
             ? `${resolving.ids.length === 1 ? "La fila sigue" : `Las ${formatQty(resolving.ids.length)} filas siguen`} fuera de los consumos importados; queda registrado que alguien las revisó y por qué no se cargan.`
             : "La evidencia original se mantiene y esta observación se cierra sin cambiar ninguna carga."}

@@ -7,6 +7,7 @@ import { checkRateLimit, recordFailure, recordSuccessForTelemetry } from "@/lib/
 import { isRouteOperational } from "@/lib/services/module-toggles"
 import { acknowledgePermitCrewByPublicToken } from "@/lib/services/prevention-permits"
 import { safeActionMessage } from "@/lib/action-error"
+import { logger } from "@/lib/logger"
 
 export interface PublicAckState { ok: boolean; message: string }
 
@@ -58,7 +59,20 @@ async function runAck({ kind, targetId, token }: { kind: string; targetId: strin
     await recordFailure(limitKey, { maxAttempts: 20 })
     return { ok: false, message: safeActionMessage(error, "No fue posible registrar el acuse.") }
   }
-  await recordSuccessForTelemetry(limitKey)
-  revalidatePath(`/acuse/${kind}/${targetId}/${token}`)
+  // Desde acá el acuse YA quedó guardado: nada de lo que sigue puede
+  // convertirlo en error. Antes, si la telemetría del limitador lanzaba, el
+  // `catch` de `submitPublicAcknowledgement` respondía «No fue posible
+  // registrar el acuse» y la persona lo repetía sobre uno ya registrado. Se
+  // registra en el log (y Sentry) y se responde el éxito.
+  try {
+    await recordSuccessForTelemetry(limitKey)
+  } catch (error) {
+    logger.error("[acuse] telemetría del limitador tras un acuse guardado", error)
+  }
+  try {
+    revalidatePath(`/acuse/${kind}/${targetId}/${token}`)
+  } catch (error) {
+    logger.error("[acuse] revalidación tras un acuse guardado", error)
+  }
   return { ok: true, message: "Acuse registrado. Gracias." }
 }

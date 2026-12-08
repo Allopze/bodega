@@ -66,13 +66,30 @@ export async function resetTemplateAction(
   return { ok: true, message: "Plantilla restaurada a su valor por defecto" }
 }
 
+/**
+ * «Restaurar plantillas base»: crea sólo las que faltan, deja su auditoría y
+ * dice cuántas creó (M25: antes decía «creadas» aunque no faltara ninguna).
+ */
 export async function seedTemplatesAction(): Promise<ActionState> {
-  try { await requirePermission("admin:email_templates") }
+  let session
+  try { session = await requirePermission("admin:email_templates") }
   catch { return { ok: false, message: "Sin permisos" } }
 
-  try { await seedDefaultTemplates() }
-  catch { return { ok: false, message: "No se pudieron sembrar las plantillas" } }
+  let created: string[]
+  try {
+    ({ created } = await seedDefaultTemplates({ userId: session.user.id, userEmail: session.user.email ?? undefined }))
+  } catch {
+    return { ok: false, message: "No se pudieron restaurar las plantillas base" }
+  }
 
   revalidatePath("/admin/plantillas")
-  return { ok: true, message: "Plantillas por defecto creadas" }
+  if (created.length === 0) {
+    return { ok: true, message: "No faltaba ninguna plantilla base: no se creó ninguna." }
+  }
+  return {
+    ok: true,
+    message: created.length === 1
+      ? "Se creó 1 plantilla base que faltaba."
+      : `Se crearon ${created.length} plantillas base que faltaban.`,
+  }
 }

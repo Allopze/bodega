@@ -49,7 +49,6 @@ export function VoidMaintenanceDialog({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
-  const router = useRouter()
   const [internalOpen, setInternalOpen] = React.useState(false)
   const controlled = controlledOpen !== undefined
   const open = controlled ? controlledOpen : internalOpen
@@ -61,21 +60,7 @@ export function VoidMaintenanceDialog({
     if (!controlled) setInternalOpen(v)
     onOpenChangeRef.current?.(v)
   }, [controlled])
-  const [state, action] = useFormAction<ActionState>(voidMaintenanceAction, {
-    initialState: INITIAL_STATE,
-    keep: ["reason"],
-  })
-  const kept = keptValues(state)
-
-  React.useEffect(() => {
-    if (state.ok && state.message) {
-      toast.success(state.message)
-      setOpen(false)
-      router.refresh()
-    } else if (state.ok === false && state.message && state !== INITIAL_STATE) {
-      toast.error(state.message)
-    }
-  }, [router, state, setOpen])
+  const close = React.useCallback(() => setOpen(false), [setOpen])
 
   return (
     <>
@@ -101,43 +86,74 @@ export function VoidMaintenanceDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <form action={action} className="flex flex-col gap-4">
-            <input type="hidden" name="id" value={maintenanceId} />
-
-            <p className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text-muted)]">
-              Registrada el <span className="font-medium text-[var(--color-text)]">{date}</span>, costo <span className="font-mono tabular-nums font-medium text-[var(--color-text)]">{formatCLP(cost)}</span>
-            </p>
-
-            <Field
-              label="Motivo"
-              htmlFor="voidMaintenanceReason"
-              required
-              helper="Mínimo 10 caracteres. Queda en la línea de tiempo del activo."
-              error={state.fieldErrors?.reason?.[0]}
-            >
-              <Textarea
-                id="voidMaintenanceReason"
-                name="reason"
-                rows={3}
-                defaultValue={kept("reason")}
-                placeholder="Ej: se registró en el equipo equivocado; la mantención real fue en TI-NB-0042"
-                error={!!state.fieldErrors?.reason}
-              />
-            </Field>
-
-            {state.ok === false && state.message && state !== INITIAL_STATE && (
-              <p className="flex items-center gap-1.5 text-sm text-[var(--color-danger-ink)]" role="alert">
-                <Warning size={15} aria-hidden /> {state.message}
-              </p>
-            )}
-
-            <div className="flex justify-end gap-2 border-t border-[var(--color-border)] pt-4">
-              <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
-              <SubmitButton label="Anular mantención" loadingLabel="Anulando…" variant="destructive" />
-            </div>
-          </form>
+          {/* El formulario —y con él el estado de la acción— vive dentro del contenido, que Radix desmonta al
+              cerrar: cada apertura parte sin el motivo ni el error de la vez anterior (revisión 2026-12-06). */}
+          <VoidMaintenanceForm maintenanceId={maintenanceId} date={date} cost={cost} onDone={close} />
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+function VoidMaintenanceForm({ maintenanceId, date, cost, onDone }: {
+  maintenanceId: string
+  date: string
+  cost: number
+  /** Estable (`useCallback`): el efecto de abajo no debe repetir toast + refresh por un cambio de identidad. */
+  onDone: () => void
+}) {
+  const router = useRouter()
+  const [state, action] = useFormAction<ActionState>(voidMaintenanceAction, {
+    initialState: INITIAL_STATE,
+    keep: ["reason"],
+  })
+  const kept = keptValues(state)
+
+  React.useEffect(() => {
+    if (state.ok && state.message) {
+      toast.success(state.message)
+      onDone()
+      router.refresh()
+    } else if (state.ok === false && state.message && state !== INITIAL_STATE) {
+      toast.error(state.message)
+    }
+  }, [router, state, onDone])
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="id" value={maintenanceId} />
+
+      <p className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text-muted)]">
+        Registrada el <span className="font-medium text-[var(--color-text)]">{date}</span>, costo <span className="font-mono tabular-nums font-medium text-[var(--color-text)]">{formatCLP(cost)}</span>
+      </p>
+
+      <Field
+        label="Motivo"
+        htmlFor="voidMaintenanceReason"
+        required
+        helper="Mínimo 10 caracteres. Queda en la línea de tiempo del activo."
+        error={state.fieldErrors?.reason?.[0]}
+      >
+        <Textarea
+          id="voidMaintenanceReason"
+          name="reason"
+          rows={3}
+          defaultValue={kept("reason")}
+          placeholder="Ej: se registró en el equipo equivocado; la mantención real fue en TI-NB-0042"
+          error={!!state.fieldErrors?.reason}
+        />
+      </Field>
+
+      {state.ok === false && state.message && state !== INITIAL_STATE && (
+        <p className="flex items-center gap-1.5 text-sm text-[var(--color-danger-ink)]" role="alert">
+          <Warning size={15} aria-hidden /> {state.message}
+        </p>
+      )}
+
+      <div className="flex justify-end gap-2 border-t border-[var(--color-border)] pt-4">
+        <Button type="button" variant="secondary" onClick={onDone}>Cancelar</Button>
+        <SubmitButton label="Anular mantención" loadingLabel="Anulando…" variant="destructive" />
+      </div>
+    </form>
   )
 }

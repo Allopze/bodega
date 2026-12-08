@@ -33,6 +33,19 @@ interface CorrectStatusDialogProps {
  * quien lo abre ya sabe que el servidor lo aceptará.
  */
 export function CorrectStatusDialog({ assetId, currentStatus, open, onOpenChange }: CorrectStatusDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        {/* Cada apertura parte limpia: el formulario —con el estado de la acción, que antes sobrevivía al cierre y
+            volvía a mostrar el error del intento anterior— vive dentro del contenido, que Radix desmonta al cerrar
+            (revisión 2026-12-06). */}
+        <CorrectStatusForm assetId={assetId} currentStatus={currentStatus} onOpenChange={onOpenChange} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CorrectStatusForm({ assetId, currentStatus, onOpenChange }: Omit<CorrectStatusDialogProps, "open">) {
   const [status, setStatus] = React.useState("")
   const [reason, setReason] = React.useState("")
   const [clientErrors, setClientErrors] = React.useState<{ status?: string; reason?: string }>({})
@@ -50,15 +63,6 @@ export function CorrectStatusDialog({ assetId, currentStatus, open, onOpenChange
 
   const options = MANUAL_ASSET_STATUSES.filter((s) => s !== currentStatus)
 
-  // Cada apertura parte limpia: no arrastra el motivo de un intento anterior.
-  React.useEffect(() => {
-    if (open) {
-      setStatus("")
-      setReason("")
-      setClientErrors({})
-    }
-  }, [open])
-
   function validate(event: React.FormEvent<HTMLFormElement>) {
     const errors: { status?: string; reason?: string } = {}
     if (!status) errors.status = "Elige el nuevo estado"
@@ -71,60 +75,56 @@ export function CorrectStatusDialog({ assetId, currentStatus, open, onOpenChange
   const currentMeta = IT_ASSET_STATUS_META[currentStatus]
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <form action={formAction} onSubmit={validate} noValidate>
-          <input type="hidden" name="assetId" value={assetId} />
-          <input type="hidden" name="status" value={status} />
-          <DialogHeader>
-            <DialogTitle>Corregir estado</DialogTitle>
-            <DialogDescription>
-              Úsalo cuando el estado no refleja la realidad. Las entregas, devoluciones y bajas cambian el estado por su propio flujo. El cambio queda en el historial con su motivo.
-            </DialogDescription>
-          </DialogHeader>
+    <form action={formAction} onSubmit={validate} noValidate>
+      <input type="hidden" name="assetId" value={assetId} />
+      <input type="hidden" name="status" value={status} />
+      <DialogHeader>
+        <DialogTitle>Corregir estado</DialogTitle>
+        <DialogDescription>
+          Úsalo cuando el estado no refleja la realidad. Las entregas, devoluciones y bajas cambian el estado por su propio flujo. El cambio queda en el historial con su motivo.
+        </DialogDescription>
+      </DialogHeader>
 
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--color-surface-2)] px-3 py-2 text-sm" aria-live="polite">
-              <MetaBadge meta={currentMeta ?? { label: itStatusLabel(currentStatus), variant: "default" }} dot />
-              <ArrowRight size={14} className="text-[var(--color-text-subtle)]" aria-hidden />
-              {newMeta
-                ? <MetaBadge meta={newMeta} dot />
-                : <span className="text-[var(--color-text-muted)]">Elige el nuevo estado</span>}
-            </div>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--color-surface-2)] px-3 py-2 text-sm" aria-live="polite">
+          <MetaBadge meta={currentMeta ?? { label: itStatusLabel(currentStatus), variant: "default" }} dot />
+          <ArrowRight size={14} className="text-[var(--color-text-subtle)]" aria-hidden />
+          {newMeta
+            ? <MetaBadge meta={newMeta} dot />
+            : <span className="text-[var(--color-text-muted)]">Elige el nuevo estado</span>}
+        </div>
 
-            <Field label="Nuevo estado" required error={clientErrors.status ?? state.fieldErrors?.status?.[0]}>
-              <Select value={status} onValueChange={(v) => { setStatus(v); setClientErrors((e) => ({ ...e, status: undefined })) }}>
-                <SelectTrigger aria-label="Nuevo estado">
-                  <SelectValue placeholder="Selecciona el estado" />
-                </SelectTrigger>
-                <SelectContent>
-                  {options.map((s) => (
-                    <SelectItem key={s} value={s}>{IT_ASSET_STATUS_META[s]?.label ?? s}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field label="Motivo" required error={clientErrors.reason ?? state.fieldErrors?.reason?.[0]} helper="Queda visible en el historial del activo.">
-              <Textarea
-                name="reason"
-                maxLength={300}
-                rows={3}
-                value={reason}
-                onChange={(e) => { setReason(e.target.value); setClientErrors((er) => ({ ...er, reason: undefined })) }}
-                placeholder="Ej. enviado a laboratorio externo para diagnóstico"
-              />
-            </Field>
-            {state.message && !state.ok && !state.fieldErrors && (
-              <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{state.message}</p>
-            )}
-          </div>
+        <Field label="Nuevo estado" required error={clientErrors.status ?? state.fieldErrors?.status?.[0]}>
+          <Select value={status} onValueChange={(v) => { setStatus(v); setClientErrors((e) => ({ ...e, status: undefined })) }}>
+            <SelectTrigger aria-label="Nuevo estado">
+              <SelectValue placeholder="Selecciona el estado" />
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((s) => (
+                <SelectItem key={s} value={s}>{IT_ASSET_STATUS_META[s]?.label ?? s}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field label="Motivo" required error={clientErrors.reason ?? state.fieldErrors?.reason?.[0]} helper="Queda visible en el historial del activo.">
+          <Textarea
+            name="reason"
+            maxLength={300}
+            rows={3}
+            value={reason}
+            onChange={(e) => { setReason(e.target.value); setClientErrors((er) => ({ ...er, reason: undefined })) }}
+            placeholder="Ej. enviado a laboratorio externo para diagnóstico"
+          />
+        </Field>
+        {state.message && !state.ok && !state.fieldErrors && (
+          <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{state.message}</p>
+        )}
+      </div>
 
-          <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="submit" loading={pending}>{pending ? "Guardando..." : "Guardar cambio"}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      <DialogFooter>
+        <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancelar</Button>
+        <Button type="submit" loading={pending}>{pending ? "Guardando..." : "Guardar cambio"}</Button>
+      </DialogFooter>
+    </form>
   )
 }

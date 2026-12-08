@@ -10,8 +10,9 @@ import { setIdleTargetAction } from "./actions"
 
 /**
  * Meta de ralentí (entero de 1 a 99 %), la misma para todos los equipos. Sólo la ve quien puede registrar
- * turnos; el servidor lo vuelve a comprobar. Cambiarla recolorea la grilla y re-evalúa «En meta» / «Sobre meta»
- * de todos los turnos, porque el estado se calcula al leer.
+ * turnos con alcance global (`canSetIdleTarget`), porque rige para todas las faenas; el servidor lo vuelve a
+ * comprobar. Cambiarla recolorea la grilla y re-evalúa «En meta» / «Sobre meta» de todos los turnos, porque el
+ * estado se calcula al leer.
  */
 export function IdleTargetForm({ target }: { target: number }) {
   const current = Math.round(target * 100)

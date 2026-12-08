@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import * as React from "react"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import type { CrossFilterAction } from "@/lib/services/mantencion/looker/filter-hrefs"
+import { cn } from "@/lib/utils"
 import { markFichaOpenedByPush } from "./equipment-check-sheet"
 import { FilterToggle } from "./filter-toggle"
 
@@ -16,6 +17,11 @@ import { FilterToggle } from "./filter-toggle"
  *
  * El clic del mouse en el resto de la fila sigue filtrando (`CrossFilterRow`); el enlace y el embudo detienen la
  * propagación para no disparar también el de la fila.
+ *
+ * `stretched` hace del código el enlace de toda la tarjeta que lo contiene («stretched link»: su `::after` cubre el
+ * primer ancestro con `relative`) y deja el embudo encima, como control hermano. Así la tarjeta entera abre el destino
+ * sin ser un `role="link"` falso con botones dentro (M13, revisión 2026-12-08): clic, Enter y lector de pantalla van al
+ * mismo `<a>` real, y Enter en el embudo sólo filtra.
  */
 export function EquipmentCell({
   plate,
@@ -26,6 +32,7 @@ export function EquipmentCell({
   filterAction,
   linkTitle,
   scroll,
+  stretched = false,
 }: {
   plate: string
   code: string
@@ -40,6 +47,8 @@ export function EquipmentCell({
   linkTitle?: string
   /** `false` para un enlace que se queda en la misma pantalla (la ficha): no sube el scroll. */
   scroll?: boolean
+  /** El enlace cubre el primer ancestro `relative` (la tarjeta móvil); el embudo queda por encima. */
+  stretched?: boolean
 }) {
   const name = code || plate || "Equipo"
   const router = useRouter()
@@ -60,7 +69,10 @@ export function EquipmentCell({
           onClickCapture={onClickCapture}
           onClick={(event) => event.stopPropagation()}
           // En el teléfono el código es un objetivo táctil de 44 px (como el embudo); desde `sm`, la fila densa de siempre.
-          className="inline-flex min-h-8 items-center [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center sm:[&_a]:min-h-0"
+          className={cn(
+            "inline-flex min-h-8 items-center [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center sm:[&_a]:min-h-0",
+            stretched && "[&_a]:after:absolute [&_a]:after:inset-0",
+          )}
         >
           <VehicleIdentity code={code || null} plate={plate || null} type={type} href={href} linkLabel={linkTitle} />
         </span>
@@ -73,7 +85,7 @@ export function EquipmentCell({
           // El embudo se explica solo: el `title` repite su nombre accesible (y dice que el segundo clic lo quita).
           title={`Filtrar el panel por ${name}`}
           activeTitle={`Quitar el filtro de ${name}`}
-          className="min-h-11 min-w-11 shrink-0 justify-center text-[var(--color-text-muted)] sm:min-h-8 sm:min-w-8"
+          className={cn("min-h-11 min-w-11 shrink-0 justify-center text-[var(--color-text-muted)] sm:min-h-8 sm:min-w-8", stretched && "relative z-10")}
         >
           <Funnel size={14} weight="bold" aria-hidden />
         </FilterToggle>

@@ -27,14 +27,26 @@ interface FieldDef {
   description: string
 }
 
-/** Hora local de Chile (UTC−3 en verano, UTC−4 en invierno) de una hora UTC. */
-function chileHourOf(utcHour: number): string {
-  return new Intl.DateTimeFormat("es-CL", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "America/Santiago",
-  }).format(new Date(Date.UTC(2026, 0, 15, utcHour, 0, 0)))
+const CHILE_HOUR_MINUTE = new Intl.DateTimeFormat("es-CL", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: "America/Santiago",
+})
+
+const DAY_MS = 86_400_000
+
+/**
+ * Hora de Chile de la próxima corrida a las `utcHour`:00 UTC.
+ *
+ * Antes se calculaba siempre sobre el 15 de enero (horario de verano, UTC−3):
+ * en invierno (UTC−4) decía una hora de más. Ahora se mide en el instante real
+ * de la próxima corrida, con la zona `America/Santiago` y su cambio de horario.
+ */
+export function chileHourOf(utcHour: number, now: number = Date.now()): string {
+  const todayRun = now - (now % DAY_MS) + utcHour * 3_600_000
+  const nextRun = todayRun > now ? todayRun : todayRun + DAY_MS
+  return CHILE_HOUR_MINUTE.format(new Date(nextRun))
 }
 
 const FIELDS: FieldDef[] = [
@@ -191,7 +203,9 @@ export function BackupSettingsForm({ initialConfig }: { initialConfig: BackupCon
                 </div>
 
                 {field.key === "backupHour" && (
-                  <p className="text-2xs leading-tight text-[var(--color-text)]">
+                  // Depende de la fecha: el servidor y el navegador pueden quedar a ambos
+                  // lados de la corrida de hoy, y eso no es un error de hidratación.
+                  <p className="text-2xs leading-tight text-[var(--color-text)]" suppressHydrationWarning>
                     {String(value).padStart(2, "0")}:00 UTC = {chileHourOf(value)} en Chile
                   </p>
                 )}

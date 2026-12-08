@@ -26,7 +26,7 @@ vi.mock("@/lib/validation/fuel-tae", () => ({
 vi.mock("@/lib/file-validation", () => ({ MimeType: { IMAGE: "image" }, validateFileBuffer: vi.fn() }))
 vi.mock("@/lib/services/tae-ocr", () => ({ extractMeterReading: vi.fn() }))
 
-const { TaeSubmissionConflict, TaeSubmissionRejected } = await import("@/lib/services/fuel-tae/errors")
+const { TaeLinkUnavailable, TaeSubmissionConflict, TaeSubmissionRejected } = await import("@/lib/services/fuel-tae/errors")
 const { PossibleDuplicateLoad } = await import("@/lib/combustibles/field-load-rules")
 
 const trustedIp = "198.51.100.24"
@@ -120,6 +120,31 @@ describe("POST /api/tae/submit", () => {
     expect(body).not.toHaveProperty("data")
     expect(JSON.stringify(body)).not.toContain("publicResultToken")
     expect(mockRecordFailure).not.toHaveBeenCalled()
+  })
+
+  it.each(["revoked", "expired"] as const)("responde 410 con qué hacer cuando el QR de una carga guardada ya no vale (%s), sin contar como abuso", async (reason) => {
+    mockCreateTaeSubmission.mockRejectedValueOnce(new TaeLinkUnavailable(reason))
+    const { POST } = await import("./route")
+
+    const response = await POST(makeRequest())
+
+    // 410 no es reintentable para el teléfono (`tae-submitter`): la carga queda
+    // fallida con este mensaje en vez de reintentarse para siempre.
+    expect(response.status).toBe(410)
+    const body = await response.json()
+    expect(body).toMatchObject({ ok: false, code: "link_unavailable" })
+    expect(body.message).toContain("Corregir y reenviar")
+    expect(mockRecordFailure).not.toHaveBeenCalled()
+  })
+
+  it("un enlace que nunca existió sigue contando contra el límite del origen", async () => {
+    mockCreateTaeSubmission.mockRejectedValueOnce(new Error("Este enlace TAE no está disponible"))
+    const { POST } = await import("./route")
+
+    const response = await POST(makeRequest())
+
+    expect(response.status).toBe(400)
+    expect(mockRecordFailure).toHaveBeenCalledWith(`tae:submit:${trustedIp}`, { maxAttempts: 12 })
   })
 
   it("responde 422 con la otra carga cuando una carga sin conexión parece repetida", async () => {

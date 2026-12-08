@@ -350,8 +350,16 @@ export async function getIdleTarget(): Promise<number> {
  * de un contrato cambiaba el umbral con el que se evalúa «En meta» / «Sobre
  * meta» en los turnos de todas las demás faenas.
  */
+/**
+ * ¿Este alcance puede cambiar la meta de ralentí? Es la condición de `setIdleTarget`, y la pantalla la usa para no
+ * mostrar «Ajustes» a quien siempre recibiría el rechazo (`admin_contrato` tiene `flota:manage_shifts` pero es de faena).
+ */
+export function canSetIdleTarget(scope: ShiftActor["scope"]): boolean {
+  return scope === "all"
+}
+
 export async function setIdleTarget(actor: ShiftActor, pct: number): Promise<SimpleResult> {
-  if (actor.scope !== "all") return fail("Sólo un administrador con alcance global puede cambiar la meta de ralentí, porque rige para todas las faenas.")
+  if (!canSetIdleTarget(actor.scope)) return fail("Sólo un administrador con alcance global puede cambiar la meta de ralentí, porque rige para todas las faenas.")
   if (!Number.isInteger(pct) || pct < 1 || pct > 99) return fail("La meta debe ser un porcentaje entero entre 1 y 99.")
   const value = String(pct / 100)
   await db.transaction(async (tx) => {

@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { toast } from "@/lib/toast"
-import { useFormAction } from "@/lib/hooks/use-form-action"
+import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { keptValues } from "@/lib/validation/action-values"
 import { Warning, Trash } from "@phosphor-icons/react"
 import { SubmitButton } from "@/components/ui/submit-button"
@@ -15,7 +15,6 @@ import {
 import { INITIAL_STATE } from "@/lib/form-state"
 import { discardStockAction } from "./actions"
 import { formatQty } from "@/lib/utils"
-import type { ActionState } from "@/lib/validation/operations"
 import type { WorksiteProductOption } from "./movement-options"
 
 /**
@@ -47,7 +46,7 @@ export function DiscardPanel({
   // El aviso y el cierre salen dentro de la acción: la hoja queda montada
   // después de revalidar, así que sin cerrarla seguiría abierta sobre datos
   // viejos (antes la cerraba el remontaje de toda la plataforma).
-  const [state, action, pending] = useFormAction<ActionState>(async (prev, formData) => {
+  const [state, action, pending] = useFormAction<FormActionState>(async (prev, formData) => {
     const result = await discardStockAction(prev, formData)
     if (result.ok) {
       if (result.message) toast.success(result.message)
@@ -149,8 +148,12 @@ export function DiscardPanel({
         </Field>
 
         {state.ok === false && state.message && state !== INITIAL_STATE && (
-          <p className="text-sm text-[var(--color-danger)] flex items-center gap-1.5">
+          <p role="alert" className="text-sm text-[var(--color-danger)] flex items-center gap-1.5">
             <Warning size={14} /> {state.message}
+            {/* M12: cada envío registra un egreso con folio propio. Si la red
+                cayó con el envío en vuelo, la baja pudo quedar registrada: lo
+                mismo que avisan Recepción y Entrega. */}
+            {state.offline && " La baja pudo haberse registrado: revísala en el kardex antes de reenviarla, o descontarás el stock dos veces."}
           </p>
         )}
 

@@ -70,14 +70,19 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
   const router = useRouter()
   const [state, formAction, isPending] = useFormAction(updateFuelLoadAction, {
     initialState: { ok: false, message: "" },
-    keep: ["receiptNumber", "odometerReading", "hourMeterReading", "meterReplacementReason", "notes"],
+    keep: ["receiptNumber", "odometerReading", "hourMeterReading", "meterReplaced", "meterReplacementReason", "notes"],
   })
   const [meterState, meterFormAction, meterPending] = useFormAction(correctFuelLoadMeterAction, {
     initialState: { ok: false, message: "" },
-    keep: ["odometerReading", "hourMeterReading", "meterReplacementReason"],
+    keep: ["odometerReading", "hourMeterReading", "meterReplaced", "meterReplacementReason"],
   })
   const kept = keptValues(state)
   const keptMeter = keptValues(meterState)
+  // Una casilla desmarcada no viaja en el FormData: tras un rechazo, «sin valor
+  // conservado» quiere decir «desmarcada», no «la del registro». Sin rechazo
+  // (no hay `data.values`) manda lo guardado en la carga.
+  const meterReplacedChecked = (sent: Parameters<typeof keptValues>[0]) =>
+    !sent.ok && sent.data?.values ? keptValues(sent)("meterReplaced") === "1" : load.meterReplaced
   const [liters, setLiters] = useState(load.liters)
   const [baseAmount, setBaseAmount] = useState(load.baseAmount)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
@@ -169,7 +174,7 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
               <div className="md:col-span-2 space-y-2">
                 {/* Prellenado: corregir un número no debe borrar en silencio una
                 declaración ya hecha; desmarcar es la forma de retractarse. */}
-                <Checkbox name="meterReplaced" value="1" label="El medidor fue reemplazado o reiniciado" defaultChecked={load.meterReplaced} />
+                <Checkbox name="meterReplaced" value="1" label="El medidor fue reemplazado o reiniciado" defaultChecked={meterReplacedChecked(meterState)} />
                 <Label htmlFor="correctMeterReplacementReason">Motivo del reemplazo</Label>
                 <Textarea
                 id="correctMeterReplacementReason"
@@ -272,7 +277,7 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
             </div>
             {isEditable && (
               <div className="space-y-2 sm:col-span-2">
-                <Checkbox name="meterReplaced" value="1" label="El medidor fue reemplazado o reiniciado" defaultChecked={load.meterReplaced} />
+                <Checkbox name="meterReplaced" value="1" label="El medidor fue reemplazado o reiniciado" defaultChecked={meterReplacedChecked(state)} />
                 <p className="text-xs text-[var(--color-text-muted)]">
                   Márcalo sólo si el equipo estrenó medidor. Sin esto, una lectura menor que la anterior se rechaza como error de tipeo.
                 </p>

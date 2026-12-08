@@ -4,7 +4,7 @@ import { headers } from "next/headers"
 import { resolveTrustedClientIp } from "@/lib/security/login-rate-limit-ip"
 import { checkRateLimit, consumeFixedWindowLimit, recordFailure, recordSuccessForTelemetry } from "@/lib/services/rate-limit"
 import { createTaeSubmission } from "@/lib/services/fuel-tae"
-import { isTaeSubmissionConflict, isTaeSubmissionRejected } from "@/lib/services/fuel-tae/errors"
+import { isTaeLinkUnavailable, isTaeSubmissionConflict, isTaeSubmissionRejected, TAE_LINK_UNAVAILABLE_MESSAGE } from "@/lib/services/fuel-tae/errors"
 import { isPossibleDuplicateLoad } from "@/lib/combustibles/field-load-rules"
 import { parseFieldLoadRequest } from "@/lib/services/fuel-tae/request"
 import { isRouteOperational } from "@/lib/services/module-toggles"
@@ -60,6 +60,11 @@ export async function POST(request: Request) {
     // ve cuál es; no es abuso ni falla, y no cuenta contra el límite de reintentos.
     if (isPossibleDuplicateLoad(error)) {
       return NextResponse.json({ ok: false, code: error.code, message: error.message }, { status: 422 })
+    }
+    // El QR de la carga se revocó o venció después de guardarla (cola sin
+    // conexión): 410, no reintentable, con qué hacer; no es abuso.
+    if (isTaeLinkUnavailable(error)) {
+      return NextResponse.json({ ok: false, code: error.code, message: TAE_LINK_UNAVAILABLE_MESSAGE }, { status: 410 })
     }
     await recordFailure(`tae:submit:${rateLimitIp}`, { maxAttempts: 12 })
     logger.error("[tae/submit]", error)

@@ -58,9 +58,23 @@ const REPORT_EXPORTS: ReportExportDefinition[] = [
   },
 ]
 
-export function ReportsExportMenu({ worksites }: { worksites: WorksiteOption[] }) {
+export function ReportsExportMenu({
+  worksites,
+  allowedTipos,
+}: {
+  worksites: WorksiteOption[]
+  /**
+   * Los tipos que la sesión puede bajar, calculados en el servidor con la misma
+   * tabla que aplica `/api/reportes/export` (`exportableReportTypes`). Sin esto
+   * el menú listaba «Valorización» y «Rotación» a quien no tiene
+   * `warehouse:export`, que al bajar recibía un 403.
+   */
+  allowedTipos: readonly string[]
+}) {
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [openTipo, setOpenTipo] = React.useState<string | null>(null)
+  const reports = REPORT_EXPORTS.filter((report) => allowedTipos.includes(report.tipo))
+  if (reports.length === 0) return null
 
   return (
     <>
@@ -72,7 +86,7 @@ export function ReportsExportMenu({ worksites }: { worksites: WorksiteOption[] }
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuLabel>Elige el informe a exportar</DropdownMenuLabel>
-          {REPORT_EXPORTS.map((report) => (
+          {reports.map((report) => (
             <DropdownMenuItem key={report.tipo} onSelect={() => setOpenTipo(report.tipo)}>
               {report.label}
             </DropdownMenuItem>
@@ -84,7 +98,7 @@ export function ReportsExportMenu({ worksites }: { worksites: WorksiteOption[] }
           `DropdownMenuContent`, cerrar el menú desmonta su contenido y se lleva
           el diálogo con él: el enlace "Descargar" desaparecía bajo el cursor y
           la exportación no llegaba a iniciarse. */}
-      {REPORT_EXPORTS.map((report) => (
+      {reports.map((report) => (
         <ExportDialog
           key={report.tipo}
           tipo={report.tipo}

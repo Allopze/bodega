@@ -644,11 +644,91 @@ export default async function OcDetailPage({
       {/* UIUX-76: en el teléfono manda el siguiente paso. `aside` reúne el
           estado, «Registrar llegada a oficina» / «Adjuntar factura» y las
           acciones, y quedaba después de las pestañas —varias pantallas de
-          desplazamiento en una OC en borrador o recién emitida—. Bajo `lg` va
-          primero; desde `lg` se conserva el rail derecho. Es orden visual, un
-          solo render. */}
+          desplazamiento en una OC en borrador o recién emitida—. Va primero
+          también en el DOM, así la lectura y el Tab siguen lo que se ve bajo
+          `lg` (con `order-*` el foco saltaba de las pestañas hacia arriba);
+          desde `lg` se coloca en el rail derecho por columna, no por orden. */}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-        <div className="order-2 min-w-0 lg:order-1">
+        <aside className="space-y-6 lg:col-start-2 lg:row-start-1 lg:sticky lg:top-6">
+          <section className="rounded-(--radius-2xl) bg-(--color-surface) shadow-(--shadow-card) p-4">
+            <div className="flex items-center justify-between gap-3">
+              <StateBadge state={order.status} entity="oc" />
+              <Button asChild variant="secondary" size="sm">
+                <a
+                  href={`/compras/${order.id}/print`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Imprimir / PDF
+                </a>
+              </Button>
+            </div>
+
+            <dl className="mt-4 divide-y divide-(--color-border)">
+              <DetailItem label="Proveedor" value={order.supplier?.name ?? "—"} />
+              <DetailItem label="Faena" value={order.worksite?.name ?? "—"} />
+              <DetailItem label="Condición de pago" value={order.paymentTerms ?? "—"} />
+              <DetailItem label="Entrega estimada" value={order.estimatedDelivery ? formatDate(order.estimatedDelivery) : "—"} />
+            </dl>
+            <OcReceptionCta
+              orderId={order.id}
+              status={order.status}
+              deliveryMode={order.deliveryMode}
+              pendingOfficeQuantity={pendingOfficeQuantity}
+              pendingFaenaQuantity={pendingFaenaQuantity}
+              worksiteName={order.worksite?.name ?? "la faena"}
+              canRegisterOffice={canRegisterOfficeReception}
+              canRegisterFaena={canRegisterFaenaReception}
+              activeDispatchGuide={activeDispatchGuide}
+            />
+            {showInvoicing && (
+              <OcInvoiceCta
+                orderId={order.id}
+                invoiceCount={orderInvoices.length}
+                invoiceDue={invoiceDue}
+                warnings={closeWarnings}
+                canManage={canInvoice}
+                receptionPending={receptionPending}
+              />
+            )}
+          </section>
+
+          <section className="rounded-(--radius-2xl) bg-(--color-surface) shadow-(--shadow-card) p-4">
+            <h2 className="text-sm font-semibold text-(--color-text)">Totales</h2>
+            <dl className="mt-3 space-y-2 text-sm">
+              <DetailItem label={pendingCostLines > 0 ? "Neto conocido" : "Neto"} value={formatCLP(order.netAmount)} mono />
+              <DetailItem label="IVA (19%)" value={formatCLP(order.taxAmount)} mono muted />
+              <div className="flex items-center justify-between gap-3 border-t border-(--color-border) pt-3">
+                <dt className="font-semibold text-(--color-text)">{pendingCostLines > 0 ? "Total conocido" : "Total"}</dt>
+                <dd className="font-mono font-semibold tabular-nums text-(--color-text)">{formatCLP(order.totalAmount)}</dd>
+              </div>
+              {/* Nunca se representa el costo desconocido como $0: se cuenta aparte. */}
+              {pendingCostLines > 0 && (
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <dt className="text-xs text-(--color-warning-ink)">Servicios con costo pendiente</dt>
+                  <dd className="text-xs font-medium text-(--color-warning-ink)">{pendingCostLines}</dd>
+                </div>
+              )}
+            </dl>
+          </section>
+
+          {canShowOrderActions && (
+            <section className="rounded-(--radius-2xl) bg-(--color-surface) shadow-(--shadow-card) p-4">
+              <h2 className="mb-3 text-sm font-semibold text-(--color-text)">Acciones</h2>
+              <OcActions
+                orderId={order.id}
+                orderCode={order.code}
+                status={order.status}
+                canManage={canManage}
+                canSend={canSend}
+                canDelete={canDeleteOrder}
+                closeWarnings={closeWarnings}
+              />
+            </section>
+          )}
+        </aside>
+
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
           <OcDetailTabs
             defaultTab={initialTab}
             itemsCount={order.items.length}
@@ -779,85 +859,6 @@ export default async function OcDetailPage({
             historial={<EntityTimeline entityType="oc" events={timelineEvents} />}
           />
         </div>
-
-        <aside className="order-1 space-y-6 lg:order-2 lg:sticky lg:top-6">
-          <section className="rounded-(--radius-2xl) bg-(--color-surface) shadow-(--shadow-card) p-4">
-            <div className="flex items-center justify-between gap-3">
-              <StateBadge state={order.status} entity="oc" />
-              <Button asChild variant="secondary" size="sm">
-                <a
-                  href={`/compras/${order.id}/print`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Imprimir / PDF
-                </a>
-              </Button>
-            </div>
-
-            <dl className="mt-4 divide-y divide-(--color-border)">
-              <DetailItem label="Proveedor" value={order.supplier?.name ?? "—"} />
-              <DetailItem label="Faena" value={order.worksite?.name ?? "—"} />
-              <DetailItem label="Condición de pago" value={order.paymentTerms ?? "—"} />
-              <DetailItem label="Entrega estimada" value={order.estimatedDelivery ? formatDate(order.estimatedDelivery) : "—"} />
-            </dl>
-            <OcReceptionCta
-              orderId={order.id}
-              status={order.status}
-              deliveryMode={order.deliveryMode}
-              pendingOfficeQuantity={pendingOfficeQuantity}
-              pendingFaenaQuantity={pendingFaenaQuantity}
-              worksiteName={order.worksite?.name ?? "la faena"}
-              canRegisterOffice={canRegisterOfficeReception}
-              canRegisterFaena={canRegisterFaenaReception}
-              activeDispatchGuide={activeDispatchGuide}
-            />
-            {showInvoicing && (
-              <OcInvoiceCta
-                orderId={order.id}
-                invoiceCount={orderInvoices.length}
-                invoiceDue={invoiceDue}
-                warnings={closeWarnings}
-                canManage={canInvoice}
-                receptionPending={receptionPending}
-              />
-            )}
-          </section>
-
-          <section className="rounded-(--radius-2xl) bg-(--color-surface) shadow-(--shadow-card) p-4">
-            <h2 className="text-sm font-semibold text-(--color-text)">Totales</h2>
-            <dl className="mt-3 space-y-2 text-sm">
-              <DetailItem label={pendingCostLines > 0 ? "Neto conocido" : "Neto"} value={formatCLP(order.netAmount)} mono />
-              <DetailItem label="IVA (19%)" value={formatCLP(order.taxAmount)} mono muted />
-              <div className="flex items-center justify-between gap-3 border-t border-(--color-border) pt-3">
-                <dt className="font-semibold text-(--color-text)">{pendingCostLines > 0 ? "Total conocido" : "Total"}</dt>
-                <dd className="font-mono font-semibold tabular-nums text-(--color-text)">{formatCLP(order.totalAmount)}</dd>
-              </div>
-              {/* Nunca se representa el costo desconocido como $0: se cuenta aparte. */}
-              {pendingCostLines > 0 && (
-                <div className="flex items-center justify-between gap-3 pt-1">
-                  <dt className="text-xs text-(--color-warning-ink)">Servicios con costo pendiente</dt>
-                  <dd className="text-xs font-medium text-(--color-warning-ink)">{pendingCostLines}</dd>
-                </div>
-              )}
-            </dl>
-          </section>
-
-          {canShowOrderActions && (
-            <section className="rounded-(--radius-2xl) bg-(--color-surface) shadow-(--shadow-card) p-4">
-              <h2 className="mb-3 text-sm font-semibold text-(--color-text)">Acciones</h2>
-              <OcActions
-                orderId={order.id}
-                orderCode={order.code}
-                status={order.status}
-                canManage={canManage}
-                canSend={canSend}
-                canDelete={canDeleteOrder}
-                closeWarnings={closeWarnings}
-              />
-            </section>
-          )}
-        </aside>
       </div>
     </PageContainer>
   )

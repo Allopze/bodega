@@ -2,7 +2,7 @@
 
 import { applyPasswordReset } from "@/lib/services/password-reset"
 import type { ActionState } from "@/lib/validation/masters"
-import { normalizePassword } from "@/app/(auth)/password-policy"
+import { normalizePassword } from "@/lib/auth/password-policy"
 import { z } from "zod"
 
 const resetSchema = z

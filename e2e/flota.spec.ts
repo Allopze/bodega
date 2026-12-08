@@ -98,7 +98,9 @@ test.describe("Flota module", () => {
       await expect(page.getByText("Operativo").first()).toBeVisible()
 
       // La baja exige un motivo de al menos 10 caracteres: con uno corto el servidor lo dice y nada cambia.
-      await page.getByRole("button", { name: "Dar de baja", exact: true }).click()
+      // Baja y reactivación viven en «Más acciones» de la ficha (UIUX-198).
+      await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
+      await page.getByRole("menuitem", { name: "Dar de baja", exact: true }).click()
       const baja = page.getByRole("dialog", { name: `Dar de baja ${CODE}` })
       await expect(baja).toBeVisible()
       await baja.getByLabel("Motivo", { exact: false }).fill("corto")
@@ -114,18 +116,23 @@ test.describe("Flota module", () => {
       // La ficha dice desde cuándo y por qué, ya no ofrece «Dar de baja» y el equipo figura «Dado de baja».
       await expect(page.getByText(/Dado de baja desde/)).toBeVisible({ timeout: 30_000 })
       await expect(page.getByText(motivo)).toBeVisible()
-      await expect(page.getByRole("button", { name: "Dar de baja", exact: true })).toHaveCount(0)
+      await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
+      await expect(page.getByRole("menuitem", { name: "Dar de baja", exact: true })).toHaveCount(0)
+      await page.keyboard.press("Escape")
       // La cabecera de la ficha lo dice como estado del equipo («Camioneta · … · Dado de baja»).
       await expect(page.getByText(/ · Dado de baja$/).first()).toBeVisible()
 
       // Reactivar es excepcional y con motivo: el equipo vuelve «Operativo» y la ficha recupera «Dar de baja».
-      await page.getByRole("button", { name: "Reactivar equipo", exact: true }).click()
+      await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
+      await page.getByRole("menuitem", { name: "Reactivar equipo", exact: true }).click()
       const reactivar = page.getByRole("dialog", { name: `Reactivar ${CODE}` })
       await reactivar.getByLabel("Motivo de la reactivación").fill("QA_ Se recuperó el equipo y vuelve a la faena")
       await reactivar.getByRole("button", { name: "Reactivar equipo", exact: true }).click()
       await expect(reactivar).toBeHidden({ timeout: 30_000 })
-      await expect(page.getByRole("button", { name: "Dar de baja", exact: true })).toBeVisible({ timeout: 30_000 })
-      await expect(page.getByText(/Dado de baja desde/)).toHaveCount(0)
+      await expect(page.getByText(/Dado de baja desde/)).toHaveCount(0, { timeout: 30_000 })
+      await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
+      await expect(page.getByRole("menuitem", { name: "Dar de baja", exact: true })).toBeVisible()
+      await page.keyboard.press("Escape")
       await expect(page.getByText("Operativo").first()).toBeVisible()
     })
 
@@ -134,8 +141,11 @@ test.describe("Flota module", () => {
       await cerrarSesion(page)
       await login(page, "supervisor@e2e.chome.cl")
       await page.goto("/flota/fuel-veh-e2e")
-      await expect(page.getByRole("button", { name: "Dar de baja", exact: true })).toHaveCount(0)
-      await expect(page.getByRole("button", { name: "Reactivar equipo", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 })
+      const more = page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true })
+      if (await more.count()) await more.click()
+      await expect(page.getByRole("menuitem", { name: "Dar de baja", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("menuitem", { name: "Reactivar equipo", exact: true })).toHaveCount(0)
     })
   })
 })

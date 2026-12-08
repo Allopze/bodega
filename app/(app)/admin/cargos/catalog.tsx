@@ -16,7 +16,9 @@ import { DataTable } from "@/components/ui/data-table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
+import { RowActions, type RowAction } from "@/components/ui/row-actions"
 import { useActionStateToast } from "@/lib/hooks/use-action-watchers"
+import { useOperation } from "@/lib/hooks/use-operation"
 import { INITIAL_STATE } from "@/lib/form-state"
 import {
   DRIVER_LICENSE_CLASS_INFO,
@@ -37,7 +39,7 @@ const POSITION_COLUMNS = [
   { key: "workerCount", label: "Trabajadores", sortable: true, width: "w-28" },
   { key: "capabilitySearch", label: "Capacidades y licencia", sortable: false },
   { key: "status", label: "Estado", sortable: false, width: "w-36" },
-  { key: "actions", label: "", sortable: false, width: "w-40" },
+  { key: "actions", label: "", sortable: false, width: "w-24" },
 ]
 
 const CAPABILITY_COLUMNS = [
@@ -82,12 +84,11 @@ function ActionSubmit({ label, disabled, children }: { label: string; disabled?:
   )
 }
 
-function ActionButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
-  return (
-    <Button type="button" variant="ghost" size="icon-sm" aria-label={label} title={label} onClick={onClick} disabled={disabled}>
-      {children}
-    </Button>
-  )
+/** FormData de un registro del catálogo, para las acciones que se eligen en el menú. */
+function catalogFormData(fields: Record<string, string>) {
+  const formData = new FormData()
+  for (const [key, value] of Object.entries(fields)) formData.set(key, value)
+  return formData
 }
 
 export function WorkerPositionCatalog({ positions, capabilities }: { positions: WorkerPositionCatalogRow[]; capabilities: WorkerCapabilityCatalogRow[] }) {
@@ -98,11 +99,12 @@ export function WorkerPositionCatalog({ positions, capabilities }: { positions: 
   // El alta también vive en la cabecera; desde el catálogo vacío hace falta una
   // salida propia, porque ahí es donde el usuario descubre que no hay nada.
   const [creating, setCreating] = useState<"position" | "capability" | null>(null)
-  const [positionToggleState, positionToggleAction] = useFormAction(toggleWorkerPositionActiveAction, { initialState: INITIAL_STATE })
-  const [capabilityToggleState, capabilityToggleAction] = useFormAction(toggleWorkerCapabilityActiveAction, { initialState: INITIAL_STATE })
   const [reviewState, reviewAction] = useFormAction(reviewWorkerPositionAction, { initialState: INITIAL_STATE })
+  // Activar/desactivar se elige en el menú de la fila (TB4): es un handler
+  // imperativo, no el envío de un `<form>`, así que va con `useOperation`.
+  const toggleOperation = useOperation({ feedback: "toast" })
 
-  useActionStateToast([positionToggleState, capabilityToggleState, reviewState])
+  useActionStateToast([reviewState])
 
   const positionRows = positions.map((position) => ({
     ...position,
@@ -115,18 +117,36 @@ export function WorkerPositionCatalog({ positions, capabilities }: { positions: 
     status: `${position.isActive ? "Activo" : "Inactivo"} ${position.needsReview ? "Pendiente de revisión" : "Revisado"}`,
   }))
 
+  /**
+   * TB4: a la vista sólo queda la acción contextual (TB3) —marcar revisado un
+   * cargo pendiente—; editar, alias, fusionar y activar/desactivar van en el
+   * menú «⋯». Un cargo de sistema no se edita, fusiona ni desactiva: esas
+   * entradas no aparecen.
+   */
+  function positionMenu(position: WorkerPositionCatalogRow): RowAction[] {
+    return [
+      { label: "Editar", icon: <PencilSimple size={15} />, hidden: position.isSystem, onSelect: () => setPositionToEdit(position) },
+      { label: "Gestionar alias", icon: <Tag size={15} />, onSelect: () => setAliasPosition(position) },
+      { label: "Fusionar en otro cargo", icon: <ArrowsMerge size={15} />, hidden: position.isSystem, onSelect: () => setMergePosition(position) },
+      {
+        label: position.isActive ? "Desactivar" : "Activar",
+        icon: position.isActive ? <ToggleLeft size={15} /> : <ToggleRight size={15} />,
+        hidden: position.isSystem,
+        disabled: toggleOperation.pending,
+        onSelect: () => toggleOperation.run(() => toggleWorkerPositionActiveAction(INITIAL_STATE, catalogFormData({
+          id: position.id,
+          code: position.code,
+          name: position.name,
+          needsReview: String(position.needsReview),
+          activate: String(!position.isActive),
+        }))),
+      },
+    ]
+  }
+
   function positionActions(position: WorkerPositionCatalogRow) {
     return (
-      <div className="flex items-center justify-end gap-1" role="group" aria-label={`Acciones de ${position.name}`}>
-        <ActionButton label={`Editar cargo ${position.name}`} onClick={() => setPositionToEdit(position)} disabled={position.isSystem}>
-          <PencilSimple size={16} />
-        </ActionButton>
-        <ActionButton label={`Gestionar alias de ${position.name}`} onClick={() => setAliasPosition(position)}>
-          <Tag size={16} />
-        </ActionButton>
-        <ActionButton label={`Fusionar cargo ${position.name} en otro`} onClick={() => setMergePosition(position)} disabled={position.isSystem}>
-          <ArrowsMerge size={16} />
-        </ActionButton>
+      <div className="flex items-center justify-end gap-1">
         {position.needsReview && !position.isSystem && (
           <form action={reviewAction}>
             <input type="hidden" name="id" value={position.id} />
@@ -136,18 +156,7 @@ export function WorkerPositionCatalog({ positions, capabilities }: { positions: 
             <ActionSubmit label={`Marcar ${position.name} como revisado`}><CheckCircle size={18} /></ActionSubmit>
           </form>
         )}
-        {!position.isSystem && (
-          <form action={positionToggleAction}>
-            <input type="hidden" name="id" value={position.id} />
-            <input type="hidden" name="code" value={position.code} />
-            <input type="hidden" name="name" value={position.name} />
-            <input type="hidden" name="needsReview" value={String(position.needsReview)} />
-            <input type="hidden" name="activate" value={String(!position.isActive)} />
-            <ActionSubmit label={`${position.isActive ? "Desactivar" : "Activar"} cargo ${position.name}`}>
-              {position.isActive ? <ToggleRight size={20} className="text-[var(--color-primary)]" /> : <ToggleLeft size={20} />}
-            </ActionSubmit>
-          </form>
-        )}
+        <RowActions label={`cargo ${position.name}`} actions={positionMenu(position)} />
       </div>
     )
   }
@@ -198,18 +207,25 @@ export function WorkerPositionCatalog({ positions, capabilities }: { positions: 
 
   function capabilityActions(capability: WorkerCapabilityCatalogRow) {
     return (
-      <div className="flex items-center justify-end gap-1" role="group" aria-label={`Acciones de ${capability.name}`}>
-        <ActionButton label={`Editar capacidad ${capability.name}`} onClick={() => setCapabilityToEdit(capability)}><PencilSimple size={16} /></ActionButton>
-        <form action={capabilityToggleAction}>
-          <input type="hidden" name="id" value={capability.id} />
-          <input type="hidden" name="code" value={capability.code} />
-          <input type="hidden" name="name" value={capability.name} />
-          <input type="hidden" name="description" value={capability.description ?? ""} />
-          <input type="hidden" name="activate" value={String(!capability.isActive)} />
-          <ActionSubmit label={`${capability.isActive ? "Desactivar" : "Activar"} capacidad ${capability.name}`}>
-            {capability.isActive ? <ToggleRight size={20} className="text-[var(--color-primary)]" /> : <ToggleLeft size={20} />}
-          </ActionSubmit>
-        </form>
+      <div className="flex items-center justify-end">
+        <RowActions
+          label={`capacidad ${capability.name}`}
+          actions={[
+            { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => setCapabilityToEdit(capability) },
+            {
+              label: capability.isActive ? "Desactivar" : "Activar",
+              icon: capability.isActive ? <ToggleLeft size={15} /> : <ToggleRight size={15} />,
+              disabled: toggleOperation.pending,
+              onSelect: () => toggleOperation.run(() => toggleWorkerCapabilityActiveAction(INITIAL_STATE, catalogFormData({
+                id: capability.id,
+                code: capability.code,
+                name: capability.name,
+                description: capability.description ?? "",
+                activate: String(!capability.isActive),
+              }))),
+            },
+          ]}
+        />
       </div>
     )
   }

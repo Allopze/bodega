@@ -21,6 +21,7 @@ import {
   type PpaRow,
   type PpaStats,
 } from "@/lib/services/ppa"
+import { PPA_RESULTADO_DETENIDO } from "./list-filters"
 import {
   ppaCorrectionDeclareSchema,
   ppaReviewSchema,
@@ -57,6 +58,7 @@ function failure(error: unknown, fallback: string): ActionState {
 
 export interface PpaListClientFilters {
   estado?: string
+  resultado?: string
   tipoTrabajo?: string
   worksiteId?: string
   search?: string
@@ -68,14 +70,20 @@ export async function listPpaAction(
   filters: PpaListClientFilters = {},
   limit = 20,
   offset = 0,
-): Promise<ActionState & { data?: { rows: PpaRow[]; total: number } }> {
+): Promise<ActionState & { data?: { rows: PpaRow[]; total: number; detenidos: number } }> {
   const { session, error } = await guardPermission("ppa:view")
   if (error) return error
   const worksiteIds = scopeToIds(resolveWorksiteScope(session))
   try {
     const f = { worksiteIds, ...filters }
-    const [rows, total] = await Promise.all([listPpa(f, limit, offset), countPpa(f)])
-    return { ok: true, data: { rows, total } }
+    // El contador de «Sólo trabajos detenidos» sale de la misma consulta que
+    // filtra (M17): con el chip encendido, contador y total coinciden.
+    const [rows, total, detenidos] = await Promise.all([
+      listPpa(f, limit, offset),
+      countPpa(f),
+      countPpa({ ...f, resultado: PPA_RESULTADO_DETENIDO }),
+    ])
+    return { ok: true, data: { rows, total, detenidos } }
   } catch (e) {
     return actionErrorResult(e, "Error al listar PPA")
   }

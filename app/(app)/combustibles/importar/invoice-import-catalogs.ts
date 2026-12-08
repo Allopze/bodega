@@ -1,7 +1,6 @@
-import type { Session } from "next-auth"
-import {db} from "@/db"
-import {fuelVehicles} from "@/db/schema"
-import {worksiteScopeSql} from "@/lib/auth/scope"
+import { inArray, sql } from "drizzle-orm"
+import { db } from "@/db"
+import { fuelSuppliers, fuelVehicles } from "@/db/schema"
 
 /**
  * Los catálogos que el Excel de facturas puede llegar a crear.
@@ -9,28 +8,42 @@ import {worksiteScopeSql} from "@/lib/auth/scope"
  * La vista previa de «Importar cargas desde Excel» decide con una casilla si se
  * crean vehículos y proveedores faltantes, pero no decía cuántos: quien
  * confirmaba no sabía cuántas fichas nuevas dejaba en el catálogo, y esos
- * registros no se revierten desde «Archivos importados». Estas listas son la
- * misma información con la que el endpoint decide crear
- * (`app/api/combustibles/import/route.ts`), así que la cuenta no puede mentir.
+ * registros no se revierten desde «Archivos importados». La regla es la del
+ * endpoint (`app/api/combustibles/import/route.ts`): un vehículo se crea sólo si
+ * su patente no existe en NINGUNA faena (la patente es única global; si existe
+ * fuera del alcance, la fila falla con «no encontrado»), y un proveedor si su
+ * nombre no está en el catálogo.
+ *
+ * Antes la página mandaba al navegador las patentes de todas las faenas
+ * (`anyVehiclePlates`) para hacer esa cuenta allá, aunque la sesión sólo viera
+ * algunas (revisión 2026-12-06). Ahora el navegador manda las patentes y
+ * proveedores de SU archivo y el servidor responde cuáles de ésos faltan: no
+ * sale del servidor ninguna patente que la persona no haya escrito.
  */
-export interface InvoiceImportCatalogs {
-  /** Patentes que ya existen en el alcance de la sesión: ésas no se crean. */
-  scopedVehiclePlates: string[]
-  /** Patentes que existen en cualquier faena: la patente es única global y no se recrea fuera del alcance. */
-  anyVehiclePlates: string[]
-  /** Proveedores de combustible ya registrados. */
-  supplierNames: string[]
+export interface MissingInvoiceCatalogs {
+  /** Patentes del archivo que no existen en ninguna faena: ésas se crearían. */
+  missingPlates: string[]
+  /** Proveedores del archivo que no están en el catálogo. */
+  missingSuppliers: string[]
 }
 
-export async function invoiceImportCatalogs(session: Session): Promise<InvoiceImportCatalogs> {
-  const [scopedVehicles, allVehicles, suppliers] = await Promise.all([
-    db.query.fuelVehicles.findMany({ where: worksiteScopeSql(session, fuelVehicles.worksiteId), columns: { plate: true } }),
-    db.query.fuelVehicles.findMany({ columns: { plate: true } }),
-    db.query.fuelSuppliers.findMany({ columns: { name: true } }),
+const normalize = (values: readonly string[]) => [...new Set(values.map((value) => value.trim().toUpperCase()).filter(Boolean))]
+
+export async function missingInvoiceImportCatalogs(input: { plates: readonly string[]; suppliers: readonly string[] }): Promise<MissingInvoiceCatalogs> {
+  const plates = normalize(input.plates)
+  const suppliers = normalize(input.suppliers)
+  const [existingPlates, existingSuppliers] = await Promise.all([
+    plates.length > 0
+      ? db.select({ value: sql<string>`upper(${fuelVehicles.plate})` }).from(fuelVehicles).where(inArray(sql`upper(${fuelVehicles.plate})`, plates))
+      : Promise.resolve([]),
+    suppliers.length > 0
+      ? db.select({ value: sql<string>`upper(${fuelSuppliers.name})` }).from(fuelSuppliers).where(inArray(sql`upper(${fuelSuppliers.name})`, suppliers))
+      : Promise.resolve([]),
   ])
+  const knownPlates = new Set(existingPlates.map((row) => row.value))
+  const knownSuppliers = new Set(existingSuppliers.map((row) => row.value))
   return {
-    scopedVehiclePlates: scopedVehicles.map((vehicle) => vehicle.plate.toUpperCase()),
-    anyVehiclePlates: allVehicles.map((vehicle) => vehicle.plate.toUpperCase()),
-    supplierNames: suppliers.map((supplier) => supplier.name.toUpperCase()),
+    missingPlates: plates.filter((plate) => !knownPlates.has(plate)),
+    missingSuppliers: suppliers.filter((supplier) => !knownSuppliers.has(supplier)),
   }
 }

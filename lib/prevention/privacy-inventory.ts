@@ -80,6 +80,14 @@ export const PRIVACY_REQUEST_STATUS_META: Record<string, StateMetaInput> = {
   rechazada: { label: "Rechazada", variant: "danger" },
 }
 
+/**
+ * Estados en los que la solicitud sigue viva: alguien tiene que actuar y el
+ * plazo legal corre. Es la condición de «Requiere tu atención» (TB5): la usan
+ * la consulta del listado —que cuenta y filtra en el servidor— y la tabla, que
+ * decide con ella la insignia de plazo y la acción «Rechazar».
+ */
+export const PRIVACY_REQUEST_OPEN_STATUSES = ["recibida", "validando_identidad", "en_proceso", "suspendida_retencion"] as const
+
 /** `prevention_privacy_requests.right_type`. Lo usaban, duplicado, el listado y la ficha. */
 export const PRIVACY_RIGHT_LABELS: Record<string, string> = {
   access: "Acceso",

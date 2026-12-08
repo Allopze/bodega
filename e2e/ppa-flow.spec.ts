@@ -121,19 +121,18 @@ async function submitStoppedPpa(page: Page) {
 
 async function goToStoppedPpaDetail(page: Page) {
   await login(page)
-  await gotoWithRetry(page, "/prevencion/ppa")
-  // El clic en la pestaña cambia la URL y re-renderiza la lista. Sin esperar a
-  // que se asiente, el clic siguiente cae sobre el DOM viejo y se pierde: la
-  // URL quedaba en la lista filtrada y el test fallaba mucho más abajo.
-  //
-  // Y se reintenta, no se clica una sola vez: la pestaña es cliente puro, así
-  // que un clic anterior a la hidratación no ejecuta su manejador y la URL no
-  // cambia nunca — Playwright no reintenta un clic ya entregado.
-  await expect(async () => {
-    await page.getByRole("button", { name: "Detenidos" }).click()
-    await expect(page).toHaveURL(/estado=detenido/, { timeout: 5_000 })
-  }).toPass({ timeout: 60_000 })
-  const detailLink = page.getByRole("link", { name: /Trabajador E2E/ }).first()
+  // Un PPA que espera revisión: «Trabajo abierto» (`estado=pendientes`) con el
+  // chip «Sólo trabajos detenidos» (`resultado=detenido`). Desde M17 (revisión
+  // UI/UX 2026-12-08) el chip filtra por resultado y se combina con la pestaña,
+  // así que la lista trae también los detenidos que ya pasaron a corrección o a
+  // verificación (otro test de este archivo pudo moverlos): se descartan por su
+  // estado, que es lo que antes resolvía `?estado=detenido`.
+  await gotoWithRetry(page, "/prevencion/ppa?estado=pendientes&resultado=detenido")
+  const row = page.getByRole("row")
+    .filter({ has: page.getByRole("link", { name: /Trabajador E2E/ }) })
+    .filter({ hasNotText: /En corrección|Pendiente de verificación/ })
+    .first()
+  const detailLink = row.getByRole("link", { name: /Trabajador E2E/ })
   await expect(detailLink).toBeVisible()
   await detailLink.click()
   await expect(page).toHaveURL(/\/prevencion\/ppa\/[^/]+$/)

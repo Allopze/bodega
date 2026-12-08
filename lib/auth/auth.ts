@@ -1,11 +1,11 @@
 import NextAuth, { CredentialsSignin } from "next-auth"
 import Credentials from "next-auth/providers/credentials"
-import bcrypt from "bcryptjs"
 import { db } from "@/db"
 import { users } from "@/db/schema"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { applyRbacToToken, getUserRbacById } from "@/lib/auth/rbac"
+import { verifyPassword } from "@/lib/auth/password-hash"
 import { isPasswordSetupPending } from "@/lib/auth/password-setup"
 import { SESSION_ISSUED_AT_CLAIM, isSessionRevokedByCredentialChange } from "@/lib/auth/session-revocation"
 import { isTemporaryAccountExpired } from "@/lib/auth/temporary-account"
@@ -111,8 +111,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const userWithAuth = await getUserWithAuth(email)
 
         // Always compare to prevent timing oracle (user enumeration via response time).
+        // `verifyPassword` aplica la misma regla de espacios del borde que al
+        // fijar la clave (M23); la clave llega tal cual desde los dos logins.
         const hashToCompare = userWithAuth?._hashedPassword ?? DUMMY_HASH
-        const valid = await bcrypt.compare(parsed.data.password, hashToCompare)
+        const valid = await verifyPassword(parsed.data.password, hashToCompare)
 
         if (!userWithAuth || userWithAuth._passwordSetupPending || !valid) {
           await persistentRecordFailure(clientIp)

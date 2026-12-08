@@ -108,7 +108,7 @@ describe("KardexSection", () => {
 
   it("no deja una paginación huérfana cuando la página filtrada queda vacía", () => {
     render(
-      <KardexSection movements={[]} worksites={[]} canExport={false} pagination={pagination} searchParams={{}} />,
+      <KardexSection movements={[]} pagination={pagination} searchParams={{}} />,
     )
 
     expect(screen.getByTestId("kardex-table")).toBeTruthy()
@@ -117,7 +117,7 @@ describe("KardexSection", () => {
 
   it("mantiene la paginación mientras haya filas", () => {
     render(
-      <KardexSection movements={[movement]} worksites={[]} canExport={false} pagination={pagination} searchParams={{}} />,
+      <KardexSection movements={[movement]} pagination={pagination} searchParams={{}} />,
     )
 
     expect(screen.getByTestId("paginacion")).toBeTruthy()

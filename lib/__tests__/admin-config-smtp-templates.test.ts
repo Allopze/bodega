@@ -229,11 +229,29 @@ describe("plantillas actions", () => {
   })
 
   describe("seedTemplatesAction", () => {
-    it("seeds default templates", async () => {
+    it("dice cuántas plantillas creó y pasa quién lo hizo para la auditoría (M25)", async () => {
       mockAuthFn.mockResolvedValue(makeSession("admin:email_templates"))
+      mockSeedDefaultTemplates.mockResolvedValue({ created: ["invitation", "notification"] })
       const { seedTemplatesAction } = await import("@/app/(app)/admin/plantillas/actions")
       const r = await seedTemplatesAction()
-      expect(r.ok).toBe(true); expect(r.message).toContain("creadas")
+      expect(r).toEqual({ ok: true, message: "Se crearon 2 plantillas base que faltaban." })
+      expect(mockSeedDefaultTemplates).toHaveBeenCalledWith({ userId: "user-1", userEmail: "admin@chome.cl" })
+    })
+
+    it("dice que una sola se creó en singular", async () => {
+      mockAuthFn.mockResolvedValue(makeSession("admin:email_templates"))
+      mockSeedDefaultTemplates.mockResolvedValue({ created: ["notification"] })
+      const { seedTemplatesAction } = await import("@/app/(app)/admin/plantillas/actions")
+      await expect(seedTemplatesAction()).resolves.toEqual({ ok: true, message: "Se creó 1 plantilla base que faltaba." })
+    })
+
+    it("si no faltaba ninguna no dice «creadas»", async () => {
+      mockAuthFn.mockResolvedValue(makeSession("admin:email_templates"))
+      mockSeedDefaultTemplates.mockResolvedValue({ created: [] })
+      const { seedTemplatesAction } = await import("@/app/(app)/admin/plantillas/actions")
+      const r = await seedTemplatesAction()
+      expect(r.ok).toBe(true)
+      expect(r.message).toBe("No faltaba ninguna plantilla base: no se creó ninguna.")
     })
 
     it("propagates service error", async () => {
@@ -241,7 +259,7 @@ describe("plantillas actions", () => {
       mockSeedDefaultTemplates.mockRejectedValue(new Error("DB error"))
       const { seedTemplatesAction } = await import("@/app/(app)/admin/plantillas/actions")
       const r = await seedTemplatesAction()
-      expect(r.ok).toBe(false); expect(r.message).toContain("sembrar")
+      expect(r.ok).toBe(false); expect(r.message).toContain("No se pudieron restaurar")
     })
   })
 })

@@ -13,6 +13,11 @@ const testGlobal = globalThis as typeof globalThis & { __db?: typeof inMemoryDb 
 testGlobal.__db = inMemoryDb
 
 vi.mock("@/db", () => ({ get db() { return testGlobal.__db } }))
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
+vi.mock("@/lib/auth/can", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/auth/can")>(),
+  guardPermission: vi.fn(async () => ({ session: { user: { id: "op-copec-ingesta", email: "copec@chome.test" } }, error: null })),
+}))
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
@@ -20,6 +25,7 @@ const { closeCopecPeriodWithIssues, recordCopecPeriodCoverage } = await import("
 const { canCloseCopecPeriodWithIssues, isTerminalCopecCoverage } = await import("@/lib/combustibles/copec-coverage")
 const { listOpenCopecRejections, resolveFuelProviderRejection } = await import("@/lib/combustibles/fuel-provider-ledger")
 const { loadVehicleResolver } = await import("@/lib/combustibles/plate-resolver")
+const { resolveCopecRejectionAction } = await import("@/app/(app)/combustibles/fuentes/copec-review-actions")
 
 const ACTOR = "op-copec-ingesta"
 const WORKSITE = "ws-copec-ingesta"
@@ -146,5 +152,87 @@ describe("C3 · la flota del proveedor no depende de la cuenta", () => {
     // La asignación temporal sí es de la cuenta: en un período histórico BlueMax
     // no hereda el vínculo de Diésel (el fallback por patrón sólo aplica al mes en curso).
     expect(resolver("KA-1", "2026-02-01", "2026-02-28")).toBeUndefined()
+  })
+})
+
+describe("C2 · un grupo de observaciones se decide entero o no se decide (revisión 2026-12-06)", () => {
+  async function openRejection(id: string, overrides: Partial<typeof schema.fuelProviderRejections.$inferInsert> = {}) {
+    await inMemoryDb.insert(schema.fuelProviderRejections).values({
+      id, syncRunId: "run-copec-mejoras", provider: "copec", sourceAccount: "tae:diesel",
+      sourceRowKey: `row-${id}`, code: "unmapped_tae_card", message: "Sin estanque", status: "open",
+      sourcePlate: "1-242269-00258-9-8", ...overrides,
+    })
+  }
+  const statusOf = async (id: string) => (await inMemoryDb.select({ status: schema.fuelProviderRejections.status })
+    .from(schema.fuelProviderRejections).where(eq(schema.fuelProviderRejections.id, id)))[0]?.status
+  const auditsOf = async (id: string) => inMemoryDb.select().from(schema.auditLog)
+    .where(and(eq(schema.auditLog.entityType, "fuel_provider_rejection"), eq(schema.auditLog.entityId, id)))
+
+  it("si una fila del grupo ya estaba cerrada, ninguna se cierra ni se audita", async () => {
+    await openRejection("lote-a")
+    await openRejection("lote-b")
+    await openRejection("lote-c", { status: "dismissed" })
+
+    const result = await resolveCopecRejectionAction({
+      rejectionIds: ["lote-a", "lote-b", "lote-c"], decision: "dismissed",
+      reason: "Se enlazará la tarjeta al estanque desde Catálogos",
+    })
+
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/ya fue resuelta/) })
+    // Antes la acción resolvía de a una: «lote-a» y «lote-b» quedaban cerradas, con auditoría, y la respuesta decía error.
+    expect(await statusOf("lote-a")).toBe("open")
+    expect(await statusOf("lote-b")).toBe("open")
+    expect(await auditsOf("lote-a")).toHaveLength(0)
+
+    expect(await resolveCopecRejectionAction({
+      rejectionIds: ["lote-a", "lote-b"], decision: "dismissed",
+      reason: "Se enlazará la tarjeta al estanque desde Catálogos",
+    })).toEqual({ ok: true })
+    expect(await statusOf("lote-a")).toBe("dismissed")
+    expect(await statusOf("lote-b")).toBe("dismissed")
+    const [audit] = await auditsOf("lote-b")
+    expect(audit).toMatchObject({ userId: ACTOR, action: "status_change", reason: "Se enlazará la tarjeta al estanque desde Catálogos" })
+  })
+
+  it("M7: dos correcciones no se aprueban juntas; una sola sí", async () => {
+    await openRejection("cor-x", { code: "possible_provider_correction", sourceAccount: "tct:diesel", sourcePlate: "KA-1" })
+    await openRejection("cor-y", { code: "possible_provider_correction", sourceAccount: "tct:diesel", sourcePlate: "KA-1" })
+
+    const both = await resolveCopecRejectionAction({ rejectionIds: ["cor-x", "cor-y"], decision: "resolved", reason: "Copec corrigió las dos guías del mes" })
+    expect(both).toMatchObject({ ok: false, message: expect.stringMatching(/de a una/) })
+    expect(await statusOf("cor-x")).toBe("open")
+    expect(await statusOf("cor-y")).toBe("open")
+
+    expect(await resolveCopecRejectionAction({ rejectionIds: ["cor-x"], decision: "resolved", reason: "El vale de despacho coincide con la corrección" })).toEqual({ ok: true })
+    expect(await statusOf("cor-x")).toBe("resolved")
+    expect(await statusOf("cor-y")).toBe("open")
+  })
+
+  it("M7: una corrección abierta trae la carga registrada que reemplazaría, sin las de otra patente ni las ya reemplazadas", async () => {
+    const prefix = "2026-05:diesel:guide:tok-guia:"
+    const tx = (id: string, sourceRowKey: string, values: Partial<typeof schema.fuelProviderTransactions.$inferInsert>) => ({
+      id, syncRunId: "run-copec-mejoras", provider: "copec", sourceAccount: "tct:diesel",
+      identityKey: `row:copec:tct:diesel:${sourceRowKey}`, sourceRowKey, fingerprint: `fp-${id}`,
+      payloadHash: `hash-${id}`, status: "accepted", ...values,
+    })
+    await inMemoryDb.insert(schema.fuelProviderTransactions).values([
+      tx("prev-ok", `${prefix}sig:old:1`, { sourcePlate: "KA-1", quantity: 100, amount: 120000, occurredAt: "2026-05-04T12:00:00.000Z" }),
+      tx("prev-otra-patente", `${prefix}sig:other:1`, { sourcePlate: "ZZ-9", quantity: 55 }),
+      tx("prev-reemplazada", `${prefix}sig:older:1`, { sourcePlate: "KA-1", quantity: 90, status: "superseded" }),
+      tx("prev-revision", `${prefix}sig:new:1:correction-review`, { sourcePlate: "KA-1", quantity: 120, status: "pending" }),
+      tx("prev-otra-guia", "2026-05:diesel:guide:otra:sig:x:1", { sourcePlate: "KA-1", quantity: 33 }),
+    ])
+    await openRejection("cor-previa", {
+      code: "possible_provider_correction", sourceAccount: "tct:diesel", sourcePlate: "KA-1",
+      sourceRowKey: `${prefix}sig:new:1:correction-review`, quantity: 120,
+    })
+
+    await openRejection("cor-sin-clave", { code: "possible_provider_correction", sourceAccount: "tct:diesel", sourcePlate: "KA-1" })
+
+    const open = await listOpenCopecRejections({ limit: 500 })
+    expect(open.find((row) => row.id === "cor-previa")?.previous)
+      .toEqual([{ quantity: 100, amount: 120000, occurredAt: "2026-05-04T12:00:00.000Z" }])
+    // Una clave sin `:sig:` no tiene con qué compararse: lista vacía, no un error.
+    expect(open.find((row) => row.id === "cor-sin-clave")?.previous).toEqual([])
   })
 })

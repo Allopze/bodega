@@ -21,7 +21,7 @@ import { drizzle } from "drizzle-orm/pglite"
 import path from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
-import { comprasInboxSql } from "@/app/(app)/compras/list-scope"
+import { comprasInboxSql } from "@/lib/adquisiciones/compras-list-scope"
 import * as schema from "@/db/schema"
 
 const pg = new PGlite()

@@ -9,7 +9,6 @@ import { Field, FieldGroup, Label } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { useLogin, loginErrorKind, GENERIC_LOGIN_ERROR } from "@/lib/hooks/use-login"
-import { normalizePassword } from "@/app/(auth)/password-policy"
 
 const CONTROL_CLASS = "h-12 sm:h-12 px-3.5 text-base sm:text-base"
 
@@ -45,7 +44,10 @@ export function LoginForm() {
 
     const formData = new FormData(e.currentTarget)
     const email    = String(formData.get("email") ?? "").trim().toLowerCase()
-    const password = normalizePassword(String(formData.get("password") ?? ""))
+    // La clave viaja tal cual: `authorize` la normaliza y, si no calza, prueba
+    // la escrita (M23). Recortarla aquí dejaba fuera a quien la guardó con un
+    // espacio en el borde desde Mi perfil, que hasta M23 no la recortaba.
+    const password = String(formData.get("password") ?? "")
 
     // `mutateAsync` sí lanza cuando `signIn` falla por red (no cuando las
     // credenciales son inválidas: eso vuelve como `{ ok: false }`). Sin este

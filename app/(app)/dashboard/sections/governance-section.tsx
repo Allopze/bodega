@@ -30,10 +30,18 @@ const SST_DOCUMENT_STATUS_COLORS: Record<string, string | undefined> = {
   aprobado: CHART_COLORS.blue,
   en_revision: CHART_COLORS.amber,
   observado: CHART_COLORS.signal,
-  borrador: CHART_COLORS.neutral,
+  // No el gris de referencia: ése es el de «Otros» cuando hay más de seis estados, y la leyenda tendría dos grises.
+  borrador: CHART_COLORS.teal,
   reemplazado: CHART_COLORS.violet,
   archivado: CHART_COLORS.slate,
 }
+
+/**
+ * Estados que piden acción: nunca se agrupan en «Otros» de la dona (M27). Con
+ * ocho estados y seis arcos, «vencido» —el que alimenta «N ya vencidos» del
+ * tile— caía en el gris justo cuando había pocos.
+ */
+const SST_DOCUMENT_CRITICAL_STATUSES = new Set(["vencido", "observado"])
 
 // ── Cumplimiento y gobernanza ────────────────────────────────────────────────
 
@@ -130,6 +138,7 @@ export async function GovernanceSection({ session, worksiteScope, worksiteIds }:
                   // Un estado se pinta con su color, no con la serie categórica: «Vencido» no
                   // puede salir del mismo verde que «Vigente» (UIUX-156).
                   color: SST_DOCUMENT_STATUS_COLORS[status],
+                  pinned: SST_DOCUMENT_CRITICAL_STATUSES.has(status),
                 }))}
               />
             </ChartSlot>

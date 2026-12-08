@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/lib/toast"
+import { isInlineSafeMime } from "@/lib/security/file-response"
 import { restoreSstDocumentAction } from "../actions"
 import type { DetailViewProps } from "./document-detail.helpers"
 import { ArchiveButton } from "./archive-button"
@@ -37,9 +38,9 @@ export function DocumentDetailView(props: DetailViewProps) {
   const doc = bundle.doc
   const currentVersion = bundle.versions.find((v) => v.id === doc.currentVersionId) ?? null
   const isArchived = doc.status === "archivado"
-  const canPreviewCurrentVersion = currentVersion
-    ? currentVersion.mimeType === "application/pdf" || currentVersion.mimeType.startsWith("image/")
-    : false
+  // La misma regla con la que la ruta decide `inline`: un `image/svg+xml` se
+  // sirve como descarga y, dentro del iframe, disparaba una descarga.
+  const canPreviewCurrentVersion = currentVersion ? isInlineSafeMime(currentVersion.mimeType) : false
   const hasDistributionTab = doc.requiresAcknowledgment || bundle.distribution.length > 0
 
   const refresh = () => {
@@ -88,14 +89,16 @@ export function DocumentDetailView(props: DetailViewProps) {
                     <div className="overflow-hidden rounded-md border border-(--color-border) bg-(--color-chrome)">
                       {/* La ruta del archivo es la única incrustable de la
                           plataforma (`X-Frame-Options: SAMEORIGIN` y
-                          `frame-ancestors 'self'` sólo para ella, UIUX-64). El
-                          `sandbox=""` anterior no traía `allow-same-origin` ni
-                          `allow-plugins`, así que el visor de PDF de Chrome
-                          tampoco arrancaba; se acota lo que sí se necesita. */}
+                          `frame-ancestors 'self'` sólo para ella, UIUX-64).
+                          Sin `sandbox` (M21): Chrome no pinta su visor de PDF
+                          en un iframe con sandbox, tenga o no
+                          `allow-same-origin`. Lo que contiene el iframe ya está
+                          acotado en la respuesta: sólo PDF e imagen rasterizada
+                          van `inline` (`isInlineSafeMime`), con `nosniff` y la
+                          CSP de la plataforma (scripts sólo con nonce). */}
                       <iframe
                         title={`Previsualización de ${currentVersion.fileName}`}
                         src={`/api/prevencion/documentacion/${doc.id}`}
-                        sandbox="allow-same-origin"
                         className="h-[28rem] w-full"
                       />
                     </div>

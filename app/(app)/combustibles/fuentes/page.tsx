@@ -26,7 +26,6 @@ import { describeFuelSources, getFuelSourceStatuses, type FuelSourceStatus } fro
 import { downloadOperationsTemplateAction } from "../actions-operaciones"
 import { downloadImportTemplateAction } from "../control/importar/actions"
 import type { MediumOption } from "../control/importar/import-types"
-import { invoiceImportCatalogs, type InvoiceImportCatalogs } from "../importar/invoice-import-catalogs"
 import { CopecSyncStatus } from "./copec-sync-status"
 import { CopecPeriodReview } from "./copec-period-review"
 import { FuelProviderQualityExportButton } from "../importar/fuel-provider-quality-export-button"
@@ -59,9 +58,7 @@ export default async function FuentesPage({ searchParams }: { searchParams: Prom
   const addKind = resolveAddDataKind(sp.agregar, options)
 
   const scope = resolveWorksiteScope(session)
-  // La vista previa del importador de facturas dice cuántos vehículos, proveedores
-  // y faenas va a crear: para eso necesita los catálogos que el archivo puede tocar.
-  const [statusesResult, coverageResult, filesResult, copecResult, copecStartResult, worksitesResult, mediaResult, catalogsResult] = await Promise.all([
+  const [statusesResult, coverageResult, filesResult, copecResult, copecStartResult, worksitesResult, mediaResult] = await Promise.all([
     settle<FuelSourceStatus[] | typeof FAILED>(getFuelSourceStatuses(session, period), FAILED, "fuentes-estados"),
     settle<FuelCoverageMatrix | typeof FAILED>(getFuelCoverageMatrix(session), FAILED, "fuentes-cobertura"),
     settle<ImportedFilesPage | typeof FAILED>(listImportedFiles(session, { limit: 6 }), FAILED, "fuentes-archivos"),
@@ -78,9 +75,6 @@ export default async function FuentesPage({ searchParams }: { searchParams: Prom
           db.select({ id: fuelSupplyMedia.id, name: supplyMediumNameSql() }).from(fuelSupplyMedia).where(eq(fuelSupplyMedia.isActive, true)).orderBy(asc(fuelSupplyMedia.sortOrder), asc(fuelSupplyMedia.name)),
           FAILED, "fuentes-medios")
       : Promise.resolve([]),
-    addKind === "facturas"
-      ? settle<InvoiceImportCatalogs | typeof FAILED>(invoiceImportCatalogs(session), FAILED, "fuentes-catalogos-facturas")
-      : Promise.resolve(null),
   ])
 
   const statuses = statusesResult === FAILED ? null : statusesResult
@@ -96,7 +90,6 @@ export default async function FuentesPage({ searchParams }: { searchParams: Prom
     { label: "archivos importados", failed: files === null },
     ...(canSync ? [{ label: "sincronización de Copec", failed: copecState === null || copecStart === null }] : []),
     ...(addKind === "facturas" && scope.mode !== "none" ? [{ label: "faenas", failed: worksitesResult === FAILED }] : []),
-    ...(addKind === "facturas" ? [{ label: "catálogos de facturas", failed: catalogsResult === FAILED }] : []),
     ...(addKind === "surtidor" ? [{ label: "medios de suministro", failed: mediaResult === FAILED }] : []),
   ]
   const degraded = queries.filter((query) => query.failed).map((query) => query.label)
@@ -195,7 +188,7 @@ export default async function FuentesPage({ searchParams }: { searchParams: Prom
         </section>
       ) : null}
 
-      {addKind ? <AddDataLauncher kind={addKind} worksites={worksitesResult === FAILED ? [] : worksitesResult} media={mediaResult === FAILED ? [] : mediaResult} catalogs={catalogsResult === FAILED || catalogsResult === null ? null : catalogsResult} /> : null}
+      {addKind ? <AddDataLauncher kind={addKind} worksites={worksitesResult === FAILED ? [] : worksitesResult} media={mediaResult === FAILED ? [] : mediaResult} /> : null}
     </PageContainer>
   )
 }

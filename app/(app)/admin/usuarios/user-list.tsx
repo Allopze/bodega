@@ -1,10 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useFormAction } from "@/lib/hooks/use-form-action"
-
-import {useEffect} from "react"
-import { toast } from "@/lib/toast"
+import { useOperation } from "@/lib/hooks/use-operation"
 import { PencilSimple, ToggleLeft, ToggleRight, Trash } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { UserForm } from "./user-form"
@@ -14,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { RowActions, type RowAction } from "@/components/ui/row-actions"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
 import { deleteUser } from "./actions/delete"
@@ -84,31 +82,43 @@ const COLUMNS = [
   { key: "worksiteCount", label: "Faenas",sortable: true, numeric: true, width: "w-20" },
   { key: "isActive",  label: "Estado",    sortable: true  },
   { key: "createdAt", label: "Alta",      sortable: true  },
-  { key: "",          label: "",          sortable: false, width: "w-32" },
+  { key: "",          label: "",          sortable: false, width: "w-28" },
 ]
 
 export function UserList({ users, invitations, allRoles, allPermissions, allWorksites, allWorkers, currentUserId }: UserListProps) {
   const [sheetOpen, setSheetOpen]   = React.useState(false)
   const [editUser,  setEditUser]    = React.useState<UserRow | null>(null)
   const [deleteUserConfirm, setDeleteUserConfirm] = React.useState<UserRow | null>(null)
-  const [toggleState, toggleAction] = useFormAction(toggleUserActive, { initialState: INITIAL_STATE })
-  const [deleteState, deleteAction] = useFormAction(deleteUser, { initialState: INITIAL_STATE })
-
-  useEffect(() => {
-    if (toggleState.message) {
-      if (toggleState.ok) toast.success(toggleState.message)
-      else toast.error(toggleState.message)
-    }
-  }, [toggleState])
-
-  useEffect(() => {
-    if (deleteState.message) {
-      if (deleteState.ok) toast.success(deleteState.message)
-      else toast.error(deleteState.message)
-    }
-  }, [deleteState])
+  // TB4: activar/desactivar y eliminar se eligen en el menú de la fila (o en
+  // su confirmación), no se envían desde un `<form>`: son handlers imperativos
+  // y van con `useOperation`, que avisa el resultado con un toast.
+  const rowOperation = useOperation({ feedback: "toast" })
 
   function openEdit(u: UserRow) { setEditUser(u); setSheetOpen(true) }
+
+  function toggleActive(u: UserRow) {
+    const fd = new FormData()
+    fd.set("id", u.id)
+    fd.set("activate", String(!u.isActive))
+    rowOperation.run(() => toggleUserActive(INITIAL_STATE, fd))
+  }
+
+  /**
+   * Editar, activar/desactivar y eliminar en un solo «⋯» por fila (TB4). Los
+   * íconos van en tono sutil y «Eliminar» al final, en rojo, con confirmación.
+   */
+  function rowActions(u: UserRow): RowAction[] {
+    return [
+      { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => openEdit(u) },
+      {
+        label: u.isActive ? "Desactivar" : "Activar",
+        icon: u.isActive ? <ToggleLeft size={15} /> : <ToggleRight size={15} />,
+        disabled: rowOperation.pending,
+        onSelect: () => toggleActive(u),
+      },
+      { label: "Eliminar", tone: "danger", icon: <Trash size={15} />, disabled: rowOperation.pending, onSelect: () => setDeleteUserConfirm(u) },
+    ]
+  }
 
   return (
     <>
@@ -159,50 +169,13 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
               <TableCell className="text-xs text-[var(--color-text-muted)]">
                 {formatDate(u.createdAt)}
               </TableCell>
-              {/* Actions. Los tres íconos van en tono sutil: con el papelera en rojo
-                  cada fila llevaba un punto de alarma (~20 en la primera pantalla) y
-                  el rojo dejó de significar algo. Aparece al posar o enfocar, y en
-                  la confirmación. */}
+              {/* La propia fila no se edita, activa ni borra desde aquí: lleva a Mi perfil. */}
               <TableCell>
-                {u.id === currentUserId ? (
-                  <div className="flex justify-end"><OwnAccountLink /></div>
-                ) : (
-                <div className="flex items-center gap-2 justify-end">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(u)}
-                    className="h-8 w-8 flex items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-text-subtle)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)] transition-colors duration-[var(--duration-fast)] "
-                    title="Editar"
-                    aria-label={`Editar usuario ${u.name}`}
-                  >
-                    <PencilSimple size={16} />
-                  </button>
-                  <form action={toggleAction}>
-                    <input type="hidden" name="id"       value={u.id} />
-                    <input type="hidden" name="activate" value={String(!u.isActive)} />
-                    <button
-                      type="submit"
-                      className="h-8 w-8 flex items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-text-subtle)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)] transition-colors duration-[var(--duration-fast)] "
-                      title={u.isActive ? "Desactivar" : "Activar"}
-                      aria-label={`${u.isActive ? "Desactivar" : "Activar"} usuario ${u.name}`}
-                    >
-                      {u.isActive
-                        ? <ToggleRight size={20} />
-                        : <ToggleLeft size={20} />
-                      }
-                    </button>
-                  </form>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteUserConfirm(u)}
-                    className="h-8 w-8 flex items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-text-subtle)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-tint)] focus-visible:text-[var(--color-danger-ink)] transition-colors duration-[var(--duration-fast)] "
-                    title="Eliminar"
-                    aria-label={`Eliminar usuario ${u.name}`}
-                  >
-                    <Trash size={16} />
-                  </button>
+                <div className="flex justify-end">
+                  {u.id === currentUserId
+                    ? <OwnAccountLink />
+                    : <RowActions label={`usuario ${u.name}`} actions={rowActions(u)} />}
                 </div>
-                )}
               </TableCell>
             </TableRow>
           )
@@ -244,47 +217,9 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
               </dl>
 
               <div className="mt-3 flex items-center justify-end gap-2 border-t border-[var(--color-border)] pt-2">
-                {u.id === currentUserId ? <OwnAccountLink /> : (<>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-mobile"
-                  className="text-[var(--color-text-subtle)]"
-                  onClick={() => openEdit(u)}
-                  title="Editar"
-                  aria-label={`Editar usuario ${u.name}`}
-                >
-                  <PencilSimple size={16} />
-                </Button>
-                <form action={toggleAction}>
-                  <input type="hidden" name="id" value={u.id} />
-                  <input type="hidden" name="activate" value={String(!u.isActive)} />
-                  <Button
-                    type="submit"
-                    variant="ghost"
-                    size="icon-mobile"
-                    className="text-[var(--color-text-subtle)]"
-                    title={u.isActive ? "Desactivar" : "Activar"}
-                    aria-label={`${u.isActive ? "Desactivar" : "Activar"} usuario ${u.name}`}
-                  >
-                    {u.isActive
-                      ? <ToggleRight size={20} />
-                      : <ToggleLeft size={20} />
-                    }
-                  </Button>
-                </form>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-mobile"
-                  onClick={() => setDeleteUserConfirm(u)}
-                  title="Eliminar"
-                  aria-label={`Eliminar usuario ${u.name}`}
-                  className="text-[var(--color-text-subtle)] hover:text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-tint)] focus-visible:text-[var(--color-danger-ink)]"
-                >
-                  <Trash size={16} />
-                </Button>
-                </>)}
+                {u.id === currentUserId
+                  ? <OwnAccountLink />
+                  : <RowActions label={`usuario ${u.name}`} actions={rowActions(u)} />}
               </div>
             </article>
           )
@@ -298,12 +233,16 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
         description="Esta acción no se puede deshacer. El usuario perderá acceso al sistema."
         confirmLabel="Eliminar"
         variant="destructive"
+        loading={rowOperation.pending}
         onConfirm={() => {
           if (!deleteUserConfirm) return
           const fd = new FormData()
           fd.set("id", deleteUserConfirm.id)
-          deleteAction(fd)
-          setDeleteUserConfirm(null)
+          rowOperation.run(
+            () => deleteUser(INITIAL_STATE, fd),
+            () => setDeleteUserConfirm(null),
+            () => setDeleteUserConfirm(null),
+          )
         }}
       />
 

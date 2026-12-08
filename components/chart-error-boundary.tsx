@@ -11,6 +11,13 @@ interface Props {
   chartName?: string
   /** El gráfico trae su propia tabla «Ver datos» dentro del mismo chunk que puede fallar. */
   hasDataTable?: boolean
+  /**
+   * Se llama al pulsar «Reintentar», justo antes de volver a montar los hijos.
+   * Un gráfico diferido (`next/dynamic` → `React.lazy`) guarda la promesa
+   * rechazada de su chunk: remontarlo relanza el mismo error sin volver a pedir
+   * nada. `lazyChart` usa esto para cambiar el `lazy` por uno nuevo.
+   */
+  onRetry?: () => void
 }
 
 interface State {
@@ -33,6 +40,7 @@ export class ChartErrorBoundary extends React.Component<Props, State> {
   }
 
   private retry = () => {
+    this.props.onRetry?.()
     this.setState({ hasError: false, error: null })
   }
 

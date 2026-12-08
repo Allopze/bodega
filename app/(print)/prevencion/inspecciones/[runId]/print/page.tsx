@@ -53,7 +53,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function InspectionPrintPage({ params }: PageProps) {
   const { runId } = await params
   const data = await loadActa(runId)
-  if (data === "sin-sesion") redirect("/login")
+  // Como las demás vistas de impresión (`redirectPrintRejection`): tras iniciar
+  // sesión vuelve al acta, no al inicio.
+  if (data === "sin-sesion") redirect(`/login?callbackUrl=${encodeURIComponent(`/prevencion/inspecciones/${runId}/print`)}`)
   if (data === "sin-acceso") redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/inspecciones")}`)
   if (!data) notFound()
 

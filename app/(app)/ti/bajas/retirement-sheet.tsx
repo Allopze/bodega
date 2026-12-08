@@ -64,8 +64,22 @@ export function RetirementCta({ assets, users }: Omit<RetirementSheetProps, "tri
   )
 }
 
-export function RetirementSheet({ trigger, assets, users, assetId }: RetirementSheetProps) {
+export function RetirementSheet({ trigger, ...formProps }: RetirementSheetProps) {
   const [open, setOpen] = React.useState(false)
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>{trigger}</SheetTrigger>
+      <SheetContent className="sm:max-w-xl">
+        {/* El formulario —y con él el estado de la acción y lo que se conserva con `keep`— vive dentro del
+            contenido, que Radix desmonta al cerrar: cada apertura parte de cero o del registro, no de lo que se
+            rechazó la vez anterior (revisión 2026-12-06). */}
+        <RetirementForm {...formProps} onDone={() => setOpen(false)} />
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function RetirementForm({ assets, users, assetId, onDone }: Omit<RetirementSheetProps, "trigger"> & { onDone: () => void }) {
   const [selectedAssetId, setSelectedAssetId] = React.useState(assetId ?? "")
   // Sin motivo por defecto: "Venta" preseleccionado hacía que una baja por
   // pérdida o robo —que además cierra la custodia— se registrara con el
@@ -77,9 +91,7 @@ export function RetirementSheet({ trigger, assets, users, assetId }: RetirementS
     const result = await retireAssetAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Baja registrada")
-      setOpen(false)
-      setReason("")
-      if (!assetId) setSelectedAssetId("")
+      onDone()
     } else if (result.message && !result.fieldErrors) {
       toast.error(result.message)
     }
@@ -92,122 +104,117 @@ export function RetirementSheet({ trigger, assets, users, assetId }: RetirementS
   const closesCustody = reason === "perdida" || reason === "robo"
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>{trigger}</SheetTrigger>
-      <SheetContent className="sm:max-w-xl">
-        <form action={formAction} className="flex flex-col flex-1 min-h-0">
-          <SheetHeader>
-            <div>
-              <SheetTitle>Dar de baja un activo</SheetTitle>
-              <SheetDescription>
-                El activo conserva su historial completo para siempre; solo cambia su estado y queda fuera del inventario activo.
-              </SheetDescription>
-            </div>
-            <SheetCloseButton />
-          </SheetHeader>
+    <form action={formAction} className="flex flex-col flex-1 min-h-0">
+      <SheetHeader>
+        <div>
+          <SheetTitle>Dar de baja un activo</SheetTitle>
+          <SheetDescription>
+            El activo conserva su historial completo para siempre; solo cambia su estado y queda fuera del inventario activo.
+          </SheetDescription>
+        </div>
+        <SheetCloseButton />
+      </SheetHeader>
 
-          <SheetBody className="space-y-4">
-            {state.message && !state.ok && !state.fieldErrors && (
-              <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{state.message}</p>
+      <SheetBody className="space-y-4">
+        {state.message && !state.ok && !state.fieldErrors && (
+          <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{state.message}</p>
+        )}
+
+        <FieldGroup>
+          {locked && <input type="hidden" name="assetId" value={assetId} />}
+          <Field label="Activo" required error={state.fieldErrors?.assetId?.[0]}>
+            {locked ? (
+              <p className="flex min-h-9 items-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 text-sm text-[var(--color-text)]">
+                {selectedAsset ? assetOptionLabel(selectedAsset) : "Activo seleccionado"}
+              </p>
+            ) : (
+              <Select name="assetId" value={selectedAssetId} onValueChange={setSelectedAssetId}>
+                <SelectTrigger aria-label="Activo">
+                  <SelectValue placeholder="Selecciona un activo" />
+                </SelectTrigger>
+                <SelectContent>
+                  {assets.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>{assetOptionLabel(a)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
+          </Field>
 
-            <FieldGroup>
-              {locked && <input type="hidden" name="assetId" value={assetId} />}
-              <Field label="Activo" required error={state.fieldErrors?.assetId?.[0]}>
-                {locked ? (
-                  <p className="flex min-h-9 items-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 text-sm text-[var(--color-text)]">
-                    {selectedAsset ? assetOptionLabel(selectedAsset) : "Activo seleccionado"}
-                  </p>
-                ) : (
-                  <Select name="assetId" value={selectedAssetId} onValueChange={setSelectedAssetId}>
-                    <SelectTrigger aria-label="Activo">
-                      <SelectValue placeholder="Selecciona un activo" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {assets.map((a) => (
-                        <SelectItem key={a.id} value={a.id}>{assetOptionLabel(a)}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </Field>
-
-              {selectedAsset && (
-                <Callout tone="info" icon={<Info size={16} />} title="Qué se va a dar de baja">
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
-                    <dt className="text-[var(--color-text-muted)]">Equipo</dt>
-                    <dd>{assetModelLabel(selectedAsset) || selectedAsset.typeName}</dd>
-                    <dt className="text-[var(--color-text-muted)]">Faena</dt>
-                    <dd>{selectedAsset.worksiteName ?? "—"}</dd>
-                    <dt className="text-[var(--color-text-muted)]">Custodio</dt>
-                    <dd>{selectedAsset.workerName ?? "Sin custodio vigente"}</dd>
-                  </dl>
-                  {selectedAsset.workerName && (
-                    <p className="mt-2 text-sm">
-                      {closesCustody
-                        ? `Por ${reason === "robo" ? "robo" : "pérdida"}, la baja cierra la custodia vigente de ${selectedAsset.workerName}.`
-                        : `Tiene custodia vigente de ${selectedAsset.workerName}: con este motivo hay que registrar su devolución antes de la baja. Solo la pérdida y el robo cierran la custodia al dar de baja.`}
-                    </p>
-                  )}
-                </Callout>
+          {selectedAsset && (
+            <Callout tone="info" icon={<Info size={16} />} title="Qué se va a dar de baja">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
+                <dt className="text-[var(--color-text-muted)]">Equipo</dt>
+                <dd>{assetModelLabel(selectedAsset) || selectedAsset.typeName}</dd>
+                <dt className="text-[var(--color-text-muted)]">Faena</dt>
+                <dd>{selectedAsset.worksiteName ?? "—"}</dd>
+                <dt className="text-[var(--color-text-muted)]">Custodio</dt>
+                <dd>{selectedAsset.workerName ?? "Sin custodio vigente"}</dd>
+              </dl>
+              {selectedAsset.workerName && (
+                <p className="mt-2 text-sm">
+                  {closesCustody
+                    ? `Por ${reason === "robo" ? "robo" : "pérdida"}, la baja cierra la custodia vigente de ${selectedAsset.workerName}.`
+                    : `Tiene custodia vigente de ${selectedAsset.workerName}: con este motivo hay que registrar su devolución antes de la baja. Solo la pérdida y el robo cierran la custodia al dar de baja.`}
+                </p>
               )}
+            </Callout>
+          )}
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Fecha de baja" required error={state.fieldErrors?.date?.[0]}>
-                  <DatePicker name="date" value={date} onChange={setDate} max={todayInChile()} />
-                </Field>
-                <Field label="Motivo" required error={state.fieldErrors?.reason?.[0]}>
-                  <Select name="reason" value={reason} onValueChange={setReason}>
-                    <SelectTrigger aria-label="Motivo de baja">
-                      <SelectValue placeholder="Selecciona un motivo" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {IT_RETIREMENT_REASONS.map((r) => (
-                        <SelectItem key={r} value={r}>{IT_RETIREMENT_REASON_META[r] ?? r}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Fecha de baja" required error={state.fieldErrors?.date?.[0]}>
+              <DatePicker name="date" value={date} onChange={setDate} max={todayInChile()} />
+            </Field>
+            <Field label="Motivo" required error={state.fieldErrors?.reason?.[0]}>
+              <Select name="reason" value={reason} onValueChange={setReason}>
+                <SelectTrigger aria-label="Motivo de baja">
+                  <SelectValue placeholder="Selecciona un motivo" />
+                </SelectTrigger>
+                <SelectContent>
+                  {IT_RETIREMENT_REASONS.map((r) => (
+                    <SelectItem key={r} value={r}>{IT_RETIREMENT_REASON_META[r] ?? r}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Responsable" required error={state.fieldErrors?.responsibleUserId?.[0]}>
-                  <Select name="responsibleUserId">
-                    <SelectTrigger aria-label="Responsable">
-                      <SelectValue placeholder="Selecciona" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field label="Autorizado por" required error={state.fieldErrors?.authorizedByUserId?.[0]}>
-                  <Select name="authorizedByUserId">
-                    <SelectTrigger aria-label="Autorizado por">
-                      <SelectValue placeholder="Selecciona" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Responsable" required error={state.fieldErrors?.responsibleUserId?.[0]}>
+              <Select name="responsibleUserId">
+                <SelectTrigger aria-label="Responsable">
+                  <SelectValue placeholder="Selecciona" />
+                </SelectTrigger>
+                <SelectContent>
+                  {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Autorizado por" required error={state.fieldErrors?.authorizedByUserId?.[0]}>
+              <Select name="authorizedByUserId">
+                <SelectTrigger aria-label="Autorizado por">
+                  <SelectValue placeholder="Selecciona" />
+                </SelectTrigger>
+                <SelectContent>
+                  {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
 
-              <Field label="Destino final" helper="Ej. venta a terceros, reciclaje certificado, destrucción física.">
-                <Input name="destination" maxLength={200} defaultValue={kept("destination")} />
-              </Field>
-              <Field label="Observaciones">
-                <Textarea name="observations" maxLength={500} defaultValue={kept("observations")} rows={3} />
-              </Field>
-            </FieldGroup>
-          </SheetBody>
+          <Field label="Destino final" helper="Ej. venta a terceros, reciclaje certificado, destrucción física.">
+            <Input name="destination" maxLength={200} defaultValue={kept("destination")} />
+          </Field>
+          <Field label="Observaciones">
+            <Textarea name="observations" maxLength={500} defaultValue={kept("observations")} rows={3} />
+          </Field>
+        </FieldGroup>
+      </SheetBody>
 
-          <SheetFooter>
-            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
-            <SubmitButton label="Confirmar baja" loadingLabel="Registrando..." variant="destructive" />
-          </SheetFooter>
-        </form>
-      </SheetContent>
-    </Sheet>
+      <SheetFooter>
+        <Button type="button" variant="secondary" onClick={onDone}>Cancelar</Button>
+        <SubmitButton label="Confirmar baja" loadingLabel="Registrando..." variant="destructive" />
+      </SheetFooter>
+    </form>
   )
 }

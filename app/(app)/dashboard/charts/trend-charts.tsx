@@ -28,7 +28,6 @@ import {
 import { Delta } from "@/components/ui/delta"
 import { formatQty } from "@/lib/utils"
 import { CHART_COLORS } from "@/lib/chart-palette"
-import { isRunningMonth } from "../views/period-progress"
 import { ChartFrame, ChartHeadlineCaption, ChartHeadlineValue } from "./chart-frame"
 import {
   COUNT_DOMAIN,
@@ -87,7 +86,18 @@ function TrendTooltip(props: React.ComponentProps<typeof ChartTooltipCard>) {
   return <ChartTooltipCard {...props} payload={payload} />
 }
 
-type TrendPoint = { month: string; requests: number; orders: number; receipts: number }
+type TrendPoint = {
+  month: string
+  requests: number
+  orders: number
+  receipts: number
+  /**
+   * El mes del punto todavía no cierra. Lo decide la vista con `markPartialTail` (`views/period-progress.ts`, la
+   * misma regla y el mismo «hoy» en Chile que el titular del período); el gráfico no lo vuelve a deducir de la
+   * etiqueta (M26, revisión 2026-12-08: el último día del mes el gráfico decía «parcial» y el titular comparaba).
+   */
+  partial?: boolean
+}
 
 /**
  * Solicitudes, órdenes y recepciones de los últimos meses.
@@ -137,8 +147,9 @@ export function OperationalTrendChart({ data }: { data: TrendPoint[] }) {
   // UIUX-09: el último mes puede estar en curso. Un mes a medias no se dibuja
   // como una caída ni se compara contra el anterior completo: el trazo final va
   // punteado y el titular lo dice. Misma convención que los demás gráficos
-  // mensuales (`partialTailLineShape`, «el último mes es parcial»).
-  const partialFrom = isRunningMonth(data[lastIndex]?.month) && lastIndex > 0 ? lastIndex : -1
+  // mensuales (`partialTailLineShape`, «el último mes es parcial»). La marca
+  // viene en el punto (`partial`), no se deduce aquí (M26).
+  const partialFrom = data[lastIndex]?.partial === true && lastIndex > 0 ? lastIndex : -1
   const partialNote = partialFrom >= 0 ? " · el último mes es parcial" : ""
 
   const gradientId = `trend-fill-${uid}`

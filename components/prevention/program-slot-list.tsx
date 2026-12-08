@@ -208,7 +208,7 @@ function SlotDialog({
   }, [open, isNotApplicable, suggestion, text])
   function submit() {
     if (isNotApplicable && text.trim().length < NOT_APPLICABLE_REASON_MIN) {
-      operation.setMessage(`Explica por qué no aplica (al menos ${NOT_APPLICABLE_REASON_MIN} caracteres).`)
+      operation.setMessage(`Explica por qué no aplica (al menos ${NOT_APPLICABLE_REASON_MIN} caracteres).`, "error")
       return
     }
     operation.run(

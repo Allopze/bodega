@@ -8,7 +8,7 @@
  * - Healthcheck para el panel admin
  */
 
-import { db } from "@/db"
+import { db, type Tx } from "@/db"
 import { backupLog, backupSettings } from "@/db/schema"
 import { desc, eq, and, lt } from "drizzle-orm"
 import { nanoid } from "@/lib/id"
@@ -226,8 +226,11 @@ export interface BackupConfig {
   cloudreveBackupsPath: string
 }
 
-export async function getBackupConfig(): Promise<BackupConfig> {
-  const [row] = await db
+/** `db` o la transacción en curso: quien audita el cambio lee y escribe en la misma. */
+type BackupConfigClient = typeof db | Tx
+
+export async function getBackupConfig(client: BackupConfigClient = db): Promise<BackupConfig> {
+  const [row] = await client
     .select()
     .from(backupSettings)
     .where(eq(backupSettings.id, "default"))
@@ -242,7 +245,10 @@ export async function getBackupConfig(): Promise<BackupConfig> {
   }
 }
 
-export async function updateBackupConfig(input: Partial<BackupConfig>): Promise<BackupConfig> {
+export async function updateBackupConfig(
+  input: Partial<BackupConfig>,
+  client: BackupConfigClient = db,
+): Promise<BackupConfig> {
   const updates: Record<string, unknown> = {}
 
   if (input.backupHour !== undefined) {
@@ -281,12 +287,12 @@ export async function updateBackupConfig(input: Partial<BackupConfig>): Promise<
   }
 
   if (Object.keys(updates).length === 0) {
-    return getBackupConfig()
+    return getBackupConfig(client)
   }
 
   updates.updatedAt = new Date().toISOString()
 
-  await db
+  await client
     .insert(backupSettings)
     .values({
       id: "default",
@@ -302,7 +308,7 @@ export async function updateBackupConfig(input: Partial<BackupConfig>): Promise<
       set: updates as Record<string, unknown>,
     })
 
-  return getBackupConfig()
+  return getBackupConfig(client)
 }
 
 // ── Helper ───────────────────────────────────────────────────────────────────

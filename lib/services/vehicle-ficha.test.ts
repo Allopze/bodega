@@ -122,6 +122,27 @@ describe("ficha única: identidad en un solo lugar (paso 4b)", () => {
   })
 })
 
+describe("ficha única: baja y reactivación en «Más acciones» (UIUX-198)", () => {
+  const BAJA = session(["flota:view", "flota:decommission"], { worksiteIds: ["ws-1"] })
+  const ADMIN = session(["flota:view", "flota:decommission", "flota:reactivate"], { isGlobal: true })
+
+  it("«Dar de baja» exige el permiso, la faena en el alcance y un equipo que no esté de baja", async () => {
+    expect((await loadVehicleFichaContext(JEFATURA, "veh-1"))?.canDecommission).toBe(false)
+    expect((await loadVehicleFichaContext(BAJA, "veh-1"))?.canDecommission).toBe(true)
+    state.row = vehicle({ worksiteId: "ws-2" })
+    expect((await loadVehicleFichaContext(BAJA, "veh-1"))?.canDecommission).toBe(false)
+    state.row = vehicle({ operationalStatus: "baja" })
+    expect((await loadVehicleFichaContext(ADMIN, "veh-1"))?.canDecommission).toBe(false)
+  })
+
+  it("«Reactivar equipo» sólo con `flota:reactivate` y el equipo dado de baja", async () => {
+    expect((await loadVehicleFichaContext(ADMIN, "veh-1"))?.canReactivate).toBe(false)
+    state.row = vehicle({ operationalStatus: "baja" })
+    expect((await loadVehicleFichaContext(ADMIN, "veh-1"))?.canReactivate).toBe(true)
+    expect((await loadVehicleFichaContext(BAJA, "veh-1"))?.canReactivate).toBe(false)
+  })
+})
+
 describe("fichaTabsFor", () => {
   it("el Resumen sólo existe con dos áreas o más", () => {
     expect(fichaTabsFor([])).toEqual([])

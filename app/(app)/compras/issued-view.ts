@@ -1,5 +1,6 @@
 import { getOperationalCalendarBounds, type OperationalPeriodSpan } from "@/lib/services/operational-period-bounds"
 import { addDaysToPlainDate } from "@/lib/utils"
+import { ISSUED_VIEW_ESTADO } from "@/lib/adquisiciones/list-query"
 
 /**
  * Destino de las cifras «OC emitidas» (UIUX-08, ADQ-01).
@@ -16,22 +17,10 @@ import { addDaysToPlainDate } from "@/lib/utils"
  * arrastrar `postgres`.
  */
 
-/** Valor de `estado` que abre la vista de OC emitidas. Es una vista, no un estado de OC. */
-export const ISSUED_VIEW_ESTADO = "emitidas"
-
-/** `estado=emitidas` está activo. */
-export function isIssuedView(estados: readonly string[]): boolean {
-  return estados.includes(ISSUED_VIEW_ESTADO)
-}
-
-/**
- * Los estados que la lista debe aplicar. Con la vista abierta no se filtra por
- * `status`: `issuedOrderPredicate` ya acota, y un `estado` extra
- * (`emitidas,closed`) dejaría la selección vacía en vez de acotar.
- */
-export function withoutIssuedView(estados: readonly string[]): string[] {
-  return isIssuedView(estados) ? [] : [...estados]
-}
+// El valor de la vista y sus dos predicados viven en `list-query` (puro, sin
+// base) porque el exportador de Compras también los necesita; se reexportan
+// para que los enlaces de destino sigan importándolos desde acá.
+export { ISSUED_VIEW_ESTADO, isIssuedView, withoutIssuedView } from "@/lib/adquisiciones/list-query"
 
 /**
  * `/compras?estado=emitidas` con la ventana y el alcance que corresponden.

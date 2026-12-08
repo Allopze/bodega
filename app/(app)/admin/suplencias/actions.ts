@@ -6,10 +6,13 @@ import { revalidatePath } from "next/cache"
 import { db } from "@/db"
 import { canManageUserInAdminScope } from "@/lib/auth/admin-user-scope"
 import { can, guardPermission } from "@/lib/auth/can"
+import { grantCeilingFor } from "@/lib/auth/grant-ceiling"
+import { canAccessWorksite } from "@/lib/auth/scope"
 import { getAppBaseUrl, sendInvitationEmail } from "@/lib/email/smtp"
 import type { ActionState } from "@/lib/validation/masters"
 import {
   MAX_SUBSTITUTE_VALIDITY_DAYS,
+  createSubstituteSchema,
   createTemporarySubstituteUser,
   extendSubstituteSchema,
   extendTemporarySubstituteValidity,
@@ -18,11 +21,35 @@ import {
 
 const ROOT = "/admin/suplencias"
 
+/**
+ * Crear, extender y revocar escriben sobre un usuario que llega del cliente:
+ * igual que editar, activar o borrar en Usuarios, sólo dentro de las faenas de
+ * quien administra. Con `admin:users` a secas, un admin de faena revocaba o
+ * revivía la suplencia de otra faena, o creaba la de un titular ajeno.
+ */
+const OUT_OF_SCOPE: ActionState = { ok: false, message: "No tienes acceso para modificar esta cuenta temporal" }
+
 export async function createTemporarySubstituteAction(input: unknown): Promise<ActionState> {
   const guard = await guardPermission("admin:users")
   if (guard.error) return guard.error
+  const parsed = createSubstituteSchema.safeParse(input)
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: `Revisa los datos: nombre de 3 a 100 caracteres, correo válido y vigencia de 1 a ${MAX_SUBSTITUTE_VALIDITY_DAYS} días.`,
+    }
+  }
+  if (!await canManageUserInAdminScope(db, guard.session, parsed.data.substituteForUserId)) {
+    return { ok: false, message: "No tienes acceso para crear la suplencia de este usuario" }
+  }
+  const session = guard.session
   try {
-    const created = await createTemporarySubstituteUser(input, guard.session.user.id, can(guard.session, "admin:manage_admins"))
+    // UIUX-04: la suplencia hereda roles y faenas del titular, así que se mide
+    // con el mismo techo de concesión y alcance de faena que crear o invitar.
+    const created = await createTemporarySubstituteUser(parsed.data, session.user.id, {
+      ceiling: grantCeilingFor(session),
+      canAssignWorksite: (worksiteId) => canAccessWorksite(session, worksiteId),
+    })
     const inviteUrl = `${getAppBaseUrl()}/registro?token=${encodeURIComponent(created.invitationToken)}`
     let message = `Cuenta temporal de reemplazo creada para ${created.name}. Invitación enviada para definir contraseña.`
     let pendingInviteUrl: string | undefined
@@ -52,14 +79,6 @@ export async function createTemporarySubstituteAction(input: unknown): Promise<A
     return { ok: false, message: msg }
   }
 }
-
-/**
- * Extender y revocar escriben sobre un usuario que llega del cliente: igual que
- * editar, activar o borrar en Usuarios, sólo dentro de las faenas de quien
- * administra. Con `admin:users` a secas, un admin de faena revocaba o revivía la
- * suplencia de otra faena.
- */
-const OUT_OF_SCOPE: ActionState = { ok: false, message: "No tienes acceso para modificar esta cuenta temporal" }
 
 export async function extendTemporarySubstituteAction(input: unknown): Promise<ActionState> {
   const guard = await guardPermission("admin:users")

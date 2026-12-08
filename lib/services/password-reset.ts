@@ -143,8 +143,10 @@ export async function applyPasswordReset(rawToken: string, newPassword: string):
         throw new Error("El enlace de recuperación no es válido o ya fue utilizado.")
       }
 
-      const bcrypt = await import("bcryptjs")
-      const hashedPassword = await bcrypt.hash(newPassword, 12)
+      // Misma regla que toda clave que se fija (M23): normalizada y con el
+      // costo común. La acción ya la normaliza; el servicio no depende de eso.
+      const { hashPassword } = await import("@/lib/auth/password-hash")
+      const hashedPassword = await hashPassword(newPassword)
 
       /*
        * AUTH-003: la contraseña y la revocación de sesiones se escriben juntas.

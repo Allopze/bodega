@@ -16,8 +16,9 @@ import { decommissionVehicleAction, reactivateVehicleAction } from "./estado-act
  * la acción sólo aparece a quien tiene el permiso (la autorización está en la acción).
  *
  * Se exponen como hooks (`open` + `dialog`), no como botones: desde UIUX-198 viven en el menú
- * «Más acciones» de la cabecera junto a «Editar vehículo» y «Propietario y ubicación», y el diálogo
- * no puede dibujarse dentro de un menú que se desmonta al cerrarse.
+ * «Más acciones» de la cabecera junto a «Editar vehículo» y «Propietario y ubicación»
+ * (`_ficha/vehicle-ficha-more-actions.tsx`), y el diálogo no puede dibujarse dentro de un menú que se
+ * desmonta al cerrarse.
  */
 
 interface DecommissionProps {

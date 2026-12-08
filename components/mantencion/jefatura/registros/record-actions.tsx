@@ -48,6 +48,15 @@ export interface RecordActionsProps {
 /** Lo que hay abierto encima de la página: mientras esté, la tecla R no marca nada detrás. */
 const OPEN_LAYER_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]'
 
+/**
+ * «Marcar revisado y siguiente» deja pendiente llevar el foco al botón principal del registro que se abre. El botón se
+ * deshabilita mientras la acción corre, así que el foco caía al `body` y la tecla R (que sólo vive con el foco en estas
+ * acciones) dejaba de servir en el siguiente. Una variable de módulo, como `markFichaOpenedByPush`: la navegación puede
+ * remontar el componente y el estado de React no sobrevive. Guarda el registro que se acaba de marcar: el foco se
+ * mueve cuando ya se ve OTRO (si el componente no se remonta, la acción termina antes de que llegue el siguiente).
+ */
+let focusPrimaryAfter: string | null = null
+
 /** Clave de la preferencia que apaga el atajo (UIUX-105): quien lo sufre puede desactivarlo y queda en su navegador. */
 export const REVIEW_SHORTCUT_PREF_KEY = "mant:atajo-revisar"
 
@@ -103,6 +112,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export function RecordActions({ recordId, folio, status, review, canExport, canObserve, canReview, ownReviewNote = null, canVoid, correctHref, queue }: RecordActionsProps) {
   const router = useRouter()
   const barRef = React.useRef<HTMLDivElement | null>(null)
+  const primaryRef = React.useRef<HTMLButtonElement | null>(null)
   const [observeOpen, setObserveOpen] = React.useState(false)
   const [voidOpen, setVoidOpen] = React.useState(false)
   const [afterVoidOpen, setAfterVoidOpen] = React.useState(false)
@@ -110,6 +120,7 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
   const [text, setText] = React.useState("")
   const observe = useOperation()
   const reviewOp = useOperation()
+  const setReviewMessage = reviewOp.setMessage
   const voidOp = useOperation()
   const exporter = useXlsxExport(exportRecordAction, { recordId })
   // «Descargar PDF» va en «Más acciones» con «Exportar Excel»: cinco botones en la cabecera cortaban la miga a 1440 px.
@@ -132,26 +143,40 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
     setText("")
     observe.setMessage("")
   }
-  /** Marca el registro y, si se llegó desde una lista, sigue con el siguiente de esa lista. */
-  function markReviewed() {
+  /**
+   * Marca el registro y, si se llegó desde una lista, sigue con el siguiente de esa lista. Desde el diálogo del atajo,
+   * el diálogo sigue abierto hasta que el servidor responde: si falla, el motivo se lee ahí (`error`) y no en un aviso
+   * que se va; si sale bien, se cierra.
+   */
+  function markReviewed(fromShortcut = false) {
     reviewOp.run(
       () => markRecordReviewedAction({ recordId }),
       (result) => {
+        if (fromShortcut) setShortcutAskOpen(false)
         if (!queue) {
           toast.success(result.message ?? "Registro marcado como revisado.")
           return
         }
         if (queue.nextHref) {
           toast.success(result.message ?? "Registro marcado como revisado.")
+          focusPrimaryAfter = recordId
           router.replace(queue.nextHref)
         } else {
           toast.success(`${result.message ?? "Registro marcado como revisado."} No quedan registros por revisar.`)
           router.push(queue.listHref)
         }
       },
-      (result) => toast.error(result.message ?? "No se pudo marcar el registro como revisado."),
+      (result) => { if (!fromShortcut) toast.error(result.message ?? "No se pudo marcar el registro como revisado.") },
     )
   }
+  // Abierto el siguiente registro (y con la acción ya terminada, porque el botón ocupado no recibe el foco), el foco va a
+  // su «Marcar revisado y siguiente», o a la primera acción si ése ya no está: la R sigue a mano sin volver a tabular.
+  React.useEffect(() => {
+    if (focusPrimaryAfter === null || focusPrimaryAfter === recordId || reviewOp.pending) return
+    focusPrimaryAfter = null
+    const target = primaryRef.current ?? barRef.current?.querySelector<HTMLElement>("button:not([disabled])") ?? null
+    target?.focus()
+  }, [recordId, reviewOp.pending])
   // El atajo pide confirmación (UIUX-105): la tecla no ejecuta nada por sí sola, abre el diálogo que dice qué va a pasar
   // —incluidas las observaciones abiertas que quedarían cerradas— y sólo el botón del diálogo marca el registro.
   React.useEffect(() => {
@@ -164,11 +189,12 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
         enabled: shortcutEnabled,
       })) return
       event.preventDefault()
+      setReviewMessage("")
       setShortcutAskOpen(true)
     }
     document.addEventListener("keydown", onKeyDown)
     return () => document.removeEventListener("keydown", onKeyDown)
-  }, [shortcutLive, shortcutEnabled])
+  }, [shortcutLive, shortcutEnabled, setReviewMessage])
   function sendObservation(event: React.FormEvent) {
     event.preventDefault()
     observe.run(
@@ -184,10 +210,11 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
     <div ref={barRef} className="flex flex-wrap items-center gap-2">
       {active && canReview && review !== "revisado" && (
         <Button
+          ref={primaryRef}
           variant="primary"
           size="sm"
           loading={reviewOp.pending}
-          onClick={markReviewed}
+          onClick={() => markReviewed()}
           // El atajo sólo existe en la lista y con el foco aquí: el nombre accesible y el `title` lo dicen (UIUX-105).
           aria-keyshortcuts={shortcutLive ? "R" : undefined}
           title={shortcutLive ? "Marcar revisado y siguiente (tecla R, con el foco aquí)" : undefined}
@@ -294,7 +321,9 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
         cancelLabel="Cancelar"
         loading={reviewOp.pending}
         error={reviewOp.message}
-        onConfirm={() => { setShortcutAskOpen(false); markReviewed() }}
+        // Al cerrar (Cancelar, Esc o tras un error) el foco vuelve al botón que tenía la R, no al `body`.
+        returnFocusRef={primaryRef}
+        onConfirm={() => markReviewed(true)}
       />
 
       <Dialog open={afterVoidOpen} onOpenChange={setAfterVoidOpen}>

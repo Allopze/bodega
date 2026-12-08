@@ -23,6 +23,7 @@ import { db } from "@/db"
 import { preventionInspectionRunDocuments, preventionInspectionRuns } from "@/db/schema"
 import { logger } from "@/lib/logger"
 import { encodeContentDisposition } from "@/lib/utils"
+import { fileDisposition } from "@/lib/security/file-response"
 
 const INSPECTION_EVIDENCE_PREFIX = "storage/inspection-evidence/"
 
@@ -70,12 +71,14 @@ export async function GET(
 
     const buffer = await fs.readFile(absolutePath)
     const mimeType = row.mimeType ?? inferContentType(row.fileName ?? name)
-    const inline = mimeType === "application/pdf" || mimeType.startsWith("image/")
+    // La misma lista que el resto de los archivos (`fileDisposition`): con
+    // `startsWith("image/")` un SVG, que ejecuta script, se abría en línea.
+    const disposition = fileDisposition(mimeType, false)
     return new NextResponse(new Uint8Array(buffer), {
       status: 200,
       headers: {
         "Content-Type": mimeType,
-        "Content-Disposition": encodeContentDisposition(row.fileName ?? name, inline ? "inline" : "attachment"),
+        "Content-Disposition": encodeContentDisposition(row.fileName ?? name, disposition),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, max-age=300",
       },

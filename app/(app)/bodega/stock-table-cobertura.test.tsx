@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { computeCoverage } from "@/lib/bodega/stock-coverage"
-
-vi.mock("./stock-export-button", () => ({ StockExportButton: () => null }))
 
 import { StockTable } from "./stock-table"
 import type { WorksiteStockWithProduct } from "./types"

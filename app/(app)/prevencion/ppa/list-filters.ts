@@ -1,7 +1,13 @@
 import type { PpaListClientFilters } from "./actions"
 
 export interface PpaListFilterState {
+  /** Pestaña del flujo (`pendientes`, `autorizado`, `rechazado`, `cerrados` o vacío). */
   estado: string
+  /**
+   * «Sólo trabajos detenidos»: el resultado del envío, no el estado del flujo.
+   * Se combina con la pestaña en vez de pisarla (M17, revisión 2026-12-08).
+   */
+  resultado: string
   worksiteId: string
   search: string
   dateFrom: string
@@ -9,6 +15,9 @@ export interface PpaListFilterState {
 }
 
 export type PpaListQuery = Partial<Record<keyof PpaListFilterState | "page", string | string[] | undefined>>
+
+/** El único resultado que la lista sabe filtrar. */
+export const PPA_RESULTADO_DETENIDO = "detenido"
 
 function firstValue(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value
@@ -22,8 +31,13 @@ function validDate(value: string | undefined) {
 
 /** Converts URL query parameters into the form state without trusting malformed dates. */
 export function readPpaListFilterState(query: PpaListQuery): PpaListFilterState {
+  const estado = firstValue(query.estado) ?? ""
+  // `?estado=detenido` es lo que dejaba el chip antes de separar las dos
+  // dimensiones: un enlace guardado sigue significando «sólo detenidos».
+  const legacyDetenido = estado === PPA_RESULTADO_DETENIDO
   return {
-    estado: firstValue(query.estado) ?? "",
+    estado: legacyDetenido ? "" : estado,
+    resultado: legacyDetenido || firstValue(query.resultado) === PPA_RESULTADO_DETENIDO ? PPA_RESULTADO_DETENIDO : "",
     worksiteId: firstValue(query.worksiteId) ?? "",
     search: firstValue(query.search) ?? "",
     dateFrom: validDate(firstValue(query.dateFrom)),
@@ -40,6 +54,7 @@ export function readPpaListPage(query: PpaListQuery) {
 export function buildPpaListHref(state: PpaListFilterState, page = 1) {
   const params = new URLSearchParams()
   if (state.estado) params.set("estado", state.estado)
+  if (state.resultado) params.set("resultado", state.resultado)
   if (state.worksiteId) params.set("worksiteId", state.worksiteId)
   if (state.search.trim()) params.set("search", state.search.trim())
   if (state.dateFrom) params.set("dateFrom", state.dateFrom)
@@ -63,6 +78,7 @@ export function readPpaReturnHref(value: string | string[] | undefined) {
 export function buildPpaListFilters(state: PpaListFilterState): PpaListClientFilters {
   return {
     estado: state.estado || undefined,
+    resultado: state.resultado || undefined,
     worksiteId: state.worksiteId || undefined,
     search: state.search.trim() || undefined,
     dateFrom: state.dateFrom ? new Date(`${state.dateFrom}T00:00:00`).toISOString() : undefined,

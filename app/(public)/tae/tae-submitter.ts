@@ -6,6 +6,7 @@ import {
   getFailedTaeSubmissions,
   getPendingTaeSubmissions,
   getTaeAccessToken,
+  getTaeSubmission,
   registerTaeBackgroundSync,
   updateTaeSubmission,
   type QueuedTaeEvidence,
@@ -22,6 +23,34 @@ import type { FieldLoadEnqueuer, FieldLoadSubmitter, SubmitOutcome } from "@/com
  */
 
 export const TAE_TIMEOUT_MESSAGE = "La conexión no respondió a tiempo; la carga se reintentará sola."
+
+/**
+ * Ritmo de subida más lento que se le tolera a la señal de una faena: ~32 kbit/s,
+ * un EDGE o GPRS débil (revisión 2026-12-08, M5). El plazo fijo de 20 s cubría
+ * también la subida de las fotos: una carga con 3 o 4 fotos (1–2 MB) no alcanzaba
+ * a subir con señal débil, se cortaba, volvía a la cola y el reintento de cada
+ * 45 s la cortaba igual, sin terminar nunca.
+ */
+const SLOWEST_UPLOAD_BYTES_PER_SECOND = 4 * 1024
+
+/**
+ * Tope del plazo: alcanza para ~2,3 MB al ritmo mínimo. Más allá, con la señal
+ * colgada, la carga quedaría «Enviando…» indefinidamente; igual hay salida
+ * («Guardar y enviar después») y el reintento de la cola sigue solo.
+ */
+const MAX_SUBMIT_TIMEOUT_MS = 10 * 60_000
+
+/**
+ * Plazo de un envío según lo que hay que subir: los 20 s de siempre para que el
+ * servidor conteste, más lo que tarda el cuerpo al ritmo más lento tolerado. Un
+ * cuerpo sin fotos conserva el plazo corto (UIUX-10: la señal colgada se detecta
+ * pronto). Reintentar tras un corte no duplica: la carga lleva su
+ * `clientSubmissionId` y el servidor devuelve la que ya registró.
+ */
+export function taeSubmitTimeoutMs(bodyBytes: number): number {
+  const uploadMs = Math.ceil((Math.max(0, bodyBytes) / SLOWEST_UPLOAD_BYTES_PER_SECOND) * 1000)
+  return Math.min(TAE_REQUEST_TIMEOUT_MS + uploadMs, MAX_SUBMIT_TIMEOUT_MS)
+}
 
 export class TaeSubmissionError extends Error {
   constructor(message: string, readonly retryable: boolean, readonly field?: string) {
@@ -97,11 +126,16 @@ export async function sendQueued(item: { id: string; accessToken: string; payloa
 async function sendQueuedAttempt(item: { id: string; accessToken: string; payload: Record<string, unknown>; evidence: QueuedTaeEvidence[]; attempts: number }) {
   await updateTaeSubmission(item.id, { status: "syncing", attempts: item.attempts + 1 })
   const form = new FormData()
+  const payloadJson = JSON.stringify(normalizeQueuedPayload(item.payload))
   form.set("accessToken", item.accessToken)
-  form.set("payload", JSON.stringify(normalizeQueuedPayload(item.payload)))
-  for (const evidence of item.evidence) form.set(evidence.kind, new File([evidence.blob], evidence.fileName, { type: evidence.blob.type }))
+  form.set("payload", payloadJson)
+  let bodyBytes = payloadJson.length + item.accessToken.length
+  for (const evidence of item.evidence) {
+    form.set(evidence.kind, new File([evidence.blob], evidence.fileName, { type: evidence.blob.type }))
+    bodyBytes += evidence.blob.size
+  }
   try {
-    const response = await fetch("/api/tae/submit", { method: "POST", body: form, signal: AbortSignal.timeout(TAE_REQUEST_TIMEOUT_MS) })
+    const response = await fetch("/api/tae/submit", { method: "POST", body: form, signal: AbortSignal.timeout(taeSubmitTimeoutMs(bodyBytes)) })
     if (!response.ok) {
       const body = await response.json().catch(() => ({})) as { message?: string; field?: string }
       const retryable = response.status === 408 || response.status === 429 || response.status >= 500
@@ -138,11 +172,22 @@ async function enqueuePublic(
   refreshQueue: () => Promise<void>,
   payload: Record<string, unknown>,
   evidence: QueuedTaeEvidence[],
+  /** Hora en que el operador mandó la carga, no la de cuando el envío se rindió (M5: el plazo ahora puede durar minutos). */
+  capturedAt: string,
 ): Promise<SubmitOutcome> {
+  // La misma carga ya está en la cola: «Guardar y enviar después» mientras el
+  // envío directo seguía en vuelo, y ese envío acaba de rendirse (M6). Pisarla
+  // le cambiaría la hora y los intentos, y la devolvería a «pendiente» aunque
+  // la cola ya la estuviera subiendo.
+  const queued = await getTaeSubmission(String(payload.clientSubmissionId)).catch(() => null)
+  if (queued) {
+    await refreshQueue()
+    return { kind: "queued" }
+  }
   // No se puede afirmar «guardado» si el navegador no logró escribir las
   // fotos: QuotaExceededError bloquea con un mensaje explícito (decisión de Fase 0).
   try {
-    await enqueueTaeSubmission(accessToken, { ...payload, offline: true, capturedAt: new Date().toISOString() }, evidence)
+    await enqueueTaeSubmission(accessToken, { ...payload, offline: true, capturedAt }, evidence)
     void registerTaeBackgroundSync()
   } catch (error) {
     return { kind: "failed", message: isQuotaExceeded(error)
@@ -161,13 +206,14 @@ async function enqueuePublic(
  */
 export function createPublicSubmitter(accessToken: string, refreshQueue: () => Promise<void>): FieldLoadSubmitter {
   return async (payload, evidence) => {
-    if (!navigator.onLine) return enqueuePublic(accessToken, refreshQueue, payload, evidence)
+    const capturedAt = new Date().toISOString()
+    if (!navigator.onLine) return enqueuePublic(accessToken, refreshQueue, payload, evidence, capturedAt)
     try {
       const token = await sendQueued({ id: String(payload.clientSubmissionId), accessToken, payload, evidence, attempts: 0 })
       return { kind: "sent", href: `/tae/resultado/${token}` }
     } catch (error) {
       if (error instanceof TaeSubmissionError && !error.retryable) return { kind: "rejected", message: error.message, field: error.field }
-      return enqueuePublic(accessToken, refreshQueue, payload, evidence)
+      return enqueuePublic(accessToken, refreshQueue, payload, evidence, capturedAt)
     }
   }
 }
@@ -178,5 +224,5 @@ export function createPublicSubmitter(accessToken: string, refreshQueue: () => P
  * que puede no terminar nunca (UIUX-10).
  */
 export function createPublicEnqueuer(accessToken: string, refreshQueue: () => Promise<void>): FieldLoadEnqueuer {
-  return async (payload, evidence) => enqueuePublic(accessToken, refreshQueue, payload, evidence)
+  return async (payload, evidence) => enqueuePublic(accessToken, refreshQueue, payload, evidence, new Date().toISOString())
 }

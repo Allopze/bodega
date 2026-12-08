@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { IT_TICKET_STATUS_META } from "@/lib/services/ti/constants"
-import { IT_TICKET_STATUSES } from "@/lib/validation/ti"
+import { IT_TICKET_OPEN_STATUSES, IT_TICKET_STATUSES } from "@/lib/validation/ti"
 
 /**
  * Pastillas de estado con el total de cada uno. Los contadores llegan del
@@ -34,6 +34,9 @@ export function TicketStatusPills({
 
   const allOptions: { value: string; label: string; count: number }[] = [
     { value: "", label: "Todos", count: total },
+    // El grupo de estados abiertos: a él lleva el tile «Tickets abiertos» de /ti (UIUX-200). Antes ese enlace
+    // encendía «Requiere tu atención»; ahora que ése es lo de quien mira, el grupo se ve aquí.
+    { value: "abiertos", label: "Abiertos", count: IT_TICKET_OPEN_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0) },
     // Los ocho estados, no seis: `en_diagnostico` y `esperando_proveedor`
     // quedaban sin pastilla y solo se alcanzaban desde "Todos".
     ...IT_TICKET_STATUSES.map((status) => ({

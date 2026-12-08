@@ -12,6 +12,7 @@ import { drizzle } from "drizzle-orm/pglite"
 import path from "node:path"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { Session } from "next-auth"
+import type { ExportFilters } from "@/lib/reports/export-module/types"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import * as schema from "@/db/schema"
 
@@ -28,6 +29,8 @@ vi.mock("@/db", () => ({
 }))
 
 const { comprasList } = await import("@/lib/reports/export-module/compras")
+const { comprasExportHref } = await import("@/lib/adquisiciones/compras-list-scope")
+const { parseListParams } = await import("@/lib/adquisiciones/list-query")
 const { ocCerradasSinFactura } = await import("@/lib/reports/export-module/oc-cerradas-sin-factura")
 
 const now = "2026-07-25T12:00:00.000Z"
@@ -48,11 +51,40 @@ const session = {
   },
 } as Session
 
-async function order(id: string, code: string, status: string, invoiceReconciliationStatus = "no_invoices") {
+async function order(
+  id: string, code: string, status: string, invoiceReconciliationStatus = "no_invoices",
+  extra: { issuedAt?: string; deletedAt?: string; worksiteId?: string; supplierId?: string } = {},
+) {
   await inMemoryDb.insert(schema.purchaseOrders).values({
-    id, code, worksiteId: "ws-export", supplierId: "sup-export", createdBy: "user-export",
+    id, code, worksiteId: extra.worksiteId ?? "ws-export", supplierId: extra.supplierId ?? "sup-export", createdBy: "user-export",
     status, invoiceReconciliationStatus, netAmount: 100, taxAmount: 19, totalAmount: 119, createdAt: now, updatedAt: now,
+    issuedAt: extra.issuedAt ?? null, deletedAt: extra.deletedAt ?? null,
   })
+}
+
+/**
+ * Los filtros que arma `/api/reportes/export` con el enlace de la página (los
+ * mismos nombres que lee la ruta: `status`, `from`, `to`, `faena`…). La ruta se
+ * prueba aparte con el exportador simulado; acá importa qué filas salen.
+ */
+function filtersFromHref(href: string): ExportFilters {
+  const sp = new URL(href, "http://x").searchParams
+  const filters: ExportFilters = {}
+  if (sp.get("from")) filters.fromDate = sp.get("from")!
+  if (sp.get("to")) filters.toDate = sp.get("to")!
+  if (sp.get("faena")) filters.worksiteId = sp.get("faena")!
+  if (sp.get("proveedor")) filters.supplierId = sp.get("proveedor")!
+  if (sp.get("status")) filters.status = sp.get("status")!
+  if (sp.get("q")) filters.q = sp.get("q")!
+  if (sp.get("factura") === "pendiente") filters.invoicePending = true
+  return filters
+}
+
+/** Los códigos que baja el Excel de `/compras` con estos parámetros de la lista. */
+async function exportedCodes(listQuery: Record<string, string>, who: Session = session) {
+  const href = comprasExportHref(parseListParams(listQuery))
+  const report = await comprasList(who, filtersFromHref(href), 100)
+  return report.rows.map((row) => String(row[0])).sort()
 }
 
 describe("export de compras con el filtro de facturas pendientes", () => {
@@ -76,6 +108,26 @@ describe("export de compras con el filtro de facturas pendientes", () => {
     await order("oc-cerrada-revision", "OC-EXPORT-0005", "closed", "needs_review")
     await order("oc-cerrada-aceptada", "OC-EXPORT-0006", "closed", "accepted_exception")
 
+    // M10: la bandeja (borrador, anulada, eliminada) y la vista «OC emitidas»
+    // (por día de emisión, en otra faena y con otro proveedor).
+    await inMemoryDb.insert(schema.worksites).values({
+      id: "ws-otra", name: "Faena otra", code: "FE-02", isActive: true, createdAt: now, updatedAt: now,
+    })
+    await inMemoryDb.insert(schema.suppliers).values({
+      id: "sup-sur", name: "Ferretería Sur", createdAt: now, updatedAt: now,
+    })
+    await order("oc-borrador", "OC-EXPORT-0101", "draft")
+    await order("oc-anulada", "OC-EXPORT-0102", "cancelled")
+    await order("oc-eliminada", "OC-EXPORT-0103-DELETED", "draft", "no_invoices", { deletedAt: now })
+    await order("oc-emitida-nov", "OC-EXPORT-0104", "sent", "no_invoices", {
+      issuedAt: "2026-11-10T15:00:00.000Z", supplierId: "sup-sur",
+    })
+    // Último día de la ventana: `hasta` es inclusivo.
+    await order("oc-emitida-fin-nov", "OC-EXPORT-0105", "received", "matched", {
+      issuedAt: "2026-11-30T20:00:00.000Z", worksiteId: "ws-otra",
+    })
+    await order("oc-emitida-oct", "OC-EXPORT-0106", "sent", "no_invoices", { issuedAt: "2026-10-31T12:00:00.000Z" })
+
     await inMemoryDb.insert(schema.purchaseOrderInvoices).values([
       {
         id: "inv-export", purchaseOrderId: "oc-con-factura", invoiceNumber: "000123", amount: 119,
@@ -94,11 +146,32 @@ describe("export de compras con el filtro de facturas pendientes", () => {
     await pg.close()
   })
 
-  it("sin el filtro exporta todas las órdenes visibles", async () => {
-    const report = await comprasList(session, {}, 100)
-    expect(report.rows.map((row) => row[0])).toEqual(expect.arrayContaining([
-      "OC-EXPORT-0001", "OC-EXPORT-0002", "OC-EXPORT-0003", "OC-EXPORT-0004", "OC-EXPORT-0005", "OC-EXPORT-0006",
-    ]))
+  // M10: el Excel baja la lista que se ve. Sin filtros, `/compras` es la
+  // bandeja (borradores y anuladas, sin eliminadas); antes el export bajaba
+  // todas las OC, también las emitidas y las eliminadas con su código interno.
+  it("sin filtros baja la bandeja que se ve: borradores y anuladas, sin eliminadas ni emitidas", async () => {
+    expect(await exportedCodes({})).toEqual(["OC-EXPORT-0101", "OC-EXPORT-0102"])
+    expect(await exportedCodes({ estado: "cancelled" })).toEqual(["OC-EXPORT-0102"])
+  })
+
+  it("la vista «OC emitidas» baja las emitidas de su ventana, con `hasta` inclusivo", async () => {
+    expect(await exportedCodes({ estado: "emitidas", desde: "2026-11-01", hasta: "2026-11-30" }))
+      .toEqual(["OC-EXPORT-0104", "OC-EXPORT-0105"])
+    // Sin ventana: todas las emitidas, ninguna de la bandeja ni sin fecha de emisión.
+    expect(await exportedCodes({ estado: "emitidas" }))
+      .toEqual(["OC-EXPORT-0104", "OC-EXPORT-0105", "OC-EXPORT-0106"])
+  })
+
+  it("la vista «OC emitidas» respeta la faena elegida, el alcance del rol y la búsqueda por proveedor", async () => {
+    const window = { estado: "emitidas", desde: "2026-11-01", hasta: "2026-11-30" }
+    expect(await exportedCodes({ ...window, faena: "ws-otra" })).toEqual(["OC-EXPORT-0105"])
+    expect(await exportedCodes({ ...window, q: "ferretería" })).toEqual(["OC-EXPORT-0104"])
+
+    const faenaSession = {
+      ...session,
+      user: { ...session.user, roles: ["jefe_bodega"], isGlobal: false, worksiteIds: ["ws-export"], primaryWorksiteId: "ws-export" },
+    } as Session
+    expect(await exportedCodes(window, faenaSession)).toEqual(["OC-EXPORT-0104"])
   })
 
   it("incluye la OC cerrada con diferencias y excluye la aceptada y la cerrada sin factura", async () => {

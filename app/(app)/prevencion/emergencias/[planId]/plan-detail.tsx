@@ -734,7 +734,7 @@ function ScheduleDrillDialog({ planId, scenarioTypes }: { planId: string; scenar
     event.preventDefault()
     // El `DateTimePicker` no es un input nativo `required`: sin esta guarda un
     // valor vacío llegaba a `new Date("")` y `toISOString()` lanzaba.
-    if (!scheduledFor) { operation.setMessage("Indica la fecha y hora del simulacro."); return }
+    if (!scheduledFor) { operation.setMessage("Indica la fecha y hora del simulacro.", "error"); return }
     operation.run(() => scheduleEmergencyDrillAction({
       planId,
       scenarioType,
@@ -793,7 +793,7 @@ function CompleteDrillDialog({ drill, assignees, openSlots }: {
   }), [drill.activeEvidenceCount, files, outcome])
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!executedAt) { operation.setMessage("Indica cuándo se realizó el simulacro."); return }
+    if (!executedAt) { operation.setMessage("Indica cuándo se realizó el simulacro.", "error"); return }
     const form = new FormData(event.currentTarget)
     const durationMinutes = String(form.get("durationMinutes") ?? "").trim()
     const evacuationSeconds = String(form.get("evacuationSeconds") ?? "").trim()

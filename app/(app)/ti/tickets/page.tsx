@@ -69,30 +69,36 @@ export default async function TicketsPage({
     scope,
   } as const
   const statusParam = single(sp.estado)
-  const onlyAttention = statusParam === "abiertos"
-  const status = onlyAttention ? undefined : statusParam || undefined
-  const listScope = onlyAttention
+  // `estado=abiertos` es el grupo de estados abiertos (el tile «Tickets abiertos» de /ti lleva aquí, UIUX-200).
+  const onlyOpen = statusParam === "abiertos"
+  const status = onlyOpen ? undefined : statusParam || undefined
+  const listScope = onlyOpen
     ? and(scope ?? sql`true`, inArray(itTickets.status, [...IT_TICKET_OPEN_STATUSES]))
     : scope
+  // «Requiere tu atención» (TB5) es otro filtro: lo que espera a quien mira, no todo lo abierto del alcance. La
+  // condición vive en el servicio (`ticketAttentionCondition`) y el contador sale de la misma consulta que la lista.
+  const attentionViewer = { userId: session.user.id, canManage }
+  const onlyAttention = single(sp.atencion) === "1"
+  const attention = onlyAttention ? attentionViewer : undefined
   const order = parseTicketOrder(sp.orden)
-  const hasFilters = Boolean(
-    status || onlyAttention || search || faena || assigned || dueParam || sp.prioridad || sp.categoria,
+  const hasOtherFilters = Boolean(
+    status || onlyOpen || search || faena || assigned || dueParam || sp.prioridad || sp.categoria,
   )
+  const hasFilters = hasOtherFilters || onlyAttention
 
-  const total = await countTickets({ ...baseFilters, status, scope: listScope })
+  const total = await countTickets({ ...baseFilters, attention, status, scope: listScope })
   const pagination = resolvePagination({ pageParam: sp.pagina, totalItems: total, pageSize: DEFAULT_PAGE_SIZE })
 
-  const [rows, statusCounts, workersList, worksitesList, assetOptions] = await Promise.all([
-    listTickets({ ...baseFilters, status, scope: listScope }, { limit: pagination.limit, offset: pagination.offset }, order),
-    countTicketsByStatus(baseFilters),
+  const [rows, statusCounts, attentionCount, workersList, worksitesList, assetOptions] = await Promise.all([
+    listTickets({ ...baseFilters, attention, status, scope: listScope }, { limit: pagination.limit, offset: pagination.offset }, order),
+    countTicketsByStatus({ ...baseFilters, attention }),
+    countTickets({ ...baseFilters, attention: attentionViewer }),
     db.select({ id: workers.id, name: workers.firstName, lastName: workers.lastName, worksiteId: workers.worksiteId })
       .from(workers).where(and(eq(workers.isActive, true), workerScope)).orderBy(asc(workers.firstName), asc(workers.lastName)),
     db.select({ id: worksites.id, name: worksites.name })
       .from(worksites).where(and(eq(worksites.isActive, true), worksiteScope)).orderBy(asc(worksites.name)),
     listAssetOptions(assetScope),
   ])
-
-  const attentionCount = IT_TICKET_OPEN_STATUSES.reduce((sum, openStatus) => sum + (statusCounts[openStatus] ?? 0), 0)
 
   return (
     <PageContainer>
@@ -116,12 +122,12 @@ export default async function TicketsPage({
         variant="segmented"
         className="mb-4"
         items={[
-          { key: "todos", label: "Todos", active: !onlyAttention, href: buildPaginationHref("/ti/tickets", { ...sp, estado: undefined }, 1, "pagina") },
-          { key: "abiertos", label: `Requiere tu atención (${attentionCount})`, active: onlyAttention, href: buildPaginationHref("/ti/tickets", { ...sp, estado: "abiertos" }, 1, "pagina") },
+          { key: "todos", label: "Todos", active: !onlyAttention, href: buildPaginationHref("/ti/tickets", { ...sp, atencion: undefined }, 1, "pagina") },
+          { key: "atencion", label: `Requiere tu atención (${attentionCount})`, active: onlyAttention, href: buildPaginationHref("/ti/tickets", { ...sp, atencion: "1" }, 1, "pagina") },
         ]}
       />
       <TicketFilters worksites={worksitesList} canManage={canManage} />
-      <TicketStatusPills current={status ?? (onlyAttention ? "abiertos" : "")} counts={statusCounts} query={sp} />
+      <TicketStatusPills current={status ?? (onlyOpen ? "abiertos" : "")} counts={statusCounts} query={sp} />
 
       {/* Uno u otro, no los dos: `DataTable` ya pinta su propio "Sin
           resultados", así que renderizar ambos apilaba dos estados vacíos. Se
@@ -135,6 +141,20 @@ export default async function TicketsPage({
             hrefForPage={(page) => buildPaginationHref("/ti/tickets", sp, page, "pagina")}
           />
         </>
+      ) : onlyAttention && !hasOtherFilters ? (
+        <EmptyState
+          className="mt-4"
+          compact
+          title="Nada requiere tu atención"
+          description={canManage
+            ? "No tienes tickets por atender ni hay tickets sin responsable. Los que esperan al usuario o al proveedor siguen en «Todos»."
+            : "Ningún ticket tuyo espera tu respuesta. Su avance sigue en «Todos»."}
+          action={
+            <Link href={buildPaginationHref("/ti/tickets", { ...sp, atencion: undefined }, 1, "pagina")} scroll={false}>
+              <Button variant="secondary" size="sm">Ver todos</Button>
+            </Link>
+          }
+        />
       ) : hasFilters ? (
         <EmptyState
           className="mt-4"

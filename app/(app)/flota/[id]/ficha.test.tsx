@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type * as React from "react"
-import { cleanup, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 /**
@@ -47,7 +47,7 @@ vi.mock("@/components/ui/page-header", () => ({
 vi.mock("./_ficha/edit-vehicle-action", () => ({ loadVehicleEditAction: vi.fn(), loadVehicleOwnershipAction: vi.fn() }))
 // El propietario lee su fila de la base y es un componente de servidor asíncrono: acá no interesa.
 vi.mock("./_ficha/ficha-chrome", async (importOriginal) => ({ ...(await importOriginal<typeof import("./_ficha/ficha-chrome")>()), VehicleFichaOwnership: () => null }))
-// Componente de servidor asíncrono (baja y reactivación, 2026-12-02): no se renderiza en jsdom, igual que el propietario.
+// Componente de servidor asíncrono (la línea «Dado de baja desde…»): no se renderiza en jsdom, igual que el propietario.
 vi.mock("./_estado/vehicle-estado-control", () => ({ VehicleFichaEstado: () => null }))
 vi.mock("@/components/ui/section-nav", () => ({
   SectionNav: ({ items, activeKey, ariaLabel }: { items: Array<{ key: string; href: string; label: string }>; activeKey: string; ariaLabel: string }) => (
@@ -70,6 +70,8 @@ function ctx(areas: Area[], permittedAreas: Area[] = areas, canEditVehicle = fal
     areas,
     tabs: areas.length >= 2 ? ["resumen", ...areas] : areas,
     canEditVehicle,
+    canDecommission: false,
+    canReactivate: false,
   }
 }
 
@@ -185,17 +187,31 @@ describe("Resumen", () => {
   })
 })
 
-describe("«Editar vehículo» en la cabecera (paso 4b)", () => {
+describe("«Editar vehículo» en «Más acciones» de la cabecera (paso 4b, UIUX-198)", () => {
+  /** Radix abre el menú con `pointerdown`. */
+  const openMore = () => fireEvent.pointerDown(within(screen.getByRole("banner")).getByRole("button", { name: /^Más acciones/ }), { button: 0, ctrlKey: false })
+
   it("lo ve quien administra el padrón de esa faena: es el único lugar donde se edita la identidad", async () => {
     mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion"], ["flota", "mantencion"], true))
     render(await summaryPage())
-    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Editar vehículo" })).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Editar vehículo" })).toBeNull()
+    openMore()
+    expect(screen.getByRole("menuitem", { name: "Editar vehículo" })).toBeDefined()
+    expect(screen.getByRole("menuitem", { name: "Propietario y ubicación" })).toBeDefined()
   })
 
-  it("sin el padrón no aparece", async () => {
+  it("la baja va en el mismo menú, en todas las pestañas, y no en una franja aparte", async () => {
+    mocks.ctx.mockResolvedValue({ ...ctx(["flota", "mantencion"]), canDecommission: true })
+    render(await summaryPage())
+    expect(screen.queryByRole("button", { name: "Dar de baja" })).toBeNull()
+    openMore()
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Dar de baja"])
+  })
+
+  it("sin el padrón ni la baja no hay menú", async () => {
     mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion"]))
     render(await summaryPage())
-    expect(screen.queryByRole("button", { name: "Editar vehículo" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Más acciones/ })).toBeNull()
   })
 })
 

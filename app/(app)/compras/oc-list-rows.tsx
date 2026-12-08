@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useTransition} from "react"
+import { useTransition } from "react"
 import { toast } from "@/lib/toast"
 import { Trash } from "@phosphor-icons/react"
 import { StateBadge } from "@/components/states/state-badge"
@@ -14,7 +14,7 @@ import { formatCLP, formatDate, pluralize } from "@/lib/utils"
 import { issueAndSendOrderAction } from "./actions/order-status"
 import { deleteOrderAction } from "./actions/order-cancel"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
-import { Button } from "@/components/ui/button"
+import { RowActions } from "@/components/ui/row-actions"
 import { DELETABLE_ORDER_STATUSES } from "@/lib/services/purchasing.constants"
 import type { OcRow } from "./oc-list.types"
 import { useFormAction } from "@/lib/hooks/use-form-action"
@@ -40,8 +40,8 @@ function InvoiceCoverageLabel({ status }: { status: OcRow["invoiceReconciliation
 
 export function OcTableRow({ row, canDelete = false, canSend = false }: { row: OcRow; canDelete?: boolean; canSend?: boolean }) {
   const router = useRouter()
-  const [issueState, issueAction] = useFormAction(issueAndSendOrderAction, { initialState: INITIAL_STATE, })
-  const [deleteState, deleteAction] = useFormAction(deleteOrderAction, { initialState: INITIAL_STATE, })
+  const [issueState, issueAction] = useFormAction(issueAndSendOrderAction, { initialState: INITIAL_STATE })
+  const [deleteState, deleteAction] = useFormAction(deleteOrderAction, { initialState: INITIAL_STATE })
   const [deletePending, startDeleteTransition] = useTransition()
   const [deleteOpen, setDeleteOpen] = React.useState(false)
   React.useEffect(() => {
@@ -56,10 +56,11 @@ export function OcTableRow({ row, canDelete = false, canSend = false }: { row: O
     }
   }, [issueState])
   const href = `/compras/${row.id}`
+  const deletable = canDelete && (DELETABLE_ORDER_STATUSES as readonly string[]).includes(row.status)
 
   return (
     <TableRow
-    className="cursor-pointer hover:bg-[var(--color-primary-tint)]"
+      className="cursor-pointer hover:bg-[var(--color-primary-tint)]"
       /* La fila conserva su rol implícito `row`: con role="link" encima, sus
          celdas quedaban sin padre `row` (axe aria-required-parents) y la tabla
          dejaba de anunciarse como tabla. El clic sigue como comodidad de
@@ -68,11 +69,11 @@ export function OcTableRow({ row, canDelete = false, canSend = false }: { row: O
     >
       <TableCell>
         <Link
-        href={href}
+          href={href}
           aria-label={`Ver OC ${row.code}`}
-                onClick={(e) => e.stopPropagation()}
-                className="font-mono text-xs text-(--color-text) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)"
-                >{row.code}</Link>
+          onClick={(e) => e.stopPropagation()}
+          className="font-mono text-xs text-(--color-text) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)"
+        >{row.code}</Link>
       </TableCell>
       <TableCell className="text-sm text-[var(--color-text-muted)]">
         {row.worksiteName}
@@ -90,7 +91,7 @@ export function OcTableRow({ row, canDelete = false, canSend = false }: { row: O
         {formatCLP(row.totalAmount)}
         {row.pendingCostLines > 0 && (
           <span
-          className="ml-1 text-2xs font-normal text-[var(--color-warning-ink)]"
+            className="ml-1 text-2xs font-normal text-[var(--color-warning-ink)]"
             title={`${row.pendingCostLines} servicio(s) con costo pendiente, no incluidos en el total`}
           >
             +{row.pendingCostLines} pend.
@@ -104,50 +105,47 @@ export function OcTableRow({ row, canDelete = false, canSend = false }: { row: O
             <form action={issueAction}>
               <input type="hidden" name="orderId" value={row.id} />
               <SubmitButton
-              label="Emitir OC"
+                label="Emitir OC"
                 loadingLabel="Emitiendo…"
                 variant="secondary"
                 size="sm"
               />
             </form>
           )}
-          {canDelete && (DELETABLE_ORDER_STATUSES as readonly string[]).includes(row.status) && (
-            <>
-              {/* `size-6` y no `p-1`: con 4px de padding alrededor de un icono de
-                  15px el objetivo medía 23×23, un pixel por debajo del mínimo de
-                  WCAG 2.5.8. Lo detectó zoom-200.spec.ts en cuanto el admin de
-                  e2e tuvo el permiso que revela este botón. */}
-              <button
-                type="button"
-                disabled={deletePending}
-                onClick={(e) => { e.stopPropagation(); setDeleteOpen(true) }}
-                className="inline-flex size-6 items-center justify-center rounded text-text-subtle hover:text-danger hover:bg-danger-tint transition-colors disabled:opacity-40"
-                title="Eliminar OC"
-                aria-label={`Eliminar OC ${row.code}`}
-              >
-                <Trash size={15} />
-              </button>
-              <ConfirmDialog
+          {/* TB4: a la vista sólo la acción del paso («Emitir OC»); eliminar va
+              en el menú de la fila, al final y en rojo, con su confirmación. */}
+          <RowActions
+            label={`OC ${row.code}`}
+            actions={[{
+              label: "Eliminar",
+              tone: "danger",
+              icon: <Trash size={15} aria-hidden />,
+              disabled: deletePending,
+              hidden: !deletable,
+              onSelect: () => setDeleteOpen(true),
+            }]}
+          />
+          {deletable && (
+            <ConfirmDialog
               open={deleteOpen}
-                onOpenChange={setDeleteOpen}
-                title="¿Eliminar orden de compra?"
-                description={ocDeleteConfirmDescription(row.code)}
-                confirmLabel="Eliminar"
-                variant="destructive"
-                loading={deletePending}
-                onConfirm={() => {
-                  const fd = new FormData()
-                  fd.set("orderId", row.id)
-                  startDeleteTransition(() => deleteAction(fd))
-                  setDeleteOpen(false)
-                }}
-              />
-            </>
+              onOpenChange={setDeleteOpen}
+              title="¿Eliminar orden de compra?"
+              description={ocDeleteConfirmDescription(row.code)}
+              confirmLabel="Eliminar"
+              variant="destructive"
+              loading={deletePending}
+              onConfirm={() => {
+                const fd = new FormData()
+                fd.set("orderId", row.id)
+                startDeleteTransition(() => deleteAction(fd))
+                setDeleteOpen(false)
+              }}
+            />
           )}
         </div>
       </TableCell>
       {/* El orden de las celdas debe seguir a `COLUMNS` de oc-list.tsx: estaban
-      invertidas respecto a los encabezados, así que el badge de estado caía
+          invertidas respecto a los encabezados, así que el badge de estado caía
           bajo "Facturas" y el conteo bajo "Estado". */}
       <TableCellNum>
         {row.invoiceReconciliationStatus === "needs_review"
@@ -190,10 +188,11 @@ export function OcMobileCard({
   canDelete?: boolean
   canSend?: boolean
 }) {
-  const [issueState, issueAction] = useFormAction(issueAndSendOrderAction, { initialState: INITIAL_STATE, })
-  const [deleteState, deleteAction] = useFormAction(deleteOrderAction, { initialState: INITIAL_STATE, })
+  const [issueState, issueAction] = useFormAction(issueAndSendOrderAction, { initialState: INITIAL_STATE })
+  const [deleteState, deleteAction] = useFormAction(deleteOrderAction, { initialState: INITIAL_STATE })
   const [deletePending, startDeleteTransition] = useTransition()
   const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const deletable = canDelete && (DELETABLE_ORDER_STATUSES as readonly string[]).includes(row.status)
   React.useEffect(() => {
     if (!issueState.message) return
     if (issueState.ok) toast.success(issueState.message)
@@ -209,7 +208,7 @@ export function OcMobileCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <Link
-          href={`/compras/${row.id}`}
+            href={`/compras/${row.id}`}
             className="font-mono text-sm font-semibold text-[var(--color-text)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)"
           >
             {row.code}
@@ -248,48 +247,48 @@ export function OcMobileCard({
       ) : invoiceDue(row) && (
         <p className="mt-2 text-xs font-medium text-signal-ink">Sin factura</p>
       )}
-      {(row.status === "draft" && canSend) || (canDelete && (DELETABLE_ORDER_STATUSES as readonly string[]).includes(row.status)) ? (
-        <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-3">
+      {(row.status === "draft" && canSend) || deletable ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-3">
           {row.status === "draft" && canSend && (
             <form action={issueAction}>
               <input type="hidden" name="orderId" value={row.id} />
               <SubmitButton
-              label="Emitir OC"
+                label="Emitir OC"
                 loadingLabel="Emitiendo…"
                 variant="secondary"
                 size="sm"
               />
             </form>
           )}
-          {canDelete && (DELETABLE_ORDER_STATUSES as readonly string[]).includes(row.status) && (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={deletePending}
-                onClick={() => setDeleteOpen(true)}
-                className="text-[var(--color-danger)] hover:bg-[var(--color-danger-tint)] hover:text-[var(--color-danger)]"
-              >
-                <Trash size={15} aria-hidden />
-                Eliminar OC
-              </Button>
-              <ConfirmDialog
+          {/* TB4: igual que en la fila de la tabla, eliminar va en el menú. */}
+          <RowActions
+            className="ml-auto"
+            label={`OC ${row.code}`}
+            actions={[{
+              label: "Eliminar",
+              tone: "danger",
+              icon: <Trash size={15} aria-hidden />,
+              disabled: deletePending,
+              hidden: !deletable,
+              onSelect: () => setDeleteOpen(true),
+            }]}
+          />
+          {deletable && (
+            <ConfirmDialog
               open={deleteOpen}
-                onOpenChange={setDeleteOpen}
-                title="¿Eliminar orden de compra?"
-                description={ocDeleteConfirmDescription(row.code)}
-                confirmLabel="Eliminar"
-                variant="destructive"
-                loading={deletePending}
-                onConfirm={() => {
-                  const fd = new FormData()
-                  fd.set("orderId", row.id)
-                  startDeleteTransition(() => deleteAction(fd))
-                  setDeleteOpen(false)
-                }}
-              />
-            </>
+              onOpenChange={setDeleteOpen}
+              title="¿Eliminar orden de compra?"
+              description={ocDeleteConfirmDescription(row.code)}
+              confirmLabel="Eliminar"
+              variant="destructive"
+              loading={deletePending}
+              onConfirm={() => {
+                const fd = new FormData()
+                fd.set("orderId", row.id)
+                startDeleteTransition(() => deleteAction(fd))
+                setDeleteOpen(false)
+              }}
+            />
           )}
         </div>
       ) : null}

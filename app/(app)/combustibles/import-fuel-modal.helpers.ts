@@ -60,7 +60,13 @@ export interface MissingCatalogCounts {
  * revierte desde «Archivos importados». Se replica la decisión del endpoint
  * (`app/api/combustibles/import/route.ts`): el vehículo se crea si su patente no
  * existe en la faena ni fuera de ella —la patente es única global—, el proveedor
- * si su nombre no está en el catálogo, y la faena sólo si se eligió crearla.
+ * si su nombre no está en el catálogo, la faena sólo si se eligió crearla, y una
+ * fila de una faena omitida no crea nada.
+ *
+ * Qué patentes y proveedores faltan lo dice el servidor sobre las del archivo
+ * (`missingInvoiceImportCatalogsAction`): el navegador no recibe el padrón de
+ * otras faenas. Mientras no responde (o si falló) la cuenta de vehículos y
+ * proveedores no se conoce y vuelve `null`; las faenas sí se cuentan aquí.
  *
  * Con `createMissing` apagado no se crea ningún vehículo ni proveedor: la cuenta
  * es 0 y la pantalla lo dice.
@@ -69,25 +75,27 @@ export function countMissingCatalogs({
   loads,
   faenaMap,
   createMissing,
-  catalogs,
+  missing,
 }: {
   loads: ParsedFuelLoad[]
   faenaMap: Record<string, string>
   createMissing: boolean
-  catalogs: { anyVehiclePlates: string[]; supplierNames: string[] } | null
-}): MissingCatalogCounts {
-  const knownPlates = new Set((catalogs?.anyVehiclePlates ?? []).map((plate) => plate.toUpperCase()))
-  const knownSuppliers = new Set((catalogs?.supplierNames ?? []).map((name) => name.toUpperCase()))
+  missing: { missingPlates: string[]; missingSuppliers: string[] } | null
+}): MissingCatalogCounts | null {
+  if (createMissing && !missing) return null
+  const missingPlates = new Set((missing?.missingPlates ?? []).map((plate) => plate.toUpperCase()))
+  const missingSuppliers = new Set((missing?.missingSuppliers ?? []).map((name) => name.toUpperCase()))
   const pendingPlates = new Set<string>()
   const pendingSuppliers = new Set<string>()
   let worksites = 0
   const countedFaenas = new Set<string>()
   for (const load of loads) {
+    if (faenaMap[load.worksite] === SKIP_FAENA) continue
     if (createMissing) {
       const plate = load.vehicle.trim().toUpperCase()
-      if (plate && !knownPlates.has(plate)) pendingPlates.add(plate)
+      if (plate && missingPlates.has(plate)) pendingPlates.add(plate)
       const supplier = load.supplier.trim().toUpperCase()
-      if (supplier && !knownSuppliers.has(supplier)) pendingSuppliers.add(supplier)
+      if (supplier && missingSuppliers.has(supplier)) pendingSuppliers.add(supplier)
     }
     if (faenaMap[load.worksite] === CREATE_FAENA && !countedFaenas.has(load.worksite)) {
       countedFaenas.add(load.worksite)

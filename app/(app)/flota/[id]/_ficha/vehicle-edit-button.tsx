@@ -1,8 +1,6 @@
 "use client"
 
 import * as React from "react"
-import { PencilSimple } from "@phosphor-icons/react"
-import { Button } from "@/components/ui/button"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
 import { VehicleForm } from "@/app/(app)/combustibles/vehiculos/vehicle-form"
@@ -50,23 +48,4 @@ export function useVehicleEditor(vehicleId: string) {
   ) : null
 
   return { openEditor, pending, dialog }
-}
-
-/**
- * «Editar vehículo» de la cabecera de la ficha: el formulario del padrón en una hoja lateral,
- * el único lugar donde se edita la identidad del vehículo (crítica 2026-11-15, paso 4b). Mientras
- * abre, sigue enfocable (`aria-disabled`, no `disabled`): al perder el foco, el retorno de la hoja
- * caería en el cuerpo de la página (UI-TRV-17).
- */
-export function VehicleEditButton({ vehicleId }: { vehicleId: string }) {
-  const editor = useVehicleEditor(vehicleId)
-  return (
-    <>
-      <Button variant="secondary" size="sm" onClick={editor.openEditor} aria-disabled={editor.pending || undefined} aria-busy={editor.pending || undefined}>
-        <PencilSimple size={14} aria-hidden />
-        {editor.pending ? "Abriendo…" : "Editar vehículo"}
-      </Button>
-      {editor.dialog}
-    </>
-  )
 }

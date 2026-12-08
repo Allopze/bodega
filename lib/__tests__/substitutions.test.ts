@@ -49,12 +49,28 @@ afterAll(async () => {
 const ADMIN_ID = "u-sub-admin"
 const ORIGINAL_USER = "u-orig-1"
 
+/** Quien crea con `admin:manage_admins` y alcance global: sin techo. */
+const FULL_GRANT = {
+  ceiling: { canManageAdmins: true, permissionNames: new Set<string>() },
+  canAssignWorksite: () => true,
+}
+
+/** Quien crea con `admin:users` a secas: sólo concede lo que ejerce. */
+function grantWithout(permissionNames: string[] = [], worksiteIds?: string[]) {
+  return {
+    ceiling: { canManageAdmins: false, permissionNames: new Set(permissionNames) },
+    canAssignWorksite: (worksiteId: string) => worksiteIds === undefined || worksiteIds.includes(worksiteId),
+  }
+}
+
 beforeEach(async () => {
   auditSpy.fail = false
   await inMemoryDb.delete(schema.auditLog)
   await inMemoryDb.delete(schema.worksiteUsers)
   await inMemoryDb.delete(schema.userRoles)
   await inMemoryDb.delete(schema.userInvitations)
+  await inMemoryDb.delete(schema.rolePermissions)
+  await inMemoryDb.delete(schema.permissions)
   await inMemoryDb.delete(schema.roles)
   await inMemoryDb.delete(schema.worksites)
   await inMemoryDb.delete(schema.users)
@@ -96,7 +112,7 @@ describe("Substitutions Service (R7)", () => {
       email: "reemplazo@example.test",
       substituteForUserId: ORIGINAL_USER,
       validUntilDays: 15,
-    }, ADMIN_ID, true)
+    }, ADMIN_ID, FULL_GRANT)
 
     expect(tempUser!.isTemporary).toBe(true)
     expect(tempUser!.substituteForUserId).toBe(ORIGINAL_USER)
@@ -133,7 +149,7 @@ describe("Substitutions Service (R7)", () => {
       email: "escalador@example.test",
       substituteForUserId: ORIGINAL_USER,
       validUntilDays: 90,
-    }, ADMIN_ID, false)).rejects.toThrow(/Solo un administrador/)
+    }, ADMIN_ID, grantWithout())).rejects.toThrow(/Solo un administrador/)
 
     // La transacción revierte: ni usuario temporal ni invitación quedan creados.
     const leftovers = await inMemoryDb.select().from(schema.users).where(eq(schema.users.email, "escalador@example.test"))
@@ -147,8 +163,79 @@ describe("Substitutions Service (R7)", () => {
       email: "legitimo@example.test",
       substituteForUserId: ORIGINAL_USER,
       validUntilDays: 90,
-    }, ADMIN_ID, true)
+    }, ADMIN_ID, FULL_GRANT)
     expect(allowed!.isTemporary).toBe(true)
+  })
+
+  it("UIUX-04: rechaza heredar un rol cuyos permisos quien crea no tiene", async () => {
+    const { createTemporarySubstituteUser } = await import("@/lib/services/substitutions")
+
+    await inMemoryDb.insert(schema.permissions).values([
+      { id: "p-confirm", name: "billing:confirm_payments", module: "billing" },
+      { id: "p-stock", name: "warehouse:view_stock", module: "warehouse" },
+    ])
+    await inMemoryDb.insert(schema.roles).values({ id: "r-jefa", name: "jefa_chome", label: "Jefa Chome" })
+    await inMemoryDb.insert(schema.rolePermissions).values([
+      { roleId: "r-jefa", permissionId: "p-confirm" },
+      { roleId: "r-jefa", permissionId: "p-stock" },
+    ])
+    await inMemoryDb.insert(schema.userRoles).values({ userId: ORIGINAL_USER, roleId: "r-jefa" })
+
+    // Secretaría: `admin:users` y ver stock, pero no confirmar pagos.
+    await expect(createTemporarySubstituteUser({
+      name: "Suplente Jefa",
+      email: "suplente-jefa@example.test",
+      substituteForUserId: ORIGINAL_USER,
+      validUntilDays: 30,
+    }, ADMIN_ID, grantWithout(["admin:users", "warehouse:view_stock"])))
+      .rejects.toThrow(/Jefa Chome \(incluye billing:confirm_payments\)/)
+
+    const leftovers = await inMemoryDb.select().from(schema.users).where(eq(schema.users.email, "suplente-jefa@example.test"))
+    expect(leftovers).toHaveLength(0)
+    const invitations = await inMemoryDb.select().from(schema.userInvitations).where(eq(schema.userInvitations.email, "suplente-jefa@example.test"))
+    expect(invitations).toHaveLength(0)
+
+    // Quien ejerce todos los permisos del rol sí puede crearla.
+    const allowed = await createTemporarySubstituteUser({
+      name: "Suplente Jefa",
+      email: "suplente-jefa@example.test",
+      substituteForUserId: ORIGINAL_USER,
+      validUntilDays: 30,
+    }, ADMIN_ID, grantWithout(["admin:users", "warehouse:view_stock", "billing:confirm_payments"]))
+    const inherited = await inMemoryDb.select().from(schema.userRoles).where(eq(schema.userRoles.userId, allowed!.id))
+    expect(inherited.map((row) => row.roleId).sort()).toEqual(["r-jefa", "r-prevencionista"])
+  })
+
+  it("UIUX-04: rechaza la suplencia de un titular con faenas fuera del alcance de quien crea", async () => {
+    const { createTemporarySubstituteUser, SUBSTITUTE_WORKSITE_SCOPE_MESSAGE } = await import("@/lib/services/substitutions")
+
+    await inMemoryDb.insert(schema.worksites).values([
+      { id: "ws-propia", name: "Faena Propia", code: "SUB-PROPIA" },
+      { id: "ws-ajena", name: "Faena Ajena", code: "SUB-AJENA" },
+    ])
+    await inMemoryDb.insert(schema.worksiteUsers).values([
+      { userId: ORIGINAL_USER, worksiteId: "ws-propia", isPrimary: true },
+      { userId: ORIGINAL_USER, worksiteId: "ws-ajena", isPrimary: false },
+    ])
+
+    await expect(createTemporarySubstituteUser({
+      name: "Suplente Ajeno",
+      email: "suplente-ajeno@example.test",
+      substituteForUserId: ORIGINAL_USER,
+      validUntilDays: 30,
+    }, ADMIN_ID, grantWithout(["admin:users"], ["ws-propia"]))).rejects.toThrow(SUBSTITUTE_WORKSITE_SCOPE_MESSAGE)
+
+    const leftovers = await inMemoryDb.select().from(schema.users).where(eq(schema.users.email, "suplente-ajeno@example.test"))
+    expect(leftovers).toHaveLength(0)
+
+    const allowed = await createTemporarySubstituteUser({
+      name: "Suplente Ajeno",
+      email: "suplente-ajeno@example.test",
+      substituteForUserId: ORIGINAL_USER,
+      validUntilDays: 30,
+    }, ADMIN_ID, grantWithout(["admin:users"], ["ws-propia", "ws-ajena"]))
+    const worksites = await inMemoryDb.select().from(schema.worksiteUsers).where(eq(schema.worksiteUsers.userId, allowed!.id))
+    expect(worksites.map((row) => row.worksiteId).sort()).toEqual(["ws-ajena", "ws-propia"])
   })
 
   it("rechaza reactivar una suplencia de administrador sin admin:manage_admins", async () => {
@@ -162,7 +249,7 @@ describe("Substitutions Service (R7)", () => {
       email: "suplente-admin@example.test",
       substituteForUserId: ORIGINAL_USER,
       validUntilDays: 7,
-    }, ADMIN_ID, true)
+    }, ADMIN_ID, FULL_GRANT)
     await revokeTemporarySubstitute(tempUser!.id, ADMIN_ID)
 
     await expect(extendTemporarySubstituteValidity(tempUser!.id, 30, ADMIN_ID, false)).rejects.toThrow(/Solo un administrador/)
@@ -179,7 +266,7 @@ describe("Substitutions Service (R7)", () => {
       email: "reemplazo2@example.test",
       substituteForUserId: ORIGINAL_USER,
       validUntilDays: 7,
-    }, ADMIN_ID, true)
+    }, ADMIN_ID, FULL_GRANT)
 
     const extended = await extendTemporarySubstituteValidity(tempUser!.id, 10, ADMIN_ID, true)
     expect(extended!.isActive).toBe(true)
@@ -235,7 +322,7 @@ describe("Substitutions Service (R7)", () => {
       email: "auditado@example.test",
       substituteForUserId: ORIGINAL_USER,
       validUntilDays: 15,
-    }, ADMIN_ID, true)
+    }, ADMIN_ID, FULL_GRANT)
 
     const [audit] = await inMemoryDb.select().from(schema.auditLog)
       .where(eq(schema.auditLog.entityId, tempUser!.id))
@@ -260,7 +347,7 @@ describe("Substitutions Service (R7)", () => {
       email: "sin-auditoria@example.test",
       substituteForUserId: ORIGINAL_USER,
       validUntilDays: 15,
-    }, ADMIN_ID, true)).rejects.toThrow(/auditoría caída/)
+    }, ADMIN_ID, FULL_GRANT)).rejects.toThrow(/auditoría caída/)
     auditSpy.fail = false
 
     const leftovers = await inMemoryDb.select().from(schema.users)
@@ -276,7 +363,7 @@ describe("Substitutions Service (R7)", () => {
       email: "extendido@example.test",
       substituteForUserId: ORIGINAL_USER,
       validUntilDays: 7,
-    }, ADMIN_ID, true)
+    }, ADMIN_ID, FULL_GRANT)
 
     await extendTemporarySubstituteValidity(tempUser!.id, 10, ADMIN_ID, true)
 
@@ -301,7 +388,7 @@ describe("Substitutions Service (R7)", () => {
       email: "revocado@example.test",
       substituteForUserId: ORIGINAL_USER,
       validUntilDays: 15,
-    }, ADMIN_ID, true)
+    }, ADMIN_ID, FULL_GRANT)
 
     await revokeTemporarySubstitute(tempUser!.id, ADMIN_ID)
 

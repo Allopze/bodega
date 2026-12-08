@@ -63,7 +63,7 @@ describe("vista Equipos", () => {
   }
 
   it("pinta la celda con su % y la sigla, explica las convenciones y dice la fuente", () => {
-    render(<EquipmentGridView grid={grid} canManage={false} dayHref="/flota/turnos" />)
+    render(<EquipmentGridView grid={grid} canSetIdleTarget={false} dayHref="/flota/turnos" />)
     expect(screen.getByText("20")).toBeTruthy()
     expect(screen.getAllByText("SS").length).toBeGreaterThan(0)
     const legend = screen.getByRole("list", { name: "Leyenda de la grilla" })
@@ -71,10 +71,10 @@ describe("vista Equipos", () => {
     expect(screen.getByText("% y horas: tramos de VisionLink. Litros: resumen diario de VisionLink.")).toBeTruthy()
   })
 
-  it("los ajustes de la meta sólo aparecen con permiso de gestión", () => {
-    const { rerender } = render(<EquipmentGridView grid={grid} canManage={false} dayHref="/flota/turnos" />)
+  it("los ajustes de la meta sólo aparecen a quien el servidor deja guardarla", () => {
+    const { rerender } = render(<EquipmentGridView grid={grid} canSetIdleTarget={false} dayHref="/flota/turnos" />)
     expect(screen.queryByLabelText("Meta % ralentí")).toBeNull()
-    rerender(<EquipmentGridView grid={grid} canManage dayHref="/flota/turnos" />)
+    rerender(<EquipmentGridView grid={grid} canSetIdleTarget dayHref="/flota/turnos" />)
     expect((screen.getByLabelText("Meta % ralentí") as HTMLInputElement).value).toBe("30")
   })
 })

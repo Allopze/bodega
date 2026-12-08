@@ -14,14 +14,15 @@ vi.mock("@/lib/auth/can", () => ({
   isGlobalRole: mockIsGlobalRole,
 }))
 vi.mock("@/db", () => ({ db: { transaction: mockTransaction } }))
-vi.mock("@/lib/audit", () => ({ recordAudit: vi.fn() }))
+const mockRecordAudit = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/audit", () => ({ recordAudit: mockRecordAudit }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("@/lib/combustibles/statements-preview", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/combustibles/statements-preview")>()),
   previewMonthlyStatement: mockPreview,
 }))
 
-const { createMonthlyStatementAction, addPaymentAction, previewMonthlyStatementAction } = await import("./actions-module/statements")
+const { createMonthlyStatementAction, addPaymentAction, previewMonthlyStatementAction, voidPaymentAction } = await import("./actions-module/statements")
 
 const globalSession = {
   user: {
@@ -206,5 +207,99 @@ describe("crear un estado de cuenta tras la vista previa", () => {
     const result = await createMonthlyStatementAction({ ok: false, message: "" }, statementForm())
 
     expect(result).toMatchObject({ ok: true })
+  })
+})
+
+/**
+ * Anular un pago (UIUX-11) cambia el saldo de un estado de cuenta y no se
+ * deshace: la acción exige el mismo permiso y alcance global que registrar el
+ * pago, un motivo de 10 caracteres o más, y deja la auditoría con lo anulado
+ * dentro de la misma transacción.
+ */
+describe("anular un pago", () => {
+  const REASON = "Pago duplicado por error de digitación"
+  const payment = { id: "pay-1", statementId: "statement-1", paymentDate: "2026-08-20", amount: 400, paymentMethod: "transferencia", reference: "TRX-9" }
+
+  /** Un `tx` que responde las lecturas en orden (pago, estado de cuenta, suma) y registra las escrituras. */
+  function runVoidWith({ paymentRow = payment as typeof payment | null, statement = { id: "statement-1", status: "paid", totalAmount: 1000 } as Record<string, unknown> | undefined, remainingPaid = 600 } = {}) {
+    const reads: unknown[][] = [paymentRow ? [paymentRow] : [], statement ? [statement] : [], [{ paid: remainingPaid }]]
+    const writes = { deleted: [] as unknown[], updated: [] as unknown[], forUpdate: 0 }
+    const chain = (rows: unknown[]) => {
+      const promise = Promise.resolve(rows)
+      return { from: () => ({ where: () => Object.assign(promise, { for: (mode: string) => { if (mode === "update") writes.forUpdate += 1; return promise } }) }) }
+    }
+    const tx = {
+      select: () => chain(reads.shift() ?? []),
+      delete: () => ({ where: () => ({ returning: async () => { writes.deleted.push(payment.id); return [{ id: payment.id }] } }) }),
+      update: () => ({ set: (values: unknown) => ({ where: async () => { writes.updated.push(values) } }) }),
+    }
+    mockTransaction.mockImplementation(async (callback: (t: typeof tx) => unknown) => callback(tx))
+    return { tx, writes }
+  }
+
+  it("sin el permiso de gestión, sin costos o con rol acotado no toca la base", async () => {
+    mockRequirePermission.mockRejectedValueOnce(new Error("forbidden"))
+    expect(await voidPaymentAction("pay-1", REASON)).toMatchObject({ ok: false })
+
+    mockCan.mockReturnValueOnce(true).mockReturnValueOnce(false)
+    expect(await voidPaymentAction("pay-1", REASON)).toMatchObject({ ok: false, message: expect.stringMatching(/permisos/i) })
+
+    mockIsGlobalRole.mockReturnValueOnce(false)
+    expect(await voidPaymentAction("pay-1", REASON)).toMatchObject({ ok: false, message: expect.stringMatching(/permisos/i) })
+
+    expect(mockRequirePermission).toHaveBeenCalledWith("combustibles:manage_statements", "/combustibles/pagos")
+    expect(mockTransaction).not.toHaveBeenCalled()
+    expect(mockRecordAudit).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["sin motivo", ""],
+    ["con un motivo de menos de 10 caracteres", "  error  "],
+    ["con un motivo sobre el tope", "x".repeat(1001)],
+  ])("rechaza %s con el error en el campo y sin tocar la base", async (_case, reason) => {
+    const result = await voidPaymentAction("pay-1", reason)
+
+    expect(result.ok).toBe(false)
+    expect(result.fieldErrors?.reason?.[0]).toBeTruthy()
+    expect(mockTransaction).not.toHaveBeenCalled()
+  })
+
+  it("borra el pago, recalcula el saldo con el estado bloqueado y audita lo anulado en la misma transacción", async () => {
+    const { tx, writes } = runVoidWith()
+
+    const result = await voidPaymentAction("pay-1", `  ${REASON}  `)
+
+    expect(result).toMatchObject({ ok: true, message: expect.stringContaining("anulado") })
+    expect(writes.forUpdate).toBe(1)
+    expect(writes.deleted).toEqual(["pay-1"])
+    expect(writes.updated).toEqual([expect.objectContaining({ paidAmount: 600, status: "partial" })])
+    expect(mockRecordAudit).toHaveBeenCalledTimes(1)
+    expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "finance-user",
+      action: "cancel",
+      entityType: "fuel_payment",
+      entityId: "pay-1",
+      oldState: expect.objectContaining({ statementId: "statement-1", amount: 400, reference: "TRX-9" }),
+      newState: { statementId: "statement-1", paidAmount: 600, status: "partial" },
+      reason: REASON,
+    }), tx)
+  })
+
+  it("si era el único pago, el estado de cuenta vuelve a abierto", async () => {
+    const { writes } = runVoidWith({ remainingPaid: 0 })
+
+    expect(await voidPaymentAction("pay-1", REASON)).toMatchObject({ ok: true })
+    expect(writes.updated).toEqual([expect.objectContaining({ paidAmount: 0, status: "open" })])
+  })
+
+  it("no anula un pago de un estado de cuenta anulado ni uno que ya no existe, y no audita", async () => {
+    let run = runVoidWith({ statement: { id: "statement-1", status: "cancelled", totalAmount: 1000 } })
+    expect(await voidPaymentAction("pay-1", REASON)).toMatchObject({ ok: false, message: expect.stringMatching(/anulado/) })
+    expect(run.writes.deleted).toEqual([])
+
+    run = runVoidWith({ paymentRow: null })
+    expect(await voidPaymentAction("pay-1", REASON)).toMatchObject({ ok: false, message: expect.stringMatching(/ya no existe/) })
+    expect(run.writes.deleted).toEqual([])
+    expect(mockRecordAudit).not.toHaveBeenCalled()
   })
 })

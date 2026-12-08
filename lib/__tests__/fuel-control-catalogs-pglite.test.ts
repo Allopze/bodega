@@ -266,3 +266,43 @@ describe("umbrales y recálculo de series", () => {
     expect((await recomputeSeriesBatchAction({ cursor: null })).ok).toBe(false)
   })
 })
+
+/**
+ * Importar facturas (revisión 2026-12-06): la vista previa dice cuántos
+ * vehículos y proveedores creará sin que la página mande al navegador las
+ * patentes de todas las faenas. El servidor responde sólo sobre las patentes
+ * del archivo, con la regla del endpoint: existe en otra faena = no se crea.
+ */
+describe("importar facturas: qué fichas crearía el archivo", () => {
+  beforeAll(async () => {
+    await testDb.insert(schema.fuelEquipmentTypes).values({ id: "fet-cfg", slug: "camion-cfg", name: "Camión de prueba" }).onConflictDoNothing()
+    await testDb.insert(schema.fuelVehicles).values([
+      { id: "veh-imp-a", plate: "IMPA11", type: "camion", equipmentTypeId: "fet-cfg", worksiteId: "ws-cfg-a" },
+      { id: "veh-imp-b", plate: "IMPB22", type: "camion", equipmentTypeId: "fet-cfg", worksiteId: "ws-cfg-b" },
+    ])
+    await testDb.insert(schema.fuelSuppliers).values({ id: "sup-imp", name: "Copec" }).onConflictDoNothing()
+  })
+
+  it("responde sólo cuáles del archivo faltan en todas las faenas, aunque la sesión vea una", async () => {
+    currentSession = scopedSession
+    const { missingInvoiceImportCatalogsAction } = await import("@/app/(app)/combustibles/importar/invoice-import-catalogs-action")
+
+    const result = await missingInvoiceImportCatalogsAction({
+      plates: ["impa11", " IMPB22 ", "NUEVA99", "NUEVA99"],
+      suppliers: ["copec", "Shell"],
+    })
+
+    // IMPB22 es de la Faena B, fuera del alcance: no se crea (el endpoint la rechaza) y no se cuenta.
+    expect(result).toEqual({ ok: true, data: { missingPlates: ["NUEVA99"], missingSuppliers: ["SHELL"] } })
+  })
+
+  it("sin permiso de importar no consulta; un archivo desmedido tampoco", async () => {
+    const { missingInvoiceImportCatalogsAction } = await import("@/app/(app)/combustibles/importar/invoice-import-catalogs-action")
+    currentSession = null
+    expect(await missingInvoiceImportCatalogsAction({ plates: ["IMPA11"], suppliers: [] })).toMatchObject({ ok: false })
+
+    currentSession = globalSession
+    const tooMany = Array.from({ length: 5001 }, (_, index) => `P${index}`)
+    expect(await missingInvoiceImportCatalogsAction({ plates: tooMany, suppliers: [] })).toMatchObject({ ok: false })
+  })
+})

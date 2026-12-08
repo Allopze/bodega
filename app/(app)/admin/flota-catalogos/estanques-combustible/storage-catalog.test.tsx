@@ -18,6 +18,17 @@ import { StorageCatalog } from "./storage-catalog"
 
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
+/**
+ * TB4: editar y activar/desactivar viven en el menú «⋯» de la fila. El menú de
+ * Radix no abre con un `click` sintético en jsdom: abre con teclado.
+ */
+async function chooseRowAction(rowName: string, action: string) {
+  const trigger = screen.getByRole("button", { name: `Acciones de estanque ${rowName}` })
+  trigger.focus()
+  fireEvent.keyDown(trigger, { key: "Enter" })
+  fireEvent.click(await screen.findByRole("menuitem", { name: action }))
+}
+
 function renderCatalog(rows: React.ComponentProps<typeof StorageCatalog>["rows"] = []) {
   return render(<ShellHeaderProvider><StorageCatalog rows={rows} worksites={[{ id: "w1", name: "Masisa" }]} products={[{ id: "p1", name: "Petróleo Diésel" }]} /></ShellHeaderProvider>)
 }
@@ -51,8 +62,8 @@ describe("StorageCatalog", () => {
     setStatus.mockResolvedValue({ ok: true, message: "Estanque desactivado" })
     renderCatalog([activeRow])
 
-    fireEvent.click(screen.getByRole("button", { name: "Desactivar Estanque Norte" }))
-    expect(screen.getByRole("dialog", { name: "Desactivar estanque" })).toBeTruthy()
+    await chooseRowAction("Estanque Norte", "Desactivar")
+    expect(await screen.findByRole("dialog", { name: "Desactivar estanque" })).toBeTruthy()
     expect(setStatus).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Desactivar" }))
@@ -64,8 +75,8 @@ describe("StorageCatalog", () => {
     setStatus.mockResolvedValue({ ok: false, message: "No tienes permisos para administrar estanques" })
     renderCatalog([activeRow])
 
-    fireEvent.click(screen.getByRole("button", { name: "Desactivar Estanque Norte" }))
-    fireEvent.click(screen.getByRole("button", { name: "Desactivar" }))
+    await chooseRowAction("Estanque Norte", "Desactivar")
+    fireEvent.click(await screen.findByRole("button", { name: "Desactivar" }))
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("No tienes permisos para administrar estanques"))
   })
 
@@ -73,8 +84,18 @@ describe("StorageCatalog", () => {
     setStatus.mockResolvedValue({ ok: true, message: "Estanque activado" })
     renderCatalog([{ ...activeRow, isActive: false }])
 
-    fireEvent.click(screen.getByRole("button", { name: "Activar Estanque Norte" }))
+    await chooseRowAction("Estanque Norte", "Activar")
     expect(screen.queryByRole("dialog")).toBeNull()
     await waitFor(() => expect(setStatus).toHaveBeenCalledWith("s1", true))
+  })
+
+  it("TB4: las acciones de la fila van en un solo menú «⋯», no como botones sueltos", async () => {
+    renderCatalog([activeRow])
+
+    expect(screen.queryByRole("button", { name: "Editar Estanque Norte" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Desactivar Estanque Norte" })).toBeNull()
+
+    await chooseRowAction("Estanque Norte", "Editar")
+    expect(await screen.findByRole("dialog", { name: "Editar estanque" })).toBeTruthy()
   })
 })

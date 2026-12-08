@@ -47,7 +47,8 @@ export function Switch({ checked, onCheckedChange, disabled, id, label }: Switch
         className={cn(
           "pointer-events-none relative inline-flex h-5 w-9 items-center rounded-full transition-colors duration-[var(--duration-fast)] ease-out",
           checked ? "bg-[var(--color-primary)]" : "bg-[var(--color-border-control)]",
-          disabled && "opacity-50",
+          // Sin `opacity-50` propio: la etiqueta ya atenúa todo lo que envuelve
+          // y las dos opacidades se multiplicaban (0,5 × 0,5 = 25 %).
         )}
         aria-hidden
       >

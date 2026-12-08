@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { FieldLoadDraft, FieldLoadPhotos } from "./types"
+import type { FieldDraftIdentity, FieldLoadDraft, FieldLoadPhotos } from "./types"
 
 const queue = vi.hoisted(() => ({
   clearTaeDraft: vi.fn(async (_scopeKey: string) => {}),
-  getTaeDraft: vi.fn(async (_scopeKey: string) => null),
+  getTaeDraft: vi.fn(async (_scopeKey: string): Promise<Record<string, unknown> | null> => null),
   getTaeDraftPhotos: vi.fn(async (_scopeKey: string) => ({})),
   saveTaeDraft: vi.fn(async (_scopeKey: string, _value: Record<string, unknown>) => {}),
   saveTaeDraftPhotos: vi.fn(async (_scopeKey: string, _value: Record<string, unknown>) => {}),
@@ -75,5 +75,56 @@ describe("useFieldDraft: el guardado diferido del borrador", () => {
 
     expect(queue.saveTaeDraft).toHaveBeenCalledTimes(1)
     expect(queue.saveTaeDraft).toHaveBeenCalledWith(SCOPE, { draft: draftOf("veh-2"), step: "review" })
+  })
+})
+
+describe("useFieldDraft: la verificación por RUT viaja con el borrador (revisión 2026-12-08, M4)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const IDENTITY: FieldDraftIdentity = { loadAlias: "alias-1", driverWorkerId: "w-1", supervisorWorkerId: null }
+
+  it("guarda el alias de la carga y quién quedó verificado", async () => {
+    const { result, rerender } = renderHook(
+      (props: { identity: FieldDraftIdentity }) => useFieldDraft({ scopeKey: SCOPE, draft: draftOf("veh-1"), step: "people", photos: NO_PHOTOS, identity: props.identity, enabled: true, onRestore: () => true }),
+      { initialProps: { identity: { ...IDENTITY, driverWorkerId: null } as FieldDraftIdentity } },
+    )
+    await untilReady(result)
+    // Verificar al conductor (otro objeto, otro valor) vuelve a guardar el borrador.
+    rerender({ identity: IDENTITY })
+    act(() => { vi.advanceTimersByTime(400) })
+
+    expect(queue.saveTaeDraft).toHaveBeenLastCalledWith(SCOPE, { draft: draftOf("veh-1"), step: "people", identity: IDENTITY })
+  })
+
+  it("armar el mismo objeto en cada pintado no reinicia la espera del guardado", async () => {
+    const draft = draftOf("veh-1")
+    const { result, rerender } = renderHook(
+      (props: { identity: FieldDraftIdentity }) => useFieldDraft({ scopeKey: SCOPE, draft, step: "people", photos: NO_PHOTOS, identity: props.identity, enabled: true, onRestore: () => true }),
+      { initialProps: { identity: { ...IDENTITY } } },
+    )
+    await untilReady(result)
+    act(() => { vi.advanceTimersByTime(300) })
+    rerender({ identity: { ...IDENTITY } })
+    act(() => { vi.advanceTimersByTime(100) })
+
+    expect(queue.saveTaeDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["la identidad guardada", { draft: draftOf("veh-1"), step: "review", identity: IDENTITY }, IDENTITY],
+    ["nada si el borrador es anterior a guardarla", { draft: draftOf("veh-1"), step: "review" }, undefined],
+    ["nada si la identidad no tiene alias", { draft: draftOf("veh-1"), step: "review", identity: { driverWorkerId: "w-1" } }, undefined],
+    ["los ids raros como «sin verificar»", { draft: draftOf("veh-1"), step: "review", identity: { loadAlias: "alias-1", driverWorkerId: 7, supervisorWorkerId: "" } }, { loadAlias: "alias-1", driverWorkerId: null, supervisorWorkerId: null }],
+  ])("al restaurar entrega %s", async (_case, storedDraft, expected) => {
+    queue.getTaeDraft.mockResolvedValueOnce(storedDraft)
+    const onRestore = vi.fn(() => true)
+    const { result } = renderHook(() => useFieldDraft({ scopeKey: SCOPE, draft: draftOf(""), step: "vehicle", photos: NO_PHOTOS, enabled: true, onRestore }))
+    await untilReady(result)
+
+    expect(onRestore).toHaveBeenCalledWith({ draft: draftOf("veh-1"), step: "review", photos: {}, identity: expected })
   })
 })

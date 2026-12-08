@@ -13,6 +13,7 @@ import {
   listShiftFormOptions,
   MAX_GRID_DAYS,
 } from "@/lib/services/fleet-shifts-views"
+import { canSetIdleTarget } from "@/lib/services/fleet-shifts"
 import { isRouteOperational } from "@/lib/services/module-toggles"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { DayControl } from "./day-control"
@@ -115,7 +116,7 @@ export default async function ShiftsPage({ searchParams }: { searchParams: Promi
     const from = range.from < earliest ? earliest : range.from
     const grid = await getEquipmentGridView(scope, { from, to: range.to })
     actions = <PeriodControl mode="range" from={from} to={range.to} defaultRange={{ ...defaults, label: "los últimos 14 días" }} />
-    content = <EquipmentGridView grid={grid} canManage={canManage} dayHref={PATH} />
+    content = <EquipmentGridView grid={grid} canSetIdleTarget={canManage && canSetIdleTarget(scope)} dayHref={PATH} />
   }
 
   return (

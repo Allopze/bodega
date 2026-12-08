@@ -89,22 +89,11 @@ function assignmentTarget(assignment: Assignment): string {
 
 export function LicensePanel({ license, canManage, canEdit, workers, worksites, assets, suppliers, users }: LicensePanelProps) {
   const [open, setOpen] = React.useState(false)
-  const [targetKind, setTargetKind] = React.useState<TargetKind>("worker")
   const available = Math.max(0, license.purchasedQuantity - license.assignedQuantity)
   const renewal = licenseRenewal(license.renewalDate, license.isActive)
   const idleSeats = license.isActive && license.purchasedQuantity > 0 && available / license.purchasedQuantity > IDLE_SEATS_RATIO
     ? available
     : 0
-
-  const [assignState, assignAction] = useFormAction<ActionState>(async (prev, formData) => {
-    const result = await assignLicenseAction(prev, formData)
-    if (result.ok) {
-      toast.success(result.message ?? "Licencia asignada")
-      setOpen(false)
-    } else if (result.message && !result.fieldErrors) toast.error(result.message)
-    return result
-  }, { initialState: INITIAL_STATE, keep: ["area", "notes"] })
-  const assignKept = keptValues(assignState)
 
   // Revocar libera un cupo, pero un clic suelto en un enlace de 41×16 px no es
   // una decisión: se confirma diciendo qué pierde la persona y cuántos cupos
@@ -114,13 +103,6 @@ export function LicensePanel({ license, canManage, canEdit, workers, worksites, 
 
   const active = license.assignments.filter((a) => !a.revokedAt)
   const revoked = license.assignments.filter((a) => a.revokedAt)
-
-  // Los cuatro destinos comparten una sola regla en el servidor ("al menos
-  // uno"); el error viene en `workerId`, así que se pinta en el campo visible.
-  const targetError = assignState.fieldErrors?.workerId?.[0]
-    ?? assignState.fieldErrors?.assetId?.[0]
-    ?? assignState.fieldErrors?.area?.[0]
-    ?? assignState.fieldErrors?.worksiteId?.[0]
 
   const meta = [
     license.supplierName,
@@ -258,68 +240,97 @@ export function LicensePanel({ license, canManage, canEdit, workers, worksites, 
         {/* Los cuatro destinos muestran un solo campo y no miden lo mismo (el de
             área lleva helper): sin alto fijo el sheet se encogía al cambiarlos. */}
         <SheetContent className="sm:max-w-md sm:h-[34rem]" stableHeight>
-          <form action={assignAction} className="flex flex-col flex-1 min-h-0">
-            <input type="hidden" name="licenseId" value={license.id} />
-            <SheetHeader>
-              <div>
-                <SheetTitle>Asignar {license.name}</SheetTitle>
-                <SheetDescription>
-                  Elige a quién se asigna y luego el destino. Disponibles: {available}.
-                </SheetDescription>
-              </div>
-              <SheetCloseButton />
-            </SheetHeader>
-            <SheetBody className="space-y-4">
-              {assignState.message && !assignState.ok && !assignState.fieldErrors && (
-                <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{assignState.message}</p>
-              )}
-              <FieldGroup>
-                <SegmentedControl
-                  ariaLabel="¿A quién se asigna?"
-                  eyebrow="¿A quién se asigna?"
-                  variant="segmented"
-                  items={TARGET_OPTIONS.map((option) => ({
-                    key: option.kind,
-                    label: option.label,
-                    active: option.kind === targetKind,
-                    onClick: () => setTargetKind(option.kind),
-                  }))}
-                />
-                {/* Un solo campo a la vez: los cuatro juntos, todos "opcionales",
-                    dejaban enviar el formulario vacío y el error caía en un
-                    campo que no lo mostraba (TIUX-06). */}
-                {targetKind === "worker" && (
-                  <Field label="Trabajador" required error={targetError}>
-                    <OptionSelect name="workerId" placeholder="Selecciona un trabajador" aria-label="Trabajador" options={workers.map((worker) => ({ value: worker.id, label: `${worker.name} ${worker.lastName}` }))} />
-                  </Field>
-                )}
-                {targetKind === "asset" && (
-                  <Field label="Equipo" required error={targetError}>
-                    <OptionSelect name="assetId" placeholder="Selecciona un equipo" aria-label="Equipo" options={assets.map((asset) => ({ value: asset.id, label: asset.code }))} />
-                  </Field>
-                )}
-                {targetKind === "area" && (
-                  <Field label="Área" required helper="Texto libre: gerencia, prevención, TI…" error={targetError}>
-                    <Input name="area" maxLength={80} defaultValue={assignKept("area")} />
-                  </Field>
-                )}
-                {targetKind === "worksite" && (
-                  <Field label="Faena" required error={targetError}>
-                    <OptionSelect name="worksiteId" placeholder="Selecciona una faena" aria-label="Faena" options={worksites.map((worksite) => ({ value: worksite.id, label: worksite.name }))} />
-                  </Field>
-                )}
-                <Field label="Notas">
-                  <Textarea name="notes" maxLength={300} defaultValue={assignKept("notes")} rows={3} />
-                </Field>
-              </FieldGroup>
-            </SheetBody>
-            <SheetFooter>
-              <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
-              <SubmitButton label="Asignar" loadingLabel="Asignando..." />
-            </SheetFooter>
-          </form>
+          {/* Formulario aparte, dentro del contenido que Radix desmonta al cerrar: cada apertura parte de
+              «Trabajador» y en blanco, no de lo que se rechazó la vez anterior (revisión 2026-12-06). */}
+          <AssignLicenseForm license={license} available={available} workers={workers} worksites={worksites} assets={assets} onDone={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
     </section>
+  )
+}
+
+function AssignLicenseForm({ license, available, workers, worksites, assets, onDone }: Pick<LicensePanelProps, "license" | "workers" | "worksites" | "assets"> & {
+  available: number
+  onDone: () => void
+}) {
+  const [targetKind, setTargetKind] = React.useState<TargetKind>("worker")
+  const [assignState, assignAction] = useFormAction<ActionState>(async (prev, formData) => {
+    const result = await assignLicenseAction(prev, formData)
+    if (result.ok) {
+      toast.success(result.message ?? "Licencia asignada")
+      onDone()
+    } else if (result.message && !result.fieldErrors) toast.error(result.message)
+    return result
+  }, { initialState: INITIAL_STATE, keep: ["area", "notes"] })
+  const assignKept = keptValues(assignState)
+
+  // Los cuatro destinos comparten una sola regla en el servidor ("al menos
+  // uno"); el error viene en `workerId`, así que se pinta en el campo visible.
+  const targetError = assignState.fieldErrors?.workerId?.[0]
+    ?? assignState.fieldErrors?.assetId?.[0]
+    ?? assignState.fieldErrors?.area?.[0]
+    ?? assignState.fieldErrors?.worksiteId?.[0]
+
+  return (
+    <form action={assignAction} className="flex flex-col flex-1 min-h-0">
+      <input type="hidden" name="licenseId" value={license.id} />
+      <SheetHeader>
+        <div>
+          <SheetTitle>Asignar {license.name}</SheetTitle>
+          <SheetDescription>
+            Elige a quién se asigna y luego el destino. Disponibles: {available}.
+          </SheetDescription>
+        </div>
+        <SheetCloseButton />
+      </SheetHeader>
+      <SheetBody className="space-y-4">
+        {assignState.message && !assignState.ok && !assignState.fieldErrors && (
+          <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{assignState.message}</p>
+        )}
+        <FieldGroup>
+          <SegmentedControl
+            ariaLabel="¿A quién se asigna?"
+            eyebrow="¿A quién se asigna?"
+            variant="segmented"
+            items={TARGET_OPTIONS.map((option) => ({
+              key: option.kind,
+              label: option.label,
+              active: option.kind === targetKind,
+              onClick: () => setTargetKind(option.kind),
+            }))}
+          />
+          {/* Un solo campo a la vez: los cuatro juntos, todos "opcionales",
+              dejaban enviar el formulario vacío y el error caía en un
+              campo que no lo mostraba (TIUX-06). */}
+          {targetKind === "worker" && (
+            <Field label="Trabajador" required error={targetError}>
+              <OptionSelect name="workerId" placeholder="Selecciona un trabajador" aria-label="Trabajador" options={workers.map((worker) => ({ value: worker.id, label: `${worker.name} ${worker.lastName}` }))} />
+            </Field>
+          )}
+          {targetKind === "asset" && (
+            <Field label="Equipo" required error={targetError}>
+              <OptionSelect name="assetId" placeholder="Selecciona un equipo" aria-label="Equipo" options={assets.map((asset) => ({ value: asset.id, label: asset.code }))} />
+            </Field>
+          )}
+          {targetKind === "area" && (
+            <Field label="Área" required helper="Texto libre: gerencia, prevención, TI…" error={targetError}>
+              <Input name="area" maxLength={80} defaultValue={assignKept("area")} />
+            </Field>
+          )}
+          {targetKind === "worksite" && (
+            <Field label="Faena" required error={targetError}>
+              <OptionSelect name="worksiteId" placeholder="Selecciona una faena" aria-label="Faena" options={worksites.map((worksite) => ({ value: worksite.id, label: worksite.name }))} />
+            </Field>
+          )}
+          <Field label="Notas">
+            <Textarea name="notes" maxLength={300} defaultValue={assignKept("notes")} rows={3} />
+          </Field>
+        </FieldGroup>
+      </SheetBody>
+      <SheetFooter>
+        <Button type="button" variant="secondary" onClick={onDone}>Cancelar</Button>
+        <SubmitButton label="Asignar" loadingLabel="Asignando..." />
+      </SheetFooter>
+    </form>
   )
 }

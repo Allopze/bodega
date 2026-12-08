@@ -6,8 +6,8 @@ import type { PersonalUsePeriod } from "@/lib/fleet/personal-use"
 import { FUEL_PERIOD_PARAMS } from "@/lib/combustibles/period/types"
 import { VEHICLE_FICHA_TAB_LABELS, vehicleFichaHref, type VehicleFichaTab } from "@/lib/routing/vehicle-ficha"
 import type { VehicleFichaContext } from "@/lib/services/vehicle-ficha"
-import { VehicleEditButton } from "./vehicle-edit-button"
-import { VehicleOwnershipButton } from "./vehicle-ownership-button"
+import { todayInChile } from "@/lib/utils"
+import { VehicleFichaMoreActions } from "./vehicle-ficha-more-actions"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { fleetOwners, fuelVehicles } from "@/db/schema"
@@ -66,12 +66,23 @@ export function VehicleFichaTabs({ ctx, active }: { ctx: VehicleFichaContext; ac
 }
 
 /**
- * «Editar vehículo», en la cabecera de todas las pestañas: el padrón, único lugar donde se edita
- * la identidad del vehículo (crítica 2026-11-15, paso 4b). Sin el permiso o fuera de su alcance,
- * nada.
+ * «Más acciones» en la cabecera de todas las pestañas (UIUX-198): «Editar vehículo» —el padrón, único lugar donde
+ * se edita la identidad del vehículo (crítica 2026-11-15, paso 4b)—, «Propietario y ubicación» y «Dar de baja» o
+ * «Reactivar equipo». Cada ítem sale de `VehicleFichaContext`, con el permiso y el alcance que exige su acción. Sin
+ * ninguno, nada. La pestaña Mantención con plan dibuja su propio «Más acciones» (`EquipmentDetailView`).
  */
 export function VehicleFichaEditAction({ ctx }: { ctx: VehicleFichaContext }) {
-  return ctx.canEditVehicle ? <><VehicleOwnershipButton vehicleId={ctx.vehicle.id} /><VehicleEditButton vehicleId={ctx.vehicle.id} /></> : null
+  if (!ctx.canEditVehicle && !ctx.canDecommission && !ctx.canReactivate) return null
+  return (
+    <VehicleFichaMoreActions
+      vehicleId={ctx.vehicle.id}
+      code={ctx.label}
+      today={todayInChile()}
+      canEditVehicle={ctx.canEditVehicle}
+      canDecommission={ctx.canDecommission}
+      canReactivate={ctx.canReactivate}
+    />
+  )
 }
 
 /**

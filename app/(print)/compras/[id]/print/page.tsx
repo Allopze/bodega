@@ -4,7 +4,7 @@ import { redirect } from "next/navigation"
 import Image from "next/image"
 import { requireAuth, canAny } from "@/lib/auth/can"
 import { redirectPrintRejection } from "@/app/(print)/print-access"
-import { PrintTrigger } from "./print-trigger"
+import { PrintTrigger } from "@/components/documents/print-trigger"
 import { loadOcPrintData } from "./oc-print-data"
 import { OC_PRINT_STYLES } from "./oc-print-styles"
 import { FieldLine, TotalLine } from "./oc-print-components"
@@ -36,6 +36,7 @@ export default async function PrintOcPage({ params }: { params: Promise<{ id: st
 
       <PrintTrigger
         backHref={`/compras/${order.id}`}
+        backLabel="Volver a la OC"
         pdfHref={`/compras/${order.id}/print/pdf`}
         suggestedFilename={data.suggestedFilename}
       />

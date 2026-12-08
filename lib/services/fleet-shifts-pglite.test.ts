@@ -22,7 +22,7 @@ g.__db = testDb
 vi.mock("@/db", () => ({ get db() { return g.__db } }))
 vi.mock("server-only", () => ({}))
 
-const { createShift, updateShift, voidShift, setDayMark, clearDayMark, getIdleTarget, setIdleTarget } = await import("./fleet-shifts")
+const { createShift, updateShift, voidShift, setDayMark, clearDayMark, getIdleTarget, setIdleTarget, canSetIdleTarget } = await import("./fleet-shifts")
 
 const ADMIN: ShiftActor = { userId: IDS.user, email: "qa-ctl@example.cl", scope: "all" }
 const SCOPED_B: ShiftActor = { userId: IDS.user, email: "qa-ctl@example.cl", scope: [IDS.wsB] }
@@ -252,6 +252,9 @@ describe("meta de ralentí", () => {
     // La meta no se movió y no se escribió auditoría de un cambio que no ocurrió.
     expect(await getIdleTarget()).toBe(0.3)
     expect(await auditRows("system_setting", "fleet.shifts.idle_target")).toHaveLength(before)
+    // La pantalla usa la misma condición para mostrar «Ajustes»: a este rol no se los ofrece.
+    expect(canSetIdleTarget(SCOPED_B.scope)).toBe(false)
+    expect(canSetIdleTarget(ADMIN.scope)).toBe(true)
   })
 
   it("rechaza 0, 100 y no enteros; un valor guardado inválido vuelve al de fábrica", async () => {

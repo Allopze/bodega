@@ -9,7 +9,7 @@ import { DISPATCH_GUIDE_STATE_META, type DispatchGuideStatus } from "@/component
 import { MobileDocumentSummary } from "@/components/print/mobile-document-summary"
 import { formatDateTime, formatQty } from "@/lib/utils"
 import { GUIDE_PRINT_STYLES } from "./guide-print-styles"
-import { PrintTrigger } from "./print-trigger"
+import { PrintTrigger } from "@/components/documents/print-trigger"
 import { guidePdfFilename } from "./filename"
 
 interface PageProps { params: Promise<{ id: string }> }
@@ -78,6 +78,7 @@ export default async function DispatchGuidePrintPage({ params }: PageProps) {
         pdfHref={`/bodega/guias/${guide.id}/print/pdf`}
         suggestedFilename={suggestedFilename}
         backHref={`/bodega/guias/${guide.id}`}
+        backLabel="Volver a la guía"
       />
 
       <MobileDocumentSummary

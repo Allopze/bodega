@@ -17,6 +17,7 @@ import { nanoid } from "@/lib/id"
 import { allowedDocumentConfidentialities, type RequestContext } from "@/lib/services/prevention-documents/utils"
 import { getPreventionClinicalPayload } from "@/lib/services/prevention-health"
 import { hasRequiredPrivacyExecutionEvidence } from "@/lib/services/prevention-privacy-rights"
+import { PRIVACY_REQUEST_OPEN_STATUSES } from "@/lib/prevention/privacy-inventory"
 
 export const PRIVACY_REQUEST_STATUSES = [
   "recibida",
@@ -302,13 +303,26 @@ export async function listPreventionPrivacyRequests(scope: WorksiteScope, opts?:
     .offset(offset)
 }
 
-export async function listPreventionPrivacyRequestsPage(scope: WorksiteScope, opts?: { limit?: number; offset?: number }) {
-  if (scope.mode === "none") return { rows: [], total: 0, limit: opts?.limit ?? 50, offset: opts?.offset ?? 0 }
+/**
+ * Una página del listado de solicitudes con el alcance de faenas de la sesión.
+ *
+ * `attentionTotal` es el contador de «Requiere tu atención» (TB5) sobre TODO el
+ * alcance, no sobre la página: antes la vista lo contaba con las 50 filas que
+ * tenía y, con más de una página, decía menos de lo que había (M18, revisión
+ * 2026-12-08). Con `onlyAttention` la misma condición filtra la consulta, así
+ * que el contador, el total del paginador y las filas cuadran.
+ */
+export async function listPreventionPrivacyRequestsPage(
+  scope: WorksiteScope,
+  opts?: { limit?: number; offset?: number; onlyAttention?: boolean },
+) {
+  if (scope.mode === "none") return { rows: [], total: 0, attentionTotal: 0, limit: opts?.limit ?? 50, offset: opts?.offset ?? 0 }
   const limit = Math.min(opts?.limit ?? 50, 500)
   const offset = opts?.offset ?? 0
   const scopeWhere = scope.mode === "some" ? inArray(workers.worksiteId, scope.ids) : undefined
-  const where = scopeWhere ?? undefined
-  const [rows, [totalRow]] = await Promise.all([
+  const attentionWhere = and(scopeWhere, inArray(preventionPrivacyRequests.status, [...PRIVACY_REQUEST_OPEN_STATUSES]))
+  const where = opts?.onlyAttention ? attentionWhere : scopeWhere
+  const [rows, [totalRow], [attentionRow]] = await Promise.all([
     db.select({
       request: preventionPrivacyRequests,
       workerName: workers.firstName,
@@ -326,8 +340,11 @@ export async function listPreventionPrivacyRequestsPage(scope: WorksiteScope, op
     db.select({ count: sql<number>`count(*)::int` }).from(preventionPrivacyRequests)
       .innerJoin(workers, eq(workers.id, preventionPrivacyRequests.subjectWorkerId))
       .where(where),
+    db.select({ count: sql<number>`count(*)::int` }).from(preventionPrivacyRequests)
+      .innerJoin(workers, eq(workers.id, preventionPrivacyRequests.subjectWorkerId))
+      .where(attentionWhere),
   ])
-  return { rows, total: totalRow?.count ?? 0, limit, offset }
+  return { rows, total: totalRow?.count ?? 0, attentionTotal: attentionRow?.count ?? 0, limit, offset }
 }
 
 export async function getPreventionPrivacyExportDataset(args: {

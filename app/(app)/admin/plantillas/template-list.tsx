@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useActionState } from "react"
 import { EnvelopeSimple } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
+import { useOperation } from "@/lib/hooks/use-operation"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Field } from "@/components/ui/field"
@@ -32,21 +33,30 @@ interface TemplateListProps {
   missingKeys: string[]
 }
 
-/** CTA único de restauración: llama a `seedTemplatesAction`, que no tenía pantalla. */
+/**
+ * CTA único de restauración: llama a `seedTemplatesAction`, que no tenía pantalla.
+ * Es un handler imperativo (botón o confirmación), no un `<form>` que envíe
+ * datos: va con `useOperation` (M25). Antes despachaba `useActionState` desde el
+ * `onConfirm` del diálogo, fuera de un formulario y de una transición.
+ */
 function RestoreTemplatesButton({ withTemplates }: { withTemplates: boolean }) {
-  const [state, formAction, pending] = useActionState(
-    async (_prev: ActionState, _formData: FormData) => {
-      const result = await seedTemplatesAction()
-      if (result.ok) toast.success(result.message ?? "Plantillas base restauradas")
-      else if (result.message) toast.error(result.message)
-      return result
-    },
-    INITIAL_STATE,
-  )
+  // Un solo aviso: el toast con lo que contestó el servidor («Se crearon 2…»,
+  // «No faltaba ninguna…» o el error).
+  const operation = useOperation({ feedback: "toast" })
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const form = <form action={formAction}><SubmitButton label="Restaurar plantillas base" loadingLabel="Restaurando..." variant={withTemplates ? "secondary" : "primary"} pending={pending} /></form>
+  const restore = () => operation.run(
+    () => seedTemplatesAction(),
+    () => setConfirmOpen(false),
+    () => setConfirmOpen(false),
+  )
 
-  if (!withTemplates) return form
+  if (!withTemplates) {
+    return (
+      <Button type="button" variant="primary" onClick={restore} loading={operation.pending}>
+        Restaurar plantillas base
+      </Button>
+    )
+  }
 
   return (
     <>
@@ -59,10 +69,9 @@ function RestoreTemplatesButton({ withTemplates }: { withTemplates: boolean }) {
         title="Restaurar las plantillas base"
         description="Las plantillas que ya existen conservan su contenido personalizado; las que faltan se crean con el texto por defecto del sistema. Podrás volver a enviar invitaciones, recuperaciones y avisos operativos."
         confirmLabel="Restaurar"
-        onConfirm={() => { setConfirmOpen(false); formAction(new FormData()) }}
-        loading={pending}
+        onConfirm={restore}
+        loading={operation.pending}
       />
-      {state.message && !state.ok && <p role="alert" className="text-sm text-[var(--color-danger)]">{state.message}</p>}
     </>
   )
 }

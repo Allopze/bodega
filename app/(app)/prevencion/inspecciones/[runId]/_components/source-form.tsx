@@ -71,9 +71,17 @@ export function SourceFormViewer({ documents }: { documents: RunDocumentInfo[] }
             </Button>
           </div>
         ) : isPdf ? (
-          <object data={src} type="application/pdf" className="h-[60dvh] min-h-96 w-full" aria-label={current.caption ?? "Planilla PDF del reporte de equipos"}>
-            <p className="p-4 text-sm">Este navegador no puede mostrar el PDF. <a className="underline" href={src} target="_blank" rel="noreferrer">Abrir documento</a>.</p>
-          </object>
+          // `<iframe>` y no `<object>` (M21): la CSP de la página lleva
+          // `object-src 'none'`, que bloquea el `<object>` y dejaba el cuadro
+          // vacío; `frame-src` cae en `default-src 'self'` y admite la ruta
+          // propia. La respuesta del archivo tiene que permitir el marco
+          // (`frame-ancestors 'self'`, ver `proxy.ts`). Sin `sandbox`: Chrome
+          // no pinta su visor de PDF dentro de uno.
+          <iframe
+            src={src}
+            title={current.caption ?? "Planilla PDF del reporte de equipos"}
+            className="h-[60dvh] min-h-96 w-full"
+          />
         ) : (
           /* eslint-disable-next-line @next/next/no-img-element -- la ruta es dinámica y autorizada por sesión; no pasa por el optimizador */
           <img

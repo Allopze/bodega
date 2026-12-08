@@ -25,7 +25,7 @@ export function CoverageDataHealth({ unclassifiedFamilies, ignoredDeliveries, ca
       role="status"
       className="flex flex-wrap items-start gap-2 rounded-[var(--radius-lg)] border border-[var(--color-warning)] bg-[var(--color-warning-tint)] px-4 py-3 text-sm"
     >
-      <Warning size={18} className="mt-0.5 shrink-0 text-[var(--color-warning)]" />
+      <Warning size={18} className="mt-0.5 shrink-0 text-[var(--color-warning-ink)]" />
       <div className="min-w-0 flex-1">
         <p className="font-medium text-[var(--color-text)]">
           Este cálculo está incompleto: {countOf(unclassifiedFamilies, "familia de EPP sin clasificar", "familias de EPP sin clasificar")}.
@@ -37,7 +37,7 @@ export function CoverageDataHealth({ unclassifiedFamilies, ignoredDeliveries, ca
           {canFix && (
             <>
               {" "}
-              <Link href="/admin/productos/familias" className="font-medium text-[var(--color-primary)] underline">
+              <Link href="/admin/productos/familias" className="font-medium text-[var(--color-primary-ink)] underline">
                 Clasificar en el catálogo de EPP
               </Link>
             </>

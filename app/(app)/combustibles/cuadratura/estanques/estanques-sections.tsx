@@ -54,10 +54,14 @@ export function cycleAnswer(
   if (!received) return `Se entregaron ${litersText(delivered?.liters)} a equipos ${periodPhrase}, pero no hay recepciones registradas para compararlas.`
   if (!delivered) return `Entraron ${litersText(received.liters)} a los estanques ${periodPhrase}, pero no hay entregas registradas para compararlas.`
   const absolute = difference.status === "available" ? difference.absolute : 0
+  const moved = `En los estanques entraron ${litersText(received.liters)} y se entregaron ${litersText(delivered.liters)} a equipos ${periodPhrase}`
+  // Cero con la precisión que se muestra (un decimal) es «cuadra»: antes decía
+  // «sobran 0 L», y con −0,04 «faltan 0 L».
+  if (Math.round(absolute * 10) === 0) return `${moved}: cuadra, sin diferencia.`
   // El porcentaje va en magnitud: la dirección la dicen «faltan» o «sobran», no un segundo signo.
   const pct = difference.status === "available" && difference.percent !== null ? ` (${formatQty(Math.abs(difference.percent), undefined, { maximumFractionDigits: 1 })} %)` : ""
-  const gap = absolute >= 0 ? `sobran ${litersText(absolute)}` : `faltan ${litersText(Math.abs(absolute))}`
-  return `En los estanques entraron ${litersText(received.liters)} y se entregaron ${litersText(delivered.liters)} a equipos ${periodPhrase}: ${gap}${pct}.`
+  const gap = absolute > 0 ? `sobran ${litersText(absolute)}` : `faltan ${litersText(Math.abs(absolute))}`
+  return `${moved}: ${gap}${pct}.`
 }
 
 /**

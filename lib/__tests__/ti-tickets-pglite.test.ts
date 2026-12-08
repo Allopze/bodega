@@ -494,5 +494,41 @@ describe("módulo TI — tickets (mesa de ayuda)", () => {
       }
       expect((await listTickets({ search: "no-existe-este-texto" }))).toHaveLength(0)
     })
+    it("TB5: «Requiere tu atención» cuenta lo que espera a quien mira, no todos los abiertos del alcance", async () => {
+      const tag = "ZZATN"
+      const gestor = { userId: "user-ti-gestor", userEmail: "gestor@ti.cl" }
+      const mk = async (subject: string) => (await createTicket({
+        subject: `${tag} ${subject}`, description: "Descripción suficientemente larga", category: "otro", priority: "normal", worksiteId: "ws-ti-sur",
+      }, gestor)).id
+      const sinResponsable = await mk("sin responsable")
+      const mioEnProgreso = await mk("mío en progreso")
+      const deOtroTecnico = await mk("de otro técnico")
+      const esperaUsuario = await mk("espera al usuario")
+      const esperaProveedor = await mk("espera al proveedor")
+      const resuelto = await mk("resuelto")
+      for (const id of [mioEnProgreso, esperaUsuario, esperaProveedor, resuelto]) await assignTicket({ ticketId: id, assigneeUserId: actor.userId }, actor)
+      await assignTicket({ ticketId: deOtroTecnico, assigneeUserId: gestor.userId }, actor)
+      await transitionTicket({ ticketId: mioEnProgreso, status: "en_progreso", reason: "Trabajando" }, actor)
+      await transitionTicket({ ticketId: deOtroTecnico, status: "en_progreso", reason: "Trabajando" }, gestor)
+      await transitionTicket({ ticketId: esperaUsuario, status: "esperando_usuario", reason: "Falta el número de serie" }, actor)
+      await transitionTicket({ ticketId: esperaProveedor, status: "esperando_proveedor", reason: "Repuesto pedido" }, actor)
+      await transitionTicket({ ticketId: resuelto, status: "resuelto", reason: "Listo", resolution: "Se reinstaló el controlador" }, actor)
+
+      const ids = async (attention: { userId: string; canManage: boolean }) =>
+        (await listTickets({ search: tag, attention })).map((t) => t.id).sort()
+
+      // El técnico: lo suyo mientras le toca a TI y lo que nadie tomó. Ni lo de su colega ni lo que espera a otro.
+      const tecnico = { userId: actor.userId, canManage: true }
+      expect(await ids(tecnico)).toEqual([sinResponsable, mioEnProgreso].sort())
+      expect(await countTickets({ search: tag, attention: tecnico })).toBe(2)
+      // Quien levantó los tickets y no atiende: sólo el que espera su respuesta.
+      expect(await ids({ userId: gestor.userId, canManage: false })).toEqual([esperaUsuario])
+      // Si además atiende: lo suyo, lo sin responsable y lo que espera su respuesta como solicitante.
+      expect(await ids({ userId: gestor.userId, canManage: true })).toEqual([sinResponsable, deOtroTecnico, esperaUsuario].sort())
+      // Antes el contador era la suma de los estados abiertos del alcance: cinco aquí, para cualquiera que mirara.
+      const byStatus = await countTicketsByStatus({ search: tag })
+      expect(byStatus.resuelto).toBe(1)
+      expect(Object.values(byStatus).reduce((sum, n) => sum + n, 0) - (byStatus.resuelto ?? 0)).toBe(5)
+    })
   })
 })

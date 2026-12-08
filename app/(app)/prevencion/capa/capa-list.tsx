@@ -241,7 +241,7 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
                       <TableCell>{worksiteName.get(item.worksiteId) ?? item.worksiteId}</TableCell>
                       <TableCell>{item.responsibleName || item.responsibleSnapshot || "Sin asignar"}</TableCell>
                       <TableCell>
-                        <span className={overdue ? "font-semibold text-[var(--color-danger)]" : "tabular-nums"}>{formatDate(item.targetDate)}</span>
+                        <span className={overdue ? "font-semibold text-[var(--color-danger-ink)]" : "tabular-nums"}>{formatDate(item.targetDate)}</span>
                         {overdue && (
                           <MetaBadge
                             meta={{ label: `Vencida · ${formatDateRelative(item.targetDate, today)}`, variant: "danger" }}

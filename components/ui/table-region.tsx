@@ -15,22 +15,48 @@ export interface TableRegionProps extends React.HTMLAttributes<HTMLDivElement> {
   framed?: boolean
 }
 
+/** Eje por el que la región desplaza algo, o `null` si entra completa. */
+type Overflow = "horizontal" | "vertical" | null
+
+/**
+ * El nombre por defecto dice hacia dónde se desplaza. Con desborde en los dos
+ * ejes manda el horizontal, que es el nombre de siempre (lo usan pruebas e2e).
+ */
+const OVERFLOW_LABEL: Record<Exclude<Overflow, null>, string> = {
+  horizontal: "Tabla con desplazamiento horizontal",
+  vertical: "Tabla con desplazamiento vertical",
+}
+
+function measureOverflow(node: HTMLElement): Overflow {
+  if (node.scrollWidth > node.clientWidth + 1) return "horizontal"
+  if (node.scrollHeight > node.clientHeight + 1) return "vertical"
+  return null
+}
+
 export const TableRegion = React.forwardRef<HTMLDivElement, TableRegionProps>(
   ({ className, stickyHeader = false, framed = true, ...props }, ref) => {
     const innerRef = React.useRef<HTMLDivElement | null>(null)
-    const [overflowing, setOverflowing] = React.useState(false)
+    const [overflow, setOverflow] = React.useState<Overflow>(null)
+    const overflowing = overflow !== null
 
     React.useImperativeHandle(ref, () => innerRef.current as HTMLDivElement)
 
     React.useEffect(() => {
       const node = innerRef.current
       if (!node) return
-      const measure = () => setOverflowing(node.scrollWidth > node.clientWidth + 1)
+      // También el eje vertical (M2, revisión 2026-12-08): con `stickyHeader`
+      // (`max-h-[70vh] overflow-y-auto`), o con un alto que ponga el consumidor,
+      // una tabla que sólo desplaza hacia abajo dejaba de ser parada de Tab y sin
+      // controles dentro el teclado no podía recorrerla (UI-03 / WCAG 2.1.1).
+      const measure = () => setOverflow(measureOverflow(node))
       measure()
       node.addEventListener("scroll", measure, { passive: true })
       const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
       observer?.observe(node)
-      if (node.firstElementChild) observer?.observe(node.firstElementChild)
+      // La tabla no siempre es el primer hijo (`DataTable` antepone un `<style>`
+      // al ocultar columnas) y es ella la que crece con las filas cuando la
+      // región ya topó su alto máximo.
+      for (const child of Array.from(node.children)) observer?.observe(child)
       window.addEventListener("resize", measure)
       return () => {
         node.removeEventListener("scroll", measure)
@@ -57,7 +83,7 @@ export const TableRegion = React.forwardRef<HTMLDivElement, TableRegionProps>(
         // `aria-label` del consumidor sigue nombrando la región siempre.
         tabIndex={overflowing ? 0 : undefined}
         role="region"
-        aria-label={overflowing ? "Tabla con desplazamiento horizontal" : undefined}
+        aria-label={overflow ? OVERFLOW_LABEL[overflow] : undefined}
         data-scrollable={overflowing ? "" : undefined}
         data-table-scroll=""
         className={cn(
