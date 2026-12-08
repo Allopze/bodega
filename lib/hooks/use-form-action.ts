@@ -49,7 +49,9 @@ const GENERIC_FAILURE_MESSAGE = "No se pudo completar la acción. Inténtalo de 
  * acción» sobre un guardado que sí ocurrió (y mandaba un evento falso a Sentry).
  *
  * Sirve para quien no quiere el hook. Ojo: la acción envuelta es una función de
- * cliente, así que el `<form>` ya no se envía sin JS ni antes de hidratar.
+ * cliente, así que el `<form>` ya no se envía sin JS ni antes de hidratar. Es un
+ * costo aceptado (AGENTS.md, «Form Operation Pattern», decisión 2026-12-08): en
+ * faena falla más la señal que el JS.
  *   const [state, formAction, pending] =
  *     useActionState(runFormActionFor(adjustStockAction), INITIAL_STATE)
  */
