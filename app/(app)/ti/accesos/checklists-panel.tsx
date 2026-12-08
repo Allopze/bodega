@@ -52,15 +52,6 @@ interface ChecklistRow {
  */
 export function NewChecklistCta({ workers }: { workers: { id: string; name: string; lastName: string }[] }) {
   const [open, setOpen] = React.useState(false)
-  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
-    const result = await createChecklistAction(prev, formData)
-    if (result.ok) {
-      toast.success(result.message ?? "Registro creado")
-      setOpen(false)
-    } else if (result.message && !result.fieldErrors) toast.error(result.message)
-    return result
-  }, { initialState: INITIAL_STATE, keep: ["notes"] })
-  const kept = keptValues(state)
 
   return (
     <>
@@ -69,51 +60,69 @@ export function NewChecklistCta({ workers }: { workers: { id: string; name: stri
       </Button>
       <Sheet open={open} onOpenChange={(v) => { if (!v) setOpen(false) }}>
         <SheetContent className="sm:max-w-md">
-          <form action={formAction} className="flex flex-col flex-1 min-h-0">
-            <SheetHeader>
-              <div>
-                <SheetTitle>Nuevo ingreso o egreso</SheetTitle>
-                <SheetDescription>Un ingreso prepara correo, accesos y equipos; un egreso los cierra.</SheetDescription>
-              </div>
-              <SheetCloseButton />
-            </SheetHeader>
-            <SheetBody className="space-y-4">
-              {state.message && !state.ok && !state.fieldErrors && (
-                <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{state.message}</p>
-              )}
-              <FieldGroup>
-                <Field label="Trabajador" required error={state.fieldErrors?.workerId?.[0]}>
-                  <OptionSelect
-                    name="workerId"
-                    placeholder="Selecciona un trabajador"
-                    aria-label="Trabajador"
-                    options={workers.map((w) => ({ value: w.id, label: `${w.name} ${w.lastName}` }))}
-                  />
-                </Field>
-                <Field label="Tipo" required error={state.fieldErrors?.kind?.[0]}>
-                  <OptionSelect
-                    name="kind"
-                    placeholder="Selecciona el tipo"
-                    aria-label="Tipo"
-                    options={[
-                      { value: "onboarding", label: IT_CHECKLIST_KIND_META.onboarding ?? "Ingreso" },
-                      { value: "offboarding", label: IT_CHECKLIST_KIND_META.offboarding ?? "Egreso" },
-                    ]}
-                  />
-                </Field>
-                <Field label="Notas">
-                  <Textarea name="notes" maxLength={500} defaultValue={kept("notes")} rows={3} />
-                </Field>
-              </FieldGroup>
-            </SheetBody>
-            <SheetFooter>
-              <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
-              <SubmitButton label="Crear" loadingLabel="Creando..." />
-            </SheetFooter>
-          </form>
+          {/* Formulario aparte, dentro del contenido que Radix desmonta al cerrar: cada apertura parte de cero y no
+              de lo que se rechazó la vez anterior (revisión 2026-12-06). */}
+          <NewChecklistForm workers={workers} onDone={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
     </>
+  )
+}
+
+function NewChecklistForm({ workers, onDone }: { workers: { id: string; name: string; lastName: string }[]; onDone: () => void }) {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
+    const result = await createChecklistAction(prev, formData)
+    if (result.ok) {
+      toast.success(result.message ?? "Registro creado")
+      onDone()
+    } else if (result.message && !result.fieldErrors) toast.error(result.message)
+    return result
+  }, { initialState: INITIAL_STATE, keep: ["notes"] })
+  const kept = keptValues(state)
+
+  return (
+    <form action={formAction} className="flex flex-col flex-1 min-h-0">
+      <SheetHeader>
+        <div>
+          <SheetTitle>Nuevo ingreso o egreso</SheetTitle>
+          <SheetDescription>Un ingreso prepara correo, accesos y equipos; un egreso los cierra.</SheetDescription>
+        </div>
+        <SheetCloseButton />
+      </SheetHeader>
+      <SheetBody className="space-y-4">
+        {state.message && !state.ok && !state.fieldErrors && (
+          <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{state.message}</p>
+        )}
+        <FieldGroup>
+          <Field label="Trabajador" required error={state.fieldErrors?.workerId?.[0]}>
+            <OptionSelect
+              name="workerId"
+              placeholder="Selecciona un trabajador"
+              aria-label="Trabajador"
+              options={workers.map((w) => ({ value: w.id, label: `${w.name} ${w.lastName}` }))}
+            />
+          </Field>
+          <Field label="Tipo" required error={state.fieldErrors?.kind?.[0]}>
+            <OptionSelect
+              name="kind"
+              placeholder="Selecciona el tipo"
+              aria-label="Tipo"
+              options={[
+                { value: "onboarding", label: IT_CHECKLIST_KIND_META.onboarding ?? "Ingreso" },
+                { value: "offboarding", label: IT_CHECKLIST_KIND_META.offboarding ?? "Egreso" },
+              ]}
+            />
+          </Field>
+          <Field label="Notas">
+            <Textarea name="notes" maxLength={500} defaultValue={kept("notes")} rows={3} />
+          </Field>
+        </FieldGroup>
+      </SheetBody>
+      <SheetFooter>
+        <Button type="button" variant="secondary" onClick={onDone}>Cancelar</Button>
+        <SubmitButton label="Crear" loadingLabel="Creando..." />
+      </SheetFooter>
+    </form>
   )
 }
 

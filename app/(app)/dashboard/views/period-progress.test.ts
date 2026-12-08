@@ -15,7 +15,7 @@
 import { describe, expect, it } from "vitest"
 import {
   isCurrentMonthInProgress,
-  isRunningMonth,
+  markPartialTail,
   isPeriodInProgress,
   periodInProgressLabel,
   periodProgress,
@@ -116,15 +116,26 @@ describe("isCurrentMonthInProgress — el tramo parcial de la tendencia", () => 
   })
 })
 
-describe("isRunningMonth (UIUX-09)", () => {
-  it("reconoce el mes en curso por su etiqueta", () => {
-    expect(isRunningMonth("Dic", new Date("2026-12-03T12:00:00Z"))).toBe(true)
-    expect(isRunningMonth("Dic 2026", new Date("2026-12-03T12:00:00Z"))).toBe(true)
+describe("markPartialTail — una sola fuente de «parcial» (M26)", () => {
+  const points = [{ month: "Oct" }, { month: "Nov" }, { month: "Dic" }]
+
+  it("con el mes en curso marca sólo el último punto", () => {
+    expect(markPartialTail(points, new Date("2026-12-03T15:00:00Z")).map((point) => point.partial)).toEqual([false, false, true])
   })
 
-  it("un mes cerrado no es el mes en curso", () => {
-    expect(isRunningMonth("Nov", new Date("2026-12-03T12:00:00Z"))).toBe(false)
-    expect(isRunningMonth("Dic 2025", new Date("2026-12-03T12:00:00Z"))).toBe(false)
-    expect(isRunningMonth(undefined)).toBe(false)
+  it("el último día del mes coincide con el titular: ni el gráfico ni el flujo lo tratan como parcial", () => {
+    // 31 de diciembre en Chile. Antes el gráfico decidía con la etiqueta («Dic» = mes de hoy → parcial) y el flujo
+    // con `isPeriodInProgress` (cerrado → compara): uno decía «el último mes es parcial» y el otro mostraba la variación.
+    const lastDay = new Date("2026-12-31T15:00:00Z")
+    expect(markPartialTail(points, lastDay).map((point) => point.partial)).toEqual([false, false, false])
+    expect(isPeriodInProgress("mes", lastDay)).toBe(false)
+    // A las 22:00 del 30 de diciembre en Chile (01:00 UTC del 31) todavía es el anteúltimo día: sigue parcial.
+    expect(markPartialTail(points, new Date("2026-12-31T01:00:00Z")).at(-1)?.partial).toBe(true)
+  })
+
+  it("no muta los puntos y conserva sus campos", () => {
+    const marked = markPartialTail(points, new Date("2026-12-03T15:00:00Z"))
+    expect(marked[2]).toEqual({ month: "Dic", partial: true })
+    expect(points[2]).toEqual({ month: "Dic" })
   })
 })

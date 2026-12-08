@@ -6,7 +6,7 @@
  * rankings ya no son gráficos: viven en `RankedList` (components/ui), con sus
  * propios tests.
  */
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen } from "@testing-library/react"
 import {
   BillingFlowChart,
@@ -96,6 +96,26 @@ describe("OperationalTrendChart", () => {
   it("retorna null si todo está en cero", () => {
     const { container } = render(<OperationalTrendChart data={series([], [], [])} />)
     expect(container.firstChild).toBeNull()
+  })
+
+  describe("el tramo parcial lo decide el dato `partial`, no la etiqueta (M26)", () => {
+    afterEach(() => { vi.useRealTimers() })
+
+    it("el último día del mes, sin `partial`, compara contra el mes anterior como el titular del flujo", () => {
+      // 31 de octubre, 12:00 en Chile: «Oct» es el mes de hoy, pero ya es su último día (no está en curso).
+      vi.useFakeTimers({ toFake: ["Date"] })
+      vi.setSystemTime(new Date("2026-10-31T15:00:00Z"))
+      render(<OperationalTrendChart data={sample.map((point) => ({ ...point, partial: false }))} />)
+      expect(screen.getByText("Baja 5 vs. sep")).toBeDefined()
+      expect(screen.queryByText(/el último mes es parcial/)).toBeNull()
+    })
+
+    it("con `partial` en el último punto no compara y lo dice, aunque la etiqueta no sea el mes de hoy", () => {
+      const data = sample.map((point, index) => ({ ...point, partial: index === sample.length - 1 }))
+      render(<OperationalTrendChart data={data} />)
+      expect(screen.queryByText("Baja 5 vs. sep")).toBeNull()
+      expect(screen.getAllByText(/el último mes es parcial/).length).toBeGreaterThan(0)
+    })
   })
 })
 

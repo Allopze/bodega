@@ -102,7 +102,15 @@ function Section({ id, title, children }: { id: string; title: string; children:
  * litros en vacío por día y los ajustes. Las tablas desplazan dentro de su caja, nunca la página. Es un
  * componente de servidor: sólo la meta (`IdleTargetForm`) es interactiva.
  */
-export function EquipmentGridView({ grid, canManage, dayHref }: { grid: GridView; canManage: boolean; dayHref: string }) {
+export function EquipmentGridView({ grid, canSetIdleTarget, dayHref }: {
+  grid: GridView
+  /**
+   * «Ajustes» de la meta: `flota:manage_shifts` con alcance global, lo mismo que exige guardarla (`canSetIdleTarget` de
+   * `lib/services/fleet-shifts.ts`). Un rol de faena con el permiso (`admin_contrato`) no la ve: siempre la rechazaría.
+   */
+  canSetIdleTarget: boolean
+  dayHref: string
+}) {
   const { target, days, rows, stoppedDays, idleLiters } = grid
 
   if (rows.length === 0) {
@@ -115,7 +123,7 @@ export function EquipmentGridView({ grid, canManage, dayHref }: { grid: GridView
             action={<Button asChild variant="secondary"><Link href={dayHref}>Ir a los turnos del día</Link></Button>}
           />
         </div>
-        {canManage && <IdleTargetSection target={target} />}
+        {canSetIdleTarget && <IdleTargetSection target={target} />}
       </div>
     )
   }
@@ -232,7 +240,7 @@ export function EquipmentGridView({ grid, canManage, dayHref }: { grid: GridView
         % y horas: tramos de VisionLink. Litros: resumen diario de VisionLink.
       </p>
 
-      {canManage && <IdleTargetSection target={target} />}
+      {canSetIdleTarget && <IdleTargetSection target={target} />}
     </div>
   )
 }

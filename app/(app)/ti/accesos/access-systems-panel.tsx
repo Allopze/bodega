@@ -36,15 +36,6 @@ interface SystemRow {
  */
 export function NewSystemCta() {
   const [open, setOpen] = React.useState(false)
-  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
-    const result = await createAccessSystemAction(prev, formData)
-    if (result.ok) {
-      toast.success(result.message ?? "Sistema creado")
-      setOpen(false)
-    } else if (result.message && !result.fieldErrors) toast.error(result.message)
-    return result
-  }, { initialState: INITIAL_STATE, keep: ["name", "description"] })
-  const kept = keptValues(state)
 
   return (
     <>
@@ -53,35 +44,53 @@ export function NewSystemCta() {
       </Button>
       <Sheet open={open} onOpenChange={(v) => { if (!v) setOpen(false) }}>
         <SheetContent className="sm:max-w-md">
-          <form action={formAction} className="flex flex-col flex-1 min-h-0">
-            <SheetHeader>
-              <div>
-                <SheetTitle>Nuevo sistema</SheetTitle>
-                <SheetDescription>Un sistema o aplicación al que los trabajadores pueden tener acceso.</SheetDescription>
-              </div>
-              <SheetCloseButton />
-            </SheetHeader>
-            <SheetBody className="space-y-4">
-              {state.message && !state.ok && !state.fieldErrors && (
-                <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{state.message}</p>
-              )}
-              <FieldGroup>
-                <Field label="Nombre" required error={state.fieldErrors?.name?.[0]}>
-                  <Input name="name" maxLength={80} defaultValue={kept("name")} placeholder="Microsoft 365, VPN, Chipax…" />
-                </Field>
-                <Field label="Descripción">
-                  <Textarea name="description" maxLength={300} defaultValue={kept("description")} rows={3} />
-                </Field>
-              </FieldGroup>
-            </SheetBody>
-            <SheetFooter>
-              <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
-              <SubmitButton label="Crear sistema" loadingLabel="Creando..." />
-            </SheetFooter>
-          </form>
+          {/* Formulario aparte, dentro del contenido que Radix desmonta al cerrar: cada apertura parte de cero y no
+              de lo que se rechazó la vez anterior (revisión 2026-12-06). */}
+          <NewSystemForm onDone={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
     </>
+  )
+}
+
+function NewSystemForm({ onDone }: { onDone: () => void }) {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
+    const result = await createAccessSystemAction(prev, formData)
+    if (result.ok) {
+      toast.success(result.message ?? "Sistema creado")
+      onDone()
+    } else if (result.message && !result.fieldErrors) toast.error(result.message)
+    return result
+  }, { initialState: INITIAL_STATE, keep: ["name", "description"] })
+  const kept = keptValues(state)
+
+  return (
+    <form action={formAction} className="flex flex-col flex-1 min-h-0">
+      <SheetHeader>
+        <div>
+          <SheetTitle>Nuevo sistema</SheetTitle>
+          <SheetDescription>Un sistema o aplicación al que los trabajadores pueden tener acceso.</SheetDescription>
+        </div>
+        <SheetCloseButton />
+      </SheetHeader>
+      <SheetBody className="space-y-4">
+        {state.message && !state.ok && !state.fieldErrors && (
+          <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{state.message}</p>
+        )}
+        <FieldGroup>
+          <Field label="Nombre" required error={state.fieldErrors?.name?.[0]}>
+            <Input name="name" maxLength={80} defaultValue={kept("name")} placeholder="Microsoft 365, VPN, Chipax…" />
+          </Field>
+          <Field label="Descripción">
+            <Textarea name="description" maxLength={300} defaultValue={kept("description")} rows={3} />
+          </Field>
+        </FieldGroup>
+      </SheetBody>
+      <SheetFooter>
+        <Button type="button" variant="secondary" onClick={onDone}>Cancelar</Button>
+        <SubmitButton label="Crear sistema" loadingLabel="Creando..." />
+      </SheetFooter>
+    </form>
   )
 }
 

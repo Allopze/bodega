@@ -141,6 +141,32 @@ describe("RecordActions: atajo R en «Marcar revisado y siguiente»", () => {
     fireEvent.click(screen.getByRole("button", { name: "Marcar y seguir" }))
     await waitFor(() => expect(markReviewedAction).toHaveBeenCalledWith({ recordId: "rec-1" }))
   })
+  it("tras «Marcar y seguir», el foco queda en «Marcar revisado y siguiente» del siguiente registro, no en el body", async () => {
+    markReviewedAction.mockResolvedValue({ ok: true, message: "Registro marcado como revisado." })
+    const { rerender } = render(<RecordActions {...inQueue} />)
+    focusBar()
+    fireEvent.keyDown(document.body, { key: "r" })
+    fireEvent.click(await screen.findByRole("button", { name: "Marcar y seguir" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    // La navegación abre el siguiente registro de la lista: otro segmento `[id]`, así que las acciones se montan de
+    // nuevo (la `key` lo simula) y el botón que tenía el foco ya no existe.
+    rerender(<RecordActions key="rec-2" {...inQueue} recordId="rec-2" folio="MP-BIO-0002" queue={{ nextHref: "/mantencion/registros/rec-3", listHref: "/mantencion/registros" }} />)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Marcar revisado y siguiente" })))
+    // Y la R vuelve a servir sin tabular.
+    fireEvent.keyDown(document.body, { key: "r" })
+    expect(await screen.findByRole("dialog", { name: "Marcar MP-BIO-0002 como revisado" })).toBeTruthy()
+  })
+  it("si el servidor rechaza la marca, el diálogo del atajo sigue abierto y dice por qué", async () => {
+    markReviewedAction.mockResolvedValue({ ok: false, message: "Otra persona ya lo marcó como revisado." })
+    render(<RecordActions {...inQueue} />)
+    focusBar()
+    fireEvent.keyDown(document.body, { key: "r" })
+    fireEvent.click(await screen.findByRole("button", { name: "Marcar y seguir" }))
+    const dialog = await screen.findByRole("dialog")
+    await waitFor(() => expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("Otra persona ya lo marcó como revisado."))
+    // El motivo está en el diálogo: no se repite en un aviso que se va.
+    expect(toastMock.error).not.toHaveBeenCalled()
+  })
   it("con el foco FUERA de la barra no dispara: teclear una «r» en la página no marca el registro", () => {
     render(<RecordActions {...inQueue} />)
     fireEvent.keyDown(document.body, { key: "r" })

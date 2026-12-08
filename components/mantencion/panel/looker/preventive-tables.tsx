@@ -84,13 +84,14 @@ export function ComplianceByEquipmentTable({
     router.push(href, { scroll: false })
   }
 
-  const cell = (row: ComplianceByPlate, href: string | null) => (
+  const cell = (row: ComplianceByPlate, href: string | null, stretched = false) => (
     <EquipmentCell
       plate={row.plate}
       code={row.code}
       sub={row.worksiteName ?? null}
       href={href}
       scroll={false}
+      stretched={stretched}
       linkTitle={`Ver las pautas de ${row.code || row.plate}`}
       {...(row.vehicleId ? { filterAction: equipmentAction(row.vehicleId, selectedId === row.vehicleId) } : {})}
     />
@@ -133,27 +134,19 @@ export function ComplianceByEquipmentTable({
       renderMobileCard={(row) => {
         const href = hrefFor(row)
         return (
+          // La tarjeta no es un `role="link"` con un botón adentro (M13): el código del equipo es el enlace real y
+          // cubre la tarjeta («stretched link», `relative` aquí); el embudo queda encima como control hermano. El clic
+          // en cualquier parte, Enter en el enlace y el lector de pantalla abren la ficha por el mismo `<a>`; Enter en
+          // el embudo sólo filtra. El anillo de foco del enlace se pinta en toda la tarjeta.
           <div
-            onClick={href ? () => open(href) : undefined}
-            // UIUX-174: la tarjeta era un `div` con `onClick` — inalcanzable con
-            // teclado. Ahora es un control real cuando tiene destino; sin él es
-            // texto y no se anuncia como pulsable.
-            role={href ? "link" : undefined}
-            tabIndex={href ? 0 : undefined}
-            onKeyDown={href ? (event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault()
-                open(href)
-              }
-            } : undefined}
             className={cn(
-              "rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3",
-              href && "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]",
+              "relative rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3",
+              href && "has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-[var(--color-primary)]",
               (selectedId === row.vehicleId || openId === row.vehicleId) && row.vehicleId && "border-[var(--color-primary)]",
             )}
           >
             <div className="flex items-start justify-between gap-2">
-              {cell(row, href)}
+              {cell(row, href, true)}
               <span className="shrink-0 text-xs text-[var(--color-text-muted)]">
                 <NotDoneText count={row.notDone} /> sin hacer
               </span>

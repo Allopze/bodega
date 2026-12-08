@@ -25,6 +25,7 @@ import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { fuelSourcesHref } from "@/lib/combustibles/coverage-notice"
 import { CoverageNotice } from "@/components/charts/coverage-notice"
 import { layoutPresentSlots } from "@/lib/indicators/chart-layout"
+import { CHART_COLORS, CHART_SERIES } from "@/lib/chart-palette"
 
 /**
  * Finanzas: **toda la plata**, en las dos direcciones.
@@ -46,6 +47,23 @@ import { layoutPresentSlots } from "@/lib/indicators/chart-layout"
  * tampoco se relaja es A5 entre vistas — por eso el gasto en OC se fue de
  * Adquisiciones al nacer esta sección, en vez de quedar en las dos.
  */
+
+/**
+ * Color fijo de cada módulo en «Gasto por módulo» (M27, revisión 2026-12-08). Las
+ * etiquetas salen de `moduleLabel` (tipo de solicitud) más «Combustible». El color
+ * no depende de qué módulos tengan gasto en el período: «Repuestos» es azul
+ * aunque ese mes no haya EPP. «Otros» va en el gris de referencia, el mismo del
+ * grupo «Otros» de la dona, con el que se funde.
+ */
+const SPEND_MODULE_COLORS: Record<string, string | undefined> = {
+  EPP: CHART_SERIES[0],
+  Repuestos: CHART_SERIES[1],
+  Servicios: CHART_SERIES[2],
+  Combustible: CHART_SERIES[3],
+  Stock: CHART_SERIES[4],
+  "Mantención": CHART_SERIES[5],
+  Otros: CHART_COLORS.neutral,
+}
 
 const dominantCurrency = (amounts: ReadonlyArray<{ currency: string; amount: number }>) =>
   amounts.reduce<{ currency: string; amount: number } | null>(
@@ -400,7 +418,7 @@ export async function FinanceSection({ session, scope }: DomainSectionsProps) {
               <CompositionDonutChart
                 title="Gasto por módulo" description={`De qué se compone el gasto en ${periodo}`}
                 totalLabel="del período" format="clp"
-                data={analytics.spendByModule.map((row) => ({ key: row.module, label: row.module, value: row.totalAmount }))}
+                data={analytics.spendByModule.map((row) => ({ key: row.module, label: row.module, value: row.totalAmount, color: SPEND_MODULE_COLORS[row.module] }))}
               />
             </ChartSlot>
           )}

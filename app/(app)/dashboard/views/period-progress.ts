@@ -93,25 +93,16 @@ export function withPeriodProgress(
 }
 
 /**
- * ¿La etiqueta de un mes («Dic», «Dic 2026») es el mes en curso? (UIUX-09.)
+ * Marca como parcial el último punto de una serie mensual que termina en el mes
+ * de hoy, si ese mes todavía no cierra (M26, revisión 2026-12-08).
  *
- * El gráfico de tendencia recibe etiquetas, no fechas, así que la comparación
- * se hace contra la etiqueta del mes de hoy —no contra el reloj a secas—: una
- * serie de prueba con meses cerrados no debe marcar su último punto como
- * parcial. Si la etiqueta trae año y no coincide, tampoco es el mes en curso.
+ * Es la única fuente de la marca: las vistas la aplican en el servidor y
+ * `OperationalTrendChart` sólo lee `partial`. Antes el gráfico la deducía de la
+ * etiqueta («Dic» = mes de hoy) y el titular del flujo con `isPeriodInProgress`;
+ * el último día del mes el gráfico decía «el último mes es parcial» y no
+ * comparaba, mientras el flujo ya comparaba el mes como cerrado.
  */
-export function isRunningMonth(label: string | undefined, now: Date = new Date()): boolean {
-  if (!label) return false
-  const [rawName, rawYear] = label.trim().split(/\s+/)
-  const name = (rawName ?? "").toLowerCase()
-  const today = todayInChile(now)
-  const [year, month] = today.split("-").map(Number)
-  const monthIndex = (month ?? 1) - 1
-  const current = MONTH_SHORT[monthIndex]
-  if (!current || current.toLowerCase() !== name) return false
-  if (rawYear === undefined) return true
-  return Number(rawYear) === year
+export function markPartialTail<T extends object>(points: readonly T[], now: Date = new Date()): Array<T & { partial: boolean }> {
+  const inProgress = isCurrentMonthInProgress(now)
+  return points.map((point, index) => ({ ...point, partial: inProgress && index === points.length - 1 }))
 }
-
-/** Abreviaturas como las rotula el gráfico («Ene», «Feb», …). */
-const MONTH_SHORT = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]

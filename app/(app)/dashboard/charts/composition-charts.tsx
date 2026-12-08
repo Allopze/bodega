@@ -36,10 +36,83 @@ export interface CompositionSlice {
    * de color según cuántos documentos haya hoy.
    */
   color?: string
+  /**
+   * La categoría pide acción («vencido», «observado») y nunca se agrupa en
+   * «Otros», por chica que sea (M27, revisión 2026-12-08): con pocos documentos
+   * vencidos, el estado que más importa desaparecía dentro del gris.
+   */
+  pinned?: boolean
 }
 
 /** Tope de arcos de una dona: de la sexta categoría en adelante va «Otros» en `reference`. */
 const MAX_COMPOSITION_SLICES = 6
+
+/** FNV-1a de 32 bits: el mismo texto da siempre el mismo número, en el servidor y en el navegador. */
+function keyHash(key: string): number {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < key.length; index++) {
+    hash ^= key.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return hash >>> 0
+}
+
+/**
+ * Color de las categorías que no declaran uno: el tono de `CHART_SERIES` que
+ * sale de su **clave** (M27). Antes era el índice en el orden alfabético de las
+ * claves presentes, así que la aparición de una categoría nueva corría el color
+ * de todas las que venían detrás. Si dos claves caen en el mismo tono, la
+ * segunda (en orden de clave) toma el siguiente libre; los tonos ya declarados
+ * por otras porciones cuentan como ocupados. Quien conoce sus categorías las
+ * declara con `color` (estados documentales, módulos de gasto).
+ */
+function fixedKeyColors(slices: readonly CompositionSlice[]): Map<string, string> {
+  const series: readonly string[] = CHART_SERIES
+  const taken = new Set(slices.map((slice) => (slice.color ? series.indexOf(slice.color) : -1)).filter((index) => index >= 0))
+  const colors = new Map<string, string>()
+  for (const slice of [...slices].filter((item) => !item.color).sort((left, right) => left.key.localeCompare(right.key))) {
+    let index = keyHash(slice.key) % series.length
+    for (let tries = 0; taken.has(index) && tries < series.length; tries++) index = (index + 1) % series.length
+    taken.add(index)
+    colors.set(slice.key, series[index] ?? CHART_COLORS.neutral)
+  }
+  return colors
+}
+
+/**
+ * Las porciones que dibuja la dona: fusionadas por etiqueta, de mayor a menor,
+ * con su color fijo y, si sobran categorías, el resto en «Otros» — salvo las
+ * `pinned`, que se quedan siempre a la vista.
+ */
+export function compositionSlices(data: readonly CompositionSlice[]): Array<CompositionSlice & { color: string }> {
+  const merged = new Map<string, CompositionSlice>()
+  for (const slice of data) {
+    if (slice.value <= 0) continue
+    const current = merged.get(slice.label)
+    if (current) {
+      current.value += slice.value
+      current.pinned = current.pinned || slice.pinned
+    } else merged.set(slice.label, { ...slice })
+  }
+  const ordered = [...merged.values()].sort((left, right) => right.value - left.value)
+  // El color de una categoría no puede depender de su posición en el ranking ni de qué otras categorías haya hoy.
+  const palette = fixedKeyColors(ordered)
+  const colored = ordered.map((slice) => ({ ...slice, color: slice.color ?? palette.get(slice.key) ?? CHART_COLORS.neutral }))
+  if (colored.length <= MAX_COMPOSITION_SLICES) return colored
+  // Más categorías que colores: las más chicas se agrupan en «Otros», en `reference`, en vez de reciclar el color de
+  // la primera. Las fijadas no entran al grupo y descuentan su lugar del tope.
+  const pinned = colored.filter((slice) => slice.pinned)
+  const free = colored.filter((slice) => !slice.pinned)
+  const kept = new Set([...pinned, ...free.slice(0, Math.max(MAX_COMPOSITION_SLICES - 1 - pinned.length, 0))])
+  const head = colored.filter((slice) => kept.has(slice))
+  const rest = colored.filter((slice) => !kept.has(slice))
+  const restValue = rest.reduce((sum, slice) => sum + slice.value, 0)
+  // Si ya hay una categoría llamada «Otros» (el tipo «otro» del gasto), el resto se suma a ella: dos «Otros» en la
+  // leyenda serían indistinguibles.
+  const existing = head.find((slice) => slice.label === "Otros")
+  if (existing) return head.map((slice) => (slice === existing ? { ...slice, value: slice.value + restValue, color: CHART_COLORS.neutral } : slice))
+  return [...head, { key: "__otros", label: "Otros", value: restValue, color: CHART_COLORS.neutral }]
+}
 
 /**
  * Dona para **composición de un total** (gasto por módulo, estados
@@ -73,27 +146,7 @@ export function CompositionDonutChart({ data, title, description, totalLabel, fo
   const motion = useChartMotion()
   const tooltip = useTooltipProps()
   const focus = useSeriesFocus()
-  const slices = React.useMemo(() => {
-    const merged = new Map<string, CompositionSlice>()
-    for (const slice of data) {
-      if (slice.value <= 0) continue
-      const current = merged.get(slice.label)
-      if (current) current.value += slice.value
-      else merged.set(slice.label, { ...slice })
-    }
-    const ordered = [...merged.values()].sort((left, right) => right.value - left.value)
-    // El color de una categoría no puede depender de su posición en el ranking: se
-    // asigna por clave ordenada, así el mismo estado sale del mismo tono todos los días.
-    const byKey = [...ordered].sort((left, right) => left.key.localeCompare(right.key))
-    const palette = new Map(byKey.map((slice, index) => [slice.key, CHART_SERIES[index % CHART_SERIES.length]]))
-    const colored = ordered.map((slice) => ({ ...slice, color: slice.color ?? palette.get(slice.key) ?? CHART_COLORS.neutral }))
-    if (colored.length <= MAX_COMPOSITION_SLICES) return colored
-    // Más categorías que colores: las últimas se agrupan en «Otros», en `reference`,
-    // en vez de reciclar el color de la primera.
-    const head = colored.slice(0, MAX_COMPOSITION_SLICES - 1)
-    const rest = colored.slice(MAX_COMPOSITION_SLICES - 1)
-    return [...head, { key: "__otros", label: "Otros", value: rest.reduce((sum, slice) => sum + slice.value, 0), color: CHART_COLORS.neutral }]
-  }, [data])
+  const slices = React.useMemo(() => compositionSlices(data), [data])
   const total = React.useMemo(() => slices.reduce((sum, slice) => sum + slice.value, 0), [slices])
   const config = React.useMemo<ChartConfig>(
     () => Object.fromEntries(slices.map((slice) => [slice.key, { label: slice.label, color: slice.color }])),

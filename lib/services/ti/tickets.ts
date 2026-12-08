@@ -462,6 +462,37 @@ export async function addTicketComment(
   })
 }
 
+/** Estados en que el ticket espera algo de TI: ni la respuesta del usuario ni la del proveedor. */
+const TI_SIDE_STATUSES = ["nuevo", "asignado", "en_diagnostico", "en_progreso"]
+
+/** Quién mira la Mesa de ayuda, para «Requiere tu atención». */
+export interface TicketAttentionViewer {
+  userId: string
+  /** `ti:manage_tickets`: atiende tickets (asignar, cambiar estado). */
+  canManage: boolean
+}
+
+/**
+ * «Requiere tu atención» (TB5) en la Mesa de ayuda: los tickets abiertos en que el siguiente paso es de quien mira.
+ *
+ * - **Quien levantó el ticket**, si TI le pidió algo (`esperando_usuario`): tiene que responder.
+ * - **Quien atiende** (`ti:manage_tickets`): los suyos mientras el turno es de TI (`nuevo`, `asignado`,
+ *   `en_diagnostico`, `en_progreso`) y los que nadie tomó todavía. Los que esperan al usuario o al proveedor no.
+ *
+ * Antes el contador sumaba todos los abiertos del alcance: a un técnico le pedía atender los tickets de sus colegas y
+ * los que esperaban a otra persona. El alcance de faena se aplica aparte (`scope`), igual que en la lista.
+ */
+export function ticketAttentionCondition(viewer: TicketAttentionViewer): SQL {
+  const waitingOnRequester = and(eq(itTickets.requesterUserId, viewer.userId), eq(itTickets.status, "esperando_usuario")) as SQL
+  if (!viewer.canManage) return waitingOnRequester
+  const tiSide = inArray(itTickets.status, TI_SIDE_STATUSES)
+  return or(
+    waitingOnRequester,
+    and(tiSide, eq(itTickets.assigneeUserId, viewer.userId)),
+    and(tiSide, isNull(itTickets.assigneeUserId)),
+  ) as SQL
+}
+
 export interface TicketListFilters {
   status?: string
   priority?: string
@@ -475,6 +506,8 @@ export interface TicketListFilters {
   /** Vencidos o por vencer (24 h); solo mira tickets abiertos. */
   due?: "vencido" | "por_vencer"
   requesterUserId?: string
+  /** Sólo los que requieren la atención de quien mira (`ticketAttentionCondition`). */
+  attention?: TicketAttentionViewer
   scope?: SQL
   search?: string
 }
@@ -494,6 +527,7 @@ function ticketConditions(filters: TicketListFilters, skipStatus = false): SQL[]
   if (filters.assigneeUserId) conditions.push(eq(itTickets.assigneeUserId, filters.assigneeUserId))
   if (filters.unassigned) conditions.push(isNull(itTickets.assigneeUserId))
   if (filters.requesterUserId) conditions.push(eq(itTickets.requesterUserId, filters.requesterUserId))
+  if (filters.attention) conditions.push(ticketAttentionCondition(filters.attention))
   if (filters.scope) conditions.push(filters.scope)
   if (filters.due) {
     const now = new Date()

@@ -18,7 +18,7 @@ import { layoutPresentSlots } from "@/lib/indicators/chart-layout"
 import { moduleWorkloadHref } from "./shared"
 import { ORDERS_ISSUED_METRIC } from "../dashboard-metric-definitions"
 import { issuedViewHref } from "@/app/(app)/compras/issued-view"
-import { isCurrentMonthInProgress } from "../views/period-progress"
+import { markPartialTail } from "../views/period-progress"
 
 // ── Adquisiciones ────────────────────────────────────────────────────────────
 
@@ -58,8 +58,9 @@ export async function AcquisitionsSection({ session, scope, moduleWorkload, queu
   ])
   const pendingApprovals = dashboardData.metrics.pending_approvals
   // UIUX-09 (ADQ-21): el mes en curso no terminó; la serie de tendencia lo marca
-  // parcial para que sus pocos días no se lean como una caída.
-  const monthInProgress = isCurrentMonthInProgress()
+  // parcial para que sus pocos días no se lean como una caída. `markPartialTail`
+  // es la única fuente de la marca (M26): el gráfico sólo lee `partial`.
+  const trendData = markPartialTail(trend.map((p) => ({ month: p.month, requests: p.requests, orders: p.orders, receipts: p.receipts })))
 
   const periodo = periodScopeLabel(scope.period).toLocaleLowerCase("es-CL")
   // La variación sólo existe con período anterior: sin él no hay contra qué
@@ -102,13 +103,8 @@ export async function AcquisitionsSection({ session, scope, moduleWorkload, queu
         <>
           <ChartSlot span={trendSpan ?? "wide"}>
             {/* UIUX-09 (ADQ-21): el último mes de la serie es el mes en curso y
-                se marca parcial —la cifra de tres días no es una caída—. Va en
-                el punto y no como prop nueva para no depender de una firma que
-                todavía no existe en `charts/`. */}
-            <OperationalTrendChart data={trend.map((p, index) => ({
-              month: p.month, requests: p.requests, orders: p.orders, receipts: p.receipts,
-              partial: index === trend.length - 1 && monthInProgress,
-            }))} />
+                se marca parcial —la cifra de tres días no es una caída—. */}
+            <OperationalTrendChart data={trendData} />
           </ChartSlot>
           {moduleWorkload.length > 0 && (
             // 2 + 1 en 2xl; en xl (2 columnas) la lista toma la fila para no dejar un hueco al lado.

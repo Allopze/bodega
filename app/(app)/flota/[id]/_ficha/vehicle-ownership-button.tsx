@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import { Buildings } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -51,24 +50,10 @@ export function useVehicleOwnershipEditor(vehicleId: string) {
 }
 
 /**
- * «Propietario y ubicación» de la cabecera de la ficha (Trinorma): la empresa dueña del equipo, que se
- * elige del catálogo o se crea en línea, y la casilla «Ubicación por confirmar». Ninguna de las dos
- * cambia la faena del equipo; esa sólo se mueve con «Trasladar equipos». Mientras abre sigue enfocable
- * (`aria-disabled`, no `disabled`): ver `VehicleEditButton` (UI-TRV-17).
+ * «Propietario y ubicación» (Trinorma): la empresa dueña del equipo, que se elige del catálogo o se crea en línea, y
+ * la casilla «Ubicación por confirmar». Ninguna de las dos cambia la faena del equipo; esa sólo se mueve con
+ * «Trasladar equipos». Se abre desde «Más acciones» de la ficha.
  */
-export function VehicleOwnershipButton({ vehicleId }: { vehicleId: string }) {
-  const editor = useVehicleOwnershipEditor(vehicleId)
-  return (
-    <>
-      <Button variant="secondary" size="sm" onClick={editor.openEditor} aria-disabled={editor.pending || undefined} aria-busy={editor.pending || undefined}>
-        <Buildings size={14} aria-hidden />
-        {editor.pending ? "Abriendo…" : "Propietario y ubicación"}
-      </Button>
-      {editor.dialog}
-    </>
-  )
-}
-
 function OwnershipDialog({ vehicleId, payload, open, onClose }: {
   vehicleId: string
   payload: VehicleOwnershipPayload

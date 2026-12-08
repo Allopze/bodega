@@ -24,6 +24,9 @@ vi.mock("@/lib/services/prevention-training-occurrences", () => ({ countTraining
 
 import { KpiCard } from "@/components/ui/kpi-card"
 import { GovernanceSection } from "./governance-section"
+import { CompositionDonutChart } from "../dashboard-domain-charts"
+import { compositionSlices } from "../charts/composition-charts"
+import { CHART_COLORS } from "@/lib/chart-palette"
 import type { DomainSectionsProps } from "./shared"
 
 const scope = { worksiteId: "all", worksiteName: null, period: "mes", view: "gobernanza" } as const
@@ -164,5 +167,33 @@ describe("GovernanceSection · Capacitaciones pendientes", () => {
   it("sin permiso de capacitación no consulta nada", async () => {
     await trainingTile(["prevention:docs:view"])
     expect(countTrainingOccurrencesByStatus).not.toHaveBeenCalled()
+  })
+})
+
+describe("GovernanceSection · Documentos por estado (M27)", () => {
+  async function donutData() {
+    getDashboardCounters.mockResolvedValue({
+      byStatus: { vigente: 40, borrador: 30, aprobado: 20, en_revision: 15, reemplazado: 12, archivado: 10, observado: 2, vencido: 1 },
+      expiringSoon: { within7: 0, within30: 0 },
+      ackPending: 0,
+    })
+    const section = await GovernanceSection(props(["prevention:docs:view"]))
+    const { charts } = section.props as unknown as { charts: ReactNode }
+    const donut = findAll(charts, (element) => element.type === CompositionDonutChart)[0]
+    return donut!.props.data as Array<{ key: string; color?: string; pinned?: boolean }>
+  }
+
+  it("«vencido» y «observado» van fijados: nunca caen en «Otros» con pocos documentos", async () => {
+    const data = await donutData()
+    expect(data.filter((slice) => slice.pinned).map((slice) => slice.key).sort()).toEqual(["observado", "vencido"])
+    const shown = compositionSlices(data.map((slice) => ({ ...slice, label: slice.key, value: 1 })))
+    expect(shown.map((slice) => slice.key)).toEqual(expect.arrayContaining(["vencido", "observado", "__otros"]))
+  })
+
+  it("cada estado declara su color y ninguno usa el gris de «Otros»", async () => {
+    const data = await donutData()
+    expect(data.every((slice) => typeof slice.color === "string")).toBe(true)
+    expect(data.map((slice) => slice.color)).not.toContain(CHART_COLORS.neutral)
+    expect(new Set(data.map((slice) => slice.color)).size).toBe(data.length)
   })
 })

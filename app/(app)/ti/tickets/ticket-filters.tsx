@@ -87,10 +87,11 @@ export function TicketFilters({
   const overflowActive = [category, worksite].filter(Boolean).length
 
   function clearAll() {
-    // Conserva el estado (pastilla) y el orden: no son filtros de esta barra.
+    // Conserva el estado (pastilla), «Requiere tu atención» y el orden: no son filtros de esta barra.
     const params = new URLSearchParams()
     const status = searchParams.get("estado")
     if (status) params.set("estado", status)
+    if (searchParams.get("atencion")) params.set("atencion", "1")
     if (order !== DEFAULT_TICKET_ORDER) params.set("orden", order)
     const qs = params.toString()
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })

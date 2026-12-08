@@ -54,7 +54,7 @@ import {
 } from "../dashboard-scope"
 import { pendientesHref, type TodayItem } from "../dashboard-today"
 import { issuedViewHref } from "@/app/(app)/compras/issued-view"
-import { isCurrentMonthInProgress, withPeriodProgress } from "./period-progress"
+import { markPartialTail, withPeriodProgress } from "./period-progress"
 
 export interface ResumenViewProps {
   session: Session
@@ -220,16 +220,14 @@ export async function ResumenView({
   // termina. Se marca como parcial para que el gráfico lo dibuje como un tramo
   // tenue/punteado en vez de como una caída a 0 —el 3 de diciembre la curva caía
   // a cero con un punto lleno y el titular decía «0 solicitudes en diciembre
-  // ↓20 vs. nov»—. `partial` viaja en el punto y no como prop nueva para que la
-  // vista no dependa de una firma que todavía no existe en `charts/`.
-  const monthInProgress = isCurrentMonthInProgress()
-  const trendData = trend.map((point, index) => ({
+  // ↓20 vs. nov»—. `markPartialTail` es la única fuente de la marca (M26): el
+  // gráfico lee `partial` y no la vuelve a deducir de la etiqueta del mes.
+  const trendData = markPartialTail(trend.map((point) => ({
     month: point.month,
     requests: canSeeRequestVolume ? point.requests : 0,
     orders: canViewPurchasing ? point.orders : 0,
     receipts: canReceive ? point.receipts : 0,
-    partial: monthInProgress && index === trend.length - 1,
-  }))
+  })))
   const hasTrend = trendData.some((point) => point.requests + point.orders + point.receipts > 0)
 
   const pdtpTitle = "Cumplimiento PDTP"
@@ -269,7 +267,7 @@ export async function ResumenView({
               title={pdtpTitle}
               description={pdtpDescription}
               aside={
-                <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--color-primary)]">
+                <span className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--color-primary-ink)]">
                   Detalle <ArrowRight size={13} weight="bold" aria-hidden />
                 </span>
               }

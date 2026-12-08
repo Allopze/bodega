@@ -44,17 +44,6 @@ interface SupplierLinksPanelProps {
 
 export function SupplierLinksPanel({ links, canManage, suppliers }: SupplierLinksPanelProps) {
   const [open, setOpen] = React.useState(false)
-  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
-    const result = await createSupplierLinkAction(prev, formData)
-    if (result.ok) {
-      toast.success(result.message ?? "Proveedor TI registrado")
-      setOpen(false)
-    } else if (result.message && !result.fieldErrors) {
-      toast.error(result.message)
-    }
-    return result
-  }, { initialState: INITIAL_STATE, keep: ["notes"] })
-  const kept = keptValues(state)
 
   return (
     <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
@@ -119,53 +108,73 @@ export function SupplierLinksPanel({ links, canManage, suppliers }: SupplierLink
 
       <Sheet open={open} onOpenChange={(v) => { if (!v) setOpen(false) }}>
         <SheetContent className="sm:max-w-md">
-          <form action={formAction} className="flex flex-col flex-1 min-h-0">
-            <SheetHeader>
-              <div>
-                <SheetTitle>Vincular proveedor TI</SheetTitle>
-                <SheetDescription>Identifica a qué categorías TI atiende este proveedor del catálogo.</SheetDescription>
-              </div>
-              <SheetCloseButton />
-            </SheetHeader>
-            <SheetBody className="space-y-4">
-              {state.message && !state.ok && !state.fieldErrors && (
-                <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{state.message}</p>
-              )}
-              <FieldGroup>
-                <Field label="Proveedor" required error={state.fieldErrors?.supplierId?.[0]}>
-                  <Select name="supplierId">
-                    <SelectTrigger aria-label="Proveedor">
-                      <SelectValue placeholder="Selecciona del catálogo" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field label="Categoría TI" required error={state.fieldErrors?.category?.[0]}>
-                  <Select name="category">
-                    <SelectTrigger aria-label="Categoría TI">
-                      <SelectValue placeholder="Selecciona" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {IT_SUPPLIER_CATEGORIES.map((c) => (
-                        <SelectItem key={c} value={c}>{IT_SUPPLIER_CATEGORY_META[c] ?? c}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field label="Notas">
-                  <Textarea name="notes" maxLength={300} defaultValue={kept("notes")} rows={3} />
-                </Field>
-              </FieldGroup>
-            </SheetBody>
-            <SheetFooter>
-              <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
-              <SubmitButton label="Vincular" loadingLabel="Guardando..." />
-            </SheetFooter>
-          </form>
+          {/* Formulario aparte, dentro del contenido que Radix desmonta al cerrar: cada apertura parte en blanco y no
+              con lo que se rechazó la vez anterior (revisión 2026-12-06). */}
+          <SupplierLinkForm suppliers={suppliers} onDone={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
     </section>
+  )
+}
+
+function SupplierLinkForm({ suppliers, onDone }: { suppliers: SupplierLinksPanelProps["suppliers"]; onDone: () => void }) {
+  const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
+    const result = await createSupplierLinkAction(prev, formData)
+    if (result.ok) {
+      toast.success(result.message ?? "Proveedor TI registrado")
+      onDone()
+    } else if (result.message && !result.fieldErrors) {
+      toast.error(result.message)
+    }
+    return result
+  }, { initialState: INITIAL_STATE, keep: ["notes"] })
+  const kept = keptValues(state)
+
+  return (
+    <form action={formAction} className="flex flex-col flex-1 min-h-0">
+      <SheetHeader>
+        <div>
+          <SheetTitle>Vincular proveedor TI</SheetTitle>
+          <SheetDescription>Identifica a qué categorías TI atiende este proveedor del catálogo.</SheetDescription>
+        </div>
+        <SheetCloseButton />
+      </SheetHeader>
+      <SheetBody className="space-y-4">
+        {state.message && !state.ok && !state.fieldErrors && (
+          <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{state.message}</p>
+        )}
+        <FieldGroup>
+          <Field label="Proveedor" required error={state.fieldErrors?.supplierId?.[0]}>
+            <Select name="supplierId">
+              <SelectTrigger aria-label="Proveedor">
+                <SelectValue placeholder="Selecciona del catálogo" />
+              </SelectTrigger>
+              <SelectContent>
+                {suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Categoría TI" required error={state.fieldErrors?.category?.[0]}>
+            <Select name="category">
+              <SelectTrigger aria-label="Categoría TI">
+                <SelectValue placeholder="Selecciona" />
+              </SelectTrigger>
+              <SelectContent>
+                {IT_SUPPLIER_CATEGORIES.map((c) => (
+                  <SelectItem key={c} value={c}>{IT_SUPPLIER_CATEGORY_META[c] ?? c}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Notas">
+            <Textarea name="notes" maxLength={300} defaultValue={kept("notes")} rows={3} />
+          </Field>
+        </FieldGroup>
+      </SheetBody>
+      <SheetFooter>
+        <Button type="button" variant="secondary" onClick={onDone}>Cancelar</Button>
+        <SubmitButton label="Vincular" loadingLabel="Guardando..." />
+      </SheetFooter>
+    </form>
   )
 }

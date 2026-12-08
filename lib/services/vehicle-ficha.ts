@@ -82,6 +82,13 @@ export interface VehicleFichaContext {
    * (crítica 2026-11-15, paso 4b).
    */
   canEditVehicle: boolean
+  /**
+   * «Dar de baja» en «Más acciones» de la cabecera: `flota:decommission`, la faena del vehículo en el alcance y el
+   * equipo no dado de baja; lo mismo que exige `decommissionVehicleAction` (UIUX-198).
+   */
+  canDecommission: boolean
+  /** «Reactivar equipo»: `flota:reactivate`, la faena en el alcance y el equipo dado de baja. */
+  canReactivate: boolean
 }
 
 /** La fila del vehículo, una vez por request aunque la pidan la página y sus secciones. */
@@ -157,6 +164,8 @@ export async function loadVehicleFichaContext(session: Session, vehicleId: strin
     areas,
     tabs: fichaTabsFor(areas),
     canEditVehicle: can(session, "admin:fleet_vehicles") && canAccessWorksite(session, vehicle.worksiteId),
+    canDecommission: vehicle.operationalStatus !== "baja" && can(session, "flota:decommission") && canAccessWorksite(session, vehicle.worksiteId),
+    canReactivate: vehicle.operationalStatus === "baja" && can(session, "flota:reactivate") && canAccessWorksite(session, vehicle.worksiteId),
   }
 }
 

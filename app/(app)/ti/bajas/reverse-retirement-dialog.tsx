@@ -42,23 +42,8 @@ export function ReverseRetirementDialog({
   /** Clases extra del disparador (p. ej. objetivo táctil de 44 px en móvil). */
   triggerClassName?: string
 }) {
-  const router = useRouter()
   const [open, setOpen] = React.useState(false)
-  const [state, action] = useFormAction<ActionState>(reverseRetirementAction, {
-    initialState: INITIAL_STATE,
-    keep: ["reason"],
-  })
-  const kept = keptValues(state)
-
-  React.useEffect(() => {
-    if (state.ok && state.message) {
-      toast.success(state.message)
-      setOpen(false)
-      router.refresh()
-    } else if (state.ok === false && state.message && state !== INITIAL_STATE) {
-      toast.error(state.message)
-    }
-  }, [router, state])
+  const close = React.useCallback(() => setOpen(false), [])
 
   return (
     <>
@@ -84,43 +69,74 @@ export function ReverseRetirementDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <form action={action} className="flex flex-col gap-4">
-            <input type="hidden" name="retirementId" value={retirementId} />
-
-            <p className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text-muted)]">
-              Baja del <span className="font-medium text-[var(--color-text)]">{date}</span> por {reasonLabel}
-            </p>
-
-            <Field
-              label="Motivo"
-              htmlFor="reverseRetirementReason"
-              required
-              helper="Mínimo 10 caracteres. Queda en la línea de tiempo del activo."
-              error={state.fieldErrors?.reason?.[0]}
-            >
-              <Textarea
-                id="reverseRetirementReason"
-                name="reason"
-                rows={3}
-                defaultValue={kept("reason")}
-                placeholder="Ej: se dio de baja el TI-NB-0042 por error; el equipo perdido era el TI-NB-0043"
-                error={!!state.fieldErrors?.reason}
-              />
-            </Field>
-
-            {state.ok === false && state.message && state !== INITIAL_STATE && (
-              <p className="flex items-center gap-1.5 text-sm text-[var(--color-danger-ink)]" role="alert">
-                <Warning size={15} aria-hidden /> {state.message}
-              </p>
-            )}
-
-            <div className="flex justify-end gap-2 border-t border-[var(--color-border)] pt-4">
-              <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
-              <SubmitButton label="Revertir baja" loadingLabel="Revirtiendo…" variant="destructive" />
-            </div>
-          </form>
+          {/* El formulario —y con él el estado de la acción— vive dentro del contenido, que Radix desmonta al
+              cerrar: cada apertura parte sin el motivo ni el error de la vez anterior (revisión 2026-12-06). */}
+          <ReverseRetirementForm retirementId={retirementId} date={date} reasonLabel={reasonLabel} onDone={close} />
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+function ReverseRetirementForm({ retirementId, date, reasonLabel, onDone }: {
+  retirementId: string
+  date: string
+  reasonLabel: string
+  /** Estable (`useCallback`): el efecto de abajo no debe repetir toast + refresh por un cambio de identidad. */
+  onDone: () => void
+}) {
+  const router = useRouter()
+  const [state, action] = useFormAction<ActionState>(reverseRetirementAction, {
+    initialState: INITIAL_STATE,
+    keep: ["reason"],
+  })
+  const kept = keptValues(state)
+
+  React.useEffect(() => {
+    if (state.ok && state.message) {
+      toast.success(state.message)
+      onDone()
+      router.refresh()
+    } else if (state.ok === false && state.message && state !== INITIAL_STATE) {
+      toast.error(state.message)
+    }
+  }, [router, state, onDone])
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="retirementId" value={retirementId} />
+
+      <p className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text-muted)]">
+        Baja del <span className="font-medium text-[var(--color-text)]">{date}</span> por {reasonLabel}
+      </p>
+
+      <Field
+        label="Motivo"
+        htmlFor="reverseRetirementReason"
+        required
+        helper="Mínimo 10 caracteres. Queda en la línea de tiempo del activo."
+        error={state.fieldErrors?.reason?.[0]}
+      >
+        <Textarea
+          id="reverseRetirementReason"
+          name="reason"
+          rows={3}
+          defaultValue={kept("reason")}
+          placeholder="Ej: se dio de baja el TI-NB-0042 por error; el equipo perdido era el TI-NB-0043"
+          error={!!state.fieldErrors?.reason}
+        />
+      </Field>
+
+      {state.ok === false && state.message && state !== INITIAL_STATE && (
+        <p className="flex items-center gap-1.5 text-sm text-[var(--color-danger-ink)]" role="alert">
+          <Warning size={15} aria-hidden /> {state.message}
+        </p>
+      )}
+
+      <div className="flex justify-end gap-2 border-t border-[var(--color-border)] pt-4">
+        <Button type="button" variant="secondary" onClick={onDone}>Cancelar</Button>
+        <SubmitButton label="Revertir baja" loadingLabel="Revirtiendo…" variant="destructive" />
+      </div>
+    </form>
   )
 }
