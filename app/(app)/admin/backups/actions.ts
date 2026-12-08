@@ -2,6 +2,8 @@
 
 import { safeActionMessage } from "@/lib/action-error"
 
+import { z } from "zod"
+import { db } from "@/db"
 import { requirePermission } from "@/lib/auth/can"
 import { recordAudit } from "@/lib/audit"
 import { createBackupLog, completeBackupLog, getBackupConfig, updateBackupConfig } from "@/lib/services/backups"
@@ -213,28 +215,33 @@ export async function verifyBackupsAction(): Promise<BackupActionResult> {
   }
 }
 
-export async function getBackupConfigAction(): Promise<BackupConfig> {
-  await requirePermission("admin:backups")
-  return getBackupConfig()
-}
-
 export type BackupConfigUpdateResult =
   | { ok: true; config: BackupConfig; message: string }
   | { ok: false; message: string }
 
 const BACKUP_CONFIG_FIELD_LABELS: Record<keyof BackupConfig, string> = {
-  backupHour:
-  "hora del respaldo",
-  retentionDays:
-  "días de retención",
-  maxAgeHours:
-  "alerta de antigüedad",
-  manualTimeoutMinutes:
-  "timeout manual",
+  backupHour:              "hora del respaldo",
+  retentionDays:           "días de retención",
+  maxAgeHours:             "alerta de antigüedad",
+  manualTimeoutMinutes:    "timeout manual",
   cloudreveBackupsEnabled: "respaldo en Cloudreve",
-  cloudreveBackupsPath:
-  "carpeta de respaldo en Cloudreve",
+  cloudreveBackupsPath:    "carpeta de respaldo en Cloudreve",
 }
+
+/**
+ * Lo que la acción acepta del cliente: sólo las claves de la política, con su
+ * tipo. Una clave desconocida se rechaza (`strict`) en vez de llegar a la
+ * bitácora como «Cambio de undefined». Los rangos los valida el servicio, que
+ * comparten el cron y los scripts; aquí se traducen (`BACKUP_CONFIG_RANGE_HINTS`).
+ */
+const backupConfigInputSchema = z.object({
+  backupHour:              z.number().int(),
+  retentionDays:           z.number().int(),
+  maxAgeHours:             z.number().int(),
+  manualTimeoutMinutes:    z.number().int(),
+  cloudreveBackupsEnabled: z.boolean(),
+  cloudreveBackupsPath:    z.string().max(500),
+}).partial().strict()
 
 /**
  * UIUX-71: el cambio de política se audita y el error se dice en español.
@@ -242,9 +249,13 @@ const BACKUP_CONFIG_FIELD_LABELS: Record<keyof BackupConfig, string> = {
  * Antes la excepción del servicio (`retentionDays must be 1-365`) llegaba tal
  * cual al navegador —en inglés— y bajar la retención, que borra respaldos, no
  * dejaba rastro en la bitácora.
+ *
+ * Revisión 2026-12-08: la entrada se valida con zod, se audita sólo lo que
+ * cambió y la auditoría va en la misma transacción que el cambio (antes, si la
+ * bitácora fallaba, la política quedaba cambiada sin rastro).
  */
 export async function updateBackupConfigAction(
-  input: Partial<BackupConfig>,
+  input: unknown,
 ): Promise<BackupConfigUpdateResult> {
   let session
   try {
@@ -252,30 +263,41 @@ export async function updateBackupConfigAction(
   } catch {
     return { ok: false, message: "No tiene permisos para cambiar la configuración de respaldos." }
   }
-  const keys = Object.keys(input) as (keyof BackupConfig)[]
-  const fieldLabel = keys.length === 1 ? BACKUP_CONFIG_FIELD_LABELS[keys[0]!] : "configuración de respaldos"
+  const parsed = backupConfigInputSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, message: "La configuración de respaldos recibida no es válida. Recarga la página e inténtalo de nuevo." }
+  }
+  const data = parsed.data
+  const keys = (Object.keys(data) as (keyof BackupConfig)[]).filter((key) => data[key] !== undefined)
+  const labelFor = (fields: (keyof BackupConfig)[]) =>
+    fields.length === 1 ? BACKUP_CONFIG_FIELD_LABELS[fields[0]!] : "configuración de respaldos"
+  const actor = { userId: session.user.id, userEmail: session.user.email ?? undefined }
   try {
-    const before = await getBackupConfig()
-    const after = await updateBackupConfig(input)
-
-    await recordAudit({
-      userId:
-      session.user.id,
-      userEmail:  session.user.email ?? undefined,
-      action:
-      "update",
-      entityType: "backup_settings",
-      entityId:   "default",
-      oldState:   Object.fromEntries(keys.map((key) => [key, before[key]])) as Record<string, unknown>,
-      newState:   Object.fromEntries(keys.map((key) => [key, after[key]])) as Record<string, unknown>,
-      reason:
-      `Cambio de ${fieldLabel}`,
+    const { after, changed } = await db.transaction(async (tx) => {
+      const before = await getBackupConfig(tx)
+      const after = await updateBackupConfig(data, tx)
+      const changed = keys.filter((key) => before[key] !== after[key])
+      if (changed.length > 0) {
+        await recordAudit({
+          ...actor,
+          action:     "update",
+          entityType: "backup_settings",
+          entityId:   "default",
+          oldState:   Object.fromEntries(changed.map((key) => [key, before[key]])),
+          newState:   Object.fromEntries(changed.map((key) => [key, after[key]])),
+          reason:     `Cambio de ${labelFor(changed)}`,
+        }, tx)
+      }
+      return { after, changed }
     })
 
     revalidatePath("/admin/backups")
-    return { ok: true, config: after, message: `Guardado: ${fieldLabel} actualizado.` }
+    if (changed.length === 0) {
+      return { ok: true, config: after, message: `Sin cambios: ${labelFor(keys)} ya tenía ese valor.` }
+    }
+    return { ok: true, config: after, message: `Guardado: ${labelFor(changed)} actualizado.` }
   } catch (err) {
-    return { ok: false, message: backupConfigErrorMessage(err, fieldLabel) }
+    return { ok: false, message: backupConfigErrorMessage(err, labelFor(keys)) }
   }
 }
 
@@ -286,12 +308,9 @@ export async function updateBackupConfigAction(
  * mensaje seguro de la acción.
  */
 const BACKUP_CONFIG_RANGE_HINTS: Record<string, string> = {
-  backupHour:
-  "La hora del respaldo debe estar entre 0 y 23.",
-  retentionDays:
-  "Los días de retención deben estar entre 1 y 365.",
-  maxAgeHours:
-  "La alerta de antigüedad debe estar entre 1 y 168 horas.",
+  backupHour:           "La hora del respaldo debe estar entre 0 y 23.",
+  retentionDays:        "Los días de retención deben estar entre 1 y 365.",
+  maxAgeHours:          "La alerta de antigüedad debe estar entre 1 y 168 horas.",
   manualTimeoutMinutes: "El timeout manual debe estar entre 5 y 120 minutos.",
 }
 

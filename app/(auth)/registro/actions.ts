@@ -1,6 +1,5 @@
 "use server"
 
-import bcrypt from "bcryptjs"
 import { and, count, eq, isNull, sql } from "drizzle-orm"
 import { db } from "@/db"
 import { userInvitations, userRoles, users, workers, worksiteUsers } from "@/db/schema"
@@ -12,7 +11,8 @@ import { logger } from "@/lib/logger"
 import { resolveTrustedClientIp } from "@/lib/security/login-rate-limit-ip"
 import { checkRateLimit, recordFailure, recordSuccess } from "@/lib/services/rate-limit"
 import { registerUserSchema, type ActionState } from "@/lib/validation/masters"
-import { normalizePassword } from "@/app/(auth)/password-policy"
+import { hashPassword } from "@/lib/auth/password-hash"
+import { normalizePassword } from "@/lib/auth/password-policy"
 import { headers } from "next/headers"
 
 type WorksiteAssignment = { worksiteId: string; isPrimary: boolean }
@@ -90,7 +90,7 @@ export async function registerUser(
    * dominante de la acción y es idéntico exista o no la cuenta, de modo que el
    * tiempo de respuesta tampoco distingue una rama de la otra.
    */
-  const hashedPassword = await bcrypt.hash(data.password, 12)
+  const hashedPassword = await hashPassword(data.password)
 
   // Fallo de validación de invitación detectado bajo el lock, para mapearlo a
   // ActionState fuera de la transacción.

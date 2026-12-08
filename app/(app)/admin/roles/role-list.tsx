@@ -4,8 +4,8 @@ import * as React from "react"
 import { Lock, PencilSimple } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
-import { Button } from "@/components/ui/button"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions, type RowAction } from "@/components/ui/row-actions"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { RoleForm, type RoleRow, type PermissionOption } from "./role-form"
 
@@ -15,7 +15,7 @@ const ROLE_COLUMNS = [
   { key: "scope", label: "Alcance", sortable: true, width: "w-32" },
   { key: "permissionCount", label: "Permisos", sortable: true, numeric: true, width: "w-28" },
   { key: "userCount", label: "Usuarios", sortable: true, numeric: true, width: "w-24" },
-  { key: "", label: "", sortable: false, width: "w-20" },
+  { key: "", label: "", sortable: false, width: "w-24" },
 ]
 
 export interface GroupedPermission {
@@ -37,6 +37,11 @@ export function RoleList({ roles, groupedPermissions, permissions }: RoleListPro
     setOpen(true)
   }
   const rows = roles as (RoleRow & Record<string, unknown>)[]
+  // TB4: la única acción de la fila es editar; con `inlineLimit={1}` queda como
+  // botón directo («Editar rol X») en vez de un menú de un solo ítem.
+  const rowActions = (role: RoleRow): RowAction[] => [
+    { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => openEdit(role) },
+  ]
 
   return (
     <>
@@ -55,11 +60,7 @@ export function RoleList({ roles, groupedPermissions, permissions }: RoleListPro
               title={r.label}
               description={r.description}
               status={r.isGlobal ? <MetaBadge meta={{ label: "Global", variant: "info" }} /> : <MetaBadge meta={{ label: "Faena", variant: "default" }} />}
-              actions={
-                <Button type="button" variant="ghost" size="sm" onClick={() => openEdit(r)}>
-                  <PencilSimple size={15} />Editar
-                </Button>
-              }
+              actions={<RowActions label={`rol ${r.label}`} inlineLimit={1} actions={rowActions(r)} />}
             >
               <ResponsiveDataListField label="Slug">
                 <span className="font-mono">{r.name}{r.isProtected ? " · protegido" : ""}</span>
@@ -105,14 +106,7 @@ export function RoleList({ roles, groupedPermissions, permissions }: RoleListPro
                 <TableCell className="text-right font-mono text-xs">{r.permissionCount}</TableCell>
                 <TableCell className="text-right font-mono text-xs">{r.userCount}</TableCell>
                 <TableCell>
-                  <button
-                    type="button"
-                    onClick={() => openEdit(r)}
-                    className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                    aria-label={`Editar ${r.label}`}
-                  >
-                    <PencilSimple size={15} />
-                  </button>
+                  <RowActions label={`rol ${r.label}`} inlineLimit={1} actions={rowActions(r)} />
                 </TableCell>
               </TableRow>
             </React.Fragment>

@@ -2,11 +2,12 @@
 
 import { revalidatePath } from "next/cache"
 import { eq } from "drizzle-orm"
-import bcrypt from "bcryptjs"
 import { z } from "zod"
 import { db } from "@/db"
 import { users } from "@/db/schema"
 import { auth } from "@/lib/auth/auth"
+import { hashPassword, verifyPassword } from "@/lib/auth/password-hash"
+import { normalizePassword } from "@/lib/auth/password-policy"
 import { recordAudit } from "@/lib/audit"
 import type { ActionState } from "@/lib/validation/masters"
 
@@ -40,7 +41,7 @@ const changePasswordSchema = z
     message: "Las contraseñas no coinciden",
     path: ["confirmPassword"],
   })
-  .refine((d) => d.currentPassword !== d.newPassword, {
+  .refine((d) => normalizePassword(d.currentPassword) !== d.newPassword, {
     message: "La nueva contraseña debe ser diferente a la actual",
     path: ["newPassword"],
   })
@@ -52,10 +53,13 @@ export async function changePasswordAction(
   const session = await auth()
   if (!session?.user?.id) return { ok: false, message: "No autenticado" }
 
+  // M23: la clave nueva se guarda normalizada, igual que en el registro y el
+  // restablecimiento, para que el login la reconozca. La actual se verifica con
+  // la misma regla que el login (`verifyPassword`), así que va tal cual.
   const parsed = changePasswordSchema.safeParse({
-    currentPassword: formData.get("currentPassword"),
-    newPassword:     formData.get("newPassword"),
-    confirmPassword: formData.get("confirmPassword"),
+    currentPassword: String(formData.get("currentPassword") ?? ""),
+    newPassword:     normalizePassword(String(formData.get("newPassword") ?? "")),
+    confirmPassword: normalizePassword(String(formData.get("confirmPassword") ?? "")),
   })
 
   if (!parsed.success) {
@@ -73,12 +77,12 @@ export async function changePasswordAction(
 
   if (!user) return { ok: false, message: "Usuario no encontrado" }
 
-  const valid = await bcrypt.compare(parsed.data.currentPassword, user.hashedPassword)
+  const valid = await verifyPassword(parsed.data.currentPassword, user.hashedPassword)
   if (!valid) {
     return { ok: false, message: "La contraseña actual es incorrecta" }
   }
 
-  const hashedPassword = await bcrypt.hash(parsed.data.newPassword, 12)
+  const hashedPassword = await hashPassword(parsed.data.newPassword)
   await db
     .update(users)
     .set({ hashedPassword, updatedAt: new Date().toISOString() })

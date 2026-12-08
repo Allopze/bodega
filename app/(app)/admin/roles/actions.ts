@@ -10,7 +10,6 @@ import type { ActionState } from "@/lib/validation/masters"
 import {
   assertPermissionsExist,
   createRoleWithPermissions,
-  PROTECTED_ROLE_SLUGS,
   updateRoleWithPermissions,
   type RoleInput,
 } from "@/lib/services/admin-roles"
@@ -98,10 +97,3 @@ export async function saveRoleAction(_prev: ActionState, formData: FormData): Pr
     return { ok: false, message: (err as Error).message }
   }
 }
-
-export async function setRolePermissionsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  // Convenience path used by the list view when only permission assignments change.
-  return saveRoleAction(_prev, formData)
-}
-
-export { PROTECTED_ROLE_SLUGS }

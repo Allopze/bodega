@@ -71,7 +71,9 @@ test("trabajadores: clasificar en bloque desde «Sin cargo»", async ({ page }) 
   await expect(cargoRow.getByRole("group", { name: "Exige licencia A4 o A5" })).toBeVisible()
 
   // Y al volver a abrir el cargo, las fichas siguen marcadas.
-  await page.getByRole("button", { name: `Editar cargo ${cargoName}` }).click()
+  // «Editar» vive en el menú «⋯» de la fila (TB4, `RowActions`).
+  await cargoRow.getByRole("button", { name: `Acciones de cargo ${cargoName}` }).click()
+  await page.getByRole("menuitem", { name: "Editar" }).click()
   const editar = page.getByRole("dialog", { name: "Editar cargo" })
   const editarLicencia = editar.getByRole("group", { name: "Licencia de conducir" })
   await expect(editarLicencia.getByRole("button", { name: /^A4/ })).toHaveAttribute("aria-pressed", "true")

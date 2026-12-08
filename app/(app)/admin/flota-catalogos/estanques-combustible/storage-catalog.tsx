@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { CatalogFormSheet } from "@/components/admin/catalog-form-sheet"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { MetaBadge } from "@/components/states/state-badge"
+import { RowActions } from "@/components/ui/row-actions"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { formatQty } from "@/lib/utils"
 import { setFuelStorageLocationStatusAction, createFuelStorageLocationAction, updateFuelStorageLocationAction } from "./actions"
@@ -24,18 +25,15 @@ export function StorageCatalog({ rows, worksites, products }: { rows: Row[]; wor
   const [worksiteId, setWorksiteId] = useState("")
   const [productId, setProductId] = useState("")
   const statusOp = useOperation({ feedback: "toast" })
-  const [pendingId, setPendingId] = useState<string | null>(null)
   const [toDeactivate, setToDeactivate] = useState<Row | null>(null)
 
   // Desactivar un estanque lo saca de recepciones y entregas: la acción pide
   // confirmación y luego informa su resultado. Antes el botón se pulsaba y el
   // `ok:false` de la acción —falta de permiso, fallo de escritura— se perdía.
   function applyStatus(row: Row, isActive: boolean) {
-    setPendingId(row.id)
     statusOp.run(
       async () => setFuelStorageLocationStatusAction(row.id, isActive),
-      () => { setPendingId(null); setToDeactivate(null) },
-      () => setPendingId(null),
+      () => setToDeactivate(null),
     )
   }
 
@@ -61,7 +59,7 @@ export function StorageCatalog({ rows, worksites, products }: { rows: Row[]; wor
         <TableHeader>
           <TableRow>
             <TableHead>Estanque</TableHead><TableHead>Faena</TableHead><TableHead>Producto</TableHead><TableHead>Capacidad</TableHead>
-            <TableHead>Estado</TableHead><TableHead className="w-24">Acciones</TableHead>
+            <TableHead>Estado</TableHead><TableHead className="w-14"><span className="sr-only">Acciones</span></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -72,10 +70,16 @@ export function StorageCatalog({ rows, worksites, products }: { rows: Row[]; wor
             <TableCell className="font-mono">{row.capacityLiters ? formatQty(row.capacityLiters, "L") : "—"}</TableCell>
             <TableCell><MetaBadge meta={row.isActive ? { label: "Activo", variant: "success" } : { label: "Inactivo", variant: "default" }} /></TableCell>
             <TableCell>
-              <div className="flex gap-1">
-                <button type="button" aria-label={`Editar ${row.name}`} onClick={() => edit(row)} className="rounded p-1.5 hover:bg-[var(--color-surface-2)]"><PencilSimple size={17} /></button>
-                <Button type="button" variant="ghost" size="icon-sm" aria-label={`${row.isActive ? "Desactivar" : "Activar"} ${row.name}`} loading={pendingId === row.id} disabled={statusOp.pending && pendingId !== row.id} onClick={() => { if (row.isActive) setToDeactivate(row); else applyStatus(row, true) }}>{row.isActive ? <ToggleRight size={19} /> : <ToggleLeft size={19} />}</Button>
-              </div>
+              {/* TB4: editar y activar/desactivar van en el menú de la fila. */}
+              <RowActions
+                label={`estanque ${row.name}`}
+                actions={[
+                  { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => edit(row) },
+                  row.isActive
+                    ? { label: "Desactivar", icon: <ToggleLeft size={15} />, disabled: statusOp.pending, onSelect: () => setToDeactivate(row) }
+                    : { label: "Activar", icon: <ToggleRight size={15} />, disabled: statusOp.pending, onSelect: () => applyStatus(row, true) },
+                ]}
+              />
             </TableCell>
           </TableRow>)}
         </TableBody>

@@ -3,7 +3,6 @@
 import * as React from "react"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { formatDateTime } from "@/lib/utils"
-import {useEffect} from "react"
 import { PencilSimple, Warning } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -13,6 +12,7 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions } from "@/components/ui/row-actions"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { toast } from "@/lib/toast"
 import { INITIAL_STATE } from "@/lib/form-state"
@@ -61,18 +61,26 @@ export function SequenceList({ rows }: { rows: SequenceRow[] }) {
   const [editSeq, setEditSeq] = React.useState<SequenceRow | null>(null)
   const [confirmText, setConfirmText] = React.useState("")
   const [state, formAction] = useFormAction(correctCodeSequenceAction, { initialState: INITIAL_STATE })
+  /*
+   * El resultado de `useActionState` vive mientras viva la lista: el rechazo de
+   * una serie reaparecía al abrir otra. Al abrir el diálogo se marca el estado
+   * vigente como visto, y sólo un envío nuevo vuelve a pintar el aviso.
+   */
+  const [seenState, setSeenState] = React.useState(state)
+  const rejection = state !== seenState && !state.ok && !state.fieldErrors ? state.message : undefined
 
-  useEffect(() => {
-    if (state.message) {
-      (state.ok ? toast.success : toast.error).call(null, state.message)
-      if (state.ok) {
-        setSheetOpen(false)
-        setEditSeq(null)
-        setConfirmText("")
-      }
+  // Un solo aviso por resultado: el éxito cierra el diálogo y lo dice el toast;
+  // el rechazo queda dentro del diálogo, junto a lo que hay que corregir.
+  React.useEffect(() => {
+    if (state.ok && state.message) {
+      toast.success(state.message)
+      setSheetOpen(false)
+      setEditSeq(null)
+      setConfirmText("")
     }
   }, [state])
   function openEdit(seq: SequenceRow) {
+    setSeenState(state)
     setEditSeq(seq)
     setConfirmText("")
     setSheetOpen(true)
@@ -138,14 +146,12 @@ export function SequenceList({ rows }: { rows: SequenceRow[] }) {
                     {codeFor(r)}
                   </TableCell>
                   <TableCell>
-                    <button
-                      type="button"
-                      onClick={() => openEdit(r)}
-                      className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                      aria-label={`Corregir ${codeFor(r)}`}
-                    >
-                      <PencilSimple size={15} />
-                    </button>
+                    {/* TB4: la única acción de la fila va como botón directo (`inlineLimit`). */}
+                    <RowActions
+                      label={codeFor(r)}
+                      inlineLimit={1}
+                      actions={[{ label: "Corregir", icon: <PencilSimple size={15} />, onSelect: () => openEdit(r) }]}
+                    />
                   </TableCell>
                 </TableRow>
               </React.Fragment>
@@ -165,8 +171,8 @@ export function SequenceList({ rows }: { rows: SequenceRow[] }) {
               </DialogHeader>
               <input type="hidden" name="prefix" value={editSeq.prefix} />
               <input type="hidden" name="year" value={editSeq.year} />
-              {state.message && !state.ok && !state.fieldErrors && (
-                <p role="alert" className="text-sm text-[var(--color-danger)]">{state.message}</p>
+              {rejection && (
+                <p role="alert" className="text-sm text-[var(--color-danger)]">{rejection}</p>
               )}
               <Field label="Nuevo próximo folio" htmlFor="seq-next" required>
                 <Input

@@ -1,9 +1,10 @@
 import { and, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
-import { roles, userInvitations, userRoles, users, worksiteUsers } from "@/db/schema"
+import { permissions, rolePermissions, roles, userInvitations, userRoles, users, worksiteUsers } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { generateInvitationToken, hashInvitationToken } from "@/lib/auth/bootstrap"
+import { canGrantRole, rolePermissionsBeyondCeiling, type GrantCeiling, type PermissionLike } from "@/lib/auth/grant-ceiling"
 import { createPendingPasswordMarker } from "@/lib/auth/password-setup"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
@@ -11,7 +12,7 @@ import { logger } from "@/lib/logger"
 /** Tope de días de una suplencia, al crearla y en cada extensión. */
 export const MAX_SUBSTITUTE_VALIDITY_DAYS = 90
 
-const createSubstituteSchema = z.object({
+export const createSubstituteSchema = z.object({
   name: z.string().trim().min(3).max(100),
   email: z.string().trim().email(),
   substituteForUserId: z.string().min(1),
@@ -61,7 +62,75 @@ async function assertNoAdminEscalation(
   if (adminRole) throw new Error("Solo un administrador puede gestionar una suplencia de un usuario administrador.")
 }
 
-export async function createTemporarySubstituteUser(input: unknown, createdByUserId: string, canManageAdmins: boolean) {
+/**
+ * Lo que quien crea la suplencia puede conceder. La suplencia es un alta de
+ * usuario que hereda los roles y las faenas del titular, así que se mide igual
+ * que `createUser`/`inviteUser` en /admin/usuarios (UIUX-04): cada rol heredado
+ * bajo el techo de concesión (`canGrantRole`) y cada faena dentro del alcance de
+ * quien crea (`validateWorksiteAssignmentScope`). Sin esto, quien tiene
+ * `admin:users` sin `admin:manage_admins` se fabricaba, vía un suplente, una
+ * cuenta con roles que no puede asignar.
+ */
+export interface SubstituteGrantScope {
+  ceiling: GrantCeiling
+  canAssignWorksite: (worksiteId: string) => boolean
+}
+
+export const SUBSTITUTE_WORKSITE_SCOPE_MESSAGE =
+  "El usuario a reemplazar tiene faenas fuera de tu alcance: solo puedes crear la suplencia de quien trabaja en tus faenas."
+
+/**
+ * Se evalúa dentro de la transacción y sobre las mismas filas que se copian:
+ * un rol que se le agregue al titular entre la validación y el alta no se cuela.
+ */
+async function assertSubstituteWithinGrantScope(
+  tx: Pick<typeof db, "select">,
+  roleIds: readonly string[],
+  worksiteIds: readonly string[],
+  grant: SubstituteGrantScope,
+) {
+  if (worksiteIds.some((worksiteId) => !grant.canAssignWorksite(worksiteId))) {
+    throw new Error(SUBSTITUTE_WORKSITE_SCOPE_MESSAGE)
+  }
+  if (grant.ceiling.canManageAdmins || roleIds.length === 0) return
+
+  const rows = await tx
+    .select({
+      roleId: roles.id,
+      roleName: roles.name,
+      roleLabel: roles.label,
+      permissionName: permissions.name,
+      permissionModule: permissions.module,
+    })
+    .from(roles)
+    .leftJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
+    .leftJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
+    .where(inArray(roles.id, [...roleIds]))
+
+  const byRole = new Map<string, { name: string; label: string; permissions: PermissionLike[] }>()
+  for (const row of rows) {
+    const role = byRole.get(row.roleId) ?? { name: row.roleName, label: row.roleLabel, permissions: [] }
+    if (row.permissionName && row.permissionModule) {
+      role.permissions.push({ name: row.permissionName, module: row.permissionModule })
+    }
+    byRole.set(row.roleId, role)
+  }
+  const inherited = [...byRole.values()]
+  if (inherited.some((role) => role.name === "administrador")) {
+    throw new Error("Solo un administrador puede gestionar una suplencia de un usuario administrador.")
+  }
+  const beyondCeiling = inherited.filter((role) => !canGrantRole(role, grant.ceiling))
+  if (beyondCeiling.length === 0) return
+  const faltantes = [...new Set(beyondCeiling.flatMap((role) => rolePermissionsBeyondCeiling(role, grant.ceiling)))]
+    .slice(0, 3)
+    .join(", ")
+  const labels = beyondCeiling.map((role) => role.label).join(", ")
+  throw new Error(faltantes
+    ? `Solo puedes crear la suplencia de quien tiene roles que tú puedes asignar: ${labels} (incluye ${faltantes}).`
+    : `Solo puedes crear la suplencia de quien tiene roles que tú puedes asignar: ${labels}.`)
+}
+
+export async function createTemporarySubstituteUser(input: unknown, createdByUserId: string, grant: SubstituteGrantScope) {
   const data = createSubstituteSchema.parse(input)
   const now = new Date()
   const nowIso = now.toISOString()
@@ -95,7 +164,12 @@ export async function createTemporarySubstituteUser(input: unknown, createdByUse
       tx.select({ roleId: userRoles.roleId }).from(userRoles).where(eq(userRoles.userId, originalUser.id)),
       tx.select({ worksiteId: worksiteUsers.worksiteId, isPrimary: worksiteUsers.isPrimary }).from(worksiteUsers).where(eq(worksiteUsers.userId, originalUser.id)),
     ])
-    await assertNoAdminEscalation(tx, originalUser.id, canManageAdmins)
+    await assertSubstituteWithinGrantScope(
+      tx,
+      roleRows.map((role) => role.roleId),
+      worksiteRows.map((worksite) => worksite.worksiteId),
+      grant,
+    )
     if (roleRows.length > 0) {
       await tx.insert(userRoles).values(roleRows.map((role) => ({ userId: id, roleId: role.roleId })))
     }

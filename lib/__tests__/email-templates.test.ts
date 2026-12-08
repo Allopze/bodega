@@ -8,6 +8,7 @@ const mockFindFirst = vi.hoisted(() => vi.fn())
 const mockFindMany = vi.hoisted(() => vi.fn())
 const mockInsert = vi.hoisted(() => vi.fn())
 const mockRecordAudit = vi.hoisted(() => vi.fn())
+const mockTransaction = vi.hoisted(() => vi.fn())
 
 vi.mock("@/db", () => ({
   db: {
@@ -18,6 +19,7 @@ vi.mock("@/db", () => ({
       },
     },
     insert: mockInsert,
+    transaction: mockTransaction,
   },
 }))
 vi.mock("@/lib/audit", () => ({ recordAudit: mockRecordAudit }))
@@ -185,21 +187,60 @@ describe("resetTemplate", () => {
 })
 
 describe("seedDefaultTemplates", () => {
+  const actor = { userId: "admin-1", userEmail: "admin@chome.cl" }
+
+  /** Transacción falsa: `select().from()` devuelve las claves que ya existen. */
+  function setupSeedTx(existingKeys: string[], conflictKeys: string[] = []) {
+    const insertedKeys: string[] = []
+    const tx = {
+      select: () => ({ from: async () => existingKeys.map((key) => ({ key })) }),
+      insert: () => ({
+        values: (row: { key: string }) => ({
+          onConflictDoNothing: () => ({
+            returning: async () => {
+              if (conflictKeys.includes(row.key)) return []
+              insertedKeys.push(row.key)
+              return [{ key: row.key }]
+            },
+          }),
+        }),
+      }),
+    }
+    mockTransaction.mockImplementation(async (callback: (client: unknown) => Promise<unknown>) => callback(tx))
+    return { tx, insertedKeys }
+  }
+
   beforeEach(() => { vi.clearAllMocks() })
 
-  it("only inserts templates that don't exist", async () => {
-    mockFindMany.mockResolvedValue([{ key: "invitation" }]) // notification is missing
-    const valuesChain = vi.fn().mockResolvedValue(undefined)
-    mockInsert.mockReturnValue({ values: valuesChain })
+  it("crea sólo las que faltan, las devuelve y audita cada alta en la transacción (M25)", async () => {
+    const { tx, insertedKeys } = setupSeedTx(["invitation"])
 
-    await seedDefaultTemplates()
-    expect(mockInsert).toHaveBeenCalledTimes(1) // only notification
+    const result = await seedDefaultTemplates(actor)
+
+    expect(result).toEqual({ created: ["notification"] })
+    expect(insertedKeys).toEqual(["notification"])
+    expect(mockRecordAudit).toHaveBeenCalledTimes(1)
+    expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "admin-1",
+      userEmail: "admin@chome.cl",
+      action: "create",
+      entityType: "email_template",
+      entityId: "notification",
+    }), tx)
   })
 
-  it("skips all if all exist", async () => {
-    mockFindMany.mockResolvedValue([{ key: "invitation" }, { key: "notification" }])
-    await seedDefaultTemplates()
-    expect(mockInsert).not.toHaveBeenCalled()
+  it("si no falta ninguna, no inserta ni audita", async () => {
+    setupSeedTx(["invitation", "notification"])
+
+    await expect(seedDefaultTemplates(actor)).resolves.toEqual({ created: [] })
+    expect(mockRecordAudit).not.toHaveBeenCalled()
+  })
+
+  it("la que creó otra restauración simultánea no se cuenta ni se audita", async () => {
+    setupSeedTx([], ["invitation"])
+
+    await expect(seedDefaultTemplates(actor)).resolves.toEqual({ created: ["notification"] })
+    expect(mockRecordAudit).toHaveBeenCalledTimes(1)
   })
 })
 

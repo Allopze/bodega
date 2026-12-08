@@ -2,15 +2,18 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { CaretRight } from "@phosphor-icons/react"
+import { CaretRight, WarningCircle } from "@phosphor-icons/react"
+import { Callout } from "@/components/ui/callout"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { formatDateTime } from "@/lib/utils"
 import { auditActionLabel, auditActionVariant, auditEntityLabel } from "@/components/admin/audit-labels"
+import type { AuditEntityTypeOption } from "./audit-filters"
 import type { StateChange } from "./state-diff"
 
 type AuditRow = {
@@ -21,7 +24,7 @@ type AuditRow = {
   entityId: string
   entityCode:  string | null
   /**
-  * Sólo los campos que cambiaron, ya comparados en el servidor (UIUX-68): el
+   * Sólo los campos que cambiaron, ya comparados en el servidor (UIUX-68): el
    * `old_state`/`new_state` completo no viaja al navegador para no dibujarse.
    */
   changes: StateChange[]
@@ -30,7 +33,8 @@ type AuditRow = {
 }
 
 export interface AuditFilters {
-  entity: string
+  /** `?entidad=`: la historia completa de un registro (M-18). */
+  entidad: string
   tipo: string
   usuario: string
   desde: string
@@ -39,24 +43,37 @@ export interface AuditFilters {
 
 const COLUMNS = [
   { key: "createdAt",  label: "Fecha/hora",  sortable: true  },
-  { key: "userEmail",  label: "Usuario",
-  sortable: true  },
-  { key: "action",
-  label: "Acción",      sortable: true, width: "w-36" },
-  { key: "entityType", label: "Entidad",
-  sortable: true, width: "w-40" },
+  { key: "userEmail",  label: "Usuario",     sortable: true  },
+  { key: "action",     label: "Acción",      sortable: true, width: "w-36" },
+  { key: "entityType", label: "Entidad",     sortable: true, width: "w-40" },
   { key: "entityCode", label: "Código/ID",   sortable: true  },
-  { key: "reason",
-  label: "Motivo",      sortable: false },
+  { key: "reason",     label: "Motivo",      sortable: false },
 ]
 
-function FilterBar({ filters }: { filters: AuditFilters }) {
+/** Radix no admite un ítem con valor vacío: «Todos los tipos» usa este centinela. */
+const ALL_TYPES = "__todos__"
+
+const DATE_FIELD_LABEL = { desde: "Desde", hasta: "Hasta" } as const
+
+function FilterBar({
+  filters,
+  entityTypes,
+  onClear,
+}: {
+  filters: AuditFilters
+  entityTypes: AuditEntityTypeOption[]
+  onClear: () => void
+}) {
   const router = useRouter()
+  // Un tipo filtrado que ya no aparece en la bitácora sigue visible como opción.
+  const typeOptions = filters.tipo && !entityTypes.some((option) => option.value === filters.tipo)
+    ? [...entityTypes, { value: filters.tipo, label: filters.tipo }]
+    : entityTypes
   function apply(form: FormData) {
     const params = new URLSearchParams()
-    for (const key of ["entity", "tipo", "usuario", "desde", "hasta"] as const) {
+    for (const key of ["entidad", "tipo", "usuario", "desde", "hasta"] as const) {
       const value = String(form.get(key) ?? "").trim()
-      if (value) params.set(key, value)
+      if (value && value !== ALL_TYPES) params.set(key, value)
     }
     const query = params.toString()
     router.replace(query ? `/admin/auditoria?${query}` : "/admin/auditoria", { scroll: false })
@@ -70,7 +87,17 @@ function FilterBar({ filters }: { filters: AuditFilters }) {
         <Input id="audit-usuario" name="usuario" defaultValue={filters.usuario} placeholder="Ej: jefa.bodega" />
       </Field>
       <Field label="Tipo de entidad" htmlFor="audit-tipo">
-        <Input id="audit-tipo" name="tipo" defaultValue={filters.tipo} placeholder="Ej: purchase_order" />
+        <Select name="tipo" defaultValue={filters.tipo || ALL_TYPES} searchable>
+          <SelectTrigger id="audit-tipo">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_TYPES}>Todos los tipos</SelectItem>
+            {typeOptions.map((option) => (
+              <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </Field>
       <Field label="Desde" htmlFor="audit-desde">
         <Input id="audit-desde" name="desde" type="date" defaultValue={filters.desde} />
@@ -83,20 +110,48 @@ function FilterBar({ filters }: { filters: AuditFilters }) {
         <Button
           type="button"
           variant="ghost"
-          onClick={() => router.replace("/admin/auditoria", { scroll: false })}
+          onClick={() => {
+            onClear()
+            router.replace("/admin/auditoria", { scroll: false })
+          }}
         >
           Limpiar
         </Button>
       </div>
-      {filters.entity && <input type="hidden" name="entity" value={filters.entity} />}
+      {filters.entidad && <input type="hidden" name="entidad" value={filters.entidad} />}
     </form>
   )
 }
 
-export function AuditLog({ entries, filters }: { entries: AuditRow[]; filters: AuditFilters }) {
+export function AuditLog({
+  entries,
+  filters,
+  entityTypes,
+  invalidDates = [],
+}: {
+  entries: AuditRow[]
+  filters: AuditFilters
+  entityTypes: AuditEntityTypeOption[]
+  /** Fechas de la URL que no eran un día y se ignoraron (M24). */
+  invalidDates?: ("desde" | "hasta")[]
+}) {
+  const [clears, setClears] = React.useState(0)
   return (
     <>
-      <FilterBar filters={filters} />
+      {invalidDates.length > 0 && (
+        <Callout tone="warning" role="status" icon={<WarningCircle size={16} weight="fill" />} className="mb-4">
+          {`Se ignoró ${invalidDates.map((field) => `«${DATE_FIELD_LABEL[field]}»`).join(" y ")}: no es una fecha válida.`}
+        </Callout>
+      )}
+      {/* Los campos no son controlados: sin remontar con los filtros nuevos,
+          «Limpiar» cambiaba la URL y dejaba lo escrito en los campos. El
+          contador cubre lo escrito sin aplicar, cuando la URL ya está limpia. */}
+      <FilterBar
+        key={`${JSON.stringify(filters)}:${clears}`}
+        filters={filters}
+        entityTypes={entityTypes}
+        onClear={() => setClears((count) => count + 1)}
+      />
       <DataTable
         caption="Log de auditoría"
         columns={COLUMNS}

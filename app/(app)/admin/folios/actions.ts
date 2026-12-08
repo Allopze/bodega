@@ -1,6 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { safeActionMessage } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { requirePermission } from "@/lib/auth/can"
 import { setCodeSequenceNextValue } from "@/lib/code-sequences"
@@ -63,6 +64,7 @@ export async function correctCodeSequenceAction(_prev: ActionState, formData: Fo
     const code = generateCode(prefix, nextValue, year)
     return { ok: true, message: `Serie corregida: el próximo folio será ${code}` }
   } catch (err) {
-    return { ok: false, message: (err as Error).message }
+    // El texto de un error del driver trae el SQL y sus parámetros.
+    return { ok: false, message: safeActionMessage(err, "No se pudo corregir la serie. Inténtalo de nuevo.") }
   }
 }

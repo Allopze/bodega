@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react"
 import Link from "next/link"
 import { signIn } from "next-auth/react"
 import { authErrorMessage, GENERIC_LOGIN_ERROR } from "@/lib/hooks/use-login"
+import { normalizePassword } from "@/lib/auth/password-policy"
 import { IconAlert } from "./icons"
 
 /** A dónde vuelve siempre: la app, nunca el escritorio de la plataforma. */
@@ -27,8 +28,10 @@ export function AppLogin() {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const email = String(form.get("email") ?? "").trim().toLowerCase()
+    // La clave viaja tal cual; `authorize` aplica la regla de espacios del borde
+    // (M23). Aquí sólo se descarta la que es puro espacio.
     const password = String(form.get("password") ?? "")
-    if (!email || !password) { setError("Escribe tu correo y tu contraseña."); return }
+    if (!email || !normalizePassword(password)) { setError("Escribe tu correo y tu contraseña."); return }
     setError(null)
     setPending(true)
     try {
