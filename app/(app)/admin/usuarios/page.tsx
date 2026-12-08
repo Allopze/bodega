@@ -192,6 +192,7 @@ export default async function UsuariosPage() {
         allPermissions={availablePermissions}
         allWorksites={availableWorksites}
         allWorkers={availableWorkers}
+        currentUserId={session.user.id}
       />
     </PageContainer>
   )

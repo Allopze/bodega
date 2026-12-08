@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import Link from "next/link"
 import { formatDate } from "@/lib/utils"
 import { deleteUser } from "./actions/delete"
 import { toggleUserActive } from "./actions/toggle-active"
@@ -60,6 +61,21 @@ interface UserListProps {
   allPermissions: Permission[]
   allWorksites: Worksite[]
   allWorkers: WorkerOption[]
+  /**
+   * Quien mira la lista. Su propia fila no se edita, activa ni borra desde aquí
+   * (el servidor lo rechaza: nadie se cambia sus roles a sí mismo); en vez de
+   * ofrecer tres botones que fallan, la fila lleva a Mi perfil.
+   */
+  currentUserId?: string
+}
+
+/** Lo que va en la columna de acciones de la propia fila. */
+function OwnAccountLink() {
+  return (
+    <Button asChild variant="ghost" size="sm" className="text-[var(--color-text-muted)]">
+      <Link href="/perfil" title="Tu ficha la edita otro administrador">Mi perfil</Link>
+    </Button>
+  )
 }
 
 const COLUMNS = [
@@ -71,7 +87,7 @@ const COLUMNS = [
   { key: "",          label: "",          sortable: false, width: "w-32" },
 ]
 
-export function UserList({ users, invitations, allRoles, allPermissions, allWorksites, allWorkers }: UserListProps) {
+export function UserList({ users, invitations, allRoles, allPermissions, allWorksites, allWorkers, currentUserId }: UserListProps) {
   const [sheetOpen, setSheetOpen]   = React.useState(false)
   const [editUser,  setEditUser]    = React.useState<UserRow | null>(null)
   const [deleteUserConfirm, setDeleteUserConfirm] = React.useState<UserRow | null>(null)
@@ -148,6 +164,9 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
                   el rojo dejó de significar algo. Aparece al posar o enfocar, y en
                   la confirmación. */}
               <TableCell>
+                {u.id === currentUserId ? (
+                  <div className="flex justify-end"><OwnAccountLink /></div>
+                ) : (
                 <div className="flex items-center gap-2 justify-end">
                   <button
                     type="button"
@@ -183,6 +202,7 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
                     <Trash size={16} />
                   </button>
                 </div>
+                )}
               </TableCell>
             </TableRow>
           )
@@ -224,6 +244,7 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
               </dl>
 
               <div className="mt-3 flex items-center justify-end gap-2 border-t border-[var(--color-border)] pt-2">
+                {u.id === currentUserId ? <OwnAccountLink /> : (<>
                 <Button
                   type="button"
                   variant="ghost"
@@ -263,6 +284,7 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
                 >
                   <Trash size={16} />
                 </Button>
+                </>)}
               </div>
             </article>
           )
