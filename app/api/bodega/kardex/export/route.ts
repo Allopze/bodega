@@ -1,5 +1,5 @@
 /**
- * GET /api/bodega/kardex/export?faena=<id>&producto=<id>&from=<YYYY-MM-DD>&to=<YYYY-MM-DD>
+ * GET /api/bodega/kardex/export?faena=<id>&producto=<id>&from=<YYYY-MM-DD>&to=<YYYY-MM-DD>&q=<texto>&tipo=<tipo>
  *
  * Returns inventory movement history as an Excel download, scoped by RBAC.
  */
@@ -34,11 +34,14 @@ export async function GET(req: NextRequest) {
   // así que el rango de fechas existía en pantalla y no filtraba nada.
   const from = isoDate(req.nextUrl.searchParams.get("from"))
   const to   = isoDate(req.nextUrl.searchParams.get("to"))
+  // La búsqueda y el tipo de la pantalla: sin ellos el Excel bajaba más de lo que se veía.
+  const q    = req.nextUrl.searchParams.get("q")?.trim().slice(0, 200) || undefined
+  const type = req.nextUrl.searchParams.get("tipo") || undefined
 
   try {
     const { buffer, filename, truncated } = await getKardexExport(
       session,
-      { worksiteId, productId, from, to },
+      { worksiteId, productId, from, to, q, type },
       MAX_EXPORT_ROWS,
     )
 

@@ -143,24 +143,11 @@ export default async function DispatchGuidesPage({
         current={{ estado: estado ?? "", estadoByDefault: defaultedToDispatched, faena, desde, hasta, q, antiguedad: ageFilter }}
       />
 
-      {/* UIUX-87: en el teléfono manda lo accionable —la lista de guías por
-          confirmar— y el análisis va después; desde `lg` se conserva el orden de
-          escritorio (gráficos y luego lista). Es orden visual, un solo render. */}
-      <div className="flex flex-col">
-        <div className="order-2 max-lg:mt-4 lg:order-1">
-          <GuideCharts
-            transit={transit}
-            windowText={transitWindow}
-            from={transitFrom}
-            to={hasta || undefined}
-            ageCounts={ageCounts}
-            ageActive={ageFilter}
-            faena={faena}
-            excelPermission={can(session, "warehouse:export") ? "warehouse:export" : undefined}
-          />
-        </div>
-
-        <div className="order-1 lg:order-2">
+      {/* UIUX-87: lo accionable —la lista de guías por confirmar— va primero en
+          todos los anchos, y el análisis después. Va primero en el DOM, no por
+          `order-*`: así el orden de lectura y de tabulación coincide con el visual. */}
+      <div className="flex flex-col gap-4">
+        <div>
           {total === 0 ? (
             <div className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
               <EmptyState
@@ -189,6 +176,19 @@ export default async function DispatchGuidesPage({
               />
             </>
           )}
+        </div>
+
+        <div>
+          <GuideCharts
+            transit={transit}
+            windowText={transitWindow}
+            from={transitFrom}
+            to={hasta || undefined}
+            ageCounts={ageCounts}
+            ageActive={ageFilter}
+            faena={faena}
+            excelPermission={can(session, "warehouse:export") ? "warehouse:export" : undefined}
+          />
         </div>
       </div>
     </PageContainer>

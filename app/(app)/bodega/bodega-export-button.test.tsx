@@ -24,26 +24,28 @@ describe("BodegaExportButton", () => {
   })
 
   it("en Stock baja la foto de hoy de la faena a la vista, sin rango de fechas", () => {
-    render(<BodegaExportButton view="stock" worksites={WORKSITES} canExport baseParams={{ faena: "ws-1" }} />)
+    render(<BodegaExportButton view="stock" worksites={WORKSITES} canExport baseParams={{ faena: "ws-1", q: "guantes" }} />)
 
     const href = downloadHref()
     expect(href.pathname).toBe("/api/bodega/stock/export")
-    expect(Object.fromEntries(href.searchParams)).toEqual({ faena: "ws-1" })
+    expect(Object.fromEntries(href.searchParams)).toEqual({ faena: "ws-1", q: "guantes" })
     expect(screen.queryByLabelText(/desde/i)).toBeNull()
   })
 
-  it("en Movimientos lleva faena, producto y período con los nombres que lee el endpoint", () => {
+  it("en Movimientos lleva faena, producto, período, búsqueda y tipo con los nombres que lee el endpoint", () => {
     render(
       <BodegaExportButton
         view="kardex"
         worksites={WORKSITES}
         canExport
-        baseParams={{ faena: "ws-2", producto: "p-1", from: "2026-11-01", to: "2026-11-30" }}
+        baseParams={{ faena: "ws-2", producto: "p-1", from: "2026-11-01", to: "2026-11-30", q: "bota", tipo: "egreso_entrega" }}
       />,
     )
 
     const href = downloadHref()
     expect(href.pathname).toBe("/api/bodega/kardex/export")
-    expect(Object.fromEntries(href.searchParams)).toEqual({ faena: "ws-2", producto: "p-1", from: "2026-11-01", to: "2026-11-30" })
+    expect(Object.fromEntries(href.searchParams)).toEqual({
+      faena: "ws-2", producto: "p-1", from: "2026-11-01", to: "2026-11-30", q: "bota", tipo: "egreso_entrega",
+    })
   })
 })

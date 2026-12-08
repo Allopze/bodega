@@ -28,7 +28,8 @@ export function BodegaExportButton({
   canExport: boolean
   /**
    * Filtros de la URL que el archivo debe respetar, con los nombres que leen
-   * los endpoints: `faena` (los dos), `producto`, `from` y `to` (movimientos).
+   * los endpoints: `faena` y `q` (los dos), `producto`, `tipo`, `from` y `to`
+   * (movimientos).
    */
   baseParams?: Record<string, string | undefined>
 }) {

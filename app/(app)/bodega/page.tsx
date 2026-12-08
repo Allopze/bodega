@@ -518,8 +518,8 @@ export default async function BodegaPage({
               worksites={worksiteOptions}
               canExport={canExportStock}
               baseParams={view === "kardex"
-                ? { faena, producto, from: filters.desde, to: filters.hasta }
-                : { faena }}
+                ? { faena, producto, from: filters.desde, to: filters.hasta, q: filters.q, tipo }
+                : { faena, q: filters.q }}
             />
             {canUseMovementSheet && <BodegaMovementTrigger />}
           </>

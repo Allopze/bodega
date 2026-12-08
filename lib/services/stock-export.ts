@@ -9,7 +9,7 @@ import { db } from "@/db"
 import { worksites, worksiteStock, inventoryMovements, mantRecords, mantWorkOrders, products, users } from "@/db/schema"
 import { isGlobalRole, visibleWorksiteIds } from "@/lib/auth/scope"
 import { buildXlsxBuffer, type ReportData } from "@/lib/reports/export"
-import { periodSql } from "@/lib/adquisiciones/list-query"
+import { eqFilter, periodSql, textSearchSql } from "@/lib/adquisiciones/list-query"
 import { kardexTypeLabel } from "@/lib/bodega/kardex-labels"
 import type { Session } from "next-auth"
 import { todayInChile } from "@/lib/utils"
@@ -20,6 +20,8 @@ import { mantRecordOfMovement } from "@/lib/services/stock-mant-reference"
 
 export interface StockExportFilters {
   worksiteId?: string
+  /** La búsqueda de la pantalla de Stock: nombre o SKU del producto. */
+  q?:          string
 }
 
 /**
@@ -42,6 +44,9 @@ export async function getStockExport(
     ? eq(worksiteStock.worksiteId, filters.worksiteId)
     : undefined
 
+  // Lo mismo que busca la pantalla de Stock (`stockWhere` en app/(app)/bodega/page.tsx).
+  const searchFilter = textSearchSql(filters.q ?? "", [products.name, products.sku])
+
   const rows = await db
     .select({
       id:             worksiteStock.id,
@@ -61,7 +66,7 @@ export async function getStockExport(
     // Es la foto de las existencias de hoy y debe cuadrar con lo que muestra
     // Bodega, que sólo lista faenas activas. El kardex de más abajo sí conserva
     // las faenas cerradas: un movimiento pasado es información válida.
-    .where(and(wsScope, wsFilter, eq(worksites.isActive, true)))
+    .where(and(wsScope, wsFilter, searchFilter, eq(worksites.isActive, true)))
     .orderBy(worksites.name, products.name)
     .limit(maxRows + 1)
 
@@ -71,7 +76,7 @@ export async function getStockExport(
   const availabilityRows = await getStockAvailability(session, { worksiteId: filters.worksiteId })
   // Lo pedido para una faena que nunca tuvo el producto: la pantalla lo
   // muestra en 0, y la planilla tiene que decir lo mismo.
-  const incomingOnly = await getIncomingWithoutStock(availabilityRows)
+  const incomingOnly = await getIncomingWithoutStock(availabilityRows, { q: filters.q })
   // La talla va en columna propia y no pegada al nombre: así la planilla se
   // puede filtrar y dinamizar por talla, que es para lo que se exporta. Sin
   // ella todas las variantes de una familia salían con el mismo texto.
@@ -156,6 +161,10 @@ export interface KardexExportFilters {
    *  traduce a `< hasta + 1 día` para que el día `hasta` entre completo. */
   from?:       string
   to?:         string
+  /** La búsqueda de la pantalla de Movimientos: producto, faena, motivo o notas. */
+  q?:          string
+  /** Tipo de movimiento (`ingreso_oc`, `egreso_entrega`, …), como el filtro de la pantalla. */
+  type?:       string
 }
 
 /**
@@ -188,6 +197,16 @@ export async function getKardexExport(
     filters.to ?? "",
   )
 
+  // La pantalla de Movimientos filtra con estos mismos criterios (`movementWhere`
+  // en app/(app)/bodega/page.tsx): el Excel tiene que bajar lo que se ve.
+  const typeFilter = eqFilter(inventoryMovements.type, filters.type ?? "")
+  const searchFilter = textSearchSql(filters.q ?? "", [
+    products.name,
+    worksites.name,
+    inventoryMovements.reason,
+    inventoryMovements.notes,
+  ])
+
   const rows = await db
     .select({
       id:              inventoryMovements.id,
@@ -215,7 +234,7 @@ export async function getKardexExport(
     .innerJoin(users, eq(inventoryMovements.performedBy, users.id))
     .leftJoin(mantRecords, mantRecordOfMovement)
     .leftJoin(mantWorkOrders, eq(mantWorkOrders.id, mantRecords.workOrderId))
-    .where(and(wsScope, wsFilter, prodFilter, periodFilter))
+    .where(and(wsScope, wsFilter, prodFilter, periodFilter, typeFilter, searchFilter))
     .orderBy(sql`${inventoryMovements.performedAt} DESC`)
     .limit(maxRows + 1)
 
