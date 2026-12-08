@@ -27,7 +27,7 @@ vi.mock("@/lib/services/module-toggles", async (importOriginal) => ({
 }))
 
 vi.mock("@/lib/auth/auth", () => ({ auth: mockAuthFn }))
-vi.mock("@/lib/services/receiving", () => ({ registerReceipt: mockRegisterReceipt }))
+vi.mock("@/lib/services/receiving", () => ({ registerReceiptOnce: mockRegisterReceipt }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
 vi.mock("next/navigation", () => ({ redirect: mockRedirect }))
 vi.mock("@/db", () => ({
@@ -116,11 +116,27 @@ describe("registerReceiptAction", () => {
 
   it("registers receipt successfully", async () => {
     mockAuthFn.mockResolvedValueOnce(makeSession())
-    mockRegisterReceipt.mockResolvedValueOnce("rec-1")
+    mockRegisterReceipt.mockResolvedValueOnce({ receiptId: "rec-1", replayed: false })
     const res = await registerReceiptAction({ ok: false, message: "" }, makeFormData())
     expect(res).toBeUndefined()
     expect(mockRegisterReceipt).toHaveBeenCalledWith(expect.any(Object), "all")
     expect(mockRedirect).toHaveBeenCalledWith("/recepcion/rec-1")
+  })
+
+  it("pasa el id de envío del formulario y, si era un reintento ya registrado, abre esa recepción", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    mockRegisterReceipt.mockResolvedValueOnce({ receiptId: "rec-previa", replayed: true })
+    const res = await registerReceiptAction({ ok: false, message: "" }, makeFormData({ clientSubmissionId: "V1StGXR8_Z5jdHi6B-myT" }))
+    expect(res).toBeUndefined()
+    expect(mockRegisterReceipt).toHaveBeenCalledWith(expect.objectContaining({ clientSubmissionId: "V1StGXR8_Z5jdHi6B-myT" }), "all")
+    expect(mockRedirect).toHaveBeenCalledWith("/recepcion/rec-previa")
+  })
+
+  it("un id de envío con forma rara no viaja: se registra sin deduplicar", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    mockRegisterReceipt.mockResolvedValueOnce({ receiptId: "rec-2", replayed: false })
+    await registerReceiptAction({ ok: false, message: "" }, makeFormData({ clientSubmissionId: "'; drop table receipts --" }))
+    expect(mockRegisterReceipt).toHaveBeenCalledWith(expect.objectContaining({ clientSubmissionId: null }), "all")
   })
 
   it("checks faena-stage permission vs office", async () => {

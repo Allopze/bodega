@@ -28,7 +28,8 @@ vi.mock("@/db", () => ({
   get db() { return testGlobal.__db },
 }))
 
-import { registerWorkerStockDelivery } from "@/lib/services/deliveries"
+import { registerWorkerStockDelivery, registerWorkerStockDeliveryOnce } from "@/lib/services/deliveries"
+import { CLIENT_SUBMISSION_MISMATCH_MESSAGE } from "@/lib/services/client-submission"
 import { MAX_DELIVERY_BACKDATING_DAYS } from "@/lib/validation/operations"
 
 const USER_ID = "user-worker-stock"
@@ -602,5 +603,102 @@ describe("registerWorkerStockDelivery", () => {
         eq(schema.worksiteStock.productId, scenario.firstProductId),
       ))
     expect(stock!.quantity).toBe(10)
+  })
+})
+
+describe("registerWorkerStockDelivery: reintento del mismo envío (idempotencia)", () => {
+  async function sourceStock(scenario: Awaited<ReturnType<typeof makeScenario>>) {
+    const [stock] = await inMemoryDb.select().from(schema.worksiteStock)
+      .where(and(
+        eq(schema.worksiteStock.worksiteId, scenario.sourceWorksiteId),
+        eq(schema.worksiteStock.productId, scenario.firstProductId),
+      ))
+    return stock!.quantity
+  }
+
+  it("el mismo id de envío devuelve la entrega ya registrada y no descuenta el stock otra vez", async () => {
+    const scenario = await makeScenario()
+    const input = {
+      sourceWorksiteId: scenario.sourceWorksiteId,
+      workerId: scenario.workerId,
+      deliveredBy: USER_ID,
+      items: [{ productId: scenario.firstProductId, quantity: 3 }],
+      clientSubmissionId: `envio-entrega-${scenario.workerId}-0001`,
+    }
+
+    const first = await registerWorkerStockDeliveryOnce(input)
+    const retry = await registerWorkerStockDeliveryOnce(input)
+
+    expect(first.replayed).toBe(false)
+    expect(retry).toEqual({ deliveryId: first.deliveryId, replayed: true })
+    expect(await sourceStock(scenario)).toBe(7)
+    const rows = await inMemoryDb.select({ id: schema.deliveries.id }).from(schema.deliveries)
+      .where(eq(schema.deliveries.workerId, scenario.workerId))
+    expect(rows).toHaveLength(1)
+    const movements = await inMemoryDb.select().from(schema.inventoryMovements)
+      .where(eq(schema.inventoryMovements.referenceId, first.deliveryId))
+    expect(movements).toHaveLength(1)
+  })
+
+  it("sin id de envío cada llamada es una entrega nueva (importación, scripts)", async () => {
+    const scenario = await makeScenario()
+    const input = {
+      sourceWorksiteId: scenario.sourceWorksiteId,
+      workerId: scenario.workerId,
+      deliveredBy: USER_ID,
+      items: [{ productId: scenario.firstProductId, quantity: 2 }],
+    }
+
+    const first = await registerWorkerStockDelivery(input)
+    const second = await registerWorkerStockDelivery(input)
+
+    expect(second).not.toBe(first)
+    expect(await sourceStock(scenario)).toBe(6)
+  })
+
+  it("un id ya usado por otra persona se rechaza: deduplica, no autoriza", async () => {
+    const scenario = await makeScenario()
+    const now = new Date().toISOString()
+    const otherUser = `user-otro-${scenario.workerId}`
+    await inMemoryDb.insert(schema.users).values({
+      id: otherUser, name: "Otra persona", email: `${otherUser}@chome.cl`,
+      hashedPassword: "x", isActive: true, createdAt: now, updatedAt: now,
+    })
+    const clientSubmissionId = `envio-ajeno-${scenario.workerId}-00001`
+    await registerWorkerStockDeliveryOnce({
+      sourceWorksiteId: scenario.sourceWorksiteId,
+      workerId: scenario.workerId,
+      deliveredBy: USER_ID,
+      items: [{ productId: scenario.firstProductId, quantity: 1 }],
+      clientSubmissionId,
+    })
+
+    await expect(registerWorkerStockDeliveryOnce({
+      sourceWorksiteId: scenario.sourceWorksiteId,
+      workerId: scenario.workerId,
+      deliveredBy: otherUser,
+      items: [{ productId: scenario.firstProductId, quantity: 1 }],
+      clientSubmissionId,
+    })).rejects.toThrow(CLIENT_SUBMISSION_MISMATCH_MESSAGE)
+    expect(await sourceStock(scenario)).toBe(9)
+  })
+
+  it("el índice único impide dos entregas con el mismo id aunque se escriban por fuera del servicio", async () => {
+    const scenario = await makeScenario()
+    const clientSubmissionId = `envio-indice-${scenario.workerId}-00001`
+    const { deliveryId } = await registerWorkerStockDeliveryOnce({
+      sourceWorksiteId: scenario.sourceWorksiteId,
+      workerId: scenario.workerId,
+      deliveredBy: USER_ID,
+      items: [{ productId: scenario.firstProductId, quantity: 1 }],
+      clientSubmissionId,
+    })
+    const [original] = await inMemoryDb.select().from(schema.deliveries).where(eq(schema.deliveries.id, deliveryId))
+
+    await expect(inMemoryDb.insert(schema.deliveries).values({
+      ...original!,
+      id: `${deliveryId}-copia`,
+      code: `${original!.code}-copia`,
+    })).rejects.toThrow()
   })
 })

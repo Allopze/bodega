@@ -3,6 +3,7 @@
 import * as React from "react"
 import { toast } from "@/lib/toast"
 import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
+import { useClientSubmissionId } from "@/lib/hooks/use-client-submission-id"
 import { CheckCircle, Warning } from "@phosphor-icons/react"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Field } from "@/components/ui/field"
@@ -99,7 +100,13 @@ export function ReceiptForm({
   const [maintenanceDates, setMaintenanceDates] = React.useState<Record<string, string>>({})
   const [expiryDates, setExpiryDates] = React.useState<Record<string, string>>({})
 
-  const [state, action] = useFormAction<FormActionState>(registerReceiptAction, { initialState: INITIAL_STATE })
+  // El mismo id en cada reintento: si la señal se cayó después de guardar, el servidor abre la recepción ya
+  // registrada en vez de sumar el stock otra vez. Al guardar, la acción redirige a la ficha y el formulario se va.
+  const submission = useClientSubmissionId()
+  const [state, action] = useFormAction<FormActionState>((prev, formData) => {
+    submission.stamp(formData)
+    return registerReceiptAction(prev, formData)
+  }, { initialState: INITIAL_STATE })
 
   const [prevItems, setPrevItems] = React.useState(items)
   const [prevStage, setPrevStage] = React.useState(stage)
@@ -465,7 +472,7 @@ export function ReceiptForm({
         {state.ok === false && state.message && state !== INITIAL_STATE && (
           <p role="alert" className="text-sm text-[var(--color-danger)] flex items-center gap-1.5">
             <Warning size={14} /> {state.message}
-            {state.offline && " La recepción pudo haberse registrado: revísala en el listado de recepciones antes de reenviarla, o sumarás el stock dos veces."}
+            {state.offline && " Si alcanzó a guardarse, volver a registrarla desde aquí no la duplica: se abre la recepción ya registrada."}
           </p>
         )}
 

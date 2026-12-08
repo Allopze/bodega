@@ -6,7 +6,8 @@ import { purchaseOrders } from "@/db/schema"
 import { eq } from "drizzle-orm"
 import { canAccessWorksite, requirePermission } from "@/lib/auth/can"
 import { serviceWorksiteScope } from "@/lib/auth/scope"
-import { registerReceipt } from "@/lib/services/receiving"
+import { registerReceiptOnce } from "@/lib/services/receiving"
+import { readClientSubmissionId } from "@/lib/services/client-submission"
 import { receiptSchema, type ActionState } from "@/lib/validation/operations"
 import { logger } from "@/lib/logger"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
@@ -102,7 +103,7 @@ export async function registerReceiptAction(
 
   let receiptId: string
   try {
-    receiptId = await registerReceipt({
+    const result = await registerReceiptOnce({
       purchaseOrderId,
       receivedBy:      session.user.id,
       userEmail:       session.user.email ?? undefined,
@@ -111,7 +112,12 @@ export async function registerReceiptAction(
       dispatchGuideNo: dispatchGuideNo || null,
       notes:           notes || null,
       items:           itemsWithCertificates,
+      // Un reintento del mismo formulario (la red se cayó tras guardar) devuelve la recepción ya registrada.
+      clientSubmissionId: readClientSubmissionId(formData.get("clientSubmissionId")),
     }, serviceWorksiteScope(session))
+    receiptId = result.receiptId
+    // Lo que el reintento volvió a subir no lo usa nadie: la recepción guardada conserva sus certificados.
+    if (result.replayed) await Promise.allSettled(storedCertificates.map((absolutePath) => fs.unlink(absolutePath)))
 
     revalidateOperationalViews([REVALIDATE, "/compras", `/compras/${purchaseOrderId}`, "/bodega"])
   } catch (e) {

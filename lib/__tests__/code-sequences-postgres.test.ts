@@ -75,6 +75,27 @@ describeIf("code sequence catalog on real Postgres", () => {
     const updated = await listCodeSequences()
     expect(updated).toContainEqual({ prefix: "OC", year: 2026, nextValue: 10, updatedAt: "" })
   })
+
+  // Migración 0415: el primer folio de un prefijo y año crea la serie. Varias
+  // transacciones que lo piden a la vez (el 1 de enero) chocaban en el catálogo
+  // y todas menos una caían con 23505 sobre `pg_class_relname_nsp_index`.
+  it("varias transacciones que estrenan la serie a la vez reciben folios distintos, sin fallar", async () => {
+    const { nextCodeTx } = await import("@/lib/code-sequences")
+    const { db } = await import("@/db")
+
+    const codes = await Promise.all(Array.from({ length: 6 }, () =>
+      db.transaction(async (tx) => {
+        const code = await nextCodeTx(tx as unknown as Tx, "ENT", 2031)
+        // Sostener la transacción abierta un momento: es lo que deja a la otra esperando la fila del catálogo.
+        await tx.execute(sql`SELECT pg_sleep(0.2)`)
+        return code
+      })))
+
+    expect(new Set(codes).size).toBe(6)
+    expect([...codes].sort()).toEqual([
+      "ENT-2031-0001", "ENT-2031-0002", "ENT-2031-0003", "ENT-2031-0004", "ENT-2031-0005", "ENT-2031-0006",
+    ])
+  })
 })
 
 async function resetPublicSchema(url: string) {

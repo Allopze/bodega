@@ -46,4 +46,10 @@ export interface RegisterWorkerStockDeliveryInput {
   receiverName?: string | null
   notes?: string | null
   proofAttachment?: DeliveryAttachmentInput | null
+  /**
+   * Id del envío del formulario (`lib/services/client-submission.ts`). Con él,
+   * un reintento de la misma entrega devuelve la ya registrada en vez de
+   * descontar el stock otra vez.
+   */
+  clientSubmissionId?: string | null
 }

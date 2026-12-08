@@ -6,6 +6,7 @@ import { Plus, Trash, Warning } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
 import { useEnterAdvancesFields } from "@/lib/hooks/use-enter-advances-fields"
 import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
+import { useClientSubmissionId } from "@/lib/hooks/use-client-submission-id"
 import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { SubmitButton } from "@/components/ui/submit-button"
@@ -134,9 +135,15 @@ export function DeliveryForm({
   // El éxito se atiende aquí y no en un efecto: el padre pasa `onSuccess` en
   // línea, y un efecto que dependiera de él se re-disparaba (toast y refresh
   // duplicados) mientras el sheet anima su cierre.
+  // El mismo id en cada reintento hasta que el servidor confirma: si la señal se cayó después de guardar, el
+  // reintento devuelve la entrega ya registrada en vez de descontar el stock otra vez.
+  const submission = useClientSubmissionId()
   const [state, action] = useFormAction<FormActionState>(async (prev, formData) => {
+    submission.stamp(formData)
     const result = await registerWorkerDeliveryAction(prev, formData)
     if (result.ok && result.message) {
+      // Confirmada: el formulario queda abierto para otra entrega, que es otro envío.
+      submission.rotate()
       toast.success(result.message)
       router.refresh()
       formRef.current?.reset()
@@ -638,7 +645,7 @@ export function DeliveryForm({
       {state.ok === false && state.message && state !== INITIAL_STATE && (
         <p role="alert" className="flex items-center gap-1.5 text-sm text-[var(--color-danger)]">
           <Warning size={15} /> {state.message}
-          {state.offline && " La entrega pudo haberse registrado: revísala en el listado antes de reenviarla, o descontarás el stock dos veces."}
+          {state.offline && " Si alcanzó a guardarse, volver a registrarla desde aquí no descuenta el stock dos veces."}
         </p>
       )}
 

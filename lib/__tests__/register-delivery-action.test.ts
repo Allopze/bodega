@@ -26,7 +26,7 @@ vi.mock("@/lib/services/module-toggles", async (importOriginal) => ({
 
 vi.mock("@/lib/auth/auth", () => ({ auth: mockAuthFn }))
 vi.mock("@/lib/services/deliveries", () => ({
-  registerWorkerStockDelivery: mockRegisterWorkerStock,
+  registerWorkerStockDeliveryOnce: mockRegisterWorkerStock,
 }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
 
@@ -104,10 +104,26 @@ describe("registerWorkerDeliveryAction", () => {
 
   it("registers delivery successfully", async () => {
     mockAuthFn.mockResolvedValueOnce(makeSession())
-    mockRegisterWorkerStock.mockResolvedValueOnce("del-1")
+    mockRegisterWorkerStock.mockResolvedValueOnce({ deliveryId: "del-1", replayed: false })
     const res = await registerWorkerDeliveryAction({ ok: false, message: "" }, makeFormData())
     expect(res.ok).toBe(true)
     expect(mockRegisterWorkerStock).toHaveBeenCalledOnce()
+  })
+
+  it("pasa el id de envío y, si era un reintento ya registrado, lo dice sin volver a descontar", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    mockRegisterWorkerStock.mockResolvedValueOnce({ deliveryId: "del-previa", replayed: true })
+    const res = await registerWorkerDeliveryAction(
+      { ok: false, message: "" },
+      makeFormData({ clientSubmissionId: "V1StGXR8_Z5jdHi6B-myT" }),
+    )
+    expect(mockRegisterWorkerStock).toHaveBeenCalledWith(
+      expect.objectContaining({ clientSubmissionId: "V1StGXR8_Z5jdHi6B-myT" }),
+      expect.anything(),
+      expect.anything(),
+    )
+    expect(res.ok).toBe(true)
+    expect(res.message).toMatch(/ya estaba registrada/)
   })
 
   it("rejects worksite outside user scope", async () => {
@@ -128,7 +144,7 @@ describe("registerWorkerDeliveryAction", () => {
   it("deja pasar al servicio una fecha retroactiva dentro del plazo", async () => {
     const backdate = addDaysToPlainDate(todayInChile(), -30)
     mockAuthFn.mockResolvedValueOnce(makeSession())
-    mockRegisterWorkerStock.mockResolvedValueOnce("del-1")
+    mockRegisterWorkerStock.mockResolvedValueOnce({ deliveryId: "del-1", replayed: false })
     const res = await registerWorkerDeliveryAction(
       { ok: false, message: "" },
       makeFormData({ deliveredAt: backdate }),
@@ -161,7 +177,7 @@ describe("registerWorkerDeliveryAction", () => {
   /** El límite es inclusivo: el día exacto del borde sigue siendo válido. */
   it("acepta la fecha exacta del borde de retroactividad", async () => {
     mockAuthFn.mockResolvedValueOnce(makeSession())
-    mockRegisterWorkerStock.mockResolvedValueOnce("del-borde")
+    mockRegisterWorkerStock.mockResolvedValueOnce({ deliveryId: "del-borde", replayed: false })
     const res = await registerWorkerDeliveryAction(
       { ok: false, message: "" },
       makeFormData({ deliveredAt: earliestDeliveryDate() }),
