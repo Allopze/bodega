@@ -8,6 +8,12 @@ import type { PpaRow } from "./evaluaciones"
 export interface PpaListFilters {
   worksiteIds: string[] | "all"
   estado?: string
+  /**
+   * Resultado automático del envío (`detenido` | `autorizado_auto`). Es otra
+   * dimensión que el estado del flujo: un PPA detenido puede estar abierto,
+   * autorizado, rechazado o cerrado, así que se combina con `estado`.
+   */
+  resultado?: string
   tipoTrabajo?: string
   workerId?: string
   worksiteId?: string
@@ -31,6 +37,7 @@ function buildPpaConditions(filters: PpaListFilters) {
   } else if (filters.estado) {
     conditions.push(eq(ppaSubmissions.estado, filters.estado))
   }
+  if (filters.resultado) conditions.push(eq(ppaSubmissions.resultado, filters.resultado))
   if (filters.tipoTrabajo) conditions.push(eq(ppaSubmissions.tipoTrabajo, filters.tipoTrabajo))
   if (filters.workerId)
   conditions.push(eq(ppaSubmissions.workerId, filters.workerId))

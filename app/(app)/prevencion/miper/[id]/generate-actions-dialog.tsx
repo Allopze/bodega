@@ -165,7 +165,7 @@ export function GenerateActionsDialog({
       }
     }
     if (decisions.length === 0) {
-      operation.setMessage("Indica qué hacer con al menos una medida, o asóciala a una actividad existente.")
+      operation.setMessage("Indica qué hacer con al menos una medida, o asóciala a una actividad existente.", "error")
       return
     }
     operation.run(() => applyProgramGenerationAction({ matrixId, decisions }), () => { setOpen(false); onApplied?.() })

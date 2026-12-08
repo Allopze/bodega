@@ -18,7 +18,7 @@ import { PPA_RATE_MIN_SAMPLE, shapePpaMonthly, shapeWorksiteRanking } from "@/li
 import { windowStartDay } from "@/lib/prevention/monthly-series"
 import { todayInChile } from "@/lib/utils"
 import { PpaCountRankingSection, PpaTrendSection, PpaWorksiteRateSection } from "./ppa-charts-section"
-import { buildPpaListFilters, readPpaListFilterState, readPpaListPage, type PpaListQuery } from "./list-filters"
+import { buildPpaListFilters, PPA_RESULTADO_DETENIDO, readPpaListFilterState, readPpaListPage, type PpaListQuery } from "./list-filters"
 
 export const metadata: Metadata = { title: "Para, Piensa y Actúa" }
 
@@ -36,9 +36,12 @@ export default async function PpaPanelPage({ searchParams }: { searchParams: Pro
   const worksiteIds = scopeToIds(resolveWorksiteScope(session))
   const today = todayInChile()
   const since = windowStartDay(today)
-  const [rows, total, stats, worksiteOptions, monthlyRows, worksiteRows] = await Promise.all([
+  const [rows, total, detenidos, stats, worksiteOptions, monthlyRows, worksiteRows] = await Promise.all([
     listPpa({ worksiteIds, ...filters }, PAGE_SIZE, (page - 1) * PAGE_SIZE),
     countPpa({ worksiteIds, ...filters }),
+    // M17: el contador del chip «Sólo trabajos detenidos» con los mismos filtros
+    // de la lista (pestaña incluida), no el total histórico de `stats`.
+    countPpa({ worksiteIds, ...filters, resultado: PPA_RESULTADO_DETENIDO }),
     getPpaStats(worksiteIds),
     listScopedWorksites(worksiteIds),
     // CHART-011: la serie mensual y la tasa por faena, agregadas en SQL sobre los
@@ -114,6 +117,7 @@ export default async function PpaPanelPage({ searchParams }: { searchParams: Pro
         <PpaList
           initialRows={rows}
           total={total}
+          detenidos={detenidos}
           pageSize={PAGE_SIZE}
           initialFilterState={initialFilterState}
           initialPage={page}

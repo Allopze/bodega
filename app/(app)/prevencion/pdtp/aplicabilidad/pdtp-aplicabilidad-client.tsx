@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRo
 import { RowActions } from "@/components/ui/row-actions"
 import { Check, SlidersHorizontal, X } from "@phosphor-icons/react"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { OperationMessage } from "@/components/prevention/operation-message"
 import { pdtpIndicatorModeLabel, pdtpScheduleModeLabel } from "@/lib/prevention/pdtp"
 import { setPdtpActivityWorksiteAdjustmentAction } from "../actions"
 
@@ -50,7 +51,7 @@ const EMPTY_ASSIGNEES: AssigneesMap = {}
 export function PdtpAplicabilidadClient({ activities, worksites, exclusions, params, assignees = EMPTY_ASSIGNEES, canManage }: Props) {
   const router = useRouter()
   const [selectedWorksiteId, setSelectedWorksiteId] = useState<string>(worksites[0]?.id ?? "")
-  const { pending, message, setMessage, run } = useOperation()
+  const { pending, message, messageTone, setMessage, run } = useOperation()
 
   // Diálogo para excluir/incluir actividad
   const [editingActivity, setEditingActivity] = useState<AplicabilidadActivity | null>(null)
@@ -103,7 +104,7 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
   const handleSaveParams = () => {
     if (!editingActivity || !selectedWorksiteId) return
     if (reasonInput.trim().length < 10) {
-      setMessage("Indica un motivo de ajuste de al menos 10 caracteres.")
+      setMessage("Indica un motivo de ajuste de al menos 10 caracteres.", "error")
       return
     }
     const subjectCount = subjectCountInput ? parseInt(subjectCountInput, 10) : null
@@ -167,9 +168,9 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
           applyExclusion(act, true, reason)
         }}
       />
-      {message && !dialogOpen && (
-        <p role="status" className="text-sm text-[var(--color-text-muted)]">{message}</p>
-      )}
+      {/* El rechazo de una exclusión se anuncia aquí; antes salía en gris y como
+          `status`, igual que un aviso (UIUX-26). */}
+      {!dialogOpen && <OperationMessage operation={{ message, messageTone }} />}
 
       <TableRoot>
         <Table>

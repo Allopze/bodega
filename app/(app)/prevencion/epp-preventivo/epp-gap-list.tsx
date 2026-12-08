@@ -185,7 +185,7 @@ export function EppGapList({ gaps, canEscalate }: Props) {
               <li key={`${gap.workerId}-${gap.requirementId}`} className="rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <Link href={`/prevencion/trabajador/${gap.workerId}`} className="-my-1 flex min-h-11 items-center break-words text-sm font-medium text-[var(--color-primary)] hover:underline">
+                    <Link href={`/prevencion/trabajador/${gap.workerId}`} className="-my-1 flex min-h-11 items-center break-words text-sm font-medium text-[var(--color-primary-ink)] hover:underline">
                       {gap.workerName}
                     </Link>
                     <span className="block text-xs text-[var(--color-text-subtle)]">{gap.position ?? "Sin cargo"}</span>

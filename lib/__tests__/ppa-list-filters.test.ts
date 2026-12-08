@@ -6,12 +6,13 @@
 import { describe, it, expect } from "vitest"
 import { buildPpaListFilters } from "@/app/(app)/prevencion/ppa/list-filters"
 
-const EMPTY = { estado: "", worksiteId: "", search: "", dateFrom: "", dateTo: "" }
+const EMPTY = { estado: "", resultado: "", worksiteId: "", search: "", dateFrom: "", dateTo: "" }
 
 describe("buildPpaListFilters()", () => {
   it("returns all-undefined filters for empty state", () => {
     expect(buildPpaListFilters(EMPTY)).toEqual({
       estado: undefined,
+      resultado: undefined,
       worksiteId: undefined,
       search: undefined,
       dateFrom: undefined,

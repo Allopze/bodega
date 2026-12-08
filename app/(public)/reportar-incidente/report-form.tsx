@@ -20,15 +20,26 @@ import { submitPublicIncidentReportAction } from "./actions"
 const CATEGORIES = Object.entries(INCIDENT_REPORT_CATEGORY_LABELS)
 
 /** El borrador sobrevive a una recarga, que es la salida que elige quien ve el
- *  botón sin respuesta. Vive en el teléfono y no sale de él: el canal es anónimo. */
-const DRAFT_KEY = "chome:reportar-incidente:borrador"
-const DRAFT_FIELDS = ["occurredAt", "location", "narrative", "reporterName", "reporterContact"] as const
+ *  botón sin respuesta. Vive en el teléfono y no sale de él: el canal es anónimo.
+ *
+ *  M19 (revisión 2026-12-08): el nombre y el contacto NO entran al borrador. La
+ *  casilla promete «No se guarda tu nombre», el teléfono suele ser compartido en
+ *  faena y el borrador quedaba en `localStorage` sin vencer; además nunca se
+ *  restauraban, porque esos campos no existen hasta que se desmarca la casilla.
+ *  Lo que sí se guarda (faena, tipo, fecha, lugar y relato) se restaura y vence
+ *  a los `DRAFT_TTL_MS`. */
+export const DRAFT_KEY = "chome:reportar-incidente:borrador"
+const DRAFT_FIELDS = ["occurredAt", "location", "narrative"] as const
+/** Una semana: alcanza para volver por señal o al día siguiente, no para quedar en un teléfono ajeno. */
+export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 type Draft = {
   worksiteId: string
   category: string
   isAnonymous: boolean
   fields: Record<(typeof DRAFT_FIELDS)[number], string>
+  /** Epoch en ms de la última escritura; sin él (borradores anteriores a M19) el borrador se descarta. */
+  savedAt: number
 }
 
 const OFFLINE_MESSAGE = "Sin conexión: tu reporte no se envió. Revisa la señal y vuelve a intentarlo."
@@ -39,6 +50,14 @@ function readDraft(): Draft | null {
     const raw = localStorage.getItem(DRAFT_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<Draft>
+    const savedAt = typeof parsed.savedAt === "number" ? parsed.savedAt : NaN
+    const age = Date.now() - savedAt
+    // Vencido, sin fecha (formato viejo, que además guardaba el nombre) o con un
+    // reloj imposible: se borra en vez de restaurarlo.
+    if (!Number.isFinite(age) || age < 0 || age > DRAFT_TTL_MS) {
+      clearDraft()
+      return null
+    }
     const fields = {} as Draft["fields"]
     for (const name of DRAFT_FIELDS) fields[name] = String(parsed.fields?.[name] ?? "")
     return {
@@ -46,6 +65,7 @@ function readDraft(): Draft | null {
       category: String(parsed.category ?? ""),
       isAnonymous: parsed.isAnonymous !== false,
       fields,
+      savedAt,
     }
   } catch {
     return null
@@ -72,6 +92,9 @@ export function IncidentReportForm({ worksites, initialWorksiteId }: {
   const [result, setResult] = useState<{ ok: boolean; message: string; code?: string } | null>(null)
   const [copied, setCopied] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
+  // Sólo se escribe después de que la persona tocó algo: abrir la página no
+  // puede renovar el plazo de un borrador viejo ni crear uno vacío.
+  const touchedRef = useRef(false)
   useEffect(() => {
     const draft = readDraft()
     if (!draft) return
@@ -90,14 +113,26 @@ export function IncidentReportForm({ worksites, initialWorksiteId }: {
   }, [worksites])
   const saveDraft = useCallback(() => {
     const form = formRef.current
-    if (!form) return
+    if (!form || !touchedRef.current) return
     const data = new FormData(form)
     const fields = {} as Draft["fields"]
     for (const name of DRAFT_FIELDS) fields[name] = String(data.get(name) ?? "")
     try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({ worksiteId, category, isAnonymous, fields } satisfies Draft))
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ worksiteId, category, isAnonymous, fields, savedAt: Date.now() } satisfies Draft))
     } catch { /* sin almacenamiento: el formulario sigue funcionando sin borrador */ }
   }, [worksiteId, category, isAnonymous])
+  // Faena, tipo y casilla son estado de React: el `onChange` del formulario no
+  // ve los `Select` y, en la casilla, corre con el valor anterior. Se guardan
+  // cuando el estado ya cambió.
+  useEffect(() => { saveDraft() }, [saveDraft])
+  const onFormChange = useCallback(() => {
+    touchedRef.current = true
+    saveDraft()
+  }, [saveDraft])
+  const touch = useCallback(<T,>(set: (value: T) => void) => (value: T) => {
+    touchedRef.current = true
+    set(value)
+  }, [])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -133,6 +168,7 @@ export function IncidentReportForm({ worksites, initialWorksiteId }: {
     }
   }
   function reportAnother() {
+    touchedRef.current = false
     clearDraft()
     setResult(null)
     setCopied(false)
@@ -163,15 +199,15 @@ export function IncidentReportForm({ worksites, initialWorksiteId }: {
     )
   }
   return (
-    <form ref={formRef} onSubmit={submit} onChange={saveDraft} className="space-y-4">
+    <form ref={formRef} onSubmit={submit} onChange={onFormChange} className="space-y-4">
       <Field label="Faena" helper={!worksiteId ? "Elige la faena para poder enviar el reporte." : undefined} required>
-        <Select value={worksiteId} onValueChange={setWorksiteId}>
+        <Select value={worksiteId} onValueChange={touch(setWorksiteId)}>
           <SelectTrigger aria-label="Faena"><SelectValue placeholder="Selecciona la faena" /></SelectTrigger>
           <SelectContent>{worksites.map((w) => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}</SelectContent>
         </Select>
       </Field>
       <Field label="Qué estás reportando">
-        <Select value={category} onValueChange={setCategory}>
+        <Select value={category} onValueChange={touch(setCategory)}>
           <SelectTrigger aria-label="Qué estás reportando"><SelectValue /></SelectTrigger>
           <SelectContent>{CATEGORIES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
         </Select>
@@ -187,7 +223,7 @@ export function IncidentReportForm({ worksites, initialWorksiteId }: {
           type="checkbox"
           className="mt-1"
           checked={isAnonymous}
-          onChange={(event) => setIsAnonymous(event.currentTarget.checked)}
+          onChange={(event) => { touchedRef.current = true; setIsAnonymous(event.currentTarget.checked) }}
         />
         <span>
           Enviar de forma anónima.

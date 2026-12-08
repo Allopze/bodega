@@ -51,8 +51,9 @@ async function renderPage(searchParams: Record<string, string> = {}) {
   const workbench = findElement(tree, PrivacyRequestsWorkbench)
   if (!workbench) throw new Error("no se encontró el listado de solicitudes")
   return {
-    listArgs: mocks.list.mock.calls[0]![1] as { limit: number; offset: number },
+    listArgs: mocks.list.mock.calls[0]![1] as { limit: number; offset: number; onlyAttention?: boolean },
     pagination: workbench.props.pagination as { page: number; totalPages: number; totalItems: number },
+    workbenchProps: workbench.props,
   }
 }
 
@@ -90,5 +91,24 @@ describe("página de solicitudes de derechos del titular — paginación", () =>
     const { pagination } = await renderPage({ page: "99" })
 
     expect(pagination).toMatchObject({ page: 3, totalPages: 3 })
+  })
+})
+
+describe("página de solicitudes de derechos del titular — «Requiere tu atención» (TB5, M18)", () => {
+  it("el contador viene del servicio (todo el alcance), no de las filas de la página", async () => {
+    mocks.list.mockResolvedValue({ rows: [], total: 120, attentionTotal: 73, limit: 50, offset: 0 })
+    const { listArgs, workbenchProps } = await renderPage()
+
+    expect(listArgs.onlyAttention).toBe(false)
+    expect(workbenchProps).toMatchObject({ attentionCount: 73, onlyAttention: false })
+  })
+
+  it("?atencion=1 filtra la consulta y el paginador cuenta sólo las abiertas", async () => {
+    mocks.list.mockResolvedValue({ rows: [], total: 73, attentionTotal: 73, limit: 50, offset: 0 })
+    const { listArgs, pagination, workbenchProps } = await renderPage({ atencion: "1" })
+
+    expect(listArgs).toMatchObject({ limit: 50, offset: 0, onlyAttention: true })
+    expect(pagination).toMatchObject({ totalPages: 2, totalItems: 73 })
+    expect(workbenchProps).toMatchObject({ attentionCount: 73, onlyAttention: true })
   })
 })

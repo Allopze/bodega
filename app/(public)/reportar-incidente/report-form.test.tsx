@@ -7,7 +7,7 @@ const submitPublicIncidentReportAction = vi.hoisted(() => vi.fn())
 
 vi.mock("./actions", () => ({ submitPublicIncidentReportAction }))
 
-import { IncidentReportForm } from "./report-form"
+import { DRAFT_KEY, DRAFT_TTL_MS, IncidentReportForm } from "./report-form"
 
 const WORKSITES = [
   { id: "w1", name: "Faena Norte" },
@@ -80,5 +80,72 @@ describe("IncidentReportForm (canal público)", () => {
     renderForm()
     const date = screen.getByLabelText(/Cuándo ocurrió/) as HTMLInputElement
     expect(date.getAttribute("max")).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+})
+
+describe("IncidentReportForm · borrador en el teléfono (M19)", () => {
+  beforeEach(() => {
+    submitPublicIncidentReportAction.mockReset()
+    localStorage.clear()
+  })
+
+  function storedDraft() {
+    const raw = localStorage.getItem(DRAFT_KEY)
+    return raw ? JSON.parse(raw) as Record<string, unknown> & { fields: Record<string, string> } : null
+  }
+
+  it("con nombre y contacto escritos, el borrador no los guarda", () => {
+    const view = renderForm()
+    fireEvent.click(screen.getByRole("checkbox", { name: /Enviar de forma anónima/ }))
+    fireEvent.change(screen.getByLabelText(/Tu nombre/), { target: { value: "Juan Pérez" } })
+    fireEvent.change(screen.getByLabelText(/Cómo contactarte/), { target: { value: "+56 9 1234 5678" } })
+
+    const raw = localStorage.getItem(DRAFT_KEY) ?? ""
+    expect(raw).toContain(NARRATIVE)
+    expect(raw).not.toContain("Juan Pérez")
+    expect(raw).not.toContain("1234 5678")
+    // La casilla sí queda: se guarda con el valor nuevo, no con el anterior al clic.
+    expect(storedDraft()?.isAnonymous).toBe(false)
+    view.unmount()
+  })
+
+  it("lo que se guarda se restaura al volver a abrir el formulario", () => {
+    const first = renderForm()
+    fireEvent.click(screen.getByRole("checkbox", { name: /Enviar de forma anónima/ }))
+    first.unmount()
+
+    render(<IncidentReportForm worksites={WORKSITES} initialWorksiteId="w1" />)
+    expect((screen.getByLabelText(/Qué pasó/) as HTMLTextAreaElement).value).toBe(NARRATIVE)
+    expect((screen.getByLabelText(/Dónde ocurrió/) as HTMLInputElement).value).toBe("Patio norte")
+    expect((screen.getByRole("checkbox", { name: /Enviar de forma anónima/ }) as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByLabelText(/Tu nombre/) as HTMLInputElement).value).toBe("")
+  })
+
+  it("un borrador vencido se descarta y se borra del teléfono", () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      worksiteId: "w1", category: "cuasi_accidente", isAnonymous: true,
+      fields: { occurredAt: "", location: "Patio viejo", narrative: "un relato que quedó olvidado hace semanas" },
+      savedAt: Date.now() - DRAFT_TTL_MS - 60_000,
+    }))
+    render(<IncidentReportForm worksites={WORKSITES} initialWorksiteId="w1" />)
+
+    expect((screen.getByLabelText(/Dónde ocurrió/) as HTMLInputElement).value).toBe("")
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it("un borrador del formato anterior (sin fecha y con el nombre) se borra sin restaurarse", () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      worksiteId: "w1", category: "cuasi_accidente", isAnonymous: false,
+      fields: { occurredAt: "", location: "Patio viejo", narrative: "relato viejo", reporterName: "Juan Pérez", reporterContact: "+56 9 1234 5678" },
+    }))
+    render(<IncidentReportForm worksites={WORKSITES} initialWorksiteId="w1" />)
+
+    expect((screen.getByLabelText(/Dónde ocurrió/) as HTMLInputElement).value).toBe("")
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it("abrir el formulario sin tocar nada no crea ni renueva el borrador", () => {
+    render(<IncidentReportForm worksites={WORKSITES} initialWorksiteId="w1" />)
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
   })
 })

@@ -14,7 +14,7 @@ import { PrivacyRequestsWorkbench } from "./privacy-requests-workbench"
 
 export const metadata: Metadata = { title: "Derechos del titular" }
 
-type SearchParams = { page?: string }
+type SearchParams = { page?: string; atencion?: string }
 
 export default async function PreventionPrivacyRequestsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   let session
@@ -31,8 +31,11 @@ export default async function PreventionPrivacyRequestsPage({ searchParams }: { 
   // real se resuelve después, para el paginador.
   const requestedPage = Number.parseInt(raw.page ?? "", 10)
   const offset = Number.isFinite(requestedPage) && requestedPage > 1 ? (requestedPage - 1) * pageSize : 0
-  const [{ rows: requests, total }, workerRows] = await Promise.all([
-    listPreventionPrivacyRequestsPage(scope, { limit: pageSize, offset }),
+  // TB5: «Requiere tu atención» es un filtro de la consulta, no de la página que
+  // ya llegó; el contador también sale del servidor con el mismo alcance (M18).
+  const onlyAttention = raw.atencion === "1"
+  const [{ rows: requests, total, attentionTotal }, workerRows] = await Promise.all([
+    listPreventionPrivacyRequestsPage(scope, { limit: pageSize, offset, onlyAttention }),
     scope.mode === "none"
       ? []
       : db.select({
@@ -82,6 +85,8 @@ export default async function PreventionPrivacyRequestsPage({ searchParams }: { 
         canExport={can(session, "prevention:privacy:export_subject")}
         canExportClinical={can(session, "prevention:health:view_clinical")}
         pagination={resolvedPagination}
+        attentionCount={attentionTotal ?? 0}
+        onlyAttention={onlyAttention}
       />
     </PageContainer>
   )

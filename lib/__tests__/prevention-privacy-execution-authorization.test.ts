@@ -33,7 +33,7 @@ vi.mock("@/db", () => ({
 }))
 
 const { executePreventionPrivacyRight, getPreventionPrivacyRequestWorkbench } = await import("@/lib/services/prevention-privacy-rights")
-const { getPreventionPrivacyExportDataset, listGeneralLibrarySensitiveAccess } = await import("@/lib/services/prevention-privacy")
+const { getPreventionPrivacyExportDataset, listGeneralLibrarySensitiveAccess, listPreventionPrivacyRequestsPage } = await import("@/lib/services/prevention-privacy")
 
 const NOW = "2026-09-27T10:00:00.000Z"
 const SCOPE = { mode: "some" as const, ids: ["ws-fx"] }
@@ -224,5 +224,34 @@ describe("A10 — la idempotencia de la ejecución vive en la base, no en memori
     await execute(withRestrictions, rectify, "clave-dialogo-3")
     await execute(withRestrictions, rectify, "clave-dialogo-4")
     expect(await testDb.select().from(schema.preventionPrivacyRequestExecutions)).toHaveLength(2)
+  })
+})
+
+describe("M18 — «Requiere tu atención» del listado se cuenta y filtra en la base", () => {
+  beforeEach(async () => {
+    // Las cuatro del `beforeEach` general están en proceso (abiertas); dos cerradas más.
+    await testDb.insert(schema.preventionPrivacyRequests).values([
+      { ...request("req-done", "access"), status: "completada" },
+      { ...request("req-rej", "access"), status: "rechazada" },
+    ])
+  })
+
+  it("el contador es de todo el alcance aunque la página traiga menos filas", async () => {
+    const page = await listPreventionPrivacyRequestsPage(SCOPE, { limit: 2, offset: 0 })
+    expect(page.rows).toHaveLength(2)
+    expect(page.total).toBe(6)
+    expect(page.attentionTotal).toBe(4)
+  })
+
+  it("con el filtro, la consulta trae y cuenta sólo las abiertas", async () => {
+    const page = await listPreventionPrivacyRequestsPage(SCOPE, { limit: 50, offset: 0, onlyAttention: true })
+    expect(page.total).toBe(4)
+    expect(page.rows.map((row) => row.request.status).every((status) => status === "en_proceso")).toBe(true)
+  })
+
+  it("fuera del alcance no cuenta nada", async () => {
+    const page = await listPreventionPrivacyRequestsPage({ mode: "some", ids: ["ws-otra"] }, { limit: 50, offset: 0 })
+    expect(page.total).toBe(0)
+    expect(page.attentionTotal).toBe(0)
   })
 })

@@ -10,15 +10,22 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+const nav = vi.hoisted(() => ({ replace: vi.fn(), search: "" }))
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ replace: nav.replace, push: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/prevencion/privacidad/solicitudes",
+  useSearchParams: () => new URLSearchParams(nav.search),
 }))
 
 import { resolvePagination } from "@/lib/pagination"
 import { PrivacyRequestsWorkbench } from "./privacy-requests-workbench"
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  nav.replace.mockReset()
+  nav.search = ""
+})
 
 function row(overrides: Partial<Parameters<typeof PrivacyRequestsWorkbench>[0]["rows"][number]> = {}) {
   return {
@@ -40,13 +47,18 @@ function row(overrides: Partial<Parameters<typeof PrivacyRequestsWorkbench>[0]["
   }
 }
 
-function renderWorkbench(rows: ReturnType<typeof row>[]) {
+function renderWorkbench(
+  rows: ReturnType<typeof row>[],
+  { attentionCount = rows.filter((r) => !["completada", "rechazada"].includes(r.status)).length, onlyAttention = false } = {},
+) {
   return render(
     <PrivacyRequestsWorkbench
       rows={rows}
       canExport={false}
       canExportClinical={false}
       pagination={resolvePagination({ pageParam: undefined, totalItems: rows.length, pageSize: 50 })}
+      attentionCount={attentionCount}
+      onlyAttention={onlyAttention}
     />,
   )
 }
@@ -106,18 +118,21 @@ describe("PrivacyRequestsWorkbench — el plazo legal se señala", () => {
 })
 
 describe("PrivacyRequestsWorkbench — «Requiere tu atención» (TB5)", () => {
-  it("cuenta las solicitudes abiertas y deja fuera las cerradas", () => {
+  it("muestra el contador del servidor (todo el alcance), no las abiertas de esta página", () => {
+    // M18 (revisión 2026-12-08): la cifra se contaba con las filas de la página;
+    // con más de 50 solicitudes decía 2 cuando había 73 abiertas.
     renderWorkbench([
       row({ id: "r-1", status: "recibida" }),
       row({ id: "r-2", status: "en_proceso", dueAt: null }),
       row({ id: "r-3", status: "completada" }),
       row({ id: "r-4", status: "rechazada" }),
-    ])
+    ], { attentionCount: 73 })
 
-    expect(screen.getByRole("button", { name: "Requiere tu atención (2)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Requiere tu atención (73)" })).toBeInTheDocument()
   })
 
-  it("al activarlo la tabla muestra sólo esas filas", () => {
+  it("al activarlo pide la consulta filtrada al servidor y vuelve a la primera página", () => {
+    nav.search = "page=3"
     renderWorkbench([
       row({ id: "r-1", subjectName: "Ana Pérez", status: "recibida" }),
       row({ id: "r-3", subjectName: "Beto Ruiz", status: "completada" }),
@@ -125,7 +140,23 @@ describe("PrivacyRequestsWorkbench — «Requiere tu atención» (TB5)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (1)" }))
 
-    expect(screen.queryByText("Beto Ruiz")).toBeNull()
-    expect(screen.getByText("Ana Pérez")).toBeInTheDocument()
+    expect(nav.replace).toHaveBeenCalledWith("/prevencion/privacidad/solicitudes?atencion=1", { scroll: false })
+  })
+
+  it("«Todos» quita el filtro sin dejar la URL apuntando a otra página", () => {
+    nav.search = "atencion=1&page=2"
+    renderWorkbench([row({ status: "recibida" })], { onlyAttention: true })
+
+    fireEvent.click(screen.getByRole("button", { name: "Todos" }))
+
+    expect(nav.replace).toHaveBeenCalledWith("/prevencion/privacidad/solicitudes", { scroll: false })
+  })
+
+  it("con el filtro activo y nada abierto conserva el control y lo dice, en vez de «no hay solicitudes»", () => {
+    renderWorkbench([], { attentionCount: 0, onlyAttention: true })
+
+    expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
+    expect(screen.getByText("Nada requiere tu atención")).toBeInTheDocument()
+    expect(screen.queryByText("No hay solicitudes registradas")).toBeNull()
   })
 })

@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { ShieldWarning } from "@phosphor-icons/react"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { Button } from "@/components/ui/button"
@@ -24,7 +24,7 @@ import { MetaBadge, metaFor } from "@/components/states/state-badge"
 import { RowActions } from "@/components/ui/row-actions"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
-import { PRIVACY_REQUEST_STATUS_META, PRIVACY_RIGHT_LABELS } from "@/lib/prevention/privacy-inventory"
+import { PRIVACY_REQUEST_OPEN_STATUSES, PRIVACY_REQUEST_STATUS_META, PRIVACY_RIGHT_LABELS } from "@/lib/prevention/privacy-inventory"
 import { formatDate, formatDateRelative, todayInChile } from "@/lib/utils"
 
 interface PrivacyRequestRow {
@@ -48,6 +48,10 @@ interface Props {
   canExport: boolean
   canExportClinical: boolean
   pagination: PaginationState
+  /** Solicitudes abiertas en todo el alcance de la sesión (TB5), calculado en el servidor. */
+  attentionCount: number
+  /** `?atencion=1`: la consulta ya trae sólo las abiertas. */
+  onlyAttention: boolean
 }
 
 // Catálogos compartidos con la ficha de la solicitud (server component), que no
@@ -56,7 +60,7 @@ const STATUS = PRIVACY_REQUEST_STATUS_META
 const RIGHTS = PRIVACY_RIGHT_LABELS
 
 /** Estados en los que la solicitud sigue viva: alguien tiene que actuar y el plazo legal corre. */
-const OPEN_STATUSES = ["recibida", "validando_identidad", "en_proceso", "suspendida_retencion"]
+const OPEN_STATUSES: readonly string[] = PRIVACY_REQUEST_OPEN_STATUSES
 
 type PendingAction = {
   row: PrivacyRequestRow
@@ -95,19 +99,31 @@ function quickAction(row: PrivacyRequestRow): PendingAction | null {
   return null
 }
 
-export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, pagination }: Props) {
+export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, pagination, attentionCount, onlyAttention }: Props) {
   const router = useRouter()
+  const pathname = usePathname()
   const searchParams = useSearchParams()
-  const navigatePage = React.useCallback((page: number) => {
+  // Con la ruta delante: `router.replace("")` resuelve contra la URL actual y
+  // conserva su `?page=2`, así que volver a la página 1 no limpiaba el parámetro.
+  const replaceQuery = React.useCallback((edit: (params: URLSearchParams) => void) => {
     const params = new URLSearchParams(searchParams.toString())
+    edit(params)
+    const qs = params.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+  }, [router, pathname, searchParams])
+  const navigatePage = React.useCallback((page: number) => replaceQuery((params) => {
     if (page > 1) params.set("page", String(page))
     else params.delete("page")
-    const qs = params.toString()
-    router.replace(qs ? `?${qs}` : "", { scroll: false })
-  }, [router, searchParams])
+  }), [replaceQuery])
+  // El filtro cambia la consulta: vuelve a la primera página porque la tercera
+  // de «Todos» no existe necesariamente entre las abiertas.
+  const setAttention = React.useCallback((next: boolean) => replaceQuery((params) => {
+    params.delete("page")
+    if (next) params.set("atencion", "1")
+    else params.delete("atencion")
+  }), [replaceQuery])
   const { searchQuery } = useSafeShellHeader()
   const [today] = React.useState(() => todayInChile())
-  const [onlyAttention, setOnlyAttention] = React.useState(false)
   const [pendingAction, setPendingAction] = React.useState<PendingAction | null>(null)
   const [reason, setReason] = React.useState("")
   const [exportRow, setExportRow] = React.useState<PrivacyRequestRow | null>(null)
@@ -119,19 +135,16 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
   // TB5: «Requiere tu atención» es la condición que dispara la acción de la
   // fila. En este listado toda solicitud abierta tiene una acción de etapa a la
   // vista (iniciar la validación, confirmarla, liberar la retención, completar) y
-  // un plazo legal corriendo, así que el conjunto es el de las abiertas. Se
-  // cuenta sobre el alcance que el servidor ya resolvió: la cifra y las filas
-  // cuadran. Es un filtro de la página, no búsqueda de texto.
-  const needsAttention = React.useCallback((row: PrivacyRequestRow) => OPEN_STATUSES.includes(row.status), [])
-  const attentionCount = React.useMemo(() => rows.filter(needsAttention).length, [rows, needsAttention])
-
+  // un plazo legal corriendo, así que el conjunto es el de las abiertas. El
+  // contador y el filtro los resuelve el servidor sobre todo el alcance: antes
+  // se contaban las filas de esta página y con más de 50 solicitudes la cifra
+  // quedaba corta (M18). Es un filtro de la página, no búsqueda de texto.
   const filtered = React.useMemo(() => {
-    const scoped = onlyAttention ? rows.filter(needsAttention) : rows
     const query = searchQuery.trim().toLocaleLowerCase("es")
-    if (!query) return scoped
-    return scoped.filter((row) => [row.id, row.subjectName, row.subjectRut, row.worksiteName, RIGHTS[row.rightType], STATUS[row.status]?.label ?? row.status]
+    if (!query) return rows
+    return rows.filter((row) => [row.id, row.subjectName, row.subjectRut, row.worksiteName, RIGHTS[row.rightType], STATUS[row.status]?.label ?? row.status]
       .filter(Boolean).some((value) => String(value).toLocaleLowerCase("es").includes(query)))
-  }, [rows, onlyAttention, needsAttention, searchQuery])
+  }, [rows, searchQuery])
 
   async function transition() {
     if (!pendingAction) return
@@ -183,7 +196,7 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
     setIncludeClinical(false)
   }
 
-  if (rows.length === 0) {
+  if (rows.length === 0 && !onlyAttention) {
     return <EmptyState icon={<ShieldWarning size={24} />} title="No hay solicitudes registradas" description="Registra la primera solicitud desde la acción del encabezado; comenzará en validación pendiente." />
   }
 
@@ -194,10 +207,18 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
         variant="segmented"
         className="mb-3 w-fit"
         items={[
-          { key: "todos", label: "Todos", active: !onlyAttention, onClick: () => setOnlyAttention(false) },
-          { key: "atencion", label: `Requiere tu atención (${attentionCount})`, active: onlyAttention, onClick: () => setOnlyAttention(true) },
+          { key: "todos", label: "Todos", active: !onlyAttention, onClick: () => setAttention(false) },
+          { key: "atencion", label: `Requiere tu atención (${attentionCount})`, active: onlyAttention, onClick: () => setAttention(true) },
         ]}
       />
+      {rows.length === 0 ? (
+        <EmptyState
+          icon={<ShieldWarning size={24} />}
+          title="Nada requiere tu atención"
+          description="No hay solicitudes abiertas en tus faenas: todas están completadas o rechazadas."
+          tone="neutral"
+        />
+      ) : (<>
       <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
         <Table>
           <TableHeader><TableRow>
@@ -257,6 +278,7 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
           <Pagination page={pagination.page} total={pagination.totalItems} perPage={pagination.limit} onPage={navigatePage} />
         </div>
       )}
+      </>)}
 
       <Dialog open={Boolean(pendingAction)} onOpenChange={(open) => !open && !busy && setPendingAction(null)}>
         <DialogContent>
@@ -264,7 +286,7 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
           {pendingAction?.reasonRequired && <Field label="Motivo" htmlFor="privacy-transition-reason" required>
             <Textarea id="privacy-transition-reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={2000} disabled={busy} />
           </Field>}
-          {error && <p className="text-sm text-[var(--color-danger)]" role="alert">{error}</p>}
+          {error && <p className="text-sm text-[var(--color-danger-ink)]" role="alert">{error}</p>}
           <DialogFooter><Button type="button" onClick={transition} disabled={busy || Boolean(pendingAction?.reasonRequired && reason.trim().length < 5)}>{busy ? "Guardando…" : "Confirmar"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>

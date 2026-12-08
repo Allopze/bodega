@@ -18,12 +18,14 @@ import { cn, formatDateTime, countOf } from "@/lib/utils"
 import type { PpaRow, PpaStats } from "@/lib/services/ppa"
 import { tipoTrabajoLabel } from "@/lib/ppa/types"
 import { listPpaAction, type PpaListClientFilters } from "./actions"
-import { buildPpaDetailHref, buildPpaListFilters, buildPpaListHref, type PpaListFilterState } from "./list-filters"
+import { buildPpaDetailHref, buildPpaListFilters, buildPpaListHref, PPA_RESULTADO_DETENIDO, type PpaListFilterState } from "./list-filters"
 import { PPA_FLOW_STATE_PARAM, PPA_FLOW_TABS, ppaFlowCounts, ppaFlowState } from "./ppa-flow"
 
 interface Props {
   initialRows: PpaRow[]
   total: number
+  /** PPA con resultado «detenido» bajo los filtros actuales (contador del chip). */
+  detenidos: number
   pageSize: number
   initialFilterState: PpaListFilterState
   initialPage: number
@@ -35,35 +37,36 @@ interface Props {
 interface PpaListState {
   rows: PpaRow[]
   total: number
+  detenidos: number
   page: number
   filters: PpaListFilterState
   loadError: string | null
 }
 
 type PpaListAction =
-  | { type: "sync"; rows: PpaRow[]; total: number; page: number; filters: PpaListFilterState }
+  | { type: "sync"; rows: PpaRow[]; total: number; detenidos: number; page: number; filters: PpaListFilterState }
   | { type: "filters"; patch: Partial<PpaListFilterState> }
   | { type: "clearFilters" }
   | { type: "page"; page: number }
-  | { type: "loaded"; rows: PpaRow[]; total: number }
+  | { type: "loaded"; rows: PpaRow[]; total: number; detenidos: number }
   | { type: "loadError"; message: string | null }
 
-function createPpaListState({ initialRows, total, initialPage, initialFilterState }: Pick<Props, "initialRows" | "total" | "initialPage" | "initialFilterState">): PpaListState {
-  return { rows: initialRows, total, page: initialPage, filters: initialFilterState, loadError: null }
+function createPpaListState({ initialRows, total, detenidos, initialPage, initialFilterState }: Pick<Props, "initialRows" | "total" | "detenidos" | "initialPage" | "initialFilterState">): PpaListState {
+  return { rows: initialRows, total, detenidos, page: initialPage, filters: initialFilterState, loadError: null }
 }
 
 function ppaListReducer(state: PpaListState, action: PpaListAction): PpaListState {
   switch (action.type) {
     case "sync":
-      return { rows: action.rows, total: action.total, page: action.page, filters: action.filters, loadError: null }
+      return { rows: action.rows, total: action.total, detenidos: action.detenidos, page: action.page, filters: action.filters, loadError: null }
     case "filters":
       return { ...state, page: 1, filters: { ...state.filters, ...action.patch } }
     case "clearFilters":
-      return { ...state, page: 1, filters: { estado: "", worksiteId: "", search: "", dateFrom: "", dateTo: "" } }
+      return { ...state, page: 1, filters: { estado: "", resultado: "", worksiteId: "", search: "", dateFrom: "", dateTo: "" } }
     case "page":
       return { ...state, page: action.page }
     case "loaded":
-      return { ...state, rows: action.rows, total: action.total, loadError: null }
+      return { ...state, rows: action.rows, total: action.total, detenidos: action.detenidos, loadError: null }
     case "loadError":
       return { ...state, loadError: action.message }
   }
@@ -72,27 +75,30 @@ function ppaListReducer(state: PpaListState, action: PpaListAction): PpaListStat
 export function PpaList({
   initialRows,
   total: initialTotal,
+  detenidos: initialDetenidos,
   pageSize,
   initialFilterState,
   initialPage,
   worksiteOptions,
-  canReview,
   stats,
 }: Props) {
   useWorksiteFilterPresence(worksiteOptions.length > 1)
   const router = useRouter()
   const [state, dispatch] = React.useReducer(
     ppaListReducer,
-    { initialRows, total: initialTotal, initialPage, initialFilterState },
+    { initialRows, total: initialTotal, detenidos: initialDetenidos, initialPage, initialFilterState },
     createPpaListState,
   )
   const [pending, startTransition] = React.useTransition()
-  const { rows, total, page, filters: filterState, loadError } = state
-  const { search, estado, worksiteId, dateFrom, dateTo } = filterState
-  const soloDetenidos = estado === "detenido"
+  const { rows, total, detenidos, page, filters: filterState, loadError } = state
+  const { search, estado, resultado, worksiteId, dateFrom, dateTo } = filterState
+  // El chip filtra por resultado y la pestaña por estado del flujo: son dos
+  // dimensiones y se combinan (M17). Antes el chip escribía `estado=detenido`,
+  // contaba otra cosa (`resultado`) y pisaba la pestaña.
+  const soloDetenidos = resultado === PPA_RESULTADO_DETENIDO
   const flow = ppaFlowState(estado)
   const counts = ppaFlowCounts(stats)
-  const filtersActive = !!(estado || worksiteId || search.trim() || dateFrom || dateTo)
+  const filtersActive = !!(estado || resultado || worksiteId || search.trim() || dateFrom || dateTo)
   const firstRender = React.useRef(true)
   const latestRequestIdRef = React.useRef(0)
   const filters = React.useMemo<PpaListClientFilters>(
@@ -101,8 +107,8 @@ export function PpaList({
   )
   React.useEffect(() => {
     firstRender.current = true
-    dispatch({ type: "sync", rows: initialRows, total: initialTotal, page: initialPage, filters: initialFilterState })
-  }, [initialRows, initialTotal, initialPage, initialFilterState])
+    dispatch({ type: "sync", rows: initialRows, total: initialTotal, detenidos: initialDetenidos, page: initialPage, filters: initialFilterState })
+  }, [initialRows, initialTotal, initialDetenidos, initialPage, initialFilterState])
   React.useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return }
     const requestId = ++latestRequestIdRef.current
@@ -113,7 +119,7 @@ export function PpaList({
         const res = await listPpaAction(filters, pageSize, (page - 1) * pageSize)
         if (latestRequestIdRef.current !== requestId) return
         if (res.ok && res.data) {
-          dispatch({ type: "loaded", rows: res.data.rows, total: res.data.total })
+          dispatch({ type: "loaded", rows: res.data.rows, total: res.data.total, detenidos: res.data.detenidos })
         } else {
           dispatch({ type: "loadError", message: res.message ?? "No fue posible actualizar la lista de PPA." })
         }
@@ -191,10 +197,10 @@ export function PpaList({
           />
         )}
 
-        {stats && stats.detenidos > 0 && (
+        {(soloDetenidos || detenidos > 0 || (stats?.detenidos ?? 0) > 0) && (
           <button
             type="button"
-            onClick={() => onFilterChange({ estado: soloDetenidos ? "" : "detenido" })}
+            onClick={() => onFilterChange({ resultado: soloDetenidos ? "" : PPA_RESULTADO_DETENIDO })}
             aria-pressed={soloDetenidos}
             className={cn(
               "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-full)] border px-2.5 text-xs font-medium sm:min-h-[34px]",
@@ -204,7 +210,7 @@ export function PpaList({
             )}
           >
             Sólo trabajos detenidos
-            <span className="font-mono tabular-nums">{stats.detenidos}</span>
+            <span className="font-mono tabular-nums">{detenidos}</span>
           </button>
         )}
 
@@ -260,9 +266,11 @@ export function PpaList({
       ) : (
         <>
           {/* Tabla (md+). Una sola columna «Estado»: el resultado sólo se marca
-              cuando es «Detenido» (lo anómalo), y la fila entera lleva al
-              detalle en vez de repetir seis enlaces al mismo destino (TB2/TB4,
-              UIUX-113). */}
+              cuando es «Detenido» (lo anómalo), y el detalle se abre desde la
+              identidad (el nombre) en vez de repetir seis enlaces al mismo
+              destino (TB2/TB4, UIUX-113). La fila no lleva `cursor-pointer` ni
+              un hover de acción: sólo el nombre es enlace y el aspecto no debe
+              prometer más que eso. */}
           <TableRoot className={cn("hidden md:block", pending && "opacity-60 transition-opacity duration-[var(--duration-default)] ease-[var(--ease-out)]")}>
             <Table>
               <TableHeader>
@@ -276,9 +284,9 @@ export function PpaList({
               </TableHeader>
               <TableBody>
                 {rows.map((r) => {
-                  const href = buildPpaDetailHref(r.id, { estado, worksiteId, search, dateFrom, dateTo }, page)
+                  const href = buildPpaDetailHref(r.id, filterState, page)
                   return (
-                    <TableRow key={r.id} className="cursor-pointer hover:bg-[var(--color-primary-tint)]">
+                    <TableRow key={r.id}>
                       <TableCell className="text-sm tabular-nums">{formatDateTime(r.createdAt)}</TableCell>
                       <TableCell>
                         <Link href={href} className="block font-medium text-[var(--color-text)] hover:underline">
@@ -309,7 +317,7 @@ export function PpaList({
             {rows.map((r) => (
               <Link
                 key={r.id}
-                href={buildPpaDetailHref(r.id, { estado, worksiteId, search, dateFrom, dateTo }, page)}
+                href={buildPpaDetailHref(r.id, filterState, page)}
                 data-pressable
                 className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-1)] p-3 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-tint)]"
               >
