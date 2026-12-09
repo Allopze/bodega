@@ -93,6 +93,9 @@ const { sweepPdtpLegalFolders, evaluatePdtpLegalFolder } = await import("@/lib/s
 const { setPdtpActivityDocumentRequirements } = await import("@/lib/services/pdtp/document-requirements")
 const { approvePdtpExecution } = await import("@/lib/services/pdtp/executions")
 const { getPdtpComplianceIndicators } = await import("@/lib/services/pdtp/compliance")
+const { addPtsRiskLinks, countPtsRiskLinks, getPtsRiskStatus, listLinkableRisks, removePtsRiskLink } = await import("@/lib/services/prevention-documents/pts-risks")
+const { deliverDocumentToCommittee, getDocumentCommitteeDeliveries } = await import("@/lib/services/prevention-documents/committee-delivery")
+const { seedPublishedMiper } = await import("@/lib/testing/pdtp-miper-fixture")
 
 afterAll(async () => {
   vi.useRealTimers()
@@ -502,6 +505,137 @@ describe("entrega de una versión del RIOHS a la dotación (N°18)", () => {
     await expect(documents.acknowledgeDocumentVersion({
       versionId: version.id, ctx: { userId: ACK_USER }, scope: { mode: "some", ids: [WS_B] }, permissions: PERMISSIONS,
     })).resolves.toBeTruthy()
+  })
+})
+
+describe("PTS: riesgos que controla y la N°43 (GOB-25)", () => {
+  const PTS_ACTIVITY = `${PROGRAM_ID}-a-043`
+  const WORKER_USER = "user-docs-pts-actor"
+
+  beforeEach(async () => {
+    await inMemoryDb.insert(schema.pdtpActivities).values({
+      id: PTS_ACTIVITY, programId: PROGRAM_ID, n: 43,
+      activity: "Actualizar procedimientos de trabajo seguro", program: "PTS",
+      responsibleSlugs: ["prf"], responsibleDisplay: "PRF",
+      scheduleMode: "on_demand", scheduleClassificationStatus: "confirmed",
+      mechanism: "enganche", indicatorMode: "planned_vs_completed",
+      sourceSheetRow: 40, createdAt: BASE_INSTANT, updatedAt: BASE_INSTANT,
+    })
+  })
+
+  async function ptsEvents(versionId: string) {
+    return inMemoryDb.select().from(schema.pdtpFulfillmentEvents).where(and(
+      eq(schema.pdtpFulfillmentEvents.sourceType, "documento"),
+      eq(schema.pdtpFulfillmentEvents.sourceId, `documento:${versionId}`),
+    ))
+  }
+
+  async function seedRisk(worksiteId: string, key = "A") {
+    const { entries } = await seedPublishedMiper(inMemoryDb, worksiteId, { risks: [{ key, probability: 4, consequence: 4 }] })
+    return entries[0]!.entryId
+  }
+
+  const ptsInput = (documentId: string) => ({
+    documentId,
+    ctx: { userId: UPLOADER },
+    scope: ALL,
+    permissions: PERMISSIONS,
+  })
+
+  it("un PTS publicado sin riesgos vinculados se publica pero no acredita, y la ficha lo avisa", async () => {
+    const doc = await createTyped({ typeId: TYPE.pts, worksiteId: WS_A, title: "PTS izaje" })
+    const version = await publishThroughWorkflow(doc.id, "pts-izaje")
+
+    const [stored] = await inMemoryDb.select().from(schema.sstDocuments).where(eq(schema.sstDocuments.id, doc.id))
+    expect(stored?.status).toBe("vigente")
+    expect(await ptsEvents(version.id)).toHaveLength(0)
+    expect(await getPtsRiskStatus(doc.id)).toMatchObject({ isPts: true, linkCount: 0, published: true, accredits: false, warnsNoAccreditation: true })
+  })
+
+  it("un PTS con un riesgo vinculado antes de publicar acredita la N°43 al publicar", async () => {
+    const riskId = await seedRisk(WS_A)
+    const doc = await createTyped({ typeId: TYPE.pts, worksiteId: WS_A, title: "PTS altura" })
+    const draft = await addPtsRiskLinks({ ...ptsInput(doc.id), riskEntryIds: [riskId] })
+    expect(draft).toEqual({ added: 1, accredited: false }) // todavía no hay versión vigente
+    const version = await publishThroughWorkflow(doc.id, "pts-altura")
+
+    expect(await ptsEvents(version.id)).toHaveLength(1)
+    expect(await getPtsRiskStatus(doc.id)).toMatchObject({ linkCount: 1, accredits: true, warnsNoAccreditation: false })
+  })
+
+  it("un riesgo vinculado después de publicar acredita en ese momento, y repetirlo no duplica", async () => {
+    const riskId = await seedRisk(WS_A)
+    const doc = await createTyped({ typeId: TYPE.pts, worksiteId: WS_A, title: "PTS bloqueo" })
+    const version = await publishThroughWorkflow(doc.id, "pts-bloqueo")
+    expect(await ptsEvents(version.id)).toHaveLength(0)
+
+    const first = await addPtsRiskLinks({ ...ptsInput(doc.id), riskEntryIds: [riskId] })
+    expect(first).toEqual({ added: 1, accredited: true })
+    expect(await ptsEvents(version.id)).toHaveLength(1)
+
+    const again = await addPtsRiskLinks({ ...ptsInput(doc.id), riskEntryIds: [riskId] })
+    expect(again.added).toBe(0)
+    expect(await ptsEvents(version.id)).toHaveLength(1)
+    expect(await countPtsRiskLinks(inMemoryDb as never, doc.id)).toBe(1)
+
+    // Quitar el último vínculo no deshace lo acreditado; la ficha vuelve a avisar.
+    expect(await removePtsRiskLink({ ...ptsInput(doc.id), riskEntryId: riskId })).toBe(true)
+    expect(await ptsEvents(version.id)).toHaveLength(1)
+    expect((await getPtsRiskStatus(doc.id)).warnsNoAccreditation).toBe(true)
+  })
+
+  it("sólo acepta riesgos de la MIPER vigente de la faena del documento y sólo en un PTS", async () => {
+    const riskSur = await seedRisk(WS_B, "S")
+    const pts = await createTyped({ typeId: TYPE.pts, worksiteId: WS_A, title: "PTS faena norte" })
+    await expect(addPtsRiskLinks({ ...ptsInput(pts.id), riskEntryIds: [riskSur] })).rejects.toThrow(/no pertenece a la MIPER vigente/)
+    await expect(addPtsRiskLinks({ ...ptsInput(pts.id), riskEntryIds: [] })).rejects.toThrow(/al menos un riesgo/)
+
+    const riskNorte = await seedRisk(WS_A, "N")
+    const irl = await createTyped({ typeId: TYPE.irl, worksiteId: WS_A, title: "IRL" })
+    await expect(addPtsRiskLinks({ ...ptsInput(irl.id), riskEntryIds: [riskNorte] })).rejects.toThrow(/procedimiento de trabajo seguro/)
+  })
+
+  it("un PTS corporativo ofrece los riesgos de todas las faenas del alcance", async () => {
+    await seedRisk(WS_A, "N")
+    await seedRisk(WS_B, "S")
+    const doc = await createTyped({ typeId: TYPE.pts, worksiteId: null, title: "PTS corporativo" })
+    const linkable = await listLinkableRisks(doc.id, ALL)
+    expect(linkable.map((row) => row.worksiteId).sort()).toEqual([WS_A, WS_B])
+    expect(WORKER_USER).toBeTruthy()
+  })
+})
+
+describe("entrega de un documento al comité (GOB-09)", () => {
+  async function seedCommittee() {
+    await inMemoryDb.insert(schema.preventionCommittees).values({
+      id: "c-docs-a", worksiteId: WS_A, name: "CPHS Faena Norte", constitutedOn: "2026-01-10", mandateEndsOn: "2028-01-10", createdByUserId: UPLOADER,
+    })
+  }
+
+  it("registra la versión vigente en el comité de la faena y no duplica al repetirla", async () => {
+    await seedCommittee()
+    const riohs = await createTyped({ typeId: TYPE.riohs, worksiteId: WS_A, title: "RIOHS Norte", extraMetadata: riohsMetadata })
+    const version = await publishThroughWorkflow(riohs.id, "riohs-norte")
+
+    const args = { documentId: riohs.id, deliveredOn: "2026-09-14", receivedByName: "Presidenta del comité", ctx: { userId: UPLOADER }, scope: ALL, permissions: PERMISSIONS }
+    expect(await deliverDocumentToCommittee(args)).toEqual({ committees: 1, inserted: 1 })
+    expect(await deliverDocumentToCommittee(args)).toEqual({ committees: 1, inserted: 0 })
+
+    const rows = await inMemoryDb.select().from(schema.preventionCommitteeDocumentDeliveries)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ kind: "riohs", refType: "sst_document_version", refId: version.id, receivedByName: "Presidenta del comité" })
+
+    const view = await getDocumentCommitteeDeliveries({ documentId: riohs.id, scope: ALL, permissions: PERMISSIONS })
+    expect(view).toMatchObject({ kind: "riohs", currentDelivered: true })
+    expect(view.deliveries).toHaveLength(1)
+  })
+
+  it("sin comité activo en la faena dice que no hay a quién registrar, y exige versión vigente", async () => {
+    const riohs = await createTyped({ typeId: TYPE.riohs, worksiteId: WS_A, title: "RIOHS Norte", extraMetadata: riohsMetadata })
+    const args = { documentId: riohs.id, deliveredOn: "2026-09-14", ctx: { userId: UPLOADER }, scope: ALL, permissions: PERMISSIONS }
+    await expect(deliverDocumentToCommittee(args)).rejects.toThrow(/versión vigente/)
+    await publishThroughWorkflow(riohs.id, "riohs-norte")
+    await expect(deliverDocumentToCommittee(args)).rejects.toThrow(/no tiene un comité paritario activo/)
   })
 })
 

@@ -20,6 +20,7 @@ import type { DocumentBundle, DetailViewProps } from "./document-detail.helpers"
 import { RIOHS_EXEMPTION_MEDIUM_LABELS, type RiohsExemptionMedium } from "@/lib/prevention/riohs-filing"
 import { RiohsExemptionDialog, RiohsSignatureDialog, type RiohsDeliveryTarget } from "./riohs-delivery-dialogs"
 import { useIsRiohsDocument } from "./riohs-document-context"
+import { CommitteeDeliveryCard } from "./committee-delivery-card"
 
 interface Props {
   documentId: string
@@ -119,6 +120,8 @@ export function DistributionTab(props: Props) {
           </CardContent>
         </Card>
       ) : null}
+
+      <CommitteeDeliveryCard documentId={documentId} canDeliver={canDistribute} isArchived={isArchived} />
 
       {canDistribute && currentVersionId && !isArchived ? (
         <Card>

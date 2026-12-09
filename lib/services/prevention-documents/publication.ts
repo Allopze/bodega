@@ -20,6 +20,7 @@ import type { Tx } from "@/db"
 import { sstDocumentAudit, sstDocuments, sstDocumentTypes, sstDocumentVersions } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
+import { assessDocumentSections, PTS_DOCUMENT_TYPE_CODE, type PtsMetadata } from "@/lib/prevention/document-sections"
 import { assessRiohsCompleteness, RIOHS_DOCUMENT_TYPE_CODE, type RiohsMetadata } from "@/lib/prevention/riohs"
 import { recordOperationalActivity } from "@/lib/services/operational-activity"
 import { onDocumentVersionPublished } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
@@ -29,6 +30,7 @@ import { resolvePdtpAccreditationTarget } from "@/lib/services/pdtp/accreditatio
 import { addMonths } from "@/lib/utils"
 import { todayIso, type RequestContext } from "./utils"
 import { PreventionDocumentDomainError } from "./errors"
+import { countPtsRiskLinks } from "./pts-risks"
 
 type SstDocumentRow = typeof sstDocuments.$inferSelect
 type SstDocumentVersionRow = typeof sstDocumentVersions.$inferSelect
@@ -100,6 +102,21 @@ function assertRiohsContentComplete(doc: SstDocumentRow, typeCode: string | null
   }
 }
 
+/** Contenido mínimo declarado del PTS, para la auditoría de la publicación. */
+function summarizePtsContent(doc: SstDocumentRow, riskLinkCount: number): Record<string, unknown> {
+  const metadata = (doc.extraMetadata ?? {}) as PtsMetadata
+  const content = assessDocumentSections(PTS_DOCUMENT_TYPE_CODE, {
+    checked: metadata.ptsSections,
+    notApplicable: metadata.ptsSectionsNotApplicable,
+    derived: riskLinkCount > 0 ? ["riesgos_medidas"] : [],
+  })
+  return {
+    ptsSectionsDeclared: content?.declaredCount ?? 0,
+    ptsSectionsRequired: content?.mandatoryCount ?? 0,
+    ptsRiskLinks: riskLinkCount,
+  }
+}
+
 /**
  * Deja vigente `version` dentro de `tx`. El llamador ya bloqueó `doc` y
  * `version` (`FOR UPDATE`) y validó las compuertas de su camino.
@@ -128,6 +145,12 @@ export async function makeDocumentVersionCurrent(tx: Tx, args: {
   const typeCode = type?.code ?? null
 
   assertRiohsContentComplete(doc, typeCode)
+
+  // GOB-26: el contenido mínimo del PTS sólo advierte (no hay formato legal
+  // fijo; es la lista de lo que el procedimiento debe traer). Se deja la cuenta
+  // en la auditoría de la publicación y la ficha la muestra.
+  const ptsRiskLinkCount = typeCode === PTS_DOCUMENT_TYPE_CODE ? await countPtsRiskLinks(tx, doc.id) : 0
+  const ptsContent = typeCode === PTS_DOCUMENT_TYPE_CODE ? summarizePtsContent(doc, ptsRiskLinkCount) : null
 
   const previousVersionId = doc.currentVersionId
   if (previousVersionId) {
@@ -200,7 +223,7 @@ export async function makeDocumentVersionCurrent(tx: Tx, args: {
     fromStatus: args.fromStatus,
     toStatus: "vigente",
     comment: args.comment,
-    metadata: { previousVersionId, approvalMode: args.approvalMode, ...args.auditMetadata },
+    metadata: { previousVersionId, approvalMode: args.approvalMode, ...(ptsContent ?? {}), ...args.auditMetadata },
     now,
   }))
   if (doc.worksiteId && doc.confidentiality === "publico_interno" && doc.dataClass === "operational") {
@@ -230,6 +253,10 @@ export async function makeDocumentVersionCurrent(tx: Tx, args: {
       legacyActivityNumbers: legacy,
     }, tx)
     if (target.catalogActivityIds?.length || target.activityNumbers?.length) publishAccreditation = target
+    // GOB-25: la N°43 se acredita con un PTS que declara qué riesgos de la MIPER
+    // controla. Sin ellos se publica igual, pero no acredita; al vincular el
+    // primer riesgo después, `accreditPtsIfEligible` lo acredita por el mismo camino.
+    if (publishAccreditation && typeCode === PTS_DOCUMENT_TYPE_CODE && ptsRiskLinkCount === 0) publishAccreditation = null
   }
 
   return {

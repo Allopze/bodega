@@ -179,7 +179,13 @@ export async function activatePdtpProgramAction(programId: string): Promise<Acti
     revalidatePath(REVALIDATE)
     // T6: la activación vale aunque falle un paso posterior; se dice cuál.
     const warnings = activated?.postActivationWarnings ?? []
-    return warnings.length > 0 ? { ok: true, message: postActivationMessage(warnings) } : { ok: true }
+    // PRG-04: activar sin difusión registrada se permite, pero se avisa.
+    const withoutDiffusion = activated?.diffusionGaps?.activatedWithout
+      ? " Activado sin difusión registrada: registra la difusión a la dotación y la remisión al comité en la ficha del programa."
+      : ""
+    return warnings.length > 0
+      ? { ok: true, message: `${postActivationMessage(warnings)}${withoutDiffusion}` }
+      : withoutDiffusion ? { ok: true, message: `Programa activado.${withoutDiffusion}` } : { ok: true }
   } catch (e) {
     return fail(e)
   }

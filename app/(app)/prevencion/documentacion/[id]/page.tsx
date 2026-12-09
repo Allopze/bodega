@@ -16,6 +16,10 @@ import {ClassifyDocumentDialog} from "./classify-document-dialog"
 import {RiohsRolloutCard, type RiohsRolloutRow} from "./riohs-rollout-card"
 import {RiohsFilingCard} from "./riohs-filing-card"
 import {RiohsDocumentProvider} from "./riohs-document-context"
+import {PtsRisksCard} from "./pts-risks-card"
+import {PtsSectionsCard} from "./pts-sections-card"
+import {getPtsRiskStatus, listLinkableRisks, listPtsRiskLinks} from "@/lib/services/prevention-documents/pts-risks"
+import {PTS_DOCUMENT_TYPE_CODE, type PtsMetadata} from "@/lib/prevention/document-sections"
 import {getRiohsFilingView} from "@/lib/services/prevention-riohs-filings"
 import {todayInChile} from "@/lib/utils"
 import {RIOHS_DOCUMENT_TYPE_CODE, type RiohsMetadata} from "@/lib/prevention/riohs"
@@ -71,6 +75,9 @@ export default async function DocumentDetailPage({ params }: Props) {
   const riohsSections = ((bundle.doc.extraMetadata ?? {}) as RiohsMetadata).riohsSections ?? []
   const riohsPages = ((bundle.doc.extraMetadata ?? {}) as RiohsMetadata).riohsSectionPages ?? {}
 
+  const isPts = docType?.code === PTS_DOCUMENT_TYPE_CODE
+  const ptsMetadata = (bundle.doc.extraMetadata ?? {}) as PtsMetadata
+
   const canManage = can(session, "prevention:docs:manage")
   const canArchive = can(session, "prevention:docs:archive")
   const currentVersion = bundle.versions.find((version) => version.id === bundle.doc.currentVersionId) ?? null
@@ -102,6 +109,15 @@ export default async function DocumentDetailPage({ params }: Props) {
     requiresApproval: type.requiresApproval,
     defaultValidityMonths: type.defaultValidityMonths,
   }))
+
+  // GOB-25 y GOB-26: riesgos de la MIPER que controla el PTS y su contenido mínimo.
+  const ptsView = isPts
+    ? await Promise.all([
+        getPtsRiskStatus(id),
+        listPtsRiskLinks(id),
+        canManage && bundle.doc.status !== "archivado" ? listLinkableRisks(id, scope) : Promise.resolve([]),
+      ]).then(([status, links, linkable]) => ({ status, links, linkable }))
+    : null
 
   // N°18: entrega de la versión vigente del RIOHS a la dotación, por faena.
   let rolloutRows: RiohsRolloutRow[] = []
@@ -149,6 +165,27 @@ export default async function DocumentDetailPage({ params }: Props) {
           </div>
         )}
       />
+      {ptsView && (
+        <>
+          <PtsRisksCard
+            documentId={id}
+            status={ptsView.status}
+            links={ptsView.links}
+            linkable={ptsView.linkable}
+            canManage={canManage && bundle.doc.status !== "archivado"}
+            corporate={!bundle.doc.worksiteId}
+          />
+          <PtsSectionsCard
+            documentId={id}
+            sections={ptsMetadata.ptsSections ?? []}
+            pages={ptsMetadata.ptsSectionPages ?? {}}
+            notApplicable={ptsMetadata.ptsSectionsNotApplicable ?? {}}
+            riskLinkCount={ptsView.status.linkCount}
+            published={bundle.doc.status === "vigente"}
+            canManage={canManage && bundle.doc.status !== "archivado"}
+          />
+        </>
+      )}
       {isRiohs && (
         <RiohsChecklist documentId={id} currentVersionId={bundle.doc.currentVersionId} sections={riohsSections} pages={riohsPages} canManage={canManage} canDistribute={canDistribute} />
       )}

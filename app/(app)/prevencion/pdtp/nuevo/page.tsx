@@ -7,11 +7,14 @@ import { getCurrentPdtpBase2026Version, listPdtpCopySourceCandidates, listPdtpPr
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { codeYear } from "@/lib/utils"
+import { getPdtpAnnualEvaluation } from "@/lib/services/pdtp/annual-evaluation"
 import { PdtpCreateProgramForm } from "./create-form"
+import { createPdtpProgramFromEvaluationAction } from "./create-from-evaluation"
+import { readEvaluationImprovements, type EvaluationImprovementsOffer } from "./evaluation-improvements"
 
 export const metadata: Metadata = { title: "Nuevo programa PDTP" }
 
-export default async function PdtpCreateProgramPage() {
+export default async function PdtpCreateProgramPage({ searchParams }: { searchParams: Promise<{ desdeEvaluacion?: string | string[] }> }) {
   let session
   try { session = await requireAuth() }
   catch { redirect("/forbidden") }
@@ -27,6 +30,15 @@ export default async function PdtpCreateProgramPage() {
   const existingYearSet = new Set(existingPrograms.map((program) => program.year))
   let suggestedYear = codeYear()
   while (existingYearSet.has(suggestedYear)) suggestedYear++
+  // PRG-05: `?desdeEvaluacion=<programId>` ofrece las medidas de mejora de la
+  // evaluación anual FIRMADA de ese programa como sugerencias; no crea nada.
+  const fromParam = (await searchParams).desdeEvaluacion
+  const fromProgramId = typeof fromParam === "string" ? fromParam : null
+  const evaluation = fromProgramId ? await getPdtpAnnualEvaluation(fromProgramId) : null
+  const offerItems = evaluation?.signedAt ? readEvaluationImprovements(evaluation.improvements) : []
+  const improvementsOffer: EvaluationImprovementsOffer | null = evaluation && fromProgramId && offerItems.length > 0
+    ? { fromProgramId, year: evaluation.year, items: offerItems }
+    : null
   const snapshot = base?.version.snapshotJson as { activities?: unknown[] } | undefined
 
   return (
@@ -52,6 +64,8 @@ export default async function PdtpCreateProgramPage() {
           creationMode: program.creationMode,
         }))}
         copyCandidates={copyCandidates}
+        improvementsOffer={improvementsOffer}
+        createFromEvaluationAction={createPdtpProgramFromEvaluationAction}
         currentMiper={currentMiper}
         baseRevision={base ? {
           version: base.version.version,

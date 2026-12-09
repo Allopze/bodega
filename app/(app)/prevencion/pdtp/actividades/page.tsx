@@ -26,6 +26,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
+import { getPdtpActivityCounts, pdtpActivityCountsLabel } from "@/lib/services/pdtp/management-report"
 import { PdtpSheetTable } from "../pdtp-sheet-table"
 import { PdtpActivitiesFilters } from "./pdtp-activities-filters"
 import { buildPdtpActivitiesHref, resolvePdtpYear, resolveSelectedWorksiteId } from "../pdtp-context"
@@ -76,6 +77,8 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
   // año con un `?objetivo=` residual en la URL no debe filtrar por un objetivo
   // ajeno (ni reventar, si el programa no tiene objetivos todavía).
   const objectives = await listPdtpObjectives(program.id)
+  // PRG-17: el mismo conteo que la ficha del programa («87 actividades: 82 vigentes, 5 retiradas»).
+  const activityCountsLabel = pdtpActivityCountsLabel(await getPdtpActivityCounts(program.id))
   const requestedObjective = one(query.objetivo)
   const objectiveFilter = objectives.some((objective) => objective.id === requestedObjective) ? requestedObjective : undefined
   const programMembers = await listPdtpProgramWorksites(program.id)
@@ -159,7 +162,7 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
     <PageContainer>
       <PageHeader
         title="Actividades del programa preventivo"
-        description={selectedWorksiteId ? "Trabajo programado, evidencia y avance de la faena seleccionada." : "Resumen anual agregado de todas las faenas autorizadas. Selecciona una faena para revisar evidencias y ejecutar."}
+        description={`${selectedWorksiteId ? "Trabajo programado, evidencia y avance de la faena seleccionada." : "Resumen anual agregado de todas las faenas autorizadas. Selecciona una faena para revisar evidencias y ejecutar."} Programa con ${activityCountsLabel}.`}
         breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención", href: "/prevencion" }, { label: "Programa de trabajo", href: "/prevencion/pdtp" }, { label: "Actividades" }]} />}
         actions={<><Button asChild size="sm" variant="secondary"><Link href="/prevencion/pdtp/programas">Programas</Link></Button>{canManageProgram && <Button asChild size="sm"><Link href={`/prevencion/pdtp/${program.id}/editar`}>Gestionar programa</Link></Button>}</>}
       />

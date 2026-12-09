@@ -664,7 +664,21 @@ export async function activatePdtpProgram(programId: string, userId: string) {
       logger.error({ error, programId }, "[pdtp-lifecycle] No se pudo registrar el aviso posterior a la activación.")
     }
   }
-  return { ...activated, postActivationWarnings }
+  // PRG-04: la activación no se bloquea por la difusión previa ni por la
+  // remisión al CPHS (art. 8 inc. 3 DS 44), pero si falta alguna se dice.
+  // Import dinámico, como el agregador de casillas: no hace falta cargarlo con el ciclo.
+  let diffusionGaps: { missingDiffusion: boolean; missingRemission: boolean; activatedWithout: boolean } | null = null
+  try {
+    const [{ getPdtpProgramDiffusionRecords }, { programDiffusionGaps }] = await Promise.all([
+      import("./program-acknowledgments"),
+      import("@/lib/prevention/pdtp/program-diffusion"),
+    ])
+    const records = await getPdtpProgramDiffusionRecords(programId)
+    if (records) diffusionGaps = programDiffusionGaps({ programActive: true, ...records })
+  } catch (error) {
+    logger.error({ error, programId }, "[pdtp-lifecycle] No se pudo revisar la difusión registrada del programa.")
+  }
+  return { ...activated, postActivationWarnings, diffusionGaps }
 }
 
 export async function reopenRejectedPdtpProgram(programId: string, userId: string, rawReason: string) {

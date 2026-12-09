@@ -13,6 +13,7 @@ import { SelectableCard, SelectableCardDescription, SelectableCardTitle } from "
 import { pdtpProgramStatusLabel } from "@/lib/prevention/pdtp"
 import { cn, formatDate } from "@/lib/utils"
 import { createPdtpProgramAction } from "../actions"
+import type { EvaluationImprovementsOffer } from "./evaluation-improvements"
 
 export type PdtpCopyCandidate = {
   year: number
@@ -57,6 +58,10 @@ export function PdtpCreateProgramForm(props: {
   copyCandidates: PdtpCopyCandidate[]
   baseRevision: BaseRevision
   currentMiper?: PdtpCurrentMiper[]
+  /** PRG-05: medidas de mejora de la evaluación anual firmada, para confirmar una por una. */
+  improvementsOffer?: EvaluationImprovementsOffer | null
+  /** Acción que además crea como objetivos las medidas confirmadas (se pasa desde la página). */
+  createFromEvaluationAction?: typeof createPdtpProgramAction
 }) {
   // El formulario conserva la edición local del año; al cambiar la sugerencia
   // desde el servidor se remonta con una clave nueva, sin mostrar un valor viejo.
@@ -69,14 +74,18 @@ function PdtpCreateProgramFields({
   copyCandidates,
   baseRevision,
   currentMiper = [],
+  improvementsOffer = null,
+  createFromEvaluationAction,
 }: {
   suggestedYear: number
   existingPrograms: PdtpExistingProgram[]
   copyCandidates: PdtpCopyCandidate[]
   baseRevision: BaseRevision
   currentMiper?: PdtpCurrentMiper[]
+  improvementsOffer?: EvaluationImprovementsOffer | null
+  createFromEvaluationAction?: typeof createPdtpProgramAction
 }) {
-  const [state, formAction] = useActionState(createPdtpProgramAction, null)
+  const [state, formAction] = useActionState(improvementsOffer && createFromEvaluationAction ? createFromEvaluationAction : createPdtpProgramAction, null)
   const [year, setYear] = React.useState(() => suggestedYear)
   // `null` = sin elección explícita: vale la recomendada (D20, copiar el año anterior).
   const [chosenOrigin, setChosenOrigin] = React.useState<Origin | null>(null)
@@ -134,6 +143,38 @@ function PdtpCreateProgramFields({
                     <Link className="font-medium underline" href="/prevencion/miper">Crear la MIPER</Link>
                   </span>
                 )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {improvementsOffer && !existing && (
+        <section aria-labelledby="improvements-heading" className="border-t border-[var(--color-border)] pt-4">
+          <input type="hidden" name="fromEvaluationProgramId" value={improvementsOffer.fromProgramId} />
+          <h2 id="improvements-heading" className="text-sm font-semibold text-[var(--color-text)]">
+            Medidas de mejora de la evaluación anual {improvementsOffer.year}
+          </h2>
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+            El art. 14 del DS 44 pide que la evaluación termine en medidas de mejora para el programa siguiente. Marca las que quieras llevar:
+            cada una queda como un objetivo del programa nuevo, que puedes editar. No se crea ninguna sin tu confirmación.
+          </p>
+          <ul className="mt-2 space-y-1">
+            {improvementsOffer.items.map((item) => (
+              <li key={item.index}>
+                <label className="flex min-h-11 items-start gap-3 text-sm sm:min-h-0">
+                  <input type="checkbox" name="improvement" value={item.index} className="mt-1 size-5 sm:size-4" />
+                  <span>
+                    {item.description}
+                    {(item.ownerName || item.dueOn) && (
+                      <span className="block text-xs text-[var(--color-text-muted)]">
+                        {item.ownerName ? `Responsable: ${item.ownerName}` : ""}
+                        {item.ownerName && item.dueOn ? " · " : ""}
+                        {item.dueOn ? `Plazo: ${formatDate(item.dueOn)}` : ""}
+                      </span>
+                    )}
+                  </span>
+                </label>
               </li>
             ))}
           </ul>

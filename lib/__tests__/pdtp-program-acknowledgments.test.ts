@@ -37,7 +37,14 @@ vi.mock("@/lib/logger", () => ({
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
-const { getPdtpProgramDiffusionStatus, recordPdtpProgramAcknowledgment } = await import("@/lib/services/pdtp/program-acknowledgments")
+const {
+  getPdtpProgramDiffusionRecords,
+  getPdtpProgramDiffusionStatus,
+  recordPdtpProgramAcknowledgment,
+  recordPdtpProgramDiffusion,
+  recordPdtpProgramRemission,
+} = await import("@/lib/services/pdtp/program-acknowledgments")
+const { programDiffusionGaps } = await import("@/lib/prevention/pdtp/program-diffusion")
 
 afterAll(async () => {
   delete testGlobal.__db
@@ -75,6 +82,8 @@ async function seed(options: { status?: string; n3Mechanism?: string } = {}) {
   await inMemoryDb.delete(schema.pdtpProgramAcknowledgments)
   await inMemoryDb.delete(schema.pdtpPrograms)
   await inMemoryDb.delete(schema.worksiteUsers)
+  await inMemoryDb.delete(schema.preventionCommitteeDocumentDeliveries)
+  await inMemoryDb.delete(schema.preventionCommittees)
   await inMemoryDb.delete(schema.userRoles)
   await inMemoryDb.delete(schema.roles)
   await inMemoryDb.delete(schema.worksites)
@@ -176,5 +185,61 @@ describe("toma de conocimiento del programa", () => {
     await seed({ status: "draft" })
     expect(await recordPdtpProgramAcknowledgment(PROGRAM_ID, "u-prf-a")).toEqual({ recorded: false })
     expect(await inMemoryDb.select().from(schema.pdtpProgramAcknowledgments)).toHaveLength(0)
+  })
+})
+
+describe("difusión previa y remisión al CPHS (PRG-04)", () => {
+  beforeEach(async () => {
+    await seed()
+    await inMemoryDb.insert(schema.preventionCommittees).values([
+      { id: "c-ack-a", worksiteId: WS_A, name: "CPHS Faena A", constitutedOn: "2026-01-10", mandateEndsOn: "2028-01-10", createdByUserId: "u-legal" },
+      { id: "c-ack-b", worksiteId: WS_B, name: "CPHS Faena B", constitutedOn: "2026-01-10", mandateEndsOn: "2028-01-10", createdByUserId: "u-legal" },
+    ])
+  })
+
+  it("sin ningún registro, un programa activo queda «activado sin difusión registrada»", async () => {
+    const records = (await getPdtpProgramDiffusionRecords(PROGRAM_ID))!
+    expect(records.diffusion).toBeNull()
+    expect(records.remissions).toEqual([])
+    expect(records.activeCommitteeCount).toBe(2)
+    expect(programDiffusionGaps({ programActive: true, ...records })).toEqual({ missingDiffusion: true, missingRemission: true, activatedWithout: true })
+    // Un programa que aún no está activo no se marca.
+    expect(programDiffusionGaps({ programActive: false, ...records }).activatedWithout).toBe(false)
+  })
+
+  it("registra la difusión con medio y fecha, y la más reciente es la que vale", async () => {
+    await recordPdtpProgramDiffusion({ programId: PROGRAM_ID, diffusedOn: "2026-01-20", medium: "aviso_visible", note: "Diario mural de la portería", userId: "u-prf-a" })
+    await recordPdtpProgramDiffusion({ programId: PROGRAM_ID, diffusedOn: "2026-02-03", medium: "correo", userId: "u-prf-a" })
+    const records = (await getPdtpProgramDiffusionRecords(PROGRAM_ID))!
+    expect(records.diffusion).toMatchObject({ diffusedOn: "2026-02-03", medium: "correo", note: null, recordedByName: "u-prf-a" })
+    expect(programDiffusionGaps({ programActive: true, ...records }).missingDiffusion).toBe(false)
+  })
+
+  it("rechaza una fecha futura, un medio inválido y un programa en borrador", async () => {
+    await expect(recordPdtpProgramDiffusion({ programId: PROGRAM_ID, diffusedOn: "2999-01-01", medium: "correo", userId: "u-prf-a" })).rejects.toThrow(/futura/)
+    await expect(recordPdtpProgramDiffusion({ programId: PROGRAM_ID, diffusedOn: "2026-01-20", medium: "paloma" as never, userId: "u-prf-a" })).rejects.toThrow(/medio/)
+    await seed({ status: "draft" })
+    await expect(recordPdtpProgramDiffusion({ programId: PROGRAM_ID, diffusedOn: "2026-01-20", medium: "correo", userId: "u-prf-a" })).rejects.toThrow(/en revisión, activo o cerrado/)
+  })
+
+  it("la remisión llega a todos los comités activos con la versión como referencia y no se duplica", async () => {
+    const first = await recordPdtpProgramRemission({ programId: PROGRAM_ID, deliveredOn: "2026-02-04", receivedByName: "Presidente CPHS", userId: "u-prf-a" })
+    expect(first).toEqual({ committees: 2, inserted: 2 })
+    expect(await recordPdtpProgramRemission({ programId: PROGRAM_ID, deliveredOn: "2026-02-05", userId: "u-prf-a" })).toEqual({ committees: 2, inserted: 0 })
+
+    const rows = await inMemoryDb.select().from(schema.preventionCommitteeDocumentDeliveries)
+    expect(rows).toHaveLength(2)
+    expect(rows.every((row) => row.kind === "programa" && row.refType === "pdtp_program_version" && row.refId === PROGRAM_ID)).toBe(true)
+
+    const records = (await getPdtpProgramDiffusionRecords(PROGRAM_ID))!
+    expect(records.remissions.map((row) => row.committeeName).sort()).toEqual(["CPHS Faena A", "CPHS Faena B"])
+    expect(programDiffusionGaps({ programActive: true, ...records }).missingRemission).toBe(false)
+  })
+
+  it("sin comités activos no hay a quién remitir y no se cuenta como faltante", async () => {
+    await inMemoryDb.delete(schema.preventionCommittees)
+    await expect(recordPdtpProgramRemission({ programId: PROGRAM_ID, deliveredOn: "2026-02-04", userId: "u-prf-a" })).rejects.toThrow(/No hay comités/)
+    const records = (await getPdtpProgramDiffusionRecords(PROGRAM_ID))!
+    expect(programDiffusionGaps({ programActive: true, ...records }).missingRemission).toBe(false)
   })
 })

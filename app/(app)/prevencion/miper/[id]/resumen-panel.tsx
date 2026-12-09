@@ -13,6 +13,7 @@ import type { MiperEntrySnapshot } from "@/lib/prevention/miper/snapshot"
 import { hrefToMatrixOnly, hrefToProgramOnly, hrefToTab } from "@/lib/prevention/miper/workspace-url"
 import { countOf, formatPercent, formatQty } from "@/lib/utils"
 import { CoverageCard, ReviewTriggersCard } from "./coverage-card"
+import { DiffusionCard } from "./diffusion-card"
 import type { NewTaskPrefill } from "./new-task-dialog"
 import { RiskConcentration } from "./risk-concentration"
 import { revealActivity } from "./workspace-memory"
@@ -142,6 +143,7 @@ export function ResumenPanel({ matrixId, rows, tree, incomplete, linkedControlId
         )}
       </Card>
       {coverage && <CoverageCard coverage={coverage.coverage} editable={editable} incidentDetailHidden={coverage.incidentDetailHidden} onCreateTask={onCreateTask} />}
+      <DiffusionCard matrixId={matrixId} />
       {triggers && <ReviewTriggersCard triggers={triggers} editable={editable} />}
     </div>
   )

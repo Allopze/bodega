@@ -11,6 +11,7 @@ const CATEGORY_BY_PREFIX: Record<string, string> = {
   assignee: "Asignación",
   closure: "Cierre mensual",
   deviation: "Desvío",
+  difusion: "Difusión",
   document_history: "Documento",
   execution: "Ejecución",
   executors: "Ejecutores",

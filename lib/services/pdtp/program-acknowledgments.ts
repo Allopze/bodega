@@ -20,14 +20,17 @@
  * o sale del cargo entra o sale del padrón sin que nadie lo mantenga a mano.
  */
 
-import { and, asc, eq, inArray } from "drizzle-orm"
+import { and, asc, desc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import {
   pdtpActivities,
+  pdtpChangeLog,
   pdtpActivityWorksiteExclusions,
   pdtpProgramAcknowledgments,
   pdtpProgramWorksites,
   pdtpPrograms,
+  preventionCommitteeDocumentDeliveries,
+  preventionCommittees,
   roles,
   userRoles,
   users,
@@ -35,8 +38,19 @@ import {
   worksites,
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
+import {
+  PROGRAM_DIFFUSION_CHANGE_SECTION,
+  PROGRAM_DIFFUSION_MEDIA,
+  PROGRAM_VERSION_DELIVERY_REF,
+  type ProgramDiffusionMedium,
+  type ProgramDiffusionRecord,
+  type ProgramRemissionRecord,
+} from "@/lib/prevention/pdtp/program-diffusion"
+import { recordCommitteeDeliveries } from "@/lib/services/prevention-cphs-deliveries"
+import { chileDateParts, todayInChile } from "@/lib/utils"
 import { pdtpCatalogActivityIdForLegacyNumber } from "@/lib/services/pdtp-adapters/catalog-activities-2026"
 import { recordPdtpFulfillmentEvent } from "./fulfillment"
+import { addPdtpChangeLogEntry } from "./helpers"
 import { resolveProgramWorksiteIds } from "./worksites"
 
 /** N°2: "Difundir el plan a gerencias y subgerencias". */
@@ -225,4 +239,160 @@ async function accreditCompletedPdtpDiffusions(programId: string): Promise<void>
       })
     }
   }
+}
+
+/* ── Difusión previa y remisión al CPHS (PRG-04, art. 8 inc. 3 DS 44) ─────────
+ *
+ * La toma de conocimiento de arriba mide quién abrió el programa en la
+ * plataforma, y eso no alcanza para el art. 8: el programa se difunde ANTES de
+ * implementarse (avisos visibles o correo) y un ejemplar se remite al CPHS, los
+ * dos con registro. Quedan dos registros explícitos sobre la versión:
+ *
+ * - difusión a la dotación: medio, fecha y quién la registró. Va al control de
+ *   cambios del programa (`pdtp_change_log`, sección `difusion:dotacion`): es
+ *   un hecho fechado y firmado por un usuario sobre una versión, que es lo que
+ *   guarda esa tabla, y no hace falta esquema nuevo. Una nueva difusión suma una
+ *   entrada; vale la más reciente.
+ * - remisión al CPHS: `recordCommitteeDeliveries` (`kind: 'programa'`) hacia
+ *   todos los comités activos, con `refId` = el programa (la versión aprobada),
+ *   así que repetirla no duplica.
+ *
+ * Ninguno bloquea la activación: la compuerta dura es la de la MIPER. Si falta
+ * alguno con el programa ya activo, la ficha dice «Activado sin difusión
+ * registrada» y ofrece registrarla.
+ */
+
+export type PdtpProgramDiffusionRecords = {
+  programId: string
+  programStatus: string
+  diffusion: ProgramDiffusionRecord | null
+  remissions: ProgramRemissionRecord[]
+  /** Comités activos a los que se remite el programa; 0 = nadie a quien remitir. */
+  activeCommitteeCount: number
+}
+
+type DiffusionAfter = { diffusedOn?: unknown; medium?: unknown; note?: unknown }
+
+export async function getPdtpProgramDiffusionRecords(programId: string): Promise<PdtpProgramDiffusionRecords | null> {
+  const [program] = await db.select({ status: pdtpPrograms.status, activatedAt: pdtpPrograms.activatedAt }).from(pdtpPrograms)
+    .where(eq(pdtpPrograms.id, programId)).limit(1)
+  if (!program) return null
+
+  const [logRows, remissionRows, committees] = await Promise.all([
+    db.select({ after: pdtpChangeLog.after, changedAt: pdtpChangeLog.changedAt, changedByUserId: pdtpChangeLog.changedByUserId })
+      .from(pdtpChangeLog)
+      .where(and(eq(pdtpChangeLog.programId, programId), eq(pdtpChangeLog.section, PROGRAM_DIFFUSION_CHANGE_SECTION)))
+      .orderBy(desc(pdtpChangeLog.changedAt), desc(pdtpChangeLog.id))
+      .limit(1),
+    db.select({
+      id: preventionCommitteeDocumentDeliveries.id,
+      deliveredOn: preventionCommitteeDocumentDeliveries.deliveredOn,
+      receivedByName: preventionCommitteeDocumentDeliveries.receivedByName,
+      committeeName: preventionCommittees.name,
+    })
+      .from(preventionCommitteeDocumentDeliveries)
+      .innerJoin(preventionCommittees, eq(preventionCommittees.id, preventionCommitteeDocumentDeliveries.committeeId))
+      .where(and(
+        eq(preventionCommitteeDocumentDeliveries.kind, "programa"),
+        eq(preventionCommitteeDocumentDeliveries.refType, PROGRAM_VERSION_DELIVERY_REF),
+        eq(preventionCommitteeDocumentDeliveries.refId, programId),
+      ))
+      .orderBy(asc(preventionCommitteeDocumentDeliveries.deliveredOn)),
+    db.select({ id: preventionCommittees.id }).from(preventionCommittees).where(eq(preventionCommittees.status, "active")),
+  ])
+
+  let diffusion: ProgramDiffusionRecord | null = null
+  const [latest] = logRows
+  const after = (latest?.after ?? null) as DiffusionAfter | null
+  if (latest && after && typeof after.diffusedOn === "string" && PROGRAM_DIFFUSION_MEDIA.includes(after.medium as ProgramDiffusionMedium)) {
+    const recorder = latest.changedByUserId
+      ? (await db.select({ name: users.name }).from(users).where(eq(users.id, latest.changedByUserId)).limit(1))[0]
+      : undefined
+    const activatedOn = program.activatedAt ? dayOfInstant(program.activatedAt) : null
+    diffusion = {
+      diffusedOn: after.diffusedOn,
+      medium: after.medium as ProgramDiffusionMedium,
+      note: typeof after.note === "string" && after.note ? after.note : null,
+      recordedByName: recorder?.name ?? null,
+      recordedAt: latest.changedAt,
+      afterActivation: activatedOn !== null && after.diffusedOn >= activatedOn,
+    }
+  }
+  return { programId, programStatus: program.status, diffusion, remissions: remissionRows, activeCommitteeCount: committees.length }
+}
+
+/** Día calendario de Chile de un instante (la activación se guarda como timestamp). */
+function dayOfInstant(instant: string): string {
+  const { year, month, day } = chileDateParts(instant)
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+}
+
+/** Registra que el programa se difundió a la dotación: medio y fecha. No puede ser futura. */
+export async function recordPdtpProgramDiffusion(input: {
+  programId: string
+  diffusedOn: string
+  medium: ProgramDiffusionMedium
+  note?: string | null
+  userId: string
+}): Promise<void> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.diffusedOn)) throw new Error("Indica la fecha en que se difundió el programa.")
+  if (input.diffusedOn > todayInChile()) throw new Error("La fecha de difusión no puede ser futura.")
+  if (!PROGRAM_DIFFUSION_MEDIA.includes(input.medium)) throw new Error("Indica el medio con que se difundió el programa.")
+  const [program] = await db.select({ id: pdtpPrograms.id, version: pdtpPrograms.version, status: pdtpPrograms.status }).from(pdtpPrograms)
+    .where(eq(pdtpPrograms.id, input.programId)).limit(1)
+  if (!program) throw new Error("Programa PDTP no encontrado.")
+  if (program.status === "draft" || program.status === "archived" || program.status === "rejected") {
+    throw new Error("La difusión se registra sobre un programa en revisión, activo o cerrado.")
+  }
+  const note = input.note?.trim() || null
+  await addPdtpChangeLogEntry(
+    input.programId, program.version, input.userId, PROGRAM_DIFFUSION_CHANGE_SECTION, null,
+    { diffusedOn: input.diffusedOn, medium: input.medium, note },
+    `Difusión del programa a la dotación registrada (${input.diffusedOn}).`,
+  )
+}
+
+/**
+ * Registra la remisión de un ejemplar del programa a los comités paritarios
+ * activos. Idempotente por programa y comité. Devuelve cuántos comités recibieron
+ * el registro nuevo; sin comité activo lanza, porque no hay a quién remitir.
+ */
+export async function recordPdtpProgramRemission(input: {
+  programId: string
+  deliveredOn: string
+  receivedByName?: string | null
+  userId: string
+}): Promise<{ committees: number; inserted: number }> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.deliveredOn)) throw new Error("Indica la fecha de remisión.")
+  if (input.deliveredOn > todayInChile()) throw new Error("La fecha de remisión no puede ser futura.")
+  const [program] = await db.select({ year: pdtpPrograms.year, version: pdtpPrograms.version, status: pdtpPrograms.status }).from(pdtpPrograms)
+    .where(eq(pdtpPrograms.id, input.programId)).limit(1)
+  if (!program) throw new Error("Programa PDTP no encontrado.")
+  if (program.status === "draft" || program.status === "archived" || program.status === "rejected") {
+    throw new Error("La remisión se registra sobre un programa en revisión, activo o cerrado.")
+  }
+  return db.transaction(async (tx) => {
+    const recorded = await recordCommitteeDeliveries(tx, {
+      target: { allActive: true },
+      items: [{
+        kind: "programa",
+        refType: PROGRAM_VERSION_DELIVERY_REF,
+        refId: input.programId,
+        title: `Programa de Trabajo Preventivo ${program.year} · versión ${program.version}`,
+        deliveredOn: input.deliveredOn,
+        receivedByName: input.receivedByName ?? null,
+      }],
+      actorUserId: input.userId,
+    })
+    if (recorded.committeeIds.length === 0) throw new Error("No hay comités paritarios activos a quienes remitir el programa.")
+    if (recorded.inserted > 0) {
+      await addPdtpChangeLogEntry(
+        input.programId, program.version, input.userId, "difusion:remision_cphs", null,
+        { deliveredOn: input.deliveredOn, committees: recorded.committeeIds.length },
+        `Ejemplar del programa remitido a ${recorded.committeeIds.length} comité(s) paritario(s).`,
+        tx,
+      )
+    }
+    return { committees: recorded.committeeIds.length, inserted: recorded.inserted }
+  })
 }

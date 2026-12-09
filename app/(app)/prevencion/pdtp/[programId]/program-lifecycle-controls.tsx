@@ -102,6 +102,7 @@ export function ProgramLifecycleControls({
   submitBlockers = [],
   submitWarnings = [],
   activateBlockers = [],
+  diffusionNotice = null,
   minimumContent = [],
   companyName,
   yearClose,
@@ -120,6 +121,8 @@ export function ProgramLifecycleControls({
   submitWarnings?: string[]
   /** PRG-01: lo que frena la activación (MIPER vigente sin cubrir). Se anticipa igual que `submitBlockers`. */
   activateBlockers?: string[]
+  /** PRG-04: aviso que no bloquea la activación (difusión a la dotación o remisión al comité sin registrar). */
+  diffusionNotice?: string | null
   /** PRG-03: contenido mínimo de los arts. 8, 13 y 16; advertencia que no bloquea el envío. */
   minimumContent?: MinimumContentRow[]
   /** PRG-02: razón social para la declaración del representante legal. */
@@ -182,6 +185,11 @@ export function ProgramLifecycleControls({
               <ul className="list-disc space-y-0.5 pl-5">
                 {activateBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
               </ul>
+            </Callout>
+          )}
+          {program.status === "in_review" && !pendingStep && diffusionNotice && (
+            <Callout tone="info" className="mt-2 max-w-3xl" title="Se activaría sin difusión registrada:">
+              {diffusionNotice}
             </Callout>
           )}
           {program.status === "draft" && submitWarnings.length > 0 && (

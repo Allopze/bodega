@@ -5,6 +5,7 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { getActivePdtpProgram } from "@/lib/services/prevention-pdtp"
 import { getPdtpCoverage } from "@/lib/services/prevention-risk-legal"
 import { getPdtpOperationalYears } from "@/lib/services/pdtp/operational-years"
+import { getPdtpActivityCounts, pdtpActivityCountsLabel } from "@/lib/services/pdtp/management-report"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { PdtpNoActiveProgramState } from "@/components/prevention/pdtp-no-active-program-state"
@@ -24,11 +25,13 @@ export default async function PdtpCoveragePage() {
   const access = { userId: session.user.id, scope: resolveWorksiteScope(session), permissions: session.user.permissions }
   const coverage = program ? await getPdtpCoverage(program.id, access) : null
   const yearState = coverage ? null : await readPdtpYearProgramState(year)
+  // PRG-17: el mismo conteo que la ficha del programa («87 actividades: 82 vigentes, 5 retiradas»).
+  const activityCountsLabel = program ? pdtpActivityCountsLabel(await getPdtpActivityCounts(program.id)) : null
   return (
     <PageContainer width="wide">
       <PageHeader
         title="Cobertura MIPER y legal"
-        description="Demuestra de dónde nace cada medida del programa y qué brechas siguen abiertas."
+        description={`Demuestra de dónde nace cada medida del programa y qué brechas siguen abiertas.${activityCountsLabel ? ` Programa con ${activityCountsLabel}.` : ""}`}
         breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Programa de trabajo", href: "/prevencion/pdtp" }, { label: "Cobertura" }]} />}
       />
       {!coverage ? (

@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { cn, formatDateTime } from "@/lib/utils"
-import type { PdtpProgramDiffusionStatus } from "@/lib/services/pdtp/program-acknowledgments"
+import { getPdtpProgramDiffusionRecords, type PdtpProgramDiffusionStatus } from "@/lib/services/pdtp/program-acknowledgments"
+import { ProgramDiffusionRecords } from "./program-diffusion-records"
 
 /**
  * Quién tomó conocimiento del programa y quién no: la difusión a gerencias
@@ -16,11 +17,27 @@ import type { PdtpProgramDiffusionStatus } from "@/lib/services/pdtp/program-ack
  * Un padrón por bloque plegable: con seis faenas, las listas abiertas apiladas
  * sepultaban la planilla, y lo que se lee de un vistazo es el conteo.
  */
-export function ProgramDiffusionCard({ status, canManageUsers }: { status: PdtpProgramDiffusionStatus; canManageUsers: boolean }) {
-  if (status.groups.length === 0) return null
+export async function ProgramDiffusionCard({ status, canManageUsers }: { status: PdtpProgramDiffusionStatus; canManageUsers: boolean }) {
+  // PRG-04: la difusión previa y la remisión al comité (art. 8 inc. 3) son dos
+  // registros explícitos aparte de la toma de conocimiento. La tarjeta sólo la
+  // ve quien aprueba el programa, y es esa misma persona quien los registra.
+  const records = await getPdtpProgramDiffusionRecords(status.programId)
+  const recordsCard = records ? (
+    <ProgramDiffusionRecords
+      programId={status.programId}
+      programActive={status.programActive}
+      diffusion={records.diffusion}
+      remissions={records.remissions}
+      activeCommitteeCount={records.activeCommitteeCount}
+      canRecord
+    />
+  ) : null
+  if (status.groups.length === 0) return recordsCard
   const complete = status.groups.filter((group) => group.complete).length
 
   return (
+    <>
+    {recordsCard}
     <details
       aria-labelledby="pdtp-diffusion-title"
       className={cn(cardSurface(), "p-4")}
@@ -114,5 +131,6 @@ export function ProgramDiffusionCard({ status, canManageUsers }: { status: PdtpP
         })}
       </ul>
     </details>
+    </>
   )
 }
