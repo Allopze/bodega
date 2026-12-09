@@ -9,6 +9,7 @@ import {
   trainingCatalogItemsForYear,
   trainingCatalogVersionForYear,
 } from "@/lib/prevention/training-occurrences-catalog"
+import { excelDateTime } from "@/lib/reports/excel-dates"
 import { todayInChile } from "@/lib/utils"
 
 function sheet(worksheetName: string, headers: string[], rows: ReportCell[][]): ReportSheet {
@@ -51,7 +52,7 @@ export async function buildTrainingOccurrenceExport(
         row.year,
         scheduleLabelForExport(row.scheduledMonth, row.scheduledWeek),
         statusLabelForExport(row.status),
-        row.completedAt,
+        excelDateTime(row.completedAt),
         safeCell(row.completedByName),
         safeCell(row.observation),
         safeCell(row.notApplicableReason),
@@ -71,7 +72,7 @@ export async function buildTrainingOccurrenceExport(
         safeCell(evidence.mimeType),
         evidence.fileSizeBytes,
         safeCell(evidence.sha256),
-        evidence.uploadedAt,
+        excelDateTime(evidence.uploadedAt),
         safeCell(evidence.storagePath),
       ])),
     ),

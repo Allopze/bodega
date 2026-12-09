@@ -16,10 +16,16 @@ import {
 import type { ReportCell, ReportData, ReportSheet } from "@/lib/reports/export"
 import { sanitizeCell as safeCell } from "@/lib/reports/export-module/excel-builder"
 import { listWorkPermits, type PermitAccess } from "@/lib/services/prevention-permits"
+import { EXCEL_DATE_FORMAT, excelDateTime, excelPlainDate } from "@/lib/reports/excel-dates"
 import { todayInChile } from "@/lib/utils"
 
-function sheet(worksheetName: string, headers: string[], rows: ReportCell[][]): ReportSheet {
-  return { worksheetName, headers, rows }
+function sheet(
+  worksheetName: string,
+  headers: string[],
+  rows: ReportCell[][],
+  columnFormats?: Record<number, string>,
+): ReportSheet {
+  return columnFormats ? { worksheetName, headers, rows, columnFormats } : { worksheetName, headers, rows }
 }
 
 function label(map: Record<string, string>, key: string | null | undefined) {
@@ -58,14 +64,14 @@ export async function buildPermitExport(access: PermitAccess): Promise<ReportDat
         safeCell(row.permit.taskDescription),
         safeCell(row.permit.location),
         label(PERMIT_STATUS_LABELS, row.permit.status),
-        row.permit.plannedStartAt,
-        row.permit.plannedEndAt,
-        row.permit.extendedUntilAt,
+        excelDateTime(row.permit.plannedStartAt),
+        excelDateTime(row.permit.plannedEndAt),
+        excelDateTime(row.permit.extendedUntilAt),
         safeCell(row.permit.extensionReason),
-        row.permit.activatedAt,
-        row.permit.suspendedAt,
+        excelDateTime(row.permit.activatedAt),
+        excelDateTime(row.permit.suspendedAt),
         safeCell(row.permit.suspensionReason),
-        row.permit.closedAt,
+        excelDateTime(row.permit.closedAt),
         safeCell(row.permit.closureSummary),
         row.crewCount,
         row.acknowledgedCount,
@@ -93,7 +99,7 @@ export async function buildPermitExport(access: PermitAccess): Promise<ReportDat
         control.isMandatory ? "Sí" : "No",
         control.verified ? "Sí" : "No",
         safeCell(control.verifiedByUserId),
-        control.verifiedAt,
+        excelDateTime(control.verifiedAt),
         safeCell(control.notApplicableReason),
       ]),
     ),
@@ -107,10 +113,10 @@ export async function buildPermitExport(access: PermitAccess): Promise<ReportDat
         safeCell(isolation.isolationMethod),
         safeCell(isolation.lockTagId),
         safeCell(isolation.appliedByUserId),
-        isolation.appliedAt,
+        excelDateTime(isolation.appliedAt),
         isolation.verifiedZeroEnergy ? "Sí" : "No",
         safeCell(isolation.removedByUserId),
-        isolation.removedAt,
+        excelDateTime(isolation.removedAt),
       ]),
     ),
     sheet(
@@ -125,10 +131,11 @@ export async function buildPermitExport(access: PermitAccess): Promise<ReportDat
         measurement.acceptableMax,
         measurement.withinRange ? "Sí" : "No",
         safeCell(measurement.equipmentTag),
-        measurement.calibrationDate,
+        excelPlainDate(measurement.calibrationDate) ?? measurement.calibrationDate,
         safeCell(measurement.takenByUserId),
-        measurement.takenAt,
+        excelDateTime(measurement.takenAt),
       ]),
+      { 8: EXCEL_DATE_FORMAT },
     ),
     sheet(
       "Cuadrilla",
@@ -137,7 +144,7 @@ export async function buildPermitExport(access: PermitAccess): Promise<ReportDat
         safeCell(code.get(member.permitId)),
         label(PERMIT_CREW_ROLE_LABELS, member.role),
         safeCell(member.workerId),
-        member.acknowledgedAt ?? "Pendiente",
+        excelDateTime(member.acknowledgedAt) ?? "Pendiente",
         safeCell(member.acknowledgementSha256),
       ]),
     ),

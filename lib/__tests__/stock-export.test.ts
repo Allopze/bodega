@@ -178,6 +178,23 @@ describe("getStockExport", () => {
     expect(ws?.actualRowCount).toBe(3) // header + 2 data rows
   })
 
+  it("escribe «Último movimiento» como fecha real con la hora de Chile, no el texto en UTC", async () => {
+    await inMemoryDb.insert(schema.worksiteStock).values({
+      id: "stk-tz", worksiteId: WS_1, productId: PROD_1,
+      // 01:30 UTC de julio = 21:30 del 14-07 en Chile (UTC-4): el día anterior.
+      quantity: 4, minStock: 0, lastMovementAt: "2026-07-15T01:30:00Z", updatedAt: now,
+    })
+
+    const res = await getStockExport(globalSession())
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(Buffer.from(res.buffer) as never)
+    const cell = workbook.getWorksheet("Stock")!.getCell("H2")
+
+    expect(cell.value).toBeInstanceOf(Date)
+    expect((cell.value as Date).toISOString()).toBe("2026-07-14T21:30:00.000Z")
+    expect(cell.numFmt).toBe("dd-mm-yyyy hh:mm")
+  })
+
   it("exports what is still to be received at each worksite without treating office receipt as final", async () => {
     await inMemoryDb.insert(schema.worksiteStock).values({
       id: "stk-projected", worksiteId: WS_1, productId: PROD_1,
@@ -455,6 +472,25 @@ describe("getKardexExport", () => {
 
     expect(ws?.getCell("F2").value).toBe("Ingreso OC")
     expect(ws?.getCell("F3").value).toBe("Entrega")
+  })
+
+  it("escribe «Fecha» del kardex como fecha real con la hora de Chile", async () => {
+    await inMemoryDb.insert(schema.inventoryMovements).values({
+      id: "mov-tz", worksiteId: WS_1, productId: PROD_1,
+      type: "ingreso_oc", quantity: 1, stockBefore: 0, stockAfter: 1,
+      // 01:30 UTC de julio = 21:30 del 14-07 en Chile (UTC-4).
+      performedBy: userId, performedAt: "2026-07-15T01:30:00Z",
+      referenceType: "purchase_order", referenceId: "oc-tz",
+    })
+
+    const res = await getKardexExport(globalSession())
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(Buffer.from(res.buffer) as never)
+    const cell = workbook.getWorksheet("Kardex")!.getCell("A2")
+
+    expect(cell.value).toBeInstanceOf(Date)
+    expect((cell.value as Date).toISOString()).toBe("2026-07-14T21:30:00.000Z")
+    expect(cell.numFmt).toBe("dd-mm-yyyy hh:mm")
   })
 
   it("filters by worksiteId", async () => {

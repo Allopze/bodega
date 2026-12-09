@@ -136,4 +136,30 @@ describe("buildPpaExport", () => {
       "Verificada por", "Reinicio autorizado", "Cerrado", "Código CAPA", "Evidencias CAPA", "Evaluación eficacia",
     ]))
   })
+
+  it("escribe las fechas como celdas de fecha con la hora de Chile (no texto en UTC)", async () => {
+    // 01:30 UTC de julio = 21:30 del 14-07 en Chile (UTC-4): el día anterior.
+    const submission = { ...ppaRow("ppa-tz"), createdAt: "2026-07-15T01:30:00Z", reviewedAt: "2026-07-15T02:15:00Z" }
+    const offsetMock = vi.fn().mockResolvedValue([submission])
+    const limitMock = vi.fn().mockReturnValue({ offset: offsetMock })
+    const orderByMock = vi.fn().mockReturnValue({ limit: limitMock })
+    const fromSubmissionsMock = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ orderBy: orderByMock }) })
+    const fromWorksitesMock = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ id: "ws-1", name: "Faena 1" }]) })
+    const fromCorrectiveMock = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) })
+    const fromActorsMock = vi.fn().mockResolvedValue([])
+    mockSelect
+      .mockReturnValueOnce({ from: fromSubmissionsMock })
+      .mockReturnValueOnce({ from: fromWorksitesMock })
+      .mockReturnValueOnce({ from: fromCorrectiveMock })
+      .mockReturnValueOnce({ from: fromActorsMock })
+
+    const report = await buildPpaExport("all")
+    const row = report.rows[0]!
+    const at = (header: string) => row[report.headers.indexOf(header)]
+
+    expect(at("Fecha")).toBeInstanceOf(Date)
+    expect((at("Fecha") as Date).toISOString()).toBe("2026-07-14T21:30:00.000Z")
+    expect((at("Revisado") as Date).toISOString()).toBe("2026-07-14T22:15:00.000Z")
+    expect(at("Verificada")).toBeNull()
+  })
 })

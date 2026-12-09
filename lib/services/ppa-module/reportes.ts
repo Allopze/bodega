@@ -30,6 +30,7 @@ import { listPpa, getPpa } from "./calculos"
 import { nanoid } from "@/lib/id"
 import { createCapaActionWithClient, transitionCapaActionWithClient } from "@/lib/services/prevention-capa"
 import type { WorksiteScope } from "@/lib/auth/scope"
+import { excelDateTime } from "@/lib/reports/excel-dates"
 import { todayInChile } from "@/lib/utils"
 
 interface PpaOperationAccess {
@@ -461,7 +462,7 @@ export async function buildPpaExport(
       const capa = capaByPpa.get(r.id)
       const actor = (id: string | null) => id ? actorName.get(id) ?? id : ""
       return [
-        new Date(r.createdAt).toLocaleString("es-CL"),
+        excelDateTime(r.createdAt),
         r.workerName,
         r.workerRut ?? "",
         r.manualIdentificacion ? "Sí" : "No",
@@ -474,13 +475,13 @@ export async function buildPpaExport(
           .map((x) => PPA_STOP_REASON_LABELS[x] ?? x).join(" | "),
         decisionPpaLabel(r.decision),
         r.accionCorrectiva ?? "",
-        r.reviewedAt ? new Date(r.reviewedAt).toLocaleString("es-CL") : "",
+        excelDateTime(r.reviewedAt),
         actor(r.reviewedBy), r.version,
-        actor(r.correctionDeclaredByUserId), r.correctionDeclaredAt ?? "",
-        actor(r.verifiedByUserId), r.verifiedAt ?? "", r.verificationComment ?? "",
-        actor(r.authorizedByUserId), r.authorizedAt ?? "",
-        actor(r.cancelledByUserId), r.cancelledAt ?? "", r.cancellationReason ?? "",
-        actor(r.closedByUserId), r.closedAt ?? "", r.closeComment ?? "",
+        actor(r.correctionDeclaredByUserId), excelDateTime(r.correctionDeclaredAt),
+        actor(r.verifiedByUserId), excelDateTime(r.verifiedAt), r.verificationComment ?? "",
+        actor(r.authorizedByUserId), excelDateTime(r.authorizedAt),
+        actor(r.cancelledByUserId), excelDateTime(r.cancelledAt), r.cancellationReason ?? "",
+        actor(r.closedByUserId), excelDateTime(r.closedAt), r.closeComment ?? "",
         capa?.code ?? "", capa?.status ?? "", capa ? evidenceCount.get(capa.id) ?? 0 : 0,
         capa?.effectivenessStatus ?? "", capa?.effectivenessAssessment ?? "", capa?.reconciliationStatus ?? "",
       ]

@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs"
+import { EXCEL_DATETIME_FORMAT, excelDateTime } from "@/lib/reports/excel-dates"
 import { levenshtein } from "@/lib/levenshtein"
 import type { ParsedTaeLegacyRow, TaeLegacyImportError } from "./tae-import"
 
@@ -287,16 +288,19 @@ export async function renderTaeImportReportXlsx(report: TaeImportReportData): Pr
   wb.creator = "Plataforma Chome"
   wb.created = new Date()
 
-  function addSheet(name: string, headers: string[], rows: Array<Array<string | number>>) {
+  function addSheet(name: string, headers: string[], rows: Array<Array<string | number | Date>>) {
     const ws = wb.addWorksheet(name)
     ws.addRow(headers)
-    for (const row of rows) ws.addRow(row)
+    for (const row of rows) {
+      const added = ws.addRow(row)
+      added.eachCell((cell) => { if (cell.value instanceof Date) cell.numFmt = EXCEL_DATETIME_FORMAT })
+    }
     const headerRow = ws.getRow(1)
     headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } }
     headerRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2563EB" } }
     ws.columns.forEach((column, index) => {
       let width = Math.max(12, (headers[index] ?? "").length + 2)
-      column.eachCell?.({ includeEmpty: true }, (cell) => { width = Math.max(width, String(cell.value ?? "").length + 2) })
+      column.eachCell?.({ includeEmpty: true }, (cell) => { width = Math.max(width, (cell.value instanceof Date ? 17 : String(cell.value ?? "").length) + 2) })
       column.width = Math.min(width, 42)
     })
     ws.views = [{ state: "frozen", ySplit: 1 }]
@@ -319,7 +323,8 @@ export async function renderTaeImportReportXlsx(report: TaeImportReportData): Pr
     ["Observaciones de continuidad de sello", report.sealObservations.length],
     ["Filas con lectura no numérica", report.missingReadingRows.length],
     ["Filas con sello faltante", report.missingSealRows.length],
-    ["Generado", report.summary.generatedAt],
+    // Hora de Chile como celda de fecha (antes: el ISO en UTC como texto).
+    ["Generado", excelDateTime(report.summary.generatedAt) ?? report.summary.generatedAt],
   ])
 
   addSheet("Faenas", ["Faena en Excel", "Filas", "Alias resuelto", "Faena encontrada"], report.worksites.map((item) =>

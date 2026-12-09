@@ -28,6 +28,7 @@ import {
   type CapaStatusCounts,
   type CapaStatusView,
 } from "@/lib/prevention/capa-list-filters"
+import { EXCEL_DATE_FORMAT, excelDateTime, excelPlainDate } from "@/lib/reports/excel-dates"
 import { chileDateParts, codeYear, todayInChile} from "@/lib/utils"
 import { checkEvidence, describeEvidenceProblems } from "@/lib/validation/evidence-contract"
 import { assertPdtpEvidenceLinkable } from "@/lib/services/pdtp/evidence-references"
@@ -1265,14 +1266,15 @@ export async function buildCapaExport(args: {
       item.code, item.sourceType, item.sourceId, worksiteName.get(item.worksiteId) ?? item.worksiteId,
       excelSafe(item.finding), excelSafe(item.immediateMeasure), excelSafe(item.rootCause), excelSafe(item.actionDescription),
       item.responsibleUserId ? userName.get(item.responsibleUserId) ?? item.responsibleUserId : "Sin asignar",
-      excelSafe(item.responsibleSnapshot), item.priority, item.targetDate, capaStatusLabel(item.status),
+      excelSafe(item.responsibleSnapshot), item.priority, excelPlainDate(item.targetDate) ?? item.targetDate, capaStatusLabel(item.status),
       item.evidenceRequired ? "Sí" : "No", evidenceCount.get(item.id) ?? 0, item.effectivenessStatus,
       excelSafe(item.effectivenessAssessment), item.reconciliationStatus,
-      userName.get(item.createdByUserId) ?? item.createdByUserId, item.createdAt,
-      item.completedByUserId ? userName.get(item.completedByUserId) ?? item.completedByUserId : "", item.completedAt ?? "",
-      item.verifiedByUserId ? userName.get(item.verifiedByUserId) ?? item.verifiedByUserId : "", item.verifiedAt ?? "",
-      item.closedByUserId ? userName.get(item.closedByUserId) ?? item.closedByUserId : "", item.closedAt ?? "", item.version,
+      userName.get(item.createdByUserId) ?? item.createdByUserId, excelDateTime(item.createdAt),
+      item.completedByUserId ? userName.get(item.completedByUserId) ?? item.completedByUserId : "", excelDateTime(item.completedAt),
+      item.verifiedByUserId ? userName.get(item.verifiedByUserId) ?? item.verifiedByUserId : "", excelDateTime(item.verifiedAt),
+      item.closedByUserId ? userName.get(item.closedByUserId) ?? item.closedByUserId : "", excelDateTime(item.closedAt), item.version,
     ]),
+    columnFormats: { 11: EXCEL_DATE_FORMAT },
     sheets: [
       {
         worksheetName: "Acciones CAPA",
@@ -1287,21 +1289,22 @@ export async function buildCapaExport(args: {
           item.code, item.sourceType, item.sourceId, worksiteName.get(item.worksiteId) ?? item.worksiteId,
           excelSafe(item.finding), excelSafe(item.immediateMeasure), excelSafe(item.rootCause), excelSafe(item.actionDescription),
           item.responsibleUserId ? userName.get(item.responsibleUserId) ?? item.responsibleUserId : "Sin asignar",
-          excelSafe(item.responsibleSnapshot), item.priority, item.targetDate, capaStatusLabel(item.status),
+          excelSafe(item.responsibleSnapshot), item.priority, excelPlainDate(item.targetDate) ?? item.targetDate, capaStatusLabel(item.status),
           item.evidenceRequired ? "Sí" : "No", evidenceCount.get(item.id) ?? 0, item.effectivenessStatus,
           excelSafe(item.effectivenessAssessment), item.reconciliationStatus,
-          userName.get(item.createdByUserId) ?? item.createdByUserId, item.createdAt,
-          item.completedByUserId ? userName.get(item.completedByUserId) ?? item.completedByUserId : "", item.completedAt ?? "",
-          item.verifiedByUserId ? userName.get(item.verifiedByUserId) ?? item.verifiedByUserId : "", item.verifiedAt ?? "",
-          item.closedByUserId ? userName.get(item.closedByUserId) ?? item.closedByUserId : "", item.closedAt ?? "", item.version,
+          userName.get(item.createdByUserId) ?? item.createdByUserId, excelDateTime(item.createdAt),
+          item.completedByUserId ? userName.get(item.completedByUserId) ?? item.completedByUserId : "", excelDateTime(item.completedAt),
+          item.verifiedByUserId ? userName.get(item.verifiedByUserId) ?? item.verifiedByUserId : "", excelDateTime(item.verifiedAt),
+          item.closedByUserId ? userName.get(item.closedByUserId) ?? item.closedByUserId : "", excelDateTime(item.closedAt), item.version,
         ]),
+        columnFormats: { 11: EXCEL_DATE_FORMAT },
       },
       {
         worksheetName: "Transiciones",
         headers: ["Acción", "Tipo", "Estado anterior", "Estado nuevo", "Motivo", "Actor", "Fecha"],
         rows: transitions.map((item) => [
           item.actionId, item.changeType, capaStatusLabel(item.fromStatus ?? ""), capaStatusLabel(item.toStatus ?? ""),
-          excelSafe(item.reason), userName.get(item.actorUserId) ?? item.actorUserId, item.createdAt,
+          excelSafe(item.reason), userName.get(item.actorUserId) ?? item.actorUserId, excelDateTime(item.createdAt),
         ]),
       },
       {
@@ -1310,14 +1313,14 @@ export async function buildCapaExport(args: {
         rows: evidence.map((item) => [
           item.actionId, item.kind, excelSafe(item.reference), excelSafe(item.description), item.status,
           excelSafe(item.supersessionReason), item.checksumSha256 ?? "",
-          userName.get(item.uploadedByUserId) ?? item.uploadedByUserId, item.createdAt,
+          userName.get(item.uploadedByUserId) ?? item.uploadedByUserId, excelDateTime(item.createdAt),
         ]),
       },
       {
         worksheetName: "Seguimientos",
         headers: ["Acción", "Nota", "Avance", "Registrado por", "Fecha"],
         rows: followups.map((item) => [
-          item.actionId, excelSafe(item.note), item.progress ?? "", userName.get(item.createdByUserId) ?? item.createdByUserId, item.createdAt,
+          item.actionId, excelSafe(item.note), item.progress ?? "", userName.get(item.createdByUserId) ?? item.createdByUserId, excelDateTime(item.createdAt),
         ]),
       },
     ],

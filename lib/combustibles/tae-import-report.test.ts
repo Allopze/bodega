@@ -92,4 +92,17 @@ describe("buildTaeImportReport", () => {
     ])
     expect(wb.getWorksheet("Equipos")?.getRow(2).getCell(1).value).toBe("KA-90")
   })
+
+  it("escribe «Generado» como fecha real con la hora de Chile, no el ISO en UTC", async () => {
+    const report = buildTaeImportReport({ rows: [row({})], errors: [], worksites, vehicles, workers })
+    // 01:30 UTC de julio = 21:30 del 14-07 en Chile (UTC-4).
+    report.summary.generatedAt = "2026-07-15T01:30:00Z"
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load((await renderTaeImportReportXlsx(report)) as never)
+    const generado = wb.getWorksheet("Resumen")!.getRows(1, 20)!.find((r) => r.getCell(1).value === "Generado")!.getCell(2)
+
+    expect(generado.value).toBeInstanceOf(Date)
+    expect((generado.value as Date).toISOString()).toBe("2026-07-14T21:30:00.000Z")
+    expect(generado.numFmt).toBe("dd-mm-yyyy hh:mm")
+  })
 })
