@@ -889,6 +889,13 @@ const routeTargets: RouteTarget[] = [
      demostrable como 404 sin falsear la evidencia, y la fila sigue sin poder
      sembrarse (snapshot_json lo produce closePdtpPeriod, no un INSERT). */
   { slug: "prevencion-pdtp-cierre-detalle", path: "/prevencion/pdtp/prog-audit-1/cierres/closure-audit-1", auth: true, captureView: false, notes: "Fixture pendiente: la foto de un cierre no se puede sembrar con un INSERT (snapshot_json lo produce closePdtpPeriod a partir del RE-36, los indicadores y el reporte de gestión). Sin esa fila se renderiza el not-found dentro del segmento que streamea, con estado 200." },
+  { slug: "prevencion-pdtp-evaluacion-anual", path: "/prevencion/pdtp/prog-audit-1/evaluacion-anual", auth: true, notes: "Evaluación anual de eficacia (art. 14 DS 44) del programa activo." },
+  { slug: "prevencion-informacion-riesgos-print", path: "/prevencion/informacion-riesgos/risk-info-audit-1/print", auth: true, notes: "Constancia imprimible del art. 15 DS 44 (registro pendiente de firma)." },
+  { slug: "prevencion-permiso-print", path: "/prevencion/permisos/permit-audit-1/print", auth: true, notes: "Permiso de trabajo imprimible con QR a la ficha." },
+  { slug: "prevencion-cphs-reunion-print", path: "/prevencion/cphs/reuniones/committee-meeting-audit-1/print", auth: true, notes: "Acta imprimible de la reunión del CPHS." },
+  /* El relato de un caso reservado se guarda cifrado por el servicio de casos
+     reservados; un INSERT no lo produce y el detalle exige ser miembro. */
+  { slug: "prevencion-caso-reservado-detalle", path: "/prevencion/casos-reservados/reserved-case-audit-1", auth: true, captureView: false, notes: "Fixture pendiente: el contenido del caso se cifra al denunciar (servicio de casos reservados) y el detalle sólo lo abren sus miembros; sin la fila se renderiza el not-found." },
   { slug: "prevencion-capa", path: "/prevencion/capa", auth: true },
   { slug: "prevencion-capa-detalle", path: "/prevencion/capa/capa-audit-1", auth: true },
   { slug: "prevencion-incidentes", path: "/prevencion/incidentes", auth: true },
@@ -3319,6 +3326,21 @@ async function prepareDatabase(captureDbUrl: string) {
     residualRisk: "low",
     createdByUserId: "user-audit-prevencion",
     createdAt: now,
+  })
+
+  // Registro del art. 15 DS 44 (información de riesgos) pendiente de firma:
+  // basta para el impreso (que muestra la constancia y las casillas de firma
+  // vacías) y para la cola de «Sin información de riesgos».
+  await db.insert(schema.preventionRiskInformationRecords).values({
+    id: "risk-info-audit-1",
+    workerId: "worker-audit-1",
+    worksiteId,
+    reason: "ingreso",
+    status: "pendiente",
+    dueOn: "2026-06-01",
+    createdByUserId: userId,
+    createdAt: now,
+    updatedAt: now,
   })
 
   // Comité con paridad mínima, acta cerrada y acuerdo enlazado a CAPA. El

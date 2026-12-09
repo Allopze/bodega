@@ -393,7 +393,7 @@ describe("getDocumentDetailAction", () => {
  * archivo con `readFileSync("actions.ts")` y se rompería con el split.
  */
 describe("documentacion/actions.ts — contrato público de exports (Fase 0 baseline)", () => {
-  it("expone exactamente los 30 exports nombrados usados hoy por la app y los tests", async () => {
+  it("expone exactamente los 35 exports nombrados usados hoy por la app y los tests", async () => {
     const mod: Record<string, unknown> = await import("@/app/(app)/prevencion/documentacion/actions")
 
     const expectedExportNames = [
@@ -428,6 +428,12 @@ describe("documentacion/actions.ts — contrato público de exports (Fase 0 base
       "classifySstDocumentAction",
       "exemptSstDocumentRecipientsAction",
       "assignSstDocumentToWorkforceAction",
+      // Tramitación del RIOHS (art. 57 DS 44) y constancia de entrega individual (1-E, 2026-12-09).
+      "registerSstDocumentDeliveryAction",
+      "saveRiohsConsultationAction",
+      "saveRiohsObservationsAction",
+      "saveRiohsDtFilingAction",
+      "saveRiohsReviewAction",
     ]
 
     for (const name of expectedExportNames) {

@@ -35,9 +35,9 @@ function FieldRow({ label, value }: { label: string; value: React.ReactNode }) {
 
 function BlankSignature({ label }: { label: string }) {
   return (
-    <div style={{ border: "1px solid #b8c6bd", borderRadius: 4, padding: "3mm", minHeight: "30mm", breakInside: "avoid" }}>
+    <div style={{ border: "1px solid var(--color-border)", borderRadius: 4, padding: "3mm", minHeight: "30mm", breakInside: "avoid" }}>
       <div style={{ height: "18mm" }} />
-      <div style={{ borderTop: "1px solid #232522", marginTop: "2mm", paddingTop: "1mm", fontSize: "9pt" }}><strong>{label}</strong></div>
+      <div style={{ borderTop: "1px solid var(--color-text)", marginTop: "2mm", paddingTop: "1mm", fontSize: "9pt" }}><strong>{label}</strong></div>
     </div>
   )
 }
@@ -130,13 +130,13 @@ export function CommitteeMinutesDocument({ data, companyName }: { data: MinutesD
           <BlankSignature label="Presidente del comité" />
           <BlankSignature label="Secretario del comité" />
           {reception ? (
-            <div style={{ border: "1px solid #b8c6bd", borderRadius: 4, padding: "3mm", minHeight: "30mm", breakInside: "avoid" }}>
+            <div style={{ border: "1px solid var(--color-border)", borderRadius: 4, padding: "3mm", minHeight: "30mm", breakInside: "avoid" }}>
               {reception.method === "pantalla" && reception.imagePath && (
                 // eslint-disable-next-line @next/next/no-img-element -- la firma sale de una ruta con control de acceso
                 <img src={`${SIGNATURE_IMAGE_BASE}${reception.imagePath.split("/").pop()}`} alt={`Firma de ${reception.signerName}`} style={{ height: "18mm", maxWidth: "100%", objectFit: "contain" }} />
               )}
               {reception.method === "papel" && <p style={{ fontSize: "9pt" }}>Acuse firmado en el impreso en papel; el escaneo está guardado como respaldo.</p>}
-              <div style={{ borderTop: "1px solid #232522", marginTop: "2mm", paddingTop: "1mm", fontSize: "9pt" }}>
+              <div style={{ borderTop: "1px solid var(--color-text)", marginTop: "2mm", paddingTop: "1mm", fontSize: "9pt" }}>
                 <strong>Recibe en la gerencia ({SIGNATURE_ROLE_LABELS.receptor.toLowerCase()})</strong>: {reception.signerName} · {formatDateTime(reception.signedAt)}
               </div>
             </div>

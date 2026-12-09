@@ -48,6 +48,8 @@ const EXENTOS: Record<string, string> = {
     "Las pestañas son de la página; los diálogos de requisito y evaluación son de una sola vista.",
   "app/(app)/prevencion/privacidad/solicitudes/privacy-requests-workbench.tsx":
     "El `SegmentedControl` de «Requiere tu atención» es de la lista; los diálogos (transición y exportación) son de una sola vista cada uno.",
+  "app/(app)/prevencion/epp-preventivo/epp-gap-list.tsx":
+    "El `SegmentedControl` de agrupación está en la barra de filtros de la lista; el diálogo de escalar a CAPA es de una sola vista.",
 }
 
 function scannedFiles(): string[] {

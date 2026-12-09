@@ -45,11 +45,10 @@ const LITERAL_COLOR_RE = new RegExp(
  */
 // El menú lateral (nav-rows, sidebar-user-profile, desktop-nav-areas) salió de
 // la lista el 2026-11-07: pasó a los tokens --color-nav-* (auditoría UX-09).
+// Las fichas de contenedores e inventario de faena y «módulo inactivo» salieron el
+// 2026-12-08: f7a53b23c (UIUX-170) las dejó sin literales.
 const FROZEN_DEBT: Record<string, number> = {
   "app/(app)/admin/inventario-faena/inventory-list.tsx": 4,
-  "app/(app)/admin/inventario-faena/[id]/page.tsx": 3,
-  "app/(app)/admin/contenedores/[id]/page.tsx": 2,
-  "app/(app)/modulo-inactivo/page.tsx": 1,
 }
 
 function countLiterals(relPath: string): string[] {

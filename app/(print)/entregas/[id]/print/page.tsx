@@ -244,9 +244,9 @@ export default async function DeliveryPrintPage({ params }: PageProps) {
                       const epp = catalog.get(item.productId ?? "")?.epp
                       if (!epp) return null
                       return (
-                        <div style={{ fontSize: 9, color: "#475569", marginTop: 2 }}>
+                        <div style={{ fontSize: 9, color: "var(--color-text-secondary)", marginTop: 2 }}>
                           {epp.details ?? "Sin marca ni modelo registrados"}
-                          {epp.missingCertification && <strong style={{ color: "#b45309" }}> · Sin certificación registrada</strong>}
+                          {epp.missingCertification && <strong style={{ color: "var(--color-warning-ink)" }}> · Sin certificación registrada</strong>}
                         </div>
                       )
                     })()}
@@ -305,9 +305,9 @@ export default async function DeliveryPrintPage({ params }: PageProps) {
                 <p style={{ fontSize: 11 }}>
                   {signature.signerName} · {SIGNATURE_METHOD_LABELS[signature.method as keyof typeof SIGNATURE_METHOD_LABELS] ?? signature.method} · {formatDateTime(signature.signedAt)}
                 </p>
-                {signature.method === "papel" && <p style={{ fontSize: 10, color: "#6b7280" }}>Firmó en el impreso en papel; el escaneo está guardado como respaldo.</p>}
+                {signature.method === "papel" && <p style={{ fontSize: 10, color: "var(--color-text-muted)" }}>Firmó en el impreso en papel; el escaneo está guardado como respaldo.</p>}
                 {signature.method === "no_pudo_firmar" && (
-                  <p style={{ fontSize: 10, color: "#b91c1c", fontWeight: 600 }}>No pudo firmar: {signature.unableReason}</p>
+                  <p style={{ fontSize: 10, color: "var(--color-danger-ink)", fontWeight: 600 }}>No pudo firmar: {signature.unableReason}</p>
                 )}
               </div>
             ))}

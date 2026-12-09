@@ -40,17 +40,17 @@ function SignatureBox({ role, signature }: { role: "trabajador" | "informante"; 
   const label = SIGNATURE_ROLE_LABELS[role]
   const effective = signature && (signature.method === "pantalla" || signature.method === "papel")
   return (
-    <div style={{ border: "1px solid #b8c6bd", borderRadius: 4, padding: "3mm", minHeight: "30mm", breakInside: "avoid" }}>
+    <div style={{ border: "1px solid var(--color-border)", borderRadius: 4, padding: "3mm", minHeight: "30mm", breakInside: "avoid" }}>
       {signature?.method === "pantalla" && signature.imagePath && (
         // eslint-disable-next-line @next/next/no-img-element -- la firma sale de una ruta con control de acceso
         <img src={`${SIGNATURE_IMAGE_BASE}${signature.imagePath.split("/").pop()}`} alt={`Firma de ${signature.signerName}`} style={{ height: "18mm", maxWidth: "100%", objectFit: "contain" }} />
       )}
       {signature?.method === "papel" && <p style={{ fontSize: "9pt" }}>Firmó en el impreso en papel; el escaneo está guardado como respaldo.</p>}
       {signature?.method === "no_pudo_firmar" && (
-        <p style={{ fontSize: "9pt", color: "#b91c1c", fontWeight: 600 }}>Firma pendiente: {signature.unableReason}</p>
+        <p style={{ fontSize: "9pt", color: "var(--color-danger-ink)", fontWeight: 600 }}>Firma pendiente: {signature.unableReason}</p>
       )}
       {!signature && <div style={{ height: "18mm" }} />}
-      <div style={{ borderTop: "1px solid #232522", marginTop: "2mm", paddingTop: "1mm", fontSize: "9pt" }}>
+      <div style={{ borderTop: "1px solid var(--color-text)", marginTop: "2mm", paddingTop: "1mm", fontSize: "9pt" }}>
         <strong>{label}</strong>{signature ? `: ${signature.signerName}` : ""}
         {effective ? ` · ${formatDateTime(signature.signedAt)}` : ""}
       </div>
@@ -83,7 +83,7 @@ export function RiskInformationDocument({ record, companyName }: { record: RiskI
       </header>
 
       {late && (
-        <div style={{ border: "1.5px solid #b91c1c", color: "#b91c1c", padding: "2mm 3mm", fontWeight: 700 }} role="alert">
+        <div style={{ border: "1.5px solid var(--color-danger-ink)", color: "var(--color-danger-ink)", padding: "2mm 3mm", fontWeight: 700 }} role="alert">
           {LATE_DELIVERY_LABEL}
           {record.workStartedOn ? `: la persona inició labores el ${formatDate(record.workStartedOn)} y se informó el ${record.informedAt ? formatDate(record.informedAt) : "—"}.` : "."}
         </div>
@@ -154,11 +154,11 @@ export function RiskInformationDocument({ record, companyName }: { record: RiskI
           <SignatureBox role="informante" signature={signatureOf("informante")} />
         </div>
         {unsigned && <p style={{ marginTop: "3mm", fontSize: "9pt" }}>Si firman en este impreso, sube el escaneo a la plataforma como respaldo.</p>}
-        <p style={{ marginTop: "3mm", fontSize: "8.5pt", color: "#5a655d" }}>{SIGNATURE_PRESENCE_NOTICE}</p>
+        <p style={{ marginTop: "3mm", fontSize: "8.5pt", color: "var(--color-text-muted)" }}>{SIGNATURE_PRESENCE_NOTICE}</p>
       </section>
 
       {record.status === "anulado" && (
-        <div style={{ border: "1.5px solid #b91c1c", color: "#b91c1c", padding: "2mm 3mm", fontWeight: 700 }}>
+        <div style={{ border: "1.5px solid var(--color-danger-ink)", color: "var(--color-danger-ink)", padding: "2mm 3mm", fontWeight: 700 }}>
           Registro anulado{record.voidReason ? `: ${record.voidReason}` : ""}.
         </div>
       )}
