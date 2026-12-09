@@ -5,11 +5,27 @@
  * el gateo de siempre: tipo con `permits:manage`; permiso con
  * `permits:request`, un tipo activo y una faena.
  */
-import { afterEach, describe, expect, it } from "vitest"
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
-import { PermitCreateButton } from "./permit-dialogs"
+import type { ComponentProps } from "react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-afterEach(cleanup)
+const actions = vi.hoisted(() => ({
+  createPermitTypeAction: vi.fn(async () => ({ ok: true })),
+  createWorkPermitAction: vi.fn(async () => ({ ok: true })),
+  listPermitRiskOptionsAction: vi.fn(async () => ({
+    ok: true as const,
+    options: [
+      { id: "re-1", rowNumber: 1, hazard: "Caída de altura", risk: "Fractura", level: "intolerable", levelLabel: "Intolerable", controls: ["Arnés"] },
+      { id: "re-2", rowNumber: 2, hazard: "Contacto eléctrico", risk: null, level: "moderate", levelLabel: "Moderado", controls: [] },
+    ],
+  })),
+  seedChomePermitTypesAction: vi.fn(async () => ({ ok: true, message: "Se cargaron 5 tipo(s) de permiso: ALT, CAL, ECF, LOTO, IZA." })),
+}))
+vi.mock("./actions", () => actions)
+
+import { PermitCreateButton, SeedChomeTypesButton } from "./permit-dialogs"
+
+afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 const types = [{
   id: "t-1", code: "ALT", name: "Trabajo en altura", requiresIsolation: false, requiresMeasurement: false,
@@ -17,7 +33,7 @@ const types = [{
 }]
 const worksites = [{ id: "ws-1", name: "Faena A" }]
 
-function renderButton(props: { canManage: boolean; canRequest: boolean; types?: typeof types }) {
+function renderButton(props: { canManage: boolean; canRequest: boolean; types?: ComponentProps<typeof PermitCreateButton>["types"] }) {
   return render(<PermitCreateButton
     canManage={props.canManage}
     canRequest={props.canRequest}
@@ -55,5 +71,83 @@ describe("PermitCreateButton", () => {
     renderButton({ canManage: true, canRequest: false })
     fireEvent.click(screen.getByRole("button", { name: "Nuevo tipo" }))
     expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+})
+
+describe("Tanda 3 · tipos de Chome y vínculo con la MIPER", () => {
+  const alturaType = {
+    id: "t-alt", code: "ALT", name: "Trabajo en altura", requiresIsolation: false, requiresMeasurement: false,
+    requiresJsa: true, requiresCrewAcknowledgement: true, maxDurationHours: 8, category: "altura",
+    minimumControls: ["Arnés certificado", "Plan de rescate"],
+  }
+
+  it("el alta de tipo deja elegir la categoría, pide controles mínimos y el ejemplo cita el DS 44, arts. 9-10", () => {
+    renderButton({ canManage: true, canRequest: false })
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo tipo" }))
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByLabelText("Categoría del tipo de permiso")).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/Controles mínimos/)).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/Fundamento normativo/)).toHaveAttribute("placeholder", "DS 44, arts. 9-10")
+  })
+
+  it("envía la categoría y los controles mínimos del tipo, uno por línea", async () => {
+    renderButton({ canManage: true, canRequest: false })
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo tipo" }))
+    const dialog = screen.getByRole("dialog")
+    fireEvent.change(within(dialog).getByLabelText(/^Código/), { target: { value: "TIPO-X" } })
+    fireEvent.change(within(dialog).getByLabelText(/^Nombre/), { target: { value: "Tipo de prueba" } })
+    fireEvent.change(within(dialog).getByLabelText(/Controles mínimos/), { target: { value: "Extintor al alcance\n\n Vigía designado " } })
+    fireEvent.change(within(dialog).getByLabelText(/Fundamento normativo/), { target: { value: "DS 44, arts. 9-10" } })
+    fireEvent.submit(dialog.querySelector("form")!)
+    await waitFor(() => expect(actions.createPermitTypeAction).toHaveBeenCalledTimes(1))
+    expect(actions.createPermitTypeAction).toHaveBeenCalledWith(expect.objectContaining({
+      category: "otro", minimumControls: ["Extintor al alcance", "Vigía designado"],
+    }))
+  })
+
+  it("un permiso de categoría crítica pide un peligro de la MIPER antes de poder crearse", async () => {
+    renderButton({ canManage: false, canRequest: true, types: [alturaType] })
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo permiso" }))
+    const dialog = screen.getByRole("dialog")
+    await waitFor(() => expect(actions.listPermitRiskOptionsAction).toHaveBeenCalledWith("ws-1"))
+    expect(await within(dialog).findByText("Caída de altura")).toBeInTheDocument()
+    expect(within(dialog).getByText(/Este tipo de permiso exige al menos un peligro/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/agrega 2 controles obligatorios/)).toBeInTheDocument()
+    const create = within(dialog).getByRole("button", { name: "Crear permiso" })
+    expect(create).toBeDisabled()
+
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Vincular el peligro Contacto eléctrico" }))
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Vincular el peligro Caída de altura" }))
+    expect(create).toBeEnabled()
+    expect(within(dialog).getByText("Principal")).toBeInTheDocument()
+  })
+
+  it("el primer peligro marcado es el principal y viaja con todos los vinculados", async () => {
+    renderButton({ canManage: false, canRequest: true, types: [alturaType] })
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo permiso" }))
+    const dialog = screen.getByRole("dialog")
+    await within(dialog).findByText("Caída de altura")
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Vincular el peligro Contacto eléctrico" }))
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Vincular el peligro Caída de altura" }))
+    fireEvent.submit(dialog.querySelector("form")!)
+    await waitFor(() => expect(actions.createWorkPermitAction).toHaveBeenCalledTimes(1))
+    expect(actions.createWorkPermitAction).toHaveBeenCalledWith(expect.objectContaining({
+      riskEntryId: "re-2", riskEntryIds: ["re-2", "re-1"], ptsDocumentId: null,
+    }))
+  })
+
+  it("un tipo «otro» no exige peligro", async () => {
+    renderButton({ canManage: false, canRequest: true, types: [{ ...alturaType, category: "otro", minimumControls: [] }] })
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo permiso" }))
+    const dialog = screen.getByRole("dialog")
+    await within(dialog).findByText("Caída de altura")
+    expect(within(dialog).getByText(/Opcional para este tipo/)).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Crear permiso" })).toBeEnabled()
+  })
+
+  it("«Cargar tipos de Chome» llama la acción de carga y avisa el resultado", async () => {
+    render(<SeedChomeTypesButton />)
+    fireEvent.click(screen.getByRole("button", { name: "Cargar tipos de Chome" }))
+    await waitFor(() => expect(actions.seedChomePermitTypesAction).toHaveBeenCalledTimes(1))
   })
 })

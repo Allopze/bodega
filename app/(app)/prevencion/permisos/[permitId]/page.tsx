@@ -1,10 +1,19 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
+import { Printer } from "@phosphor-icons/react/dist/ssr"
+import { Button } from "@/components/ui/button"
+import { LiftingPlanSection } from "@/components/prevention/lifting-plan-section"
 import { requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
-import { evaluatePermitReadiness, getWorkPermitDetail } from "@/lib/services/prevention-permits"
+import {
+  evaluatePermitReadiness,
+  getPermitCompetence,
+  getPermitLinksForDetail,
+  getWorkPermitDetail,
+} from "@/lib/services/prevention-permits"
 import { preventionAckLink } from "@/lib/services/prevention-ack-token"
 import { PermitDetail } from "./permit-detail"
 
@@ -39,7 +48,16 @@ export default async function PermisoPage({ params }: { params: Promise<{ permit
   const detail = await getWorkPermitDetail(permitId, access)
   if (!detail) notFound()
 
-  const readiness = await evaluatePermitReadiness(permitId, access)
+  const [readiness, links, competence] = await Promise.all([
+    evaluatePermitReadiness(permitId, access),
+    getPermitLinksForDetail(detail.permit, access),
+    getPermitCompetence(
+      { id: detail.permit.id, worksiteId: detail.permit.worksiteId, category: detail.typeCategory },
+      detail.crew.map((item) => ({ workerId: item.workerId, label: `${item.workerLastName}, ${item.workerFirstName}` })),
+      access,
+    ),
+  ])
+  const isLifting = detail.typeCategory === "izaje"
 
   return (
     <PageContainer>
@@ -52,6 +70,14 @@ export default async function PermisoPage({ params }: { params: Promise<{ permit
           { label: "Permisos de trabajo", href: "/prevencion/permisos" },
           { label: detail.permit.code },
         ]} />}
+        actions={
+          <Button asChild size="sm" variant="secondary" className="min-h-11 sm:min-h-0">
+            <Link href={`/prevencion/permisos/${detail.permit.id}/print`}>
+              <Printer size={16} aria-hidden="true" />
+              Imprimir
+            </Link>
+          </Button>
+        }
       />
       {/* Trazabilidad: el código aleatorio previo a la serie PT-AAAA-NNNN sigue
           citado en avisos, bitácoras y permisos ya impresos. */}
@@ -79,6 +105,18 @@ export default async function PermisoPage({ params }: { params: Promise<{ permit
         }}
         typeName={detail.typeName}
         typeCode={detail.typeCode}
+        category={detail.typeCategory}
+        links={links}
+        competence={competence.rows}
+        liftingSection={isLifting ? (
+          // El plan queda en solo lectura cuando el permiso ya se habilitó o terminó.
+          <LiftingPlanSection
+            permitId={detail.permit.id}
+            worksiteId={detail.permit.worksiteId}
+            canManage={auth.user.permissions.includes("prevention:lifting:manage")}
+            readOnly={!["draft", "pending_approval", "approved"].includes(detail.permit.status)}
+          />
+        ) : undefined}
         requiresIsolation={detail.requiresIsolation}
         requiresMeasurement={detail.requiresMeasurement}
         requiresJsa={detail.requiresJsa}
@@ -123,6 +161,7 @@ export default async function PermisoPage({ params }: { params: Promise<{ permit
         }))}
         crew={detail.crew.map((item) => ({
           id: item.id,
+          workerId: item.workerId,
           workerName: `${item.workerLastName}, ${item.workerFirstName}`,
           role: item.role,
           acknowledgedAt: item.acknowledgedAt,

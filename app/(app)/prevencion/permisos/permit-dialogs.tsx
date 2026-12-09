@@ -9,9 +9,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Textarea } from "@/components/ui/textarea"
-import { PERMIT_CREW_ROLE_LABELS } from "@/lib/prevention/permits"
-import { toLocalInputValue } from "@/lib/utils"
-import { createPermitTypeAction, createWorkPermitAction } from "./actions"
+import { PreventionTerm } from "@/components/prevention/prevention-term"
+import { Combobox } from "@/components/ui/combobox"
+import {
+  PERMIT_CATEGORIES,
+  PERMIT_CATEGORY_LABELS,
+  PERMIT_CREW_ROLE_LABELS,
+  permitCategoryRequiresRiskLink,
+  type PermitCategory,
+} from "@/lib/prevention/permits"
+import { linesToArray, toLocalInputValue } from "@/lib/utils"
+import { createPermitTypeAction, createWorkPermitAction, listPermitRiskOptionsAction, seedChomePermitTypesAction } from "./actions"
+import { RiskLinkPicker, type RiskLinkOption } from "./risk-link-picker"
 import { Field } from "@/components/ui/field"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { useOperation } from "@/lib/hooks/use-operation"
@@ -27,6 +36,18 @@ interface PermitTypeItem {
   requiresJsa: boolean
   requiresCrewAcknowledgement: boolean
   maxDurationHours: number
+  /** Familia del trabajo crítico (`altura`, `caliente`…); ausente = `otro`. */
+  category?: string
+  /** Controles que el permiso hereda como obligatorios. */
+  minimumControls?: string[]
+}
+
+export interface PtsOptionItem {
+  id: string
+  title: string
+  internalCode: string | null
+  /** `null` = corporativo, vale para cualquier faena. */
+  worksiteId: string | null
 }
 
 interface WorkerOption {
@@ -52,6 +73,7 @@ export function PermitTypeDialog(control: ControllableDialogProps = {}) {
   const [requiresJsa, setRequiresJsa] = React.useState(true)
   // PER-001: el acuse del AST por la cuadrilla como bloqueador de activación.
   const [requiresCrewAck, setRequiresCrewAck] = React.useState(true)
+  const [category, setCategory] = React.useState<PermitCategory>("otro")
   const operation = useOperation()
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -71,9 +93,11 @@ export function PermitTypeDialog(control: ControllableDialogProps = {}) {
       measurementCalibrationValidityDays: requiresMeasurement && calibration ? Number(calibration) : null,
       maxDurationHours: Number(form.get("maxDurationHours")),
       legalBasis: form.get("legalBasis"),
+      category,
+      minimumControls: linesToArray(String(form.get("minimumControls") ?? "")),
     }), () => {
       // El diálogo sigue montado: el próximo tipo no hereda las exigencias de este.
-      setOpen(false); setRequiresMeasurement(false); setRequiresIsolation(false); setRequiresJsa(true); setRequiresCrewAck(true)
+      setOpen(false); setRequiresMeasurement(false); setRequiresIsolation(false); setRequiresJsa(true); setRequiresCrewAck(true); setCategory("otro")
     })
   }
 
@@ -94,6 +118,17 @@ export function PermitTypeDialog(control: ControllableDialogProps = {}) {
             <Field label="Duración máxima (horas)" error={operation.fieldError("maxDurationHours")}><Input name="maxDurationHours" type="number" min={1} max={72} defaultValue={12} required /></Field>
           </div>
           <Field label="Nombre" error={operation.fieldError("name")}><Input name="name" required minLength={3} maxLength={200} placeholder="Trabajo en espacio confinado" /></Field>
+          <Field
+            label="Categoría"
+            hint="Un permiso de cualquier categoría distinta de «Otro» exige vincular un peligro de la MIPER; el izaje además exige su plan."
+          >
+            <Select value={category} onValueChange={(value) => setCategory(value as PermitCategory)}>
+              <SelectTrigger aria-label="Categoría del tipo de permiso"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {PERMIT_CATEGORIES.map((value) => <SelectItem key={value} value={value}>{PERMIT_CATEGORY_LABELS[value]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
           <div className="grid gap-3 md:grid-cols-2">
             <Checkbox
               label="Exige acuse del AST por la cuadrilla"
@@ -102,8 +137,8 @@ export function PermitTypeDialog(control: ControllableDialogProps = {}) {
             />
           </div>
           <div className="grid gap-3 md:grid-cols-3">
-            <Checkbox label="Exige AST/JSA" checked={requiresJsa} onChange={(event) => setRequiresJsa(event.target.checked)} />
-            <Checkbox label="Exige aislamiento LOTO" checked={requiresIsolation} onChange={(event) => setRequiresIsolation(event.target.checked)} />
+            <Checkbox label={<>Exige <PreventionTerm term="AST" />/<PreventionTerm term="JSA" /></>} checked={requiresJsa} onChange={(event) => setRequiresJsa(event.target.checked)} />
+            <Checkbox label={<>Exige aislamiento <PreventionTerm term="LOTO" /></>} checked={requiresIsolation} onChange={(event) => setRequiresIsolation(event.target.checked)} />
             <Checkbox label="Exige mediciones" checked={requiresMeasurement} onChange={(event) => setRequiresMeasurement(event.target.checked)} />
           </div>
           {requiresMeasurement && (
@@ -116,8 +151,11 @@ export function PermitTypeDialog(control: ControllableDialogProps = {}) {
               </Field>
             </div>
           )}
+          <Field label="Controles mínimos" hint="Uno por línea. Cada permiso de este tipo nace con ellos como controles obligatorios." error={operation.fieldError("minimumControls")}>
+            <Textarea name="minimumControls" rows={4} maxLength={6000} placeholder={"Extintor vigente en el punto de trabajo\nVigía designado"} />
+          </Field>
           <Field label="Fundamento normativo" hint="Mínimo 5 caracteres." error={operation.fieldError("legalBasis")}>
-            <Textarea name="legalBasis" required minLength={5} maxLength={2000} placeholder="DS 44/2024 art. 18: tarea crítica" />
+            <Textarea name="legalBasis" required minLength={5} maxLength={2000} placeholder="DS 44, arts. 9-10" />
           </Field>
           <Field label="Descripción" error={operation.fieldError("description")}><Textarea name="description" maxLength={2000} /></Field>
           {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
@@ -130,11 +168,13 @@ export function PermitTypeDialog(control: ControllableDialogProps = {}) {
 
 /* ── Alta de permiso ──────────────────────────────────────────────────────── */
 
-export function NewPermitDialog({ types, worksites, workers, supervisors, ...control }: {
+export function NewPermitDialog({ types, worksites, workers, supervisors, ptsOptions = [], ...control }: {
   types: PermitTypeItem[]
   worksites: { id: string; name: string }[]
   workers: WorkerOption[]
   supervisors: SupervisorOption[]
+  /** PTS vigentes (CTL-14): se ofrecen los corporativos y los de la faena elegida. */
+  ptsOptions?: PtsOptionItem[]
 } & ControllableDialogProps) {
   const [typeId, setTypeId] = React.useState(types[0]?.id ?? "")
   const [worksiteId, setWorksiteId] = React.useState(worksites[0]?.id ?? "")
@@ -145,6 +185,11 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ...con
   const [supervisorUserId, setSupervisorUserId] = React.useState(supervisorsFor(worksites[0]?.id ?? "")[0]?.id ?? "")
   const [defaultStart, setDefaultStart] = React.useState("")
   const [defaultEnd, setDefaultEnd] = React.useState("")
+  const [riskOptions, setRiskOptions] = React.useState<RiskLinkOption[]>([])
+  const [riskIds, setRiskIds] = React.useState<string[]>([])
+  const [riskLoading, setRiskLoading] = React.useState(false)
+  const [riskError, setRiskError] = React.useState<string | null>(null)
+  const [ptsId, setPtsId] = React.useState("")
   const operation = useOperation()
   const { open, setOpen, controlled } = useControllableDialog(control, () => {
     // datetime-local espera hora local; toISOString() (UTC) adelantaba
@@ -155,12 +200,31 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ...con
   })
 
   const type = types.find((item) => item.id === typeId)
+  const riskRequired = permitCategoryRequiresRiskLink(type?.category ?? "otro")
+  const ptsForWorksite = ptsOptions.filter((item) => item.worksiteId === null || item.worksiteId === worksiteId)
   const eligible = workers.filter((worker) => worker.worksiteId === worksiteId)
   const query = workerQuery.trim().toLocaleLowerCase("es-CL")
   const shown = query
     ? eligible.filter((worker) => `${worker.name} ${worker.position ?? ""}`.toLocaleLowerCase("es-CL").includes(query))
     : eligible
   const crewCount = Object.keys(crew).length
+
+  // Los peligros son de la MIPER vigente de la faena elegida: al cambiarla se
+  // vuelven a pedir, y lo marcado de la anterior se descarta.
+  React.useEffect(() => {
+    if (!open || !worksiteId) return
+    let active = true
+    setRiskLoading(true); setRiskError(null); setRiskIds([]); setPtsId("")
+    listPermitRiskOptionsAction(worksiteId)
+      .then((result) => {
+        if (!active) return
+        if (result.ok) setRiskOptions(result.options as RiskLinkOption[])
+        else { setRiskOptions([]); setRiskError(result.message) }
+      })
+      .catch(() => { if (active) { setRiskOptions([]); setRiskError("Sin conexión: no se pudieron cargar los peligros de la MIPER.") } })
+      .finally(() => { if (active) setRiskLoading(false) })
+    return () => { active = false }
+  }, [open, worksiteId])
 
   function changeWorksite(value: string) {
     setWorksiteId(value)
@@ -182,13 +246,14 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ...con
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const riskEntryId = String(form.get("riskEntryId") ?? "").trim()
     operation.run(() => createWorkPermitAction({
       permitTypeId: typeId,
       worksiteId,
       taskDescription: form.get("taskDescription"),
       location: form.get("location"),
-      riskEntryId: riskEntryId || null,
+      riskEntryId: riskIds[0] ?? null,
+      riskEntryIds: riskIds,
+      ptsDocumentId: ptsId || null,
       supervisorUserId: form.get("supervisorUserId"),
       plannedStartAt: new Date(String(form.get("plannedStartAt"))).toISOString(),
       plannedEndAt: new Date(String(form.get("plannedEndAt"))).toISOString(),
@@ -198,7 +263,7 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ...con
         isMandatory: item.isMandatory,
       })),
     }), () => {
-      setOpen(false); setCrew({}); setControls([]); setWorkerQuery("")
+      setOpen(false); setCrew({}); setControls([]); setWorkerQuery(""); setRiskIds([]); setPtsId("")
     })
   }
 
@@ -210,7 +275,8 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ...con
           <DialogHeader>
             <DialogTitle>Nuevo permiso de trabajo</DialogTitle>
             <DialogDescription>
-              Nace en borrador. El AST/JSA, los aislamientos y las mediciones se registran después, desde el
+              Nace en borrador. El <PreventionTerm term="AST" />/<PreventionTerm term="JSA" /> se precarga con los peligros
+              y controles de la MIPER que vincules; los aislamientos y las mediciones se registran después, desde el
               detalle del permiso.
             </DialogDescription>
           </DialogHeader>
@@ -226,6 +292,12 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ...con
               {type.requiresIsolation && " Exige aislamiento LOTO."}
               {type.requiresMeasurement && " Exige mediciones."}
             </p>
+          )}
+          {type && (type.minimumControls?.length ?? 0) > 0 && (
+            <details className="text-xs text-[var(--color-text-subtle)]">
+              <summary className="cursor-pointer">Este tipo agrega {type.minimumControls!.length} controles obligatorios</summary>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">{type.minimumControls!.map((item) => <li key={item}>{item}</li>)}</ul>
+            </details>
           )}
 
           <div className="grid gap-3 md:grid-cols-2">
@@ -243,10 +315,20 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ...con
             <Field label="Supervisor" hint={supervisorsFor(worksiteId).length === 0 ? "Nadie con permiso de verificar está asignado a esta faena." : undefined}>
               <Select value={supervisorUserId} onValueChange={setSupervisorUserId}><SelectTrigger><SelectValue placeholder="Selecciona supervisor" /></SelectTrigger><SelectContent>{supervisorsFor(worksiteId).map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select><input type="hidden" name="supervisorUserId" value={supervisorUserId} />
             </Field>
-            <Field label="Peligro MIPER de origen" hint="Opcional. ID del peligro en la matriz.">
-              <Input name="riskEntryId" placeholder="ID del peligro en la MIPER" />
+            <Field label="Procedimiento de trabajo seguro (PTS)" hint={ptsForWorksite.length === 0 ? "No hay un PTS vigente para esta faena." : "Opcional. Sólo PTS vigentes."}>
+              <Combobox
+                options={ptsForWorksite.map((item) => ({ value: item.id, label: item.title, hint: item.internalCode ?? undefined }))}
+                value={ptsId}
+                onChange={setPtsId}
+                placeholder="Buscar PTS vigente"
+                clearLabel="Sin PTS"
+                disabled={ptsForWorksite.length === 0}
+                aria-label="Procedimiento de trabajo seguro"
+              />
             </Field>
           </div>
+
+          <RiskLinkPicker options={riskOptions} selected={riskIds} onChange={setRiskIds} loading={riskLoading} error={riskError} required={riskRequired} />
 
           <div className="grid gap-3 md:grid-cols-2">
             <Field label="Inicio planificado" htmlFor="permit-start">
@@ -323,7 +405,7 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ...con
           </div>
 
           {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
-          <DialogFooter><Button type="submit" disabled={operation.pending || !typeId || !worksiteId}>Crear permiso</Button></DialogFooter>
+          <DialogFooter><Button type="submit" disabled={operation.pending || !typeId || !worksiteId || (riskRequired && riskIds.length === 0)}>Crear permiso</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -339,13 +421,14 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ...con
  * su gateo: el tipo es catálogo (`permits:manage`); el permiso exige
  * `permits:request` y al menos un tipo activo y una faena.
  */
-export function PermitCreateButton({ canManage, canRequest, types, worksites, workers, supervisors }: {
+export function PermitCreateButton({ canManage, canRequest, types, worksites, workers, supervisors, ptsOptions = [] }: {
   canManage: boolean
   canRequest: boolean
   types: PermitTypeItem[]
   worksites: { id: string; name: string }[]
   workers: WorkerOption[]
   supervisors: SupervisorOption[]
+  ptsOptions?: PtsOptionItem[]
 }) {
   const choices: CreateChoice[] = []
   if (canRequest && types.length > 0 && worksites.length > 0) choices.push({
@@ -354,7 +437,7 @@ export function PermitCreateButton({ canManage, canRequest, types, worksites, wo
     description: "Solicitud para una tarea crítica, con cuadrilla, AST y controles.",
     icon: <FileText size={18} />,
     soloLabel: "Nuevo permiso",
-    render: (state) => <NewPermitDialog types={types} worksites={worksites} workers={workers} supervisors={supervisors} {...state} />,
+    render: (state) => <NewPermitDialog types={types} worksites={worksites} workers={workers} supervisors={supervisors} ptsOptions={ptsOptions} {...state} />,
   })
   if (canManage) choices.push({
     key: "tipo",
@@ -365,4 +448,27 @@ export function PermitCreateButton({ canManage, canRequest, types, worksites, wo
     render: (state) => <PermitTypeDialog {...state} />,
   })
   return <CreateChoiceButton choices={choices} description="Elige qué agregar a permisos de trabajo." />
+}
+
+/* ── Cargar tipos de Chome (CTL-15) ───────────────────────────────────────── */
+
+/**
+ * Carga los cinco tipos de Chome con sus controles mínimos. Idempotente: lo que
+ * ya existe no se toca. No pide confirmación —es reversible desde el catálogo y
+ * correrla dos veces no cambia nada—; el resultado sale como aviso.
+ */
+export function SeedChomeTypesButton() {
+  const operation = useOperation({ feedback: "toast" })
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="secondary"
+      className="min-h-11 sm:min-h-0"
+      disabled={operation.pending}
+      onClick={() => operation.run(() => seedChomePermitTypesAction())}
+    >
+      Cargar tipos de Chome
+    </Button>
+  )
 }

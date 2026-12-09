@@ -2,17 +2,21 @@ import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
+import Link from "next/link"
 import { ExportLink } from "@/components/ui/export-button"
+import { Button } from "@/components/ui/button"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
+import { CHOME_PERMIT_TYPES } from "@/lib/prevention/permits"
 import {
+  listPermitPtsOptions,
   listPermitSupervisors,
   listPermitTypes,
   listPermitWorkers,
   listPermitWorksites,
   listWorkPermits,
 } from "@/lib/services/prevention-permits"
-import { PermitCreateButton } from "./permit-dialogs"
+import { PermitCreateButton, SeedChomeTypesButton } from "./permit-dialogs"
 import { WorkPermitList } from "./work-permit-list"
 
 export const metadata: Metadata = { title: "Permisos de trabajo" }
@@ -30,7 +34,7 @@ export default async function PermisosPage() {
   const canManage = session.user.permissions.includes("prevention:permits:manage")
   const canRequest = session.user.permissions.includes("prevention:permits:request")
 
-  const [permits, types, worksites, workers, supervisors] = await Promise.all([
+  const [permits, types, worksites, workers, supervisors, ptsOptions] = await Promise.all([
     listWorkPermits(access),
     listPermitTypes(access),
     // La alta de tipo/permiso sólo la necesita quien puede administrar o
@@ -39,7 +43,11 @@ export default async function PermisosPage() {
     canManage || canRequest ? listPermitWorksites(access) : Promise.resolve([]),
     canRequest ? listPermitWorkers(access) : Promise.resolve([]),
     canRequest ? listPermitSupervisors(access) : Promise.resolve([]),
+    canRequest ? listPermitPtsOptions(access) : Promise.resolve([]),
   ])
+  // «Cargar tipos de Chome» sólo se ofrece mientras falte alguno de los cinco.
+  const existingCodes = new Set(types.map((item) => item.code))
+  const chomeTypesMissing = CHOME_PERMIT_TYPES.some((seed) => !existingCodes.has(seed.code))
 
   const activeTypes = types.flatMap((item) => item.isActive ? [{
     id: item.id,
@@ -50,6 +58,8 @@ export default async function PermisosPage() {
     requiresJsa: item.requiresJsa,
     requiresCrewAcknowledgement: item.requiresCrewAcknowledgement,
     maxDurationHours: item.maxDurationHours,
+    category: item.category,
+    minimumControls: item.minimumControls,
   }] : [])
   const workerOptions = workers.map((worker) => ({
     id: worker.id,
@@ -70,6 +80,12 @@ export default async function PermisosPage() {
         ]} />}
         actions={
           <div className="flex items-center gap-2">
+            {canManage && chomeTypesMissing && <SeedChomeTypesButton />}
+            {session.user.permissions.includes("prevention:lifting:manage") && (
+              <Button asChild size="sm" variant="secondary" className="min-h-11 sm:min-h-0">
+                <Link href="/prevencion/permisos/izaje">Accesorios de izaje</Link>
+              </Button>
+            )}
             {session.user.permissions.includes("prevention:permits:export") && (
               <ExportLink href="/api/prevencion/permisos/export" />
             )}
@@ -80,6 +96,7 @@ export default async function PermisosPage() {
               worksites={worksites}
               workers={workerOptions}
               supervisors={supervisors}
+              ptsOptions={ptsOptions}
             />
           </div>
         }
@@ -109,6 +126,7 @@ export default async function PermisosPage() {
         worksites={worksites}
         workers={workerOptions}
         supervisors={supervisors}
+        ptsOptions={ptsOptions}
       />
     </PageContainer>
   )

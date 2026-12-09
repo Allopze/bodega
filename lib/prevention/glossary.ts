@@ -52,6 +52,14 @@ export const PREVENTION_GLOSSARY = {
     expansion: "Análisis seguro de trabajo (job safety analysis)",
     definition: "Job safety analysis, el análisis seguro de trabajo (AST): la tarea desglosada en pasos con su peligro y su control.",
   },
+  MIPER: {
+    expansion: "Matriz de identificación de peligros y evaluación de riesgos",
+    definition: "Matriz de identificación de peligros y evaluación de riesgos de la faena: lista cada peligro con su riesgo y sus controles. El permiso de trabajo se amarra a ella.",
+  },
+  Acuse: {
+    expansion: "Acuse del AST por la cuadrilla",
+    definition: "Constancia de que cada persona de la cuadrilla leyó el AST y los controles del permiso. Se firma una vez y, si el tipo lo exige, sin todos los acuses el permiso no se habilita.",
+  },
   "DO-48": {
     expansion: "Registro DO-48 del control de alcohol",
     definition: "Código interno de Chome del registro de los controles de alcohol (alcotest) que se envía cada mes.",

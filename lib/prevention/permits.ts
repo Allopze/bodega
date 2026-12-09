@@ -107,6 +107,10 @@ export interface PermitBlocker {
     /** PER-001: integrante de la cuadrilla que no ha acusado el AST. */
     | "crew_ack_missing"
     | "window_expired"
+    /** Tanda 3: plan de izaje faltante o incompleto en un permiso de izaje. */
+    | "lifting_plan_incomplete"
+    /** Tanda 3: el operador del plan de izaje no tiene licencia de conducir vigente [MANDANTE]. */
+    | "lifting_operator_license"
   detail: string
 }
 
@@ -179,6 +183,13 @@ export function assessPermitActivation(args: {
   crew: PermitCrewRow[]
   plannedEndAt: string
   now: string
+  /**
+   * Tanda 3: lo que falta del plan de izaje (`getLiftingPlanGaps`), sólo en un
+   * permiso de categoría `izaje`. Cada brecha bloquea la habilitación.
+   */
+  liftingGaps?: readonly string[]
+  /** Tanda 3: bloqueos de competencia de la cuadrilla (`assessCrewCompetence`). */
+  competenceBlockers?: readonly PermitBlocker[]
 }): { allowed: boolean; blockers: PermitBlocker[] } {
   const blockers: PermitBlocker[] = []
 
@@ -278,6 +289,11 @@ export function assessPermitActivation(args: {
     }
   }
 
+  for (const gap of args.liftingGaps ?? []) {
+    blockers.push({ kind: "lifting_plan_incomplete", detail: `Plan de izaje: ${gap}.` })
+  }
+  blockers.push(...(args.competenceBlockers ?? []))
+
   if (Date.parse(args.plannedEndAt) <= Date.parse(args.now)) {
     blockers.push({ kind: "window_expired", detail: "La ventana planificada del permiso ya venció." })
   }
@@ -298,4 +314,332 @@ export function isPermitExpired(permit: { status: string; plannedEndAt: string; 
 /** Duración planificada en horas, para contrastar con el máximo del tipo. */
 export function plannedDurationHours(startAt: string, endAt: string) {
   return (Date.parse(endAt) - Date.parse(startAt)) / 3_600_000
+}
+
+/* ── Categorías y tipos de Chome (Tanda 3, CTL-15) ────────────────────────── */
+
+export const PERMIT_CATEGORIES = ["altura", "caliente", "confinado", "bloqueo", "izaje", "otro"] as const
+export type PermitCategory = (typeof PERMIT_CATEGORIES)[number]
+
+export const PERMIT_CATEGORY_LABELS: Record<PermitCategory, string> = {
+  altura: "Trabajo en altura",
+  caliente: "Trabajo en caliente",
+  confinado: "Espacio confinado",
+  bloqueo: "Bloqueo y aislación de energías",
+  izaje: "Izaje",
+  otro: "Otro trabajo crítico",
+}
+
+export function isPermitCategory(value: unknown): value is PermitCategory {
+  return typeof value === "string" && (PERMIT_CATEGORIES as readonly string[]).includes(value)
+}
+
+/**
+ * Un permiso de una categoría crítica nace amarrado a la MIPER: peligros y
+ * controles coherentes con la matriz (arts. 9-10 DS 44; skill 7.7). `otro` es el
+ * tipo configurable sin clase propia y no lo exige.
+ */
+export function permitCategoryRequiresRiskLink(category: string): boolean {
+  return category !== "otro"
+}
+
+/**
+ * Categorías donde el estándar de Chome pide licencia de conducir vigente en la
+ * cuadrilla [MANDANTE]. Hoy sólo el izaje: el operador sin licencia bloquea.
+ */
+export const PERMIT_CATEGORIES_REQUIRING_LICENSE: readonly PermitCategory[] = ["izaje"]
+
+export interface ChomePermitTypeSeed {
+  code: string
+  name: string
+  description: string
+  category: PermitCategory
+  requiresIsolation: boolean
+  requiresMeasurement: boolean
+  requiresJsa: boolean
+  requiresCrewAcknowledgement: boolean
+  measurementValidityMinutes: number | null
+  maxDurationHours: number
+  legalBasis: string
+  minimumControls: readonly string[]
+}
+
+/**
+ * Tipos de permiso de Chome (skill 7.7 y sección 5). La base legal es el deber de
+ * fondo —art. 184 CT y arts. 9-10 DS 44— y lo propio del estándar va rotulado
+ * [BP] o [MANDANTE]: no hay formato legal del permiso y el detalle lo fija el
+ * mandante. Las duraciones máximas y la vigencia de la medición son valores por
+ * defecto de la plataforma, no un umbral normativo: Prevención los ajusta.
+ */
+export const CHOME_PERMIT_TYPES: readonly ChomePermitTypeSeed[] = [
+  {
+    code: "ALT",
+    name: "Trabajo en altura",
+    description: "Trabajo con riesgo de caída de altura: plataformas elevadoras, techos, estructuras y andamios.",
+    category: "altura",
+    requiresIsolation: false,
+    requiresMeasurement: false,
+    requiresJsa: true,
+    requiresCrewAcknowledgement: true,
+    measurementValidityMinutes: null,
+    maxDurationHours: 8,
+    legalBasis: "Art. 184 CT; arts. 9-10 DS 44. Regla Clave 1 «Sube seguro» (detención de caídas) de Arauco [MANDANTE].",
+    minimumControls: [
+      "Punto de anclaje definido y resistente para el sistema de detención de caídas",
+      "Arnés y equipo de detención de caídas con certificación vigente, revisados antes del uso",
+      "Línea de vida o sistema de protección contra caídas instalado",
+      "Plan de rescate definido y personal para ejecutarlo disponible",
+      "Área bajo el trabajo segregada y señalizada contra caída de objetos",
+      "Condiciones del clima (viento, lluvia) aptas para trabajar en altura",
+    ],
+  },
+  {
+    code: "CAL",
+    name: "Trabajo en caliente",
+    description: "Soldadura, corte y otros trabajos con llama, chispa o calor que pueden iniciar un incendio.",
+    category: "caliente",
+    requiresIsolation: false,
+    requiresMeasurement: false,
+    requiresJsa: true,
+    requiresCrewAcknowledgement: true,
+    measurementValidityMinutes: null,
+    maxDurationHours: 8,
+    legalBasis: "Art. 184 CT; arts. 9-10 DS 44. Procedimiento de soldadura y trabajo en caliente de Chome [BP].",
+    minimumControls: [
+      "Extintor vigente y al alcance en el punto de trabajo",
+      "Vigía designado durante el trabajo",
+      "Área despejada de materiales combustibles e inflamables",
+      "Equipos de soldadura y cables revisados antes de usarlos",
+      "EPP para soldadura en uso (pantalla, guantes y ropa resistente al calor)",
+      "Extracción o ventilación de humos en el lugar",
+    ],
+  },
+  {
+    code: "ECF",
+    name: "Espacio confinado",
+    description: "Ingreso a un espacio con acceso restringido y ventilación limitada, donde la atmósfera puede ser peligrosa.",
+    category: "confinado",
+    requiresIsolation: false,
+    requiresMeasurement: true,
+    requiresJsa: true,
+    requiresCrewAcknowledgement: true,
+    measurementValidityMinutes: 60,
+    maxDurationHours: 8,
+    legalBasis: "Art. 184 CT; arts. 9-10 DS 44. Regla Clave 3 «Ingresa seguro» (espacios confinados sólo con autorización) de Arauco [MANDANTE].",
+    minimumControls: [
+      "Medición atmosférica previa al ingreso (oxígeno, gases inflamables y tóxicos) dentro del rango aceptable",
+      "Vigía en el exterior con comunicación permanente con quien entra",
+      "Plan de rescate y equipo de rescate disponibles antes de ingresar",
+      "Ventilación del espacio confinado",
+      "Energías y líneas que llegan al espacio aisladas",
+      "Ingreso sólo con la autorización del permiso vigente",
+    ],
+  },
+  {
+    code: "LOTO",
+    name: "Bloqueo y aislación de energías",
+    description: "Intervención de un equipo o instalación con energías peligrosas: se bloquean, se aíslan y se comprueba energía cero.",
+    category: "bloqueo",
+    requiresIsolation: true,
+    requiresMeasurement: false,
+    requiresJsa: true,
+    requiresCrewAcknowledgement: true,
+    measurementValidityMinutes: null,
+    maxDurationHours: 12,
+    legalBasis: "Art. 184 CT; arts. 9-10 DS 44. Regla Clave 4 «Interviene seguro» (energías bloqueadas y aisladas) de Arauco [MANDANTE].",
+    minimumControls: [
+      "Energías del equipo identificadas (eléctrica, hidráulica, neumática, mecánica, térmica, gravitacional)",
+      "Cada energía aislada y bloqueada con candado y tarjeta de quien interviene",
+      "Energía residual liberada y energía cero comprobada antes de intervenir",
+      "Personas del equipo informadas de los bloqueos aplicados",
+    ],
+  },
+  {
+    code: "IZA",
+    name: "Izaje de cargas",
+    description: "Movimiento de cargas con grúa u otro equipo de izaje. Exige plan de izaje y accesorios certificados.",
+    category: "izaje",
+    requiresIsolation: false,
+    requiresMeasurement: false,
+    requiresJsa: true,
+    requiresCrewAcknowledgement: true,
+    measurementValidityMinutes: null,
+    maxDurationHours: 8,
+    legalBasis: "Art. 184 CT; arts. 9-10 DS 44. Plan de izaje y Regla Clave 2 «Ubícate seguro» (fuera de la línea de fuego y de cargas suspendidas) de Arauco [MANDANTE/BP].",
+    minimumControls: [
+      "Plan de izaje completo y aprobado",
+      "Certificación vigente de la grúa y de los accesorios (eslingas, grilletes, gancho)",
+      "Operador y rigger designados, con licencia, curso y certificación según exija el mandante",
+      "Peso de la carga y de los accesorios dentro de la capacidad de la tabla de carga al radio de trabajo",
+      "Área segregada y nadie bajo la carga suspendida",
+      "Viento bajo el límite del plan y distancia a líneas eléctricas verificada",
+      "Señalero y forma de comunicación definidos",
+    ],
+  },
+]
+
+const normalizeControl = (text: string) => text.trim().toLocaleLowerCase("es-CL").replace(/\s+/g, " ")
+
+/**
+ * Controles con que nace un permiso: primero los mínimos del tipo (siempre
+ * obligatorios) y después los que escribió quien lo solicita. Un control que ya
+ * viene del tipo no se repite.
+ */
+export function mergePermitControls(
+  minimumControls: readonly string[],
+  extra: readonly { description: string; isMandatory: boolean }[],
+): { description: string; isMandatory: boolean }[] {
+  const seen = new Set<string>()
+  const merged: { description: string; isMandatory: boolean }[] = []
+  for (const description of minimumControls) {
+    const key = normalizeControl(description)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    merged.push({ description: description.trim(), isMandatory: true })
+  }
+  for (const control of extra) {
+    const key = normalizeControl(control.description)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    merged.push({ description: control.description.trim(), isMandatory: control.isMandatory })
+  }
+  return merged
+}
+
+/* ── AST precargado desde la MIPER (Tanda 3, CTL-14) ──────────────────────── */
+
+export interface RiskEntryForAst {
+  id: string
+  hazard: string
+  risk: string | null
+  /** `tolerable` | `moderate` | `important` | `intolerable` (RE-04) o el nivel anterior. */
+  level: string | null
+  controls: readonly string[]
+}
+
+const RESIDUAL_BY_LEVEL: Record<string, string> = {
+  tolerable: "low", moderate: "medium", important: "high", intolerable: "critical",
+  low: "low", medium: "medium", high: "high", critical: "critical",
+}
+
+/**
+ * Un paso del AST por peligro de la MIPER vinculado, con sus controles. Los
+ * peligros sin controles registrados no generan paso: un AST con un control
+ * inventado sería peor que uno en blanco, y la persona que solicita lo completa
+ * a mano.
+ */
+export function buildJsaStepsFromRisks(entries: readonly RiskEntryForAst[]): {
+  stepOrder: number
+  stepDescription: string
+  hazards: string[]
+  controls: string[]
+  residualRisk: string
+}[] {
+  const steps: ReturnType<typeof buildJsaStepsFromRisks> = []
+  for (const entry of entries) {
+    const controls = [...new Set(entry.controls.map((item) => item.trim()).filter((item) => item.length >= 3))]
+    const hazard = entry.hazard.trim()
+    if (controls.length === 0 || hazard.length < 3) continue
+    const risk = entry.risk?.trim()
+    steps.push({
+      stepOrder: steps.length + 1,
+      stepDescription: `Controlar el peligro «${hazard}»`.slice(0, 2000),
+      hazards: [risk && risk.length >= 3 && risk !== hazard ? `${hazard}: ${risk}` : hazard].map((item) => item.slice(0, 500)),
+      controls: controls.map((item) => item.slice(0, 500)),
+      residualRisk: RESIDUAL_BY_LEVEL[entry.level ?? ""] ?? "medium",
+    })
+  }
+  return steps
+}
+
+/* ── Competencia de la cuadrilla (Tanda 3, CTL-17) ────────────────────────── */
+
+export interface CrewCompetenceInput {
+  workerId: string
+  label: string
+  /**
+   * Estado del curso del art. 16 (`CourseStatus`) o `null` cuando quien mira no
+   * tiene permiso para ver capacitación: no se afirma nada sobre lo que no se ve.
+   */
+  art16Status: string | null
+  art16ExpiresOn: string | null
+  /** `null` = la persona no tiene licencia registrada. */
+  license: { classes: readonly string[]; expiresOn: string | null } | null
+}
+
+export type CompetenceTone = "ok" | "warning" | "unknown"
+
+export interface CrewCompetenceRow {
+  workerId: string
+  label: string
+  art16: { label: string; tone: CompetenceTone }
+  /** `null` cuando el tipo de permiso no exige licencia. */
+  license: { label: string; tone: CompetenceTone } | null
+  /** Advertencias legibles (no bloquean salvo el operador de un izaje). */
+  warnings: string[]
+}
+
+const ART16_OK = new Set(["vigente", "por_vencer"])
+const ART16_LABELS: Record<string, string> = {
+  vigente: "Curso vigente",
+  por_vencer: "Curso por vencer",
+  vencido: "Curso vencido",
+  en_curso: "Curso en curso, sin completar",
+  no_completado_a_tiempo: "Curso no completado a tiempo",
+  sin_curso: "Sin curso",
+}
+
+function licenseState(license: CrewCompetenceInput["license"], today: string): { label: string; ok: boolean } {
+  if (!license) return { label: "Sin licencia registrada", ok: false }
+  const classes = license.classes.join(", ")
+  if (!license.expiresOn) return { label: `Licencia ${classes} sin fecha de vencimiento`, ok: false }
+  if (license.expiresOn < today) return { label: `Licencia ${classes} vencida`, ok: false }
+  return { label: `Licencia ${classes} vigente`, ok: true }
+}
+
+/**
+ * Competencia de cada integrante: curso del art. 16 y, cuando el tipo la exige,
+ * licencia de conducir. Es advertencia y no bloqueo (el modelo de capacitación se
+ * reconstruyó y el curso no habilita por sí solo), con una excepción: el operador
+ * de un izaje sin licencia vigente bloquea, porque el mandante la exige [MANDANTE].
+ */
+export function assessCrewCompetence(args: {
+  members: readonly CrewCompetenceInput[]
+  category: string
+  /**
+   * Operador declarado en el plan de izaje. Puede no estar en la cuadrilla del
+   * permiso, así que se pasa aparte. `undefined` = no hay plan o no declara operador
+   * (esa brecha ya la reporta el plan).
+   */
+  operator?: { label: string; license: CrewCompetenceInput["license"] } | null
+  today: string
+}): { rows: CrewCompetenceRow[]; blockers: PermitBlocker[] } {
+  const needsLicense = (PERMIT_CATEGORIES_REQUIRING_LICENSE as readonly string[]).includes(args.category)
+  const blockers: PermitBlocker[] = []
+  const rows = args.members.map((member): CrewCompetenceRow => {
+    const warnings: string[] = []
+    let art16: CrewCompetenceRow["art16"]
+    if (member.art16Status === null) {
+      art16 = { label: "Capacitación no visible con tu rol", tone: "unknown" }
+    } else {
+      const ok = ART16_OK.has(member.art16Status)
+      art16 = { label: ART16_LABELS[member.art16Status] ?? member.art16Status, tone: ok ? "ok" : "warning" }
+      if (!ok) warnings.push(`${member.label}: ${art16.label.toLowerCase()} (art. 16 DS 44)`)
+    }
+    let license: CrewCompetenceRow["license"] = null
+    if (needsLicense) {
+      const state = licenseState(member.license, args.today)
+      license = { label: state.label, tone: state.ok ? "ok" : "warning" }
+      if (!state.ok) warnings.push(`${member.label}: ${state.label.toLowerCase()}`)
+    }
+    return { workerId: member.workerId, label: member.label, art16, license, warnings }
+  })
+
+  if (needsLicense && args.operator) {
+    const state = licenseState(args.operator.license, args.today)
+    if (!state.ok) {
+      blockers.push({ kind: "lifting_operator_license", detail: `Operador ${args.operator.label}: ${state.label.toLowerCase()}. El operador del izaje necesita licencia vigente.` })
+    }
+  }
+  return { rows, blockers }
 }

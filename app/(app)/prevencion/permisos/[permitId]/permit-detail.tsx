@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { MetaBadge } from "@/components/states/state-badge"
+import { PreventionTerm } from "@/components/prevention/prevention-term"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -15,7 +16,10 @@ import {
   PERMIT_CREW_ROLE_LABELS,
   PERMIT_TRANSITIONS,
   RESIDUAL_RISK_LABELS,
+  PERMIT_CATEGORY_LABELS,
   permitStatusMeta,
+  type CrewCompetenceRow,
+  type PermitCategory,
 } from "@/lib/prevention/permits"
 import { formatDate, formatDateTime } from "@/lib/utils"
 import {
@@ -94,6 +98,7 @@ interface JsaStepItem {
 
 interface CrewItem {
   id: string
+  workerId: string
   workerName: string
   role: string
   acknowledgedAt: string | null
@@ -102,6 +107,12 @@ interface CrewItem {
   ackLink?: string | null
   /** PREV-M06: el enlace vence; ISO del instante de vencimiento. */
   ackLinkExpiresAt?: string | null
+}
+
+/** Peligros de la MIPER y PTS vinculados al permiso (CTL-14). */
+interface PermitLinksInfo {
+  risks: { id: string; hazard: string; levelLabel: string | null; isPrimary: boolean }[]
+  pts: { id: string; title: string; internalCode: string | null } | null
 }
 
 interface Readiness {
@@ -113,6 +124,13 @@ interface Props {
   permit: PermitInfo
   typeName: string
   typeCode: string
+  /** Categoría del tipo: `izaje` monta el plan de izaje. */
+  category: string
+  links: PermitLinksInfo
+  /** Competencia por integrante (CTL-17): advertencia, no bloqueo. */
+  competence: CrewCompetenceRow[]
+  /** Sección «Plan de izaje» (Server Component de 3-A), sólo en categoría `izaje`. */
+  liftingSection?: React.ReactNode
   requiresIsolation: boolean
   requiresMeasurement: boolean
   requiresJsa: boolean
@@ -164,7 +182,7 @@ function terminalNote(permit: PermitInfo) {
 }
 
 export function PermitDetail({
-  permit, typeName, typeCode, requiresIsolation, requiresMeasurement, requiresJsa, maxDurationHours,
+  permit, typeName, typeCode, category, links, competence, liftingSection, requiresIsolation, requiresMeasurement, requiresJsa, maxDurationHours,
   worksiteName, supervisorName, requesterName, controls, isolations, measurements, jsaSteps, crew,
   readiness, currentUserId, canRequest, canVerify, canApprove, canActivate, canSuspend, canClose,
 }: Props) {
@@ -190,8 +208,9 @@ export function PermitDetail({
   })
   // «Estado» no va en la rejilla: la insignia de abajo ya lo dice, y repetirlo
   // era la misma dimensión dos veces (A5, UIUX-115).
-  const facts = [
-    { label: "Tipo", value: `${typeName} (${typeCode})` },
+  const principalRisk = links.risks.find((risk) => risk.isPrimary) ?? links.risks[0]
+  const facts: { label: React.ReactNode; value: string; hint?: string }[] = [
+    { label: "Tipo", value: `${typeName} (${typeCode})${category !== "otro" ? ` · ${PERMIT_CATEGORY_LABELS[category as PermitCategory] ?? category}` : ""}` },
     { label: "Faena", value: worksiteName },
     { label: "Lugar", value: permit.location },
     { label: "Supervisor", value: supervisorName },
@@ -199,7 +218,8 @@ export function PermitDetail({
     { label: "Ventana planificada", value: `${formatDateTime(permit.plannedStartAt)} a ${formatDateTime(permit.plannedEndAt)}` },
     { label: "Extensión", value: permit.extendedUntilAt ? `hasta ${formatDateTime(permit.extendedUntilAt)}` : "Sin extender" },
     { label: "Duración máxima del tipo", value: `${maxDurationHours} h` },
-    ...(permit.riskEntryId ? [{ label: "Peligro MIPER de origen", value: permit.riskEntryId }] : []),
+    ...(principalRisk ? [{ label: <>Peligro <PreventionTerm term="MIPER" /> de origen</>, value: principalRisk.hazard, hint: "El peligro de la matriz que originó este permiso." }] : []),
+    ...(links.pts ? [{ label: "PTS", value: `${links.pts.internalCode ? `${links.pts.internalCode} · ` : ""}${links.pts.title}`, hint: "Procedimiento de trabajo seguro de la tarea." }] : []),
   ]
   // La acción positiva pesa más que las destructivas: «Aprobar» es primario y
   // rechazar/cancelar bajan a `secondary` con confirmación en su diálogo.
@@ -208,6 +228,18 @@ export function PermitDetail({
     ...(positiveTransition ? [positiveTransition] : []),
     ...transitions.filter((toStatus) => toStatus !== positiveTransition),
   ]
+  function isolationAction(item: IsolationItem) {
+    return (
+      <>
+        {!item.appliedAt && <ApplyIsolationDialog isolation={item} />}
+        {item.appliedAt && !item.removedAt && (
+          permit.status === "active"
+            ? <span className="text-xs text-[var(--color-text-subtle)]">Suspende o cierra para retirar</span>
+            : <RemoveIsolationDialog isolation={item} />
+        )}
+      </>
+    )
+  }
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -239,13 +271,29 @@ export function PermitDetail({
       </div>
 
       <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-4">
-        {facts.map((fact) => (
-          <div key={fact.label} className="bg-[var(--color-surface-1)] px-4 py-3">
+        {facts.map((fact, index) => (
+          <div key={index} className="bg-[var(--color-surface-1)] px-4 py-3">
             <span className="text-eyebrow">{fact.label}</span>
             <span className="mt-1 block text-sm font-medium">{fact.value}</span>
+            {fact.hint && <span className="mt-0.5 block text-xs text-[var(--color-text-subtle)]">{fact.hint}</span>}
           </div>
         ))}
       </div>
+
+      {links.risks.length > 1 && (
+        <section className="space-y-2" aria-label="Peligros de la MIPER vinculados">
+          <h2 className="text-sm font-semibold">Peligros de la <PreventionTerm term="MIPER" /> vinculados ({links.risks.length})</h2>
+          <ul className="space-y-1 text-sm">
+            {links.risks.map((risk) => (
+              <li key={risk.id} className="flex flex-wrap items-center gap-2">
+                <span>{risk.hazard}</span>
+                {risk.isPrimary && <MetaBadge meta={{ label: "Principal", variant: "info" }} />}
+                {risk.levelLabel && <MetaBadge meta={{ label: risk.levelLabel, variant: "outline" }} />}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {!terminal && !readiness.allowed && permit.status !== "active" && (
         <div className="rounded-md border border-[var(--color-warning-line)] bg-[var(--color-surface-2)] p-4 text-sm">
@@ -258,7 +306,7 @@ export function PermitDetail({
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">AST / JSA{requiresJsa && <span className="ml-1 text-xs font-normal text-[var(--color-text-subtle)]">(exigido por el tipo de permiso)</span>}</h2>
+          <h2 className="text-sm font-semibold"><PreventionTerm term="AST" /> / <PreventionTerm term="JSA" />{requiresJsa && <span className="ml-1 text-xs font-normal text-[var(--color-text-subtle)]">(exigido por el tipo de permiso)</span>}</h2>
           {editableByRequester && <JsaDialog permitId={permit.id} steps={jsaSteps} />}
         </div>
         {jsaSteps.length === 0 ? (
@@ -300,7 +348,7 @@ export function PermitDetail({
                 <TableRow>
                   <TableHead>Control</TableHead>
                   <TableHead>Estado</TableHead>
-                  {canVerify && !terminal && <TableHead className="text-right">Verificar</TableHead>}
+                  {canVerify && !terminal && <TableHead className="hidden text-right md:table-cell">Verificar</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -309,6 +357,9 @@ export function PermitDetail({
                     <TableCell className="text-sm">
                       {control.description}
                       {control.isMandatory && <MetaBadge meta={{ label: "Obligatorio", variant: "outline" }} className="ml-2" />}
+                      {/* En el teléfono la acción va en la propia fila: la columna de la
+                          derecha queda fuera de la pantalla en una tabla ancha. */}
+                      {canVerify && !terminal && <div className="mt-2 md:hidden"><ControlVerifyDialog control={control} /></div>}
                     </TableCell>
                     <TableCell className="text-sm">
                       {control.verified
@@ -318,7 +369,7 @@ export function PermitDetail({
                           : <MetaBadge meta={{ label: "Pendiente", variant: "warning" }} />}
                     </TableCell>
                     {canVerify && !terminal && (
-                      <TableCell className="text-right"><ControlVerifyDialog control={control} /></TableCell>
+                      <TableCell className="hidden text-right md:table-cell"><ControlVerifyDialog control={control} /></TableCell>
                     )}
                   </TableRow>
                 ))}
@@ -330,7 +381,7 @@ export function PermitDetail({
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Aislamiento de energías (LOTO){requiresIsolation && <span className="ml-1 text-xs font-normal text-[var(--color-text-subtle)]">(exigido por el tipo de permiso)</span>}</h2>
+          <h2 className="text-sm font-semibold">Aislamiento de energías (<PreventionTerm term="LOTO" />){requiresIsolation && <span className="ml-1 text-xs font-normal text-[var(--color-text-subtle)]">(exigido por el tipo de permiso)</span>}</h2>
           {canVerify && !terminal && <AddIsolationDialog permitId={permit.id} />}
         </div>
         {isolations.length === 0 ? (
@@ -343,7 +394,7 @@ export function PermitDetail({
                   <TableHead>Equipo / candado</TableHead>
                   <TableHead>Fuente</TableHead>
                   <TableHead>Estado</TableHead>
-                  {canVerify && !terminal && <TableHead className="text-right">Acción</TableHead>}
+                  {canVerify && !terminal && <TableHead className="hidden text-right md:table-cell">Acción</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -353,6 +404,7 @@ export function PermitDetail({
                       <span className="font-mono text-xs">{item.lockTagId}</span>
                       <span className="block">{item.equipmentTag}</span>
                       <span className="block text-xs text-[var(--color-text-subtle)]">{item.isolationMethod}</span>
+                      {canVerify && !terminal && <div className="mt-2 md:hidden">{isolationAction(item)}</div>}
                     </TableCell>
                     <TableCell className="text-sm">{ENERGY_SOURCE_LABELS[item.energySource] ?? item.energySource}</TableCell>
                     <TableCell className="text-sm">
@@ -365,14 +417,7 @@ export function PermitDetail({
                           : <MetaBadge meta={{ label: "Sin aplicar", variant: "warning" }} />}
                     </TableCell>
                     {canVerify && !terminal && (
-                      <TableCell className="text-right">
-                        {!item.appliedAt && <ApplyIsolationDialog isolation={item} />}
-                        {item.appliedAt && !item.removedAt && (
-                          permit.status === "active"
-                            ? <span className="text-xs text-[var(--color-text-subtle)]">Suspende o cierra para retirar</span>
-                            : <RemoveIsolationDialog isolation={item} />
-                        )}
-                      </TableCell>
+                      <TableCell className="hidden text-right md:table-cell">{isolationAction(item)}</TableCell>
                     )}
                   </TableRow>
                 ))}
@@ -423,8 +468,13 @@ export function PermitDetail({
         )}
       </section>
 
+      {liftingSection}
+
       <section className="space-y-3">
         <h2 className="text-sm font-semibold">Cuadrilla ({crew.length})</h2>
+        <p className="text-xs text-[var(--color-text-subtle)]">
+          <PreventionTerm term="Acuse" />: cada persona confirma que leyó el AST y los controles. Competencia: curso del art. 16 DS 44{competence.some((row) => row.license) ? " y licencia de conducir" : ""}; es una advertencia y no impide habilitar el permiso{category === "izaje" ? ", salvo el operador del izaje sin licencia vigente" : ""}.
+        </p>
         {crew.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">Sin cuadrilla asignada.</p>
         ) : (
@@ -434,6 +484,7 @@ export function PermitDetail({
                 <TableRow>
                   <TableHead>Persona</TableHead>
                   <TableHead>Rol</TableHead>
+                  <TableHead>Competencia</TableHead>
                   <TableHead>Acuse</TableHead>
                 </TableRow>
               </TableHeader>
@@ -442,6 +493,9 @@ export function PermitDetail({
                   <TableRow key={member.id}>
                     <TableCell className="text-sm">{member.workerName}</TableCell>
                     <TableCell className="text-sm">{PERMIT_CREW_ROLE_LABELS[member.role] ?? member.role}</TableCell>
+                    <TableCell className="text-sm">
+                      <CompetenceCell row={competence.find((item) => item.workerId === member.workerId)} />
+                    </TableCell>
                     <TableCell className="text-sm">
                       {member.acknowledgedAt
                         ? formatDateTime(member.acknowledgedAt)
@@ -512,7 +566,7 @@ function TransitionDialog({ permit, toStatus, label, description, blockers, prim
       {/* La acción que crea trabajo va en `primary`; rechazar y cancelar son
           destructivas pero secundarias frente a ella (DESIGN.md Button). */}
       <DialogTrigger asChild>
-        <Button size="sm" variant={primary ? "primary" : "secondary"}>{label}</Button>
+        <Button size="sm" className="min-h-11 sm:min-h-0" variant={primary ? "primary" : "secondary"}>{label}</Button>
       </DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
@@ -564,7 +618,7 @@ function ExtendDialog({ permit }: { permit: PermitInfo }) {
         setOpen(value)
       }}
     >
-      <DialogTrigger asChild><Button size="sm" variant="secondary">Extender</Button></DialogTrigger>
+      <DialogTrigger asChild><Button size="sm" className="min-h-11 sm:min-h-0" variant="secondary">Extender</Button></DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
@@ -611,7 +665,7 @@ function JsaDialog({ permitId, steps }: { permitId: string; steps: JsaStepItem[]
   }
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) openWith(steps); setOpen(value) }}>
-      <DialogTrigger asChild><Button size="sm" variant="secondary">{steps.length > 0 ? "Editar AST/JSA" : "Escribir AST/JSA"}</Button></DialogTrigger>
+      <DialogTrigger asChild><Button size="sm" className="min-h-11 sm:min-h-0" variant="secondary">{steps.length > 0 ? "Editar AST/JSA" : "Escribir AST/JSA"}</Button></DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="max-h-[75vh] space-y-4 overflow-y-auto">
           <DialogHeader>
@@ -655,7 +709,7 @@ function JsaDialog({ permitId, steps }: { permitId: string; steps: JsaStepItem[]
               </Field>
             </div>
           ))}
-          <Button type="button" variant="secondary" size="sm" onClick={() => setDraft((current) => [...current, { id: nanoid(), stepDescription: "", hazards: "", controls: "", residualRisk: "medium" }])}>
+          <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => setDraft((current) => [...current, { id: nanoid(), stepDescription: "", hazards: "", controls: "", residualRisk: "medium" }])}>
             Agregar paso
           </Button>
           {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
@@ -684,7 +738,7 @@ function ControlVerifyDialog({ control }: { control: ControlItem }) {
   return (
     <Dialog open={open} onOpenChange={(value) => { setVerified(true); setOpen(value) }}>
       <DialogTrigger asChild>
-        <Button size="sm" variant="secondary" aria-label={`Verificar ${control.description}`}>Verificar</Button>
+        <Button size="sm" className="min-h-11 sm:min-h-0" variant="secondary" aria-label={`Verificar ${control.description}`}>Verificar</Button>
       </DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
@@ -727,7 +781,7 @@ function AddIsolationDialog({ permitId }: { permitId: string }) {
   }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button size="sm" variant="secondary">Agregar aislamiento</Button></DialogTrigger>
+      <DialogTrigger asChild><Button size="sm" className="min-h-11 sm:min-h-0" variant="secondary">Agregar aislamiento</Button></DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
@@ -763,7 +817,7 @@ function ApplyIsolationDialog({ isolation }: { isolation: IsolationItem }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" variant="secondary" aria-label={`Aplicar aislamiento ${isolation.lockTagId} (${isolation.equipmentTag})`}>Aplicar</Button>
+        <Button size="sm" className="min-h-11 sm:min-h-0" variant="secondary" aria-label={`Aplicar aislamiento ${isolation.lockTagId} (${isolation.equipmentTag})`}>Aplicar</Button>
       </DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
@@ -786,7 +840,7 @@ function RemoveIsolationDialog({ isolation }: { isolation: IsolationItem }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" variant="ghost" aria-label={`Retirar aislamiento ${isolation.lockTagId} (${isolation.equipmentTag})`}>Retirar</Button>
+        <Button size="sm" className="min-h-11 sm:min-h-0" variant="ghost" aria-label={`Retirar aislamiento ${isolation.lockTagId} (${isolation.equipmentTag})`}>Retirar</Button>
       </DialogTrigger>
       <DialogContent>
         <form
@@ -838,7 +892,7 @@ function AddMeasurementDialog({ permitId }: { permitId: string }) {
   }
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setDefaultValue(toLocalInputValue(new Date())); setOpen(value) }}>
-      <DialogTrigger asChild><Button size="sm" variant="secondary">Registrar medición</Button></DialogTrigger>
+      <DialogTrigger asChild><Button size="sm" className="min-h-11 sm:min-h-0" variant="secondary">Registrar medición</Button></DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
@@ -883,5 +937,18 @@ function AckButton({ crewId }: { crewId: string }) {
       </Button>
       {operation.message && <p role="status" className="text-xs">{operation.message}</p>}
     </div>
+  )
+}
+
+/* ── Competencia de la cuadrilla (CTL-17) ─────────────────────────────────── */
+
+function CompetenceCell({ row }: { row: CrewCompetenceRow | undefined }) {
+  if (!row) return <span className="text-[var(--color-text-subtle)]">Sin dato</span>
+  const variant = (tone: string) => tone === "ok" ? "success" as const : tone === "warning" ? "warning" as const : "outline" as const
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      <MetaBadge meta={{ label: row.art16.label, variant: variant(row.art16.tone) }} />
+      {row.license && <MetaBadge meta={{ label: row.license.label, variant: variant(row.license.tone) }} />}
+    </span>
   )
 }

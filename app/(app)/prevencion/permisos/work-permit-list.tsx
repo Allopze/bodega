@@ -13,7 +13,7 @@ import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { PERMIT_STATUS_LABELS, permitStatusMeta } from "@/lib/prevention/permits"
 import { permitNeedsAttention } from "@/lib/prevention/permit-list-filters"
 import { cn, formatDateTime } from "@/lib/utils"
-import { NewPermitDialog, PermitTypeDialog } from "./permit-dialogs"
+import { NewPermitDialog, PermitTypeDialog, type PtsOptionItem } from "./permit-dialogs"
 
 interface PermitTypeItem {
   id: string
@@ -24,6 +24,8 @@ interface PermitTypeItem {
   requiresJsa: boolean
   requiresCrewAcknowledgement: boolean
   maxDurationHours: number
+  category?: string
+  minimumControls?: string[]
 }
 
 interface WorkerOption {
@@ -61,6 +63,7 @@ interface Props {
   worksites: { id: string; name: string }[]
   workers: WorkerOption[]
   supervisors: { id: string; name: string; worksiteIds: string[] }[]
+  ptsOptions?: PtsOptionItem[]
 }
 
 /**
@@ -79,7 +82,7 @@ const COLUMNS = [
 
 const ATTENTION_VIEW = "atencion"
 
-export function WorkPermitList({ permits, canManage, canRequest, types, worksites, workers, supervisors }: Props) {
+export function WorkPermitList({ permits, canManage, canRequest, types, worksites, workers, supervisors, ptsOptions = [] }: Props) {
   const { getFilter, setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
   const status = getFilter("status") || "all"
   const worksite = getFilter("worksite") || "all"
@@ -190,7 +193,7 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
         searchKeys={["code", "legacyCode", "typeName", "taskDescription", "location", "worksiteName"]}
         emptyTitle={permits.length === 0 ? "Aún no hay permisos de trabajo" : "No hay permisos con estos filtros"}
         emptyDescription={permits.length === 0 ? "Un permiso autoriza una tarea crítica sólo cuando su AST está escrito, los controles verificados, las energías aisladas y toda la cuadrilla habilitada." : "Ajusta los filtros o el texto del buscador superior."}
-        emptyAction={permits.length > 0 ? <Button type="button" variant="secondary" onClick={() => clearUrlFilters()}>Ver todos</Button> : canRequest && types.length > 0 && worksites.length > 0 ? <NewPermitDialog types={types} worksites={worksites} workers={workers} supervisors={supervisors} /> : canManage ? <PermitTypeDialog /> : undefined}
+        emptyAction={permits.length > 0 ? <Button type="button" variant="secondary" onClick={() => clearUrlFilters()}>Ver todos</Button> : canRequest && types.length > 0 && worksites.length > 0 ? <NewPermitDialog types={types} worksites={worksites} workers={workers} supervisors={supervisors} ptsOptions={ptsOptions} /> : canManage ? <PermitTypeDialog /> : undefined}
         renderMobileCard={(item) => {
           return (
             <ResponsiveDataListCard
@@ -208,7 +211,7 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
               <ResponsiveDataListField label="Ventana">
                 {formatDateTime(item.plannedStartAt)} hasta {formatDateTime(item.extendedUntilAt ?? item.plannedEndAt)}
               </ResponsiveDataListField>
-              <ResponsiveDataListField label="Acuses / cuadrilla">
+              <ResponsiveDataListField label="Acuses de la cuadrilla (leyeron el AST)">
                 <span className="font-mono tabular-nums text-[var(--color-text)]">{item.acknowledgedCount} / {item.crewCount}</span>
               </ResponsiveDataListField>
             </ResponsiveDataListCard>

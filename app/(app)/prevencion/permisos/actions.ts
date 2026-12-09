@@ -14,8 +14,10 @@ import {
   createPermitType,
   createWorkPermit,
   extendWorkPermit,
+  listPermitRiskOptions,
   removePermitIsolation,
   saveJsaSteps,
+  seedChomePermitTypes,
   transitionWorkPermit,
   verifyPermitControl,
   type PermitAccess,
@@ -58,6 +60,38 @@ export async function createPermitTypeAction(input: unknown): Promise<ActionStat
   const guard = await guardPermission("prevention:permits:manage")
   if (guard.error) return guard.error
   return run(accessFromSession(guard.session), (access) => createPermitType(input, access))
+}
+
+/** CTL-15: «Cargar tipos de Chome». Idempotente por código: no pisa lo que ya existe. */
+export async function seedChomePermitTypesAction(): Promise<ActionState> {
+  const guard = await guardPermission("prevention:permits:manage")
+  if (guard.error) return guard.error
+  try {
+    const result = await seedChomePermitTypes(accessFromSession(guard.session))
+    revalidatePath(BASE)
+    const names = result.created.join(", ")
+    return {
+      ok: true,
+      message: result.created.length === 0
+        ? "Los tipos de Chome ya estaban cargados."
+        : `Se cargaron ${result.created.length} tipo(s) de permiso: ${names}.${result.existing.length > 0 ? ` ${result.existing.length} ya existían y no se tocaron.` : ""}`,
+    }
+  } catch (error) {
+    return actionErrorResult(error, "No se pudieron cargar los tipos de Chome.")
+  }
+}
+
+/** CTL-14: peligros de la MIPER vigente de la faena (con sus controles) para vincularlos al permiso. */
+export async function listPermitRiskOptionsAction(worksiteId: string) {
+  const guard = await guardPermission("prevention:permits:request")
+  if (guard.error) return { ok: false as const, message: guard.error.message, options: [] }
+  try {
+    const options = await listPermitRiskOptions(String(worksiteId ?? ""), accessFromSession(guard.session))
+    return { ok: true as const, options }
+  } catch (error) {
+    const failure = actionErrorResult(error, "No se pudieron cargar los peligros de la MIPER.")
+    return { ok: false as const, message: failure.message, options: [] }
+  }
 }
 
 export async function createWorkPermitAction(input: unknown): Promise<ActionState> {

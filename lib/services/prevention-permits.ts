@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core"
+import { z } from "zod"
 import { db, type DB, type Tx } from "@/db"
 import {
   preventionJsaSteps,
@@ -8,6 +9,7 @@ import {
   preventionPermitCrew,
   preventionPermitIsolations,
   preventionPermitMeasurements,
+  preventionPermitRiskLinks,
   preventionPermitTypes,
   preventionWorkPermits,
   users,
@@ -21,11 +23,29 @@ import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
 import { createNotifications } from "@/lib/services/notifications"
-import { isPublishedRiskEntryOfWorksite } from "@/lib/services/prevention-risk-map"
+import {
+  assertLiftingPlanReady,
+  getLiftingPlanForPermit,
+  getLiftingPlanGaps,
+  LiftingPlanIncompleteError,
+} from "@/lib/services/prevention-lifting"
+import {
+  assertPtsUsable,
+  getPermitCrewCompetence,
+  getPermitLinks,
+  listPtsOptions,
+  listPublishedRiskOptions,
+  loadRiskEntriesForPermit,
+} from "@/lib/services/prevention-permit-links"
+import { getCompanyProfile, getPreventionCompanyProfile } from "@/lib/services/system-settings"
 import { checkPreventionAckToken, PREVENTION_ACK_EXPIRED_MESSAGE } from "@/lib/services/prevention-ack-token"
 import {
   assessPermitActivation,
+  buildJsaStepsFromRisks,
+  CHOME_PERMIT_TYPES,
   isPermitExpired,
+  mergePermitControls,
+  permitCategoryRequiresRiskLink,
   permitCrewAckWindow,
   plannedDurationHours,
   PERMIT_TRANSITIONS,
@@ -190,9 +210,20 @@ async function notifyPermitTransition(permit: PermitRow, toStatus: string, actor
 
 /* ── Catálogo ─────────────────────────────────────────────────────────────── */
 
+/**
+ * Tanda 3: lo que el tipo suma al esquema base (`permitTypeSchema`, que vive en
+ * `lib/validation` y no es de esta línea). Zod descarta las claves que no
+ * conoce, así que cada esquema lee lo suyo del mismo `input`.
+ */
+const permitTypeExtraSchema = z.object({
+  category: z.enum(["altura", "caliente", "confinado", "bloqueo", "izaje", "otro"]).default("otro"),
+  minimumControls: z.array(z.string().trim().min(3).max(1000)).max(20).default([]),
+})
+
 export async function createPermitType(input: unknown, access: PermitAccess) {
   requireAccess(access, "prevention:permits:manage")
   const data = permitTypeSchema.parse(input)
+  const extra = permitTypeExtraSchema.parse(input)
   const [created] = await db.insert(preventionPermitTypes).values({
     id: `pmtype-${nanoid()}`,
     code: data.code,
@@ -206,16 +237,63 @@ export async function createPermitType(input: unknown, access: PermitAccess) {
     measurementCalibrationValidityDays: data.measurementCalibrationValidityDays ?? null,
     maxDurationHours: data.maxDurationHours,
     legalBasis: data.legalBasis,
+    category: extra.category,
+    minimumControls: extra.minimumControls,
     createdByUserId: access.userId,
   }).returning()
   if (!created) throw new Error("No se pudo crear el tipo de permiso.")
   return created
 }
 
+/**
+ * CTL-15: carga los tipos de permiso de Chome (altura, caliente, espacio
+ * confinado, bloqueo e izaje) con sus controles mínimos. Idempotente por código:
+ * un código que ya existe no se toca —ni se pisan los ajustes que Prevención le
+ * hizo ni se reactiva uno que se desactivó a propósito—, así que correrla dos
+ * veces no duplica nada.
+ */
+export async function seedChomePermitTypes(access: PermitAccess): Promise<{ created: string[]; existing: string[] }> {
+  requireAccess(access, "prevention:permits:manage")
+  return db.transaction(async (tx) => {
+    const created: string[] = []
+    const existing: string[] = []
+    for (const seed of CHOME_PERMIT_TYPES) {
+      const [row] = await tx.insert(preventionPermitTypes).values({
+        id: `pmtype-${nanoid()}`,
+        code: seed.code,
+        name: seed.name,
+        description: seed.description,
+        requiresIsolation: seed.requiresIsolation,
+        requiresMeasurement: seed.requiresMeasurement,
+        requiresJsa: seed.requiresJsa,
+        requiresCrewAcknowledgement: seed.requiresCrewAcknowledgement,
+        measurementValidityMinutes: seed.measurementValidityMinutes,
+        maxDurationHours: seed.maxDurationHours,
+        legalBasis: seed.legalBasis,
+        category: seed.category,
+        minimumControls: [...seed.minimumControls],
+        createdByUserId: access.userId,
+      }).onConflictDoNothing({ target: preventionPermitTypes.code }).returning({ code: preventionPermitTypes.code })
+      if (row) created.push(row.code)
+      else existing.push(seed.code)
+    }
+    return { created, existing }
+  })
+}
+
 /* ── Permiso ──────────────────────────────────────────────────────────────── */
+
+/** Tanda 3 (CTL-14): peligros de la MIPER y PTS que el permiso controla. */
+const permitLinksSchema = z.object({
+  riskEntryIds: z.array(z.string().min(1)).max(30).default([]),
+  ptsDocumentId: z.string().min(1).nullish(),
+  /** Precarga el AST con los peligros y controles de los riesgos elegidos (se edita después). */
+  preloadJsa: z.boolean().default(true),
+})
 
 export async function createWorkPermit(input: unknown, access: PermitAccess) {
   const data = workPermitSchema.parse(input)
+  const links = permitLinksSchema.parse(input)
   requireAccess(access, "prevention:permits:request", data.worksiteId)
 
   // #21: el supervisor es quien verifica los controles en terreno, así que debe
@@ -227,15 +305,19 @@ export async function createWorkPermit(input: unknown, access: PermitAccess) {
   }
 
   return db.transaction(async (tx) => {
-    // #21: el peligro de origen, si se declara, es de la MIPER vigente de la
-    // misma faena. Es la misma regla que el marcador del mapa de riesgos.
-    if (data.riskEntryId && !(await isPublishedRiskEntryOfWorksite(tx, data.riskEntryId, data.worksiteId))) {
-      throw new Error("El peligro debe pertenecer a la matriz MIPER vigente de esta misma faena.")
-    }
+    // #21: los peligros de origen son de la MIPER vigente de la misma faena
+    // (misma regla que el marcador del mapa de riesgos). `riskEntryId` es el
+    // principal y va primero; los demás son los vínculos de CTL-14.
+    const riskIds = [...new Set([...(data.riskEntryId ? [data.riskEntryId] : []), ...links.riskEntryIds])]
+    const riskEntries = await loadRiskEntriesForPermit(tx, riskIds, data.worksiteId)
 
     const [type] = await tx.select().from(preventionPermitTypes)
       .where(eq(preventionPermitTypes.id, data.permitTypeId)).limit(1)
     if (!type || !type.isActive) throw new Error("El tipo de permiso no existe o está inactivo.")
+    if (permitCategoryRequiresRiskLink(type.category) && riskEntries.length === 0) {
+      throw new Error("Este tipo de permiso exige al menos un peligro de la MIPER vigente de la faena.")
+    }
+    if (links.ptsDocumentId) await assertPtsUsable(tx, links.ptsDocumentId, data.worksiteId)
 
     const duration = plannedDurationHours(data.plannedStartAt, data.plannedEndAt)
     if (duration > type.maxDurationHours) {
@@ -253,7 +335,8 @@ export async function createWorkPermit(input: unknown, access: PermitAccess) {
       worksiteId: data.worksiteId,
       taskDescription: data.taskDescription,
       location: data.location,
-      riskEntryId: data.riskEntryId ?? null,
+      riskEntryId: riskIds[0] ?? null,
+      ptsDocumentId: links.ptsDocumentId ?? null,
       supervisorUserId: data.supervisorUserId,
       plannedStartAt: data.plannedStartAt,
       plannedEndAt: data.plannedEndAt,
@@ -264,12 +347,35 @@ export async function createWorkPermit(input: unknown, access: PermitAccess) {
 
     await addCrewMembers(tx, id, data.worksiteId, data.crew)
 
-    if (data.controls.length > 0) {
-      await tx.insert(preventionPermitControls).values(data.controls.map((control) => ({
+    if (riskIds.length > 0) {
+      await tx.insert(preventionPermitRiskLinks).values(riskIds.map((riskEntryId) => ({ permitId: id, riskEntryId })))
+    }
+
+    // Los controles mínimos del tipo nacen como obligatorios; los que escribió
+    // quien solicita se suman sin repetirlos.
+    const controls = mergePermitControls(type.minimumControls, data.controls)
+    if (controls.length > 0) {
+      await tx.insert(preventionPermitControls).values(controls.map((control) => ({
         id: `pmctl-${nanoid()}`,
         permitId: id,
         description: control.description,
         isMandatory: control.isMandatory,
+      })))
+    }
+
+    // AST precargado desde la MIPER: un paso por peligro con sus controles. Se
+    // edita desde la ficha mientras el permiso no esté aprobado.
+    const jsaSteps = links.preloadJsa ? buildJsaStepsFromRisks(riskEntries) : []
+    if (jsaSteps.length > 0) {
+      await tx.insert(preventionJsaSteps).values(jsaSteps.map((step) => ({
+        id: `jsa-${nanoid()}`,
+        permitId: id,
+        stepOrder: step.stepOrder,
+        stepDescription: step.stepDescription,
+        hazards: step.hazards,
+        controls: step.controls,
+        residualRisk: step.residualRisk,
+        createdByUserId: access.userId,
       })))
     }
 
@@ -515,15 +621,29 @@ export async function evaluatePermitReadiness(permitId: string, access: PermitAc
     .where(eq(preventionPermitTypes.id, permit.permitTypeId)).limit(1)
   if (!type) throw new Error(NOT_FOUND)
 
-  const [controls, isolations, measurements, jsaCount, eligibility] = await Promise.all([
+  const isLifting = type.category === "izaje"
+  const [controls, isolations, measurements, jsaCount, eligibility, liftingGaps] = await Promise.all([
     db.select().from(preventionPermitControls).where(eq(preventionPermitControls.permitId, permitId)),
     db.select().from(preventionPermitIsolations).where(eq(preventionPermitIsolations.permitId, permitId)),
     db.select().from(preventionPermitMeasurements).where(eq(preventionPermitMeasurements.permitId, permitId)),
     db.select({ count: sql<number>`count(*)::int` }).from(preventionJsaSteps).where(eq(preventionJsaSteps.permitId, permitId)),
     resolveCrewEligibility(db, permitId),
+    isLifting ? getLiftingPlanGaps(permitId) : Promise.resolve([] as string[]),
   ])
+  // Sólo el operador del izaje sin licencia bloquea; el resto de la competencia
+  // es advertencia y se muestra en la ficha.
+  const competence = isLifting
+    ? await getPermitCrewCompetence(
+      { id: permit.id, worksiteId: permit.worksiteId, category: type.category },
+      eligibility.crew.map((member) => ({ workerId: member.workerId, label: member.label })),
+      access,
+      { skipTraining: true },
+    )
+    : null
 
   return assessPermitActivation({
+    liftingGaps,
+    competenceBlockers: competence?.blockers ?? [],
     type: {
       requiresIsolation: type.requiresIsolation,
       requiresMeasurement: type.requiresMeasurement,
@@ -603,6 +723,22 @@ export async function transitionWorkPermit(input: unknown, access: PermitAccess)
     }
     if (data.toStatus === "active" && readiness && !readiness.allowed) {
       throw new Error(`El permiso no puede habilitarse: ${readiness.blockers.map((item) => item.detail).join(" ")}`)
+    }
+    if (data.toStatus === "active") {
+      // Segunda mirada, ya dentro de la transacción: el plan de izaje pudo
+      // cambiar entre la evaluación de arriba y este commit.
+      const [type] = await tx.select({ category: preventionPermitTypes.category }).from(preventionPermitTypes)
+        .where(eq(preventionPermitTypes.id, permit.permitTypeId)).limit(1)
+      if (type?.category === "izaje") {
+        try {
+          await assertLiftingPlanReady(permit.id, tx)
+        } catch (error) {
+          if (error instanceof LiftingPlanIncompleteError) {
+            throw new Error(`El permiso no puede habilitarse: ${error.gaps.map((gap) => `Plan de izaje: ${gap}.`).join(" ")}`)
+          }
+          throw error
+        }
+      }
     }
     if (data.toStatus === "closed") {
       const live = await tx.select({ id: preventionPermitIsolations.id })
@@ -868,6 +1004,7 @@ export async function getWorkPermitDetail(permitId: string, access: PermitAccess
     permit: preventionWorkPermits,
     typeName: preventionPermitTypes.name,
     typeCode: preventionPermitTypes.code,
+    typeCategory: preventionPermitTypes.category,
     requiresIsolation: preventionPermitTypes.requiresIsolation,
     requiresMeasurement: preventionPermitTypes.requiresMeasurement,
     requiresJsa: preventionPermitTypes.requiresJsa,
@@ -985,4 +1122,70 @@ export async function listPermitSupervisors(access: PermitAccess) {
     .where(and(inArray(users.id, [...worksitesByUser.keys()]), eq(users.isActive, true)))
     .orderBy(asc(users.name))
   return rows.map((row) => ({ ...row, worksiteIds: worksitesByUser.get(row.id) ?? [] }))
+}
+
+/* ── Tanda 3: vínculos, competencia e impreso ─────────────────────────────── */
+
+/** Peligros de la MIPER vigente de una faena, con sus controles, para el alta del permiso. */
+export async function listPermitRiskOptions(worksiteId: string, access: PermitAccess) {
+  requireAccess(access, "prevention:permits:view", worksiteId)
+  return listPublishedRiskOptions(worksiteId)
+}
+
+/** PTS vigentes que se pueden referenciar desde un permiso. */
+export async function listPermitPtsOptions(access: PermitAccess) {
+  requireAccess(access, "prevention:permits:view")
+  return listPtsOptions()
+}
+
+/** Peligros de la MIPER y PTS vinculados a un permiso. */
+export async function getPermitLinksForDetail(
+  permit: { id: string; riskEntryId: string | null; ptsDocumentId: string | null; worksiteId: string },
+  access: PermitAccess,
+) {
+  requireAccess(access, "prevention:permits:view", permit.worksiteId)
+  return getPermitLinks(permit)
+}
+
+/**
+ * Competencia de la cuadrilla (curso del art. 16 y, en izaje, licencia). Es
+ * advertencia: la lista de bloqueos de la habilitación sólo toma de aquí al
+ * operador del izaje sin licencia.
+ */
+export async function getPermitCompetence(
+  permit: { id: string; worksiteId: string; category: string },
+  crew: readonly { workerId: string; label: string }[],
+  access: PermitAccess,
+) {
+  requireAccess(access, "prevention:permits:view", permit.worksiteId)
+  return getPermitCrewCompetence(permit, crew, access)
+}
+
+/** Todo lo que lleva el impreso del permiso (CTL-16). `null` si no existe o está fuera de alcance. */
+export async function getPermitPrintData(permitId: string, access: PermitAccess) {
+  const detail = await getWorkPermitDetail(permitId, access)
+  if (!detail) return null
+  const permit = detail.permit
+  const crewForCompetence = detail.crew.map((item) => ({ workerId: item.workerId, label: `${item.workerLastName}, ${item.workerFirstName}` }))
+  const actorIds = [permit.approvedByUserId, permit.activatedByUserId, permit.closedByUserId].filter((id): id is string => Boolean(id))
+  const [links, competence, liftingPlan, company, preventionProfile, actors] = await Promise.all([
+    getPermitLinks(permit),
+    getPermitCrewCompetence({ id: permit.id, worksiteId: permit.worksiteId, category: detail.typeCategory }, crewForCompetence, access),
+    detail.typeCategory === "izaje" ? getLiftingPlanForPermit(permit.id) : Promise.resolve(null),
+    getCompanyProfile(),
+    getPreventionCompanyProfile(),
+    actorIds.length === 0 ? Promise.resolve([]) : db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, actorIds)),
+  ])
+  const nameOf = (id: string | null) => (id ? actors.find((actor) => actor.id === id)?.name ?? null : null)
+  return {
+    ...detail,
+    links,
+    competence,
+    liftingPlan,
+    company,
+    adminOrganization: preventionProfile.adminOrganization,
+    approverName: nameOf(permit.approvedByUserId),
+    activatorName: nameOf(permit.activatedByUserId),
+    closerName: nameOf(permit.closedByUserId),
+  }
 }

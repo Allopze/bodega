@@ -3,7 +3,7 @@ import { PREVENTION_GLOSSARY, preventionTerm } from "./glossary"
 
 describe("glosario de Prevención", () => {
   it("define todos los términos pedidos", () => {
-    for (const term of ["N°", "RE-36", "JDPR", "PRF", "GES", "PREXOR", "PLANESI", "LOTO", "AST", "JSA", "DO-48", "TGBH", "CPHS"]) {
+    for (const term of ["N°", "RE-36", "JDPR", "PRF", "GES", "PREXOR", "PLANESI", "LOTO", "AST", "JSA", "DO-48", "TGBH", "CPHS", "MIPER", "Acuse"]) {
       expect(preventionTerm(term), term).not.toBeNull()
     }
     for (const entry of Object.values(PREVENTION_GLOSSARY)) {
