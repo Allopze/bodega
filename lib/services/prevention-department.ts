@@ -173,6 +173,10 @@ const profileSchema = z.object({
     "El RUT del representante legal no es válido.",
   ),
   headcountDeclared: z.number().int("La dotación debe ser un número entero.").min(0).max(100_000).nullable(),
+  preventionPhone: optionalText(20).refine(
+    (value) => value === "" || /^[+()\d][\d ()+-]{5,19}$/.test(value),
+    "El teléfono de Prevención sólo admite números, espacios, «+», guiones y paréntesis (por ejemplo +56 9 1234 5678).",
+  ),
 })
 
 export async function savePreventionProfile(input: unknown, access: DepartmentAccess): Promise<PreventionCompanyProfile> {

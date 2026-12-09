@@ -152,6 +152,7 @@ describe("perfil preventivo y permisos", () => {
     legalRepresentativeName: "Mario Pérez",
     legalRepresentativeRut: "11.111.111-1",
     headcountDeclared: 120,
+    preventionPhone: "+56 9 1234 5678",
   }
 
   it("guarda y lee el perfil", async () => {
@@ -159,6 +160,16 @@ describe("perfil preventivo y permisos", () => {
     const { getPreventionCompanyProfile } = await import("@/lib/services/system-settings")
     await savePreventionProfile(PROFILE, MANAGER)
     expect(await getPreventionCompanyProfile()).toEqual(PROFILE)
+  })
+
+  it("el teléfono de Prevención se valida y no se pierde al guardar sin él", async () => {
+    const { savePreventionProfile } = await import("@/lib/services/prevention-department")
+    const { getPreventionCompanyProfile, setPreventionCompanyProfile } = await import("@/lib/services/system-settings")
+    await expect(savePreventionProfile({ ...PROFILE, preventionPhone: "llamar a Juan" }, MANAGER)).rejects.toThrow(/teléfono de Prevención/)
+    await savePreventionProfile(PROFILE, MANAGER)
+    const { preventionPhone: _omitted, ...withoutPhone } = PROFILE
+    await setPreventionCompanyProfile({ ...withoutPhone, adminOrganization: "achs" }, { userId: MANAGER.userId })
+    expect((await getPreventionCompanyProfile()).preventionPhone).toBe("+56 9 1234 5678")
   })
 
   it("rechaza una cotización fuera de rango", async () => {

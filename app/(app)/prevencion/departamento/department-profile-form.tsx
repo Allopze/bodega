@@ -16,6 +16,7 @@ export interface DepartmentProfileValues {
   legalRepresentativeName: string
   legalRepresentativeRut: string
   headcountDeclared: number | null
+  preventionPhone: string
 }
 
 export function DepartmentProfileForm({ profile, organizations, canEdit }: {
@@ -24,7 +25,7 @@ export function DepartmentProfileForm({ profile, organizations, canEdit }: {
   canEdit: boolean
 }) {
   const [state, action, pending, fieldError] = useFormAction(savePreventionProfileAction, {
-    keep: ["additionalContributionRate", "legalRepresentativeName", "legalRepresentativeRut", "headcountDeclared"],
+    keep: ["additionalContributionRate", "legalRepresentativeName", "legalRepresentativeRut", "headcountDeclared", "preventionPhone"],
   })
   const kept = keptValues(state)
   const [organization, setOrganization] = React.useState(profile.adminOrganization ?? "")
@@ -68,6 +69,14 @@ export function DepartmentProfileForm({ profile, organizations, canEdit }: {
         >
           <Input name="headcountDeclared" inputMode="numeric" maxLength={6} disabled={!canEdit}
             defaultValue={kept("headcountDeclared") ?? (profile.headcountDeclared === null ? "" : String(profile.headcountDeclared))} />
+        </Field>
+        <Field
+          label="Teléfono de Prevención"
+          helper="Aparece como «Llamar a Prevención» en la tarjeta de aviso ante un accidente grave o fatal."
+          error={fieldError("preventionPhone")}
+        >
+          <Input name="preventionPhone" type="tel" inputMode="tel" maxLength={20} placeholder="+56 9 1234 5678" disabled={!canEdit}
+            defaultValue={kept("preventionPhone") ?? profile.preventionPhone} />
         </Field>
       </div>
 

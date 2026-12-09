@@ -108,7 +108,7 @@ describe("getActiveExpert", () => {
 describe("perfil preventivo de la empresa", () => {
   it("parte vacío, guarda normalizado y deja auditoría", async () => {
     expect(await getPreventionCompanyProfile(inMemoryDb as never)).toEqual({
-      adminOrganization: null, additionalContributionRate: "", legalRepresentativeName: "", legalRepresentativeRut: "", headcountDeclared: null,
+      adminOrganization: null, additionalContributionRate: "", legalRepresentativeName: "", legalRepresentativeRut: "", headcountDeclared: null, preventionPhone: "",
     })
     const saved = await setPreventionCompanyProfile({
       adminOrganization: "mutual", additionalContributionRate: " 0,85 ", legalRepresentativeName: "Representante Legal", legalRepresentativeRut: "11.111.111-1", headcountDeclared: 132,

@@ -687,6 +687,11 @@ export interface PreventionCompanyProfile {
   legalRepresentativeRut:     string
   /** Dotación total de la entidad declarada por Prevención; null si no se ha declarado. */
   headcountDeclared:          number | null
+  /**
+   * Teléfono de Prevención para el aviso inmediato ante un accidente grave o
+   * fatal (enlace `tel:` de la tarjeta de emergencia); vacío si no se declaró.
+   */
+  preventionPhone:            string
 }
 
 const PREVENTION_COMPANY_PROFILE_KEYS = {
@@ -695,7 +700,14 @@ const PREVENTION_COMPANY_PROFILE_KEYS = {
   legalRepresentativeName:    "prevention_legal_representative_name",
   legalRepresentativeRut:     "prevention_legal_representative_rut",
   headcountDeclared:          "prevention_headcount_declared",
+  preventionPhone:            "prevention_phone",
 } as const satisfies Record<keyof PreventionCompanyProfile, string>
+
+/** Sólo dígitos, espacios, `+`, guiones y paréntesis: lo que un `tel:` admite al marcar. */
+function normalizePreventionPhone(value: string): string {
+  const phone = value.trim()
+  return /^[+()\d][\d ()+-]{5,19}$/.test(phone) ? phone : ""
+}
 
 function preventionProfileFrom(byField: Partial<Record<keyof PreventionCompanyProfile, string | null | undefined>>): PreventionCompanyProfile {
   const organization = cleanSetting(byField.adminOrganization)
@@ -706,6 +718,7 @@ function preventionProfileFrom(byField: Partial<Record<keyof PreventionCompanyPr
     legalRepresentativeName:    cleanSetting(byField.legalRepresentativeName),
     legalRepresentativeRut:     cleanSetting(byField.legalRepresentativeRut),
     headcountDeclared:          Number.isInteger(headcount) && headcount >= 0 ? headcount : null,
+    preventionPhone:            normalizePreventionPhone(cleanSetting(byField.preventionPhone)),
   }
 }
 
@@ -722,7 +735,8 @@ export async function getPreventionCompanyProfile(client: DB | Tx = db): Promise
 
 /** Guarda el perfil preventivo completo y deja auditoría con el antes y el después. */
 export async function setPreventionCompanyProfile(
-  profile: PreventionCompanyProfile,
+  /* `preventionPhone` opcional: quien guarda sin él (versiones anteriores del formulario) conserva el guardado. */
+  profile: Omit<PreventionCompanyProfile, "preventionPhone"> & { preventionPhone?: string },
   actor: { userId: string; userEmail?: string },
   client: DB | Tx = db,
 ): Promise<PreventionCompanyProfile> {
@@ -733,6 +747,7 @@ export async function setPreventionCompanyProfile(
     legalRepresentativeName:    profile.legalRepresentativeName,
     legalRepresentativeRut:     profile.legalRepresentativeRut,
     headcountDeclared:          profile.headcountDeclared == null ? "" : String(profile.headcountDeclared),
+    preventionPhone:            profile.preventionPhone ?? oldValue.preventionPhone,
   })
   const stored: Record<keyof PreventionCompanyProfile, string> = {
     adminOrganization:          normalized.adminOrganization ?? "",
@@ -740,6 +755,7 @@ export async function setPreventionCompanyProfile(
     legalRepresentativeName:    normalized.legalRepresentativeName,
     legalRepresentativeRut:     normalized.legalRepresentativeRut,
     headcountDeclared:          normalized.headcountDeclared == null ? "" : String(normalized.headcountDeclared),
+    preventionPhone:            normalized.preventionPhone,
   }
   const now = new Date().toISOString()
   // En serie: dentro de una transacción el cliente es una sola conexión.

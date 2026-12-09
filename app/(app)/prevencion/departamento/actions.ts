@@ -28,7 +28,7 @@ function revalidate() {
   revalidatePath("/prevencion/faenas/[worksiteId]", "page")
 }
 
-const PROFILE_KEPT = ["adminOrganization", "additionalContributionRate", "legalRepresentativeName", "legalRepresentativeRut", "headcountDeclared"] as const
+const PROFILE_KEPT = ["adminOrganization", "additionalContributionRate", "legalRepresentativeName", "legalRepresentativeRut", "headcountDeclared", "preventionPhone"] as const
 const EXPERT_KEPT = ["fullName", "rut", "seremiRegistration", "category", "weeklyHours", "contractKind", "validFrom"] as const
 
 export async function savePreventionProfileAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -46,6 +46,7 @@ export async function savePreventionProfileAction(_prev: ActionState, formData: 
       legalRepresentativeName: text(formData, "legalRepresentativeName"),
       legalRepresentativeRut: text(formData, "legalRepresentativeRut"),
       headcountDeclared: headcountRaw ? Number(headcountRaw) : null,
+      preventionPhone: text(formData, "preventionPhone"),
     }, accessFrom(session))
     revalidate()
     return { ok: true, message: "Perfil preventivo guardado." }
