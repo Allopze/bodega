@@ -3,7 +3,9 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -16,13 +18,33 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { MONTH_LABELS } from "@/lib/services/pdtp/constants"
 import { MONTH_NAMES, formatDateTime, toLocalInputValue } from "@/lib/utils"
-import { isOfflineFailure } from "@/lib/hooks/use-operation"
+import { isOfflineFailure, useOperation } from "@/lib/hooks/use-operation"
+import { SignatureCapture, type SignatureCaptureValue } from "@/components/prevention/signature-capture"
+import {
+  ALCOTEST_CONSENTS,
+  ALCOTEST_CONSENT_LABELS,
+  ALCOTEST_LEGACY_LABEL,
+  ALCOTEST_NO_RIOHS_MESSAGE,
+  ALCOTEST_POSITIVE_NOT_KARIN_NOTE,
+  ALCOTEST_POSITIVE_STEPS,
+  ALCOTEST_REFUSAL_NOTE,
+  ALCOTEST_RESULT_UNITS,
+  ALCOTEST_RESULT_UNIT_LABELS,
+  ALCOTEST_SELECTION_LABELS,
+  ALCOTEST_SELECTION_METHODS,
+  alcotestControlProblem,
+  type AlcotestConsent,
+  type AlcotestResultUnit,
+  type AlcotestSelectionMethod,
+} from "@/lib/prevention/alcotest-control"
+import type { AlcotestRowView } from "./alcotest-rows"
 import type {
-  listAlcoholTestDispatches, listAlcoholTests, listAlcotestEquipment, listAlcotestWorkers,
+  listAlcoholTestDispatches, listAlcotestEquipment, listAlcotestWorkers,
 } from "@/lib/services/prevention-alcotest"
 import { ProgramSlotList, type ProgramSlotRow } from "@/components/prevention/program-slot-list"
 import type { PdtpPeriod } from "@/lib/services/pdtp/period"
 import {
+  openAlcoholInvestigationAction,
   recordAlcoholTestAction,
   recordAlcoholTestDispatchAction,
   recordAlcotestSlotStatusAction,
@@ -43,7 +65,7 @@ export type AlcotestSlotRow = ProgramSlotRow & {
 }
 
 type Worksite = { id: string; name: string; code: string }
-type AlcoholTest = Awaited<ReturnType<typeof listAlcoholTests>>[number]
+type AlcoholTest = AlcotestRowView
 type AlcoholTestDispatch = Awaited<ReturnType<typeof listAlcoholTestDispatches>>[number]
 type Worker = Awaited<ReturnType<typeof listAlcotestWorkers>>[number]
 type Equipment = Awaited<ReturnType<typeof listAlcotestEquipment>>[number]
@@ -82,6 +104,7 @@ async function uploadAlcotestEvidence(slotId: string, file: File): Promise<{ ok:
 export function AlcotestWorkbench({
   worksites, selectedWorksiteId, slotRows, slotYear, selectedMonth, activationPeriod,
   initialTests, initialDispatches, workers, equipment, canRegister, canDispatch, complianceCalendar, scheduledPanel, trend,
+  riohsByWorksite = {}, canOpenInvestigation = false,
 }: {
   worksites: Worksite[]
   selectedWorksiteId: string | null
@@ -96,6 +119,10 @@ export function AlcotestWorkbench({
   equipment: Equipment[]
   canRegister: boolean
   canDispatch: boolean
+  /** PRG-09: versión del RIOHS vigente de cada faena (`null` si no hay ninguno publicado). */
+  riohsByWorksite?: Record<string, number | null>
+  /** Quien puede abrir una investigación reservada desde un control positivo. */
+  canOpenInvestigation?: boolean
   /** El calendario faena × mes, ya armado por la página. Va justo encima del checklist que filtra. */
   complianceCalendar?: React.ReactNode
   scheduledPanel?: React.ReactNode
@@ -126,6 +153,7 @@ export function AlcotestWorkbench({
   }
   const [registerOpen, setRegisterOpen] = React.useState(false)
   const [dispatchOpen, setDispatchOpen] = React.useState(false)
+  const [detail, setDetail] = React.useState<AlcoholTest | null>(null)
   const worksiteName = React.useMemo(() => new Map(worksites.map((w) => [w.id, w.name])), [worksites])
 
   return (
@@ -151,22 +179,33 @@ export function AlcotestWorkbench({
         ) : (
           <Card className="mt-2 divide-y divide-[var(--color-border)] overflow-hidden">
             {initialTests.slice(0, 30).map((test) => {
-              const worker = workers.find((candidate) => candidate.id === test.testedWorkerId)
-              const subject = worker
-                ? `${worker.lastName}, ${worker.firstName}`
-                : test.testedPersonName ?? "Sin identificar"
               const device = equipment.find((item) => item.id === test.equipmentId)
+              const refused = test.consent === "rechazado"
               return (
                 <article key={test.id} className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem_10rem] sm:items-center">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-[var(--color-text)]">{subject}
-                      {!worker && test.testedPersonName ? <span className="ml-1 text-xs text-[var(--color-text-subtle)]">(tercero)</span> : null}
-                    </p>
+                    {/* El nombre no va en la lista: iniciales e ID corto. El detalle (con el nombre, para quien registra) se abre desde aquí. */}
+                    <button
+                      type="button"
+                      onClick={() => setDetail(test)}
+                      className="min-h-11 text-left text-sm font-medium text-[var(--color-text)] hover:underline sm:min-h-0"
+                      aria-label={`Ver el detalle del control de ${test.subjectLabel}`}
+                    >
+                      {test.subjectLabel}
+                      {test.isThirdParty ? <span className="ml-1 text-xs font-normal text-[var(--color-text-subtle)]">(tercero)</span> : null}
+                    </button>
                     <p className="text-xs text-[var(--color-text-subtle)]">
                       {worksiteName.get(test.worksiteId) ?? test.worksiteId} · {formatDateTime(test.performedAt)} · turno {SHIFT_LABEL[test.shift] ?? test.shift}
                     </p>
+                    <p className="text-xs text-[var(--color-text-subtle)]">
+                      {test.legacy
+                        ? ALCOTEST_LEGACY_LABEL
+                        : `${ALCOTEST_SELECTION_LABELS[test.selectionMethod as AlcotestSelectionMethod] ?? "Selección no registrada"} · consentimiento ${ALCOTEST_CONSENT_LABELS[test.consent as AlcotestConsent]?.toLowerCase() ?? "no registrado"}`}
+                    </p>
                   </div>
-                  <MetaBadge meta={{ label: `${test.result === "positivo" ? "Positivo" : "Negativo"}`, variant: test.result === "positivo" ? "danger" : "success" }} dot />
+                  {refused
+                    ? <MetaBadge meta={{ label: "Rechazó el control", variant: "warning" }} dot />
+                    : <MetaBadge meta={{ label: `${test.result === "positivo" ? "Positivo" : "Negativo"}`, variant: test.result === "positivo" ? "danger" : "success" }} dot />}
                   <span className="text-xs text-[var(--color-text-subtle)]">
                     {test.procedureCode}{device ? ` · ${device.code}` : " · sin equipo"}
                   </span>
@@ -268,7 +307,15 @@ export function AlcotestWorkbench({
         open={registerOpen} onOpenChange={setRegisterOpen}
         worksites={worksites} workers={workers} equipment={equipment}
         selectedWorksiteId={selectedWorksiteId} controlSlots={controlSlots}
+        riohsByWorksite={riohsByWorksite}
         onSaved={() => router.refresh()}
+      />
+      <AlcotestDetailDialog
+        test={detail}
+        worksiteName={detail ? (worksiteName.get(detail.worksiteId) ?? detail.worksiteId) : ""}
+        equipmentLabel={detail ? (equipment.find((item) => item.id === detail.equipmentId)?.code ?? null) : null}
+        canOpenInvestigation={canOpenInvestigation}
+        onClose={() => setDetail(null)}
       />
       <DispatchDialog
         open={dispatchOpen} onOpenChange={setDispatchOpen}
@@ -281,10 +328,12 @@ export function AlcotestWorkbench({
 }
 
 function RegisterTestDialog({
-  open, onOpenChange, worksites, workers, equipment, selectedWorksiteId, controlSlots, onSaved,
+  open, onOpenChange, worksites, workers, equipment, selectedWorksiteId, controlSlots, riohsByWorksite, onSaved,
 }: {
   open: boolean; onOpenChange: (open: boolean) => void
   worksites: Worksite[]; workers: Worker[]; equipment: Equipment[]
+  /** Versión del RIOHS vigente por faena; `null` o ausente = ninguno publicado. */
+  riohsByWorksite: Record<string, number | null>
   /** La faena que la página tiene filtrada — de ahí salen las casillas de `controlSlots`. */
   selectedWorksiteId: string | null
   /** Casillas de control del programa para `selectedWorksiteId`, ya calculadas en la página. */
@@ -302,6 +351,12 @@ function RegisterTestDialog({
   const [files, setFiles] = React.useState<File[]>([])
   const [pending, setPending] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+  // PRG-09: cómo se eligió a la persona, su consentimiento (con firma) y el valor medido.
+  const [selectionMethod, setSelectionMethod] = React.useState("")
+  const [consent, setConsent] = React.useState("")
+  const [signature, setSignature] = React.useState<SignatureCaptureValue | null>(null)
+  const [numericText, setNumericText] = React.useState("")
+  const [resultUnit, setResultUnit] = React.useState("")
 
   // Persona y equipo pertenecen a la faena: cambiar de faena invalida lo elegido.
   const worksiteWorkers = workers.filter((worker) => worker.worksiteId === worksiteId)
@@ -313,12 +368,24 @@ function RegisterTestDialog({
   const evidenceReady = isEvidenceReady({
     hasSlot, activeEvidenceCount: selectedSlot?.activeEvidenceCount ?? 0, newFileCount: files.length,
   })
+  const riohsVersion = riohsByWorksite[worksiteId] ?? null
+  const refused = consent === "rechazado"
+  const numericResult = numericText.trim() === "" ? null : Number(numericText.replace(",", "."))
+  const numericInvalid = numericResult !== null && !Number.isFinite(numericResult)
+  const controlProblem = !selectionMethod || !consent || numericInvalid ? "incompleto" : alcotestControlProblem({
+    result: refused ? "negativo" : result,
+    consent: consent as AlcotestConsent,
+    numericResult: refused ? null : numericResult,
+    resultUnit: refused || numericResult === null ? null : (resultUnit as AlcotestResultUnit) || null,
+    signature: refused ? null : signature,
+  })
 
   const [prevOpen, setPrevOpen] = React.useState(open)
   if (open !== prevOpen) {
     setPrevOpen(open)
     if (open) {
       setError(null)
+      setSelectionMethod(""); setConsent(""); setSignature(null); setNumericText(""); setResultUnit("")
       setResult("negativo")
       setSubject("")
       setPersonName("")
@@ -340,6 +407,8 @@ function RegisterTestDialog({
 
   const isThirdParty = subject === THIRD_PARTY
   const subjectReady = isThirdParty ? personName.trim().length >= 3 : subject.length > 0
+  const subjectWorker = isThirdParty ? null : worksiteWorkers.find((worker) => worker.id === subject) ?? null
+  const signerDefault = isThirdParty ? personName.trim() : subjectWorker ? `${subjectWorker.firstName} ${subjectWorker.lastName}` : ""
 
   async function save() {
     setPending(true); setError(null)
@@ -352,7 +421,11 @@ function RegisterTestDialog({
         if (!uploaded.ok) { setError(uploaded.message); return }
       }
       const res = await recordAlcoholTestAction({
-        worksiteId, shift, performedAt: new Date(performedAt).toISOString(), result,
+        worksiteId, shift, performedAt: new Date(performedAt).toISOString(), result: refused ? "negativo" : result,
+        selectionMethod, consent,
+        signature: refused ? null : signature,
+        numericResult: refused ? null : numericResult,
+        resultUnit: refused || numericResult === null ? null : resultUnit || null,
         testedWorkerId: isThirdParty ? null : subject,
         testedPersonName: isThirdParty ? personName.trim() : null,
         equipmentId: equipmentId === NO_EQUIPMENT ? null : equipmentId,
@@ -368,7 +441,7 @@ function RegisterTestDialog({
   }
 
   return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent>
-    <DialogHeader><DialogTitle>Registrar control de alcotest</DialogTitle><DialogDescription>Cierra la N°30 (PRF) o la N°31 (Supervisor/Jefe de terreno) según tu rol.</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle>Registrar control de alcotest</DialogTitle><DialogDescription>Cierra la N°30 (PRF) o la N°31 (Supervisor/Jefe de terreno) según tu rol. El resultado es reservado: sólo lo ve quien registra.</DialogDescription></DialogHeader>
     <div className="space-y-4">
       <Field label="Faena" required><Select value={worksiteId} onValueChange={changeWorksite}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select></Field>
       <Field label="Persona evaluada" required helper="Un control que no dice a quién se le tomó no sirve como evidencia.">
@@ -394,10 +467,58 @@ function RegisterTestDialog({
           </SelectContent>
         </Select>
       </Field>
+      {riohsVersion !== null
+        ? <p className="text-sm text-[var(--color-text-muted)]">Regulado en el RIOHS versión {riohsVersion}.</p>
+        : <Callout tone="warning" role="alert">{ALCOTEST_NO_RIOHS_MESSAGE}</Callout>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Forma de selección" required helper="El control es una medida general e impersonal: por sorteo, o por sospecha fundada.">
+          <Select value={selectionMethod} onValueChange={setSelectionMethod}>
+            <SelectTrigger><SelectValue placeholder="Cómo se eligió a la persona" /></SelectTrigger>
+            <SelectContent>{ALCOTEST_SELECTION_METHODS.map((value) => <SelectItem key={value} value={value}>{ALCOTEST_SELECTION_LABELS[value]}</SelectItem>)}</SelectContent>
+          </Select>
+        </Field>
+        <Field label="Consentimiento" required>
+          <Select value={consent} onValueChange={(value) => { setConsent(value); setSignature(null) }}>
+            <SelectTrigger><SelectValue placeholder="¿Aceptó el control?" /></SelectTrigger>
+            <SelectContent>{ALCOTEST_CONSENTS.map((value) => <SelectItem key={value} value={value}>{ALCOTEST_CONSENT_LABELS[value]}</SelectItem>)}</SelectContent>
+          </Select>
+        </Field>
+      </div>
+      {consent === "otorgado" && (
+        <SignatureCapture
+          key={`${subject}:${signerDefault}`}
+          name="firmaConsentimiento"
+          title="Firma de consentimiento de la persona controlada"
+          defaultSignerName={signerDefault}
+          signerNameEditable={isThirdParty}
+          allowUnable={false}
+          onChange={setSignature}
+        />
+      )}
+      {refused && <Callout tone="info">Se registra sin resultado. {ALCOTEST_REFUSAL_NOTE}</Callout>}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Turno" required><Select value={shift} onValueChange={setShift}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="dia">Día</SelectItem><SelectItem value="noche">Noche</SelectItem></SelectContent></Select></Field>
-        <Field label="Resultado" required><Select value={result} onValueChange={(value) => setResult(value as "negativo" | "positivo")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="negativo">Negativo</SelectItem><SelectItem value="positivo">Positivo</SelectItem></SelectContent></Select></Field>
+        {!refused && (
+          <Field label="Resultado" required><Select value={result} onValueChange={(value) => setResult(value as "negativo" | "positivo")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="negativo">Negativo</SelectItem><SelectItem value="positivo">Positivo</SelectItem></SelectContent></Select></Field>
+        )}
       </div>
+      {!refused && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="Resultado medido"
+            required={result === "positivo"}
+            helper={result === "positivo" ? "Obligatorio en un positivo: sin la cifra no se sostiene." : "Opcional en un negativo: anótalo si el equipo lo muestra."}
+          >
+            <Input inputMode="decimal" value={numericText} onChange={(event) => setNumericText(event.target.value)} placeholder="0,000" maxLength={8} />
+          </Field>
+          <Field label="Unidad" required={numericResult !== null}>
+            <Select value={resultUnit} onValueChange={setResultUnit}>
+              <SelectTrigger><SelectValue placeholder="mg/L o g/L" /></SelectTrigger>
+              <SelectContent>{ALCOTEST_RESULT_UNITS.map((value) => <SelectItem key={value} value={value}>{ALCOTEST_RESULT_UNIT_LABELS[value]}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+        </div>
+      )}
       <Field label="Fecha y hora" htmlFor="alcotest-performed-at-date" required><DateTimePicker id="alcotest-performed-at" value={performedAt} onChange={setPerformedAt} /></Field>
 
       {/* Sin casilla el control se registra igual: uno extraordinario —una
@@ -439,9 +560,10 @@ function RegisterTestDialog({
         <p className="text-sm text-[var(--color-warning-ink)]">Adjunta al menos una evidencia para poder cumplir esta casilla.</p>
       )}
 
+      {controlProblem && controlProblem !== "incompleto" && <p role="alert" className="text-sm text-[var(--color-warning-ink)]">{controlProblem}</p>}
       {error && <p role="alert" className="text-sm text-[var(--color-danger)]">{error}</p>}
     </div>
-    <DialogFooter><Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>Cancelar</Button><Button type="button" onClick={save} disabled={pending || !worksiteId || !performedAt || !subjectReady || !evidenceReady}>{pending ? "Registrando..." : "Registrar"}</Button></DialogFooter>
+    <DialogFooter><Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>Cancelar</Button><Button type="button" onClick={save} disabled={pending || !worksiteId || !performedAt || !subjectReady || !evidenceReady || riohsVersion === null || controlProblem !== null}>{pending ? "Registrando..." : "Registrar"}</Button></DialogFooter>
   </DialogContent></Dialog>
 }
 
@@ -561,4 +683,101 @@ function DispatchDialog({
     </div>
     <DialogFooter><Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>Cancelar</Button><Button type="button" onClick={save} disabled={pending || !worksiteId || recipient.trim().length < 3 || !evidenceReady}>{pending ? "Registrando..." : "Registrar envío"}</Button></DialogFooter>
   </DialogContent></Dialog>
+}
+
+/**
+ * Detalle de un control. Aquí —y sólo aquí— aparece el nombre completo y el valor
+ * medido, y sólo si el servidor los mandó (quien registra controles). Un positivo
+ * muestra los pasos del procedimiento y, a quien investiga, el acceso a abrir la
+ * investigación reservada. No se notifica a nadie.
+ */
+function AlcotestDetailDialog({
+  test, worksiteName, equipmentLabel, canOpenInvestigation, onClose,
+}: {
+  test: AlcoholTest | null
+  worksiteName: string
+  equipmentLabel: string | null
+  canOpenInvestigation: boolean
+  onClose: () => void
+}) {
+  const operation = useOperation()
+  const [openedCase, setOpenedCase] = React.useState<{ testId: string; caseId: string; code: string } | null>(null)
+  // Sólo vale para el control con que se abrió: otro control no hereda el aviso.
+  const opened = test && openedCase?.testId === test.id ? openedCase : null
+
+  function openInvestigation() {
+    if (!test) return
+    const testId = test.id
+    operation.run(
+      () => openAlcoholInvestigationAction(testId),
+      (res) => setOpenedCase({ testId, caseId: String(res.data?.caseId ?? ""), code: String(res.data?.code ?? "") }),
+    )
+  }
+
+  const rows: Array<[string, React.ReactNode]> = test ? [
+    ["Persona", test.subjectFullName ?? test.subjectLabel],
+    ["Faena", worksiteName],
+    ["Fecha y hora", formatDateTime(test.performedAt)],
+    ["Turno", SHIFT_LABEL[test.shift] ?? test.shift],
+    ["Alcotómetro", equipmentLabel ?? "Sin registrar"],
+    ["Forma de selección", test.legacy ? ALCOTEST_LEGACY_LABEL : (ALCOTEST_SELECTION_LABELS[test.selectionMethod as AlcotestSelectionMethod] ?? "No registrada")],
+    ["Consentimiento", test.legacy ? ALCOTEST_LEGACY_LABEL : (ALCOTEST_CONSENT_LABELS[test.consent as AlcotestConsent] ?? "No registrado")],
+    ["Reglamento (RIOHS)", test.riohsVersion !== null ? `Versión ${test.riohsVersion}` : "No registrado (control anterior)"],
+    ...(test.numericResult !== null && test.resultUnit
+      ? [["Resultado medido", `${String(test.numericResult).replace(".", ",")} ${ALCOTEST_RESULT_UNIT_LABELS[test.resultUnit as AlcotestResultUnit] ?? test.resultUnit}`] as [string, React.ReactNode]]
+      : []),
+  ] : []
+
+  return (
+    <Dialog open={test !== null} onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent>
+        {test && (
+          <>
+            <DialogHeader>
+              <DialogTitle>Control de alcotest</DialogTitle>
+              <DialogDescription>El resultado es reservado: no lo comentes ni lo reenvíes.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {test.consent === "rechazado"
+                  ? <MetaBadge meta={{ label: "Rechazó el control", variant: "warning" }} dot />
+                  : <MetaBadge meta={{ label: test.result === "positivo" ? "Positivo" : "Negativo", variant: test.result === "positivo" ? "danger" : "success" }} dot />}
+              </div>
+              <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                {rows.map(([label, value]) => (
+                  <div key={label} className="flex gap-2">
+                    <dt className="text-[var(--color-text-muted)]">{label}:</dt>
+                    <dd className="font-medium text-[var(--color-text)]">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {test.consent === "rechazado" && <Callout tone="info">Se registró sin resultado. {ALCOTEST_REFUSAL_NOTE}</Callout>}
+              {test.consent !== "rechazado" && test.result === "positivo" && (
+                <Callout tone="danger" title="Qué hacer con un resultado positivo">
+                  <ol className="list-decimal space-y-1 pl-5">
+                    {ALCOTEST_POSITIVE_STEPS.map((step) => <li key={step}>{step}</li>)}
+                  </ol>
+                  <p className="mt-2">{ALCOTEST_POSITIVE_NOT_KARIN_NOTE}</p>
+                </Callout>
+              )}
+              {test.consent !== "rechazado" && test.result === "positivo" && canOpenInvestigation && (
+                opened ? (
+                  <Callout tone="success">
+                    Investigación reservada abierta con el N° <strong className="font-mono">{opened.code}</strong>.{" "}
+                    <Link href={`/prevencion/casos-reservados/${opened.caseId}`} className="underline">Ir al caso</Link>
+                  </Callout>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0" loading={operation.pending} onClick={openInvestigation}>Abrir investigación reservada</Button>
+                    {operation.message && <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{operation.message}</p>}
+                  </div>
+                )
+              )}
+            </div>
+            <DialogFooter><Button type="button" variant="ghost" onClick={onClose}>Cerrar</Button></DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
 }

@@ -8,6 +8,8 @@ import {
   listAlcoholTests,
   listAlcotestEquipment,
   listAlcotestWorkers,
+  listCurrentRiohsByWorksite,
+  listRiohsVersionNumbers,
   summarizeAlcoholTestsByMonth,
 } from "@/lib/services/prevention-alcotest"
 import { listAlcotestSlotsForCalendar, listAlcotestSlotsForWorksite, resolveAlcotestSlotFacts } from "@/lib/services/prevention-alcotest-slots"
@@ -22,6 +24,7 @@ import { windowStartDay } from "@/lib/prevention/monthly-series"
 import { formatDateTime, todayInChile } from "@/lib/utils"
 import { AlcotestTrendSection } from "./alcotest-trend-section"
 import { AlcotestWorkbench } from "./alcotest-workbench"
+import { buildAlcotestRows } from "./alcotest-rows"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
 
 export const metadata: Metadata = { title: "Alcotest" }
@@ -68,6 +71,15 @@ export default async function AlcotestPage({
 
   // `?mes=` es el mes que el usuario eligió en el calendario de cumplimiento.
   const month = parseCalendarMonth(query.mes)
+
+  // PRG-09: el RIOHS vigente de cada faena y la versión con que se hizo cada control.
+  const [riohsByWorksite, riohsVersions] = await Promise.all([
+    listCurrentRiohsByWorksite(worksites.map((item) => item.id)),
+    listRiohsVersionNumbers(tests.flatMap((test) => (test.riohsVersionId ? [test.riohsVersionId] : []))),
+  ])
+  const canRegister = can(session, "prevention:alcotest:register")
+  // La lista lleva iniciales e ID corto; el nombre y el valor medido sólo llegan a quien registra.
+  const testRows = buildAlcotestRows({ tests, workers, riohsVersions, canSeeIdentity: canRegister })
 
   const slots = worksiteId
     ? await listAlcotestSlotsForWorksite(scope, worksiteId, slotYear)
@@ -134,12 +146,14 @@ export default async function AlcotestPage({
       slotYear={slotYear}
       selectedMonth={month}
       activationPeriod={activationPeriod}
-      initialTests={tests}
+      initialTests={testRows}
+      riohsByWorksite={Object.fromEntries(Object.entries(riohsByWorksite).map(([id, riohs]) => [id, riohs?.version ?? null]))}
+      canOpenInvestigation={can(session, "prevention:reserved_case:investigate")}
       trend={<AlcotestTrendSection points={shapeAlcotestTrend(trendRows, today)} />}
       initialDispatches={dispatches}
       workers={workers}
       equipment={equipment}
-      canRegister={can(session, "prevention:alcotest:register")}
+      canRegister={canRegister}
       canDispatch={can(session, "prevention:alcotest:dispatch")}
       complianceCalendar={(
         <ProgramComplianceSection

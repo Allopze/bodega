@@ -107,6 +107,10 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
         actions={<div className="flex flex-wrap justify-end gap-2">
           {canReport && <Button asChild><Link href="/prevencion/incidentes/reportar"><Plus className="size-4" />Reportar</Link></Button>}
           {canExport && <ExportLink href="/api/prevencion/incidentes/export" />}
+          {/* INC-13: el acoso y la violencia no se reportan aquí (el reportante se ve en la bandeja): tienen canal reservado. */}
+          {(can(session, "prevention:reserved_case:report") || can(session, "prevention:reserved_case:investigate")) && (
+            <Button asChild variant="secondary"><Link href="/prevencion/casos-reservados/denunciar">Denunciar acoso o violencia</Link></Button>
+          )}
           {canConfigure && <Button asChild variant="secondary"><Link href="/prevencion/incidentes/configuracion"><SlidersHorizontal className="size-4" />Configurar RE-20</Link></Button>}
         </div>}
       />

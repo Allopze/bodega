@@ -1,10 +1,14 @@
 "use server"
 
+import { headers } from "next/headers"
 import { ZodError } from "zod"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { guardPermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { alcotestControlExtraSchema } from "@/lib/prevention/alcotest-control"
+import { trustedAuditIp } from "@/lib/security/login-rate-limit-ip"
 import {
+  openAlcoholInvestigation,
   recordAlcoholTest,
   recordAlcoholTestDispatch,
 } from "@/lib/services/prevention-alcotest"
@@ -47,8 +51,37 @@ async function run(
 export async function recordAlcoholTestAction(input: unknown): Promise<ActionState> {
   return run("prevention:alcotest:register", ({ userId, roles, scope }) => {
     const parsed = alcoholTestRegisterSchema.parse(input)
-    return recordAlcoholTest(parsed, userId, roles, scope)
+    // PRG-09: selección, consentimiento (con firma), valor medido; el RIOHS vigente lo resuelve el servicio.
+    const control = alcotestControlExtraSchema.parse(input)
+    return recordAlcoholTest({ ...parsed, ...control }, userId, roles, scope)
   })
+}
+
+/**
+ * «Abrir investigación reservada» desde un control positivo. Sólo con
+ * `prevention:reserved_case:investigate`: el resultado no se comparte con nadie
+ * más. Devuelve el N° y el id del caso para ir a él.
+ */
+export async function openAlcoholInvestigationAction(testId: string): Promise<ActionState> {
+  const guard = await guardPermission("prevention:reserved_case:investigate")
+  if (guard.error) return guard.error
+  try {
+    const requestHeaders = await headers()
+    const created = await openAlcoholInvestigation({
+      testId,
+      ctx: {
+        userId: guard.session.user.id,
+        userEmail: guard.session.user.email ?? undefined,
+        ip: trustedAuditIp(requestHeaders),
+        userAgent: requestHeaders.get("user-agent") ?? undefined,
+      },
+      scope: resolveWorksiteScope(guard.session),
+      permissions: guard.session.user.permissions,
+    })
+    return { ok: true, message: `Investigación reservada abierta con el N° ${created.code}.`, data: { caseId: created.id, code: created.code } }
+  } catch (error) {
+    return actionErrorResult(error, "No se pudo abrir la investigación. Inténtalo de nuevo.")
+  }
 }
 
 export async function recordAlcoholTestDispatchAction(input: unknown): Promise<ActionState> {

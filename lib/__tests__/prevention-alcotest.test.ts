@@ -19,6 +19,10 @@ import { readModuleHistory } from "@/lib/testing/audit-history"
 // PRV-01: evidencia real en un directorio temporal, nunca en el storage del repo.
 process.env.STORAGE_PATH = path.join((await import("node:os")).tmpdir(), `alcotest-${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
+// Abrir una investigación cifra el contenido reservado: la llave es de prueba.
+process.env.PREVENTION_DATA_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64")
+process.env.PREVENTION_DATA_ENCRYPTION_KEY_VERSION = "test-v1"
+
 const pg = new PGlite()
 const inMemoryDb = drizzle(pg, { schema })
 const testGlobal = globalThis as typeof globalThis & { __db?: typeof inMemoryDb }
@@ -38,8 +42,11 @@ afterAll(async () => {
 
 const {
   resolveAlcotestActivityNumber,
-  recordAlcoholTest,
+  recordAlcoholTest: recordAlcoholTestRaw,
   recordAlcoholTestDispatch,
+  resolveCurrentRiohsVersion,
+  listCurrentRiohsByWorksite,
+  openAlcoholInvestigation,
   listAlcoholTests,
   listAlcoholTestDispatches,
   listAlcotestWorkers,
@@ -56,6 +63,31 @@ const {
   attachAlcotestSlotEvidenceTx,
   AlcotestSlotError,
 } = await import("@/lib/services/prevention-alcotest-slots")
+
+/**
+ * PRG-09: todo control nuevo declara cómo se eligió a la persona, su
+ * consentimiento (con firma) y se liga al RIOHS vigente. Los casos de abajo que
+ * no prueban eso pasan por este envoltorio, que completa lo que falta con un
+ * consentimiento firmado en papel; cada caso puede pisar cualquier campo.
+ */
+type RecordInput = Parameters<typeof recordAlcoholTestRaw>[0]
+type LegacyInput = Omit<RecordInput, "selectionMethod" | "consent"> & Partial<Pick<RecordInput, "selectionMethod" | "consent">>
+const PAPER_BY_USER: Record<string, string> = {
+  "user-alcotest-prf": "storage/signature-evidence/consentimientoPRF1.pdf",
+  "user-alcotest-sup": "storage/signature-evidence/consentimientoSUP1.pdf",
+}
+function recordAlcoholTest(input: LegacyInput, ...rest: [string, string[], string[]]) {
+  const paper = PAPER_BY_USER[rest[0]]
+  const hasConsent = input.consent !== undefined
+  return recordAlcoholTestRaw({
+    selectionMethod: "sorteo",
+    consent: "otorgado",
+    ...(paper && !hasConsent ? { signature: { method: "papel", signerName: "Ana Pérez", paperEvidencePath: paper } } : {}),
+    // Un positivo necesita el valor medido: el envoltorio lo agrega para no repetirlo en cada caso.
+    ...(input.result === "positivo" ? { numericResult: 0.31, resultUnit: "g_l" as const } : {}),
+    ...input,
+  } as RecordInput, ...rest)
+}
 
 const { year: PROGRAM_YEAR } = chileDateParts()
 const PROGRAM_ID = "pdtp-alcotest-v1"
@@ -76,6 +108,27 @@ const PRF_ACTOR = { userId: USER_PRF, scope: [WS_ID], roles: ["prevencionista_fa
 const N30_ID = `${PROGRAM_ID}-a-030`
 const N31_ID = `${PROGRAM_ID}-a-031`
 const N32_ID = `${PROGRAM_ID}-a-032`
+
+/** Un RIOHS (global o de una faena) con una versión; por defecto vigente. */
+let riohsSeq = 0
+async function seedRiohs(worksiteId: string | null, version: number, status: "vigente" | "borrador" = "vigente") {
+  const now = new Date().toISOString()
+  await inMemoryDb.insert(schema.sstDocumentCategories).values({ slug: "legal_normativa", name: "Legal y normativo", createdAt: now, updatedAt: now }).onConflictDoNothing()
+  await inMemoryDb.insert(schema.sstDocumentTypes).values({ id: "sstdt-alcotest-riohs", categorySlug: "legal_normativa", code: "RIOHS", name: "Reglamento Interno", createdAt: now, updatedAt: now }).onConflictDoNothing()
+  riohsSeq += 1
+  const documentId = `doc-riohs-${riohsSeq}`
+  const versionId = `ver-riohs-${riohsSeq}`
+  await inMemoryDb.insert(schema.sstDocuments).values({
+    id: documentId, categorySlug: "legal_normativa", typeId: "sstdt-alcotest-riohs", title: "RIOHS", worksiteId,
+    status, currentVersionId: versionId, uploadedBy: USER_PRF, createdAt: now, updatedAt: now,
+  })
+  await inMemoryDb.insert(schema.sstDocumentVersions).values({
+    id: versionId, documentId, version, status, fileName: "riohs.pdf", storageName: "riohs.pdf",
+    filePath: "storage/sst-documents/riohs.pdf", mimeType: "application/pdf", fileSize: 10, checksum: "d".repeat(64),
+    uploadedBy: USER_PRF, createdAt: now, updatedAt: now,
+  })
+  return { documentId, versionId }
+}
 
 async function seedProgramAndActivities() {
   const now = new Date().toISOString()
@@ -117,6 +170,11 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.preventionAlcotestSlots)
   await inMemoryDb.delete(schema.alcoholTestDispatches)
   await inMemoryDb.delete(schema.alcoholTests)
+  await inMemoryDb.delete(schema.preventionSignatures)
+  await inMemoryDb.delete(schema.preventionEvidenceUploads)
+  await inMemoryDb.delete(schema.preventionSensitiveAccessAudit)
+  await inMemoryDb.delete(schema.preventionReservedCaseMembers)
+  await inMemoryDb.delete(schema.preventionReservedCases)
   await inMemoryDb.delete(schema.pdtpFulfillmentEvents)
   await inMemoryDb.delete(schema.pdtpExecutions)
   await inMemoryDb.delete(schema.pdtpActivities)
@@ -124,12 +182,20 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.serviceEquipment)
   await inMemoryDb.delete(schema.workers)
   await inMemoryDb.delete(schema.worksites)
+  await inMemoryDb.delete(schema.sstDocuments)
   await inMemoryDb.delete(schema.users)
 
   await inMemoryDb.insert(schema.users).values([
     { id: USER_PRF, name: "Prevencionista", email: "prf-alcotest@example.test", hashedPassword: "x" },
     { id: USER_SUP, name: "Supervisor", email: "sup-alcotest@example.test", hashedPassword: "x" },
   ])
+  for (const [userId, name] of Object.entries(PAPER_BY_USER)) {
+    await inMemoryDb.insert(schema.preventionEvidenceUploads).values({
+      path: name, domain: "signature", uploadedByUserId: userId, worksiteId: null,
+      sha256: "c".repeat(64), sizeBytes: 900, mimeType: "application/pdf", createdAt: "2026-03-01T12:00:00.000Z",
+    })
+  }
+  await seedRiohs(null, 2)
   await inMemoryDb.insert(schema.worksites).values([
     { id: WS_ID, name: "Faena Alcotest", code: "FALC", isActive: true },
     { id: WS_OTHER, name: "Faena Vecina", code: "FALC2", isActive: true },
@@ -748,5 +814,105 @@ describe("attachAlcotestSlotEvidenceTx", () => {
     }))).rejects.toBeInstanceOf(AlcotestSlotError)
 
     expect(await inMemoryDb.select().from(schema.preventionAlcotestSlotEvidence)).toHaveLength(0)
+  })
+})
+
+describe("PRG-09 — método de selección, consentimiento, valor medido y RIOHS", () => {
+  const base = { worksiteId: WS_ID, ...SUBJECT, shift: "dia" as const, performedAt: "2026-03-05T14:00:00.000Z" }
+  const roles: [string, string[], string[]] = [USER_PRF, ["prevencionista_faena"], [WS_ID]]
+
+  it("sin RIOHS vigente no registra el control", async () => {
+    await inMemoryDb.delete(schema.sstDocuments)
+    await expect(recordAlcoholTest({ ...base, result: "negativo" }, ...roles)).rejects.toThrow(/RIOHS/)
+    expect(await inMemoryDb.select().from(schema.alcoholTests)).toHaveLength(0)
+  })
+
+  it("un RIOHS en borrador no cuenta como vigente", async () => {
+    await inMemoryDb.delete(schema.sstDocuments)
+    await seedRiohs(null, 3, "borrador")
+    await expect(recordAlcoholTest({ ...base, result: "negativo" }, ...roles)).rejects.toThrow(/RIOHS/)
+  })
+
+  it("el consentimiento otorgado exige firma", async () => {
+    await expect(recordAlcoholTestRaw(
+      { ...base, result: "negativo", selectionMethod: "sorteo", consent: "otorgado" } as RecordInput, ...roles,
+    )).rejects.toThrow()
+    expect(await inMemoryDb.select().from(schema.alcoholTests)).toHaveLength(0)
+  })
+
+  it("guarda método, consentimiento, valor, unidad y la versión del RIOHS, y deja la firma", async () => {
+    await seedProgramAndActivities()
+    const created = await recordAlcoholTest({ ...base, result: "positivo" }, ...roles)
+    const [row] = await inMemoryDb.select().from(schema.alcoholTests).where(eq(schema.alcoholTests.id, created.id))
+    expect(row?.selectionMethod).toBe("sorteo")
+    expect(row?.consent).toBe("otorgado")
+    expect(Number(row?.numericResult)).toBeCloseTo(0.31)
+    expect(row?.resultUnit).toBe("g_l")
+    expect(row?.riohsVersionId).toBeTruthy()
+    const sigs = await inMemoryDb.select().from(schema.preventionSignatures)
+    expect(sigs.length).toBeGreaterThan(0)
+  })
+
+  it("un consentimiento rechazado se guarda sin valor ni firma", async () => {
+    const created = await recordAlcoholTestRaw(
+      { ...base, result: "negativo", selectionMethod: "sorteo", consent: "rechazado" } as RecordInput, ...roles,
+    )
+    const [row] = await inMemoryDb.select().from(schema.alcoholTests).where(eq(schema.alcoholTests.id, created.id))
+    expect(row?.consent).toBe("rechazado")
+    expect(row?.numericResult).toBeNull()
+  })
+
+  it("un rechazo con valor medido se rechaza", async () => {
+    await expect(recordAlcoholTestRaw(
+      { ...base, result: "negativo", selectionMethod: "sorteo", consent: "rechazado", numericResult: 0.1, resultUnit: "mg_l" } as RecordInput, ...roles,
+    )).rejects.toThrow()
+  })
+
+  it("un positivo sin valor y unidad se rechaza", async () => {
+    await expect(recordAlcoholTestRaw(
+      { ...base, result: "positivo", selectionMethod: "sorteo", consent: "otorgado",
+        signature: { method: "papel", signerName: "Ana Pérez", paperEvidencePath: PAPER_BY_USER[USER_PRF] } } as RecordInput, ...roles,
+    )).rejects.toThrow()
+  })
+
+  it("el RIOHS de la faena gana sobre el de la empresa", async () => {
+    const specific = await seedRiohs(WS_ID, 5)
+    const found = await resolveCurrentRiohsVersion(inMemoryDb as never, WS_ID)
+    expect(found?.versionId).toBe(specific.versionId)
+    const other = await resolveCurrentRiohsVersion(inMemoryDb as never, WS_OTHER)
+    expect(other?.version).toBe(2)
+    const map = await listCurrentRiohsByWorksite([WS_ID, WS_OTHER])
+    expect(map[WS_ID]?.version).toBe(5)
+  })
+})
+
+describe("PRG-09 — abrir investigación desde un positivo", () => {
+  const ctx = { userId: USER_PRF, ip: "10.0.0.1", userAgent: "vitest" }
+  const INVESTIGATE = "prevention:reserved_case:investigate"
+  const base = { worksiteId: WS_ID, ...SUBJECT, shift: "dia" as const, performedAt: "2026-03-05T14:00:00.000Z" }
+
+  it("abre un caso reservado de un control positivo", async () => {
+    const test = await recordAlcoholTest({ ...base, result: "positivo" }, USER_PRF, ["prevencionista_faena"], [WS_ID])
+    const opened = await openAlcoholInvestigation({
+      testId: test.id, ctx, scope: { mode: "all", ids: [] }, permissions: [INVESTIGATE],
+    })
+    expect(opened.id).toBeTruthy()
+  })
+
+  it("no abre un caso de un control negativo", async () => {
+    const test = await recordAlcoholTest({ ...base, result: "negativo" }, USER_PRF, ["prevencionista_faena"], [WS_ID])
+    await expect(openAlcoholInvestigation({
+      testId: test.id, ctx, scope: { mode: "all", ids: [] }, permissions: [INVESTIGATE],
+    })).rejects.toThrow(/positivo/)
+  })
+
+  it("sin permiso o fuera de alcance no abre nada", async () => {
+    const test = await recordAlcoholTest({ ...base, result: "positivo" }, USER_PRF, ["prevencionista_faena"], [WS_ID])
+    await expect(openAlcoholInvestigation({
+      testId: test.id, ctx, scope: { mode: "all", ids: [] }, permissions: [],
+    })).rejects.toThrow()
+    await expect(openAlcoholInvestigation({
+      testId: test.id, ctx, scope: { mode: "some", ids: [WS_OTHER] }, permissions: [INVESTIGATE],
+    })).rejects.toThrow(/fuera de alcance/)
   })
 })

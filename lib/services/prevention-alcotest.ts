@@ -13,10 +13,31 @@
  * por el conjunto). `alcoholTestDispatches` es la entidad de ese lote.
  */
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm"
-import { db } from "@/db"
-import { alcoholTestDispatches, alcoholTests, serviceEquipment, workers } from "@/db/schema"
+import { db, type Tx } from "@/db"
+import {
+  alcoholTestDispatches,
+  alcoholTests,
+  serviceEquipment,
+  sstDocuments,
+  sstDocumentTypes,
+  sstDocumentVersions,
+  workers,
+} from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { chileLocalDateTimeToUtc } from "@/lib/utils"
+import type { WorksiteScope as SessionWorksiteScope } from "@/lib/auth/scope"
+import {
+  ALCOTEST_NO_RIOHS_MESSAGE,
+  alcotestControlProblem,
+  type AlcotestConsent,
+  type AlcotestResultUnit,
+  type AlcotestSelectionMethod,
+} from "@/lib/prevention/alcotest-control"
+import { RIOHS_DOCUMENT_TYPE_CODE } from "@/lib/prevention/riohs"
+import type { SignatureCaptureInput } from "@/lib/prevention/signatures"
+import { captureSignature } from "@/lib/services/prevention-signatures"
+import { createPreventionReservedCase } from "@/lib/services/prevention-reserved-cases"
+import type { RequestContext } from "@/lib/services/prevention-documents/utils"
 import { assertWorksiteAccess, type WorksiteScope } from "@/lib/services/pdtp/helpers"
 import { recordPdtpFulfillmentEvent } from "@/lib/services/pdtp/fulfillment"
 import { recordPdtpTriggerEventSafe } from "@/lib/services/pdtp/trigger-events"
@@ -47,6 +68,15 @@ export type RecordAlcoholTestInput = {
   shift: string
   performedAt: string
   result?: "negativo" | "positivo"
+  /** PRG-09: cómo se eligió a la persona. Obligatorio en todo control nuevo. */
+  selectionMethod: AlcotestSelectionMethod
+  /** PRG-09: consentimiento de la persona. «otorgado» exige `signature`. */
+  consent: AlcotestConsent
+  /** Firma de la persona controlada (consentimiento otorgado). Va dentro de la transacción del control. */
+  signature?: SignatureCaptureInput | null
+  /** Valor medido; con `resultUnit`. Obligatorio si el resultado es positivo. */
+  numericResult?: number | null
+  resultUnit?: AlcotestResultUnit | null
   evidenceUrl?: string | null
   /**
    * La casilla del programa que este control cumple, si cumple alguna. Opcional
@@ -55,6 +85,50 @@ export type RecordAlcoholTestInput = {
    * cronograma ni cuenta en el denominador.
    */
   slotId?: string | null
+}
+
+export type CurrentRiohs = { versionId: string; documentId: string; version: number }
+
+type Client = typeof db | Tx
+
+/**
+ * La versión vigente del Reglamento Interno que regula el control de alcohol en
+ * una faena: la del documento RIOHS de esa faena si lo hay y, si no, la de la
+ * empresa (documento sin faena). `null` si no hay ninguna publicada.
+ */
+export async function resolveCurrentRiohsVersion(client: Client, worksiteId: string): Promise<CurrentRiohs | null> {
+  const rows = await client.select({
+    versionId: sstDocumentVersions.id,
+    documentId: sstDocuments.id,
+    version: sstDocumentVersions.version,
+    worksiteId: sstDocuments.worksiteId,
+  })
+    .from(sstDocuments)
+    .innerJoin(sstDocumentTypes, eq(sstDocumentTypes.id, sstDocuments.typeId))
+    .innerJoin(sstDocumentVersions, eq(sstDocumentVersions.id, sstDocuments.currentVersionId))
+    .where(and(
+      eq(sstDocumentTypes.code, RIOHS_DOCUMENT_TYPE_CODE),
+      eq(sstDocuments.status, "vigente"),
+      eq(sstDocumentVersions.status, "vigente"),
+    ))
+  const specific = rows.find((row) => row.worksiteId === worksiteId)
+  const found = specific ?? rows.find((row) => row.worksiteId === null)
+  return found ? { versionId: found.versionId, documentId: found.documentId, version: found.version } : null
+}
+
+/** El RIOHS vigente de cada faena (para mostrar «Regulado en el RIOHS versión N» en el formulario). */
+export async function listCurrentRiohsByWorksite(worksiteIds: readonly string[]): Promise<Record<string, CurrentRiohs | null>> {
+  const entries = await Promise.all(worksiteIds.map(async (id) => [id, await resolveCurrentRiohsVersion(db, id)] as const))
+  return Object.fromEntries(entries)
+}
+
+/** Número de versión del RIOHS con que se hizo cada control, para el detalle. */
+export async function listRiohsVersionNumbers(versionIds: readonly string[]): Promise<Map<string, number>> {
+  const unique = [...new Set(versionIds)]
+  if (unique.length === 0) return new Map()
+  const rows = await db.select({ id: sstDocumentVersions.id, version: sstDocumentVersions.version })
+    .from(sstDocumentVersions).where(inArray(sstDocumentVersions.id, unique))
+  return new Map(rows.map((row) => [row.id, row.version]))
 }
 
 /** Personas de la dotación de una faena, candidatas a ser evaluadas. */
@@ -141,6 +215,20 @@ export async function recordAlcoholTest(
     if (equipment.worksiteId !== input.worksiteId) throw new Error("El alcotómetro pertenece a otra faena.")
   }
 
+  // PRG-09: coherencia de consentimiento, firma y valor medido (reglas en `alcotest-control`).
+  const result = input.result ?? "negativo"
+  const problem = alcotestControlProblem({
+    result,
+    consent: input.consent,
+    numericResult: input.numericResult,
+    resultUnit: input.resultUnit,
+    signature: input.signature ?? null,
+  })
+  if (problem) throw new Error(problem)
+  // El control sólo es lícito si lo regula un RIOHS publicado (Ord. DT 3032/047): se liga a su versión.
+  const riohs = await resolveCurrentRiohsVersion(db, input.worksiteId)
+  if (!riohs) throw new Error(ALCOTEST_NO_RIOHS_MESSAGE)
+
   const now = new Date().toISOString()
   const id = nanoid()
   /* El control y la casilla que cumple se escriben en la misma transacción: si
@@ -156,11 +244,29 @@ export async function recordAlcoholTest(
       equipmentId: input.equipmentId ?? null,
       shift: input.shift,
       performedAt: input.performedAt,
-      result: input.result ?? "negativo",
+      result,
       evidenceUrl: input.evidenceUrl ?? null,
+      selectionMethod: input.selectionMethod,
+      consent: input.consent,
+      numericResult: input.numericResult ?? null,
+      resultUnit: input.numericResult === null || input.numericResult === undefined ? null : (input.resultUnit ?? null),
+      riohsVersionId: riohs.versionId,
       createdAt: now,
       updatedAt: now,
     }).returning()
+
+    // El consentimiento otorgado queda firmado en la misma transacción: sin la firma no hay control.
+    if (input.consent === "otorgado" && input.signature) {
+      await captureSignature(tx, {
+        subjectType: "alcohol_consent",
+        subjectId: id,
+        role: "trabajador",
+        signature: input.signature,
+        signerWorkerId: input.testedWorkerId ?? null,
+        worksiteId: input.worksiteId,
+        capturedByUserId: performedByUserId,
+      })
+    }
 
     if (!input.slotId) {
       return {
@@ -218,12 +324,44 @@ export async function recordAlcoholTest(
       alcoholTestId: id,
       result: input.result ?? "negativo",
       testedWorkerId: input.testedWorkerId ?? null,
-      testedPersonName: input.testedWorkerId ? null : (input.testedPersonName?.trim() ?? null),
       equipmentId: input.equipmentId ?? null,
     },
   })
 
   return created
+}
+
+/**
+ * Abre una investigación reservada (categoría `investigacion_interna`) a partir
+ * de un control con resultado positivo. La referencia al control va DENTRO del
+ * contenido cifrado: ni el código del caso ni su lista dicen de qué control
+ * viene. Sólo quien tiene `prevention:reserved_case:investigate` y alcance sobre
+ * la faena. No notifica a nadie: el resultado no sale de quien lo registra.
+ */
+export async function openAlcoholInvestigation(args: {
+  testId: string
+  ctx: RequestContext
+  scope: SessionWorksiteScope
+  permissions: readonly string[]
+}) {
+  const [test] = await db.select().from(alcoholTests).where(eq(alcoholTests.id, args.testId)).limit(1)
+  const inScope = args.scope.mode === "all" || (args.scope.mode === "some" && test !== undefined && args.scope.ids.includes(test.worksiteId))
+  if (!test || !inScope) throw new Error("Control no encontrado o fuera de alcance.")
+  if (test.result !== "positivo") throw new Error("Sólo un control con resultado positivo abre una investigación.")
+  return createPreventionReservedCase({
+    input: {
+      worksiteId: test.worksiteId,
+      category: "investigacion_interna",
+      payload: {
+        origen: "control_alcohol",
+        referencia: `Control de alcohol ${test.id}`,
+        detalle: "Investigación abierta desde un control de alcohol con resultado positivo.",
+      },
+    },
+    ctx: args.ctx,
+    scope: args.scope,
+    permissions: args.permissions,
+  })
 }
 
 export async function listAlcoholTests(scope: WorksiteScope, worksiteId?: string, options: { limit?: number } = {}) {
