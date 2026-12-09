@@ -10,7 +10,7 @@
  * (POST /api/prevencion/cgrd/mapa) — este servicio sólo registra la
  * referencia y los marcadores.
  */
-import { and, eq, inArray } from "drizzle-orm"
+import { and, desc, eq, inArray } from "drizzle-orm"
 import { z } from "zod"
 import { db, type DB, type Tx } from "@/db"
 import {
@@ -18,6 +18,7 @@ import {
   preventionRiskMapLayouts,
   preventionRiskMapMarkers,
   preventionRiskMatrices,
+  preventionRiskMatrixVersions,
   worksites,
 } from "@/db/schema"
 import { recordModuleHistory } from "@/lib/audit"
@@ -61,6 +62,42 @@ async function history(client: Client, args: {
 
 /* ── Plano ────────────────────────────────────────────────────────────────── */
 
+/** Versión sellada vigente de la MIPER de la faena (la más nueva de la matriz publicada). */
+export interface CurrentMiper {
+  matrixId: string
+  /** `null` si la matriz vigente nunca selló una versión (matrices anteriores al sellado). */
+  version: { id: string; number: number; approvedAt: string } | null
+}
+
+export async function getCurrentMiper(client: Client, worksiteId: string): Promise<CurrentMiper | null> {
+  return (await getCurrentMipers(client, [worksiteId])).get(worksiteId) ?? null
+}
+
+async function getCurrentMipers(client: Client, worksiteIds: string[]): Promise<Map<string, CurrentMiper>> {
+  const result = new Map<string, CurrentMiper>()
+  if (worksiteIds.length === 0) return result
+  const matrices = await client.select({ id: preventionRiskMatrices.id, worksiteId: preventionRiskMatrices.worksiteId })
+    .from(preventionRiskMatrices)
+    .where(and(inArray(preventionRiskMatrices.worksiteId, worksiteIds), eq(preventionRiskMatrices.status, "published")))
+  if (matrices.length === 0) return result
+  const versions = await client.select({
+    id: preventionRiskMatrixVersions.id,
+    matrixId: preventionRiskMatrixVersions.matrixId,
+    number: preventionRiskMatrixVersions.versionNumber,
+    approvedAt: preventionRiskMatrixVersions.approvedAt,
+  }).from(preventionRiskMatrixVersions)
+    .where(inArray(preventionRiskMatrixVersions.matrixId, matrices.map((matrix) => matrix.id)))
+    .orderBy(desc(preventionRiskMatrixVersions.versionNumber))
+  for (const matrix of matrices) {
+    const latest = versions.find((version) => version.matrixId === matrix.id)
+    result.set(matrix.worksiteId, {
+      matrixId: matrix.id,
+      version: latest ? { id: latest.id, number: latest.number, approvedAt: latest.approvedAt } : null,
+    })
+  }
+  return result
+}
+
 const uploadLayoutSchema = z.object({
   worksiteId: z.string().min(1),
   title: z.string().trim().min(3).max(200),
@@ -90,12 +127,45 @@ export async function uploadRiskMapLayout(input: unknown, access: RiskLegalAcces
       title: data.title,
       imagePath: data.imagePath,
       imageMimeType: data.imageMimeType,
+      // RIE-10: el mapa queda fechado contra la versión sellada de la MIPER vigente al subirlo.
+      miperVersionId: (await getCurrentMiper(tx, data.worksiteId))?.version?.id ?? null,
       createdByUserId: access.userId,
     }).returning()
     if (!created) throw new Error("No se pudo registrar el plano.")
 
     await history(tx, { entityType: "risk_map_layout", entityId: created.id, worksiteId: data.worksiteId, changeType: "uploaded", reason: `Plano "${data.title}" cargado`, actorUserId: access.userId })
     return created
+  })
+}
+
+const confirmLayoutSchema = z.object({ layoutId: z.string().min(1) })
+
+/**
+ * RIE-11: «Revisé los marcadores contra la MIPER vigente». Fecha el mapa contra
+ * la versión sellada de hoy y sube la versión propia del plano. No mueve ni crea
+ * marcadores: eso lo decide quien revisa.
+ */
+export async function confirmRiskMapUpToDate(input: unknown, access: RiskLegalAccess) {
+  const data = confirmLayoutSchema.parse(input)
+
+  return db.transaction(async (tx) => {
+    const [layout] = await tx.select().from(preventionRiskMapLayouts)
+      .where(eq(preventionRiskMapLayouts.id, data.layoutId)).limit(1)
+    if (!layout) throw new RiskLegalDomainError(NOT_FOUND)
+    requireAccess(access, "prevention:risk:edit", layout.worksiteId)
+    if (layout.status !== "active") throw new RiskLegalDomainError("Sólo se puede actualizar el plano vigente de la faena.")
+
+    const current = await getCurrentMiper(tx, layout.worksiteId)
+    if (!current) throw new RiskLegalDomainError("No hay MIPER vigente en esta faena: no se pueden ubicar riesgos.")
+    if (!current.version) throw new RiskLegalDomainError("La MIPER vigente aún no tiene una versión sellada contra la cual fechar el mapa.")
+
+    const [updated] = await tx.update(preventionRiskMapLayouts).set({
+      miperVersionId: current.version.id,
+      version: layout.version + 1,
+      updatedAt: new Date().toISOString(),
+    }).where(eq(preventionRiskMapLayouts.id, layout.id)).returning()
+    await history(tx, { entityType: "risk_map_layout", entityId: layout.id, worksiteId: layout.worksiteId, changeType: "reviewed", reason: `Mapa revisado contra la MIPER v${current.version.number}`, actorUserId: access.userId })
+    return updated
   })
 }
 
@@ -179,6 +249,8 @@ export async function removeRiskMapMarker(input: unknown, access: RiskLegalAcces
 
 export interface RiskMapView {
   layout: typeof preventionRiskMapLayouts.$inferSelect
+  /** Versión de la MIPER con la que se fechó el mapa (`null` en mapas anteriores a 0419). */
+  layoutMiper: { id: string; number: number; approvedAt: string } | null
   markers: Array<{
     id: string
     xPct: number
@@ -237,9 +309,27 @@ export async function listRiskMapsForScope(worksiteIds: string[], access: RiskLe
     markersByLayout.set(row.marker.layoutId, list)
   }
 
+  const versionIds = layouts.flatMap((layout) => layout.miperVersionId ? [layout.miperVersionId] : [])
+  const versionRows = versionIds.length ? await db.select({
+    id: preventionRiskMatrixVersions.id,
+    number: preventionRiskMatrixVersions.versionNumber,
+    approvedAt: preventionRiskMatrixVersions.approvedAt,
+  }).from(preventionRiskMatrixVersions).where(inArray(preventionRiskMatrixVersions.id, versionIds)) : []
+  const versionById = new Map(versionRows.map((row) => [row.id, row]))
+
   const result = new Map<string, RiskMapView>()
   for (const layout of layouts) {
-    result.set(layout.worksiteId, { layout, markers: markersByLayout.get(layout.id) ?? [] })
+    result.set(layout.worksiteId, {
+      layout,
+      layoutMiper: layout.miperVersionId ? versionById.get(layout.miperVersionId) ?? null : null,
+      markers: markersByLayout.get(layout.id) ?? [],
+    })
   }
   return result
+}
+
+/** MIPER vigente (y su versión sellada) de cada faena del alcance, para el aviso previo y el desfase. */
+export async function listCurrentMipersForScope(worksiteIds: string[], access: RiskLegalAccess): Promise<Map<string, CurrentMiper>> {
+  requireAccess(access, "prevention:risk:view")
+  return getCurrentMipers(db, worksiteIds)
 }

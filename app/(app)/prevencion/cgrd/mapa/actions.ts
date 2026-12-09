@@ -9,6 +9,7 @@ import { guardPermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import {
   addRiskMapMarker,
+  confirmRiskMapUpToDate,
   removeRiskMapMarker,
 } from "@/lib/services/prevention-risk-map"
 import type { RiskLegalAccess } from "@/lib/services/prevention-risk-legal"
@@ -62,4 +63,10 @@ export async function removeRiskMapMarkerAction(input: unknown): Promise<ActionS
   const guard = await guardPermission("prevention:risk:edit")
   if (guard.error) return guard.error
   return run(accessFromSession(guard.session), (access) => removeRiskMapMarker(input, access))
+}
+
+export async function confirmRiskMapUpToDateAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:risk:edit")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => confirmRiskMapUpToDate(input, access))
 }

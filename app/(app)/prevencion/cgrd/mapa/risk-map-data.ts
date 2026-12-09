@@ -2,7 +2,7 @@ import "server-only"
 import type { ComponentProps } from "react"
 import { effectiveRiskLevel } from "@/lib/prevention/risk-levels"
 import { getRiskDashboard } from "@/lib/services/prevention-risk-legal"
-import { listRiskMapsForScope } from "@/lib/services/prevention-risk-map"
+import { listCurrentMipersForScope, listRiskMapsForScope } from "@/lib/services/prevention-risk-map"
 import type { RiskMapPanel } from "./risk-map-panel"
 import type { RiskLegalAccess } from "@/lib/services/prevention-risk-legal"
 
@@ -21,16 +21,36 @@ export async function loadRiskMapProps(
   canEdit: boolean,
 ): Promise<ComponentProps<typeof RiskMapPanel>> {
   const dashboard = await getRiskDashboard(access)
-  const layouts = await listRiskMapsForScope(dashboard.worksites.map((item) => item.id), access)
+  const worksiteIds = dashboard.worksites.map((item) => item.id)
+  const [layouts, mipers] = await Promise.all([
+    listRiskMapsForScope(worksiteIds, access),
+    listCurrentMipersForScope(worksiteIds, access),
+  ])
 
   const publishedMatrixWorksite = new Map(
     dashboard.matrices.filter((matrix) => matrix.status === "published").map((matrix) => [matrix.id, matrix.worksiteId]),
   )
-  const entriesByWorksite: Record<string, { id: string; hazard: string; riskLevel: string }[]> = {}
-  for (const { entry } of dashboard.entries) {
+  const entriesByWorksite: Record<string, { id: string; hazard: string; riskLevel: string; group: string }[]> = {}
+  for (const { entry, process, task } of dashboard.entries) {
     const worksiteId = publishedMatrixWorksite.get(entry.matrixId)
     if (!worksiteId) continue
-    ;(entriesByWorksite[worksiteId] ??= []).push({ id: entry.id, hazard: entry.hazard ?? "Peligro sin describir", riskLevel: effectiveRiskLevel(entry) ?? "medium" })
+    ;(entriesByWorksite[worksiteId] ??= []).push({
+      id: entry.id,
+      hazard: entry.hazard ?? "Peligro sin describir",
+      riskLevel: effectiveRiskLevel(entry) ?? "medium",
+      // Agrupa por actividad (proceso) y, si la fila no la tiene, por tarea.
+      group: process?.name ?? task?.name ?? "Sin actividad",
+    })
+  }
+  const miperByWorksite: Record<string, { hasPublished: boolean; versionId: string | null; versionNumber: number | null; approvedAt: string | null }> = {}
+  for (const worksite of dashboard.worksites) {
+    const current = mipers.get(worksite.id)
+    miperByWorksite[worksite.id] = {
+      hasPublished: Boolean(current),
+      versionId: current?.version?.id ?? null,
+      versionNumber: current?.version?.number ?? null,
+      approvedAt: current?.version?.approvedAt ?? null,
+    }
   }
 
   return {
@@ -44,10 +64,16 @@ export async function loadRiskMapProps(
         layoutId: view.layout.id,
         imagePath: view.layout.imagePath,
         title: view.layout.title,
+        miperVersionId: view.layout.miperVersionId,
+        miperVersionNumber: view.layoutMiper?.number ?? null,
+        miperVersionApprovedAt: view.layoutMiper?.approvedAt ?? null,
+        createdAt: view.layout.createdAt,
+        updatedAt: view.layout.updatedAt,
         markers: view.markers,
       }]
     }),
     entriesByWorksite,
+    miperByWorksite,
     canEdit,
   }
 }

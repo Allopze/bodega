@@ -3,14 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const guardPermission = vi.hoisted(() => vi.fn())
 const addRiskMapMarker = vi.hoisted(() => vi.fn())
 const removeRiskMapMarker = vi.hoisted(() => vi.fn())
+const confirmRiskMapUpToDate = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/auth/can", () => ({ guardPermission }))
 vi.mock("@/lib/auth/scope", () => ({ resolveWorksiteScope: () => ({ mode: "some", ids: ["ws-own"] }) }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
-vi.mock("@/lib/services/prevention-risk-map", () => ({ addRiskMapMarker, removeRiskMapMarker }))
+vi.mock("@/lib/services/prevention-risk-map", () => ({ addRiskMapMarker, removeRiskMapMarker, confirmRiskMapUpToDate }))
 
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
-import { addRiskMapMarkerAction, removeRiskMapMarkerAction } from "./actions"
+import { addRiskMapMarkerAction, confirmRiskMapUpToDateAction, removeRiskMapMarkerAction } from "./actions"
 
 const session = { user: { id: "trusted-map-user", permissions: ["prevention:risk:edit"] } }
 
@@ -40,5 +41,15 @@ describe("mapa de riesgos: los rechazos de negocio llegan con su motivo", () => 
     addRiskMapMarker.mockRejectedValue(new Error('duplicate key value violates unique constraint "prevention_risk_map_markers_pkey"'))
     await expect(addRiskMapMarkerAction({ markerId: "m-1" }))
       .resolves.toEqual({ ok: false, message: "No se pudo completar la acción. Intenta nuevamente." })
+  })
+
+  it("confirmar que el mapa está al día exige permiso y devuelve el motivo del servicio", async () => {
+    confirmRiskMapUpToDate.mockResolvedValueOnce({ id: "layout-1" })
+    await expect(confirmRiskMapUpToDateAction({ layoutId: "layout-1" })).resolves.toEqual({ ok: true })
+    expect(guardPermission).toHaveBeenCalledWith("prevention:risk:edit")
+
+    confirmRiskMapUpToDate.mockRejectedValueOnce(new RiskLegalDomainError("No hay MIPER vigente en esta faena: no se pueden ubicar riesgos."))
+    await expect(confirmRiskMapUpToDateAction({ layoutId: "layout-1" }))
+      .resolves.toEqual({ ok: false, message: "No hay MIPER vigente en esta faena: no se pueden ubicar riesgos." })
   })
 })
