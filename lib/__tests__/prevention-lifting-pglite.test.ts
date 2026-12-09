@@ -272,3 +272,62 @@ describe("certificación de la grúa en la flota", () => {
     expect(await service.getCraneCertification("abcd12")).toMatchObject({ hasDocument: false })
   })
 })
+
+/*
+ * Integración con la habilitación del permiso: `evaluatePermitReadiness` y
+ * `transitionWorkPermit` consultan el plan real (sin el mock de la suite de
+ * permisos de la Tanda 3), dentro de la misma transacción que cambia el estado.
+ */
+describe("integración con la habilitación del permiso", () => {
+  const HAB = { userId: ADMIN.userId, scope: ALL, permissions: ["prevention:permits:view", "prevention:permits:activate", ...MANAGE] }
+  const ACTIVAR = { toStatus: "active", reason: "Controles verificados en terreno antes de iniciar." }
+
+  beforeAll(async () => {
+    // Sin AST ni acuses obligatorios: así el único bloqueo posible es el del izaje.
+    await testDb.insert(schema.preventionPermitTypes).values({
+      id: "ty-liftt-izaje-hab", code: "IZAJE-LIFTT-HAB", name: "Izaje habilitable", legalBasis: "Art. 184 CT y art. 10 DS 44.",
+      category: "izaje", requiresJsa: false, requiresCrewAcknowledgement: false, createdByUserId: ADMIN.userId,
+    })
+    await testDb.insert(schema.workerDriverLicenses).values({ workerId: "wk-liftt-op", classes: ["D"], expiresAt: FUTURO })
+  })
+
+  async function permisoAprobado() {
+    permitSeq += 1
+    const id = `pt-liftt-hab-${permitSeq}`
+    await testDb.insert(schema.preventionWorkPermits).values({
+      id, code: `PT-LIFTT-HAB-${permitSeq}`, permitTypeId: "ty-liftt-izaje-hab", worksiteId: WS,
+      taskDescription: "Montaje de viga con grúa móvil", location: "Patio",
+      supervisorUserId: ADMIN.userId, requestedByUserId: ADMIN.userId,
+      plannedStartAt: new Date(Date.now() - 600_000).toISOString(), plannedEndAt: new Date(Date.now() + 6 * 3600_000).toISOString(),
+      status: "approved",
+    })
+    await testDb.insert(schema.preventionPermitCrew).values({ id: `crew-${id}`, permitId: id, workerId: "wk-liftt-op", role: "executor" })
+    return id
+  }
+  const versionOf = async (permitId: string) =>
+    (await testDb.select({ version: schema.preventionWorkPermits.version }).from(schema.preventionWorkPermits).where(eq(schema.preventionWorkPermits.id, permitId)))[0]!.version
+
+  it("sin plan no habilita; con el plan completo sí", async () => {
+    const permits = await import("@/lib/services/prevention-permits")
+    const permitId = await permisoAprobado()
+
+    const sinPlan = await permits.evaluatePermitReadiness(permitId, HAB)
+    expect(sinPlan.blockers.map((item) => item.kind)).toContain("lifting_plan_incomplete")
+    await expect(permits.transitionWorkPermit({ permitId, expectedVersion: await versionOf(permitId), ...ACTIVAR }, HAB)).rejects.toThrow(/plan de izaje/i)
+
+    const { id: accessoryId } = await nuevoAccesorio("ES-HAB-1")
+    await service.saveLiftingPlan(planInput(permitId, { accessoryIds: [accessoryId] }), ADMIN)
+    const conPlan = await permits.evaluatePermitReadiness(permitId, HAB)
+    expect(conPlan.blockers).toEqual([])
+    await expect(permits.transitionWorkPermit({ permitId, expectedVersion: await versionOf(permitId), ...ACTIVAR }, HAB))
+      .resolves.toMatchObject({ status: "active" })
+  })
+
+  it("un plan que queda sobre el 100 % de la tabla vuelve a bloquear la habilitación", async () => {
+    const permits = await import("@/lib/services/prevention-permits")
+    const permitId = await permisoAprobado()
+    const { id: accessoryId } = await nuevoAccesorio("ES-HAB-2")
+    await service.saveLiftingPlan(planInput(permitId, { accessoryIds: [accessoryId], loadWeightKg: 7000 }), ADMIN)
+    await expect(permits.transitionWorkPermit({ permitId, expectedVersion: await versionOf(permitId), ...ACTIVAR }, HAB)).rejects.toThrow(/plan de izaje/i)
+  })
+})
