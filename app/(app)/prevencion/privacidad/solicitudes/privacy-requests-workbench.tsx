@@ -21,6 +21,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { MetaBadge, metaFor } from "@/components/states/state-badge"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { RowActions } from "@/components/ui/row-actions"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
@@ -196,6 +197,35 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
     setIncludeClinical(false)
   }
 
+  /** Acción de la etapa y menú de la fila; las mismas en la tabla y en la tarjeta móvil. */
+  function rowControls(row: PrivacyRequestRow, touch = false) {
+    const next = quickAction(row)
+    // TB3: a la vista va la acción de la etapa —la que hace avanzar la
+    // solicitud—. «Completar» y «Rechazar» quedaban contiguos y del mismo
+    // tamaño: un clic mal dirigido cierra el derecho del titular.
+    const primary = next ?? (row.status === "en_proceso" ? {
+      row, toStatus: "completada", title: "Completar",
+      description: "Registra cómo se ejecutó el derecho y entregó la respuesta.", reasonRequired: true,
+    } satisfies PendingAction : null)
+    const open = OPEN_STATUSES.includes(row.status)
+    const exportable = canExport && row.identityVerifiedAt && ["en_proceso", "completada"].includes(row.status)
+      && ["access", "portability"].includes(row.rightType)
+    return (
+      <div className="flex items-center justify-end gap-2">
+        {primary && <Button type="button" size="sm" className={touch ? "min-h-11" : undefined} onClick={() => { setReason(""); setError(null); setPendingAction(primary) }}>{primary.title}</Button>}
+        <RowActions
+          label={`la solicitud de ${row.subjectName}`}
+          actions={[
+            { label: "Ver la solicitud", onSelect: () => router.push(`/prevencion/privacidad/solicitudes/${row.id}`) },
+            { label: "Aplicar retención legal", onSelect: () => openTerminal(row, "suspendida_retencion"), hidden: !(row.status === "en_proceso" && !row.legalHold) },
+            { label: "Exportar los datos", onSelect: () => { setExportRow(row); setExportPurpose(""); setIncludeClinical(false) }, hidden: !exportable },
+            { label: "Rechazar la solicitud", tone: "danger", onSelect: () => openTerminal(row, "rechazada"), hidden: !open },
+          ]}
+        />
+      </div>
+    )
+  }
+
   if (rows.length === 0 && !onlyAttention) {
     return <EmptyState icon={<ShieldWarning size={24} />} title="No hay solicitudes registradas" description="Registra la primera solicitud desde la acción del encabezado; comenzará en validación pendiente." />
   }
@@ -219,24 +249,40 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
           tone="neutral"
         />
       ) : (<>
-      <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+      <div className="space-y-3 md:hidden">
+        {filtered.map((row) => {
+          const open = OPEN_STATUSES.includes(row.status)
+          return (
+            <ResponsiveDataListCard
+              key={row.id}
+              title={<Link href={`/prevencion/privacidad/solicitudes/${row.id}`}>{row.subjectName}</Link>}
+              description={row.worksiteName}
+              status={<MetaBadge meta={metaFor(STATUS, row.status)} />}
+              actions={rowControls(row, true)}
+            >
+              <ResponsiveDataListField label="Derecho">{RIGHTS[row.rightType] ?? row.rightType}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Recepción">
+                {formatDate(row.receivedAt)}
+                {row.dueAt && open && (
+                  <MetaBadge
+                    meta={{ label: dueLabel(row.dueAt, today), variant: todayInChile(row.dueAt) < today ? "danger" : "warning" }}
+                    className="mt-1"
+                  />
+                )}
+              </ResponsiveDataListField>
+              <ResponsiveDataListField label="Alcance" className="col-span-2">{row.requestScope}</ResponsiveDataListField>
+            </ResponsiveDataListCard>
+          )
+        })}
+      </div>
+      <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
         <Table>
           <TableHeader><TableRow>
             <TableHead>Titular</TableHead><TableHead>Derecho</TableHead><TableHead>Estado</TableHead>
             <TableHead>Recepción</TableHead><TableHead>Alcance</TableHead><TableHead className="text-right">Acciones</TableHead>
           </TableRow></TableHeader>
           <TableBody>{filtered.map((row) => {
-            const next = quickAction(row)
-            // TB3: a la vista va la acción de la etapa —la que hace avanzar la
-            // solicitud—. «Completar» y «Rechazar» quedaban contiguos y del mismo
-            // tamaño: un clic mal dirigido cierra el derecho del titular.
-            const primary = next ?? (row.status === "en_proceso" ? {
-              row, toStatus: "completada", title: "Completar",
-              description: "Registra cómo se ejecutó el derecho y entregó la respuesta.", reasonRequired: true,
-            } satisfies PendingAction : null)
             const open = OPEN_STATUSES.includes(row.status)
-            const exportable = canExport && row.identityVerifiedAt && ["en_proceso", "completada"].includes(row.status)
-              && ["access", "portability"].includes(row.rightType)
             return (
               <TableRow key={row.id}>
                 <TableCell><Link href={`/prevencion/privacidad/solicitudes/${row.id}`} className="font-medium hover:underline">{row.subjectName}</Link><div className="text-xs text-[var(--color-text-subtle)]">{row.subjectRut ?? "Sin RUT"} · {row.worksiteName}</div></TableCell>
@@ -254,20 +300,7 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
                   )}
                 </TableCell>
                 <TableCell className="max-w-sm text-xs">{row.requestScope}</TableCell>
-                <TableCell>
-                  <div className="flex items-center justify-end gap-2">
-                    {primary && <Button type="button" size="sm" onClick={() => { setReason(""); setError(null); setPendingAction(primary) }}>{primary.title}</Button>}
-                    <RowActions
-                      label={`la solicitud de ${row.subjectName}`}
-                      actions={[
-                        { label: "Ver la solicitud", onSelect: () => router.push(`/prevencion/privacidad/solicitudes/${row.id}`) },
-                        { label: "Aplicar retención legal", onSelect: () => openTerminal(row, "suspendida_retencion"), hidden: !(row.status === "en_proceso" && !row.legalHold) },
-                        { label: "Exportar los datos", onSelect: () => { setExportRow(row); setExportPurpose(""); setIncludeClinical(false) }, hidden: !exportable },
-                        { label: "Rechazar la solicitud", tone: "danger", onSelect: () => openTerminal(row, "rechazada"), hidden: !open },
-                      ]}
-                    />
-                  </div>
-                </TableCell>
+                <TableCell>{rowControls(row)}</TableCell>
               </TableRow>
             )
           })}</TableBody>

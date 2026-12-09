@@ -16,7 +16,7 @@ import {
 import { ReviewPanel } from "./review-panel"
 import { PpaWorkflowPanel } from "./ppa-workflow-panel"
 import { RevokeTokenButton } from "./revoke-token-button"
-import { scopeToIds } from "@/lib/ppa/utils"
+import { ppaOccurredAt, scopeToIds } from "@/lib/ppa/utils"
 import { readPpaReturnHref } from "../list-filters"
 import { ppaResponsibleRoleLabel } from "@/lib/prevention/admin-contrato-label"
 
@@ -119,7 +119,7 @@ export default async function PpaDetailPage({
           : "warning",
     }))
     : [
-      { title: "PPA enviado", time: fmtDateTime(ppa.createdAt), tone: "neutral" },
+      { title: "PPA enviado", time: fmtDateTime(ppaOccurredAt(ppa)), tone: "neutral" },
       {
         title: detenido ? "Trabajo detenido (automático)" : "Aprobado automáticamente",
         time: fmtDateTime(ppa.createdAt),
@@ -165,7 +165,7 @@ export default async function PpaDetailPage({
               <Row label="Faena" value={ppa.worksiteName} />
               <Row label="Tarea declarada" value={tipoTrabajoLabel(ppa.tipoTrabajo)} />
               <Row label="¿Tarea crítica?" value={ppa.esCritica ? "Sí" : "No"} />
-              <Row label="Fecha y hora" value={fmtDateTime(ppa.createdAt)} />
+              <Row label="Fecha y hora" value={fmtDateTime(ppaOccurredAt(ppa))} />
             </dl>
           </section>
 

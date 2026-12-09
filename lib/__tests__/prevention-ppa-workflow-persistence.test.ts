@@ -456,6 +456,37 @@ describe("createPpaSubmission — idempotencia del reenvío offline (PGlite)", (
     expect(await inMemoryDb.select().from(schema.ppaSubmissions)).toHaveLength(2)
   })
 
+  it("respeta la fecha y hora informadas de un PPA pasado (PER-16 / FR-22)", async () => {
+    const { createPpaSubmission } = await import("@/lib/services/ppa-module/evaluaciones")
+    const { ppaOccurredAt } = await import("@/lib/ppa/utils")
+    const filledAt = new Date(Date.now() - 3 * 24 * 3600_000).toISOString()
+
+    const { submission } = await createPpaSubmission({ ...payload("ppa-33333333-3333-4333-8333-333333333333"), filledAt })
+
+    const [row] = await inMemoryDb.select().from(schema.ppaSubmissions).where(eq(schema.ppaSubmissions.id, submission.id))
+    expect(new Date(row!.filledAt!).toISOString()).toBe(filledAt)
+    // Se muestra y exporta la fecha del hecho, no la de recepción.
+    expect(ppaOccurredAt(row!)).toBe(row!.filledAt)
+    expect(Date.parse(row!.createdAt)).toBeGreaterThan(Date.parse(filledAt))
+  })
+
+  it("rechaza una fecha informada en el futuro y recorta la deriva menor del reloj", async () => {
+    const { createPpaSubmission } = await import("@/lib/services/ppa-module/evaluaciones")
+
+    await expect(createPpaSubmission({
+      ...payload("ppa-44444444-4444-4444-8444-444444444444"),
+      filledAt: new Date(Date.now() + 3600_000).toISOString(),
+    })).rejects.toThrow(/futuro/)
+    expect(await inMemoryDb.select().from(schema.ppaSubmissions)).toHaveLength(0)
+
+    const { submission } = await createPpaSubmission({
+      ...payload("ppa-55555555-5555-4555-8555-555555555555"),
+      filledAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const [row] = await inMemoryDb.select().from(schema.ppaSubmissions).where(eq(schema.ppaSubmissions.id, submission.id))
+    expect(Date.parse(row!.filledAt!)).toBeLessThanOrEqual(Date.parse(row!.createdAt))
+  })
+
   it("sin clave del cliente el servidor genera una y el envío sigue funcionando", async () => {
     const { createPpaSubmission } = await import("@/lib/services/ppa-module/evaluaciones")
     const first = await createPpaSubmission(payload())

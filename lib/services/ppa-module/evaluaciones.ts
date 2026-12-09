@@ -22,6 +22,26 @@ import { recordOperationalActivity } from "@/lib/services/operational-activity"
 import { derivePpaPublicToken, hashPpaPublicToken, resolvePpaPublicToken } from "./public-token"
 import { verifyPpaWorksiteAccessToken } from "./worksite-access-token"
 
+/** Deriva del reloj del dispositivo que se tolera al aceptar la fecha informada. */
+const PPA_FILLED_AT_CLOCK_SKEW_MS = 5 * 60_000
+
+/**
+ * Fecha y hora del llenado que se archiva (PER-16 / FR-22). Se respeta la
+ * informada —un PPA encolado sin red o cargado con atraso conserva el momento
+ * del hecho— y se rechaza una futura (más allá de la deriva del reloj). Una
+ * informada dentro de la tolerancia pero posterior al servidor se recorta a
+ * `now`: nada se llenó después de recibirse. Sin fecha informada queda nula y
+ * rige la hora de recepción.
+ */
+export function resolvePpaFilledAt(informed: string | undefined, now: string): string | null {
+  if (!informed) return null
+  const informedMs = Date.parse(informed)
+  if (Number.isNaN(informedMs)) throw new Error("La fecha y hora del PPA no es válida.")
+  const nowMs = Date.parse(now)
+  if (informedMs > nowMs + PPA_FILLED_AT_CLOCK_SKEW_MS) throw new Error("La fecha y hora del PPA no puede ser futura.")
+  return new Date(Math.min(informedMs, nowMs)).toISOString()
+}
+
 export type PpaRow = Omit<PpaSubmission, "publicToken"> & {
   worksiteName: string | null
   /** Título del cargo admin_contrato en el contrato de la faena; null = por defecto. */
@@ -140,6 +160,7 @@ export async function createPpaSubmission(
   const clientSubmissionId = data.clientSubmissionId || `srv-${nanoid()}`
   const token = derivePpaPublicToken(clientSubmissionId)
   const now = new Date().toISOString()
+  const filledAt = resolvePpaFilledAt(data.filledAt, now)
 
   const row: typeof ppaSubmissions.$inferInsert = {
     id,
@@ -167,7 +188,7 @@ export async function createPpaSubmission(
     workPermitId,
     // Fecha de terreno cuando el cliente la manda (envío encolado offline);
     // en línea coincide con `createdAt` y se deja nula para no duplicar el dato.
-    filledAt:             data.filledAt ?? null,
+    filledAt,
     createdAt:            now,
     updatedAt:            now,
   }

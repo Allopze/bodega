@@ -17,6 +17,8 @@ vi.mock("@/lib/auth/can", () => ({
 }))
 vi.mock("@/lib/auth/scope", () => ({ resolveWorksiteScope: () => ({ mode: "all", ids: [] }) }))
 vi.mock("@/lib/services/prevention-indicadores", () => ({ getCanonicalSafetyIndicatorYear: mocks.indicatorYear }))
+vi.mock("@/lib/services/permission-holders", () => ({ listPermissionHolders: async () => ({ holders: [], othersCount: 0, permission: "x", permissionDescription: null }) }))
+vi.mock("@/components/prevention/who-can-approve", () => ({ WhoCanApprove: () => null }))
 vi.mock("@/components/ui/page-header", () => ({ PageHeader: () => null, Breadcrumbs: () => null }))
 vi.mock("@/components/prevention/pdtp-scheduled-activity-panel-server", () => ({ PdtpScheduledActivityPanelServer: () => null }))
 vi.mock("./indicadores-export-button", () => ({ ExportIndicadoresButton: () => null }))

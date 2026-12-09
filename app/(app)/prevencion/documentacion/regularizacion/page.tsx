@@ -32,7 +32,7 @@ export default async function DocumentRegularizationPage() {
         description="Expedientes que no pueden usarse como evidencia hasta resolver la inconsistencia con trazabilidad."
         breadcrumb={<Breadcrumbs items={[
           { label: "Prevención", href: "/prevencion" },
-          { label: "Documentación", href: "/prevencion/documentacion" },
+          { label: "Registro documental", href: "/prevencion/documentacion" },
           { label: "Regularización" },
         ]} />}
         actions={(

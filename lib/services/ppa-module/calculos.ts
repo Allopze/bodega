@@ -89,6 +89,7 @@ const LIST_COLUMNS = {
   closeComment: ppaSubmissions.closeComment,
   version: ppaSubmissions.version,
   createdAt: ppaSubmissions.createdAt,
+  filledAt: ppaSubmissions.filledAt,
   updatedAt: ppaSubmissions.updatedAt,
 } satisfies Record<string, PgColumn>
 

@@ -75,7 +75,7 @@ export function PpaWorksiteRateSection({ ranking, className, excel }: { ranking:
         className={className}
         empty={{
           label: "Ninguna faena tiene PPA suficientes para comparar",
-          hint: `Una tasa necesita al menos ${PPA_RATE_MIN_SAMPLE} PPA por faena en los últimos 12 meses; con menos, un solo caso mueve la tasa más de ${Math.floor(100 / PPA_RATE_MIN_SAMPLE)} puntos. Hoy: ${ranking.insufficient.map((worksite) => `${worksite.label}, ${worksite.basis}`).join("; ")}.`,
+          hint: `Una tasa necesita al menos ${PPA_RATE_MIN_SAMPLE} PPA por faena en los últimos 12 meses; con menos, un solo caso mueve la tasa más de ${Math.floor(100 / PPA_RATE_MIN_SAMPLE)} puntos. Hoy: ${ranking.insufficient.map((worksite) => `${worksite.label}, ${worksite.basis} (faltan ${Math.max(0, PPA_RATE_MIN_SAMPLE - worksite.n)})`).join("; ")}.`,
         }}
       />
     )

@@ -47,12 +47,14 @@ function metricValue(result: CanonicalIndicatorResult, key: "accidentabilityRate
   return result.status === "provisional" ? result.provisional[key] : result.confirmed[key]
 }
 
-export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, canClose, currentUserId }: {
+export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, canClose, currentUserId, approverNames }: {
   view: CanonicalIndicatorYearView
   currentYear: number
   canManage: boolean
   canClose: boolean
   currentUserId: string
+  /** Quienes pueden aprobar (permiso de cierre), sin quien mira. */
+  approverNames?: string[]
 }) {
   const router = useRouter()
   const [selectedWorksiteId, setSelectedWorksiteId] = useState(view.groups.find((item) => item.worksiteId === "total")?.worksiteId ?? view.groups[0]?.worksiteId ?? "")
@@ -87,8 +89,8 @@ export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, can
   return (
     <div className="space-y-4">
       <div role="status" className={`rounded-lg border px-4 py-3 text-sm ${hasCriticalReconciliation ? "border-[var(--color-danger-line)] bg-[var(--color-danger-tint)]" : "border-[var(--color-info-line)] bg-[var(--color-info-tint)]"}`}>
-        <p className="font-medium">Motor canónico · {group.worksiteName}</p>
-        <p className="mt-1 text-[var(--color-text-subtle)]">DS 44 art. 73 · fórmula {group.annual.formulaVersion}. Los casos pendientes se muestran como provisionales y no permiten cerrar el período.</p>
+        <p className="font-medium">Cálculo según art. 73 DS 44 · {group.worksiteName}</p>
+        <p className="mt-1 text-[var(--color-text-subtle)]" title={`Versión de la fórmula: ${group.annual.formulaVersion}`}>Tasas de accidentabilidad, frecuencia y gravedad. Los accidentes sin clasificar se muestran como provisionales y no permiten cerrar el período.</p>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -100,11 +102,11 @@ export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, can
         <Link href={incidentHref(group.annual, "accidentability")} className="border-r border-[var(--color-border)] px-4 py-3 hover:bg-[var(--color-surface-2)]"><span className="text-eyebrow">Accidentabilidad anual</span><span className="mt-1 block font-mono text-xl font-semibold">{rate(metricValue(group.annual, "accidentabilityRate"))}</span><span className="text-xs text-[var(--color-text-subtle)]">Accidentes × 100 / dotación promedio</span></Link>
         <Link href={incidentHref(currentMonth, "frequency")} className="border-r border-[var(--color-border)] px-4 py-3 hover:bg-[var(--color-surface-2)]"><span className="text-eyebrow">Frecuencia · {MONTHS[latestMonth - 1]}</span><span className="mt-1 block font-mono text-xl font-semibold">{rate(metricValue(currentMonth, "frequencyRate"))}</span><span className="text-xs text-[var(--color-text-subtle)]">Lesionados × 1.000.000 / HH</span></Link>
         <Link href={incidentHref(currentSemester, "severity")} className="border-r border-[var(--color-border)] px-4 py-3 hover:bg-[var(--color-surface-2)]"><span className="text-eyebrow">Gravedad · S{latestMonth <= 6 ? "1" : "2"}</span><span className="mt-1 block font-mono text-xl font-semibold">{rate(metricValue(currentSemester, "severityRate"))}</span><span className="text-xs text-[var(--color-text-subtle)]">Ausencia + cargo × 1.000.000 / HH</span></Link>
-        <Link href={incidentHref(group.annual, "pending")} className="px-4 py-3 hover:bg-[var(--color-surface-2)]"><span className="text-eyebrow">Casos por calificar</span><span className="mt-1 block font-mono text-xl font-semibold">{pendingCount}</span><span className="text-xs text-[var(--color-text-subtle)]">Bloquean aprobación</span></Link>
+        <Link href={incidentHref(group.annual, "pending")} className="px-4 py-3 hover:bg-[var(--color-surface-2)]"><span className="text-eyebrow">Accidentes sin clasificar</span><span className="mt-1 block font-mono text-xl font-semibold">{pendingCount}</span><span className="text-xs text-[var(--color-text-subtle)]">Hay que clasificarlos para poder cerrar el período</span></Link>
       </div>
 
       <Tabs defaultValue="monthly">
-        <TabsList><TabsTrigger value="monthly">Cálculo mensual</TabsTrigger><TabsTrigger value="denominators">Denominadores</TabsTrigger><TabsTrigger value="reconciliation">Datos del sistema anterior</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="monthly">Cálculo mensual</TabsTrigger><TabsTrigger value="denominators">Denominadores</TabsTrigger><TabsTrigger value="reconciliation">Comparación con el sistema anterior</TabsTrigger></TabsList>
         <TabsContent value="monthly" className="space-y-4">
           {/* A-4: una sola explicación accionable en vez de repetir "No calculable"
               en 36 celdas. Dice QUÉ falta, CUÁNTO falta y ofrece el CTA que lo
@@ -169,6 +171,7 @@ export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, can
           canManage={canManage}
           canApprove={canClose}
           currentUserId={currentUserId}
+          approverNames={approverNames}
           onClose={() => setEditingMonth(null)}
           onNavigate={setEditingMonth}
         />

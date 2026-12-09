@@ -69,16 +69,16 @@ describe("PrivacyRequestsWorkbench — fechas de recepción y vencimiento", () =
 
     // 2026-11-01 01:30Z = 31-10-2026 22:30 en Chile (UTC-3); el vencimiento
     // 2026-12-01 02:59:59Z = 30-11-2026 23:59 (el último minuto del plazo).
-    expect(screen.getByText("31-10-2026")).toBeInTheDocument()
-    expect(screen.getByText("Vence 30-11-2026")).toBeInTheDocument()
+    expect(within(screen.getByRole("table")).getByText("31-10-2026")).toBeInTheDocument()
+    expect(within(screen.getByRole("table")).getByText("Vence 30-11-2026")).toBeInTheDocument()
     expect(screen.queryByText(/2026-11-01/)).toBeNull()
   })
 
   it("sin plazo no inventa «Vence»", () => {
     renderWorkbench([row({ dueAt: null })])
 
-    expect(screen.getByText("31-10-2026")).toBeInTheDocument()
-    expect(screen.queryByText(/Vence/)).toBeNull()
+    expect(within(screen.getByRole("table")).getByText("31-10-2026")).toBeInTheDocument()
+    expect(within(screen.getByRole("table")).queryByText(/Vence/)).toBeNull()
   })
 })
 
@@ -96,7 +96,7 @@ describe("PrivacyRequestsWorkbench — acciones de la fila (TB4)", () => {
   it("una solicitud recibida ofrece «Iniciar validación de identidad» como acción de la etapa", () => {
     renderWorkbench([row({ status: "recibida" })])
 
-    const rowEl = screen.getByText("Ana Pérez").closest("tr")!
+    const rowEl = within(screen.getByRole("table")).getByText("Ana Pérez").closest("tr")!
     expect(within(rowEl).getByRole("button", { name: "Iniciar validación de identidad" })).toBeTruthy()
   })
 })
@@ -105,8 +105,8 @@ describe("PrivacyRequestsWorkbench — el plazo legal se señala", () => {
   it("una solicitud abierta y vencida dice «Vencida» y cuánto lleva; la fecha exacta sigue a la vista", () => {
     renderWorkbench([row({ status: "validando_identidad", dueAt: "2020-01-10 12:00:00+00" })])
 
-    expect(screen.getByText(/^Vencida hace \d+ días$/)).toBeInTheDocument()
-    expect(screen.getByText("Vence 10-01-2020")).toBeInTheDocument()
+    expect(within(screen.getByRole("table")).getByText(/^Vencida hace \d+ días$/)).toBeInTheDocument()
+    expect(within(screen.getByRole("table")).getByText("Vence 10-01-2020")).toBeInTheDocument()
   })
 
   it("una solicitud cerrada no recibe la insignia de plazo: el plazo ya no obliga", () => {
@@ -158,5 +158,11 @@ describe("PrivacyRequestsWorkbench — «Requiere tu atención» (TB5)", () => {
     expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
     expect(screen.getByText("Nada requiere tu atención")).toBeInTheDocument()
     expect(screen.queryByText("No hay solicitudes registradas")).toBeNull()
+  })
+
+  it("en móvil cada solicitud es una tarjeta con su acción visible (GOB-18)", () => {
+    renderWorkbench([row()])
+    const card = screen.getByRole("heading", { name: "Ana Pérez" }).closest("article")!
+    expect(within(card).getByRole("button", { name: "Iniciar validación de identidad" })).toBeTruthy()
   })
 })

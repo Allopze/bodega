@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
+import { EvidenceField } from "@/components/prevention/evidence-field"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -71,17 +72,22 @@ interface Props {
   canManage: boolean
   canApprove: boolean
   currentUserId: string
+  /** «Ana, Luis»: quienes pueden aprobar (permiso de cierre), sin quien mira. Vacío = nadie más. */
+  approverNames?: string[]
   onClose: () => void
   /** Cargar otro mes sin cerrar el modal; si hay cambios sin guardar, pide confirmación. */
   onNavigate?: (month: number) => void
 }
 
-export function IndicatorDenominatorDialog({ worksiteId, year, month, denominator, canManage, canApprove, currentUserId, onClose, onNavigate }: Props) {
+export function IndicatorDenominatorDialog({ worksiteId, year, month, denominator, canManage, canApprove, currentUserId, approverNames, onClose, onNavigate }: Props) {
   const [pending, startTransition] = useTransition()
   const [sourceType, setSourceType] = useState(denominator?.sourceType ?? "rrhh")
   const [reconciliationStatus, setReconciliationStatus] = useState(denominator?.reconciliationStatus ?? "pending")
   const [decisionReason, setDecisionReason] = useState("")
   const [dirty, setDirty] = useState(false)
+  // La evidencia es un archivo subido (FR-15). Un registro anterior puede traer
+  // un texto libre: se muestra como referencia hasta que se suba el archivo.
+  const [evidencePath, setEvidencePath] = useState(denominator?.evidenceReference ?? "")
   const [pendingIntent, setPendingIntent] = useState<PendingIntent | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
   const formRef = useRef<HTMLFormElement>(null)
@@ -115,7 +121,7 @@ export function IndicatorDenominatorDialog({ worksiteId, year, month, denominato
         workedHours: Number(formData.get("workedHours") ?? 0),
         sourceType,
         sourceReference: formData.get("sourceReference"),
-        evidenceReference: formData.get("evidenceReference"),
+        evidenceReference: evidencePath,
         // Ya no hay input que lo produzca —ver DenominatorSummary—, pero leerlo
         // del form mandaría `null` y borraría el hash de los registros que sí
         // lo tienen. Se reenvía el valor guardado hasta que exista una carga de
@@ -281,13 +287,23 @@ export function IndicatorDenominatorDialog({ worksiteId, year, month, denominato
               </Select>
             </Field>
 
-            <Field label="Referencia de fuente" htmlFor={fieldId("source")} required error={err("sourceReference")}>
+            <Field label="Referencia de fuente" htmlFor={fieldId("source")} required error={err("sourceReference")} helper="Texto que identifica el origen, por ejemplo la nómina o el período.">
               <Input id={fieldId("source")} name="sourceReference" required minLength={3} defaultValue={denominator?.sourceReference ?? ""} placeholder="Nómina RR.HH. julio 2026" error={!!err("sourceReference")} />
             </Field>
 
-            <Field label="Evidencia" htmlFor={fieldId("evidence")} required error={err("evidenceReference")} className="md:col-span-2">
-              <Input id={fieldId("evidence")} name="evidenceReference" required minLength={3} defaultValue={denominator?.evidenceReference ?? ""} placeholder="Documento, folio o ruta controlada" error={!!err("evidenceReference")} />
-            </Field>
+            <div className="md:col-span-2 space-y-1.5">
+              <EvidenceField
+                label="Archivo de respaldo"
+                helper="Sube la planilla de horas trabajadas o la nómina (PDF o imagen). La persona que aprueba lo abre desde aquí."
+                uploadUrl="/api/prevencion/indicadores/evidence"
+                value={evidencePath}
+                onChange={(value) => { setEvidencePath(value); setDirty(true); clearFieldError("evidenceReference") }}
+              />
+              {evidencePath && !evidencePath.startsWith("storage/") && (
+                <p className="text-xs text-[var(--color-text-muted)]">Referencia anterior (texto): {evidencePath}. Sube el archivo para reemplazarla.</p>
+              )}
+              {err("evidenceReference") && <p role="alert" className="text-xs text-[var(--color-danger)]">{err("evidenceReference")}</p>}
+            </div>
 
             <Field label="Conciliación" htmlFor={fieldId("reconciliation")} required error={err("reconciliationStatus")}>
               <Select value={reconciliationStatus} onValueChange={(value) => { setReconciliationStatus(value); setDirty(true); clearFieldError("reconciliationStatus") }}>
@@ -355,11 +371,18 @@ export function IndicatorDenominatorDialog({ worksiteId, year, month, denominato
                 </DialogFooter>
               </>
             ) : (
-              <p className="text-sm text-[var(--color-warning-ink)]">
-                {preparedByCurrentUser
-                  ? "No puedes aprobar un denominador que preparaste tú: la segregación exige otro usuario con permiso de cierre."
-                  : "La aprobación requiere un usuario con permiso de cierre."}
-              </p>
+              <div className="space-y-1 text-sm text-[var(--color-warning-ink)]">
+                <p>
+                  {preparedByCurrentUser
+                    ? "No puedes aprobar un denominador que preparaste tú: la segregación exige otro usuario con permiso de cierre."
+                    : "La aprobación requiere un usuario con permiso de cierre."}
+                </p>
+                <p>
+                  {approverNames && approverNames.length > 0
+                    ? `Pueden aprobar: ${approverNames.join(", ")}.`
+                    : "Nadie más tiene ese permiso: pide a TI que lo asigne a otra persona."}
+                </p>
+              </div>
             )}
           </div>
         )}
@@ -398,7 +421,7 @@ function DenominatorSummary({ denominator }: { denominator: DenominatorRow }) {
     { label: "Procedencia", value: labelOrRaw(SOURCE_TYPE_LABELS, denominator.sourceType) },
     { label: "Conciliación", value: labelOrRaw(RECONCILIATION_LABELS, denominator.reconciliationStatus) },
     { label: "Fuente", value: denominator.sourceReference },
-    { label: "Evidencia", value: denominator.evidenceReference ?? "—" },
+    { label: "Evidencia", value: <EvidenceLink reference={denominator.evidenceReference} /> },
     { label: "Notas", wide: true, value: denominator.reconciliationNotes ?? "—" },
     { label: "Última actualización", value: formatDateTime(denominator.updatedAt) },
   ]
@@ -430,4 +453,19 @@ function DenominatorSummary({ denominator }: { denominator: DenominatorRow }) {
       ))}
     </dl>
   )
+}
+
+/** Enlace al archivo subido; un texto anterior se muestra tal cual. */
+function EvidenceLink({ reference }: { reference: string | null }) {
+  if (!reference) return <>—</>
+  const prefix = "storage/capa-evidence/"
+  if (reference.startsWith(prefix)) {
+    const name = reference.slice(prefix.length)
+    return (
+      <a className="text-[var(--color-primary-ink)] underline" href={`/api/prevencion/indicadores/evidence/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer">
+        Abrir archivo de respaldo
+      </a>
+    )
+  }
+  return <>{reference}</>
 }

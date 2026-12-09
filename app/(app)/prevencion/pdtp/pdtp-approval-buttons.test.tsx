@@ -21,6 +21,17 @@ afterEach(cleanup)
 beforeEach(() => approvePdtpExecutionAction.mockClear())
 
 describe("PdtpApprovalButtons", () => {
+  it("una ejecución registrada por quien mira no se aprueba: dice por qué (FR-08)", () => {
+    render(<PdtpApprovalButtons activityId="a-1" currentUserId="u-1" pendingApprovals={[
+      { id: "e-own", activityId: "a-1", month: 3, week: 2, executedByUserId: "u-1" },
+      { id: "e-other", activityId: "a-1", month: 3, week: 3, executedByUserId: "u-2" },
+    ]} />)
+
+    expect(screen.queryByRole("button", { name: "Aprobar ejecución Mar semana 2" })).toBeNull()
+    expect(screen.getByText(/la registraste tú, la aprueba otra persona/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Aprobar ejecución Mar semana 3" })).toBeInTheDocument()
+  })
+
   it("aprueba directo una ejecución con evidencia verificada", async () => {
     render(<PdtpApprovalButtons activityId="a-1" pendingApprovals={[{ id: "e-1", activityId: "a-1", month: 3, week: 2 }]} />)
     fireEvent.click(screen.getByRole("button", { name: "Aprobar ejecución Mar semana 2" }))

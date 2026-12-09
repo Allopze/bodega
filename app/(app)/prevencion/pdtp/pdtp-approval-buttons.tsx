@@ -30,14 +30,18 @@ type PendingApproval = {
   week: number
   /** PRV-02: llegó de otro módulo sin evidencia verificada; aprobarla pide motivo. */
   needsApprovalReason?: boolean
+  /** Quien registró la ejecución: no puede aprobarla (segregación). */
+  executedByUserId?: string | null
 }
 
 export function PdtpApprovalButtons({
   activityId,
   pendingApprovals,
+  currentUserId,
 }: {
   activityId: string
   pendingApprovals: PendingApproval[]
+  currentUserId?: string
 }) {
   const [pendingId, setPendingId] = React.useState<string | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -92,6 +96,14 @@ export function PdtpApprovalButtons({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap gap-1">
         {pending.map((exec) => (
+          exec.executedByUserId && exec.executedByUserId === currentUserId ? (
+            <span
+              key={exec.id}
+              className="rounded border border-dashed border-[var(--color-border)] px-2 py-1 text-xs text-[var(--color-text-muted)]"
+            >
+              {periodShort(exec)}: la registraste tú, la aprueba otra persona
+            </span>
+          ) : (
           <React.Fragment key={exec.id}>
             <form
               action={async () => {
@@ -126,6 +138,7 @@ export function PdtpApprovalButtons({
               ✗ {periodShort(exec)}
             </button>
           </React.Fragment>
+          )
         ))}
       </div>
 

@@ -247,7 +247,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             )}
             {canApprove && (
               <Button asChild variant="secondary" size="sm">
-                <Link href={`/prevencion/pdtp/aprobaciones?programId=${programId}`}>Aprobaciones</Link>
+                <Link href={`/prevencion/pdtp/aprobaciones?programId=${programId}`}>Aprobar ejecuciones</Link>
               </Button>
             )}
             {/* El cierre es por faena: sin una seleccionada no hay mes que

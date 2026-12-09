@@ -1,4 +1,4 @@
-import { UserCheck } from "lucide-react"
+import { UserCheck } from "@phosphor-icons/react/dist/ssr"
 import { listPermissionHolders } from "@/lib/services/permission-holders"
 import { cn } from "@/lib/utils"
 

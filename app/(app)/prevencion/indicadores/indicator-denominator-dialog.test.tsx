@@ -187,7 +187,6 @@ describe("IndicatorDenominatorDialog — errores de validación", () => {
     fireEvent.change(screen.getByLabelText(/Dotación del mes/), { target: { value: "42" } })
     fireEvent.change(screen.getByLabelText(/Horas trabajadas/), { target: { value: "7392" } })
     fireEvent.change(screen.getByLabelText(/Referencia de fuente/), { target: { value: "Nómina julio" } })
-    fireEvent.change(screen.getByLabelText(/^Evidencia/), { target: { value: "Folio 5120" } })
     fireEvent.change(screen.getByLabelText(/Notas/), { target: { value: "Pendiente de cruce con RR.HH." } })
     // Con clic en el botón, como la persona: `fireEvent.submit` sobre el form no
     // recorre el camino en que React reinicia el formulario.
@@ -337,5 +336,24 @@ describe("IndicatorDenominatorDialog — panel de aprobación", () => {
 
     render(<IndicatorDenominatorDialog {...BASE_PROPS} canApprove={false} denominator={inReview} currentUserId="otro" onClose={vi.fn()} />)
     expect(screen.getByText("La aprobación requiere un usuario con permiso de cierre.")).toBeInTheDocument()
+  })
+
+  it("dice quiénes pueden aprobar, o que nadie más puede", () => {
+    const { unmount } = render(<IndicatorDenominatorDialog {...BASE_PROPS} canApprove denominator={inReview} currentUserId="preparer" approverNames={["Ana Pérez", "Luis Soto"]} onClose={vi.fn()} />)
+    expect(screen.getByText("Pueden aprobar: Ana Pérez, Luis Soto.")).toBeInTheDocument()
+    unmount()
+
+    render(<IndicatorDenominatorDialog {...BASE_PROPS} canApprove denominator={inReview} currentUserId="preparer" approverNames={[]} onClose={vi.fn()} />)
+    expect(screen.getByText(/Nadie más tiene ese permiso/)).toBeInTheDocument()
+  })
+
+  it("el respaldo subido se abre desde el resumen; un texto anterior se muestra tal cual", () => {
+    const uploaded = { ...inReview, evidenceReference: "storage/capa-evidence/abc123.pdf" }
+    const { unmount } = render(<IndicatorDenominatorDialog {...BASE_PROPS} canApprove denominator={uploaded} currentUserId="approver" onClose={vi.fn()} />)
+    expect(screen.getByRole("link", { name: "Abrir archivo de respaldo" })).toHaveAttribute("href", "/api/prevencion/indicadores/evidence/abc123.pdf")
+    unmount()
+
+    render(<IndicatorDenominatorDialog {...BASE_PROPS} canApprove denominator={inReview} currentUserId="approver" onClose={vi.fn()} />)
+    expect(screen.getByText("Folio 4471")).toBeInTheDocument()
   })
 })

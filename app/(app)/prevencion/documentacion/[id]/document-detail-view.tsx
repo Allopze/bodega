@@ -14,6 +14,7 @@ import { ArchiveButton } from "./archive-button"
 import { VersionsTab } from "./versions-tab"
 import { DistributionTab } from "./distribution-tab"
 import { DocumentLinksCard } from "./document-links-card"
+import { DocumentPreviewFrame } from "./document-preview-frame"
 
 export function DocumentDetailView(props: DetailViewProps) {
   const {
@@ -86,22 +87,7 @@ export function DocumentDetailView(props: DetailViewProps) {
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {canPreviewCurrentVersion ? (
-                    <div className="overflow-hidden rounded-md border border-(--color-border) bg-(--color-chrome)">
-                      {/* La ruta del archivo es la única incrustable de la
-                          plataforma (`X-Frame-Options: SAMEORIGIN` y
-                          `frame-ancestors 'self'` sólo para ella, UIUX-64).
-                          Sin `sandbox` (M21): Chrome no pinta su visor de PDF
-                          en un iframe con sandbox, tenga o no
-                          `allow-same-origin`. Lo que contiene el iframe ya está
-                          acotado en la respuesta: sólo PDF e imagen rasterizada
-                          van `inline` (`isInlineSafeMime`), con `nosniff` y la
-                          CSP de la plataforma (scripts sólo con nonce). */}
-                      <iframe
-                        title={`Previsualización de ${currentVersion.fileName}`}
-                        src={`/api/prevencion/documentacion/${doc.id}`}
-                        className="h-[28rem] w-full"
-                      />
-                    </div>
+                    <DocumentPreviewFrame documentId={doc.id} fileName={currentVersion.fileName} />
                   ) : (
                     <div className="rounded-md border border-(--color-border) bg-(--color-chrome) px-4 py-3 text-sm text-[var(--color-text-subtle)]">
                       Vista previa no disponible para este formato. Usa abrir o descargar para revisar el archivo original.

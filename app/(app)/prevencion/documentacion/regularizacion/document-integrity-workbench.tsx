@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { isValidReason, REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { MetaBadge } from "@/components/states/state-badge"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { toast } from "@/lib/toast"
 import type { DocumentIntegrityFinding, DocumentIntegrityResolutionAction } from "@/lib/services/prevention-documents-library"
@@ -187,8 +188,59 @@ export function DocumentIntegrityWorkbench({ findings }: { findings: DocumentInt
 
   const busy = Boolean(resolving && pendingKey === resolving.key)
 
+  /** El botón de resolución del hallazgo; el mismo en la tabla y en la tarjeta móvil. */
+  function resolveAction(finding: DocumentIntegrityFinding, key: string, touch = false) {
+    const resolution = RESOLUTIONS[finding.code]
+    const removableLink = ["LINKED_ENTITY_MISSING", "LINK_TARGET_UNVERIFIED", "LINK_TARGET_SCOPE_MISMATCH"].includes(finding.code)
+    const relocatable = ["PROHIBITED_SENSITIVE_CONTENT", "SENSITIVE_GENERAL_LIBRARY_REVIEW"].includes(finding.code)
+    const className = touch ? "min-h-11" : undefined
+    if (resolution) {
+      return (
+        <Button type="button" size="sm" variant="secondary" className={className} disabled={Boolean(pendingKey)} onClick={() => openResolution("regularize", finding, key)}>
+          {pendingKey === key ? "Aplicando…" : resolution.label}
+        </Button>
+      )
+    }
+    if (removableLink) {
+      return (
+        <Button type="button" size="sm" variant="destructive" className={className} disabled={Boolean(pendingKey)} onClick={() => openResolution("link", finding, key)}>
+          {pendingKey === key ? "Retirando…" : "Retirar vínculo"}
+        </Button>
+      )
+    }
+    if (relocatable) {
+      return (
+        <Button type="button" size="sm" variant="secondary" className={className} disabled={Boolean(pendingKey)} onClick={() => openResolution("relocate", finding, key)}>
+          {pendingKey === key ? "Cifrando…" : "Reubicar cifrado"}
+        </Button>
+      )
+    }
+    return <Button asChild size="sm" variant="ghost" className={className}><Link href={`/prevencion/documentacion/${finding.documentId}`}>Abrir expediente</Link></Button>
+  }
+
+  const findingKey = (finding: DocumentIntegrityFinding, index: number) =>
+    `${finding.documentId}:${finding.code}:${finding.versionId ?? finding.linkId ?? index}`
+
   return (
-    <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+    <div>
+      <div className="space-y-3 md:hidden">
+        {findings.map((finding, index) => {
+          const key = findingKey(finding, index)
+          return (
+            <ResponsiveDataListCard
+              key={key}
+              title={<Link href={`/prevencion/documentacion/${finding.documentId}`}>{finding.documentTitle}</Link>}
+              description={FINDING_LABELS[finding.code]}
+              status={<MetaBadge meta={{ label: finding.severity === "critico" ? "Crítico" : "Alto", variant: finding.severity === "critico" ? "danger" : "warning" }} />}
+              actions={resolveAction(finding, key, true)}
+            >
+              <ResponsiveDataListField label="Hallazgo" className="col-span-2">{finding.detail}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Acción requerida" className="col-span-2">{finding.recommendedAction}</ResponsiveDataListField>
+            </ResponsiveDataListCard>
+          )
+        })}
+      </div>
+    <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
       <Table>
         <TableHeader>
           <TableRow>
@@ -201,10 +253,7 @@ export function DocumentIntegrityWorkbench({ findings }: { findings: DocumentInt
         </TableHeader>
         <TableBody>
           {findings.map((finding, index) => {
-            const key = `${finding.documentId}:${finding.code}:${finding.versionId ?? finding.linkId ?? index}`
-            const resolution = RESOLUTIONS[finding.code]
-            const removableLink = ["LINKED_ENTITY_MISSING", "LINK_TARGET_UNVERIFIED", "LINK_TARGET_SCOPE_MISMATCH"].includes(finding.code)
-            const relocatable = ["PROHIBITED_SENSITIVE_CONTENT", "SENSITIVE_GENERAL_LIBRARY_REVIEW"].includes(finding.code)
+            const key = findingKey(finding, index)
             return (
               <TableRow key={key}>
                 <TableCell>
@@ -218,28 +267,13 @@ export function DocumentIntegrityWorkbench({ findings }: { findings: DocumentInt
                 </TableCell>
                 <TableCell className="min-w-80 text-sm">{finding.detail}</TableCell>
                 <TableCell className="min-w-96 text-sm text-[var(--color-text-muted)]">{finding.recommendedAction}</TableCell>
-                <TableCell className="min-w-44 text-right">
-                  {resolution ? (
-                    <Button type="button" size="sm" variant="secondary" disabled={Boolean(pendingKey)} onClick={() => openResolution("regularize", finding, key)}>
-                      {pendingKey === key ? "Aplicando…" : resolution.label}
-                    </Button>
-                  ) : removableLink ? (
-                    <Button type="button" size="sm" variant="destructive" disabled={Boolean(pendingKey)} onClick={() => openResolution("link", finding, key)}>
-                      {pendingKey === key ? "Retirando…" : "Retirar vínculo"}
-                    </Button>
-                  ) : relocatable ? (
-                    <Button type="button" size="sm" variant="secondary" disabled={Boolean(pendingKey)} onClick={() => openResolution("relocate", finding, key)}>
-                      {pendingKey === key ? "Cifrando…" : "Reubicar cifrado"}
-                    </Button>
-                  ) : (
-                    <Button asChild size="sm" variant="ghost"><Link href={`/prevencion/documentacion/${finding.documentId}`}>Abrir expediente</Link></Button>
-                  )}
-                </TableCell>
+                <TableCell className="min-w-44 text-right">{resolveAction(finding, key)}</TableCell>
               </TableRow>
             )
           })}
         </TableBody>
       </Table>
+    </div>
 
       <Dialog open={resolving !== null} onOpenChange={(value) => { if (!value && !busy) setResolving(null) }}>
         <DialogContent>

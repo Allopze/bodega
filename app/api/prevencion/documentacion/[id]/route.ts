@@ -5,7 +5,7 @@ import { fileDisposition, UNTRUSTED_FILE_HEADERS } from "@/lib/security/file-res
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth/auth"
 import { can, canAccessWorksite } from "@/lib/auth/can"
-import { readSstDocument } from "@/lib/storage/sst-backend"
+import { readSstDocument, statSstDocument } from "@/lib/storage/sst-backend"
 import { db } from "@/db"
 import { sstDocumentVersions, sstDocuments } from "@/db/schema"
 import { eq } from "drizzle-orm"
@@ -64,6 +64,20 @@ export async function GET(request: Request, ctx: RouteCtx) {
 
   const { searchParams } = new URL(request.url)
   const shouldDownload = searchParams.get("download") === "1"
+
+  // GOB-16: la vista previa consulta antes si el archivo existe, para mostrar un
+  // aviso legible en vez de dejar el JSON de error dentro del iframe. No cuenta
+  // como visualización: la auditoría la registra la carga real del archivo.
+  if (searchParams.get("check") === "1") {
+    try {
+      const stat = await statSstDocument(version.filePath)
+      if (!stat) return NextResponse.json({ error: "Archivo no encontrado" }, { status: 404 })
+      return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } })
+    } catch (err) {
+      logger.error(`[documentacion/serve] Error al verificar archivo: ${version.filePath}`, err)
+      return NextResponse.json({ error: "Archivo no encontrado" }, { status: 404 })
+    }
+  }
 
   // Registrar la visualización o descarga.
   try {

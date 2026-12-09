@@ -26,7 +26,7 @@ vi.mock("@/db", () => ({
     }),
   },
 }))
-vi.mock("@/lib/storage/sst-backend", () => ({ readSstDocument: mockReadFile }))
+vi.mock("@/lib/storage/sst-backend", () => ({ readSstDocument: mockReadFile, statSstDocument: vi.fn() }))
 vi.mock("@/lib/services/prevention-documents-library", () => ({
   recordDocumentDownload: vi.fn(),
   recordDocumentView: mockRecordDocumentView,

@@ -20,6 +20,7 @@ import { NotApplicableReviewSection, type NotApplicableReviewItem } from "./not-
 import { ReviewRequestsSection } from "./review-requests-section"
 import { listPendingPdtpReviewRequests } from "@/lib/services/pdtp/review-requests"
 import { countOf } from "@/lib/utils"
+import { WhoCanApprove } from "@/components/prevention/who-can-approve"
 
 export const metadata: Metadata = { title: "Aprobaciones PDTP" }
 
@@ -101,6 +102,7 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
       evidencePhotos: string[]
       needsApprovalReason: boolean
       origin: string
+      executedByUserId: string | null
     }>
   }>()
   for (const execution of pending) {
@@ -127,6 +129,7 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
       evidencePhotos: execution.evidencePhotos,
       needsApprovalReason: execution.needsApprovalReason,
       origin: execution.origin,
+      executedByUserId: execution.executedByUserId,
     })
   }
   const groupedRows = [...rows.values()]
@@ -152,6 +155,13 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
             </Link>
           )
         }
+      />
+
+      <WhoCanApprove
+        permission="prevention:pdtp:approve"
+        currentUserId={session.user.id}
+        subject="las ejecuciones del programa"
+        className="mb-4"
       />
 
       {groupedRows.length === 0 ? (
@@ -197,7 +207,7 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
                     </div>
                   </TableCell>
                   <TableCell>
-                    <PdtpApprovalButtons activityId={row.activityId} pendingApprovals={row.pendingApprovals} />
+                    <PdtpApprovalButtons activityId={row.activityId} pendingApprovals={row.pendingApprovals} currentUserId={session.user.id} />
                   </TableCell>
                 </TableRow>
               ))}

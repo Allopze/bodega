@@ -19,6 +19,7 @@ import type { PpaRow, PpaStats } from "@/lib/services/ppa"
 import { tipoTrabajoLabel } from "@/lib/ppa/types"
 import { listPpaAction, type PpaListClientFilters } from "./actions"
 import { buildPpaDetailHref, buildPpaListFilters, buildPpaListHref, PPA_RESULTADO_DETENIDO, type PpaListFilterState } from "./list-filters"
+import { ppaOccurredAt } from "@/lib/ppa/utils"
 import { PPA_FLOW_STATE_PARAM, PPA_FLOW_TABS, ppaFlowCounts, ppaFlowState } from "./ppa-flow"
 
 interface Props {
@@ -287,7 +288,7 @@ export function PpaList({
                   const href = buildPpaDetailHref(r.id, filterState, page)
                   return (
                     <TableRow key={r.id}>
-                      <TableCell className="text-sm tabular-nums">{formatDateTime(r.createdAt)}</TableCell>
+                      <TableCell className="text-sm tabular-nums">{formatDateTime(ppaOccurredAt(r))}</TableCell>
                       <TableCell>
                         <Link href={href} className="block font-medium text-[var(--color-text)] hover:underline">
                           {r.workerName || "Sin nombre"}
@@ -333,7 +334,7 @@ export function PpaList({
                 <p className="mt-1 text-sm text-[var(--color-text-muted)]">
                   {tipoTrabajoLabel(r.tipoTrabajo)} · {r.worksiteName ?? "—"}
                 </p>
-                <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">{formatDateTime(r.createdAt)}</p>
+                <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">{formatDateTime(ppaOccurredAt(r))}</p>
                 {r.resultado === "detenido" && (
                   <MetaBadge meta={{ label: "Trabajo detenido", variant: "danger" }} size="sm" className="mt-1.5" />
                 )}

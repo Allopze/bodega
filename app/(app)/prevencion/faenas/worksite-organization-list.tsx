@@ -7,6 +7,7 @@ import { useSafeShellHeader } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
   PREVENTIVE_ORGANIZATION_LABELS,
@@ -47,10 +48,10 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
   const expiredCount = worksites.filter((item) => item.mandateExpired).length
 
   const metrics = [
-    { id: "cphs" as const, label: "Exigen comité", value: cphsCount === 0 ? "Ninguna" : cphsCount, detail: "Más de 25 trabajadores" },
-    { id: "delegate" as const, label: "Exigen delegado", value: delegateCount === 0 ? "Ninguna" : delegateCount, detail: "Entre 10 y 25" },
-    { id: "gaps" as const, label: "Con brecha", value: gapCount === 0 ? "Sin brechas" : gapCount, detail: gapCount === 0 ? "Todas cumplen" : "Sin el órgano exigible" },
-    { id: "expired" as const, label: "Mandatos vencidos", value: expiredCount === 0 ? "Vigentes" : expiredCount, detail: expiredCount === 0 ? "Sin renovaciones pendientes" : "Requieren nueva elección" },
+    { id: "cphs" as const, label: "Exigen comité", value: cphsCount, detail: cphsCount === 0 ? "Ninguna faena tiene más de 25 trabajadores" : "Más de 25 trabajadores" },
+    { id: "delegate" as const, label: "Exigen delegado", value: delegateCount, detail: delegateCount === 0 ? "Ninguna faena tiene entre 10 y 25" : "Entre 10 y 25" },
+    { id: "gaps" as const, label: "Con brecha", value: gapCount, detail: gapCount === 0 ? "Sin brechas: todas cumplen" : "Sin el órgano exigible" },
+    { id: "expired" as const, label: "Mandatos vencidos", value: expiredCount, detail: expiredCount === 0 ? "Sin mandatos vencidos" : "Requieren nueva elección" },
   ]
 
   return (
@@ -83,7 +84,27 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
             : <Button size="sm" variant="secondary" onClick={() => { setOrganizationFilter("all"); setSearchQuery("") }}>Mostrar todas</Button>}
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+        <>
+        <div className="space-y-3 md:hidden">
+          {filtered.map((item) => (
+            <ResponsiveDataListCard
+              key={item.worksiteId}
+              title={<Link href={`/prevencion/faenas/${item.worksiteId}`}>{item.worksiteName}</Link>}
+              description={item.worksiteCode ? <span className="font-mono">{item.worksiteCode}</span> : undefined}
+              status={<MetaBadge meta={item.compliance.compliant ? { label: "Al día", variant: "success" } : { label: "Brecha", variant: "danger" }} />}
+              actions={<Button asChild size="sm" variant="secondary" className="min-h-11"><Link href={`/prevencion/faenas/${item.worksiteId}`}>Abrir faena</Link></Button>}
+            >
+              <ResponsiveDataListField label="Dotación">{item.headcount}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Órgano exigible">{PREVENTIVE_ORGANIZATION_LABELS[item.compliance.required]}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Constituido" className="col-span-2">
+                {item.committeeName ?? item.delegateName ?? "Sin constituir"}
+                {item.mandateExpired && item.mandateEndsOn ? ` · mandato vencido el ${formatDate(item.mandateEndsOn)}` : ""}
+              </ResponsiveDataListField>
+              <ResponsiveDataListField label="Detalle" className="col-span-2">{item.compliance.detail}</ResponsiveDataListField>
+            </ResponsiveDataListCard>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -128,6 +149,7 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
             </TableBody>
           </Table>
         </div>
+        </>
       )}
     </div>
   )

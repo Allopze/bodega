@@ -98,7 +98,7 @@ describe("PpaWorksiteRateSection", () => {
     ])
     render(<PpaWorksiteRateSection ranking={ranking} />)
     expect(screen.getByText("Ninguna faena tiene PPA suficientes para comparar")).toBeDefined()
-    expect(screen.getByText(/Hoy: Faena A, 1 de 5 PPA detenido; Faena B, 0 de 3 PPA detenidos\./)).toBeDefined()
+    expect(screen.getByText(/Hoy: Faena A, 1 de 5 PPA detenido \(faltan 15\); Faena B, 0 de 3 PPA detenidos \(faltan 17\)\./)).toBeDefined()
     expect(screen.queryByRole("list", { name: "Tasa de detención por faena" })).toBeNull()
   })
 

@@ -27,6 +27,7 @@ import {
 import { estadoPpaLabel, decisionPpaLabel } from "@/lib/ppa/badges"
 import type { ReportData } from "@/lib/reports/export"
 import { listPpa, getPpa } from "./calculos"
+import { ppaOccurredAt } from "@/lib/ppa/utils"
 import { nanoid } from "@/lib/id"
 import { createCapaActionWithClient, transitionCapaActionWithClient } from "@/lib/services/prevention-capa"
 import type { WorksiteScope } from "@/lib/auth/scope"
@@ -473,7 +474,7 @@ export async function buildPpaExport(
       const capa = capaByPpa.get(r.id)
       const actor = (id: string | null) => id ? actorName.get(id) ?? id : ""
       return [
-        excelDateTime(r.createdAt),
+        excelDateTime(ppaOccurredAt(r)),
         r.workerName,
         r.workerRut ?? "",
         r.manualIdentificacion ? "Sí" : "No",

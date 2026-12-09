@@ -9,6 +9,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }))
 
+vi.mock("./document-preview-frame", () => ({
+  DocumentPreviewFrame: ({ documentId, fileName }: { documentId: string; fileName: string }) => (
+    <iframe title={`Previsualización de ${fileName}`} src={`/api/prevencion/documentacion/${documentId}`} />
+  ),
+}))
+
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))

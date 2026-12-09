@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { DocumentIntegrityFinding } from "@/lib/services/prevention-documents-library"
 import { DocumentIntegrityWorkbench } from "./document-integrity-workbench"
@@ -34,7 +34,15 @@ describe("DocumentIntegrityWorkbench", () => {
   it("muestra una etiqueta legible del hallazgo y no su código interno", () => {
     render(<DocumentIntegrityWorkbench findings={[FINDING]} />)
 
-    expect(screen.getByText("Acuse sin destinatarios nominados")).toBeInTheDocument()
+    expect(within(screen.getByRole("table")).getByText("Acuse sin destinatarios nominados")).toBeInTheDocument()
     expect(screen.queryByText("ACK_WITHOUT_DISTRIBUTION")).not.toBeInTheDocument()
+  })
+
+  it("en móvil cada hallazgo es una tarjeta con la acción requerida y el botón visibles (GOB-18)", () => {
+    render(<DocumentIntegrityWorkbench findings={[FINDING]} />)
+
+    const card = screen.getAllByRole("article")[0]!
+    expect(within(card).getByText(FINDING.recommendedAction)).toBeInTheDocument()
+    expect(within(card).getByRole("link", { name: "Abrir expediente" })).toBeInTheDocument()
   })
 })

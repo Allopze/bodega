@@ -9,6 +9,8 @@ import { CanonicalIndicatorsDashboard } from "./canonical-indicators-dashboard"
 import { ExportIndicadoresButton } from "./indicadores-export-button"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
 import { codeYear } from "@/lib/utils"
+import { WhoCanApprove } from "@/components/prevention/who-can-approve"
+import { listPermissionHolders } from "@/lib/services/permission-holders"
 
 export const metadata: Metadata = { title: "Indicadores de seguridad y salud en el trabajo" }
 
@@ -29,7 +31,10 @@ export default async function IndicadoresPage({ searchParams }: IndicadoresPageP
   const currentYear = codeYear()
   const year = Number(query.year) || currentYear
 
-  const canonicalView = await getCanonicalSafetyIndicatorYear(year, resolveWorksiteScope(session))
+  const [canonicalView, approvers] = await Promise.all([
+    getCanonicalSafetyIndicatorYear(year, resolveWorksiteScope(session)),
+    listPermissionHolders({ permission: "prevention:indicadores:close", excludeUserId: session.user.id }),
+  ])
 
   return (
     <PageContainer>
@@ -45,12 +50,18 @@ export default async function IndicadoresPage({ searchParams }: IndicadoresPageP
         }
         actions={<ExportIndicadoresButton year={year} />}
       />
+      <WhoCanApprove
+        permission="prevention:indicadores:close"
+        currentUserId={session.user.id}
+        subject="la dotación y las horas de cada mes"
+      />
       <CanonicalIndicatorsDashboard
         view={canonicalView}
         currentYear={currentYear}
         canManage={canManage}
         canClose={hasClosePermission}
         currentUserId={session.user.id}
+        approverNames={approvers.holders.map((holder) => holder.name)}
       />
       <PdtpScheduledActivityPanelServer connectorKey="indicators" />
     </PageContainer>
