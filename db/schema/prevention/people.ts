@@ -38,9 +38,16 @@ export const preventionSignatures = pgTable("prevention_signatures", {
   voidedAt: timestamp("voided_at", { withTimezone: true, mode: "string" }),
   voidedByUserId: text("voided_by_user_id").references(() => users.id, { onDelete: "restrict" }),
   voidReason: text("void_reason"),
+  /* Rastro del dispositivo ante una firma impugnada: IP con el último octeto
+   * (o los últimos 80 bits en IPv6) en cero y agente de usuario cortado a 200. */
+  clientIp: text("client_ip"),
+  userAgent: text("user_agent"),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(),
 }, (table) => [
   foreignKey({ columns: [table.imagePath], foreignColumns: [preventionEvidenceUploads.path], name: "prevention_signatures_image_upload_fk" }).onDelete("restrict"),
+  /* Una imagen firmada en pantalla firma un solo documento: reusarla para otro
+   * (otra persona, otro control) es justo lo que la firma debe impedir. */
+  uniqueIndex("prevention_signatures_image_active_unique").on(table.imagePath).where(sql`${table.imagePath} IS NOT NULL AND ${table.voidedAt} IS NULL`),
   foreignKey({ columns: [table.paperEvidencePath], foreignColumns: [preventionEvidenceUploads.path], name: "prevention_signatures_paper_upload_fk" }).onDelete("restrict"),
   index("prevention_signatures_subject_idx").on(table.subjectType, table.subjectId),
   index("prevention_signatures_worker_idx").on(table.signerWorkerId),
@@ -76,6 +83,10 @@ export const preventionRiskInformationRecords = pgTable("prevention_risk_info_re
   contentSnapshot: jsonb("content_snapshot"),
   sstEvaluationId: text("sst_evaluation_id"),
   triggerRef: text("trigger_ref"),
+  /* N°15 del PDTP: resultado de acreditar el registro firmado. `sin_obligacion`
+   * y `error` se reintentan en el barrido diario y se ven en la ficha. */
+  pdtpAccreditationStatus: text("pdtp_accreditation_status"),
+  pdtpAccreditationCheckedAt: timestamp("pdtp_accreditation_checked_at", { withTimezone: true, mode: "string" }),
   voidedAt: timestamp("voided_at", { withTimezone: true, mode: "string" }),
   voidedByUserId: text("voided_by_user_id").references(() => users.id, { onDelete: "restrict" }),
   voidReason: text("void_reason"),
@@ -96,6 +107,7 @@ export const preventionRiskInformationRecords = pgTable("prevention_risk_info_re
   check("prevention_risk_info_medium_valid", sql`${table.medium} IS NULL OR ${table.medium} IN ('presencial', 'videollamada', 'documento_entregado')`),
   check("prevention_risk_info_informed_consistent", sql`${table.status} = 'pendiente' OR ${table.status} = 'anulado' OR (${table.informedAt} IS NOT NULL AND ${table.informerName} IS NOT NULL AND ${table.contentSnapshot} IS NOT NULL)`),
   check("prevention_risk_info_void_consistent", sql`(${table.status} = 'anulado') = (${table.voidedAt} IS NOT NULL)`),
+  check("prevention_risk_info_pdtp_status_valid", sql`${table.pdtpAccreditationStatus} IS NULL OR ${table.pdtpAccreditationStatus} IN ('acreditada', 'sin_obligacion', 'error')`),
 ])
 
 /* ── Cursos y capacitaciones por persona ──────────────────────────────────

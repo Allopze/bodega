@@ -105,10 +105,17 @@ export const preventionReservedCaseMembers = pgTable("prevention_reserved_case_m
   purpose:     text("purpose").notNull(),
   assignedByUserId: text("assigned_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
   assignedAt:  timestamp("assigned_at", { withTimezone: true, mode: "string" }).notNull(),
+  /* Retiro auditado (conflicto de interés, p. ej. la persona denunciada tiene
+   * `investigate`). La fila se conserva: quien fue retirado no vuelve a entrar
+   * asumiendo el caso. */
+  removedAt:   timestamp("removed_at", { withTimezone: true, mode: "string" }),
+  removedByUserId: text("removed_by_user_id").references(() => users.id, { onDelete: "restrict" }),
+  removalReason: text("removal_reason"),
 }, (table) => [
-  uniqueIndex("prevention_reserved_case_member_unique").on(table.caseId, table.userId),
+  uniqueIndex("prevention_reserved_case_member_active_unique").on(table.caseId, table.userId).where(sql`${table.removedAt} IS NULL`),
   index("prevention_reserved_case_member_user_idx").on(table.userId),
   check("prevention_reserved_case_member_role_valid", sql`${table.memberRole} IN ('investigador', 'revisor', 'custodio')`),
+  check("prevention_reserved_case_member_removal_consistent", sql`(${table.removedAt} IS NULL) = (${table.removedByUserId} IS NULL) AND (${table.removedAt} IS NULL OR length(${table.removalReason}) >= 5)`),
 ])
 
 export const preventionReservedCaseSubjects = pgTable("prevention_reserved_case_subjects", {

@@ -28,6 +28,21 @@ type QueryClient = Tx | typeof db
 type JsonPrimitive = string | number | boolean | null
 type StableJson = JsonPrimitive | StableJson[] | { [key: string]: StableJson }
 
+/**
+ * PRG-02 (migración 0417): el paso `legal` pasó de «Aprobación Legal y RRHH» a
+ * «Representante legal (Legal y RRHH)». La etiqueta forma parte de la huella
+ * firmada, así que renombrarla habría invalidado las firmas de los programas
+ * ya enviados o vigentes (decisiones rechazadas, `digestDrift`, reactivación
+ * frenada). La huella se calcula siempre con el nombre anterior: el cambio es
+ * de rótulo, no del compromiso firmado.
+ */
+export const LEGACY_LEGAL_STEP_LABEL = "Aprobación Legal y RRHH"
+export const LEGAL_STEP_LABEL = "Representante legal (Legal y RRHH)"
+
+export function canonicalApprovalStepForDigest<T extends { code: string; label: string }>(step: T): T {
+  return step.code === "legal" && step.label === LEGAL_STEP_LABEL ? { ...step, label: LEGACY_LEGAL_STEP_LABEL } : step
+}
+
 /** Forma del snapshot, independiente del número de revisión del programa. */
 export const CURRENT_PDTP_CONTENT_SCHEMA_VERSION = 20
 
@@ -445,7 +460,7 @@ export async function buildPdtpProgramContentSnapshot(
     // exige en el año aunque no haya casos, así que requiere otra firma.
     schemaVersion,
     program: schemaVersion >= 15 ? { ...legacyProgram, appliesToAllWorksites } : legacyProgram,
-    approvalSteps,
+    approvalSteps: approvalSteps.map(canonicalApprovalStepForDigest),
     activities: activities.map(({ id: _id, mechanism, objectiveId, scheduleDefinition, minAnnualExecutions, manualEvidencePolicy, ...activity }) => ({
       ...activity,
       ...(schemaVersion >= 14 ? { mechanism } : {}),
