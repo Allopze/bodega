@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ShellHeaderProvider } from "@/components/layout/header-context"
 import { taskKeyOf } from "@/lib/prevention/miper/matrix-tree"
@@ -7,6 +7,8 @@ import type { MiperEntrySnapshot, MiperHeaderSnapshot, SnapshotDiff } from "@/li
 import type { WorkspaceMode } from "@/lib/prevention/miper/workspace-mode"
 import type { ProgramWorkspace } from "@/lib/services/miper/program-queries"
 import type { MiperWorkspace } from "@/lib/services/miper/queries"
+import { computeMiperCoverage } from "@/lib/prevention/miper/coverage"
+import type { MiperCoverageData } from "@/lib/services/miper/coverage"
 
 const nav = vi.hoisted(() => ({ query: "" }))
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn(), back: vi.fn(), forward: vi.fn() }))
@@ -32,6 +34,7 @@ vi.mock("../actions", () => ({
 vi.mock("./program-activity-view", () => ({ ProgramActivityView: ({ action }: { action: { id: string } }) => <p>detalle {action.id}</p> }))
 vi.mock("./program-actions", () => ({ loadProgramActionDetailAction: vi.fn() }))
 vi.mock("./history-actions", () => ({ loadMiperHistoryPageAction: vi.fn() }))
+vi.mock("./position-actions", () => ({ mapRiskPositionAction: vi.fn() }))
 
 import { MiperWorkspaceView } from "./miper-workspace"
 
@@ -66,9 +69,26 @@ function workspaceOf(overrides: Partial<MiperWorkspace> = {}): MiperWorkspace {
   } as unknown as MiperWorkspace
 }
 
-function show(query: string, workspace = workspaceOf(), mode = editMode, program = programOf()) {
+function show(query: string, workspace = workspaceOf(), mode = editMode, program = programOf(), coverage: MiperCoverageData | null = null) {
   nav.query = query
-  return render(<ShellHeaderProvider><MiperWorkspaceView workspace={workspace} history={{ events: [], nextCursor: null }} mode={mode} userId="u1" program={program} /></ShellHeaderProvider>)
+  return render(<ShellHeaderProvider><MiperWorkspaceView workspace={workspace} history={{ events: [], nextCursor: null }} mode={mode} userId="u1" program={program} coverage={coverage} /></ShellHeaderProvider>)
+}
+
+/** Lo que `getMiperCoverageData` entrega para la faena del ejemplo: un cargo sin evaluar y ningún factor del art. 7 con filas. */
+function coverageOf(overrides: Partial<MiperCoverageData["clocks"]> = {}): MiperCoverageData {
+  const factors = [{ id: "f-erg", code: "ergonomico" }, { id: "f-psi", code: "psicosocial" }]
+  return {
+    coverage: computeMiperCoverage({
+      roster: [{ workerPositionId: "wp1", name: "Administrativo", headcount: 2 }], coveredPositionIds: new Set(), catalog: factors.map((factor) => ({ ...factor, isActive: true })),
+      factorIdsWithRows: new Set(), entries: [{ activity: "Transporte", task: "Carga", position: "Conductor" }], incidents: [], period: 2026,
+    }),
+    positions: {
+      positions: [{ riskPositionId: "rp1", name: "Conductor", riskCount: 1, workerPositionId: null, workerPositionName: null, mappedBy: null, headcount: 0 }],
+      roster: [{ workerPositionId: "wp1", name: "Administrativo", headcount: 2, covered: false }], options: [{ id: "wp1", name: "Administrativo" }], coveredPositionIds: [],
+    },
+    clocks: { reviewDueAt: null, programDueAt: null, triggers: [], ...overrides },
+    factors, incidentDetailHidden: false,
+  }
 }
 
 const TASK = `tarea=${taskKeyOf({ activity: "Transporte", task: "Carga" })}`
@@ -323,5 +343,50 @@ describe("MiperWorkspaceView — presentación explícita", () => {
     expect(screen.queryByRole("tab", { name: "Inicio" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Nueva tarea" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Cambiar de faena" })).toBeNull()
+  })
+})
+
+describe("MiperWorkspaceView — cobertura, puestos y relojes (RIE-01, RIE-02, RIE-09)", () => {
+  it("Inicio trae «Cobertura de la MIPER» con lo que falta y, sin ella, la pantalla es la de antes", () => {
+    show("tab=resumen", workspaceOf(), editMode, programOf(), coverageOf())
+    expect(screen.getByRole("heading", { level: 2, name: "Cobertura de la MIPER" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Crear la tarea: Administrativo" })).toBeTruthy()
+  })
+  it("sin cobertura no hay tarjeta ni «Por puesto»", () => {
+    show("tab=resumen")
+    expect(screen.queryByText("Cobertura de la MIPER")).toBeNull()
+    cleanup()
+    show("vista=puesto")
+    expect(screen.queryByRole("button", { name: "Por puesto" })).toBeNull()
+  })
+  it("«Crear la tarea» abre «Nueva tarea» con el cargo precargado", () => {
+    show("tab=resumen", workspaceOf(), editMode, programOf(), coverageOf())
+    fireEvent.click(screen.getByRole("button", { name: "Crear la tarea: Administrativo" }))
+    const dialog = screen.getByRole("dialog", { name: "Nueva tarea" })
+    expect((within(dialog).getByRole("combobox", { name: "Puesto de trabajo" }) as HTMLInputElement).value).toBe("Administrativo")
+  })
+  it("una MIPER en revisión ve la cobertura en solo lectura: sin «Crear la tarea»", () => {
+    show("tab=resumen", workspaceOf(), { ...editMode, canEdit: false, canReviewTechnical: true }, programOf(), coverageOf())
+    expect(screen.getByRole("heading", { level: 2, name: "Cobertura de la MIPER" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Crear la tarea/ })).toBeNull()
+  })
+  it("?vista=puesto abre la tercera presentación con el puesto, su cargo y los cargos sin evaluar", () => {
+    show("vista=puesto", workspaceOf(), editMode, programOf(), coverageOf())
+    expect(screen.getByRole("button", { name: "Por puesto", pressed: true })).toBeTruthy()
+    expect(screen.getByRole("heading", { level: 3, name: "Conductor" })).toBeTruthy()
+    expect(screen.getByRole("heading", { level: 3, name: "Cargos de la nómina sin evaluar" })).toBeTruthy()
+    expect(screen.queryByRole("heading", { level: 3, name: "Transporte" })).toBeNull()
+  })
+  it("el encabezado dice hasta cuándo está vigente y cuántos días quedan para actualizar el programa", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-09T15:00:00.000Z"))
+    try {
+      show("", workspaceOf(), editMode, programOf(), coverageOf({ reviewDueAt: "2027-12-09", programDueAt: "2027-01-08" }))
+      expect(screen.getByText(/Vigente hasta 09-12-2027 · Programa por actualizar antes del 08-01-2027 \(quedan 30 días\)/)).toBeTruthy()
+    } finally { vi.useRealTimers() }
+  })
+  it("con un riesgo abierto el encabezado vuelve al rótulo del documento, sin relojes", () => {
+    show("fila=e1", workspaceOf(), editMode, programOf(), coverageOf({ reviewDueAt: "2027-12-09" }))
+    expect(screen.queryByText(/Vigente hasta/)).toBeNull()
   })
 })

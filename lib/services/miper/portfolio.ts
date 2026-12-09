@@ -25,7 +25,7 @@ import {
 } from "@/lib/prevention/miper/portfolio"
 import { programProgress, type OccurrenceOutcome } from "@/lib/prevention/miper/progress"
 import type { MiperSnapshot } from "@/lib/prevention/miper/snapshot"
-import { todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { activeProgramControlLinks } from "./program-links"
 import { buildRows, type MiperListRow } from "./queries"
 import { buildMiperSnapshots } from "./snapshots"
@@ -77,7 +77,7 @@ export async function listMiperPortfolio(access: MiperAccess): Promise<{ rows: M
       return {
         id: site.id, worksiteId: site.id, worksiteName: site.name, worksiteActive: site.isActive,
         matrix: null, vigente: null, status: "sin_miper", stateLabel: PORTFOLIO_STATUS_LABEL.sin_miper,
-        headcount: activeWorkers.get(site.id) ?? 0, headcountSource: "trabajadores", updatedAt: null, completeness: null,
+        headcount: activeWorkers.get(site.id) ?? 0, headcountSource: "trabajadores", updatedAt: null, reviewDueAt: null, completeness: null,
         classificationCounts: { tolerable: 0, moderate: 0, important: 0, intolerable: 0 },
         criticalWithoutControl: 0, requiresMyAction: false, myActions: [],
         submittedByName: null, programProgress: null,
@@ -100,6 +100,7 @@ export async function listMiperPortfolio(access: MiperAccess): Promise<{ rows: M
       headcount: matrix.headcountTotal ?? activeWorkers.get(site.id) ?? 0,
       headcountSource: matrix.headcountTotal === null ? "trabajadores" : "ficha",
       updatedAt: primary.updatedAt,
+      reviewDueAt: reviewDueOfPublished(pick.published ? matrixById.get(pick.published.id) : undefined),
       completeness: snapshot ? completenessOf(snapshot, linked.get(primary.id)) : null,
       classificationCounts: { ...primary.classificationCounts },
       criticalWithoutControl: pick.published ? critical.get(pick.published.id) ?? 0 : 0,
@@ -121,6 +122,12 @@ export async function listMiperWorksiteTargets(access: MiperAccess): Promise<Mip
     const primary = picks.get(site.id)?.primary ?? null
     return { worksiteId: site.id, worksiteName: site.name, matrixId: primary?.id ?? null, period: primary?.period ?? null }
   })
+}
+
+/** Misma regla que `workflow.ts` al sellar: `review_due_at` o, sin él, vigencia + 365 días. */
+function reviewDueOfPublished(matrix: MatrixRow | undefined): string | null {
+  if (!matrix) return null
+  return matrix.reviewDueAt ?? (matrix.effectiveFrom ? addDaysToPlainDate(matrix.effectiveFrom, 365) : null)
 }
 
 function matrixRef(row: MiperListRow, matrix: MatrixRow): MiperPortfolioMatrix {

@@ -21,8 +21,10 @@ import {
   PORTFOLIO_SUMMARY_HREF, portfolioHref, portfolioSummary,
   type MiperPortfolioAction, type MiperPortfolioMatrix, type MiperPortfolioRow, type MiperPortfolioStatus,
 } from "@/lib/prevention/miper/portfolio"
+import { daysUntil } from "@/lib/prevention/miper/coverage"
 import { progressPercent } from "@/lib/prevention/miper/progress"
-import { countOf, formatDate, formatQty } from "@/lib/utils"
+import { Badge } from "@/components/ui/badge"
+import { countOf, formatDate, formatQty, todayInChile } from "@/lib/utils"
 import { ImportMiperDialog } from "./import-dialog"
 import { NewMiperDialog, type CreationWorksite } from "./new-miper-dialog"
 import { Card } from "@/components/ui/card"
@@ -39,6 +41,7 @@ const STATUS_META: Record<MiperPortfolioStatus, StateMetaInput> = {
 const COLUMNS = [
   { key: "worksiteName", label: "Faena", sortable: true },
   { key: "status", label: "Estado" },
+  { key: "review", label: "Próxima revisión" },
   { key: "risk", label: "Riesgos" },
   { key: "pending", label: "Trabajo pendiente" },
   { key: "action", label: "Acción" },
@@ -124,6 +127,33 @@ function Completeness({ row }: { row: MiperPortfolioRow }) {
       <Progress value={complete} max={total} size="sm" label={`${row.worksiteName}: ${complete} de ${total} completos`} className="flex-1" />
       <span className="text-xs tabular-nums">{complete}/{total}</span>
     </span>
+  )
+}
+
+/**
+ * Fin de la vigencia de la MIPER vigente de la faena (`review_due_at`, art. 7 DS 44:
+ * al menos anual). Lo llena el servicio de la portada; sin él, o sin MIPER vigente, no hay fecha.
+ */
+const reviewDueOf = (row: MiperPortfolioRow): string | null => row.reviewDueAt ?? null
+
+/** «Próxima revisión» (RIE-09): la fecha, y en rojo con su insignia si ya venció. */
+function NextReview({ row }: { row: MiperPortfolioRow }) {
+  const due = reviewDueOf(row)
+  if (!due) return <span className="text-xs text-[var(--color-text-subtle)]">—</span>
+  const days = daysUntil(due, todayInChile())
+  if (days < 0) {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <Badge variant="danger">Vencida</Badge>
+        <span className="text-xs font-medium text-[var(--color-danger-ink)]">{formatDate(due)} · hace {countOf(-days, "día")}</span>
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-0.5 text-sm">
+      <p>{formatDate(due)}</p>
+      <p className="text-xs text-[var(--color-text-subtle)]">{days === 0 ? "vence hoy" : `quedan ${countOf(days, "día")}`}</p>
+    </div>
   )
 }
 
@@ -303,6 +333,7 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
             <TableRow key={row.id} data-worksite-id={row.worksiteId}>
               <TableCell><Worksite row={row} /></TableCell>
               <TableCell><State row={row} /></TableCell>
+              <TableCell><NextReview row={row} /></TableCell>
               <TableCell><RiskMix row={row} /></TableCell>
               <TableCell><PendingWork row={row} /></TableCell>
               <TableCell>{actionsFor(row)}</TableCell>
@@ -314,6 +345,7 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
               <Card as="article" aria-label={row.worksiteName} className="space-y-2 p-4">
                 <Worksite row={row} />
                 <State row={row} />
+                {reviewDueOf(row) && <div><p className="text-xs font-medium">Próxima revisión</p><NextReview row={row} /></div>}
                 {actionsFor(row)}
                 {row.matrix && <RiskMix row={row} />}
                 <Completeness row={row} />

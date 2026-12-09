@@ -22,6 +22,19 @@ describe("Factores de riesgo", () => {
     expect(deactivate).not.toHaveAttribute("title")
   })
 
+  it("muestra los factores del art. 7 con su nombre legible y su referencia normativa (RIE-07)", () => {
+    render(<ShellHeaderProvider><RiskFactorsAdmin factors={[
+      { id: "f1", code: "fisico_calor", name: "Calor (altas temperaturas, art. 98 bis DS 594)", sortOrder: 120, isActive: true, usageCount: 0 },
+      { id: "f2", code: "violencia_acoso", name: "Violencia y acoso, incluida la violencia externa", sortOrder: 140, isActive: true, usageCount: 0 },
+      { id: "f3", code: "mecanico", name: "Mecánico", sortOrder: 20, isActive: true, usageCount: 0 },
+    ]} /></ShellHeaderProvider>)
+    expect(screen.getByRole("columnheader", { name: "Referencia normativa" })).toBeTruthy()
+    expect(within(screen.getByRole("row", { name: /Calor/ })).getByText(/Art\. 7 DS 44; art\. 98 bis DS 594/)).toBeTruthy()
+    expect(within(screen.getByRole("row", { name: /Violencia y acoso/ })).getByText(/arts\. 211-F/)).toBeTruthy()
+    // Un factor sin referencia propia no inventa una.
+    expect(within(screen.getByRole("row", { name: /Mecánico/ })).getByText("—")).toBeTruthy()
+  })
+
   it("mantiene la operación de reactivación del catálogo", () => {
     actions.setRiskFactorActiveAction.mockResolvedValue({ ok: true })
     render(<ShellHeaderProvider><RiskFactorsAdmin factors={[{ id: "f1", code: "mecanico", name: "Mecánico", sortOrder: 1, isActive: false, usageCount: 12 }]} /></ShellHeaderProvider>)

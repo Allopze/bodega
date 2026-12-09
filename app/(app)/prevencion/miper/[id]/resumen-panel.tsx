@@ -6,11 +6,14 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Progress } from "@/components/ui/progress"
 import { SummaryBar, type SummaryLinkProps, type SummaryStat } from "@/components/ui/summary-bar"
+import type { MiperClocks, MiperCoverage } from "@/lib/prevention/miper/coverage"
 import type { ActivityNode } from "@/lib/prevention/miper/matrix-tree"
 import { progressPercent, type ProgramProgress } from "@/lib/prevention/miper/progress"
 import type { MiperEntrySnapshot } from "@/lib/prevention/miper/snapshot"
 import { hrefToMatrixOnly, hrefToProgramOnly, hrefToTab } from "@/lib/prevention/miper/workspace-url"
 import { countOf, formatPercent, formatQty } from "@/lib/utils"
+import { CoverageCard, ReviewTriggersCard } from "./coverage-card"
+import type { NewTaskPrefill } from "./new-task-dialog"
 import { RiskConcentration } from "./risk-concentration"
 import { revealActivity } from "./workspace-memory"
 import { scrollToWhenReady, WorkspaceLink } from "./workspace-nav"
@@ -33,8 +36,11 @@ function ReplaceWorkspaceLink({ href, className, children, ...rest }: SummaryLin
  *   es el dibujo del mismo conjunto que cuenta «Importantes e Intolerables».
  * - La completitud por actividad, con cada barra enlazada a su tarjeta en la
  *   matriz. Si la tarjeta estaba plegada, se despliega.
+ * - Bajo ella, «Cobertura de la MIPER» (RIE-01/02): si la matriz alcanza a la
+ *   faena, que es otra pregunta que «Datos completos». Y las revisiones abiertas
+ *   (RIE-09). Ambas son tarjetas, no cifras nuevas de la franja (A1).
  */
-export function ResumenPanel({ matrixId, rows, tree, incomplete, linkedControlIds, programProgress, residualLevels, editable, onNewTask }: {
+export function ResumenPanel({ matrixId, rows, tree, incomplete, linkedControlIds, programProgress, residualLevels, editable, onNewTask, coverage, triggers, onCreateTask }: {
   matrixId: string
   rows: readonly MiperEntrySnapshot[]
   /** El árbol completo (sin filtros) de la matriz: el orden del RE-04 y la cuenta por actividad. */
@@ -48,6 +54,12 @@ export function ResumenPanel({ matrixId, rows, tree, incomplete, linkedControlId
   residualLevels?: Readonly<Record<string, string>>
   editable: boolean
   onNewTask: () => void
+  /** Cobertura de la MIPER respecto de la faena; sin ella no se dibuja la tarjeta. */
+  coverage?: { coverage: MiperCoverage; incidentDetailHidden: boolean }
+  /** Disparadores de revisión abiertos. */
+  triggers?: MiperClocks["triggers"]
+  /** Abre «Nueva tarea» con la plantilla o el cargo del faltante. */
+  onCreateTask?: (prefill: NewTaskPrefill) => void
 }) {
   const pathname = usePathname()
   const params = useSearchParams()
@@ -129,6 +141,8 @@ export function ResumenPanel({ matrixId, rows, tree, incomplete, linkedControlId
           </ul>
         )}
       </Card>
+      {coverage && <CoverageCard coverage={coverage.coverage} editable={editable} incidentDetailHidden={coverage.incidentDetailHidden} onCreateTask={onCreateTask} />}
+      {triggers && <ReviewTriggersCard triggers={triggers} editable={editable} />}
     </div>
   )
 }

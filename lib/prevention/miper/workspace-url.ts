@@ -89,6 +89,9 @@ export const hrefWithoutMatrixFilter = (pathname: string, params: Params, key: M
 export const hrefToProgramOnly = (pathname: string, params: Params) =>
   hrefReplacing(pathname, params, NOT_PROGRAM_ONLY, { tab: "programa" })
 
+/** Las tres presentaciones de la matriz (`vista`): por actividad, lista de riesgos y por puesto (RIE-02). */
+export type MatrixPresentation = "estructura" | "resultados" | "puesto"
+
 /** Presentación independiente de filtros. Se conserva al abrir y volver de un riesgo. */
-export const hrefToMatrixPresentation = (pathname: string, params: Params, presentation: "estructura" | "resultados") =>
+export const hrefToMatrixPresentation = (pathname: string, params: Params, presentation: MatrixPresentation) =>
   href(pathname, params, { ...CLEAR_VIEW, vista: presentation })

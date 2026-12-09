@@ -8,16 +8,19 @@ import type { CompletenessIssue } from "@/lib/prevention/miper/completeness"
 import type { ActivityNode } from "@/lib/prevention/miper/matrix-tree"
 import { countOf } from "@/lib/utils"
 import type { EntryChange } from "@/lib/prevention/miper/snapshot"
+import type { MatrixPresentation } from "@/lib/prevention/miper/workspace-url"
 import { ActivitySection } from "./activity-section"
 import { BulkBar } from "./bulk-bar"
 import type { BulkContext } from "./bulk-shared"
 import { useRiskSelection } from "./use-risk-selection"
 import { readCollapsedActivities, useRestoreWorkspaceScroll, writeCollapsedActivities } from "./workspace-memory"
 
-export function MatrixView({ matrixId, tree, filtered, editable, incomplete, observed, changes, issuesByEntry, onNewTask, onClearFilters, toolbar, bulk, presentation, onPresentationChange }: {
+export function MatrixView({ matrixId, tree, filtered, editable, incomplete, observed, changes, issuesByEntry, onNewTask, onClearFilters, toolbar, bulk, presentation, onPresentationChange, positionView }: {
   matrixId: string
-  presentation?: "estructura" | "resultados"
-  onPresentationChange?: (presentation: "estructura" | "resultados") => void
+  presentation?: MatrixPresentation
+  onPresentationChange?: (presentation: MatrixPresentation) => void
+  /** La vista «Por puesto» (RIE-02). Sin ella el conmutador sigue con dos presentaciones. */
+  positionView?: ReactNode
   tree: ActivityNode[]; filtered: boolean; editable: boolean
   incomplete: ReadonlySet<string>; observed: ReadonlySet<string>; changes: Map<string, EntryChange>; issuesByEntry: Map<string, CompletenessIssue[]>
   onNewTask: () => void
@@ -28,7 +31,8 @@ export function MatrixView({ matrixId, tree, filtered, editable, incomplete, obs
   /** Acciones masivas (Fase D): sólo con edición y en resultados, con o sin filtros. */
   bulk?: BulkContext
 }) {
-  const results = presentation ? presentation === "resultados" : filtered
+  const byPosition = presentation === "puesto" && positionView !== undefined
+  const results = !byPosition && (presentation ? presentation === "resultados" : filtered)
   // Abrir una tarea desmonta la matriz: lo plegado se recuerda por matriz en
   // `sessionStorage`. Se lee en un efecto de layout —antes de pintar, sin
   // desfasar la hidratación— y se escribe en cada cambio.
@@ -51,26 +55,28 @@ export function MatrixView({ matrixId, tree, filtered, editable, incomplete, obs
   const selecting = Boolean(bulk) && results && selection.selecting
   return (
     <div className="space-y-3">
-      {toolbar?.({ filtered })}
+      {/* Los filtros son de la matriz por actividad y la lista: «Por puesto» muestra todos los puestos. */}
+      {!byPosition && toolbar?.({ filtered })}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold">{results ? "Lista de riesgos" : "Por actividades y tareas"}</h2>
-          <p className="text-xs text-[var(--color-text-muted)]">{results ? `${countOf(matching.length, "riesgo")}${filtered ? " con los filtros actuales" : " en toda la matriz"}` : filtered ? "Actividades y tareas con riesgos que coinciden con los filtros." : "Abre una tarea para consultar y completar sus riesgos."}</p>
+          <h2 className="text-sm font-semibold">{byPosition ? "Por puesto" : results ? "Lista de riesgos" : "Por actividades y tareas"}</h2>
+          <p className="text-xs text-[var(--color-text-muted)]">{byPosition ? "Los riesgos de cada puesto y su cargo en la nómina de la faena." : results ? `${countOf(matching.length, "riesgo")}${filtered ? " con los filtros actuales" : " en toda la matriz"}` : filtered ? "Actividades y tareas con riesgos que coinciden con los filtros." : "Abre una tarea para consultar y completar sus riesgos."}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {onPresentationChange && <SegmentedControl variant="segmented" ariaLabel="Presentación de la matriz" items={[
-            { key: "estructura", label: "Por actividad", active: !results, onClick: () => onPresentationChange("estructura") },
+            { key: "estructura", label: "Por actividad", active: !results && !byPosition, onClick: () => onPresentationChange("estructura") },
             { key: "resultados", label: "Lista de riesgos", active: results, onClick: () => onPresentationChange("resultados") },
+            ...(positionView !== undefined ? [{ key: "puesto", label: "Por puesto", active: byPosition, onClick: () => onPresentationChange("puesto") }] : []),
           ]} />}
-          {!results && tree.length > 0 && <Button size="sm" variant="secondary" onClick={toggleAll}>{collapsedAll ? "Expandir todo" : "Contraer todo"}</Button>}
-          {bulk && tree.length > 0 && (results || onPresentationChange) && <Button size="sm" variant="secondary" onClick={() => {
+          {!results && !byPosition && tree.length > 0 && <Button size="sm" variant="secondary" onClick={toggleAll}>{collapsedAll ? "Expandir todo" : "Contraer todo"}</Button>}
+          {!byPosition && bulk && tree.length > 0 && (results || onPresentationChange) && <Button size="sm" variant="secondary" onClick={() => {
             if (selecting) selection.stop()
             else { onPresentationChange?.("resultados"); selection.start() }
           }}>{selecting ? "Terminar selección" : "Seleccionar riesgos"}</Button>}
           {selecting && <Button size="sm" variant="ghost" onClick={selection.selectAll}>Seleccionar los {matching.length} resultados</Button>}
         </div>
       </div>
-      {tree.length === 0 ? (
+      {byPosition ? positionView : tree.length === 0 ? (
         filtered
           // La barra ya ofrece «Limpiar filtros»: el CTA del vacío dice lo que logra, no repite el nombre (QA A2, fila 6).
           ? <EmptyState title="Ningún riesgo coincide con los filtros" description="Quita algún filtro o cambia la búsqueda." action={<Button variant="secondary" onClick={onClearFilters}>Ver todos los riesgos</Button>} />

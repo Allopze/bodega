@@ -290,9 +290,9 @@ describe("MiperHome — filas", () => {
 })
 
 
-it("la portada desktop tiene cinco columnas, con «Riesgos» junto al estado, y abrir una faena lleva a Inicio", () => {
+it("la portada desktop tiene seis columnas, con «Próxima revisión» y «Riesgos» junto al estado, y abrir una faena lleva a Inicio", () => {
   show()
-  expect(tabla().getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["Faena", "Estado", "Riesgos", "Trabajo pendiente", "Acción"])
+  expect(tabla().getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["Faena", "Estado", "Próxima revisión", "Riesgos", "Trabajo pendiente", "Acción"])
   expect(tabla().getByRole("link", { name: "Faena A" })).toHaveAttribute("href", "/prevencion/miper/m-a?tab=resumen")
   expect(tabla().getByRole("link", { name: "Revisar · Faena B · 2026" })).toHaveAttribute("href", "/prevencion/miper/m-b?tab=revision")
 })
@@ -335,5 +335,37 @@ describe("MiperHome — barra de riesgos por faena (CHART-007)", () => {
   it("sin ninguna barra que explicar, tampoco hay leyenda", () => {
     show("", [ROWS[2]!])
     expect(screen.queryByRole("list", { name: "Clasificación del riesgo" })).toBeNull()
+  })
+})
+
+describe("MiperHome — Próxima revisión (RIE-09)", () => {
+  const withReview = (reviewDueAt: string | null) => ({ ...row({}), reviewDueAt }) as MiperPortfolioRow
+  const nextReviewCell = (name: string) => within(tabla().getByRole("row", { name: new RegExp(name) })).getAllByRole("cell")[2]!
+
+  it("una MIPER vigente con fecha futura la muestra con los días que quedan", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-09T15:00:00.000Z"))
+    try {
+      show("", [withReview("2027-12-09")])
+      expect(nextReviewCell("Faena A")).toHaveTextContent("09-12-2027")
+      expect(nextReviewCell("Faena A")).toHaveTextContent("quedan 365 días")
+      expect(within(nextReviewCell("Faena A")).queryByText("Vencida")).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
+
+  it("vencida va en rojo, con la insignia «Vencida» y los días de atraso", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-09T15:00:00.000Z"))
+    try {
+      show("", [withReview("2026-12-01")])
+      expect(within(nextReviewCell("Faena A")).getByText("Vencida")).toBeTruthy()
+      expect(nextReviewCell("Faena A")).toHaveTextContent("01-12-2026 · hace 8 días")
+    } finally { vi.useRealTimers() }
+  })
+
+  it("sin fecha (sin MIPER vigente o sin dato) no inventa una", () => {
+    show("", [withReview(null), ROWS[2]!])
+    expect(nextReviewCell("Faena A")).toHaveTextContent("—")
+    expect(nextReviewCell("Faena C")).toHaveTextContent("—")
   })
 })

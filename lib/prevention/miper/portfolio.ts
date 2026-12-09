@@ -48,6 +48,8 @@ export type MiperPortfolioRow = {
   headcount: number
   headcountSource: "ficha" | "trabajadores"
   updatedAt: string | null
+  /** Próxima revisión anual de la MIPER vigente (RIE-09): `review_due_at` o, sin él, vigencia + 365 días. `null` = sin vigente. */
+  reviewDueAt?: string | null
   /** Riesgos sin errores ÷ riesgos (la regla de «Completos x de y»). `null`: sin MIPER o metodología anterior. */
   completeness: { complete: number; total: number } | null
   /**

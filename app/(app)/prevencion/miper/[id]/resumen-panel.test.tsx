@@ -200,3 +200,52 @@ describe("ResumenPanel — completitud por actividad", () => {
     }
   })
 })
+
+describe("ResumenPanel — Cobertura de la MIPER y revisiones abiertas (RIE-01, RIE-09)", () => {
+  const COVERAGE = {
+    coverage: {
+      rows: [
+        { key: "positions" as const, label: "Puestos de la nómina sin riesgos", missing: 1, items: [{ id: "p1", label: "Operador de grúa", detail: "2 personas activas", action: { kind: "new-task" as const, templateCode: "CHB-GRUA", position: "Operador de grúa" } }] },
+        { key: "factors" as const, label: "Factores del art. 7 sin ninguna fila", missing: 0, items: [] },
+        { key: "baseline" as const, label: "Actividades de Chome sin tarea (referencia)", missing: 0, items: [] },
+        { key: "incidents" as const, label: "Accidentes y enfermedades del período sin reflejar", missing: 0, items: [] },
+      ],
+      totalMissing: 1, allCovered: false,
+    },
+    incidentDetailHidden: false,
+  }
+
+  it("monta «Cobertura de la MIPER» debajo de «Datos completos por actividad», como tarjeta y no como quinta cifra", () => {
+    nav.query = ""
+    render(<ResumenPanel matrixId="m1" rows={ROWS} tree={treeOf(ROWS, INCOMPLETE)} incomplete={INCOMPLETE} linkedControlIds={new Set()} programProgress={PROGRESS} editable onNewTask={vi.fn()} coverage={COVERAGE} />)
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)
+    expect(headings.indexOf("Cobertura de la MIPER")).toBe(headings.indexOf("Datos completos por actividad") + 1)
+    expect(screen.getByText("Falta 1")).toBeTruthy()
+    // Siguen siendo cuatro cifras en la franja (A1).
+    expect(screen.getAllByRole("link", { name: /^(Datos completos|Importantes e Intolerables|No controlados|Avance del plan)/ })).toHaveLength(4)
+  })
+
+  it("«Crear la tarea» del faltante abre «Nueva tarea» con el cargo", () => {
+    const onCreateTask = vi.fn()
+    nav.query = ""
+    render(<ResumenPanel matrixId="m1" rows={ROWS} tree={treeOf(ROWS, INCOMPLETE)} incomplete={INCOMPLETE} linkedControlIds={new Set()} programProgress={PROGRESS} editable onNewTask={vi.fn()} coverage={COVERAGE} onCreateTask={onCreateTask} />)
+    fireEvent.click(screen.getByRole("button", { name: "Crear la tarea: Operador de grúa" }))
+    expect(onCreateTask).toHaveBeenCalledWith({ templateCode: "CHB-GRUA", position: "Operador de grúa" })
+  })
+
+  it("sin cobertura (MIPER sin esos datos) la pantalla es la de antes", () => {
+    show("")
+    expect(screen.queryByText("Cobertura de la MIPER")).toBeNull()
+    expect(screen.queryByText("Revisiones abiertas")).toBeNull()
+  })
+
+  it("lista las revisiones abiertas con «Iniciar nueva versión» sólo para quien edita", () => {
+    const triggers = [{ id: "t1", type: "work_accident", description: "Accidente en el taller", dueAt: "2999-01-10", status: "pending" }]
+    nav.query = ""
+    const { rerender } = render(<ResumenPanel matrixId="m1" rows={ROWS} tree={treeOf(ROWS, INCOMPLETE)} incomplete={INCOMPLETE} linkedControlIds={new Set()} programProgress={PROGRESS} editable onNewTask={vi.fn()} triggers={triggers} />)
+    expect(screen.getByRole("heading", { level: 2, name: "Revisiones abiertas" })).toBeTruthy()
+    expect(screen.getByRole("link", { name: /Iniciar nueva versión/ })).toBeTruthy()
+    rerender(<ResumenPanel matrixId="m1" rows={ROWS} tree={treeOf(ROWS, INCOMPLETE)} incomplete={INCOMPLETE} linkedControlIds={new Set()} programProgress={PROGRESS} editable={false} onNewTask={vi.fn()} triggers={triggers} />)
+    expect(screen.queryByRole("link", { name: /Iniciar nueva versión/ })).toBeNull()
+  })
+})

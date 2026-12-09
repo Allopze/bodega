@@ -10,6 +10,7 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { DataTable } from "@/components/ui/data-table"
 import { TableCell, TableRow } from "@/components/ui/table"
+import { FACTOR_ART7_REFERENCE } from "@/lib/prevention/miper/coverage"
 import { countOf } from "@/lib/utils"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { saveRiskFactorAction, setRiskFactorActiveAction } from "../actions"
@@ -37,7 +38,7 @@ export function RiskFactorsAdmin({ factors }: { factors: Factor[] }) {
     }), () => setEditing(null))
   }
   return (
-    <PageContainer width="form">
+    <PageContainer width="workbench">
       <PageHeader
         title="Factores de riesgo"
         description="Administra las categorías con que se identifican los peligros. Desactivar una categoría conserva los riesgos que ya la utilizan."
@@ -50,6 +51,7 @@ export function RiskFactorsAdmin({ factors }: { factors: Factor[] }) {
           { key: "sortOrder", label: "Orden", numeric: true },
           { key: "name", label: "Factor" },
           { key: "code", label: "Código" },
+          { key: "reference", label: "Referencia normativa" },
           { key: "usageCount", label: "En uso", numeric: true },
           { key: "isActive", label: "Estado" },
           { key: "actions", label: "" },
@@ -64,6 +66,7 @@ export function RiskFactorsAdmin({ factors }: { factors: Factor[] }) {
             <TableCell className="tabular-nums">{factor.sortOrder}</TableCell>
             <TableCell>{factor.name}</TableCell>
             <TableCell className="font-mono text-xs">{factor.code}</TableCell>
+            <TableCell className="text-xs text-[var(--color-text-muted)]">{FACTOR_ART7_REFERENCE[factor.code] ?? "—"}</TableCell>
             <TableCell className="tabular-nums">{factor.usageCount}</TableCell>
             <TableCell>{factor.isActive ? "Activo" : "Desactivado"}</TableCell>
             <TableCell className="text-right">

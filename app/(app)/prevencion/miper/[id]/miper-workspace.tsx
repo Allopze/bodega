@@ -9,6 +9,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { checkMiperCompleteness, issuesByEntry } from "@/lib/prevention/miper/completeness"
+import { clocksDescription } from "@/lib/prevention/miper/coverage"
 import type { EditorStep } from "@/lib/prevention/miper/entry-navigation"
 import { filterRows } from "@/lib/prevention/miper/grid-view"
 import { hasEntryFilters, MATRIX_FILTER_KEYS, parseMatrixFilters } from "@/lib/prevention/miper/matrix-filters"
@@ -19,15 +20,17 @@ import { changesByEntry, type EntryChange } from "@/lib/prevention/miper/snapsho
 import { hrefToEntry, hrefToMatrixPresentation, hrefToFicha, hrefToMatrixOnly, hrefToTab, readWorkspaceView, type WorkspaceTab } from "@/lib/prevention/miper/workspace-url"
 import type { WorkspaceMode } from "@/lib/prevention/miper/workspace-mode"
 import type { ProgramWorkspace } from "@/lib/services/miper/program-queries"
+import type { MiperCoverageData } from "@/lib/services/miper/coverage"
 import type { MiperWorkspace } from "@/lib/services/miper/queries"
-import { countOf } from "@/lib/utils"
+import { countOf, formatDate, todayInChile } from "@/lib/utils"
 import { openMiperRoundAction } from "../actions"
 import { FichaSheet } from "./ficha-sheet"
 import { HistoryPanel, type HistoryPanelProps } from "./history-panel"
 import { MatrixFiltersBar, useMatrixFilterNavigation } from "./matrix-filters-bar"
 import { MatrixView } from "./matrix-view"
-import { NewTaskDialog } from "./new-task-dialog"
+import { NewTaskDialog, type NewTaskPrefill } from "./new-task-dialog"
 import { NextStepCard } from "./next-step-card"
+import { PositionView } from "./position-view"
 import { ProgramPageActions, ProgramPanel } from "./program-panel"
 import { ReviewPanel, UnreadableRoundNotice } from "./review-panel"
 import { ResumenPanel } from "./resumen-panel"
@@ -40,6 +43,7 @@ import type { BulkContext } from "./bulk-shared"
 import { WorkflowBar } from "./workflow-bar"
 import { WorksiteSwitcher } from "./worksite-switcher"
 import { navigateWorkspace, WorkspaceLink } from "./workspace-nav"
+import { InformAffectedPositionsButton } from "@/components/prevention/inform-affected-positions"
 
 /**
  * Espacio de trabajo de la MIPER (spec 2026-10-02 §3–§5): matriz por actividad
@@ -48,8 +52,20 @@ import { navigateWorkspace, WorkspaceLink } from "./workspace-nav"
  * (`workspace-nav.tsx`): las filas ya están aquí y un fetch RSC por clic las
  * reiniciaba. Sólo crear, duplicar o borrar riesgos pide datos nuevos.
  */
-export function MiperWorkspaceView({ workspace, history, mode, userId, program }: {
+export function MiperWorkspaceView({ workspace, history, mode, userId, program, coverage = null, canInformPositions = false }: {
   workspace: MiperWorkspace; history: HistoryPanelProps["history"]; mode: WorkspaceMode; userId: string
+  /**
+   * Art. 15 DS 44: con la MIPER vigente, quien registra la información de riesgos
+   * puede abrir los registros pendientes de los puestos que describe (lo decide `page.tsx`).
+   */
+  canInformPositions?: boolean
+  /**
+   * Cobertura de la MIPER respecto de la faena, sus puestos y los relojes de
+   * revisión (RIE-01, RIE-02, RIE-09), cargada por `page.tsx`. Sin ella (una
+   * MIPER legacy sin filas, o un llamador que no la carga) la pantalla se
+   * comporta como antes: sin tarjeta, sin «Por puesto» y sin «Vigente hasta».
+   */
+  coverage?: MiperCoverageData | null
   /**
    * El Programa de Trabajo, cargado por `page.tsx` junto con la matriz. Se lee
    * SIEMPRE de props, nunca se copia a un `useState`: Atrás restaura payloads
@@ -112,13 +128,19 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program }
     return parsed.factorId !== "all" && !workspace.riskFactors.some((factor) => factor.id === parsed.factorId) ? { ...parsed, factorId: "all" } : parsed
   }, [searchParams, workspace.riskFactors])
   const filtered = hasEntryFilters(filters)
-  const presentation = searchParams.get("vista") === "estructura" ? "estructura" : searchParams.get("vista") === "resultados" || filtered ? "resultados" : "estructura"
+  const vista = searchParams.get("vista")
+  const presentation = vista === "puesto" && coverage ? "puesto" : vista === "estructura" ? "estructura" : vista === "resultados" || filtered ? "resultados" : "estructura"
   const { setFilter, setFilters } = useMatrixFilterNavigation()
   // `serverRows` con identidad estable entre fotos: `source.entries`, nunca un `.map` armado aquí.
   const autosave = useEntryAutosave({ matrixId: workspace.matrix.id, entryVersions: workspace.entryVersions, setRows, riskFactors: workspace.riskFactors, serverRows: source.entries })
   useEffect(() => { knownVersionOf.current = autosave.versionOf }, [autosave.versionOf])
   const editable = mode.canEdit && !reviewing
   const [newTaskOpen, setNewTaskOpen] = useState(false)
+  // La cobertura abre «Nueva tarea» con una plantilla; los demás botones la abren en blanco.
+  const [newTaskPrefill, setNewTaskPrefill] = useState<NewTaskPrefill | null>(null)
+  const openNewTask = () => { setNewTaskPrefill(null); setNewTaskOpen(true) }
+  const openNewTaskFrom = (prefill: NewTaskPrefill) => { setNewTaskPrefill(prefill); setNewTaskOpen(true) }
+  const factorIdByCode = useMemo(() => Object.fromEntries((coverage?.factors ?? []).map((factor) => [factor.code, factor.id])), [coverage?.factors])
   // Acciones masivas (Fase D): sólo quien edita; sin esto no hay «Seleccionar».
   const bulk: BulkContext | undefined = editable
     ? { matrixId: workspace.matrix.id, sync: autosave, setRows, riskFactors: workspace.riskFactors, responsibleOptions: workspace.responsibleOptions, measureSuggestions: workspace.dictionaries.measures, dictionaries: workspace.dictionaries, controlVersions: workspace.controlVersions }
@@ -154,6 +176,8 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program }
   const showStep = step !== null && (!view.entryId || step.scope === "everywhere")
   const showReviewing = reviewing && !view.entryId && view.tab !== "revision"
   const worksiteLabel = [workspace.matrix.worksiteName, workspace.matrix.period].filter(Boolean).join(" ")
+  // «Vigente hasta …» y el reloj de 30 días del programa (art. 8 DS 44): el reloj de la matriz es de la MIPER, no del riesgo abierto.
+  const clocksText = coverage && !view.entryId ? clocksDescription(coverage.clocks, todayInChile(), formatDate) : null
 
   return (
     <PageContainer width="workbench">
@@ -162,7 +186,7 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program }
         // Identidad estable del documento: el subtítulo cambiaba de naturaleza por
         // pestaña (código, instrucción) y en el plan nombraba un Programa de Trabajo
         // que el cuerpo decía que aún no existía (auditoría UI 2026-10-04, n.º 17).
-        description={view.entryId ? workspace.label : `${workspace.label} · MIPER RE-04`}
+        description={view.entryId ? workspace.label : [`${workspace.label} · MIPER RE-04`, clocksText].filter(Boolean).join(" · ")}
         breadcrumb={<Breadcrumbs items={[{ label: "Prevención", href: "/prevencion" }, { label: "MIPER", href: "/prevencion/miper" }, { label: worksiteLabel }]} />}
         actions={view.entryId ? (
           <div className="flex flex-wrap items-center gap-2">
@@ -173,7 +197,8 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program }
           <div className="flex flex-wrap items-center gap-2">
             <WorksiteSwitcher currentWorksiteId={workspace.matrix.worksiteId} />
             {view.tab === "programa" && !view.activityId && <ProgramPageActions matrixId={workspace.matrix.id} mode={mode} users={workspace.responsibleOptions} program={program} />}
-            {editable && atRoot && (view.tab === "matriz" || view.tab === "resumen") && <Button variant="secondary" onClick={() => setNewTaskOpen(true)}>Nueva tarea</Button>}
+            {editable && atRoot && (view.tab === "matriz" || view.tab === "resumen") && <Button variant="secondary" onClick={openNewTask}>Nueva tarea</Button>}
+            {canInformPositions && atRoot && view.tab === "resumen" && <InformAffectedPositionsButton matrixId={workspace.matrix.id} />}
             <WorkflowBar workspace={workspace} mode={mode} issues={issues} openObservations={openObservations} onOpenEntry={openEntry} onOpenFicha={openFicha} />
           </div>
         )}
@@ -205,7 +230,8 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program }
         )}
         <TabsContent value="resumen">
           <ResumenPanel matrixId={workspace.matrix.id} rows={rows} tree={fullTree} incomplete={incomplete} linkedControlIds={linkedControlIds} programProgress={program.progress}
-            residualLevels={workspace.residualLevels} editable={editable} onNewTask={() => setNewTaskOpen(true)} />
+            residualLevels={workspace.residualLevels} editable={editable} onNewTask={openNewTask}
+            coverage={coverage ? { coverage: coverage.coverage, incidentDetailHidden: coverage.incidentDetailHidden } : undefined} triggers={coverage?.clocks.triggers} onCreateTask={openNewTaskFrom} />
         </TabsContent>
         <TabsContent value="matriz" className="space-y-3">
           {view.entryId ? (
@@ -224,7 +250,8 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program }
                 pendingActive={filters.onlyIncomplete}
                 onTogglePending={() => setFilter("completitud", filters.onlyIncomplete ? null : "pendientes")} />
               <MatrixView presentation={presentation} onPresentationChange={(next) => navigateWorkspace(hrefToMatrixPresentation(pathname, searchParams, next), "replace")} matrixId={workspace.matrix.id} tree={tree} filtered={filtered} editable={editable} incomplete={incomplete} observed={observedEntryIds} changes={changes} issuesByEntry={entryIssues} bulk={bulk}
-                onNewTask={() => setNewTaskOpen(true)}
+                onNewTask={openNewTask}
+                positionView={coverage ? <PositionView matrixId={workspace.matrix.id} rows={rows} positions={coverage.positions} editable={editable} /> : undefined}
                 onClearFilters={() => setFilters(Object.fromEntries(MATRIX_FILTER_KEYS.map((key) => [key, null])))}
                 toolbar={({ filtered: isFiltered }) => (
                   <MatrixFiltersBar filters={filters} riskFactors={workspace.riskFactors} hasBaseline={baseline !== null} filtered={isFiltered} />
@@ -237,7 +264,7 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program }
         <TabsContent value="historial"><HistoryPanel workspace={workspace} history={history} /></TabsContent>
       </Tabs>
       <FichaSheet open={view.ficha} onClose={closeFicha} workspace={workspace} editable={editable} />
-      <NewTaskDialog open={newTaskOpen} onOpenChange={setNewTaskOpen} matrixId={workspace.matrix.id} rows={rows} dictionaries={workspace.dictionaries} />
+      <NewTaskDialog open={newTaskOpen} onOpenChange={setNewTaskOpen} matrixId={workspace.matrix.id} rows={rows} dictionaries={workspace.dictionaries} prefill={newTaskPrefill} factorIdByCode={factorIdByCode} />
     </PageContainer>
   )
 }

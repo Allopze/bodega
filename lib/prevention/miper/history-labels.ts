@@ -12,6 +12,7 @@ const LABELS: Record<string, string> = {
   created: "MIPER creada",
   header_updated: "Antecedentes modificados",
   entry_created: "Riesgo agregado",
+  position_mapped: "Puesto asociado a un cargo de la nómina",
   entry_updated: "Riesgo modificado",
   entry_duplicated: "Riesgo duplicado",
   entry_deleted: "Riesgo eliminado",

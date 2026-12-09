@@ -11,6 +11,7 @@ vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import type { BulkContext } from "./bulk-shared"
 import { MatrixView } from "./matrix-view"
+import type { MatrixPresentation } from "@/lib/prevention/miper/workspace-url"
 
 const e = (id: string, rowNumber: number, activity: string, task: string) => ({ id, rowNumber, activity, task, position: "P", location: null, exposedFemale: 0, exposedMale: 1, exposedOther: 0, riskFactorId: null, riskFactor: null, isRoutine: true, hazard: `Peligro ${id}`, risk: "R", probableDamage: "D", probability: 1, consequence: 1, magnitude: 1, classification: "tolerable", controlledStatus: "yes", controls: [] }) as MiperEntrySnapshot
 const rows = [e("a", 1, "Transporte", "Carga"), e("b", 2, "Transporte", "Descarga"), e("c", 3, "Oficina", "Archivo")]
@@ -132,7 +133,7 @@ it("Seleccionar riesgos abre resultados completos sin filtros y volver a estruct
     measureSuggestions: [], dictionaries: { activities: [], tasks: [], positions: [], locations: [] }, controlVersions: {},
   }
   function Example() {
-    const [presentation, setPresentation] = useState<"estructura" | "resultados">("estructura")
+    const [presentation, setPresentation] = useState<MatrixPresentation>("estructura")
     return <MatrixView {...base} bulk={bulk} tree={buildMatrixTree(rows, { ...ctx, matching: null })} filtered={false} presentation={presentation} onPresentationChange={setPresentation} />
   }
   render(<Example />)
@@ -150,4 +151,34 @@ it("Seleccionar riesgos abre resultados completos sin filtros y volver a estruct
   fireEvent.click(screen.getByRole("button", { name: "Por actividad" }))
   expect(screen.queryByRole("checkbox")).toBeNull()
   expect(screen.queryByRole("region", { name: "Acciones sobre la selección" })).toBeNull()
+})
+
+describe("MatrixView — tercera presentación «Por puesto» (RIE-02)", () => {
+  const tree = () => buildMatrixTree(rows, { ...ctx, matching: null })
+  it("sin la vista de puestos el conmutador sigue con dos presentaciones", () => {
+    render(<MatrixView {...base} tree={tree()} filtered={false} presentation="estructura" onPresentationChange={vi.fn()} />)
+    expect(screen.getByRole("group", { name: "Presentación de la matriz" }).querySelectorAll("button")).toHaveLength(2)
+    expect(screen.queryByRole("button", { name: "Por puesto" })).toBeNull()
+  })
+  it("con ella suma «Por puesto» y lo pide al conmutador", () => {
+    const onChange = vi.fn()
+    render(<MatrixView {...base} tree={tree()} filtered={false} presentation="estructura" onPresentationChange={onChange} positionView={<p>vista de puestos</p>} />)
+    expect(screen.getAllByRole("button", { name: /^(Por actividad|Lista de riesgos|Por puesto)$/ }).map((button) => button.textContent)).toEqual(["Por actividad", "Lista de riesgos", "Por puesto"])
+    fireEvent.click(screen.getByRole("button", { name: "Por puesto" }))
+    expect(onChange).toHaveBeenCalledWith("puesto")
+  })
+  it("en «Por puesto» muestra sólo esa vista: sin árbol, sin «Contraer todo», sin «Seleccionar riesgos» y sin la barra de filtros", () => {
+    render(<MatrixView {...base} tree={tree()} filtered={false} presentation="puesto" onPresentationChange={vi.fn()} positionView={<p>vista de puestos</p>} toolbar={() => <p>barra de filtros</p>} />)
+    expect(screen.getByRole("heading", { name: "Por puesto" })).toBeTruthy()
+    expect(screen.getByText("vista de puestos")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Por puesto" }).getAttribute("aria-pressed")).toBe("true")
+    expect(screen.getByRole("button", { name: "Por actividad" }).getAttribute("aria-pressed")).toBe("false")
+    expect(screen.queryByRole("heading", { level: 3, name: /Transporte/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Contraer todo" })).toBeNull()
+    expect(screen.queryByText("barra de filtros")).toBeNull()
+  })
+  it("«Por puesto» sin la vista disponible cae en la presentación por actividad", () => {
+    render(<MatrixView {...base} tree={tree()} filtered={false} presentation="puesto" />)
+    expect(screen.getByRole("heading", { level: 3, name: /Transporte/ })).toBeTruthy()
+  })
 })
