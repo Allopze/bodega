@@ -218,6 +218,8 @@ async function completeFlowMatrix(period: number) {
       activity: "Transporte", task: "Descarga", position: "Conductor", riskFactorId: "riskfactor-mecanico",
       hazard: "Camión en pendiente", risk: "Volcamiento", probableDamage: "Politraumatismo",
       probability: 2, consequence: 4, controlledStatus: "partial", isRoutine: true,
+      // RIE-04: un Importante o Intolerable no se envía sin el residual.
+      residualProbability: 1, residualConsequence: 2,
     },
   }, author)
   const control = await entries.saveMiperControl({

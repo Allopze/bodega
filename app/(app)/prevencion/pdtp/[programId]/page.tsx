@@ -62,7 +62,8 @@ import { ProgramVersionHistoryCard } from "./program-version-history"
 import { CreatePdtpRevisionButton } from "./create-pdtp-revision-button"
 import { ProgramAcknowledgmentBeacon } from "./program-acknowledgment-beacon"
 import { ProgramDiffusionCard } from "./program-diffusion-card"
-import { getPdtpProgramDiffusionStatus } from "@/lib/services/pdtp/program-acknowledgments"
+import { getPdtpProgramDiffusionRecords, getPdtpProgramDiffusionStatus } from "@/lib/services/pdtp/program-acknowledgments"
+import { programDiffusionGaps } from "@/lib/prevention/pdtp/program-diffusion"
 import { WhoCanApprove } from "@/components/prevention/who-can-approve"
 import { getActiveExpert } from "@/lib/services/prevention-experts"
 import { countPdtpExecutionsAwaitingApproval, getPdtpPeriodCloseBlockers } from "@/lib/services/pdtp/period-closures"
@@ -172,12 +173,20 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
 
   // PRG-01 / PRG-03 / PRG-07: MIPER vigente cubierta por el programa, contenido
   // mínimo de los arts. 8, 13 y 16 y relojes de 30 días, acotados al alcance.
-  const [miper, minimumContent, company] = await Promise.all([
+  const [miper, minimumContent, company, diffusionRecords] = await Promise.all([
     getPdtpMiperOverview(programId, worksiteIds),
     program.status === "draft" ? getPdtpMinimumContentReview(programId) : Promise.resolve([]),
     program.status === "draft" || program.status === "in_review" ? getCompanyProfile() : Promise.resolve(null),
+    program.status === "in_review" ? getPdtpProgramDiffusionRecords(programId) : Promise.resolve(null),
   ])
   const activateBlockers = program.status === "in_review" ? pdtpMiperCoverageBlockers(miper.coverageAll) : []
+  // PRG-04: antes de activar, avisa (sin bloquear) si falta la difusión o la remisión al CPHS.
+  const diffusionGaps = diffusionRecords ? programDiffusionGaps({ programActive: false, ...diffusionRecords }) : null
+  const diffusionNotice = !diffusionGaps || (!diffusionGaps.missingDiffusion && !diffusionGaps.missingRemission)
+    ? null
+    : `${diffusionGaps.missingDiffusion && diffusionGaps.missingRemission
+      ? "Falta registrar la difusión a la dotación y la remisión al comité."
+      : diffusionGaps.missingDiffusion ? "Falta registrar la difusión a la dotación." : "Falta registrar la remisión al comité."} El art. 8 del DS 44 las pide antes de implementar el programa.`
 
   const canApprove = can(session, "prevention:pdtp:approve")
   const canClosePeriod = can(session, "prevention:pdtp:close_period")
@@ -309,6 +318,22 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
                 initialBlockers={closeBlockers}
               />
             )}
+            {/* PRG-15: los dos exportes que se entregan al fiscalizador van a la
+                vista, no escondidos en «Más acciones». */}
+            <a href={exportRe36Href} download className={buttonVariants({ variant: "secondary", size: "sm" })}>
+              <EXPORT_ICON size={14} aria-hidden />
+              RE-36 (formato de programa de trabajo preventivo)
+            </a>
+            {selectedWorksiteId && (
+              <a
+                href={`/api/prevencion/pdtp/expediente-auditor?programId=${programId}&faena=${selectedWorksiteId}`}
+                download
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                <EXPORT_ICON size={14} aria-hidden />
+                Descargar para fiscalización (Excel)
+              </a>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger
                 type="button"
@@ -326,12 +351,6 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
                     <Wrench size={14} />
                     Habilitar actividades
                   </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <a href={exportRe36Href} download className="flex items-center gap-2">
-                    <EXPORT_ICON size={14} aria-hidden />
-                    Exportar RE-36
-                  </a>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <a href={exportPlanoHref} download className="flex items-center gap-2">
@@ -357,14 +376,6 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
                     Evaluación anual
                   </Link>
                 </DropdownMenuItem>
-                {selectedWorksiteId && (
-                  <DropdownMenuItem asChild>
-                    <a href={`/api/prevencion/pdtp/expediente-auditor?programId=${programId}&faena=${selectedWorksiteId}`} download className="flex items-center gap-2">
-                      <EXPORT_ICON size={14} aria-hidden />
-                      Expediente auditor
-                    </a>
-                  </DropdownMenuItem>
-                )}
                 {canManageProgram && program.status === "draft" && (
                   <DropdownMenuItem asChild>
                     <Link href={`/prevencion/pdtp/${programId}/editar`} className="flex items-center gap-2">
@@ -446,6 +457,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
           submitWarnings={submitWarnings}
           activateBlockers={activateBlockers}
           minimumContent={minimumContent}
+          diffusionNotice={diffusionNotice}
           companyName={company?.name ?? null}
           yearClose={yearClose && canManageLifecycle ? {
             year: yearClose.year,

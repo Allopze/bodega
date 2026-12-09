@@ -40,7 +40,7 @@ async function completeMatrix(period: number, options: { linked?: boolean } = {}
     adherentNumber: null, worksiteName: "Faena W", siteRepresentativeUserId: null, siteRepresentativeName: "Juan Pérez",
     headcountTotal: 5, headcountMale: 4, headcountFemale: 1, headcountOther: 0, participationSummary: "", consultationEvidenceReference: "",
   }, author)
-  const e = await entries.saveMiperEntry({ matrixId: id, values: { activity: "Transporte", task: "Descarga", position: "Conductor", riskFactorId: "riskfactor-mecanico", hazard: "Camión en pendiente", risk: "Volcamiento", probableDamage: "Politraumatismo", probability: 2, consequence: 4, controlledStatus: "partial", isRoutine: true } }, author)
+  const e = await entries.saveMiperEntry({ matrixId: id, values: { activity: "Transporte", task: "Descarga", position: "Conductor", riskFactorId: "riskfactor-mecanico", hazard: "Camión en pendiente", risk: "Volcamiento", probableDamage: "Politraumatismo", probability: 2, consequence: 4, controlledStatus: "partial", isRoutine: true, residualProbability: 1, residualConsequence: 2 } }, author)
   const control = await entries.saveMiperControl({ matrixId: id, entryId: e.id, values: { hierarchy: "administrative", description: "Procedimiento de descarga en pendiente", responsibleName: "Supervisor", dueDate: `${period}-06-30` } }, author)
   if (options.linked ?? true) await linkMeasureToProgram(id, control.id, `${period}-03-01`)
   return { id, entryId: e.id, controlId: control.id }
@@ -167,7 +167,7 @@ describe("flujo MIPER de extremo a extremo (servicio)", () => {
     const { id, controlId } = await completeMatrix(2036, { linked: false }) // P2×C4 = Importante
     let m = await matrixRow(id)
     await expect(wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author))
-      .rejects.toThrow(/Importante exige una medida vinculada a una actividad del programa de trabajo/)
+      .rejects.toThrow(/Importante no controlado exige una medida vinculada a una actividad del programa de trabajo/)
     await linkMeasureToProgram(id, controlId, "2036-03-01")
     m = await matrixRow(id)
     await wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author)

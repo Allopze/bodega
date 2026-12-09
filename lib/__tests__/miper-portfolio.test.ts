@@ -127,6 +127,7 @@ beforeAll(async () => {
   const completo = {
     activity: "Mantención", task: "Cambio de neumático", position: "Mecánico", riskFactorId: "riskfactor-mecanico",
     risk: "Aplastamiento", probableDamage: "Amputación", controlledStatus: "partial", isRoutine: true, probability: 4, consequence: 4,
+    residualProbability: 1, residualConsequence: 2,
   } as const
   const enActividadViva = await saveMiperEntry({ matrixId: borradorA, values: { ...completo, hazard: "Neumático presurizado" } }, prevencion)
   const medidaViva = await saveMiperControl({ matrixId: borradorA, entryId: enActividadViva.id, values: { hierarchy: "engineering", description: "Jaula de inflado", responsibleUserId: "u-prev", dueDate: "2027-06-30" } }, prevencion)

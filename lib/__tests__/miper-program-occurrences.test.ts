@@ -49,7 +49,7 @@ async function completeMatrix(period: number) {
   }, author)
   const entry = await entries.saveMiperEntry({
     matrixId: id,
-    values: { activity: "Transporte", task: "Descarga", position: "Conductor", riskFactorId: "riskfactor-mecanico", hazard: "Camión en pendiente", risk: "Volcamiento", probableDamage: "Politraumatismo", probability: 2, consequence: 4, controlledStatus: "partial", isRoutine: true },
+    values: { activity: "Transporte", task: "Descarga", position: "Conductor", riskFactorId: "riskfactor-mecanico", hazard: "Camión en pendiente", risk: "Volcamiento", probableDamage: "Politraumatismo", probability: 2, consequence: 4, controlledStatus: "partial", isRoutine: true, residualProbability: 1, residualConsequence: 2 },
   }, author)
   const control = await entries.saveMiperControl({
     matrixId: id, entryId: entry.id, values: { hierarchy: "administrative", description: "Procedimiento de descarga en pendiente", responsibleName: "Supervisor", dueDate: `${period}-06-30` },
