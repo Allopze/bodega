@@ -538,7 +538,7 @@ export function useInspectionSaveChannel({
         ? {
             result: act.result,
             restrictions: act.restrictions || null,
-            signatures: act.signatures.filter((item) => item.name.trim().length > 0),
+            signatures: act.signatures.filter((item) => item.name.trim().length > 0 || item.capture),
           }
         : undefined,
     }

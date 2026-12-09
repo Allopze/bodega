@@ -36,6 +36,7 @@ vi.mock("../_ficha/ficha-chrome", () => ({
   VehicleFichaPersonalUseBadge: () => null,
   VehicleFichaOwnership: () => null,
 }))
+vi.mock("../_ficha/equipment-hold-notice", () => ({ VehicleFichaEquipmentHold: () => null }))
 vi.mock("@/lib/services/fleet", () => ({ getFleetVehicleDetail: mocks.detail }))
 // La tarjeta «Contrato» lee su historial de la base; acá no interesa.
 vi.mock("@/lib/services/vehicle-ficha", () => ({ loadVehicleContractCard: async () => ({ history: [], contractOptions: [] }) }))

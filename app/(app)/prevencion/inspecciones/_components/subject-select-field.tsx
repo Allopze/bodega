@@ -11,8 +11,11 @@ import { NO_SUBJECT, subjectRefOf, type InspectionSubjectOption } from "@/lib/pr
  * del catálogo (sin contenedor el run, o el programa, nace sin sujeto); en el
  * resto, todo el inventario de la faena.
  */
-export function selectableSubjects(subjects: InspectionSubjectOption[], requiresContainer: boolean) {
-  return requiresContainer ? subjects.filter((subject) => subject.source === "container") : subjects
+export function selectableSubjects(subjects: InspectionSubjectOption[], requiresContainer: boolean, requiresVehicle = false) {
+  if (requiresContainer) return subjects.filter((subject) => subject.source === "container")
+  // CTL-03: el chequeo rápido preuso sólo admite equipos de la flota.
+  if (requiresVehicle) return subjects.filter((subject) => subject.source === "vehicle")
+  return subjects
 }
 
 /**
@@ -26,29 +29,32 @@ export function selectableSubjects(subjects: InspectionSubjectOption[], requires
  * programa. Con una plantilla de contenedores el campo es obligatorio, no ofrece
  * «sin sujeto» y, si la faena no tiene contenedores, lo dice con un aviso.
  */
-export function SubjectSelectField({ worksiteId, subjects, requiresContainer, value, onValueChange, noneLabel, hint }: {
+export function SubjectSelectField({ worksiteId, subjects, requiresContainer, requiresVehicle = false, value, onValueChange, noneLabel, hint }: {
   /** Faena cuyo inventario se ofrece; sin ella el selector queda deshabilitado. */
   worksiteId: string
   subjects: InspectionSubjectOption[]
   requiresContainer: boolean
+  /** Sólo equipos de la flota y obligatorio (chequeo rápido preuso). */
+  requiresVehicle?: boolean
   value: string
   onValueChange: (value: string) => void
   /** Texto de la opción «sin sujeto del inventario» (no se ofrece con contenedores). */
   noneLabel: string
   hint: string
 }) {
-  const options = selectableSubjects(subjects, requiresContainer)
-  const label = requiresContainer ? "Contenedor inspeccionado" : "Sujeto inspeccionado"
+  const options = selectableSubjects(subjects, requiresContainer, requiresVehicle)
+  const label = requiresContainer ? "Contenedor inspeccionado" : requiresVehicle ? "Equipo inspeccionado" : "Sujeto inspeccionado"
+  const mandatory = requiresContainer || requiresVehicle
   return (
-    <Field label={label} required={requiresContainer} hint={hint}>
+    <Field label={label} required={mandatory} hint={hint}>
       <Select value={value} onValueChange={onValueChange} disabled={!worksiteId}>
         <SelectTrigger aria-label={label}>
           <SelectValue placeholder={!worksiteId
             ? "Selecciona una faena primero"
-            : requiresContainer ? "Selecciona un contenedor" : noneLabel} />
+            : requiresContainer ? "Selecciona un contenedor" : requiresVehicle ? "Selecciona un equipo" : noneLabel} />
         </SelectTrigger>
         <SelectContent>
-          {!requiresContainer && <SelectItem value={NO_SUBJECT}>{noneLabel}</SelectItem>}
+          {!mandatory && <SelectItem value={NO_SUBJECT}>{noneLabel}</SelectItem>}
           {options.map((subject) => (
             <SelectItem key={subjectRefOf(subject)} value={subjectRefOf(subject)}>
               {subject.source === "vehicle" ? "Equipo" : subject.source === "container" ? "Contenedor" : "Recurso"} · {subject.name}
@@ -57,6 +63,9 @@ export function SubjectSelectField({ worksiteId, subjects, requiresContainer, va
           ))}
         </SelectContent>
       </Select>
+      {requiresVehicle && worksiteId && options.length === 0 && (
+        <Callout tone="warning" className="mt-2 text-xs">Esta faena no tiene equipos en la flota.</Callout>
+      )}
       {requiresContainer && worksiteId && options.length === 0 && (
         <Callout tone="warning" className="mt-2 text-xs">
           Esta faena todavía no tiene contenedores en el catálogo. Cárgalos en <Link href="/admin/contenedores" className="underline">Administración › Contenedores</Link>.

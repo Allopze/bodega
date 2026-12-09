@@ -42,6 +42,7 @@ function actaData(run: RunOverrides = {}): InspectionActaData {
       worksiteName: "Faena E2E",
       executorName: "Ana Soto",
       reviewerName: null,
+      closingSignatureRecords: [],
       findings: [],
       answers: [
         { sectionId: "s1", itemId: "tipo", result: "recorded", value: "pqs", comment: "Cargado en 2025.", evidence: [] },
@@ -150,6 +151,42 @@ describe("firmas del acta", () => {
     const { container } = render(<InspectionActaDocument data={data} />)
     expect(celdasDeNombre(container)).toEqual(["Ana Soto", ""])
     expect(container.textContent).not.toContain("Sin firma en el papel")
+  })
+})
+
+describe("firmas capturadas del acta (CTL-20)", () => {
+  const ACTA = {
+    title: "Cierre del reporte", resultOptions: [{ value: "operativo", label: "Equipo operativo" }], hasRestrictions: false,
+    signatureRoles: ["operador_entrante", "supervisor_turno"],
+  }
+  const firmaNombre = { role: "operador_entrante", name: "Ana Soto", userId: null, verified: false, capturedByUserId: "u-1", signedAt: "2026-11-17T12:00:00.000Z" }
+  const firmaSupervisor = { role: "supervisor_turno", name: "Luis Rojas", userId: null, verified: false, capturedByUserId: "u-1", signedAt: "2026-11-17T12:05:00.000Z" }
+  const registro = (extra: Record<string, unknown>) => ({
+    role: "supervisor_turno", signerName: "Luis Rojas", signedAt: "2026-11-17T12:05:00.000Z", method: "pantalla",
+    imagePath: "storage/signature-evidence/firmaXYZ.png", unableReason: null, ...extra,
+  })
+
+  it("imprime el trazo y cómo se firmó; las anteriores dicen que sólo quedó el nombre", () => {
+    const data = {
+      ...actaData({ closingResult: "operativo", closingSignatures: [firmaNombre, firmaSupervisor] }),
+      closingAct: ACTA,
+    } as InspectionActaData
+    data.detail.closingSignatureRecords = [registro({})] as never
+    const { container } = render(<InspectionActaDocument data={data} />)
+    const filas = Array.from(container.querySelectorAll("tbody tr")).filter((row) => /Operador entrante|Supervisor turno/.test(row.textContent ?? ""))
+    expect(filas[0]?.textContent).toContain("Firma registrada como nombre (anterior)")
+    expect(filas[1]?.textContent).toContain("Firmada en pantalla")
+    expect(filas[1]?.querySelector("img")?.getAttribute("src")).toBe("/api/prevencion/firmas/firmaXYZ.png")
+  })
+
+  it("«No pudo firmar» imprime el motivo", () => {
+    const data = {
+      ...actaData({ closingResult: "operativo", closingSignatures: [firmaSupervisor] }),
+      closingAct: { ...ACTA, signatureRoles: ["supervisor_turno"] },
+    } as InspectionActaData
+    data.detail.closingSignatureRecords = [registro({ method: "no_pudo_firmar", imagePath: null, unableReason: "Mano lesionada" })] as never
+    const { container } = render(<InspectionActaDocument data={data} />)
+    expect(container.textContent).toContain("No pudo firmar: Mano lesionada")
   })
 })
 

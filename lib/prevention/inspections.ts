@@ -1,4 +1,5 @@
 import { BRM_KINDS, statusOptionsForKind } from "@/lib/sst/status-options"
+import type { SignatureCaptureInput, SignatureRole } from "@/lib/prevention/signatures"
 import type { ChecklistDefinition, FieldKind } from "@/lib/sst/types"
 
 export const INSPECTION_KIND_LABELS: Record<string, string> = {
@@ -632,8 +633,11 @@ export interface ClosingActSpec {
 export interface ClosingActInput {
   result: string
   restrictions?: string | null
-  /** Firma registrada: rol, nombre y momento. Sin trazo manuscrito. */
-  signatures: { role: string; name: string; userId?: string | null }[]
+  /**
+   * Firma registrada: rol, nombre y momento. `capture` es la firma capturada (en
+   * pantalla, en papel o «no pudo firmar», CTL-20); sin ella queda sólo el nombre.
+   */
+  signatures: { role: string; name: string; userId?: string | null; capture?: SignatureCaptureInput | null }[]
 }
 
 /** Extrae el acta del snapshot de la plantilla; `null` si no declara resultados. */
@@ -655,6 +659,53 @@ export function closingActFromDefinition(definition: {
     signatureRoles: act.signatureRoles ?? [],
     // Sólo cuando se declara `true`: una plantilla anterior sin el campo exige todas las firmas.
     ...(act.allowMissingSignatures === true ? { allowMissingSignatures: true } : {}),
+  }
+}
+
+/**
+ * El catálogo de `prevention_signatures` admite nueve roles de firma (CHECK en la
+ * base) y las actas declaran los suyos (`supervisor_turno`, `jefe_area`,
+ * `operador_entrante`…). El rol de la base es el más cercano; el del acta se
+ * conserva en el `subject_id` (`<runId>:<rolDelActa>`), que es lo que lo distingue
+ * cuando dos roles del acta caen en el mismo rol de la base.
+ */
+const CLOSING_ROLE_TO_SIGNATURE_ROLE: Record<string, SignatureRole> = {
+  prevencionista: "prevencionista",
+  trabajador: "trabajador",
+  supervisor: "supervisor",
+  representante_legal: "representante_legal",
+  supervisor_turno: "supervisor",
+  jefe_area: "supervisor",
+  auditor: "prevencionista",
+  operador_entrante: "trabajador",
+  operador_saliente: "trabajador",
+}
+
+export function signatureRoleForClosingRole(role: string): SignatureRole {
+  return CLOSING_ROLE_TO_SIGNATURE_ROLE[role] ?? "supervisor"
+}
+
+/** `subject_id` de la firma de un rol del acta de cierre. */
+export function inspectionCloseSubjectId(runId: string, closingRole: string): string {
+  return `${runId}:${closingRole}`
+}
+
+/** Rol del acta que lleva un `subject_id` de cierre; `null` si no es de esta forma. */
+export function closingRoleOfSubjectId(subjectId: string): string | null {
+  const index = subjectId.indexOf(":")
+  return index > 0 ? subjectId.slice(index + 1) : null
+}
+
+/** Firma de un acta anterior a la captura de firmas (CTL-20): sólo quedó el nombre. */
+export const LEGACY_NAME_SIGNATURE_LABEL = "Firma registrada como nombre (anterior)"
+
+/** Cómo se firmó, en palabras, para el acta (en pantalla y en el impreso). */
+export function describeClosingSignatureMethod(signature: { method?: string | null; unableReason?: string | null }): string {
+  switch (signature.method) {
+    case "pantalla": return "Firmada en pantalla"
+    case "papel": return "Firmada en papel (escaneo guardado como respaldo)"
+    case "no_pudo_firmar": return `No pudo firmar: ${signature.unableReason ?? "sin motivo registrado"}`
+    default: return LEGACY_NAME_SIGNATURE_LABEL
   }
 }
 

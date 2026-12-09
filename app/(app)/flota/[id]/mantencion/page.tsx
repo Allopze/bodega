@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { can, canAny } from "@/lib/auth/can"
+import { VehicleFichaEquipmentHold } from "../_ficha/equipment-hold-notice"
 import { logger } from "@/lib/logger"
 import { getWorkOrderConsumptionImpact } from "@/lib/services/fleet"
 import { formatNumber } from "@/lib/mantencion/format"
@@ -64,7 +65,7 @@ export default async function EquipmentDetailPage({
   const personalUsePeriods = await listPersonalUsePeriods(id).catch(() => [])
   const viewer = viewerFromSession(session)
   const header = { title: ctx.label, description: vehicleFichaDescription(ctx), breadcrumb: vehicleFichaBreadcrumb(ctx, "mantencion") }
-  const tabs = <><VehicleFichaOwnership vehicleId={ctx.vehicle.id} /><VehicleFichaTabs ctx={ctx} active="mantencion" /></>
+  const tabs = <><VehicleFichaOwnership vehicleId={ctx.vehicle.id} /><VehicleFichaEquipmentHold vehicleId={ctx.vehicle.id} session={session} /><VehicleFichaTabs ctx={ctx} active="mantencion" /></>
 
   // Un vehículo de la flota que todavía no está en el plan de mantención: la pestaña dice qué
   // falta y, a quien puede, cómo incorporarlo. Antes la ficha de Flota escondía el botón.

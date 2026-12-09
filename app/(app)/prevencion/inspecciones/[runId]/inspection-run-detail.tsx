@@ -22,6 +22,8 @@ import type {
 } from "./_components/types"
 import { RunCaptureView } from "./_components/run-capture-view"
 import { RunReadView } from "./_components/run-read-view"
+import { NoOperarBanner, type EquipmentHoldInfo } from "./_components/no-operar-banner"
+import { findVitalFailures } from "@/lib/prevention/inspection-no-operar"
 import { publishRunVersion } from "./_components/run-live-version"
 import { draftKey, jumpToItem } from "./_components/run-view-helpers"
 import type { RunViewModel } from "./_components/run-view-types"
@@ -72,6 +74,10 @@ interface Props {
   scoringPolicy?: ChecklistDefinition["scoringPolicy"]
   /** Reporte de Equipos: el papel es el insumo que el jefe de faena transcribe. */
   physicalSourceRequired: boolean
+  /** CTL-02: el paro «No operar» abierto del equipo de esta inspección. */
+  equipmentHold?: EquipmentHoldInfo | null
+  /** Nombre de quien mira, para precargar la firma de la liberación. */
+  currentUserName?: string
 }
 
 export function InspectionRunDetail({
@@ -82,6 +88,8 @@ export function InspectionRunDetail({
   documents, canIngest, closingAct,
   scoringPolicy,
   physicalSourceRequired,
+  equipmentHold = null,
+  currentUserName = "",
 }: Props) {
   const editable = canExecute && ["planned", "in_progress"].includes(run.status)
   const items: InspectionItemSpec[] = React.useMemo(
@@ -122,6 +130,13 @@ export function InspectionRunDetail({
       return normalized ? [normalized] : []
     }),
     [items, drafts],
+  )
+
+  // CTL-02: el banner «No operar» aparece en cuanto un ítem vital queda en «No cumple»,
+  // sin esperar a declarar ejecutada.
+  const vitalFailures = React.useMemo(
+    () => (run.subjectVehicleId && editable ? findVitalFailures(items, currentAnswers) : []),
+    [run.subjectVehicleId, editable, items, currentAnswers],
   )
 
   const completion = React.useMemo(
@@ -189,6 +204,17 @@ export function InspectionRunDetail({
 
   return (
     <div className={showMobileActionBar ? "space-y-6 pb-32 md:pb-0" : "space-y-6"}>
+      {run.subjectVehicleId && (
+        <NoOperarBanner
+          runId={run.id}
+          vehicleLabel={run.subjectLabel ?? "El equipo"}
+          hold={equipmentHold}
+          vitalFailures={vitalFailures}
+          canRelease={canReview || canExecute}
+          canReview={canReview}
+          signerName={currentUserName}
+        />
+      )}
       {editable ? <RunCaptureView model={model} /> : <RunReadView model={model} />}
     </div>
   )

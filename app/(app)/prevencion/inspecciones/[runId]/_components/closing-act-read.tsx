@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { formatSignatureRole, MISSING_PAPER_SIGNATURE_LABEL, type ClosingActSpec } from "@/lib/prevention/inspections"
+import { describeClosingSignatureMethod, formatSignatureRole, MISSING_PAPER_SIGNATURE_LABEL, type ClosingActSpec } from "@/lib/prevention/inspections"
 import { formatDateTime } from "@/lib/utils"
 import type { RunInfo } from "./types"
 
@@ -30,6 +30,11 @@ export function ClosingActRead({ closingAct, run }: {
         {signatures.map((signature) => (
           <ActRow key={signature.role} label={formatSignatureRole(signature.role)}>
             {signature.name} · {formatDateTime(signature.signedAt)}
+            <span className="block text-xs font-normal text-[var(--color-text-subtle)]">{describeClosingSignatureMethod(signature)}</span>
+            {signature.method === "pantalla" && signature.imageName && (
+              // eslint-disable-next-line @next/next/no-img-element -- la firma sale de una ruta con control de acceso
+              <img src={`/api/prevencion/firmas/${signature.imageName}`} alt={`Firma de ${signature.name}`} className="mt-1 h-14 max-w-full object-contain" />
+            )}
           </ActRow>
         ))}
         {pendingRoles.map((role) => (

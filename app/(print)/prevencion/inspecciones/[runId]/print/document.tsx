@@ -13,6 +13,8 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { getInspectionRunDetail } from "@/lib/services/prevention-inspections"
 import {
   closingActFromDefinition,
+  describeClosingSignatureMethod,
+  LEGACY_NAME_SIGNATURE_LABEL,
   MISSING_PAPER_SIGNATURE_LABEL,
   fieldKindIsScorable,
   formatSignatureRole,
@@ -224,6 +226,8 @@ export function InspectionActaDocument({ data }: { data: InspectionActaData }) {
               <tbody>
                 {closingAct.signatureRoles.map((role) => {
                   const signature = run.closingSignatures?.find((item) => item.role === role)
+                  // CTL-20: la captura registrada de ese rol (la última vigente); sin ella es un acta anterior.
+                  const record = [...detail.closingSignatureRecords].reverse().find((item) => item.role === role)
                   return (
                     <tr key={role}>
                       {/* I-21 creó `formatSignatureRole` justo para esto y el
@@ -232,9 +236,23 @@ export function InspectionActaDocument({ data }: { data: InspectionActaData }) {
                       <td>{formatSignatureRole(role)}</td>
                       {/* Una firma que el papel no traía se dice, en vez de dejar un hueco que se lee como olvido. */}
                       <td>{signature?.name ?? (closingAct.allowMissingSignatures ? MISSING_PAPER_SIGNATURE_LABEL : "")}</td>
-                      {/* Línea en blanco para la firma manuscrita sobre el papel:
-                          el sistema registra quién y cuándo, no el trazo. */}
-                      <td style={{ height: "14mm" }} />
+                      {/* Con firma capturada se imprime cómo se firmó (y el trazo si fue en pantalla);
+                          sin ella queda la línea en blanco para firmar sobre el papel. */}
+                      <td style={{ height: "14mm" }}>
+                        {record?.method === "pantalla" && record.imagePath && (
+                          // eslint-disable-next-line @next/next/no-img-element -- la firma sale de una ruta con control de acceso
+                          <img src={`/api/prevencion/firmas/${record.imagePath.split("/").pop()}`} alt={`Firma de ${record.signerName}`} style={{ height: "12mm", maxWidth: "100%", objectFit: "contain" }} />
+                        )}
+                        {record && (
+                          <div style={{ fontSize: "8pt" }}>
+                            {describeClosingSignatureMethod(record)}
+                            {record.method !== "no_pudo_firmar" ? ` · ${formatDateTime(record.signedAt)}` : ""}
+                          </div>
+                        )}
+                        {!record && signature && (
+                          <div style={{ fontSize: "8pt" }}>{LEGACY_NAME_SIGNATURE_LABEL}</div>
+                        )}
+                      </td>
                     </tr>
                   )
                 })}

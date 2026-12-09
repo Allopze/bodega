@@ -24,6 +24,7 @@ import { containerLabel } from "@/lib/prevention/containers"
 import { listContainersByWorksite, listContainersForWorksite } from "@/lib/services/prevention-containers"
 import { FREQUENCY_INTERVAL_DAYS } from "@/lib/prevention/inspections"
 import { listWorksiteVehicles, vehicleLabel } from "@/lib/services/fleet"
+import { templateRequiresVehicle } from "@/lib/prevention/inspection-no-operar"
 
 /* ── Programación ─────────────────────────────────────────────────────────── */
 
@@ -55,6 +56,9 @@ export async function createInspectionProgram(input: unknown, access: Inspection
   if (template.status !== "approved") throw new Error("Sólo puede programarse una plantilla aprobada.")
   if (data.riskEntryId) await assertRiskEntryInWorksite(db, data.riskEntryId, data.worksiteId)
   assertContainerSubject(template.sourceDefinitionCode, data.subjectContainerId)
+  if (templateRequiresVehicle(template.sourceDefinitionCode) && !data.subjectVehicleId) {
+    throw new Error("El chequeo rápido preuso se programa sobre un equipo: elige el equipo de la flota.")
+  }
   await resolveSubject(db, {
     worksiteId: data.worksiteId,
     subjectResourceId: data.subjectResourceId,

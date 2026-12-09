@@ -2,10 +2,13 @@
 
 import * as React from "react"
 import { Field } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
+import { SignatureCapture, type SignatureCaptureValue } from "@/components/prevention/signature-capture"
+import { SIGNATURE_METHOD_LABELS } from "@/lib/prevention/signatures"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { formatSignatureRole, type ClosingActSpec } from "@/lib/prevention/inspections"
+import type { ClosingActInput } from "@/lib/prevention/inspections"
 import type { InspectionDraftApi } from "../_hooks/use-inspection-draft"
 
 /**
@@ -45,26 +48,62 @@ export function ClosingActForm({ closingAct, closing, updateClosing }: {
         {closing.signatures.length > 0 && (
           <div className="grid gap-3 md:grid-cols-2">
             {closing.signatures.map((signature, index) => (
-              /* Sin `htmlFor` a propósito: el `Input` ya declara su
-               * `aria-label` abajo, y pasarlo haría que `Field` inyecte un
-               * `aria-labelledby` que lo pisa —el nombre accesible pasaría
-               * de "Firma de prevencionista" a "Firma: prevencionista"— y
-               * rompe a todo el que localice el campo por su nombre. */
-              <Field key={signature.role} label={`Firma: ${formatSignatureRole(signature.role)}`} hint={closingAct.allowMissingSignatures ? "Déjalo en blanco si el papel no trae esta firma." : "Nombre de quien firma."}>
-                <Input
-                  value={signature.name}
-                  onChange={(event) => updateClosing((c) => ({
-                    ...c,
-                    signatures: c.signatures.map((item, i) => i === index ? { ...item, name: event.target.value } : item),
-                  }))}
-                  maxLength={200}
-                  aria-label={`Firma de ${formatSignatureRole(signature.role)}`}
-                />
-              </Field>
+              <SignatureSlot
+                key={signature.role}
+                signature={signature}
+                optional={closingAct.allowMissingSignatures === true}
+                onChange={(capture) => updateClosing((c) => ({
+                  ...c,
+                  signatures: c.signatures.map((item, i) => i === index
+                    ? { ...item, name: capture?.signerName ?? "", userId: null, capture }
+                    : item),
+                }))}
+              />
             ))}
           </div>
         )}
       </div>
     </section>
+  )
+}
+
+/**
+ * Una firma del acta (CTL-20): se captura con `SignatureCapture` —en pantalla, en
+ * papel o «No pudo firmar»— y queda como resumen con «Cambiar firma». Una firma
+ * que sólo trae el nombre (acta de antes) se dice como tal y se reemplaza
+ * firmando de nuevo. El lienzo avisa «sin firma» al montarse: eso no borra lo ya
+ * capturado, sólo «Cambiar firma» lo hace.
+ */
+function SignatureSlot({ signature, optional, onChange }: {
+  signature: ClosingActInput["signatures"][number]
+  optional: boolean
+  onChange: (capture: SignatureCaptureValue | null) => void
+}) {
+  const role = formatSignatureRole(signature.role)
+  const captured = signature.capture ?? null
+  if (captured) {
+    return (
+      <div className="space-y-2 rounded-md border border-[var(--color-border)] p-3">
+        <p className="text-sm font-semibold">Firma: {role}</p>
+        <p className="text-sm">
+          {captured.signerName} · {SIGNATURE_METHOD_LABELS[captured.method]}
+          {captured.method === "no_pudo_firmar" ? `: ${captured.unableReason}` : ""}
+        </p>
+        <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-0" onClick={() => onChange(null)}>Cambiar firma</Button>
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-2">
+      {signature.name.trim() && (
+        <p className="text-xs text-[var(--color-text-subtle)]">Firma registrada como nombre (anterior): {signature.name}. Firma de nuevo para reemplazarla.</p>
+      )}
+      <SignatureCapture
+        name={`firma-${signature.role}`}
+        title={`Firma: ${role}${optional ? " (opcional)" : ""}`}
+        onChange={(value) => { if (value) onChange(value) }}
+      />
+      {optional && <p className="text-xs text-[var(--color-text-subtle)]">Déjala sin firmar si el papel no trae esta firma.</p>}
+    </div>
   )
 }

@@ -26,7 +26,17 @@ export interface RunInfo {
   executorOfRecord: string | null
   closingResult: string | null
   closingRestrictions: string | null
-  closingSignatures: { role: string; name: string; userId: string | null; signedAt: string }[] | null
+  closingSignatures: {
+    role: string
+    name: string
+    userId: string | null
+    signedAt: string
+    /** Cómo se firmó. `null`: acta anterior, sólo con el nombre. */
+    method?: "pantalla" | "papel" | "no_pudo_firmar" | null
+    /** Nombre del archivo de la imagen de la firma en pantalla (`/api/prevencion/firmas/<nombre>`). */
+    imageName?: string | null
+    unableReason?: string | null
+  }[] | null
   locationLatitude: string | null
   locationLongitude: string | null
   version: number

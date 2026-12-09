@@ -18,6 +18,9 @@ import {
   INSPECTION_PAGE_SIZE,
 } from "@/lib/services/prevention-inspections"
 import { InspectionPageActions, InspectionRunList } from "./inspection-run-list"
+import { EquipmentHoldStrip } from "./_components/equipment-hold-strip"
+import { listOpenEquipmentHolds } from "@/lib/services/prevention-equipment-holds"
+import { QUICK_CHECK_DEFINITION_CODE } from "@/lib/prevention/inspection-no-operar"
 import { InspectionTrendSection } from "./inspection-trend-section"
 import { shapeInspectionTrend } from "@/lib/prevention/inspection-trend"
 import { windowStartDay } from "@/lib/prevention/monthly-series"
@@ -78,7 +81,7 @@ export async function InspectionsScreen({ searchParams }: {
   const exportQuery = buildInspectionExportQuery(filter)
   const today = todayInChile()
 
-  const [runs, summary, trendRows, overdueProgramCount, templates, worksites, assignees] = await Promise.all([
+  const [runs, summary, trendRows, overdueProgramCount, templates, worksites, assignees, equipmentHolds] = await Promise.all([
     listInspectionRuns(access, filter, { offset: (page - 1) * INSPECTION_PAGE_SIZE }),
     // KPIs sobre el universo completo, no sobre la página visible (C-09).
     summarizeInspectionRuns(access, filter),
@@ -99,11 +102,16 @@ export async function InspectionsScreen({ searchParams }: {
     // I-10: el filtro de responsable es para cualquiera con `view` (la jefa
     // puede tener `review` sin `execute`), no sólo para quien ejecuta.
     listInspectionAssignees(access),
+    // CTL-02: los equipos detenidos por una falla vital, a la vista de toda la bandeja.
+    listOpenEquipmentHolds(access.scope),
   ])
 
   const approvedTemplates = templates.flatMap((item) => item.status === "approved"
     ? [{ id: item.id, name: item.name, versionLabel: item.versionLabel, kind: item.kind, sourceDefinitionCode: item.sourceDefinitionCode }]
     : [])
+
+  // CTL-03: el acceso directo al chequeo rápido, sólo si su plantilla está aprobada.
+  const quickCheckTemplate = approvedTemplates.find((item) => item.sourceDefinitionCode === QUICK_CHECK_DEFINITION_CODE)
 
   // Función #11: inventario por faena para el picker de sujeto. Son pocas
   // faenas por usuario, así que se precarga en vez de pedirlo al cambiar.
@@ -133,6 +141,7 @@ export async function InspectionsScreen({ searchParams }: {
             <InspectionPageActions
               canCreate={canExecute && approvedTemplates.length > 0 && worksites.length > 0}
               canExport={session.user.permissions.includes("prevention:inspections:export")}
+              quickCheckTemplate={quickCheckTemplate}
               templates={approvedTemplates}
               worksites={worksites}
               assignees={assignees}
@@ -145,6 +154,7 @@ export async function InspectionsScreen({ searchParams }: {
           </>
         }
       />
+      <EquipmentHoldStrip holds={equipmentHolds} />
       <InspectionRunList
         runs={runs.map((row) => ({
           id: row.run.id,

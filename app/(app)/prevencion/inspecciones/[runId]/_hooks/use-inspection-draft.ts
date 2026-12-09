@@ -88,7 +88,7 @@ function closingFromRun(
 
 /** El acta de un espejo o de un cierre guardado, con los roles que declara la plantilla. */
 function closingFromStored(
-  stored: { result: string; restrictions?: string | null; signatures: { role: string; name: string; userId?: string | null }[] },
+  stored: { result: string; restrictions?: string | null; signatures: ClosingActInput["signatures"] },
   spec: ClosingActSpec | null,
 ): ClosingActInput {
   return {
@@ -96,7 +96,7 @@ function closingFromStored(
     restrictions: stored.restrictions ?? "",
     signatures: (spec?.signatureRoles ?? stored.signatures.map((item) => item.role)).map((role) => {
       const found = stored.signatures.find((item) => item.role === role)
-      return { role, name: found?.name ?? "", userId: found?.userId ?? null }
+      return { role, name: found?.name ?? "", userId: found?.userId ?? null, capture: found?.capture ?? null }
     }),
   }
 }
@@ -104,7 +104,8 @@ function closingFromStored(
 function closingDiffers(a: ClosingActInput, b: ClosingActInput): boolean {
   if (a.result !== b.result) return true
   if ((a.restrictions ?? "").trim() !== (b.restrictions ?? "").trim()) return true
-  const names = (act: ClosingActInput) => JSON.stringify([...act.signatures].map((item) => [item.role, item.name.trim()]).sort())
+  // CTL-20: firmar (o cambiar el método) también es un cambio del acta.
+  const names = (act: ClosingActInput) => JSON.stringify([...act.signatures].map((item) => [item.role, item.name.trim(), item.capture?.method ?? null]).sort())
   return names(a) !== names(b)
 }
 

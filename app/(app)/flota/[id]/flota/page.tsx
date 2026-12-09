@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { VehiclePurchasesCard } from "@/components/fleet/vehicle-purchases-card"
 import { can } from "@/lib/auth/can"
+import { VehicleFichaEquipmentHold } from "../_ficha/equipment-hold-notice"
 import { canAccessWorksite, serviceWorksiteScope } from "@/lib/auth/scope"
 import { getFleetVehicleDetail } from "@/lib/services/fleet"
 import { listPersonalUsePeriods } from "@/lib/services/fleet-personal-use"
@@ -97,6 +98,7 @@ export default async function FlotaVehiclePage({
     <PageContainer width="workbench">
       <PageHeader title={ctx.label} description={vehicleFichaDescription(ctx)} breadcrumb={vehicleFichaBreadcrumb(ctx, "flota")} actions={<><VehicleFichaPersonalUseBadge periods={personalUsePeriods} />{canTransfer && <TransferButton initialVehicleId={vehicle.id} label="Cambiar faena" title="Cambiar faena" variant="secondary" />}<VehicleFichaEditAction ctx={ctx} /></>} />
       <VehicleFichaOwnership vehicleId={ctx.vehicle.id} />
+      <VehicleFichaEquipmentHold vehicleId={ctx.vehicle.id} session={session} />
       <VehicleFichaTabs ctx={ctx} active="flota" />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">

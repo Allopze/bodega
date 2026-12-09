@@ -464,16 +464,19 @@ describe("Reporte de Equipos v03: horómetro y firmas del papel", () => {
     expect(screen.queryByText(/es menor que el horómetro inicio/)).toBeNull()
   })
 
-  it("con `allowMissingSignatures` la ayuda de cada firma dice que puede quedar en blanco", async () => {
+  // CTL-20: cada firma del acta se captura con `SignatureCapture` (pantalla, papel o «No pudo firmar»).
+  it("con `allowMissingSignatures` cada firma se marca opcional y dice que puede quedar sin firmar", async () => {
     await montar({ closingAct: { ...ACTA, allowMissingSignatures: true } })
-    expect(screen.getAllByText("Déjalo en blanco si el papel no trae esta firma.")).toHaveLength(2)
-    expect(screen.queryByText("Nombre de quien firma.")).toBeNull()
+    expect(screen.getAllByText("Déjala sin firmar si el papel no trae esta firma.")).toHaveLength(2)
+    expect(screen.getByText("Firma: Operador entrante (opcional)")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "No pudo firmar" })).toHaveLength(2)
   })
 
-  it("sin el campo (plantilla anterior) la ayuda es la de siempre", async () => {
+  it("sin el campo (plantilla anterior) las firmas no son opcionales", async () => {
     await montar({ closingAct: ACTA })
-    expect(screen.getAllByText("Nombre de quien firma.")).toHaveLength(2)
-    expect(screen.queryByText(/Déjalo en blanco/)).toBeNull()
+    expect(screen.getByText("Firma: Operador entrante")).toBeInTheDocument()
+    expect(screen.queryByText(/Déjala sin firmar/)).toBeNull()
+    expect(screen.queryByText(/\(opcional\)/)).toBeNull()
   })
 })
 

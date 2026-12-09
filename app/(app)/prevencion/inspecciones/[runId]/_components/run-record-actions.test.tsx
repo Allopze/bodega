@@ -35,10 +35,19 @@ beforeEach(() => {
 })
 afterEach(() => cleanup())
 
+/** CTL-25: «Cancelar inspección» vive en el menú «…». El menú de Radix abre con teclado en jsdom. */
+async function chooseCancelFromMenu() {
+  const trigger = screen.getByRole("button", { name: "Acciones de inspección INS-ACC-001" })
+  trigger.focus()
+  fireEvent.keyDown(trigger, { key: "Enter" })
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Cancelar inspección" }))
+}
+
 describe("RunRecordActions", () => {
-  it("en captura sólo ofrece «Cancelar inspección»", () => {
+  it("en captura sólo ofrece «Cancelar inspección», dentro del menú «…» y no como botón suelto", async () => {
     render(<RunRecordActions {...BASE} status="in_progress" />)
-    expect(screen.getByRole("button", { name: "Cancelar inspección" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Cancelar inspección" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Acciones de inspección INS-ACC-001" })).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "Acta PDF" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Reabrir para rectificar" })).toBeNull()
   })
@@ -49,7 +58,8 @@ describe("RunRecordActions", () => {
     expect(acta).toHaveAttribute("href", "/prevencion/inspecciones/run-acciones/print")
     expect(acta).toHaveAttribute("target", "_blank")
     expect(screen.getByRole("button", { name: "Reabrir para rectificar" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Cancelar inspección" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Acciones de inspección INS-ACC-001" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Cancelar inspección" })).toBeNull()
   })
 
   it("sin permisos de revisar ni de gestionar queda sólo el acta", () => {
@@ -69,7 +79,7 @@ describe("RunRecordActions", () => {
     // Un autoguardado avanzó la versión mientras la página seguía con la de sus props.
     React.act(() => publishRunVersion("run-acciones", 5))
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancelar inspección" }))
+    await chooseCancelFromMenu()
     const dialogo = await screen.findByRole("dialog")
     fireEvent.change(within(dialogo).getByLabelText(/^Motivo/), { target: { value: "La faena retiró el equipo de bodega." } })
     fireEvent.click(within(dialogo).getByRole("button", { name: "Cancelar inspección" }))

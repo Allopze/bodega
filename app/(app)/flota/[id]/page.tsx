@@ -30,6 +30,7 @@ import { openVehicleFicha } from "./_ficha/access"
 import { fuelPendingText, openOrdersText } from "./_ficha/summary-text"
 import { vehicleFichaBreadcrumb, vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaPersonalUseBadge, VehicleFichaOwnership, VehicleFichaTabs } from "./_ficha/ficha-chrome"
 import { VehicleFichaEstado } from "./_estado/vehicle-estado-control"
+import { VehicleFichaEquipmentHold } from "./_ficha/equipment-hold-notice"
 import { listPersonalUsePeriods } from "@/lib/services/fleet-personal-use"
 
 export const metadata: Metadata = { title: "Vehículo" }
@@ -77,6 +78,7 @@ export default async function VehicleSummaryPage({ params, searchParams }: { par
     <PageContainer width="workbench">
       <PageHeader title={ctx.label} description={vehicleFichaDescription(ctx)} breadcrumb={vehicleFichaBreadcrumb(ctx, "resumen")} actions={<><VehicleFichaPersonalUseBadge periods={personalUsePeriods} /><VehicleFichaEditAction ctx={ctx} /></>} />
       <VehicleFichaOwnership vehicleId={ctx.vehicle.id} />
+      <VehicleFichaEquipmentHold vehicleId={ctx.vehicle.id} session={session} />
       <VehicleFichaEstado vehicleId={ctx.vehicle.id} />
       <VehicleFichaTabs ctx={ctx} active="resumen" />
 

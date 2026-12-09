@@ -17,6 +17,13 @@ import { REPORTE_EQUIPOS } from './reporte-equipos'
 import { INSPECCION_NO_PLANEADA } from './inspeccion-no-planeada'
 import { INSPECCION_CONDICIONES_AMBIENTALES } from './inspeccion-condiciones-ambientales'
 import { IDENTIFICACION_SENSIBLES } from './identificacion-sensibles'
+// Tanda 3 (CTL-01): preuso de equipos y accesorios de izaje.
+import { PREUSO_GRUA_MOVIL } from './preuso-grua-movil'
+import { PREUSO_PLATAFORMA_ELEVADORA } from './preuso-plataforma-elevadora'
+import { PREUSO_GRUA_HORQUILLA } from './preuso-grua-horquilla'
+import { PREUSO_ACCESORIOS_IZAJE } from './preuso-accesorios-izaje'
+// Tanda 3 (CTL-03): chequeo rápido preuso en el teléfono.
+import { CHEQUEO_RAPIDO_PREUSO } from './chequeo-rapido-preuso'
 import type { ChecklistDefinition } from '../types'
 
 /**
@@ -78,6 +85,12 @@ export const CHECKLIST_DEFINITIONS: Record<string, ChecklistDefinition> = {
   'inspeccion_epp': INSPECCION_EPP,
   'observacion_ampliroll': OBSERVACION_AMPLIROLL,
   'observacion_maquinaria': OBSERVACION_MAQUINARIA,
+  // Preuso de izaje (CTL-01): ítems vitales con daño potencial fatal; una falla deja el equipo en «No operar».
+  'preuso_grua_movil': PREUSO_GRUA_MOVIL,
+  'preuso_plataforma_elevadora': PREUSO_PLATAFORMA_ELEVADORA,
+  'preuso_grua_horquilla': PREUSO_GRUA_HORQUILLA,
+  'preuso_accesorios_izaje': PREUSO_ACCESORIOS_IZAJE,
+  'chequeo_rapido_preuso': CHEQUEO_RAPIDO_PREUSO,
   // Se importa con kind='audit' en el motor de inspecciones (DS 44 art. 22 n°4).
   'auditoria_sgsst': AUDITORIA_SGSST,
   /* Instrumentos que NO puntúan ítems: registran la actividad y sus

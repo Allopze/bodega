@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { Button } from "@/components/ui/button"
+import { RowActions } from "@/components/ui/row-actions"
 import { clearInspectionDraftsOfRun } from "@/lib/prevention/inspection-draft-storage"
 import { cancelInspectionRunAction, reopenInspectionRunAction } from "../../actions"
 import { ReasonDialog } from "./run-detail-controls"
@@ -30,6 +31,7 @@ export function RunRecordActions({ runId, code, status, version, canReview, canM
   canManage: boolean
 }) {
   const liveVersion = useLiveRunVersion(runId, version)
+  const [cancelOpen, setCancelOpen] = React.useState(false)
   const available = recordActionsAvailability(status, { canReview, canManage })
   if (!available.pdf && !available.reopen && !available.cancel) return null
 
@@ -58,22 +60,33 @@ export function RunRecordActions({ runId, code, status, version, canReview, canM
           successMessage="Inspección reabierta."
         />
       )}
-      {/* A-04: cancelar una planificada que ya no corresponde. */}
+      {/* CTL-25: cancelar descarta el trabajo; no puede ser un botón al lado del título que un
+          toque accidental active. Va en el menú «…», al final y en rojo, y pide motivo. */}
       {available.cancel && (
-        <ReasonDialog
-          trigger="Cancelar inspección"
-          title={`Cancelar ${code}`}
-          description="La inspección deja de estar pendiente y sale de la bandeja. No se puede deshacer."
-          action={(reason) => cancelInspectionRunAction({ runId, expectedVersion: liveVersion, reason })}
-          onDone={(result) => {
-            adoptVersion(result)
-            // Cancelada: lo que quedó sin enviar en el dispositivo ya no aplica, en ninguna pestaña.
-            clearInspectionDraftsOfRun(runId)
-          }}
-          variant="ghost-danger"
-          reasonLabel="Motivo de la cancelación"
-          successMessage="Inspección cancelada."
-        />
+        <>
+          <RowActions
+            label={`inspección ${code}`}
+            actions={[{ label: "Cancelar inspección", tone: "danger", onSelect: () => setCancelOpen(true) }]}
+          />
+          {/* A-04: cancelar una planificada que ya no corresponde. */}
+          <ReasonDialog
+            trigger={null}
+            open={cancelOpen}
+            onOpenChange={setCancelOpen}
+            title={`Cancelar ${code}`}
+            description="La inspección deja de estar pendiente y sale de la bandeja. No se puede deshacer."
+            action={(reason) => cancelInspectionRunAction({ runId, expectedVersion: liveVersion, reason })}
+            onDone={(result) => {
+              adoptVersion(result)
+              // Cancelada: lo que quedó sin enviar en el dispositivo ya no aplica, en ninguna pestaña.
+              clearInspectionDraftsOfRun(runId)
+            }}
+            variant="ghost-danger"
+            confirmLabel="Cancelar inspección"
+            reasonLabel="Motivo de la cancelación"
+            successMessage="Inspección cancelada."
+          />
+        </>
       )}
     </div>
   )

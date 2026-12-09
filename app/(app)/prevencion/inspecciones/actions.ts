@@ -4,7 +4,7 @@ import { actionErrorResult } from "@/lib/actions/action-error-result"
 
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
-import { guardPermission } from "@/lib/auth/can"
+import { guardAnyPermission, guardPermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import {
   approveInspectionTemplate,
@@ -38,6 +38,8 @@ import {
   promoteUnclassifiedDeviation,
   setTemplateDeviation,
 } from "@/lib/services/prevention-deviations"
+import { releaseEquipmentHoldWithSignature } from "@/lib/services/prevention-equipment-holds"
+import { signatureCaptureSchema } from "@/lib/prevention/signatures"
 import { materializeProgramRuns } from "@/lib/services/prevention-inspection-scheduler"
 import type { ActionState } from "@/lib/validation/prevention"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
@@ -360,6 +362,29 @@ export async function reviewInspectionRunAction(input: unknown): Promise<ActionS
   const state = await run(accessFromSession(guard.session), (access) => reviewInspectionRun(input, access))
   if (state.ok) await scheduleGeneratedDocumentDrain(guard.session.user.id)
   return state
+}
+
+const releaseHoldSchema = z.object({
+  holdId: z.string().min(1),
+  releaseNote: z.string().trim().min(5, "Escribe qué se corrigió antes de liberar el equipo.").max(3000),
+  signature: signatureCaptureSchema,
+  overrideOpenWorkOrder: z.boolean().optional(),
+})
+
+/**
+ * Libera un equipo del «No operar» con nota y firma (CTL-02). Quien revisa
+ * inspecciones libera siempre; quien las ejecuta, sólo cuando la orden de
+ * trabajo correctiva ya no está abierta (lo resuelve el servicio).
+ */
+export async function releaseEquipmentHoldAction(input: unknown): Promise<ActionState> {
+  const guard = await guardAnyPermission(["prevention:inspections:review", "prevention:inspections:execute"])
+  if (guard.error) return guard.error
+  return run(
+    accessFromSession(guard.session),
+    async (access) => releaseEquipmentHoldWithSignature(releaseHoldSchema.parse(input), access),
+    undefined,
+    { revalidate: () => ({ operational: true }) },
+  )
 }
 
 /**

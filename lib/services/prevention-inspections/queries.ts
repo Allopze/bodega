@@ -1,8 +1,10 @@
-import { and, asc, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, sql, type SQL } from "drizzle-orm"
+import { getEquipmentHoldView } from "@/lib/services/prevention-equipment-holds"
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import {
   preventionCapaActions,
+  preventionSignatures,
   preventionInspectionAnswerEvidence,
   preventionInspectionAnswers,
   preventionInspectionFindings,
@@ -15,7 +17,7 @@ import {
   worksites,
 } from "@/db/schema"
 import { requireAccess, scopeAllows, scopeCondition, type InspectionAccess } from "@/lib/services/prevention-inspections-access"
-import { definitionForVehicleType, summarizeTimelyClosure } from "@/lib/prevention/inspections"
+import { closingRoleOfSubjectId, definitionForVehicleType, summarizeTimelyClosure } from "@/lib/prevention/inspections"
 import { listOfferedDeviations } from "@/lib/services/prevention-deviations"
 import type { ChecklistDefinition } from "@/lib/sst/types"
 import { todayInChile } from "@/lib/utils"
@@ -398,6 +400,10 @@ export async function getInspectionRunDetail(runId: string, access: InspectionAc
     findings: findings.map((row) => ({ ...row, evidence: evidenceByFinding.get(row.id) ?? [] })),
     documents,
     participants,
+    /** CTL-20: firmas capturadas del acta de cierre (vigentes). Las actas anteriores sólo traen `closingSignatures`. */
+    closingSignatureRecords: await listClosingSignatureRecords(runId),
+    /** CTL-02: el paro «No operar» abierto del equipo de la inspección, con su OT correctiva si la hay. */
+    equipmentHold: run.run.subjectVehicleId ? await getEquipmentHoldView(run.run.subjectVehicleId) : null,
     /** El instrumento registra desviaciones en vez de puntuar ítems. */
     recordsDeviations: Boolean(definition?.recordsDeviations),
     recordsPreventiveActions: Boolean(definition?.recordsPreventiveActions),
@@ -523,4 +529,22 @@ export async function summarizeInspectionComplianceTrend(
     ))
     .groupBy(month)
     .orderBy(month)
+}
+
+
+/**
+ * Firmas vigentes del acta de cierre, una por rol del acta (CTL-20). El rol que
+ * devuelve cada fila es el del acta (`supervisor_turno`), no el de la base: ver
+ * `inspectionCloseSubjectId`. Del más antiguo al más reciente.
+ */
+async function listClosingSignatureRecords(runId: string) {
+  const rows = await db.select().from(preventionSignatures).where(and(
+    eq(preventionSignatures.subjectType, "inspection_close"),
+    like(preventionSignatures.subjectId, `${runId}:%`),
+    isNull(preventionSignatures.voidedAt),
+  )).orderBy(asc(preventionSignatures.signedAt))
+  return rows.flatMap((row) => {
+    const closingRole = closingRoleOfSubjectId(row.subjectId)
+    return closingRole ? [{ ...row, role: closingRole }] : []
+  })
 }

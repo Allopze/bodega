@@ -17,6 +17,7 @@ import { FuelBreadcrumbs } from "@/components/combustibles/fuel-breadcrumbs"
 import { FuelHeaderActions } from "@/components/combustibles/fuel-header-actions"
 import { settle } from "@/lib/async-settle"
 import { can } from "@/lib/auth/can"
+import { VehicleFichaEquipmentHold } from "../_ficha/equipment-hold-notice"
 import { PERFORMANCE_FAMILY_LABELS, PERFORMANCE_FAMILY_SLUGS, PERFORMANCE_UNIT_LABELS, PERFORMANCE_UNIT_TITLES, STAT_MISSING } from "@/lib/combustibles/control/contracts"
 import { WORSE_PERFORMANCE_THRESHOLD_PCT } from "@/lib/combustibles/control/view-helpers"
 import { fuelSourcesHref } from "@/lib/combustibles/coverage-notice"
@@ -99,6 +100,7 @@ export default async function FichaEquipoPage({ params, searchParams }: { params
         actions={<><FuelHeaderActions period={period} /><VehicleFichaPersonalUseBadge periods={personalUsePeriods} /><VehicleFichaEditAction ctx={ctx} /></>}
       />
       <VehicleFichaOwnership vehicleId={ctx.vehicle.id} />
+      <VehicleFichaEquipmentHold vehicleId={ctx.vehicle.id} session={session} />
       <VehicleFichaTabs ctx={ctx} active="combustible" />
       <DegradedDataBanner degraded={degraded} total={sourceCount} />
       {!vehicle.isActive ? <p className="mb-4"><Badge variant="neutral" size="sm">Equipo inactivo</Badge></p> : null}

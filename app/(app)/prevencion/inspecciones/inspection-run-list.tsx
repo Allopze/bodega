@@ -8,6 +8,7 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
+import { templateRequiresVehicle } from "@/lib/prevention/inspection-no-operar"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ExportLink } from "@/components/ui/export-button"
@@ -572,9 +573,12 @@ export function InspectionPageActions({
   initialTemplateId,
   initialWorksiteId,
   initialOpen,
+  quickCheckTemplate,
 }: {
   canCreate: boolean
   canExport: boolean
+  /** CTL-03: la plantilla aprobada del «Chequeo rápido preuso», si la hay; suma su propio acceso. */
+  quickCheckTemplate?: TemplateOption
   templates: TemplateOption[]
   worksites: { id: string; name: string }[]
   assignees: { id: string; name: string }[]
@@ -586,6 +590,15 @@ export function InspectionPageActions({
 }) {
   return (
     <>
+      {canCreate && quickCheckTemplate ? <NewRunDialog
+        quickCheck
+        templates={[quickCheckTemplate]}
+        worksites={worksites}
+        assignees={assignees}
+        subjectsByWorksite={subjectsByWorksite}
+        initialTemplateId={quickCheckTemplate.id}
+        initialWorksiteId={initialWorksiteId}
+      /> : null}
       {canCreate ? <NewRunDialog
         templates={templates}
         worksites={worksites}
@@ -613,6 +626,8 @@ interface NewRunProps {
   initialTemplateId?: string
   initialWorksiteId?: string
   initialOpen?: boolean
+  /** «Chequeo rápido preuso»: plantilla fija y equipo obligatorio. */
+  quickCheck?: boolean
 }
 
 /** Valor del selector de responsable cuando no se eligió a nadie (lo fija `findWorksiteSuggestedAssignee`). */
@@ -626,7 +641,11 @@ export function NewRunDialog(props: NewRunProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button size="sm">Nueva inspección</Button></DialogTrigger>
+      <DialogTrigger asChild>
+        {props.quickCheck
+          ? <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0">Chequeo rápido preuso</Button>
+          : <Button size="sm">Nueva inspección</Button>}
+      </DialogTrigger>
       <DialogContent className="overflow-hidden p-0">
         {/* El formulario es un componente aparte y no vive en este: el contenido
             del diálogo se desmonta al cerrarlo, y con él los errores por campo
@@ -639,7 +658,7 @@ export function NewRunDialog(props: NewRunProps) {
   )
 }
 
-function NewRunForm({ templates, worksites, assignees, subjectsByWorksite, initialTemplateId, initialWorksiteId, initialOpen, onDone }: NewRunProps & { onDone: () => void }) {
+function NewRunForm({ templates, worksites, assignees, subjectsByWorksite, initialTemplateId, initialWorksiteId, initialOpen, quickCheck, onDone }: NewRunProps & { onDone: () => void }) {
   const validInitialTemplateId = initialTemplateId && templates.some((item) => item.id === initialTemplateId) ? initialTemplateId : ""
   const validInitialWorksiteId = initialWorksiteId && worksites.some((item) => item.id === initialWorksiteId) ? initialWorksiteId : ""
   const defaults = safeNewInspectionDefaults()
@@ -668,7 +687,9 @@ function NewRunForm({ templates, worksites, assignees, subjectsByWorksite, initi
   const template = templates.find((item) => item.id === templateId)
   const requiresContainer = templateRequiresContainer(template?.sourceDefinitionCode)
   const worksiteSubjects = subjectsByWorksite[worksiteId] ?? []
-  const missingContainer = requiresContainer && !subjectRef.startsWith("container:")
+  // CTL-03: el chequeo rápido siempre es sobre un equipo de la flota.
+  const requiresVehicle = templateRequiresVehicle(template?.sourceDefinitionCode)
+  const missingContainer = (requiresContainer && !subjectRef.startsWith("container:")) || (requiresVehicle && !subjectRef.startsWith("vehicle:"))
 
   function handleTemplateChange(nextTemplateId: string) {
     setTemplateId(nextTemplateId)
@@ -712,10 +733,12 @@ function NewRunForm({ templates, worksites, assignees, subjectsByWorksite, initi
   return (
     <form onSubmit={submit} className="flex max-h-[min(90dvh,54rem)] flex-col">
       <DialogHeader className="mb-0 shrink-0 border-b border-[var(--color-border)] px-6 pb-4 pt-6">
-        <DialogTitle>Nueva inspección</DialogTitle>
-        <DialogDescription>{initialOpen
-          ? "La actividad programada dejó elegidos el instrumento y la faena. Confirma los datos antes de crear."
-          : "Elige el instrumento y la faena donde se hará."}</DialogDescription>
+        <DialogTitle>{quickCheck ? "Chequeo rápido preuso" : "Nueva inspección"}</DialogTitle>
+        <DialogDescription>{quickCheck
+          ? "Diez puntos vitales, junto al equipo y antes de operar. Elige la faena y el equipo."
+          : initialOpen
+            ? "La actividad programada dejó elegidos el instrumento y la faena. Confirma los datos antes de crear."
+            : "Elige el instrumento y la faena donde se hará."}</DialogDescription>
       </DialogHeader>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
         <Field label="Plantilla" required error={operation.fieldError("templateId")}>
@@ -735,11 +758,14 @@ function NewRunForm({ templates, worksites, assignees, subjectsByWorksite, initi
           worksiteId={worksiteId}
           subjects={worksiteSubjects}
           requiresContainer={requiresContainer}
+          requiresVehicle={requiresVehicle}
           value={subjectRef}
           onValueChange={setSubjectRef}
           noneLabel="Otro / texto libre"
           hint={!worksiteId
             ? "Elige primero la faena."
+            : requiresVehicle
+              ? "Obligatorio: el chequeo se hace sobre un equipo de la flota."
             : requiresContainer
               ? "Obligatorio: se inspecciona por contenedor del catálogo."
               : "Opcional. Vincula la inspección a un equipo del inventario."}
@@ -747,7 +773,7 @@ function NewRunForm({ templates, worksites, assignees, subjectsByWorksite, initi
         {/* El texto libre sólo existe con «Otro»: con un sujeto del inventario o
             sin faena elegida eran dos campos que no aplicaban y que había que
             leer para descubrirlo. */}
-        {worksiteId && !requiresContainer && subjectRef === NO_SUBJECT && (
+        {worksiteId && !requiresContainer && !requiresVehicle && subjectRef === NO_SUBJECT && (
           <div className="grid gap-3 md:grid-cols-2">
             <Field label="Tipo de sujeto" hint="Ej.: extintor, camión."><Input name="subjectType" maxLength={120} /></Field>
             <Field label="Identificación del sujeto" hint="Si no está en el inventario." error={operation.fieldError("subjectLabel")}><Input name="subjectLabel" maxLength={300} /></Field>

@@ -38,6 +38,11 @@ vi.mock("./inspection-run-list", () => ({
   InspectionRunList: (props: { activities?: React.ReactNode; trend?: React.ReactNode }) => { mocks.listProps(props); return <div data-testid="run-list">{props.trend}{props.activities}</div> },
   InspectionPageActions: (props: unknown) => { mocks.actionsProps(props); return null },
 }))
+// CTL-02: la franja «Equipos en No operar» lee los paros abiertos; aquí no hay ninguno.
+vi.mock("@/lib/services/prevention-equipment-holds", () => ({
+  listOpenEquipmentHolds: async () => [],
+  EQUIPMENT_HOLD_SOURCE_LABEL: {},
+}))
 vi.mock("@/lib/services/prevention-inspections", () => ({
   INSPECTION_PAGE_SIZE: 50,
   listInspectionRuns: mocks.runs,

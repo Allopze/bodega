@@ -49,6 +49,7 @@ vi.mock("./_ficha/edit-vehicle-action", () => ({ loadVehicleEditAction: vi.fn(),
 vi.mock("./_ficha/ficha-chrome", async (importOriginal) => ({ ...(await importOriginal<typeof import("./_ficha/ficha-chrome")>()), VehicleFichaOwnership: () => null }))
 // Componente de servidor asíncrono (la línea «Dado de baja desde…»): no se renderiza en jsdom, igual que el propietario.
 vi.mock("./_estado/vehicle-estado-control", () => ({ VehicleFichaEstado: () => null }))
+vi.mock("./_ficha/equipment-hold-notice", () => ({ VehicleFichaEquipmentHold: () => null }))
 vi.mock("@/components/ui/section-nav", () => ({
   SectionNav: ({ items, activeKey, ariaLabel }: { items: Array<{ key: string; href: string; label: string }>; activeKey: string; ariaLabel: string }) => (
     <nav aria-label={ariaLabel}>{items.map((item) => <a key={item.key} href={item.href} aria-current={item.key === activeKey ? "page" : undefined}>{item.label}</a>)}</nav>

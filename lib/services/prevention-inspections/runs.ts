@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, like, ne, notInArray, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db, type Tx } from "@/db"
 import {
@@ -10,6 +10,8 @@ import {
   preventionInspectionRuns,
   preventionInspectionTemplates,
   preventionEmergencyResources,
+  preventionEquipmentHolds,
+  preventionSignatures,
   fuelVehicles,
   mantEquipmentProfiles,
   mantWorkOrders,
@@ -35,6 +37,8 @@ import {
   capaPriorityForCriticality,
   closingActFromDefinition,
   definitionForVehicleType,
+  inspectionCloseSubjectId,
+  signatureRoleForClosingRole,
   deriveFindings,
   nextDueAfter,
   requiresCapa,
@@ -46,6 +50,11 @@ import {
   type InspectionItemSpec,
 } from "@/lib/prevention/inspections"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
+import { findVitalFailures, noOperarReason, templateRequiresVehicle } from "@/lib/prevention/inspection-no-operar"
+import { signatureCaptureSchema } from "@/lib/prevention/signatures"
+import { captureSignature, voidSignature } from "@/lib/services/prevention-signatures"
+import { notifyEquipmentHold, openEquipmentHold } from "@/lib/services/prevention-equipment-holds"
+import { vehicleLabel } from "@/lib/fleet-vehicle-label"
 import { createWorkOrderWithClient, notifyWorkOrderCreated } from "@/lib/services/mantencion/work-orders/create"
 import type { ChecklistDefinition } from "@/lib/sst/types"
 import { onInspectionCompleted } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
@@ -103,6 +112,9 @@ export async function createInspectionRun(input: unknown, access: InspectionAcce
   // El sujeto debe existir y pertenecer a la faena: sin esto, un id de otra
   // faena entraría por la acción y filtraría el nombre del recurso ajeno.
   assertContainerSubject(template.sourceDefinitionCode, data.subjectContainerId)
+  if (templateRequiresVehicle(template.sourceDefinitionCode) && !data.subjectVehicleId) {
+    throw new Error("El chequeo rápido preuso se hace sobre un equipo: elige el equipo de la flota.")
+  }
   const subjectName = await resolveSubject(db, {
     worksiteId: data.worksiteId,
     subjectResourceId: data.subjectResourceId,
@@ -484,6 +496,12 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
         role: z.string().trim().min(1).max(120),
         name: z.string().trim().min(1).max(200),
         userId: z.string().min(1).nullable().optional(),
+        /**
+         * CTL-20: la firma capturada (en pantalla, en papel o «no pudo firmar»).
+         * Sin ella —actas de antes o una cola sin conexión anterior— la firma
+         * queda registrada sólo como nombre.
+         */
+        capture: signatureCaptureSchema.nullable().optional(),
       })).max(20),
     }).optional(),
   }).parse(input)
@@ -629,17 +647,22 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
       eq(preventionInspectionFindings.status, "open"),
       sql`${preventionInspectionFindings.capaActionId} IS NULL`,
     ))
+    const derivedIdByKey = new Map<string, string>()
     if (derived.length > 0) {
-      await tx.insert(preventionInspectionFindings).values(derived.map((finding) => ({
-        id: `insfnd-${nanoid()}`,
-        runId: run.id,
-        answerId: answerId.get(`${finding.sectionId}::${finding.itemId}`) ?? null,
-        description: finding.description,
-        danoPotencial: finding.danoPotencial,
-        criticality: finding.criticality,
-        origin: "derived" as const,
-        status: "open" as const,
-      })))
+      await tx.insert(preventionInspectionFindings).values(derived.map((finding) => {
+        const id = `insfnd-${nanoid()}`
+        derivedIdByKey.set(`${finding.sectionId}::${finding.itemId}`, id)
+        return {
+          id,
+          runId: run.id,
+          answerId: answerId.get(`${finding.sectionId}::${finding.itemId}`) ?? null,
+          description: finding.description,
+          danoPotencial: finding.danoPotencial,
+          criticality: finding.criticality,
+          origin: "derived" as const,
+          status: "open" as const,
+        }
+      }))
     }
 
     /* Cierre al completar, para los instrumentos donde declarar ejecutada YA es
@@ -704,7 +727,8 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
             const verifiedUser = item.userId ? signerById.get(item.userId) : undefined
             return {
               role: item.role,
-              name: verifiedUser?.name ?? item.name,
+              // Con firma capturada manda el nombre de quien firmó (puede ser quien firma en papel o en pantalla).
+              name: item.capture?.signerName ?? verifiedUser?.name ?? item.name,
               userId: verifiedUser?.id ?? null,
               verified: Boolean(verifiedUser),
               capturedByUserId: access.userId,
@@ -716,6 +740,67 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
       updatedAt: now,
     }).where(and(eq(preventionInspectionRuns.id, run.id), eq(preventionInspectionRuns.version, expectedVersion))).returning()
     if (!updated) throw new InspectionRunError("version_conflict", "La inspección cambió mientras la editabas. Recarga y reintenta.")
+
+    /* CTL-20: las firmas capturadas viven en `prevention_signatures` (una fila
+     * por rol, `inspection_close`). Reabrir y volver a cerrar firma otra vez: las
+     * anteriores se anulan con su motivo y no se borran. `closingSignatures`
+     * conserva rol, nombre y hora para el resto de las pantallas. */
+    if (data.closingAct?.signatures.some((item) => item.capture)) {
+      const previous = await tx.select({ id: preventionSignatures.id }).from(preventionSignatures).where(and(
+        eq(preventionSignatures.subjectType, "inspection_close"),
+        like(preventionSignatures.subjectId, `${run.id}:%`),
+        isNull(preventionSignatures.voidedAt),
+      ))
+      for (const row of previous) {
+        await voidSignature(tx, { signatureId: row.id, userId: access.userId, reason: "La inspección se volvió a cerrar y el acta se firmó de nuevo." })
+      }
+      for (const item of data.closingAct.signatures) {
+        if (!item.capture) continue
+        await captureSignature(tx, {
+          subjectType: "inspection_close",
+          subjectId: inspectionCloseSubjectId(run.id, item.role),
+          // El rol del acta es de la plantilla; la base admite nueve roles: ver `signatureRoleForClosingRole`.
+          role: signatureRoleForClosingRole(item.role),
+          signature: item.capture,
+          signerUserId: item.userId && signerById.has(item.userId) ? item.userId : null,
+          worksiteId: run.worksiteId,
+          capturedByUserId: access.userId,
+          signedAt: now,
+        })
+      }
+    }
+
+    /* CTL-02: una falla vital en un run con equipo lo deja en «No operar» en este
+     * mismo guardado. Idempotente: con un paro ya abierto el segundo hallazgo se
+     * suma a ese paro y no se vuelve a avisar. */
+    let equipmentHold: { id: string; vehicleId: string; worksiteId: string | null; reason: string; vehicleLabel: string } | null = null
+    if (run.subjectVehicleId) {
+      const failures = findVitalFailures(items, answers)
+      const first = failures[0]
+      if (first) {
+        const [vehicle] = await tx.select({ plate: fuelVehicles.plate, code: fuelVehicles.code })
+          .from(fuelVehicles).where(eq(fuelVehicles.id, run.subjectVehicleId)).limit(1)
+        const opened = await openEquipmentHold(tx, {
+          vehicleId: run.subjectVehicleId,
+          worksiteId: run.worksiteId,
+          source: "inspection_finding",
+          sourceRef: derivedIdByKey.get(`${first.sectionId}::${first.itemId}`) ?? null,
+          reason: noOperarReason(run.code, failures),
+          heldByUserId: access.userId,
+          heldAt: now,
+        })
+        if (opened.created) {
+          equipmentHold = {
+            id: opened.hold.id,
+            vehicleId: opened.hold.vehicleId,
+            worksiteId: opened.hold.worksiteId,
+            reason: opened.hold.reason,
+            vehicleLabel: vehicle ? vehicleLabel(vehicle) : (run.subjectLabel ?? "Equipo"),
+          }
+          await history(tx, { entityType: "run", entityId: run.id, worksiteId: run.worksiteId, changeType: "equipment_hold", reason: opened.hold.reason, actorUserId: access.userId })
+        }
+      }
+    }
 
     // `nextDueOn` NO se toca aquí (D-3, auditoría 2026-08-18). Lo mueve sólo
     // el materializador (`lib/services/prevention-inspection-scheduler.ts`) al
@@ -791,12 +876,25 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
       compliancePercent: summary.compliancePercent,
       officialCompliancePercent: summary.officialComplianceBasisPoints === null ? null : summary.officialComplianceBasisPoints / 100,
       normalizedCompliancePercent: summary.normalizedComplianceBasisPoints === null ? null : summary.normalizedComplianceBasisPoints / 100,
+      /** Paro «No operar» que abrió este cierre; `null` si no hubo falla vital o el equipo ya estaba detenido. */
+      equipmentHold,
     }
   })
 
   // Un reintento offline no vuelve a notificar. El `dedupeKey` ya lo evitaría,
   // pero salir temprano ahorra la consulta de destinatarios.
   if ("alreadyCompleted" in result) return result
+
+  // CTL-02: el aviso del paro sale en el acto —antes que el de revisión— y a quien
+  // ya está en la faena. Aunque la inspección cierre sola, el equipo detenido avisa.
+  if (result.equipmentHold) {
+    await notifyEquipmentHold({
+      hold: result.equipmentHold,
+      vehicleLabel: result.equipmentHold.vehicleLabel,
+      runId: result.run.id,
+      actorUserId: access.userId,
+    })
+  }
 
   // Cerrada al completar: no hay nada esperando a nadie.
   if (result.run.status === "reviewed") return result
@@ -863,6 +961,16 @@ async function readMeterFromRun(client: Client, runId: string): Promise<number |
   if (!answer?.value) return null
   const parsed = Number(answer.value.replace(",", "."))
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+}
+
+/** ¿Algún hallazgo de este run originó un paro «No operar»? (el aviso ya salió al declararse ejecutada). */
+async function hasEquipmentHoldFromRun(runId: string): Promise<boolean> {
+  const [row] = await db.select({ id: preventionEquipmentHolds.id })
+    .from(preventionEquipmentHolds)
+    .innerJoin(preventionInspectionFindings, eq(preventionInspectionFindings.id, preventionEquipmentHolds.sourceRef))
+    .where(and(eq(preventionEquipmentHolds.source, "inspection_finding"), eq(preventionInspectionFindings.runId, runId)))
+    .limit(1)
+  return Boolean(row)
 }
 
 /** Mínimo que exige el contrato de la OT para describir la reparación. */
@@ -1009,7 +1117,12 @@ export async function createFindingCapa(input: unknown, access: InspectionAccess
   // circulación es quien administra la flota. La confirmación es un clic con
   // `combustibles:manage_vehicles` — ver la historia de «sacar de servicio» (retirada 2026-12-02).
   // Post-commit y sin propagar el error, igual que el resto de los avisos.
-  if (result.run.subjectVehicleId && ["high", "critical"].includes(result.criticality)) {
+  // CTL-02: si esta inspección ya dejó el equipo en «No operar», el aviso salió en ese momento
+  // (a jefatura, Mantención y Prevención) y no se repite al derivar.
+  const alreadyHeldByThisRun = result.run.subjectVehicleId && result.criticality === "critical"
+    ? await hasEquipmentHoldFromRun(result.run.id)
+    : false
+  if (result.run.subjectVehicleId && ["high", "critical"].includes(result.criticality) && !alreadyHeldByThisRun) {
     const vehicleId = result.run.subjectVehicleId
     await notifySafely("equipo con falla grave", async () => {
       const targets = await getUserIdsWithPermissionForWorksite("combustibles:manage_vehicles", result.run.worksiteId)

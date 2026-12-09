@@ -37,6 +37,7 @@
  * seguía diciendo «1 pendiente» en cada «Sincronizar».
  */
 
+import type { SignatureCaptureInput } from "@/lib/prevention/signatures"
 import { saveErrorCodeOf, type InspectionErrorCode } from "@/lib/prevention/inspection-capture"
 
 export interface OfflineInspectionSubmission {
@@ -57,7 +58,7 @@ export interface OfflineInspectionSubmission {
   closingAct?: {
     result: string
     restrictions?: string | null
-    signatures: { role: string; name: string; userId?: string | null }[]
+    signatures: { role: string; name: string; userId?: string | null; capture?: SignatureCaptureInput | null }[]
   }
   /** Momento del encolado en terreno, para distinguir "ejecutó tarde" de "sincronizó tarde". */
   queuedAt?: string

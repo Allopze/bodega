@@ -9,8 +9,30 @@ import { listWorksiteAssignableUsers } from "@/lib/services/prevention-capa"
 import { closingActFromDefinition, reviewerIsExecutorOfRecord } from "@/lib/prevention/inspections"
 import type { ChecklistDefinition } from "@/lib/sst/types"
 import { InspectionRunDetail } from "./inspection-run-detail"
+import type { RunInfo } from "./_components/types"
 import { RunRecordActions } from "./_components/run-record-actions"
 import { recordActionsAvailability } from "./_components/run-view-helpers"
+
+/**
+ * CTL-20: a cada firma del acta se le suma cómo se firmó (pantalla, papel o «no pudo
+ * firmar») cuando hay una captura registrada para ese rol. Sin captura —actas de antes—
+ * `method` queda `null` y el acta lo dice: «Firma registrada como nombre (anterior)».
+ */
+function closingSignaturesWithMethod(
+  signatures: NonNullable<RunInfo["closingSignatures"]> | null,
+  records: { role: string; method: string; imagePath: string | null; unableReason: string | null }[],
+): RunInfo["closingSignatures"] {
+  if (!signatures) return null
+  return signatures.map((item) => {
+    const record = [...records].reverse().find((candidate) => candidate.role === item.role)
+    return {
+      role: item.role, name: item.name, userId: item.userId, signedAt: item.signedAt,
+      method: record ? (record.method as "pantalla" | "papel" | "no_pudo_firmar") : null,
+      imageName: record?.imagePath ? record.imagePath.split("/").pop() ?? null : null,
+      unableReason: record?.unableReason ?? null,
+    }
+  })
+}
 
 export const metadata: Metadata = { title: "Inspección" }
 
@@ -105,7 +127,7 @@ export default async function InspeccionPage({ params }: { params: Promise<{ run
           executorOfRecord: detail.executorOfRecord,
           closingResult: detail.run.closingResult,
           closingRestrictions: detail.run.closingRestrictions,
-          closingSignatures: detail.run.closingSignatures,
+          closingSignatures: closingSignaturesWithMethod(detail.run.closingSignatures, detail.closingSignatureRecords),
           locationLatitude: detail.run.locationLatitude,
           locationLongitude: detail.run.locationLongitude,
           version: detail.run.version,
@@ -188,6 +210,17 @@ export default async function InspeccionPage({ params }: { params: Promise<{ run
         canManage={canManage}
         canRequestRecharge={auth.user.permissions.includes("admin:worksite_inventory_service")}
         physicalSourceRequired={detail.sourceDefinitionCode === "reporte_equipos"}
+        equipmentHold={detail.equipmentHold
+          ? {
+              id: detail.equipmentHold.hold.id,
+              reason: detail.equipmentHold.hold.reason,
+              heldAt: detail.equipmentHold.hold.heldAt,
+              runId: detail.equipmentHold.runId,
+              runCode: detail.equipmentHold.runCode,
+              openWorkOrders: detail.equipmentHold.openWorkOrders.map((order) => ({ id: order.id, folio: order.folio })),
+            }
+          : null}
+        currentUserName={auth.user.name ?? ""}
       />
     </PageContainer>
   )

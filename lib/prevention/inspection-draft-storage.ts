@@ -36,6 +36,8 @@
  * cumple.
  */
 
+import type { SignatureCaptureInput } from "@/lib/prevention/signatures"
+
 export interface InspectionDraftRow {
   result: string
   comment: string
@@ -63,7 +65,7 @@ export interface InspectionDraftSnapshot {
   closing?: {
     result: string
     restrictions: string
-    signatures: { role: string; name: string; userId?: string | null }[]
+    signatures: { role: string; name: string; userId?: string | null; capture?: SignatureCaptureInput | null }[]
   }
   /** Ubicación capturada y aún no enviada. */
   coords?: { lat: string; lon: string } | null
