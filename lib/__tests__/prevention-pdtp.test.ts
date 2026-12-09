@@ -1251,10 +1251,40 @@ describe("prevention PDTP service", () => {
       },
     ])
 
-    const report = await buildPdtpExport({ year: 2026, sheetCode: "pdtp_general", worksiteId: "ws-1", scope: ["ws-1"] })
-    const actionRows = report.sheets?.find((sheet) => sheet.worksheetName === "Plan de acción")?.rows ?? []
+    // 15-07 01:30 UTC es el 14-07 a las 21:30 en Chile (invierno, UTC-4).
+    await inMemoryDb.insert(schema.preventionCapaTransitions).values({
+      id: "trans-exp-1", actionId: "action-ws-1", changeType: "status", fromStatus: "pending", toStatus: "in_progress",
+      reason: "Avance", actorUserId: "user-1", createdAt: "2026-07-15T01:30:00.000Z",
+    })
+
+    // PGlite devuelve los instantes en la zona del proceso; el Postgres de prod, en UTC. Se lee como en prod.
+    const [{ TimeZone: previousZone }] = (await pg.query<{ TimeZone: string }>("show timezone")).rows as [{ TimeZone: string }]
+    await pg.exec("set time zone 'UTC'")
+    let report: Awaited<ReturnType<typeof buildPdtpExport>>
+    try {
+      report = await buildPdtpExport({ year: 2026, sheetCode: "pdtp_general", worksiteId: "ws-1", scope: ["ws-1"] })
+    } finally {
+      await pg.exec(`set time zone '${previousZone}'`)
+    }
+    const actionSheet = report.sheets?.find((sheet) => sheet.worksheetName === "Plan de acción")
+    const actionRows = actionSheet?.rows ?? []
     expect(JSON.stringify(actionRows)).toContain("Hallazgo Faena A")
     expect(JSON.stringify(actionRows)).not.toContain("Hallazgo Faena B")
+
+    // «Plazo» es una celda de fecha (día calendario tal cual), no el texto de la base.
+    expect(actionSheet!.headers[5]).toBe("Plazo")
+    expect(actionRows[0]![5]).toBeInstanceOf(Date)
+    expect((actionRows[0]![5] as Date).toISOString()).toBe("2026-02-01T00:00:00.000Z")
+    expect(actionSheet!.columnFormats).toEqual({ 5: "dd-mm-yyyy" })
+
+    // «Fecha» del seguimiento: el día civil de Chile del instante (14-07), no el de UTC (15-07).
+    const followupSheet = report.sheets?.find((sheet) => sheet.worksheetName === "Seguimiento")
+    expect(followupSheet!.headers[1]).toBe("Fecha")
+    const julyRow = followupSheet!.rows.find((row) => (row[1] as Date).toISOString().startsWith("2026-07"))
+    expect(julyRow).toBeDefined()
+    expect(julyRow![1]).toBeInstanceOf(Date)
+    expect((julyRow![1] as Date).toISOString()).toBe("2026-07-14T00:00:00.000Z")
+    expect(followupSheet!.columnFormats).toEqual({ 1: "dd-mm-yyyy" })
 
     await expect(buildPdtpExport({
       year: 2026, sheetCode: "pdtp_general", worksiteId: "ws-2", scope: ["ws-1"],
