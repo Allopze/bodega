@@ -39,7 +39,7 @@ export function RiohsChecklist({ documentId, currentVersionId, sections, canMana
     operation.run(() => setRiohsSectionsAction({ documentId, sections: checked }), () => router.refresh())
   }
   return (
-    <Card as="section" className="p-4">
+    <Card as="section" className="mb-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold">Contenido mínimo del Reglamento Interno</h2>

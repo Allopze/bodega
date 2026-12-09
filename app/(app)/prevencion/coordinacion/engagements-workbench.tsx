@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { formatDate } from "@/lib/utils"
 import {
   assessArt20Reciprocity,
   COORDINATION_INFO_LABELS,
@@ -140,7 +141,7 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
             <TableBody>
               {rows.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">{row.occurredOn}</TableCell>
+                  <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">{formatDate(row.occurredOn)}</TableCell>
                   <TableCell>
                     <MetaBadge meta={{ label: `${ENGAGEMENT_KIND_LABELS[row.kind] ?? row.kind}`, variant: engagementKindBadgeVariant(row.kind) }} />
                     {row.kind === "coordinacion" && (
