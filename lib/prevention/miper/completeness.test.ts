@@ -130,4 +130,42 @@ describe("completitud RE-04 (§5.1)", () => {
     expect(errors({ header, entries: [intolerable] }).map((i) => i.field)).toEqual(["dueDate"])
     expect(errors({ header, entries: [{ ...intolerable, controls: [retired, { ...retired, id: "c-live", status: "proposed" }] }] })).toEqual([])
   })
+
+  describe("riesgo residual (RIE-04)", () => {
+    const important = (over: Record<string, unknown> = {}) => ({ ...row({ probability: 2, consequence: 4, magnitude: 8, classification: "important", controlledStatus: "yes", controls: [control] }), ...over }) as MiperEntrySnapshot
+    it("Importante e Intolerable exigen el residual en una foto nueva (con la regla de los borradores)", () => {
+      const opts = { requireProgramLink: true, linkedControlIds: new Set(["c1"]) }
+      expect(errors({ header, entries: [important({ residualProbability: null, residualConsequence: null })] }, opts).map((i) => i.field)).toEqual(["residual"])
+      const intolerable = row({ probability: 4, consequence: 4, magnitude: 16, classification: "intolerable", controlledStatus: "no", controls: [control] })
+      expect(errors({ header, entries: [{ ...intolerable, residualProbability: null, residualConsequence: 2 } as MiperEntrySnapshot] }, opts).map((i) => i.field)).toEqual(["residual"])
+    })
+    it("con el residual registrado, o en un Tolerable o Moderado, no hay error", () => {
+      const opts = { requireProgramLink: true, linkedControlIds: new Set(["c1"]) }
+      expect(errors({ header, entries: [important({ residualProbability: 1, residualConsequence: 2 })] }, opts)).toEqual([])
+      const tolerable = { ...row({}), residualProbability: null, residualConsequence: null } as MiperEntrySnapshot
+      const moderate = { ...row({ probability: 2, consequence: 2, magnitude: 4, classification: "moderate" }), residualProbability: null, residualConsequence: null } as MiperEntrySnapshot
+      expect(errors({ header, entries: [tolerable, moderate] }, opts).filter((i) => i.field === "residual")).toEqual([])
+    })
+    it("una foto anterior a esta tanda (sin el campo) no se vuelve incompleta", () => {
+      expect(errors({ header, entries: [important()] }, { requireProgramLink: true, linkedControlIds: new Set(["c1"]) })).toEqual([])
+    })
+    it("sin la bandera de borradores ni la del residual, no se exige", () => {
+      expect(errors({ header, entries: [important({ residualProbability: null, residualConsequence: null })] })).toEqual([])
+      expect(errors({ header, entries: [important({ residualProbability: null, residualConsequence: null })] }, { requireResidual: true }).map((i) => i.field)).toEqual(["residual"])
+    })
+    it("un residual mayor que el inicial es una advertencia, no un error", () => {
+      const view = important({ probability: 1, consequence: 2, magnitude: 2, classification: "tolerable", residualProbability: 4, residualConsequence: 4 })
+      expect(checkMiperCompleteness({ header, entries: [view] }).filter((i) => i.field === "residual").map((i) => i.severity)).toEqual(["warning"])
+    })
+  })
+  describe("personas especialmente sensibles (RIE-06)", () => {
+    it("grupos marcados sin medida diferenciada bloquean el envío", () => {
+      const withGroups = { ...row({}), sensitiveGroups: ["embarazo_lactancia"], differentiatedMeasure: null } as MiperEntrySnapshot
+      expect(errors({ header, entries: [withGroups] }).map((i) => i.field)).toEqual(["differentiatedMeasure"])
+      expect(errors({ header, entries: [{ ...withGroups, differentiatedMeasure: "Reasignar a tareas sin carga manual" } as MiperEntrySnapshot] })).toEqual([])
+    })
+    it("sin grupos no se pide medida diferenciada", () => {
+      expect(errors({ header, entries: [{ ...row({}), sensitiveGroups: [], differentiatedMeasure: null } as MiperEntrySnapshot] })).toEqual([])
+    })
+  })
 })

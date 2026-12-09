@@ -32,6 +32,7 @@ import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { normalizeMeasure } from "@/lib/prevention/miper/dedup"
+import { measuresWithoutDeadline, missingImportData } from "@/lib/prevention/miper/import-missing"
 import { normalizeMiperName } from "@/lib/prevention/miper/names"
 import { analyzeRe04Measures, suggestedMappings, type ImportMappings } from "@/lib/prevention/miper/re04-measures"
 import { RE04_COLUMNS, RE04_SHEET_NAME } from "@/lib/prevention/miper/re04-import"
@@ -371,6 +372,18 @@ describe("vista previa del RE-04", () => {
     const rows = await batchRowsOf(preview.batchId)
     expect(rows.map((row) => row.status)).toEqual(["ready", "rejected", "ready", "ready"])
     expect(rows[1]!.issues).toContainEqual(expect.objectContaining({ code: "p_out_of_scale" }))
+  })
+})
+
+describe("vista previa: datos de la ficha que faltan (RIE-25 / FR-01)", () => {
+  it("trae el representante y la dotación que la plataforma sabe de la faena, y el aviso dice qué falta antes de enviar a revisión", async () => {
+    const preview = await previewRiskImport(fixture, { worksiteId: WS, target: "draft", period: 2026, fileName: "RE-04 Biodiversa.xlsx" }, author)
+    // Nadie tiene el rol Administrador de contrato en esta faena: el RE-04 tampoco lo trae.
+    expect(preview.siteData.siteRepresentativeName).toBeNull()
+    expect(preview.siteData.headcount).toMatchObject({ total: expect.any(Number), unrecorded: expect.any(Number) })
+    const missing = missingImportData({ site: preview.siteData, withoutDeadline: measuresWithoutDeadline(preview.measureAnalysis, Object.fromEntries(preview.measureAnalysis.deadlines.map((group) => [group.key, group.suggestion]))) })
+    expect(missing.map((item) => item.key)).toContain("representante")
+    expect(missing.find((item) => item.key === "representante")).toMatchObject({ href: "/admin/usuarios" })
   })
 })
 

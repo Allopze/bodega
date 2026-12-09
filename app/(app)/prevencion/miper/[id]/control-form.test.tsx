@@ -74,6 +74,11 @@ describe("ControlForm", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Frecuencia de verificación" }), { target: { value: " Trimestral " } })
     fireEvent.change(screen.getByRole("textbox", { name: "Descripción de la medida" }), { target: { value: "Charla de inicio de turno" } })
     fireEvent.change(screen.getByRole("textbox", { name: "Nombre o cargo responsable" }), { target: { value: "Supervisor de turno" } })
+    // RIE-04: sin tipo de control elegido no se puede agregar (no hay uno por defecto).
+    expect(screen.getByRole("combobox", { name: "Tipo de control" })).toHaveAttribute("data-placeholder")
+    expect(screen.getByRole("button", { name: "Agregar medida" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("combobox", { name: "Tipo de control" }))
+    fireEvent.click(screen.getByRole("option", { name: "IV. Controles administrativos" }))
     fireEvent.click(screen.getByRole("button", { name: "Agregar medida" }))
     await waitFor(() => expect(saveMiperControlAction).toHaveBeenCalledTimes(1))
     expect(saveMiperControlAction.mock.calls[0]![0]).toMatchObject({

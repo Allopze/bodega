@@ -66,6 +66,9 @@ test("«Agregar medida a 2»: la medida queda en los dos riesgos elegidos, no en
   await barra.getByRole("button", { name: "Agregar medida a 2", exact: true }).click()
   const dialogo = page.getByRole("dialog", { name: "Agregar una medida a 2 riesgos" })
   await dialogo.getByRole("radio", { name: "Ya está implementada", exact: true }).click()
+  // RIE-04: el tipo de control se elige; no hay uno por defecto.
+  await dialogo.getByRole("combobox", { name: "Tipo de control", exact: true }).click()
+  await page.getByRole("option", { name: "IV. Controles administrativos", exact: true }).click()
   await dialogo.getByLabel("Frecuencia de verificación", { exact: true }).fill("Mensual")
   await dialogo.getByLabel("Descripción de la medida", { exact: true }).fill(medida)
   await dialogo.getByLabel("Nombre o cargo responsable", { exact: true }).fill("Jefe de bodega")

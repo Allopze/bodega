@@ -54,12 +54,14 @@ import { isScaleValue, type RiskClassification } from "@/lib/prevention/miper/me
 import {
   analyzeRe04Measures, mappingProblems, type ImportMappings, type ImportMeasure, type MeasureAnalysis, type ResponsibleDecision,
 } from "@/lib/prevention/miper/re04-measures"
+import type { ImportSiteData } from "@/lib/prevention/miper/import-missing"
 import { IMPORT_LIMITS, riskImportCommitSchema, riskImportPreviewSchema } from "@/lib/validation/prevention-module/miper"
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
 import { codeYear, countOf, todayInChile } from "@/lib/utils"
 import { resolveDictionaryId } from "./dictionaries"
 import { createMiperWithClient } from "./matrices"
 import { notifyMiperRowIntolerable } from "./notifications"
+import { buildMiperHeaderPrefill } from "./prefill"
 import {
   assertActiveUsers, assertEditable, type Client, lockMatrix, type MiperAccess, miperHistory, nowIso, OUT_OF_SCOPE, requireAccess,
   userNames, worksiteResponsibleOptions,
@@ -107,6 +109,11 @@ export type RiskImportPreview = {
   responsibleOptions: Array<{ id: string; name: string }>
   /** Factores activos del catálogo, para asignar un FACTORES DE RIESGO que no calza por nombre. */
   factorOptions: Array<{ id: string; name: string }>
+  /**
+   * RIE-25 / FR-01: lo que la plataforma ya sabe de la faena para la ficha (representante, dotación). El RE-04
+   * no lo trae: con esto la vista previa avisa qué falta antes de enviar a revisión, no al final.
+   */
+  siteData: ImportSiteData
 }
 
 export type RiskImportCommitResult = {
@@ -281,6 +288,7 @@ export async function previewRiskImport(
    * no de `normalized.measures`, y cada frase, responsable y plazo distinto se
    * decide una vez (D6). Los topes se aplican antes de guardar el lote. */
   const responsibleOptions = await worksiteResponsibleOptions(db, data.worksiteId, access.userId)
+  const prefill = await buildMiperHeaderPrefill(db, data.worksiteId)
   const measureAnalysis = analyzeRe04Measures(rows, { today: todayInChile(), users: responsibleOptions })
   assertWithinImportLimits(measureAnalysis)
 
@@ -376,6 +384,7 @@ export async function previewRiskImport(
     measureAnalysis,
     responsibleOptions,
     factorOptions: factors.list,
+    siteData: { siteRepresentativeName: prefill.siteRepresentativeName, headcount: prefill.headcount },
   }
 }
 

@@ -6,6 +6,7 @@
  * plazo, y la regla crítica pide una medida por implementar.
  */
 import { requiresProgramLink } from "./critical-control"
+import { DIFFERENTIATED_MEASURE_MESSAGE, hasDifferentiatedMeasure, requiresResidual, residualOf, type MiperEntryView } from "./entry-extras"
 import { isScaleValue } from "./methodology"
 import type { MiperSnapshot } from "./snapshot"
 
@@ -26,8 +27,12 @@ const REQUIRED_ENTRY_FIELDS: Array<[keyof MiperSnapshot["entries"][number], stri
 
 export function checkMiperCompleteness(
   snapshot: MiperSnapshot,
-  options: { linkedControlIds?: ReadonlySet<string>; requireProgramLink?: boolean } = {},
+  options: { linkedControlIds?: ReadonlySet<string>; requireProgramLink?: boolean; requireResidual?: boolean } = {},
 ): CompletenessIssue[] {
+  // RIE-04: igual que el vínculo al programa (RIE-03), el residual se exige donde se exige lo demás: en
+  // borradores y versiones nuevas. Los tres llamadores pasan `requireProgramLink`; quien no diga nada
+  // sobre el residual sigue a esa bandera.
+  const requireResidual = options.requireResidual ?? options.requireProgramLink ?? false
   const issues: CompletenessIssue[] = []
   const h = snapshot.header
   const headerError = (field: string, message: string) => issues.push({ scope: "header", field, message, severity: "error" })
@@ -72,6 +77,19 @@ export function checkMiperCompleteness(
     if (options.requireProgramLink && requiresProgramLink(entry) && !entry.controls.some((control) => options.linkedControlIds?.has(control.id))) {
       err("programLink", `Un riesgo ${cls === "important" ? "Importante no controlado" : "Intolerable"} exige una medida vinculada a una actividad del programa de trabajo.`)
     }
+    // RIE-04 (arts. 9 y 12 DS 44): el riesgo residual es lo que queda después de las medidas. Un Importante o
+    // un Intolerable lo registra con la misma metodología P × C. `undefined` = foto anterior a esta tanda
+    // (sellada): no se le exige; una foto nueva trae `null` hasta que se registra.
+    const view = entry as MiperEntryView
+    if (requireResidual && requiresResidual(cls) && view.residualProbability !== undefined && !residualOf(view.residualProbability, view.residualConsequence)) {
+      err("residual", "Un riesgo Importante o Intolerable exige el riesgo residual: la probabilidad y la consecuencia que quedan después de las medidas.")
+    }
+    const residual = residualOf(view.residualProbability, view.residualConsequence)
+    if (residual && entry.magnitude !== null && residual.magnitude > entry.magnitude) {
+      issues.push({ scope: "entry", entryId: entry.id, field: "residual", severity: "warning", message: "El riesgo residual no debería superar al riesgo inicial: revisa las medidas o la evaluación." })
+    }
+    // RIE-06 (art. 11 DS 44): quien marca un grupo especialmente sensible describe la medida diferenciada.
+    if (!hasDifferentiatedMeasure(view.sensitiveGroups, view.differentiatedMeasure)) err("differentiatedMeasure", DIFFERENTIATED_MEASURE_MESSAGE)
     for (const control of entry.controls) {
       if (control.description.trim().length < 3) err("description", "La medida necesita una descripción.", control.id)
       if (!(control.isExisting ?? false) && !control.dueDate) err("dueDate", "La medida por implementar necesita un plazo.", control.id)

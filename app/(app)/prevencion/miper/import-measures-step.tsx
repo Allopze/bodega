@@ -75,7 +75,7 @@ const isNoHint = (phrase: PhraseGroup, decision: PhraseDecision | undefined) => 
  * Paso «Medidas detectadas» de la importación (Fase C, spec §8). La persona
  * decide UNA VEZ por valor distinto (D6), no fila por fila:
  * - el tipo I–V de cada frase: el Excel no lo trae y la plataforma lo sugiere.
- *   Revisarlo NO es obligatorio (decisión del usuario, 2026-10-03): un RE-04
+ *   Revisarlo NO es obligatorio para un borrador (decisión del usuario, 2026-10-03): un RE-04
  *   real trae 176 a 239 frases, y exigir confirmarlas todas convertía la
  *   importación en «corregir más de 100 cosas». La medida nace «Propuesta» y su
  *   tipo se cambia después en el riesgo. Las «sin pista» van primero;
@@ -150,8 +150,8 @@ export function ImportMeasuresStep({ analysis, responsibleOptions, decisions, on
           <div className="flex flex-wrap items-center gap-3">
             {noHint.length > 0 && (
               <p className="text-sm">
-                {countOf(noHint.length, "frase sin pista", "frases sin pista")}: ninguna palabra clave calzó y {noHint.length === 1 ? "se carga" : "se cargan"} como{" "}
-                {CONTROL_HIERARCHY_LABEL[noHint[0]!.suggestion.hierarchy]} si no eliges otro tipo. Van primero.
+                {countOf(noHint.length, "frase sin pista", "frases sin pista")}: ninguna palabra clave calzó. Elige su tipo de control; si no, {noHint.length === 1 ? "se carga" : "se cargan"} como{" "}
+                {CONTROL_HIERARCHY_LABEL[noHint[0]!.suggestion.hierarchy]} sólo para completar el borrador y no se puede agregar al vigente. Van primero.
               </p>
             )}
             <Checkbox ref={filterRef} label="Sólo sin pista" checked={onlySuggested} onChange={(event) => { setOnlySuggested(event.target.checked); setPage(1) }} />
@@ -305,7 +305,7 @@ export function ImportMeasuresStep({ analysis, responsibleOptions, decisions, on
 
 /** De dónde sale el tipo: el Excel, una persona, una palabra clave o un descarte («sin pista»). */
 function PhraseOrigin({ phrase, decision }: { phrase: PhraseGroup; decision: PhraseDecision }) {
-  if (isNoHint(phrase, decision)) return <Badge variant="warning" size="sm">Sin pista</Badge>
+  if (isNoHint(phrase, decision)) return <Badge variant="warning" size="sm">Revisar</Badge>
   const fromExcel = phrase.suggestion.source === "prefix" && decision.hierarchy === phrase.suggestion.hierarchy
   const label = fromExcel ? "Del Excel" : decision.confirmed ? "Elegida" : "Sugerida"
   return <span className="text-xs text-[var(--color-text-subtle)]">{label}</span>

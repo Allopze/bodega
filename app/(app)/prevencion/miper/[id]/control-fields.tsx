@@ -23,14 +23,15 @@ export const KIND_OPTIONS = [
 
 /** Lo que una persona está escribiendo en el formulario de una medida. `responsibleUserId` vacío = nombre o cargo escrito. */
 export type ControlDraft = {
-  hierarchy: ControlHierarchy; isExisting: boolean; frequency: string; description: string
+  /** RIE-04: `""` = todavía sin elegir. No hay un tipo por defecto: lo decide quien describe la medida. */
+  hierarchy: ControlHierarchy | ""; isExisting: boolean; frequency: string; description: string
   responsibleUserId: string; responsibleName: string; dueDate: string
 }
 
-/** El borrador de una medida existente, o el de una nueva: «Por implementar», tipo IV, sin responsable. */
+/** El borrador de una medida existente, o el de una nueva: «Por implementar», sin tipo de control elegido y sin responsable. */
 export function draftOf(control: MiperControlSnapshot | null): ControlDraft {
   return {
-    hierarchy: control?.hierarchy ?? "administrative",
+    hierarchy: control?.hierarchy ?? "",
     isExisting: control?.isExisting ?? false,
     frequency: control?.verificationFrequency ?? "",
     description: control?.description ?? "",
@@ -40,13 +41,14 @@ export function draftOf(control: MiperControlSnapshot | null): ControlDraft {
   }
 }
 
-/** Mínimo de la descripción, el del esquema: el botón de guardar no se habilita antes. */
-export const isDraftReady = (draft: ControlDraft) => draft.description.trim().length >= 3
+/** Mínimo de la descripción, el del esquema, y el tipo de control elegido (RIE-04): el botón de guardar no se habilita antes. */
+export const isDraftReady = (draft: ControlDraft) => draft.description.trim().length >= 3 && draft.hierarchy !== ""
 
 /** Lo que se envía: `null` en lo que no aplica (D5), igual en el editor y en «Agregar medida a N». */
 export function valuesOf(draft: ControlDraft): ControlValues {
   return {
-    hierarchy: draft.hierarchy, description: draft.description.trim(),
+    // Un borrador sin tipo no se envía (`isDraftReady`); si llegara, el esquema lo rechaza con «Selecciona el tipo de control».
+    hierarchy: draft.hierarchy as ControlHierarchy, description: draft.description.trim(),
     responsibleUserId: draft.responsibleUserId || null,
     responsibleName: draft.responsibleUserId ? null : draft.responsibleName.trim() || null,
     isExisting: draft.isExisting,
@@ -119,8 +121,8 @@ export function ControlFields({ draft, onChange, disabled, responsibleOptions, c
         <ChoiceCardGroup label="¿Ya está implementada?" className="sm:grid-cols-2" options={KIND_OPTIONS} value={draft.isExisting ? "existing" : "pending"}
           disabled={disabled} onChange={(value) => onChange({ isExisting: value === "existing" })} />
       </div>
-      <Field label="Tipo de control (jerarquía)" required>
-        <OptionSelect aria-label="Tipo de control" options={HIERARCHY_OPTIONS} value={draft.hierarchy} disabled={disabled} onValueChange={(value) => onChange({ hierarchy: value as ControlHierarchy })} />
+      <Field label="Tipo de control (jerarquía)" required helper="Del más eficaz (I, eliminar el peligro) al menos eficaz (V, EPP). Elige el que corresponde: no hay uno por defecto.">
+        <OptionSelect aria-label="Tipo de control" options={HIERARCHY_OPTIONS} value={draft.hierarchy} placeholder="Elige el tipo de control" disabled={disabled} onValueChange={(value) => onChange({ hierarchy: value as ControlHierarchy | "" })} />
       </Field>
       {draft.isExisting ? (
         <Field label="Frecuencia de verificación" helper="Cada cuánto se comprueba que sigue funcionando (por ejemplo, trimestral).">

@@ -10,6 +10,10 @@
  * cada medida. La prueba dorada sigue comparando byte a byte con la copia
  * literal de antes, quitando sólo esas dos claves (`sinClavesFaseC`), y afirma
  * aparte que son las dos últimas: así se sabe que nada más cambió de lugar.
+ *
+ * Tanda 2 (RIE-04, RIE-06): la foto suma el residual, los grupos sensibles y la
+ * medida diferenciada AL FINAL de cada fila. Mismo trato: se quitan para la
+ * comparación byte a byte y se afirma que son las cuatro últimas claves.
  */
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
@@ -94,11 +98,18 @@ async function legacyBuildMiperSnapshot(client: Client, matrixId: string): Promi
   }
 }
 
-/** La foto sin las dos claves que la Fase C agrega al final de cada medida. Quitar claves no mueve las demás. */
+const CLAVES_TANDA_2 = ["residualProbability", "residualConsequence", "sensitiveGroups", "differentiatedMeasure"]
+
+/**
+ * La foto sin las claves que se agregaron después: las dos de la Fase C al final
+ * de cada medida y las cuatro de la Tanda 2 al final de cada fila. Quitar claves no mueve las demás.
+ */
 function sinClavesFaseC(snapshot: MiperSnapshot): MiperSnapshot {
   return {
     ...snapshot,
-    entries: snapshot.entries.map((entry) => ({
+    entries: snapshot.entries.map(({
+      residualProbability: _rp, residualConsequence: _rc, sensitiveGroups: _sg, differentiatedMeasure: _dm, ...entry
+    }) => ({
       ...entry,
       controls: entry.controls.map(({ isExisting: _existing, verificationFrequency: _frequency, ...control }) => control),
     })),
@@ -147,6 +158,7 @@ describe("fotos del MIPER en lote (Fase B)", () => {
       for (const control of after.entries.flatMap((entry) => entry.controls)) {
         expect(Object.keys(control).slice(-2)).toEqual(["isExisting", "verificationFrequency"])
       }
+      for (const entry of after.entries) expect(Object.keys(entry).slice(-4)).toEqual(CLAVES_TANDA_2)
     }
   })
 

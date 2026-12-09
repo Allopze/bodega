@@ -3,7 +3,8 @@ import {
   preventionRiskControls, preventionRiskEntries, preventionRiskFactors, preventionRiskLocations, preventionRiskMatrices,
   preventionRiskPositions, preventionRiskProcesses, preventionRiskReviewRounds, preventionRiskTasks,
 } from "@/db/schema"
-import type { RiskClassification } from "@/lib/prevention/miper/methodology"
+import { isScaleValue, type MiperScaleValue, type RiskClassification } from "@/lib/prevention/miper/methodology"
+import type { SensitiveGroup } from "@/lib/prevention/miper/entry-extras"
 import type { ControlHierarchy, ControlledStatus, MiperSnapshot } from "@/lib/prevention/miper/snapshot"
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
 import { type Client, sha256 } from "./shared"
@@ -84,6 +85,12 @@ export async function buildMiperSnapshot(client: Client, matrixId: string): Prom
   return snapshot
 }
 
+/** P o C residual guardada en `residual_dimensions`; cualquier otra cosa (filas de la metodología anterior) = sin dato. */
+function residualScale(dimensions: unknown, key: "probability" | "consequence"): MiperScaleValue | null {
+  const value = (dimensions as Record<string, unknown> | null)?.[key]
+  return isScaleValue(value) ? value : null
+}
+
 /**
  * Arma la foto con el MISMO orden de claves de siempre, porque `snapshotSha`
  * hashea su `JSON.stringify`. No reordenar campos. `index` es la posición de la
@@ -117,6 +124,11 @@ function snapshotOf(matrix: MatrixRow, rows: readonly EntryRow[], controlsByEntr
         responsibleUserId: control.responsibleUserId, responsibleName: control.responsibleSnapshot, dueDate: control.dueDate, status: control.status,
         isExisting: control.isExisting, verificationFrequency: control.verificationFrequency,
       })),
+      // Tanda 2 (RIE-04, RIE-06): al final, por la misma razón que `isExisting`.
+      residualProbability: residualScale(entry.residualDimensions, "probability"),
+      residualConsequence: residualScale(entry.residualDimensions, "consequence"),
+      sensitiveGroups: (entry.sensitiveGroups ?? []) as SensitiveGroup[],
+      differentiatedMeasure: entry.differentiatedMeasure,
     })),
   }
 }

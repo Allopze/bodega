@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { normalizeMeasure } from "./dedup"
-import { choosePhraseType, decisionsToMappings, importSummary, initialDecisions } from "./import-decisions"
+import { choosePhraseType, decisionsToMappings, importSummary, initialDecisions, unreviewedPhrases } from "./import-decisions"
 import { analyzeRe04Measures, type MeasureAnalysis } from "./re04-measures"
 
 /** Dos filas del Excel (14 y 15): una con plazo «INMEDIATO…» y otra «TRIMESTRAL»; una frase trae su «III.». */
@@ -67,5 +67,20 @@ describe("decisiones de la vista previa (Fase C)", () => {
     expect(importSummary(ANALYSIS, new Set([14, 15]), deadlines)).toEqual({ measures: 4, existing: 2, pending: 2 })
     expect(importSummary(ANALYSIS, new Set([14]), deadlines)).toEqual({ measures: 2, existing: 0, pending: 2 })
     expect(importSummary(ANALYSIS, new Set([14, 15]), { ...deadlines, trimestral: { kind: "pending", dueDate: null } })).toEqual({ measures: 4, existing: 0, pending: 4 })
+  })
+})
+
+describe("frases «sin pista» marcadas para revisar (RIE-04)", () => {
+  const withDefault: MeasureAnalysis = {
+    ...ANALYSIS,
+    phrases: [...ANALYSIS.phrases, { key: "charla mensual", text: "Charla mensual", count: 1, suggestion: { hierarchy: "administrative", source: "default" } }],
+  }
+  it("sólo la que ninguna pista clasificó queda por revisar: ni la del Excel ni la de palabra clave", () => {
+    expect(unreviewedPhrases(withDefault, initialDecisions(withDefault)).map((phrase) => phrase.key)).toEqual(["charla mensual"])
+    expect(unreviewedPhrases(ANALYSIS, initialDecisions(ANALYSIS))).toEqual([])
+  })
+  it("elegir un tipo, aunque sea el mismo que se sugería, la saca de la lista", () => {
+    const chosen = choosePhraseType(initialDecisions(withDefault), "charla mensual", "administrative")
+    expect(unreviewedPhrases(withDefault, chosen)).toEqual([])
   })
 })

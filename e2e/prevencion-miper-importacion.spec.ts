@@ -272,12 +272,12 @@ test("«Medidas detectadas» en Chromium: nada bloquea, la «sin pista» va prim
   // La «sin pista» va primero y su tipo es un marcador; la sugerida por palabra clave ya es el valor.
   await expect(selectores.nth(0)).toHaveAccessibleName(`Tipo de control de «${SIN_PISTA}»`)
   await expect(tipo(SIN_PISTA)).toHaveAttribute("data-placeholder", "")
-  await expect(fila(SIN_PISTA)).toContainText("Sin pista")
+  await expect(fila(SIN_PISTA)).toContainText("Revisar")
   await expect(tipo(charla(1))).toHaveText("IV. Controles administrativos")
   await expect(tipo(charla(1))).not.toHaveAttribute("data-placeholder")
   await expect(fila(charla(1))).toContainText("Sugerida")
   await expect(dialogo.getByText(
-    "1 frase sin pista: ninguna palabra clave calzó y se carga como IV. Controles administrativos si no eliges otro tipo. Van primero.",
+    "1 frase sin pista: ninguna palabra clave calzó. Elige su tipo de control; si no, se carga como IV. Controles administrativos sólo para completar el borrador y no se puede agregar al vigente. Van primero.",
     { exact: true },
   )).toBeVisible()
 

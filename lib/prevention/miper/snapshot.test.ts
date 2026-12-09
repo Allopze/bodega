@@ -74,6 +74,27 @@ describe("diffSnapshots", () => {
     const withControls = (isExisting: boolean): MiperSnapshot => ({ header, entries: [entry("e1", { controls: entry("e1").controls.map((control) => ({ ...control, dueDate: null, isExisting, verificationFrequency: null })) })] })
     expect(diffSnapshots(withControls(false), withControls(true)).entries).toEqual([{ kind: "modified", entryId: "e1", rowNumber: 1, fields: ["controls"] }])
   })
+
+  it("una foto sellada sin los datos de la Tanda 2 no difiere de una nueva que los trae vacíos", () => {
+    const before: MiperSnapshot = { header, entries: [entry("e1")] }
+    const after: MiperSnapshot = {
+      header,
+      entries: [entry("e1", { residualProbability: null, residualConsequence: null, sensitiveGroups: [], differentiatedMeasure: null })],
+    }
+    expect(diffSnapshots(before, after).hasChanges).toBe(false)
+  })
+
+  it("el residual y los grupos sensibles son cambios de la fila; el orden de los grupos no", () => {
+    const before: MiperSnapshot = { header, entries: [entry("e1", { sensitiveGroups: ["menores_18", "discapacidad"] })] }
+    const reordered: MiperSnapshot = { header, entries: [entry("e1", { sensitiveGroups: ["discapacidad", "menores_18"] })] }
+    expect(diffSnapshots(before, reordered).hasChanges).toBe(false)
+
+    const after: MiperSnapshot = {
+      header,
+      entries: [entry("e1", { sensitiveGroups: ["discapacidad"], residualProbability: 1, residualConsequence: 2, differentiatedMeasure: "Sin carga manual" })],
+    }
+    expect(diffSnapshots(before, after).entries[0]?.fields).toEqual(["residualProbability", "residualConsequence", "sensitiveGroups", "differentiatedMeasure"])
+  })
 })
 
 /* UIUX-244: una ronda sembrada a mano trae `{"matriz": …, "origen": "dev-seed"}` en

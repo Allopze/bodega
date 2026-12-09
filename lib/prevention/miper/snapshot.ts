@@ -5,7 +5,8 @@
  * cambie después. El diff entre dos fotos es la base de "Modificados desde la
  * ronda anterior" y de "cambios pendientes de revisión".
  */
-import type { RiskClassification } from "./methodology"
+import type { MiperScaleValue, RiskClassification } from "./methodology"
+import type { SensitiveGroup } from "./entry-extras"
 
 export type ControlHierarchy = "elimination" | "substitution" | "engineering" | "administrative" | "ppe"
 export type ControlledStatus = "yes" | "partial" | "no"
@@ -32,6 +33,15 @@ export type MiperEntrySnapshot = {
   probability: number | null; consequence: number | null; magnitude: number | null
   classification: RiskClassification | null; controlledStatus: ControlledStatus | null
   controls: MiperControlSnapshot[]
+  /**
+   * Tanda 2 (RIE-04, RIE-06). Opcionales por la misma razón que `isExisting`: una
+   * foto sellada antes no los trae y no se recalcula. Las fotos nuevas los llevan
+   * siempre (`null` o `[]`), al final, para no mover el orden de claves anterior.
+   */
+  residualProbability?: MiperScaleValue | null
+  residualConsequence?: MiperScaleValue | null
+  sensitiveGroups?: SensitiveGroup[]
+  differentiatedMeasure?: string | null
 }
 
 export type MiperHeaderSnapshot = {
@@ -84,12 +94,23 @@ const ENTRY_FIELDS = [
   "magnitude", "classification", "controlledStatus",
 ] as const
 
+/** Los de la Tanda 2: ausentes en fotos antiguas, así que se comparan normalizados. */
+const EXTRA_ENTRY_FIELDS = ["residualProbability", "residualConsequence", "sensitiveGroups", "differentiatedMeasure"] as const
+
+/** Ausente = `null` / sin grupos: una foto antigua frente a una nueva vacía no es un cambio. */
+function extraFieldKey(entry: MiperEntrySnapshot, field: typeof EXTRA_ENTRY_FIELDS[number]): string | number | null {
+  if (field === "sensitiveGroups") return [...(entry.sensitiveGroups ?? [])].sort().join(",")
+  return entry[field] ?? null
+}
+
 export const ENTRY_FIELD_LABEL: Record<string, string> = {
   activity: "Actividad", task: "Tarea", position: "Puesto de trabajo", location: "Lugar específico",
   exposedFemale: "Expuestos F", exposedMale: "Expuestos M", exposedOther: "Expuestos otro",
   riskFactor: "Factor de riesgo", isRoutine: "Rutinaria", hazard: "Peligro", risk: "Riesgo",
   probableDamage: "Daño probable", probability: "Probabilidad", consequence: "Consecuencia",
   magnitude: "MR", classification: "Clasificación", controlledStatus: "¿Está controlado?", controls: "Medidas de control",
+  residualProbability: "Probabilidad residual", residualConsequence: "Consecuencia residual",
+  sensitiveGroups: "Grupos sensibles", differentiatedMeasure: "Medida diferenciada",
 }
 
 export const HEADER_FIELD_LABEL: Record<keyof MiperHeaderSnapshot, string> = {
@@ -127,6 +148,7 @@ export function diffSnapshots(before: MiperSnapshot | null, after: MiperSnapshot
     if (!old) { entries.push({ kind: "added", entryId: current.id, rowNumber: current.rowNumber, fields: [] }); continue }
     previous.delete(current.id)
     const fields: string[] = ENTRY_FIELDS.filter((field) => old[field] !== current[field])
+    for (const field of EXTRA_ENTRY_FIELDS) if (extraFieldKey(old, field) !== extraFieldKey(current, field)) fields.push(field)
     if (controlsKey(old.controls) !== controlsKey(current.controls)) fields.push("controls")
     if (fields.length > 0) entries.push({ kind: "modified", entryId: current.id, rowNumber: current.rowNumber, fields })
   }

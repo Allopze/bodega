@@ -31,6 +31,15 @@ export function initialDecisions(analysis: MeasureAnalysis): ImportDecisions {
   }
 }
 
+/**
+ * RIE-04: las frases que ninguna palabra clave ni rótulo del Excel clasificó. Su tipo es un descarte
+ * (IV), no una decisión: mientras nadie lo elija, la importación al vigente no sigue y el resumen lo
+ * dice. La carga a un borrador sí puede seguir (decisión del usuario, 2026-10-03): allí se corrige antes de enviar.
+ */
+export function unreviewedPhrases(analysis: MeasureAnalysis, decisions: ImportDecisions) {
+  return analysis.phrases.filter((phrase) => phrase.suggestion.source === "default" && !decisions.phrases[phrase.key]?.confirmed)
+}
+
 /** Elegir un tipo (también el sugerido) marca la frase como elegida por una persona. */
 export function choosePhraseType(decisions: ImportDecisions, key: string, hierarchy: ControlHierarchy): ImportDecisions {
   return { ...decisions, phrases: { ...decisions.phrases, [key]: { hierarchy, confirmed: true } } }

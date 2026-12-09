@@ -4,8 +4,9 @@ import { db } from "@/db"
 import { preventionPdtpSourceLinks, preventionRiskControls, preventionRiskEntries, preventionRiskFactors, preventionRiskMapMarkers, preventionRiskMatrices } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { type ControlColumns, controlColumns, type ControlResponsible } from "@/lib/prevention/miper/control-values"
+import { DIFFERENTIATED_MEASURE_MESSAGE, hasDifferentiatedMeasure, miperEntryExtrasShape, type MiperEntryExtras, RESIDUAL_PAIR_MESSAGE, residualColumns } from "@/lib/prevention/miper/entry-extras"
 import { cleanMiperName } from "@/lib/prevention/miper/names"
-import { miperControlRefSchema, miperControlSaveSchema, miperEntryRefSchema, miperEntrySaveSchema, type MiperEntryValues } from "@/lib/validation/prevention-module/miper"
+import { miperControlRefSchema, miperControlSaveSchema, miperEntryRefSchema, miperEntrySaveSchema, miperEntryValuesSchema, type MiperEntryValues } from "@/lib/validation/prevention-module/miper"
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
 import { resolveDictionaryId } from "./dictionaries"
 import { notifyMiperRowIntolerable } from "./notifications"
@@ -15,6 +16,21 @@ import { assertActiveUsers, assertEditable, type Client, lockMatrix, type MiperA
 const STALE_ENTRY = "La fila cambió mientras la editabas. Recarga el riesgo para ver el cambio de la otra persona."
 const STALE_CONTROL = "La medida cambió mientras la editabas. Recarga el riesgo para ver el cambio de la otra persona."
 const EDIT = "prevention:risk:edit"
+
+/**
+ * El guardado del riesgo acepta, además de los valores del RE-04, el residual y
+ * los grupos sensibles (Tanda 2). El esquema base (`miperEntrySaveSchema`) es
+ * estricto y no los conoce; se extiende aquí, y el resto (matriz, versión,
+ * `insertAfterRowNumber`) se reutiliza tal cual.
+ */
+const entrySaveSchema = z.object({
+  ...miperEntrySaveSchema.shape,
+  values: miperEntryValuesSchema.extend(miperEntryExtrasShape),
+}).refine((value) => !value.entryId || value.expectedVersion !== undefined, { path: ["expectedVersion"], message: "Falta la versión de la fila; recarga la matriz." })
+  .superRefine((value, ctx) => {
+    // Sin una de las dos, el residual quedaría a medias (o se borraría sin querer).
+    if (("residualProbability" in value.values) !== ("residualConsequence" in value.values)) ctx.addIssue({ code: "custom", path: ["values", "residualProbability"], message: RESIDUAL_PAIR_MESSAGE })
+  })
 
 export type SavedEntry = { id: string; version: number; rowNumber: number; magnitude: number | null; classification: string | null }
 
@@ -42,7 +58,7 @@ async function activePdtpLink(client: Client, controlIds: string[]) {
  * tiene que estar activo. Exportada para `bulkPatchMiperEntries` (Fase D): un
  * cambio en lote resuelve igual que el editor.
  */
-export async function toColumns(client: Client, worksiteId: string, values: MiperEntryValues): Promise<Partial<typeof preventionRiskEntries.$inferInsert>> {
+export async function toColumns(client: Client, worksiteId: string, values: MiperEntryValues & MiperEntryExtras): Promise<Partial<typeof preventionRiskEntries.$inferInsert>> {
   const out: Partial<typeof preventionRiskEntries.$inferInsert> = {}
   if ("activity" in values) out.processId = await resolveDictionaryId(client, "activity", worksiteId, values.activity)
   if ("task" in values) out.taskId = await resolveDictionaryId(client, "task", worksiteId, values.task)
@@ -58,6 +74,14 @@ export async function toColumns(client: Client, worksiteId: string, values: Mipe
   if ("probability" in values) out.probability = values.probability ?? null
   if ("consequence" in values) out.consequence = values.consequence ?? null
   if ("controlledStatus" in values) out.controlledStatus = values.controlledStatus ?? null
+  // RIE-04: el residual se evalúa con la misma metodología (P × C) y alimenta `residual_level`, que lee el mapa de calor.
+  if ("residualProbability" in values || "residualConsequence" in values) Object.assign(out, residualColumns(values.residualProbability ?? null, values.residualConsequence ?? null))
+  // RIE-06: los grupos sensibles y la medida diferenciada; sin grupos no hay medida que guardar.
+  if ("sensitiveGroups" in values) {
+    out.sensitiveGroups = values.sensitiveGroups ?? []
+    if (out.sensitiveGroups.length === 0) out.differentiatedMeasure = null
+  }
+  if ("differentiatedMeasure" in values && !("sensitiveGroups" in values && out.sensitiveGroups?.length === 0)) out.differentiatedMeasure = values.differentiatedMeasure?.trim() || null
   if ("riskFactorId" in values) {
     if (values.riskFactorId) {
       const [factor] = await client.select({ isActive: preventionRiskFactors.isActive }).from(preventionRiskFactors).where(eq(preventionRiskFactors.id, values.riskFactorId)).limit(1)
@@ -78,7 +102,7 @@ export function entryHistoryBefore(current: typeof preventionRiskEntries.$inferS
 }
 
 export async function saveMiperEntry(input: unknown, access: MiperAccess): Promise<SavedEntry> {
-  const data = miperEntrySaveSchema.parse(input)
+  const data = entrySaveSchema.parse(input)
   /* Enganche de «fila pasa a Intolerable» (§9.1). La clasificación es una
    * columna generada, así que no hay evento de base que escuchar: el único punto
    * donde se escribe de verdad es acá (y la importación RE-04, que entra por
@@ -94,6 +118,7 @@ export async function saveMiperEntry(input: unknown, access: MiperAccess): Promi
     const now = nowIso()
     const crossed = (before: string | null, after: string | null) => after === "intolerable" && before !== "intolerable"
     if (!data.entryId) {
+      assertDifferentiatedMeasure(columns.sensitiveGroups, columns.differentiatedMeasure)
       const [row] = await tx.select({ maxRow: sql<number>`coalesce(max(${preventionRiskEntries.rowNumber}), 0)::int` }).from(preventionRiskEntries).where(eq(preventionRiskEntries.matrixId, matrix.id))
       const maxRow = row?.maxRow ?? 0
       const after = Math.min(data.insertAfterRowNumber ?? maxRow, maxRow)
@@ -111,6 +136,8 @@ export async function saveMiperEntry(input: unknown, access: MiperAccess): Promi
     const [current] = await tx.select().from(preventionRiskEntries).where(and(eq(preventionRiskEntries.id, data.entryId), eq(preventionRiskEntries.matrixId, matrix.id))).limit(1)
     if (!current) throw new RiskLegalDomainError("La fila no existe en esta MIPER; recarga la matriz.")
     if (current.version !== data.expectedVersion) throw new RiskLegalDomainError(STALE_ENTRY)
+    // La medida diferenciada se valida contra lo que la fila TENDRÁ, no sólo contra lo que llega en este cambio.
+    assertDifferentiatedMeasure(columns.sensitiveGroups ?? current.sensitiveGroups, "differentiatedMeasure" in columns ? columns.differentiatedMeasure : current.differentiatedMeasure)
     const [updated] = await tx.update(preventionRiskEntries).set({ ...columns, version: current.version + 1, updatedAt: now })
       .where(and(eq(preventionRiskEntries.id, current.id), eq(preventionRiskEntries.version, current.version))).returning()
     if (!updated) throw new RiskLegalDomainError(STALE_ENTRY)
@@ -130,6 +157,11 @@ export async function saveMiperEntry(input: unknown, access: MiperAccess): Promi
     })
   }
   return result.entry
+}
+
+/** RIE-06 (art. 11 DS 44): quien marca un grupo especialmente sensible describe la medida diferenciada. */
+function assertDifferentiatedMeasure(groups: readonly string[] | null | undefined, measure: string | null | undefined) {
+  if (!hasDifferentiatedMeasure(groups, measure)) throw new RiskLegalDomainError(DIFFERENTIATED_MEASURE_MESSAGE)
 }
 
 const duplicateSchema = z.object({ matrixId: z.string().min(1), entryId: z.string().min(1) })

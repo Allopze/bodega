@@ -65,6 +65,9 @@ describe("BulkBar (Fase D)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Agregar medida a 2" }))
     const dialog = screen.getByRole("dialog", { name: "Agregar una medida a 2 riesgos" })
     fireEvent.click(within(dialog).getByRole("radio", { name: "Ya está implementada" }))
+    // RIE-04: el tipo de control no tiene valor por defecto; hay que elegirlo.
+    fireEvent.click(within(dialog).getByRole("combobox", { name: "Tipo de control" }))
+    fireEvent.click(screen.getByRole("option", { name: "IV. Controles administrativos" }))
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Descripción de la medida" }), { target: { value: "Ficha de seguridad a la vista" } })
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Nombre o cargo responsable" }), { target: { value: "Jefe de bodega" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Agregar a 2" }))
@@ -88,6 +91,10 @@ describe("BulkBar (Fase D)", () => {
     // Sin descripción todavía no hay medida que evaluar.
     expect(within(dialog).queryByText(/quedan con pendientes nuevos/)).toBeNull()
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Descripción de la medida" }), { target: { value: "Ventilación forzada" } })
+    // Sin tipo de control elegido la medida no está lista: todavía no hay efecto que avisar (RIE-04).
+    expect(within(dialog).queryByText(/quedan con pendientes nuevos/)).toBeNull()
+    fireEvent.click(within(dialog).getByRole("combobox", { name: "Tipo de control" }))
+    fireEvent.click(screen.getByRole("option", { name: "III. Controles de ingeniería" }))
     expect(within(dialog).getByText(/2 riesgos quedan con pendientes nuevos: #4 y #7\./)).toBeTruthy()
     // Ya implementada no lleva plazo (D5): con responsable, nada queda pendiente.
     fireEvent.click(within(dialog).getByRole("radio", { name: "Ya está implementada" }))

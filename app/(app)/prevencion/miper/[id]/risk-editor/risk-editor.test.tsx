@@ -344,3 +344,65 @@ describe("RiskEditor", () => {
     expect(screen.queryByRole("button", { name: "Agregar medida" })).toBeNull()
   })
 })
+
+describe("RiskEditor: residual, personas sensibles y advertencias (Tanda 2)", () => {
+  afterEach(() => { commit.mockClear() })
+  const controlOf = (hierarchy: "ppe" | "engineering") => ({ id: `c-${hierarchy}`, hierarchy, description: "Medida", responsibleUserId: null, responsibleName: "Supervisor", dueDate: "2026-10-30", status: "proposed" })
+  const medidas = (over: Partial<MiperEntrySnapshot> & Record<string, unknown> = {}, extra: Partial<RiskEditorProps> = {}) =>
+    render(<RiskEditor {...props({ step: "medidas", rows: [entry("e1", 1, over as Partial<MiperEntrySnapshot>)], issuesByEntry: new Map(), ...extra })} />)
+
+  it("RIE-04: el residual no viaja hasta tener probabilidad y consecuencia; entonces se guarda junto y muestra la clasificación", () => {
+    medidas({ residualProbability: null, residualConsequence: null } as never)
+    expect(screen.getByRole("heading", { name: "Riesgo residual (obligatorio)" })).toBeTruthy()
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Probabilidad residual" })).getByRole("radio", { name: "1 · Baja" }))
+    expect(commit).not.toHaveBeenCalled()
+    expect(screen.getByText("Elige también la otra escala para calcularlo.")).toBeTruthy()
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Consecuencia residual" })).getByRole("radio", { name: /^2 · Media/ }))
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect((commit.mock.calls[0] as unknown[])[1]).toEqual({ residualProbability: 1, residualConsequence: 2 })
+  })
+  it("RIE-04: un residual ya registrado se muestra clasificado y se puede quitar", () => {
+    medidas({ residualProbability: 1, residualConsequence: 2 } as never)
+    expect(screen.getByText(/Tolerable/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Quitar riesgo residual" }))
+    expect((commit.mock.calls[0] as unknown[])[1]).toEqual({ residualProbability: null, residualConsequence: null })
+  })
+  it("RIE-04: sólo EPP o medidas administrativas en un Importante avisa; con ingeniería, no", () => {
+    const { unmount } = medidas({ controls: [controlOf("ppe")] })
+    expect(screen.getByText(/se controla sólo con EPP o medidas administrativas/)).toBeTruthy()
+    unmount()
+    medidas({ controls: [controlOf("ppe"), controlOf("engineering")] })
+    expect(screen.queryByText(/se controla sólo con EPP o medidas administrativas/)).toBeNull()
+  })
+  it("RIE-21: un Moderado con consecuencia Alta avisa en Evaluación", () => {
+    render(<RiskEditor {...props({ step: "evaluacion", rows: [entry("e1", 1, { probability: 1, consequence: 4, magnitude: 4, classification: "moderate" })], issuesByEntry: new Map() })} />)
+    expect(screen.getByText(/Riesgo Moderado con consecuencia Alta/)).toBeTruthy()
+    expect(screen.getByText(/Res\. Ex\. E668\/2025/)).toBeTruthy()
+  })
+  it("RIE-06: marcar un grupo no guarda hasta describir la medida diferenciada; entonces viajan juntos", () => {
+    medidas({ sensitiveGroups: [], differentiatedMeasure: null } as never)
+    fireEvent.click(screen.getByRole("checkbox", { name: "Embarazo o lactancia" }))
+    expect(commit).not.toHaveBeenCalled()
+    const measure = screen.getByRole("textbox", { name: /Medida diferenciada/ })
+    fireEvent.change(measure, { target: { value: "Reasignar a tareas sin carga manual" } })
+    fireEvent.blur(measure)
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect((commit.mock.calls[0] as unknown[])[1]).toEqual({ sensitiveGroups: ["embarazo_lactancia"], differentiatedMeasure: "Reasignar a tareas sin carga manual" })
+  })
+  it("RIE-06: desmarcar el último grupo borra la medida diferenciada", () => {
+    medidas({ sensitiveGroups: ["menores_18"], differentiatedMeasure: "Sin turnos de noche" } as never)
+    fireEvent.click(screen.getByRole("checkbox", { name: "Menores de 18 años" }))
+    expect((commit.mock.calls[0] as unknown[])[1]).toEqual({ sensitiveGroups: [], differentiatedMeasure: null })
+  })
+  it("RIE-06: un peligro ergonómico de manejo manual muestra los topes de la ley con su artículo", () => {
+    medidas({ riskFactor: "Ergonómico", hazard: "Levantamiento manual de sacos" })
+    expect(screen.getByText(/Máximo 25 kg por persona trabajadora \(art\. 211-H/)).toBeTruthy()
+    expect(screen.getByText(/mujer embarazada \(art\. 211-I/)).toBeTruthy()
+  })
+  it("sin edición, los grupos y el residual se leen sin controles", () => {
+    medidas({ sensitiveGroups: ["discapacidad"], differentiatedMeasure: "Puesto adaptado", residualProbability: 1, residualConsequence: 1 } as never, { editable: false })
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.getByText(/Puesto adaptado/)).toBeTruthy()
+  })
+})
+

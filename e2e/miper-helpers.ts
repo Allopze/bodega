@@ -183,7 +183,8 @@ export async function crearTarea(page: Page, valores: { actividad: string; tarea
 export async function agregarMedida(page: Page, valores: { tipo?: string; descripcion: string; responsable: string }) {
   await irAPaso(page, "Medidas de control")
   await page.getByRole("button", { name: "Agregar medida", exact: true }).click()
-  if (valores.tipo) await elegirOpcion(page, "Tipo de control", valores.tipo)
+  // RIE-04: el tipo de control no tiene valor por defecto; sin elegirlo, la medida no se puede agregar.
+  await elegirOpcion(page, "Tipo de control", valores.tipo ?? "IV. Controles administrativos")
   await page.getByLabel("Descripción de la medida", { exact: true }).fill(valores.descripcion)
   await page.getByLabel("Nombre o cargo responsable", { exact: true }).fill(valores.responsable)
   await pickCurrentMonthDate(page, /Plazo de la medida/)

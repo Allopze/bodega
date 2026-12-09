@@ -13,12 +13,15 @@ import { TableCell, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { suggestedFactorMapping, unknownFactorsOf, waitsForFactor } from "@/lib/prevention/miper/factor-suggestion"
-import { decisionsToMappings, importSummary, initialDecisions, type ImportDecisions } from "@/lib/prevention/miper/import-decisions"
+import { decisionsToMappings, importSummary, initialDecisions, unreviewedPhrases, type ImportDecisions } from "@/lib/prevention/miper/import-decisions"
+import { measuresWithoutDeadline, missingImportData } from "@/lib/prevention/miper/import-missing"
+import { MIPER_METHODOLOGY_CITATION } from "@/lib/prevention/miper/methodology"
 import type { RiskImportPreview, RiskImportRowView } from "@/lib/services/miper/import"
 import { toast } from "@/lib/toast"
 import { cn, countOf } from "@/lib/utils"
 import { commitRiskImportAction, previewRiskImportAction, saveRiskFactorAction } from "./actions"
 import { ImportMeasuresStep } from "./import-measures-step"
+import { ImportMissingNotice } from "./import-missing-notice"
 import type { CreationWorksite } from "./new-miper-dialog"
 
 /**
@@ -123,6 +126,16 @@ export function ImportMiperDialog({ worksites, currentYear, canManageCatalog, op
     if (!preview || !decisions) return null
     return importSummary(preview.measureAnalysis, new Set(loadableRows.map((row) => row.rowNumber)), decisions.deadlines)
   }, [preview, decisions, loadableRows])
+
+  // RIE-25 / FR-01: lo que la ficha exige y el archivo no trae, ya en la vista previa (el plazo sin fecha sigue las decisiones).
+  const missingData = useMemo(() => {
+    if (!preview || !decisions) return []
+    const loadable = new Set(loadableRows.map((row) => row.rowNumber))
+    return missingImportData({ site: preview.siteData, withoutDeadline: measuresWithoutDeadline(preview.measureAnalysis, decisions.deadlines, loadable) })
+  }, [preview, decisions, loadableRows])
+  // RIE-04: una frase «sin pista» sin elegir se cargaría como IV sin que nadie lo decidiera. Al borrador pasa
+  // (se corrige antes de enviar a revisión); al vigente no.
+  const unreviewedCount = preview && decisions ? unreviewedPhrases(preview.measureAnalysis, decisions).length : 0
 
   /** Cambiar faena, período o archivo invalida lo revisado: hay que volver a revisar. */
   function discardPreview() {
@@ -270,7 +283,7 @@ export function ImportMiperDialog({ worksites, currentYear, canManageCatalog, op
             </div>
             <details className="rounded-xl border border-[var(--color-border)] p-3">
               <summary className="cursor-pointer text-sm font-medium">Formato del archivo y evaluación</summary>
-              <p className="mt-2 text-sm text-[var(--color-text-muted)]">Usa un Excel .xlsx con la hoja «RE-04 IPER». Se leen sus riesgos y medidas. La plataforma calcula la clasificación con probabilidad × consecuencia; sólo admite los valores 1, 2 y 4. Las filas fuera de esa escala no se cargan y se muestran en la revisión.</p>
+              <p className="mt-2 text-sm text-[var(--color-text-muted)]">Usa un Excel .xlsx con la hoja «RE-04 IPER». Se leen sus riesgos y medidas. La plataforma calcula la clasificación con probabilidad × consecuencia; sólo admite los valores 1, 2 y 4. Las filas fuera de esa escala no se cargan y se muestran en la revisión. {MIPER_METHODOLOGY_CITATION}.</p>
             </details>
             </div>
           </div>
@@ -286,6 +299,7 @@ export function ImportMiperDialog({ worksites, currentYear, canManageCatalog, op
                 <li className="rounded-lg bg-[var(--color-warning-tint)] p-3"><strong className="text-[var(--color-warning-ink)]">Requieren tu revisión · {preview.totals.needsReview}</strong><span className="block text-[var(--color-text-muted)]">Un factor de riesgo no reconocido: asígnalo abajo o la fila no se carga.</span></li>
                 <li className="rounded-lg bg-[var(--color-danger-tint)] p-3"><strong className="text-[var(--color-danger-ink)]">No se cargarán · {preview.totals.rejected}</strong><span className="block text-[var(--color-text-muted)]">Probabilidad o consecuencia fuera de 1, 2 y 4. La causa está en la tabla.</span></li>
               </ul>
+              <ImportMissingNotice missing={missingData} onGoToStep={setStep} />
               {unknownFactors.length > 0 && (
                 <section aria-labelledby="importar-factores" className="space-y-2 rounded-lg border border-[var(--color-border)] p-3 text-sm">
                   <h3 id="importar-factores" className="font-medium">Factores de riesgo que el catálogo no reconoce</h3>
@@ -377,6 +391,12 @@ export function ImportMiperDialog({ worksites, currentYear, canManageCatalog, op
                       : `${countOf(summary.measures, "medida")}: ${countOf(summary.existing, "existente")} y ${summary.pending} por implementar.`}
                   </li>
                 </ul>
+                <ImportMissingNotice missing={missingData} onGoToStep={setStep} />
+                {unreviewedCount > 0 && (
+                  <p role="status" className="rounded-lg bg-[var(--color-warning-tint)] p-3 text-sm text-[var(--color-warning-ink)]">
+                    {countOf(unreviewedCount, "frase de medida sin tipo de control elegido", "frases de medidas sin tipo de control elegido")}: {unreviewedCount === 1 ? "se carga" : "se cargan"} como IV. Controles administrativos sólo para completar el borrador. Elige su tipo en «Revisar medidas» antes de agregar al vigente, o corrígelo en cada riesgo antes de enviarlo a revisión.
+                  </p>
+                )}
                 {summary.measures > 0 && (
                   <p className="text-xs text-[var(--color-text-subtle)]">
                     Todas quedan «Propuesta» hasta que alguien las verifique: importar no baja «Importantes e Intolerables sin control» sin evidencia.
@@ -409,7 +429,7 @@ export function ImportMiperDialog({ worksites, currentYear, canManageCatalog, op
               <Button type="button" variant="ghost" disabled={operation.pending} onClick={goBack}>Atrás</Button>
               {step === "confirmar" ? (
                 <>
-                  <Button type="button" variant="secondary" loading={operation.pending && committing === "live"} disabled={operation.pending || Boolean(live?.blockedReason)} onClick={() => commit("live")}>
+                  <Button type="button" variant="secondary" loading={operation.pending && committing === "live"} disabled={operation.pending || Boolean(live?.blockedReason) || unreviewedCount > 0} onClick={() => commit("live")}>
                     Agregar al vigente
                   </Button>
                   <Button type="button" loading={operation.pending && committing === "draft"} disabled={operation.pending || Boolean(draft?.blockedReason)} onClick={() => commit("draft")}>

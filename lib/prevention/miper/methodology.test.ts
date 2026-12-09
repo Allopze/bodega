@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   CLASSIFICATION_CRITERIA, CLASSIFICATION_LABEL, CONSEQUENCE_LEVELS, PROBABILITY_LEVELS,
-  RE04_METHODOLOGY, RISK_CLASSIFICATIONS, classify, criticalityOf, isScaleValue, magnitudeOf,
+  MIPER_METHODOLOGY_CITATION, RE04_METHODOLOGY, RISK_CLASSIFICATIONS, classify, criticalityOf, isScaleValue, magnitudeOf,
 } from "./methodology"
 import { effectiveRiskLevel, normalizeRiskLevel } from "@/lib/prevention/risk-levels"
 
@@ -58,5 +58,11 @@ describe("metodología RE-04", () => {
     expect(effectiveRiskLevel({ classification: null, residualLevel: null })).toBeNull()
     // El alias antiguo "tolerable → medium" contradecía el RE-04.
     expect(normalizeRiskLevel("tolerable")).toBe("low")
+  })
+
+  it("RIE-05: la metodología se cita con la Guía del ISP (Res. Ex. E668/2025), no con la Res. Ex. 149/2020 obsoleta", () => {
+    expect(MIPER_METHODOLOGY_CITATION).toBe("Metodología según la Guía del ISP aprobada por Res. Ex. E668/2025")
+    expect(RE04_METHODOLOGY.authoritySource).toContain(MIPER_METHODOLOGY_CITATION)
+    expect(RE04_METHODOLOGY.authoritySource).not.toContain("149/2020")
   })
 })

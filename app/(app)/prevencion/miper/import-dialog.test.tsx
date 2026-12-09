@@ -135,6 +135,30 @@ describe("ImportMiperDialog (Fase C)", () => {
     expect(within(dialog).getByRole("combobox", { name: "Tipo de control de «ORDEN Y LIMPIEZA»" })).toHaveTextContent("IV. Controles administrativos")
   })
 
+  it("RIE-25: la vista previa avisa, con enlace, los datos de la ficha que faltan, antes de llegar al final", async () => {
+    actions.previewRiskImportAction.mockResolvedValue({ ok: true, data: { preview: { ...preview("riskimport-1"), siteData: { siteRepresentativeName: null, headcount: { total: 12, male: 8, female: 3, other: 1, unrecorded: 1 } } } } })
+    const dialog = await abrirYRevisar()
+    expect(pasoActual(dialog)).toHaveTextContent("2. Revisar riesgos")
+    const aviso = within(dialog).getByRole("status", { name: "" })
+    expect(aviso).toHaveTextContent("Antes de enviar a revisión faltan 2 datos de la ficha")
+    expect(aviso).toHaveTextContent("Representante de la empresa en la faena (Administrador de contrato)")
+    expect(within(aviso).getByRole("link", { name: /Asignar el rol en Usuarios/ })).toHaveAttribute("href", "/admin/usuarios")
+    expect(within(aviso).getByRole("link", { name: /Completar en Trabajadores/ })).toHaveAttribute("href", "/admin/trabajadores")
+    // Con la fecha de «INMEDIATO…» propuesta y la frecuencia de «TRIMESTRAL», no hay plazos sin fecha.
+    expect(aviso).not.toHaveTextContent("Plazos de las medidas")
+  })
+
+  it("RIE-04: una frase sin pista sin elegir deja cargar el borrador pero no agregar al vigente", async () => {
+    const sinPista: MeasureAnalysis = { ...ANALYSIS, phrases: [...ANALYSIS.phrases, { key: "charla", text: "Charla mensual", count: 1, suggestion: { hierarchy: "administrative", source: "default" } }], measures: [...ANALYSIS.measures, { rowNumber: 15, text: "Charla mensual", phraseKey: "charla", prefix: null, labeled: false, responsibleKey: "supervisor/prevencion", deadlineKey: "trimestral" }] }
+    actions.previewRiskImportAction.mockResolvedValue({ ok: true, data: { preview: { ...preview("riskimport-1"), measureAnalysis: sinPista, live: { matrixId: "m-vigente", title: "MIPER 2026", blockedReason: null } } } })
+    const dialog = await abrirYRevisar()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Siguiente" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Siguiente" }))
+    expect(within(dialog).getByText(/1 frase de medida sin tipo de control elegido/)).toBeTruthy()
+    expect(within(dialog).getByRole("button", { name: "Agregar al vigente" })).toBeDisabled()
+    expect(within(dialog).getByRole("button", { name: "Cargar en borrador" })).toBeEnabled()
+  })
+
   it("un rechazo del servidor queda a la vista y el diálogo no se cierra", async () => {
     actions.previewRiskImportAction.mockResolvedValue({ ok: true, data: { preview: preview("riskimport-1") } })
     actions.commitRiskImportAction.mockResolvedValue({ ok: false, message: "La importación no coincide con la vista previa: falta decidir el tipo de 1 medida. Vuelve a revisar el archivo." })

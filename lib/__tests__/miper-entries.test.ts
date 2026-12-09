@@ -142,3 +142,50 @@ describe("filas de la matriz", () => {
     expect(await descriptionsOf(dup.id)).toEqual(order)
   })
 })
+
+describe("riesgo residual y personas sensibles (Tanda 2, RIE-04 y RIE-06)", () => {
+  const rowOf = async (id: string) => (await testDb.select().from(schema.preventionRiskEntries).where(eq(schema.preventionRiskEntries.id, id)))[0]!
+
+  it("guarda el residual con la misma metodología y lo deja donde lo lee el mapa de calor (residual_level)", async () => {
+    const entry = await svc.saveMiperEntry({ matrixId, values: { hazard: "Caída de carga", probability: 4, consequence: 2 } }, author)
+    expect(entry.classification).toBe("important")
+    const saved = await svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: entry.version, values: { residualProbability: 1, residualConsequence: 2 } }, author)
+    const row = await rowOf(entry.id)
+    expect(saved.version).toBe(entry.version + 1)
+    expect(row).toMatchObject({ residualScore: 2, residualLevel: "low", residualDimensions: { probability: 1, consequence: 2, classification: "tolerable" } })
+    // El inicial no cambia: son dos evaluaciones.
+    expect(row).toMatchObject({ probability: 4, consequence: 2, classification: "important" })
+    // Quitarlo vacía las tres columnas.
+    await svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: saved.version, values: { residualProbability: null, residualConsequence: null } }, author)
+    expect(await rowOf(entry.id)).toMatchObject({ residualScore: null, residualLevel: null, residualDimensions: null })
+  })
+
+  it("rechaza un residual a medias o fuera de escala", async () => {
+    const entry = await svc.saveMiperEntry({ matrixId, values: { hazard: "Residual a medias" } }, author)
+    await expect(svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: entry.version, values: { residualProbability: 2 } }, author)).rejects.toThrow(/probabilidad y la consecuencia residuales juntas/)
+    await expect(svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: entry.version, values: { residualProbability: 3, residualConsequence: 2 } } as never, author)).rejects.toThrow(/Baja \(1\), Media \(2\) o Alta \(4\)/)
+    expect(await rowOf(entry.id)).toMatchObject({ residualLevel: null, version: entry.version })
+  })
+
+  it("los grupos sensibles exigen la medida diferenciada, y sin grupos la medida se borra", async () => {
+    const entry = await svc.saveMiperEntry({ matrixId, values: { hazard: "Levantamiento manual" } }, author)
+    await expect(svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: entry.version, values: { sensitiveGroups: ["embarazo_lactancia"] } }, author)).rejects.toThrow(/medida diferenciada/)
+    await expect(svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: entry.version, values: { sensitiveGroups: ["embarazo_lactancia"], differentiatedMeasure: "  " } }, author)).rejects.toThrow(/medida diferenciada/)
+    expect(await rowOf(entry.id)).toMatchObject({ sensitiveGroups: [], differentiatedMeasure: null })
+
+    const saved = await svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: entry.version, values: { sensitiveGroups: ["embarazo_lactancia", "menores_18"], differentiatedMeasure: " Reasignar a tareas sin carga manual " } }, author)
+    expect(await rowOf(entry.id)).toMatchObject({ sensitiveGroups: ["embarazo_lactancia", "menores_18"], differentiatedMeasure: "Reasignar a tareas sin carga manual" })
+    // Cambiar sólo la medida (los grupos ya estaban) vale; cambiar sólo los grupos conserva la medida que ya tiene.
+    const again = await svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: saved.version, values: { sensitiveGroups: ["menores_18"] } }, author)
+    expect(await rowOf(entry.id)).toMatchObject({ sensitiveGroups: ["menores_18"], differentiatedMeasure: "Reasignar a tareas sin carga manual" })
+    await svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: again.version, values: { sensitiveGroups: [], differentiatedMeasure: null } }, author)
+    expect(await rowOf(entry.id)).toMatchObject({ sensitiveGroups: [], differentiatedMeasure: null })
+  })
+
+  it("rechaza un grupo que no existe", async () => {
+    const entry = await svc.saveMiperEntry({ matrixId, values: { hazard: "Grupo inválido" } }, author)
+    await expect(svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: entry.version, values: { sensitiveGroups: ["marcianos"], differentiatedMeasure: "Una medida" } } as never, author)).rejects.toThrow(/Grupo no reconocido/)
+    expect(await rowOf(entry.id)).toMatchObject({ sensitiveGroups: [], version: entry.version })
+  })
+})
+

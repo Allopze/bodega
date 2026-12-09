@@ -34,7 +34,7 @@
  */
 import ExcelJS from "exceljs"
 import { sanitizeCell as safe } from "@/lib/reports/export-module/excel-builder"
-import { CLASSIFICATION_CRITERIA, CLASSIFICATION_LABEL, CONSEQUENCE_LEVELS, PROBABILITY_LEVELS, RISK_CLASSIFICATIONS } from "@/lib/prevention/miper/methodology"
+import { CLASSIFICATION_CRITERIA, CLASSIFICATION_LABEL, CONSEQUENCE_LEVELS, MIPER_METHODOLOGY_CITATION, PROBABILITY_LEVELS, RISK_CLASSIFICATIONS } from "@/lib/prevention/miper/methodology"
 import type { ProgramProgress } from "@/lib/prevention/miper/progress"
 import { existingDeadlineText } from "@/lib/prevention/miper/re04-measures"
 import type { ProgramScheduleKind } from "@/lib/prevention/miper/schedule"
@@ -360,6 +360,9 @@ export async function buildMiperWorkbook(detail: MiperVersionDetail, program?: P
   headerStyle(criteria.addRow(["CLASIFICACIÓN", "MR", "CRITERIO"]))
   const bandMr: Record<string, string> = { tolerable: "1 - 2", moderate: "4", important: "8", intolerable: "16" }
   for (const classification of RISK_CLASSIFICATIONS) criteria.addRow([CLASSIFICATION_LABEL[classification].toUpperCase(), bandMr[classification], CLASSIFICATION_CRITERIA[classification]])
+  // RIE-05: la fuente de los criterios (guía vigente del ISP), al pie de la hoja.
+  criteria.addRow([])
+  criteria.addRow([`${MIPER_METHODOLOGY_CITATION}.`])
   criteria.columns = [{ width: 30 }, { width: 10 }, { width: 110 }]
   criteria.eachRow((row) => { row.alignment = { vertical: "top", wrapText: true } })
 

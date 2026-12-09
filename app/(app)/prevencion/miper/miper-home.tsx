@@ -22,6 +22,7 @@ import {
   type MiperPortfolioAction, type MiperPortfolioMatrix, type MiperPortfolioRow, type MiperPortfolioStatus,
 } from "@/lib/prevention/miper/portfolio"
 import { daysUntil } from "@/lib/prevention/miper/coverage"
+import { MIPER_METHODOLOGY_CITATION } from "@/lib/prevention/miper/methodology"
 import { progressPercent } from "@/lib/prevention/miper/progress"
 import { Badge } from "@/components/ui/badge"
 import { countOf, formatDate, formatQty, todayInChile } from "@/lib/utils"
@@ -279,6 +280,7 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
         <details className="text-sm text-[var(--color-text-muted)]">
           <summary className="w-fit cursor-pointer font-medium">Cómo se trabaja aquí</summary>
           <p className="mt-2 max-w-prose">Identificar peligros → Evaluar riesgos → Definir medidas → Revisar y dar seguimiento. Elige una faena y continúa donde quedó el trabajo; puedes empezar en la plataforma o importar un archivo Excel.</p>
+          <p className="mt-2 max-w-prose">{MIPER_METHODOLOGY_CITATION}: probabilidad × consecuencia (1, 2 o 4), cuatro niveles de riesgo.</p>
         </details>
         <SummaryBar renderLink={ReplaceLink} stats={[
           {

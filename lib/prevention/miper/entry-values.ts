@@ -1,5 +1,6 @@
 /** Cambio optimista de un riesgo: aplicar o revertir campos y reclasificar con la regla de la columna generada. */
 import type { MiperEntryValues } from "@/lib/validation/prevention-module/miper"
+import type { MiperEntryExtras } from "./entry-extras"
 import { classify, magnitudeOf } from "./methodology"
 import type { MiperEntrySnapshot } from "./snapshot"
 
@@ -9,7 +10,8 @@ const reclassify = (entry: MiperEntrySnapshot): MiperEntrySnapshot => ({
   classification: classify(entry.probability, entry.consequence),
 })
 
-export function applyEntryValues(entry: MiperEntrySnapshot, values: MiperEntryValues, riskFactors: ReadonlyArray<{ id: string; name: string }>): MiperEntrySnapshot {
+/** `MiperEntryExtras`: el residual y los grupos sensibles (Tanda 2) viajan en el mismo cambio y se aplican igual, campo a campo. */
+export function applyEntryValues(entry: MiperEntrySnapshot, values: MiperEntryValues & MiperEntryExtras, riskFactors: ReadonlyArray<{ id: string; name: string }>): MiperEntrySnapshot {
   const next = { ...entry, ...values } as MiperEntrySnapshot
   if ("riskFactorId" in values) next.riskFactor = riskFactors.find((factor) => factor.id === values.riskFactorId)?.name ?? null
   return reclassify(next)

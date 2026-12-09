@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { MIPER_METHODOLOGY_CITATION } from "@/lib/prevention/miper/methodology"
 import type { MiperWorkspace } from "@/lib/services/miper/queries"
 import { AntecedentesForm } from "./antecedentes-form"
 import { clearFichaDraft } from "./workspace-memory"
@@ -26,7 +27,7 @@ export function FichaSheet({ open, onClose, workspace, editable }: { open: boole
           <SheetHeader>
             <div className="min-w-0">
               <SheetTitle>Ficha del documento</SheetTitle>
-              <SheetDescription>Antecedentes del RE-04: identificación, dotación y responsables.</SheetDescription>
+              <SheetDescription>Antecedentes del RE-04: identificación, dotación y responsables. {MIPER_METHODOLOGY_CITATION}.</SheetDescription>
             </div>
             <SheetCloseButton />
           </SheetHeader>

@@ -4,8 +4,9 @@ import { can, requireAuth } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { getRiskControlDetail } from "@/lib/services/prevention-risk-legal"
 import { RiskClassificationBadge } from "@/components/prevention/risk-classification-badge"
-import { RISK_CLASSIFICATIONS, type RiskClassification } from "@/lib/prevention/miper/methodology"
-import { riskLevelLabel } from "@/lib/prevention/risk-levels"
+import { CLASSIFICATION_LABEL, RISK_CLASSIFICATIONS, type RiskClassification } from "@/lib/prevention/miper/methodology"
+import { classificationOfRiskLevel } from "@/lib/prevention/miper/risk-matrix"
+import { normalizeRiskLevel, riskLevelLabel } from "@/lib/prevention/risk-levels"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
@@ -48,6 +49,10 @@ export default async function RiskControlDetailPage({ params }: { params: Promis
   const canVerify = can(session, "prevention:risk:edit") && detail.matrix.status === "published" && detail.control.status !== "retired"
   // La clasificación RE-04 es la columna generada de la fila (P×C); sólo las filas legacy, sin P×C, traen un nivel residual en texto.
   const classification = detail.entry.classification && (RISK_CLASSIFICATIONS as readonly string[]).includes(detail.entry.classification) ? detail.entry.classification as RiskClassification : null
+  // RIE-24: un solo vocabulario. El nivel residual guardado ('medium') se lee con las cuatro bandas de la MIPER
+  // («Moderado», no «Medio»); sólo lo que no se reconoce cae al rótulo genérico.
+  const residualLevel = normalizeRiskLevel(detail.entry.residualLevel)
+  const residualLabel = residualLevel ? CLASSIFICATION_LABEL[classificationOfRiskLevel(residualLevel)] : detail.entry.residualLevel ? riskLevelLabel(detail.entry.residualLevel) : null
   const matrixHref = `/prevencion/miper/${detail.matrix.id}`
   const breadcrumb = [
     { label: "Prevención", href: "/prevencion" },
@@ -72,7 +77,8 @@ export default async function RiskControlDetailPage({ params }: { params: Promis
           <p className="text-sm text-[var(--color-text-muted)]">{detail.worksiteName} · {detail.process?.name ?? "Sin actividad"} · {detail.task?.name ?? "Sin tarea"}</p>
           <div>{classification || !detail.entry.residualLevel
             ? <RiskClassificationBadge classification={classification} magnitude={detail.entry.magnitude} />
-            : <span className="text-sm">Riesgo {riskLevelLabel(detail.entry.residualLevel)}</span>}</div>
+            : <span className="text-sm">Riesgo {residualLabel}</span>}</div>
+          {classification && residualLabel && <p className="text-sm">Riesgo residual (después de las medidas): <span className="font-medium">{residualLabel}</span></p>}
           <dl className="grid gap-3 md:grid-cols-2">
             <DetailItem label="Responsable de la medida" value={detail.control.responsibleSnapshot ?? "Sin responsable"} layout="stacked" />
             <DetailItem label="Última verificación" value={detail.control.lastVerifiedAt ? formatDateTime(detail.control.lastVerifiedAt) : "Sin verificar"} layout="stacked" />

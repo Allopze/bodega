@@ -49,4 +49,16 @@ describe("Ficha de verificación", () => {
     expect(screen.getByText(/Inspección de barandas/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Verificar control" })).toBeNull()
   })
+
+  it("RIE-24: el nivel guardado como 'medio' se lee «Moderado», igual que en la MIPER; y el residual de una fila RE-04 se muestra aparte", async () => {
+    mocks.detail.mockResolvedValue({ ...detail(), entry: { ...detail().entry, classification: null, magnitude: null, residualLevel: "medium" } })
+    const legacy = render(await RiskControlDetailPage({ params: Promise.resolve({ id: "c1" }) }))
+    expect(screen.getByText("Riesgo Moderado")).toBeTruthy()
+    expect(screen.queryByText(/Riesgo Medio/)).toBeNull()
+    legacy.unmount()
+    mocks.detail.mockResolvedValue({ ...detail(), entry: { ...detail().entry, residualLevel: "low" } })
+    render(await RiskControlDetailPage({ params: Promise.resolve({ id: "c1" }) }))
+    expect(screen.getByText(/Riesgo residual \(después de las medidas\)/)).toBeTruthy()
+    expect(screen.getByText("Tolerable")).toBeTruthy()
+  })
 })

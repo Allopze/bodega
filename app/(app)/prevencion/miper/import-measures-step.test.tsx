@@ -41,12 +41,12 @@ describe("ImportMeasuresStep (Fase C)", () => {
     render(<Harness />)
     const filas = within(tipos()).getAllByRole("row").slice(1)
     expect(filas.map((fila) => within(fila).getAllByRole("cell")[0]!.textContent)).toEqual(["USO DE EPP (CASCO, GUANTES, CALZADO DE SEGURIDAD)", "ORDEN Y LIMPIEZA", "Topes de descarga"])
-    expect(within(filas[0]!).getByText("Sin pista")).toBeTruthy()
+    expect(within(filas[0]!).getByText("Revisar")).toBeTruthy()
     expect(within(filas[1]!).getByText("Sugerida")).toBeTruthy()
     expect(within(filas[2]!).getByText("Del Excel")).toBeTruthy()
     expect(within(tipos()).getByRole("combobox", { name: "Tipo de control de «ORDEN Y LIMPIEZA»" })).not.toHaveAttribute("data-placeholder")
     expect(within(tipos()).getByRole("combobox", { name: /^Tipo de control de «USO DE EPP/ })).toHaveAttribute("data-placeholder")
-    expect(screen.getByText("1 frase sin pista: ninguna palabra clave calzó y se carga como V. Elementos de protección personal si no eliges otro tipo. Van primero.")).toBeTruthy()
+    expect(screen.getByText("1 frase sin pista: ninguna palabra clave calzó. Elige su tipo de control; si no, se carga como V. Elementos de protección personal sólo para completar el borrador y no se puede agregar al vigente. Van primero.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /Aceptar sugerencias|^Confirmar/ })).toBeNull()
   })
 
@@ -59,7 +59,7 @@ describe("ImportMeasuresStep (Fase C)", () => {
     fireEvent.click(within(tipos()).getByRole("combobox", { name: /^Tipo de control de «USO DE EPP/ }))
     fireEvent.click(screen.getByRole("option", { name: "V. Elementos de protección personal" }))
     expect(onChange.mock.lastCall![0].phrases["uso epp casco guantes calzado seguridad"]).toEqual({ hierarchy: "ppe", confirmed: true })
-    expect(within(tipos()).queryByText("Sin pista")).toBeNull()
+    expect(within(tipos()).queryByText("Revisar")).toBeNull()
     expect(within(tipos()).getAllByText("Elegida")).toHaveLength(2)
     // Sin «sin pista» que revisar, el aviso y el filtro se van.
     expect(screen.queryByRole("checkbox", { name: "Sólo sin pista" })).toBeNull()
@@ -155,7 +155,7 @@ describe("ImportMeasuresStep (Fase C)", () => {
     expect(within(tipos()).getAllByRole("combobox")).toHaveLength(25)
     const filas = within(tipos()).getAllByRole("row").slice(1)
     expect(filas.slice(0, 4).map((fila) => within(fila).getAllByRole("cell")[0]!.textContent)).toEqual(["MEDIDA 30", "MEDIDA 45", "MEDIDA 60", "MEDIDA 1"])
-    expect(screen.getByText("3 frases sin pista: ninguna palabra clave calzó y se cargan como IV. Controles administrativos si no eliges otro tipo. Van primero.")).toBeTruthy()
+    expect(screen.getByText("3 frases sin pista: ninguna palabra clave calzó. Elige su tipo de control; si no, se cargan como IV. Controles administrativos sólo para completar el borrador y no se puede agregar al vigente. Van primero.")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }))
     expect(within(tipos()).getByText("MEDIDA 23")).toBeTruthy()
     // Filtrar vuelve a la primera página y deja sólo las «sin pista».

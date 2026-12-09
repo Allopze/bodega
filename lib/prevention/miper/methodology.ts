@@ -1,10 +1,14 @@
 /**
  * Metodología del RE-04 (hoja "Criterios de Evaluación IPER" de la matriz de
- * Biodiversa). Es la única fuente de las escalas y los textos: la grilla la usa
+ * Biodiversa), alineada con la Guía del ISP aprobada por la Res. Ex. E668/2025
+ * (la Res. Ex. 149/2020 está obsoleta: no se cita). Es la única fuente de las escalas y los textos: la grilla la usa
  * para el cálculo instantáneo, la migración la replica en la columna generada, y
  * `RE04_METHODOLOGY` la congela en `methodology_snapshot` de cada MIPER.
  */
 import type { RiskLevel } from "@/lib/prevention/risk-levels"
+
+/** RIE-05: la frase con que toda pantalla y el Excel nombran la metodología. Una sola vez, aquí. */
+export const MIPER_METHODOLOGY_CITATION = "Metodología según la Guía del ISP aprobada por Res. Ex. E668/2025"
 
 export const MIPER_SCALE_VALUES = [1, 2, 4] as const
 export type MiperScaleValue = typeof MIPER_SCALE_VALUES[number]
@@ -73,7 +77,7 @@ export const RE04_METHODOLOGY = {
   name: "Matriz de Identificación de Peligros y Evaluación de Riesgos (RE-04)",
   versionLabel: "REV-2026",
   kind: "primary" as const,
-  authoritySource: "Formato RE-04 CHOME: probabilidad × consecuencia (1-2-4), magnitud del riesgo y clasificación en cuatro bandas.",
+  authoritySource: `${MIPER_METHODOLOGY_CITATION}. Formato RE-04 CHOME: probabilidad × consecuencia (1-2-4), magnitud del riesgo y clasificación en cuatro bandas.`,
   configuration: {
     probability: PROBABILITY_LEVELS,
     consequence: CONSEQUENCE_LEVELS,

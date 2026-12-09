@@ -4,9 +4,13 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { ChoiceCardGroup } from "@/components/ui/choice-card-group"
 import { CONTROLLED_STATUS_LABEL, type ControlledStatus } from "@/lib/prevention/miper/snapshot"
+import { riskWarnings } from "@/lib/prevention/miper/risk-checks"
 import { deleteMiperControlAction } from "../../actions"
 import { ControlCard } from "../control-card"
 import { ControlForm } from "../control-form"
+import { ResidualSection } from "./residual-section"
+import { RiskWarnings } from "./risk-warnings"
+import { SensitiveSection } from "./sensitive-section"
 import type { StepProps } from "./types"
 
 const CONTROLLED = (["yes", "partial", "no"] as const).map((value) => ({ value, title: CONTROLLED_STATUS_LABEL[value] }))
@@ -22,6 +26,7 @@ export function MeasuresStep({ entry, data, editable, autosave, issues }: StepPr
   const controlMessages = issues.filter((issue) => issue.severity === "error" && ["controlledStatus", "controls", "dueDate", "responsible", "description"].includes(issue.field))
   return (
     <div className="space-y-5">
+      <RiskWarnings warnings={riskWarnings(entry)} only="epp_administrativas" />
       <section className="space-y-2" aria-labelledby={`${entry.id}-h-controlado`}>
         <h3 id={`${entry.id}-h-controlado`} className="text-sm font-semibold">¿Está controlado el riesgo?</h3>
         <ChoiceCardGroup label="¿Está controlado el riesgo?" options={CONTROLLED} value={entry.controlledStatus} disabled={!editable}
@@ -49,6 +54,8 @@ export function MeasuresStep({ entry, data, editable, autosave, issues }: StepPr
           : <Button size="sm" variant="secondary" disabled={editingAny} onClick={() => setEditing("new")}>Agregar medida</Button>)}
         {!editable && entry.controls.length === 0 && <p className="text-sm text-[var(--color-text-subtle)]">Sin medidas de control.</p>}
       </section>
+      <ResidualSection entry={entry} data={data} editable={editable} autosave={autosave} issues={issues} />
+      <SensitiveSection entry={entry} data={data} editable={editable} autosave={autosave} issues={issues} />
     </div>
   )
 }
