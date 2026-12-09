@@ -45,12 +45,18 @@ export function canRespondToAdminOrgRequest(current: string, next: string): bool
  * basta evaluar higiene o administrar la vigilancia; investigar el incidente
  * también habilita la DIEP.
  */
-export const OCCUPATIONAL_HEALTH_PERMISSIONS: Record<"view" | "request" | "transfer" | "diep" | "diepView", Permission[]> = {
+export const OCCUPATIONAL_HEALTH_PERMISSIONS: Record<"view" | "request" | "transfer" | "diep" | "diepView" | "sensitive", Permission[]> = {
   view: ["prevention:hygiene:view", "prevention:health:manage_surveillance"],
   request: ["prevention:hygiene:assess", "prevention:health:manage_surveillance"],
   transfer: ["prevention:hygiene:assess", "prevention:health:manage_surveillance"],
   diep: ["prevention:hygiene:assess", "prevention:health:manage_surveillance", "prevention:incidents:investigate"],
   diepView: ["prevention:incidents:view", "prevention:hygiene:view", "prevention:health:manage_surveillance"],
+  /**
+   * Quién ve el dato nominativo y los textos libres (persona, respuesta del
+   * organismo, motivo del traslado, síntomas). `view` y `diepView` son anchos
+   * (CPHS, jefe de terreno, supervisor) y sólo alcanzan el estado del trámite.
+   */
+  sensitive: ["prevention:hygiene:assess", "prevention:health:manage_surveillance"],
 }
 
 /** Texto fijo de la pantalla del programa (art. 68 DS 44, skill §7.22). */

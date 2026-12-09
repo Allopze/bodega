@@ -23,6 +23,7 @@ import {
 } from "@/lib/prevention/occupational-health"
 import { listPublishedRiskOptions } from "@/lib/services/prevention-permit-links"
 import { isPublishedRiskEntryOfWorksite } from "@/lib/services/prevention-risk-map"
+import { claimPreventionEvidenceUpload, PreventionEvidenceError } from "@/lib/services/prevention-evidence-upload"
 import { resolveOccupationalHealthEvidenceFile } from "@/lib/storage/config"
 import { todayInChile } from "@/lib/utils"
 
@@ -67,6 +68,23 @@ function assertEvidencePath(value: string | null | undefined) {
   if (value && !resolveOccupationalHealthEvidenceFile(value)) {
     throw new Error("La evidencia adjunta no es válida: vuelve a subir el archivo.")
   }
+}
+
+/** Liga el archivo a la faena del acto (B2); traduce el rechazo a un error de negocio. */
+async function claimEvidence(tx: Tx, path: string | null | undefined, worksiteId: string, userId: string) {
+  const value = path?.trim()
+  if (!value) return
+  try {
+    await claimPreventionEvidenceUpload(tx, { path: value, domain: "occupational_health", worksiteId, userId })
+  } catch (error) {
+    if (error instanceof PreventionEvidenceError) throw new Error(error.message)
+    throw error
+  }
+}
+
+/** ¿Puede ver persona, respuesta y motivo, o sólo el estado del trámite? */
+function canSeeSensitive(access: OccupationalHealthAccess) {
+  return hasAnyPermission(access, OCCUPATIONAL_HEALTH_PERMISSIONS.sensitive)
 }
 
 /* ── Solicitudes al organismo administrador ───────────────────────────────── */
@@ -117,6 +135,7 @@ export async function createAdminOrgRequest(input: unknown, access: Occupational
   return db.transaction(async (tx) => {
     const worksiteId = await resolveRequestWorksite(tx, data)
     requireAccess(access, OCCUPATIONAL_HEALTH_PERMISSIONS.request, worksiteId)
+    await claimEvidence(tx, data.evidencePath, worksiteId, access.userId)
     const [created] = await tx.insert(preventionAdminOrgRequests).values({
       id: `aoreq-${nanoid()}`,
       workerId: data.workerId ?? null,
@@ -176,6 +195,7 @@ export async function respondAdminOrgRequest(input: unknown, access: Occupationa
     if (data.respondedOn && data.respondedOn < existing.requestedOn) {
       throw new Error("La respuesta no puede ser anterior a la solicitud.")
     }
+    await claimEvidence(tx, data.evidencePath, worksiteId, access.userId)
     const [updated] = await tx.update(preventionAdminOrgRequests).set({
       status: data.status,
       response: data.response?.trim() || null,
@@ -191,6 +211,17 @@ export async function respondAdminOrgRequest(input: unknown, access: Occupationa
     })
     return updated
   })
+}
+
+/**
+ * Sin permiso de salud el trámite se ve sólo por su estado: sin persona, sin
+ * folio, sin respuesta del organismo y sin respaldo (M2).
+ */
+function redactRequest<T extends { workerName: string | null; folio: string | null; response: string | null; evidencePath: string | null }>(
+  row: T,
+  sensitive: boolean,
+): T {
+  return sensitive ? row : { ...row, workerName: null, folio: null, response: null, evidencePath: null }
 }
 
 /** Solicitudes del alcance, de la más reciente a la más antigua. */
@@ -219,17 +250,18 @@ export async function listAdminOrgRequests(
     ))
     .orderBy(desc(preventionAdminOrgRequests.requestedOn), desc(preventionAdminOrgRequests.createdAt))
     .limit(200)
-  return rows.map((row) => ({
+  const sensitive = canSeeSensitive(access)
+  return rows.map((row) => redactRequest({
     ...row.request,
     worksiteId: row.worksiteId,
     workerName: row.workerLastName ? `${row.workerLastName}, ${row.workerFirstName}` : null,
     groupName: row.groupName,
-  }))
+  }, sensitive))
 }
 
 /** ¿La evidencia está adjunta a una solicitud de una faena del alcance? Igualdad exacta de ruta. */
 export async function isAdminOrgEvidenceVisible(path: string, access: OccupationalHealthAccess): Promise<boolean> {
-  if (!hasAnyPermission(access, OCCUPATIONAL_HEALTH_PERMISSIONS.view) || access.scope.mode === "none") return false
+  if (!hasAnyPermission(access, OCCUPATIONAL_HEALTH_PERMISSIONS.sensitive) || access.scope.mode === "none") return false
   const worksiteExpr = sql<string>`coalesce(${preventionIncidents.worksiteId}, ${preventionExposureGroups.worksiteId}, ${workers.worksiteId})`
   const [found] = await db.select({ id: preventionAdminOrgRequests.id })
     .from(preventionAdminOrgRequests)
@@ -287,9 +319,17 @@ export async function recordPositionTransfer(input: unknown, access: Occupationa
         if (!incident || incident.worksiteId !== worker.worksiteId) throw new Error("El incidente no es de la faena de la persona.")
       }
       if (data.adminOrgRequestId) {
-        const [request] = await tx.select({ workerId: preventionAdminOrgRequests.workerId }).from(preventionAdminOrgRequests)
+        const [request] = await tx.select().from(preventionAdminOrgRequests)
           .where(eq(preventionAdminOrgRequests.id, data.adminOrgRequestId)).limit(1)
-        if (!request) throw new Error("La solicitud al organismo administrador no existe.")
+        // Mismo mensaje si no existe o es de otra persona o faena: no filtra existencia entre faenas.
+        const LINK_ERROR = "La solicitud al organismo administrador no corresponde a esta persona."
+        if (!request || request.workerId !== worker.id) throw new Error(LINK_ERROR)
+        const requestSite = await resolveRequestWorksite(tx, {
+          kind: request.kind as (typeof ADMIN_ORG_REQUEST_KINDS)[number],
+          workerId: request.workerId, exposureGroupId: request.exposureGroupId, incidentId: request.incidentId,
+          requestedOn: request.requestedOn,
+        }).catch(() => null)
+        if (requestSite !== worker.worksiteId) throw new Error(LINK_ERROR)
       }
       const [created] = await tx.insert(preventionPositionTransfers).values({
         id: `postr-${nanoid()}`,
@@ -336,7 +376,12 @@ export async function listPositionTransfers(access: OccupationalHealthAccess, fi
     ))
     .orderBy(desc(preventionPositionTransfers.transferredOn))
     .limit(200)
-  return rows.map((row) => ({ ...row.transfer, workerName: `${row.lastName}, ${row.firstName}` }))
+  const sensitive = canSeeSensitive(access)
+  return rows.map((row) => ({
+    ...row.transfer,
+    workerName: sensitive ? `${row.lastName}, ${row.firstName}` : null,
+    reason: sensitive ? row.transfer.reason : null,
+  }))
 }
 
 export async function listActivePositionOptions() {
@@ -469,10 +514,14 @@ export async function getIncidentDiepBundle(incidentId: string, access: Occupati
       listPublishedRiskOptions(incident.worksiteId),
     ])
     : null
+  // Quien edita la DIEP (investigar el incidente) o gestiona la salud ve el detalle; el resto, el trámite (M2).
+  const sensitive = canSeeSensitive(access) || hasAnyPermission(access, OCCUPATIONAL_HEALTH_PERMISSIONS.diep)
   return {
     incident,
-    diep: diep ?? null,
-    requests,
+    diep: diep && !sensitive
+      ? { ...diep, symptomsStartedOn: null, exposureYears: null, notes: null }
+      : diep ?? null,
+    requests: requests.map((row) => sensitive ? row : { ...row, folio: null, response: null, evidencePath: null }),
     canEdit,
     workerIds,
     agents: options?.[0] ?? [],

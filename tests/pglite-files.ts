@@ -349,6 +349,7 @@ export const pgliteTestFiles = [
   "lib/__tests__/backfill-cphs-mandatory-sessions.test.ts",
   "lib/__tests__/prevention-hygiene-pdtp-accreditation.test.ts",
   "lib/__tests__/prevention-heat-occupational-pglite.test.ts",
+  "lib/__tests__/prevention-health-privacy-pglite.test.ts",
   // N°50: el saneamiento de las exenciones previas antes del CHECK de motivo.
   "lib/__tests__/prevention-surveillance-exempt-migration.test.ts",
   "lib/__tests__/pdtp-occurrence-gap-obligation.test.ts",

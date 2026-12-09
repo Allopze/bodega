@@ -47,7 +47,7 @@ export async function GET(
       headers: {
         "Content-Type": inferEvidenceContentType(name),
         "Content-Disposition": `inline; filename="${name}"`,
-        "Cache-Control": "private, max-age=300",
+        "Cache-Control": "no-store",
         ...UNTRUSTED_FILE_HEADERS,
       },
     })

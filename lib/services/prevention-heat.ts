@@ -20,6 +20,7 @@ import {
   normalizeHeatObligations,
   validateHeatAlertInput,
 } from "@/lib/prevention/heat"
+import { claimPreventionEvidenceUpload, PreventionEvidenceError } from "@/lib/services/prevention-evidence-upload"
 import { resolveHeatEvidenceFile } from "@/lib/storage/config"
 import { todayInChile } from "@/lib/utils"
 
@@ -35,6 +36,16 @@ export interface HeatAccess {
   userId: string
   scope: WorksiteScope
   permissions: readonly string[]
+}
+
+/** Traduce el rechazo del reclamo a un error de negocio legible. */
+async function claimEvidence(tx: Tx, input: Parameters<typeof claimPreventionEvidenceUpload>[1]) {
+  try {
+    await claimPreventionEvidenceUpload(tx, input)
+  } catch (error) {
+    if (error instanceof PreventionEvidenceError) throw new Error(error.message)
+    throw error
+  }
 }
 
 const NOT_FOUND = "Registro de calor no encontrado o fuera de alcance."
@@ -153,6 +164,13 @@ export async function saveHeatPlan(input: unknown, access: HeatAccess) {
       }).returning()
     }
     if (!saved) throw new Error("No se pudo guardar el plan de calor.")
+    // Cada archivo tiene que haberse subido por la plataforma y queda ligado a la faena (B2).
+    for (const key of HEAT_OBLIGATION_KEYS) {
+      const evidencePath = obligations[key].evidencePath
+      if (evidencePath) {
+        await claimEvidence(tx, { path: evidencePath, domain: "heat", worksiteId: data.worksiteId, userId: access.userId })
+      }
+    }
     // El agente del catálogo se siembra al empezar a usar el plan: idempotente.
     await ensureHeatTgbhAgent(tx, access.userId)
     await recordModuleHistory(tx, {

@@ -43,11 +43,12 @@ export interface RequestItem {
 
 export interface TransferItem {
   id: string
-  workerName: string
+  /** Nulos para quien no gestiona la salud: la persona y el motivo son reservados. */
+  workerName: string | null
   fromPositionLabel: string
   toPositionLabel: string
   transferredOn: string
-  reason: string
+  reason: string | null
 }
 
 interface Option { id: string; name: string }
@@ -168,10 +169,10 @@ export function OccupationalHealthSection({ requests, transfers, groups, workers
           <>
             <div className="space-y-3 md:hidden">
               {transfers.map((item) => (
-                <ResponsiveDataListCard key={item.id} title={item.workerName} description={formatDate(item.transferredOn)}>
+                <ResponsiveDataListCard key={item.id} title={item.workerName ?? "Persona reservada"} description={formatDate(item.transferredOn)}>
                   <ResponsiveDataListField label="Desde">{item.fromPositionLabel}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Hacia">{item.toPositionLabel}</ResponsiveDataListField>
-                  <ResponsiveDataListField label="Motivo" className="col-span-2">{item.reason}</ResponsiveDataListField>
+                  <ResponsiveDataListField label="Motivo" className="col-span-2">{item.reason ?? "Reservado"}</ResponsiveDataListField>
                 </ResponsiveDataListCard>
               ))}
             </div>
@@ -189,11 +190,11 @@ export function OccupationalHealthSection({ requests, transfers, groups, workers
                 <TableBody>
                   {transfers.map((item) => (
                     <TableRow key={item.id}>
-                      <TableCell className="text-sm">{item.workerName}</TableCell>
+                      <TableCell className="text-sm">{item.workerName ?? "Reservado"}</TableCell>
                       <TableCell className="text-sm tabular-nums">{formatDate(item.transferredOn)}</TableCell>
                       <TableCell className="text-sm">{item.fromPositionLabel}</TableCell>
                       <TableCell className="text-sm">{item.toPositionLabel}</TableCell>
-                      <TableCell className="max-w-sm text-sm">{item.reason}</TableCell>
+                      <TableCell className="max-w-sm text-sm">{item.reason ?? "Reservado"}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
