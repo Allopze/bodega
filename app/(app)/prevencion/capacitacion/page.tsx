@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { redirect } from "next/navigation"
 import { can, requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
@@ -19,6 +20,8 @@ import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { DEFAULT_PAGE_SIZE } from "@/lib/constants"
 import { ProgramComplianceSection } from "@/components/prevention/program-compliance-section"
 import { TrainingOccurrenceList } from "./training-occurrence-list"
+import { CourseGapsSection } from "./course-gaps-section"
+import { CourseRegisterDialog } from "./course-register-dialog"
 import { trainingCatalogVersionForYear } from "@/lib/prevention/training-occurrences-catalog"
 import { TRAINING_ALL_STATUS_PARAM, parseTrainingStatusParam, programVersionLabel } from "./training-view"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
@@ -46,6 +49,7 @@ export default async function CapacitacionPage({
   catch { redirect("/forbidden") }
 
   const canExport = can(session, "prevention:training:export")
+  const canRecord = can(session, "prevention:training:record")
   const access = {
     userId: session.user.id,
     scope: resolveWorksiteScope(session),
@@ -147,8 +151,19 @@ export default async function CapacitacionPage({
           { label: "Prevención" },
           { label: "Campañas y capacitación" },
         ]} />}
-        actions={canExport ? <ExportLink href={`/api/prevencion/capacitacion/export?${exportParams.toString()}`} /> : undefined}
+        actions={canRecord || canExport ? (
+          <>
+            {canRecord && <CourseRegisterDialog worksites={worksites.filter((worksite) => worksite.isActive).map((worksite) => ({ id: worksite.id, name: worksite.name }))} defaultWorksiteId={worksiteId || undefined} />}
+            {canExport && <ExportLink href={`/api/prevencion/capacitacion/export?${exportParams.toString()}`} />}
+          </>
+        ) : undefined}
       />
+      {/* PER-18: en el teléfono el calendario sigue de lado; sin el aviso parecía cortado en «Jul». */}
+      {calendar.rows.length > 0 && (
+        <p className="mb-2 text-xs text-[var(--color-text-muted)] md:hidden">
+          Desliza el calendario hacia los lados para ver los 12 meses.
+        </p>
+      )}
       {/* Sin casillas el calendario no se dibuja ni explica nada: la lista de
         * abajo ya dice qué falta y ofrece la salida, y repetirlo sería ruido. */}
       <ProgramComplianceSection
@@ -165,6 +180,15 @@ export default async function CapacitacionPage({
         excel={canExport ? { permission: "prevention:training:export" } : undefined}
         className="mb-4"
       />
+      {/* PER-19: la leyenda dice qué significa «No exigible» y adónde ir a ver lo que no tiene mes. */}
+      {calendar.rows.length > 0 && (
+        <p className="-mt-2 mb-4 text-xs text-[var(--color-text-muted)]">
+          «No exigible» marca los meses anteriores a la entrada de la faena al programa.
+          {calendar.unscheduled > 0 && (
+            <> Las actividades exigibles sin mes programado no están en el calendario: <Link href={viewHref({ faena: worksiteId, estado: TRAINING_ALL_STATUS_PARAM })} className="font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline">ver cuáles en la lista</Link>.</>
+          )}
+        </p>
+      )}
       <TrainingOccurrenceList
         rows={result.rows}
         counts={result.counts}
@@ -176,7 +200,7 @@ export default async function CapacitacionPage({
         selectedMonth={month}
         hasProgram={complianceSlots.length > 0}
         programLabel={programVersionLabel(year, trainingCatalogVersionForYear(year))}
-        canRecord={session.user.permissions.includes("prevention:training:record")}
+        canRecord={canRecord}
         activationByWorksite={activationByWorksite}
         clearFiltersHref={clearHref}
         showAllHref={viewHref({ faena: worksiteId, mes: month, estado: TRAINING_ALL_STATUS_PARAM })}
@@ -190,6 +214,7 @@ export default async function CapacitacionPage({
           />
         }
       />
+      <CourseGapsSection access={access} params={params ?? {}} worksiteId={worksiteId} canExport={canExport} />
       <PdtpScheduledActivityPanelServer connectorKey="training" />
     </PageContainer>
   )

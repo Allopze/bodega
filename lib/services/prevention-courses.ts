@@ -1,0 +1,543 @@
+/**
+ * lib/services/prevention-courses.ts
+ *
+ * Sesiones de capacitación con asistentes por persona (plan Prevención
+ * normativa, línea 1-B): curso de 8 h del art. 16 DS 44, capacitación de EPP
+ * del art. 13 y el «Marcar hecha» de una capacitación del PDTP con nómina.
+ *
+ * Las reglas de vigencia están en `lib/prevention/courses.ts` (puras). Acá van
+ * los permisos, el alcance por faena, la transacción y la auditoría.
+ */
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm"
+import { z } from "zod"
+import { db, type Tx } from "@/db"
+import {
+  preventionCourseAttendees,
+  preventionCourseSessions,
+  preventionTrainingCatalogItems,
+  preventionTrainingOccurrences,
+  workers,
+  worksites,
+  type PreventionCourseSession,
+} from "@/db/schema"
+import { recordAudit } from "@/lib/audit"
+import type { WorksiteScope } from "@/lib/auth/scope"
+import { nanoid } from "@/lib/id"
+import {
+  COURSE_EXECUTOR_TYPES,
+  COURSE_GAP_STATUSES,
+  COURSE_KINDS,
+  COURSE_MODALITIES,
+  COURSE_STATUS_LABELS,
+  EVALUATION_RESULTS,
+  evaluateArt16Course,
+  evaluateEppTraining,
+  type Art16Evaluation,
+  type CourseStatus,
+} from "@/lib/prevention/courses"
+import { validateRut, cleanRut } from "@/lib/rut"
+import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
+import {
+  recordTrainingOccurrenceStatus,
+  type TrainingOccurrenceAccess,
+} from "@/lib/services/prevention-training-occurrences"
+import { todayInChile } from "@/lib/utils"
+
+export type CourseAccess = TrainingOccurrenceAccess
+
+const NOT_FOUND = "Registro de capacitación no encontrado o fuera de alcance."
+
+function scopeAllows(scope: WorksiteScope, worksiteId: string): boolean {
+  return scope.mode === "all" || (scope.mode === "some" && scope.ids.includes(worksiteId))
+}
+
+function scopeFilter(scope: WorksiteScope, column: Parameters<typeof inArray>[0]) {
+  if (scope.mode === "all") return undefined
+  if (scope.mode === "none" || scope.ids.length === 0) return sql`false`
+  return inArray(column, scope.ids)
+}
+
+function requirePermission(access: CourseAccess, permission: string, worksiteId?: string): void {
+  if (!access.permissions.includes(permission)) throw new Error(NOT_FOUND)
+  if (worksiteId && !scopeAllows(access.scope, worksiteId)) throw new Error(NOT_FOUND)
+}
+
+/* ── Entrada ─────────────────────────────────────────────────────────── */
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Indica una fecha válida.")
+const optionalText = (max: number) => z.string().trim().max(max).nullish().transform((value) => value || null)
+
+export const attendeeInputSchema = z.object({
+  workerId: z.string().trim().min(1).max(64),
+  attended: z.boolean().default(true),
+  minutes: z.number().int().positive().max(24 * 60 * 31).nullish(),
+  evaluationResult: z.enum(EVALUATION_RESULTS).nullish(),
+  evaluationNote: optionalText(500),
+})
+
+const sessionFields = {
+  startsOn: isoDate,
+  endsOn: isoDate.nullish().transform((value) => value || null),
+  durationMinutes: z.number().int().positive("La duración debe ser mayor que cero.").max(24 * 60 * 31),
+  modality: z.enum(COURSE_MODALITIES).default("presencial"),
+  executorType: z.enum(COURSE_EXECUTOR_TYPES).default("empresa"),
+  executorName: optionalText(200),
+  facilitatorName: z.string().trim().min(2, "Indica el nombre de quien dictó la capacitación.").max(200),
+  facilitatorRut: optionalText(20),
+  facilitatorTitle: optionalText(200),
+  certificatePath: optionalText(500),
+  topics: z.array(z.string().trim().min(1).max(300)).max(30).default([]),
+  attendees: z.array(attendeeInputSchema).min(1, "Agrega al menos una persona asistente.").max(500),
+}
+
+export const createCourseSessionSchema = z.object({
+  worksiteId: z.string().trim().min(1).max(64),
+  kind: z.enum(COURSE_KINDS),
+  title: z.string().trim().min(3, "Indica el nombre del curso o módulo.").max(200),
+  isPriorRecord: z.boolean().default(false),
+  trainingOccurrenceId: optionalText(200),
+  ...sessionFields,
+})
+export type CreateCourseSessionInput = z.input<typeof createCourseSessionSchema>
+
+export const completeOccurrenceSchema = z.object({
+  occurrenceId: z.string().trim().min(1).max(200),
+  expectedVersion: z.number().int().positive(),
+  observation: optionalText(3000),
+  ...sessionFields,
+})
+export type CompleteOccurrenceInput = z.input<typeof completeOccurrenceSchema>
+
+type ParsedSession = Omit<z.output<typeof createCourseSessionSchema>, "worksiteId" | "kind" | "title" | "isPriorRecord" | "trainingOccurrenceId">
+
+function validateSessionShape(value: ParsedSession & { isPriorRecord?: boolean }): void {
+  const today = todayInChile()
+  if (value.startsOn > today) throw new Error("La fecha de realización no puede ser futura: registra lo que ya se hizo.")
+  if (value.endsOn && value.endsOn < value.startsOn) throw new Error("La fecha de término no puede ser anterior a la de inicio.")
+  if (value.endsOn && value.endsOn > today) throw new Error("La fecha de término no puede ser futura.")
+  if (value.facilitatorRut && !validateRut(value.facilitatorRut)) throw new Error("El RUN de quien dictó no es válido.")
+  if (value.isPriorRecord && !value.certificatePath) {
+    throw new Error("Un curso previo acreditado exige adjuntar el certificado del organismo administrador.")
+  }
+  const ids = value.attendees.map((attendee) => attendee.workerId)
+  if (new Set(ids).size !== ids.length) throw new Error("Una persona aparece más de una vez en la nómina.")
+  if (!value.attendees.some((attendee) => attendee.attended)) throw new Error("Marca al menos una persona que asistió.")
+}
+
+async function assertWorkersBelong(tx: Tx, worksiteId: string, workerIds: string[]): Promise<void> {
+  const rows = await tx.select({ id: workers.id, worksiteId: workers.worksiteId, isActive: workers.isActive })
+    .from(workers).where(inArray(workers.id, workerIds))
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  for (const id of workerIds) {
+    const row = byId.get(id)
+    if (!row || row.worksiteId !== worksiteId || !row.isActive) {
+      throw new Error("Hay personas en la nómina que no pertenecen a la dotación activa de la faena.")
+    }
+  }
+}
+
+/* ── Alta de sesiones ────────────────────────────────────────────────── */
+
+async function insertSessionTx(
+  tx: Tx,
+  access: CourseAccess,
+  input: {
+    worksiteId: string
+    kind: (typeof COURSE_KINDS)[number]
+    title: string
+    isPriorRecord: boolean
+    trainingOccurrenceId: string | null
+  } & ParsedSession,
+): Promise<{ id: string }> {
+  const [worksite] = await tx.select({ id: worksites.id, isActive: worksites.isActive }).from(worksites)
+    .where(eq(worksites.id, input.worksiteId)).limit(1)
+  if (!worksite || !worksite.isActive || !scopeAllows(access.scope, worksite.id)) throw new Error(NOT_FOUND)
+
+  await assertWorkersBelong(tx, input.worksiteId, input.attendees.map((attendee) => attendee.workerId))
+  if (input.certificatePath) {
+    await claimPreventionEvidenceUpload(tx, {
+      path: input.certificatePath,
+      domain: "course",
+      worksiteId: input.worksiteId,
+      userId: access.userId,
+    })
+  }
+
+  const now = new Date().toISOString()
+  const id = `pcs-${nanoid()}`
+  const facilitatorRut = input.facilitatorRut ? cleanRut(input.facilitatorRut) : null
+  await tx.insert(preventionCourseSessions).values({
+    id,
+    worksiteId: input.worksiteId,
+    kind: input.kind,
+    title: input.title,
+    topics: input.topics,
+    startsOn: input.startsOn,
+    endsOn: input.endsOn,
+    durationMinutes: input.durationMinutes,
+    modality: input.modality,
+    executorType: input.executorType,
+    executorName: input.executorName,
+    facilitatorName: input.facilitatorName,
+    facilitatorRut,
+    facilitatorTitle: input.facilitatorTitle,
+    certificatePath: input.certificatePath,
+    isPriorRecord: input.isPriorRecord,
+    trainingOccurrenceId: input.trainingOccurrenceId,
+    status: "cerrada",
+    closedAt: now,
+    closedByUserId: access.userId,
+    createdByUserId: access.userId,
+    createdAt: now,
+    updatedAt: now,
+  })
+  await tx.insert(preventionCourseAttendees).values(input.attendees.map((attendee) => ({
+    id: `pca-${nanoid()}`,
+    sessionId: id,
+    workerId: attendee.workerId,
+    attended: attendee.attended,
+    minutes: attendee.attended ? (attendee.minutes ?? input.durationMinutes) : null,
+    evaluationResult: attendee.evaluationResult ?? null,
+    evaluationNote: attendee.evaluationNote ?? null,
+    createdAt: now,
+  })))
+  await recordAudit({
+    userId: access.userId,
+    action: "create",
+    entityType: "prevention_course_session",
+    entityId: id,
+    worksiteId: input.worksiteId,
+    newState: {
+      kind: input.kind,
+      title: input.title,
+      startsOn: input.startsOn,
+      durationMinutes: input.durationMinutes,
+      attendees: input.attendees.length,
+      trainingOccurrenceId: input.trainingOccurrenceId,
+      isPriorRecord: input.isPriorRecord,
+    },
+    reason: "Sesión de capacitación registrada con nómina por persona.",
+  }, tx)
+  return { id }
+}
+
+/** Registra un módulo del curso del art. 16, una capacitación de EPP o un curso previo acreditado. */
+export async function createCourseSession(rawInput: unknown, access: CourseAccess): Promise<{ id: string }> {
+  const input = createCourseSessionSchema.parse(rawInput)
+  requirePermission(access, "prevention:training:record", input.worksiteId)
+  validateSessionShape(input)
+  return db.transaction((tx) => insertSessionTx(tx, access, input))
+}
+
+/** Tipo de sesión que corresponde a una actividad del catálogo anual (CAP-03 es la de EPP). */
+export function courseKindForCatalogCode(code: string): "epp_art13" | "especifica" {
+  return code === "CAP-03" ? "epp_art13" : "especifica"
+}
+
+/**
+ * «Marcar hecha» con nómina: crea la sesión y acredita la ocurrencia por el
+ * mismo camino de siempre (`recordTrainingOccurrenceStatus`), sin duplicar la
+ * acreditación del PDTP. Si la acreditación falla, la sesión queda anulada.
+ */
+export async function completeOccurrenceWithCourse(
+  rawInput: unknown,
+  access: CourseAccess,
+): Promise<{ sessionId: string; status: string }> {
+  const input = completeOccurrenceSchema.parse(rawInput)
+  requirePermission(access, "prevention:training:record")
+  validateSessionShape(input)
+
+  const [row] = await db.select({
+    worksiteId: preventionTrainingOccurrences.worksiteId,
+    status: preventionTrainingOccurrences.status,
+    version: preventionTrainingOccurrences.version,
+    code: preventionTrainingCatalogItems.code,
+    title: preventionTrainingCatalogItems.title,
+  })
+    .from(preventionTrainingOccurrences)
+    .innerJoin(preventionTrainingCatalogItems, eq(preventionTrainingOccurrences.catalogItemId, preventionTrainingCatalogItems.id))
+    .where(eq(preventionTrainingOccurrences.id, input.occurrenceId))
+    .limit(1)
+  if (!row || !scopeAllows(access.scope, row.worksiteId)) throw new Error(NOT_FOUND)
+  if (row.version !== input.expectedVersion) throw new Error("La capacitación cambió mientras la editabas. Recarga y reintenta.")
+  if (row.status === "completed") throw new Error("La capacitación ya tiene ese estado.")
+
+  const { occurrenceId, expectedVersion, observation, ...sessionFieldsParsed } = input
+  const session = await db.transaction((tx) => insertSessionTx(tx, access, {
+    ...sessionFieldsParsed,
+    worksiteId: row.worksiteId,
+    kind: courseKindForCatalogCode(row.code),
+    title: row.title,
+    isPriorRecord: false,
+    trainingOccurrenceId: occurrenceId,
+  }))
+
+  try {
+    const result = await recordTrainingOccurrenceStatus({
+      occurrenceId,
+      expectedVersion,
+      status: "completed",
+      observation,
+    }, access)
+    return { sessionId: session.id, status: result.status }
+  } catch (error) {
+    // La acreditación no ocurrió: la nómina no puede quedar contando como una capacitación hecha.
+    await db.update(preventionCourseSessions).set({
+      status: "anulada",
+      updatedAt: new Date().toISOString(),
+    }).where(eq(preventionCourseSessions.id, session.id))
+    await recordAudit({
+      userId: access.userId,
+      action: "cancel",
+      entityType: "prevention_course_session",
+      entityId: session.id,
+      worksiteId: row.worksiteId,
+      reason: "La ocurrencia no pudo marcarse como hecha; la sesión se anuló.",
+    })
+    throw error
+  }
+}
+
+/* ── Lectura ─────────────────────────────────────────────────────────── */
+
+export interface CourseSessionListItem {
+  id: string
+  kind: string
+  title: string
+  startsOn: string
+  durationMinutes: number
+  facilitatorName: string
+  executorType: string
+  isPriorRecord: boolean
+  certificatePath: string | null
+  minutes: number | null
+  attended: boolean
+  evaluationResult: string | null
+}
+
+interface WorkerModuleRow {
+  workerId: string
+  kind: string
+  startsOn: string
+  endsOn: string | null
+  minutes: number | null
+  durationMinutes: number
+  attended: boolean
+  isPriorRecord: boolean
+  evaluationResult: string | null
+}
+
+async function loadModulesForWorkers(workerIds: string[]): Promise<Map<string, WorkerModuleRow[]>> {
+  const byWorker = new Map<string, WorkerModuleRow[]>()
+  if (workerIds.length === 0) return byWorker
+  const rows = await db.select({
+    workerId: preventionCourseAttendees.workerId,
+    kind: preventionCourseSessions.kind,
+    startsOn: preventionCourseSessions.startsOn,
+    endsOn: preventionCourseSessions.endsOn,
+    minutes: preventionCourseAttendees.minutes,
+    durationMinutes: preventionCourseSessions.durationMinutes,
+    attended: preventionCourseAttendees.attended,
+    isPriorRecord: preventionCourseSessions.isPriorRecord,
+    evaluationResult: preventionCourseAttendees.evaluationResult,
+  })
+    .from(preventionCourseAttendees)
+    .innerJoin(preventionCourseSessions, eq(preventionCourseAttendees.sessionId, preventionCourseSessions.id))
+    .where(and(
+      inArray(preventionCourseAttendees.workerId, workerIds),
+      ne(preventionCourseSessions.status, "anulada"),
+      inArray(preventionCourseSessions.kind, ["curso_art16", "epp_art13"]),
+    ))
+  for (const row of rows) {
+    const list = byWorker.get(row.workerId) ?? []
+    list.push(row)
+    byWorker.set(row.workerId, list)
+  }
+  return byWorker
+}
+
+function art16ForWorker(rows: WorkerModuleRow[] | undefined, today: string): Art16Evaluation {
+  return evaluateArt16Course(
+    (rows ?? []).filter((row) => row.kind === "curso_art16").map((row) => ({
+      startsOn: row.startsOn,
+      endsOn: row.endsOn,
+      minutes: row.minutes ?? row.durationMinutes,
+      attended: row.attended,
+      isPriorRecord: row.isPriorRecord,
+      evaluationResult: row.evaluationResult,
+    })),
+    today,
+  )
+}
+
+export interface WorkerTrainingStatus {
+  art16: Art16Evaluation
+  epp: ReturnType<typeof evaluateEppTraining>
+  recent: CourseSessionListItem[]
+}
+
+/** Lo que muestra la tarjeta «Capacitación» de la ficha preventiva de la persona. */
+export async function getWorkerTrainingStatus(
+  workerId: string,
+  access: CourseAccess,
+  options: { today?: string; recentLimit?: number } = {},
+): Promise<WorkerTrainingStatus | null> {
+  requirePermission(access, "prevention:training:view")
+  const [worker] = await db.select({ id: workers.id, worksiteId: workers.worksiteId }).from(workers)
+    .where(eq(workers.id, workerId)).limit(1)
+  if (!worker || !scopeAllows(access.scope, worker.worksiteId)) return null
+
+  const today = options.today ?? todayInChile()
+  const modules = await loadModulesForWorkers([workerId])
+  const rows = modules.get(workerId)
+  const recent = await db.select({
+    id: preventionCourseSessions.id,
+    kind: preventionCourseSessions.kind,
+    title: preventionCourseSessions.title,
+    startsOn: preventionCourseSessions.startsOn,
+    durationMinutes: preventionCourseSessions.durationMinutes,
+    facilitatorName: preventionCourseSessions.facilitatorName,
+    executorType: preventionCourseSessions.executorType,
+    isPriorRecord: preventionCourseSessions.isPriorRecord,
+    certificatePath: preventionCourseSessions.certificatePath,
+    minutes: preventionCourseAttendees.minutes,
+    attended: preventionCourseAttendees.attended,
+    evaluationResult: preventionCourseAttendees.evaluationResult,
+  })
+    .from(preventionCourseAttendees)
+    .innerJoin(preventionCourseSessions, eq(preventionCourseAttendees.sessionId, preventionCourseSessions.id))
+    .where(and(eq(preventionCourseAttendees.workerId, workerId), ne(preventionCourseSessions.status, "anulada")))
+    .orderBy(desc(preventionCourseSessions.startsOn), desc(preventionCourseSessions.createdAt))
+    .limit(options.recentLimit ?? 5)
+
+  return {
+    art16: art16ForWorker(rows, today),
+    epp: evaluateEppTraining(
+      (rows ?? []).filter((row) => row.kind === "epp_art13").map((row) => ({
+        startsOn: row.startsOn,
+        minutes: row.minutes ?? row.durationMinutes,
+        attended: row.attended,
+        evaluationResult: row.evaluationResult,
+      })),
+      today,
+    ),
+    recent,
+  }
+}
+
+export interface CourseGapRow {
+  workerId: string
+  workerName: string
+  rut: string | null
+  position: string | null
+  worksiteId: string
+  worksiteName: string
+  status: CourseStatus
+  statusLabel: string
+  completedOn: string | null
+  expiresOn: string | null
+  daysToExpire: number | null
+  totalMinutes: number
+}
+
+export interface CourseGapFilters {
+  worksiteId?: string
+  /** Por omisión: sin curso, vencido y no completado a tiempo. `por_vencer` y `en_curso` se piden aparte. */
+  statuses?: readonly CourseStatus[]
+  today?: string
+  limit?: number
+  offset?: number
+}
+
+export interface CourseGapPage {
+  rows: CourseGapRow[]
+  total: number
+  counts: Record<CourseStatus, number>
+}
+
+async function computeCourseStatuses(access: CourseAccess, filters: CourseGapFilters): Promise<CourseGapRow[]> {
+  requirePermission(access, "prevention:training:view")
+  if (filters.worksiteId && !scopeAllows(access.scope, filters.worksiteId)) return []
+  const people = await db.select({
+    id: workers.id,
+    firstName: workers.firstName,
+    lastName: workers.lastName,
+    rut: workers.rut,
+    position: workers.position,
+    worksiteId: workers.worksiteId,
+    worksiteName: worksites.name,
+  })
+    .from(workers)
+    .innerJoin(worksites, eq(workers.worksiteId, worksites.id))
+    .where(and(
+      eq(workers.isActive, true),
+      eq(worksites.isActive, true),
+      scopeFilter(access.scope, workers.worksiteId),
+      filters.worksiteId ? eq(workers.worksiteId, filters.worksiteId) : undefined,
+    ))
+    .orderBy(asc(worksites.name), asc(workers.lastName), asc(workers.firstName))
+  const today = filters.today ?? todayInChile()
+  const modules = await loadModulesForWorkers(people.map((person) => person.id))
+  return people.map((person) => {
+    const evaluation = art16ForWorker(modules.get(person.id), today)
+    return {
+      workerId: person.id,
+      workerName: `${person.firstName} ${person.lastName}`.trim(),
+      rut: person.rut,
+      position: person.position,
+      worksiteId: person.worksiteId,
+      worksiteName: person.worksiteName,
+      status: evaluation.status,
+      statusLabel: COURSE_STATUS_LABELS[evaluation.status],
+      completedOn: evaluation.completedOn,
+      expiresOn: evaluation.expiresOn,
+      daysToExpire: evaluation.daysToExpire,
+      totalMinutes: evaluation.totalMinutes,
+    }
+  })
+}
+
+/** «Personas sin curso o con curso vencido»: dotación activa de las faenas del alcance. */
+export async function listCourseGaps(access: CourseAccess, filters: CourseGapFilters = {}): Promise<CourseGapPage> {
+  const all = await computeCourseStatuses(access, filters)
+  const counts = Object.fromEntries(
+    (Object.keys(COURSE_STATUS_LABELS) as CourseStatus[]).map((status) => [status, 0]),
+  ) as Record<CourseStatus, number>
+  for (const row of all) counts[row.status] += 1
+  const wanted = new Set<CourseStatus>(filters.statuses ?? COURSE_GAP_STATUSES)
+  const matching = all.filter((row) => wanted.has(row.status))
+  const limit = filters.limit ?? matching.length
+  const offset = filters.offset ?? 0
+  return { rows: matching.slice(offset, offset + limit), total: matching.length, counts }
+}
+
+/** Dotación activa de una faena, para el selector de asistentes. */
+export async function listWorksiteWorkers(worksiteId: string, access: CourseAccess) {
+  requirePermission(access, "prevention:training:record", worksiteId)
+  const rows = await db.select({
+    id: workers.id,
+    firstName: workers.firstName,
+    lastName: workers.lastName,
+    rut: workers.rut,
+    position: workers.position,
+  }).from(workers)
+    .where(and(eq(workers.worksiteId, worksiteId), eq(workers.isActive, true)))
+    .orderBy(asc(workers.lastName), asc(workers.firstName))
+  return rows.map((row) => ({
+    id: row.id,
+    name: `${row.firstName} ${row.lastName}`.trim(),
+    rut: row.rut,
+    position: row.position,
+  }))
+}
+
+/** ¿Algún registro de curso referencia este archivo dentro del alcance? Para servir el certificado. */
+export async function courseEvidenceVisibleTo(path: string, access: CourseAccess): Promise<boolean> {
+  if (!access.permissions.includes("prevention:training:view")) return false
+  const [row] = await db.select({ id: preventionCourseSessions.id }).from(preventionCourseSessions)
+    .where(and(eq(preventionCourseSessions.certificatePath, path), scopeFilter(access.scope, preventionCourseSessions.worksiteId)))
+    .limit(1)
+  return Boolean(row)
+}
+
+export type { PreventionCourseSession }

@@ -40,11 +40,14 @@ vi.mock("@/components/prevention/program-compliance-section", () => ({ ProgramCo
 vi.mock("@/components/ui/page-header", () => ({ PageHeader: () => null, Breadcrumbs: () => null }))
 vi.mock("@/components/ui/export-button", () => ({ ExportLink: () => null }))
 vi.mock("./training-occurrence-list", () => ({ TrainingOccurrenceList: () => null }))
+vi.mock("./course-gaps-section", () => ({ CourseGapsSection: () => null }))
+vi.mock("./course-register-dialog", () => ({ CourseRegisterDialog: () => null }))
 vi.mock("@/components/prevention/pdtp-scheduled-activity-panel-server", () => ({ PdtpScheduledActivityPanelServer: () => null }))
 
 import CapacitacionPage from "./page"
 import { ProgramComplianceSection } from "@/components/prevention/program-compliance-section"
 import { TrainingOccurrenceList } from "./training-occurrence-list"
+import { CourseGapsSection } from "./course-gaps-section"
 
 beforeEach(() => {
   listPage.mockReset()
@@ -205,5 +208,24 @@ describe("/prevencion/capacitacion · el contrato de la URL", () => {
     ])
     const props = await listProps()
     expect(props.activationByWorksite).toEqual({ "ws-1": null })
+  })
+})
+
+describe("/prevencion/capacitacion · personas sin curso del art. 16", () => {
+  it("monta la tabla con el alcance de la sesión, la faena de la URL y el permiso de exportar", async () => {
+    session.permissions = ["prevention:training:view", "prevention:training:export"]
+    const tree = await CapacitacionPage({ searchParams: Promise.resolve({ faena: "ws-1", curso: "vencen" }) })
+    const section = findElement(tree, CourseGapsSection)
+    expect(section?.props).toMatchObject({
+      worksiteId: "ws-1",
+      canExport: true,
+      access: { userId: "u-1", scope: { mode: "some", ids: ["ws-1"] } },
+      params: { faena: "ws-1", curso: "vencen" },
+    })
+  })
+
+  it("quien sólo puede ver no recibe la exportación", async () => {
+    const tree = await CapacitacionPage({ searchParams: Promise.resolve({}) })
+    expect(findElement(tree, CourseGapsSection)?.props.canExport).toBe(false)
   })
 })

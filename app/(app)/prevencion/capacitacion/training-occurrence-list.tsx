@@ -39,7 +39,14 @@ import type {
 } from "@/lib/services/prevention-training-occurrences"
 import { toast } from "@/lib/toast"
 import { MONTH_NAMES, cn, formatDateTime } from "@/lib/utils"
-import { recordTrainingOccurrenceStatusAction } from "./actions"
+import { completeOccurrenceWithCourseAction, recordTrainingOccurrenceStatusAction } from "./actions"
+import {
+  CourseSessionFields,
+  courseSessionDraftProblem,
+  courseSessionPayload,
+  emptyCourseSessionDraft,
+  type CourseSessionDraft,
+} from "./course-session-fields"
 import { TRAINING_STATUS_TABS } from "./training-view"
 import { Card } from "@/components/ui/card"
 
@@ -618,6 +625,7 @@ function TrainingOccurrenceForm({
   const router = useRouter()
   const [observation, setObservation] = React.useState("")
   const [files, setFiles] = React.useState<File[]>([])
+  const [course, setCourse] = React.useState<CourseSessionDraft>(emptyCourseSessionDraft)
   const [pending, startTransition] = React.useTransition()
   const existingEvidenceCount = activeEvidence(row).length
 
@@ -625,6 +633,13 @@ function TrainingOccurrenceForm({
     if (target === "completed" && files.length === 0 && existingEvidenceCount === 0) {
       toast.error("Adjunta al menos un PDF, documento Office o foto para marcarla como hecha.")
       return
+    }
+    if (target === "completed") {
+      const problem = courseSessionDraftProblem(course)
+      if (problem) {
+        toast.error(problem)
+        return
+      }
     }
     if (target === "not_applicable" && observation.trim().length < NOT_APPLICABLE_REASON_MIN) {
       toast.error(`Explica por qué la capacitación no aplica (al menos ${NOT_APPLICABLE_REASON_MIN} caracteres).`)
@@ -653,13 +668,22 @@ function TrainingOccurrenceForm({
 
         /* En "no aplica" el textarea ES el motivo y viaja por su propio campo:
          * el CHECK de la tabla lo exige ahí, no en la observación. */
-        const result = await recordTrainingOccurrenceStatusAction({
-          occurrenceId: row.id,
-          expectedVersion: row.version,
-          status: target,
-          observation: target === "not_applicable" ? null : (observation.trim() || null),
-          notApplicableReason: target === "not_applicable" ? observation.trim() : null,
-        })
+        /* «Hecha» pide la sesión completa (fecha real, duración, relator y nómina)
+         * y la acredita por el mismo camino; los otros estados no tienen nómina. */
+        const result = target === "completed"
+          ? await completeOccurrenceWithCourseAction({
+            occurrenceId: row.id,
+            expectedVersion: row.version,
+            observation: observation.trim() || null,
+            ...courseSessionPayload(course),
+          })
+          : await recordTrainingOccurrenceStatusAction({
+            occurrenceId: row.id,
+            expectedVersion: row.version,
+            status: target,
+            observation: target === "not_applicable" ? null : (observation.trim() || null),
+            notApplicableReason: target === "not_applicable" ? observation.trim() : null,
+          })
         if (!result.ok) {
           if (uploadedFileCount > 0) {
             closeAfterPartialUpload(result.message ?? "No se pudo actualizar la capacitación.")
@@ -711,6 +735,13 @@ function TrainingOccurrenceForm({
           {existingEvidenceCount > 0 && (
             <p className="text-xs text-[var(--color-text-subtle)]">Ya existen {activeEvidenceCountLabel(row)}; puedes agregar más si corresponde.</p>
           )}
+          <CourseSessionFields
+            idPrefix={`training-${row.id}`}
+            worksiteId={row.worksiteId}
+            draft={course}
+            onChange={setCourse}
+            disabled={pending}
+          />
         </div>
       ) : (
         <div className="space-y-4">

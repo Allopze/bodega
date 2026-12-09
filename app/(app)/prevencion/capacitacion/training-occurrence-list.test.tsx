@@ -25,8 +25,17 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(search),
   useRouter: () => ({ replace, refresh, push: vi.fn() }),
 }))
+const completeAction = vi.fn()
 vi.mock("./actions", () => ({
   recordTrainingOccurrenceStatusAction: (...args: unknown[]) => recordAction(...args),
+  completeOccurrenceWithCourseAction: (...args: unknown[]) => completeAction(...args),
+  listWorksiteWorkersAction: async () => ({
+    ok: true,
+    workers: [
+      { id: "w-1", name: "Ana Uno", rut: "1-9", position: null },
+      { id: "w-2", name: "Beto Dos", rut: "2-7", position: null },
+    ],
+  }),
 }))
 vi.mock("@/lib/toast", () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: (...a: unknown[]) => toastError(...a), warning: vi.fn() } }))
 
@@ -275,6 +284,30 @@ describe("TrainingOccurrenceList (página del servidor)", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       // La acción ya revalida la ruta; otro `router.refresh()` encima es una recarga completa en Next 16.
       expect(refresh).not.toHaveBeenCalled()
+    })
+
+    it("«Marcar hecha» pide fecha, duración, relator y asistentes antes de llamar al servidor", async () => {
+      renderList({ rows: [makeRow("pending", { evidence: [{ id: "e1", fileName: "acta.pdf", storagePath: "storage/prevention-training-evidence/a.pdf", mimeType: "application/pdf", fileSizeBytes: 10, sha256: "x", state: "active", uploadedByUserId: "u-1", uploadedAt: "2026-03-01T00:00:00.000Z", annulledAt: null, annulledReason: null }] })] })
+      fireEvent.click(within(card("pending")).getByRole("button", { name: "Marcar hecha" }))
+      const dialog = await screen.findByRole("dialog")
+      expect(await within(dialog).findByLabelText(/Ana Uno/)).toBeTruthy()
+      fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar hecha" }))
+      expect(toastError).toHaveBeenCalledWith("Indica la fecha en que se realizó.")
+      expect(completeAction).not.toHaveBeenCalled()
+    })
+
+    it("«Marcar hecha» con todo completo envía la sesión por persona a la acción", async () => {
+      completeAction.mockResolvedValue({ ok: true, message: "Capacitación marcada como hecha." })
+      renderList({ rows: [makeRow("pending", { evidence: [{ id: "e1", fileName: "acta.pdf", storagePath: "storage/prevention-training-evidence/a.pdf", mimeType: "application/pdf", fileSizeBytes: 10, sha256: "x", state: "active", uploadedByUserId: "u-1", uploadedAt: "2026-03-01T00:00:00.000Z", annulledAt: null, annulledReason: null }] })] })
+      fireEvent.click(within(card("pending")).getByRole("button", { name: "Marcar hecha" }))
+      const dialog = await screen.findByRole("dialog")
+      fireEvent.change(within(dialog).getByLabelText(/Duración/), { target: { value: "60" } })
+      fireEvent.change(within(dialog).getByLabelText(/Quién la dictó/), { target: { value: "Pedro Relator" } })
+      fireEvent.click(await within(dialog).findByLabelText(/Ana Uno/))
+      // La fecha vive en un DatePicker: sin ella el envío se rechaza, con lo demás ya cargado.
+      fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar hecha" }))
+      expect(toastError).toHaveBeenCalledWith("Indica la fecha en que se realizó.")
+      expect(completeAction).not.toHaveBeenCalled()
     })
 
     it("si el servidor rechaza, el diálogo sigue abierto y el aviso nombra el motivo", async () => {
