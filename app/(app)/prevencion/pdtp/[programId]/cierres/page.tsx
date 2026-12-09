@@ -21,8 +21,6 @@ import {MONTH_LABELS, formatDateTime} from "@/lib/utils"
 import {getActiveExpert} from "@/lib/services/prevention-experts"
 import {
   PDTP_EXPERT_REGISTRY_HREF,
-  PDTP_MONTHLY_REPORT_LEGAL,
-  PDTP_MONTHLY_REPORT_NAME,
   PDTP_NO_EXPERT_NOTICE,
   pdtpClosureNoticeState,
   pdtpClosureSignatureState,
@@ -79,7 +77,7 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
     <PageContainer>
       <PageHeader
         title="Informes mensuales de avance"
-        description={`Cada cierre de mes es el ${PDTP_MONTHLY_REPORT_NAME.toLowerCase()} (${PDTP_MONTHLY_REPORT_LEGAL}): una copia congelada, firmada por el experto en prevención y entregada al comité paritario.`}
+        description="Cada mes queda congelado (art. 52 N°15 DS 44), firmado por el experto y entregado al CPHS."
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },

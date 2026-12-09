@@ -19,10 +19,17 @@ describe("contrato de tema de Adquisiciones", () => {
     expect(staleScaleReferences).toEqual([])
   })
 
-  it("no solicita firma en las entregas nuevas", () => {
+  /**
+   * Hasta 2026-12 las entregas no pedían firma (sólo comprobante). PER-09 del plan
+   * normativo de Prevención (aprobado el 2026-12-09) la reintrodujo sólo para el EPP:
+   * la entrega de EPP la firma quien recibe, en pantalla, en papel o con «No pudo
+   * firmar». Lo que no lleva EPP y la carga inicial siguen sin firma.
+   */
+  it("pide firma sólo cuando la entrega lleva EPP, y nunca en la carga inicial", () => {
     const source = readFileSync(join(ROOT, "app/(app)/entregas/delivery-form.tsx"), "utf8")
 
     expect(source).toContain("Comprobante")
-    expect(source).not.toMatch(/firma|signature/i)
+    expect(source).toContain("<SignatureCapture")
+    expect(source).toMatch(/!initialLoad && linesIncludeEpp && !signatureReady/)
   })
 })
