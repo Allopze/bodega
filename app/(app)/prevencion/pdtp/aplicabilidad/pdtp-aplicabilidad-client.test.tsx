@@ -24,6 +24,7 @@ vi.mock("../actions", () => ({ setPdtpActivityWorksiteAdjustmentAction: mockAdju
 const WORKSITES = [
   { id: "ws-grande", name: "Planta", code: "P1", workerCount: 40 },
   { id: "ws-chica", name: "Teno", code: "T1", workerCount: 3 },
+  { id: "ws-vacia", name: "Cabrero", code: "C1", workerCount: 0 },
 ]
 
 const ACTIVITIES = [
@@ -58,15 +59,23 @@ describe("PdtpAplicabilidadClient", () => {
   it("la insignia de auto-exclusión dice el texto en palabras, sin entidades HTML", () => {
     renderClient()
     selectWorksite("Teno")
-    expect(screen.getByText("No aplica (menos de 25 trabajadores)")).toBeInTheDocument()
+    expect(screen.getByText("No aplica (25 trabajadores o menos)")).toBeInTheDocument()
     expect(screen.queryByText(/&lt;/)).toBeNull()
+  })
+
+  it("con dotación 0 avisa que no está cargada en vez de excluir en silencio (PRG-25)", () => {
+    renderClient()
+    selectWorksite("Cabrero")
+    expect(screen.getByText("Dotación no cargada: la regla de CPHS no se puede evaluar")).toBeInTheDocument()
+    expect(screen.getByText("Dotación no cargada")).toBeInTheDocument()
+    expect(screen.queryByText("No aplica (25 trabajadores o menos)")).toBeNull()
   })
 
   it("no repite «Aplica» en cada fila: la columna sólo marca la excepción", () => {
     renderClient()
     selectWorksite("Planta")
     expect(screen.queryByText("Aplica")).toBeNull()
-    expect(screen.queryByText("No aplica (menos de 25 trabajadores)")).toBeNull()
+    expect(screen.queryByText("No aplica (25 trabajadores o menos)")).toBeNull()
   })
 
   it("cada fila ofrece sus acciones en un menú con nombre accesible por actividad", async () => {

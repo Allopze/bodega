@@ -1,5 +1,6 @@
 "use client"
 
+import { HEADCOUNT_NOT_LOADED_MESSAGE, isHeadcountLoaded } from "@/lib/prevention/department"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -139,14 +140,17 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
               <SelectContent>
                 {worksites.map((ws) => (
                   <SelectItem key={ws.id} value={ws.id}>
-                    {ws.name} ({ws.code}) · {ws.workerCount} trabajad.
+                    {ws.name} ({ws.code}) · {isHeadcountLoaded(ws.workerCount) ? `${ws.workerCount} trabajad.` : "dotación sin cargar"}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            {currentWorksite && (
-              <MetaBadge meta={{ label: `${currentWorksite.workerCount} trabajadores (CPHS: ${currentWorksite.workerCount >= 25 ? "aplica" : "no aplica con menos de 25"})`, variant: currentWorksite.workerCount >= 25 ? "primary" : "outline" }} />
-            )}
+            {currentWorksite && (isHeadcountLoaded(currentWorksite.workerCount) ? (
+              <MetaBadge meta={{ label: `${currentWorksite.workerCount} trabajadores (CPHS: ${currentWorksite.workerCount > 25 ? "aplica" : "no aplica con 25 o menos"})`, variant: currentWorksite.workerCount > 25 ? "primary" : "outline" }} />
+            ) : (
+              /* PRG-25: 0 no es «cero personas», es dotación no cargada. */
+              <MetaBadge meta={{ label: HEADCOUNT_NOT_LOADED_MESSAGE, variant: "warning" }} />
+            ))}
           </div>
         </div>
       </div>
@@ -194,7 +198,8 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
 
               // CPHS auto-exclusion (11, 12, 13, 14 con < 25 trabajadores)
               const isCphsAct = [11, 12, 13, 14].includes(act.n)
-              const isAutoExcludedCphs = isCphsAct && (currentWorksite?.workerCount ?? 0) < 25
+              const headcountMissing = isCphsAct && !isHeadcountLoaded(currentWorksite?.workerCount)
+              const isAutoExcludedCphs = isCphsAct && !headcountMissing && (currentWorksite?.workerCount ?? 0) < 25
 
               return (
                 <TableRow key={act.id} className={isExcluded || isAutoExcludedCphs ? "bg-[var(--color-surface-muted)]/50 opacity-75" : ""}>
@@ -211,8 +216,10 @@ export function PdtpAplicabilidadClient({ activities, worksites, exclusions, par
                   <TableCell>
                     {isExcluded ? (
                       <MetaBadge meta={{ label: "Excluida", variant: "danger" }} title={exclusion?.reason} />
+                    ) : headcountMissing ? (
+                      <MetaBadge meta={{ label: "Dotación no cargada", variant: "warning" }} title={`${HEADCOUNT_NOT_LOADED_MESSAGE}. Confirma la dotación antes de excluir esta actividad.`} />
                     ) : isAutoExcludedCphs ? (
-                      <MetaBadge meta={{ label: "No aplica (menos de 25 trabajadores)", variant: "warning" }} title="Auto-excluida por CPHS: la faena tiene menos de 25 trabajadores (R4)" />
+                      <MetaBadge meta={{ label: "No aplica (25 trabajadores o menos)", variant: "warning" }} title="Auto-excluida por CPHS: la faena tiene 25 trabajadores o menos; el CPHS se exige con más de 25 (art. 23 DS 44) (R4)" />
                     ) : null}
                   </TableCell>
                   <TableCell className="text-xs font-mono">

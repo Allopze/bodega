@@ -13,6 +13,7 @@ import {
   PREVENTIVE_ORGANIZATION_LABELS,
   type PreventiveOrganization,
 } from "@/lib/prevention/cphs-organization"
+import { HEADCOUNT_NOT_LOADED_MESSAGE } from "@/lib/prevention/department"
 import { formatDate } from "@/lib/utils"
 
 interface WorksiteRow {
@@ -20,12 +21,21 @@ interface WorksiteRow {
   worksiteName: string
   worksiteCode: string | null
   headcount: number
+  /** false con dotación 0: no cargada, el órgano exigible no se puede evaluar. */
+  headcountLoaded?: boolean
   committeeId: string | null
   committeeName: string | null
   mandateEndsOn: string | null
   mandateExpired: boolean
   delegateName: string | null
   compliance: { required: PreventiveOrganization; compliant: boolean; detail: string }
+}
+
+const isLoaded = (item: { headcount: number; headcountLoaded?: boolean }) => item.headcountLoaded ?? item.headcount > 0
+
+function statusBadge(item: WorksiteRow) {
+  if (!isLoaded(item)) return <MetaBadge meta={{ label: "Sin evaluar", variant: "warning" }} />
+  return <MetaBadge meta={item.compliance.compliant ? { label: "Al día", variant: "success" } : { label: "Brecha", variant: "danger" }} />
 }
 
 export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow[] }) {
@@ -91,16 +101,16 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
               key={item.worksiteId}
               title={<Link href={`/prevencion/faenas/${item.worksiteId}`}>{item.worksiteName}</Link>}
               description={item.worksiteCode ? <span className="font-mono">{item.worksiteCode}</span> : undefined}
-              status={<MetaBadge meta={item.compliance.compliant ? { label: "Al día", variant: "success" } : { label: "Brecha", variant: "danger" }} />}
+              status={statusBadge(item)}
               actions={<Button asChild size="sm" variant="secondary" className="min-h-11"><Link href={`/prevencion/faenas/${item.worksiteId}`}>Abrir faena</Link></Button>}
             >
-              <ResponsiveDataListField label="Dotación">{item.headcount}</ResponsiveDataListField>
-              <ResponsiveDataListField label="Órgano exigible">{PREVENTIVE_ORGANIZATION_LABELS[item.compliance.required]}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Dotación">{isLoaded(item) ? item.headcount : "Sin cargar"}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Órgano exigible">{isLoaded(item) ? PREVENTIVE_ORGANIZATION_LABELS[item.compliance.required] : "Sin evaluar"}</ResponsiveDataListField>
               <ResponsiveDataListField label="Constituido" className="col-span-2">
                 {item.committeeName ?? item.delegateName ?? "Sin constituir"}
                 {item.mandateExpired && item.mandateEndsOn ? ` · mandato vencido el ${formatDate(item.mandateEndsOn)}` : ""}
               </ResponsiveDataListField>
-              <ResponsiveDataListField label="Detalle" className="col-span-2">{item.compliance.detail}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Detalle" className="col-span-2">{isLoaded(item) ? item.compliance.detail : HEADCOUNT_NOT_LOADED_MESSAGE}</ResponsiveDataListField>
             </ResponsiveDataListCard>
           ))}
         </div>
@@ -126,8 +136,10 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
                       <span className="block font-mono text-xs text-[var(--color-text-subtle)]">{item.worksiteCode}</span>
                     )}
                   </TableCell>
-                  <TableCell className="text-right font-mono text-sm tabular-nums">{item.headcount}</TableCell>
-                  <TableCell className="text-sm">{PREVENTIVE_ORGANIZATION_LABELS[item.compliance.required]}</TableCell>
+                  <TableCell className="text-right font-mono text-sm tabular-nums">
+                    {isLoaded(item) ? item.headcount : <span className="font-sans text-xs text-[var(--color-text-subtle)]">Sin cargar</span>}
+                  </TableCell>
+                  <TableCell className="text-sm">{isLoaded(item) ? PREVENTIVE_ORGANIZATION_LABELS[item.compliance.required] : "Sin evaluar"}</TableCell>
                   <TableCell className="text-sm">
                     {item.committeeName ? (
                       <Link href={`/prevencion/cphs/${item.committeeId}`} className="hover:underline">{item.committeeName}</Link>
@@ -141,8 +153,8 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
                     )}
                   </TableCell>
                   <TableCell>
-                    <MetaBadge meta={item.compliance.compliant ? { label: "Al día", variant: "success" } : { label: "Brecha", variant: "danger" }} />
-                    <span className="mt-1 block max-w-md text-xs text-[var(--color-text-subtle)]">{item.compliance.detail}</span>
+                    {statusBadge(item)}
+                    <span className="mt-1 block max-w-md text-xs text-[var(--color-text-subtle)]">{isLoaded(item) ? item.compliance.detail : HEADCOUNT_NOT_LOADED_MESSAGE}</span>
                   </TableCell>
                 </TableRow>
               ))}

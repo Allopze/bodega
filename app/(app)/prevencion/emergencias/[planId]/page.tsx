@@ -16,6 +16,8 @@ import {
 import { listEmergencyScenarioTypes } from "@/lib/services/prevention-emergency-catalog"
 import { listLinkableResources } from "@/lib/services/worksite-inventory"
 import { PlanDetail } from "./plan-detail"
+import { resolveAdminOrganizationText } from "@/lib/prevention/emergency-threats"
+import { ADMIN_ORGANIZATION_LABEL, getPreventionCompanyProfile } from "@/lib/services/system-settings"
 import { listCatalogActivities } from "@/lib/services/pdtp/catalog-activities"
 import { listPdtpAccreditationBindings } from "@/lib/services/pdtp/accreditation-bindings"
 
@@ -48,7 +50,7 @@ export default async function PlanEmergenciaPage({ params, searchParams }: { par
   // La faena del plan se pasa al servicio, no se filtra después: el tope de la
   // consulta se aplicaba antes del filtro y truncaba dotación arbitrariamente
   // (EMERGENCIAS-11).
-  const [eligibleWorkers, assignees, linkableResources, catalogActivities, bindings, catalogScenarioTypes, drillSlots, activationPeriod] = await Promise.all([
+  const [eligibleWorkers, assignees, linkableResources, catalogActivities, bindings, catalogScenarioTypes, drillSlots, activationPeriod, companyProfile] = await Promise.all([
     canManage || canExecuteDrill ? listEmergencyWorkers(access, detail.plan.worksiteId) : Promise.resolve([]),
     canExecuteDrill ? listEmergencyAssignees(access) : Promise.resolve([]),
     // Inventario de la faena que este plan todavía no declara. El padrón se
@@ -59,9 +61,18 @@ export default async function PlanEmergenciaPage({ params, searchParams }: { par
     listEmergencyScenarioTypes({ includeInactive: true }),
     listEmergencyDrillSlots(db, [detail.plan.worksiteId], slotYear),
     resolveProgramActivationPeriod(detail.plan.worksiteId, slotYear),
+    getPreventionCompanyProfile(),
   ])
 
   const usedScenarioTypes = new Set(detail.scenarios.map((scenario) => scenario.type))
+  // RIE-23: los procedimientos sembrados nombran al organismo administrador con
+  // un marcador; se resuelve con el perfil de la empresa (Departamento de
+  // Prevención), o queda «organismo administrador (Verificar)» si no se declaró.
+  const adminOrganizationLabel = companyProfile.adminOrganization ? ADMIN_ORGANIZATION_LABEL[companyProfile.adminOrganization] : null
+  const scenarios = detail.scenarios.map((scenario) => ({
+    ...scenario,
+    responseProcedure: resolveAdminOrganizationText(scenario.responseProcedure, adminOrganizationLabel),
+  }))
   const scenarioTypes = catalogScenarioTypes.filter((scenarioType) => scenarioType.isActive || usedScenarioTypes.has(scenarioType.code))
 
   return (
@@ -95,7 +106,7 @@ export default async function PlanEmergenciaPage({ params, searchParams }: { par
         }}
         worksiteName={detail.worksiteName}
         readiness={detail.readiness}
-        scenarios={detail.scenarios}
+        scenarios={scenarios}
         scenarioTypes={scenarioTypes}
         roles={detail.roles.map((role) => ({
           id: role.id,

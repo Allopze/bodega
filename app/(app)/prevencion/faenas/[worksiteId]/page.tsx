@@ -8,6 +8,7 @@ import { getWorksiteOrganization } from "@/lib/services/prevention-cphs-organiza
 import { listCommitteeWorkers } from "@/lib/services/prevention-cphs"
 import { WorksiteProfile } from "./worksite-profile"
 import { nullIfCphsNotFound } from "@/lib/services/prevention-cphs-access"
+import { DepartmentError, getDepartmentBrief } from "@/lib/services/prevention-department"
 
 export const metadata: Metadata = { title: "Ficha preventiva de faena" }
 
@@ -29,6 +30,12 @@ export default async function FichaPreventivaPage({ params }: { params: Promise<
   // a la página de error y al log, en vez de fingir que la faena no existe.
   const profile = await getWorksiteOrganization(worksiteId, access).catch(nullIfCphsNotFound)
   if (!profile) notFound()
+
+  // Es un dato de contexto: si falla no debe tumbar la ficha.
+  const department = await getDepartmentBrief({
+    userId: session.user.id,
+    permissions: session.user.permissions,
+  }).catch((error) => { if (error instanceof DepartmentError) return null; throw error })
 
   const canManage = session.user.permissions.includes("prevention:cphs:manage")
   const allWorkers = canManage ? await listCommitteeWorkers(access) : []
@@ -52,7 +59,7 @@ export default async function FichaPreventivaPage({ params }: { params: Promise<
           { label: profile.worksiteName },
         ]} />}
       />
-      <WorksiteProfile profile={profile} eligibleWorkers={eligibleWorkers} canManage={canManage} />
+      <WorksiteProfile profile={profile} eligibleWorkers={eligibleWorkers} canManage={canManage} department={department} />
     </PageContainer>
   )
 }

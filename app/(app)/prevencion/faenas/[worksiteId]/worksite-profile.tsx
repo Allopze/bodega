@@ -20,7 +20,14 @@ import {
   type PreventiveOrganization,
 } from "@/lib/prevention/cphs-organization"
 import { COMMITTEE_PROGRAM_STATUS_LABELS } from "@/lib/prevention/cphs-program"
-import { formatDate, formatQty } from "@/lib/utils"
+import {
+  DELEGATE_NO_IMMUNITY_NOTICE,
+  HEADCOUNT_NOT_LOADED_MESSAGE,
+  maxDelegateTermEnd,
+} from "@/lib/prevention/department"
+import { formatDate, formatQty, todayInChile } from "@/lib/utils"
+import { Callout } from "@/components/ui/callout"
+import { EvidenceField } from "@/components/prevention/evidence-field"
 import { designateDelegateAction, endDelegateAction, recordDtRegistrationAction } from "../actions"
 import { OperationMessage } from "@/components/prevention/operation-message"
 
@@ -28,15 +35,23 @@ interface Profile {
   worksiteId: string
   worksiteName: string
   headcount: number
+  /** false con dotación 0: no cargada, la regla de CPHS no se puede evaluar. */
+  headcountLoaded?: boolean
   declaredHeadcount: { year: number; month: number; workerCount: number } | null
   prevencionista: string | null
   committee: {
     id: string; name: string; mandateEndsOn: string; mandateExpired: boolean
     dtRegisteredOn: string | null; dtRegistrationReference: string | null
   } | null
-  delegate: { id: string; workerName: string; designatedOn: string; termEndsOn: string | null; version: number } | null
+  delegate: { id: string; workerName: string; designatedOn: string; termEndsOn: string | null; version: number; assemblyMinutesPath?: string | null } | null
   program: { id: string; committeeId: string; year: number; status: string } | null
   compliance: { required: PreventiveOrganization; compliant: boolean; detail: string }
+}
+
+/** Departamento de Prevención de la empresa (se decide por la dotación total, no por la de la faena). */
+export interface DepartmentLine {
+  applies: boolean | null
+  expert: { fullName: string; validFrom: string } | null
 }
 
 interface WorkerOption {
@@ -45,13 +60,15 @@ interface WorkerOption {
   position: string | null
 }
 
-export function WorksiteProfile({ profile, eligibleWorkers, canManage }: {
+export function WorksiteProfile({ profile, eligibleWorkers, canManage, department = null }: {
   profile: Profile
   eligibleWorkers: WorkerOption[]
   canManage: boolean
+  department?: DepartmentLine | null
 }) {
+  const headcountLoaded = profile.headcountLoaded ?? profile.headcount > 0
   const facts = [
-    { label: "Dotación activa", value: formatQty(profile.headcount), hint: "Trabajadores propios en el padrón" },
+    { label: "Dotación activa", value: headcountLoaded ? formatQty(profile.headcount) : "Sin cargar", hint: headcountLoaded ? "Trabajadores propios en el padrón" : "El padrón no tiene personas activas en la faena" },
     {
       label: "Dotación declarada",
       value: profile.declaredHeadcount ? formatQty(profile.declaredHeadcount.workerCount) : "Sin declarar",
@@ -59,14 +76,23 @@ export function WorksiteProfile({ profile, eligibleWorkers, canManage }: {
         ? `Indicadores ${String(profile.declaredHeadcount.month).padStart(2, "0")}/${profile.declaredHeadcount.year}`
         : "No hay período cargado en indicadores",
     },
-    { label: "Órgano exigible", value: PREVENTIVE_ORGANIZATION_LABELS[profile.compliance.required], hint: "Según dotación" },
+    { label: "Órgano exigible", value: headcountLoaded ? PREVENTIVE_ORGANIZATION_LABELS[profile.compliance.required] : "Sin evaluar", hint: headcountLoaded ? "Según dotación" : "Falta la dotación" },
     { label: "Prevencionista", value: profile.prevencionista ?? "Sin asignar", hint: "El más frecuente en la dotación" },
   ]
   /* Los dos conteos vienen de fuentes distintas y discrepar es señal, no error:
    * uno es el padrón vivo y el otro lo carga RRHH por mes. */
   const headcountMismatch = profile.declaredHeadcount !== null
     && profile.declaredHeadcount.workerCount !== profile.headcount
-    return (
+
+  /* Sólo se despliega el órgano exigible por dotación (o el que ya existe); el
+   * otro queda plegado con «No corresponde por dotación». El exigible va primero. */
+  const required = profile.compliance.required
+  const organSections = [
+    { id: "cphs" as const, title: "Comité Paritario", expanded: Boolean(profile.committee) || (headcountLoaded && required === "cphs") },
+    { id: "delegate" as const, title: "Delegado de Seguridad y Salud", expanded: Boolean(profile.delegate) || (headcountLoaded && required === "delegate") },
+  ].sort((a, b) => Number(b.expanded) - Number(a.expanded) || (a.id === required ? -1 : b.id === required ? 1 : 0))
+
+  return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-4">
         {facts.map((fact) => (
@@ -78,14 +104,31 @@ export function WorksiteProfile({ profile, eligibleWorkers, canManage }: {
         ))}
       </div>
 
-      <div className={`rounded-md border p-4 text-sm ${profile.compliance.compliant
-        ? "border-[var(--color-border)]"
-        : "border-[var(--color-danger-line)] bg-[var(--color-surface-2)]"}`}>
-        <div className="flex items-center gap-2">
-          <MetaBadge meta={{ label: `${profile.compliance.compliant ? "Al día" : "Brecha"}`, variant: profile.compliance.compliant ? "success" : "danger" }} />
-          <span>{profile.compliance.detail}</span>
+      {headcountLoaded ? (
+        <div className={`rounded-md border p-4 text-sm ${profile.compliance.compliant
+          ? "border-[var(--color-border)]"
+          : "border-[var(--color-danger-line)] bg-[var(--color-surface-2)]"}`}>
+          <div className="flex items-center gap-2">
+            <MetaBadge meta={{ label: `${profile.compliance.compliant ? "Al día" : "Brecha"}`, variant: profile.compliance.compliant ? "success" : "danger" }} />
+            <span>{profile.compliance.detail}</span>
+          </div>
         </div>
-      </div>
+      ) : (
+        <Callout tone="warning">{HEADCOUNT_NOT_LOADED_MESSAGE}. Carga la dotación de la faena para saber si corresponde comité o delegado.</Callout>
+      )}
+
+      {department && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-border)] p-4 text-sm">
+          <div>
+            <span className="text-eyebrow block">Departamento de Prevención</span>
+            <span>
+              {department.applies === null ? "Sin evaluar: falta la dotación de la empresa" : department.applies ? "Corresponde" : "No corresponde"}
+              {department.expert ? ` · Experto vigente: ${department.expert.fullName}` : department.applies ? " · Sin experto vigente" : ""}
+            </span>
+          </div>
+          <Button asChild size="sm" variant="secondary"><Link href="/prevencion/departamento">Ver departamento</Link></Button>
+        </div>
+      )}
 
       {headcountMismatch && (
         <p className="rounded-md border border-[var(--color-warning-line)] bg-[var(--color-surface-2)] p-4 text-sm">
@@ -95,8 +138,15 @@ export function WorksiteProfile({ profile, eligibleWorkers, canManage }: {
         </p>
       )}
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold">Comité Paritario</h2>
+      {organSections.map((organ) => (
+        <OrganSection
+          key={organ.id}
+          title={organ.title}
+          expanded={organ.expanded}
+          foldedText={headcountLoaded ? "No corresponde por dotación" : HEADCOUNT_NOT_LOADED_MESSAGE}
+        >
+          {organ.id === "cphs" ? (
+            <>
         {profile.committee ? (
           <div className="space-y-3 rounded-lg border border-[var(--color-border)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -154,12 +204,10 @@ export function WorksiteProfile({ profile, eligibleWorkers, canManage }: {
             compact
           />
         )}
-      </section>
-
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Delegado de Seguridad y Salud</h2>
-        </div>
+            </>
+          ) : (
+            <>
+              <p className="text-xs text-[var(--color-text-subtle)]">{DELEGATE_NO_IMMUNITY_NOTICE}. Elegido en asamblea, con acta; mandato de hasta 2 años.</p>
         {profile.delegate ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-border)] p-4">
             <div className="text-sm">
@@ -167,6 +215,12 @@ export function WorksiteProfile({ profile, eligibleWorkers, canManage }: {
               <span className="block text-xs text-[var(--color-text-subtle)]">
                 Designado el {formatDate(profile.delegate.designatedOn)}
                 {profile.delegate.termEndsOn ? ` · hasta ${formatDate(profile.delegate.termEndsOn)}` : ""}
+                {profile.delegate.assemblyMinutesPath ? (
+                  <>
+                    {" · "}
+                    <a className="underline" href={`/api/prevencion/cphs/evidence/${profile.delegate.assemblyMinutesPath.split("/").pop()}`} target="_blank" rel="noreferrer">Ver acta de la asamblea</a>
+                  </>
+                ) : " · Sin acta de la asamblea"}
               </span>
             </div>
             {canManage && <EndDelegateDialog delegate={profile.delegate} />}
@@ -180,8 +234,35 @@ export function WorksiteProfile({ profile, eligibleWorkers, canManage }: {
             compact
           />
         )}
-      </section>
+            </>
+          )}
+        </OrganSection>
+      ))}
     </div>
+  )
+}
+
+function OrganSection({ title, expanded, foldedText, children }: {
+  title: string
+  expanded: boolean
+  foldedText: string
+  children: React.ReactNode
+}) {
+  if (!expanded) {
+    return (
+      <details className="rounded-lg border border-[var(--color-border)] p-3">
+        <summary className="cursor-pointer text-sm font-semibold">
+          {title} <span className="font-normal text-[var(--color-text-subtle)]">· {foldedText}</span>
+        </summary>
+        <div className="mt-3 space-y-3">{children}</div>
+      </details>
+    )
+  }
+  return (
+    <section className="space-y-3">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      {children}
+    </section>
   )
 }
 
@@ -190,17 +271,30 @@ export function WorksiteProfile({ profile, eligibleWorkers, canManage }: {
 function DesignateDelegateDialog({ worksiteId, eligibleWorkers }: { worksiteId: string; eligibleWorkers: WorkerOption[] }) {
   const [open, setOpen] = React.useState(false)
   const [workerId, setWorkerId] = React.useState("")
+  const [designatedOn, setDesignatedOn] = React.useState(() => todayInChile())
+  /* El término arranca en el máximo del art. 66 (2 años) y sigue a la fecha de
+   * designación mientras la persona no lo haya cambiado a mano. */
+  const [termEndsOn, setTermEndsOn] = React.useState(() => maxDelegateTermEnd(todayInChile()))
+  const [termEdited, setTermEdited] = React.useState(false)
+  const [minutesPath, setMinutesPath] = React.useState("")
   const operation = useOperation()
+  const maxTerm = designatedOn ? maxDelegateTermEnd(designatedOn) : undefined
+
+  function changeDesignation(value: string) {
+    setDesignatedOn(value)
+    if (!termEdited && value) setTermEndsOn(maxDelegateTermEnd(value))
+  }
+
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const termEndsOn = String(form.get("termEndsOn") ?? "").trim()
     operation.run(() => designateDelegateAction({
       worksiteId,
       workerId: form.get("workerId"),
-      designatedOn: form.get("designatedOn"),
+      designatedOn,
       termEndsOn: termEndsOn || null,
-    }), () => { setOpen(false); setWorkerId("") })
+      assemblyMinutesPath: minutesPath,
+    }), () => { setOpen(false); setWorkerId(""); setMinutesPath("") })
   }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -209,9 +303,11 @@ function DesignateDelegateDialog({ worksiteId, eligibleWorkers }: { worksiteId: 
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>Designar delegado</DialogTitle>
-            <DialogDescription>Debe pertenecer a la dotación activa de la faena.</DialogDescription>
+            <DialogDescription>
+              Elegido en asamblea de las personas trabajadoras de la faena (art. 66 DS 44). Debe pertenecer a la dotación activa.
+            </DialogDescription>
           </DialogHeader>
-          <Field label="Persona">
+          <Field label="Persona" required>
             <OptionSelect
               name="workerId"
               value={workerId}
@@ -224,12 +320,28 @@ function DesignateDelegateDialog({ worksiteId, eligibleWorkers }: { worksiteId: 
             />
           </Field>
           <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Designado el"><DatePicker name="designatedOn" /></Field>
-            <Field label="Término del período" hint="Opcional."><DatePicker name="termEndsOn" /></Field>
+            <Field label="Designado el" required><DatePicker name="designatedOn" value={designatedOn} onChange={changeDesignation} /></Field>
+            <Field label="Término del mandato" hint="Hasta 2 años desde la designación.">
+              <DatePicker
+                name="termEndsOn"
+                value={termEndsOn}
+                onChange={(value) => { setTermEndsOn(value); setTermEdited(true) }}
+                min={designatedOn || undefined}
+                max={maxTerm}
+              />
+            </Field>
           </div>
+          <EvidenceField
+            label="Acta de la asamblea (archivo)"
+            helper="Obligatoria. PDF o imagen del acta en que se eligió al delegado."
+            uploadUrl="/api/prevencion/cphs/evidence"
+            value={minutesPath}
+            onChange={setMinutesPath}
+          />
+          <p className="text-xs text-[var(--color-text-subtle)]">{DELEGATE_NO_IMMUNITY_NOTICE}.</p>
           <OperationMessage operation={operation} />
           <DialogFooter>
-            <Button type="submit" disabled={operation.pending || !workerId}>Designar</Button>
+            <Button type="submit" disabled={operation.pending || !workerId || !minutesPath}>Designar</Button>
           </DialogFooter>
         </form>
       </DialogContent>

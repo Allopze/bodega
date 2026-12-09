@@ -20,6 +20,7 @@ import {
   assessOrganizationCompliance,
   type OrganizationCompliance,
 } from "@/lib/prevention/cphs-organization"
+import { isHeadcountLoaded } from "@/lib/prevention/department"
 import { todayInChile } from "@/lib/utils"
 
 export interface WorksiteOrganizationSummary {
@@ -27,6 +28,8 @@ export interface WorksiteOrganizationSummary {
   worksiteName: string
   worksiteCode: string | null
   headcount: number
+  /** false si la dotación es 0 (no cargada): el órgano exigible no se puede evaluar. */
+  headcountLoaded: boolean
   committeeId: string | null
   committeeName: string | null
   mandateEndsOn: string | null
@@ -100,6 +103,7 @@ export async function loadWorksiteOrganizationRows(extraFilter?: SQL | undefined
       worksiteName: worksite.name,
       worksiteCode: worksite.code,
       headcount,
+      headcountLoaded: isHeadcountLoaded(headcount),
       committeeId: committee?.id ?? null,
       committeeName: committee?.name ?? null,
       mandateEndsOn: committee?.mandateEndsOn ?? null,

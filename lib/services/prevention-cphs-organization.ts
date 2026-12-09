@@ -20,6 +20,7 @@ import {
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { isMandateExpired } from "@/lib/prevention/cphs"
+import { isHeadcountLoaded, maxDelegateTermEnd } from "@/lib/prevention/department"
 import {
   assessOrganizationCompliance,
   type OrganizationCompliance,
@@ -32,6 +33,7 @@ import {
   requireCphsAccess,
   type CphsAccess,
 } from "@/lib/services/prevention-cphs-access"
+import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import { onPreventiveOrganizationSatisfied } from "@/lib/services/pdtp-adapters/preventive-organization-connector"
 import { loadWorksiteOrganizationRows, type WorksiteOrganizationSummary } from "@/lib/services/prevention-cphs-organization-read"
 import { todayInChile } from "@/lib/utils"
@@ -44,16 +46,26 @@ export async function getWorksiteHeadcount(worksiteId: string): Promise<number> 
   return row?.count ?? 0
 }
 
+const plainDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+/**
+ * Art. 66 DS 44: el Delegado se elige en asamblea (con acta) y su mandato dura
+ * hasta 2 años. Sin término, se toma el máximo; con término, no puede pasarlo.
+ */
 const delegateSchema = z.object({
   worksiteId: z.string().min(1),
   workerId: z.string().min(1),
-  designatedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  termEndsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  designatedOn: plainDate,
+  termEndsOn: plainDate.nullable().optional(),
+  assemblyMinutesPath: z.string().trim().min(1, "Adjunta el acta de la asamblea en que se eligió al delegado."),
 }).superRefine((value, ctx) => {
   if (value.termEndsOn && value.termEndsOn <= value.designatedOn) {
     ctx.addIssue({ code: "custom", path: ["termEndsOn"], message: "El término del período debe ser posterior a la designación." })
   }
-})
+  if (value.termEndsOn && value.termEndsOn > maxDelegateTermEnd(value.designatedOn)) {
+    ctx.addIssue({ code: "custom", path: ["termEndsOn"], message: "El mandato del delegado dura hasta 2 años desde la designación (art. 66 DS 44)." })
+  }
+}).transform((value) => ({ ...value, termEndsOn: value.termEndsOn ?? maxDelegateTermEnd(value.designatedOn) }))
 
 export async function designateDelegate(input: unknown, access: CphsAccess) {
   const data = delegateSchema.parse(input)
@@ -111,12 +123,20 @@ export async function designateDelegate(input: unknown, access: CphsAccess) {
       )).limit(1)
     if (existing) throw new Error("La faena ya tiene un delegado vigente. Termina su período antes de designar otro.")
 
+    await claimPreventionEvidenceUpload(tx, {
+      path: data.assemblyMinutesPath,
+      domain: "cphs",
+      worksiteId: data.worksiteId,
+      userId: access.userId,
+    })
+
     const [created] = await tx.insert(preventionWorksiteDelegates).values({
       id: `cphsdel-${nanoid()}`,
       worksiteId: data.worksiteId,
       workerId: data.workerId,
       designatedOn: data.designatedOn,
-      termEndsOn: data.termEndsOn ?? null,
+      termEndsOn: data.termEndsOn,
+      assemblyMinutesPath: data.assemblyMinutesPath,
       createdByUserId: access.userId,
     }).returning()
     if (!created) throw new Error("No se pudo registrar la designación del delegado.")
@@ -225,6 +245,8 @@ export interface WorksiteOrganizationStatus {
   worksiteId: string
   worksiteName: string
   headcount: number
+  /** false si la dotación es 0: no es «cero personas», es «no cargada» y la regla no se puede evaluar. */
+  headcountLoaded: boolean
   /**
    * Dotación declarada del último período cargado en indicadores. Es un dato
    * distinto de `headcount`, que cuenta filas vivas de `workers`: uno lo carga
@@ -235,7 +257,7 @@ export interface WorksiteOrganizationStatus {
   prevencionista: string | null
   committee: { id: string; name: string; mandateEndsOn: string; mandateExpired: boolean; dtRegisteredOn: string | null; dtRegistrationReference: string | null } | null
   program: { id: string; committeeId: string; year: number; status: string } | null
-  delegate: { id: string; workerName: string; designatedOn: string; termEndsOn: string | null; version: number } | null
+  delegate: { id: string; workerName: string; designatedOn: string; termEndsOn: string | null; version: number; assemblyMinutesPath: string | null } | null
   compliance: OrganizationCompliance
 }
 
@@ -311,6 +333,7 @@ export async function getWorksiteOrganization(worksiteId: string, access: CphsAc
     worksiteId: worksite.id,
     worksiteName: worksite.name,
     headcount,
+    headcountLoaded: isHeadcountLoaded(headcount),
     declaredHeadcount: denominatorRows[0] ?? null,
     prevencionista: prevencionistaRows[0]?.name ?? null,
     committee: committeeRow
@@ -330,6 +353,7 @@ export async function getWorksiteOrganization(worksiteId: string, access: CphsAc
           designatedOn: delegateRow.delegate.designatedOn,
           termEndsOn: delegateRow.delegate.termEndsOn,
           version: delegateRow.delegate.version,
+          assemblyMinutesPath: delegateRow.delegate.assemblyMinutesPath,
         }
       : null,
     program: programRows[0] ?? null,

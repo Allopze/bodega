@@ -36,13 +36,37 @@ export interface EmergencyThreat {
   responseProcedure: string
 }
 
+/**
+ * RIE-23: el organismo administrador no es un dato fijo de los procedimientos.
+ * Los textos llevan este marcador y se resuelven al mostrarlos con el organismo
+ * del perfil preventivo (`resolveAdminOrganizationText`). No se escriben
+ * teléfonos de mutualidades: la skill de prevención no los respalda.
+ */
+export const ADMIN_ORGANIZATION_MARKER = "{{ORGANISMO_ADMINISTRADOR}}"
+export const ADMIN_ORGANIZATION_VERIFY_TEXT = "organismo administrador (Verificar)"
+
+/**
+ * Reemplaza el marcador por el nombre del organismo (p. ej. «ACHS») o, si el
+ * perfil no lo declara, por «organismo administrador (Verificar)». También
+ * corrige los textos ya sembrados con la redacción anterior («Mutual de
+ * Seguridad 1407»), que no se reescriben en la base.
+ */
+export function resolveAdminOrganizationText(text: string, organizationLabel: string | null | undefined): string {
+  const name = organizationLabel?.trim() || ADMIN_ORGANIZATION_VERIFY_TEXT
+  return text
+    .replaceAll(ADMIN_ORGANIZATION_MARKER, name)
+    .replaceAll("Mutual de Seguridad 1407", `${name}, con su teléfono de emergencias`)
+    .replaceAll("131 o 1407", `131 o a ${name} por su teléfono de emergencias`)
+    .replaceAll("a la Mutual.", `a ${name}.`)
+}
+
 const ALERTA_INTERNA =
   "Alerta y alarma: la alerta interna la da el representante del Departamento de Prevención de Riesgos a viva voz o por megafonía; "
   + "la externa llega por SENAPRED (sitio web y mensajería SAE). "
 
 const COORDINACION =
   "Coordinación: el Coordinador GRD dirige la respuesta y su suplente lo reemplaza en ausencia. "
-  + "Contactos externos: Mutual de Seguridad 1407, SAMU 131, Bomberos 132, Carabineros 133. "
+  + "Contactos externos: {{ORGANISMO_ADMINISTRADOR}}, con su teléfono de emergencias, SAMU 131, Bomberos 132, Carabineros 133. "
 
 const CIERRE =
   "Evaluación y readecuación: se registran las brechas detectadas en el Plan de Mejora del programa GRD, "
@@ -109,7 +133,7 @@ export const EMERGENCY_THREAT_CATALOG: readonly EmergencyThreat[] = [
       "Durante el hecho: no oponer resistencia, no perseguir a los autores y priorizar la integridad de las personas por sobre cualquier bien. "
       + "Terminado el hecho se da la alerta interna, se verifica el estado de todas las personas y se preserva el sitio del suceso sin alterarlo. "
       + COORDINACION
-      + "Se avisa a Carabineros (133) y se realiza la denuncia; si hay lesionados se activa el traslado al centro asistencial y se da aviso a la Mutual. "
+      + "Se avisa a Carabineros (133) y se realiza la denuncia; si hay lesionados se activa el traslado al centro asistencial y se da aviso a {{ORGANISMO_ADMINISTRADOR}}. "
       + "Se informa a la Alta Dirección y se contacta a los familiares cuando una persona trabajadora es trasladada a un centro de salud. "
       + CIERRE,
   },
@@ -134,7 +158,7 @@ export const EMERGENCY_THREAT_CATALOG: readonly EmergencyThreat[] = [
       + ALERTA_INTERNA
       + "Si el riesgo no se puede eliminar ni atenuar, se suspenden de inmediato las faenas afectadas y se evacúa a las personas trabajadoras. "
       + COORDINACION
-      + "Se avisa al 131 o 1407 ante síntomas asociados a la inhalación de humo o a las altas temperaturas. "
+      + "Se avisa al 131 o a {{ORGANISMO_ADMINISTRADOR}} por su teléfono de emergencias ante síntomas asociados a la inhalación de humo o a las altas temperaturas. "
       + CIERRE,
   },
   {
