@@ -165,6 +165,10 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   // ruta y el de permiso se contradijeran.
   // Casos reservados (Ley Karin) tienen ítem propio en el menú desde la Tanda 2.
   { moduleId: "prevention", submoduleHref: "/prevencion/casos-reservados", prefix: "/api/prevencion/casos-reservados" },
+  // Tanda 2: respaldo de la difusión semestral (Ley Karin), evidencia del CPHS y del Delegado, y del experto.
+  { moduleId: "prevention", submoduleHref: "/prevencion/casos-reservados", prefix: "/api/prevencion/karin" },
+  { moduleId: "prevention", submoduleHref: "/prevencion/cphs", prefix: "/api/prevencion/cphs" },
+  { moduleId: "prevention", submoduleHref: "/prevencion/departamento", prefix: "/api/prevencion/departamento" },
   { moduleId: "prevention", submoduleHref: "/prevencion/indicadores-material-ambiental", prefix: "/api/prevencion/indicadores-material-ambiental" },
   { moduleId: "prevention", submoduleHref: "/prevencion/indicadores", prefix: "/api/prevencion/indicadores" },
   // Auditorías e inspecciones comparten estos endpoints. El owner exacto se
