@@ -124,6 +124,8 @@ export const preventionModule = {
     "prevention:emergency:export",
     "prevention:epp:view",
     "prevention:epp:manage",
+    "prevention:risk_information:view",
+    "prevention:risk_information:record",
     "prevention:sign_own_work",
   ] as const,
 
@@ -270,6 +272,8 @@ export const preventionModule = {
     "prevention:emergency:export": { id: "p-prev-emg-export", description: "Exportar a Excel el calendario de simulacros de emergencia" },
     "prevention:epp:view": { id: "p-prev-epp-view", description: "Ver requisitos de EPP obligatorio y brechas de cobertura" },
     "prevention:epp:manage": { id: "p-prev-epp-manage", description: "Crear requisitos de EPP obligatorio y escalar brechas bloqueantes a CAPA" },
+    "prevention:risk_information:view": { id: "p-prev-riskinfo-view", description: "Ver los registros de información de riesgos laborales (art. 15 DS 44) de las personas de la faena" },
+    "prevention:risk_information:record": { id: "p-prev-riskinfo-record", description: "Registrar la información de riesgos laborales (art. 15 DS 44) con la firma de la persona trabajadora" },
     /**
      * La única excepción a la segregación por actor de todo el módulo, y por
      * eso vive sola al final en vez de mezclada con los permisos de su flujo.
@@ -1254,6 +1258,19 @@ export const preventionModule = {
     { roleSlug: "prevencionista_faena", permission: "prevention:epp:view" },
     { roleSlug: "prevencionista_faena", permission: "prevention:epp:manage" },
     { roleSlug: "admin_contrato", permission: "prevention:epp:manage" },
+    /* Información de riesgos laborales (art. 15 DS 44, Tanda 1 del plan normativo): mismos roles que
+     * las evaluaciones SST, porque hoy la inducción vive en el acta de trabajador nuevo. Ver = sst:view;
+     * registrar = sst:create. */
+    { roleSlug: "prevencionista",       permission: "prevention:risk_information:view" },
+    { roleSlug: "prevencionista",       permission: "prevention:risk_information:record" },
+    { roleSlug: "prevencionista_faena", permission: "prevention:risk_information:view" },
+    { roleSlug: "prevencionista_faena", permission: "prevention:risk_information:record" },
+    { roleSlug: "administrador",        permission: "prevention:risk_information:view" },
+    { roleSlug: "administrador",        permission: "prevention:risk_information:record" },
+    { roleSlug: "admin_contrato",       permission: "prevention:risk_information:view" },
+    { roleSlug: "admin_contrato",       permission: "prevention:risk_information:record" },
+    { roleSlug: "jefe_terreno",         permission: "prevention:risk_information:view" },
+    { roleSlug: "supervisor_terreno",   permission: "prevention:risk_information:view" },
     { roleSlug: "prevencionista",       permission: "prevention:epp:view" },
     { roleSlug: "prevencionista",       permission: "prevention:epp:manage" },
     { roleSlug: "cphs",                 permission: "prevention:epp:view" },

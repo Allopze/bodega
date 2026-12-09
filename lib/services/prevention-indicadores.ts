@@ -15,6 +15,7 @@ import {
 } from "@/db/schema"
 import { recordModuleHistory } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
+import { claimPreventionEvidenceUpload, PreventionEvidenceError } from "@/lib/services/prevention-evidence-upload"
 import { INCIDENT_EVENT_LABELS, INCIDENT_SEVERITY_LABELS } from "@/lib/prevention/incidents"
 import { onSafetyIndicatorPeriodClosed, onSafetyIndicatorPeriodReopened } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import type { WorksiteScope } from "@/lib/auth/scope"
@@ -665,6 +666,15 @@ export async function upsertSafetyIndicatorDenominator(input: unknown, access: I
         actorUserId: access.userId, reason: data.correctionReason,
       })
       revocation = reopened.revocation
+    }
+    // FR-15: un respaldo subido se liga a la faena del denominador; un texto anterior queda como referencia.
+    if (data.evidenceReference?.startsWith("storage/") && data.evidenceReference !== existing?.evidenceReference) {
+      try {
+        await claimPreventionEvidenceUpload(tx, { path: data.evidenceReference, domain: "indicators", worksiteId: data.worksiteId, userId: access.userId })
+      } catch (error) {
+        if (error instanceof PreventionEvidenceError) throw new SafetyIndicatorDomainError(error.message)
+        throw error
+      }
     }
     const now = new Date().toISOString()
     const status = data.submitForReview ? "pending_review" : "draft"

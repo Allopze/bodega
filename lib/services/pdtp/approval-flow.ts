@@ -30,7 +30,8 @@ export const DEFAULT_PDTP_APPROVAL_STEPS: readonly PdtpApprovalStepInput[] = [
   },
   {
     code: "legal",
-    label: "Aprobación Legal y RRHH",
+    /* PRG-02 (art. 8 DS 44): Legal y RRHH firma como representante legal, según poder vigente. */
+    label: "Representante legal (Legal y RRHH)",
     requiredPermission: "prevention:pdtp:sign_legal",
     segregationRules: ["different_from_previous"],
   },

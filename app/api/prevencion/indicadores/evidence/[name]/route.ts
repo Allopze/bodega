@@ -7,14 +7,14 @@ import { and, eq, inArray } from "drizzle-orm"
 import { auth } from "@/lib/auth/auth"
 import { can } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
-import { resolveCapaEvidenceFile } from "@/lib/storage/config"
+import { resolveIndicatorsEvidenceFile } from "@/lib/storage/config"
 import { db } from "@/db"
 import { safetyIndicatorDenominators } from "@/db/schema"
 import { logger } from "@/lib/logger"
 import { UNTRUSTED_FILE_HEADERS } from "@/lib/security/file-response"
 import { inferEvidenceContentType } from "@/lib/services/prevention-evidence-upload"
 
-const PREFIX = "storage/capa-evidence/"
+const PREFIX = "storage/indicators-evidence/"
 
 /**
  * GET /api/prevencion/indicadores/evidence/[name]
@@ -34,7 +34,7 @@ export async function GET(
 
   const { name } = await params
   const storedPath = `${PREFIX}${name}`
-  const absolutePath = resolveCapaEvidenceFile(storedPath)
+  const absolutePath = resolveIndicatorsEvidenceFile(storedPath)
   if (!absolutePath) return NextResponse.json({ error: "Ruta inválida" }, { status: 400 })
 
   const scope = resolveWorksiteScope(session)

@@ -29,18 +29,26 @@ import {
   createCgrdEvidencePath,
   createHygieneEvidencePath,
   createMiperEvidencePath,
+  createCourseEvidencePath,
+  createRiohsEvidencePath,
+  createSignatureEvidencePath,
+  createIndicatorsEvidencePath,
   resolveCampaignEvidenceDir,
   resolveCapaEvidenceDir,
   resolveCgrdEvidenceDir,
   resolveHygieneEvidenceDir,
   resolveMiperEvidenceDir,
+  resolveCourseEvidenceDir,
+  resolveRiohsEvidenceDir,
+  resolveSignatureEvidenceDir,
+  resolveIndicatorsEvidenceDir,
   resolveStorageFile,
 } from "@/lib/storage/config"
 
 /** Mismo tope que la evidencia del PDTP: son el mismo tipo de respaldo. */
 export const PREVENTION_EVIDENCE_MAX_FILE_SIZE = 25 * 1024 * 1024
 
-export type PreventionEvidenceDomain = "campaign" | "cgrd" | "hygiene" | "capa" | "miper"
+export type PreventionEvidenceDomain = "campaign" | "cgrd" | "hygiene" | "capa" | "miper" | "signature" | "course" | "riohs" | "indicators"
 
 const DOMAINS = {
   campaign: { dir: resolveCampaignEvidenceDir, toPath: createCampaignEvidencePath },
@@ -50,6 +58,13 @@ const DOMAINS = {
   /* MIPER F2 (§7.6): la evidencia de una ocurrencia del Programa de Trabajo
    * admite además Word y Excel para actas y registros (MIPER_EVIDENCE). */
   miper: { dir: resolveMiperEvidenceDir, toPath: createMiperEvidencePath },
+  /* Prevención normativa, Tanda 1: firma (PNG en pantalla o escaneo en papel),
+   * certificado o nómina de un curso y comprobantes de la tramitación del RIOHS. */
+  signature: { dir: resolveSignatureEvidenceDir, toPath: createSignatureEvidencePath },
+  course: { dir: resolveCourseEvidenceDir, toPath: createCourseEvidencePath },
+  riohs: { dir: resolveRiohsEvidenceDir, toPath: createRiohsEvidencePath },
+  /* FR-15 / GOB-15: respaldo de dotación y horas trabajadas de un denominador. */
+  indicators: { dir: resolveIndicatorsEvidenceDir, toPath: createIndicatorsEvidencePath },
 } as const
 
 export class PreventionEvidenceError extends Error {

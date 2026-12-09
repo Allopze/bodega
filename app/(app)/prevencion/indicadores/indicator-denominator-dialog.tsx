@@ -458,7 +458,7 @@ function DenominatorSummary({ denominator }: { denominator: DenominatorRow }) {
 /** Enlace al archivo subido; un texto anterior se muestra tal cual. */
 function EvidenceLink({ reference }: { reference: string | null }) {
   if (!reference) return <>—</>
-  const prefix = "storage/capa-evidence/"
+  const prefix = "storage/indicators-evidence/"
   if (reference.startsWith(prefix)) {
     const name = reference.slice(prefix.length)
     return (

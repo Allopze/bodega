@@ -348,7 +348,7 @@ describe("IndicatorDenominatorDialog — panel de aprobación", () => {
   })
 
   it("el respaldo subido se abre desde el resumen; un texto anterior se muestra tal cual", () => {
-    const uploaded = { ...inReview, evidenceReference: "storage/capa-evidence/abc123.pdf" }
+    const uploaded = { ...inReview, evidenceReference: "storage/indicators-evidence/abc123.pdf" }
     const { unmount } = render(<IndicatorDenominatorDialog {...BASE_PROPS} canApprove denominator={uploaded} currentUserId="approver" onClose={vi.fn()} />)
     expect(screen.getByRole("link", { name: "Abrir archivo de respaldo" })).toHaveAttribute("href", "/api/prevencion/indicadores/evidence/abc123.pdf")
     unmount()

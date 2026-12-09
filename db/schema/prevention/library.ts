@@ -224,6 +224,9 @@ export const sstDocumentDistributionTargets = pgTable("sst_document_distribution
   exemptedByUserId:text("exempted_by_user_id").references(() => users.id, { onDelete: "restrict" }),
   exemptedAt:      timestamp("exempted_at", { withTimezone: true, mode: "string" }),
   exemptionReason: text("exemption_reason"),
+  // GOB-02/03 (RIOHS): la exención individual deja constancia de cómo se entregó y con qué archivo.
+  exemptionMedium: text("exemption_medium"),
+  exemptionEvidencePath: text("exemption_evidence_path"),
   lastReminderAt:  timestamp("last_reminder_at", { withTimezone: true, mode: "string" }),
   reminderCount:   integer("reminder_count").notNull().default(0),
   createdAt:       timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(),
@@ -246,6 +249,8 @@ export const sstDocumentDistributionTargets = pgTable("sst_document_distribution
     (${table.status} = 'exento' AND ${table.exemptedByUserId} IS NOT NULL AND ${table.exemptedAt} IS NOT NULL AND length(${table.exemptionReason}) >= 3)
   `),
   check("sst_document_distribution_reminder_count_valid", sql`${table.reminderCount} >= 0`),
+  check("sst_document_distribution_exemption_medium_valid", sql`${table.exemptionMedium} IS NULL OR ${table.exemptionMedium} IN ('entrega_personal', 'correo_certificado', 'correo_electronico', 'otro')`),
+  check("sst_document_distribution_exemption_constancy", sql`(${table.exemptionMedium} IS NULL AND ${table.exemptionEvidencePath} IS NULL) OR (${table.status} = 'exento' AND ${table.exemptionMedium} IS NOT NULL AND ${table.exemptionEvidencePath} IS NOT NULL)`),
 ])
 
 export const sstDocumentAudit = pgTable("sst_document_audit", {

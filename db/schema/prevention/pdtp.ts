@@ -268,6 +268,9 @@ export const pdtpApprovalDecisions = pgTable("pdtp_approval_decisions", {
   decision:       text("decision").notNull(),
   actorUserId:    text("actor_user_id").notNull().references(() => users.id),
   reason:         text("reason"),
+  /** PRG-02: quien firma el paso legal declara actuar como representante legal (art. 8 DS 44), según poder vigente. */
+  actingAs:       text("acting_as"),
+  actingAsStatement: text("acting_as_statement"),
   decidedAt:      timestamp("decided_at", { withTimezone: true, mode: "string" }).notNull(),
 }, (table) => [
   uniqueIndex("pdtp_approval_decisions_program_version_code_unique").on(table.programId, table.contentVersion, table.stepCode),
@@ -276,6 +279,7 @@ export const pdtpApprovalDecisions = pgTable("pdtp_approval_decisions", {
   check("pdtp_approval_decisions_content_version_check", sql`${table.contentVersion} >= 1`),
   check("pdtp_approval_decisions_digest_check", sql`length(${table.contentDigest}) = 64`),
   check("pdtp_approval_decisions_decision_check", sql`${table.decision} IN ('approved', 'rejected')`),
+  check("pdtp_approval_decisions_acting_as_check", sql`${table.actingAs} IS NULL OR (${table.actingAs} = 'representante_legal' AND length(${table.actingAsStatement}) >= 10)`),
 ])
 
 export const pdtpResponsibleCatalog = pgTable("pdtp_responsible_catalog", {

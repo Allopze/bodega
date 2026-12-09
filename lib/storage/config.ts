@@ -16,6 +16,10 @@ const CGRD_EVIDENCE_PREFIX = "storage/cgrd-evidence/"
 const HYGIENE_EVIDENCE_PREFIX = "storage/hygiene-evidence/"
 const CAPA_EVIDENCE_PREFIX = "storage/capa-evidence/"
 const MIPER_EVIDENCE_PREFIX = "storage/miper-evidence/"
+const SIGNATURE_EVIDENCE_PREFIX = "storage/signature-evidence/"
+const COURSE_EVIDENCE_PREFIX = "storage/course-evidence/"
+const RIOHS_EVIDENCE_PREFIX = "storage/riohs-evidence/"
+const INDICATORS_EVIDENCE_PREFIX = "storage/indicators-evidence/"
 const RISK_MAP_PREFIX = "storage/risk-map/"
 const FUEL_IMPORT_PREFIX = "storage/imports/"
 const FUEL_TAE_EVIDENCE_PREFIX = "storage/fuel-tae/"
@@ -475,6 +479,48 @@ export function resolveMiperEvidenceFile(filePath: string): string | null {
   if (!isSafeStorageName(storageName)) return null
   return path.join(/*turbopackIgnore: true*/ resolveMiperEvidenceDir(), storageName)
 }
+
+/* ── Firmas, cursos y tramitación del RIOHS (Prevención normativa, Tanda 1) ──
+ * Tres espacios propios, con el mismo contrato que la evidencia del Programa
+ * de Trabajo: la imagen de una firma en pantalla o el escaneo en papel
+ * (`signature`), el certificado o la nómina de un curso (`course`) y el
+ * comprobante de ingreso del RIOHS en la DT o de su remisión (`riohs`).
+ */
+function evidenceDomainPaths(prefix: string, dirName: string, label: string) {
+  const resolveDir = () => path.join(/*turbopackIgnore: true*/ resolveStorageDir(), dirName)
+  return {
+    resolveDir,
+    createPath(storageName: string): string {
+      if (!isSafeStorageName(storageName)) throw new Error(`Invalid ${label} storage name`)
+      return `${prefix}${storageName}`
+    },
+    resolveFile(filePath: string): string | null {
+      if (!filePath.startsWith(prefix)) return null
+      const storageName = filePath.slice(prefix.length)
+      if (!isSafeStorageName(storageName)) return null
+      return path.join(/*turbopackIgnore: true*/ resolveDir(), storageName)
+    },
+  }
+}
+
+const signatureEvidence = evidenceDomainPaths(SIGNATURE_EVIDENCE_PREFIX, "signature-evidence", "signature evidence")
+const courseEvidence = evidenceDomainPaths(COURSE_EVIDENCE_PREFIX, "course-evidence", "course evidence")
+const riohsEvidence = evidenceDomainPaths(RIOHS_EVIDENCE_PREFIX, "riohs-evidence", "riohs evidence")
+/* FR-15 / GOB-15: la planilla de dotación y horas trabajadas que respalda un denominador de indicadores. */
+const indicatorsEvidence = evidenceDomainPaths(INDICATORS_EVIDENCE_PREFIX, "indicators-evidence", "indicators evidence")
+
+export const resolveSignatureEvidenceDir = signatureEvidence.resolveDir
+export const createSignatureEvidencePath = signatureEvidence.createPath
+export const resolveSignatureEvidenceFile = signatureEvidence.resolveFile
+export const resolveCourseEvidenceDir = courseEvidence.resolveDir
+export const createCourseEvidencePath = courseEvidence.createPath
+export const resolveCourseEvidenceFile = courseEvidence.resolveFile
+export const resolveRiohsEvidenceDir = riohsEvidence.resolveDir
+export const createRiohsEvidencePath = riohsEvidence.createPath
+export const resolveRiohsEvidenceFile = riohsEvidence.resolveFile
+export const resolveIndicatorsEvidenceDir = indicatorsEvidence.resolveDir
+export const createIndicatorsEvidencePath = indicatorsEvidence.createPath
+export const resolveIndicatorsEvidenceFile = indicatorsEvidence.resolveFile
 
 /* ── Evidencia de las casillas de alcotest ────────────────────────────────
  * Mismo contrato que capacitación y simulacros. Cuelga de la casilla y no del

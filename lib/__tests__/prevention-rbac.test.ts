@@ -93,6 +93,8 @@ describe("prevention module RBAC", () => {
       "prevention:emergency:drill_execute",
       "prevention:epp:view",
       "prevention:epp:manage",
+      "prevention:risk_information:view",
+      "prevention:risk_information:record",
       "prevention:sign_own_work",
     ]
     for (const permission of expected) {

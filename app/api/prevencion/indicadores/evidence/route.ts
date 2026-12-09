@@ -17,8 +17,8 @@ import {
  * (planilla de HH, nómina). FR-15 / GOB-15: era texto libre. Devuelve
  * `{ path, checksumSha256 }`; la ruta viaja con el denominador.
  *
- * Usa el dominio `capa` de `prevention_evidence_uploads`: agregar uno propio
- * exige ampliar el CHECK de esa tabla (migración). El archivo se abre por
+ * Dominio propio `indicators` de `prevention_evidence_uploads` (migración 0417);
+ * el servicio lo liga a la faena al guardar el denominador. El archivo se abre por
  * `/api/prevencion/indicadores/evidence/[name]`, que exige que algún
  * denominador del alcance de la persona lo referencie.
  */
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await storePreventionEvidence({
-      domain: "capa",
+      domain: "indicators",
       fileName: file.name,
       fileSize: file.size,
       buffer: new Uint8Array(await file.arrayBuffer()),

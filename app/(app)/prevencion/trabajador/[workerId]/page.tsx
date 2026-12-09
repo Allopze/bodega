@@ -12,8 +12,10 @@ import { resolveEvaluatorRole } from "@/lib/sst/resolve-evaluator-role"
 import { listWorkerEvaluations } from "@/lib/services/sst-module/worker-evaluations"
 import { WorkerEvaluations } from "./worker-evaluations"
 import { evaluationsForVisit, listOpenEvaluationVisits } from "./visit-context"
+import { RiskInformationCard } from "./_components/risk-information-card"
+import { TrainingStatusCard } from "./_components/training-status-card"
 
-export const metadata: Metadata = { title: "Evaluaciones del trabajador - SST" }
+export const metadata: Metadata = { title: "Ficha preventiva" }
 
 interface Props {
   params: Promise<{ workerId: string }>
@@ -29,7 +31,7 @@ export default async function WorkerEvaluationsPage({ params }: Props) {
     redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/trabajador")}`)
   }
 
-  if (!canAny(session, "sst:view", "sst:evaluate_acompanamiento")) {
+  if (!canAny(session, "sst:view", "sst:evaluate_acompanamiento", "prevention:risk_information:view", "prevention:training:view")) {
     redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/trabajador")}`)
   }
 
@@ -105,7 +107,7 @@ export default async function WorkerEvaluationsPage({ params }: Props) {
   return (
     <PageContainer>
       <PageHeader
-        title={`Evaluaciones de ${workerName}`}
+        title={`Ficha preventiva de ${workerName}`}
         description={`RUT: ${worker.rut || "—"} · Faena: ${worker.worksiteName || "—"}`}
         breadcrumb={
           <Breadcrumbs items={[
@@ -115,14 +117,21 @@ export default async function WorkerEvaluationsPage({ params }: Props) {
           ]} />
         }
       />
-      <WorkerEvaluations
-        worker={worker}
-        evaluations={currentVisitEvaluations}
-        weeklyEvals={weeklyEvals}
-        permissions={permissions}
-        userEvaluatorRole={userEvaluatorRole}
-        openVisits={openVisits}
-      />
+      {/* Plan normativo, Tanda 1: información de riesgos (art. 15, línea 1-A) y curso de 8 h (art. 16, línea 1-B). */}
+      {can(session, "prevention:risk_information:view") && (
+        <RiskInformationCard workerId={worker.id} worksiteId={worker.worksiteId} canRecord={can(session, "prevention:risk_information:record")} />
+      )}
+      {can(session, "prevention:training:view") && <TrainingStatusCard workerId={worker.id} worksiteId={worker.worksiteId} />}
+      {canAny(session, "sst:view", "sst:evaluate_acompanamiento") && (
+        <WorkerEvaluations
+          worker={worker}
+          evaluations={currentVisitEvaluations}
+          weeklyEvals={weeklyEvals}
+          permissions={permissions}
+          userEvaluatorRole={userEvaluatorRole}
+          openVisits={openVisits}
+        />
+      )}
     </PageContainer>
   )
 }
