@@ -48,6 +48,8 @@ type IncidentListItem = {
   nextAction: string | null
   nextActionDetail: string | null
   nextActionUrgent: boolean
+  /** Personas del incidente sin sexo registrado (INC-05); 0 si está cerrado. */
+  peopleWithoutSex?: number
   /** Hora de los avisos inmediatos ya hechos a la autoridad. */
   noticeTimes: string[]
   source: string

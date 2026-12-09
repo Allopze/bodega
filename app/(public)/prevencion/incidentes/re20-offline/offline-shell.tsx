@@ -17,9 +17,10 @@ import {
 import { Re20WorkspaceShell } from "@/app/(app)/prevencion/incidentes/[id]/re20/re20-workspace-shell"
 import type { Re20LocalDraft } from "@/app/(app)/prevencion/incidentes/[id]/re20/types"
 import { IncidentReportForm } from "@/app/(app)/prevencion/incidentes/reportar/incident-report-form"
+import type { RosterWorker } from "@/app/(app)/prevencion/incidentes/reportar/incident-people-fields"
 import { cardSurface } from "@/components/ui/card"
 
-type OfflineReportConfig = { worksites: Array<{ id: string; name: string; code: string }>; defaultDate: string; defaultTime: string; defaultCompanyName?: string }
+type OfflineReportConfig = { worksites: Array<{ id: string; name: string; code: string }>; defaultDate: string; defaultTime: string; defaultCompanyName?: string; roster?: RosterWorker[] }
 
 function currentChileDateTime() {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date())
@@ -196,7 +197,7 @@ export function Re20OfflineShell() {
             {reportConfig && <Button type="button" variant="secondary" onClick={() => setShowOfflineReportForm((visible) => !visible)}>{showOfflineReportForm ? "Cerrar formulario" : "Crear reporte sin conexión"}</Button>}
           </div>
           {!reportConfig && <p className="text-sm text-[var(--color-text-muted)]">Para reportar sin conexión, abre «Reportar incidente» una vez con conexión: así quedan guardadas en este equipo las faenas que puedes usar.</p>}
-          {showOfflineReportForm && reportConfig && (() => { const now = currentChileDateTime(); return <IncidentReportForm key={ownerUserId} worksites={reportConfig.worksites} defaultDate={now.date} defaultTime={now.time} userId={ownerUserId} defaultCompanyName={reportConfig.defaultCompanyName ?? ""} offlineOnly /> })()}
+          {showOfflineReportForm && reportConfig && (() => { const now = currentChileDateTime(); return <IncidentReportForm key={ownerUserId} worksites={reportConfig.worksites} defaultDate={now.date} defaultTime={now.time} userId={ownerUserId} defaultCompanyName={reportConfig.defaultCompanyName ?? ""} roster={reportConfig.roster} offlineOnly /> })()}
         </section>
       </>}
     </main>

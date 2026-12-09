@@ -18,7 +18,6 @@ import {
   INCIDENT_SEVERITY_LABELS,
   INCIDENT_STATUS_LABELS,
   incidentChangeLabel,
-  incidentRelationshipLabel,
   incidentStatusBadgeVariant,
   incidentStatusLabel,
   NOTIFICATION_CHANNEL_LABELS,
@@ -46,6 +45,8 @@ import {
 import { IncidentWorkflowPanel } from "./incident-workflow-panel"
 import { Re20WorkspaceShell } from "./re20/re20-workspace-shell"
 import { SensitivePersonForm } from "./sensitive-person-form"
+import { IncidentPeopleEditor } from "./incident-people-editor"
+import { listIncidentRoster } from "@/lib/services/prevention-incident-people"
 import { Re20PwaRegister } from "@/components/pwa/re20-pwa-register"
 import { cardSurface } from "@/components/ui/card"
 
@@ -95,6 +96,10 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
   const re20 = await getPreventionIncidentRe20Workspace({ incidentId: id, access, includeInactiveOptions: canConfigureRe20 })
   if (!re20) notFound()
   const canSensitive = can(session, "prevention:incidents:view_sensitive")
+  // INC-05: agregar o corregir personas (sexo incluido) mientras el expediente siga abierto.
+  const canEditPeople = bundle.incident.status !== "closed" && (can(session, "prevention:incidents:report") || can(session, "prevention:incidents:triage") || can(session, "prevention:incidents:investigate"))
+  const peopleRoster = canEditPeople ? await listIncidentRoster([bundle.incident.worksiteId]) : []
+  const defaultEmployer = bundle.incident.companyName ?? ""
   let re20Sensitive: Record<string, unknown> | null = null
   let re20SensitiveError: string | null = null
   if (requestSensitive && canSensitive) {
@@ -323,7 +328,13 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
 
             <section className={cn(cardSurface(), "p-4")}>
               <h2 className="font-semibold">Personas involucradas</h2>
-              {bundle.people.length === 0 ? <p className="mt-2 text-sm text-[var(--color-text-subtle)]">No se registraron personas en el reporte inicial.</p> : <ul className="mt-3 space-y-2">{bundle.people.map((person) => <li key={person.id} className="rounded-lg bg-[var(--color-surface-2)] p-3 text-sm"><p className="font-medium">{person.displayLabel}</p><p className="text-xs text-[var(--color-text-subtle)]">{[person.employerName, incidentRelationshipLabel(person.relationshipType)].filter(Boolean).join(" · ")}</p></li>)}</ul>}
+              <IncidentPeopleEditor
+                incidentId={incident.id}
+                people={bundle.people.map((person) => ({ id: person.id, workerId: person.workerId, displayLabel: person.displayLabel, employerName: person.employerName, sex: person.sex, relationshipType: person.relationshipType }))}
+                roster={canEditPeople ? peopleRoster : []}
+                defaultEmployer={defaultEmployer}
+                canEdit={canEditPeople}
+              />
               {canSensitive && !requestSensitive && <form method="get" className="mt-4 space-y-2"><input type="hidden" name="sensitive" value="1" /><Label htmlFor="sensitive-purpose">Propósito de acceso</Label><Input id="sensitive-purpose" name="purpose" required minLength={3} maxLength={300} placeholder="Investigación del incidente…" /><Button type="submit" variant="secondary" size="sm"><LockKeyOpen className="size-4" />Abrir vista reservada</Button></form>}
               {requestSensitive && <div className="mt-4 rounded-lg border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-3"><p className="text-xs font-semibold">Vista reservada auditada · propósito: {query.purpose}</p>{bundle.sensitivePeople.length === 0 ? <p className="mt-2 text-xs">No hay payload sensible.</p> : <ul className="mt-2 space-y-2">{bundle.sensitivePeople.map((entry) => <li key={entry.personId} className="text-xs"><pre className="whitespace-pre-wrap font-sans">{JSON.stringify(entry.payload, null, 2)}</pre></li>)}</ul>}
                 {/* El reporte promete que la identidad y la lesión se completan

@@ -194,6 +194,50 @@ describe("INC-001 — canal público de reporte", () => {
     expect(incidents.filter((row) => row.initialNarrative === BASE.narrative)).toHaveLength(1)
   })
 
+  // FR-26: antes la conversión siempre pasaba `people: []` y el evento quedaba
+  // fuera de las estadísticas por sexo.
+  it("convertir con personas las deja en el incidente, con su sexo", async () => {
+    const report = await pendingReport(WS)
+    const [worker] = await testDb.insert(schema.workers).values({
+      id: "wrk-fr26", firstName: "Rosa", lastName: "Díaz", worksiteId: WS, sex: "female",
+    }).returning()
+    const { incident } = await convertPublicIncidentReport({
+      access: access(TRIAGE),
+      input: {
+        reportId: report.id,
+        eventType: "work_accident",
+        companyName: "Empresa Mandante",
+        occurredTime: "00:30",
+        notes: "Se abre el incidente con las personas involucradas.",
+        people: [
+          { workerId: worker!.id, displayLabel: "Rosa Díaz", employerName: "Empresa Mandante", relationshipType: "employee" },
+          { displayLabel: "Contratista Pérez", employerName: "Servicios SpA", sex: "male", relationshipType: "contractor" },
+        ],
+      },
+    })
+    const people = await testDb.select().from(schema.preventionIncidentPeople)
+      .where(eq(schema.preventionIncidentPeople.incidentId, incident.id))
+    expect(people.map((person) => [person.displayLabel, person.sex]).sort()).toEqual([["Contratista Pérez", "male"], ["Rosa Díaz", "female"]])
+  })
+
+  it("convertir rechaza a un tercero sin sexo y no abre el incidente", async () => {
+    const report = await pendingReport(WS)
+    await expect(convertPublicIncidentReport({
+      access: access(TRIAGE),
+      input: {
+        reportId: report.id,
+        eventType: "work_accident",
+        companyName: "Empresa Mandante",
+        occurredTime: "00:30",
+        notes: "Se intenta abrir con un tercero sin sexo.",
+        people: [{ displayLabel: "Contratista Pérez", employerName: "Servicios SpA", relationshipType: "contractor" }],
+      },
+    })).rejects.toThrow(/sexo/i)
+    const [untouched] = await testDb.select().from(schema.preventionIncidentPublicReports)
+      .where(eq(schema.preventionIncidentPublicReports.id, report.id))
+    expect(untouched?.status).toBe("pending")
+  })
+
   // Quien clasifica sin reportar (jefa_chome) abre el incidente desde el
   // buzón: es parte del triage, no un reporte nuevo.
   it("con sólo incidents:triage convierte el reporte", async () => {

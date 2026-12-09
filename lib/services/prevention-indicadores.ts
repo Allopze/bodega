@@ -4,13 +4,17 @@ import { todayInChile } from "@/lib/utils"
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
 import {
+  preventionCapaActions,
   preventionIncidentAbsencePeriods,
+  preventionIncidentInvestigations,
   preventionIncidentPeople,
   preventionIncidents,
   safetyIndicatorDenominators,
   safetyIndicatorPeriods,
   safetyIndicatorSnapshots,
   safetyIndicators,
+  workerPositions,
+  workers,
   worksites,
 } from "@/db/schema"
 import { recordModuleHistory } from "@/lib/audit"
@@ -26,6 +30,8 @@ import {
   type CanonicalIndicatorResult,
   type ControlledIndicatorDenominator,
   type CanonicalAbsenceAllocation,
+  type Art73RegisterRow,
+  type IndicatorInclusionStatus,
 } from "@/lib/prevention/safety-indicators-calc"
 import {
   approveSafetyIndicatorDenominatorSchema,
@@ -1143,4 +1149,81 @@ export async function getIncidentAnalyticsData(
   }).sort((a, b) => b.total - a.total)
 
   return { commonAccidents, worksiteIncidents, potentialSeverity }
+}
+
+
+const ART73_EVENT_TYPES = ["work_accident", "commute_accident", "suspected_occupational_disease", "dangerous_incident"] as const
+
+/**
+ * Registro de accidentes del trabajo, de trayecto, enfermedades profesionales e
+ * incidentes peligrosos del año (arts. 73-74 DS 44; GOB-06). Una fila por persona
+ * de cada evento, o por el evento si no tiene personas. Sin nombres: sólo sexo,
+ * cargo del padrón y los datos del evento. Respeta el alcance de faenas.
+ */
+export async function getArt73Register(year: number, scope: WorksiteScope): Promise<Art73RegisterRow[]> {
+  if (!Number.isInteger(year) || year < 2024 || year > 2100) throw new SafetyIndicatorDomainError("Año de indicadores inválido.")
+  if (scope.mode !== "all" && scope.ids.length === 0) return []
+  const period = periodExpressions()
+  const rows = await db.select({
+    incidentId: preventionIncidents.id,
+    code: preventionIncidents.code,
+    date: sql<string>`to_char(${preventionIncidents.occurredAt} at time zone 'America/Santiago', 'YYYY-MM-DD')`,
+    worksiteName: worksites.name,
+    location: preventionIncidents.location,
+    eventType: preventionIncidents.eventType,
+    actualSeverity: preventionIncidents.actualSeverity,
+    status: preventionIncidents.status,
+    immediateMeasures: preventionIncidents.immediateMeasures,
+    personId: preventionIncidentPeople.id,
+    sex: preventionIncidentPeople.sex,
+    absenceDays: preventionIncidentPeople.absenceDays,
+    chargeDays: preventionIncidentPeople.chargeDays,
+    inclusionStatus: preventionIncidentPeople.indicatorInclusionStatus,
+    positionName: workerPositions.name,
+    legacyPosition: workers.position,
+    immediateCauses: preventionIncidentInvestigations.immediateCauses,
+    basicCauses: preventionIncidentInvestigations.basicCauses,
+  }).from(preventionIncidents)
+    .innerJoin(worksites, eq(worksites.id, preventionIncidents.worksiteId))
+    .leftJoin(preventionIncidentPeople, eq(preventionIncidentPeople.incidentId, preventionIncidents.id))
+    .leftJoin(workers, eq(workers.id, preventionIncidentPeople.workerId))
+    .leftJoin(workerPositions, eq(workerPositions.id, workers.positionId))
+    .leftJoin(preventionIncidentInvestigations, eq(preventionIncidentInvestigations.incidentId, preventionIncidents.id))
+    .where(and(
+      sql`${period.year} = ${year}`,
+      inArray(preventionIncidents.eventType, [...ART73_EVENT_TYPES]),
+      scopeCondition(scope, preventionIncidents.worksiteId),
+    ))
+    .orderBy(asc(preventionIncidents.occurredAt), asc(preventionIncidents.code), asc(preventionIncidentPeople.createdAt))
+  const incidentIds = [...new Set(rows.map((row) => row.incidentId))]
+  const capaCounts = new Map<string, number>()
+  if (incidentIds.length > 0) {
+    const capaRows = await db.select({
+      incidentId: preventionCapaActions.sourceId,
+      total: sql<number>`count(*)::int`,
+    }).from(preventionCapaActions)
+      .where(and(eq(preventionCapaActions.sourceType, "incident"), inArray(preventionCapaActions.sourceId, incidentIds)))
+      .groupBy(preventionCapaActions.sourceId)
+    for (const row of capaRows) capaCounts.set(row.incidentId, row.total)
+  }
+  return rows.map((row) => ({
+    incidentCode: row.code,
+    date: row.date,
+    worksiteName: row.worksiteName,
+    location: row.location,
+    eventType: row.eventType,
+    actualSeverity: row.actualSeverity,
+    status: row.status,
+    sex: row.sex ?? null,
+    noPeople: row.personId === null,
+    sexApplies: row.personId !== null || row.eventType !== "dangerous_incident",
+    position: row.positionName ?? row.legacyPosition ?? null,
+    absenceDays: row.absenceDays ?? 0,
+    chargeDays: row.chargeDays ?? 0,
+    inclusionStatus: (row.inclusionStatus ?? null) as IndicatorInclusionStatus | null,
+    immediateCauses: (row.immediateCauses ?? []).join("; "),
+    basicCauses: (row.basicCauses ?? []).join("; "),
+    immediateMeasures: row.immediateMeasures ?? "",
+    correctiveActions: capaCounts.get(row.incidentId) ?? 0,
+  }))
 }

@@ -149,6 +149,12 @@ const incidentPersonSchema = z.object({
   displayLabel: z.string().trim().min(2).max(120),
   employerName: z.string().trim().min(2).max(300),
   sex: z.enum(PERSON_SEX_VALUES).nullable().optional(),
+  /**
+   * Sólo lo escribe la cola sin conexión al reenviar un borrador anterior al
+   * sexo obligatorio (INC-05): esa persona entra sin sexo y queda como pendiente
+   * «Sin sexo registrado» en la bandeja, en vez de perder el reporte entero.
+   */
+  sexPendingLegacy: z.boolean().optional(),
   relationshipType: z.enum(["employee", "contractor", "subcontractor", "visitor", "third_party"]),
   absenceAtLeastNormalShift: z.boolean().default(false),
   absenceDays: z.number().int().min(0).max(10000).default(0),
@@ -207,6 +213,13 @@ const reportIncidentSchema = z.object({
     .optional(),
   people: z.array(incidentPersonSchema).max(100).default([]),
 }).superRefine((value, ctx) => {
+  // INC-05 (arts. 73-74 DS 44): sin vínculo al padrón el sexo no se puede copiar,
+  // así que quien reporta a un tercero lo declara.
+  value.people.forEach((person, index) => {
+    if (!person.workerId && !person.sex && !person.sexPendingLegacy) {
+      ctx.addIssue({ code: "custom", path: ["people", index, "sex"], message: "Indica el sexo de la persona (registro art. 73 DS 44)." })
+    }
+  })
   if (new Date(value.knownAt).getTime() < new Date(value.occurredAt).getTime()) {
     ctx.addIssue({ code: "custom", path: ["knownAt"], message: "La hora de conocimiento no puede ser anterior a la ocurrencia." })
   }
@@ -1315,6 +1328,107 @@ export async function savePreventionIncidentPersonSensitive(args: {
       client: tx,
     })
     return { incidentId: incident.id, personId: person.id, action }
+  })
+}
+
+const PEOPLE_EDIT_PERMISSIONS = ["prevention:incidents:report", "prevention:incidents:triage", "prevention:incidents:investigate"] as const
+
+const incidentPeopleEditSchema = z.object({
+  incidentId: z.string().min(1),
+  people: z.array(z.object({
+    /** Sin `personId` se agrega una persona nueva; con él se corrige la existente. */
+    personId: z.string().min(1).optional(),
+    workerId: z.string().min(1).nullable().optional(),
+    displayLabel: z.string().trim().min(2).max(120),
+    employerName: z.string().trim().min(2).max(300),
+    sex: z.enum(PERSON_SEX_VALUES).nullable().optional(),
+    relationshipType: z.enum(["employee", "contractor", "subcontractor", "visitor", "third_party"]),
+  })).min(1).max(100),
+}).superRefine((value, ctx) => {
+  value.people.forEach((person, index) => {
+    // Una persona ya registrada puede seguir sin sexo si no se lo toca (datos anteriores).
+    if (!person.personId && !person.workerId && !person.sex) {
+      ctx.addIssue({ code: "custom", path: ["people", index, "sex"], message: "Indica el sexo de la persona (registro art. 73 DS 44)." })
+    }
+  })
+})
+
+/**
+ * INC-05: agrega personas a un incidente ya reportado o corrige las que tiene,
+ * sexo incluido, mientras el expediente no esté cerrado. Al vincular a alguien
+ * del padrón el sexo se copia de ahí salvo que se declare otro. Cada cambio deja
+ * una línea en el historial con los campos tocados (nunca nombres).
+ */
+export async function savePreventionIncidentPeople(args: { input: unknown; access: IncidentAccess }) {
+  const input = incidentPeopleEditSchema.parse(args.input)
+  if (!PEOPLE_EDIT_PERMISSIONS.some((permission) => hasPermission(args.access.permissions, permission))) {
+    throw new Error("Incidente no encontrado o fuera de alcance.")
+  }
+  return db.transaction(async (tx) => {
+    const incident = await findIncidentForMutation(tx, input.incidentId)
+    if (!scopeAllows(args.access.scope, incident.worksiteId)) throw new Error("Incidente no encontrado o fuera de alcance.")
+    const now = nowIso()
+    let added = 0
+    let updated = 0
+    for (const personInput of input.people) {
+      let workerSex: string | null = null
+      if (personInput.workerId) workerSex = (await assertWorkerScope(tx, personInput.workerId, incident.worksiteId)).sex
+      const sex = personInput.sex ?? workerSex ?? null
+      if (personInput.personId) {
+        const [current] = await tx.select().from(preventionIncidentPeople)
+          .where(and(eq(preventionIncidentPeople.id, personInput.personId), eq(preventionIncidentPeople.incidentId, incident.id))).limit(1)
+        if (!current) throw new Error("Persona del incidente no encontrada o fuera de alcance.")
+        const changed = [
+          current.displayLabel !== personInput.displayLabel ? "displayLabel" : null,
+          current.employerName !== personInput.employerName ? "employerName" : null,
+          current.sex !== sex ? "sex" : null,
+          current.relationshipType !== personInput.relationshipType ? "relationshipType" : null,
+          (current.workerId ?? null) !== (personInput.workerId ?? null) ? "workerId" : null,
+        ].filter((field): field is string => field !== null)
+        if (changed.length === 0) continue
+        await tx.update(preventionIncidentPeople).set({
+          workerId: personInput.workerId ?? null,
+          displayLabel: personInput.displayLabel,
+          employerName: personInput.employerName,
+          sex,
+          relationshipType: personInput.relationshipType,
+          version: sql`${preventionIncidentPeople.version} + 1`,
+          updatedAt: now,
+        }).where(eq(preventionIncidentPeople.id, current.id))
+        updated += 1
+        await appendHistory(tx, {
+          incidentId: incident.id,
+          changeType: "person",
+          actorUserId: args.access.ctx.userId,
+          reason: "Persona del incidente corregida",
+          changeSet: { personId: current.id, fields: changed },
+          createdAt: now,
+        })
+      } else {
+        const personId = `incp-${nanoid()}`
+        await tx.insert(preventionIncidentPeople).values({
+          id: personId,
+          incidentId: incident.id,
+          workerId: personInput.workerId ?? null,
+          displayLabel: personInput.displayLabel,
+          employerName: personInput.employerName,
+          sex,
+          relationshipType: personInput.relationshipType,
+          createdAt: now,
+          updatedAt: now,
+        })
+        added += 1
+        await appendHistory(tx, {
+          incidentId: incident.id,
+          changeType: "person",
+          actorUserId: args.access.ctx.userId,
+          reason: "Persona agregada al incidente",
+          changeSet: { personId, fields: ["displayLabel", "employerName", "sex", "relationshipType"] },
+          createdAt: now,
+        })
+      }
+    }
+    return { incidentId: incident.id, added, updated }
   })
 }
 

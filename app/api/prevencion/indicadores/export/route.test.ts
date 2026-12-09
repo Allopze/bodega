@@ -4,12 +4,13 @@ import { NextRequest } from "next/server"
 const mockAuth = vi.hoisted(() => vi.fn())
 const mockCan = vi.hoisted(() => vi.fn())
 const mockGetCanonicalSafetyIndicatorYear = vi.hoisted(() => vi.fn())
+const mockGetArt73Register = vi.hoisted(() => vi.fn())
 const mockRecordAudit = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/auth/auth", () => ({ auth: mockAuth }))
 vi.mock("@/lib/auth/can", () => ({ can: mockCan }))
 vi.mock("@/lib/auth/scope", () => ({ resolveWorksiteScope: vi.fn(() => ({ mode: "all", ids: [] })) }))
-vi.mock("@/lib/services/prevention-indicadores", () => ({ getCanonicalSafetyIndicatorYear: mockGetCanonicalSafetyIndicatorYear }))
+vi.mock("@/lib/services/prevention-indicadores", () => ({ getCanonicalSafetyIndicatorYear: mockGetCanonicalSafetyIndicatorYear, getArt73Register: mockGetArt73Register }))
 vi.mock("@/lib/audit", () => ({ recordAudit: mockRecordAudit }))
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }))
 
@@ -33,6 +34,10 @@ describe("GET /api/prevencion/indicadores/export", () => {
     mockAuth.mockResolvedValue(null)
     mockCan.mockReturnValue(false)
     const months = Array.from({ length: 12 }, (_, index) => result(index + 1))
+    mockGetArt73Register.mockResolvedValue([
+      { incidentCode: "EV-2026-0001", date: "2026-03-04", worksiteName: "Faena Norte", location: "Patio", eventType: "work_accident", actualSeverity: "lost_time", status: "closed", sex: "female", noPeople: false, sexApplies: true, position: "Operadora", absenceDays: 5, chargeDays: 0, inclusionStatus: "included", immediateCauses: "Piso húmedo", basicCauses: "", immediateMeasures: "Se secó el piso", correctiveActions: 2 },
+      { incidentCode: "EV-2026-0002", date: "2026-04-10", worksiteName: "Faena Norte", location: "Taller", eventType: "work_accident", actualSeverity: "medical_treatment", status: "reported", sex: null, noPeople: false, sexApplies: true, position: null, absenceDays: 0, chargeDays: 0, inclusionStatus: "pending", immediateCauses: "", basicCauses: "", immediateMeasures: "", correctiveActions: 0 },
+    ])
     mockGetCanonicalSafetyIndicatorYear.mockResolvedValue({
       year: 2026,
       groups: [{
@@ -74,6 +79,18 @@ describe("GET /api/prevencion/indicadores/export", () => {
       "Resultados mensuales", "Gravedad semestral", "Accidentabilidad anual", "Denominadores",
       "Fuentes numerador", "Conciliación legado", "Snapshots de cierre", "Metadatos",
     ]))
+    // GOB-06: registro del art. 73 con una fila por persona, sin nombres, y «Sin sexo registrado» visible.
+    expect(workbook.worksheets.map((item) => item.name)).toEqual(expect.arrayContaining(["Registro art. 73", "Registro por sexo"]))
+    const register = workbook.getWorksheet("Registro art. 73")!
+    expect(register.rowCount).toBe(3)
+    expect(register.getRow(1).values).toEqual(expect.arrayContaining(["Fecha", "Faena", "Tipo", "Gravedad", "Sexo", "Cargo (padrón)", "Días de ausencia"]))
+    expect(register.getCell("G2").value).toBe("Mujer")
+    expect(register.getCell("G3").value).toBe("Sin sexo registrado")
+    const bySex = workbook.getWorksheet("Registro por sexo")!
+    const rows = bySex.getSheetValues().filter(Boolean) as unknown[][]
+    const unregistered = rows.find((row) => row[1] === "Accidente del trabajo" && row[2] === "Sin sexo registrado")
+    expect(unregistered?.[3]).toBe(1)
+    expect(rows.some((row) => row[2] === "No calculables")).toBe(true)
     const monthly = workbook.getWorksheet("Resultados mensuales")
     expect(monthly?.getCell("J2").value).toBe("No calculable")
     expect(String(monthly?.getCell("D2").value)).toContain("1.000.000")

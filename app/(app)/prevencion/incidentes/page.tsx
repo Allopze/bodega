@@ -12,6 +12,8 @@ import { getIncidentDashboardCounts, getIncidentStatusCounts, listIncidentWorksi
 import { incidentNextAction, isImmediateNoticeType, notificationLaneLabel } from "@/lib/prevention/incidents"
 import { formatDateTime } from "@/lib/utils"
 import { incidentLegacyQuickHref, parseIncidentCondition, parseIncidentStatusView } from "@/lib/prevention/incident-list-filters"
+import { countIncidentPeopleWithoutSex } from "@/lib/services/prevention-incident-people"
+import { Callout } from "@/components/ui/callout"
 import { IncidentList } from "./incident-list"
 import { PublicIncidentReportsPanel } from "./public-reports-panel"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
@@ -26,7 +28,7 @@ const INDICATOR_LABELS: Record<string, string> = {
   pending: "pendientes",
 }
 
-export default async function IncidentsPage({ searchParams }: { searchParams: Promise<{ worksiteId?: string; year?: string; monthFrom?: string; monthTo?: string; indicator?: string; status?: string; eventType?: string; quick?: string }> }) {
+export default async function IncidentsPage({ searchParams }: { searchParams: Promise<{ worksiteId?: string; year?: string; monthFrom?: string; monthTo?: string; indicator?: string; status?: string; eventType?: string; quick?: string; sinSexo?: string }> }) {
   let session
   try { session = await requirePermission("prevention:incidents:view") }
   catch { redirect("/forbidden") }
@@ -69,6 +71,10 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
   ])
   // INC-14: qué falta en cada evento, decidido aquí (TB3) con una sola hora de referencia.
   const nowMs = new Date().getTime()
+  // INC-05 (arts. 73-74 DS 44): personas sin sexo registrado, pendiente de Prevención antes del cierre.
+  const withoutSex = await countIncidentPeopleWithoutSex(incidents.map((incident) => incident.id))
+  const openWithoutSex = incidents.filter((incident) => incident.status !== "closed" && (withoutSex.get(incident.id) ?? 0) > 0).length
+  const onlyWithoutSex = query.sinSexo === "1"
   const rows = incidents.map(({ noticeLanes, ...incident }) => {
     const next = incidentNextAction({
       status: incident.status,
@@ -82,14 +88,19 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
     const noticeTimes = noticeLanes
       .filter((lane) => isImmediateNoticeType(lane.notificationType) && lane.sentAt)
       .map((lane) => `${notificationLaneLabel(lane.notificationType).replace(/^Aviso a (la )?/, "")}: ${formatDateTime(lane.sentAt as string)}`)
+    const missing = incident.status === "closed" ? 0 : withoutSex.get(incident.id) ?? 0
+    const missingText = `${missing} ${missing === 1 ? "persona sin sexo registrado" : "personas sin sexo registrado"}`
     return {
       ...incident,
-      nextAction: next.action,
-      nextActionDetail: next.detail,
+      nextAction: next.action ?? (missing > 0 ? "Registrar sexo" : null),
+      nextActionDetail: next.action
+        ? (missing > 0 ? [next.detail, `Además: ${missingText}`].filter(Boolean).join(" · ") : next.detail)
+        : (missing > 0 ? missingText : next.detail),
       nextActionUrgent: next.urgent,
       noticeTimes,
+      peopleWithoutSex: missing,
     }
-  })
+  }).filter((row) => !onlyWithoutSex || row.peopleWithoutSex > 0)
   const canReport = can(session, "prevention:incidents:report")
   const canExport = can(session, "prevention:incidents:export")
   // Triar el buzón es clasificar; abrir el incidente desde un reporte es además
@@ -116,6 +127,13 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
       />
       {/* INC-001: lo que llega por el canal público del trabajador, donde se tría. */}
       {(canReport || canTriage) && <PublicIncidentReportsPanel scope={access.scope} canTriage={canTriage} canConvert={canTriage} />}
+      {(openWithoutSex > 0 || onlyWithoutSex) && (
+        <Callout tone="warning">
+          {onlyWithoutSex
+            ? <>Mostrando los incidentes con personas sin sexo registrado. <Link className="underline" href="/prevencion/incidentes">Ver todos</Link></>
+            : <>{openWithoutSex} {openWithoutSex === 1 ? "incidente abierto tiene" : "incidentes abiertos tienen"} personas sin sexo registrado: los registros y las estadísticas de accidentes se llevan por sexo (arts. 73 y 74 del DS 44). <Link className="underline" href="/prevencion/incidentes?sinSexo=1">Ver cuáles</Link></>}
+        </Callout>
+      )}
       <IncidentList incidents={rows} worksites={worksites} counts={counts} statusCounts={statusCounts} canReport={canReport} indicatorContext={indicatorLabel ? `Fuente del indicador de ${indicatorLabel} · ${effectiveMonthFrom ?? "—"}-${effectiveMonthTo ?? "—"}/${query.year ?? ""}` : undefined} />
       <PdtpScheduledActivityPanelServer connectorKey="incidents" />
     </PageContainer>

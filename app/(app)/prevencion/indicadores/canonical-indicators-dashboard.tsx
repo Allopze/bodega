@@ -150,7 +150,27 @@ export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, can
               })}</TableBody></Table>
           </div>
           <div className="grid gap-3 md:grid-cols-2">{group.semesters.map((semester, index) => <div key={`semester-${index + 1}`} className="rounded-lg border border-[var(--color-border)] p-4"><div className="flex justify-between"><h3 className="font-medium">Semestre {index + 1}</h3><MetaBadge meta={{ label: STATUS_LABELS[semester.status] ?? semester.status, variant: statusVariant(semester.status) }} /></div><p className="mt-3 font-mono text-2xl font-semibold">{rate(metricValue(semester, "severityRate"))}</p><p className="text-xs text-[var(--color-text-subtle)]">Calculada desde los seis meses brutos, no desde un promedio de tasas.</p></div>)}</div>
-          {group.annual.sexBreakdown.length > 0 && <div className="rounded-lg border border-[var(--color-border)] p-4"><h3 className="font-medium">Desagregación por sexo</h3><div className="mt-3 flex flex-wrap gap-4 text-sm">{group.annual.sexBreakdown.map((item) => <p key={item.sex}><span className="text-[var(--color-text-subtle)]">{sexBreakdownLabel(item.sex)}:</span> {item.suppressed ? "Oculto por grupo pequeño (<5)" : item.value}</p>)}</div></div>}
+          {group.annual.sexBreakdown.length > 0 && (() => {
+            // GOB-06: «Sin sexo registrado» se muestra siempre que haya casos, aunque sea 0.
+            const sexItems = group.annual.sexBreakdown.some((item) => item.sex === "unspecified")
+              ? group.annual.sexBreakdown
+              : [...group.annual.sexBreakdown, { sex: "unspecified", value: 0, suppressed: false }]
+            const unregistered = sexItems.find((item) => item.sex === "unspecified")?.value ?? 0
+            return (
+              <div className="rounded-lg border border-[var(--color-border)] p-4">
+                <h3 className="font-medium">Lesionados por sexo</h3>
+                <div className="mt-3 flex flex-wrap gap-4 text-sm">{sexItems.map((item) => <p key={item.sex}><span className="text-[var(--color-text-subtle)]">{sexBreakdownLabel(item.sex)}:</span> {item.suppressed ? "Oculto por grupo pequeño (<5)" : item.value}</p>)}</div>
+                <p className="mt-2 text-xs text-[var(--color-text-subtle)]">Las tasas por sexo no se calculan: exigen dotación y horas trabajadas por sexo, que la plataforma aún no registra. El detalle de cada accidente por sexo está en la hoja «Registro art. 73» del Excel.</p>
+                {Number(unregistered) > 0 && <p className="mt-2 text-sm"><Link href="/prevencion/incidentes?sinSexo=1" className="font-medium text-[var(--color-primary-ink)] hover:underline">Registrar el sexo de las personas sin dato</Link></p>}
+              </div>
+            )
+          })()}
+          <p className="text-sm text-[var(--color-text-subtle)]">
+            Registro de los eventos: <Link href="/prevencion/incidentes" className="font-medium text-[var(--color-primary-ink)] hover:underline">Incidentes y accidentes</Link>
+            {" · "}
+            <Link href={`/prevencion/indicadores-material-ambiental?year=${view.year}`} className="font-medium text-[var(--color-primary-ink)] hover:underline">Daño material y ambiental</Link>
+            {" "}(incidentes peligrosos).
+          </p>
         </TabsContent>
 
         <TabsContent value="denominators">
@@ -186,5 +206,5 @@ export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, can
  * se retiró en la migración 0349—, así que esta fila se rotula aparte.
  */
 function sexBreakdownLabel(sex: string): string {
-  return sex === "unspecified" ? "Sin dato" : personSexLabel(sex)
+  return sex === "unspecified" ? "Sin sexo registrado" : personSexLabel(sex)
 }

@@ -78,6 +78,30 @@ describe("incident offline queue", () => {
     expect(await listQueuedIncidentReports(USER_ID)).toHaveLength(0)
   })
 
+  // INC-05: un borrador guardado antes del sexo obligatorio no puede quedar
+  // varado: se envía marcado y la persona queda como «Sin sexo registrado».
+  it("marca como pendiente de sexo a un tercero de un borrador antiguo y deja intactos a los demás", async () => {
+    await queueIncidentReport(USER_ID, {
+      ...payload,
+      clientSubmissionId: "offline-legacy-people",
+      people: [
+        { displayLabel: "Tercero antiguo", employerName: "Contratista", relationshipType: "contractor" },
+        { displayLabel: "Con sexo", employerName: "Contratista", relationshipType: "contractor", sex: "female" },
+        { workerId: "wk-1", displayLabel: "Del padrón", employerName: "Chome", relationshipType: "employee" },
+      ],
+    })
+    let sentPeople: unknown[] = []
+    await flushIncidentReportQueue(USER_ID, async (sent) => {
+      sentPeople = sent.people
+      return { ok: true }
+    })
+    expect(sentPeople).toEqual([
+      expect.objectContaining({ displayLabel: "Tercero antiguo", sexPendingLegacy: true }),
+      expect.not.objectContaining({ sexPendingLegacy: true }),
+      expect.not.objectContaining({ sexPendingLegacy: true }),
+    ])
+  })
+
   it("preserves a rejected report for a later retry", async () => {
     await queueIncidentReport(USER_ID, payload)
     expect(await flushIncidentReportQueue(USER_ID, async () => ({ ok: false, message: "sin red" }))).toEqual({ synchronized: 0, pending: 1, rejected: 0 })

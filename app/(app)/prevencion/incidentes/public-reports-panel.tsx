@@ -13,6 +13,7 @@ import {
   INCIDENT_REPORT_CATEGORY_LABELS,
   listPublicIncidentReports,
 } from "@/lib/services/prevention-incident-reports"
+import { listIncidentRoster } from "@/lib/services/prevention-incident-people"
 import { PublicReportActions } from "./public-report-actions"
 import { cardSurface } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
@@ -20,6 +21,8 @@ import { cn } from "@/lib/utils"
 export async function PublicIncidentReportsPanel({ scope, canTriage, canConvert }: { scope: WorksiteScope; canTriage: boolean; canConvert: boolean }) {
   const reports = await listPublicIncidentReports({ scope, status: "pending", limit: 20 })
   if (reports.length === 0) return null
+  // FR-26: al abrir el incidente se pueden indicar las personas, del padrón de la faena del reporte.
+  const roster = canConvert && canTriage ? await listIncidentRoster([...new Set(reports.map((report) => report.worksiteId))]) : []
 
   return (
     <section className={cn(cardSurface(), "p-4")}>
@@ -42,7 +45,7 @@ export async function PublicIncidentReportsPanel({ scope, canTriage, canConvert 
                 el anterior a la serie RPT-AAAA-NNNN sigue siendo el que tiene en mano. */}
             {report.legacyCode && <p className="text-xs text-[var(--color-text-subtle)]">Código anterior: {report.legacyCode}</p>}
             <p className="text-xs text-[var(--color-text-muted)]">{report.location} — {report.narrative}</p>
-            {canTriage && <PublicReportActions reportId={report.id} reportCode={report.code} occurredAt={report.occurredAt} canConvert={canConvert} />}
+            {canTriage && <PublicReportActions reportId={report.id} reportCode={report.code} occurredAt={report.occurredAt} canConvert={canConvert} roster={roster.filter((worker) => worker.worksiteId === report.worksiteId)} />}
           </li>
         ))}
       </ul>

@@ -98,9 +98,14 @@ async function reportarEvento(page: Page, opciones: OpcionesReporte): Promise<st
   await page.locator('input[name="location"]').fill(opciones.lugar)
   await page.locator('textarea[name="initialNarrative"]').fill(opciones.relato)
   if (opciones.persona) {
-    await page.getByRole("checkbox", { name: /Hay una persona involucrada/ }).check()
-    await page.locator('input[name="personLabel"]').fill("Trabajador involucrado 1")
-    await page.locator('input[name="personEmployer"]').fill("Constructora E2E Ltda.")
+    // INC-05: la persona es un tercero (nombre, empresa y sexo obligatorio), igual en faenas con y sin padrón.
+    await page.getByRole("checkbox", { name: /Hay personas involucradas/ }).check()
+    await page.getByRole("combobox", { name: "Origen" }).click()
+    await page.getByRole("option", { name: /Tercero/ }).click()
+    await page.locator('input[id^="incident-person-"][id$="-name"]').fill("Trabajador involucrado 1")
+    await page.locator('input[id^="incident-person-"][id$="-employer"]').fill("Constructora E2E Ltda.")
+    await page.getByRole("combobox", { name: /^Sexo/ }).click()
+    await page.getByRole("option", { name: "Hombre", exact: true }).click()
   }
   await page.getByRole("button", { name: "Reportar incidente" }).click()
   await expect(page).toHaveURL(/\/prevencion\/incidentes\/(?!reportar$)[^/?]+$/, { timeout: 30_000 })

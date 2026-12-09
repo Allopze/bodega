@@ -192,7 +192,7 @@ describe("B3 — un expediente cerrado no se reclasifica ni se difunde", () => {
   it("rechaza clasificar a una persona para indicadores con el incidente cerrado", async () => {
     const { classifyIncidentPersonForIndicators } = await import("@/lib/services/prevention-incidents")
     const incident = await report({
-      people: [{ displayLabel: "Persona involucrada 1", employerName: "Empresa Test", relationshipType: "employee" }],
+      people: [{ displayLabel: "Persona involucrada 1", employerName: "Empresa Test", sex: "male", relationshipType: "employee" }],
     })
     const [person] = await inMemoryDb.select().from(schema.preventionIncidentPeople)
       .where(eq(schema.preventionIncidentPeople.incidentId, incident.id))
@@ -318,7 +318,7 @@ describe("B7 — los datos reservados de la persona se completan después del re
 
   async function reportWithPerson() {
     const incident = await report({
-      people: [{ displayLabel: "Persona involucrada 1", employerName: "Empresa Test", relationshipType: "employee" }],
+      people: [{ displayLabel: "Persona involucrada 1", employerName: "Empresa Test", sex: "male", relationshipType: "employee" }],
     })
     const [person] = await inMemoryDb.select().from(schema.preventionIncidentPeople)
       .where(eq(schema.preventionIncidentPeople.incidentId, incident.id))

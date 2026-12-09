@@ -303,3 +303,94 @@ describe("IncidentReportForm", () => {
     await waitFor(() => expect(discardQueuedIncidentReport).toHaveBeenCalledWith("user-test", QUEUED_ENTRY.id))
   })
 })
+
+describe("IncidentReportForm: personas involucradas (INC-05)", () => {
+  const ROSTER = [
+    { id: "wk-1", worksiteId: "w1", name: "Rosa Díaz", rut: "11.111.111-1", sex: "female", position: "Operadora" },
+    { id: "wk-2", worksiteId: "w1", name: "Juan Soto", rut: null, sex: null, position: "Ayudante" },
+    { id: "wk-3", worksiteId: "w2", name: "Otra Faena", rut: null, sex: "male", position: null },
+  ]
+
+  function renderWithRoster() {
+    const view = render(
+      <IncidentReportForm
+        worksites={[{ id: "w1", name: "Faena Norte", code: "FN" }]}
+        defaultDate="2026-08-07"
+        defaultTime="10:00"
+        userId="user-test"
+        defaultCompanyName="Constructora X"
+        roster={ROSTER}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText(/Lugar exacto/), { target: { value: "Frente 3, cancha de acopio" } })
+    fireEvent.change(screen.getByLabelText(/¿Qué ocurrió\?/), { target: { value: NARRATIVE } })
+    return view
+  }
+
+  beforeEach(() => {
+    reportPreventionIncidentAction.mockReset()
+    toast.error.mockClear()
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  it("al elegir a alguien del padrón copia nombre y sexo, y lo envía vinculado", async () => {
+    reportPreventionIncidentAction.mockResolvedValue({ ok: true, message: "Incidente reportado", incidentId: "inc-1" })
+    const { container } = renderWithRoster()
+    fireEvent.click(screen.getByRole("checkbox", { name: /Hay personas involucradas/ }))
+
+    const search = screen.getByRole("combobox", { name: "Persona 1 del padrón" })
+    fireEvent.focus(search)
+    fireEvent.change(search, { target: { value: "Rosa" } })
+    // Sólo la dotación de la faena elegida: «Otra Faena» no se ofrece.
+    expect(screen.queryByRole("option", { name: /Otra Faena/ })).toBeNull()
+    fireEvent.mouseDown(screen.getByRole("option", { name: /Rosa Díaz/ }))
+    expect((screen.getByLabelText("Sexo") as HTMLInputElement).value).toBe("Mujer")
+
+    fireEvent.submit(container.querySelector("form")!)
+    await waitFor(() => expect(reportPreventionIncidentAction).toHaveBeenCalled())
+    expect(reportPreventionIncidentAction.mock.calls.at(-1)![0].people).toEqual([
+      expect.objectContaining({ workerId: "wk-1", displayLabel: "Rosa Díaz", employerName: "Constructora X", sex: "female", relationshipType: "employee" }),
+    ])
+  })
+
+  it("un tercero sin sexo no se envía y dice qué falta", async () => {
+    const { container } = renderWithRoster()
+    fireEvent.click(screen.getByRole("checkbox", { name: /Hay personas involucradas/ }))
+    fireEvent.click(screen.getByRole("combobox", { name: "Origen" }))
+    fireEvent.click(await screen.findByRole("option", { name: /Tercero/ }))
+    fireEvent.change(screen.getByLabelText(/Nombre/), { target: { value: "Pedro Contratista" } })
+
+    fireEvent.submit(container.querySelector("form")!)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/indica el sexo/)))
+    expect(reportPreventionIncidentAction).not.toHaveBeenCalled()
+  })
+
+  it("admite varias personas y permite quitar una", () => {
+    renderWithRoster()
+    fireEvent.click(screen.getByRole("checkbox", { name: /Hay personas involucradas/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Agregar persona/ }))
+    expect(screen.getByText("Persona 2")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: /Quitar a la persona 2/ }))
+    expect(screen.queryByText("Persona 2")).toBeNull()
+  })
+
+  it("sin conexión guarda las personas en la cola", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    try {
+      const { container } = renderWithRoster()
+      fireEvent.click(screen.getByRole("checkbox", { name: /Hay personas involucradas/ }))
+      fireEvent.click(screen.getByRole("combobox", { name: "Origen" }))
+      fireEvent.click(await screen.findByRole("option", { name: /Tercero/ }))
+      fireEvent.change(screen.getByLabelText(/Nombre/), { target: { value: "Pedro Contratista" } })
+      fireEvent.click(screen.getByRole("combobox", { name: /Sexo/ }))
+      fireEvent.click(await screen.findByRole("option", { name: "Hombre" }))
+
+      fireEvent.submit(container.querySelector("form")!)
+      await waitFor(() => expect(queueIncidentReport).toHaveBeenCalled())
+      const queued = (queueIncidentReport.mock.calls.at(-1) as unknown as [string, { people: unknown[] }])[1]
+      expect(queued.people).toEqual([expect.objectContaining({ displayLabel: "Pedro Contratista", sex: "male", relationshipType: "contractor" })])
+    } finally {
+      onLine.mockRestore()
+    }
+  })
+})

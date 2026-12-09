@@ -10,7 +10,10 @@ import { recordAudit } from "@/lib/audit"
 import { logger } from "@/lib/logger"
 import { addExportMetadataSheet } from "@/lib/reports/export"
 import { sanitizeCell as safe } from "@/lib/reports/export-module/excel-builder"
-import { getCanonicalSafetyIndicatorYear } from "@/lib/services/prevention-indicadores"
+import { getArt73Register, getCanonicalSafetyIndicatorYear } from "@/lib/services/prevention-indicadores"
+import { INCIDENT_EVENT_LABELS, INCIDENT_SEVERITY_LABELS, incidentStatusLabel } from "@/lib/prevention/incidents"
+import { buildArt73SexSummary } from "@/lib/prevention/safety-indicators-calc"
+import { PERSON_SEX_LABELS, isPersonSex } from "@/lib/person-sex"
 import { encodeContentDisposition } from "@/lib/utils"
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -19,6 +22,13 @@ const FORMULAS = {
   frequency: "Personas lesionadas incluidas / horas trabajadas × 1.000.000",
   severity: "(Días de ausencia + días de cargo) / horas trabajadas × 1.000.000",
 }
+
+/** «Sin sexo registrado» es una categoría visible del registro, no una celda vacía. */
+function sexCell(sex: string | null) {
+  return isPersonSex(sex) ? PERSON_SEX_LABELS[sex] : "Sin sexo registrado"
+}
+
+const INCLUSION_LABELS: Record<string, string> = { included: "Incluido en tasas", pending: "Pendiente de clasificar", excluded: "Excluido de tasas" }
 
 function displayRate(value: number | null) {
   return value === null ? "No calculable" : Number(value.toFixed(2))
@@ -38,7 +48,8 @@ export async function GET(request: NextRequest) {
   const year = Number.isFinite(requestedYear) && requestedYear >= 2024 && requestedYear <= currentYear + 2 ? requestedYear : currentYear
 
   try {
-    const view = await getCanonicalSafetyIndicatorYear(year, resolveWorksiteScope(session))
+    const scope = resolveWorksiteScope(session)
+    const [view, art73] = await Promise.all([getCanonicalSafetyIndicatorYear(year, scope), getArt73Register(year, scope)])
     const ExcelJS = await import("exceljs")
     const workbook = new ExcelJS.Workbook()
     workbook.creator = "Plataforma Chome"
@@ -89,11 +100,18 @@ export async function GET(request: NextRequest) {
       { header: "Estado", key: "status", width: 18 }, { header: "Accidentes", key: "accidents", width: 14 },
       { header: "Dotación promedio", key: "workers", width: 18 }, { header: "Tasa", key: "rate", width: 14 },
       { header: "Fórmula", key: "formula", width: 65 }, { header: "Versión", key: "version", width: 24 },
+      { header: "Lesionados hombres", key: "male", width: 18 }, { header: "Lesionados mujeres", key: "female", width: 18 },
+      { header: "Lesionados otro", key: "other", width: 16 }, { header: "Lesionados sin sexo registrado", key: "unspecified", width: 28 },
     ]
+    const sexCount = (group: (typeof groups)[number], sex: string) => {
+      const item = group.annual.sexBreakdown.find((entry) => entry.sex === sex)
+      return item ? (item.suppressed ? "Oculto (grupo < 5)" : item.value) : 0
+    }
     for (const group of groups) annual.addRow({
       worksite: safe(group.worksiteName), year, status: group.annual.status,
       accidents: group.annual.confirmed.accidents, workers: group.annual.workerAverage ?? "No calculable",
       rate: displayRate(group.annual.confirmed.accidentabilityRate), formula: FORMULAS.accidentability, version: group.annual.formulaVersion,
+      male: sexCount(group, "male"), female: sexCount(group, "female"), other: sexCount(group, "other"), unspecified: sexCount(group, "unspecified"),
     })
     styleHeader(annual)
 
@@ -159,14 +177,52 @@ export async function GET(request: NextRequest) {
     }))
     styleHeader(snapshots)
 
-    await addExportMetadataSheet(workbook, session, { rowCount: groups.length * 12, from: `Enero ${year}`, to: `Diciembre ${year}` })
+    const register = workbook.addWorksheet("Registro art. 73")
+    register.columns = [
+      { header: "Evento", key: "code", width: 16 }, { header: "Fecha", key: "date", width: 12 },
+      { header: "Faena", key: "worksite", width: 24 }, { header: "Lugar", key: "location", width: 30 },
+      { header: "Tipo", key: "type", width: 30 }, { header: "Gravedad", key: "severity", width: 18 },
+      { header: "Sexo", key: "sex", width: 20 }, { header: "Cargo (padrón)", key: "position", width: 26 },
+      { header: "Días de ausencia", key: "absence", width: 16 }, { header: "Días de cargo", key: "charge", width: 14 },
+      { header: "Clasificación para las tasas", key: "inclusion", width: 26 }, { header: "Estado del expediente", key: "status", width: 24 },
+      { header: "Causas inmediatas", key: "immediate", width: 40 }, { header: "Causas básicas", key: "basic", width: 40 },
+      { header: "Medidas inmediatas", key: "measures", width: 40 }, { header: "Acciones correctivas", key: "capa", width: 18 },
+      { header: "Observación", key: "note", width: 36 },
+    ]
+    for (const row of art73) register.addRow({
+      code: safe(row.incidentCode), date: row.date, worksite: safe(row.worksiteName), location: safe(row.location),
+      type: INCIDENT_EVENT_LABELS[row.eventType] ?? row.eventType, severity: INCIDENT_SEVERITY_LABELS[row.actualSeverity] ?? row.actualSeverity,
+      sex: row.sexApplies ? sexCell(row.sex) : "No aplica", position: safe(row.position ?? ""),
+      absence: row.absenceDays, charge: row.chargeDays, inclusion: row.inclusionStatus ? INCLUSION_LABELS[row.inclusionStatus] ?? row.inclusionStatus : "",
+      status: incidentStatusLabel(row.status),
+      immediate: safe(row.immediateCauses), basic: safe(row.basicCauses), measures: safe(row.immediateMeasures), capa: row.correctiveActions,
+      note: row.noPeople && row.sexApplies ? "Sin personas registradas en el evento" : "",
+    })
+    styleHeader(register)
+    register.autoFilter = { from: "A1", to: "Q1" }
+
+    const bySex = workbook.addWorksheet("Registro por sexo")
+    bySex.columns = [
+      { header: "Tipo", key: "type", width: 32 }, { header: "Sexo", key: "sex", width: 22 },
+      { header: "Casos", key: "cases", width: 10 }, { header: "Días de ausencia", key: "absence", width: 16 },
+      { header: "Días de cargo", key: "charge", width: 14 }, { header: "Nota", key: "note", width: 70 },
+    ]
+    for (const item of buildArt73SexSummary(art73)) bySex.addRow({
+      type: INCIDENT_EVENT_LABELS[item.eventType] ?? item.eventType, sex: sexCell(item.sex === "unspecified" ? null : item.sex),
+      cases: item.cases, absence: item.absenceDays, charge: item.chargeDays,
+      note: item.sex === "unspecified" ? "Completa el sexo en la ficha del incidente para sacar a estas personas de esta categoría." : "",
+    })
+    bySex.addRow({ type: "Tasas por sexo", sex: "No calculables", note: "Frecuencia y gravedad por sexo exigen dotación y horas trabajadas por sexo, que la plataforma aún no registra." })
+    styleHeader(bySex)
+
+    await addExportMetadataSheet(workbook, session, { rowCount: groups.length * 12 + art73.length, from: `Enero ${year}`, to: `Diciembre ${year}` })
     await recordAudit({
       userId: session.user.id,
       userEmail: session.user.email ?? undefined,
       action: "export",
       entityType: "prevention_safety_indicators",
       entityId: String(year),
-      newState: { formulaVersions: [...new Set(groups.map((item) => item.annual.formulaVersion))], worksiteCount: groups.length, sheetCount: workbook.worksheets.length },
+      newState: { formulaVersions: [...new Set(groups.map((item) => item.annual.formulaVersion))], worksiteCount: groups.length, sheetCount: workbook.worksheets.length, art73Rows: art73.length },
       reason: "Exportación Excel canónica de indicadores, fuentes y conciliación",
     })
     const reconciled = groups.every((group) => group.monthly.every((item) => item.status === "reconciled"))

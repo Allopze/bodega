@@ -29,6 +29,7 @@ import { putRe20OfflineDraft } from "@/lib/prevention/re20-offline-drafts"
 import { cardSurface } from "@/components/ui/card"
 import { EmergencyCallCard } from "@/components/prevention/emergency-call-card"
 import { SERIOUS_CRITERIA, meetsSeriousCriteria, type SeriousCriteria } from "@/lib/prevention/incidents"
+import { IncidentPeopleFields, newPersonDraft, personDraftsToPayload, validatePersonDrafts, type PersonDraft, type RosterWorker } from "./incident-people-fields"
 
 interface WorksiteOption {
   id: string
@@ -46,6 +47,8 @@ const EVENT_TYPES = [
   ["vehicle_event", "Evento vehicular"],
   ["contractor_or_third_party", "Contratista o tercero"],
 ] as const
+
+const EMPTY_ROSTER: RosterWorker[] = []
 
 function subscribeOnline(callback: () => void) {
   window.addEventListener("online", callback)
@@ -77,7 +80,7 @@ function phoneNoticeIso(date: string, time: string) {
   return value.toISOString()
 }
 
-export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId, offlineOnly = false, defaultCompanyName = "" }: { worksites: WorksiteOption[]; defaultDate: string; defaultTime: string; userId: string; offlineOnly?: boolean; defaultCompanyName?: string }) {
+export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId, offlineOnly = false, defaultCompanyName = "", roster = EMPTY_ROSTER }: { worksites: WorksiteOption[]; defaultDate: string; defaultTime: string; userId: string; offlineOnly?: boolean; defaultCompanyName?: string; roster?: RosterWorker[] }) {
   const router = useRouter()
   const isOnline = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, getServerOnlineSnapshot)
   const [pending, startTransition] = useTransition()
@@ -92,6 +95,8 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
   const [operationsSuspended, setOperationsSuspended] = useState(false)
   const [evacuated, setEvacuated] = useState(false)
   const [hasPerson, setHasPerson] = useState(false)
+  const [people, setPeople] = useState<PersonDraft[]>([])
+  const [peopleError, setPeopleError] = useState<string | null>(null)
   const [criteria, setCriteria] = useState<SeriousCriteria>({})
   // Aviso por teléfono que la persona declara antes de guardar sin conexión (INC-03).
   const [phoneCalled, setPhoneCalled] = useState(false)
@@ -152,10 +157,10 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
     void putRe20OfflineDraft(userId, {
       id: "incident-report-config",
       kind: "incident_report_config",
-      payload: { worksites, defaultDate, defaultTime, defaultCompanyName },
+      payload: { worksites, defaultDate, defaultTime, defaultCompanyName, roster },
       attempts: 0,
     }).catch(() => {})
-  }, [userId, offlineOnly, worksites, defaultDate, defaultTime, defaultCompanyName])
+  }, [userId, offlineOnly, worksites, defaultDate, defaultTime, defaultCompanyName, roster])
 
   // Si la página se abre ya con conexión, el evento "online" nunca dispara: un
   // reporte guardado en una sesión anterior quedaba en IndexedDB sin enviar y
@@ -177,6 +182,16 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
   const criteriaMet = askCriteria && meetsSeriousCriteria(criteria)
   const gravesOSerio = ["serious", "fatal"].includes(actualSeverity) || criteriaMet
   const showEmergencyCard = askCriteria && (gravesOSerio || criteria.unsure === true)
+
+  // Cada faena tiene su dotación: las personas elegidas del padrón de otra faena se sueltan.
+  function changeWorksite(next: string) {
+    setWorksiteId(next)
+    setPeople((current) => current.map((person) => (
+      person.mode === "worker" && person.workerId ? { ...person, workerId: "", name: "", sex: "" } : person
+    )))
+  }
+
+  const worksiteRoster = roster.filter((worker) => worker.worksiteId === worksiteId)
 
   function toggleCriterion(key: keyof SeriousCriteria, checked: boolean) {
     setCriteria((current) => ({ ...current, [key]: checked }))
@@ -202,8 +217,13 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
         const fatalOrSerious = ["serious", "fatal"].includes(actualSeverity) || criteriaMet
         const sendCriteria = askCriteria && (criteriaMet || criteria.unsure === true)
         const declaredPhoneNotice = (offlineOnly || !navigator.onLine) && showEmergencyCard && phoneCalled && phoneTime
-        const personLabel = String(formData.get("personLabel") ?? "").trim()
-        const personEmployer = String(formData.get("personEmployer") ?? "").trim()
+        const activePeople = hasPerson ? people : []
+        const peopleIssue = validatePersonDrafts(activePeople)
+        setPeopleError(peopleIssue)
+        if (peopleIssue) {
+          toast.error(peopleIssue)
+          return
+        }
         const payload: OfflineIncidentReport = {
           clientSubmissionId: createIncidentSubmissionId(),
           worksiteId,
@@ -224,14 +244,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           phoneNoticeAt: declaredPhoneNotice ? phoneNoticeIso(defaultDate, phoneTime) : null,
           phoneNoticeChannel: declaredPhoneNotice ? "telefono" : null,
           offlineSync: offlineOnly || !navigator.onLine,
-          people: hasPerson && personLabel && personEmployer ? [{
-            displayLabel: personLabel,
-            employerName: personEmployer,
-            relationshipType: eventType === "contractor_or_third_party" ? "contractor" : "employee",
-            absenceAtLeastNormalShift: actualSeverity === "lost_time",
-            absenceDays: 0,
-            chargeDays: 0,
-          }] : [],
+          people: personDraftsToPayload(activePeople, { lostTime: actualSeverity === "lost_time" }),
         }
 
         if (offlineOnly || !navigator.onLine) {
@@ -240,6 +253,8 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           // Sin limpiar, el formulario lleno invita a reenviar y el
           // `clientSubmissionId` se regenera en cada envío: entraría duplicado.
           form.reset()
+          setPeople([])
+          setHasPerson(false)
           toast.success(offlineOnly
             ? "Reporte guardado en este equipo; se enviará cuando abras la aplicación con conexión."
             : "Reporte guardado en este equipo; se enviará solo al volver la conexión.")
@@ -252,6 +267,8 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
             return
           }
           form.reset()
+          setPeople([])
+          setHasPerson(false)
           toast.success(result.message)
           if (result.incidentId) router.push(`/prevencion/incidentes/${result.incidentId}`)
         } catch (error) {
@@ -268,6 +285,8 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           await queueIncidentReport(userId, { ...payload, offlineSync: true })
           await refreshLocalQueue().catch(() => {})
           form.reset()
+          setPeople([])
+          setHasPerson(false)
           toast.warning("La red falló: el reporte quedó guardado en este equipo y se enviará solo al volver la conexión.")
         }
       } catch (error) {
@@ -362,7 +381,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
       {/* Lo urgente va arriba (INC-15): faena, tipo, gravedad, medidas y suspensión antes de los campos descriptivos largos. */}
       <section className={cn(cardSurface(), "grid gap-4 p-4 md:grid-cols-2")}>
         <Field label="Faena" htmlFor="incident-worksite" required className="md:col-span-2">
-          <Select value={worksiteId} onValueChange={setWorksiteId} required>
+          <Select value={worksiteId} onValueChange={changeWorksite} required>
             <SelectTrigger id="incident-worksite" aria-label="Faena"><SelectValue placeholder="Seleccionar faena" /></SelectTrigger>
             <SelectContent>{worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name} · {worksite.code}</SelectItem>)}</SelectContent>
           </Select>
@@ -486,12 +505,18 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
       </section>
 
       <section className={cn(cardSurface(), "p-4")}>
-        <Checkbox label={<span className="font-medium">Hay una persona involucrada</span>} checked={hasPerson} onChange={(event) => setHasPerson(event.target.checked)} />
+        <Checkbox
+          label={<span className="font-medium">Hay personas involucradas</span>}
+          checked={hasPerson}
+          onChange={(event) => {
+            setHasPerson(event.target.checked)
+            if (event.target.checked && people.length === 0) setPeople([newPersonDraft(defaultCompanyName, worksiteRoster.length > 0 ? "worker" : "third")])
+          }}
+        />
         {hasPerson && (
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <Field label="Referencia mínima" htmlFor="person-label" required><Input id="person-label" name="personLabel" required placeholder="Ej. Trabajador involucrado 1" /></Field>
-            <Field label="Empleador" htmlFor="person-employer" required><Input id="person-employer" name="personEmployer" required defaultValue="" /></Field>
-            <p className="text-xs text-[var(--color-text-subtle)] md:col-span-2">La identificación, lesión y antecedentes de salud se completan sólo en la vista reservada, con propósito y permiso nominativo.</p>
+          <div className="mt-4 space-y-3">
+            <IncidentPeopleFields drafts={people} onChange={setPeople} roster={worksiteRoster} defaultEmployer={defaultCompanyName} idPrefix="incident-person" error={peopleError} />
+            <p className="text-xs text-[var(--color-text-subtle)]">El sexo se registra para las estadísticas de accidentes (arts. 73 y 74 del DS 44). La identificación, la lesión y los antecedentes de salud se completan sólo en la vista reservada, con propósito y permiso nominativo.</p>
           </div>
         )}
       </section>

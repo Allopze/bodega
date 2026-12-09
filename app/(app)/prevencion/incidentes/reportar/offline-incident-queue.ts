@@ -11,12 +11,18 @@ import type { NotificationChannel, SeriousCriteria } from "@/lib/prevention/inci
 import { clearLegacyIncidentReports, listLegacyIncidentReports } from "./offline-incident-queue-legacy"
 
 export interface QueuedPerson {
+  /** Sólo al corregir una persona ya registrada en la ficha del incidente. */
+  personId?: string
   workerId?: string
   workerName?: string
   displayLabel?: string
   employerName: string
   relationshipType: string
   identificationHint?: string
+  /** Sexo registral (`male` | `female` | `other`). Obligatorio para terceros desde INC-05. */
+  sex?: string
+  /** Lo marca la cola al reenviar un borrador anterior al sexo obligatorio; el servidor lo deja «Sin sexo registrado». */
+  sexPendingLegacy?: boolean
   absenceAtLeastNormalShift?: boolean
   absenceDays?: number
   chargeDays?: number
@@ -51,6 +57,19 @@ export interface OfflineIncidentReport {
 
 export interface QueueEntry extends OfflineDraft<OfflineIncidentReport> {
   kind: "incident_report"
+}
+
+/**
+ * Un borrador guardado antes de que el sexo fuera obligatorio (INC-05) trae
+ * terceros sin sexo: el servidor los rechazaría y el reporte, que es el único
+ * ejemplar, quedaría varado. Se envía igual, marcado, y la persona queda en la
+ * bandeja como «Sin sexo registrado» para que Prevención lo complete.
+ */
+export function normalizeQueuedReport(payload: OfflineIncidentReport): OfflineIncidentReport {
+  const people = (payload.people ?? []).map((person) => (
+    !person.workerId && !person.sex && !person.sexPendingLegacy ? { ...person, sexPendingLegacy: true } : person
+  ))
+  return { ...payload, people }
 }
 
 export function createIncidentSubmissionId() {
@@ -137,7 +156,7 @@ async function flushOnce(userId: string, sender: IncidentReportSender): Promise<
     // Un rechazo permanente no se arregla reenviando: queda a la vista de quien lo escribió.
     if (entry.rejected) continue
     try {
-      const response = await sender(entry.payload)
+      const response = await sender(normalizeQueuedReport(entry.payload))
       if (response.ok) {
         await deleteRe20OfflineDraft(userId, entry.id)
         result.synchronized++

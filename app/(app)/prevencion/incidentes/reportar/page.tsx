@@ -5,6 +5,7 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { listIncidentWorksites } from "@/lib/services/prevention-incidents"
+import { listIncidentRoster } from "@/lib/services/prevention-incident-people"
 import { getCompanyProfile } from "@/lib/services/system-settings"
 import { todayInChile } from "@/lib/utils"
 import { IncidentReportForm } from "./incident-report-form"
@@ -29,6 +30,8 @@ export default async function ReportIncidentPage() {
   // «Empresa o empleador»: las faenas no guardan razón social, así que se precarga la de
   // la empresa (perfil de la organización); la persona la corrige si reporta por otra.
   const defaultCompanyName = (await getCompanyProfile().catch(() => null))?.name ?? ""
+  // INC-05: dotación de cada faena para elegir a las personas involucradas.
+  const roster = await listIncidentRoster(worksites.map((worksite) => worksite.id))
   const now = new Date()
   const defaultDate = todayInChile(now)
   const defaultTime = CHILE_TIME_FORMAT.format(now)
@@ -46,7 +49,7 @@ export default async function ReportIncidentPage() {
           { label: "Reportar" },
         ]} />}
       />
-      <IncidentReportForm worksites={worksites} defaultDate={defaultDate} defaultTime={defaultTime} userId={session.user.id} defaultCompanyName={defaultCompanyName} />
+      <IncidentReportForm worksites={worksites} defaultDate={defaultDate} defaultTime={defaultTime} userId={session.user.id} defaultCompanyName={defaultCompanyName} roster={roster} />
     </PageContainer>
   )
 }

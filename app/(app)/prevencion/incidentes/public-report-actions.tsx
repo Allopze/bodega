@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { INCIDENT_EVENT_LABELS } from "@/lib/prevention/incidents"
+import { IncidentPeopleFields, personDraftsToPayload, validatePersonDrafts, type PersonDraft, type RosterWorker } from "./reportar/incident-people-fields"
 import { convertPublicIncidentReportAction, discardPublicIncidentReportAction } from "./actions"
 
 /**
@@ -26,17 +27,22 @@ import { convertPublicIncidentReportAction, discardPublicIncidentReportAction } 
  * o descartarlo con motivo. Lo que escribió el trabajador (faena, fecha, lugar,
  * relato) pasa tal cual; aquí sólo se pide lo que el canal no pregunta.
  */
-export function PublicReportActions({ reportId, reportCode, occurredAt, canConvert }: {
+export function PublicReportActions({ reportId, reportCode, occurredAt, canConvert, roster = [] }: {
   reportId: string
   reportCode: string
   occurredAt: string
   /** Abrir el incidente desde el buzón es parte del triage: basta `incidents:triage`. */
   canConvert: boolean
+  /** Dotación de la faena del reporte, para indicar las personas involucradas (FR-26). */
+  roster?: RosterWorker[]
 }) {
   const router = useRouter()
   const [convertOpen, setConvertOpen] = React.useState(false)
   const [discardOpen, setDiscardOpen] = React.useState(false)
   const [eventType, setEventType] = React.useState("dangerous_incident")
+  const [people, setPeople] = React.useState<PersonDraft[]>([])
+  const [companyName, setCompanyName] = React.useState("")
+  const [peopleIssue, setPeopleIssue] = React.useState<string | null>(null)
   const convert = useOperation()
   const discard = useOperation({ feedback: "toast" })
   const prefix = `report-${reportId}`
@@ -51,14 +57,19 @@ export function PublicReportActions({ reportId, reportCode, occurredAt, canConve
             onSubmit={(event) => {
               event.preventDefault()
               const form = new FormData(event.currentTarget)
+              const issue = validatePersonDrafts(people)
+              setPeopleIssue(issue)
+              if (issue) return
               convert.run(() => convertPublicIncidentReportAction({
                 reportId,
                 eventType,
                 companyName: String(form.get("companyName") ?? ""),
                 occurredTime: String(form.get("occurredTime") ?? ""),
                 notes: String(form.get("notes") ?? ""),
+                people: personDraftsToPayload(people, { lostTime: false }).map(({ workerId, displayLabel, employerName, sex, relationshipType }) => ({ workerId, displayLabel, employerName, sex, relationshipType })),
               }), (result) => {
                 setConvertOpen(false)
+                setPeople([])
                 const incidentId = (result as { incidentId?: string }).incidentId
                 if (incidentId) router.push(`/prevencion/incidentes/${incidentId}`)
               })
@@ -79,11 +90,15 @@ export function PublicReportActions({ reportId, reportCode, occurredAt, canConve
               </Select>
             </Field>
             <Field label="Empresa del evento" htmlFor={`${prefix}-company`} error={convert.fieldError("companyName")}>
-              <Input id={`${prefix}-company`} name="companyName" required minLength={2} maxLength={300} />
+              <Input id={`${prefix}-company`} name="companyName" required minLength={2} maxLength={300} value={companyName} onChange={(event) => setCompanyName(event.target.value)} />
             </Field>
             <Field label="Hora aproximada del evento" htmlFor={`${prefix}-time`} hint="El reporte sólo trae la fecha." error={convert.fieldError("occurredTime")}>
               <Input id={`${prefix}-time`} name="occurredTime" type="time" required />
             </Field>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Personas involucradas <span className="font-normal text-[var(--color-text-subtle)]">(opcional)</span></p>
+              <IncidentPeopleFields drafts={people} onChange={setPeople} roster={roster} defaultEmployer={companyName} idPrefix={`${prefix}-person`} error={peopleIssue ?? convert.fieldError("people")} />
+            </div>
             <Field label="Fundamento del triage" htmlFor={`${prefix}-notes`} hint="Mínimo 10 caracteres." error={convert.fieldError("notes")}>
               <Textarea id={`${prefix}-notes`} name="notes" required minLength={10} maxLength={1000} rows={3} />
             </Field>

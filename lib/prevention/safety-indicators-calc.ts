@@ -368,8 +368,74 @@ export function calculateCanonicalIndicatorPeriod(args: {
     },
     sexBreakdown: [...sexCounts.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([sex, value]) => ({
       sex,
-      value: value < threshold ? null : value,
-      suppressed: value < threshold,
+      // «Sin sexo registrado» es una falta de dato, no un grupo de personas: se
+      // muestra siempre (GOB-06), nunca escondida por el umbral de grupo pequeño.
+      value: sex !== "unspecified" && value < threshold ? null : value,
+      suppressed: sex !== "unspecified" && value < threshold,
     })),
   }
+}
+
+/* ── Registro de accidentes y enfermedades (arts. 73-74 DS 44) ─────────────── */
+
+/** Una fila del registro: una persona de un incidente, o el incidente solo si no tiene personas. */
+export interface Art73RegisterRow {
+  incidentCode: string
+  /** Día en Chile, AAAA-MM-DD. */
+  date: string
+  worksiteName: string
+  location: string
+  eventType: string
+  actualSeverity: string
+  status: string
+  /** `male` | `female` | `other`; `null` = sin sexo registrado. */
+  sex: string | null
+  /** El incidente no tiene personas registradas. */
+  noPeople: boolean
+  /** El sexo es parte del registro: accidente o enfermedad (con o sin persona cargada), o incidente con personas. */
+  sexApplies: boolean
+  position: string | null
+  absenceDays: number
+  chargeDays: number
+  inclusionStatus: IndicatorInclusionStatus | null
+  immediateCauses: string
+  basicCauses: string
+  immediateMeasures: string
+  correctiveActions: number
+}
+
+export const ART73_SEX_ORDER = ["male", "female", "other", "unspecified"] as const
+
+export interface Art73SexSummaryRow {
+  eventType: string
+  /** Una de `ART73_SEX_ORDER`; `unspecified` es «Sin sexo registrado». */
+  sex: (typeof ART73_SEX_ORDER)[number]
+  cases: number
+  absenceDays: number
+  chargeDays: number
+}
+
+/**
+ * Casos, días de ausencia y días de cargo por tipo de evento y sexo. Las cuatro
+ * categorías de sexo aparecen siempre para cada tipo con casos, incluida «Sin
+ * sexo registrado» aunque esté en cero: que falte el dato es parte del resultado.
+ * Las tasas por sexo no se calculan: exigen dotación y horas trabajadas por sexo,
+ * que la plataforma no registra.
+ */
+export function buildArt73SexSummary(rows: Art73RegisterRow[]): Art73SexSummaryRow[] {
+  const types = [...new Set(rows.map((row) => row.eventType))].sort()
+  const result: Art73SexSummaryRow[] = []
+  for (const eventType of types) {
+    for (const sex of ART73_SEX_ORDER) {
+      const matching = rows.filter((row) => row.eventType === eventType && (row.sex ?? "unspecified") === sex && row.sexApplies)
+      result.push({
+        eventType,
+        sex,
+        cases: matching.length,
+        absenceDays: matching.reduce((total, row) => total + row.absenceDays, 0),
+        chargeDays: matching.reduce((total, row) => total + row.chargeDays, 0),
+      })
+    }
+  }
+  return result
 }

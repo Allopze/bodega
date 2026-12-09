@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   EMPTY_COUNTERS,
+  buildArt73SexSummary,
   buildMonthlyCounters,
   calcRates,
   calculateCanonicalIndicatorPeriod,
@@ -165,6 +166,30 @@ describe("calculateCanonicalIndicatorPeriod", () => {
     expect(result.confirmed.injuredPeople).toBe(1)
     expect(result.confirmed.absenceDays).toBe(3)
     expect(result.sexBreakdown).toEqual([{ sex: "female", value: null, suppressed: true }])
+  })
+
+  // GOB-06: «Sin sexo registrado» es falta de dato, no un grupo pequeño que proteger.
+  it("nunca oculta «Sin sexo registrado» aunque tenga menos de 5 casos", () => {
+    const result = calculateCanonicalIndicatorPeriod({
+      year: 2026, startMonth: 1, endMonth: 1, events: [],
+      cases: [indicatorCase({ sex: null, absenceDays: 2 })],
+      denominators: [denominator()],
+    })
+    expect(result.sexBreakdown).toEqual([{ sex: "unspecified", value: 1, suppressed: false }])
+  })
+
+  it("el resumen del registro art. 73 trae las cuatro categorías de sexo por tipo, incluida la que está en cero", () => {
+    const base = { date: "2026-03-04", worksiteName: "F", location: "L", actualSeverity: "lost_time", status: "reported", noPeople: false, sexApplies: true, position: null, inclusionStatus: "included" as const, immediateCauses: "", basicCauses: "", immediateMeasures: "", correctiveActions: 0 }
+    const summary = buildArt73SexSummary([
+      { ...base, incidentCode: "EV-1", eventType: "work_accident", sex: "female", absenceDays: 4, chargeDays: 0 },
+      { ...base, incidentCode: "EV-2", eventType: "work_accident", sex: null, absenceDays: 0, chargeDays: 0 },
+      { ...base, incidentCode: "EV-3", eventType: "dangerous_incident", sex: null, absenceDays: 0, chargeDays: 0, noPeople: true, sexApplies: false },
+    ])
+    expect(summary.filter((row) => row.eventType === "work_accident").map((row) => [row.sex, row.cases, row.absenceDays])).toEqual([
+      ["male", 0, 0], ["female", 1, 4], ["other", 0, 0], ["unspecified", 1, 0],
+    ])
+    // Un incidente peligroso sin personas no es una persona «sin sexo».
+    expect(summary.filter((row) => row.eventType === "dangerous_incident").every((row) => row.cases === 0)).toBe(true)
   })
 
   it("separa el numerador de accidentabilidad (accidentes) del de frecuencia y gravedad (personas)", () => {

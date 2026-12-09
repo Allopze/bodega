@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import dynamic from "next/dynamic"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Siren, Wrench, Drop } from "@phosphor-icons/react/dist/ssr"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -66,6 +67,12 @@ export function MaterialEnvironmentalDashboard({
         <p className="font-medium">Conteo canónico de eventos · {selectedData.worksiteName}</p>
         <p className="mt-1 text-[var(--color-text-subtle)]">
           Datos extraídos desde el registro de incidentes. Solo se consideran eventos tipo incidente peligroso, daño material y derrame ambiental.
+        </p>
+        <p className="mt-1 text-[var(--color-text-subtle)]">
+          Los accidentes y las enfermedades profesionales, con su sexo, están en{" "}
+          <Link href={`/prevencion/indicadores?year=${year}`} className="font-medium text-[var(--color-primary-ink)] hover:underline">Indicadores SST</Link>
+          {" "}y en{" "}
+          <Link href="/prevencion/incidentes" className="font-medium text-[var(--color-primary-ink)] hover:underline">Incidentes y accidentes</Link>.
         </p>
       </div>
 

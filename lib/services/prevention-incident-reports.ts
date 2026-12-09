@@ -38,6 +38,7 @@ import { preventionIncidentPublicReports, worksites } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
+import { PERSON_SEX_VALUES } from "@/lib/person-sex"
 import { INCIDENT_REPORT_CATEGORIES } from "@/lib/prevention/incident-report-categories"
 import { INCIDENT_EVENT_TYPES, reportPreventionIncident, type IncidentAccess } from "@/lib/services/prevention-incidents"
 import { chileLocalDateTimeToUtc, codeYear } from "@/lib/utils"
@@ -175,6 +176,14 @@ const convertSchema = z.object({
   companyName: z.string().trim().min(2, "Indica la empresa del evento").max(300),
   occurredTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Indica la hora aproximada del evento"),
   notes: reasonSchema("por qué se abre el incidente"),
+  /** FR-26: personas involucradas. `reportPreventionIncident` las valida (sexo del tercero obligatorio, padrón de la faena). */
+  people: z.array(z.object({
+    workerId: z.string().min(1).nullable().optional(),
+    displayLabel: z.string().trim().min(2).max(120),
+    employerName: z.string().trim().min(2).max(300),
+    sex: z.enum(PERSON_SEX_VALUES).nullable().optional(),
+    relationshipType: z.enum(["employee", "contractor", "subcontractor", "visitor", "third_party"]),
+  })).max(100).default([]),
 })
 
 /**
@@ -201,7 +210,7 @@ export async function convertPublicIncidentReport(args: { input: unknown; access
       knownAt: new Date(report.createdAt).toISOString(),
       location: report.location,
       initialNarrative: report.narrative,
-      people: [],
+      people: data.people,
     },
     fromPublicReport: { reportId: report.id, notes: data.notes },
   })

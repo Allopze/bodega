@@ -100,7 +100,7 @@ describe("CanonicalIndicatorsDashboard", () => {
     expect(screen.getByText("Oculto por grupo pequeño (<5)")).toBeDefined()
     // Etiquetas en español; la clave `unspecified` agrupa lo no registrado.
     expect(screen.getByText("Mujer:")).toBeDefined()
-    expect(screen.getByText("Sin dato:")).toBeDefined()
+    expect(screen.getByText("Sin sexo registrado:")).toBeDefined()
     expect(screen.getByRole("link", { name: /Frecuencia · Enero/i })).toHaveAttribute(
       "href",
       "/prevencion/incidentes?year=2026&monthFrom=1&monthTo=1&indicator=frequency&worksiteId=ws-own",
