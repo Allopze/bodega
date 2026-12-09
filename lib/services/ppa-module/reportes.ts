@@ -32,6 +32,7 @@ import { createCapaActionWithClient, transitionCapaActionWithClient } from "@/li
 import type { WorksiteScope } from "@/lib/auth/scope"
 import { excelDateTime } from "@/lib/reports/excel-dates"
 import { todayInChile } from "@/lib/utils"
+import { worksiteResponsibleOptions } from "@/lib/services/miper/shared"
 
 interface PpaOperationAccess {
   userId: string
@@ -71,6 +72,16 @@ async function recordPpaHistory(tx: Tx, args: {
     actorUserId: args.actorUserId,
     createdAt: args.createdAt,
   })
+}
+
+/**
+ * Nombres que se ofrecen como responsable de la acción correctiva al revisar un PPA (UIUX-241): los usuarios
+ * activos de la faena del PPA y quien revisa, igual que el responsable de una medida MIPER. Es una sugerencia:
+ * el campo acepta otro nombre (contratistas sin cuenta), y la CAPA guarda el nombre en `responsibleSnapshot`.
+ */
+export async function listPpaResponsibleNames(worksiteId: string, reviewerUserId: string): Promise<string[]> {
+  const options = await worksiteResponsibleOptions(db, worksiteId, reviewerUserId)
+  return [...new Set(options.map((option) => option.name.trim()).filter(Boolean))]
 }
 
 export async function reviewPpa(

@@ -32,6 +32,7 @@ export {
   getPpaStatusHistory,
   buildPpaExport,
   listScopedWorksites,
+  listPpaResponsibleNames,
 } from "./reportes"
 
 export {

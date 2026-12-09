@@ -4,7 +4,7 @@ import * as React from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { Input } from "@/components/ui/input"
+import { Combobox } from "@/components/ui/combobox"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Field } from "@/components/ui/field"
@@ -32,7 +32,13 @@ const TONE_ACTIVE: Record<"success" | "warning" | "danger", string> = {
   danger:  "border-[var(--color-danger)] bg-[var(--color-danger-tint)]",
 }
 
-export function ReviewPanel({ ppaId, detenido, worksiteAdminContratoLabel }: { ppaId: string; detenido: boolean; worksiteAdminContratoLabel: string | null }) {
+export function ReviewPanel({ ppaId, detenido, worksiteAdminContratoLabel, responsibleNames = [] }: {
+  ppaId: string
+  detenido: boolean
+  worksiteAdminContratoLabel: string | null
+  /** Personas de la faena que se sugieren como responsable (`listPpaResponsibleNames`); se puede escribir otra. */
+  responsibleNames?: string[]
+}) {
   const router = useRouter()
   const [pending, startTransition] = React.useTransition()
   const [fuiAlLugar, setFuiAlLugar] = React.useState(false)
@@ -44,6 +50,7 @@ export function ReviewPanel({ ppaId, detenido, worksiteAdminContratoLabel }: { p
   const [priority, setPriority] = React.useState("alta")
   const [reviewNota, setReviewNota] = React.useState("")
   const [errors, setErrors] = React.useState<Record<string, string[]>>({})
+  const responsibleOptions = React.useMemo(() => responsibleNames.map((name) => ({ value: name, label: name })), [responsibleNames])
 
   // Toda corrección de un PPA detenido crea una CAPA estructurada, así que sus
   // datos mínimos se completan en esta misma revisión.
@@ -150,8 +157,16 @@ export function ReviewPanel({ ppaId, detenido, worksiteAdminContratoLabel }: { p
             </Field>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Responsable" htmlFor="responsible" error={errors.responsible?.[0]}>
-                <Input id="responsible" value={responsible} onChange={(e) => setResponsible(e.target.value)} maxLength={200} />
+              <Field label="Responsable" htmlFor="responsible" error={errors.responsible?.[0]}
+                helper="De la faena, u otro nombre escrito.">
+                <Combobox
+                  id="responsible"
+                  options={responsibleOptions}
+                  value={responsible}
+                  onChange={setResponsible}
+                  placeholder="Busca o escribe un nombre"
+                  allowCustomValue
+                />
               </Field>
               <Field label="Rol responsable" htmlFor="responsible-role" error={errors.responsibleRole?.[0]}>
                 <Select value={responsibleRole} onValueChange={setResponsibleRole}>

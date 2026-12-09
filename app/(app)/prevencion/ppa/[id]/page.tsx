@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { redirect, notFound } from "next/navigation"
 import { requirePermission, can } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
-import { getPpa, getPpaCorrectiveAction, getPpaStatusHistory } from "@/lib/services/ppa"
+import { getPpa, getPpaCorrectiveAction, getPpaStatusHistory, listPpaResponsibleNames } from "@/lib/services/ppa"
 import { getCapaActionBundle } from "@/lib/services/prevention-capa"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
@@ -103,6 +103,8 @@ export default async function PpaDetailPage({
   const reasons = (ppa.triggeredReasons as PpaStopReason[] | null) ?? []
   const canReview = can(session, "ppa:review")
   const pendiente = isPendienteRevision(ppa.estado)
+  // Sólo cuando se va a dibujar el panel de revisión: es la lista que sugiere el responsable de la corrección.
+  const responsibleNames = canReview && pendiente ? await listPpaResponsibleNames(ppa.worksiteId, session.user.id) : []
   const detenido = ppa.resultado === "detenido"
   const timeline: { title: string; time: string; sub?: string; tone: TimelineTone }[] = persistedHistory.length > 0
     ? persistedHistory.map((event) => ({
@@ -241,7 +243,7 @@ export default async function PpaDetailPage({
               )}
             </section>
           ) : canReview && pendiente ? (
-            <ReviewPanel ppaId={ppa.id} detenido={detenido} worksiteAdminContratoLabel={ppa.adminContratoLabel ?? null} />
+            <ReviewPanel ppaId={ppa.id} detenido={detenido} worksiteAdminContratoLabel={ppa.adminContratoLabel ?? null} responsibleNames={responsibleNames} />
           ) : pendiente ? (
             <section className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4 text-sm text-[var(--color-text-muted)]">
               Este PPA está pendiente de revisión por un responsable autorizado.
