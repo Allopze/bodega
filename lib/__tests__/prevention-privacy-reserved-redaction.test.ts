@@ -169,6 +169,13 @@ describe("PRI-002 — supresión en un caso reservado", () => {
       .rejects.toThrow(/identificadores directos/i)
   })
 
+  it("un investigador retirado del caso ya no puede aplicar la supresión (removed_at)", async () => {
+    await testDb.update(schema.preventionReservedCaseMembers).set({
+      removedAt: NOW, removedByUserId: "u-investigador", removalReason: "Conflicto de interés",
+    }).where(eq(schema.preventionReservedCaseMembers.caseId, "case-pri"))
+    await expect(suprimirCon({ resumen: "El denunciante mantiene su versión de los hechos" })).rejects.toThrow(/fuera de alcance/)
+  })
+
   it("aplica la supresión cuando el payload no nombra al titular de ninguna forma", async () => {
     const execution = await suprimirCon({ resumen: "El denunciante mantiene su versión de los hechos" })
 

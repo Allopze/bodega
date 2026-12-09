@@ -24,10 +24,14 @@ import {
   canManageKarinNotices,
   listKarinChannelNotices,
   listMyReservedReports,
+  listOrphanReservedCases,
+  listReservedCaseAssignments,
   listReservedCasesForMember,
 } from "@/lib/services/prevention-reserved-cases"
 import { formatDate, todayInChile } from "@/lib/utils"
+import { CaseAssignments, type CaseAssignmentItem } from "./_components/case-assignments"
 import { CasesTable, type CaseListItem } from "./_components/cases-table"
+import { OrphanCases, type OrphanCaseItem } from "./_components/orphan-cases"
 import { ChannelNoticeCard, type KarinNoticeView } from "./_components/channel-notice-card"
 import { RegisterCaseDialog } from "./_components/register-case-dialog"
 
@@ -43,19 +47,41 @@ export default async function ReservedCasesPage() {
   catch { redirect("/forbidden") }
   const canReport = can(session, "prevention:reserved_case:report") || can(session, "prevention:reserved_case:investigate")
   const canList = can(session, "prevention:reserved_case:view") || can(session, "prevention:reserved_case:investigate")
-  if (!canReport && !canList) redirect("/forbidden")
+  const canManageAssignments = can(session, "prevention:privacy:manage_requests")
+  if (!canReport && !canList && !canManageAssignments) redirect("/forbidden")
   const canRegister = can(session, "prevention:reserved_case:investigate")
   const canNotices = canManageKarinNotices(session.user.permissions)
   const showNotices = canList || canNotices
 
   const today = todayInChile()
   const scope = resolveWorksiteScope(session)
-  const [cases, mine, notices, registerWorksites] = await Promise.all([
+  const [cases, mine, notices, registerWorksites, orphans, assignments] = await Promise.all([
     canList ? listReservedCasesForMember({ userId: session.user.id, scope, permissions: session.user.permissions }) : [],
     listMyReservedReports(session.user.id),
     showNotices ? listKarinChannelNotices(8) : [],
     canRegister ? listScopedWorksites(serviceWorksiteScope(session)) : [],
+    canRegister ? listOrphanReservedCases({ userId: session.user.id, scope, permissions: session.user.permissions }) : [],
+    canManageAssignments ? listReservedCaseAssignments({ scope, permissions: session.user.permissions }) : [],
   ])
+
+  const orphanItems: OrphanCaseItem[] = orphans.map((row) => ({
+    id: row.id,
+    code: row.code,
+    worksiteName: row.worksiteName,
+    categoryLabel: CASE_CATEGORY_LABELS[row.category as KarinCaseCategory] ?? row.category,
+    receivedAt: row.receivedAt,
+  }))
+  const assignmentItems: CaseAssignmentItem[] = assignments.map((row) => ({
+    id: row.id,
+    code: row.code,
+    worksiteName: row.worksiteName,
+    categoryLabel: CASE_CATEGORY_LABELS[row.category as KarinCaseCategory] ?? row.category,
+    members: row.members.map((member) => ({
+      userId: member.userId,
+      name: member.name,
+      roleLabel: member.role === "investigador" ? "Investigador" : member.role === "revisor" ? "Revisor" : "Custodio",
+    })),
+  }))
 
   const items: CaseListItem[] = cases.map((row) => {
     const countdown = karinListCountdown(row, today)
@@ -119,6 +145,10 @@ export default async function ReservedCasesPage() {
             <CasesTable cases={items} canRegister={canRegister} />
           </section>
         )}
+
+        {canRegister && <OrphanCases items={orphanItems} />}
+
+        {canManageAssignments && <CaseAssignments items={assignmentItems} />}
 
         {(!canList || mine.length > 0) && (
           <section aria-labelledby="my-reports-title" className="space-y-2">

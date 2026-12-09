@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { and, eq } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
 import { db } from "@/db"
 import {
   preventionDocumentRelocations,
@@ -121,6 +121,7 @@ export async function relocateGeneralDocumentToSensitiveDomain(args: {
       .from(preventionReservedCaseMembers).where(and(
         eq(preventionReservedCaseMembers.caseId, target.id),
         eq(preventionReservedCaseMembers.userId, args.ctx.userId),
+        isNull(preventionReservedCaseMembers.removedAt),
       )).limit(1)
     if (!membership) throw new Error("Destino no encontrado o fuera de alcance.")
     targetWorksiteId = target.worksiteId
@@ -277,6 +278,7 @@ export async function readPreventionSensitiveFile(args: {
         .from(preventionReservedCaseMembers).where(and(
           eq(preventionReservedCaseMembers.caseId, file.entityId),
           eq(preventionReservedCaseMembers.userId, args.ctx.userId),
+          isNull(preventionReservedCaseMembers.removedAt),
         )).limit(1)
       allowed = Boolean(membership)
     }

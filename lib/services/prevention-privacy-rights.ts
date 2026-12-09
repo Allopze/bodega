@@ -233,6 +233,7 @@ export async function executePreventionPrivacyRight(args: {
       const [membership] = await tx.select().from(preventionReservedCaseMembers).where(and(
         eq(preventionReservedCaseMembers.caseId, input.entityId),
         eq(preventionReservedCaseMembers.userId, args.ctx.userId),
+        isNull(preventionReservedCaseMembers.removedAt),
       )).limit(1)
       if (!subjectLink || !reservedCase || !membership || !scopeAllows(args.scope, reservedCase.worksiteId)) {
         throw new Error("Caso no encontrado o fuera de alcance.")
@@ -488,6 +489,7 @@ export async function getPreventionPrivacyRequestWorkbench(args: {
       .leftJoin(preventionReservedCaseMembers, and(
         eq(preventionReservedCaseMembers.caseId, preventionReservedCases.id),
         eq(preventionReservedCaseMembers.userId, args.ctx.userId),
+        isNull(preventionReservedCaseMembers.removedAt),
       ))
       .where(and(eq(preventionReservedCaseSubjects.workerId, subject.id), isNull(preventionReservedCaseSubjects.removedAt))),
     db.select({ id: ppaSubmissions.id, estado: ppaSubmissions.estado, createdAt: ppaSubmissions.createdAt })

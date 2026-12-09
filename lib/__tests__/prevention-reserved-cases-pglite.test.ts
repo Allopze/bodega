@@ -57,6 +57,7 @@ const NARRATIVE = "Relato reservado: el jefe de turno me gritó delante del equi
 const INVESTIGATE = "prevention:reserved_case:investigate"
 const VIEW = "prevention:reserved_case:view"
 const REPORT = "prevention:reserved_case:report"
+const PRIVACY = "prevention:privacy:manage_requests"
 const ALL_SCOPE: WorksiteScope = { mode: "all", ids: [] }
 const ctx = (userId: string) => ({ userId, ip: "10.0.0.1", userAgent: "vitest" })
 
@@ -64,11 +65,13 @@ beforeAll(async () => {
   await inMemoryDb.insert(schema.permissions).values([
     { id: "perm-investigate", name: INVESTIGATE, module: "prevention" },
     { id: "perm-view", name: VIEW, module: "prevention" },
+    { id: "perm-privacy", name: PRIVACY, module: "prevention" },
   ])
 })
 
 beforeEach(async () => {
   notified.length = 0
+  await inMemoryDb.delete(schema.auditLog)
   await inMemoryDb.delete(schema.preventionKarinChannelNotices)
   await inMemoryDb.delete(schema.preventionSensitiveAccessAudit)
   await inMemoryDb.delete(schema.preventionReservedCaseMembers)
@@ -84,7 +87,7 @@ beforeEach(async () => {
     { id: "ws-off", name: "Faena cerrada", code: "FC", isActive: false },
   ])
   await inMemoryDb.insert(schema.users).values(
-    ["reporter", "inv-1", "inv-2", "inv-sur", "viewer"].map((id) => ({
+    ["reporter", "inv-1", "inv-2", "inv-sur", "viewer", "privacy", "late"].map((id) => ({
       id, name: id, email: `${id}@example.test`, hashedPassword: "x",
     })),
   )
@@ -94,12 +97,15 @@ beforeEach(async () => {
     { userId: "inv-2", worksiteId: "ws-1" },
     { userId: "inv-sur", worksiteId: "ws-2" },
     { userId: "viewer", worksiteId: "ws-1" },
+    { userId: "privacy", worksiteId: "ws-1" },
+    { userId: "late", worksiteId: "ws-1" },
   ])
   await inMemoryDb.insert(schema.userPermissions).values([
     { userId: "inv-1", permissionId: "perm-investigate" },
     { userId: "inv-2", permissionId: "perm-investigate" },
     { userId: "inv-sur", permissionId: "perm-investigate" },
     { userId: "viewer", permissionId: "perm-view" },
+    { userId: "privacy", permissionId: "perm-privacy" },
   ])
 })
 
@@ -144,11 +150,17 @@ describe("denunciar", () => {
   })
 
   it("sin nadie designado, el caso se crea igual y lo avisa", async () => {
-    await inMemoryDb.delete(schema.userPermissions)
+    await inMemoryDb.delete(schema.userPermissions).where(eq(schema.userPermissions.permissionId, "perm-investigate"))
     const created = await report()
     expect(created.noRecipients).toBe(true)
     expect(await membersOf(created.id)).toEqual([])
-    expect(notified).toHaveLength(0)
+    // A2: nadie investiga, pero quien gestiona privacidad recibe el aviso (sin datos del caso).
+    expect(notified).toHaveLength(1)
+    expect(notified[0]!.userIds).toEqual(["privacy"])
+    const text = JSON.stringify(notified[0]!.input)
+    expect(text).toContain(created.code)
+    expect(text).not.toContain("jefe de turno")
+    expect(text).not.toContain("Faena Norte")
   })
 
   it("avisa a los miembros sólo con el código: ni relato ni nombres", async () => {
@@ -172,8 +184,12 @@ describe("denunciar", () => {
     const audit = await inMemoryDb.select().from(schema.preventionSensitiveAccessAudit)
       .where(eq(schema.preventionSensitiveAccessAudit.entityId, created.id))
     expect(audit).toHaveLength(1)
-    expect(audit[0]).toMatchObject({ domain: "reserved_case", action: "create", actorUserId: "reporter", outcome: "granted" })
+    expect(audit[0]).toMatchObject({ domain: "reserved_case", action: "create", actorUserId: null, ip: null, userAgent: null, outcome: "granted" })
+    // A1: ni el denunciante ni su IP quedan en la auditoría que lee quien audita la privacidad.
+    expect(JSON.stringify(audit)).not.toContain("reporter")
     expect(JSON.stringify(audit)).not.toContain("jefe de turno")
+    // Sigue en el caso, para «Mis denuncias».
+    expect(await service.listMyReservedReports("reporter")).toHaveLength(1)
   })
 })
 
@@ -376,5 +392,128 @@ describe("difusión semestral de los canales", () => {
     expect(await service.isKarinNoticeEvidence("storage/karin-evidence/otro.pdf")).toBe(false)
     expect(service.canManageKarinNotices([VIEW])).toBe(false)
     expect(service.canManageKarinNotices(["prevention:privacy:manage_requests"])).toBe(true)
+  })
+})
+
+describe("casos sin investigador (A2) y retiro de miembros (M3)", () => {
+  async function orphanCase() {
+    await inMemoryDb.delete(schema.userPermissions).where(eq(schema.userPermissions.userId, "inv-1"))
+    await inMemoryDb.delete(schema.userPermissions).where(eq(schema.userPermissions.userId, "inv-2"))
+    const created = await report()
+    expect(await membersOf(created.id)).toEqual([])
+    // Después RRHH le da `investigate` a alguien.
+    await inMemoryDb.insert(schema.userPermissions).values({ userId: "late", permissionId: "perm-investigate" })
+    return created
+  }
+  const lateArgs = { ctx: ctx("late"), scope: ALL_SCOPE, permissions: [INVESTIGATE] }
+
+  it("quien investiga en la faena ve el caso huérfano (sin contenido) y lo asume con auditoría", async () => {
+    const created = await orphanCase()
+    const orphans = await service.listOrphanReservedCases({ userId: "late", scope: ALL_SCOPE, permissions: [INVESTIGATE] })
+    expect(orphans.map((row) => row.id)).toEqual([created.id])
+    expect(JSON.stringify(orphans)).not.toContain("jefe de turno")
+    expect(await service.listReservedCasesForMember({ userId: "late", scope: ALL_SCOPE, permissions: [INVESTIGATE] })).toHaveLength(0)
+
+    await service.assumeReservedCase({ caseId: created.id, ...lateArgs })
+    expect(await membersOf(created.id)).toEqual(["late"])
+    expect(await service.listOrphanReservedCases({ userId: "late", scope: ALL_SCOPE, permissions: [INVESTIGATE] })).toHaveLength(0)
+    expect(await service.listReservedCasesForMember({ userId: "late", scope: ALL_SCOPE, permissions: [INVESTIGATE] })).toHaveLength(1)
+    const audit = await inMemoryDb.select().from(schema.preventionSensitiveAccessAudit)
+      .where(eq(schema.preventionSensitiveAccessAudit.purpose, "asumir_caso"))
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({ actorUserId: "late", entityId: created.id, outcome: "granted" })
+  })
+
+  it("no se asume un caso que ya tiene miembros, ni fuera de la faena, ni sin permiso", async () => {
+    const withMembers = await report()
+    await expect(service.assumeReservedCase({ caseId: withMembers.id, ...lateArgs })).rejects.toThrow(/ya tiene investigadores/)
+    const orphan = await orphanCase()
+    await expect(service.assumeReservedCase({ caseId: orphan.id, ctx: ctx("late"), scope: { mode: "some", ids: ["ws-2"] }, permissions: [INVESTIGATE] }))
+      .rejects.toThrow(/fuera de alcance/)
+    await expect(service.assumeReservedCase({ caseId: orphan.id, ctx: ctx("viewer"), scope: ALL_SCOPE, permissions: [VIEW] }))
+      .rejects.toThrow(/asignación investigadora/)
+  })
+
+  it("quien denunció no puede asumir su propia denuncia", async () => {
+    const created = await orphanCase()
+    await inMemoryDb.insert(schema.userPermissions).values({ userId: "reporter", permissionId: "perm-investigate" })
+    const mine = { ctx: ctx("reporter"), scope: ALL_SCOPE, permissions: [INVESTIGATE] }
+    expect(await service.listOrphanReservedCases({ userId: "reporter", scope: ALL_SCOPE, permissions: [INVESTIGATE] })).toHaveLength(0)
+    await expect(service.assumeReservedCase({ caseId: created.id, ...mine })).rejects.toThrow(/No puedes asumir/)
+  })
+
+  it("«Retirar del caso» exige permiso, motivo y deja la fila; quien fue retirado pierde el acceso y no vuelve", async () => {
+    const created = await report()
+    expect(await membersOf(created.id)).toEqual(["inv-1", "inv-2"])
+    const privacy = { ctx: ctx("privacy"), scope: ALL_SCOPE, permissions: [PRIVACY] }
+    const input = { caseId: created.id, userId: "inv-1", reason: "Es la persona denunciada" }
+
+    await expect(service.removeReservedCaseMember({ input, ctx: ctx("inv-2"), scope: ALL_SCOPE, permissions: [INVESTIGATE] }))
+      .rejects.toThrow(/permiso/)
+    await expect(service.removeReservedCaseMember({ input: { ...input, reason: "no" }, ...privacy })).rejects.toThrow()
+    await expect(service.removeReservedCaseMember({ input, ctx: ctx("privacy"), scope: { mode: "some", ids: ["ws-2"] }, permissions: [PRIVACY] }))
+      .rejects.toThrow(/fuera de alcance/)
+
+    const result = await service.removeReservedCaseMember({ input, ...privacy })
+    expect(result.orphan).toBe(false)
+    const [row] = await inMemoryDb.select().from(schema.preventionReservedCaseMembers).where(eq(schema.preventionReservedCaseMembers.userId, "inv-1"))
+    expect(row).toMatchObject({ removedByUserId: "privacy", removalReason: "Es la persona denunciada" })
+    expect(row?.removedAt).toBeTruthy()
+
+    // Pierde el acceso de inmediato: lista, ficha, contenido y etapas.
+    const inv1 = { ctx: ctx("inv-1"), scope: ALL_SCOPE, permissions: [INVESTIGATE] }
+    expect(await service.listReservedCasesForMember({ userId: "inv-1", scope: ALL_SCOPE, permissions: [INVESTIGATE] })).toHaveLength(0)
+    expect(await service.getReservedCaseSummary({ caseId: created.id, userId: "inv-1", scope: ALL_SCOPE, permissions: [INVESTIGATE] })).toBeNull()
+    await expect(service.getPreventionReservedCase({ caseId: created.id, purpose: "revisar la denuncia", ...inv1 })).rejects.toThrow(/fuera de alcance/)
+    await expect(service.recordReservedCaseStep({ input: { caseId: created.id, step: "derivacion_it", date: "2026-01-01" }, ...inv1 }))
+      .rejects.toThrow(/no encontrado|fuera de alcance/i)
+    // No puede volver: el caso tiene a inv-2, y aunque quedara huérfano, «Asumir» se lo niega.
+    await expect(service.assumeReservedCase({ caseId: created.id, ...inv1 })).rejects.toThrow(/ya tiene investigadores/)
+    // La fila del retirado se conserva (historial); el acceso lo decide `removed_at`.
+    expect(await membersOf(created.id)).toEqual(["inv-1", "inv-2"])
+    const audit = await inMemoryDb.select().from(schema.preventionSensitiveAccessAudit)
+      .where(eq(schema.preventionSensitiveAccessAudit.purpose, "retiro_miembro:inv-1"))
+    expect(audit).toHaveLength(1)
+    expect(JSON.stringify(audit)).not.toContain("denunciada")
+  })
+
+  it("si el retiro deja el caso sin miembros, avisa a privacidad, y el retirado no puede reasumirlo", async () => {
+    const created = await report()
+    const privacy = { ctx: ctx("privacy"), scope: ALL_SCOPE, permissions: [PRIVACY] }
+    await service.removeReservedCaseMember({ input: { caseId: created.id, userId: "inv-1", reason: "Conflicto de interés" }, ...privacy })
+    notified.length = 0
+    const result = await service.removeReservedCaseMember({ input: { caseId: created.id, userId: "inv-2", reason: "Conflicto de interés" }, ...privacy })
+    expect(result.orphan).toBe(true)
+    expect(notified).toHaveLength(1)
+    expect(notified[0]!.userIds).toEqual(["privacy"])
+    // inv-1 sigue con `investigate` en la faena, pero fue retirado: no ve el caso huérfano ni lo asume.
+    expect(await service.listOrphanReservedCases({ userId: "inv-1", scope: ALL_SCOPE, permissions: [INVESTIGATE] })).toHaveLength(0)
+    await expect(service.assumeReservedCase({ caseId: created.id, ctx: ctx("inv-1"), scope: ALL_SCOPE, permissions: [INVESTIGATE] }))
+      .rejects.toThrow(/No puedes asumir/)
+    // Otra persona sí puede.
+    await expect(service.assumeReservedCase({ caseId: created.id, ...lateArgs })).resolves.toMatchObject({ id: created.id })
+  })
+
+  it("la lista de designados es sólo para quien gestiona privacidad", async () => {
+    const created = await report()
+    expect(await service.listReservedCaseAssignments({ scope: ALL_SCOPE, permissions: [INVESTIGATE] })).toEqual([])
+    const rows = await service.listReservedCaseAssignments({ scope: ALL_SCOPE, permissions: [PRIVACY] })
+    expect(rows.map((row) => row.id)).toEqual([created.id])
+    expect(rows[0]!.members.map((member) => member.userId).sort()).toEqual(["inv-1", "inv-2"])
+    expect(JSON.stringify(rows)).not.toContain("jefe de turno")
+  })
+
+  it("la difusión de canales deja auditoría general (M3)", async () => {
+    const pathValue = "storage/karin-evidence/audit1.pdf"
+    await inMemoryDb.insert(schema.preventionEvidenceUploads).values({
+      path: pathValue, domain: "karin", uploadedByUserId: "inv-1", sha256: "b".repeat(64), sizeBytes: 1000,
+      mimeType: "application/pdf", createdAt: "2026-03-01T12:00:00.000Z",
+    })
+    const created = await service.recordKarinChannelNotice({
+      input: { noticedOn: "2026-03-05", medium: "correo", evidencePath: pathValue }, userId: "inv-1", permissions: [INVESTIGATE],
+    })
+    const rows = await inMemoryDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, created.id))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ entityType: "prevention_karin_channel_notice", action: "create", userId: "inv-1" })
   })
 })

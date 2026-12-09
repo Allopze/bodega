@@ -1,6 +1,7 @@
-import { and, desc, eq, inArray } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notExists } from "drizzle-orm"
 import { z } from "zod"
 import { db, type Tx } from "@/db"
+import { recordAudit } from "@/lib/audit"
 import {
   preventionEvidenceUploads,
   preventionKarinChannelNotices,
@@ -93,6 +94,12 @@ export async function createPreventionReservedCase(args: {
   ctx: RequestContext
   scope: WorksiteScope
   permissions: readonly string[]
+  /**
+   * Se ejecuta DENTRO de la transacción de alta, antes de insertar. Sirve para
+   * serializar y rechazar duplicados (p. ej. la investigación de un control de
+   * alcohol): lanzar aquí deshace el alta completa.
+   */
+  guard?: (tx: Tx) => Promise<void>
 }) {
   if (!args.permissions.includes("prevention:reserved_case:investigate")) {
     throw new Error("No tienes una asignación investigadora nominativa.")
@@ -128,6 +135,7 @@ export async function createPreventionReservedCase(args: {
   const now = new Date().toISOString()
   const code = `RES-${now.slice(0, 4)}-${id.slice(-8).toUpperCase()}`
   return db.transaction(async (tx) => {
+    if (args.guard) await args.guard(tx)
     const [created] = await tx.insert(preventionReservedCases).values({
       id,
       code,
@@ -192,6 +200,7 @@ export async function getPreventionReservedCase<T = Record<string, unknown>>(arg
     ? await db.select().from(preventionReservedCaseMembers).where(and(
         eq(preventionReservedCaseMembers.caseId, reservedCase.id),
         eq(preventionReservedCaseMembers.userId, args.ctx.userId),
+        isNull(preventionReservedCaseMembers.removedAt),
       ))
     : []
   const allowed = permissionAndScope && Boolean(membership)
@@ -289,6 +298,13 @@ type NewKarinCase = {
   channel: KarinChannel
   receivedAt: string
   creatorUserId: string
+  /**
+   * Quién queda como actor en la auditoría de accesos. `null` para la denuncia
+   * por formulario: esa auditoría la lee quien audita la privacidad sin ser
+   * miembro del caso, y no debe poder saber quién denunció ni desde dónde. El
+   * denunciante sigue en `created_by_user_id` (sólo para «Mis denuncias»).
+   */
+  auditActorUserId: string | null
   memberUserIds: string[]
   memberPurpose: string
   auditPurpose: string
@@ -332,12 +348,13 @@ async function insertKarinCase(input: NewKarinCase) {
       domain: "reserved_case",
       entityId: id,
       worksiteId: input.worksiteId,
-      actorUserId: input.creatorUserId,
+      actorUserId: input.auditActorUserId,
       action: "create",
       purpose: input.auditPurpose,
       outcome: "granted",
-      ip: input.ctx.ip ?? null,
-      userAgent: input.ctx.userAgent ?? null,
+      // Sin actor tampoco IP ni navegador: identificarían al denunciante igual.
+      ip: input.auditActorUserId ? input.ctx.ip ?? null : null,
+      userAgent: input.auditActorUserId ? input.ctx.userAgent ?? null : null,
       createdAt: now,
     })
   })
@@ -356,6 +373,30 @@ async function notifyNewReservedCase(memberUserIds: string[], caseId: string, co
     entityHref: `/prevencion/casos-reservados/${caseId}`,
     dedupeKey: `reserved-case-new:${caseId}`,
   })
+}
+
+/**
+ * Un caso sin miembros activos: nadie puede leerlo ni derivarlo y el plazo de 3
+ * días corre. Se avisa a quien gestiona solicitudes de privacidad, sin ningún
+ * dato del caso (ni la faena): sólo el código. Un fallo del aviso no deshace la
+ * denuncia, que ya quedó guardada.
+ */
+async function notifyOrphanReservedCase(worksiteId: string, caseId: string, code: string) {
+  try {
+    const managers = await getUserIdsWithPermissionForWorksite("prevention:privacy:manage_requests", worksiteId)
+    if (managers.length === 0) return
+    await notifyManyUser(managers, {
+      type: "system_alert",
+      title: `Denuncia reservada ${code} sin investigador`,
+      body: "Hay una denuncia reservada que nadie puede abrir todavía. Designa a una persona con permiso de investigar en esa faena: ella debe asumir el caso.",
+      entityType: "prevention_reserved_case",
+      entityId: caseId,
+      entityHref: "/prevencion/casos-reservados",
+      dedupeKey: `reserved-case-orphan:${caseId}`,
+    })
+  } catch {
+    // El caso ya existe y aparece en la lista de casos sin investigador.
+  }
 }
 
 /**
@@ -383,12 +424,14 @@ export async function reportReservedCase(args: {
     channel: "formulario",
     receivedAt: new Date().toISOString(),
     creatorUserId: args.ctx.userId,
+    auditActorUserId: null,
     memberUserIds: investigators,
     memberPurpose: "denuncia_recibida",
     auditPurpose: "denuncia_formulario",
     ctx: args.ctx,
   })
   await notifyNewReservedCase(investigators, created.id, created.code)
+  if (investigators.length === 0) await notifyOrphanReservedCase(input.worksiteId, created.id, created.code)
   return { id: created.id, code: created.code, noRecipients: investigators.length === 0 }
 }
 
@@ -419,6 +462,8 @@ export async function registerReceivedReservedCase(args: {
     channel: input.channel,
     receivedAt: chileDayStartInstant(input.receivedOn),
     creatorUserId: args.ctx.userId,
+    // La registra quien investiga (miembro del caso), no un denunciante.
+    auditActorUserId: args.ctx.userId,
     memberUserIds: members,
     memberPurpose: "denuncia_registrada",
     auditPurpose: "denuncia_registrada_manual",
@@ -487,6 +532,7 @@ export async function listReservedCasesForMember(args: {
     .innerJoin(preventionReservedCaseMembers, and(
       eq(preventionReservedCaseMembers.caseId, preventionReservedCases.id),
       eq(preventionReservedCaseMembers.userId, args.userId),
+      isNull(preventionReservedCaseMembers.removedAt),
     ))
     .innerJoin(worksites, eq(worksites.id, preventionReservedCases.worksiteId))
     .where(args.scope.mode === "some" ? inArray(preventionReservedCases.worksiteId, args.scope.ids) : undefined)
@@ -529,6 +575,7 @@ export async function getReservedCaseSummary(args: {
     .innerJoin(preventionReservedCaseMembers, and(
       eq(preventionReservedCaseMembers.caseId, preventionReservedCases.id),
       eq(preventionReservedCaseMembers.userId, args.userId),
+      isNull(preventionReservedCaseMembers.removedAt),
     ))
     .innerJoin(worksites, eq(worksites.id, preventionReservedCases.worksiteId))
     .where(eq(preventionReservedCases.id, args.caseId))
@@ -569,6 +616,7 @@ export async function recordReservedCaseStep(args: {
           eq(preventionReservedCaseMembers.caseId, row.id),
           eq(preventionReservedCaseMembers.userId, args.ctx.userId),
           eq(preventionReservedCaseMembers.memberRole, "investigador"),
+          isNull(preventionReservedCaseMembers.removedAt),
         ))
       : []
     if (!row || !membership) {
@@ -635,6 +683,202 @@ export async function recordReservedCaseStep(args: {
   return { id: result.id, step: result.step }
 }
 
+/* ── Asumir un caso huérfano y retirar a un miembro (conflicto de interés) ── */
+
+const PRIVACY_MANAGE = "prevention:privacy:manage_requests"
+
+export type OrphanReservedCase = {
+  id: string
+  code: string
+  worksiteName: string
+  category: string
+  receivedAt: string | null
+  createdAt: string
+}
+
+/**
+ * Casos abiertos sin ningún miembro activo, en las faenas de quien investiga.
+ * Sólo metadatos (código, faena, categoría, fecha): sin relato ni nombres.
+ * Quedan fuera los que esta persona denunció y aquellos de los que fue retirada.
+ */
+export async function listOrphanReservedCases(args: {
+  userId: string
+  scope: WorksiteScope
+  permissions: readonly string[]
+}): Promise<OrphanReservedCase[]> {
+  if (!args.permissions.includes("prevention:reserved_case:investigate") || args.scope.mode === "none") return []
+  const members = preventionReservedCaseMembers
+  return db.select({
+    id: preventionReservedCases.id,
+    code: preventionReservedCases.code,
+    worksiteName: worksites.name,
+    category: preventionReservedCases.category,
+    receivedAt: preventionReservedCases.receivedAt,
+    createdAt: preventionReservedCases.createdAt,
+  }).from(preventionReservedCases)
+    .innerJoin(worksites, eq(worksites.id, preventionReservedCases.worksiteId))
+    .where(and(
+      ne(preventionReservedCases.status, "cerrado"),
+      ne(preventionReservedCases.createdByUserId, args.userId),
+      args.scope.mode === "some" ? inArray(preventionReservedCases.worksiteId, args.scope.ids) : undefined,
+      notExists(db.select({ one: members.caseId }).from(members)
+        .where(and(eq(members.caseId, preventionReservedCases.id), isNull(members.removedAt)))),
+      notExists(db.select({ one: members.caseId }).from(members)
+        .where(and(eq(members.caseId, preventionReservedCases.id), eq(members.userId, args.userId), isNotNull(members.removedAt)))),
+    ))
+    .orderBy(asc(preventionReservedCases.createdAt))
+}
+
+/**
+ * «Asumir caso»: quien tiene `investigate` en la faena se designa investigador de
+ * un caso que no tiene ningún miembro activo. Nunca quien denunció ni quien ya
+ * fue retirado de ese caso. Queda en la auditoría de accesos sensibles.
+ */
+export async function assumeReservedCase(args: {
+  caseId: string
+  ctx: RequestContext
+  scope: WorksiteScope
+  permissions: readonly string[]
+}) {
+  if (!args.permissions.includes("prevention:reserved_case:investigate")) {
+    throw new ReservedCaseError("No tienes una asignación investigadora nominativa.")
+  }
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(preventionReservedCases)
+      .where(eq(preventionReservedCases.id, args.caseId)).for("update")
+    if (!row || !scopeAllows(args.scope, row.worksiteId)) throw new ReservedCaseError(NOT_FOUND)
+    if (row.status === "cerrado") throw new ReservedCaseError("El caso ya está cerrado.")
+    const memberRows = await tx.select({
+      userId: preventionReservedCaseMembers.userId,
+      removedAt: preventionReservedCaseMembers.removedAt,
+    }).from(preventionReservedCaseMembers).where(eq(preventionReservedCaseMembers.caseId, row.id))
+    if (memberRows.some((member) => member.removedAt === null)) {
+      throw new ReservedCaseError("El caso ya tiene investigadores designados.")
+    }
+    if (row.createdByUserId === args.ctx.userId
+      || memberRows.some((member) => member.userId === args.ctx.userId)) {
+      throw new ReservedCaseError("No puedes asumir este caso.")
+    }
+    const now = new Date().toISOString()
+    await tx.insert(preventionReservedCaseMembers).values({
+      caseId: row.id,
+      userId: args.ctx.userId,
+      memberRole: "investigador",
+      purpose: "caso_asumido",
+      assignedByUserId: args.ctx.userId,
+      assignedAt: now,
+    })
+    await tx.insert(preventionSensitiveAccessAudit).values({
+      id: `psa-${nanoid()}`, domain: "reserved_case", entityId: row.id, worksiteId: row.worksiteId,
+      actorUserId: args.ctx.userId, action: "update", purpose: "asumir_caso", outcome: "granted",
+      ip: args.ctx.ip ?? null, userAgent: args.ctx.userAgent ?? null, createdAt: now,
+    })
+    return { id: row.id, code: row.code }
+  })
+}
+
+export type ReservedCaseAssignmentRow = {
+  id: string
+  code: string
+  worksiteName: string
+  category: string
+  receivedAt: string | null
+  members: Array<{ userId: string; name: string; role: string }>
+}
+
+/**
+ * Para quien gestiona solicitudes de privacidad: los casos abiertos de su
+ * alcance con las personas designadas (nombre y rol, sin contenido), para poder
+ * retirar a quien tiene un conflicto de interés.
+ */
+export async function listReservedCaseAssignments(args: {
+  scope: WorksiteScope
+  permissions: readonly string[]
+}): Promise<ReservedCaseAssignmentRow[]> {
+  if (!args.permissions.includes(PRIVACY_MANAGE) || args.scope.mode === "none") return []
+  const cases = await db.select({
+    id: preventionReservedCases.id,
+    code: preventionReservedCases.code,
+    worksiteName: worksites.name,
+    category: preventionReservedCases.category,
+    receivedAt: preventionReservedCases.receivedAt,
+  }).from(preventionReservedCases)
+    .innerJoin(worksites, eq(worksites.id, preventionReservedCases.worksiteId))
+    .where(and(
+      ne(preventionReservedCases.status, "cerrado"),
+      args.scope.mode === "some" ? inArray(preventionReservedCases.worksiteId, args.scope.ids) : undefined,
+    ))
+    .orderBy(desc(preventionReservedCases.createdAt))
+  if (cases.length === 0) return []
+  const memberRows = await db.select({
+    caseId: preventionReservedCaseMembers.caseId,
+    userId: preventionReservedCaseMembers.userId,
+    role: preventionReservedCaseMembers.memberRole,
+    name: users.name,
+  }).from(preventionReservedCaseMembers)
+    .innerJoin(users, eq(users.id, preventionReservedCaseMembers.userId))
+    .where(and(
+      inArray(preventionReservedCaseMembers.caseId, cases.map((row) => row.id)),
+      isNull(preventionReservedCaseMembers.removedAt),
+    ))
+  return cases.map((row) => ({
+    ...row,
+    members: memberRows.filter((member) => member.caseId === row.id)
+      .map(({ userId, name, role }) => ({ userId, name, role })),
+  }))
+}
+
+const removeMemberSchema = z.object({
+  caseId: z.string().min(1),
+  userId: z.string().min(1),
+  reason: z.string().trim().min(5, "Explica el motivo (mínimo 5 caracteres).").max(500),
+})
+
+/**
+ * «Retirar del caso»: sólo quien gestiona solicitudes de privacidad. La fila del
+ * miembro se conserva con quién, cuándo y por qué; pierde el acceso de
+ * inmediato y no puede volver con «Asumir caso». Si el caso queda sin miembros,
+ * se avisa a quienes gestionan privacidad.
+ */
+export async function removeReservedCaseMember(args: {
+  input: unknown
+  ctx: RequestContext
+  scope: WorksiteScope
+  permissions: readonly string[]
+}) {
+  if (!args.permissions.includes(PRIVACY_MANAGE)) {
+    throw new ReservedCaseError("No tienes permiso para retirar a una persona de un caso.")
+  }
+  const input = removeMemberSchema.parse(args.input)
+  const result = await db.transaction(async (tx) => {
+    const [row] = await tx.select().from(preventionReservedCases)
+      .where(eq(preventionReservedCases.id, input.caseId)).for("update")
+    if (!row || !scopeAllows(args.scope, row.worksiteId)) throw new ReservedCaseError(NOT_FOUND)
+    const now = new Date().toISOString()
+    const removed = await tx.update(preventionReservedCaseMembers).set({
+      removedAt: now,
+      removedByUserId: args.ctx.userId,
+      removalReason: input.reason,
+    }).where(and(
+      eq(preventionReservedCaseMembers.caseId, row.id),
+      eq(preventionReservedCaseMembers.userId, input.userId),
+      isNull(preventionReservedCaseMembers.removedAt),
+    )).returning({ userId: preventionReservedCaseMembers.userId })
+    if (removed.length === 0) throw new ReservedCaseError("Esa persona no es miembro activo del caso.")
+    const remaining = await tx.select({ userId: preventionReservedCaseMembers.userId })
+      .from(preventionReservedCaseMembers)
+      .where(and(eq(preventionReservedCaseMembers.caseId, row.id), isNull(preventionReservedCaseMembers.removedAt)))
+    await tx.insert(preventionSensitiveAccessAudit).values({
+      id: `psa-${nanoid()}`, domain: "reserved_case", entityId: row.id, worksiteId: row.worksiteId,
+      actorUserId: args.ctx.userId, action: "update", purpose: `retiro_miembro:${input.userId}`, outcome: "granted",
+      ip: args.ctx.ip ?? null, userAgent: args.ctx.userAgent ?? null, createdAt: now,
+    })
+    return { id: row.id, code: row.code, worksiteId: row.worksiteId, orphan: remaining.length === 0 }
+  })
+  if (result.orphan) await notifyOrphanReservedCase(result.worksiteId, result.id, result.code)
+  return { id: result.id, code: result.code, orphan: result.orphan }
+}
+
 /* ── Difusión semestral de los canales de denuncia (art. 211-A CT) ────────── */
 
 export type KarinChannelNotice = typeof preventionKarinChannelNotices.$inferSelect
@@ -694,6 +938,14 @@ export async function recordKarinChannelNotice(args: {
       createdByUserId: args.userId,
       createdAt: now,
     }).returning()
+    await recordAudit({
+      userId: args.userId,
+      action: "create",
+      entityType: "prevention_karin_channel_notice",
+      entityId: created!.id,
+      entityCode: period,
+      newState: { period, noticedOn: input.noticedOn, medium: input.medium },
+    }, tx)
     return created!
   })
 }

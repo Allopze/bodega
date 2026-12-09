@@ -53,7 +53,8 @@ export const DELIVERY_SIGNATURE_REQUIRED_MESSAGE =
  *   importación y los tests que llaman al servicio sin firma no cambian de
  *   comportamiento; lo que se exige es lo que se captura en la pantalla.
  * - `initialLoad`: carga histórica del arranque. Marca la entrega, no aplica el
- *   tope de retroactividad y no exige firma (el respaldo es el papel histórico).
+ *   tope de retroactividad, no exige firma (el respaldo es el papel histórico) y
+ *   NO mueve inventario ni avanza solicitudes: la entrega es anterior a la plataforma.
  */
 export interface WorkerStockDeliveryExtras {
   signature?: SignatureCaptureInput | null
@@ -398,13 +399,17 @@ export async function registerWorkerStockDeliveryOnce(
       }
       if (product.isEpp) deliveredEpp = true
 
-      const traceableState = await getTraceableItemState(
-        tx,
-        item,
-        worker.id,
-        targetWorksite.id,
-        sourceWorksite.id,
-      )
+      // La carga inicial es historia anterior a la plataforma: no está atada a una
+      // solicitud de compra abierta, así que no la avanza.
+      const traceableState = initialLoad
+        ? null
+        : await getTraceableItemState(
+          tx,
+          item,
+          worker.id,
+          targetWorksite.id,
+          sourceWorksite.id,
+        )
 
       /*
        * ENT-002: la devolución del EPP usado se escribe en la misma línea del
@@ -437,18 +442,25 @@ export async function registerWorkerStockDeliveryOnce(
         returnNotes: returnQuantity ? item.returnNotes?.trim() || null : null,
       })
 
-      await applyMovementTx(tx, {
-        worksiteId: sourceWorksite.id,
-        productId: product.id,
-        type: "egreso_entrega",
-        quantity: -item.quantity,
-        referenceType: "delivery",
-        referenceId: deliveryId,
-        performedBy: input.deliveredBy,
-        userEmail: input.userEmail,
-        reason: `Entrega ${code} a ${workerName}`,
-        notes: notes ?? undefined,
-      })
+      /*
+       * A3: una carga inicial registra algo que salió de bodega ANTES de la
+       * plataforma. Descontar hoy el stock lo descontaría dos veces (o haría
+       * fallar el historial por «stock insuficiente»), así que no mueve el kardex.
+       */
+      if (!initialLoad) {
+        await applyMovementTx(tx, {
+          worksiteId: sourceWorksite.id,
+          productId: product.id,
+          type: "egreso_entrega",
+          quantity: -item.quantity,
+          referenceType: "delivery",
+          referenceId: deliveryId,
+          performedBy: input.deliveredBy,
+          userEmail: input.userEmail,
+          reason: `Entrega ${code} a ${workerName}`,
+          notes: notes ?? undefined,
+        })
+      }
 
       /*
        * ENT-002: `retiro_epp_trabajador` estaba implementado en `applyMovementTx`
@@ -461,7 +473,7 @@ export async function registerWorkerStockDeliveryOnce(
        * emite con producto catalogado: el kardex se lleva por `productId`, y un
        * nombre libre no tiene fila donde anotarse.
        */
-      if (returnQuantity && returnProductId) {
+      if (returnQuantity && returnProductId && !initialLoad) {
         await applyMovementTx(tx, {
           worksiteId: sourceWorksite.id,
           productId: returnProductId,
@@ -484,7 +496,7 @@ export async function registerWorkerStockDeliveryOnce(
         })
       }
 
-      inTransitCandidates.push({ productId: product.id, productName: product.name, quantity: item.quantity })
+      if (!initialLoad) inTransitCandidates.push({ productId: product.id, productName: product.name, quantity: item.quantity })
 
       auditItems.push({
         productId: product.id,

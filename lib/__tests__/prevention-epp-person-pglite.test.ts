@@ -245,6 +245,23 @@ describe("carga inicial (FR-14)", () => {
     expect(normal?.id).toBe(deliveryId)
   })
 
+  it("no mueve inventario ni avanza solicitudes (A3): el stock queda igual y no hay egreso", async () => {
+    const s = await deliveryScenario()
+    const deliveryId = await registerWorkerStockDelivery({ ...baseDelivery(s), deliveredAt: OLD, initialLoad: true, requireSignature: true })
+    const [stock] = await inMemoryDb.select().from(schema.worksiteStock).where(eq(schema.worksiteStock.productId, s.productId))
+    expect(Number(stock?.quantity)).toBe(20)
+    const movements = await inMemoryDb.select().from(schema.inventoryMovements).where(eq(schema.inventoryMovements.referenceId, deliveryId))
+    expect(movements).toHaveLength(0)
+    // La línea sí queda: es el historial del trabajador.
+    expect(await inMemoryDb.select().from(schema.deliveryItems).where(eq(schema.deliveryItems.deliveryId, deliveryId))).toHaveLength(1)
+  })
+
+  it("una carga inicial se registra aunque no haya stock (el historial no depende del saldo de hoy)", async () => {
+    const s = await deliveryScenario()
+    await inMemoryDb.update(schema.worksiteStock).set({ quantity: 0 }).where(eq(schema.worksiteStock.productId, s.productId))
+    await expect(registerWorkerStockDelivery({ ...baseDelivery(s), deliveredAt: OLD, initialLoad: true, requireSignature: true })).resolves.toBeTruthy()
+  })
+
   it("una entrega normal no queda marcada", async () => {
     const s = await deliveryScenario()
     const deliveryId = await registerWorkerStockDelivery({ ...baseDelivery(s), signature: UNABLE, requireSignature: true })

@@ -12,11 +12,12 @@
  * error que ya documentó la N°28 (cerrar inspecciones una por una en vez de
  * por el conjunto). `alcoholTestDispatches` es la entidad de ese lote.
  */
-import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import {
   alcoholTestDispatches,
   alcoholTests,
+  preventionReservedCases,
   serviceEquipment,
   sstDocuments,
   sstDocumentTypes,
@@ -37,6 +38,7 @@ import { RIOHS_DOCUMENT_TYPE_CODE } from "@/lib/prevention/riohs"
 import type { SignatureCaptureInput } from "@/lib/prevention/signatures"
 import { captureSignature } from "@/lib/services/prevention-signatures"
 import { createPreventionReservedCase } from "@/lib/services/prevention-reserved-cases"
+import { decryptPreventionPayload } from "@/lib/security/prevention-field-encryption"
 import type { RequestContext } from "@/lib/services/prevention-documents/utils"
 import { assertWorksiteAccess, type WorksiteScope } from "@/lib/services/pdtp/helpers"
 import { recordPdtpFulfillmentEvent } from "@/lib/services/pdtp/fulfillment"
@@ -348,13 +350,43 @@ export async function openAlcoholInvestigation(args: {
   const inScope = args.scope.mode === "all" || (args.scope.mode === "some" && test !== undefined && args.scope.ids.includes(test.worksiteId))
   if (!test || !inScope) throw new Error("Control no encontrado o fuera de alcance.")
   if (test.result !== "positivo") throw new Error("Sólo un control con resultado positivo abre una investigación.")
+  const reference = `Control de alcohol ${test.id}`
   return createPreventionReservedCase({
+    // B5: un clic repetido (o dos personas a la vez) no abre otro caso del mismo
+    // control. La referencia vive dentro del contenido cifrado, así que se
+    // compara descifrando los casos abiertos de la faena; la fila del control se
+    // bloquea para que dos envíos simultáneos se serialicen.
+    guard: async (tx) => {
+      await tx.select({ id: alcoholTests.id }).from(alcoholTests).where(eq(alcoholTests.id, test.id)).for("update")
+      const open = await tx.select({
+        id: preventionReservedCases.id,
+        encryptedPayload: preventionReservedCases.encryptedPayload,
+        iv: preventionReservedCases.iv,
+        authTag: preventionReservedCases.authTag,
+        keyVersion: preventionReservedCases.keyVersion,
+      }).from(preventionReservedCases).where(and(
+        eq(preventionReservedCases.worksiteId, test.worksiteId),
+        eq(preventionReservedCases.category, "investigacion_interna"),
+        ne(preventionReservedCases.status, "cerrado"),
+      ))
+      for (const row of open) {
+        try {
+          const payload = decryptPreventionPayload<Record<string, unknown>>(row, `reserved:${row.id}`)
+          if (payload.origen === "control_alcohol" && payload.referencia === reference) {
+            throw new Error("Este control ya tiene una investigación abierta.")
+          }
+        } catch (error) {
+          if (error instanceof Error && error.message.startsWith("Este control")) throw error
+          // Un caso que no se puede descifrar no es de este control: se ignora.
+        }
+      }
+    },
     input: {
       worksiteId: test.worksiteId,
       category: "investigacion_interna",
       payload: {
         origen: "control_alcohol",
-        referencia: `Control de alcohol ${test.id}`,
+        referencia: reference,
         detalle: "Investigación abierta desde un control de alcohol con resultado positivo.",
       },
     },

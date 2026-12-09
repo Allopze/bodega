@@ -7,10 +7,12 @@ import { guardAnyPermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { trustedAuditIp } from "@/lib/security/login-rate-limit-ip"
 import {
+  assumeReservedCase,
   getPreventionReservedCase,
   recordKarinChannelNotice,
   recordReservedCaseStep,
   registerReceivedReservedCase,
+  removeReservedCaseMember,
   reportReservedCase,
 } from "@/lib/services/prevention-reserved-cases"
 import type { ActionState } from "@/lib/validation/masters"
@@ -154,5 +156,41 @@ export async function recordKarinNoticeAction(_prev: ActionState, formData: Form
     return actionErrorResult(error, "No se pudo registrar la difusión. Inténtalo de nuevo.", {
       unique: { "*": "Esa difusión ya está registrada para el semestre." },
     })
+  }
+}
+
+/** «Asumir caso»: un caso sin investigadores queda a cargo de quien lo asume. */
+export async function assumeReservedCaseAction(caseId: string): Promise<ActionState> {
+  const guard = await guardAnyPermission(["prevention:reserved_case:investigate"])
+  if (guard.error) return guard.error
+  try {
+    await assumeReservedCase({
+      caseId,
+      ctx: await requestContext(guard.session),
+      scope: resolveWorksiteScope(guard.session),
+      permissions: guard.session.user.permissions,
+    })
+    revalidatePath(LIST_PATH)
+    return { ok: true, message: "Quedaste a cargo del caso." }
+  } catch (error) {
+    return actionErrorResult(error, "No se pudo asumir el caso. Inténtalo de nuevo.")
+  }
+}
+
+/** «Retirar del caso»: quien gestiona privacidad excluye a una persona con conflicto de interés. */
+export async function removeReservedCaseMemberAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const guard = await guardAnyPermission(["prevention:privacy:manage_requests"])
+  if (guard.error) return guard.error
+  try {
+    await removeReservedCaseMember({
+      input: { caseId: text(formData, "caseId"), userId: text(formData, "userId"), reason: text(formData, "reason") },
+      ctx: await requestContext(guard.session),
+      scope: resolveWorksiteScope(guard.session),
+      permissions: guard.session.user.permissions,
+    })
+    revalidatePath(LIST_PATH)
+    return { ok: true, message: "Persona retirada del caso." }
+  } catch (error) {
+    return actionErrorResult(error, "No se pudo retirar a la persona. Inténtalo de nuevo.")
   }
 }
