@@ -8,6 +8,8 @@ import {
   RE20_REVIEW_DECISIONS,
   deriveRe20RootCauses,
   deriveRe20Trajectories,
+  re20ApplicableTaskIds,
+  re20TreeRequired,
   type Re20CausalEvent,
   type Re20CausalRelation,
 } from "@/lib/prevention/incidents"
@@ -152,7 +154,7 @@ export type Re20PrintDiffusion = {
 type PrintData = {
   incident: {
     id: string; code: string; companyName: string; eventType: string; occurredAt: string; knownAt: string; status: string
-    actualSeverity: string; potentialSeverity?: string; initialNarrative: string; location: string; worksiteName: string
+    actualSeverity: string; potentialSeverity?: string; isFatalOrSerious?: boolean; initialNarrative: string; location: string; worksiteName: string
   }
   workspace: { version: number; data: Re20PublicData; policyVersion: number; updatedAt: string; updatedByUserId: string } | null
   qualityReviews: Array<{
@@ -291,6 +293,10 @@ export function Re20PrintDocument({ data }: { data: PrintData }) {
   const damageFollowups = followups.filter((item) => item.kind === "damage")
   const diffusion = data.diffusions?.[0] ?? null
   const latestReview = qualityReviews[0]
+  // INC-19: «No aplica» (el protocolo no lo pide para este evento) no es «Sin información» (se pide y falta).
+  const applicableTasks = new Set(re20ApplicableTaskIds(incident.eventType, { nearMissPotential: record?.nearMiss?.potential ?? null, isFatalOrSerious: incident.isFatalOrSerious === true }))
+  const definitiveApplies = applicableTasks.has("definitive_report")
+  const treeApplies = re20TreeRequired(incident.eventType, { nearMissPotential: record?.nearMiss?.potential ?? null })
 
   const cargoOf = (review: NonNullable<typeof latestReview>) => {
     const slugs = review.reviewerRole.split(",").map((slug) => slug.trim()).filter(Boolean)
@@ -443,7 +449,9 @@ export function Re20PrintDocument({ data }: { data: PrintData }) {
       </Form>}
 
       {/* RE-20-04 */}
-      <Form code="RE-20-04" title="Investigación definitiva · metodología árbol de causas (D.S. N° 44)">
+      {!definitiveApplies ? <Form code="RE-20-04" title="Investigación definitiva · metodología árbol de causas (D.S. N° 44)">
+        <p className="text-block"><strong>No aplica.</strong> En un accidente de trayecto el protocolo pide sólo los pasos 1 a 3 (aviso y preliminar, declaraciones y DIAT).</p>
+      </Form> : <Form code="RE-20-04" title="Investigación definitiva · metodología árbol de causas (D.S. N° 44)">
         <Section title="1. Identificación del evento">
           <Grid two>
             <Field label="Fecha y hora del evento" value={formatDateTime(incident.occurredAt)} />
@@ -522,7 +530,7 @@ export function Re20PrintDocument({ data }: { data: PrintData }) {
             <Table head={["ID", "Hecho objetivo", "Fuente que lo respalda", "¿Causal?", "¿Requiere verificación?"]} rows={events.map((event) => [event.id, displayValue(event.description), displayValue(event.source), displayValue(event.causal !== false), event.verified ? "No, verificado" : "Sí"])} />
             <h4 className="sub-title">Árbol (desde el hecho final hacia sus antecedentes)</h4>
             <CausalTree events={events} relations={relations} />
-          </> : <p className="muted">El árbol de causas no se registró en este expediente.</p>}
+          </> : <p className="muted">{treeApplies ? "Sin información: el árbol de causas no se registró en este expediente." : "No aplica: en un cuasi accidente de potencial no grave ni fatal el árbol de causas no es obligatorio."}</p>}
           {(definitive?.variations ?? []).length > 0 && <>
             <h4 className="sub-title">7.1 Variaciones respecto del trabajo habitual y barreras</h4>
             <Table head={["Aspecto", "Condición esperada", "Condición real", "Control existente", "Falla o ausencia del control"]} rows={(definitive?.variations ?? []).map((item) => [ASPECT_LABELS[item.aspect] ?? "Otro aspecto", displayValue(item.expected), displayValue(item.actual), displayValue(item.existingControl), displayValue(item.controlFailure)])} />
@@ -616,7 +624,7 @@ export function Re20PrintDocument({ data }: { data: PrintData }) {
           </Grid>
           <p className="note">La plataforma registra fecha y comprobante; no presenta la DIAT ante el organismo administrador.</p>
         </Section>}
-      </Form>
+      </Form>}
 
       {/* RE-20-13 */}
       {latestReview && <Form code="RE-20-13" title="Lista de verificación de calidad de la investigación">

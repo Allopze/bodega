@@ -17,6 +17,7 @@ import {
   NOTIFICATION_CHANNELS,
   NOTIFICATION_CHANNEL_LABELS,
   isNoticeDone,
+  isDeclaredPendingNotice,
   noticeTimingLabel,
   notificationLaneLabel,
   notificationStatusLabel,
@@ -173,8 +174,11 @@ interface NoticeLaneCardProps {
  * folio. La hora no puede ser futura ni anterior a que se conoció el evento.
  */
 function NoticeLaneCard({ lane, incidentId, version, knownAt, nowMs, renderedAt, currentUserName, pending, run }: NoticeLaneCardProps) {
-  const [sentAt, setSentAt] = useState<string | null>(() => renderedAt ?? null)
-  const [channel, setChannel] = useState<NotificationChannel>("telefono")
+  // Aviso declarado al reportar: se precarga la hora y el medio que dijo la persona;
+  // falta lo que lo vuelve evidencia (quién lo recibió y el folio).
+  const declared = isDeclaredPendingNotice(lane)
+  const [sentAt, setSentAt] = useState<string | null>(() => (declared ? lane.sentAt : null) ?? renderedAt ?? null)
+  const [channel, setChannel] = useState<NotificationChannel>(() => (declared && lane.channel ? lane.channel as NotificationChannel : "telefono"))
   const [notifiedBy, setNotifiedBy] = useState(currentUserName)
   const [receivedBy, setReceivedBy] = useState("")
   const [reference, setReference] = useState("")
@@ -212,6 +216,7 @@ function NoticeLaneCard({ lane, incidentId, version, knownAt, nowMs, renderedAt,
         <span className={lane.status === "overdue" ? "font-medium text-[var(--color-danger-ink)]" : "text-[var(--color-text-subtle)]"}>{notificationStatusLabel(lane.status)}</span>
       </div>
       {timing && <p className={cn("text-xs", timing.tone === "late" ? "font-medium text-[var(--color-danger-ink)]" : "text-[var(--color-text-subtle)]")}>{timing.text}</p>}
+      {declared && <p className="text-xs text-[var(--color-warning-ink)]">Declarado al reportar el evento, sin respaldo todavía. Completa quién lo recibió y el folio para que cuente como aviso hecho.</p>}
       {isMandante && !done && <p className="text-xs text-[var(--color-text-subtle)]">Opcional. No tiene plazo legal: sirve si el contrato con la empresa mandante exige avisar.</p>}
       {!done && (
         <div className="grid gap-3 sm:grid-cols-2">

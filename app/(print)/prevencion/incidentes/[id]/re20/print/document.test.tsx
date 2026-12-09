@@ -41,6 +41,17 @@ function render(overrides: Partial<Parameters<typeof Re20PrintDocument>[0]["data
 }
 
 describe("documento imprimible RE-20", () => {
+  it("INC-19: distingue «No aplica» (el protocolo no lo pide) de «Sin información» (falta)", () => {
+    const trayecto = render({ incident: { ...incident, eventType: "commute_accident" } })
+    expect(trayecto).toContain("No aplica.")
+    expect(trayecto).not.toContain("1. Identificación del evento")
+    const cuasi = render({ incident: { ...incident, eventType: "dangerous_incident" }, workspace: { ...baseWorkspace, data: re20PublicDataSchema.parse({ preliminary: { managerName: "Jefa" } }) } })
+    expect(cuasi).toContain("No aplica: en un cuasi accidente")
+    const trabajoSinArbol = render({ workspace: { ...baseWorkspace, data: re20PublicDataSchema.parse({ preliminary: { managerName: "Jefa" } }) } })
+    expect(trabajoSinArbol).toContain("Sin información: el árbol de causas no se registró")
+    expect(trabajoSinArbol).not.toContain("No aplica: en un cuasi")
+  })
+
   it("usa rótulos en español y no deja enums crudos", () => {
     const html = render({ qualityReviews: [review("jefa_chome")] })
     expect(html).toContain("En investigación")

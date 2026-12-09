@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore, useTransition, 
 import { useRouter } from "next/navigation"
 import { CloudArrowUp, CloudSlash, Siren } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
-import { cn, formatDateTime } from "@/lib/utils"
+import { cn, formatDateTime, todayInChile } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -73,14 +73,17 @@ function localDateTimeToIso(date: string, time: string) {
   return value.toISOString()
 }
 
-/** Hora local de hoy (HH:MM); si queda en el futuro, es de ayer: «llamé a las 23:50» dicho a las 00:10. */
-function phoneNoticeIso(date: string, time: string) {
-  const value = new Date(localDateTimeToIso(date, time))
+/**
+ * Hora de hoy (HH:MM) al guardar; si queda en el futuro, es de ayer: «llamé a las
+ * 23:50» dicho a las 00:10. El día sale de ahora, no de cuando se cargó la página.
+ */
+function phoneNoticeIso(time: string) {
+  const value = new Date(localDateTimeToIso(todayInChile(), time))
   if (value.getTime() > Date.now()) value.setDate(value.getDate() - 1)
   return value.toISOString()
 }
 
-export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId, offlineOnly = false, defaultCompanyName = "", roster = EMPTY_ROSTER }: { worksites: WorksiteOption[]; defaultDate: string; defaultTime: string; userId: string; offlineOnly?: boolean; defaultCompanyName?: string; roster?: RosterWorker[] }) {
+export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId, offlineOnly = false, defaultCompanyName = "", roster = EMPTY_ROSTER, preventionPhone = null }: { worksites: WorksiteOption[]; defaultDate: string; defaultTime: string; userId: string; offlineOnly?: boolean; defaultCompanyName?: string; roster?: RosterWorker[]; preventionPhone?: string | null }) {
   const router = useRouter()
   const isOnline = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, getServerOnlineSnapshot)
   const [pending, startTransition] = useTransition()
@@ -241,7 +244,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           isFatalOrSerious: fatalOrSerious,
           seriousCriteria: sendCriteria ? criteria : null,
           suspendedAt: operationsSuspended ? new Date().toISOString() : null,
-          phoneNoticeAt: declaredPhoneNotice ? phoneNoticeIso(defaultDate, phoneTime) : null,
+          phoneNoticeAt: declaredPhoneNotice ? phoneNoticeIso(phoneTime) : null,
           phoneNoticeChannel: declaredPhoneNotice ? "telefono" : null,
           offlineSync: offlineOnly || !navigator.onLine,
           people: personDraftsToPayload(activePeople, { lostTime: actualSeverity === "lost_time" }),
@@ -413,7 +416,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
         )}
         {showEmergencyCard ? (
           <div className="space-y-3 md:col-span-2">
-            <EmergencyCallCard variant={offlineMode ? "offline" : "report"} />
+            <EmergencyCallCard variant={offlineMode ? "offline" : "report"} preventionPhone={preventionPhone} />
             {offlineMode && (
               <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
                 <Checkbox label="Ya llamé por teléfono" checked={phoneCalled} onChange={(event) => setPhoneCalled(event.target.checked)} />
@@ -427,12 +430,13 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           </div>
         ) : gravesOSerio ? (
           <Callout tone="warning" role="alert" className="md:col-span-2">
-            Gravedad grave o fatal: suspende la operación y documenta las medidas inmediatas.
-            {!gravesSinSuspender && " Dejamos marcada «Operación suspendida»."}
+            {askCriteria
+              ? <>Gravedad grave o fatal: suspende la operación y documenta las medidas inmediatas.{!gravesSinSuspender && " Dejamos marcada «Operación suspendida»."}</>
+              : "Gravedad grave o fatal en un accidente de trayecto: documenta las medidas inmediatas. El accidente de trayecto no suspende la faena."}
           </Callout>
         ) : null}
         <Field label="Gravedad real conocida">
-          <Select value={actualSeverity} onValueChange={(value) => { setActualSeverity(value as OfflineIncidentReport["actualSeverity"]); if (["serious", "fatal"].includes(value)) setOperationsSuspended(true) }}>
+          <Select value={actualSeverity} onValueChange={(value) => { setActualSeverity(value as OfflineIncidentReport["actualSeverity"]); if (["serious", "fatal"].includes(value) && askCriteria) setOperationsSuspended(true) }}>
             <SelectTrigger aria-label="Gravedad real conocida"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Sin lesión conocida</SelectItem>

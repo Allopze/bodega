@@ -172,6 +172,15 @@ export interface NoticeLaneLike {
 
 const NOTICE_DONE = new Set(["sent", "acknowledged", "not_required", "authorized"])
 
+/**
+ * Aviso inmediato que la persona DECLARÓ haber hecho al reportar el evento
+ * (hora y medio) pero que aún no tiene folio, quién lo recibió ni evidencia.
+ * No cuenta como hecho: el carril sigue pendiente hasta completarlo.
+ */
+export function isDeclaredPendingNotice(lane: Pick<NoticeLaneLike, "notificationType" | "status" | "sentAt">): boolean {
+  return isImmediateNoticeType(lane.notificationType) && !NOTICE_DONE.has(lane.status) && Boolean(lane.sentAt)
+}
+
 /** El aviso ya se hizo (o no aplica): no queda nada por avisar en este carril. */
 export function isNoticeDone(lane: Pick<NoticeLaneLike, "status">): boolean {
   return NOTICE_DONE.has(lane.status)
@@ -184,6 +193,9 @@ export function isNoticeDone(lane: Pick<NoticeLaneLike, "status">): boolean {
  */
 export function noticeTimingLabel(lane: NoticeLaneLike, knownAt: string, nowMs: number): { text: string; tone: "ok" | "pending" | "late" } {
   if (isImmediateNoticeType(lane.notificationType)) {
+    if (isDeclaredPendingNotice(lane)) {
+      return { text: "Avisado por teléfono según el reporte · falta registrar quién lo recibió y el folio", tone: lane.status === "overdue" ? "late" : "pending" }
+    }
     if (lane.sentAt) {
       const elapsed = Date.parse(lane.sentAt) - Date.parse(knownAt)
       return { text: elapsed <= 0 ? "Avisado al conocerse el evento" : `Avisado a los ${formatElapsed(elapsed)} de conocerse el evento`, tone: "ok" }

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, like, lte, ne, not, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNull, like, lte, ne, not, sql } from "drizzle-orm"
 import { automaticChargeDaysForSeverity } from "@/lib/prevention/charge-days"
 import { totalAbsenceDays } from "@/lib/prevention/absence-allocation"
 import {
@@ -68,7 +68,8 @@ import {
   encryptPreventionPayload,
 } from "@/lib/security/prevention-field-encryption"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
-import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notifications"
+import { logger } from "@/lib/logger"
+import { createNotifications, getUserIdsWithPermissionForWorksite } from "@/lib/services/notifications"
 import { onSafetyIndicatorPeriodReopened } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { invalidateClosedIndicatorPeriodWithClient, type ReopenedPeriodRevocation } from "@/lib/services/prevention-indicadores"
 import { createRiskReviewTriggerWithClient } from "@/lib/services/prevention-risk-legal"
@@ -217,12 +218,21 @@ const reportIncidentSchema = z.object({
   // INC-05 (arts. 73-74 DS 44): sin vínculo al padrón el sexo no se puede copiar,
   // así que quien reporta a un tercero lo declara.
   value.people.forEach((person, index) => {
+    // `sexPendingLegacy` es sólo de la cola sin conexión (reenvío de un borrador
+    // anterior al sexo obligatorio): exige reporte offline con su marca de encolado.
+    if (person.sexPendingLegacy && !(value.offlineSync && value.queuedAt)) {
+      ctx.addIssue({ code: "custom", path: ["people", index, "sexPendingLegacy"], message: "Indica el sexo de la persona (registro art. 73 DS 44)." })
+    }
     if (!person.workerId && !person.sex && !person.sexPendingLegacy) {
       ctx.addIssue({ code: "custom", path: ["people", index, "sex"], message: "Indica el sexo de la persona (registro art. 73 DS 44)." })
     }
   })
   if (new Date(value.knownAt).getTime() < new Date(value.occurredAt).getTime()) {
     ctx.addIssue({ code: "custom", path: ["knownAt"], message: "La hora de conocimiento no puede ser anterior a la ocurrencia." })
+  }
+  // INC-04: el aviso telefónico declarado no puede ser anterior a que se conoció el evento.
+  if (value.phoneNoticeAt && Date.parse(value.phoneNoticeAt) < Date.parse(value.knownAt)) {
+    ctx.addIssue({ code: "custom", path: ["phoneNoticeAt"], message: "La hora del aviso telefónico no puede ser anterior a la hora en que se conoció el evento." })
   }
   const fatalOrSerious = value.isFatalOrSerious || value.actualSeverity === "serious" || value.actualSeverity === "fatal" || reportedSeriousByCriteria(value)
   // INC-06: el accidente de trayecto no suspende la faena.
@@ -646,8 +656,8 @@ async function createNotificationLanes(client: IncidentClient, args: {
   now: string
   /**
    * Aviso telefónico que la persona declaró haber hecho antes de guardar el
-   * reporte (INC-03). Los carriles de aviso inmediato nacen ya enviados, con
-   * esa hora y ese medio.
+   * reporte (INC-03). Los carriles de aviso inmediato nacen pendientes con esa
+   * hora y ese medio precargados: es una declaración, no evidencia.
    */
   phoneNotice?: { at: string; channel: string } | null
 }) {
@@ -663,11 +673,15 @@ async function createNotificationLanes(client: IncidentClient, args: {
       // Los avisos inmediatos (DT/SEREMI) no tienen plazo legal en horas: ver
       // `IMMEDIATE_NOTICE_TYPES`. Sólo DIAT/DIEP llevan el plazo de 24 h.
       deadlineAt: type === "diat" || type === "diep" ? legalDeadline : null,
-      status: declared ? "sent" : "pending",
+      // Lo declarado por quien reporta NO es evidencia: el carril queda
+      // pendiente (con la hora y el medio precargados) hasta que alguien registre
+      // quién lo recibió y el folio. Ni el cierre ni el reinicio lo aceptan antes.
+      status: "pending",
       sentAt: declared ? declared.at : null,
       channel: declared ? declared.channel : null,
-      registeredAt: declared ? args.now : null,
-      evidenceReference: declared ? "Aviso declarado al reportar el evento; falta folio o nombre de quien atendió" : null,
+      registeredAt: null,
+      evidenceReference: null,
+      observations: declared ? "Aviso telefónico declarado al reportar el evento; falta registrar quién lo recibió y el folio." : null,
       administratorName: args.administratorName ?? null,
       responsibleUserId: args.responsibleUserId ?? null,
       createdAt: args.now,
@@ -918,6 +932,25 @@ export async function reportPreventionIncident(args: {
     potentialSeverity: result.incident.potentialSeverity,
     isFatalOrSerious: result.incident.isFatalOrSerious,
   })
+
+  // INC-02: «No lo sé» pide avisar a Prevención ahora. Un reenvío idempotente no repite el aviso.
+  if (!result.idempotentReplay && hasSeriousCriteria && seriousCriteria?.unsure === true) {
+    try {
+      const recipients = (await getUserIdsWithPermissionForWorksite("prevention:incidents:notify", result.incident.worksiteId))
+        .filter((userId) => userId !== args.access.ctx.userId)
+      await createNotifications(recipients, {
+        type: "system_alert",
+        title: `Evento por clasificar: ${result.incident.code}`,
+        body: "Quien lo reportó no sabe si es un accidente grave o fatal. Revísalo ahora y, si corresponde, avisa a la Inspección del Trabajo y a la SEREMI de Salud.",
+        entityType: "prevention_incident",
+        entityId: result.incident.id,
+        entityHref: `/prevencion/incidentes/${result.incident.id}`,
+        dedupeKey: `incident-unsure:${result.incident.id}`,
+      })
+    } catch (error) {
+      logger.error("[prevention-incidents] no se pudo avisar a Prevención del «No lo sé»", error)
+    }
+  }
 
   return result
 }
@@ -1620,12 +1653,16 @@ export function assertIncidentTransition(args: {
   if (args.toStatus === "closed") {
     if (incidentRequiresInvestigation(args.incident) && !args.investigationCompleted) throw new Error("No se puede cerrar sin investigación completada.")
     if (args.capaStatuses.some((status) => status !== "closed")) throw new Error("Todas las acciones CAPA deben estar cerradas.")
-    const blocked = args.notificationLanes.filter((lane) => !["sent", "acknowledged", "not_required", "authorized"].includes(lane.status))
+    // El aviso al mandante es opcional de verdad: ni bloquea el cierre ni exige
+    // evidencia mientras no se haya enviado. Una vez enviado, `recordPreventionIncidentNotification`
+    // ya exigió su evidencia.
+    const closingLanes = args.notificationLanes.filter((lane) => lane.notificationType !== "mandante")
+    const blocked = closingLanes.filter((lane) => !["sent", "acknowledged", "not_required", "authorized"].includes(lane.status))
     if (blocked.length > 0) throw new Error("No se puede cerrar con denuncias, notificaciones o reinicio pendientes/atrasados.")
     // El carril de reinicio YA NO está exento: desde NORM-06 su autorización
     // exige evidencia de la autoridad, así que el cierre puede verificarla como
     // a cualquier otro carril.
-    const missingEvidence = args.notificationLanes.filter((lane) => lane.status !== "not_required" && !lane.evidenceReference)
+    const missingEvidence = closingLanes.filter((lane) => lane.status !== "not_required" && !lane.evidenceReference)
     if (missingEvidence.length > 0) throw new Error("Las denuncias/notificaciones requieren evidencia antes del cierre.")
     /* Quinta compuerta, y la única sobre personas: quien completó la
      * investigación no la da por cerrada. Las otras cuatro miran el estado del
@@ -2181,6 +2218,9 @@ export async function markOverdueIncidentNotifications(args: {
     .where(and(
       inArray(preventionIncidentNotifications.status, ["pending", "overdue"]),
       inArray(preventionIncidentNotifications.notificationType, [...IMMEDIATE_NOTICE_TYPES]),
+      // Un aviso declarado por teléfono al reportar no se escala como «sin avisar»
+      // (sigue pendiente, pero de completar folio y receptor).
+      isNull(preventionIncidentNotifications.sentAt),
       lte(preventionIncidents.knownAt, escalationCutoff),
       ne(preventionIncidents.status, "closed"),
     ))

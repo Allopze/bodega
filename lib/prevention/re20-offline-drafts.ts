@@ -6,7 +6,7 @@
  *
  * Es el mismo contrato que la cola de inspecciones: sin frase, sin cifrado
  * propio y sin pantallas de apertura. Cada entrada lleva su `ownerUserId` y
- * nadie lee ni escribe las de otra persona; al cerrar sesión
+ * nadie lee ni escribe las de otra persona (la pantalla pública sólo cuenta las ajenas, sin mostrarlas); al cerrar sesión
  * `purgeRe20OfflineDrafts()` vacía todo el almacén (un equipo de faena se
  * comparte, y nada de lo pendiente debe sobrevivir al cambio de usuario).
  *
@@ -174,26 +174,51 @@ export async function deleteRe20OfflineDraft(userId: string, id: string) {
 }
 
 /**
- * De quién es lo último que se guardó en este equipo, o `null` si no hay nada.
- * La pantalla pública sin conexión no tiene sesión: muestra el trabajo de esta
- * persona (al cerrar sesión el almacén se vacía, así que es casi siempre la única).
+ * Cuántos borradores hay en este equipo por dueño. Sólo cuenta: no entrega
+ * ningún contenido, para poder avisar «hay N de otra cuenta» sin mostrarlos.
  */
-export async function lastRe20OfflineDraftOwner(): Promise<string | null> {
+export async function countRe20OfflineDraftsByOwner(): Promise<Record<string, number>> {
   const database = await openDatabase()
   try {
     const all = await requestResult(database.transaction(STORE).objectStore(STORE).getAll()) as StoredDraft[]
-    let latest: StoredDraft | null = null
-    for (const entry of all) {
-      if (!latest || entry.updatedAt > latest.updatedAt) latest = entry
-    }
-    return latest?.ownerUserId ?? null
+    const counts: Record<string, number> = {}
+    for (const entry of all) counts[entry.ownerUserId] = (counts[entry.ownerUserId] ?? 0) + 1
+    return counts
   } finally {
     database.close()
   }
 }
 
+const VERIFIED_USER_KEY = "chome-re20-offline-verified-user"
+/** Un turno: sin red, la última persona verificada vale este tiempo. */
+export const RE20_VERIFIED_USER_TTL_MS = 12 * 60 * 60_000
+
+/** Marca a la persona cuya sesión se verificó con red (para trabajar sin conexión después). */
+export function rememberRe20VerifiedUser(userId: string, now = Date.now()) {
+  try { localStorage.setItem(VERIFIED_USER_KEY, JSON.stringify({ userId, verifiedAt: new Date(now).toISOString() })) } catch { /* sin localStorage: no hay marca */ }
+}
+
+/** La persona verificada hace menos de 12 h, o `null` (sin marca o vencida). */
+export function recentRe20VerifiedUser(now = Date.now()): string | null {
+  try {
+    const raw = localStorage.getItem(VERIFIED_USER_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { userId?: unknown; verifiedAt?: unknown }
+    if (typeof parsed.userId !== "string" || typeof parsed.verifiedAt !== "string") return null
+    const age = now - Date.parse(parsed.verifiedAt)
+    return Number.isFinite(age) && age >= 0 && age <= RE20_VERIFIED_USER_TTL_MS ? parsed.userId : null
+  } catch {
+    return null
+  }
+}
+
+export function clearRe20VerifiedUser() {
+  try { localStorage.removeItem(VERIFIED_USER_KEY) } catch { /* no-op */ }
+}
+
 /** Vacía TODOS los borradores de este equipo, de cualquier persona (cierre de sesión). Devuelve cuántos había. */
 export async function purgeRe20OfflineDrafts(): Promise<number> {
+  clearRe20VerifiedUser()
   if (typeof indexedDB === "undefined") return 0
   const database = await openDatabase()
   try {

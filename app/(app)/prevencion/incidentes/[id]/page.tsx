@@ -31,6 +31,7 @@ import {
   type NotificationChannel,
 } from "@/lib/prevention/incidents"
 import { EmergencyCallCard } from "@/components/prevention/emergency-call-card"
+import { getPreventionCompanyProfile } from "@/lib/services/system-settings"
 import {
   getPreventionIncidentDetail,
   getPreventionIncidentRe20SensitivePayload,
@@ -131,6 +132,8 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
   const nowMs = new Date().getTime()
   const hasOverdue = hasOverdueNotice(bundle.notifications, nowMs)
   const pendingImmediateNotice = bundle.notifications.some((lane) => isImmediateNoticeType(lane.notificationType) && !isNoticeDone(lane))
+  // INC-01: «Llamar a Prevención» en la tarjeta, si Prevención declaró su teléfono en Departamento.
+  const preventionPhone = pendingImmediateNotice ? (await getPreventionCompanyProfile().catch(() => null))?.preventionPhone || null : null
   const restartLane = bundle.notifications.find((lane) => lane.notificationType === "restart_authorization")
   const responsibles = can(session, "prevention:incidents:triage")
     ? await listIncidentNotificationResponsibles(access, incident.worksiteId)
@@ -198,7 +201,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
           <p className="text-xs text-[var(--color-text-subtle)]">Código anterior: {incident.legacyCode}</p>
         )}
         {/* INC-01: grave o fatal con aviso a la autoridad pendiente: qué hacer y a quién llamar, arriba de todo. */}
-        {pendingImmediateNotice && <EmergencyCallCard variant="detail" />}
+        {pendingImmediateNotice && <EmergencyCallCard variant="detail" preventionPhone={preventionPhone} />}
         <section className={cn(cardSurface(), "grid gap-4 p-4 md:grid-cols-2 lg:grid-cols-4")}>
           <div><p className="text-eyebrow">Estado</p><MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} className="mt-2" /></div>
           <div><p className="text-eyebrow">Ocurrencia</p><p className="mt-2 text-sm font-medium">{dateTime(incident.occurredAt)}</p></div>

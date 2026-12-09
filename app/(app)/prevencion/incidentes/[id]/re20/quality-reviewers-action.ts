@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { preventionIncidents } from "@/db/schema"
 import { guardPermission } from "@/lib/auth/can"
+import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { scopeAllows } from "@/lib/services/prevention-incident-access"
 import { listPermissionHolders, type PermissionHoldersResult } from "@/lib/services/permission-holders"
 
 /**
@@ -23,7 +25,8 @@ export async function listRe20QualityReviewersAction(
     .from(preventionIncidents)
     .where(eq(preventionIncidents.id, incidentId))
     .limit(1)
-  if (!incident) return { ok: false }
+  // INC-24: sin alcance sobre la faena del incidente no se revela quién revisa allí.
+  if (!incident || !scopeAllows(resolveWorksiteScope(guard.session), incident.worksiteId)) return { ok: false }
   const holders = await listPermissionHolders({
     permission: "prevention:incidents:review_quality",
     worksiteId: incident.worksiteId,

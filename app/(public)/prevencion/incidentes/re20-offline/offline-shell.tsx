@@ -7,10 +7,13 @@ import { Callout } from "@/components/ui/callout"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { toast } from "@/lib/toast"
-import { purgeIncidentOfflineData } from "@/app/(app)/prevencion/incidentes/reportar/offline-incident-queue"
 import { cn, formatDateTime } from "@/lib/utils"
 import {
-  lastRe20OfflineDraftOwner,
+  countRe20OfflineDraftsByOwner,
+  clearRe20VerifiedUser,
+  deleteRe20OfflineDraft,
+  recentRe20VerifiedUser,
+  rememberRe20VerifiedUser,
   listRe20OfflineDrafts,
   type OfflineDraft,
 } from "@/lib/prevention/re20-offline-drafts"
@@ -29,14 +32,35 @@ function currentChileDateTime() {
 }
 
 /**
- * Trabajo sin conexión de Incidentes / RE-20, sin sesión: muestra directamente
- * lo que quedó guardado en este equipo por la última persona que trabajó aquí.
- * No hay frase ni desbloqueo; para enviarlo hay que abrir la aplicación con
- * sesión y conexión (el cierre de sesión vacía este almacén).
+ * Resultado de verificar la sesión: `user` (sesión viva), `none` (el servidor
+ * dice que no hay sesión) o `network` (no se pudo preguntar: sin red o error del
+ * servidor). La pantalla es pública: sin una persona verificada no se muestra ni
+ * se envía nada de nadie (INC-10).
+ */
+async function verifySession(): Promise<{ kind: "user"; userId: string } | { kind: "none" } | { kind: "network" }> {
+  try {
+    const response = await fetch("/api/auth/session", { cache: "no-store", credentials: "same-origin" })
+    if (response.status === 401 || response.status === 403) return { kind: "none" }
+    if (!response.ok) return { kind: "network" }
+    const body = await response.json() as { user?: { id?: unknown } } | null
+    return typeof body?.user?.id === "string" && body.user.id ? { kind: "user", userId: body.user.id } : { kind: "none" }
+  } catch {
+    return { kind: "network" }
+  }
+}
+
+/**
+ * Trabajo sin conexión de Incidentes / RE-20. Sólo muestra los borradores de la
+ * persona cuya sesión se verifica contra el servidor; los de otra cuenta (o
+ * todos, si no hay sesión verificable) quedan guardados y esperando a su dueña:
+ * aquí sólo se informa cuántos son, sin mostrar su contenido ni borrarlos.
  */
 export function Re20OfflineShell() {
   const [loaded, setLoaded] = useState(false)
   const [ownerUserId, setOwnerUserId] = useState<string | null>(null)
+  const [sessionVerified, setSessionVerified] = useState(false)
+  /** Borradores de otras cuentas (o todos si no se verificó la sesión): sólo el conteo. */
+  const [foreignCount, setForeignCount] = useState(0)
   const [drafts, setDrafts] = useState<Array<OfflineDraft<unknown>>>([])
   const [workspaceDrafts, setWorkspaceDrafts] = useState<Array<OfflineDraft<Re20LocalDraft>>>([])
   const [selectedDraftId, setSelectedDraftId] = useState("")
@@ -47,8 +71,22 @@ export function Re20OfflineShell() {
 
   const load = useCallback(async () => {
     try {
-      const owner = await lastRe20OfflineDraftOwner()
+      const session = await verifySession()
+      let sessionUserId: string | null = null
+      if (session.kind === "user") {
+        sessionUserId = session.userId
+        rememberRe20VerifiedUser(session.userId)
+      } else if (session.kind === "none") {
+        clearRe20VerifiedUser()
+      } else {
+        // Sin red: vale la última persona verificada en este turno (12 h).
+        sessionUserId = recentRe20VerifiedUser()
+      }
+      const counts = await countRe20OfflineDraftsByOwner()
+      const owner = sessionUserId && counts[sessionUserId] ? sessionUserId : null
       const stored = owner ? await listRe20OfflineDrafts<unknown>(owner) : []
+      setSessionVerified(sessionUserId !== null)
+      setForeignCount(Object.entries(counts).filter(([id]) => id !== sessionUserId).reduce((sum, [, n]) => sum + n, 0))
       const workspaces = stored.filter((draft): draft is OfflineDraft<Re20LocalDraft> => draft.kind === "incident_workspace")
       setOwnerUserId(owner)
       setDrafts(stored)
@@ -66,12 +104,12 @@ export function Re20OfflineShell() {
     void load()
   }, [load])
 
-  /** Equipo compartido: borra lo de cualquier persona que haya trabajado aquí (INC-10). */
+  /** Borra sólo lo de la persona con sesión verificada: lo de otras cuentas espera a su dueña. */
   async function purgeLocalData() {
     setPurging(true)
     try {
-      await purgeIncidentOfflineData()
-      toast.success("Se borró lo guardado en este equipo")
+      if (ownerUserId) for (const draft of drafts) await deleteRe20OfflineDraft(ownerUserId, draft.id)
+      toast.success("Se borró lo tuyo guardado en este equipo")
       setShowOfflineReportForm(false)
       await load()
     } catch (error) {
@@ -95,10 +133,20 @@ export function Re20OfflineShell() {
         <p className="max-w-3xl text-sm text-[var(--color-text-muted)]">Aquí sigues los borradores de investigación y los reportes guardados en este equipo. Para enviarlos, abre la aplicación con sesión y conexión. No cierres sesión hasta entonces: al cerrarla, lo guardado aquí se borra.</p>
       </header>
 
+      {loaded && foreignCount > 0 && (
+        <Callout tone="warning" role="status" title="Hay trabajo guardado de otra cuenta en este equipo">
+          <p>
+            {sessionVerified
+              ? `Hay ${foreignCount} ${foreignCount === 1 ? "registro guardado" : "registros guardados"} de otra cuenta en este equipo. No se muestran ni se envían con tu sesión: quedan esperando a su dueña. Para enviarlos, que inicie sesión con esa cuenta.`
+              : `Hay ${foreignCount} ${foreignCount === 1 ? "registro guardado" : "registros guardados"} en este equipo y no se pudo comprobar de quién es la sesión actual (sin conexión o sin sesión iniciada, o la última verificación tiene más de 12 horas). No se muestran ni se envían. Abre esta pantalla con conexión y sesión iniciada para verlos y enviarlos.`}
+          </p>
+        </Callout>
+      )}
+
       {loaded && !ownerUserId && (
         <EmptyState
           align="start"
-          title="No hay trabajo guardado en este equipo"
+          title={foreignCount > 0 ? "No hay trabajo tuyo guardado en este equipo" : "No hay trabajo guardado en este equipo"}
           description="Lo que escribas sin conexión en un reporte o en un expediente de investigación se guarda aquí solo. Para tener un expediente a mano, ábrelo con conexión y sigue trabajando aunque se corte la señal."
           action={<Button asChild variant="secondary" size="sm"><Link href="/prevencion/incidentes">Ir a incidentes</Link></Button>}
         />
@@ -107,7 +155,7 @@ export function Re20OfflineShell() {
       {ownerUserId && <>
         <Callout tone="warning" role="status" title="Este equipo guarda casos abiertos">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p>Lo que ves aquí lo guardó la última persona que trabajó en este equipo, sin pedir sesión. Si no es tuyo, no lo uses: bórralo.</p>
+            <p>Lo que ves aquí lo guardaste tú con tu sesión actual. Lo guardado por otras cuentas no se muestra.</p>
             <Button type="button" size="sm" variant="ghost-danger" onClick={() => setConfirmingPurge(true)}>Borrar lo guardado en este equipo</Button>
           </div>
         </Callout>
@@ -115,7 +163,7 @@ export function Re20OfflineShell() {
           open={confirmingPurge}
           onOpenChange={setConfirmingPurge}
           title="Borrar lo guardado en este equipo"
-          description="Se borran los reportes sin enviar y los borradores de investigación de este equipo. Lo que no se haya enviado se pierde y no se puede deshacer."
+          description="Se borran tus reportes sin enviar y tus borradores de investigación en este equipo (lo de otras cuentas no se toca). Lo que no se haya enviado se pierde y no se puede deshacer."
           confirmLabel="Borrar todo"
           variant="destructive"
           loading={purging}

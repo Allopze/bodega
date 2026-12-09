@@ -64,7 +64,7 @@ beforeEach(async () => {
   ])
 })
 
-async function reportWith(people: Array<{ workerId: string | null; sex?: "male" | "female" | "other" | null; sexPendingLegacy?: boolean }>, submission: string) {
+async function reportWith(people: Array<{ workerId: string | null; sex?: "male" | "female" | "other" | null; sexPendingLegacy?: boolean }>, submission: string, opts: { directLegacy?: boolean } = {}) {
   const { reportPreventionIncident } = await import("@/lib/services/prevention-incidents")
   const res = await reportPreventionIncident({
     access,
@@ -79,6 +79,8 @@ async function reportWith(people: Array<{ workerId: string | null; sex?: "male" 
       initialNarrative: "Golpe con herramienta",
       actualSeverity: "medical_treatment",
       potentialSeverity: "medium",
+      // `sexPendingLegacy` sólo lo acepta un reenvío de la cola sin conexión (B4).
+      ...(people.some((person) => person.sexPendingLegacy) && !opts.directLegacy ? { offlineSync: true, queuedAt: new Date().toISOString() } : {}),
       people: people.map((person, index) => ({
         ...person,
         displayLabel: `Persona ${index + 1}`,
@@ -124,6 +126,10 @@ describe("sexo del trabajador en el incidente", () => {
   it("un borrador antiguo marcado entra sin sexo y queda pendiente", async () => {
     const people = await reportWith([{ workerId: null, sexPendingLegacy: true }], "sub-sex-legacy")
     expect(people.map((person) => person.sex)).toEqual([null])
+  })
+
+  it("B4: `sexPendingLegacy` desde un reporte directo (sin cola offline) se rechaza", async () => {
+    await expect(reportWith([{ workerId: null, sexPendingLegacy: true }], "sub-sex-legacy-directo", { directLegacy: true })).rejects.toThrow(/sexo/i)
   })
 
   it("el padrón rechaza un valor fuera del catálogo", async () => {

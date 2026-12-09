@@ -265,6 +265,18 @@ describe("IncidentReportForm", () => {
     expect(screen.queryByRole("link", { name: /Llamar al 600 42 000 22/ })).toBeNull()
   })
 
+  it("H12: un trayecto con gravedad «Grave» no marca ni anuncia la suspensión de la operación", async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    renderForm()
+    fireEvent.click(screen.getByRole("combobox", { name: "Tipo de evento" }))
+    fireEvent.click(await screen.findByRole("option", { name: "Accidente de trayecto" }))
+    fireEvent.click(screen.getByRole("combobox", { name: "Gravedad real conocida" }))
+    fireEvent.click(await screen.findByRole("option", { name: "Grave" }))
+    expect((screen.getByRole("checkbox", { name: "Operación suspendida" }) as HTMLInputElement).checked).toBe(false)
+    expect(screen.getByRole("alert")).toHaveTextContent(/no suspende la faena/)
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/Dejamos marcada/)
+  })
+
   it("sin conexión con un grave muestra la tarjeta y guarda la hora de la llamada declarada", async () => {
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
     try {
@@ -279,6 +291,9 @@ describe("IncidentReportForm", () => {
       const queued = (queueIncidentReport.mock.calls as unknown as Array<[string, Record<string, unknown>]>).at(-1)![1]
       expect(queued.phoneNoticeChannel).toBe("telefono")
       expect(typeof queued.phoneNoticeAt).toBe("string")
+      // H6: el día sale de ahora, no de la fecha con que se cargó la página (2026-08-07).
+      expect(new Date(queued.phoneNoticeAt as string).getFullYear()).toBeGreaterThan(2026 - 1)
+      expect(queued.phoneNoticeAt).not.toMatch(/^2026-08-0[67]/)
     } finally {
       onLine.mockRestore()
     }

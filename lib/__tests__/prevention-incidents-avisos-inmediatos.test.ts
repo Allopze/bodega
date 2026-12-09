@@ -332,17 +332,56 @@ describe("INC-23 — la suspensión guarda hora y responsable", () => {
 })
 
 describe("aviso telefónico declarado al reportar (INC-03 → carriles)", () => {
-  it("los carriles de DT y SEREMI nacen enviados con la hora y el medio declarados", async () => {
+  it("lo declarado nace PENDIENTE (hora y medio precargados), sin evidencia, y no cuenta para cerrar ni reiniciar (H2)", async () => {
+    const { assertIncidentTransition, authorizePreventionIncidentRestart } = await import("@/lib/services/prevention-incidents")
     const phoneNoticeAt = new Date(new Date(KNOWN_AT).getTime() + 5 * 60_000).toISOString()
     const incident = await report({ ...GRAVE, phoneNoticeAt, phoneNoticeChannel: "telefono" })
     const lanes = await lanesOf(incident.id)
     for (const type of ["fatal_dt", "fatal_seremi"] as const) {
-      expect(lanes[type]).toMatchObject({ status: "sent", channel: "telefono" })
+      expect(lanes[type]).toMatchObject({ status: "pending", channel: "telefono", evidenceReference: null, registeredAt: null })
       expect(new Date(lanes[type]!.sentAt!).toISOString()).toBe(phoneNoticeAt)
-      expect(lanes[type]!.registeredAt).not.toBeNull()
     }
     expect(lanes.diat!.status).toBe("pending")
     expect(lanes.restart_authorization!.status).toBe("pending")
+    // Compuerta de cierre: el carril declarado sigue bloqueando.
+    expect(() => assertIncidentTransition({
+      incident: { status: "pending_verification", eventType: "work_accident", actualSeverity: "serious", potentialSeverity: "critical", isFatalOrSerious: true, immediateMeasures: "Área aislada y atención" },
+      toStatus: "closed", permissions: ALL_PERMISSIONS, investigationCompleted: true, investigationCompletedByUserId: "otro", actorUserId: USER_ID,
+      capaStatuses: ["closed"],
+      notificationLanes: Object.values(lanes).map((lane) => ({ notificationType: lane.notificationType, status: lane.status, evidenceReference: lane.evidenceReference })),
+    })).toThrow(/pendientes|evidencia/)
+    // Y el reinicio exige la evidencia real, no la declaración.
+    await expect(authorizePreventionIncidentRestart({
+      access: access(),
+      input: { incidentId: incident.id, expectedVersion: incident.version, authorityName: "Inspección", authorizationReference: "R-1", authorizationDate: "2026-12-01", reason: "Medidas verificadas", evidenceReference: "Acta" },
+    })).rejects.toThrow()
+    // Completarlo con folio y receptor lo vuelve evidencia.
+    const { recordPreventionIncidentNotification } = await import("@/lib/services/prevention-incidents")
+    await recordPreventionIncidentNotification({
+      access: access(),
+      input: { incidentId: incident.id, expectedVersion: incident.version, notificationType: "fatal_dt", sentAt: phoneNoticeAt, channel: "telefono", receivedByName: "Inspector Pérez", evidenceReference: "Folio IT-55" },
+    })
+    expect((await lanesOf(incident.id)).fatal_dt).toMatchObject({ status: "sent", evidenceReference: "Folio IT-55" })
+  })
+
+  it("un aviso declarado no se escala como «sin avisar» a la hora, pero uno no declarado sí", async () => {
+    const { markOverdueIncidentNotifications } = await import("@/lib/services/prevention-incidents")
+    const phoneNoticeAt = new Date(new Date(KNOWN_AT).getTime() + 5 * 60_000).toISOString()
+    const declared = await report({ ...GRAVE, phoneNoticeAt, phoneNoticeChannel: "telefono", clientSubmissionId: "decl-esc-1" })
+    const late = new Date(new Date(KNOWN_AT).getTime() + 3 * 3_600_000)
+    await markOverdueIncidentNotifications({ now: late })
+    const lanes = await lanesOf(declared.id)
+    expect(lanes.fatal_dt!.status).toBe("pending")
+    // Control: sin declaración, el mismo reloj sí lo escala.
+    const undeclared = await report({ ...GRAVE, clientSubmissionId: "decl-esc-2" })
+    await markOverdueIncidentNotifications({ now: late })
+    expect((await lanesOf(undeclared.id)).fatal_dt!.status).toBe("overdue")
+  })
+
+  it("la hora del aviso declarado no puede ser anterior a que se conoció el evento (H6)", async () => {
+    const before = new Date(new Date(KNOWN_AT).getTime() - 5 * 60_000).toISOString()
+    await expect(report({ ...GRAVE, phoneNoticeAt: before, phoneNoticeChannel: "telefono", clientSubmissionId: "decl-before" }))
+      .rejects.toThrow(/anterior a la hora en que se conoció/)
   })
 })
 
@@ -360,6 +399,18 @@ describe("carril opcional al mandante", () => {
       input: { incidentId: incident.id, expectedVersion: withLane.version, notificationType: "mandante", sentAt: KNOWN_AT, channel: "correo", evidenceReference: "Correo al administrador de contrato" },
     })
     expect((await lanesOf(incident.id)).mandante).toMatchObject({ status: "sent", channel: "correo" })
+  })
+
+  it("pendiente, NO bloquea el cierre ni exige evidencia (H3)", async () => {
+    const { assertIncidentTransition } = await import("@/lib/services/prevention-incidents")
+    const closing = (lanes: Array<{ notificationType: string; status: string; evidenceReference: string | null }>) => assertIncidentTransition({
+      incident: { status: "pending_verification", eventType: "work_accident", actualSeverity: "lost_time", potentialSeverity: "high", isFatalOrSerious: false, immediateMeasures: "Área aislada y atención" },
+      toStatus: "closed", permissions: ALL_PERMISSIONS, investigationCompleted: true, investigationCompletedByUserId: "otro", actorUserId: USER_ID,
+      capaStatuses: ["closed"], notificationLanes: lanes,
+    })
+    expect(() => closing([{ notificationType: "diat", status: "sent", evidenceReference: "folio" }, { notificationType: "mandante", status: "pending", evidenceReference: null }])).not.toThrow()
+    // Los obligatorios siguen bloqueando.
+    expect(() => closing([{ notificationType: "diat", status: "pending", evidenceReference: null }, { notificationType: "mandante", status: "pending", evidenceReference: null }])).toThrow()
   })
 
   it("requiere el permiso de notificar", async () => {

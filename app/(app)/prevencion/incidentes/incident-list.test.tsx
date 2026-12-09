@@ -200,7 +200,7 @@ function TopBarSearch({ value }: { value: string }) {
 }
 
 describe("lista de incidentes — el plazo legal vencido llega a la fila", () => {
-  it("la fila marcada como atrasada dice «Plazo legal vencido»; la que no lo está no lo dice", () => {
+  it("la fila marcada como atrasada dice «Aviso atrasado» (no «plazo legal»: el aviso inmediato no tiene plazo legal); la que no lo está no lo dice", () => {
     renderList({
       incidents: [
         incident({ id: "inc-1", code: "INC-0001", hasOverdueNotifications: true }),
@@ -209,9 +209,9 @@ describe("lista de incidentes — el plazo legal vencido llega a la fila", () =>
     })
 
     // La tabla y la tarjeta móvil se pintan juntas en el DOM: al menos una lo dice.
-    expect(screen.getAllByText("Plazo legal vencido").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Aviso atrasado").length).toBeGreaterThan(0)
     const row = screen.getAllByText("INC-0002")[0]!.closest("tr")!
-    expect(within(row).queryByText("Plazo legal vencido")).toBeNull()
+    expect(within(row).queryByText("Aviso atrasado")).toBeNull()
   })
 })
 

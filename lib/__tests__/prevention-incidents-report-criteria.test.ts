@@ -26,6 +26,15 @@ vi.mock("@/db", () => ({
   },
 }))
 
+const notifyMocks = vi.hoisted(() => ({
+  createNotifications: vi.fn(async () => {}),
+  getUserIdsWithPermissionForWorksite: vi.fn(async () => ["u-crit-1", "u-prevencion"]),
+}))
+vi.mock("@/lib/services/notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/notifications")>()),
+  ...notifyMocks,
+}))
+
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
@@ -104,6 +113,22 @@ describe("criterios de grave en el alta (INC-02)", () => {
     const res = await report({ seriousCriteria: { unsure: true } })
     expect(res.incident.isFatalOrSerious).toBe(false)
     expect(res.incident.seriousCriteria).toEqual({ unsure: true })
+  })
+
+  it("«No lo sé» avisa a quienes pueden notificar en la faena (no a quien reporta) una sola vez (H5)", async () => {
+    notifyMocks.createNotifications.mockClear()
+    const submission = "sub-unsure-notify-1"
+    const res = await report({ clientSubmissionId: submission, seriousCriteria: { unsure: true } })
+    expect(notifyMocks.createNotifications).toHaveBeenCalledTimes(1)
+    const [recipients, payload] = notifyMocks.createNotifications.mock.calls[0] as unknown as [string[], { entityId: string; entityHref: string }]
+    expect(recipients).toEqual(["u-prevencion"])
+    expect(payload.entityId).toBe(res.incident.id)
+    // Reenvío idempotente de la cola offline: no repite el aviso.
+    await report({ clientSubmissionId: submission, seriousCriteria: { unsure: true } })
+    expect(notifyMocks.createNotifications).toHaveBeenCalledTimes(1)
+    // Sin «No lo sé» no avisa.
+    await report({})
+    expect(notifyMocks.createNotifications).toHaveBeenCalledTimes(1)
   })
 
   it("en accidente de trayecto los criterios no aplican", async () => {

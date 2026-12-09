@@ -174,7 +174,7 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
               status={(
                 <div className="flex flex-col items-end gap-1">
                   <MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} />
-                  {incident.hasOverdueNotifications && <MetaBadge meta={{ label: "Plazo legal vencido", variant: "danger" }} />}
+                  {incident.hasOverdueNotifications && <MetaBadge meta={{ label: "Aviso atrasado", variant: "danger" }} />}
                 </div>
               )}
             >
@@ -197,7 +197,7 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
               <TableCell><p className="font-medium">{incident.worksiteName}</p><p className="text-xs text-[var(--color-text-subtle)]">{incident.companyName}</p></TableCell>
               <TableCell><p className="tabular-nums">{formatDateTime(incident.occurredAt)}</p><p className="max-w-56 truncate text-xs text-[var(--color-text-subtle)]">{incident.location}</p></TableCell>
               <TableCell><MetaBadge meta={{ label: `${INCIDENT_SEVERITY_LABELS[incident.actualSeverity] ?? incident.actualSeverity}`, variant: incident.isFatalOrSerious ? "danger" : "default" }} /><p className="mt-1 text-xs text-[var(--color-text-subtle)]">Potencial {INCIDENT_SEVERITY_LABELS[incident.potentialSeverity] ?? incident.potentialSeverity}</p></TableCell>
-              <TableCell><MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} />{incident.hasOverdueNotifications && <p className="mt-1 text-xs font-medium text-[var(--color-danger-ink)]">Plazo legal vencido</p>}</TableCell>
+              <TableCell><MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} />{incident.hasOverdueNotifications && <p className="mt-1 text-xs font-medium text-[var(--color-danger-ink)]">Aviso atrasado</p>}</TableCell>
               <TableCell><NextActionCell incident={incident} /></TableCell>
             </TableRow>
           )

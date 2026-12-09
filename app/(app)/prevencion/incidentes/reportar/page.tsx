@@ -6,7 +6,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { listIncidentWorksites } from "@/lib/services/prevention-incidents"
 import { listIncidentRoster } from "@/lib/services/prevention-incident-people"
-import { getCompanyProfile } from "@/lib/services/system-settings"
+import { getCompanyProfile, getPreventionCompanyProfile } from "@/lib/services/system-settings"
 import { todayInChile } from "@/lib/utils"
 import { IncidentReportForm } from "./incident-report-form"
 import { Re20PwaRegister } from "@/components/pwa/re20-pwa-register"
@@ -30,6 +30,8 @@ export default async function ReportIncidentPage() {
   // «Empresa o empleador»: las faenas no guardan razón social, así que se precarga la de
   // la empresa (perfil de la organización); la persona la corrige si reporta por otra.
   const defaultCompanyName = (await getCompanyProfile().catch(() => null))?.name ?? ""
+  // INC-01: «Llamar a Prevención» en la tarjeta de aviso inmediato, si Prevención declaró su teléfono.
+  const preventionPhone = (await getPreventionCompanyProfile().catch(() => null))?.preventionPhone || null
   // INC-05: dotación de cada faena para elegir a las personas involucradas.
   const roster = await listIncidentRoster(worksites.map((worksite) => worksite.id))
   const now = new Date()
@@ -49,7 +51,7 @@ export default async function ReportIncidentPage() {
           { label: "Reportar" },
         ]} />}
       />
-      <IncidentReportForm worksites={worksites} defaultDate={defaultDate} defaultTime={defaultTime} userId={session.user.id} defaultCompanyName={defaultCompanyName} roster={roster} />
+      <IncidentReportForm worksites={worksites} defaultDate={defaultDate} defaultTime={defaultTime} userId={session.user.id} defaultCompanyName={defaultCompanyName} roster={roster}  preventionPhone={preventionPhone} />
     </PageContainer>
   )
 }

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   deleteRe20OfflineDraft,
   getRe20OfflineDraft,
-  lastRe20OfflineDraftOwner,
+  countRe20OfflineDraftsByOwner,
   listRe20OfflineDrafts,
   purgeRe20OfflineDrafts,
   putRe20OfflineDraft,
@@ -65,16 +65,15 @@ describe("almacén de borradores RE-20 por usuario", () => {
     expect(await purgeRe20OfflineDrafts()).toBe(2)
     expect(await listRe20OfflineDrafts(ANA)).toEqual([])
     expect(await listRe20OfflineDrafts(BETO)).toEqual([])
-    expect(await lastRe20OfflineDraftOwner()).toBeNull()
+    expect(await countRe20OfflineDraftsByOwner()).toEqual({})
   })
 
-  it("el último dueño es de quien guardó lo más reciente", async () => {
-    expect(await lastRe20OfflineDraftOwner()).toBeNull()
-    await putRe20OfflineDraft(ANA, { ...draft("a-1"), updatedAt: "2026-10-20T10:00:00.000Z" })
-    await putRe20OfflineDraft(BETO, { ...draft("b-1"), updatedAt: "2026-10-20T11:00:00.000Z" })
-    expect(await lastRe20OfflineDraftOwner()).toBe(BETO)
-    await putRe20OfflineDraft(ANA, { ...draft("a-2"), updatedAt: "2026-10-20T12:00:00.000Z" })
-    expect(await lastRe20OfflineDraftOwner()).toBe(ANA)
+  it("cuenta los borradores por dueño sin entregar su contenido", async () => {
+    expect(await countRe20OfflineDraftsByOwner()).toEqual({})
+    await putRe20OfflineDraft(ANA, draft("a-1"))
+    await putRe20OfflineDraft(ANA, draft("a-2"))
+    await putRe20OfflineDraft(BETO, draft("b-1"))
+    expect(await countRe20OfflineDraftsByOwner()).toEqual({ [ANA]: 2, [BETO]: 1 })
   })
 
   it("al abrirse borra la base antigua de la bóveda cifrada con frase", async () => {
