@@ -17,6 +17,9 @@ import {
   exemptSstDocumentRecipientAction,
 } from "../actions"
 import type { DocumentBundle, DetailViewProps } from "./document-detail.helpers"
+import { RIOHS_EXEMPTION_MEDIUM_LABELS, type RiohsExemptionMedium } from "@/lib/prevention/riohs-filing"
+import { RiohsExemptionDialog, RiohsSignatureDialog, type RiohsDeliveryTarget } from "./riohs-delivery-dialogs"
+import { useIsRiohsDocument } from "./riohs-document-context"
 
 interface Props {
   documentId: string
@@ -52,6 +55,15 @@ export function DistributionTab(props: Props) {
   // Destinatario a eximir: el motivo se pide en un diálogo con etiqueta y foco
   // gestionado, no en un `window.prompt` que el lector de pantalla no anuncia.
   const [exemptingId, setExemptingId] = useState<string | null>(null)
+  // GOB-03: en el RIOHS la entrega se prueba con la firma de quien recibe o con
+  // una constancia (medio y archivo); la exención con sólo un motivo no existe.
+  const isRiohs = useIsRiohsDocument()
+  const [signing, setSigning] = useState<RiohsDeliveryTarget | null>(null)
+  const [exemptingWithConstancy, setExemptingWithConstancy] = useState<RiohsDeliveryTarget | null>(null)
+  const recipientLabel = (target: (typeof distribution)[number]): RiohsDeliveryTarget => ({
+    id: target.id,
+    recipientName: target.userId ? userMap[target.userId]?.name ?? null : null,
+  })
   const currentTargets = useMemo(
     () => distribution.filter((target) => target.versionId === currentVersionId),
     [currentVersionId, distribution],
@@ -67,6 +79,12 @@ export function DistributionTab(props: Props) {
 
   return (
     <div className="space-y-4">
+      {isRiohs && currentVersionId ? (
+        <>
+          <RiohsSignatureDialog documentId={documentId} versionId={currentVersionId} target={signing} onClose={() => setSigning(null)} onChanged={onChanged} />
+          <RiohsExemptionDialog documentId={documentId} target={exemptingWithConstancy} onClose={() => setExemptingWithConstancy(null)} onChanged={onChanged} />
+        </>
+      ) : null}
       <ConfirmDialog
         open={exemptingId !== null}
         onOpenChange={(open) => { if (!open) setExemptingId(null) }}
@@ -194,17 +212,30 @@ export function DistributionTab(props: Props) {
                       {[target.positionSnapshot, target.companySnapshot].filter(Boolean).join(" · ") || "Sin snapshot"}
                     </TableCell>
                     <TableCell className="text-xs">{target.assignedAt.slice(0, 10)}</TableCell>
-                    <TableCell><DistributionStatus status={target.status} /></TableCell>
+                    <TableCell>
+                      <DistributionStatus status={target.status} riohs={isRiohs} constancy={target} />
+                    </TableCell>
                     <TableCell>
                       {canDistribute && target.status === "pendiente" ? (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={isPending}
-                          onClick={() => setExemptingId(target.id)}
-                        >
-                          Eximir
-                        </Button>
+                        isRiohs ? (
+                          <div className="flex flex-wrap gap-2">
+                            <Button size="sm" className="min-h-11 sm:min-h-0" disabled={isPending} onClick={() => setSigning(recipientLabel(target))}>
+                              Registrar entrega
+                            </Button>
+                            <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" disabled={isPending} onClick={() => setExemptingWithConstancy(recipientLabel(target))}>
+                              Eximir con constancia
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={isPending}
+                            onClick={() => setExemptingId(target.id)}
+                          >
+                            Eximir
+                          </Button>
+                        )
                       ) : null}
                     </TableCell>
                   </TableRow>
@@ -231,8 +262,25 @@ export function DistributionTab(props: Props) {
   }
 }
 
-function DistributionStatus({ status }: { status: string }) {
+/** Constancia de la exención (medio y archivo), tal como la trae la fila de distribución. */
+type ConstancyFields = { exemptionMedium?: string | null; exemptionEvidencePath?: string | null }
+
+function DistributionStatus({ status, riohs, constancy }: { status: string; riohs: boolean; constancy: ConstancyFields }) {
   if (status === "acusado") return <MetaBadge meta={{ label: "Acusado", variant: "success" }} />
-  if (status === "exento") return <MetaBadge meta={{ label: "Exento", variant: "outline" }} />
+  if (status === "exento") {
+    if (!riohs) return <MetaBadge meta={{ label: "Exento", variant: "outline" }} />
+    const fileName = constancy.exemptionEvidencePath?.split("/").pop()
+    if (!fileName) return <MetaBadge meta={{ label: "Exento sin constancia", variant: "warning" }} />
+    const medium = RIOHS_EXEMPTION_MEDIUM_LABELS[constancy.exemptionMedium as RiohsExemptionMedium] ?? constancy.exemptionMedium
+    return (
+      <div className="space-y-1">
+        <MetaBadge meta={{ label: "Exento con constancia", variant: "outline" }} />
+        <p className="text-xs text-[var(--color-text-muted)]">
+          {medium} ·{" "}
+          <a href={`/api/prevencion/riohs/${fileName}`} target="_blank" rel="noreferrer" className="text-[var(--color-primary-ink)] underline">Ver constancia</a>
+        </p>
+      </div>
+    )
+  }
   return <MetaBadge meta={{ label: "Pendiente", variant: "warning" }} />
 }

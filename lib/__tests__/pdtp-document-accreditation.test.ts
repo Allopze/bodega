@@ -423,13 +423,26 @@ describe("entrega de una versión del RIOHS a la dotación (N°18)", () => {
       eq(schema.sstDocumentDistributionTargets.versionId, version.id),
       eq(schema.sstDocumentDistributionTargets.status, "pendiente"),
     ))
-    const result = await documents.exemptDocumentDistributionTargets({
+    // GOB-03: en el RIOHS no se exime en lote ni con sólo un motivo; cada
+    // exención lleva el medio de entrega y el archivo de la constancia.
+    await expect(documents.exemptDocumentDistributionTargets({
       versionId: version.id,
       targetIds: [pendingTarget!.id],
       reason: "Entregado por Talana; sin cuenta en la plataforma",
       ...ctx(UPLOADER),
+    })).rejects.toThrow(/no se exime en lote/)
+    const evidencePath = "storage/riohs-evidence/constancia-talana.pdf"
+    await inMemoryDb.insert(schema.preventionEvidenceUploads).values({
+      path: evidencePath, domain: "riohs", uploadedByUserId: UPLOADER, worksiteId: null,
+      sha256: "a".repeat(64), sizeBytes: 10, mimeType: "application/pdf", createdAt: BASE_INSTANT,
     })
-    expect(result).toMatchObject({ exempted: 1, rolloutsReported: 1 })
+    await documents.exemptDocumentDistributionTarget({
+      targetId: pendingTarget!.id,
+      reason: "Entregado por Talana; sin cuenta en la plataforma",
+      medium: "correo_electronico",
+      evidencePath,
+      ...ctx(UPLOADER),
+    })
 
     const [reported] = await rolloutObligations()
     expect(reported?.status).toBe("reported")

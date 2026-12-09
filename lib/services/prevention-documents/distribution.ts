@@ -14,6 +14,10 @@ import {
 } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
 import { nanoid } from "@/lib/id"
+import { isEffectiveSignature, type SignatureCaptureInput } from "@/lib/prevention/signatures"
+import { riohsExemptionConstancySchema } from "@/lib/prevention/riohs-filing"
+import { captureSignature } from "@/lib/services/prevention-signatures"
+import { assertRiohsEvidenceUpload, isRiohsDocument } from "@/lib/services/prevention-riohs-filings"
 import { onDocumentAcknowledged } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { onRiohsRolloutProgress } from "@/lib/services/pdtp-adapters/riohs-rollout-connector"
 import { resolvePdtpAccreditationTarget } from "@/lib/services/pdtp/accreditation-bindings"
@@ -242,10 +246,18 @@ export async function acknowledgeDocumentVersion(args: DistributionContext & {
   versionId: string
   method?: string
   userAgent?: string | null
+  /**
+   * GOB-03: quien registra la entrega a una persona sin usuario (o en terreno)
+   * indica su asignación y la firma de quien recibe. Sin `targetId` es el
+   * autoacuse de siempre, desde la sesión de quien recibe.
+   */
+  targetId?: string
+  signature?: SignatureCaptureInput | null
 }) {
   const method = args.method?.trim() || "digital"
   if (!/^[a-z_]{3,30}$/.test(method)) throw new PreventionDocumentDomainError("Método de acuse inválido.")
   const { doc, version } = await getPublishedVersionContext(args.versionId)
+  if (args.targetId) return acknowledgeTargetWithSignature({ ...args, targetId: args.targetId }, doc, version)
   // Acusar es un acto propio: lo autoriza tener una asignación nominativa para
   // esta versión (se verifica abajo), no el alcance sobre la faena del
   // documento. Sin esto, nadie con alcance de faena podía acusar un RIOHS
@@ -347,9 +359,81 @@ export async function acknowledgeDocumentVersion(args: DistributionContext & {
   return result
 }
 
+
+/**
+ * Registra la entrega del RIOHS a una persona con la firma de quien lo recibe
+ * (pantalla, papel o «no pudo firmar»). Lo hace quien distribuye: la persona no
+ * tiene sesión en la plataforma o recibe en terreno. La firma en pantalla o en
+ * papel cierra la asignación como acusada; «no pudo firmar» deja el intento
+ * registrado y la asignación pendiente.
+ */
+async function acknowledgeTargetWithSignature(
+  args: DistributionContext & { versionId: string; targetId: string; signature?: SignatureCaptureInput | null },
+  doc: Awaited<ReturnType<typeof getPublishedVersionContext>>["doc"],
+  version: Awaited<ReturnType<typeof getPublishedVersionContext>>["version"],
+) {
+  authorizeDistribution(args, doc)
+  if (!(await isRiohsDocument(db, doc))) {
+    throw new PreventionDocumentDomainError("El acuse con firma de quien recibe sólo aplica al Reglamento Interno.")
+  }
+  if (!args.signature) throw new PreventionDocumentDomainError("Registra la firma de quien recibe el reglamento.")
+  const signature = args.signature
+
+  let acknowledgedWorksiteId: string | null = null
+  const result = await db.transaction(async (tx) => {
+    const [target] = await tx.select().from(sstDocumentDistributionTargets)
+      .where(and(
+        eq(sstDocumentDistributionTargets.id, args.targetId),
+        eq(sstDocumentDistributionTargets.versionId, version.id),
+      ))
+      .for("update")
+    if (!target) throw new PreventionDocumentDomainError("Destinatario documental no encontrado.")
+    assertTargetInScope(doc, target.worksiteId, args.scope)
+    if (target.status !== "pendiente") throw new PreventionDocumentDomainError("Sólo se puede registrar la entrega de una asignación pendiente.")
+    acknowledgedWorksiteId = target.worksiteId
+
+    const captured = await captureSignature(tx, {
+      subjectType: "riohs_receipt",
+      subjectId: target.id,
+      role: "receptor",
+      signature,
+      signerWorkerId: target.workerId,
+      signerUserId: target.userId,
+      worksiteId: target.worksiteId ?? doc.worksiteId,
+      capturedByUserId: args.ctx.userId,
+    })
+    if (!isEffectiveSignature(captured)) return { status: "pendiente" as const, signatureId: captured.id }
+
+    const now = new Date().toISOString()
+    await tx.update(sstDocumentDistributionTargets)
+      .set({ status: "acusado", updatedAt: now })
+      .where(eq(sstDocumentDistributionTargets.id, target.id))
+    await tx.insert(sstDocumentAudit).values({
+      id: `sda-${nanoid()}`,
+      documentId: doc.id,
+      versionId: version.id,
+      action: "ack",
+      userId: args.ctx.userId,
+      metadata: { targetId: target.id, checksum: version.checksum, delegated: true, signatureId: captured.id, signatureMethod: captured.method },
+      ip: args.ctx.ip ?? null,
+      createdAt: now,
+    })
+    return { status: "acusado" as const, signatureId: captured.id }
+  })
+
+  // N°18: esta entrega puede completar la de la faena.
+  if (result.status === "acusado") {
+    await onRiohsRolloutProgress({ versionId: version.id, worksiteIds: [acknowledgedWorksiteId], actorUserId: args.ctx.userId })
+  }
+  return result
+}
+
 export async function exemptDocumentDistributionTarget(args: DistributionContext & {
   targetId: string
   reason: string
+  /** Medio de entrega y archivo de la constancia: obligatorios en el RIOHS (GOB-03). */
+  medium?: string | null
+  evidencePath?: string | null
 }) {
   const reason = args.reason.trim()
   if (reason.length < 3 || reason.length > 1000) throw new PreventionDocumentDomainError("Registra un motivo de exención válido.")
@@ -361,13 +445,29 @@ export async function exemptDocumentDistributionTarget(args: DistributionContext
   assertTargetInScope(doc, target.worksiteId, args.scope)
   if (target.status !== "pendiente") throw new PreventionDocumentDomainError("Sólo se puede eximir una asignación pendiente.")
 
+  // GOB-03: en el RIOHS la entrega se prueba con una constancia —cómo se
+  // entregó y el archivo—. En los demás documentos la exención sigue igual.
+  const riohs = await isRiohsDocument(db, doc)
+  let constancy: { medium: string; evidencePath: string } | null = null
+  if (riohs) {
+    const parsed = riohsExemptionConstancySchema.safeParse({ medium: args.medium ?? undefined, evidencePath: args.evidencePath ?? "" })
+    if (!parsed.success) throw new PreventionDocumentDomainError(parsed.error.issues[0]?.message ?? "Registra la constancia de entrega.")
+    constancy = parsed.data
+  } else if (args.medium || args.evidencePath) {
+    throw new PreventionDocumentDomainError("La constancia con archivo sólo aplica al Reglamento Interno.")
+  }
+
   const exempted = await db.transaction(async (tx) => {
     const now = new Date().toISOString()
+    if (constancy) {
+      await assertRiohsEvidenceUpload(tx, { path: constancy.evidencePath, userId: args.ctx.userId, worksiteId: target.worksiteId ?? doc.worksiteId })
+    }
     const [updated] = await tx.update(sstDocumentDistributionTargets).set({
       status: "exento",
       exemptedByUserId: args.ctx.userId,
       exemptedAt: now,
       exemptionReason: reason,
+      ...(constancy ? { exemptionMedium: constancy.medium, exemptionEvidencePath: constancy.evidencePath } : {}),
       updatedAt: now,
     }).where(and(
       eq(sstDocumentDistributionTargets.id, target.id),
@@ -381,7 +481,7 @@ export async function exemptDocumentDistributionTarget(args: DistributionContext
       action: "exempt",
       userId: args.ctx.userId,
       comment: reason,
-      metadata: { targetId: target.id },
+      metadata: { targetId: target.id, ...(constancy ? { medium: constancy.medium, evidencePath: constancy.evidencePath } : {}) },
       ip: args.ctx.ip ?? null,
       createdAt: now,
     })
@@ -422,6 +522,11 @@ export async function exemptDocumentDistributionTargets(args: DistributionContex
   if (targetIds.length > 200) throw new PreventionDocumentDomainError("La exención admite hasta 200 destinatarios por operación.")
   const { doc, version } = await getPublishedVersionContext(args.versionId)
   authorizeDistribution(args, doc)
+  // GOB-03: un motivo de texto libre no prueba que el reglamento se entregó. En
+  // el RIOHS cada exención lleva su medio y su archivo, persona por persona.
+  if (await isRiohsDocument(db, doc)) {
+    throw new PreventionDocumentDomainError("En el Reglamento Interno no se exime en lote: registra la constancia de entrega de cada persona (medio y archivo).")
+  }
 
   const targets = await db.select().from(sstDocumentDistributionTargets)
     .where(and(
@@ -475,17 +580,30 @@ export type DocumentWorkforceRollout = {
   /** Trabajadores activos hoy en la faena: el padrón de la entrega. */
   active: number
   acknowledged: number
+  /** Exentos en total: con constancia más sin constancia. */
   exempt: number
+  /** Exentos con medio y archivo de constancia (GOB-03). */
+  exemptWithConstancy: number
+  /** Exentos antiguos, sin constancia: no prueban la entrega. */
+  exemptWithoutConstancy: number
   /** Asignados que todavía no acusan ni están exentos. */
   pending: number
   /** Activos sin asignación para esta versión (p. ej. ingresaron después). */
   unassigned: number
+  /**
+   * Cubierta con acuses o exenciones con constancia. Una dotación cubierta con
+   * exenciones sin constancia no cuenta: queda «no evidenciada».
+   */
   complete: boolean
+  /** Todos asignados y cerrados, pero alguna exención no tiene constancia. */
+  notEvidenced: boolean
 }
 
 /**
  * ¿Recibió toda la dotación de la faena esta versión? Completa cuando cada
- * trabajador **activo hoy** de la faena tiene su asignación acusada o exenta.
+ * trabajador **activo hoy** de la faena tiene su asignación acusada o exenta
+ * con constancia (medio y archivo). Las exenciones antiguas, sin constancia, no
+ * prueban la entrega: la dotación cubierta con ellas queda «no evidenciada».
  *
  * El padrón es el de hoy, no el del día de la publicación: quien ingresó
  * después también debe recibir el reglamento vigente (y lo recibe con el acta
@@ -496,31 +614,43 @@ export async function assessDocumentWorkforceRollout(versionId: string, worksite
   const [activeWorkers, targets] = await Promise.all([
     db.select({ id: workers.id }).from(workers)
       .where(and(eq(workers.worksiteId, worksiteId), eq(workers.isActive, true))),
-    db.select({ workerId: sstDocumentDistributionTargets.workerId, status: sstDocumentDistributionTargets.status })
+    db.select({
+      workerId: sstDocumentDistributionTargets.workerId,
+      status: sstDocumentDistributionTargets.status,
+      exemptionEvidencePath: sstDocumentDistributionTargets.exemptionEvidencePath,
+    })
       .from(sstDocumentDistributionTargets)
       .where(eq(sstDocumentDistributionTargets.versionId, versionId)),
   ])
-  const statusByWorker = new Map(targets.flatMap((target) => target.workerId ? [[target.workerId, target.status] as const] : []))
+  const targetByWorker = new Map(targets.flatMap((target) => target.workerId ? [[target.workerId, target] as const] : []))
   let acknowledged = 0
-  let exempt = 0
+  let exemptWithConstancy = 0
+  let exemptWithoutConstancy = 0
   let pending = 0
   let unassigned = 0
   for (const worker of activeWorkers) {
-    const status = statusByWorker.get(worker.id)
-    if (status === "acusado") acknowledged += 1
-    else if (status === "exento") exempt += 1
-    else if (status) pending += 1
+    const target = targetByWorker.get(worker.id)
+    if (target?.status === "acusado") acknowledged += 1
+    else if (target?.status === "exento") {
+      if (target.exemptionEvidencePath) exemptWithConstancy += 1
+      else exemptWithoutConstancy += 1
+    } else if (target) pending += 1
     else unassigned += 1
   }
+  const closed = activeWorkers.length > 0 && pending === 0 && unassigned === 0
   return {
     versionId,
     worksiteId,
     active: activeWorkers.length,
     acknowledged,
-    exempt,
+    exempt: exemptWithConstancy + exemptWithoutConstancy,
+    exemptWithConstancy,
+    exemptWithoutConstancy,
     pending,
     unassigned,
-    complete: activeWorkers.length > 0 && pending === 0 && unassigned === 0,
+    // GOB-03: una exención sin constancia no prueba la entrega.
+    complete: closed && exemptWithoutConstancy === 0,
+    notEvidenced: closed && exemptWithoutConstancy > 0,
   }
 }
 

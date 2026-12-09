@@ -67,6 +67,9 @@ export interface DocumentBundle {
     exemptedByUserId: string | null
     exemptedAt: string | null
     exemptionReason: string | null
+    /** Constancia de la exención del RIOHS (GOB-03): medio de entrega y archivo. */
+    exemptionMedium?: string | null
+    exemptionEvidencePath?: string | null
   }>
   audit: Array<{
     id: string

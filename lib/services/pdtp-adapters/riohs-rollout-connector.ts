@@ -14,9 +14,10 @@
  *   tipo documental (30 días, `sst_document_types.distribution_due_days`);
  * - la versión se asigna a la dotación activa de cada faena para su acuse;
  * - la obligación se reporta sola cuando cada trabajador activo de la faena
- *   acusó recibo o quedó exento con motivo. El acuse es propio: quien no tiene
- *   cuenta en la plataforma se exime (en lote) con el motivo de cómo se le
- *   entregó, por ejemplo por Talana;
+ *   acusó recibo o quedó exento con constancia (medio de entrega y archivo,
+ *   GOB-03). El acuse es propio: a quien no tiene cuenta se le registra la
+ *   entrega con su firma o con la constancia de cómo se le entregó. Una
+ *   exención sin constancia (las anteriores a GOB-03) no acredita;
  * - una versión que reemplaza a otra cancela la entrega pendiente de la
  *   anterior: ya no hay nada que entregar de ella.
  *
@@ -310,7 +311,7 @@ async function reportRolloutIfComplete(
     obligationId: obligation.id,
     executedQuantity: 1,
     evidenceText: `Reglamento Interno v${metadata.version ?? "?"} entregado a la dotación de ${site?.name ?? "la faena"}: `
-      + `${rollout.acknowledged} acuse(s) y ${rollout.exempt} exención(es) sobre ${rollout.active} trabajador(es) activos.`,
+      + `${rollout.acknowledged} acuse(s) y ${rollout.exempt} exención(es) con constancia sobre ${rollout.active} trabajador(es) activos.`,
     userId: actorUserId,
     scope: "all",
   })

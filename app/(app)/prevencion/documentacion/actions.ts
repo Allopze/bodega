@@ -29,4 +29,9 @@ export {
   classifySstDocumentAction,
   exemptSstDocumentRecipientsAction,
   assignSstDocumentToWorkforceAction,
+  registerSstDocumentDeliveryAction,
+  saveRiohsConsultationAction,
+  saveRiohsObservationsAction,
+  saveRiohsDtFilingAction,
+  saveRiohsReviewAction,
 } from "./actions/index"

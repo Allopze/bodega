@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache"
 import { guardPermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { readSignatureFromForm } from "@/lib/prevention/signatures"
+import { PreventionSignatureError } from "@/lib/services/prevention-signatures"
+import type { ActionState } from "@/lib/validation/masters"
 import {
   assignDocumentVersionRecipients,
   assignDocumentVersionToWorkforce,
@@ -101,10 +104,16 @@ export async function acknowledgeSstDocumentVersionAction(input: {
   }
 }
 
+/**
+ * Exime a una persona pendiente. En el RIOHS (GOB-03) exige además el medio de
+ * entrega y el archivo de la constancia; el servicio lo valida.
+ */
 export async function exemptSstDocumentRecipientAction(input: {
   documentId: string
   targetId: string
   reason: string
+  medium?: string | null
+  evidencePath?: string | null
 }) {
   const guard = await guardPermission("prevention:docs:distribute")
   if (guard.error) return guard.error
@@ -112,6 +121,8 @@ export async function exemptSstDocumentRecipientAction(input: {
     await exemptDocumentDistributionTarget({
       targetId: input.targetId,
       reason: input.reason,
+      medium: input.medium ?? null,
+      evidencePath: input.evidencePath ?? null,
       ctx: await clientCtx(guard.session),
       scope: resolveWorksiteScope(guard.session),
       permissions: guard.session.user.permissions,
@@ -125,9 +136,8 @@ export async function exemptSstDocumentRecipientAction(input: {
 }
 
 /**
- * Exime en lote a los destinatarios pendientes. Es el cierre operable de la
- * entrega de un RIOHS a la dotación (N°18): el acuse es propio y quien no tiene
- * cuenta se exime con el motivo de cómo recibió el reglamento.
+ * Exime en lote a los destinatarios pendientes de un documento. En el RIOHS el
+ * servicio lo rechaza (GOB-03): cada exención lleva su medio y su archivo.
  */
 export async function exemptSstDocumentRecipientsAction(input: {
   documentId: string
@@ -156,6 +166,51 @@ export async function exemptSstDocumentRecipientsAction(input: {
       message: `${result.exempted} destinatario(s) eximido(s)${result.skipped ? `; ${result.skipped} ya no estaban pendientes` : ""}.${closed}`,
     }
   } catch (error) {
+    return fail(error)
+  }
+}
+
+/**
+ * Registra la entrega del RIOHS a una persona con la firma de quien lo recibe
+ * (GOB-03): en pantalla, en papel o «no pudo firmar». Es el cierre operable
+ * para quien no tiene sesión en la plataforma. Los campos de la firma los deja
+ * `SignatureCapture` bajo el prefijo `firmaReceptor`.
+ */
+export async function registerSstDocumentDeliveryAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const guard = await guardPermission("prevention:docs:distribute")
+  if (guard.error) return guard.error
+  const field = (key: string) => {
+    const value = formData.get(key)
+    return typeof value === "string" ? value : ""
+  }
+  const documentId = field("documentId")
+  const versionId = field("versionId")
+  const targetId = field("targetId")
+  if (!documentId || !versionId || !targetId) return { ok: false, message: "Faltan el documento, la versión o el destinatario." }
+  const signature = readSignatureFromForm(formData, "firmaReceptor")
+  if (!signature) return { ok: false, message: "Registra la firma de quien recibe el reglamento." }
+  if (!signature.success) return { ok: false, message: signature.error.issues[0]?.message ?? "La firma no es válida." }
+  try {
+    const result = await acknowledgeDocumentVersion({
+      versionId,
+      targetId,
+      signature: signature.data,
+      method: "terreno",
+      ctx: await clientCtx(guard.session),
+      scope: resolveWorksiteScope(guard.session),
+      permissions: guard.session.user.permissions,
+    })
+    revalidatePath(REVALIDATE)
+    revalidatePath(`${REVALIDATE}/${documentId}`)
+    const status = "status" in result ? result.status : "acusado"
+    return {
+      ok: true,
+      message: status === "acusado"
+        ? "Entrega registrada con la firma de quien recibe."
+        : "Quedó registrado que no pudo firmar. La entrega sigue pendiente hasta que firme.",
+    }
+  } catch (error) {
+    if (error instanceof PreventionSignatureError) return { ok: false, message: error.message }
     return fail(error)
   }
 }

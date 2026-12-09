@@ -14,6 +14,10 @@ import {DocumentDetailView} from "./document-detail-view"
 import {RiohsChecklist} from "./riohs-checklist"
 import {ClassifyDocumentDialog} from "./classify-document-dialog"
 import {RiohsRolloutCard, type RiohsRolloutRow} from "./riohs-rollout-card"
+import {RiohsFilingCard} from "./riohs-filing-card"
+import {RiohsDocumentProvider} from "./riohs-document-context"
+import {getRiohsFilingView} from "@/lib/services/prevention-riohs-filings"
+import {todayInChile} from "@/lib/utils"
 import {RIOHS_DOCUMENT_TYPE_CODE, type RiohsMetadata} from "@/lib/prevention/riohs"
 import {and, asc, eq as eqOp} from "drizzle-orm"
 
@@ -113,6 +117,12 @@ export default async function DocumentDetailPage({ params }: Props) {
     }))
   }
 
+  // GOB-02: tramitación del reglamento (remisión, observaciones, ingreso en la DT, revisión anual).
+  const filingView = isRiohs
+    ? await getRiohsFilingView({ documentId: id, scope, permissions: session.user.permissions })
+    : null
+  const canEditFiling = can(session, "prevention:docs:publish") && (Boolean(bundle.doc.worksiteId) || scope.mode === "all")
+
   return (
     <PageContainer width="workbench">
       <PageHeader
@@ -142,6 +152,29 @@ export default async function DocumentDetailPage({ params }: Props) {
       {isRiohs && (
         <RiohsChecklist documentId={id} currentVersionId={bundle.doc.currentVersionId} sections={riohsSections} pages={riohsPages} canManage={canManage} canDistribute={canDistribute} />
       )}
+      {isRiohs && filingView?.version && (
+        <RiohsFilingCard
+          documentId={id}
+          versionNumber={filingView.version.version}
+          today={todayInChile()}
+          canEdit={canEditFiling}
+          filing={filingView.filing ? {
+            consultationSentOn: filingView.filing.consultationSentOn,
+            consultationRecipients: Array.isArray(filingView.filing.consultationRecipients)
+              ? (filingView.filing.consultationRecipients as unknown[]).filter((item): item is string => typeof item === "string")
+              : [],
+            consultationMedium: filingView.filing.consultationMedium,
+            observationsDueOn: filingView.filing.observationsDueOn,
+            observationsSummary: filingView.filing.observationsSummary,
+            observationsResolution: filingView.filing.observationsResolution,
+            effectiveFrom: filingView.filing.effectiveFrom,
+            dtFiledOn: filingView.filing.dtFiledOn,
+            dtFilingReference: filingView.filing.dtFilingReference,
+            dtEvidencePath: filingView.filing.dtEvidencePath,
+            nextReviewDueOn: filingView.filing.nextReviewDueOn,
+          } : null}
+        />
+      )}
       {isRiohs && currentVersion?.status === "vigente" && (
         <RiohsRolloutCard
           documentId={id}
@@ -151,6 +184,7 @@ export default async function DocumentDetailPage({ params }: Props) {
           canDistribute={canDistribute}
         />
       )}
+      <RiohsDocumentProvider isRiohs={isRiohs}>
       <DocumentDetailView
         bundle={bundle}
         userMap={userMap}
@@ -169,6 +203,7 @@ export default async function DocumentDetailPage({ params }: Props) {
         currentUserId={session.user.id}
         currentUserName={userMap[session.user.id]?.name ?? session.user.email ?? "Yo"}
       />
+      </RiohsDocumentProvider>
     </PageContainer>
   )
 }

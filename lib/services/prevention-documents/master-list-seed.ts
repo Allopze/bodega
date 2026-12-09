@@ -27,7 +27,18 @@ import { and, eq, isNull } from "drizzle-orm"
 import { db } from "@/db"
 import { sstDocumentFolders, sstDocumentTypes, sstDocuments } from "@/db/schema"
 import { nanoid } from "@/lib/id"
-import { RE08_DOCUMENTS, type Re08Document } from "./master-list-2026"
+import { RE08_COMPLEMENT_DOCUMENTS, RE08_DOCUMENTS, type Re08ComplementDocument, type Re08Document } from "./master-list-2026"
+
+/** Las 99 filas del RE-08 más los documentos que la norma exige y el RE-08 no lista (GOB-11: el RIOHS). */
+const MASTER_LIST_ENTRIES: readonly (Re08Document | Re08ComplementDocument)[] = [...RE08_DOCUMENTS, ...RE08_COMPLEMENT_DOCUMENTS]
+
+function typeCodeOf(entry: Re08Document | Re08ComplementDocument): string {
+  return "typeCode" in entry ? entry.typeCode : deriveDocumentTypeCode(entry)
+}
+
+function categorySlugOf(entry: Re08Document | Re08ComplementDocument): string {
+  return "categorySlug" in entry ? entry.categorySlug : deriveCategorySlug(entry)
+}
 
 /**
  * Tipo documental derivado del código y del nombre. El RE-08 no lo declara.
@@ -128,11 +139,11 @@ export async function seedSstDocumentMasterList(input: {
   onProgress?: (line: string) => void
 }): Promise<MasterListSeedResult> {
   const log = input.onProgress ?? (() => {})
-  const result: MasterListSeedResult = { documents: RE08_DOCUMENTS.length, created: 0, folders: 0, missingTypes: [] }
+  const result: MasterListSeedResult = { documents: MASTER_LIST_ENTRIES.length, created: 0, folders: 0, missingTypes: [] }
 
   const types = await db.select({ id: sstDocumentTypes.id, code: sstDocumentTypes.code }).from(sstDocumentTypes)
   const typeIdByCode = new Map(types.map((row) => [row.code, row.id]))
-  const required = [...new Set(RE08_DOCUMENTS.map((entry) => deriveDocumentTypeCode(entry)))]
+  const required = [...new Set(MASTER_LIST_ENTRIES.map((entry) => typeCodeOf(entry)))]
   result.missingTypes = required.filter((code) => !typeIdByCode.has(code))
   if (result.missingTypes.length > 0) {
     // Sin los tipos, `type_id` quedaría nulo en masa y el inventario perdería
@@ -150,7 +161,7 @@ export async function seedSstDocumentMasterList(input: {
   const folderCache = new Map<string, string>()
   const now = new Date().toISOString()
 
-  for (const entry of RE08_DOCUMENTS) {
+  for (const entry of MASTER_LIST_ENTRIES) {
     if (seeded.has(entry.n)) continue
     if (input.dryRun) { result.created++; continue }
 
@@ -178,8 +189,8 @@ export async function seedSstDocumentMasterList(input: {
 
     await db.insert(sstDocuments).values({
       id: `sstdoc-re08-${entry.n}`,
-      categorySlug: deriveCategorySlug(entry),
-      typeId: typeIdByCode.get(deriveDocumentTypeCode(entry)) ?? null,
+      categorySlug: categorySlugOf(entry),
+      typeId: typeIdByCode.get(typeCodeOf(entry)) ?? null,
       internalCode: entry.code,
       title: entry.name,
       description: "Documento del listado maestro del SGI (RE-08). El registro existe; la evidencia se carga al subir su versión.",

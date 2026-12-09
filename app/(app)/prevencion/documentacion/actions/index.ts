@@ -23,6 +23,7 @@ export {
   acknowledgeSstDocumentVersionAction,
   exemptSstDocumentRecipientAction,
   exemptSstDocumentRecipientsAction,
+  registerSstDocumentDeliveryAction,
 } from "./distribution"
 
 export {
@@ -41,7 +42,13 @@ export {
   restoreSstDocumentFolderAction,
 } from "./folders"
 
-export { setRiohsSectionsAction } from "./riohs"
+export {
+  setRiohsSectionsAction,
+  saveRiohsConsultationAction,
+  saveRiohsObservationsAction,
+  saveRiohsDtFilingAction,
+  saveRiohsReviewAction,
+} from "./riohs"
 
 export {
   uploadTypedSstDocumentAction,

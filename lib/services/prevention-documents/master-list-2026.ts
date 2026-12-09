@@ -56,6 +56,43 @@ export const RE08_SOURCE = {
   vacantCodes: ["RE-09", "RE-10", "RE-11"],
 } as const
 
+/**
+ * Documentos que la normativa exige y el RE-08 v3 no lista (GOB-11).
+ *
+ * El RE-08 no incluye al Reglamento Interno de Higiene y Seguridad como
+ * documento: sólo trae su formato de entrega, «Entrega y Recepción de RIOHS»
+ * (RE-27). Sin la fila, el inventario no muestra la brecha del documento mismo.
+ * Van **aparte** de `RE08_DOCUMENTS` porque ése es una transcripción fiel del
+ * XLSX (99 filas, con su huella) y agregarle una fila lo haría mentir sobre el
+ * archivo de origen. El `n` arranca en 1001 para no chocar con el del listado,
+ * que es la identidad de idempotencia del sembrador.
+ *
+ * La versión y la fecha de vigencia quedan en `null`: el RE-08 no las declara y
+ * no se inventan. Las fija el documento real al cargar su primera versión.
+ */
+export interface Re08ComplementDocument extends Re08Document {
+  /** Tipo documental del catálogo: acá no se deriva del nombre. */
+  typeCode: string
+  categorySlug: string
+}
+
+export const RE08_COMPLEMENT_DOCUMENTS: readonly Re08ComplementDocument[] = [
+  {
+    n: 1001,
+    code: null,
+    name: "Reglamento Interno de Higiene y Seguridad (RIOHS)",
+    version: null,
+    effectiveFrom: null,
+    process: "Operativo",
+    retention: "3 años",
+    owner: "Jefa Depto Prevención de Riesgos",
+    folder: "8_Operación",
+    subfolder: "Documentos SST DS44",
+    typeCode: "RIOHS",
+    categorySlug: "legal_normativa",
+  },
+]
+
 export const RE08_DOCUMENTS: readonly Re08Document[] = [
   {"n":1,"code":"DO-01-A","name":"Comprensión de la organización y de su contexto","version":4,"effectiveFrom":"2026-05-05","process":"Estratégico","retention":"3 años","owner":"Gerente General","folder":"4_Contexto","subfolder":null},
   {"n":2,"code":"DO-01-B","name":"Comprensión de las necesidades y expectativas de las partes interesadas","version":4,"effectiveFrom":"2026-05-05","process":"Estratégico","retention":"3 años","owner":"Gerente General","folder":"4_Contexto","subfolder":null},

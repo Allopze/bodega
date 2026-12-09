@@ -8,6 +8,13 @@ import { guardPermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { RIOHS_DOCUMENT_TYPE_CODE, RIOHS_SECTION_IDS, sanitizeRiohsPages, type RiohsMetadata } from "@/lib/prevention/riohs"
 import { updateDocumentMetadata } from "@/lib/services/prevention-documents-library"
+import {
+  saveRiohsConsultation,
+  saveRiohsDtFiling,
+  saveRiohsObservations,
+  saveRiohsReview,
+  type SaveRiohsFilingResult,
+} from "@/lib/services/prevention-riohs-filings"
 import type { ActionState } from "@/lib/validation/masters"
 import { clientCtx, fail, REVALIDATE } from "./shared"
 
@@ -66,4 +73,74 @@ export async function setRiohsSectionsAction(input: {
   } catch (e) {
     return fail(e)
   }
+}
+
+/* ── Tramitación del reglamento (GOB-02) ─────────────────────────────────────
+ * Quien tramita es quien publica: `prevention:docs:publish` es el permiso que
+ * hoy gobierna la publicación del RIOHS. El alcance lo acota el servicio. */
+
+function text(formData: FormData, key: string): string {
+  const value = formData.get(key)
+  return typeof value === "string" ? value : ""
+}
+
+async function runFilingStep(
+  formData: FormData,
+  operation: (args: {
+    documentId: string
+    ctx: Awaited<ReturnType<typeof clientCtx>>
+    scope: ReturnType<typeof resolveWorksiteScope>
+    permissions: readonly string[]
+    input: Record<string, unknown>
+  }) => Promise<SaveRiohsFilingResult>,
+  input: Record<string, unknown>,
+  successMessage: string,
+): Promise<ActionState> {
+  const guard = await guardPermission("prevention:docs:publish")
+  if (guard.error) return guard.error
+  const documentId = text(formData, "documentId")
+  if (!documentId) return { ok: false, message: "Documento requerido." }
+  try {
+    const result = await operation({
+      documentId,
+      ctx: await clientCtx(guard.session),
+      scope: resolveWorksiteScope(guard.session),
+      permissions: guard.session.user.permissions,
+      input,
+    })
+    revalidatePath(`${REVALIDATE}/${documentId}`)
+    return { ok: true, message: result.warnings.length ? `${successMessage} ${result.warnings.join(" ")}.` : successMessage }
+  } catch (e) {
+    return fail(e)
+  }
+}
+
+export async function saveRiohsConsultationAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runFilingStep(formData, saveRiohsConsultation, {
+    consultationSentOn: text(formData, "consultationSentOn"),
+    recipients: formData.getAll("recipients").filter((value): value is string => typeof value === "string"),
+    medium: text(formData, "medium"),
+    effectiveFrom: text(formData, "effectiveFrom"),
+  }, "Remisión registrada.")
+}
+
+export async function saveRiohsObservationsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runFilingStep(formData, saveRiohsObservations, {
+    resolution: text(formData, "resolution"),
+    summary: text(formData, "summary"),
+  }, "Observaciones registradas.")
+}
+
+export async function saveRiohsDtFilingAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runFilingStep(formData, saveRiohsDtFiling, {
+    dtFiledOn: text(formData, "dtFiledOn"),
+    dtFilingReference: text(formData, "dtFilingReference"),
+    evidencePath: text(formData, "evidencePath"),
+  }, "Ingreso en la Dirección del Trabajo registrado.")
+}
+
+export async function saveRiohsReviewAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runFilingStep(formData, saveRiohsReview, {
+    nextReviewDueOn: text(formData, "nextReviewDueOn"),
+  }, "Próxima revisión registrada.")
 }

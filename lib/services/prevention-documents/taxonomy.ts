@@ -212,6 +212,19 @@ export const DEFAULT_DOCUMENT_TYPES: Array<{
   { categorySlug: "gestion_preventiva", code: "PROC", name: "Procedimiento", description: "Procedimiento documentado del sistema de gestión integrado.", requiresAcknowledgment: false, defaultValidityMonths: null },
   { categorySlug: "gestion_preventiva", code: "INSTR", name: "Instructivo", description: "Instructivo operativo de una tarea concreta.", requiresAcknowledgment: false, defaultValidityMonths: null },
   { categorySlug: "gestion_preventiva", code: "POL", name: "Política", description: "Política declarada por la Gerencia General.", requiresAcknowledgment: true, defaultValidityMonths: null },
+  {
+    // GOB-11. La política de SST es un documento propio de la normativa (arts.
+    // 22 y 64 N°1 DS 44): firmada por la dirección, fechada y difundida a toda
+    // la dotación. A diferencia de `POL` (cualquier política de la Gerencia),
+    // lleva revisión anual y su tipo se aprueba por el ciclo completo. Como el
+    // resto de los tipos derivados, no acredita nada del PDTP por sí sola.
+    categorySlug: "gestion_preventiva",
+    code: "POL-SST",
+    name: "Política de Seguridad y Salud en el Trabajo",
+    description: "Política de SST firmada por la dirección, fechada y difundida a toda la dotación (arts. 22 y 64 N°1 DS 44). Se aprueba por la gerencia, se revisa cada año y se acusa recibo.",
+    requiresAcknowledgment: true,
+    defaultValidityMonths: 12,
+  },
   { categorySlug: "gestion_preventiva", code: "PROG", name: "Programa o plan de gestión", description: "Programa anual o plan de gestión de un ámbito del sistema.", requiresAcknowledgment: false, defaultValidityMonths: 12 },
   { categorySlug: "gestion_preventiva", code: "MATRIZ", name: "Matriz o listado maestro", description: "Matriz de identificación, evaluación o control, y listados maestros.", requiresAcknowledgment: false, defaultValidityMonths: null },
   { categorySlug: "gestion_preventiva", code: "FORMATO", name: "Formato de registro", description: "Formato en blanco que se completa cada vez que se ejecuta la actividad.", requiresAcknowledgment: false, defaultValidityMonths: null },
