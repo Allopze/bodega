@@ -54,6 +54,8 @@ import {
 } from "@/lib/prevention/risk-information"
 import { isEffectiveSignature, type SignatureCaptureInput } from "@/lib/prevention/signatures"
 import { captureSignature, listSignatures, listSignaturesBySubject, voidSignature } from "@/lib/services/prevention-signatures"
+import { listSubstancesForPosition } from "@/lib/services/prevention-substances"
+import { substanceItemsOf, type SubstanceBlockItem } from "@/lib/prevention/substances"
 import { loadWorkStart } from "@/lib/services/prevention-risk-information-triggers"
 import { reportSubjectObligation } from "@/lib/services/pdtp-adapters/obligation-kit"
 import { workerSubjectKey } from "@/lib/services/pdtp-adapters/worker-lifecycle-connector"
@@ -163,6 +165,12 @@ export async function buildRiskInformationContent(client: Client, workerId: stri
     .where(and(eq(sstDocumentTypes.code, "PTS"), eq(sstDocuments.status, "vigente"), or(eq(sstDocuments.worksiteId, row.worksiteId), isNull(sstDocuments.worksiteId))))
     .orderBy(asc(sstDocuments.title))
 
+  const substanceItems: SubstanceBlockItem[] = row.positionId
+    ? (await listSubstancesForPosition(row.positionId, client)).map((s) => ({
+        id: s.id, name: s.name, sdsPath: s.sdsPath, sdsIssuedOn: s.sdsIssuedOn, sdsVersion: s.sdsVersion, hazardClasses: s.hazardClasses, unNumber: s.unNumber,
+      }))
+    : []
+
   const content: RiskInfoContent = {
     version: 1,
     lugar: { worksiteName: row.worksiteName, address: row.address ?? null, positionName },
@@ -174,7 +182,8 @@ export async function buildRiskInformationContent(client: Client, workerId: stri
       emergencyPlan: plan ?? null,
     },
     pts: ptsRows.map((p) => ({ documentId: p.id, title: p.title, internalCode: p.internalCode ?? null })),
-    sustancias: { delivered: false, notes: "" },
+    // Bloque N°4: las sustancias del puesto con su HDS (RIE-17).
+    sustancias: { delivered: false, notes: "", items: substanceItems },
     checks: { lugar: false, riesgos: false, pts: false, sustancias: false },
   }
   return {
@@ -278,7 +287,7 @@ export async function recordRiskInformation(input: RecordRiskInformationInput, a
 
     const content: RiskInfoContent = riskInfoContentSchema.parse({
       ...preview.content,
-      sustancias: { delivered: input.checks.sustancias, notes: input.substancesNotes.trim() },
+      sustancias: { delivered: input.checks.sustancias, notes: input.substancesNotes.trim(), items: substanceItemsOf(preview.content.sustancias) },
       checks: input.checks,
     })
     const ref = await currentMatrixRef(tx, preview.worker.worksiteId, content.riesgos.riskPositionName)

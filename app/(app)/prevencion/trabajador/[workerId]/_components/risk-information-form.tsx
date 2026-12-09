@@ -27,6 +27,7 @@ import {
   type RiskInfoContent,
 } from "@/lib/prevention/risk-information"
 import { SIGNATURE_PRESENCE_NOTICE } from "@/lib/prevention/signatures"
+import { hazardClassLabel, substanceEvidenceUrl, substanceItemsOf, substancesNotesDraft } from "@/lib/prevention/substances"
 import { recordRiskInformationAction } from "@/app/(app)/prevencion/informacion-riesgos/actions"
 
 const RISK_LEVEL_LABELS: Record<string, string> = { tolerable: "Tolerable", moderate: "Moderado", important: "Importante", intolerable: "Intolerable" }
@@ -64,6 +65,8 @@ export function RiskInformationForm({
   }, [state, router])
 
   const risks = content.riesgos
+  // Bloque N°4: sustancias del puesto según el catálogo de «Sustancias y lodos».
+  const substanceItems = substanceItemsOf(content.sustancias)
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -136,9 +139,27 @@ export function RiskInformationForm({
 
           <section className="space-y-2" aria-labelledby="ri-sustancias">
             <h3 id="ri-sustancias" className="text-sm font-semibold">N°4 · {RISK_INFO_BLOCKS[3].title}</h3>
+            {substanceItems.length > 0 ? (
+              <ul className="space-y-1 rounded-md border border-[var(--color-border)] p-3 text-sm">
+                {substanceItems.map((item) => {
+                  const url = substanceEvidenceUrl(item.sdsPath)
+                  return (
+                    <li key={item.id}>
+                      <span className="font-medium">{item.name}</span>
+                      {item.unNumber ? ` · ${item.unNumber}` : ""}
+                      {item.hazardClasses.length > 0 ? ` · ${item.hazardClasses.map(hazardClassLabel).join("; ")}` : ""}
+                      {" · "}
+                      {url ? <a className="underline" href={url} target="_blank" rel="noreferrer">Hoja de datos{item.sdsVersion ? ` (versión ${item.sdsVersion})` : ""}</a> : <span className="text-[var(--color-warning-ink)]">Sin hoja de datos cargada</span>}
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-[var(--color-text-muted)]">El puesto no tiene sustancias peligrosas registradas en «Sustancias y lodos».</p>
+            )}
             <Checkbox name="check.sustancias" label={RISK_INFO_BLOCKS[3].checkLabel} />
             <Field label="Sustancias y hojas de datos entregadas" htmlFor="ri-substances" helper="Nombra las sustancias o escribe «No aplica al puesto».">
-              <Textarea id="ri-substances" name="substancesNotes" rows={2} maxLength={1000} defaultValue={kept("substancesNotes")} />
+              <Textarea id="ri-substances" name="substancesNotes" rows={Math.min(Math.max(substanceItems.length, 2), 6)} maxLength={1000} defaultValue={kept("substancesNotes") ?? (substanceItems.length > 0 ? substancesNotesDraft(substanceItems) : undefined)} />
             </Field>
           </section>
 

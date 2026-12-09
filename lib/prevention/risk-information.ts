@@ -96,7 +96,21 @@ export const riskInfoContentSchema = z.object({
     emergencyPlan: z.object({ code: z.string(), title: z.string(), version: z.number().int() }).nullable(),
   }),
   pts: z.array(z.object({ documentId: z.string(), title: z.string(), internalCode: z.string().nullable() })),
-  sustancias: z.object({ delivered: z.boolean(), notes: z.string() }),
+  // Bloque N°4 (art. 15 inc. 3 N°4 DS 44): las sustancias del puesto con su HDS (Tanda 3, RIE-17).
+  // `default([])`: los registros anteriores no las guardaban.
+  sustancias: z.object({
+    delivered: z.boolean(),
+    notes: z.string(),
+    items: z.array(z.object({
+      id: z.string(),
+      name: z.string(),
+      sdsPath: z.string().nullable(),
+      sdsIssuedOn: z.string().nullable(),
+      sdsVersion: z.string().nullable(),
+      hazardClasses: z.array(z.string()),
+      unNumber: z.string().nullable(),
+    })).default([]),
+  }),
   checks: z.object({ lugar: z.boolean(), riesgos: z.boolean(), pts: z.boolean(), sustancias: z.boolean() }),
 })
 export type RiskInfoContent = z.infer<typeof riskInfoContentSchema>

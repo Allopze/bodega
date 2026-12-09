@@ -24,7 +24,7 @@ function record(over: Partial<RiskInformationDetail> = {}): RiskInformationDetai
         emergencyPlan: { code: "PE-2026-0001", title: "Plan de emergencia Faena A", version: 2 },
       },
       pts: [{ documentId: "d1", title: "PTS izaje con grúa", internalCode: "PTS-01" }],
-      sustancias: { delivered: true, notes: "HDS de diésel" },
+      sustancias: { delivered: true, notes: "HDS de diésel", items: [] },
       checks: { lugar: true, riesgos: true, pts: true, sustancias: true },
     },
     signatures: [

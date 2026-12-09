@@ -145,6 +145,36 @@ describe("buildRiskInformationContent", () => {
   })
 })
 
+describe("bloque N°4 (sustancias) desde el puesto", () => {
+  it("arma las sustancias vigentes del puesto con su HDS y las congela en el registro firmado", async () => {
+    await inMemoryDb.insert(schema.preventionHazardousSubstances).values([
+      { id: "hs-1", name: "Diésel", hazardClasses: ["inflamable"], unNumber: "UN1202", sdsPath: "storage/substances-evidence/dsl.pdf", sdsVersion: "v2", createdByUserId: "u-prev" },
+      { id: "hs-2", name: "Thinner retirado", status: "retirada", createdByUserId: "u-prev" },
+    ])
+    await inMemoryDb.insert(schema.preventionSubstancePositions).values([
+      { substanceId: "hs-1", workerPositionId: "wp-op" },
+      { substanceId: "hs-2", workerPositionId: "wp-op" },
+    ])
+    try {
+      const preview = await service.buildRiskInformationContent(inMemoryDb as never, "w-1")
+      const items = (preview.content.sustancias as { items?: { name: string }[] }).items ?? []
+      expect(items.map((i) => i.name)).toEqual(["Diésel"])
+      const none = await service.buildRiskInformationContent(inMemoryDb as never, "w-2")
+      expect((none.content.sustancias as { items?: unknown[] }).items).toEqual([])
+
+      const trabajador = await uploadSignature(1)
+      const informante = await uploadSignature(2)
+      const result = await service.recordRiskInformation(baseInput({ signatures: { trabajador, informante } }), ACCESS)
+      const [row] = await inMemoryDb.select().from(schema.preventionRiskInformationRecords).where(eq(schema.preventionRiskInformationRecords.id, result.id))
+      const snapshot = row?.contentSnapshot as { sustancias: { items: { name: string; sdsVersion: string | null; unNumber: string | null }[] } }
+      expect(snapshot.sustancias.items).toEqual([expect.objectContaining({ name: "Diésel", sdsVersion: "v2", unNumber: "UN1202" })])
+    } finally {
+      await inMemoryDb.delete(schema.preventionSubstancePositions)
+      await inMemoryDb.delete(schema.preventionHazardousSubstances)
+    }
+  })
+})
+
 describe("recordRiskInformation", () => {
   it("con las dos firmas efectivas queda firmado, congela la MIPER usada y acredita la N°15 una vez", async () => {
     const trabajador = await uploadSignature(1)
