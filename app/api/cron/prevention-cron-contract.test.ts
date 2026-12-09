@@ -37,6 +37,8 @@ vi.mock("@/lib/services/pdtp/scheduled-reminders", () => ({ runPdtpScheduledInst
 vi.mock("@/lib/services/pdtp-adapters/legal-folder-connector", () => ({ sweepPdtpLegalFolders: ok }))
 vi.mock("@/lib/services/pdtp-adapters/riohs-rollout-connector", () => ({ reconcilePdtpRiohsRollouts: ok }))
 vi.mock("@/lib/services/pdtp-adapters/external-engagement-accreditation-connector", () => ({ replayDeferredMandanteCoordinations: ok }))
+vi.mock("@/lib/services/prevention-courses", () => ({ reconcileOccurrenceCourseSessions: ok }))
+vi.mock("@/lib/services/prevention-risk-information", () => ({ retryRiskInformationPdtpAccreditations: ok }))
 vi.mock("@/lib/services/cron-staleness", () => ({ findStalePreventionCronJobs: async () => { await mocks.work(); return [] } }))
 vi.mock("@/lib/services/prevention-capa-reminders", () => ({ runPreventionCapaReminders: ok }))
 vi.mock("@/lib/services/prevention-training-obligations", () => ({ runPreventionTrainingObligations: ok }))

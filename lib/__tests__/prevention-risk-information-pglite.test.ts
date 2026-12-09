@@ -370,3 +370,122 @@ describe("compuerta de cierre del acta de trabajador nuevo", () => {
     await expect(completeEvaluationWorkerSignature(EVAL, UNABLE("Juana Pérez"), ["ws-2"], "u-prev")).rejects.toThrow(/sin acceso/)
   })
 })
+
+describe("acreditación de la N°15: resultado persistido y reintento (revisión T1 #2)", () => {
+  async function recordSigned() {
+    const trabajador = await uploadSignature(1)
+    const informante = await uploadSignature(2)
+    return service.recordRiskInformation(baseInput({ signatures: { trabajador, informante } }), ACCESS)
+  }
+  const rowOf = async (id: string) => (await inMemoryDb.select().from(schema.preventionRiskInformationRecords).where(eq(schema.preventionRiskInformationRecords.id, id)))[0]!
+
+  it("guarda `sin_obligacion` en vez de perderlo y lo informa; el barrido lo reintenta y lo acredita", async () => {
+    reportSubjectObligation.mockResolvedValueOnce("no_obligation" as never)
+    const result = await recordSigned()
+    expect(result).toMatchObject({ status: "firmado", accredited: false, accreditationStatus: "sin_obligacion" })
+    expect(await rowOf(result.id)).toMatchObject({ pdtpAccreditationStatus: "sin_obligacion" })
+    expect((await rowOf(result.id)).pdtpAccreditationCheckedAt).not.toBeNull()
+
+    reportSubjectObligation.mockClear()
+    const sweep = await service.retryRiskInformationPdtpAccreditations()
+    expect(sweep).toMatchObject({ scanned: 1, acreditada: 1 })
+    expect(await rowOf(result.id)).toMatchObject({ pdtpAccreditationStatus: "acreditada" })
+    // Una vez acreditada ya no se reintenta.
+    reportSubjectObligation.mockClear()
+    expect(await service.retryRiskInformationPdtpAccreditations()).toMatchObject({ scanned: 0 })
+    expect(reportSubjectObligation).not.toHaveBeenCalled()
+  })
+
+  it("un error del motor queda como `error` y se reintenta; un firmado sin estado (nulo) también", async () => {
+    reportSubjectObligation.mockResolvedValueOnce("error" as never)
+    const result = await recordSigned()
+    expect(result.accreditationStatus).toBe("error")
+    await inMemoryDb.update(schema.preventionRiskInformationRecords).set({ pdtpAccreditationStatus: null, pdtpAccreditationCheckedAt: null }).where(eq(schema.preventionRiskInformationRecords.id, result.id))
+    expect(await service.retryRiskInformationPdtpAccreditations()).toMatchObject({ scanned: 1, acreditada: 1 })
+  })
+
+  it("los registros con firma pendiente no se reintentan", async () => {
+    await service.recordRiskInformation(baseInput(), ACCESS)
+    expect(await service.retryRiskInformationPdtpAccreditations()).toMatchObject({ scanned: 0 })
+  })
+})
+
+describe("plazo de entrega sólo para ingreso, traslado y reactivación (revisión T1 #4)", () => {
+  it("una reinducción o un cambio de proceso no sale «después del inicio» aunque el contrato sea antiguo", async () => {
+    await inMemoryDb.insert(schema.talanaContracts).values({ talanaContractId: 7, rut: "11111111-1", rutValid: true, finiquitado: false, listedActive: true, startsOn: "2021-03-01", hiredOn: "2021-03-01" })
+    await inMemoryDb.insert(schema.talanaWorkerLinks).values({ rut: "11111111-1", workerId: "w-1" })
+    expect(service.recordDeliveryTiming({ reason: "ingreso", informedAt: NOW, workStartedOn: "2021-03-01" })).toBe("despues_inicio")
+    for (const reason of ["reinduccion", "cambio_proceso", "cambio_puesto", "cambio_tecnologia", "cambio_materiales_sustancias"]) {
+      expect(service.recordDeliveryTiming({ reason, informedAt: NOW, workStartedOn: "2021-03-01" })).toBe("sin_dato")
+    }
+    await service.recordRiskInformation(baseInput({ reason: "reinduccion" }), ACCESS)
+    const [item] = await service.listRiskInformationForWorker("w-1", ACCESS)
+    expect(item?.timing).toBe("sin_dato")
+  })
+})
+
+describe("auditoría de los pendientes y del aviso a puestos (revisión T1 #5)", () => {
+  it("abrir un pendiente automático y «Informar a los puestos afectados» dejan huella", async () => {
+    await inMemoryDb.delete(schema.auditLog)
+    await triggers.openRiskInformationOnEntry({ workerId: "w-1", worksiteId: "ws-1", kind: "alta", occurredAt: NOW }, "u-prev")
+    const created = await inMemoryDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityType, "prevention_risk_information"))
+    expect(created).toEqual([expect.objectContaining({ action: "create", userId: "u-prev", worksiteId: "ws-1" })])
+
+    await inMemoryDb.delete(schema.auditLog)
+    await inMemoryDb.delete(schema.preventionRiskInformationRecords)
+    const result = await triggers.informAffectedPositions("mx-1", "u-prev", inMemoryDb as never)
+    expect(result.created).toBeGreaterThan(0)
+    const batch = await inMemoryDb.select().from(schema.auditLog)
+    // Un solo resumen de la operación, no una fila por persona.
+    expect(batch).toEqual([expect.objectContaining({ entityType: "prevention_risk_information_batch", entityId: "mx-1", userId: "u-prev" })])
+    expect(JSON.parse(batch[0]!.newState as string)).toMatchObject({ created: result.created })
+  })
+})
+
+describe("cierre del acta v02 liga el registro del art. 15 sin pedir otra firma (revisión T1 #3)", () => {
+  const EVAL = "sstev-3a"
+  const CONFORMING: Record<string, string> = { cumple_nocumple_na_obs: "cumple", entregado_obs: "entregado", apto_obs: "apto", si_no_obs: "si", bueno_regular_malo_obs: "cumple" }
+  async function closeActa(firma: Parameters<typeof closeEvaluation>[1]["firmaTrabajador"]) {
+    await inMemoryDb.insert(schema.sstEvaluations).values({
+      id: EVAL, worksiteId: "ws-1", workerId: "w-1", createdBy: "u-prev", definicionCode: "trabajador_nuevo", definicionVersion: "02", tipo: "nuevo",
+      fechaEvaluacion: "2026-12-09", estado: "borrador", createdAt: NOW, updatedAt: NOW,
+    })
+    const items = getEvaluationApplicableItems(getDefinition("trabajador_nuevo", "02"), [], null)
+    await inMemoryDb.insert(schema.sstResponses).values(items.map(({ seccionId, item }, index) => ({
+      id: `resp-3a-${index}`, evaluationId: EVAL, seccionId, itemId: item.id, estado: CONFORMING[item.kind] ?? "cumple", observacion: null,
+    })))
+    await closeEvaluation(EVAL, { evaluationId: EVAL, firmaTrabajador: firma }, "all", "u-prev")
+  }
+
+  it("crea el registro pendiente ligado al acta y, con la firma del acta, sólo falta quien informa", async () => {
+    await closeActa(await uploadSignature(1))
+    const [linked] = await inMemoryDb.select().from(schema.preventionRiskInformationRecords).where(eq(schema.preventionRiskInformationRecords.workerId, "w-1"))
+    expect(linked).toMatchObject({ status: "pendiente", reason: "ingreso", sstEvaluationId: EVAL })
+
+    const informante = await uploadSignature(2)
+    // La persona NO firma otra vez: se completa con la firma del acta.
+    const result = await service.recordRiskInformation(baseInput({ pendingRecordId: linked!.id, signatures: { trabajador: null, informante } }), ACCESS)
+    expect(result).toMatchObject({ status: "firmado", accredited: true })
+    // El cierre del acta no acredita la N°15 (inductionItemAccredits=false); sólo el registro firmado.
+    const n15Calls = (reportSubjectObligation.mock.calls as unknown as Array<[{ activityNumber: number }]>).filter(([arg]) => arg.activityNumber === 15)
+    expect(n15Calls).toHaveLength(1)
+    const [detail] = await service.listRiskInformationForWorker("w-1", ACCESS)
+    expect(detail?.signatures.map((sig) => sig.role).sort()).toEqual(["informante", "trabajador"])
+  })
+
+  it("con «No pudo firmar» en el acta, el registro pide la firma de la persona", async () => {
+    await closeActa(UNABLE("Juana Pérez"))
+    const [linked] = await inMemoryDb.select().from(schema.preventionRiskInformationRecords).where(eq(schema.preventionRiskInformationRecords.workerId, "w-1"))
+    expect(linked?.sstEvaluationId).toBe(EVAL)
+    const informante = await uploadSignature(2)
+    await expect(service.recordRiskInformation(baseInput({ pendingRecordId: linked!.id, signatures: { trabajador: null, informante } }), ACCESS)).rejects.toThrow(/Falta la firma de la persona trabajadora/)
+  })
+
+  it("si ya hay un pendiente de ingreso lo completa en vez de abrir otro", async () => {
+    await triggers.openRiskInformationOnEntry({ workerId: "w-1", worksiteId: "ws-1", kind: "alta", occurredAt: NOW }, "u-prev")
+    await closeActa(await uploadSignature(1))
+    const rows = await inMemoryDb.select().from(schema.preventionRiskInformationRecords).where(eq(schema.preventionRiskInformationRecords.workerId, "w-1"))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.sstEvaluationId).toBe(EVAL)
+  })
+})

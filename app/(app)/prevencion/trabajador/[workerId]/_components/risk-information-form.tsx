@@ -17,6 +17,7 @@ import { SignatureCapture } from "@/components/prevention/signature-capture"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { keptValues } from "@/lib/validation/action-values"
 import { toast } from "@/lib/toast"
+import { formatDate } from "@/lib/utils"
 import {
   NO_MIPER_POSITION_NOTICE,
   RISK_INFO_BLOCKS,
@@ -45,10 +46,12 @@ export interface RiskInformationFormProps {
   workStartKnown: boolean
   triggerLabel: string
   triggerVariant?: "primary" | "secondary"
+  /** Fecha en que la persona ya firmó en el acta de trabajador nuevo (firma efectiva): no se le pide firmar de nuevo. */
+  actaSignedOn?: string | null
 }
 
 export function RiskInformationForm({
-  workerId, workerName, content, pendingRecordId = null, defaultReason = "ingreso", informerName, informerRole, workStartKnown, triggerLabel, triggerVariant = "primary",
+  workerId, workerName, content, pendingRecordId = null, defaultReason = "ingreso", informerName, informerRole, workStartKnown, triggerLabel, triggerVariant = "primary", actaSignedOn = null,
 }: RiskInformationFormProps) {
   const router = useRouter()
   const [open, setOpen] = React.useState(false)
@@ -185,7 +188,13 @@ export function RiskInformationForm({
 
           <div className="space-y-3">
             <p className="text-xs text-[var(--color-text-subtle)]">{SIGNATURE_PRESENCE_NOTICE}</p>
-            <SignatureCapture name="firmaTrabajador" title="Firma de la persona trabajadora" defaultSignerName={workerName} signerNameEditable={false} allowUnable />
+            {actaSignedOn ? (
+              <Callout tone="success" title="Firma de la persona trabajadora">
+                Ya firmó en el acta de trabajador nuevo ({formatDate(actaSignedOn)}): no hace falta que firme de nuevo.
+              </Callout>
+            ) : (
+              <SignatureCapture name="firmaTrabajador" title="Firma de la persona trabajadora" defaultSignerName={workerName} signerNameEditable={false} allowUnable />
+            )}
             <SignatureCapture name="firmaInformante" title="Firma de quien informa" defaultSignerName={informerName} allowUnable />
           </div>
 

@@ -22,6 +22,7 @@ import {
   type SignatureRole,
   type SignatureSubjectType,
 } from "@/lib/prevention/signatures"
+import { clipUserAgent, readSignatureClientTrace, truncateClientIp } from "@/lib/prevention/signature-client"
 import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 
 export class PreventionSignatureError extends Error {
@@ -48,16 +49,25 @@ export type CaptureSignatureInput = {
   capturedByUserId: string
   /** Hora de la firma; por defecto, ahora. */
   signedAt?: string
+  /**
+   * Rastro del dispositivo. Opcionales y compatibles: sin ellos se toman de
+   * los headers de la petición en curso (IP truncada, agente a 200 caracteres).
+   */
+  clientIp?: string | null
+  userAgent?: string | null
 }
 
 /** Verifica que el archivo exista, sea del dominio de firmas, lo haya subido quien registra y (si se pide) tenga esa huella. */
-async function assertSignatureUpload(client: Client, input: { path: string; userId: string; worksiteId: string | null; sha256?: string }) {
+async function assertSignatureUpload(client: Client, input: { path: string; userId: string; worksiteId: string | null; sha256?: string; screen?: boolean }) {
   if (input.worksiteId) {
     await claimPreventionEvidenceUpload(client, { path: input.path, domain: "signature", worksiteId: input.worksiteId, userId: input.userId })
   }
   const [row] = await client.select().from(preventionEvidenceUploads).where(eq(preventionEvidenceUploads.path, input.path)).limit(1)
   if (!row || row.domain !== "signature") throw new PreventionSignatureError("La firma debe ser un archivo subido desde este formulario.")
-  if (!input.worksiteId && row.uploadedByUserId !== input.userId) {
+  // Una firma en pantalla es la imagen que dejó el lienzo del propio equipo: sólo
+  // quien la subió puede registrarla y no puede reusar la de otro (el escaneo en
+  // papel sí se comparte: una nómina lleva varias firmas).
+  if ((input.screen || !input.worksiteId) && row.uploadedByUserId !== input.userId) {
     throw new PreventionSignatureError("Sólo quien subió la firma puede registrarla.")
   }
   if (input.sha256 && row.mimeType !== "image/png") {
@@ -79,12 +89,52 @@ export async function captureSignature(client: Client, input: CaptureSignatureIn
   const signature = parsed.data
 
   if (signature.method === "pantalla") {
-    await assertSignatureUpload(client, { path: signature.imagePath, userId: input.capturedByUserId, worksiteId: input.worksiteId, sha256: signature.imageSha256 })
+    await assertSignatureUpload(client, { path: signature.imagePath, userId: input.capturedByUserId, worksiteId: input.worksiteId, sha256: signature.imageSha256, screen: true })
   } else if (signature.method === "papel") {
     await assertSignatureUpload(client, { path: signature.paperEvidencePath, userId: input.capturedByUserId, worksiteId: input.worksiteId })
   }
 
+  if (signature.method === "pantalla") {
+    const [reused] = await client.select({ id: preventionSignatures.id }).from(preventionSignatures)
+      .where(and(eq(preventionSignatures.imagePath, signature.imagePath), isNull(preventionSignatures.voidedAt))).limit(1)
+    if (reused) throw new PreventionSignatureError("Esa imagen de firma ya se usó en otro documento. Vuelve a firmar en el lienzo.")
+  }
+
+  const trace = input.clientIp !== undefined || input.userAgent !== undefined
+    ? { clientIp: input.clientIp ?? null, userAgent: input.userAgent ?? null }
+    : await readSignatureClientTrace()
+
   const now = new Date().toISOString()
+  let row: PreventionSignature | undefined
+  try {
+    row = await insertSignature(client, input, signature, trace, now)
+  } catch (error) {
+    if (isImageReuseViolation(error)) {
+      throw new PreventionSignatureError("Esa imagen de firma ya se usó en otro documento. Vuelve a firmar en el lienzo.")
+    }
+    throw error
+  }
+  return row!
+}
+
+function isImageReuseViolation(error: unknown): boolean {
+  let current: unknown = error
+  for (let depth = 0; current && depth < 4; depth++) {
+    const e = current as { code?: string; constraint?: string; constraint_name?: string; message?: string; cause?: unknown }
+    if (e.constraint === "prevention_signatures_image_active_unique" || e.constraint_name === "prevention_signatures_image_active_unique") return true
+    if (typeof e.message === "string" && e.message.includes("prevention_signatures_image_active_unique")) return true
+    current = e.cause
+  }
+  return false
+}
+
+async function insertSignature(
+  client: Client,
+  input: CaptureSignatureInput,
+  signature: SignatureCaptureInput,
+  trace: { clientIp: string | null; userAgent: string | null },
+  now: string,
+): Promise<PreventionSignature | undefined> {
   const [row] = await client.insert(preventionSignatures).values({
     id: `sig-${nanoid(16)}`,
     subjectType: input.subjectType,
@@ -101,9 +151,11 @@ export async function captureSignature(client: Client, input: CaptureSignatureIn
     worksiteId: input.worksiteId,
     signedAt: input.signedAt ?? now,
     capturedByUserId: input.capturedByUserId,
+    clientIp: truncateClientIp(trace.clientIp),
+    userAgent: clipUserAgent(trace.userAgent),
     createdAt: now,
   }).returning()
-  return row!
+  return row
 }
 
 /** Firmas vigentes (no anuladas) de un documento, en orden de firma. */

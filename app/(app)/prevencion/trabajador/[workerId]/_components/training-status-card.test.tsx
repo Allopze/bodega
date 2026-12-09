@@ -24,4 +24,14 @@ describe("art16Sentence", () => {
     expect(art16Sentence({ ...base, status: "en_curso", totalMinutes: 240, missingMinutes: 240, windowEndsOn: "2027-02-28" })).toBe("Lleva 4 h de 8 h; faltan 4 h y los módulos deben cerrarse antes del 28-02-2027.")
     expect(art16Sentence({ ...base, status: "no_completado_a_tiempo", totalMinutes: 240 })).toContain("empezar el curso de nuevo")
   })
+
+  it("un ciclo sin plazo (anterior a la regla de 3 meses) no inventa una fecha", () => {
+    const text = art16Sentence({ ...base, status: "en_curso", totalMinutes: 240, missingMinutes: 240, windowEndsOn: null, verifyWindow: true })
+    expect(text).toContain("El plazo de 3 meses no se aplicó")
+    expect(text).not.toContain("—")
+  })
+
+  it("una fecha que falta se dice con palabras, nunca con un guion", () => {
+    expect(art16Sentence({ ...base, status: "vigente", completedOn: null, expiresOn: null })).not.toContain("—")
+  })
 })

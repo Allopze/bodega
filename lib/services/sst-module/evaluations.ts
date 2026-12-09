@@ -15,6 +15,8 @@ import { recordPdtpFulfillmentRevocation } from "@/lib/services/pdtp/fulfillment
 import { sstEvaluationCreateSchema, sstCloseEvaluationSchema } from "@/lib/validation/sst"
 import { actaRequiresWorkerSignature } from "@/lib/sst/cargos"
 import { captureSignature, listSignatures, voidSignature } from "@/lib/services/prevention-signatures"
+import { linkRiskInformationToActa } from "@/lib/services/prevention-risk-information-triggers"
+import { todayInChile } from "@/lib/utils"
 import { isEffectiveSignature, type SignatureCaptureInput } from "@/lib/prevention/signatures"
 import type { StatusValue, EvaluatorRole } from "@/lib/sst/types"
 import { transitionCapaActionWithClient } from "@/lib/services/prevention-capa"
@@ -298,6 +300,15 @@ export async function closeEvaluation(id: string, input: z.infer<typeof sstClose
         subjectType: "sst_evaluation", subjectId: id, role: "trabajador", signature: data.firmaTrabajador,
         signerWorkerId: evaluation.workerId, worksiteId: evaluation.worksiteId, capturedByUserId: actorUserId ?? evaluation.createdBy,
       })
+      // Art. 15: el cierre abre o completa el registro de información de riesgos del
+      // ingreso y lo liga al acta (`sst_evaluation_id`); la firma del acta cuenta
+      // como la de la persona, que así no firma dos veces.
+      if (evaluation.workerId) {
+        await linkRiskInformationToActa(tx, {
+          evaluationId: id, workerId: evaluation.workerId, worksiteId: evaluation.worksiteId,
+          closedOn: todayInChile(now), userId: actorUserId ?? evaluation.createdBy,
+        })
+      }
     }
 
     // Acreditación PDTP del acta de trabajador nuevo (N°15, 18, 23, 52 y 63,

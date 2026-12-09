@@ -52,6 +52,9 @@ interface SignatureCaptureProps {
 
 type Saved = { path: string; sha256: string }
 
+/** Espera tras el último trazo antes de subir la firma. */
+const AUTOSAVE_DELAY_MS = 600
+
 export function SignatureCapture({
   name,
   title,
@@ -87,26 +90,44 @@ export function SignatureCapture({
     onChangeRef.current?.(value)
   }, [value])
 
-  async function saveDrawing() {
-    if (!drawn) return
+  // Último trazo y último trazo que falló al subirse: el guardado automático no reintenta en bucle.
+  const drawnRef = React.useRef<Blob | null>(null)
+  const failedRef = React.useRef<Blob | null>(null)
+  React.useEffect(() => {
+    drawnRef.current = drawn
+  }, [drawn])
+
+  const saveDrawing = React.useCallback(async (blob: Blob) => {
     setSaving(true)
     setError(null)
     try {
       const body = new FormData()
-      body.set("file", new File([drawn], "firma.png", { type: "image/png" }))
+      body.set("file", new File([blob], "firma.png", { type: "image/png" }))
       const response = await fetch(uploadUrl, { method: "POST", body })
       const json = await response.json().catch(() => ({}))
       if (!response.ok || typeof json.path !== "string" || typeof json.checksumSha256 !== "string") {
-        setError(typeof json.error === "string" ? json.error : "No se pudo guardar la firma. Inténtalo de nuevo.")
+        failedRef.current = blob
+        setError(typeof json.error === "string" ? json.error : "No se pudo guardar la firma. Pulsa «Guardar firma» para reintentar.")
         return
       }
+      // Si mientras subía se limpió o se siguió trazando, ese archivo ya no es la firma vigente.
+      if (drawnRef.current !== blob) return
       setSaved({ path: json.path, sha256: json.checksumSha256 })
     } catch {
-      setError("No se pudo guardar la firma: revisa la conexión e inténtalo de nuevo.")
+      failedRef.current = blob
+      setError("No se pudo guardar la firma: revisa la conexión y pulsa «Guardar firma» para reintentar.")
     } finally {
       setSaving(false)
     }
-  }
+  }, [uploadUrl])
+
+  // La firma dibujada se guarda sola al terminar el trazo: sin «Guardar firma» no se envían
+  // los campos ocultos y el formulario se enviaría sin firma.
+  React.useEffect(() => {
+    if (method !== "pantalla" || !drawn || saved || saving || disabled || failedRef.current === drawn) return
+    const timer = window.setTimeout(() => { void saveDrawing(drawn) }, AUTOSAVE_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [drawn, saved, saving, method, disabled, saveDrawing])
 
   const methods: SignatureMethod[] = allowUnable ? ["pantalla", "papel", "no_pudo_firmar"] : ["pantalla", "papel"]
 
@@ -137,10 +158,15 @@ export function SignatureCapture({
           </div>
         ) : (
           <div className="space-y-2">
-            <SignaturePad label={title} disabled={disabled || saving} onChange={setDrawn} />
-            <Button type="button" size="sm" onClick={saveDrawing} disabled={!drawn || saving || disabled}>
+            <SignaturePad label={title} disabled={disabled || saving} onChange={(blob) => { failedRef.current = null; setDrawn(blob) }} />
+            <Button type="button" size="sm" onClick={() => { if (drawn) { failedRef.current = null; void saveDrawing(drawn) } }} disabled={!drawn || saving || disabled}>
               {saving ? "Guardando firma…" : "Guardar firma"}
             </Button>
+            {drawn && !saving && (
+              <p role="status" className="text-xs text-[var(--color-warning-ink)]">
+                La firma se guarda sola al dejar de trazar. Espera el aviso «Firma guardada» antes de registrar.
+              </p>
+            )}
           </div>
         )
       )}

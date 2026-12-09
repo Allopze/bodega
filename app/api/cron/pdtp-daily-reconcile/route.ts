@@ -21,6 +21,8 @@ import { verifyCronSecret } from "@/lib/security/cron-auth"
 import { withCronLock } from "@/lib/services/cron-lock"
 import { sweepPdtpLegalFolders } from "@/lib/services/pdtp-adapters/legal-folder-connector"
 import { reconcilePdtpRiohsRollouts } from "@/lib/services/pdtp-adapters/riohs-rollout-connector"
+import { reconcileOccurrenceCourseSessions } from "@/lib/services/prevention-courses"
+import { retryRiskInformationPdtpAccreditations } from "@/lib/services/prevention-risk-information"
 import { replayDeferredMandanteCoordinations } from "@/lib/services/pdtp-adapters/external-engagement-accreditation-connector"
 
 export const runtime = "nodejs"
@@ -40,6 +42,11 @@ const STEPS: Array<[name: string, run: () => Promise<unknown>]> = [
   ["riohsRollouts", () => reconcilePdtpRiohsRollouts()],
   // PRV-22: coordinaciones con el mandante diferidas mientras la N°20 era constancia.
   ["deferredMandanteCoordinations", () => replayDeferredMandanteCoordinations()],
+  // N°15: reintenta los registros de información de riesgos firmados cuya acreditación
+  // quedó `sin_obligacion`, en `error` o sin intento.
+  ["riskInformationAccreditation", () => retryRiskInformationPdtpAccreditations({ limit: 100 })],
+  // «Marcar hecha» con nómina que se cortó entre crear la sesión y acreditar.
+  ["courseSessionsReconcile", () => reconcileOccurrenceCourseSessions()],
   // Lo que quedó `pending`/`error` en el libro de cumplimiento.
   ["fulfillment", () => withCronLock("pdtp-fulfillment-reconcile", () => reconcilePdtpFulfillmentEvents({ limit: 200 }))],
 ]

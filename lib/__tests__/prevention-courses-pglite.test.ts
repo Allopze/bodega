@@ -32,6 +32,7 @@ const {
   listCourseGaps,
   listWorksiteWorkers,
   courseEvidenceVisibleTo,
+  reconcileOccurrenceCourseSessions,
 } = await import("@/lib/services/prevention-courses")
 const { ensurePreventionTrainingOccurrencesForWorksiteTx } = await import("@/lib/services/prevention-training-occurrences")
 
@@ -117,12 +118,12 @@ describe("sesiones del curso del art. 16", () => {
       ...base, startsOn, durationMinutes: 240, worksiteId: WS_A, kind: "curso_art16", title: "Módulo",
       attendees: workerIds.map((workerId) => ({ workerId })),
     }, access())
-    await addModule("2026-10-05", ["w-a1", "w-a2"])
+    await addModule("2026-11-05", ["w-a1", "w-a2"])
     await addModule("2026-11-20", ["w-a1"])
 
     expect((await getWorkerTrainingStatus("w-a1", access(), { today: TODAY }))?.art16).toMatchObject({ status: "vigente", totalMinutes: 480 })
     expect((await getWorkerTrainingStatus("w-a2", access(), { today: TODAY }))?.art16).toMatchObject({ status: "en_curso", missingMinutes: 240 })
-    expect((await getWorkerTrainingStatus("w-a2", access(), { today: "2027-01-10" }))?.art16.status).toBe("no_completado_a_tiempo")
+    expect((await getWorkerTrainingStatus("w-a2", access(), { today: "2027-02-10" }))?.art16.status).toBe("no_completado_a_tiempo")
   })
 
   it("rechaza fechas futuras, RUN inválido, personas ajenas a la faena y curso previo sin certificado", async () => {
@@ -145,13 +146,34 @@ describe("sesiones del curso del art. 16", () => {
       path: certificate, domain: "course", uploadedByUserId: USER_ID, sha256: "b".repeat(64), sizeBytes: 10, mimeType: "application/pdf", createdAt: new Date().toISOString(),
     })
     await createCourseSession({
-      ...base, startsOn: "2025-03-10", durationMinutes: 60, worksiteId: WS_A, kind: "curso_art16", title: "Curso previo del organismo administrador",
+      ...base, startsOn: "2025-03-10", durationMinutes: 480, worksiteId: WS_A, kind: "curso_art16", title: "Curso previo del organismo administrador",
       isPriorRecord: true, executorType: "organismo_administrador", certificatePath: certificate, attendees: [{ workerId: "w-a1" }],
     }, access())
     expect((await getWorkerTrainingStatus("w-a1", access(), { today: TODAY }))?.art16).toMatchObject({ status: "vigente", isPriorRecord: true, expiresOn: "2027-03-10" })
     expect(await courseEvidenceVisibleTo(certificate, access())).toBe(true)
     expect(await courseEvidenceVisibleTo(certificate, access(only(WS_B)))).toBe(false)
     expect(await courseEvidenceVisibleTo(certificate, access(ALL, ["prevention:training:record"]))).toBe(false)
+  })
+})
+
+describe("curso previo del organismo administrador (revisión T1 #6)", () => {
+  const certificate = "storage/course-evidence/prev-cert-2.pdf"
+  const make = (patch: Record<string, unknown>) => createCourseSession({
+    ...base, worksiteId: WS_A, kind: "curso_art16", title: "Curso previo", isPriorRecord: true, executorType: "organismo_administrador",
+    certificatePath: certificate, attendees: [{ workerId: "w-a1" }], ...patch,
+  }, access())
+  beforeEach(async () => {
+    await inMemoryDb.insert(schema.preventionEvidenceUploads).values({
+      path: certificate, domain: "course", uploadedByUserId: USER_ID, sha256: "d".repeat(64), sizeBytes: 10, mimeType: "application/pdf", createdAt: new Date().toISOString(),
+    })
+  })
+
+  it("exige 8 horas y una fecha desde el 01-02-2025", async () => {
+    await expect(make({ startsOn: "2025-03-10", durationMinutes: 120 })).rejects.toThrow(/8 horas/)
+    await expect(make({ startsOn: "2025-01-31", durationMinutes: 480 })).rejects.toThrow(/01-02-2025/)
+    expect(await inMemoryDb.select().from(schema.preventionCourseSessions)).toHaveLength(0)
+    await make({ startsOn: "2025-02-01", durationMinutes: 480 })
+    expect(await inMemoryDb.select().from(schema.preventionCourseSessions)).toHaveLength(1)
   })
 })
 
@@ -253,6 +275,24 @@ describe("«Marcar hecha» de una capacitación del PDTP", () => {
     const [session] = await inMemoryDb.select().from(schema.preventionCourseSessions)
     expect(session?.status).toBe("anulada")
     expect((await getWorkerTrainingStatus("w-a1", access(), { today: TODAY }))?.recent).toEqual([])
+  })
+
+  it("la sesión nace en borrador y no cuenta hasta que la ocurrencia se acredita; una caída entre pasos se regulariza", async () => {
+    const target = await seedOccurrence("CAP-03")
+    // Simula la caída: sesión en borrador (como la deja el primer paso) y ocurrencia ya acreditada.
+    await inMemoryDb.insert(schema.preventionCourseSessions).values({
+      id: "pcs-huerfana", worksiteId: WS_A, kind: "epp_art13", title: "EPP", startsOn: "2026-11-15", durationMinutes: 90, facilitatorName: "Ana Prevención",
+      trainingOccurrenceId: target.id, status: "borrador", createdByUserId: USER_ID, createdAt: "2026-12-09T10:00:00.000Z", updatedAt: "2026-12-09T10:00:00.000Z",
+    })
+    await inMemoryDb.insert(schema.preventionCourseAttendees).values({ id: "pca-huerfana", sessionId: "pcs-huerfana", workerId: "w-a3", attended: true, minutes: 90, createdAt: "2026-12-09T10:00:00.000Z" })
+    expect((await getWorkerTrainingStatus("w-a3", access(), { today: TODAY }))?.epp.status).toBe("sin_capacitacion")
+
+    // Ocurrencia sin acreditar: se anula; acreditada: se cierra.
+    expect(await reconcileOccurrenceCourseSessions({ olderThanMinutes: 30 })).toEqual({ closed: 0, annulled: 1 })
+    await inMemoryDb.update(schema.preventionCourseSessions).set({ status: "borrador" }).where(eq(schema.preventionCourseSessions.id, "pcs-huerfana"))
+    await inMemoryDb.update(schema.preventionTrainingOccurrences).set({ status: "completed", completedAt: "2026-12-09T10:30:00.000Z", completedByUserId: USER_ID }).where(eq(schema.preventionTrainingOccurrences.id, target.id))
+    expect(await reconcileOccurrenceCourseSessions({ olderThanMinutes: 30 })).toEqual({ closed: 1, annulled: 0 })
+    expect((await getWorkerTrainingStatus("w-a3", access(), { today: TODAY }))?.epp.status).toBe("vigente")
   })
 
   it("no permite marcar una ocurrencia de otra faena", async () => {

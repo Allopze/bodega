@@ -46,18 +46,29 @@ describe("evaluateArt16Course", () => {
     expect(result.expiresOn).toBe("2028-11-30")
   })
 
-  it("el tercer mes es inclusive; un día más ya no suma", () => {
-    expect(evaluateArt16Course([mod("2026-06-01", 240), mod("2026-09-01", 240)], "2026-12-09").status).toBe("vigente")
-    const late = evaluateArt16Course([mod("2026-06-01", 240), mod("2026-09-02", 240)], "2026-12-09")
+  it("el tercer mes es inclusive; un día más ya no suma (módulos desde el 01-11-2026)", () => {
+    expect(evaluateArt16Course([mod("2026-11-01", 240), mod("2027-02-01", 240)], "2027-03-01").status).toBe("vigente")
+    const late = evaluateArt16Course([mod("2026-11-01", 240), mod("2027-02-02", 240)], "2027-06-01")
     expect(late.status).toBe("no_completado_a_tiempo")
     expect(late.totalMinutes).toBe(240)
   })
 
+  it("antes del 01-11-2026 no se aplica la ventana de 3 meses y se rotula «Verificar»", () => {
+    const old = evaluateArt16Course([mod("2026-06-01", 240)], "2026-12-09")
+    expect(old.status).toBe("en_curso")
+    expect(old.windowEndsOn).toBeNull()
+    expect(old.verifyWindow).toBe(true)
+    const joined = evaluateArt16Course([mod("2026-06-01", 240), mod("2026-09-15", 240)], "2026-12-09")
+    expect(joined.status).toBe("vigente")
+    expect(joined.verifyWindow).toBe(true)
+    expect(evaluateArt16Course([mod("2026-11-01", 240)], "2026-12-09").verifyWindow).toBe(false)
+  })
+
   it("dentro de la ventana está En curso, fuera No completado a tiempo", () => {
     expect(evaluateArt16Course([mod("2026-11-01", 240)], "2026-12-09").status).toBe("en_curso")
-    const expired = evaluateArt16Course([mod("2026-06-01", 240)], "2026-12-09")
+    const expired = evaluateArt16Course([mod("2026-11-01", 240)], "2027-02-02")
     expect(expired.status).toBe("no_completado_a_tiempo")
-    expect(expired.windowEndsOn).toBe("2026-09-01")
+    expect(expired.windowEndsOn).toBe("2027-02-01")
   })
 
   it("alerta a 60 días: por vencer, y vencido al día siguiente", () => {
@@ -68,12 +79,21 @@ describe("evaluateArt16Course", () => {
     expect(evaluateArt16Course(base, "2026-12-10").status).toBe("vencido")
   })
 
-  it("curso previo acreditado vale desde su fecha, aunque tenga pocas horas registradas", () => {
-    const result = evaluateArt16Course([mod("2025-03-10", 60, { isPriorRecord: true })], "2026-12-09")
+  it("curso previo acreditado vale desde su fecha si es del 01-02-2025 en adelante y dura 8 h o más", () => {
+    const result = evaluateArt16Course([mod("2025-03-10", ART16_MIN_MINUTES, { isPriorRecord: true })], "2026-12-09")
     expect(result.status).toBe("vigente")
     expect(result.isPriorRecord).toBe(true)
     expect(result.expiresOn).toBe("2027-03-10")
-    expect(evaluateArt16Course([mod("2025-03-10", 60, { isPriorRecord: true })], "2027-03-11").status).toBe("vencido")
+    expect(evaluateArt16Course([mod("2025-03-10", ART16_MIN_MINUTES, { isPriorRecord: true })], "2027-03-11").status).toBe("vencido")
+  })
+
+  it("curso previo de menos de 8 h o anterior al 01-02-2025 no equivale al curso completo", () => {
+    const short = evaluateArt16Course([mod("2025-03-10", 120, { isPriorRecord: true })], "2026-12-09")
+    expect(short.isPriorRecord).toBe(false)
+    expect(short.status).not.toBe("vigente")
+    const old = evaluateArt16Course([mod("2025-01-31", ART16_MIN_MINUTES, { isPriorRecord: true })], "2026-12-09")
+    expect(old.isPriorRecord).toBe(false)
+    expect(evaluateArt16Course([mod("2025-02-01", ART16_MIN_MINUTES, { isPriorRecord: true })], "2026-11-30").status).toBe("vigente")
   })
 
   it("módulo reprobado o sin asistencia no suma", () => {

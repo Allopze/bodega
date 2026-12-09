@@ -8,6 +8,7 @@ import {
   EPP_MIN_MINUTES,
   EPP_TRAINING_LABELS,
   EVALUATION_RESULT_LABELS,
+  VERIFY_WITH_PREVENTION_LABEL,
   formatMinutes,
   type Art16Evaluation,
   type CourseKind,
@@ -25,9 +26,9 @@ export interface TrainingStatusCardProps {
 
 const CERTIFICATE_PREFIX = "storage/course-evidence/"
 
-/** Las fechas del curso pueden faltar (p. ej. un curso sin módulos cerrados): se muestran como «—». */
-function dayOrDash(value: string | null): string {
-  return value ? formatDate(value) : "—"
+/** Las fechas del curso pueden faltar (p. ej. un curso sin módulos cerrados): se dicen con palabras, nunca con un guion. */
+function dateText(value: string | null): string {
+  return value ? formatDate(value) : "fecha no registrada"
 }
 
 /** La frase que acompaña al estado: qué falta o hasta cuándo vale. */
@@ -35,14 +36,19 @@ export function art16Sentence(course: Art16Evaluation): string {
   switch (course.status) {
     case "vigente":
       return course.isPriorRecord
-        ? `Curso previo acreditado el ${dayOrDash(course.completedOn)}; vale hasta el ${dayOrDash(course.expiresOn)}.`
-        : `Completado el ${dayOrDash(course.completedOn)}; vale hasta el ${dayOrDash(course.expiresOn)}.`
+        ? `Curso previo acreditado el ${dateText(course.completedOn)}; vale hasta el ${dateText(course.expiresOn)}.`
+        : `Completado el ${dateText(course.completedOn)}; vale hasta el ${dateText(course.expiresOn)}.`
     case "por_vencer":
-      return `Vence el ${dayOrDash(course.expiresOn)}: programa la renovación.`
+      return `Vence el ${dateText(course.expiresOn)}: programa la renovación.`
     case "vencido":
-      return `Venció el ${dayOrDash(course.expiresOn)}: la persona debe repetir el curso.`
-    case "en_curso":
-      return `Lleva ${formatMinutes(course.totalMinutes)} de ${formatMinutes(ART16_MIN_MINUTES)}; faltan ${formatMinutes(course.missingMinutes)} y los módulos deben cerrarse antes del ${dayOrDash(course.windowEndsOn)}.`
+      return `Venció el ${dateText(course.expiresOn)}: la persona debe repetir el curso.`
+    case "en_curso": {
+      const progress = `Lleva ${formatMinutes(course.totalMinutes)} de ${formatMinutes(ART16_MIN_MINUTES)}; faltan ${formatMinutes(course.missingMinutes)}`
+      // Sin plazo (ciclo anterior a la regla de 3 meses) no se inventa una fecha.
+      return course.windowEndsOn
+        ? `${progress} y los módulos deben cerrarse antes del ${formatDate(course.windowEndsOn)}.`
+        : `${progress}. El plazo de 3 meses no se aplicó a este ciclo.`
+    }
     case "no_completado_a_tiempo":
       return `Pasaron los 3 meses sin completar las 8 horas (llevaba ${formatMinutes(course.totalMinutes)}): hay que empezar el curso de nuevo.`
     default:
@@ -83,6 +89,7 @@ export async function TrainingStatusCard({ workerId }: TrainingStatusCardProps) 
           <dt className="flex flex-wrap items-center gap-2 text-sm font-medium text-[var(--color-text)]">
             Curso de prevención (art. 16)
             <MetaBadge meta={COURSE_STATUS_META[art16.status]} />
+            {art16.verifyWindow && <MetaBadge meta={{ label: VERIFY_WITH_PREVENTION_LABEL, variant: "warning" }} />}
           </dt>
           <dd className="mt-1 text-xs text-[var(--color-text-muted)]">{art16Sentence(art16)}</dd>
         </div>
@@ -93,7 +100,7 @@ export async function TrainingStatusCard({ workerId }: TrainingStatusCardProps) 
           </dt>
           <dd className="mt-1 text-xs text-[var(--color-text-muted)]">
             {epp.lastOn
-              ? `Última el ${formatDate(epp.lastOn)}; el refuerzo anual toca el ${dayOrDash(epp.refreshDueOn)}.`
+              ? `Última el ${formatDate(epp.lastOn)}; el refuerzo anual toca el ${dateText(epp.refreshDueOn)}.`
               : `Sin una capacitación de EPP de al menos ${formatMinutes(EPP_MIN_MINUTES)} registrada.`}
           </dd>
         </div>

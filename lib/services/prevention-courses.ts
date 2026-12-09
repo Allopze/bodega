@@ -8,7 +8,7 @@
  * Las reglas de vigencia están en `lib/prevention/courses.ts` (puras). Acá van
  * los permisos, el alcance por faena, la transacción y la auditoría.
  */
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, lt, ne, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db, type Tx } from "@/db"
 import {
@@ -24,6 +24,8 @@ import { recordAudit } from "@/lib/audit"
 import type { WorksiteScope } from "@/lib/auth/scope"
 import { nanoid } from "@/lib/id"
 import {
+  ART16_MIN_MINUTES,
+  ART16_PRIOR_RECORD_FROM,
   COURSE_EXECUTOR_TYPES,
   COURSE_GAP_STATUSES,
   COURSE_KINDS,
@@ -32,6 +34,7 @@ import {
   EVALUATION_RESULTS,
   evaluateArt16Course,
   evaluateEppTraining,
+  VERIFY_WITH_PREVENTION_LABEL,
   type Art16Evaluation,
   type CourseStatus,
 } from "@/lib/prevention/courses"
@@ -119,6 +122,13 @@ function validateSessionShape(value: ParsedSession & { isPriorRecord?: boolean }
   if (value.isPriorRecord && !value.certificatePath) {
     throw new Error("Un curso previo acreditado exige adjuntar el certificado del organismo administrador.")
   }
+  // Skill §7.10 (fila 6): sólo valen los cursos del organismo administrador hechos desde el 01-02-2025 que cumplan las 8 h.
+  if (value.isPriorRecord && value.startsOn < ART16_PRIOR_RECORD_FROM) {
+    throw new Error("Un curso previo acreditado debe haberse realizado desde el 01-02-2025.")
+  }
+  if (value.isPriorRecord && value.durationMinutes < ART16_MIN_MINUTES) {
+    throw new Error("Un curso previo acreditado debe durar al menos 8 horas (480 minutos).")
+  }
   const ids = value.attendees.map((attendee) => attendee.workerId)
   if (new Set(ids).size !== ids.length) throw new Error("Una persona aparece más de una vez en la nómina.")
   if (!value.attendees.some((attendee) => attendee.attended)) throw new Error("Marca al menos una persona que asistió.")
@@ -147,6 +157,8 @@ async function insertSessionTx(
     title: string
     isPriorRecord: boolean
     trainingOccurrenceId: string | null
+    /** `borrador` no cuenta como curso hasta que se cierra (el «Marcar hecha» con nómina lo cierra al acreditar). */
+    status?: "borrador" | "cerrada"
   } & ParsedSession,
 ): Promise<{ id: string }> {
   const [worksite] = await tx.select({ id: worksites.id, isActive: worksites.isActive }).from(worksites)
@@ -184,9 +196,9 @@ async function insertSessionTx(
     certificatePath: input.certificatePath,
     isPriorRecord: input.isPriorRecord,
     trainingOccurrenceId: input.trainingOccurrenceId,
-    status: "cerrada",
-    closedAt: now,
-    closedByUserId: access.userId,
+    status: input.status ?? "cerrada",
+    closedAt: (input.status ?? "cerrada") === "cerrada" ? now : null,
+    closedByUserId: (input.status ?? "cerrada") === "cerrada" ? access.userId : null,
     createdByUserId: access.userId,
     createdAt: now,
     updatedAt: now,
@@ -263,6 +275,10 @@ export async function completeOccurrenceWithCourse(
   if (row.status === "completed") throw new Error("La capacitación ya tiene ese estado.")
 
   const { occurrenceId, expectedVersion, observation, ...sessionFieldsParsed } = input
+  // La sesión nace en `borrador` (no cuenta como curso) y sólo se cierra, en un
+  // único UPDATE, cuando la ocurrencia ya quedó acreditada. Así una caída entre
+  // los dos pasos no deja una sesión `cerrada` contando sin acreditación; la
+  // que quede en `borrador` la regulariza `reconcileOccurrenceCourseSessions`.
   const session = await db.transaction((tx) => insertSessionTx(tx, access, {
     ...sessionFieldsParsed,
     worksiteId: row.worksiteId,
@@ -270,32 +286,71 @@ export async function completeOccurrenceWithCourse(
     title: row.title,
     isPriorRecord: false,
     trainingOccurrenceId: occurrenceId,
+    status: "borrador",
   }))
 
+  let result: { status: string }
   try {
-    const result = await recordTrainingOccurrenceStatus({
+    result = await recordTrainingOccurrenceStatus({
       occurrenceId,
       expectedVersion,
       status: "completed",
       observation,
     }, access)
-    return { sessionId: session.id, status: result.status }
   } catch (error) {
     // La acreditación no ocurrió: la nómina no puede quedar contando como una capacitación hecha.
-    await db.update(preventionCourseSessions).set({
-      status: "anulada",
-      updatedAt: new Date().toISOString(),
-    }).where(eq(preventionCourseSessions.id, session.id))
-    await recordAudit({
-      userId: access.userId,
-      action: "cancel",
-      entityType: "prevention_course_session",
-      entityId: session.id,
-      worksiteId: row.worksiteId,
-      reason: "La ocurrencia no pudo marcarse como hecha; la sesión se anuló.",
-    })
+    await annulCourseSession(session.id, row.worksiteId, access.userId, "La ocurrencia no pudo marcarse como hecha; la sesión se anuló.")
     throw error
   }
+  await closeCourseSession(session.id, row.worksiteId, access.userId)
+  return { sessionId: session.id, status: result.status }
+}
+
+async function annulCourseSession(sessionId: string, worksiteId: string, userId: string, reason: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const updated = await tx.update(preventionCourseSessions).set({ status: "anulada", updatedAt: new Date().toISOString() })
+      .where(and(eq(preventionCourseSessions.id, sessionId), ne(preventionCourseSessions.status, "anulada"))).returning({ id: preventionCourseSessions.id })
+    if (updated.length === 0) return
+    await recordAudit({ userId, action: "cancel", entityType: "prevention_course_session", entityId: sessionId, worksiteId, reason }, tx)
+  })
+}
+
+async function closeCourseSession(sessionId: string, worksiteId: string, userId: string): Promise<void> {
+  const now = new Date().toISOString()
+  await db.transaction(async (tx) => {
+    const updated = await tx.update(preventionCourseSessions)
+      .set({ status: "cerrada", closedAt: now, closedByUserId: userId, updatedAt: now })
+      .where(and(eq(preventionCourseSessions.id, sessionId), eq(preventionCourseSessions.status, "borrador"))).returning({ id: preventionCourseSessions.id })
+    if (updated.length === 0) return
+    await recordAudit({ userId, action: "close", entityType: "prevention_course_session", entityId: sessionId, worksiteId, reason: "Sesión cerrada al acreditar la ocurrencia." }, tx)
+  })
+}
+
+/**
+ * Regulariza las sesiones que nacieron de «Marcar hecha» con nómina y quedaron
+ * en `borrador` (el proceso cayó entre crear la sesión y acreditar): si la
+ * ocurrencia quedó hecha, se cierran; si no, se anulan. Sólo toca las de más de
+ * `olderThanMinutes` para no pisar una operación en curso.
+ */
+export async function reconcileOccurrenceCourseSessions(options: { olderThanMinutes?: number } = {}): Promise<{ closed: number; annulled: number }> {
+  const cutoff = new Date(Date.now() - (options.olderThanMinutes ?? 30) * 60_000).toISOString()
+  const rows = await db.select({
+    id: preventionCourseSessions.id, worksiteId: preventionCourseSessions.worksiteId, userId: preventionCourseSessions.createdByUserId,
+    occurrenceStatus: preventionTrainingOccurrences.status,
+  }).from(preventionCourseSessions)
+    .innerJoin(preventionTrainingOccurrences, eq(preventionCourseSessions.trainingOccurrenceId, preventionTrainingOccurrences.id))
+    .where(and(eq(preventionCourseSessions.status, "borrador"), lt(preventionCourseSessions.createdAt, cutoff)))
+  const tally = { closed: 0, annulled: 0 }
+  for (const row of rows) {
+    if (row.occurrenceStatus === "completed") {
+      await closeCourseSession(row.id, row.worksiteId, row.userId)
+      tally.closed += 1
+    } else {
+      await annulCourseSession(row.id, row.worksiteId, row.userId, "Sesión en borrador sin ocurrencia acreditada; se anuló al regularizar.")
+      tally.annulled += 1
+    }
+  }
+  return tally
 }
 
 /* ── Lectura ─────────────────────────────────────────────────────────── */
@@ -345,7 +400,7 @@ async function loadModulesForWorkers(workerIds: string[]): Promise<Map<string, W
     .innerJoin(preventionCourseSessions, eq(preventionCourseAttendees.sessionId, preventionCourseSessions.id))
     .where(and(
       inArray(preventionCourseAttendees.workerId, workerIds),
-      ne(preventionCourseSessions.status, "anulada"),
+      eq(preventionCourseSessions.status, "cerrada"),
       inArray(preventionCourseSessions.kind, ["curso_art16", "epp_art13"]),
     ))
   for (const row of rows) {
@@ -406,7 +461,7 @@ export async function getWorkerTrainingStatus(
   })
     .from(preventionCourseAttendees)
     .innerJoin(preventionCourseSessions, eq(preventionCourseAttendees.sessionId, preventionCourseSessions.id))
-    .where(and(eq(preventionCourseAttendees.workerId, workerId), ne(preventionCourseSessions.status, "anulada")))
+    .where(and(eq(preventionCourseAttendees.workerId, workerId), eq(preventionCourseSessions.status, "cerrada")))
     .orderBy(desc(preventionCourseSessions.startsOn), desc(preventionCourseSessions.createdAt))
     .limit(options.recentLimit ?? 5)
 
@@ -434,6 +489,7 @@ export interface CourseGapRow {
   worksiteName: string
   status: CourseStatus
   statusLabel: string
+  verifyWindow: boolean
   completedOn: string | null
   expiresOn: string | null
   daysToExpire: number | null
@@ -488,7 +544,9 @@ async function computeCourseStatuses(access: CourseAccess, filters: CourseGapFil
       worksiteId: person.worksiteId,
       worksiteName: person.worksiteName,
       status: evaluation.status,
-      statusLabel: COURSE_STATUS_LABELS[evaluation.status],
+      // Ciclo iniciado antes del 01-11-2026: la ventana de 3 meses no se aplicó y se rotula.
+      statusLabel: evaluation.verifyWindow ? `${COURSE_STATUS_LABELS[evaluation.status]} · ${VERIFY_WITH_PREVENTION_LABEL}` : COURSE_STATUS_LABELS[evaluation.status],
+      verifyWindow: Boolean(evaluation.verifyWindow),
       completedOn: evaluation.completedOn,
       expiresOn: evaluation.expiresOn,
       daysToExpire: evaluation.daysToExpire,

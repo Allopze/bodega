@@ -35,12 +35,26 @@ export function SignaturePad({ label, disabled = false, height = 160, onChange, 
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null)
   const drawingRef = React.useRef(false)
   const [isEmpty, setIsEmpty] = React.useState(true)
+  // `toBlob` es asíncrono: cada «Limpiar» o cambio de tamaño sube la generación y
+  // el blob de un trazo anterior ya no se entrega.
+  const generationRef = React.useRef(0)
+  const emptyRef = React.useRef(true)
+  const widthRef = React.useRef<number | null>(null)
+  const onChangeRef = React.useRef(onChange)
+  React.useEffect(() => {
+    onChangeRef.current = onChange
+  }, [onChange])
+  const markEmpty = React.useCallback((empty: boolean) => {
+    emptyRef.current = empty
+    setIsEmpty(empty)
+  }, [])
 
   const setupCanvas = React.useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const ratio = typeof window === "undefined" ? 1 : Math.max(1, window.devicePixelRatio || 1)
     const width = canvas.offsetWidth || 350
+    widthRef.current = width
     canvas.width = Math.round(width * ratio)
     canvas.height = Math.round(height * ratio)
     const ctx = canvas.getContext("2d")
@@ -55,6 +69,25 @@ export function SignaturePad({ label, disabled = false, height = 160, onChange, 
   React.useEffect(() => {
     setupCanvas()
   }, [setupCanvas])
+
+  // Al cambiar el ancho (rotar la tablet con el diálogo abierto) el lienzo se
+  // reconfigura y se vacía: un trazo escalado a otro ancho quedaría desfasado.
+  React.useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(() => {
+      const width = canvas.offsetWidth
+      if (!width || widthRef.current === null || Math.abs(width - widthRef.current) < 1) return
+      generationRef.current += 1
+      drawingRef.current = false
+      const hadInk = !emptyRef.current
+      setupCanvas()
+      markEmpty(true)
+      if (hadInk) onChangeRef.current?.(null)
+    })
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [setupCanvas, markEmpty])
 
   function point(event: React.PointerEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -82,22 +115,28 @@ export function SignaturePad({ label, disabled = false, height = 160, onChange, 
     const { x, y } = point(event)
     ctx.lineTo(x, y)
     ctx.stroke()
-    if (isEmpty) setIsEmpty(false)
+    if (emptyRef.current) markEmpty(false)
   }
 
   function finishStroke(event: React.PointerEvent<HTMLCanvasElement>) {
     if (!drawingRef.current) return
     drawingRef.current = false
     event.currentTarget.releasePointerCapture?.(event.pointerId)
-    setIsEmpty(false)
+    markEmpty(false)
     const canvas = canvasRef.current
     if (!canvas || !onChange) return
-    canvas.toBlob((blob) => onChange(blob), "image/png")
+    const generation = ++generationRef.current
+    canvas.toBlob((blob) => {
+      // Un «Limpiar» o un cambio de tamaño posterior invalida este blob.
+      if (generation !== generationRef.current || emptyRef.current) return
+      onChangeRef.current?.(blob)
+    }, "image/png")
   }
 
   function handleClear() {
+    generationRef.current += 1
     setupCanvas()
-    setIsEmpty(true)
+    markEmpty(true)
     onChange?.(null)
   }
 

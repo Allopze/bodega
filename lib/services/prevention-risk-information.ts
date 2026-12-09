@@ -231,10 +231,18 @@ export type RecordRiskInformationInput = {
   signatures: { trabajador: SignatureCaptureInput | null; informante: SignatureCaptureInput | null }
 }
 
-export type RecordRiskInformationResult = { id: string; status: "firmado" | "firma_pendiente"; accredited: boolean }
+export type PdtpAccreditationStatus = "acreditada" | "sin_obligacion" | "error"
 
-/** Acredita la N°15 con un registro firmado. Después del commit: el motor PDTP escribe con su propia conexión. */
-async function accreditPdtp(record: { id: string; workerId: string; worksiteId: string; informedAt: string }, userId: string): Promise<boolean> {
+export type RecordRiskInformationResult = { id: string; status: "firmado" | "firma_pendiente"; accredited: boolean; accreditationStatus: PdtpAccreditationStatus | null }
+
+/**
+ * Acredita la N°15 con un registro firmado y deja el resultado en el registro
+ * (`pdtp_accreditation_status`), para que no se pierda en silencio: lo que
+ * queda `sin_obligacion` o `error` lo reintenta el barrido diario. Después del
+ * commit: el motor PDTP escribe con su propia conexión.
+ */
+async function accreditPdtp(record: { id: string; workerId: string; worksiteId: string; informedAt: string }, userId: string): Promise<PdtpAccreditationStatus> {
+  let status: PdtpAccreditationStatus
   try {
     const result = await reportSubjectObligation({
       activityNumber: RISK_INFO_PDTP_ACTIVITY_NUMBER,
@@ -244,11 +252,61 @@ async function accreditPdtp(record: { id: string; workerId: string; worksiteId: 
       evidenceText: `Registro de información de riesgos laborales firmado: ${record.id}`,
       userId,
     })
-    return result === "reported"
+    status = result === "reported" ? "acreditada" : result === "no_obligation" ? "sin_obligacion" : "error"
   } catch (error) {
     logger.error({ err: error, recordId: record.id }, "[risk-information] No se pudo acreditar la N°15 del PDTP.")
-    return false
+    status = "error"
   }
+  try {
+    await db.update(preventionRiskInformationRecords)
+      .set({ pdtpAccreditationStatus: status, pdtpAccreditationCheckedAt: new Date().toISOString() })
+      .where(eq(preventionRiskInformationRecords.id, record.id))
+  } catch (error) {
+    logger.error({ err: error, recordId: record.id }, "[risk-information] No se pudo guardar el resultado de la acreditación N°15.")
+  }
+  return status
+}
+
+/**
+ * Barrido diario: reintenta la acreditación de la N°15 de los registros
+ * firmados cuyo intento quedó en `sin_obligacion` o `error`, o sin intento
+ * (nulo). Lo llama `pdtp-daily-reconcile`. Cada registro es independiente.
+ */
+export async function retryRiskInformationPdtpAccreditations(options: { limit?: number } = {}): Promise<{ scanned: number; acreditada: number; sinObligacion: number; error: number }> {
+  const limit = options.limit ?? 100
+  const rows = await db.select({
+    id: preventionRiskInformationRecords.id, workerId: preventionRiskInformationRecords.workerId, worksiteId: preventionRiskInformationRecords.worksiteId,
+    informedAt: preventionRiskInformationRecords.informedAt, informerUserId: preventionRiskInformationRecords.informerUserId, createdByUserId: preventionRiskInformationRecords.createdByUserId,
+  }).from(preventionRiskInformationRecords)
+    .where(and(
+      eq(preventionRiskInformationRecords.status, "firmado"),
+      isNull(preventionRiskInformationRecords.voidedAt),
+      or(isNull(preventionRiskInformationRecords.pdtpAccreditationStatus), inArray(preventionRiskInformationRecords.pdtpAccreditationStatus, ["sin_obligacion", "error"])),
+    ))
+    .orderBy(asc(preventionRiskInformationRecords.pdtpAccreditationCheckedAt), asc(preventionRiskInformationRecords.createdAt))
+    .limit(limit)
+  const tally = { scanned: rows.length, acreditada: 0, sinObligacion: 0, error: 0 }
+  for (const row of rows) {
+    const userId = row.informerUserId ?? row.createdByUserId
+    if (!row.informedAt || !userId) continue
+    const status = await accreditPdtp({ id: row.id, workerId: row.workerId, worksiteId: row.worksiteId, informedAt: row.informedAt }, userId)
+    if (status === "acreditada") tally.acreditada += 1
+    else if (status === "sin_obligacion") tally.sinObligacion += 1
+    else tally.error += 1
+  }
+  return tally
+}
+
+/**
+ * Firmas que cuentan para un registro: las propias y, si nació del acta de
+ * trabajador nuevo (`sst_evaluation_id`), la firma efectiva de la persona en el
+ * acta, para que no firme dos veces. La propia, si existe, manda.
+ */
+async function signaturesOfRecord(client: Client, record: { id: string; sstEvaluationId: string | null }): Promise<PreventionSignature[]> {
+  const own = await listSignatures("risk_information", record.id, client)
+  if (!record.sstEvaluationId || own.some((s) => s.role === "trabajador" && isEffectiveSignature(s))) return own
+  const acta = (await listSignatures("sst_evaluation", record.sstEvaluationId, client)).find((s) => s.role === "trabajador" && isEffectiveSignature(s))
+  return acta ? [...own.filter((s) => s.role !== "trabajador"), acta] : own
 }
 
 async function captureBoth(tx: Tx, recordId: string, rec: { worksiteId: string; workerId: string }, signatures: RecordRiskInformationInput["signatures"], access: RiskInformationAccess) {
@@ -270,8 +328,9 @@ export async function recordRiskInformation(input: RecordRiskInformationInput, a
   if (informerRole.length < 2) throw new RiskInformationError("Escribe el cargo de quien informa.")
   const missing = missingContentBlocks(input.checks)
   if (missing.length > 0) throw new RiskInformationError("Marca los cuatro contenidos como informados: lugar, riesgos y medidas, procedimientos de trabajo seguro y sustancias.")
-  if (!input.signatures.trabajador || !input.signatures.informante) {
-    throw new RiskInformationError("Faltan las firmas: la de la persona trabajadora y la de quien informa. Si alguien no pudo firmar, elige «No pudo firmar» y explica el motivo.")
+  // La firma de la persona puede venir del acta de trabajador nuevo: se comprueba dentro de la transacción.
+  if (!input.signatures.informante || (!input.signatures.trabajador && !input.pendingRecordId)) {
+    throw new RiskInformationError("Faltan las firmas: la de la persona trabajadora y la de quien informa. Si dibujaste una firma, espera el aviso «Firma guardada» antes de registrar. Si alguien no pudo firmar, elige «No pudo firmar» y explica el motivo.")
   }
   if (input.checks.sustancias && input.substancesNotes.trim().length === 0) {
     throw new RiskInformationError("Anota qué sustancias y hojas de datos de seguridad se entregaron, o «No aplica al puesto».")
@@ -330,7 +389,10 @@ export async function recordRiskInformation(input: RecordRiskInformationInput, a
     }
 
     await captureBoth(tx, id, { worksiteId: preview.worker.worksiteId, workerId: input.workerId }, input.signatures, access)
-    const signatures = await listSignatures("risk_information", id, tx)
+    const signatures = await signaturesOfRecord(tx, { id, sstEvaluationId: pending?.sstEvaluationId ?? null })
+    if (!input.signatures.trabajador && !signatures.some((s) => s.role === "trabajador" && isEffectiveSignature(s))) {
+      throw new RiskInformationError("Falta la firma de la persona trabajadora. Si no pudo firmar, elige «No pudo firmar» y explica el motivo.")
+    }
     const status = statusFromSignatures(signatures)
     await tx.update(preventionRiskInformationRecords)
       .set({ status, dueOn: status === "firma_pendiente" ? signatureDueOn(informedOn) : null })
@@ -344,10 +406,10 @@ export async function recordRiskInformation(input: RecordRiskInformationInput, a
     return { id, status, worksiteId: preview.worker.worksiteId }
   })
 
-  const accredited = outcome.status === "firmado"
+  const accreditationStatus = outcome.status === "firmado"
     ? await accreditPdtp({ id: outcome.id, workerId: input.workerId, worksiteId: outcome.worksiteId, informedAt }, access.userId)
-    : false
-  return { id: outcome.id, status: outcome.status, accredited }
+    : null
+  return { id: outcome.id, status: outcome.status, accredited: accreditationStatus === "acreditada", accreditationStatus }
 }
 
 /** Completa la firma que quedó pendiente («No pudo firmar»). Con las dos efectivas, el registro queda firmado y acredita. */
@@ -355,7 +417,7 @@ export async function completeRiskInformationSignatures(
   recordId: string,
   signatures: Partial<RecordRiskInformationInput["signatures"]>,
   access: RiskInformationAccess,
-): Promise<{ status: "firmado" | "firma_pendiente"; accredited: boolean }> {
+): Promise<{ status: "firmado" | "firma_pendiente"; accredited: boolean; accreditationStatus: PdtpAccreditationStatus | null }> {
   assertPermission(access, RISK_INFO_RECORD_PERMISSION)
   if (!signatures.trabajador && !signatures.informante) throw new RiskInformationError("Firma de nuevo o sube el impreso firmado.")
 
@@ -364,13 +426,13 @@ export async function completeRiskInformationSignatures(
     if (!record || !inScope(access.scope, record.worksiteId)) throw new RiskInformationError(NOT_FOUND)
     if (record.status !== "firma_pendiente") throw new RiskInformationError("Este registro no tiene firmas pendientes.")
 
-    const current = await listSignatures("risk_information", recordId, tx)
+    const current = await signaturesOfRecord(tx, record)
     for (const role of ["trabajador", "informante"] as const) {
       const incoming = signatures[role]
       if (!incoming) continue
       const existing = current.find((s) => s.role === role)
       if (existing && isEffectiveSignature(existing)) throw new RiskInformationError("Esa firma ya está registrada.")
-      if (existing) await voidSignature(tx, { signatureId: existing.id, userId: access.userId, reason: "Reemplazada por una firma completa." })
+      if (existing && existing.subjectType === "risk_information") await voidSignature(tx, { signatureId: existing.id, userId: access.userId, reason: "Reemplazada por una firma completa." })
       await captureSignature(tx, {
         subjectType: "risk_information", subjectId: recordId, role, signature: incoming,
         signerWorkerId: role === "trabajador" ? record.workerId : null,
@@ -378,7 +440,7 @@ export async function completeRiskInformationSignatures(
         worksiteId: record.worksiteId, capturedByUserId: access.userId,
       })
     }
-    const after = await listSignatures("risk_information", recordId, tx)
+    const after = await signaturesOfRecord(tx, record)
     const status = statusFromSignatures(after)
     await tx.update(preventionRiskInformationRecords).set({
       status,
@@ -393,10 +455,10 @@ export async function completeRiskInformationSignatures(
   })
 
   // Sólo la transición a `firmado` acredita: completar de nuevo un registro ya firmado no vuelve a pasar por aquí.
-  const accredited = result.becameSigned && result.record.informedAt
+  const accreditationStatus = result.becameSigned && result.record.informedAt
     ? await accreditPdtp({ id: recordId, workerId: result.record.workerId, worksiteId: result.record.worksiteId, informedAt: result.record.informedAt }, access.userId)
-    : false
-  return { status: result.status, accredited }
+    : null
+  return { status: result.status, accredited: accreditationStatus === "acreditada", accreditationStatus }
 }
 
 /** Anula un registro (se cargó a la persona equivocada, por ejemplo). Queda con quién y por qué; las firmas se conservan. */
@@ -426,13 +488,21 @@ export type RiskInformationListItem = PreventionRiskInformationRecord & {
   timing: DeliveryTiming
 }
 
+/** Motivos que sí tienen un «inicio de labores» que respetar: ingreso, traslado y reactivación. Los demás no se comparan. */
+const ENTRY_REASONS: readonly string[] = ["ingreso", "traslado", "reactivacion"]
+
+export function recordDeliveryTiming(record: Pick<PreventionRiskInformationRecord, "reason" | "informedAt" | "workStartedOn">): DeliveryTiming {
+  if (!record.informedAt || !ENTRY_REASONS.includes(record.reason)) return "sin_dato"
+  return deliveryTiming(todayInChile(record.informedAt), record.workStartedOn)
+}
+
 function toListItem(record: PreventionRiskInformationRecord, signatures: PreventionSignature[]): RiskInformationListItem {
   const parsed = record.contentSnapshot ? riskInfoContentSchema.safeParse(record.contentSnapshot) : null
   return {
     ...record,
     content: parsed?.success ? parsed.data : null,
     signatures,
-    timing: record.informedAt ? deliveryTiming(todayInChile(record.informedAt), record.workStartedOn) : "sin_dato",
+    timing: recordDeliveryTiming(record),
   }
 }
 
@@ -445,7 +515,10 @@ export async function listRiskInformationForWorker(workerId: string, access: Ris
     .where(eq(preventionRiskInformationRecords.workerId, workerId))
     .orderBy(desc(preventionRiskInformationRecords.createdAt))
   const signatures = await listSignaturesBySubject("risk_information", records.map((r) => r.id))
-  return records.map((record) => toListItem(record, signatures.get(record.id) ?? []))
+  return Promise.all(records.map(async (record) => {
+    const own = signatures.get(record.id) ?? []
+    return toListItem(record, record.sstEvaluationId ? await signaturesOfRecord(db, record) : own)
+  }))
 }
 
 export type RiskInformationDetail = RiskInformationListItem & {
@@ -463,7 +536,7 @@ export async function getRiskInformation(recordId: string, access: RiskInformati
     .innerJoin(worksites, eq(preventionRiskInformationRecords.worksiteId, worksites.id))
     .where(eq(preventionRiskInformationRecords.id, recordId)).limit(1)
   if (!row || !inScope(access.scope, row.record.worksiteId)) return null
-  const signatures = await listSignatures("risk_information", recordId)
+  const signatures = await signaturesOfRecord(db, row.record)
   return { ...toListItem(row.record, signatures), workerName: `${row.firstName} ${row.lastName}`.trim(), workerRut: row.rut ?? "", worksiteName: row.worksiteName }
 }
 

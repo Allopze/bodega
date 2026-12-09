@@ -10,7 +10,7 @@
  * para acreditar el PDTP). No lanza al llamador de la dotación: cuando corre,
  * la escritura de la persona ya está confirmada.
  */
-import { and, eq, inArray } from "drizzle-orm"
+import { and, asc, eq, inArray, isNull } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
 import {
   preventionRiskInformationRecords,
@@ -19,6 +19,7 @@ import {
   talanaWorkerLinks,
   workers,
 } from "@/db/schema"
+import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { todayInChile } from "@/lib/utils"
@@ -61,11 +62,12 @@ export type PendingRecordInput = {
 }
 
 /** Crea el registro pendiente; si el mismo hecho ya lo abrió, no hace nada. Devuelve si se creó. */
-export async function createPendingRiskInformation(client: Client, input: PendingRecordInput): Promise<boolean> {
+export async function createPendingRiskInformation(client: Client, input: PendingRecordInput, options: { audit?: boolean } = {}): Promise<boolean> {
   const [worker] = await client.select({ positionId: workers.positionId }).from(workers).where(eq(workers.id, input.workerId)).limit(1)
   const now = new Date().toISOString()
+  const id = `rir-${nanoid(16)}`
   const rows = await client.insert(preventionRiskInformationRecords).values({
-    id: `rir-${nanoid(16)}`,
+    id,
     workerId: input.workerId,
     worksiteId: input.worksiteId,
     workerPositionId: worker?.positionId ?? null,
@@ -79,7 +81,17 @@ export async function createPendingRiskInformation(client: Client, input: Pendin
     createdAt: now,
     updatedAt: now,
   }).onConflictDoNothing().returning({ id: preventionRiskInformationRecords.id })
-  return rows.length > 0
+  const created = rows.length > 0
+  // Un alta de pendiente automático deja huella; la operación masiva («Informar a
+  // los puestos afectados») pasa `audit: false` y registra un solo resumen.
+  if (created && options.audit !== false) {
+    await recordAudit({
+      userId: input.createdByUserId ?? null, action: "create", entityType: "prevention_risk_information", entityId: id,
+      newState: { workerId: input.workerId, reason: input.reason, status: "pendiente", triggerRef: input.triggerRef, dueOn: input.dueOn },
+      worksiteId: input.worksiteId,
+    }, client)
+  }
+  return created
 }
 
 /**
@@ -144,8 +156,71 @@ export async function informAffectedPositions(matrixId: string, userId: string, 
       dueOn: today,
       workStart: null,
       createdByUserId: userId,
-    })
+    }, { audit: false })
     if (opened) created += 1
   }
+  await recordAudit({
+    userId, action: "create", entityType: "prevention_risk_information_batch", entityId: matrixId,
+    newState: { matrixId, matrixVersion: matrix.matrixVersion, positions, workers: people.length, created, alreadyOpen: people.length - created },
+    reason: "Informar a los puestos afectados por una MIPER nueva", worksiteId: matrix.worksiteId,
+  }, client)
   return { matrixId, positions, workers: people.length, created, alreadyOpen: people.length - created }
+}
+
+/**
+ * Cierre del acta de trabajador nuevo (v02, que lleva la firma de la persona
+ * trabajadora por el art. 15 DS 44): abre o completa el registro de información
+ * de riesgos del ingreso y lo liga al acta con `sst_evaluation_id`.
+ *
+ * La firma de la persona NO se pide dos veces: el servicio del registro cuenta
+ * la firma efectiva del acta como la de la persona trabajadora (ver
+ * `signaturesOfRecord`). Falta entonces sólo registrar el contenido informado y
+ * la firma de quien informa, y recién ahí el registro queda firmado y acredita
+ * la N°15. Se llama dentro de la transacción del cierre.
+ */
+export async function linkRiskInformationToActa(
+  client: Client,
+  input: { evaluationId: string; workerId: string; worksiteId: string; closedOn: string; userId: string | null },
+): Promise<{ recordId: string; created: boolean } | null> {
+  const open = await client.select({ id: preventionRiskInformationRecords.id, status: preventionRiskInformationRecords.status, sstEvaluationId: preventionRiskInformationRecords.sstEvaluationId })
+    .from(preventionRiskInformationRecords)
+    .where(and(
+      eq(preventionRiskInformationRecords.workerId, input.workerId),
+      eq(preventionRiskInformationRecords.reason, "ingreso"),
+      inArray(preventionRiskInformationRecords.status, ["pendiente", "firma_pendiente"]),
+      isNull(preventionRiskInformationRecords.voidedAt),
+    ))
+    .orderBy(asc(preventionRiskInformationRecords.createdAt))
+  const target = open.find((r) => r.sstEvaluationId === input.evaluationId) ?? open.find((r) => r.sstEvaluationId === null)
+  const now = new Date().toISOString()
+  if (target) {
+    if (target.sstEvaluationId !== input.evaluationId) {
+      await client.update(preventionRiskInformationRecords).set({ sstEvaluationId: input.evaluationId, updatedAt: now }).where(eq(preventionRiskInformationRecords.id, target.id))
+      await recordAudit({
+        userId: input.userId, action: "update", entityType: "prevention_risk_information", entityId: target.id,
+        newState: { sstEvaluationId: input.evaluationId }, reason: "Ligado al acta de trabajador nuevo", worksiteId: input.worksiteId,
+      }, client)
+    }
+    return { recordId: target.id, created: false }
+  }
+  // Ya hay un registro firmado del ingreso: no se abre otro.
+  const [signed] = await client.select({ id: preventionRiskInformationRecords.id }).from(preventionRiskInformationRecords)
+    .where(and(eq(preventionRiskInformationRecords.workerId, input.workerId), eq(preventionRiskInformationRecords.reason, "ingreso"), eq(preventionRiskInformationRecords.status, "firmado"), isNull(preventionRiskInformationRecords.voidedAt)))
+    .limit(1)
+  if (signed) return null
+
+  const [worker] = await client.select({ positionId: workers.positionId }).from(workers).where(eq(workers.id, input.workerId)).limit(1)
+  const id = `rir-${nanoid(16)}`
+  const rows = await client.insert(preventionRiskInformationRecords).values({
+    id, workerId: input.workerId, worksiteId: input.worksiteId, workerPositionId: worker?.positionId ?? null,
+    reason: "ingreso", status: "pendiente", dueOn: input.closedOn, triggerRef: `acta:${input.evaluationId}`, sstEvaluationId: input.evaluationId,
+    createdByUserId: input.userId, createdAt: now, updatedAt: now,
+  }).onConflictDoNothing().returning({ id: preventionRiskInformationRecords.id })
+  if (rows.length === 0) return null
+  await recordAudit({
+    userId: input.userId, action: "create", entityType: "prevention_risk_information", entityId: id,
+    newState: { workerId: input.workerId, reason: "ingreso", status: "pendiente", sstEvaluationId: input.evaluationId },
+    reason: "Abierto al cerrar el acta de trabajador nuevo", worksiteId: input.worksiteId,
+  }, client)
+  return { recordId: id, created: true }
 }

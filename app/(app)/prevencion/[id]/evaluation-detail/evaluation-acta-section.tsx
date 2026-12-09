@@ -10,7 +10,8 @@ import { SubmitButton } from "@/components/ui/submit-button"
 import { SignatureCapture } from "@/components/prevention/signature-capture"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { toast } from "@/lib/toast"
-import { formatDateTime } from "@/lib/utils"
+import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
+import { signatureDueOn } from "@/lib/prevention/risk-information"
 import { completeActaSignatureAction } from "@/app/(app)/prevencion/informacion-riesgos/actions"
 import { resultadoLabel } from "./helpers"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -144,7 +145,7 @@ export function EvaluationActaSection({
             )}
             {requiresWorkerSignature && isCerrado && workerId && (
               <p className="mt-3 text-sm text-text-subtle">
-                La información de riesgos del puesto (art. 15 DS 44) se registra y se firma en la{" "}
+                Al cerrar el acta quedó abierto el registro de información de riesgos del puesto (art. 15 DS 44), con esta firma de la persona. Falta registrar lo informado y la firma de quien informa en la{" "}
                 <Link href={`/prevencion/trabajador/${workerId}#informacion-riesgos`} className="underline">ficha de la persona</Link>.
               </p>
             )}
@@ -200,6 +201,7 @@ function WorkerSignatureBlock({ signature, isCerrado }: { signature: WorkerSigna
         <div className="space-y-1">
           <Badge variant="warning">Firma pendiente</Badge>
           {signature.unableReason && <p className="text-xs text-text-subtle">{signature.unableReason}</p>}
+          <p className="text-xs text-text-subtle">Plazo interno para firmar: {formatDate(signatureDueOn(todayInChile(signature.signedAt)))}</p>
         </div>
       )}
       <p className="text-xs text-text-subtle">{label}: {signature.signerName} · {formatDateTime(signature.signedAt)}</p>

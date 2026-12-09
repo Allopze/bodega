@@ -6,6 +6,7 @@
  * uno pendiente. El permiso y el alcance los vuelve a comprobar el servicio.
  */
 import { Badge } from "@/components/ui/badge"
+import { MetaBadge } from "@/components/states/state-badge"
 import { Callout } from "@/components/ui/callout"
 import { Card } from "@/components/ui/card"
 import { requireAuth } from "@/lib/auth/can"
@@ -23,7 +24,7 @@ import {
   type RiskInfoStatus,
   type WorkStartSource,
 } from "@/lib/prevention/risk-information"
-import { missingSignatureRoles } from "@/lib/prevention/signatures"
+import { isEffectiveSignature, missingSignatureRoles } from "@/lib/prevention/signatures"
 import {
   getRiskInformationFormContext,
   listRiskInformationForWorker,
@@ -48,6 +49,14 @@ const STATUS_VARIANT: Record<RiskInfoStatus, "signal" | "warning" | "success" | 
   anulado: "neutral",
 }
 
+/** Resultado de acreditar la N°15 del PDTP con un registro firmado (`null`: aún sin intento). */
+const ACCREDITATION_TEXT: Record<string, { variant: "success" | "warning" | "danger"; label: string }> = {
+  acreditada: { variant: "success", label: "N°15 del PDTP acreditada" },
+  sin_obligacion: { variant: "warning", label: "N°15 del PDTP: sin obligación abierta, se reintenta cada día" },
+  error: { variant: "danger", label: "N°15 del PDTP: no se pudo acreditar, se reintenta cada día" },
+}
+const NEVER_TRIED_TEXT = { variant: "warning", label: "N°15 del PDTP: aún sin acreditar, se reintenta cada día" } as const
+
 function missingRolesOf(record: RiskInformationListItem): Array<"trabajador" | "informante"> {
   return missingSignatureRoles(["trabajador", "informante"], record.signatures) as Array<"trabajador" | "informante">
 }
@@ -67,6 +76,10 @@ export async function RiskInformationCard({ workerId, canRecord }: RiskInformati
   const preview = form?.preview ?? null
   const hasSigned = records.some((r) => r.status === "firmado")
   const pending = records.find((r) => r.status === "pendiente") ?? null
+  // La firma efectiva de la persona en el acta de trabajador nuevo (el servicio la mezcla en `signatures`).
+  const actaSignature = pending?.sstEvaluationId
+    ? pending.signatures.find((s) => s.role === "trabajador" && s.subjectType === "sst_evaluation" && isEffectiveSignature(s))
+    : undefined
   const roleSlug = session.user.roles?.[0]
   const informerRole = SYSTEM_ROLES.find((role) => role.name === roleSlug)?.label ?? ""
   const informerName = session.user.name ?? ""
@@ -94,6 +107,7 @@ export async function RiskInformationCard({ workerId, canRecord }: RiskInformati
             workStartKnown={Boolean(pending?.workStartedOn) || Boolean(form?.workStartKnown)}
             triggerLabel={pending ? "Registrar la información" : "Nuevo registro"}
             triggerVariant={pending ? "primary" : "secondary"}
+            actaSignedOn={actaSignature?.signedAt ?? null}
           />
         )}
       </div>
@@ -117,6 +131,10 @@ export async function RiskInformationCard({ workerId, canRecord }: RiskInformati
                     <Badge variant={STATUS_VARIANT[record.status as RiskInfoStatus]}>{RISK_INFO_STATUS_LABELS[record.status as RiskInfoStatus]}</Badge>
                     <span className="font-medium">{RISK_INFO_REASON_LABELS[record.reason as RiskInfoReason] ?? record.reason}</span>
                     {late && <Badge variant="danger">{LATE_DELIVERY_LABEL}</Badge>}
+                    {record.status === "firmado" && (() => {
+                      const info = (record.pdtpAccreditationStatus ? ACCREDITATION_TEXT[record.pdtpAccreditationStatus] : null) ?? NEVER_TRIED_TEXT
+                      return <MetaBadge meta={info} />
+                    })()}
                   </div>
                   {record.status === "pendiente" ? (
                     <p className="text-[var(--color-text-muted)]">{pendingDueMessage(record.dueOn, today)}{record.dueOn ? ` (${formatDate(record.dueOn)})` : ""}</p>

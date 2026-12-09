@@ -19,6 +19,14 @@
 export const ART16_MIN_MINUTES = 8 * 60
 export const ART16_WINDOW_MONTHS = 3
 export const ART16_VALIDITY_YEARS = 2
+/** Un curso previo del organismo administrador sólo vale si se hizo desde esta fecha (skill §7.10, fila 6). */
+export const ART16_PRIOR_RECORD_FROM = "2025-02-01"
+/**
+ * Vigencia de la Res. Ex. 1.117/2026 (la regla de los 3 meses entre módulos).
+ * Antes de esa fecha la ventana no se aplica; el estado se rotula «Verificar
+ * con Prevención» porque la skill no dice qué rige para un módulo iniciado antes.
+ */
+export const ART16_WINDOW_RULE_FROM = "2026-11-01"
 export const ART16_ALERT_DAYS = 60
 export const EPP_MIN_MINUTES = 60
 export const EPP_REFRESH_MONTHS = 12
@@ -132,7 +140,11 @@ export interface Art16Evaluation {
   /** Minutos que faltan para las 8 h en el ciclo en curso. */
   missingMinutes: number
   isPriorRecord: boolean
+  /** El ciclo empezó antes del 01-11-2026: la ventana de 3 meses no se aplicó. Mostrar «Verificar con Prevención». */
+  verifyWindow?: boolean
 }
+
+export const VERIFY_WITH_PREVENTION_LABEL = "Verificar con Prevención"
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 
@@ -169,7 +181,8 @@ function countsTowardCourse(entry: CourseModuleInput): boolean {
 
 interface Cycle {
   startedOn: string
-  windowEndsOn: string
+  /** `null`: ciclo anterior a la vigencia de la regla de 3 meses; no hay plazo que vencer. */
+  windowEndsOn: string | null
   lastOn: string
   completedOn: string | null
   minutes: number
@@ -208,15 +221,24 @@ export function evaluateArt16Course(modules: readonly CourseModuleInput[], today
   }
   if (usable.length === 0) return empty
 
-  const prior = usable.filter((entry) => entry.isPriorRecord)
-  const regular = usable.filter((entry) => !entry.isPriorRecord).sort((a, b) => a.startsOn.localeCompare(b.startsOn))
+  // Un curso previo sólo equivale al curso completo si es del 01-02-2025 en adelante y dura 8 h o más;
+  // si no, cuenta como un módulo más (sus minutos suman a un ciclo).
+  const qualifiesAsPrior = (entry: CourseModuleInput) =>
+    Boolean(entry.isPriorRecord) && entry.startsOn >= ART16_PRIOR_RECORD_FROM && entry.minutes >= ART16_MIN_MINUTES
+  const prior = usable.filter(qualifiesAsPrior)
+  const regular = usable.filter((entry) => !qualifiesAsPrior(entry)).sort((a, b) => a.startsOn.localeCompare(b.startsOn))
 
   const cycles: Cycle[] = []
   for (const entry of regular) {
     const date = moduleDate(entry)
     let cycle = cycles[cycles.length - 1]
-    if (!cycle || entry.startsOn > cycle.windowEndsOn) {
-      cycle = { startedOn: entry.startsOn, windowEndsOn: addMonthsIso(entry.startsOn, ART16_WINDOW_MONTHS), lastOn: date, completedOn: null, minutes: 0 }
+    // La ventana de 3 meses no se aplica entre módulos iniciados antes de la vigencia de la regla.
+    const closesCycle = cycle
+      && entry.startsOn > addMonthsIso(cycle.startedOn, ART16_WINDOW_MONTHS)
+      && !(entry.startsOn < ART16_WINDOW_RULE_FROM && cycle.startedOn < ART16_WINDOW_RULE_FROM)
+    if (!cycle || closesCycle) {
+      const windowEndsOn = entry.startsOn < ART16_WINDOW_RULE_FROM ? null : addMonthsIso(entry.startsOn, ART16_WINDOW_MONTHS)
+      cycle = { startedOn: entry.startsOn, windowEndsOn, lastOn: date, completedOn: null, minutes: 0 }
       cycles.push(cycle)
     }
     cycle.minutes += entry.minutes
@@ -226,20 +248,22 @@ export function evaluateArt16Course(modules: readonly CourseModuleInput[], today
 
   // Candidatos completos: ciclos con las 8 h y cursos previos. Vale desde el
   // último módulo del ciclo o desde la fecha del curso previo.
-  const completed = [
+  const completed: Array<{ startedOn: string; validFrom: string; completedOn: string; minutes: number; isPriorRecord: boolean; verifyWindow: boolean }> = [
     ...cycles.filter((cycle) => cycle.completedOn).map((cycle) => ({
       startedOn: cycle.startedOn,
       validFrom: cycle.lastOn,
       completedOn: cycle.completedOn as string,
       minutes: cycle.minutes,
       isPriorRecord: false,
+      verifyWindow: cycle.windowEndsOn === null,
     })),
     ...prior.map((entry) => ({
       startedOn: entry.startsOn,
       validFrom: moduleDate(entry),
       completedOn: moduleDate(entry),
-      minutes: Math.max(entry.minutes, ART16_MIN_MINUTES),
+      minutes: entry.minutes,
       isPriorRecord: true,
+      verifyWindow: false,
     })),
   ].sort((a, b) => a.validFrom.localeCompare(b.validFrom))
 
@@ -257,11 +281,12 @@ export function evaluateArt16Course(modules: readonly CourseModuleInput[], today
       daysToExpire,
       missingMinutes: 0,
       isPriorRecord: best.isPriorRecord,
+      verifyWindow: best.verifyWindow,
     }
   }
 
   const last = cycles[cycles.length - 1] as Cycle
-  const open = today <= last.windowEndsOn
+  const open = last.windowEndsOn === null || today <= last.windowEndsOn
   return {
     status: open ? "en_curso" : "no_completado_a_tiempo",
     totalMinutes: last.minutes,
@@ -272,6 +297,7 @@ export function evaluateArt16Course(modules: readonly CourseModuleInput[], today
     daysToExpire: null,
     missingMinutes: Math.max(0, ART16_MIN_MINUTES - last.minutes),
     isPriorRecord: false,
+    verifyWindow: last.windowEndsOn === null,
   }
 }
 

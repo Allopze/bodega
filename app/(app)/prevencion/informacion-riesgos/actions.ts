@@ -16,6 +16,7 @@ import {
   RISK_INFO_RECORD_PERMISSION,
   completeRiskInformationSignatures,
   recordRiskInformation,
+  type PdtpAccreditationStatus,
   voidRiskInformation,
   type RiskInformationAccess,
 } from "@/lib/services/prevention-risk-information"
@@ -86,13 +87,20 @@ export async function recordRiskInformationAction(_prev: ActionState, formData: 
     return {
       ok: true,
       message: result.status === "firmado"
-        ? "Información de riesgos registrada y firmada."
+        ? `Información de riesgos registrada y firmada. ${accreditationNote(result.accreditationStatus)}`
         : "Información registrada. Queda con la firma pendiente: complétala cuando la persona pueda firmar.",
       data: { id: result.id, status: result.status },
     }
   } catch (e) {
     return withKeptValues(actionErrorResult(e, "No se pudo registrar la información de riesgos."), formData, KEPT)
   }
+}
+
+/** Dice qué pasó con la acreditación de la N°15 del PDTP, para que no se pierda en silencio. */
+function accreditationNote(status: PdtpAccreditationStatus | null): string {
+  if (status === "acreditada") return "Se acreditó la N°15 del PDTP."
+  if (status === "sin_obligacion") return "La N°15 del PDTP no se acreditó: no hay una obligación abierta para esta persona. Se reintenta cada día."
+  return "La N°15 del PDTP no se pudo acreditar ahora. Se reintenta cada día."
 }
 
 /** Completa una firma que quedó pendiente en un registro. */
@@ -106,7 +114,7 @@ export async function completeRiskInformationSignaturesAction(_prev: ActionState
     const result = await completeRiskInformationSignatures(text(formData, "recordId"), { trabajador: trabajador.value, informante: informante.value }, accessFrom(session))
     for (const path of REVALIDATE) revalidatePath(path)
     revalidatePath(`/prevencion/trabajador/${text(formData, "workerId")}`)
-    return { ok: true, message: result.status === "firmado" ? "Firma registrada: el registro quedó firmado." : "Firma registrada. Todavía falta otra firma." }
+    return { ok: true, message: result.status === "firmado" ? `Firma registrada: el registro quedó firmado. ${accreditationNote(result.accreditationStatus)}` : "Firma registrada. Todavía falta otra firma." }
   } catch (e) {
     return actionErrorResult(e, "No se pudo registrar la firma.")
   }

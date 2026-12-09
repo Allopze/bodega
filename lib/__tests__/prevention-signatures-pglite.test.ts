@@ -27,6 +27,7 @@ vi.mock("@/db", () => ({
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
 const { captureSignature, listSignatures, voidSignature, PreventionSignatureError } = await import("@/lib/services/prevention-signatures")
+const { truncateClientIp } = await import("@/lib/prevention/signature-client")
 
 afterAll(async () => {
   delete testGlobal.__db
@@ -111,5 +112,60 @@ describe("captureSignature", () => {
     await voidSignature(inMemoryDb as never, { signatureId: row.id, userId: "u-prev", reason: "Se firmó el registro de otra persona" })
     expect(await listSignatures("risk_information", "rir-1", inMemoryDb as never)).toHaveLength(0)
     await expect(voidSignature(inMemoryDb as never, { signatureId: row.id, userId: "u-prev", reason: "Otra vez" })).rejects.toThrow(/anulada/)
+  })
+})
+
+describe("rastro del dispositivo (revisión final B1)", () => {
+  const sig = { method: "pantalla" as const, signerName: "Juana Pérez", imagePath: PNG, imageSha256: SHA }
+
+  it("guarda la IP truncada y el agente de usuario recortado a 200 caracteres", async () => {
+    const row = await captureSignature(inMemoryDb as never, { ...base, signature: sig, clientIp: "190.12.34.56", userAgent: "x".repeat(500) })
+    expect(row.clientIp).toBe("190.12.34.0")
+    expect(row.userAgent).toHaveLength(200)
+  })
+
+  it("IPv6 conserva sólo los primeros 48 bits", async () => {
+    const row = await captureSignature(inMemoryDb as never, { ...base, signature: sig, clientIp: "2800:370:ABCD:1234:5678:9abc:def0:1111", userAgent: null })
+    expect(row.clientIp).toBe("2800:370:abcd::")
+    expect(truncateClientIp("2001:db8::1")).toBe("2001:db8:0::")
+    expect(truncateClientIp("no-es-ip")).toBeNull()
+  })
+
+  it("sin petición en curso (tests, cron) queda nulo y la API sigue siendo compatible", async () => {
+    const row = await captureSignature(inMemoryDb as never, { ...base, signature: sig })
+    expect(row.clientIp).toBeNull()
+    expect(row.userAgent).toBeNull()
+  })
+})
+
+describe("la imagen de una firma no se reutiliza (revisión final M1)", () => {
+  const sig = { method: "pantalla" as const, signerName: "Juana Pérez", imagePath: PNG, imageSha256: SHA }
+
+  it("la misma imagen no firma otro documento aunque sea de la misma faena", async () => {
+    await captureSignature(inMemoryDb as never, { ...base, signature: sig })
+    await expect(captureSignature(inMemoryDb as never, { ...base, subjectId: "rir-2", role: "informante", signature: sig }))
+      .rejects.toThrow(/ya se usó/)
+  })
+
+  it("otra persona de la faena no puede registrar con la imagen que subió alguien más", async () => {
+    await inMemoryDb.update(schema.preventionEvidenceUploads).set({ worksiteId: "ws-1", claimedAt: NOW }).where(eq(schema.preventionEvidenceUploads.path, PNG))
+    await expect(captureSignature(inMemoryDb as never, { ...base, capturedByUserId: "u-otro", signature: sig })).rejects.toThrow(/Sólo quien subió/)
+  })
+
+  it("anulada la firma, la imagen queda libre; el escaneo en papel sí se comparte entre firmas", async () => {
+    const first = await captureSignature(inMemoryDb as never, { ...base, signature: sig })
+    await voidSignature(inMemoryDb as never, { signatureId: first.id, userId: "u-prev", reason: "Se firmó el registro equivocado" })
+    await captureSignature(inMemoryDb as never, { ...base, subjectId: "rir-2", signature: sig })
+    const paper = { method: "papel" as const, signerName: "Juana Pérez", paperEvidencePath: SCAN }
+    await captureSignature(inMemoryDb as never, { ...base, subjectId: "rir-3", signature: paper })
+    await captureSignature(inMemoryDb as never, { ...base, subjectId: "rir-3", role: "informante", signature: paper })
+  })
+
+  it("el índice único de la base lo respalda aunque se salte la comprobación previa", async () => {
+    await captureSignature(inMemoryDb as never, { ...base, signature: sig })
+    await expect(inMemoryDb.insert(schema.preventionSignatures).values({
+      id: "sig-dup", subjectType: "risk_information", subjectId: "rir-8", role: "informante", signerName: "Otro", method: "pantalla", imagePath: PNG, imageSha256: SHA,
+      worksiteId: "ws-1", signedAt: NOW, capturedByUserId: "u-prev", createdAt: NOW,
+    })).rejects.toThrow()
   })
 })
