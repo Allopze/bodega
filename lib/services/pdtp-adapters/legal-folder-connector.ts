@@ -94,7 +94,9 @@ export async function evaluatePdtpLegalFolder(input: {
   })
 }
 
-async function loadLegalFolderCandidates(typeIds: string[], worksiteId: string): Promise<LegalFolderCandidate[]> {
+/** Documentos candidatos de la carpeta legal de una faena (también los usa la Carpeta de fiscalización). */
+export async function loadLegalFolderCandidates(typeIds: string[], worksiteId: string): Promise<LegalFolderCandidate[]> {
+  if (typeIds.length === 0) return []
   const docs = await db.select({
     id: sstDocuments.id,
     title: sstDocuments.title,

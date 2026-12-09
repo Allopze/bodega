@@ -47,6 +47,8 @@ export async function PreventionHome() {
     // permiso de vista del módulo y la ruta habilitada—, no con el del acto: la
     // bandeja reparte y el destino es quien vuelve a exigir el permiso.
     includeMiper: can(session, "prevention:risk:view") && routeIsEnabled("/prevencion/miper", toggleState),
+    // GOB-14: la fila «Cumplimiento legal» (requisitos vencidos o sin evaluar).
+    includeLegal: can(session, "prevention:legal:view") && routeIsEnabled("/prevencion/requisitos-legales", toggleState),
     // Fechas que ya existían en la base y que ninguna pantalla leía. Cada fuente
     // con SU permiso: era un solo interruptor y ver higiene abría también los
     // equipos de emergencia, y al revés (EMERGENCIAS-08).

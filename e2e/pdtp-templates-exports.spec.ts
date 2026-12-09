@@ -114,13 +114,13 @@ test.describe("PDTP — Dashboard, plantillas e importación/exportación", () =
     expect(response.headers()["content-disposition"]).toContain("pdtp-sg-sst-2026-s1.xlsx")
   })
 
-  test("el menú del programa ofrece 'Exportar RE-36' y 'Exportar planilla plana'", async ({ page }) => {
+  test("el programa ofrece el RE-36 a la vista y 'Exportar planilla plana'", async ({ page }) => {
     await page.goto("/prevencion/pdtp/pdtp-prog-e2e")
     await page.getByRole("button", { name: "Más acciones" }).click()
 
     // `DropdownMenuItem asChild` clona el rol "menuitem" sobre el propio `<a>`,
     // así que el locator de rol ya es el anchor: se afirma `href` directamente.
-    const re36Link = page.getByRole("menuitem", { name: "Exportar RE-36" })
+    const re36Link = page.getByRole("link", { name: /RE-36/ })
     const planoLink = page.getByRole("menuitem", { name: "Exportar planilla plana" })
     await expect(re36Link).toBeVisible()
     await expect(planoLink).toBeVisible()

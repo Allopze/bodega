@@ -3,6 +3,9 @@ import { db } from "@/db"
 import {
   ppaSubmissions,
   preventionCapaActions,
+  preventionLegalApplicabilities,
+  preventionLegalAssessments,
+  preventionLegalRequirements,
   preventionCommitteeMeetings,
   preventionCommittees,
   preventionEmergencyResources,
@@ -26,7 +29,7 @@ import { formatDate, todayInChile } from "@/lib/utils"
 
 export type PreventionAttentionItem = {
   id: string
-  kind: "action" | "evaluation" | "ppa" | "inspection" | "cphs" | "protocol" | "emergency_resource" | "miper"
+  kind: "action" | "evaluation" | "ppa" | "inspection" | "cphs" | "protocol" | "emergency_resource" | "miper" | "legal"
   title: string
   detail: string
   worksiteName: string
@@ -103,6 +106,11 @@ export async function getPreventionAttention(args: {
    * `prevention:risk:view` y el módulo está habilitado.
    */
   includeMiper?: boolean
+  /**
+   * Requisitos legales aplicables vencidos o sin evaluar (GOB-14) —
+   * `prevention:legal:view`. Una sola fila: el detalle vive en el registro.
+   */
+  includeLegal?: boolean
   limit?: number
 }): Promise<PreventionAttentionItem[]> {
   if (args.worksiteIds !== "all" && args.worksiteIds.length === 0) return []
@@ -201,6 +209,7 @@ export async function getPreventionAttention(args: {
 
   if (args.includeCphs) items.push(...await cphsAttentionItems(scope, today, limit))
   if (args.includeMiper) items.push(...await miperAttentionItems(scope, today, limit))
+  if (args.includeLegal) items.push(...await legalAttentionItems(scope, today))
   items.push(...await complianceAttentionItems(scope, today, limit, {
     protocols: args.includeProtocols ?? false,
     emergencyResources: args.includeEmergencyResources ?? false,
@@ -420,6 +429,88 @@ async function miperAttentionItems(
   }
 
   return items
+}
+
+/**
+ * «Cumplimiento legal» (GOB-14): de los requisitos que aplican a las faenas
+ * visibles y siguen vigentes, cuántos nunca se evaluaron y cuántos tienen la
+ * evidencia o la re-evaluación vencida. Es una sola fila, con las dos cifras:
+ * la lista de cada uno vive en `/prevencion/requisitos-legales`. Quien no tiene
+ * nada pendiente no ve fila.
+ *
+ * La vigencia del requisito se decide con la misma función que el registro
+ * (`isLegalRequirementInForce`), que se importa al usarla para no enlazar el
+ * servicio de riesgos y requisitos a esta cola.
+ */
+async function legalAttentionItems(
+  scope: (column: typeof worksites.id) => ReturnType<typeof inArray> | undefined,
+  today: string,
+): Promise<PreventionAttentionItem[]> {
+  const { isLegalRequirementInForce } = await import("@/lib/services/prevention-risk-legal")
+  const rows = await db.select({
+    id: preventionLegalApplicabilities.id,
+    worksiteName: worksites.name,
+    complianceStatus: preventionLegalApplicabilities.complianceStatus,
+    evidenceDueAt: preventionLegalApplicabilities.evidenceDueAt,
+    status: preventionLegalRequirements.status,
+    validFrom: preventionLegalRequirements.validFrom,
+    validTo: preventionLegalRequirements.validTo,
+  })
+    .from(preventionLegalApplicabilities)
+    .innerJoin(preventionLegalRequirements, eq(preventionLegalRequirements.id, preventionLegalApplicabilities.requirementId))
+    .innerJoin(worksites, eq(preventionLegalApplicabilities.worksiteId, worksites.id))
+    .where(and(scope(worksites.id), eq(preventionLegalApplicabilities.applicabilityStatus, "applicable")))
+  const applicable = rows.filter((row) => isLegalRequirementInForce(row, today))
+  if (applicable.length === 0) return []
+
+  // La última evaluación de cada una trae la fecha de re-evaluación.
+  const assessments = await db.select({
+    applicabilityId: preventionLegalAssessments.applicabilityId,
+    nextAssessmentAt: preventionLegalAssessments.nextAssessmentAt,
+  })
+    .from(preventionLegalAssessments)
+    .where(inArray(preventionLegalAssessments.applicabilityId, applicable.map((row) => row.id)))
+    .orderBy(sql`${preventionLegalAssessments.assessedAt} desc, ${preventionLegalAssessments.createdAt} desc`)
+  const nextAssessment = new Map<string, string | null>()
+  for (const assessment of assessments) {
+    if (!nextAssessment.has(assessment.applicabilityId)) nextAssessment.set(assessment.applicabilityId, assessment.nextAssessmentAt)
+  }
+
+  const summary = summarizeLegalAttention(applicable.map((row) => ({
+    complianceStatus: row.complianceStatus,
+    evidenceDueAt: row.evidenceDueAt,
+    nextAssessmentAt: nextAssessment.get(row.id) ?? null,
+  })), today)
+  if (summary.notAssessed + summary.overdue === 0) return []
+  const worksiteNames = [...new Set(applicable.map((row) => row.worksiteName))]
+  return [{
+    id: "legal-compliance", kind: "legal", title: "Cumplimiento legal",
+    detail: [
+      summary.overdue > 0 ? `${summary.overdue} ${summary.overdue === 1 ? "requisito con plazo vencido" : "requisitos con plazo vencido"}` : null,
+      summary.notAssessed > 0 ? `${summary.notAssessed} sin evaluar` : null,
+    ].filter(Boolean).join(" · "),
+    worksiteName: worksiteNames.length === 1 ? worksiteNames[0]! : "Varias faenas",
+    dueDate: null, href: "/prevencion/requisitos-legales",
+    tone: summary.overdue > 0 ? "danger" : "warning",
+  }]
+}
+
+/**
+ * Cuenta de los requisitos aplicables: los que nunca se evaluaron y los que
+ * tienen la evidencia o la re-evaluación con plazo vencido. Pura, para que el
+ * criterio se pueda probar sin base de datos.
+ */
+export function summarizeLegalAttention(
+  rows: Array<{ complianceStatus: string; evidenceDueAt: string | null; nextAssessmentAt: string | null }>,
+  today: string,
+): { notAssessed: number; overdue: number } {
+  let notAssessed = 0
+  let overdue = 0
+  for (const row of rows) {
+    if (row.complianceStatus === "not_assessed") notAssessed += 1
+    else if ((row.evidenceDueAt && row.evidenceDueAt < today) || (row.nextAssessmentAt && row.nextAssessmentAt < today)) overdue += 1
+  }
+  return { notAssessed, overdue }
 }
 
 function addDaysIso(date: string, days: number): string {

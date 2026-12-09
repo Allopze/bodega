@@ -96,7 +96,7 @@ const DOCUMENT = {
 }
 
 describe("DocumentacionView", () => {
-  it("renders the document library with a view-mode toggle, no governance columns or state filters", () => {
+  it("renders the document library with a view-mode toggle and the columns a fiscalizador asks for (GOB-12), without state filters", () => {
     render(
       <DocumentacionView
         counters={counters}
@@ -119,14 +119,39 @@ describe("DocumentacionView", () => {
     // switches between them — see the next test for that interaction.
     expect(screen.getAllByLabelText(/Carpeta Protocolos MINSAL/i).length).toBeGreaterThan(0)
     expect(screen.getAllByLabelText(/Documento Procedimiento trabajo seguro/i).length).toBeGreaterThan(0)
-    expect(screen.queryByRole("columnheader", { name: "Estado" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("columnheader", { name: "Faena" })).not.toBeInTheDocument()
+    // GOB-12: tipo documental, versión, faena, vigencia y estado; el formato ya no se llama «Tipo».
+    for (const name of ["Tipo documental", "Versión", "Faena", "Vigente hasta", "Estado", "Formato"]) {
+      expect(screen.getByRole("columnheader", { name })).toBeInTheDocument()
+    }
+    expect(screen.queryByRole("columnheader", { name: "Tipo" })).not.toBeInTheDocument()
     expect(screen.queryByRole("columnheader", { name: "Responsable" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("columnheader", { name: "Vence" })).not.toBeInTheDocument()
-    expect(screen.queryByText("En revisión")).not.toBeInTheDocument()
     expect(screen.queryByText("Vencidos")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Filtrar" })).not.toBeInTheDocument()
     expect(screen.queryByPlaceholderText("Buscar en documentación...")).not.toBeInTheDocument()
+  })
+
+  it("alerts that a document without a type proves nothing, and shows acknowledgements as N of M", () => {
+    const typed = { ...DOCUMENT, id: "sdoc-typed", title: "RIOHS 2026", typeId: "sstdt-riohs", typeName: "Reglamento Interno", versionNumber: 3, status: "vigente", requiresAcknowledgment: true, ackDone: 4, ackTotal: 9, inFolder: true }
+    const untyped = { ...DOCUMENT, id: "sdoc-untyped", title: "Sin tipo", typeId: null }
+    render(
+      <DocumentacionView
+        counters={counters}
+        expiring={[]}
+        documents={[typed, untyped]}
+        folders={[]}
+        folderOptions={[]}
+        breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
+        searchParams={{}}
+        total={2}
+        canManage
+        canArchive
+        userId="test-user"
+      />,
+    )
+    expect(screen.getByText(/1 documento sin clasificar en esta lista/)).toBeInTheDocument()
+    expect(screen.getByText("Acuses 4 de 9")).toBeInTheDocument()
+    expect(screen.getByText("En la carpeta")).toBeInTheDocument()
+    expect(screen.getByText("v3")).toBeInTheDocument()
   })
 
   it("shows only nonzero attention counters authorized for the current scope", () => {

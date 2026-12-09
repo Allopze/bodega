@@ -15,6 +15,7 @@ import {
   COUNTERPARTY_TYPE_LABELS,
   ENGAGEMENT_DIRECTION_LABELS,
   ENGAGEMENT_KIND_LABELS,
+  measuresOriginLabel,
 } from "@/lib/prevention/external-engagements"
 import { getExternalEngagement } from "@/lib/services/prevention-external-engagements"
 import { cardSurface } from "@/components/ui/card"
@@ -70,12 +71,20 @@ export default async function EngagementDetailPage({ params }: { params: Promise
         {engagement.kind === "coordinacion" && (
           <div><dt className="text-eyebrow">Dirección</dt><dd className="mt-1">{ENGAGEMENT_DIRECTION_LABELS[engagement.direction] ?? engagement.direction}</dd></div>
         )}
-        {engagement.officialReference && <div><dt className="text-eyebrow">Acta / resolución</dt><dd className="mt-1">{engagement.officialReference}</dd></div>}
+        {engagement.officialReference && <div><dt className="text-eyebrow">Acta / resolución</dt><dd className="mt-1">{engagement.officialReference}{engagement.actDate ? ` del ${formatDate(engagement.actDate)}` : ""}</dd></div>}
+        {engagement.inspectorName && <div><dt className="text-eyebrow">Funcionario</dt><dd className="mt-1">{engagement.inspectorName}</dd></div>}
+        {engagement.complianceDueOn && <div><dt className="text-eyebrow">Plazo para cumplir</dt><dd className="mt-1">{formatDate(engagement.complianceDueOn)}</dd></div>}
         <div><dt className="text-eyebrow">Registrada por</dt><dd className="mt-1">{createdByName}</dd></div>
         {engagement.infoTypes?.length ? (
           <div className="sm:col-span-2 lg:col-span-3">
-            <dt className="text-eyebrow">Información intercambiada</dt>
+            <dt className="text-eyebrow">{engagement.kind === "coordinacion" ? (engagement.direction === "delivered" ? "Información que entregamos" : "Información que recibimos") : "Información intercambiada"}</dt>
             <dd className="mt-1">{engagement.infoTypes.map((type) => COORDINATION_INFO_LABELS[type as keyof typeof COORDINATION_INFO_LABELS] ?? type).join(" · ")}</dd>
+          </div>
+        ) : null}
+        {engagement.kind === "coordinacion" && engagement.direction === "delivered" && engagement.receivedInfoTypes?.length ? (
+          <div className="sm:col-span-2 lg:col-span-3">
+            <dt className="text-eyebrow">Información que recibimos</dt>
+            <dd className="mt-1">{engagement.receivedInfoTypes.map((type) => COORDINATION_INFO_LABELS[type as keyof typeof COORDINATION_INFO_LABELS] ?? type).join(" · ")}</dd>
           </div>
         ) : null}
         {engagement.summary && (
@@ -87,7 +96,8 @@ export default async function EngagementDetailPage({ params }: { params: Promise
       </dl>
 
       <section className="mt-6 space-y-2">
-        <h2 className="font-semibold">Medidas prescritas</h2>
+        <h2 className="font-semibold">{engagement.kind === "coordinacion" ? "Compromisos" : "Medidas prescritas"}</h2>
+        <p className="text-xs text-[var(--color-text-muted)]">{measuresOriginLabel(engagement.kind, engagement.counterpartyType)}</p>
         <p className="text-sm text-[var(--color-text-muted)]">
           Cada medida es una acción correctiva con responsable, plazo y verificación. Las que
           prescribe el organismo administrador son de cumplimiento obligatorio (DS 44 art. 70).

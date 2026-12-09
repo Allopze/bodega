@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { can, requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { todayInChile } from "@/lib/utils"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import {
@@ -40,7 +41,7 @@ export default async function CoordinacionPage() {
     <PageContainer width="wide">
       <PageHeader
         title="Visitas y coordinación"
-        description="Coordinación preventiva con el mandante y otras empresas de la faena, fiscalizaciones y visitas del organismo administrador, con sus medidas prescritas en seguimiento."
+        description="Coordinación con el mandante, fiscalizaciones y visitas del organismo administrador."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Prevención", href: "/prevencion" },
@@ -59,6 +60,10 @@ export default async function CoordinacionPage() {
           subject: row.engagement.subject,
           officialReference: row.engagement.officialReference,
           infoTypes: row.engagement.infoTypes,
+          receivedInfoTypes: row.engagement.receivedInfoTypes,
+          inspectorName: row.engagement.inspectorName,
+          actDate: row.engagement.actDate,
+          complianceDueOn: row.engagement.complianceDueOn,
           closedAt: row.engagement.closedAt,
           version: row.engagement.version,
           worksiteId: row.engagement.worksiteId,
@@ -69,6 +74,7 @@ export default async function CoordinacionPage() {
         worksites={worksites}
         responsibles={responsibles}
         canManage={canManage}
+        today={todayInChile()}
       />
     </PageContainer>
   )

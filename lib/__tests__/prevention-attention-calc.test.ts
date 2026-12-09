@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { pickAttention, type PreventionAttentionItem } from "@/lib/services/prevention-attention"
+import { pickAttention, summarizeLegalAttention, type PreventionAttentionItem } from "@/lib/services/prevention-attention"
 
 /**
  * I-11 (auditoría UI/UX 2026-08-25): el `.slice(0, limit)` se aplicaba sobre
@@ -49,5 +49,20 @@ describe("pickAttention", () => {
       item({ id: "a", tone: "danger", dueDate: "2026-08-10" }),
     ], 5)
     expect(picked.map((entry) => entry.id)).toEqual(["a", "b"])
+  })
+})
+
+describe("summarizeLegalAttention (GOB-14)", () => {
+  it("cuenta sin evaluar y vencidos por separado", () => {
+    const rows = [
+      { complianceStatus: "not_assessed", evidenceDueAt: null, nextAssessmentAt: null },
+      { complianceStatus: "compliant", evidenceDueAt: "2026-01-01", nextAssessmentAt: null },
+      { complianceStatus: "non_compliant", evidenceDueAt: null, nextAssessmentAt: "2026-02-01" },
+      { complianceStatus: "compliant", evidenceDueAt: "2027-01-01", nextAssessmentAt: "2027-06-01" },
+    ]
+    expect(summarizeLegalAttention(rows, "2026-12-09")).toEqual({ notAssessed: 1, overdue: 2 })
+  })
+  it("sin pendientes devuelve ceros", () => {
+    expect(summarizeLegalAttention([], "2026-12-09")).toEqual({ notAssessed: 0, overdue: 0 })
   })
 })

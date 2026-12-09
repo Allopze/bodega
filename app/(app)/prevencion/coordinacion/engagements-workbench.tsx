@@ -5,6 +5,9 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
+import { Checkbox } from "@/components/ui/checkbox"
+import { RowActions } from "@/components/ui/row-actions"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -17,12 +20,16 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import { formatDate } from "@/lib/utils"
 import {
   assessArt20Reciprocity,
+  buildCoordinationChecklist,
+  complianceDeadlineState,
+  CONTRACTOR_CHECKLIST_NOTICE,
+  COORDINATION_CHECKLIST_GROUPS,
   COORDINATION_INFO_LABELS,
-  COORDINATION_INFO_TYPES,
   COUNTERPARTY_TYPE_LABELS,
   ENGAGEMENT_DIRECTION_LABELS,
   ENGAGEMENT_KIND_LABELS,
   engagementKindBadgeVariant,
+  measuresOriginLabel,
 } from "@/lib/prevention/external-engagements"
 import { addPrescribedMeasureAction, closeExternalEngagementAction, createExternalEngagementAction } from "./actions"
 import { OperationMessage } from "@/components/prevention/operation-message"
@@ -38,6 +45,10 @@ interface EngagementRow {
   subject: string
   officialReference: string | null
   infoTypes: string[] | null
+  receivedInfoTypes: string[] | null
+  inspectorName: string | null
+  actDate: string | null
+  complianceDueOn: string | null
   closedAt: string | null
   version: number
   worksiteId: string
@@ -51,9 +62,11 @@ interface Props {
   worksites: { id: string; name: string }[]
   responsibles: { id: string; name: string }[]
   canManage: boolean
+  /** Día civil chileno, calculado en el servidor: el plazo vencido no depende del reloj del navegador. */
+  today: string
 }
 
-export function EngagementsWorkbench({ engagements, worksites, responsibles, canManage }: Props) {
+export function EngagementsWorkbench({ engagements, worksites, responsibles, canManage, today }: Props) {
   const [kind, setKind] = React.useState("all")
   const [worksiteId, setWorksiteId] = React.useState("all")
   const [createOpen, setCreateOpen] = React.useState(false)
@@ -61,7 +74,7 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
   const [closing, setClosing] = React.useState<EngagementRow | null>(null)
   const rows = engagements.filter((row) =>
     (kind === "all" || row.kind === kind) && (worksiteId === "all" || row.worksiteId === worksiteId))
-    // La simetría del art. 20 se evalúa por faena: recibir información del
+  // La simetría del art. 20 se evalúa por faena: recibir información del
   // mandante sin haber entregado la propia es incumplimiento, y es el caso
   // habitual porque nadie registra lo que entregó.
   const reciprocityGaps = React.useMemo(() => {
@@ -78,18 +91,21 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
     }
     return [...byWorksite.values()]
   }, [engagements])
+  const checklist = React.useMemo(
+    () => (worksiteId === "all" ? null : buildCoordinationChecklist(engagements.filter((row) => row.worksiteId === worksiteId))),
+    [engagements, worksiteId],
+  )
   return (
     <div className="space-y-4">
       {reciprocityGaps.length > 0 && (
-        <div role="status" className="rounded-lg border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-4 text-sm">
-          <strong>Coordinación del art. 20 incompleta.</strong>
-          <p className="mt-1">El deber de informar es mutuo: estas faenas recibieron información que no consta haber entregado.</p>
+        <Callout tone="warning" title="Coordinación del art. 20 incompleta">
+          <p>El deber de informar es mutuo: estas faenas recibieron información que no consta haber entregado.</p>
           <ul className="mt-2 space-y-1">
             {reciprocityGaps.map((gap) => (
-              <li key={gap.name}>{gap.name} — falta entregar: {gap.missing.join(", ")}</li>
+              <li key={gap.name}>{gap.name}: falta entregar {gap.missing.join(", ")}</li>
             ))}
           </ul>
-        </div>
+        </Callout>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -118,10 +134,46 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
         )}
       </div>
 
+      {checklist ? (
+        // INC-09: lo entregado y lo recibido, por faena, contra lo que el art. 20 (y, si Chome es contratista, el DS 76) manda intercambiar.
+        <section aria-labelledby="coordination-checklist" className="rounded-lg border border-[var(--color-border)] p-4">
+          <h2 id="coordination-checklist" className="text-sm font-semibold">Lista de verificación de la coordinación</h2>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            {checklist.map((group) => (
+              <div key={group.key}>
+                <h3 className="text-xs font-medium text-[var(--color-text-muted)]">{group.title}</h3>
+                <table className="mt-1 w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-[var(--color-text-subtle)]">
+                      <th scope="col" className="py-1 font-normal">Información</th>
+                      <th scope="col" className="w-24 py-1 font-normal">Entregada</th>
+                      <th scope="col" className="w-24 py-1 font-normal">Recibida</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.rows.map((row) => (
+                      <tr key={row.type} className="border-t border-[var(--color-border)]">
+                        <th scope="row" className="py-1.5 pr-2 text-left font-normal">{row.label}</th>
+                        <td className="py-1.5">{row.delivered ? "Sí" : <span className="text-[var(--color-text-muted)]">Falta</span>}</td>
+                        <td className="py-1.5">{row.received ? "Sí" : <span className="text-[var(--color-text-muted)]">Sin registro</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {group.key === "contratista" && <p className="mt-1 text-xs text-[var(--color-text-muted)]">{CONTRACTOR_CHECKLIST_NOTICE}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <p className="text-xs text-[var(--color-text-muted)]">Elige una faena para ver su lista de verificación de lo entregado y recibido.</p>
+      )}
+
       {rows.length === 0 ? (
         <EmptyState
           title="Sin interacciones registradas"
           description="Registra la coordinación con el mandante, una fiscalización o una visita del organismo administrador."
+          action={canManage ? <Button type="button" onClick={() => setCreateOpen(true)} disabled={worksites.length === 0}>Registrar interacción</Button> : undefined}
         />
       ) : (
         <TableRoot stickyHeader>
@@ -135,55 +187,83 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
                 <TableHead>Faena</TableHead>
                 <TableHead>Medidas</TableHead>
                 <TableHead>Estado</TableHead>
-                {canManage && <TableHead>Acciones</TableHead>}
+                {canManage && <TableHead><span className="sr-only">Acciones</span></TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">{formatDate(row.occurredOn)}</TableCell>
-                  <TableCell>
-                    <MetaBadge meta={{ label: `${ENGAGEMENT_KIND_LABELS[row.kind] ?? row.kind}`, variant: engagementKindBadgeVariant(row.kind) }} />
-                    {row.kind === "coordinacion" && (
-                      <span className="mt-1 block text-xs text-[var(--color-text-muted)]">
-                        {ENGAGEMENT_DIRECTION_LABELS[row.direction] ?? row.direction}
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div>{row.counterpartyName}</div>
-                    <span className="text-xs text-[var(--color-text-muted)]">{COUNTERPARTY_TYPE_LABELS[row.counterpartyType] ?? row.counterpartyType}</span>
-                  </TableCell>
-                  <TableCell>
-                    <Link href={`/prevencion/coordinacion/${row.id}`} className="font-medium hover:underline">{row.subject}</Link>
-                    {row.officialReference && <span className="text-xs text-[var(--color-text-muted)]">Acta {row.officialReference}</span>}
-                    {row.infoTypes?.length ? (
-                      <span className="mt-1 block text-xs text-[var(--color-text-muted)]">
-                        {row.infoTypes.map((type) => COORDINATION_INFO_LABELS[type as keyof typeof COORDINATION_INFO_LABELS] ?? type).join(" · ")}
-                      </span>
-                    ) : null}
-                  </TableCell>
-                  <TableCell>{row.worksiteName}</TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {row.totalMeasures === 0
-                      ? <span className="text-[var(--color-text-muted)]">—</span>
-                      : <MetaBadge meta={{ label: `${row.openMeasures}/${row.totalMeasures} abiertas`, variant: row.openMeasures > 0 ? "warning" : "success" }} />}
-                  </TableCell>
-                  <TableCell>
-                    <MetaBadge meta={{ label: `${row.closedAt ? "Cerrada" : "Abierta"}`, variant: row.closedAt ? "success" : "outline" }} />
-                  </TableCell>
-                  {canManage && (
+              {rows.map((row) => {
+                const deadline = complianceDeadlineState({ complianceDueOn: row.complianceDueOn, closed: Boolean(row.closedAt), today })
+                return (
+                  <TableRow key={row.id}>
+                    <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">{formatDate(row.occurredOn)}</TableCell>
                     <TableCell>
-                      {!row.closedAt && (
-                        <div className="flex flex-wrap gap-2">
-                          <Button type="button" size="sm" variant="secondary" onClick={() => setMeasuring(row)}>Agregar medida</Button>
-                          <Button type="button" size="sm" variant="secondary" onClick={() => setClosing(row)}>Cerrar</Button>
-                        </div>
+                      <MetaBadge meta={{ label: `${ENGAGEMENT_KIND_LABELS[row.kind] ?? row.kind}`, variant: engagementKindBadgeVariant(row.kind) }} />
+                      {row.kind === "coordinacion" && (
+                        <span className="mt-1 block text-xs text-[var(--color-text-muted)]">
+                          {ENGAGEMENT_DIRECTION_LABELS[row.direction] ?? row.direction}
+                        </span>
                       )}
                     </TableCell>
-                  )}
-                </TableRow>
-              ))}
+                    <TableCell>
+                      <div>{row.counterpartyName}</div>
+                      <span className="text-xs text-[var(--color-text-muted)]">{COUNTERPARTY_TYPE_LABELS[row.counterpartyType] ?? row.counterpartyType}</span>
+                      {row.inspectorName && <span className="block text-xs text-[var(--color-text-muted)]">Funcionario: {row.inspectorName}</span>}
+                    </TableCell>
+                    <TableCell>
+                      <Link href={`/prevencion/coordinacion/${row.id}`} className="font-medium hover:underline">{row.subject}</Link>
+                      {row.officialReference && (
+                        <span className="block text-xs text-[var(--color-text-muted)]">
+                          Acta {row.officialReference}{row.actDate ? ` del ${formatDate(row.actDate)}` : ""}
+                        </span>
+                      )}
+                      {row.infoTypes?.length ? (
+                        <span className="mt-1 block text-xs text-[var(--color-text-muted)]">
+                          {row.kind === "coordinacion" && row.direction === "delivered" ? "Entregamos: " : row.kind === "coordinacion" ? "Recibimos: " : ""}
+                          {row.infoTypes.map((type) => COORDINATION_INFO_LABELS[type as keyof typeof COORDINATION_INFO_LABELS] ?? type).join(" · ")}
+                        </span>
+                      ) : null}
+                      {row.kind === "coordinacion" && row.direction === "delivered" && row.receivedInfoTypes?.length ? (
+                        <span className="block text-xs text-[var(--color-text-muted)]">
+                          Recibimos: {row.receivedInfoTypes.map((type) => COORDINATION_INFO_LABELS[type as keyof typeof COORDINATION_INFO_LABELS] ?? type).join(" · ")}
+                        </span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>{row.worksiteName}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {row.totalMeasures === 0
+                        ? <span className="text-xs text-[var(--color-text-muted)]">Sin medidas</span>
+                        : (
+                          <>
+                            <MetaBadge meta={{ label: `${row.openMeasures}/${row.totalMeasures} abiertas`, variant: row.openMeasures > 0 ? "warning" : "success" }} />
+                            <span className="mt-1 block text-xs text-[var(--color-text-muted)]">{measuresOriginLabel(row.kind, row.counterpartyType)}</span>
+                          </>
+                        )}
+                    </TableCell>
+                    <TableCell>
+                      <MetaBadge meta={{ label: `${row.closedAt ? "Cerrada" : "Abierta"}`, variant: row.closedAt ? "success" : "outline" }} />
+                      {deadline && row.complianceDueOn && (
+                        <span className={`mt-1 block text-xs ${deadline === "overdue" ? "font-medium text-[var(--color-danger-ink)]" : deadline === "soon" ? "text-[var(--color-warning-ink)]" : "text-[var(--color-text-muted)]"}`}>
+                          {deadline === "overdue" ? `Plazo vencido el ${formatDate(row.complianceDueOn)}` : `Cumplir antes del ${formatDate(row.complianceDueOn)}`}
+                        </span>
+                      )}
+                    </TableCell>
+                    {canManage && (
+                      <TableCell>
+                        {!row.closedAt && (
+                          // TB4: «Agregar medida» y «Cerrar» son acciones poco frecuentes: van en el menú de la fila.
+                          <RowActions
+                            label={`interacción ${row.code}`}
+                            actions={[
+                              { label: "Agregar medida", onSelect: () => setMeasuring(row) },
+                              { label: "Cerrar", onSelect: () => setClosing(row) },
+                            ]}
+                          />
+                        )}
+                      </TableCell>
+                    )}
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         </TableRoot>
@@ -196,6 +276,28 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
   )
 }
 
+/** Lista de verificación agrupada: art. 20 primero, lo del contratista después. */
+function InfoChecklist({ legend, selected, onChange }: { legend: string; selected: string[]; onChange: (next: string[]) => void }) {
+  return (
+    <fieldset className="grid gap-1">
+      <legend className="text-sm font-medium">{legend}</legend>
+      {COORDINATION_CHECKLIST_GROUPS.map((group) => (
+        <div key={group.key} className="grid gap-0.5">
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">{group.title}</p>
+          {group.types.map((type) => (
+            <Checkbox
+              key={type}
+              label={COORDINATION_INFO_LABELS[type]}
+              checked={selected.includes(type)}
+              onChange={(event) => onChange(event.target.checked ? [...selected, type] : selected.filter((item) => item !== type))}
+            />
+          ))}
+        </div>
+      ))}
+    </fieldset>
+  )
+}
+
 function CreateEngagementDialog({ open, onOpenChange, worksites }: {
   open: boolean
   onOpenChange: (value: boolean) => void
@@ -204,22 +306,28 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
   const router = useRouter()
   const operation = useOperation()
   const [kind, setKind] = React.useState("coordinacion")
-  const [direction, setDirection] = React.useState("received")
   const [counterpartyType, setCounterpartyType] = React.useState("mandante")
   const [worksiteId, setWorksiteId] = React.useState(worksites[0]?.id ?? "")
   const [occurredOn, setOccurredOn] = React.useState("")
-  const [infoTypes, setInfoTypes] = React.useState<string[]>([])
+  const [actDate, setActDate] = React.useState("")
+  const [complianceDueOn, setComplianceDueOn] = React.useState("")
+  const [delivered, setDelivered] = React.useState<string[]>([])
+  const [received, setReceived] = React.useState<string[]>([])
   const isCoordination = kind === "coordinacion"
+  const nothingExchanged = isCoordination && delivered.length === 0 && received.length === 0
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
+    // Un solo registro puede decir las dos cosas: lo entregado va en `infoTypes`
+    // con dirección «entregada»; si sólo se recibió, es el registro de siempre.
+    const direction = isCoordination && delivered.length > 0 ? "delivered" : "received"
     operation.run(() => createExternalEngagementAction({
       worksiteId,
       kind,
       // Una fiscalización nunca se "entrega": el servidor lo rechaza igual, pero
       // no vale la pena mandarlo mal.
-      direction: isCoordination ? direction : "received",
+      direction,
       counterpartyType,
       counterpartyName: form.get("counterpartyName"),
       counterpartyRut: form.get("counterpartyRut"),
@@ -227,22 +335,28 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
       subject: form.get("subject"),
       summary: form.get("summary"),
       officialReference: form.get("officialReference"),
-      infoTypes: isCoordination ? infoTypes : undefined,
+      infoTypes: isCoordination ? (delivered.length > 0 ? delivered : received) : undefined,
+      receivedInfoTypes: isCoordination && received.length > 0 ? received : undefined,
+      inspectorName: isCoordination ? undefined : form.get("inspectorName"),
+      actDate: isCoordination ? undefined : actDate,
+      complianceDueOn: isCoordination ? undefined : complianceDueOn,
     }), () => {
       onOpenChange(false)
       // El diálogo no se desmonta al cerrarse: sin esto, la siguiente
       // interacción nacía con la fecha y los tipos de la anterior.
       setKind("coordinacion")
-      setDirection("received")
       setCounterpartyType("mandante")
       setOccurredOn("")
-      setInfoTypes([])
+      setActDate("")
+      setComplianceDueOn("")
+      setDelivered([])
+      setReceived([])
       router.refresh()
     })
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>Registrar interacción externa</DialogTitle>
@@ -259,7 +373,7 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
           </Field>
 
           <Field label="Tipo">
-            <Select value={kind} onValueChange={(value) => { setKind(value); if (value !== "coordinacion") setDirection("received") }}>
+            <Select value={kind} onValueChange={setKind}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {Object.entries(ENGAGEMENT_KIND_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
@@ -269,29 +383,9 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
 
           {isCoordination && (
             <>
-              <Field label="Dirección">
-                <Select value={direction} onValueChange={setDirection}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="received">Recibimos información</SelectItem>
-                    <SelectItem value="delivered">Entregamos información</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <fieldset className="grid gap-2">
-                <legend className="text-sm font-medium">Información intercambiada</legend>
-                {COORDINATION_INFO_TYPES.map((type) => (
-                  <label key={type} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={infoTypes.includes(type)}
-                      onChange={(event) => setInfoTypes((current) =>
-                        event.target.checked ? [...current, type] : current.filter((item) => item !== type))}
-                    />
-                    {COORDINATION_INFO_LABELS[type]}
-                  </label>
-                ))}
-              </fieldset>
+              <InfoChecklist legend="Información que entregamos" selected={delivered} onChange={setDelivered} />
+              <InfoChecklist legend="Información que recibimos" selected={received} onChange={setReceived} />
+              <p className="text-xs text-[var(--color-text-muted)]">{CONTRACTOR_CHECKLIST_NOTICE}</p>
             </>
           )}
 
@@ -311,10 +405,19 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
           <Field label={isCoordination ? "N° de acta o referencia (opcional)" : "N° de acta, resolución o comprobante"}>
             <Input name="officialReference" required={!isCoordination} minLength={isCoordination ? undefined : 3} />
           </Field>
+          {!isCoordination && (
+            <>
+              <Field label="Funcionario que fiscaliza"><Input name="inspectorName" required minLength={3} /></Field>
+              <Field label="Fecha del acta"><DatePicker name="actDate" value={actDate} onChange={setActDate} /></Field>
+              <Field label="Plazo fijado para cumplir" hint="Si el acta prescribe medidas, la fecha límite para cumplirlas. Avisamos cuando se acerca.">
+                <DatePicker name="complianceDueOn" value={complianceDueOn} onChange={setComplianceDueOn} />
+              </Field>
+            </>
+          )}
           <Field label="Resumen (opcional)"><Textarea name="summary" /></Field>
 
           <OperationMessage operation={operation} />
-          <DialogFooter><Button type="submit" disabled={operation.pending || !occurredOn || !worksiteId}>Registrar</Button></DialogFooter>
+          <DialogFooter><Button type="submit" disabled={operation.pending || !occurredOn || !worksiteId || nothingExchanged}>Registrar</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -415,7 +518,9 @@ function CloseEngagementDialog({ row, onClose }: { row: EngagementRow | null; on
             <DialogDescription>
               {row && row.openMeasures > 0
                 ? `Quedan ${row.openMeasures} medida(s) sin verificar: hay que cerrarlas antes.`
-                : "Deja constancia del resultado final de la visita o coordinación."}
+                : row
+                  ? `Vas a cerrar «${row.subject}» (${row.code}). Deja constancia del resultado final.`
+                  : "Deja constancia del resultado final de la visita o coordinación."}
             </DialogDescription>
           </DialogHeader>
           <Field label="Resultado"><Textarea name="outcome" required minLength={10} /></Field>

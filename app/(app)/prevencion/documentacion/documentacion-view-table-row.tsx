@@ -10,7 +10,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { MetaBadge } from "@/components/states/state-badge"
 import { TableCell, TableRow } from "@/components/ui/table"
+import { DOCUMENT_STATUS_LABEL, documentStatusVariant } from "@/lib/prevention/legal-folder"
 import { getFileIcon } from "@/lib/prevention/file-icon"
 import { formatDate, formatFileSize } from "@/lib/utils"
 import type { DocumentRow } from "./documentacion-view.types"
@@ -60,17 +62,38 @@ export function DocumentTableRow({
             <FileIcon size={18} weight="duotone" style={{ color: fileMeta.color }} />
             {d.title}
           </button>
-          {canManage && d.typeId === null && (
-            <span className="text-xs text-[var(--color-text-muted)]">Sin clasificar: ábrelo para declarar su tipo y faena.</span>
+          {d.internalCode && (
+            <span className="text-xs text-(--color-text-subtle)"><span className="sr-only">Código </span>{d.internalCode}</span>
           )}
           {d.fileName && d.fileName !== d.title && (
             <span className="text-xs text-(--color-text-subtle)">{d.fileName}</span>
           )}
         </div>
       </TableCell>
-      <TableCell className="text-xs text-(--color-text-subtle)">{fileMeta.label}</TableCell>
+      <TableCell className="text-xs">
+        {d.typeId === null || d.typeId === undefined ? (
+          // Un documento sin tipo no acredita nada: se dice en la fila, con la acción que lo resuelve (TB3).
+          <span className="text-(--color-warning-ink)" title="Sin tipo documental no acredita nada del programa ni de la carpeta">
+            {canManage ? "Clasificar: declara su tipo y faena" : "Sin clasificar"}
+          </span>
+        ) : (
+          <div className="flex flex-col gap-1">
+            <span className="text-(--color-text)">{d.typeName ?? "—"}</span>
+            {d.inFolder && <span><MetaBadge size="sm" meta={{ label: "En la carpeta", variant: "info" }} /></span>}
+          </div>
+        )}
+      </TableCell>
+      <TableCell className="text-xs tabular-nums text-(--color-text-subtle)">{d.versionNumber ? `v${d.versionNumber}` : "—"}</TableCell>
+      <TableCell className="text-xs text-(--color-text-subtle)">{d.worksiteName ?? (d.worksiteId ? "—" : "Toda la empresa")}</TableCell>
+      <TableCell className="text-xs text-(--color-text-subtle)">{d.expiresAt ? formatDate(d.expiresAt) : "Sin vencimiento"}</TableCell>
+      <TableCell className="text-xs">
+        <MetaBadge size="sm" meta={{ label: DOCUMENT_STATUS_LABEL[d.status] ?? d.status, variant: documentStatusVariant(d.status) }} />
+        {d.requiresAcknowledgment && d.ackTotal ? (
+          <p className="mt-1 text-(--color-text-subtle)">Acuses {d.ackDone ?? 0} de {d.ackTotal}</p>
+        ) : null}
+      </TableCell>
+      <TableCell className="text-xs text-(--color-text-subtle)">{fileMeta.label}{d.fileSize ? ` · ${formatFileSize(d.fileSize)}` : ""}</TableCell>
       <TableCell className="text-xs text-(--color-text-subtle)">{formatDate(d.updatedAt)}</TableCell>
-      <TableCell className="text-xs text-(--color-text-subtle)">{formatFileSize(d.fileSize)}</TableCell>
       <TableCell>
         <div className="flex items-center justify-end gap-1">
           {/* Sin versión vigente la ruta responde 404 en JSON, y `download` lo

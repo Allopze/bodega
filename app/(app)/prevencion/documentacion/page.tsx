@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { and, asc, eq, inArray } from "drizzle-orm"
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm"
 import { requireAuth, can } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import {
@@ -15,7 +15,7 @@ import {
 } from "@/lib/services/prevention-documents-library"
 import { getPdtpLegalFolderOverview } from "@/lib/services/pdtp-adapters/legal-folder-connector"
 import { db } from "@/db"
-import { sstDocumentFolders, sstDocumentVersions, worksites } from "@/db/schema"
+import { pdtpActivityDocumentRequirements, sstDocumentDistributionTargets, sstDocumentFolders, sstDocumentVersions, worksites } from "@/db/schema"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { Button } from "@/components/ui/button"
@@ -40,6 +40,8 @@ export default async function DocumentacionPage({
     tipo?: string
     /** `requisitos-legales`: muestra la carpeta N°19 de la faena. */
     carpeta?: string
+    /** `1`: sólo los documentos sin tipo documental (GOB-12). */
+    sin_tipo?: string
   }>
 }) {
   let session
@@ -80,35 +82,15 @@ export default async function DocumentacionPage({
     }, scope, session.user.permissions),
   ])
 
-  // Hidratar obras de carpetas y metadatos básicos de la versión vigente.
-  const worksiteIds = Array.from(new Set([
-    ...folders.flatMap((f) => f.worksiteId ? [f.worksiteId] : []),
-  ]))
-  const versionIds = Array.from(new Set(searchResult.rows.flatMap((r) => r.currentVersionId ? [r.currentVersionId] : [])))
-
-  const [worksiteRows, versionRows] = await Promise.all([
-    worksiteIds.length ? db.select({ id: worksites.id, name: worksites.name }).from(worksites).where(inArray(worksites.id, worksiteIds)) : Promise.resolve([] as Array<{ id: string; name: string }>),
-    versionIds.length ? db.select({
-      id: sstDocumentVersions.id,
-      fileName: sstDocumentVersions.fileName,
-      mimeType: sstDocumentVersions.mimeType,
-      fileSize: sstDocumentVersions.fileSize,
-    }).from(sstDocumentVersions).where(inArray(sstDocumentVersions.id, versionIds)) : Promise.resolve([] as Array<{ id: string; fileName: string; mimeType: string; fileSize: number }>),
-  ])
-
-  const worksiteMap = Object.fromEntries(worksiteRows.map((w) => [w.id, w.name]))
-  const versionMap = Object.fromEntries(versionRows.map((v) => [v.id, v]))
-
-  const docsWithRefs = searchResult.rows.map((d) => ({
-    ...d,
-    fileName: d.currentVersionId ? versionMap[d.currentVersionId]?.fileName ?? null : null,
-    mimeType: d.currentVersionId ? versionMap[d.currentVersionId]?.mimeType ?? null : null,
-    fileSize: d.currentVersionId ? versionMap[d.currentVersionId]?.fileSize ?? null : null,
-  }))
-
+  // Las carpetas se hidratan acá; los documentos (faena, versión, acuses) se
+  // hidratan más abajo, cuando ya están cargados los tipos documentales.
+  const folderWorksiteIds = Array.from(new Set(folders.flatMap((f) => f.worksiteId ? [f.worksiteId] : [])))
+  const folderWorksiteRows = folderWorksiteIds.length
+    ? await db.select({ id: worksites.id, name: worksites.name }).from(worksites).where(inArray(worksites.id, folderWorksiteIds))
+    : []
   const foldersWithRefs = folders.map((f) => ({
     ...f,
-    worksiteName: f.worksiteId ? worksiteMap[f.worksiteId] ?? null : null,
+    worksiteName: f.worksiteId ? folderWorksiteRows.find((row) => row.id === f.worksiteId)?.name ?? null : null,
   }))
 
   const canManage = can(session, "prevention:docs:manage")
@@ -141,6 +123,55 @@ export default async function DocumentacionPage({
     requiresApproval: type.requiresApproval,
     defaultValidityMonths: type.defaultValidityMonths,
   }))
+
+  // GOB-12: lo que pregunta un fiscalizador de cada documento: tipo, versión
+  // vigente, faena, acuses (recibidos de destinatarios) y si el tipo está en la
+  // carpeta para fiscalización.
+  const typeById = new Map(types.map((type) => [type.id, type]))
+  const versionIds = Array.from(new Set(searchResult.rows.flatMap((r) => r.currentVersionId ? [r.currentVersionId] : [])))
+  const docWorksiteIds = Array.from(new Set(searchResult.rows.flatMap((r) => r.worksiteId ? [r.worksiteId] : [])))
+  const [docWorksiteRows, versionRows, ackRows, folderTypeRows] = await Promise.all([
+    docWorksiteIds.length ? db.select({ id: worksites.id, name: worksites.name }).from(worksites).where(inArray(worksites.id, docWorksiteIds)) : Promise.resolve([] as Array<{ id: string; name: string }>),
+    versionIds.length ? db.select({
+      id: sstDocumentVersions.id,
+      version: sstDocumentVersions.version,
+      fileName: sstDocumentVersions.fileName,
+      mimeType: sstDocumentVersions.mimeType,
+      fileSize: sstDocumentVersions.fileSize,
+    }).from(sstDocumentVersions).where(inArray(sstDocumentVersions.id, versionIds)) : Promise.resolve([] as Array<{ id: string; version: number; fileName: string; mimeType: string; fileSize: number }>),
+    versionIds.length ? db.select({
+      versionId: sstDocumentDistributionTargets.versionId,
+      total: sql<number>`count(*)::int`,
+      done: sql<number>`count(*) filter (where ${sstDocumentDistributionTargets.status} = 'acusado')::int`,
+    }).from(sstDocumentDistributionTargets)
+      .where(and(inArray(sstDocumentDistributionTargets.versionId, versionIds), ne(sstDocumentDistributionTargets.status, "exento")))
+      .groupBy(sstDocumentDistributionTargets.versionId) : Promise.resolve([] as Array<{ versionId: string; total: number; done: number }>),
+    db.select({ typeId: pdtpActivityDocumentRequirements.documentTypeId }).from(pdtpActivityDocumentRequirements),
+  ])
+  const folderTypeIds = new Set([
+    ...folderTypeRows.map((row) => row.typeId),
+    ...types.filter((type) => ["RIOHS", "PTS", "POL-SST"].includes(type.code)).map((type) => type.id),
+  ])
+  const docWorksiteMap = new Map(docWorksiteRows.map((w) => [w.id, w.name]))
+  const versionMap = new Map(versionRows.map((v) => [v.id, v]))
+  const ackMap = new Map(ackRows.map((row) => [row.versionId, row]))
+  const docsWithRefs = searchResult.rows.map((d) => {
+    const version = d.currentVersionId ? versionMap.get(d.currentVersionId) : undefined
+    const acks = d.currentVersionId ? ackMap.get(d.currentVersionId) : undefined
+    return {
+      ...d,
+      fileName: version?.fileName ?? null,
+      mimeType: version?.mimeType ?? null,
+      fileSize: version?.fileSize ?? null,
+      versionNumber: version?.version ?? null,
+      worksiteName: d.worksiteId ? docWorksiteMap.get(d.worksiteId) ?? null : null,
+      typeName: d.typeId ? typeById.get(d.typeId)?.name ?? null : null,
+      ackDone: acks?.done ?? 0,
+      ackTotal: acks?.total ?? 0,
+      inFolder: Boolean(d.typeId && folderTypeIds.has(d.typeId)),
+    }
+  })
+
   const requestedWorksite = params.faena && visibleWorksites.some((site) => site.id === params.faena) ? params.faena : null
   const requestedType = params.tipo && types.some((type) => type.id === params.tipo) ? params.tipo : undefined
 
@@ -167,8 +198,11 @@ export default async function DocumentacionPage({
         title="Registro documental"
         description="Biblioteca de archivos y carpetas preventivas."
         breadcrumb={<Breadcrumbs items={breadcrumbs} />}
-        actions={canManage || canRegularize ? (
+        actions={(
           <div className="flex flex-wrap items-center gap-2">
+            <Button asChild size="sm" variant="secondary">
+              <Link href="/prevencion/carpeta">Carpeta para fiscalización</Link>
+            </Button>
             {canManage ? (
               <DocumentacionHeaderActions
                 currentFolderId={activeFolderId}
@@ -186,7 +220,7 @@ export default async function DocumentacionPage({
               </Button>
             ) : null}
           </div>
-        ) : undefined}
+        )}
       />
       {showLegalFolder && (
         <LegalFolderPanel

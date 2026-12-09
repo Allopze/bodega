@@ -56,7 +56,7 @@ export function useDocumentacionView(
   folders: FolderRow[],
   folderOptions: { id: string; name: string; parentId: string | null }[],
   currentFolderId: string | null,
-  searchParams: { q?: string; folder?: string; page?: string; vence?: string },
+  searchParams: { q?: string; folder?: string; page?: string; vence?: string; sin_tipo?: string },
   canManage: boolean,
   canArchive: boolean,
   userId: string,
@@ -307,9 +307,11 @@ export function useDocumentacionView(
     if (!normalizedSearch) return folders
     return folders.filter((folder) => [folder.name, folder.worksiteName].some((value) => value?.toLowerCase().includes(normalizedSearch)))
   }, [folders, normalizedSearch])
+  const onlyUnclassified = searchParams.sin_tipo === "1"
   const filteredDocuments = React.useMemo(() => {
-    if (!normalizedSearch) return documents
-    return documents.filter((document) => [
+    const base = onlyUnclassified ? documents.filter((document) => !document.typeId) : documents
+    if (!normalizedSearch) return base
+    return base.filter((document) => [
       document.title,
       document.internalCode,
       document.fileName,
@@ -317,7 +319,7 @@ export function useDocumentacionView(
       document.responsibleName,
       document.uploaderName,
     ].some((value) => value?.toLowerCase().includes(normalizedSearch)))
-  }, [documents, normalizedSearch])
+  }, [documents, normalizedSearch, onlyUnclassified])
   const isFiltering = Boolean(searchParams.q || normalizedSearch)
   const hasContent = filteredFolders.length > 0 || filteredDocuments.length > 0
 

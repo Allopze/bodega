@@ -202,3 +202,177 @@ export function describeLegalFolderEvidence(assessment: LegalFolderAssessment, a
   })
   return `Carpeta de requisitos legales completa al ${asOf}. ${lines.join("; ")}.`.slice(0, 2000)
 }
+
+/* ── Carpeta para fiscalización o mandante (GOB-05) ──────────────────────────
+ *
+ * La carpeta N°19 de arriba responde «¿tiene la faena los documentos que el
+ * programa declara?». Esta capa responde la pregunta de quien llega a mirar
+ * —un fiscalizador de la DT o la SEREMI, o el mandante—: «¿qué exigencias
+ * cumple la faena hoy y dónde está la prueba?». Cada exigencia sale con un
+ * estado de cuatro valores, el documento o la pantalla que la respalda y su
+ * fuente. Pura: el servicio (`prevention-legal-folder-export.ts`) junta los
+ * datos de cada módulo y estas funciones sólo los ordenan y los rotulan.
+ */
+
+/** Vigente, Vencida o Falta, más lo que la plataforma no lleva (nunca se finge). */
+export type FolderStatus = "vigente" | "vencida" | "falta" | "fuera_plataforma" | "sin_acceso"
+
+export const FOLDER_STATUS_LABEL: Record<FolderStatus, string> = {
+  vigente: "Vigente",
+  vencida: "Vencida",
+  falta: "Falta",
+  fuera_plataforma: "Fuera de la plataforma",
+  sin_acceso: "Sin acceso a este módulo",
+}
+
+/** Quién la pide: el fiscalizador (FUF, DS 44), el mandante, o los dos. */
+export type FolderOrigin = "fiscalizacion" | "mandante" | "ambos"
+
+export const FOLDER_ORIGIN_LABEL: Record<FolderOrigin, string> = {
+  fiscalizacion: "Fiscalización",
+  mandante: "Mandante",
+  ambos: "Fiscalización y mandante",
+}
+
+/** Mandantes que la plataforma conoce. Sólo la lista de Arauco está verificada en la skill (7.23). */
+export const FOLDER_MANDANTES = [
+  { value: "arauco", label: "Arauco", verified: true },
+  { value: "masisa", label: "Masisa", verified: false },
+  { value: "cmpc", label: "CMPC", verified: false },
+  { value: "biodiversa", label: "Biodiversa", verified: false },
+] as const
+
+export type FolderMandante = (typeof FOLDER_MANDANTES)[number]["value"]
+
+export function parseFolderMandante(raw: string | null | undefined): FolderMandante | null {
+  return FOLDER_MANDANTES.find((mandante) => mandante.value === raw)?.value ?? null
+}
+
+export type FolderDocumentRef = {
+  documentId: string
+  title: string
+  version: number | null
+  /** Día civil desde el que rige. */
+  effectiveDate: string | null
+  expiresAt: string | null
+  /** El ZIP lleva el archivo original de esta versión. */
+  versionId: string | null
+}
+
+export type FolderExigency = {
+  key: string
+  label: string
+  /** Respaldo normativo corto («Art. 72 DS 44; FUF 60»). Sólo lo que la skill sostiene. */
+  basis: string
+  origin: FolderOrigin
+  status: FolderStatus
+  /** Una línea con el porqué del estado («3 de 12 personas sin firma»). */
+  detail: string | null
+  document: FolderDocumentRef | null
+  /** Pantalla de la plataforma donde está el respaldo (enlace de la lista). */
+  href: string | null
+}
+
+export type FolderSummary = Record<FolderStatus, number> & { total: number; verifiable: number }
+
+export function summarizeFolder(exigencies: readonly FolderExigency[]): FolderSummary {
+  const summary: FolderSummary = { vigente: 0, vencida: 0, falta: 0, fuera_plataforma: 0, sin_acceso: 0, total: exigencies.length, verifiable: 0 }
+  for (const exigency of exigencies) summary[exigency.status] += 1
+  // Lo «fuera de la plataforma» y lo que la persona no puede ver no entran al
+  // porcentaje: no se sabe, y contarlo como cumplido o incumplido sería mentir.
+  summary.verifiable = summary.vigente + summary.vencida + summary.falta
+  return summary
+}
+
+/** Traduce el estado de la carpeta N°19 al de cuatro valores de esta vista. */
+export function folderStatusFromItemState(state: LegalFolderItemState): { status: FolderStatus; detail: string | null } {
+  switch (state) {
+    case "vigente": return { status: "vigente", detail: null }
+    case "desactualizado": return { status: "vencida", detail: "Es anterior al RIOHS vigente" }
+    case "vencido": return { status: "vencida", detail: "El documento ya venció" }
+    case "en_tramite": return { status: "falta", detail: "Hay una versión cargada que todavía no queda vigente" }
+    case "falta": return { status: "falta", detail: "No hay documento cargado" }
+  }
+}
+
+/**
+ * Estado de una exigencia que se acredita con una fecha de vencimiento: sin
+ * fecha de referencia, falta; con la fecha pasada, vencida.
+ */
+export function folderStatusByDate(input: { date: string | null; dueOn?: string | null; today: string }): FolderStatus {
+  if (!input.date) return "falta"
+  if (input.dueOn && input.dueOn < input.today) return "vencida"
+  return "vigente"
+}
+
+/** Tope del ZIP (bytes) y de archivos: la descarga se arma en memoria. */
+export const FOLDER_ZIP_MAX_BYTES = 150_000_000
+export const FOLDER_ZIP_MAX_FILES = 40
+
+/**
+ * Los dominios de evidencia que nunca viajan en el ZIP: salud, casos reservados
+ * (Ley Karin), alcohol y firmas. La carpeta sólo lleva documentos del registro
+ * documental; esta lista es la red por si alguien amplía el armado.
+ */
+export const FOLDER_ZIP_EXCLUDED_DOMAINS = ["salud", "karin", "alcotest", "firmas", "casos_reservados", "privacidad"] as const
+
+/** Exigencias que el mandante pide además de la fiscalización (skill 7.23, Arauco). Ninguna la lleva la plataforma. */
+export const MANDANTE_OFF_PLATFORM: ReadonlyArray<Pick<FolderExigency, "key" | "label" | "basis">> = [
+  { key: "mandante_certificado_oal", label: "Certificado del organismo administrador con tasas de accidentabilidad de 12 meses móviles", basis: "Carpeta de habilitación (mandante)" },
+  { key: "mandante_cronograma", label: "Cronograma de la faena", basis: "Carpeta de habilitación (mandante)" },
+  { key: "mandante_contratos", label: "Contrato u orden de servicio, y los de sus subcontratistas", basis: "Carpeta de habilitación (mandante)" },
+  { key: "mandante_listado_personal", label: "Listado del personal y encargado", basis: "Carpeta de habilitación (mandante)" },
+  { key: "mandante_reglamento_especial", label: "Registro de entrega del Reglamento Especial para contratistas", basis: "Carpeta de habilitación (mandante)" },
+]
+
+/* ── Estado de un documento en la lista de Documentación (GOB-12) ───────── */
+
+export const DOCUMENT_STATUS_LABEL: Record<string, string> = {
+  borrador: "Borrador",
+  en_revision: "En revisión",
+  observado: "Observado",
+  aprobado: "Aprobado",
+  vigente: "Vigente",
+  vencido: "Vencido",
+  reemplazado: "Reemplazado",
+  archivado: "Archivado",
+}
+
+export function documentStatusVariant(status: string): "success" | "warning" | "danger" | "info" | "outline" {
+  switch (status) {
+    case "vigente": return "success"
+    case "vencido": return "danger"
+    case "observado": return "warning"
+    case "en_revision":
+    case "aprobado": return "info"
+    default: return "outline"
+  }
+}
+
+/* ── Evidencia de un requisito legal (GOB-13) ───────────────────────────────
+ *
+ * La evidencia de una aplicabilidad o de una evaluación era texto libre
+ * («CAP-2026-001 · registro de capacitación»). Ahora se elige un documento del
+ * registro documental y se guarda como `doc:<id>` en la misma columna de texto
+ * (`evidenceReference`): sin cambio de esquema, y las filas antiguas, con
+ * texto, se siguen mostrando como texto.
+ */
+export const LEGAL_EVIDENCE_DOC_PREFIX = "doc:"
+
+export function legalEvidenceRef(documentId: string): string {
+  return `${LEGAL_EVIDENCE_DOC_PREFIX}${documentId}`
+}
+
+export type ParsedLegalEvidence =
+  | { kind: "none" }
+  | { kind: "document"; documentId: string }
+  | { kind: "text"; text: string }
+
+export function parseLegalEvidenceRef(value: string | null | undefined): ParsedLegalEvidence {
+  const text = value?.trim()
+  if (!text) return { kind: "none" }
+  if (text.startsWith(LEGAL_EVIDENCE_DOC_PREFIX) && text.length > LEGAL_EVIDENCE_DOC_PREFIX.length) {
+    return { kind: "document", documentId: text.slice(LEGAL_EVIDENCE_DOC_PREFIX.length) }
+  }
+  return { kind: "text", text }
+}

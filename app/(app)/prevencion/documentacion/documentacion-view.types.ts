@@ -24,6 +24,14 @@ export interface DocumentRow {
   fileSize?: number | null
   requiresAcknowledgment: boolean
   updatedAt: string
+  /** GOB-12: lo que pregunta un fiscalizador. */
+  typeName?: string | null
+  versionNumber?: number | null
+  /** Acuses de la versión vigente: recibidos y destinatarios. Sin destinatarios no hay «N de M». */
+  ackDone?: number
+  ackTotal?: number
+  /** El tipo documental forma parte de la carpeta para fiscalización. */
+  inFolder?: boolean
 }
 
 export interface FolderRow {
@@ -60,7 +68,7 @@ export interface Props {
   folderOptions?: FolderOption[]
   breadcrumbs?: BreadcrumbItem[]
   currentFolderId?: string | null
-  searchParams: { q?: string; folder?: string; page?: string; vence?: string }
+  searchParams: { q?: string; folder?: string; page?: string; vence?: string; sin_tipo?: string }
   total: number
   canManage: boolean
   canArchive: boolean

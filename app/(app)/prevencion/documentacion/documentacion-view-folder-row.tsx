@@ -84,8 +84,10 @@ export function FolderTableRow({
         </Link>
       </TableCell>
       <TableCell className="text-xs text-(--color-text-subtle)">Carpeta</TableCell>
+      <TableCell />
+      <TableCell className="text-xs text-(--color-text-subtle)">{folder.worksiteName ?? "—"}</TableCell>
+      <TableCell colSpan={3} />
       <TableCell className="text-xs text-(--color-text-subtle)">{formatDate(folder.updatedAt)}</TableCell>
-      <TableCell className="text-xs">—</TableCell>
       <TableCell className="text-right">
         {folder.archivedAt && canArchive ? (
           <Button type="button" size="sm" variant="secondary" aria-label={`Restaurar carpeta ${folder.name}`} onClick={onRestore} disabled={pending}>

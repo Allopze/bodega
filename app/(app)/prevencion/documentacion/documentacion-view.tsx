@@ -80,6 +80,8 @@ export function DocumentacionView(props: Props) {
   // Las que tienen un filtro equivalente pasan a ser enlaces con href real
   // —no botones— para que funcionen desde el primer pintado.
   const activeExpiry = parseExpiryFilter(props.searchParams.vence)
+  const onlyUnclassified = props.searchParams.sin_tipo === "1"
+  const unclassifiedCount = documents.filter((document) => !document.typeId).length
   const attentionItems: Array<{ text: string; href?: string }> = [
     counters?.pendingReview ? { text: `${counters.pendingReview} por revisar` } : null,
     counters?.observed ? { text: `${counters.observed} observados` } : null,
@@ -109,6 +111,20 @@ export function DocumentacionView(props: Props) {
           </span>
           <Link href="/prevencion/documentacion" className="text-(--color-text-muted) underline underline-offset-2 hover:text-(--color-text)">
             Quitar filtro de vencimiento
+          </Link>
+        </div>
+      )}
+      {(unclassifiedCount > 0 || onlyUnclassified) && (
+        // GOB-12: un documento sin tipo no acredita nada. La alerta lo dice y ofrece el filtro.
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-(--color-text-muted)" role="status">
+          <span className="font-medium text-(--color-warning-ink)">
+            {unclassifiedCount} {pluralize(unclassifiedCount, "documento", "documentos")} sin clasificar en esta lista: sin tipo documental no acreditan nada del programa ni de la carpeta.
+          </span>
+          <Link
+            href={onlyUnclassified ? "/prevencion/documentacion" : "/prevencion/documentacion?sin_tipo=1"}
+            className="underline underline-offset-2 hover:text-(--color-text)"
+          >
+            {onlyUnclassified ? "Quitar filtro «Sin clasificar»" : "Ver sólo los sin clasificar"}
           </Link>
         </div>
       )}
@@ -161,9 +177,13 @@ export function DocumentacionView(props: Props) {
                   <TableRow>
                     <TableHead className="w-10">Sel.</TableHead>
                     <TableHead>Nombre</TableHead>
-                    <TableHead>Tipo</TableHead>
+                    <TableHead>Tipo documental</TableHead>
+                    <TableHead>Versión</TableHead>
+                    <TableHead>Faena</TableHead>
+                    <TableHead>Vigente hasta</TableHead>
+                    <TableHead>Estado</TableHead>
+                    <TableHead>Formato</TableHead>
                     <TableHead>Actualizado</TableHead>
-                    <TableHead>Tamaño</TableHead>
                     <TableHead />
                   </TableRow>
                 </TableHeader>

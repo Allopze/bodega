@@ -59,6 +59,7 @@ import {
   riskReviewTriggerSchema,
 } from "@/lib/validation/prevention-module/risk-legal"
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
+import { checkLegalEvidenceRef } from "@/lib/services/prevention-legal-evidence"
 import { getPdtpMiperCoverage, getPdtpMiperObligationGaps, listPdtpMiperClocks } from "@/lib/services/pdtp/miper-coverage"
 
 export { RiskLegalDomainError } from "./prevention-risk-legal-errors"
@@ -730,6 +731,8 @@ export async function proposeLegalApplicability(input: unknown, access: RiskLega
       tx.select({ id: worksites.id }).from(worksites).where(and(eq(worksites.id, data.worksiteId), eq(worksites.isActive, true))).limit(1),
     ])
     if (!requirement || !worksite) throw new RiskLegalDomainError("Requisito no vigente o faena no encontrada.")
+    const evidenceProblem = await checkLegalEvidenceRef(tx, data.evidenceReference)
+    if (evidenceProblem) throw new RiskLegalDomainError(evidenceProblem)
     await assertActiveUser(tx, data.responsibleUserId)
     if (data.processId) {
       const [process] = await tx.select({ id: preventionRiskProcesses.id }).from(preventionRiskProcesses).where(and(eq(preventionRiskProcesses.id, data.processId), eq(preventionRiskProcesses.worksiteId, data.worksiteId))).limit(1)
@@ -832,6 +835,8 @@ export async function assessLegalCompliance(input: unknown, access: RiskLegalAcc
     requireAccess(access, "prevention:legal:assess", item.worksiteId)
     if (item.applicabilityStatus !== "applicable") throw new RiskLegalDomainError("Sólo un requisito aplicable y aprobado puede evaluarse.")
     if (item.version !== data.expectedVersion) throw new RiskLegalDomainError("La aplicabilidad cambió mientras la revisabas.")
+    const evidenceProblem = await checkLegalEvidenceRef(tx, data.evidenceReference)
+    if (evidenceProblem) throw new RiskLegalDomainError(evidenceProblem)
     /* LEGAL-01/03: evaluar el cumplimiento es una afirmación fechada hoy contra
      * un texto. Si ese texto ya fue reemplazado o su vigencia terminó, la
      * evaluación no dice nada: lo que hay que evaluar es la versión vigente. */
@@ -1134,14 +1139,28 @@ export async function getLegalDashboard(access: RiskLegalAccess) {
   for (const assessment of assessments) {
     if (!latestAssessment.has(assessment.applicabilityId)) latestAssessment.set(assessment.applicabilityId, assessment)
   }
+  /* GOB-13: la brecha dice quién la resuelve, para cuándo y con qué respaldo.
+   * El responsable y el plazo ya viven en la CAPA que abrió la evaluación (y el
+   * plazo de la evidencia, en la aplicabilidad); acá sólo se enlazan. */
+  const capaIds = [...latestAssessment.values()].flatMap((assessment) => assessment.capaActionId ? [assessment.capaActionId] : [])
+  const capaRows = capaIds.length
+    ? await db.select({
+        id: preventionCapaActions.id, code: preventionCapaActions.code, status: preventionCapaActions.status,
+        targetDate: preventionCapaActions.targetDate, responsibleSnapshot: preventionCapaActions.responsibleSnapshot,
+      }).from(preventionCapaActions).where(inArray(preventionCapaActions.id, capaIds))
+    : []
+  const capaById = new Map(capaRows.map((capa) => [capa.id, capa]))
   const rows = applicabilities.map((row) => {
     const inForce = isLegalRequirementInForce(row.requirement, today)
+    const lastAssessment = latestAssessment.get(row.applicability.id)
     return {
       ...row,
       inForce,
       gapReason: inForce && row.applicability.applicabilityStatus === "applicable"
-        ? legalGapReason(row.applicability, latestAssessment.get(row.applicability.id), today)
+        ? legalGapReason(row.applicability, lastAssessment, today)
         : null,
+      nextAssessmentAt: lastAssessment?.nextAssessmentAt ?? null,
+      capa: lastAssessment?.capaActionId ? capaById.get(lastAssessment.capaActionId) ?? null : null,
     }
   })
   const gaps = rows.filter((row) => row.gapReason !== null)

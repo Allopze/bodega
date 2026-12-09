@@ -78,7 +78,7 @@ test.describe("PDTP — Ciclo de vida y aprobaciones", () => {
     await page.getByRole("button", { name: "Más acciones" }).click()
     // Task 1.7: el ítem único "Exportar programa" se separó en dos formatos
     // explícitos (RE-36 por defecto, planilla plana conservada).
-    await expect(page.getByRole("menuitem", { name: "Exportar RE-36" })).toBeVisible()
+    await expect(page.getByRole("link", { name: /RE-36/ })).toBeVisible()
     await expect(page.getByRole("menuitem", { name: "Exportar planilla plana" })).toBeVisible()
     expect(hydrationErrors).toEqual([])
   })

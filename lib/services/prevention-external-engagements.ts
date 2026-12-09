@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { db, type DB, type Tx } from "@/db"
@@ -12,7 +13,7 @@ import { recordModuleHistory } from "@/lib/audit"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
 import { codeYear } from "@/lib/utils"
-import { engagementMeasureKey } from "@/lib/prevention/external-engagements"
+import { COORDINATION_INFO_TYPES, engagementMeasureKey, normalizeEngagementExtras } from "@/lib/prevention/external-engagements"
 import { onExternalEngagementClosed } from "@/lib/services/pdtp-adapters/external-engagement-accreditation-connector"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
 import { getUserIdsWithPermission } from "@/lib/services/notification-targeting"
@@ -81,8 +82,23 @@ function createCode(tx: Tx, kind: string) {
   return nextCodeTx(tx, CODE_PREFIX[kind] ?? "EXT", codeYear())
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * Lo que 0418 suma al alta (qué se recibió, acta, funcionario y plazo). Se
+ * valida aparte del esquema de alta, que sólo conoce lo anterior.
+ */
+const engagementExtrasSchema = z.object({
+  receivedInfoTypes: z.array(z.enum(COORDINATION_INFO_TYPES)).optional().nullable(),
+  inspectorName: z.string().trim().max(200).optional().nullable(),
+  actDate: z.string().regex(ISO_DATE, "Fecha del acta inválida (YYYY-MM-DD).").optional().nullable().or(z.literal("")),
+  complianceDueOn: z.string().regex(ISO_DATE, "Plazo de cumplimiento inválido (YYYY-MM-DD).").optional().nullable().or(z.literal("")),
+})
+
 export async function createExternalEngagement(input: unknown, access: EngagementAccess) {
   const data = externalEngagementCreateSchema.parse(input)
+  const extras = normalizeEngagementExtras(data.kind, data.occurredOn, engagementExtrasSchema.parse(input))
+  if (!extras.ok) throw new Error(extras.message)
   requireAccess(access, "prevention:engagement:manage", data.worksiteId)
 
   return db.transaction(async (tx) => {
@@ -102,6 +118,10 @@ export async function createExternalEngagement(input: unknown, access: Engagemen
       outcome: data.outcome?.trim() || null,
       officialReference: data.officialReference?.trim() || null,
       infoTypes: data.infoTypes?.length ? data.infoTypes : null,
+      receivedInfoTypes: extras.value.receivedInfoTypes,
+      inspectorName: extras.value.inspectorName,
+      actDate: extras.value.actDate,
+      complianceDueOn: extras.value.complianceDueOn,
       createdByUserId: access.userId,
     }).returning()
     if (!created) throw new Error("No se pudo registrar la interacción externa.")
