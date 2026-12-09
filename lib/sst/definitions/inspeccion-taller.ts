@@ -22,7 +22,7 @@ export const INSPECCION_TALLER: ChecklistDefinition = {
   legalFramework: [
     'Ley 16.744',
     'Ley 21.512 (ex DS 594)',
-    'DS 40',
+    'DS 44',
     'DS 911 (RESPEL)',
   ],
   applicableTo:

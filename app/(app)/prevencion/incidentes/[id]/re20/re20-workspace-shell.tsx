@@ -52,7 +52,7 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
 
   return (
     <Re20WorkspaceContext.Provider value={ws}>
-      <section aria-labelledby="re20-title" className={cn(cardSurface("floating"), "space-y-4 p-4 pb-32 md:p-6 md:pb-6")}>
+      <section aria-labelledby="re20-title" className={cn(cardSurface("floating"), "space-y-4 p-4 pb-44 md:p-6 md:pb-6")}>
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">

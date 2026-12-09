@@ -119,7 +119,7 @@ describe("acta imprimible de una inspección", () => {
     const { container } = render(<InspectionActaDocument data={actaData()} />)
 
     expect(fieldValue(container, "Resultado normalizado")).toBe("80%")
-    expect(fieldValue(container, "Resultado oficial")).toBe("Sin fórmula en el documento")
+    expect(fieldValue(container, "Resultado oficial")).toBe("El instrumento no define puntaje")
   })
 
   it("sin cifra alguna dice «No calculable» y no «0%»", () => {

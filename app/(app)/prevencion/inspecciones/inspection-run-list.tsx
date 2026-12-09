@@ -771,7 +771,7 @@ function NewRunForm({ templates, worksites, assignees, subjectsByWorksite, initi
             Más opciones · Origen: {INSPECTION_ORIGIN_LABELS[origin] ?? origin}
           </summary>
           <div className="border-t border-[var(--color-border)] px-3 py-3">
-            <Field label="Origen" hint="Quién origina la inspección; la certificación Mutual distingue al comité paritario.">
+            <Field label="Origen" hint="Quién origina la inspección. La certificación del organismo administrador cuenta aparte las que hace el comité paritario.">
               <Select value={origin} onValueChange={setOrigin}>
                 <SelectTrigger aria-label="Origen"><SelectValue /></SelectTrigger>
                 <SelectContent>{Object.entries(INSPECTION_ORIGIN_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>

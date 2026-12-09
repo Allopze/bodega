@@ -91,18 +91,18 @@ const ASPECT_LABELS: Record<string, string> = {
   environment: "Entorno / lugar", organization: "Organización / supervisión", information: "Información / capacitación", emergency: "Emergencia / respuesta",
 }
 const INSTRUMENT_LABELS: Record<string, string> = {
-  iper: "Matriz IPER / mapa de riesgos", work_program: "Programa de trabajo preventivo", procedure: "Procedimiento / instructivo",
-  odi: "ODI / información de riesgos", training: "Capacitación / competencias", maintenance: "Mantención / inspecciones", emergency_plan: "Plan de emergencia / rescate",
+  iper: "MIPER / mapa de riesgos", work_program: "Programa de trabajo preventivo", procedure: "Procedimiento / instructivo",
+  odi: "Información de riesgos laborales", training: "Capacitación / competencias", maintenance: "Mantención / inspecciones", emergency_plan: "Plan de emergencia / rescate",
 }
 const CHECKLIST_LABELS: Array<[string, string]> = [
   ["coherentTree", "El árbol es coherente con el relato y el listado de hechos"], ["allRootCausesHaveMeasures", "Todas las causas raíz tienen medidas asociadas"],
   ["controlHierarchyReviewed", "Se revisó la jerarquía de controles"], ["ownersDefined", "Se definieron responsables, plazos, evidencia y verificador"],
-  ["sensitiveDataProtected", "Se resguardaron los datos sensibles"], ["iperUpdatedOrJustified", "Se actualizó la matriz IPER o se justificó no hacerlo"],
+  ["sensitiveDataProtected", "Se resguardaron los datos sensibles"], ["iperUpdatedOrJustified", "Se actualizó la MIPER o se justificó no hacerlo"],
   ["effectivenessPlanDefined", "Se definió cómo y cuándo se verificará la eficacia"], ["attachmentsIncluded", "Se adjuntaron los antecedentes"],
 ]
 const ANNEX_LABELS: Record<string, string> = {
   A: "Declaraciones firmadas (RE-20-07)", B: "Registro fotográfico y croquis", C: "DIAT / atención médica", D: "Procedimientos e instructivos",
-  E: "Matriz IPER vigente y actualización", F: "ODI / capacitación / competencias", G: "Inspecciones y mantenciones",
+  E: "MIPER vigente y actualización", F: "Información de riesgos / capacitación / competencias", G: "Inspecciones y mantenciones",
   H: "Permisos de trabajo / AST / checklists", I: "Registros de jornada y supervisión", J: "Acta del Comité Paritario",
   K: "Evidencia de medidas implementadas", L: "Revisión de calidad (RE-20-13)",
 }
@@ -182,15 +182,15 @@ type PrintData = {
 const isBlank = (value: unknown) => value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)
 
 function displayValue(value: unknown): string {
-  if (isBlank(value)) return "—"
+  if (isBlank(value)) return "Sin información"
   if (typeof value === "string") return value
   if (typeof value === "boolean") return value ? "Sí" : "No"
   if (Array.isArray(value)) return value.map(displayValue).join(", ")
   return String(value)
 }
 
-const dateOrDash = (value: unknown) => isBlank(value) ? "—" : formatDate(String(value))
-const dateTimeOrDash = (value: unknown) => isBlank(value) ? "—" : formatDateTime(String(value))
+const dateOrDash = (value: unknown) => isBlank(value) ? "Sin información" : formatDate(String(value))
+const dateTimeOrDash = (value: unknown) => isBlank(value) ? "Sin información" : formatDateTime(String(value))
 const hasAny = (record: Rec | undefined | null): boolean => Object.values(record ?? {}).some((value) => !isBlank(value) && !(typeof value === "object" && !Array.isArray(value) && !hasAny(value as Rec)))
 
 function Field({ label, value, wide }: { label: string; value: unknown; wide?: boolean }) {
@@ -268,7 +268,7 @@ function CausalTree({ events, relations }: { events: Re20CausalEvent[]; relation
 export function Re20PrintDocument({ data }: { data: PrintData }) {
   const { incident, workspace, qualityReviews, legacy, sensitive } = data
   const people = data.people ?? {}
-  const personName = (id: unknown) => typeof id === "string" && id ? (people[id]?.name ?? "—") : "—"
+  const personName = (id: unknown) => typeof id === "string" && id ? (people[id]?.name ?? "Sin información") : "Sin información"
   const showReserved = Boolean(sensitive?.purpose?.trim())
   const record = workspace?.data
   const preliminary = record?.preliminary
@@ -425,7 +425,7 @@ export function Re20PrintDocument({ data }: { data: PrintData }) {
         <Narrative label="Describa brevemente lo ocurrido" value={injured.summary} />
         <Table head={["Pregunta", "Respuesta"]} rows={[
           ["La tarea que realizaba se encuentra en el ámbito de sus funciones y responsabilidades respecto al cargo", displayValue(injured.taskWithinScope)],
-          ["¿Usted está capacitado para ejecutar la tarea?", [displayValue(injured.trained), ...(hasAny(injured.trainingDetail as Rec) ? [`OJT: ${displayValue((injured.trainingDetail as Rec).ojt)} · ODI: ${displayValue((injured.trainingDetail as Rec).odi)} · Familiarización en PDR: ${displayValue((injured.trainingDetail as Rec).pdrFamiliarization)} · Licencia o autorización: ${displayValue((injured.trainingDetail as Rec).license)} · Otra: ${displayValue((injured.trainingDetail as Rec).other)}`] : [])].join("\n")],
+          ["¿Usted está capacitado para ejecutar la tarea?", [displayValue(injured.trained), ...(hasAny(injured.trainingDetail as Rec) ? [`OJT: ${displayValue((injured.trainingDetail as Rec).ojt)} · Información de riesgos: ${displayValue((injured.trainingDetail as Rec).odi)} · Familiarización en PDR: ${displayValue((injured.trainingDetail as Rec).pdrFamiliarization)} · Licencia o autorización: ${displayValue((injured.trainingDetail as Rec).license)} · Otra: ${displayValue((injured.trainingDetail as Rec).other)}`] : [])].join("\n")],
           ["¿La tarea tenía un estándar documentado? Si es así, ¿cuál?", `${displayValue((injured.documentedStandard as Rec | undefined)?.answer)}${(injured.documentedStandard as Rec | undefined)?.detail ? ` · ${displayValue((injured.documentedStandard as Rec).detail)}` : ""}`],
           ["¿Usted conoce el estándar documentado?", displayValue(injured.knowsStandard)],
           ["¿La tarea puede realizarse solo?", displayValue(injured.canDoAlone)],
@@ -471,7 +471,7 @@ export function Re20PrintDocument({ data }: { data: PrintData }) {
             <Field label="Jefatura directa" value={affected?.directSupervisor} />
             <Field label="Capacitación para la tarea" value={affected?.trainedForTask} />
             <Field label="Autorización o licencia" value={affected?.authorization} />
-            <Field label="ODI / información de riesgos" value={affected?.odiInformed} />
+            <Field label="Información de riesgos laborales" value={affected?.odiInformed} />
             <Field label="Procedimiento conocido" value={affected?.procedureKnown} />
             <Field label="Parte del cuerpo lesionada" value={preliminary?.bodyZone} />
             <Field label="EPP requerido" value={affected?.ppeRequired} />
@@ -493,7 +493,7 @@ export function Re20PrintDocument({ data }: { data: PrintData }) {
         <Section title="4. Equipo investigador y participación">
           {team.length > 0
             ? <Table head={["Nombre", "Cargo / representación", "Rol en la investigación", "Participó en visita", "Declaración de imparcialidad", "Firma"]} rows={team.map((member) => [
-              personName(member.userId), displayValue(member.position ?? people[member.userId]?.position), displayValue(member.role), displayValue(member.visitedSite), displayValue(member.impartialityDeclared), member.signedAt ? formatDateTime(member.signedAt) : "—",
+              personName(member.userId), displayValue(member.position ?? people[member.userId]?.position), displayValue(member.role), displayValue(member.visitedSite), displayValue(member.impartialityDeclared), member.signedAt ? formatDateTime(member.signedAt) : "Sin información",
             ])} />
             : <p className="muted">Equipo no registrado.</p>}
           <Narrative label="Observaciones sobre participación o conflictos de interés" value={record?.conflictOfInterestNotes} />

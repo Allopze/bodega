@@ -124,7 +124,7 @@ export function TeamSection({ ws }: { ws: Re20WorkspaceApi }) {
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
           <Re20YesNo id={ID("affected-trainedForTask")} label="Capacitación para la tarea" variant="unverified" value={person.trainedForTask} onChange={setPerson("trainedForTask")} />
-          <Re20YesNo id={ID("affected-odiInformed")} label="ODI o información de riesgos" variant="unverified" value={person.odiInformed} onChange={setPerson("odiInformed")} />
+          <Re20YesNo id={ID("affected-odiInformed")} label="Información de riesgos laborales (art. 15 DS 44)" variant="unverified" value={person.odiInformed} onChange={setPerson("odiInformed")} />
           <Re20YesNo id={ID("affected-procedureKnown")} label="Procedimiento conocido" variant="unverified" value={person.procedureKnown} onChange={setPerson("procedureKnown")} />
         </div>
         <div className="grid gap-4 md:grid-cols-2">

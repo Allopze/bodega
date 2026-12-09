@@ -70,7 +70,7 @@ export function actaComplianceLabels(run: {
   const normalized = run.normalizedComplianceBasisPoints
     ?? (run.compliancePercent === null ? null : run.compliancePercent * 100)
   return {
-    official: formatComplianceBasisPoints(run.officialComplianceBasisPoints, "Sin fórmula en el documento"),
+    official: formatComplianceBasisPoints(run.officialComplianceBasisPoints, "El instrumento no define puntaje"),
     normalized: formatComplianceBasisPoints(normalized, "No calculable"),
   }
 }

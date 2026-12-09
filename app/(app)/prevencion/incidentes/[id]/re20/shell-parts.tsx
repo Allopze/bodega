@@ -80,7 +80,7 @@ export function Re20NextStep({ ws, views }: { ws: Re20WorkspaceApi; views: Re20S
     <section
       aria-labelledby="re20-next-step-title"
       className={cn(
-        "grid gap-3 rounded-[var(--radius-lg)] border p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center",
+        "grid scroll-mb-44 gap-3 rounded-[var(--radius-lg)] border p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center",
         urgent ? "border-[var(--color-signal-line)] bg-[var(--color-signal-tint)]" : "border-[var(--color-border)] bg-[var(--color-surface-2)]",
       )}
     >

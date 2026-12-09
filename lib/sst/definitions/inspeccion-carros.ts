@@ -23,7 +23,7 @@ export const INSPECCION_CARROS: ChecklistDefinition = {
   legalFramework: [
     'Ley 18.290 (Tránsito)',
     'Ley 16.744',
-    'DS 40',
+    'DS 44',
   ],
   applicableTo:
     'Supervisor/Jefe de Terrain y prevencionista, junto al chofer. Aplicable a cada carro de la faena.',

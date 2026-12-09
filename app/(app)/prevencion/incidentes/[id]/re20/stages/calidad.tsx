@@ -1,11 +1,13 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import { CheckCircle, ShieldCheck, UsersThree } from "@phosphor-icons/react"
 import { Callout } from "@/components/ui/callout"
 import { RE20_QUALITY_CRITERIA } from "@/lib/prevention/incidents"
 import { formatDateTime } from "@/lib/utils"
 import type { Re20StageModule, Re20StageProgress, Re20StageProps } from "../stages"
 import type { Re20WorkspaceApi } from "../use-re20-workspace"
+import { listRe20QualityReviewersAction } from "../quality-reviewers-action"
 import { QualityReviewForm } from "./calidad/review-form"
 import { QualityReviewHistory } from "./calidad/review-history"
 import {
@@ -45,6 +47,27 @@ function progress(ws: Re20WorkspaceApi): Re20StageProgress {
   }
 }
 
+/** «Pueden aprobar: …» con el permiso de revisión de calidad (INC-24). */
+function QualityReviewersNote({ incidentId }: { incidentId: string }) {
+  const [text, setText] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    void listRe20QualityReviewersAction(incidentId).then((result) => {
+      if (cancelled || !result.ok) return
+      const { holders, othersCount } = result.holders
+      if (othersCount === 0) {
+        setText("Nadie más tiene el permiso de revisión de calidad en esta faena. Pide a TI que lo asigne a otra persona: nadie aprueba lo propio.")
+        return
+      }
+      const rest = othersCount - holders.length
+      setText(`Pueden aprobar: ${holders.map((holder) => holder.name).join(", ")}${rest > 0 ? ` y ${rest} más` : ""}.`)
+    })
+    return () => { cancelled = true }
+  }, [incidentId])
+  if (!text) return null
+  return <p className="text-sm text-[var(--color-text-muted)]">{text}</p>
+}
+
 function CalidadStage({ ws }: Re20StageProps) {
   const team = ws.data.team.filter((member) => member.userId)
   const teamIds = new Set(team.map((member) => member.userId))
@@ -63,6 +86,7 @@ function CalidadStage({ ws }: Re20StageProps) {
     <div className="space-y-3">
       <Callout tone="info" icon={<ShieldCheck aria-hidden className="size-4" weight="fill" />} title="Quién puede revisar">
         <p>Revisa una persona distinta del equipo investigador y de quien editó por última vez. Así la revisión es independiente de quien escribió el informe.</p>
+        <QualityReviewersNote incidentId={ws.incident.id} />
       </Callout>
 
       {approved && latest && (

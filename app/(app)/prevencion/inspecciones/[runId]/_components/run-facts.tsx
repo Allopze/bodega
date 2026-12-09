@@ -60,7 +60,7 @@ export function buildRunFacts(model: RunFactsModel): RunFact[] {
       {
         id: "officialResult",
         label: "Resultado oficial",
-        value: formatComplianceBasisPoints(run.officialComplianceBasisPoints ?? summary.officialComplianceBasisPoints, "Sin fórmula en el documento"),
+        value: formatComplianceBasisPoints(run.officialComplianceBasisPoints ?? summary.officialComplianceBasisPoints, "El instrumento no define puntaje"),
       },
       {
         id: "normalizedResult",

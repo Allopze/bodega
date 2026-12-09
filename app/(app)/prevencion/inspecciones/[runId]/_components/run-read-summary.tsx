@@ -79,7 +79,7 @@ export function RunReadSummary({ model, onReview, reviewLabel }: {
     ? closingAct.resultOptions.find((option) => option.value === run.closingResult)?.label ?? run.closingResult
     : null
 
-  const official = formatComplianceBasisPoints(run.officialComplianceBasisPoints ?? summary.officialComplianceBasisPoints, "Sin fórmula en el documento")
+  const official = formatComplianceBasisPoints(run.officialComplianceBasisPoints ?? summary.officialComplianceBasisPoints, "El instrumento no define puntaje")
   const normalized = formatComplianceBasisPoints(run.normalizedComplianceBasisPoints ?? summary.normalizedComplianceBasisPoints, "Aún no calculable")
 
   return (

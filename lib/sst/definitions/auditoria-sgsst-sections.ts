@@ -104,7 +104,7 @@ export const AUDITORIA_SGSST_SECTIONS: ChecklistSection[] = [
     countsForCompliance: true,
     hasActionCorrectiva: true,
     items: [
-      { id: 'odi_entregada', label: 'Se informa oportunamente a cada persona sobre los riesgos de su puesto y las medidas de control (obligación de informar)', kind: 'cumple_nocumple_na_obs', danoPotencial: 'grave' },
+      { id: 'odi_entregada', label: 'Se informa oportunamente a cada persona sobre los riesgos de su puesto y las medidas de control (información de riesgos, art. 15 DS 44)', kind: 'cumple_nocumple_na_obs', danoPotencial: 'grave' },
       { id: 'capacitacion_programa', label: 'Existe programa de capacitación en prevención de riesgos con cobertura por cargo', kind: 'cumple_nocumple_na_obs' },
       { id: 'capacitacion_registro', label: 'Hay registro de asistencia, contenido y evaluación de cada capacitación', kind: 'cumple_nocumple_na_obs' },
       { id: 'capacitacion_competencias', label: 'Las habilitaciones vigentes por trabajador están controladas y se detectan brechas', kind: 'cumple_nocumple_na_obs' },

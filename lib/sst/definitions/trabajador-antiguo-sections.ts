@@ -31,7 +31,7 @@ export const ANTIGUO_SECTIONS: ChecklistSection[] = [
       { id: 'licencia_autorizacion',    label: 'Licencia de conducir / autorización interna vigente para el equipo asignado.', kind: 'cumple_nocumple_na_obs' },
       { id: 'examen_ocupacional',       label: 'Examen ocupacional vigente y compatible con el cargo crítico.', kind: 'cumple_nocumple_na_obs' },
       { id: 'certificacion_competencias', label: 'Certificación o evaluación de competencias vigente para el cargo/equipo.', kind: 'cumple_nocumple_na_obs' },
-      { id: 'registro_induccion',       label: 'Registro de inducción, ODI o información de riesgos actualizada.', kind: 'cumple_nocumple_na_obs' },
+      { id: 'registro_induccion',       label: 'Registro de inducción o de información de riesgos laborales (art. 15 DS 44) actualizado.', kind: 'cumple_nocumple_na_obs' },
       { id: 'procedimiento_cargo',      label: 'Procedimiento de trabajo del cargo difundido, comprendido y firmado.', kind: 'cumple_nocumple_na_obs' },
       { id: 'procedimiento_do53',       label: 'Procedimiento de conducción DO-53 u otros aplicable difundido y vigente.', kind: 'cumple_nocumple_na_obs' },
       { id: 'reforzamiento_piensa_actua', label: 'Reforzamiento del programa "Para, Piensa y Actúa" realizado.', kind: 'cumple_nocumple_na_obs' },

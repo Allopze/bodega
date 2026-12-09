@@ -102,7 +102,7 @@ export async function upsertDocumentType(input: unknown, client: DB | Tx = db) {
 export const DEFAULT_CATEGORIES: Array<{ slug: string; name: string; description: string; sortOrder: number }> = [
   { slug: "gestion_preventiva", name: "Gestión preventiva", description: "Política, MIPER, mapas de riesgo, procedimientos, auditorías internas.", sortOrder: 10 },
   { slug: "legal_normativa", name: "Legal y normativa", description: "RIOHS, protocolos obligatorios, fiscalización, evidencias regulatorias.", sortOrder: 20 },
-  { slug: "capacitacion", name: "Capacitación e inducciones", description: "Asistencia, materiales, certificados, inducciones, ODI.", sortOrder: 30 },
+  { slug: "capacitacion", name: "Capacitación e inducciones", description: "Asistencia, materiales, certificados, inducciones, información de riesgos laborales (art. 15 DS 44).", sortOrder: 30 },
   { slug: "epp", name: "EPP", description: "Actas de entrega, reposición, fichas técnicas, certificaciones.", sortOrder: 40 },
   { slug: "incidentes", name: "Incidentes y accidentes", description: "Investigaciones, reportes, evidencias, medidas correctivas.", sortOrder: 50 },
   { slug: "comite", name: "Comité Paritario", description: "Constitución, actas, acuerdos, programas de trabajo.", sortOrder: 60 },
@@ -217,13 +217,16 @@ export const DEFAULT_DOCUMENT_TYPES: Array<{
   { categorySlug: "gestion_preventiva", code: "FORMATO", name: "Formato de registro", description: "Formato en blanco que se completa cada vez que se ejecuta la actividad.", requiresAcknowledgment: false, defaultValidityMonths: null },
   {
     // N°43. El hecho es que exista una versión vigente del procedimiento, así
-    // que acredita al publicar. No exige acuse: la actividad del catálogo dice
-    // "realizar y revisar", no difundir.
+    // que acredita al publicar. El PTS es parte de la información de los riesgos
+    // laborales que el art. 15 del DS 44 manda dar a cada persona antes de
+    // iniciar labores: se difunde con acuse (GOB-24). El acuse NO acredita nada:
+    // el número va sólo en `pdtpActivityNumbers` y la columna de acuse
+    // (`pdtpAcknowledgmentActivityNumbers`) queda vacía.
     categorySlug: "gestion_preventiva",
     code: "PTS",
     name: "Procedimiento de trabajo seguro",
-    description: "Procedimientos de trabajo seguro por tarea crítica. Acredita la N°43 del programa al publicar una versión.",
-    requiresAcknowledgment: false,
+    description: "Procedimientos de trabajo seguro por tarea crítica. Se difunde con acuse (información de riesgos, art. 15 DS 44). Acredita la N°43 del programa al publicar una versión.",
+    requiresAcknowledgment: true,
     defaultValidityMonths: 24,
     pdtpActivityNumbers: [43],
   },

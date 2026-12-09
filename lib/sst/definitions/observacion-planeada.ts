@@ -36,7 +36,7 @@ export const OBSERVACION_PLANEADA: ChecklistDefinition = {
   legalFramework: [
     'Ley 16.744',
     'Ley 21.512 (ex DS 594)',
-    'DS 40',
+    'DS 44',
   ],
   applicableTo:
     'Jefe directo del área (supervisor / jefe de terreno) sobre la persona trabajadora observada.',

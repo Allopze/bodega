@@ -27,7 +27,7 @@ export const OBSERVACION_AMPLIROLL: ChecklistDefinition = {
   legalFramework: [
     'Ley 16.744',
     'Ley 21.512 (ex DS 594)',
-    'DS 40',
+    'DS 44',
     'Procedimiento PR-SGC-24',
   ],
   applicableTo:

@@ -32,7 +32,7 @@ const DRY_RUN = process.env.SEED_DRY_RUN === "true"
 
 const ROOT_FOLDERS = [
   { slug: "empresa", name: "Empresa", detail: "Reglamento interno, política, procedimientos, actas del sistema." },
-  { slug: "trabajador", name: "Trabajador", detail: "ODI, entregas de EPP, certificados, acuses nominativos." },
+  { slug: "trabajador", name: "Trabajador", detail: "Información de riesgos laborales, entregas de EPP, certificados, acuses nominativos." },
   { slug: "contratista", name: "Contratista", detail: "Documentación exigida a terceros que trabajan en la faena." },
   { slug: "externa", name: "Externa", detail: "Actas de fiscalización, visitas de la mutualidad, correspondencia." },
 ] as const

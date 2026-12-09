@@ -25,7 +25,7 @@ export const INSPECCION_EQUIPOS_MOVILES: ChecklistDefinition = {
     'Ley 18.290 (Tránsito)',
     'Ley 16.744',
     'Ley 21.512 (ex DS 594)',
-    'DS 40',
+    'DS 44',
   ],
   applicableTo:
     'Prevencionista junto al operador del equipo. Aplicable a cada equipo móvil (camión, maquinaria) de la faena.',

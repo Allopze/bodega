@@ -48,7 +48,7 @@ export function Re20InterviewForm({ ws }: { ws: Re20WorkspaceApi }) {
             <p className="text-sm font-medium text-[var(--color-text)]">¿Cómo se capacitó?</p>
             <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
               <Re20YesNo id={ID("training-ojt")} label="Capacitación en el puesto (OJT)" value={training.ojt} onChange={setNested(["trainingDetail", "ojt"])} />
-              <Re20YesNo id={ID("training-odi")} label="Obligación de informar los riesgos (ODI)" value={training.odi} onChange={setNested(["trainingDetail", "odi"])} />
+              <Re20YesNo id={ID("training-odi")} label="Información de riesgos laborales (art. 15 DS 44)" value={training.odi} onChange={setNested(["trainingDetail", "odi"])} />
               <Re20YesNo id={ID("training-pdr")} label="Familiarización en PDR" value={training.pdrFamiliarization} onChange={setNested(["trainingDetail", "pdrFamiliarization"])} />
               <Re20Text id={ID("training-license")} label="Licencia o autorización" value={training.license} onChange={setNested(["trainingDetail", "license"])} maxLength={300} />
               <Re20Text id={ID("training-other")} label="Otra capacitación" value={training.other} onChange={setNested(["trainingDetail", "other"])} maxLength={300} className="md:col-span-2" />

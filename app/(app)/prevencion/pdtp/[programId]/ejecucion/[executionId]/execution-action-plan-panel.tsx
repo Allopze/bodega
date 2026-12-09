@@ -199,7 +199,7 @@ function NewActionDraft({ executionId, onCancel, onSaved }: {
           </Select>
         </Field>
         {/* Anexo 8: "Normativa legal aplicable". */}
-        <Field label="Normativa legal aplicable" htmlFor="np-normativa" helper="Opcional: p. ej. Ley 21.512 art. 32, DS 40.">
+        <Field label="Normativa legal aplicable" htmlFor="np-normativa" helper="Opcional: p. ej. Ley 21.512 art. 32, DS 44.">
           <Input id="np-normativa" value={normativaLegal} onChange={(e) => setNormativaLegal(e.target.value)} maxLength={500} />
         </Field>
         <Field label="Responsable" htmlFor="np-responsable">

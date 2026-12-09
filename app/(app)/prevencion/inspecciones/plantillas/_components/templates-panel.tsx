@@ -29,6 +29,7 @@ import {
   type DocumentSourceOption,
   type TemplateItem,
 } from "../../_components/catalog-types"
+import { ApproveBaseTemplatesButton, type BaseTemplateDraft } from "./approve-base-templates"
 import { TemplateRowActions, type TemplateDialogKind, type TemplateOpenDialog } from "./template-actions"
 import { TemplateDialogs, type ActiveTemplateDialog } from "./template-dialogs"
 import { TemplatePreviewSheet, type PreviewTarget } from "./template-preview-sheet"
@@ -126,6 +127,17 @@ export function InspectionTemplatesPanel({ templates, catalogActivities = [], do
   const pendingApprovalCount = wiring.gaps.filter((gap) => gap.kind === "pending_approval").length
   const silentCount = silentlyUnwiredById.size + orphanApprovedById.size
 
+  /* FR-19 / CTL-18: los borradores de la plataforma (sin anexo oficial) que quien
+   * aprueba puede habilitar de una vez. Uno por instrumento: el más reciente. */
+  const baseDrafts = React.useMemo<BaseTemplateDraft[]>(() => {
+    if (!canApprove) return []
+    const ctx = { canManage, canApprove, currentUserId }
+    return groupTemplatesByInstrument(templates, "all")
+      .map((group) => (group.pendingDraft ?? (group.primary.status === "draft" ? group.primary : null)))
+      .filter((item): item is TemplateItem => item !== null && item.provenanceKind !== "official_document" && templateActionState(item, ctx).approve)
+      .map((item) => ({ id: item.id, name: `${item.name} (${item.versionLabel})`, version: item.version }))
+  }, [templates, canApprove, canManage, currentUserId])
+
   /* ── Diálogos y vista previa: uno de cada, montados una sola vez ─────────── */
   const [active, setActive] = React.useState<ActiveTemplateDialog | null>(null)
   const [preview, setPreview] = React.useState<{ target: PreviewTarget; nonce: number; open: boolean } | null>(null)
@@ -195,6 +207,12 @@ export function InspectionTemplatesPanel({ templates, catalogActivities = [], do
           </span>
         </Callout>
       )}
+      {pendingApprovalCount === 0 && baseDrafts.length > 0 && (
+        <Callout tone="info">
+          <p>{baseDrafts.length === 1 ? "Hay un borrador de plantilla base sin aprobar." : `Hay ${baseDrafts.length} borradores de plantillas base sin aprobar.`} No se pueden programar inspecciones con ellos hasta aprobarlos.</p>
+          <ApproveBaseTemplatesButton drafts={baseDrafts} />
+        </Callout>
+      )}
       {pendingApprovalCount > 0 && (
         <Callout tone="warning">
           <p>
@@ -206,6 +224,7 @@ export function InspectionTemplatesPanel({ templates, catalogActivities = [], do
           <Button variant="ghost" size="sm" className="mt-1 h-7 px-2 text-xs" onClick={() => setFilters({ estado: "draft" })}>
             Ver borradores
           </Button>
+          <ApproveBaseTemplatesButton drafts={baseDrafts} />
         </Callout>
       )}
 
@@ -236,13 +255,13 @@ export function InspectionTemplatesPanel({ templates, catalogActivities = [], do
                     <TableHead>
                       <span className="inline-flex items-center gap-1">
                         Acredita PDTP
-                        <HeaderHint label="Qué es el PDTP" content="Programa de trabajo preventivo: las actividades del programa anual que esta plantilla acredita al ejecutarse y, si corresponde, al revisarse." />
+                        <HeaderHint label="Qué es el PDTP" content="Programa de trabajo preventivo (PDTP): «N° 41» es el número de la actividad en el programa anual (por ejemplo, Caminata de seguridad). Al ejecutarse, y si corresponde al revisarse, la inspección cuenta como cumplimiento de esa actividad." />
                       </span>
                     </TableHead>
                     <TableHead className="hidden xl:table-cell">
                       <span className="inline-flex items-center gap-1">
                         Gravedad
-                        <HeaderHint label="Qué es la gravedad declarada" content="Ítems con gravedad asignada; el resto usa una gravedad por defecto al generar hallazgos." />
+                        <HeaderHint label="Qué es la gravedad declarada" content="Cuántos ítems declaran qué tan grave sería que fallen (daño potencial). Con esa gravedad se prioriza el hallazgo que nace de un «No cumple»; los ítems sin gravedad usan una por defecto." />
                       </span>
                     </TableHead>
                     {canManage && <TableHead className="hidden xl:table-cell">Desviaciones</TableHead>}

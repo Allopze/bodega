@@ -12,7 +12,7 @@ vi.mock("@/lib/auth/can", () => ({ requirePermission: mocks.requirePermission })
 vi.mock("./document", () => ({
   ACTA_STYLES: "",
   InspectionActaDocument: () => <div data-testid="acta" />,
-  actaComplianceLabels: () => ({ official: "Sin fórmula en el documento", normalized: "80%" }),
+  actaComplianceLabels: () => ({ official: "El instrumento no define puntaje", normalized: "80%" }),
   loadInspectionActaData: mocks.loadData,
 }))
 vi.mock("../../../../sst/[id]/print/print-trigger", () => ({

@@ -22,7 +22,7 @@ export const INSPECCION_EPP: ChecklistDefinition = {
   subtitle: 'Verificación por trabajador: uno por instancia de checklist.',
   legalFramework: [
     'Ley 21.512 (ex DS 594)',
-    'DS 40',
+    'DS 44 (art. 13, capacitación y uso de EPP)',
     'Ley 16.744',
   ],
   applicableTo:

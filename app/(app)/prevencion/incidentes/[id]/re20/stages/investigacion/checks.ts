@@ -28,10 +28,10 @@ export const STEPS: ReadonlyArray<{ id: StepId; letter: string; title: string; s
 ]
 
 export const INSTRUMENT_LABELS: Record<(typeof RE20_INSTRUMENT_IDS)[number], string> = {
-  iper: "Matriz IPER / mapa de riesgos",
+  iper: "MIPER / mapa de riesgos",
   work_program: "Programa de trabajo preventivo",
   procedure: "Procedimiento / instructivo",
-  odi: "ODI / información de riesgos",
+  odi: "Información de riesgos laborales",
   training: "Capacitación / competencias",
   maintenance: "Mantención / inspecciones",
   emergency_plan: "Plan de emergencia / rescate",
@@ -44,7 +44,7 @@ export const CHECKLIST_LABELS: Record<(typeof RE20_TEAM_CHECKLIST_KEYS)[number],
   controlHierarchyReviewed: "Se revisó la jerarquía de controles",
   ownersDefined: "Se definieron responsables, plazos, evidencia y verificador",
   sensitiveDataProtected: "Se resguardaron los datos sensibles",
-  iperUpdatedOrJustified: "Se actualizó la matriz IPER o se justificó no hacerlo",
+  iperUpdatedOrJustified: "Se actualizó la MIPER o se justificó no hacerlo",
   effectivenessPlanDefined: "Se definió cómo y cuándo se verificará la eficacia",
   attachmentsIncluded: "Se adjuntaron los antecedentes",
 }
@@ -55,8 +55,8 @@ export const ANNEX_LABELS: Record<(typeof RE20_ANNEX_CODES)[number], string> = {
   B: "Registro fotográfico y croquis",
   C: "DIAT / atención médica",
   D: "Procedimientos e instructivos",
-  E: "Matriz IPER vigente y actualización",
-  F: "ODI / capacitación / competencias",
+  E: "MIPER vigente y actualización",
+  F: "Información de riesgos / capacitación / competencias",
   G: "Inspecciones y mantenciones",
   H: "Permisos de trabajo / AST / checklists",
   I: "Registros de jornada y supervisión",
