@@ -330,6 +330,8 @@ describe("module-toggles service", () => {
       expect(resolveModuleRoute("/admin/auditoria")).toEqual({ moduleId: "admin", submoduleHref: "/admin" })
       expect(resolveModuleRoute("/prevencion/nueva")).toEqual({ moduleId: "sst", submoduleHref: "/prevencion/evaluaciones" })
       expect(resolveModuleRoute("/prevencion/trabajador/worker-1")).toEqual({ moduleId: "sst", submoduleHref: "/prevencion/evaluaciones" })
+      expect(resolveModuleRoute("/prevencion/informacion-riesgos")).toEqual({ moduleId: "sst", submoduleHref: "/prevencion/evaluaciones" })
+      expect(resolveModuleRoute("/prevencion/informacion-riesgos/rir-1/print")).toEqual({ moduleId: "sst", submoduleHref: "/prevencion/evaluaciones" })
       expect(resolveModuleRoute("/prevencion/evaluation-1")).toEqual({ moduleId: "sst", submoduleHref: "/prevencion/evaluaciones" })
       expect(resolveModuleRoute("/api/bodega/stock/export")).toEqual({ moduleId: "warehouse", submoduleHref: "/bodega" })
       expect(resolveModuleRoute("/api/prevencion/epp/export")).toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/epp-preventivo" })

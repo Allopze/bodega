@@ -325,6 +325,11 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-incidents-workflow-gaps.test.ts",
   "lib/__tests__/permission-holders.test.ts",
   "lib/__tests__/prevention-signatures-pglite.test.ts",
+  "lib/__tests__/prevention-risk-information-pglite.test.ts",
+  "lib/__tests__/prevention-courses-pglite.test.ts",
+  "lib/__tests__/miper-coverage-pglite.test.ts",
+  "lib/__tests__/prevention-riohs-filings-pglite.test.ts",
+  "lib/__tests__/pdtp-miper-coverage-pglite.test.ts",
   "lib/__tests__/prevention-incidents-avisos-inmediatos.test.ts",
   // Fase 0.7: las tarjetas de /prevencion/incidentes responden a los filtros de la lista.
   "lib/__tests__/prevention-incident-dashboard-counts.test.ts",

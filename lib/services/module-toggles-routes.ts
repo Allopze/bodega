@@ -25,6 +25,8 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   { moduleId: "sst", submoduleHref: "/prevencion/evaluaciones", prefix: "/prevencion/nueva" },
   { moduleId: "sst", submoduleHref: "/prevencion/evaluaciones", prefix: "/sst" },
   { moduleId: "sst", submoduleHref: "/prevencion/evaluaciones", prefix: "/prevencion/trabajador" },
+  // Pestaña «Sin información de riesgos» de Evaluaciones SST y su impreso (art. 15 DS 44).
+  { moduleId: "sst", submoduleHref: "/prevencion/evaluaciones", prefix: "/prevencion/informacion-riesgos" },
   { moduleId: "sst", submoduleHref: "/prevencion/evaluaciones", pattern: /^\/prevencion\/[^/]+$/ },
 
   // Superficies públicas (PWA sin sesión) y APIs autenticadas/públicas.
@@ -148,6 +150,13 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   // motivo: apagar Alcotest tiene que cerrar el endpoint junto con el permiso.
   { moduleId: "prevention", submoduleHref: "/prevencion/alcotest", prefix: "/api/prevencion/alcotest" },
   { moduleId: "prevention", submoduleHref: "/prevencion/documentacion", prefix: "/api/prevencion/documentacion" },
+  // Tramitación del RIOHS y constancias de sus exenciones (Tanda 1, GOB-02/03).
+  { moduleId: "prevention", submoduleHref: "/prevencion/documentacion", prefix: "/api/prevencion/riohs" },
+  // Certificados y nóminas de cursos (art. 16 y art. 13 DS 44).
+  { moduleId: "prevention", submoduleHref: "/prevencion/capacitacion", prefix: "/api/prevencion/cursos" },
+  // Firmas: las usan el art. 15 (Evaluaciones SST), cursos y el acuse del RIOHS. El handler
+  // exige alguno de SIGNATURE_CAPTURE_PERMISSIONS; sólo el módulo de Prevención la apaga.
+  { moduleId: "prevention", prefix: "/api/prevencion/firmas" },
   { moduleId: "prevention", submoduleHref: "/prevencion/documentacion", prefix: "/api/prevencion/archivos-sensibles" },
   { moduleId: "prevention", submoduleHref: "/prevencion/epp-preventivo", prefix: "/api/prevencion/epp" },
   { moduleId: "prevention", submoduleHref: "/prevencion/incidentes", prefix: "/api/prevencion/incidentes" },
