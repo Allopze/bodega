@@ -30,7 +30,8 @@ const jefa = { userId: "u-jefa", scope: all, permissions: ["prevention:risk:view
 const legal = { userId: "u-legal", scope: all, permissions: ["prevention:risk:view", "prevention:risk:approve_legal"] }
 const matrixRow = async (id: string) => (await testDb.select().from(schema.preventionRiskMatrices).where(eq(schema.preventionRiskMatrices.id, id)))[0]!
 
-async function completeMatrix(period: number) {
+/** `linked: false` deja la medida fuera del programa (Importante e Intolerable exigen el vínculo al enviar). */
+async function completeMatrix(period: number, options: { linked?: boolean } = {}) {
   const { id } = await createMiper({ worksiteId: WS, period, revisionReason: "Elaboración para probar el flujo." }, author)
   const m = await matrixRow(id)
   await updateMiperHeader({
@@ -41,6 +42,7 @@ async function completeMatrix(period: number) {
   }, author)
   const e = await entries.saveMiperEntry({ matrixId: id, values: { activity: "Transporte", task: "Descarga", position: "Conductor", riskFactorId: "riskfactor-mecanico", hazard: "Camión en pendiente", risk: "Volcamiento", probableDamage: "Politraumatismo", probability: 2, consequence: 4, controlledStatus: "partial", isRoutine: true } }, author)
   const control = await entries.saveMiperControl({ matrixId: id, entryId: e.id, values: { hierarchy: "administrative", description: "Procedimiento de descarga en pendiente", responsibleName: "Supervisor", dueDate: `${period}-06-30` } }, author)
+  if (options.linked ?? true) await linkMeasureToProgram(id, control.id, `${period}-03-01`)
   return { id, entryId: e.id, controlId: control.id }
 }
 
@@ -66,7 +68,7 @@ beforeAll(async () => {
 
 describe("flujo MIPER de extremo a extremo (servicio)", () => {
   it("envío → observación por fila → corrección → reenvío → aprobación técnica → Legal y RRHH → v1 vigente", async () => {
-    const { id, entryId, controlId } = await completeMatrix(2026)
+    const { id, entryId } = await completeMatrix(2026)
     let m = await matrixRow(id)
     await wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author)
     m = await matrixRow(id)
@@ -86,8 +88,7 @@ describe("flujo MIPER de extremo a extremo (servicio)", () => {
     await expect(wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author)).rejects.toThrow(/Responde todas las observaciones/)
     const [row] = await testDb.select().from(schema.preventionRiskEntries).where(eq(schema.preventionRiskEntries.id, entryId))
     await entries.saveMiperEntry({ matrixId: id, entryId, expectedVersion: row!.version, values: { consequence: 4, probability: 4 } }, author) // → Intolerable
-    // La fila quedó Intolerable: el reenvío exige su medida dentro del programa.
-    await linkMeasureToProgram(id, controlId, "2026-03-01")
+    // La medida ya está dentro del programa (completeMatrix la vincula), que es lo que exige el reenvío.
     await obs.respondMiperObservation({ observationId: obsId, response: "Se reevaluó: probabilidad alta, queda Intolerable." }, author)
     await wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author)
     m = await matrixRow(id)
@@ -162,8 +163,19 @@ describe("flujo MIPER de extremo a extremo (servicio)", () => {
     expect((await matrixRow(id)).reviewState).toBe("in_review")
   })
 
+  it("el Importante tampoco se envía sin una medida vinculada al Programa de Trabajo (RIE-03)", async () => {
+    const { id, controlId } = await completeMatrix(2036, { linked: false }) // P2×C4 = Importante
+    let m = await matrixRow(id)
+    await expect(wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author))
+      .rejects.toThrow(/Importante exige una medida vinculada a una actividad del programa de trabajo/)
+    await linkMeasureToProgram(id, controlId, "2036-03-01")
+    m = await matrixRow(id)
+    await wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author)
+    expect((await matrixRow(id)).reviewState).toBe("in_review")
+  })
+
   it("el Intolerable no se envía sin una medida vinculada al Programa de Trabajo", async () => {
-    const { id, entryId, controlId } = await completeMatrix(2028)
+    const { id, entryId, controlId } = await completeMatrix(2028, { linked: false })
     const [row] = await testDb.select().from(schema.preventionRiskEntries).where(eq(schema.preventionRiskEntries.id, entryId))
     await entries.saveMiperEntry({ matrixId: id, entryId, expectedVersion: row!.version, values: { probability: 4, consequence: 4 } }, author) // → Intolerable
     let m = await matrixRow(id)

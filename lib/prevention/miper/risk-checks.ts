@@ -1,4 +1,5 @@
 /** «Chequeo del riesgo» del panel lateral (spec §5.4): un ítem por bloque, con los mensajes del validador. */
+import { requiresProgramLink } from "./critical-control"
 import type { CompletenessIssue } from "./completeness"
 import type { EditorStep } from "./entry-navigation"
 import type { MiperEntrySnapshot } from "./snapshot"
@@ -13,9 +14,9 @@ const BLOCKS: ReadonlyArray<Omit<RiskCheck, "ok" | "messages"> & { fields: reado
   { key: "programa", label: "Medida vinculada al programa de trabajo", step: "seguimiento", fields: ["programLink"] },
 ]
 
-export function riskChecks(entry: Pick<MiperEntrySnapshot, "classification">, issues: readonly CompletenessIssue[]): RiskCheck[] {
+export function riskChecks(entry: Pick<MiperEntrySnapshot, "classification" | "controlledStatus">, issues: readonly CompletenessIssue[]): RiskCheck[] {
   return BLOCKS
-    .filter((block) => block.key !== "programa" || entry.classification === "intolerable")
+    .filter((block) => block.key !== "programa" || requiresProgramLink(entry))
     .map(({ fields, ...block }) => {
       const messages = issues.filter((issue) => issue.severity === "error" && fields.includes(issue.field)).map((issue) => issue.message)
       return { ...block, ok: messages.length === 0, messages }

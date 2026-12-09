@@ -95,7 +95,7 @@ test.describe("Accessibility audit — MIPER: vistas del espacio de trabajo", ()
     await page.goto(MIPER_VIGENTE)
     await page.waitForLoadState("networkidle")
 
-    // «Resumen» pasó a llamarse «Inicio». «Riesgos completos» sólo es enlace si hay completos,
+    // «Resumen» pasó a llamarse «Inicio». «Datos completos» sólo es enlace si hay completos,
     // así que se espera el encabezado del área, que siempre está.
     await page.getByRole("tab", { name: "Inicio", exact: true }).click()
     await expect(page.getByRole("heading", { name: "Estado del trabajo" })).toBeVisible()

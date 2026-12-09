@@ -379,7 +379,7 @@ export function ImportMiperDialog({ worksites, currentYear, canManageCatalog, op
                 </ul>
                 {summary.measures > 0 && (
                   <p className="text-xs text-[var(--color-text-subtle)]">
-                    Todas quedan «Propuesta» hasta que alguien las verifique: importar no baja «Riesgos críticos sin control» sin evidencia.
+                    Todas quedan «Propuesta» hasta que alguien las verifique: importar no baja «Importantes e Intolerables sin control» sin evidencia.
                   </p>
                 )}
               </section>

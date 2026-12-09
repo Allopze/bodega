@@ -67,7 +67,7 @@ const FILAS: Fila[] = [
 async function libro(filas: readonly Fila[] = FILAS): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet(RE04_SHEET_NAME)
-  sheet.getCell("A1").value = `Matriz IPER · E2E ${Date.now()}`
+  sheet.getCell("A1").value = `MIPER · E2E ${Date.now()}`
   RE04_COLUMNS.forEach((label, index) => { sheet.getRow(12).getCell(index + 1).value = label })
   for (const [column, label] of [[14, "PROBABILIDAD"], [15, "CONSECUENCIA"], [16, "MR"], [17, "CLASIFICACIÓN DEL RIESGO"]] as const) {
     sheet.getRow(13).getCell(column).value = label
@@ -181,7 +181,7 @@ test("importar un RE-04 con medidas: tipo, responsable y plazo o frecuencia; el 
   // La carga de verdad.
   await dialogo.getByRole("button", { name: "Cargar en borrador", exact: true }).click()
   await page.waitForURL(/\/prevencion\/miper\/riskmatrix-[^/?]+$/, { timeout: 60_000 })
-  await expectPageTitle(page, `Matriz de riesgos · ${FAENA} ${periodo}`)
+  await expectPageTitle(page, `MIPER · ${FAENA} ${periodo}`)
   const matriz = page.url()
 
   // Riesgo 1 (Importante): medidas por implementar con el responsable escrito y el plazo de hoy.

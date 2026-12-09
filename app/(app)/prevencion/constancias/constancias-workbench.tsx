@@ -120,7 +120,7 @@ export function ConstanciasWorkbench({
                   <div>
                     <p className="text-eyebrow">Mes que corresponde marcar</p>
                     <p className={row.status === "overdue" ? "mt-1 text-sm font-semibold text-[var(--color-danger)]" : "mt-1 text-sm text-[var(--color-text)]"}>
-                      {MONTH_LABELS[row.dueMonth - 1]}
+                      {MONTH_LABELS[row.dueMonth - 1]} {row.programYear}
                       {row.overdueMonths > 1 ? ` · atrasada ${row.overdueMonths} meses` : ""}
                     </p>
                   </div>

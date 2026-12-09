@@ -33,7 +33,7 @@ const MATRIZ_CONCURRENCIA = "/prevencion/miper/riskmatrix-concurrencia-e2e"
 test("navegación por niveles: tarea → riesgo y «atrás» vuelve a la matriz con su búsqueda", async ({ page }) => {
   await login(page)
   await page.goto(MATRIZ_TECLADO)
-  await expectPageTitle(page, "Matriz de riesgos · Faena Restringida E2E 2037")
+  await expectPageTitle(page, "MIPER · Faena Restringida E2E 2037")
 
   const numero = await crearTarea(page, { actividad: "Transporte de lodo", tarea: "Carga en planta", puesto: "Conductor", peligro: "Camión en movimiento" })
   // Del riesgo a su tarea y de la tarea a la matriz, sin ida al servidor.
@@ -60,7 +60,7 @@ test("navegación por niveles: tarea → riesgo y «atrás» vuelve a la matriz 
 test("«Agregar peligro» hereda puesto y lugar de la tarea, y «Duplicar riesgo» copia el riesgo con sus medidas debajo del original", async ({ page }) => {
   await login(page)
   await page.goto(MATRIZ_ESTRUCTURA)
-  await expectPageTitle(page, "Matriz de riesgos · Faena Restringida E2E 2038")
+  await expectPageTitle(page, "MIPER · Faena Restringida E2E 2038")
 
   const original = await crearTarea(page, { actividad: "Mantención", tarea: "Cambio de neumáticos", puesto: "Mecánico", lugar: "Taller de neumáticos", peligro: "Neumático presurizado" })
   // Una medida en el original: es lo que tiene que viajar con el duplicado.
@@ -108,7 +108,7 @@ test("«Agregar peligro» hereda puesto y lugar de la tarea, y «Duplicar riesgo
 test("el guardado automático persiste tras recargar, Escape descarta la edición en curso y un Intolerable se anuncia", async ({ page }) => {
   await login(page)
   await page.goto(MATRIZ_TECLADO)
-  await expectPageTitle(page, "Matriz de riesgos · Faena Restringida E2E 2037")
+  await expectPageTitle(page, "MIPER · Faena Restringida E2E 2037")
   await crearTarea(page, { actividad: "Bodega", tarea: "Apilado", puesto: "Bodeguero", peligro: "Carga suspendida" })
 
   await escribir(page, "Riesgo", "Golpeado por carga")
@@ -152,7 +152,7 @@ test("dos pestañas sobre el mismo riesgo: la segunda ve el conflicto en el camp
     const first = await context.newPage()
     await login(first)
     await first.goto(MATRIZ_CONCURRENCIA)
-    await expectPageTitle(first, "Matriz de riesgos · Faena Restringida E2E 2039")
+    await expectPageTitle(first, "MIPER · Faena Restringida E2E 2039")
     await crearTarea(first, { actividad: "Taller", tarea: "Soldadura", puesto: "Soldador", peligro: "Arco eléctrico" })
 
     // La segunda pestaña se abre DESPUÉS: conoce el riesgo en su versión actual.
@@ -194,7 +194,7 @@ test("dos pestañas sobre el mismo riesgo: la segunda ve el conflicto en el camp
 test("«Siguiente pendiente» lleva al próximo riesgo con datos faltantes y, con un filtro, no sale de él", async ({ page }) => {
   await login(page)
   await page.goto(MATRIZ_ESTRUCTURA)
-  await expectPageTitle(page, "Matriz de riesgos · Faena Restringida E2E 2038")
+  await expectPageTitle(page, "MIPER · Faena Restringida E2E 2038")
   await crearTarea(page, { actividad: "Oficina", tarea: "Digitación", puesto: "Administrativo", peligro: "Postura prolongada" })
   await volverALaTarea(page)
   await page.getByRole("button", { name: "Agregar peligro", exact: true }).click()
@@ -230,7 +230,7 @@ test("«atrás» después de «Agregar peligro» muestra el riesgo nuevo y lo ya
   // hasta recargar. Crear un riesgo ahora revalida y vacía esa caché.
   await login(page)
   await page.goto(MATRIZ_CONCURRENCIA)
-  await expectPageTitle(page, "Matriz de riesgos · Faena Restringida E2E 2039")
+  await expectPageTitle(page, "MIPER · Faena Restringida E2E 2039")
   const original = await crearTarea(page, { actividad: "Lavado de equipos", tarea: "Lavado de tolva", puesto: "Operador de lavado", peligro: "Piso mojado" })
   await guardado(page, () => escribir(page, "Riesgo", "Caída al mismo nivel"))
 
@@ -256,7 +256,7 @@ test("volver de una tarea a la matriz conserva el scroll y las actividades plega
   await page.setViewportSize({ width: 1280, height: 520 })
   await login(page)
   await page.goto(MATRIZ_CONCURRENCIA)
-  await expectPageTitle(page, "Matriz de riesgos · Faena Restringida E2E 2039")
+  await expectPageTitle(page, "MIPER · Faena Restringida E2E 2039")
   await crearTarea(page, { actividad: "Bodega de repuestos", tarea: "Recepción de repuestos", puesto: "Bodeguero" })
   await crearTarea(page, { actividad: "Patio de maniobras", tarea: "Estacionamiento de camiones", puesto: "Conductor" })
   await volverALaTarea(page)
@@ -297,7 +297,7 @@ test("el scroll vuelve con Atrás y con «‹ Volver a la matriz»; cambiar de p
   await page.setViewportSize({ width: 1280, height: 520 })
   await login(page)
   await page.goto(MATRIZ_CONCURRENCIA)
-  await expectPageTitle(page, "Matriz de riesgos · Faena Restringida E2E 2039")
+  await expectPageTitle(page, "MIPER · Faena Restringida E2E 2039")
   await crearTarea(page, { actividad: "Casino", tarea: "Lavado de loza", puesto: "Auxiliar de casino" })
   await crearTarea(page, { actividad: "Portería", tarea: "Control de acceso", puesto: "Guardia" })
   await volverALaTarea(page)

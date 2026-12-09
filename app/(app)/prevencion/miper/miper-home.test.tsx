@@ -75,7 +75,7 @@ describe("MiperHome — franja (A1: cada cifra lleva exactamente a su subconjunt
     expect(conMiper).toHaveTextContent("2/3")
     expect(screen.getByRole("link", { name: /^En revisión/ })).toHaveAttribute("href", "/prevencion/miper?estado=en_revision")
     expect(screen.getByRole("link", { name: /^Requieren mi acción/ })).toHaveAttribute("href", "/prevencion/miper?vista=mias")
-    const sinControl = screen.getByRole("link", { name: /^Riesgos críticos sin control/ })
+    const sinControl = screen.getByRole("link", { name: /^Importantes e Intolerables sin control/ })
     expect(sinControl).toHaveAttribute("href", "/prevencion/miper?sincontrol=1")
     expect(sinControl).toHaveTextContent("1")
     expect(sinControl).toHaveAttribute("data-replace", "true")
@@ -84,10 +84,10 @@ describe("MiperHome — franja (A1: cada cifra lleva exactamente a su subconjunt
 
   it("una cifra en cero se ve pero no enlaza: no lleva a una lista vacía", () => {
     show("", [ROWS[2]!])
-    for (const rotulo of ["Faenas con MIPER", "En revisión", "Requieren mi acción", "Riesgos críticos sin control"]) {
+    for (const rotulo of ["Faenas con MIPER", "En revisión", "Requieren mi acción", "Importantes e Intolerables sin control"]) {
       expect(screen.queryByRole("link", { name: new RegExp(`^${rotulo}`) })).toBeNull()
     }
-    expect(screen.getByText("Riesgos críticos sin control")).toBeInTheDocument()
+    expect(screen.getByText("Importantes e Intolerables sin control")).toBeInTheDocument()
     expect(screen.getByText("0/1")).toBeInTheDocument()
   })
 
@@ -144,9 +144,9 @@ describe("MiperHome — vista, estado y enlaces viejos", () => {
 
   it("?sincontrol=1 deja sólo las faenas con riesgos críticos sin control", () => {
     show("sincontrol=1")
-    expect(tabla().getByText("1 crítico sin control")).toBeInTheDocument()
+    expect(tabla().getByText("1 importante o intolerable sin control")).toBeInTheDocument()
     expect(tabla().queryByText("Faena B")).toBeNull()
-    expect(screen.getByRole("button", { name: "Eliminar filtro Riesgos críticos" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Eliminar filtro Importantes e Intolerables" })).toBeInTheDocument()
   })
 
   it("ya no hay pestañas ni filtro «Responsable»", () => {
@@ -202,7 +202,7 @@ describe("MiperHome — filas", () => {
     expect(tabla().getByRole("link", { name: "Responder · Faena A · 2025" })).toHaveAttribute("href", "/prevencion/miper/m-v?tab=revision")
     expect(tabla().getByRole("link", { name: "Vigente v3 (2025)" })).toHaveAttribute("href", "/prevencion/miper/m-v?tab=resumen")
     expect(tabla().getByRole("link", { name: "Faena A" })).toHaveAttribute("href", "/prevencion/miper/m-a?tab=resumen")
-    expect(tabla().getByText("1 crítico sin control en la vigente")).toBeInTheDocument()
+    expect(tabla().getByText("1 importante o intolerable sin control en la vigente")).toBeInTheDocument()
   })
 
   it("con varias MIPER pendientes en la faena, cada botón dice su período además de llevarlo en el nombre", () => {

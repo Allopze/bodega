@@ -96,7 +96,7 @@ describe("MiperWorkspaceView — marcas de cambio (A2, fila 3)", () => {
 describe("MiperWorkspaceView — render completo (A2, fila 16)", () => {
   it("en la raíz: título, tarjeta «Siguiente paso», pestañas, buscador y estructura", () => {
     show("")
-    expect(screen.getByRole("heading", { level: 1, name: "Matriz de riesgos · Planta 2026" })).toBeTruthy()
+    expect(screen.getByRole("heading", { level: 1, name: "MIPER · Planta 2026" })).toBeTruthy()
     expect(screen.getByText("Faltan datos en 1 riesgo")).toBeTruthy()
     expect(screen.getByRole("link", { name: "Continuar completando" }).getAttribute("href")).toBe("/prevencion/miper/m1?fila=e1")
     expect(screen.getByRole("tab", { name: "Riesgos", selected: true })).toBeTruthy()
@@ -233,7 +233,7 @@ describe("MiperWorkspaceView — pestaña Resumen (Fase B)", () => {
   it("con ?tab=resumen muestra las cuatro cifras y la completitud por actividad", () => {
     show("tab=resumen")
     expect(screen.getByRole("tab", { name: "Inicio", selected: true })).toBeTruthy()
-    expect(screen.getByText("Riesgos completos")).toBeTruthy()
+    expect(screen.getByText("Datos completos")).toBeTruthy()
     expect(screen.getByRole("progressbar", { name: /^Transporte: / })).toBeTruthy()
   })
 

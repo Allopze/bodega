@@ -118,7 +118,9 @@ async function programConstanciaDebts(program: ProgramRow, scope: WorksiteScope,
           && row.plannedQuantity > 0)
         .map((row) => ({ month: row.month, week: row.week }))
       if (plannedCells.length === 0) continue
-      const plannedMonths = plannedCells.map((cell) => cell.month)
+      // Un mes con varias semanas planificadas es UNA deuda: se deduplica para que
+      // `unpaidMonths` y `overdueMonths` cuenten meses y no semanas (PRG-10).
+      const plannedMonths = [...new Set(plannedCells.map((cell) => cell.month))]
       const paidMonths = new Set(
         executionRows
           .filter((row) => row.activityId === activityId && row.executedQuantity > 0

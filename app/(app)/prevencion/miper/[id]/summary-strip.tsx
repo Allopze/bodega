@@ -23,7 +23,7 @@ export function SummaryStrip({ snapshot, authorName, submittedAt, versionLabel, 
             className={cn("inline-flex min-h-11 items-center rounded-lg px-2 py-1 sm:min-h-0 text-[var(--color-signal-ink)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2", pendingActive && "bg-[var(--color-signal-tint)]")}>
             {countOf(pending, "riesgo con datos pendientes", "riesgos con datos pendientes")}
           </button>
-        ) : <p className="text-[var(--color-text-muted)]">{pending === 0 ? "Todos los riesgos tienen los datos requeridos" : countOf(pending, "riesgo con datos pendientes", "riesgos con datos pendientes")}</p>)}
+        ) : <p className="text-[var(--color-text-muted)]">{pending === 0 ? "Todos los riesgos tienen sus datos obligatorios" : countOf(pending, "riesgo con datos pendientes", "riesgos con datos pendientes")}</p>)}
       </div>
       <details className="group text-xs text-[var(--color-text-muted)]">
         <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 sm:min-h-0 [&::-webkit-details-marker]:hidden"><CaretRight aria-hidden className="size-3 group-open:rotate-90 motion-safe:transition-transform duration-[var(--duration-fast)]" />Datos del documento</summary>

@@ -1067,7 +1067,7 @@ export async function getRiskDashboard(access: RiskLegalAccess) {
   for (const matrix of matrices) {
     if (matrix.status === "published") publishedIds.add(matrix.id)
   }
-  // «Riesgos críticos sin control»: fila VIGENTE Intolerable (o crítica legacy)
+  // «Importantes e Intolerables sin control» (RIE-03): fila VIGENTE Importante, Intolerable (o crítica legacy)
   // sin una medida implementada/verificada o sin cobertura PDTP. La definición es
   // una sola y la comparte la portada MIPER (`critical-control.ts`).
   const criticalBlockers = entries.filter(({ entry }) =>

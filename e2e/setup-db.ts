@@ -3356,7 +3356,8 @@ async function main() {
    * `checkMiperCompleteness`: encabezado con fecha, dotación coherente y
    * representante; cada riesgo con actividad, tarea, puesto, factor, peligro,
    * riesgo, daño, P×C y «¿controlado?»; las medidas con responsable. **Sin
-   * Intolerables**, para no exigir vínculo con el Programa de Trabajo. Período
+   * Intolerables** y con los Importantes controlados «Sí», para no exigir
+   * vínculo con el Programa de Trabajo (RIE-03 lo pide al Importante no controlado). Período
    * 2041 y `matrixVersion` 7 (2035–2040 y 1–6 ya están tomados). Un Importante
    * controlado «Sí» (P×C = 2×4, medida existente con frecuencia) y un Moderado
    * con una medida existente: el recorrido filtra «Importantes e Intolerables». */

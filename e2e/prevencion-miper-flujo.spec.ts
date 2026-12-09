@@ -50,7 +50,7 @@ const estado = (page: Page, label: string | RegExp) => page.getByRole("banner").
 test("la prevencionista crea la MIPER, la completa y la envía a revisión", async ({ browser }) => {
   const page = await as(browser, "prev.faena@e2e.chome.cl")
   await page.goto("/prevencion/miper")
-  await expectPageTitle(page, "Matriz de riesgos")
+  await expectPageTitle(page, "MIPER")
   await cabecera(page).getByRole("button", { name: "Crear matriz", exact: true }).click()
   await page.getByRole("dialog", { name: "Crear matriz de riesgos" }).getByRole("button", { name: /^Completar en la plataforma/ }).click()
   const dialog = page.getByRole("dialog", { name: "Nueva MIPER" })

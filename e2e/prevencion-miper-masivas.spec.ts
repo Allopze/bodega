@@ -32,7 +32,7 @@ async function auditar(page: Page, selector: string) {
 
 async function abrirTarea(page: Page) {
   await page.goto(MATRIZ)
-  await expectPageTitle(page, "Matriz de riesgos · Faena Restringida E2E 2040")
+  await expectPageTitle(page, "MIPER · Faena Restringida E2E 2040")
   await page.getByRole("link", { name: new RegExp(`^${TAREA}`) }).click()
   await expect(page.getByRole("heading", { level: 2, name: TAREA })).toBeVisible()
 }

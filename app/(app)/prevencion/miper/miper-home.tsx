@@ -142,7 +142,7 @@ function CriticalWithoutControl({ row }: { row: MiperPortfolioRow }) {
   if (row.criticalWithoutControl === 0) return null
   return (
     <span className="block text-xs font-medium text-[var(--color-danger-ink)]">
-      {countOf(row.criticalWithoutControl, "crítico sin control", "críticos sin control")}{row.vigente ? " en la vigente" : ""}
+      {countOf(row.criticalWithoutControl, "importante o intolerable sin control", "importantes o intolerables sin control")}{row.vigente ? " en la vigente" : ""}
     </span>
   )
 }
@@ -218,7 +218,7 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
   // Chips sólo para los filtros que no tienen control a la vista (A2): la faena que llega del PDTP y «sin control».
   const chips: ActiveFilterChip[] = []
   if (params.faena) chips.push({ key: "faena", label: "Faena", value: params.faena, displayValue: rows.find((row) => row.worksiteId === params.faena)?.worksiteName ?? "no disponible" })
-  if (params.sinControl) chips.push({ key: "sincontrol", label: "Riesgos críticos", value: "1", displayValue: "sin control" })
+  if (params.sinControl) chips.push({ key: "sincontrol", label: "Importantes e Intolerables", value: "1", displayValue: "sin control" })
 
   const withoutMiper = summary.total - summary.withMiper
   // A4: el vacío dice qué lo causó. Si los filtros dejan faenas y es la búsqueda la que las quita, se ofrece
@@ -235,8 +235,8 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
   return (
     <PageContainer width="wide">
       <PageHeader
-        title="Matriz de riesgos"
-        description="MIPER · RE-04. Identifica los peligros de cada tarea, define medidas y revisa su cumplimiento."
+        title="MIPER"
+        description="Matriz de identificación de peligros y evaluación de riesgos (RE-04). Identifica los peligros de cada tarea, define medidas y revisa su cumplimiento."
         breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención", href: "/prevencion" }, { label: "MIPER" }]} />}
         actions={<div className="flex gap-2">
           {permissions.canManageCatalog && <Button asChild variant="ghost"><Link href="/prevencion/miper/factores">Administrar factores de riesgo</Link></Button>}
@@ -266,9 +266,9 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
             href: linkUnlessZero(summary.mine, PORTFOLIO_SUMMARY_HREF.mine),
           },
           {
-            key: "sin-control", label: "Riesgos críticos sin control", value: summary.critical, tone: "signal",
+            key: "sin-control", label: "Importantes e Intolerables sin control", value: summary.critical, tone: "signal",
             href: linkUnlessZero(summary.critical, PORTFOLIO_SUMMARY_HREF.critical),
-            secondary: "Intolerables vigentes sin control verificado o sin PDTP",
+            secondary: "Importantes e Intolerables vigentes sin control verificado o sin PDTP",
           },
         ]} />
         <FilterToolbar className="mb-0" activeChips={chips} onRemoveChip={(key) => update({ [key]: null })} onClearAll={clearAll} hasActiveFilters={filtered}>

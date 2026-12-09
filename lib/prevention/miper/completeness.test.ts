@@ -56,6 +56,22 @@ describe("completitud RE-04 (§5.1)", () => {
     expect(errors({ header, entries: [intolerable] }, { requireProgramLink: true, linkedControlIds: new Set() }).map((i) => i.field)).toContain("programLink")
     expect(errors({ header, entries: [intolerable] }, { requireProgramLink: true, linkedControlIds: new Set(["c1"]) })).toEqual([])
   })
+  it("Importante: con la regla del programa, un Importante sin vínculo queda incompleto (RIE-03)", () => {
+    const important = row({ probability: 2, consequence: 4, magnitude: 8, classification: "important", controlledStatus: "no", controls: [control] })
+    expect(errors({ header, entries: [important] })).toEqual([])
+    const unlinked = errors({ header, entries: [important] }, { requireProgramLink: true, linkedControlIds: new Set() })
+    expect(unlinked.map((i) => i.field)).toContain("programLink")
+    expect(unlinked.find((i) => i.field === "programLink")?.message).toMatch(/Importante no controlado/)
+    expect(errors({ header, entries: [important] }, { requireProgramLink: true, linkedControlIds: new Set(["c1"]) })).toEqual([])
+  })
+  it("Importante «Sí, controlado»: no exige vínculo al programa (RIE-03)", () => {
+    const controlled = row({ probability: 2, consequence: 4, magnitude: 8, classification: "important", controlledStatus: "yes", controls: [control] })
+    expect(errors({ header, entries: [controlled] }, { requireProgramLink: true, linkedControlIds: new Set() }).map((i) => i.field)).not.toContain("programLink")
+  })
+  it("un Moderado no exige vínculo al programa", () => {
+    const moderate = row({ probability: 2, consequence: 2, magnitude: 4, classification: "moderate", controlledStatus: "no" })
+    expect(errors({ header, entries: [moderate] }, { requireProgramLink: true, linkedControlIds: new Set() }).map((i) => i.field)).not.toContain("programLink")
+  })
   it("toda medida exige descripción, tipo y plazo; responsable salvo en Tolerable", () => {
     const moderate = row({ probability: 2, consequence: 2, magnitude: 4, classification: "moderate", controlledStatus: "partial", controls: [{ ...control, responsibleName: null, dueDate: null }] })
     const fields = errors({ header, entries: [moderate] }).map((i) => i.field)

@@ -85,7 +85,7 @@ export async function submitMiperForReview(input: unknown, access: MiperAccess) 
   const submitted = await db.transaction(async (tx) => {
     const matrix = await loadForAction(tx, data.matrixId, "submit", access, data.expectedVersion)
     const snapshot = await buildMiperSnapshot(tx, matrix.id)
-    /* El Intolerable no puede enviarse sin una medida dentro del Programa de
+    /* El Importante y el Intolerable no pueden enviarse sin una medida dentro del Programa de
      * Trabajo (§6.2 / §7.3): la regla vive en `checkMiperCompleteness` y acá se
      * le entrega el conjunto de medidas ya vinculadas a una actividad. */
     const linkedControlIds = await programLinkedControlIds(tx, matrix.id)

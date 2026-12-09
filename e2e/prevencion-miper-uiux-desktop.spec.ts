@@ -9,7 +9,7 @@ test.describe("MIPER — recorrido inicial de escritorio", () => {
 
   test("la portada explica el trabajo y prioriza faena, estado, riesgos, pendiente y acción", async ({ page }) => {
     await page.goto("/prevencion/miper")
-    await expectPageTitle(page, "Matriz de riesgos")
+    await expectPageTitle(page, "MIPER")
     const table = page.getByRole("table", { name: "MIPER por faena" })
     await expect(table.getByRole("columnheader")).toHaveText(["Faena", "Estado", "Riesgos", "Trabajo pendiente", "Acción"])
     await expect(page.getByRole("banner").getByRole("button", { name: "Crear matriz", exact: true })).toBeVisible()
@@ -21,15 +21,15 @@ test.describe("MIPER — recorrido inicial de escritorio", () => {
   test("Inicio lleva completos a completos y mantiene el dato sin enlace cuando es cero", async ({ page }) => {
     await page.goto("/prevencion/miper/riskmatrix-revision-e2e?tab=resumen")
     await expect(page.getByRole("tab", { name: "Inicio", selected: true })).toBeVisible()
-    const complete = page.getByRole("link", { name: /^Riesgos completos/ })
+    const complete = page.getByRole("link", { name: /^Datos completos/ })
     await expect(complete).toHaveAttribute("href", /completitud=completos/)
     await complete.click()
     await expect(page).toHaveURL(/completitud=completos/)
     await expect(page.getByRole("heading", { name: "Lista de riesgos" })).toBeVisible()
 
     await page.goto("/prevencion/miper/riskmatrix-masivas-e2e?tab=resumen")
-    await expect(page.getByText("Riesgos completos", { exact: true })).toBeVisible()
-    await expect(page.getByRole("link", { name: /^Riesgos completos/ })).toHaveCount(0)
+    await expect(page.getByText("Datos completos", { exact: true })).toBeVisible()
+    await expect(page.getByRole("link", { name: /^Datos completos/ })).toHaveCount(0)
   })
 
   test("la estructura, resultados y selección tienen modos visibles sin filtros", async ({ page }) => {

@@ -231,6 +231,12 @@ describe("pasos del flujo", () => {
   it("avisa al siguiente responsable y por cada ronda, no una vez por matriz", async () => {
     const { matrixId, entryId, controlId } = await completeFlowMatrix(2032)
 
+    // Importante e Intolerable no se envían sin una medida dentro del programa (RIE-03).
+    const { saveProgramAction, linkActionControls } = await import("@/lib/services/miper/program")
+    const action = await saveProgramAction({ matrixId, description: "Procedimiento de descarga en pendiente", scheduleKind: "monthly", startsOn: "2032-03-01" }, author)
+    const [programRow] = await testDb.select().from(schema.preventionRiskPrograms).where(eq(schema.preventionRiskPrograms.matrixId, matrixId))
+    await linkActionControls({ programId: programRow!.id, actionId: action.id, controlIds: [controlId], link: true }, author)
+
     // Enviado → la Jefa (revisión técnica). El autor no se avisa a sí mismo.
     let matrix = await matrixRow(matrixId)
     await workflow.submitMiperForReview({ matrixId, expectedVersion: matrix.version }, author)
@@ -252,12 +258,8 @@ describe("pasos del flujo", () => {
     const observations = await testDb.select().from(schema.preventionRiskObservations).where(eq(schema.preventionRiskObservations.matrixId, matrixId))
     await obs.respondMiperObservation({ observationId: observations[0]!.id, response: "Se revisó: probabilidad alta, consecuencia alta." }, author)
     const [entryRow] = await testDb.select().from(schema.preventionRiskEntries).where(eq(schema.preventionRiskEntries.id, entryId))
-    // La fila cruza a Intolerable: el reenvío exige su medida dentro del programa.
+    // La fila cruza a Intolerable (la medida ya está en el programa: Importante e Intolerable lo exigen al enviar).
     await entries.saveMiperEntry({ matrixId, entryId, expectedVersion: entryRow!.version, values: { probability: 4, consequence: 4 } }, author)
-    const { saveProgramAction, linkActionControls } = await import("@/lib/services/miper/program")
-    const action = await saveProgramAction({ matrixId, description: "Procedimiento de descarga en pendiente", scheduleKind: "monthly", startsOn: "2032-03-01" }, author)
-    const [programRow] = await testDb.select().from(schema.preventionRiskPrograms).where(eq(schema.preventionRiskPrograms.matrixId, matrixId))
-    await linkActionControls({ programId: programRow!.id, actionId: action.id, controlIds: [controlId], link: true }, author)
     matrix = await matrixRow(matrixId)
     await workflow.submitMiperForReview({ matrixId, expectedVersion: matrix.version }, author)
     await drainPostCommit()

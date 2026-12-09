@@ -57,6 +57,12 @@ async function completeMatrix(period: number) {
   return { id, entryId: entry.id, entryVersion: entry.version, controlId: control.id }
 }
 
+/** Importante e Intolerable no se envían sin una medida dentro del programa (RIE-03): vincula la medida a la acción. */
+async function linkControl(matrixId: string, actionId: string, controlId: string) {
+  const [programRow] = await testDb.select().from(schema.preventionRiskPrograms).where(eq(schema.preventionRiskPrograms.matrixId, matrixId))
+  await program.linkActionControls({ programId: programRow!.id, actionId, controlIds: [controlId], link: true }, author)
+}
+
 async function seal(matrixId: string, changeSummary: string) {
   let m = await matrixRow(matrixId)
   await wf.submitMiperForReview({ matrixId, expectedVersion: m.version }, author)
@@ -96,6 +102,7 @@ describe("ocurrencias del programa ligadas al ciclo de vida del MIPER", () => {
 
     const action = await program.saveProgramAction({ matrixId: matrix2026, description: "Inspección trimestral de extintores", scheduleKind: "quarterly", startsOn: "2026-03-01" }, author)
     expect(await occurrenceRows(action.id)).toHaveLength(0)
+    await linkControl(matrix2026, action.id, matrix.controlId)
 
     await seal(matrix2026, "Emisión inicial del período 2026.")
     const occurrences = await occurrenceRows(action.id)
@@ -140,6 +147,8 @@ describe("ocurrencias del programa ligadas al ciclo de vida del MIPER", () => {
 
     const next = await completeMatrix(2027)
     matrix2027 = next.id
+    const action2027 = await program.saveProgramAction({ matrixId: matrix2027, description: "Inspección trimestral de extintores", scheduleKind: "quarterly", startsOn: "2027-03-01" }, author)
+    await linkControl(matrix2027, action2027.id, next.controlId)
     await seal(matrix2027, "Emisión del período 2027.")
 
     const occurrences = await occurrenceRows(action.id)
@@ -151,8 +160,8 @@ describe("ocurrencias del programa ligadas al ciclo de vida del MIPER", () => {
     expect(workspace.progress).toMatchObject({ done: 0, failed: 1, pending: 0, planned: 1 })
     expect(workspace.progress.ratio).toBe(0)
     expect(workspace.actions).toHaveLength(1)
-    // El período nuevo no hereda nada.
-    expect((await getProgramWorkspace(matrix2027, author)).progress.planned).toBe(0)
+    // El período nuevo no hereda nada: sólo cuenta su propia acción (las 4 trimestrales de 2027, que enlazan su medida).
+    expect((await getProgramWorkspace(matrix2027, author)).progress.planned).toBe(4)
   })
 
   it("una ocurrencia reemplazada ya no se registra", async () => {

@@ -181,9 +181,9 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
           <KpiCard {...DASHBOARD_KPI} icon={<ShieldWarning size={16} />} label="CAPA vencidas" glossary={DASHBOARD_GLOSSARY.CAPA} value={capa.overdue}
             detail={`${capa.open} abierta${capa.open === 1 ? "" : "s"} en total · ahora`} tone={capa.overdue > 0 ? "signal" : "neutral"} href="/prevencion/capa?vista=overdue" />
           {risk && (
-            <KpiCard {...DASHBOARD_KPI} icon={<ShieldWarning size={16} />} label="Riesgos críticos sin control"
+            <KpiCard {...DASHBOARD_KPI} icon={<ShieldWarning size={16} />} label="Importantes e Intolerables sin control"
               value={risk.criticalBlockers.length}
-              detail={risk.criticalBlockers.length > 0 ? "Sin control verificado ni PDTP · ahora" : "Todos con control verificado"}
+              detail={risk.criticalBlockers.length > 0 ? "Sin medida implementada o sin actividad en el PDTP · ahora" : "Todos con control verificado"}
               tone={risk.criticalBlockers.length > 0 ? "signal" : "neutral"} href={PORTFOLIO_SUMMARY_HREF.critical} />
           )}
         </>

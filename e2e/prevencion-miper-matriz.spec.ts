@@ -8,7 +8,7 @@ import { expectPageTitle, listRecord, login } from "./helpers"
  *   • La portada lista TODAS las faenas del alcance, con y sin MIPER, sin las
  *     pestañas ni el filtro «Responsable» de antes.
  *   • Cada cifra de la franja lleva exactamente a su subconjunto (A1), y
- *     «Riesgos críticos sin control» dice lo mismo que el KPI del tablero.
+ *     «Importantes e Intolerables sin control» dice lo mismo que el KPI del tablero.
  *   • «Crear MIPER» desde una faena sin MIPER: el diálogo llega con la faena.
  *   • El mapa de riesgos (CGRD) responde.
  *
@@ -40,12 +40,12 @@ async function valorDe(link: Locator, rotulo: string): Promise<number> {
  *
  * `cuenta` dice qué suma la cifra:
  * - `faenas` (por defecto): una por fila, así que llegan exactamente esas filas.
- * - `riesgos`: «Riesgos críticos sin control» suma riesgos de todas las filas
+ * - `riesgos`: «Importantes e Intolerables sin control» suma riesgos de todas las filas
  *   (`portfolioSummary.critical`), y una faena puede tener varios. Llegan entre 1
  *   y `valor` faenas. La suma exacta por fila la comprueba quien llama.
  *
  * Cuál de las dos ramas corre depende de la base. Recién sembrada, «En
- * revisión» y «Riesgos críticos sin control» están en cero; en CI, las demás
+ * revisión» y «Importantes e Intolerables sin control» están en cero; en CI, las demás
  * pruebas MIPER del shard pueden dejarlas en más.
  */
 async function seguirCifra(page: Page, rotulo: string, destino: string, { cuenta = "faenas" }: { cuenta?: "faenas" | "riesgos" } = {}): Promise<number> {
@@ -80,7 +80,7 @@ test.describe("Prevención — portada MIPER por faena", () => {
   test("lista todas las faenas del alcance, con y sin MIPER, sin pestañas ni filtro «Responsable»", async ({ page }) => {
     await page.goto(PORTADA)
     await expect(page).toHaveURL(/\/prevencion\/miper/)
-    await expectPageTitle(page, "Matriz de riesgos")
+    await expectPageTitle(page, "MIPER")
     await expect(page.getByRole("table", { name: "MIPER por faena" })).toBeVisible()
     // Una faena con MIPER: su nombre enlaza a ella.
     await expect(listRecord(page, "Faena E2E").getByRole("link", { name: "Faena E2E", exact: true })).toBeVisible()
@@ -101,19 +101,19 @@ test.describe("Prevención — portada MIPER por faena", () => {
       await seguirCifra(page, rotulo, destino)
     }
 
-    // «Riesgos críticos sin control» suma riesgos: llega a las faenas que los tienen y la suma por fila coincide.
-    const total = await seguirCifra(page, "Riesgos críticos sin control", "sincontrol=1", { cuenta: "riesgos" })
+    // «Importantes e Intolerables sin control» suma riesgos: llega a las faenas que los tienen y la suma por fila coincide.
+    const total = await seguirCifra(page, "Importantes e Intolerables sin control", "sincontrol=1", { cuenta: "riesgos" })
     // El chip sale del mismo render que filtra la lista: visible el chip, las filas ya son las acotadas.
-    await expect(page.getByRole("button", { name: "Eliminar filtro Riesgos críticos", exact: true })).toBeVisible()
-    const porFila = await filas(page).evaluateAll((rows) => rows.map((row) => Number(row.textContent?.match(/(\d+) críticos? sin control/)?.[1] ?? 0)))
+    await expect(page.getByRole("button", { name: "Eliminar filtro Importantes e Intolerables", exact: true })).toBeVisible()
+    const porFila = await filas(page).evaluateAll((rows) => rows.map((row) => Number(row.textContent?.match(/(\d+) (?:importantes o intolerables|importante o intolerable) sin control/)?.[1] ?? 0)))
     expect(porFila.every((n) => n > 0)).toBe(true)
     expect(porFila.reduce((suma, n) => suma + n, 0)).toBe(total)
 
     // Y es la misma cifra que el KPI del tablero: una sola definición.
     await page.goto("/dashboard?vista=prevencion")
-    const kpi = page.locator("[data-kpi-card]").filter({ hasText: "Riesgos críticos sin control" })
+    const kpi = page.locator("[data-kpi-card]").filter({ hasText: "Importantes e Intolerables sin control" })
     await expect(kpi).toBeVisible()
-    expect(Number(((await kpi.textContent()) ?? "").match(/Riesgos críticos sin control\s*(\d+)/)?.[1])).toBe(total)
+    expect(Number(((await kpi.textContent()) ?? "").match(/Importantes e Intolerables sin control\s*(\d+)/)?.[1])).toBe(total)
   })
 
   test("Crear matriz desde una faena sin MIPER", async ({ page }) => {

@@ -171,6 +171,20 @@ describe("listPdtpConstanciaActivities", () => {
     expect(view?.debts[0]).toMatchObject({ dueMonth: CURRENT_MONTH, dueWeek: 2 })
   })
 
+  it("una actividad semanal con tres meses vencidos cuenta 3 meses, no 12 semanas (PRG-10)", async () => {
+    if (CURRENT_MONTH < 4) return // necesita tres meses anteriores dentro del año
+    await seedProgram("active")
+    await seedActivity()
+    const months = [CURRENT_MONTH - 3, CURRENT_MONTH - 2, CURRENT_MONTH - 1]
+    await inMemoryDb.insert(schema.pdtpActivitySchedule).values(months.flatMap((month) => [1, 2, 3, 4].map((week) => ({
+      id: `${ACT_ID}-s-${PROGRAM_YEAR}-${String(month).padStart(2, "0")}-${week}`, activityId: ACT_ID, year: PROGRAM_YEAR, month, week, plannedQuantity: 1, sourceColumn: "manual" as const,
+    }))))
+
+    const view = await listPdtpConstanciaActivities([WS_A])
+    expect(view?.debts).toHaveLength(1)
+    expect(view?.debts[0]).toMatchObject({ dueMonth: months[0], status: "overdue", overdueMonths: 3 })
+  })
+
   it("un mes anterior sin marcar es 'overdue' y queda como el mes que corresponde marcar, no el actual", async () => {
     if (PREVIOUS_MONTH === null) return // enero: no hay mes anterior en el año
     await seedProgram("active")

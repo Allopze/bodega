@@ -50,7 +50,7 @@ describe("ResumenPanel — dónde se concentra el riesgo (CHART-007)", () => {
       "0 riesgos, Tolerable", "1 riesgo, Tolerable", "0 riesgos, Moderado",
     ])
     // Las cuatro cifras de A1 siguen siendo cuatro enlaces de la franja.
-    expect(screen.getAllByRole("link", { name: /^(Riesgos completos|Importantes e Intolerables|No controlados|Avance del plan)/ })).toHaveLength(4)
+    expect(screen.getAllByRole("link", { name: /^(Datos completos|Importantes e Intolerables|No controlados|Avance del plan)/ })).toHaveLength(4)
   })
 
   it("el residual que trae el servidor llega al mapa (y sólo cuenta las filas de esta MIPER)", () => {
@@ -72,7 +72,7 @@ describe("ResumenPanel — cuatro cifras que llevan a su subconjunto (A1)", () =
   it("cada cifra de la matriz quita los filtros que había antes de aplicar el suyo", () => {
     // La URL tal como la deja el espacio de trabajo: filtrar la matriz y después abrir «Resumen» agrega `tab` al final.
     show("buscar=lodo&factor=f1&clasificacion=moderate&tab=resumen")
-    const completos = screen.getByRole("link", { name: /^Riesgos completos/ })
+    const completos = screen.getByRole("link", { name: /^Datos completos/ })
     expect(completos).toHaveAttribute("href", `${P}?completitud=completos`)
     expect(completos).toHaveTextContent("1/3")
     expect(completos).toHaveTextContent("2 riesgos con pendientes")
@@ -91,12 +91,14 @@ describe("ResumenPanel — cuatro cifras que llevan a su subconjunto (A1)", () =
     expect(screen.getByRole("link", { name: /^Avance del plan/ })).toHaveAttribute("href", `${P}?tab=programa`)
   })
 
-  it("una cifra en cero no lleva a una lista vacía; sin pendientes, «Riesgos completos» lleva a los completos", () => {
+  it("una cifra en cero no lleva a una lista vacía; sin pendientes, «Datos completos» lleva a los completos", () => {
     const tolerable = [ROWS[1]!]
     show("", tolerable, new Set())
     expect(screen.queryByRole("link", { name: /^No controlados/ })).toBeNull()
     expect(screen.queryByRole("link", { name: /^Importantes e Intolerables/ })).toBeNull()
-    expect(screen.getByRole("link", { name: /^Riesgos completos/ })).toHaveAttribute("href", `${P}?completitud=completos`)
+    expect(screen.getByRole("link", { name: /^Datos completos/ })).toHaveAttribute("href", `${P}?completitud=completos`)
+    expect(screen.getByRole("link", { name: /^Datos completos/ })).toHaveTextContent("Todos tienen sus datos obligatorios")
+    expect(screen.queryByText(/Riesgos completos/)).toBeNull()
     expect(screen.getByRole("link", { name: /^Avance del plan/ })).toHaveTextContent("Aún sin actividades")
   })
 

@@ -119,7 +119,7 @@ async function siguienteDelFiltro(page: Page, peligro: string) {
 test("el admin envía la MIPER lista a revisión y queda la ronda abierta", async ({ browser }) => {
   const page = await as(browser)
   await page.goto(`${REV}?tab=revision`)
-  await expectPageTitle(page, "Matriz de riesgos · Faena Restringida E2E 2041")
+  await expectPageTitle(page, "MIPER · Faena Restringida E2E 2041")
   // Un reintento de CI no vuelve a sembrar: si ya se envió, el botón no está.
   const enviar = cabecera(page).getByRole("button", { name: "Enviar a revisión", exact: true })
   const enviada = estado(page, /Enviado a revisión|En revisión por Prevención/)
@@ -216,7 +216,7 @@ test("Legal y RRHH ve el editor sin campos editables y recorre el mismo filtro; 
 test("quien sólo puede ver: la portada lista las faenas y ninguna MIPER ofrece editar", async ({ browser }) => {
   const page = await as(browser, "miper.lectura@e2e.chome.cl")
   await page.goto("/prevencion/miper")
-  await expectPageTitle(page, "Matriz de riesgos")
+  await expectPageTitle(page, "MIPER")
   await expect(textoVisible(page, "Faena Restringida E2E")).toBeVisible()
 
   // La MIPER en revisión: matriz, tarea, editor y programa sin controles de edición.

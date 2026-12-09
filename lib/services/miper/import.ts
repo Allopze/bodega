@@ -589,7 +589,7 @@ async function importResponsibleNames(client: Client, worksiteId: string, mappin
 
 /**
  * La medida importada (Fase C). Siempre «propuesta» —existente o por
- * implementar— hasta que alguien la verifique: así no baja «Riesgos críticos sin
+ * implementar— hasta que alguien la verifique: así no baja «Importantes e Intolerables sin
  * control» sin evidencia (decisión del usuario). D5: la existente lleva su
  * frecuencia y no plazo; la por implementar, su plazo.
  */

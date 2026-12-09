@@ -17,7 +17,7 @@ import {
   preventionRiskProgramOccurrences, preventionRiskPrograms, workers, worksites,
 } from "@/db/schema"
 import { checkMiperCompleteness } from "@/lib/prevention/miper/completeness"
-import { isCriticalRisk, isCriticalWithoutControl } from "@/lib/prevention/miper/critical-control"
+import { isHighRisk, isCriticalWithoutControl } from "@/lib/prevention/miper/critical-control"
 import { miperInboxAction } from "@/lib/prevention/miper/inbox"
 import {
   pickCurrentMatrices, portfolioActionOrder, PORTFOLIO_STATUS_LABEL, portfolioStatusOf,
@@ -127,7 +127,7 @@ function matrixRef(row: MiperListRow, matrix: MatrixRow): MiperPortfolioMatrix {
   return { id: row.id, period: row.period, versionNumber: row.versionNumber, label: row.label, isLegacy: matrix.isLegacy }
 }
 
-/** «Completos x de y» del espacio de trabajo: riesgos sin errores, con la regla del Intolerable dentro del programa. */
+/** «Completos x de y» del espacio de trabajo: riesgos sin errores, con la regla del programa para Importante e Intolerable. */
 function completenessOf(snapshot: MiperSnapshot, linkedControlIds: ReadonlySet<string> | undefined) {
   const incomplete = new Set(checkMiperCompleteness(snapshot, { linkedControlIds: linkedControlIds ?? new Set<string>(), requireProgramLink: true })
     .flatMap((issue) => (issue.severity === "error" && issue.entryId ? [issue.entryId] : [])))
@@ -145,15 +145,16 @@ async function programLinkedControlIdsByMatrix(matrixIds: string[]): Promise<Map
   return byMatrix
 }
 
-/** «Riesgos críticos sin control» de cada MIPER vigente, con el predicado compartido con el tablero. */
+/** «Importantes e Intolerables sin control» de cada MIPER vigente, con el predicado compartido con el tablero. */
 async function criticalWithoutControlByMatrix(matrixIds: string[]): Promise<Map<string, number>> {
   const counts = new Map<string, number>()
   if (matrixIds.length === 0) return counts
   const entries = await db.select({
     id: preventionRiskEntries.id, matrixId: preventionRiskEntries.matrixId,
     classification: preventionRiskEntries.classification, isCritical: preventionRiskEntries.isCritical,
+    controlledStatus: preventionRiskEntries.controlledStatus,
   }).from(preventionRiskEntries).where(inArray(preventionRiskEntries.matrixId, matrixIds))
-  const critical = entries.filter((entry) => isCriticalRisk(entry))
+  const critical = entries.filter((entry) => isHighRisk(entry))
   if (critical.length === 0) return counts
   const controls = await db.select({ id: preventionRiskControls.id, riskEntryId: preventionRiskControls.riskEntryId, status: preventionRiskControls.status })
     .from(preventionRiskControls).where(inArray(preventionRiskControls.riskEntryId, critical.map((entry) => entry.id)))

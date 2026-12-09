@@ -5,6 +5,7 @@
  * crítica, aunque esté completo). Fase C: una medida existente (D5) no lleva
  * plazo, y la regla crítica pide una medida por implementar.
  */
+import { requiresProgramLink } from "./critical-control"
 import { isScaleValue } from "./methodology"
 import type { MiperSnapshot } from "./snapshot"
 
@@ -65,10 +66,11 @@ export function checkMiperCompleteness(
     }
     if (cls === "intolerable") {
       if (entry.controls.length > 0 && assigned.length === 0) err("dueDate", "Un riesgo Intolerable exige una medida por implementar con responsable y plazo.")
-      if (options.requireProgramLink && !entry.controls.some((control) => options.linkedControlIds?.has(control.id))) {
-        err("programLink", "Un riesgo Intolerable exige una medida vinculada a una actividad del programa de trabajo.")
-      }
       issues.push({ scope: "entry", entryId: entry.id, field: "classification", severity: "warning", message: "Riesgo Intolerable: no debe comenzar ni continuar el trabajo hasta que se reduzca el riesgo." })
+    }
+    // Arts. 7-8 DS 44 (RIE-03): el Intolerable y el Importante no controlado llevan una medida dentro del programa de trabajo.
+    if (options.requireProgramLink && requiresProgramLink(entry) && !entry.controls.some((control) => options.linkedControlIds?.has(control.id))) {
+      err("programLink", `Un riesgo ${cls === "important" ? "Importante no controlado" : "Intolerable"} exige una medida vinculada a una actividad del programa de trabajo.`)
     }
     for (const control of entry.controls) {
       if (control.description.trim().length < 3) err("description", "La medida necesita una descripción.", control.id)

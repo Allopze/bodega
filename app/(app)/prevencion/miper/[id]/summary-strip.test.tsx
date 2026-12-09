@@ -20,7 +20,7 @@ describe("SummaryStrip", () => {
   })
   it("sin pendientes muestra el estado sin ofrecer un filtro vacío; datos documentales plegados", () => {
     const { container } = render(<SummaryStrip snapshot={snapshot} authorName="Ana" submittedAt={null} versionLabel="v1" completeCount={2} onTogglePending={vi.fn()} />)
-    expect(screen.getByText("Todos los riesgos tienen los datos requeridos")).toBeInTheDocument()
+    expect(screen.getByText("Todos los riesgos tienen sus datos obligatorios")).toBeInTheDocument()
     expect(screen.queryByRole("button")).toBeNull()
     expect(container.querySelector("details")).not.toHaveAttribute("open")
     expect(screen.getByText("Elaboró Ana")).toBeInTheDocument()

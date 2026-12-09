@@ -158,7 +158,7 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program }
   return (
     <PageContainer width="workbench">
       <PageHeader
-        title={`Matriz de riesgos · ${worksiteLabel}`}
+        title={`MIPER · ${worksiteLabel}`}
         // Identidad estable del documento: el subtítulo cambiaba de naturaleza por
         // pestaña (código, instrucción) y en el plan nombraba un Programa de Trabajo
         // que el cuerpo decía que aún no existía (auditoría UI 2026-10-04, n.º 17).

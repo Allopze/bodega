@@ -171,7 +171,7 @@ test.describe("Densidad — todo KPI de subconjunto llega a su subconjunto", () 
   const KPIS_DE_SUBCONJUNTO = [
     { vista: "prevencion", label: "Incidentes abiertos", destino: "/prevencion/incidentes?status=open" },
     { vista: "prevencion", label: "CAPA vencidas", destino: "/prevencion/capa?vista=overdue" },
-    { vista: "prevencion", label: "Riesgos críticos sin control", destino: "/prevencion/miper?sincontrol=1" },
+    { vista: "prevencion", label: "Importantes e Intolerables sin control", destino: "/prevencion/miper?sincontrol=1" },
     { vista: "terreno", label: "Hallazgos críticos abiertos", destino: "/prevencion/inspecciones?vista=critical" },
     { vista: "terreno", label: "Simulacros por mejorar", destino: "/prevencion/emergencias?tab=drills&vista=needs_improvement" },
     { vista: "terreno", label: "Mediciones sobre el límite", destino: "/prevencion/higiene?tab=groups&vista=above_limit" },
@@ -272,7 +272,7 @@ test.describe("Densidad — todo KPI de subconjunto llega a su subconjunto", () 
     // Fase B: la portada MIPER reconoce «sin control» con un chip que se puede quitar.
     await page.goto("/prevencion/miper?sincontrol=1")
     await page.waitForLoadState("networkidle").catch(() => undefined)
-    await expect(page.getByRole("button", { name: "Eliminar filtro Riesgos críticos", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Eliminar filtro Importantes e Intolerables", exact: true })).toBeVisible()
   })
 
   /**

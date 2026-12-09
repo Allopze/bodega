@@ -41,7 +41,7 @@ export function ResumenPanel({ matrixId, rows, tree, incomplete, linkedControlId
   tree: readonly ActivityNode[]
   /** Riesgos con algún error de completitud: el mismo conjunto que filtra `completitud=pendientes`. */
   incomplete: ReadonlySet<string>
-  /** Ids de las medidas de la matriz que ya tienen una actividad en el Programa de Trabajo (informativo; no cambia ninguna regla de envío). */
+  /** Ids de las medidas de la matriz que ya tienen una actividad en el Programa de Trabajo (este panel sólo lo muestra; la regla de envío —Importante e Intolerable— corre en el servicio al enviar a revisión). */
   linkedControlIds: ReadonlySet<string>
   programProgress: ProgramProgress
   /** `residual_level` por id de fila (`getMiperWorkspace`); ausente o vacío = ninguna fila lo tiene. */
@@ -71,8 +71,8 @@ export function ResumenPanel({ matrixId, rows, tree, incomplete, linkedControlId
   const allComplete = tree.length > 0 && tree.every((activity) => activity.tasks.reduce((total, task) => total + task.complete, 0) === activity.entryCount)
   const stats: SummaryStat[] = [
     {
-      key: "completos", label: "Riesgos completos", value: `${formatQty(rows.length - pending)}/${formatQty(rows.length)}`,
-      secondary: pending > 0 ? `${countOf(pending, "riesgo")} con pendientes` : "Todos tienen los datos requeridos",
+      key: "completos", label: "Datos completos", value: `${formatQty(rows.length - pending)}/${formatQty(rows.length)}`,
+      secondary: pending > 0 ? `${countOf(pending, "riesgo")} con pendientes` : "Todos tienen sus datos obligatorios",
       href: rows.length > pending ? hrefToMatrixOnly(pathname, params, { completitud: "completos" }) : undefined,
     },
     {

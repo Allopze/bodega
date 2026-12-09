@@ -127,7 +127,7 @@ const ocurrenciasDe = (page: Page) => page.getByRole("button", { name: /^Registr
 test("pasos 1–7: la prevencionista crea la MIPER, la completa, genera el programa y la envía", async ({ browser }) => {
   const page = await as(browser, "prev.faena@e2e.chome.cl")
   await page.goto("/prevencion/miper")
-  await expectPageTitle(page, "Matriz de riesgos")
+  await expectPageTitle(page, "MIPER")
   await cabecera(page).getByRole("button", { name: "Crear matriz", exact: true }).click()
   await page.getByRole("dialog", { name: "Crear matriz de riesgos" }).getByRole("button", { name: /^Completar en la plataforma/ }).click()
   const dialog = page.getByRole("dialog", { name: "Nueva MIPER" })
@@ -400,12 +400,12 @@ test("paso 13: la otra ocurrencia se marca «No se hizo», queda Incumplida y no
 test("paso 14: la Jefa consulta el avance en el «Resumen» de la MIPER, en la portada y en el programa", async ({ browser }) => {
   const jefa = await as(browser, "jefa.prevencion@e2e.chome.cl")
   await jefa.goto(`${miperUrl}?tab=resumen`)
-  await expectPageTitle(jefa, /^Matriz de riesgos · Faena E2E/)
+  await expectPageTitle(jefa, /^MIPER · Faena E2E/)
   await expect(jefa.getByRole("tab", { name: "Inicio", selected: true })).toBeVisible()
 
   // Las cifras del Resumen que enlazan (A1). «No controlados» está en 0 (los dos riesgos quedaron
   // «Parcialmente»), así que no enlaza: se ve, pero no lleva a una lista vacía.
-  for (const rotulo of [/^Riesgos completos/, /^Importantes e Intolerables/, /^Avance del plan/]) {
+  for (const rotulo of [/^Datos completos/, /^Importantes e Intolerables/, /^Avance del plan/]) {
     await expect(jefa.getByRole("link", { name: rotulo })).toBeVisible()
   }
   // El avance es el que deriva `programProgress` de las ocurrencias: 1 de 3.
