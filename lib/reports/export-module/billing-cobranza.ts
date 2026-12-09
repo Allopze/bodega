@@ -9,6 +9,7 @@ import {
   paymentStatusLabel,
   providerLabel,
 } from "@/lib/services/billing/labels"
+import { EXCEL_DATE_FORMAT, excelPlainDate } from "@/lib/reports/excel-dates"
 import type { ExportFilters, ReportData, ReportSheet } from "./types"
 
 /**
@@ -61,8 +62,8 @@ export async function billingCobranza(
     row.counterpartyTaxId,
     row.contractCode ?? "",
     row.worksiteName ?? "",
-    row.issueDate,
-    row.dueDate ?? "",
+    excelPlainDate(row.issueDate),
+    excelPlainDate(row.dueDate),
     dueDateSourceLabel(row.dueDateSource) ?? "",
     row.currency,
     row.netAmount,
@@ -122,6 +123,8 @@ export async function billingCobranza(
     worksheetName: "Facturas emitidas",
     headers,
     rows,
+    // Emisión y vencimiento («YYYY-MM-DD») como celdas de fecha.
+    columnFormats: { 6: EXCEL_DATE_FORMAT, 7: EXCEL_DATE_FORMAT },
     sheets,
     rowLimitApplied: result.total > result.rows.length,
   }
