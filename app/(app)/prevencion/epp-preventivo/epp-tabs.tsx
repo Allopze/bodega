@@ -1,10 +1,11 @@
 "use client"
 
 import * as React from "react"
-import type { EppCoverageGap } from "@/lib/prevention/epp"
+import type { EppCoverageGap, EppPositionOption } from "@/lib/prevention/epp"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { EppGapList } from "./epp-gap-list"
 import { EppRequirementList, type RequirementItem } from "./epp-requirement-list"
+import type { HazardOption } from "./epp-dialogs"
 
 interface Props {
   gaps: EppCoverageGap[]
@@ -14,9 +15,11 @@ interface Props {
   worksites: { id: string; name: string }[]
   canManage: boolean
   allowOrgWideScopes: boolean
+  positions?: EppPositionOption[]
+  hazards?: HazardOption[]
 }
 
-export function EppTabs({ gaps, requirements, eppTypes, families, worksites, canManage, allowOrgWideScopes }: Props) {
+export function EppTabs({ gaps, requirements, eppTypes, families, worksites, canManage, allowOrgWideScopes, positions = [], hazards = [] }: Props) {
   const [tab, setTab] = React.useState<"coverage" | "requirements">("coverage")
 
   return (
@@ -32,7 +35,7 @@ export function EppTabs({ gaps, requirements, eppTypes, families, worksites, can
             referencia. */}
         <TabsContent value="coverage"><EppGapList gaps={gaps} canEscalate={canManage} /></TabsContent>
         <TabsContent value="requirements">
-          <EppRequirementList requirements={requirements} eppTypes={eppTypes} families={families} worksites={worksites} canManage={canManage} allowOrgWideScopes={allowOrgWideScopes} />
+          <EppRequirementList requirements={requirements} eppTypes={eppTypes} families={families} worksites={worksites} canManage={canManage} allowOrgWideScopes={allowOrgWideScopes} positions={positions} hazards={hazards} />
         </TabsContent>
       </Tabs>
     </div>

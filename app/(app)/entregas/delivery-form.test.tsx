@@ -13,8 +13,22 @@ vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
+const deliveryAdvisoriesAction = vi.hoisted(() => vi.fn(async () => ({ ok: true, canInitialLoad: false, messages: [] as string[], trainingPending: false })))
+
 vi.mock("./actions", () => ({
   registerWorkerDeliveryAction: vi.fn(async () => INITIAL_STATE),
+  deliveryAdvisoriesAction,
+}))
+
+// El lienzo de la firma depende de canvas, que jsdom no trae: aquí sólo importa
+// que el formulario pida la firma y la deje pasar cuando está completa.
+vi.mock("@/components/prevention/signature-capture", () => ({
+  SignatureCapture: ({ title, onChange }: { title: string; onChange?: (value: unknown) => void }) => (
+    <div>
+      <p>{title}</p>
+      <button type="button" onClick={() => onChange?.({ method: "no_pudo_firmar", signerName: "Andrea Rojas", unableReason: "Sin lápiz" })}>Completar firma</button>
+    </div>
+  ),
 }))
 
 vi.mock("@/components/ui/submit-button", () => ({
@@ -320,7 +334,8 @@ describe("DeliveryForm", () => {
     expect(workerSelect!.dataset.searchable).toBe("true")
     expect(screen.getByText("Andrea Rojas · 12.345.678-9 · Faena Santa Fe · Operaria")).toBeDefined()
     expect(screen.getByText("Bruno Soto · 11.111.111-1 · Faena Arauco · Supervisor")).toBeDefined()
-    expect(screen.queryByText(/firma/i)).toBeNull()
+    // PER-09: la firma se pide al agregar un EPP, no antes de elegir productos.
+    expect(screen.queryByText("Firma de la persona que recibe")).toBeNull()
     expect(sourceSelect!.value).toBe("faena-1")
 
     // Elegir a alguien de otra faena propone su bodega.
@@ -706,5 +721,83 @@ describe("DeliveryForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Agregar" }))
     const [line] = JSON.parse((container.querySelector("input[name='itemsJson']") as HTMLInputElement).value) as Array<Record<string, unknown>>
     expect(line).toMatchObject({ productId: "helmet", quantity: 3, requestItemId: "item-1" })
+  })
+})
+
+
+describe("DeliveryForm — firma de la persona y carga inicial (PER-09, FR-14)", () => {
+  const baseProps = {
+    today: "2026-08-31",
+    worksites: [{ id: "faena-1", name: "Faena Santa Fe" }],
+    workers: [{
+      id: "worker-1", name: "Andrea Rojas", worksiteId: "faena-1", worksiteName: "Faena Santa Fe", position: "Operaria", rut: "12.345.678-9",
+      sizeTop: null, sizeBottom: null, sizeShoe: null, sizeGloves: null, sizeHelmet: null,
+    }],
+    stockProducts: [{
+      sourceWorksiteId: "faena-1", productId: "helmet", productName: "Casco", productSku: "EPP-001", isEpp: true, unitOfMeasure: "unidad",
+      stockQuantity: 4, familyId: "fam-helmet", familyName: null, sizeLabel: null, sizeAttributeName: null,
+    }],
+  }
+
+  function addHelmetFor(workerSelectIndex = 0) {
+    fireEvent.change(screen.getAllByTestId("select")[workerSelectIndex]!, { target: { value: "worker-1" } })
+    fireEvent.change(screen.getAllByTestId("select")[2]!, { target: { value: "fam-helmet" } })
+    fireEvent.change(screen.getByLabelText("Cantidad (máx. 4 unidades)"), { target: { value: "1" } })
+    fireEvent.click(screen.getByRole("button", { name: "Agregar" }))
+  }
+
+  it("con un EPP pide la firma de la persona y no deja registrar hasta que está completa", () => {
+    render(<DeliveryForm {...baseProps} />)
+    expect(screen.queryByText("Firma de la persona que recibe")).toBeNull()
+    addHelmetFor()
+    expect(screen.getByText("Firma de la persona que recibe")).toBeDefined()
+    expect(screen.getByRole("button", { name: "Registrar entrega" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "Completar firma" }))
+    expect(screen.getByRole("button", { name: "Registrar entrega" })).not.toBeDisabled()
+  })
+
+  it("una entrega sin EPP no pide firma", () => {
+    render(<DeliveryForm {...baseProps} stockProducts={[{
+      sourceWorksiteId: "faena-1", productId: "tape", productName: "Cinta aisladora", productSku: "INS-001", isEpp: false, unitOfMeasure: "unidad",
+      stockQuantity: 4, familyId: "fam-tape", familyName: null, sizeLabel: null, sizeAttributeName: null,
+    }]} />)
+    fireEvent.change(screen.getAllByTestId("select")[0]!, { target: { value: "worker-1" } })
+    fireEvent.change(screen.getAllByTestId("select")[2]!, { target: { value: "fam-tape" } })
+    fireEvent.change(screen.getByLabelText("Cantidad (máx. 4 unidades)"), { target: { value: "1" } })
+    fireEvent.click(screen.getByRole("button", { name: "Agregar" }))
+    expect(screen.queryByText("Firma de la persona que recibe")).toBeNull()
+    expect(screen.getByRole("button", { name: "Registrar entrega" })).not.toBeDisabled()
+  })
+
+  it("sin permiso no ofrece «Carga inicial» y el tope de fecha sigue", async () => {
+    render(<DeliveryForm {...baseProps} />)
+    await screen.findByTestId("delivery-date-picker")
+    expect(screen.queryByLabelText(/Carga inicial/)).toBeNull()
+    expect(screen.getByTestId("delivery-date-picker")).toHaveAttribute("min", earliestDeliveryDate("2026-08-31"))
+  })
+
+  it("con permiso, «Carga inicial» quita el tope de fecha y la firma", async () => {
+    deliveryAdvisoriesAction.mockResolvedValue({ ok: true, canInitialLoad: true, messages: [], trainingPending: false })
+    render(<DeliveryForm {...baseProps} />)
+    const box = await screen.findByLabelText(/Carga inicial/)
+    addHelmetFor()
+    expect(screen.getByRole("button", { name: "Registrar entrega" })).toBeDisabled()
+    fireEvent.click(box)
+    expect(screen.queryByText("Firma de la persona que recibe")).toBeNull()
+    expect(screen.getByTestId("delivery-date-picker")).not.toHaveAttribute("min")
+    expect(screen.getByRole("button", { name: "Registrar entrega" })).not.toBeDisabled()
+    expect(document.querySelector<HTMLInputElement>('input[type="hidden"][name="initialLoad"]')!.value).toBe("on")
+  })
+
+  it("muestra los avisos de certificación y de capacitación sin bloquear", async () => {
+    deliveryAdvisoriesAction.mockResolvedValue({
+      ok: true, canInitialLoad: false, trainingPending: true,
+      messages: ["EPP sin certificación registrada: Casco.", "Capacitación de EPP pendiente (art. 13 DS 44): es la primera entrega de Casco a esta persona. Registra la sesión en Capacitación."],
+    })
+    render(<DeliveryForm {...baseProps} />)
+    addHelmetFor()
+    expect(await screen.findByText(/EPP sin certificación registrada: Casco/)).toBeDefined()
+    expect(screen.getByText(/Capacitación de EPP pendiente \(art\. 13 DS 44\)/)).toBeDefined()
+    expect(screen.getByRole("link", { name: "Registrar la sesión de capacitación de EPP" })).toHaveAttribute("href", "/prevencion/capacitacion")
   })
 })

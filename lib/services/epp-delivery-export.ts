@@ -8,7 +8,7 @@ import { formatVariantProductName } from "@/lib/products/variant-grouping"
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { db } from "@/db"
 import {
-  deliveries, deliveryItems,
+  deliveries, deliveryItems, eppProductFamilies,
   products, workers, worksites,
   purchaseRequestItems, purchaseRequests,
 } from "@/db/schema"
@@ -17,6 +17,11 @@ import { buildXlsxBuffer } from "@/lib/reports/export"
 import type { Session } from "next-auth"
 import { formatDate, todayInChile} from "@/lib/utils"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
+import { listSignaturesBySubject } from "@/lib/services/prevention-signatures"
+import { SIGNATURE_METHOD_LABELS, type SignatureMethod } from "@/lib/prevention/signatures"
+
+/** PER-09: lo que dice la hoja cuando la familia del producto no declara certificación. */
+export const NO_CERTIFICATION_CELL = "Sin certificación registrada"
 
 export interface EppDeliveryExportFilters {
   worksiteId?: string
@@ -42,7 +47,9 @@ export async function getEppDeliveryExport(
   const rows = await db
     .select({
       code:          deliveries.code,
+      deliveryId:    deliveries.id,
       deliveredAt:   deliveries.deliveredAt,
+      initialLoad:   deliveries.initialLoad,
       worksiteName:  worksites.name,
       workerFirst:   workers.firstName,
       workerLast:    workers.lastName,
@@ -52,6 +59,9 @@ export async function getEppDeliveryExport(
       productId:     deliveryItems.productId,
       productName:   products.name,
       productSku:    products.sku,
+      brand:         eppProductFamilies.brand,
+      model:         eppProductFamilies.model,
+      certification: eppProductFamilies.certification,
       quantity:      deliveryItems.quantity,
       quantityOriginal: deliveryItems.quantityOriginal,
       unitOfMeasure: deliveryItems.unitOfMeasure,
@@ -62,6 +72,7 @@ export async function getEppDeliveryExport(
     .innerJoin(workers, eq(deliveries.workerId, workers.id))
     .innerJoin(deliveryItems, eq(deliveryItems.deliveryId, deliveries.id))
     .leftJoin(products, eq(deliveryItems.productId, products.id))
+    .leftJoin(eppProductFamilies, eq(products.familyId, eppProductFamilies.id))
     .leftJoin(purchaseRequestItems, eq(deliveryItems.requestItemId, purchaseRequestItems.id))
     .leftJoin(purchaseRequests, eq(purchaseRequestItems.requestId, purchaseRequests.id))
     .where(and(
@@ -81,6 +92,14 @@ export async function getEppDeliveryExport(
     limited.map((r) => r.productId).filter((id): id is string => Boolean(id)),
   )
 
+  // Firma de la persona que recibe (PER-09): la vigente de cada entrega.
+  const signatures = await listSignaturesBySubject("epp_delivery", [...new Set(limited.map((r) => r.deliveryId))])
+  const signatureLabel = (deliveryId: string, initialLoad: boolean) => {
+    const own = signatures.get(deliveryId)?.find((signature) => signature.role === "trabajador")
+    if (own) return SIGNATURE_METHOD_LABELS[own.method as SignatureMethod] ?? own.method
+    return initialLoad ? "No aplica (carga inicial)" : "Sin firma registrada"
+  }
+
   const filename = `entregas-epp-${todayInChile()}.xlsx`
   const buffer = await buildXlsxBuffer({
     filenameBase:  "entregas-epp",
@@ -88,9 +107,9 @@ export async function getEppDeliveryExport(
     headers: [
       "Código", "Fecha entrega", "Faena",
       "Trabajador", "RUT", "Cargo",
-      "EPP entregado", "Talla", "SKU", "Cantidad", "U/M",
+      "EPP entregado", "Marca", "Modelo", "Certificación", "Talla", "SKU", "Cantidad", "U/M",
       "Cantidad originalmente registrada", "Regularizada",
-      "Solicitud origen", "Evidencia de firma histórica",
+      "Solicitud origen", "Firma de la persona", "Carga inicial", "Evidencia de firma histórica",
     ],
     rows: limited.map((r) => [
       r.code,
@@ -100,6 +119,9 @@ export async function getEppDeliveryExport(
       r.workerRut,
       r.workerPos ?? "",
       formatVariantProductName(r.productName ?? "", r.productId ? sizeById.get(r.productId) : []),
+      r.brand ?? "",
+      r.model ?? "",
+      r.certification?.trim() || NO_CERTIFICATION_CELL,
       (r.productId ? resolveProductSize(sizeById.get(r.productId) ?? [])?.label : null) ?? "",
       r.productSku ?? "",
       r.quantity,
@@ -107,6 +129,8 @@ export async function getEppDeliveryExport(
       r.quantityOriginal ?? "",
       r.quantityOriginal !== null ? "Sí" : "No",
       r.requestCode ?? "",
+      signatureLabel(r.deliveryId, r.initialLoad),
+      r.initialLoad ? "Sí" : "No",
       r.hasSig ? "Sí" : "—",
     ]),
   })

@@ -13,13 +13,15 @@ import {
   preventionRiskEntries,
   preventionRiskMatrices,
   products,
+  workerPositions,
+  workerPositionAliases,
   worksites,
   workers,
 } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
 import { recordModuleHistory } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
-import { computeEppCoverageGaps, EPP_REQUIREMENT_INPUT_SCOPES, type EppCoverageGap } from "@/lib/prevention/epp"
+import { computeEppCoverageGaps, EPP_REQUIREMENT_INPUT_SCOPES, type EppCoverageGap, type EppPositionOption } from "@/lib/prevention/epp"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
 import { todayInChile } from "@/lib/utils"
 
@@ -118,6 +120,16 @@ async function history(client: Client, args: {
   })
 }
 
+async function resolveActivePosition(client: Client, positionId: string) {
+  const [position] = await client.select({ id: workerPositions.id, name: workerPositions.name, isActive: workerPositions.isActive })
+    .from(workerPositions)
+    .where(eq(workerPositions.id, positionId))
+    .limit(1)
+  if (!position) throw new Error("El cargo indicado no existe en el catálogo.")
+  if (!position.isActive) throw new Error(`El cargo «${position.name}» está inactivo en el catálogo.`)
+  return position
+}
+
 /* ── Requisitos ───────────────────────────────────────────────────────────── */
 
 // Exportado para que createEppRequirementAction (Server Action) pueda
@@ -134,6 +146,11 @@ export const requirementSchema = z.object({
    */
   scopeType: z.enum(EPP_REQUIREMENT_INPUT_SCOPES),
   scopeValue: z.string().trim().max(300).nullable().optional(),
+  /**
+   * PER-08: cargo del catálogo `worker_positions`. Es lo que usa el formulario;
+   * `scopeValue` por texto sigue aceptándose sólo para scripts y datos antiguos.
+   */
+  positionId: z.string().min(1).nullable().optional(),
   worksiteId: z.string().min(1).nullable().optional(),
   enforcement: z.enum(["blocking", "warning"]).default("warning"),
   reason: z.string().trim().min(10).max(2000),
@@ -141,8 +158,8 @@ export const requirementSchema = z.object({
   riskEntryId: z.string().min(1).nullable().optional(),
   preferredFamilyId: z.string().min(1).nullable().optional(),
 }).superRefine((value, ctx) => {
-  if (value.scopeType === "position" && !value.scopeValue?.trim()) {
-    ctx.addIssue({ code: "custom", path: ["scopeValue"], message: "Un requisito por cargo exige indicar cuál." })
+  if (value.scopeType === "position" && !value.positionId && !value.scopeValue?.trim()) {
+    ctx.addIssue({ code: "custom", path: ["positionId"], message: "Un requisito por cargo exige elegir el cargo." })
   }
   if (value.scopeType === "worksite" && !value.worksiteId) {
     ctx.addIssue({ code: "custom", path: ["worksiteId"], message: "Un requisito por faena exige indicar la faena." })
@@ -170,11 +187,21 @@ export async function createEppRequirement(input: unknown, access: EppAccess) {
       riskEntryId: data.riskEntryId,
       legalRequirementId: data.legalRequirementId,
     })
+    // PER-08: el cargo del catálogo manda; el texto guardado es su nombre, que
+    // es también lo que compara el cálculo con las personas sin cargo del catálogo.
+    let positionId: string | null = null
+    let scopeValue = data.scopeValue ?? null
+    if (data.scopeType === "position" && data.positionId) {
+      const position = await resolveActivePosition(tx, data.positionId)
+      positionId = position.id
+      scopeValue = position.name
+    }
     const [created] = await tx.insert(preventionEppRequirements).values({
       id: `peppr-${nanoid()}`,
       eppTypeId: data.eppTypeId,
       scopeType: data.scopeType,
-      scopeValue: data.scopeValue ?? null,
+      scopeValue,
+      positionId,
       worksiteId: data.worksiteId ?? null,
       enforcement: data.enforcement,
       reason: data.reason,
@@ -197,6 +224,11 @@ export const updateRequirementSchema = z.object({
   preferredFamilyId:   z.string().min(1).nullable().optional(),
   legalRequirementId:  z.string().min(1).nullable().optional(),
   riskEntryId:         z.string().min(1).nullable().optional(),
+  /**
+   * PER-08: pasa un requisito por cargo que compara texto al cargo del
+   * catálogo. Sólo sirve para requisitos por cargo sin `positionId` todavía.
+   */
+  positionId:          z.string().min(1).optional(),
 })
 
 export async function updateEppRequirement(input: unknown, access: EppAccess) {
@@ -217,6 +249,9 @@ export async function updateEppRequirement(input: unknown, access: EppAccess) {
   if (data.preferredFamilyId  !== undefined) patch.preferredFamilyId  = data.preferredFamilyId
   if (data.legalRequirementId !== undefined) patch.legalRequirementId = data.legalRequirementId
   if (data.riskEntryId        !== undefined) patch.riskEntryId        = data.riskEntryId
+  if (data.positionId !== undefined && existing.scopeType !== "position") {
+    throw new Error("Sólo un requisito por cargo se puede pasar a un cargo del catálogo.")
+  }
 
   return db.transaction(async (tx) => {
     await assertRequirementReferences(tx, {
@@ -224,6 +259,11 @@ export async function updateEppRequirement(input: unknown, access: EppAccess) {
       riskEntryId: data.riskEntryId,
       legalRequirementId: data.legalRequirementId,
     })
+    if (data.positionId !== undefined) {
+      const position = await resolveActivePosition(tx, data.positionId)
+      patch.positionId = position.id
+      patch.scopeValue = position.name
+    }
     const [updated] = await tx
       .update(preventionEppRequirements)
       .set(patch)
@@ -302,14 +342,17 @@ export async function listEppCoverageGaps(
   const workerFilter = options.workerId ? eq(workers.id, options.workerId) : undefined
 
   const [workerRows, requirementRows, deliveryRows] = await Promise.all([
-    db.select({ id: workers.id, firstName: workers.firstName, lastName: workers.lastName, position: workers.position, worksiteId: workers.worksiteId, isActive: workers.isActive })
-      .from(workers).where(and(eq(workers.isActive, true), workerScope, workerFilter)),
+    db.select({ id: workers.id, firstName: workers.firstName, lastName: workers.lastName, position: workers.position, positionId: workers.positionId, worksiteId: workers.worksiteId, worksiteName: worksites.name, isActive: workers.isActive })
+      .from(workers)
+      .innerJoin(worksites, eq(workers.worksiteId, worksites.id))
+      .where(and(eq(workers.isActive, true), workerScope, workerFilter)),
     db.select({
       id: preventionEppRequirements.id,
       eppTypeId: preventionEppRequirements.eppTypeId,
       eppTypeLabel: eppTypes.label,
       scopeType: preventionEppRequirements.scopeType,
       scopeValue: preventionEppRequirements.scopeValue,
+      positionId: preventionEppRequirements.positionId,
       worksiteId: preventionEppRequirements.worksiteId,
       enforcement: preventionEppRequirements.enforcement,
       reason: preventionEppRequirements.reason,
@@ -410,10 +453,13 @@ export async function listEppRequirements(access: EppAccess) {
     eppTypeLabel: eppTypes.label,
     worksiteName: worksites.name,
     preferredFamilyName: eppProductFamilies.canonicalName,
+    riskHazard: preventionRiskEntries.hazard,
+    riskHazardCode: preventionRiskEntries.hazardCode,
   })
     .from(preventionEppRequirements)
     .innerJoin(eppTypes, eq(preventionEppRequirements.eppTypeId, eppTypes.id))
     .leftJoin(worksites, eq(preventionEppRequirements.worksiteId, worksites.id))
+    .leftJoin(preventionRiskEntries, eq(preventionEppRequirements.riskEntryId, preventionRiskEntries.id))
     .leftJoin(eppProductFamilies, eq(preventionEppRequirements.preferredFamilyId, eppProductFamilies.id))
     // #32: sin filtro, un usuario de una faena veía los requisitos de todas.
     // Los que no tienen faena rigen en todas, así que se le muestran siempre.
@@ -491,4 +537,65 @@ export async function listRequirementWorksites(access: EppAccess) {
       access.scope.mode === "some" ? inArray(worksites.id, access.scope.ids) : undefined,
     ))
     .orderBy(asc(worksites.name))
+}
+
+/**
+ * PER-08: cargos activos del catálogo con sus sinónimos, para el selector del
+ * requisito y para proponer el cargo equivalente de un requisito antiguo por texto.
+ */
+export async function listEppPositionsForRequirement(access: EppAccess): Promise<EppPositionOption[]> {
+  requireAccess(access, "prevention:epp:view")
+  const [positions, aliases] = await Promise.all([
+    db.select({ id: workerPositions.id, name: workerPositions.name })
+      .from(workerPositions)
+      .where(eq(workerPositions.isActive, true))
+      .orderBy(asc(workerPositions.name)),
+    db.select({ positionId: workerPositionAliases.positionId, alias: workerPositionAliases.alias })
+      .from(workerPositionAliases),
+  ])
+  return positions.map((position) => ({
+    id: position.id,
+    name: position.name,
+    aliases: aliases.filter((alias) => alias.positionId === position.id).map((alias) => alias.alias),
+  }))
+}
+
+export interface EppMiperHazardOption {
+  id: string
+  worksiteId: string
+  /** «Faena · N° 12 · Caída a distinto nivel». */
+  label: string
+}
+
+/**
+ * PER-08: peligros de las MIPER VIGENTES (`status = 'published'`) de las faenas
+ * del alcance, para citar el que exige el EPP. Tope de 400 filas: el selector
+ * es con búsqueda y la lista completa de una empresa mediana cabe.
+ */
+export async function listMiperHazardsForRequirement(access: EppAccess): Promise<EppMiperHazardOption[]> {
+  requireAccess(access, "prevention:epp:view")
+  const scope = scopeCondition(access.scope, preventionRiskMatrices.worksiteId)
+  const rows = await db.select({
+    id: preventionRiskEntries.id,
+    worksiteId: preventionRiskMatrices.worksiteId,
+    worksiteName: worksites.name,
+    rowNumber: preventionRiskEntries.rowNumber,
+    hazardCode: preventionRiskEntries.hazardCode,
+    hazard: preventionRiskEntries.hazard,
+    risk: preventionRiskEntries.risk,
+  })
+    .from(preventionRiskEntries)
+    .innerJoin(preventionRiskMatrices, eq(preventionRiskEntries.matrixId, preventionRiskMatrices.id))
+    .innerJoin(worksites, eq(preventionRiskMatrices.worksiteId, worksites.id))
+    .where(and(eq(preventionRiskMatrices.status, "published"), scope))
+    .orderBy(asc(worksites.name), asc(preventionRiskEntries.rowNumber))
+    .limit(400)
+  return rows.map((row) => {
+    const text = [row.hazard, row.risk].map((part) => part?.trim()).filter(Boolean).join(" · ") || row.hazardCode
+    return {
+      id: row.id,
+      worksiteId: row.worksiteId,
+      label: `${row.worksiteName} · ${row.rowNumber ? `N° ${row.rowNumber} · ` : ""}${text}`.slice(0, 200),
+    }
+  })
 }

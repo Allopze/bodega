@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Un requisito global o por cargo no lleva faena y rige en todas: el servidor
- * (`requireRequirementScope`) sólo lo acepta con alcance total. El formulario
- * se lo ofrecía igual a un usuario de faena, que siempre terminaba en error.
+ * Un requisito global rige en todas las faenas: el servidor
+ * (`requireRequirementScope`) sólo lo acepta con alcance total. Quien ve sólo su
+ * faena (FR-13) declara por faena o por cargo dentro de su faena.
  */
 import { afterEach, describe, expect, it } from "vitest"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
@@ -31,10 +31,10 @@ describe("NewRequirementDialog — alcances según el alcance del usuario", () =
     expect(scopeOptions().options).toEqual(["Toda la organización", "Faena", "Cargo"])
   })
 
-  it("con alcance por faena sólo ofrece Faena y lo explica", () => {
+  it("con alcance por faena ofrece Faena y Cargo (no toda la organización) y lo explica", () => {
     render(<NewRequirementDialog {...props} allowOrgWideScopes={false} />)
     const { dialog, options } = scopeOptions()
-    expect(options).toEqual(["Faena"])
+    expect(options).toEqual(["Faena", "Cargo"])
     expect(within(dialog).getByText(/Tu alcance es por faena/)).toBeInTheDocument()
     // Parte en Faena: el selector de faena ya está a la vista.
     expect(dialog.querySelector('input[name="worksiteId"]')).not.toBeNull()

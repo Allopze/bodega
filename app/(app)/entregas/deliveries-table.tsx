@@ -27,6 +27,16 @@ export type DeliveryRow = {
   requestCode:  string | null
   deliveredAt:  string
   attachmentId: string | null
+  /** FR-14: entrega cargada del historial al arrancar. */
+  initialLoad?: boolean
+  /**
+   * PER-09: marca, modelo y certificación de lo entregado, ya redactados
+   * («Casco · Marca X · Modelo Y · Cert. Z»). La página los arma desde la
+   * familia del producto; sin ellos la tabla sólo muestra el resumen.
+   */
+  itemDetails?: string | null
+  /** PER-09: algún EPP de la entrega no tiene certificación registrada. */
+  missingCertification?: boolean
 }
 
 // BOD-01: `sortable: false` en todas. El orden del DataTable sólo reordena las
@@ -80,6 +90,22 @@ function DeliveryRowActions({ delivery }: { delivery: DeliveryRow }) {
         onOpenChange={setVoidOpen}
       />
     </>
+  )
+}
+
+/**
+ * PER-09 / FR-14: lo que la entrega dice de lo entregado además del resumen:
+ * marca, modelo y certificación, el aviso de certificación faltante y la marca
+ * «Carga inicial». Sin estos datos (otra pantalla que reutilice la fila) no pinta nada.
+ */
+function DeliveryExtras({ delivery }: { delivery: DeliveryRow }) {
+  if (!delivery.itemDetails && !delivery.initialLoad && !delivery.missingCertification) return null
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-1.5">
+      {delivery.itemDetails && <span className="break-words text-xs text-[var(--color-text-subtle)]">{delivery.itemDetails}</span>}
+      {delivery.missingCertification && <MetaBadge meta={{ label: "EPP sin certificación registrada", variant: "warning" }} />}
+      {delivery.initialLoad && <MetaBadge meta={{ label: "Carga inicial", variant: "outline" }} />}
+    </span>
   )
 }
 
@@ -169,6 +195,7 @@ export function DeliveriesTable({ deliveries, canViewTraceability = false, canVo
                   {delivery.quantityCorrected && (
                     <MetaBadge meta={{ label: "Cantidad regularizada", variant: "info" }} className="mt-1" />
                   )}
+                  <DeliveryExtras delivery={delivery} />
                 </dd>
               </div>
               <div>
@@ -229,6 +256,7 @@ export function DeliveriesTable({ deliveries, canViewTraceability = false, canVo
                 <span className="truncate">{delivery.itemSummary}</span>
                 {delivery.quantityCorrected && <MetaBadge meta={{ label: "Regularizada", variant: "info" }} />}
               </div>
+              <DeliveryExtras delivery={delivery} />
             </TableCell>
             <TableCell className="text-xs text-[var(--color-text-subtle)]">
               {formatDate(delivery.deliveredAt)}

@@ -14,6 +14,11 @@ import { WorkerEvaluations } from "./worker-evaluations"
 import { evaluationsForVisit, listOpenEvaluationVisits } from "./visit-context"
 import { RiskInformationCard } from "./_components/risk-information-card"
 import { TrainingStatusCard } from "./_components/training-status-card"
+import { PreventiveStrip } from "./_components/preventive-strip"
+import { WorkerEppCard } from "./_components/worker-epp-card"
+import { HabilitationCard } from "./_components/habilitation-card"
+import { ExportFolderButton } from "./_components/export-folder-button"
+import { getWorkerPreventiveFile } from "@/lib/services/prevention-worker-folder"
 
 export const metadata: Metadata = { title: "Ficha preventiva" }
 
@@ -90,6 +95,10 @@ export default async function WorkerEvaluationsPage({ params }: Props) {
 
   const workerName = `${worker.firstName} ${worker.lastName}`.trim()
 
+  // PER-11 / PER-12: los cinco estados de la persona, sus EPP y la carpeta de
+  // habilitación. Cada bloque se lee del módulo dueño y sólo si el perfil lo ve.
+  const preventiveFile = await getWorkerPreventiveFile(session, worker.id)
+
   const permissions = {
     canCreate: can(session, "sst:create"),
     canEvaluateAcompanamiento: can(session, "sst:evaluate_acompanamiento"),
@@ -112,25 +121,46 @@ export default async function WorkerEvaluationsPage({ params }: Props) {
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
-            { label: "Evaluaciones SST", href: "/prevencion" },
-            { label: workerName },
+            { label: "Prevención", href: "/prevencion" },
+            { label: "Ficha preventiva" },
           ]} />
         }
+        actions={can(session, "prevention:training:export") ? <ExportFolderButton workerId={worker.id} /> : undefined}
       />
+      {preventiveFile && <PreventiveStrip items={preventiveFile.strip} />}
       {/* Plan normativo, Tanda 1: información de riesgos (art. 15, línea 1-A) y curso de 8 h (art. 16, línea 1-B). */}
       {can(session, "prevention:risk_information:view") && (
-        <RiskInformationCard workerId={worker.id} worksiteId={worker.worksiteId} canRecord={can(session, "prevention:risk_information:record")} />
+        <div id="informacion-riesgos" className="scroll-mt-4">
+          <RiskInformationCard workerId={worker.id} worksiteId={worker.worksiteId} canRecord={can(session, "prevention:risk_information:record")} />
+        </div>
       )}
-      {can(session, "prevention:training:view") && <TrainingStatusCard workerId={worker.id} worksiteId={worker.worksiteId} />}
-      {canAny(session, "sst:view", "sst:evaluate_acompanamiento") && (
-        <WorkerEvaluations
-          worker={worker}
-          evaluations={currentVisitEvaluations}
-          weeklyEvals={weeklyEvals}
-          permissions={permissions}
-          userEvaluatorRole={userEvaluatorRole}
-          openVisits={openVisits}
+      {can(session, "prevention:training:view") && (
+        <div id="capacitacion" className="scroll-mt-4">
+          <TrainingStatusCard workerId={worker.id} worksiteId={worker.worksiteId} />
+        </div>
+      )}
+      {preventiveFile && (preventiveFile.gaps || preventiveFile.deliveries) && (
+        <WorkerEppCard gaps={preventiveFile.gaps} deliveries={preventiveFile.deliveries} canViewRequirements={can(session, "prevention:epp:view")} />
+      )}
+      {preventiveFile && (
+        <HabilitationCard
+          workerId={worker.id}
+          license={preventiveFile.license}
+          canViewLicenses={can(session, "flota:manage_licenses")}
+          canViewEvaluations={canAny(session, "sst:view", "sst:evaluate_acompanamiento")}
         />
+      )}
+      {canAny(session, "sst:view", "sst:evaluate_acompanamiento") && (
+        <div id="evaluaciones" className="scroll-mt-4">
+          <WorkerEvaluations
+            worker={worker}
+            evaluations={currentVisitEvaluations}
+            weeklyEvals={weeklyEvals}
+            permissions={permissions}
+            userEvaluatorRole={userEvaluatorRole}
+            openVisits={openVisits}
+          />
+        </div>
       )}
     </PageContainer>
   )

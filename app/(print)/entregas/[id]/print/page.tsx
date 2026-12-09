@@ -11,6 +11,11 @@ import { formatDate, formatDateTime, formatQty } from "@/lib/utils"
 import { MobileDocumentSummary } from "@/components/print/mobile-document-summary"
 import { DELIVERY_PRINT_STYLES } from "./delivery-print-styles"
 import { PrintTrigger } from "@/components/documents/print-trigger"
+import { eppDeliveryDetails } from "@/lib/prevention/epp"
+import { SIGNATURE_METHOD_LABELS } from "@/lib/prevention/signatures"
+import { listSignatures } from "@/lib/services/prevention-signatures"
+
+const SIGNATURE_IMAGE_BASE = "/api/prevencion/firmas/"
 
 interface PageProps { params: Promise<{ id: string }> }
 
@@ -54,7 +59,7 @@ export default async function DeliveryPrintPage({ params }: PageProps) {
       const [rows, attributesById] = await Promise.all([
         db.query.products.findMany({
           where: inArray(products.id, productIds),
-          with: { family: { columns: { pictogramUrl: true } } },
+          with: { family: { columns: { pictogramUrl: true, brand: true, model: true, certification: true } } },
         }),
         getProductAttributesByIds(productIds),
       ])
@@ -63,10 +68,19 @@ export default async function DeliveryPrintPage({ params }: PageProps) {
         {
           name: formatVariantProductName(product.name, attributesById.get(product.id)),
           pictogramUrl: product.family?.pictogramUrl ?? null,
+          // PER-09 / PER-10 (FUF 16): marca, modelo y certificación del EPP.
+          epp: product.isEpp ? eppDeliveryDetails([{
+            isEpp: true,
+            brand: product.family?.brand ?? null,
+            model: product.family?.model ?? null,
+            certification: product.family?.certification ?? null,
+          }]) : null,
         },
       ]))
     })()
-    : new Map<string, { name: string; pictogramUrl: string | null }>()
+    : new Map<string, { name: string; pictogramUrl: string | null; epp: ReturnType<typeof eppDeliveryDetails> | null }>()
+  // PER-09: firma de la persona que recibe (pantalla, papel o «no pudo firmar»).
+  const signatures = await listSignatures("epp_delivery", delivery.id)
 
   const productMap = new Map([...catalog].map(([id, entry]) => [id, entry.name]))
 
@@ -226,6 +240,16 @@ export default async function DeliveryPrintPage({ params }: PageProps) {
                       ) : null
                     })()}
                     {productMap.get(item.productId ?? "") ?? item.productNameFree ?? "Producto"}
+                    {(() => {
+                      const epp = catalog.get(item.productId ?? "")?.epp
+                      if (!epp) return null
+                      return (
+                        <div style={{ fontSize: 9, color: "#475569", marginTop: 2 }}>
+                          {epp.details ?? "Sin marca ni modelo registrados"}
+                          {epp.missingCertification && <strong style={{ color: "#b45309" }}> · Sin certificación registrada</strong>}
+                        </div>
+                      )
+                    })()}
                   </td>
                   <td style={{ textAlign: "right" }} className="total">{item.quantity}</td>
                   <td>{item.unitOfMeasure}</td>
@@ -269,11 +293,32 @@ export default async function DeliveryPrintPage({ params }: PageProps) {
           </div>
         )}
 
+        {signatures.length > 0 && (
+          <div className="section" aria-label="Firma de la persona que recibe">
+            <h2>Firma de la persona que recibe</h2>
+            {signatures.map((signature) => (
+              <div key={signature.id} style={{ marginBottom: 8 }}>
+                {signature.method === "pantalla" && signature.imagePath && (
+                  // eslint-disable-next-line @next/next/no-img-element -- documento de impresión: sin optimizador de imágenes
+                  <img src={`${SIGNATURE_IMAGE_BASE}${signature.imagePath.split("/").pop()}`} alt={`Firma de ${signature.signerName}`} style={{ height: 48, maxWidth: "100%", objectFit: "contain" }} />
+                )}
+                <p style={{ fontSize: 11 }}>
+                  {signature.signerName} · {SIGNATURE_METHOD_LABELS[signature.method as keyof typeof SIGNATURE_METHOD_LABELS] ?? signature.method} · {formatDateTime(signature.signedAt)}
+                </p>
+                {signature.method === "papel" && <p style={{ fontSize: 10, color: "#6b7280" }}>Firmó en el impreso en papel; el escaneo está guardado como respaldo.</p>}
+                {signature.method === "no_pudo_firmar" && (
+                  <p style={{ fontSize: 10, color: "#b91c1c", fontWeight: 600 }}>No pudo firmar: {signature.unableReason}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         {delivery.signaturePath && (
           <div className="section" aria-label="Evidencia histórica">
             <h2>Evidencia histórica</h2>
             <p style={{ fontSize: 11, color: "#6b7280" }}>
-              Este comprobante conserva que el registro histórico tiene un archivo de firma adjunto. Las entregas nuevas no solicitan firma.
+              Este comprobante conserva que el registro histórico tiene un archivo de firma adjunto.
             </p>
           </div>
         )}

@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button"
 import { Package, User } from "@phosphor-icons/react/dist/ssr"
 import { and, asc, count, desc, eq, gt, inArray } from "drizzle-orm"
 import { DeliveriesTable, type DeliveryRow } from "./deliveries-table"
+import { eppDeliveryDetails } from "@/lib/prevention/epp"
 import type { DeliveryStockProductOption } from "./delivery-form.types"
 import { DeliveryFormSheet } from "./delivery-form-sheet"
 import { DeliveryFilters } from "./delivery-filters"
@@ -154,6 +155,7 @@ export default async function Page({
         deliveredAt: deliveries.deliveredAt,
         voidedAt: deliveries.voidedAt,
         voidReason: deliveries.voidReason,
+        initialLoad: deliveries.initialLoad,
       })
       .from(deliveries)
       .where(historyScope)
@@ -243,9 +245,15 @@ export default async function Page({
             unitOfMeasure: deliveryItems.unitOfMeasure,
             productName: products.name,
             requestCode: purchaseRequests.code,
+            // PER-09 / PER-10: marca, modelo y certificación viven en la familia del EPP.
+            isEpp: products.isEpp,
+            brand: eppProductFamilies.brand,
+            model: eppProductFamilies.model,
+            certification: eppProductFamilies.certification,
           })
           .from(deliveryItems)
           .leftJoin(products, eq(deliveryItems.productId, products.id))
+          .leftJoin(eppProductFamilies, eq(products.familyId, eppProductFamilies.id))
           .leftJoin(purchaseRequestItems, eq(deliveryItems.requestItemId, purchaseRequestItems.id))
           .leftJoin(purchaseRequests, eq(purchaseRequestItems.requestId, purchaseRequests.id))
           .where(inArray(deliveryItems.deliveryId, historyDeliveryIds))
@@ -279,6 +287,7 @@ export default async function Page({
     const itemSummary = firstItem
       ? `${formatVariantProductName(firstItem.productName ?? firstItem.productNameFree ?? "EPP", firstItem.productId ? historyAttributes.get(firstItem.productId) : [])} · ${formatQty(firstItem.quantity, firstItem.unitOfMeasure)}`
       : "Sin ítems"
+    const epp = eppDeliveryDetails(items)
     return {
       id: delivery.id,
       code: delivery.code,
@@ -296,6 +305,9 @@ export default async function Page({
       voidedAt: delivery.voidedAt ?? null,
       voidReason: delivery.voidReason ?? null,
       attachmentId: attachmentByDeliveryId.get(delivery.id) ?? null,
+      initialLoad: delivery.initialLoad,
+      itemDetails: epp.details,
+      missingCertification: epp.missingCertification,
     }
   })
 

@@ -27,12 +27,39 @@ import { codeYear, todayInChile } from "@/lib/utils"
 import { backdatedDeliveryMessage, earliestDeliveryDate } from "@/lib/validation/operations"
 import { isUniqueViolation } from "@/lib/action-error"
 import { CLIENT_SUBMISSION_MISMATCH_MESSAGE } from "@/lib/services/client-submission"
+import { captureSignature } from "@/lib/services/prevention-signatures"
+import type { SignatureCaptureInput } from "@/lib/prevention/signatures"
 import type {
   RegisterWorkerStockDeliveryInput,
   WorkerStockDeliveryItemInput,
 } from "./deliveries.types"
 
 const DELIVERY_SUBMISSION_INDEX = "uq_deliveries_client_submission"
+
+export const DELIVERY_SIGNATURE_REQUIRED_MESSAGE =
+  "Falta la firma de la persona que recibe: fírmala en pantalla, sube el impreso firmado o indica por qué no pudo firmar."
+
+/**
+ * Lo que la entrega suma al contrato de `RegisterWorkerStockDeliveryInput`
+ * (PER-09 / FR-14, plan Prevención normativa).
+ *
+ * - `signature`: firma de la persona que recibe (`captureSignature`, sujeto
+ *   `epp_delivery`, rol `trabajador`), que se guarda en la MISMA transacción
+ *   que la entrega. `deliveries.signaturePath` (imagen propia de Bodega) queda
+ *   sólo para los registros históricos: las entregas nuevas no la escriben y
+ *   la firma vigente vive en `prevention_signatures`, donde el resto de
+ *   Prevención la lee.
+ * - `requireSignature`: la acción de la pantalla lo enciende. Los scripts, la
+ *   importación y los tests que llaman al servicio sin firma no cambian de
+ *   comportamiento; lo que se exige es lo que se captura en la pantalla.
+ * - `initialLoad`: carga histórica del arranque. Marca la entrega, no aplica el
+ *   tope de retroactividad y no exige firma (el respaldo es el papel histórico).
+ */
+export interface WorkerStockDeliveryExtras {
+  signature?: SignatureCaptureInput | null
+  requireSignature?: boolean
+  initialLoad?: boolean
+}
 
 /**
  * La entrega que ya registró este envío del formulario, o `null`. Si el id
@@ -217,7 +244,7 @@ export interface RegisterWorkerStockDeliveryOptions {
  * a stale screen can never produce negative stock.
  */
 export async function registerWorkerStockDelivery(
-  input: RegisterWorkerStockDeliveryInput,
+  input: RegisterWorkerStockDeliveryInput & WorkerStockDeliveryExtras,
   worksiteIds: string[] | "all" = "all",
   options: RegisterWorkerStockDeliveryOptions = {},
 ): Promise<string> {
@@ -230,7 +257,7 @@ export async function registerWorkerStockDelivery(
  * acción descarta el comprobante que se volvió a subir.
  */
 export async function registerWorkerStockDeliveryOnce(
-  input: RegisterWorkerStockDeliveryInput,
+  input: RegisterWorkerStockDeliveryInput & WorkerStockDeliveryExtras,
   worksiteIds: string[] | "all" = "all",
   options: RegisterWorkerStockDeliveryOptions = {},
 ): Promise<{ deliveryId: string; replayed: boolean }> {
@@ -249,7 +276,13 @@ export async function registerWorkerStockDeliveryOnce(
    * activo, cantidad entera de EPP, pertenencia a la faena). La fecha futura ya
    * la cubría el esquema; la fecha demasiado antigua no la cubría nadie.
    */
-  if (input.deliveredAt && input.deliveredAt < earliestDeliveryDate(today)) {
+  const initialLoad = input.initialLoad === true
+  // FR-14: la carga inicial no tiene tope hacia atrás (el historial real es
+  // anterior a los 90 días), pero sigue sin poder fecharse en el futuro.
+  if (initialLoad && input.deliveredAt && input.deliveredAt > today) {
+    throw new Error("La carga inicial no puede tener fecha futura")
+  }
+  if (!initialLoad && input.deliveredAt && input.deliveredAt < earliestDeliveryDate(today)) {
     throw new Error(backdatedDeliveryMessage(today))
   }
   // La fecha civil retroactiva se ancla al mediodía UTC (08:00–09:00 en Chile):
@@ -318,9 +351,36 @@ export async function registerWorkerStockDeliveryOnce(
       // deliveries do not collect or persist one.
       signaturePath: null,
       notes,
+      initialLoad,
       clientSubmissionId: input.clientSubmissionId ?? null,
       createdAt: now,
     })
+
+    // PER-09: la firma de la persona que recibe, en la misma transacción que la
+    // entrega. Si falta, nada se guarda. La carga inicial no la exige: lo que
+    // la respalda es el papel histórico.
+    let signatureMethod: string | null = null
+    if (input.signature) {
+      const signature = await captureSignature(tx, {
+        subjectType: "epp_delivery",
+        subjectId: deliveryId,
+        role: "trabajador",
+        signature: input.signature,
+        signerWorkerId: worker.id,
+        worksiteId: sourceWorksite.id,
+        capturedByUserId: input.deliveredBy,
+        signedAt: now,
+      })
+      signatureMethod = signature.method
+    } else if (input.requireSignature && !initialLoad) {
+      // La firma respalda la entrega de EPP (art. 13 DS 44). Una entrega sin
+      // ningún EPP (herramientas, insumos) no la pide: sería un paso más sin
+      // respaldo normativo en cada salida de bodega.
+      const [eppLine] = await tx.select({ id: products.id }).from(products)
+        .where(and(inArray(products.id, items.map((item) => item.productId)), eq(products.isEpp, true)))
+        .limit(1)
+      if (eppLine) throw new Error(DELIVERY_SIGNATURE_REQUIRED_MESSAGE)
+    }
 
     const auditItems: Array<Record<string, unknown>> = []
     // GDI-002: se acumulan acá y se resuelven en UNA consulta después del
@@ -509,6 +569,8 @@ export async function registerWorkerStockDeliveryOnce(
         items: auditItems,
         proofFileName: input.proofAttachment?.fileName ?? null,
         deliveredAt,
+        ...(initialLoad ? { cargaInicial: true } : {}),
+        ...(signatureMethod ? { firmaMetodo: signatureMethod } : {}),
         // GDI-002: si la entrega se apoyó en mercadería que todavía viaja, eso
         // queda escrito. El detector `DELIVERY_BEFORE_FAENA_RECEIPT` lo veía
         // después; acá queda dicho en el momento y con la cifra.

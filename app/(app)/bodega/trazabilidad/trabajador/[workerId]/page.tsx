@@ -5,7 +5,7 @@ import { and, desc, eq } from "drizzle-orm"
 import { db } from "@/db"
 import {
   workers, deliveries, deliveryItems,
-  products,
+  products, eppProductFamilies,
 } from "@/db/schema"
 import { can, requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope, worksiteScopeSql } from "@/lib/auth/scope"
@@ -18,6 +18,9 @@ import { ArrowSquareOut, User, HardHat, CheckCircle, Warning } from "@phosphor-i
 import { listEppCoverageGaps } from "@/lib/services/prevention-epp"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
 import { formatVariantProductName } from "@/lib/products/variant-grouping"
+import { eppDeliveryDetails } from "@/lib/prevention/epp"
+import { SIGNATURE_METHOD_LABELS } from "@/lib/prevention/signatures"
+import { listSignaturesBySubject } from "@/lib/services/prevention-signatures"
 
 export const metadata: Metadata = { title: "Trazabilidad EPP del trabajador" }
 
@@ -62,10 +65,16 @@ export default async function WorkerEppTraceabilityPage({
       unitOfMeasure: deliveryItems.unitOfMeasure,
       returnQuantity: deliveryItems.returnQuantity,
       returnProductName: deliveryItems.returnProductNameFree,
+      // PER-09 / PER-10: marca, modelo y certificación de la familia del EPP.
+      isEpp: products.isEpp,
+      brand: eppProductFamilies.brand,
+      model: eppProductFamilies.model,
+      certification: eppProductFamilies.certification,
     })
     .from(deliveryItems)
     .innerJoin(deliveries, eq(deliveryItems.deliveryId, deliveries.id))
     .leftJoin(products, eq(deliveryItems.productId, products.id))
+    .leftJoin(eppProductFamilies, eq(products.familyId, eppProductFamilies.id))
     .where(and(
       eq(deliveries.destinationType, "worker"),
       eq(deliveries.workerId, workerId),
@@ -85,6 +94,9 @@ export default async function WorkerEppTraceabilityPage({
   const attributesById = await getProductAttributesByIds(
     deliveryRows.map((row) => row.productId).filter((id): id is string => Boolean(id)),
   )
+  // PER-09: firma de la entrega (pantalla, papel o «no pudo firmar»), además
+  // del archivo de firma histórico de antes de 2026-08.
+  const signaturesByDelivery = await listSignaturesBySubject("epp_delivery", [...new Set(deliveryRows.map((row) => row.deliveryId))])
   const deliveredName = (row: { productId: string | null; productName: string | null }) =>
     formatVariantProductName(row.productName ?? "EPP", row.productId ? attributesById.get(row.productId) : undefined)
 
@@ -232,16 +244,33 @@ export default async function WorkerEppTraceabilityPage({
                         </div>
                       </TableCell>
                       <TableCell className="text-xs text-[var(--color-text-subtle)]">{r.deliveredAt ? formatDate(r.deliveredAt) : ""}</TableCell>
-                      <TableCell className="text-sm font-medium text-[var(--color-text)]">{deliveredName(r)}</TableCell>
+                      <TableCell className="text-sm font-medium text-[var(--color-text)]">
+                        {deliveredName(r)}
+                        {r.isEpp && (() => {
+                          const epp = eppDeliveryDetails([r])
+                          return (
+                            <span className="block text-xs font-normal text-[var(--color-text-subtle)]">
+                              {epp.details ?? "Sin marca ni modelo registrados"}
+                              {epp.missingCertification && <span className="text-[var(--color-warning-ink)]"> · Sin certificación registrada</span>}
+                            </span>
+                          )
+                        })()}
+                      </TableCell>
                       <TableCell className={voided ? "text-xs font-mono line-through text-[var(--color-text-subtle)]" : "text-xs font-mono"}>
                         {formatQty(Number(r.quantity), r.unitOfMeasure ?? undefined)}
                       </TableCell>
                       <TableCell className="text-xs">
-                        {r.hasSig ? (
+                        {(() => {
+                          const signature = signaturesByDelivery.get(r.deliveryId)?.[0]
+                          if (!signature) return null
+                          return signature.method === "no_pudo_firmar"
+                            ? <span className="font-medium text-[var(--color-warning-ink)]">No pudo firmar</span>
+                            : <span className="font-medium text-[var(--color-success)]">{SIGNATURE_METHOD_LABELS[signature.method as keyof typeof SIGNATURE_METHOD_LABELS] ?? "Firmada"}</span>
+                        })() ?? (r.hasSig ? (
                           <span className="font-medium text-[var(--color-success)]">Archivo de firma adjunto</span>
                         ) : (
                           <span className="text-[var(--color-text-subtle)]">Sin archivo de firma</span>
-                        )}
+                        ))}
                       </TableCell>
                       <TableCell className="text-xs text-[var(--color-text-subtle)]">
                         {voided

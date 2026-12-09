@@ -1,7 +1,7 @@
 "use server"
 
 import { promises as fs } from "node:fs"
-import { canAccessWorksite, requirePermission } from "@/lib/auth/can"
+import { canAccessWorksite, canAny, requirePermission } from "@/lib/auth/can"
 import { serviceWorksiteScope } from "@/lib/auth/scope"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
@@ -11,7 +11,14 @@ import { registerWorkerStockDeliveryOnce, type DeliveryAttachmentInput } from "@
 import { readClientSubmissionId } from "@/lib/services/client-submission"
 import { voidWorkerStockDelivery } from "@/lib/services/deliveries-void"
 import { scheduleGeneratedDocumentDrain } from "@/lib/services/generated-documents/schedule"
-import { workerStockDeliverySchema, type ActionState } from "@/lib/validation/operations"
+import { isRealIsoDate, workerStockDeliverySchema, type ActionState } from "@/lib/validation/operations"
+import { readSignatureFromForm } from "@/lib/prevention/signatures"
+import { db } from "@/db"
+import { workers } from "@/db/schema"
+import { eq } from "drizzle-orm"
+import { deliveryAdvisoryMessages, getDeliveryAdvisories } from "@/lib/services/epp-delivery-advisories"
+import { INITIAL_LOAD_PERMISSIONS, type DeliveryAdvisoriesResult } from "./delivery-form.types"
+import { todayInChile } from "@/lib/utils"
 
 import { createDeliveryAttachmentPath, resolveDeliveriesDir, resolveStorageFile } from "@/lib/storage/config"
 import { validateFileBuffer, MimeType } from "@/lib/file-validation"
@@ -32,10 +39,39 @@ export async function registerWorkerDeliveryAction(
     catch { items = [] }
   }
 
+  // FR-14: la carga inicial (historial real del arranque) no tiene tope de
+  // retroactividad ni exige firma. Sólo quien puede gestionar EPP o anular
+  // entregas la marca; para el resto, la casilla se ignora y el tope sigue.
+  const wantsInitialLoad = formData.get("initialLoad") === "on" || formData.get("initialLoad") === "true"
+  if (wantsInitialLoad && !canAny(session, ...INITIAL_LOAD_PERMISSIONS)) {
+    return { ok: false, message: "No tienes permiso para registrar una carga inicial" }
+  }
+  const initialLoad = wantsInitialLoad
+  const rawDeliveredAt = formData.get("deliveredAt") || undefined
+  if (initialLoad && typeof rawDeliveredAt === "string") {
+    if (!isRealIsoDate(rawDeliveredAt)) {
+      return { ok: false, message: "Revisa los datos de la entrega", fieldErrors: { deliveredAt: ["Fecha de entrega inválida"] } }
+    }
+    if (rawDeliveredAt > todayInChile()) {
+      return { ok: false, message: "Revisa los datos de la entrega", fieldErrors: { deliveredAt: ["La entrega no puede tener fecha futura"] } }
+    }
+  }
+
+  // PER-09: firma de la persona que recibe (pantalla, papel o «no pudo firmar»).
+  // La carga inicial no la pide: la respalda el papel histórico.
+  const signatureResult = initialLoad ? null : readSignatureFromForm(formData, "firmaTrabajador")
+  if (signatureResult && !signatureResult.success) {
+    return { ok: false, message: signatureResult.error.issues[0]?.message ?? "La firma no es válida.", fieldErrors: { firmaTrabajador: [signatureResult.error.issues[0]?.message ?? "La firma no es válida."] } }
+  }
+  // Si falta, el servicio decide: sólo la exige cuando la entrega lleva EPP.
+  const signature = signatureResult?.success ? signatureResult.data : null
+
   const parsed = workerStockDeliverySchema.safeParse({
     sourceWorksiteId: formData.get("sourceWorksiteId"),
     workerId: formData.get("workerId"),
-    deliveredAt: formData.get("deliveredAt") || undefined,
+    // Con carga inicial el tope de 90 días del esquema no aplica: la fecha ya
+    // se validó arriba (real y no futura) y se pasa aparte al servicio.
+    deliveredAt: initialLoad ? undefined : rawDeliveredAt,
     receiverName: formData.get("receiverName") || null,
     notes: formData.get("notes"),
     items,
@@ -49,7 +85,8 @@ export async function registerWorkerDeliveryAction(
     }
   }
 
-  const { sourceWorksiteId, workerId, deliveredAt, receiverName, notes, items: deliveryItems } = parsed.data
+  const { sourceWorksiteId, workerId, receiverName, notes, items: deliveryItems } = parsed.data
+  const deliveredAt = initialLoad && typeof rawDeliveredAt === "string" ? rawDeliveredAt : parsed.data.deliveredAt
   if (!canAccessWorksite(session, sourceWorksiteId)) {
     return { ok: false, message: "No tienes acceso a la bodega seleccionada" }
   }
@@ -67,6 +104,17 @@ export async function registerWorkerDeliveryAction(
   let inTransitWarning: string | null = null
 
   try {
+    // PER-09 / PER-10: avisos que no bloquean. Se calculan ANTES de registrar:
+    // después, la familia ya figura como entregada y «primera entrega» deja de serlo.
+    // Sólo informan: si el cálculo falla, la entrega se registra igual y sin aviso.
+    const advisories = await getDeliveryAdvisories({
+      workerId,
+      productIds: deliveryItems.map((item) => item.productId),
+    }).then(deliveryAdvisoryMessages).catch((error: unknown) => {
+      logger.error("[registerWorkerDeliveryAction] avisos de la entrega", error)
+      return [] as string[]
+    })
+
     const { replayed } = await registerWorkerStockDeliveryOnce({
       sourceWorksiteId,
       workerId,
@@ -76,6 +124,9 @@ export async function registerWorkerDeliveryAction(
       receiverName: receiverName?.trim() || null,
       notes: notes || null,
       proofAttachment: proofResult.attachment,
+      signature,
+      requireSignature: true,
+      initialLoad,
       // ENT-002 (auditoría 2026-09-14): el canje del EPP usado viajaba validado
       // en el esquema y se perdía aquí, porque la action no lo reenviaba y el
       // servicio no lo escribía. Ninguna pantalla lo registraba.
@@ -109,10 +160,11 @@ export async function registerWorkerDeliveryAction(
     revalidateOperationalViews(["/entregas", "/bodega", "/seguimiento", "/solicitudes"], { worksiteId: sourceWorksiteId })
     // El comprobante se imprime con esta sesión después de responder.
     await scheduleGeneratedDocumentDrain(session.user.id)
-    const registered = `Entrega registrada: ${deliveryItems.length} ${deliveryItems.length === 1 ? "producto" : "productos"}`
+    const registered = `Entrega registrada${initialLoad ? " como carga inicial" : ""}: ${deliveryItems.length} ${deliveryItems.length === 1 ? "producto" : "productos"}`
+    const notices = [inTransitWarning, ...advisories].filter((notice): notice is string => Boolean(notice))
     return {
       ok: true,
-      message: inTransitWarning ? `${registered}. ${inTransitWarning}` : registered,
+      message: notices.length > 0 ? `${registered}. ${notices.join(" ")}` : registered,
     }
   } catch (e) {
     if (proofResult.absolutePath) {
@@ -215,5 +267,31 @@ export async function voidDeliveryAction(
   } catch (e) {
     logger.error("[voidDeliveryAction]", e)
     return { ok: false, message: safeActionMessage(e, "Error al anular la entrega") }
+  }
+}
+
+/**
+ * Avisos de la entrega en curso, para mostrarlos ANTES de registrar (PER-09 y
+ * PER-10) y para saber si quien entrega puede marcar «Carga inicial». Sólo
+ * informa: no escribe nada.
+ */
+export async function deliveryAdvisoriesAction(input: { workerId?: string | null; productIds?: string[] }): Promise<DeliveryAdvisoriesResult> {
+  let session
+  try { session = await requirePermission("deliveries:create") }
+  catch { return { ok: false, canInitialLoad: false, messages: [], trainingPending: false } }
+
+  const canInitialLoad = canAny(session, ...INITIAL_LOAD_PERMISSIONS)
+  const workerId = typeof input.workerId === "string" && input.workerId ? input.workerId : null
+  const productIds = Array.isArray(input.productIds) ? input.productIds.filter((id): id is string => typeof id === "string").slice(0, 50) : []
+  if (workerId) {
+    const [worker] = await db.select({ worksiteId: workers.worksiteId }).from(workers).where(eq(workers.id, workerId)).limit(1)
+    if (!worker || !canAccessWorksite(session, worker.worksiteId)) return { ok: true, canInitialLoad, messages: [], trainingPending: false }
+  }
+  try {
+    const advisories = await getDeliveryAdvisories({ workerId, productIds })
+    return { ok: true, canInitialLoad, messages: deliveryAdvisoryMessages(advisories), trainingPending: advisories.trainingPending }
+  } catch (e) {
+    logger.error("[deliveryAdvisoriesAction]", e)
+    return { ok: true, canInitialLoad, messages: [], trainingPending: false }
   }
 }

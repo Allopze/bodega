@@ -5,7 +5,7 @@
 
 import { listEppCoverageGaps, getEppCoverageDataHealth, type EppAccess } from "./prevention-epp"
 import { buildXlsxBuffer } from "@/lib/reports/export"
-import { EPP_GAP_TYPE_LABELS } from "@/lib/prevention/epp"
+import { EPP_GAP_TYPE_LABELS, eppEnforcementLabel } from "@/lib/prevention/epp"
 import { formatDate, todayInChile} from "@/lib/utils"
 
 export async function getEppCoverageExport(
@@ -31,7 +31,7 @@ export async function getEppCoverageExport(
     headers: [
       "Trabajador",
       "Cargo",
-      "Faena ID",
+      "Faena",
       "Tipo EPP",
       "Exigibilidad",
       "Estado Brecha",
@@ -41,9 +41,9 @@ export async function getEppCoverageExport(
     rows: limited.map((g) => [
       g.workerName,
       g.position ?? "",
-      g.worksiteId,
+      g.worksiteName,
       g.eppTypeLabel,
-      g.enforcement === "blocking" ? "Bloqueante" : "Advertencia",
+      eppEnforcementLabel(g.enforcement),
       EPP_GAP_TYPE_LABELS[g.gapType] ?? g.gapType,
       g.lastDeliveredAt ? formatDate(g.lastDeliveredAt) : "Nunca",
       g.reason,

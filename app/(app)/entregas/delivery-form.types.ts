@@ -48,3 +48,20 @@ export interface DeliveryStockProductOption {
 // Definido junto al servicio para que la página, el servicio y otras pantallas
 // (Bodega) lo importen sin ciclos.
 export type { DeliverableEppOption } from "@/lib/services/epp-pending-delivery.types"
+
+/**
+ * FR-14: quién puede marcar una entrega como «Carga inicial» (historial real
+ * del arranque, sin tope de retroactividad ni firma). Hoy el tope de 90 días lo
+ * tienen todos los que registran entregas, así que no existe un permiso de
+ * «fechas retroactivas»: se usa el de quien gestiona el EPP o anula entregas.
+ */
+export const INITIAL_LOAD_PERMISSIONS = ["prevention:epp:manage", "deliveries:void"] as const
+
+/** Respuesta de `deliveryAdvisoriesAction`. */
+export interface DeliveryAdvisoriesResult {
+  ok: boolean
+  canInitialLoad: boolean
+  /** «EPP sin certificación registrada…», «Capacitación de EPP pendiente (art. 13 DS 44)…». */
+  messages: string[]
+  trainingPending: boolean
+}

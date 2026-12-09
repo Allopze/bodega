@@ -5,8 +5,8 @@ import {resolveWorksiteScope} from "@/lib/auth/scope"
 import {PageContainer} from "@/components/ui/page-container"
 import {ExportLink} from "@/components/ui/export-button"
 import {Breadcrumbs, PageHeader} from "@/components/ui/page-header"
-import {listEppCoverageGaps, listEppProductFamiliesForRequirement, listEppRequirements, listEppTypesForRequirement, listRequirementWorksites, getEppCoverageDataHealth} from "@/lib/services/prevention-epp"
-import {canCreateEppRequirement, isEvaluableScope} from "@/lib/prevention/epp"
+import {listEppCoverageGaps, listEppPositionsForRequirement, listEppProductFamiliesForRequirement, listEppRequirements, listEppTypesForRequirement, listMiperHazardsForRequirement, listRequirementWorksites, getEppCoverageDataHealth} from "@/lib/services/prevention-epp"
+import {canCreateEppRequirement, isEvaluableScope, isLegacyPositionRequirement} from "@/lib/prevention/epp"
 import {EppTabs} from "./epp-tabs"
 import {NewRequirementDialog} from "./epp-dialogs"
 import {CoverageDataHealth} from "./coverage-data-health"
@@ -26,16 +26,19 @@ export default async function EppPreventivoPage() {
     permissions: session.user.permissions,
   }
   const canManage = session.user.permissions.includes("prevention:epp:manage")
-  // Global y por cargo no llevan faena: el servidor sólo los acepta con alcance total.
+  // Global (y por cargo sin faena) rigen en todas las faenas: el servidor sólo los acepta con alcance total.
+  // Quien ve sólo su faena declara por faena o por cargo dentro de su faena (FR-13).
   const allowOrgWideScopes = access.scope.mode === "all"
 
-  const [gaps, requirements, eppTypes, families, worksites, dataHealth] = await Promise.all([
+  const [gaps, requirements, eppTypes, families, worksites, dataHealth, positions, hazards] = await Promise.all([
     listEppCoverageGaps(access),
     listEppRequirements(access),
     listEppTypesForRequirement(access),
     listEppProductFamiliesForRequirement(access),
     canManage ? listRequirementWorksites(access) : Promise.resolve([]),
     getEppCoverageDataHealth(access),
+    canManage ? listEppPositionsForRequirement(access) : Promise.resolve([]),
+    canManage ? listMiperHazardsForRequirement(access) : Promise.resolve([]),
   ])
 
   return (
@@ -52,7 +55,7 @@ export default async function EppPreventivoPage() {
           <div className="flex items-center gap-2">
             <ExportLink href="/api/prevencion/epp/export" label="Exportar cobertura" />
             {canCreateEppRequirement({ canManage, eppTypes, worksites, allowOrgWideScopes }) && (
-              <NewRequirementDialog eppTypes={eppTypes} families={families} worksites={worksites} allowOrgWideScopes={allowOrgWideScopes} />
+              <NewRequirementDialog eppTypes={eppTypes} families={families} worksites={worksites} allowOrgWideScopes={allowOrgWideScopes} positions={positions} hazards={hazards} />
             )}
           </div>
         }
@@ -76,12 +79,18 @@ export default async function EppPreventivoPage() {
           preferredFamilyName: row.preferredFamilyName,
           isEvaluable: isEvaluableScope(row.requirement.scopeType),
           hasWorksite: row.requirement.worksiteId !== null,
+          worksiteId: row.requirement.worksiteId,
+          legacyPosition: isLegacyPositionRequirement(row.requirement),
+          riskEntryId: row.requirement.riskEntryId,
+          riskHazardLabel: row.requirement.riskEntryId ? (row.riskHazard?.trim() || row.riskHazardCode || "Peligro citado") : null,
         }))}
         eppTypes={eppTypes}
         families={families}
         worksites={worksites}
         canManage={canManage}
         allowOrgWideScopes={allowOrgWideScopes}
+        positions={positions}
+        hazards={hazards}
       />
       <PdtpScheduledActivityPanelServer connectorKey="epp" />
     </PageContainer>

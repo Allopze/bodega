@@ -29,9 +29,17 @@ vi.mock("@/lib/services/deliveries", () => ({
   registerWorkerStockDeliveryOnce: mockRegisterWorkerStock,
 }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
+// Los avisos (certificación, capacitación) leen la base: aquí no hay.
+const mockAdvisories = vi.hoisted(() => vi.fn(async (): Promise<import("@/lib/services/epp-delivery-advisories").DeliveryAdvisories> => ({ uncertified: [], newFamilies: [], trainingPending: false })))
+vi.mock("@/lib/services/epp-delivery-advisories", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/epp-delivery-advisories")>()),
+  getDeliveryAdvisories: mockAdvisories,
+}))
 
 import { registerWorkerDeliveryAction } from "@/app/(app)/entregas/actions"
 import { earliestDeliveryDate, MAX_DELIVERY_BACKDATING_DAYS } from "@/lib/validation/operations"
+
+const SIGNATURE_MESSAGE = "Falta la firma de la persona que recibe: fírmala en pantalla, sube el impreso firmado o indica por qué no pudo firmar."
 
 function makeSession(overrides: Partial<Session["user"]> = {}): Session {
   return {
@@ -56,6 +64,10 @@ function makeFormData(overrides: Record<string, string> = {}): FormData {
   fd.set("sourceWorksiteId", "ws-1")
   fd.set("workerId", "w-1")
   fd.set("itemsJson", JSON.stringify([{ productId: "prod-1", quantity: 2, requestItemId: "ri-1" }]))
+  // PER-09: la entrega a una persona lleva la firma de quien recibe («no pudo firmar» también cuenta).
+  fd.set("firmaTrabajador.method", "no_pudo_firmar")
+  fd.set("firmaTrabajador.signerName", "Andrea Rojas")
+  fd.set("firmaTrabajador.unableReason", "No pudo firmar en pantalla")
   for (const [k, v] of Object.entries(overrides)) {
     if (v === "") fd.delete(k)
     else fd.set(k, v)
@@ -194,5 +206,86 @@ describe("registerWorkerDeliveryAction", () => {
     expect(res.ok).toBe(false)
     expect(res.fieldErrors?.deliveredAt).toBeDefined()
     expect(mockRegisterWorkerStock).not.toHaveBeenCalled()
+  })
+
+  /* PER-09: sin firma de la persona que recibe la entrega se rechaza. */
+  it("sin firma deja decidir al servicio, que la exige sólo si la entrega lleva EPP", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    mockRegisterWorkerStock.mockRejectedValueOnce(new Error(SIGNATURE_MESSAGE))
+    const fd = makeFormData()
+    for (const key of ["method", "signerName", "unableReason"]) fd.delete(`firmaTrabajador.${key}`)
+    const res = await registerWorkerDeliveryAction({ ok: false, message: "" }, fd)
+    expect(mockRegisterWorkerStock).toHaveBeenCalledWith(
+      expect.objectContaining({ signature: null, requireSignature: true }),
+      expect.anything(),
+      expect.anything(),
+    )
+    expect(res.ok).toBe(false)
+    expect(res.message).toBe(SIGNATURE_MESSAGE)
+  })
+
+  it("entrega la firma al servicio y le pide exigirla", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    mockRegisterWorkerStock.mockResolvedValueOnce({ deliveryId: "del-1", replayed: false })
+    await registerWorkerDeliveryAction({ ok: false, message: "" }, makeFormData())
+    expect(mockRegisterWorkerStock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        signature: expect.objectContaining({ method: "no_pudo_firmar", signerName: "Andrea Rojas" }),
+        requireSignature: true,
+        initialLoad: false,
+      }),
+      expect.anything(),
+      expect.anything(),
+    )
+  })
+
+  /* FR-14: carga inicial. */
+  it("la casilla «Carga inicial» no sirve a quien no gestiona EPP ni anula entregas", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    const res = await registerWorkerDeliveryAction({ ok: false, message: "" }, makeFormData({ initialLoad: "on" }))
+    expect(res.ok).toBe(false)
+    expect(res.message).toMatch(/carga inicial/i)
+    expect(mockRegisterWorkerStock).not.toHaveBeenCalled()
+  })
+
+  it("una carga inicial con permiso pasa sin tope de 90 días y sin firma", async () => {
+    const old = addDaysToPlainDate(todayInChile(), -400)
+    mockAuthFn.mockResolvedValueOnce(makeSession({ permissions: ["deliveries:create", "prevention:epp:manage"] }))
+    mockRegisterWorkerStock.mockResolvedValueOnce({ deliveryId: "del-carga", replayed: false })
+    const fd = makeFormData({ initialLoad: "on", deliveredAt: old })
+    for (const key of ["method", "signerName", "unableReason"]) fd.delete(`firmaTrabajador.${key}`)
+    const res = await registerWorkerDeliveryAction({ ok: false, message: "" }, fd)
+    expect(res.ok).toBe(true)
+    expect(res.message).toMatch(/carga inicial/i)
+    expect(mockRegisterWorkerStock).toHaveBeenCalledWith(
+      expect.objectContaining({ initialLoad: true, deliveredAt: old, signature: null }),
+      expect.anything(),
+      expect.anything(),
+    )
+  })
+
+  it("una carga inicial tampoco puede fecharse en el futuro", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession({ permissions: ["deliveries:create", "deliveries:void"] }))
+    const res = await registerWorkerDeliveryAction(
+      { ok: false, message: "" },
+      makeFormData({ initialLoad: "on", deliveredAt: addDaysToPlainDate(todayInChile(), 1) }),
+    )
+    expect(res.ok).toBe(false)
+    expect(res.fieldErrors?.deliveredAt).toBeDefined()
+    expect(mockRegisterWorkerStock).not.toHaveBeenCalled()
+  })
+
+  it("agrega los avisos de certificación y capacitación al mensaje de éxito", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    mockRegisterWorkerStock.mockResolvedValueOnce({ deliveryId: "del-1", replayed: false })
+    mockAdvisories.mockResolvedValueOnce({
+      uncertified: [{ productId: "prod-1", productName: "Casco" }],
+      newFamilies: [{ familyId: "fam-1", familyName: "Casco" }],
+      trainingPending: true,
+    })
+    const res = await registerWorkerDeliveryAction({ ok: false, message: "" }, makeFormData())
+    expect(res.ok).toBe(true)
+    expect(res.message).toContain("EPP sin certificación registrada: Casco")
+    expect(res.message).toContain("Capacitación de EPP pendiente (art. 13 DS 44)")
   })
 })

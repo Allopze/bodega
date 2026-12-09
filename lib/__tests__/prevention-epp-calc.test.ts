@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { computeEppCoverageGaps, requirementApplies, type EppDeliveryRow, type EppRequirementRow, type EppWorkerRow } from "@/lib/prevention/epp"
+import { computeEppCoverageGaps, eppDeliveryDetails, requirementApplies, type EppDeliveryRow, type EppRequirementRow, type EppWorkerRow } from "@/lib/prevention/epp"
 
 const worker = (over: Partial<EppWorkerRow> = {}): EppWorkerRow => ({
   id: "w1", firstName: "Ana", lastName: "Pérez", position: "operador", worksiteId: "ws-a", isActive: true, ...over,
@@ -76,5 +76,54 @@ describe("cobertura de EPP", () => {
   it("un requisito por tarea nunca produce brecha estática, aunque no haya entrega", () => {
     const req = requirement({ scopeType: "task", scopeValue: "izaje" })
     expect(computeEppCoverageGaps({ workers: [worker()], requirements: [req], deliveries: [], asOf: "2026-07-20" })).toEqual([])
+  })
+})
+
+describe("requisito por cargo del catálogo y brechas (PER-08, PER-20, PER-21)", () => {
+  it("calza por positionId aunque el texto del cargo sea distinto", async () => {
+    const req = requirement({ scopeType: "position", scopeValue: "Mecánico de taller", positionId: "wp-1" })
+    expect(requirementApplies(req, worker({ position: "Mecánico", positionId: "wp-1" }))).toBe(true)
+    expect(requirementApplies(req, worker({ position: "Mecánico de taller", positionId: "wp-2" }))).toBe(false)
+  })
+
+  it("el requisito antiguo por texto sigue funcionando", () => {
+    const req = requirement({ scopeType: "position", scopeValue: "Soldador" })
+    expect(requirementApplies(req, worker({ position: "soldador" }))).toBe(true)
+    expect(requirementApplies(req, worker({ position: "operador" }))).toBe(false)
+  })
+
+  it("un requisito por cargo con faena no aplica en otra faena", () => {
+    const req = requirement({ scopeType: "position", scopeValue: "Soldador", positionId: "wp-1", worksiteId: "ws-a" })
+    expect(requirementApplies(req, worker({ positionId: "wp-1", worksiteId: "ws-a" }))).toBe(true)
+    expect(requirementApplies(req, worker({ positionId: "wp-1", worksiteId: "ws-b" }))).toBe(false)
+  })
+
+  it("rotula el rigor y sugiere un plazo de 15 días", async () => {
+    const m = await import("@/lib/prevention/epp")
+    expect(m.eppEnforcementLabel("blocking")).toBe("Exige regularizar")
+    expect(m.eppEnforcementLabel("warning")).toBe("Advertencia")
+    expect(m.suggestedEppCapaDate("2026-12-09")).toBe("2026-12-24")
+  })
+
+  it("sugiere el cargo del catálogo para un texto antiguo", async () => {
+    const m = await import("@/lib/prevention/epp")
+    const positions = [{ id: "wp-1", name: "Mecánico de taller", aliases: [] }, { id: "wp-2", name: "Soldador", aliases: [] }] as never
+    expect(m.suggestPositionsForText("Mecánico", positions)[0]?.id).toBe("wp-1")
+    expect(m.suggestPositionsForText("x", positions)).toEqual([])
+  })
+})
+
+describe("eppDeliveryDetails (PER-09 / PER-10)", () => {
+  it("redacta marca, modelo y certificación de los EPP y no repite familias iguales", () => {
+    const helmet = { isEpp: true, brand: "MSA", model: "V-Gard", certification: "ISP 123" }
+    expect(eppDeliveryDetails([helmet, helmet])).toEqual({ details: "Marca MSA · Modelo V-Gard · Cert. ISP 123", missingCertification: false })
+  })
+
+  it("avisa el EPP sin certificación e ignora lo que no es EPP", () => {
+    expect(eppDeliveryDetails([
+      { isEpp: true, brand: "3M", model: null, certification: "  " },
+      { isEpp: false, brand: "Acme", model: "X", certification: null },
+    ])).toEqual({ details: "Marca 3M", missingCertification: true })
+    expect(eppDeliveryDetails([{ isEpp: false, brand: null, model: null, certification: null }])).toEqual({ details: null, missingCertification: false })
   })
 })

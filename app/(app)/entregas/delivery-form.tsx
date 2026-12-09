@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Plus, Trash, Warning } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
@@ -25,13 +26,16 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { MetaBadge } from "@/components/states/state-badge"
+import { Callout } from "@/components/ui/callout"
+import { SignatureCapture } from "@/components/prevention/signature-capture"
 import { formatQty, quantityStep } from "@/lib/utils"
 import { buildWorkerSearchText } from "./worker-search"
 import { buildDeliveryStockGroups, requiresSizeChoice } from "./delivery-size-options"
 import { earliestDeliveryDate, MAX_DELIVERY_BACKDATING_DAYS } from "@/lib/validation/operations"
-import { registerWorkerDeliveryAction } from "./actions"
+import { deliveryAdvisoriesAction, registerWorkerDeliveryAction } from "./actions"
 import type {
   DeliveryStockProductOption,
+  DeliveryAdvisoriesResult,
   DeliveryWorkerOption,
   DeliveryWorksiteOption,
 } from "./delivery-form.types"
@@ -130,6 +134,12 @@ export function DeliveryForm({
       : ""
   })
   const [lines, setLines] = React.useState<DeliveryLine[]>([])
+  // PER-09: la firma de la persona que recibe es obligatoria, salvo en la carga inicial.
+  const [signatureReady, setSignatureReady] = React.useState(false)
+  const [signatureKey, setSignatureKey] = React.useState(0)
+  // FR-14: «Carga inicial» sólo la ofrece el servidor a quien tiene el permiso.
+  const [initialLoad, setInitialLoad] = React.useState(false)
+  const [advisories, setAdvisories] = React.useState<DeliveryAdvisoriesResult | null>(null)
   const formRef = React.useRef<HTMLFormElement>(null)
   useEnterAdvancesFields(formRef)
   // El éxito se atiende aquí y no en un efecto: el padre pasa `onSuccess` en
@@ -154,6 +164,10 @@ export function DeliveryForm({
       setPendingGroupKey("")
       setPendingProductId("")
       setPendingQuantity("")
+      // Cada entrega es una firma nueva, y la carga inicial se vuelve a marcar a propósito.
+      setSignatureKey((current) => current + 1)
+      setSignatureReady(false)
+      setInitialLoad(false)
       onSuccess?.()
     } else if (result.ok === false && result.message && result !== INITIAL_STATE) {
       toast.error(result.message)
@@ -166,6 +180,11 @@ export function DeliveryForm({
     () => stockProducts.filter((product) => product.sourceWorksiteId === sourceWorksiteId && product.stockQuantity > 0),
     [sourceWorksiteId, stockProducts],
   )
+  // PER-09: la firma respalda la entrega de EPP; sin EPP en la entrega no se pide.
+  const linesIncludeEpp = lines.some((line) => availableStock.find((candidate) => candidate.productId === line.productId)?.isEpp)
+  // Si se quita el último EPP, el captador se desmonta: su «lista» no debe
+  // sobrevivir a la próxima vez que aparezca vacío.
+  if (!linesIncludeEpp && signatureReady) setSignatureReady(false)
   // Primero va "¿a quién le entrego?": se busca en todo el padrón visible, con
   // los de la bodega abierta arriba. Elegir al trabajador decide la bodega.
   const orderedWorkers = React.useMemo(
@@ -187,6 +206,15 @@ export function DeliveryForm({
     [availableStock, selectedWorker],
   )
   const addedProductIds = React.useMemo(() => new Set(lines.map((line) => line.productId)), [lines])
+  // PER-09 / PER-10: avisos de certificación y de capacitación, y si se puede marcar la carga inicial.
+  const lineProductKey = lines.map((line) => line.productId).join("|")
+  React.useEffect(() => {
+    let cancelled = false
+    deliveryAdvisoriesAction({ workerId: workerId || null, productIds: lineProductKey ? lineProductKey.split("|") : [] })
+      .then((result) => { if (!cancelled) setAdvisories(result) })
+      .catch(() => { /* Sólo informa: sin conexión se sigue sin avisos. */ })
+    return () => { cancelled = true }
+  }, [workerId, lineProductKey])
   /*
    * ENT-002: el EPP retirado se elige del catálogo de EPP de la bodega, no del
    * stock disponible. Lo que vuelve usado normalmente ya no tiene existencias
@@ -377,7 +405,9 @@ export function DeliveryForm({
           required
           // ENT-003 (auditoría 2026-09-14): decía "cualquier fecha pasada", y
           // era literal: una entrega podía fecharse en un período ya informado.
-          helper={`Por defecto hoy. Se admite hasta ${MAX_DELIVERY_BACKDATING_DAYS} días de retroactividad (desde el ${earliestDeliveryDate(today)}).`}
+          helper={initialLoad
+            ? "Carga inicial: usa la fecha real del papel, sin tope hacia atrás."
+            : `Por defecto hoy. Se admite hasta ${MAX_DELIVERY_BACKDATING_DAYS} días de retroactividad (desde el ${earliestDeliveryDate(today)}).`}
           error={state.fieldErrors?.deliveredAt?.[0]}
         >
           <DatePicker
@@ -388,7 +418,7 @@ export function DeliveryForm({
             ariaLabel="Fecha de entrega"
             value={deliveredAt}
             onChange={setDeliveredAt}
-            min={earliestDeliveryDate(today)}
+            min={initialLoad ? undefined : earliestDeliveryDate(today)}
             max={today}
             error={Boolean(state.fieldErrors?.deliveredAt?.[0])}
           />
@@ -629,6 +659,49 @@ export function DeliveryForm({
         )}
       </section>
 
+      {advisories && advisories.messages.length > 0 && lines.length > 0 && (
+        <Callout tone="warning" title="Avisos de esta entrega (no impiden registrarla)">
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {advisories.messages.map((message) => <li key={message}>{message}</li>)}
+          </ul>
+          {advisories.trainingPending && (
+            <Link href="/prevencion/capacitacion" className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline sm:min-h-0">
+              Registrar la sesión de capacitación de EPP
+            </Link>
+          )}
+        </Callout>
+      )}
+
+      {advisories?.canInitialLoad && (
+        <div className="[&_label]:w-full max-sm:[&_label]:min-h-11 [&_input]:h-5 [&_input]:w-5 [&_span]:text-sm">
+          <Checkbox
+            checked={initialLoad}
+            onChange={(event) => setInitialLoad(event.target.checked)}
+            label="Carga inicial (historial anterior a la plataforma): sin tope de fecha y sin firma"
+          />
+          <input type="hidden" name="initialLoad" value={initialLoad ? "on" : ""} />
+        </div>
+      )}
+
+      {initialLoad ? (
+        <Callout tone="info">
+          La entrega queda marcada como «Carga inicial». El respaldo es el papel histórico firmado: súbelo como comprobante.
+        </Callout>
+      ) : linesIncludeEpp && (
+        <div>
+          <SignatureCapture
+            key={`${signatureKey}-${workerId}`}
+            name="firmaTrabajador"
+            title="Firma de la persona que recibe"
+            defaultSignerName={selectedWorker?.name ?? ""}
+            onChange={(value) => setSignatureReady(value !== null)}
+          />
+          {state.fieldErrors?.firmaTrabajador?.[0] && (
+            <p role="alert" className="mt-1 text-sm text-[var(--color-danger-ink)]">{state.fieldErrors.firmaTrabajador[0]}</p>
+          )}
+        </div>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Comprobante" htmlFor="deliveryProofFile" helper="PDF, JPG o PNG. Opcional.">
           <FileInput id="deliveryProofFile" name="proofFile" accept="application/pdf,image/jpeg,image/png" disabled={lines.length === 0} />
@@ -661,7 +734,7 @@ export function DeliveryForm({
           loadingLabel="Guardando…"
           variant="primary"
           className="max-sm:min-h-11 max-sm:flex-1"
-          disabled={!sourceWorksiteId || !workerId || lines.length === 0 || lines.some((line) => {
+          disabled={!sourceWorksiteId || !workerId || lines.length === 0 || (!initialLoad && linesIncludeEpp && !signatureReady) || lines.some((line) => {
             const product = availableStock.find((candidate) => candidate.productId === line.productId)
             // ENT-002: una devolución declarada a medias —cantidad sin
             // producto o sin motivo— la rechaza el servidor; no dejar enviarla
