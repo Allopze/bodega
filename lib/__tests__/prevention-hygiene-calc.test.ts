@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import {
+  ACTION_LEVEL_DEFAULT_LABEL,
+  NOISE_BASIS_LABEL,
   assessMeasurement,
+  formatActionLevel,
+  isNoiseUnit,
+  resolveActionLevel,
   deriveSurveillanceObligation,
   nextSurveillanceDate,
   summarizeExposureAnonymized,
@@ -40,6 +45,36 @@ describe("comparación de una medición contra el límite", () => {
 
   it("un valor cero está bajo el nivel de acción", () => {
     expect(assessMeasurement(0, agent).outcome).toBe("below_action")
+  })
+})
+
+describe("nivel de acción en la unidad del agente (RIE-18)", () => {
+  const noise = { permissibleLimit: 85, actionLevelFactor: 0.5, actionLevelValue: 82 }
+
+  it("el valor escrito manda sobre el factor", () => {
+    expect(resolveActionLevel(noise)).toEqual({ value: 82, isDefault: false })
+    expect(assessMeasurement(81, noise)).toMatchObject({ outcome: "below_action", actionLevel: 82, actionLevelIsDefault: false })
+    expect(assessMeasurement(83, noise)).toMatchObject({ outcome: "above_action", triggersSurveillance: true })
+  })
+
+  it("sin valor escrito cae al factor anterior y lo marca como por defecto", () => {
+    expect(resolveActionLevel({ permissibleLimit: 85, actionLevelFactor: 0.5 })).toEqual({ value: 42.5, isDefault: true })
+    expect(resolveActionLevel({ permissibleLimit: 85, actionLevelFactor: 0.5, actionLevelValue: null }).isDefault).toBe(true)
+    expect(assessMeasurement(81, { permissibleLimit: 85, actionLevelFactor: 0.5 })).toMatchObject({ outcome: "above_action", actionLevelIsDefault: true })
+  })
+
+  it("sin límite no hay nivel que derivar del factor", () => {
+    expect(resolveActionLevel({ permissibleLimit: null, actionLevelFactor: 0.5 })).toEqual({ value: null, isDefault: true })
+  })
+
+  it("la ficha y la fila de medición muestran el mismo valor, con la base del ruido", () => {
+    expect(isNoiseUnit("dB(A)")).toBe(true)
+    expect(isNoiseUnit("mg/m3")).toBe(false)
+    const level = formatActionLevel({ ...noise, unit: "dB(A)" })
+    expect(level).toEqual({ text: `82 dB(A) · ${NOISE_BASIS_LABEL}`, isDefault: false })
+    expect(formatActionLevel({ permissibleLimit: 85, actionLevelFactor: 0.5, unit: "dB(A)" }).isDefault).toBe(true)
+    expect(ACTION_LEVEL_DEFAULT_LABEL).toBe("Por defecto: revisar")
+    expect(formatActionLevel({ permissibleLimit: null, actionLevelFactor: 0.5, unit: "mg/m3" })).toEqual({ text: "—", isDefault: false })
   })
 })
 

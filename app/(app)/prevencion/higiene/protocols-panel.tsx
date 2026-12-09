@@ -23,6 +23,7 @@ import {
 import type { PdtpPeriod } from "@/lib/services/pdtp/period"
 import { recordHygieneMeasurementSlotStatusAction, setProtocolApplicabilityAction } from "./actions"
 import { OperationMessage } from "@/components/prevention/operation-message"
+import { PreventionTerm } from "@/components/prevention/prevention-term"
 
 export interface ApplicabilityRow {
   worksiteId: string
@@ -39,6 +40,16 @@ export interface ApplicabilityRow {
  * hecha, la fecha y el GES de la medición que la cumplió (los usa la lista por faena).
  */
 export type MeasurementSlotRow = ProgramSlotRow & { worksiteId: string; measuredOn: string | null; groupCode: string | null }
+
+/** RIE-20: una cita que la skill de normativa no respalda se rotula «No verificado», no se muestra como firme. */
+function ProtocolBasis({ basis, verified }: { basis: string; verified: boolean }) {
+  return (
+    <>
+      {basis}
+      {!verified && <span className="ml-1 whitespace-nowrap font-medium text-[var(--color-warning-ink)]">· No verificado</span>}
+    </>
+  )
+}
 
 function statusVariant(status: ProtocolApplicabilityStatus): "success" | "outline" | "warning" {
   if (status === "applicable") return "success"
@@ -102,7 +113,7 @@ export function ProtocolsPanel({
         <div>
           <h2 id="hygiene-n45-heading" className="text-sm font-semibold">Evaluación cuantitativa por mutual</h2>
           <p className="text-xs text-[var(--color-text-subtle)]">
-            Actividad N°45 del programa anual. La cumple la primera medición del año en esta faena, con su informe de laboratorio adjunto.
+            Actividad <PreventionTerm term="N°">N°45</PreventionTerm> del programa anual. La cumple la primera medición del año en esta faena, con su informe de laboratorio adjunto.
           </p>
         </div>
         <ProgramSlotList
@@ -143,9 +154,9 @@ export function ProtocolsPanel({
               const row = scoped.find((entry) => entry.protocolCode === item.code)
               return (
                 <TableRow key={item.code}>
-                  <TableCell className="font-medium">{item.shortName}</TableCell>
+                  <TableCell className="font-medium"><PreventionTerm term={item.shortName} /></TableCell>
                   <TableCell className="text-sm">{item.name}</TableCell>
-                  <TableCell className="text-xs text-[var(--color-text-muted)]">{item.legalBasis}</TableCell>
+                  <TableCell className="text-xs text-[var(--color-text-muted)]"><ProtocolBasis basis={item.legalBasis} verified={item.legalBasisVerified} /></TableCell>
                   <TableCell>
                     <MetaBadge meta={{ label: PROTOCOL_APPLICABILITY_LABELS[item.status], variant: statusVariant(item.status) }} />
                   </TableCell>
@@ -210,7 +221,7 @@ function DeclareDialog({ target, worksiteId, onClose }: {
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>{target?.shortName}</DialogTitle>
-            <DialogDescription>{protocol?.name} · {protocol?.legalBasis}</DialogDescription>
+            <DialogDescription>{protocol?.name} · {protocol ? <ProtocolBasis basis={protocol.legalBasis} verified={protocol.legalBasisVerified} /> : null}</DialogDescription>
           </DialogHeader>
 
           <Field label="¿Aplica a esta faena?">
@@ -235,13 +246,15 @@ function DeclareDialog({ target, worksiteId, onClose }: {
           </Field>
 
           {status === "applicable" && (
-            <Field label="Periodicidad de reevaluación (meses)">
+            <Field label="Periodicidad de reevaluación (meses)" hint={protocol?.periodicityVerified === false ? "Verificar con el organismo administrador antes de fijarla." : undefined}>
               <Input
                 name="periodicityMonths"
                 type="number"
                 min={1}
                 max={120}
-                defaultValue={target?.row ? undefined : protocol?.defaultPeriodicityMonths}
+                // Sin respaldo de la periodicidad (psicosocial), no se preselecciona: se confirma con el organismo administrador.
+                required={protocol?.periodicityVerified === false}
+                defaultValue={target?.row ? undefined : protocol?.periodicityVerified === false ? undefined : protocol?.defaultPeriodicityMonths}
               />
             </Field>
           )}

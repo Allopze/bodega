@@ -7,6 +7,8 @@ import { useSafeShellHeader } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { EmptyState } from "@/components/ui/empty-state"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { PreventionTerm } from "@/components/prevention/prevention-term"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import {
@@ -104,7 +106,7 @@ export function HygieneDashboard({
     && (!query || `${item.code} ${item.name} ${item.protocol}`.toLocaleLowerCase("es-CL").includes(query)))
 
   const metrics = [
-    { id: "surveillance", key: "surveillance" as const, tab: "groups" as const, label: "GES bajo vigilancia", value: groups.filter((item) => item.surveillanceRequired).length, detail: "Excedieron nivel de acción o límite" },
+    { id: "surveillance", key: "surveillance" as const, tab: "groups" as const, label: <><PreventionTerm term="GES" /> bajo vigilancia</>, value: groups.filter((item) => item.surveillanceRequired).length, detail: "Excedieron nivel de acción o límite" },
     { id: "above", key: "above_limit" as const, tab: "groups" as const, label: "Sobre el límite", value: groups.filter((item) => item.latestOutcome === "above_limit").length, detail: "Última medición" },
     { id: "notcomparable", key: "not_comparable" as const, tab: "groups" as const, label: "Sin límite declarado", value: groups.filter((item) => item.latestOutcome === "not_comparable").length, detail: "No comparable, no conforme" },
     { id: "overdue", key: "overdue" as const, tab: "programs" as const, label: "Programas con vencidos", value: programs.filter((item) => item.overdue > 0).length, detail: "Vigilancia con control fuera de plazo" },
@@ -178,7 +180,25 @@ export function HygieneDashboard({
           action={canAssess && groups.length === 0 && agents.length > 0 && worksites.length > 0 ? <NewGroupDialog agents={agents} worksites={worksites} /> : undefined}
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+        <>
+        <div className="space-y-3 md:hidden">
+          {filteredGroups.map((item) => (
+            <ResponsiveDataListCard
+              key={item.id}
+              title={<Link href={`/prevencion/higiene/grupos/${item.id}`}>{item.name}</Link>}
+              description={<span className="font-mono">{item.code}</span>}
+              status={item.surveillanceRequired ? <MetaBadge meta={{ label: "Vigilancia requerida", variant: "danger" }} /> : undefined}
+            >
+              <ResponsiveDataListField label="Agente">{item.agentName}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Faena">{item.worksiteName}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Expuestos">{item.memberCount}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Última medición">
+                {item.latestOutcome ? (MEASUREMENT_OUTCOME_LABELS[item.latestOutcome] ?? item.latestOutcome) : "Sin mediciones"}
+              </ResponsiveDataListField>
+            </ResponsiveDataListCard>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -223,6 +243,7 @@ export function HygieneDashboard({
             </TableBody>
           </Table>
         </div>
+        </>
       ))}
 
       {tab === "programs" && (filteredPrograms.length === 0 ? (
@@ -235,7 +256,24 @@ export function HygieneDashboard({
           action={canAssess && programs.length === 0 && worksites.length > 0 ? <NewProgramDialog agents={agents} worksites={worksites} /> : undefined}
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+        <>
+        <div className="space-y-3 md:hidden">
+          {filteredPrograms.map((item) => (
+            <ResponsiveDataListCard
+              key={item.id}
+              title={<Link href={`/prevencion/higiene/programas/${item.id}`}>{item.name}</Link>}
+              description={<span className="font-mono">{item.code}</span>}
+              status={<MetaBadge meta={{ label: PROGRAM_STATUS_LABELS[item.status] ?? item.status, variant: item.status === "active" ? "success" : "outline" }} />}
+            >
+              <ResponsiveDataListField label="Protocolo">{item.protocol}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Faena">{item.worksiteName}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Periodicidad">{item.periodicityMonths} meses</ResponsiveDataListField>
+              <ResponsiveDataListField label="Cobertura">{item.attended} / {item.enrolled}</ResponsiveDataListField>
+              <ResponsiveDataListField label="Vencidos">{item.overdue > 0 ? item.overdue : "—"}</ResponsiveDataListField>
+            </ResponsiveDataListCard>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -270,6 +308,7 @@ export function HygieneDashboard({
             </TableBody>
           </Table>
         </div>
+        </>
       ))}
 
       {tab === "summary" && (
@@ -282,7 +321,21 @@ export function HygieneDashboard({
           {summary.length === 0 ? (
             <EmptyState icon={<Heartbeat size={20} />} title="Sin grupos activos" description="Crea grupos de exposición para ver el panel agregado." />
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+            <>
+            <div className="space-y-3 md:hidden">
+              {summary.map((item) => (
+                <ResponsiveDataListCard key={item.groupId} title={item.groupName} description={item.agentName}>
+                  <ResponsiveDataListField label="Expuestos">{item.exposedCount}</ResponsiveDataListField>
+                  <ResponsiveDataListField label="Última medición">
+                    {item.latestOutcome ? (MEASUREMENT_OUTCOME_LABELS[item.latestOutcome] ?? item.latestOutcome) : "Sin mediciones"}
+                  </ResponsiveDataListField>
+                  <ResponsiveDataListField label="Cobertura de control">
+                    {item.attendanceRate === null ? "Suprimido" : `${item.attendanceRate}%`}
+                  </ResponsiveDataListField>
+                </ResponsiveDataListCard>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -314,6 +367,7 @@ export function HygieneDashboard({
                 </TableBody>
               </Table>
             </div>
+            </>
           )}
         </div>
       )}

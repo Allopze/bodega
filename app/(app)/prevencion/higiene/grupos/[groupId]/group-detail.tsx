@@ -7,13 +7,19 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
   AGENT_TYPE_LABELS,
   MEASUREMENT_OUTCOME_LABELS,
+  ACTION_LEVEL_DEFAULT_LABEL,
+  NOISE_BASIS_LABEL,
   assessMeasurement,
+  formatActionLevel,
+  isNoiseUnit,
   measurementOutcomeBadgeVariant,
 } from "@/lib/prevention/hygiene"
+import { EditActionLevelDialog } from "../../hygiene-dialogs"
 import { addExposureGroupMemberAction, recordExposureMeasurementAction } from "../../actions"
 import { Field } from "@/components/ui/field"
 import { FileInput } from "@/components/ui/file-input"
@@ -38,6 +44,8 @@ interface AgentInfo {
   unit: string
   permissibleLimit: string | null
   actionLevelFactor: string
+  /** RIE-18: nivel de acción en la unidad del agente (manda sobre el factor). */
+  actionLevelValue: string | null
   limitBasis: string
 }
 
@@ -68,7 +76,27 @@ interface WorkerOption {
   position: string | null
 }
 
-export function GroupDetail({ group, worksiteName, agent, members, measurements, eligibleWorkers, canAssess, canMeasure }: {
+function agentLimit(agent: AgentInfo) {
+  return {
+    permissibleLimit: agent.permissibleLimit === null ? null : Number(agent.permissibleLimit),
+    actionLevelFactor: Number(agent.actionLevelFactor),
+    actionLevelValue: agent.actionLevelValue === null ? null : Number(agent.actionLevelValue),
+  }
+}
+
+/** Mismo valor en la ficha y en la medición: sale de `formatActionLevel`, no de un cálculo local. */
+function ActionLevelValue({ agent }: { agent: AgentInfo }) {
+  const level = formatActionLevel({ ...agentLimit(agent), unit: agent.unit }, (value) => formatQty(value, undefined, { maximumFractionDigits: 4 }))
+  return (
+    <>
+      {level.text}
+      {level.isDefault && <span className="mt-0.5 block text-xs font-normal text-[var(--color-warning-ink)]">{ACTION_LEVEL_DEFAULT_LABEL}</span>}
+      {isNoiseUnit(agent.unit) && <span className="mt-0.5 block text-xs font-normal text-[var(--color-text-subtle)]">Se evalúa contra 85 dB(A) lento para 8 h. Verificar el nivel de acción de PREXOR con el organismo administrador.</span>}
+    </>
+  )
+}
+
+export function GroupDetail({ group, worksiteName, agent, members, measurements, eligibleWorkers, canAssess, canMeasure, canManageAgent = false }: {
   group: GroupInfo
   worksiteName: string
   agent: AgentInfo
@@ -77,13 +105,15 @@ export function GroupDetail({ group, worksiteName, agent, members, measurements,
   eligibleWorkers: WorkerOption[]
   canAssess: boolean
   canMeasure: boolean
+  /** `prevention:hygiene:manage`: el catálogo de agentes es global. */
+  canManageAgent?: boolean
 }) {
   const activeMembers = members.filter((item) => !item.leftOn)
   const facts = [
     { label: "Faena", value: worksiteName },
     { label: "Agente", value: `${agent.name} (${AGENT_TYPE_LABELS[agent.agentType] ?? agent.agentType})` },
-    { label: "Límite permisible", value: agent.permissibleLimit ? `${agent.permissibleLimit} ${agent.unit}` : "No comparable: sin límite declarado" },
-    { label: "Nivel de acción", value: agent.permissibleLimit ? `${(Number(agent.permissibleLimit) * Number(agent.actionLevelFactor)).toFixed(4)} ${agent.unit}` : "—" },
+    { label: "Límite permisible", value: agent.permissibleLimit ? `${agent.permissibleLimit} ${agent.unit}${isNoiseUnit(agent.unit) ? ` · ${NOISE_BASIS_LABEL}` : ""}` : "No comparable: sin límite declarado" },
+    { label: "Nivel de acción", value: <ActionLevelValue agent={agent} /> },
     { label: "Fundamento", value: agent.limitBasis },
     { label: "Expuestos activos", value: formatQty(activeMembers.length) },
   ]
@@ -97,6 +127,11 @@ export function GroupDetail({ group, worksiteName, agent, members, measurements,
           </div>
         ))}
       </div>
+      {canManageAgent && (
+        <div className="flex justify-end">
+          <EditActionLevelDialog agentId={agent.id} agentName={agent.name} unit={agent.unit} current={agent.actionLevelValue} />
+        </div>
+      )}
 
       <div className="rounded-lg border border-[var(--color-border)] p-4 text-sm">
         <p><strong>Proceso:</strong> {group.processDescription}</p>
@@ -117,7 +152,16 @@ export function GroupDetail({ group, worksiteName, agent, members, measurements,
         {members.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">Sin integrantes incorporados.</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+          <>
+          <div className="space-y-3 md:hidden">
+            {members.map((member) => (
+              <ResponsiveDataListCard key={member.id} title={member.workerName} description={member.workerPosition ?? undefined}>
+                <ResponsiveDataListField label="Incorporado">{member.joinedOn}</ResponsiveDataListField>
+                <ResponsiveDataListField label="Retirado">{member.leftOn ?? "—"}</ResponsiveDataListField>
+              </ResponsiveDataListCard>
+            ))}
+          </div>
+          <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -140,6 +184,7 @@ export function GroupDetail({ group, worksiteName, agent, members, measurements,
               </TableBody>
             </Table>
           </div>
+          </>
         )}
       </section>
 
@@ -151,7 +196,25 @@ export function GroupDetail({ group, worksiteName, agent, members, measurements,
         {measurements.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">Sin mediciones registradas.</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+          <>
+          <div className="space-y-3 md:hidden">
+            {measurements.map((item) => (
+              <ResponsiveDataListCard
+                key={item.id}
+                title={`${item.value} ${item.unit}`}
+                description={item.measuredOn}
+                status={<MetaBadge meta={{ label: `${MEASUREMENT_OUTCOME_LABELS[item.outcome] ?? item.outcome}`, variant: measurementOutcomeBadgeVariant(item.outcome) }} />}
+              >
+                <ResponsiveDataListField label="Límite / nivel de acción" className="col-span-2">
+                  {item.permissibleLimitSnapshot ? `${item.permissibleLimitSnapshot} / ${item.actionLevelSnapshot} ${item.unit}` : "Sin límite a la fecha"}
+                  {isNoiseUnit(item.unit) && ` · ${NOISE_BASIS_LABEL}`}
+                </ResponsiveDataListField>
+                <ResponsiveDataListField label="Método">{item.method}{item.laboratoryName && ` · ${item.laboratoryName}`}</ResponsiveDataListField>
+                <ResponsiveDataListField label="Equipo">{item.equipmentTag}</ResponsiveDataListField>
+              </ResponsiveDataListCard>
+            ))}
+          </div>
+          <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -170,6 +233,7 @@ export function GroupDetail({ group, worksiteName, agent, members, measurements,
                     <TableCell className="text-right font-mono text-sm tabular-nums">{item.value} {item.unit}</TableCell>
                     <TableCell className="text-sm tabular-nums">
                       {item.permissibleLimitSnapshot ? `${item.permissibleLimitSnapshot} / ${item.actionLevelSnapshot} ${item.unit}` : "Sin límite a la fecha"}
+                      {isNoiseUnit(item.unit) && <span className="block text-xs text-[var(--color-text-subtle)]">{NOISE_BASIS_LABEL}</span>}
                     </TableCell>
                     <TableCell><MetaBadge meta={{ label: `${MEASUREMENT_OUTCOME_LABELS[item.outcome] ?? item.outcome}`, variant: measurementOutcomeBadgeVariant(item.outcome) }} /></TableCell>
                     <TableCell className="text-sm">{item.method}{item.laboratoryName && ` · ${item.laboratoryName}`}</TableCell>
@@ -179,6 +243,7 @@ export function GroupDetail({ group, worksiteName, agent, members, measurements,
               </TableBody>
             </Table>
           </div>
+          </>
         )}
       </section>
     </div>
@@ -272,10 +337,7 @@ function AddMeasurementDialog({ groupId, agent }: { groupId: string; agent: Agen
   }
   const operation = useOperation()
   const preview = value.trim() && !Number.isNaN(Number(value))
-    ? assessMeasurement(Number(value), {
-      permissibleLimit: agent.permissibleLimit === null ? null : Number(agent.permissibleLimit),
-      actionLevelFactor: Number(agent.actionLevelFactor),
-    })
+    ? assessMeasurement(Number(value), agentLimit(agent))
     : null
     function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()

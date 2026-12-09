@@ -21,8 +21,18 @@ export interface MinsalProtocol {
   name: string
   shortName: string
   legalBasis: string
+  /**
+   * RIE-20: `true` sólo si la skill de normativa respalda la cita. Una cita sin
+   * respaldo se muestra rotulada «No verificado» en vez de como fuente firme.
+   */
+  legalBasisVerified: boolean
   /** Periodicidad de reevaluación sugerida, en meses. */
   defaultPeriodicityMonths: number
+  /**
+   * `false` cuando la periodicidad no tiene respaldo (psicosocial: «Verificar»
+   * con el organismo administrador): la pantalla no la preselecciona.
+   */
+  periodicityVerified: boolean
   /** Tipo de agente con el que suele emparejarse, sólo como ayuda de la UI. */
   agentTypeHint: "chemical" | "physical" | "biological" | "ergonomic" | "psychosocial"
 }
@@ -32,16 +42,20 @@ export const MINSAL_PROTOCOLS: readonly MinsalProtocol[] = [
     code: "prexor",
     name: "Protocolo de exposición ocupacional a ruido",
     shortName: "PREXOR",
-    legalBasis: "Res. Ex. 1433/2022 MINSAL · DS 594 art. 70",
+    legalBasis: "Protocolo PREXOR (MINSAL) · DS 594 art. 75",
+    legalBasisVerified: true,
     defaultPeriodicityMonths: 12,
+    periodicityVerified: true,
     agentTypeHint: "physical",
   },
   {
     code: "psicosocial",
     name: "Protocolo de vigilancia de riesgos psicosociales en el trabajo",
     shortName: "CEAL-SM / SUSESO",
-    legalBasis: "Res. Ex. 1448/2022 MINSAL · Circular SUSESO",
+    legalBasis: "Res. Ex. 1.448/2022 MINSAL · Compendio SUSESO",
+    legalBasisVerified: true,
     defaultPeriodicityMonths: 24,
+    periodicityVerified: false,
     agentTypeHint: "psychosocial",
   },
   {
@@ -49,7 +63,9 @@ export const MINSAL_PROTOCOLS: readonly MinsalProtocol[] = [
     name: "Plan Nacional de Erradicación de la Silicosis (PLANESI)",
     shortName: "Sílice",
     legalBasis: "PLANESI · DS 594 art. 66",
+    legalBasisVerified: false,
     defaultPeriodicityMonths: 12,
+    periodicityVerified: true,
     agentTypeHint: "chemical",
   },
   {
@@ -57,7 +73,9 @@ export const MINSAL_PROTOCOLS: readonly MinsalProtocol[] = [
     name: "Protocolo de vigilancia para trabajadores expuestos a citostáticos",
     shortName: "Citostáticos",
     legalBasis: "Norma técnica MINSAL",
+    legalBasisVerified: false,
     defaultPeriodicityMonths: 12,
+    periodicityVerified: true,
     agentTypeHint: "chemical",
   },
   {
@@ -65,15 +83,19 @@ export const MINSAL_PROTOCOLS: readonly MinsalProtocol[] = [
     name: "Protocolo de vigilancia para trabajos en ambientes hiperbáricos",
     shortName: "Hiperbaria",
     legalBasis: "DS 3/1985 MINSAL",
+    legalBasisVerified: false,
     defaultPeriodicityMonths: 12,
+    periodicityVerified: true,
     agentTypeHint: "physical",
   },
   {
     code: "frio_calor",
     name: "Protocolo de vigilancia para exposición a frío y calor",
     shortName: "Frío / calor",
-    legalBasis: "DS 594 arts. 96-99 · norma técnica MINSAL",
+    legalBasis: "DS 594 art. 98 bis (desde el 16-01-2026) · arts. 96-98 (TGBH)",
+    legalBasisVerified: true,
     defaultPeriodicityMonths: 12,
+    periodicityVerified: true,
     agentTypeHint: "physical",
   },
   {
@@ -81,7 +103,9 @@ export const MINSAL_PROTOCOLS: readonly MinsalProtocol[] = [
     name: "Protocolo de radiación ultravioleta de origen solar",
     shortName: "UV solar",
     legalBasis: "Ley 20.096 · DS 594 art. 109 bis",
+    legalBasisVerified: false,
     defaultPeriodicityMonths: 12,
+    periodicityVerified: true,
     agentTypeHint: "physical",
   },
   {
@@ -89,7 +113,9 @@ export const MINSAL_PROTOCOLS: readonly MinsalProtocol[] = [
     name: "Norma técnica de identificación y evaluación de factores de riesgo de TMERT-EESS",
     shortName: "TMERT-EESS",
     legalBasis: "Res. Ex. 804/2012 MINSAL · DS 594 art. 110 a.1",
+    legalBasisVerified: false,
     defaultPeriodicityMonths: 12,
+    periodicityVerified: true,
     agentTypeHint: "ergonomic",
   },
 ] as const
@@ -124,6 +150,7 @@ export interface ProtocolCoverage {
   shortName: string
   name: string
   legalBasis: string
+  legalBasisVerified: boolean
   status: ProtocolApplicabilityStatus
   nextAssessmentOn: string | null
   overdue: boolean
@@ -150,6 +177,7 @@ export function summarizeProtocolCoverage(
       shortName: protocol.shortName,
       name: protocol.name,
       legalBasis: protocol.legalBasis,
+      legalBasisVerified: protocol.legalBasisVerified,
       status,
       nextAssessmentOn,
       // Sólo un protocolo aplicable puede estar vencido: uno descartado con

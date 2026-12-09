@@ -63,6 +63,7 @@ export default async function GrupoPage({ params }: { params: Promise<{ groupId:
           unit: detail.agent.unit,
           permissibleLimit: detail.agent.permissibleLimit,
           actionLevelFactor: detail.agent.actionLevelFactor,
+          actionLevelValue: detail.agent.actionLevelValue,
           limitBasis: detail.agent.limitBasis,
         }}
         members={detail.members.map((member) => ({
@@ -91,6 +92,7 @@ export default async function GrupoPage({ params }: { params: Promise<{ groupId:
         }))}
         canAssess={canAssess}
         canMeasure={canMeasure}
+        canManageAgent={auth.user.permissions.includes("prevention:hygiene:manage")}
       />
     </PageContainer>
   )

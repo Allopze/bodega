@@ -103,13 +103,22 @@ const agentSchema = z.object({
   unit: z.string().trim().min(1).max(40),
   permissibleLimit: z.number().positive().nullable().optional(),
   actionLevelFactor: z.number().positive().max(1).default(0.5),
+  /** RIE-18: nivel de acción en la unidad del agente; manda sobre el factor. */
+  actionLevelValue: z.number().positive().nullable().optional(),
   limitBasis: z.string().trim().min(5).max(2000),
   surveillanceProtocol: z.string().trim().max(200).nullable().optional(),
 })
 
+function assertActionLevelWithinLimit(limit: number | null | undefined, actionLevel: number | null | undefined) {
+  if (actionLevel != null && limit != null && actionLevel > limit) {
+    throw new Error("El nivel de acción no puede superar el límite permisible.")
+  }
+}
+
 export async function createExposureAgent(input: unknown, access: HygieneAccess) {
   requireAccess(access, "prevention:hygiene:manage")
   const data = agentSchema.parse(input)
+  assertActionLevelWithinLimit(data.permissibleLimit, data.actionLevelValue)
   const [created] = await db.insert(preventionExposureAgents).values({
     id: `expag-${nanoid()}`,
     code: data.code,
@@ -118,6 +127,7 @@ export async function createExposureAgent(input: unknown, access: HygieneAccess)
     unit: data.unit,
     permissibleLimit: data.permissibleLimit == null ? null : String(data.permissibleLimit),
     actionLevelFactor: String(data.actionLevelFactor),
+    actionLevelValue: data.actionLevelValue == null ? null : String(data.actionLevelValue),
     limitBasis: data.limitBasis,
     surveillanceProtocol: data.surveillanceProtocol ?? null,
     createdByUserId: access.userId,
@@ -125,6 +135,36 @@ export async function createExposureAgent(input: unknown, access: HygieneAccess)
   if (!created) throw new Error("No se pudo registrar el agente.")
   await history(db, { entityType: "agent", entityId: created.id, changeType: "created", reason: data.limitBasis, afterState: created, actorUserId: access.userId })
   return created
+}
+
+/**
+ * RIE-18: fija (o borra, con `null`) el nivel de acción de un agente en su
+ * propia unidad. Las mediciones ya registradas conservan el nivel con que se
+ * evaluaron (`actionLevelSnapshot`).
+ */
+export async function setExposureAgentActionLevel(input: unknown, access: HygieneAccess) {
+  requireAccess(access, "prevention:hygiene:manage")
+  const data = z.object({
+    agentId: z.string().min(1),
+    actionLevelValue: z.number().positive().nullable(),
+  }).parse(input)
+  return db.transaction(async (tx) => {
+    const [agent] = await tx.select().from(preventionExposureAgents)
+      .where(eq(preventionExposureAgents.id, data.agentId)).for("update").limit(1)
+    if (!agent) throw new Error("El agente de exposición no existe.")
+    assertActionLevelWithinLimit(agent.permissibleLimit === null ? null : Number(agent.permissibleLimit), data.actionLevelValue)
+    const [updated] = await tx.update(preventionExposureAgents)
+      .set({ actionLevelValue: data.actionLevelValue === null ? null : String(data.actionLevelValue), updatedAt: nowIso() })
+      .where(eq(preventionExposureAgents.id, data.agentId)).returning()
+    if (!updated) throw new Error("No se pudo actualizar el nivel de acción.")
+    await history(tx, {
+      entityType: "agent", entityId: agent.id, changeType: "action_level_updated",
+      reason: `Nivel de acción de ${agent.name}`,
+      beforeState: { actionLevelValue: agent.actionLevelValue }, afterState: { actionLevelValue: updated.actionLevelValue },
+      actorUserId: access.userId,
+    })
+    return updated
+  })
 }
 
 /* ── Grupos de exposición similar ─────────────────────────────────────────── */
@@ -442,6 +482,7 @@ export async function recordExposureMeasurement(input: unknown, access: HygieneA
     const assessment = assessMeasurement(data.value, {
       permissibleLimit,
       actionLevelFactor: Number(row.agent.actionLevelFactor),
+      actionLevelValue: row.agent.actionLevelValue === null ? null : Number(row.agent.actionLevelValue),
     })
 
     const [created] = await tx.insert(preventionExposureMeasurements).values({

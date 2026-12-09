@@ -54,11 +54,61 @@ export function measurementOutcomeBadgeVariant(outcome: string): "success" | "wa
 export interface AgentLimit {
   permissibleLimit: number | null
   actionLevelFactor: number
+  /**
+   * RIE-18: nivel de acción escrito en la unidad del agente. Si existe, manda
+   * sobre el factor; un decibel no se reduce a «un porcentaje del límite».
+   */
+  actionLevelValue?: number | null
+}
+
+/** Ruido: el límite del DS 594 se expresa en dB(A) lento para una jornada de 8 h (skill §6.4). */
+export const NOISE_LIMIT_DB_A = 85
+export const NOISE_BASIS_LABEL = "dB(A) lento, jornada de 8 h"
+/** El nivel de acción de PREXOR no lo respalda la skill: se confirma con el organismo administrador. */
+export const PREXOR_ACTION_LEVEL_NOTE = "Verificar: el nivel de acción de PREXOR se confirma con el organismo administrador."
+/** Marca cuando el nivel de acción sale del factor anterior y no de un valor escrito. */
+export const ACTION_LEVEL_DEFAULT_LABEL = "Por defecto: revisar"
+
+/** ¿El agente se mide en decibeles? (la unidad lo dice: «dB(A)», «dBA», «dB»). */
+export function isNoiseUnit(unit: string): boolean {
+  return /^\s*db/i.test(unit)
+}
+
+export interface ResolvedActionLevel {
+  value: number | null
+  /** `true` cuando se calculó con el factor anterior (no hay valor escrito). */
+  isDefault: boolean
+}
+
+/**
+ * Nivel de acción de un agente: el valor escrito en su unidad y, si no lo hay,
+ * el factor anterior aplicado al límite (marcado como «por defecto»). Sin
+ * límite no hay nivel que derivar del factor.
+ */
+export function resolveActionLevel(agent: AgentLimit): ResolvedActionLevel {
+  if (agent.actionLevelValue != null && agent.actionLevelValue > 0) {
+    return { value: agent.actionLevelValue, isDefault: false }
+  }
+  if (agent.permissibleLimit === null || agent.permissibleLimit <= 0) return { value: null, isDefault: true }
+  return { value: agent.permissibleLimit * agent.actionLevelFactor, isDefault: true }
+}
+
+/** Texto del nivel de acción de un agente para la ficha y la fila de medición: mismo valor en ambas. */
+export function formatActionLevel(
+  agent: AgentLimit & { unit: string },
+  formatValue: (value: number) => string = (value) => String(value),
+): { text: string; isDefault: boolean } {
+  const level = resolveActionLevel(agent)
+  if (level.value === null) return { text: "—", isDefault: false }
+  const suffix = isNoiseUnit(agent.unit) ? ` · ${NOISE_BASIS_LABEL}` : ""
+  return { text: `${formatValue(level.value)} ${agent.unit}${suffix}`, isDefault: level.isDefault }
 }
 
 export interface MeasurementAssessment {
   outcome: "below_action" | "above_action" | "above_limit" | "not_comparable"
   actionLevel: number | null
+  /** `true` cuando el nivel de acción salió del factor anterior y no de un valor escrito. */
+  actionLevelIsDefault: boolean
   /** `true` cuando el resultado obliga a incorporar el GES a vigilancia. */
   triggersSurveillance: boolean
 }
@@ -76,16 +126,17 @@ export interface MeasurementAssessment {
  */
 export function assessMeasurement(value: number, agent: AgentLimit): MeasurementAssessment {
   if (agent.permissibleLimit === null || agent.permissibleLimit <= 0) {
-    return { outcome: "not_comparable", actionLevel: null, triggersSurveillance: false }
+    return { outcome: "not_comparable", actionLevel: null, actionLevelIsDefault: false, triggersSurveillance: false }
   }
-  const actionLevel = agent.permissibleLimit * agent.actionLevelFactor
+  const level = resolveActionLevel(agent)
+  const actionLevel = level.value as number
   if (value > agent.permissibleLimit) {
-    return { outcome: "above_limit", actionLevel, triggersSurveillance: true }
+    return { outcome: "above_limit", actionLevel, actionLevelIsDefault: level.isDefault, triggersSurveillance: true }
   }
   if (value >= actionLevel) {
-    return { outcome: "above_action", actionLevel, triggersSurveillance: true }
+    return { outcome: "above_action", actionLevel, actionLevelIsDefault: level.isDefault, triggersSurveillance: true }
   }
-  return { outcome: "below_action", actionLevel, triggersSurveillance: false }
+  return { outcome: "below_action", actionLevel, actionLevelIsDefault: level.isDefault, triggersSurveillance: false }
 }
 
 export interface MeasurementRow {

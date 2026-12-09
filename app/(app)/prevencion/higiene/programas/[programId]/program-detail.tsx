@@ -8,7 +8,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { EXAM_WORK_TIME_NOTICE } from "@/lib/prevention/occupational-health"
 import { PROGRAM_STATUS_LABELS, SURVEILLANCE_STATUS_LABELS } from "@/lib/prevention/hygiene"
 import { enrollGroupInSurveillanceAction, recordSurveillanceOutcomeAction } from "../../actions"
 import { Field } from "@/components/ui/field"
@@ -85,6 +87,7 @@ export function ProgramDetail({ program, enrollments, eligibleGroups, canAssess 
       </div>
 
       <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm">{program.legalBasis}</p>
+      <p className="text-sm text-[var(--color-text-muted)]">{EXAM_WORK_TIME_NOTICE}</p>
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
@@ -98,7 +101,27 @@ export function ProgramDetail({ program, enrollments, eligibleGroups, canAssess 
             Sin matrículas. Matricular un grupo deriva su nómina completa desde el GES; después, cada control asistido abre solo el ciclo siguiente.
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+          <>
+          <div className="space-y-3 md:hidden">
+            {enrollments.map((item) => (
+              <ResponsiveDataListCard
+                key={item.id}
+                title={item.workerName}
+                description={item.groupName ?? undefined}
+                status={<MetaBadge meta={{ label: SURVEILLANCE_STATUS_LABELS[item.status] ?? item.status, variant: statusBadgeVariant(item.status) }} />}
+                actions={canAssess && (item.status === "pending" || item.status === "summoned")
+                  ? <OutcomeDialog enrollment={item} periodicityMonths={program.periodicityMonths} />
+                  : undefined}
+              >
+                <ResponsiveDataListField label="Matriculado">{item.enrolledOn}</ResponsiveDataListField>
+                <ResponsiveDataListField label="Vence">{item.dueOn}</ResponsiveDataListField>
+                {(item.status === "absent" || item.status === "exempt") && item.absenceReason && (
+                  <ResponsiveDataListField label="Motivo" className="col-span-2">{item.absenceReason}</ResponsiveDataListField>
+                )}
+              </ResponsiveDataListCard>
+            ))}
+          </div>
+          <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -133,6 +156,7 @@ export function ProgramDetail({ program, enrollments, eligibleGroups, canAssess 
               </TableBody>
             </Table>
           </div>
+          </>
         )}
       </section>
     </div>

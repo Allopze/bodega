@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { AGENT_TYPE_LABELS } from "@/lib/prevention/hygiene"
-import { createExposureAgentAction, createExposureGroupAction, createSurveillanceProgramAction } from "./actions"
+import { createExposureAgentAction, createExposureGroupAction, createSurveillanceProgramAction, setExposureAgentActionLevelAction } from "./actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useControllableDialog, type ControllableDialogProps } from "@/lib/hooks/use-controllable-dialog"
@@ -33,6 +33,7 @@ export function NewAgentDialog(control: ControllableDialogProps = {}) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const limit = String(form.get("permissibleLimit") ?? "").trim()
+    const actionLevel = String(form.get("actionLevelValue") ?? "").trim()
     operation.run(() => createExposureAgentAction({
       code: form.get("code"),
       name: form.get("name"),
@@ -40,6 +41,7 @@ export function NewAgentDialog(control: ControllableDialogProps = {}) {
       unit: form.get("unit"),
       permissibleLimit: limit ? Number(limit) : null,
       actionLevelFactor: Number(form.get("actionLevelFactor")),
+      actionLevelValue: actionLevel ? Number(actionLevel) : null,
       limitBasis: form.get("limitBasis"),
       surveillanceProtocol: String(form.get("surveillanceProtocol") ?? "") || null,
     }), () => setOpen(false))
@@ -66,17 +68,52 @@ export function NewAgentDialog(control: ControllableDialogProps = {}) {
             <Field label="Límite permisible" hint="Opcional. Vacío = no comparable." error={operation.fieldError("permissibleLimit")}>
               <Input name="permissibleLimit" type="number" step="any" min={0} />
             </Field>
-            <Field label="Unidad" error={operation.fieldError("unit")}><Input name="unit" required maxLength={40} placeholder="mg/m³" /></Field>
-            <Field label="Factor nivel de acción" hint="0-1. Ej: 0.5 = 50% del límite." error={operation.fieldError("actionLevelFactor")}>
-              <Input name="actionLevelFactor" type="number" step="any" min={0.01} max={1} defaultValue={0.5} required />
+            <Field label="Unidad" hint="Ruido: dB(A) lento, jornada de 8 h; límite 85 dB(A)." error={operation.fieldError("unit")}><Input name="unit" required maxLength={40} placeholder="mg/m³" /></Field>
+            <Field label="Nivel de acción" hint="En la unidad del agente. Para ruido (PREXOR): Verificar con el organismo administrador." error={operation.fieldError("actionLevelValue")}>
+              <Input name="actionLevelValue" type="number" step="any" min={0} />
             </Field>
           </div>
+          <Field label="Factor de respaldo" hint="Sólo si no escribes el nivel de acción: se aplica al límite (0-1) y queda marcado «Por defecto: revisar»." error={operation.fieldError("actionLevelFactor")}>
+            <Input name="actionLevelFactor" type="number" step="any" min={0.01} max={1} defaultValue={0.5} required />
+          </Field>
           <Field label="Fundamento del límite" hint="Mínimo 5 caracteres. Norma o protocolo de origen." error={operation.fieldError("limitBasis")}>
             <Textarea name="limitBasis" required minLength={5} maxLength={2000} placeholder="DS 594/1999, art. 66" />
           </Field>
           <Field label="Protocolo de vigilancia" hint="Opcional." error={operation.fieldError("surveillanceProtocol")}><Input name="surveillanceProtocol" maxLength={200} /></Field>
           <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Crear agente</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ── Nivel de acción del agente (RIE-18) ──────────────────────────────────── */
+
+export function EditActionLevelDialog({ agentId, agentName, unit, current }: { agentId: string; agentName: string; unit: string; current: string | null }) {
+  const [open, setOpen] = React.useState(false)
+  const operation = useOperation({ onSuccess: () => setOpen(false) })
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const raw = String(new FormData(event.currentTarget).get("actionLevelValue") ?? "").trim()
+    operation.run(() => setExposureAgentActionLevelAction({ agentId, actionLevelValue: raw ? Number(raw) : null }))
+  }
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0">Editar nivel de acción</Button></DialogTrigger>
+      <DialogContent>
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Nivel de acción de {agentName}</DialogTitle>
+            <DialogDescription>
+              Se escribe en la unidad del agente ({unit}). Las mediciones ya registradas conservan el nivel con que se evaluaron.
+            </DialogDescription>
+          </DialogHeader>
+          <Field label={`Nivel de acción (${unit})`} hint="Vacío = vuelve al factor de respaldo, marcado «Por defecto: revisar»." error={operation.fieldError("actionLevelValue")}>
+            <Input name="actionLevelValue" type="number" step="any" min={0} defaultValue={current ?? ""} />
+          </Field>
+          <OperationMessage operation={operation} />
+          <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

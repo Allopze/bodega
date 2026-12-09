@@ -46,6 +46,7 @@ import { IncidentWorkflowPanel } from "./incident-workflow-panel"
 import { Re20WorkspaceShell } from "./re20/re20-workspace-shell"
 import { SensitivePersonForm } from "./sensitive-person-form"
 import { IncidentPeopleEditor } from "./incident-people-editor"
+import { DiepSection } from "./_components/diep-section"
 import { listIncidentRoster } from "@/lib/services/prevention-incident-people"
 import { Re20PwaRegister } from "@/components/pwa/re20-pwa-register"
 import { cardSurface } from "@/components/ui/card"
@@ -307,6 +308,8 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
               currentUserName={session.user.name ?? ""}
             />
 
+            {/* INC-07: la enfermedad profesional lleva DIEP (agente, puesto y exposición), no DIAT. */}
+            {incident.eventType === "suspected_occupational_disease" && <DiepSection incidentId={incident.id} />}
           </div>
 
           <aside className="space-y-5">
