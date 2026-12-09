@@ -181,7 +181,7 @@ export default async function DepartamentoPage() {
               </dl>
               {activeExpert.transitoryArt1 && (
                 <p className="text-sm text-[var(--color-text-muted)]">
-                  Contratado antes del 27-07-2024 bajo el DS 40 (art. 1° transitorio): mantiene su calidad mientras preste esos servicios (Dictamen DT 525/22).
+                  Contratado antes del 27-07-2024 bajo el reglamento anterior (art. 1° transitorio DS 44): mantiene su calidad mientras preste esos servicios (Dictamen DT 525/22).
                 </p>
               )}
             </div>

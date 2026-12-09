@@ -96,7 +96,7 @@ export function RegisterExpertDialog({ categories, contracts, today, hasActive }
           />
           <Checkbox
             name="transitoryArt1"
-            label={`Contratado antes del ${EXPERT_TRANSITORY_CUTOFF.split("-").reverse().join("-")} bajo el DS 40 (art. 1° transitorio)`}
+            label={`Contratado antes del ${EXPERT_TRANSITORY_CUTOFF.split("-").reverse().join("-")} bajo el reglamento anterior (art. 1° transitorio DS 44)`}
           />
           <div className="flex justify-end">
             <SubmitButton label="Registrar" loadingLabel="Registrando…" pending={pending} disabled={!category || !contract} className="min-h-11 sm:min-h-0" />
