@@ -19,8 +19,11 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
+import { Checkbox } from "@/components/ui/checkbox"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { pdtpProgramStatusLabel, pdtpProgramStatusVariant } from "@/lib/prevention/pdtp"
+import { legalRepresentativeStatement, LEGAL_REPRESENTATIVE_ACTING_AS } from "@/lib/prevention/pdtp/legal-representative"
+import type { MinimumContentRow } from "@/lib/prevention/pdtp/minimum-content"
 import {
   activatePdtpProgramAction,
   archivePdtpProgramAction,
@@ -96,6 +99,9 @@ export function ProgramLifecycleControls({
   approvalSteps,
   submitBlockers = [],
   submitWarnings = [],
+  activateBlockers = [],
+  minimumContent = [],
+  companyName,
   yearClose,
   children,
 }: {
@@ -110,12 +116,20 @@ export function ProgramLifecycleControls({
   submitBlockers?: string[]
   /** M-14: avisos que no bloquean el envío (p. ej. actividades periódicas sin planificar). */
   submitWarnings?: string[]
+  /** PRG-01: lo que frena la activación (MIPER vigente sin cubrir). Se anticipa igual que `submitBlockers`. */
+  activateBlockers?: string[]
+  /** PRG-03: contenido mínimo de los arts. 8, 13 y 16; advertencia que no bloquea el envío. */
+  minimumContent?: MinimumContentRow[]
+  /** PRG-02: razón social para la declaración del representante legal. */
+  companyName?: string | null
   /** Sección adicional (p. ej. metadata del documento importado) que se
    *  pliega dentro de la misma tarjeta en vez de vivir en un bloque aparte. */
   children?: React.ReactNode
 }) {
   const router = useRouter()
   const { pending, run } = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
+  // PRG-03: «No aplica» por elemento faltante, con su motivo.
+  const [notApplicable, setNotApplicable] = React.useState<Record<string, string>>({})
   const statusVariant = pdtpProgramStatusVariant(program.status)
   const steps: ApprovalStepProgress[] = approvalSteps ?? [
     {
@@ -155,6 +169,16 @@ export function ProgramLifecycleControls({
             <Callout tone="warning" className="mt-2 max-w-3xl" title="Pendiente antes de enviar a revisión:">
               <ul className="list-disc space-y-0.5 pl-5">
                 {submitBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
+              </ul>
+            </Callout>
+          )}
+          {program.status === "draft" && minimumContent.length > 0 && (
+            <MinimumContentReview rows={minimumContent} reasons={notApplicable} onChange={setNotApplicable} />
+          )}
+          {program.status === "in_review" && activateBlockers.length > 0 && (
+            <Callout tone="warning" className="mt-2 max-w-3xl" title="Pendiente antes de activar:">
+              <ul className="list-disc space-y-0.5 pl-5">
+                {activateBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
               </ul>
             </Callout>
           )}
@@ -199,10 +223,24 @@ export function ProgramLifecycleControls({
               pending={pending}
               disabled={submitBlockers.length > 0}
               disabledReason="Resuelve primero los puntos pendientes listados arriba."
-              onConfirm={() => run(() => submitPdtpProgramForReviewAction(program.id))}
+              onConfirm={() => run(() => submitPdtpProgramForReviewAction(program.id, notApplicable))}
             />
           )}
-          {canDecideCurrentStep && pendingStep && (
+          {canDecideCurrentStep && pendingStep && pendingStep.code === "legal" && (
+            <LegalSignAction
+              label={pendingStep.label}
+              companyName={companyName}
+              pending={pending}
+              onConfirm={(statement) => run(() => decidePdtpApprovalStepAction({
+                programId: program.id,
+                stepId: pendingStep.id,
+                decision: "approved",
+                actingAs: LEGAL_REPRESENTATIVE_ACTING_AS,
+                actingAsStatement: statement,
+              }))}
+            />
+          )}
+          {canDecideCurrentStep && pendingStep && pendingStep.code !== "legal" && (
             <Button size="sm" loading={pending} onClick={() => run(() => decidePdtpApprovalStepAction({
               programId: program.id,
               stepId: pendingStep.id,
@@ -212,7 +250,13 @@ export function ProgramLifecycleControls({
             </Button>
           )}
           {program.status === "in_review" && !pendingStep && permissions.canActivate && (
-            <Button size="sm" loading={pending} onClick={() => run(() => activatePdtpProgramAction(program.id))}>
+            <Button
+              size="sm"
+              loading={pending}
+              disabled={activateBlockers.length > 0}
+              title={activateBlockers.length > 0 ? "Resuelve primero los puntos pendientes listados arriba." : undefined}
+              onClick={() => run(() => activatePdtpProgramAction(program.id))}
+            >
               Aceptar y activar versión
             </Button>
           )}
@@ -324,6 +368,142 @@ function LifecycleStep({ label, value, done }: { label: string; value: string; d
       </Tooltip>
       <p className={done ? "mt-0.5 text-xs font-medium break-words text-[var(--color-success-ink)]" : "mt-0.5 text-xs break-words text-[var(--color-text-muted)]"}>{value}</p>
     </li>
+  )
+}
+
+/**
+ * PRG-02 (art. 8 inc. 3 DS 44): el paso legal lo firma quien representa
+ * legalmente a la empresa. La casilla es la declaración y su texto es lo que se
+ * guarda con la decisión.
+ */
+function LegalSignAction({
+  label,
+  companyName,
+  pending,
+  onConfirm,
+}: {
+  label: string
+  companyName?: string | null
+  pending: boolean
+  onConfirm: (statement: string) => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [declared, setDeclared] = React.useState(false)
+  const statement = legalRepresentativeStatement(companyName)
+  return (
+    <Dialog open={open} onOpenChange={(value) => { setOpen(value); if (!value) setDeclared(false) }}>
+      <DialogTrigger asChild><Button size="sm">Aprobar: {label}</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Firma del representante legal</DialogTitle>
+          <DialogDescription>
+            El programa preventivo debe ser aprobado por el representante legal de la empresa. Tu firma queda registrada con esta declaración, la fecha y la huella del contenido que apruebas.
+          </DialogDescription>
+        </DialogHeader>
+        <Checkbox
+          id="legal-representative-declaration"
+          label={statement}
+          checked={declared}
+          onChange={(event) => setDeclared(event.target.checked)}
+        />
+        <DialogFooter>
+          <DialogClose asChild><Button type="button" variant="ghost">Cancelar</Button></DialogClose>
+          <Button
+            type="button"
+            loading={pending}
+            disabled={!declared}
+            onClick={() => { onConfirm(statement); setOpen(false); setDeclared(false) }}
+          >
+            Firmar y aprobar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * PRG-03: una fila por elemento del contenido mínimo (arts. 8, 13 y 16 DS 44).
+ * Es una advertencia: «No aplica» pide un motivo, que se guarda al enviar a
+ * revisión, pero ningún estado bloquea el envío.
+ */
+function MinimumContentReview({
+  rows,
+  reasons,
+  onChange,
+}: {
+  rows: MinimumContentRow[]
+  reasons: Record<string, string>
+  onChange: (next: Record<string, string>) => void
+}) {
+  const [editing, setEditing] = React.useState<string | null>(null)
+  const missing = rows.filter((row) => row.status === "missing").length
+  return (
+    <section aria-label="Contenido mínimo del programa" className="mt-2 max-w-3xl rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
+      <h3 className="border-b border-[var(--color-border)] px-3 py-2 text-sm font-semibold text-[var(--color-text)]">
+        Contenido mínimo del programa
+        <span className="ml-2 text-xs font-normal text-[var(--color-text-muted)]">
+          {missing === 0 ? "Todo incluido" : `${missing} ${missing === 1 ? "falta" : "faltan"}; no impide el envío`}
+        </span>
+      </h3>
+      <ul className="divide-y divide-[var(--color-border)]">
+        {rows.map((row) => {
+          const reason = reasons[row.key]
+          return (
+            <li key={row.key} className="px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 text-[var(--color-text)]">{row.label}</span>
+                <MetaBadge meta={{
+                  label: row.status === "included" ? "Incluido" : reason !== undefined ? "No aplica" : "Falta",
+                  variant: row.status === "included" ? "success" : reason !== undefined ? "default" : "warning",
+                }} />
+                {row.status === "missing" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="min-h-11 sm:min-h-0"
+                    onClick={() => {
+                      if (reason !== undefined) {
+                        const { [row.key]: _removed, ...rest } = reasons
+                        onChange(rest)
+                        setEditing(null)
+                      } else {
+                        setEditing(row.key)
+                        onChange({ ...reasons, [row.key]: "" })
+                      }
+                    }}
+                  >
+                    {reason !== undefined ? "Quitar «No aplica»" : "No aplica"}
+                  </Button>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+                {row.basis}
+                {row.foundNumbers.length > 0 && ` · actividad${row.foundNumbers.length === 1 ? "" : "es"} N°${row.foundNumbers.join(", N°")}`}
+              </p>
+              {row.verifyNote && <p className="mt-0.5 text-xs text-[var(--color-warning-ink)]">{row.verifyNote}</p>}
+              {row.status === "missing" && reason !== undefined && (
+                <div className="mt-2">
+                  <label className="text-xs font-medium text-[var(--color-text)]" htmlFor={`min-content-${row.key}`}>
+                    Motivo por el que no aplica (mínimo 10 caracteres)
+                  </label>
+                  <Textarea
+                    id={`min-content-${row.key}`}
+                    value={reason}
+                    autoFocus={editing === row.key}
+                    onChange={(event) => onChange({ ...reasons, [row.key]: event.target.value })}
+                    rows={2}
+                    maxLength={1000}
+                    className="mt-1"
+                  />
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 

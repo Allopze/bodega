@@ -22,6 +22,7 @@ import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import * as schema from "@/db/schema"
+import { clearPublishedMipers, LEGAL_DECLARATION, seedPublishedMiper } from "@/lib/testing/pdtp-miper-fixture"
 import { chileDateParts } from "@/lib/utils"
 import { PREDEFINED_TRAINING_CATALOG_VERSION } from "@/lib/prevention/training-occurrences-catalog"
 
@@ -97,7 +98,7 @@ async function seedActivitySinInstrumento(overrides: Partial<typeof schema.pdtpA
 async function firmarYActivar() {
   await submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR)
   await approvePdtpProgramJdpr(PROGRAM_ID, JDPR)
-  await signPdtpProgramLegal(PROGRAM_ID, LEGAL)
+  await signPdtpProgramLegal(PROGRAM_ID, LEGAL, LEGAL_DECLARATION)
   return activatePdtpProgram(PROGRAM_ID, JDPR)
 }
 
@@ -123,6 +124,7 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.rolePermissions)
   await inMemoryDb.delete(schema.permissions)
   await inMemoryDb.delete(schema.roles)
+  await clearPublishedMipers(inMemoryDb)
   await inMemoryDb.delete(schema.worksites)
   await inMemoryDb.delete(schema.users)
 
@@ -132,6 +134,8 @@ beforeEach(async () => {
     { id: LEGAL, name: "Legal", email: "gate-legal@example.test", hashedPassword: "x" },
   ])
   await inMemoryDb.insert(schema.worksites).values({ id: WS_ID, name: "Faena Compuerta", code: "FC", isActive: true })
+  // PRG-01: la MIPER vigente de la faena (sin riesgos exigidos) deja pasar la compuerta de cobertura.
+  await seedPublishedMiper(inMemoryDb, WS_ID)
   await inMemoryDb.insert(schema.pdtpResponsibleCatalog).values({
     slug: "prevencionista", displayName: "Prevencionista", roleName: "prevencionista_faena", kind: "rbac_role",
   })
@@ -234,7 +238,7 @@ describe("lo que sí sigue frenando el ciclo de vida", () => {
     await seedActivitySinInstrumento()
     await submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR)
     await approvePdtpProgramJdpr(PROGRAM_ID, JDPR)
-    await signPdtpProgramLegal(PROGRAM_ID, LEGAL)
+    await signPdtpProgramLegal(PROGRAM_ID, LEGAL, LEGAL_DECLARATION)
 
     // El contenido se degrada fuera del servicio: lo que se fija acá es que la
     // compuerta de ACTIVACIÓN sigue mirando `code_gap`, no que se pueda editar

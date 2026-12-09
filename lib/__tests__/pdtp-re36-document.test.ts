@@ -694,3 +694,50 @@ describe("buildPdtpRe36Document", () => {
     })
   })
 })
+
+describe("buildPdtpRe36Document: firma del representante legal (PRG-02)", () => {
+  async function seedLegalApproval(declaration: { actingAs: string; actingAsStatement: string } | null) {
+    await seedBaseFixture()
+    const at = "2033-03-01T15:00:00.000Z"
+    await inMemoryDb.update(schema.pdtpPrograms)
+      .set({ approvedByLegalUserId: USER_ID, approvedByLegalAt: at })
+      .where(eq(schema.pdtpPrograms.id, PROGRAM_ID))
+    await inMemoryDb.insert(schema.pdtpApprovalSteps).values({
+      id: "step-legal", programId: PROGRAM_ID, stepOrder: 1, code: "legal", label: "Representante legal (Legal y RRHH)",
+      requiredPermission: "prevention:pdtp:sign_legal", createdAt: at, updatedAt: at,
+    })
+    await inMemoryDb.insert(schema.pdtpApprovalDecisions).values({
+      id: "decision-legal", programId: PROGRAM_ID, stepId: "step-legal", stepCode: "legal",
+      stepLabel: "Representante legal (Legal y RRHH)", stepOrder: 1, requiredPermission: "prevention:pdtp:sign_legal",
+      contentVersion: 1, contentDigest: "d".repeat(64), decision: "approved", actorUserId: USER_ID, decidedAt: at,
+      ...(declaration ?? {}),
+    })
+  }
+
+  it("lleva la declaración guardada con la firma y el Excel dice quién aprobó como representante legal", async () => {
+    await seedLegalApproval({ actingAs: "representante_legal", actingAsStatement: "Firmo como representante legal de Chome según poder vigente" })
+    const { buildPdtpRe36Document } = await import("@/lib/services/pdtp/re36-document")
+    const doc = await buildPdtpRe36Document({ programId: PROGRAM_ID, worksiteId: WORKSITE_ID, scope: "all" })
+
+    expect(doc.signatures.approvedByLegal).toMatchObject({
+      name: "Usuaria de prueba",
+      declaration: "Firmo como representante legal de Chome según poder vigente",
+    })
+
+    const { renderPdtpRe36Workbook } = await import("@/lib/reports/pdtp-re36-workbook")
+    const workbook = renderPdtpRe36Workbook(doc)
+    const texts: string[] = []
+    workbook.eachSheet((sheet) => sheet.eachRow((row) => row.eachCell((cell) => { if (typeof cell.value === "string") texts.push(cell.value) })))
+    expect(texts.some((text) => text.startsWith("Aprobado por el representante legal: Usuaria de prueba, Legal y RRHH (según poder vigente)"))).toBe(true)
+    expect(texts.some((text) => text.includes("Firmo como representante legal de Chome según poder vigente"))).toBe(true)
+  })
+
+  it("una decisión anterior, sin declaración, conserva la etiqueta del paso", async () => {
+    await seedLegalApproval(null)
+    const { buildPdtpRe36Document } = await import("@/lib/services/pdtp/re36-document")
+    const doc = await buildPdtpRe36Document({ programId: PROGRAM_ID, worksiteId: WORKSITE_ID, scope: "all" })
+
+    expect(doc.signatures.approvedByLegal?.declaration).toBeNull()
+    expect(doc.signatures.approvedByLegal?.title).toBe("Representante legal (Legal y RRHH)")
+  })
+})

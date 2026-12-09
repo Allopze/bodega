@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
-import { ZodError } from "zod"
+import { z, ZodError } from "zod"
 import { guardAuth, guardPermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import {
@@ -30,6 +30,12 @@ import {
 import { scheduleGeneratedDocumentDrain } from "@/lib/services/generated-documents/schedule"
 
 const REVALIDATE = "/prevencion/pdtp"
+
+/** PRG-02: declaración del representante legal que acompaña la firma del paso legal. */
+const legalDeclarationSchema = z.object({
+  actingAs: z.string().max(60).nullish(),
+  actingAsStatement: z.string().max(500).nullish(),
+})
 
 function fail(error: unknown): ActionState {
   if (error instanceof ZodError) {
@@ -75,11 +81,19 @@ async function activatePdtpIfAllStepsApproved(programId: string, userId: string)
   }
 }
 
-export async function submitPdtpProgramForReviewAction(programId: string): Promise<ActionState> {
+/**
+ * `minimumContentReasons`: PRG-03, motivo de «No aplica» por elemento del
+ * contenido mínimo que falta (advertencia, no bloquea). Se guarda en el control
+ * de cambios del programa.
+ */
+export async function submitPdtpProgramForReviewAction(
+  programId: string,
+  minimumContentReasons?: Record<string, string>,
+): Promise<ActionState> {
   const guard = await guardPermission("prevention:pdtp:submit_review")
   if (guard.error) return guard.error
   try {
-    await submitPdtpProgramForReview(programId, guard.session.user.id)
+    await submitPdtpProgramForReview(programId, guard.session.user.id, { minimumContentReasons })
     revalidatePath(REVALIDATE)
     revalidatePath(`${REVALIDATE}/${programId}`)
     return { ok: true }
@@ -104,6 +118,7 @@ export async function decidePdtpApprovalStepAction(input: unknown): Promise<Acti
       actorUserId: authGuard.session.user.id,
       decision: parsed.decision,
       reason: parsed.reason,
+      ...legalDeclarationSchema.parse(input),
     })
     if (parsed.decision === "approved") {
       await activatePdtpIfAllStepsApproved(parsed.programId, authGuard.session.user.id)
@@ -129,12 +144,15 @@ export async function approvePdtpProgramJdprAction(programId: string): Promise<A
   }
 }
 
-export async function signPdtpProgramLegalAction(programId: string): Promise<ActionState> {
+export async function signPdtpProgramLegalAction(
+  programId: string,
+  declaration?: { actingAs?: string | null; actingAsStatement?: string | null },
+): Promise<ActionState> {
   const guard = await guardPermission("prevention:pdtp:sign_legal")
   if (guard.error) return guard.error
   const session = guard.session
   try {
-    await signPdtpProgramLegal(programId, session.user.id)
+    await signPdtpProgramLegal(programId, session.user.id, legalDeclarationSchema.parse(declaration ?? {}))
     await activatePdtpIfAllStepsApproved(programId, session.user.id)
     revalidatePath(REVALIDATE)
     return { ok: true }

@@ -79,4 +79,25 @@ describe("PdtpCreateProgramForm", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("No hay desde dónde crear el programa 2027")
     expect(screen.getByRole("button", { name: "Crear programa anual" })).toBeDisabled()
   })
+
+  it("PRG-16: muestra la MIPER vigente de cada faena o avisa que no la tiene, con enlace para crearla", () => {
+    render(<PdtpCreateProgramForm
+      suggestedYear={2027}
+      existingPrograms={[]}
+      copyCandidates={[CANDIDATE_2026]}
+      baseRevision={BASE}
+      currentMiper={[
+        { worksiteId: "ws-1", worksiteName: "Faena Uno", matrixId: "m1", matrixLabel: "MIPER 2026 v2", validFrom: "2026-11-30" },
+        { worksiteId: "ws-2", worksiteName: "Faena Dos", matrixId: null, matrixLabel: "Sin MIPER vigente", validFrom: null },
+      ]}
+    />)
+
+    const region = screen.getByRole("region", { name: "MIPER vigente de cada faena" })
+    expect(region).toHaveTextContent("Faena Uno")
+    expect(region).toHaveTextContent("MIPER 2026 v2 · vigente desde 30-11-2026")
+    expect(region).toHaveTextContent("Faena Dos")
+    expect(region).toHaveTextContent("Sin MIPER vigente")
+    expect(screen.getByRole("link", { name: "Crear la MIPER" })).toHaveAttribute("href", "/prevencion/miper")
+  })
 })
+

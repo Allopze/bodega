@@ -1,15 +1,23 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ProgramLifecycleControls } from "./program-lifecycle-controls"
 
+const actions = vi.hoisted(() => ({
+  submit: vi.fn(async () => ({ ok: true })),
+  decide: vi.fn(async () => ({ ok: true })),
+  activate: vi.fn(async () => ({ ok: true })),
+}))
+
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("../actions", () => ({
-  submitPdtpProgramForReviewAction: vi.fn(),
+  submitPdtpProgramForReviewAction: actions.submit,
+  decidePdtpApprovalStepAction: actions.decide,
   approvePdtpProgramJdprAction: vi.fn(),
   signPdtpProgramLegalAction: vi.fn(),
-  activatePdtpProgramAction: vi.fn(),
+  activatePdtpProgramAction: actions.activate,
   rejectPdtpProgramAsJdprAction: vi.fn(),
   rejectPdtpProgramAsLegalAction: vi.fn(),
   reopenRejectedPdtpProgramAction: vi.fn(),
@@ -38,6 +46,22 @@ const permissions = {
   canSignLegal: true,
   canActivate: true,
   canManageLifecycle: true,
+}
+
+beforeEach(() => vi.clearAllMocks())
+
+const MINIMUM_ROWS = [
+  { key: "alcohol_drogas", label: "Prevención del consumo de alcohol y drogas", basis: "Art. 8 inc. 2 del DS 44", status: "included", foundNumbers: [87], verifyNote: null },
+  { key: "epp_art13", label: "Capacitación en elementos de protección personal (1 hora, con refuerzo anual)", basis: "Art. 13 del DS 44", status: "missing", foundNumbers: [], verifyNote: null },
+  { key: "curso_art16", label: "Curso de capacitación en prevención (8 horas, al menos cada 2 años)", basis: "Art. 16 del DS 44", status: "included", foundNumbers: [15], verifyNote: "Verificar: confirmar que la actividad define la periodicidad." },
+] as const
+
+const inReview = {
+  ...baseProgram,
+  status: "in_review",
+  contentDigest: "a".repeat(64),
+  reviewStartedAt: "2026-07-21T12:00:00.000Z",
+  approvedByJdprAt: "2026-07-21T13:00:00.000Z",
 }
 
 describe("ProgramLifecycleControls", () => {
@@ -265,6 +289,94 @@ describe("ProgramLifecycleControls", () => {
       />)
       expect(screen.getByText(/año 2025 está cerrado formalmente/)).toBeInTheDocument()
       expect(screen.queryByRole("button", { name: "Archivar versión" })).not.toBeInTheDocument()
+    })
+  })
+  describe("firma del representante legal (PRG-02)", () => {
+    it("el paso legal pide la casilla con la razón social y manda la declaración exacta", async () => {
+      render(<ProgramLifecycleControls
+        program={inReview}
+        permissions={permissions}
+        companyName="Servicios Industriales Chome"
+      />)
+
+      fireEvent.click(screen.getByRole("button", { name: "Aprobar: Decisión Legal" }))
+      const statement = "Firmo como representante legal de Servicios Industriales Chome según poder vigente"
+      const checkbox = await screen.findByRole("checkbox", { name: statement })
+      const confirm = screen.getByRole("button", { name: "Firmar y aprobar" })
+      expect(confirm).toBeDisabled()
+      expect(actions.decide).not.toHaveBeenCalled()
+
+      fireEvent.click(checkbox)
+      expect(confirm).toBeEnabled()
+      fireEvent.click(confirm)
+
+      await waitFor(() => expect(actions.decide).toHaveBeenCalledWith({
+        programId: "program-1",
+        stepId: "program-1-approval-legal",
+        decision: "approved",
+        actingAs: "representante_legal",
+        actingAsStatement: statement,
+      }))
+    })
+
+    it("sin razón social usa «la empresa»", async () => {
+      render(<ProgramLifecycleControls program={inReview} permissions={permissions} />)
+      fireEvent.click(screen.getByRole("button", { name: "Aprobar: Decisión Legal" }))
+      expect(await screen.findByRole("checkbox", { name: "Firmo como representante legal de la empresa según poder vigente" })).toBeInTheDocument()
+    })
+
+    it("el paso técnico se aprueba sin casilla", () => {
+      render(<ProgramLifecycleControls
+        program={{ ...inReview, approvedByJdprAt: null }}
+        permissions={permissions}
+      />)
+      fireEvent.click(screen.getByRole("button", { name: "Aprobar: Revisión JDPR" }))
+      expect(actions.decide).toHaveBeenCalledWith(expect.not.objectContaining({ actingAs: expect.anything() }))
+    })
+  })
+
+  describe("compuerta de la MIPER al activar (PRG-01)", () => {
+    const signed = { ...inReview, approvedByLegalAt: "2026-07-21T14:00:00.000Z" }
+
+    it("lista lo pendiente antes de pulsar y deshabilita la activación", () => {
+      render(<ProgramLifecycleControls
+        program={signed}
+        permissions={permissions}
+        activateBlockers={["1 de 3 riesgos Importantes e Intolerables de la MIPER vigente no tienen una medida vinculada a una actividad del programa: «Atrapamiento» (Faena Uno)."]}
+      />)
+      expect(screen.getByText(/«Atrapamiento» \(Faena Uno\)/)).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Aceptar y activar versión" })).toBeDisabled()
+    })
+
+    it("sin pendientes deja activar", () => {
+      render(<ProgramLifecycleControls program={signed} permissions={permissions} />)
+      expect(screen.getByRole("button", { name: "Aceptar y activar versión" })).toBeEnabled()
+    })
+  })
+
+  describe("contenido mínimo del programa (PRG-03)", () => {
+    it("muestra una fila por elemento con Incluido o Falta y no bloquea el envío", () => {
+      render(<ProgramLifecycleControls program={baseProgram} permissions={permissions} minimumContent={[...MINIMUM_ROWS]} />)
+      const region = screen.getByRole("region", { name: "Contenido mínimo del programa" })
+      const items = within(region).getAllByRole("listitem")
+      expect(items).toHaveLength(3)
+      expect(within(items[0]!).getByText("Incluido")).toBeInTheDocument()
+      expect(within(items[1]!).getByText("Falta")).toBeInTheDocument()
+      expect(within(items[2]!).getByText(/^Verificar:/)).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Enviar a revisión" })).toBeEnabled()
+    })
+
+    it("«No aplica» pide un motivo y lo manda al enviar a revisión", async () => {
+      render(<ProgramLifecycleControls program={baseProgram} permissions={permissions} minimumContent={[...MINIMUM_ROWS]} />)
+      fireEvent.click(screen.getByRole("button", { name: "No aplica" }))
+      const reason = "La faena no entrega EPP propios: lo hace el mandante."
+      fireEvent.change(screen.getByLabelText(/Motivo por el que no aplica/), { target: { value: reason } })
+
+      fireEvent.click(screen.getByRole("button", { name: "Enviar a revisión" }))
+      const buttons = await screen.findAllByRole("button", { name: "Enviar a revisión" })
+      fireEvent.click(buttons.at(-1)!)
+
+      await waitFor(() => expect(actions.submit).toHaveBeenCalledWith("program-1", { epp_art13: reason }))
     })
   })
 })

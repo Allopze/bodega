@@ -5,6 +5,7 @@ import { ALL_MODULE_PERMISSIONS } from "@/modules/permissions"
 import { onPdtpProgramLegallyApproved } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, isUniqueViolation } from "./helpers"
 import { computePdtpProgramContentDigestForStoredVersion } from "./content-digest"
+import { LEGAL_REPRESENTATIVE_STEP_CODE, parseLegalRepresentativeDeclaration } from "@/lib/prevention/pdtp/legal-representative"
 
 type QueryClient = Tx | typeof db
 
@@ -194,8 +195,12 @@ export async function decidePdtpApprovalStep(args: {
   userId?: string
   decision: "approved" | "rejected"
   reason?: string
+  /** PRG-02: declaración del representante legal; obligatoria al aprobar el paso `legal`. */
+  actingAs?: string | null
+  actingAsStatement?: string | null
 }) {
   const reason = decisionReason(args.decision, args.reason)
+  const declaration = parseLegalRepresentativeDeclaration(args)
   const actorUserId = args.actorUserId ?? args.userId
   if (!actorUserId) throw new Error("Usuario decisor requerido.")
   if (!args.stepId && !args.stepCode) throw new Error("Paso de aprobación requerido.")
@@ -228,6 +233,10 @@ export async function decidePdtpApprovalStep(args: {
       }
       if (program.status !== "in_review" || !program.contentDigest) {
         throw new Error("El programa debe estar en revisión sobre una huella válida.")
+      }
+
+      if (args.decision === "approved" && step.code === LEGAL_REPRESENTATIVE_STEP_CODE && !declaration) {
+        throw new Error("Para firmar el programa declara que actúas como representante legal según poder vigente.")
       }
 
       const steps = await listPdtpApprovalSteps(args.programId, tx)
@@ -306,6 +315,8 @@ export async function decidePdtpApprovalStep(args: {
         decision: args.decision,
         actorUserId,
         reason,
+        actingAs: args.decision === "approved" && step.code === LEGAL_REPRESENTATIVE_STEP_CODE ? declaration?.actingAs ?? null : null,
+        actingAsStatement: args.decision === "approved" && step.code === LEGAL_REPRESENTATIVE_STEP_CODE ? declaration?.actingAsStatement ?? null : null,
         decidedAt: now,
       }).returning()
       if (!created) throw new Error("No se pudo registrar la decisión del programa.")

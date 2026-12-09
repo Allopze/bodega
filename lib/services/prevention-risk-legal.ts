@@ -59,6 +59,7 @@ import {
   riskReviewTriggerSchema,
 } from "@/lib/validation/prevention-module/risk-legal"
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
+import { getPdtpMiperCoverage, getPdtpMiperObligationGaps, listPdtpMiperClocks } from "@/lib/services/pdtp/miper-coverage"
 
 export { RiskLegalDomainError } from "./prevention-risk-legal-errors"
 
@@ -899,8 +900,17 @@ export async function assessLegalCompliance(input: unknown, access: RiskLegalAcc
 
 export async function linkPdtpActivitySource(input: unknown, access: RiskLegalAccess) {
   const data = pdtpSourceLinkSchema.parse(input)
+  return db.transaction((tx) => linkPdtpActivitySourceTx(tx, data, access))
+}
+
+/**
+ * La misma validación y escritura de `linkPdtpActivitySource`, dentro de la
+ * transacción de quien llama (PRG-01: vincular en masa varios riesgos de la
+ * MIPER a una actividad en una sola transacción, sin duplicar las reglas).
+ */
+export async function linkPdtpActivitySourceTx(tx: Tx, data: z.infer<typeof pdtpSourceLinkSchema>, access: RiskLegalAccess) {
   requireAccess(access, "prevention:pdtp:program:manage", data.worksiteId)
-  return db.transaction(async (tx) => {
+  {
     const [activity] = await tx.select({ activity: pdtpActivities, program: pdtpPrograms }).from(pdtpActivities).innerJoin(pdtpPrograms, eq(pdtpPrograms.id, pdtpActivities.programId)).where(eq(pdtpActivities.id, data.activityId)).limit(1)
     if (!activity) throw new RiskLegalDomainError("Actividad PDTP no encontrada.")
     // La cobertura de fuentes es trazabilidad operacional: se vincula tanto en
@@ -997,7 +1007,7 @@ export async function linkPdtpActivitySource(input: unknown, access: RiskLegalAc
     if (!created) throw new Error("No se pudo vincular la fuente PDTP.")
     await history(tx, { domain: "pdtp_coverage", entityType: "source_link", entityId: created.id, worksiteId: data.worksiteId, changeType: "created", reason: data.justification, afterState: created, actorUserId: access.userId })
     return created
-  })
+  }
 }
 
 export async function resolvePdtpUpdateObligation(input: unknown, access: RiskLegalAccess) {
@@ -1016,8 +1026,14 @@ export async function resolvePdtpUpdateObligation(input: unknown, access: RiskLe
       const [link] = await tx.select({ id: preventionPdtpSourceLinks.id }).from(preventionPdtpSourceLinks).where(and(inArray(preventionPdtpSourceLinks.activityId, activityIds), eq(preventionPdtpSourceLinks.worksiteId, obligation.worksiteId), eq(preventionPdtpSourceLinks.sourceType, "legal_requirement"), eq(preventionPdtpSourceLinks.sourceId, obligation.sourceId), eq(preventionPdtpSourceLinks.isActive, true))).limit(1)
       covered = Boolean(link)
     } else {
-      const [link] = await tx.select({ id: preventionPdtpSourceLinks.id }).from(preventionPdtpSourceLinks).innerJoin(preventionRiskControls, eq(preventionRiskControls.id, preventionPdtpSourceLinks.sourceId)).innerJoin(preventionRiskEntries, eq(preventionRiskEntries.id, preventionRiskControls.riskEntryId)).where(and(inArray(preventionPdtpSourceLinks.activityId, activityIds), eq(preventionPdtpSourceLinks.worksiteId, obligation.worksiteId), eq(preventionPdtpSourceLinks.sourceType, "risk_control"), eq(preventionRiskEntries.matrixId, obligation.sourceId), eq(preventionPdtpSourceLinks.isActive, true))).limit(1)
-      covered = Boolean(link)
+      // PRG-07 (art. 8 inc. 1): el reloj de la MIPER se cierra sólo si TODOS sus
+      // riesgos Importantes e Intolerables tienen una medida vinculada a una
+      // actividad del programa; un solo vínculo ya no basta.
+      const gaps = await getPdtpMiperObligationGaps(tx, { programId: program.id, worksiteId: obligation.worksiteId, matrixId: obligation.sourceId })
+      if (gaps.uncovered.length > 0) {
+        throw new RiskLegalDomainError(`No se puede cerrar el reloj: faltan ${gaps.uncovered.length} de ${gaps.required} riesgos Importantes e Intolerables de esta MIPER con una medida vinculada a una actividad del programa.`)
+      }
+      covered = true
     }
     if (!covered) throw new RiskLegalDomainError("No se puede cerrar el reloj: el programa no tiene una actividad vinculada a esta fuente.")
     const now = new Date().toISOString()
@@ -1275,10 +1291,17 @@ export async function getPdtpCoverage(programId: string, access: RiskLegalAccess
   const links = activityIds.length ? await db.select().from(preventionPdtpSourceLinks).where(and(inArray(preventionPdtpSourceLinks.activityId, activityIds), eq(preventionPdtpSourceLinks.isActive, true), scopeCondition(access.scope, preventionPdtpSourceLinks.worksiteId))).orderBy(asc(preventionPdtpSourceLinks.createdAt)) : []
   const linksByActivity = new Map<string, typeof links>()
   for (const link of links) linksByActivity.set(link.activityId, [...(linksByActivity.get(link.activityId) ?? []), link])
+  // PRG-01 / PRG-07: cobertura de la MIPER vigente y relojes de 30 días con su avance.
+  const [miperCoverageAll, miperClocks] = await Promise.all([
+    getPdtpMiperCoverage(programId),
+    listPdtpMiperClocks(programId, obligations),
+  ])
   return {
     program,
     activities: activities.map((activity) => ({ ...activity, sources: linksByActivity.get(activity.id) ?? [] })),
     obligations,
+    miperCoverage: miperCoverageAll.filter((row) => scopeAllows(access.scope, row.worksiteId)),
+    miperClocks,
     worksites: worksiteRows,
     sourceOptions: {
       riskControls: riskSources.map((item) => ({ id: item.id, worksiteId: item.worksiteId, label: `${item.hazard} · ${item.description}` })),

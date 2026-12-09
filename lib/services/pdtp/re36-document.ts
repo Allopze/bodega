@@ -34,7 +34,8 @@ import {
   users,
   worksites,
 } from "@/db/schema"
-import { listPdtpApprovalSteps } from "./approval-flow"
+import { listPdtpApprovalDecisions, listPdtpApprovalSteps } from "./approval-flow"
+import { LEGAL_REPRESENTATIVE_STEP_CODE } from "@/lib/prevention/pdtp/legal-representative"
 import { listPdtpActivityAssignees } from "./assignees"
 import { cutPdtpComplianceIndicatorsToMonth, effectiveApprovedExecutionsByCell, getPdtpComplianceIndicators } from "./compliance"
 import { assertWorksiteAccess, loadProgramScheduleAndExecutions, loadWorksiteAddedAt, type WorksiteScope } from "./helpers"
@@ -281,7 +282,8 @@ export type PdtpRe36Document = {
      * pueda comparar/ordenar sin adivinar el formato de `at`. */
     elaboratedBy: { name: string; title: string; at: string | null; atIso: string | null }
     reviewedByJdpr: { name: string; title: string; at: string; atIso: string | null } | null
-    approvedByLegal: { name: string; title: string; at: string; atIso: string | null } | null
+    /** `declaration`: lo que la persona declaró al firmar (PRG-02, representante legal según poder vigente); `null` en decisiones anteriores, que conservan la etiqueta del paso. */
+    approvedByLegal: { name: string; title: string; at: string; atIso: string | null; declaration?: string | null } | null
   }
   /**
    * Ordenado por fecha (`atIso` cuando se conoce; las entradas sin fecha
@@ -813,6 +815,11 @@ export async function buildPdtpRe36Document(input: {
   const approvalHistory = documentHistoryRows.find((row) => row.entryKind === "approval")
   const jdprStep = approvalSteps.find((step) => step.code === "jdpr")
   const legalStep = approvalSteps.find((step) => step.code === "legal")
+  // PRG-02: la declaración guardada con la firma del paso legal de la versión vigente.
+  const legalDecision = program.approvedByLegalUserId
+    ? (await listPdtpApprovalDecisions(input.programId, program.contentVersion))
+        .find((decision) => decision.stepCode === LEGAL_REPRESENTATIVE_STEP_CODE && decision.decision === "approved")
+    : undefined
 
   const signatures: PdtpRe36Document["signatures"] = {
     // El programa siempre declara quién lo elaboró (columnas NOT NULL); la
@@ -851,6 +858,7 @@ export async function buildPdtpRe36Document(input: {
           title: legalStep?.label ?? "Aprobación Legal y RRHH",
           at: program.approvedByLegalAt ?? "",
           atIso: toCanonicalIso(program.approvedByLegalAt),
+          declaration: legalDecision?.actingAs ? legalDecision.actingAsStatement ?? null : null,
         }
       : approvalHistory
         ? {

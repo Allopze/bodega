@@ -59,6 +59,26 @@ describe("PdtpCoverageWorkbench", () => {
     expect(screen.getByText("Vence 14-08-2026")).toBeDefined()
   })
 
+  it("PRG-07: el reloj de la MIPER muestra faena, versión, plazo y cuántos riesgos exigidos ya están cubiertos", () => {
+    const coverage = {
+      program: { id: "program-1", year: 2026, version: 3 },
+      coverage: { sourcedActivities: 1, totalActivities: 1, unsourcedActivities: 0, pendingUpdates: 1 },
+      obligations: [{ id: "obligation-1", sourceVersionSnapshot: "MIPER 2026 v1 · 4712d91f1db2c0", sourceType: "risk_matrix", dueAt: "2099-01-31", status: "pending" }],
+      miperClocks: [{
+        obligationId: "obligation-1", worksiteId: "ws-1", worksiteName: "Faena Uno", matrixId: "m1", matrixLabel: "MIPER 2026 v1",
+        dueAt: "2099-01-31", required: 4, covered: 1, status: "pending",
+      }],
+      activities: [],
+    } as unknown as Coverage
+
+    render(<PdtpCoverageWorkbench coverage={coverage} worksites={[]} canManage={false} />)
+
+    // Se lee la faena y la versión, no el hash.
+    expect(screen.getByText("Faena Uno · MIPER 2026 v1")).toBeDefined()
+    expect(screen.queryByText(/4712d91f1db2c0/)).toBeNull()
+    expect(screen.getByText(/Plazo para actualizar el programa: 31-01-2099/)).toHaveTextContent("1 de 4 riesgos Importantes e Intolerables con medida vinculada")
+  })
+
   it("offers a populated CAPA picker scoped to the selected worksite when linking a new source", () => {
     const coverage = {
       program: { id: "program-1", year: 2026, version: 3 },

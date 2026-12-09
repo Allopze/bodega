@@ -1,6 +1,8 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requireAuth, can } from "@/lib/auth/can"
+import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { listCurrentMiperByWorksite } from "@/lib/services/pdtp/miper-coverage"
 import { getCurrentPdtpBase2026Version, listPdtpCopySourceCandidates, listPdtpPrograms } from "@/lib/services/prevention-pdtp"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
@@ -15,10 +17,12 @@ export default async function PdtpCreateProgramPage() {
   catch { redirect("/forbidden") }
   if (!can(session, "prevention:pdtp:program:manage")) redirect("/forbidden")
 
-  const [existingPrograms, copyCandidates, base] = await Promise.all([
+  const scope = resolveWorksiteScope(session)
+  const [existingPrograms, copyCandidates, base, currentMiper] = await Promise.all([
     listPdtpPrograms(),
     listPdtpCopySourceCandidates(),
     getCurrentPdtpBase2026Version(),
+    listCurrentMiperByWorksite(scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : []),
   ])
   const existingYearSet = new Set(existingPrograms.map((program) => program.year))
   let suggestedYear = codeYear()
@@ -48,6 +52,7 @@ export default async function PdtpCreateProgramPage() {
           creationMode: program.creationMode,
         }))}
         copyCandidates={copyCandidates}
+        currentMiper={currentMiper}
         baseRevision={base ? {
           version: base.version.version,
           activityCount: Array.isArray(snapshot?.activities) ? snapshot.activities.length : 0,

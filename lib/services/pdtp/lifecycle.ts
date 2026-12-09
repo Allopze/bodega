@@ -21,6 +21,15 @@ import { reconcilePdtpTriggerEvents } from "./trigger-events"
 import { listPdtpProgramOperatingWorksiteIds } from "./worksites"
 import { enqueueGeneratedDocumentTx } from "@/lib/services/generated-documents/enqueue"
 import { pdtpRe36EntityId } from "@/lib/services/generated-documents/kinds"
+import { getPdtpMiperGateBlockers } from "./miper-coverage"
+import {
+  minimumContentLabel,
+  normalizeMinimumContentReasons,
+  reviewMinimumContent,
+  type MinimumContentKey,
+  type MinimumContentRow,
+} from "@/lib/prevention/pdtp/minimum-content"
+import { parseLegalRepresentativeDeclaration } from "@/lib/prevention/pdtp/legal-representative"
 
 /**
  * Qué clasificaciones de la compuerta 81/81 frenan el ciclo de vida, con el
@@ -213,7 +222,19 @@ export async function getPdtpSubmitReviewBlockers(programId: string): Promise<st
     ...pdtpSubmitReviewBlockers(activities),
     ...await getPdtpLegalFolderBlockers(activities),
     ...fulfillmentCoverageBlockers(coverageIssues),
+    // PRG-01: la MIPER vigente de cada faena debe quedar cubierta por el programa.
+    ...await getPdtpMiperGateBlockers(programId),
   ]
+}
+
+/**
+ * PRG-03: contenido mínimo de los arts. 8, 13 y 16 DS 44, una fila por
+ * elemento («Incluido» o «Falta»). Es una advertencia, nunca un bloqueo.
+ */
+export async function getPdtpMinimumContentReview(programId: string): Promise<MinimumContentRow[]> {
+  const activities = await db.select({ n: pdtpActivities.n, status: pdtpActivities.status })
+    .from(pdtpActivities).where(eq(pdtpActivities.programId, programId))
+  return reviewMinimumContent(activities)
 }
 
 export type PdtpCoverageReport = {
@@ -313,7 +334,11 @@ export async function getPdtpCoverageReport(
   }
 }
 
-export async function submitPdtpProgramForReview(programId: string, userId: string) {
+export async function submitPdtpProgramForReview(
+  programId: string,
+  userId: string,
+  options: { minimumContentReasons?: Record<string, string> } = {},
+) {
   return db.transaction(async (tx) => {
     const [program] = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, programId)).limit(1)
     if (!program) throw new Error("Programa PDTP no encontrado.")
@@ -336,6 +361,10 @@ export async function submitPdtpProgramForReview(programId: string, userId: stri
     if (firstFolderBlocker) throw new Error(firstFolderBlocker)
     const [firstCoverageBlocker] = fulfillmentCoverageBlockers(await assertPdtpFulfillmentCoverage(programId, tx))
     if (firstCoverageBlocker) throw new Error(firstCoverageBlocker)
+    // PRG-01 (art. 8 inc. 1 DS 44): sin MIPER vigente o con riesgos Importantes
+    // e Intolerables sin medida vinculada a una actividad, no se envía.
+    const miperBlockers = await getPdtpMiperGateBlockers(programId, tx)
+    if (miperBlockers.length > 0) throw new Error(miperBlockers.join(" "))
 
     const steps = await ensureDefaultPdtpApprovalSteps(programId, tx)
     if (steps.length === 0) throw new Error("El programa debe tener al menos un paso de aprobación.")
@@ -371,6 +400,21 @@ export async function submitPdtpProgramForReview(programId: string, userId: stri
       "Programa enviado a revisión con contenido y flujo de aprobación congelados.",
       tx,
     )
+    // PRG-03: lo que faltaba del contenido mínimo y el motivo de «No aplica»
+    // quedan en el control de cambios del programa.
+    const reasons = normalizeMinimumContentReasons(options.minimumContentReasons)
+    for (const row of reviewMinimumContent(activities)) {
+      if (row.status !== "missing") continue
+      const reason = reasons[row.key as MinimumContentKey]
+      await addPdtpChangeLogEntry(
+        programId, program.version, userId, "lifecycle:minimum_content", null,
+        { key: row.key, status: "missing", reason: reason ?? null },
+        reason
+          ? `Contenido mínimo (${row.basis}): «${minimumContentLabel(row.key)}» no aplica. Motivo: ${reason}`
+          : `Contenido mínimo (${row.basis}): falta «${minimumContentLabel(row.key)}» y se envió sin declarar motivo.`,
+        tx,
+      )
+    }
     return updated
   })
 }
@@ -395,13 +439,25 @@ export async function approvePdtpProgramJdpr(programId: string, userId: string) 
   return requireProgram(programId)
 }
 
-export async function signPdtpProgramLegal(programId: string, userId: string) {
+/**
+ * PRG-02 (art. 8 inc. 3 DS 44): quien firma el paso legal declara actuar como
+ * representante legal según poder vigente. Sin la declaración la firma se rechaza.
+ */
+export async function signPdtpProgramLegal(
+  programId: string,
+  userId: string,
+  declaration: { actingAs?: string | null; actingAsStatement?: string | null } | null | undefined,
+) {
+  const parsed = parseLegalRepresentativeDeclaration(declaration)
+  if (!parsed) throw new Error("Para firmar el programa declara que actúas como representante legal según poder vigente.")
   const step = await resolveStep(programId, "legal")
   await decidePdtpApprovalStep({
     programId,
     stepId: step.id,
     actorUserId: userId,
     decision: "approved",
+    actingAs: parsed.actingAs,
+    actingAsStatement: parsed.actingAsStatement,
   })
   return requireProgram(programId)
 }
@@ -447,6 +503,10 @@ export async function activatePdtpProgram(programId: string, userId: string) {
     // usarse mientras ese catálogo se completa.
     const [firstCoverageBlocker] = fulfillmentCoverageBlockers(await assertPdtpFulfillmentCoverage(programId, tx))
     if (firstCoverageBlocker) throw new Error(firstCoverageBlocker)
+    // PRG-01: la misma compuerta de la MIPER vigente que al enviar a revisión;
+    // rige para activaciones nuevas (un programa ya activo no se desactiva).
+    const miperBlockers = await getPdtpMiperGateBlockers(programId, tx)
+    if (miperBlockers.length > 0) throw new Error(miperBlockers.join(" "))
     // La carpeta ya está firmada, pero un tipo pudo desactivarse después de
     // enviar a revisión: activar así dejaría la N°19 imposible de acreditar.
     const [firstFolderBlocker] = await getPdtpLegalFolderBlockers(

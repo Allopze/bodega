@@ -4,6 +4,7 @@ const guardPermission = vi.hoisted(() => vi.fn())
 const resolveWorksiteScope = vi.hoisted(() => vi.fn())
 const linkPdtpActivitySource = vi.hoisted(() => vi.fn())
 const resolvePdtpUpdateObligation = vi.hoisted(() => vi.fn())
+const linkPdtpMiperControlsBulk = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/auth/can", () => ({ guardPermission }))
 vi.mock("@/lib/auth/scope", () => ({ resolveWorksiteScope }))
@@ -13,7 +14,9 @@ vi.mock("@/lib/services/prevention-risk-legal", () => ({
   resolvePdtpUpdateObligation,
 }))
 
-import { linkPdtpActivitySourceAction, resolvePdtpUpdateObligationAction } from "./actions"
+vi.mock("@/lib/services/pdtp/miper-coverage", () => ({ linkPdtpMiperControlsBulk }))
+
+import { linkPdtpActivitySourceAction, linkPdtpMiperControlsBulkAction, resolvePdtpUpdateObligationAction } from "./actions"
 
 const denied = { session: null, error: { ok: false, message: "No tienes permisos" } }
 const session = {
@@ -46,6 +49,26 @@ describe("PDTP coverage server actions are authorization boundaries", () => {
     await expect(resolvePdtpUpdateObligationAction(forged)).resolves.toEqual({ ok: true })
 
     expect(resolvePdtpUpdateObligation).toHaveBeenCalledWith(forged, {
+      userId: "trusted-pdtp-user",
+      scope: { mode: "some", ids: ["ws-own"] },
+      permissions: session.user.permissions,
+    })
+  })
+
+  it("PRG-01: el vínculo en masa exige permiso, valida la entrada y deriva identidad y alcance de la sesión", async () => {
+    guardPermission.mockResolvedValueOnce(denied)
+    await expect(linkPdtpMiperControlsBulkAction({})).resolves.toEqual(denied.error)
+    expect(linkPdtpMiperControlsBulk).not.toHaveBeenCalled()
+
+    guardPermission.mockResolvedValue({ session, error: null })
+    const invalid = await linkPdtpMiperControlsBulkAction({ activityId: "a", worksiteId: "w", controlIds: [], justification: "Medidas incorporadas." })
+    expect(invalid.ok).toBe(false)
+    expect(linkPdtpMiperControlsBulk).not.toHaveBeenCalled()
+
+    linkPdtpMiperControlsBulk.mockResolvedValue({ linked: 2, skipped: 0 })
+    const input = { activityId: "act-1", worksiteId: "ws-own", controlIds: ["c1", "c2"], justification: "Medidas incorporadas al programa." }
+    await expect(linkPdtpMiperControlsBulkAction({ ...input, userId: "forged" })).resolves.toEqual({ ok: true })
+    expect(linkPdtpMiperControlsBulk).toHaveBeenCalledWith(input, {
       userId: "trusted-pdtp-user",
       scope: { mode: "some", ids: ["ws-own"] },
       permissions: session.user.permissions,

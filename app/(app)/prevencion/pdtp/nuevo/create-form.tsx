@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SelectableCard, SelectableCardDescription, SelectableCardTitle } from "@/components/ui/selectable-card"
 import { pdtpProgramStatusLabel } from "@/lib/prevention/pdtp"
-import { cn } from "@/lib/utils"
+import { cn, formatDate } from "@/lib/utils"
 import { createPdtpProgramAction } from "../actions"
 
 export type PdtpCopyCandidate = {
@@ -28,6 +28,15 @@ export type PdtpExistingProgram = {
   version: number
   status: string
   creationMode: string
+}
+
+/** PRG-16: la MIPER vigente de cada faena, de la que nace el programa. */
+export type PdtpCurrentMiper = {
+  worksiteId: string
+  worksiteName: string
+  matrixId: string | null
+  matrixLabel: string
+  validFrom: string | null
 }
 
 type BaseRevision = { version: number; activityCount: number; contentDigest: string } | null
@@ -47,6 +56,7 @@ export function PdtpCreateProgramForm(props: {
   existingPrograms: PdtpExistingProgram[]
   copyCandidates: PdtpCopyCandidate[]
   baseRevision: BaseRevision
+  currentMiper?: PdtpCurrentMiper[]
 }) {
   // El formulario conserva la edición local del año; al cambiar la sugerencia
   // desde el servidor se remonta con una clave nueva, sin mostrar un valor viejo.
@@ -58,11 +68,13 @@ function PdtpCreateProgramFields({
   existingPrograms,
   copyCandidates,
   baseRevision,
+  currentMiper = [],
 }: {
   suggestedYear: number
   existingPrograms: PdtpExistingProgram[]
   copyCandidates: PdtpCopyCandidate[]
   baseRevision: BaseRevision
+  currentMiper?: PdtpCurrentMiper[]
 }) {
   const [state, formAction] = useActionState(createPdtpProgramAction, null)
   const [year, setYear] = React.useState(() => suggestedYear)
@@ -100,6 +112,33 @@ function PdtpCreateProgramFields({
           required
         />
       </Field>
+
+      {currentMiper.length > 0 && (
+        <section aria-labelledby="miper-heading" className="border-t border-[var(--color-border)] pt-4">
+          <h2 id="miper-heading" className="text-sm font-semibold text-[var(--color-text)]">MIPER vigente de cada faena</h2>
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+            El programa se elabora o actualiza a partir de la MIPER, dentro de los 30 días corridos desde su confección o actualización (art. 8 del DS 44). Para enviarlo a revisión, cada faena debe tener su MIPER vigente.
+          </p>
+          <ul className="mt-2 divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)] text-sm">
+            {currentMiper.map((item) => (
+              <li key={item.worksiteId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <span className="min-w-0 font-medium text-[var(--color-text)]">{item.worksiteName}</span>
+                {item.matrixId ? (
+                  <span className="text-[var(--color-text-muted)]">
+                    {item.matrixLabel}
+                    {item.validFrom ? ` · vigente desde ${formatDate(item.validFrom)}` : ""}
+                  </span>
+                ) : (
+                  <span className="text-[var(--color-warning-ink)]">
+                    Sin MIPER vigente ·{" "}
+                    <Link className="font-medium underline" href="/prevencion/miper">Crear la MIPER</Link>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {existing ? (
         <Callout tone="info" title={existing.status === "active" ? `El programa ${year} ya está vigente` : `El programa ${year} ya existe y aún no se activa`}>

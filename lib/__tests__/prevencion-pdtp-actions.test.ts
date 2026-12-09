@@ -176,7 +176,7 @@ describe("Program lifecycle actions", () => {
     const res = await submitPdtpProgramForReviewAction("prog-1")
     expect(res.ok).toBe(true)
     expect(mockGuardPermission).toHaveBeenCalledWith("prevention:pdtp:submit_review")
-    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1")
+    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: undefined })
   })
 
   it("decide un paso configurable usando el permiso registrado en ese paso", async () => {
@@ -190,6 +190,24 @@ describe("Program lifecycle actions", () => {
       decision: "approved",
       reason: undefined,
     })
+  })
+
+  it("PRG-03: el envío lleva los motivos de «No aplica» del contenido mínimo", async () => {
+    const reasons = { epp_art13: "La faena no entrega EPP propios: lo hace el mandante." }
+    const res = await submitPdtpProgramForReviewAction("prog-1", reasons)
+    expect(res.ok).toBe(true)
+    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: reasons })
+  })
+
+  it("PRG-02: la decisión del paso legal lleva la declaración del representante legal", async () => {
+    const statement = "Firmo como representante legal de Servicios Industriales Chome según poder vigente"
+    const res = await decidePdtpApprovalStepAction({
+      programId: "prog-1", stepId: "step-1", decision: "approved", actingAs: "representante_legal", actingAsStatement: statement,
+    })
+    expect(res.ok).toBe(true)
+    expect(mockDecidePdtpApprovalStep).toHaveBeenCalledWith(expect.objectContaining({
+      actingAs: "representante_legal", actingAsStatement: statement,
+    }))
   })
 
   it("rechaza un paso configurable si la sesión no tiene su permiso", async () => {
@@ -219,10 +237,11 @@ describe("Program lifecycle actions", () => {
     expect(res.ok).toBe(false)
   })
 
-  it("signPdtpProgramLegalAction firma con permiso", async () => {
-    const res = await signPdtpProgramLegalAction("prog-1")
+  it("signPdtpProgramLegalAction firma con permiso y pasa la declaración al servicio, que la exige", async () => {
+    const declaration = { actingAs: "representante_legal", actingAsStatement: "Firmo como representante legal de la empresa según poder vigente" }
+    const res = await signPdtpProgramLegalAction("prog-1", declaration)
     expect(res.ok).toBe(true)
-    expect(mockSignPdtpProgramLegal).toHaveBeenCalledWith("prog-1", "user-1")
+    expect(mockSignPdtpProgramLegal).toHaveBeenCalledWith("prog-1", "user-1", declaration)
   })
 
   it("signPdtpProgramLegalAction activa el programa cuando ya no quedan pasos requeridos (R5)", async () => {
@@ -230,7 +249,7 @@ describe("Program lifecycle actions", () => {
     // assertAllRequiredApproved no lanza => todos los pasos requeridos están aprobados.
     const res = await signPdtpProgramLegalAction("prog-1")
     expect(res.ok).toBe(true)
-    expect(mockSignPdtpProgramLegal).toHaveBeenCalledWith("prog-1", "user-1")
+    expect(mockSignPdtpProgramLegal).toHaveBeenCalledWith("prog-1", "user-1", {})
     expect(mockActivatePdtpProgram).toHaveBeenCalledWith("prog-1", "user-1")
   })
 

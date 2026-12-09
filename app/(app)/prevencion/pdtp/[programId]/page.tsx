@@ -22,6 +22,9 @@ import {
   countPdtpNotApplicable,
 } from "@/lib/services/prevention-pdtp"
 import { currentPdtpPeriod } from "@/lib/services/pdtp/period"
+import { getPdtpMinimumContentReview } from "@/lib/services/pdtp/lifecycle"
+import { getPdtpMiperOverview, pdtpMiperCoverageBlockers } from "@/lib/services/pdtp/miper-coverage"
+import { getCompanyProfile } from "@/lib/services/system-settings"
 import { loadPdtpVersionWindow } from "@/lib/services/pdtp/version-window"
 import { Callout } from "@/components/ui/callout"
 import { listCatalogActivities } from "@/lib/services/pdtp/catalog-activities"
@@ -50,6 +53,7 @@ import { buildPdtpProgramHref, resolveSelectedWorksiteId, withYearCloseDeactivat
 import type { PdtpActivityStatusFilter } from "@/lib/services/pdtp/period"
 import { pdtpChangeLogCategory } from "@/lib/services/pdtp/change-log-labels"
 import { CoverageSummaryCard } from "./coverage-summary-card"
+import { MiperCoverageCard } from "./miper-coverage-card"
 import { FulfillmentBacklogPanel, shouldOfferPdtpRevision } from "./fulfillment-backlog-panel"
 import { ProgramLifecycleControls } from "./program-lifecycle-controls"
 import { ReconcileDeclaredActorButton } from "./reconcile-declared-actor-button"
@@ -157,6 +161,15 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
     program.status === "draft" ? getPdtpUnplannedScheduledWarnings(programId) : Promise.resolve([] as string[]),
   ])
   const hasBlockingCoverageIssues = coverageReport.groups.some((group) => group.blocks)
+
+  // PRG-01 / PRG-03 / PRG-07: MIPER vigente cubierta por el programa, contenido
+  // mínimo de los arts. 8, 13 y 16 y relojes de 30 días, acotados al alcance.
+  const [miper, minimumContent, company] = await Promise.all([
+    getPdtpMiperOverview(programId, worksiteIds),
+    program.status === "draft" ? getPdtpMinimumContentReview(programId) : Promise.resolve([]),
+    program.status === "draft" || program.status === "in_review" ? getCompanyProfile() : Promise.resolve(null),
+  ])
+  const activateBlockers = program.status === "in_review" ? pdtpMiperCoverageBlockers(miper.coverageAll) : []
 
   const canApprove = can(session, "prevention:pdtp:approve")
   const canClosePeriod = can(session, "prevention:pdtp:close_period")
@@ -371,6 +384,9 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
           permissions={{ canSubmitReview, canApprove, canSignLegal, canActivate, canManageLifecycle }}
           submitBlockers={submitBlockers}
           submitWarnings={submitWarnings}
+          activateBlockers={activateBlockers}
+          minimumContent={minimumContent}
+          companyName={company?.name ?? null}
           yearClose={yearClose && canManageLifecycle ? {
             year: yearClose.year,
             canClose: yearClose.canClose,
@@ -394,6 +410,13 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
           <PdtpDocumentMetadataSection programId={programId} canReconcile={canManageProgram && program.status === "draft"} />
         </ProgramLifecycleControls>
 
+        <MiperCoverageCard
+          rows={miper.rows}
+          clocks={miper.clocks}
+          activities={miper.activities}
+          canManage={canManageProgram}
+          canLink={program.status !== "in_review" && program.status !== "closed" && program.status !== "archived"}
+        />
         <CoverageSummaryCard report={coverageReport} programId={programId} programStatus={program.status} />
         {diffusionStatus && <ProgramDiffusionCard status={diffusionStatus} canManageUsers={can(session, "admin:users")} />}
         <FulfillmentBacklogPanel

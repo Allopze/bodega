@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { seedPdtpEvidenceUpload } from "@/lib/testing/pdtp-evidence-upload-fixture"
+import { clearPublishedMipers, LEGAL_DECLARATION, seedMissingPublishedMipers } from "@/lib/testing/pdtp-miper-fixture"
 import * as schema from "@/db/schema"
 import { extractPdtpCatalogFromWorkbook, readPdtpWorkbook } from "@/lib/services/prevention-pdtp-catalog"
 
@@ -223,6 +224,7 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.pdtpEvidenceUploads)
   await inMemoryDb.delete(schema.pdtpExecutionDeviations)
   await inMemoryDb.delete(schema.pdtpActivityScheduleOverrides)
+  await clearPublishedMipers(inMemoryDb)
   await inMemoryDb.delete(schema.worksites)
   // `audit_log.user_id` referencia users y se acumula durante los casos de
   // esta suite; debe retirarse antes de recrear los usuarios del fixture.
@@ -271,6 +273,8 @@ beforeEach(async () => {
 
 describe("prevention PDTP service", () => {
   const prepareProgramForReview = async (programId: string) => {
+    // PRG-01: cada faena debe tener su MIPER vigente para enviar y activar.
+    await seedMissingPublishedMipers(inMemoryDb)
     // PDTP-003: el fixture no asocia faenas al programa, y activar así dejó de
     // ser posible sin decirlo — antes ese programa se aplicaba a todas las
     // faenas sin que nada lo declarara. Se declara aquí lo que el fixture ya
@@ -350,7 +354,7 @@ describe("prevention PDTP service", () => {
       .where(eq(schema.pdtpPrograms.id, program.id))
     await submitPdtpProgramForReview(program.id, "user-1")
     await approvePdtpProgramJdpr(program.id, "user-jdpr")
-    await signPdtpProgramLegal(program.id, "user-legal")
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(program.id, "user-jdpr")
     // La mayoría de estos casos ejercita reglas históricas del catálogo base,
     // no el corte de vigencia. Fijamos el inicio al primer bloque del año para
@@ -1351,7 +1355,7 @@ describe("prevention PDTP service", () => {
       .where(eq(schema.pdtpPrograms.id, program.id))
     await submitPdtpProgramForReview(program.id, "user-1")
     await approvePdtpProgramJdpr(program.id, "user-jdpr")
-    await signPdtpProgramLegal(program.id, "user-legal")
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(program.id, "user-jdpr")
     await inMemoryDb.update(schema.pdtpPrograms)
       .set({ activatedAt: "2035-07-15T15:00:00.000Z" })
@@ -1532,7 +1536,7 @@ describe("prevention PDTP service", () => {
       .where(eq(schema.pdtpPrograms.id, program.id))
     await submitPdtpProgramForReview(program.id, "user-1")
     await approvePdtpProgramJdpr(program.id, "user-jdpr")
-    await signPdtpProgramLegal(program.id, "user-legal")
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(program.id, "user-jdpr")
 
     // La meta de la celda (mes 1, sem 1) es 1, pero se ejecutan 3 unidades reales.
@@ -1606,7 +1610,7 @@ describe("prevention PDTP service", () => {
       .where(eq(schema.pdtpPrograms.id, program.id))
     await submitPdtpProgramForReview(program.id, "user-1")
     await approvePdtpProgramJdpr(program.id, "user-jdpr")
-    await signPdtpProgramLegal(program.id, "user-legal")
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(program.id, "user-jdpr")
 
     // Padrón declarado = 4 por actividad, distinto del plannedQuantity=3 para que
@@ -1654,7 +1658,7 @@ describe("prevention PDTP service", () => {
       await inMemoryDb.update(schema.pdtpPrograms).set({ appliesToAllWorksites: true }).where(eq(schema.pdtpPrograms.id, program.id))
       await submitPdtpProgramForReview(program.id, "user-1")
       await approvePdtpProgramJdpr(program.id, "user-jdpr")
-      await signPdtpProgramLegal(program.id, "user-legal")
+      await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
       await activatePdtpProgram(program.id, "user-jdpr")
 
       const { setPdtpActivityWorksiteParams } = await import("@/lib/services/pdtp/worksites")
@@ -1852,7 +1856,7 @@ describe("prevention PDTP service", () => {
       .where(eq(schema.pdtpPrograms.id, programId))
     await submitPdtpProgramForReview(programId, "user-1")
     await approvePdtpProgramJdpr(programId, "user-jdpr")
-    await signPdtpProgramLegal(programId, "user-legal")
+    await signPdtpProgramLegal(programId, "user-legal", LEGAL_DECLARATION)
 
     await expect(activatePdtpProgram(programId, "user-jdpr")).rejects.toThrow(/alcance corporativo/i)
   })
@@ -1885,8 +1889,8 @@ describe("prevention PDTP service", () => {
     // Cannot activate with only JDPR approval
     await expect(activatePdtpProgram(programId, "user-jdpr")).rejects.toThrow(/legal/i)
 
-    await expect(signPdtpProgramLegal(programId, "user-jdpr")).rejects.toThrow(/distintas/i)
-    await signPdtpProgramLegal(programId, "user-legal")
+    await expect(signPdtpProgramLegal(programId, "user-jdpr", LEGAL_DECLARATION)).rejects.toThrow(/distintas/i)
+    await signPdtpProgramLegal(programId, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(programId, "user-jdpr")
 
     const active = await getActivePdtpProgram(2026)
@@ -1899,6 +1903,7 @@ describe("prevention PDTP service", () => {
   })
 
   it("blocks review while an imported schedule classification remains unresolved", async () => {
+    await seedMissingPublishedMipers(inMemoryDb) // PRG-01: cada faena necesita su MIPER vigente
     const { addPdtpActivity, createLegacyPdtpProgramForTests, submitPdtpProgramForReview, updatePdtpActivity } =
       await import("@/lib/services/prevention-pdtp")
     const program = await createLegacyPdtpProgramForTests({ year: 2032, title: "Programa con clasificación pendiente", userId: "user-1" })
@@ -1944,6 +1949,7 @@ describe("prevention PDTP service", () => {
   })
 
   it("does not block review on a retired activity with an unresolved classification", async () => {
+    await seedMissingPublishedMipers(inMemoryDb) // PRG-01: cada faena necesita su MIPER vigente
     // Hallazgo real (2026-09-02): las N°12, 14 y 21 quedaron retiradas por G12
     // con `schedule_classification_status = 'needs_review'` sin resolver — se
     // retiraron antes de que ese dato importara — y bloqueaban el envío del
@@ -2019,8 +2025,8 @@ describe("prevention PDTP service", () => {
     expect(retriedReview.contentDigest).toBe(firstReview.contentDigest)
     await expect(approvePdtpProgramJdpr(program.id, "user-jdpr-2")).rejects.toThrow(/ya fue resuelto/i)
 
-    await signPdtpProgramLegal(program.id, "user-legal")
-    await signPdtpProgramLegal(program.id, "user-legal")
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(program.id, "user-jdpr")
     await activatePdtpProgram(program.id, "user-jdpr")
 
@@ -2035,7 +2041,7 @@ describe("prevention PDTP service", () => {
     await submitForReview(program.id)
     await approvePdtpProgramJdpr(program.id, "user-jdpr")
     await inMemoryDb.update(schema.pdtpPrograms).set({ title: "Contenido alterado" }).where(eq(schema.pdtpPrograms.id, program.id))
-    await expect(signPdtpProgramLegal(program.id, "user-legal")).rejects.toThrow(/contenido cambió/i)
+    await expect(signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)).rejects.toThrow(/contenido cambió/i)
   })
 
   it("allows only one concurrent JDPR transition", async () => {
@@ -2286,7 +2292,7 @@ describe("prevention PDTP service", () => {
     const { program } = await loadCatalog()
     await submitForReview(program.id)
     await approvePdtpProgramJdpr(program.id, "user-jdpr")
-    await signPdtpProgramLegal(program.id, "user-legal")
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(program.id, "user-jdpr")
     await inMemoryDb.update(schema.pdtpPrograms).set({ status: "closed" }).where(eq(schema.pdtpPrograms.id, program.id))
 
@@ -2299,7 +2305,7 @@ describe("prevention PDTP service", () => {
 
     await submitForReview(program.id)
     await approvePdtpProgramJdpr(program.id, "user-jdpr")
-    await signPdtpProgramLegal(program.id, "user-legal")
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(program.id, "user-jdpr")
 
     const log = await inMemoryDb.select().from(schema.pdtpChangeLog).where(eq(schema.pdtpChangeLog.programId, program.id))
@@ -2657,7 +2663,7 @@ describe("prevention PDTP service", () => {
 
     await submitForReview(program.id)
     await approvePdtpProgramJdpr(program.id, "user-jdpr")
-    await signPdtpProgramLegal(program.id, "user-legal")
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(program.id, "user-jdpr")
 
     const [activity] = await inMemoryDb.select().from(schema.pdtpActivities).where(eq(schema.pdtpActivities.n, 1))
@@ -2867,7 +2873,7 @@ describe("prevention PDTP service", () => {
     const { program: v1 } = await loadPdtpCatalog({ year: 2026, version: 1, title: "v1", catalog, userId: "user-1" })
     await submitForReview(v1.id)
     await approvePdtpProgramJdpr(v1.id, "user-jdpr")
-    await signPdtpProgramLegal(v1.id, "user-legal")
+    await signPdtpProgramLegal(v1.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(v1.id, "user-jdpr")
 
     // v2 creado como draft (sin activar)
@@ -3857,6 +3863,7 @@ describe("prevention PDTP service", () => {
   })
 
   it("operates triggered obligations idempotently, separates sin casos and closes only after approval", async () => {
+    await seedMissingPublishedMipers(inMemoryDb) // PRG-01: cada faena necesita su MIPER vigente
     const {
       addPdtpActivity,
       approvePdtpExecution,
@@ -3906,7 +3913,7 @@ describe("prevention PDTP service", () => {
       .where(eq(schema.pdtpPrograms.id, program.id))
     await submitPdtpProgramForReview(program.id, "user-1")
     await approvePdtpProgramJdpr(program.id, "user-jdpr")
-    await signPdtpProgramLegal(program.id, "user-legal")
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(program.id, "user-jdpr")
 
     expect(await getPdtpDemandIndicator({ programId: program.id, worksiteId: "ws-1", scope: ["ws-1"] }))
@@ -4025,6 +4032,7 @@ describe("prevention PDTP service", () => {
   })
 
   it("getPdtpComplianceIndicators mide closed_on_time por obligaciones vencidas ese mes (Fase 3, 2026-09-02)", async () => {
+    await seedMissingPublishedMipers(inMemoryDb) // PRG-01: cada faena necesita su MIPER vigente
     const {
       addPdtpActivity,
       approvePdtpExecution,
@@ -4061,7 +4069,7 @@ describe("prevention PDTP service", () => {
       .where(eq(schema.pdtpPrograms.id, program.id))
     await submitPdtpProgramForReview(program.id, "user-1")
     await approvePdtpProgramJdpr(program.id, "user-jdpr")
-    await signPdtpProgramLegal(program.id, "user-legal")
+    await signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)
     await activatePdtpProgram(program.id, "user-jdpr")
     await inMemoryDb.update(schema.pdtpPrograms).set({ activatedAt: "2026-01-01T15:00:00.000Z" }).where(eq(schema.pdtpPrograms.id, program.id))
 

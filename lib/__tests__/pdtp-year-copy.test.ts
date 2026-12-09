@@ -12,6 +12,7 @@ import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import * as schema from "@/db/schema"
+import { clearPublishedMipers, LEGAL_DECLARATION, seedMissingPublishedMipers } from "@/lib/testing/pdtp-miper-fixture"
 
 const pg = new PGlite()
 const inMemoryDb = drizzle(pg, { schema })
@@ -100,6 +101,7 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.preventionAlcotestSlots)
   await inMemoryDb.delete(schema.preventionGrdMeetingSlots)
   await inMemoryDb.delete(schema.preventionEmergencyDrillSlots)
+  await clearPublishedMipers(inMemoryDb)
   await inMemoryDb.delete(schema.worksites)
   await inMemoryDb.delete(schema.auditLog)
   await inMemoryDb.delete(schema.users)
@@ -112,6 +114,8 @@ beforeEach(async () => {
     { id: WS_ID, name: "Faena copia", code: "FC", isActive: true },
     { id: WS_OLD, name: "Faena cerrada", code: "FX", isActive: true },
   ])
+  // PRG-01: cada faena activa necesita su MIPER vigente para enviar y activar.
+  await seedMissingPublishedMipers(inMemoryDb)
   await inMemoryDb.insert(schema.roles).values({ id: "role-copy", name: "prevencionista_copia", label: "Prevencionista" })
   await inMemoryDb.insert(schema.pdtpResponsibleCatalog).values({ slug: "prevencionista", displayName: "Prevencionista", roleName: "prevencionista_copia", kind: "rbac_role" })
   await inMemoryDb.insert(schema.permissions).values([
@@ -341,7 +345,7 @@ describe("createAnnualPdtpProgram — copia del año anterior (D20)", () => {
     await inMemoryDb.update(schema.users).set({ isActive: true }).where(eq(schema.users.id, LEGAL))
     await lifecycle.submitPdtpProgramForReview(result.programId, USER_ID)
     await lifecycle.approvePdtpProgramJdpr(result.programId, JDPR)
-    await lifecycle.signPdtpProgramLegal(result.programId, LEGAL)
+    await lifecycle.signPdtpProgramLegal(result.programId, LEGAL, LEGAL_DECLARATION)
     await inMemoryDb.update(schema.users).set({ isActive: false }).where(eq(schema.users.id, LEGAL))
     const activated = await lifecycle.activatePdtpProgram(result.programId, JDPR)
     expect(activated.status).toBe("active")
@@ -434,7 +438,7 @@ describe("activatePdtpProgram — revisión v+1 (PREV-C05-D)", () => {
     const revision = await createPdtpRevision({ sourceProgramId: source.id, userId: USER_ID })
     await lifecycle.submitPdtpProgramForReview(revision.programId, USER_ID)
     await lifecycle.approvePdtpProgramJdpr(revision.programId, JDPR)
-    await lifecycle.signPdtpProgramLegal(revision.programId, LEGAL)
+    await lifecycle.signPdtpProgramLegal(revision.programId, LEGAL, LEGAL_DECLARATION)
     const activated = await lifecycle.activatePdtpProgram(revision.programId, JDPR)
     expect(activated.status).toBe("active")
 
@@ -456,7 +460,7 @@ describe("activatePdtpProgram — pasos posteriores a la activación (T6)", () =
     const revision = await createPdtpRevision({ sourceProgramId: source.id, userId: USER_ID })
     await lifecycle.submitPdtpProgramForReview(revision.programId, USER_ID)
     await lifecycle.approvePdtpProgramJdpr(revision.programId, JDPR)
-    await lifecycle.signPdtpProgramLegal(revision.programId, LEGAL)
+    await lifecycle.signPdtpProgramLegal(revision.programId, LEGAL, LEGAL_DECLARATION)
     slotSeeding.fail = true
     try {
       const activated = await lifecycle.activatePdtpProgram(revision.programId, JDPR)

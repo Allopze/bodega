@@ -25,6 +25,7 @@ import { safeWorksheetName, sanitizeCell } from "@/lib/reports/export-module/exc
 import type { PdtpRe36Document, PdtpRe36IsoCalendarRow, PdtpRe36Sheet } from "@/lib/services/pdtp/re36-document"
 import { pdtpRe36ResponsiblesLabel } from "@/lib/services/pdtp/re36-document"
 import { describePdtpAnnualMinimum } from "@/lib/services/pdtp/annual-minimum"
+import { legalApprovalRowLabel } from "@/lib/prevention/pdtp/legal-representative"
 
 /**
  * Filas/columnas fijas del layout, para no repetir números mágicos. Todo lo
@@ -741,7 +742,17 @@ function renderSignatures(ws: ExcelJS.Worksheet, doc: PdtpRe36Document, startRow
   row += 1
   renderSignatureRow(ws, row, "Revisado por (JDPR)", doc.signatures.reviewedByJdpr)
   row += 1
-  renderSignatureRow(ws, row, "Aprobado por (Legal)", doc.signatures.approvedByLegal)
+  const legal = doc.signatures.approvedByLegal
+  if (legal?.declaration) {
+    // PRG-02: «Aprobado por el representante legal: <nombre>, Legal y RRHH (según poder vigente)».
+    ws.mergeCells(row, 1, row, RE36_LAYOUT.fixedColumns)
+    setText(ws, `A${row}`, `${legalApprovalRowLabel(legal.name)} · ${legal.at}`, { bold: true })
+    row += 1
+    ws.mergeCells(row, 1, row, RE36_LAYOUT.fixedColumns)
+    setText(ws, `A${row}`, `Declaración al firmar: «${legal.declaration}».`)
+  } else {
+    renderSignatureRow(ws, row, "Aprobado por (Legal)", legal)
+  }
   row += 1
 
   return row + 1
