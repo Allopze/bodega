@@ -901,7 +901,7 @@ describe("PRG-09 — abrir investigación desde un positivo", () => {
 
   it("B5: abrir dos veces la investigación del mismo control no crea otro caso", async () => {
     const test = await recordAlcoholTest({ ...base, result: "positivo" }, USER_PRF, ["prevencionista_faena"], [WS_ID])
-    const args = { testId: test.id, ctx, scope: { mode: "all", ids: [] } as const, permissions: [INVESTIGATE] }
+    const args = { testId: test.id, ctx, scope: { mode: "all" as const, ids: [] as [] }, permissions: [INVESTIGATE] }
     await openAlcoholInvestigation(args)
     await expect(openAlcoholInvestigation(args)).rejects.toThrow(/ya tiene una investigación abierta/)
     const other = await recordAlcoholTest({ ...base, result: "positivo" }, USER_PRF, ["prevencionista_faena"], [WS_ID])

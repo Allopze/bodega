@@ -166,12 +166,12 @@ export async function confirmRiskMapUpToDate(input: unknown, access: RiskLegalAc
     // físico en el plano (conducción en ruta, psicosociales, trayecto). Se deja
     // constancia de cuántos quedaron fuera y la pantalla lo avisa.
     const entryRows = await tx.select({
-      id: preventionRiskEntries.id, residualLevel: preventionRiskEntries.residualLevel, classification: preventionRiskEntries.classification,
+      id: preventionRiskEntries.id, hazard: preventionRiskEntries.hazard, residualLevel: preventionRiskEntries.residualLevel, classification: preventionRiskEntries.classification,
     }).from(preventionRiskEntries).where(eq(preventionRiskEntries.matrixId, current.matrixId))
     const placedRows = await tx.select({ riskEntryId: preventionRiskMapMarkers.riskEntryId }).from(preventionRiskMapMarkers)
       .where(eq(preventionRiskMapMarkers.layoutId, layout.id))
     const coverage = computeMapCoverage(
-      entryRows.map((row) => ({ id: row.id, riskLevel: effectiveRiskLevel(row) ?? "medium" })),
+      entryRows.map((row) => ({ id: row.id, hazard: row.hazard ?? "", riskLevel: effectiveRiskLevel(row) ?? "medium" })),
       placedRows,
     )
 

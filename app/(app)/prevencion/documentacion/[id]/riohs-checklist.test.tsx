@@ -13,7 +13,7 @@ afterEach(() => cleanup())
 
 describe("RiohsChecklist", () => {
   it("el campo de página o capítulo tiene nombre accesible (Field)", () => {
-    render(<RiohsChecklist documentId="d" currentVersionId={null} sections={[RIOHS_SECTIONS[0].id]} canManage canDistribute={false} />)
+    render(<RiohsChecklist documentId="d" currentVersionId={null} sections={[RIOHS_SECTIONS[0]!.id]} canManage canDistribute={false} />)
     expect(screen.getByLabelText("Página o capítulo del archivo")).toBeTruthy()
   })
 })
