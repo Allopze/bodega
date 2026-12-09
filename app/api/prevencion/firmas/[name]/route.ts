@@ -21,7 +21,7 @@ import { db } from "@/db"
 import { preventionSignatures } from "@/db/schema"
 import { logger } from "@/lib/logger"
 import { UNTRUSTED_FILE_HEADERS } from "@/lib/security/file-response"
-import { SIGNATURE_VIEW_PERMISSIONS } from "@/lib/prevention/signatures"
+import { SIGNATURE_VIEW_PERMISSIONS, canViewSignatureSubject } from "@/lib/prevention/signatures"
 import { inferEvidenceContentType } from "@/lib/services/prevention-evidence-upload"
 
 const PREFIX = "storage/signature-evidence/"
@@ -43,10 +43,13 @@ export async function GET(
   if (scope.mode === "none") return NextResponse.json({ error: "Firma no encontrada" }, { status: 404 })
 
   try {
-    const rows = await db.select({ worksiteId: preventionSignatures.worksiteId }).from(preventionSignatures)
+    const rows = await db.select({ worksiteId: preventionSignatures.worksiteId, subjectType: preventionSignatures.subjectType }).from(preventionSignatures)
       .where(or(eq(preventionSignatures.imagePath, storedPath), eq(preventionSignatures.paperEvidencePath, storedPath)))
       .limit(20)
-    const visible = rows.some((row) => scope.mode === "all" || (row.worksiteId !== null && scope.ids.includes(row.worksiteId)))
+    // Alcance de faena y, además, permiso para ver ESE documento firmado.
+    const visible = rows.some((row) =>
+      (scope.mode === "all" || (row.worksiteId !== null && scope.ids.includes(row.worksiteId)))
+      && canViewSignatureSubject(session.user.permissions, row.subjectType))
     if (!visible) return NextResponse.json({ error: "Firma no encontrada" }, { status: 404 })
 
     const buffer = await fs.readFile(absolutePath)

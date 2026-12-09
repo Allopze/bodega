@@ -325,6 +325,7 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-incidents-workflow-gaps.test.ts",
   "lib/__tests__/permission-holders.test.ts",
   "lib/__tests__/prevention-signatures-pglite.test.ts",
+  "lib/__tests__/prevention-cphs-deliveries-pglite.test.ts",
   "lib/__tests__/prevention-risk-information-pglite.test.ts",
   "lib/__tests__/prevention-courses-pglite.test.ts",
   "lib/__tests__/miper-coverage-pglite.test.ts",

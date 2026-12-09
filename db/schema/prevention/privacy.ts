@@ -53,13 +53,47 @@ export const preventionReservedCases = pgTable("prevention_reserved_cases", {
   iv:              text("iv").notNull(),
   authTag:         text("auth_tag").notNull(),
   keyVersion:      text("key_version").notNull(),
+  /*
+   * Plazos y etapas en claro (Ley Karin, arts. 211-A y 211-C CT): el contenido
+   * sigue cifrado, pero la lista y las alertas necesitan saber qué vence sin
+   * descifrar nada. Ningún dato de personas vive aquí.
+   */
+  receivedAt:           timestamp("received_at", { withTimezone: true, mode: "string" }),
+  channel:              text("channel"),
+  derivationDueAt:      timestamp("derivation_due_at", { withTimezone: true, mode: "string" }),
+  derivedToDtAt:        timestamp("derived_to_dt_at", { withTimezone: true, mode: "string" }),
+  investigationDueAt:   timestamp("investigation_due_at", { withTimezone: true, mode: "string" }),
+  reportSentToDtAt:     timestamp("report_sent_to_dt_at", { withTimezone: true, mode: "string" }),
+  protectiveMeasuresAt: timestamp("protective_measures_at", { withTimezone: true, mode: "string" }),
+  closedAt:             timestamp("closed_at", { withTimezone: true, mode: "string" }),
   createdByUserId: text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
   createdAt:       timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(),
   updatedAt:       timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull(),
 }, (table) => [
   index("prevention_reserved_case_worksite_status_idx").on(table.worksiteId, table.status),
+  index("prevention_reserved_case_investigation_due_idx").on(table.investigationDueAt),
+  check("prevention_reserved_case_channel_valid", sql`${table.channel} IS NULL OR ${table.channel} IN ('presencial', 'correo', 'formulario', 'telefono', 'otro')`),
   check("prevention_reserved_case_category_valid", sql`${table.category} IN ('ley_karin', 'denuncia_reservada', 'investigacion_interna')`),
   check("prevention_reserved_case_status_valid", sql`${table.status} IN ('abierto', 'en_investigacion', 'cerrado', 'archivado')`),
+])
+
+/**
+ * Difusión semestral de los canales de denuncia (art. 211-A CT). Es un acto de
+ * la empresa, no de una faena: una fila por semestre.
+ */
+export const preventionKarinChannelNotices = pgTable("prevention_karin_channel_notices", {
+  id:              text("id").primaryKey(),
+  period:          text("period").notNull(),
+  noticedOn:       text("noticed_on").notNull(),
+  medium:          text("medium").notNull(),
+  evidencePath:    text("evidence_path"),
+  notes:           text("notes"),
+  createdByUserId: text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt:       timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("prevention_karin_channel_notices_period_unique").on(table.period),
+  check("prevention_karin_channel_notices_period_valid", sql`${table.period} ~ '^[0-9]{4}-S[12]$'`),
+  check("prevention_karin_channel_notices_medium_valid", sql`${table.medium} IN ('correo', 'intranet', 'diario_mural', 'reunion', 'otro')`),
 ])
 
 export const preventionReservedCaseMembers = pgTable("prevention_reserved_case_members", {

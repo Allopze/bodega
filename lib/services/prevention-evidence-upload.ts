@@ -33,6 +33,10 @@ import {
   createRiohsEvidencePath,
   createSignatureEvidencePath,
   createIndicatorsEvidencePath,
+  createKarinEvidencePath,
+  createCphsEvidencePath,
+  createExpertEvidencePath,
+  createPdtpEvalEvidencePath,
   resolveCampaignEvidenceDir,
   resolveCapaEvidenceDir,
   resolveCgrdEvidenceDir,
@@ -42,13 +46,19 @@ import {
   resolveRiohsEvidenceDir,
   resolveSignatureEvidenceDir,
   resolveIndicatorsEvidenceDir,
+  resolveKarinEvidenceDir,
+  resolveCphsEvidenceDir,
+  resolveExpertEvidenceDir,
+  resolvePdtpEvalEvidenceDir,
   resolveStorageFile,
 } from "@/lib/storage/config"
 
 /** Mismo tope que la evidencia del PDTP: son el mismo tipo de respaldo. */
 export const PREVENTION_EVIDENCE_MAX_FILE_SIZE = 25 * 1024 * 1024
 
-export type PreventionEvidenceDomain = "campaign" | "cgrd" | "hygiene" | "capa" | "miper" | "signature" | "course" | "riohs" | "indicators"
+export type PreventionEvidenceDomain =
+  | "campaign" | "cgrd" | "hygiene" | "capa" | "miper" | "signature" | "course" | "riohs" | "indicators"
+  | "karin" | "cphs" | "expert" | "pdtp_eval"
 
 const DOMAINS = {
   campaign: { dir: resolveCampaignEvidenceDir, toPath: createCampaignEvidencePath },
@@ -65,6 +75,12 @@ const DOMAINS = {
   riohs: { dir: resolveRiohsEvidenceDir, toPath: createRiohsEvidencePath },
   /* FR-15 / GOB-15: respaldo de dotación y horas trabajadas de un denominador. */
   indicators: { dir: resolveIndicatorsEvidenceDir, toPath: createIndicatorsEvidencePath },
+  /* Tanda 2: Ley Karin (sólo lo descarga quien puede ver el caso), actas del
+   * CPHS y del Delegado, inscripción del experto y evaluación anual del programa. */
+  karin: { dir: resolveKarinEvidenceDir, toPath: createKarinEvidencePath },
+  cphs: { dir: resolveCphsEvidenceDir, toPath: createCphsEvidencePath },
+  expert: { dir: resolveExpertEvidenceDir, toPath: createExpertEvidencePath },
+  pdtp_eval: { dir: resolvePdtpEvalEvidenceDir, toPath: createPdtpEvalEvidencePath },
 } as const
 
 export class PreventionEvidenceError extends Error {

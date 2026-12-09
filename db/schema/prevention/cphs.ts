@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm"
-import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { users } from "../users"
 import { workers, worksites } from "../worksites"
 import { preventionCapaActions } from "./capa"
@@ -59,6 +59,8 @@ export const preventionWorksiteDelegates = pgTable("prevention_worksite_delegate
   status:          text("status").notNull().default("active"),
   endedReason:     text("ended_reason"),
   endedAt:         timestamp("ended_at", { withTimezone: true, mode: "string" }),
+  /** Acta de la asamblea que eligió al Delegado (art. 66 DS 44), en el dominio de evidencia 'cphs'. */
+  assemblyMinutesPath: text("assembly_minutes_path"),
   version:         integer("version").notNull().default(1),
   createdByUserId: text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
   createdAt:       timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
@@ -158,6 +160,9 @@ export const preventionCommitteeMembers = pgTable("prevention_committee_members"
    * sugería un control por persona que no existe. (La del delegado sí se aplica
    * y por eso sigue.) */
   hasFuero:       boolean("has_fuero").notNull().default(false),
+  /** Curso de orientación del primer semestre del mandato (art. 32 DS 44): fecha y archivo. */
+  orientationCourseOn:   text("orientation_course_on"),
+  orientationCoursePath: text("orientation_course_path"),
   status:         text("status").notNull().default("active"),
   replacedByMemberId: text("replaced_by_member_id"),
   createdAt:      timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
@@ -190,6 +195,9 @@ export const preventionCommitteeMeetings = pgTable("prevention_committee_meeting
   agendaSentAt:    timestamp("agenda_sent_at", { withTimezone: true, mode: "string" }),
   /* Envío del acta a la alta administración: requisito de nivel Oro. */
   sentToManagementAt: timestamp("sent_to_management_at", { withTimezone: true, mode: "string" }),
+  /** Reunión extraordinaria (art. 39 DS 44): por qué y qué la gatilló (p. ej. `incident:<id>`). */
+  extraordinaryReason: text("extraordinary_reason"),
+  triggerRef:      text("trigger_ref"),
   minutes:         text("minutes"),
   status:          text("status").notNull().default("scheduled"),
   quorumReached:   boolean("quorum_reached").notNull().default(false),
@@ -450,3 +458,83 @@ export type PreventionCertificationDossier = typeof preventionCertificationDossi
 export type PreventionCertificationEvaluation = typeof preventionCertificationEvaluations.$inferSelect
 export type PreventionCommitteeProgram = typeof preventionCommitteePrograms.$inferSelect
 export type PreventionCommitteeProgramActivity = typeof preventionCommitteeProgramActivities.$inferSelect
+
+/**
+ * Elección del CPHS (art. 36 DS 44): el acta se registra en la DT dentro de 15
+ * días hábiles desde la elección. `dt_registration_due_on` lo calcula el
+ * servicio con los feriados de `lib/prevention/miper/business-days.ts`.
+ */
+export const preventionCommitteeElections = pgTable("prevention_committee_elections", {
+  id:                  text("id").primaryKey(),
+  committeeId:         text("committee_id").notNull(),
+  heldOn:              text("held_on").notNull(),
+  minutesPath:         text("minutes_path"),
+  eligibleVoters:      integer("eligible_voters"),
+  votesCast:           integer("votes_cast"),
+  results:             jsonb("results").$type<Array<{ workerId: string | null; name: string; votes: number; seat: "titular" | "suplente" | null }>>().notNull().default([]),
+  dtRegistrationDueOn: text("dt_registration_due_on").notNull(),
+  dtRegisteredOn:      text("dt_registered_on"),
+  dtReference:         text("dt_reference"),
+  createdByUserId:     text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt:           timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  updatedAt:           timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  // Nombres explícitos: los que arma drizzle pasan de 63 caracteres.
+  foreignKey({ columns: [table.committeeId], foreignColumns: [preventionCommittees.id], name: "cphs_election_committee_fk" }).onDelete("cascade"),
+  index("prevention_committee_elections_committee_idx").on(table.committeeId, table.heldOn),
+  check("prevention_committee_elections_votes_valid", sql`${table.votesCast} IS NULL OR ${table.eligibleVoters} IS NULL OR (${table.votesCast} >= 0 AND ${table.votesCast} <= ${table.eligibleVoters})`),
+  check("prevention_committee_elections_dt_valid", sql`${table.dtRegisteredOn} IS NULL OR length(trim(coalesce(${table.dtReference}, ''))) >= 3`),
+])
+
+/**
+ * Lo que el comité recibe (MIPER, programa, PTS, RIOHS, informe mensual): una
+ * fila por entrega. La firma de quien recibe va en `prevention_signatures`
+ * (subject 'committee_delivery').
+ */
+export const preventionCommitteeDocumentDeliveries = pgTable("prevention_committee_document_deliveries", {
+  id:              text("id").primaryKey(),
+  committeeId:     text("committee_id").notNull(),
+  kind:            text("kind").notNull(),
+  refType:         text("ref_type"),
+  refId:           text("ref_id"),
+  title:           text("title").notNull(),
+  deliveredOn:     text("delivered_on").notNull(),
+  receivedByName:  text("received_by_name"),
+  notes:           text("notes"),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdAt:       timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  // Nombres explícitos: los que arma drizzle pasan de 63 caracteres.
+  foreignKey({ columns: [table.committeeId], foreignColumns: [preventionCommittees.id], name: "cphs_delivery_committee_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.createdByUserId], foreignColumns: [users.id], name: "cphs_delivery_creator_fk" }).onDelete("restrict"),
+  index("prevention_committee_deliveries_committee_idx").on(table.committeeId, table.deliveredOn),
+  uniqueIndex("prevention_committee_deliveries_ref_unique").on(table.committeeId, table.kind, table.refType, table.refId).where(sql`${table.refId} IS NOT NULL`),
+  check("prevention_committee_deliveries_kind_valid", sql`${table.kind} IN ('miper', 'programa', 'pts', 'riohs', 'informe_mensual', 'acta', 'otro')`),
+])
+
+/**
+ * Sugerencia de reunión extraordinaria (art. 39 DS 44): la deja un accidente
+ * grave o fatal o un riesgo grave e inminente. Idempotente por `source_ref`;
+ * se resuelve al citar la reunión o se descarta con motivo.
+ */
+export const preventionCommitteeMeetingSuggestions = pgTable("prevention_committee_meeting_suggestions", {
+  id:                 text("id").primaryKey(),
+  committeeId:        text("committee_id").notNull(),
+  worksiteId:         text("worksite_id").notNull(),
+  reason:             text("reason").notNull(),
+  sourceRef:          text("source_ref").notNull(),
+  resolvedMeetingId:  text("resolved_meeting_id"),
+  dismissedAt:        timestamp("dismissed_at", { withTimezone: true, mode: "string" }),
+  dismissedByUserId:  text("dismissed_by_user_id"),
+  dismissReason:      text("dismiss_reason"),
+  createdAt:          timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  // Nombres explícitos: los que arma drizzle pasan de 63 caracteres.
+  foreignKey({ columns: [table.committeeId], foreignColumns: [preventionCommittees.id], name: "cphs_suggestion_committee_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.worksiteId], foreignColumns: [worksites.id], name: "cphs_suggestion_worksite_fk" }).onDelete("restrict"),
+  foreignKey({ columns: [table.resolvedMeetingId], foreignColumns: [preventionCommitteeMeetings.id], name: "cphs_suggestion_meeting_fk" }).onDelete("set null"),
+  foreignKey({ columns: [table.dismissedByUserId], foreignColumns: [users.id], name: "cphs_suggestion_dismisser_fk" }).onDelete("restrict"),
+  uniqueIndex("prevention_committee_suggestions_source_unique").on(table.committeeId, table.sourceRef),
+  check("prevention_committee_suggestions_reason_valid", sql`${table.reason} IN ('accidente_grave', 'accidente_fatal', 'riesgo_grave_inminente', 'peticion_conjunta')`),
+  check("prevention_committee_suggestions_dismiss_valid", sql`(${table.dismissedAt} IS NULL AND ${table.dismissReason} IS NULL) OR (${table.dismissedAt} IS NOT NULL AND length(trim(${table.dismissReason})) >= 5)`),
+])

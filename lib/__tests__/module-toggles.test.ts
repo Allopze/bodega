@@ -367,9 +367,11 @@ describe("module-toggles service", () => {
       // …y las impresiones son otro grupo de rutas con su propio layout.
       expect(resolveModuleRoute("/sst/eval-1/print")).toEqual({ moduleId: "sst", submoduleHref: "/prevencion/evaluaciones" })
       expect(resolveModuleRoute("/compras/oc-1/print/pdf")).toEqual({ moduleId: "purchasing", submoduleHref: "/compras" })
-      // Casos reservados es Privacidad, igual que su override de permiso.
+      // Casos reservados tiene ítem propio desde la Tanda 2, igual que su override de permiso.
       expect(resolveModuleRoute("/api/prevencion/casos-reservados/c-1"))
-        .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/privacidad" })
+        .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/casos-reservados" })
+      expect(resolveModuleRoute("/prevencion/departamento"))
+        .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/departamento" })
       expect(resolveModuleRoute("/api/attachments/a-1")).toEqual({ moduleId: "deliveries", submoduleHref: "/entregas" })
     })
 

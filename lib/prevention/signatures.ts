@@ -52,6 +52,7 @@ export const SIGNATURE_SUBJECT_TYPES = [
   "sst_evaluation",
   "epp_delivery",
   "committee_delivery",
+  "committee_minutes",
   "alcohol_consent",
   "inspection_close",
   "equipment_release",
@@ -70,15 +71,38 @@ export const SIGNATURE_CAPTURE_PERMISSIONS = [
   "prevention:training:record",
   "prevention:docs:distribute",
   "prevention:docs:ack",
+  // Tanda 2: consentimiento del control de alcohol, actas y entregas al CPHS, entrega de EPP.
+  "prevention:alcotest:register",
+  "prevention:cphs:manage",
+  "deliveries:create",
 ] as const
 
-/** Quién puede abrir la imagen de una firma (además, la firma debe ser de una faena de su alcance). */
-export const SIGNATURE_VIEW_PERMISSIONS = [
-  "prevention:risk_information:view",
-  "sst:view",
-  "prevention:training:view",
-  "prevention:docs:view",
-] as const
+/**
+ * Quién puede abrir la imagen de una firma, según lo que se firmó (además, la
+ * firma debe ser de una faena de su alcance). Por documento y no una lista
+ * común: el consentimiento del control de alcohol no lo ve quien sólo ve
+ * evaluaciones SST.
+ */
+export const SIGNATURE_VIEW_PERMISSIONS_BY_SUBJECT: Record<SignatureSubjectType, readonly string[]> = {
+  risk_information:   ["prevention:risk_information:view", "sst:view"],
+  course_attendance:  ["prevention:training:view"],
+  riohs_receipt:      ["prevention:docs:view"],
+  sst_evaluation:     ["sst:view", "prevention:risk_information:view"],
+  epp_delivery:       ["deliveries:view", "prevention:epp:view"],
+  committee_delivery: ["prevention:cphs:view"],
+  committee_minutes:  ["prevention:cphs:view"],
+  alcohol_consent:    ["prevention:alcotest:view"],
+  inspection_close:   ["prevention:inspections:view"],
+  equipment_release:  ["prevention:inspections:view"],
+}
+
+/** Todos los permisos que abren alguna firma: la primera puerta de la ruta. */
+export const SIGNATURE_VIEW_PERMISSIONS: readonly string[] = [...new Set(Object.values(SIGNATURE_VIEW_PERMISSIONS_BY_SUBJECT).flat())]
+
+export function canViewSignatureSubject(permissions: readonly string[], subjectType: string): boolean {
+  const allowed = SIGNATURE_VIEW_PERMISSIONS_BY_SUBJECT[subjectType as SignatureSubjectType]
+  return Boolean(allowed?.some((permission) => permissions.includes(permission)))
+}
 
 export const SIGNATURE_PRESENCE_NOTICE =
   "La firma en pantalla deja constancia de que la persona estuvo presente y firmó en este equipo. No es firma electrónica avanzada: si se necesita valor probatorio mayor, firma el impreso y súbelo como respaldo."

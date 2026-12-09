@@ -659,3 +659,104 @@ export async function setCompanyProfile(
 function cleanSetting(value: string | null | undefined): string {
   return (value ?? "").trim()
 }
+
+/* ── Perfil preventivo de la empresa (Tanda 2 del plan normativo) ─────────────
+ * Datos que pide el DS 44 y que no tienen otra fuente en la plataforma: el
+ * organismo administrador y la cotización adicional (categoría del experto,
+ * art. 54), el representante legal (aprobación del programa, art. 8) y la
+ * dotación declarada (umbrales de CPHS y Departamento, arts. 23 y 50). Claves
+ * propias y no dentro de `CompanyProfile`: el formulario de Configuración
+ * guarda ese perfil completo y pisaría estos valores con vacío. */
+
+export const ADMIN_ORGANIZATIONS = ["achs", "mutual", "ist", "isl"] as const
+export type AdminOrganization = (typeof ADMIN_ORGANIZATIONS)[number]
+
+export const ADMIN_ORGANIZATION_LABEL: Record<AdminOrganization, string> = {
+  achs:   "ACHS",
+  mutual: "Mutual de Seguridad",
+  ist:    "IST",
+  isl:    "ISL",
+}
+
+export interface PreventionCompanyProfile {
+  /** Organismo administrador del seguro de la Ley 16.744; null si no se ha declarado. */
+  adminOrganization:          AdminOrganization | null
+  /** Cotización adicional genérica en %, p. ej. "0,85"; vacío si no se ha declarado. */
+  additionalContributionRate: string
+  legalRepresentativeName:    string
+  legalRepresentativeRut:     string
+  /** Dotación total de la entidad declarada por Prevención; null si no se ha declarado. */
+  headcountDeclared:          number | null
+}
+
+const PREVENTION_COMPANY_PROFILE_KEYS = {
+  adminOrganization:          "prevention_admin_organization",
+  additionalContributionRate: "prevention_additional_contribution_rate",
+  legalRepresentativeName:    "prevention_legal_representative_name",
+  legalRepresentativeRut:     "prevention_legal_representative_rut",
+  headcountDeclared:          "prevention_headcount_declared",
+} as const satisfies Record<keyof PreventionCompanyProfile, string>
+
+function preventionProfileFrom(byField: Partial<Record<keyof PreventionCompanyProfile, string | null | undefined>>): PreventionCompanyProfile {
+  const organization = cleanSetting(byField.adminOrganization)
+  const headcount = Number.parseInt(cleanSetting(byField.headcountDeclared), 10)
+  return {
+    adminOrganization:          (ADMIN_ORGANIZATIONS as readonly string[]).includes(organization) ? organization as AdminOrganization : null,
+    additionalContributionRate: cleanSetting(byField.additionalContributionRate),
+    legalRepresentativeName:    cleanSetting(byField.legalRepresentativeName),
+    legalRepresentativeRut:     cleanSetting(byField.legalRepresentativeRut),
+    headcountDeclared:          Number.isInteger(headcount) && headcount >= 0 ? headcount : null,
+  }
+}
+
+/** Lee el perfil preventivo por el cliente dado (dentro de una transacción, por ella: ver `getCompanyProfileWithClient`). */
+export async function getPreventionCompanyProfile(client: DB | Tx = db): Promise<PreventionCompanyProfile> {
+  const fields = Object.keys(PREVENTION_COMPANY_PROFILE_KEYS) as Array<keyof PreventionCompanyProfile>
+  const rows = await Promise.all(
+    fields.map((field) =>
+      client.select({ value: systemSettings.value }).from(systemSettings).where(eq(systemSettings.key, PREVENTION_COMPANY_PROFILE_KEYS[field])).limit(1)
+    )
+  )
+  return preventionProfileFrom(Object.fromEntries(fields.map((field, index) => [field, rows[index]?.[0]?.value])))
+}
+
+/** Guarda el perfil preventivo completo y deja auditoría con el antes y el después. */
+export async function setPreventionCompanyProfile(
+  profile: PreventionCompanyProfile,
+  actor: { userId: string; userEmail?: string },
+  client: DB | Tx = db,
+): Promise<PreventionCompanyProfile> {
+  const oldValue = await getPreventionCompanyProfile(client)
+  const normalized = preventionProfileFrom({
+    adminOrganization:          profile.adminOrganization ?? "",
+    additionalContributionRate: profile.additionalContributionRate,
+    legalRepresentativeName:    profile.legalRepresentativeName,
+    legalRepresentativeRut:     profile.legalRepresentativeRut,
+    headcountDeclared:          profile.headcountDeclared == null ? "" : String(profile.headcountDeclared),
+  })
+  const stored: Record<keyof PreventionCompanyProfile, string> = {
+    adminOrganization:          normalized.adminOrganization ?? "",
+    additionalContributionRate: normalized.additionalContributionRate,
+    legalRepresentativeName:    normalized.legalRepresentativeName,
+    legalRepresentativeRut:     normalized.legalRepresentativeRut,
+    headcountDeclared:          normalized.headcountDeclared == null ? "" : String(normalized.headcountDeclared),
+  }
+  const now = new Date().toISOString()
+  // En serie: dentro de una transacción el cliente es una sola conexión.
+  for (const field of Object.keys(PREVENTION_COMPANY_PROFILE_KEYS) as Array<keyof PreventionCompanyProfile>) {
+    await client
+      .insert(systemSettings)
+      .values({ key: PREVENTION_COMPANY_PROFILE_KEYS[field], value: stored[field], updatedAt: now })
+      .onConflictDoUpdate({ target: systemSettings.key, set: { value: stored[field], updatedAt: now } })
+  }
+  await recordAudit({
+    userId:     actor.userId,
+    userEmail:  actor.userEmail,
+    action:     "update",
+    entityType: "system_setting",
+    entityId:   "prevention_company_profile",
+    oldState:   { ...oldValue },
+    newState:   { ...normalized },
+  }, client)
+  return normalized
+}

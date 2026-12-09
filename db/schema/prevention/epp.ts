@@ -4,6 +4,7 @@ import { eppTypes } from "../epp-types"
 import { eppProductFamilies } from "../products"
 import { users } from "../users"
 import { worksites } from "../worksites"
+import { workerPositions } from "../worker-positions"
 import { preventionLegalRequirements, preventionRiskEntries } from "./risk-legal"
 
 /* ── Matriz de obligatoriedad de EPP ──────────────────────────────────────
@@ -24,6 +25,8 @@ export const preventionEppRequirements = pgTable("prevention_epp_requirements", 
   reason:             text("reason").notNull(),
   legalRequirementId: text("legal_requirement_id").references(() => preventionLegalRequirements.id, { onDelete: "set null" }),
   riskEntryId:        text("risk_entry_id").references(() => preventionRiskEntries.id, { onDelete: "set null" }),
+  /** PER-08 (Tanda 2): el cargo de la nómina al que aplica, en vez del texto libre de `scope_value`. */
+  positionId:         text("position_id").references(() => workerPositions.id, { onDelete: "set null" }),
   preferredFamilyId:  text("preferred_family_id").references(() => eppProductFamilies.id, { onDelete: "set null" }),
   isActive:           boolean("is_active").notNull().default(true),
   createdByUserId:    text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),

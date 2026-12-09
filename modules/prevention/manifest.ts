@@ -55,6 +55,7 @@ export const preventionModule = {
     "prevention:health:upload_clinical",
     "prevention:reserved_case:view",
     "prevention:reserved_case:investigate",
+    "prevention:reserved_case:report",
     "prevention:privacy:audit",
     "prevention:privacy:manage_requests",
     "prevention:privacy:export_subject",
@@ -126,6 +127,7 @@ export const preventionModule = {
     "prevention:epp:manage",
     "prevention:risk_information:view",
     "prevention:risk_information:record",
+    "prevention:department:manage",
     "prevention:sign_own_work",
   ] as const,
 
@@ -192,6 +194,7 @@ export const preventionModule = {
     "prevention:health:upload_clinical": { id: "p-prev-health-upload", description: "Crear expedientes clínicos ocupacionales cifrados" },
     "prevention:reserved_case:view": { id: "p-prev-reserved-view", description: "Ver casos reservados en los que el usuario es miembro autorizado" },
     "prevention:reserved_case:investigate": { id: "p-prev-reserved-invest", description: "Investigar casos reservados asignados" },
+    "prevention:reserved_case:report": { id: "p-prev-reserved-report", description: "Denunciar acoso laboral, sexual o violencia en el trabajo (Ley 21.643). Sólo ve sus propias denuncias" },
     "prevention:privacy:audit": { id: "p-prev-privacy-audit", description: "Auditar accesos a dominios sensibles sin ver contenido clínico" },
     "prevention:privacy:manage_requests": { id: "p-prev-privacy-manage", description: "Gestionar solicitudes de derechos y retenciones de privacidad" },
     "prevention:privacy:export_subject": { id: "p-prev-privacy-export", description: "Preparar exportaciones minimizadas para derechos del titular" },
@@ -274,6 +277,7 @@ export const preventionModule = {
     "prevention:epp:manage": { id: "p-prev-epp-manage", description: "Crear requisitos de EPP obligatorio y escalar brechas bloqueantes a CAPA" },
     "prevention:risk_information:view": { id: "p-prev-riskinfo-view", description: "Ver los registros de información de riesgos laborales (art. 15 DS 44) de las personas de la faena" },
     "prevention:risk_information:record": { id: "p-prev-riskinfo-record", description: "Registrar la información de riesgos laborales (art. 15 DS 44) con la firma de la persona trabajadora" },
+    "prevention:department:manage": { id: "p-prev-department-manage", description: "Registrar el experto en prevención y el perfil preventivo de la empresa (organismo administrador, cotización adicional, representante legal)" },
     /**
      * La única excepción a la segregación por actor de todo el módulo, y por
      * eso vive sola al final en vez de mezclada con los permisos de su flujo.
@@ -607,6 +611,26 @@ export const preventionModule = {
           iconName: "MapPin",
           group: "Seguimiento",
           permissions: ["prevention:cphs:view"],
+        },
+        {
+          // DS 44 arts. 50-55: el Departamento y su experto inscrito en la SEREMI,
+          // más el perfil preventivo de la empresa (organismo administrador,
+          // cotización adicional, representante legal).
+          label: "Departamento de Prevención",
+          href: "/prevencion/departamento",
+          iconName: "IdentificationCard",
+          group: "Seguimiento",
+          permissions: ["prevention:cphs:view", "prevention:department:manage"],
+        },
+        {
+          // Ley 21.643 (Ley Karin), arts. 211-A y ss. CT. «report» deja denunciar
+          // y ver sólo lo propio; el contenido sigue cifrado y sólo lo abren los
+          // miembros autorizados del caso.
+          label: "Casos reservados",
+          href: "/prevencion/casos-reservados",
+          iconName: "ShieldWarning",
+          group: "Seguimiento",
+          permissions: ["prevention:reserved_case:view", "prevention:reserved_case:report"],
         },
         {
           // Ley 21.719: el término legal es protección de datos personales.
@@ -1297,6 +1321,31 @@ export const preventionModule = {
     { roleSlug: "administrador", permission: "prevention:emergency:export" },
     { roleSlug: "jefa_chome", permission: "prevention:emergency:export" },
     { roleSlug: "prevencionista", permission: "prevention:emergency:export" },
+    /* Ley Karin (Tanda 2 del plan normativo): todo rol interno puede denunciar (Ley 21.643, arts. 211-A y ss. CT: la
+     * persona afectada denuncia ante su empleador). «report» no deja ver casos ajenos; ver e investigar
+     * siguen sin grant por defecto y se asignan a mano a quien designe la empresa. */
+    { roleSlug: "administrador",          permission: "prevention:reserved_case:report" },
+    { roleSlug: "jefa_chome",             permission: "prevention:reserved_case:report" },
+    { roleSlug: "secretaria",             permission: "prevention:reserved_case:report" },
+    { roleSlug: "prevencionista",         permission: "prevention:reserved_case:report" },
+    { roleSlug: "solicitante_faena",      permission: "prevention:reserved_case:report" },
+    { roleSlug: "prevencionista_faena",   permission: "prevention:reserved_case:report" },
+    { roleSlug: "jefe_mantencion",        permission: "prevention:reserved_case:report" },
+    { roleSlug: "conductor_lider",        permission: "prevention:reserved_case:report" },
+    { roleSlug: "admin_contrato",         permission: "prevention:reserved_case:report" },
+    { roleSlug: "jefe_terreno",           permission: "prevention:reserved_case:report" },
+    { roleSlug: "supervisor_terreno",     permission: "prevention:reserved_case:report" },
+    { roleSlug: "cphs",                   permission: "prevention:reserved_case:report" },
+    { roleSlug: "gerente_legal_rrhh",     permission: "prevention:reserved_case:report" },
+    { roleSlug: "subgerente_operaciones", permission: "prevention:reserved_case:report" },
+    { roleSlug: "mecanico",               permission: "prevention:reserved_case:report" },
+    { roleSlug: "supervisor_mantencion",  permission: "prevention:reserved_case:report" },
+    { roleSlug: "aprobador_np",           permission: "prevention:reserved_case:report" },
+    { roleSlug: "tecnico_ti",             permission: "prevention:reserved_case:report" },
+    /* Departamento de Prevención: experto y perfil de la empresa. Lo mantiene prevención. */
+    { roleSlug: "prevencionista",         permission: "prevention:department:manage" },
+    { roleSlug: "administrador",          permission: "prevention:department:manage" },
+    { roleSlug: "jefa_chome",             permission: "prevention:department:manage" },
     { roleSlug: "prevencionista",       permission: "prevention:sign_own_work" },
   ],
 } as const satisfies ModuleManifest

@@ -20,6 +20,10 @@ const SIGNATURE_EVIDENCE_PREFIX = "storage/signature-evidence/"
 const COURSE_EVIDENCE_PREFIX = "storage/course-evidence/"
 const RIOHS_EVIDENCE_PREFIX = "storage/riohs-evidence/"
 const INDICATORS_EVIDENCE_PREFIX = "storage/indicators-evidence/"
+const KARIN_EVIDENCE_PREFIX = "storage/karin-evidence/"
+const CPHS_EVIDENCE_PREFIX = "storage/cphs-evidence/"
+const EXPERT_EVIDENCE_PREFIX = "storage/expert-evidence/"
+const PDTP_EVAL_EVIDENCE_PREFIX = "storage/pdtp-eval-evidence/"
 const RISK_MAP_PREFIX = "storage/risk-map/"
 const FUEL_IMPORT_PREFIX = "storage/imports/"
 const FUEL_TAE_EVIDENCE_PREFIX = "storage/fuel-tae/"
@@ -521,6 +525,31 @@ export const resolveRiohsEvidenceFile = riohsEvidence.resolveFile
 export const resolveIndicatorsEvidenceDir = indicatorsEvidence.resolveDir
 export const createIndicatorsEvidencePath = indicatorsEvidence.createPath
 export const resolveIndicatorsEvidenceFile = indicatorsEvidence.resolveFile
+
+/* ── Tanda 2 del plan normativo ──────────────────────────────────────────────
+ * `karin`: respaldo de la difusión semestral de canales (art. 211-A CT) y del
+ * trámite de un caso reservado; su ruta de descarga exige ser miembro del caso
+ * o tener permiso de casos reservados, nunca sólo «ver Prevención».
+ * `cphs`: actas de elección y de asamblea, curso de orientación (arts. 32, 36 y 66 DS 44).
+ * `expert`: inscripción del experto en la SEREMI (art. 50 DS 44).
+ * `pdtp_eval`: respaldo firmado de la evaluación anual del programa (art. 14 DS 44). */
+const karinEvidence = evidenceDomainPaths(KARIN_EVIDENCE_PREFIX, "karin-evidence", "karin evidence")
+const cphsEvidence = evidenceDomainPaths(CPHS_EVIDENCE_PREFIX, "cphs-evidence", "cphs evidence")
+const expertEvidence = evidenceDomainPaths(EXPERT_EVIDENCE_PREFIX, "expert-evidence", "expert evidence")
+const pdtpEvalEvidence = evidenceDomainPaths(PDTP_EVAL_EVIDENCE_PREFIX, "pdtp-eval-evidence", "pdtp evaluation evidence")
+
+export const resolveKarinEvidenceDir = karinEvidence.resolveDir
+export const createKarinEvidencePath = karinEvidence.createPath
+export const resolveKarinEvidenceFile = karinEvidence.resolveFile
+export const resolveCphsEvidenceDir = cphsEvidence.resolveDir
+export const createCphsEvidencePath = cphsEvidence.createPath
+export const resolveCphsEvidenceFile = cphsEvidence.resolveFile
+export const resolveExpertEvidenceDir = expertEvidence.resolveDir
+export const createExpertEvidencePath = expertEvidence.createPath
+export const resolveExpertEvidenceFile = expertEvidence.resolveFile
+export const resolvePdtpEvalEvidenceDir = pdtpEvalEvidence.resolveDir
+export const createPdtpEvalEvidencePath = pdtpEvalEvidence.createPath
+export const resolvePdtpEvalEvidenceFile = pdtpEvalEvidence.resolveFile
 
 /* ── Evidencia de las casillas de alcotest ────────────────────────────────
  * Mismo contrato que capacitación y simulacros. Cuelga de la casilla y no del

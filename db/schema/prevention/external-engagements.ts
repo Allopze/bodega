@@ -51,6 +51,12 @@ export const preventionExternalEngagements = pgTable("prevention_external_engage
   officialReference: text("official_reference"),
   /** Qué se informó, sólo para la coordinación del art. 20. */
   infoTypes:   jsonb("info_types").$type<string[]>(),
+  /** GOB-12 (Tanda 2): qué se recibió de la contraparte en la coordinación del art. 20. */
+  receivedInfoTypes: jsonb("received_info_types").$type<string[]>(),
+  /** GOB-13/INC-20 (Tanda 2): fiscalización con acta, funcionario y plazo para cumplir lo prescrito. */
+  inspectorName:   text("inspector_name"),
+  actDate:         text("act_date"),
+  complianceDueOn: text("compliance_due_on"),
   closedAt:    timestamp("closed_at", { withTimezone: true, mode: "string" }),
   closedByUserId: text("closed_by_user_id").references(() => users.id, { onDelete: "restrict" }),
   createdByUserId: text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),

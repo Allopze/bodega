@@ -220,7 +220,8 @@ describe("system-rbac → manifest parity", () => {
   it("grants conductor_lider only the acompanamiento (Punto 3) evaluation permission", () => {
     const perms = rolePermissions("rol-cond-lider")
 
-    expect(perms).toEqual(["sst:evaluate_acompanamiento"])
+    // Más la denuncia de Ley Karin, que es de todo rol interno y no abre casos ajenos.
+    expect([...perms].sort()).toEqual(["prevention:reserved_case:report", "sst:evaluate_acompanamiento"])
     expect(perms).not.toContain("sst:view")
     expect(perms).not.toContain("sst:create")
     expect(perms).not.toContain("sst:close")

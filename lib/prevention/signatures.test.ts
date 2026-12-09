@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { missingSignatureRoles, readSignatureFromForm } from "./signatures"
+import { SIGNATURE_VIEW_PERMISSIONS, canViewSignatureSubject, missingSignatureRoles, readSignatureFromForm } from "./signatures"
 
 const SHA = "a".repeat(64)
 
@@ -43,5 +43,21 @@ describe("missingSignatureRoles", () => {
     ]
     expect(missingSignatureRoles(["trabajador", "informante"], signatures)).toEqual(["trabajador", "informante"])
     expect(missingSignatureRoles(["trabajador"], [{ role: "trabajador", method: "papel", voidedAt: null }])).toEqual([])
+  })
+})
+
+describe("canViewSignatureSubject", () => {
+  it("abre cada firma sólo con el permiso de ver ese documento", () => {
+    expect(canViewSignatureSubject(["prevention:alcotest:view"], "alcohol_consent")).toBe(true)
+    // Ver evaluaciones SST no abre el consentimiento del control de alcohol.
+    expect(canViewSignatureSubject(["sst:view"], "alcohol_consent")).toBe(false)
+    expect(canViewSignatureSubject(["sst:view"], "risk_information")).toBe(true)
+    expect(canViewSignatureSubject(["prevention:cphs:view"], "committee_minutes")).toBe(true)
+    expect(canViewSignatureSubject(["prevention:cphs:view"], "tipo_desconocido")).toBe(false)
+  })
+
+  it("la puerta de la ruta reúne todos los permisos sin repetir", () => {
+    expect(SIGNATURE_VIEW_PERMISSIONS).toContain("prevention:alcotest:view")
+    expect(new Set(SIGNATURE_VIEW_PERMISSIONS).size).toBe(SIGNATURE_VIEW_PERMISSIONS.length)
   })
 })

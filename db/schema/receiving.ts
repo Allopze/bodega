@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm"
-import { pgTable, text, real, integer, timestamp, check, index, uniqueIndex, jsonb, primaryKey } from "drizzle-orm/pg-core"
+import { boolean, pgTable, text, real, integer, timestamp, check, index, uniqueIndex, jsonb, primaryKey } from "drizzle-orm/pg-core"
 import { users } from "./users"
 import { worksites, workers } from "./worksites"
 import { products } from "./products"
@@ -132,6 +132,8 @@ export const deliveries = pgTable("deliveries", {
   signaturePath:   text("signature_path"),               // optional signature image
   signedProofFileName: text("signed_proof_file_name"),
   signedProofPath: text("signed_proof_path"),
+  /** PER-10 (Tanda 2): entrega histórica cargada después, sin el tope de 90 días ni firma en el momento. */
+  initialLoad:     boolean("initial_load").notNull().default(false),
   notes:           text("notes"),
   /**
    * Anulación. Una entrega es un documento: no se borra ni se reescribe, se

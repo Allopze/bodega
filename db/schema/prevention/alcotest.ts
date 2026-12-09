@@ -1,8 +1,9 @@
 import { relations, sql } from "drizzle-orm"
-import { check, foreignKey, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
+import { check, foreignKey, index, integer, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { users } from "../users"
 import { workers, worksites } from "../worksites"
 import { serviceEquipment } from "../service-equipment"
+import { sstDocumentVersions } from "./library"
 
 /* ── Alcotest (G14, DO-48) ─────────────────────────────────────────────────
  * Existió antes (`0011_late_madrox.sql`) y se borró en la poda de
@@ -39,10 +40,25 @@ export const alcoholTests = pgTable("alcohol_tests", {
   procedureCode:     text("procedure_code").notNull().default("DO-48"),
   result:            text("result").notNull().default("negativo"),
   evidenceUrl:       text("evidence_url"),
+  /*
+   * PRG-09 (Tanda 2): cómo se eligió a la persona, su consentimiento y el valor
+   * medido. Nulos en los controles anteriores. El consentimiento firmado va en
+   * `prevention_signatures` (subject 'alcohol_consent'); el RIOHS vigente que
+   * habilita el control, en `riohs_version_id`.
+   */
+  selectionMethod:   text("selection_method"),
+  consent:           text("consent"),
+  numericResult:     numeric("numeric_result", { precision: 6, scale: 3, mode: "number" }),
+  resultUnit:        text("result_unit"),
+  riohsVersionId:    text("riohs_version_id").references(() => sstDocumentVersions.id, { onDelete: "set null" }),
   createdAt:         timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt:         timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
   check("alcohol_tests_result_valid", sql`${table.result} IN ('negativo', 'positivo')`),
+  check("alcohol_tests_selection_method_valid", sql`${table.selectionMethod} IS NULL OR ${table.selectionMethod} IN ('sorteo', 'sospecha_fundada', 'programado')`),
+  check("alcohol_tests_consent_valid", sql`${table.consent} IS NULL OR ${table.consent} IN ('otorgado', 'rechazado')`),
+  check("alcohol_tests_numeric_result_valid", sql`${table.numericResult} IS NULL OR (${table.numericResult} >= 0 AND ${table.resultUnit} IS NOT NULL)`),
+  check("alcohol_tests_result_unit_valid", sql`${table.resultUnit} IS NULL OR ${table.resultUnit} IN ('mg_l', 'g_l')`),
   check("alcohol_tests_subject_valid", sql`(${table.testedWorkerId} IS NOT NULL AND ${table.testedPersonName} IS NULL) OR (${table.testedWorkerId} IS NULL AND length(${table.testedPersonName}) >= 3)`),
   index("alcohol_tests_worksite_performed_at_idx").on(table.worksiteId, table.performedAt),
 ])

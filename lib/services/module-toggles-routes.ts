@@ -163,7 +163,8 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   // Casos reservados es la superficie de Privacidad —igual que su override de
   // permiso—, no de Incidentes: apuntarlo a Incidentes hacía que el toggle de
   // ruta y el de permiso se contradijeran.
-  { moduleId: "prevention", submoduleHref: "/prevencion/privacidad", prefix: "/api/prevencion/casos-reservados" },
+  // Casos reservados (Ley Karin) tienen ítem propio en el menú desde la Tanda 2.
+  { moduleId: "prevention", submoduleHref: "/prevencion/casos-reservados", prefix: "/api/prevencion/casos-reservados" },
   { moduleId: "prevention", submoduleHref: "/prevencion/indicadores-material-ambiental", prefix: "/api/prevencion/indicadores-material-ambiental" },
   { moduleId: "prevention", submoduleHref: "/prevencion/indicadores", prefix: "/api/prevencion/indicadores" },
   // Auditorías e inspecciones comparten estos endpoints. El owner exacto se
@@ -272,5 +273,7 @@ export const PERMISSION_TARGET_OVERRIDES: Array<{ test: (permission: string) => 
   { test: (permission) => permission.startsWith("prevention:engagement:"), href: "/prevencion/coordinacion" },
   { test: (permission) => permission.startsWith("prevention:docs:"), href: "/prevencion/documentacion" },
   { test: (permission) => permission.startsWith("prevention:indicadores:"), href: "/prevencion/indicadores" },
-  { test: (permission) => permission.startsWith("prevention:privacy:") || permission.startsWith("prevention:reserved_case:"), href: "/prevencion/privacidad" },
+  { test: (permission) => permission.startsWith("prevention:privacy:"), href: "/prevencion/privacidad" },
+  { test: (permission) => permission.startsWith("prevention:reserved_case:"), href: "/prevencion/casos-reservados" },
+  { test: (permission) => permission.startsWith("prevention:department:"), href: "/prevencion/departamento" },
 ]

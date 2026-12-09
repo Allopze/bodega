@@ -95,6 +95,8 @@ describe("prevention module RBAC", () => {
       "prevention:epp:manage",
       "prevention:risk_information:view",
       "prevention:risk_information:record",
+      "prevention:reserved_case:report",
+      "prevention:department:manage",
       "prevention:sign_own_work",
     ]
     for (const permission of expected) {
@@ -295,6 +297,10 @@ describe("prevention module RBAC", () => {
     expect(rolesFor("prevention:health:manage_surveillance")).toEqual([])
     expect(rolesFor("prevention:reserved_case:view")).toEqual([])
     expect(rolesFor("prevention:reserved_case:investigate")).toEqual([])
+    // Denunciar (Ley Karin) sí es de todos: no abre casos ajenos.
+    expect(rolesFor("prevention:reserved_case:report")).toContain("mecanico")
+    expect(rolesFor("prevention:reserved_case:report")).toContain("supervisor_terreno")
+    expect(rolesFor("prevention:department:manage").sort()).toEqual(["administrador", "jefa_chome", "prevencionista"])
     expect(rolesFor("prevention:privacy:manage_requests").sort()).toEqual(["administrador", "jefa_chome"])
     expect(rolesFor("prevention:privacy:export_subject")).toEqual(["administrador"])
   })

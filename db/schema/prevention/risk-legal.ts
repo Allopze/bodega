@@ -3,6 +3,7 @@ import {
   type AnyPgColumn,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -17,6 +18,7 @@ import { worksites } from "../worksites"
 import { preventionCommitteeMeetings } from "./cphs"
 import { preventionCapaActions } from "./capa"
 import { pdtpActivities, pdtpPrograms } from "./pdtp"
+import { sstDocuments } from "./library"
 
 export const preventionRiskMethodologies = pgTable("prevention_risk_methodologies", {
   id: text("id").primaryKey(),
@@ -232,6 +234,9 @@ export const preventionRiskEntries = pgTable("prevention_risk_entries", {
   exposedPeopleCount: integer("exposed_people_count"),
   genderConsiderations: text("gender_considerations"),
   sensitiveWorkerConsiderations: text("sensitive_worker_considerations"),
+  /** RIE-05 (Tanda 2): grupos especialmente sensibles expuestos y la medida diferenciada para ellos. */
+  sensitiveGroups: text("sensitive_groups").array().notNull().default(sql`'{}'::text[]`),
+  differentiatedMeasure: text("differentiated_measure"),
   specialMethodologyReference: text("special_methodology_reference"),
   inherentDimensions: jsonb("inherent_dimensions"),
   inherentScore: numeric("inherent_score", { precision: 12, scale: 4, mode: "number" }),
@@ -569,3 +574,20 @@ export const preventionPdtpUpdateObligations = pgTable("prevention_pdtp_update_o
   check("prevention_pdtp_update_obligations_status_valid", sql`${table.status} IN ('pending', 'addressed', 'overdue', 'waived')`),
 ])
 
+
+/**
+ * GOB-25 (Tanda 2): riesgos de la MIPER que controla un PTS. La N°43 del PDTP
+ * sólo se acredita con un PTS que declare al menos uno.
+ */
+export const sstDocumentRiskLinks = pgTable("sst_document_risk_links", {
+  id:              text("id").primaryKey(),
+  documentId:      text("document_id").notNull().references(() => sstDocuments.id, { onDelete: "cascade" }),
+  riskEntryId:     text("risk_entry_id").notNull(),
+  createdByUserId: text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt:       timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  // Nombre explícito: el que arma drizzle pasa de 63 caracteres.
+  foreignKey({ columns: [table.riskEntryId], foreignColumns: [preventionRiskEntries.id], name: "sst_doc_risk_link_entry_fk" }).onDelete("cascade"),
+  uniqueIndex("sst_document_risk_links_unique").on(table.documentId, table.riskEntryId),
+  index("sst_document_risk_links_entry_idx").on(table.riskEntryId),
+])

@@ -4,6 +4,7 @@ import { pgTable } from "drizzle-orm/pg-core"
 import { roles, users } from "../users"
 import { worksites } from "../worksites"
 import { sstDocumentTypes } from "./library"
+import { preventionExperts } from "./department"
 import type { PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
 
 export const pdtpPrograms = pgTable("pdtp_programs", {
@@ -1142,10 +1143,15 @@ export const pdtpPeriodClosures = pgTable("pdtp_period_closures", {
    * un reenvío duplique la notificación de quien ya la tiene. */
   distributedAt:      timestamp("distributed_at", { withTimezone: true, mode: "string" }),
   distributionJson:   jsonb("distribution_json").notNull().default([]),
+  /** Informe mensual de avance (art. 52 N°15 DS 44): lo firma el experto vigente y se entrega al CPHS. */
+  expertId:           text("expert_id").references(() => preventionExperts.id, { onDelete: "set null" }),
+  expertSignedAt:     timestamp("expert_signed_at", { withTimezone: true, mode: "string" }),
+  deliveredToCphsAt:  timestamp("delivered_to_cphs_at", { withTimezone: true, mode: "string" }),
   createdAt:          timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(),
   updatedAt:          timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull(),
 }, (table) => [
   uniqueIndex("pdtp_period_closures_period_unique").on(table.programId, table.worksiteId, table.year, table.month),
+  check("pdtp_period_closures_expert_signature_check", sql`${table.expertSignedAt} IS NULL OR ${table.expertId} IS NOT NULL`),
   index("pdtp_period_closures_worksite_period_idx").on(table.worksiteId, table.year, table.month),
   check("pdtp_period_closures_year_check", sql`${table.year} BETWEEN 2024 AND 2100`),
   check("pdtp_period_closures_month_check", sql`${table.month} BETWEEN 1 AND 12`),
@@ -1870,3 +1876,31 @@ export type PdtpActionEstado =
   | "reabierto"
 export type PdtpActionPrioridad = "alta" | "media" | "baja"
 export type PdtpActionOrigen = "checklist_item" | "manual"
+
+/**
+ * Evaluación anual de eficacia del programa (art. 14 DS 44): una por programa y
+ * año, con los indicadores congelados al cerrarla. `closePdtpProgramYear` la
+ * exige y el programa siguiente parte de sus medidas de mejora.
+ */
+export const pdtpAnnualEvaluations = pgTable("pdtp_annual_evaluations", {
+  id:                 text("id").primaryKey(),
+  programId:          text("program_id").notNull().references(() => pdtpPrograms.id, { onDelete: "restrict" }),
+  year:               integer("year").notNull(),
+  objectives:         jsonb("objectives").$type<Array<{ objectiveId: string | null; label: string; target: string | null; achieved: string | null; met: "si" | "parcial" | "no" | null; comment: string | null }>>().notNull().default([]),
+  indicatorsSnapshot: jsonb("indicators_snapshot").notNull().default({}),
+  conclusions:        text("conclusions").notNull(),
+  improvements:       jsonb("improvements").$type<Array<{ description: string; ownerName: string | null; dueOn: string | null }>>().notNull().default([]),
+  expertId:           text("expert_id").references(() => preventionExperts.id, { onDelete: "set null" }),
+  signedByUserId:     text("signed_by_user_id").references(() => users.id, { onDelete: "restrict" }),
+  signedAt:           timestamp("signed_at", { withTimezone: true, mode: "string" }),
+  createdByUserId:    text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt:          timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  updatedAt:          timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("pdtp_annual_evaluations_program_year_unique").on(table.programId, table.year),
+  check("pdtp_annual_evaluations_year_check", sql`${table.year} BETWEEN 2024 AND 2100`),
+  check("pdtp_annual_evaluations_conclusions_check", sql`length(trim(${table.conclusions})) >= 20`),
+  check("pdtp_annual_evaluations_signature_check", sql`(${table.signedAt} IS NULL) = (${table.signedByUserId} IS NULL)`),
+])
+
+export type PdtpAnnualEvaluation = typeof pdtpAnnualEvaluations.$inferSelect
