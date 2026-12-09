@@ -51,6 +51,44 @@ export const INCIDENT_SEVERITY_LABELS: Record<string, string> = {
   critical: "Crítica",
 }
 
+/** Tipo de entrada de la línea de tiempo (`prevention_incident_history.change_type`). */
+export const INCIDENT_CHANGE_LABELS: Record<string, string> = {
+  reported: "Reporte inicial",
+  status: "Cambio de estado",
+  triage: "Triage",
+  immediate_measures: "Medidas inmediatas",
+  person: "Persona involucrada",
+  notification: "Denuncia o notificación",
+  investigation: "Investigación",
+  evidence: "Evidencia",
+  capa: "Acción CAPA",
+  restart: "Reanudación de la operación",
+  closure: "Cierre",
+  import: "Importación",
+  correction: "Corrección del reporte",
+}
+
+/** Relación de la persona involucrada con la empresa (`relationship_type`). */
+export const INCIDENT_RELATIONSHIP_LABELS: Record<string, string> = {
+  employee: "Trabajador propio",
+  contractor: "Contratista",
+  subcontractor: "Subcontratista",
+  visitor: "Visita",
+  third_party: "Tercero",
+}
+
+export function incidentChangeLabel(changeType: string) {
+  return INCIDENT_CHANGE_LABELS[changeType] ?? changeType.replaceAll("_", " ")
+}
+
+export function incidentStatusLabel(status: string) {
+  return INCIDENT_STATUS_LABELS[status as IncidentStatus] ?? status
+}
+
+export function incidentRelationshipLabel(relationshipType: string) {
+  return INCIDENT_RELATIONSHIP_LABELS[relationshipType] ?? relationshipType
+}
+
 /** Client-safe metadata only. Parsing, encryption and persistence stay server-side. */
 
 export function incidentStatusBadgeVariant(status: string): "default" | "info" | "warning" | "success" | "danger" {
