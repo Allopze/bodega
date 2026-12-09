@@ -40,7 +40,9 @@ const waiters: Array<() => void> = []
 
 function resolveChromiumExecutablePath(): string | undefined {
   const configuredPath = readRuntimeEnv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")
-  if (configuredPath && existsSync(configuredPath)) return configuredPath
+  // La ruta llega del entorno en runtime: sin el comentario, Turbopack la toma
+  // como patrón y traza el proyecto entero al standalone (982 MB el 2026-11-30).
+  if (configuredPath && existsSync(/*turbopackIgnore: true*/ configuredPath)) return configuredPath
   // Una ruta configurada que no existe hacía fallar todo PDF con «executable doesn't
   // exist». Se avisa y se sigue con los Chromium del sistema o, sin ninguno, con el
   // que trae Playwright (undefined).

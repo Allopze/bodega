@@ -26,8 +26,8 @@ export function routeFromManifestKey(key: string): string {
  * JS de primera carga por ruta a partir de lo que deja `next build --webpack`:
  * los chunks raíz del `build-manifest.json` más todos los chunks que el
  * manifiesto de referencias de cliente de cada página declara. Sólo Turbopack
- * escribe `route-bundle-stats.json`; el build de este repo usa webpack, así que
- * sin esto la puerta no tenía qué medir.
+ * escribe `route-bundle-stats.json`. Desde 2026-12 el build usa Turbopack y
+ * `main` lee ese archivo; esto queda para un `next build --webpack` a mano.
  */
 export function computeRouteBundleStats(
   manifests: Record<string, ClientModules>,
