@@ -63,9 +63,9 @@ describe("shouldOfferPdtpRevision", () => {
 describe("BacklogStatusList — espera por activación separada del error real", () => {
   // UIUX-120: «reintento» era vocabulario del motor; el panel dice qué pasa
   // con esos hechos en el lenguaje del usuario.
-  it("no habla de reintentos: dice que los hechos esperan acreditarse", () => {
+  it("no habla de reintentos: dice que los hechos esperan contarse en el programa", () => {
     render(<BacklogStatusList backlog={backlog({ pending: 40 })} />)
-    expect(screen.getByText(/de acreditarse/)).toBeInTheDocument()
+    expect(screen.getByText(/por contarse en el programa/)).toBeInTheDocument()
     expect(screen.queryByText(/reintento/)).not.toBeInTheDocument()
   })
 
@@ -74,7 +74,7 @@ describe("BacklogStatusList — espera por activación separada del error real",
 
     expect(screen.getByText(/esperando que el programa esté vigente/i)).toBeInTheDocument()
     expect(screen.getByText("47")).toBeInTheDocument()
-    expect(screen.queryByText(/en error, sin acreditar/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/en error, todavía sin contar en el programa/i)).not.toBeInTheDocument()
   })
 
   it("separa el resto real cuando conviven las dos causas", () => {
@@ -82,7 +82,7 @@ describe("BacklogStatusList — espera por activación separada del error real",
 
     // 50 - 47: el rojo cuenta sólo lo que de verdad es una brecha de cableado.
     expect(screen.getByText("3")).toBeInTheDocument()
-    expect(screen.getByText(/en error, sin acreditar/i)).toBeInTheDocument()
+    expect(screen.getByText(/en error, todavía sin contar en el programa/i)).toBeInTheDocument()
     expect(screen.getByText("47")).toBeInTheDocument()
   })
 
@@ -90,7 +90,7 @@ describe("BacklogStatusList — espera por activación separada del error real",
     render(<BacklogStatusList backlog={backlog({ errored: 3 })} />)
 
     expect(screen.getByText("3")).toBeInTheDocument()
-    expect(screen.getByText(/en error, sin acreditar/i)).toBeInTheDocument()
+    expect(screen.getByText(/en error, todavía sin contar en el programa/i)).toBeInTheDocument()
     expect(screen.queryByText(/esperando que el programa/i)).not.toBeInTheDocument()
   })
 })

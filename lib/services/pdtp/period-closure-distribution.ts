@@ -34,15 +34,17 @@
 import { and, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { pdtpPeriodClosures, roles, userRoles, users, worksites } from "@/db/schema"
+import { recordCommitteeDeliveries } from "@/lib/services/prevention-cphs-deliveries"
+import { todayInChile } from "@/lib/utils"
 import { createNotifications } from "@/lib/services/notification-create"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
 import { assertWorksiteAccess, type WorksiteScope } from "./helpers"
 import type { PdtpPeriodClosureSnapshot } from "./period-closures"
 
 /**
- * Roles que reciben el cierre mensual: jefatura, prevención (central y de
- * faena), la subgerencia y la gerencia que firman el programa, y la
- * administración del contrato de la faena.
+ * Roles que reciben el informe mensual (cierre del mes): jefatura, prevención
+ * (central y de faena), la subgerencia y la gerencia que firman el programa, la
+ * administración del contrato de la faena y el CPHS (art. 52 N°15 DS 44).
  */
 export const PDTP_CLOSURE_DISTRIBUTION_ROLES = [
   "jefa_chome",
@@ -51,6 +53,8 @@ export const PDTP_CLOSURE_DISTRIBUTION_ROLES = [
   "gerente_legal_rrhh",
   "admin_contrato",
   "prevencionista_faena",
+  // Art. 52 N°15 DS 44: el CPHS tiene acceso al informe mensual del experto.
+  "cphs",
 ] as const
 
 export type PdtpClosureRecipient = { userId: string; email: string }
@@ -131,22 +135,48 @@ export async function distributePdtpPeriodClosure(
   const now = new Date().toISOString()
 
   if (recipients.length > 0) {
-    await createNotifications(recipients.map((recipient) => recipient.userId), {
-      type: "pdtp_period_closed",
-      title: `Cierre PDTP ${MONTH_LABEL(closure.year, closure.month)} · ${worksiteName}`,
-      body: closureBody(snapshot),
-      entityType: "pdtp_period_closure",
-      entityId: closure.id,
-      entityHref: `/prevencion/pdtp/${closure.programId}/cierres/${closure.id}`,
-      // La versión es parte de la llave: reenviar el mismo cierre no duplica,
-      // pero una foto nueva (cierre v2) sí vuelve a avisar.
-      dedupeKey: `pdtp-closure-${closure.id}-v${closure.version}`,
-    })
+    try {
+      await createNotifications(recipients.map((recipient) => recipient.userId), {
+        type: "pdtp_period_closed",
+        title: `Informe mensual de avance ${MONTH_LABEL(closure.year, closure.month)} · ${worksiteName}`,
+        body: closureBody(snapshot),
+        entityType: "pdtp_period_closure",
+        entityId: closure.id,
+        entityHref: `/prevencion/pdtp/${closure.programId}/cierres/${closure.id}`,
+        // La versión es parte de la llave: reenviar el mismo cierre no duplica,
+        // pero una foto nueva (cierre v2) sí vuelve a avisar.
+        dedupeKey: `pdtp-closure-${closure.id}-v${closure.version}`,
+      })
+    } catch (error) {
+      // PRG-06: el fallo queda escrito para que la pantalla diga «Falló el
+      // envío» y destaque «Reenviar», en vez de mostrar un «Sin enviar» mudo.
+      await db.update(pdtpPeriodClosures).set({
+        distributedAt: null,
+        distributionJson: [{ failed: true, at: now, byUserId: userId }],
+        updatedAt: now,
+      }).where(eq(pdtpPeriodClosures.id, closure.id))
+      throw error
+    }
   }
+
+  // Entrega al CPHS (art. 52 N°15): queda en la ficha del comité de la faena.
+  // Idempotente por informe: reenviar no duplica la entrega.
+  const delivery = await recordCommitteeDeliveries(db, {
+    target: { worksiteId: closure.worksiteId },
+    items: [{
+      kind: "informe_mensual",
+      refType: "pdtp_period_closure",
+      refId: closure.id,
+      title: `Informe mensual de avance del programa ${MONTH_LABEL(closure.year, closure.month)} · ${worksiteName}`,
+      deliveredOn: todayInChile(),
+    }],
+    actorUserId: userId,
+  })
 
   await db.update(pdtpPeriodClosures).set({
     distributedAt: now,
     distributionJson: recipients.map((recipient) => ({ ...recipient, at: now, byUserId: userId })),
+    deliveredToCphsAt: delivery.committeeIds.length > 0 ? (closure.deliveredToCphsAt ?? now) : closure.deliveredToCphsAt,
     updatedAt: now,
   }).where(eq(pdtpPeriodClosures.id, closure.id))
 

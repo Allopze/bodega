@@ -54,6 +54,8 @@ const SNAPSHOT = {
 
 beforeEach(async () => {
   await inMemoryDb.delete(schema.notifications)
+  await inMemoryDb.delete(schema.preventionCommitteeDocumentDeliveries)
+  await inMemoryDb.delete(schema.preventionCommittees)
   await inMemoryDb.delete(schema.pdtpPeriodClosures)
   await inMemoryDb.delete(schema.pdtpPrograms)
   await inMemoryDb.delete(schema.rolePermissions)
@@ -153,7 +155,7 @@ describe("distributePdtpPeriodClosure", () => {
     expect(notifications).toHaveLength(2)
     const first = notifications[0]!
     expect(first.type).toBe("pdtp_period_closed")
-    expect(first.title).toContain(`Cierre PDTP 01/${YEAR}`)
+    expect(first.title).toContain(`Informe mensual de avance 01/${YEAR}`)
     expect(first.title).toContain("Faena Uno")
     expect(first.body).toContain("80 %")
     expect(first.body).toContain("2 actividades en cero")
@@ -197,6 +199,60 @@ describe("distributePdtpPeriodClosure", () => {
     expect(closure!.distributedAt).toBeTruthy()
     const distribution = closure!.distributionJson as Array<{ userId: string; email: string }>
     expect(distribution.map((entry) => entry.userId).sort()).toEqual(["u-jefa", "u-prf-1"])
+  })
+
+  /* PRG-06 (art. 52 N°15 DS 44): el CPHS recibe el informe mensual y queda
+   * constancia de la entrega en su ficha, una sola vez por informe. */
+  it("incluye al CPHS de la faena y registra la entrega al comité una sola vez", async () => {
+    const { distributePdtpPeriodClosure, PDTP_CLOSURE_DISTRIBUTION_ROLES } = await import("@/lib/services/pdtp/period-closure-distribution")
+    expect(PDTP_CLOSURE_DISTRIBUTION_ROLES).toContain("cphs")
+    await inMemoryDb.insert(schema.roles).values({ id: "rol-cphs", name: "cphs", label: "CPHS", isGlobal: false })
+    await inMemoryDb.insert(schema.rolePermissions).values({ roleId: "rol-cphs", permissionId: "perm-view" })
+    await inMemoryDb.insert(schema.users).values({ id: "u-cphs", name: "Miembro CPHS", email: "cphs@test.cl", hashedPassword: "x", isActive: true })
+    await inMemoryDb.insert(schema.userRoles).values({ userId: "u-cphs", roleId: "rol-cphs" })
+    await inMemoryDb.insert(schema.worksiteUsers).values({ worksiteId: "ws-1", userId: "u-cphs" })
+    await inMemoryDb.insert(schema.preventionCommittees).values({
+      id: "com-1", worksiteId: "ws-1", name: "Comité Faena Uno", constitutedOn: "2026-01-01", mandateEndsOn: "2028-01-01",
+      status: "active", createdByUserId: "u-cierra",
+    })
+
+    const result = await distributePdtpPeriodClosure({ closureId: "close-1" }, "u-cierra", "all")
+    expect(result.recipients).toBe(3)
+    await distributePdtpPeriodClosure({ closureId: "close-1" }, "u-cierra", "all")
+
+    const deliveries = await inMemoryDb.select().from(schema.preventionCommitteeDocumentDeliveries)
+    expect(deliveries).toHaveLength(1)
+    expect(deliveries[0]).toMatchObject({ committeeId: "com-1", kind: "informe_mensual", refType: "pdtp_period_closure", refId: "close-1" })
+    const [closure] = await inMemoryDb.select().from(schema.pdtpPeriodClosures).where(eq(schema.pdtpPeriodClosures.id, "close-1"))
+    expect(closure!.deliveredToCphsAt).toBeTruthy()
+  })
+
+  it("sin comité activo no deja constancia de entrega ni marca `deliveredToCphsAt`", async () => {
+    const { distributePdtpPeriodClosure } = await import("@/lib/services/pdtp/period-closure-distribution")
+
+    await distributePdtpPeriodClosure({ closureId: "close-1" }, "u-cierra", "all")
+
+    expect(await inMemoryDb.select().from(schema.preventionCommitteeDocumentDeliveries)).toHaveLength(0)
+    const [closure] = await inMemoryDb.select().from(schema.pdtpPeriodClosures).where(eq(schema.pdtpPeriodClosures.id, "close-1"))
+    expect(closure!.deliveredToCphsAt).toBeNull()
+  })
+
+  it("el estado del aviso se dice en palabras: pendiente, enviado y falló el envío", async () => {
+    const { distributePdtpPeriodClosure } = await import("@/lib/services/pdtp/period-closure-distribution")
+    const { pdtpClosureNoticeState } = await import("@/lib/services/pdtp/period-closure-notice")
+    const read = async () => {
+      const [row] = await inMemoryDb.select().from(schema.pdtpPeriodClosures).where(eq(schema.pdtpPeriodClosures.id, "close-1"))
+      return pdtpClosureNoticeState(row!)
+    }
+    expect(await read()).toMatchObject({ kind: "pending", label: "Pendiente" })
+
+    await distributePdtpPeriodClosure({ closureId: "close-1" }, "u-cierra", "all")
+    expect(await read()).toMatchObject({ kind: "sent", label: "Enviado", recipients: 2 })
+
+    // Nadie en la faena reúne las condiciones: se intentó y no llegó a nadie.
+    await inMemoryDb.delete(schema.userRoles)
+    await distributePdtpPeriodClosure({ closureId: "close-1" }, "u-cierra", "all")
+    expect(await read()).toMatchObject({ kind: "failed", label: "Falló el envío", recipients: 0 })
   })
 
   it("una faena fuera del alcance del usuario falla", async () => {

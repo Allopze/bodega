@@ -57,6 +57,8 @@ type YearCloseState = {
   /** Faenas dadas de baja que todavía deben meses: se enlazan a su vista para
    * cerrarlos, porque no aparecen entre las faenas operativas. */
   deactivatedWorksites?: Array<{ name: string; href: string }>
+  /** PRG-05 (art. 14 DS 44): la evaluación anual firmada es requisito del cierre. */
+  evaluation?: { signed: boolean; href: string | null }
 }
 
 type LifecyclePermissions = {
@@ -194,6 +196,13 @@ export function ProgramLifecycleControls({
               <ul className="list-disc space-y-0.5 pl-5">
                 {yearClose.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
               </ul>
+              {yearClose.evaluation && !yearClose.evaluation.signed && yearClose.evaluation.href && (
+                <p className="mt-2">
+                  <Link href={yearClose.evaluation.href} className="font-medium underline">
+                    Completar y firmar la evaluación anual
+                  </Link>
+                </p>
+              )}
               {(yearClose.deactivatedWorksites?.length ?? 0) > 0 && (
                 <ul className="mt-2 space-y-0.5">
                   {yearClose.deactivatedWorksites!.map((worksite) => (
@@ -313,7 +322,9 @@ export function ProgramLifecycleControls({
           ordenada. `flex-wrap` + `basis` reparte tantas por fila como quepan
           (una sola a 390 px) sin columnas fijas que un valor largo desborde;
           `gap-px` sobre el fondo de borde dibuja los separadores. */}
-      <ol aria-label="Etapas del programa" className="flex flex-wrap gap-px border-t border-[var(--color-border)] bg-[var(--color-border)]">
+      {/* PRG-22: en teléfono cada etapa es una línea (nombre a la izquierda, estado a la
+          derecha) en vez de una tarjeta alta; desde `sm` vuelven las celdas. */}
+      <ol aria-label="Etapas del programa" className="grid gap-px border-t border-[var(--color-border)] bg-[var(--color-border)] sm:flex sm:flex-wrap">
         <LifecycleStep label="Elaboración" value={program.elaboratedByName} done />
         {/* PREV-I14: un programa activo o cerrado tiene su versión congelada por
             definición, aunque venga de antes de que se registrara el envío. */}
@@ -358,7 +369,7 @@ function expandRoleAbbreviations(label: string): string | undefined {
 
 function LifecycleStep({ label, value, done }: { label: string; value: string; done: boolean }) {
   return (
-    <li className="min-w-0 flex-[1_1_12rem] bg-[var(--color-surface)] px-4 py-2.5">
+    <li className="flex min-w-0 items-baseline justify-between gap-3 bg-[var(--color-surface)] px-4 py-2 sm:block sm:flex-[1_1_12rem] sm:py-2.5">
       {/* La sigla expandida ("PDTP" → su nombre completo) vivía sólo en el
           `title`: MICRO-001 pedía expandir siglas, y hacerlo por hover deja
           fuera al teclado y al teléfono. `Tooltip` responde a foco; `tabIndex`
@@ -366,7 +377,7 @@ function LifecycleStep({ label, value, done }: { label: string; value: string; d
       <Tooltip content={expandRoleAbbreviations(label)} side="top">
         <p tabIndex={0} className="text-eyebrow w-fit max-w-full break-words rounded-(--radius-sm)">{label}</p>
       </Tooltip>
-      <p className={done ? "mt-0.5 text-xs font-medium break-words text-[var(--color-success-ink)]" : "mt-0.5 text-xs break-words text-[var(--color-text-muted)]"}>{value}</p>
+      <p className={done ? "text-right text-xs font-medium break-words text-[var(--color-success-ink)] sm:mt-0.5 sm:text-left" : "text-right text-xs break-words text-[var(--color-text-muted)] sm:mt-0.5 sm:text-left"}>{value}</p>
     </li>
   )
 }

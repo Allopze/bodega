@@ -113,6 +113,16 @@ function resolveAction(
   if (context.canManageProgram && context.programStatus === "draft") {
     return { kind: "open", ...programEditorLink(context.programId, issue.n) }
   }
+  // Con el programa activo la corrección pasa por una revisión v+1: quien
+  // puede administrar el programa la crea desde aquí, no se le dice que se lo
+  // pida a sí mismo.
+  if (context.canManageProgram && context.programStatus === "active") {
+    return {
+      kind: "revision",
+      programId: context.programId,
+      label: issue.status === "executor_required" ? "Crear revisión v+1 y asignar ejecutor" : "Crear revisión v+1 y corregir",
+    }
+  }
   return {
     kind: "blocked",
     askRoles: ["quien administra el programa"],

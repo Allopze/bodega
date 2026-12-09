@@ -27,7 +27,8 @@ vi.mock("@/lib/services/pdtp/period", () => ({ currentPdtpPeriod: () => ({ year:
 vi.mock("@/components/prevention/program-compliance-section", () => ({ ProgramComplianceSection: () => null }))
 vi.mock("@/components/ui/page-header", () => ({ PageHeader: () => null, Breadcrumbs: () => null }))
 vi.mock("@/components/states/state-badge", () => ({ MetaBadge: () => null }))
-vi.mock("./closure-row-actions", () => ({ PdtpClosureReopenButton: () => null, PdtpClosureResendButton: () => null }))
+vi.mock("@/lib/services/prevention-experts", () => ({ getActiveExpert: async () => null }))
+vi.mock("./closure-row-actions", () => ({ PdtpClosureReopenButton: () => null, PdtpClosureResendButton: () => null, PdtpClosureSignButton: () => null }))
 
 import PdtpPeriodClosuresPage from "./page"
 import { ProgramComplianceSection } from "@/components/prevention/program-compliance-section"

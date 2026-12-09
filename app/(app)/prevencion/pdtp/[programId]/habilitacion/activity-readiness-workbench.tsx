@@ -59,8 +59,8 @@ type QuickView = "all" | "blocking" | "pending" | "segregated"
 const QUICK_VIEWS: Array<{ value: QuickView; label: string }> = [
   { value: "all", label: "Todas" },
   { value: "blocking", label: "Frenan la firma" },
-  { value: "pending", label: "No acreditan" },
-  { value: "segregated", label: "Las acredita un tercero" },
+  { value: "pending", label: "Quedan fuera del cálculo" },
+  { value: "segregated", label: "Las respalda un tercero" },
 ]
 
 function viewOf(row: ReadinessRow): Exclude<QuickView, "all"> {
@@ -247,7 +247,7 @@ export function ActivityReadinessWorkbench({
           compact
           title={rows.length === 0 ? "Todo listo" : "No hay actividades con estos filtros"}
           description={rows.length === 0
-            ? "Todas las actividades del programa tienen dónde ejecutarse y quién las acredita."
+            ? "Todas las actividades del programa tienen dónde ejecutarse y quién las respalda."
             : "Prueba con otra vista o quita los filtros."}
           tone={rows.length === 0 ? "success" : "neutral"}
           action={rows.length > 0 && hasFilters

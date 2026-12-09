@@ -1,8 +1,10 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { LockKey } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -18,6 +20,20 @@ import {
 } from "@/components/ui/dialog"
 import { MONTH_LABELS, chileDateParts } from "@/lib/utils"
 import { closePdtpPeriodAction } from "../actions"
+import { getPdtpCloseBlockersAction } from "./cierres/actions"
+import {
+  PDTP_EXPERT_REGISTRY_HREF,
+  PDTP_MONTHLY_REPORT_LEGAL,
+  PDTP_MONTHLY_REPORT_NAME,
+  PDTP_NO_EXPERT_NOTICE,
+} from "@/lib/services/pdtp/period-closure-notice"
+import type { PdtpPeriodCloseBlocker } from "@/lib/services/pdtp/period-closures"
+
+/** Quién firma el informe: quien cierra (es el experto), otra persona, o nadie registrado. */
+export type PdtpCloseExpertStatus =
+  | { kind: "self"; name: string }
+  | { kind: "other"; name: string }
+  | { kind: "none" }
 
 type PdtpPeriodCloseButtonProps = {
   programId: string
@@ -26,6 +42,10 @@ type PdtpPeriodCloseButtonProps = {
   year: number
   /** "Hoy" inyectable para fijar el mes por defecto en los tests. */
   now?: Date
+  /** PRG-06: quién firma el informe mensual. Sin dato, no se muestra el aviso. */
+  expert?: PdtpCloseExpertStatus
+  /** PRG-13: bloqueos ya calculados en el servidor para el mes por defecto. */
+  initialBlockers?: PdtpPeriodCloseBlocker[]
 }
 
 /**
@@ -51,12 +71,36 @@ export function defaultPdtpClosureMonth(now: Date = new Date()): number {
  * hasta que lo haya: el fundamento del cierre es lo que un fiscalizador lee
  * meses después junto a la foto, no un trámite.
  */
-export function PdtpPeriodCloseButton({ programId, worksiteId, year, now }: PdtpPeriodCloseButtonProps) {
+export function PdtpPeriodCloseButton({ programId, worksiteId, year, now, expert, initialBlockers }: PdtpPeriodCloseButtonProps) {
   const [open, setOpen] = React.useState(false)
   const [month, setMonth] = React.useState(String(defaultPdtpClosureMonth(now)))
   const [reason, setReason] = React.useState("")
   const [distribute, setDistribute] = React.useState(true)
   const [pending, startTransition] = React.useTransition()
+  // PRG-13: lo que impide cerrar el mes elegido, a la vista antes de pulsar.
+  const [defaultMonth] = React.useState(month)
+  const [blockers, setBlockers] = React.useState<PdtpPeriodCloseBlocker[] | null>(initialBlockers ?? null)
+  const [blockersError, setBlockersError] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    if (!open) return
+    if (month === defaultMonth && initialBlockers) {
+      setBlockers(initialBlockers)
+      setBlockersError(null)
+      return
+    }
+    let cancelled = false
+    setBlockers(null)
+    setBlockersError(null)
+    void getPdtpCloseBlockersAction({ programId, worksiteId, year, month: Number(month) }).then((result) => {
+      if (cancelled) return
+      if (result.ok) setBlockers(result.blockers)
+      else setBlockersError(result.message)
+    })
+    return () => { cancelled = true }
+  }, [open, month, defaultMonth, programId, worksiteId, year, initialBlockers])
+
+  const blocked = (blockers?.length ?? 0) > 0
 
   function submit() {
     startTransition(async () => {
@@ -91,8 +135,9 @@ export function PdtpPeriodCloseButton({ programId, worksiteId, year, now }: Pdtp
         <DialogHeader>
           <DialogTitle>Cerrar el mes de esta faena</DialogTitle>
           <DialogDescription>
-            Se congela una copia del programa tal como está hoy —documento RE-36, indicadores, desvíos y avance por
-            objetivo— y el mes deja de admitir cargas manuales hasta que alguien lo reabra con un motivo.
+            Se congela el {PDTP_MONTHLY_REPORT_NAME.toLowerCase()} ({PDTP_MONTHLY_REPORT_LEGAL}): una copia del programa
+            tal como está hoy —planilla RE-36, indicadores, desvíos y avance por objetivo—. El mes deja de admitir cargas
+            manuales hasta que alguien lo reabra con un motivo.
           </DialogDescription>
         </DialogHeader>
 
@@ -110,6 +155,22 @@ export function PdtpPeriodCloseButton({ programId, worksiteId, year, now }: Pdtp
             </Select>
           </Field>
 
+          {blockersError && <p role="status" className="text-xs text-[var(--color-text-muted)]">{blockersError}</p>}
+          {blocked && (
+            <Callout tone="warning" role="alert" title="Bloquea el cierre">
+              <ul className="space-y-1">
+                {blockers!.map((blocker) => (
+                  <li key={blocker.key} className="flex flex-wrap items-baseline gap-x-2">
+                    <span>{blocker.message}</span>
+                    {blocker.href && (
+                      <Link href={blocker.href} className="font-medium underline">{blocker.actionLabel ?? "Resolver"}</Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Callout>
+          )}
+
           <Field label="Fundamento del cierre" htmlFor="pdtp-close-reason">
             <Textarea
               id="pdtp-close-reason"
@@ -117,13 +178,15 @@ export function PdtpPeriodCloseButton({ programId, worksiteId, year, now }: Pdtp
               onChange={(event) => setReason(event.target.value)}
               minLength={10}
               rows={3}
-              placeholder="Evidencias revisadas con la jefatura de faena y conciliadas con los responsables."
+              placeholder="Qué revisaste y con quién, por ejemplo: evidencias del mes revisadas con la jefatura de faena."
             />
           </Field>
 
+          {expert && <ExpertSignatureNote expert={expert} />}
+
           <Checkbox
             id="pdtp-close-distribute"
-            label="Avisar por correo a jefatura y responsables de la faena"
+            label="Avisar por correo a jefatura, responsables y comité paritario de la faena"
             checked={distribute}
             onChange={(event) => setDistribute(event.target.checked)}
           />
@@ -131,11 +194,30 @@ export function PdtpPeriodCloseButton({ programId, worksiteId, year, now }: Pdtp
 
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={pending}>Cancelar</Button>
-          <Button type="button" onClick={submit} disabled={pending || reason.trim().length < 10}>
+          <Button type="button" onClick={submit} disabled={pending || blocked || reason.trim().length < 10}>
             Cerrar mes
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function ExpertSignatureNote({ expert }: { expert: PdtpCloseExpertStatus }) {
+  if (expert.kind === "self") {
+    return <p className="text-xs text-[var(--color-text-muted)]">Firmas el informe como experto en prevención ({expert.name}).</p>
+  }
+  if (expert.kind === "other") {
+    return (
+      <p className="text-xs text-[var(--color-text-muted)]">
+        El informe quedará pendiente de la firma de {expert.name}, experto en prevención vigente.
+      </p>
+    )
+  }
+  return (
+    <p className="text-xs text-[var(--color-warning-ink)]">
+      {PDTP_NO_EXPERT_NOTICE}.{" "}
+      <Link href={PDTP_EXPERT_REGISTRY_HREF} className="font-medium underline">Ir al Departamento de Prevención</Link>
+    </p>
   )
 }

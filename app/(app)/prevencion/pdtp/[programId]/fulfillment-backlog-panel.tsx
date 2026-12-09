@@ -1,7 +1,9 @@
+import Link from "next/link"
 import { Card } from "@/components/ui/card"
 import { MetaBadge } from "@/components/states/state-badge"
 import { countPdtpFulfillmentBacklog } from "@/lib/services/pdtp/backlog"
 import { pluralize } from "@/lib/utils"
+import { explainUnaccreditedFact, type UnaccreditedContext } from "@/lib/prevention/pdtp-unaccredited-copy"
 
 /**
  * Si corresponde ofrecer "Crear revisión v+1" cuando el contenido vigente ya
@@ -53,7 +55,7 @@ export function BacklogStatusList({ backlog }: { backlog: FulfillmentBacklog }) 
             meta={{ label: String(backlog.errored - backlog.erroredWaitingOnActivation), variant: "danger" }}
             dot
           />
-          <span className="text-sm text-[var(--color-text-muted)]">{pluralize(backlog.errored - backlog.erroredWaitingOnActivation, "evento")} en error, sin acreditar</span>
+          <span className="text-sm text-[var(--color-text-muted)]">{pluralize(backlog.errored - backlog.erroredWaitingOnActivation, "evento")} en error, todavía sin contar en el programa</span>
         </div>
       )}
       {backlog.erroredWaitingOnActivation > 0 && (
@@ -67,14 +69,14 @@ export function BacklogStatusList({ backlog }: { backlog: FulfillmentBacklog }) 
       {backlog.pending > 0 && (
         <div className="flex items-center gap-2">
           <MetaBadge meta={{ label: String(backlog.pending), variant: "warning" }} dot />
-          <span className="text-sm text-[var(--color-text-muted)]">{pluralize(backlog.pending, "evento")} {pluralize(backlog.pending, "pendiente")} de acreditarse</span>
+          <span className="text-sm text-[var(--color-text-muted)]">{pluralize(backlog.pending, "evento")} por contarse en el programa</span>
         </div>
       )}
       {backlog.rejected > 0 && (
         <div className="flex items-center gap-2">
           <MetaBadge meta={{ label: String(backlog.rejected), variant: "warning" }} dot />
           <span className="text-sm text-[var(--color-text-muted)]">
-            {pluralize(backlog.rejected, "hecho")} sin acreditar por decisión del motor
+            {pluralize(backlog.rejected, "hecho")} que el sistema no contó en el programa
           </span>
         </div>
       )}
@@ -98,7 +100,7 @@ export function BacklogStatusList({ backlog }: { backlog: FulfillmentBacklog }) 
   )
 }
 
-export function BacklogDetails({ backlog }: { backlog: FulfillmentBacklog }) {
+export function BacklogDetails({ backlog, context }: { backlog: FulfillmentBacklog; context?: UnaccreditedContext }) {
   return (
     <>
       {backlog.digestVerificationMessage && (
@@ -108,14 +110,26 @@ export function BacklogDetails({ backlog }: { backlog: FulfillmentBacklog }) {
       )}
 
       {backlog.recentRejected.length > 0 && (
-        <ul className="mt-3 space-y-1 text-xs text-[var(--color-text-subtle)]">
-          {backlog.recentRejected.map((event) => (
-            <li key={`${event.sourceType}:${event.sourceId}:${event.occurredAt}`}>
-              <span className="font-medium">{event.sourceLabel}</span>
-              {event.worksiteName ? ` en ${event.worksiteName}` : ""}
-              {event.occurredOn ? `, ${event.occurredOn}` : ""} — {event.reason}
-            </li>
-          ))}
+        <ul className="mt-3 space-y-2 text-xs text-[var(--color-text-subtle)]">
+          {backlog.recentRejected.map((event) => {
+            // PRG-11: por qué no cuenta y qué hacer, con enlace a dónde se corrige.
+            const explanation = context ? explainUnaccreditedFact(event.reason, context) : null
+            return (
+              <li key={`${event.sourceType}:${event.sourceId}:${event.occurredAt}`}>
+                <span className="font-medium">{event.sourceLabel}</span>
+                {event.worksiteName ? ` en ${event.worksiteName}` : ""}
+                {event.occurredOn ? `, ${event.occurredOn}` : ""} — {explanation ? explanation.why : event.reason}
+                {explanation && (
+                  <span className="mt-0.5 block">
+                    Qué hacer:{" "}
+                    {explanation.href
+                      ? <Link href={explanation.href} className="font-medium text-[var(--color-primary-ink)] underline">{explanation.action}</Link>
+                      : explanation.action}
+                  </span>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
 
@@ -144,7 +158,7 @@ export function BacklogDetails({ backlog }: { backlog: FulfillmentBacklog }) {
  * actividad está excluida de la faena o su número no existe—. Ésos el cron no
  * los reintenta: si nadie los ve, el trabajo hecho simplemente desaparece.
  */
-export async function FulfillmentBacklogPanel({ programId, worksiteIds, backlog: providedBacklog }: { programId: string; worksiteIds?: string[]; backlog?: FulfillmentBacklog }) {
+export async function FulfillmentBacklogPanel({ programId, worksiteIds, backlog: providedBacklog, context }: { programId: string; worksiteIds?: string[]; backlog?: FulfillmentBacklog; context?: UnaccreditedContext }) {
   const backlog = providedBacklog ?? await countPdtpFulfillmentBacklog(programId, { worksiteIds })
   // PDTP-002: los rechazados también abren el panel. Antes sólo lo hacían
   // `pending` y `error`, así que un hecho que la plataforma decidió no
@@ -155,11 +169,11 @@ export async function FulfillmentBacklogPanel({ programId, worksiteIds, backlog:
   return (
     <Card as="section" className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-[var(--color-text)]">Registros sin acreditar</h2>
+        <h2 className="text-sm font-semibold text-[var(--color-text)]">Registros que no cuentan en el programa</h2>
       </div>
 
       <BacklogStatusList backlog={backlog} />
-      <BacklogDetails backlog={backlog} />
+      <BacklogDetails backlog={backlog} context={context} />
     </Card>
   )
 }

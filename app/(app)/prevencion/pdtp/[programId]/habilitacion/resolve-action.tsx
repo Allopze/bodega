@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tooltip } from "@/components/ui/tooltip"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { CreatePdtpRevisionButton } from "../create-pdtp-revision-button"
 import { remindTemplateApprovalAction } from "@/app/(app)/prevencion/inspecciones/actions"
 import { remindEmergencyPlanApprovalAction } from "@/app/(app)/prevencion/emergencias/actions"
 
@@ -27,6 +28,12 @@ export type ReadinessResolution =
   | { kind: "roles"; href: string }
   /** No puede hacer nada él mismo: se le dice a quién pedírselo. */
   | { kind: "blocked"; askRoles: string[]; permissionLabel: string }
+  /**
+   * PRG-11: el programa está activo y quien mira puede administrarlo. Corregir
+   * el catálogo exige una revisión v+1, así que se ofrece ese botón en vez de
+   * mandarlo a «pedírselo a quien administra el programa».
+   */
+  | { kind: "revision"; programId: string; label: string }
   /** No hay nada que resolver. */
   | { kind: "none" }
 
@@ -111,6 +118,14 @@ export function ResolveAction({
             <ArrowRight size={14} />
           </Link>
         </Button>
+      </div>
+    )
+  }
+
+  if (resolution.kind === "revision") {
+    return (
+      <div className="flex items-center justify-end">
+        <CreatePdtpRevisionButton sourceProgramId={resolution.programId} label={resolution.label} />
       </div>
     )
   }

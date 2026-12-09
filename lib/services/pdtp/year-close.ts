@@ -33,6 +33,7 @@ import { pdtpMonthLabel } from "./period-guard"
 import { listPdtpProgramOperatingWorksiteIds } from "./worksites"
 import { isPdtpMonthBeforeSuccessor, resolvePdtpVersionWindows, type PdtpVersionWindow } from "./version-window"
 import type { WorksiteScope } from "./helpers"
+import { getSignedPdtpEvaluationForYear, pdtpEvaluationHref, pdtpEvaluationRequiredMessage } from "./annual-evaluation"
 
 type QueryClient = Tx | typeof db
 
@@ -63,6 +64,11 @@ export type PdtpYearCloseReadiness = {
   alreadyClosed: boolean
   yearClosedAt: string | null
   canClose: boolean
+  /**
+   * PRG-05 (art. 14 DS 44): el cierre exige la evaluación anual firmada. `href`
+   * lleva a la pantalla donde se completa; `signed` dice si ya está.
+   */
+  evaluation: { signed: boolean; href: string | null }
   /** Motivos legibles por los que hoy no se puede cerrar, en orden de gravedad. */
   blockers: string[]
   missing: PdtpYearCloseMissingMonths[]
@@ -102,6 +108,7 @@ async function computeReadiness(programId: string, client: QueryClient): Promise
       alreadyClosed: true,
       yearClosedAt: closedVersion.yearClosedAt,
       canClose: false,
+      evaluation: { signed: true, href: null },
       blockers: [`El año ${year} ya está cerrado.`],
       missing: [],
     }
@@ -255,9 +262,15 @@ async function computeReadiness(programId: string, client: QueryClient): Promise
     }
   }
 
+  // PRG-05: la evaluación anual firmada es requisito del cierre. Va al final de
+  // la lista: lo primero que se resuelve son los meses y las revisiones.
+  const evaluationSigned = Boolean(await getSignedPdtpEvaluationForYear(year, client))
+  if (active && !evaluationSigned) blockers.push(pdtpEvaluationRequiredMessage(year, active.id))
+
   return {
     year,
     activeProgramId: active?.id ?? null,
+    evaluation: { signed: evaluationSigned, href: active ? pdtpEvaluationHref(active.id) : null },
     alreadyClosed: false,
     yearClosedAt: null,
     canClose: blockers.length === 0,

@@ -660,7 +660,12 @@ export async function runPdtpYearCloseReminders(asOf = new Date()): Promise<Pdtp
     title: `Cierre pendiente del programa preventivo ${closingYear}`,
     body: readiness.canClose
       ? `Todos los meses de ${closingYear} están cerrados. Cierra formalmente el año para que deje de recibir hechos tardíos.`
-      : `El año ${closingYear} terminó y sigue abierto: faltan ${countOf(pendingMonths, "cierre mensual", "cierres mensuales")} antes de poder cerrarlo.`,
+      : pendingMonths > 0
+        ? `El año ${closingYear} terminó y sigue abierto: faltan ${countOf(pendingMonths, "cierre mensual", "cierres mensuales")} antes de poder cerrarlo.`
+        : !readiness.evaluation.signed
+          // Art. 14 DS 44: sin la evaluación anual firmada el año no se cierra.
+          ? `El año ${closingYear} terminó y sigue abierto: falta firmar la evaluación anual del programa antes de poder cerrarlo.`
+          : `El año ${closingYear} terminó y sigue abierto: revisa en el programa qué impide cerrarlo.`,
     entityType: "pdtp_program",
     entityId: program.id,
     entityHref: `/prevencion/pdtp/${program.id}`,

@@ -18,9 +18,18 @@ import {PageContainer} from "@/components/ui/page-container"
 import {Breadcrumbs, PageHeader} from "@/components/ui/page-header"
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow} from "@/components/ui/table"
 import {MONTH_LABELS, formatDateTime} from "@/lib/utils"
-import {PdtpClosureReopenButton, PdtpClosureResendButton} from "./closure-row-actions"
+import {getActiveExpert} from "@/lib/services/prevention-experts"
+import {
+  PDTP_EXPERT_REGISTRY_HREF,
+  PDTP_MONTHLY_REPORT_LEGAL,
+  PDTP_MONTHLY_REPORT_NAME,
+  PDTP_NO_EXPERT_NOTICE,
+  pdtpClosureNoticeState,
+  pdtpClosureSignatureState,
+} from "@/lib/services/pdtp/period-closure-notice"
+import {PdtpClosureReopenButton, PdtpClosureResendButton, PdtpClosureSignButton} from "./closure-row-actions"
 
-export const metadata: Metadata = { title: "Cierres mensuales del PDTP" }
+export const metadata: Metadata = { title: "Informes mensuales de avance del programa" }
 
 type PageProps = { params: Promise<{ programId: string }> }
 
@@ -29,7 +38,7 @@ function pdtpClosureMonthLabel(year: number, month: number): string {
 }
 
 /**
- * Cierres mensuales del programa por faena.
+ * Informes mensuales de avance del programa (cierres mensuales) por faena.
  *
  * Es la vista de procedencia: qué meses están congelados, con qué versión,
  * quién los cerró, si ya se avisaron y desde dónde se baja el Excel que se
@@ -48,11 +57,14 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
 
   const scope = resolveWorksiteScope(session)
   const worksiteIds: string[] | "all" = scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : []
-  const [closures, calendarData] = await Promise.all([
+  const [closures, calendarData, expert] = await Promise.all([
     listPdtpPeriodClosures(programId, worksiteIds),
     // CHART-008: qué faena debe qué mes. La lista de abajo sólo muestra lo que SE cerró.
     getPdtpClosureCalendarData(programId, worksiteIds),
+    // PRG-06: el experto vigente firma el informe; sin él, se avisa dónde registrarlo.
+    getActiveExpert(),
   ])
+  const sessionIsExpert = Boolean(expert && expert.userId === session.user.id)
   const calendar = buildClosureCalendar({
     year: calendarData?.year ?? program.year,
     today: currentPdtpPeriod(),
@@ -66,15 +78,15 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
   return (
     <PageContainer>
       <PageHeader
-        title="Cierres mensuales"
-        description="Copias mensuales del programa, congeladas al cerrar cada mes."
+        title="Informes mensuales de avance"
+        description={`Cada cierre de mes es el ${PDTP_MONTHLY_REPORT_NAME.toLowerCase()} (${PDTP_MONTHLY_REPORT_LEGAL}): una copia congelada, firmada por el experto en prevención y entregada al comité paritario.`}
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
             { label: "Prevención", href: "/prevencion" },
             { label: "Programa de trabajo", href: "/prevencion/pdtp" },
             { label: program.title, href: `/prevencion/pdtp/${programId}` },
-            { label: "Cierres mensuales" },
+            { label: "Informes mensuales" },
           ]} />
         }
       />
@@ -82,14 +94,20 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
       {/* Lo que la descripción del TopBar ya no alcanza a decir: qué congela un
           cierre y por qué esa copia no cambia aunque cambien los datos. */}
       <p className="mb-4 max-w-[68ch] text-sm text-[var(--color-text-muted)]">
-        Cada cierre guarda una copia del programa tal como estaba al terminar el mes: el documento RE-36, los indicadores, los desvíos y el avance por objetivo. Esa copia no cambia aunque después cambien los datos.
+        Cada informe guarda una copia del programa tal como estaba al terminar el mes: la planilla RE-36, los indicadores, los desvíos y el avance por objetivo. Esa copia no cambia aunque después cambien los datos.
       </p>
+      {!expert && (
+        <p className="mb-4 max-w-[68ch] text-sm text-[var(--color-warning-ink)]">
+          {PDTP_NO_EXPERT_NOTICE}.{" "}
+          <Link href={PDTP_EXPERT_REGISTRY_HREF} className="font-medium underline">Ir al Departamento de Prevención</Link>
+        </p>
+      )}
 
       {/* Sin faenas con meses exigibles (programa sin activar, o sin faenas en el alcance) el
         * calendario no se dibuja: la lista de abajo ya explica que no hay cierres. */}
       <ProgramComplianceSection
-        title={`Cierres mensuales ${program.year}`}
-        caption={`Cierre mensual del programa ${program.year}, por faena`}
+        title={`Informes mensuales ${program.year}`}
+        caption={`Informe mensual del programa ${program.year}, por faena`}
         calendar={calendar}
         noun={{ singular: "faena", plural: "faenas" }}
         rowHeader="Faena"
@@ -113,7 +131,7 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
           compact
           align="start"
           title="Todavía no se ha cerrado ningún mes"
-          description="Cierra un mes desde la vista del programa, eligiendo la faena. Se congela la copia del mes y se puede avisar por correo a jefatura y responsables."
+          description="Cierra un mes desde la vista del programa, eligiendo la faena. Se congela el informe del mes y se avisa por correo a jefatura, responsables y comité paritario."
           action={<Button asChild size="sm"><Link href={`/prevencion/pdtp/${programId}`}>Ir al programa</Link></Button>}
         />
       ) : (
@@ -126,6 +144,7 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
                 <TableHead>Versión</TableHead>
                 <TableHead>Estado</TableHead>
                 <TableHead>Cerrado por</TableHead>
+                <TableHead>Firma del experto</TableHead>
                 <TableHead>Aviso</TableHead>
                 <TableHead>Acciones</TableHead>
               </TableRow>
@@ -133,6 +152,8 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
             <TableBody>
               {closures.map((closure) => {
                 const monthLabel = pdtpClosureMonthLabel(closure.year, closure.month)
+                const notice = pdtpClosureNoticeState(closure)
+                const signature = pdtpClosureSignatureState(closure)
                 return (
                   <TableRow key={closure.id}>
                     <TableCell>
@@ -152,9 +173,27 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
                       <span className="block text-2xs text-[var(--color-text-muted)]">{formatDateTime(closure.closedAt)}</span>
                     </TableCell>
                     <TableCell>
-                      {closure.distributedAt
-                        ? formatDateTime(closure.distributedAt)
-                        : <span className="text-[var(--color-text-faint)]">Sin enviar</span>}
+                      <MetaBadge meta={{
+                        label: signature.label,
+                        variant: signature.kind === "signed" ? "success" : "warning",
+                      }} />
+                      {closure.expertName && (
+                        <span className="mt-0.5 block text-2xs text-[var(--color-text-muted)]">
+                          {closure.expertName}{closure.expertSignedAt ? ` · ${formatDateTime(closure.expertSignedAt)}` : ""}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <MetaBadge meta={{
+                        label: notice.label,
+                        variant: notice.kind === "sent" ? "success" : notice.kind === "failed" ? "danger" : "warning",
+                      }} />
+                      <span className="mt-0.5 block text-2xs text-[var(--color-text-muted)]">
+                        {notice.kind === "sent" && closure.distributedAt ? `${formatDateTime(closure.distributedAt)} · ` : ""}{notice.detail}
+                      </span>
+                      {closure.deliveredToCphsAt && (
+                        <span className="block text-2xs text-[var(--color-text-muted)]">Entregado al comité paritario el {formatDateTime(closure.deliveredToCphsAt)}.</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-1">
@@ -165,7 +204,10 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
                             variant="ghost"
                           />
                         )}
-                        {canClose && <PdtpClosureResendButton closureId={closure.id} />}
+                        {sessionIsExpert && closure.status === "closed" && !closure.expertSignedAt && (
+                          <PdtpClosureSignButton closureId={closure.id} />
+                        )}
+                        {canClose && <PdtpClosureResendButton closureId={closure.id} highlight={notice.kind !== "sent"} />}
                         {canClose && closure.status === "closed" && (
                           <PdtpClosureReopenButton closureId={closure.id} monthLabel={monthLabel} />
                         )}

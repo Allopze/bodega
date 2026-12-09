@@ -75,6 +75,7 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.pdtpResponsibleCatalog)
   await inMemoryDb.delete(schema.auditLog)
   await inMemoryDb.delete(schema.pdtpEvidenceUploads)
+  await inMemoryDb.delete(schema.preventionExperts)
   await inMemoryDb.delete(schema.worksites)
   await inMemoryDb.delete(schema.users)
 
@@ -714,3 +715,112 @@ describe("archivado del RE-36 congelado en Cloudreve", () => {
   })
 })
 
+
+/* PRG-06 (art. 52 N°15 DS 44): el cierre mensual es el informe mensual de avance
+ * y lo firma el experto en prevención vigente. */
+describe("closePdtpPeriod: firma del experto en prevención", () => {
+  async function registerExpert(userId: string | null, validFrom = `${YEAR}-01-01`) {
+    await inMemoryDb.insert(schema.preventionExperts).values({
+      id: "exp-1", userId, fullName: "Experta Vigente", category: "profesional", contractKind: "planta",
+      weeklyHours: 44, validFrom, isActive: true, createdByUserId: "user-1",
+    })
+  }
+  const close = async (programId: string, userId = "user-1") => {
+    const { closePdtpPeriod } = await import("@/lib/services/pdtp/period-closures")
+    return closePdtpPeriod({ programId, worksiteId: "ws-1", year: YEAR, month: MONTH, reason: REASON }, userId, "all")
+  }
+
+  it("si quien cierra es el experto vigente, el informe queda firmado al cerrar", async () => {
+    const { program } = await createActiveProgram()
+    await registerExpert("user-1")
+
+    const closure = await close(program.id)
+
+    expect(closure.expertId).toBe("exp-1")
+    expect(closure.expertSignedAt).toBeTruthy()
+  })
+
+  it("si lo cierra otra persona, queda pendiente de la firma del experto; sólo el experto la pone", async () => {
+    const { signPdtpPeriodClosureAsExpert } = await import("@/lib/services/pdtp/period-closures")
+    const { pdtpClosureSignatureState } = await import("@/lib/services/pdtp/period-closure-notice")
+    const { program } = await createActiveProgram()
+    await registerExpert("user-2")
+
+    const closure = await close(program.id, "user-1")
+    expect(closure.expertId).toBe("exp-1")
+    expect(closure.expertSignedAt).toBeNull()
+    expect(pdtpClosureSignatureState(closure).label).toBe("Pendiente de firma del experto")
+
+    // Quien cerró no es el experto: no puede firmar por él.
+    await expect(signPdtpPeriodClosureAsExpert({ closureId: closure.id }, "user-1", "all")).rejects.toThrow(/Experta Vigente/)
+
+    const signed = await signPdtpPeriodClosureAsExpert({ closureId: closure.id }, "user-2", "all")
+    expect(signed.expertSignedAt).toBeTruthy()
+    // Idempotente: firmar de nuevo devuelve la misma firma.
+    const again = await signPdtpPeriodClosureAsExpert({ closureId: closure.id }, "user-2", "all")
+    expect(again.expertSignedAt).toBe(signed.expertSignedAt)
+  })
+
+  it("sin experto registrado se cierra igual, sin firma, y el estado lo dice", async () => {
+    const { pdtpClosureSignatureState } = await import("@/lib/services/pdtp/period-closure-notice")
+    const { signPdtpPeriodClosureAsExpert } = await import("@/lib/services/pdtp/period-closures")
+    const { program } = await createActiveProgram()
+
+    const closure = await close(program.id)
+
+    expect(closure.status).toBe("closed")
+    expect(closure.expertId).toBeNull()
+    expect(pdtpClosureSignatureState(closure).kind).toBe("no_expert")
+    await expect(signPdtpPeriodClosureAsExpert({ closureId: closure.id }, "user-1", "all")).rejects.toThrow(/Departamento de Prevención/)
+  })
+
+  it("cerrar de nuevo (foto nueva) repite la firma: el informe nuevo no hereda la anterior", async () => {
+    const { reopenPdtpPeriod } = await import("@/lib/services/pdtp/period-closures")
+    const { program } = await createActiveProgram()
+    await registerExpert("user-1")
+    const first = await close(program.id)
+    expect(first.expertSignedAt).toBeTruthy()
+
+    await reopenPdtpPeriod({ closureId: first.id, reason: "Faltaba cargar la evidencia del mes." }, "user-1", "all")
+    await inMemoryDb.update(schema.preventionExperts).set({ userId: "user-2" })
+    const second = await close(program.id, "user-1")
+
+    expect(second.version).toBe(2)
+    expect(second.expertSignedAt).toBeNull()
+    expect(second.deliveredToCphsAt).toBeNull()
+  })
+})
+
+describe("getPdtpPeriodCloseBlockers: lo que impide cerrar, a la vista antes de pulsar (PRG-13)", () => {
+  it("lista los envíos sin aprobar con la acción para resolverlos", async () => {
+    const { getPdtpPeriodCloseBlockers } = await import("@/lib/services/pdtp/period-closures")
+    const { program, activity } = await createActiveProgram()
+    await insertSubmittedExecution(activity.id, "ws-1")
+
+    const blockers = await getPdtpPeriodCloseBlockers({ programId: program.id, worksiteId: "ws-1", year: YEAR, month: MONTH })
+
+    expect(blockers).toHaveLength(1)
+    expect(blockers[0]).toMatchObject({ key: "submissions", actionLabel: "Ir a aprobar" })
+    expect(blockers[0]!.message).toMatch(/1 envío sin aprobar/)
+    expect(blockers[0]!.href).toContain(`programId=${program.id}`)
+  })
+
+  it("sin pendientes no hay bloqueos, y el mes en curso se rechaza por no haber terminado", async () => {
+    const { getPdtpPeriodCloseBlockers } = await import("@/lib/services/pdtp/period-closures")
+    const { program } = await createActiveProgram()
+
+    expect(await getPdtpPeriodCloseBlockers({ programId: program.id, worksiteId: "ws-1", year: YEAR, month: MONTH })).toEqual([])
+    const current = await getPdtpPeriodCloseBlockers({ programId: program.id, worksiteId: "ws-1", year: YEAR, month: CURRENT_MONTH })
+    expect(current.map((blocker) => blocker.key)).toContain("not_ended")
+  })
+
+  it("cuenta las ejecuciones que esperan aprobación (PRG-12)", async () => {
+    const { countPdtpExecutionsAwaitingApproval } = await import("@/lib/services/pdtp/period-closures")
+    const { program, activity } = await createActiveProgram()
+    expect(await countPdtpExecutionsAwaitingApproval(program.id, ["ws-1"])).toBe(0)
+    await insertSubmittedExecution(activity.id, "ws-1")
+    expect(await countPdtpExecutionsAwaitingApproval(program.id, ["ws-1"])).toBe(1)
+    expect(await countPdtpExecutionsAwaitingApproval(program.id, ["ws-2"])).toBe(0)
+    expect(await countPdtpExecutionsAwaitingApproval(program.id, [])).toBe(0)
+  })
+})

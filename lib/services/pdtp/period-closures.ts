@@ -48,7 +48,7 @@
  */
 
 import { createHash } from "node:crypto"
-import { and, desc, eq, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
 import {
   pdtpActivities,
@@ -56,11 +56,13 @@ import {
   pdtpExecutions,
   pdtpPeriodClosures,
   pdtpPrograms,
+  preventionExperts,
   users,
   worksites,
   type PdtpPeriodClosure,
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
+import { getActiveExpert } from "@/lib/services/prevention-experts"
 import { closePdtpPeriodSchema, reopenPdtpPeriodSchema } from "@/lib/validation/prevention"
 import {
   addPdtpChangeLogEntry,
@@ -163,10 +165,18 @@ function digestOf(snapshot: PdtpPeriodClosureSnapshot): string {
   // ejecución es el anual y sus ejes de verificación y cierre miran todas las
   // acciones abiertas), así que cambia con el trabajo de meses posteriores.
   // Se guarda en la foto como referencia, pero no mide "lo del mes" (W1-N02).
+  // PRG-17 / PRG-05: el reporte de gestión ganó `counts`, `retired` y
+  // `objectiveId` después de que se firmaron los primeros cierres. No entran a
+  // la huella: si entraran, todo cierre anterior aparecería «con cambios».
+  const { counts: _counts, ...reportWithoutCounts } = snapshot.managementReport
   const comparable = {
     ...snapshot,
     re36: { ...snapshot.re36, changeControl: null },
     integral: null,
+    managementReport: {
+      ...reportWithoutCounts,
+      activities: snapshot.managementReport.activities.map(({ retired: _retired, objectiveId: _objectiveId, ...row }) => row),
+    },
   }
   return createHash("sha256").update(canonicalJson(comparable)).digest("hex")
 }
@@ -374,7 +384,7 @@ async function loadClosableContext(programId: string, worksiteId: string, year: 
  * mes cerrado impide aprobarlo—. Se exige revisarlo antes, igual que los
  * envíos pendientes.
  */
-async function assertNoPendingNotApplicable(client: DB | Tx, programId: string, worksiteId: string, year: number, month: number) {
+async function countPendingNotApplicable(client: DB | Tx, programId: string, worksiteId: string, year: number, month: number): Promise<number> {
   const [row] = await client.select({ pending: sql<number>`count(*)::int` })
     .from(pdtpExecutionDeviations)
     .innerJoin(pdtpActivities, eq(pdtpActivities.id, pdtpExecutionDeviations.activityId))
@@ -387,24 +397,11 @@ async function assertNoPendingNotApplicable(client: DB | Tx, programId: string, 
     ))
   // PREV-C07 sobre ocurrencias (0334): un "no aplica" o una cancelación de
   // ocurrencia en revisión también cuenta todavía; mismo motivo, misma regla.
-  const pending = Number(row?.pending ?? 0)
+  return Number(row?.pending ?? 0)
     + await countPendingPdtpScheduledOutcomesForMonth(client, { programId, worksiteId, year, month })
-  if (pending > 0) {
-    const label = pending === 1 ? '1 desvío ("no aplica" o reprogramación) en revisión' : `${pending} desvíos ("no aplica" o reprogramación) en revisión`
-    throw new Error(`El mes de ${monthLabel(year, month)} tiene ${label} en esta faena. Apruébalos o recházalos en Aprobaciones antes de cerrarlo.`)
-  }
 }
 
-/**
- * PREV-I02: un envío `submitted` de un mes cerrado queda congelado —el guard de
- * `approvePdtpExecution`/`rejectPdtpExecution` lo rechaza— hasta que alguien
- * reabra, y la foto lo registra como no ejecutado. Antes de cerrar se exige
- * resolverlos; el mensaje dice cuántos para que se sepa qué falta.
- *
- * Corre antes del snapshot (falla rápido) y otra vez dentro de la transacción
- * del cierre, que es la lectura que vale.
- */
-async function assertNoPendingSubmissions(client: DB | Tx, programId: string, worksiteId: string, year: number, month: number) {
+async function countPendingSubmissions(client: DB | Tx, programId: string, worksiteId: string, year: number, month: number): Promise<number> {
   const [row] = await client.select({ pending: sql<number>`count(*)::int` })
     .from(pdtpExecutions)
     .innerJoin(pdtpActivities, eq(pdtpActivities.id, pdtpExecutions.activityId))
@@ -415,7 +412,19 @@ async function assertNoPendingSubmissions(client: DB | Tx, programId: string, wo
       eq(pdtpExecutions.month, month),
       eq(pdtpExecutions.status, "submitted"),
     ))
-  const pending = Number(row?.pending ?? 0)
+  return Number(row?.pending ?? 0)
+}
+
+async function assertNoPendingNotApplicable(client: DB | Tx, programId: string, worksiteId: string, year: number, month: number) {
+  const pending = await countPendingNotApplicable(client, programId, worksiteId, year, month)
+  if (pending > 0) {
+    const label = pending === 1 ? '1 desvío ("no aplica" o reprogramación) en revisión' : `${pending} desvíos ("no aplica" o reprogramación) en revisión`
+    throw new Error(`El mes de ${monthLabel(year, month)} tiene ${label} en esta faena. Apruébalos o recházalos en Aprobaciones antes de cerrarlo.`)
+  }
+}
+
+async function assertNoPendingSubmissions(client: DB | Tx, programId: string, worksiteId: string, year: number, month: number) {
+  const pending = await countPendingSubmissions(client, programId, worksiteId, year, month)
   if (pending > 0) {
     const label = pending === 1 ? "1 envío pendiente de aprobación" : `${pending} envíos pendientes de aprobación`
     throw new Error(`El mes de ${monthLabel(year, month)} tiene ${label} en esta faena. Apruébalos o recházalos antes de cerrarlo.`)
@@ -423,17 +432,80 @@ async function assertNoPendingSubmissions(client: DB | Tx, programId: string, wo
 }
 
 /**
- * Cierra (o vuelve a cerrar) el mes de una faena. Al volver a cerrar, la foto
- * se reemplaza, `version` sube en 1 y los datos de reapertura se limpian: el
- * cierre vigente es siempre el último, y su versión es lo que distingue una
- * distribución de la siguiente (`dedupeKey`).
- *
- * El snapshot se construye **antes** de abrir la transacción: los builders
- * (`buildPdtpRe36Document`, indicadores, reporte) leen a través del `db` del
- * módulo y no aceptan un cliente de transacción. No se pierde consistencia —
- * nada se ha escrito todavía cuando se construye— y sí se gana no mantener una
- * transacción abierta durante un cálculo largo.
+ * PRG-12: cuántas ejecuciones esperan aprobación (de todos los meses) en las
+ * faenas dadas. El cumplimiento formal sólo cuenta las aprobadas, así que este
+ * número explica por qué el indicador puede marcar 0 % con trabajo cargado.
  */
+export async function countPdtpExecutionsAwaitingApproval(programId: string, worksiteIds: string[]): Promise<number> {
+  if (worksiteIds.length === 0) return 0
+  const [row] = await db.select({ pending: sql<number>`count(*)::int` })
+    .from(pdtpExecutions)
+    .innerJoin(pdtpActivities, eq(pdtpActivities.id, pdtpExecutions.activityId))
+    .where(and(
+      eq(pdtpActivities.programId, programId),
+      inArray(pdtpExecutions.worksiteId, worksiteIds),
+      eq(pdtpExecutions.status, "submitted"),
+    ))
+  return Number(row?.pending ?? 0)
+}
+
+/**
+ * PRG-13: lo que impide cerrar el mes, para mostrarlo ANTES de pulsar «Cerrar
+ * mes» (en la ficha y en el diálogo). Son los mismos conteos que hacen fallar
+ * `closePdtpPeriod`; cada bloqueo trae la acción para resolverlo.
+ */
+export type PdtpPeriodCloseBlocker = {
+  key: "submissions" | "deviations" | "not_started" | "not_ended" | "no_program_month"
+  message: string
+  /** Enlace a donde se resuelve, si lo hay. */
+  href?: string
+  actionLabel?: string
+}
+
+export async function getPdtpPeriodCloseBlockers(input: {
+  programId: string
+  worksiteId: string
+  year: number
+  month: number
+  now?: { year: number; month: number }
+}): Promise<PdtpPeriodCloseBlocker[]> {
+  const blockers: PdtpPeriodCloseBlocker[] = []
+  const label = monthLabel(input.year, input.month)
+  const current = input.now ?? currentPdtpPeriod()
+  if (input.year > current.year || (input.year === current.year && input.month > current.month)) {
+    blockers.push({ key: "not_started", message: `${label} aún no ocurre: no hay nada que cerrar.` })
+  } else if (input.year === current.year && input.month === current.month) {
+    blockers.push({ key: "not_ended", message: `${label} aún no termina: solo se puede cerrar un mes ya terminado.` })
+  }
+  const [program] = await db.select({ activatedAt: pdtpPrograms.activatedAt }).from(pdtpPrograms)
+    .where(eq(pdtpPrograms.id, input.programId)).limit(1)
+  const activation = pdtpActivationPeriod(program?.activatedAt ?? null)
+  if (activation && (input.year < activation.year || (input.year === activation.year && input.month < activation.month))) {
+    blockers.push({ key: "no_program_month", message: `El programa aún no estaba activo en ${label}: no hay nada que cerrar.` })
+  }
+  const [submissions, deviations] = await Promise.all([
+    countPendingSubmissions(db, input.programId, input.worksiteId, input.year, input.month),
+    countPendingNotApplicable(db, input.programId, input.worksiteId, input.year, input.month),
+  ])
+  if (submissions > 0) {
+    blockers.push({
+      key: "submissions",
+      message: `${submissions === 1 ? "1 envío sin aprobar" : `${submissions} envíos sin aprobar`} en ${label}.`,
+      href: `/prevencion/pdtp/aprobaciones?programId=${input.programId}&faena=${input.worksiteId}`,
+      actionLabel: "Ir a aprobar",
+    })
+  }
+  if (deviations > 0) {
+    blockers.push({
+      key: "deviations",
+      message: `${deviations === 1 ? "1 desvío («no aplica» o reprogramación) por resolver" : `${deviations} desvíos («no aplica» o reprogramación) por resolver`} en ${label}.`,
+      href: `/prevencion/pdtp/aprobaciones?programId=${input.programId}&faena=${input.worksiteId}`,
+      actionLabel: "Ir a resolver",
+    })
+  }
+  return blockers
+}
+
 export async function closePdtpPeriod(
   input: unknown,
   userId: string,
@@ -456,6 +528,13 @@ export async function closePdtpPeriod(
   return db.transaction(async (tx) => {
     await assertNoPendingSubmissions(tx, data.programId, data.worksiteId, data.year, data.month)
     await assertNoPendingNotApplicable(tx, data.programId, data.worksiteId, data.year, data.month)
+    // Informe mensual de avance (art. 52 N°15 DS 44): lo firma el experto
+    // vigente. Si quien cierra es el experto, firma al cerrar; si es otra
+    // persona, queda pendiente de su firma. Sin experto registrado se cierra
+    // igual (la ficha avisa y enlaza al Departamento de Prevención).
+    const expert = await getActiveExpert(tx)
+    const expertId = expert?.id ?? null
+    const expertSignedAt = expert && expert.userId === userId ? now : null
     const [previous] = await tx.select({ version: pdtpPeriodClosures.version, status: pdtpPeriodClosures.status, digest: pdtpPeriodClosures.digest })
       .from(pdtpPeriodClosures).where(eq(pdtpPeriodClosures.id, id)).limit(1)
 
@@ -473,6 +552,8 @@ export async function closePdtpPeriod(
       closedAt: now,
       closeReason: data.reason,
       distributionJson: [],
+      expertId,
+      expertSignedAt,
       createdAt: now,
       updatedAt: now,
     }).onConflictDoUpdate({
@@ -493,6 +574,10 @@ export async function closePdtpPeriod(
         // explícita, no algo heredado del cierre anterior.
         distributedAt: null,
         distributionJson: [],
+        // Una foto nueva es un informe nuevo: firma y entrega al CPHS se repiten.
+        expertId,
+        expertSignedAt,
+        deliveredToCphsAt: null,
         updatedAt: now,
       },
     }).returning()
@@ -503,7 +588,7 @@ export async function closePdtpPeriod(
       `closure:${data.year}-${String(data.month).padStart(2, "0")}`,
       previous ? { status: previous.status, version: previous.version, digest: previous.digest } : null,
       { status: "closed", version: closure.version, digest, worksiteId: data.worksiteId, reason: data.reason },
-      `Mes de ${monthLabel(data.year, data.month)} cerrado (versión ${closure.version}). Motivo: ${data.reason}`,
+      `Informe mensual de ${monthLabel(data.year, data.month)} cerrado (versión ${closure.version}). Motivo: ${data.reason}`,
       tx,
     )
 
@@ -606,9 +691,65 @@ export async function reopenPdtpPeriod(
   })
 }
 
+/* ── Firma del experto ───────────────────────────────────────────────────── */
+
+/**
+ * «Firmar informe»: el experto en prevención vigente firma el informe mensual
+ * que cerró otra persona (art. 52 N°15 DS 44). Sólo él puede: la firma
+ * es de la persona inscrita, no de quien tiene el permiso de cerrar.
+ */
+export async function signPdtpPeriodClosureAsExpert(
+  input: { closureId: string },
+  userId: string,
+  scope: WorksiteScope,
+): Promise<PdtpPeriodClosure> {
+  return db.transaction(async (tx) => {
+    const [closure] = await tx.select().from(pdtpPeriodClosures)
+      .where(eq(pdtpPeriodClosures.id, input.closureId)).limit(1).for("update")
+    if (!closure) throw new Error("Informe mensual no encontrado.")
+    assertWorksiteAccess(closure.worksiteId, scope)
+    if (closure.status !== "closed") throw new Error("Este mes está reabierto: ciérralo de nuevo antes de firmar el informe.")
+    if (closure.expertSignedAt) return closure
+
+    const expert = await getActiveExpert(tx)
+    if (!expert) throw new Error("No hay un experto en prevención registrado. Regístralo en Departamento de Prevención.")
+    if (expert.userId !== userId) {
+      throw new Error(`Solo ${expert.fullName}, experto en prevención vigente, puede firmar este informe.`)
+    }
+    const now = new Date().toISOString()
+    const [updated] = await tx.update(pdtpPeriodClosures).set({
+      expertId: expert.id,
+      expertSignedAt: now,
+      updatedAt: now,
+    }).where(and(eq(pdtpPeriodClosures.id, closure.id), eq(pdtpPeriodClosures.status, "closed"))).returning()
+    if (!updated) throw new Error("El informe cambió antes de poder firmarse. Actualiza la página e inténtalo nuevamente.")
+
+    const [program] = await tx.select({ version: pdtpPrograms.version })
+      .from(pdtpPrograms).where(eq(pdtpPrograms.id, closure.programId)).limit(1)
+    await addPdtpChangeLogEntry(
+      closure.programId, program?.version ?? 1, userId,
+      `closure:${closure.year}-${String(closure.month).padStart(2, "0")}`,
+      { expertSignedAt: null },
+      { expertSignedAt: now, expertId: expert.id, worksiteId: closure.worksiteId },
+      `Informe mensual de ${monthLabel(closure.year, closure.month)} firmado por el experto ${expert.fullName}.`,
+      tx,
+    )
+    await recordAudit({
+      userId,
+      action: "close",
+      entityType: "pdtp_period_closure",
+      entityId: closure.id,
+      entityCode: `${closure.year}-${String(closure.month).padStart(2, "0")}`,
+      oldState: { expertSignedAt: null },
+      newState: { expertSignedAt: now, expertId: expert.id },
+    }, tx)
+    return updated
+  })
+}
+
 /* ── Lecturas ────────────────────────────────────────────────────────────── */
 
-export type PdtpPeriodClosureListRow = PdtpPeriodClosure & { worksiteName: string; closedByName: string }
+export type PdtpPeriodClosureListRow = PdtpPeriodClosure & { worksiteName: string; closedByName: string; expertName: string | null }
 
 /** Cierres de un programa, más recientes primero, acotados al alcance. */
 export async function listPdtpPeriodClosures(
@@ -623,9 +764,11 @@ export async function listPdtpPeriodClosures(
     closure: pdtpPeriodClosures,
     worksiteName: worksites.name,
     closedByName: users.name,
+    expertName: preventionExperts.fullName,
   }).from(pdtpPeriodClosures)
     .innerJoin(worksites, eq(pdtpPeriodClosures.worksiteId, worksites.id))
     .innerJoin(users, eq(pdtpPeriodClosures.closedByUserId, users.id))
+    .leftJoin(preventionExperts, eq(pdtpPeriodClosures.expertId, preventionExperts.id))
     .where(and(
       eq(pdtpPeriodClosures.programId, programId),
       worksiteId ? eq(pdtpPeriodClosures.worksiteId, worksiteId) : undefined,
@@ -634,7 +777,7 @@ export async function listPdtpPeriodClosures(
 
   return rows
     .filter((row) => scope === "all" || scope.includes(row.closure.worksiteId))
-    .map(({ closure, worksiteName, closedByName }) => ({ ...closure, worksiteName, closedByName }))
+    .map(({ closure, worksiteName, closedByName, expertName }) => ({ ...closure, worksiteName, closedByName, expertName }))
 }
 
 /**
@@ -647,7 +790,7 @@ export async function listPdtpPeriodClosures(
 export async function getPdtpPeriodClosure(
   closureId: string,
   scope: WorksiteScope,
-): Promise<(PdtpPeriodClosure & { driftedSinceClose: boolean }) | null> {
+): Promise<(PdtpPeriodClosure & { driftedSinceClose: boolean; expertName: string | null }) | null> {
   const [closure] = await db.select().from(pdtpPeriodClosures)
     .where(eq(pdtpPeriodClosures.id, closureId)).limit(1)
   if (!closure) return null
@@ -669,7 +812,11 @@ export async function getPdtpPeriodClosure(
     driftedSinceClose = true
   }
 
-  return { ...closure, driftedSinceClose }
+  const [expert] = closure.expertId
+    ? await db.select({ fullName: preventionExperts.fullName }).from(preventionExperts)
+      .where(eq(preventionExperts.id, closure.expertId)).limit(1)
+    : []
+  return { ...closure, driftedSinceClose, expertName: expert?.fullName ?? null }
 }
 
 /** Último cierre de un programa (para el resumen "Último cierre: MM/AAAA"). */

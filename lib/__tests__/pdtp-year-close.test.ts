@@ -76,14 +76,26 @@ async function closeMonths(programId: string, worksiteId: string, months: number
   }
 }
 
+/** PRG-05 (art. 14 DS 44): el cierre del año exige la evaluación anual firmada. */
+async function signEvaluation(programId: string) {
+  const now = new Date().toISOString()
+  await inMemoryDb.insert(schema.pdtpAnnualEvaluations).values({
+    id: `eval-${programId}`, programId, year: YEAR, objectives: [], indicatorsSnapshot: {},
+    conclusions: "Cumplimiento del año revisado con la jefatura.", improvements: [],
+    signedByUserId: USER_ID, signedAt: now, createdByUserId: USER_ID, createdAt: now, updatedAt: now,
+  })
+}
+
 const ALL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
 beforeEach(async () => {
   vi.useRealTimers()
+  await inMemoryDb.delete(schema.pdtpAnnualEvaluations)
   await inMemoryDb.delete(schema.pdtpPeriodClosures)
   await inMemoryDb.delete(schema.pdtpProgramWorksites)
   await inMemoryDb.delete(schema.pdtpChangeLog)
   await inMemoryDb.delete(schema.pdtpPrograms)
+  await inMemoryDb.delete(schema.auditLog)
   await inMemoryDb.delete(schema.worksites)
   await inMemoryDb.delete(schema.users)
   await inMemoryDb.insert(schema.users).values({ id: USER_ID, name: "Jefatura", email: "close@test", hashedPassword: "x" })
@@ -109,6 +121,7 @@ describe("qué meses debe cada faena (decisión 2026-09-26)", () => {
     expect(readiness.missing).toEqual([{ worksiteId: WS_B, worksiteName: "Faena B", worksiteCode: "FB", months: [5, 6], deactivated: true }])
 
     await closeMonths(`pdtp-${YEAR}-v1`, WS_B, [5, 6])
+    await signEvaluation(`pdtp-${YEAR}-v1`)
     expect((await getPdtpYearCloseReadiness(`pdtp-${YEAR}-v1`)).canClose).toBe(true)
   })
 
@@ -173,6 +186,7 @@ describe("closePdtpProgramYear — cuándo se puede", () => {
     await addMember(`pdtp-${YEAR}-v1`, WS_B, `${YEAR}-10-10T12:00:00.000Z`)
     await closeMonths(`pdtp-${YEAR}-v1`, WS_A, ALL_MONTHS)
     await closeMonths(`pdtp-${YEAR}-v1`, WS_B, [10, 11, 12])
+    await signEvaluation(`pdtp-${YEAR}-v1`)
     at(`${YEAR + 1}-01-20T15:00:00.000Z`)
     expect((await getPdtpYearCloseReadiness(`pdtp-${YEAR}-v1`)).canClose).toBe(true)
   })
@@ -187,6 +201,56 @@ describe("closePdtpProgramYear — cuándo se puede", () => {
   })
 })
 
+describe("closePdtpProgramYear — evaluación anual (PRG-05, art. 14 DS 44)", () => {
+  it("sin evaluación firmada rechaza el cierre y dice qué falta y dónde completarla", async () => {
+    await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
+    await addMember(`pdtp-${YEAR}-v1`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
+    await closeMonths(`pdtp-${YEAR}-v1`, WS_A, ALL_MONTHS)
+    at(`${YEAR + 1}-01-20T15:00:00.000Z`)
+
+    const readiness = await getPdtpYearCloseReadiness(`pdtp-${YEAR}-v1`)
+    expect(readiness.canClose).toBe(false)
+    expect(readiness.evaluation).toEqual({ signed: false, href: `/prevencion/pdtp/pdtp-${YEAR}-v1/evaluacion-anual` })
+    await expect(closePdtpProgramYear(`pdtp-${YEAR}-v1`, USER_ID, REASON, "all"))
+      .rejects.toThrow(/evaluación anual firmada.*\/prevencion\/pdtp\/pdtp-\d+-v1\/evaluacion-anual/)
+  })
+
+  it("un borrador de evaluación (sin firma) tampoco habilita el cierre", async () => {
+    await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
+    await addMember(`pdtp-${YEAR}-v1`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
+    await closeMonths(`pdtp-${YEAR}-v1`, WS_A, ALL_MONTHS)
+    const now = new Date().toISOString()
+    await inMemoryDb.insert(schema.pdtpAnnualEvaluations).values({
+      id: "eval-borrador", programId: `pdtp-${YEAR}-v1`, year: YEAR, objectives: [], indicatorsSnapshot: {},
+      conclusions: "Borrador de conclusiones del año completo.", improvements: [], createdByUserId: USER_ID,
+      createdAt: now, updatedAt: now,
+    })
+    at(`${YEAR + 1}-01-20T15:00:00.000Z`)
+    await expect(closePdtpProgramYear(`pdtp-${YEAR}-v1`, USER_ID, REASON, "all")).rejects.toThrow(/evaluación anual firmada/)
+  })
+
+  it("con la evaluación firmada se cierra; la firmada en otra versión del año también vale", async () => {
+    await seedVersion(1, "closed", `${YEAR}-01-02T12:00:00.000Z`)
+    await seedVersion(2, "active", `${YEAR}-07-01T12:00:00.000Z`)
+    await addMember(`pdtp-${YEAR}-v1`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
+    await addMember(`pdtp-${YEAR}-v2`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
+    await closeMonths(`pdtp-${YEAR}-v1`, WS_A, [1, 2, 3, 4, 5, 6])
+    await closeMonths(`pdtp-${YEAR}-v2`, WS_A, [7, 8, 9, 10, 11, 12])
+    await signEvaluation(`pdtp-${YEAR}-v1`)
+    at(`${YEAR + 1}-01-20T15:00:00.000Z`)
+    await expect(closePdtpProgramYear(`pdtp-${YEAR}-v2`, USER_ID, REASON, "all")).resolves.toMatchObject({ status: "closed" })
+  })
+
+  it("hay una sola evaluación por programa y año", async () => {
+    await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
+    await signEvaluation(`pdtp-${YEAR}-v1`)
+    await expect(inMemoryDb.insert(schema.pdtpAnnualEvaluations).values({
+      id: "eval-duplicada", programId: `pdtp-${YEAR}-v1`, year: YEAR, objectives: [], indicatorsSnapshot: {},
+      conclusions: "Otra evaluación del mismo año y programa.", improvements: [], createdByUserId: USER_ID,
+    })).rejects.toThrow()
+  })
+})
+
 describe("closePdtpProgramYear — efecto", () => {
   it("acepta los cierres de cualquier versión del año y marca todas las versiones", async () => {
     // v1 vigente enero-junio (cerró sus meses), v2 desde julio.
@@ -196,6 +260,7 @@ describe("closePdtpProgramYear — efecto", () => {
     await addMember(`pdtp-${YEAR}-v2`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
     await closeMonths(`pdtp-${YEAR}-v1`, WS_A, [1, 2, 3, 4, 5, 6])
     await closeMonths(`pdtp-${YEAR}-v2`, WS_A, [7, 8, 9, 10, 11, 12])
+    await signEvaluation(`pdtp-${YEAR}-v1`)
     at(`${YEAR + 1}-01-20T15:00:00.000Z`)
 
     const closed = await closePdtpProgramYear(`pdtp-${YEAR}-v2`, USER_ID, REASON, "all")
@@ -232,6 +297,7 @@ describe("closePdtpProgramYear — efecto", () => {
     await expect(closePdtpProgramYear(`pdtp-${YEAR}-v2`, USER_ID, REASON, "all")).rejects.toThrow(/marzo \(v1\)/)
 
     await closeMonths(`pdtp-${YEAR}-v1`, WS_A, [3])
+    await signEvaluation(`pdtp-${YEAR}-v2`)
     expect((await getPdtpYearCloseReadiness(`pdtp-${YEAR}-v2`)).canClose).toBe(true)
   })
 
@@ -245,6 +311,7 @@ describe("closePdtpProgramYear — efecto", () => {
     await closeMonths(`pdtp-${YEAR}-v1`, WS_A, [1, 2, 3])
     await closeMonths(`pdtp-${YEAR}-v2`, WS_A, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     await closeMonths(`pdtp-${YEAR}-v2`, WS_B, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    await signEvaluation(`pdtp-${YEAR}-v2`)
     at(`${YEAR + 1}-01-20T15:00:00.000Z`)
     expect((await getPdtpYearCloseReadiness(`pdtp-${YEAR}-v2`)).canClose).toBe(true)
   })
@@ -253,6 +320,7 @@ describe("closePdtpProgramYear — efecto", () => {
     await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
     await addMember(`pdtp-${YEAR}-v1`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
     await closeMonths(`pdtp-${YEAR}-v1`, WS_A, ALL_MONTHS)
+    await signEvaluation(`pdtp-${YEAR}-v1`)
     at(`${YEAR + 1}-01-20T15:00:00.000Z`)
     await closePdtpProgramYear(`pdtp-${YEAR}-v1`, USER_ID, REASON, "all")
     await expect(archivePdtpProgram(`pdtp-${YEAR}-v1`, USER_ID, "Archivar el año ya cerrado")).rejects.toThrow(/año cerrado/)
@@ -283,6 +351,7 @@ describe("closePdtpProgramYear — efecto", () => {
     await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
     await addMember(`pdtp-${YEAR}-v1`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
     await closeMonths(`pdtp-${YEAR}-v1`, WS_A, ALL_MONTHS)
+    await signEvaluation(`pdtp-${YEAR}-v1`)
     at(`${YEAR + 1}-01-20T15:00:00.000Z`)
     await closePdtpProgramYear(`pdtp-${YEAR}-v1`, USER_ID, REASON, "all")
     await expect(reopenPdtpPeriod(
@@ -290,5 +359,49 @@ describe("closePdtpProgramYear — efecto", () => {
       USER_ID,
       "all",
     )).rejects.toThrow(/año .* cerrado/)
+  })
+})
+
+describe("evaluación anual: guardar y firmar (PRG-05)", () => {
+  const draft = (programId: string) => ({
+    programId,
+    objectives: [{ objectiveId: null, label: "Cumplir el programa", target: "90%", achieved: "88%", met: "parcial" as const }],
+    conclusions: "Se cumplió casi todo; faltó capacitación en dos faenas.",
+    improvements: [{ description: "Programar la capacitación en enero", ownerName: "Prevención", dueOn: `${YEAR + 1}-01-31` }],
+  })
+
+  it("guarda un borrador con los indicadores congelados y lo firma; la firma habilita el cierre", async () => {
+    const { savePdtpAnnualEvaluation, signPdtpAnnualEvaluation } = await import("@/lib/services/pdtp/annual-evaluation")
+    await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
+    await addMember(`pdtp-${YEAR}-v1`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
+    await closeMonths(`pdtp-${YEAR}-v1`, WS_A, ALL_MONTHS)
+    at(`${YEAR + 1}-01-20T15:00:00.000Z`)
+
+    const saved = await savePdtpAnnualEvaluation(draft(`pdtp-${YEAR}-v1`), USER_ID, "all")
+    expect(saved.signedAt).toBeNull()
+    expect(saved.indicatorsSnapshot).toBeTruthy()
+    expect((await getPdtpYearCloseReadiness(`pdtp-${YEAR}-v1`)).canClose).toBe(false)
+
+    const signed = await signPdtpAnnualEvaluation({ programId: `pdtp-${YEAR}-v1` }, USER_ID, "all")
+    expect(signed.signedAt).toBeTruthy()
+    expect(signed.signedByUserId).toBe(USER_ID)
+    expect((await getPdtpYearCloseReadiness(`pdtp-${YEAR}-v1`)).canClose).toBe(true)
+  })
+
+  it("una evaluación firmada no se modifica, y no se firma sin guardar", async () => {
+    const { savePdtpAnnualEvaluation, signPdtpAnnualEvaluation } = await import("@/lib/services/pdtp/annual-evaluation")
+    await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
+    await addMember(`pdtp-${YEAR}-v1`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
+
+    await expect(signPdtpAnnualEvaluation({ programId: `pdtp-${YEAR}-v1` }, USER_ID, "all")).rejects.toThrow(/Guarda la evaluación/)
+    await savePdtpAnnualEvaluation(draft(`pdtp-${YEAR}-v1`), USER_ID, "all")
+    await signPdtpAnnualEvaluation({ programId: `pdtp-${YEAR}-v1` }, USER_ID, "all")
+    await expect(savePdtpAnnualEvaluation(draft(`pdtp-${YEAR}-v1`), USER_ID, "all")).rejects.toThrow(/ya está firmada/)
+  })
+
+  it("las conclusiones muy cortas se rechazan", async () => {
+    const { savePdtpAnnualEvaluation } = await import("@/lib/services/pdtp/annual-evaluation")
+    await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
+    await expect(savePdtpAnnualEvaluation({ ...draft(`pdtp-${YEAR}-v1`), conclusions: "ok" }, USER_ID, "all")).rejects.toThrow()
   })
 })

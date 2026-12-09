@@ -30,7 +30,7 @@ export type ReadinessGroupCopy = {
 const GROUP_COPY: Record<CoverageStatus, ReadinessGroupCopy> = {
   ready: {
     title: "Listas",
-    blurb: "Tienen dónde ejecutarse y quién las acredita.",
+    blurb: "Tienen dónde ejecutarse y quién las respalda.",
   },
   code_gap: {
     title: "Sin forma de dejar constancia",
@@ -45,7 +45,7 @@ const GROUP_COPY: Record<CoverageStatus, ReadinessGroupCopy> = {
     blurb: "Ningún cargo del catálogo de responsables quedó asociado a la actividad.",
   },
   executor_required: {
-    title: "Sin quién la ejecute",
+    title: "Falta asignar quién la ejecute",
     blurb: "Falta asignar al menos un cargo que pueda registrar el hecho en la pantalla de destino.",
   },
   executor_permission_gap: {
@@ -58,14 +58,14 @@ const GROUP_COPY: Record<CoverageStatus, ReadinessGroupCopy> = {
   },
   instrument_required: {
     title: "Con el instrumento sin aprobar",
-    blurb: "La plantilla, el curso o el plan que las respalda existe pero todavía no está aprobado ni publicado. Mientras siga así, la actividad no acredita.",
+    blurb: "La plantilla, el curso o el plan que las respalda existe pero todavía no está aprobado ni publicado. Mientras siga así, la actividad queda fuera del cálculo.",
   },
   decision_required: {
     title: "Sin saber a cuántas personas alcanza",
     blurb: "Se miden por cobertura, así que necesitan el número de personas esperadas por faena.",
   },
   segregated_valid: {
-    title: "Las acredita un tercero",
+    title: "Las respalda un tercero",
     blurb: "El contrato separa quién hace y quién firma. No necesitan un ejecutor de este programa.",
   },
 }

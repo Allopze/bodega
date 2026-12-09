@@ -52,7 +52,7 @@ export function CoverageSummaryCard({
       <section className="flex items-center gap-2 rounded-xl border border-[var(--color-success-line)] bg-[var(--color-success-tint)] px-4 py-3">
         <CheckCircle size={18} weight="fill" className="shrink-0 text-[var(--color-success-ink)]" />
         <p className="text-sm text-[var(--color-success-ink)]">
-          Las {report.total} actividades tienen dónde ejecutarse y quién las acredita.
+          Las {report.total} actividades tienen dónde ejecutarse y quién las respalda.
         </p>
       </section>
     )
@@ -82,12 +82,12 @@ export function CoverageSummaryCard({
             <strong className="font-semibold tabular-nums">{blockingCount}</strong>{" "}
             {programStatus === "draft" || programStatus === "rejected"
               ? "frenan la firma del programa"
-              : "no tienen cómo acreditarse"}
+              : "no se pueden ejecutar todavía"}
           </li>
         )}
         {pendingCount > 0 && (
           <li className="text-[var(--color-warning-ink)]">
-            <strong className="font-semibold tabular-nums">{pendingCount}</strong> no acreditan todavía
+            <strong className="font-semibold tabular-nums">{pendingCount}</strong> todavía no cuentan para el cumplimiento
           </li>
         )}
         {/* Sin badge: es una confirmación positiva del contrato, no una brecha.
@@ -95,7 +95,7 @@ export function CoverageSummaryCard({
             problema que nadie tiene que resolver. */}
         {segregatedCount > 0 && (
           <li className="text-[var(--color-text-muted)]">
-            <span className="tabular-nums">{segregatedCount}</span> las acredita un tercero
+            <span className="tabular-nums">{segregatedCount}</span> las respalda un tercero
           </li>
         )}
       </ul>

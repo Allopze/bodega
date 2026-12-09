@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { ArrowsClockwise, LockKeyOpen } from "@phosphor-icons/react"
+import { ArrowsClockwise, LockKeyOpen, Signature } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
@@ -15,20 +15,23 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { distributePdtpPeriodClosureAction, reopenPdtpPeriodAction } from "../../actions"
+import { signPdtpPeriodClosureAsExpertAction } from "./actions"
 
 /**
  * Reenvía el aviso del cierre. No pide confirmación porque no destruye nada:
  * el `dedupeKey` por versión hace que quien ya recibió la notificación de esta
  * foto no la reciba dos veces.
  */
-export function PdtpClosureResendButton({ closureId }: { closureId: string }) {
+export function PdtpClosureResendButton({ closureId, highlight = false }: { closureId: string; highlight?: boolean }) {
   const [pending, startTransition] = React.useTransition()
 
   return (
     <Button
       type="button"
       size="sm"
-      variant="ghost"
+      // PRG-06: cuando el aviso no llegó a nadie, «Reenviar» es la acción que sigue.
+      variant={highlight ? "primary" : "ghost"}
+      className="min-h-11 sm:min-h-0"
       disabled={pending}
       onClick={() => startTransition(async () => {
         const { toast } = await import("@/lib/toast")
@@ -39,6 +42,33 @@ export function PdtpClosureResendButton({ closureId }: { closureId: string }) {
     >
       <ArrowsClockwise size={14} className="mr-1" />
       Reenviar
+    </Button>
+  )
+}
+
+/**
+ * «Firmar informe»: sólo se ofrece al experto en prevención vigente. El
+ * servicio vuelve a comprobar que quien pulsa es ese experto.
+ */
+export function PdtpClosureSignButton({ closureId }: { closureId: string }) {
+  const [pending, startTransition] = React.useTransition()
+
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="primary"
+      className="min-h-11 sm:min-h-0"
+      disabled={pending}
+      onClick={() => startTransition(async () => {
+        const { toast } = await import("@/lib/toast")
+        const result = await signPdtpPeriodClosureAsExpertAction({ closureId })
+        if (result.ok) toast.success("Informe firmado.")
+        else toast.error(result.message ?? "No se pudo firmar el informe.")
+      })}
+    >
+      <Signature size={14} className="mr-1" />
+      Firmar informe
     </Button>
   )
 }

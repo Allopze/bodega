@@ -207,7 +207,8 @@ describe("ProgramLifecycleControls", () => {
 
     const list = screen.getByRole("list", { name: "Etapas del programa" })
     expect(list.tagName).toBe("OL")
-    expect(list).toHaveClass("flex", "flex-wrap")
+    // En móvil una fila por etapa (grid de una columna); desde sm, en línea que envuelve.
+    expect(list).toHaveClass("grid", "sm:flex", "sm:flex-wrap")
     expect(list.className).not.toMatch(/grid-cols/)
 
     const items = within(list).getAllByRole("listitem")

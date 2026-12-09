@@ -14,8 +14,9 @@ import {PageContainer} from "@/components/ui/page-container"
 import {Breadcrumbs, PageHeader} from "@/components/ui/page-header"
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow} from "@/components/ui/table"
 import {MONTH_LABELS, formatDateTime} from "@/lib/utils"
+import {PDTP_MONTHLY_REPORT_LEGAL, PDTP_MONTHLY_REPORT_NAME, pdtpClosureNoticeState, pdtpClosureSignatureState} from "@/lib/services/pdtp/period-closure-notice"
 
-export const metadata: Metadata = { title: "Detalle del cierre mensual" }
+export const metadata: Metadata = { title: "Informe mensual de avance" }
 
 type PageProps = { params: Promise<{ programId: string; closureId: string }> }
 
@@ -55,19 +56,21 @@ export default async function PdtpPeriodClosureDetailPage({ params }: PageProps)
   const snapshot = closure.snapshotJson as PdtpPeriodClosureSnapshot
   const monthLabel = `${MONTH_LABELS[closure.month - 1] ?? closure.month} ${closure.year}`
   const month = snapshot.indicators.monthly.find((entry) => entry.month === closure.month)
+  const notice = pdtpClosureNoticeState(closure)
+  const signature = pdtpClosureSignatureState(closure)
 
   return (
     <PageContainer>
       <PageHeader
-        title={`Cierre de ${monthLabel} · ${snapshot.re36.worksite.name}`}
-        description="Todo lo que sigue es la copia congelada del mes, no el estado actual del programa."
+        title={`${PDTP_MONTHLY_REPORT_NAME}: ${monthLabel} · ${snapshot.re36.worksite.name}`}
+        description={`Informe mensual (${PDTP_MONTHLY_REPORT_LEGAL}). Todo lo que sigue es la copia congelada del mes, no el estado actual del programa.`}
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
             { label: "Prevención", href: "/prevencion" },
             { label: "Programa de trabajo", href: "/prevencion/pdtp" },
             { label: program.title, href: `/prevencion/pdtp/${programId}` },
-            { label: "Cierres mensuales", href: `/prevencion/pdtp/${programId}/cierres` },
+            { label: "Informes mensuales", href: `/prevencion/pdtp/${programId}/cierres` },
             { label: monthLabel },
           ]} />
         }
@@ -105,7 +108,10 @@ export default async function PdtpPeriodClosureDetailPage({ params }: PageProps)
         />
         <DetailItem layout="stacked" label="Versión de la copia" value={`v${closure.version}`} />
         <DetailItem layout="stacked" label="Cerrado el" value={formatDateTime(closure.closedAt)} />
-        <DetailItem layout="stacked" label="Aviso enviado" value={closure.distributedAt ? formatDateTime(closure.distributedAt) : "Sin enviar"} />
+        <DetailItem layout="stacked" label="Experto en prevención" value={closure.expertName ?? "Sin experto registrado"} />
+        <DetailItem layout="stacked" label="Firma del experto" value={closure.expertSignedAt ? `${signature.label} el ${formatDateTime(closure.expertSignedAt)}` : signature.label} />
+        <DetailItem layout="stacked" label="Aviso" value={`${notice.label}${closure.distributedAt && notice.kind === "sent" ? ` (${formatDateTime(closure.distributedAt)})` : ""}. ${notice.detail}`} />
+        <DetailItem layout="stacked" label="Entrega al comité paritario" value={closure.deliveredToCphsAt ? formatDateTime(closure.deliveredToCphsAt) : "Sin entregar"} />
         <DetailItem layout="stacked" label="Fundamento del cierre" value={closure.closeReason} />
         {closure.reopenReason && <DetailItem layout="stacked" label="Motivo de la reapertura" value={closure.reopenReason} />}
       </dl>

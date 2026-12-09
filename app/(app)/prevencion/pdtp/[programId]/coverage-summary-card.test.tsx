@@ -63,9 +63,9 @@ describe("CoverageSummaryCard", () => {
       programId="p-1"
     />)
     expect(screen.getByText(/frenan la firma del programa/)).toBeDefined()
-    expect(screen.getByText(/las acredita un tercero/)).toBeDefined()
-    // Nada pendiente no bloqueante: no se pinta un "0 no acreditan todavía".
-    expect(screen.queryByText(/no acreditan todav/)).toBeNull()
+    expect(screen.getByText(/las respalda un tercero/)).toBeDefined()
+    // Nada pendiente no bloqueante: no se pinta un "0 no cuentan todavía".
+    expect(screen.queryByText(/no cuentan todav/)).toBeNull()
   })
 
   it("sin nada que resolver colapsa a una línea, sin barra ni CTA", () => {
@@ -90,6 +90,6 @@ describe("CoverageSummaryCard", () => {
       programStatus="active"
     />)
     expect(screen.queryByText(/frenan la firma/)).toBeNull()
-    expect(screen.getByText(/no tienen cómo acreditarse/)).toBeDefined()
+    expect(screen.getByText(/no se pueden ejecutar todavía/)).toBeDefined()
   })
 })

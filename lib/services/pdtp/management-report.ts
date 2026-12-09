@@ -16,6 +16,10 @@ import { effectiveApprovedExecutionsByCell, pdtpCountedExecuted } from "./compli
 export type PdtpManagementReportActivityRow = {
   activityNumber: number
   activity: string
+  /** PRG-17: la actividad fue retirada del programa; se rotula, no se cuenta como atrasada. */
+  retired: boolean
+  /** Objetivo del programa al que pertenece (evaluación anual, art. 14 DS 44). */
+  objectiveId: string | null
   planned: number
   executed: number
   percent: number | null
@@ -41,8 +45,34 @@ export type PdtpManagementReportFilters = {
   monthTo?: number
 }
 
+/**
+ * PRG-17: una sola fuente para «cuántas actividades tiene el programa». La
+ * ficha, el reporte de gestión y la evaluación anual cuentan con esta función:
+ * el total incluye las retiradas, «vigentes» no.
+ */
+export type PdtpActivityCounts = { total: number; current: number; retired: number }
+
+export function summarizePdtpActivityCounts(rows: ReadonlyArray<{ status: string }>): PdtpActivityCounts {
+  const retired = rows.filter((row) => row.status === "retired").length
+  return { total: rows.length, current: rows.length - retired, retired }
+}
+
+/** «87 actividades: 82 vigentes, 5 retiradas». */
+export function pdtpActivityCountsLabel(counts: PdtpActivityCounts): string {
+  if (counts.retired === 0) return `${counts.total} ${counts.total === 1 ? "actividad" : "actividades"}`
+  return `${counts.total} actividades: ${counts.current} ${counts.current === 1 ? "vigente" : "vigentes"}, ${counts.retired} ${counts.retired === 1 ? "retirada" : "retiradas"}`
+}
+
+export async function getPdtpActivityCounts(programId: string): Promise<PdtpActivityCounts> {
+  const rows = await db.select({ status: pdtpActivities.status }).from(pdtpActivities)
+    .where(eq(pdtpActivities.programId, programId))
+  return summarizePdtpActivityCounts(rows)
+}
+
 export type PdtpManagementReport = {
   programId: string
+  /** PRG-17: total, vigentes y retiradas del programa (misma función que la ficha). */
+  counts: PdtpActivityCounts
   programTitle: string
   /** PREV-C05-C: la versión que mide el reporte y las semanas que cubre. */
   programVersion?: number
@@ -101,6 +131,7 @@ export async function getPdtpManagementReport(input: {
       ...versionFields,
       year: program.year,
       worksiteId: input.worksiteId,
+      counts: summarizePdtpActivityCounts([]),
       target: program.complianceTarget,
       activities: [],
       responsibleOptions: [],
@@ -214,6 +245,8 @@ export async function getPdtpManagementReport(input: {
       return {
         activityNumber: activity.n,
         activity: activity.activity,
+        retired: activity.status === "retired",
+        objectiveId: activity.objectiveId ?? null,
         planned,
         executed,
         percent,
@@ -234,6 +267,7 @@ export async function getPdtpManagementReport(input: {
     ...versionFields,
     year: program.year,
     worksiteId: input.worksiteId,
+    counts: summarizePdtpActivityCounts(activities),
     target: program.complianceTarget,
     activities: reportActivities,
     responsibleOptions,
