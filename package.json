@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "next dev --hostname 0.0.0.0 -p 3001",
-    "build": "BODEGA_NODE_HEAP_MB=${BODEGA_NODE_HEAP_MB:-7168} bash scripts/run-resource-guard.sh next build --webpack",
+    "build": "BODEGA_NODE_HEAP_MB=${BODEGA_NODE_HEAP_MB:-7168} bash scripts/run-resource-guard.sh next build",
     "start": "node .next/standalone/server.js",
     "lint": "bash scripts/run-resource-guard.sh eslint",
     "typecheck": "bash scripts/run-resource-guard.sh bash scripts/typecheck-native.sh",
