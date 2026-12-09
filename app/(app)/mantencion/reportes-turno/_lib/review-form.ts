@@ -1,0 +1,417 @@
+import { sectionAppliesToVehicleType } from "@/lib/prevention/inspections"
+import { REPORTE_EQUIPOS_SECTIONS } from "@/lib/sst/definitions/reporte-equipos-sections"
+import { proposedResult } from "@/lib/services/inspection-forms/paper-read"
+import type {
+  IntakeMarkResult,
+  IntakePageReview,
+  IntakeVehicleHints,
+  IntakeVehicleOption,
+  RegisterIntakePageInput,
+} from "@/lib/services/prevention-inspections/paper-intake-types"
+
+/**
+ * Lógica pura de la revisión de una página del «Reporte de Equipos» en papel: el estado del
+ * formulario, sus valores iniciales (lo que leyó la máquina), qué filas le corresponden al equipo,
+ * la validación previa al envío y el armado de `RegisterIntakePageInput`. Sin React ni servidor,
+ * para poder probarla sin montar la pantalla.
+ */
+
+export type ClosingResult = RegisterIntakePageInput["closing"]["result"]
+
+export interface MarkState {
+  /** `null` = sin responder: la persona decide mirando la foto. */
+  result: IntakeMarkResult | null
+  comment: string
+}
+
+export interface ReviewFormState {
+  vehicleId: string
+  /** yyyy-mm-dd */
+  date: string
+  folio: string
+  turno: string
+  area: string
+  operadorEntrante: string
+  operadorSaliente: string
+  horometroInicio: string
+  horometroTermino: string
+  /** Por id de ítem: el del camión (`luces`) y el del acoplado (`acoplado_luces`). */
+  marks: Record<string, MarkState>
+  controlMantencion: Record<string, string>
+  observaciones: string
+  solucionado: string
+  /** `null` = el que sale de las fallas (`defaultClosingResult`). Al elegir uno, deja de seguirlas. */
+  resultado: ClosingResult | null
+  restrictions: string
+  firmas: { entrante: boolean; saliente: boolean; supervisor: boolean }
+  supervisorName: string
+}
+
+/* ── Qué filas le corresponden al equipo ──────────────────────────────────── */
+
+const CAMION_SECTION_IDS = ["estado_camion", "exclusivo_carga", "exclusivo_camion"] as const
+const ACOPLADO_SECTION_ID = "estado_acoplado"
+const CONTROL_SECTION_ID = "control_mantencion"
+export const ACOPLADO_PREFIX = "acoplado_"
+
+export interface StateRowDef {
+  /** Id del ítem del camión (`luces`). */
+  id: string
+  label: string
+  /** Id del ítem del acoplado (`acoplado_luces`); `null` si el equipo no lleva acoplado. */
+  acopladoId: string | null
+}
+
+export interface StateGroupDef {
+  sectionId: string
+  title: string
+  rows: StateRowDef[]
+}
+
+function sectionById(sectionId: string) {
+  return REPORTE_EQUIPOS_SECTIONS.find((section) => section.id === sectionId)
+}
+
+function sectionApplies(
+  sectionId: string,
+  vehicleType: string | null,
+  sectionVehicleTypes: Record<string, string[] | null>,
+): boolean {
+  return sectionAppliesToVehicleType({ appliesToVehicleTypes: sectionVehicleTypes[sectionId] ?? null }, vehicleType)
+}
+
+/** «4. Estado del camión / maquinaria» → «Estado del camión / maquinaria». */
+function plainTitle(title: string): string {
+  return title.replace(/^\d+\.\s*/, "")
+}
+
+export function vehicleLabelledType(vehicles: readonly IntakeVehicleOption[], vehicleId: string): string | null {
+  return vehicles.find((vehicle) => vehicle.id === vehicleId)?.type ?? null
+}
+
+/** `true` si el equipo lleva la columna del acoplado. */
+export function hasAcopladoColumn(
+  vehicleType: string | null,
+  sectionVehicleTypes: Record<string, string[] | null>,
+): boolean {
+  return sectionApplies(ACOPLADO_SECTION_ID, vehicleType, sectionVehicleTypes)
+}
+
+/**
+ * Las filas de las secciones de estado que le corresponden al tipo del equipo. Sin equipo elegido
+ * (`vehicleType === null`) salen todas, como en la definición aprobada.
+ */
+export function stateGroupsFor(
+  vehicleType: string | null,
+  sectionVehicleTypes: Record<string, string[] | null>,
+): StateGroupDef[] {
+  const withAcoplado = hasAcopladoColumn(vehicleType, sectionVehicleTypes)
+  const groups: StateGroupDef[] = []
+  for (const sectionId of CAMION_SECTION_IDS) {
+    const section = sectionById(sectionId)
+    if (!section || !sectionApplies(sectionId, vehicleType, sectionVehicleTypes)) continue
+    groups.push({
+      sectionId,
+      title: plainTitle(section.title),
+      rows: section.items.map((item) => ({
+        id: item.id,
+        // El papel rotula con punto final («Luces.»); en la pantalla sobra.
+        label: item.label.replace(/\.$/, ""),
+        acopladoId: withAcoplado ? `${ACOPLADO_PREFIX}${item.id}` : null,
+      })),
+    })
+  }
+  return groups
+}
+
+/** Los ítems de «Control de mantención» (id y rótulo), tal como los define el papel. */
+export function controlMantencionItems(): { id: string; label: string; numeric: boolean }[] {
+  return (sectionById(CONTROL_SECTION_ID)?.items ?? []).map((item) => ({
+    id: item.id,
+    label: item.label,
+    numeric: item.kind === "number",
+  }))
+}
+
+/** Ids de ítems visibles (camión y, si lleva, acoplado), en el orden del papel. */
+export function visibleMarkIds(groups: readonly StateGroupDef[]): string[] {
+  return groups.flatMap((group) => group.rows.flatMap((row) => (row.acopladoId ? [row.id, row.acopladoId] : [row.id])))
+}
+
+/* ── Estado inicial: lo que leyó la máquina ───────────────────────────────── */
+
+/**
+ * Filas con algo en la columna del acoplado desde las cuales se la da por usada. Quien lleva
+ * acoplado lo marca fila por fila; en las 56 páginas reales medidas (2026-12-09) los restos de
+ * línea impresa y los garabatos que cruzan desde la columna vecina llegaron a 5 filas.
+ */
+const ACOPLADO_MIN_ROWS = 8
+
+/**
+ * ¿El papel trae la columna del acoplado llena? Si no, el equipo no lleva acoplado y no hay nada que
+ * revisar ahí: las filas no se resaltan, no se completan con «Normal» y no se propone ninguna marca.
+ */
+export function acopladoUsedOnPaper(extraction: IntakePageReview["extraction"]): boolean {
+  return extraction.rows.filter((row) => row.acoplado.mark !== "blank").length >= ACOPLADO_MIN_ROWS
+}
+
+export function initialMarks(extraction: IntakePageReview["extraction"]): Record<string, MarkState> {
+  const acopladoUsed = acopladoUsedOnPaper(extraction)
+  const marks: Record<string, MarkState> = {}
+  for (const row of extraction.rows) {
+    marks[row.itemId] = { result: proposedResult(row.camion), comment: "" }
+    marks[`${ACOPLADO_PREFIX}${row.itemId}`] = { result: acopladoUsed ? proposedResult(row.acoplado) : null, comment: "" }
+  }
+  return marks
+}
+
+export function initialFormState(review: IntakePageReview, date: string): ReviewFormState {
+  const { extraction, page } = review
+  const firmas = extraction.ink?.firmas
+  return {
+    vehicleId: "",
+    date,
+    folio: extraction.folio ?? page.folio ?? "",
+    turno: "",
+    area: "",
+    operadorEntrante: "",
+    operadorSaliente: "",
+    horometroInicio: "",
+    horometroTermino: "",
+    marks: initialMarks(extraction),
+    controlMantencion: {},
+    observaciones: "",
+    solucionado: "",
+    resultado: null,
+    restrictions: "",
+    firmas: { entrante: firmas?.entrante ?? false, saliente: firmas?.saliente ?? false, supervisor: firmas?.supervisor ?? false },
+    supervisorName: "",
+  }
+}
+
+export function markOf(state: Pick<ReviewFormState, "marks">, itemId: string): MarkState {
+  return state.marks[itemId] ?? { result: null, comment: "" }
+}
+
+/** El resultado de cierre que sigue a las fallas mientras la persona no elija uno. */
+export function defaultClosingResult(marks: readonly { result: IntakeMarkResult | null }[]): ClosingResult {
+  return marks.some((mark) => mark.result === "non_conforming") ? "operativo_con_observaciones" : "operativo"
+}
+
+/**
+ * Cuántas filas visibles están en falla y cuántas por responder, para el resumen del pie. Las filas del
+ * acoplado sólo cuentan como «por responder» si el papel trae algo en esa columna.
+ */
+export function markTotals(state: Pick<ReviewFormState, "marks">, groups: readonly StateGroupDef[], acopladoUsed: boolean) {
+  let falla = 0
+  let unanswered = 0
+  for (const id of visibleMarkIds(groups)) {
+    const result = markOf(state, id).result
+    if (result === "non_conforming") falla += 1
+    else if (result === null && (acopladoUsed || !id.startsWith(ACOPLADO_PREFIX))) unanswered += 1
+  }
+  return { falla, unanswered }
+}
+
+/**
+ * «Marcar como Normal las filas sin responder»: sólo la columna del camión y, si el papel trae algo
+ * en la del acoplado, también esa. Nunca inventa 25 marcas de un acoplado que el equipo no lleva.
+ */
+export function fillUnansweredNormal(
+  state: ReviewFormState,
+  groups: readonly StateGroupDef[],
+  acopladoUsed: boolean,
+): ReviewFormState {
+  const marks = { ...state.marks }
+  for (const group of groups) {
+    for (const row of group.rows) {
+      const ids = row.acopladoId && acopladoUsed ? [row.id, row.acopladoId] : [row.id]
+      for (const id of ids) {
+        if (markOf(state, id).result === null) marks[id] = { result: "conforming", comment: "" }
+      }
+    }
+  }
+  return { ...state, marks }
+}
+
+/* ── Validación ───────────────────────────────────────────────────────────── */
+
+/** Qué campo del formulario respalda cada ítem de identificación de la plantilla. */
+const FIELD_BY_ITEM_ID: Record<string, keyof ReviewFormState & string> = {
+  turno: "turno",
+  area_trabajo: "area",
+  operador_entrante: "operadorEntrante",
+  operador_saliente: "operadorSaliente",
+  folio_papel: "folio",
+  horometro_inicio: "horometroInicio",
+  horometro_termino: "horometroTermino",
+}
+
+const FIELD_LABEL: Record<string, string> = {
+  turno: "el turno",
+  area: "el área de trabajo",
+  operadorEntrante: "el operador entrante",
+  operadorSaliente: "el operador saliente",
+  folio: "el N° del reporte",
+  horometroInicio: "el horómetro de inicio",
+  horometroTermino: "el horómetro de término",
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+const METER = /^\d+([.,]\d+)?$/
+
+/** «134.122,5» no es válido: la plantilla pide la lectura sin separador de miles. */
+export function parseMeter(value: string): number | null {
+  const text = value.trim()
+  if (!METER.test(text)) return null
+  return Number(text.replace(",", "."))
+}
+
+export interface ReviewContext {
+  requirements: NonNullable<IntakePageReview["requirements"]>
+  vehicles: readonly IntakeVehicleOption[]
+  groups: readonly StateGroupDef[]
+  acopladoUsed: boolean
+}
+
+/** Errores por campo; vacío = se puede enviar. Las claves son las del formulario (`vehicleId`, `date`…, `firmas`, `marks`). */
+export function validateReview(state: ReviewFormState, context: ReviewContext): Record<string, string> {
+  const errors: Record<string, string> = {}
+  const { requirements } = context
+
+  if (!state.vehicleId || !context.vehicles.some((vehicle) => vehicle.id === state.vehicleId)) {
+    errors.vehicleId = "Elige el equipo del reporte."
+  }
+  if (!ISO_DAY.test(state.date)) errors.date = "Indica la fecha del turno."
+
+  const required = new Set(requirements.requiredItemIds)
+  for (const [itemId, field] of Object.entries(FIELD_BY_ITEM_ID)) {
+    if (!required.has(itemId)) continue
+    const value = state[field as keyof ReviewFormState]
+    if (typeof value === "string" && value.trim() === "") errors[field] = `Falta ${FIELD_LABEL[field] ?? "este dato"}.`
+  }
+
+  const turnoValues = requirements.turnoOptions.map((option) => option.value)
+  if (state.turno && turnoValues.length > 0 && !turnoValues.includes(state.turno)) errors.turno = "Elige uno de los turnos."
+
+  const inicio = state.horometroInicio.trim() === "" ? null : parseMeter(state.horometroInicio)
+  const termino = state.horometroTermino.trim() === "" ? null : parseMeter(state.horometroTermino)
+  if (state.horometroInicio.trim() !== "" && inicio === null && !errors.horometroInicio) {
+    errors.horometroInicio = "Escribe sólo números, sin separador de miles."
+  }
+  if (state.horometroTermino.trim() !== "" && termino === null && !errors.horometroTermino) {
+    errors.horometroTermino = "Escribe sólo números, sin separador de miles."
+  }
+  if (inicio !== null && termino !== null && termino < inicio && !errors.horometroTermino) {
+    errors.horometroTermino = "El término no puede ser menor que el inicio."
+  }
+
+  // Un ítem de estado marcado como obligatorio en la versión aprobada tiene que traer respuesta.
+  const missingRows = visibleMarkIds(context.groups).filter((id) => {
+    if (!required.has(id)) return false
+    return markOf(state, id).result === null
+  })
+  if (missingRows.length > 0) errors.marks = `Faltan ${missingRows.length} filas obligatorias por responder.`
+
+  if (!requirements.allowMissingSignatures && !(state.firmas.entrante && state.firmas.saliente && state.firmas.supervisor)) {
+    errors.firmas = "La versión aprobada del reporte exige las tres firmas. Marca las que trae el papel."
+  }
+  return errors
+}
+
+/* ── Armado del envío ─────────────────────────────────────────────────────── */
+
+function textOrNull(value: string): string | null {
+  const text = value.trim()
+  return text === "" ? null : text
+}
+
+function meterOrNull(value: string): string | null {
+  const text = value.trim()
+  return text === "" ? null : text.replace(",", ".")
+}
+
+/**
+ * `RegisterIntakePageInput` desde el estado del formulario. Las secciones que no le corresponden al
+ * equipo se omiten, y sólo viajan las filas con respuesta (una sin responder no es «Normal»).
+ */
+export function buildRegisterInput(
+  pageId: string,
+  state: ReviewFormState,
+  groups: readonly StateGroupDef[],
+): RegisterIntakePageInput {
+  const marks = visibleMarkIds(groups).flatMap((itemId) => {
+    const mark = markOf(state, itemId)
+    if (!mark.result) return []
+    return [{ itemId, result: mark.result, comment: mark.result === "non_conforming" ? textOrNull(mark.comment) : null }]
+  })
+
+  const controlMantencion: Record<string, string> = {}
+  for (const item of controlMantencionItems()) {
+    const value = (state.controlMantencion[item.id] ?? "").trim()
+    if (value !== "") controlMantencion[item.id] = item.numeric ? value.replace(",", ".") : value
+  }
+
+  const resultado = state.resultado ?? defaultClosingResult(marks)
+  return {
+    pageId,
+    vehicleId: state.vehicleId,
+    date: state.date,
+    folio: textOrNull(state.folio),
+    turno: textOrNull(state.turno),
+    area: textOrNull(state.area),
+    operadorEntrante: textOrNull(state.operadorEntrante),
+    operadorSaliente: textOrNull(state.operadorSaliente),
+    horometroInicio: meterOrNull(state.horometroInicio),
+    horometroTermino: meterOrNull(state.horometroTermino),
+    controlMantencion,
+    marks,
+    observaciones: textOrNull(state.observaciones),
+    solucionado: textOrNull(state.solucionado),
+    closing: {
+      result: resultado,
+      restrictions: textOrNull(state.restrictions),
+      signatures: { ...state.firmas },
+      supervisorName: textOrNull(state.supervisorName),
+    },
+  }
+}
+
+/* ── Avisos de horómetro y sugerencias ────────────────────────────────────── */
+
+export function hintsFor(hints: readonly IntakeVehicleHints[], vehicleId: string): IntakeVehicleHints | null {
+  return hints.find((entry) => entry.vehicleId === vehicleId) ?? null
+}
+
+/** Aviso (no bloquea) si el inicio es menor que la última lectura conocida del equipo. */
+export function meterWarning(inicio: string, lastMeter: IntakeVehicleHints["lastMeter"]): { value: number; date: string } | null {
+  if (!lastMeter) return null
+  const start = parseMeter(inicio)
+  const last = parseMeter(lastMeter.value)
+  if (start === null || last === null || start >= last) return null
+  return { value: last, date: lastMeter.date }
+}
+
+/** Los equipos con reporte programado ese día sin registrar van primero. */
+export function plannedVehicles(vehicles: readonly IntakeVehicleOption[]): IntakeVehicleOption[] {
+  return vehicles.filter((vehicle) => vehicle.plannedRunId !== null)
+}
+
+/** Motivos de descarte que ofrece la pantalla. */
+export const DISCARD_REASONS = [
+  { value: "no_es_reporte", label: "No es un reporte de equipo" },
+  { value: "duplicada", label: "Página duplicada" },
+  { value: "ilegible", label: "Ilegible" },
+  { value: "otro", label: "Otro motivo" },
+] as const
+
+export type DiscardReasonValue = (typeof DISCARD_REASONS)[number]["value"]
+
+/** El texto del motivo que viaja al servidor; «otro» exige el detalle. */
+export function discardReasonText(reason: DiscardReasonValue, detail: string): string | null {
+  const option = DISCARD_REASONS.find((entry) => entry.value === reason)
+  if (!option) return null
+  const text = detail.trim()
+  if (reason === "otro") return text === "" ? null : `Otro: ${text}`
+  return text === "" ? option.label : `${option.label}: ${text}`
+}

@@ -131,6 +131,14 @@ describe("ReporteEquiposSection", () => {
     expect(within(region()).getByRole("link", { name: /Reportes en Inspecciones/ }).getAttribute("href")).toBe("/prevencion/inspecciones?q=Reporte+de+Equipos&faena=ws-1")
   })
 
+  it("«Cargar reportes de turno» sólo aparece con el permiso de carga y lleva a la cola", () => {
+    const sin = render(<ReporteEquiposSection {...common} data={data()} canViewInspections />)
+    expect(within(region()).queryByRole("link", { name: /Cargar reportes de turno/ })).toBeNull()
+    sin.unmount()
+    render(<ReporteEquiposSection {...common} data={data()} canViewInspections canIngestReports />)
+    expect(within(region()).getByRole("link", { name: /Cargar reportes de turno/ }).getAttribute("href")).toBe("/mantencion/reportes-turno")
+  })
+
   // UI-PAN-39: sin `prevention:inspections:view` la sección no se carga ni se dibuja: ni cifras ni enlaces.
   it("sin permiso para ver inspecciones la sección no se dibuja", () => {
     const { container } = render(<ReporteEquiposSection {...common} data={data()} canViewInspections={false} />)
