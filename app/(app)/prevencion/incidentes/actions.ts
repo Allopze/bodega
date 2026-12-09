@@ -8,6 +8,7 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import type { ActionState } from "@/lib/validation/masters"
 import {
   addPreventionIncidentEvidence,
+  addPreventionIncidentMandanteLane,
   authorizePreventionIncidentRestart,
   classifyIncidentPersonForIndicators,
   confirmIncidentDiffusion,
@@ -173,9 +174,21 @@ export async function recordPreventionIncidentNotificationAction(input: unknown)
   try {
     const incident = await recordPreventionIncidentNotification({ input, access: access(guard.session) })
     refresh(incident.id)
-    return { ok: true, message: "Presentación registrada con evidencia" }
+    return { ok: true, message: "Aviso registrado" }
   } catch (error) {
-    return fail(error, "No se pudo registrar la presentación")
+    return fail(error, "No se pudo registrar el aviso")
+  }
+}
+
+export async function addPreventionIncidentMandanteLaneAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:incidents:notify")
+  if (guard.error) return guard.error
+  try {
+    const incident = await addPreventionIncidentMandanteLane({ input, access: access(guard.session) })
+    refresh(incident.id)
+    return { ok: true, message: "Aviso al mandante agregado" }
+  } catch (error) {
+    return fail(error, "No se pudo agregar el aviso al mandante")
   }
 }
 

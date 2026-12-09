@@ -1,0 +1,186 @@
+import path from "node:path"
+import { PGlite } from "@electric-sql/pglite"
+import { eq } from "drizzle-orm"
+import { drizzle } from "drizzle-orm/pglite"
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { migratePGlite } from "@/lib/testing/pglite-migrate"
+import * as schema from "@/db/schema"
+import type { IncidentAccess } from "@/lib/services/prevention-incidents"
+
+/*
+ * Alta del reporte (INC-02, INC-03, INC-23, INC-25): un criterio de grave sin
+ * lesión aparente trata el evento como grave; la suspensión deja hora y
+ * responsable; el aviso telefónico declarado queda con el alta; y un alta que
+ * falla antes de insertar no consume folio EV.
+ */
+
+const pg = new PGlite()
+const inMemoryDb = drizzle(pg, { schema })
+const testGlobal = globalThis as typeof globalThis & { __db?: typeof inMemoryDb }
+// @ts-expect-error PGlite compatibility
+testGlobal.__db = inMemoryDb
+
+vi.mock("@/db", () => ({
+  get db() {
+    return testGlobal.__db
+  },
+}))
+
+vi.mock("@/lib/logger", () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}))
+
+await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
+
+afterAll(async () => {
+  delete testGlobal.__db
+  await pg.close()
+})
+
+const USER_ID = "u-crit-1"
+const WS_ID = "ws-crit-1"
+const OCCURRED_AT = new Date(Date.now() - 60 * 60_000).toISOString()
+const KNOWN_AT = new Date(Date.now() - 50 * 60_000).toISOString()
+
+const access: IncidentAccess = {
+  ctx: { userId: USER_ID },
+  scope: { mode: "all", ids: [] },
+  permissions: ["prevention:incidents:view", "prevention:incidents:report", "prevention:incidents:triage"],
+}
+
+beforeEach(async () => {
+  await inMemoryDb.delete(schema.auditLog)
+  await inMemoryDb.delete(schema.preventionIncidentHistory)
+  await inMemoryDb.delete(schema.preventionIncidentNotifications)
+  await inMemoryDb.delete(schema.preventionIncidentPeople)
+  await inMemoryDb.delete(schema.preventionIncidents)
+  await inMemoryDb.delete(schema.worksites)
+  await inMemoryDb.delete(schema.users)
+  await inMemoryDb.insert(schema.users).values({ id: USER_ID, name: "Pía Prevención", email: "crit@example.test", hashedPassword: "x" })
+  await inMemoryDb.insert(schema.worksites).values({ id: WS_ID, name: "Faena Criterios", code: "FCRIT", isActive: true })
+})
+
+function baseInput(overrides: Record<string, unknown>) {
+  return {
+    clientSubmissionId: `sub-${Math.random().toString(36).slice(2, 12)}`,
+    worksiteId: WS_ID,
+    companyName: "Empresa Test",
+    eventType: "dangerous_incident",
+    occurredAt: OCCURRED_AT,
+    knownAt: KNOWN_AT,
+    location: "Patio de acopio",
+    initialNarrative: "Caída desde una plataforma, sin lesión aparente",
+    actualSeverity: "none",
+    potentialSeverity: "high",
+    ...overrides,
+  }
+}
+
+async function report(overrides: Record<string, unknown>) {
+  const { reportPreventionIncident } = await import("@/lib/services/prevention-incidents")
+  return reportPreventionIncident({ access, input: baseInput(overrides) })
+}
+
+describe("criterios de grave en el alta (INC-02)", () => {
+  it("con un criterio el incidente queda grave y con los criterios guardados", async () => {
+    const res = await report({
+      seriousCriteria: { fallOver18m: true },
+      operationsSuspended: true,
+      immediateMeasures: "Se detuvo la faena y se aisló la zona",
+    })
+    expect(res.incident.isFatalOrSerious).toBe(true)
+    expect(res.incident.seriousCriteria).toEqual({ fallOver18m: true })
+    const lanes = await inMemoryDb.select().from(schema.preventionIncidentNotifications)
+      .where(eq(schema.preventionIncidentNotifications.incidentId, res.incident.id))
+    expect(lanes.map((lane) => lane.notificationType)).toEqual(expect.arrayContaining(["fatal_dt", "fatal_seremi"]))
+  })
+
+  it("con un criterio exige suspensión y medidas inmediatas, igual que «Grave»", async () => {
+    await expect(report({ seriousCriteria: { amputation: true } })).rejects.toThrow()
+    await expect(report({ seriousCriteria: { amputation: true }, operationsSuspended: true })).rejects.toThrow()
+  })
+
+  it("«No lo sé» no vuelve grave el evento, pero queda registrado", async () => {
+    const res = await report({ seriousCriteria: { unsure: true } })
+    expect(res.incident.isFatalOrSerious).toBe(false)
+    expect(res.incident.seriousCriteria).toEqual({ unsure: true })
+  })
+
+  it("en accidente de trayecto los criterios no aplican", async () => {
+    const res = await report({ eventType: "commute_accident", seriousCriteria: { fallOver18m: true } })
+    expect(res.incident.isFatalOrSerious).toBe(false)
+    expect(res.incident.seriousCriteria).toBeNull()
+  })
+
+  it("la cola offline vieja, sin el campo, sigue entrando", async () => {
+    const res = await report({})
+    expect(res.incident.seriousCriteria).toBeNull()
+  })
+})
+
+describe("suspensión y aviso telefónico en el alta (INC-23, INC-03)", () => {
+  it("la suspensión guarda la hora declarada y quién la ordenó", async () => {
+    const declared = new Date(Date.now() - 30 * 60_000).toISOString()
+    const res = await report({ operationsSuspended: true, suspendedAt: declared })
+    expect(new Date(res.incident.suspendedAt!).toISOString()).toBe(declared)
+    expect(res.incident.suspendedByUserId).toBe(USER_ID)
+    expect(res.incident.suspendedByName).toBe("Pía Prevención")
+  })
+
+  it("sin hora declarada usa la del alta y una hora futura se rechaza", async () => {
+    const res = await report({ operationsSuspended: true })
+    expect(res.incident.suspendedAt).not.toBeNull()
+    await expect(report({ operationsSuspended: true, suspendedAt: new Date(Date.now() + 3600_000).toISOString() })).rejects.toThrow()
+  })
+
+  it("sin suspensión no deja hora ni responsable", async () => {
+    const res = await report({})
+    expect(res.incident.suspendedAt).toBeNull()
+    expect(res.incident.suspendedByUserId).toBeNull()
+  })
+
+  it("el aviso telefónico declarado sale en el resultado y en el historial del alta", async () => {
+    const calledAt = new Date(Date.now() - 20 * 60_000).toISOString()
+    const res = await report({
+      seriousCriteria: { rescueOrResuscitation: true },
+      operationsSuspended: true,
+      immediateMeasures: "Se detuvo la faena y se aisló la zona",
+      phoneNoticeAt: calledAt,
+      phoneNoticeChannel: "telefono",
+    })
+    expect(res.idempotentReplay).toBe(false)
+    expect("phoneNotice" in res && res.phoneNotice).toEqual({ at: calledAt, channel: "telefono" })
+    const [history] = await inMemoryDb.select().from(schema.preventionIncidentHistory)
+      .where(eq(schema.preventionIncidentHistory.incidentId, res.incident.id))
+    expect(history?.changeSet).toMatchObject({ phoneNotice: { at: calledAt, channel: "telefono" } })
+  })
+})
+
+describe("folio EV sin huecos (INC-25)", () => {
+  async function codes() {
+    const rows = await inMemoryDb.select({ code: schema.preventionIncidents.code }).from(schema.preventionIncidents)
+    return rows.map((row) => row.code).sort()
+  }
+
+  it("un alta que falla por validación no consume folio", async () => {
+    const first = await report({})
+    await expect(report({ seriousCriteria: { hyperbaric: true } })).rejects.toThrow()
+    const second = await report({})
+    const n = (code: string) => Number(code.split("-").at(-1))
+    expect(n(second.incident.code)).toBe(n(first.incident.code) + 1)
+    expect(await codes()).toHaveLength(2)
+  })
+
+  it("convertir un reporte del buzón inexistente falla antes de tomar folio", async () => {
+    const { reportPreventionIncident } = await import("@/lib/services/prevention-incidents")
+    const first = await report({})
+    await expect(reportPreventionIncident({
+      access,
+      input: baseInput({}),
+      fromPublicReport: { reportId: "no-existe", notes: "n/a" },
+    })).rejects.toThrow("El reporte ya fue triado o no existe.")
+    const second = await report({})
+    const n = (code: string) => Number(code.split("-").at(-1))
+    expect(n(second.incident.code)).toBe(n(first.incident.code) + 1)
+  })
+})

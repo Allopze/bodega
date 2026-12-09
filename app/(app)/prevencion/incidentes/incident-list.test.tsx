@@ -32,7 +32,9 @@ function incident(overrides: Partial<Parameters<typeof IncidentList>[0]["inciden
     id: "inc-1", code: "INC-0001", worksiteId: "ws-1", worksiteName: "Faena Norte", companyName: "Empresa Uno",
     eventType: "work_accident", status: "reported", occurredAt: "2026-05-20T15:00:00.000Z", knownAt: "2026-05-20T15:30:00.000Z",
     location: "Rampa", actualSeverity: "minor", potentialSeverity: "minor", isFatalOrSerious: false,
-    hasOverdueNotifications: false, source: "web", version: 1, ...overrides,
+    hasOverdueNotifications: false, operationsSuspended: false,
+    nextAction: null, nextActionDetail: null, nextActionUrgent: false, noticeTimes: [],
+    source: "web", version: 1, ...overrides,
   }
 }
 
@@ -264,3 +266,25 @@ describe("lista de incidentes — el código anterior también se encuentra", ()
     expect(screen.queryByText("INC-2026-AUIA6LVVHJ")).toBeNull()
   })
 })
+
+describe("lista de incidentes — qué falta (INC-14)", () => {
+  it("muestra la acción decidida en el servidor, que está suspendida y la hora de los avisos ya hechos", () => {
+    const { container } = renderList({
+      incidents: [incident({
+        id: "inc-9", code: "EV-2026-0010", isFatalOrSerious: true, operationsSuspended: true,
+        nextAction: "Presentar la DIAT", nextActionDetail: "Vence en 20 h",
+        noticeTimes: ["Inspección del Trabajo: 24-11-2026 11:10", "SEREMI de Salud: 24-11-2026 11:18"],
+      })],
+    })
+    expect(container.textContent).toContain("Presentar la DIAT")
+    expect(container.textContent).toContain("Vence en 20 h")
+    expect(container.textContent).toContain("Operación suspendida")
+    expect(container.textContent).toContain("Avisado · Inspección del Trabajo: 24-11-2026 11:10 · SEREMI de Salud: 24-11-2026 11:18")
+  })
+
+  it("sin nada pendiente lo dice", () => {
+    const { container } = renderList({ incidents: [incident({ id: "inc-8", code: "EV-2026-0008" })] })
+    expect(container.textContent).toContain("Nada pendiente")
+  })
+})
+

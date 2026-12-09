@@ -21,8 +21,17 @@ import {
   incidentRelationshipLabel,
   incidentStatusBadgeVariant,
   incidentStatusLabel,
+  NOTIFICATION_CHANNEL_LABELS,
+  hasOverdueNotice,
+  isImmediateNoticeType,
+  isNoticeDone,
+  noticeTimingLabel,
+  notificationLaneLabel,
   notificationStatusLabel,
+  suspensionLabel,
+  type NotificationChannel,
 } from "@/lib/prevention/incidents"
+import { EmergencyCallCard } from "@/components/prevention/emergency-call-card"
 import {
   getPreventionIncidentDetail,
   getPreventionIncidentRe20SensitivePayload,
@@ -49,19 +58,6 @@ type PageProps = {
 
 function dateTime(value: string | null) {
   return value ? formatDateTime(value) : "—"
-}
-
-/**
- * Nombre visible del carril legal. El valor crudo ("fatal_dt") se mostraba con
- * `uppercase`; en caja de oración habría salido «diat» o «fatal dt», así que se
- * nombra cada carril (las siglas DIAT/DIEP sí se escriben en mayúscula).
- */
-const NOTIFICATION_LANE_LABELS: Record<string, string> = {
-  diat: "DIAT",
-  diep: "DIEP",
-  fatal_dt: "Fatal: Dirección del Trabajo",
-  fatal_seremi: "Fatal: Seremi de Salud",
-  restart_authorization: "Autorización de reinicio",
 }
 
 export default async function IncidentDetailPage({ params, searchParams }: PageProps) {
@@ -125,6 +121,11 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
     }
   }
   const incident = bundle.incident
+  // Una sola hora de referencia para todos los cálculos de plazo de la página (INC-18).
+  const nowMs = new Date().getTime()
+  const hasOverdue = hasOverdueNotice(bundle.notifications, nowMs)
+  const pendingImmediateNotice = bundle.notifications.some((lane) => isImmediateNoticeType(lane.notificationType) && !isNoticeDone(lane))
+  const restartLane = bundle.notifications.find((lane) => lane.notificationType === "restart_authorization")
   const responsibles = can(session, "prevention:incidents:triage")
     ? await listIncidentNotificationResponsibles(access, incident.worksiteId)
     : []
@@ -190,11 +191,18 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
         {incident.legacyCode && (
           <p className="text-xs text-[var(--color-text-subtle)]">Código anterior: {incident.legacyCode}</p>
         )}
+        {/* INC-01: grave o fatal con aviso a la autoridad pendiente: qué hacer y a quién llamar, arriba de todo. */}
+        {pendingImmediateNotice && <EmergencyCallCard variant="detail" />}
         <section className={cn(cardSurface(), "grid gap-4 p-4 md:grid-cols-2 lg:grid-cols-4")}>
           <div><p className="text-eyebrow">Estado</p><MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} className="mt-2" /></div>
           <div><p className="text-eyebrow">Ocurrencia</p><p className="mt-2 text-sm font-medium">{dateTime(incident.occurredAt)}</p></div>
           <div><p className="text-eyebrow">Gravedad real</p><p className="mt-2 text-sm font-medium">{INCIDENT_SEVERITY_LABELS[incident.actualSeverity] ?? incident.actualSeverity}</p></div>
-          <div><p className="text-eyebrow">Plazo crítico</p><p className={`mt-2 text-sm font-medium ${bundle.notifications.some((lane) => lane.status === "overdue") ? "text-[var(--color-danger)]" : ""}`}>{bundle.notifications.some((lane) => lane.status === "overdue") ? "Existe carril atrasado" : "Sin atraso abierto"}</p></div>
+          <div>
+            <p className="text-eyebrow">Avisos legales</p>
+            <p className={`mt-2 text-sm font-medium ${hasOverdue ? "text-[var(--color-danger)]" : ""}`}>
+              {bundle.notifications.length === 0 ? "No hay avisos obligatorios" : hasOverdue ? "Hay avisos atrasados" : pendingImmediateNotice ? "Aviso inmediato pendiente" : "Sin avisos atrasados"}
+            </p>
+          </div>
         </section>
 
         {/* El expediente RE-20 es el trabajo principal del caso: va a ancho completo,
@@ -265,7 +273,21 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
               </dl>
               <p className="mt-4 whitespace-pre-wrap text-sm">{incident.initialNarrative}</p>
               {incident.immediateMeasures && <div className="mt-4 rounded-lg bg-[var(--color-surface-2)] p-3"><p className="text-eyebrow">Medidas inmediatas</p><p className="mt-1 whitespace-pre-wrap text-sm">{incident.immediateMeasures}</p></div>}
-              {incident.isFatalOrSerious && <p className="mt-3 text-sm font-semibold text-[var(--color-danger)]">Fatal/grave · {incident.operationsSuspended ? "operación suspendida" : "reinicio autorizado"}</p>}
+              {incident.isFatalOrSerious && incident.eventType !== "commute_accident" && (
+                <div className="mt-3 text-sm font-semibold text-[var(--color-danger)]">
+                  <p>
+                    Grave o fatal ·{" "}
+                    {incident.operationsSuspended
+                      ? suspensionLabel({ suspendedAt: incident.suspendedAt, suspendedByName: incident.suspendedByName }, formatDateTime)
+                      : "la operación ya reanudó"}
+                  </p>
+                  {restartLane?.restartAuthorizedAt && (
+                    <p className="mt-1 text-[var(--color-text)]">
+                      Reinicio autorizado el {formatDateTime(restartLane.restartAuthorizedAt)}{restartLane.administratorName ? ` por ${restartLane.administratorName}` : ""}.
+                    </p>
+                  )}
+                </div>
+              )}
             </section>
 
             <IncidentWorkflowPanel
@@ -276,14 +298,27 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
               responsibles={responsibles}
               permissions={session.user.permissions}
               defaultTargetDate={defaultTargetDate}
+              renderedAt={new Date(nowMs).toISOString()}
+              currentUserName={session.user.name ?? ""}
             />
 
           </div>
 
           <aside className="space-y-5">
             <section className={cn(cardSurface(), "p-4")}>
-              <h2 className="font-semibold">Carriles legales</h2>
-              {bundle.notifications.length === 0 ? <p className="mt-2 text-sm text-[var(--color-text-subtle)]">Este tipo no genera DIAT/DIEP o notificación fatal-grave.</p> : <ul className="mt-3 space-y-3">{bundle.notifications.map((lane) => <li key={lane.id} className="border-b border-[var(--color-border)] pb-3 last:border-0"><div className="flex justify-between gap-2"><strong className="text-sm">{NOTIFICATION_LANE_LABELS[lane.notificationType] ?? lane.notificationType.replaceAll("_", " ")}</strong><MetaBadge meta={{ label: `${notificationStatusLabel(lane.status)}`, variant: lane.status === "overdue" ? "danger" : lane.status === "pending" ? "warning" : "success" }} /></div><p className="mt-1 text-xs text-[var(--color-text-subtle)]">Plazo: {dateTime(lane.deadlineAt)}</p>{lane.evidenceReference && <p className="mt-1 break-all text-xs">Evidencia: {lane.evidenceReference}</p>}</li>)}</ul>}
+              <h2 className="font-semibold">Avisos legales</h2>
+              {bundle.notifications.length === 0 ? <p className="mt-2 text-sm text-[var(--color-text-subtle)]">Este tipo de evento no exige DIAT, DIEP ni aviso a la autoridad.</p> : <ul className="mt-3 space-y-3">{bundle.notifications.map((lane) => {
+                const timing = noticeTimingLabel(lane, incident.knownAt, nowMs)
+                const channel = lane.channel ? NOTIFICATION_CHANNEL_LABELS[lane.channel as NotificationChannel] ?? null : null
+                return (
+                  <li key={lane.id} className="border-b border-[var(--color-border)] pb-3 last:border-0">
+                    <div className="flex justify-between gap-2"><strong className="text-sm">{notificationLaneLabel(lane.notificationType)}</strong><MetaBadge meta={{ label: notificationStatusLabel(lane.status), variant: lane.status === "overdue" ? "danger" : lane.status === "pending" ? "warning" : "success" }} /></div>
+                    <p className={`mt-1 text-xs ${timing.tone === "late" ? "font-medium text-[var(--color-danger-ink)]" : "text-[var(--color-text-subtle)]"}`}>{timing.text}</p>
+                    {lane.sentAt && <p className="mt-1 text-xs">Hora del aviso: {dateTime(lane.sentAt)}{channel ? ` · ${channel}` : ""}{lane.notifiedByName ? ` · avisó ${lane.notifiedByName}` : ""}{lane.receivedByName ? ` · recibió ${lane.receivedByName}` : ""}</p>}
+                    {lane.evidenceReference && <p className="mt-1 break-all text-xs">Folio o referencia: {lane.evidenceReference}</p>}
+                  </li>
+                )
+              })}</ul>}
             </section>
 
             <section className={cn(cardSurface(), "p-4")}>

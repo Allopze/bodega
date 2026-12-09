@@ -31,6 +31,11 @@ describe("prevention incident legal workflow", () => {
     ])
   })
 
+  it("INC-06: el accidente de trayecto sólo lleva DIAT, aunque sea grave", () => {
+    expect(requiredIncidentNotificationTypes({ eventType: "commute_accident", isFatalOrSerious: true })).toEqual(["diat"])
+    expect(requiredIncidentNotificationTypes({ eventType: "commute_accident", isFatalOrSerious: false })).toEqual(["diat"])
+  })
+
   it("blocks closure while a legal lane is overdue even if investigation and CAPA are done", () => {
     expect(() => assertIncidentTransition({
       incident,

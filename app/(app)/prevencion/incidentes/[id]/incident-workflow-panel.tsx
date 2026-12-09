@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition, type FormEvent } from "react"
+import { useEffect, useState, useTransition, type FormEvent } from "react"
 import Link from "next/link"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
@@ -8,14 +8,26 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { ClearableDatePicker } from "@/components/ui/clearable-date-picker"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Label } from "@/components/ui/field"
+import { Field, Label } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { INCIDENT_STATUS_LABELS, notificationStatusLabel } from "@/lib/prevention/incidents"
+import {
+  INCIDENT_STATUS_LABELS,
+  NOTICE_CLOCK_DRIFT_MS,
+  NOTIFICATION_CHANNELS,
+  NOTIFICATION_CHANNEL_LABELS,
+  isNoticeDone,
+  noticeTimingLabel,
+  notificationLaneLabel,
+  notificationStatusLabel,
+  type NotificationChannel,
+} from "@/lib/prevention/incidents"
+import { Re20DateTime } from "./re20/fields"
 import type { IncidentStatus } from "@/lib/services/prevention-incidents"
 import { cn, formatDateTime } from "@/lib/utils"
 import {
   addPreventionIncidentEvidenceAction,
+  addPreventionIncidentMandanteLaneAction,
   authorizePreventionIncidentRestartAction,
   classifyIncidentPersonForIndicatorsAction,
   createPreventionIncidentCapaAction,
@@ -55,6 +67,11 @@ interface IncidentSnapshot {
   operationsSuspended: boolean
   evacuated: boolean
   immediateMeasures: string | null
+  /** Para acotar las horas que se declaran (≥ ocurrencia / conocimiento). Opcionales: la ficha las pasa; un test mínimo puede omitirlas. */
+  occurredAt?: string
+  knownAt?: string
+  suspendedAt?: string | null
+  suspendedByName?: string | null
 }
 
 interface Lane {
@@ -66,6 +83,9 @@ interface Lane {
   sentAt: string | null
   escalatedAt: string | null
   restartAuthorizedAt: string | null
+  channel?: string | null
+  notifiedByName?: string | null
+  receivedByName?: string | null
 }
 
 interface CapaItem {
@@ -95,6 +115,10 @@ interface Props {
   responsibles: Array<{ id: string; name: string; email: string }>
   permissions: string[]
   defaultTargetDate: string
+  /** Hora del servidor al renderizar: base de los «han pasado N min», igual en servidor y cliente. */
+  renderedAt?: string
+  /** Quién avisó por defecto (la persona que registra) y quién ordenó la suspensión por defecto. */
+  currentUserName?: string
 }
 
 const NEXT_STATUS: Partial<Record<IncidentStatus, IncidentStatus>> = {
@@ -118,7 +142,117 @@ function onSubmitWith(handler: (formData: FormData) => void) {
   }
 }
 
-export function IncidentWorkflowPanel({ incident, notifications, capa, people, responsibles, permissions, defaultTargetDate }: Props) {
+
+/** Reloj de pantalla: parte de la hora del servidor (sin desajuste de hidratación) y avanza cada minuto. */
+function useClock(renderedAt: string | undefined) {
+  const [now, setNow] = useState(() => (renderedAt ? Date.parse(renderedAt) : 0))
+  useEffect(() => {
+    const tick = () => setNow(Date.now())
+    tick()
+    const timer = setInterval(tick, 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+interface NoticeLaneCardProps {
+  lane: Lane
+  incidentId: string
+  version: number
+  knownAt: string | undefined
+  nowMs: number
+  renderedAt: string | undefined
+  currentUserName: string
+  pending: boolean
+  run: (operation: () => Promise<{ ok: boolean; message?: string }>, onSuccess?: () => void) => void
+}
+
+/**
+ * Una fila por aviso: el estado a la vista y, si falta, «Registré el aviso» con
+ * la hora REAL en que se hizo (INC-04), el medio, quién avisó, quién recibió y el
+ * folio. La hora no puede ser futura ni anterior a que se conoció el evento.
+ */
+function NoticeLaneCard({ lane, incidentId, version, knownAt, nowMs, renderedAt, currentUserName, pending, run }: NoticeLaneCardProps) {
+  const [sentAt, setSentAt] = useState<string | null>(() => renderedAt ?? null)
+  const [channel, setChannel] = useState<NotificationChannel>("telefono")
+  const [notifiedBy, setNotifiedBy] = useState(currentUserName)
+  const [receivedBy, setReceivedBy] = useState("")
+  const [reference, setReference] = useState("")
+  const done = isNoticeDone(lane)
+  const timing = knownAt ? noticeTimingLabel(lane, knownAt, nowMs) : null
+  const maxIso = new Date(nowMs + NOTICE_CLOCK_DRIFT_MS).toISOString()
+  let timeError: string | undefined
+  if (sentAt) {
+    if (knownAt && Date.parse(sentAt) < Date.parse(knownAt)) timeError = "No puede ser anterior a la hora en que se conoció el evento."
+    else if (nowMs > 0 && Date.parse(sentAt) > Date.parse(maxIso)) timeError = "No puede ser una hora futura."
+  }
+  const valid = sentAt !== null && !timeError && reference.trim().length >= 3
+  const isMandante = lane.notificationType === "mandante"
+  const idBase = `notice-${lane.id}`
+
+  return (
+    <form
+      className="space-y-3 rounded-lg border border-[var(--color-border)] p-3"
+      onSubmit={onSubmitWith(() => {
+        if (!valid || sentAt === null) return
+        run(() => recordPreventionIncidentNotificationAction({
+          incidentId,
+          expectedVersion: version,
+          notificationType: lane.notificationType,
+          sentAt,
+          channel,
+          notifiedByName: notifiedBy.trim() || null,
+          receivedByName: receivedBy.trim() || null,
+          evidenceReference: reference.trim(),
+        }))
+      })}
+    >
+      <div className="flex justify-between gap-2">
+        <strong>{notificationLaneLabel(lane.notificationType)}</strong>
+        <span className={lane.status === "overdue" ? "font-medium text-[var(--color-danger-ink)]" : "text-[var(--color-text-subtle)]"}>{notificationStatusLabel(lane.status)}</span>
+      </div>
+      {timing && <p className={cn("text-xs", timing.tone === "late" ? "font-medium text-[var(--color-danger-ink)]" : "text-[var(--color-text-subtle)]")}>{timing.text}</p>}
+      {isMandante && !done && <p className="text-xs text-[var(--color-text-subtle)]">Opcional. No tiene plazo legal: sirve si el contrato con la empresa mandante exige avisar.</p>}
+      {!done && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Re20DateTime
+            id={`${idBase}-sentAt`}
+            label="Fecha y hora en que se avisó"
+            required
+            value={sentAt}
+            onChange={setSentAt}
+            min={knownAt}
+            max={maxIso}
+            error={timeError}
+            helper="Si ya avisaste hace un rato, pon la hora real: no la de ahora."
+            className="sm:col-span-2"
+          />
+          <Field label="Medio" htmlFor={`${idBase}-channel`}>
+            <Select value={channel} onValueChange={(value) => setChannel(value as NotificationChannel)}>
+              <SelectTrigger id={`${idBase}-channel`}><SelectValue /></SelectTrigger>
+              <SelectContent>{NOTIFICATION_CHANNELS.map((value) => <SelectItem key={value} value={value}>{NOTIFICATION_CHANNEL_LABELS[value]}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+          <Field label="Quién avisó" htmlFor={`${idBase}-by`}><Input id={`${idBase}-by`} value={notifiedBy} onChange={(event) => setNotifiedBy(event.target.value)} maxLength={300} /></Field>
+          <Field label="Quién lo recibió" htmlFor={`${idBase}-to`} helper="Nombre o cargo de quien atendió el aviso."><Input id={`${idBase}-to`} value={receivedBy} onChange={(event) => setReceivedBy(event.target.value)} maxLength={300} /></Field>
+          <Field label="Folio o referencia" htmlFor={`${idBase}-ref`} required helper="Si no te dieron folio, escribe «Sin folio» y la hora."><Input id={`${idBase}-ref`} value={reference} onChange={(event) => setReference(event.target.value)} maxLength={4000} /></Field>
+          <div className="sm:col-span-2"><Button type="submit" size="sm" className="min-h-11 sm:min-h-0" disabled={pending || !valid}>Registré el aviso</Button></div>
+        </div>
+      )}
+      {done && lane.sentAt && (
+        <p className="text-xs">
+          Hora del aviso: {formatDateTime(lane.sentAt)}
+          {lane.channel ? ` · ${NOTIFICATION_CHANNEL_LABELS[lane.channel as NotificationChannel] ?? lane.channel}` : ""}
+          {lane.notifiedByName ? ` · avisó ${lane.notifiedByName}` : ""}
+          {lane.receivedByName ? ` · recibió ${lane.receivedByName}` : ""}
+        </p>
+      )}
+      {done && lane.evidenceReference && <p className="break-all text-xs">Folio o referencia: {lane.evidenceReference}</p>}
+    </form>
+  )
+}
+
+export function IncidentWorkflowPanel({ incident, notifications, capa, people, responsibles, permissions, defaultTargetDate, renderedAt, currentUserName = "" }: Props) {
   const [pending, startTransition] = useTransition()
   const [actualSeverity, setActualSeverity] = useState(incident.actualSeverity)
   const [potentialSeverity, setPotentialSeverity] = useState(incident.potentialSeverity)
@@ -128,6 +262,10 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
   const [responsibleId, setResponsibleId] = useState(responsibles[0]?.id ?? "unassigned")
   const [targetDate, setTargetDate] = useState(defaultTargetDate)
   const [restartDate, setRestartDate] = useState("")
+  const nowMs = useClock(renderedAt)
+  // INC-23: desde cuándo está suspendida la operación y quién lo ordenó.
+  const [suspendedAt, setSuspendedAt] = useState<string | null>(() => incident.suspendedAt ?? renderedAt ?? null)
+  const [suspendedBy, setSuspendedBy] = useState(incident.suspendedByName ?? currentUserName)
 
   const can = (permission: string) => permissions.includes(permission)
   function run(operation: () => Promise<{ ok: boolean; message?: string }>, onSuccess?: () => void) {
@@ -145,7 +283,7 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
     <div className="space-y-4">
       {incident.status === "reported" && can("prevention:incidents:triage") && (
         <details open className={cn(cardSurface(), "p-4")}>
-          <summary className="cursor-pointer font-semibold">Realizar triage</summary>
+          <summary className="cursor-pointer font-semibold">Realizar triage (clasificación inicial)</summary>
           <form className="mt-4 grid gap-4 md:grid-cols-2" onSubmit={onSubmitWith((formData) => run(() => triagePreventionIncidentAction({
             incidentId: incident.id,
             expectedVersion: incident.version,
@@ -153,6 +291,8 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
             potentialSeverity,
             isFatalOrSerious: fatalOrSerious || ["serious", "fatal"].includes(actualSeverity),
             operationsSuspended,
+            suspendedAt: operationsSuspended ? suspendedAt : null,
+            suspendedByName: operationsSuspended ? suspendedBy.trim() || null : null,
             evacuated,
             immediateMeasures: String(formData.get("immediateMeasures") ?? ""),
             notificationResponsibleUserId: responsibleId === "unassigned" ? null : responsibleId,
@@ -167,6 +307,21 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
             <Checkbox label="Clasificación fatal/grave" checked={fatalOrSerious} onChange={(event) => setFatalOrSerious(event.target.checked)} />
             <Checkbox label="Operación suspendida" checked={operationsSuspended} onChange={(event) => setOperationsSuspended(event.target.checked)} />
             <Checkbox label="Evacuación" checked={evacuated} onChange={(event) => setEvacuated(event.target.checked)} />
+            {operationsSuspended && (
+              <div className="grid gap-4 md:col-span-2 md:grid-cols-2">
+                <Re20DateTime
+                  id="triage-suspended-at"
+                  label="Suspendida desde"
+                  required
+                  value={suspendedAt}
+                  onChange={setSuspendedAt}
+                  min={incident.occurredAt}
+                  max={nowMs > 0 ? new Date(nowMs + NOTICE_CLOCK_DRIFT_MS).toISOString() : undefined}
+                  helper="La hora real en que se detuvo el trabajo."
+                />
+                <Field label="Quién ordenó la suspensión" htmlFor="triage-suspended-by"><Input id="triage-suspended-by" value={suspendedBy} onChange={(event) => setSuspendedBy(event.target.value)} maxLength={300} /></Field>
+              </div>
+            )}
             <div className="space-y-2 md:col-span-2"><Label htmlFor="triage-reason">Fundamento de clasificación</Label><Input id="triage-reason" name="reason" required minLength={5} /></div>
             <div className="md:col-span-2"><Button type="submit" disabled={pending}>Guardar triage</Button></div>
           </form>
@@ -189,7 +344,7 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
 
       {can("prevention:incidents:investigate") && (
         <details className={cn(cardSurface(), "p-4")}>
-          <summary className="cursor-pointer font-semibold">Agregar evidencia o CAPA</summary>
+          <summary className="cursor-pointer font-semibold">Agregar evidencia o acción correctiva (CAPA)</summary>
           {/* La clave por versión vuelve a montar cada formulario después de
               un guardado exitoso, con sus valores por defecto (ver
               `onSubmitWith`). */}
@@ -198,7 +353,7 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
               <p className="font-medium" id="evidence-kind-label">Evidencia</p><Select name="kind" defaultValue="document"><SelectTrigger aria-labelledby="evidence-kind-label"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="document">Documento</SelectItem><SelectItem value="photo">Fotografía</SelectItem><SelectItem value="video">Video</SelectItem><SelectItem value="diagram">Diagrama</SelectItem><SelectItem value="external_reference">Referencia externa</SelectItem><SelectItem value="note">Nota</SelectItem></SelectContent></Select><Input name="reference" required placeholder="ID documental, URL o referencia controlada" /><Input name="description" placeholder="Descripción" /><Checkbox name="isSensitive" label="Evidencia sensible" /><Button type="submit" variant="secondary" disabled={pending}>Agregar evidencia</Button>
             </form>
             {can("prevention:capa:manage") && <form key={`capa-${incident.version}`} className="space-y-3" onSubmit={onSubmitWith((formData) => run(() => createPreventionIncidentCapaAction({ incidentId: incident.id, expectedVersion: incident.version, finding: formData.get("finding"), actionDescription: formData.get("actionDescription"), priority: formData.get("priority"), targetDate, evidenceRequired: true }), () => setTargetDate(defaultTargetDate)))}>
-              <p className="font-medium">Acción CAPA común</p><Input name="finding" required minLength={3} placeholder="Hallazgo / causa a controlar" /><Textarea name="actionDescription" required minLength={3} rows={2} placeholder="Acción correctiva o preventiva" /><Select name="priority" defaultValue="high"><SelectTrigger aria-label="Prioridad de la acción CAPA"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="low">Baja</SelectItem><SelectItem value="medium">Media</SelectItem><SelectItem value="high">Alta</SelectItem><SelectItem value="critical">Crítica</SelectItem></SelectContent></Select><DatePicker value={targetDate} onChange={setTargetDate} min={defaultTargetDate} /><Button type="submit" variant="secondary" disabled={pending}>Crear CAPA</Button>
+              <p className="font-medium">Acción correctiva y preventiva (CAPA)</p><Input name="finding" required minLength={3} placeholder="Hallazgo / causa a controlar" /><Textarea name="actionDescription" required minLength={3} rows={2} placeholder="Acción correctiva o preventiva" /><Select name="priority" defaultValue="high"><SelectTrigger aria-label="Prioridad de la acción CAPA"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="low">Baja</SelectItem><SelectItem value="medium">Media</SelectItem><SelectItem value="high">Alta</SelectItem><SelectItem value="critical">Crítica</SelectItem></SelectContent></Select><DatePicker value={targetDate} onChange={setTargetDate} min={defaultTargetDate} /><Button type="submit" variant="secondary" disabled={pending}>Crear CAPA</Button>
             </form>}
           </div>
           {capa.length > 0 && <div className="mt-4 text-sm">{capa.map((action) => <Link key={action.id} href={`/prevencion/capa/${action.id}`} className="mr-3 text-[var(--color-primary-ink)] hover:underline">{action.code} · {action.status}</Link>)}</div>}
@@ -248,14 +403,19 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
         </details>
       )}
 
-      {notifications.length > 0 && can("prevention:incidents:notify") && (
+      {can("prevention:incidents:notify") && (notifications.length > 0 || incident.isFatalOrSerious) && (
         <section className={cn(cardSurface(), "p-4")}>
-          <h2 className="font-semibold">Denuncias y notificaciones</h2>
+          <h2 className="font-semibold">Avisos y denuncias</h2>
+          <p className="mt-1 text-xs text-[var(--color-text-subtle)]">La plataforma no avisa a la autoridad por ti: avisa y deja aquí la hora real, el medio y el folio.</p>
           <div className="mt-3 grid gap-3 lg:grid-cols-2">{notifications.filter((lane) => lane.notificationType !== "restart_authorization").map((lane) => (
-            <form key={lane.id} className="space-y-2 rounded-lg border border-[var(--color-border)] p-3" onSubmit={onSubmitWith((formData) => run(() => recordPreventionIncidentNotificationAction({ incidentId: incident.id, expectedVersion: incident.version, notificationType: lane.notificationType, sentAt: new Date().toISOString(), evidenceReference: formData.get("evidenceReference"), observations: formData.get("observations") || null })))}>
-              <div className="flex justify-between gap-2"><strong>{lane.notificationType.toUpperCase()}</strong><span className={lane.status === "overdue" ? "text-[var(--color-danger)]" : "text-[var(--color-text-subtle)]"}>{notificationStatusLabel(lane.status)}</span></div><p className="text-xs text-[var(--color-text-subtle)]">Plazo: {lane.deadlineAt ? formatDateTime(lane.deadlineAt) : "Inmediato"}</p>{!["sent", "acknowledged"].includes(lane.status) && <><Input name="evidenceReference" required placeholder="Folio, documento o evidencia de envío" /><Input name="observations" placeholder="Observaciones" /><Button type="submit" size="sm" disabled={pending}>Registrar envío ahora</Button></>}{lane.sentAt && <p className="text-xs">Enviada: {formatDateTime(lane.sentAt)}</p>}{lane.escalatedAt && <p className="text-xs text-[var(--color-danger)]">Atraso/escalamiento conservado: {formatDateTime(lane.escalatedAt)}</p>}
-            </form>
+            <NoticeLaneCard key={`${lane.id}:${incident.version}`} lane={lane} incidentId={incident.id} version={incident.version} knownAt={incident.knownAt} nowMs={nowMs} renderedAt={renderedAt} currentUserName={currentUserName} pending={pending} run={run} />
           ))}</div>
+          {incident.status !== "closed" && !notifications.some((lane) => lane.notificationType === "mandante") && (
+            <div className="mt-3">
+              <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" disabled={pending} onClick={() => run(() => addPreventionIncidentMandanteLaneAction({ incidentId: incident.id, expectedVersion: incident.version }))}>Agregar aviso al mandante</Button>
+              <p className="mt-1 text-xs text-[var(--color-text-subtle)]">Opcional: sin plazo legal, para dejar registrado el aviso a la empresa mandante.</p>
+            </div>
+          )}
         </section>
       )}
 

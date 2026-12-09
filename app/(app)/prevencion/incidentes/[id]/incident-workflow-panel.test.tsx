@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 const actions = vi.hoisted(() => ({
   addPreventionIncidentEvidenceAction: vi.fn(async () => ({ ok: false, message: "La referencia no es verificable." })),
+  addPreventionIncidentMandanteLaneAction: vi.fn(async () => ({ ok: true })),
   authorizePreventionIncidentRestartAction: vi.fn(async () => ({ ok: true })),
   classifyIncidentPersonForIndicatorsAction: vi.fn(async () => ({ ok: true })),
   createPreventionIncidentCapaAction: vi.fn(async () => ({ ok: true })),
@@ -94,5 +95,54 @@ describe("IncidentWorkflowPanel — fechas con el DatePicker del sistema (A6)", 
     expect(container.querySelector('input[type="date"]')).toBeNull()
     expect(field(container, "authorizationDate")).toMatchObject({ type: "hidden", value: "" })
     expect(getByRole("button", { name: "Autorizar reinicio" })).toBeDisabled()
+  })
+})
+
+describe("IncidentWorkflowPanel — «Registré el aviso» (INC-04)", () => {
+  const KNOWN = "2026-11-24T13:32:00.000Z"
+  const RENDERED = "2026-11-24T14:10:00.000Z"
+  const lane = {
+    id: "lane-dt", notificationType: "fatal_dt", deadlineAt: null, status: "pending", evidenceReference: null,
+    sentAt: null, escalatedAt: null, restartAuthorizedAt: null,
+  }
+  const grave = {
+    id: "inc-1", status: "triage", version: 3, actualSeverity: "serious", potentialSeverity: "critical",
+    isFatalOrSerious: true, operationsSuspended: true, evacuated: false, immediateMeasures: "Detenida",
+    occurredAt: "2026-11-24T13:20:00.000Z", knownAt: KNOWN,
+  }
+
+  it("muestra el aviso inmediato con el tiempo transcurrido, no como atrasado, y con un nombre legible", () => {
+    const { container, getByRole } = renderPanel({
+      incident: grave, notifications: [lane], permissions: ["prevention:incidents:notify"], renderedAt: RENDERED, currentUserName: "Prevencionista",
+    })
+    expect(container.textContent).toContain("Aviso a la Inspección del Trabajo")
+    expect(container.textContent).not.toContain("FATAL_DT")
+    expect(container.textContent).toMatch(/Inmediato · han pasado .* desde que se conoció/)
+    expect(container.textContent).not.toMatch(/atraso/i)
+    expect(getByRole("button", { name: "Registré el aviso" })).toBeDisabled()
+  })
+
+  it("envía la hora real, el medio, quién avisó y recibió, y el folio; no la hora de ahora", async () => {
+    const { container, getByRole } = renderPanel({
+      incident: grave, notifications: [lane], permissions: ["prevention:incidents:notify"], renderedAt: RENDERED, currentUserName: "Prevencionista",
+    })
+    fireEvent.change(container.querySelector("#notice-lane-dt-to") as HTMLInputElement, { target: { value: "Funcionaria de turno" } })
+    fireEvent.change(container.querySelector("#notice-lane-dt-ref") as HTMLInputElement, { target: { value: "Folio 4455" } })
+    const button = getByRole("button", { name: "Registré el aviso" })
+    await waitFor(() => expect(button).not.toBeDisabled())
+    await act(async () => { button.click() })
+    await waitFor(() => expect(actions.recordPreventionIncidentNotificationAction).toHaveBeenCalledTimes(1))
+    expect((actions.recordPreventionIncidentNotificationAction.mock.calls as unknown[][])[0]![0]).toEqual({
+      incidentId: "inc-1", expectedVersion: 3, notificationType: "fatal_dt", sentAt: RENDERED, channel: "telefono",
+      notifiedByName: "Prevencionista", receivedByName: "Funcionaria de turno", evidenceReference: "Folio 4455",
+    })
+  })
+
+  it("ofrece agregar el aviso al mandante, que es opcional", async () => {
+    const { getByRole } = renderPanel({
+      incident: grave, notifications: [lane], permissions: ["prevention:incidents:notify"], renderedAt: RENDERED,
+    })
+    await act(async () => { getByRole("button", { name: "Agregar aviso al mandante" }).click() })
+    await waitFor(() => expect(actions.addPreventionIncidentMandanteLaneAction).toHaveBeenCalledWith({ incidentId: "inc-1", expectedVersion: 3 }))
   })
 })

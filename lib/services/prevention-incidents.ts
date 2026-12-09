@@ -78,6 +78,13 @@ import {
   RE20_CLASSIFICATION_OPTIONS,
   RE20_QUALITY_CRITERIA,
   RE20_TASK_DEFINITIONS,
+  NOTIFICATION_CHANNELS,
+  IMMEDIATE_NOTICE_ESCALATION_MINUTES,
+  IMMEDIATE_NOTICE_TYPES,
+  NOTICE_CLOCK_DRIFT_MS,
+  SERIOUS_CRITERIA,
+  isImmediateNoticeType,
+  meetsSeriousCriteria,
   deriveRe20RootCauses,
   re20ApplicableTaskIds,
   re20CausalGraphCompletenessIssues,
@@ -149,6 +156,16 @@ const incidentPersonSchema = z.object({
   sensitive: sensitivePersonSchema.nullable().optional(),
 })
 
+/** Criterios de grave del reporte (INC-02): una casilla por criterio y «No lo sé». Opcional: la cola offline vieja no lo trae. */
+const seriousCriteriaInputSchema = z.object({
+  ...Object.fromEntries(SERIOUS_CRITERIA.map((criterion) => [criterion.key, z.boolean().optional()])),
+  unsure: z.boolean().optional(),
+} as Record<(typeof SERIOUS_CRITERIA)[number]["key"] | "unsure", z.ZodOptional<z.ZodBoolean>>)
+
+/** Futuro sólo hasta la deriva de reloj del dispositivo (5 min), igual que `queuedAt`. */
+const notFutureDatetime = z.string().datetime({ offset: true })
+  .refine((value) => Date.parse(value) <= Date.now() + 5 * 60_000, "La hora no puede ser futura")
+
 const reportIncidentSchema = z.object({
   clientSubmissionId: z.string().trim().min(8).max(200),
   worksiteId: z.string().min(1),
@@ -172,6 +189,13 @@ const reportIncidentSchema = z.object({
   operationsSuspended: z.boolean().default(false),
   evacuated: z.boolean().default(false),
   isFatalOrSerious: z.boolean().default(false),
+  /** Criterios de accidente grave sin lesión aparente (INC-02). No aplican al accidente de trayecto. */
+  seriousCriteria: seriousCriteriaInputSchema.nullable().optional(),
+  /** Desde cuándo está suspendida la operación (INC-23); sin valor, la hora del alta. */
+  suspendedAt: notFutureDatetime.nullable().optional(),
+  /** Aviso telefónico que la persona declara haber hecho antes de guardar (INC-03). */
+  phoneNoticeAt: notFutureDatetime.nullable().optional(),
+  phoneNoticeChannel: z.enum(NOTIFICATION_CHANNELS).nullable().optional(),
   offlineSync: z.boolean().default(false),
   // Momento del encolado en el dispositivo. No se persiste en columna propia:
   // basta con dejarlo en el historial para poder distinguir "reportó tarde" de
@@ -185,14 +209,20 @@ const reportIncidentSchema = z.object({
   if (new Date(value.knownAt).getTime() < new Date(value.occurredAt).getTime()) {
     ctx.addIssue({ code: "custom", path: ["knownAt"], message: "La hora de conocimiento no puede ser anterior a la ocurrencia." })
   }
-  const fatalOrSerious = value.isFatalOrSerious || value.actualSeverity === "serious" || value.actualSeverity === "fatal"
-  if (fatalOrSerious && !value.operationsSuspended) {
+  const fatalOrSerious = value.isFatalOrSerious || value.actualSeverity === "serious" || value.actualSeverity === "fatal" || reportedSeriousByCriteria(value)
+  // INC-06: el accidente de trayecto no suspende la faena.
+  if (fatalOrSerious && value.eventType !== "commute_accident" && !value.operationsSuspended) {
     ctx.addIssue({ code: "custom", path: ["operationsSuspended"], message: "Un evento fatal/grave exige suspensión de la operación." })
   }
   if (fatalOrSerious && (value.immediateMeasures?.trim().length ?? 0) < 10) {
     ctx.addIssue({ code: "custom", path: ["immediateMeasures"], message: "Un evento fatal/grave exige medidas inmediatas documentadas." })
   }
 })
+
+/** Un criterio de grave marcado trata el evento como grave, salvo en el accidente de trayecto (INC-02). */
+function reportedSeriousByCriteria(value: { eventType: string; seriousCriteria?: z.infer<typeof seriousCriteriaInputSchema> | null }) {
+  return value.eventType !== "commute_accident" && meetsSeriousCriteria(value.seriousCriteria)
+}
 
 const triageSchema = z.object({
   incidentId: z.string().min(1),
@@ -202,6 +232,12 @@ const triageSchema = z.object({
   isFatalOrSerious: z.boolean(),
   operationsSuspended: z.boolean(),
   evacuated: z.boolean(),
+  /** Desde cuándo está suspendida la operación (INC-23). Sin valor, la que ya tenía el evento o la hora del triage. */
+  suspendedAt: z.string().datetime({ offset: true })
+    .refine((value) => Date.parse(value) <= Date.now() + NOTICE_CLOCK_DRIFT_MS, "La hora de la suspensión no puede ser futura.")
+    .nullable().optional(),
+  /** Quién ordenó la suspensión. Sin valor, quien hace el triage. */
+  suspendedByName: z.string().trim().max(300).nullable().optional(),
   immediateMeasures: z.string().trim().min(3).max(5000),
   notificationResponsibleUserId: z.string().min(1).nullable().optional(),
   administratorName: z.string().trim().max(300).nullable().optional(),
@@ -233,8 +269,14 @@ const investigationSchema = z.object({
 const notificationSchema = z.object({
   incidentId: z.string().min(1),
   expectedVersion: z.number().int().positive(),
-  notificationType: z.enum(["diat", "diep", "fatal_dt", "fatal_seremi"]),
-  sentAt: z.string().datetime({ offset: true }),
+  notificationType: z.enum(["diat", "diep", "fatal_dt", "fatal_seremi", "mandante"]),
+  /** Hora REAL del aviso (INC-04), no la del registro. Sin futuro; el piso (≥ conocimiento) se valida contra el evento. */
+  sentAt: z.string().datetime({ offset: true })
+    .refine((value) => Date.parse(value) <= Date.now() + NOTICE_CLOCK_DRIFT_MS, "La hora del aviso no puede ser futura."),
+  /** Medio del aviso. Opcional por compatibilidad con la etapa DIAT del RE-20, que no lo pide. */
+  channel: z.enum(NOTIFICATION_CHANNELS).nullable().optional(),
+  notifiedByName: z.string().trim().max(300).nullable().optional(),
+  receivedByName: z.string().trim().max(300).nullable().optional(),
   evidenceReference: z.string().trim().min(3).max(4000),
   evidenceChecksumSha256: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional(),
   administratorName: z.string().trim().max(300).nullable().optional(),
@@ -477,7 +519,9 @@ export function requiredIncidentNotificationTypes(args: {
   const result: IncidentNotificationType[] = []
   if (["work_accident", "commute_accident"].includes(args.eventType)) result.push("diat")
   if (args.eventType === "suspected_occupational_disease") result.push("diep")
-  if (args.isFatalOrSerious) result.push(...FATAL_OR_SERIOUS_LANES)
+  // INC-06: el accidente de trayecto no suspende la faena ni se avisa a la
+  // Inspección del Trabajo ni a la SEREMI (Compendio SUSESO); sólo lleva DIAT.
+  if (args.isFatalOrSerious && args.eventType !== "commute_accident") result.push(...FATAL_OR_SERIOUS_LANES)
   return result
 }
 
@@ -560,21 +604,36 @@ async function createNotificationLanes(client: IncidentClient, args: {
   responsibleUserId?: string | null
   administratorName?: string | null
   now: string
+  /**
+   * Aviso telefónico que la persona declaró haber hecho antes de guardar el
+   * reporte (INC-03). Los carriles de aviso inmediato nacen ya enviados, con
+   * esa hora y ese medio.
+   */
+  phoneNotice?: { at: string; channel: string } | null
 }) {
   const types = requiredIncidentNotificationTypes(args)
   if (types.length === 0) return
   const legalDeadline = incidentNotificationDeadline(args.knownAt)
-  await client.insert(preventionIncidentNotifications).values(types.map((type) => ({
-    id: `incn-${nanoid()}`,
-    incidentId: args.incidentId,
-    notificationType: type,
-    deadlineAt: type === "diat" || type === "diep" ? legalDeadline : (type === "restart_authorization" ? null : args.knownAt),
-    status: "pending",
-    administratorName: args.administratorName ?? null,
-    responsibleUserId: args.responsibleUserId ?? null,
-    createdAt: args.now,
-    updatedAt: args.now,
-  }))).onConflictDoNothing()
+  await client.insert(preventionIncidentNotifications).values(types.map((type) => {
+    const declared = args.phoneNotice && isImmediateNoticeType(type) ? args.phoneNotice : null
+    return {
+      id: `incn-${nanoid()}`,
+      incidentId: args.incidentId,
+      notificationType: type,
+      // Los avisos inmediatos (DT/SEREMI) no tienen plazo legal en horas: ver
+      // `IMMEDIATE_NOTICE_TYPES`. Sólo DIAT/DIEP llevan el plazo de 24 h.
+      deadlineAt: type === "diat" || type === "diep" ? legalDeadline : null,
+      status: declared ? "sent" : "pending",
+      sentAt: declared ? declared.at : null,
+      channel: declared ? declared.channel : null,
+      registeredAt: declared ? args.now : null,
+      evidenceReference: declared ? "Aviso declarado al reportar el evento; falta folio o nombre de quien atendió" : null,
+      administratorName: args.administratorName ?? null,
+      responsibleUserId: args.responsibleUserId ?? null,
+      createdAt: args.now,
+      updatedAt: args.now,
+    }
+  })).onConflictDoNothing()
 }
 
 async function updateNotificationAssignment(client: IncidentClient, args: {
@@ -607,7 +666,14 @@ export async function reportPreventionIncident(args: {
   requireAccess(args.access, permission)
   const input = reportIncidentSchema.parse(args.input)
   requireAccess(args.access, permission, input.worksiteId)
-  const fatalOrSerious = input.isFatalOrSerious || input.actualSeverity === "serious" || input.actualSeverity === "fatal"
+  const fatalOrSerious = input.isFatalOrSerious || input.actualSeverity === "serious" || input.actualSeverity === "fatal" || reportedSeriousByCriteria(input)
+  // Trayecto: los criterios no aplican y no se guardan.
+  const seriousCriteria = input.eventType === "commute_accident" ? null : input.seriousCriteria ?? null
+  const hasSeriousCriteria = seriousCriteria !== null && (meetsSeriousCriteria(seriousCriteria) || seriousCriteria.unsure === true)
+  // Aviso telefónico declarado sin conexión: se deja con el alta para que los carriles lo copien.
+  const phoneNotice = input.phoneNoticeAt
+    ? { at: input.phoneNoticeAt, channel: input.phoneNoticeChannel ?? "telefono" }
+    : null
 
   const result = await db.transaction(async (tx) => {
     // El sexo del padrón se copia al vincular: queda fijado en el incidente
@@ -639,6 +705,32 @@ export async function reportPreventionIncident(args: {
     const replayed = await replayOf()
     if (replayed) return replayed
 
+    /* Todo lo que puede fallar sin depender del insert se comprueba ANTES de
+     * tomar folio. La serie EV es una secuencia de Postgres (`next_document_code`
+     * → `nextval`), que por diseño NO se revierte con el rollback: tomar el folio
+     * dentro de la transacción no lo devuelve. Por eso se toma lo más tarde
+     * posible, y un alta fallida por reporte del buzón ya triado no lo consume. */
+    if (args.fromPublicReport) {
+      const [pendingReport] = await tx.select({ id: preventionIncidentPublicReports.id }).from(preventionIncidentPublicReports)
+        .where(and(
+          eq(preventionIncidentPublicReports.id, args.fromPublicReport.reportId),
+          eq(preventionIncidentPublicReports.status, "pending"),
+          eq(preventionIncidentPublicReports.worksiteId, input.worksiteId),
+        )).limit(1)
+      if (!pendingReport) throw new Error("El reporte ya fue triado o no existe.")
+    }
+
+    // Quién ordenó la suspensión y desde cuándo (INC-23): la hora declarada o la del alta.
+    let suspension: { suspendedAt: string; suspendedByUserId: string; suspendedByName: string | null } | null = null
+    if (input.operationsSuspended) {
+      const [actor] = await tx.select({ name: users.name }).from(users).where(eq(users.id, args.access.ctx.userId)).limit(1)
+      suspension = {
+        suspendedAt: input.suspendedAt && Date.parse(input.suspendedAt) < Date.parse(now) ? input.suspendedAt : now,
+        suspendedByUserId: args.access.ctx.userId,
+        suspendedByName: actor?.name ?? null,
+      }
+    }
+
     // Serie correlativa por año (EV-2026-0001). INC ya es la de los tickets de TI.
     const code = await nextCodeTx(tx, "EV", codeYear())
     const [created] = await tx.insert(preventionIncidents).values({
@@ -666,8 +758,10 @@ export async function reportPreventionIncident(args: {
       potentialSeverity: input.potentialSeverity,
       immediateMeasures: input.immediateMeasures ?? null,
       operationsSuspended: input.operationsSuspended,
+      ...(suspension ?? {}),
       evacuated: input.evacuated,
       isFatalOrSerious: fatalOrSerious,
+      seriousCriteria,
       source: input.offlineSync ? "offline_sync" : "platform",
       version: 1,
       createdAt: now,
@@ -738,6 +832,7 @@ export async function reportPreventionIncident(args: {
       isFatalOrSerious: fatalOrSerious,
       knownAt: input.knownAt,
       now,
+      phoneNotice,
     })
     await appendHistory(tx, {
       incidentId,
@@ -751,6 +846,9 @@ export async function reportPreventionIncident(args: {
         source: input.offlineSync ? "offline_sync" : "platform",
         peopleCount: input.people.length,
         fatalOrSerious,
+        ...(hasSeriousCriteria ? { seriousCriteria } : {}),
+        ...(suspension ? { suspendedAt: suspension.suspendedAt } : {}),
+        ...(phoneNotice ? { phoneNotice } : {}),
         // Sin esto, un reporte encolado en terreno y sincronizado días después
         // era indistinguible de un incumplimiento real del plazo de 24 h.
         ...(input.queuedAt ? { queuedAt: input.queuedAt } : {}),
@@ -758,7 +856,9 @@ export async function reportPreventionIncident(args: {
       createdAt: now,
     })
 
-    return { incident: created, idempotentReplay: false }
+    // `phoneNotice`: aviso telefónico declarado en el alta (hora y medio). No se
+    // escribe en los carriles aquí; quien los gestiona lo copia desde este valor.
+    return { incident: created, idempotentReplay: false, phoneNotice }
   })
 
   // Auto-acreditación PDTP: Actividades 66, 67 siempre; 68-75,77,78 filtradas
@@ -998,7 +1098,10 @@ export async function listPreventionIncidents(args: IncidentListFilters & {
     actualSeverity: preventionIncidents.actualSeverity,
     potentialSeverity: preventionIncidents.potentialSeverity,
     isFatalOrSerious: preventionIncidents.isFatalOrSerious,
+    operationsSuspended: preventionIncidents.operationsSuspended,
     hasOverdueNotifications: sql<boolean>`exists (select 1 from ${preventionIncidentNotifications} notification_lane where notification_lane.incident_id = ${preventionIncidents.id} and notification_lane.status = 'overdue')`,
+    // Carriles de aviso, para decidir en el servidor «qué falta» (INC-14).
+    noticeLanes: sql<Array<{ notificationType: string; status: string; deadlineAt: string | null; sentAt: string | null }>>`coalesce((select json_agg(json_build_object('notificationType', lane.notification_type, 'status', lane.status, 'deadlineAt', lane.deadline_at, 'sentAt', lane.sent_at) order by lane.notification_type) from ${preventionIncidentNotifications} lane where lane.incident_id = ${preventionIncidents.id}), '[]'::json)`,
     source: preventionIncidents.source,
     version: preventionIncidents.version,
   }).from(preventionIncidents)
@@ -1204,19 +1307,37 @@ export async function triagePreventionIncident(args: {
     const incident = await findIncidentForMutation(tx, input.incidentId)
     requireAccess(args.access, "prevention:incidents:triage", incident.worksiteId)
     if (incident.status !== "reported") throw new Error("El incidente ya fue sometido a triage.")
-    if (input.isFatalOrSerious && !input.operationsSuspended) throw new Error("Un evento fatal/grave exige suspensión de la operación.")
+    // INC-06: el accidente de trayecto no exige suspender la faena.
+    if (input.isFatalOrSerious && incident.eventType !== "commute_accident" && !input.operationsSuspended) throw new Error("Un evento fatal/grave exige suspensión de la operación.")
     if (input.notificationResponsibleUserId) {
       const [responsible] = await tx.select({ id: users.id }).from(users)
         .where(and(eq(users.id, input.notificationResponsibleUserId), eq(users.isActive, true))).limit(1)
       if (!responsible) throw new Error("El responsable de notificación no existe o está inactivo.")
     }
     const now = nowIso()
+    // INC-23: hora y responsable de la suspensión. Si el reporte ya la traía se
+    // conserva (es la hora real); si no, la que se declara aquí o la del triage.
+    let suspension: { suspendedAt: string | null; suspendedByUserId: string | null; suspendedByName: string | null }
+    if (!input.operationsSuspended) {
+      suspension = { suspendedAt: null, suspendedByUserId: null, suspendedByName: null }
+    } else {
+      const suspendedAt = input.suspendedAt ?? incident.suspendedAt ?? now
+      if (Date.parse(suspendedAt) < Date.parse(incident.occurredAt)) throw new Error("La suspensión no puede ser anterior a la ocurrencia del evento.")
+      const [actor] = await tx.select({ name: users.name }).from(users).where(eq(users.id, args.access.ctx.userId)).limit(1)
+      const keepsPrevious = !input.suspendedAt && incident.suspendedAt
+      suspension = {
+        suspendedAt,
+        suspendedByUserId: keepsPrevious ? incident.suspendedByUserId : args.access.ctx.userId,
+        suspendedByName: input.suspendedByName?.trim() || (keepsPrevious ? incident.suspendedByName : null) || actor?.name || null,
+      }
+    }
     const [updated] = await tx.update(preventionIncidents).set({
       status: "triage",
       actualSeverity: input.actualSeverity,
       potentialSeverity: input.potentialSeverity,
       isFatalOrSerious: input.isFatalOrSerious,
       operationsSuspended: input.operationsSuspended,
+      ...suspension,
       evacuated: input.evacuated,
       immediateMeasures: input.immediateMeasures,
       triagedAt: now,
@@ -1269,6 +1390,7 @@ export async function triagePreventionIncident(args: {
         potentialSeverity: input.potentialSeverity,
         isFatalOrSerious: input.isFatalOrSerious,
         operationsSuspended: input.operationsSuspended,
+        ...(suspension.suspendedAt ? { suspendedAt: suspension.suspendedAt, suspendedByName: suspension.suspendedByName } : {}),
         evacuated: input.evacuated,
         notificationResponsibleUserId: input.notificationResponsibleUserId ?? null,
         ...(releasedNotificationLanes.length > 0 ? { releasedNotificationLanes } : {}),
@@ -1642,12 +1764,25 @@ export async function recordPreventionIncidentNotification(args: {
       eq(preventionIncidentNotifications.incidentId, incident.id),
       eq(preventionIncidentNotifications.notificationType, input.notificationType),
     )).limit(1)
-    if (!lane) throw new Error("La denuncia/notificación no aplica a este incidente.")
+    if (!lane) throw new Error("El aviso no aplica a este incidente.")
+    // INC-04: la hora real del aviso no puede ser anterior a que se conoció el evento.
+    if (Date.parse(input.sentAt) < Date.parse(incident.knownAt)) {
+      throw new Error("La hora del aviso no puede ser anterior a la hora en que se conoció el evento.")
+    }
     const now = nowIso()
-    const wasLate = Boolean(lane.deadlineAt && new Date(input.sentAt).getTime() > new Date(lane.deadlineAt).getTime())
+    // Los avisos inmediatos (DT/SEREMI) no tienen plazo en horas: nunca «fuera de plazo».
+    // Un carril antiguo puede traer `deadlineAt = knownAt`; se ignora igual.
+    const wasLate = !isImmediateNoticeType(lane.notificationType)
+      && Boolean(lane.deadlineAt && new Date(input.sentAt).getTime() > new Date(lane.deadlineAt).getTime())
     await tx.update(preventionIncidentNotifications).set({
       status: "sent",
       sentAt: input.sentAt,
+      // La hora de registro va aparte de la hora del aviso: un aviso hecho a las
+      // 10:05 y anotado a las 16:40 conserva las dos.
+      registeredAt: now,
+      channel: input.channel ?? lane.channel,
+      notifiedByName: input.notifiedByName?.trim() || lane.notifiedByName,
+      receivedByName: input.receivedByName?.trim() || lane.receivedByName,
       evidenceReference: input.evidenceReference,
       evidenceChecksumSha256: input.evidenceChecksumSha256 ?? null,
       administratorName: input.administratorName ?? lane.administratorName,
@@ -1667,6 +1802,10 @@ export async function recordPreventionIncidentNotification(args: {
       changeSet: {
         type: lane.notificationType,
         sentAt: input.sentAt,
+        registeredAt: now,
+        channel: input.channel ?? null,
+        notifiedByName: input.notifiedByName ?? null,
+        receivedByName: input.receivedByName ?? null,
         deadlineAt: lane.deadlineAt,
         wasLate,
         before: { sentAt: lane.sentAt, evidenceReference: lane.evidenceReference, evidenceChecksumSha256: lane.evidenceChecksumSha256 },
@@ -1682,6 +1821,56 @@ export async function recordPreventionIncidentNotification(args: {
   }
 
   return updated
+}
+
+const mandanteLaneSchema = z.object({
+  incidentId: z.string().min(1),
+  expectedVersion: z.number().int().positive(),
+})
+
+/**
+ * Agrega el carril OPCIONAL «Aviso al mandante». No es obligatorio, no tiene
+ * plazo legal y no bloquea el cierre (el contrato con la empresa mandante puede
+ * exigirlo: [MANDANTE]). Idempotente por el índice único (incidente, tipo).
+ */
+export async function addPreventionIncidentMandanteLane(args: {
+  input: unknown
+  access: IncidentAccess
+}) {
+  requireAccess(args.access, "prevention:incidents:notify")
+  const input = mandanteLaneSchema.parse(args.input)
+  return db.transaction(async (tx) => {
+    const incident = await findIncidentForMutation(tx, input.incidentId)
+    requireAccess(args.access, "prevention:incidents:notify", incident.worksiteId)
+    const [existing] = await tx.select({ id: preventionIncidentNotifications.id }).from(preventionIncidentNotifications).where(and(
+      eq(preventionIncidentNotifications.incidentId, incident.id),
+      eq(preventionIncidentNotifications.notificationType, "mandante"),
+    )).limit(1)
+    if (existing) throw new Error("El aviso al mandante ya está agregado.")
+    const now = nowIso()
+    await tx.insert(preventionIncidentNotifications).values({
+      id: `incn-${nanoid()}`,
+      incidentId: incident.id,
+      notificationType: "mandante",
+      deadlineAt: null,
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    })
+    const [updated] = await tx.update(preventionIncidents).set({
+      version: sql`${preventionIncidents.version} + 1`, updatedAt: now,
+    }).where(and(eq(preventionIncidents.id, incident.id), eq(preventionIncidents.version, input.expectedVersion))).returning()
+    if (!updated) throw new Error("El incidente cambió; recarga e intenta nuevamente.")
+    await appendHistory(tx, {
+      incidentId: incident.id,
+      changeType: "notification",
+      actorUserId: args.access.ctx.userId,
+      reason: "Aviso al mandante agregado",
+      changeSet: { type: "mandante", added: true },
+      createdAt: now,
+    })
+    return updated
+  })
 }
 
 export async function authorizePreventionIncidentRestart(args: {
@@ -1824,8 +2013,25 @@ export async function markOverdueIncidentNotifications(args: {
   const due = await client.select().from(preventionIncidentNotifications).where(and(
     inArray(preventionIncidentNotifications.status, ["pending", "overdue"]),
     lte(preventionIncidentNotifications.deadlineAt, now),
+    // Un carril de aviso inmediato antiguo puede traer `deadlineAt = knownAt`: no es un plazo.
+    not(inArray(preventionIncidentNotifications.notificationType, [...IMMEDIATE_NOTICE_TYPES])),
   ))
   const newlyOverdue = due.filter((lane) => lane.status === "pending")
+  // INC-22: escalamiento interno [BP] del aviso inmediato que sigue sin registrarse
+  // a la hora (`IMMEDIATE_NOTICE_ESCALATION_MINUTES`) de conocerse el evento.
+  const escalationCutoff = new Date(Date.parse(now) - IMMEDIATE_NOTICE_ESCALATION_MINUTES * 60_000).toISOString()
+  const immediateRows = await client.select({ lane: preventionIncidentNotifications }).from(preventionIncidentNotifications)
+    .innerJoin(preventionIncidents, eq(preventionIncidents.id, preventionIncidentNotifications.incidentId))
+    .where(and(
+      inArray(preventionIncidentNotifications.status, ["pending", "overdue"]),
+      inArray(preventionIncidentNotifications.notificationType, [...IMMEDIATE_NOTICE_TYPES]),
+      lte(preventionIncidents.knownAt, escalationCutoff),
+      ne(preventionIncidents.status, "closed"),
+    ))
+  for (const { lane } of immediateRows) {
+    due.push(lane)
+    if (lane.status === "pending") newlyOverdue.push(lane)
+  }
   for (const lane of newlyOverdue) {
     await client.update(preventionIncidentNotifications).set({
       status: "overdue",

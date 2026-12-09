@@ -7,6 +7,7 @@ import {
   putRe20OfflineDraft,
   type OfflineDraft,
 } from "@/lib/prevention/re20-offline-drafts"
+import type { NotificationChannel, SeriousCriteria } from "@/lib/prevention/incidents"
 import { clearLegacyIncidentReports, listLegacyIncidentReports } from "./offline-incident-queue-legacy"
 
 export interface QueuedPerson {
@@ -36,6 +37,13 @@ export interface OfflineIncidentReport {
   operationsSuspended: boolean
   evacuated: boolean
   isFatalOrSerious: boolean
+  /** Criterios de grave marcados (INC-02). Opcional: lo guardado antes de este campo no lo trae. */
+  seriousCriteria?: SeriousCriteria | null
+  /** Cuándo se suspendió la operación (INC-23): al guardar, no al sincronizar. */
+  suspendedAt?: string | null
+  /** Aviso telefónico que la persona declaró haber hecho antes de guardar (INC-03). */
+  phoneNoticeAt?: string | null
+  phoneNoticeChannel?: NotificationChannel | null
   offlineSync: boolean
   queuedAt?: string
   people: QueuedPerson[]

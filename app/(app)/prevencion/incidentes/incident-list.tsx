@@ -43,6 +43,13 @@ type IncidentListItem = {
   potentialSeverity: string
   isFatalOrSerious: boolean
   hasOverdueNotifications: boolean
+  operationsSuspended: boolean
+  /** Qué falta, en infinitivo, decidido en el servidor (TB3). `null` si no queda nada. */
+  nextAction: string | null
+  nextActionDetail: string | null
+  nextActionUrgent: boolean
+  /** Hora de los avisos inmediatos ya hechos a la autoridad. */
+  noticeTimes: string[]
   source: string
   version: number
 }
@@ -64,7 +71,21 @@ const COLUMNS = [
   { key: "occurredAt", label: "Ocurrencia", sortable: true },
   { key: "actualSeverity", label: "Gravedad", sortable: true },
   { key: "status", label: "Estado", sortable: true },
+  { key: "nextAction", label: "Qué falta", sortable: false },
 ]
+
+function NextActionCell({ incident }: { incident: Pick<IncidentListItem, "nextAction" | "nextActionDetail" | "nextActionUrgent" | "noticeTimes" | "isFatalOrSerious" | "operationsSuspended"> }) {
+  return (
+    <div className="space-y-1">
+      {incident.isFatalOrSerious && incident.operationsSuspended && <MetaBadge meta={{ label: "Operación suspendida", variant: "danger" }} />}
+      {incident.nextAction
+        ? <p className={incident.nextActionUrgent ? "text-sm font-medium text-[var(--color-danger-ink)]" : "text-sm"}>{incident.nextAction}</p>
+        : <p className="text-sm text-[var(--color-text-subtle)]">Nada pendiente</p>}
+      {incident.nextActionDetail && <p className="text-xs text-[var(--color-text-subtle)]">{incident.nextActionDetail}</p>}
+      {incident.noticeTimes.length > 0 && <p className="text-xs text-[var(--color-text-subtle)]">Avisado · {incident.noticeTimes.join(" · ")}</p>}
+    </div>
+  )
+}
 
 export function IncidentList({ incidents, worksites, counts, statusCounts, canReport, indicatorContext }: Props) {
   const { getFilter, setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
@@ -161,6 +182,9 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
               <ResponsiveDataListField label="Gravedad">
                 <MetaBadge meta={{ label: `${INCIDENT_SEVERITY_LABELS[incident.actualSeverity] ?? incident.actualSeverity}`, variant: incident.isFatalOrSerious ? "danger" : "default" }} />
               </ResponsiveDataListField>
+              <ResponsiveDataListField label="Qué falta">
+                <NextActionCell incident={incident} />
+              </ResponsiveDataListField>
             </ResponsiveDataListCard>
           )
         }}
@@ -172,6 +196,7 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
               <TableCell><p className="tabular-nums">{formatDateTime(incident.occurredAt)}</p><p className="max-w-56 truncate text-xs text-[var(--color-text-subtle)]">{incident.location}</p></TableCell>
               <TableCell><MetaBadge meta={{ label: `${INCIDENT_SEVERITY_LABELS[incident.actualSeverity] ?? incident.actualSeverity}`, variant: incident.isFatalOrSerious ? "danger" : "default" }} /><p className="mt-1 text-xs text-[var(--color-text-subtle)]">Potencial {INCIDENT_SEVERITY_LABELS[incident.potentialSeverity] ?? incident.potentialSeverity}</p></TableCell>
               <TableCell><MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} />{incident.hasOverdueNotifications && <p className="mt-1 text-xs font-medium text-[var(--color-danger-ink)]">Plazo legal vencido</p>}</TableCell>
+              <TableCell><NextActionCell incident={incident} /></TableCell>
             </TableRow>
           )
         }}

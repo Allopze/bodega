@@ -216,9 +216,77 @@ describe("IncidentReportForm", () => {
     fireEvent.click(screen.getByRole("combobox", { name: "Gravedad real conocida" }))
     fireEvent.click(await screen.findByRole("option", { name: "Grave" }))
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("suspende la operación y documenta las medidas inmediatas")
+    // La tarjeta de emergencia reemplaza al aviso amarillo (INC-01).
+    expect(await screen.findByRole("alert")).toHaveTextContent("600 42 000 22")
+    expect(screen.getByRole("link", { name: /Llamar al 600 42 000 22/ })).toHaveAttribute("href", "tel:6004200022")
     expect(screen.getByLabelText(/Medidas inmediatas/)).toBeRequired()
     expect((screen.getByRole("checkbox", { name: "Operación suspendida" }) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it("sin gravedad ni criterios no muestra la tarjeta de emergencia", () => {
+    renderForm()
+    expect(screen.queryByRole("link", { name: /Llamar al 600 42 000 22/ })).toBeNull()
+  })
+
+  it("un criterio de grave sin lesión muestra la tarjeta, exige medidas, suspende y se envía", async () => {
+    reportPreventionIncidentAction.mockResolvedValue({ ok: true, message: "Incidente reportado", incidentId: "inc-1" })
+    const { container } = renderForm()
+    fireEvent.click(screen.getByRole("checkbox", { name: /Caída de más de 1,8 m/ }))
+
+    expect(await screen.findByRole("link", { name: /Llamar al 600 42 000 22/ })).toHaveAttribute("href", "tel:6004200022")
+    expect(screen.getByLabelText(/Medidas inmediatas/)).toBeRequired()
+    expect((screen.getByRole("checkbox", { name: "Operación suspendida" }) as HTMLInputElement).checked).toBe(true)
+
+    fireEvent.change(screen.getByLabelText(/Medidas inmediatas/), { target: { value: "Se detuvo la faena y se aisló la zona" } })
+    fireEvent.submit(container.querySelector("form")!)
+    await waitFor(() => expect(reportPreventionIncidentAction).toHaveBeenCalled())
+    const payload = reportPreventionIncidentAction.mock.calls.at(-1)![0]
+    expect(payload).toMatchObject({
+      isFatalOrSerious: true,
+      operationsSuspended: true,
+      seriousCriteria: { fallOver18m: true },
+    })
+    expect(typeof payload.suspendedAt).toBe("string")
+  })
+
+  it("«No lo sé» muestra la tarjeta sin exigir medidas", async () => {
+    renderForm()
+    fireEvent.click(screen.getByRole("checkbox", { name: /No lo sé: avisar a Prevención ahora/ }))
+    expect(await screen.findByRole("link", { name: /Llamar al 600 42 000 22/ })).toBeTruthy()
+    expect(screen.getByLabelText(/Medidas inmediatas/)).not.toBeRequired()
+  })
+
+  it("en accidente de trayecto no pregunta por criterios ni muestra la tarjeta", async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    renderForm()
+    fireEvent.click(screen.getByRole("combobox", { name: "Tipo de evento" }))
+    fireEvent.click(await screen.findByRole("option", { name: "Accidente de trayecto" }))
+    expect(screen.queryByRole("checkbox", { name: /Caída de más de 1,8 m/ })).toBeNull()
+    expect(screen.queryByRole("link", { name: /Llamar al 600 42 000 22/ })).toBeNull()
+  })
+
+  it("sin conexión con un grave muestra la tarjeta y guarda la hora de la llamada declarada", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    try {
+      const { container } = renderForm()
+      fireEvent.click(screen.getByRole("checkbox", { name: /Amputación/ }))
+      expect(await screen.findByText(/no reemplaza el aviso por teléfono/)).toBeTruthy()
+      fireEvent.click(screen.getByRole("checkbox", { name: "Ya llamé por teléfono" }))
+      fireEvent.change(screen.getByLabelText("Hora de la llamada"), { target: { value: "09:30" } })
+      fireEvent.change(screen.getByLabelText(/Medidas inmediatas/), { target: { value: "Se detuvo la faena y se aisló la zona" } })
+      fireEvent.submit(container.querySelector("form")!)
+      await waitFor(() => expect(queueIncidentReport).toHaveBeenCalled())
+      const queued = (queueIncidentReport.mock.calls as unknown as Array<[string, Record<string, unknown>]>).at(-1)![1]
+      expect(queued.phoneNoticeChannel).toBe("telefono")
+      expect(typeof queued.phoneNoticeAt).toBe("string")
+    } finally {
+      onLine.mockRestore()
+    }
+  })
+
+  it("precarga la razón social recibida", () => {
+    render(<IncidentReportForm worksites={[{ id: "w1", name: "Faena Norte", code: "FN" }]} defaultDate="2026-08-07" defaultTime="10:00" userId="user-test" defaultCompanyName="Servicios Chome" />)
+    expect((screen.getByLabelText(/Empresa o empleador/) as HTMLInputElement).value).toBe("Servicios Chome")
   })
 
   it("descartar un reporte guardado pide confirmar y dice qué se pierde antes de borrarlo", async () => {

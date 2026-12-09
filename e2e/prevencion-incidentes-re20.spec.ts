@@ -404,7 +404,7 @@ test.describe.serial("RE-20 — accidente con tiempo perdido, de punta a punta",
     await expect(cabecera.getByText("En triage")).toBeVisible({ timeout: 30_000 })
 
     // El triage abre los carriles legales (DIAT/DIEP): el caso ya los lista en su panel lateral.
-    await expect(page.getByRole("heading", { name: "Carriles legales" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Avisos legales" })).toBeVisible()
 
     await expect(textoVisible(page, "Siguiente etapa: Medidas inmediatas")).toBeVisible()
     await waitForToastsToClear(page)
@@ -1368,7 +1368,7 @@ test.describe("RE-20 — DIAT", () => {
     // El triage abre los carriles legales: el de la DIAT nace «Pendiente».
     await abrirCaso(page, id)
     await hacerTriage(page)
-    const carriles = page.locator("section").filter({ has: page.getByRole("heading", { name: "Carriles legales" }) })
+    const carriles = page.locator("section").filter({ has: page.getByRole("heading", { name: "Avisos legales" }) })
     const carrilDiat = carriles.getByRole("listitem").filter({ hasText: /diat/i })
     await expect(carrilDiat).toHaveCount(1)
     await expect(carrilDiat).toContainText("Pendiente")

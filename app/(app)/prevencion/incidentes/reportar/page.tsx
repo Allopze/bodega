@@ -5,6 +5,7 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { listIncidentWorksites } from "@/lib/services/prevention-incidents"
+import { getCompanyProfile } from "@/lib/services/system-settings"
 import { todayInChile } from "@/lib/utils"
 import { IncidentReportForm } from "./incident-report-form"
 import { Re20PwaRegister } from "@/components/pwa/re20-pwa-register"
@@ -25,6 +26,9 @@ export default async function ReportIncidentPage() {
     scope: resolveWorksiteScope(session),
     permissions: session.user.permissions,
   }, "prevention:incidents:report")
+  // «Empresa o empleador»: las faenas no guardan razón social, así que se precarga la de
+  // la empresa (perfil de la organización); la persona la corrige si reporta por otra.
+  const defaultCompanyName = (await getCompanyProfile().catch(() => null))?.name ?? ""
   const now = new Date()
   const defaultDate = todayInChile(now)
   const defaultTime = CHILE_TIME_FORMAT.format(now)
@@ -42,7 +46,7 @@ export default async function ReportIncidentPage() {
           { label: "Reportar" },
         ]} />}
       />
-      <IncidentReportForm worksites={worksites} defaultDate={defaultDate} defaultTime={defaultTime} userId={session.user.id} />
+      <IncidentReportForm worksites={worksites} defaultDate={defaultDate} defaultTime={defaultTime} userId={session.user.id} defaultCompanyName={defaultCompanyName} />
     </PageContainer>
   )
 }

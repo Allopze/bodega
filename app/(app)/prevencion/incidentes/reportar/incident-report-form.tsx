@@ -27,6 +27,8 @@ import {
 } from "./offline-incident-queue"
 import { putRe20OfflineDraft } from "@/lib/prevention/re20-offline-drafts"
 import { cardSurface } from "@/components/ui/card"
+import { EmergencyCallCard } from "@/components/prevention/emergency-call-card"
+import { SERIOUS_CRITERIA, meetsSeriousCriteria, type SeriousCriteria } from "@/lib/prevention/incidents"
 
 interface WorksiteOption {
   id: string
@@ -68,7 +70,14 @@ function localDateTimeToIso(date: string, time: string) {
   return value.toISOString()
 }
 
-export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId, offlineOnly = false }: { worksites: WorksiteOption[]; defaultDate: string; defaultTime: string; userId: string; offlineOnly?: boolean }) {
+/** Hora local de hoy (HH:MM); si queda en el futuro, es de ayer: «llamé a las 23:50» dicho a las 00:10. */
+function phoneNoticeIso(date: string, time: string) {
+  const value = new Date(localDateTimeToIso(date, time))
+  if (value.getTime() > Date.now()) value.setDate(value.getDate() - 1)
+  return value.toISOString()
+}
+
+export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId, offlineOnly = false, defaultCompanyName = "" }: { worksites: WorksiteOption[]; defaultDate: string; defaultTime: string; userId: string; offlineOnly?: boolean; defaultCompanyName?: string }) {
   const router = useRouter()
   const isOnline = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, getServerOnlineSnapshot)
   const [pending, startTransition] = useTransition()
@@ -83,6 +92,10 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
   const [operationsSuspended, setOperationsSuspended] = useState(false)
   const [evacuated, setEvacuated] = useState(false)
   const [hasPerson, setHasPerson] = useState(false)
+  const [criteria, setCriteria] = useState<SeriousCriteria>({})
+  // Aviso por teléfono que la persona declara antes de guardar sin conexión (INC-03).
+  const [phoneCalled, setPhoneCalled] = useState(false)
+  const [phoneTime, setPhoneTime] = useState(defaultTime)
   const [queued, setQueued] = useState(0)
   const [rejected, setRejected] = useState(0)
   const [queuedEntries, setQueuedEntries] = useState<QueueEntry[]>([])
@@ -139,10 +152,10 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
     void putRe20OfflineDraft(userId, {
       id: "incident-report-config",
       kind: "incident_report_config",
-      payload: { worksites, defaultDate, defaultTime },
+      payload: { worksites, defaultDate, defaultTime, defaultCompanyName },
       attempts: 0,
     }).catch(() => {})
-  }, [userId, offlineOnly, worksites, defaultDate, defaultTime])
+  }, [userId, offlineOnly, worksites, defaultDate, defaultTime, defaultCompanyName])
 
   // Si la página se abre ya con conexión, el evento "online" nunca dispara: un
   // reporte guardado en una sesión anterior quedaba en IndexedDB sin enviar y
@@ -159,6 +172,18 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
     return () => { cancelled = true }
   }, [userId, offlineOnly, refreshLocalQueue, synchronize])
 
+  // Trayecto: los criterios de grave no aplican y la tarjeta de emergencia no se muestra.
+  const askCriteria = eventType !== "commute_accident"
+  const criteriaMet = askCriteria && meetsSeriousCriteria(criteria)
+  const gravesOSerio = ["serious", "fatal"].includes(actualSeverity) || criteriaMet
+  const showEmergencyCard = askCriteria && (gravesOSerio || criteria.unsure === true)
+
+  function toggleCriterion(key: keyof SeriousCriteria, checked: boolean) {
+    setCriteria((current) => ({ ...current, [key]: checked }))
+    // Un criterio es un grave: la operación se detiene, igual que al elegir «Grave».
+    if (checked && key !== "unsure") setOperationsSuspended(true)
+  }
+
   // `onSubmit` y no `action=`: React 19 pide el reset del formulario ANTES de
   // correr la acción, así que con `action={handleSubmit}` un rechazo del
   // servidor ({ ok: false }: hora de conocimiento anterior a la ocurrencia,
@@ -174,7 +199,9 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
     const formData = new FormData(form)
     startTransition(async () => {
       try {
-        const fatalOrSerious = ["serious", "fatal"].includes(actualSeverity)
+        const fatalOrSerious = ["serious", "fatal"].includes(actualSeverity) || criteriaMet
+        const sendCriteria = askCriteria && (criteriaMet || criteria.unsure === true)
+        const declaredPhoneNotice = (offlineOnly || !navigator.onLine) && showEmergencyCard && phoneCalled && phoneTime
         const personLabel = String(formData.get("personLabel") ?? "").trim()
         const personEmployer = String(formData.get("personEmployer") ?? "").trim()
         const payload: OfflineIncidentReport = {
@@ -192,6 +219,10 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           operationsSuspended,
           evacuated,
           isFatalOrSerious: fatalOrSerious,
+          seriousCriteria: sendCriteria ? criteria : null,
+          suspendedAt: operationsSuspended ? new Date().toISOString() : null,
+          phoneNoticeAt: declaredPhoneNotice ? phoneNoticeIso(defaultDate, phoneTime) : null,
+          phoneNoticeChannel: declaredPhoneNotice ? "telefono" : null,
           offlineSync: offlineOnly || !navigator.onLine,
           people: hasPerson && personLabel && personEmployer ? [{
             displayLabel: personLabel,
@@ -247,7 +278,6 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
 
   const offlineMode = offlineOnly || !isOnline
   const pendingLabel = `${queued} ${queued === 1 ? "reporte guardado" : "reportes guardados"} en este equipo`
-  const gravesOSerio = ["serious", "fatal"].includes(actualSeverity)
   const gravesSinSuspender = gravesOSerio && !operationsSuspended
 
   return (
@@ -329,15 +359,13 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
         }}
       />
 
+      {/* Lo urgente va arriba (INC-15): faena, tipo, gravedad, medidas y suspensión antes de los campos descriptivos largos. */}
       <section className={cn(cardSurface(), "grid gap-4 p-4 md:grid-cols-2")}>
-        <Field label="Faena" htmlFor="incident-worksite" required>
+        <Field label="Faena" htmlFor="incident-worksite" required className="md:col-span-2">
           <Select value={worksiteId} onValueChange={setWorksiteId} required>
             <SelectTrigger id="incident-worksite" aria-label="Faena"><SelectValue placeholder="Seleccionar faena" /></SelectTrigger>
             <SelectContent>{worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name} · {worksite.code}</SelectItem>)}</SelectContent>
           </Select>
-        </Field>
-        <Field label="Empresa o empleador" htmlFor="incident-company" required>
-          <Input id="incident-company" name="companyName" required minLength={2} placeholder="Razón social" />
         </Field>
         <Field label="Tipo de evento" htmlFor="incident-type" required className="md:col-span-2">
           <Select value={eventType} onValueChange={(value) => setEventType(value as typeof eventType)} required>
@@ -345,44 +373,45 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
             <SelectContent>{EVENT_TYPES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
           </Select>
         </Field>
-        <Field label="Ocurrencia" required className="md:col-span-2">
-          <div className="grid grid-cols-[1fr_7rem] gap-2">
-            <DatePicker ariaLabel="Fecha de ocurrencia" value={occurredDate} onChange={setOccurredDate} max={defaultDate} />
-            <Input aria-label="Hora de ocurrencia" type="time" value={occurredTime} onChange={(event) => setOccurredTime(event.target.value)} required />
+        {askCriteria && (
+          <fieldset className="space-y-2 md:col-span-2">
+            <legend className="text-sm font-medium text-[var(--color-text)]">¿Ocurrió alguna de estas situaciones?</legend>
+            <p className="text-xs text-[var(--color-text-subtle)]">Marca las que apliquen, aunque nadie parezca lesionado: el evento se trata como grave.</p>
+            {SERIOUS_CRITERIA.map((criterion) => (
+              <Checkbox
+                key={criterion.key}
+                label={criterion.label}
+                checked={criteria[criterion.key] === true}
+                onChange={(event) => toggleCriterion(criterion.key, event.target.checked)}
+              />
+            ))}
+            <Checkbox
+              label="No lo sé: avisar a Prevención ahora"
+              checked={criteria.unsure === true}
+              onChange={(event) => toggleCriterion("unsure", event.target.checked)}
+            />
+          </fieldset>
+        )}
+        {showEmergencyCard ? (
+          <div className="space-y-3 md:col-span-2">
+            <EmergencyCallCard variant={offlineMode ? "offline" : "report"} />
+            {offlineMode && (
+              <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
+                <Checkbox label="Ya llamé por teléfono" checked={phoneCalled} onChange={(event) => setPhoneCalled(event.target.checked)} />
+                {phoneCalled && (
+                  <Field label="Hora de la llamada" helper="Se guarda con el reporte para que Prevención registre el aviso.">
+                    <Input aria-label="Hora de la llamada" type="time" value={phoneTime} onChange={(event) => setPhoneTime(event.target.value)} required className="w-32" />
+                  </Field>
+                )}
+              </div>
+            )}
           </div>
-        </Field>
-        <details
-          className="space-y-2 rounded-lg border border-[var(--color-border)] px-3 py-2 md:col-span-2"
-          onToggle={(event) => setKnownLater(event.currentTarget.open)}
-        >
-          <summary className="min-h-11 cursor-pointer text-sm font-medium text-[var(--color-text)] sm:min-h-0">
-            Lo supiste después
-            <span className="mt-0.5 block text-xs font-normal text-[var(--color-text-subtle)]">
-              Por defecto, la empresa lo conoce en el momento de la ocurrencia. Ábrelo sólo si se enteró más tarde.
-            </span>
-          </summary>
-          <Field label="Conocimiento" required>
-            <div className="grid grid-cols-[1fr_7rem] gap-2">
-              <DatePicker ariaLabel="Fecha de conocimiento" value={knownDate} onChange={setKnownDate} max={defaultDate} />
-              <Input aria-label="Hora de conocimiento" type="time" value={knownTime} onChange={(event) => setKnownTime(event.target.value)} required />
-            </div>
-          </Field>
-        </details>
-        <Field label="Lugar exacto" htmlFor="incident-location" required className="md:col-span-2">
-          <Input id="incident-location" name="location" required minLength={2} placeholder="Área, frente o referencia operacional" />
-        </Field>
-        <Field label="¿Qué ocurrió?" htmlFor="incident-narrative" required className="md:col-span-2">
-          <Textarea id="incident-narrative" name="initialNarrative" required minLength={10} rows={5} placeholder="Relato factual inicial, sin conclusiones ni diagnósticos" />
-        </Field>
-      </section>
-
-      <section className={cn(cardSurface(), "grid gap-4 p-4 md:grid-cols-2")}>
-        {gravesOSerio && (
+        ) : gravesOSerio ? (
           <Callout tone="warning" role="alert" className="md:col-span-2">
             Gravedad grave o fatal: suspende la operación y documenta las medidas inmediatas.
             {!gravesSinSuspender && " Dejamos marcada «Operación suspendida»."}
           </Callout>
-        )}
+        ) : null}
         <Field label="Gravedad real conocida">
           <Select value={actualSeverity} onValueChange={(value) => { setActualSeverity(value as OfflineIncidentReport["actualSeverity"]); if (["serious", "fatal"].includes(value)) setOperationsSuspended(true) }}>
             <SelectTrigger aria-label="Gravedad real conocida"><SelectValue /></SelectTrigger>
@@ -419,6 +448,41 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
         </Field>
         <Checkbox label="Operación suspendida" checked={operationsSuspended} onChange={(event) => setOperationsSuspended(event.target.checked)} />
         <Checkbox label="Hubo evacuación" checked={evacuated} onChange={(event) => setEvacuated(event.target.checked)} />
+      </section>
+
+      <section className={cn(cardSurface(), "grid gap-4 p-4 md:grid-cols-2")}>
+        <Field label="Ocurrencia" required className="md:col-span-2">
+          <div className="grid grid-cols-[1fr_7rem] gap-2">
+            <DatePicker ariaLabel="Fecha de ocurrencia" value={occurredDate} onChange={setOccurredDate} max={defaultDate} />
+            <Input aria-label="Hora de ocurrencia" type="time" value={occurredTime} onChange={(event) => setOccurredTime(event.target.value)} required />
+          </div>
+        </Field>
+        <details
+          className="space-y-2 rounded-lg border border-[var(--color-border)] px-3 py-2 md:col-span-2"
+          onToggle={(event) => setKnownLater(event.currentTarget.open)}
+        >
+          <summary className="min-h-11 cursor-pointer text-sm font-medium text-[var(--color-text)] sm:min-h-0">
+            Lo supiste después
+            <span className="mt-0.5 block text-xs font-normal text-[var(--color-text-subtle)]">
+              Por defecto, la empresa lo conoce en el momento de la ocurrencia. Ábrelo sólo si se enteró más tarde.
+            </span>
+          </summary>
+          <Field label="Conocimiento" required>
+            <div className="grid grid-cols-[1fr_7rem] gap-2">
+              <DatePicker ariaLabel="Fecha de conocimiento" value={knownDate} onChange={setKnownDate} max={defaultDate} />
+              <Input aria-label="Hora de conocimiento" type="time" value={knownTime} onChange={(event) => setKnownTime(event.target.value)} required />
+            </div>
+          </Field>
+        </details>
+        <Field label="Empresa o empleador" htmlFor="incident-company" required className="md:col-span-2">
+          <Input id="incident-company" name="companyName" required minLength={2} placeholder="Razón social" defaultValue={defaultCompanyName} />
+        </Field>
+        <Field label="Lugar exacto" htmlFor="incident-location" required className="md:col-span-2">
+          <Input id="incident-location" name="location" required minLength={2} placeholder="Área, frente o referencia operacional" />
+        </Field>
+        <Field label="¿Qué ocurrió?" htmlFor="incident-narrative" required className="md:col-span-2">
+          <Textarea id="incident-narrative" name="initialNarrative" required minLength={10} rows={5} placeholder="Relato factual inicial, sin conclusiones ni diagnósticos" />
+        </Field>
       </section>
 
       <section className={cn(cardSurface(), "p-4")}>

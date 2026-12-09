@@ -148,7 +148,7 @@ describe("buildIncidentRegisterExport", () => {
 
     expectWallClock(cellOf(report, "Registro legal", "Ocurrencia"))
     expectWallClock(cellOf(report, "Registro legal", "Conocimiento"))
-    expectWallClock(cellOf(report, "Denuncias y plazos", "Deadline"))
+    expectWallClock(cellOf(report, "Denuncias y plazos", "Plazo"))
     expect(cellOf(report, "Denuncias y plazos", "Enviada")).toBeNull()
     expect((cellOf(report, "CAPA", "Plazo") as Date).toISOString()).toBe("2026-07-14T00:00:00.000Z")
     expectWallClock(cellOf(report, "CAPA", "Cerrada"))

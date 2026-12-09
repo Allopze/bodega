@@ -4,7 +4,10 @@ import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { EmptyState } from "@/components/ui/empty-state"
+import { toast } from "@/lib/toast"
+import { purgeIncidentOfflineData } from "@/app/(app)/prevencion/incidentes/reportar/offline-incident-queue"
 import { cn, formatDateTime } from "@/lib/utils"
 import {
   lastRe20OfflineDraftOwner,
@@ -16,7 +19,7 @@ import type { Re20LocalDraft } from "@/app/(app)/prevencion/incidentes/[id]/re20
 import { IncidentReportForm } from "@/app/(app)/prevencion/incidentes/reportar/incident-report-form"
 import { cardSurface } from "@/components/ui/card"
 
-type OfflineReportConfig = { worksites: Array<{ id: string; name: string; code: string }>; defaultDate: string; defaultTime: string }
+type OfflineReportConfig = { worksites: Array<{ id: string; name: string; code: string }>; defaultDate: string; defaultTime: string; defaultCompanyName?: string }
 
 function currentChileDateTime() {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date())
@@ -38,6 +41,8 @@ export function Re20OfflineShell() {
   const [selectedDraftId, setSelectedDraftId] = useState("")
   const [reportConfig, setReportConfig] = useState<OfflineReportConfig | null>(null)
   const [showOfflineReportForm, setShowOfflineReportForm] = useState(false)
+  const [confirmingPurge, setConfirmingPurge] = useState(false)
+  const [purging, setPurging] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -59,6 +64,22 @@ export function Re20OfflineShell() {
   useEffect(() => {
     void load()
   }, [load])
+
+  /** Equipo compartido: borra lo de cualquier persona que haya trabajado aquí (INC-10). */
+  async function purgeLocalData() {
+    setPurging(true)
+    try {
+      await purgeIncidentOfflineData()
+      toast.success("Se borró lo guardado en este equipo")
+      setShowOfflineReportForm(false)
+      await load()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo borrar lo guardado en este equipo")
+    } finally {
+      setPurging(false)
+      setConfirmingPurge(false)
+    }
+  }
 
   const selectedDraft = workspaceDrafts.find((draft) => draft.id === selectedDraftId) ?? workspaceDrafts[0]
   const payload = selectedDraft?.payload
@@ -83,6 +104,22 @@ export function Re20OfflineShell() {
       )}
 
       {ownerUserId && <>
+        <Callout tone="warning" role="status" title="Este equipo guarda casos abiertos">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>Lo que ves aquí lo guardó la última persona que trabajó en este equipo, sin pedir sesión. Si no es tuyo, no lo uses: bórralo.</p>
+            <Button type="button" size="sm" variant="ghost-danger" onClick={() => setConfirmingPurge(true)}>Borrar lo guardado en este equipo</Button>
+          </div>
+        </Callout>
+        <ConfirmDialog
+          open={confirmingPurge}
+          onOpenChange={setConfirmingPurge}
+          title="Borrar lo guardado en este equipo"
+          description="Se borran los reportes sin enviar y los borradores de investigación de este equipo. Lo que no se haya enviado se pierde y no se puede deshacer."
+          confirmLabel="Borrar todo"
+          variant="destructive"
+          loading={purging}
+          onConfirm={() => { void purgeLocalData() }}
+        />
         <Callout tone="info" role="status">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p>
@@ -159,7 +196,7 @@ export function Re20OfflineShell() {
             {reportConfig && <Button type="button" variant="secondary" onClick={() => setShowOfflineReportForm((visible) => !visible)}>{showOfflineReportForm ? "Cerrar formulario" : "Crear reporte sin conexión"}</Button>}
           </div>
           {!reportConfig && <p className="text-sm text-[var(--color-text-muted)]">Para reportar sin conexión, abre «Reportar incidente» una vez con conexión: así quedan guardadas en este equipo las faenas que puedes usar.</p>}
-          {showOfflineReportForm && reportConfig && (() => { const now = currentChileDateTime(); return <IncidentReportForm key={ownerUserId} worksites={reportConfig.worksites} defaultDate={now.date} defaultTime={now.time} userId={ownerUserId} offlineOnly /> })()}
+          {showOfflineReportForm && reportConfig && (() => { const now = currentChileDateTime(); return <IncidentReportForm key={ownerUserId} worksites={reportConfig.worksites} defaultDate={now.date} defaultTime={now.time} userId={ownerUserId} defaultCompanyName={reportConfig.defaultCompanyName ?? ""} offlineOnly /> })()}
         </section>
       </>}
     </main>

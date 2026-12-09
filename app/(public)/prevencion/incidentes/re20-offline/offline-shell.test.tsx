@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_RE20_SLA_POLICY } from "@/lib/prevention/incidents"
 import { purgeRe20OfflineDrafts, putRe20OfflineDraft } from "@/lib/prevention/re20-offline-drafts"
@@ -90,5 +90,18 @@ describe("Re20OfflineShell (pantalla pública sin conexión)", () => {
     })
     render(<Re20OfflineShell />)
     expect(await screen.findByRole("button", { name: "Crear reporte sin conexión" })).toBeTruthy()
+  })
+
+  it("avisa que el equipo guarda casos abiertos y permite borrar lo guardado, con confirmación (INC-10)", async () => {
+    await putRe20OfflineDraft("u1", { id: "incident-report:offline-1", kind: "incident_report", payload: { clientSubmissionId: "offline-1" }, attempts: 0 })
+    render(<Re20OfflineShell />)
+
+    expect(await screen.findByText("Este equipo guarda casos abiertos")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Borrar lo guardado en este equipo" }))
+    const dialogo = await screen.findByRole("dialog")
+    fireEvent.click(screen.getByRole("button", { name: "Borrar todo" }))
+
+    await waitFor(() => expect(screen.getByText("No hay trabajo guardado en este equipo")).toBeTruthy())
+    expect(dialogo).toBeTruthy()
   })
 })

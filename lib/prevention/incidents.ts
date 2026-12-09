@@ -128,6 +128,159 @@ export function notificationLaneLabel(notificationType: string) {
   return NOTIFICATION_LANE_LABELS[notificationType] ?? "Aviso"
 }
 
+/**
+ * Avisos «inmediatos» (INC-22): a la Inspección del Trabajo y a la SEREMI de
+ * Salud. El art. 76 de la Ley 16.744 y el Compendio SUSESO dicen «de inmediato»
+ * y no fijan horas, así que estos carriles NO llevan plazo (`deadlineAt` nulo):
+ * nacer con plazo = hora de conocimiento los dejaba vencidos desde el segundo
+ * cero y marcaba «fuera de plazo» cualquier aviso, aun el hecho a los 38 min.
+ */
+export const IMMEDIATE_NOTICE_TYPES = ["fatal_dt", "fatal_seremi"] as const
+export type ImmediateNoticeType = (typeof IMMEDIATE_NOTICE_TYPES)[number]
+
+export function isImmediateNoticeType(notificationType: string): notificationType is ImmediateNoticeType {
+  return (IMMEDIATE_NOTICE_TYPES as readonly string[]).includes(notificationType)
+}
+
+/**
+ * Escalamiento INTERNO de un aviso inmediato sin registrar: pasado este tiempo
+ * desde que se conoció el evento, el carril pasa a «Atrasada» y se avisa a
+ * Jefatura. NO es un plazo legal; es una política de la plataforma [BP] que
+ * Prevención puede ajustar (cambiar sólo aquí).
+ */
+export const IMMEDIATE_NOTICE_ESCALATION_MINUTES = 60
+
+/** Tolerancia de reloj entre dispositivo y servidor al validar una hora de aviso. */
+export const NOTICE_CLOCK_DRIFT_MS = 5 * 60_000
+
+/** «38 min», «2 h 5 min», «3 días». Siempre positivo; menos de un minuto se muestra como «1 min». */
+export function formatElapsed(ms: number): string {
+  const minutes = Math.max(1, Math.round(Math.abs(ms) / 60_000))
+  const hours = Math.floor(minutes / 60)
+  const days = Math.floor(hours / 24)
+  if (days >= 2) return `${days} días`
+  if (hours >= 1) return `${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`
+  return `${minutes} min`
+}
+
+export interface NoticeLaneLike {
+  notificationType: string
+  status: string
+  deadlineAt?: string | null
+  sentAt?: string | null
+}
+
+const NOTICE_DONE = new Set(["sent", "acknowledged", "not_required", "authorized"])
+
+/** El aviso ya se hizo (o no aplica): no queda nada por avisar en este carril. */
+export function isNoticeDone(lane: Pick<NoticeLaneLike, "status">): boolean {
+  return NOTICE_DONE.has(lane.status)
+}
+
+/**
+ * Texto de plazo de UN carril, para la ficha y la bandeja. Un solo cálculo
+ * (INC-18): el aviso inmediato cuenta el tiempo transcurrido, nunca «atraso
+ * automático»; los demás carriles comparan con su plazo legal.
+ */
+export function noticeTimingLabel(lane: NoticeLaneLike, knownAt: string, nowMs: number): { text: string; tone: "ok" | "pending" | "late" } {
+  if (isImmediateNoticeType(lane.notificationType)) {
+    if (lane.sentAt) {
+      const elapsed = Date.parse(lane.sentAt) - Date.parse(knownAt)
+      return { text: elapsed <= 0 ? "Avisado al conocerse el evento" : `Avisado a los ${formatElapsed(elapsed)} de conocerse el evento`, tone: "ok" }
+    }
+    if (isNoticeDone(lane)) return { text: "No aplica", tone: "ok" }
+    const elapsed = nowMs - Date.parse(knownAt)
+    const text = `Inmediato · han pasado ${formatElapsed(elapsed)} desde que se conoció`
+    return { text, tone: lane.status === "overdue" ? "late" : "pending" }
+  }
+  if (lane.notificationType === "mandante") {
+    return { text: lane.sentAt ? "Avisado" : "Sin plazo legal", tone: lane.sentAt ? "ok" : "pending" }
+  }
+  if (lane.notificationType === "restart_authorization") {
+    return { text: lane.status === "authorized" ? "Reinicio autorizado" : "Sin plazo: sólo con autorización del fiscalizador", tone: lane.status === "authorized" ? "ok" : "pending" }
+  }
+  if (!lane.deadlineAt) return { text: "Sin plazo", tone: "pending" }
+  if (lane.sentAt) {
+    const late = Date.parse(lane.sentAt) > Date.parse(lane.deadlineAt)
+    return { text: late ? "Presentada fuera de plazo" : "Presentada dentro del plazo", tone: late ? "late" : "ok" }
+  }
+  if (isNoticeDone(lane)) return { text: "No aplica", tone: "ok" }
+  const remaining = Date.parse(lane.deadlineAt) - nowMs
+  return remaining >= 0
+    ? { text: `Vence en ${formatElapsed(remaining)}`, tone: "pending" }
+    : { text: `Vencida hace ${formatElapsed(remaining)}`, tone: "late" }
+}
+
+/**
+ * ¿Hay algún aviso realmente atrasado? Mismo criterio para «Plazo crítico» de
+ * la ficha y para la bandeja (INC-18): un carril marcado `overdue` por el
+ * servidor, o un carril con plazo legal ya cumplido y sin presentar. El aviso
+ * inmediato sólo cuenta cuando el servidor lo escaló (`overdue`).
+ */
+export function hasOverdueNotice(lanes: NoticeLaneLike[], nowMs: number): boolean {
+  return lanes.some((lane) => {
+    if (isNoticeDone(lane)) return false
+    if (lane.status === "overdue") return true
+    if (isImmediateNoticeType(lane.notificationType) || !lane.deadlineAt) return false
+    return Date.parse(lane.deadlineAt) < nowMs
+  })
+}
+
+/** Datos mínimos del evento para decidir «qué falta» (INC-14). */
+export interface IncidentNextActionInput {
+  status: string
+  eventType: string
+  isFatalOrSerious: boolean
+  operationsSuspended: boolean
+  knownAt: string
+  lanes: NoticeLaneLike[]
+}
+
+/**
+ * Qué falta en el evento, como acción en infinitivo (regla TB3). Los avisos a
+ * la autoridad van primero porque son lo urgente; después, el paso que sigue en
+ * el flujo. `null` cuando el evento está cerrado o no queda nada por hacer.
+ * Se decide en el servidor: la tabla sólo lo muestra.
+ */
+export function incidentNextAction(input: IncidentNextActionInput, nowMs: number): { action: string | null; urgent: boolean; detail: string | null } {
+  if (input.status === "closed") return { action: null, urgent: false, detail: null }
+  const open = (type: string) => input.lanes.find((lane) => lane.notificationType === type && !isNoticeDone(lane))
+  const dt = open("fatal_dt")
+  const seremi = open("fatal_seremi")
+  if (dt || seremi) {
+    const who = dt && seremi ? "a la Inspección del Trabajo y a la SEREMI de Salud" : dt ? "a la Inspección del Trabajo" : "a la SEREMI de Salud"
+    return { action: `Avisar ${who}`, urgent: true, detail: `Han pasado ${formatElapsed(nowMs - Date.parse(input.knownAt))} desde que se conoció` }
+  }
+  const diat = open("diat")
+  if (diat) {
+    const timing = noticeTimingLabel(diat, input.knownAt, nowMs)
+    return { action: "Presentar la DIAT", urgent: timing.tone === "late", detail: timing.text }
+  }
+  const diep = open("diep")
+  if (diep) {
+    const timing = noticeTimingLabel(diep, input.knownAt, nowMs)
+    return { action: "Presentar la DIEP", urgent: timing.tone === "late", detail: timing.text }
+  }
+  switch (input.status) {
+    case "reported": return { action: "Hacer la clasificación inicial", urgent: false, detail: null }
+    case "triage": return { action: "Pasar a medidas inmediatas", urgent: false, detail: null }
+    case "immediate_measures": return { action: "Iniciar la investigación", urgent: false, detail: null }
+    case "under_investigation": return { action: "Completar la investigación", urgent: false, detail: null }
+    case "pending_capa": return { action: "Cerrar las acciones correctivas", urgent: false, detail: null }
+    case "pending_verification":
+      return input.isFatalOrSerious && input.operationsSuspended
+        ? { action: "Autorizar el reinicio y cerrar el evento", urgent: false, detail: null }
+        : { action: "Verificar y cerrar el evento", urgent: false, detail: null }
+    default: return { action: null, urgent: false, detail: null }
+  }
+}
+
+/** «Suspendida desde 10:25 por X»; sin hora (datos anteriores) dice «Hora no registrada» y no inventa. */
+export function suspensionLabel(args: { suspendedAt: string | null; suspendedByName: string | null }, formatDateTime: (value: string) => string): string {
+  const when = args.suspendedAt ? `desde ${formatDateTime(args.suspendedAt)}` : "hora no registrada"
+  return `Operación suspendida: ${when}${args.suspendedByName ? ` · ordenada por ${args.suspendedByName}` : ""}`
+}
+
 /** Medio por el que se hizo un aviso (INC-04). Mismo dominio que el CHECK de la 0416. */
 export const NOTIFICATION_CHANNELS = ["telefono", "portal", "correo", "presencial", "otro"] as const
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number]

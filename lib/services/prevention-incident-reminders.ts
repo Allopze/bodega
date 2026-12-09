@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, or } from "drizzle-orm"
 import { todayInChile } from "@/lib/utils"
 import { logger } from "@/lib/logger"
 import { db } from "@/db"
@@ -7,6 +7,7 @@ import {
   preventionIncidents,
 } from "@/db/schema"
 import { markOverdueIncidentNotifications } from "@/lib/services/prevention-incidents"
+import { IMMEDIATE_NOTICE_TYPES, formatElapsed, isImmediateNoticeType, notificationLaneLabel } from "@/lib/prevention/incidents"
 import {
   createNotifications,
   getUserIdsWithPermissionForWorksite,
@@ -31,11 +32,13 @@ export async function runPreventionIncidentReminders(now = new Date()): Promise<
     incidentCode: preventionIncidents.code,
     worksiteId: preventionIncidents.worksiteId,
     incidentStatus: preventionIncidents.status,
+    knownAt: preventionIncidents.knownAt,
     fatalOrSerious: preventionIncidents.isFatalOrSerious,
   }).from(preventionIncidentNotifications)
     .innerJoin(preventionIncidents, and(
       inArray(preventionIncidentNotifications.status, ["pending", "overdue"]),
-      isNotNull(preventionIncidentNotifications.deadlineAt),
+      // Los avisos inmediatos (DT/SEREMI) no tienen plazo, pero sí recordatorio (INC-22).
+      or(isNotNull(preventionIncidentNotifications.deadlineAt), inArray(preventionIncidentNotifications.notificationType, [...IMMEDIATE_NOTICE_TYPES])),
       eq(preventionIncidentNotifications.incidentId, preventionIncidents.id),
     ))
 
@@ -63,11 +66,14 @@ export async function runPreventionIncidentReminders(now = new Date()): Promise<
   // recordatorio. Es el peor sitio posible para un corrimiento de día.
   const day = todayInChile(now)
 
-  for (const { lane, incidentCode, worksiteId, fatalOrSerious } of lanes) {
+  for (const { lane, incidentCode, worksiteId, fatalOrSerious, knownAt } of lanes) {
     try {
-      if (!lane.deadlineAt) continue
-      const remainingMs = new Date(lane.deadlineAt).getTime() - nowMs
-      const isImmediateFatalLane = fatalOrSerious && ["fatal_dt", "fatal_seremi"].includes(lane.notificationType)
+      const isImmediateFatalLane = fatalOrSerious && isImmediateNoticeType(lane.notificationType)
+      // Un aviso inmediato no tiene plazo: nunca «próximo a vencer» ni «vencido» por
+      // reloj. Sólo es «atrasado» cuando `markOverdueIncidentNotifications` lo escaló
+      // (status overdue, a la hora de conocerse el evento sin aviso registrado).
+      if (!lane.deadlineAt && !isImmediateFatalLane) continue
+      const remainingMs = lane.deadlineAt && !isImmediateFatalLane ? new Date(lane.deadlineAt).getTime() - nowMs : Number.POSITIVE_INFINITY
       const isUpcoming = lane.status === "pending" && remainingMs > 0 && remainingMs <= 6 * 60 * 60 * 1000
       const isOverdue = lane.status === "overdue" || remainingMs <= 0
       if (!isImmediateFatalLane && !isUpcoming && !isOverdue) continue
@@ -88,21 +94,25 @@ export async function runPreventionIncidentReminders(now = new Date()): Promise<
       await createNotifications(recipients, {
         type: "system_alert",
         title: `${urgency}: ${incidentCode}`,
-        body: `${lane.notificationType.toUpperCase()} · plazo ${lane.deadlineAt}. El sistema controla la presentación y evidencia; no declara envío automático a la autoridad.`,
+        body: isImmediateFatalLane
+          ? `${notificationLaneLabel(lane.notificationType)} · inmediato (han pasado ${formatElapsed(nowMs - new Date(knownAt).getTime())} desde que se conoció). La plataforma no avisa a la autoridad: registra el aviso cuando lo hagas.`
+          : `${notificationLaneLabel(lane.notificationType)} · plazo ${lane.deadlineAt}. El sistema controla la presentación y evidencia; no declara envío automático a la autoridad.`,
         entityType: "prevention_incident",
         entityId: lane.incidentId,
         entityHref: `/prevencion/incidentes/${lane.incidentId}`,
         dedupeKey: `incident-notification:${lane.id}:${isImmediateFatalLane ? "immediate" : isOverdue ? `overdue:${day}` : "six-hours"}`,
       })
 
-      if (isOverdue || isImmediateFatalLane) {
+      // Escalamiento a Jefatura: el aviso inmediato sólo cuando ya pasó la hora
+      // sin registro (status overdue); los demás carriles, al vencer su plazo.
+      if (isOverdue) {
         const escalation = closeByWs.get(worksiteId) ?? []
         escalation.forEach((id) => notified.add(id))
         await createNotifications(escalation, {
           type: "system_alert",
-          title: `Escalamiento ${lane.notificationType.toUpperCase()}: ${incidentCode}`,
+          title: `Escalamiento: ${notificationLaneLabel(lane.notificationType)} · ${incidentCode}`,
           body: isImmediateFatalLane
-            ? "Evento clasificado fatal/grave: revisar medidas inmediatas, DT/SEREMI y suspensión antes de cualquier reinicio."
+            ? "Evento fatal/grave sin aviso registrado a la autoridad después de la hora de tolerancia interna: confirmar el aviso, las medidas inmediatas y la suspensión antes de cualquier reinicio."
             : `El plazo ${lane.deadlineAt} fue superado y el carril sigue sin evidencia de presentación.`,
           entityType: "prevention_incident",
           entityId: lane.incidentId,

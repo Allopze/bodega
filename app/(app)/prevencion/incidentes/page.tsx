@@ -9,6 +9,8 @@ import { ExportLink } from "@/components/ui/export-button"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { getIncidentDashboardCounts, getIncidentStatusCounts, listIncidentWorksites, listPreventionIncidents } from "@/lib/services/prevention-incidents"
+import { incidentNextAction, isImmediateNoticeType, notificationLaneLabel } from "@/lib/prevention/incidents"
+import { formatDateTime } from "@/lib/utils"
 import { incidentLegacyQuickHref, parseIncidentCondition, parseIncidentStatusView } from "@/lib/prevention/incident-list-filters"
 import { IncidentList } from "./incident-list"
 import { PublicIncidentReportsPanel } from "./public-reports-panel"
@@ -65,6 +67,29 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
     getIncidentDashboardCounts(access, { ...shared, status }),
     getIncidentStatusCounts(access, { ...shared, condition }),
   ])
+  // INC-14: qué falta en cada evento, decidido aquí (TB3) con una sola hora de referencia.
+  const nowMs = new Date().getTime()
+  const rows = incidents.map(({ noticeLanes, ...incident }) => {
+    const next = incidentNextAction({
+      status: incident.status,
+      eventType: incident.eventType,
+      isFatalOrSerious: incident.isFatalOrSerious,
+      operationsSuspended: incident.operationsSuspended,
+      knownAt: incident.knownAt,
+      lanes: noticeLanes,
+    }, nowMs)
+    // Hora de los avisos inmediatos ya hechos: «Inspección del Trabajo 11:10 · SEREMI de Salud 11:18».
+    const noticeTimes = noticeLanes
+      .filter((lane) => isImmediateNoticeType(lane.notificationType) && lane.sentAt)
+      .map((lane) => `${notificationLaneLabel(lane.notificationType).replace(/^Aviso a (la )?/, "")}: ${formatDateTime(lane.sentAt as string)}`)
+    return {
+      ...incident,
+      nextAction: next.action,
+      nextActionDetail: next.detail,
+      nextActionUrgent: next.urgent,
+      noticeTimes,
+    }
+  })
   const canReport = can(session, "prevention:incidents:report")
   const canExport = can(session, "prevention:incidents:export")
   // Triar el buzón es clasificar; abrir el incidente desde un reporte es además
@@ -87,7 +112,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
       />
       {/* INC-001: lo que llega por el canal público del trabajador, donde se tría. */}
       {(canReport || canTriage) && <PublicIncidentReportsPanel scope={access.scope} canTriage={canTriage} canConvert={canTriage} />}
-      <IncidentList incidents={incidents} worksites={worksites} counts={counts} statusCounts={statusCounts} canReport={canReport} indicatorContext={indicatorLabel ? `Fuente del indicador de ${indicatorLabel} · ${effectiveMonthFrom ?? "—"}-${effectiveMonthTo ?? "—"}/${query.year ?? ""}` : undefined} />
+      <IncidentList incidents={rows} worksites={worksites} counts={counts} statusCounts={statusCounts} canReport={canReport} indicatorContext={indicatorLabel ? `Fuente del indicador de ${indicatorLabel} · ${effectiveMonthFrom ?? "—"}-${effectiveMonthTo ?? "—"}/${query.year ?? ""}` : undefined} />
       <PdtpScheduledActivityPanelServer connectorKey="incidents" />
     </PageContainer>
   )

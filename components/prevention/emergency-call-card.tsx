@@ -1,4 +1,4 @@
-import { PhoneCall } from "lucide-react"
+import { PhoneCall } from "@phosphor-icons/react/dist/ssr"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { SERIOUS_ACCIDENT_PHONE } from "@/lib/prevention/incidents"
