@@ -19,6 +19,7 @@ vi.mock("@/db", () => {
       where: () => node,
       orderBy: () => node,
       limit: () => node,
+      offset: () => node,
       then: (resolve: (value: unknown[]) => unknown, reject?: (reason: unknown) => unknown) =>
         Promise.resolve(rows).then(resolve, reject),
     }
@@ -47,6 +48,7 @@ import * as schema from "@/db/schema"
 import { buildPermitExport } from "@/lib/services/prevention-permits-export"
 import { buildTrainingOccurrenceExport } from "@/lib/services/prevention-training-export"
 import { buildIncidentRegisterExport } from "@/lib/services/prevention-incident-export"
+import { buildCapaExport } from "@/lib/services/prevention-capa"
 import type { ReportCell, ReportData } from "@/lib/reports/export"
 
 function cellOf(report: ReportData, sheetName: string, header: string, rowIndex = 0): ReportCell {
@@ -151,5 +153,48 @@ describe("buildIncidentRegisterExport", () => {
     expect((cellOf(report, "CAPA", "Plazo") as Date).toISOString()).toBe("2026-07-14T00:00:00.000Z")
     expectWallClock(cellOf(report, "CAPA", "Cerrada"))
     expect(report.sheets!.find((s) => s.worksheetName === "CAPA")!.columnFormats).toEqual({ 7: "dd-mm-yyyy" })
+  })
+})
+
+describe("buildCapaExport", () => {
+  it("escribe el plazo como fecha calendario y los instantes de cada hoja con la hora de Chile", async () => {
+    tableRows.set(schema.preventionCapaActions, [{
+      id: "c1", code: "CAPA-1", sourceType: "incident", sourceId: "i1", worksiteId: "w1",
+      finding: "f", immediateMeasure: null, rootCause: null, actionDescription: "a",
+      responsibleUserId: null, responsibleSnapshot: null, priority: "high",
+      targetDate: "2026-07-14", status: "open", evidenceRequired: false,
+      effectivenessStatus: "pending", effectivenessAssessment: null, reconciliationStatus: "ok",
+      createdByUserId: "u1", createdAt: INSTANT,
+      completedByUserId: null, completedAt: null, verifiedByUserId: null, verifiedAt: null,
+      closedByUserId: null, closedAt: INSTANT, version: 1,
+    }])
+    tableRows.set(schema.preventionCapaTransitions, [{
+      actionId: "c1", changeType: "status", fromStatus: "open", toStatus: "closed", reason: "r",
+      actorUserId: "u1", createdAt: INSTANT,
+    }])
+    tableRows.set(schema.preventionCapaEvidence, [{
+      actionId: "c1", kind: "file", reference: "ref", description: "d", status: "active",
+      supersessionReason: null, checksumSha256: null, uploadedByUserId: "u1", createdAt: INSTANT,
+    }])
+    tableRows.set(schema.preventionCapaFollowups, [{
+      actionId: "c1", note: "n", progress: 50, createdByUserId: "u1", createdAt: INSTANT,
+    }])
+
+    const report = await buildCapaExport({
+      ctx: { userId: "u1" }, scope: { mode: "all", ids: [] }, permissions: ["prevention:capa:view"],
+    } as never)
+
+    const targetIndex = report.headers.indexOf("Fecha objetivo")
+    expect(targetIndex).toBe(11)
+    for (const target of [report, report.sheets!.find((s) => s.worksheetName === "Acciones CAPA")!]) {
+      expect((target.rows[0]![11] as Date).toISOString()).toBe("2026-07-14T00:00:00.000Z")
+      expect(target.columnFormats).toEqual({ 11: "dd-mm-yyyy" })
+    }
+    expectWallClock(cellOf(report, "Acciones CAPA", "Creada"))
+    expect(cellOf(report, "Acciones CAPA", "Completada")).toBeNull()
+    expectWallClock(cellOf(report, "Acciones CAPA", "Cerrada"))
+    expectWallClock(cellOf(report, "Transiciones", "Fecha"))
+    expectWallClock(cellOf(report, "Evidencias", "Fecha"))
+    expectWallClock(cellOf(report, "Seguimientos", "Fecha"))
   })
 })

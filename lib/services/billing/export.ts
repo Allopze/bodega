@@ -9,6 +9,7 @@
 import type { Session } from "next-auth"
 import type { ReportCell, ReportData, ReportSheet } from "@/lib/reports/export"
 import { sanitizeCell as safeCell } from "@/lib/reports/export-module/excel-builder"
+import { EXCEL_DATE_FORMAT, excelPlainDate } from "@/lib/reports/excel-dates"
 import { listInvoices, type InvoiceFilters } from "./queries"
 import { collectionStatusLabel, documentStatusLabel, paymentStatusLabel, providerLabel } from "./labels"
 
@@ -29,8 +30,8 @@ export async function buildInvoicesExport(session: Session | null, filters: Invo
         safeCell(row.docType),
         safeCell(row.counterpartyName),
         safeCell(row.counterpartyTaxId),
-        row.issueDate,
-        row.dueDate,
+        excelPlainDate(row.issueDate),
+        excelPlainDate(row.dueDate),
         safeCell(row.currency),
         row.netAmount,
         row.taxAmount,
@@ -61,6 +62,8 @@ export async function buildInvoicesExport(session: Session | null, filters: Invo
       "Cliente vinculado", "Contrato", "Faena", "Días vencida",
     ],
     rows: rows.slice(0, MAX_EXPORT_ROWS),
+    // Emisión y vencimiento son fechas sin hora: celda de fecha, no texto.
+    columnFormats: { 4: EXCEL_DATE_FORMAT, 5: EXCEL_DATE_FORMAT },
   }
 
   return {
@@ -68,6 +71,7 @@ export async function buildInvoicesExport(session: Session | null, filters: Invo
     worksheetName: sheetData.worksheetName,
     headers: sheetData.headers,
     rows: sheetData.rows,
+    columnFormats: sheetData.columnFormats,
     rowLimitApplied,
   }
 }

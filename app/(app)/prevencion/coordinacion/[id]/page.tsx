@@ -18,7 +18,7 @@ import {
 } from "@/lib/prevention/external-engagements"
 import { getExternalEngagement } from "@/lib/services/prevention-external-engagements"
 import { cardSurface } from "@/components/ui/card"
-import { cn } from "@/lib/utils"
+import { cn, formatDate } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Detalle de interacción externa" }
 
@@ -48,7 +48,7 @@ export default async function EngagementDetailPage({ params }: { params: Promise
     <PageContainer width="wide">
       <PageHeader
         title={engagement.subject}
-        description={`${ENGAGEMENT_KIND_LABELS[engagement.kind] ?? engagement.kind} · ${engagement.counterpartyName} · ${engagement.occurredOn}`}
+        description={`${ENGAGEMENT_KIND_LABELS[engagement.kind] ?? engagement.kind} · ${engagement.counterpartyName} · ${formatDate(engagement.occurredOn)}`}
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Prevención", href: "/prevencion" },
@@ -120,7 +120,7 @@ export default async function EngagementDetailPage({ params }: { params: Promise
                       {measure.normativaLegal && <div className="mt-1 text-xs text-[var(--color-text-muted)]">Norma: {measure.normativaLegal}</div>}
                     </TableCell>
                     <TableCell className="text-sm">{measure.responsibleSnapshot ?? "—"}</TableCell>
-                    <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">{measure.targetDate}</TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">{formatDate(measure.targetDate)}</TableCell>
                     <TableCell><MetaBadge meta={{ label: `${capaStatusLabel(measure.status)}`, variant: capaStatusBadgeVariant(measure.status) }} /></TableCell>
                   </TableRow>
                 ))}

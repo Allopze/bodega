@@ -17,7 +17,10 @@ import {
   INCIDENT_EVENT_LABELS,
   INCIDENT_SEVERITY_LABELS,
   INCIDENT_STATUS_LABELS,
+  incidentChangeLabel,
+  incidentRelationshipLabel,
   incidentStatusBadgeVariant,
+  incidentStatusLabel,
   notificationStatusLabel,
 } from "@/lib/prevention/incidents"
 import {
@@ -285,7 +288,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
 
             <section className={cn(cardSurface(), "p-4")}>
               <h2 className="font-semibold">Personas involucradas</h2>
-              {bundle.people.length === 0 ? <p className="mt-2 text-sm text-[var(--color-text-subtle)]">No se registraron personas en el reporte inicial.</p> : <ul className="mt-3 space-y-2">{bundle.people.map((person) => <li key={person.id} className="rounded-lg bg-[var(--color-surface-2)] p-3 text-sm"><p className="font-medium">{person.displayLabel}</p><p className="text-xs text-[var(--color-text-subtle)]">{person.employerName} · {person.relationshipType}</p></li>)}</ul>}
+              {bundle.people.length === 0 ? <p className="mt-2 text-sm text-[var(--color-text-subtle)]">No se registraron personas en el reporte inicial.</p> : <ul className="mt-3 space-y-2">{bundle.people.map((person) => <li key={person.id} className="rounded-lg bg-[var(--color-surface-2)] p-3 text-sm"><p className="font-medium">{person.displayLabel}</p><p className="text-xs text-[var(--color-text-subtle)]">{[person.employerName, incidentRelationshipLabel(person.relationshipType)].filter(Boolean).join(" · ")}</p></li>)}</ul>}
               {canSensitive && !requestSensitive && <form method="get" className="mt-4 space-y-2"><input type="hidden" name="sensitive" value="1" /><Label htmlFor="sensitive-purpose">Propósito de acceso</Label><Input id="sensitive-purpose" name="purpose" required minLength={3} maxLength={300} placeholder="Investigación del incidente…" /><Button type="submit" variant="secondary" size="sm"><LockKeyOpen className="size-4" />Abrir vista reservada</Button></form>}
               {requestSensitive && <div className="mt-4 rounded-lg border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-3"><p className="text-xs font-semibold">Vista reservada auditada · propósito: {query.purpose}</p>{bundle.sensitivePeople.length === 0 ? <p className="mt-2 text-xs">No hay payload sensible.</p> : <ul className="mt-2 space-y-2">{bundle.sensitivePeople.map((entry) => <li key={entry.personId} className="text-xs"><pre className="whitespace-pre-wrap font-sans">{JSON.stringify(entry.payload, null, 2)}</pre></li>)}</ul>}
                 {/* El reporte promete que la identidad y la lesión se completan
@@ -296,7 +299,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
 
             <section className={cn(cardSurface(), "p-4")}>
               <h2 className="font-semibold">Línea de tiempo</h2>
-              <ol className="mt-3 space-y-3">{bundle.history.map((item) => <li key={item.id} className="border-l-2 border-[var(--color-border)] pl-3 text-sm"><p className="font-medium">{item.changeType.replaceAll("_", " ")}</p><p className="text-xs text-[var(--color-text-subtle)]">{dateTime(item.createdAt)}{item.fromStatus || item.toStatus ? ` · ${item.fromStatus ?? "inicio"} → ${item.toStatus ?? "—"}` : ""}</p>{item.reason && <p className="mt-1 text-xs">{item.reason}</p>}</li>)}</ol>
+              <ol className="mt-3 space-y-3">{bundle.history.map((item) => <li key={item.id} className="border-l-2 border-[var(--color-border)] pl-3 text-sm"><p className="font-medium">{incidentChangeLabel(item.changeType)}</p><p className="text-xs text-[var(--color-text-subtle)]">{dateTime(item.createdAt)}{item.fromStatus || item.toStatus ? ` · ${item.fromStatus ? incidentStatusLabel(item.fromStatus) : "Inicio"} → ${item.toStatus ? incidentStatusLabel(item.toStatus) : "—"}` : ""}</p>{item.reason && <p className="mt-1 text-xs">{item.reason}</p>}</li>)}</ol>
             </section>
           </aside>
         </div>
