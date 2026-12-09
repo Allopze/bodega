@@ -19,6 +19,7 @@
 
 import type { WorkerLifecycleEvent } from "@/lib/services/workers"
 import { resolvePdtpEffectiveActivitiesForWorksite } from "@/lib/services/pdtp/worksites"
+import { openRiskInformationOnEntry } from "@/lib/services/prevention-risk-information-triggers"
 import {
   countOutcome,
   emptySweepCounters,
@@ -83,6 +84,18 @@ export async function onWorkerEnteredDotacion(
    */
   const events = allEvents.filter((event) => ENTRY_KINDS.has(event.kind))
   if (events.length === 0) return { ...counters, events: 0 }
+
+  /**
+   * Información de riesgos (art. 15 DS 44): el mismo hecho que abre las
+   * obligaciones del PDTP abre el registro pendiente de la persona, vencido el
+   * día del ingreso. Va antes y aparte: no depende de que la faena tenga un
+   * programa activo, y no lanza (la escritura de la dotación ya está confirmada).
+   */
+  for (const event of events) {
+    if (event.kind === "alta" || event.kind === "traslado" || event.kind === "reactivacion") {
+      await openRiskInformationOnEntry({ workerId: event.workerId, worksiteId: event.worksiteId, kind: event.kind, occurredAt: event.occurredAt }, userId)
+    }
+  }
 
   const effectiveByWorksite = new Map<string, Set<string>>()
   let actorUserId = userId

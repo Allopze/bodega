@@ -63,7 +63,10 @@ export function NuevaEvaluacionForm({ workers, worksites, definiciones, cargoOpt
     setWorkerId(wid)
     const nextWorksiteId = resolveSelectedWorkerWorksite(workers, wid, worksiteId)
     setWorksiteId(nextWorksiteId)
-    setErrors((prev) => ({ ...prev, workerId: "", worksiteId: "" }))
+    // Se preselecciona el cargo de la persona; si ya eligieron cargos a mano, no se pisan.
+    const suggested = workers.find((w) => w.id === wid)?.suggestedCargo
+    if (suggested && selectedCargos.length === 0) setCargos([suggested])
+    setErrors((prev) => ({ ...prev, workerId: "", worksiteId: "", ...(suggested && selectedCargos.length === 0 ? { cargos: "" } : {}) }))
   }
 
   function toggleCargo(value: string) {

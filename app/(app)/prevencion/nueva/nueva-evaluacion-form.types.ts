@@ -8,6 +8,8 @@ export interface WorkerOption {
   name: string
   rut: string
   worksiteId: string
+  /** Cargo del acta que corresponde al cargo de la persona, si lo hay. */
+  suggestedCargo?: string | null
 }
 
 export interface WorksiteOption {

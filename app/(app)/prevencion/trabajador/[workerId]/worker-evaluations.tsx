@@ -56,8 +56,8 @@ export function WorkerEvaluations({
       {openVisits.length !== 1 && (
         <div className="rounded-lg border border-[var(--color-warning)] bg-[var(--color-warning-tint)] px-3 py-2 text-sm text-[var(--color-text-muted)]">
           {openVisits.length === 0
-            ? "No hay una visita en borrador. Al iniciar una evaluación se creará una nueva visita."
-            : "Hay varias visitas en borrador. Elige la visita correspondiente antes de agregar una participación."}
+            ? "No hay una evaluación en curso para esta persona. Al iniciar la primera parte, se abre una nueva."
+            : "Hay más de una evaluación en curso para esta persona. Elige a cuál corresponde antes de agregar tu parte."}
         </div>
       )}
       <div className="grid gap-6 md:grid-cols-3">

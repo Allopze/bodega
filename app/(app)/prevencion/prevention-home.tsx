@@ -3,7 +3,8 @@ import { redirect } from "next/navigation"
 import { CaretRight } from "@phosphor-icons/react/dist/ssr"
 import { can, requireAuth } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
-import { getPreventionAttention } from "@/lib/services/prevention-attention"
+import { getPreventionAttention, type PreventionAttentionItem } from "@/lib/services/prevention-attention"
+import { countWorkersWithoutRiskInformation } from "@/lib/services/prevention-risk-information"
 import { inspectionQueueStatuses } from "@/lib/services/operational-work-queue"
 import { getNavigationToggleState, routeIsEnabled } from "@/lib/services/module-toggles"
 import { getVisibleAreas } from "@/components/layout/nav-items"
@@ -32,7 +33,7 @@ export async function PreventionHome() {
   if (items.length === 0) redirect("/forbidden")
   const scope = resolveWorksiteScope(session)
   const worksiteIds = scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : []
-  const attention = (await getPreventionAttention({
+  const baseAttention = (await getPreventionAttention({
     worksiteIds,
     includeActions: can(session, "prevention:pdtp:view") && routeIsEnabled("/prevencion/pdtp", toggleState),
     includeEvaluations: can(session, "sst:view") && routeIsEnabled("/prevencion/evaluaciones", toggleState),
@@ -52,6 +53,25 @@ export async function PreventionHome() {
     includeProtocols: can(session, "prevention:hygiene:view") && routeIsEnabled("/prevencion/higiene", toggleState),
     includeEmergencyResources: can(session, "prevention:emergency:view") && routeIsEnabled("/prevencion/emergencias", toggleState),
   })).filter((item) => routeIsEnabled(item.href, toggleState))
+
+  // Art. 15 DS 44: personas de la dotación activa sin información de riesgos
+  // firmada. Es la materia más sancionada por la DT, así que va arriba.
+  const missingRiskInformation = can(session, "prevention:risk_information:view") && routeIsEnabled("/prevencion/evaluaciones", toggleState)
+    ? await countWorkersWithoutRiskInformation({ userId: session.user.id, scope, permissions: session.user.permissions ?? [] })
+    : 0
+  const riskInformationItem: PreventionAttentionItem[] = missingRiskInformation > 0
+    ? [{
+        id: "risk-information-missing",
+        kind: "evaluation",
+        title: "Sin información de riesgos",
+        detail: `${missingRiskInformation} ${missingRiskInformation === 1 ? "persona" : "personas"} sin la información del art. 15 firmada`,
+        worksiteName: "Dotación activa",
+        dueDate: null,
+        href: "/prevencion/informacion-riesgos",
+        tone: "danger",
+      }]
+    : []
+  const attention = [...riskInformationItem, ...baseAttention]
 
   // I-11 (auditoría UI/UX 2026-08-25): "Atención requerida" —la única sección
   // accionable— aparecía DESPUÉS de una lista de 22 módulos que ya duplica el

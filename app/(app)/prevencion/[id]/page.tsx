@@ -13,7 +13,8 @@ import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { EvaluationDetail } from "./evaluation-detail"
 import { getDefinition } from "@/lib/sst/definitions/index"
-import { CARGO_KEYS } from "@/lib/sst/cargos"
+import { actaRequiresWorkerSignature, cargoLabel } from "@/lib/sst/cargos"
+import { listSignatures } from "@/lib/services/prevention-signatures"
 
 export const metadata: Metadata = { title: "Evaluación SST" }
 
@@ -62,7 +63,13 @@ export default async function EvaluacionDetailPage({ params }: Props) {
 
   // Build cargo labels
   const cargos = (evaluation.cargosJson as string[]) ?? []
-  const cargoLabels = cargos.map((c) => (CARGO_KEYS as Record<string, string>)[c] ?? c)
+  const cargoLabels = cargos.map(cargoLabel)
+
+  // Firma de la persona trabajadora (acta de trabajador nuevo, versión 02 en adelante).
+  const requiresWorkerSignature = actaRequiresWorkerSignature(evaluation)
+  const workerSignature = requiresWorkerSignature
+    ? (await listSignatures("sst_evaluation", id)).find((signature) => signature.role === "trabajador") ?? null
+    : null
 
   const canClose  = can(session, "sst:close")
   // sst:create covers both creating new evaluations and filling out existing drafts
@@ -106,6 +113,15 @@ export default async function EvaluacionDetailPage({ params }: Props) {
         cargoLabels={cargoLabels}
         canClose={canClose}
         canManage={canManage}
+        requiresWorkerSignature={requiresWorkerSignature}
+        workerSignature={workerSignature ? {
+          method: workerSignature.method,
+          signerName: workerSignature.signerName,
+          signedAt: workerSignature.signedAt,
+          imagePath: workerSignature.imagePath,
+          unableReason: workerSignature.unableReason,
+          voidedAt: workerSignature.voidedAt,
+        } : null}
         canViewFullEvaluation={canViewFullEvaluation}
         sectionAccess={sectionAccess}
         weeklyEvals={weeklyEvals}

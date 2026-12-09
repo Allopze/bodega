@@ -150,6 +150,8 @@ export function useEvaluationDetail({
     setHasCritical: cls.setHasCritical,
     hasReincidence: cls.hasReincidence,
     setHasReincidence: cls.setHasReincidence,
+    workerSignature: cls.workerSignature,
+    setWorkerSignature: cls.setWorkerSignature,
     compliance,
     progress,
     canClose,

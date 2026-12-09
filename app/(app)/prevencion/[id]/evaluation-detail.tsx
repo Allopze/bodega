@@ -4,7 +4,7 @@ import { useEvaluationDetail } from "./evaluation-detail/use-evaluation-detail"
 import { EvaluationInfoSection } from "./evaluation-detail/evaluation-info-section"
 import { EvaluationSectionNav } from "./evaluation-detail/evaluation-section-nav"
 import { EvaluationWeeklySection } from "./evaluation-detail/evaluation-weekly-section"
-import { EvaluationActaSection } from "./evaluation-detail/evaluation-acta-section"
+import { EvaluationActaSection, type WorkerSignatureView } from "./evaluation-detail/evaluation-acta-section"
 import { EvaluationFollowupsSection } from "./evaluation-detail/evaluation-followups-section"
 import { EvaluationActionPlanSection } from "./evaluation-detail/evaluation-action-plan-section"
 import type { ChecklistDefinition } from "@/lib/sst/types"
@@ -25,6 +25,9 @@ interface Props {
   cargoLabels: string[]
   canClose: boolean
   canManage: boolean
+  /** El acta lleva la firma de la persona trabajadora (trabajador nuevo, versión 02+). */
+  requiresWorkerSignature?: boolean
+  workerSignature?: WorkerSignatureView | null
   canViewFullEvaluation: boolean
   sectionAccess: Record<string, SectionAccess>
   weeklyEvals?: SstWeeklyEvaluation[]
@@ -60,6 +63,10 @@ export function EvaluationDetail(props: Props) {
         setHasCritical={ctx.setHasCritical}
         hasReincidence={ctx.hasReincidence}
         setHasReincidence={ctx.setHasReincidence}
+        requiresWorkerSignature={Boolean(props.requiresWorkerSignature)}
+        workerSignatureReady={ctx.workerSignature !== null}
+        setWorkerSignature={ctx.setWorkerSignature}
+        answeredCount={ctx.progress.answered}
         handleClose={ctx.handleClose}
         goToNextPending={ctx.goToNextPending}
       />
@@ -96,6 +103,12 @@ export function EvaluationDetail(props: Props) {
             activeNavigationIndex={ctx.activeNavigationIndex}
             navigationItems={ctx.navigationItems}
             moveActiveSection={ctx.moveActiveSection}
+            requiresWorkerSignature={Boolean(props.requiresWorkerSignature)}
+            workerSignature={props.workerSignature ?? null}
+            workerName={props.workerName}
+            workerId={props.evaluation.workerId}
+            canSign={props.canClose}
+            answeredCount={ctx.progress.answered}
           />
 
           {props.evaluation.tipo === "seguimiento" && (

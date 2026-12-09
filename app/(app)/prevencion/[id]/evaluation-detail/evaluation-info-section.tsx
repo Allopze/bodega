@@ -11,8 +11,11 @@ import {
 import { Field } from "@/components/ui/field"
 import { MetaBadge } from "@/components/states/state-badge"
 import { formatDateDisplay } from "@/lib/sst/date"
-import { RESULTADO_LABELS, resultadoBadgeVariant, estadoBadgeVariant, tipoBadgeVariant } from "@/lib/sst/badges"
+import { resultadoBadgeVariant, estadoBadgeVariant, tipoBadgeVariant } from "@/lib/sst/badges"
 import { Check, LockSimple, Printer, Warning } from "@phosphor-icons/react"
+import { SignatureCapture } from "@/components/prevention/signature-capture"
+import type { SignatureCaptureInput } from "@/lib/prevention/signatures"
+import { resultadoLabel } from "./helpers"
 import { evaluatorRoleLabel } from "@/lib/prevention/admin-contrato-label"
 import { countOf, formatPercent, formatQty } from "@/lib/utils"
 import type { EvaluationProgress } from "./evaluation-progress"
@@ -52,6 +55,11 @@ interface Props {
   setHasReincidence: (v: boolean) => void
   handleClose: () => void
   goToNextPending: () => void
+  requiresWorkerSignature: boolean
+  /** Hay una firma completa (pantalla, papel o «No pudo firmar» con motivo) lista para enviar. */
+  workerSignatureReady: boolean
+  setWorkerSignature: (value: SignatureCaptureInput | null) => void
+  answeredCount: number
 }
 
 export function EvaluationInfoSection({
@@ -81,6 +89,10 @@ export function EvaluationInfoSection({
   setHasReincidence,
   handleClose,
   goToNextPending,
+  requiresWorkerSignature,
+  workerSignatureReady,
+  setWorkerSignature,
+  answeredCount,
 }: Props) {
   return (
     <div className="border border-(--color-border) bg-(--color-surface) p-5 space-y-4">
@@ -140,7 +152,10 @@ export function EvaluationInfoSection({
           )}
 
           {canViewFullEvaluation && evaluation.resultadoFinal && (
-            <MetaBadge meta={{ label: `${RESULTADO_LABELS[evaluation.resultadoFinal] ?? evaluation.resultadoFinal}`, variant: resultadoBadgeVariant(evaluation.resultadoFinal) }} />
+            isCerrado && answeredCount === 0
+              // Un acta cerrada sin una sola respuesta no puede decir «apto» (PER-14).
+              ? <MetaBadge meta={{ label: "Acta sin respuestas registradas", variant: "warning" }} />
+              : <MetaBadge meta={{ label: resultadoLabel(evaluation.resultadoFinal), variant: resultadoBadgeVariant(evaluation.resultadoFinal) }} />
           )}
         </div>
       </div>
@@ -256,11 +271,22 @@ export function EvaluationInfoSection({
                     />
                   </Field>
 
+                  {requiresWorkerSignature && (
+                    <SignatureCapture
+                      name="firmaTrabajador"
+                      title="Firma de la persona trabajadora"
+                      defaultSignerName={workerName}
+                      signerNameEditable={false}
+                      allowUnable
+                      onChange={setWorkerSignature}
+                    />
+                  )}
+
                   <div className="flex gap-2 justify-end">
                     <DialogClose asChild>
                       <Button variant="ghost" disabled={closePending}>Cancelar</Button>
                     </DialogClose>
-                    <Button onClick={handleClose} disabled={closePending} aria-busy={closePending}>
+                    <Button onClick={handleClose} disabled={closePending || (requiresWorkerSignature && !workerSignatureReady)} aria-busy={closePending}>
                       {closePending ? "Cerrando…" : "Confirmar cierre"}
                     </Button>
                   </div>

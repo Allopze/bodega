@@ -1,4 +1,5 @@
 import type { ChecklistDefinition, StatusValue, ChecklistSection } from "@/lib/sst/types"
+import { RESULTADO_LABELS } from "@/lib/sst/badges"
 import type { SstResponse } from "@/db/schema/sst"
 import type { ItemResponse } from "../checklist-section"
 
@@ -26,3 +27,17 @@ export function getApplicableSections(
   })
 }
 
+
+const EXTRA_RESULTADO_LABELS: Record<string, string> = {
+  apto: "Apto",
+  no_apto: "No apto",
+  apto_restricciones: "Apto con restricciones",
+}
+
+/** Etiqueta legible del resultado final de un acta; nunca la clave técnica en minúscula. */
+export function resultadoLabel(value: string): string {
+  const known = RESULTADO_LABELS[value] ?? EXTRA_RESULTADO_LABELS[value]
+  if (known) return known
+  const spaced = value.replace(/[_-]+/g, " ").trim()
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : value
+}

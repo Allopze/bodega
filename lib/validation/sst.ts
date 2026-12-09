@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { signatureCaptureSchema } from "@/lib/prevention/signatures"
 
 // ── Re-export shared ActionState ──────────────────────────────────────────────
 export type { ActionState } from "./masters"
@@ -82,4 +83,6 @@ export const sstCloseEvaluationSchema = z.object({
   observacionesGenerales: z.string().max(1000).optional().or(z.literal('')),
   hasCriticalDeviation:   z.boolean().optional(),
   hasReincidence:         z.boolean().optional(),
+  /** Firma de la persona trabajadora: obligatoria en el acta de trabajador nuevo desde la versión 02. */
+  firmaTrabajador:        signatureCaptureSchema.optional(),
 })

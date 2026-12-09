@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { toast } from "@/lib/toast"
+import type { SignatureCaptureInput } from "@/lib/prevention/signatures"
 import { closeEvaluationAction } from "@/app/(app)/prevencion/actions"
 
 interface UseEvaluationCloseOptions {
@@ -20,6 +21,8 @@ export function useEvaluationClose({
   const [observaciones, setObservaciones] = useState(initialObservaciones ?? "")
   const [hasCritical, setHasCritical] = useState(false)
   const [hasReincidence, setHasReincidence] = useState(false)
+  // Firma de la persona trabajadora (sólo el acta de trabajador nuevo v02+).
+  const [workerSignature, setWorkerSignature] = useState<SignatureCaptureInput | null>(null)
   const [closePending, startClose] = useTransition()
 
   function handleClose(onSuccess: () => void) {
@@ -30,6 +33,7 @@ export function useEvaluationClose({
         observacionesGenerales: observaciones || undefined,
         hasCriticalDeviation: hasCritical,
         hasReincidence,
+        firmaTrabajador: workerSignature ?? undefined,
       })
       if (!result.ok) {
         toast.error(result.message ?? "Error al cerrar la evaluación")
@@ -47,6 +51,7 @@ export function useEvaluationClose({
     observaciones, setObservaciones,
     hasCritical, setHasCritical,
     hasReincidence, setHasReincidence,
+    workerSignature, setWorkerSignature,
     closePending,
     handleClose,
   }

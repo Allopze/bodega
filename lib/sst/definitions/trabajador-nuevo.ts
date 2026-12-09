@@ -10,8 +10,11 @@ import { NUEVO_SECTIONS } from './trabajador-nuevo-sections'
  */
 export const TRABAJADOR_NUEVO: ChecklistDefinition = {
   code: 'trabajador_nuevo',
-  version: '01',
-  revisionDate: '2026-02-25',
+  // 02 (2026-12-09): la persona trabajadora firma el acta dentro de la
+  // plataforma (información de riesgos, art. 15 DS 44). Las actas creadas con
+  // la 01 conservan su cierre sin esa firma.
+  version: '02',
+  revisionDate: '2026-12-09',
   tipo: 'nuevo',
   title: 'Lista de Chequeo: Trabajador Nuevo',
   subtitle: 'Conductores Camión Ampliroll, Batea y Operadores de Maquinaria Pesada',
@@ -27,6 +30,6 @@ export const TRABAJADOR_NUEVO: ChecklistDefinition = {
       { value: 'no_habilitado', label: 'NO CUMPLE' },
     ],
     hasRestrictions: false,
-    signatureRoles: ['supervisor', 'prevencionista'],
+    signatureRoles: ['trabajador', 'supervisor', 'prevencionista'],
   },
 }

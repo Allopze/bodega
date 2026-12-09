@@ -37,6 +37,9 @@ import { workerSubjectKey } from "./worker-lifecycle-connector"
  *   capacitación, otro módulo.
  */
 const ITEM_ACTIVITIES: Array<{ seccionId: string; itemId: string; n: number; label: string }> = [
+  // La N°15 sólo la acredita este ítem en las actas anteriores a la versión 02
+  // (ver `LEGACY_INDUCTION_ITEM`): desde ahí la acredita el registro firmado de
+  // información de riesgos (`prevention-risk-information.ts`).
   { seccionId: "induccion_capacitacion", itemId: "induccion_irl", n: 15, label: "Inducción IRL" },
   { seccionId: "induccion_capacitacion", itemId: "riohs", n: 18, label: "Entrega del RIOHS" },
   // D05: el ítem dice "Capacitación: gestión de los elementos de protección
@@ -119,11 +122,19 @@ async function safeAccredit(input: AccreditationInput): Promise<void> {
 export function onboardingActivityNumbers(input: {
   responses: OnboardingResponse[]
   resultadoFinal: string | null
+  /**
+   * `false` en las actas desde la versión 02: la información de riesgos (N°15)
+   * se acredita con el registro del art. 15 firmado por la persona y por quien
+   * informa, no con un ítem «Cumple». Por defecto se conserva el comportamiento
+   * de las actas anteriores.
+   */
+  inductionItemAccredits?: boolean
 }): number[] {
   const byKey = new Map(input.responses.map((r) => [`${r.seccionId}::${r.itemId}`, r.estado]))
   const numbers: number[] = []
 
   for (const item of ITEM_ACTIVITIES) {
+    if (item.n === 15 && input.inductionItemAccredits === false) continue
     const estado = byKey.get(`${item.seccionId}::${item.itemId}`)
     if (estado !== undefined && estado !== null && CONFORMING.has(estado)) numbers.push(item.n)
   }
@@ -156,6 +167,7 @@ export async function onWorkerOnboardingClosed(input: {
   resultadoFinal: string | null
   responses: OnboardingResponse[]
   actorUserId: string
+  inductionItemAccredits?: boolean
 }): Promise<void> {
   // El cierre del acta es el productor durable del evento configurable
   // `worker.worker_created`. Se registra antes de resolver el mapa histórico

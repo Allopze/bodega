@@ -4,12 +4,13 @@ import { can, canAny, requireAuth } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { db } from "@/db"
 import { workers, worksites } from "@/db/schema/worksites"
+import { workerPositions } from "@/db/schema/worker-positions"
 import { asc, inArray, eq, and } from "drizzle-orm"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { NuevaEvaluacionForm } from "./nueva-evaluacion-form"
 import { CHECKLIST_DEFINITIONS, isPersonEvaluationDefinition } from "@/lib/sst/definitions/index"
-import { CARGO_OPTIONS } from "@/lib/sst/cargos"
+import { CARGO_OPTIONS, cargoKeyForPosition } from "@/lib/sst/cargos"
 import { buildNuevaEvaluacionScope } from "./nueva-evaluacion-page.helpers"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
 
@@ -40,8 +41,9 @@ export default async function NuevaEvaluacionPage() {
   // Fetch workers visible to this user (scoped by worksite, active only)
   const allWorkers = hasRows
     ? await db
-      .select({ id: workers.id, firstName: workers.firstName, lastName: workers.lastName, rut: workers.rut, worksiteId: workers.worksiteId })
+      .select({ id: workers.id, firstName: workers.firstName, lastName: workers.lastName, rut: workers.rut, worksiteId: workers.worksiteId, positionName: workerPositions.name, positionText: workers.position })
       .from(workers)
+      .leftJoin(workerPositions, eq(workers.positionId, workerPositions.id))
       .where(
         worksiteIds === "all"
           ? eq(workers.isActive, true)
@@ -55,6 +57,8 @@ export default async function NuevaEvaluacionPage() {
     name: `${w.firstName} ${w.lastName}`.trim(),
     rut: w.rut ?? "",
     worksiteId: w.worksiteId,
+    // El cargo de la persona viene preseleccionado al elegirla (PER-23).
+    suggestedCargo: cargoKeyForPosition(w.positionName ?? w.positionText),
   }))
 
   const worksiteOptions = allWorksites.map((w) => ({ id: w.id, name: w.name }))

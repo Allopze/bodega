@@ -169,11 +169,11 @@ export function EvaluationCard({
               >
                 + Iniciar evaluación
               </Button>
-            ) : (
+            ) : canUserCreateThis ? (
               <span className="text-xs text-[var(--color-text-subtle)]">
-                No habilitado
+                Tu cargo corresponde, pero falta el permiso para iniciarla: pídelo a TI.
               </span>
-            )}
+            ) : null}
           </div>
         )}
       </CardContent>

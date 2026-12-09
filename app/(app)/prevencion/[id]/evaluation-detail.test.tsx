@@ -278,15 +278,30 @@ describe("EvaluationDetail", () => {
     })
 
     it("shows resultado final badge when cerrado", () => {
+      const responses = [
+        { id: "r-1", evaluationId: "eval-1", seccionId: "documentacion_requisitos", itemId: "contrato_trabajo", estado: "cumple", observacion: null, accionCorrectiva: null },
+      ]
       render(
         <EvaluationDetail
           {...defaultProps}
+          responses={responses}
           evaluation={makeEvaluation({ estado: "cerrado", resultadoFinal: "habilitado_autonomo", porcentajeCumplimiento: 95 })}
         />,
       )
       // "Habilitado autónomo" appears in header badge and acta section
       const resultElements = screen.getAllByText("Habilitado autónomo")
       expect(resultElements.length).toBeGreaterThanOrEqual(1)
+    })
+
+    it("un acta cerrada sin respuestas no muestra el resultado como válido (PER-14)", () => {
+      render(
+        <EvaluationDetail
+          {...defaultProps}
+          evaluation={makeEvaluation({ estado: "cerrado", resultadoFinal: "habilitado_autonomo", porcentajeCumplimiento: 95 })}
+        />,
+      )
+      expect(screen.queryByText("Habilitado autónomo")).not.toBeInTheDocument()
+      expect(screen.getAllByText("Acta sin respuestas registradas").length).toBeGreaterThanOrEqual(1)
     })
 
     it("shows restricciones when present", () => {

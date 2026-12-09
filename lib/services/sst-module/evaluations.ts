@@ -13,6 +13,9 @@ import { onSensitiveWorkerIdentificationClosed } from "@/lib/services/pdtp-adapt
 import { onWorkerOnboardingClosed } from "@/lib/services/pdtp-adapters/worker-onboarding-connector"
 import { recordPdtpFulfillmentRevocation } from "@/lib/services/pdtp/fulfillment"
 import { sstEvaluationCreateSchema, sstCloseEvaluationSchema } from "@/lib/validation/sst"
+import { actaRequiresWorkerSignature } from "@/lib/sst/cargos"
+import { captureSignature, listSignatures, voidSignature } from "@/lib/services/prevention-signatures"
+import { isEffectiveSignature, type SignatureCaptureInput } from "@/lib/prevention/signatures"
 import type { StatusValue, EvaluatorRole } from "@/lib/sst/types"
 import { transitionCapaActionWithClient } from "@/lib/services/prevention-capa"
 import { assertEditable, getEvaluationApplicableItems, getEvaluationMandatoryItems, SECTIONS_EXCLUDED_FROM_PERCENTAGE } from "./helpers"
@@ -215,6 +218,13 @@ export async function closeEvaluation(id: string, input: z.infer<typeof sstClose
   if (evaluation.estado === "cerrado") return evaluation
 
   const data = sstCloseEvaluationSchema.parse(input)
+  // Desde la versión 02 del acta de trabajador nuevo la persona trabajadora firma
+  // aquí mismo (art. 15 DS 44). «No pudo firmar» deja el acta cerrada con la
+  // firma pendiente a la vista; sin ninguna de las tres opciones no se cierra.
+  const requiresWorkerSignature = actaRequiresWorkerSignature(evaluation)
+  if (requiresWorkerSignature && !data.firmaTrabajador) {
+    throw new Error("No se puede cerrar el acta sin la firma de la persona trabajadora. Si no pudo firmar, elige «No pudo firmar» y explica el motivo.")
+  }
   const definition = getDefinition(evaluation.definicionCode, evaluation.definicionVersion)
   const cargos = (evaluation.cargosJson as string[]) ?? []
   const applicableItems = getEvaluationApplicableItems(definition, cargos, evaluation.evaluatorRole)
@@ -243,6 +253,11 @@ export async function closeEvaluation(id: string, input: z.infer<typeof sstClose
     // Regular / Malo / No cumple exigen observación escrita (DS N°44: el acta
     // cerrada es inmutable). La UI lo avisa, pero el gate real vive acá — igual
     // que assertNonConformingItemsHaveObservation en el motor PDTP.
+    // Un acta cerrada sin una sola respuesta mostraba «0 de 27, apto» (PER-14).
+    if (applicableItems.length > 0 && !applicableResponses.some((r) => r.estado !== null)) {
+      throw new Error("No se puede cerrar el acta sin respuestas: responde al menos un ítem del checklist.")
+    }
+
     const sinObservacion = applicableItems.filter(({ seccionId, item }) => {
       const resp = responseByItem.get(`${seccionId}::${item.id}`)
       return resp?.estado != null && requiresObservation(resp.estado as StatusValue) && !resp.observacion?.trim()
@@ -278,6 +293,13 @@ export async function closeEvaluation(id: string, input: z.infer<typeof sstClose
     const [row] = await tx.select().from(sstEvaluations).where(eq(sstEvaluations.id, id)).limit(1)
     updated = row
 
+    if (requiresWorkerSignature && data.firmaTrabajador) {
+      await captureSignature(tx, {
+        subjectType: "sst_evaluation", subjectId: id, role: "trabajador", signature: data.firmaTrabajador,
+        signerWorkerId: evaluation.workerId, worksiteId: evaluation.worksiteId, capturedByUserId: actorUserId ?? evaluation.createdBy,
+      })
+    }
+
     // Acreditación PDTP del acta de trabajador nuevo (N°15, 18, 23, 52 y 63,
     // según qué ítems quedaron conformes). Se prepara acá y se dispara DESPUÉS
     // del commit: el motor escribe con su propia conexión, así que llamarlo
@@ -306,6 +328,9 @@ export async function closeEvaluation(id: string, input: z.infer<typeof sstClose
           seccionId: r.seccionId, itemId: r.itemId, estado: r.estado,
         })),
         actorUserId: actorUserId ?? row.createdBy,
+        // Desde la versión 02 la N°15 la acredita el registro firmado de
+        // información de riesgos, no el ítem «Inducción IRL» del acta.
+        inductionItemAccredits: !requiresWorkerSignature,
       }
     }
 
@@ -328,6 +353,27 @@ export async function closeEvaluation(id: string, input: z.infer<typeof sstClose
   if (accreditation) await onWorkerOnboardingClosed(accreditation)
   if (sensitiveAccreditation) await onSensitiveWorkerIdentificationClosed(sensitiveAccreditation)
   return updated
+}
+
+/**
+ * Completa la firma de la persona trabajadora de un acta ya cerrada que quedó
+ * con «No pudo firmar». La firma pendiente se anula (queda la fila, con quién y
+ * por qué) y la nueva ocupa su lugar.
+ */
+export async function completeEvaluationWorkerSignature(id: string, signature: SignatureCaptureInput, worksiteIds: string[] | "all", actorUserId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [evaluation] = await tx.select().from(sstEvaluations).where(eq(sstEvaluations.id, id)).for("update").limit(1)
+    if (!evaluation || (worksiteIds !== "all" && !worksiteIds.includes(evaluation.worksiteId))) throw new Error("Evaluación no encontrada o sin acceso.")
+    if (!actaRequiresWorkerSignature(evaluation)) throw new Error("Esta acta no lleva la firma de la persona trabajadora.")
+    if (evaluation.estado !== "cerrado") throw new Error("La firma se registra al cerrar el acta.")
+    const existing = (await listSignatures("sst_evaluation", id, tx)).find((s) => s.role === "trabajador")
+    if (existing && isEffectiveSignature(existing)) throw new Error("La persona trabajadora ya firmó esta acta.")
+    if (existing) await voidSignature(tx, { signatureId: existing.id, userId: actorUserId, reason: "Reemplazada por una firma completa." })
+    await captureSignature(tx, {
+      subjectType: "sst_evaluation", subjectId: id, role: "trabajador", signature,
+      signerWorkerId: evaluation.workerId, worksiteId: evaluation.worksiteId, capturedByUserId: actorUserId,
+    })
+  })
 }
 
 /**

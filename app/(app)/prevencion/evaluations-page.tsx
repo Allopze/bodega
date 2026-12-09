@@ -6,6 +6,8 @@ import { listEvaluationsGroupedByWorker } from "@/lib/services/sst"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { Button } from "@/components/ui/button"
+import { countWorkersWithoutRiskInformation } from "@/lib/services/prevention-risk-information"
+import { RiskInformationTabs } from "./informacion-riesgos/risk-information-tabs"
 import { EvaluationList } from "./evaluation-list"
 import { EVALUATIONS_PAGE_SIZE } from "./evaluation-list-constants"
 
@@ -34,6 +36,11 @@ export async function EvaluationsPage({ searchParams }: { searchParams?: Promise
   const visibleGroups = hasMore ? workerGroups.slice(0, EVALUATIONS_PAGE_SIZE) : workerGroups
   const canCreate = can(session, "sst:create") || can(session, "sst:evaluate_acompanamiento")
   const canDelete = can(session, "sst:manage")
+  // Quien puede ver la información de riesgos (art. 15) tiene además la cola de
+  // quién falta (PER-13); el contador va sobre la pestaña.
+  const missingRiskInformation = can(session, "prevention:risk_information:view")
+    ? await countWorkersWithoutRiskInformation({ userId: session.user.id, scope, permissions: session.user.permissions ?? [] })
+    : null
 
   return (
     <PageContainer>
@@ -54,6 +61,7 @@ export async function EvaluationsPage({ searchParams }: { searchParams?: Promise
           ) : undefined
         }
       />
+      {missingRiskInformation !== null && <RiskInformationTabs active="evaluaciones" missingCount={missingRiskInformation} />}
       <EvaluationList
         workerGroups={visibleGroups}
         canCreate={canCreate}

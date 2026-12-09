@@ -126,6 +126,9 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.pdtpObligations)
   await inMemoryDb.delete(schema.pdtpActivities)
   await inMemoryDb.delete(schema.pdtpPrograms)
+  // El cierre del acta crea el registro del art. 15 y sus firmas (FK RESTRICT a workers y al acta).
+  await inMemoryDb.delete(schema.preventionSignatures)
+  await inMemoryDb.delete(schema.preventionRiskInformationRecords)
   await inMemoryDb.delete(schema.sstResponses)
   await inMemoryDb.delete(schema.sstEvaluations)
   await inMemoryDb.delete(schema.workers)

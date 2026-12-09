@@ -61,7 +61,7 @@ describe('CARGO_OPTIONS', () => {
 
 describe('SIGNATURE_ROLE_LABELS', () => {
   it('has labels for all signature roles', () => {
-    expect(SIGNATURE_ROLE_LABELS['trabajador']).toBe('Trabajador')
+    expect(SIGNATURE_ROLE_LABELS['trabajador']).toBe('Persona trabajadora')
     expect(SIGNATURE_ROLE_LABELS['supervisor']).toBe('Administrador de contrato')
     expect(SIGNATURE_ROLE_LABELS['prevencionista']).toBe('Prevencionista')
     expect(SIGNATURE_ROLE_LABELS['jefe_area']).toBe('Supervisor de faena/Jefe de terreno')
