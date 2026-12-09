@@ -6,6 +6,7 @@
  * se dropeó en la migración 0161.
  */
 
+import { todayInChile } from "@/lib/utils"
 import { and, eq } from "drizzle-orm"
 import { db } from "@/db"
 import { preventionCapaActions } from "@/db/schema"
@@ -39,7 +40,8 @@ export type PdtpFollowupInput = {
 /** Registra un followup y opcionalmente transiciona el estado de la acción. */
 export async function addFollowup(input: PdtpFollowupInput, userId: string) {
   const now = new Date().toISOString()
-  const today = now.slice(0, 10)
+  // Día de hoy en Chile, no en UTC (de 20:00 a medianoche el UTC ya es mañana).
+  const today = todayInChile()
 
   return db.transaction(async (tx) => {
     const [initialCapa] = await tx.select().from(preventionCapaActions)

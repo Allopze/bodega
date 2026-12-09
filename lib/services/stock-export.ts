@@ -12,6 +12,7 @@ import { buildXlsxBuffer, type ReportData } from "@/lib/reports/export"
 import { eqFilter, periodSql, textSearchSql } from "@/lib/adquisiciones/list-query"
 import { kardexTypeLabel } from "@/lib/bodega/kardex-labels"
 import type { Session } from "next-auth"
+import { excelDateTime } from "@/lib/reports/excel-dates"
 import { todayInChile } from "@/lib/utils"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
 import { getIncomingWithoutStock, getStockAvailability } from "@/lib/services/stock-availability"
@@ -139,7 +140,7 @@ export async function getStockExport(
         r.unitOfMeasure,
         r.quantity,
         availability?.incoming ?? 0,
-        r.lastMovementAt ?? "",
+        excelDateTime(r.lastMovementAt),
         spare?.reserved ?? "",
         spare?.free ?? "",
       ]
@@ -263,7 +264,7 @@ export async function getKardexExport(
       "Registro de mantención",
     ],
     rows: limited.map((r) => [
-      r.performedAt ?? "",
+      excelDateTime(r.performedAt),
       r.worksiteName,
       formatVariantProductName(r.productName, sizeById.get(r.productId)),
       resolveProductSize(sizeById.get(r.productId) ?? [])?.label ?? "",

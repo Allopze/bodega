@@ -11,6 +11,8 @@ import { serviceWorksiteScope, worksiteScopeSql } from "@/lib/auth/scope"
 import { buildXlsxBuffer } from "@/lib/reports/export-module/excel-builder"
 import { recordAudit } from "@/lib/audit"
 import { logger } from "@/lib/logger"
+import { EXCEL_DATE_FORMAT, excelPlainDate } from "@/lib/reports/excel-dates"
+import type { ReportSheet } from "@/lib/reports/export-module/types"
 import { todayInChile } from "@/lib/utils"
 import type { ExportActionResult } from "@/components/ui/export-button"
 import { IT_ASSET_STATUS_META, IT_RETIRED_STATUSES } from "@/lib/services/ti/constants"
@@ -86,7 +88,12 @@ async function baseAssetRows(scope?: SQL, where?: SQL) {
     .orderBy(asc(itAssets.code))
 }
 
-function assetSheet(rows: Awaited<ReturnType<typeof baseAssetRows>>, sheetName: string) {
+/** Fecha calendario guardada como texto: celda de fecha; si no se puede leer, el texto tal cual. */
+function plainDateCell(value: string | null | undefined) {
+  return excelPlainDate(value) ?? value ?? ""
+}
+
+function assetSheet(rows: Awaited<ReturnType<typeof baseAssetRows>>, sheetName: string): ReportSheet {
   return {
     worksheetName: sheetName,
     headers: ["Código", "Tipo", "Marca", "Modelo", "Serie", "Estado", "Trabajador", "Faena", "Ubicación", "Fecha compra", "Proveedor", "Costo", "Garantía"],
@@ -100,11 +107,12 @@ function assetSheet(rows: Awaited<ReturnType<typeof baseAssetRows>>, sheetName: 
       row.workerName ?? "",
       row.worksiteName ?? "",
       row.location ?? "",
-      row.purchaseDate ?? "",
+      plainDateCell(row.purchaseDate),
       row.supplierName ?? "",
       row.cost != null ? Number(row.cost) : "",
-      row.warrantyEndDate ?? "",
+      plainDateCell(row.warrantyEndDate),
     ]),
+    columnFormats: { 9: EXCEL_DATE_FORMAT, 12: EXCEL_DATE_FORMAT },
   }
 }
 
@@ -125,7 +133,7 @@ export async function exportTiReport(type: TiReportType, assetId?: string, rawFi
   }
 
   try {
-    let sheets: ReturnType<typeof assetSheet>[] = []
+    let sheets: ReportSheet[] = []
     const today = todayInChile()
 
     switch (type) {
@@ -209,7 +217,8 @@ export async function exportTiReport(type: TiReportType, assetId?: string, rawFi
         sheets = [{
           worksheetName: "Costo reparación",
           headers: ["Código", "Equipo", "Reparaciones", "Costo acumulado", "Última mantención"],
-          rows: rows.map((r) => [r.code, assetName(r.brand, r.model), r.count, Number(r.total), r.last ?? ""]),
+          rows: rows.map((r) => [r.code, assetName(r.brand, r.model), r.count, Number(r.total), plainDateCell(r.last)]),
+          columnFormats: { 4: EXCEL_DATE_FORMAT },
         }]
         break
       }
@@ -232,8 +241,9 @@ export async function exportTiReport(type: TiReportType, assetId?: string, rawFi
             const years = r.purchaseDate
               ? Math.round(civilDaysUntil(today, r.purchaseDate) / 365.25 * 10) / 10
               : ""
-            return [r.code, assetName(r.brand, r.model), IT_ASSET_STATUS_META[r.status]?.label ?? r.status, r.purchaseDate ?? "", years]
+            return [r.code, assetName(r.brand, r.model), IT_ASSET_STATUS_META[r.status]?.label ?? r.status, plainDateCell(r.purchaseDate), years]
           }),
+          columnFormats: { 3: EXCEL_DATE_FORMAT },
         }]
         break
       }
@@ -265,8 +275,9 @@ export async function exportTiReport(type: TiReportType, assetId?: string, rawFi
             const days = r.warrantyEndDate
               ? civilDaysUntil(r.warrantyEndDate, today)
               : ""
-            return [r.code, assetName(r.brand, r.model), r.warrantyEndDate ?? "", days, r.supplierName ?? "", IT_ASSET_STATUS_META[r.status]?.label ?? r.status]
+            return [r.code, assetName(r.brand, r.model), plainDateCell(r.warrantyEndDate), days, r.supplierName ?? "", IT_ASSET_STATUS_META[r.status]?.label ?? r.status]
           }),
+          columnFormats: { 2: EXCEL_DATE_FORMAT },
         }]
         break
       }

@@ -30,7 +30,9 @@ import { listPpa, getPpa } from "./calculos"
 import { nanoid } from "@/lib/id"
 import { createCapaActionWithClient, transitionCapaActionWithClient } from "@/lib/services/prevention-capa"
 import type { WorksiteScope } from "@/lib/auth/scope"
+import { excelDateTime } from "@/lib/reports/excel-dates"
 import { todayInChile } from "@/lib/utils"
+import { worksiteResponsibleOptions } from "@/lib/services/miper/shared"
 
 interface PpaOperationAccess {
   userId: string
@@ -70,6 +72,16 @@ async function recordPpaHistory(tx: Tx, args: {
     actorUserId: args.actorUserId,
     createdAt: args.createdAt,
   })
+}
+
+/**
+ * Nombres que se ofrecen como responsable de la acción correctiva al revisar un PPA (UIUX-241): los usuarios
+ * activos de la faena del PPA y quien revisa, igual que el responsable de una medida MIPER. Es una sugerencia:
+ * el campo acepta otro nombre (contratistas sin cuenta), y la CAPA guarda el nombre en `responsibleSnapshot`.
+ */
+export async function listPpaResponsibleNames(worksiteId: string, reviewerUserId: string): Promise<string[]> {
+  const options = await worksiteResponsibleOptions(db, worksiteId, reviewerUserId)
+  return [...new Set(options.map((option) => option.name.trim()).filter(Boolean))]
 }
 
 export async function reviewPpa(
@@ -461,7 +473,7 @@ export async function buildPpaExport(
       const capa = capaByPpa.get(r.id)
       const actor = (id: string | null) => id ? actorName.get(id) ?? id : ""
       return [
-        new Date(r.createdAt).toLocaleString("es-CL"),
+        excelDateTime(r.createdAt),
         r.workerName,
         r.workerRut ?? "",
         r.manualIdentificacion ? "Sí" : "No",
@@ -474,13 +486,13 @@ export async function buildPpaExport(
           .map((x) => PPA_STOP_REASON_LABELS[x] ?? x).join(" | "),
         decisionPpaLabel(r.decision),
         r.accionCorrectiva ?? "",
-        r.reviewedAt ? new Date(r.reviewedAt).toLocaleString("es-CL") : "",
+        excelDateTime(r.reviewedAt),
         actor(r.reviewedBy), r.version,
-        actor(r.correctionDeclaredByUserId), r.correctionDeclaredAt ?? "",
-        actor(r.verifiedByUserId), r.verifiedAt ?? "", r.verificationComment ?? "",
-        actor(r.authorizedByUserId), r.authorizedAt ?? "",
-        actor(r.cancelledByUserId), r.cancelledAt ?? "", r.cancellationReason ?? "",
-        actor(r.closedByUserId), r.closedAt ?? "", r.closeComment ?? "",
+        actor(r.correctionDeclaredByUserId), excelDateTime(r.correctionDeclaredAt),
+        actor(r.verifiedByUserId), excelDateTime(r.verifiedAt), r.verificationComment ?? "",
+        actor(r.authorizedByUserId), excelDateTime(r.authorizedAt),
+        actor(r.cancelledByUserId), excelDateTime(r.cancelledAt), r.cancellationReason ?? "",
+        actor(r.closedByUserId), excelDateTime(r.closedAt), r.closeComment ?? "",
         capa?.code ?? "", capa?.status ?? "", capa ? evidenceCount.get(capa.id) ?? 0 : 0,
         capa?.effectivenessStatus ?? "", capa?.effectivenessAssessment ?? "", capa?.reconciliationStatus ?? "",
       ]

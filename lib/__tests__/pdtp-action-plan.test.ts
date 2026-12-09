@@ -112,6 +112,26 @@ describe("pdtp action plan lifecycle", () => {
     } as never, "u1")
   }
 
+  it("la fecha de cada seguimiento es el día de Chile, no el de UTC", async () => {
+    const { listFollowups } = await import("@/lib/services/pdtp/followups")
+    const { eq } = await import("drizzle-orm")
+    const item = await createManualAction()
+    // 15-07 01:30 UTC es el 14-07 a las 21:30 en Chile (invierno, UTC-4): `slice(0, 10)` decía 15.
+    await inMemoryDb.update(schema.preventionCapaTransitions)
+      .set({ createdAt: "2026-07-15T01:30:00.000Z" })
+      .where(eq(schema.preventionCapaTransitions.actionId, item.id))
+    // PGlite devuelve los instantes en la zona del proceso; el Postgres de prod, en UTC. Se lee como en prod.
+    const [{ TimeZone: previous }] = (await pg.query<{ TimeZone: string }>("show timezone")).rows as [{ TimeZone: string }]
+    await pg.exec("set time zone 'UTC'")
+    try {
+      const followups = await listFollowups(item.id)
+      expect(followups.length).toBeGreaterThan(0)
+      expect(followups.every((f) => f.fecha === "2026-07-14")).toBe(true)
+    } finally {
+      await pg.exec(`set time zone '${previous}'`)
+    }
+  })
+
   it("verifyActionPlanItem cierra la acción y registra un followup automático", async () => {
     const { verifyActionPlanItem } = await import("@/lib/services/pdtp/action-plan")
     const { listFollowups } = await import("@/lib/services/pdtp/followups")

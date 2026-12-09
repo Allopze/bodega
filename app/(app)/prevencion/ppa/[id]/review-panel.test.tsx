@@ -53,6 +53,20 @@ describe("ReviewPanel", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Explica por qué se rechaza el trabajo en al menos 10 caracteres")
   })
 
+  it("el responsable sugiere a las personas de la faena y acepta otro nombre escrito (UIUX-241)", () => {
+    render(<ReviewPanel ppaId="p1" detenido worksiteAdminContratoLabel={null} responsibleNames={["Ana Pérez", "Luis Soto"]} />)
+    fireEvent.click(screen.getByRole("button", { name: /Definir corrección/ }))
+    const field = screen.getByRole("combobox", { name: "Responsable" })
+    fireEvent.focus(field)
+    expect(screen.getByRole("option", { name: "Ana Pérez" })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "Luis Soto" })).toBeInTheDocument()
+
+    // Alguien de la contratista que no tiene cuenta: se escribe y queda al salir del campo.
+    fireEvent.change(field, { target: { value: "Supervisor Contratista" } })
+    fireEvent.blur(field)
+    expect(field).toHaveValue("Supervisor Contratista")
+  })
+
   it("sin elegir decisión el error queda en el grupo, no en un aviso efímero", () => {
     renderPanel()
     fireEvent.click(screen.getByRole("button", { name: "Registrar revisión" }))

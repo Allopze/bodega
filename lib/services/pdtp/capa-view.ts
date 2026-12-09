@@ -13,6 +13,7 @@
  * entrar.
  */
 
+import { todayInChile } from "@/lib/utils"
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db"
 import {
@@ -273,7 +274,8 @@ export async function listPdtpActionFollowups(actionId: string) {
   return rows.map(({ transition, evidenceKind, evidenceReference }) => ({
     id:              transition.id,
     actionPlanItemId: actionId,
-    fecha:           transition.createdAt.slice(0, 10),
+    // Día civil de Chile del instante: `slice(0, 10)` era el día UTC (de 20:00 a medianoche, el siguiente).
+    fecha:           todayInChile(transition.createdAt),
     estadoAnterior:  transition.fromStatus ? capaEstado(transition.fromStatus) : null,
     estadoNuevo:     transition.toStatus ? capaEstado(transition.toStatus) : "pendiente",
     observacion:     transition.reason,

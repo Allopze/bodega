@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Callout } from "@/components/ui/callout"
 import { DetailItem } from "@/components/ui/detail-item"
+import { faultDescriptionEs } from "@/lib/integrations/visionlink/fault-labels"
 import { PriorityBadge, type Priority } from "@/components/ui/priority-badge"
 import { formatNumber, plural } from "@/lib/mantencion/format"
 import type { EquipmentFaultGroup, EquipmentTelematics } from "@/lib/services/mantencion/equipment-telematics"
@@ -25,14 +26,24 @@ function measured(value: ReactNode | null, at: string | null): ReactNode {
 }
 
 function FaultRow({ group, repeating }: { group: EquipmentFaultGroup; repeating: boolean }) {
+  // Cat describe en inglés: arriba va el español del diccionario y, debajo, el código con el texto original,
+  // que es con el que se busca el repuesto (UIUX-230). Sin traducción, el original va arriba; sin descripción, el código.
+  const original = group.description.trim()
+  const spanish = faultDescriptionEs(original)
+  const headline = spanish ?? (original || group.code)
   return (
     <li className="py-2.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <PriorityBadge priority={SEVERITY_PRIORITY[group.severity] ?? "low"} label={group.severity} />
         {repeating && <Badge variant="signal" size="sm">Se repite</Badge>}
-        {/* Cat describe en inglés y no hay diccionario: el código ocupa su lugar y la descripción va en el `title`. */}
-        <span className="min-w-0 font-mono text-sm font-medium text-[var(--color-text)]" title={group.description || undefined}>{group.code}</span>
+        <span className="min-w-0 text-sm font-medium text-[var(--color-text)]">{headline}</span>
       </div>
+      {headline !== group.code && (
+        <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+          <span className="font-mono">{group.code}</span>
+          {spanish && <> · <span lang="en">Cat: {original}</span></>}
+        </p>
+      )}
       <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
         {group.type} ·{" "}
         {plural(group.rows, "registro", "registros")} ·{" "}

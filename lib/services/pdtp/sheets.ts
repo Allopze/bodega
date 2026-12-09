@@ -24,6 +24,7 @@ import {
   type PdtpActivityStatusOptions,
   type PdtpPeriod,
 } from "./period"
+import { EXCEL_DATE_FORMAT, excelPlainDate } from "@/lib/reports/excel-dates"
 import { filterPdtpRowsBeforeSuccessor } from "./version-window"
 import { loadPdtpProgramForRequest, loadPdtpVersionWindowForRequest } from "./request-cache"
 import { effectiveApprovedExecutionsByCell, pdtpApplyScheduledInstanceCutoff, pdtpCountedExecuted } from "./compliance"
@@ -707,9 +708,9 @@ function buildActionPlanSheet(items: Awaited<ReturnType<typeof listActionsByProg
   const headers = ["N°", "Hallazgo", "Acción", "Responsable", "Rol", "Plazo", "Prioridad", "Estado", "Vencida"]
   const rows: ReportCell[][] = items.map((item) => [
     item.n, item.hallazgo, item.accion, item.responsable, item.responsableRole,
-    item.plazo, item.prioridad, item.estado, item.vencida ? "Sí" : "No",
+    excelPlainDate(item.plazo) ?? item.plazo, item.prioridad, item.estado, item.vencida ? "Sí" : "No",
   ])
-  return { worksheetName: "Plan de acción", headers, rows }
+  return { worksheetName: "Plan de acción", headers, rows, columnFormats: { 5: EXCEL_DATE_FORMAT } }
 }
 
 async function buildSeguimientoSheet(items: Awaited<ReturnType<typeof listActionsByProgram>>): Promise<ReportSheet> {
@@ -718,13 +719,14 @@ async function buildSeguimientoSheet(items: Awaited<ReturnType<typeof listAction
     const followups = await listFollowups(item.id)
     return followups.map((followup): ReportCell[] => [
       item.n,
-      followup.fecha,
+      // Día civil de Chile del instante; `fecha` (UTC) sólo si faltara.
+      excelPlainDate(followup.createdAt) ?? excelPlainDate(followup.fecha),
       followup.estadoAnterior,
       followup.estadoNuevo,
       followup.observacion,
     ])
   }))).flat()
-  return { worksheetName: "Seguimiento", headers, rows }
+  return { worksheetName: "Seguimiento", headers, rows, columnFormats: { 1: EXCEL_DATE_FORMAT } }
 }
 
 /**

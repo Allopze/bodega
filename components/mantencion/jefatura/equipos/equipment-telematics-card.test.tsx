@@ -170,12 +170,22 @@ describe("tarjeta «Telemetría Cat» de la ficha del equipo", () => {
     expect(row.textContent).toContain("última 01-12-2026 12:30")
   })
 
-  it("el código es el texto principal y la descripción de Cat queda en el title (UIUX-230)", () => {
+  it("la falla se lee en español y el texto original de Cat queda visible debajo, con el código (UIUX-230)", () => {
     render(<EquipmentTelematicsCard data={telematics({ faults: [group()] })} />)
     const row = rowAt(0)
-    // El texto visible es el código; la descripción inglesa no se pinta como texto.
-    expect(within(row).getByText("MID 263 · EID 1045").getAttribute("title")).toBe("Low Intake Manifold Pressure")
-    expect(within(row).queryByText("Low Intake Manifold Pressure")).toBeNull()
+    expect(within(row).getByText("Presión baja en el múltiple de admisión")).toBeDefined()
+    // El original no se esconde en un `title`: con él se busca el repuesto.
+    const original = within(row).getByText("Cat: Low Intake Manifold Pressure")
+    expect(original.getAttribute("lang")).toBe("en")
+    expect(within(row).getByText("MID 263 · EID 1045")).toBeDefined()
+  })
+
+  it("una descripción sin traducción va tal cual arriba, con el código debajo y sin repetirla", () => {
+    render(<EquipmentTelematicsCard data={telematics({ faults: [group({ description: "Something Cat Added Later" })] })} />)
+    const row = rowAt(0)
+    expect(within(row).getAllByText("Something Cat Added Later")).toHaveLength(1)
+    expect(within(row).getByText("MID 263 · EID 1045")).toBeDefined()
+    expect(row.textContent).not.toContain("Cat: ")
   })
 
   it("un solo registro va en singular", () => {

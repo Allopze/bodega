@@ -2,6 +2,7 @@ import type { Session } from "next-auth"
 import { getAnalyticsDashboard, normalizeAnalyticsFilters } from "@/lib/services/analytics"
 import type { ReportCell, ReportData, ReportSheet, ExportFilters } from "./types"
 import { can } from "@/lib/auth/can"
+import { excelDateTime } from "@/lib/reports/excel-dates"
 
 /** Un mes sin datos del proveedor no se exporta como 0: se dice (C-4). El total de ese mes sólo suma compras. */
 const NO_PROVIDER_DATA = "Sin datos del proveedor"
@@ -134,7 +135,7 @@ export async function analiticaResumen(session: Session | null, filters: ExportF
         alert.entityLabel,
         alert.reason,
         alert.action,
-        alert.detectedAt,
+        excelDateTime(alert.detectedAt),
       ]),
     },
     {
