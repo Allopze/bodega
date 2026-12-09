@@ -61,12 +61,21 @@ describe("computeLiftingGaps", () => {
     expect(computeLiftingGaps({ plan: planBase, accessories: [okAccessory], today: TODAY })).toEqual([])
   })
   it("sobre el 100 % es bloqueo, y el 100 % exacto no", () => {
-    expect(computeLiftingGaps({ plan: { ...planBase, loadWeightKg: 5800, riggingWeightKg: 300 }, accessories: [], today: TODAY }))
+    expect(computeLiftingGaps({ plan: { ...planBase, loadWeightKg: 5800, riggingWeightKg: 300 }, accessories: [okAccessory], today: TODAY }))
       .toEqual(["la carga supera la capacidad de la tabla (101.7 %)"])
-    expect(computeLiftingGaps({ plan: { ...planBase, loadWeightKg: 5800, riggingWeightKg: 200 }, accessories: [], today: TODAY })).toEqual([])
+    expect(computeLiftingGaps({ plan: { ...planBase, loadWeightKg: 5800, riggingWeightKg: 200 }, accessories: [okAccessory], today: TODAY })).toEqual([])
+  })
+  it("un plan sin accesorios no habilita", () => {
+    expect(computeLiftingGaps({ plan: planBase, accessories: [], today: TODAY })).toEqual(["falta al menos un accesorio de izaje vigente"])
+  })
+  it("la certificación vencida de la grúa bloquea; sin dato o vigente no", () => {
+    expect(computeLiftingGaps({ plan: planBase, accessories: [okAccessory], today: TODAY, craneCertificationExpiresOn: "2026-01-01" }))
+      .toEqual(["la certificación de la grúa está vencida"])
+    expect(computeLiftingGaps({ plan: planBase, accessories: [okAccessory], today: TODAY, craneCertificationExpiresOn: null })).toEqual([])
+    expect(computeLiftingGaps({ plan: planBase, accessories: [okAccessory], today: TODAY, craneCertificationExpiresOn: "2030-01-01" })).toEqual([])
   })
   it("pide operador y rigger", () => {
-    expect(computeLiftingGaps({ plan: { ...planBase, operatorWorkerId: null, riggerWorkerId: null }, accessories: [], today: TODAY }))
+    expect(computeLiftingGaps({ plan: { ...planBase, operatorWorkerId: null, riggerWorkerId: null }, accessories: [okAccessory], today: TODAY }))
       .toEqual(["falta el operador de la grúa", "falta el rigger"])
   })
   it("nombra cada accesorio vencido o no operativo", () => {

@@ -19,6 +19,7 @@ import {
   saveJsaSteps,
   seedChomePermitTypes,
   transitionWorkPermit,
+  updatePermitTypeCategory,
   verifyPermitControl,
   type PermitAccess,
 } from "@/lib/services/prevention-permits"
@@ -60,6 +61,13 @@ export async function createPermitTypeAction(input: unknown): Promise<ActionStat
   const guard = await guardPermission("prevention:permits:manage")
   if (guard.error) return guard.error
   return run(accessFromSession(guard.session), (access) => createPermitType(input, access))
+}
+
+/** Corrige la categoría y los controles mínimos de un tipo ya existente (quedó en «Otro»). */
+export async function updatePermitTypeCategoryAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:permits:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => updatePermitTypeCategory(input, access))
 }
 
 /** CTL-15: «Cargar tipos de Chome». Idempotente por código: no pisa lo que ya existe. */

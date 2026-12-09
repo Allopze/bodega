@@ -117,7 +117,9 @@ export async function getLiftingPlanAccessories(planId: string, client: Client =
 export async function getLiftingPlanGaps(permitId: string, client: Client = db): Promise<string[]> {
   const plan = await getLiftingPlanForPermit(permitId, client)
   const accessories = plan ? await getLiftingPlanAccessories(plan.id, client) : []
-  return computeLiftingGaps({ plan, accessories, today: todayInChile() })
+  // Sólo un equipo de la flota con fecha de certificación vencida bloquea; sin dato se verifica a mano.
+  const crane = plan?.craneIdentifier ? await getCraneCertification(plan.craneIdentifier, client) : null
+  return computeLiftingGaps({ plan, accessories, today: todayInChile(), craneCertificationExpiresOn: crane?.expiresOn ?? null })
 }
 
 /** Compuerta de habilitación. Lanza `LiftingPlanIncompleteError` con la lista de lo que falta. */
@@ -187,7 +189,7 @@ export async function listLiftingAccessoriesForWorksite(worksiteId: string, clie
     .orderBy(asc(preventionLiftingAccessories.kind), asc(preventionLiftingAccessories.identifier))
 }
 
-export async function saveLiftingPlan(rawInput: LiftingPlanInput, access: LiftingAccess): Promise<{ planId: string; created: boolean }> {
+export async function saveLiftingPlan(rawInput: LiftingPlanInput, access: LiftingAccess): Promise<{ planId: string; created: boolean; revertedToPending: boolean }> {
   const input = liftingPlanSchema.parse(rawInput)
   return db.transaction(async (tx) => {
     const [permit] = await tx
@@ -271,6 +273,24 @@ export async function saveLiftingPlan(rawInput: LiftingPlanInput, access: Liftin
       await tx.insert(preventionLiftingPlanAccessories).values(accessoryIds.map((accessoryId) => ({ planId, accessoryId })))
     }
 
+    // Un permiso ya aprobado cuyo plan cambia vuelve a pendiente de aprobación: quien lo
+    // aprobó vio otro plan. (Un plan nuevo no puede estar en `approved`: se crea antes.)
+    let revertedToPending = false
+    if (existing && permit.status === "approved") {
+      const now = new Date().toISOString()
+      await tx.update(preventionWorkPermits).set({
+        status: "pending_approval", approvedByUserId: null, approvedAt: null,
+        version: sql`${preventionWorkPermits.version} + 1`, updatedAt: now,
+      }).where(eq(preventionWorkPermits.id, permit.id))
+      await recordModuleHistory(tx, {
+        module: "permit", entityType: "permit", entityId: permit.id, worksiteId: permit.worksiteId, changeType: "status",
+        reason: "El plan de izaje cambió después de la aprobación: el permiso vuelve a pendiente de aprobación.",
+        beforeState: { status: "approved" }, afterState: { status: "pending_approval" },
+        actorUserId: access.userId, extra: { fromStatus: "approved", toStatus: "pending_approval" },
+      })
+      revertedToPending = true
+    }
+
     await recordModuleHistory(tx, {
       module: "prevention_lifting",
       entityType: "lifting_plan",
@@ -282,7 +302,7 @@ export async function saveLiftingPlan(rawInput: LiftingPlanInput, access: Liftin
       afterState: { permitId: permit.id, permitCode: permit.code, ...values, accessoryIds },
       actorUserId: access.userId,
     })
-    return { planId, created: !existing }
+    return { planId, created: !existing, revertedToPending }
   })
 }
 

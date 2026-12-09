@@ -68,7 +68,7 @@ export async function saveLiftingPlanAction(_prev: ActionState, formData: FormDa
       notes: text(formData, "notes") || null,
     }, accessFrom(session))
     revalidate()
-    return { ok: true, message: result.created ? "Plan de izaje guardado." : "Plan de izaje actualizado." }
+    return { ok: true, message: result.created ? "Plan de izaje guardado." : result.revertedToPending ? "Plan de izaje actualizado. El permiso vuelve a pendiente de aprobación: hay que aprobarlo de nuevo." : "Plan de izaje actualizado." }
   } catch (e) {
     return withKeptValues(actionErrorResult(e, "No se pudo guardar el plan de izaje.", PLAN_UNIQUE), formData, PLAN_KEPT)
   }

@@ -102,6 +102,12 @@ function worksiteVisible(scope: SubstancesAccess["scope"], worksiteId: string | 
   return worksiteId === null || scope === "all" || scope.includes(worksiteId)
 }
 
+/** Un generador de otra faena (o corporativo, sin faena) sólo lo modifica quien tiene alcance sobre esa faena (o `all`). */
+function assertCanTouchGenerator(scope: SubstancesAccess["scope"], currentWorksiteId: string | null) {
+  const allowed = scope === "all" || (currentWorksiteId !== null && scope.includes(currentWorksiteId))
+  if (!allowed) throw new SubstancesError("El generador es de una faena fuera de tu alcance.")
+}
+
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida.")
 const optionalText = (max: number) => z.string().trim().max(max).optional().transform((v) => (v ? v : null))
 const optionalDate = z.string().trim().optional().transform((v) => (v ? v : null)).pipe(isoDate.nullable())
@@ -434,6 +440,8 @@ export async function saveSludgeGenerator(input: unknown, access: SubstancesAcce
     throw new SubstancesError("La autorización sanitaria necesita su número y su fecha de vencimiento.")
   }
   if (!worksiteVisible(access.scope, data.worksiteId)) throw new SubstancesError("La faena está fuera de tu alcance.")
+  // Un generador corporativo (sin faena) lo crea o lo convierte sólo quien ve todas las faenas.
+  if (data.worksiteId === null && access.scope !== "all") throw new SubstancesError("Elige la faena del generador: sólo quien ve todas las faenas puede dejarlo sin faena.")
 
   return db.transaction(async (tx) => {
     const now = new Date().toISOString()
@@ -441,6 +449,8 @@ export async function saveSludgeGenerator(input: unknown, access: SubstancesAcce
       const [current] = await tx.select().from(preventionSludgeGenerators).where(eq(preventionSludgeGenerators.id, data.id)).for("update").limit(1)
       if (!current) throw new SubstancesError("El generador no existe.")
       if (current.status !== "vigente") throw new SubstancesError("El generador está retirado: no se puede modificar.")
+      // El alcance se exige sobre la faena ACTUAL del registro (y arriba sobre la nueva, al moverlo).
+      assertCanTouchGenerator(access.scope, current.worksiteId)
       await assertEvidence(tx, data.authorizationPath, current.authorizationPath, access.userId)
       await tx.update(preventionSludgeGenerators).set({
         name: data.name, worksiteId: data.worksiteId, sludgeClass: data.sludgeClass, authorizationNumber: data.authorizationNumber,
@@ -475,6 +485,7 @@ export async function retireSludgeGenerator(generatorId: string, reason: string,
   await db.transaction(async (tx) => {
     const [current] = await tx.select().from(preventionSludgeGenerators).where(eq(preventionSludgeGenerators.id, generatorId)).for("update").limit(1)
     if (!current) throw new SubstancesError("El generador no existe.")
+    assertCanTouchGenerator(access.scope, current.worksiteId)
     if (current.status === "retirado") throw new SubstancesError("El generador ya estaba retirado.")
     await tx.update(preventionSludgeGenerators).set({ status: "retirado", updatedAt: new Date().toISOString() }).where(eq(preventionSludgeGenerators.id, generatorId))
     await recordAudit({

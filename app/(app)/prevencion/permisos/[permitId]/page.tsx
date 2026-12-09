@@ -3,6 +3,7 @@ import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { Printer } from "@phosphor-icons/react/dist/ssr"
 import { Button } from "@/components/ui/button"
+import { LIFTING_PLAN_EDITABLE_PERMIT_STATUSES } from "@/lib/prevention/lifting"
 import { LiftingPlanSection } from "@/components/prevention/lifting-plan-section"
 import { requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
@@ -109,12 +110,12 @@ export default async function PermisoPage({ params }: { params: Promise<{ permit
         links={links}
         competence={competence.rows}
         liftingSection={isLifting ? (
-          // El plan queda en solo lectura cuando el permiso ya se habilitó o terminó.
+          // Solo lectura cuando el permiso ya está vigente o terminó; suspendido sí se corrige.
           <LiftingPlanSection
             permitId={detail.permit.id}
             worksiteId={detail.permit.worksiteId}
             canManage={auth.user.permissions.includes("prevention:lifting:manage")}
-            readOnly={!["draft", "pending_approval", "approved"].includes(detail.permit.status)}
+            readOnly={!LIFTING_PLAN_EDITABLE_PERMIT_STATUSES.includes(detail.permit.status)}
           />
         ) : undefined}
         requiresIsolation={detail.requiresIsolation}

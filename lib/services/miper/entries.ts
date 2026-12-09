@@ -1,7 +1,7 @@
-import { and, asc, eq, gt, inArray, sql } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, ne, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
-import { preventionPdtpSourceLinks, preventionRiskControls, preventionRiskEntries, preventionRiskFactors, preventionRiskMapMarkers, preventionRiskMatrices } from "@/db/schema"
+import { preventionPdtpSourceLinks, preventionPermitRiskLinks, preventionRiskControls, preventionRiskEntries, preventionRiskFactors, preventionRiskMapMarkers, preventionRiskMatrices, preventionWorkPermits } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { type ControlColumns, controlColumns, type ControlResponsible } from "@/lib/prevention/miper/control-values"
 import { DIFFERENTIATED_MEASURE_MESSAGE, hasDifferentiatedMeasure, miperEntryExtrasShape, type MiperEntryExtras, RESIDUAL_PAIR_MESSAGE, residualColumns } from "@/lib/prevention/miper/entry-extras"
@@ -208,6 +208,16 @@ export async function deleteMiperEntry(input: unknown, access: MiperAccess) {
     if (data.expectedVersion !== undefined && entry.version !== data.expectedVersion) throw new RiskLegalDomainError(STALE_ENTRY)
     const [marker] = await tx.select({ id: preventionRiskMapMarkers.id }).from(preventionRiskMapMarkers).where(eq(preventionRiskMapMarkers.riskEntryId, entry.id)).limit(1)
     if (marker) throw new RiskLegalDomainError("La fila está ubicada en el mapa de riesgos (CGRD): retira el marcador antes de eliminarla.")
+    // Un permiso ya emitido (no borrador) cita esta fila: el vínculo se borraría en cascada y el permiso
+    // impreso perdería sus peligros. Se borra el borrador, no lo emitido.
+    const issuedPermits = await tx.select({ code: preventionWorkPermits.code }).from(preventionPermitRiskLinks)
+      .innerJoin(preventionWorkPermits, eq(preventionWorkPermits.id, preventionPermitRiskLinks.permitId))
+      .where(and(eq(preventionPermitRiskLinks.riskEntryId, entry.id), ne(preventionWorkPermits.status, "draft")))
+      .orderBy(asc(preventionWorkPermits.code)).limit(4)
+    if (issuedPermits.length > 0) {
+      const codes = issuedPermits.slice(0, 3).map((row) => row.code).join(", ") + (issuedPermits.length > 3 ? " y otros" : "")
+      throw new RiskLegalDomainError(`Esta fila está citada en permisos emitidos: ${codes}. No se puede eliminar sin dejar esos permisos sin sus peligros; corrígela en vez de borrarla.`)
+    }
     const controls = await tx.select().from(preventionRiskControls).where(eq(preventionRiskControls.riskEntryId, entry.id))
     if (await activePdtpLink(tx, controls.map((control) => control.id))) {
       throw new RiskLegalDomainError("Una medida de esta fila cubre una actividad del PDTP: retira ese vínculo de cobertura antes de eliminarla.")

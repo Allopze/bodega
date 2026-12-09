@@ -17,7 +17,7 @@ import {
   worksites,
 } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
-import { recordModuleHistory } from "@/lib/audit"
+import { recordAudit, recordModuleHistory } from "@/lib/audit"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
@@ -257,7 +257,16 @@ export async function seedChomePermitTypes(access: PermitAccess): Promise<{ crea
   return db.transaction(async (tx) => {
     const created: string[] = []
     const existing: string[] = []
+    // Categorías que ya cubre un tipo activo (típicamente creado a mano con otro código):
+    // sembrar «IZA» al lado de un «Izaje» propio dejaría dos tipos para lo mismo.
+    const activeRows = await tx.select({ category: preventionPermitTypes.category }).from(preventionPermitTypes)
+      .where(eq(preventionPermitTypes.isActive, true))
+    const coveredCategories = new Set(activeRows.map((row) => row.category))
     for (const seed of CHOME_PERMIT_TYPES) {
+      if (coveredCategories.has(seed.category)) {
+        existing.push(seed.code)
+        continue
+      }
       const [row] = await tx.insert(preventionPermitTypes).values({
         id: `pmtype-${nanoid()}`,
         code: seed.code,
@@ -273,11 +282,49 @@ export async function seedChomePermitTypes(access: PermitAccess): Promise<{ crea
         category: seed.category,
         minimumControls: [...seed.minimumControls],
         createdByUserId: access.userId,
-      }).onConflictDoNothing({ target: preventionPermitTypes.code }).returning({ code: preventionPermitTypes.code })
-      if (row) created.push(row.code)
-      else existing.push(seed.code)
+      }).onConflictDoNothing({ target: preventionPermitTypes.code }).returning({ id: preventionPermitTypes.id, code: preventionPermitTypes.code })
+      if (row) {
+        created.push(row.code)
+        coveredCategories.add(seed.category)
+        await recordAudit({
+          userId: access.userId, action: "create", entityType: "prevention_permit_type", entityId: row.id, entityCode: row.code,
+          newState: { code: row.code, category: seed.category }, reason: "Carga de tipos de Chome.",
+        }, tx)
+      } else existing.push(seed.code)
     }
     return { created, existing }
+  })
+}
+
+const permitTypeUpdateSchema = z.object({
+  permitTypeId: z.string().min(1),
+  category: z.enum(["altura", "caliente", "confinado", "bloqueo", "izaje", "otro"]),
+  minimumControls: z.array(z.string().trim().min(3).max(1000)).max(20).default([]),
+})
+
+/**
+ * Corrige la categoría y los controles mínimos de un tipo existente (los tipos
+ * creados antes de la Tanda 3 quedaron en «Otro» y sin compuertas). Sólo con el
+ * permiso de configurar tipos; deja auditoría con el antes y el después.
+ */
+export async function updatePermitTypeCategory(input: unknown, access: PermitAccess) {
+  requireAccess(access, "prevention:permits:manage")
+  const data = permitTypeUpdateSchema.parse(input)
+  return db.transaction(async (tx) => {
+    const [current] = await tx.select().from(preventionPermitTypes)
+      .where(eq(preventionPermitTypes.id, data.permitTypeId)).for("update").limit(1)
+    if (!current) throw new Error("El tipo de permiso no existe.")
+    const [updated] = await tx.update(preventionPermitTypes)
+      .set({ category: data.category, minimumControls: data.minimumControls })
+      .where(eq(preventionPermitTypes.id, current.id)).returning()
+    if (!updated) throw new Error("No se pudo actualizar el tipo de permiso.")
+    await recordAudit({
+      userId: access.userId, action: "update", entityType: "prevention_permit_type", entityId: current.id, entityCode: current.code,
+      oldState: { category: current.category, minimumControls: current.minimumControls },
+      newState: { category: updated.category, minimumControls: updated.minimumControls },
+      reason: "Categoría y controles mínimos del tipo de permiso.",
+    }, tx)
+    return updated
   })
 }
 
@@ -710,8 +757,10 @@ export async function transitionWorkPermit(input: unknown, access: PermitAccess)
   }
 
   const result = await db.transaction(async (tx) => {
+    // Bloquea la fila: el plan de izaje se guarda con el mismo bloqueo, así que no
+    // puede cambiar entre la compuerta de abajo y este commit.
     const [permit] = await tx.select().from(preventionWorkPermits)
-      .where(eq(preventionWorkPermits.id, data.permitId)).limit(1)
+      .where(eq(preventionWorkPermits.id, data.permitId)).for("update").limit(1)
     if (!permit) throw new Error(NOT_FOUND)
     requireAccess(access, permission, permit.worksiteId)
     if (permit.version !== data.expectedVersion) throw new Error("El permiso cambió mientras lo editabas. Recarga y reintenta.")
@@ -732,6 +781,17 @@ export async function transitionWorkPermit(input: unknown, access: PermitAccess)
       if (type?.category === "izaje") {
         try {
           await assertLiftingPlanReady(permit.id, tx)
+          // La licencia del operador también se relee aquí: pudo cambiar el operador o vencerse.
+          const { crew } = await resolveCrewEligibility(tx, permit.id)
+          const competence = await getPermitCrewCompetence(
+            { id: permit.id, worksiteId: permit.worksiteId, category: type.category },
+            crew.map((member) => ({ workerId: member.workerId, label: member.label })),
+            { ...access, permissions: [...access.permissions, "prevention:permits:view"] },
+            { skipTraining: true, client: tx },
+          )
+          if (competence.blockers.length > 0) {
+            throw new Error(`El permiso no puede habilitarse: ${competence.blockers.map((item) => item.detail).join(" ")}`)
+          }
         } catch (error) {
           if (error instanceof LiftingPlanIncompleteError) {
             throw new Error(`El permiso no puede habilitarse: ${error.gaps.map((gap) => `Plan de izaje: ${gap}.`).join(" ")}`)

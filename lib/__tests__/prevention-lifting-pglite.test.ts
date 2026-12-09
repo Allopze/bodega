@@ -113,13 +113,13 @@ describe("compuerta de habilitación", () => {
   it("sobre el 100 % de la tabla es bloqueo", async () => {
     const permitId = await nuevoPermiso()
     await service.saveLiftingPlan(planInput(permitId, { loadWeightKg: 5900, riggingWeightKg: 300 }), ADMIN)
-    expect(await service.getLiftingPlanGaps(permitId)).toEqual(["la carga supera la capacidad de la tabla (103.3 %)"])
+    expect(await service.getLiftingPlanGaps(permitId)).toEqual(["la carga supera la capacidad de la tabla (103.3 %)", "falta al menos un accesorio de izaje vigente"])
   })
 
   it("sin operador o sin rigger no habilita", async () => {
     const permitId = await nuevoPermiso()
     await service.saveLiftingPlan(planInput(permitId, { operatorWorkerId: null, riggerWorkerId: null }), ADMIN)
-    expect(await service.getLiftingPlanGaps(permitId)).toEqual(["falta el operador de la grúa", "falta el rigger"])
+    expect(await service.getLiftingPlanGaps(permitId)).toEqual(["falta el operador de la grúa", "falta el rigger", "falta al menos un accesorio de izaje vigente"])
   })
 
   it("un accesorio del plan que se vence después bloquea el permiso", async () => {
@@ -270,6 +270,48 @@ describe("certificación de la grúa en la flota", () => {
       .set({ status: "voided", voidedAt: new Date().toISOString(), voidedBy: ADMIN.userId, voidReason: "Cargado por error al equipo" })
       .where(eq(schema.fleetVehicleDocuments.id, "doc-liftt"))
     expect(await service.getCraneCertification("abcd12")).toMatchObject({ hasDocument: false })
+  })
+})
+
+describe("plan en permisos suspendidos y aprobados; certificación de la grúa", () => {
+  it("un permiso suspendido permite corregir el plan (la reactivación vuelve a pasar la compuerta)", async () => {
+    const permitId = await nuevoPermiso()
+    const { id: bad } = await nuevoAccesorio("ES-SUSP-1")
+    const { id: good } = await nuevoAccesorio("ES-SUSP-2")
+    await service.saveLiftingPlan(planInput(permitId, { accessoryIds: [bad] }), ADMIN)
+    await testDb.update(schema.preventionWorkPermits).set({ status: "suspended" }).where(eq(schema.preventionWorkPermits.id, permitId))
+    await testDb.update(schema.preventionLiftingAccessories).set({ certificateExpiresOn: PASADO }).where(eq(schema.preventionLiftingAccessories.id, bad))
+    expect(await service.getLiftingPlanGaps(permitId)).toEqual(["el accesorio ES-SUSP-1 tiene el certificado vencido"])
+    await service.saveLiftingPlan(planInput(permitId, { accessoryIds: [good] }), ADMIN)
+    expect(await service.getLiftingPlanGaps(permitId)).toEqual([])
+  })
+
+  it("editar el plan de un permiso aprobado lo devuelve a pendiente de aprobación", async () => {
+    const permitId = await nuevoPermiso()
+    const { id: accessoryId } = await nuevoAccesorio("ES-APR-1")
+    await service.saveLiftingPlan(planInput(permitId, { accessoryIds: [accessoryId] }), ADMIN)
+    await testDb.update(schema.preventionWorkPermits).set({ status: "approved", approvedByUserId: ADMIN.userId, approvedAt: new Date().toISOString() }).where(eq(schema.preventionWorkPermits.id, permitId))
+    const [before] = await testDb.select().from(schema.preventionWorkPermits).where(eq(schema.preventionWorkPermits.id, permitId))
+    const result = await service.saveLiftingPlan(planInput(permitId, { accessoryIds: [accessoryId], loadWeightKg: 4100 }), ADMIN)
+    expect(result.revertedToPending).toBe(true)
+    const [after] = await testDb.select().from(schema.preventionWorkPermits).where(eq(schema.preventionWorkPermits.id, permitId))
+    expect(after).toMatchObject({ status: "pending_approval", approvedByUserId: null, approvedAt: null })
+    expect(after!.version).toBe(before!.version + 1)
+  })
+
+  it("la certificación vencida de la grúa de la flota bloquea; sin dato no", async () => {
+    await testDb.insert(schema.fuelEquipmentTypes).values({ id: "et-liftt-2", slug: "liftt-grua-2", name: "Grúa 2", category: "heavy" })
+    await testDb.insert(schema.fuelVehicles).values({ id: "veh-liftt-2", plate: "WXYZ98", code: "GR-30", type: "liftt-grua-2", equipmentTypeId: "et-liftt-2", worksiteId: WS })
+    const permitId = await nuevoPermiso()
+    const { id: accessoryId } = await nuevoAccesorio("ES-CRN-1")
+    await service.saveLiftingPlan(planInput(permitId, { accessoryIds: [accessoryId], craneIdentifier: "WXYZ98" }), ADMIN)
+    // Equipo de la flota sin documento: «Verificar» a mano, no bloquea.
+    expect(await service.getLiftingPlanGaps(permitId)).toEqual([])
+    await testDb.insert(schema.fleetVehicleDocuments).values({
+      id: "doc-liftt-2", vehicleId: "veh-liftt-2", documentType: service.CRANE_CERTIFICATION_DOCUMENT_TYPE,
+      fileName: "cert.pdf", filePath: "storage/fleet/cert2.pdf", expiresAt: PASADO, status: "current", uploadedBy: ADMIN.userId,
+    })
+    expect(await service.getLiftingPlanGaps(permitId)).toEqual(["la certificación de la grúa está vencida"])
   })
 })
 

@@ -23,6 +23,7 @@ import {
 } from "@/db/schema"
 import { recordModuleHistory } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
+import { computeMapCoverage } from "@/lib/prevention/risk-map"
 import { effectiveRiskLevel } from "@/lib/prevention/risk-levels"
 import type { RiskLegalAccess } from "@/lib/services/prevention-risk-legal"
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
@@ -149,8 +150,9 @@ export async function confirmRiskMapUpToDate(input: unknown, access: RiskLegalAc
   const data = confirmLayoutSchema.parse(input)
 
   return db.transaction(async (tx) => {
+    // Bloquea el plano: dos confirmaciones a la vez no pisan `version`.
     const [layout] = await tx.select().from(preventionRiskMapLayouts)
-      .where(eq(preventionRiskMapLayouts.id, data.layoutId)).limit(1)
+      .where(eq(preventionRiskMapLayouts.id, data.layoutId)).for("update").limit(1)
     if (!layout) throw new RiskLegalDomainError(NOT_FOUND)
     requireAccess(access, "prevention:risk:edit", layout.worksiteId)
     if (layout.status !== "active") throw new RiskLegalDomainError("Sólo se puede actualizar el plano vigente de la faena.")
@@ -159,13 +161,27 @@ export async function confirmRiskMapUpToDate(input: unknown, access: RiskLegalAc
     if (!current) throw new RiskLegalDomainError("No hay MIPER vigente en esta faena: no se pueden ubicar riesgos.")
     if (!current.version) throw new RiskLegalDomainError("La MIPER vigente aún no tiene una versión sellada contra la cual fechar el mapa.")
 
+    // «Al día» fecha el plano contra la versión vigente de la MIPER; la cobertura es
+    // otra medida. No se bloquea con riesgos críticos sin ubicar: los hay sin lugar
+    // físico en el plano (conducción en ruta, psicosociales, trayecto). Se deja
+    // constancia de cuántos quedaron fuera y la pantalla lo avisa.
+    const entryRows = await tx.select({
+      id: preventionRiskEntries.id, residualLevel: preventionRiskEntries.residualLevel, classification: preventionRiskEntries.classification,
+    }).from(preventionRiskEntries).where(eq(preventionRiskEntries.matrixId, current.matrixId))
+    const placedRows = await tx.select({ riskEntryId: preventionRiskMapMarkers.riskEntryId }).from(preventionRiskMapMarkers)
+      .where(eq(preventionRiskMapMarkers.layoutId, layout.id))
+    const coverage = computeMapCoverage(
+      entryRows.map((row) => ({ id: row.id, riskLevel: effectiveRiskLevel(row) ?? "medium" })),
+      placedRows,
+    )
+
     const [updated] = await tx.update(preventionRiskMapLayouts).set({
       miperVersionId: current.version.id,
       version: layout.version + 1,
       updatedAt: new Date().toISOString(),
     }).where(eq(preventionRiskMapLayouts.id, layout.id)).returning()
-    await history(tx, { entityType: "risk_map_layout", entityId: layout.id, worksiteId: layout.worksiteId, changeType: "reviewed", reason: `Mapa revisado contra la MIPER v${current.version.number}`, actorUserId: access.userId })
-    return updated
+    await history(tx, { entityType: "risk_map_layout", entityId: layout.id, worksiteId: layout.worksiteId, changeType: "reviewed", reason: `Mapa revisado contra la MIPER v${current.version.number} (ubicados ${coverage.placed} de ${coverage.total} riesgos Importantes e Intolerables)`, actorUserId: access.userId })
+    return { ...updated, coverage: { placed: coverage.placed, total: coverage.total, missing: coverage.missing.length } }
   })
 }
 

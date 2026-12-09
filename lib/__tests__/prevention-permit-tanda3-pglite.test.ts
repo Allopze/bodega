@@ -211,6 +211,34 @@ describe("CTL-15 · cargar tipos de Chome", () => {
     await expect(service.seedChomePermitTypes({ ...SOLICITANTE, permissions: TODOS.filter((p) => p !== "prevention:permits:manage") })).rejects.toThrow()
   })
 
+  it("no crea un duplicado si ya hay un tipo activo de esa categoría con otro código", async () => {
+    await testDb.delete(schema.preventionPermitTypes).where(eq(schema.preventionPermitTypes.code, "IZA"))
+    await service.createPermitType({ code: "IZAJE-MANUAL", name: "Izaje propio", legalBasis: "DS 44, arts. 9-10", category: "izaje" }, APROBADOR)
+    const result = await service.seedChomePermitTypes(APROBADOR)
+    expect(result.created).toEqual([])
+    expect(result.existing).toContain("IZA")
+    const rows = await testDb.select().from(schema.preventionPermitTypes).where(eq(schema.preventionPermitTypes.category, "izaje"))
+    expect(rows.map((row) => row.code)).toEqual(["IZAJE-MANUAL"])
+    // La siembra deja auditoría de lo que crea: se restaura IZA y se mira.
+    await testDb.delete(schema.preventionPermitTypes).where(eq(schema.preventionPermitTypes.code, "IZAJE-MANUAL"))
+    const restored = await service.seedChomePermitTypes(APROBADOR)
+    expect(restored.created).toEqual(["IZA"])
+    const audits = await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityType, "prevention_permit_type"))
+    expect(audits.some((row) => row.entityCode === "IZA" && row.action === "create")).toBe(true)
+  })
+
+  it("corrige la categoría y los controles de un tipo existente, con permiso y auditoría", async () => {
+    const legacy = await service.createPermitType({ code: "LEGADO-T3P", name: "Tipo previo a la T3", legalBasis: "DS 44, arts. 9-10" }, APROBADOR)
+    expect(legacy.category).toBe("otro")
+    await expect(service.updatePermitTypeCategory({ permitTypeId: legacy.id, category: "caliente" }, { ...SOLICITANTE, permissions: TODOS.filter((p) => p !== "prevention:permits:manage") })).rejects.toThrow()
+    const updated = await service.updatePermitTypeCategory({ permitTypeId: legacy.id, category: "caliente", minimumControls: ["Extintor al alcance"] }, APROBADOR)
+    expect(updated).toMatchObject({ category: "caliente", minimumControls: ["Extintor al alcance"] })
+    const audits = await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, legacy.id))
+    expect(audits).toHaveLength(1)
+    expect(JSON.parse(audits[0]!.oldState!)).toMatchObject({ category: "otro" })
+    await expect(service.updatePermitTypeCategory({ permitTypeId: "no-existe", category: "caliente" }, APROBADOR)).rejects.toThrow(/no existe/)
+  })
+
   it("el alta manual de un tipo guarda su categoría y sus controles mínimos", async () => {
     const created = await service.createPermitType({
       code: "MAN-T3P", name: "Tipo manual", legalBasis: "DS 44, arts. 9-10",

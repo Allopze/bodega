@@ -207,18 +207,19 @@ export async function getPermitCrewCompetence(
   permit: { id: string; worksiteId: string; category: string },
   crew: readonly { workerId: string; label: string }[],
   access: RiskLinkAccess,
-  options: { today?: string; skipTraining?: boolean } = {},
+  options: { today?: string; skipTraining?: boolean; client?: Client } = {},
 ) {
+  const reader = options.client ?? db
   const today = options.today ?? todayInChile()
   const canSeeTraining = !options.skipTraining && access.permissions.includes("prevention:training:view")
   const [plan] = permit.category === "izaje"
-    ? await db.select({ operatorWorkerId: preventionLiftingPlans.operatorWorkerId })
+    ? await reader.select({ operatorWorkerId: preventionLiftingPlans.operatorWorkerId })
       .from(preventionLiftingPlans).where(eq(preventionLiftingPlans.permitId, permit.id)).limit(1)
     : []
   const operatorId = plan?.operatorWorkerId ?? null
 
   const workerIds = [...new Set([...crew.map((member) => member.workerId), ...(operatorId ? [operatorId] : [])])]
-  const licenses = workerIds.length === 0 ? [] : await db.select().from(workerDriverLicenses)
+  const licenses = workerIds.length === 0 ? [] : await reader.select().from(workerDriverLicenses)
     .where(inArray(workerDriverLicenses.workerId, workerIds))
   const licenseByWorker = new Map(licenses.map((row) => [row.workerId, { classes: row.classes, expiresOn: row.expiresAt }]))
 
@@ -236,7 +237,7 @@ export async function getPermitCrewCompetence(
 
   let operator: { label: string; license: CrewCompetenceInput["license"] } | null = null
   if (operatorId) {
-    const [row] = await db.select({ firstName: workers.firstName, lastName: workers.lastName })
+    const [row] = await reader.select({ firstName: workers.firstName, lastName: workers.lastName })
       .from(workers).where(eq(workers.id, operatorId)).limit(1)
     operator = { label: row ? `${row.lastName}, ${row.firstName}` : "sin nombre", license: licenseByWorker.get(operatorId) ?? null }
   }

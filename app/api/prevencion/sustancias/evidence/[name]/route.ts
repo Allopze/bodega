@@ -14,7 +14,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { promises as fs } from "node:fs"
 import { eq } from "drizzle-orm"
 import { auth } from "@/lib/auth/auth"
-import { can } from "@/lib/auth/can"
+import { can, canAccessWorksite } from "@/lib/auth/can"
 import { resolveSubstancesEvidenceFile } from "@/lib/storage/config"
 import { db } from "@/db"
 import { preventionHazardousSubstances, preventionSludgeGenerators } from "@/db/schema"
@@ -41,9 +41,12 @@ export async function GET(
     const [substance] = await db.select({ id: preventionHazardousSubstances.id }).from(preventionHazardousSubstances)
       .where(eq(preventionHazardousSubstances.sdsPath, storedPath)).limit(1)
     if (!substance) {
-      const [generator] = await db.select({ id: preventionSludgeGenerators.id }).from(preventionSludgeGenerators)
+      const [generator] = await db.select({ id: preventionSludgeGenerators.id, worksiteId: preventionSludgeGenerators.worksiteId }).from(preventionSludgeGenerators)
         .where(eq(preventionSludgeGenerators.authorizationPath, storedPath)).limit(1)
-      if (!generator) return NextResponse.json({ error: "Evidencia no encontrada" }, { status: 404 })
+      // Como la lista: un generador de una faena fuera del alcance no se descarga (404, no revela que existe).
+      if (!generator || (generator.worksiteId && !canAccessWorksite(session, generator.worksiteId))) {
+        return NextResponse.json({ error: "Evidencia no encontrada" }, { status: 404 })
+      }
     }
 
     const buffer = await fs.readFile(absolutePath)

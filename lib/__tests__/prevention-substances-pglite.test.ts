@@ -172,4 +172,18 @@ describe("generadores de lodos (DS 4/2009)", () => {
     const [row] = await inMemoryDb.select().from(schema.preventionSludgeGenerators).where(eq(schema.preventionSludgeGenerators.id, id))
     expect(row?.status).toBe("retirado")
   })
+
+  it("el alcance se exige sobre la faena ACTUAL del generador: no se edita, mueve ni retira el de otra faena", async () => {
+    const { id: idB } = await service.saveSludgeGenerator({ name: "Planta B", sludgeClass: "A", worksiteId: "ws-2" }, MANAGE)
+    await expect(service.saveSludgeGenerator({ id: idB, name: "Planta B", sludgeClass: "A", worksiteId: "ws-1" }, SCOPED)).rejects.toThrow(/fuera de tu alcance/)
+    await expect(service.retireSludgeGenerator(idB, "Motivo válido", SCOPED)).rejects.toThrow(/fuera de tu alcance/)
+    const { id: corp } = await service.saveSludgeGenerator({ name: "Corporativo", sludgeClass: "B" }, MANAGE)
+    await expect(service.retireSludgeGenerator(corp, "Motivo válido", SCOPED)).rejects.toThrow(/fuera de tu alcance/)
+    await expect(service.saveSludgeGenerator({ name: "Nuevo corp", sludgeClass: "B" }, SCOPED)).rejects.toThrow(/sin faena/)
+    const [row] = await inMemoryDb.select().from(schema.preventionSludgeGenerators).where(eq(schema.preventionSludgeGenerators.id, idB))
+    expect(row).toMatchObject({ status: "vigente", worksiteId: "ws-2" })
+    // Dentro de su alcance sí puede.
+    const { id: idA } = await service.saveSludgeGenerator({ name: "Planta A", sludgeClass: "A", worksiteId: "ws-1" }, SCOPED)
+    await service.retireSludgeGenerator(idA, "Motivo válido", SCOPED)
+  })
 })

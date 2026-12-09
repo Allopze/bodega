@@ -55,8 +55,14 @@ export const LIFTING_INSPECTION_RESULT_LABEL: Record<LiftingInspectionResult, st
 /** Ventana de aviso de los certificados de accesorios (días). */
 export const LIFTING_CERT_WARNING_DAYS = 30
 
-/** Estados del permiso en que el plan todavía se puede editar (el resto es solo lectura). */
-export const LIFTING_PLAN_EDITABLE_PERMIT_STATUSES: readonly string[] = ["draft", "pending_approval", "approved"]
+/**
+ * Estados del permiso en que el plan todavía se puede editar (el resto es solo lectura).
+ * `suspended` entra: un izaje suspendido por viento o por un accesorio observado se corrige
+ * y se reactiva (la reactivación vuelve a pasar la compuerta). En `approved` se puede editar,
+ * pero el permiso vuelve a `pending_approval` (ver `saveLiftingPlan`): la aprobación se dio
+ * sobre otro plan.
+ */
+export const LIFTING_PLAN_EDITABLE_PERMIT_STATUSES: readonly string[] = ["draft", "pending_approval", "approved", "suspended"]
 
 export const LIFTING_LEGAL_NOTE =
   "Fuera de la minería no hay una ley general que fije el plan de izaje ni la certificación de grúas, operadores o riggers: es una exigencia del mandante [MANDANTE] o buena práctica [BP]. El deber de fondo es proteger la vida y salud de las personas trabajadoras (art. 184 CT; art. 10 DS 44)."
@@ -115,16 +121,26 @@ export interface LiftingGapInput {
   } | null
   accessories: Array<LiftingAccessoryState & { identifier: string }>
   today: string
+  /**
+   * Vencimiento de la certificación del equipo de la flota al que apunta el plan.
+   * `undefined`/`null` = sin dato (equipo no identificado, sin documento o sin fecha):
+   * no bloquea, la ficha pide verificarlo a mano.
+   */
+  craneCertificationExpiresOn?: string | null
 }
 
 /** Lo que falta para habilitar un permiso de izaje: frases en minúscula y sin punto final. */
-export function computeLiftingGaps({ plan, accessories, today }: LiftingGapInput): string[] {
+export function computeLiftingGaps({ plan, accessories, today, craneCertificationExpiresOn }: LiftingGapInput): string[] {
   if (!plan) return ["falta el plan de izaje"]
   const gaps: string[] = []
   const utilization = liftingUtilizationPct(plan)
   if (utilization !== null && utilization > 100) gaps.push(`la carga supera la capacidad de la tabla (${utilization} %)`)
   if (!plan.operatorWorkerId) gaps.push("falta el operador de la grúa")
   if (!plan.riggerWorkerId) gaps.push("falta el rigger")
+  if (accessories.length === 0) gaps.push("falta al menos un accesorio de izaje vigente")
+  if (craneCertificationExpiresOn && expiryState(craneCertificationExpiresOn, today, LIFTING_CERT_WARNING_DAYS).state === "vencido") {
+    gaps.push("la certificación de la grúa está vencida")
+  }
   for (const accessory of accessories) {
     const reason = liftingAccessoryBlockReason(accessory, today)
     if (reason) gaps.push(`el accesorio ${accessory.identifier} ${reason}`)

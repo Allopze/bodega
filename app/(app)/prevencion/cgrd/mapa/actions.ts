@@ -68,5 +68,16 @@ export async function removeRiskMapMarkerAction(input: unknown): Promise<ActionS
 export async function confirmRiskMapUpToDateAction(input: unknown): Promise<ActionState> {
   const guard = await guardPermission("prevention:risk:edit")
   if (guard.error) return guard.error
-  return run(accessFromSession(guard.session), (access) => confirmRiskMapUpToDate(input, access))
+  let missing = 0
+  let total = 0
+  const result = await run(accessFromSession(guard.session), async (access) => {
+    const confirmed = await confirmRiskMapUpToDate(input, access)
+    missing = confirmed.coverage.missing
+    total = confirmed.coverage.total
+  })
+  if (!result.ok || missing === 0) return result
+  return {
+    ok: true,
+    message: `Mapa fechado contra la MIPER vigente. Quedan ${missing} de ${total} riesgos Importantes e Intolerables sin ubicar en el plano. Ubica los que tienen un lugar físico; los de ruta o psicosociales siguen controlados en la MIPER.`,
+  }
 }

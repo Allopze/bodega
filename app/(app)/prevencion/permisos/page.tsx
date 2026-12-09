@@ -17,6 +17,7 @@ import {
   listWorkPermits,
 } from "@/lib/services/prevention-permits"
 import { PermitCreateButton, SeedChomeTypesButton } from "./permit-dialogs"
+import { PermitTypeCategoryNotice } from "./permit-type-config"
 import { WorkPermitList } from "./work-permit-list"
 
 export const metadata: Metadata = { title: "Permisos de trabajo" }
@@ -47,7 +48,9 @@ export default async function PermisosPage() {
   ])
   // «Cargar tipos de Chome» sólo se ofrece mientras falte alguno de los cinco.
   const existingCodes = new Set(types.map((item) => item.code))
-  const chomeTypesMissing = CHOME_PERMIT_TYPES.some((seed) => !existingCodes.has(seed.code))
+  // La siembra tampoco crea un tipo si ya hay uno activo de la misma categoría.
+  const activeCategories = new Set(types.filter((item) => item.isActive).map((item) => item.category))
+  const chomeTypesMissing = CHOME_PERMIT_TYPES.some((seed) => !existingCodes.has(seed.code) && !activeCategories.has(seed.category))
 
   const activeTypes = types.flatMap((item) => item.isActive ? [{
     id: item.id,
@@ -101,6 +104,7 @@ export default async function PermisosPage() {
           </div>
         }
       />
+      {canManage && <PermitTypeCategoryNotice types={activeTypes.map((item) => ({ id: item.id, code: item.code, name: item.name, category: item.category, minimumControls: item.minimumControls }))} />}
       <WorkPermitList
         permits={permits.map((row) => ({
           id: row.permit.id,

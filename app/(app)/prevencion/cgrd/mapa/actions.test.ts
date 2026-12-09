@@ -44,9 +44,15 @@ describe("mapa de riesgos: los rechazos de negocio llegan con su motivo", () => 
   })
 
   it("confirmar que el mapa está al día exige permiso y devuelve el motivo del servicio", async () => {
-    confirmRiskMapUpToDate.mockResolvedValueOnce({ id: "layout-1" })
+    confirmRiskMapUpToDate.mockResolvedValueOnce({ id: "layout-1", coverage: { placed: 2, total: 2, missing: 0 } })
     await expect(confirmRiskMapUpToDateAction({ layoutId: "layout-1" })).resolves.toEqual({ ok: true })
     expect(guardPermission).toHaveBeenCalledWith("prevention:risk:edit")
+
+    // Fechar con riesgos críticos sin ubicar no se bloquea, pero se avisa cuántos faltan.
+    confirmRiskMapUpToDate.mockResolvedValueOnce({ id: "layout-1", coverage: { placed: 1, total: 3, missing: 2 } })
+    const partial = await confirmRiskMapUpToDateAction({ layoutId: "layout-1" })
+    expect(partial.ok).toBe(true)
+    expect(partial.message).toMatch(/Quedan 2 de 3 riesgos Importantes e Intolerables sin ubicar/)
 
     confirmRiskMapUpToDate.mockRejectedValueOnce(new RiskLegalDomainError("No hay MIPER vigente en esta faena: no se pueden ubicar riesgos."))
     await expect(confirmRiskMapUpToDateAction({ layoutId: "layout-1" }))
