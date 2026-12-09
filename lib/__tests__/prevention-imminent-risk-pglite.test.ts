@@ -206,6 +206,13 @@ describe("avisos y reanudación", () => {
     expect(hold!.releasedAt).toBeNull()
   })
 
+  it("rechaza un equipo de otra faena del alcance y no abre paro", async () => {
+    await expect(declareImminentRisk(baseInput({ worksiteId: "ws-b", vehicleId: "v-1", clientKey: "clave-otra-faena-1" }), DECLARER))
+      .rejects.toThrow(/otra faena/)
+    expect(await inMemoryDb.select().from(schema.preventionEquipmentHolds)).toHaveLength(0)
+    expect(await inMemoryDb.select().from(schema.preventionImminentRiskEvents)).toHaveLength(0)
+  })
+
   it("la lista trae los abiertos primero y respeta el alcance", async () => {
     const open = await declared()
     const other = (await declareImminentRisk(baseInput({ worksiteId: "ws-b", clientKey: "clave-ws-b-123" }), DECLARER)).event

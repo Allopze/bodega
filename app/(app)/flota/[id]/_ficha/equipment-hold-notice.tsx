@@ -1,6 +1,7 @@
 import Link from "next/link"
 import type { Session } from "next-auth"
 import { Callout } from "@/components/ui/callout"
+import { ReleaseHoldDialog } from "@/app/(app)/prevencion/inspecciones/[runId]/_components/release-hold-dialog"
 import { can } from "@/lib/auth/can"
 import { EQUIPMENT_HOLD_SOURCE_LABEL, getEquipmentHoldView, type EquipmentHoldSource } from "@/lib/services/prevention-equipment-holds"
 import { formatDateTime } from "@/lib/utils"
@@ -8,8 +9,8 @@ import { formatDateTime } from "@/lib/utils"
 /**
  * «No operar» en la ficha del equipo (CTL-02). El paro lo abre Prevención, por una
  * falla vital en una inspección o por un riesgo grave e inminente, y se libera con
- * firma desde la inspección. Aquí sólo se avisa: quien mira el equipo desde Flota,
- * Mantención o Combustible tiene que saber que está detenido.
+ * firma. Quien mira el equipo desde Flota, Mantención o Combustible tiene que saber
+ * que está detenido, y quien tiene permiso puede liberarlo desde aquí.
  *
  * El enlace a la inspección de origen se muestra sólo a quien puede verla
  * (`prevention:inspections:view`). La página de la inspección exige el permiso de nuevo.
@@ -18,7 +19,12 @@ export async function VehicleFichaEquipmentHold({ vehicleId, session }: { vehicl
   const view = await getEquipmentHoldView(vehicleId)
   if (!view) return null
   const canViewInspection = can(session, "prevention:inspections:view")
-  const { hold, runId, runCode, openWorkOrders } = view
+  const { hold, vehicleLabel, runId, runCode, openWorkOrders } = view
+  const canReview = can(session, "prevention:inspections:review")
+  // Revisión T3 (8): un paro por riesgo inminente o manual no tiene inspección de
+  // origen; se libera con firma desde aquí. El servidor vuelve a exigir el permiso
+  // y las condiciones (OT, quien abrió el paro).
+  const canRelease = canReview || can(session, "prevention:inspections:execute")
   const source = EQUIPMENT_HOLD_SOURCE_LABEL[hold.source as EquipmentHoldSource] ?? "Prevención"
   return (
     <Callout tone="danger" role="alert" className="mb-3" title="No operar este equipo">
@@ -38,7 +44,18 @@ export async function VehicleFichaEquipmentHold({ vehicleId, session }: { vehicl
           · se libera con firma desde ahí.
         </p>
       ) : (
-        <p className="mt-1">Se libera con firma desde una inspección del equipo.</p>
+        <p className="mt-1">Se libera con firma desde aquí o desde la inspección que lo originó.</p>
+      )}
+      {canRelease && (
+        <div className="mt-3">
+          <ReleaseHoldDialog
+            holdId={hold.id}
+            vehicleLabel={vehicleLabel}
+            openWorkOrders={openWorkOrders}
+            canReview={canReview}
+            signerName={session.user.name ?? ""}
+          />
+        </div>
       )}
     </Callout>
   )

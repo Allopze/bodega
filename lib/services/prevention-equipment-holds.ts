@@ -12,6 +12,7 @@
 
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
+import { recordAudit } from "@/lib/audit"
 import {
   fuelVehicles,
   mantWorkOrders,
@@ -56,6 +57,21 @@ export async function getOpenEquipmentHold(vehicleId: string, client: Client = d
     .where(and(eq(preventionEquipmentHolds.vehicleId, vehicleId), isNull(preventionEquipmentHolds.releasedAt)))
     .limit(1)
   return row ?? null
+}
+
+/**
+ * Revisión T3 (7): el hallazgo que sostiene el paro abierto del equipo, si es de
+ * esta inspección. Reabrir y volver a cerrar rehace los hallazgos derivados; ese
+ * no se borra hasta que exista uno equivalente al que reapuntar el paro, para que
+ * no quede apuntando a un id inexistente (se perdería el enlace a la inspección y
+ * la guarda de OT abierta).
+ */
+export async function getHoldFindingOfRun(client: Client, vehicleId: string, runId: string): Promise<string | null> {
+  const hold = await getOpenEquipmentHold(vehicleId, client)
+  if (!hold || hold.source !== "inspection_finding" || !hold.sourceRef) return null
+  const [finding] = await client.select({ id: preventionInspectionFindings.id }).from(preventionInspectionFindings)
+    .where(and(eq(preventionInspectionFindings.id, hold.sourceRef), eq(preventionInspectionFindings.runId, runId))).limit(1)
+  return finding?.id ?? null
 }
 
 /**
@@ -170,12 +186,11 @@ export async function listOpenEquipmentHolds(scope: WorksiteScope, client: Clien
   })
 }
 
-/**
- * Órdenes de trabajo correctivas todavía abiertas que nacieron de hallazgos de la
- * inspección que originó el paro. Mientras sigan abiertas la reparación no
- * terminó: liberar exige nota explícita de quien tiene la revisión.
- */
-export async function listOpenCorrectiveWorkOrders(hold: Pick<PreventionEquipmentHold, "vehicleId" | "source" | "sourceRef">, client: Client = db) {
+async function listCorrectiveWorkOrders(
+  hold: Pick<PreventionEquipmentHold, "vehicleId" | "source" | "sourceRef">,
+  client: Client,
+  scope: "open" | "closed",
+) {
   if (hold.source !== "inspection_finding" || !hold.sourceRef) return []
   const [finding] = await client.select({ runId: preventionInspectionFindings.runId })
     .from(preventionInspectionFindings).where(eq(preventionInspectionFindings.id, hold.sourceRef)).limit(1)
@@ -188,20 +203,45 @@ export async function listOpenCorrectiveWorkOrders(hold: Pick<PreventionEquipmen
     .where(and(
       eq(mantWorkOrders.vehicleId, hold.vehicleId),
       inArray(mantWorkOrders.inspectionFindingId, runFindings.map((row) => row.id)),
-      notInArray(mantWorkOrders.status, ["anulada", "cerrada"]),
+      scope === "open" ? notInArray(mantWorkOrders.status, ["anulada", "cerrada"]) : eq(mantWorkOrders.status, "cerrada"),
     ))
+}
+
+/**
+ * Órdenes de trabajo correctivas todavía abiertas que nacieron de hallazgos de la
+ * inspección que originó el paro. Mientras sigan abiertas la reparación no
+ * terminó: liberar exige nota explícita de quien tiene la revisión.
+ */
+export async function listOpenCorrectiveWorkOrders(hold: Pick<PreventionEquipmentHold, "vehicleId" | "source" | "sourceRef">, client: Client = db) {
+  return listCorrectiveWorkOrders(hold, client, "open")
+}
+
+/**
+ * Órdenes correctivas CERRADAS de esa misma inspección: es la evidencia de que
+ * la reparación se hizo (la OT pasó por taller, recepción y conformidad en faena).
+ */
+export async function listClosedCorrectiveWorkOrders(hold: Pick<PreventionEquipmentHold, "vehicleId" | "source" | "sourceRef">, client: Client = db) {
+  return listCorrectiveWorkOrders(hold, client, "closed")
 }
 
 /** El paro abierto del equipo con lo que la pantalla necesita para mostrarlo y liberarlo. */
 export async function getEquipmentHoldView(vehicleId: string, client: Client = db) {
   const hold = await getOpenEquipmentHold(vehicleId, client)
   if (!hold) return null
+  const [vehicle] = await client.select({ plate: fuelVehicles.plate, code: fuelVehicles.code })
+    .from(fuelVehicles).where(eq(fuelVehicles.id, vehicleId)).limit(1)
   const [run, openWorkOrders] = await Promise.all([
     runOfFindings(client, hold.sourceRef && hold.source === "inspection_finding" ? [hold.sourceRef] : []),
     listOpenCorrectiveWorkOrders(hold, client),
   ])
   const found = hold.sourceRef ? run.get(hold.sourceRef) : undefined
-  return { hold, runId: found?.runId ?? null, runCode: found?.runCode ?? null, openWorkOrders }
+  return {
+    hold,
+    vehicleLabel: vehicle ? vehicleLabel(vehicle) : "el equipo",
+    runId: found?.runId ?? null,
+    runCode: found?.runCode ?? null,
+    openWorkOrders,
+  }
 }
 
 /* ── Aviso inmediato ──────────────────────────────────────────────────────── */
@@ -258,11 +298,17 @@ export interface ReleaseHoldAccess {
  * (`equipment_release`, `subjectId` = id del paro) y el cierre del paro quedan
  * juntos o ninguno.
  *
- * Quién libera: `prevention:inspections:review` en cualquier caso;
- * `prevention:inspections:execute` sólo cuando no queda una OT correctiva
- * abierta (la reparación terminó). Con una OT abierta, sólo quien revisa puede
- * liberar, y debe marcar `overrideOpenWorkOrder` y escribir una nota de al menos
- * 10 caracteres que lo justifique.
+ * Quién libera (CTL-02, revisión T3): sin evidencia de reparación nadie libera «de
+ * inmediato». La evidencia es una OT correctiva CERRADA de la inspección que
+ * originó el paro.
+ *  - Con una OT abierta: sólo `prevention:inspections:review`, con
+ *    `overrideOpenWorkOrder` y una nota de al menos 10 caracteres.
+ *  - Sin OT abierta y sin OT cerrada (el paro nació de un riesgo inminente, es
+ *    manual, o nadie derivó el hallazgo a Mantención): sólo quien revisa, que
+ *    firma como responsable de que el equipo es seguro.
+ *  - Con una OT cerrada: quien revisa o quien ejecuta.
+ *  - Quien abrió el paro no lo libera él mismo salvo que exista esa OT cerrada.
+ * Cada liberación deja auditoría en la misma transacción.
  */
 export async function releaseEquipmentHoldWithSignature(
   input: { holdId: string; releaseNote: string; signature: SignatureCaptureInput; overrideOpenWorkOrder?: boolean },
@@ -279,6 +325,13 @@ export async function releaseEquipmentHoldWithSignature(
     if (hold.releasedAt) throw new EquipmentHoldError("El paro ya fue liberado.")
 
     const openWorkOrders = await listOpenCorrectiveWorkOrders(hold, tx)
+    const repaired = openWorkOrders.length === 0 && (await listClosedCorrectiveWorkOrders(hold, tx)).length > 0
+    if (hold.heldByUserId === access.userId && !repaired) {
+      throw new EquipmentHoldError("Quien abrió el paro no puede liberarlo sin que la orden de trabajo correctiva esté cerrada. Pídele a otra persona con permiso de revisión que lo libere.")
+    }
+    if (openWorkOrders.length === 0 && !repaired && !canReview) {
+      throw new EquipmentHoldError("Sin una orden de trabajo correctiva cerrada, sólo quien revisa inspecciones puede liberar el equipo.")
+    }
     if (openWorkOrders.length > 0) {
       const folios = openWorkOrders.map((order) => order.folio).join(", ")
       if (!canReview) {
@@ -301,6 +354,22 @@ export async function releaseEquipmentHoldWithSignature(
       worksiteId: hold.worksiteId,
       capturedByUserId: access.userId,
     })
+    await recordAudit({
+      userId: access.userId,
+      action: "status_change",
+      entityType: "equipment_hold",
+      entityId: hold.id,
+      entityCode: hold.vehicleId,
+      oldState: { released: false },
+      newState: {
+        released: true,
+        signatureId: signature.id,
+        repairedByClosedWorkOrder: repaired,
+        overrodeOpenWorkOrder: openWorkOrders.length > 0,
+      },
+      reason: released.releaseNote ?? undefined,
+      worksiteId: hold.worksiteId,
+    }, tx)
     return { hold: released, signatureId: signature.id }
   })
 }

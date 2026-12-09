@@ -14,9 +14,15 @@ vi.mock("@/lib/services/prevention-equipment-holds", () => ({
   EQUIPMENT_HOLD_SOURCE_LABEL: { inspection_finding: "Falla en chequeo o inspección", imminent_risk: "Riesgo grave e inminente", manual: "Paro manual" },
 }))
 
+vi.mock("@/app/(app)/prevencion/inspecciones/[runId]/_components/release-hold-dialog", () => ({
+  ReleaseHoldDialog: (props: { holdId: string; canReview: boolean; vehicleLabel: string }) => (
+    <button type="button" data-review={String(props.canReview)}>Liberar equipo {props.vehicleLabel}</button>
+  ),
+}))
+
 const { VehicleFichaEquipmentHold } = await import("./equipment-hold-notice")
 
-const session = (permissions: string[]) => ({ user: { id: "u1", permissions, isGlobal: true, worksiteIds: [] } }) as unknown as Session
+const session = (permissions: string[]) => ({ user: { id: "u1", name: "Ana", permissions, isGlobal: true, worksiteIds: [] } }) as unknown as Session
 const hold = (source: string) => ({ id: "h1", vehicleId: "veh-1", source, sourceRef: "f1", reason: "Frenos: No cumple", heldAt: "2026-12-09T12:30:00.000Z" })
 
 beforeEach(() => mocks.view.mockReset())
@@ -43,7 +49,18 @@ describe("VehicleFichaEquipmentHold", () => {
     mocks.view.mockResolvedValue({ hold: hold("inspection_finding"), runId: "run-1", runCode: "INSP-0007", openWorkOrders: [] })
     render(await VehicleFichaEquipmentHold({ vehicleId: "veh-1", session: session(["flota:view"]) }) as React.ReactElement)
     expect(screen.queryByRole("link")).toBeNull()
-    expect(screen.getByRole("alert")).toHaveTextContent("Se libera con firma desde una inspección del equipo.")
+    expect(screen.getByRole("alert")).toHaveTextContent("Se libera con firma desde aquí")
+    expect(screen.queryByRole("button", { name: /Liberar equipo/ })).toBeNull()
+  })
+
+  it("quien revisa o ejecuta inspecciones puede liberar desde la ficha (también un paro sin inspección)", async () => {
+    mocks.view.mockResolvedValue({ hold: hold("imminent_risk"), vehicleLabel: "PRE-A", runId: null, runCode: null, openWorkOrders: [] })
+    render(await VehicleFichaEquipmentHold({ vehicleId: "veh-1", session: session(["prevention:inspections:review"]) }) as React.ReactElement)
+    expect(screen.getByRole("button", { name: "Liberar equipo PRE-A" })).toHaveAttribute("data-review", "true")
+    cleanup()
+    mocks.view.mockResolvedValue({ hold: hold("manual"), vehicleLabel: "PRE-A", runId: null, runCode: null, openWorkOrders: [] })
+    render(await VehicleFichaEquipmentHold({ vehicleId: "veh-1", session: session(["prevention:inspections:execute"]) }) as React.ReactElement)
+    expect(screen.getByRole("button", { name: "Liberar equipo PRE-A" })).toHaveAttribute("data-review", "false")
   })
 
   it("un paro por riesgo inminente no tiene inspección de origen", async () => {

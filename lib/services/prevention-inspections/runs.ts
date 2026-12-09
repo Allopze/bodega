@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, like, ne, notInArray, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db, type Tx } from "@/db"
 import {
@@ -53,7 +53,7 @@ import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
 import { findVitalFailures, noOperarReason, templateRequiresVehicle } from "@/lib/prevention/inspection-no-operar"
 import { signatureCaptureSchema } from "@/lib/prevention/signatures"
 import { captureSignature, voidSignature } from "@/lib/services/prevention-signatures"
-import { notifyEquipmentHold, openEquipmentHold } from "@/lib/services/prevention-equipment-holds"
+import { getHoldFindingOfRun, getOpenEquipmentHold, notifyEquipmentHold, openEquipmentHold } from "@/lib/services/prevention-equipment-holds"
 import { vehicleLabel } from "@/lib/fleet-vehicle-label"
 import { createWorkOrderWithClient, notifyWorkOrderCreated } from "@/lib/services/mantencion/work-orders/create"
 import type { ChecklistDefinition } from "@/lib/sst/types"
@@ -641,11 +641,13 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
      * también las desviaciones que una persona registró a mano —abiertas y sin
      * CAPA, como cualquier hallazgo nuevo—, así que declarar ejecutada una
      * inspección de área borraba justamente lo que se había ido a buscar. */
+    const holdFindingId = run.subjectVehicleId ? await getHoldFindingOfRun(tx, run.subjectVehicleId, run.id) : null
     await tx.delete(preventionInspectionFindings).where(and(
       eq(preventionInspectionFindings.runId, run.id),
       eq(preventionInspectionFindings.origin, "derived"),
       eq(preventionInspectionFindings.status, "open"),
       sql`${preventionInspectionFindings.capaActionId} IS NULL`,
+      holdFindingId ? ne(preventionInspectionFindings.id, holdFindingId) : undefined,
     ))
     const derivedIdByKey = new Map<string, string>()
     if (derived.length > 0) {
@@ -746,9 +748,12 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
      * anteriores se anulan con su motivo y no se borran. `closingSignatures`
      * conserva rol, nombre y hora para el resto de las pantallas. */
     if (data.closingAct?.signatures.some((item) => item.capture)) {
+      /* Revisión T3 (9): sólo se anulan las firmas de los roles que traen una
+       * captura nueva; las de los demás roles siguen vigentes. */
+      const resigned = data.closingAct.signatures.flatMap((item) => (item.capture ? [inspectionCloseSubjectId(run.id, item.role)] : []))
       const previous = await tx.select({ id: preventionSignatures.id }).from(preventionSignatures).where(and(
         eq(preventionSignatures.subjectType, "inspection_close"),
-        like(preventionSignatures.subjectId, `${run.id}:%`),
+        inArray(preventionSignatures.subjectId, resigned),
         isNull(preventionSignatures.voidedAt),
       ))
       for (const row of previous) {
@@ -767,6 +772,24 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
           capturedByUserId: access.userId,
           signedAt: now,
         })
+      }
+    }
+
+    /* Revisión T3 (7): el hallazgo que sostenía el paro se conservó hasta aquí. Si
+     * esta ejecución levantó hallazgos nuevos, el paro se reapunta a uno de ellos
+     * (el de la misma respuesta si existe) y el viejo se borra; si no, el viejo
+     * sigue ahí y el paro conserva su enlace. */
+    if (run.subjectVehicleId && holdFindingId && derivedIdByKey.size > 0) {
+      const openHold = await getOpenEquipmentHold(run.subjectVehicleId, tx)
+      if (openHold && openHold.sourceRef === holdFindingId) {
+        const [old] = await tx.select({ answerId: preventionInspectionFindings.answerId }).from(preventionInspectionFindings).where(eq(preventionInspectionFindings.id, holdFindingId)).limit(1)
+        const same = old?.answerId ? derived.find((finding) => answerId.get(`${finding.sectionId}::${finding.itemId}`) === old.answerId) : undefined
+        const replacementId = (same && derivedIdByKey.get(`${same.sectionId}::${same.itemId}`)) ?? [...derivedIdByKey.values()][0]!
+        await tx.update(preventionEquipmentHolds).set({ sourceRef: replacementId }).where(eq(preventionEquipmentHolds.id, openHold.id))
+        await tx.delete(preventionInspectionFindings).where(and(
+          eq(preventionInspectionFindings.id, holdFindingId),
+          sql`${preventionInspectionFindings.capaActionId} IS NULL`,
+        ))
       }
     }
 

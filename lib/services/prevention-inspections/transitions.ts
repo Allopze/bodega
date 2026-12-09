@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, ne, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import {
@@ -8,6 +8,7 @@ import {
 } from "@/db/schema"
 import { history, NOT_FOUND, nowIso, scopeAllows, type InspectionAccess } from "@/lib/services/prevention-inspections-access"
 import { recordOperationalActivity } from "@/lib/services/operational-activity"
+import { getHoldFindingOfRun } from "@/lib/services/prevention-equipment-holds"
 import {
   assertInspectionRunTransition,
   type InspectionRunStatus,
@@ -105,10 +106,13 @@ export async function transitionInspectionRun(input: unknown, access: Inspection
        * Las desviaciones también sobreviven: son lo que una persona encontró en
        * terreno, no un artefacto recalculable a partir de las respuestas.
        * Reabrir para corregir un dato no puede obligar a volver a escribirlas. */
+      const holdFindingId = run.subjectVehicleId ? await getHoldFindingOfRun(tx, run.subjectVehicleId, run.id) : null
       await tx.delete(preventionInspectionFindings).where(and(
         eq(preventionInspectionFindings.runId, run.id),
         eq(preventionInspectionFindings.origin, "derived"),
         sql`${preventionInspectionFindings.capaActionId} IS NULL`,
+        // El que sostiene el paro abierto se queda hasta el nuevo cierre (revisión T3, 7).
+        holdFindingId ? ne(preventionInspectionFindings.id, holdFindingId) : undefined,
       ))
     }
 

@@ -164,6 +164,7 @@ export async function declareImminentRisk(input: unknown, access: ImminentRiskAc
       const [row] = await tx.select({ id: fuelVehicles.id, plate: fuelVehicles.plate, code: fuelVehicles.code, worksiteId: fuelVehicles.worksiteId })
         .from(fuelVehicles).where(eq(fuelVehicles.id, data.vehicleId)).limit(1)
       if (!row || !scopeAllows(access.scope, row.worksiteId)) throw new ImminentRiskDomainError("El equipo no existe o está fuera de tu alcance.")
+      if (row.worksiteId !== data.worksiteId) throw new ImminentRiskDomainError("El equipo pertenece a otra faena: declara el riesgo en la faena del equipo.")
       vehicle = row
     }
 
