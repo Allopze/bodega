@@ -140,7 +140,7 @@ describe("sidebar navigation", () => {
       "Actividades",
       "Programas anuales",
       "A demanda y por evento",
-      "Medidas",
+      "Acciones por hallazgo",
       "Cobertura MIPER y legal",
       "Aplicabilidad",
       "Cierres mensuales",

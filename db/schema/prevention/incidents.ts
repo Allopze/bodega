@@ -44,8 +44,20 @@ export const preventionIncidents = pgTable("prevention_incidents", {
   potentialSeverity: text("potential_severity").notNull().default("low"),
   immediateMeasures: text("immediate_measures"),
   operationsSuspended: boolean("operations_suspended").notNull().default(false),
+  /* Cuándo y quién suspendió la faena (art. 76 Ley 16.744). El booleano solo no
+   * permite probar que la suspensión fue inmediata (INC-23). Nulos en eventos
+   * anteriores a 2026-12: no se inventa la hora. */
+  suspendedAt: timestamp("suspended_at", { withTimezone: true, mode: "string" }),
+  suspendedByUserId: text("suspended_by_user_id").references(() => users.id, { onDelete: "restrict" }),
+  suspendedByName: text("suspended_by_name"),
   evacuated: boolean("evacuated").notNull().default(false),
   isFatalOrSerious: boolean("is_fatal_or_serious").notNull().default(false),
+  /* Criterios de accidente grave del Compendio SUSESO marcados al reportar
+   * (INC-02): caída de más de 1,8 m, rescate o reanimación, amputación,
+   * condición hiperbárica, afectación masiva o «no lo sé». Forma en
+   * `SeriousCriteria` (`lib/prevention/incidents.ts`). Basta uno para que el
+   * evento se trate como grave aunque no haya lesión aparente. */
+  seriousCriteria: jsonb("serious_criteria"),
   source: text("source").notNull().default("platform"),
   version: integer("version").notNull().default(1),
   triagedAt: timestamp("triaged_at", { withTimezone: true, mode: "string" }),
@@ -159,6 +171,13 @@ export const preventionIncidentNotifications = pgTable("prevention_incident_noti
   administratorName: text("administrator_name"),
   responsibleUserId: text("responsible_user_id").references(() => users.id, { onDelete: "restrict" }),
   sentAt: timestamp("sent_at", { withTimezone: true, mode: "string" }),
+  /* Cómo y entre quiénes se hizo el aviso (INC-04). `sent_at` es la hora real
+   * del aviso, que puede ser anterior al registro; `registered_at` es cuándo se
+   * anotó en la plataforma. */
+  channel: text("channel"),
+  notifiedByName: text("notified_by_name"),
+  receivedByName: text("received_by_name"),
+  registeredAt: timestamp("registered_at", { withTimezone: true, mode: "string" }),
   evidenceReference: text("evidence_reference"),
   evidenceChecksumSha256: text("evidence_checksum_sha256"),
   observations: text("observations"),
@@ -172,7 +191,8 @@ export const preventionIncidentNotifications = pgTable("prevention_incident_noti
   uniqueIndex("prevention_incident_notification_type_unique").on(table.incidentId, table.notificationType),
   index("prevention_incident_notification_deadline_idx").on(table.deadlineAt, table.status),
   index("prevention_incident_notification_responsible_idx").on(table.responsibleUserId, table.status),
-  check("prevention_incident_notification_type_valid", sql`${table.notificationType} IN ('diat', 'diep', 'fatal_dt', 'fatal_seremi', 'restart_authorization')`),
+  check("prevention_incident_notification_type_valid", sql`${table.notificationType} IN ('diat', 'diep', 'fatal_dt', 'fatal_seremi', 'restart_authorization', 'mandante')`),
+  check("prevention_incident_notification_channel_valid", sql`${table.channel} IS NULL OR ${table.channel} IN ('telefono', 'portal', 'correo', 'presencial', 'otro')`),
   check("prevention_incident_notification_status_valid", sql`${table.status} IN ('pending', 'sent', 'acknowledged', 'not_required', 'overdue', 'authorized')`),
   check("prevention_incident_notification_checksum_valid", sql`${table.evidenceChecksumSha256} IS NULL OR length(${table.evidenceChecksumSha256}) = 64`),
 ])

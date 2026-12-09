@@ -329,10 +329,11 @@ export const preventionModule = {
               permissions: ["prevention:pdtp:view"],
             },
             {
-              // "Acciones" se confundía con el módulo Acciones correctivas.
-              // DS 44 art. 8: el programa contiene "medidas preventivas y
-              // correctivas".
-              label: "Medidas",
+              // "Acciones" se confundía con el módulo Acciones correctivas, y
+              // "Medidas" con las medidas por riesgo de la MIPER (art. 8 DS 44),
+              // que viven en Cobertura. Esta pantalla son las acciones que
+              // nacen de hallazgos del programa (PRG-08, auditoría 2026-12-09).
+              label: "Acciones por hallazgo",
               href: "/prevencion/pdtp/acciones",
               permissions: ["prevention:pdtp:view"],
             },
@@ -384,9 +385,10 @@ export const preventionModule = {
         },
         {
           // DS 44 art. 7: "matriz de identificación de peligros y evaluación de
-          // riesgos". IPER es la sigla que usan SUSESO, IST y ACHS; "matriz de
-          // riesgos" a secas es un término genérico de gestión, no el instrumento.
-          label: "Matriz IPER",
+          // riesgos". Un solo nombre en menú, título y migas: MIPER (RIE-27,
+          // auditoría 2026-12-09; antes convivían «Matriz IPER», «Matriz de
+          // riesgos» y «MIPER»).
+          label: "MIPER",
           href: "/prevencion/miper",
           iconName: "ShieldWarning",
           group: "Programa",

@@ -21,6 +21,13 @@ export const preventionCommittees = pgTable("prevention_committees", {
    * con `entity_type = 'committee'`. */
   dtRegisteredOn:   text("dt_registered_on"),
   dtRegistrationReference: text("dt_registration_reference"),
+  /* Justificación cuando la composición no puede cumplir la paridad de género
+   * del art. 29 DS 44 (p. ej., la dotación de la faena no tiene personas de
+   * otro sexo). Sin ella, la certificación queda «Verificar» y no «Cumple»
+   * (CTL-04). */
+  parityNote: text("parity_note"),
+  parityNotedAt: timestamp("parity_noted_at", { withTimezone: true, mode: "string" }),
+  parityNotedByUserId: text("parity_noted_by_user_id").references(() => users.id, { onDelete: "restrict" }),
   dissolvedReason:  text("dissolved_reason"),
   dissolvedAt:      timestamp("dissolved_at", { withTimezone: true, mode: "string" }),
   version:          integer("version").notNull().default(1),

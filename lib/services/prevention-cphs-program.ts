@@ -166,7 +166,7 @@ export async function ensureMonthlySessionActivities(
       id: `cphspa-session-${programId}-${String(month).padStart(2, "0")}`,
       programId,
       title: `Sesión ordinaria mensual — ${monthLabel(month)}`,
-      description: "Sesión ordinaria mensual generada al aprobar el programa (12 sesiones/año exigidas por el DS 54). Se completa sola al cerrar el acta de esa sesión, o puedes cerrarla a mano.",
+      description: "Sesión ordinaria mensual generada al aprobar el programa (12 sesiones/año exigidas por el art. 39 del DS 44). Se completa sola al cerrar el acta de esa sesión, o puedes cerrarla a mano.",
       plannedMonth: month,
       isMandatorySession: true,
       createdByUserId: actorUserId,

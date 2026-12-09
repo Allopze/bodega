@@ -110,6 +110,66 @@ export function notificationStatusLabel(status: string) {
   return labels[status] ?? status
 }
 
+/**
+ * Nombre visible de cada carril de aviso (INC-12). Antes vivía local en la
+ * ficha (`[id]/page.tsx`) y el panel mostraba el código en mayúsculas. Las
+ * siglas DIAT/DIEP sí van en mayúscula; el resto nombra a quién se avisa.
+ */
+export const NOTIFICATION_LANE_LABELS: Record<string, string> = {
+  diat: "DIAT al organismo administrador",
+  diep: "DIEP al organismo administrador",
+  fatal_dt: "Aviso a la Inspección del Trabajo",
+  fatal_seremi: "Aviso a la SEREMI de Salud",
+  restart_authorization: "Autorización para reanudar la faena",
+  mandante: "Aviso al mandante",
+}
+
+export function notificationLaneLabel(notificationType: string) {
+  return NOTIFICATION_LANE_LABELS[notificationType] ?? "Aviso"
+}
+
+/** Medio por el que se hizo un aviso (INC-04). Mismo dominio que el CHECK de la 0416. */
+export const NOTIFICATION_CHANNELS = ["telefono", "portal", "correo", "presencial", "otro"] as const
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number]
+export const NOTIFICATION_CHANNEL_LABELS: Record<NotificationChannel, string> = {
+  telefono: "Teléfono",
+  portal: "Portal web",
+  correo: "Correo electrónico",
+  presencial: "En persona",
+  otro: "Otro medio",
+}
+
+/**
+ * Teléfono para avisar un accidente fatal o grave a la Inspección del Trabajo y
+ * a la SEREMI de Salud (Compendio SUSESO, Libro IV, Título I, letra D: «600 42
+ * 000 22 o el que lo reemplace»). Si cambia, se cambia sólo aquí.
+ */
+export const SERIOUS_ACCIDENT_PHONE = { display: "600 42 000 22", tel: "6004200022" } as const
+
+/**
+ * Criterios de accidente grave del Compendio SUSESO que no dependen de que la
+ * persona elija «Grave» (INC-02). Caída de más de 1,8 m, rescate o afectación
+ * masiva obligan a avisar y suspender aunque no haya lesión aparente.
+ */
+export const SERIOUS_CRITERIA = [
+  { key: "fallOver18m", label: "Caída de más de 1,8 m de altura, aunque no haya lesión aparente" },
+  { key: "rescueOrResuscitation", label: "Hubo que hacer maniobras de rescate o de reanimación" },
+  { key: "amputation", label: "Amputación o pérdida de alguna parte del cuerpo" },
+  { key: "hyperbaric", label: "Ocurrió en condiciones hiperbáricas (buceo, cámara de presión)" },
+  { key: "massAffectation", label: "Afectó a varias personas y alteró el funcionamiento normal de la faena" },
+] as const
+
+export type SeriousCriterionKey = (typeof SERIOUS_CRITERIA)[number]["key"]
+
+/** Forma de `prevention_incidents.serious_criteria`. `unsure` = «No lo sé: avisar a Prevención ahora». */
+export type SeriousCriteria = Partial<Record<SeriousCriterionKey, boolean>> & { unsure?: boolean }
+
+/** Verdadero si basta un criterio para tratar el evento como grave. `unsure` no lo hace grave: avisa. */
+export function meetsSeriousCriteria(criteria: SeriousCriteria | null | undefined): boolean {
+  if (!criteria) return false
+  return SERIOUS_CRITERIA.some((criterion) => criteria[criterion.key] === true)
+}
+
 export interface Re20CausalEvent {
   id: string
   description: string

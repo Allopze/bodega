@@ -1,0 +1,73 @@
+import { PhoneCall } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
+import { SERIOUS_ACCIDENT_PHONE } from "@/lib/prevention/incidents"
+import { cn } from "@/lib/utils"
+
+/**
+ * Qué hacer ante un accidente fatal o grave (INC-01, INC-03): detener y
+ * evacuar, avisar por teléfono a la Inspección del Trabajo y a la SEREMI de
+ * Salud, avisar al mandante y no reanudar sin autorización (art. 76 Ley 16.744;
+ * Compendio SUSESO, Libro IV, Título I, letra D).
+ *
+ * Sin hooks: sirve igual en un Server Component (ficha) y dentro de un
+ * formulario de cliente o de la pantalla sin conexión, donde los enlaces `tel:`
+ * funcionan sin datos móviles. No aplica a accidentes de trayecto: quien la
+ * monta decide no mostrarla en ese caso.
+ */
+interface EmergencyCallCardProps {
+  /** Teléfono de Prevención de la faena, si se conoce. Se muestra como segundo botón. */
+  preventionPhone?: string | null
+  /** `report`: al reportar. `detail`: en la ficha, ya reportado. `offline`: sin conexión, antes de guardar. */
+  variant?: "report" | "detail" | "offline"
+  className?: string
+}
+
+function telHref(phone: string) {
+  return `tel:${phone.replace(/[^\d+]/g, "")}`
+}
+
+export function EmergencyCallCard({ preventionPhone, variant = "report", className }: EmergencyCallCardProps) {
+  const title =
+    variant === "detail"
+      ? "Accidente grave o fatal: confirma que se avisó"
+      : "Accidente grave o fatal: avisa ahora por teléfono"
+
+  return (
+    <Callout tone="danger" role="alert" title={title} className={cn("space-y-3", className)}>
+      <ol className="list-decimal space-y-1 pl-5">
+        <li>Detén el trabajo en el área y evacúa si el riesgo puede repetirse.</li>
+        <li>
+          Llama a la Inspección del Trabajo y a la SEREMI de Salud al{" "}
+          <span className="font-semibold tabular-nums">{SERIOUS_ACCIDENT_PHONE.display}</span>.
+        </li>
+        <li>Avisa al mandante de la faena.</li>
+        <li>No reanudes el trabajo hasta que la autoridad lo autorice.</li>
+      </ol>
+      <p>
+        Ten a mano: razón social y RUT de la empresa, dirección de la faena, nombre de la persona
+        afectada, qué pasó y a qué hora, y las medidas que ya tomaste.
+      </p>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button asChild variant="destructive" className="min-h-11 sm:min-h-0">
+          <a href={telHref(SERIOUS_ACCIDENT_PHONE.tel)}>
+            <PhoneCall className="size-4" aria-hidden />
+            Llamar al {SERIOUS_ACCIDENT_PHONE.display}
+          </a>
+        </Button>
+        {preventionPhone ? (
+          <Button asChild variant="secondary" className="min-h-11 sm:min-h-0">
+            <a href={telHref(preventionPhone)}>
+              <PhoneCall className="size-4" aria-hidden />
+              Llamar a Prevención
+            </a>
+          </Button>
+        ) : null}
+      </div>
+      {variant !== "detail" ? (
+        <p className="font-semibold">Guardar o enviar este reporte no reemplaza el aviso por teléfono.</p>
+      ) : null}
+      <p className="text-xs">Art. 76 de la Ley 16.744 y Compendio SUSESO, Libro IV.</p>
+    </Callout>
+  )
+}
