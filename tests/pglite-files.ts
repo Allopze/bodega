@@ -309,6 +309,7 @@ export const pgliteTestFiles = [
   // DEPLOY-0329: el SQL del chequeo de años con dos programas activos.
   "lib/__tests__/migration-preflight-pdtp-active.test.ts",
   "lib/__tests__/risk-map-gc.test.ts",
+  "lib/__tests__/risk-map-miper-version-pglite.test.ts",
   "lib/__tests__/pdtp-reminders-dedup.test.ts",
   "lib/__tests__/pdtp-revision-diff-decisions.test.ts",
   "lib/__tests__/pdtp-revocations.test.ts",
@@ -327,6 +328,7 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-signatures-pglite.test.ts",
   "lib/__tests__/prevention-cphs-deliveries-pglite.test.ts",
   "lib/__tests__/prevention-t3-contracts-pglite.test.ts",
+  "lib/__tests__/prevention-lifting-pglite.test.ts",
   "lib/__tests__/prevention-cphs-governance-pglite.test.ts",
   "lib/__tests__/prevention-department-pglite.test.ts",
   "lib/__tests__/prevention-reserved-cases-pglite.test.ts",
@@ -334,6 +336,7 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-legal-folder-pglite.test.ts",
   "lib/__tests__/miper-diffusion-pglite.test.ts",
   "lib/__tests__/prevention-risk-information-pglite.test.ts",
+  "lib/__tests__/prevention-substances-pglite.test.ts",
   "lib/__tests__/prevention-courses-pglite.test.ts",
   "lib/__tests__/miper-coverage-pglite.test.ts",
   "lib/__tests__/prevention-riohs-filings-pglite.test.ts",
@@ -345,17 +348,22 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-cphs-certification-persistence.test.ts",
   "lib/__tests__/backfill-cphs-mandatory-sessions.test.ts",
   "lib/__tests__/prevention-hygiene-pdtp-accreditation.test.ts",
+  "lib/__tests__/prevention-heat-occupational-pglite.test.ts",
   // N°50: el saneamiento de las exenciones previas antes del CHECK de motivo.
   "lib/__tests__/prevention-surveillance-exempt-migration.test.ts",
   "lib/__tests__/pdtp-occurrence-gap-obligation.test.ts",
   "lib/__tests__/pdtp-indicators-reopen-revocation.test.ts",
   "lib/__tests__/prevention-emergency-plan-seed.test.ts",
+  "lib/__tests__/prevention-imminent-risk-pglite.test.ts",
+  "lib/__tests__/prevention-emergency-t3-pglite.test.ts",
   // PER-001 y E2E-005 de la auditoría 2026-09-14.
   "lib/__tests__/prevention-permit-crew-ack-blocker.test.ts",
   // FX-C: vencimiento, supervisor/peligro validados y avisos del permiso.
   "lib/__tests__/prevention-permit-workflow-gates-pglite.test.ts",
+  "lib/__tests__/prevention-permit-tanda3-pglite.test.ts",
   // FX-C: un hallazgo cerrado no bloquea la revisión ni se deriva a CAPA.
   "lib/__tests__/prevention-inspection-closed-finding-gates-pglite.test.ts",
+  "lib/__tests__/prevention-preuso-no-operar-pglite.test.ts",
   "lib/__tests__/prevention-acuse-sin-cuenta.test.ts",
   "lib/__tests__/prevention-risk-control-ineffective-capa.test.ts",
   "lib/__tests__/pdtp-preventive-organization-obligation.test.ts",
