@@ -165,7 +165,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
   // dice qué actividades no están acreditando y por qué, que es precisamente
   // el trabajo que le queda por delante.
   const [submitBlockers, coverageReport, submitWarnings] = await Promise.all([
-    program.status === "draft" ? getPdtpSubmitReviewBlockers(programId) : Promise.resolve([] as string[]),
+    program.status === "draft" ? getPdtpSubmitReviewBlockers(programId, worksiteIds) : Promise.resolve([] as string[]),
     getPdtpCoverageReport(programId, coverageScope),
     program.status === "draft" ? getPdtpUnplannedScheduledWarnings(programId) : Promise.resolve([] as string[]),
   ])
@@ -179,7 +179,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
     program.status === "draft" || program.status === "in_review" ? getCompanyProfile() : Promise.resolve(null),
     program.status === "in_review" ? getPdtpProgramDiffusionRecords(programId) : Promise.resolve(null),
   ])
-  const activateBlockers = program.status === "in_review" ? pdtpMiperCoverageBlockers(miper.coverageAll) : []
+  const activateBlockers = program.status === "in_review" ? pdtpMiperCoverageBlockers(miper.coverageAll, worksiteIds) : []
   // PRG-04: antes de activar, avisa (sin bloquear) si falta la difusión o la remisión al CPHS.
   const diffusionGaps = diffusionRecords ? programDiffusionGaps({ programActive: false, ...diffusionRecords }) : null
   const diffusionNotice = !diffusionGaps || (!diffusionGaps.missingDiffusion && !diffusionGaps.missingRemission)

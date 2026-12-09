@@ -152,7 +152,14 @@ function listFirst(items: string[]): string {
  * sin medida vinculada. Cada mensaje lista los primeros y dice cuántos son en
  * total. Sin retroactividad: sólo se consulta al enviar y al activar.
  */
-export function pdtpMiperCoverageBlockers(rows: readonly PdtpMiperWorksiteCoverage[]): string[] {
+export function pdtpMiperCoverageBlockers(
+  allRows: readonly PdtpMiperWorksiteCoverage[],
+  /** Faenas que la persona puede ver; las demás sólo aparecen como conteo, sin nombre. */
+  visibleWorksiteIds: "all" | readonly string[] = "all",
+): string[] {
+  const visible = visibleWorksiteIds === "all" ? null : new Set(visibleWorksiteIds)
+  const rows = visible ? allRows.filter((row) => visible.has(row.worksiteId)) : allRows
+  const hiddenRows = visible ? allRows.filter((row) => !visible.has(row.worksiteId)) : []
   const blockers: string[] = []
   const without = rows.filter((row) => row.matrixId === null)
   if (without.length > 0) {
@@ -170,11 +177,24 @@ export function pdtpMiperCoverageBlockers(rows: readonly PdtpMiperWorksiteCovera
       + "Vincúlalos desde «Cobertura de la MIPER vigente» en la ficha del programa.",
     )
   }
+  const hiddenWithout = hiddenRows.filter((row) => row.matrixId === null).length
+  const hiddenMissing = hiddenRows.reduce((sum, row) => sum + row.uncovered.length, 0)
+  if (hiddenWithout > 0 || hiddenMissing > 0) {
+    const parts = [
+      hiddenWithout > 0 ? `${countOf(hiddenWithout, "faena", "faenas")} sin MIPER vigente` : null,
+      hiddenMissing > 0 ? `${countOf(hiddenMissing, "riesgo", "riesgos")} sin medida vinculada` : null,
+    ].filter(Boolean).join(" y ")
+    blockers.push(`Además hay ${parts} en faenas fuera de tu alcance: pide a quien las administra que los resuelva antes de continuar.`)
+  }
   return blockers
 }
 
-export async function getPdtpMiperGateBlockers(programId: string, client: Client = db): Promise<string[]> {
-  return pdtpMiperCoverageBlockers(await getPdtpMiperCoverage(programId, client))
+export async function getPdtpMiperGateBlockers(
+  programId: string,
+  client: Client = db,
+  visibleWorksiteIds: "all" | readonly string[] = "all",
+): Promise<string[]> {
+  return pdtpMiperCoverageBlockers(await getPdtpMiperCoverage(programId, client), visibleWorksiteIds)
 }
 
 /**

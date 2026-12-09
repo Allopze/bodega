@@ -18,8 +18,10 @@
  * una tabla fija se queda vieja en silencio (y una fecha mal transcrita mueve
  * un aviso un día). Las reglas son las del feriado legal chileno:
  *
- * - Fecha fija: 01-01, 05-01, 05-21, 06-21 (Día Nacional de los Pueblos
- *   Indígenas), 07-16, 08-15, 09-18, 09-19, 11-01, 12-08, 12-25.
+ * - Fecha fija: 01-01, 05-01, 05-21, 07-16, 08-15, 09-18, 09-19, 11-01, 12-08, 12-25.
+ * - Día Nacional de los Pueblos Indígenas (Ley 21.357): el día del solsticio de
+ *   invierno, que en Chile cae el 20 o el 21 de junio según el año. Ver
+ *   `INDIGENOUS_PEOPLES_DAY`.
  * - Móviles por Pascua: Viernes Santo y Sábado Santo.
  * - Trasladables a lunes (Ley 19.973): 06-29, 10-12 y 10-31 — al lunes de esa
  *   semana si caen martes, miércoles o jueves; al lunes siguiente si caen
@@ -35,7 +37,6 @@ const MONTH_DAY: readonly string[] = [
   "01-01", // Año Nuevo
   "05-01", // Día Nacional del Trabajo
   "05-21", // Día de las Glorias Navales
-  "06-21", // Día Nacional de los Pueblos Indígenas
   "07-16", // Virgen del Carmen
   "08-15", // Asunción de la Virgen
   "09-18", // Independencia Nacional
@@ -44,6 +45,18 @@ const MONTH_DAY: readonly string[] = [
   "12-08", // Inmaculada Concepción
   "12-25", // Navidad
 ]
+
+/**
+ * Día Nacional de los Pueblos Indígenas (Ley 21.357): el día del solsticio de
+ * invierno, medido en hora de Chile continental (UTC-4). Tabla por año a partir
+ * del instante astronómico del solsticio (fuente: efemérides del solsticio de
+ * junio). Verificar contra el calendario oficial de feriados de cada año; fuera
+ * de la tabla se usa el 21 de junio.
+ */
+export const INDIGENOUS_PEOPLES_DAY: Readonly<Record<number, string>> = {
+  2022: "06-21", 2023: "06-21", 2024: "06-20", 2025: "06-20", 2026: "06-21", 2027: "06-21",
+  2028: "06-20", 2029: "06-20", 2030: "06-21", 2031: "06-21", 2032: "06-20",
+}
 
 /** Feriados que la ley traslada al lunes más cercano (Ley 19.973). */
 const MOVABLE_TO_MONDAY: readonly string[] = ["06-29", "10-12", "10-31"]
@@ -95,6 +108,8 @@ export function chileHolidays(year: number): readonly string[] {
 
   const holidays = new Set<string>()
   for (const monthDay of MONTH_DAY) holidays.add(`${year}-${monthDay}`)
+
+  holidays.add(`${year}-${INDIGENOUS_PEOPLES_DAY[year] ?? "06-21"}`)
 
   const easter = easterSunday(year)
   holidays.add(addDaysToPlainDate(easter, -2)) // Viernes Santo

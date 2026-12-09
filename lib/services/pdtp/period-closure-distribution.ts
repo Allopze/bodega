@@ -108,6 +108,35 @@ function closureBody(snapshot: PdtpPeriodClosureSnapshot): string {
 const MONTH_LABEL = (year: number, month: number) => `${String(month).padStart(2, "0")}/${year}`
 
 /**
+ * Registra en la ficha del comité de la faena la entrega del informe mensual
+ * (idempotente por informe) y devuelve la fecha de entrega al CPHS.
+ */
+export async function recordPdtpClosureCphsDelivery(
+  closure: { id: string; year: number; month: number; worksiteId: string; deliveredToCphsAt: string | null },
+  worksiteName: string,
+  userId: string,
+  now: string,
+): Promise<string | null> {
+  const delivery = await recordCommitteeDeliveries(db, {
+    target: { worksiteId: closure.worksiteId },
+    items: [{
+      kind: "informe_mensual",
+      refType: "pdtp_period_closure",
+      refId: closure.id,
+      title: `Informe mensual de avance del programa ${MONTH_LABEL(closure.year, closure.month)} · ${worksiteName}`,
+      deliveredOn: todayInChile(),
+    }],
+    actorUserId: userId,
+  })
+  const deliveredAt = delivery.committeeIds.length > 0 ? (closure.deliveredToCphsAt ?? now) : closure.deliveredToCphsAt
+  if (deliveredAt && deliveredAt !== closure.deliveredToCphsAt) {
+    await db.update(pdtpPeriodClosures).set({ deliveredToCphsAt: deliveredAt, updatedAt: now })
+      .where(eq(pdtpPeriodClosures.id, closure.id))
+  }
+  return deliveredAt
+}
+
+/**
  * Envía (o reenvía) la notificación y el correo del cierre, y deja constancia
  * de a quién se mandó.
  *
@@ -159,24 +188,17 @@ export async function distributePdtpPeriodClosure(
     }
   }
 
-  // Entrega al CPHS (art. 52 N°15): queda en la ficha del comité de la faena.
-  // Idempotente por informe: reenviar no duplica la entrega.
-  const delivery = await recordCommitteeDeliveries(db, {
-    target: { worksiteId: closure.worksiteId },
-    items: [{
-      kind: "informe_mensual",
-      refType: "pdtp_period_closure",
-      refId: closure.id,
-      title: `Informe mensual de avance del programa ${MONTH_LABEL(closure.year, closure.month)} · ${worksiteName}`,
-      deliveredOn: todayInChile(),
-    }],
-    actorUserId: userId,
-  })
+  // Entrega al CPHS (art. 52 N°15): el informe es del experto. Sin su firma no se
+  // registra como entregado; al firmar después (`signPdtpPeriodClosureAsExpert`)
+  // se registra en ese momento.
+  const deliveredToCphsAt = closure.expertSignedAt
+    ? await recordPdtpClosureCphsDelivery(closure, worksiteName, userId, now)
+    : closure.deliveredToCphsAt
 
   await db.update(pdtpPeriodClosures).set({
     distributedAt: now,
     distributionJson: recipients.map((recipient) => ({ ...recipient, at: now, byUserId: userId })),
-    deliveredToCphsAt: delivery.committeeIds.length > 0 ? (closure.deliveredToCphsAt ?? now) : closure.deliveredToCphsAt,
+    deliveredToCphsAt,
     updatedAt: now,
   }).where(eq(pdtpPeriodClosures.id, closure.id))
 

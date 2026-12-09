@@ -8,6 +8,7 @@
  * - curso de orientación en el primer semestre del mandato (art. 32 DS 44).
  */
 import { addBusinessDays, businessDaysBetween } from "@/lib/prevention/miper/business-days"
+import { addDaysToPlainDate } from "@/lib/utils"
 
 export const DT_REGISTRATION_BUSINESS_DAYS = 15
 export const DT_REGISTRATION_LEGAL_BASIS = "Plazo legal: 15 días hábiles desde la elección (art. 36 DS 44)."
@@ -79,14 +80,14 @@ export function assessDtRegistration(args: {
     return {
       status: "vencido",
       label: "Plazo vencido",
-      businessDaysLeft: -(businessDaysBetween(args.dueOn, args.today) - 1),
+      businessDaysLeft: -businessDaysBetween(addDaysToPlainDate(args.dueOn, 1), args.today),
       tone: "danger",
     }
   }
   return {
     status: "pendiente",
     label: "Pendiente de registrar",
-    businessDaysLeft: Math.max(0, businessDaysBetween(args.today, args.dueOn) - 1),
+    businessDaysLeft: args.today >= args.dueOn ? 0 : businessDaysBetween(addDaysToPlainDate(args.today, 1), args.dueOn),
     tone: "info",
   }
 }

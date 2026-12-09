@@ -159,6 +159,19 @@ describe("compuerta de la MIPER vigente al enviar a revisión (PRG-01)", () => {
     expect(program?.status).toBe("draft")
   })
 
+  it("fuera de alcance: no nombra la faena ni el riesgo ajeno, sólo cuenta lo que hay (PDTP-9)", async () => {
+    await seedPublishedMiper(inMemoryDb, WS_ID, { risks: [{ key: "B", ...IMPORTANT_RISK }] })
+
+    const [own] = await getPdtpMiperGateBlockers(PROGRAM_ID, undefined, [WS_ID])
+    expect(own).toContain("«Peligro B» (Faena Uno)")
+
+    const hidden = await getPdtpMiperGateBlockers(PROGRAM_ID, undefined, [WS_2])
+    expect(hidden).toHaveLength(1)
+    expect(hidden[0]).toMatch(/1 riesgo sin medida vinculada en faenas fuera de tu alcance/)
+    expect(hidden.join(" ")).not.toContain("Peligro B")
+    expect(hidden.join(" ")).not.toContain("Faena Uno")
+  })
+
   it("cobertura total: deja enviar, firmar y activar", async () => {
     const { entries } = await seedPublishedMiper(inMemoryDb, WS_ID, {
       risks: [{ key: "A", ...INTOLERABLE_RISK }, { key: "B", ...IMPORTANT_RISK, controls: 2 }],
@@ -317,7 +330,9 @@ describe("firma del representante legal (PRG-02)", () => {
     await signPdtpProgramLegal(PROGRAM_ID, LEGAL, LEGAL_DECLARATION)
     const [decision] = await inMemoryDb.select().from(schema.pdtpApprovalDecisions)
       .where(and(eq(schema.pdtpApprovalDecisions.programId, PROGRAM_ID), eq(schema.pdtpApprovalDecisions.stepCode, "legal")))
-    expect(decision).toMatchObject({ actingAs: "representante_legal", actingAsStatement: LEGAL_DECLARATION.actingAsStatement })
+    // El servidor recompone el texto con la razón social (no el del cliente).
+    expect(decision).toMatchObject({ actingAs: "representante_legal" })
+    expect(decision?.actingAsStatement).toMatch(/^Firmo como representante legal de .+ según poder vigente$/)
   })
 
   it("el paso técnico no pide declaración y no la guarda", async () => {
@@ -332,7 +347,8 @@ describe("contenido mínimo del programa (PRG-03)", () => {
   it("es una advertencia: el envío no se bloquea y deja registrado el motivo de «No aplica»", async () => {
     await seedPublishedMiper(inMemoryDb, WS_ID)
     const rows = await getPdtpMinimumContentReview(PROGRAM_ID)
-    expect(rows.every((row) => row.status === "missing")).toBe(true)
+    expect(rows.filter((row) => row.key !== "curso_art16").every((row) => row.status === "missing")).toBe(true)
+    expect(rows.find((row) => row.key === "curso_art16")?.status).toBe("verify")
 
     await expect(submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR, {
       minimumContentReasons: { epp_art13: "La faena no entrega EPP propios: lo hace el mandante." },

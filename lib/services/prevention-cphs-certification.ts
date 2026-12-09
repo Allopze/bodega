@@ -46,6 +46,7 @@ import {
   type CertificationLevel,
   type EvaluatedRequirement,
 } from "@/lib/prevention/cphs-certification"
+import { VERIFY_DETAIL_PREFIX } from "@/lib/prevention/cphs"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
 import {
   CPHS_NOT_FOUND,
@@ -595,7 +596,9 @@ export async function submitCertificationDossier(input: unknown, access: CphsAcc
     for (const requirement of requirements) {
       let capaActionId: string | null = byRequirement.get(requirement.code)?.capaActionId ?? null
 
-      if (requirement.status === "not_met" && !capaActionId) {
+      // «Verificar» (p. ej. paridad de género sin sexo registrado) no es una
+      // brecha comprobada: no abre CAPA hasta que se confirme el incumplimiento.
+      if (requirement.status === "not_met" && !capaActionId && !requirement.detail.startsWith(VERIFY_DETAIL_PREFIX)) {
         const capa = await createCapaActionWithClient(tx, {
           sourceType: "cphs",
           sourceId: data.dossierId,

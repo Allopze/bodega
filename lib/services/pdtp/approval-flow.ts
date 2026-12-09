@@ -1,11 +1,13 @@
 import { and, asc, eq } from "drizzle-orm"
+import { displayApprovalStepLabel } from "@/lib/prevention/pdtp/approval-step-label"
 import { db, type Tx } from "@/db"
+import { getCompanyProfile } from "@/lib/services/system-settings"
 import { pdtpApprovalDecisions, pdtpApprovalSteps, pdtpPrograms } from "@/db/schema"
 import { ALL_MODULE_PERMISSIONS } from "@/modules/permissions"
 import { onPdtpProgramLegallyApproved } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, isUniqueViolation } from "./helpers"
 import { computePdtpProgramContentDigestForStoredVersion } from "./content-digest"
-import { LEGAL_REPRESENTATIVE_STEP_CODE, parseLegalRepresentativeDeclaration } from "@/lib/prevention/pdtp/legal-representative"
+import { LEGAL_REPRESENTATIVE_STEP_CODE, legalRepresentativeStatement, parseLegalRepresentativeDeclaration } from "@/lib/prevention/pdtp/legal-representative"
 
 type QueryClient = Tx | typeof db
 
@@ -75,7 +77,7 @@ export async function getPdtpApprovalProgress(programId: string, client: QueryCl
     listPdtpApprovalDecisions(programId, program.contentVersion, client),
   ])
   const decisionByCode = new Map(decisions.map((decision) => [decision.stepCode, decision]))
-  return steps.map((step) => ({ ...step, decision: decisionByCode.get(step.code) ?? null }))
+  return steps.map((step) => ({ ...step, label: displayApprovalStepLabel(step), decision: decisionByCode.get(step.code) ?? null }))
 }
 
 export async function ensureDefaultPdtpApprovalSteps(programId: string, client: QueryClient = db) {
@@ -200,7 +202,12 @@ export async function decidePdtpApprovalStep(args: {
   actingAsStatement?: string | null
 }) {
   const reason = decisionReason(args.decision, args.reason)
-  const declaration = parseLegalRepresentativeDeclaration(args)
+  const parsedDeclaration = parseLegalRepresentativeDeclaration(args)
+  // PRG-02: el texto guardado lo arma el servidor con la razón social; el que
+  // manda el cliente sólo prueba que la casilla se marcó.
+  const declaration = parsedDeclaration
+    ? { ...parsedDeclaration, actingAsStatement: legalRepresentativeStatement((await getCompanyProfile()).name) }
+    : null
   const actorUserId = args.actorUserId ?? args.userId
   if (!actorUserId) throw new Error("Usuario decisor requerido.")
   if (!args.stepId && !args.stepCode) throw new Error("Paso de aprobación requerido.")

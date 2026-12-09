@@ -10,6 +10,8 @@ import { setRiohsSectionsAction } from "../actions/riohs"
 import { assignSstDocumentToWorkforceAction } from "../actions/distribution"
 import { OperationMessage } from "@/components/prevention/operation-message"
 import { Card } from "@/components/ui/card"
+import { Field } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 
 /**
  * Contenido mínimo del Reglamento Interno (DS 44 art. 58, más arts. 59 a 61).
@@ -82,18 +84,18 @@ export function RiohsChecklist({ documentId, currentVersionId, sections, pages =
               </label>
               {(isChecked || pageRefs[section.id]) && (
                 <div className="ml-8 mt-1">
-                  <label className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-muted)]">
-                    <span>Página o capítulo del archivo</span>
-                    <input
+                  <Field label="Página o capítulo del archivo" htmlFor={`riohs-page-${section.id}`} className="max-w-xs">
+                    <Input
+                      id={`riohs-page-${section.id}`}
                       type="text"
-                      className="h-9 w-40 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-sm text-[var(--color-text)]"
+                      className="h-9 w-40 text-sm"
                       maxLength={RIOHS_PAGE_REF_MAX}
                       value={pageRefs[section.id] ?? ""}
                       disabled={!canManage}
                       placeholder="Ej.: cap. 4, p. 12"
                       onChange={(event) => setPageRefs((current) => ({ ...current, [section.id]: event.target.value }))}
                     />
-                  </label>
+                  </Field>
                 </div>
               )}
             </li>

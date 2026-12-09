@@ -71,6 +71,7 @@ import {
   type WorksiteScope,
 } from "./helpers"
 import { assertPdtpWorksiteCanOperateProgram } from "./worksites"
+import { recordPdtpClosureCphsDelivery } from "./period-closure-distribution"
 import { assertPdtpProgramAcceptsPeriod } from "./version-window"
 import { buildPdtpRe36Document, type PdtpRe36Document, type PdtpRe36DeviationRow } from "./re36-document"
 import { getPdtpComplianceWithIntegral, cutPdtpComplianceIndicatorsToMonth, pdtpCountedExecuted, type PdtpComplianceIndicators, type PdtpIntegralCompliance } from "./compliance"
@@ -703,7 +704,7 @@ export async function signPdtpPeriodClosureAsExpert(
   userId: string,
   scope: WorksiteScope,
 ): Promise<PdtpPeriodClosure> {
-  return db.transaction(async (tx) => {
+  const signed = await db.transaction(async (tx) => {
     const [closure] = await tx.select().from(pdtpPeriodClosures)
       .where(eq(pdtpPeriodClosures.id, input.closureId)).limit(1).for("update")
     if (!closure) throw new Error("Informe mensual no encontrado.")
@@ -745,6 +746,15 @@ export async function signPdtpPeriodClosureAsExpert(
     }, tx)
     return updated
   })
+  // Si el informe ya se había distribuido sin la firma, la entrega al CPHS
+  // (art. 52 N°15) se registra ahora que el experto firmó.
+  if (signed.distributedAt && !signed.deliveredToCphsAt) {
+    const [worksite] = await db.select({ name: worksites.name })
+      .from(worksites).where(eq(worksites.id, signed.worksiteId)).limit(1)
+    const deliveredToCphsAt = await recordPdtpClosureCphsDelivery(signed, worksite?.name ?? "la faena", userId, new Date().toISOString())
+    return { ...signed, deliveredToCphsAt }
+  }
+  return signed
 }
 
 /* ── Lecturas ────────────────────────────────────────────────────────────── */

@@ -473,8 +473,8 @@ function MinimumContentReview({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="min-w-0 flex-1 text-[var(--color-text)]">{row.label}</span>
                 <MetaBadge meta={{
-                  label: row.status === "included" ? "Incluido" : reason !== undefined ? "No aplica" : "Falta",
-                  variant: row.status === "included" ? "success" : reason !== undefined ? "default" : "warning",
+                  label: row.status === "included" ? "Incluido" : row.status === "verify" ? "Verificar" : reason !== undefined ? "No aplica" : "Falta",
+                  variant: row.status === "included" ? "success" : row.status === "verify" ? "warning" : reason !== undefined ? "default" : "warning",
                 }} />
                 {row.status === "missing" && (
                   <Button

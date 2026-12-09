@@ -380,6 +380,8 @@ describe("evaluación anual: guardar y firmar (PRG-05)", () => {
     const saved = await savePdtpAnnualEvaluation(draft(`pdtp-${YEAR}-v1`), USER_ID, "all")
     expect(saved.signedAt).toBeNull()
     expect(saved.indicatorsSnapshot).toBeTruthy()
+    const audits = await inMemoryDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, saved.id))
+    expect(audits.map((audit) => audit.action)).toContain("create")
     expect((await getPdtpYearCloseReadiness(`pdtp-${YEAR}-v1`)).canClose).toBe(false)
 
     const signed = await signPdtpAnnualEvaluation({ programId: `pdtp-${YEAR}-v1` }, USER_ID, "all")

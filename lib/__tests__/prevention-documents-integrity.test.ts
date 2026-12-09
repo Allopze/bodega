@@ -71,4 +71,25 @@ describe("document integrity inventory", () => {
     ]))
     expect(findings.every((finding) => finding.evidenceUsable === false)).toBe(true)
   })
+
+  it("una versión creada antes de exigir acuse queda en «alto»; la nueva sigue crítica", async () => {
+    const doc = (id: string) => ({
+      id, title: id, status: "vigente", currentVersionId: `v-${id}`, confidentiality: "publico_interno",
+      worksiteId: "ws-1", requiresAcknowledgment: true,
+    })
+    const version = (id: string, createdAt: string) => ({
+      id: `v-${id}`, documentId: id, version: 1, status: "vigente", supersedesId: null,
+      approvedBy: "a", approvedAt: createdAt, approvalMode: "required", createdAt,
+    })
+    rows.push(
+      [doc("old"), doc("new")],
+      [version("old", "2026-06-01T00:00:00Z"), version("new", "2026-12-20T00:00:00Z")],
+      [],
+      [],
+    )
+    const findings = await getDocumentIntegrityFindings({ mode: "all", ids: [] }, ["prevention:docs:view"])
+    const ack = findings.filter((finding) => finding.code === "ACK_WITHOUT_DISTRIBUTION")
+    expect(ack.find((finding) => finding.documentId === "old")?.severity).toBe("alto")
+    expect(ack.find((finding) => finding.documentId === "new")?.severity).toBe("critico")
+  })
 })

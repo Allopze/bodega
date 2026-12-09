@@ -19,6 +19,8 @@
 
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm"
 import { db } from "@/db"
+import { todayInChile } from "@/lib/utils"
+import { recordAudit } from "@/lib/audit"
 import {
   preventionCommitteeDocumentDeliveries,
   preventionCommittees,
@@ -181,6 +183,7 @@ export async function recordMiperCommitteeDelivery(
   requireAccess(access, "prevention:risk:edit")
   const matrix = await loadMatrix(input.matrixId, access)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.deliveredOn)) throw new RiskLegalDomainError("Indica la fecha de entrega.")
+  if (input.deliveredOn > todayInChile()) throw new RiskLegalDomainError("La fecha de entrega no puede ser posterior a hoy.")
   const sealed = await latestSealed(input.matrixId)
   if (!sealed) throw new RiskLegalDomainError("La MIPER todavía no tiene una versión sellada: no hay versión que entregar.")
   const recorded = await recordCommitteeDeliveries(db, {
@@ -198,6 +201,17 @@ export async function recordMiperCommitteeDelivery(
   if (recorded.committeeIds.length === 0) {
     throw new RiskLegalDomainError("La faena de esta MIPER no tiene un comité paritario activo (puede tener un Delegado de seguridad). No hay a quién registrar la entrega.")
   }
+  if (recorded.inserted === 0) {
+    throw new RiskLegalDomainError("La entrega al CPHS de esta versión ya estaba registrada.")
+  }
+  await recordAudit({
+    userId: access.userId,
+    action: "create",
+    entityType: "miper_committee_delivery",
+    entityId: input.matrixId,
+    worksiteId: matrix.worksiteId,
+    newState: { versionId: sealed.id, versionNumber: sealed.versionNumber, deliveredOn: input.deliveredOn, inserted: recorded.inserted },
+  })
   return { inserted: recorded.inserted }
 }
 
@@ -227,4 +241,13 @@ export async function linkDiffusionDocumentToMiperVersion(
     .update(sstDocuments)
     .set({ extraMetadata: { ...current, miperVersionId: sealed.id, miperVersionNumber: sealed.versionNumber }, updatedAt: new Date().toISOString() })
     .where(eq(sstDocuments.id, doc.id))
+  await recordAudit({
+    userId: access.userId,
+    action: "update",
+    entityType: "sst_document",
+    entityId: doc.id,
+    worksiteId: matrix.worksiteId,
+    oldState: { miperVersionId: current.miperVersionId ?? null },
+    newState: { miperVersionId: sealed.id, miperVersionNumber: sealed.versionNumber, matrixId: input.matrixId },
+  })
 }

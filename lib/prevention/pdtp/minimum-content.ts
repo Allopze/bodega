@@ -15,7 +15,10 @@ export type MinimumContentItem = {
   basis: string
   /** N° de actividad del catálogo 2026 que lo cubre. */
   activityNumbers: readonly number[]
-  /** Lo que la guía no confirma: se muestra incluido con la nota «Verificar». */
+  /**
+   * Lo que la guía no confirma: sin evidencia explícita (`explicitEvidence` en
+   * la actividad) se muestra «Verificar» y no «Incluido», con esta nota.
+   */
   verifyNote?: string
 }
 
@@ -42,8 +45,10 @@ export const MINIMUM_CONTENT_ITEMS: readonly MinimumContentItem[] = [
     key: "curso_art16",
     label: "Curso de capacitación en prevención (8 horas, al menos cada 2 años)",
     basis: "Art. 16 del DS 44",
-    activityNumbers: [15, 51],
-    verifyNote: "Verificar: confirmar que la actividad define la oportunidad y la periodicidad del curso de 8 horas (no basta una inducción).",
+    // N°15 (inducción IRL) y N°51 (plan general de capacitación) NO son el curso
+    // de 8 horas: no se dan por incluidos por su número.
+    activityNumbers: [],
+    verifyNote: "Verificar: ninguna actividad declara el curso de 8 horas con su oportunidad y periodicidad (no basta una inducción ni el plan general de capacitación).",
   },
   {
     key: "epp_art13",
@@ -57,26 +62,32 @@ export type MinimumContentRow = {
   key: MinimumContentKey
   label: string
   basis: string
-  status: "included" | "missing"
+  status: "included" | "missing" | "verify"
   /** N° de las actividades activas que lo cubren. */
   foundNumbers: readonly number[]
   verifyNote: string | null
 }
 
-export type MinimumContentActivity = { n: number; status: string }
+/** `explicitEvidence`: la actividad declara expresamente el elemento (no se deduce del número). */
+export type MinimumContentActivity = { n: number; status: string; explicitEvidence?: readonly MinimumContentKey[] }
 
 export function reviewMinimumContent(activities: readonly MinimumContentActivity[]): MinimumContentRow[] {
-  const active = new Set(activities.filter((activity) => activity.status === "active").map((activity) => activity.n))
+  const live = activities.filter((activity) => activity.status === "active")
+  const active = new Set(live.map((activity) => activity.n))
   return MINIMUM_CONTENT_ITEMS.map((item) => {
     const foundNumbers = item.activityNumbers.filter((n) => active.has(n))
-    const included = foundNumbers.length > 0
+    const explicit = live.filter((activity) => activity.explicitEvidence?.includes(item.key)).map((activity) => activity.n)
+    const included = foundNumbers.length > 0 || explicit.length > 0
+    // Un elemento que la guía no confirma y sin evidencia explícita no es
+    // «Incluido» ni «Falta»: se muestra «Verificar».
+    const status: MinimumContentRow["status"] = included ? "included" : item.verifyNote ? "verify" : "missing"
     return {
       key: item.key,
       label: item.label,
       basis: item.basis,
-      status: included ? "included" : "missing",
-      foundNumbers,
-      verifyNote: included ? item.verifyNote ?? null : null,
+      status,
+      foundNumbers: foundNumbers.length > 0 ? foundNumbers : explicit,
+      verifyNote: status === "verify" ? item.verifyNote ?? null : null,
     }
   })
 }

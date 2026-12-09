@@ -215,7 +215,11 @@ export async function getPdtpLegalFolderBlockers(activities: PdtpActivityRow[], 
 }
 
 /** Los motivos por los que hoy no se puede enviar el programa a revisión. */
-export async function getPdtpSubmitReviewBlockers(programId: string): Promise<string[]> {
+export async function getPdtpSubmitReviewBlockers(
+  programId: string,
+  /** Faenas visibles para quien mira: las MIPER de las demás se resumen sin nombrarlas. */
+  visibleWorksiteIds: "all" | readonly string[] = "all",
+): Promise<string[]> {
   const activities = await db.select().from(pdtpActivities).where(eq(pdtpActivities.programId, programId))
   const coverageIssues = await assertPdtpFulfillmentCoverage(programId)
   return [
@@ -223,7 +227,7 @@ export async function getPdtpSubmitReviewBlockers(programId: string): Promise<st
     ...await getPdtpLegalFolderBlockers(activities),
     ...fulfillmentCoverageBlockers(coverageIssues),
     // PRG-01: la MIPER vigente de cada faena debe quedar cubierta por el programa.
-    ...await getPdtpMiperGateBlockers(programId),
+    ...await getPdtpMiperGateBlockers(programId, db, visibleWorksiteIds),
   ]
 }
 
@@ -404,12 +408,14 @@ export async function submitPdtpProgramForReview(
     // quedan en el control de cambios del programa.
     const reasons = normalizeMinimumContentReasons(options.minimumContentReasons)
     for (const row of reviewMinimumContent(activities)) {
-      if (row.status !== "missing") continue
+      if (row.status === "included") continue
       const reason = reasons[row.key as MinimumContentKey]
       await addPdtpChangeLogEntry(
         programId, program.version, userId, "lifecycle:minimum_content", null,
-        { key: row.key, status: "missing", reason: reason ?? null },
-        reason
+        { key: row.key, status: row.status, reason: reason ?? null },
+        row.status === "verify" && !reason
+          ? `Contenido mínimo (${row.basis}): «${minimumContentLabel(row.key)}» sin evidencia explícita en el programa; verificar.`
+          : reason
           ? `Contenido mínimo (${row.basis}): «${minimumContentLabel(row.key)}» no aplica. Motivo: ${reason}`
           : `Contenido mínimo (${row.basis}): falta «${minimumContentLabel(row.key)}» y se envió sin declarar motivo.`,
         tx,

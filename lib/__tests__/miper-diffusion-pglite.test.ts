@@ -126,6 +126,9 @@ describe("difusión de la MIPER atada a la versión sellada (RIE-08)", () => {
     await linkDiffusionDocumentToMiperVersion({ matrixId, documentId: d("doc-antes") }, access)
     view = await getMiperDiffusion(matrixId, access)
     expect(view.documents.find((doc) => doc.documentId === d("doc-antes"))).toMatchObject({ relation: "esta", linkedBy: "marca" })
+    const audits = await inMemoryDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, d("doc-antes")))
+    expect(audits).toHaveLength(1)
+    expect(audits[0]).toMatchObject({ userId: USER, action: "update", entityType: "sst_document" })
   })
 
   it("no ata un documento de otra faena ni uno que no es de difusión", async () => {
@@ -138,8 +141,11 @@ describe("difusión de la MIPER atada a la versión sellada (RIE-08)", () => {
       id: `c-miper-dif-${run}`, worksiteId: WS, name: "CPHS Faena Norte", constitutedOn: "2026-01-10", mandateEndsOn: "2028-01-10", createdByUserId: USER,
     })
     expect(await recordMiperCommitteeDelivery({ matrixId, deliveredOn: "2026-06-15", receivedByName: "Presidente" }, access)).toEqual({ inserted: 1 })
-    expect(await recordMiperCommitteeDelivery({ matrixId, deliveredOn: "2026-06-16" }, access)).toEqual({ inserted: 0 })
+    await expect(recordMiperCommitteeDelivery({ matrixId, deliveredOn: "2026-06-16" }, access)).rejects.toThrow(/ya estaba registrada/)
+    await expect(recordMiperCommitteeDelivery({ matrixId, deliveredOn: "2999-01-01" }, access)).rejects.toThrow(/posterior a hoy/)
 
+    const deliveryAudits = await inMemoryDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityType, "miper_committee_delivery"))
+    expect(deliveryAudits.filter((audit) => audit.entityId === matrixId)).toHaveLength(1)
     const [row] = await inMemoryDb.select().from(schema.preventionCommitteeDocumentDeliveries)
     expect(row).toMatchObject({ kind: "miper", refType: "miper_version", refId: versionId, receivedByName: "Presidente" })
     const view = await getMiperDiffusion(matrixId, access)

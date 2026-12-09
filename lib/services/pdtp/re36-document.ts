@@ -17,6 +17,7 @@
  * aplicar `sanitizeCell` (`lib/reports/export-module/excel-builder.ts`) o un
  * saneo equivalente antes de escribirlos en una celda.
  */
+import { displayApprovalStepLabel } from "@/lib/prevention/pdtp/approval-step-label"
 import { and, asc, eq, gte, inArray, lte } from "drizzle-orm"
 import { db } from "@/db"
 import {
@@ -837,7 +838,7 @@ export async function buildPdtpRe36Document(input: {
     reviewedByJdpr: program.approvedByJdprUserId
       ? {
           name: userNameById.get(program.approvedByJdprUserId) ?? "Usuario no encontrado",
-          title: jdprStep?.label ?? "Revisión técnica JDPR",
+          title: jdprStep ? displayApprovalStepLabel(jdprStep) : "Revisión técnica JDPR",
           at: program.approvedByJdprAt ?? "",
           // Nativa: columna `timestamptz` (formato Postgres, no ISO estricto)
           // — se normaliza igual que cualquier otra fuente.
@@ -855,7 +856,7 @@ export async function buildPdtpRe36Document(input: {
     approvedByLegal: program.approvedByLegalUserId
       ? {
           name: userNameById.get(program.approvedByLegalUserId) ?? "Usuario no encontrado",
-          title: legalStep?.label ?? "Aprobación Legal y RRHH",
+          title: legalStep ? displayApprovalStepLabel(legalStep) : "Representante legal (Legal y RRHH)",
           at: program.approvedByLegalAt ?? "",
           atIso: toCanonicalIso(program.approvedByLegalAt),
           declaration: legalDecision?.actingAs ? legalDecision.actingAsStatement ?? null : null,

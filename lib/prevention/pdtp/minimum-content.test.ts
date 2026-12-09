@@ -7,18 +7,27 @@ import {
 } from "./minimum-content"
 import { legalRepresentativeStatement, parseLegalRepresentativeDeclaration } from "./legal-representative"
 
-const all = [87, 85, 56, 15, 63].map((n) => ({ n, status: "active" }))
+const all = [87, 85, 56, 63].map((n) => ({ n, status: "active" }))
 
 describe("reviewMinimumContent", () => {
   it("marca incluido cada elemento cubierto por una actividad activa", () => {
     const rows = reviewMinimumContent(all)
-    expect(rows.map((row) => row.status)).toEqual(["included", "included", "included", "included", "included"])
+    expect(rows.map((row) => row.status)).toEqual(["included", "included", "included", "verify", "included"])
     expect(minimumContentWarnings(rows)).toEqual([])
   })
 
-  it("el curso del art. 16 queda incluido pero con la nota Verificar", () => {
-    const row = reviewMinimumContent(all).find((item) => item.key === "curso_art16")!
+  it("el curso del art. 16 no se da por incluido por la N°15 ni la N°51: queda en Verificar", () => {
+    const withInduction = reviewMinimumContent([...all, { n: 15, status: "active" }, { n: 51, status: "active" }])
+    const row = withInduction.find((item) => item.key === "curso_art16")!
+    expect(row.status).toBe("verify")
     expect(row.verifyNote).toMatch(/^Verificar/)
+  })
+
+  it("con evidencia explícita en la actividad el curso del art. 16 queda incluido", () => {
+    const rows = reviewMinimumContent([...all, { n: 90, status: "active", explicitEvidence: ["curso_art16"] }])
+    const row = rows.find((item) => item.key === "curso_art16")!
+    expect(row.status).toBe("included")
+    expect(row.verifyNote).toBeNull()
   })
 
   it("una actividad retirada no cuenta y el elemento falta", () => {
@@ -35,7 +44,7 @@ describe("reviewMinimumContent", () => {
   })
 
   it("un programa vacío no cubre ninguno", () => {
-    expect(reviewMinimumContent([]).every((row) => row.status === "missing")).toBe(true)
+    expect(reviewMinimumContent([]).filter((row) => row.key !== "curso_art16").every((row) => row.status === "missing")).toBe(true)
     expect(MINIMUM_CONTENT_ITEMS).toHaveLength(5)
   })
 })

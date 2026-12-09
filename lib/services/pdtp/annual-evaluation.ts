@@ -365,6 +365,14 @@ export async function savePdtpAnnualEvaluation(
       `Evaluación anual ${program.year} ${existing ? "actualizada" : "iniciada"} (borrador).`,
       tx,
     )
+    await recordAudit({
+      userId,
+      action: existing ? "update" : "create",
+      entityType: "pdtp_annual_evaluation",
+      entityId: saved.id,
+      entityCode: String(program.year),
+      newState: { programId: program.id, draft: true },
+    }, tx)
     return saved
   })
 }

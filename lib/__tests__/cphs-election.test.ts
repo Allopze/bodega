@@ -75,4 +75,11 @@ describe("pronunciamiento sobre negligencia inexcusable", () => {
     expect(text).toContain("No hubo negligencia inexcusable")
     expect(isNegligenceAgreement("Revisar extintores")).toBe(false)
   })
+
+  it("desde un sábado, con vencimiento el martes, quedan 2 días hábiles y no 1 (B3)", () => {
+    // 2026-03-21 es sábado; lunes 23 y martes 24 son los días que quedan.
+    expect(assessDtRegistration({ dueOn: "2026-03-24", registeredOn: null, today: "2026-03-21" })).toMatchObject({ status: "pendiente", businessDaysLeft: 2 })
+    // Venció el lunes 23; visto el sábado 28 han corrido 4 días hábiles (24 a 27).
+    expect(assessDtRegistration({ dueOn: "2026-03-23", registeredOn: null, today: "2026-03-28" })).toMatchObject({ status: "vencido", businessDaysLeft: -4 })
+  })
 })

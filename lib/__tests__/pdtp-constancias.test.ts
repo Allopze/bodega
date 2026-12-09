@@ -132,6 +132,8 @@ beforeEach(async () => {
 })
 
 describe("listPdtpConstanciaActivities", () => {
+  afterEach(() => vi.useRealTimers())
+
   it("sin programa activo, devuelve null (no hay dónde marcar)", async () => {
     await seedProgram("draft")
     await seedActivity()
@@ -172,10 +174,11 @@ describe("listPdtpConstanciaActivities", () => {
   })
 
   it("una actividad semanal con tres meses vencidos cuenta 3 meses, no 12 semanas (PRG-10)", async () => {
-    if (CURRENT_MONTH < 4) return // necesita tres meses anteriores dentro del año
+    // Fecha controlada (junio del año del programa): el caso no depende del mes real.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${PROGRAM_YEAR}-06-15T16:00:00.000Z`) })
     await seedProgram("active")
     await seedActivity()
-    const months = [CURRENT_MONTH - 3, CURRENT_MONTH - 2, CURRENT_MONTH - 1]
+    const months = [3, 4, 5]
     await inMemoryDb.insert(schema.pdtpActivitySchedule).values(months.flatMap((month) => [1, 2, 3, 4].map((week) => ({
       id: `${ACT_ID}-s-${PROGRAM_YEAR}-${String(month).padStart(2, "0")}-${week}`, activityId: ACT_ID, year: PROGRAM_YEAR, month, week, plannedQuantity: 1, sourceColumn: "manual" as const,
     }))))

@@ -314,8 +314,14 @@ export async function getDocumentIntegrityFindings(
     if (doc.requiresAcknowledgment && current?.status === "vigente") {
       const targets = distributionByVersion.get(current.id) ?? []
       if (targets.length === 0) {
-        findings.push(finding(doc, "ACK_WITHOUT_DISTRIBUTION", "critico", current.id,
-          "El documento exige acuse, pero la versión vigente no tiene destinatarios nominados.",
+        // Una versión creada antes de que el tipo exigiera acuse (el PTS, desde
+        // la migración 0416) no incumplió nada al publicarse: se regulariza
+        // como «alto». Lo creado desde la fecha de corte sigue siendo crítico.
+        const preRequirement = isCreatedBeforeAckRequirement(current.createdAt)
+        findings.push(finding(doc, "ACK_WITHOUT_DISTRIBUTION", preRequirement ? "alto" : "critico", current.id,
+          preRequirement
+            ? "El documento ahora exige acuse, pero la versión vigente se publicó antes de esa exigencia y no tiene destinatarios nominados."
+            : "El documento exige acuse, pero la versión vigente no tiene destinatarios nominados.",
           "Definir y asignar el universo obligatorio antes de usar los acuses como evidencia."))
       }
       if (doc.confidentiality === "sensible" && targets.length > 1) {
@@ -348,6 +354,18 @@ function finding(
     recommendedAction,
     evidenceUsable: false,
   }
+}
+
+/**
+ * Fecha de corte desde la que el PTS exige acuse (migración 0416, GOB-24).
+ * Verificar: ajustar al día real del despliegue.
+ */
+export const ACK_REQUIREMENT_EFFECTIVE_AT = "2026-12-10T00:00:00.000Z"
+
+export function isCreatedBeforeAckRequirement(createdAt: string | null | undefined): boolean {
+  if (!createdAt) return false
+  const time = Date.parse(createdAt)
+  return Number.isFinite(time) && time < Date.parse(ACK_REQUIREMENT_EFFECTIVE_AT)
 }
 
 /**

@@ -2044,6 +2044,48 @@ describe("prevention PDTP service", () => {
     await expect(signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)).rejects.toThrow(/contenido cambió/i)
   })
 
+  it("renombrar el paso legal después de enviar a revisión no cambia la huella ni invalida la firma (PRG-02)", async () => {
+    const { approvePdtpProgramJdpr, signPdtpProgramLegal } = await import("@/lib/services/prevention-pdtp")
+    const { computePdtpProgramContentDigestForStoredVersion, LEGAL_STEP_LABEL, LEGACY_LEGAL_STEP_LABEL } = await import("@/lib/services/pdtp/content-digest")
+    const { displayApprovalStepLabel } = await import("@/lib/prevention/pdtp/approval-step-label")
+    const { getPdtpApprovalProgress } = await import("@/lib/services/pdtp/approval-flow")
+    expect(displayApprovalStepLabel({ code: "legal", label: LEGACY_LEGAL_STEP_LABEL })).toBe(LEGAL_STEP_LABEL)
+    const { program } = await loadCatalog()
+    await prepareProgramForReview(program.id)
+    // Estado previo a la migración 0417: el paso legal con su etiqueta anterior.
+    await inMemoryDb.update(schema.pdtpApprovalSteps).set({ label: LEGACY_LEGAL_STEP_LABEL })
+      .where(and(eq(schema.pdtpApprovalSteps.programId, program.id), eq(schema.pdtpApprovalSteps.code, "legal")))
+    const { submitPdtpProgramForReview } = await import("@/lib/services/prevention-pdtp")
+    const submitted = await submitPdtpProgramForReview(program.id, "user-1")
+    await approvePdtpProgramJdpr(program.id, "user-jdpr")
+
+    // La migración renombra la fila.
+    await inMemoryDb.update(schema.pdtpApprovalSteps).set({ label: LEGAL_STEP_LABEL })
+      .where(and(eq(schema.pdtpApprovalSteps.programId, program.id), eq(schema.pdtpApprovalSteps.code, "legal")))
+    const { digest } = await computePdtpProgramContentDigestForStoredVersion(program.id)
+    expect(digest).toBe(submitted.contentDigest)
+
+    await expect(signPdtpProgramLegal(program.id, "user-legal", LEGAL_DECLARATION)).resolves.toBeTruthy()
+    const progress = await getPdtpApprovalProgress(program.id)
+    expect(progress.find((step) => step.code === "legal")?.label).toBe(LEGAL_STEP_LABEL)
+  })
+
+  it("la declaración del representante legal se recompone en el servidor con la razón social (PRG-02)", async () => {
+    const { approvePdtpProgramJdpr, signPdtpProgramLegal } = await import("@/lib/services/prevention-pdtp")
+    const { getCompanyProfile } = await import("@/lib/services/system-settings")
+    const { legalRepresentativeStatement } = await import("@/lib/prevention/pdtp/legal-representative")
+    const { program } = await loadCatalog()
+    await submitForReview(program.id)
+    await approvePdtpProgramJdpr(program.id, "user-jdpr")
+    await signPdtpProgramLegal(program.id, "user-legal", {
+      actingAs: "representante_legal",
+      actingAsStatement: "Texto armado por el cliente que no es el de la casilla",
+    })
+    const [decision] = await inMemoryDb.select().from(schema.pdtpApprovalDecisions)
+      .where(and(eq(schema.pdtpApprovalDecisions.programId, program.id), eq(schema.pdtpApprovalDecisions.stepCode, "legal")))
+    expect(decision?.actingAsStatement).toBe(legalRepresentativeStatement((await getCompanyProfile()).name))
+  })
+
   it("allows only one concurrent JDPR transition", async () => {
     const { approvePdtpProgramJdpr } = await import("@/lib/services/prevention-pdtp")
     const { program } = await loadCatalog()

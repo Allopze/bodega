@@ -225,6 +225,40 @@ describe("expediente de certificación · ciclo completo", () => {
     expect(after?.gaps.every((gap) => gap.capaActionId !== null)).toBe(true)
   })
 
+  it("paridad de género sin sexo registrado queda en «Verificar» y no abre CAPA al presentar", async () => {
+    const { db } = await import("@/db")
+    const { createCertificationDossier, getCertificationDossier, submitCertificationDossier } = await import("@/lib/services/prevention-cphs-certification")
+    // Composición legal completa (3 titulares + 3 suplentes por parte), sin `workers.sex`.
+    await inMemoryDb.delete(schema.preventionCommitteeMembers)
+    const rows: Array<typeof schema.preventionCommitteeMembers.$inferInsert> = []
+    let n = 0
+    for (const representation of ["company", "workers"] as const) {
+      for (const seat of ["titular", "suplente"] as const) {
+        for (let i = 0; i < 3; i++) {
+          n += 1
+          await inMemoryDb.insert(schema.workers).values({ id: `wk-par-${n}`, firstName: `P${n}`, lastName: "Test", worksiteId: "ws-cert-a", isActive: true, createdAt: new Date().toISOString() })
+          rows.push({
+            id: `cphsm-par-${n}`, committeeId: "cphs-cert-a", workerId: `wk-par-${n}`, representation, seat,
+            role: seat === "titular" && i === 0 ? (representation === "company" ? "presidente" : "secretario") : "integrante",
+            status: "active", hasFuero: false,
+          })
+        }
+      }
+    }
+    await inMemoryDb.insert(schema.preventionCommitteeMembers).values(rows)
+    const dossier = await createCertificationDossier({ committeeId: "cphs-cert-a", level: "bronce", periodYear: 2026 }, MANAGER)
+    const live = await getCertificationDossier(dossier.id, MANAGER)
+    const parity = live!.requirements.find((r) => r.code === "parity_valid")!
+    expect(parity.status).toBe("not_met")
+    expect(parity.detail).toMatch(/^Verificar:/)
+
+    await submitCertificationDossier({ dossierId: dossier.id, expectedVersion: dossier.version }, MANAGER)
+    const capas = await db.select().from(schema.preventionCapaActions)
+    expect(capas.some((capa) => capa.finding.includes("Composición legal"))).toBe(false)
+    const after = await getCertificationDossier(dossier.id, MANAGER)
+    expect(after!.gaps.find((gap) => gap.code === "parity_valid")?.capaActionId ?? null).toBeNull()
+  })
+
   it("un expediente presentado no cambia aunque el comité cambie después", async () => {
     const { createCertificationDossier, getCertificationDossier, submitCertificationDossier } = await import("@/lib/services/prevention-cphs-certification")
     const dossier = await createCertificationDossier({ committeeId: "cphs-cert-a", level: "bronce", periodYear: 2026 }, MANAGER)

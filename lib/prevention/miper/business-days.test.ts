@@ -59,4 +59,13 @@ describe("días hábiles chilenos", () => {
     expect(() => addBusinessDays("2026-09-21", 1.5)).toThrow(/entero no negativo/)
     expect(addBusinessDays("2026-09-21", 0)).toBe("2026-09-21")
   })
+
+  it("el Día de los Pueblos Indígenas sigue el solsticio: 20-06 en 2024 y 2025, 21-06 en 2026 (Ley 21.357)", () => {
+    expect(chileHolidays(2024)).toContain("2024-06-20")
+    expect(chileHolidays(2024)).not.toContain("2024-06-21")
+    expect(chileHolidays(2025)).toContain("2025-06-20")
+    expect(chileHolidays(2025)).not.toContain("2025-06-21")
+    expect(chileHolidays(2026)).toContain("2026-06-21")
+    expect(isBusinessDay("2025-06-20")).toBe(false)
+  })
 })

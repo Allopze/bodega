@@ -57,6 +57,7 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.preventionCommitteeDocumentDeliveries)
   await inMemoryDb.delete(schema.preventionCommittees)
   await inMemoryDb.delete(schema.pdtpPeriodClosures)
+  await inMemoryDb.delete(schema.preventionExperts)
   await inMemoryDb.delete(schema.pdtpPrograms)
   await inMemoryDb.delete(schema.rolePermissions)
   await inMemoryDb.delete(schema.userRoles)
@@ -64,6 +65,7 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.permissions)
   await inMemoryDb.delete(schema.roles)
   await inMemoryDb.delete(schema.worksites)
+  await inMemoryDb.delete(schema.auditLog)
   await inMemoryDb.delete(schema.users)
 
   await inMemoryDb.insert(schema.worksites).values([
@@ -118,6 +120,22 @@ beforeEach(async () => {
     distributionJson: [], createdAt: now, updatedAt: now,
   })
 })
+
+async function registerExpertAndSignClosure() {
+  await inMemoryDb.insert(schema.preventionExperts).values({
+    id: "exp-1", userId: "u-cierra", fullName: "Experta Vigente", category: "profesional", contractKind: "planta",
+    weeklyHours: 44, validFrom: `${YEAR}-01-01`, isActive: true, createdByUserId: "u-cierra",
+  })
+  await inMemoryDb.update(schema.pdtpPeriodClosures).set({ expertId: "exp-1", expertSignedAt: new Date().toISOString() })
+    .where(eq(schema.pdtpPeriodClosures.id, "close-1"))
+}
+
+async function seedCommittee() {
+  await inMemoryDb.insert(schema.preventionCommittees).values({
+    id: "com-1", worksiteId: "ws-1", name: "Comité Faena Uno", constitutedOn: "2026-01-01", mandateEndsOn: "2028-01-01",
+    status: "active", createdByUserId: "u-cierra",
+  })
+}
 
 describe("resolvePdtpClosureRecipients", () => {
   it("son los usuarios con `view` en la faena Y con un rol de la lista", async () => {
@@ -211,10 +229,8 @@ describe("distributePdtpPeriodClosure", () => {
     await inMemoryDb.insert(schema.users).values({ id: "u-cphs", name: "Miembro CPHS", email: "cphs@test.cl", hashedPassword: "x", isActive: true })
     await inMemoryDb.insert(schema.userRoles).values({ userId: "u-cphs", roleId: "rol-cphs" })
     await inMemoryDb.insert(schema.worksiteUsers).values({ worksiteId: "ws-1", userId: "u-cphs" })
-    await inMemoryDb.insert(schema.preventionCommittees).values({
-      id: "com-1", worksiteId: "ws-1", name: "Comité Faena Uno", constitutedOn: "2026-01-01", mandateEndsOn: "2028-01-01",
-      status: "active", createdByUserId: "u-cierra",
-    })
+    await seedCommittee()
+    await registerExpertAndSignClosure()
 
     const result = await distributePdtpPeriodClosure({ closureId: "close-1" }, "u-cierra", "all")
     expect(result.recipients).toBe(3)
@@ -224,6 +240,28 @@ describe("distributePdtpPeriodClosure", () => {
     expect(deliveries).toHaveLength(1)
     expect(deliveries[0]).toMatchObject({ committeeId: "com-1", kind: "informe_mensual", refType: "pdtp_period_closure", refId: "close-1" })
     const [closure] = await inMemoryDb.select().from(schema.pdtpPeriodClosures).where(eq(schema.pdtpPeriodClosures.id, "close-1"))
+    expect(closure!.deliveredToCphsAt).toBeTruthy()
+  })
+
+  it("sin la firma del experto el informe no se registra como entregado al CPHS; al firmar, sí (M2)", async () => {
+    const { distributePdtpPeriodClosure } = await import("@/lib/services/pdtp/period-closure-distribution")
+    const { signPdtpPeriodClosureAsExpert } = await import("@/lib/services/pdtp/period-closures")
+    await seedCommittee()
+    await inMemoryDb.insert(schema.preventionExperts).values({
+      id: "exp-1", userId: "u-cierra", fullName: "Experta Vigente", category: "profesional", contractKind: "planta",
+      weeklyHours: 44, validFrom: `${YEAR}-01-01`, isActive: true, createdByUserId: "u-cierra",
+    })
+
+    await distributePdtpPeriodClosure({ closureId: "close-1" }, "u-cierra", "all")
+    expect(await inMemoryDb.select().from(schema.preventionCommitteeDocumentDeliveries)).toHaveLength(0)
+    let [closure] = await inMemoryDb.select().from(schema.pdtpPeriodClosures).where(eq(schema.pdtpPeriodClosures.id, "close-1"))
+    expect(closure!.deliveredToCphsAt).toBeNull()
+    expect(closure!.distributedAt).toBeTruthy()
+
+    const signed = await signPdtpPeriodClosureAsExpert({ closureId: "close-1" }, "u-cierra", "all")
+    expect(signed.deliveredToCphsAt).toBeTruthy()
+    expect(await inMemoryDb.select().from(schema.preventionCommitteeDocumentDeliveries)).toHaveLength(1)
+    ;[closure] = await inMemoryDb.select().from(schema.pdtpPeriodClosures).where(eq(schema.pdtpPeriodClosures.id, "close-1"))
     expect(closure!.deliveredToCphsAt).toBeTruthy()
   })
 
