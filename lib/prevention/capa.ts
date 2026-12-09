@@ -41,7 +41,75 @@ export const CAPA_SOURCE_LABELS: Record<string, string> = {
   change: "Gestión del cambio",
   epp: "EPP preventivo",
   external_engagement: "Visita o coordinación externa",
-  manual: "Manual",
+  cgrd: "Comité de gestión del riesgo de desastres (CGRD)",
+  gps_onway: "Alerta de monitoreo GPS",
+  manual: "Registrada a mano",
+}
+
+/** Etiqueta legible del origen de una CAPA; un origen desconocido se muestra tal cual. */
+export function capaSourceLabel(sourceType: string): string {
+  return CAPA_SOURCE_LABELS[sourceType] ?? sourceType
+}
+
+/**
+ * Origen de la CAPA para mostrar: la etiqueta, más la referencia sólo cuando es
+ * una clave legible. Los ids internos (`manual-…`, `hallazgo-captura-1`) no dicen
+ * nada a quien lee la ficha, así que no se imprimen.
+ */
+export function capaSourceDisplay(sourceType: string, sourceId: string, hasLink: boolean): string {
+  const label = capaSourceLabel(sourceType)
+  if (sourceType === "manual" || !hasLink) return label
+  return `${label} · ${sourceId}`
+}
+
+export const CAPA_PRIORITY_LABELS: Record<string, string> = {
+  low: "Baja",
+  medium: "Media",
+  high: "Alta",
+  critical: "Crítica",
+}
+
+export function capaPriorityLabel(priority: string): string {
+  return CAPA_PRIORITY_LABELS[priority] ?? priority
+}
+
+export const CAPA_RECONCILIATION_LABELS: Record<string, string> = {
+  reconciled: "Conciliada",
+  needs_assignment: "Requiere asignación",
+  needs_evidence: "Requiere evidencia",
+  needs_review: "Requiere revisión",
+}
+
+export function capaReconciliationLabel(status: string): string {
+  return CAPA_RECONCILIATION_LABELS[status] ?? status
+}
+
+export const CAPA_EFFECTIVENESS_LABELS: Record<string, string> = {
+  pending: "Eficacia pendiente de verificar",
+  effective: "Eficaz",
+  ineffective: "Ineficaz",
+  not_required: "No aplica verificar eficacia",
+  legacy_not_assessed: "Anterior al registro de eficacia (sin evaluar)",
+}
+
+export function capaEffectivenessLabel(status: string): string {
+  return CAPA_EFFECTIVENESS_LABELS[status] ?? status
+}
+
+/** Tipos de cambio del historial inmutable (`prevention_capa_transition_type_valid`). */
+export const CAPA_CHANGE_TYPE_LABELS: Record<string, string> = {
+  created: "Acción creada",
+  status: "Cambio de estado",
+  assignment: "Cambio de responsable",
+  target_date: "Cambio de plazo",
+  priority: "Cambio de prioridad",
+  evidence: "Evidencia registrada",
+  followup: "Seguimiento registrado",
+  backfill: "Carga del registro anterior",
+}
+
+export function capaChangeTypeLabel(changeType: string): string {
+  return CAPA_CHANGE_TYPE_LABELS[changeType] ?? changeType
 }
 
 export function capaStatusLabel(status: string) {
@@ -78,4 +146,17 @@ export function capaSourceHref(sourceType: string, sourceId: string) {
   if (sourceType === "change") return null
   if (sourceType === "epp") return `/prevencion/epp-preventivo?workerId=${encodeURIComponent(sourceId.split(":")[0] ?? sourceId)}`
   return null
+}
+
+const CAPA_OPEN_STATUSES = ["pending", "in_progress", "pending_verification", "reopened"]
+
+/**
+ * «Plazo vencido hace N días» para una acción abierta con la fecha objetivo
+ * (`YYYY-MM-DD`) pasada; `null` si no está vencida. `today` es `todayInChile()`.
+ */
+export function capaOverdueText(status: string, targetDate: string, today: string): string | null {
+  if (!CAPA_OPEN_STATUSES.includes(status)) return null
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${targetDate.slice(0, 10)}T00:00:00Z`)) / 86_400_000)
+  if (!Number.isFinite(days) || days <= 0) return null
+  return days === 1 ? "plazo vencido hace 1 día" : `plazo vencido hace ${days} días`
 }

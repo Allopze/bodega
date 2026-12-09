@@ -129,7 +129,7 @@ describe("BacklogDetails — sin identificadores internos en pantalla", () => {
             sourceId: NANOID_EVENTO,
             occurredAt: "2026-03-02T12:00:00.000Z",
             reason: "El hecho ocurrió en 2025 y el programa vigente cubre 2026.",
-            sourceLabel: "Matriz IPER",
+            sourceLabel: "MIPER",
             worksiteName: "Biodiversa",
             occurredOn: "02-03-2026",
           }],
@@ -137,7 +137,7 @@ describe("BacklogDetails — sin identificadores internos en pantalla", () => {
       />,
     )
 
-    expect(screen.getByText(/Matriz IPER/)).toBeInTheDocument()
+    expect(screen.getByText(/MIPER/)).toBeInTheDocument()
     expect(screen.getByText(/Biodiversa/)).toBeInTheDocument()
     expect(screen.queryByText(new RegExp(NANOID_EVENTO))).not.toBeInTheDocument()
   })
@@ -197,7 +197,7 @@ describe("describePdtpFulfillmentError", () => {
 
 describe("pdtpFulfillmentSourceLabel", () => {
   it("usa el mismo nombre que la navegación del módulo", () => {
-    expect(pdtpFulfillmentSourceLabel("miper")).toBe("Matriz IPER")
+    expect(pdtpFulfillmentSourceLabel("miper")).toBe("MIPER")
     expect(pdtpFulfillmentSourceLabel("cgrd")).toBe("Gestión de riesgos de desastres")
     expect(pdtpFulfillmentSourceLabel("epp")).toBe("Entrega de EPP")
   })

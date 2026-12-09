@@ -10,7 +10,7 @@ import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { PapeleraView } from "./papelera-view"
 
-export const metadata: Metadata = { title: "Papelera · Documentación" }
+export const metadata: Metadata = { title: "Papelera · Registro documental" }
 
 export default async function PapeleraPage() {
   let session
@@ -102,7 +102,7 @@ export default async function PapeleraPage() {
       <PageHeader
         title="Papelera"
         description="Carpetas y documentos archivados. Restaura lo que necesites recuperar."
-        breadcrumb={<Breadcrumbs items={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación", href: "/prevencion/documentacion" }, { label: "Papelera" }]} />}
+        breadcrumb={<Breadcrumbs items={[{ label: "Prevención", href: "/prevencion" }, { label: "Registro documental", href: "/prevencion/documentacion" }, { label: "Papelera" }]} />}
       />
       <PapeleraView
         folders={folders}

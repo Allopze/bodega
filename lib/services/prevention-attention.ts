@@ -22,7 +22,7 @@ import { adminContratoLabel } from "@/lib/prevention/admin-contrato-label"
 import { assessMeetingCadence, isMandateExpired } from "@/lib/prevention/cphs"
 import { MINSAL_PROTOCOL_LABELS } from "@/lib/prevention/minsal-protocols"
 import { capaPrioridad } from "@/lib/services/pdtp/capa-view"
-import { todayInChile } from "@/lib/utils"
+import { formatDate, todayInChile } from "@/lib/utils"
 
 export type PreventionAttentionItem = {
   id: string
@@ -396,7 +396,7 @@ async function miperAttentionItems(
   for (const row of occurrences) {
     items.push({
       id: `miper_occurrence:${row.id}`, kind: "miper",
-      title: `Ocurrencia vencida del programa · N°${row.actionNumber}`,
+      title: `Medida N°${row.actionNumber} del programa de la MIPER, vencida el ${formatDate(row.dueOn)}`,
       // El corte replica el de la cola del PDTP: una actividad se nombra, no se
       // vuelca entera en una fila de bandeja.
       detail: row.description.slice(0, 120),

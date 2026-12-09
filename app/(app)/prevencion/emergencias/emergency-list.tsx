@@ -21,6 +21,7 @@ import {
   EMERGENCY_DRILL_STATUS_LABELS,
   EMERGENCY_PLAN_STATUS_LABELS,
   emergencyPlanStatusBadgeVariant,
+  emergencyScenarioTypeLabel,
 } from "@/lib/prevention/emergency"
 import { formatDateTime } from "@/lib/utils"
 import { NewPlanDialog } from "./emergencias-dialogs"
@@ -276,7 +277,7 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
                 description={item.worksiteName}
                 status={<MetaBadge meta={{ label: EMERGENCY_DRILL_STATUS_LABELS[item.status] ?? item.status, variant: item.status === "completed" ? "success" : item.status === "cancelled" ? "outline" : "default" }} />}
               >
-                <ResponsiveDataListField label="Escenario">{item.scenarioType}</ResponsiveDataListField>
+                <ResponsiveDataListField label="Escenario">{emergencyScenarioTypeLabel(item.scenarioType)}</ResponsiveDataListField>
                 <ResponsiveDataListField label="Programado">{formatDateTime(item.scheduledFor)}</ResponsiveDataListField>
                 <ResponsiveDataListField label="Resultado" className="col-span-2">
                   {item.outcome
@@ -293,7 +294,7 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
                   <span className="block text-sm">{item.planTitle}</span>
                   <span className="text-xs text-[var(--color-text-subtle)]">{item.worksiteName}</span>
                 </TableCell>
-                <TableCell className="text-sm">{item.scenarioType}</TableCell>
+                <TableCell className="text-sm">{emergencyScenarioTypeLabel(item.scenarioType)}</TableCell>
                 <TableCell className="text-sm tabular-nums">{formatDateTime(item.scheduledFor)}</TableCell>
                 <TableCell>
                   <MetaBadge meta={{ label: EMERGENCY_DRILL_STATUS_LABELS[item.status] ?? item.status, variant: item.status === "completed" ? "success" : item.status === "cancelled" ? "outline" : "default" }} />

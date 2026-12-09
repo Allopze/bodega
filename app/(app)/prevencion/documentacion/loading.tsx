@@ -7,7 +7,7 @@ export default function Loading() {
     <PageContainer width="workbench">
       <PageHeader
         title="Registro documental"
-        breadcrumb={<Breadcrumbs items={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]} />}
+        breadcrumb={<Breadcrumbs items={[{ label: "Prevención", href: "/prevencion" }, { label: "Registro documental" }]} />}
       />
       <SkeletonPage rows={8} />
     </PageContainer>

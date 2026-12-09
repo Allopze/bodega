@@ -85,7 +85,7 @@ export function buildFolderHref(folderId: string | null | undefined): string {
 export function buildFolderBreadcrumbs(path: FolderBreadcrumbItem[]) {
   return [
     { label: "Prevención", href: "/prevencion" },
-    { label: "Documentación", href: path.length ? "/prevencion/documentacion" : undefined },
+    { label: "Registro documental", href: path.length ? "/prevencion/documentacion" : undefined },
     ...path.map((folder, index) => ({
       label: folder.name,
       href: index === path.length - 1 ? undefined : buildFolderHref(folder.id),

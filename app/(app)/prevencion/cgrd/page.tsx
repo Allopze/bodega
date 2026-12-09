@@ -20,12 +20,18 @@ import { listGrdMeetingSlots, resolveProgramActivationPeriod } from "@/lib/servi
 import { resolveProgramSlotYear } from "@/lib/prevention/program-slots-2026"
 import { getPdtpOperationalYears } from "@/lib/services/prevention-pdtp"
 import { loadProgramSlotCalendar } from "@/lib/services/prevention-program-calendar"
-import { parseCalendarMonth } from "@/lib/prevention/slot-compliance-calendar"
+import { DEFAULT_SLOT_CALENDAR_WORDING, parseCalendarMonth, type SlotCalendarWording } from "@/lib/prevention/slot-compliance-calendar"
 import { ProgramComplianceSection } from "@/components/prevention/program-compliance-section"
 import { CgrdWorkbench } from "./cgrd-workbench"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
 
 export const metadata: Metadata = { title: "CGRD" }
+
+/** RIE-31: el vacío dice por qué y qué paso lo resuelve. */
+const CGRD_CALENDAR_WORDING: SlotCalendarWording = {
+  ...DEFAULT_SLOT_CALENDAR_WORDING,
+  noneDue: "Todavía no hay sesiones del comité exigibles: el programa de trabajo no está activado para estas faenas o aún no llega la primera sesión. Activa el programa en Programa de trabajo; después, cada sesión se registra aquí como acta.",
+}
 
 const one = (value?: string | string[]) => Array.isArray(value) ? value[0] : value
 
@@ -129,6 +135,7 @@ export default async function CgrdPage({
           caption={`Cumplimiento mensual de las actas del CGRD ${slotYear}, por faena`}
           calendar={calendar}
           noun={{ singular: "faena", plural: "faenas" }}
+          wording={CGRD_CALENDAR_WORDING}
           hrefFor={(rowId, cellMonth) => viewHref({ faena: rowId, mes: cellMonth })}
           clearHref={viewHref({ faena: worksiteId, mes: null })}
           selected={worksiteId && month ? { rowId: worksiteId, month } : null}

@@ -7,9 +7,21 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { getCapaActionBundle, listAssignableCapaUsers, listCapaWorksites, type CapaStatus } from "@/lib/services/prevention-capa"
-import { CAPA_SOURCE_LABELS, capaSourceHref, capaStatusBadgeVariant, capaStatusLabel, capaEvidenceKindLabel } from "@/lib/prevention/capa"
+import {
+  capaChangeTypeLabel,
+  capaEffectivenessLabel,
+  capaOverdueText,
+  capaEvidenceKindLabel,
+  capaPriorityLabel,
+  capaReconciliationLabel,
+  capaSourceDisplay,
+  capaSourceHref,
+  capaSourceLabel,
+  capaStatusBadgeVariant,
+  capaStatusLabel,
+} from "@/lib/prevention/capa"
 import { CapaControls } from "./capa-controls"
-import { formatDateTime } from "@/lib/utils"
+import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Detalle CAPA" }
 
@@ -41,12 +53,13 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
   const worksiteName = worksites.find((item) => item.id === bundle.action.worksiteId)?.name ?? bundle.action.worksiteId
   const userName = new Map(users.map((item) => [item.id, item.name]))
   const sourceHref = capaSourceHref(bundle.action.sourceType, bundle.action.sourceId)
+  const overdueText = capaOverdueText(bundle.action.status, bundle.action.targetDate, todayInChile())
 
   return (
     <PageContainer width="workbench">
       <PageHeader
         title={bundle.action.code}
-        description={`${CAPA_SOURCE_LABELS[bundle.action.sourceType] ?? bundle.action.sourceType} · ${worksiteName}`}
+        description={`${capaSourceLabel(bundle.action.sourceType)} · ${worksiteName}`}
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Acciones CAPA", href: "/prevencion/capa" },
@@ -66,8 +79,8 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
             <h2 className="text-sm font-semibold">Acción y origen</h2>
             <dl className="mt-2">
               <Row label="Fuente" value={sourceHref
-                ? <Link href={sourceHref} className="text-[var(--color-primary-ink)] hover:underline">{CAPA_SOURCE_LABELS[bundle.action.sourceType] ?? bundle.action.sourceType} · {bundle.action.sourceId}</Link>
-                : `${CAPA_SOURCE_LABELS[bundle.action.sourceType] ?? bundle.action.sourceType} · ${bundle.action.sourceId}`} />
+                ? <Link href={sourceHref} className="text-[var(--color-primary-ink)] hover:underline">{capaSourceDisplay(bundle.action.sourceType, bundle.action.sourceId, true)}</Link>
+                : capaSourceDisplay(bundle.action.sourceType, bundle.action.sourceId, false)} />
               <Row label="Faena" value={worksiteName} />
               <Row label="Hallazgo" value={bundle.action.finding} />
               <Row label="Medida inmediata" value={bundle.action.immediateMeasure} />
@@ -77,11 +90,12 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
                 ? userName.get(bundle.action.responsibleUserId) ?? bundle.action.responsibleUserId
                 : "Sin asignar"} />
               <Row label="Responsable histórico" value={bundle.action.responsibleSnapshot} />
-              <Row label="Prioridad / plazo" value={`${bundle.action.priority} · ${bundle.action.targetDate}`} />
-              <Row label="Conciliación" value={bundle.action.reconciliationStatus} />
+              <Row label="Prioridad" value={capaPriorityLabel(bundle.action.priority)} />
+              <Row label="Plazo" value={`${formatDate(bundle.action.targetDate)}${overdueText ? ` · ${overdueText}` : ""}`} />
+              <Row label="Conciliación" value={capaReconciliationLabel(bundle.action.reconciliationStatus)} />
               <Row label="Eficacia" value={bundle.action.effectivenessAssessment
-                ? `${bundle.action.effectivenessStatus} · ${bundle.action.effectivenessAssessment}`
-                : bundle.action.effectivenessStatus} />
+                ? `${capaEffectivenessLabel(bundle.action.effectivenessStatus)} · ${bundle.action.effectivenessAssessment}`
+                : capaEffectivenessLabel(bundle.action.effectivenessStatus)} />
             </dl>
           </section>
 
@@ -120,7 +134,7 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
                   <p className="text-sm font-medium">
                     {item.changeType === "status"
                       ? `${capaStatusLabel(item.fromStatus ?? "Inicio")} → ${capaStatusLabel(item.toStatus ?? "")}`
-                      : item.changeType}
+                      : capaChangeTypeLabel(item.changeType)}
                   </p>
                   <p className="text-xs text-[var(--color-text-subtle)]">
                     {formatDateTime(item.createdAt)} · {userName.get(item.actorUserId) ?? item.actorUserId}

@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/lib/toast"
 import type { CapaStatus } from "@/lib/services/prevention-capa"
+import { CAPA_PRIORITY_LABELS, CAPA_RECONCILIATION_LABELS } from "@/lib/prevention/capa"
 import {
   addCapaEvidenceAction,
   addCapaFollowupAction,
@@ -317,8 +318,9 @@ export function CapaControls({ action, users, permissions }: Props) {
               <Select value={priority} onValueChange={setPriority}>
                 <SelectTrigger id="capa-priority"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="low">Baja</SelectItem><SelectItem value="medium">Media</SelectItem>
-                  <SelectItem value="high">Alta</SelectItem><SelectItem value="critical">Crítica</SelectItem>
+                  {Object.entries(CAPA_PRIORITY_LABELS).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>{label}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </Field>
@@ -334,10 +336,9 @@ export function CapaControls({ action, users, permissions }: Props) {
             <Select value={reconciliationStatus} onValueChange={setReconciliationStatus}>
               <SelectTrigger aria-label="Estado de conciliación"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="reconciled">Conciliada</SelectItem>
-                <SelectItem value="needs_assignment">Requiere asignación</SelectItem>
-                <SelectItem value="needs_evidence">Requiere evidencia</SelectItem>
-                <SelectItem value="needs_review">Requiere revisión</SelectItem>
+                {Object.entries(CAPA_RECONCILIATION_LABELS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
             <Field label="Fundamento" htmlFor="capa-reconciliation-reason">

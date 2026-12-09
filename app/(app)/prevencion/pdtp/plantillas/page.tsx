@@ -47,7 +47,7 @@ export default async function PdtpTemplatesPage() {
       {templates.length === 0 ? (
         <EmptyState
           title="Aún no hay plantillas publicadas"
-          description="Completa un programa borrador y publícalo desde el paso Revisión para reutilizar su estructura sin copiar ejecuciones ni firmas."
+          description="Una plantilla es la estructura de un programa ya publicado, sin ejecuciones ni firmas. Sirve para armar el programa de otra faena o de otro año sin partir de cero ni copiar el anterior con sus registros. Para tener la primera, completa un programa borrador y publícalo desde el paso Revisión."
           action={<Button asChild><Link href="/prevencion/pdtp">Abrir programas</Link></Button>}
         />
       ) : (

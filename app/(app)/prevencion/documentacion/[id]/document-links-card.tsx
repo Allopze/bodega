@@ -16,12 +16,17 @@ import { createSstDocumentLinkAction, removeSstDocumentLinkAction } from "../act
 const ENTITY_TYPES = [
   { value: "worker", label: "Trabajador" },
   { value: "worksite", label: "Faena" },
-  { value: "pdtp_activity", label: "Actividad PDTP" },
-  { value: "pdtp_execution", label: "Ejecución PDTP" },
+  { value: "pdtp_activity", label: "Actividad del programa de trabajo" },
+  { value: "pdtp_execution", label: "Ejecución de una actividad del programa" },
   { value: "sst_evaluation", label: "Evaluación SST" },
-  { value: "corrective_action", label: "Acción CAPA" },
-  { value: "ppa", label: "PPA" },
+  { value: "corrective_action", label: "Acción correctiva (CAPA)" },
+  { value: "ppa", label: "Para, Piensa y Actúa (PPA)" },
   { value: "committee", label: "Comité Paritario" },
+  { value: "external_engagement", label: "Visita o coordinación externa" },
+  { value: "incident", label: "Incidente" },
+  { value: "training", label: "Capacitación" },
+  { value: "epp_delivery", label: "Entrega de EPP" },
+  { value: "emergency_plan", label: "Plan de emergencia" },
 ] as const
 
 const ENTITY_LABELS = Object.fromEntries(ENTITY_TYPES.map((item) => [item.value, item.label]))
@@ -39,7 +44,7 @@ export function DocumentLinksCard({ documentId, links, canLink, onMutated }: Pro
     router.refresh()
     onMutated?.()
   }
-  const [entityType, setEntityType] = React.useState("worker")
+  const [entityType, setEntityType] = React.useState("")
   const [entityId, setEntityId] = React.useState("")
   const [notes, setNotes] = React.useState("")
   const [pending, startTransition] = React.useTransition()
@@ -97,7 +102,7 @@ export function DocumentLinksCard({ documentId, links, canLink, onMutated }: Pro
             {links.map((link) => (
               <li key={link.id} className="flex items-start justify-between gap-2 border-b border-(--color-border) pb-2 last:border-0">
                 <div className="min-w-0">
-                  <p className="font-medium">{ENTITY_LABELS[link.entityType] ?? link.entityType}</p>
+                  <p className="font-medium">{ENTITY_LABELS[link.entityType] ?? "Registro de otro tipo"}</p>
                   <p className="break-all text-xs text-(--color-text-muted)">{link.entityId}{link.notes ? ` · ${link.notes}` : ""}</p>
                 </div>
                 {canLink ? (
@@ -112,21 +117,21 @@ export function DocumentLinksCard({ documentId, links, canLink, onMutated }: Pro
 
         {canLink ? (
           <div className="space-y-2 border-t border-(--color-border) pt-3">
-            <Field label="Tipo de entidad" htmlFor="document-link-type">
+            <Field label="Qué vincular" htmlFor="document-link-type" required>
               <Select value={entityType} onValueChange={setEntityType} disabled={pending}>
-                <SelectTrigger id="document-link-type"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="document-link-type"><SelectValue placeholder="Elige qué vas a vincular" /></SelectTrigger>
                 <SelectContent>
                   {ENTITY_TYPES.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="Identificador exacto" htmlFor="document-link-id" required>
+            <Field label="Código del registro" htmlFor="document-link-id" required hint="Copia el código o identificador que muestra la ficha del registro. Se valida que exista y que esté en tu alcance.">
               <Input id="document-link-id" value={entityId} onChange={(event) => setEntityId(event.target.value)} maxLength={160} disabled={pending} />
             </Field>
             <Field label="Notas" htmlFor="document-link-notes">
               <Textarea id="document-link-notes" value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} maxLength={1000} disabled={pending} />
             </Field>
-            <Button type="button" size="sm" variant="secondary" disabled={pending || !entityId.trim()} onClick={addLink}>
+            <Button type="button" size="sm" variant="secondary" disabled={pending || !entityType || !entityId.trim()} onClick={addLink}>
               <LinkSimple size={15} className="mr-1" /> {pending ? "Validando…" : "Validar y vincular"}
             </Button>
           </div>

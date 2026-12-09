@@ -15,6 +15,7 @@ import {
 import { loadProgramSlotCalendar, listCurrentEmergencyPlanIds } from "@/lib/services/prevention-program-calendar"
 import { getPdtpOperationalYears } from "@/lib/services/prevention-pdtp"
 import { ProgramComplianceSection } from "@/components/prevention/program-compliance-section"
+import { DEFAULT_SLOT_CALENDAR_WORDING, type SlotCalendarWording } from "@/lib/prevention/slot-compliance-calendar"
 import { NewPlanDialog } from "./emergencias-dialogs"
 import { EmergencyList } from "./emergency-list"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
@@ -22,6 +23,12 @@ import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-s
 export const metadata: Metadata = { title: "Emergencias y simulacros" }
 
 type SearchParams = { page?: string; tab?: string; vista?: string }
+
+/** RIE-31: el vacío dice por qué y qué paso lo resuelve. */
+const DRILLS_CALENDAR_WORDING: SlotCalendarWording = {
+  ...DEFAULT_SLOT_CALENDAR_WORDING,
+  noneDue: "Todavía no hay simulacros exigibles: el programa de trabajo no está activado para estas faenas o su plan de emergencia sigue en borrador. Activa el programa en Programa de trabajo y aprueba el plan de cada faena; el simulacro se programa desde el plan.",
+}
 
 export default async function EmergenciasPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   let session
@@ -82,6 +89,7 @@ export default async function EmergenciasPage({ searchParams }: { searchParams: 
         caption={`Cumplimiento mensual de simulacros de emergencia ${slotYear}, por faena`}
         calendar={calendar}
         noun={{ singular: "faena", plural: "faenas" }}
+        wording={DRILLS_CALENDAR_WORDING}
         // La casilla se resuelve en el plan de la faena (ahí se registra el simulacro). Una faena sin plan
         // vigente no tiene a dónde llevar: la celda queda sin enlace en vez de apuntar a la nada.
         hrefFor={(worksiteId) => {

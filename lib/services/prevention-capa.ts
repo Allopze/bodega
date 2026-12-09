@@ -15,6 +15,7 @@ import {
 } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
 import { recordAudit } from "@/lib/audit"
+import { isUniqueViolation } from "@/lib/action-error"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
 import { recordOperationalActivity } from "@/lib/services/operational-activity"
@@ -368,6 +369,20 @@ async function assertActiveResponsible(client: CapaClient, userId: string | null
   if (!user) throw new Error("El responsable no existe o está inactivo.")
 }
 
+export const CAPA_DUPLICATE_SOURCE_MESSAGE =
+  "Ya existe una acción CAPA para este mismo origen. Revisa la que está registrada en lugar de crear otra."
+
+/** Traduce la violación de unicidad del origen a un mensaje en español (FR-29). */
+export function capaInsertError(error: unknown): unknown {
+  // Cualquier índice único de la fila: origen+ítem, evaluación SST o código. Sin
+  // el nombre de la constraint, para no depender de cómo la nombró el driver.
+  return isUniqueViolation(error) ? new Error(CAPA_DUPLICATE_SOURCE_MESSAGE) : error
+}
+
+function insertCapaRow(client: CapaClient, values: typeof preventionCapaActions.$inferInsert) {
+  return client.insert(preventionCapaActions).values(values).returning()
+}
+
 /**
  * CAPA-002 — lo que sigue pendiente de decidir.
  *
@@ -395,7 +410,9 @@ export async function createCapaActionWithClient(
   // demás folios. Se reserva justo antes del insert, dentro de la transacción de
   // quien llama; esta función no deduplica, así que no hay reintento que cuidar.
   const code = await nextCodeTx(client, "CAPA", codeYear())
-  const [created] = await client.insert(preventionCapaActions).values({
+  let created: typeof preventionCapaActions.$inferSelect | undefined
+  try {
+    const rows = await insertCapaRow(client, {
     id,
     code,
     sourceType: data.sourceType,
@@ -427,7 +444,11 @@ export async function createCapaActionWithClient(
     version: 1,
     createdAt: now,
     updatedAt: now,
-  }).returning()
+    })
+    created = rows[0]
+  } catch (error) {
+    throw capaInsertError(error)
+  }
   if (!created) throw new Error("No se pudo crear la acción CAPA.")
   await client.insert(preventionCapaTransitions).values({
     id: `capat-${nanoid()}`,

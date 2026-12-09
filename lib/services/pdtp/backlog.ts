@@ -33,7 +33,7 @@ export const PDTP_FULFILLMENT_SOURCE_LABELS: Readonly<Record<string, string>> = 
   incident: "Incidentes y accidentes",
   indicadores: "Indicadores SST",
   inspeccion: "Inspecciones",
-  miper: "Matriz IPER",
+  miper: "MIPER",
   obligacion: "Obligación del programa",
   pdtp: "Programa de trabajo",
   pdtp_xlsx_cell: "Carga manual del RE-36",

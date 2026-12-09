@@ -163,7 +163,7 @@ export function CgrdWorkbench({
     <PageContainer width="wide">
       <PageHeader
         title="Gestión de riesgos de desastres"
-        description="Comité, matriz GRD y actas del CGRD (DS 44) — distinto del Comité Paritario."
+        description="Comité, matriz de amenazas y actas de la gestión del riesgo de desastres. Es un instrumento interno de Chome para cumplir el plan de emergencia (art. 19 del DS 44); su exigibilidad por dotación está por verificar con Prevención. No es el Comité Paritario."
         breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención", href: "/prevencion" }, { label: "CGRD" }]} />}
       />
 
@@ -314,7 +314,7 @@ export function CgrdWorkbench({
           title={structure?.required === "coordinator" ? "Sin coordinador designado" : "Sin comité vigente"}
           description={structure?.required === "coordinator"
             ? `Con ${structure.headcount} persona(s) corresponde designar un Coordinador de gestión del riesgo de desastres. Constituir el comité también es válido: la norma fija un mínimo, y sobrecumplirlo no es incumplir.`
-            : "Esta faena no tiene un Comité de Gestión de Riesgos de Desastres constituido."}
+            : `Esta faena no tiene un Comité de Gestión de Riesgos de Desastres constituido, así que no hay actas ni integrantes que mostrar.${canManageCommittee ? "" : " Pide a Prevención que lo constituya."}`}
           action={canManageCommittee ? (
             <div className="flex gap-2">
               {structure?.required === "coordinator" && (
@@ -403,7 +403,7 @@ export function CgrdWorkbench({
                     {canManageMeetings && !meeting.annulledAt && (
                       <Button type="button" size="sm" variant="ghost" onClick={() => setReasonRequest({
                         title: `Anular acta ${meeting.code}`,
-                        description: "Revierte la N°81 que el acta acreditó. El acta no se borra: queda marcada como anulada con su motivo.",
+                        description: "Revierte la actividad N°81 del programa que el acta acreditó. El acta no se borra: queda marcada como anulada con su motivo.",
                         confirmLabel: "Anular acta",
                         reasonLabel: "Motivo de la anulación",
                         run: (reason) => annulGrdMeetingAction({ meetingId: meeting.id, reason }),
@@ -581,7 +581,7 @@ function AddThreatDialog({ open, onOpenChange, matrixId, onDone }: { open: boole
   }
 
   return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent>
-    <DialogHeader><DialogTitle>Agregar amenaza</DialogTitle><DialogDescription>Análisis histórico, evaluación legal y plan de trabajo — los tres componentes que exige la N°80.</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle>Agregar amenaza</DialogTitle><DialogDescription>Análisis histórico, evaluación legal y plan de trabajo: los tres componentes de la actividad N°80 del programa de trabajo.</DialogDescription></DialogHeader>
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
         <Field label="Amenaza" required><Input value={name} onChange={(event) => setName(event.target.value)} maxLength={300} /></Field>
@@ -614,7 +614,7 @@ function PublishMatrixDialog({ matrix, onClose, onDone }: { matrix: Matrix | nul
   }
 
   return <Dialog open={matrix !== null} onOpenChange={(value) => { if (!value) onClose() }}><DialogContent>
-    <DialogHeader><DialogTitle>Publicar matriz GRD</DialogTitle><DialogDescription>Cierra la N°80 del PDTP. Reemplaza cualquier versión publicada anteriormente en esta faena.</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle>Publicar matriz GRD</DialogTitle><DialogDescription>Cierra la actividad N°80 del programa de trabajo preventivo. Reemplaza cualquier versión publicada anteriormente en esta faena.</DialogDescription></DialogHeader>
     <div className="space-y-4">
       <EvidenceField label="Evidencia de la matriz publicada" helper="Sube el documento de la matriz (PDF o imagen)." uploadUrl="/api/prevencion/cgrd/evidence" value={evidenceUrl} onChange={setEvidenceUrl} disabled={pending} />
     </div>
@@ -675,7 +675,7 @@ function RecordMeetingDialog({ open, onOpenChange, committeeId, openSlots, onDon
   }
 
   return <Dialog open={open} onOpenChange={(value) => { if (!value) onOpenChange(false) }}><DialogContent>
-    <DialogHeader><DialogTitle>Registrar acta</DialogTitle><DialogDescription>Cierra la N°81 del PDTP. Se carga después de la sesión, con su evidencia. Cada acuerdo se abre como acción correctiva en CAPA.</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle>Registrar acta</DialogTitle><DialogDescription>Cierra la actividad N°81 del programa de trabajo preventivo. Se carga después de la sesión, con su evidencia. Cada acuerdo se abre como acción correctiva en CAPA.</DialogDescription></DialogHeader>
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         {/* Sin casilla el acta se registra igual: una sesión extraordinaria no
@@ -700,7 +700,7 @@ function RecordMeetingDialog({ open, onOpenChange, committeeId, openSlots, onDon
       </div>
       {/* #35: el servicio no acredita ni llena casilla sin quórum; se dice antes de enviar. */}
       {!quorumReached ? (
-        <p className="text-xs text-[var(--color-warning-ink)]">Sin quórum el acta queda registrada, pero no acredita la N°81 ni cumple una casilla del programa: deja la casilla en «Ninguna».</p>
+        <p className="text-xs text-[var(--color-warning-ink)]">Sin quórum el acta queda registrada, pero no acredita la actividad N°81 del programa ni cumple una casilla del programa: deja la casilla en «Ninguna».</p>
       ) : null}
       <Field label="Tabla / agenda" required error={fieldErrors.agenda?.[0]}><Textarea value={agenda} onChange={(event) => setAgenda(event.target.value)} rows={2} maxLength={5000} /></Field>
       <Field label="Acta" required helper="Mínimo 20 caracteres." error={fieldErrors.minutes?.[0]}><Textarea value={minutes} onChange={(event) => setMinutes(event.target.value)} rows={5} maxLength={20000} /></Field>

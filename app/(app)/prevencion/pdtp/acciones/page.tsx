@@ -22,7 +22,7 @@ import { AccionesTable } from "./acciones-table"
 import { CreatePdtpRevisionButton } from "../[programId]/create-pdtp-revision-button"
 import { readPdtpYearProgramState } from "../pdtp-year-program"
 
-export const metadata: Metadata = { title: "Medidas del programa" }
+export const metadata: Metadata = { title: "Acciones por hallazgo" }
 
 type Props = {
   searchParams: Promise<{
@@ -88,13 +88,13 @@ export default async function PdtpAccionesPage({ searchParams }: Props) {
   return (
     <PageContainer>
       <PageHeader
-        title="Medidas del programa"
-        description="Vista transversal de acciones correctivas de todas las actividades del programa activo."
+        title="Acciones por hallazgo"
+        description="Acciones correctivas que nacen de hallazgos de las actividades del programa activo. Las medidas por riesgo de la MIPER están en Cobertura MIPER y legal."
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
             { label: "Programa de trabajo", href: "/prevencion/pdtp" },
-            { label: "Medidas" },
+            { label: "Acciones por hallazgo" },
           ]} />
         }
       />
@@ -122,7 +122,7 @@ export default async function PdtpAccionesPage({ searchParams }: Props) {
         <EmptyState
           tone="warning"
           title="Sin faenas accesibles para este programa"
-          description="No tienes una faena de este programa dentro de tu alcance autorizado. Solicita la asignación correspondiente antes de revisar sus medidas correctivas."
+          description="No tienes una faena de este programa dentro de tu alcance autorizado. Solicita la asignación correspondiente antes de revisar sus acciones por hallazgo."
           action={<Button asChild size="sm" variant="secondary"><Link href={`/prevencion/pdtp/${program.id}`}>Revisar programa</Link></Button>}
         />
       ) : (

@@ -14,7 +14,7 @@ import { StageTabs } from "@/components/ui/stage-tabs"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ClipboardText } from "@phosphor-icons/react"
-import { CAPA_SOURCE_LABELS, CAPA_STATUS_LABELS, capaStatusBadgeVariant } from "@/lib/prevention/capa"
+import { CAPA_SOURCE_LABELS, CAPA_STATUS_LABELS, capaPriorityLabel, capaStatusBadgeVariant } from "@/lib/prevention/capa"
 import type { CapaStatus } from "@/lib/services/prevention-capa"
 import type { PaginationState } from "@/lib/pagination"
 import { chileDateParts, formatDate, formatDateRelative } from "@/lib/utils"
@@ -58,10 +58,6 @@ interface Props {
   /** Contadores de las pestañas de estado: con los demás filtros aplicados y sin el de estado. */
   statusCounts: CapaStatusCounts
   pagination: PaginationState
-}
-
-const PRIORITY_LABEL: Record<string, string> = {
-  low: "Baja", medium: "Media", high: "Alta", critical: "Crítica",
 }
 
 export function CapaList({ actions, worksites, counts, statusCounts, pagination }: Props) {
@@ -248,7 +244,7 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
                             className="mt-1"
                           />
                         )}
-                        <p className="text-xs text-[var(--color-text-subtle)]">{PRIORITY_LABEL[item.priority] ?? item.priority}</p>
+                        <p className="text-xs text-[var(--color-text-subtle)]">{capaPriorityLabel(item.priority)}</p>
                       </TableCell>
                       <TableCell>
                         <MetaBadge meta={{ label: `${CAPA_STATUS_LABELS[item.status as CapaStatus] ?? item.status}`, variant: capaStatusBadgeVariant(item.status) }} />

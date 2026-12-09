@@ -13,7 +13,7 @@ import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-s
 
 export const metadata: Metadata = {
   title: "Campañas preventivas | SGSST",
-  description: "Registro de difusión y campañas preventivas de seguridad (R9)",
+  description: "Registro histórico de campañas preventivas de seguridad",
 }
 
 export default async function CampanasPage() {

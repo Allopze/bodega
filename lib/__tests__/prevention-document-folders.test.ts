@@ -56,7 +56,7 @@ describe("prevention document folders", () => {
 
     expect(breadcrumbs).toEqual([
       { label: "Prevención", href: "/prevencion" },
-      { label: "Documentación", href: "/prevencion/documentacion" },
+      { label: "Registro documental", href: "/prevencion/documentacion" },
       { label: "Gestión preventiva", href: "/prevencion/documentacion?folder=sdf-a" },
       { label: "Procedimientos" },
     ])

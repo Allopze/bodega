@@ -6,6 +6,7 @@ import Link from "next/link"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
+import { PreventionTerm } from "@/components/prevention/prevention-term"
 import {
   Dialog,
   DialogContent,
@@ -105,8 +106,8 @@ export function CampanasClient({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Campañas preventivas (R9)"
-        description="Registro histórico. Las campañas del programa 2026 (N°85-89) ya no se crean acá."
+        title="Campañas preventivas"
+        description="Registro histórico: esta pantalla ya no acredita el programa de trabajo. La capacitación se registra en Capacitación."
         actions={
           <Button asChild variant="secondary">
             <Link href={TRAINING_ROUTE}>Ir a Capacitación</Link>
@@ -115,13 +116,13 @@ export function CampanasClient({
       />
 
       <Callout tone="info">
-        Esta pantalla dejó de aceptar campañas nuevas: las N°85 a N°89 del programa 2026
-        se registran y cierran ahora desde{" "}
+        Campañas ya no acredita el programa de trabajo y no acepta campañas nuevas. Las
+        actividades <PreventionTerm term="N°">N°85</PreventionTerm> a N°89 del programa 2026 se registran y cierran en{" "}
         <Link href={TRAINING_ROUTE} className="font-medium underline underline-offset-2">
           Capacitación
         </Link>
-        , que es la única vía que acredita el PDTP para esas actividades. Acá se pueden
-        seguir cerrando las campañas que ya estaban pendientes antes de este cambio.
+        , la única vía que las acredita. Acá sólo se pueden cerrar las campañas que ya
+        estaban pendientes antes de este cambio, y su cierre queda en el historial.
       </Callout>
 
       {error && (
@@ -133,7 +134,7 @@ export function CampanasClient({
       {initialCampaigns.length === 0 ? (
         <EmptyState
           title="Sin campañas pendientes en esta faena"
-          description="Las campañas del programa 2026 (N°85 a N°89) se registran y cierran desde Capacitación."
+          description="Las campañas del programa 2026 (actividades N°85 a N°89) se registran y cierran desde Capacitación; esta pantalla ya no acredita el programa."
           action={
             <Button asChild>
               <Link href={TRAINING_ROUTE}>Ir a Capacitación</Link>
