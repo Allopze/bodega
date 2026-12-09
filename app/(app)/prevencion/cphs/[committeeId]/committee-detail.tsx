@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { CalendarDots, UsersThree } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -28,7 +29,6 @@ import { formatDate, formatDateTime, toLocalInputValue } from "@/lib/utils"
 import {
   addCommitteeMemberAction,
   closeCommitteeMeetingAction,
-  scheduleCommitteeMeetingAction,
 } from "../actions"
 import { Field } from "@/components/ui/field"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
@@ -46,6 +46,15 @@ import {
   MarkMinutesSentButton,
 } from "./committee-maturity-dialogs"
 import { CommitteeCommissions } from "./committee-commissions"
+import { ScheduleMeetingDialog } from "./committee-schedule-dialog"
+import { CommitteeElectionSection, type ElectionInfo } from "./committee-election"
+import { CommitteeOrientationSection, type OrientationMember } from "./committee-orientation"
+import { CommitteeSuggestions, type MeetingSuggestionInfo } from "./committee-suggestions"
+import { CommitteeReceivedDocuments, type DeliveryInfo } from "./committee-received-documents"
+import { CommitteeAgreements, CommitteeFunctionsChecklist, type AgreementInfo } from "./committee-functions"
+import { NEGLIGENCE_DECISION_LABELS, NEGLIGENCE_DECISIONS, type NegligenceDecision } from "@/lib/prevention/cphs"
+import { OptionSelect } from "@/components/ui/option-select"
+import { EXTRAORDINARY_MEETING_REASON_LABEL, type ExtraordinaryMeetingReason } from "@/lib/prevention/cphs-deliveries"
 import { nanoid } from "@/lib/id"
 import { OperationMessage } from "@/components/prevention/operation-message"
 
@@ -56,6 +65,8 @@ interface CommitteeInfo {
   constitutedOn: string
   mandateEndsOn: string
   meetingDayOfMonth: number | null
+  dtRegisteredOn: string | null
+  dtRegistrationReference: string | null
   version: number
 }
 
@@ -85,6 +96,9 @@ interface MemberInfo {
   hasFuero: boolean
   sex: string | null
   electedOn: string | null
+  workerId: string
+  orientationCourseOn: string | null
+  orientationCoursePath: string | null
 }
 
 interface MeetingInfo {
@@ -103,6 +117,7 @@ interface MeetingInfo {
   agreements: number
   agendaSentAt: string | null
   sentToManagementAt: string | null
+  extraordinaryReason: string | null
   version: number
 }
 
@@ -132,10 +147,18 @@ interface Props {
   assignees: { id: string; name: string }[]
   commissions: CommissionInfo[]
   canManage: boolean
+  elections: ElectionInfo[]
+  suggestions: MeetingSuggestionInfo[]
+  deliveries: DeliveryInfo[]
+  agreements: AgreementInfo[]
+  orientationSessions: Record<string, { sessionId: string; title: string; endsOn: string }>
+  /** Personas de la faena para los resultados de la elección, también cuando aún no hay integrantes. */
+  workerOptions: WorkerOption[]
 }
 
 export function CommitteeDetail({
   committee, worksiteName, parity, parityNote, mandateExpired, cadence, members, meetings, eligibleWorkers, assignees, commissions, canManage,
+  elections, suggestions, deliveries, agreements, orientationSessions, workerOptions,
 }: Props) {
   const active = committee.status === "active" && !mandateExpired
   const activeMembers = members.filter((item) => item.status === "active")
@@ -157,6 +180,18 @@ export function CommitteeDetail({
           </div>
         ))}
       </div>
+
+      <CommitteeSuggestions committeeId={committee.id} suggestions={suggestions} canManage={canManage} active={active} />
+
+      <CommitteeElectionSection
+        committeeId={committee.id}
+        elections={elections}
+        legacyDtRegisteredOn={committee.dtRegisteredOn}
+        legacyDtReference={committee.dtRegistrationReference}
+        eligibleWorkers={workerOptions}
+        canManage={canManage}
+        active={active}
+      />
 
       {!parity.valid && (
         <div className="rounded-md border border-[var(--color-warning-line)] bg-[var(--color-surface-2)] p-4 text-sm">
@@ -274,7 +309,23 @@ export function CommitteeDetail({
         )}
       </section>
 
-      <section className="space-y-3">
+      <CommitteeOrientationSection
+        constitutedOn={committee.constitutedOn}
+        canManage={canManage}
+        active={active}
+        members={activeMembers.map((member) => ({
+          id: member.id,
+          workerName: member.workerName,
+          representation: member.representation,
+          seat: member.seat,
+          electedOn: member.electedOn,
+          orientationCourseOn: member.orientationCourseOn,
+          orientationCoursePath: member.orientationCoursePath,
+          session: orientationSessions[member.workerId] ?? null,
+        } satisfies OrientationMember))}
+      />
+
+      <section id="sesiones" className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">Sesiones ({meetings.length})</h2>
           {meetings.length > 0 && canManage && active && <ScheduleMeetingDialog committeeId={committee.id} />}
@@ -310,7 +361,10 @@ export function CommitteeDetail({
                       <span className="block max-w-xs text-xs text-[var(--color-text-subtle)]">{meeting.agenda}</span>
                       {meeting.agendaSentAt && <span className="block text-xs text-[var(--color-text-subtle)]">Tabla enviada previamente</span>}
                     </TableCell>
-                    <TableCell className="text-sm">{MEETING_TYPE_LABELS[meeting.meetingType] ?? meeting.meetingType}</TableCell>
+                    <TableCell className="text-sm">
+                      {MEETING_TYPE_LABELS[meeting.meetingType] ?? meeting.meetingType}
+                      {meeting.extraordinaryReason && <span className="block text-xs text-[var(--color-text-subtle)]">{EXTRAORDINARY_MEETING_REASON_LABEL[meeting.extraordinaryReason as ExtraordinaryMeetingReason] ?? meeting.extraordinaryReason}</span>}
+                    </TableCell>
                     <TableCell className="text-sm tabular-nums">{formatDateTime(meeting.scheduledFor)}</TableCell>
                     <TableCell>
                       <MetaBadge meta={{ label: `${COMMITTEE_MEETING_STATUS_LABELS[meeting.status] ?? meeting.status}`, variant: meeting.status === "closed" ? "success" : meeting.status === "cancelled" ? "outline" : "default" }} />
@@ -318,7 +372,10 @@ export function CommitteeDetail({
                         <span className="block text-xs text-[var(--color-text-subtle)]">Sin quórum</span>
                       )}
                       {meeting.status === "closed" && meeting.sentToManagementAt && (
-                        <span className="block text-xs text-[var(--color-text-subtle)]">Enviada a gerencia</span>
+                        <span className="block text-xs text-[var(--color-text-subtle)]">Entregada a la gerencia</span>
+                      )}
+                      {meeting.status === "closed" && (
+                        <Link className="block text-xs underline" href={`/prevencion/cphs/reuniones/${meeting.id}/print`}>Ver acta</Link>
                       )}
                     </TableCell>
                     <TableCell className="text-right font-mono text-sm tabular-nums">
@@ -350,6 +407,12 @@ export function CommitteeDetail({
           </div>
         )}
       </section>
+
+      <CommitteeAgreements agreements={agreements} />
+
+      <CommitteeReceivedDocuments committeeId={committee.id} deliveries={deliveries} canManage={canManage} active={active} />
+
+      <CommitteeFunctionsChecklist committeeId={committee.id} />
 
       <CommitteeCommissions
         committeeId={committee.id}
@@ -452,48 +515,14 @@ function AddMemberDialog({ committeeId, eligibleWorkers, existingMemberNames }: 
   )
 }
 
-/* ── Convocatoria de sesión ───────────────────────────────────────────────── */
-
-function ScheduleMeetingDialog({ committeeId }: { committeeId: string }) {
-  const [open, setOpen] = React.useState(false)
-  const [defaultValue, setDefaultValue] = React.useState("")
-  const [meetingType, setMeetingType] = React.useState("ordinary")
-  const operation = useOperation()
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    operation.run(() => scheduleCommitteeMeetingAction({
-      committeeId,
-      meetingType: form.get("meetingType"),
-      scheduledFor: new Date(String(form.get("scheduledFor"))).toISOString(),
-      agenda: form.get("agenda"),
-    }), () => setOpen(false))
-  }
-  return (
-    <Dialog open={open} onOpenChange={(value) => { if (value) setDefaultValue(toLocalInputValue(new Date())); setOpen(value) }}>
-      <DialogTrigger asChild><Button size="sm">Convocar sesión</Button></DialogTrigger>
-      <DialogContent>
-        <form onSubmit={submit} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>Convocar sesión</DialogTitle>
-            <DialogDescription>Convoca a todos los integrantes activos. La asistencia se marca al cerrar el acta.</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Tipo">
-              <Select value={meetingType} onValueChange={setMeetingType}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ordinary">Ordinaria</SelectItem><SelectItem value="extraordinary">Extraordinaria</SelectItem></SelectContent></Select><input type="hidden" name="meetingType" value={meetingType} />
-            </Field>
-            <Field label="Fecha y hora" htmlFor="cphs-scheduled-for"><DateTimePicker id="cphs-scheduled-for" name="scheduledFor" defaultValue={defaultValue} /></Field>
-          </div>
-          <Field label="Tabla / agenda" hint="Mínimo 10 caracteres."><Textarea name="agenda" required minLength={10} maxLength={5000} /></Field>
-          <OperationMessage operation={operation} />
-          <DialogFooter><Button type="submit" disabled={operation.pending}>Convocar</Button></DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 /* ── Cierre de acta ───────────────────────────────────────────────────────── */
+
+interface RulingDraft {
+  id: string
+  subject: string
+  decision: NegligenceDecision
+  note: string
+}
 
 interface AgreementDraft {
   id: string
@@ -514,6 +543,7 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
   const [attended, setAttended] = React.useState<Set<string>>(new Set())
   const [excuses, setExcuses] = React.useState<Record<string, string>>({})
   const [agreements, setAgreements] = React.useState<AgreementDraft[]>([])
+  const [rulings, setRulings] = React.useState<RulingDraft[]>([])
   const operation = useOperation()
   // Aquí no hay `id` de integrante disponible por fuera de `members`, así que la
   // vista previa de quórum usa exactamente los mismos datos que verá el
@@ -545,6 +575,11 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
         responsibleUserId: item.responsibleUserId || null,
         priority: item.priority,
         targetDate: item.targetDate,
+      })),
+      negligenceRulings: rulings.filter((item) => item.subject.trim()).map((item) => ({
+        subject: item.subject,
+        decision: item.decision,
+        note: item.note.trim() || null,
       })),
     }), () => setOpen(false))
   }
@@ -641,6 +676,42 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
                       onChange={(iso) => setAgreements((current) => current.map((a, i) => i === index ? { ...a, targetDate: iso } : a))} />
                   </Field>
                 </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-sm font-medium">Negligencia inexcusable</span>
+                <p className="text-xs text-[var(--color-text-subtle)]">El comité decide si hubo negligencia inexcusable en un accidente (art. 47 DS 44). Queda como acuerdo del acta.</p>
+              </div>
+              <Button
+                type="button" variant="secondary" size="sm" className="min-h-11 shrink-0 sm:min-h-0"
+                onClick={() => setRulings((current) => [...current, { id: nanoid(), subject: "", decision: "pendiente", note: "" }])}
+              >
+                Agregar pronunciamiento
+              </Button>
+            </div>
+            {rulings.map((item, index) => (
+              <div key={item.id} className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">Pronunciamiento {index + 1}</span>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setRulings((current) => current.filter((_, i) => i !== index))}>Quitar</Button>
+                </div>
+                <Field label="Accidente o evento" htmlFor={`cphs-ruling-subject-${item.id}`} hint="Por ejemplo, el código del incidente.">
+                  <Input id={`cphs-ruling-subject-${item.id}`} value={item.subject} minLength={3} maxLength={300}
+                    onChange={(event) => setRulings((current) => current.map((r, i) => i === index ? { ...r, subject: event.target.value } : r))} />
+                </Field>
+                <Field label="Decisión del comité" htmlFor={`cphs-ruling-decision-${item.id}`}>
+                  <OptionSelect id={`cphs-ruling-decision-${item.id}`} value={item.decision}
+                    onValueChange={(value) => setRulings((current) => current.map((r, i) => i === index ? { ...r, decision: value as NegligenceDecision } : r))}
+                    options={NEGLIGENCE_DECISIONS.map((value) => ({ value, label: NEGLIGENCE_DECISION_LABELS[value] }))} />
+                </Field>
+                <Field label="Observaciones" htmlFor={`cphs-ruling-note-${item.id}`} hint="Opcional.">
+                  <Textarea id={`cphs-ruling-note-${item.id}`} value={item.note} maxLength={2000}
+                    onChange={(event) => setRulings((current) => current.map((r, i) => i === index ? { ...r, note: event.target.value } : r))} />
+                </Field>
               </div>
             ))}
           </div>

@@ -17,7 +17,7 @@
  * Delegado o sin órgano exigible): devuelven `null` y quien llama decide.
  */
 
-import { and, eq } from "drizzle-orm"
+import { and, asc, desc, eq, isNull } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
 import {
   preventionCommitteeDocumentDeliveries,
@@ -28,27 +28,24 @@ import { nanoid } from "@/lib/id"
 
 type Client = DB | Tx
 
-export const COMMITTEE_DELIVERY_KINDS = ["miper", "programa", "pts", "riohs", "informe_mensual", "acta", "otro"] as const
-export type CommitteeDeliveryKind = (typeof COMMITTEE_DELIVERY_KINDS)[number]
+import {
+  COMMITTEE_DELIVERY_KINDS,
+  COMMITTEE_DELIVERY_KIND_LABEL,
+  EXTRAORDINARY_MEETING_REASONS,
+  EXTRAORDINARY_MEETING_REASON_LABEL,
+  type CommitteeDeliveryKind,
+  type ExtraordinaryMeetingReason,
+} from "@/lib/prevention/cphs-deliveries"
 
-export const COMMITTEE_DELIVERY_KIND_LABEL: Record<CommitteeDeliveryKind, string> = {
-  miper:           "Matriz de riesgos (MIPER)",
-  programa:        "Programa de trabajo preventivo",
-  pts:             "Procedimiento de trabajo seguro",
-  riohs:           "Reglamento interno (RIOHS)",
-  informe_mensual: "Informe mensual de avance del programa",
-  acta:            "Acta",
-  otro:            "Otro documento",
-}
-
-export const EXTRAORDINARY_MEETING_REASONS = ["accidente_grave", "accidente_fatal", "riesgo_grave_inminente", "peticion_conjunta"] as const
-export type ExtraordinaryMeetingReason = (typeof EXTRAORDINARY_MEETING_REASONS)[number]
-
-export const EXTRAORDINARY_MEETING_REASON_LABEL: Record<ExtraordinaryMeetingReason, string> = {
-  accidente_grave:        "Accidente grave",
-  accidente_fatal:        "Accidente fatal",
-  riesgo_grave_inminente: "Riesgo grave e inminente",
-  peticion_conjunta:      "Petición conjunta",
+// Constantes puras (las usa también la ficha del comité en el cliente): viven en
+// `lib/prevention/cphs-deliveries.ts` y se reexportan aquí, que es su contrato.
+export {
+  COMMITTEE_DELIVERY_KINDS,
+  COMMITTEE_DELIVERY_KIND_LABEL,
+  EXTRAORDINARY_MEETING_REASONS,
+  EXTRAORDINARY_MEETING_REASON_LABEL,
+  type CommitteeDeliveryKind,
+  type ExtraordinaryMeetingReason,
 }
 
 /** El comité activo de la faena (hay a lo más uno: índice único parcial). */
@@ -173,4 +170,123 @@ export async function suggestExtraordinaryMeeting(
 /** Atajo fuera de transacción para quien no tiene una abierta. */
 export function suggestExtraordinaryMeetingNow(input: { worksiteId: string; reason: ExtraordinaryMeetingReason; sourceRef: string }) {
   return suggestExtraordinaryMeeting(db, input)
+}
+
+/* ── Lectura y gestión desde la ficha del comité (2-B) ────────────────────── */
+
+export interface CommitteeDeliveryRow {
+  id: string
+  kind: CommitteeDeliveryKind
+  title: string
+  deliveredOn: string
+  receivedByName: string | null
+  notes: string | null
+  /** `true` si la entrega la dejó un proceso (informe mensual, MIPER, PTS) y no una persona a mano. */
+  automatic: boolean
+}
+
+/** Lo que el comité ha recibido, de lo más reciente a lo más antiguo. */
+export async function listCommitteeDeliveries(client: Client, committeeId: string): Promise<CommitteeDeliveryRow[]> {
+  const rows = await client
+    .select()
+    .from(preventionCommitteeDocumentDeliveries)
+    .where(eq(preventionCommitteeDocumentDeliveries.committeeId, committeeId))
+    .orderBy(desc(preventionCommitteeDocumentDeliveries.deliveredOn), desc(preventionCommitteeDocumentDeliveries.createdAt))
+  return rows.map((row) => ({
+    id: row.id,
+    kind: row.kind as CommitteeDeliveryKind,
+    title: row.title,
+    deliveredOn: row.deliveredOn,
+    receivedByName: row.receivedByName,
+    notes: row.notes,
+    automatic: row.refId !== null,
+  }))
+}
+
+/** Una entrega registrada a mano; devuelve su id para colgarle la firma de quien recibe. */
+export async function insertManualDelivery(
+  client: Client,
+  input: { committeeId: string; item: CommitteeDeliveryItem; actorUserId: string },
+): Promise<{ id: string }> {
+  const [row] = await client
+    .insert(preventionCommitteeDocumentDeliveries)
+    .values({
+      id: nanoid(),
+      committeeId: input.committeeId,
+      kind: input.item.kind,
+      refType: null,
+      refId: null,
+      title: input.item.title.trim(),
+      deliveredOn: input.item.deliveredOn,
+      receivedByName: input.item.receivedByName?.trim() || null,
+      notes: input.item.notes?.trim() || null,
+      createdByUserId: input.actorUserId,
+    })
+    .returning({ id: preventionCommitteeDocumentDeliveries.id })
+  if (!row) throw new Error("No se pudo registrar la entrega.")
+  return row
+}
+
+export interface PendingMeetingSuggestion {
+  id: string
+  reason: ExtraordinaryMeetingReason
+  sourceRef: string
+  createdAt: string
+}
+
+/** Sugerencias sin resolver ni descartar: lo que el comité aún debe decidir. */
+export async function listPendingMeetingSuggestions(client: Client, committeeId: string): Promise<PendingMeetingSuggestion[]> {
+  const rows = await client
+    .select()
+    .from(preventionCommitteeMeetingSuggestions)
+    .where(and(
+      eq(preventionCommitteeMeetingSuggestions.committeeId, committeeId),
+      isNull(preventionCommitteeMeetingSuggestions.resolvedMeetingId),
+      isNull(preventionCommitteeMeetingSuggestions.dismissedAt),
+    ))
+    .orderBy(asc(preventionCommitteeMeetingSuggestions.createdAt))
+  return rows.map((row) => ({
+    id: row.id,
+    reason: row.reason as ExtraordinaryMeetingReason,
+    sourceRef: row.sourceRef,
+    createdAt: row.createdAt,
+  }))
+}
+
+/** Marca la sugerencia como resuelta por la reunión citada. No hace nada si ya estaba resuelta o descartada. */
+export async function resolveMeetingSuggestion(
+  client: Client,
+  input: { suggestionId: string; committeeId: string; meetingId: string },
+): Promise<boolean> {
+  const updated = await client
+    .update(preventionCommitteeMeetingSuggestions)
+    .set({ resolvedMeetingId: input.meetingId })
+    .where(and(
+      eq(preventionCommitteeMeetingSuggestions.id, input.suggestionId),
+      eq(preventionCommitteeMeetingSuggestions.committeeId, input.committeeId),
+      isNull(preventionCommitteeMeetingSuggestions.resolvedMeetingId),
+      isNull(preventionCommitteeMeetingSuggestions.dismissedAt),
+    ))
+    .returning({ id: preventionCommitteeMeetingSuggestions.id })
+  return updated.length > 0
+}
+
+/** Descarta una sugerencia con motivo (mínimo 5 caracteres, igual que el CHECK de la base). */
+export async function dismissMeetingSuggestion(
+  client: Client,
+  input: { suggestionId: string; committeeId: string; reason: string; userId: string },
+): Promise<boolean> {
+  const reason = input.reason.trim()
+  if (reason.length < 5) throw new Error("Explica en al menos 5 caracteres por qué no se cita la reunión.")
+  const updated = await client
+    .update(preventionCommitteeMeetingSuggestions)
+    .set({ dismissedAt: new Date().toISOString(), dismissedByUserId: input.userId, dismissReason: reason })
+    .where(and(
+      eq(preventionCommitteeMeetingSuggestions.id, input.suggestionId),
+      eq(preventionCommitteeMeetingSuggestions.committeeId, input.committeeId),
+      isNull(preventionCommitteeMeetingSuggestions.resolvedMeetingId),
+      isNull(preventionCommitteeMeetingSuggestions.dismissedAt),
+    ))
+    .returning({ id: preventionCommitteeMeetingSuggestions.id })
+  return updated.length > 0
 }

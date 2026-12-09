@@ -2,16 +2,22 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import {
+  preventionCapaActions,
   preventionCommitteeAgreements,
   preventionCommitteeAttendance,
   preventionCommitteeCommissionMembers,
   preventionCommitteeCommissions,
+  preventionCommitteeElections,
+  preventionCommitteeMeetingSuggestions,
   preventionCommitteeMeetings,
   preventionCommitteeMembers,
   preventionCommitteeProgramActivities,
   preventionCommitteePrograms,
   preventionCommittees,
+  preventionCourseAttendees,
+  preventionCourseSessions,
   preventionManagementReviews,
+  preventionSignatures,
   users,
   workers,
   worksites,
@@ -42,6 +48,24 @@ import { onCphsCommitteeConstituted, onManagementReviewClosed } from "@/lib/serv
 import { onPreventiveOrganizationSatisfied } from "@/lib/services/pdtp-adapters/preventive-organization-connector"
 import { recordPdtpFulfillmentRevocation } from "@/lib/services/pdtp/fulfillment"
 import { codeYear, todayInChile } from "@/lib/utils"
+import {
+  assessDtRegistration,
+  dtRegistrationDueOn,
+  validateElectionResults,
+} from "@/lib/prevention/cphs-election"
+import { formatNegligenceAgreement, NEGLIGENCE_DECISIONS } from "@/lib/prevention/cphs"
+import { signatureCaptureSchema } from "@/lib/prevention/signatures"
+import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
+import { captureSignature } from "@/lib/services/prevention-signatures"
+import {
+  dismissMeetingSuggestion as dismissSuggestionRow,
+  EXTRAORDINARY_MEETING_REASONS,
+  insertManualDelivery,
+  COMMITTEE_DELIVERY_KINDS,
+  listCommitteeDeliveries,
+  listPendingMeetingSuggestions,
+  resolveMeetingSuggestion,
+} from "@/lib/services/prevention-cphs-deliveries"
 
 const NOT_FOUND = CPHS_NOT_FOUND
 const requireAccess = requireCphsAccess
@@ -221,14 +245,210 @@ export async function recordCommitteeDtRegistration(input: unknown, access: Cphs
       throw new Error("El registro ante la Dirección del Trabajo no puede ser anterior a la constitución del comité.")
     }
 
+    // El plazo de 15 días hábiles corre desde la elección (art. 36 DS 44): si
+    // hay una elección sin registrar, este registro la cierra. Antes de ella no
+    // puede ser.
+    const [pendingElection] = await tx.select().from(preventionCommitteeElections)
+      .where(and(
+        eq(preventionCommitteeElections.committeeId, data.committeeId),
+        isNull(preventionCommitteeElections.dtRegisteredOn),
+      ))
+      .orderBy(desc(preventionCommitteeElections.heldOn)).limit(1)
+    if (pendingElection && data.dtRegisteredOn < pendingElection.heldOn) {
+      throw new Error("El registro ante la Dirección del Trabajo no puede ser anterior a la elección.")
+    }
+    if (data.dtRegisteredOn > todayInChile()) {
+      throw new Error("El registro ante la Dirección del Trabajo no puede tener fecha futura.")
+    }
+
     const [updated] = await tx.update(preventionCommittees).set({
       dtRegisteredOn: data.dtRegisteredOn,
       dtRegistrationReference: data.dtRegistrationReference,
       updatedAt: nowIso(),
     }).where(eq(preventionCommittees.id, data.committeeId)).returning()
     if (!updated) throw new Error(NOT_FOUND)
+    if (pendingElection) {
+      await tx.update(preventionCommitteeElections).set({
+        dtRegisteredOn: data.dtRegisteredOn,
+        dtReference: data.dtRegistrationReference,
+        updatedAt: nowIso(),
+      }).where(eq(preventionCommitteeElections.id, pendingElection.id))
+    }
 
     await history(tx, { entityType: "committee", entityId: updated.id, worksiteId: committee.worksiteId, changeType: "dt_registered", reason: `Registrado ante la DT el ${data.dtRegisteredOn} (${data.dtRegistrationReference})`, beforeState: committee, afterState: updated, actorUserId: access.userId })
+    return updated
+  })
+}
+
+const electionSchema = z.object({
+  committeeId: z.string().min(1),
+  heldOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** Acta de la elección: archivo subido al dominio `cphs`. Obligatoria. */
+  minutesPath: z.string().regex(/^storage\/cphs-evidence\/[A-Za-z0-9_-]+\.[a-z0-9]+$/, "Sube el acta de la elección."),
+  eligibleVoters: z.number().int().min(1, "Indica cuántas personas estaban habilitadas para votar."),
+  votesCast: z.number().int().min(0),
+  results: z.array(z.object({
+    workerId: z.string().min(1),
+    votes: z.number().int().min(0),
+    seat: z.enum(["titular", "suplente"]),
+  })).min(1, "Registra al menos una persona electa."),
+})
+
+/**
+ * Registra la elección de los representantes de las personas trabajadoras
+ * (arts. 26-27 DS 44) y calcula el plazo para inscribir el acta en la web de la
+ * DT: 15 días hábiles desde la elección (art. 36 DS 44). El acta es obligatoria.
+ */
+export async function recordCommitteeElection(input: unknown, access: CphsAccess) {
+  const data = electionSchema.parse(input)
+  const problem = validateElectionResults({
+    eligibleVoters: data.eligibleVoters,
+    votesCast: data.votesCast,
+    results: data.results.map((row) => ({ ...row, name: "" })),
+  })
+  if (problem) throw new Error(problem)
+  if (data.heldOn > todayInChile()) throw new Error("La elección no puede tener fecha futura.")
+
+  return db.transaction(async (tx) => {
+    const [committee] = await tx.select().from(preventionCommittees)
+      .where(eq(preventionCommittees.id, data.committeeId)).limit(1)
+    if (!committee) throw new Error(NOT_FOUND)
+    requireAccess(access, "prevention:cphs:manage", committee.worksiteId)
+    if (committee.status !== "active") throw new Error("Un comité disuelto o vencido no registra elecciones.")
+
+    const workerIds = data.results.map((row) => row.workerId)
+    const workerRows = await tx.select({ id: workers.id, firstName: workers.firstName, lastName: workers.lastName, worksiteId: workers.worksiteId })
+      .from(workers).where(inArray(workers.id, workerIds))
+    const byId = new Map(workerRows.map((row) => [row.id, row]))
+    for (const row of data.results) {
+      const worker = byId.get(row.workerId)
+      if (!worker) throw new Error("Una de las personas electas no existe.")
+      if (worker.worksiteId !== committee.worksiteId) throw new Error("Las personas electas deben pertenecer a la faena del comité.")
+    }
+
+    await claimPreventionEvidenceUpload(tx, { path: data.minutesPath, domain: "cphs", worksiteId: committee.worksiteId, userId: access.userId })
+
+    const [created] = await tx.insert(preventionCommitteeElections).values({
+      id: `cphse-${nanoid()}`,
+      committeeId: committee.id,
+      heldOn: data.heldOn,
+      minutesPath: data.minutesPath,
+      eligibleVoters: data.eligibleVoters,
+      votesCast: data.votesCast,
+      results: data.results.map((row) => {
+        const worker = byId.get(row.workerId)!
+        return { workerId: row.workerId, name: `${worker.lastName}, ${worker.firstName}`, votes: row.votes, seat: row.seat }
+      }),
+      dtRegistrationDueOn: dtRegistrationDueOn(data.heldOn),
+      createdByUserId: access.userId,
+    }).returning()
+    if (!created) throw new Error("No se pudo registrar la elección.")
+    await history(tx, { entityType: "committee", entityId: committee.id, worksiteId: committee.worksiteId, changeType: "election_recorded", reason: `Elección del ${data.heldOn}; acta a registrar en la DT antes del ${created.dtRegistrationDueOn}`, afterState: created, actorUserId: access.userId })
+    return created
+  })
+}
+
+/** Elecciones del comité, la más reciente primero, con el estado de su registro en la DT. */
+export async function listCommitteeElections(committeeId: string, access: CphsAccess) {
+  requireAccess(access, "prevention:cphs:view")
+  const [committee] = await db.select({ worksiteId: preventionCommittees.worksiteId })
+    .from(preventionCommittees).where(eq(preventionCommittees.id, committeeId)).limit(1)
+  if (!committee || !scopeAllows(access.scope, committee.worksiteId)) return []
+  const rows = await db.select().from(preventionCommitteeElections)
+    .where(eq(preventionCommitteeElections.committeeId, committeeId))
+    .orderBy(desc(preventionCommitteeElections.heldOn), desc(preventionCommitteeElections.createdAt))
+  const today = todayInChile()
+  return rows.map((row) => ({
+    ...row,
+    dtAssessment: assessDtRegistration({ dueOn: row.dtRegistrationDueOn, registeredOn: row.dtRegisteredOn, today }),
+  }))
+}
+
+const orientationSchema = z.object({
+  memberId: z.string().min(1),
+  courseOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Indica la fecha del curso."),
+  /** Certificado o constancia del curso: obligatorio. Sin archivo no se marca cumplido. */
+  evidencePath: z.string().regex(/^storage\/cphs-evidence\/[A-Za-z0-9_-]+\.[a-z0-9]+$/, "Sube el certificado del curso."),
+})
+
+/** Curso de orientación del integrante (art. 32 DS 44): fecha y archivo, ambos obligatorios. */
+export async function recordMemberOrientationCourse(input: unknown, access: CphsAccess) {
+  const data = orientationSchema.parse(input)
+  if (data.courseOn > todayInChile()) throw new Error("El curso no puede tener fecha futura.")
+  return db.transaction(async (tx) => {
+    const context = await loadMemberContext(tx, data.memberId)
+    requireAccess(access, "prevention:cphs:manage", context.worksiteId)
+    if (context.member.status !== "active") throw new Error("El integrante ya no está activo.")
+    await claimPreventionEvidenceUpload(tx, { path: data.evidencePath, domain: "cphs", worksiteId: context.worksiteId, userId: access.userId })
+    const [updated] = await tx.update(preventionCommitteeMembers).set({
+      orientationCourseOn: data.courseOn,
+      orientationCoursePath: data.evidencePath,
+      updatedAt: nowIso(),
+    }).where(eq(preventionCommitteeMembers.id, data.memberId)).returning()
+    if (!updated) throw new Error(NOT_FOUND)
+    await history(tx, { entityType: "member", entityId: updated.id, worksiteId: context.worksiteId, changeType: "orientation_course", reason: `Curso de orientación del ${data.courseOn}`, beforeState: context.member, afterState: updated, actorUserId: access.userId })
+    return updated
+  })
+}
+
+/**
+ * Sesiones de orientación del CPHS (Tanda 1) en las que consta cada integrante:
+ * sirven de respaldo sin duplicar el archivo. Devuelve `workerId` → sesión.
+ */
+export async function listOrientationSessionsByWorker(workerIds: string[]) {
+  if (workerIds.length === 0) return new Map<string, { sessionId: string; title: string; endsOn: string }>()
+  const rows = await db.select({
+    workerId: preventionCourseAttendees.workerId,
+    sessionId: preventionCourseSessions.id,
+    title: preventionCourseSessions.title,
+    // Una sesión cerrada sin fecha de término cuenta desde su inicio.
+    endsOn: sql<string>`coalesce(${preventionCourseSessions.endsOn}, ${preventionCourseSessions.startsOn})`,
+  })
+    .from(preventionCourseAttendees)
+    .innerJoin(preventionCourseSessions, eq(preventionCourseSessions.id, preventionCourseAttendees.sessionId))
+    .where(and(
+      inArray(preventionCourseAttendees.workerId, workerIds),
+      eq(preventionCourseSessions.kind, "orientacion_cphs"),
+      eq(preventionCourseSessions.status, "cerrada"),
+      eq(preventionCourseAttendees.attended, true),
+    ))
+    .orderBy(desc(sql`coalesce(${preventionCourseSessions.endsOn}, ${preventionCourseSessions.startsOn})`))
+  const result = new Map<string, { sessionId: string; title: string; endsOn: string }>()
+  for (const row of rows) if (!result.has(row.workerId)) result.set(row.workerId, { sessionId: row.sessionId, title: row.title, endsOn: row.endsOn })
+  return result
+}
+
+const adoptOrientationSchema = z.object({ memberId: z.string().min(1), sessionId: z.string().min(1) })
+
+/**
+ * Toma una sesión de orientación de la Tanda 1 como respaldo del integrante: la
+ * fecha es la de la sesión y el archivo es SU certificado (no se copia). Exige
+ * sesión cerrada, de la misma faena, con certificado y con el integrante asistente.
+ */
+export async function adoptOrientationSessionForMember(input: unknown, access: CphsAccess) {
+  const data = adoptOrientationSchema.parse(input)
+  return db.transaction(async (tx) => {
+    const context = await loadMemberContext(tx, data.memberId)
+    requireAccess(access, "prevention:cphs:manage", context.worksiteId)
+    if (context.member.status !== "active") throw new Error("El integrante ya no está activo.")
+    const [row] = await tx.select({ session: preventionCourseSessions, attended: preventionCourseAttendees.attended })
+      .from(preventionCourseSessions)
+      .innerJoin(preventionCourseAttendees, and(
+        eq(preventionCourseAttendees.sessionId, preventionCourseSessions.id),
+        eq(preventionCourseAttendees.workerId, context.member.workerId),
+      ))
+      .where(eq(preventionCourseSessions.id, data.sessionId)).limit(1)
+    if (!row || row.session.kind !== "orientacion_cphs" || row.session.status !== "cerrada" || row.session.worksiteId !== context.worksiteId || !row.attended) {
+      throw new Error("Esa sesión no acredita la orientación de esta persona.")
+    }
+    if (!row.session.certificatePath) throw new Error("La sesión no tiene certificado adjunto: súbelo ahí o adjunta el del curso aquí.")
+    const [updated] = await tx.update(preventionCommitteeMembers).set({
+      orientationCourseOn: row.session.endsOn ?? row.session.startsOn,
+      orientationCoursePath: row.session.certificatePath,
+      updatedAt: nowIso(),
+    }).where(eq(preventionCommitteeMembers.id, data.memberId)).returning()
+    if (!updated) throw new Error(NOT_FOUND)
+    await history(tx, { entityType: "member", entityId: updated.id, worksiteId: context.worksiteId, changeType: "orientation_course", reason: `Orientación tomada de la sesión ${row.session.title}`, beforeState: context.member, afterState: updated, actorUserId: access.userId })
     return updated
   })
 }
@@ -439,21 +659,42 @@ export async function markAgendaSent(input: unknown, access: CphsAccess) {
   })
 }
 
-/** Envío del acta a la alta administración (nivel Oro). */
+const minutesSentSchema = z.object({
+  meetingId: z.string().min(1),
+  /** Acuse de quien recibe en la gerencia: en pantalla, en papel o «no pudo firmar». */
+  receiverSignature: signatureCaptureSchema.nullable().optional(),
+})
+
+/**
+ * «Entregada a la gerencia»: los acuerdos se comunican por escrito al empleador
+ * (FUF 36 [LEY]). Suma el acuse de quien recibe como firma `committee_minutes`
+ * (rol `receptor`), en pantalla o en papel.
+ */
 export async function markMinutesSentToManagement(input: unknown, access: CphsAccess) {
-  const data = meetingRefSchema.parse(input)
+  const data = minutesSentSchema.parse(input)
   return db.transaction(async (tx) => {
     const context = await loadMeetingContext(tx, data.meetingId)
     requireAccess(access, "prevention:cphs:manage", context.worksiteId)
     if (context.meeting.status !== "closed") {
-      throw new Error("Sólo se envía a la administración un acta cerrada.")
+      throw new Error("Sólo se entrega a la gerencia un acta cerrada.")
     }
+    if (context.meeting.sentToManagementAt) throw new Error("El acta ya fue entregada a la gerencia.")
 
     const [updated] = await tx.update(preventionCommitteeMeetings)
       .set({ sentToManagementAt: nowIso(), updatedAt: nowIso() })
-      .where(eq(preventionCommitteeMeetings.id, data.meetingId)).returning()
-    if (!updated) throw new Error(NOT_FOUND)
-    await history(tx, { entityType: "meeting", entityId: updated.id, worksiteId: context.worksiteId, changeType: "sent_to_management", reason: "Acta remitida a la alta administración", actorUserId: access.userId })
+      .where(and(eq(preventionCommitteeMeetings.id, data.meetingId), isNull(preventionCommitteeMeetings.sentToManagementAt))).returning()
+    if (!updated) throw new Error("El acta ya fue entregada a la gerencia.")
+    if (data.receiverSignature) {
+      await captureSignature(tx, {
+        subjectType: "committee_minutes",
+        subjectId: data.meetingId,
+        role: "receptor",
+        signature: data.receiverSignature,
+        worksiteId: context.worksiteId,
+        capturedByUserId: access.userId,
+      })
+    }
+    await history(tx, { entityType: "meeting", entityId: updated.id, worksiteId: context.worksiteId, changeType: "sent_to_management", reason: data.receiverSignature ? "Acta entregada a la gerencia con acuse de recibo" : "Acta entregada a la gerencia", actorUserId: access.userId })
     return updated
   })
 }
@@ -669,6 +910,19 @@ const meetingSchema = z.object({
   meetingType: z.enum(["ordinary", "extraordinary"]).default("ordinary"),
   scheduledFor: z.iso.datetime({ offset: true }),
   agenda: z.string().trim().min(10).max(5000),
+  /** Motivo de la reunión extraordinaria (art. 39 DS 44): obligatorio si es extraordinaria. */
+  extraordinaryReason: z.enum(EXTRAORDINARY_MEETING_REASONS).nullable().optional(),
+  /** Hecho que la gatilló, p. ej. `incident:<id>`. Opcional. */
+  triggerRef: z.string().trim().min(1).max(200).nullable().optional(),
+  /** Sugerencia pendiente que esta reunión resuelve. */
+  suggestionId: z.string().min(1).nullable().optional(),
+}).superRefine((value, ctx) => {
+  if (value.meetingType === "extraordinary" && !value.extraordinaryReason) {
+    ctx.addIssue({ code: "custom", path: ["extraordinaryReason"], message: "Indica el motivo de la reunión extraordinaria." })
+  }
+  if (value.meetingType === "ordinary" && (value.extraordinaryReason || value.triggerRef || value.suggestionId)) {
+    ctx.addIssue({ code: "custom", path: ["meetingType"], message: "El motivo y el gatillo sólo aplican a una reunión extraordinaria." })
+  }
 })
 
 export async function scheduleCommitteeMeeting(input: unknown, access: CphsAccess) {
@@ -690,9 +944,18 @@ export async function scheduleCommitteeMeeting(input: unknown, access: CphsAcces
       meetingType: data.meetingType,
       scheduledFor: data.scheduledFor,
       agenda: data.agenda,
+      extraordinaryReason: data.extraordinaryReason ?? null,
+      triggerRef: data.triggerRef ?? null,
       createdByUserId: access.userId,
     }).returning()
     if (!created) throw new Error("No se pudo convocar la sesión.")
+
+    // Si la reunión nace de una sugerencia (accidente grave o fatal, riesgo
+    // grave e inminente), la deja resuelta con el id de esta reunión.
+    if (data.suggestionId) {
+      const resolved = await resolveMeetingSuggestion(tx, { suggestionId: data.suggestionId, committeeId: data.committeeId, meetingId: id })
+      if (!resolved) throw new Error("Esa sugerencia ya fue resuelta o descartada.")
+    }
 
     // Se convoca a todos los integrantes activos; la asistencia se marca al cerrar.
     const members = await tx.select({ id: preventionCommitteeMembers.id })
@@ -727,6 +990,16 @@ const closeMeetingSchema = z.object({
     responsibleUserId: z.string().min(1).nullable().optional(),
     priority: z.enum(["low", "medium", "high", "critical"]).default("medium"),
     targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  })).default([]),
+  /**
+   * Pronunciamientos sobre negligencia inexcusable (art. 47 DS 44; FUF 38): el
+   * comité decide si la hubo. Quedan como acuerdo tipificado del acta, sin CAPA:
+   * es una decisión, no una acción.
+   */
+  negligenceRulings: z.array(z.object({
+    subject: z.string().trim().min(3).max(300),
+    decision: z.enum(NEGLIGENCE_DECISIONS),
+    note: z.string().trim().max(2000).nullable().optional(),
   })).default([]),
 }).superRefine((value, ctx) => {
   // Una sesión no se realiza en el futuro. Sin esta cota, un acta fechada en
@@ -873,6 +1146,15 @@ export async function closeCommitteeMeeting(input: unknown, access: CphsAccess) 
       })
     }
 
+    for (const ruling of data.negligenceRulings) {
+      await tx.insert(preventionCommitteeAgreements).values({
+        id: `cphsag-${nanoid()}`,
+        meetingId: row.meeting.id,
+        description: formatNegligenceAgreement(ruling),
+        capaActionId: null,
+      })
+    }
+
     const [updated] = await tx.update(preventionCommitteeMeetings).set({
       status: "closed",
       heldAt: data.heldAt,
@@ -887,7 +1169,7 @@ export async function closeCommitteeMeeting(input: unknown, access: CphsAccess) 
       eq(preventionCommitteeMeetings.version, data.expectedVersion),
     )).returning()
     if (!updated) throw new Error("La sesión cambió mientras la editabas. Recarga y reintenta.")
-    await history(tx, { entityType: "meeting", entityId: row.meeting.id, worksiteId: row.committee.worksiteId, changeType: "closed", reason: `Acta cerrada con ${data.agreements.length} acuerdo(s)`, beforeState: row.meeting, afterState: updated, actorUserId: access.userId })
+    await history(tx, { entityType: "meeting", entityId: row.meeting.id, worksiteId: row.committee.worksiteId, changeType: "closed", reason: `Acta cerrada con ${data.agreements.length + data.negligenceRulings.length} acuerdo(s)`, beforeState: row.meeting, afterState: updated, actorUserId: access.userId })
 
     // Sin acreditación PDTP: la reunión mensual del comité (antes N°13) salió
     // del programa al del propio CPHS (D5 del diseño 2026-08-12).
@@ -922,7 +1204,7 @@ export async function closeCommitteeMeeting(input: unknown, access: CphsAccess) 
       }, access)
     }
 
-    return { meeting: updated, agreementsCreated: data.agreements.length, quorum }
+    return { meeting: updated, agreementsCreated: data.agreements.length + data.negligenceRulings.length, quorum }
   })
 
   return result
@@ -1231,4 +1513,173 @@ export async function listCommitteeAssignees(access: CphsAccess) {
     .from(users)
     .where(and(inArray(users.id, ids), eq(users.isActive, true)))
     .orderBy(asc(users.name))
+}
+
+
+/* ── Documentación recibida, sugerencias y acta (2-B) ─────────────────────── */
+
+const deliverySchema = z.object({
+  committeeId: z.string().min(1),
+  kind: z.enum(COMMITTEE_DELIVERY_KINDS),
+  title: z.string().trim().min(3, "Indica qué documento se entregó.").max(300),
+  deliveredOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Indica la fecha de entrega."),
+  receivedByName: z.string().trim().min(3, "Indica quién lo recibió.").max(200),
+  notes: z.string().trim().max(1000).nullable().optional(),
+  /** Firma opcional de quien recibe en el comité. */
+  receiverSignature: signatureCaptureSchema.nullable().optional(),
+})
+
+/** Registro manual de un documento entregado al comité (art. 46 DS 44). Las entregas automáticas las deja el proceso que las origina. */
+export async function registerCommitteeDelivery(input: unknown, access: CphsAccess) {
+  const data = deliverySchema.parse(input)
+  if (data.deliveredOn > todayInChile()) throw new Error("La entrega no puede tener fecha futura.")
+  return db.transaction(async (tx) => {
+    const [committee] = await tx.select().from(preventionCommittees)
+      .where(eq(preventionCommittees.id, data.committeeId)).limit(1)
+    if (!committee) throw new Error(NOT_FOUND)
+    requireAccess(access, "prevention:cphs:manage", committee.worksiteId)
+    if (committee.status !== "active") throw new Error("Un comité disuelto o vencido no registra entregas.")
+    const delivery = await insertManualDelivery(tx, {
+      committeeId: committee.id,
+      item: { kind: data.kind, title: data.title, deliveredOn: data.deliveredOn, receivedByName: data.receivedByName, notes: data.notes ?? null },
+      actorUserId: access.userId,
+    })
+    if (data.receiverSignature) {
+      await captureSignature(tx, {
+        subjectType: "committee_delivery",
+        subjectId: delivery.id,
+        role: "receptor",
+        signature: data.receiverSignature,
+        worksiteId: committee.worksiteId,
+        capturedByUserId: access.userId,
+      })
+    }
+    await history(tx, { entityType: "committee", entityId: committee.id, worksiteId: committee.worksiteId, changeType: "document_delivered", reason: `Entregado al comité: ${data.title} (${data.deliveredOn})`, actorUserId: access.userId })
+    return delivery
+  })
+}
+
+const dismissSchema = z.object({
+  suggestionId: z.string().min(1),
+  reason: z.string().trim().min(5, "Explica en al menos 5 caracteres por qué no se cita la reunión.").max(1000),
+})
+
+/** El comité descarta una sugerencia de reunión extraordinaria, con motivo. */
+export async function dismissMeetingSuggestion(input: unknown, access: CphsAccess) {
+  const data = dismissSchema.parse(input)
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ suggestion: preventionCommitteeMeetingSuggestions, worksiteId: preventionCommittees.worksiteId })
+      .from(preventionCommitteeMeetingSuggestions)
+      .innerJoin(preventionCommittees, eq(preventionCommittees.id, preventionCommitteeMeetingSuggestions.committeeId))
+      .where(eq(preventionCommitteeMeetingSuggestions.id, data.suggestionId)).limit(1)
+    if (!row) throw new Error(NOT_FOUND)
+    requireAccess(access, "prevention:cphs:manage", row.worksiteId)
+    const done = await dismissSuggestionRow(tx, { suggestionId: data.suggestionId, committeeId: row.suggestion.committeeId, reason: data.reason, userId: access.userId })
+    if (!done) throw new Error("Esa sugerencia ya fue resuelta o descartada.")
+    await history(tx, { entityType: "committee", entityId: row.suggestion.committeeId, worksiteId: row.worksiteId, changeType: "meeting_suggestion_dismissed", reason: `Reunión extraordinaria no citada (${row.suggestion.sourceRef}): ${data.reason}`, actorUserId: access.userId })
+    return { id: data.suggestionId }
+  })
+}
+
+/** Lo que la ficha del comité muestra además de integrantes y sesiones. */
+export async function getCommitteeSideData(committeeId: string, access: CphsAccess) {
+  requireAccess(access, "prevention:cphs:view")
+  const [committee] = await db.select({ worksiteId: preventionCommittees.worksiteId })
+    .from(preventionCommittees).where(eq(preventionCommittees.id, committeeId)).limit(1)
+  if (!committee || !scopeAllows(access.scope, committee.worksiteId)) return null
+  const [elections, deliveries, suggestions, agreements] = await Promise.all([
+    listCommitteeElections(committeeId, access),
+    listCommitteeDeliveries(db, committeeId),
+    listPendingMeetingSuggestions(db, committeeId),
+    db.select({
+      id: preventionCommitteeAgreements.id,
+      description: preventionCommitteeAgreements.description,
+      meetingId: preventionCommitteeAgreements.meetingId,
+      meetingCode: preventionCommitteeMeetings.code,
+      heldAt: preventionCommitteeMeetings.heldAt,
+      capaActionId: preventionCommitteeAgreements.capaActionId,
+    })
+      .from(preventionCommitteeAgreements)
+      .innerJoin(preventionCommitteeMeetings, eq(preventionCommitteeMeetings.id, preventionCommitteeAgreements.meetingId))
+      .where(eq(preventionCommitteeMeetings.committeeId, committeeId))
+      .orderBy(desc(preventionCommitteeMeetings.scheduledFor), asc(preventionCommitteeAgreements.createdAt)),
+  ])
+  return { elections, deliveries, suggestions, agreements }
+}
+
+/** Acta imprimible de una sesión: comité, asistentes, acuerdos con responsable y plazo, y firmas. */
+export async function getCommitteeMinutesDocument(meetingId: string, access: CphsAccess) {
+  requireAccess(access, "prevention:cphs:view")
+  const [row] = await db.select({ meeting: preventionCommitteeMeetings, committee: preventionCommittees, worksiteName: worksites.name })
+    .from(preventionCommitteeMeetings)
+    .innerJoin(preventionCommittees, eq(preventionCommittees.id, preventionCommitteeMeetings.committeeId))
+    .innerJoin(worksites, eq(worksites.id, preventionCommittees.worksiteId))
+    .where(eq(preventionCommitteeMeetings.id, meetingId)).limit(1)
+  if (!row || !scopeAllows(access.scope, row.committee.worksiteId)) return null
+
+  const [attendance, agreements, signatures] = await Promise.all([
+    db.select({
+      attended: preventionCommitteeAttendance.attended,
+      excuseReason: preventionCommitteeAttendance.excuseReason,
+      guestName: preventionCommitteeAttendance.guestName,
+      memberRepresentation: preventionCommitteeMembers.representation,
+      memberSeat: preventionCommitteeMembers.seat,
+      memberRole: preventionCommitteeMembers.role,
+      memberFirstName: workers.firstName,
+      memberLastName: workers.lastName,
+    })
+      .from(preventionCommitteeAttendance)
+      .leftJoin(preventionCommitteeMembers, eq(preventionCommitteeMembers.id, preventionCommitteeAttendance.memberId))
+      .leftJoin(workers, eq(workers.id, preventionCommitteeMembers.workerId))
+      .where(eq(preventionCommitteeAttendance.meetingId, meetingId)),
+    db.select({
+      id: preventionCommitteeAgreements.id,
+      description: preventionCommitteeAgreements.description,
+      capaActionId: preventionCommitteeAgreements.capaActionId,
+    })
+      .from(preventionCommitteeAgreements)
+      .where(eq(preventionCommitteeAgreements.meetingId, meetingId))
+      .orderBy(asc(preventionCommitteeAgreements.createdAt)),
+    db.select().from(preventionSignatures)
+      .where(and(eq(preventionSignatures.subjectType, "committee_minutes"), eq(preventionSignatures.subjectId, meetingId), isNull(preventionSignatures.voidedAt))),
+  ])
+
+  const capaIds = agreements.flatMap((agreement) => agreement.capaActionId ? [agreement.capaActionId] : [])
+  const capas = capaIds.length === 0 ? [] : await db.select({
+    id: preventionCapaActions.id,
+    responsibleUserId: preventionCapaActions.responsibleUserId,
+    targetDate: preventionCapaActions.targetDate,
+    status: preventionCapaActions.status,
+    responsibleName: users.name,
+  })
+    .from(preventionCapaActions)
+    .leftJoin(users, eq(users.id, preventionCapaActions.responsibleUserId))
+    .where(inArray(preventionCapaActions.id, capaIds))
+  const capaById = new Map(capas.map((capa) => [capa.id, capa]))
+
+  return {
+    meeting: row.meeting,
+    committee: row.committee,
+    worksiteName: row.worksiteName,
+    attendance: attendance.map((item) => ({
+      name: item.guestName ?? (item.memberLastName ? `${item.memberLastName}, ${item.memberFirstName}` : "Invitado"),
+      isGuest: item.memberRepresentation === null,
+      representation: item.memberRepresentation,
+      seat: item.memberSeat,
+      role: item.memberRole,
+      attended: item.attended,
+      excuseReason: item.excuseReason,
+    })),
+    agreements: agreements.map((agreement) => {
+      const capa = agreement.capaActionId ? capaById.get(agreement.capaActionId) : undefined
+      return {
+        id: agreement.id,
+        description: agreement.description,
+        responsibleName: capa?.responsibleName ?? null,
+        targetDate: capa?.targetDate ?? null,
+        capaStatus: capa?.status ?? null,
+      }
+    }),
+    signatures,
+  }
 }

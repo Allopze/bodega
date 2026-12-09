@@ -7,11 +7,13 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import {
+  getCommitteeSideData,
   getCommitteeStatus,
   listCommissions,
   listCommitteeAssignees,
   listCommitteeMeetings,
   listCommitteeWorkers,
+  listOrientationSessionsByWorker,
 } from "@/lib/services/prevention-cphs"
 import { listDocumentsForEntity } from "@/lib/services/prevention-documents/links"
 import { CommitteeDetail } from "./committee-detail"
@@ -36,7 +38,7 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
   if (!status) notFound()
 
   const canManage = auth.user.permissions.includes("prevention:cphs:manage")
-  const [allMeetings, allWorkers, assignees, documents, commissions] = await Promise.all([
+  const [allMeetings, allWorkers, assignees, documents, commissions, sideData, orientationSessions] = await Promise.all([
     listCommitteeMeetings(access),
     canManage ? listCommitteeWorkers(access) : Promise.resolve([]),
     canManage ? listCommitteeAssignees(access) : Promise.resolve([]),
@@ -44,6 +46,8 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
       ? listDocumentsForEntity("committee", committeeId)
       : Promise.resolve([]),
     listCommissions(committeeId, access),
+    getCommitteeSideData(committeeId, access),
+    listOrientationSessionsByWorker(status.members.filter((member) => member.status === "active").map((member) => member.workerId)),
   ])
 
   const meetings = allMeetings.filter((row) => row.meeting.committeeId === committeeId)
@@ -79,6 +83,8 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
           constitutedOn: status.committee.constitutedOn,
           mandateEndsOn: status.committee.mandateEndsOn,
           meetingDayOfMonth: status.committee.meetingDayOfMonth,
+          dtRegisteredOn: status.committee.dtRegisteredOn,
+          dtRegistrationReference: status.committee.dtRegistrationReference,
           version: status.committee.version,
         }}
         worksiteName={status.worksiteName}
@@ -96,6 +102,9 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
           hasFuero: member.hasFuero,
           sex: member.workerSex,
           electedOn: member.electedOn,
+          workerId: member.workerId,
+          orientationCourseOn: member.orientationCourseOn,
+          orientationCoursePath: member.orientationCoursePath,
         }))}
         meetings={meetings.map((row) => ({
           id: row.meeting.id,
@@ -112,6 +121,7 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
           agreements: row.agreements,
           agendaSentAt: row.meeting.agendaSentAt,
           sentToManagementAt: row.meeting.sentToManagementAt,
+          extraordinaryReason: row.meeting.extraordinaryReason,
           version: row.meeting.version,
         }))}
         eligibleWorkers={eligibleWorkers.map((worker) => ({
@@ -127,6 +137,33 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
           memberCount: row.memberCount,
         }))}
         canManage={canManage}
+        elections={(sideData?.elections ?? []).map((election) => ({
+          id: election.id,
+          heldOn: election.heldOn,
+          minutesPath: election.minutesPath,
+          eligibleVoters: election.eligibleVoters,
+          votesCast: election.votesCast,
+          results: election.results,
+          dtRegistrationDueOn: election.dtRegistrationDueOn,
+          dtRegisteredOn: election.dtRegisteredOn,
+          dtReference: election.dtReference,
+          dtAssessment: election.dtAssessment,
+        }))}
+        suggestions={sideData?.suggestions ?? []}
+        deliveries={sideData?.deliveries ?? []}
+        agreements={(sideData?.agreements ?? []).map((agreement) => ({
+          id: agreement.id,
+          description: agreement.description,
+          meetingId: agreement.meetingId,
+          meetingCode: agreement.meetingCode,
+          heldAt: agreement.heldAt,
+        }))}
+        orientationSessions={Object.fromEntries(orientationSessions)}
+        workerOptions={eligibleWorkers.map((worker) => ({
+          id: worker.id,
+          name: `${worker.lastName}, ${worker.firstName}`,
+          position: worker.position,
+        }))}
       />
       {auth.user.permissions.includes("prevention:docs:view") && (
         <CommitteeDocuments documents={documents.map((row) => ({

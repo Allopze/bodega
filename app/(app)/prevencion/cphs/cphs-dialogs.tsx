@@ -14,7 +14,8 @@ import { Field } from "@/components/ui/field"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useControllableDialog, type ControllableDialogProps } from "@/lib/hooks/use-controllable-dialog"
-import { toLocalInputValue } from "@/lib/utils"
+import { formatDate, toLocalInputValue } from "@/lib/utils"
+import { addMonthsToPlainDate } from "@/lib/prevention/cphs-election"
 import { nanoid } from "@/lib/id"
 import { OperationMessage } from "@/components/prevention/operation-message"
 
@@ -37,7 +38,16 @@ export function NewCommitteeDialog({
     ? initialWorksiteId
     : undefined
   const [worksiteId, setWorksiteId] = React.useState(requestedWorksiteId ?? worksites[0]?.id ?? "")
+  const [constitutedOn, setConstitutedOn] = React.useState("")
+  const [mandateEndsOn, setMandateEndsOn] = React.useState("")
+  const [mandateTouched, setMandateTouched] = React.useState(false)
   const operation = useOperation()
+  // El mandato es de 2 años (skill de prevención §7.16): se propone y, si se cambia, se avisa.
+  const proposedMandateEnd = constitutedOn ? addMonthsToPlainDate(constitutedOn, 24) : ""
+  function changeConstitutedOn(value: string) {
+    setConstitutedOn(value)
+    if (!mandateTouched && value) setMandateEndsOn(addMonthsToPlainDate(value, 24))
+  }
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -67,9 +77,13 @@ export function NewCommitteeDialog({
           </Field>
           <Field label="Nombre" error={operation.fieldError("name")}><Input name="name" required minLength={3} maxLength={200} placeholder="CPHS Faena Central" /></Field>
           <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Constituido el" required error={operation.fieldError("constitutedOn")}><DatePicker name="constitutedOn" error={Boolean(operation.fieldError("constitutedOn"))} /></Field>
-            <Field label="Mandato hasta" hint="Debe ser posterior a la constitución." required error={operation.fieldError("mandateEndsOn")}><DatePicker name="mandateEndsOn" error={Boolean(operation.fieldError("mandateEndsOn"))} /></Field>
+            <Field label="Constituido el" required error={operation.fieldError("constitutedOn")}><DatePicker name="constitutedOn" value={constitutedOn} onChange={changeConstitutedOn} error={Boolean(operation.fieldError("constitutedOn"))} /></Field>
+            <Field label="Mandato hasta" hint="El mandato es de 2 años." required error={operation.fieldError("mandateEndsOn")}><DatePicker name="mandateEndsOn" value={mandateEndsOn} onChange={(value) => { setMandateTouched(true); setMandateEndsOn(value) }} error={Boolean(operation.fieldError("mandateEndsOn"))} /></Field>
           </div>
+          {proposedMandateEnd && mandateEndsOn && mandateEndsOn !== proposedMandateEnd && (
+            <p role="status" className="text-xs text-[var(--color-warning-ink)]">El mandato propuesto es de 2 años, hasta el {formatDate(proposedMandateEnd)}. Verifica que la fecha elegida sea la correcta.</p>
+          )}
+          <p className="text-xs text-[var(--color-text-subtle)]">Después de constituir, registra la elección: con ella se calcula el plazo de 15 días hábiles para inscribir el acta en la DT.</p>
           <Field label="Día de sesión mensual" hint="Opcional. Día del mes (1-28) en que suele convocarse." error={operation.fieldError("meetingDayOfMonth")}>
             <Input name="meetingDayOfMonth" type="number" min={1} max={28} className="w-24" />
           </Field>

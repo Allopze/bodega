@@ -278,3 +278,94 @@ export function assessMeetingCadence(lastClosedMeetingAt: string | null, asOf: s
 export function isMandateExpired(mandateEndsOn: string, asOf: string) {
   return mandateEndsOn < asOf
 }
+
+/* ── Funciones del comité (art. 47 DS 44) ─────────────────────────────────────
+ * La skill de prevención respalda que el comité investiga los accidentes y
+ * decide si hubo negligencia inexcusable (art. 47; FUF 38). El resto de la
+ * enumeración del artículo no está respaldado con su texto: va rotulada
+ * «Verificar» hasta contrastarla con LeyChile.
+ */
+export interface CommitteeFunction {
+  key: string
+  label: string
+  description: string
+  /** Pantalla donde se ejerce; `{committeeId}` se reemplaza al armar el enlace. */
+  href: string
+  hrefLabel: string
+  /** `true` si la skill respalda esa función; `false` se rotula «Verificar». */
+  backed: boolean
+}
+
+export const COMMITTEE_FUNCTIONS: readonly CommitteeFunction[] = [
+  {
+    key: "investigar",
+    label: "Investigar los accidentes y enfermedades profesionales",
+    description: "Participa en la investigación con la metodología que indique el organismo administrador.",
+    href: "/prevencion/incidentes",
+    hrefLabel: "Ir a Incidentes",
+    backed: true,
+  },
+  {
+    key: "negligencia",
+    label: "Decidir si hubo negligencia inexcusable",
+    description: "El pronunciamiento queda como acuerdo del acta, con su decisión y observaciones.",
+    href: "/prevencion/cphs/{committeeId}#sesiones",
+    hrefLabel: "Registrar en un acta",
+    backed: true,
+  },
+  {
+    key: "epp",
+    label: "Asesorar en el uso de los elementos de protección personal",
+    description: "Revisa la entrega y el uso de EPP de la faena.",
+    href: "/prevencion/epp-preventivo",
+    hrefLabel: "Ir a EPP preventivo",
+    backed: false,
+  },
+  {
+    key: "vigilar",
+    label: "Vigilar el cumplimiento de las medidas de prevención",
+    description: "Origina inspecciones y sigue los acuerdos hasta su cierre.",
+    href: "/prevencion/inspecciones",
+    hrefLabel: "Ir a Inspecciones",
+    backed: false,
+  },
+  {
+    key: "medidas",
+    label: "Indicar medidas de prevención y seguridad",
+    description: "Los acuerdos con responsable y plazo se derivan a acciones correctivas.",
+    href: "/prevencion/capa",
+    hrefLabel: "Ir a Acciones correctivas",
+    backed: false,
+  },
+  {
+    key: "capacitacion",
+    label: "Promover la capacitación de las personas trabajadoras",
+    description: "Revisa que los cursos del programa se cumplan.",
+    href: "/prevencion/capacitacion",
+    hrefLabel: "Ir a Capacitación",
+    backed: false,
+  },
+]
+
+export const COMMITTEE_FUNCTIONS_BASIS = "Art. 47 DS 44. Verificar: sólo la investigación de accidentes y la decisión sobre negligencia inexcusable están respaldadas; confirmar el resto de la enumeración en LeyChile."
+
+/** Pronunciamiento del comité sobre negligencia inexcusable (art. 47): se guarda como acuerdo tipificado del acta. */
+export const NEGLIGENCE_AGREEMENT_PREFIX = "[Negligencia inexcusable]"
+
+export const NEGLIGENCE_DECISIONS = ["hubo", "no_hubo", "pendiente"] as const
+export type NegligenceDecision = (typeof NEGLIGENCE_DECISIONS)[number]
+
+export const NEGLIGENCE_DECISION_LABELS: Record<NegligenceDecision, string> = {
+  hubo: "Hubo negligencia inexcusable",
+  no_hubo: "No hubo negligencia inexcusable",
+  pendiente: "Pendiente de determinar",
+}
+
+export function formatNegligenceAgreement(args: { decision: NegligenceDecision; subject: string; note?: string | null }): string {
+  const note = args.note?.trim()
+  return `${NEGLIGENCE_AGREEMENT_PREFIX} ${NEGLIGENCE_DECISION_LABELS[args.decision]} · ${args.subject.trim()}${note ? ` · ${note}` : ""}`
+}
+
+export function isNegligenceAgreement(description: string): boolean {
+  return description.startsWith(NEGLIGENCE_AGREEMENT_PREFIX)
+}

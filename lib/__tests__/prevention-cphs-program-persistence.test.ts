@@ -45,6 +45,8 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.preventionCommitteeMembers)
   await inMemoryDb.delete(schema.preventionCommittees)
   await inMemoryDb.delete(schema.preventionWorksiteDelegates)
+  // Las actas reclamadas quedan ligadas a la faena: van antes que `worksites`.
+  await inMemoryDb.delete(schema.preventionEvidenceUploads)
   await inMemoryDb.delete(schema.workers)
   await inMemoryDb.delete(schema.worksites)
   /* La bitácora de estos módulos pasó al `audit_log` compartido, y su FK a
@@ -55,6 +57,12 @@ beforeEach(async () => {
   await inMemoryDb.insert(schema.users).values({
     id: "u-cphs", name: "Prevencionista", email: "cphs@example.test", hashedPassword: "x",
   })
+  /* GOB-10 (Tanda 2): designar un Delegado exige el acta de la asamblea, subida
+   * por quien designa al dominio `cphs`. */
+  await inMemoryDb.insert(schema.preventionEvidenceUploads).values([1, 2, 3, 4].map((n) => ({
+    path: `storage/cphs-evidence/acta-${n}.pdf`, domain: "cphs", uploadedByUserId: "u-cphs", worksiteId: null,
+    sha256: "a".repeat(64), sizeBytes: 10, mimeType: "application/pdf", createdAt: new Date().toISOString(),
+  })))
   await inMemoryDb.insert(schema.worksites).values([
     { id: "ws-cphs-a", name: "Faena Cholguán", code: "CHO", isActive: true },
     { id: "ws-cphs-b", name: "Faena ajena", code: "AJE", isActive: true },
@@ -318,6 +326,7 @@ describe("las 12 sesiones ordinarias mensuales (Task 10)", () => {
     // sesión mandatoria 'planned' para agosto (la de arriba la dejó 'done').
     const second = await scheduleCommitteeMeeting({
       committeeId: "cphs-a", meetingType: "extraordinary", scheduledFor: "2026-08-20T14:00:00.000Z",
+      extraordinaryReason: "accidente_grave",
       agenda: "Segunda sesión de agosto, extraordinaria, sobre un incidente puntual.",
     }, MANAGER)
     await expect(closeCommitteeMeeting({
@@ -343,24 +352,24 @@ describe("las 12 sesiones ordinarias mensuales (Task 10)", () => {
 describe("organización preventiva por faena", () => {
   it("designa delegado y bloquea un segundo vigente en la misma faena", async () => {
     const { designateDelegate } = await import("@/lib/services/prevention-cphs-organization")
-    await designateDelegate({ worksiteId: "ws-cphs-a", workerId: "wk-1", designatedOn: "2026-02-01" }, MANAGER)
+    await designateDelegate({ worksiteId: "ws-cphs-a", workerId: "wk-1", designatedOn: "2026-02-01", assemblyMinutesPath: "storage/cphs-evidence/acta-1.pdf" }, MANAGER)
 
-    await expect(designateDelegate({ worksiteId: "ws-cphs-a", workerId: "wk-2", designatedOn: "2026-03-01" }, MANAGER))
+    await expect(designateDelegate({ worksiteId: "ws-cphs-a", workerId: "wk-2", designatedOn: "2026-03-01", assemblyMinutesPath: "storage/cphs-evidence/acta-2.pdf" }, MANAGER))
       .rejects.toThrow(/ya tiene un delegado vigente/i)
   })
 
   it("el delegado debe pertenecer a la dotación de la faena", async () => {
     const { designateDelegate } = await import("@/lib/services/prevention-cphs-organization")
-    await expect(designateDelegate({ worksiteId: "ws-cphs-a", workerId: "wk-out", designatedOn: "2026-02-01" }, MANAGER))
+    await expect(designateDelegate({ worksiteId: "ws-cphs-a", workerId: "wk-out", designatedOn: "2026-02-01", assemblyMinutesPath: "storage/cphs-evidence/acta-1.pdf" }, MANAGER))
       .rejects.toThrow(/dotación de la faena/i)
   })
 
   it("terminar el período libera la faena para una designación nueva", async () => {
     const { designateDelegate, endDelegate } = await import("@/lib/services/prevention-cphs-organization")
-    const first = await designateDelegate({ worksiteId: "ws-cphs-a", workerId: "wk-1", designatedOn: "2026-02-01" }, MANAGER)
+    const first = await designateDelegate({ worksiteId: "ws-cphs-a", workerId: "wk-1", designatedOn: "2026-02-01", assemblyMinutesPath: "storage/cphs-evidence/acta-1.pdf" }, MANAGER)
 
     await endDelegate({ delegateId: first.id, expectedVersion: first.version, reason: "Cambió de faena en marzo." }, MANAGER)
-    const second = await designateDelegate({ worksiteId: "ws-cphs-a", workerId: "wk-2", designatedOn: "2026-04-01" }, MANAGER)
+    const second = await designateDelegate({ worksiteId: "ws-cphs-a", workerId: "wk-2", designatedOn: "2026-04-01", assemblyMinutesPath: "storage/cphs-evidence/acta-2.pdf" }, MANAGER)
     expect(second.status).toBe("active")
   })
 
@@ -368,14 +377,14 @@ describe("organización preventiva por faena", () => {
     const { designateDelegate, getWorksiteOrganization } = await import("@/lib/services/prevention-cphs-organization")
     await designateDelegate({
       worksiteId: "ws-cphs-a", workerId: "wk-1",
-      designatedOn: "2025-01-01", termEndsOn: "2025-12-31",
+      designatedOn: "2025-01-01", termEndsOn: "2025-12-31", assemblyMinutesPath: "storage/cphs-evidence/acta-1.pdf",
     }, MANAGER)
 
     const expiredProfile = await getWorksiteOrganization("ws-cphs-a", MANAGER)
     expect(expiredProfile?.delegate).toBeNull()
 
     const current = await designateDelegate({
-      worksiteId: "ws-cphs-a", workerId: "wk-2", designatedOn: "2026-08-01",
+      worksiteId: "ws-cphs-a", workerId: "wk-2", designatedOn: "2026-08-01", assemblyMinutesPath: "storage/cphs-evidence/acta-2.pdf",
     }, MANAGER)
     expect(current.status).toBe("active")
   })

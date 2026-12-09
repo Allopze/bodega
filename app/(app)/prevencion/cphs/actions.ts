@@ -26,6 +26,7 @@ import {
 import {
   addCommitteeMember,
   addMeetingGuest,
+  adoptOrientationSessionForMember,
   assignCommissionMember,
   cancelCommitteeMeeting,
   closeCommitteeMeeting,
@@ -33,10 +34,15 @@ import {
   constituteCommittee,
   createCommission,
   createManagementReview,
+  dismissMeetingSuggestion,
   dissolveCommittee,
   markAgendaSent,
   markMinutesSentToManagement,
+  recordCommitteeDtRegistration,
+  recordCommitteeElection,
   recordCommitteeParityNote,
+  recordMemberOrientationCourse,
+  registerCommitteeDelivery,
   replaceCommitteeMember,
   resignCommitteeMember,
   scheduleCommitteeMeeting,
@@ -262,4 +268,42 @@ export async function assignCommissionMemberAction(input: unknown): Promise<Acti
   const guard = await guardPermission("prevention:cphs:manage")
   if (guard.error) return guard.error
   return run(accessFromSession(guard.session), (access) => assignCommissionMember(input, access))
+}
+
+/* ── Elección, registro en la DT, orientación, sugerencias y entregas ─────── */
+
+export async function recordCommitteeElectionAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:cphs:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => recordCommitteeElection(input, access))
+}
+
+export async function recordCommitteeDtRegistrationAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:cphs:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => recordCommitteeDtRegistration(input, access))
+}
+
+export async function recordMemberOrientationCourseAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:cphs:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => recordMemberOrientationCourse(input, access))
+}
+
+export async function adoptOrientationSessionAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:cphs:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => adoptOrientationSessionForMember(input, access))
+}
+
+export async function dismissMeetingSuggestionAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:cphs:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => dismissMeetingSuggestion(input, access))
+}
+
+export async function registerCommitteeDeliveryAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:cphs:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => registerCommitteeDelivery(input, access))
 }

@@ -10,6 +10,7 @@ import {
 } from "@/lib/prevention/incident-list-filters"
 import { z } from "zod"
 import { db } from "@/db"
+import { suggestExtraordinaryMeeting } from "@/lib/services/prevention-cphs-deliveries"
 import { resolveOwnWorkSigning } from "@/lib/services/prevention-signing"
 import {
   preventionCapaActions,
@@ -596,6 +597,24 @@ async function assertWorkerScope(client: IncidentClient, workerId: string, works
   return worker
 }
 
+/**
+ * CTL-08: un accidente grave o fatal exige reunión extraordinaria del comité
+ * (art. 39 DS 44). Deja la sugerencia en el comité activo de la faena, dentro de
+ * la transacción del incidente; es idempotente por incidente y no hace nada si la
+ * faena no tiene comité.
+ */
+async function suggestCommitteeMeetingForIncident(
+  tx: Parameters<typeof suggestExtraordinaryMeeting>[0],
+  incident: { id: string; worksiteId: string; isFatalOrSerious: boolean; actualSeverity: string },
+) {
+  if (!incident.isFatalOrSerious) return
+  await suggestExtraordinaryMeeting(tx, {
+    worksiteId: incident.worksiteId,
+    reason: incident.actualSeverity === "fatal" ? "accidente_fatal" : "accidente_grave",
+    sourceRef: `incident:${incident.id}`,
+  })
+}
+
 async function createNotificationLanes(client: IncidentClient, args: {
   incidentId: string
   eventType: IncidentEventType
@@ -855,6 +874,8 @@ export async function reportPreventionIncident(args: {
       },
       createdAt: now,
     })
+
+    await suggestCommitteeMeetingForIncident(tx, created)
 
     // `phoneNotice`: aviso telefónico declarado en el alta (hora y medio). No se
     // escribe en los carriles aquí; quien los gestiona lo copia desde este valor.
@@ -1397,6 +1418,7 @@ export async function triagePreventionIncident(args: {
       },
       createdAt: now,
     })
+    await suggestCommitteeMeetingForIncident(tx, updated)
     return updated
   })
 

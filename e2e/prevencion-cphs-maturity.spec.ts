@@ -45,11 +45,19 @@ test.describe("Prevención — CPHS: madurez Plata y Oro", () => {
     await expect(row.getByText(/\+1 invitado/)).toBeVisible()
   })
 
-  test("enviar acta a gerencia sólo está disponible en una sesión cerrada", async ({ page }) => {
+  test("entregar el acta a la gerencia sólo está disponible en una sesión cerrada y pide el acuse de quien recibe", async ({ page }) => {
     const row = page.getByRole("row", { name: /CPHS-E2E-CERRADA/ })
-    await row.getByRole("button", { name: "Enviar acta a gerencia" }).click()
-    await expect(row.getByText("Enviada a gerencia")).toBeVisible({ timeout: 15_000 })
-    await expect(row.getByRole("button", { name: "Enviar acta a gerencia" })).toHaveCount(0)
+    await expect(row.getByRole("link", { name: "Ver acta" })).toBeVisible()
+    await row.getByRole("button", { name: "Entregar acta a gerencia" }).click()
+
+    const dialog = page.getByRole("dialog", { name: "Entregar el acta a la gerencia" })
+    await expect(dialog.getByText("Acuse de quien recibe en la gerencia")).toBeVisible()
+    // Sin firma completa (pantalla guardada o escaneo en papel) no se puede registrar.
+    await expect(dialog.getByRole("button", { name: "Registrar entrega" })).toBeDisabled()
+    await page.keyboard.press("Escape")
+
+    // Las sesiones convocadas no ofrecen la entrega.
+    await expect(page.getByRole("row", { name: /CPHS-E2E-AGENDA/ }).getByRole("button", { name: "Entregar acta a gerencia" })).toHaveCount(0)
   })
 
   test("crear una comisión de trabajo", async ({ page }) => {

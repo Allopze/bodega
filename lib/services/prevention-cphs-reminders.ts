@@ -1,7 +1,8 @@
-import { and, eq, inArray, max } from "drizzle-orm"
+import { and, eq, inArray, isNull, max } from "drizzle-orm"
 import { logger } from "@/lib/logger"
 import { db } from "@/db"
 import {
+  preventionCommitteeElections,
   preventionCommitteeMeetings,
   preventionCommitteeProgramActivities,
   preventionCommitteePrograms,
@@ -9,6 +10,7 @@ import {
 } from "@/db/schema"
 import { assessMeetingCadence, isMandateExpired } from "@/lib/prevention/cphs"
 import { activityDeadline } from "@/lib/prevention/cphs-program"
+import { assessDtRegistration } from "@/lib/prevention/cphs-election"
 import { expireLapsedCommittees } from "@/lib/services/prevention-cphs"
 import { sweepPreventiveOrganizationObligations } from "@/lib/services/pdtp-adapters/preventive-organization-connector"
 import {
@@ -22,6 +24,8 @@ export interface CphsReminderResult {
   mandateWarnings: number
   cadenceWarnings: number
   overdueActivities: number
+  /** Actas de elección sin registrar en la DT a 5 o 1 día hábil del plazo, o ya vencidas. */
+  dtRegistrationWarnings: number
   notifiedUsers: number
   /**
    * Obligaciones de la N°11 abiertas por el barrido de organización preventiva:
@@ -31,6 +35,9 @@ export interface CphsReminderResult {
   /** Entidades omitidas por error, para que una corrida degradada sea visible. */
   errors: number
 }
+
+/** Registro del acta en la DT (art. 36 DS 44): avisa a 5 y a 1 día hábil del vencimiento, y todos los días hábiles de atraso, por mes. */
+const DT_REGISTRATION_WARNING_BUSINESS_DAYS = [5, 1] as const
 
 /** Avisos escalonados: a 60, 30 y 7 días el mensaje cambia y el dedupe también. */
 const MANDATE_WARNING_DAYS = [60, 30, 7] as const
@@ -80,9 +87,10 @@ export async function runPreventionCphsReminders(): Promise<CphsReminderResult> 
   let mandateWarnings = 0
   let cadenceWarnings = 0
   let overdueActivities = 0
+  let dtRegistrationWarnings = 0
 
   if (committees.length === 0) {
-    return { expiredCommittees: expired, mandateWarnings, cadenceWarnings, overdueActivities, notifiedUsers: 0, preventiveOrganization, errors }
+    return { expiredCommittees: expired, mandateWarnings, cadenceWarnings, overdueActivities, dtRegistrationWarnings, notifiedUsers: 0, preventiveOrganization, errors }
   }
 
   const committeeIds = committees.map((row) => row.id)
@@ -93,7 +101,7 @@ export async function runPreventionCphsReminders(): Promise<CphsReminderResult> 
     managersByWorksite.set(worksiteId, await getUserIdsWithPermissionForWorksite("prevention:cphs:manage", worksiteId))
   }))
 
-  const [lastMeetings, activities] = await Promise.all([
+  const [lastMeetings, activities, pendingElections] = await Promise.all([
     // `heldAt` y no `closedAt`: la cadencia mide cuándo SESIONÓ el comité, no
     // cuándo se firmó el acta. Con `closedAt` este job y la pantalla (que ya
     // usaba `heldAt`) contestaban distinto sobre el mismo comité — el acta de
@@ -120,6 +128,10 @@ export async function runPreventionCphsReminders(): Promise<CphsReminderResult> 
         eq(preventionCommitteePrograms.status, "active"),
         eq(preventionCommitteeProgramActivities.status, "planned"),
       )),
+    db.select().from(preventionCommitteeElections).where(and(
+      inArray(preventionCommitteeElections.committeeId, committeeIds),
+      isNull(preventionCommitteeElections.dtRegisteredOn),
+    )),
   ])
   const lastBy = new Map(lastMeetings.map((row) => [row.committeeId, row.lastHeldAt]))
   const committeeById = new Map(committees.map((committee) => [committee.id, committee]))
@@ -192,11 +204,45 @@ export async function runPreventionCphsReminders(): Promise<CphsReminderResult> 
     }
   }
 
+  for (const election of pendingElections) {
+    try {
+      const committee = committeeById.get(election.committeeId)
+      if (!committee) continue
+      const managers = managersByWorksite.get(committee.worksiteId) ?? []
+      if (managers.length === 0) continue
+      const assessment = assessDtRegistration({ dueOn: election.dtRegistrationDueOn, registeredOn: null, today })
+      const threshold = assessment.status === "vencido"
+        ? "vencido"
+        : DT_REGISTRATION_WARNING_BUSINESS_DAYS.filter((days) => (assessment.businessDaysLeft ?? Infinity) <= days).at(-1)
+      if (threshold === undefined) continue
+
+      dtRegistrationWarnings++
+      managers.forEach((id) => notified.add(id))
+      await createNotifications(managers, {
+        type: "system_alert",
+        title: assessment.status === "vencido"
+          ? `Acta del comité sin registrar en la DT, plazo vencido: ${committee.name}`
+          : `Registra el acta del comité en la DT antes del ${election.dtRegistrationDueOn}: ${committee.name}`,
+        body: "El acta de elección se registra en la web de la Dirección del Trabajo dentro de 15 días hábiles desde la elección (art. 36 DS 44).",
+        entityType: "prevention_committee",
+        entityId: committee.id,
+        entityHref: `/prevencion/cphs/${committee.id}`,
+        dedupeKey: threshold === "vencido"
+          ? `cphs-dt-registration:${election.id}:vencido:${today.slice(0, 7)}`
+          : `cphs-dt-registration:${election.id}:${threshold}`,
+      })
+    } catch (error) {
+      errors++
+      logger.error("[prevention-cphs-reminders] entidad omitida por error", error)
+    }
+  }
+
   return {
     expiredCommittees: expired,
     mandateWarnings,
     cadenceWarnings,
     overdueActivities,
+    dtRegistrationWarnings,
     notifiedUsers: notified.size,
     preventiveOrganization,
     errors

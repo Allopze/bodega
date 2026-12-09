@@ -9,6 +9,8 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { addMeetingGuestAction, markAgendaSentAction, markMinutesSentToManagementAction } from "../actions"
 import { OperationMessage } from "@/components/prevention/operation-message"
+import { SignatureCapture } from "@/components/prevention/signature-capture"
+import type { SignatureCaptureInput } from "@/lib/prevention/signatures"
 
 interface WorkerOption {
   id: string
@@ -30,17 +32,31 @@ export function MarkAgendaSentButton({ meetingId }: { meetingId: string }) {
   )
 }
 
-/* ── Envío del acta a la administración (Oro) ─────────────────────────────── */
+/* ── Entrega del acta a la gerencia (FUF 36: los acuerdos se comunican por escrito) ── */
 
 export function MarkMinutesSentButton({ meetingId }: { meetingId: string }) {
+  const [open, setOpen] = React.useState(false)
+  const [signature, setSignature] = React.useState<SignatureCaptureInput | null>(null)
   const operation = useOperation()
+  function submit(event: React.FormEvent) {
+    event.preventDefault()
+    operation.run(() => markMinutesSentToManagementAction({ meetingId, receiverSignature: signature }), () => setOpen(false))
+  }
   return (
-    <Button
-      size="sm" variant="ghost" disabled={operation.pending}
-      onClick={() => operation.run(() => markMinutesSentToManagementAction({ meetingId }))}
-    >
-      Enviar acta a gerencia
-    </Button>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button size="sm" variant="ghost" className="min-h-11 sm:min-h-0">Entregar acta a gerencia</Button></DialogTrigger>
+      <DialogContent>
+        <form onSubmit={submit} className="max-h-[75vh] space-y-4 overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Entregar el acta a la gerencia</DialogTitle>
+            <DialogDescription>Los acuerdos del comité se comunican por escrito al empleador. Quien recibe deja su acuse, en pantalla o con el escaneo del impreso firmado.</DialogDescription>
+          </DialogHeader>
+          <SignatureCapture name="firmaGerencia" title="Acuse de quien recibe en la gerencia" allowUnable={false} onChange={setSignature} disabled={operation.pending} />
+          <OperationMessage operation={operation} />
+          <DialogFooter><Button type="submit" className="min-h-11 sm:min-h-0" disabled={operation.pending || !signature}>Registrar entrega</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
