@@ -36,6 +36,7 @@ const MODULE_DOWNLOAD_ROUTES: ReadonlyArray<{ prefix: string; route: string }> =
   { prefix: "storage/hygiene-evidence/", route: "/api/prevencion/higiene/evidence/" },
   { prefix: "storage/cgrd-evidence/", route: "/api/prevencion/cgrd/evidence/" },
   { prefix: "storage/campaign-evidence/", route: "/api/prevencion/campanas/evidence/" },
+  { prefix: "storage/cphs-evidence/", route: "/api/prevencion/cphs/evidence/" },
 ]
 
 /** Nombre generado por la subida: `nanoid` más una extensión corta. */

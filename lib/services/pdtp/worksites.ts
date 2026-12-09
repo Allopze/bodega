@@ -292,7 +292,7 @@ export async function includeActivityForWorksite(
 
 /**
  * Regla de aplicabilidad por dotación (R4, respuesta 4.1 del cuestionario 2026):
- * el Comité Paritario (DS 44) solo aplica en faenas con ≥25 trabajadores. Esta
+ * el Comité Paritario (DS 44) solo aplica en faenas con más de 25 trabajadores (art. 23). Esta
  * función cuenta los trabajadores activos de la faena y excluye (o vuelve a
  * incluir) las actividades CPHS del programa según el umbral, dejando registro
  * en la bitácora. Corre durante la autoría (programa `draft`), porque las

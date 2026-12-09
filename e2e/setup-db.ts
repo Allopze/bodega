@@ -2423,6 +2423,24 @@ async function main() {
     createdAt: now,
     updatedAt: now,
   })))
+  /* Evaluación anual 2024 firmada (art. 14 DS 44): desde la T2 de Prevención el
+   * año no se cierra sin ella, y `pdtp-cierre-anual.spec.ts` cierra 2024.
+   * `pdtp-evaluacion-anual.spec.ts` la encuentra firmada y sólo comprueba la
+   * vista de sólo lectura. */
+  await db.insert(schema.pdtpAnnualEvaluations).values({
+    id: "pdtp-2024-e2e-eval",
+    programId: "pdtp-2024-e2e",
+    year: 2024,
+    objectives: [],
+    indicatorsSnapshot: {},
+    conclusions: "Se cumplió el programa del año; queda reforzar la capacitación en terreno.",
+    improvements: [{ description: "Reforzar la capacitación en terreno", ownerName: null, dueOn: null }],
+    signedByUserId: "user-admin-e2e",
+    signedAt: "2024-12-30T12:00:00.000Z",
+    createdByUserId: "user-admin-e2e",
+    createdAt: now,
+    updatedAt: now,
+  })
   /* Catálogo corporativo de actividades preventivas.
    *
    * Desde `33490263 feat(pdtp): centralize preventive activities catalog` el

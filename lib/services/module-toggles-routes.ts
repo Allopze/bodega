@@ -150,6 +150,11 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   // motivo: apagar Alcotest tiene que cerrar el endpoint junto con el permiso.
   { moduleId: "prevention", submoduleHref: "/prevencion/alcotest", prefix: "/api/prevencion/alcotest" },
   { moduleId: "prevention", submoduleHref: "/prevencion/documentacion", prefix: "/api/prevencion/documentacion" },
+  // Carpeta de fiscalización o mandante (Tanda 2, GOB-05): arma lo que ya vive en
+  // Documentación. Sin este alias la pantalla caería en el patrón de una sola
+  // capa de Evaluaciones SST o en el inicio de Prevención.
+  { moduleId: "prevention", submoduleHref: "/prevencion/documentacion", prefix: "/prevencion/carpeta" },
+  { moduleId: "prevention", submoduleHref: "/prevencion/documentacion", prefix: "/api/prevencion/carpeta" },
   // Tramitación del RIOHS y constancias de sus exenciones (Tanda 1, GOB-02/03).
   { moduleId: "prevention", submoduleHref: "/prevencion/documentacion", prefix: "/api/prevencion/riohs" },
   // Certificados y nóminas de cursos (art. 16 y art. 13 DS 44).

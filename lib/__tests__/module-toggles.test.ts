@@ -372,6 +372,10 @@ describe("module-toggles service", () => {
         .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/casos-reservados" })
       expect(resolveModuleRoute("/prevencion/departamento"))
         .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/departamento" })
+      expect(resolveModuleRoute("/prevencion/carpeta"))
+        .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/documentacion" })
+      expect(resolveModuleRoute("/api/prevencion/carpeta/zip"))
+        .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/documentacion" })
       expect(resolveModuleRoute("/api/attachments/a-1")).toEqual({ moduleId: "deliveries", submoduleHref: "/entregas" })
     })
 

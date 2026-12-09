@@ -60,7 +60,10 @@ export type PreventionEvidenceDomain =
   | "campaign" | "cgrd" | "hygiene" | "capa" | "miper" | "signature" | "course" | "riohs" | "indicators"
   | "karin" | "cphs" | "expert" | "pdtp_eval"
 
-const DOMAINS = {
+/* Función y no constante: así los resolutores se leen al subir y no al cargar el
+ * módulo. Un test que simula `@/lib/storage/config` con sólo lo que usa ya no
+ * revienta por llegar acá a través de otra importación (barril del PDTP, firmas). */
+const domains = () => ({
   campaign: { dir: resolveCampaignEvidenceDir, toPath: createCampaignEvidencePath },
   cgrd: { dir: resolveCgrdEvidenceDir, toPath: createCgrdEvidencePath },
   hygiene: { dir: resolveHygieneEvidenceDir, toPath: createHygieneEvidencePath },
@@ -81,7 +84,7 @@ const DOMAINS = {
   cphs: { dir: resolveCphsEvidenceDir, toPath: createCphsEvidencePath },
   expert: { dir: resolveExpertEvidenceDir, toPath: createExpertEvidencePath },
   pdtp_eval: { dir: resolvePdtpEvalEvidenceDir, toPath: createPdtpEvalEvidencePath },
-} as const
+}) as const
 
 export class PreventionEvidenceError extends Error {
   constructor(message: string) {
@@ -120,7 +123,7 @@ export async function storePreventionEvidence(input: {
   const validated = validateFileBuffer(input.buffer, input.fileSize, allowed, input.fileName)
   if (validated.error) throw new PreventionEvidenceError(validated.error)
 
-  const { dir: resolveDir, toPath } = DOMAINS[input.domain]
+  const { dir: resolveDir, toPath } = domains()[input.domain]
   const storageName = `${nanoid(20)}${QUOTATION_EXTENSION_BY_MIME[validated.mimeType] ?? ""}`
   const dir = resolveDir()
   await mkdirp(dir)

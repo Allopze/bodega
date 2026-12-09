@@ -12,6 +12,7 @@
  * pantalla y en los impresos, y el papel firmado queda como respaldo.
  */
 import { z } from "zod"
+import type { Permission } from "@/modules/permissions"
 
 export const SIGNATURE_METHODS = ["pantalla", "papel", "no_pudo_firmar"] as const
 export type SignatureMethod = (typeof SIGNATURE_METHODS)[number]
@@ -83,7 +84,7 @@ export const SIGNATURE_CAPTURE_PERMISSIONS = [
  * común: el consentimiento del control de alcohol no lo ve quien sólo ve
  * evaluaciones SST.
  */
-export const SIGNATURE_VIEW_PERMISSIONS_BY_SUBJECT: Record<SignatureSubjectType, readonly string[]> = {
+export const SIGNATURE_VIEW_PERMISSIONS_BY_SUBJECT: Record<SignatureSubjectType, readonly Permission[]> = {
   risk_information:   ["prevention:risk_information:view", "sst:view"],
   course_attendance:  ["prevention:training:view"],
   riohs_receipt:      ["prevention:docs:view"],
@@ -97,7 +98,7 @@ export const SIGNATURE_VIEW_PERMISSIONS_BY_SUBJECT: Record<SignatureSubjectType,
 }
 
 /** Todos los permisos que abren alguna firma: la primera puerta de la ruta. */
-export const SIGNATURE_VIEW_PERMISSIONS: readonly string[] = [...new Set(Object.values(SIGNATURE_VIEW_PERMISSIONS_BY_SUBJECT).flat())]
+export const SIGNATURE_VIEW_PERMISSIONS: readonly Permission[] = [...new Set(Object.values(SIGNATURE_VIEW_PERMISSIONS_BY_SUBJECT).flat())]
 
 export function canViewSignatureSubject(permissions: readonly string[], subjectType: string): boolean {
   const allowed = SIGNATURE_VIEW_PERMISSIONS_BY_SUBJECT[subjectType as SignatureSubjectType]

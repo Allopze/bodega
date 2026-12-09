@@ -16,6 +16,7 @@ import {
   deliveries,
   pdtpPeriodClosures,
   pdtpPrograms,
+  preventionExperts,
   preventionIncidents,
   preventionInspectionRuns,
   sstEvaluations,
@@ -139,8 +140,14 @@ async function produceActaSst(row: Row, ctx: ProduceContext): Promise<ProducedDo
 }
 
 async function producePdtpCierre(row: Row): Promise<ProducedDocument> {
-  const [closure] = await db.select().from(pdtpPeriodClosures).where(eq(pdtpPeriodClosures.id, row.entityId)).limit(1)
-  if (!closure) throw new GeneratedDocumentError("SOURCE_NOT_FOUND", "El cierre ya no existe")
+  const [found] = await db.select({ closure: pdtpPeriodClosures, expertName: preventionExperts.fullName })
+    .from(pdtpPeriodClosures)
+    .leftJoin(preventionExperts, eq(pdtpPeriodClosures.expertId, preventionExperts.id))
+    .where(eq(pdtpPeriodClosures.id, row.entityId)).limit(1)
+  if (!found) throw new GeneratedDocumentError("SOURCE_NOT_FOUND", "El cierre ya no existe")
+  // El informe mensual (art. 52 N°15 DS 44) lo firma el experto: el archivado
+  // lleva su nombre igual que la descarga.
+  const closure = { ...found.closure, expertName: found.expertName }
   // Cerrar otra vez el mismo mes sobrescribe la foto: la de esta versión ya no
   // se puede reconstruir y lo que se imprimiera sería otra.
   if (closure.version !== row.revision) return SUPERSEDED
