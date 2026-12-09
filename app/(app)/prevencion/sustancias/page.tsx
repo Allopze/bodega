@@ -32,7 +32,6 @@ import {
 } from "@/lib/prevention/substances"
 import {
   SUBSTANCES_MANAGE_PERMISSION,
-  SUBSTANCES_VIEW_PERMISSION,
   getSubstanceFormOptions,
   listSdsDeliveries,
   listSludgeGenerators,
@@ -59,7 +58,7 @@ function authorizationBadge(row: SludgeGeneratorRow) {
 
 export default async function SustanciasPage({ searchParams }: { searchParams: Promise<{ vista?: string; sustancia?: string }> }) {
   let session
-  try { session = await requireAnyPermission([SUBSTANCES_VIEW_PERMISSION]) }
+  try { session = await requireAnyPermission(["prevention:substances:view"]) }
   catch { redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/sustancias")}`) }
 
   const query = await searchParams

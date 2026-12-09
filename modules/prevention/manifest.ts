@@ -654,12 +654,13 @@ export const preventionModule = {
         {
           // Ley 21.643 (Ley Karin), arts. 211-A y ss. CT. «report» deja denunciar
           // y ver sólo lo propio; el contenido sigue cifrado y sólo lo abren los
-          // miembros autorizados del caso.
+          // miembros autorizados del caso. `investigate` asume casos sin
+          // investigador y `privacy:manage_requests` retira miembros en conflicto.
           label: "Casos reservados",
           href: "/prevencion/casos-reservados",
           iconName: "ShieldWarning",
           group: "Seguimiento",
-          permissions: ["prevention:reserved_case:view", "prevention:reserved_case:report"],
+          permissions: ["prevention:reserved_case:view", "prevention:reserved_case:report", "prevention:reserved_case:investigate", "prevention:privacy:manage_requests"],
         },
         {
           // Ley 21.719: el término legal es protección de datos personales.

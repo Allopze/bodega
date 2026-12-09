@@ -15,7 +15,6 @@ import {
 } from "@/lib/prevention/department"
 import {
   DEPARTMENT_MANAGE_PERMISSION,
-  DEPARTMENT_VIEW_PERMISSIONS,
   getDepartmentSummary,
 } from "@/lib/services/prevention-department"
 import { EXPERT_CATEGORY_LABEL, EXPERT_CONTRACT_LABEL } from "@/lib/services/prevention-experts"
@@ -31,7 +30,7 @@ const contractLabel = (value: string) => EXPERT_CONTRACT_LABEL[value as keyof ty
 
 export default async function DepartamentoPage() {
   let session
-  try { session = await requireAnyPermission([...DEPARTMENT_VIEW_PERMISSIONS]) }
+  try { session = await requireAnyPermission(["prevention:cphs:view", "prevention:department:manage"]) }
   catch { redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/departamento")}`) }
 
   const canEdit = can(session, DEPARTMENT_MANAGE_PERMISSION)
