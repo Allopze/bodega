@@ -24,7 +24,8 @@ const ocrWaiters: Array<() => void> = []
 type OcrWorker = Awaited<ReturnType<typeof createWorker>>
 type Recognition = Awaited<ReturnType<OcrWorker["recognize"]>>
 
-async function acquireOcrSlot() {
+/** Exportado para que otros lectores locales (reporte de equipos) compartan el mismo cupo de OCR. */
+export async function acquireOcrSlot() {
   if (activeOcr < MAX_CONCURRENT_OCR) {
     activeOcr++
     return
@@ -33,7 +34,7 @@ async function acquireOcrSlot() {
   activeOcr++
 }
 
-function releaseOcrSlot() {
+export function releaseOcrSlot() {
   activeOcr--
   ocrWaiters.shift()?.()
 }
@@ -185,7 +186,7 @@ async function rasterizePdfPages(buffer: Buffer): Promise<Buffer[]> {
   }
 }
 
-function resolveLocalTessdata() {
+export function resolveLocalTessdata() {
   const configuredPath = process.env.INVOICE_OCR_TESSDATA_PATH
   const dataPath = configuredPath
     ? path.resolve(configuredPath)

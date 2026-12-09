@@ -37,7 +37,7 @@ export interface RectifiedImage {
  * Sin pivoteo, un cuadrilátero casi rectangular genera un pivote diminuto y la
  * homografía sale con error grande justo en el caso más común.
  */
-function solve(matrix: number[][], vector: number[]): number[] | null {
+export function solve(matrix: number[][], vector: number[]): number[] | null {
   const size = vector.length
   const augmented = matrix.map((row, index) => [...row, vector[index]!])
 
