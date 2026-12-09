@@ -21,6 +21,9 @@ export const FLEET_DOCUMENT_TYPES = [
   "Padrón",
   "Certificado de emisiones",
   "Manual del vehículo",
+  // Izaje (Tanda 3, CTL-01): certificación del equipo y de sus accesorios, con vencimiento.
+  "Certificación de grúa",
+  "Certificación de accesorio de izaje",
   "Otro",
 ] as const
 

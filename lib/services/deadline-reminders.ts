@@ -112,6 +112,8 @@ const DOCUMENT_PHRASE: ReadonlyMap<string, { phrase: string; feminine: boolean }
   ["Seguro", { phrase: "el seguro", feminine: false }],
   ["Padrón", { phrase: "el padrón", feminine: false }],
   ["Certificado de emisiones", { phrase: "el certificado de emisiones", feminine: false }],
+  ["Certificación de grúa", { phrase: "la certificación de la grúa", feminine: true }],
+  ["Certificación de accesorio de izaje", { phrase: "la certificación del accesorio de izaje", feminine: true }],
 ])
 
 const documentPhrase = (documentType: string) =>
